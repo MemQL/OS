@@ -1,0 +1,33 @@
+/// One package by its row id, whatever its status: an archived package is read too.
+@actor
+query package packageById {
+  args {
+    packageId  string!
+  }
+  filter  row => row.id == args.packageId
+  shape   packageFull
+}
+
+/// One package's runs, newest first. The timeline is append-only, so this is the history of what
+/// was attempted, not a summary of it.
+@actor
+query packageDeployment packageDeployments {
+  args {
+    packageId  string!
+  }
+  filter    row => row.packageId == args.packageId
+  sort      "row.createdAt", "desc"
+  paginate  50
+  shape     packageDeploymentFull
+}
+
+/// One run by id: what is read while a run advances, and where its report is read while it waits
+/// for confirmation.
+@actor
+query packageDeployment packageDeploymentById {
+  args {
+    deploymentId  string!
+  }
+  filter  row => row.id == args.deploymentId
+  shape   packageDeploymentFull
+}

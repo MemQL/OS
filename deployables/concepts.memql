@@ -1,0 +1,76 @@
+use accounts.concepts.{ account }
+use identity.concepts.{ user }
+use platform.concepts.{ sourceCredential }
+
+/// A tracked source this cluster can deploy: a tree with a package manifest, fetched from a Git
+/// repository. Nothing becomes a package by claiming to be one: an analysis of the tree decides,
+/// before anything deploys.
+///
+/// The composite tier, because a plain owner tier has no cluster-owner escape on the read path: a
+/// person reads their own packages, and an operator reads every one. The account argument opens a
+/// package to the people whose group ties them to the account it names: they read it, and write it
+/// when their role holds the verb, without owning it. Developer rank and above are standing members
+/// of every account-kind group, so the staff read every tied package; an untied one stays its
+/// owner's and the operator's.
+@rowAuthz(owner="ownerUserId", clusterOwner, account="accountId")
+@belongsTo(account, stated)
+concept package {
+  ownerUserId         string  @description("v1:identity:user.id that owns this package, or empty for a cluster-owned one. Stamped from the actor on create: it is the row-authz key the composite tier compares against actor.userId, so a caller-supplied value would record a guarantee nothing provides. Not required, because empty is the meaningful cluster-owned state.")
+  name                string!  @description("The manifest's name, written by the first analysis that reads the tree. The name given at registration is a placeholder until then: the package is the tree, and a typed name could disagree with what the tree says on the very next deploy.")
+  sourceKind          enum("repo")!  @description("Where the source comes from. 'repo' tracks a Git repository as the source of truth.")
+  repoUrl             string   @description("HTTPS URL of the tracked repository. Also the key a push notification is matched on, which is why it is stored normalized rather than as typed.")
+  repoRef             string   @description("Branch, tag or commit to deploy. Empty means the repository's default branch, resolved at fetch time: storing a resolved default here would freeze a package to whatever the default branch was on the day it was added.")
+  credentialId        string   @description("The source credential this package fetches under, or empty for a public repository. A name rather than a value: the token never lands on this row, on a snapshot or in a log, and is unsealed only at fetch time, under the package owner's actor, so a package naming somebody else's credential resolves nothing and is refused as credential_not_found.")
+  deployedVersion     string   @description("Commit SHA or content hash of the source currently live: the version of the newest succeeded deploy whose every published app is still served, a promoted candidate included. Decided again after every run and every change to one of the source's apps. It can be older than latestKnownVersion; updateAvailable says so.")
+  latestKnownVersion  string   @description("Newest upstream version the update feeds have seen. Written only by the feeds: a feed that wrote anything else would be deciding to deploy, which is a person's act.")
+  updateAvailable     bool     @description("Whether latestKnownVersion is newer than deployedVersion. Written by the feeds and by the deployed-version decision, each under the package's lock on a fresh read. Stored, not derived, so that a change is a row change subscribers receive.")
+  declares            []object @description("What the source says it contains: one entry per manifest deployable, {name, kind}, rewritten from the analysis report on every run that reaches one. A site row means deployed; this means declared, and the difference between the two is the set of deployables that can still be deployed. Without it, a deployable that was declared and never deployed has no row anywhere. Never a placement: no address is stored here.")
+  status              enum("active", "archived")!  @description("Lifecycle. Archived rows stay readable; they are not deleted.")
+  accountId           string   @description("The owning v1:accounts:account organization. The engine requires authorized ownership for new packages, keeps the authenticated creator separately, and copies the organization to deployment runs. A deployable placed from this package inherits it unless a permitted client is chosen for the placement.")
+
+  @relationship(type="parent", field="ownerUserId", target=user, direction="outgoing")
+  @relationship(type="references", as="forAccount", field="accountId", target=account, direction="outgoing")
+  @relationship(type="references", as="fetchesUnder", field="credentialId", target=sourceCredential, direction="outgoing")
+}
+
+/// One attempt to deploy one version of one package: an append-only timeline.
+///
+/// Append-only is the contract. A row at a terminal status accepts no further writes, and a retry is
+/// a new row, so a package's timeline is the history of what was attempted and what happened, and
+/// the next attempt cannot rewrite it.
+///
+/// The same composite tier as its package, the account argument included, so a run is readable by
+/// exactly the people its package is. Each stage's status write is a row change, which is how a
+/// subscriber follows a run stage by stage.
+///
+/// Nothing but the pipeline writes it. @serverWritten bars the raw insert: every writer the pipeline
+/// has is a @serverOnly mutation, and @serverOnly bars only the named call. Without it a person could
+/// create a succeeded run, or rewrite one of their own still in flight into one, and the deployed
+/// version is decided from succeeded runs. The tier still decides who reads a run; the clause grants
+/// nothing.
+@serverWritten
+@rowAuthz(owner="ownerUserId", clusterOwner, account="accountId")
+@belongsTo(account, stated)
+concept packageDeployment {
+  ownerUserId    string  @description("Copied from the package row this run belongs to, never from the actor. It is the row-authz key, and taking it from the package keeps a run readable by exactly the people the package is, including when the pipeline, not the person, writes the row.")
+  accountId      string  @description("Copied from the package row at open, for ownerUserId's reason: it is the account argument of the tier, and taking it from the package keeps the run readable by the same people as its package. Written at open and never rewritten; empty for the run of an untied package.")
+  packageId      string!  @description("The v1:deployables:package this attempt is against.")
+  sourceVersion  string   @description("Commit SHA or content hash of the snapshot this attempt analyzed. Empty only while the fetch itself is what failed.")
+  status         enum("analyzing", "awaiting_confirm", "building", "publishing", "succeeded", "refused", "failed", "abandoned", "cancelled")!  @description("Where this attempt is. The stages advance in order, each write one @serverOnly mutation under stamped internal origin. Five terminal values, and the difference between them is who has work to do: 'refused' is a typed no from the analysis or a gate that a person can act on; 'failed' is something that broke; 'succeeded' is live; 'abandoned' is a run whose node stopped reporting, a loss the cluster observed and not a failure anyone can name; 'cancelled' is a person's own stop, a choice a person made. A run that ended 'abandoned' or 'cancelled' published nothing, so every site still serves what it served.")
+  report         object   @description("The analysis report: the source version, every deployable with its build plan, every DSL domain with construct counts, and every problem found. The plan this run decided, kept as data so it can be read while the run waits for confirmation and long after.")
+  deployables    []object @description("Per-deployable outcome, one entry per manifest deployable: {name, siteId, hostname, bundleRef, version} on success, or {name, refusal:{code, message}} for one that was refused. A list rather than a map, because the order is the manifest's and a reader compares it against the report.")
+  snapshotArtifactId string @bytes(counted, under="packages/snapshots/{packageId}") @description("Where the content-addressed source snapshot this attempt ran against is stored: the blob://packages/snapshots/<package>/<version>.tar.gz object reference, never a row id despite the field's name. It makes a re-analysis repeatable without fetching again, and names the exact bytes deployed. It carries no relationship, because it names no row.")
+  buildLogTail   string   @description("The last part of the build output, kept on success and on failure. The whole output goes to the log store, with this run as its subject.")
+  builtOn        object   @description("Where this run built: {surface, nodeId}. surface is 'prebuilt' (the output was committed and nothing ran), 'workbench' (a sandboxed directory in the cluster) or 'fleet' (a machine of the owner's own, for a target that needs one). nodeId is the replica that ran the command, the only lasting answer to where a build happened once its directory is gone. Empty surface for a run that never reached the build; empty nodeId for the prebuilt path, which ran nowhere.")
+  error          object   @description("The typed failure, when there is one: {code, message, scope}. code is a stable catalogued refusal code; message is the refusal in words.")
+  requestedBy    string   @description("v1:identity:user.id of whoever started this run.")
+  startedAt      datetime @description("When this attempt began.")
+  finishedAt     datetime @description("When it reached a terminal status. Empty while it is still running.")
+  nodeId         string   @description("The replica running this attempt. Stamped at open and never rewritten: a run is one call on one node. Separate from builtOn.nodeId, which names the replica the build ran on.")
+  heartbeatAt    datetime @description("When the node running this attempt last said it was still alive. Written on a fixed cadence by the running pipeline and by nothing else; a run that stops writing it for too long is closed 'abandoned'. A heartbeat: it changes every few seconds while a run is alive and is not a change in the run's state. Empty on a run that never started.")
+  scopedTo       []string @description("The deployables this run was started for, by name. Empty means the whole source. Stamped where the placements are read, and again at the confirm, where a person answers which deployables they meant.")
+  candidates     []string @description("The deployables this run publishes as their candidate version rather than the serving one, by name. Empty is a run that publishes only serving versions. Recorded at open from the placements' targets and stamped again when a parked run is confirmed: an explicit target on the confirming call decides, and an omitted one keeps what was recorded, so a run opened as a candidate never falls back to the serving version. Only spa and static deployables are published as candidates.")
+
+  @relationship(type="parent", field="packageId", target=package, direction="outgoing")
+  @relationship(type="references", as="forAccount", field="accountId", target=account, direction="outgoing")
+}

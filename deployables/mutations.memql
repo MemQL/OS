@@ -1,0 +1,285 @@
+// Two groups, and the split is the security shape of this app.
+//
+// The pipeline's own writers: every stage advance, every report, every version stamp. All
+// @serverOnly, all called from Go under stamped internal origin. Their arguments are the pipeline's
+// internal state -- a status the state machine decides, a report only the analysis can produce --
+// and a client-reachable mutation over them would let a caller declare a deploy succeeded that
+// never ran. A @serverOnly writer without the stamp is refused on every call, so the annotation and
+// the stamp land together.
+//
+// What a person does: register a package. An ordinary caller-scoped mutation, gated by the
+// organization boundary and an action capability.
+
+/// Register a tracked package. The person's write: they supply the source, and the engine supplies
+/// the identity and the name.
+///
+/// `name` is an argument here and only here, because no analysis has read the tree yet. The first
+/// analysis that does overwrites it with the manifest's name, through recordPackageName.
+///
+/// `credentialId` names one of the caller's source credentials and is a plain string on purpose: no
+/// argument here carries a token value, and the fetcher resolves the name under this package's
+/// owner, so naming somebody else's credential buys nothing but a credential_not_found at the next
+/// fetch.
+@actor
+@requiresCapability("execute", "app:pipelines/repositories")
+mutation package createPackage {
+  args {
+    packageId     string!
+    name          string!  @maxLength(120)
+    sourceKind    enum("repo")!
+    repoUrl       string   @maxLength(400)
+    repoRef       string   @maxLength(200)
+    credentialId  string
+    /// Owning organization. If omitted, the engine resolves an authorized default; it refuses an ambiguous choice.
+    accountId     string
+  }
+  insert {
+    accept { name, repoUrl, repoRef, credentialId, accountId }
+    stamp {
+      id:              args.packageId
+      ownerUserId:     actor.userId
+      sourceKind:      args.sourceKind
+      status:          "active"
+      updateAvailable: false
+    }
+  }
+}
+
+/// Stamp the manifest's own name onto the package after an analysis has read the tree.
+///
+/// Not scoped to actor.userId, because the value is read out of the tree: the only correct caller is
+/// the analysis that read it, and a caller-scoped version would let a person rename their own
+/// package to something the manifest does not say.
+@serverOnly
+mutation package recordPackageName {
+  args {
+    packageId  string!
+    name       string!
+  }
+  update {
+    id:   args.packageId
+    name: args.name
+  }
+}
+
+/// Record what a source's manifest declares, from the analysis that read it.
+///
+/// @serverOnly because it is the pipeline's reading of the tree, not a claim a client may make: a
+/// caller able to write it could invent deployables no manifest contains and have them offered for
+/// deploy. Not scoped to actor.userId: it runs during a deploy, where stages hand off across nodes
+/// and actor.userId is empty on the path that has to write, and what is worth refusing is somebody
+/// asserting that a package they own contains a deployable its manifest does not name.
+///
+/// Rewritten whole on every analysis rather than merged, because the manifest is the authority on
+/// what the source contains: a deployable removed upstream must leave this list.
+@serverOnly
+mutation package recordPackageDeployables {
+  args {
+    packageId  string!
+    declares   []object!
+  }
+  update {
+    id:       args.packageId
+    declares: args.declares
+  }
+}
+
+/// Open a deployment run: a pipeline writer, and the first row of an append-only timeline.
+///
+/// `ownerUserId` is stamped from actor.userId and is deliberately not an argument: a concept
+/// declaring an owner tier over a caller-supplied field records a guarantee nothing provides. The
+/// stamp works on a path with no person on it through borrowed authority: the pipeline runs this one
+/// write under the package owner's actor, a value read off a package row the starting caller had
+/// already resolved under their own actor, so it can never name a user the caller could not act as.
+///
+/// @serverOnly as well as the stamp: the later stages of this row are written where no person is in
+/// scope, and the claim worth refusing, that a deploy succeeded, is one a caller could make about
+/// their own package anyway.
+@serverOnly
+@actor
+mutation packageDeployment openPackageDeployment {
+  args {
+    deploymentId   string!
+    packageId      string!
+    sourceVersion  string
+    requestedBy    string
+    nodeId         string
+    /// The deployables this run was started for. Empty is the whole source.
+    scopedTo       []string
+    /// The deployables this run publishes as their candidate version.
+    candidates     []string
+    /// The package's account tie, copied by the pipeline off the package row.
+    accountId      string
+    startedAt      datetime!
+  }
+  insert {
+    accept { sourceVersion, requestedBy, nodeId, scopedTo, candidates, accountId }
+    stamp {
+      id:           args.deploymentId
+      packageId:    args.packageId
+      ownerUserId:  actor.userId
+      status:       "analyzing"
+      startedAt:    args.startedAt
+      heartbeatAt:  args.startedAt
+    }
+  }
+}
+
+/// Say a run is still alive. Written on a fixed cadence by the node running the pipeline and by
+/// nothing else: it is the engine's account of its own liveness, which the sweep that closes
+/// stranded runs reads as evidence.
+///
+/// A plain update onto a non-terminal row: the append-only guard refuses a write onto a terminal one,
+/// so a heartbeat arriving after a run finished is refused rather than reopening it.
+///
+/// Not scoped to actor.userId: a caller stamping it on their own run would be asserting something
+/// only the running node can know. The run also has no caller for most of its life: the pipeline
+/// heartbeats after the request that started it has returned.
+@serverOnly
+mutation packageDeployment heartbeatPackageDeployment {
+  args {
+    deploymentId  string!
+    heartbeatAt   datetime!
+  }
+  update {
+    id:          args.deploymentId
+    heartbeatAt: args.heartbeatAt
+  }
+}
+
+/// Advance a run to the next stage: a pipeline writer.
+///
+/// One mutation for every non-terminal transition rather than one per stage: the order is enforced
+/// by the state machine in Go, and a mutation per stage would be copies of one write, each of which
+/// could drift from it.
+///
+/// Not scoped to actor.userId: a stage advance is a hand-off, often onto another node, where no
+/// person is in scope. And a scoped form would leave standing the risk that matters: a caller driving
+/// their own run to publishing without any of the work having happened.
+@serverOnly
+mutation packageDeployment advancePackageDeployment {
+  args {
+    deploymentId  string!
+    status        enum("analyzing", "awaiting_confirm", "building", "publishing")!
+  }
+  update {
+    id:     args.deploymentId
+    status: args.status
+  }
+}
+
+/// Stamp again which deployables a run is for, and which of them it publishes as candidates: a
+/// pipeline writer.
+///
+/// Scope is stamped at open from the placements of the first call, and again here when a parked run
+/// is confirmed, because the confirm is where a person answers which deployables they meant. A run
+/// can open with no placements, its analysis being about the whole source, and be confirmed with some
+/// skipped, so a scope fixed at open would report progress on deployables it was told not to build.
+///
+/// `candidates` is the same answer about targets: an explicit target on the confirming call wins
+/// over the one recorded at open, and an omitted one keeps it. Accepted rather than stamped, so a
+/// stamp that names no candidates keeps the recorded ones.
+///
+/// Its own mutation rather than an argument of advancePackageDeployment: advancing changes the stage
+/// and this does not, and a caller able to do both at once could relabel a run mid-flight.
+///
+/// Not scoped to actor.userId: scope is derived from the placements the pipeline read, and a
+/// caller-scoped version would let somebody rewrite the scope of their own run and point a cancel or
+/// a refusal at a deployable the run has nothing to do with. No person is in scope when it is
+/// written.
+@serverOnly
+mutation packageDeployment recordPackageDeploymentScope {
+  args {
+    deploymentId  string!
+    scopedTo      []string!
+    candidates    []string
+  }
+  update {
+    accept { candidates }
+    stamp {
+      id:       args.deploymentId
+      scopedTo: args.scopedTo
+    }
+  }
+}
+
+/// Land the analysis report and the snapshot it was read from: a pipeline writer.
+///
+/// Not scoped to actor.userId: the report is the output of the offline analysis, and nothing else can
+/// produce a truthful one. A caller-scoped version would let a person write a clean report onto
+/// their own run and take it past the confirm.
+///
+/// @noUnset("snapshotArtifactId") because a run's snapshot is written once and reported again many
+/// times. A resumed run analyzes the bytes it already stored, so its second report carries no
+/// snapshot to store, and without this the empty value would blank the reference to bytes that are
+/// still in storage.
+@serverOnly
+@noUnset("snapshotArtifactId")
+mutation packageDeployment recordPackageDeploymentReport {
+  args {
+    deploymentId        string!
+    report              object!
+    sourceVersion       string
+    snapshotArtifactId  string
+  }
+  update {
+    accept { sourceVersion, snapshotArtifactId }
+    stamp {
+      id:      args.deploymentId
+      report:  args.report
+    }
+  }
+}
+
+/// Finish a run: succeeded, refused, failed, abandoned or cancelled. A pipeline writer.
+///
+/// The row is terminal after this and accepts no further writes, enforced beside the write itself,
+/// because append-only is a property of the concept and not of the callers who happen to respect it.
+/// A retry is a new row.
+///
+/// Not scoped to actor.userId: a run closes at the end of the pipeline, on a node with no person in
+/// scope, and the claim being made, that a run succeeded, is the one a caller scoped to their own
+/// rows would still be free to make falsely.
+@serverOnly
+mutation packageDeployment closePackageDeployment {
+  args {
+    deploymentId  string!
+    status        enum("succeeded", "refused", "failed", "abandoned", "cancelled")!
+    deployables   []object
+    buildLogTail  string
+    builtOn       object
+    error         object
+    finishedAt    datetime!
+  }
+  update {
+    accept { deployables, buildLogTail, builtOn, error }
+    stamp {
+      id:          args.deploymentId
+      status:      args.status
+      finishedAt:  args.finishedAt
+    }
+  }
+}
+
+/// Claim a parked run for its confirmation, under the package's one database gate.
+///
+/// The caller has freshly checked the package and the run it may read, the parked status, a
+/// cancellation and the stored snapshot before this single write. Not scoped to actor.userId: even
+/// the run's owner must not assign a runner and a heartbeat, or leave awaiting_confirm, without those
+/// checks and the shared gate; ownership alone cannot prove that the run was admitted. No snapshot or
+/// owner field changes.
+@serverOnly
+mutation packageDeployment claimPackageDeploymentConfirmation {
+  args {
+    deploymentId string!
+    nodeId string!
+    heartbeatAt datetime!
+  }
+  update {
+    accept { nodeId, heartbeatAt }
+    stamp {
+      id: args.deploymentId
+      status: "analyzing"
+    }
+  }
+}
