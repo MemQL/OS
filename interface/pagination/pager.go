@@ -23,7 +23,12 @@ type Snapshot[T any] struct {
 	Loading   bool
 	Exhausted bool
 	Err       error
+	end       *pageEnd
 }
+
+// Each successful continuation has its own identity, even when two queries
+// receive the same cursor or an empty page leaves the row count unchanged.
+type pageEnd struct{ cursor string }
 
 // A Pager belongs to one query in one session. Retain it when a caller
 // closes, and use a separate pager when the identity, filter or order changes.
@@ -35,7 +40,7 @@ type Pager[T any, ID comparable] struct {
 	rows      []T
 	seenIDs   map[ID]struct{}
 	cursors   map[string]struct{}
-	cursor    string
+	end       *pageEnd
 	pending   chan struct{}
 	exhausted bool
 	err       error
@@ -62,29 +67,28 @@ func (p *Pager[T, ID]) Snapshot() Snapshot[T] {
 		Loading:   p.pending != nil,
 		Exhausted: p.exhausted,
 		Err:       p.err,
+		end:       p.end,
 	}
 }
 
 // Open loads the first page if needed. Reopening a loaded pager keeps its
 // current rows and cursor.
 func (p *Pager[T, ID]) Open(ctx context.Context) <-chan struct{} {
-	return p.load(ctx, true)
+	return p.load(ctx, true, nil)
 }
 
 // Next requests one page, starting with the first. Overlapping calls share a
 // request and its completion channel. The context that starts the fetch controls
 // its lifetime. After a failure, call Next again to retry the same cursor.
 func (p *Pager[T, ID]) Next(ctx context.Context) <-chan struct{} {
-	return p.load(ctx, false)
+	return p.load(ctx, false, nil)
 }
 
-func (p *Pager[T, ID]) load(ctx context.Context, firstOnly bool) <-chan struct{} {
+func (p *Pager[T, ID]) load(ctx context.Context, firstOnly bool, observed *pageEnd) <-chan struct{} {
 	p.mu.Lock()
-	if p.exhausted || (firstOnly && p.cursor != "") {
+	if p.exhausted || (firstOnly && p.end != nil) || (observed != nil && (p.end != observed || p.err != nil)) {
 		p.mu.Unlock()
-		done := make(chan struct{})
-		close(done)
-		return done
+		return completed
 	}
 	if p.pending != nil {
 		done := p.pending
@@ -92,7 +96,10 @@ func (p *Pager[T, ID]) load(ctx context.Context, firstOnly bool) <-chan struct{}
 		return done
 	}
 	done := make(chan struct{})
-	cursor := p.cursor
+	cursor := ""
+	if p.end != nil {
+		cursor = p.end.cursor
+	}
 	p.pending, p.err = done, nil
 	p.mu.Unlock()
 
@@ -127,6 +134,9 @@ func (p *Pager[T, ID]) appendPage(page Page[T], ids []ID) error {
 			return errors.New("pagination: the source returned a repeated cursor")
 		}
 		p.cursors[page.NextCursor] = struct{}{}
+		p.end = &pageEnd{cursor: page.NextCursor}
+	} else {
+		p.end = nil
 	}
 	for i, id := range ids {
 		if _, seen := p.seenIDs[id]; seen {
@@ -135,7 +145,6 @@ func (p *Pager[T, ID]) appendPage(page Page[T], ids []ID) error {
 		p.seenIDs[id] = struct{}{}
 		p.rows = append(p.rows, page.Rows[i])
 	}
-	p.cursor = page.NextCursor
 	p.exhausted = page.NextCursor == ""
 	return nil
 }
