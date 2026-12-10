@@ -17,12 +17,13 @@ type Snapshot[T any] struct {
 	HasValue bool
 	Current  bool
 	Err      error
+	withheld bool // A failed fetch keeps the value private until a new result arrives.
 }
 
-// MarshalJSON withholds retained data and diagnostics when the read failed.
+// MarshalJSON withholds a failed read through retries and reconnection.
 func (s Snapshot[T]) MarshalJSON() ([]byte, error) {
 	type plain Snapshot[T]
-	return snapshotjson.Marshal(plain(s), s.Err)
+	return snapshotjson.Marshal(plain(s), s.Err != nil || s.withheld)
 }
 
 // Read shares one replayable subscription for one read in one session.
@@ -273,6 +274,7 @@ func (r *Read[T]) refresh(c *readCycle, revision uint64) {
 	if err != nil {
 		r.state.Current = false
 		r.state.Err = err
+		r.state.withheld = true
 	} else {
 		r.state = Snapshot[T]{Value: value, HasValue: true, Current: true}
 	}

@@ -19,12 +19,13 @@ type Snapshot[T any] struct {
 	Loading  bool
 	Err      error
 	Changed  <-chan struct{} `json:"-"`
+	withheld bool
 }
 
-// MarshalJSON withholds retained data and diagnostics when the read failed.
+// MarshalJSON withholds a failed read until a fresh value arrives.
 func (s Snapshot[T]) MarshalJSON() ([]byte, error) {
 	type plain Snapshot[T]
-	return snapshotjson.Marshal(plain(s), s.Err)
+	return snapshotjson.Marshal(plain(s), s.Err != nil || s.withheld)
 }
 
 // Cache belongs to one session. Use a key that identifies every input to a
@@ -44,6 +45,7 @@ type entry[K comparable, T any] struct {
 	value    T
 	hasValue bool
 	err      error
+	withheld bool // Outlasts the error displayed for a single attempt.
 
 	settled   time.Time
 	intervals map[time.Duration]int
@@ -132,7 +134,10 @@ func (c *Cache[K, T]) Snapshot(key K) Snapshot[T] {
 	if e == nil {
 		return Snapshot[T]{}
 	}
-	return Snapshot[T]{Value: e.value, HasValue: e.hasValue, Loading: e.pending != nil, Err: e.err, Changed: e.changed}
+	return Snapshot[T]{
+		Value: e.value, HasValue: e.hasValue, Loading: e.pending != nil,
+		Err: e.err, Changed: e.changed, withheld: e.withheld,
+	}
 }
 
 // Feedback observes loading activity for a retained key. Changed wakes a
@@ -187,6 +192,7 @@ func (c *Cache[K, T]) start(key K, e *entry[K, T]) {
 		s := e.read.Snapshot()
 		e.settled = time.Now()
 		e.pending, e.err = nil, s.Err
+		e.withheld = s.Err != nil
 		if s.HasValue {
 			e.value, e.hasValue = s.Value, true
 		}

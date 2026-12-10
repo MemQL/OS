@@ -22,7 +22,7 @@ type Snapshot[K, T any] struct {
 // MarshalJSON withholds retained data and diagnostics when the read failed.
 func (s Snapshot[K, T]) MarshalJSON() ([]byte, error) {
 	type plain Snapshot[K, T]
-	return snapshotjson.Marshal(plain(s), s.Err)
+	return snapshotjson.Marshal(plain(s), s.Err != nil)
 }
 
 // A Loader holds one current read. Use separate loaders for independent reads.

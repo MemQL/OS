@@ -2,6 +2,7 @@ package pagination_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"testing"
@@ -109,5 +110,67 @@ func TestReopenRetainsPagesAcrossIndependentReads(t *testing.T) {
 	}
 	if !slices.Equal(cursors, []string{"", "next", "final"}) {
 		t.Errorf("browse calls across close, search, lookup and reopen: %q", cursors)
+	}
+}
+
+func TestPublicRowsStayWithheldThroughPageRetry(t *testing.T) {
+	type result struct {
+		page pagination.Page[int]
+		err  error
+	}
+	results := make(chan result)
+	p := pagination.New(func(ctx context.Context, _ string) (pagination.Page[int], error) {
+		select {
+		case r := <-results:
+			return r.page, r.err
+		case <-ctx.Done():
+			return pagination.Page[int]{}, ctx.Err()
+		}
+	}, func(row int) int { return row })
+	read := p.Open(t.Context())
+	results <- result{page: pagination.Page[int]{Rows: []int{1}, NextCursor: "more"}}
+	<-read
+
+	requirePublic := func(want bool) {
+		t.Helper()
+		_, err := json.Marshal(p.Snapshot())
+		if (err == nil) != want {
+			t.Fatalf("public snapshot available = %v, want %v", err == nil, want)
+		}
+	}
+	read = p.Next(t.Context())
+	requirePublic(true)
+	results <- result{err: errors.New("unavailable")}
+	<-read
+	requirePublic(false)
+
+	retry := func() <-chan struct{} {
+		t.Helper()
+		done := p.Next(t.Context())
+		s := p.Snapshot()
+		if !s.Loading || s.Err != nil || !slices.Equal(s.Rows, []int{1}) {
+			t.Fatalf("local snapshot during retry: %+v", s)
+		}
+		requirePublic(false)
+		return done
+	}
+	read = retry()
+	results <- result{page: pagination.Page[int]{Rows: []int{99}, NextCursor: "more"}}
+	<-read
+	requirePublic(false)
+
+	read = retry()
+	results <- result{page: pagination.Page[int]{Rows: []int{2}}}
+	<-read
+	var published struct {
+		Rows      []int
+		Exhausted bool
+	}
+	data, err := json.Marshal(p.Snapshot())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &published); err != nil || !published.Exhausted || !slices.Equal(published.Rows, []int{1, 2}) {
+		t.Fatalf("after a valid page: %s, error %v", data, err)
 	}
 }

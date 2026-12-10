@@ -6,10 +6,10 @@ import (
 	"errors"
 )
 
-// Marshal expects a snapshot without its MarshalJSON method. A failed read
-// invalidates the enclosing result before any retained data is encoded.
-func Marshal(snapshot any, failure error) ([]byte, error) {
-	if failure != nil {
+// Marshal expects a snapshot without its MarshalJSON method. The source
+// withholds the enclosing result while a failed read awaits recovery.
+func Marshal(snapshot any, withheld bool) ([]byte, error) {
+	if withheld {
 		return nil, errors.New("read failed")
 	}
 	return json.Marshal(snapshot)

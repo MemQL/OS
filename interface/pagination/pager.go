@@ -25,12 +25,13 @@ type Snapshot[T any] struct {
 	Exhausted bool
 	Err       error
 	end       *pageEnd
+	withheld  bool
 }
 
-// MarshalJSON withholds retained data and diagnostics when the read failed.
+// MarshalJSON withholds rows after a failure until the next page is validated.
 func (s Snapshot[T]) MarshalJSON() ([]byte, error) {
 	type plain Snapshot[T]
-	return snapshotjson.Marshal(plain(s), s.Err)
+	return snapshotjson.Marshal(plain(s), s.Err != nil || s.withheld)
 }
 
 // Each successful continuation has its own identity, even when two queries
@@ -38,7 +39,8 @@ func (s Snapshot[T]) MarshalJSON() ([]byte, error) {
 type pageEnd struct{ cursor string }
 
 // A Pager belongs to one query in one session. Retain it when a caller
-// closes, and use a separate pager when the identity, filter or order changes.
+// closes. Use a separate pager when the caller, effective permissions, filter
+// or order changes. A continuation only validates the next page.
 type Pager[T any, ID comparable] struct {
 	read *loading.Loader[string, Page[T]]
 	id   func(T) ID
@@ -52,6 +54,7 @@ type Pager[T any, ID comparable] struct {
 	admitted  chan struct{} // Closed once the loader is observing the caller's context.
 	exhausted bool
 	err       error
+	withheld  bool // Keep the last failure in effect while a new page is pending.
 }
 
 // New creates a pager for fetch, which accepts an empty cursor for the first
@@ -76,6 +79,7 @@ func (p *Pager[T, ID]) Snapshot() Snapshot[T] {
 		Exhausted: p.exhausted,
 		Err:       p.err,
 		end:       p.end,
+		withheld:  p.withheld,
 	}
 }
 
@@ -158,6 +162,7 @@ func (p *Pager[T, ID]) finish(ready <-chan struct{}, done chan struct{}) {
 	if p.err == nil {
 		p.err = p.appendPage(page, ids)
 	}
+	p.withheld = p.err != nil
 	p.pending, p.admitted = nil, nil
 	close(done)
 }
