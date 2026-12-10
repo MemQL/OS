@@ -13,7 +13,8 @@ copy.
 
 | Command | What it does |
 |---|---|
-| `make test` | Runs every test. |
+| `make test` | Runs the native Go suite. |
+| `make test-web` | Runs the WebAssembly acceptance tests in headless Chromium. |
 
 ## Rules
 

@@ -23,6 +23,7 @@ type Read[T any] struct {
 
 	mu        sync.Mutex
 	connected bool
+	active    bool
 	watchers  *readWatchers
 	cycle     *readCycle
 	state     Snapshot[T]
@@ -45,7 +46,7 @@ type readCycle struct {
 // on the current connection and returns its release function. fetch reads the
 // authoritative value after registration. Both must describe the same read.
 func NewRead[T any](listen func(func(T)) func(), fetch func(context.Context) (T, error)) *Read[T] {
-	r := &Read[T]{listen: listen, fetch: fetch, connected: true}
+	r := &Read[T]{listen: listen, fetch: fetch, connected: true, active: true}
 	r.changes = New(r.watch)
 	return r
 }
@@ -92,19 +93,33 @@ func (r *Read[T]) watch(notify func(struct{})) func() {
 // considered connected. A false-to-true transition restores an observed read;
 // repeated status notifications do not open extra listeners or replay writes.
 func (r *Read[T]) SetConnected(connected bool) {
+	r.setAvailability(&r.connected, connected)
+}
+
+// SetActive reports availability for this whole shared read, initially true.
+// Parking the read releases its listener and retains its last value. Both
+// activation and a connected transport are required to resume. Individual
+// subscribers use their release functions when they leave.
+func (r *Read[T]) SetActive(active bool) {
+	r.setAvailability(&r.active, active)
+}
+
+func (r *Read[T]) setAvailability(flag *bool, value bool) {
 	r.mu.Lock()
-	if r.connected == connected {
+	wasAvailable := r.connected && r.active
+	*flag = value
+	available := r.connected && r.active
+	if available == wasAvailable {
 		r.mu.Unlock()
 		return
 	}
-	r.connected = connected
 	r.state.Current = false
 	r.state.Err = nil
 	group := r.watchers
 	old, next := r.replaceCycleLocked()
 	r.mu.Unlock()
 	r.replaceListener(old, next)
-	if !connected && group != nil {
+	if !available && group != nil {
 		group.notify(struct{}{})
 	}
 }
@@ -126,7 +141,7 @@ func (r *Read[T]) Retry() {
 
 func (r *Read[T]) replaceCycleLocked() (old, next *readCycle) {
 	old = r.cycle
-	if r.connected && r.watchers != nil {
+	if r.connected && r.active && r.watchers != nil {
 		ctx, cancel := context.WithCancel(context.Background())
 		next = &readCycle{ctx: ctx, cancel: cancel, notify: r.watchers.notify}
 	}
