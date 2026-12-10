@@ -4,6 +4,7 @@ package cache
 import (
 	"context"
 	"sync"
+	"time"
 
 	"github.com/MemQL/OS/interface/loading"
 )
@@ -36,6 +37,10 @@ type entry[K comparable, T any] struct {
 	value    T
 	hasValue bool
 	err      error
+
+	settled   time.Time
+	intervals map[time.Duration]int
+	timer     *time.Timer
 }
 
 // New creates an empty cache. Bind fetch to the session that owns the cache.
@@ -47,6 +52,15 @@ func New[K comparable, T any](fetch func(context.Context, K) (T, error)) *Cache[
 // release cancels pending work and keeps the last successful value. A clean
 // value is immediately available to a returning caller without a new fetch.
 func (c *Cache[K, T]) Retain(key K) func() {
+	return c.Poll(key, 0)
+}
+
+// Poll retains the key and refreshes it at the shortest positive interval
+// requested by its callers. A nonpositive interval retains without polling.
+// The interval starts when a read settles, including after a failure. A
+// returning caller sees the cached value while an overdue read refreshes it.
+// Release stops this caller's polling and follows the same rules as Retain.
+func (c *Cache[K, T]) Poll(key K, interval time.Duration) func() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.entries == nil {
@@ -58,13 +72,21 @@ func (c *Cache[K, T]) Retain(key K) func() {
 		c.entries[key] = e
 	}
 	e.callers++
+	if interval > 0 {
+		if e.intervals == nil {
+			e.intervals = make(map[time.Duration]int)
+		}
+		e.intervals[interval]++
+	}
 	if e.dirty && e.pending == nil {
 		c.start(key, e)
+	} else if interval > 0 {
+		c.schedulePoll(key, e)
 	}
-	return sync.OnceFunc(func() { c.release(key) })
+	return sync.OnceFunc(func() { c.release(key, interval) })
 }
 
-func (c *Cache[K, T]) release(key K) {
+func (c *Cache[K, T]) release(key K, interval time.Duration) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	e := c.entries[key]
@@ -72,6 +94,13 @@ func (c *Cache[K, T]) release(key K) {
 		return
 	}
 	e.callers--
+	if interval > 0 {
+		e.intervals[interval]--
+		if e.intervals[interval] == 0 {
+			delete(e.intervals, interval)
+		}
+		c.schedulePoll(key, e)
+	}
 	if e.callers > 0 {
 		return
 	}
@@ -136,6 +165,7 @@ func (c *Cache[K, T]) Invalidate(key K) {
 }
 
 func (c *Cache[K, T]) start(key K, e *entry[K, T]) {
+	e.stopTimer()
 	done := e.read.Load(context.Background(), key)
 	e.dirty = false
 	e.pending, e.err = done, nil
@@ -148,6 +178,7 @@ func (c *Cache[K, T]) start(key K, e *entry[K, T]) {
 			return
 		}
 		s := e.read.Snapshot()
+		e.settled = time.Now()
 		e.pending, e.err = nil, s.Err
 		if s.HasValue {
 			e.value, e.hasValue = s.Value, true
@@ -157,6 +188,7 @@ func (c *Cache[K, T]) start(key K, e *entry[K, T]) {
 			return
 		}
 		e.notify()
+		c.schedulePoll(key, e)
 	}()
 }
 
@@ -166,11 +198,12 @@ func (e *entry[K, T]) notify() {
 }
 
 // Close cancels outstanding reads, wakes waiters and forgets every value in
-// this session. Later Retain and Invalidate calls leave the cache closed.
+// this session. Later calls leave the cache closed.
 func (c *Cache[K, T]) Close() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for _, e := range c.entries {
+		e.stopTimer()
 		e.read.Clear()
 		close(e.changed)
 	}
