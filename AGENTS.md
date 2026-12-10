@@ -1,0 +1,43 @@
+# AGENTS.md
+
+How to work in this repository. Read it before you change anything.
+
+## What this is
+
+The apps of MemQL. An app is its concepts, its mutations, its queries and the
+Go code behind them, and it knows no screen. The apps build on the engine,
+`github.com/MemQL/Engine`, taken as a Go module at a pinned version, never as a
+copy.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `make test` | Runs every test. |
+
+## Rules
+
+1. **Tests first.** Bring or write the tests that define done, run them, and
+   see them fail. Then add the smallest code that makes them pass. Never weaken,
+   skip or delete a test to get a pass; a test that no longer applies is removed
+   on purpose, and the commit message says why.
+2. **A surgical move, not a copy.** Bring only what the task names, from a
+   recorded source commit, with its tests. The commit message names the source
+   repository, the commit and the paths.
+3. **Nothing that does not belong.** No client, company or person named in
+   code, comments, tests or documents. No file calls MemQL a database (the
+   licence of TimescaleDB Community, which it runs on).
+4. **One task, one branch, one worktree.** The branch is named
+   `<task ID>-<short name>`. Touch only that task's files. Once the task has
+   landed, remove the worktree and delete the branch here and on GitHub.
+5. **Done means shown.** Run `make test` and show its output before you call a
+   task done.
+6. **History is public and permanent.** Commit with the account's GitHub
+   no-reply address, never a private one. Never force-push: the rules of `main`
+   refuse it.
+7. **No workflows, no pull requests.** There are no GitHub workflows. Pull
+   requests are off: a finished task is a branch, and only the owner's account
+   lands it on `main`.
+8. **Every command goes through make.** A command this file teaches is
+   `make <target>`, and the Makefile has the target. A new command is a new
+   target, added in the same change. `agents_md_make_test.go` fails otherwise.
