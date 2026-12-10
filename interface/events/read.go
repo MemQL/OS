@@ -1,0 +1,191 @@
+package events
+
+import (
+	"context"
+	"sync"
+)
+
+// Snapshot is the last complete value of a read. HasValue stays true during
+// an outage; Current becomes true again after a successful fetch or live
+// update. Err is the latest fetch failure. Treat Value as immutable.
+type Snapshot[T any] struct {
+	Value    T
+	HasValue bool
+	Current  bool
+	Err      error
+}
+
+// Read shares one replayable subscription for one read in one session.
+type Read[T any] struct {
+	listen  func(func(T)) func()
+	fetch   func(context.Context) (T, error)
+	changes *Feed[struct{}]
+
+	mu        sync.Mutex
+	connected bool
+	watchers  *readWatchers
+	cycle     *readCycle
+	state     Snapshot[T]
+}
+
+type readWatchers struct {
+	notify func(struct{})
+}
+
+// A fresh cycle fences off callbacks and fetches from every older connection.
+type readCycle struct {
+	ctx      context.Context
+	cancel   context.CancelFunc
+	stop     func()
+	notify   func(struct{})
+	revision uint64 // Counts live updates since this listener was attached.
+}
+
+// NewRead creates an idle read. listen registers a listener for complete values
+// on the current connection and returns its release function. fetch reads the
+// authoritative value after registration. Both must describe the same read.
+func NewRead[T any](listen func(func(T)) func(), fetch func(context.Context) (T, error)) *Read[T] {
+	r := &Read[T]{listen: listen, fetch: fetch, connected: true}
+	r.changes = New(r.watch)
+	return r
+}
+
+// Subscribe retains the read until the returned release function is called.
+// Read Snapshot after subscribing and whenever changed is called. Changes may
+// be signalled by the transport or the fetch goroutine. The last release
+// cancels outstanding work and forgets this read's value.
+func (r *Read[T]) Subscribe(changed func()) func() {
+	return r.changes.Subscribe(func(struct{}) { changed() })
+}
+
+// Snapshot returns the latest read state without contacting the source.
+func (r *Read[T]) Snapshot() Snapshot[T] {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.state
+}
+
+func (r *Read[T]) watch(notify func(struct{})) func() {
+	group := &readWatchers{notify: notify}
+	r.mu.Lock()
+	r.watchers = group
+	r.state = Snapshot[T]{}
+	old, next := r.replaceCycleLocked()
+	r.mu.Unlock()
+	r.replaceListener(old, next)
+
+	return func() {
+		r.mu.Lock()
+		if r.watchers != group {
+			r.mu.Unlock()
+			return
+		}
+		r.watchers = nil
+		r.state = Snapshot[T]{}
+		old, _ := r.replaceCycleLocked()
+		r.mu.Unlock()
+		r.replaceListener(old, nil)
+	}
+}
+
+// SetConnected reports transport transitions. Initially the transport is
+// considered connected. A false-to-true transition restores an observed read;
+// repeated status notifications do not open extra listeners or replay writes.
+func (r *Read[T]) SetConnected(connected bool) {
+	r.mu.Lock()
+	if r.connected == connected {
+		r.mu.Unlock()
+		return
+	}
+	r.connected = connected
+	r.state.Current = false
+	r.state.Err = nil
+	group := r.watchers
+	old, next := r.replaceCycleLocked()
+	r.mu.Unlock()
+	r.replaceListener(old, next)
+	if !connected && group != nil {
+		group.notify(struct{}{})
+	}
+}
+
+// Retry repeats a failed fetch on the same live listener. Multiple requests
+// for retry while the fetch is pending are coalesced.
+func (r *Read[T]) Retry() {
+	r.mu.Lock()
+	c := r.cycle
+	if c == nil || r.state.Err == nil {
+		r.mu.Unlock()
+		return
+	}
+	r.state.Err = nil
+	revision := c.revision
+	r.mu.Unlock()
+	go r.refresh(c, revision)
+}
+
+func (r *Read[T]) replaceCycleLocked() (old, next *readCycle) {
+	old = r.cycle
+	if r.connected && r.watchers != nil {
+		ctx, cancel := context.WithCancel(context.Background())
+		next = &readCycle{ctx: ctx, cancel: cancel, notify: r.watchers.notify}
+	}
+	r.cycle = next
+	return old, next
+}
+
+// Source registration, release and notifications can call back into Read.
+func (r *Read[T]) replaceListener(old, next *readCycle) {
+	if old != nil {
+		old.cancel()
+		if old.stop != nil {
+			old.stop()
+		}
+	}
+	if next == nil || next.ctx.Err() != nil {
+		return
+	}
+	stop := r.listen(func(value T) {
+		r.mu.Lock()
+		if r.cycle != next {
+			r.mu.Unlock()
+			return
+		}
+		next.revision++
+		r.state = Snapshot[T]{Value: value, HasValue: true, Current: true}
+		r.mu.Unlock()
+		next.notify(struct{}{})
+	})
+
+	r.mu.Lock()
+	if r.cycle != next {
+		// The caller left or the transport changed while listen was opening.
+		r.mu.Unlock()
+		stop()
+		return
+	}
+	next.stop = stop
+	revision := next.revision
+	r.mu.Unlock()
+	go r.refresh(next, revision)
+}
+
+func (r *Read[T]) refresh(c *readCycle, revision uint64) {
+	if c.ctx.Err() != nil {
+		return
+	}
+	value, err := r.fetch(c.ctx)
+	r.mu.Lock()
+	if r.cycle != c || c.revision != revision {
+		r.mu.Unlock()
+		return
+	}
+	if err != nil {
+		r.state.Current = false
+		r.state.Err = err
+	} else {
+		r.state = Snapshot[T]{Value: value, HasValue: true, Current: true}
+	}
+	r.mu.Unlock()
+	c.notify(struct{}{})
+}
