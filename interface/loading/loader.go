@@ -19,16 +19,20 @@ type Snapshot[K, T any] struct {
 
 // A Loader holds one current read. Use separate loaders for independent reads.
 type Loader[K, T any] struct {
-	fetch  func(context.Context, K) (T, error)
-	mu     sync.Mutex
-	active *request
-	state  Snapshot[K, T]
+	fetch    func(context.Context, K) (T, error)
+	mu       sync.Mutex
+	active   *request
+	state    Snapshot[K, T]
+	nextRead chan struct{}
 }
 
 type request struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 	done   chan struct{}
+
+	started   chan struct{}
+	startedAt time.Time // Published by closing started just before fetch.
 }
 
 // New creates an idle loader. Calls to fetch can overlap if a superseded
@@ -57,7 +61,12 @@ func (l *Loader[K, T]) Load(parent context.Context, key K) <-chan struct{} {
 // Cancellation and Clear also settle a request while it is waiting.
 func (l *Loader[K, T]) LoadAfter(parent context.Context, key K, pause time.Duration) <-chan struct{} {
 	ctx, cancel := context.WithCancel(parent)
-	r := &request{ctx: ctx, cancel: cancel, done: make(chan struct{})}
+	r := &request{
+		ctx:     ctx,
+		cancel:  cancel,
+		done:    make(chan struct{}),
+		started: make(chan struct{}),
+	}
 	l.replace(r, Snapshot[K, T]{Key: key, Loading: true})
 
 	stop := context.AfterFunc(ctx, func() {
@@ -80,6 +89,8 @@ func (l *Loader[K, T]) LoadAfter(parent context.Context, key K, pause time.Durat
 		if ctx.Err() != nil {
 			return
 		}
+		r.startedAt = time.Now()
+		close(r.started)
 		value, err := l.fetch(ctx, key)
 		stop()
 		l.finish(r, value, err)
@@ -96,6 +107,10 @@ func (l *Loader[K, T]) replace(next *request, state Snapshot[K, T]) {
 	l.mu.Lock()
 	old := l.active
 	l.active, l.state = next, state
+	if next != nil && l.nextRead != nil {
+		close(l.nextRead)
+		l.nextRead = nil
+	}
 	l.mu.Unlock()
 	if old != nil {
 		old.release()

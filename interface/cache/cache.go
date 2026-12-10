@@ -99,6 +99,26 @@ func (c *Cache[K, T]) Snapshot(key K) Snapshot[T] {
 	return Snapshot[T]{Value: e.value, HasValue: e.hasValue, Loading: e.pending != nil, Err: e.err, Changed: e.changed}
 }
 
+// Feedback observes loading activity for a retained key. Changed wakes a
+// caller when a read starts, finishes or is retired. An absent key has no signal.
+func (c *Cache[K, T]) Feedback(key K) loading.Feedback {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	e := c.entries[key]
+	if e == nil {
+		return loading.Feedback{}
+	}
+	if e.pending == nil {
+		return loading.Feedback{Changed: e.changed}
+	}
+	f := e.read.Feedback()
+	if e.hasValue && f.WhenSlow == loading.InitialLoad {
+		f.WhenSlow = loading.Refresh
+	}
+	f.Changed = e.changed
+	return f
+}
+
 // Invalidate requests a fresh value or retries a failure. Changes during a
 // pending read schedule one follow-up. An unobserved cached key waits until
 // its next Retain. An unknown key does no work.

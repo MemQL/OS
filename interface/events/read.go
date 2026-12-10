@@ -4,6 +4,8 @@ import (
 	"context"
 	"sync"
 	"time"
+
+	"github.com/MemQL/OS/interface/loading"
 )
 
 // Snapshot is the last complete value of a read. HasValue stays true during
@@ -28,6 +30,7 @@ type Read[T any] struct {
 	watchers  *readWatchers
 	cycle     *readCycle
 	state     Snapshot[T]
+	nextFetch chan struct{} // Allocated on demand for idle feedback observers.
 }
 
 type readWatchers struct {
@@ -40,9 +43,10 @@ type readCycle struct {
 	cancel      context.CancelFunc
 	stop        func()
 	notify      func(struct{})
-	revision    uint64 // Counts live updates since this listener was attached.
-	pending     bool
-	lastRefresh time.Time // Zero until registration completes and the initial fetch starts.
+	revision    uint64        // Counts live updates since this listener was attached.
+	fetchStart  time.Time     // Nonzero until the fetch returns, even if a live update supersedes it.
+	settled     chan struct{} // Closed as soon as that fetch can no longer change the snapshot.
+	lastRefresh time.Time     // Zero until registration completes and the initial fetch starts.
 }
 
 // NewRead creates an idle read. listen registers a listener for complete values
@@ -67,6 +71,26 @@ func (r *Read[T]) Snapshot() Snapshot[T] {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.state
+}
+
+// Feedback observes the authoritative fetch on the active listener. An idle
+// observation changes when a fetch starts. A live value ends active feedback
+// immediately, even if the fetch is still out.
+func (r *Read[T]) Feedback() loading.Feedback {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	c := r.cycle
+	if c == nil || c.settled == nil {
+		if r.nextFetch == nil {
+			r.nextFetch = make(chan struct{})
+		}
+		return loading.Feedback{Changed: r.nextFetch}
+	}
+	kind := loading.InitialLoad
+	if r.state.HasValue {
+		kind = loading.Refresh
+	}
+	return loading.RunningFeedback(kind, c.fetchStart, c.settled)
 }
 
 func (r *Read[T]) watch(notify func(struct{})) func() {
@@ -155,10 +179,15 @@ func (r *Read[T]) requestLocked(c *readCycle, minInterval time.Duration) {
 		return
 	}
 	c.lastRefresh = now
-	if c.pending {
+	if !c.fetchStart.IsZero() {
 		return
 	}
-	c.pending = true
+	c.fetchStart = now
+	c.settled = make(chan struct{})
+	if r.nextFetch != nil {
+		close(r.nextFetch)
+		r.nextFetch = nil
+	}
 	r.state.Err = nil
 	go r.refresh(c, c.revision)
 }
@@ -170,7 +199,17 @@ func (r *Read[T]) replaceCycleLocked() (old, next *readCycle) {
 		next = &readCycle{ctx: ctx, cancel: cancel, notify: r.watchers.notify}
 	}
 	r.cycle = next
+	if old != nil {
+		old.settleFeedback()
+	}
 	return old, next
+}
+
+func (c *readCycle) settleFeedback() {
+	if c.settled != nil {
+		close(c.settled)
+		c.settled = nil
+	}
 }
 
 // Source registration, release and notifications can call back into Read.
@@ -192,6 +231,7 @@ func (r *Read[T]) replaceListener(old, next *readCycle) {
 		}
 		next.revision++
 		r.state = Snapshot[T]{Value: value, HasValue: true, Current: true}
+		next.settleFeedback()
 		r.mu.Unlock()
 		next.notify(struct{}{})
 	})
@@ -218,7 +258,7 @@ func (r *Read[T]) refresh(c *readCycle, revision uint64) {
 		r.mu.Unlock()
 		return
 	}
-	c.pending = false
+	c.fetchStart = time.Time{}
 	if c.revision != revision {
 		r.mu.Unlock()
 		return
@@ -229,6 +269,7 @@ func (r *Read[T]) refresh(c *readCycle, revision uint64) {
 	} else {
 		r.state = Snapshot[T]{Value: value, HasValue: true, Current: true}
 	}
+	c.settleFeedback()
 	r.mu.Unlock()
 	c.notify(struct{}{})
 }

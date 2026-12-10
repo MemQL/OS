@@ -42,6 +42,7 @@ type Pager[T any, ID comparable] struct {
 	cursors   map[string]struct{}
 	end       *pageEnd
 	pending   chan struct{}
+	admitted  chan struct{} // Closed once the loader is observing the caller's context.
 	exhausted bool
 	err       error
 }
@@ -69,6 +70,31 @@ func (p *Pager[T, ID]) Snapshot() Snapshot[T] {
 		Err:       p.err,
 		end:       p.end,
 	}
+}
+
+// Feedback observes page requests. Changed signals when an idle pager starts
+// a read or a pending page publishes its rows or error. An exhausted pager
+// has no further requests to observe.
+func (p *Pager[T, ID]) Feedback() loading.Feedback {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.exhausted {
+		return loading.Feedback{}
+	}
+	if p.pending == nil {
+		return p.read.Feedback()
+	}
+	select {
+	case <-p.admitted:
+	default:
+		return loading.Feedback{Changed: p.admitted}
+	}
+	f := p.read.Feedback()
+	if p.end != nil && f.WhenSlow == loading.InitialLoad {
+		f.WhenSlow = loading.NextPage
+	}
+	f.Changed = p.pending
+	return f
 }
 
 // Open loads the first page if needed. Reopening a loaded pager keeps its
@@ -100,10 +126,11 @@ func (p *Pager[T, ID]) load(ctx context.Context, firstOnly bool, observed *pageE
 	if p.end != nil {
 		cursor = p.end.cursor
 	}
-	p.pending, p.err = done, nil
+	admitted := make(chan struct{})
+	p.pending, p.admitted, p.err = done, admitted, nil
 	p.mu.Unlock()
-
 	ready := p.read.Load(ctx, cursor)
+	close(admitted)
 	go p.finish(ready, done)
 	return done
 }
@@ -124,7 +151,7 @@ func (p *Pager[T, ID]) finish(ready <-chan struct{}, done chan struct{}) {
 	if p.err == nil {
 		p.err = p.appendPage(page, ids)
 	}
-	p.pending = nil
+	p.pending, p.admitted = nil, nil
 	close(done)
 }
 
