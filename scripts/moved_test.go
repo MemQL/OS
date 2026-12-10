@@ -81,6 +81,10 @@ func TestTheDeleteStepRemovesExactlyWhatIsListed(t *testing.T) {
 			"# a comment, then a blank line\n\ndsl/rbac/seeds.memql seed cap-owner-deploy\n", "",
 			map[string]string{"dsl/rbac/seeds.memql": strings.Replace(seeds,
 				"@description(\"owner: deploy\")\nseed capability cap-owner-deploy { roleSlug: \"owner\"  verb: \"execute\"  resourceType: \"app:x/deploy\"  predefined: true }\n", "", 1)}},
+		{"a cut declaration goes the same way",
+			"dsl/platform/queries.memql query siteGone cut\n", "",
+			map[string]string{"dsl/platform/queries.memql": strings.Replace(queries,
+				"/// Goes.\n@description(\"goes\")\n@cache(\n  ttl: 5\n)\nquery site siteGone {\n  args {\n    id string @required\n  }\n  filter row => row.id == args.id\n}\n", "", 1)}},
 		{"a list with nothing on it changes nothing",
 			"# nothing has moved yet\n", "",
 			map[string]string{"dsl/platform/queries.memql": queries, "dsl/rbac/seeds.memql": seeds}},
@@ -92,6 +96,9 @@ func TestTheDeleteStepRemovesExactlyWhatIsListed(t *testing.T) {
 			"dsl/platform/nofile.memql is not in the engine copy", nil},
 		{"a line that is not a file, a kind and a name",
 			"dsl/platform/queries.memql siteGone\n",
+			"line 1 of", nil},
+		{"a fourth word that is not cut",
+			"dsl/platform/queries.memql query siteGone kept\n",
 			"line 1 of", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -139,6 +146,11 @@ func TestTheMovedListOnlyNamesWhatAnAppHereDeclares(t *testing.T) {
 		{"a list with nothing on it", "# nothing has moved yet\n", ""},
 		{"a listed name no app here declares", "dsl/platform/queries.memql query siteById\n",
 			"no app here declares query siteById"},
+		// A cut line is the other way round: the engine copy loses the
+		// declaration, and no app here takes it.
+		{"a cut name no app here declares", "dsl/platform/queries.memql query siteById cut\n", ""},
+		{"a cut name an app here declares", "dsl/platform/concepts.memql concept note cut\n",
+			"an app here declares concept note"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

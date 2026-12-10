@@ -22,10 +22,13 @@ keeps it in `.cache/`, and fails on any error or warning. Before it builds, it
 deletes from its own copy of the engine each declaration `scripts/moved.txt`
 lists: what moved here, which the linter would otherwise refuse as a second
 declaration of the same name. A changed list builds the linter again, and a
-listed name the engine copy lacks, or that no app here declares, fails. Its
-note naming the domains the linter's second tier left out is part of the
-result: those domains were checked by the first tier only. A `.memql` file
-never carries `@displayCard`; a test fails on it.
+listed name the engine copy lacks, or that no app here declares, fails. A
+line ending in `cut` names what today's engine keeps and no app here takes,
+which cannot load once a capability row it requires has moved here: it is
+deleted from the copy too, and an app here declaring it fails. Its note naming
+the domains the linter's second tier left out is part of the result: those
+domains were checked by the first tier only. A `.memql` file never carries
+`@displayCard`; a test fails on it.
 
 ## Rules
 

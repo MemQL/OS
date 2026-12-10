@@ -3,3 +3,4 @@
 # make lint deletes each one from its copy of the engine before it builds the
 # linter, so a copy here under the same name is not refused. Every line must
 # name a declaration the engine copy holds and an app here declares.
+# A line ending in "cut" names one no app here declares: see lint.sh.
