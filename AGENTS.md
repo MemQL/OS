@@ -13,7 +13,8 @@ copy.
 
 | Command | What it does |
 |---|---|
-| `make test` | Runs every test, after `make lint`. |
+| `make test` | Runs the native Go suite, after `make lint`. |
+| `make test-web` | Runs the WebAssembly acceptance tests in headless Chromium. |
 | `make lint` | Lints the apps' DSL with today's linter. |
 
 `make lint` builds the linter once from the engine commit the Makefile records,

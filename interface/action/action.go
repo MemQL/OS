@@ -2,6 +2,7 @@
 package action
 
 import (
+	"context"
 	"errors"
 	"sync"
 	"time"
@@ -61,6 +62,21 @@ func (a *Action) Run(work func() error) error {
 	var limited interface{ RetryAfter() time.Duration }
 	if errors.As(err, &limited) {
 		serverDeadline = time.Now().Add(limited.RetryAfter())
+	}
+	return err
+}
+
+// RunContext runs the guarded write with the caller's context. Cancel the
+// context when the caller closes. If work finishes after cancellation, the
+// caller receives ctx.Err(). The guard stays pending until work returns and
+// honors any retry window the server reports, including a late refusal.
+func (a *Action) RunContext(ctx context.Context, work func(context.Context) error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	err := a.Run(func() error { return work(ctx) })
+	if canceled := ctx.Err(); canceled != nil {
+		return canceled
 	}
 	return err
 }

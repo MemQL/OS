@@ -1,0 +1,30 @@
+<!doctype html>
+<meta charset="utf-8">
+<script src="/wasm_exec.js"></script>
+<script>
+(async () => {
+  let code = 1;
+  let output = "";
+  try {
+    const go = new Go();
+    go.argv = ["web.test", "-test.run=^TestBrowser", "-test.v", "-test.timeout=45s"];
+    go.exit = status => { code = status; };
+    const decoder = new TextDecoder();
+    const write = fs.writeSync.bind(fs);
+    fs.writeSync = (fd, bytes) => {
+      output += decoder.decode(bytes, { stream: true });
+      return write(fd, bytes);
+    };
+    const { instance } = await WebAssembly.instantiateStreaming(fetch("/web.test.wasm"), go.importObject);
+    await go.run(instance);
+  } catch (error) {
+    code = 1;
+    output += String(error.stack || error);
+  }
+  await fetch("/result", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ code, output })
+  });
+})();
+</script>
