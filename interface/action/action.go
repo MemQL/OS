@@ -1,0 +1,73 @@
+// Package action coordinates repeated attempts to perform one interface operation.
+package action
+
+import (
+	"errors"
+	"sync"
+	"time"
+)
+
+// ErrBlocked means this attempt was declined locally and its work never ran.
+var ErrBlocked = errors.New("action is pending or waiting to retry")
+
+// State describes the running operation and any remaining wait before a retry.
+// Another attempt can start when Pending is false and RetryAfter is zero.
+type State struct {
+	Pending    bool
+	RetryAfter time.Duration
+}
+
+// An Action belongs to one operation in one caller's session. All attempts at
+// that operation share it. The zero value is ready to use without a click
+// cooldown. An Action must not be copied after first use.
+type Action struct {
+	mu       sync.Mutex
+	cooldown time.Duration
+	pending  bool
+	retryAt  time.Time
+}
+
+// New sets the minimum interval between starts, even when work finishes quickly.
+func New(cooldown time.Duration) *Action {
+	return &Action{cooldown: cooldown}
+}
+
+// Run executes work synchronously once or returns ErrBlocked. It returns the
+// operation's own error unchanged. If the error (possibly wrapped) supplies
+// RetryAfter() time.Duration, Run honors that additional wait from the refusal.
+// A retry always requires another call to Run.
+func (a *Action) Run(work func() error) error {
+	a.mu.Lock()
+	now := time.Now()
+	if a.pending || now.Before(a.retryAt) {
+		a.mu.Unlock()
+		return ErrBlocked
+	}
+	a.pending = true
+	a.retryAt = now.Add(a.cooldown)
+	a.mu.Unlock()
+
+	var serverDeadline time.Time
+	defer func() {
+		a.mu.Lock()
+		if serverDeadline.After(a.retryAt) {
+			a.retryAt = serverDeadline
+		}
+		a.pending = false
+		a.mu.Unlock()
+	}()
+
+	err := work()
+	var limited interface{ RetryAfter() time.Duration }
+	if errors.As(err, &limited) {
+		serverDeadline = time.Now().Add(limited.RetryAfter())
+	}
+	return err
+}
+
+// State returns a snapshot. Run checks admission again when the caller submits.
+func (a *Action) State() State {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return State{Pending: a.pending, RetryAfter: max(0, time.Until(a.retryAt))}
+}
