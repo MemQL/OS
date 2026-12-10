@@ -1,0 +1,5 @@
+# What moved here from the engine, one declaration a line:
+#   <engine file> <kind> <name>
+# make lint deletes each one from its copy of the engine before it builds the
+# linter, so a copy here under the same name is not refused. Every line must
+# name a declaration the engine copy holds and an app here declares.

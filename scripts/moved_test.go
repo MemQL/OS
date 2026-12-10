@@ -1,0 +1,183 @@
+// moved_test.go -- what moved here from the engine is removed from the
+// linter's copy of the engine, and nothing else is.
+//
+// Today's linter refuses an app here that declares a query or a mutation under
+// a name today's engine still declares. So before it builds the linter,
+// lint.sh deletes, in its own throwaway checkout of the engine, each
+// declaration scripts/moved.txt lists. Three things keep that list from
+// hiding a real mistake, and these tests hold them: the delete step removes
+// exactly what a line names; a name the engine copy lacks stops the build; and
+// a name no app here declares fails the check. A changed list builds a new
+// linter, because the linter's file name carries the list's hash.
+package scripts
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+// writeTree writes files, named by slash paths, under root.
+func writeTree(t *testing.T, root string, files map[string]string) {
+	t.Helper()
+	for name, body := range files {
+		path := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+const queries = `use common.traits.{ isNotDeleted }
+
+/// Stays.
+query site siteKept {
+  filter row => isNotDeleted(row)
+}
+
+/// Goes.
+@description("goes")
+@cache(
+  ttl: 5
+)
+query site siteGone {
+  args {
+    id string @required
+  }
+  filter row => row.id == args.id
+}
+
+/// Stays: its name only starts like the one that goes.
+query site siteGoneToo {
+  filter row => isNotDeleted(row)
+}
+`
+
+const seeds = `// ---- app:x/deploy ----
+@description("owner: deploy")
+seed capability cap-owner-deploy { roleSlug: "owner"  verb: "execute"  resourceType: "app:x/deploy"  predefined: true }
+@description("developer: deploy")
+seed capability cap-developer-deploy { roleSlug: "developer"  verb: "execute"  resourceType: "app:x/deploy"  predefined: true }
+`
+
+func TestTheDeleteStepRemovesExactlyWhatIsListed(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		moved string
+		fails string            // what the failure must say; "" means it must pass
+		want  map[string]string // the engine files after the step
+	}{
+		{"a declaration goes with its doc comment and annotations",
+			"dsl/platform/queries.memql query siteGone\n", "",
+			map[string]string{"dsl/platform/queries.memql": strings.Replace(queries,
+				"/// Goes.\n@description(\"goes\")\n@cache(\n  ttl: 5\n)\nquery site siteGone {\n  args {\n    id string @required\n  }\n  filter row => row.id == args.id\n}\n", "", 1)}},
+		{"a one-line seed row goes with its description",
+			"# a comment, then a blank line\n\ndsl/rbac/seeds.memql seed cap-owner-deploy\n", "",
+			map[string]string{"dsl/rbac/seeds.memql": strings.Replace(seeds,
+				"@description(\"owner: deploy\")\nseed capability cap-owner-deploy { roleSlug: \"owner\"  verb: \"execute\"  resourceType: \"app:x/deploy\"  predefined: true }\n", "", 1)}},
+		{"a list with nothing on it changes nothing",
+			"# nothing has moved yet\n", "",
+			map[string]string{"dsl/platform/queries.memql": queries, "dsl/rbac/seeds.memql": seeds}},
+		{"a name the engine copy lacks",
+			"dsl/platform/queries.memql query siteNowhere\n",
+			"query siteNowhere is not in dsl/platform/queries.memql", nil},
+		{"a file the engine copy lacks",
+			"dsl/platform/nofile.memql query siteGone\n",
+			"dsl/platform/nofile.memql is not in the engine copy", nil},
+		{"a line that is not a file, a kind and a name",
+			"dsl/platform/queries.memql siteGone\n",
+			"line 1 of", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			engine, list := t.TempDir(), filepath.Join(t.TempDir(), "moved.txt")
+			writeTree(t, engine, map[string]string{"dsl/platform/queries.memql": queries, "dsl/rbac/seeds.memql": seeds})
+			writeTree(t, filepath.Dir(list), map[string]string{"moved.txt": tc.moved})
+			out, err := exec.Command("bash", "lint.sh", "delete", engine, list).CombinedOutput()
+			switch {
+			case tc.fails == "" && err != nil:
+				t.Fatalf("want a pass, got %v:\n%s", err, out)
+			case tc.fails != "" && err == nil:
+				t.Fatalf("want a failure (%s), got a pass:\n%s", tc.fails, out)
+			case tc.fails != "" && !strings.Contains(string(out), tc.fails):
+				t.Fatalf("want the failure to say %q:\n%s", tc.fails, out)
+			}
+			for name, want := range tc.want {
+				got, err := os.ReadFile(filepath.Join(engine, filepath.FromSlash(name)))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if string(got) != want {
+					t.Fatalf("%s after the step:\n%s\nwant:\n%s", name, got, want)
+				}
+			}
+		})
+	}
+}
+
+func TestTheMovedListOnlyNamesWhatAnAppHereDeclares(t *testing.T) {
+	linter := os.Getenv("MEMQL_LINTER")
+	if linter == "" {
+		t.Fatal("MEMQL_LINTER is unset: run `make test`, which builds today's linter and names it here")
+	}
+	app := map[string]string{
+		"app/memql.toml":     "memql = \"1.0\"\nedition = \"2026\"\n",
+		"app/concepts.memql": "@belongsTo(cluster)\nconcept note {\n  title string\n}\n",
+	}
+	for _, tc := range []struct {
+		name  string
+		moved string
+		fails string
+	}{
+		{"a listed name an app here declares", "dsl/platform/concepts.memql concept note\n", ""},
+		{"a list with nothing on it", "# nothing has moved yet\n", ""},
+		{"a listed name no app here declares", "dsl/platform/queries.memql query siteById\n",
+			"no app here declares query siteById"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			root, list := t.TempDir(), filepath.Join(t.TempDir(), "moved.txt")
+			writeTree(t, root, app)
+			writeTree(t, filepath.Dir(list), map[string]string{"moved.txt": tc.moved})
+			out, err := exec.Command("bash", "lint.sh", "run", linter, root, list).CombinedOutput()
+			switch {
+			case tc.fails == "" && err != nil:
+				t.Fatalf("want a pass, got %v:\n%s", err, out)
+			case tc.fails != "" && err == nil:
+				t.Fatalf("want a failure (%s), got a pass:\n%s", tc.fails, out)
+			case tc.fails != "" && !strings.Contains(string(out), tc.fails):
+				t.Fatalf("want the failure to say %q:\n%s", tc.fails, out)
+			}
+		})
+	}
+}
+
+func TestAChangedListBuildsANewLinter(t *testing.T) {
+	linterFor := func(moved string) string {
+		list := filepath.Join(t.TempDir(), "moved.txt")
+		writeTree(t, filepath.Dir(list), map[string]string{"moved.txt": moved})
+		out, err := exec.Command("make", "--no-print-directory", "-n", "-C", "..", "lint", "MOVED="+list).CombinedOutput()
+		if err != nil {
+			t.Fatalf("make -n lint: %v:\n%s", err, out)
+		}
+		name := regexp.MustCompile(`\.cache/memqllint-[0-9a-f]{40}-[0-9a-f]+`).FindString(string(out))
+		if name == "" {
+			t.Fatalf("no linter named by the list's hash in:\n%s", out)
+		}
+		return name
+	}
+	empty := linterFor("")
+	moved := linterFor("dsl/platform/queries.memql query siteById\n")
+	if empty == moved {
+		t.Fatalf("a changed list kept the linter %s", empty)
+	}
+	if again := linterFor("dsl/platform/queries.memql query siteById\n"); again != moved {
+		t.Fatalf("the same list named two linters: %s and %s", moved, again)
+	}
+}

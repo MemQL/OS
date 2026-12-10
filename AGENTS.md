@@ -18,10 +18,14 @@ copy.
 | `make lint` | Lints the apps' DSL with today's linter. |
 
 `make lint` builds the linter once from the engine commit the Makefile records,
-keeps it in `.cache/`, and fails on any error or warning. Its note naming the
-domains the linter's second tier left out is part of the result: those domains
-were checked by the first tier only. A `.memql` file never carries
-`@displayCard`; a test fails on it.
+keeps it in `.cache/`, and fails on any error or warning. Before it builds, it
+deletes from its own copy of the engine each declaration `scripts/moved.txt`
+lists: what moved here, which the linter would otherwise refuse as a second
+declaration of the same name. A changed list builds the linter again, and a
+listed name the engine copy lacks, or that no app here declares, fails. Its
+note naming the domains the linter's second tier left out is part of the
+result: those domains were checked by the first tier only. A `.memql` file
+never carries `@displayCard`; a test fails on it.
 
 ## Rules
 

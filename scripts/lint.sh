@@ -3,12 +3,22 @@
 # lint.sh -- check the apps' DSL with today's linter, at the recorded commit of
 # today's engine. Until the new engine can load the apps, this is their check.
 #
-#   bash scripts/lint.sh build <engine repository> <commit> <linter>
-#   bash scripts/lint.sh run <linter> <root>
+#   bash scripts/lint.sh build <engine repository> <commit> <moved> <linter>
+#   bash scripts/lint.sh run <linter> <root> [<moved>]
+#   bash scripts/lint.sh delete <engine checkout> <moved>
 #
-# build fetches exactly that commit, builds cmd/memqllint from it and keeps
-# only the binary. run lints <root> and fails on an error, on a warning, and on
-# a run that read no file while .memql files are there.
+# build fetches exactly that commit, deletes from it what <moved> lists, builds
+# cmd/memqllint from it and keeps only the binary. run lints <root> and fails
+# on an error, on a warning, and on a run that read no file while .memql files
+# are there. delete is build's second step on its own, so it can be tested.
+#
+# <moved> lists what moved here from the engine, one declaration a line:
+# "<engine file> <kind> <name>", such as "dsl/platform/queries.memql query
+# packageById"; # starts a comment. Today's linter refuses an app here that
+# declares a query or a mutation under a name the engine still declares, so the
+# linter is built from a copy of the engine without them. The engine itself is
+# never changed. The list cannot hide a mistake: a name the engine copy lacks
+# stops the build, and a name no app here declares fails run.
 #
 # The linter checks in two tiers. The second mounts the root on today's engine
 # and leaves out every domain whose name that engine already holds (platform,
@@ -23,8 +33,64 @@ die() {
 	exit 1
 }
 
+# The awk function both checks share: is line the header of the declaration
+# <kind> ... <name>, as in "query site siteById {" or "seed capability x { ... }"?
+header='function header(line,  w, n) {
+	if (line !~ /^[a-z]/) return 0
+	sub(/[{].*/, "", line)
+	n = split(line, w, " ")
+	return n >= 2 && w[1] == kind && w[n] == name
+}'
+
+# entries <moved>: its lines, without comments and blank lines, each checked
+# to be "<file> <kind> <name>".
+entries() {
+	local moved=$1 line n=0 file kind name extra
+	while IFS= read -r line || [[ -n $line ]]; do
+		n=$((n + 1))
+		line=${line%%#*}
+		[[ -n ${line//[[:space:]]/} ]] || continue
+		read -r file kind name extra <<<"$line"
+		[[ -n $name && -z $extra ]] || die "line $n of $moved: want '<engine file> <kind> <name>', got '$line'"
+		echo "$file $kind $name"
+	done <"$moved"
+}
+
+# delete <checkout> <moved>: removes each listed declaration from the engine
+# checkout, with the doc comments and annotations right above it.
+delete() {
+	local checkout=$1 moved=$2 file kind name list
+	list=$(entries "$moved")
+	while read -r file kind name; do
+		[[ -n $file ]] || continue
+		[[ -f $checkout/$file ]] || die "$file is not in the engine copy"
+		awk -v kind="$kind" -v name="$name" "$header"'
+			function braces(s,  open) { open = gsub(/[{]/, "", s); return open - gsub(/[}]/, "", s) }
+			skip { depth += braces($0); if (depth <= 0) skip = 0; next }
+			!found && header($0) { found = 1; held = ""; depth = braces($0); skip = depth > 0; next }
+			/^(\/\/\/|@|[ \t]|\))/ { held = held $0 "\n"; next }
+			{ printf "%s", held; held = ""; print }
+			END { printf "%s", held; exit !found }
+		' "$checkout/$file" >"$checkout/$file.next" || die "$kind $name is not in $file"
+		mv "$checkout/$file.next" "$checkout/$file"
+	done <<<"$list"
+}
+
+# declared_here <root> <moved>: every listed name is declared by an app here.
+declared_here() {
+	local root=$1 moved=$2 file kind name list
+	list=$(entries "$moved")
+	while read -r file kind name; do
+		[[ -n $file ]] || continue
+		find "$root" -mindepth 1 -name '.*' -prune -o -name '*.memql' -print0 |
+			xargs -0 cat /dev/null |
+			awk -v kind="$kind" -v name="$name" "$header"' header($0) { found = 1 } END { exit !found }' ||
+			die "$moved lists $kind $name as moved here, but no app here declares $kind $name"
+	done <<<"$list"
+}
+
 build() {
-	local repo=$1 commit=$2 linter=$3 checkout
+	local repo=$1 commit=$2 moved=$3 linter=$4 checkout
 	[[ $commit =~ ^[0-9a-f]{40}$ ]] || die "the engine commit must be 40 hex characters, got '$commit'"
 	checkout=$(mktemp -d)
 	trap "rm -rf '$checkout'" EXIT # expanded now: $checkout is local and gone by exit
@@ -33,13 +99,15 @@ build() {
 	git -C "$checkout" fetch --quiet --depth 1 "$repo" "$commit" || die "could not fetch $commit from $repo"
 	git -C "$checkout" checkout --quiet --detach FETCH_HEAD
 	[[ $(git -C "$checkout" rev-parse HEAD) == "$commit" ]] || die "the fetch did not give commit $commit"
+	delete "$checkout" "$moved"
 	(cd "$checkout" && "${GO:-go}" build -o memqllint ./cmd/memqllint)
 	mkdir -p "$(dirname "$linter")"
 	mv "$checkout/memqllint" "$linter"
 }
 
 run() {
-	local linter=$1 root=$2 out status=0
+	local linter=$1 root=$2 moved=${3:-} out status=0
+	[[ -z $moved ]] || declared_here "$root" "$moved"
 	if [[ -z $(find "$root" -mindepth 1 -name '.*' -prune -o -name '*.memql' -print -quit) ]]; then
 		echo "No .memql file here yet: nothing to lint."
 		return
@@ -57,7 +125,8 @@ main() {
 	case $cmd in
 	build) build "$@" ;;
 	run) run "$@" ;;
-	*) die "usage: lint.sh build <engine repository> <commit> <linter> | run <linter> <root>" ;;
+	delete) delete "$@" ;;
+	*) die "usage: lint.sh build <engine repository> <commit> <moved> <linter> | run <linter> <root> [<moved>] | delete <engine checkout> <moved>" ;;
 	esac
 }
 

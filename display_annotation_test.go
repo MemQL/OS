@@ -5,7 +5,7 @@ package main
 // A MemQL app knows no screen: presentation belongs to the interface. Today's
 // DSL carries @displayCard, which tells a screen which fields fill the slots
 // of a card, and today's linter accepts it. So this check is the one thing
-// that keeps it out of every .memql file here (decision 67). Each annotation
+// that keeps it out of every .memql file here. Each annotation
 // left out of an app goes into the list of what was left out, with its concept
 // and the fields it named.
 
