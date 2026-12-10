@@ -3,6 +3,7 @@ package events
 import (
 	"context"
 	"sync"
+	"time"
 )
 
 // Snapshot is the last complete value of a read. HasValue stays true during
@@ -35,11 +36,13 @@ type readWatchers struct {
 
 // A fresh cycle fences off callbacks and fetches from every older connection.
 type readCycle struct {
-	ctx      context.Context
-	cancel   context.CancelFunc
-	stop     func()
-	notify   func(struct{})
-	revision uint64 // Counts live updates since this listener was attached.
+	ctx         context.Context
+	cancel      context.CancelFunc
+	stop        func()
+	notify      func(struct{})
+	revision    uint64 // Counts live updates since this listener was attached.
+	pending     bool
+	lastRefresh time.Time // Zero until registration completes and the initial fetch starts.
 }
 
 // NewRead creates an idle read. listen registers a listener for complete values
@@ -128,15 +131,36 @@ func (r *Read[T]) setAvailability(flag *bool, value bool) {
 // for retry while the fetch is pending are coalesced.
 func (r *Read[T]) Retry() {
 	r.mu.Lock()
-	c := r.cycle
-	if c == nil || r.state.Err == nil {
-		r.mu.Unlock()
+	defer r.mu.Unlock()
+	if c := r.cycle; c != nil && r.state.Err != nil {
+		r.requestLocked(c, 0)
+	}
+}
+
+// Refresh requests an authoritative snapshot on the current listener. Calls
+// inside minInterval of a recovery share it, even after it has completed.
+// A call during a pending fetch joins that fetch. An unavailable or
+// unobserved read does no work.
+func (r *Read[T]) Refresh(minInterval time.Duration) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if c := r.cycle; c != nil && !c.lastRefresh.IsZero() {
+		r.requestLocked(c, minInterval)
+	}
+}
+
+func (r *Read[T]) requestLocked(c *readCycle, minInterval time.Duration) {
+	now := time.Now()
+	if now.Sub(c.lastRefresh) < minInterval {
 		return
 	}
+	c.lastRefresh = now
+	if c.pending {
+		return
+	}
+	c.pending = true
 	r.state.Err = nil
-	revision := c.revision
-	r.mu.Unlock()
-	go r.refresh(c, revision)
+	go r.refresh(c, c.revision)
 }
 
 func (r *Read[T]) replaceCycleLocked() (old, next *readCycle) {
@@ -180,9 +204,8 @@ func (r *Read[T]) replaceListener(old, next *readCycle) {
 		return
 	}
 	next.stop = stop
-	revision := next.revision
+	r.requestLocked(next, 0)
 	r.mu.Unlock()
-	go r.refresh(next, revision)
 }
 
 func (r *Read[T]) refresh(c *readCycle, revision uint64) {
@@ -191,7 +214,12 @@ func (r *Read[T]) refresh(c *readCycle, revision uint64) {
 	}
 	value, err := r.fetch(c.ctx)
 	r.mu.Lock()
-	if r.cycle != c || c.revision != revision {
+	if r.cycle != c {
+		r.mu.Unlock()
+		return
+	}
+	c.pending = false
+	if c.revision != revision {
 		r.mu.Unlock()
 		return
 	}

@@ -5,6 +5,7 @@ package web_test
 import (
 	"context"
 	"slices"
+	"sync/atomic"
 	"syscall/js"
 	"testing"
 	"time"
@@ -99,5 +100,85 @@ func TestBrowserTabRecoversMissedChangesOnce(t *testing.T) {
 	fire(window, "offline")
 	if len(states) != before || closes != opens {
 		t.Errorf("after closing: reports=%d, previously %d; opens=%d closes=%d", len(states), before, opens, closes)
+	}
+}
+
+func TestBrowserVisibleWakeRefreshesTheObservedRead(t *testing.T) {
+	window := js.Global()
+	doc, nav := window.Get("document"), window.Get("navigator")
+	set := func(target js.Value, name string, value any) {
+		window.Get("Object").Call("defineProperty", target, name, map[string]any{"configurable": true, "value": value})
+	}
+	defer window.Get("Reflect").Call("deleteProperty", doc, "visibilityState")
+	defer window.Get("Reflect").Call("deleteProperty", nav, "onLine")
+	fire := func(target js.Value, name string) {
+		target.Call("dispatchEvent", window.Get("Event").New(name))
+	}
+	set(doc, "visibilityState", "hidden")
+	set(nav, "onLine", true)
+	var reads atomic.Int32
+	read := events.NewRead(func(func(int32)) func() { return func() {} },
+		func(context.Context) (int32, error) { return reads.Add(1), nil })
+	stop := web.WatchRead(read)
+	defer stop()
+	changed := make(chan struct{}, 1)
+	leave := read.Subscribe(func() {
+		select {
+		case changed <- struct{}{}:
+		default:
+		}
+	})
+	defer leave()
+	waitFor := func(want int32) {
+		t.Helper()
+		timeout := time.After(3 * time.Second)
+		for {
+			if state := read.Snapshot(); state.Current && state.Value == want {
+				return
+			}
+			select {
+			case <-changed:
+			case <-timeout:
+				t.Fatalf("waiting for read %d: snapshot=%+v fetches=%d", want, read.Snapshot(), reads.Load())
+			}
+		}
+	}
+	fire(window, "focus")
+	set(doc, "visibilityState", "visible")
+	fire(doc, "visibilitychange")
+	waitFor(1)
+	fire(window, "focus")
+	fire(window, "pageshow")
+	time.Sleep(time.Second)
+	if got := reads.Load(); got != 1 {
+		t.Fatalf("tab return and companion events started %d reads", got)
+	}
+	fire(window, "focus")
+	waitFor(2)
+
+	// A distinct suspension needs recovery even inside the last focus burst.
+	fire(window, "pagehide")
+	fire(window, "pageshow")
+	waitFor(3)
+	read.SetConnected(false)
+	time.Sleep(time.Second)
+	fire(window, "focus")
+	if read.Snapshot().Current {
+		t.Fatal("browser focus reconnected a disconnected transport")
+	}
+	read.SetConnected(true)
+	waitFor(4)
+	fire(window, "pageshow")
+	fire(window, "online")
+	time.Sleep(time.Second)
+	if got := reads.Load(); got != 4 {
+		t.Fatalf("companion events following reconnect started %d reads, want 4", got)
+	}
+	fire(window, "pageshow")
+	waitFor(5)
+	stop()
+	fire(window, "pagehide")
+	if !read.Snapshot().Current {
+		t.Error("stopped binding still parked its read")
 	}
 }
