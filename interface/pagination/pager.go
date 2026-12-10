@@ -7,6 +7,7 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/MemQL/OS/interface/internal/snapshotjson"
 	"github.com/MemQL/OS/interface/loading"
 )
 
@@ -24,6 +25,12 @@ type Snapshot[T any] struct {
 	Exhausted bool
 	Err       error
 	end       *pageEnd
+}
+
+// MarshalJSON withholds retained data and diagnostics when the read failed.
+func (s Snapshot[T]) MarshalJSON() ([]byte, error) {
+	type plain Snapshot[T]
+	return snapshotjson.Marshal(plain(s), s.Err)
 }
 
 // Each successful continuation has its own identity, even when two queries

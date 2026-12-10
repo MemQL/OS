@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/MemQL/OS/interface/internal/snapshotjson"
 	"github.com/MemQL/OS/interface/loading"
 )
 
@@ -17,7 +18,13 @@ type Snapshot[T any] struct {
 	HasValue bool
 	Loading  bool
 	Err      error
-	Changed  <-chan struct{}
+	Changed  <-chan struct{} `json:"-"`
+}
+
+// MarshalJSON withholds retained data and diagnostics when the read failed.
+func (s Snapshot[T]) MarshalJSON() ([]byte, error) {
+	type plain Snapshot[T]
+	return snapshotjson.Marshal(plain(s), s.Err)
 }
 
 // Cache belongs to one session. Use a key that identifies every input to a

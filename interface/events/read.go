@@ -5,6 +5,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/MemQL/OS/interface/internal/snapshotjson"
 	"github.com/MemQL/OS/interface/loading"
 )
 
@@ -16,6 +17,12 @@ type Snapshot[T any] struct {
 	HasValue bool
 	Current  bool
 	Err      error
+}
+
+// MarshalJSON withholds retained data and diagnostics when the read failed.
+func (s Snapshot[T]) MarshalJSON() ([]byte, error) {
+	type plain Snapshot[T]
+	return snapshotjson.Marshal(plain(s), s.Err)
 }
 
 // Read shares one replayable subscription for one read in one session.
