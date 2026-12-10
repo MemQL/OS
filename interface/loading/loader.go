@@ -4,6 +4,7 @@ package loading
 import (
 	"context"
 	"sync"
+	"time"
 )
 
 // Snapshot describes the most recently requested key. HasValue is true after
@@ -47,6 +48,14 @@ func (l *Loader[K, T]) Snapshot() Snapshot[K, T] {
 // read, even for the same key. Include the identity and inputs of the read in
 // key. The returned channel closes on completion, cancellation or replacement.
 func (l *Loader[K, T]) Load(parent context.Context, key K) <-chan struct{} {
+	return l.LoadAfter(parent, key, 0)
+}
+
+// LoadAfter makes key current immediately and waits for pause before fetching.
+// For search, call it when the input changes. Each call restarts the wait.
+// Use Load for explicit submission. A nonpositive pause skips the wait.
+// Cancellation and Clear also settle a request while it is waiting.
+func (l *Loader[K, T]) LoadAfter(parent context.Context, key K, pause time.Duration) <-chan struct{} {
 	ctx, cancel := context.WithCancel(parent)
 	r := &request{ctx: ctx, cancel: cancel, done: make(chan struct{})}
 	l.replace(r, Snapshot[K, T]{Key: key, Loading: true})
@@ -55,7 +64,19 @@ func (l *Loader[K, T]) Load(parent context.Context, key K) <-chan struct{} {
 		var zero T
 		l.finish(r, zero, ctx.Err())
 	})
+	var timer *time.Timer
+	if pause > 0 {
+		timer = time.NewTimer(pause)
+	}
 	go func() {
+		if timer != nil {
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return
+			case <-timer.C:
+			}
+		}
 		if ctx.Err() != nil {
 			return
 		}
