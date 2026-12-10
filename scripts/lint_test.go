@@ -1,0 +1,82 @@
+// lint_test.go -- the lint check can still fail.
+//
+// make test runs lint.sh on this repository, and its normal answer is "clean".
+// A check that had stopped checking would answer the same, so this runs it,
+// with the linter make built, on trees that must fail and on trees that must
+// pass.
+package scripts
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestTheLintCheckCatchesWhatItIsFor(t *testing.T) {
+	linter := os.Getenv("MEMQL_LINTER")
+	if linter == "" {
+		t.Fatal("MEMQL_LINTER is unset: run `make test`, which builds today's linter and names it here")
+	}
+	const toml = "memql = \"1.0\"\nedition = \"2026\"\n"
+	const note = "@belongsTo(cluster)\nconcept note {\n  title string\n}\n"
+	for _, tc := range []struct {
+		name  string
+		files map[string]string
+		fails string // the reason the check must give; "" means it must pass
+		shows string // a line the output must hold
+	}{
+		{"a clean domain",
+			map[string]string{"app/memql.toml": toml, "app/concepts.memql": note},
+			"", "OK: 1 file(s) loaded"},
+		{"no DSL yet",
+			map[string]string{"interface/x.go": "package x\n"},
+			"", "nothing to lint"},
+		{"a domain the second tier leaves out is named",
+			map[string]string{"platform/memql.toml": toml, "platform/concepts.memql": note},
+			"", "Skipped: platform"},
+		{"an unknown type",
+			map[string]string{"app/memql.toml": toml, "app/concepts.memql": "@belongsTo(cluster)\nconcept note {\n  title nosuchtype\n}\n"},
+			"the linter found errors", `unknown type "nosuchtype"`},
+		{"an import of a concept that does not exist",
+			map[string]string{"app/memql.toml": toml, "app/concepts.memql": note,
+				"app/queries.memql": "use app.concepts.{ nosuchconcept }\n"},
+			"the linter found errors", "nosuchconcept"},
+		{"no language line",
+			map[string]string{"app/concepts.memql": note},
+			"the linter found errors", "declares no language line"},
+		{"a warning",
+			map[string]string{"app/memql.toml": toml, "app/concepts.memql": "concept note {\n  title string\n}\n"},
+			"the linter warned", "declares no @belongsTo"},
+		{"DSL the linter does not read",
+			map[string]string{"_off/memql.toml": toml, "_off/concepts.memql": note},
+			"the linter checked no file", "OK: 0 file(s)"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			root := t.TempDir()
+			for name, body := range tc.files {
+				path := filepath.Join(root, filepath.FromSlash(name))
+				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			out, err := exec.Command("bash", "lint.sh", "run", linter, root).CombinedOutput()
+			switch {
+			case tc.fails == "" && err != nil:
+				t.Fatalf("want a pass, got %v:\n%s", err, out)
+			case tc.fails != "" && err == nil:
+				t.Fatalf("want a failure (%s), got a pass:\n%s", tc.fails, out)
+			case tc.fails != "" && !strings.Contains(string(out), tc.fails):
+				t.Fatalf("want the failure to say %q:\n%s", tc.fails, out)
+			}
+			if !strings.Contains(string(out), tc.shows) {
+				t.Fatalf("want the output to show %q:\n%s", tc.shows, out)
+			}
+		})
+	}
+}
