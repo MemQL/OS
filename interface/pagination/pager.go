@@ -132,7 +132,14 @@ func (p *Pager[T, ID]) Next(ctx context.Context) <-chan struct{} {
 
 func (p *Pager[T, ID]) load(ctx context.Context, firstOnly bool, observed *pageEnd) <-chan struct{} {
 	scope := access.FromContext(ctx)
+	closed := ctx.Done()
 	p.mu.Lock()
+	select {
+	case <-closed:
+		p.mu.Unlock()
+		return completed
+	default:
+	}
 	if scope != nil && !scope.Valid() {
 		p.mu.Unlock()
 		return completed

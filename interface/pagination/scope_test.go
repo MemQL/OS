@@ -58,6 +58,12 @@ func TestRetiredRequestCannotClaimOrRetireCurrentPager(t *testing.T) {
 	old := session.Scope().Context()
 	session.SetPermissions("current")
 	current := session.Scope().Context()
+	other := access.NewSession("current")
+	defer other.SignOut()
+	closedOther, closeOther := context.WithCancel(other.Scope().Context())
+	closeOther()
+	closedCurrent, closeCurrent := context.WithCancel(current)
+	closeCurrent()
 	var calls []string
 	p := pagination.New(func(_ context.Context, cursor string) (pagination.Page[int], error) {
 		calls = append(calls, cursor)
@@ -68,11 +74,17 @@ func TestRetiredRequestCannotClaimOrRetireCurrentPager(t *testing.T) {
 	}, func(i int) int { return i })
 
 	<-p.Next(old)
+	<-p.Next(closedOther)
 	<-p.Open(current)
 	if len(calls) != 1 || calls[0] != "" {
 		t.Fatalf("retired request displaced first page: %v", calls)
 	}
 	<-p.Next(old)
+	<-p.Next(closedOther)
+	<-p.Next(closedCurrent)
+	if got := p.Snapshot(); got.Err != nil || len(got.Rows) != 1 || got.Rows[0] != 1 {
+		t.Fatalf("closed caller changed retained page: %+v", got)
+	}
 	<-p.Next(current)
 	if len(calls) != 2 || calls[1] != "next" {
 		t.Fatalf("retired request displaced continuation: %v", calls)
@@ -81,8 +93,6 @@ func TestRetiredRequestCannotClaimOrRetireCurrentPager(t *testing.T) {
 		t.Fatalf("current result: %+v", got)
 	}
 
-	other := access.NewSession("current")
-	defer other.SignOut()
 	<-p.Open(other.Scope().Context())
 	if got := p.Snapshot(); got.Err == nil || len(got.Rows) != 0 {
 		t.Fatal("one pager continued serving rows after use from a second live scope")
