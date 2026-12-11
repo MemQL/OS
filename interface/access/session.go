@@ -1,4 +1,4 @@
-// Package access owns the lifetime of reads made under one authenticated
+// Package access owns the lifetime of operations made under one authenticated
 // session. The trusted session owner reports changes in effective permissions.
 // The revision identifies the permissions already resolved by the server.
 package access
@@ -42,7 +42,7 @@ func (s *Session) open(revision string) {
 	s.revision, s.current, s.cancel = revision, &Scope{life: ctx}, cancel
 }
 
-// Scope captures the authority under which a read or retained source starts.
+// Scope captures the authority under which an operation or retained source starts.
 func (s *Session) Scope() *Scope {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -52,7 +52,7 @@ func (s *Session) Scope() *Scope {
 	return s.current
 }
 
-// SetPermissions retires old reads when the trusted effective-access
+// SetPermissions retires the previous scope when the trusted effective-access
 // revision changes. Equivalent updates preserve pending work.
 func (s *Session) SetPermissions(revision string) {
 	s.mu.Lock()
@@ -64,7 +64,7 @@ func (s *Session) SetPermissions(revision string) {
 	s.open(revision)
 }
 
-// SignOut permanently closes this session and retires its pending reads.
+// SignOut permanently closes this session and retires its scope.
 func (s *Session) SignOut() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -74,7 +74,7 @@ func (s *Session) SignOut() {
 	}
 }
 
-// Valid reports whether this scope can still publish a result.
+// Valid reports whether this scope can still dispatch work or publish a result.
 func (s *Scope) Valid() bool { return s != nil && s.life != nil && s.life.Err() == nil }
 
 // Context carries the scope and shares its lifetime.
@@ -105,7 +105,7 @@ func (s *Scope) Bind(parent context.Context) (context.Context, context.CancelFun
 	}
 }
 
-// FromContext returns the scope attached to a read, or nil for an unscoped call.
+// FromContext returns the scope attached to a request, or nil for an unscoped call.
 func FromContext(ctx context.Context) *Scope {
 	s, _ := ctx.Value(scopeKey{}).(*Scope)
 	return s

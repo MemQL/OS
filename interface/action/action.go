@@ -6,6 +6,8 @@ import (
 	"errors"
 	"sync"
 	"time"
+
+	"github.com/MemQL/OS/interface/access"
 )
 
 // ErrBlocked means this attempt was declined locally and its work never ran.
@@ -38,11 +40,21 @@ func New(cooldown time.Duration) *Action {
 // RetryAfter() time.Duration, Run honors that additional wait from the refusal.
 // A retry always requires another call to Run.
 func (a *Action) Run(work func() error) error {
+	return a.run(nil, work)
+}
+
+func (a *Action) run(scope *access.Scope, work func() error) error {
 	a.mu.Lock()
 	now := time.Now()
 	if a.pending || now.Before(a.retryAt) {
 		a.mu.Unlock()
 		return ErrBlocked
+	}
+	// Check at admission, after any wait for the guard and before spending
+	// the cooldown. The request's cancellation notice can arrive later.
+	if scope != nil && !scope.Valid() {
+		a.mu.Unlock()
+		return context.Canceled
 	}
 	a.pending = true
 	a.retryAt = now.Add(a.cooldown)
@@ -66,17 +78,22 @@ func (a *Action) Run(work func() error) error {
 	return err
 }
 
-// RunContext runs the guarded write with the caller's context. Cancel the
-// context when the caller closes. If work finishes after cancellation, the
-// caller receives ctx.Err(). The guard stays pending until work returns and
-// honors any retry window the server reports, including a late refusal.
+// RunContext runs the guarded write with the caller's context. A protected
+// write checks its captured access scope at dispatch and before returning
+// the outcome. A retired scope yields context.Canceled. A canceled request
+// yields ctx.Err(). The guard stays pending until work returns and honors
+// any retry window the server reports, including a late refusal.
 func (a *Action) RunContext(ctx context.Context, work func(context.Context) error) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	err := a.Run(func() error { return work(ctx) })
+	scope := access.FromContext(ctx)
+	err := a.run(scope, func() error { return work(ctx) })
 	if canceled := ctx.Err(); canceled != nil {
 		return canceled
+	}
+	if scope != nil && !scope.Valid() {
+		return context.Canceled
 	}
 	return err
 }
