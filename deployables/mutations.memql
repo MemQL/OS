@@ -325,8 +325,8 @@ mutation package recordPackageUpstreamVersion {
   }
 }
 
-/// Make a new version of a site its candidate: it is stored and can be previewed, and what the site
-/// serves does not change. A storefront takes no candidate but the version it serves.
+/// Select the bundle to preview. A storefront may preview a different bundle or its current
+/// serving bundle. Setting the candidate leaves the serving version in place.
 @requiresCapability("execute", "app:deployables/preview")
 mutation site setSiteCandidate {
   args {
