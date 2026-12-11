@@ -14,6 +14,9 @@ type Session struct {
 	revision string
 	current  *Scope
 	cancel   context.CancelFunc
+
+	checksStarted uint64
+	checksThrough uint64 // Replies through this check have been superseded or applied.
 }
 
 // Scope identifies one uninterrupted period of effective access. Captured
@@ -52,11 +55,17 @@ func (s *Session) Scope() *Scope {
 	return s.current
 }
 
-// SetPermissions retires the previous scope when the trusted effective-access
-// revision changes. Equivalent updates preserve pending work.
+// SetPermissions applies a direct, already-ordered update from the trusted
+// session owner. It supersedes pending checks even when the revision is
+// unchanged. Use CheckStanding for asynchronous authority reads.
 func (s *Session) SetPermissions(revision string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.checksThrough = s.checksStarted
+	s.setPermissionsLocked(revision)
+}
+
+func (s *Session) setPermissionsLocked(revision string) {
 	if s.cancel == nil || revision == s.revision {
 		return
 	}
