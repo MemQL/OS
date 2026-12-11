@@ -174,3 +174,38 @@ func TestPublicRowsStayWithheldThroughPageRetry(t *testing.T) {
 		t.Fatalf("after a valid page: %s, error %v", data, err)
 	}
 }
+
+func TestCancellationDuringPagePreparationPreservesCursor(t *testing.T) {
+	ctx, closeCaller := context.WithCancel(t.Context())
+	defer closeCaller()
+	var cursors []string
+	p := pagination.New(func(_ context.Context, cursor string) (pagination.Page[int], error) {
+		cursors = append(cursors, cursor)
+		switch len(cursors) {
+		case 1:
+			return pagination.Page[int]{Rows: []int{1}, NextCursor: "next"}, nil
+		case 2:
+			return pagination.Page[int]{Rows: []int{2}}, nil
+		default:
+			return pagination.Page[int]{Rows: []int{3}}, nil
+		}
+	}, func(row int) int {
+		if row == 2 {
+			// The caller closes after the fetch succeeds, while the pager
+			// is identifying the rows for publication.
+			closeCaller()
+		}
+		return row
+	})
+
+	<-p.Open(t.Context())
+	<-p.Next(ctx)
+	if got := p.Snapshot(); !errors.Is(got.Err, context.Canceled) || got.Exhausted || !slices.Equal(got.Rows, []int{1}) {
+		t.Fatalf("canceled page changed the retained result: %+v", got)
+	}
+	<-p.Next(t.Context())
+	got := p.Snapshot()
+	if !slices.Equal(cursors, []string{"", "next", "next"}) || got.Err != nil || !got.Exhausted || !slices.Equal(got.Rows, []int{1, 3}) {
+		t.Fatalf("retry used cursors %q and returned %+v", cursors, got)
+	}
+}

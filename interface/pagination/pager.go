@@ -166,11 +166,11 @@ func (p *Pager[T, ID]) load(ctx context.Context, firstOnly bool, observed *pageE
 	p.mu.Unlock()
 	ready := p.read.Load(ctx, cursor)
 	close(admitted)
-	go p.finish(ready, done)
+	go p.finish(ctx, ready, done)
 	return done
 }
 
-func (p *Pager[T, ID]) finish(ready <-chan struct{}, done chan struct{}) {
+func (p *Pager[T, ID]) finish(ctx context.Context, ready <-chan struct{}, done chan struct{}) {
 	<-ready
 	result := p.read.Snapshot()
 	p.read.Clear()
@@ -183,6 +183,9 @@ func (p *Pager[T, ID]) finish(ready <-chan struct{}, done chan struct{}) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.err = result.Err
+	if err := ctx.Err(); err != nil {
+		p.err = err
+	}
 	if p.retired() {
 		p.err = context.Canceled
 		p.rows, p.seenIDs, p.cursors, p.end = nil, nil, nil, nil
