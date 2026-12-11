@@ -17,6 +17,7 @@ copy.
 | `make test-client` | Generates the Deployables Go client with the linter's tooling pin and tests its public calls headlessly. |
 | `make test-web` | Runs the WebAssembly acceptance tests in headless Chromium. |
 | `make lint` | Lints the apps' DSL with today's linter. |
+| `make nodes` | Builds the sign-in node and the API node into `bin/`: the engine and the apps here. |
 
 `make lint` builds the linter once from the engine commit the Makefile records,
 keeps it in `.cache/`, and fails on any error or warning. Before it builds, it
