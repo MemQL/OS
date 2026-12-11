@@ -50,3 +50,27 @@ dsl/platform/queries.memql query packagesTrackingRepos
 dsl/platform/mutations.memql mutation recordPackageUpstreamVersion
 dsl/platform/mutations.memql mutation setPackageAutoDeploy
 dsl/platform/builtins.memql builtin packageSetAutoDeploy
+
+# deployables: what asks for a Deployables permission on a site, and the
+# package's deployed-version decision. The site row stays in the engine.
+dsl/platform/mutations.memql mutation setSiteCandidate
+dsl/platform/mutations.memql mutation promoteSiteCandidate
+dsl/platform/mutations.memql mutation updateSiteStatus
+dsl/platform/mutations.memql mutation recordPackageDeployedVersion
+dsl/platform/builtins.memql builtin packageReconcileDeployedVersion
+dsl/platform/automations.memql automation notePackageVersionOnSiteChange
+dsl/rbac/seeds.memql seed cap-owner-execute-app-deployables-publish
+dsl/rbac/seeds.memql seed cap-developer-execute-app-deployables-publish
+dsl/rbac/seeds.memql seed cap-owner-execute-app-deployables-preview
+dsl/rbac/seeds.memql seed cap-developer-execute-app-deployables-preview
+
+# Today's engine keeps these and no app here takes them. Each requires
+# app:deployables/publish or app:deployables/preview, whose rows moved here:
+# cut so the copy still loads.
+dsl/platform/builtins.memql builtin packageRollback cut
+dsl/platform/mutations.memql mutation clearSiteCandidate cut
+dsl/platform/mutations.memql mutation updateSiteSandboxSettings cut
+dsl/platform/mutations.memql mutation revokeSitePreviewGrant cut
+dsl/platform/builtins.memql builtin sitePreviewOpen cut
+dsl/platform/builtins.memql builtin sitePreviewProbe cut
+dsl/shopify/overlay/builtins.memql builtin storefrontProbe cut

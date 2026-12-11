@@ -1,0 +1,12 @@
+/// When a site that names a source changes, decide that source's deployed version again. A
+/// repeated or reordered event costs a decision, never a wrong one.
+@trigger(event="node.updated", concept="v1:platform:site")
+@filter(row => row.packageId != "")
+@journalOnWrite
+automation notePackageVersionOnSiteChange {
+  args {
+    id         any
+    packageId  any
+  }
+  reconcile := builtin packageReconcileDeployedVersion(packageId: args.packageId, siteId: args.id)
+}

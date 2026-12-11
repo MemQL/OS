@@ -5,3 +5,15 @@
 seed capability cap-owner-execute-app-deployables-deploy { roleSlug: "owner"  verb: "execute"  resourceType: "app:deployables/deploy"  predefined: true }
 @description("developer: analyze and confirm a package's deployment run.")
 seed capability cap-developer-execute-app-deployables-deploy { roleSlug: "developer"  verb: "execute"  resourceType: "app:deployables/deploy"  predefined: true }
+
+// ---- app:deployables/publish -- go live, pause, roll back ----
+@description("owner: make a deployable's candidate live, pause it, or roll it back.")
+seed capability cap-owner-execute-app-deployables-publish { roleSlug: "owner"  verb: "execute"  resourceType: "app:deployables/publish"  predefined: true }
+@description("developer: make a deployable's candidate live, pause it, or roll it back.")
+seed capability cap-developer-execute-app-deployables-publish { roleSlug: "developer"  verb: "execute"  resourceType: "app:deployables/publish"  predefined: true }
+
+// ---- app:deployables/preview -- publish a candidate version and preview it ----
+@description("owner: publish a candidate version of a deployable and preview it.")
+seed capability cap-owner-execute-app-deployables-preview { roleSlug: "owner"  verb: "execute"  resourceType: "app:deployables/preview"  predefined: true }
+@description("developer: publish a candidate version of a deployable and preview it.")
+seed capability cap-developer-execute-app-deployables-preview { roleSlug: "developer"  verb: "execute"  resourceType: "app:deployables/preview"  predefined: true }

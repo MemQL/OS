@@ -28,3 +28,13 @@ builtin packageSetAutoDeploy {
   packageId   string!  @description("The package row to switch.")
   autoDeploy  boolean! @description("True arms it; false restores the confirm for every run.")
 }
+
+// The gate is in the handler: a call without internal origin is refused before anything is read.
+
+@executor("integration.packages.reconcileDeployedVersion")
+@args(profile="object")
+@description("Decide a source's deployed version again after one of its sites changed. Reads the package, its runs and its sites, under the package's deployed-version lock and fresh, and writes deployedVersion and updateAvailable only when they differ: the version is the newest succeeded run whose every published app is what its site serves or was moved on by a newer run. Nothing is decided while a run is publishing.")
+builtin packageReconcileDeployedVersion {
+  packageId  string!  @description("The package the changed site names, from the site row as written.")
+  siteId     string   @description("The site that changed, for the log line.")
+}
