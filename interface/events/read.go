@@ -5,6 +5,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/MemQL/OS/interface/access"
 	"github.com/MemQL/OS/interface/internal/snapshotjson"
 	"github.com/MemQL/OS/interface/loading"
 )
@@ -18,12 +19,13 @@ type Snapshot[T any] struct {
 	Current  bool
 	Err      error
 	withheld bool // A failed fetch keeps the value private until a new result arrives.
+	scope    *access.Scope
 }
 
 // MarshalJSON withholds a failed read through retries and reconnection.
 func (s Snapshot[T]) MarshalJSON() ([]byte, error) {
 	type plain Snapshot[T]
-	return snapshotjson.Marshal(plain(s), s.Err != nil || s.withheld)
+	return snapshotjson.Marshal(plain(s), s.Err != nil || s.withheld, s.scope)
 }
 
 // Read shares one replayable subscription for one read in one session.
@@ -31,6 +33,7 @@ type Read[T any] struct {
 	listen  func(func(T)) func()
 	fetch   func(context.Context) (T, error)
 	changes *Feed[struct{}]
+	scope   *access.Scope
 
 	mu        sync.Mutex
 	connected bool
@@ -66,11 +69,28 @@ func NewRead[T any](listen func(func(T)) func(), fetch func(context.Context) (T,
 	return r
 }
 
+// NewScopedRead binds both the listener and authoritative fetch to one access
+// scope. Retirement releases the listener and makes earlier snapshots private.
+// A new access scope needs a new read.
+func NewScopedRead[T any](scope *access.Scope, listen func(func(T)) func(), fetch func(context.Context) (T, error)) *Read[T] {
+	r := NewRead(listen, fetch)
+	if scope == nil {
+		scope = new(access.Scope)
+	}
+	r.scope = scope
+	return r
+}
+
+func (r *Read[T]) retired() bool { return r.scope != nil && !r.scope.Valid() }
+
 // Subscribe retains the read until the returned release function is called.
 // Read Snapshot after subscribing and whenever changed is called. Changes may
 // be signalled by the transport or the fetch goroutine. The last release
 // cancels outstanding work and forgets this read's value.
 func (r *Read[T]) Subscribe(changed func()) func() {
+	if r.retired() {
+		return func() {}
+	}
 	return r.changes.Subscribe(func(struct{}) { changed() })
 }
 
@@ -78,7 +98,12 @@ func (r *Read[T]) Subscribe(changed func()) func() {
 func (r *Read[T]) Snapshot() Snapshot[T] {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.state
+	if r.retired() {
+		return Snapshot[T]{scope: r.scope}
+	}
+	s := r.state
+	s.scope = r.scope
+	return s
 }
 
 // Feedback observes the authoritative fetch on the active listener. An idle
@@ -87,6 +112,9 @@ func (r *Read[T]) Snapshot() Snapshot[T] {
 func (r *Read[T]) Feedback() loading.Feedback {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.retired() {
+		return loading.Feedback{}
+	}
 	c := r.cycle
 	if c == nil || c.settled == nil {
 		if r.nextFetch == nil {
@@ -108,19 +136,42 @@ func (r *Read[T]) watch(notify func(struct{})) func() {
 	r.state = Snapshot[T]{}
 	old, next := r.replaceCycleLocked()
 	r.mu.Unlock()
+
+	// Register before opening the listener, which can synchronously call
+	// user code or block. The last subscriber releases this registration.
+	var stopExpiry func() bool
+	if r.scope != nil {
+		stopExpiry = context.AfterFunc(r.scope.Context(), func() { r.unwatch(group, true) })
+	}
 	r.replaceListener(old, next)
 
 	return func() {
-		r.mu.Lock()
-		if r.watchers != group {
-			r.mu.Unlock()
-			return
+		if stopExpiry != nil {
+			stopExpiry()
 		}
-		r.watchers = nil
-		r.state = Snapshot[T]{}
-		old, _ := r.replaceCycleLocked()
+		r.unwatch(group, false)
+	}
+}
+
+func (r *Read[T]) unwatch(group *readWatchers, expired bool) {
+	r.mu.Lock()
+	if r.watchers != group {
 		r.mu.Unlock()
-		r.replaceListener(old, nil)
+		return
+	}
+	r.watchers = nil
+	r.state = Snapshot[T]{}
+	old, _ := r.replaceCycleLocked()
+	if r.retired() && r.nextFetch != nil {
+		close(r.nextFetch)
+		r.nextFetch = nil
+	}
+	r.mu.Unlock()
+	// Closing a transport listener can block. Let subscribers discard the
+	// old value as soon as this group has detached.
+	defer r.replaceListener(old, nil)
+	if expired {
+		group.notify(struct{}{})
 	}
 }
 
@@ -182,6 +233,9 @@ func (r *Read[T]) Refresh(minInterval time.Duration) {
 }
 
 func (r *Read[T]) requestLocked(c *readCycle, minInterval time.Duration) {
+	if c.ctx.Err() != nil {
+		return
+	}
 	now := time.Now()
 	if now.Sub(c.lastRefresh) < minInterval {
 		return
@@ -202,8 +256,12 @@ func (r *Read[T]) requestLocked(c *readCycle, minInterval time.Duration) {
 
 func (r *Read[T]) replaceCycleLocked() (old, next *readCycle) {
 	old = r.cycle
-	if r.connected && r.active && r.watchers != nil {
-		ctx, cancel := context.WithCancel(context.Background())
+	if r.connected && r.active && r.watchers != nil && !r.retired() {
+		parent := context.Background()
+		if r.scope != nil {
+			parent = r.scope.Context()
+		}
+		ctx, cancel := context.WithCancel(parent)
 		next = &readCycle{ctx: ctx, cancel: cancel, notify: r.watchers.notify}
 	}
 	r.cycle = next
@@ -233,7 +291,7 @@ func (r *Read[T]) replaceListener(old, next *readCycle) {
 	}
 	stop := r.listen(func(value T) {
 		r.mu.Lock()
-		if r.cycle != next {
+		if r.cycle != next || next.ctx.Err() != nil {
 			r.mu.Unlock()
 			return
 		}
@@ -262,7 +320,7 @@ func (r *Read[T]) refresh(c *readCycle, revision uint64) {
 	}
 	value, err := r.fetch(c.ctx)
 	r.mu.Lock()
-	if r.cycle != c {
+	if r.cycle != c || c.ctx.Err() != nil {
 		r.mu.Unlock()
 		return
 	}

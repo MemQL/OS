@@ -9,31 +9,55 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"log/slog"
+	"sync"
+
+	"github.com/MemQL/OS/interface/access"
 )
 
 // Reply is ready for transport. It retains neither a failed operation's
 // partial result nor its error. Re-encoding it preserves its reference.
 type Reply struct {
-	value   json.RawMessage
-	errorID string
+	value    json.RawMessage
+	errorID  string
+	delivery *scopedDelivery
 }
 
-// Failed tells the transport whether the operation produced a public error.
-func (r Reply) Failed() bool { return r.errorID != "" }
+// Copies of a buffered reply share its access lifetime and failure receipt.
+type scopedDelivery struct {
+	scope  *access.Scope
+	report func() string
+}
+
+func (d *scopedDelivery) retired() bool { return d != nil && !d.scope.Valid() }
+
+func (r Reply) failureID() string {
+	if r.delivery.retired() {
+		return r.delivery.report()
+	}
+	return r.errorID
+}
+
+// Failed also checks whether a buffered result still belongs to the caller.
+func (r Reply) Failed() bool { return r.failureID() != "" }
 
 func (r Reply) MarshalJSON() ([]byte, error) {
-	if r.Failed() {
-		type failure struct {
-			Message string `json:"message"`
-			ID      string `json:"error_id"`
+	id := r.failureID()
+	if id == "" {
+		data, err := json.Marshal(struct {
+			Value json.RawMessage `json:"value"`
+		}{r.value})
+		// Preparing a large reply can outlast its scope.
+		if id = r.failureID(); id == "" {
+			return data, err
 		}
-		return json.Marshal(struct {
-			Error failure `json:"error"`
-		}{failure{"Something went wrong. Contact an administrator with this reference.", r.errorID}})
+	}
+	type failure struct {
+		Message string `json:"message"`
+		ID      string `json:"error_id"`
 	}
 	return json.Marshal(struct {
-		Value json.RawMessage `json:"value"`
-	}{r.value})
+		Error failure `json:"error"`
+	}{failure{"Something went wrong. Contact an administrator with this reference.", id}})
 }
 
 type loggerKey struct{}
@@ -49,6 +73,8 @@ func Logger(ctx context.Context) *slog.Logger {
 }
 
 // Call runs an operation and encodes its result before releasing any bytes.
+// Bind the request to the authenticated session's access scope for protected
+// reads. Retiring that scope withholds both in-flight and buffered results.
 // Use a server logger with the operation name or trace attached. A nil logger
 // uses the process default. Caller input never supplies the error reference.
 func Call[T any](ctx context.Context, logger *slog.Logger, operation func(context.Context) (T, error)) Reply {
@@ -60,9 +86,16 @@ func Call[T any](ctx context.Context, logger *slog.Logger, operation func(contex
 	}
 	logger = logger.With("error_id", id)
 	ctx = context.WithValue(ctx, loggerKey{}, logger)
-	data, stage, kind := encode(ctx, operation)
+	var delivery *scopedDelivery
+	if scope := access.FromContext(ctx); scope != nil {
+		delivery = &scopedDelivery{scope: scope, report: sync.OnceValue(func() string {
+			logger.Error("interface operation failed", "stage", "delivery", "failure_kind", "access_changed")
+			return id
+		})}
+	}
+	data, stage, kind := encode(ctx, operation, delivery)
 	if kind == "" {
-		return Reply{value: data}
+		return Reply{value: data, delivery: delivery}
 	}
 	logger.ErrorContext(ctx, "interface operation failed", "stage", stage, "failure_kind", kind)
 	return Reply{errorID: id}
@@ -70,17 +103,26 @@ func Call[T any](ctx context.Context, logger *slog.Logger, operation func(contex
 
 // Keep application code and its JSON marshaler inside the same boundary.
 // Neither panic values nor user-defined error formatters are needed here.
-func encode[T any](ctx context.Context, operation func(context.Context) (T, error)) (data json.RawMessage, stage, kind string) {
+func encode[T any](ctx context.Context, operation func(context.Context) (T, error), delivery *scopedDelivery) (data json.RawMessage, stage, kind string) {
 	// Every normal return sets kind explicitly. On unwinding, keep "panic"
 	// even if the runtime is configured to let recover return nil.
 	stage, kind = "operation", "panic"
 	defer func() { _ = recover() }()
+	if delivery.retired() {
+		return nil, stage, "access_changed"
+	}
 	value, err := operation(ctx)
+	if delivery.retired() {
+		return nil, stage, "access_changed"
+	}
 	if err != nil {
 		return nil, stage, "error"
 	}
 	stage = "encoding"
 	data, err = json.Marshal(value)
+	if delivery.retired() {
+		return nil, stage, "access_changed"
+	}
 	if err != nil {
 		return nil, stage, "error"
 	}

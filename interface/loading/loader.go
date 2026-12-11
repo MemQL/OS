@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/MemQL/OS/interface/access"
 	"github.com/MemQL/OS/interface/internal/snapshotjson"
 )
 
@@ -17,12 +18,13 @@ type Snapshot[K, T any] struct {
 	HasValue bool
 	Loading  bool
 	Err      error
+	scope    *access.Scope
 }
 
 // MarshalJSON withholds retained data and diagnostics when the read failed.
 func (s Snapshot[K, T]) MarshalJSON() ([]byte, error) {
 	type plain Snapshot[K, T]
-	return snapshotjson.Marshal(plain(s), s.Err != nil)
+	return snapshotjson.Marshal(plain(s), s.Err != nil, s.scope)
 }
 
 // A Loader holds one current read. Use separate loaders for independent reads.
@@ -53,6 +55,9 @@ func New[K, T any](fetch func(context.Context, K) (T, error)) *Loader[K, T] {
 func (l *Loader[K, T]) Snapshot() Snapshot[K, T] {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if s := l.state.scope; s != nil && !s.Valid() {
+		return Snapshot[K, T]{Err: context.Canceled, scope: s}
+	}
 	return l.state
 }
 
@@ -75,7 +80,10 @@ func (l *Loader[K, T]) LoadAfter(parent context.Context, key K, pause time.Durat
 		done:    make(chan struct{}),
 		started: make(chan struct{}),
 	}
-	l.replace(r, Snapshot[K, T]{Key: key, Loading: true})
+	scope := access.FromContext(parent)
+	if !l.replace(r, Snapshot[K, T]{Key: key, Loading: true, scope: scope}) {
+		return r.done
+	}
 
 	stop := context.AfterFunc(ctx, func() {
 		var zero T
@@ -97,6 +105,12 @@ func (l *Loader[K, T]) LoadAfter(parent context.Context, key K, pause time.Durat
 		if ctx.Err() != nil {
 			return
 		}
+		if scope != nil && !scope.Valid() {
+			var zero T
+			stop()
+			l.finish(r, zero, context.Canceled)
+			return
+		}
 		r.startedAt = time.Now()
 		close(r.started)
 		value, err := l.fetch(ctx, key)
@@ -111,8 +125,13 @@ func (l *Loader[K, T]) Clear() {
 	l.replace(nil, Snapshot[K, T]{})
 }
 
-func (l *Loader[K, T]) replace(next *request, state Snapshot[K, T]) {
+func (l *Loader[K, T]) replace(next *request, state Snapshot[K, T]) bool {
 	l.mu.Lock()
+	if state.scope != nil && !state.scope.Valid() {
+		l.mu.Unlock()
+		next.release()
+		return false
+	}
 	old := l.active
 	l.active, l.state = next, state
 	if next != nil && l.nextRead != nil {
@@ -123,6 +142,7 @@ func (l *Loader[K, T]) replace(next *request, state Snapshot[K, T]) {
 	if old != nil {
 		old.release()
 	}
+	return true
 }
 
 func (l *Loader[K, T]) finish(r *request, value T, err error) {
@@ -133,6 +153,9 @@ func (l *Loader[K, T]) finish(r *request, value T, err error) {
 	}
 	if cause := r.ctx.Err(); cause != nil {
 		err = cause
+	}
+	if scope := l.state.scope; scope != nil && !scope.Valid() {
+		err = context.Canceled
 	}
 	l.state.Loading = false
 	l.state.Err = err

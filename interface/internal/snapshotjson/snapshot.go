@@ -4,13 +4,19 @@ package snapshotjson
 import (
 	"encoding/json"
 	"errors"
+
+	"github.com/MemQL/OS/interface/access"
 )
 
-// Marshal expects a snapshot without its MarshalJSON method. The source
-// withholds the enclosing result while a failed read awaits recovery.
-func Marshal(snapshot any, withheld bool) ([]byte, error) {
-	if withheld {
+// Marshal withholds failed reads and checks the originating scope again
+// after encoding. A value's marshaler may outlast its caller's access.
+func Marshal(snapshot any, withheld bool, scope *access.Scope) ([]byte, error) {
+	if withheld || (scope != nil && !scope.Valid()) {
 		return nil, errors.New("read failed")
 	}
-	return json.Marshal(snapshot)
+	data, err := json.Marshal(snapshot)
+	if scope != nil && !scope.Valid() {
+		return nil, errors.New("read failed")
+	}
+	return data, err
 }

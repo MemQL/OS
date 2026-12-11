@@ -7,6 +7,7 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/MemQL/OS/interface/access"
 	"github.com/MemQL/OS/interface/internal/snapshotjson"
 	"github.com/MemQL/OS/interface/loading"
 )
@@ -26,12 +27,13 @@ type Snapshot[T any] struct {
 	Err       error
 	end       *pageEnd
 	withheld  bool
+	scope     *access.Scope
 }
 
 // MarshalJSON withholds rows after a failure until the next page is validated.
 func (s Snapshot[T]) MarshalJSON() ([]byte, error) {
 	type plain Snapshot[T]
-	return snapshotjson.Marshal(plain(s), s.Err != nil || s.withheld)
+	return snapshotjson.Marshal(plain(s), s.Err != nil || s.withheld, s.scope)
 }
 
 // Each successful continuation has its own identity, even when two queries
@@ -40,12 +42,15 @@ type pageEnd struct{ cursor string }
 
 // A Pager belongs to one query in one session. Retain it when a caller
 // closes. Use a separate pager when the caller, effective permissions, filter
-// or order changes. A continuation only validates the next page.
+// or order changes. A continuation only validates the next page. For a
+// protected query, pass the same access scope on every page request.
 type Pager[T any, ID comparable] struct {
 	read *loading.Loader[string, Page[T]]
 	id   func(T) ID
 
 	mu        sync.Mutex
+	bound     bool // The first page fixes the scope for the whole query.
+	scope     *access.Scope
 	rows      []T
 	seenIDs   map[ID]struct{}
 	cursors   map[string]struct{}
@@ -73,6 +78,9 @@ func New[T any, ID comparable](fetch func(context.Context, string) (Page[T], err
 func (p *Pager[T, ID]) Snapshot() Snapshot[T] {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.retired() {
+		return Snapshot[T]{Err: context.Canceled, scope: p.scope}
+	}
 	return Snapshot[T]{
 		Rows:      slices.Clone(p.rows),
 		Loading:   p.pending != nil,
@@ -80,6 +88,7 @@ func (p *Pager[T, ID]) Snapshot() Snapshot[T] {
 		Err:       p.err,
 		end:       p.end,
 		withheld:  p.withheld,
+		scope:     p.scope,
 	}
 }
 
@@ -89,7 +98,7 @@ func (p *Pager[T, ID]) Snapshot() Snapshot[T] {
 func (p *Pager[T, ID]) Feedback() loading.Feedback {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.exhausted {
+	if p.exhausted || p.retired() {
 		return loading.Feedback{}
 	}
 	if p.pending == nil {
@@ -122,7 +131,22 @@ func (p *Pager[T, ID]) Next(ctx context.Context) <-chan struct{} {
 }
 
 func (p *Pager[T, ID]) load(ctx context.Context, firstOnly bool, observed *pageEnd) <-chan struct{} {
+	scope := access.FromContext(ctx)
 	p.mu.Lock()
+	if scope != nil && !scope.Valid() {
+		p.mu.Unlock()
+		return completed
+	}
+	if !p.bound {
+		p.scope, p.bound = scope, true
+	} else if p.scope != scope {
+		// Rows from two access lifetimes cannot form one query result.
+		p.scope = new(access.Scope)
+	}
+	if p.retired() {
+		p.mu.Unlock()
+		return completed
+	}
 	if p.exhausted || (firstOnly && p.end != nil) || (observed != nil && (p.end != observed || p.err != nil)) {
 		p.mu.Unlock()
 		return completed
@@ -159,6 +183,10 @@ func (p *Pager[T, ID]) finish(ready <-chan struct{}, done chan struct{}) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.err = result.Err
+	if p.retired() {
+		p.err = context.Canceled
+		p.rows, p.seenIDs, p.cursors, p.end = nil, nil, nil, nil
+	}
 	if p.err == nil {
 		p.err = p.appendPage(page, ids)
 	}
@@ -166,6 +194,9 @@ func (p *Pager[T, ID]) finish(ready <-chan struct{}, done chan struct{}) {
 	p.pending, p.admitted = nil, nil
 	close(done)
 }
+
+// Called under p.mu.
+func (p *Pager[T, ID]) retired() bool { return p.scope != nil && !p.scope.Valid() }
 
 func (p *Pager[T, ID]) appendPage(page Page[T], ids []ID) error {
 	if page.NextCursor != "" {

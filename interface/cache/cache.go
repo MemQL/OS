@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/MemQL/OS/interface/access"
 	"github.com/MemQL/OS/interface/internal/snapshotjson"
 	"github.com/MemQL/OS/interface/loading"
 )
@@ -20,20 +21,23 @@ type Snapshot[T any] struct {
 	Err      error
 	Changed  <-chan struct{} `json:"-"`
 	withheld bool
+	scope    *access.Scope
 }
 
-// MarshalJSON withholds a failed read until a fresh value arrives.
+// MarshalJSON withholds failed reads and snapshots whose access has expired.
 func (s Snapshot[T]) MarshalJSON() ([]byte, error) {
 	type plain Snapshot[T]
-	return snapshotjson.Marshal(plain(s), s.Err != nil || s.withheld)
+	return snapshotjson.Marshal(plain(s), s.Err != nil || s.withheld, s.scope)
 }
 
 // Cache belongs to one session. Use a key that identifies every input to a
 // read and treat cached values as immutable.
 type Cache[K comparable, T any] struct {
-	mu      sync.Mutex
-	fetch   func(context.Context, K) (T, error)
-	entries map[K]*entry[K, T]
+	mu             sync.Mutex
+	fetch          func(context.Context, K) (T, error)
+	entries        map[K]*entry[K, T]
+	scope          *access.Scope
+	stopRetirement func() bool
 }
 
 type entry[K comparable, T any] struct {
@@ -72,7 +76,7 @@ func (c *Cache[K, T]) Retain(key K) func() {
 func (c *Cache[K, T]) Poll(key K, interval time.Duration) func() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.entries == nil {
+	if c.entries == nil || c.retired() {
 		return func() {}
 	}
 	e := c.entries[key]
@@ -130,13 +134,16 @@ func (c *Cache[K, T]) release(key K, interval time.Duration) {
 func (c *Cache[K, T]) Snapshot(key K) Snapshot[T] {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.retired() {
+		return Snapshot[T]{Err: context.Canceled, scope: c.scope}
+	}
 	e := c.entries[key]
 	if e == nil {
-		return Snapshot[T]{}
+		return Snapshot[T]{scope: c.scope}
 	}
 	return Snapshot[T]{
 		Value: e.value, HasValue: e.hasValue, Loading: e.pending != nil,
-		Err: e.err, Changed: e.changed, withheld: e.withheld,
+		Err: e.err, Changed: e.changed, withheld: e.withheld, scope: c.scope,
 	}
 }
 
@@ -146,7 +153,7 @@ func (c *Cache[K, T]) Feedback(key K) loading.Feedback {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	e := c.entries[key]
-	if e == nil {
+	if e == nil || c.retired() {
 		return loading.Feedback{}
 	}
 	if e.pending == nil {
@@ -178,7 +185,14 @@ func (c *Cache[K, T]) Invalidate(key K) {
 
 func (c *Cache[K, T]) start(key K, e *entry[K, T]) {
 	e.stopTimer()
-	done := e.read.Load(context.Background(), key)
+	ctx := context.Background()
+	if c.scope != nil {
+		if !c.scope.Valid() {
+			return
+		}
+		ctx = c.scope.Context()
+	}
+	done := e.read.Load(ctx, key)
 	e.dirty = false
 	e.pending, e.err = done, nil
 	e.notify()
@@ -186,7 +200,7 @@ func (c *Cache[K, T]) start(key K, e *entry[K, T]) {
 		<-done
 		c.mu.Lock()
 		defer c.mu.Unlock()
-		if c.entries[key] != e || e.pending != done {
+		if c.entries[key] != e || e.pending != done || c.retired() {
 			return
 		}
 		s := e.read.Snapshot()
@@ -215,6 +229,10 @@ func (e *entry[K, T]) notify() {
 func (c *Cache[K, T]) Close() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.stopRetirement != nil {
+		c.stopRetirement()
+		c.stopRetirement = nil
+	}
 	for _, e := range c.entries {
 		e.stopTimer()
 		e.read.Clear()
