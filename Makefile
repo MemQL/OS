@@ -17,7 +17,7 @@ ENGINE_COMMIT := 2bbe71105fcd472ffeffde741a2c1da4d0428eb7
 MOVED  := scripts/moved.txt
 LINTER := .cache/memqllint-$(ENGINE_COMMIT)-$(shell git hash-object $(MOVED) | cut -c1-12)
 
-.PHONY: test test-client test-web lint nodes
+.PHONY: test test-client test-web test-live lint nodes
 
 ## Run the native Go suite, after the linter.
 test: lint test-client
@@ -35,6 +35,10 @@ test-web:
 nodes:
 	$(GO) build -tags identity -o bin/os-identity ./node
 	$(GO) build -tags bff -o bin/os-bff ./node
+
+## Run the site settings cases through the SDK against the nodes built here, on a fresh database.
+test-live: nodes
+	@GO="$(GO)" bash scripts/live.sh
 
 ## Lint the apps' DSL with today's linter, at ENGINE_COMMIT.
 lint: $(LINTER)

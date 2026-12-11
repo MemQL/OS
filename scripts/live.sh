@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+# Runs the live site settings cases: a fresh database, the sign-in node and the
+# API node built here (make nodes), and the test that drives them from outside.
+#
+# MEMQL_DATABASE_DSN names an empty database to use. Unset, a throwaway one is
+# started from the engine's database image (LIVE_DB_IMAGE) on a free local port
+# and removed at the end, as the engine's own tests start theirs.
+#
+# Usage: scripts/live.sh   (through `make test-live`)
+set -euo pipefail
+
+readonly IMAGE="${LIVE_DB_IMAGE:-memql-db:16-dev}"
+readonly BASE="${LIVE_PORT_BASE:-18460}"   # six local ports from here
+readonly ORIGIN="https://identity.test"
+readonly INIT='set -eu
+printf "%s\n" memql_dev > /tmp/pw
+initdb -D /tmp/data -U memql --pwfile=/tmp/pw --auth-local=trust --auth-host=scram-sha-256 \
+    --encoding=UTF8 --locale=C \
+    -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c max_connections=100 \
+    -c shared_preload_libraries=timescaledb -c timescaledb.telemetry_level=off \
+    -c "listen_addresses=*" >/tmp/initdb.log
+echo "host all all all scram-sha-256" >> /tmp/data/pg_hba.conf
+echo "CREATE DATABASE memql;" | postgres --single -D /tmp/data postgres >/dev/null
+exec postgres -D /tmp/data'
+
+work=""; db=""; pids=()
+
+function fail() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
+
+function cleanup() {
+    local pid
+    for pid in "${pids[@]:-}"; do [[ -n "$pid" ]] && kill "$pid" 2>/dev/null || true; done
+    for pid in "${pids[@]:-}"; do [[ -n "$pid" ]] && wait "$pid" 2>/dev/null || true; done
+    [[ -n "$db" ]] && docker rm -f "$db" >/dev/null 2>&1 || true
+    if [[ -n "$work" && -z "${LIVE_KEEP_LOGS:-}" ]]; then rm -r "$work"; else printf 'Logs kept in %s\n' "$work" >&2; fi
+}
+
+function start_database() {
+    docker image inspect "$IMAGE" >/dev/null 2>&1 \
+        || fail "the database image ${IMAGE} is not on this machine: build it in the engine with 'make db-image', or name an empty database in MEMQL_DATABASE_DSN"
+    db="os-live-db-$$"
+    docker run -d --rm --name "$db" -p 127.0.0.1::5432 --entrypoint bash "$IMAGE" -c "$INIT" >/dev/null \
+        || fail "could not start a database from ${IMAGE}"
+    local i port
+    for i in $(seq 1 60); do
+        if docker exec "$db" pg_isready -q -h 127.0.0.1 -p 5432 -U memql -d memql; then
+            port="$(docker port "$db" 5432/tcp | head -n 1)"
+            export MEMQL_DATABASE_DSN="postgres://memql:memql_dev@127.0.0.1:${port##*:}/memql?sslmode=disable"
+            return 0
+        fi
+        sleep 1
+    done
+    fail "the database from ${IMAGE} did not start within 60 seconds"
+}
+
+# start_node <binary> <node type> <first of its three ports>
+function start_node() {
+    local binary=$1 type=$2 port=$3 i pid
+    MEMQL_NODE_TYPE="$type" MEMQL_NODE_ID="live-$type" \
+    MEMQL_SERVER_ADDRESS="127.0.0.1:$port" MEMQL_GRPC_ADDRESS="127.0.0.1:$((port + 1))" \
+    MEMQL_NODE_SERVICE_ADDRESS="127.0.0.1:$((port + 2))" \
+        "bin/$binary" > "$work/$type.log" 2>&1 &
+    pid=$!; pids+=("$pid")
+    for i in $(seq 1 120); do
+        [[ "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/readyz" || true)" == 200 ]] && return 0
+        kill -0 "$pid" 2>/dev/null || break
+        sleep 1
+    done
+    tail -n 40 "$work/$type.log" >&2
+    fail "the $type node did not answer 200 at /readyz"
+}
+
+function main() {
+    work="$(mktemp -d)"
+    trap cleanup EXIT
+    [[ -n "${MEMQL_DATABASE_DSN:-}" ]] || start_database
+
+    export MEMQL_SERVICE_NAME=memql MEMQL_DEPLOY_PROVIDER=docker-local
+    export MEMQL_IDENTITY_ENABLED=true MEMQL_IDENTITY_BASE_URL="$ORIGIN"
+    export MEMQL_IDENTITY_BRAND_NAME="Example Organization" MEMQL_IDENTITY_BOOTSTRAP_DOMAIN=test
+    export MEMQL_IDENTITY_REGISTERED_CLIENTS='[{"clientId":"example-client","redirectURIs":["http://127.0.0.1:7421/callback"]}]'
+    MEMQL_IDENTITY_SIGNING_KEY_B64="$(head -c 32 /dev/urandom | base64)"
+    export MEMQL_IDENTITY_SIGNING_KEY_B64
+
+    start_node os-identity identity "$BASE"
+    export MEMQL_IDENTITY_VERIFIER_BASE_URL="http://127.0.0.1:$BASE"
+    export MEMQL_IDENTITY_VERIFIER_EXPECTED_ISSUER="$ORIGIN" MEMQL_IDENTITY_VERIFIER_AUDIENCE=memql
+    start_node os-bff bff "$((BASE + 3))"
+    printf 'Both nodes answer 200 at /readyz\n' >&2
+
+    LIVE_SIGNIN_HTTP="127.0.0.1:$BASE" LIVE_API_STREAM="127.0.0.1:$((BASE + 4))" LIVE_API_LOG="$work/bff.log" \
+        "${GO:-go}" test -tags live -count=1 -v -run '^TestSiteSettingsCasesLive$' .
+}
+
+main "$@"

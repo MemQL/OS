@@ -6,7 +6,12 @@ toolchain go1.27.4
 
 require (
 	github.com/MemQL/Engine v1.0.0-alpha.1
+	github.com/MemQL/Engine/component/grpc/gen v1.0.0-alpha.1
+	github.com/MemQL/Engine/component/language v1.0.0-alpha.1
+	github.com/MemQL/Engine/component/memql v1.0.0-alpha.1
 	github.com/MemQL/Engine/dsl v1.0.0-alpha.1
+	github.com/MemQL/Engine/sdk/go v1.0.0-alpha.1
+	github.com/fxamacker/cbor/v2 v2.10.0
 )
 
 require (
@@ -20,13 +25,10 @@ require (
 	github.com/MemQL/Engine/component/filestore v1.0.0-alpha.1 // indirect
 	github.com/MemQL/Engine/component/frontdoor v1.0.0-alpha.1 // indirect
 	github.com/MemQL/Engine/component/grpc v1.0.0-alpha.1 // indirect
-	github.com/MemQL/Engine/component/grpc/gen v1.0.0-alpha.1 // indirect
 	github.com/MemQL/Engine/component/identity v1.0.0-alpha.1 // indirect
-	github.com/MemQL/Engine/component/language v1.0.0-alpha.1 // indirect
 	github.com/MemQL/Engine/component/language/annotations v1.0.0-alpha.1 // indirect
 	github.com/MemQL/Engine/component/language/ast v1.0.0-alpha.1 // indirect
 	github.com/MemQL/Engine/component/language/dslclause v1.0.0-alpha.1 // indirect
-	github.com/MemQL/Engine/component/memql v1.0.0-alpha.1 // indirect
 	github.com/MemQL/Engine/component/metadata v1.0.0-alpha.1 // indirect
 	github.com/MemQL/Engine/component/metrics v1.0.0-alpha.1 // indirect
 	github.com/MemQL/Engine/component/node v1.0.0-alpha.1 // indirect
@@ -47,7 +49,6 @@ require (
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/dgraph-io/ristretto v0.2.0 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
-	github.com/fxamacker/cbor/v2 v2.10.0 // indirect
 	github.com/go-viper/mapstructure/v2 v2.5.0 // indirect
 	github.com/go-webauthn/webauthn v0.18.2 // indirect
 	github.com/go-webauthn/x v0.3.1 // indirect
