@@ -1,6 +1,6 @@
 use accounts.concepts.{ account }
 use identity.concepts.{ user }
-use platform.concepts.{ sourceCredential }
+use repositories.concepts.{ sourceCredential }
 
 /// A tracked source this cluster can deploy: a tree with a package manifest, fetched from a Git
 /// repository. Nothing becomes a package by claiming to be one: an analysis of the tree decides,
@@ -24,6 +24,8 @@ concept package {
   deployedVersion     string   @description("Commit SHA or content hash of the source currently live: the version of the newest succeeded deploy whose every published app is still served, a promoted candidate included. Decided again after every run and every change to one of the source's apps. It can be older than latestKnownVersion; updateAvailable says so.")
   latestKnownVersion  string   @description("Newest upstream version the update feeds have seen. Written only by the feeds: a feed that wrote anything else would be deciding to deploy, which is a person's act.")
   updateAvailable     bool     @description("Whether latestKnownVersion is newer than deployedVersion. Written by the feeds and by the deployed-version decision, each under the package's lock on a fresh read. Stored, not derived, so that a change is a row change subscribers receive.")
+  autoDeployChangedAt datetime @description("When the owner last chose between automatic and confirmed deploys. A fresh choice of automatic can retry a pending version stopped under an earlier choice, without a second run for the same version.")
+  autoDeploy          bool     @description("Whether a change to this source deploys itself when the plan has not changed. Off by default: on, a change to the tracked ref starts a run under the owner's authority with nobody watching. The run confirms itself only when the new analysis plans exactly what the last confirmed run planned, and parks at the confirm gate for anything else, exactly as a person's deploy does.")
   declares            []object @description("What the source says it contains: one entry per manifest deployable, {name, kind}, rewritten from the analysis report on every run that reaches one. A site row means deployed; this means declared, and the difference between the two is the set of deployables that can still be deployed. Without it, a deployable that was declared and never deployed has no row anywhere. Never a placement: no address is stored here.")
   status              enum("active", "archived")!  @description("Lifecycle. Archived rows stay readable; they are not deleted.")
   accountId           string   @description("The owning v1:accounts:account organization. The engine requires authorized ownership for new packages, keeps the authenticated creator separately, and copies the organization to deployment runs. A deployable placed from this package inherits it unless a permitted client is chosen for the placement.")
@@ -64,6 +66,7 @@ concept packageDeployment {
   builtOn        object   @description("Where this run built: {surface, nodeId}. surface is 'prebuilt' (the output was committed and nothing ran), 'workbench' (a sandboxed directory in the cluster) or 'fleet' (a machine of the owner's own, for a target that needs one). nodeId is the replica that ran the command, the only lasting answer to where a build happened once its directory is gone. Empty surface for a run that never reached the build; empty nodeId for the prebuilt path, which ran nowhere.")
   error          object   @description("The typed failure, when there is one: {code, message, scope}. code is a stable catalogued refusal code; message is the refusal in words.")
   requestedBy    string   @description("v1:identity:user.id of whoever started this run.")
+  automatic      bool     @description("Whether the source's own auto-deploy started this attempt rather than a person. False is a person's act. True means the poll noticed the source move and started the run under the package's owner, with requestedBy still naming them: the run confirms itself only when the plan is unchanged and parks at the gate for anything else.")
   startedAt      datetime @description("When this attempt began.")
   finishedAt     datetime @description("When it reached a terminal status. Empty while it is still running.")
   nodeId         string   @description("The replica running this attempt. Stamped at open and never rewritten: a run is one call on one node. Separate from builtOn.nodeId, which names the replica the build ran on.")

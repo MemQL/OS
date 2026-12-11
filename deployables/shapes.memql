@@ -14,6 +14,8 @@ shape package packageFull {
   deployedVersion
   latestKnownVersion
   updateAvailable
+  autoDeploy
+  autoDeployChangedAt
   declares
   status
   row.createdAt
@@ -38,6 +40,7 @@ shape packageDeployment packageDeploymentFull {
   builtOn
   error
   requestedBy
+  automatic
   nodeId
   startedAt
   finishedAt

@@ -30,11 +30,12 @@ mutation package createPackage {
     repoUrl       string   @maxLength(400)
     repoRef       string   @maxLength(200)
     credentialId  string
+    autoDeploy    boolean
     /// Owning organization. If omitted, the engine resolves an authorized default; it refuses an ambiguous choice.
     accountId     string
   }
   insert {
-    accept { name, repoUrl, repoRef, credentialId, accountId }
+    accept { name, repoUrl, repoRef, credentialId, accountId, autoDeploy }
     stamp {
       id:              args.packageId
       ownerUserId:     actor.userId
@@ -103,6 +104,7 @@ mutation packageDeployment openPackageDeployment {
     packageId      string!
     sourceVersion  string
     requestedBy    string
+    automatic      boolean
     nodeId         string
     /// The deployables this run was started for. Empty is the whole source.
     scopedTo       []string
@@ -119,6 +121,7 @@ mutation packageDeployment openPackageDeployment {
       packageId:    args.packageId
       ownerUserId:  actor.userId
       status:       "analyzing"
+      automatic:    args.automatic ?? false
       startedAt:    args.startedAt
       heartbeatAt:  args.startedAt
     }
@@ -280,6 +283,44 @@ mutation packageDeployment claimPackageDeploymentConfirmation {
     stamp {
       id: args.deploymentId
       status: "analyzing"
+    }
+  }
+}
+
+/// Turn a source's auto-deploy on or off. The person's write, and an owned one: the write guard
+/// resolves the target row and admits its owner or a cluster owner, so a caller cannot arm
+/// auto-deploy on somebody else's source. There is no @serverOnly counterpart: the choice is only
+/// ever a person's, which is what makes an automatic run's origin honest.
+@requiresCapability("execute", "app:pipelines/repositories")
+mutation package setPackageAutoDeploy {
+  args {
+    packageId   string!
+    autoDeploy  boolean!
+  }
+  update {
+    id:         args.packageId
+    autoDeploy: args.autoDeploy
+    autoDeployChangedAt: now
+  }
+}
+
+/// The poll's only write: exactly the two fields the update feeds own. A feed that could write
+/// anything else would be deciding to deploy. Not scoped to the actor: the poll runs on a schedule
+/// with no person attached. versionTime is required because updateAvailable is decided against
+/// deployedVersion: the poll holds the package's lock, reads the row fresh and stamps after it.
+@serverOnly
+mutation package recordPackageUpstreamVersion {
+  args {
+    packageId           string!
+    latestKnownVersion  string!
+    updateAvailable     boolean!
+    versionTime         datetime!
+  }
+  update {
+    accept { latestKnownVersion, updateAvailable }
+    stamp {
+      id:                  args.packageId
+      createdAt:           args.versionTime
     }
   }
 }

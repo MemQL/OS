@@ -1,0 +1,34 @@
+use identity.concepts.{ user }
+
+/// A person's credential for reading a private source: one token on one host, sealed once on the
+/// server, and named by the packages that fetch under it.
+///
+/// The credential belongs to the person, and a fetch resolves it under the package owner's actor, so
+/// a package naming somebody else's credential resolves no row and is refused by name before any
+/// request leaves the cluster.
+///
+/// The composite tier, because a plain owner tier has no cluster-owner escape on the read path: a
+/// person reads their own credentials, and an operator reads every row's metadata. Nobody reads the
+/// sealed value through a client: no client-readable shape projects it, and it is unsealed only
+/// inside a fetch.
+///
+/// A revoked row is never deleted: it is the history of what fetched under it. Revocation flips
+/// status and stamps revokedAt, one way: a new token is a new credential.
+///
+/// The row is server-written. It is created, and every field but status and revokedAt written, only
+/// under internal origin by the action that produced the value; a person's own write may revoke the
+/// credential and nothing else.
+@rowAuthz(owner="ownerUserId", clusterOwner)
+@belongsTo(cluster)
+concept sourceCredential {
+  ownerUserId     string    @description("v1:identity:user.id of the person this credential belongs to. Stamped from the actor by the writer, never accepted from an argument: it is the row-authz key the composite tier compares against actor.userId, and a caller-supplied value would record a guarantee nothing provides.")
+  host            string!   @description("The host this token authenticates against. The fetch and the poll match on it, so a credential is never presented to a host it was not made for.")
+  label           string!   @description("The person's own name for it. Nothing keys on it.")
+  encryptedValue  string!  @secret  @description("The sealed token: base64 of a nonce followed by the ciphertext, sealed under the cluster's master key on the node that received it. Opaque: projected by no client-readable shape, and unsealed only inside a fetch into a local that dies with the call.")
+  fingerprint     string!   @description("The last four characters of the token, prefixed with '...', for telling two credentials apart without revealing either.")
+  status          enum("active", "revoked")!  @description("'active' fetches; 'revoked' refuses every fetch and poll under it, and the row stays. The transition is one-way: a revoked credential is not reactivated, a new one is added.")
+  lastUsedAt      datetime  @description("When a fetch or the poll last unsealed this credential, to within an hour. A heartbeat: stamped on a use that finds the stored value more than an hour old, so it is not a change in the credential's state. Empty until the first use.")
+  revokedAt       datetime  @description("When it was revoked. Set by the revocation and never cleared; the row is never deleted.")
+
+  @relationship(type="parent", field="ownerUserId", target=user, direction="outgoing")
+}

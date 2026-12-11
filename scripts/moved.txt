@@ -30,3 +30,17 @@ dsl/rbac/seeds.memql seed cap-developer-execute-app-pipelines-repositories
 dsl/platform/builtins.memql builtin packageAnalyze cut
 dsl/platform/builtins.memql builtin packageCancelDeployment cut
 dsl/platform/builtins.memql builtin sitePublishFromArtifact cut
+
+# repositories: the pasted credential and the poll; deployables: what the poll writes
+dsl/platform/queries.memql query sourceCredentialSealedById
+dsl/platform/mutations.memql mutation createSourceCredential
+dsl/platform/mutations.memql mutation revokeSourceCredential
+dsl/platform/mutations.memql mutation touchSourceCredential
+dsl/platform/builtins.memql builtin sourceCredentialCreate
+dsl/platform/builtins.memql builtin sourceCredentialRevoke
+dsl/platform/builtins.memql builtin packagePollUpstream
+dsl/platform/automations.memql automation pollPackageUpstreams
+dsl/platform/queries.memql query packagesTrackingRepos
+dsl/platform/mutations.memql mutation recordPackageUpstreamVersion
+dsl/platform/mutations.memql mutation setPackageAutoDeploy
+dsl/platform/builtins.memql builtin packageSetAutoDeploy

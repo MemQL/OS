@@ -18,3 +18,13 @@ builtin packageDeploy {
   placements    object   @description("First-deploy settings keyed by deployable name: hostname, accountId, ownDomain and an optional skip. Web builds are staged as candidates; promoting the staged candidate updates production.")
   deploymentId  string   @description("Confirm an existing run rather than starting a new one. Pass the parked run's id with confirm true: the pipeline resumes that row and re-reads the snapshot it stored. The run is claimed under the package's one database gate, so two confirmations cannot both start it; a run that is not parked, or belongs to another package, is refused rather than quietly resumed.")
 }
+
+@sdk
+@executor("integration.packages.setAutoDeploy")
+@args(profile="object")
+@requiresCapability("execute", "app:pipelines/repositories")
+@description("Turn a source's auto-deploy on or off. With it on, a change the poll notices starts a run by itself, requested by the package's owner and marked automatic; the run confirms itself only when the new analysis plans exactly what the last confirmed run planned, and parks at the confirm gate for anything else, which is the same gate a person's deploy passes. Never more than one automatic run is live per package. With it off, which is the default, a noted change waits for a person. The write is owned: the guard admits the source's owner or a cluster owner. Returns {packageId, autoDeploy}.")
+builtin packageSetAutoDeploy {
+  packageId   string!  @description("The package row to switch.")
+  autoDeploy  boolean! @description("True arms it; false restores the confirm for every run.")
+}

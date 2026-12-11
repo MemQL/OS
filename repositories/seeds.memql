@@ -1,0 +1,7 @@
+// The capability rows that guard this app's actions, for the owner and developer roles.
+
+// ---- app:pipelines/repositories -- register a package source and hold its credentials ----
+@description("owner: register a package source. This grants no authority over the repository itself.")
+seed capability cap-owner-execute-app-pipelines-repositories { roleSlug: "owner" verb: "execute" resourceType: "app:pipelines/repositories" predefined: true }
+@description("developer: register a package source. This grants no authority over the repository itself.")
+seed capability cap-developer-execute-app-pipelines-repositories { roleSlug: "developer" verb: "execute" resourceType: "app:pipelines/repositories" predefined: true }

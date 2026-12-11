@@ -1,3 +1,5 @@
+use common.traits.{ statusIsActive }
+
 /// One package by its row id, whatever its status: an archived package is read too.
 @actor
 query package packageById {
@@ -30,4 +32,17 @@ query packageDeployment packageDeploymentById {
   }
   filter  row => row.id == args.deploymentId
   shape   packageDeploymentFull
+}
+
+/// Every package that tracks a repository, for the poll's sweep. Runs under the server's own
+/// operator identity, which the tier admits to every row; a person calling it reads exactly the
+/// packages they can read.
+@actor
+query package packagesTrackingRepos {
+  filter    row => row.sourceKind == "repo"
+                && statusIsActive(row)
+
+  sort      "name", "asc"
+  paginate  200
+  shape     packageFull
 }

@@ -1,0 +1,22 @@
+use repositories.shapes.{ sourceCredentialSealed }
+
+/// The one read that returns ciphertext, and @serverOnly for that reason: it exists so a fetch and
+/// the poll can unseal a credential under the package owner's actor, into a local that dies with
+/// the call.
+///
+/// No cluster-owner branch: the owner term is the whole authorization. A package naming somebody
+/// else's credential resolves no row here and is refused by name before any request leaves the
+/// cluster. What @serverOnly adds over the scope is the wire: a client-callable projection of the
+/// sealed value would hand out ciphertext even to the row's own owner, and nothing a person does
+/// needs it.
+@serverOnly
+@unbounded("sealed credential by id -- bounded to a single row (id is the row's own primary key)")
+@actor
+@cache(0)
+query sourceCredential sourceCredentialSealedById {
+  args {
+    credentialId  string!
+  }
+  filter  row => row.id == args.credentialId && row.ownerUserId == actor.userId
+  shape   sourceCredentialSealed
+}

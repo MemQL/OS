@@ -1,0 +1,60 @@
+// Three writes. createSourceCredential and touchSourceCredential are the server's: the first lands
+// a value only the code that sealed it can vouch for, the second is the fetch's own account of a
+// use. revokeSourceCredential is the person's: an owned status flip the write guard admits for the
+// row's owner and refuses for everyone else.
+
+/// Land a sealed credential. @serverOnly, and caller-scoping is not the fix: the row is the caller's
+/// (ownerUserId is stamped from actor.userId), so a scoped form would admit exactly the call being
+/// refused, a client writing a sealed value and a fingerprint it composed itself. The only way in
+/// is sourceCredentialCreate: the token crosses the wire once, is sealed, and reaches this mutation
+/// under internal origin with the caller's own actor.
+@serverOnly
+@actor
+mutation sourceCredential createSourceCredential {
+  args {
+    credentialId    string!
+    host            string!
+    label           string!  @maxLength(120)
+    encryptedValue  string!
+    fingerprint     string!
+  }
+  insert {
+    accept { host, label, encryptedValue, fingerprint }
+    stamp {
+      id:          args.credentialId
+      ownerUserId: actor.userId
+      status:      "active"
+    }
+  }
+}
+
+/// Revoke a credential. The person's write, and an owned one: the write guard resolves the target
+/// row and admits its owner or a cluster owner. The row stays, and every source fetching under it
+/// refuses at its next fetch.
+mutation sourceCredential revokeSourceCredential {
+  args {
+    credentialId  string!
+  }
+  update {
+    id:        args.credentialId
+    status:    "revoked"
+    revokedAt: now
+  }
+}
+
+/// Stamp the heartbeat. The fetch and the poll call it right after unsealing, when the stored
+/// lastUsedAt is more than an hour old. Not scoped to the actor: the value is a claim about what
+/// the server did, and the poll runs on a schedule with nobody attached.
+@serverOnly
+mutation sourceCredential touchSourceCredential {
+  args {
+    credentialId  string!
+    lastUsedAt    datetime!
+  }
+  update {
+    accept { lastUsedAt }
+    stamp {
+      id: args.credentialId
+    }
+  }
+}

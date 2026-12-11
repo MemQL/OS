@@ -1,0 +1,14 @@
+/// What a fetch needs and nothing a person does. Reached through sourceCredentialSealedById alone,
+/// which is @serverOnly and resolved under the owner's actor from inside a fetch or a poll; the
+/// ciphertext is unsealed into a local that dies with the call. lastUsedAt is here so a fetch can
+/// see how old the heartbeat is from the row it already read.
+@row
+shape sourceCredential sourceCredentialSealed {
+  revokedAt
+  row.id
+  ownerUserId
+  host
+  status
+  encryptedValue
+  lastUsedAt
+}

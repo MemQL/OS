@@ -1,0 +1,32 @@
+// A secret cannot be sealed by a client: the master key exists on nodes only. So the token crosses
+// the wire once, inside sourceCredentialCreate, and is never sent back. Both credential actions run
+// under the caller's actor: the create stamps the owner from it and refuses an empty one, and the
+// revoke is an owned mutation the write guard admits for the row's owner.
+
+@sdk
+@executor("integration.packages.sourceCredentialCreate")
+@args(profile="object")
+@requiresCapability("execute", "app:pipelines/repositories")
+@description("Store a personal source credential. The token crosses the wire once, inside this call, is sealed on the server under the cluster's master key, and lands on a sourceCredential row owned by the caller; it appears in no row, no log line and no reply. Only github.com is admitted as a host; any other is refused with source_host_unsupported. Returns {credentialId, fingerprint}, the fingerprint being the token's last four characters prefixed with '...'. A package names the credential, and a fetch resolves it under that package's owner, so a package naming somebody else's credential is refused by name.")
+builtin sourceCredentialCreate {
+  host   string!  @description("The host the token authenticates against. github.com is the only value admitted.")
+  label  string!  @description("The person's own name for it.")
+  token  string!  @secret @description("The access token itself. Read once, sealed, and discarded; never stored or echoed in the clear.")
+}
+
+@sdk
+@executor("integration.packages.sourceCredentialRevoke")
+@args(profile="object")
+@requiresCapability("execute", "app:pipelines/repositories")
+@description("Revoke one of the caller's source credentials. Flips status to revoked and stamps revokedAt through the owned revokeSourceCredential mutation, so the write guard admits the row's owner or a cluster owner and nobody else. The row is never deleted, and every source fetching under it refuses at its next fetch with credential_revoked. Returns {credentialId, status}.")
+builtin sourceCredentialRevoke {
+  credentialId  string!  @description("The sourceCredential row to revoke.")
+}
+
+// The poll carries no @sdk and that keeps nothing out: the gate is in its handler, which refuses a
+// call without internal origin before anything is read.
+
+@executor("integration.packages.pollUpstream")
+@description("Walk every package that tracks a repository and compare the upstream head against what is deployed. Runs under each package's own credential where one is named, unsealed at call time under the package owner's actor and stored nowhere; a package whose credential cannot be resolved, revoked or not its owner's, is skipped with a warning rather than polled anonymously, so a private repository never reads as unchanged. Writes only latestKnownVersion and updateAvailable, and only for a package whose upstream moved. A source whose auto-deploy is armed then starts its automatic run at the noted version.")
+builtin packagePollUpstream {
+}
