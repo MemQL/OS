@@ -1,2 +1,2 @@
-# The linter make test builds from the engine commit the Makefile records.
+# Test tools built from the source commit the Makefile records.
 /.cache/

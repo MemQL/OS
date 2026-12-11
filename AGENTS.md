@@ -13,7 +13,8 @@ copy.
 
 | Command | What it does |
 |---|---|
-| `make test` | Runs the native Go suite, after `make lint`. |
+| `make test` | Runs DSL lint, the generated client checks and the native Go suite. |
+| `make test-client` | Generates the Deployables Go client with the linter's tooling pin and tests its public calls headlessly. |
 | `make test-web` | Runs the WebAssembly acceptance tests in headless Chromium. |
 | `make lint` | Lints the apps' DSL with today's linter. |
 

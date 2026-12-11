@@ -14,11 +14,15 @@ ENGINE_COMMIT := 2bbe71105fcd472ffeffde741a2c1da4d0428eb7
 MOVED  := scripts/moved.txt
 LINTER := .cache/memqllint-$(ENGINE_COMMIT)-$(shell git hash-object $(MOVED) | cut -c1-12)
 
-.PHONY: test test-web lint
+.PHONY: test test-client test-web lint
 
 ## Run the native Go suite, after the linter.
-test: lint
+test: lint test-client
 	MEMQL_LINTER=$(CURDIR)/$(LINTER) $(GO) test -count=1 ./...
+
+## Run the generated Deployables client checks with the pinned test tools.
+test-client:
+	@GO="$(GO)" bash scripts/build-tool.sh client "$(ENGINE_REPO)" "$(ENGINE_COMMIT)" "$(MOVED)" .cache deployables pipelines
 
 ## Run the WebAssembly lifecycle tests in headless Chromium.
 test-web:
@@ -28,5 +32,5 @@ test-web:
 lint: $(LINTER)
 	@bash scripts/lint.sh run $(LINTER) . $(MOVED)
 
-$(LINTER):
+$(LINTER): scripts/build-tool.sh scripts/lint.sh
 	@GO=$(GO) bash scripts/lint.sh build $(ENGINE_REPO) $(ENGINE_COMMIT) $(MOVED) $@

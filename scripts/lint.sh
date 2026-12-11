@@ -128,19 +128,7 @@ declared_here() {
 }
 
 build() {
-	local repo=$1 commit=$2 moved=$3 linter=$4 checkout
-	[[ $commit =~ ^[0-9a-f]{40}$ ]] || die "the engine commit must be 40 hex characters, got '$commit'"
-	checkout=$(mktemp -d)
-	trap "rm -rf '$checkout'" EXIT # expanded now: $checkout is local and gone by exit
-	echo "Building today's linter from $repo at $commit"
-	git init --quiet "$checkout"
-	git -C "$checkout" fetch --quiet --depth 1 "$repo" "$commit" || die "could not fetch $commit from $repo"
-	git -C "$checkout" checkout --quiet --detach FETCH_HEAD
-	[[ $(git -C "$checkout" rev-parse HEAD) == "$commit" ]] || die "the fetch did not give commit $commit"
-	delete "$checkout" "$moved"
-	(cd "$checkout" && "${GO:-go}" build -o memqllint ./cmd/memqllint)
-	mkdir -p "$(dirname "$linter")"
-	mv "$checkout/memqllint" "$linter"
+	bash "$(dirname "$0")/build-tool.sh" linter "$@"
 }
 
 run() {
