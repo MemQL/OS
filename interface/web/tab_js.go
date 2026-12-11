@@ -59,7 +59,13 @@ func watchTab(report func(TabState), wake func()) func() {
 			report(next)
 		} else if wake != nil && next.Available() {
 			switch event {
-			case "visibilitychange", "focus", "online", "pageshow":
+			case "pageshow":
+				// The first pageshow follows load, which can finish long after
+				// the initial read. A restored document needs a fresh read.
+				if persisted := args[0].Get("persisted"); persisted.Type() != js.TypeBoolean || persisted.Bool() {
+					wake()
+				}
+			case "visibilitychange", "focus", "online":
 				wake()
 			}
 		}

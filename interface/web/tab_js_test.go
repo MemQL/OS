@@ -182,3 +182,43 @@ func TestBrowserVisibleWakeRefreshesTheObservedRead(t *testing.T) {
 		t.Error("stopped binding still parked its read")
 	}
 }
+
+func TestBrowserFirstPageShowKeepsTheInitialRead(t *testing.T) {
+	window := js.Global()
+	var calls atomic.Int32
+	read := events.NewRead(func(func(int32)) func() { return func() {} },
+		func(context.Context) (int32, error) { return calls.Add(1), nil })
+	defer web.WatchRead(read)()
+	changed := make(chan struct{}, 2)
+	defer read.Subscribe(func() { changed <- struct{}{} })()
+	wait := func() {
+		t.Helper()
+		select {
+		case <-changed:
+		case <-time.After(3 * time.Second):
+			t.Fatal("timed out waiting for the read")
+		}
+	}
+	wait()
+
+	// An initially visible document can finish loading long after its first
+	// read. Verify the event itself, beyond the ordinary wake coalescing window.
+	time.Sleep(time.Second)
+	pageShow := func(persisted bool) {
+		event := window.Get("PageTransitionEvent").New("pageshow", map[string]any{"persisted": persisted})
+		window.Call("dispatchEvent", event)
+	}
+	idle := read.Feedback()
+	pageShow(false)
+	select {
+	case <-idle.Changed:
+		t.Fatal("the initial pageshow started a second read")
+	default:
+	}
+
+	pageShow(true)
+	wait()
+	if state := read.Snapshot(); !state.Current || state.Value != 2 || calls.Load() != 2 {
+		t.Fatalf("restored document: calls=%d snapshot=%+v", calls.Load(), state)
+	}
+}
