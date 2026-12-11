@@ -37,7 +37,7 @@ dsl/platform/builtins.memql builtin packageAnalyze cut
 dsl/platform/builtins.memql builtin packageCancelDeployment cut
 dsl/platform/builtins.memql builtin sitePublishFromArtifact cut
 
-# repositories: the pasted credential and the poll; deployables: what the poll writes
+# pipelines: the pasted credential and the poll; deployables: what the poll writes
 dsl/platform/queries.memql query sourceCredentialSealedById
 dsl/platform/mutations.memql mutation createSourceCredential
 dsl/platform/mutations.memql mutation revokeSourceCredential

@@ -1,6 +1,6 @@
 use accounts.concepts.{ account }
 use identity.concepts.{ user }
-use repositories.concepts.{ sourceCredential }
+use pipelines.concepts.{ sourceCredential }
 
 /// A tracked source this cluster can deploy: a tree with a package manifest, fetched from a Git
 /// repository. Nothing becomes a package by claiming to be one: an analysis of the tree decides,

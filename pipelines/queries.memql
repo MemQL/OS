@@ -1,4 +1,4 @@
-use repositories.shapes.{ sourceCredentialSealed }
+use pipelines.shapes.{ sourceCredentialSealed }
 
 /// The one read that returns ciphertext, and @serverOnly for that reason: it exists so a fetch and
 /// the poll can unseal a credential under the package owner's actor, into a local that dies with
