@@ -64,6 +64,7 @@ func New[K comparable, T any](fetch func(context.Context, K) (T, error)) *Cache[
 // Retain shares the key's read and returns an idempotent release. The last
 // release cancels pending work and keeps the last successful value. A clean
 // value is immediately available to a returning caller without a new fetch.
+// A returning caller retries a failed read when it has no other observers.
 func (c *Cache[K, T]) Retain(key K) func() {
 	return c.Poll(key, 0)
 }
@@ -83,6 +84,10 @@ func (c *Cache[K, T]) Poll(key K, interval time.Duration) func() {
 	if e == nil {
 		e = &entry[K, T]{read: loading.New(c.fetch), changed: make(chan struct{}), dirty: true}
 		c.entries[key] = e
+	}
+	if e.callers == 0 && interval <= 0 && e.err != nil {
+		// A manual observer returning after an error has no timer to retry it.
+		e.dirty = true
 	}
 	e.callers++
 	if interval > 0 {
