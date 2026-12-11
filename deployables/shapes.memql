@@ -47,3 +47,35 @@ shape packageDeployment packageDeploymentFull {
   heartbeatAt
   row.createdAt
 }
+
+/// Every field of a site a reader may see.
+@row
+shape site siteFull {
+  row.id
+  ownerUserId
+  hostname
+  kind
+  resolutionTail
+  bundleRef
+  status
+  binding
+  candidateRef
+  previewBinding
+  settings
+  storeSettings
+  packageId
+  packageDeployableName
+  accountId
+  row.createdAt
+}
+
+/// Every field of a store a reader may see: the secret's name, never the secret.
+@row
+shape store storeFull {
+  row.id
+  domain
+  storefrontTokenRef
+  apiVersion
+  isDevelopment
+  row.createdAt
+}

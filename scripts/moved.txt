@@ -52,7 +52,7 @@ dsl/platform/mutations.memql mutation setPackageAutoDeploy
 dsl/platform/builtins.memql builtin packageSetAutoDeploy
 
 # deployables: what asks for a Deployables permission on a site, and the
-# package's deployed-version decision. The site row stays in the engine.
+# package's deployed-version decision.
 dsl/platform/mutations.memql mutation setSiteCandidate
 dsl/platform/mutations.memql mutation promoteSiteCandidate
 dsl/platform/mutations.memql mutation updateSiteStatus
@@ -74,3 +74,39 @@ dsl/platform/mutations.memql mutation revokeSitePreviewGrant cut
 dsl/platform/builtins.memql builtin sitePreviewOpen cut
 dsl/platform/builtins.memql builtin sitePreviewProbe cut
 dsl/shopify/overlay/builtins.memql builtin storefrontProbe cut
+
+# deployables: the site row and the store row are this app's own, with their
+# calls, the pasted Storefront token and the rows that guard the store part.
+dsl/platform/queries.memql query siteById
+dsl/platform/queries.memql query siteByHostname
+dsl/platform/queries.memql query sitesForPackage
+dsl/platform/queries.memql query sitesBoundToStore
+dsl/platform/mutations.memql mutation createSite
+dsl/platform/mutations.memql mutation updateSiteBundle
+dsl/platform/mutations.memql mutation recordSitePackageOrigin
+dsl/platform/mutations.memql mutation updateSiteSettings
+dsl/platform/mutations.memql mutation updateSiteStoreSettings
+dsl/platform/mutations.memql mutation updateSiteStoreBinding
+dsl/shopify/overlay/queries.memql query storeById
+dsl/shopify/overlay/queries.memql query storeByDomain
+dsl/shopify/overlay/mutations.memql mutation createStore
+dsl/shopify/overlay/mutations.memql mutation updateStore
+dsl/shopify/overlay/builtins.memql builtin shopifyStorefrontTokenSet
+dsl/rbac/seeds.memql seed cap-owner-execute-app-deployables-store
+dsl/rbac/seeds.memql seed cap-developer-execute-app-deployables-store
+
+# Today's engine keeps these and no app here takes them. Each requires
+# app:deployables/store, whose rows moved here: cut so the copy still loads.
+dsl/platform/mutations.memql mutation updateSitePreviewBinding cut
+dsl/shopify/overlay/builtins.memql builtin shopifyStoreVerdict cut
+dsl/shopify/overlay/builtins.memql builtin shopifyStoreRegisterEvents cut
+dsl/shopify/overlay/builtins.memql builtin shopifyStoreRetryDeliveries cut
+dsl/shopify/overlay/builtins.memql builtin shopifyStoreSetRecording cut
+dsl/shopify/overlay/builtins.memql builtin shopifyConnectStatus cut
+dsl/shopify/overlay/builtins.memql builtin shopifyStoreAppSave cut
+dsl/shopify/overlay/builtins.memql builtin shopifyConnectBegin cut
+
+# Today's wholesale pack binds a bare "store", which names two concepts once
+# this app declares its own: cut so the copy still loads.
+packs/wholesalepack/dsl/shapes.memql shape wholesaleStorePlan cut
+packs/wholesalepack/dsl/queries.memql query storePlanById cut

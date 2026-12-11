@@ -38,3 +38,13 @@ builtin packageReconcileDeployedVersion {
   packageId  string!  @description("The package the changed site names, from the site row as written.")
   siteId     string   @description("The site that changed, for the log line.")
 }
+
+/// Seal a pasted Storefront token for a storefront's store and point the store at it, or clear it.
+@sdk
+@executor("integration.shopify.storefrontTokenSet")
+@requiresCapability("execute", "app:deployables/store")
+@description("Cluster owners only. Seal a pasted Storefront API token for a storefront's store and point the store at it, or, with an empty token, clear the store's Storefront token. A token is checked with one Storefront API request first. Returns {reason, storeId, shopDomain}; reason is 'ok', a resolution refusal, store_not_connected (the store has no row yet), storefront_token_required (clearing while a live storefront is bound), storefront_token_invalid, or secret_name_ambiguous.")
+builtin shopifyStorefrontTokenSet {
+  siteId  string!  @description("The storefront deployable whose store the token is for.")
+  token   string   @secret @description("The Storefront API token. Empty clears the store's token. Read once, sealed, and discarded.")
+}

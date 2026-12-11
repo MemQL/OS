@@ -1,6 +1,6 @@
 /// When a site that names a source changes, decide that source's deployed version again. A
 /// repeated or reordered event costs a decision, never a wrong one.
-@trigger(event="node.updated", concept="v1:platform:site")
+@trigger(event="node.updated", concept="v1:deployables:site")
 @filter(row => row.packageId != "")
 @journalOnWrite
 automation notePackageVersionOnSiteChange {

@@ -23,9 +23,9 @@ func TestTheLintCheckCatchesWhatItIsFor(t *testing.T) {
 	const note = "@belongsTo(cluster)\nconcept note {\n  title string\n}\n"
 	// A copy of one of the engine's own queries, under a name given here.
 	copyOf := func(name string) string {
-		return "use platform.concepts.{ site }\nuse platform.shapes.{ siteFull }\nuse common.traits.{ isNotDeleted }\n\n" +
-			"@unbounded(\"one row by its id\")\n@actor\nquery site " + name + " {\n  args {\n    siteId  string!\n  }\n" +
-			"  filter  row => row.id == args.siteId && isNotDeleted(row)\n  shape   siteFull\n}\n"
+		return "use accounts.concepts.{ account }\nuse accounts.shapes.{ clientAccountFull }\n\n" +
+			"@unbounded(\"one row by its id\")\n@actor\nquery account " + name + " {\n  args {\n    accountId  string!\n  }\n" +
+			"  filter  row => row.id == args.accountId\n  shape   clientAccountFull\n}\n"
 	}
 	for _, tc := range []struct {
 		name  string
@@ -66,11 +66,11 @@ func TestTheLintCheckCatchesWhatItIsFor(t *testing.T) {
 		// The two cases below differ only in the query's name: what moved.txt
 		// lists is the only engine name an app here may reuse.
 		{"a copy of an engine query under a name of its own",
-			map[string]string{"app/memql.toml": toml, "app/queries.memql": copyOf("siteByIdHere")},
+			map[string]string{"app/memql.toml": toml, "app/queries.memql": copyOf("clientAccountByIdHere")},
 			"", "OK: 1 file(s) loaded"},
 		{"a copy of an engine query under the engine's name, not on the moved list",
-			map[string]string{"app/memql.toml": toml, "app/queries.memql": copyOf("siteById")},
-			"the linter found errors", `"siteById"`},
+			map[string]string{"app/memql.toml": toml, "app/queries.memql": copyOf("clientAccountById")},
+			"the linter found errors", `"clientAccountById"`},
 		{"DSL the linter does not read",
 			map[string]string{"_off/memql.toml": toml, "_off/concepts.memql": note},
 			"the linter checked no file", "OK: 0 file(s)"},

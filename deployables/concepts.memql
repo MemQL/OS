@@ -77,3 +77,52 @@ concept packageDeployment {
   @relationship(type="parent", field="packageId", target=package, direction="outgoing")
   @relationship(type="references", as="forAccount", field="accountId", target=account, direction="outgoing")
 }
+
+/// A website the instance serves at a hostname, and the version it serves.
+@rowAuthz(owner="ownerUserId", clusterOwner, account="accountId")
+@belongsTo(account, shared, stated)
+concept site {
+  ownerUserId  string   @description("The authenticated person who owns this deployable, stamped from actor.userId at creation and preserved through package pipeline writes. Real cluster operators retain this attribution. Only synthetic deployment actors create unowned system sites; internal call origin alone never erases ownership.")
+  hostname     string!  @description("Fully qualified host this site answers on, e.g. shop.example.com. Cluster-unique. A user-owned site must be <slug>.<domain>: slug [a-z0-9-]{3,40}, not one of the reserved labels (api / identity / utcp / portal / www / admin / mail), and the domain is the one the cluster serves, derived rather than supplied. Any other hostname is cluster-owner-only. Neither the slug rule, the reserved list nor cluster-wide uniqueness is expressible in a mutation body, so they are checked beside the write; the mutation carries the shape half (@pattern / @maxLength).")
+  kind         enum("spa", "static", "shopify_storefront")!  @description("Tail of the request-resolution order. 'spa' falls back to index.html so client-side routing works; 'static' answers 404 so a mistyped path in a multi-page site is visible rather than silently rendering the home page. 'shopify_storefront' is a SPA served at <slug>.<domain>, so its resolution tail is 'spa' exactly, and everything that makes it a storefront rides `binding` and the runtime-config document. Checkout is Shopify's hosted checkout. Whatever the next kind turns out to be, it costs a value and its resolution tail.")
+  bundleRef    string!  @bytes(tree, under="sites/{id}") @description("URI of the bundle to serve, and a site names only its own: the write is refused and nothing is served for anything else. 'blob://sites/<id>/<version>/' is an uploaded bundle in object storage under this site's own prefix; deploy is an upload plus a row flip in seconds, rollback is one row write. Empty is a draft with nothing published yet.")
+  status       enum("draft", "live", "disabled", "archived")!  @description("'draft' resolves for nobody (404); 'live' serves; 'disabled' answers 503 rather than 404 so a deliberately paused site is distinguishable from a typo'd hostname; 'archived' is decommissioned and answers 404, because to the internet it is gone rather than paused. A default is never applied on insert, so createSite fills this with ??. The lifecycle is draft -> live <-> disabled -> archived.")
+  resolutionTail enum("fallback", "not_found")  @description("What a request that matches no file in the bundle is answered with: the last rung of the resolution order, and nothing above it. Absent is the default and means `kind` decides: spa and shopify_storefront fall back to index.html so client-side routing survives a hard reload, static answers 404 so a mistyped path in a multi-page site is visible. 'fallback' and 'not_found' name the two tails directly, for any kind. It is a property of the site rather than of the kind, because neither answer is right for every storefront. An unrecognised value reads as absent, not as 404: the enum is validated on the write path, so anything else is a raw write that bypassed it, and a typo must not take a live site's every client-side route dark. The tail governs the miss only: an exact file, a <path>/index.html and a <path>.html all still resolve under either value.")
+  binding      object   @description("Per-kind connection to the system this site fronts. Shape is decided by `kind`, and only one kind declares one: shopify_storefront => {storeId}, which names a store row. It is a reference, not a copy: the store row holds the myshopify.com domain and the Storefront token reference, and both are resolved through it at serve time, so an edit to the store reaches every site bound to it with no second write. Empty for spa and static. Written only by createSite and updateSiteStoreBinding, both of which refuse a store the caller cannot read.")
+  candidateArtifactId string @description("Artifact that produced the current sandbox build, when present.")
+  candidateRef string   @bytes(tree, under="sites/{id}") @description("The candidate version: a published bundle version that is not serving. `bundleRef` names what serves and this names what is being exercised beside it, held to exactly the same rule. Empty is the ordinary state and means this deployable has no candidate. Promotion is the row flip `bundleRef` already is: promoteSiteCandidate copies this onto bundleRef and clears this, so rollback stays one row write, updateSiteBundle pointed back at the previous version. A candidate may never equal the serving version, and a promotion must name the version it is promoting, so a candidate republished between the reading and the promotion is refused rather than promoted by surprise.")
+  previewBinding object @description("The preview binding: the store the candidate version is exercised against, as {storeId}, the same one-key reference shape `binding` carries and resolved through the same store row. `binding` is the store shoppers reach; this is the development store, and the two are independent fields precisely so that exercising a storefront can never reach the live one. The store must be a development store, and a preview binding naming the store shoppers reach is refused. Empty is the unbound state and must stay expressible: a storefront is prepared before its development store is attached, and a development store can be detached.")
+  deleted      bool @description("Soft-delete flag. isNotDeleted filters it out of siteByHostname and siteById so a deleted site's hostname stops resolving; the row survives for history.")
+  packageId    string   @description("The package this site was deployed from, or empty for a hand-made site. Set by the pipeline on the first deploy of a package deployable and never cleared, because it is what a redeploy uses to find the site it published last time instead of creating a second one at a second hostname.")
+  packageDeployableName string @description("The manifest deployable name this site serves. Together with packageId it is the key a redeploy republishes through, which is exactly why the manifest refuses two deployables sharing a name. Empty whenever packageId is.")
+
+  accountId    string   @description("The owning v1:accounts:account organization. New deployables require an authorized organization; operators default to self, client members to their authorized organization. The engine enforces organization access.")
+
+  settings     object   @description("Key-values a bundle reads at runtime: they are merged into the site's runtime-config document under `settings`, so a bundle reads `config.settings.apiBase` and one bundle serves two deployables against different endpoints without a rebuild. A flat object of plain string values under keys of the form [A-Za-z][A-Za-z0-9_]{0,63}, at most MEMQL_SITE_SETTINGS_MAX_KEYS of them and each value at most MEMQL_SITE_SETTINGS_MAX_VALUE_LENGTH characters, checked beside the write because a mutation body sees a value and never an object's keys. Not a place for a secret: the document is served to every visitor's browser, unauthenticated, so a value here is public by construction. A key ending in `Ref` is refused: the one reference resolved for a site is the Storefront token's, and it lives on the store row this site's `binding` names rather than on the site at all. Written whole by updateSiteSettings, a replace, so clearing is expressible. Absent and empty read the same: the document carries an empty object.")
+
+  storeSettings object  @description("Runtime settings that belong to one store rather than to the site: an object of store id, bare, to a flat object of plain string values held to exactly the rules `settings` is. The entry of the store the in-force binding names is merged over `settings` in the runtime-config document, so a value that belongs to one store travels with that store, and the document keeps its one flat `settings` object. A Customer Account API client id is the case that shaped it: it is one store's Headless channel's. A store's value overrides the site's for that store alone; a key no store sets keeps the site's value; an unbound site gets the site's settings and no store's. Keyed by store rather than by binding so that re-pointing a binding picks up the new store's values and pointing it back restores the old ones. Only shopify_storefront sites apply it. At most 16 stores, ids of the form [A-Za-z0-9][A-Za-z0-9_.-]{0,127}, and every store's values together within the characters one full `settings` object can hold. Not a place for a secret, for `settings`' reason. Written whole by updateSiteStoreSettings, a replace, so removing a store's entry is expressible.")
+
+  @relationship(type="parent", field="ownerUserId", target=user, direction="outgoing")
+  @relationship(type="references", as="deployedFrom", field="packageId", target=package, direction="outgoing")
+  @relationship(type="references", as="forAccount", field="accountId", target=account, direction="outgoing")
+}
+
+/// One store a storefront fronts: its domain, its Storefront token's secret and its API version.
+@origin("memql")
+@rowAuthz(clusterOwner, rankFloor="developer")
+@belongsTo(account)
+concept store {
+  /// The myshopify.com domain: the one identifier Shopify never changes; the storefront's public
+  /// domain does.
+  domain              string!
+  /// Name of the globalSecret row holding the Storefront API token, which the headless
+  /// storefront's site binding consumes.
+  storefrontTokenRef  string  @secretName
+  /// The API version this store is pinned to.
+  apiVersion          string
+  /// True when this store is a development store: the one a storefront is exercised against
+  /// before it serves shoppers. The flag is on the store rather than on the site, because what
+  /// makes a store a development store is a fact about somebody else's system.
+  isDevelopment       bool
+  accountId  string  @description("The account this row belongs to (see @belongsTo). The engine fills it in at insert and carries it forward on every update.")
+}

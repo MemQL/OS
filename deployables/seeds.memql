@@ -17,3 +17,9 @@ seed capability cap-developer-execute-app-deployables-publish { roleSlug: "devel
 seed capability cap-owner-execute-app-deployables-preview { roleSlug: "owner"  verb: "execute"  resourceType: "app:deployables/preview"  predefined: true }
 @description("developer: publish a candidate version of a deployable and preview it.")
 seed capability cap-developer-execute-app-deployables-preview { roleSlug: "developer"  verb: "execute"  resourceType: "app:deployables/preview"  predefined: true }
+
+// ---- app:deployables/store -- attach the store a storefront fronts ----
+@description("owner: attach or change the Shopify store a storefront fronts.")
+seed capability cap-owner-execute-app-deployables-store { roleSlug: "owner"  verb: "execute"  resourceType: "app:deployables/store"  predefined: true }
+@description("developer: attach or change the Shopify store a storefront fronts.")
+seed capability cap-developer-execute-app-deployables-store { roleSlug: "developer"  verb: "execute"  resourceType: "app:deployables/store"  predefined: true }

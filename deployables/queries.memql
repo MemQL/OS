@@ -1,4 +1,4 @@
-use common.traits.{ statusIsActive }
+use common.traits.{ statusIsActive, isNotDeleted }
 
 /// One package by its row id, whatever its status: an archived package is read too.
 @actor
@@ -45,4 +45,71 @@ query package packagesTrackingRepos {
   sort      "name", "asc"
   paginate  200
   shape     packageFull
+}
+
+/// One site by its id.
+@unbounded("site by id -- bounded to a single row (id is the row's own primary key)")
+@actor
+query site siteById {
+  args {
+    siteId  string!
+  }
+  filter  row => row.id == args.siteId && isNotDeleted(row)
+  shape   siteFull
+}
+
+/// The site that answers on a host.
+@cache(30)
+@unbounded("site by hostname -- bounded to a single row (hostname is cluster-unique)")
+@actor
+query site siteByHostname {
+  args {
+    hostname  string!
+  }
+  filter  row => row.hostname == args.hostname
+              && isNotDeleted(row)
+
+  shape   siteFull
+}
+
+/// The sites a package's runs publish.
+@actor
+query site sitesForPackage {
+  args {
+    packageId  string!
+  }
+  filter  row => row.packageId == args.packageId && isNotDeleted(row)
+  sort    "hostname", "asc"
+  shape   siteFull
+}
+
+/// The sites that front one of the given stores, or try a candidate against it.
+@unbounded("sites bound to one store -- a store fronts a handful of storefronts")
+@actor
+query site sitesBoundToStore {
+  args {
+    storeIds  array!
+  }
+  filter  row => (row.?binding.storeId in args.storeIds || row.?previewBinding.storeId in args.storeIds)
+              && isNotDeleted(row)
+  shape   siteFull
+}
+
+/// One store by its id.
+query store storeById {
+  args {
+    storeId  string!
+  }
+  filter  row => row.id == args.storeId
+  shape   storeFull
+}
+
+/// One store by its domain.
+query store storeByDomain {
+  args {
+    domain  string!
+  }
+  filter    row => row.domain == args.domain
+  paginate  1
+  shape     storeFull
 }

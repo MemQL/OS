@@ -1,5 +1,3 @@
-use platform.concepts.{ site }
-
 // Two groups, and the split is the security shape of this app.
 //
 // The pipeline's own writers: every stage advance, every report, every version stamp. All
@@ -392,6 +390,133 @@ mutation package recordPackageDeployedVersion {
     stamp {
       id:                 args.packageId
       createdAt:          args.versionTime
+    }
+  }
+}
+
+/// Create a site, owned by the caller. The hostname's rules are checked on write.
+@actor
+mutation site createSite {
+  args {
+    siteId          string!
+    accountId       string
+    hostname        string!  @maxLength(253) @pattern("^[a-z0-9][a-z0-9.-]*[a-z0-9]$")
+    kind            enum("spa", "static", "shopify_storefront")
+    resolutionTail  enum("fallback", "not_found")
+    bundleRef       string!
+    status          enum("draft", "live", "disabled")
+    binding         object
+  }
+  insert {
+    accept { hostname, bundleRef, binding, resolutionTail, accountId }
+    stamp {
+      id:          args.siteId
+      ownerUserId: actor.userId
+      kind:        args.kind ?? "spa"
+      status:      args.status ?? "draft"
+    }
+  }
+}
+
+/// Point a site at another of its own published versions: a deploy, or a rollback.
+mutation site updateSiteBundle {
+  args {
+    siteId     string!
+    bundleRef  string!
+  }
+  update {
+    accept { bundleRef }
+    stamp {
+      id: args.siteId
+    }
+  }
+}
+
+/// Record which package and deployable a site belongs to, written by the run that created it.
+@serverOnly
+mutation site recordSitePackageOrigin {
+  args {
+    siteId                 string!
+    packageId              string!
+    packageDeployableName  string!
+  }
+  update {
+    accept { packageId, packageDeployableName }
+    stamp {
+      id:                     args.siteId
+    }
+  }
+}
+
+/// Replace a site's settings whole, so clearing them is possible.
+mutation site updateSiteSettings {
+  args {
+    siteId    string!
+    settings  object!
+  }
+  update {
+    id:       args.siteId
+    settings: args.settings
+  }
+}
+
+/// Replace a site's settings per store whole, so removing a store's entry is possible.
+mutation site updateSiteStoreSettings {
+  args {
+    siteId         string!
+    storeSettings  object!
+  }
+  update {
+    id:            args.siteId
+    storeSettings: args.storeSettings
+  }
+}
+
+/// Point a storefront at the store it fronts; an empty storeId clears it.
+@requiresCapability("execute", "app:deployables/store")
+mutation site updateSiteStoreBinding {
+  args {
+    siteId   string!
+    storeId  string
+  }
+  update {
+    id:      args.siteId
+    binding: { storeId: args.storeId ?? "" }
+  }
+}
+
+/// Register a store. Only the instance's owner, or the server, may create one.
+mutation store createStore {
+  args {
+    storeId             string!
+    domain              string!
+    storefrontTokenRef  string
+    apiVersion          string
+    isDevelopment       boolean
+  }
+  insert {
+    stamp {
+      id:                 args.storeId
+      domain:             args.domain
+      storefrontTokenRef: args.storefrontTokenRef ?? ""
+      apiVersion:         args.apiVersion ?? ""
+      isDevelopment:      args.isDevelopment ?? false
+    }
+  }
+}
+
+/// Change a store. An argument left out keeps its stored value.
+mutation store updateStore {
+  args {
+    storeId             string!
+    storefrontTokenRef  string
+    apiVersion          string
+    isDevelopment       boolean
+  }
+  update {
+    accept { storefrontTokenRef, apiVersion, isDevelopment }
+    stamp {
+      id:                 args.storeId
     }
   }
 }
