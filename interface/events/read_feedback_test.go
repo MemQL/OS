@@ -7,6 +7,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/MemQL/OS/interface/access"
 	"github.com/MemQL/OS/interface/events"
 	"github.com/MemQL/OS/interface/loading"
 )
@@ -172,6 +173,47 @@ func TestIdleFeedbackWakesWhenARefreshStarts(t *testing.T) {
 		next := r.Feedback()
 		if next.Changed == nil || next.Changed == idle.Changed || next.Changed == active.Changed {
 			t.Error("returning to idle failed to start a new observation")
+		}
+	})
+}
+
+func TestIdleFeedbackWakesOnSignOutAfterLastRelease(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		session := access.NewSession("initial")
+		var src source
+		fetches := 0
+		r := events.NewScopedRead(session.Scope(), src.listen, func(context.Context) (int, error) {
+			fetches++
+			return 1, nil
+		})
+		beforeSubscribe := r.Feedback().Changed
+		leave := r.Subscribe(func() {})
+		synctest.Wait()
+		select {
+		case <-beforeSubscribe:
+		default:
+			t.Fatal("the first fetch did not wake the idle observer")
+		}
+
+		idle := r.Feedback().Changed
+		leave()
+		select {
+		case <-idle:
+			t.Fatal("the last release retired feedback while the session was still active")
+		default:
+		}
+		session.SignOut()
+		synctest.Wait()
+		select {
+		case <-idle:
+		default:
+			t.Fatal("sign-out left the idle observer waiting after the last release")
+		}
+		if r.Feedback().Changed != nil {
+			t.Error("retired read offered another feedback signal")
+		}
+		if fetches != 1 || len(src.listeners) != 1 || src.stops != 1 {
+			t.Errorf("fetches=%d registrations=%d releases=%d, want one each", fetches, len(src.listeners), src.stops)
 		}
 	})
 }

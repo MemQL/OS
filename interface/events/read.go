@@ -41,7 +41,8 @@ type Read[T any] struct {
 	watchers  *readWatchers
 	cycle     *readCycle
 	state     Snapshot[T]
-	nextFetch chan struct{} // Allocated on demand for idle feedback observers.
+	nextFetch context.Context // Done when a fetch starts or the access scope retires.
+	wakeIdle  context.CancelFunc
 }
 
 type readWatchers struct {
@@ -83,6 +84,13 @@ func NewScopedRead[T any](scope *access.Scope, listen func(func(T)) func(), fetc
 
 func (r *Read[T]) retired() bool { return r.scope != nil && !r.scope.Valid() }
 
+func (r *Read[T]) scopeContext() context.Context {
+	if r.scope != nil {
+		return r.scope.Context()
+	}
+	return context.Background()
+}
+
 // Subscribe retains the read until the returned release function is called.
 // Read Snapshot after subscribing and whenever changed is called. Changes may
 // be signalled by the transport or the fetch goroutine. The last release
@@ -107,8 +115,8 @@ func (r *Read[T]) Snapshot() Snapshot[T] {
 }
 
 // Feedback observes the authoritative fetch on the active listener. An idle
-// observation changes when a fetch starts. A live value ends active feedback
-// immediately, even if the fetch is still out.
+// observation changes when a fetch starts or its scope retires. A live value
+// ends active feedback immediately, even if the fetch is still out.
 func (r *Read[T]) Feedback() loading.Feedback {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -118,9 +126,9 @@ func (r *Read[T]) Feedback() loading.Feedback {
 	c := r.cycle
 	if c == nil || c.settled == nil {
 		if r.nextFetch == nil {
-			r.nextFetch = make(chan struct{})
+			r.nextFetch, r.wakeIdle = context.WithCancel(r.scopeContext())
 		}
-		return loading.Feedback{Changed: r.nextFetch}
+		return loading.Feedback{Changed: r.nextFetch.Done()}
 	}
 	kind := loading.InitialLoad
 	if r.state.HasValue {
@@ -162,10 +170,6 @@ func (r *Read[T]) unwatch(group *readWatchers, expired bool) {
 	r.watchers = nil
 	r.state = Snapshot[T]{}
 	old, _ := r.replaceCycleLocked()
-	if r.retired() && r.nextFetch != nil {
-		close(r.nextFetch)
-		r.nextFetch = nil
-	}
 	r.mu.Unlock()
 	// Closing a transport listener can block. Let subscribers discard the
 	// old value as soon as this group has detached.
@@ -246,9 +250,9 @@ func (r *Read[T]) requestLocked(c *readCycle, minInterval time.Duration) {
 	}
 	c.fetchStart = now
 	c.settled = make(chan struct{})
-	if r.nextFetch != nil {
-		close(r.nextFetch)
-		r.nextFetch = nil
+	if r.wakeIdle != nil {
+		r.wakeIdle()
+		r.nextFetch, r.wakeIdle = nil, nil
 	}
 	r.state.Err = nil
 	go r.refresh(c, c.revision)
@@ -257,11 +261,7 @@ func (r *Read[T]) requestLocked(c *readCycle, minInterval time.Duration) {
 func (r *Read[T]) replaceCycleLocked() (old, next *readCycle) {
 	old = r.cycle
 	if r.connected && r.active && r.watchers != nil && !r.retired() {
-		parent := context.Background()
-		if r.scope != nil {
-			parent = r.scope.Context()
-		}
-		ctx, cancel := context.WithCancel(parent)
+		ctx, cancel := context.WithCancel(r.scopeContext())
 		next = &readCycle{ctx: ctx, cancel: cancel, notify: r.watchers.notify}
 	}
 	r.cycle = next
