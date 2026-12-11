@@ -4,6 +4,12 @@
 # linter, so a copy here under the same name is not refused. Every line must
 # name a declaration the engine copy holds and an app here declares.
 # A line ending in "cut" names one no app here declares: see lint.sh.
+# A line "dsl/<name> domain <name>" drops a whole domain: see lint.sh.
+
+# Today's pipelines domain goes with the Pipelines app here, not with the
+# engine: the copy drops it, so an app folder named pipelines is checked in
+# both tiers.
+dsl/pipelines domain pipelines
 
 # deployables: the package row and its runs
 dsl/platform/queries.memql query packageById

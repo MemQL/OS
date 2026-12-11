@@ -25,11 +25,16 @@
 # here. It is deleted from the copy too, so the copy still loads on its own;
 # a cut name an app here declares fails run.
 #
+# A line "dsl/<name> domain <name>" names a whole domain of today's engine
+# that goes with an app here. The copy loses its directory and its word in
+# the embed list of dsl/embed.go, so the engine no longer holds that name.
+# The app here may hold all of it, part of it, or none of it yet.
+#
 # The linter checks in two tiers. The second mounts the root on today's engine
 # and leaves out every domain whose name that engine already holds (platform,
-# pipelines, ...), ending with a note that names them. That note is shown, not
+# identity, ...), ending with a note that names them. That note is shown, not
 # failed: those domains are checked by the first tier only, so a clean run is
-# read together with it.
+# read together with it. A dropped domain is not left out.
 
 set -euo pipefail
 
@@ -61,13 +66,37 @@ entries() {
 	done <"$moved"
 }
 
+# drop <checkout> <file> <name>: removes a whole domain from the engine
+# checkout: its directory, and its word in the embed list.
+drop() {
+	local checkout=$1 file=$2 name=$3
+	[[ $file == "dsl/$name" ]] || die "want 'dsl/<name> domain <name>', got '$file domain $name'"
+	[[ -d $checkout/$file ]] || die "$file is not in the engine copy"
+	awk -v word="all:$name" '
+		/^\/\/go:embed / {
+			n = split($0, w, " "); line = w[1]
+			for (i = 2; i <= n; i++) if (w[i] == word) found = 1; else line = line " " w[i]
+			$0 = line
+		}
+		{ print }
+		END { exit !found }
+	' "$checkout/dsl/embed.go" >"$checkout/dsl/embed.go.next" 2>/dev/null || die "$name is not in the embed list of dsl/embed.go"
+	mv "$checkout/dsl/embed.go.next" "$checkout/dsl/embed.go"
+	rm -r "${checkout:?}/$file"
+}
+
 # delete <checkout> <moved>: removes each listed declaration from the engine
-# checkout, with the doc comments and annotations right above it.
+# checkout, with the doc comments and annotations right above it, and each
+# listed domain whole.
 delete() {
 	local checkout=$1 moved=$2 file kind name cut list
 	list=$(entries "$moved")
 	while read -r file kind name cut; do
 		[[ -n $file ]] || continue
+		if [[ $kind == domain ]]; then
+			drop "$checkout" "$file" "$name"
+			continue
+		fi
 		[[ -f $checkout/$file ]] || die "$file is not in the engine copy"
 		awk -v kind="$kind" -v name="$name" "$header"'
 			function braces(s,  open) { open = gsub(/[{]/, "", s); return open - gsub(/[}]/, "", s) }
@@ -82,12 +111,12 @@ delete() {
 }
 
 # declared_here <root> <moved>: every listed name is declared by an app here,
-# and no cut name is.
+# and no cut name is. A domain line names no declaration, so it is not checked.
 declared_here() {
 	local root=$1 moved=$2 file kind name cut list here
 	list=$(entries "$moved")
 	while read -r file kind name cut; do
-		[[ -n $file ]] || continue
+		[[ -n $file && $kind != domain ]] || continue
 		here=yes
 		find "$root" -mindepth 1 -name '.*' -prune -o -name '*.memql' -print0 |
 			xargs -0 cat /dev/null |

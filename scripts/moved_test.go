@@ -7,8 +7,10 @@
 // declaration scripts/moved.txt lists. Three things keep that list from
 // hiding a real mistake, and these tests hold them: the delete step removes
 // exactly what a line names; a name the engine copy lacks stops the build; and
-// a name no app here declares fails the check. A changed list builds a new
-// linter, because the linter's file name carries the list's hash.
+// a name no app here declares fails the check. A domain line drops one of the
+// engine's domains whole, and stops the build when the copy lacks it. A
+// changed list builds a new linter, because the linter's file name carries the
+// list's hash.
 package scripts
 
 import (
@@ -59,6 +61,8 @@ query site siteGoneToo {
 }
 `
 
+const embed = "package dsl\n\n//go:embed memql.toml all:pipelines all:platform\nvar embedFS embed.FS\n"
+
 const seeds = `// ---- app:x/deploy ----
 @description("owner: deploy")
 seed capability cap-owner-deploy { roleSlug: "owner"  verb: "execute"  resourceType: "app:x/deploy"  predefined: true }
@@ -72,39 +76,54 @@ func TestTheDeleteStepRemovesExactlyWhatIsListed(t *testing.T) {
 		moved string
 		fails string            // what the failure must say; "" means it must pass
 		want  map[string]string // the engine files after the step
+		gone  string            // a path the step must remove
 	}{
 		{"a declaration goes with its doc comment and annotations",
 			"dsl/platform/queries.memql query siteGone\n", "",
 			map[string]string{"dsl/platform/queries.memql": strings.Replace(queries,
-				"/// Goes.\n@description(\"goes\")\n@cache(\n  ttl: 5\n)\nquery site siteGone {\n  args {\n    id string @required\n  }\n  filter row => row.id == args.id\n}\n", "", 1)}},
+				"/// Goes.\n@description(\"goes\")\n@cache(\n  ttl: 5\n)\nquery site siteGone {\n  args {\n    id string @required\n  }\n  filter row => row.id == args.id\n}\n", "", 1)}, ""},
 		{"a one-line seed row goes with its description",
 			"# a comment, then a blank line\n\ndsl/rbac/seeds.memql seed cap-owner-deploy\n", "",
 			map[string]string{"dsl/rbac/seeds.memql": strings.Replace(seeds,
-				"@description(\"owner: deploy\")\nseed capability cap-owner-deploy { roleSlug: \"owner\"  verb: \"execute\"  resourceType: \"app:x/deploy\"  predefined: true }\n", "", 1)}},
+				"@description(\"owner: deploy\")\nseed capability cap-owner-deploy { roleSlug: \"owner\"  verb: \"execute\"  resourceType: \"app:x/deploy\"  predefined: true }\n", "", 1)}, ""},
 		{"a cut declaration goes the same way",
 			"dsl/platform/queries.memql query siteGone cut\n", "",
 			map[string]string{"dsl/platform/queries.memql": strings.Replace(queries,
-				"/// Goes.\n@description(\"goes\")\n@cache(\n  ttl: 5\n)\nquery site siteGone {\n  args {\n    id string @required\n  }\n  filter row => row.id == args.id\n}\n", "", 1)}},
+				"/// Goes.\n@description(\"goes\")\n@cache(\n  ttl: 5\n)\nquery site siteGone {\n  args {\n    id string @required\n  }\n  filter row => row.id == args.id\n}\n", "", 1)}, ""},
 		{"a list with nothing on it changes nothing",
 			"# nothing has moved yet\n", "",
-			map[string]string{"dsl/platform/queries.memql": queries, "dsl/rbac/seeds.memql": seeds}},
+			map[string]string{"dsl/platform/queries.memql": queries, "dsl/rbac/seeds.memql": seeds}, ""},
+		{"a domain goes whole, and out of the embed list",
+			"dsl/pipelines domain pipelines\n", "",
+			map[string]string{"dsl/embed.go": strings.Replace(embed, " all:pipelines", "", 1), "dsl/platform/queries.memql": queries},
+			"dsl/pipelines"},
+		{"a domain the engine copy lacks",
+			"dsl/nowhere domain nowhere\n",
+			"dsl/nowhere is not in the engine copy", nil, ""},
+		{"a domain the embed list lacks",
+			"dsl/rbac domain rbac\n",
+			"rbac is not in the embed list of dsl/embed.go", nil, ""},
+		{"a domain line whose path is not its domain",
+			"dsl/platform domain pipelines\n",
+			"want 'dsl/<name> domain <name>'", nil, ""},
 		{"a name the engine copy lacks",
 			"dsl/platform/queries.memql query siteNowhere\n",
-			"query siteNowhere is not in dsl/platform/queries.memql", nil},
+			"query siteNowhere is not in dsl/platform/queries.memql", nil, ""},
 		{"a file the engine copy lacks",
 			"dsl/platform/nofile.memql query siteGone\n",
-			"dsl/platform/nofile.memql is not in the engine copy", nil},
+			"dsl/platform/nofile.memql is not in the engine copy", nil, ""},
 		{"a line that is not a file, a kind and a name",
 			"dsl/platform/queries.memql siteGone\n",
-			"line 1 of", nil},
+			"line 1 of", nil, ""},
 		{"a fourth word that is not cut",
 			"dsl/platform/queries.memql query siteGone kept\n",
-			"line 1 of", nil},
+			"line 1 of", nil, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			engine, list := t.TempDir(), filepath.Join(t.TempDir(), "moved.txt")
-			writeTree(t, engine, map[string]string{"dsl/platform/queries.memql": queries, "dsl/rbac/seeds.memql": seeds})
+			writeTree(t, engine, map[string]string{"dsl/platform/queries.memql": queries, "dsl/rbac/seeds.memql": seeds,
+				"dsl/embed.go": embed, "dsl/pipelines/queries.memql": queries})
 			writeTree(t, filepath.Dir(list), map[string]string{"moved.txt": tc.moved})
 			out, err := exec.Command("bash", "lint.sh", "delete", engine, list).CombinedOutput()
 			switch {
@@ -122,6 +141,11 @@ func TestTheDeleteStepRemovesExactlyWhatIsListed(t *testing.T) {
 				}
 				if string(got) != want {
 					t.Fatalf("%s after the step:\n%s\nwant:\n%s", name, got, want)
+				}
+			}
+			if tc.gone != "" {
+				if _, err := os.Stat(filepath.Join(engine, filepath.FromSlash(tc.gone))); !os.IsNotExist(err) {
+					t.Fatalf("%s is still in the engine copy after the step (%v)", tc.gone, err)
 				}
 			}
 		})
@@ -151,6 +175,9 @@ func TestTheMovedListOnlyNamesWhatAnAppHereDeclares(t *testing.T) {
 		{"a cut name no app here declares", "dsl/platform/queries.memql query siteById cut\n", ""},
 		{"a cut name an app here declares", "dsl/platform/concepts.memql concept note cut\n",
 			"an app here declares concept note"},
+		// A domain line names one of the engine's domains, not a declaration:
+		// it goes with an app here, which need not hold anything of it yet.
+		{"a domain line", "dsl/pipelines domain pipelines\n", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
