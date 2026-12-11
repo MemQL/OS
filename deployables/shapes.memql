@@ -1,0 +1,46 @@
+/// Every field of a package. `credentialId` is projected on purpose: it is a name, never a value,
+/// and the person editing a package has to see which of their credentials it fetches under. No
+/// credential can leak here, because none is ever on the row.
+@row
+shape package packageFull {
+  row.id
+  ownerUserId
+  accountId
+  name
+  sourceKind
+  repoUrl
+  repoRef
+  credentialId
+  deployedVersion
+  latestKnownVersion
+  updateAvailable
+  declares
+  status
+  row.createdAt
+}
+
+/// Every field of a deployment run. `report` and `error` are projected whole: the report is the plan
+/// a person confirms, and a refusal's own words are the useful part of it.
+@row
+shape packageDeployment packageDeploymentFull {
+  row.id
+  ownerUserId
+  accountId
+  packageId
+  sourceVersion
+  status
+  report
+  deployables
+  snapshotArtifactId
+  scopedTo
+  candidates
+  buildLogTail
+  builtOn
+  error
+  requestedBy
+  nodeId
+  startedAt
+  finishedAt
+  heartbeatAt
+  row.createdAt
+}

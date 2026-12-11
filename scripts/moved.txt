@@ -3,3 +3,30 @@
 # make lint deletes each one from its copy of the engine before it builds the
 # linter, so a copy here under the same name is not refused. Every line must
 # name a declaration the engine copy holds and an app here declares.
+# A line ending in "cut" names one no app here declares: see lint.sh.
+
+# deployables: the package row and its runs
+dsl/platform/queries.memql query packageById
+dsl/platform/queries.memql query packageDeployments
+dsl/platform/queries.memql query packageDeploymentById
+dsl/platform/mutations.memql mutation createPackage
+dsl/platform/mutations.memql mutation recordPackageName
+dsl/platform/mutations.memql mutation recordPackageDeployables
+dsl/platform/mutations.memql mutation openPackageDeployment
+dsl/platform/mutations.memql mutation heartbeatPackageDeployment
+dsl/platform/mutations.memql mutation advancePackageDeployment
+dsl/platform/mutations.memql mutation recordPackageDeploymentScope
+dsl/platform/mutations.memql mutation recordPackageDeploymentReport
+dsl/platform/mutations.memql mutation closePackageDeployment
+dsl/platform/mutations.memql mutation claimPackageDeploymentConfirmation
+dsl/platform/builtins.memql builtin packageDeploy
+dsl/rbac/seeds.memql seed cap-owner-execute-app-deployables-deploy
+dsl/rbac/seeds.memql seed cap-developer-execute-app-deployables-deploy
+dsl/rbac/seeds.memql seed cap-owner-execute-app-pipelines-repositories
+dsl/rbac/seeds.memql seed cap-developer-execute-app-pipelines-repositories
+
+# Today's engine keeps these and no app here takes them. Each requires
+# app:deployables/deploy, whose rows moved here: cut so the copy still loads.
+dsl/platform/builtins.memql builtin packageAnalyze cut
+dsl/platform/builtins.memql builtin packageCancelDeployment cut
+dsl/platform/builtins.memql builtin sitePublishFromArtifact cut

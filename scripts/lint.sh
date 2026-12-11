@@ -20,6 +20,11 @@
 # never changed. The list cannot hide a mistake: a name the engine copy lacks
 # stops the build, and a name no app here declares fails run.
 #
+# A fourth word, "cut", marks a declaration today's engine keeps and no app
+# here takes, which cannot load once a capability row it requires has moved
+# here. It is deleted from the copy too, so the copy still loads on its own;
+# a cut name an app here declares fails run.
+#
 # The linter checks in two tiers. The second mounts the root on today's engine
 # and leaves out every domain whose name that engine already holds (platform,
 # pipelines, ...), ending with a note that names them. That note is shown, not
@@ -43,7 +48,7 @@ header='function header(line,  w, n) {
 }'
 
 # entries <moved>: its lines, without comments and blank lines, each checked
-# to be "<file> <kind> <name>".
+# to be "<file> <kind> <name>" or "<file> <kind> <name> cut".
 entries() {
 	local moved=$1 line n=0 file kind name extra
 	while IFS= read -r line || [[ -n $line ]]; do
@@ -51,17 +56,17 @@ entries() {
 		line=${line%%#*}
 		[[ -n ${line//[[:space:]]/} ]] || continue
 		read -r file kind name extra <<<"$line"
-		[[ -n $name && -z $extra ]] || die "line $n of $moved: want '<engine file> <kind> <name>', got '$line'"
-		echo "$file $kind $name"
+		[[ -n $name && ( -z $extra || $extra == cut ) ]] || die "line $n of $moved: want '<engine file> <kind> <name> [cut]', got '$line'"
+		echo "$file $kind $name $extra"
 	done <"$moved"
 }
 
 # delete <checkout> <moved>: removes each listed declaration from the engine
 # checkout, with the doc comments and annotations right above it.
 delete() {
-	local checkout=$1 moved=$2 file kind name list
+	local checkout=$1 moved=$2 file kind name cut list
 	list=$(entries "$moved")
-	while read -r file kind name; do
+	while read -r file kind name cut; do
 		[[ -n $file ]] || continue
 		[[ -f $checkout/$file ]] || die "$file is not in the engine copy"
 		awk -v kind="$kind" -v name="$name" "$header"'
@@ -76,16 +81,20 @@ delete() {
 	done <<<"$list"
 }
 
-# declared_here <root> <moved>: every listed name is declared by an app here.
+# declared_here <root> <moved>: every listed name is declared by an app here,
+# and no cut name is.
 declared_here() {
-	local root=$1 moved=$2 file kind name list
+	local root=$1 moved=$2 file kind name cut list here
 	list=$(entries "$moved")
-	while read -r file kind name; do
+	while read -r file kind name cut; do
 		[[ -n $file ]] || continue
+		here=yes
 		find "$root" -mindepth 1 -name '.*' -prune -o -name '*.memql' -print0 |
 			xargs -0 cat /dev/null |
 			awk -v kind="$kind" -v name="$name" "$header"' header($0) { found = 1 } END { exit !found }' ||
-			die "$moved lists $kind $name as moved here, but no app here declares $kind $name"
+			here=
+		[[ -n $cut || -n $here ]] || die "$moved lists $kind $name as moved here, but no app here declares $kind $name"
+		[[ -z $cut || -z $here ]] || die "$moved lists $kind $name as cut, but an app here declares $kind $name: list it as moved"
 	done <<<"$list"
 }
 
