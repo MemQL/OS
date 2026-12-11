@@ -63,7 +63,8 @@ func (r Reply) MarshalJSON() ([]byte, error) {
 type loggerKey struct{}
 
 // Logger returns the operator logger for an operation, tagged with the
-// reference used if the call fails. Record diagnostic categories chosen by
+// local reference for this call. A referenced Engine failure links the local
+// reference to its public reference in the final log. Record categories chosen by
 // the server. An unrelated context uses the process's default logger.
 func Logger(ctx context.Context) *slog.Logger {
 	if logger, ok := ctx.Value(loggerKey{}).(*slog.Logger); ok {
@@ -84,47 +85,58 @@ func Call[T any](ctx context.Context, logger *slog.Logger, operation func(contex
 	if logger == nil {
 		logger = slog.Default()
 	}
-	logger = logger.With("error_id", id)
-	ctx = context.WithValue(ctx, loggerKey{}, logger)
+	local := logger.With("error_id", id)
+	ctx = context.WithValue(ctx, loggerKey{}, local)
 	var delivery *scopedDelivery
 	if scope := access.FromContext(ctx); scope != nil {
 		delivery = &scopedDelivery{scope: scope, report: sync.OnceValue(func() string {
-			logger.Error("interface operation failed", "stage", "delivery", "failure_kind", "access_changed")
+			local.Error("interface operation failed", "stage", "delivery", "failure_kind", "access_changed")
 			return id
 		})}
 	}
-	data, stage, kind := encode(ctx, operation, delivery)
+	data, stage, kind, reference := encode(ctx, operation, delivery)
 	if kind == "" {
 		return Reply{value: data, delivery: delivery}
 	}
-	logger.ErrorContext(ctx, "interface operation failed", "stage", stage, "failure_kind", kind)
+	if reference != "" {
+		if delivery.retired() {
+			return Reply{errorID: delivery.report()}
+		}
+		logger.ErrorContext(ctx, "interface operation failed", "stage", stage, "failure_kind", kind,
+			"error_id", reference, "local_error_id", id)
+		return Reply{errorID: reference, delivery: delivery}
+	}
+	local.ErrorContext(ctx, "interface operation failed", "stage", stage, "failure_kind", kind)
 	return Reply{errorID: id}
 }
 
 // Keep application code and its JSON marshaler inside the same boundary.
 // Neither panic values nor user-defined error formatters are needed here.
-func encode[T any](ctx context.Context, operation func(context.Context) (T, error), delivery *scopedDelivery) (data json.RawMessage, stage, kind string) {
+func encode[T any](ctx context.Context, operation func(context.Context) (T, error), delivery *scopedDelivery) (data json.RawMessage, stage, kind, reference string) {
 	// Every normal return sets kind explicitly. On unwinding, keep "panic"
 	// even if the runtime is configured to let recover return nil.
 	stage, kind = "operation", "panic"
 	defer func() { _ = recover() }()
 	if delivery.retired() {
-		return nil, stage, "access_changed"
+		return nil, stage, "access_changed", ""
 	}
 	value, err := operation(ctx)
 	if delivery.retired() {
-		return nil, stage, "access_changed"
+		return nil, stage, "access_changed", ""
 	}
 	if err != nil {
-		return nil, stage, "error"
+		if failure, ok := err.(*engineFailure); ok {
+			return nil, stage, "error", failure.reference
+		}
+		return nil, stage, "error", ""
 	}
 	stage = "encoding"
 	data, err = json.Marshal(value)
 	if delivery.retired() {
-		return nil, stage, "access_changed"
+		return nil, stage, "access_changed", ""
 	}
 	if err != nil {
-		return nil, stage, "error"
+		return nil, stage, "error", ""
 	}
-	return data, stage, ""
+	return data, stage, "", ""
 }
