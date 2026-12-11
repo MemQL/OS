@@ -520,3 +520,79 @@ mutation store updateStore {
     }
   }
 }
+
+/// Replace the sandbox destination's public runtime settings.
+@requiresCapability("execute", "app:deployables/preview")
+mutation site updateSiteSandboxSettings {
+  args {
+    siteId string!
+    settings object!
+  }
+  update {
+    id: args.siteId
+    sandboxSettings: args.settings
+  }
+}
+
+/// Attach a store to the sandbox, or detach it with an empty store id.
+@requiresCapability("execute", "app:deployables/store")
+mutation site updateSitePreviewBinding {
+  args {
+    siteId   string!
+    storeId  string
+  }
+  update {
+    id:              args.siteId
+    previewBinding:  { storeId: args.storeId ?? "" }
+  }
+}
+
+/// Record a grant under the authenticated person who opened the sandbox.
+@actor
+@serverOnly
+mutation sitePreviewGrant createSitePreviewGrant {
+  args {
+    grantId           string!
+    siteId            string!
+    tokenHash         string!  @maxLength(64) @pattern("^[0-9a-f]{64}$")
+    identitySessionId string
+    identityEpoch     int
+    candidateRef      string!
+    previewStoreId    string
+    issuedAt          datetime!
+    expiresAt         datetime!
+  }
+  insert {
+    accept { siteId, identitySessionId, identityEpoch, tokenHash, candidateRef, previewStoreId, issuedAt, expiresAt }
+    stamp {
+      id:           args.grantId
+      ownerUserId:  actor.userId
+    }
+  }
+}
+
+/// Record when the serving process last accepted the grant.
+@serverOnly
+mutation sitePreviewGrant touchSitePreviewGrant {
+  args {
+    grantId     string!
+    lastSeenAt  datetime!
+  }
+  update {
+    id:          args.grantId
+    lastSeenAt:  args.lastSeenAt
+  }
+}
+
+/// End a preview by recording when the grant was revoked.
+@requiresCapability("execute", "app:deployables/preview")
+mutation sitePreviewGrant revokeSitePreviewGrant {
+  args {
+    grantId    string!
+    revokedAt  datetime!
+  }
+  update {
+    id:         args.grantId
+    revokedAt:  args.revokedAt
+  }
+}

@@ -48,3 +48,23 @@ builtin shopifyStorefrontTokenSet {
   siteId  string!  @description("The storefront deployable whose store the token is for.")
   token   string   @secret @description("The Storefront API token. Empty clears the store's token. Read once, sealed, and discarded.")
 }
+
+@sdk
+@executor("integration.sitePreview.open")
+@args(profile="object")
+@requiresCapability("execute", "app:deployables/preview")
+@description("Open a preview for a published site and return its sandbox address. Visiting that address requires a separate browser sign-in.")
+builtin sitePreviewOpen {
+  siteId  string!  @description("The deployable to preview.")
+}
+
+/// The handler verifies the browser challenge and checks that the signed-in person
+/// is the owner or a developer of the site's account.
+@sdk
+@executor("integration.sitePreview.authorizeBrowser")
+@args(profile="object")
+builtin siteSandboxAuthorizeBrowser {
+  siteId     string!
+  hostname   string!
+  challenge  string!
+}

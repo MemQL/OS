@@ -62,6 +62,7 @@ shape site siteFull {
   candidateRef
   previewBinding
   settings
+  sandboxSettings
   storeSettings
   packageId
   packageDeployableName
@@ -78,4 +79,18 @@ shape store storeFull {
   apiVersion
   isDevelopment
   row.createdAt
+}
+
+/// The sign-in and grant lifetime needed when checking a sandbox request.
+@row
+shape sitePreviewGrant sitePreviewGrantSession {
+  row.id
+  siteId
+  ownerUserId
+  identitySessionId
+  identityEpoch
+  candidateRef
+  expiresAt
+  revokedAt
+  lastSeenAt
 }

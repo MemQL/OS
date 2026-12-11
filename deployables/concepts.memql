@@ -91,7 +91,7 @@ concept site {
   binding      object   @description("Per-kind connection to the system this site fronts. Shape is decided by `kind`, and only one kind declares one: shopify_storefront => {storeId}, which names a store row. It is a reference, not a copy: the store row holds the myshopify.com domain and the Storefront token reference, and both are resolved through it at serve time, so an edit to the store reaches every site bound to it with no second write. Empty for spa and static. Written only by createSite and updateSiteStoreBinding, both of which refuse a store the caller cannot read.")
   candidateArtifactId string @description("Artifact that produced the current sandbox build, when present.")
   candidateRef string   @bytes(tree, under="sites/{id}") @description("The candidate version: a published bundle version that is not serving. `bundleRef` names what serves and this names what is being exercised beside it, held to exactly the same rule. Empty is the ordinary state and means this deployable has no candidate. Promotion is the row flip `bundleRef` already is: promoteSiteCandidate copies this onto bundleRef and clears this, so rollback stays one row write, updateSiteBundle pointed back at the previous version. A candidate may never equal the serving version, and a promotion must name the version it is promoting, so a candidate republished between the reading and the promotion is refused rather than promoted by surprise.")
-  previewBinding object @description("The preview binding: the store the candidate version is exercised against, as {storeId}, the same one-key reference shape `binding` carries and resolved through the same store row. `binding` is the store shoppers reach; this is the development store, and the two are independent fields precisely so that exercising a storefront can never reach the live one. The store must be a development store, and a preview binding naming the store shoppers reach is refused. Empty is the unbound state and must stay expressible: a storefront is prepared before its development store is attached, and a development store can be detached.")
+  previewBinding object @description("The readable store explicitly selected for this sandbox as {storeId}. Clearing it detaches the sandbox store and leaves the live binding unchanged.")
   deleted      bool @description("Soft-delete flag. isNotDeleted filters it out of siteByHostname and siteById so a deleted site's hostname stops resolving; the row survives for history.")
   packageId    string   @description("The package this site was deployed from, or empty for a hand-made site. Set by the pipeline on the first deploy of a package deployable and never cleared, because it is what a redeploy uses to find the site it published last time instead of creating a second one at a second hostname.")
   packageDeployableName string @description("The manifest deployable name this site serves. Together with packageId it is the key a redeploy republishes through, which is exactly why the manifest refuses two deployables sharing a name. Empty whenever packageId is.")
@@ -100,6 +100,7 @@ concept site {
 
   settings     object   @description("Key-values a bundle reads at runtime: they are merged into the site's runtime-config document under `settings`, so a bundle reads `config.settings.apiBase` and one bundle serves two deployables against different endpoints without a rebuild. A flat object of plain string values under keys of the form [A-Za-z][A-Za-z0-9_]{0,63}, at most MEMQL_SITE_SETTINGS_MAX_KEYS of them and each value at most MEMQL_SITE_SETTINGS_MAX_VALUE_LENGTH characters, checked beside the write because a mutation body sees a value and never an object's keys. Not a place for a secret: the document is served to every visitor's browser, unauthenticated, so a value here is public by construction. A key ending in `Ref` is refused: the one reference resolved for a site is the Storefront token's, and it lives on the store row this site's `binding` names rather than on the site at all. Written whole by updateSiteSettings, a replace, so clearing is expressible. Absent and empty read the same: the document carries an empty object.")
 
+  sandboxSettings object @description("Public runtime values for the sandbox destination. Replaced as a whole.")
   storeSettings object  @description("Runtime settings that belong to one store rather than to the site: an object of store id, bare, to a flat object of plain string values held to exactly the rules `settings` is. The entry of the store the in-force binding names is merged over `settings` in the runtime-config document, so a value that belongs to one store travels with that store, and the document keeps its one flat `settings` object. A Customer Account API client id is the case that shaped it: it is one store's Headless channel's. A store's value overrides the site's for that store alone; a key no store sets keeps the site's value; an unbound site gets the site's settings and no store's. Keyed by store rather than by binding so that re-pointing a binding picks up the new store's values and pointing it back restores the old ones. Only shopify_storefront sites apply it. At most 16 stores, ids of the form [A-Za-z0-9][A-Za-z0-9_.-]{0,127}, and every store's values together within the characters one full `settings` object can hold. Not a place for a secret, for `settings`' reason. Written whole by updateSiteStoreSettings, a replace, so removing a store's entry is expressible.")
 
   @relationship(type="parent", field="ownerUserId", target=user, direction="outgoing")
@@ -125,4 +126,25 @@ concept store {
   /// makes a store a development store is a fact about somebody else's system.
   isDevelopment       bool
   accountId  string  @description("The account this row belongs to (see @belongsTo). The engine fills it in at insert and carries it forward on every update.")
+}
+
+/// A sandbox grant for one site, owned by the person who opened it. Only the digest is stored.
+@rowAuthz(owner="ownerUserId", clusterOwner)
+@belongsTo(account, via="siteId", stays="signin")
+concept sitePreviewGrant {
+  siteId             string!
+  ownerUserId        string!
+  identitySessionId  string  @description("The sign-in that authorized this browser. A preview opened without a browser has no sign-in id.")
+  identityEpoch      int     @description("The sign-in token's revocation epoch.")
+  tokenHash          string! @description("The digest for the issued grant. A browser grant binds the ticket to its browser, site and hostname.")
+  candidateRef       string!
+  previewStoreId     string
+  issuedAt           datetime!
+  expiresAt          datetime!
+  revokedAt          datetime
+  lastSeenAt         datetime
+  accountId          string
+
+  @relationship(type="parent", field="siteId", target=site, direction="outgoing")
+  @relationship(type="references", as="previewedBy", field="ownerUserId", target=user, direction="outgoing")
 }

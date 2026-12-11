@@ -113,3 +113,16 @@ query store storeByDomain {
   paginate  1
   shape     storeFull
 }
+
+/// Look up a sandbox grant for the serving process, scoped to its owner or the instance owner.
+@unbounded("preview grant by token digest -- bounded to a single row; the digest is the credential and two rows cannot share one")
+@actor
+@serverOnly
+query sitePreviewGrant siteSandboxSessionByDigest {
+  args {
+    tokenHash  string!
+  }
+  filter  row => row.tokenHash == args.tokenHash
+              && (row.ownerUserId == actor.userId || actor.isClusterOwner == true)
+  shape   sitePreviewGrantSession
+}

@@ -69,9 +69,6 @@ dsl/rbac/seeds.memql seed cap-developer-execute-app-deployables-preview
 # cut so the copy still loads.
 dsl/platform/builtins.memql builtin packageRollback cut
 dsl/platform/mutations.memql mutation clearSiteCandidate cut
-dsl/platform/mutations.memql mutation updateSiteSandboxSettings cut
-dsl/platform/mutations.memql mutation revokeSitePreviewGrant cut
-dsl/platform/builtins.memql builtin sitePreviewOpen cut
 dsl/platform/builtins.memql builtin sitePreviewProbe cut
 dsl/shopify/overlay/builtins.memql builtin storefrontProbe cut
 
@@ -97,7 +94,6 @@ dsl/rbac/seeds.memql seed cap-developer-execute-app-deployables-store
 
 # Today's engine keeps these and no app here takes them. Each requires
 # app:deployables/store, whose rows moved here: cut so the copy still loads.
-dsl/platform/mutations.memql mutation updateSitePreviewBinding cut
 dsl/shopify/overlay/builtins.memql builtin shopifyStoreVerdict cut
 dsl/shopify/overlay/builtins.memql builtin shopifyStoreRegisterEvents cut
 dsl/shopify/overlay/builtins.memql builtin shopifyStoreRetryDeliveries cut
@@ -110,3 +106,13 @@ dsl/shopify/overlay/builtins.memql builtin shopifyConnectBegin cut
 # this app declares its own: cut so the copy still loads.
 packs/wholesalepack/dsl/shapes.memql shape wholesaleStorePlan cut
 packs/wholesalepack/dsl/queries.memql query storePlanById cut
+
+# deployables: the sandbox destination and its browser grants
+dsl/platform/mutations.memql mutation updateSiteSandboxSettings
+dsl/platform/mutations.memql mutation updateSitePreviewBinding
+dsl/platform/builtins.memql builtin sitePreviewOpen
+dsl/platform/builtins.memql builtin siteSandboxAuthorizeBrowser
+dsl/platform/mutations.memql mutation createSitePreviewGrant
+dsl/platform/mutations.memql mutation touchSitePreviewGrant
+dsl/platform/mutations.memql mutation revokeSitePreviewGrant
+dsl/platform/queries.memql query siteSandboxSessionByDigest
