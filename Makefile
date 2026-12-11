@@ -8,8 +8,8 @@ GO ?= go
 ENGINE_REPO   := https://github.com/znasllc-io/memql.git
 ENGINE_COMMIT := 2bbe71105fcd472ffeffde741a2c1da4d0428eb7
 
-# What moved here from the engine: lint.sh deletes these declarations from its
-# copy of the engine before it builds the linter. The linter's file name
+# What moved here from the engine: lint.sh deletes these declarations and
+# domains from its copy of the engine before it builds the linter. The linter's file name
 # carries the list's hash, so a changed list builds it again.
 MOVED  := scripts/moved.txt
 LINTER := .cache/memqllint-$(ENGINE_COMMIT)-$(shell git hash-object $(MOVED) | cut -c1-12)
