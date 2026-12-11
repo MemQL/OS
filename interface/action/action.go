@@ -40,18 +40,25 @@ func New(cooldown time.Duration) *Action {
 // RetryAfter() time.Duration, Run honors that additional wait from the refusal.
 // A retry always requires another call to Run.
 func (a *Action) Run(work func() error) error {
-	return a.run(nil, work)
+	return a.run(context.Background(), nil, work)
 }
 
-func (a *Action) run(scope *access.Scope, work func() error) error {
+func (a *Action) run(ctx context.Context, scope *access.Scope, work func() error) error {
+	done := ctx.Done()
 	a.mu.Lock()
 	now := time.Now()
 	if a.pending || now.Before(a.retryAt) {
 		a.mu.Unlock()
 		return ErrBlocked
 	}
-	// Check at admission, after any wait for the guard and before spending
-	// the cooldown. The request's cancellation notice can arrive later.
+	// Check both lifetimes at admission, before spending the cooldown.
+	// Request cancellation can lag behind retirement of its access scope.
+	select {
+	case <-done:
+		a.mu.Unlock()
+		return ctx.Err()
+	default:
+	}
 	if scope != nil && !scope.Valid() {
 		a.mu.Unlock()
 		return context.Canceled
@@ -88,7 +95,7 @@ func (a *Action) RunContext(ctx context.Context, work func(context.Context) erro
 		return err
 	}
 	scope := access.FromContext(ctx)
-	err := a.run(scope, func() error { return work(ctx) })
+	err := a.run(ctx, scope, func() error { return work(ctx) })
 	if canceled := ctx.Err(); canceled != nil {
 		return canceled
 	}

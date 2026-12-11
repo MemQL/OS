@@ -8,6 +8,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/MemQL/OS/interface/access"
 	"github.com/MemQL/OS/interface/action"
 )
 
@@ -59,6 +60,45 @@ func TestClosedCallerCannotStartOrSpendCooldown(t *testing.T) {
 	failure := errors.New("write failed")
 	if err := submit.RunContext(t.Context(), func(context.Context) error { return failure }); err != failure {
 		t.Errorf("active caller received %v, want original error", err)
+	}
+}
+
+// Close the real caller as RunContext reads its scope, after the initial
+// cancellation check and before the action guard can admit the request.
+type closingDuringScopeLookup struct {
+	context.Context
+	closeCaller context.CancelFunc
+}
+
+func (c closingDuringScopeLookup) Value(key any) any {
+	value := c.Context.Value(key)
+	c.closeCaller()
+	return value
+}
+
+func TestCallerClosingDuringAdmissionCannotDispatchOrSpendCooldown(t *testing.T) {
+	for _, kind := range []string{"unscoped", "scoped"} {
+		t.Run(kind, func(t *testing.T) {
+			parent := t.Context()
+			if kind == "scoped" {
+				session := access.NewSession("active")
+				defer session.SignOut()
+				parent = session.Scope().Context()
+			}
+			caller, cancel := context.WithCancel(parent)
+			defer cancel()
+			submit := action.New(time.Hour)
+			err := submit.RunContext(closingDuringScopeLookup{caller, cancel}, func(context.Context) error {
+				t.Error("closed caller dispatched the write")
+				return nil
+			})
+			if err != context.Canceled {
+				t.Errorf("closed caller received %v", err)
+			}
+			if err := submit.RunContext(parent, func(context.Context) error { return nil }); err != nil {
+				t.Errorf("next caller after a canceled admission: %v", err)
+			}
+		})
 	}
 }
 
