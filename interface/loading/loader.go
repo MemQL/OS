@@ -63,7 +63,8 @@ func (l *Loader[K, T]) Snapshot() Snapshot[K, T] {
 
 // Load clears the previous result, cancels any pending read and starts a fresh
 // read, even for the same key. Include the identity and inputs of the read in
-// key. The returned channel closes on completion, cancellation or replacement.
+// key. An already-canceled caller leaves the current read alone. The returned
+// channel closes on completion, cancellation or replacement.
 func (l *Loader[K, T]) Load(parent context.Context, key K) <-chan struct{} {
 	return l.LoadAfter(parent, key, 0)
 }
@@ -127,7 +128,7 @@ func (l *Loader[K, T]) Clear() {
 
 func (l *Loader[K, T]) replace(next *request, state Snapshot[K, T]) bool {
 	l.mu.Lock()
-	if state.scope != nil && !state.scope.Valid() {
+	if next != nil && (next.ctx.Err() != nil || (state.scope != nil && !state.scope.Valid())) {
 		l.mu.Unlock()
 		next.release()
 		return false
