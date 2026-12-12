@@ -7,6 +7,7 @@ toolchain go1.27.4
 require (
 	github.com/MemQL/Engine v1.0.0-alpha.2
 	github.com/MemQL/Engine/component/auth v1.0.0-alpha.2
+	github.com/MemQL/Engine/component/automations v1.0.0-alpha.2
 	github.com/MemQL/Engine/component/config v1.0.0-alpha.2
 	github.com/MemQL/Engine/component/database v1.0.0-alpha.2
 	github.com/MemQL/Engine/component/filestore v1.0.0-alpha.2
@@ -26,7 +27,6 @@ require (
 )
 
 require (
-	github.com/MemQL/Engine/component/automations v1.0.0-alpha.2 // indirect
 	github.com/MemQL/Engine/component/bus v1.0.0-alpha.2 // indirect
 	github.com/MemQL/Engine/component/bus/gen v1.0.0-alpha.2 // indirect
 	github.com/MemQL/Engine/component/events v1.0.0-alpha.2 // indirect

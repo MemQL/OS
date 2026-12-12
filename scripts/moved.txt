@@ -124,3 +124,22 @@ dsl/rbac/seeds.memql seed cap-developer-read-app-deployables
 dsl/rbac/seeds.memql seed cap-admin-read-app-deployables
 dsl/rbac/seeds.memql seed cap-user-read-app-deployables
 dsl/rbac/seeds.memql seed cap-viewer-read-app-deployables
+dsl/rbac/seeds.memql seed cap-owner-read-app-pipelines
+dsl/rbac/seeds.memql seed cap-developer-read-app-pipelines
+
+# The original declarations below require the base Pipelines grant moved
+# above. Drop them from the linter's private engine copy so it loads alone.
+dsl/platform/directory.memql query deployableDirectoryConnections cut
+dsl/platform/queries.memql query sourceConnectionById cut
+dsl/platform/queries.memql query sourceConnectionsMine cut
+dsl/platform/queries.memql query sourceCredentialById cut
+dsl/platform/queries.memql query sourceCredentialsMine cut
+dsl/platform/builtins.memql builtin sourceInstallations cut
+dsl/platform/builtins.memql builtin sourceProbe cut
+dsl/platform/builtins.memql builtin sourceRepositories cut
+dsl/repositoryauthority/builtins.memql builtin repositoryChangeAccess cut
+dsl/repositoryauthority/builtins.memql builtin repositoryChangeRequests cut
+dsl/repositoryauthority/builtins.memql builtin repositoryChangeStatus cut
+dsl/repositoryauthority/tools.memql tool inspectRepositoryAuthority cut
+dsl/repositoryauthority/tools.memql tool listRepositoryChangeRequests cut
+dsl/repositoryauthority/tools.memql tool repositoryChangeRequestStatus cut

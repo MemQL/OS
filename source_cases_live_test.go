@@ -1,0 +1,290 @@
+//go:build live
+
+package main
+
+import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/MemQL/Engine/app"
+	"github.com/MemQL/Engine/component/auth"
+	"github.com/MemQL/Engine/component/database/dbtest"
+	"github.com/MemQL/Engine/component/language/parser"
+	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/Engine/component/secret"
+	_ "github.com/MemQL/OS/deployables"
+	"github.com/MemQL/OS/pipelines"
+)
+
+type sourceUpstream struct {
+	token, repoURL string
+	mu             sync.Mutex
+	head           string
+	commits        map[string][]byte
+	original       http.RoundTripper
+}
+
+func sourceFixture(t *testing.T) *sourceUpstream {
+	t.Helper()
+	u := &sourceUpstream{token: "test-only-source-token", repoURL: "https://github.com/example/sample", commits: map[string][]byte{}, original: http.DefaultTransport}
+	http.DefaultTransport = u
+	t.Cleanup(func() { http.DefaultTransport = u.original })
+	return u
+}
+func (u *sourceUpstream) advance(t *testing.T, commit string, files map[string]string) {
+	t.Helper()
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gz)
+	for name, contents := range files {
+		if err := tw.WriteHeader(&tar.Header{Name: "repo-" + commit + "/" + name, Mode: 0644, Size: int64(len(contents))}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.WriteString(tw, contents); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.head = commit
+	u.commits[commit] = buf.Bytes()
+}
+func (u *sourceUpstream) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.URL.Host != "api.github.com" {
+		return u.original.RoundTrip(r)
+	}
+	var data []byte
+	status := http.StatusNotFound
+	u.mu.Lock()
+	if r.Header.Get("Authorization") != "Bearer "+u.token {
+		status = http.StatusUnauthorized
+	} else if r.URL.Path == "/repos/example/sample/commits/main" {
+		data = []byte(fmt.Sprintf(`{"sha":%q}`, u.head))
+		status = 200
+	} else if b, ok := u.commits[strings.TrimPrefix(r.URL.Path, "/repos/example/sample/tarball/")]; ok {
+		data = b
+		status = 200
+	}
+	u.mu.Unlock()
+	return &http.Response{StatusCode: status, Body: io.NopCloser(bytes.NewReader(data)), Header: make(http.Header), Request: r}, nil
+}
+func sourceAddress(t *testing.T) string {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := l.Addr().String()
+	if err = l.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return addr
+}
+func startSourceTestNode(t *testing.T, ctx context.Context, kind string) (*app.Node, string, string) {
+	t.Helper()
+	httpAddr, grpcAddr := sourceAddress(t), sourceAddress(t)
+	for k, v := range map[string]string{"MEMQL_NODE_TYPE": kind, "MEMQL_NODE_ID": "source-test-" + kind, "MEMQL_SERVER_ADDRESS": httpAddr, "MEMQL_GRPC_ADDRESS": grpcAddr, "MEMQL_NODE_SERVICE_ADDRESS": sourceAddress(t)} {
+		t.Setenv(k, v)
+	}
+	f, err := os.CreateTemp(t.TempDir(), "node-*.log")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		defer f.Close()
+		if t.Failed() {
+			_, _ = f.Seek(0, 0)
+			dec := json.NewDecoder(f)
+			for dec.More() {
+				var record map[string]any
+				if dec.Decode(&record) != nil {
+					break
+				}
+				if record["msg"] == "public error" || record["msg"] == "source poll failed" {
+					msg := fmt.Sprint(record["error"])
+					if msg == "<nil>" {
+						msg = fmt.Sprint(record["message"])
+					}
+					t.Log("node error", strings.ReplaceAll(msg, "test-only-source-token", "[redacted]"))
+				}
+			}
+		}
+	})
+	log := slog.New(slog.NewJSONHandler(f, nil))
+	n, err := app.Start(ctx, log)
+	if err != nil {
+		t.Fatalf("start %s: %v", kind, err)
+	}
+	t.Cleanup(func() {
+		stop, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		if err := n.Stop(stop); err != nil {
+			t.Error(err)
+		}
+	})
+	if err = n.SeedsDone(ctx); err != nil {
+		t.Fatal(err)
+	}
+	return n, httpAddr, grpcAddr
+}
+
+func TestSourceDeliveryLive(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	dsn := dbtest.EmptyDatabase(t, "repository polling on fresh nodes")
+	t.Setenv("MEMQL_DATABASE_DSN", dsn)
+	t.Setenv("MEMQL_FILE_STORAGE_DIR", t.TempDir())
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(secret.EnvMasterKey, hex.EncodeToString(key))
+	fixture := sourceFixture(t)
+	const manifest = "formatVersion: 1\nname: sample\ndeployables: [{name: docs, kind: static, path: .}]"
+	version := func(c string) string { return strings.Repeat(c, 40) }
+	fixture.advance(t, version("a"), map[string]string{"memql-package.yaml": manifest, "dist/index.html": "sample A"})
+	_, identity, _ := startSourceTestNode(t, ctx, "identity")
+	t.Setenv("MEMQL_IDENTITY_VERIFIER_BASE_URL", "http://"+identity)
+	node, _, api := startSourceTestNode(t, ctx, "bff")
+	owner := claimOwner(t, ctx, identity)
+	owner.connect(t, ctx, api)
+	me := owner.mustRows(t, ctx, "currentUser", call(t, "query currentUser", nil))
+	if len(me) != 1 {
+		t.Fatal("missing owner")
+	}
+	ownerID := me[0]["id"].(string)
+	caller := auth.ContextWithAccess(auth.ContextWithUserActor(ctx, ownerID), &auth.AccessContext{UserId: ownerID, Role: auth.RoleOwner})
+	sources := node.Engine().IntegrationByName("pipelines").(*pipelines.Sources)
+	create, err := owner.queries.ExecuteNamed(ctx, "sourceCredentialCreate", call(t, "builtin sourceCredentialCreate", map[string]any{"label": "fixture", "host": "github.com", "token": fixture.token}))
+	if err != nil {
+		t.Fatalf("store source credential: %v", err)
+	}
+	credentials := create.Rows()
+	if len(credentials) != 1 {
+		t.Fatal("missing credential reply")
+	}
+	id, ok := credentials[0]["credentialId"].(string)
+	if !ok {
+		t.Fatalf("missing credential ID: %v", credentials[0])
+	}
+	const packageID = "sample-source"
+	owner.mustRows(t, ctx, "createPackage", call(t, "mutation createPackage", map[string]any{"packageId": packageID, "accountId": "self", "name": "sample", "sourceKind": "repo", "repoUrl": fixture.repoURL, "repoRef": "main", "credentialId": id, "autoDeploy": true}))
+	if _, err = owner.queries.ExecuteNamed(ctx, "packagePollUpstream", call(t, "builtin packagePollUpstream", nil)); err == nil {
+		t.Fatal("signed-in caller could run the internal poll")
+	}
+	var published []string
+	publish := func(_ context.Context, run pipelines.Run) ([]map[string]any, error) {
+		published = append(published, run.Snapshot.Version)
+		return []map[string]any{{"name": "docs"}}, nil
+	}
+	sources.SetPublisher(publish)
+	instance, _ := memql.ContextAsInstance(ctx, "system:source-test")
+	poll := func() {
+		t.Helper()
+		r, err := node.Engine().Execute(auth.ContextWithInternalOrigin(instance), "builtin packagePollUpstream()")
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows := memql.MaterializeRows(r.OutputPayload())
+		if len(rows) != 1 || fmt.Sprint(rows[0]["failed"]) != "0" {
+			t.Fatalf("poll failed: %v", rows)
+		}
+	}
+	poll()
+	source := owner.mustRows(t, ctx, "packageById", call(t, "query packageById", map[string]any{"packageId": packageID}))
+	if len(source) != 1 || source[0]["latestKnownVersion"] != version("a") || source[0]["updateAvailable"] != true {
+		t.Fatalf("poll did not note the version: %v", source)
+	}
+	runs := func() []map[string]any {
+		t.Helper()
+		r, err := node.Engine().Execute(caller, call(t, "query packageDeployments", map[string]any{"packageId": packageID}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return memql.MaterializeRows(r.OutputPayload())
+	}
+	history := runs()
+	if len(history) != 1 || history[0]["status"] != "awaiting_confirm" || len(published) != 0 {
+		t.Fatalf("first plan did not park: %v", history)
+	}
+	ref, _ := history[0]["snapshotArtifactId"].(string)
+	snapshot, err := sources.ReadSnapshot(caller, packageID, ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = snapshot.Close()
+	if _, err = sources.Deploy(caller, map[string]any{"packageId": packageID, "confirm": true, "deploymentId": history[0]["id"]}, publish); err != nil {
+		t.Fatal(err)
+	}
+	fixture.advance(t, version("b"), map[string]string{"memql-package.yaml": manifest, "dist/index.html": "sample B"})
+	poll()
+	poll()
+	if len(published) != 2 || published[0] != version("a") || published[1] != version("b") {
+		t.Fatalf("publish calls: %v", published)
+	}
+	fixture.advance(t, version("c"), map[string]string{"memql-package.yaml": strings.Replace(manifest, "static", "spa", 1), "dist/index.html": "sample C"})
+	poll()
+	history = runs()
+	if len(published) != 2 || len(history) != 3 || history[0]["status"] != "awaiting_confirm" {
+		t.Fatalf("changed plan did not park: published %d, runs %v", len(published), history)
+	}
+	// A shared account does not transfer one person's pasted credential.
+	developer := enrol(t, ctx, identity, owner, "developer")
+	developer.connect(t, ctx, api)
+	devMe := developer.mustRows(t, ctx, "currentUser", call(t, "query currentUser", nil))
+	devID := devMe[0]["id"].(string)
+	if _, err := developer.queries.ExecuteNamed(ctx, "packageSetAutoDeploy", call(t, "builtin packageSetAutoDeploy", map[string]any{"packageId": packageID, "autoDeploy": false})); err == nil {
+		t.Fatal("another developer changed the owner's deployment policy")
+	}
+	devCtx := auth.ContextWithAccess(auth.ContextWithUserActor(ctx, devID), &auth.AccessContext{UserId: devID, Role: auth.Role("developer")})
+	rawPackage := func(rowID string, data map[string]any) error {
+		b, e := json.Marshal(data)
+		if e != nil {
+			t.Fatal(e)
+		}
+		_, e = developer.queries.ExecuteNamed(ctx, "insert", fmt.Sprintf("insert(%s, id=%s, payload=%s)", parser.QuoteString("v1:deployables:package"), parser.QuoteString("v1:deployables:package:"+rowID), b))
+		return e
+	}
+	if e := rawPackage(packageID, map[string]any{"repoUrl": "https://github.com/example/other"}); e == nil {
+		t.Fatal("another person rewrote the repository using the owner's credential")
+	}
+	const other = "sample-other-source"
+	if e := rawPackage(other, map[string]any{"ownerUserId": ownerID, "name": "other", "accountId": "self", "sourceKind": "repo", "repoUrl": fixture.repoURL, "repoRef": "main", "credentialId": id, "status": "active"}); e == nil {
+		rows := developer.mustRows(t, ctx, "packageById", call(t, "query packageById", map[string]any{"packageId": other}))
+		if len(rows) != 1 || memql.BareShortId(fmt.Sprint(rows[0]["ownerUserId"])) != memql.BareShortId(devID) {
+			t.Fatal("a direct insert impersonated the credential owner")
+		}
+	}
+	developer.mustRows(t, ctx, "createPackage", call(t, "mutation createPackage", map[string]any{"packageId": "sample-dev", "accountId": "self", "name": "mine", "sourceKind": "repo", "repoUrl": fixture.repoURL, "repoRef": "main", "credentialId": id}))
+	if snapshot, e := sources.Fetch(devCtx, "sample-dev"); e == nil {
+		snapshot.Close()
+		t.Fatal("a developer could fetch with another person's credential")
+	}
+	if _, err = owner.queries.ExecuteNamed(ctx, "sourceCredentialRevoke", call(t, "builtin sourceCredentialRevoke", map[string]any{"credentialId": id})); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = sources.Fetch(caller, packageID); err == nil {
+		t.Fatal("revoked credential fetched the repository")
+	}
+}

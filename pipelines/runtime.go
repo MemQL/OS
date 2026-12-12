@@ -1,0 +1,348 @@
+// Pipelines owns repository access. Its credential resolver and automation
+// operate on the same package and deployment rows exposed by Deployables.
+package pipelines
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/MemQL/Engine/app"
+	"github.com/MemQL/Engine/component/auth"
+	memorynodes "github.com/MemQL/Engine/component/database/memory-nodes"
+	"github.com/MemQL/Engine/component/language/parser"
+	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/Engine/component/secret"
+	"github.com/MemQL/OS/deployables/packages"
+)
+
+const credentialConcept = "v1:pipelines:sourceCredential"
+const packageConcept = "v1:deployables:package"
+const deploymentConcept = "v1:deployables:packageDeployment"
+
+type Sources struct {
+	engine      memql.IntegrationEngineAccess
+	capable     func(context.Context, string, string, string) bool
+	gateDB      func() *sql.DB
+	client      *http.Client
+	logger      *slog.Logger
+	reader      *app.Storage
+	writer      *app.StorageWriter
+	callbacksMu sync.RWMutex
+	publish     PublishFunc
+	reconcile   func(context.Context, string) error
+}
+
+func init() {
+	memql.RegisterPlugin("pipelines", func(p memql.PluginContext) (memql.IntegrationProvider, error) {
+		engine, ok := p.Engine.(*memql.MemQLEngine)
+		if !ok {
+			return nil, errors.New("pipelines requires the instance engine")
+		}
+		return &Sources{engine: p.Engine, capable: engine.OrganizationCapable, gateDB: p.GateDB, client: sourceClient(), logger: p.Logger}, nil
+	})
+	app.RegisterWiring("pipelines", func(w *app.Wiring) error {
+		s, ok := w.Plugin("pipelines").(*Sources)
+		if !ok {
+			return errors.New("pipelines provider unavailable")
+		}
+		var err error
+		if s.reader, err = w.Storage("packages/snapshots/"); err != nil {
+			return err
+		}
+		s.writer, err = w.ImmutableStorage("packages/snapshots/")
+		return err
+	})
+	memql.RegisterOwnerStampedAtBirth(credentialConcept, "The credential belongs to its issuer.")
+	memql.RegisterWriteGuard(credentialConcept, guardCredential)
+
+}
+func (*Sources) IntegrationName() string { return "pipelines" }
+func (s *Sources) Capabilities() []memql.IntegrationCapability {
+	return []memql.IntegrationCapability{{Name: "sourceCredentialCreate", Handler: s.createCredential}, {Name: "sourceCredentialRevoke", Handler: s.revokeCredential}, {Name: "pollUpstream", Handler: s.poll}, {Name: "setAutoDeploy", Handler: s.setAutoDeploy}}
+}
+
+// SetPublisher connects Deployables to the automatic poll when both apps are installed.
+func (s *Sources) SetPublisher(fn PublishFunc) {
+	s.callbacksMu.Lock()
+	defer s.callbacksMu.Unlock()
+	s.publish = fn
+}
+
+// SetReconciler updates the source's deployed version after a successful run has closed.
+func (s *Sources) SetReconciler(fn func(context.Context, string) error) {
+	s.callbacksMu.Lock()
+	defer s.callbacksMu.Unlock()
+	s.reconcile = fn
+}
+func (s *Sources) publisher() PublishFunc {
+	s.callbacksMu.RLock()
+	defer s.callbacksMu.RUnlock()
+	return s.publish
+}
+func (s *Sources) afterRun(ctx context.Context, pid string, result map[string]any) {
+	if result["status"] != "succeeded" || result["report"] == nil {
+		return
+	}
+	s.callbacksMu.RLock()
+	reconcile := s.reconcile
+	s.callbacksMu.RUnlock()
+	if reconcile != nil {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(auth.ContextWithInternalOrigin(ctx)), 30*time.Second)
+		defer cancel()
+		if err := reconcile(cleanup, canonical(packageConcept, pid)); err != nil {
+			s.logger.Warn("could not reconcile completed deployment", "package", pid, "error", err)
+		}
+	}
+}
+func value(row map[string]any, key string) string { v, _ := row[key].(string); return v }
+func now() string                                 { return time.Now().UTC().Format(time.RFC3339Nano) }
+func rowID(concept string) string                 { return concept + ":" + rand.Text() }
+func canonical(concept, id string) string {
+	if id == "" {
+		return ""
+	}
+	return concept + ":" + memql.BareShortId(id)
+}
+func same(a, b string) bool {
+	return a != "" && b != "" && memql.BareShortId(a) == memql.BareShortId(b)
+}
+
+func nodes(payload map[string]any) ([]memorynodes.MemoryNode, error) {
+	b, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+	return []memorynodes.MemoryNode{{ID: rowID("pipelines"), Concept: "integration:pipelines:result", Type: memorynodes.NodeTypeObject, CreatedAt: time.Now().UTC(), Payload: b}}, nil
+}
+func (s *Sources) query(ctx context.Context, name string, args map[string]any) ([]map[string]any, error) {
+	q, err := parser.RenderCall("query "+name, args)
+	if err != nil {
+		return nil, err
+	}
+	var all []map[string]any
+	seen := map[string]bool{}
+	for {
+		r, err := s.engine.Execute(memql.ContextWithFreshRead(ctx), q)
+		if err != nil {
+			return nil, err
+		}
+		if r == nil {
+			return all, nil
+		}
+		rows := memql.MaterializeRows(r.OutputPayload())
+		all = append(all, rows...)
+		meta := r.GetMeta()
+		if len(rows) == 0 || meta == nil || meta.Cursor == "" {
+			return all, nil
+		}
+		if seen[meta.Cursor] {
+			return nil, errors.New("source query repeated its cursor")
+		}
+		seen[meta.Cursor] = true
+		ctx = memql.ContextWithCursor(ctx, meta.Cursor)
+	}
+}
+func (s *Sources) one(ctx context.Context, name string, args map[string]any) (map[string]any, error) {
+	rows, err := s.query(ctx, name, args)
+	if err != nil {
+		return nil, err
+	}
+	if len(rows) != 1 {
+		return nil, fmt.Errorf("%s: row unavailable", name)
+	}
+	return rows[0], nil
+}
+func (s *Sources) write(ctx context.Context, name string, args map[string]any) error {
+	text, err := parser.RenderCall("mutation "+name, args)
+	if err != nil {
+		return err
+	}
+	_, err = s.engine.Execute(ctx, text)
+	return err
+}
+func (s *Sources) createCredential(ctx context.Context, args map[string]any, _ int) ([]memorynodes.MemoryNode, error) {
+	ac, ok := auth.AccessFromContext(ctx)
+	if !ok || ac.UserId == "" || ac.Synthetic {
+		return nil, errors.New("a personal source credential requires a signed-in user")
+	}
+	host := strings.TrimSuffix(strings.TrimPrefix(strings.ToLower(strings.TrimSpace(value(args, "host"))), "https://"), "/")
+	if host != "github.com" && host != "www.github.com" {
+		return nil, errors.New("source_host_unsupported")
+	}
+	label := strings.TrimSpace(value(args, "label"))
+	if label == "" {
+		return nil, errors.New("credential label required")
+	}
+	ciphertext, fingerprint, err := secret.Encrypt(value(args, "token"))
+	if err != nil {
+		return nil, err
+	}
+	id := rowID(credentialConcept)
+	if err = s.write(auth.ContextWithInternalOrigin(ctx), "createSourceCredential", map[string]any{"credentialId": id, "host": "github.com", "label": label, "encryptedValue": ciphertext, "fingerprint": fingerprint}); err != nil {
+		return nil, err
+	}
+	return nodes(map[string]any{"credentialId": id, "fingerprint": fingerprint})
+}
+func (s *Sources) revokeCredential(ctx context.Context, args map[string]any, _ int) ([]memorynodes.MemoryNode, error) {
+	id := value(args, "credentialId")
+	if err := s.write(ctx, "revokeSourceCredential", map[string]any{"credentialId": id}); err != nil {
+		return nil, err
+	}
+	return nodes(map[string]any{"credentialId": id, "status": "revoked"})
+}
+func (s *Sources) setAutoDeploy(ctx context.Context, args map[string]any, _ int) ([]memorynodes.MemoryNode, error) {
+	if err := s.write(ctx, "setPackageAutoDeploy", args); err != nil {
+		return nil, err
+	}
+	return nodes(args)
+}
+func (s *Sources) token(ctx context.Context, row map[string]any) (string, error) {
+	id, owner := value(row, "credentialId"), value(row, "ownerUserId")
+	if id == "" {
+		return "", nil
+	}
+	if owner == "" {
+		return "", errors.New("credential_not_found")
+	}
+	ownerCtx := auth.ContextWithUserActor(ctx, owner)
+	cred, err := s.one(auth.ContextWithInternalOrigin(ownerCtx), "sourceCredentialSealedById", map[string]any{"credentialId": id})
+	if err != nil {
+		return "", fmt.Errorf("credential_not_found: %w", err)
+	}
+	if !same(value(cred, "ownerUserId"), owner) || value(cred, "host") != "github.com" {
+		return "", errors.New("credential_not_found")
+	}
+	if value(cred, "status") != "active" {
+		return "", errors.New("credential_revoked")
+	}
+	token, err := secret.Decrypt(value(cred, "encryptedValue"))
+	if err != nil {
+		return "", errors.New("credential could not be unsealed")
+	}
+	if last, _ := time.Parse(time.RFC3339Nano, value(cred, "lastUsedAt")); time.Since(last) > time.Hour {
+		if err := s.write(auth.ContextWithInternalOrigin(ownerCtx), "touchSourceCredential", map[string]any{"credentialId": id, "lastUsedAt": now()}); err != nil {
+			return "", err
+		}
+	}
+	return token, nil
+}
+
+// Snapshot holds a verified commit and its offline build plan. Call Close
+// after analysis or publication to remove the temporary expanded source.
+type Snapshot struct {
+	Version, ArtifactID string
+	Tree                fs.FS
+	Report              *packages.Report
+	source              *sourceTree
+}
+
+func (s *Snapshot) Close() error { return s.source.Close() }
+func (s *Sources) packageRow(ctx context.Context, id string) (map[string]any, error) {
+	row, err := s.one(ctx, "packageById", map[string]any{"packageId": id})
+	if err != nil {
+		return nil, err
+	}
+	if value(row, "status") != "active" || value(row, "sourceKind") != "repo" {
+		return nil, errors.New("source is not active")
+	}
+	return row, nil
+}
+func (s *Sources) head(ctx context.Context, row map[string]any) (githubRepo, string, error) {
+	repo, err := githubRepository(value(row, "repoUrl"))
+	if err != nil {
+		return repo, "", err
+	}
+	token, err := s.token(ctx, row)
+	if err != nil {
+		return repo, "", err
+	}
+	version, err := repo.head(ctx, s.client, value(row, "repoRef"), token)
+	return repo, version, err
+}
+func (s *Sources) Fetch(ctx context.Context, packageID string) (*Snapshot, error) {
+	row, err := s.packageRow(ctx, packageID)
+	if err != nil {
+		return nil, err
+	}
+	if err = s.deployAccess(ctx, row); err != nil {
+		return nil, err
+	}
+	_, version, err := s.head(ctx, row)
+	if err != nil {
+		return nil, err
+	}
+	return s.fetchVersion(ctx, row, version)
+}
+func (s *Sources) fetchVersion(ctx context.Context, row map[string]any, version string) (*Snapshot, error) {
+	key, err := snapshotKey(canonical(packageConcept, value(row, "id")), version)
+	if err != nil {
+		return nil, err
+	}
+	repo, err := githubRepository(value(row, "repoUrl"))
+	if err != nil {
+		return nil, err
+	}
+	token, err := s.token(ctx, row)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := repo.archive(ctx, s.client, version, token, packages.DefaultMaxSourceBytes)
+	if err != nil {
+		return nil, err
+	}
+	snapshot, err := analyzeSnapshot(raw, key, version)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.writer.PutImmutable(ctx, key, raw); err != nil {
+		_ = snapshot.Close()
+		return nil, err
+	}
+	return snapshot, nil
+}
+func analyzeSnapshot(raw []byte, key, version string) (*Snapshot, error) {
+	tree, err := snapshotTree(raw, packages.Limits{})
+	if err != nil {
+		return nil, err
+	}
+	report, err := packages.Analyze(tree, packages.Options{SourceVersion: version})
+	if err != nil {
+		_ = tree.Close()
+		return nil, err
+	}
+	return &Snapshot{Version: version, ArtifactID: "blob://" + key, Tree: tree, Report: report, source: tree}, nil
+}
+func (s *Sources) ReadSnapshot(ctx context.Context, packageID, artifactID string) (*Snapshot, error) {
+	row, err := s.packageRow(ctx, packageID)
+	if err != nil {
+		return nil, err
+	}
+	if err = s.deployAccess(ctx, row); err != nil {
+		return nil, err
+	}
+	file := strings.TrimPrefix(artifactID, "blob://")
+	idx := strings.LastIndex(file, "/")
+	if idx < 0 {
+		return nil, errors.New("invalid snapshot reference")
+	}
+	version := strings.TrimSuffix(file[idx+1:], ".tar.gz")
+	key, err := snapshotKey(canonical(packageConcept, value(row, "id")), version)
+	if err != nil || artifactID != "blob://"+key {
+		return nil, errors.New("snapshot does not belong to this package")
+	}
+	data, err := s.reader.ReadWithLimit(ctx, key, packages.DefaultMaxSourceBytes)
+	if err != nil {
+		return nil, err
+	}
+	return analyzeSnapshot(data, key, version)
+}
