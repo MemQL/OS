@@ -68,7 +68,7 @@ func init() {
 }
 func (*Sources) IntegrationName() string { return "pipelines" }
 func (s *Sources) Capabilities() []memql.IntegrationCapability {
-	return []memql.IntegrationCapability{{Name: "sourceCredentialCreate", Handler: s.createCredential}, {Name: "sourceCredentialRevoke", Handler: s.revokeCredential}, {Name: "pollUpstream", Handler: s.poll}, {Name: "setAutoDeploy", Handler: s.setAutoDeploy}}
+	return []memql.IntegrationCapability{{Name: "registerSource", Handler: s.registerSource}, {Name: "sourceCredentialCreate", Handler: s.createCredential}, {Name: "sourceCredentialRevoke", Handler: s.revokeCredential}, {Name: "pollUpstream", Handler: s.poll}, {Name: "setAutoDeploy", Handler: s.setAutoDeploy}}
 }
 
 // SetPublisher connects Deployables to the automatic poll when both apps are installed.

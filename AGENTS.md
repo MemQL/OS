@@ -18,6 +18,8 @@ copy.
 | `make test-web` | Runs the WebAssembly acceptance tests in headless Chromium. |
 | `make lint` | Lints the apps' DSL with today's linter. |
 | `make test-live` | Starts fresh PostgreSQL and exercises sign-in, the API, the build worker and public sites headlessly. |
+| `make deploy-cli` | Builds the headless operator program in `bin/os-deploy`; its help lists commands and environment inputs. |
+| `make test-e7` | Runs the headless deployment proof on a disposable E7 installation. |
 | `make nodes` | Builds the sign-in, API and general-purpose OS node programs into `bin/`. |
 
 `make lint` builds the linter once from the engine commit the Makefile records,

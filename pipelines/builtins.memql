@@ -30,3 +30,16 @@ builtin sourceCredentialRevoke {
 @description("Walk every package that tracks a repository and compare the upstream head against what is deployed. Runs under each package's own credential where one is named, unsealed at call time under the package owner's actor and stored nowhere; a package whose credential cannot be resolved, revoked or not its owner's, is skipped with a warning rather than polled anonymously, so a private repository never reads as unchanged. Writes only latestKnownVersion and updateAvailable, and only for a package whose upstream moved. A source whose auto-deploy is armed then starts its automatic run at the noted version.")
 builtin packagePollUpstream {
 }
+
+@sdk
+@executor("integration.pipelines.registerSource")
+@args(profile="object")
+@requiresCapability("execute", "app:pipelines/repositories")
+@description("Register a repository under a package ID in its account. Retrying the same source returns the existing registration. A different source cannot take the ID.")
+builtin packageRegisterSource {
+  packageId     string!
+  accountId     string!
+  repoUrl       string!
+  repoRef       string
+  credentialId  string
+}

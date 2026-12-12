@@ -22,6 +22,9 @@ func tokenName(id string) string {
 
 func init() {
 	memql.RegisterWriteGuard(storeConcept, func(ctx context.Context, w *memql.GuardedWrite) error {
+		if first, _ := ctx.Value(registerOnly{}).(bool); first && w.Prior != nil {
+			return fmt.Errorf("%w: store already registered", memql.ErrInvalidArgument)
+		}
 		return validateStoreWrite(w.ID, w.Prior != nil, field(w.Prior, "storefrontTokenRef"), field(w.Row(), "storefrontTokenRef"))
 	})
 }

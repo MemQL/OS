@@ -94,10 +94,16 @@ func secretIDs(rows []map[string]any, name string) []string {
 
 func (s *tokenSetter) IntegrationName() string { return "shopify" }
 func (s *tokenSetter) Capabilities() []memql.IntegrationCapability {
-	return []memql.IntegrationCapability{{Name: "storefrontTokenSet", Handler: s.handle}}
+	return []memql.IntegrationCapability{
+		{Name: "storefrontTokenSet", Handler: s.handle},
+		{Name: "storefrontStoreEnsure", Handler: s.handleEnsure},
+	}
 }
 func (s *tokenSetter) handle(ctx context.Context, args map[string]any, _ int) ([]memorynodes.MemoryNode, error) {
-	reply, err := s.set(ctx, field(args, "siteId"), field(args, "token"))
+	return tokenResult(s.setExpected(ctx, field(args, "siteId"), field(args, "token"), field(args, "expectedDomain")))
+}
+
+func tokenResult(reply map[string]any, err error) ([]memorynodes.MemoryNode, error) {
 	if err != nil {
 		return nil, err
 	}
@@ -112,7 +118,10 @@ func tokenReply(reason, id, domain string) map[string]any {
 	return map[string]any{"reason": reason, "storeId": id, "shopDomain": domain}
 }
 
-type tokenTarget struct{ id, domain, version, ref string }
+type tokenTarget struct {
+	id, domain, version, ref string
+	registered               bool
+}
 
 func (s *tokenSetter) target(ctx context.Context, siteID string) (tokenTarget, string, error) {
 	sites, err := s.call(ctx, "query siteById", map[string]any{"siteId": siteID})
@@ -146,6 +155,9 @@ func (s *tokenSetter) target(ctx context.Context, siteID string) (tokenTarget, s
 	if err != nil {
 		return tokenTarget{}, "", err
 	}
+	if len(stores) == 0 {
+		return tokenTarget{id: id, domain: domain}, "", nil
+	}
 	if len(stores) != 1 || storeDomain(field(stores[0], "domain")) != domain {
 		return tokenTarget{}, "store_not_connected", nil
 	}
@@ -157,18 +169,36 @@ func (s *tokenSetter) target(ctx context.Context, siteID string) (tokenTarget, s
 	if version == "" {
 		version = "2026-07"
 	}
-	return tokenTarget{id: id, domain: domain, version: version, ref: field(row, "storefrontTokenRef")}, "", nil
+	return tokenTarget{id: id, domain: domain, version: version, ref: field(row, "storefrontTokenRef"), registered: true}, "", nil
+}
+
+func storefrontOwner(ctx context.Context) (*auth.AccessContext, error) {
+	ac, ok := auth.AccessFromContext(ctx)
+	if !ok || ac == nil || !ac.IsClusterOwner() || ac.Synthetic || strings.TrimSpace(ac.UserId) == "" {
+		return nil, fmt.Errorf("%w: storefront credentials require a signed-in instance owner", memql.ErrCapabilityNotHeld)
+	}
+	return ac, nil
 }
 
 func (s *tokenSetter) set(ctx context.Context, siteID, token string) (map[string]any, error) {
-	ac, ok := auth.AccessFromContext(ctx)
-	if !ok || ac == nil || !ac.IsClusterOwner() || ac.Synthetic || strings.TrimSpace(ac.UserId) == "" {
-		return nil, fmt.Errorf("%w: only the signed-in instance owner can set a Storefront token", memql.ErrCapabilityNotHeld)
+	return s.setExpected(ctx, siteID, token, "")
+}
+
+func (s *tokenSetter) setExpected(ctx context.Context, siteID, token, expectedDomain string) (map[string]any, error) {
+	ac, err := storefrontOwner(ctx)
+	if err != nil {
+		return nil, err
 	}
 	ctx = memql.ContextWithFreshRead(ctx)
 	target, reason, err := s.target(ctx, siteID)
 	if err != nil || reason != "" {
 		return tokenReply(reason, "", ""), err
+	}
+	if expectedDomain != "" && expectedDomain != target.domain {
+		return tokenReply("store_domain_mismatch", "", ""), nil
+	}
+	if !target.registered {
+		return tokenReply("store_not_connected", "", ""), nil
 	}
 	name := tokenName(target.id)
 	hold, err := s.gate(ctx, name)
@@ -187,7 +217,7 @@ func (s *tokenSetter) set(ctx context.Context, siteID, token string) (map[string
 		if err != nil || reason != "" {
 			return reason, err
 		}
-		if now.id != target.id || now.domain != target.domain || now.version != target.version {
+		if !now.registered || now.id != target.id || now.domain != target.domain || now.version != target.version {
 			return "store_not_connected", nil
 		}
 		target = now

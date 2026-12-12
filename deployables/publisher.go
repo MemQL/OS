@@ -66,7 +66,7 @@ func init() {
 
 func (*publisher) IntegrationName() string { return "packages" }
 func (p *publisher) Capabilities() []memql.IntegrationCapability {
-	return []memql.IntegrationCapability{{Name: "deploy", Handler: p.deploy}, {Name: "reconcileDeployedVersion", Handler: p.reconcileCall}}
+	return []memql.IntegrationCapability{{Name: "deploy", Handler: p.deploy}, {Name: "publishSiteVersion", Handler: p.publishVersionCall}, {Name: "reconcileDeployedVersion", Handler: p.reconcileCall}}
 }
 func (p *publisher) deploy(ctx context.Context, args map[string]any, _ int) ([]memorynodes.MemoryNode, error) {
 	out, err := p.sources.Deploy(ctx, args, p.publish)

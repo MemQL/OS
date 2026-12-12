@@ -49,3 +49,21 @@ func TestOnlyReadableStoresMayBecomeSiteBindings(t *testing.T) {
 		})
 	}
 }
+
+func TestFirstBindingRejectsAnOccupiedSiteAtTheWrite(t *testing.T) {
+	row := func(id string) map[string]any {
+		return map[string]any{"kind": "shopify_storefront", "binding": map[string]any{"storeId": id}}
+	}
+	if err := checkFirstStoreBinding(row("v1:deployables:store:changed"), row("demo")); !errors.Is(err, memql.ErrInvalidArgument) {
+		t.Fatal("setup overwrote an existing site binding")
+	}
+	if err := checkFirstStoreBinding(row("v1:deployables:store:demo"), row("demo")); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkFirstStoreBinding(row(""), row("demo")); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkFirstStoreBinding(row("demo"), row("")); err == nil {
+		t.Fatal("setup detached an existing binding")
+	}
+}

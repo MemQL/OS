@@ -1,0 +1,286 @@
+//go:build live
+
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/MemQL/Engine/component/database/dbtest"
+)
+
+type storefrontProbeFixture struct {
+	next          http.RoundTripper
+	domain, token string
+}
+
+func (f storefrontProbeFixture) RoundTrip(r *http.Request) (*http.Response, error) {
+	if !strings.HasSuffix(r.URL.Hostname(), ".myshopify.com") {
+		return f.next.RoundTrip(r)
+	}
+	code := http.StatusForbidden
+	body := "{}"
+	if r.URL.Host == f.domain && r.Method == http.MethodPost && r.URL.Path == "/api/2026-07/graphql.json" && r.Header.Get("X-Shopify-Storefront-Access-Token") == f.token {
+		code = http.StatusOK
+		body = `{"data":{"shop":{"name":"fixture"}}}`
+	}
+	return &http.Response{StatusCode: code, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
+}
+
+// Exercise the shipped operator program as an external process with only
+// an endpoint and a signed-in person's token. The nodes own all server keys.
+func TestDeployCommandLive(t *testing.T) {
+	const binary = "bin/os-deploy"
+	if _, err := os.Stat(binary); err != nil {
+		t.Fatalf("build the deployment command through make test-live: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
+	defer cancel()
+	t.Setenv("MEMQL_DATABASE_DSN", dbtest.EmptyDatabase(t, "deployment command"))
+	t.Setenv("MEMQL_FILE_STORAGE_DIR", t.TempDir())
+	t.Setenv("MEMQL_DOMAIN", "example.test")
+	repo := sourceFixture(t)
+	const domain = "command-store.myshopify.com"
+	const storefrontToken = "fixture-storefront-public-access"
+	http.DefaultTransport = storefrontProbeFixture{next: repo, domain: domain, token: storefrontToken}
+	const manifest = "formatVersion: 1\nname: sample\ndeployables:\n  - name: web\n    path: web\n    kind: static\n    deployment: {slug: command-web}\n    build: {command: sh build.sh, output: dist}\n  - name: shop\n    path: shop\n    kind: shopify_storefront\n    deployment: {slug: command-shop}\n    binding: {store: command-store.myshopify.com}\n"
+	advance := func(letter string) {
+		t.Helper()
+		repo.advance(t, strings.Repeat(letter, 40), map[string]string{
+			"memql-package.yaml": manifest, "web/revision": letter,
+			"web/build.sh":         "set -eu\nmkdir -p dist\ncat revision > dist/index.html\n",
+			"shop/dist/index.html": "storefront fixture",
+		})
+	}
+	advance("a")
+	_, identity, _ := startSourceTestNode(t, ctx, "identity")
+	t.Setenv("MEMQL_IDENTITY_VERIFIER_BASE_URL", "http://"+identity)
+	_, workbench, _ := startSourceTestNode(t, ctx, "workbench")
+	t.Setenv("MEMQL_DEPLOYABLES_BUILD_URL", "http://"+workbench)
+	_, _, api := startSourceTestNode(t, ctx, "bff")
+	_, public, _ := startSourceTestNode(t, ctx, "sites")
+	owner := claimOwner(t, ctx, identity)
+	owner.connect(t, ctx, api)
+	admin := enrol(t, ctx, identity, owner, "admin")
+	type invocation struct {
+		stdout, stderr string
+		err            error
+	}
+	invoke := func(person *livePerson, args ...string) invocation {
+		cmd := exec.CommandContext(ctx, binary, args...)
+		cmd.Env = []string{"MEMQL_ENDPOINT=" + api, "MEMQL_ACCESS_TOKEN=" + person.token}
+		switch args[0] {
+		case "credential":
+			cmd.Env = append(cmd.Env, "MEMQL_REPO_TOKEN="+repo.token)
+		case "store":
+			cmd.Env = append(cmd.Env, "MEMQL_STOREFRONT_TOKEN="+storefrontToken)
+		}
+		var stdout, stderr bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		err := cmd.Run()
+		return invocation{stdout.String(), stderr.String(), err}
+	}
+	checkOutput := func(result invocation) {
+		t.Helper()
+		for _, s := range []string{owner.token, admin.token, repo.token, storefrontToken} {
+			if strings.Contains(result.stdout, s) || strings.Contains(result.stderr, s) {
+				t.Fatal("the command exposed a credential in its output")
+			}
+		}
+	}
+	run := func(person *livePerson, wantSuccess bool, args ...string) (map[string]any, string) {
+		t.Helper()
+		result := invoke(person, args...)
+		checkOutput(result)
+		if (result.err == nil) != wantSuccess {
+			t.Fatalf("%s success=%t: stderr=%q", args[0], result.err == nil, result.stderr)
+		}
+		if !wantSuccess {
+			return nil, result.stderr + result.stdout
+		}
+		var row map[string]any
+		if err := json.Unmarshal([]byte(result.stdout), &row); err != nil {
+			t.Fatalf("%s returned invalid JSON: %v", args[0], err)
+		}
+		return row, ""
+	}
+	ok := func(args ...string) map[string]any { t.Helper(); r, _ := run(owner, true, args...); return r }
+	field := func(r map[string]any, key string) string {
+		t.Helper()
+		v, _ := r[key].(string)
+		if v == "" {
+			t.Fatalf("operator response missing %s", key)
+		}
+		return v
+	}
+	get := func(host, path string, code int) []byte {
+		t.Helper()
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+public+path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Host = host
+		response, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer response.Body.Close()
+		if response.StatusCode != code {
+			t.Fatalf("GET %s%s HTTP %d, want %d", host, path, response.StatusCode, code)
+		}
+		b, err := io.ReadAll(io.LimitReader(response.Body, 64<<10))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+
+	_, refusal := run(admin, false, "credential", "--label", "command")
+	if !regexp.MustCompile(`ERR-[a-f0-9]{32}`).MatchString(refusal) || strings.Contains(refusal, "capability_not_held") {
+		t.Fatal("operator refusal must preserve the public reference and keep diagnostics private")
+	}
+	credential := field(ok("credential", "--label", "command"), "credentialId")
+	t.Run("competing source registrations", func(t *testing.T) {
+		const id = "command-racing-package"
+		arguments := func(ref string) []string {
+			return []string{"register", "--package", id, "--account", "self", "--repo", repo.repoURL, "--ref", ref, "--credential", credential}
+		}
+		type attempt struct {
+			ref    string
+			result invocation
+		}
+		start := make(chan struct{})
+		results := make(chan attempt, 2)
+		for _, ref := range []string{"first", "second"} {
+			go func() {
+				<-start
+				results <- attempt{ref, invoke(owner, arguments(ref)...)}
+			}()
+		}
+		close(start)
+		var winner, loser string
+		for range 2 {
+			r := <-results
+			checkOutput(r.result)
+			if r.result.err == nil {
+				winner = r.ref
+			} else {
+				loser = r.ref
+			}
+		}
+		if winner == "" || loser == "" {
+			t.Fatal("expected exactly one successful source registration")
+		}
+		for _, trial := range []struct {
+			ref      string
+			accepted bool
+		}{{winner, true}, {loser, false}} {
+			result := invoke(owner, arguments(trial.ref)...)
+			checkOutput(result)
+			if (result.err == nil) != trial.accepted {
+				t.Fatalf("register %q on retry, success=%t", trial.ref, result.err == nil)
+			}
+		}
+		rows := owner.mustRows(t, ctx, "packageById", call(t, "query packageById", map[string]any{"packageId": "v1:deployables:package:" + id}))
+		if len(rows) != 1 || rows[0]["repoRef"] != winner {
+			t.Fatal("stored source disagrees with the original winning registration")
+		}
+	})
+	const pkg = "command-package"
+	register := []string{"register", "--package", pkg, "--account", "self", "--repo", repo.repoURL, "--ref", "main", "--credential", credential}
+	ok(register...)
+	ok(register...)
+	start := func() string {
+		t.Helper()
+		r := ok("analyze", "--package", pkg)
+		if r["status"] != "awaiting_confirm" {
+			t.Fatalf("analysis status %v", r["status"])
+		}
+		return field(r, "deploymentId")
+	}
+	publish := func(id, name string) map[string]any {
+		t.Helper()
+		return ok("publish", "--package", pkg, "--run", id, "--deployable", name)
+	}
+	const host = "command-web.example.test"
+	a := start()
+	get(host, "/", 404)
+	ok("confirm", "--package", pkg, "--run", a)
+	ok("confirm", "--package", pkg, "--run", a)
+	get(host, "/", 404)
+	// Both processes request the same confirmed version. A caller observing
+	// a race may retry; no retry may publish a different candidate.
+	startPublish := make(chan struct{})
+	published := make(chan invocation, 2)
+	for i := 0; i < 2; i++ {
+		go func() {
+			<-startPublish
+			published <- invoke(owner, "publish", "--package", pkg, "--run", a, "--deployable", "web")
+		}()
+	}
+	close(startPublish)
+	successes := 0
+	for i := 0; i < 2; i++ {
+		r := <-published
+		checkOutput(r)
+		if r.err == nil {
+			successes++
+		}
+	}
+	if successes == 0 {
+		t.Fatal("both competing public commands failed to promote the confirmed version")
+	}
+	first := publish(a, "web")
+	siteID := field(first, "siteId")
+	if first["hostname"] != host || string(get(host, "/", 200)) != "a" {
+		t.Fatal("first publication did not serve A at the selected hostname")
+	}
+
+	shop := publish(a, "shop")
+	shopID, shopHost := field(shop, "siteId"), field(shop, "hostname")
+	readStore := func(state string) {
+		t.Helper()
+		var cfg struct {
+			Storefront struct{ ConnectionState, StoreDomain, StorefrontToken string }
+		}
+		if err := json.Unmarshal(get(shopHost, "/runtime-config.json", 200), &cfg); err != nil {
+			t.Fatal(err)
+		}
+		if cfg.Storefront.ConnectionState != state || (state == "connected" && (cfg.Storefront.StoreDomain != domain || cfg.Storefront.StorefrontToken != storefrontToken)) {
+			t.Fatalf("expected storefront state %s and matching store", state)
+		}
+	}
+	readStore("unbound")
+	run(owner, false, "store", "--site", shopID, "--domain", "different-example.myshopify.com", "--api-version", "2026-07")
+	if extra := owner.mustRows(t, ctx, "storeById", call(t, "query storeById", map[string]any{"storeId": "different-example"})); len(extra) != 0 {
+		t.Fatal("mismatched domain created a store")
+	}
+	readStore("unbound")
+	ok("store", "--site", shopID, "--domain", domain, "--api-version", "2026-07")
+	readStore("connected")
+
+	advance("b")
+	b := start()
+	if a == b {
+		t.Fatal("new analysis reused the old run")
+	}
+	ok("confirm", "--package", pkg, "--run", b)
+	if string(get(host, "/", 200)) != "a" {
+		t.Fatal("staging B changed the serving version")
+	}
+	publish(b, "web")
+	run(owner, false, "publish", "--package", pkg, "--run", a, "--deployable", "web")
+	status := ok("status", "--package", pkg, "--run", b, "--deployable", "web")
+	if status["siteId"] != siteID || status["hostname"] != host || status["siteStatus"] != "live" || status["runStatus"] != "succeeded" || string(get(host, "/", 200)) != "b" {
+		t.Fatal("status and public page disagree after promotion and refused stale retry")
+	}
+}

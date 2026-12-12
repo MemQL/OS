@@ -14,7 +14,13 @@ import (
 // Store reads in the guard use the writer's actor and a fresh snapshot. The
 // serving node's instance-scoped reader must never answer this question.
 func checkSiteStoreBindings(ctx context.Context, w *memql.GuardedWrite) error {
-	return checkBindingFields(w.Prior, w.Row(), func(id string) (bool, error) {
+	row := w.Row()
+	if w.Mutation == "bindSiteStoreIfUnbound" {
+		if err := checkFirstStoreBinding(w.Prior, row); err != nil {
+			return err
+		}
+	}
+	return checkBindingFields(w.Prior, row, func(id string) (bool, error) {
 		query, err := parser.RenderCall("query storeById", map[string]any{"storeId": id})
 		if err != nil {
 			return false, err
@@ -25,6 +31,19 @@ func checkSiteStoreBindings(ctx context.Context, w *memql.GuardedWrite) error {
 		}
 		return len(memql.MaterializeRows(rows)) == 1, nil
 	})
+}
+
+func checkFirstStoreBinding(prior, row map[string]any) error {
+	bound := func(r map[string]any) string {
+		m, _ := r["binding"].(map[string]any)
+		id, _ := m["storeId"].(string)
+		return strings.TrimPrefix(id, "v1:deployables:store:")
+	}
+	old, next := bound(prior), bound(row)
+	if prior == nil || row["kind"] != "shopify_storefront" || next == "" || (old != "" && old != next) {
+		return fmt.Errorf("%w: initial binding needs a storefront with an empty or matching store", memql.ErrInvalidArgument)
+	}
+	return nil
 }
 
 func checkBindingFields(prior, row map[string]any, readable func(string) (bool, error)) error {

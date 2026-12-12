@@ -485,6 +485,19 @@ mutation site updateSiteStoreBinding {
   }
 }
 
+/// Attach a store during initial storefront setup. Refuse if the site already points elsewhere.
+@requiresCapability("execute", "app:deployables/store")
+mutation site bindSiteStoreIfUnbound {
+  args {
+    siteId  string!
+    storeId string!
+  }
+  update {
+    id:      args.siteId
+    binding: { storeId: args.storeId }
+  }
+}
+
 /// Register a store. Only the instance's owner, or the server, may create one.
 mutation store createStore {
   args {

@@ -47,6 +47,17 @@ builtin packageReconcileDeployedVersion {
 builtin shopifyStorefrontTokenSet {
   siteId  string!  @description("The storefront deployable whose store the token is for.")
   token   string   @secret @description("The Storefront API token. Empty clears the store's token. Read once, sealed, and discarded.")
+  expectedDomain string @description("When given, refuse before probing unless the published storefront names this exact canonical shop domain.")
+}
+
+@sdk
+@executor("integration.shopify.storefrontStoreEnsure")
+@requiresCapability("execute", "app:deployables/store")
+@description("Register the store a published storefront declares. The signed-in owner supplies the expected canonical shop domain. An existing store keeps its settings and credential.")
+builtin shopifyStorefrontStoreEnsure {
+  siteId string!
+  domain string!
+  apiVersion string
 }
 
 @sdk
@@ -67,4 +78,18 @@ builtin siteSandboxAuthorizeBrowser {
   siteId     string!
   hostname   string!
   challenge  string!
+}
+
+/// Promote the named candidate or make the same serving version live.
+/// Each write is conditional on the observed site version and keeps the caller's authority.
+@sdk
+@executor("integration.packages.publishSiteVersion")
+@args(profile="object")
+@requiresCapability("execute", "app:deployables/publish")
+builtin packagePublishSiteVersion {
+  packageId     string!
+  deployable    string!
+  siteId        string!
+  candidateRef  string!
+  action        enum("promote","activate")!
 }

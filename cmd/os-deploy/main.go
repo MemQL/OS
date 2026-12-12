@@ -1,0 +1,245 @@
+// os-deploy runs headless Deployables operations through the public SDK.
+package main
+
+import (
+	"context"
+	"crypto/x509"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/url"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/MemQL/Engine/component/language/parser"
+	"github.com/MemQL/Engine/core/publicerror"
+	"github.com/MemQL/Engine/sdk/go/client"
+	"github.com/MemQL/OS/internal/deploycmd"
+)
+
+const usage = `os-deploy COMMAND [OPTIONS]
+
+  credential --label LABEL
+  register   --package ID --account ID --repo URL [--ref REF] [--credential ID]
+  analyze    --package ID
+  confirm    --package ID --run ID [--deployable NAME --hostname HOST]
+  publish    --package ID --run ID --deployable NAME
+  status     --package ID [--run ID [--deployable NAME]]
+  store      --site ID --domain SHOP.myshopify.com [--api-version VERSION]
+
+Set MEMQL_ENDPOINT to the API gRPC endpoint and MEMQL_ACCESS_TOKEN to a signed-in
+operator's token. Use TLS outside loopback. MEMQL_CA_FILE can name a private CA.
+Use MEMQL_REPO_TOKEN for credential and MEMQL_STOREFRONT_TOKEN for store.
+The store operation requires a signed-in instance owner.
+
+Each command prints one JSON result. Review the exact revision and deployables
+from analyze before confirming its deploymentId. Confirm stages the candidate.
+Publish selects that run's version and makes the named deployable live.
+`
+
+type specification struct{ required, optional string }
+
+var commands = map[string]specification{
+	"credential": {"label", ""}, "register": {"package account repo", "ref credential"},
+	"analyze": {"package", ""}, "confirm": {"package run", "deployable hostname"},
+	"publish": {"package run deployable", ""}, "status": {"package", "run deployable"},
+	"store": {"site domain", "api-version"},
+}
+
+type command struct {
+	name   string
+	values map[string]string
+}
+
+func parseCommand(args []string) (command, error) {
+	invalid := errors.New("invalid command or options; use os-deploy --help")
+	if len(args) == 0 {
+		return command{}, invalid
+	}
+	spec, ok := commands[args[0]]
+	if !ok {
+		return command{}, invalid
+	}
+	c := command{name: args[0], values: map[string]string{}}
+	allowed := strings.Fields(spec.required + " " + spec.optional)
+	for i := 1; i < len(args); i++ {
+		key, flag := strings.CutPrefix(args[i], "--")
+		key, value, inline := strings.Cut(key, "=")
+		if !flag || !contains(allowed, key) || c.values[key] != "" {
+			return command{}, invalid
+		}
+		if !inline {
+			i++
+			if i >= len(args) || strings.HasPrefix(args[i], "--") {
+				return command{}, invalid
+			}
+			value = args[i]
+		}
+		if strings.TrimSpace(value) == "" {
+			return command{}, invalid
+		}
+		c.values[key] = value
+	}
+	for _, k := range strings.Fields(spec.required) {
+		if c.values[k] == "" {
+			return command{}, invalid
+		}
+	}
+	if c.name == "confirm" && (c.values["deployable"] == "") != (c.values["hostname"] == "") || c.name == "status" && c.values["deployable"] != "" && c.values["run"] == "" {
+		return command{}, invalid
+	}
+	return c, nil
+}
+
+func contains(keys []string, key string) bool {
+	for _, k := range keys {
+		if k == key {
+			return true
+		}
+	}
+	return false
+}
+
+func checkEndpoint(endpoint string) error {
+	invalid := errors.New("MEMQL_ENDPOINT must name the API host and port; use TLS outside loopback")
+	if endpoint == "" || strings.ContainsAny(endpoint, " \t\r\n@?#") {
+		return invalid
+	}
+	if strings.Contains(endpoint, "://") {
+		u, err := url.Parse(endpoint)
+		if err != nil || u.User != nil || u.Host == "" || (u.Path != "" && u.Path != "/") {
+			return invalid
+		}
+	} else if strings.Contains(endpoint, "/") {
+		return invalid
+	}
+	dial, tls, err := client.ParseClusterEndpoint(endpoint)
+	if err != nil {
+		return invalid
+	}
+	host, _, err := net.SplitHostPort(dial)
+	if err != nil || host == "" {
+		return invalid
+	}
+	if !tls && host != "localhost" && !net.ParseIP(host).IsLoopback() {
+		return invalid
+	}
+	return nil
+}
+
+func publicCallError(err error) error {
+	var q *client.QueryError
+	if errors.As(err, &q) && publicerror.IsRef(q.Reference) {
+		return fmt.Errorf("the instance refused or could not complete the operation; reference %s", q.Reference)
+	}
+	return errors.New("the instance could not complete the operation")
+}
+
+func (c command) perform(ctx context.Context, call deploycmd.Call, secret string) (map[string]any, error) {
+	v := c.values
+	switch c.name {
+	case "credential":
+		return deploycmd.Credential(ctx, call, v["label"], secret)
+	case "register":
+		return deploycmd.Register(ctx, call, v["package"], v["account"], v["repo"], v["ref"], v["credential"])
+	case "analyze":
+		return deploycmd.Analyze(ctx, call, v["package"])
+	case "confirm":
+		var place *deploycmd.Placement
+		if v["hostname"] != "" {
+			place = &deploycmd.Placement{Deployable: v["deployable"], Hostname: v["hostname"]}
+		}
+		return deploycmd.Confirm(ctx, call, v["package"], v["run"], place)
+	case "publish":
+		return deploycmd.Publish(ctx, call, v["package"], v["run"], v["deployable"])
+	case "store":
+		return deploycmd.Store(ctx, call, v["site"], v["domain"], v["api-version"], secret)
+	default:
+		return deploycmd.Status(ctx, call, v["package"], v["run"], v["deployable"])
+	}
+}
+
+func run(ctx context.Context, args []string, stdout io.Writer) error {
+	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h" || args[0] == "help") {
+		_, err := io.WriteString(stdout, usage)
+		return err
+	}
+	c, err := parseCommand(args)
+	if err != nil {
+		return err
+	}
+	cfg := client.ConnectConfig{Endpoint: os.Getenv("MEMQL_ENDPOINT"), Token: os.Getenv("MEMQL_ACCESS_TOKEN")}
+	if err := checkEndpoint(cfg.Endpoint); err != nil {
+		return err
+	}
+	if strings.TrimSpace(cfg.Token) == "" {
+		return errors.New("set MEMQL_ACCESS_TOKEN to a signed-in operator token")
+	}
+	if f := os.Getenv("MEMQL_CA_FILE"); f != "" {
+		pem, err := os.ReadFile(f)
+		if err != nil {
+			return errors.New("cannot read MEMQL_CA_FILE")
+		}
+		pool, err := x509.SystemCertPool()
+		if err != nil || pool == nil {
+			pool = x509.NewCertPool()
+		}
+		if !pool.AppendCertsFromPEM(pem) {
+			return errors.New("MEMQL_CA_FILE contains no CA certificates")
+		}
+		cfg.RootCAs = pool
+	}
+	var secret string
+	if c.name == "credential" || c.name == "store" {
+		key := "MEMQL_REPO_TOKEN"
+		if c.name == "store" {
+			key = "MEMQL_STOREFRONT_TOKEN"
+		}
+		secret = os.Getenv(key)
+		if strings.TrimSpace(secret) == "" {
+			return fmt.Errorf("set %s for this operation", key)
+		}
+	}
+	dial, cancel := context.WithTimeout(ctx, 15*time.Second)
+	conn, err := client.Connect(dial, cfg)
+	cancel()
+	if err != nil {
+		return errors.New("could not connect to the API; check endpoint, certificate and access token")
+	}
+	defer conn.Close()
+	queries := client.NewQueryClient(conn.Dispatcher())
+	call := func(ctx context.Context, op string, args map[string]any) ([]map[string]any, error) {
+		_, name, ok := strings.Cut(op, " ")
+		if !ok {
+			return nil, errors.New("invalid SDK operation")
+		}
+		rendered, err := parser.RenderCall(op, args)
+		if err != nil {
+			return nil, errors.New("could not prepare the request")
+		}
+		result, err := queries.ExecuteNamed(ctx, name, rendered)
+		if err != nil {
+			return nil, publicCallError(err)
+		}
+		return result.Rows(), nil
+	}
+	result, err := c.perform(ctx, call, secret)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(stdout).Encode(result)
+}
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := run(ctx, os.Args[1:], os.Stdout); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
