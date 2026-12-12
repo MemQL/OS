@@ -5,6 +5,8 @@ package deployables
 import (
 	"embed"
 
+	_ "github.com/MemQL/OS/deployables/build"
+
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/Engine/dsl"
 )
