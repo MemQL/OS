@@ -4,57 +4,179 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 	"testing"
 
 	"github.com/MemQL/Engine/component/memql"
 )
 
-func TestCheckSiteWrite(t *testing.T) {
+const self = "v1:accounts:account:self"
+
+// holding answers for the parts a writer holds in each account, and records
+// every account and resource it was asked about.
+type holding struct {
+	held  map[string][]string // account -> parts held there
+	asked []string            // "account resource", in order
+}
+
+func (h *holding) holds(account, resource string) bool {
+	h.asked = append(h.asked, account+" "+resource)
+	for _, part := range h.held[account] {
+		if "app:deployables/"+part == resource {
+			return true
+		}
+	}
+	return false
+}
+
+func in(account string, parts ...string) map[string][]string {
+	return map[string][]string{account: parts}
+}
+
+func TestCheckSiteWriteSettings(t *testing.T) {
 	start := map[string]any{"apiBase": "https://api.example.test/v1"}
 	many := map[string]any{}
 	for i := range 65 {
 		many[fmt.Sprintf("k%d", i)] = ""
 	}
 	site := func(settings any) map[string]any {
-		return map[string]any{"accountId": "v1:accounts:account:self", "sandboxSettings": settings}
+		return map[string]any{"accountId": self, "sandboxSettings": settings}
 	}
 	for _, tc := range []struct {
-		name     string
-		prior    map[string]any
-		row      map[string]any
-		holds    bool
-		refusal  string // "" for accepted; else what the refusal names
-		notHeld  bool   // the refusal is the capability's
-		askedFor string // the account the permission was asked in, "" for never
+		name    string
+		prior   map[string]any
+		row     map[string]any
+		holds   bool
+		refusal string // "" for accepted; else what the refusal names
+		notHeld bool   // the refusal is the capability's
+		asked   bool   // the preview part was asked for
 	}{
-		{"settings untouched, no permission asked", site(start), site(map[string]any{"apiBase": "https://api.example.test/v1"}), false, "", false, ""},
-		{"a create without settings", nil, site(nil), false, "", false, ""},
-		{"a change by a holder", site(start), site(map[string]any{"apiBase": "x"}), true, "", false, "v1:accounts:account:self"},
-		{"cleared by a holder", site(start), site(map[string]any{}), true, "", false, "v1:accounts:account:self"},
-		{"a change without the preview part", site(start), site(map[string]any{"apiBase": "x"}), false, "app:deployables/preview", true, "v1:accounts:account:self"},
-		{"a create with settings without the part", nil, site(start), false, "app:deployables/preview", true, "v1:accounts:account:self"},
-		{"a key a bundle cannot read", site(start), site(map[string]any{"display-label": "x"}), true, `"display-label"`, false, ""},
-		{"a key starting with a digit", site(start), site(map[string]any{"1a": "x"}), true, `"1a"`, false, ""},
-		{"a key of 65 characters", site(start), site(map[string]any{strings.Repeat("a", 65): "x"}), true, "invalid settings key", false, ""},
-		{"a key ending in Ref", site(start), site(map[string]any{"tokenRef": "x"}), true, `"tokenRef"`, false, ""},
-		{"a value that is not a string", site(start), site(map[string]any{"a": 1.0}), true, `"a"`, false, ""},
-		{"a value of 2049 characters", site(start), site(map[string]any{"a": strings.Repeat("é", 2049)}), true, `"a"`, false, ""},
-		{"a value of 2048 characters", site(start), site(map[string]any{"a": strings.Repeat("é", 2048)}), true, "", false, "v1:accounts:account:self"},
-		{"65 keys", site(start), site(many), true, "65 keys", false, ""},
-		{"not an object", site(start), site("x"), true, "not an object", false, ""},
+		{"settings untouched, no permission asked", site(start), site(map[string]any{"apiBase": "https://api.example.test/v1"}), false, "", false, false},
+		{"a create without settings", nil, site(nil), false, "", false, false},
+		{"a change by a holder", site(start), site(map[string]any{"apiBase": "x"}), true, "", false, true},
+		{"cleared by a holder", site(start), site(map[string]any{}), true, "", false, true},
+		{"a change without the preview part", site(start), site(map[string]any{"apiBase": "x"}), false, "app:deployables/preview", true, true},
+		{"a create with settings without the part", nil, site(start), false, "app:deployables/preview", true, true},
+		{"a key a bundle cannot read", site(start), site(map[string]any{"display-label": "x"}), true, `"display-label"`, false, false},
+		{"a key starting with a digit", site(start), site(map[string]any{"1a": "x"}), true, `"1a"`, false, false},
+		{"a key of 65 characters", site(start), site(map[string]any{strings.Repeat("a", 65): "x"}), true, "invalid settings key", false, false},
+		{"a key ending in Ref", site(start), site(map[string]any{"tokenRef": "x"}), true, `"tokenRef"`, false, false},
+		{"a value that is not a string", site(start), site(map[string]any{"a": 1.0}), true, `"a"`, false, false},
+		{"a value of 2049 characters", site(start), site(map[string]any{"a": strings.Repeat("é", 2049)}), true, `"a"`, false, false},
+		{"a value of 2048 characters", site(start), site(map[string]any{"a": strings.Repeat("é", 2048)}), true, "", false, true},
+		{"65 keys", site(start), site(many), true, "65 keys", false, false},
+		{"not an object", site(start), site("x"), true, "not an object", false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			asked := ""
-			err := checkSiteWrite(tc.prior, tc.row, func(account string) bool { asked = account; return tc.holds })
+			h := &holding{}
+			if tc.holds {
+				h.held = in(self, "preview")
+			}
+			err := checkSiteWrite(tc.prior, tc.row, h.holds)
 			if (err == nil) != (tc.refusal == "") || (err != nil && !strings.Contains(err.Error(), tc.refusal)) {
 				t.Errorf("got %v, want a refusal naming %q", err, tc.refusal)
 			}
 			if errors.Is(err, memql.ErrCapabilityNotHeld) != tc.notHeld {
 				t.Errorf("%v is the capability's refusal: %v, want %v", err, !tc.notHeld, tc.notHeld)
 			}
-			if asked != tc.askedFor {
-				t.Errorf("asked the preview part in %q, want %q", asked, tc.askedFor)
+			want := []string(nil)
+			if tc.asked {
+				want = []string{self + " app:deployables/preview"}
+			}
+			if fmt.Sprint(h.asked) != fmt.Sprint(want) {
+				t.Errorf("asked %v, want %v", h.asked, want)
+			}
+		})
+	}
+}
+
+// The parts a change to each field of a site asks: a refused write names the
+// part it needed, and a write holding one of the alternatives passes.
+func TestCheckSiteWriteFieldParts(t *testing.T) {
+	const other = "v1:accounts:account:other"
+	live := func(changes map[string]any) map[string]any {
+		row := map[string]any{
+			"accountId":             self,
+			"ownerUserId":           "v1:identity:user:owner",
+			"hostname":              "shop.example.test",
+			"kind":                  "spa",
+			"status":                "live",
+			"bundleRef":             "blob://sites/s1/v1/",
+			"candidateRef":          "blob://sites/s1/v2/",
+			"candidateArtifactId":   "v1:library:artifact:a2",
+			"binding":               map[string]any{"storeId": "v1:deployables:store:st1"},
+			"previewBinding":        map[string]any{"storeId": "v1:deployables:store:st1"},
+			"packageId":             "v1:deployables:package:p1",
+			"packageDeployableName": "web",
+			"settings":              map[string]any{"apiBase": "https://api.example.test"},
+			"storeSettings":         map[string]any{"st1": map[string]any{"clientId": "c1"}},
+			"sandboxSettings":       map[string]any{"apiBase": "https://sandbox.example.test"},
+		}
+		maps.Copy(row, changes)
+		return row
+	}
+	draft := func(changes map[string]any) map[string]any {
+		row := map[string]any{"accountId": self, "hostname": "shop.example.test", "kind": "spa", "status": "draft", "bundleRef": ""}
+		maps.Copy(row, changes)
+		return row
+	}
+	all := in(self, "deploy", "publish", "preview", "store")
+	for _, tc := range []struct {
+		name    string
+		prior   map[string]any
+		row     map[string]any
+		held    map[string][]string
+		refusal string // "" for accepted; else the parts the refusal names
+	}{
+		{"an empty draft is ordinary data", nil, draft(nil), nil, ""},
+		{"a draft created serving a bundle", nil, draft(map[string]any{"bundleRef": "blob://sites/s1/v1/"}), in(self, "preview", "store"), "app:deployables/deploy or app:deployables/publish"},
+		{"a draft created serving a bundle by a deployer", nil, draft(map[string]any{"bundleRef": "blob://sites/s1/v1/"}), in(self, "deploy"), ""},
+		{"a site created live", nil, draft(map[string]any{"status": "live"}), in(self, "deploy", "preview", "store"), "app:deployables/publish"},
+		{"a site created with a candidate", nil, draft(map[string]any{"candidateRef": "blob://sites/s1/v2/"}), in(self, "deploy", "publish", "store"), "app:deployables/preview"},
+		{"a site created bound to a store", nil, draft(map[string]any{"binding": map[string]any{"storeId": "st1"}}), in(self, "deploy", "publish", "preview"), "app:deployables/store"},
+		{"a write that changes nothing", live(nil), live(nil), nil, ""},
+		{"the served bundle changed", live(nil), live(map[string]any{"bundleRef": "blob://sites/s1/v3/"}), in(self, "preview", "store"), "app:deployables/deploy or app:deployables/publish"},
+		{"the served bundle changed by a publisher", live(nil), live(map[string]any{"bundleRef": "blob://sites/s1/v3/"}), in(self, "publish"), ""},
+		{"the served bundle cleared", live(nil), live(map[string]any{"bundleRef": ""}), in(self, "preview"), "app:deployables/deploy or app:deployables/publish"},
+		{"going live", draft(nil), draft(map[string]any{"status": "live"}), in(self, "deploy", "preview", "store"), "app:deployables/publish"},
+		{"going live by a publisher", draft(nil), draft(map[string]any{"status": "live"}), in(self, "publish"), ""},
+		{"paused", live(nil), live(map[string]any{"status": "disabled"}), in(self, "deploy"), "app:deployables/publish"},
+		{"taken back to draft by a publisher", live(nil), live(map[string]any{"status": "draft"}), in(self, "publish"), ""},
+		{"archived", live(nil), live(map[string]any{"status": "archived"}), all, "app:deployables/retire"},
+		{"deleted", live(nil), live(map[string]any{"deleted": true}), all, "app:deployables/retire"},
+		{"production settings", live(nil), live(map[string]any{"settings": map[string]any{"apiBase": "x"}}), in(self, "deploy", "preview", "store"), "app:deployables/publish"},
+		{"production settings by a publisher", live(nil), live(map[string]any{"settings": map[string]any{"apiBase": "x"}}), in(self, "publish"), ""},
+		{"store settings", live(nil), live(map[string]any{"storeSettings": map[string]any{}}), in(self, "deploy", "preview", "store"), "app:deployables/publish"},
+		{"the store binding", live(nil), live(map[string]any{"binding": map[string]any{"storeId": "st2"}}), in(self, "deploy", "publish", "preview"), "app:deployables/store"},
+		{"the store binding by a store holder", live(nil), live(map[string]any{"binding": map[string]any{"storeId": "st2"}}), in(self, "store"), ""},
+		{"the same store written bare", live(nil), live(map[string]any{"binding": map[string]any{"storeId": "st1"}}), nil, ""},
+		{"the preview store", live(nil), live(map[string]any{"previewBinding": nil}), in(self, "deploy", "publish", "preview"), "app:deployables/store"},
+		{"sandbox settings", live(nil), live(map[string]any{"sandboxSettings": map[string]any{"apiBase": "x"}}), in(self, "deploy", "publish", "store"), "app:deployables/preview"},
+		{"a candidate selected", live(nil), live(map[string]any{"candidateRef": "blob://sites/s1/v3/"}), in(self, "deploy", "publish", "store"), "app:deployables/preview"},
+		{"the candidate promoted by a publisher", live(nil), live(map[string]any{"bundleRef": "blob://sites/s1/v2/", "candidateRef": ""}), in(self, "publish"), ""},
+		{"the candidate promoted by a previewer", live(nil), live(map[string]any{"bundleRef": "blob://sites/s1/v2/", "candidateRef": ""}), in(self, "preview"), "app:deployables/deploy or app:deployables/publish"},
+		{"the candidate's artifact", live(nil), live(map[string]any{"candidateArtifactId": "a3"}), in(self, "publish", "store"), "app:deployables/deploy or app:deployables/preview"},
+		{"the hostname", live(nil), live(map[string]any{"hostname": "other.example.test"}), in(self, "deploy", "preview", "store"), "app:deployables/publish"},
+		{"the kind", live(nil), live(map[string]any{"kind": "static"}), in(self, "deploy", "preview", "store"), "app:deployables/publish"},
+		{"the resolution tail", live(nil), live(map[string]any{"resolutionTail": "not_found"}), in(self, "deploy", "preview", "store"), "app:deployables/publish"},
+		{"the owner", live(nil), live(map[string]any{"ownerUserId": "v1:identity:user:dev"}), in(self, "deploy", "preview", "store"), "app:deployables/publish"},
+		{"the same owner written bare", live(nil), live(map[string]any{"ownerUserId": "owner"}), nil, ""},
+		{"the package", live(nil), live(map[string]any{"packageId": "p2"}), in(self, "preview", "store"), "app:deployables/deploy or app:deployables/publish"},
+		{"the package deployable", live(nil), live(map[string]any{"packageDeployableName": "docs"}), in(self, "preview", "store"), "app:deployables/deploy or app:deployables/publish"},
+		{"moved alone", live(nil), live(map[string]any{"accountId": other}), nil, ""},
+		{"moved with a protected change, held only where it goes", live(nil), live(map[string]any{"accountId": other, "settings": map[string]any{}}), in(other, "publish"), `app:deployables/publish in account "` + self + `"`},
+		{"moved with a protected change, held only where it was", live(nil), live(map[string]any{"accountId": other, "settings": map[string]any{}}), in(self, "publish"), `app:deployables/publish in account "` + other + `"`},
+		{"moved with a protected change, held in both", live(nil), live(map[string]any{"accountId": other, "settings": map[string]any{}}), map[string][]string{self: {"publish"}, other: {"publish"}}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := &holding{held: tc.held}
+			err := checkSiteWrite(tc.prior, tc.row, h.holds)
+			if (err == nil) != (tc.refusal == "") || (err != nil && !strings.Contains(err.Error(), tc.refusal)) {
+				t.Errorf("got %v, want a refusal naming %q", err, tc.refusal)
+			}
+			if err != nil && !errors.Is(err, memql.ErrCapabilityNotHeld) {
+				t.Errorf("%v is not the capability's refusal", err)
 			}
 		})
 	}
@@ -79,13 +201,21 @@ func TestTheSiteIsRegisteredOnce(t *testing.T) {
 }
 
 // Outside a node the engine gives a guard no answer about an account, so the
-// guard itself refuses a change and passes a write that makes none.
+// guard itself refuses a person's change and passes a write that makes none.
+// The instance's own work is not a person's and is not asked.
 func TestGuardSiteAsksTheEngine(t *testing.T) {
-	changed := &memql.GuardedWrite{Prior: map[string]any{"sandboxSettings": map[string]any{"a": "b"}}}
-	if err := guardSite(context.Background(), changed); !errors.Is(err, memql.ErrCapabilityNotHeld) {
+	changed := func() *memql.GuardedWrite {
+		return &memql.GuardedWrite{Prior: map[string]any{"accountId": self, "sandboxSettings": map[string]any{"a": "b"}}}
+	}
+	if err := guardSite(context.Background(), changed()); !errors.Is(err, memql.ErrCapabilityNotHeld) {
 		t.Errorf("a change with no answer from the engine: %v", err)
 	}
 	if err := guardSite(context.Background(), &memql.GuardedWrite{}); err != nil {
 		t.Errorf("a write that changes nothing: %v", err)
+	}
+	system := changed()
+	system.Writer.System = true
+	if err := guardSite(context.Background(), system); err != nil {
+		t.Errorf("the instance's own write: %v", err)
 	}
 }
