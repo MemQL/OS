@@ -20,6 +20,7 @@ copy.
 | `make test-live` | Starts fresh PostgreSQL and exercises sign-in, the API, the build worker and public sites headlessly. |
 | `make deploy-cli` | Builds the headless operator program in `bin/os-deploy`; its help lists commands and environment inputs. |
 | `make test-e7` | Runs the headless deployment proof on a disposable E7 installation. |
+| `make test-i1` | Publishes a site in each of two instances on one local cluster, checks database and owner isolation, and takes one instance down while the other serves. |
 | `make nodes` | Builds the sign-in, API and general-purpose OS node programs into `bin/`. |
 
 `make lint` builds the linter once from the engine commit the Makefile records,

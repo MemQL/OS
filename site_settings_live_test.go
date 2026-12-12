@@ -250,6 +250,11 @@ func (p *livePerson) update(ctx context.Context, site string, settings map[strin
 
 func claimOwner(t *testing.T, ctx context.Context, signIn string) *livePerson {
 	t.Helper()
+	return claimOwnerAt(t, ctx, signIn, liveOrigin, "owner@example.test")
+}
+
+func claimOwnerAt(t *testing.T, ctx context.Context, signIn, origin, email string) *livePerson {
+	t.Helper()
 	var claim struct {
 		BootstrapToken string `json:"bootstrapToken"`
 	}
@@ -257,8 +262,8 @@ func claimOwner(t *testing.T, ctx context.Context, signIn string) *livePerson {
 	// nodes are ready; a claim before it is answered bootstrap_incomplete.
 	deadline := time.Now().Add(time.Minute)
 	for {
-		status, body := post(t, signIn, "/setup", "", map[string]string{
-			"domain": "test", "brandName": "Example Organization", "ownerEmail": "owner@example.test",
+		status, body := post(t, signIn, origin, "/setup", "", map[string]string{
+			"domain": strings.TrimPrefix(origin, "https://identity."), "brandName": "Example Organization", "ownerEmail": email,
 			"ownerFirstName": "Instance", "ownerLastName": "Owner",
 		})
 		if status == http.StatusOK {
@@ -270,7 +275,7 @@ func claimOwner(t *testing.T, ctx context.Context, signIn string) *livePerson {
 		}
 		time.Sleep(time.Second)
 	}
-	p := &livePerson{passkey: newPasskey(t)}
+	p := &livePerson{passkey: newPasskey(t, origin)}
 	for attempt := 1; ; attempt++ {
 		status, body := p.register(t, signIn, "Bootstrap "+claim.BootstrapToken)
 		if status == http.StatusOK {
@@ -303,7 +308,7 @@ func enrol(t *testing.T, ctx context.Context, signIn string, owner *livePerson, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := &livePerson{passkey: newPasskey(t)}
+	p := &livePerson{passkey: newPasskey(t, owner.passkey.origin)}
 	if status, body := p.register(t, signIn, "Enrolment "+link.Query().Get("code")); status != http.StatusOK {
 		t.Fatalf("the enrolment of %s: %d %s", role, status, body)
 	}
@@ -315,7 +320,7 @@ func enrol(t *testing.T, ctx context.Context, signIn string, owner *livePerson, 
 func (p *livePerson) register(t *testing.T, signIn, authorization string) (int, []byte) {
 	t.Helper()
 	if p.handle == "" {
-		status, body := post(t, signIn, "/auth/webauthn/register/begin", authorization, map[string]string{})
+		status, body := post(t, signIn, p.passkey.origin, "/auth/webauthn/register/begin", authorization, map[string]string{})
 		if status != http.StatusOK {
 			return status, body
 		}
@@ -338,7 +343,7 @@ func (p *livePerson) register(t *testing.T, signIn, authorization string) (int, 
 		p.handle = string(handle)
 		p.passkey.pending = map[string]any{"challengeId": begin.ChallengeId, "credential": p.passkey.create(t, begin.CreationOptions.PublicKey.Challenge)}
 	}
-	return post(t, signIn, "/auth/webauthn/register/finish", authorization, p.passkey.pending)
+	return post(t, signIn, p.passkey.origin, "/auth/webauthn/register/finish", authorization, p.passkey.pending)
 }
 
 // signIn signs the person in as a client does: the passkey, an auth code on
@@ -349,7 +354,7 @@ func (p *livePerson) signIn(t *testing.T, ctx context.Context, signIn, state str
 	rand.Read(secret)
 	verifier := base64.RawURLEncoding.EncodeToString(secret)
 	challenge := sha256.Sum256([]byte(verifier))
-	status, body := post(t, signIn, "/auth/webauthn/login/begin", "", map[string]string{
+	status, body := post(t, signIn, p.passkey.origin, "/auth/webauthn/login/begin", "", map[string]string{
 		"clientId": liveClient, "redirectUri": liveRedirect, "state": state,
 		"codeChallenge": base64.RawURLEncoding.EncodeToString(challenge[:]), "codeChallengeMethod": "S256",
 	})
@@ -365,7 +370,7 @@ func (p *livePerson) signIn(t *testing.T, ctx context.Context, signIn, state str
 		t.Fatalf("login begin: %d %s", status, body)
 	}
 	mustJSON(t, body, &begin)
-	status, body = post(t, signIn, "/auth/webauthn/login/finish", "", map[string]any{
+	status, body = post(t, signIn, p.passkey.origin, "/auth/webauthn/login/finish", "", map[string]any{
 		"challengeId": begin.ChallengeId, "credential": p.passkey.assert(t, begin.RequestOptions.PublicKey.Challenge, p.handle),
 	})
 	var finish struct {
@@ -384,7 +389,7 @@ func (p *livePerson) signIn(t *testing.T, ctx context.Context, signIn, state str
 		"client_id": {liveClient}, "redirect_uri": {liveRedirect}, "code_verifier": {verifier}}
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+signIn+"/oauth/token", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	status, body = send(t, req)
+	status, body = send(t, p.passkey.origin, req)
 	var tokens struct {
 		AccessToken string `json:"access_token"`
 	}
@@ -395,7 +400,7 @@ func (p *livePerson) signIn(t *testing.T, ctx context.Context, signIn, state str
 	p.token = tokens.AccessToken
 }
 
-func post(t *testing.T, address, path, authorization string, body any) (int, []byte) {
+func post(t *testing.T, address, origin, path, authorization string, body any) (int, []byte) {
 	t.Helper()
 	raw, _ := json.Marshal(body)
 	req, err := http.NewRequest(http.MethodPost, "http://"+address+path, bytes.NewReader(raw))
@@ -406,14 +411,14 @@ func post(t *testing.T, address, path, authorization string, body any) (int, []b
 	if authorization != "" {
 		req.Header.Set("Authorization", authorization)
 	}
-	return send(t, req)
+	return send(t, origin, req)
 }
 
 // send dresses the request as the TLS-terminating proxy in front of the
 // sign-in node forwards it: under the public host, arrived over https.
-func send(t *testing.T, req *http.Request) (int, []byte) {
+func send(t *testing.T, origin string, req *http.Request) (int, []byte) {
 	t.Helper()
-	req.Host = "identity.test"
+	req.Host = strings.TrimPrefix(origin, "https://")
 	req.Header.Set("X-Forwarded-Proto", "https")
 	resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
 	if err != nil {
@@ -434,13 +439,14 @@ func mustJSON(t *testing.T, raw []byte, into any) {
 // passkey is a software authenticator: an ES256 key pair that answers a
 // WebAuthn creation and an assertion as a browser's authenticator would.
 type passkey struct {
+	origin       string
 	key          *ecdsa.PrivateKey
 	credentialID []byte
 	signCount    uint32
 	pending      map[string]any
 }
 
-func newPasskey(t *testing.T) *passkey {
+func newPasskey(t *testing.T, origin string) *passkey {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -448,7 +454,7 @@ func newPasskey(t *testing.T) *passkey {
 	}
 	id := make([]byte, 32)
 	rand.Read(id)
-	return &passkey{key: key, credentialID: id}
+	return &passkey{key: key, credentialID: id, origin: origin}
 }
 
 // Flags: user present and verified, backup eligible and backed up; 0x40 adds
@@ -456,14 +462,14 @@ func newPasskey(t *testing.T) *passkey {
 const passkeyFlags = 0x01 | 0x04 | 0x08 | 0x10
 
 func (p *passkey) authenticatorData(flags byte, attested []byte) []byte {
-	rp := sha256.Sum256([]byte("identity.test"))
+	rp := sha256.Sum256([]byte(strings.TrimPrefix(p.origin, "https://")))
 	data := append(rp[:], flags)
 	data = binary.BigEndian.AppendUint32(data, p.signCount)
 	return append(data, attested...)
 }
 
 func (p *passkey) clientData(kind, challenge string) []byte {
-	data, _ := json.Marshal(map[string]any{"type": kind, "challenge": challenge, "origin": liveOrigin, "crossOrigin": false})
+	data, _ := json.Marshal(map[string]any{"type": kind, "challenge": challenge, "origin": p.origin, "crossOrigin": false})
 	return data
 }
 

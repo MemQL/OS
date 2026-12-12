@@ -1,0 +1,65 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: INSTANCE_NAMESPACE
+resources:
+  - instance/shared
+  - sites
+  - workbench
+  - source.yaml
+  - source-service.yaml
+images:
+  - name: memql-local-node
+    newName: NODE_IMAGE_NAME
+    newTag: "NODE_IMAGE_TAG"
+generatorOptions:
+  disableNameSuffixHash: true
+configMapGenerator:
+  - name: instance-config
+    envs: [config.env]
+  - name: source-config
+    envs: [source.env]
+  - name: source-ca
+    files: [ca.crt=tls.crt]
+secretGenerator:
+  - name: instance-secrets
+    envs: [node.env]
+  - name: identity-signing
+    envs: [identity.env]
+  - name: source-credentials
+    files: [token, tls.key, tls.crt]
+patches:
+  - target: {kind: Deployment, name: "identity|api|sites|workbench"}
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: {name: node}
+      spec:
+        template:
+          spec:
+            containers:
+              - name: node
+                imagePullPolicy: Never
+                command: [/node]
+                volumeMounts:
+                  - {name: scratch, mountPath: /tmp}
+            volumes:
+              - {name: scratch, emptyDir: {}}
+  - target: {kind: Deployment, name: "api|sites|workbench"}
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: {name: node}
+      spec:
+        template:
+          spec:
+            hostAliases:
+              - {ip: "SOURCE_IP", hostnames: [api.github.com]}
+            containers:
+              - name: node
+                volumeMounts:
+                  - {name: source-ca, mountPath: /test-source, readOnly: true}
+                env:
+                  - {name: SSL_CERT_FILE, value: /test-source/ca.crt}
+                  - {name: NO_PROXY, value: "api.github.com,api,identity,workbench,.svc,localhost,127.0.0.1"}
+            volumes:
+              - {name: source-ca, configMap: {name: source-ca}}

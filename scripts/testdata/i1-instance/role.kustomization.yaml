@@ -1,0 +1,27 @@
+# A sites or workbench node inherits the released API node's volume, ports,
+# private settings and pod security context.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [api.yaml]
+labels:
+  - pairs: {app.kubernetes.io/name: NODE_ROLE}
+    includeSelectors: true
+patches:
+  - target: {name: api}
+    patch: |-
+      - op: replace
+        path: /metadata/name
+        value: NODE_ROLE
+  - target: {kind: Deployment}
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: {name: node}
+      spec:
+        template:
+          spec:
+            containers:
+              - name: node
+                env:
+                  - {name: MEMQL_NODE_TYPE, value: NODE_ROLE}
+                  - {name: MEMQL_PARENT_ADDRESS, value: "api:9090"}

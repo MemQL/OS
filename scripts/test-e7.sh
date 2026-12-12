@@ -2,6 +2,7 @@
 # Deploy the OS-linked node programs on a fresh, disposable local Engine instance.
 # The owner claim and sample rows belong to that instance until it is removed.
 set -euo pipefail
+source scripts/cluster-test-helpers.sh
 # With no supplied cluster, install exactly the Engine root version pinned by
 # OS. Development may explicitly name an Engine source tree; only its private
 # copy is built. Never run commands in another working checkout.
@@ -94,24 +95,7 @@ cleanup() {
 trap cleanup EXIT
 
 # Stage both executables locally. The registry is untouched.
-case "$(docker info --format '{{.Architecture}}')" in
-    arm64|aarch64) arch=arm64 ;;
-    amd64|x86_64) arch=amd64 ;;
-    *) echo "Unsupported local Docker architecture" >&2; exit 1 ;;
-esac
-mkdir -p "$work/image/tmp"
-chmod 1777 "$work/image/tmp"
-CGO_ENABLED=0 GOOS=linux GOARCH=$arch "${GO:-go}" build -o "$work/image/node" ./node
-CGO_ENABLED=0 GOOS=linux GOARCH=$arch "${GO:-go}" build -o "$work/image/source" ./scripts/testdata/e7-source
-chmod 0555 "$work/image/node" "$work/image/source"
-cat > "$work/image/Dockerfile" <<'DOCKERFILE'
-FROM scratch
-COPY node source /
-COPY tmp /tmp
-USER 65532:65532
-ENTRYPOINT ["/node"]
-DOCKERFILE
-docker build --quiet -t "$image" "$work/image" >/dev/null
+build_test_node_image "$work/image" "$image"
 built=1
 docker save "$image" | docker exec -i "k3d-$E7_CLUSTER-server-0" ctr -n k8s.io images import - >/dev/null
 imported=1
@@ -195,22 +179,9 @@ done
 "${k[@]}" expose deployment "$prefix-sites" --port=8080 --target-port=8080 --dry-run=client -o json | create_labeled
 
 # Ask kubectl to allocate a free loopback port; keep it open through the test.
-forward() {
-    local service=$1 remote=$2 log="$work/forward-$1.log" i pid
-    "${k[@]}" port-forward --address 127.0.0.1 "service/$service" ":$remote" >"$log" 2>&1 &
-    pid=$!; pids+=("$pid")
-    for ((i=0; i<100; i++)); do
-        FORWARD_ADDRESS=$(sed -n 's/^Forwarding from \(127\.0\.0\.1:[0-9]*\) ->.*/\1/p' "$log" | head -1)
-        [[ -z "$FORWARD_ADDRESS" ]] || return 0
-        kill -0 "$pid" 2>/dev/null || break
-        sleep 0.1
-    done
-    cat "$log" >&2
-    return 1
-}
-forward identity 8080; export E7_IDENTITY_ADDRESS="$FORWARD_ADDRESS"
-forward api 50051; export E7_API_ADDRESS="$FORWARD_ADDRESS"
-forward "$prefix-sites" 8080; export E7_SITES_ADDRESS="$FORWARD_ADDRESS"
+forward_service identity 8080; export E7_IDENTITY_ADDRESS="$FORWARD_ADDRESS"
+forward_service api 50051; export E7_API_ADDRESS="$FORWARD_ADDRESS"
+forward_service "$prefix-sites" 8080; export E7_SITES_ADDRESS="$FORWARD_ADDRESS"
 E7_SITE_DOMAIN=$("${k[@]}" get configmap instance-config -o jsonpath='{.data.MEMQL_DOMAIN}')
 export E7_SITE_DOMAIN
 E7_SOURCE_TOKEN=$(cat "$work/token")

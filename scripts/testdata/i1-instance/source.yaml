@@ -1,0 +1,28 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: source
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: source}
+  template:
+    metadata:
+      labels: {app: source}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: source
+          image: memql-local-node:e7
+          imagePullPolicy: Never
+          command: [/source]
+          envFrom:
+            - configMapRef: {name: source-config}
+          volumeMounts:
+            - {name: fixture, mountPath: /fixture, readOnly: true}
+          readinessProbe:
+            tcpSocket: {port: 8443}
+            periodSeconds: 1
+      volumes:
+        - name: fixture
+          secret: {secretName: source-credentials}

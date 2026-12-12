@@ -6,6 +6,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"crypto/sha256"
 	"crypto/subtle"
 	"fmt"
 	"io"
@@ -15,14 +16,24 @@ import (
 	"time"
 )
 
-const revision = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 const manifest = "formatVersion: 1\nname: sample\ndeployables:\n  - name: web\n    kind: static\n    path: web\n    deployment: {slug: e7-sample}\n"
 
-func archive() ([]byte, error) {
+func sampleArchive() (string, []byte, error) {
+	page := os.Getenv("I1_SITE_MARKER")
+	if page == "" {
+		page = "published on the local cluster"
+	}
+	digest := sha256.Sum256([]byte(manifest + "\x00" + page))
+	revision := fmt.Sprintf("%x", digest[:20])
+	data, err := archive(page, revision)
+	return revision, data, err
+}
+
+func archive(page, revision string) ([]byte, error) {
 	var data bytes.Buffer
 	z := gzip.NewWriter(&data)
 	t := tar.NewWriter(z)
-	for _, f := range []struct{ name, body string }{{"memql-package.yaml", manifest}, {"web/dist/index.html", "published on the local cluster"}} {
+	for _, f := range []struct{ name, body string }{{"memql-package.yaml", manifest}, {"web/dist/index.html", page}} {
 		if err := t.WriteHeader(&tar.Header{Name: "sample-" + revision + "/" + f.name, Mode: 0644, Size: int64(len(f.body))}); err != nil {
 			return nil, err
 		}
@@ -44,7 +55,7 @@ func main() {
 	if err != nil || len(token) == 0 {
 		log.Fatal("source fixture token unavailable")
 	}
-	data, err := archive()
+	revision, data, err := sampleArchive()
 	if err != nil {
 		log.Fatal(err)
 	}

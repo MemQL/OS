@@ -17,7 +17,7 @@ ENGINE_COMMIT := 2bbe71105fcd472ffeffde741a2c1da4d0428eb7
 MOVED  := scripts/moved.txt
 LINTER := .cache/memqllint-$(ENGINE_COMMIT)-$(shell git hash-object $(MOVED) | cut -c1-12)
 
-.PHONY: test test-client test-web test-live test-e7 lint nodes deploy-cli
+.PHONY: test test-client test-web test-live test-e7 test-i1 lint nodes deploy-cli
 
 ## Run the native Go suite, after the linter.
 test: lint test-client
@@ -56,3 +56,8 @@ deploy-cli:
 ## Verify the operator program on the disposable E7 installation.
 test-e7: deploy-cli
 	@GO="$(GO)" bash scripts/test-e7.sh
+
+## Verify two isolated instances on one local cluster and shared PostgreSQL server.
+test-i1: deploy-cli
+	$(GO) test -count=1 ./scripts/testdata/e7-source
+	@GO="$(GO)" bash scripts/test-i1.sh

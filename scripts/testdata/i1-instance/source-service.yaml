@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: source
+spec:
+  selector: {app: source}
+  ports:
+    - {name: https, port: 443, targetPort: 8443}
