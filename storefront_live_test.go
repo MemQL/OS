@@ -15,6 +15,14 @@ import (
 	"github.com/MemQL/Engine/component/secret"
 )
 
+func requireStoreSetup(t *testing.T, data []byte) {
+	t.Helper()
+	page := string(data)
+	if !strings.Contains(page, "Assign and connect a Shopify store") || strings.Contains(page, "storefront fixture") || strings.Contains(page, "myshopify.com") || strings.Contains(page, "<script") {
+		t.Fatal("expected only the store setup notice")
+	}
+}
+
 // verifyLiveStorefront exercises the actual sites node and a sealed secret on
 // the fresh instance. The token is a fixture and is never sent to a vendor.
 func verifyLiveStorefront(t *testing.T, ctx context.Context, owner *livePerson, sitesHTTP, siteID, hostname string) {
@@ -68,8 +76,8 @@ func verifyLiveStorefront(t *testing.T, ctx context.Context, owner *livePerson, 
 			if doc.Storefront.StoreDomain != domain || doc.Storefront.StorefrontToken != token || doc.Settings["storefrontApiVersion"] != "2026-07" || doc.Settings["customerAccountClientId"] != "fixture-channel" {
 				t.Fatal("config did not match the bound store")
 			}
-		} else if doc.Storefront.StorefrontToken != "" || doc.Storefront.StoreDomain != "" {
-			t.Fatal("unbound config carried a store or a token")
+		} else if doc.Storefront.StorefrontToken != "" || doc.Storefront.StoreDomain != "" || len(doc.Settings) != 0 {
+			t.Fatal("incomplete setup exposed store details or settings")
 		}
 	}
 	run := func(name string, args map[string]any) {
@@ -80,20 +88,25 @@ func verifyLiveStorefront(t *testing.T, ctx context.Context, owner *livePerson, 
 	}
 	config("unbound")
 	headers, initial := get("/")
-	if len(initial) == 0 || strings.Contains(headers.Get("Content-Security-Policy"), domain) {
+	requireStoreSetup(t, initial)
+	if !strings.Contains(headers.Get("Cache-Control"), "no-store") || strings.Contains(headers.Get("Content-Security-Policy"), domain) {
 		t.Fatal("unexpected unbound site response")
 	}
 	cipher, fingerprint, err := secret.Encrypt(token)
 	if err != nil {
 		t.Fatal(err)
 	}
-	run("setGlobalSecret", map[string]any{"id": "runtime-storefront-fixture", "name": tokenName, "encryptedValue": cipher, "fingerprint": fingerprint, "kind": "vendor_api_key"})
 	run("createStore", map[string]any{"storeId": storeID, "domain": domain, "storefrontTokenRef": tokenName, "apiVersion": "2026-07", "isDevelopment": true})
 	run("updateSiteStoreSettings", map[string]any{"siteId": siteID, "storeSettings": map[string]any{storeID: map[string]any{"customerAccountClientId": "fixture-channel"}}})
 	run("updateSiteStoreBinding", map[string]any{"siteId": siteID, "storeId": storeID})
+	// A binding and credential name alone do not make a store ready.
+	config("unavailable")
+	_, pending := get("/")
+	requireStoreSetup(t, pending)
+	run("setGlobalSecret", map[string]any{"id": "runtime-storefront-fixture", "name": tokenName, "encryptedValue": cipher, "fingerprint": fingerprint, "kind": "vendor_api_key"})
 	config("connected")
 	headers, serving := get("/")
-	if string(initial) != string(serving) || !strings.Contains(headers.Get("Content-Security-Policy"), "https://"+domain) {
+	if string(serving) != "storefront fixture" || !strings.Contains(headers.Get("Content-Security-Policy"), "https://"+domain) {
 		t.Fatal("bound site did not serve its bundle with the store's policy")
 	}
 	wrong := fmt.Sprintf("insert(%s, id=%s, payload={\"storefrontTokenRef\":\"SHOPIFY_OTHER_STOREFRONT_TOKEN\"})", parser.QuoteString("v1:deployables:store"), parser.QuoteString(storeID))
@@ -104,6 +117,6 @@ func verifyLiveStorefront(t *testing.T, ctx context.Context, owner *livePerson, 
 	config("unbound")
 	headers, after := get("/")
 	if string(initial) != string(after) || strings.Contains(headers.Get("Content-Security-Policy"), domain) {
-		t.Fatal("clearing the binding changed the bundle or kept the store in its policy")
+		t.Fatal("clearing the binding failed to restore the original setup notice or kept the store in its policy")
 	}
 }

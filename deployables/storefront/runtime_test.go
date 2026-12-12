@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -59,7 +58,11 @@ func TestBoundStoreConfigAndHeadersUseOnlyTheBoundRow(t *testing.T) {
 			if !rt.Serve(rr, httptest.NewRequest("GET", "http://site.example.test/runtime-config.json", nil), site) {
 				t.Fatal("did not serve config")
 			}
-			if rr.Code != 200 || rr.Header().Get("Cache-Control") != "no-store" {
+			wantCode := 200
+			if tc.name == "unreadable secret" {
+				wantCode = 503
+			}
+			if rr.Code != wantCode || rr.Header().Get("Cache-Control") != "no-store" {
 				t.Fatal(rr.Result().Status, rr.Header())
 			}
 			var doc struct {
@@ -69,7 +72,11 @@ func TestBoundStoreConfigAndHeadersUseOnlyTheBoundRow(t *testing.T) {
 			if err := json.Unmarshal(rr.Body.Bytes(), &doc); err != nil {
 				t.Fatal(err)
 			}
-			if tc.kind == "shopify_storefront" {
+			if wantCode == 503 {
+				if doc.Storefront != nil || !strings.Contains(rr.Body.String(), "ERR-") {
+					t.Fatal("expected safe error")
+				}
+			} else if tc.kind == "shopify_storefront" {
 				if doc.Storefront == nil || doc.Storefront.Kind != tc.kind || doc.Storefront.ConnectionState != tc.state || (doc.Storefront.StorefrontToken == token) != tc.wantToken {
 					t.Fatalf("wrong storefront %+v", doc.Storefront)
 				}
@@ -79,30 +86,34 @@ func TestBoundStoreConfigAndHeadersUseOnlyTheBoundRow(t *testing.T) {
 			if (reads > 0) != (tc.kind == "shopify_storefront" && tc.binding != "") || (secrets == 1) != tc.resolve {
 				t.Fatalf("unexpected lookups rows=%d secrets=%d", reads, secrets)
 			}
-			if doc.Settings["root"] != "yes" || (doc.Settings["channel"] == "bound") != (tc.kind == "shopify_storefront" && tc.binding != "") {
+			blocked := tc.kind == "shopify_storefront" && !tc.wantToken
+			if blocked && len(doc.Settings) > 0 || !blocked && (doc.Settings["root"] != "yes" || (doc.Settings["channel"] == "bound") != tc.wantToken) {
 				t.Fatalf("settings: %v", doc.Settings)
 			}
 			if tc.wantToken && doc.Settings["storefrontApiVersion"] != "2026-07" {
 				t.Fatal(doc.Settings)
 			}
 			policy := rr.Header().Get("Content-Security-Policy")
-			wantHost := tc.kind == "shopify_storefront" && tc.found && tc.domain == "demo-store.myshopify.com"
-			if strings.Contains(policy, "https://demo-store.myshopify.com") != wantHost || !strings.Contains(policy, "script-src 'self';") || strings.Contains(policy, "invalid domain") {
+			wantHost := tc.wantToken
+			if strings.Contains(policy, "https://demo-store.myshopify.com") != wantHost || !blocked && !strings.Contains(policy, "script-src 'self';") || strings.Contains(policy, "invalid domain") {
 				t.Fatalf("unexpected policy %q", policy)
 			}
 			if strings.Contains(rr.Body.String(), "SHOPIFY_") || strings.Contains(rr.Body.String(), "private resolver error") {
 				t.Fatal("configuration exposed a private detail")
 			}
-			before := secrets
-			if rt.Serve(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "http://site.example.test/style.css", nil), site) {
-				t.Fatal("intercepted bundle file")
-			}
-			if secrets != before {
-				t.Fatal("opened a secret to serve a file")
-			}
-			head := httptest.NewRecorder()
-			if !rt.Serve(head, httptest.NewRequest(http.MethodHead, "/runtime-config.json", nil), site) || head.Body.Len() != 0 || secrets != before {
-				t.Fatal("HEAD read credential or returned body")
+			for _, target := range []struct {
+				method, path string
+				handled      bool
+			}{
+				{"GET", "/style.css", blocked},
+				{"HEAD", "/runtime-config.json", true},
+			} {
+				w := httptest.NewRecorder()
+				before := secrets
+				if rt.Serve(w, httptest.NewRequest(target.method, target.path, nil), site) != target.handled ||
+					(secrets-before == 1) != tc.resolve || w.Body.Len() != 0 && target.method == "HEAD" || strings.Contains(w.Body.String(), token) {
+					t.Fatal("incorrect connection check or leaked credential for", target.method, target.path)
+				}
 			}
 		})
 	}

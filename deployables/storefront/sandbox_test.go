@@ -73,8 +73,12 @@ func TestSandboxConfigUsesOnlyItsExplicitStoreAndSettings(t *testing.T) {
 			if rr := request("POST"); rr.Code != 405 || reads != 0 || opens != 0 {
 				t.Fatal("unsupported method reached runtime")
 			}
-			if rr := request("HEAD"); rr.Code != 200 || rr.Body.Len() != 0 || opens != 0 {
-				t.Fatal("HEAD opened a value or returned content")
+			wantOpens := 0
+			if tc.state == "connected" {
+				wantOpens = 1
+			}
+			if rr := request("HEAD"); rr.Code != 200 || rr.Body.Len() != 0 || opens != wantOpens {
+				t.Fatal("HEAD skipped the connection check or returned content")
 			}
 			rr := request("GET")
 			var doc document
@@ -82,16 +86,16 @@ func TestSandboxConfigUsesOnlyItsExplicitStoreAndSettings(t *testing.T) {
 				doc.Storefront.ConnectionState != tc.state || !strings.Contains(rr.Header().Get("Cache-Control"), "no-store") {
 				t.Fatalf("unexpected config response %d %s", rr.Code, rr.Body)
 			}
-			if doc.Settings["sandbox"] != "yes" || doc.Settings["root"] != "" {
+			if (doc.Settings["sandbox"] == "yes") != (tc.state == "connected") || doc.Settings["root"] != "" {
 				t.Fatalf("sandbox did not isolate settings: %v", doc.Settings)
 			}
 			csp := rr.Header().Get("Content-Security-Policy")
 			if tc.state == "connected" {
-				if opens != 1 || doc.Storefront.StoreDomain != domain || doc.Storefront.StorefrontToken != id+"-value" ||
+				if opens != 2 || doc.Storefront.StoreDomain != domain || doc.Storefront.StorefrontToken != id+"-value" ||
 					doc.Settings["storefrontApiVersion"] != "2026-07" || doc.Settings["store"] != id || !strings.Contains(csp, "https://"+domain) {
 					t.Fatal("sandbox did not select the configured store")
 				}
-			} else if opens != 0 || doc.Storefront.StoreDomain != "" || doc.Storefront.StorefrontToken != "" ||
+			} else if len(doc.Settings) != 0 || opens != 0 || doc.Storefront.StoreDomain != "" || doc.Storefront.StorefrontToken != "" ||
 				doc.Settings["storefrontApiVersion"] != "" || doc.Settings["store"] != "" || strings.Contains(csp, ".myshopify.com") {
 				t.Fatal("a missing or inaccessible store influenced the sandbox")
 			}

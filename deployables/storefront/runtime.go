@@ -4,6 +4,7 @@ package storefront
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"regexp"
@@ -12,16 +13,18 @@ import (
 
 	"github.com/MemQL/Engine/app"
 	"github.com/MemQL/Engine/component/config"
+	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/deployables/packages"
 	"github.com/MemQL/OS/deployables/sites"
 )
 
 const (
 	storeConcept   = "v1:deployables:store"
-	storefrontKind = "shopify_storefront"
+	storefrontKind = packages.KindStorefront
 )
 
-// Runtime resolves the store row for a public or sandbox site. Only a config request
-// for a bound storefront needs to open a secret.
+// Runtime checks the selected store on every storefront request. Only a
+// connected storefront's runtime document may include the public token.
 type Runtime struct {
 	get     func(context.Context, string, string) (app.Row, bool, error)
 	resolve func(context.Context, string) (string, error)
@@ -42,8 +45,8 @@ func New(w *app.Wiring) (*Runtime, error) {
 type connection struct {
 	Kind            string `json:"kind"`
 	ConnectionState string `json:"connectionState"`
-	StoreDomain     string `json:"storeDomain"`
-	StorefrontToken string `json:"storefrontToken"`
+	StoreDomain     string `json:"storeDomain,omitempty"`
+	StorefrontToken string `json:"storefrontToken,omitempty"`
 }
 
 type document struct {
@@ -82,37 +85,86 @@ func StoreInAccount(site, store map[string]any) bool {
 	return store["deleted"] != true && sameAccount(field(site, "accountId"), field(store, "accountId"))
 }
 
-// Serve adds the bound store to the page's security policy. It handles the
-// runtime document itself and returns false for paths served by the bundle.
-func (rt *Runtime) Serve(w http.ResponseWriter, r *http.Request, site app.Row) bool {
-	ctx := r.Context()
-	fields := site.Fields
-	var store app.Row
+// The normal connection flow probes the credential before sealing it.
+// Recheck local availability here, without contacting a vendor on page loads.
+// A missing store or credential is an incomplete setup. Infrastructure errors
+// must never look like instructions to replace a working store.
+func (rt *Runtime) resolveStore(ctx context.Context, fields map[string]any) (app.Row, connection, error) {
+	conn := connection{Kind: storefrontKind, ConnectionState: "unbound"}
 	binding := field(object(fields, "binding"), "storeId")
-	bare := bareID(binding)
-	var domain string
-	isStorefront := field(fields, "kind") == storefrontKind
-	if isStorefront {
-		if validStoreID(bare) {
-			id := storeConcept + ":" + bare
-			row, ok, err := rt.get(ctx, storeConcept, id)
-			if err == nil && ok && bareID(row.ID) == bare && StoreInAccount(fields, row.Fields) {
-				store = row
-				domain = storeDomain(field(row.Fields, "domain"))
-			}
-		}
-		addStorePolicy(w.Header(), domain)
+	if binding == "" {
+		return app.Row{}, conn, nil
 	}
-	if r.URL.Path != "/runtime-config.json" {
+	conn.ConnectionState = "unavailable"
+	id := bareID(binding)
+	if !validStoreID(id) {
+		return app.Row{}, conn, nil
+	}
+	row, found, err := rt.get(ctx, storeConcept, storeConcept+":"+id)
+	if err != nil {
+		return app.Row{}, conn, errors.New("store lookup")
+	}
+	if !found || bareID(row.ID) != id || !StoreInAccount(fields, row.Fields) {
+		return app.Row{}, conn, nil
+	}
+	domain := storeDomain(field(row.Fields, "domain"))
+	ref := field(row.Fields, "storefrontTokenRef")
+	if domain == "" || ref != tokenName(id) {
+		return app.Row{}, conn, nil
+	}
+	token, err := rt.resolve(ctx, ref)
+	if memql.IsVariableNotFound(err) {
+		return app.Row{}, conn, nil
+	}
+	if err != nil {
+		return app.Row{}, conn, errors.New("store credential resolution")
+	}
+	if token = strings.TrimSpace(token); token == "" {
+		return app.Row{}, conn, nil
+	}
+	conn.ConnectionState = "connected"
+	conn.StoreDomain = domain
+	conn.StorefrontToken = token
+	return row, conn, nil
+}
+
+// Serve runs after sandbox admission and before the first bundle read.
+// A false result lets the sites handler serve the requested file.
+func (rt *Runtime) Serve(w http.ResponseWriter, r *http.Request, site app.Row) bool {
+	fields := site.Fields
+	configRequest := r.URL.Path == "/runtime-config.json"
+	if configRequest {
+		w.Header().Set("Cache-Control", "no-store")
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			w.Header().Set("Allow", "GET, HEAD")
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return true
+		}
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	}
+	var store app.Row
+	var conn connection
+	if field(fields, "kind") == storefrontKind {
+		var err error
+		store, conn, err = rt.resolveStore(r.Context(), fields)
+		if err != nil {
+			sites.Unavailable(w, r, err.Error())
+			return true
+		}
+		if conn.ConnectionState != "connected" {
+			if !configRequest {
+				sites.StoreSetupRequired(w, r)
+			} else if r.Method == http.MethodGet {
+				// Preserve the connection state without exposing settings or store details.
+				_ = json.NewEncoder(w).Encode(map[string]connection{"storefront": conn})
+			}
+			return true
+		}
+		addStorePolicy(w.Header(), conn.StoreDomain)
+	}
+	if !configRequest {
 		return false
 	}
-	w.Header().Set("Cache-Control", "no-store")
-	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		w.Header().Set("Allow", "GET, HEAD")
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return true
-	}
-	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	if r.Method == http.MethodHead {
 		return true
 	}
@@ -128,24 +180,12 @@ func (rt *Runtime) Serve(w http.ResponseWriter, r *http.Request, site app.Row) b
 		doc.IdentityURL = strings.TrimSpace(os.Getenv("MEMQL_IDENTITY_BASE_URL"))
 	}
 	copySettings(doc.Settings, object(fields, "settings"))
-	if isStorefront {
-		conn := &connection{Kind: storefrontKind, ConnectionState: "unbound", StoreDomain: domain}
-		doc.Storefront = conn
-		if binding != "" {
-			conn.ConnectionState = "unavailable"
-		}
-		if bare != "" && (store.ID != "" || !strings.HasPrefix(field(fields, "hostname"), sites.SandboxPrefix)) {
-			copySettings(doc.Settings, object(object(fields, "storeSettings"), bare))
-		}
+	if conn.ConnectionState == "connected" {
+		id := bareID(store.ID)
+		doc.Storefront = &conn
+		copySettings(doc.Settings, object(object(fields, "storeSettings"), id))
 		if version := field(store.Fields, "apiVersion"); version != "" && strings.TrimSpace(doc.Settings["storefrontApiVersion"]) == "" {
 			doc.Settings["storefrontApiVersion"] = version
-		}
-		ref := field(store.Fields, "storefrontTokenRef")
-		if domain != "" && ref != "" && ref == tokenName(bare) {
-			if value, err := rt.resolve(ctx, ref); err == nil && strings.TrimSpace(value) != "" {
-				conn.ConnectionState = "connected"
-				conn.StorefrontToken = strings.TrimSpace(value)
-			}
 		}
 	}
 	_ = json.NewEncoder(w).Encode(doc)

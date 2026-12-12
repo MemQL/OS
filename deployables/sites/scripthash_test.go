@@ -59,6 +59,8 @@ func TestOnlyExecutableInlineScriptsInTheResolvedDocumentEnterItsPolicy(t *testi
 	}
 	site.Fields["bundleRef"], site.Fields["candidateRef"] = public, candidate
 	h := Handler{Files: files,
+		// Exercise an admitted storefront. The runtime allows its bundle through.
+		Runtime:          func(http.ResponseWriter, *http.Request, app.Row) bool { return false },
 		Lookup:           func(_ context.Context, name string) (app.Row, bool, error) { return site, name == host, nil },
 		AuthorizeSandbox: func(http.ResponseWriter, *http.Request, app.Row) bool { return true },
 	}

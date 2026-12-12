@@ -102,7 +102,7 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	row, found, err := h.Lookup(r.Context(), lookup)
 	if err != nil {
-		h.unavailable(w)
+		Unavailable(w, r, "site lookup")
 		return
 	}
 	if !found || row.Fields["hostname"] != lookup || row.Fields["deleted"] == true {
@@ -110,7 +110,7 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if row.Fields["status"] == "disabled" {
-		h.unavailable(w)
+		Unavailable(w, r, "site disabled")
 		return
 	}
 	if row.Fields["status"] != "live" && !(sandbox && row.Fields["status"] == "draft") {
@@ -132,6 +132,10 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	prefix, ok := BundlePrefix(row.ID, ref)
 	if !ok {
 		http.NotFound(w, r)
+		return
+	}
+	if h.Runtime == nil && row.Fields["kind"] == packages.KindStorefront {
+		Unavailable(w, r, "storefront runtime missing")
 		return
 	}
 	if h.Runtime != nil && h.Runtime(w, r, row) {
@@ -157,7 +161,7 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				break
 			}
 			if !errors.Is(err, filestore.ErrNotFound) {
-				h.unavailable(w)
+				Unavailable(w, r, "file lookup")
 				return
 			}
 		}
@@ -172,7 +176,7 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		h.unavailable(w)
+		Unavailable(w, r, "file read")
 		return
 	}
 	if typ := mime.TypeByExtension(path.Ext(name)); typ != "" {
@@ -186,8 +190,4 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(data))
-}
-
-func (Handler) unavailable(w http.ResponseWriter) {
-	http.Error(w, "Site unavailable", http.StatusServiceUnavailable)
 }

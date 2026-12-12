@@ -238,11 +238,19 @@ func TestDeployCommandLive(t *testing.T) {
 	draft := ok("status", "--package", pkg, "--run", a, "--deployable", "shop")
 	draftID, draftHost := field(draft, "siteId"), field(draft, "hostname")
 	get(draftHost, "/", 404)
+	unbound := checkSandbox(t, ctx, public, draftHost, owner, true)
+	for _, path := range []string{"/", "/product/example", "/index.html"} {
+		requireStoreSetup(t, unbound(path, 200))
+	}
+	unbound("/assets/app.js", 404)
 	setup := []string{"sandbox-store", "--site", draftID, "--domain", sandboxDomain, "--api-version", "2026-07"}
 	run(owner, false, "sandbox-store", "--site", draftID, "--domain", domain)
 	run(admin, false, setup...)
 	run(dev, false, setup...)
 	ok(setup...)
+	// Browser admission is scoped to the original preview binding.
+	unbound("/", http.StatusUnauthorized)
+	unbound("/runtime-config.json", http.StatusUnauthorized)
 	ok(setup...)
 	if ok("sandbox", "--site", draftID)["url"] != "https://test--"+draftHost+"/" {
 		t.Fatal("unexpected preview URL")
@@ -324,6 +332,7 @@ func TestDeployCommandLive(t *testing.T) {
 		}
 	}
 	readStore("unbound")
+	requireStoreSetup(t, get(shopHost, "/", 200))
 	run(owner, false, "store", "--site", shopID, "--domain", "different-example.myshopify.com", "--api-version", "2026-07")
 	if extra := owner.mustRows(t, ctx, "storeById", call(t, "query storeById", map[string]any{"storeId": "different-example"})); len(extra) != 0 {
 		t.Fatal("mismatched domain created a store")
@@ -331,6 +340,9 @@ func TestDeployCommandLive(t *testing.T) {
 	readStore("unbound")
 	ok("store", "--site", shopID, "--domain", domain, "--api-version", "2026-07")
 	readStore("connected")
+	if string(get(shopHost, "/", 200)) != "storefront fixture" {
+		t.Fatal("a connected public storefront did not serve its bundle")
+	}
 
 	advance("b")
 	b := start()

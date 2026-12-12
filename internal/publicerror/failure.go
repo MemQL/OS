@@ -8,6 +8,9 @@ import (
 	"encoding/json"
 )
 
+// Message is shared by JSON and HTML failure responses.
+const Message = "Something went wrong. Contact an administrator with this reference."
+
 func NewID() string {
 	var nonce [16]byte
 	rand.Read(nonce[:])
@@ -21,5 +24,5 @@ func Marshal(id string) ([]byte, error) {
 	}
 	return json.Marshal(struct {
 		Error failure `json:"error"`
-	}{failure{"Something went wrong. Contact an administrator with this reference.", id}})
+	}{failure{Message, id}})
 }
