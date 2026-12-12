@@ -89,7 +89,7 @@ function main() {
     printf 'Both nodes answer 200 at /readyz\n' >&2
 
     LIVE_SIGNIN_HTTP="127.0.0.1:$BASE" LIVE_API_STREAM="127.0.0.1:$((BASE + 4))" LIVE_API_LOG="$work/bff.log" \
-        "${GO:-go}" test -tags live -count=1 -v -run '^TestSiteSettingsCasesLive$' .
+        "${GO:-go}" test -tags live -count=1 -v -run '^(TestSiteSettingsCasesLive|TestSourceDeliveryLive)$' .
 }
 
 main "$@"
