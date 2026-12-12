@@ -1,0 +1,43 @@
+/// Create a new package site and its first candidate in one write.
+@actor
+@serverOnly
+mutation site stagePackageSite {
+  args {
+    siteId                 string!
+    packageId              string!
+    packageDeployableName  string!
+    accountId              string!
+    hostname               string!
+    kind                   enum("spa", "static", "shopify_storefront")!
+    resolutionTail         enum("fallback", "not_found")
+    candidateRef           string!
+    binding                object
+    previewBinding         object
+  }
+  insert {
+    accept { packageId, packageDeployableName, accountId, hostname, kind, resolutionTail, candidateRef, binding, previewBinding }
+    stamp {
+      id: args.siteId
+      ownerUserId: actor.userId
+      bundleRef: ""
+      status: "draft"
+    }
+  }
+}
+
+/// Stage a new version and its testing store together. The serving store is preserved.
+@serverOnly
+mutation site stagePackageSiteWithPreviewStore {
+  args {
+    siteId         string!
+    candidateRef   string!
+    previewBinding object!
+  }
+  update {
+    accept { candidateRef, previewBinding }
+    stamp {
+      id: args.siteId
+      candidateArtifactId: ""
+    }
+  }
+}

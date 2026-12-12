@@ -1,0 +1,177 @@
+package deployables
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"reflect"
+	"strings"
+
+	"github.com/MemQL/Engine/component/auth"
+	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/Engine/core/id"
+	"github.com/MemQL/OS/deployables/packages"
+	"github.com/MemQL/OS/deployables/sites"
+)
+
+type siteStage struct {
+	plan                           packages.DeployableReport
+	siteID, hostname, account, ref string
+	prior, binding, previewBinding map[string]any
+	note                           string
+	skip                           bool
+}
+
+func sameSiteID(a, b string) bool {
+	return a != "" && b != "" && memql.BareShortId(a) == memql.BareShortId(b)
+}
+
+func prepareStages(pkg, defaultAccount, domain string, automatic bool, plans []packages.DeployableReport, placements map[string]any, existing []map[string]any, allow func(string, string) bool) ([]siteStage, error) {
+	byName := map[string]map[string]any{}
+	for _, row := range existing {
+		if !sameSiteID(siteText(row, "packageId"), pkg) {
+			continue
+		}
+		name := siteText(row, "packageDeployableName")
+		if byName[name] != nil {
+			return nil, fmt.Errorf("multiple sites for deployable %q", name)
+		}
+		byName[name] = row
+	}
+	seen, hosts := map[string]bool{}, map[string]bool{}
+	stages := make([]siteStage, 0, len(plans))
+	for _, plan := range plans {
+		if seen[plan.Name] {
+			return nil, fmt.Errorf("duplicate deployable %q", plan.Name)
+		}
+		seen[plan.Name] = true
+		placement, ok := placements[plan.Name].(map[string]any)
+		if _, present := placements[plan.Name]; present && !ok {
+			return nil, errors.New("placement must be an object")
+		}
+		for k, v := range placement {
+			switch k {
+			case "skip":
+				if _, ok := v.(bool); !ok {
+					return nil, errors.New("placement skip must be boolean")
+				}
+			case "hostname", "accountId":
+				if s, ok := v.(string); !ok || s == "" {
+					return nil, fmt.Errorf("invalid placement %s", k)
+				}
+			case "target":
+				if v != "candidate" {
+					return nil, errors.New("deployment only stages candidates")
+				}
+			default:
+				return nil, fmt.Errorf("unknown placement field %q", k)
+			}
+		}
+		s := siteStage{plan: plan, prior: byName[plan.Name], account: defaultAccount}
+		s.skip, _ = placement["skip"].(bool)
+		if s.skip {
+			stages = append(stages, s)
+			continue
+		}
+		host, acct := siteText(placement, "hostname"), siteText(placement, "accountId")
+		if s.prior != nil {
+			s.siteID = siteText(s.prior, "id")
+			s.hostname = siteText(s.prior, "hostname")
+			s.account = siteText(s.prior, "accountId")
+			if s.siteID == "" || siteText(s.prior, "kind") != plan.Kind || siteText(s.prior, "status") == "archived" || host != "" && host != s.hostname || acct != "" && !sameSiteID(acct, s.account) {
+				return nil, fmt.Errorf("placement does not match existing site for %q", plan.Name)
+			}
+		} else {
+			if automatic {
+				return nil, fmt.Errorf("automatic deployment has no confirmed site placement for %q", plan.Name)
+			}
+			if acct != "" {
+				s.account = acct
+			}
+			s.hostname = host
+			if host == "" && plan.Deployment != nil && plan.Deployment.Slug != "" {
+				s.hostname = plan.Deployment.Slug + "." + domain
+			}
+			s.siteID = sites.SiteConcept + ":" + id.NewShortId()
+		}
+		if err := validateGeneratedHost(s.hostname, domain); err != nil {
+			return nil, fmt.Errorf("placement for %q: %w", plan.Name, err)
+		}
+		if hosts[s.hostname] {
+			return nil, fmt.Errorf("duplicate site hostname %q", s.hostname)
+		}
+		hosts[s.hostname] = true
+		if s.account == "" || !allow(s.account, "deploy") || !allow(s.account, "preview") {
+			return nil, fmt.Errorf("%w: staging %q requires deploy and preview in its account", memql.ErrCapabilityNotHeld, plan.Name)
+		}
+		stages = append(stages, s)
+	}
+	for name := range placements {
+		if !seen[name] {
+			return nil, fmt.Errorf("unknown deployable placement %q", name)
+		}
+	}
+	return stages, nil
+}
+
+type stageExpectation struct{}
+
+func withStageExpectation(ctx context.Context, prior map[string]any) context.Context {
+	return context.WithValue(ctx, stageExpectation{}, prior)
+}
+func checkStageExpectation(ctx context.Context, row map[string]any) error {
+	prior, ok := ctx.Value(stageExpectation{}).(map[string]any)
+	if !ok {
+		return nil
+	}
+	if (prior == nil) != (row == nil) {
+		return errors.New("site placement changed during deployment")
+	}
+	for _, k := range []string{"packageId", "accountId", "ownerUserId"} {
+		if memql.BareShortId(siteText(prior, k)) != memql.BareShortId(siteText(row, k)) {
+			return fmt.Errorf("site %s changed during deployment", k)
+		}
+	}
+	for _, k := range []string{"packageDeployableName", "hostname", "kind", "status", "bundleRef", "candidateRef"} {
+		if siteText(prior, k) != siteText(row, k) {
+			return fmt.Errorf("site %s changed during deployment", k)
+		}
+	}
+	for _, k := range []string{"binding", "previewBinding"} {
+		if !reflect.DeepEqual(prior[k], row[k]) {
+			return fmt.Errorf("site %s changed during deployment", k)
+		}
+	}
+	return nil
+}
+
+func addReleaseAsset(files map[string][]byte, path string, data []byte) error {
+	if !fs.ValidPath(path) || path == "." || strings.ContainsAny(path, "\\\x00") {
+		return errors.New("invalid asset path")
+	}
+	for name := range files {
+		if path == name || strings.HasPrefix(path, name+"/") || strings.HasPrefix(name, path+"/") {
+			return fmt.Errorf("release asset conflicts with build file %q", name)
+		}
+	}
+	files[path] = data
+	return nil
+}
+
+func checkPackageOrigin(ctx context.Context, mutation string, prior, row map[string]any) error {
+	if memql.BareShortId(siteText(prior, "packageId")) == memql.BareShortId(siteText(row, "packageId")) && siteText(prior, "packageDeployableName") == siteText(row, "packageDeployableName") {
+		return nil
+	}
+	if (mutation == "stagePackageSite" || mutation == "recordSitePackageOrigin") && auth.OriginFromContext(ctx).IsInternal() {
+		return nil
+	}
+	return fmt.Errorf("%w: site package attribution is recorded by the deployment", memql.ErrCapabilityNotHeld)
+}
+
+func checkPackageStage(ctx context.Context, w *memql.GuardedWrite) error {
+	if err := checkStageExpectation(ctx, w.Prior); err != nil {
+		return err
+	}
+	return checkPackageOrigin(ctx, w.Mutation, w.Prior, w.Row())
+}

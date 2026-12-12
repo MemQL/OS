@@ -46,6 +46,9 @@ var fieldParts = []struct {
 // guardSite runs on every write to a site, a direct one as well as a named
 // mutation: the engine calls it with the row as it will be stored.
 func guardSite(ctx context.Context, w *memql.GuardedWrite) error {
+	if err := checkPackageStage(ctx, w); err != nil {
+		return err
+	}
 	if err := checkSiteWrite(w.Prior, w.Row(), holdsFor(ctx, w)); err != nil {
 		return err
 	}
