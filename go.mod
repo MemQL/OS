@@ -9,11 +9,15 @@ require (
 	github.com/MemQL/Engine/component/auth v1.0.0-alpha.2
 	github.com/MemQL/Engine/component/filestore v1.0.0-alpha.2
 	github.com/MemQL/Engine/component/grpc/gen v1.0.0-alpha.2
+	github.com/MemQL/Engine/component/identity v1.0.0-alpha.2
 	github.com/MemQL/Engine/component/language v1.0.0-alpha.2
 	github.com/MemQL/Engine/component/memql v1.0.0-alpha.2
+	github.com/MemQL/Engine/component/node v1.0.0-alpha.2
+	github.com/MemQL/Engine/core v1.0.0-alpha.2
 	github.com/MemQL/Engine/dsl v1.0.0-alpha.2
 	github.com/MemQL/Engine/sdk/go v1.0.0-alpha.2
 	github.com/fxamacker/cbor/v2 v2.10.0
+	github.com/google/uuid v1.6.0
 	gopkg.in/yaml.v3 v3.0.1
 )
 
@@ -26,19 +30,16 @@ require (
 	github.com/MemQL/Engine/component/events v1.0.0-alpha.2 // indirect
 	github.com/MemQL/Engine/component/frontdoor v1.0.0-alpha.2 // indirect
 	github.com/MemQL/Engine/component/grpc v1.0.0-alpha.2 // indirect
-	github.com/MemQL/Engine/component/identity v1.0.0-alpha.2 // indirect
 	github.com/MemQL/Engine/component/language/annotations v1.0.0-alpha.2 // indirect
 	github.com/MemQL/Engine/component/language/ast v1.0.0-alpha.2 // indirect
 	github.com/MemQL/Engine/component/language/dslclause v1.0.0-alpha.2 // indirect
 	github.com/MemQL/Engine/component/metadata v1.0.0-alpha.2 // indirect
 	github.com/MemQL/Engine/component/metrics v1.0.0-alpha.2 // indirect
-	github.com/MemQL/Engine/component/node v1.0.0-alpha.2 // indirect
 	github.com/MemQL/Engine/component/node/gen v1.0.0-alpha.2 // indirect
 	github.com/MemQL/Engine/component/provenance v1.0.0-alpha.2 // indirect
 	github.com/MemQL/Engine/component/retention v1.0.0-alpha.2 // indirect
 	github.com/MemQL/Engine/component/secret v1.0.0-alpha.2 // indirect
 	github.com/MemQL/Engine/component/server v1.0.0-alpha.2 // indirect
-	github.com/MemQL/Engine/core v1.0.0-alpha.2 // indirect
 	github.com/MemQL/Engine/integrations/accounts v1.0.0-alpha.2 // indirect
 	github.com/MemQL/Engine/integrations/auth v1.0.0-alpha.2 // indirect
 	github.com/MemQL/Engine/integrations/database v1.0.0-alpha.2 // indirect
@@ -55,7 +56,6 @@ require (
 	github.com/go-webauthn/x v0.3.1 // indirect
 	github.com/golang-jwt/jwt/v5 v5.4.0 // indirect
 	github.com/google/go-tpm v0.9.8 // indirect
-	github.com/google/uuid v1.6.0 // indirect
 	github.com/jinzhu/inflection v1.0.0 // indirect
 	github.com/lib/pq v1.12.3 // indirect
 	github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 // indirect
