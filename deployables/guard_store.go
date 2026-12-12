@@ -34,16 +34,16 @@ func checkBindingFields(prior, row map[string]any, readable func(string) (bool, 
 		}
 		binding, ok := row[key].(map[string]any)
 		if !ok {
-			return fmt.Errorf("%s must be an object naming a store", key)
+			return fmt.Errorf("%w: %s must be an object naming a store", memql.ErrInvalidArgument, key)
 		}
 		for name := range binding {
 			if name != "storeId" {
-				return fmt.Errorf("%s contains an unsupported field %q", key, name)
+				return fmt.Errorf("%w: %s contains an unsupported field %q", memql.ErrInvalidArgument, key, name)
 			}
 		}
 		id, ok := binding["storeId"].(string)
 		if !ok && binding["storeId"] != nil {
-			return fmt.Errorf("%s.storeId must be a string", key)
+			return fmt.Errorf("%w: %s.storeId must be a string", memql.ErrInvalidArgument, key)
 		}
 		id = strings.TrimSpace(id)
 		old, _ := prior[key].(map[string]any)

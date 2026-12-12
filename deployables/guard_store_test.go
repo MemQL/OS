@@ -2,6 +2,7 @@ package deployables
 
 import (
 	"errors"
+	"github.com/MemQL/Engine/component/memql"
 	"testing"
 )
 
@@ -30,6 +31,12 @@ func TestOnlyReadableStoresMayBecomeSiteBindings(t *testing.T) {
 					}
 					return tc.readable, nil
 				})
+				if !tc.pass && !tc.check && !errors.Is(err, memql.ErrInvalidArgument) {
+					t.Errorf("malformed binding: %v", err)
+				}
+				if !tc.pass && tc.check && !errors.Is(err, memql.ErrCapabilityNotHeld) {
+					t.Errorf("unreadable binding: %v", err)
+				}
 				if (err == nil) != tc.pass || called != tc.check {
 					t.Errorf("value=%v err=%v lookup=%v", tc.value, err, called)
 				}

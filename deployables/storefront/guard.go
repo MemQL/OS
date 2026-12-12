@@ -29,10 +29,10 @@ func init() {
 func validateStoreWrite(id string, exists bool, prior, next string) error {
 	id = bareID(id)
 	if !exists && id != "" && !validStoreID(id) {
-		return fmt.Errorf("invalid store id %q", id)
+		return fmt.Errorf("%w: invalid store id %q", memql.ErrInvalidArgument, id)
 	}
 	if next != "" && next != prior && next != tokenName(id) {
-		return fmt.Errorf("storefrontTokenRef must name this store's Storefront token")
+		return fmt.Errorf("%w: storefrontTokenRef must name this store's Storefront token", memql.ErrInvalidArgument)
 	}
 	return nil
 }
