@@ -31,6 +31,8 @@ import (
 	"github.com/MemQL/OS/pipelines"
 )
 
+const sampleReleaseAsset = "verified release asset"
+
 type sourceUpstream struct {
 	token, repoURL string
 	mu             sync.Mutex
@@ -81,6 +83,12 @@ func (u *sourceUpstream) RoundTrip(r *http.Request) (*http.Response, error) {
 		status = http.StatusUnauthorized
 	} else if r.URL.Path == "/repos/example/sample/commits/main" {
 		data = []byte(fmt.Sprintf(`{"sha":%q}`, u.head))
+		status = 200
+	} else if r.URL.Path == "/repos/example/sample/releases/tags/v1" {
+		data = []byte(`{"assets":[{"id":17,"name":"sample.txt"}]}`)
+		status = 200
+	} else if r.URL.Path == "/repos/example/sample/releases/assets/17" && r.Header.Get("Accept") == "application/octet-stream" {
+		data = []byte(sampleReleaseAsset)
 		status = 200
 	} else if b, ok := u.commits[strings.TrimPrefix(r.URL.Path, "/repos/example/sample/tarball/")]; ok {
 		data = b

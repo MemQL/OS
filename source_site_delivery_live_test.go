@@ -1,0 +1,160 @@
+//go:build live
+
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/MemQL/Engine/component/auth"
+	"github.com/MemQL/Engine/component/database/dbtest"
+	"github.com/MemQL/Engine/component/memql"
+)
+
+// The repository is the sole upstream fixture. The credential, runs, build
+// worker, immutable bundles, candidate promotions and public listener are real.
+func TestPackagePublicationLive(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	t.Setenv("MEMQL_DATABASE_DSN", dbtest.EmptyDatabase(t, "source through serving"))
+	t.Setenv("MEMQL_FILE_STORAGE_DIR", t.TempDir())
+	t.Setenv("MEMQL_DOMAIN", "example.test")
+	fixture := sourceFixture(t)
+	const hostname = "delivery.example.test"
+	manifest := "formatVersion: 1\nname: sample\ndeployables:\n  - name: web\n    path: web\n    kind: static\n    deployment: {slug: delivery}\n    build: {command: sh build.sh, output: dist}\n"
+	manifest += fmt.Sprintf("    assets:\n      - path: release/sample.txt\n        source: https://github.com/example/sample/releases/download/v1/sample.txt\n        sha256: %x\n        size: %d\n", sha256.Sum256([]byte(sampleReleaseAsset)), len(sampleReleaseAsset))
+	advance := func(c string) string {
+		t.Helper()
+		version := strings.Repeat(c, 40)
+		fixture.advance(t, version, map[string]string{
+			"memql-package.yaml": manifest, "web/source.txt": "revision " + c,
+			"web/build.sh": "set -eu\nmkdir -p dist\ncat source.txt > dist/index.html\n",
+		})
+		return version
+	}
+	a := advance("a")
+	_, identity, _ := startSourceTestNode(t, ctx, "identity")
+	t.Setenv("MEMQL_IDENTITY_VERIFIER_BASE_URL", "http://"+identity)
+	worker, workAddr, _ := startSourceTestNode(t, ctx, "workbench")
+	t.Setenv("MEMQL_DEPLOYABLES_BUILD_URL", "http://"+workAddr)
+	_, _, api := startSourceTestNode(t, ctx, "bff")
+	_, public, _ := startSourceTestNode(t, ctx, "sites")
+	owner := claimOwner(t, ctx, identity)
+	owner.connect(t, ctx, api)
+	one := func(name string, args map[string]any) map[string]any {
+		t.Helper()
+		parts := strings.Fields(name)
+		r, err := owner.queries.ExecuteNamed(ctx, parts[1], call(t, name, args))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if len(r.Rows()) != 1 {
+			t.Fatalf("%s returned %d rows", name, len(r.Rows()))
+		}
+		return r.Rows()[0]
+	}
+	credential := one("builtin sourceCredentialCreate", map[string]any{"host": "github.com", "token": fixture.token, "label": "sample repository"})
+	const pid = "delivery-source"
+	one("mutation createPackage", map[string]any{"packageId": pid, "accountId": "self", "name": "sample", "sourceKind": "repo", "repoUrl": fixture.repoURL, "repoRef": "main", "credentialId": credential["credentialId"], "autoDeploy": false})
+	analysis := one("builtin packageDeploy", map[string]any{"packageId": pid})
+	if analysis["status"] != "awaiting_confirm" {
+		t.Fatalf("first deployment did not park: %v", analysis["status"])
+	}
+	confirm := one("builtin packageDeploy", map[string]any{"packageId": pid, "deploymentId": analysis["deploymentId"], "confirm": true})
+	if confirm["status"] != "succeeded" {
+		t.Fatalf("first confirmation status %v", confirm["status"])
+	}
+	site := func() map[string]any { return one("query sitesForPackage", map[string]any{"packageId": pid}) }
+	current := site()
+	siteID := current["id"]
+	if current["hostname"] != hostname {
+		t.Fatalf("hostname = %v", current["hostname"])
+	}
+	served := func(path string, wantStatus int, want string) {
+		t.Helper()
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+public+path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Host = hostname
+		response, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer response.Body.Close()
+		body, err := io.ReadAll(io.LimitReader(response.Body, 64<<10))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if response.StatusCode != wantStatus || (want != "" && string(body) != want) {
+			t.Fatalf("GET %s = HTTP %d %q; want %d %q", hostname, response.StatusCode, body, wantStatus, want)
+		}
+	}
+	// Promotion journals a site change; its asynchronous reconciler must
+	// eventually report the serving revision on the package itself.
+	waitVersion := func(want string) {
+		t.Helper()
+		deadline := time.Now().Add(8 * time.Second)
+		for {
+			row := one("query packageById", map[string]any{"packageId": pid})
+			if row["deployedVersion"] == want {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("package serving version = %v, want %s", row["deployedVersion"], want)
+			}
+			time.Sleep(40 * time.Millisecond)
+		}
+	}
+	refA, _ := current["candidateRef"].(string)
+	if refA == "" || current["bundleRef"] != "" && current["bundleRef"] != nil {
+		t.Fatalf("first build was not staged as a candidate: %v", current)
+	}
+	served("/", http.StatusNotFound, "")
+	promote := func(ref string) {
+		one("mutation promoteSiteCandidate", map[string]any{"siteId": siteID, "candidateRef": ref})
+	}
+	promote(refA)
+	one("mutation updateSiteStatus", map[string]any{"siteId": siteID, "status": "live"})
+	served("/", http.StatusOK, "revision a")
+	waitVersion(a)
+	one("builtin packageSetAutoDeploy", map[string]any{"packageId": pid, "autoDeploy": true})
+	b := advance("b")
+	actor, err := memql.ContextAsInstance(ctx, "system:pipelines:poll")
+	if err != nil {
+		t.Fatal(err)
+	}
+	poll, err := worker.Engine().Execute(auth.ContextWithInternalOrigin(actor), "builtin packagePollUpstream()")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := memql.MaterializeRows(poll.OutputPayload())
+	if len(rows) != 1 || fmt.Sprint(rows[0]["failed"]) != "0" {
+		t.Fatalf("workbench poll: %v", rows)
+	}
+	current = site()
+	refB, _ := current["candidateRef"].(string)
+	if current["id"] != siteID || current["hostname"] != hostname || current["bundleRef"] != refA || refB == "" || refB == refA {
+		t.Fatalf("second version did not stage on the existing site: %v", current)
+	}
+	served("/", http.StatusOK, "revision a")
+	waitVersion(a)
+	runs, err := owner.queries.ExecuteNamed(ctx, "packageDeployments", call(t, "query packageDeployments", map[string]any{"packageId": pid}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	history := runs.Rows()
+	if len(history) != 2 || history[0]["sourceVersion"] != b || history[0]["automatic"] != true || history[0]["status"] != "succeeded" || history[1]["sourceVersion"] != a {
+		t.Fatalf("unexpected two-version history: %d rows", len(history))
+	}
+	promote(refB)
+	served("/", http.StatusOK, "revision b")
+	waitVersion(b)
+	served("/release/sample.txt", http.StatusOK, sampleReleaseAsset)
+}
