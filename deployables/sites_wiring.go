@@ -7,6 +7,7 @@ import (
 
 	"github.com/MemQL/Engine/app"
 	"github.com/MemQL/OS/deployables/sites"
+	"github.com/MemQL/OS/deployables/storefront"
 )
 
 func init() {
@@ -26,8 +27,12 @@ func wireSites(w *app.Wiring) error {
 	if err != nil {
 		return err
 	}
+	runtime, err := storefront.New(w)
+	if err != nil {
+		return err
+	}
 	names := w.Hostnames()
-	h := sites.Handler{Files: files, Lookup: func(ctx context.Context, host string) (app.Row, bool, error) {
+	h := sites.Handler{Files: files, Runtime: runtime.Serve, Lookup: func(ctx context.Context, host string) (app.Row, bool, error) {
 		id, ok, err := names.Holder(ctx, host)
 		if err != nil || !ok || !strings.HasPrefix(id, sites.SiteConcept+":") {
 			return app.Row{}, false, err

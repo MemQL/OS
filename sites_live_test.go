@@ -83,3 +83,20 @@ func verifyLiveSiteVersions(t *testing.T, ctx context.Context, p *livePerson, id
 	mut(name, map[string]any{"siteId": id, "candidateRef": b})
 	get(host, 200, "version B")
 }
+
+func verifyStorefrontSite(t *testing.T, ctx context.Context, owner *livePerson, id string) {
+	t.Helper()
+	host := id + ".example.test"
+	files, err := filestore.OpenDir(os.Getenv("MEMQL_FILE_STORAGE_DIR"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref, err := sites.UploadBundle(ctx, files, id, map[string][]byte{"index.html": []byte("storefront fixture")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner.mustRows(t, ctx, "createSite", call(t, "mutation createSite", map[string]any{
+		"siteId": id, "hostname": host, "accountId": "self", "kind": "shopify_storefront", "bundleRef": ref, "status": "live",
+	}))
+	verifyLiveStorefront(t, ctx, owner, os.Getenv("LIVE_SITES_HTTP"), id, host)
+}
