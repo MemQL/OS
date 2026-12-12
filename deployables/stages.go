@@ -2,6 +2,7 @@ package deployables
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -10,7 +11,6 @@ import (
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
-	"github.com/MemQL/Engine/core/id"
 	"github.com/MemQL/OS/deployables/packages"
 	"github.com/MemQL/OS/deployables/sites"
 )
@@ -93,7 +93,11 @@ func prepareStages(pkg, defaultAccount, domain string, automatic bool, plans []p
 			if host == "" && plan.Deployment != nil && plan.Deployment.Slug != "" {
 				s.hostname = plan.Deployment.Slug + "." + domain
 			}
-			s.siteID = sites.SiteConcept + ":" + id.NewShortId()
+			// A caller may be unable to see a site from another account. The same
+			// package/deployable still addresses that row, whose guard refuses a
+			// create over an existing site and never discloses where it lives.
+			key := sha256.Sum256([]byte(memql.BareShortId(pkg) + "\x00" + plan.Name))
+			s.siteID = fmt.Sprintf("%s:pkg-%x", sites.SiteConcept, key)
 		}
 		if err := validateGeneratedHost(s.hostname, domain); err != nil {
 			return nil, fmt.Errorf("placement for %q: %w", plan.Name, err)
