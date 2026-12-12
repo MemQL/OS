@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
 )
 
@@ -204,18 +205,42 @@ func TestTheSiteIsRegisteredOnce(t *testing.T) {
 // guard itself refuses a person's change and passes a write that makes none.
 // The instance's own work is not a person's and is not asked.
 func TestGuardSiteAsksTheEngine(t *testing.T) {
-	changed := func() *memql.GuardedWrite {
-		return &memql.GuardedWrite{Prior: map[string]any{"accountId": self, "sandboxSettings": map[string]any{"a": "b"}}}
-	}
-	if err := guardSite(context.Background(), changed()); !errors.Is(err, memql.ErrCapabilityNotHeld) {
-		t.Errorf("a change with no answer from the engine: %v", err)
+	changed := func(system bool) *memql.GuardedWrite {
+		w := &memql.GuardedWrite{Prior: map[string]any{"accountId": self, "sandboxSettings": map[string]any{"a": "b"}}}
+		w.Writer.System = system
+		return w
 	}
 	if err := guardSite(context.Background(), &memql.GuardedWrite{}); err != nil {
 		t.Errorf("a write that changes nothing: %v", err)
 	}
-	system := changed()
-	system.Writer.System = true
-	if err := guardSite(context.Background(), system); err != nil {
-		t.Errorf("the instance's own write: %v", err)
+	for _, c := range []struct {
+		name   string
+		ctx    context.Context
+		system bool
+		exempt bool
+	}{
+		{"a person, with no answer from the engine", context.Background(), false, false},
+		{"the instance's own run", auth.ContextWithSystemActor(context.Background(), "siteSeed"), true, true},
+		{"an automation run for a person who holds no part", auth.ContextWithUserActor(context.Background(), "v1:identity:user:p1"), true, false},
+		{"a system writer with no access context", context.Background(), true, false},
+	} {
+		err := guardSite(c.ctx, changed(c.system))
+		if c.exempt && err != nil {
+			t.Errorf("%s: refused: %v", c.name, err)
+		}
+		if !c.exempt && !errors.Is(err, memql.ErrCapabilityNotHeld) {
+			t.Errorf("%s: want %v, got %v", c.name, memql.ErrCapabilityNotHeld, err)
+		}
+	}
+}
+
+func TestTheInstancesOwnRunStillChecksSettings(t *testing.T) {
+	holds := holdsFor(auth.ContextWithSystemActor(context.Background(), "siteSeed"), &memql.GuardedWrite{})
+	if !holds(self, "app:deployables/preview") {
+		t.Fatal("the instance's own run is asked for a part")
+	}
+	bad := map[string]any{"accountId": self, "sandboxSettings": map[string]any{"apiRef": "x"}}
+	if err := checkSiteWrite(nil, bad, holds); err == nil || errors.Is(err, memql.ErrCapabilityNotHeld) {
+		t.Errorf("invalid settings from the instance's own run: %v", err)
 	}
 }

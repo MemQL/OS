@@ -10,6 +10,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
 )
 
@@ -46,16 +47,23 @@ var fieldParts = []struct {
 }
 
 // guardSite runs on every write to a site, a direct one as well as a named
-// mutation: the engine calls it with the row as it will be stored. The
-// instance's own work, such as a seed or a run with no person in scope, is not
-// asked for a part.
-func guardSite(_ context.Context, w *memql.GuardedWrite) error {
-	if w.Writer.System {
-		return checkSettingsChange(w.Prior, w.Row())
+// mutation: the engine calls it with the row as it will be stored.
+func guardSite(ctx context.Context, w *memql.GuardedWrite) error {
+	return checkSiteWrite(w.Prior, w.Row(), holdsFor(ctx, w))
+}
+
+// holdsFor answers whether the writer holds a part in an account. Only the
+// instance acting with no person behind it, a synthetic access context such as
+// a seed's, holds every part. A writer the engine marks as system is not enough:
+// an automation run for a person is one too and keeps that person's parts, and
+// a write with no access context is asked like any other.
+func holdsFor(ctx context.Context, w *memql.GuardedWrite) func(account, resource string) bool {
+	if ac, ok := auth.AccessFromContext(ctx); ok && ac.Synthetic {
+		return func(string, string) bool { return true }
 	}
-	return checkSiteWrite(w.Prior, w.Row(), func(account, resource string) bool {
+	return func(account, resource string) bool {
 		return w.OrganizationCapable(account, "execute", resource)
-	})
+	}
 }
 
 // checkSiteWrite refuses a write to a site that breaks a rule on its sandbox
