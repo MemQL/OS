@@ -49,7 +49,10 @@ var fieldParts = []struct {
 // guardSite runs on every write to a site, a direct one as well as a named
 // mutation: the engine calls it with the row as it will be stored.
 func guardSite(ctx context.Context, w *memql.GuardedWrite) error {
-	return checkSiteWrite(w.Prior, w.Row(), holdsFor(ctx, w))
+	if err := checkSiteWrite(w.Prior, w.Row(), holdsFor(ctx, w)); err != nil {
+		return err
+	}
+	return guardSitePublication(ctx, w)
 }
 
 // holdsFor answers whether the writer holds a part in an account. Only the
@@ -165,7 +168,10 @@ func checkSettingsChange(prior, row map[string]any) error {
 	if reflect.DeepEqual(prior["sandboxSettings"], row["sandboxSettings"]) {
 		return nil
 	}
-	return checkSettings(row["sandboxSettings"])
+	if err := checkSettings(row["sandboxSettings"]); err != nil {
+		return fmt.Errorf("%w: %v", memql.ErrInvalidArgument, err)
+	}
+	return nil
 }
 
 func checkSettings(v any) error {

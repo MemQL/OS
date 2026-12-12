@@ -35,6 +35,7 @@ test-web:
 nodes:
 	$(GO) build -tags identity -o bin/os-identity ./node
 	$(GO) build -tags bff -o bin/os-bff ./node
+	$(GO) build -o bin/os-node ./node
 
 ## Run the site settings cases through the SDK against the nodes built here, on a fresh database.
 test-live: nodes
