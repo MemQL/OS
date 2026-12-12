@@ -17,8 +17,8 @@ copy.
 | `make test-client` | Generates the Deployables Go client with the linter's tooling pin and tests its public calls headlessly. |
 | `make test-web` | Runs the WebAssembly acceptance tests in headless Chromium. |
 | `make lint` | Lints the apps' DSL with today's linter. |
-| `make test-live` | Starts a fresh PostgreSQL and the two nodes built here, and runs the site settings cases through the Go SDK. |
-| `make nodes` | Builds the sign-in node and the API node into `bin/`: the engine and the apps here. |
+| `make test-live` | Starts fresh PostgreSQL and exercises sign-in, the API, the build worker and public sites headlessly. |
+| `make nodes` | Builds the sign-in, API and general-purpose OS node programs into `bin/`. |
 
 `make lint` builds the linter once from the engine commit the Makefile records,
 keeps it in `.cache/`, and fails on any error or warning. Before it builds, it

@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Runs the live site settings cases: a fresh database, the sign-in node and the
-# API node built here (make nodes), and the test that drives them from outside.
+# Runs the live Deployables cases against the locally built nodes and a fresh database.
 #
 # MEMQL_DATABASE_DSN names an empty database to use. Unset, a throwaway one is
 # started from the engine's database image (LIVE_DB_IMAGE) on a free local port
@@ -10,7 +9,7 @@
 set -euo pipefail
 
 readonly IMAGE="${LIVE_DB_IMAGE:-memql-db:16-dev}"
-readonly BASE="${LIVE_PORT_BASE:-18460}"   # six local ports from here
+readonly BASE="${LIVE_PORT_BASE:-18460}"   # twelve local ports from here
 readonly ORIGIN="https://identity.test"
 readonly INIT='set -eu
 printf "%s\n" memql_dev > /tmp/pw
@@ -79,7 +78,7 @@ function main() {
     export MEMQL_FILE_STORAGE_DIR="$work/files"
     mkdir -p "$MEMQL_FILE_STORAGE_DIR"
     export MEMQL_MASTER_KEY="$(openssl rand -hex 32)"
-    export MEMQL_NODE_BOOTSTRAP_TOKEN="$(openssl rand -hex 32)" MEMQL_IDENTITY_ALLOW_INSECURE_BOOTSTRAP=1
+    configure_workbench_live
     export MEMQL_SERVICE_NAME=memql MEMQL_DEPLOY_PROVIDER=docker-local
     export MEMQL_IDENTITY_ENABLED=true MEMQL_IDENTITY_BASE_URL="$ORIGIN"
     export MEMQL_IDENTITY_BRAND_NAME="Example Organization" MEMQL_IDENTITY_BOOTSTRAP_DOMAIN=test
@@ -91,12 +90,15 @@ function main() {
     export MEMQL_IDENTITY_VERIFIER_BASE_URL="http://127.0.0.1:$BASE"
     export MEMQL_IDENTITY_VERIFIER_EXPECTED_ISSUER="$ORIGIN" MEMQL_IDENTITY_VERIFIER_AUDIENCE=memql
     start_node os-bff bff "$((BASE + 3))"
+    start_workbench_live
     MEMQL_PARENT_ADDRESS="127.0.0.1:$((BASE + 5))" start_node os-node sites "$((BASE + 9))"
     export LIVE_SITES_HTTP="127.0.0.1:$((BASE + 9))"
-    printf 'Both nodes answer 200 at /readyz\n' >&2
+    printf 'Sign-in, API, workbench and sites nodes answer 200 at /readyz\n' >&2
 
+    test_workbench_live
     LIVE_SIGNIN_HTTP="127.0.0.1:$BASE" LIVE_API_STREAM="127.0.0.1:$((BASE + 4))" LIVE_API_LOG="$work/bff.log" \
         "${GO:-go}" test -tags live -count=1 -v -run '^TestSiteSettingsCasesLive$' .
 }
 
+source scripts/workbench-live.sh
 main "$@"
