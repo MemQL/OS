@@ -75,6 +75,11 @@ function main() {
     trap cleanup EXIT
     [[ -n "${MEMQL_DATABASE_DSN:-}" ]] || start_database
 
+    export MEMQL_DOMAIN=example.test
+    export MEMQL_FILE_STORAGE_DIR="$work/files"
+    mkdir -p "$MEMQL_FILE_STORAGE_DIR"
+    export MEMQL_MASTER_KEY="$(openssl rand -hex 32)"
+    export MEMQL_NODE_BOOTSTRAP_TOKEN="$(openssl rand -hex 32)" MEMQL_IDENTITY_ALLOW_INSECURE_BOOTSTRAP=1
     export MEMQL_SERVICE_NAME=memql MEMQL_DEPLOY_PROVIDER=docker-local
     export MEMQL_IDENTITY_ENABLED=true MEMQL_IDENTITY_BASE_URL="$ORIGIN"
     export MEMQL_IDENTITY_BRAND_NAME="Example Organization" MEMQL_IDENTITY_BOOTSTRAP_DOMAIN=test
@@ -86,6 +91,8 @@ function main() {
     export MEMQL_IDENTITY_VERIFIER_BASE_URL="http://127.0.0.1:$BASE"
     export MEMQL_IDENTITY_VERIFIER_EXPECTED_ISSUER="$ORIGIN" MEMQL_IDENTITY_VERIFIER_AUDIENCE=memql
     start_node os-bff bff "$((BASE + 3))"
+    MEMQL_PARENT_ADDRESS="127.0.0.1:$((BASE + 5))" start_node os-node sites "$((BASE + 9))"
+    export LIVE_SITES_HTTP="127.0.0.1:$((BASE + 9))"
     printf 'Both nodes answer 200 at /readyz\n' >&2
 
     LIVE_SIGNIN_HTTP="127.0.0.1:$BASE" LIVE_API_STREAM="127.0.0.1:$((BASE + 4))" LIVE_API_LOG="$work/bff.log" \

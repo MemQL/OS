@@ -76,7 +76,7 @@ func TestSiteSettingsCasesLive(t *testing.T) {
 	for site, creator := range caseSites {
 		siteID[site] = site + "-" + run
 		people[creator].mustRows(t, ctx, "createSite", call(t, "mutation createSite", map[string]any{
-			"siteId": siteID[site], "accountId": "self", "hostname": siteID[site] + ".example.test", "bundleRef": "none"}))
+			"siteId": siteID[site], "accountId": "self", "hostname": siteID[site] + ".example.test", "bundleRef": "blob://sites/" + siteID[site] + "/pending/"}))
 		if _, err := people[creator].update(ctx, siteID[site], startSettings, false); err != nil {
 			t.Fatalf("%s gives %s its starting settings: %v", creator, site, err)
 		}
@@ -135,6 +135,9 @@ func TestSiteSettingsCasesLive(t *testing.T) {
 			if c.refused == "capability" && (refused.Code != "PermissionDenied" || refused.ProtocolCode != "capability_not_held") {
 				t.Errorf("%s: code %s %s", when, refused.Code, refused.ProtocolCode)
 			}
+			if c.refused == "settings key" && refused.Code != "InvalidArgument" {
+				t.Errorf("%s: invalid settings key returned %s", when, refused.Code)
+			}
 			// The reference travels through the reply wrapper as the SDK typed it.
 			reply := response.Call(ctx, nil, func(context.Context) (any, error) {
 				return nil, response.WithEngineReference(err, refused.Reference)
@@ -161,6 +164,7 @@ func TestSiteSettingsCasesLive(t *testing.T) {
 		}
 		readBack("after " + when)
 	}
+	t.Run("public site versions", func(t *testing.T) { verifyLiveSiteVersions(t, ctx, people["owner"], "sample-"+run) })
 }
 
 func sameUser(a, b string) bool {
