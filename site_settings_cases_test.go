@@ -2,8 +2,9 @@ package main
 
 // site_settings_cases_test.go -- the cases of the first live read and change of a site.
 //
-// Live, each case's caller sends updateSiteSandboxSettings, then every caller
-// that can read the site reads it back with siteById. A refused change leaves
+// Live, each case's caller sends updateSiteSandboxSettings, or a direct write
+// of the site's sandboxSettings, then every caller that can read the site reads
+// it back with siteById. A refused change leaves
 // the settings unchanged, and its public error reference leads to the matching
 // private log entry. Until a node built here can run them, this file holds the
 // cases and checks them against what they rest on: the capability rows, the
@@ -24,6 +25,7 @@ type siteCase struct {
 	send    map[string]string // the settings sent, which replace the old ones whole
 	refused string            // "" for accepted; else what refuses: "capability" or "settings key"
 	after   map[string]string // what siteById shows afterwards to every caller that can read the site
+	direct  bool              // sent as a direct write of the row rather than the named mutation
 }
 
 // Each site is created by the person holding the role named, in the instance's
@@ -33,15 +35,19 @@ var (
 	startSettings = map[string]string{"apiBase": "https://api.example.test/v1", "displayLabel": "start"}
 	siteCases     = []siteCase{
 		// admin holds every data verb and reads the app, but not its preview part.
-		{"admin", "site-of-owner", apiBase("admin"), "capability", startSettings},
-		{"admin", "site-of-developer", apiBase("admin"), "capability", startSettings},
-		{"owner", "site-of-owner", apiBase("owner"), "", apiBase("owner")},
-		{"developer", "site-of-developer", apiBase("developer"), "", apiBase("developer")},
+		{"admin", "site-of-owner", apiBase("admin"), "capability", startSettings, false},
+		{"admin", "site-of-developer", apiBase("admin"), "capability", startSettings, false},
+		{"owner", "site-of-owner", apiBase("owner"), "", apiBase("owner"), false},
+		{"developer", "site-of-developer", apiBase("developer"), "", apiBase("developer"), false},
 		// Both sites are in the instance's own account, so the account admits the developer.
-		{"developer", "site-of-owner", apiBase("developer-on-owner"), "", apiBase("developer-on-owner")},
+		{"developer", "site-of-owner", apiBase("developer-on-owner"), "", apiBase("developer-on-owner"), false},
 		// The owner is the cluster owner.
-		{"owner", "site-of-developer", apiBase("owner-on-developer"), "", apiBase("owner-on-developer")},
-		{"owner", "site-of-owner", map[string]string{"display-label": "x"}, "settings key", apiBase("developer-on-owner")},
+		{"owner", "site-of-developer", apiBase("owner-on-developer"), "", apiBase("owner-on-developer"), false},
+		{"owner", "site-of-owner", map[string]string{"display-label": "x"}, "settings key", apiBase("developer-on-owner"), false},
+		// A direct write has no named mutation in front of it to refuse admin,
+		// so the site's guard is what refuses it.
+		{"admin", "site-of-owner", apiBase("admin-direct"), "capability", apiBase("developer-on-owner"), true},
+		{"developer", "site-of-owner", apiBase("developer-direct"), "", apiBase("developer-direct"), true},
 	}
 )
 

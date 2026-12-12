@@ -27,7 +27,6 @@ import (
 	"net/url"
 	"os"
 	"regexp"
-	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -64,7 +63,7 @@ func TestSiteSettingsCasesLive(t *testing.T) {
 		people[role].connect(t, ctx, api)
 	}
 	for role, p := range people {
-		rows := p.mustRows(t, ctx, "currentUser", "query currentUser()")
+		rows := p.mustRows(t, ctx, "currentUser", call(t, "query currentUser", nil))
 		if len(rows) != 1 || rows[0]["role"] != role {
 			t.Fatalf("%s reads itself as %v", role, rows)
 		}
@@ -76,10 +75,9 @@ func TestSiteSettingsCasesLive(t *testing.T) {
 	siteID := map[string]string{}
 	for site, creator := range caseSites {
 		siteID[site] = site + "-" + run
-		people[creator].mustRows(t, ctx, "createSite", fmt.Sprintf(
-			`mutation createSite(siteId: %s, accountId: "self", hostname: %s, bundleRef: "none")`,
-			parser.QuoteString(siteID[site]), parser.QuoteString(siteID[site]+".example.test")))
-		if _, err := people[creator].update(ctx, siteID[site], startSettings); err != nil {
+		people[creator].mustRows(t, ctx, "createSite", call(t, "mutation createSite", map[string]any{
+			"siteId": siteID[site], "accountId": "self", "hostname": siteID[site] + ".example.test", "bundleRef": "none"}))
+		if _, err := people[creator].update(ctx, siteID[site], startSettings, false); err != nil {
 			t.Fatalf("%s gives %s its starting settings: %v", creator, site, err)
 		}
 	}
@@ -91,7 +89,7 @@ func TestSiteSettingsCasesLive(t *testing.T) {
 		t.Helper()
 		for reader, p := range people {
 			for site, creator := range caseSites {
-				rows := p.mustRows(t, ctx, "siteById", "query siteById(siteId: "+parser.QuoteString(siteID[site])+")")
+				rows := p.mustRows(t, ctx, "siteById", call(t, "query siteById", map[string]any{"siteId": siteID[site]}))
 				if len(rows) != 1 {
 					t.Fatalf("%s: %s reads %d rows of %s", when, reader, len(rows), site)
 				}
@@ -116,7 +114,10 @@ func TestSiteSettingsCasesLive(t *testing.T) {
 
 	for i, c := range siteCases {
 		when := fmt.Sprintf("case %d (%s on %s)", i+1, c.caller, c.site)
-		_, err := people[c.caller].update(ctx, siteID[c.site], c.send)
+		if c.direct {
+			when = fmt.Sprintf("case %d (%s on %s, direct write)", i+1, c.caller, c.site)
+		}
+		_, err := people[c.caller].update(ctx, siteID[c.site], c.send, c.direct)
 		if c.refused == "" {
 			if err != nil {
 				t.Fatalf("%s: refused: %v", when, err)
@@ -212,21 +213,34 @@ func (p *livePerson) mustRows(t *testing.T, ctx context.Context, name, call stri
 	return result.Rows()
 }
 
-func (p *livePerson) update(ctx context.Context, site string, settings map[string]string) (*client.Result, error) {
-	keys := make([]string, 0, len(settings))
-	for k := range settings {
-		keys = append(keys, k)
+// call renders a named call with the engine's renderer, which encodes every
+// value, so nothing here quotes a value by hand.
+func call(t *testing.T, name string, args map[string]any) string {
+	t.Helper()
+	text, err := parser.RenderCall(name, args)
+	if err != nil {
+		t.Fatal(err)
 	}
-	sort.Strings(keys)
-	var b strings.Builder
-	for i, k := range keys {
-		if i > 0 {
-			b.WriteString(", ")
+	return text
+}
+
+// update sends settings through the named mutation, or as a direct write of
+// the row, which reaches the site's guard with no named operation in front of
+// it.
+func (p *livePerson) update(ctx context.Context, site string, settings map[string]string, direct bool) (*client.Result, error) {
+	if direct {
+		payload, err := json.Marshal(map[string]any{"sandboxSettings": settings})
+		if err != nil {
+			return nil, err
 		}
-		b.WriteString(parser.QuoteString(k) + ": " + parser.QuoteString(settings[k]))
+		return p.queries.ExecuteNamed(ctx, "insert", fmt.Sprintf("insert(%s, id=%s, payload=%s)",
+			parser.QuoteString("v1:deployables:site"), parser.QuoteString(site), payload))
 	}
-	return p.queries.ExecuteNamed(ctx, "updateSiteSandboxSettings",
-		"mutation updateSiteSandboxSettings(siteId: "+parser.QuoteString(site)+", settings: {"+b.String()+"})")
+	text, err := parser.RenderCall("mutation updateSiteSandboxSettings", map[string]any{"siteId": site, "settings": settings})
+	if err != nil {
+		return nil, err
+	}
+	return p.queries.ExecuteNamed(ctx, "updateSiteSandboxSettings", text)
 }
 
 func claimOwner(t *testing.T, ctx context.Context, signIn string) *livePerson {
