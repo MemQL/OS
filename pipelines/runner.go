@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -26,14 +25,15 @@ type Runner struct {
 // PipelineRun is the durable result of one attempt, including the exact source
 // bytes and worker image by digest. It never stores command text or Job logs.
 type PipelineRun struct {
-	ID        string       `json:"id"`
-	Source    string       `json:"source"`
-	Image     string       `json:"image"`
-	Namespace string       `json:"namespace"`
-	Status    string       `json:"status"`
-	Started   time.Time    `json:"started"`
-	Finished  time.Time    `json:"finished,omitzero"`
-	Steps     []StepResult `json:"steps"`
+	ID             string       `json:"id"`
+	Source         string       `json:"source"`
+	Image          string       `json:"image"`
+	Namespace      string       `json:"namespace"`
+	Status         string       `json:"status"`
+	Started        time.Time    `json:"started"`
+	Finished       time.Time    `json:"finished,omitzero"`
+	Steps          []StepResult `json:"steps"`
+	CleanupPending bool         `json:"cleanupPending,omitempty"`
 }
 
 type StepResult struct {
@@ -125,9 +125,12 @@ func (r Runner) Run(ctx context.Context, archive []byte) (*PipelineRun, error) {
 }
 
 func (r Runner) execute(ctx context.Context, archive []byte, control kubeCall) (*PipelineRun, error) {
-	dir, err := os.Lstat(r.Records)
-	if err != nil || !dir.IsDir() || !filepath.IsAbs(r.Records) ||
-		!filepath.IsAbs(r.Kubeconfig) || r.Context == "" || !jobImage.MatchString(r.Image) ||
+	records, err := openRecords(r.Records)
+	if err != nil {
+		return nil, errors.New("expected a private record directory owned by this operator")
+	}
+	defer records.close()
+	if !filepath.IsAbs(r.Kubeconfig) || r.Context == "" || !jobImage.MatchString(r.Image) ||
 		!jobNamespace.MatchString(r.Namespace) || r.Namespace == "default" ||
 		r.Namespace == "argocd" || strings.HasPrefix(r.Namespace, "kube-") {
 		return nil, errors.New("expected dedicated job namespace, pinned image, cluster context and absolute config and record paths")
@@ -151,16 +154,17 @@ func (r Runner) execute(ctx context.Context, archive []byte, control kubeCall) (
 	for _, step := range plan {
 		run.Steps = append(run.Steps, StepResult{Stage: step.stage, Name: step.name, Status: "pending"})
 	}
-	if err := r.save(run); err != nil {
+	if err := records.save(run); err != nil {
 		return nil, err
 	}
 
-	err = r.dispatch(ctx, control, run, plan, bundle)
+	err = dispatch(ctx, control, records, run, plan, bundle)
 	cleanup, stop := context.WithTimeout(context.Background(), time.Minute)
 	defer stop()
-	_, cleanupErr := control(cleanup, nil, "delete", "jobs,secrets", "-l", "memql.io/pipeline-run="+run.ID, "--cascade=foreground", "--wait=true", "--ignore-not-found")
+	cleanupErr := cleanupJobs(cleanup, control, run)
+	run.CleanupPending = cleanupErr != nil
 	if cleanupErr != nil {
-		err = errors.New("pipeline cleanup incomplete")
+		err = cleanupErr
 	}
 	run.Status = "succeeded"
 	if err != nil {
@@ -181,13 +185,14 @@ func (r Runner) execute(ctx context.Context, archive []byte, control kubeCall) (
 		}
 	}
 	run.Finished = time.Now().UTC()
-	if e := r.save(run); e != nil {
-		return nil, e
+	if e := records.save(run); e != nil {
+		run.Status = "failed"
+		return run, errors.Join(err, e)
 	}
 	return run, err
 }
 
-func (r Runner) dispatch(ctx context.Context, control kubeCall, run *PipelineRun, plan []stepPlan, bundle []byte) error {
+func dispatch(ctx context.Context, control kubeCall, records *runRecords, run *PipelineRun, plan []stepPlan, bundle []byte) error {
 	for i, step := range plan {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -199,8 +204,10 @@ func (r Runner) dispatch(ctx context.Context, control kubeCall, run *PipelineRun
 		}
 		result := &run.Steps[i]
 		result.Status = "running"
+		run.CleanupPending = true
 		result.Job = fmt.Sprintf("%s-%02d", run.ID, i)
-		if err := r.save(run); err != nil {
+		if err := records.save(run); err != nil {
+			result.Job = "" // The Job was never submitted.
 			return err
 		}
 		inputs := projectedInputs(result.Job, bundle)
@@ -210,7 +217,7 @@ func (r Runner) dispatch(ctx context.Context, control kubeCall, run *PipelineRun
 			return err
 		}
 		result.UID = uid
-		if err := r.save(run); err != nil {
+		if err := records.save(run); err != nil {
 			return err
 		}
 		if err := uploadSource(ctx, control, run, i, step.command, bundle); err != nil {
@@ -220,25 +227,9 @@ func (r Runner) dispatch(ctx context.Context, control kubeCall, run *PipelineRun
 			return err
 		}
 		result.Status = "succeeded"
-		if err := r.save(run); err != nil {
+		if err := records.save(run); err != nil {
 			return err
 		}
-	}
-	return nil
-}
-
-func (r Runner) save(run *PipelineRun) error {
-	f, err := os.CreateTemp(r.Records, ".run-*")
-	if err != nil {
-		return recordFailed
-	}
-	defer os.Remove(f.Name())
-	err = json.NewEncoder(f).Encode(run)
-	if err == nil {
-		err = f.Sync()
-	}
-	if f.Close() != nil || err != nil || os.Rename(f.Name(), filepath.Join(r.Records, run.ID+".json")) != nil {
-		return recordFailed
 	}
 	return nil
 }

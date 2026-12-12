@@ -4,6 +4,7 @@ package pipelines
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"encoding/json"
 	"os"
@@ -11,12 +12,13 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // TestStandaloneJobs runs the operator command as a separate process.
 // Results must outlive that process and the worker pods it created.
 func TestStandaloneJobs(t *testing.T) {
-	records := t.TempDir()
+	records := privateRecords(t)
 	kube := os.Getenv("KUBECONFIG")
 	cluster := os.Getenv("P3_CONTEXT")
 	namespace := os.Getenv("P3_NAMESPACE")
@@ -25,6 +27,32 @@ func TestStandaloneJobs(t *testing.T) {
 	if !strings.HasPrefix(cluster, "k3d-p3-") || !strings.HasPrefix(namespace, "jobs-") || !filepath.IsAbs(kube) || !filepath.IsAbs(cli) {
 		t.Fatal("use make test-p3 for the local cluster")
 	}
+	t.Run("cleanup cannot delete a different UID", func(t *testing.T) {
+		r := Runner{Kubeconfig: kube, Context: cluster, Namespace: namespace, Image: image, Records: records}
+		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+		defer cancel()
+		id := "run-" + strings.ToLower(rand.Text())
+		run := &PipelineRun{Namespace: namespace, Image: image, ID: id, Steps: []StepResult{{Job: id + "-00"}}}
+		step := &run.Steps[0]
+		job := buildJob(run, stepPlan{limit: time.Minute}, 0, projectedInputs(step.Job, []byte("fixture")))
+		job["spec"].(resource)["suspend"] = true
+		uid, err := createResource(ctx, r.kubectl, job)
+		if err != nil {
+			t.Fatal(err)
+		}
+		step.UID = "different"
+		if err := cleanupJobs(ctx, r.kubectl, run); err == nil {
+			t.Fatal("cleanup accepted wrong job identity")
+		}
+		current, err := r.kubectl(ctx, nil, "get", "job", step.Job, "-o", "jsonpath={.metadata.uid}")
+		if err != nil || string(current) != uid {
+			t.Fatal("cleanup removed the wrong Job")
+		}
+		step.UID = uid
+		if err := cleanupJobs(ctx, r.kubectl, run); err != nil {
+			t.Fatal(err)
+		}
+	})
 	block := strings.Replace(pipelineBlock, "test -s package.txt", `|
             test -s package.txt
             test -s payload
@@ -77,7 +105,7 @@ func TestStandaloneJobs(t *testing.T) {
 				t.Fatal("wrong CLI result")
 			}
 			saved := loadRun(t, Runner{Records: records}, result.ID)
-			if saved.Status != tc.expect || len(saved.Steps) != 2 || saved.Steps[0].UID == "" || saved.Steps[0].Status != tc.expect {
+			if saved.CleanupPending || saved.Status != tc.expect || len(saved.Steps) != 2 || saved.Steps[0].UID == "" || saved.Steps[0].Status != tc.expect {
 				t.Fatalf("bad run %+v", saved)
 			}
 			if tc.expect == "failed" && (saved.Steps[1].Status != "skipped" || saved.Steps[1].UID != "") {

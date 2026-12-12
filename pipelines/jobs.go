@@ -151,6 +151,9 @@ func uploadSource(ctx context.Context, control kubeCall, run *PipelineRun, index
 	owner := resource{"apiVersion": "batch/v1", "kind": "Job", "name": step.Job, "uid": step.UID}
 	part := 0
 	for chunk := range slices.Chunk(bundle, partSize) {
+		if err := requireIsolation(ctx, control); err != nil {
+			return err
+		}
 		meta := metadata(run, inputName(step.Job, part))
 		meta["ownerReferences"] = []resource{owner}
 		data := map[string][]byte{fmt.Sprintf("part-%02d", part): chunk}
@@ -223,6 +226,11 @@ func waitJob(ctx context.Context, control kubeCall, step StepResult, limit time.
 		if err != nil || json.Unmarshal(raw, &job) != nil || job.Metadata.UID != step.UID {
 			return runFailed
 		}
+		// A policy may be withdrawn while the worker runs. Check each poll,
+		// including the one reporting completion, before accepting the result.
+		if err := requireIsolation(wait, control); err != nil {
+			return err
+		}
 		complete := false
 		for _, c := range job.Status.Conditions {
 			if c.Status != "True" {
@@ -242,6 +250,57 @@ func waitJob(ctx context.Context, control kubeCall, step StepResult, limit time.
 		case <-wait.Done():
 			return runFailed
 		case <-time.After(time.Second):
+		}
+	}
+}
+
+// Delete only exact Jobs created by this run. The API enforces the original
+// UID in the DELETE, even if the name was reused between polling and cleanup.
+// Expiring Jobs own their source Secrets. Labels only verify disappearance.
+func cleanupJobs(ctx context.Context, control kubeCall, run *PipelineRun) error {
+	incomplete := errors.New("pipeline cleanup incomplete")
+	pending := false
+	for _, step := range run.Steps {
+		if step.Job == "" {
+			continue
+		}
+		if step.UID == "" {
+			// The server may have accepted a timed-out create. No source
+			// was uploaded. The Job deadline and TTL still apply.
+			pending = true
+			continue
+		}
+		options, err := json.Marshal(resource{
+			"apiVersion": "v1", "kind": "DeleteOptions", "propagationPolicy": "Foreground",
+			"preconditions": resource{"uid": step.UID},
+		})
+		if err != nil {
+			return incomplete
+		}
+		path := "/apis/batch/v1/namespaces/" + run.Namespace + "/jobs/" + step.Job
+		if _, err = control(ctx, options, "delete", "--raw="+path, "-f", "-"); err != nil {
+			// The TTL of an earlier step may already have elapsed.
+			left, readErr := control(ctx, nil, "get", "jobs", step.Job, "--ignore-not-found", "-o", "name")
+			if readErr != nil || len(bytes.TrimSpace(left)) != 0 {
+				pending = true
+			}
+		}
+	}
+	if pending {
+		return incomplete
+	}
+	for {
+		left, err := control(ctx, nil, "get", "jobs,secrets", "-l", "memql.io/pipeline-run="+run.ID, "-o", "name")
+		if err != nil {
+			return incomplete
+		}
+		if len(bytes.TrimSpace(left)) == 0 {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return incomplete
+		case <-time.After(250 * time.Millisecond):
 		}
 	}
 }

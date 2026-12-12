@@ -36,8 +36,17 @@ func runnerArchive(t *testing.T, block string) []byte {
 	})
 }
 
+func privateRecords(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp(t.TempDir(), "records-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
 func testRunner(t *testing.T) Runner {
-	return Runner{Namespace: "isolated-jobs", Image: runnerImage, Records: t.TempDir(), Kubeconfig: "/private/config", Context: "local"}
+	return Runner{Namespace: "isolated-jobs", Image: runnerImage, Records: privateRecords(t), Kubeconfig: "/private/config", Context: "local"}
 }
 
 func loadRun(t *testing.T, runner Runner, id string) PipelineRun {
@@ -83,6 +92,10 @@ func TestRunDurableBeforeDispatch(t *testing.T) {
 			defer cancel()
 			client := func(ctx context.Context, input []byte, args ...string) ([]byte, error) {
 				switch args[0] + " " + args[1] {
+				case "get jobs,secrets":
+					return nil, nil
+				case "get jobs":
+					return []byte("job/original"), nil
 				case "get networkpolicies":
 					return []byte(denyPolicy), nil
 				case "create -f":
@@ -245,6 +258,8 @@ func TestRunnerJobIsolation(t *testing.T) {
 	checked := 0
 	_, err := r.execute(t.Context(), runnerArchive(t, pipelineBlock), func(_ context.Context, raw []byte, args ...string) ([]byte, error) {
 		switch args[0] + " " + args[1] {
+		case "get jobs,secrets":
+			return nil, nil
 		case "get networkpolicies":
 			return []byte(denyPolicy), nil
 		case "get job":
@@ -363,10 +378,13 @@ func TestRunnerRefusesUnverifiedOutcome(t *testing.T) {
 func TestRunnerStopsWhenIsolationChanges(t *testing.T) {
 	r := testRunner(t)
 	var jobs int
+	// Keep isolation for the entire first step, then withdraw it between steps.
+	completed, verified := false, false
 	run, err := r.execute(t.Context(), runnerArchive(t, pipelineBlock), func(_ context.Context, data []byte, args ...string) ([]byte, error) {
 		switch args[0] + " " + args[1] {
 		case "get networkpolicies":
-			if jobs == 0 {
+			if !completed || !verified {
+				verified = completed
 				return []byte(denyPolicy), nil
 			}
 			return []byte(`{"items":[]}`), nil
@@ -376,6 +394,7 @@ func TestRunnerStopsWhenIsolationChanges(t *testing.T) {
 			}
 			return []byte("job-id"), nil
 		case "get job":
+			completed = true
 			return []byte(`{"metadata":{"uid":"job-id"},"status":{"conditions":[{"status":"True","type":"Complete"}]}}`), nil
 		default:
 			return nil, nil
@@ -461,7 +480,7 @@ func TestRunnerRequiresQualifiedSourceForEachAttempt(t *testing.T) {
 func TestRunnerJobNotRetriedOnUncertainCreation(t *testing.T) {
 	r := testRunner(t)
 	calls := 0
-	cleanup := false
+	deleted := false
 	run, err := r.execute(t.Context(), runnerArchive(t, pipelineBlock), func(_ context.Context, input []byte, args ...string) ([]byte, error) {
 		switch args[0] {
 		case "get":
@@ -470,18 +489,18 @@ func TestRunnerJobNotRetriedOnUncertainCreation(t *testing.T) {
 			calls++
 			return nil, errors.New("uncertain private-issue")
 		case "delete":
-			cleanup = true
+			deleted = true
 			return nil, nil
 		default:
 			t.Fatalf("unexpected %s", args[0])
 			return nil, nil
 		}
 	})
-	if calls != 1 || !cleanup || err == nil || strings.Contains(err.Error(), "private-issue") {
-		t.Fatalf("uncertain submission %d %v %v", calls, cleanup, err)
+	if calls != 1 || deleted || err == nil || strings.Contains(err.Error(), "private-issue") {
+		t.Fatalf("uncertain submission %d %v %v", calls, deleted, err)
 	}
 	got := loadRun(t, r, run.ID)
-	if got.Status != "failed" || got.Steps[0].UID != "" || got.Steps[0].Status != "failed" || got.Steps[1].Status != "skipped" {
+	if !got.CleanupPending || got.Status != "failed" || got.Steps[0].UID != "" || got.Steps[0].Status != "failed" || got.Steps[1].Status != "skipped" {
 		t.Fatal("uncertain creation reported success")
 	}
 }
