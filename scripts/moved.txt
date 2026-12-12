@@ -116,3 +116,11 @@ dsl/platform/mutations.memql mutation createSitePreviewGrant
 dsl/platform/mutations.memql mutation touchSitePreviewGrant
 dsl/platform/mutations.memql mutation revokeSitePreviewGrant
 dsl/platform/queries.memql query siteSandboxSessionByDigest
+
+# deployables: the rows that open the app, which the engine asks for in a
+# site's account before it answers for a part of the app there
+dsl/rbac/seeds.memql seed cap-owner-read-app-deployables
+dsl/rbac/seeds.memql seed cap-developer-read-app-deployables
+dsl/rbac/seeds.memql seed cap-admin-read-app-deployables
+dsl/rbac/seeds.memql seed cap-user-read-app-deployables
+dsl/rbac/seeds.memql seed cap-viewer-read-app-deployables

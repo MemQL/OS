@@ -2,6 +2,9 @@
 
 GO ?= go
 
+# The engine is a module at the version go.mod pins, never a workspace beside it.
+export GOWORK := off
+
 # Today's engine, and the commit its linter is built from. The apps' DSL is
 # checked against it until the new engine can load the apps. Moving the commit
 # is a change of its own.
@@ -14,7 +17,7 @@ ENGINE_COMMIT := 2bbe71105fcd472ffeffde741a2c1da4d0428eb7
 MOVED  := scripts/moved.txt
 LINTER := .cache/memqllint-$(ENGINE_COMMIT)-$(shell git hash-object $(MOVED) | cut -c1-12)
 
-.PHONY: test test-client test-web lint
+.PHONY: test test-client test-web test-live lint nodes
 
 ## Run the native Go suite, after the linter.
 test: lint test-client
@@ -27,6 +30,15 @@ test-client:
 ## Run the WebAssembly lifecycle tests in headless Chromium.
 test-web:
 	BROWSER="$(BROWSER)" $(GO) test -count=1 -v ./interface/web/testdata/browser
+
+## Build the sign-in node and the API node into bin/: the engine and the apps here.
+nodes:
+	$(GO) build -tags identity -o bin/os-identity ./node
+	$(GO) build -tags bff -o bin/os-bff ./node
+
+## Run the site settings cases through the SDK against the nodes built here, on a fresh database.
+test-live: nodes
+	@GO="$(GO)" bash scripts/live.sh
 
 ## Lint the apps' DSL with today's linter, at ENGINE_COMMIT.
 lint: $(LINTER)

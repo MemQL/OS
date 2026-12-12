@@ -1,4 +1,17 @@
-// The capability rows that guard this app's actions, for the owner and developer roles.
+// The capability rows of this app: the ones that open it, for every role, and
+// the ones that guard its actions, for the owner and developer roles.
+
+// ---- app:deployables -- open the app ----
+@description("owner: open the deployables app.")
+seed capability cap-owner-read-app-deployables { roleSlug: "owner"  verb: "read"  resourceType: "app:deployables"  predefined: true }
+@description("developer: open the deployables app.")
+seed capability cap-developer-read-app-deployables { roleSlug: "developer"  verb: "read"  resourceType: "app:deployables"  predefined: true }
+@description("admin: open the deployables app.")
+seed capability cap-admin-read-app-deployables { roleSlug: "admin"  verb: "read"  resourceType: "app:deployables"  predefined: true }
+@description("user: open the deployables app.")
+seed capability cap-user-read-app-deployables { roleSlug: "user"  verb: "read"  resourceType: "app:deployables"  predefined: true }
+@description("viewer: open the deployables app.")
+seed capability cap-viewer-read-app-deployables { roleSlug: "viewer"  verb: "read"  resourceType: "app:deployables"  predefined: true }
 
 // ---- app:deployables/deploy -- analyze and confirm a run ----
 @description("owner: analyze and confirm a package's deployment run.")

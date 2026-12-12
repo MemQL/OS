@@ -1,0 +1,11 @@
+// The node program of an instance: the engine and the Go sides of its apps.
+package main
+
+import (
+	"github.com/MemQL/Engine/app"
+
+	_ "github.com/MemQL/OS/deployables"
+	_ "github.com/MemQL/OS/pipelines"
+)
+
+func main() { app.Main() }
