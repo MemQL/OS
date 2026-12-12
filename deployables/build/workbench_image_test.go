@@ -37,6 +37,7 @@ func TestPublishedWorkbenchBuildsSource(t *testing.T) {
 . /etc/os-release
 test "$ID:$VERSION_ID" = debian:12
 test "$(id -u)" = 10001
+test -x /node || { echo "workbench user cannot execute /node" >&2; exit 1; }
 test -z "${MEMQL_DATABASE_DSN:-}"
 test ! -S /var/run/docker.sock
 docker --version >/dev/null

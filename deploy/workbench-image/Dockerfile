@@ -3,7 +3,7 @@ FROM docker:29-cli@sha256:eade43d42d61395f3378ab33afb671f8f31cdc1429a52534191134
 # Bookworm's full Node image includes Git and the shell used by build plans.
 FROM node:22-bookworm@sha256:a9d1a8d55c021ed343f07bf360b214da01a663c00e1ea1ab925e64b296611a31
 COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
-COPY node /node
+COPY --chmod=0555 node /node
 ARG NODE_TYPE
 ENV MEMQL_NODE_TYPE=${NODE_TYPE}
 USER 10001:10001
