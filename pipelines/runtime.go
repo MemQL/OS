@@ -39,6 +39,7 @@ type Sources struct {
 	writer      *app.StorageWriter
 	callbacksMu sync.RWMutex
 	publish     PublishFunc
+	resolved    ResolutionCheck
 	reconcile   func(context.Context, string) error
 }
 
@@ -76,6 +77,14 @@ func (s *Sources) SetPublisher(fn PublishFunc) {
 	s.callbacksMu.Lock()
 	defer s.callbacksMu.Unlock()
 	s.publish = fn
+}
+
+// SetResolutionCheck lets the publisher verify a previously incomplete
+// placement. A missing check leaves every refusal pending.
+func (s *Sources) SetResolutionCheck(check ResolutionCheck) {
+	s.callbacksMu.Lock()
+	defer s.callbacksMu.Unlock()
+	s.resolved = check
 }
 
 // SetReconciler updates the source's deployed version after a successful run has closed.

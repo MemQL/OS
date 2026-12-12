@@ -12,6 +12,7 @@ import (
 
 	"github.com/MemQL/Engine/app"
 	"github.com/MemQL/Engine/component/config"
+	"github.com/MemQL/OS/deployables/sites"
 )
 
 const (
@@ -19,7 +20,7 @@ const (
 	storefrontKind = "shopify_storefront"
 )
 
-// Runtime resolves the store row for a published site. Only a config request
+// Runtime resolves the store row for a public or sandbox site. Only a config request
 // for a bound storefront needs to open a secret.
 type Runtime struct {
 	get     func(context.Context, string, string) (app.Row, bool, error)
@@ -75,6 +76,12 @@ func storeDomain(raw string) string {
 	return ""
 }
 
+// StoreInAccount is checked on binding and again on read. A store can move
+// after it was bound, and the serving reader can see the whole instance.
+func StoreInAccount(site, store map[string]any) bool {
+	return store["deleted"] != true && sameAccount(field(site, "accountId"), field(store, "accountId"))
+}
+
 // Serve adds the bound store to the page's security policy. It handles the
 // runtime document itself and returns false for paths served by the bundle.
 func (rt *Runtime) Serve(w http.ResponseWriter, r *http.Request, site app.Row) bool {
@@ -89,7 +96,7 @@ func (rt *Runtime) Serve(w http.ResponseWriter, r *http.Request, site app.Row) b
 		if validStoreID(bare) {
 			id := storeConcept + ":" + bare
 			row, ok, err := rt.get(ctx, storeConcept, id)
-			if err == nil && ok && bareID(row.ID) == bare {
+			if err == nil && ok && bareID(row.ID) == bare && StoreInAccount(fields, row.Fields) {
 				store = row
 				domain = storeDomain(field(row.Fields, "domain"))
 			}
@@ -127,7 +134,7 @@ func (rt *Runtime) Serve(w http.ResponseWriter, r *http.Request, site app.Row) b
 		if binding != "" {
 			conn.ConnectionState = "unavailable"
 		}
-		if bare != "" {
+		if bare != "" && (store.ID != "" || !strings.HasPrefix(field(fields, "hostname"), sites.SandboxPrefix)) {
 			copySettings(doc.Settings, object(object(fields, "storeSettings"), bare))
 		}
 		if version := field(store.Fields, "apiVersion"); version != "" && strings.TrimSpace(doc.Settings["storefrontApiVersion"]) == "" {

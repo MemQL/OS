@@ -24,6 +24,10 @@ import (
 
 const usage = `os-deploy COMMAND [OPTIONS]
 
+  list
+  sandbox    --site ID
+  sandbox-store --site ID --domain SHOP.myshopify.com [--api-version VERSION]
+  track      --package ID --auto on|off
   credential --label LABEL
   register   --package ID --account ID --repo URL [--ref REF] [--credential ID]
   analyze    --package ID
@@ -34,8 +38,9 @@ const usage = `os-deploy COMMAND [OPTIONS]
 
 Set MEMQL_ENDPOINT to the API gRPC endpoint and MEMQL_ACCESS_TOKEN to a signed-in
 operator's token. Use TLS outside loopback. MEMQL_CA_FILE can name a private CA.
-Use MEMQL_REPO_TOKEN for credential and MEMQL_STOREFRONT_TOKEN for store.
-The store operation requires a signed-in instance owner.
+Use MEMQL_REPO_TOKEN for credential and MEMQL_STOREFRONT_TOKEN for store and sandbox-store.
+Both store operations require a signed-in instance owner. Sandbox-store only
+uses the staged testing binding. Sandbox returns the gated address.
 
 Each command prints one JSON result. Review the exact revision and deployables
 from analyze before confirming its deploymentId. Confirm stages the candidate.
@@ -48,7 +53,8 @@ var commands = map[string]specification{
 	"credential": {"label", ""}, "register": {"package account repo", "ref credential"},
 	"analyze": {"package", ""}, "confirm": {"package run", "deployable hostname"},
 	"publish": {"package run deployable", ""}, "status": {"package", "run deployable"},
-	"store": {"site domain", "api-version"},
+	"store": {"site domain", "api-version"}, "sandbox-store": {"site domain", "api-version"},
+	"sandbox": {"site", ""}, "track": {"package auto", ""}, "list": {"", ""},
 }
 
 type command struct {
@@ -89,6 +95,9 @@ func parseCommand(args []string) (command, error) {
 		if c.values[k] == "" {
 			return command{}, invalid
 		}
+	}
+	if c.name == "track" && c.values["auto"] != "on" && c.values["auto"] != "off" {
+		return command{}, invalid
 	}
 	if c.name == "confirm" && (c.values["deployable"] == "") != (c.values["hostname"] == "") || c.name == "status" && c.values["deployable"] != "" && c.values["run"] == "" {
 		return command{}, invalid
@@ -143,6 +152,14 @@ func publicCallError(err error) error {
 func (c command) perform(ctx context.Context, call deploycmd.Call, secret string) (map[string]any, error) {
 	v := c.values
 	switch c.name {
+	case "list":
+		return deploycmd.List(ctx, call)
+	case "sandbox":
+		return deploycmd.Sandbox(ctx, call, v["site"])
+	case "track":
+		return deploycmd.Track(ctx, call, v["package"], v["auto"] == "on")
+	case "sandbox-store":
+		return deploycmd.SandboxStore(ctx, call, v["site"], v["domain"], v["api-version"], secret)
 	case "credential":
 		return deploycmd.Credential(ctx, call, v["label"], secret)
 	case "register":
@@ -195,9 +212,9 @@ func run(ctx context.Context, args []string, stdout io.Writer) error {
 		cfg.RootCAs = pool
 	}
 	var secret string
-	if c.name == "credential" || c.name == "store" {
+	if c.name == "credential" || c.name == "store" || c.name == "sandbox-store" {
 		key := "MEMQL_REPO_TOKEN"
-		if c.name == "store" {
+		if c.name == "store" || c.name == "sandbox-store" {
 			key = "MEMQL_STOREFRONT_TOKEN"
 		}
 		secret = os.Getenv(key)

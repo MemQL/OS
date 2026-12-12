@@ -2,9 +2,29 @@ package deployables
 
 import (
 	"errors"
-	"github.com/MemQL/Engine/component/memql"
 	"testing"
+
+	"github.com/MemQL/Engine/component/memql"
 )
+
+func TestSiteAccountChangeRechecksEachStoreBinding(t *testing.T) {
+	for _, key := range []string{"binding", "previewBinding"} {
+		t.Run(key, func(t *testing.T) {
+			binding := map[string]any{"storeId": "demo"}
+			old := map[string]any{"accountId": "v1:accounts:account:one", key: binding}
+			next := map[string]any{"accountId": "v1:accounts:account:two", key: binding}
+			err := checkBindingFields(old, next, func(id string) (bool, error) {
+				if id != "demo" {
+					t.Fatalf("wrong store read %q", id)
+				}
+				return false, nil
+			})
+			if !errors.Is(err, memql.ErrCapabilityNotHeld) {
+				t.Fatalf("site kept another account's store on move: %v", err)
+			}
+		})
+	}
+}
 
 func TestOnlyReadableStoresMayBecomeSiteBindings(t *testing.T) {
 	for _, f := range []string{"binding", "previewBinding"} {
@@ -51,19 +71,29 @@ func TestOnlyReadableStoresMayBecomeSiteBindings(t *testing.T) {
 }
 
 func TestFirstBindingRejectsAnOccupiedSiteAtTheWrite(t *testing.T) {
-	row := func(id string) map[string]any {
-		return map[string]any{"kind": "shopify_storefront", "binding": map[string]any{"storeId": id}}
-	}
-	if err := checkFirstStoreBinding(row("v1:deployables:store:changed"), row("demo")); !errors.Is(err, memql.ErrInvalidArgument) {
-		t.Fatal("setup overwrote an existing site binding")
-	}
-	if err := checkFirstStoreBinding(row("v1:deployables:store:demo"), row("demo")); err != nil {
-		t.Fatal(err)
-	}
-	if err := checkFirstStoreBinding(row(""), row("demo")); err != nil {
-		t.Fatal(err)
-	}
-	if err := checkFirstStoreBinding(row("demo"), row("")); err == nil {
-		t.Fatal("setup detached an existing binding")
+	for _, tc := range []struct{ mutation, key string }{
+		{"bindSiteStoreIfUnbound", "binding"},
+		{"bindSitePreviewStoreIfUnbound", "previewBinding"},
+	} {
+		t.Run(tc.mutation, func(t *testing.T) {
+			row := func(id string) map[string]any {
+				return map[string]any{"kind": "shopify_storefront", tc.key: map[string]any{"storeId": id}}
+			}
+			check := func(before, after string) error {
+				return checkFirstStoreBinding(tc.mutation, row(before), row(after))
+			}
+			if err := check("v1:deployables:store:changed", "demo"); !errors.Is(err, memql.ErrInvalidArgument) {
+				t.Fatal("setup overwrote an existing site binding")
+			}
+			if err := check("v1:deployables:store:demo", "demo"); err != nil {
+				t.Fatal(err)
+			}
+			if err := check("", "demo"); err != nil {
+				t.Fatal(err)
+			}
+			if err := check("demo", ""); err == nil {
+				t.Fatal("setup detached an existing binding")
+			}
+		})
 	}
 }

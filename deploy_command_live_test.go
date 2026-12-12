@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -15,21 +16,24 @@ import (
 	"testing"
 	"time"
 
+	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/database/dbtest"
+	"github.com/MemQL/Engine/component/memql"
 )
 
 type storefrontProbeFixture struct {
-	next          http.RoundTripper
-	domain, token string
+	next   http.RoundTripper
+	tokens map[string]string
 }
 
 func (f storefrontProbeFixture) RoundTrip(r *http.Request) (*http.Response, error) {
-	if !strings.HasSuffix(r.URL.Hostname(), ".myshopify.com") {
+	domain := r.URL.Hostname()
+	if !strings.HasSuffix(domain, ".myshopify.com") {
 		return f.next.RoundTrip(r)
 	}
 	code := http.StatusForbidden
 	body := "{}"
-	if r.URL.Host == f.domain && r.Method == http.MethodPost && r.URL.Path == "/api/2026-07/graphql.json" && r.Header.Get("X-Shopify-Storefront-Access-Token") == f.token {
+	if token, ok := f.tokens[domain]; ok && r.URL.Host == domain && r.Method == http.MethodPost && r.URL.Path == "/api/2026-07/graphql.json" && r.Header.Get("X-Shopify-Storefront-Access-Token") == token {
 		code = http.StatusOK
 		body = `{"data":{"shop":{"name":"fixture"}}}`
 	}
@@ -51,8 +55,14 @@ func TestDeployCommandLive(t *testing.T) {
 	repo := sourceFixture(t)
 	const domain = "command-store.myshopify.com"
 	const storefrontToken = "fixture-storefront-public-access"
-	http.DefaultTransport = storefrontProbeFixture{next: repo, domain: domain, token: storefrontToken}
-	const manifest = "formatVersion: 1\nname: sample\ndeployables:\n  - name: web\n    path: web\n    kind: static\n    deployment: {slug: command-web}\n    build: {command: sh build.sh, output: dist}\n  - name: shop\n    path: shop\n    kind: shopify_storefront\n    deployment: {slug: command-shop}\n    binding: {store: command-store.myshopify.com}\n"
+	const sandboxDomain = "command-sandbox.myshopify.com"
+	const sandboxToken = "fixture-sandbox-public-access"
+	http.DefaultTransport = storefrontProbeFixture{next: repo, tokens: map[string]string{
+		domain:                        storefrontToken,
+		sandboxDomain:                 sandboxToken,
+		"initial-store.myshopify.com": sandboxToken,
+	}}
+	const manifest = "formatVersion: 1\nname: sample\ndeployables:\n  - name: web\n    path: web\n    kind: static\n    deployment: {slug: command-web}\n    build: {command: sh build.sh, output: dist}\n  - name: shop\n    path: shop\n    kind: shopify_storefront\n    deployment: {slug: command-shop}\n    binding: {store: command-store.myshopify.com}\n    testing: {binding: {store: command-sandbox.myshopify.com}}\n"
 	advance := func(letter string) {
 		t.Helper()
 		repo.advance(t, strings.Repeat(letter, 40), map[string]string{
@@ -64,13 +74,16 @@ func TestDeployCommandLive(t *testing.T) {
 	advance("a")
 	_, identity, _ := startSourceTestNode(t, ctx, "identity")
 	t.Setenv("MEMQL_IDENTITY_VERIFIER_BASE_URL", "http://"+identity)
-	_, workbench, _ := startSourceTestNode(t, ctx, "workbench")
+	worker, workbench, _ := startSourceTestNode(t, ctx, "workbench")
 	t.Setenv("MEMQL_DEPLOYABLES_BUILD_URL", "http://"+workbench)
 	_, _, api := startSourceTestNode(t, ctx, "bff")
 	_, public, _ := startSourceTestNode(t, ctx, "sites")
 	owner := claimOwner(t, ctx, identity)
 	owner.connect(t, ctx, api)
 	admin := enrol(t, ctx, identity, owner, "admin")
+	admin.connect(t, ctx, api)
+	dev := enrol(t, ctx, identity, owner, "developer")
+	dev.connect(t, ctx, api)
 	type invocation struct {
 		stdout, stderr string
 		err            error
@@ -81,6 +94,8 @@ func TestDeployCommandLive(t *testing.T) {
 		switch args[0] {
 		case "credential":
 			cmd.Env = append(cmd.Env, "MEMQL_REPO_TOKEN="+repo.token)
+		case "sandbox-store":
+			cmd.Env = append(cmd.Env, "MEMQL_STOREFRONT_TOKEN="+sandboxToken)
 		case "store":
 			cmd.Env = append(cmd.Env, "MEMQL_STOREFRONT_TOKEN="+storefrontToken)
 		}
@@ -91,7 +106,7 @@ func TestDeployCommandLive(t *testing.T) {
 	}
 	checkOutput := func(result invocation) {
 		t.Helper()
-		for _, s := range []string{owner.token, admin.token, repo.token, storefrontToken} {
+		for _, s := range []string{owner.token, admin.token, dev.token, repo.token, storefrontToken, sandboxToken} {
 			if strings.Contains(result.stdout, s) || strings.Contains(result.stderr, s) {
 				t.Fatal("the command exposed a credential in its output")
 			}
@@ -144,6 +159,9 @@ func TestDeployCommandLive(t *testing.T) {
 		return b
 	}
 
+	if entries, ok := ok("list")["packages"].([]any); !ok || len(entries) != 0 {
+		t.Fatal("new instance was not empty")
+	}
 	_, refusal := run(admin, false, "credential", "--label", "command")
 	if !regexp.MustCompile(`ERR-[a-f0-9]{32}`).MatchString(refusal) || strings.Contains(refusal, "capability_not_held") {
 		t.Fatal("operator refusal must preserve the public reference and keep diagnostics private")
@@ -217,6 +235,48 @@ func TestDeployCommandLive(t *testing.T) {
 	ok("confirm", "--package", pkg, "--run", a)
 	ok("confirm", "--package", pkg, "--run", a)
 	get(host, "/", 404)
+	draft := ok("status", "--package", pkg, "--run", a, "--deployable", "shop")
+	draftID, draftHost := field(draft, "siteId"), field(draft, "hostname")
+	get(draftHost, "/", 404)
+	setup := []string{"sandbox-store", "--site", draftID, "--domain", sandboxDomain, "--api-version", "2026-07"}
+	run(owner, false, "sandbox-store", "--site", draftID, "--domain", domain)
+	run(admin, false, setup...)
+	run(dev, false, setup...)
+	ok(setup...)
+	ok(setup...)
+	if ok("sandbox", "--site", draftID)["url"] != "https://test--"+draftHost+"/" {
+		t.Fatal("unexpected preview URL")
+	}
+	run(admin, false, "sandbox", "--site", draftID)
+	checkSandbox(t, ctx, public, draftHost, admin, false)
+	var previous func(string, int) []byte
+	for _, person := range []*livePerson{dev, owner} {
+		previous = checkSandbox(t, ctx, public, draftHost, person, true)
+		if string(previous("/", 200)) != "storefront fixture" {
+			t.Fatal("candidate did not load")
+		}
+		var cfg struct {
+			Storefront struct{ ConnectionState, StoreDomain, StorefrontToken string }
+		}
+		if json.Unmarshal(previous("/runtime-config.json", 200), &cfg) != nil || cfg.Storefront.ConnectionState != "connected" || cfg.Storefront.StoreDomain != sandboxDomain || cfg.Storefront.StorefrontToken != sandboxToken {
+			t.Fatal("sandbox did not resolve its own testing store")
+		}
+		if person == dev {
+			if dev.refresh == "" {
+				t.Fatal("developer has no session to end")
+			}
+			status, _ := post(t, identity, dev.passkey.origin, "/auth/logout", "", map[string]string{"refresh_token": dev.refresh})
+			if status != http.StatusNoContent {
+				t.Fatalf("logout failed with HTTP %d", status)
+			}
+			previous("/", 401)
+			previous("/runtime-config.json", 401)
+			checkSandboxRoleLoss(t, ctx, owner, dev, identity, api, public, draftHost)
+		}
+	}
+	get(draftHost, "/", 404)
+	ok("track", "--package", pkg, "--auto", "on")
+	ok("track", "--package", pkg, "--auto", "off")
 	// Both processes request the same confirmed version. A caller observing
 	// a race may retry; no retry may publish a different candidate.
 	startPublish := make(chan struct{})
@@ -246,6 +306,10 @@ func TestDeployCommandLive(t *testing.T) {
 	}
 
 	shop := publish(a, "shop")
+	// Promotion removes the candidate. The old browser grant can no longer
+	// authorize the page or settings, so both must receive a fresh challenge.
+	previous("/", http.StatusUnauthorized)
+	previous("/runtime-config.json", http.StatusUnauthorized)
 	shopID, shopHost := field(shop, "siteId"), field(shop, "hostname")
 	readStore := func(state string) {
 		t.Helper()
@@ -283,4 +347,79 @@ func TestDeployCommandLive(t *testing.T) {
 	if status["siteId"] != siteID || status["hostname"] != host || status["siteStatus"] != "live" || status["runStatus"] != "succeeded" || string(get(host, "/", 200)) != "b" {
 		t.Fatal("status and public page disagree after promotion and refused stale retry")
 	}
+
+	t.Run("the first sandbox can track source changes without going live", func(t *testing.T) {
+		const key = "tracked-private"
+		const initial = "initial-store.myshopify.com"
+		stage := func(letter string) {
+			repo.advance(t, strings.Repeat(letter, 40), map[string]string{
+				"memql-package.yaml":  "formatVersion: 1\nname: tracked\ndeployables:\n  - name: web\n    kind: shopify_storefront\n    path: web\n    deployment: {slug: initial-store}\n    binding: {store: initial-store.myshopify.com}\n    testing: {binding: {store: initial-store.myshopify.com}}\n",
+				"web/dist/index.html": letter,
+			})
+		}
+		poll := func() {
+			t.Helper()
+			actor, err := memql.ContextAsInstance(ctx, "system:pipelines:poll")
+			if err != nil {
+				t.Fatal(err)
+			}
+			res, err := worker.Engine().Execute(auth.ContextWithInternalOrigin(actor), "builtin packagePollUpstream()")
+			if err != nil {
+				t.Fatal(err)
+			}
+			rows := memql.MaterializeRows(res.OutputPayload())
+			if len(rows) != 1 || rows[0]["failed"] == nil || fmt.Sprint(rows[0]["failed"]) != "0" {
+				t.Fatal("source polling failed")
+			}
+		}
+		stage("c")
+		ok("register", "--package", key, "--account", "self", "--repo", repo.repoURL, "--ref", "main", "--credential", credential)
+		reviewed := field(ok("analyze", "--package", key), "deploymentId")
+		ok("confirm", "--package", key, "--run", reviewed)
+		snapshot := func() map[string]any { return ok("status", "--package", key, "--run", reviewed, "--deployable", "web") }
+		d := snapshot()
+		privateHost, privateID := field(d, "hostname"), field(d, "siteId")
+		get(privateHost, "/", 404)
+		ok("sandbox-store", "--site", privateID, "--domain", initial, "--api-version", "2026-07")
+		ok("track", "--package", key, "--auto", "on")
+		before := checkSandbox(t, ctx, public, privateHost, owner, true)
+		if string(before("/", 200)) != "c" {
+			t.Fatal("missing initial draft")
+		}
+		poll()
+		history := func() []map[string]any {
+			return owner.mustRows(t, ctx, "packageDeployments", call(t, "query packageDeployments", map[string]any{"packageId": "v1:deployables:package:" + key}))
+		}
+		if runs := history(); len(runs) != 1 {
+			t.Fatalf("unchanged revision produced %d total runs", len(runs))
+		}
+		if snapshot()["candidateRef"] != d["candidateRef"] {
+			t.Fatal("unchanged private source was unnecessarily staged again")
+		}
+		stage("d")
+		poll()
+		if runs := history(); len(runs) != 2 || runs[0]["status"] != "succeeded" || runs[0]["automatic"] != true || runs[0]["sourceVersion"] != strings.Repeat("d", 40) {
+			t.Fatal("API did not observe the workbench deployment")
+		}
+		if ok("status", "--package", key)["latestKnownVersion"] != strings.Repeat("d", 40) {
+			t.Fatal("stale package revision on the API node")
+		}
+		current := snapshot()
+		if current["siteStatus"] != "draft" || current["candidateRef"] == d["candidateRef"] {
+			t.Fatal("first source-only change did not stage on the private draft")
+		}
+		before("/", 401)
+		after := checkSandbox(t, ctx, public, privateHost, owner, true)
+		if string(after("/", 200)) != "d" {
+			t.Fatal("wrong new revision")
+		}
+		if !bytes.Contains(after("/runtime-config.json", 200), []byte(sandboxToken)) {
+			t.Fatal("lost sandbox binding")
+		}
+		get(privateHost, "/", 404)
+		poll()
+		if len(history()) != 2 || snapshot()["candidateRef"] != current["candidateRef"] {
+			t.Fatal("unchanged upstream created another candidate")
+		}
+	})
 }

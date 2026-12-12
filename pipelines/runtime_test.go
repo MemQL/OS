@@ -37,10 +37,10 @@ func TestDirectCredentialRegistrationRefused(t *testing.T) {
 func TestLatestApprovalCannotFallBackPastMissingReport(t *testing.T) {
 	old := map[string]any{"status": "succeeded", "report": map[string]any{"ok": true, "name": "old"}}
 	newer := map[string]any{"status": "succeeded"}
-	if got := latestApproval([]map[string]any{newer, old}); got != nil {
+	if got := latestApproval([]map[string]any{newer, old}, nil); got != nil {
 		t.Fatal("trusted an older approval")
 	}
-	if got := latestApproval([]map[string]any{{"status": "failed"}, old}); got == nil || got.Name != "old" {
+	if got := latestApproval([]map[string]any{{"status": "failed"}, old}, nil); got == nil || got.Name != "old" {
 		t.Fatal("lost most recent completed approval")
 	}
 }
@@ -64,7 +64,7 @@ func TestWorkbenchHasTheLeasedRepositorySchedule(t *testing.T) {
 
 func TestPartialDeploymentIsNotAnApprovalToPublishEveryTarget(t *testing.T) {
 	row := map[string]any{"status": "succeeded", "report": map[string]any{"ok": true, "deployables": []any{map[string]any{"name": "first"}, map[string]any{"name": "second"}}}, "deployables": []any{map[string]any{"name": "first"}, map[string]any{"name": "second", "refusal": map[string]any{"code": "skipped"}}}}
-	if latestApproval([]map[string]any{row}) != nil {
+	if latestApproval([]map[string]any{row}, nil) != nil {
 		t.Fatal("a skipped target inherited permission to publish")
 	}
 }

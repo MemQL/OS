@@ -38,6 +38,7 @@ func TestGeneratedSiteHostname(t *testing.T) {
 		valid bool
 	}{
 		{"sample.example.test", true}, {"test--sample.example.test", false}, {"api.example.test", false},
+		{"grpc.example.test", false}, {"grpc-client.example.test", true},
 		{"deep.sample.example.test", false}, {"example.test", false}, {"sample.other.test", false},
 	} {
 		if err := validateGeneratedHost(tc.host, "example.test"); (err == nil) != tc.valid {

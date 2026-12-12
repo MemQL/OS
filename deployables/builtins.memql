@@ -93,3 +93,25 @@ builtin packagePublishSiteVersion {
   candidateRef  string!
   action        enum("promote","activate")!
 }
+
+/// Register only the store named for testing by the staged storefront.
+@sdk
+@executor("integration.shopify.sandboxStoreEnsure")
+@requiresCapability("execute", "app:deployables/store")
+builtin shopifySandboxStoreEnsure {
+  siteId       string!
+  candidateRef string!
+  domain       string!
+  apiVersion   string
+}
+
+/// Check and seal a credential before binding the staged sandbox, without publishing it.
+@sdk
+@executor("integration.shopify.sandboxTokenSet")
+@requiresCapability("execute", "app:deployables/store")
+builtin shopifySandboxTokenSet {
+  siteId         string!
+  candidateRef   string!
+  expectedDomain string!
+  token          string! @secret
+}

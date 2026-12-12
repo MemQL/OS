@@ -23,6 +23,39 @@ type Handler struct {
 		ReadWithLimit(context.Context, string, int64) ([]byte, error)
 	}
 	Runtime func(http.ResponseWriter, *http.Request, app.Row) bool
+	// AuthorizeSandbox checks every request and writes the response on refusal
+	// or ticket exchange. Without a gate no sandbox is served.
+	AuthorizeSandbox func(http.ResponseWriter, *http.Request, app.Row) bool
+}
+
+const (
+	SystemPath       = "/_memql"
+	SandboxEnterPath = SystemPath + "/sandbox/enter"
+	SandboxPrefix    = "test--"
+)
+
+// SandboxHost returns the reserved sibling of a canonical site hostname.
+func SandboxHost(host string) string {
+	if h, err := memql.CanonicalHostname(host); err != nil || host != h || strings.HasPrefix(host, SandboxPrefix) {
+		return ""
+	}
+	name, err := memql.CanonicalHostname(SandboxPrefix + host)
+	if err != nil {
+		return ""
+	}
+	return name
+}
+
+// Use a request-local view. A missing candidate, setting or store must never
+// take its value from the public site, even when the site is already live.
+func sandboxRow(site app.Row, host string) app.Row {
+	fields := site.Fields
+	return app.Row{ID: site.ID, Fields: map[string]any{
+		"hostname": host, "kind": fields["kind"], "resolutionTail": fields["resolutionTail"],
+		"accountId": fields["accountId"], "bundleRef": fields["candidateRef"],
+		"binding": fields["previewBinding"], "settings": fields["sandboxSettings"],
+		"storeSettings": fields["storeSettings"],
+	}}
 }
 
 func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -31,11 +64,6 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Frame-Options", "DENY")
 	w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
 	w.Header().Set("Content-Security-Policy", "default-src 'self'; connect-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
-	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		w.Header().Set("Allow", "GET, HEAD")
-		w.WriteHeader(http.StatusMethodNotAllowed)
-		return
-	}
 	host := r.Host
 	if name, _, err := net.SplitHostPort(host); err == nil {
 		host = name
@@ -45,12 +73,39 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	row, found, err := h.Lookup(r.Context(), host)
+	lookup, sandbox := strings.CutPrefix(host, SandboxPrefix)
+	if sandbox {
+		w.Header().Set("Cache-Control", "private, no-store")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
+		w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+		w.Header().Set("Content-Security-Policy", w.Header().Get("Content-Security-Policy")+"; worker-src 'none'")
+		if h.AuthorizeSandbox == nil || SandboxHost(lookup) != host {
+			http.NotFound(w, r)
+			return
+		}
+	}
+	// The bundle cannot implement missing system calls. Check the decoded
+	// path before looking up either runtime settings or a fallback page.
+	route := path.Clean(r.URL.Path)
+	exchange := r.Method == http.MethodPost && r.URL.EscapedPath() == SandboxEnterPath
+	if !exchange && (route == SystemPath || strings.HasPrefix(route, SystemPath+"/")) {
+		w.Header().Set("Cache-Control", "no-store")
+		http.NotFound(w, r)
+		return
+	}
+	enter := sandbox && exchange
+	if !enter && r.Method != http.MethodGet && r.Method != http.MethodHead {
+		w.Header().Set("Allow", "GET, HEAD")
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	row, found, err := h.Lookup(r.Context(), lookup)
 	if err != nil {
 		h.unavailable(w)
 		return
 	}
-	if !found || row.Fields["hostname"] != host || row.Fields["deleted"] == true {
+	if !found || row.Fields["hostname"] != lookup || row.Fields["deleted"] == true {
 		http.NotFound(w, r)
 		return
 	}
@@ -58,9 +113,24 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.unavailable(w)
 		return
 	}
+	if row.Fields["status"] != "live" && !(sandbox && row.Fields["status"] == "draft") {
+		http.NotFound(w, r)
+		return
+	}
+	if sandbox {
+		if !h.AuthorizeSandbox(w, r, row) {
+			return
+		}
+		if enter {
+			w.Header().Set("Allow", "POST")
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		row = sandboxRow(row, host)
+	}
 	ref, _ := row.Fields["bundleRef"].(string)
 	prefix, ok := BundlePrefix(row.ID, ref)
-	if !ok || row.Fields["status"] != "live" {
+	if !ok {
 		http.NotFound(w, r)
 		return
 	}
@@ -107,6 +177,13 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if typ := mime.TypeByExtension(path.Ext(name)); typ != "" {
 		w.Header().Set("Content-Type", typ)
+		if media, _, _ := strings.Cut(typ, ";"); media == "text/html" {
+			if hashes := inlineScriptHashes(data); hashes != "" {
+				const script = "script-src 'self'"
+				policy := w.Header().Get("Content-Security-Policy")
+				w.Header().Set("Content-Security-Policy", strings.Replace(policy, script+";", script+" "+hashes+";", 1))
+			}
+		}
 	}
 	http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(data))
 }

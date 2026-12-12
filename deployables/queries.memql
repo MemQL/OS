@@ -1,7 +1,11 @@
 use common.traits.{ statusIsActive, isNotDeleted }
 
+// A separate workbench can advance any of these placements and runs.
+// An operator must see that change before deciding what to confirm or serve.
+
 /// One package by its row id, whatever its status: an archived package is read too.
 @actor
+@cache(0)
 query package packageById {
   args {
     packageId  string!
@@ -13,6 +17,7 @@ query package packageById {
 /// One package's runs, newest first. The timeline is append-only, so this is the history of what
 /// was attempted, not a summary of it.
 @actor
+@cache(0)
 query packageDeployment packageDeployments {
   args {
     packageId  string!
@@ -26,6 +31,7 @@ query packageDeployment packageDeployments {
 /// One run by id: what is read while a run advances, and where its report is read while it waits
 /// for confirmation.
 @actor
+@cache(0)
 query packageDeployment packageDeploymentById {
   args {
     deploymentId  string!
@@ -50,6 +56,7 @@ query package packagesTrackingRepos {
 /// One site by its id.
 @unbounded("site by id -- bounded to a single row (id is the row's own primary key)")
 @actor
+@cache(0)
 query site siteById {
   args {
     siteId  string!

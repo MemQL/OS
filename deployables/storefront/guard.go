@@ -39,3 +39,10 @@ func validateStoreWrite(id string, exists bool, prior, next string) error {
 	}
 	return nil
 }
+
+// HasTokenReference reports whether this store has its own sealed credential
+// reference. No secret is resolved during a deployment approval.
+func HasTokenReference(store map[string]any) bool {
+	expected := tokenName(bareID(field(store, "id")))
+	return expected != "" && field(store, "storefrontTokenRef") == expected
+}

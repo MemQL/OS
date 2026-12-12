@@ -96,6 +96,8 @@ func (s *tokenSetter) IntegrationName() string { return "shopify" }
 func (s *tokenSetter) Capabilities() []memql.IntegrationCapability {
 	return []memql.IntegrationCapability{
 		{Name: "storefrontTokenSet", Handler: s.handle},
+		{Name: "sandboxTokenSet", Handler: s.sandboxSet},
+		{Name: "sandboxStoreEnsure", Handler: s.sandboxEnsure},
 		{Name: "storefrontStoreEnsure", Handler: s.handleEnsure},
 	}
 }
@@ -120,10 +122,11 @@ func tokenReply(reason, id, domain string) map[string]any {
 
 type tokenTarget struct {
 	id, domain, version, ref string
-	registered               bool
+	registered, bound        bool
+	siteVersion              time.Time
 }
 
-func (s *tokenSetter) target(ctx context.Context, siteID string) (tokenTarget, string, error) {
+func (s *tokenSetter) target(ctx context.Context, siteID, candidate string) (tokenTarget, string, error) {
 	sites, err := s.call(ctx, "query siteById", map[string]any{"siteId": siteID})
 	if err != nil {
 		return tokenTarget{}, "", err
@@ -143,7 +146,12 @@ func (s *tokenSetter) target(ctx context.Context, siteID string) (tokenTarget, s
 	if err != nil {
 		return tokenTarget{}, "", err
 	}
-	domain := publishedDomain(runs, siteID, deployable)
+	var domain string
+	if candidate != "" {
+		domain = sandboxDomain(site, runs, siteID, candidate)
+	} else {
+		domain = publishedDomain(runs, siteID, deployable)
+	}
 	if domain == "" {
 		return tokenTarget{}, "store_not_named", nil
 	}
@@ -156,7 +164,11 @@ func (s *tokenSetter) target(ctx context.Context, siteID string) (tokenTarget, s
 		return tokenTarget{}, "", err
 	}
 	if len(stores) == 0 {
-		return tokenTarget{id: id, domain: domain}, "", nil
+		unregistered := tokenTarget{id: id, domain: domain}
+		if candidate != "" {
+			return s.sandboxTarget(ctx, site, unregistered)
+		}
+		return unregistered, "", nil
 	}
 	if len(stores) != 1 || storeDomain(field(stores[0], "domain")) != domain {
 		return tokenTarget{}, "store_not_connected", nil
@@ -169,7 +181,14 @@ func (s *tokenSetter) target(ctx context.Context, siteID string) (tokenTarget, s
 	if version == "" {
 		version = "2026-07"
 	}
-	return tokenTarget{id: id, domain: domain, version: version, ref: field(row, "storefrontTokenRef"), registered: true}, "", nil
+	store := tokenTarget{id: id, domain: domain, version: version, ref: field(row, "storefrontTokenRef"), registered: true}
+	if candidate != "" {
+		if !sameAccount(field(site, "accountId"), field(row, "accountId")) {
+			return tokenTarget{}, "store_not_connected", nil
+		}
+		return s.sandboxTarget(ctx, site, store)
+	}
+	return store, "", nil
 }
 
 func storefrontOwner(ctx context.Context) (*auth.AccessContext, error) {
@@ -185,12 +204,15 @@ func (s *tokenSetter) set(ctx context.Context, siteID, token string) (map[string
 }
 
 func (s *tokenSetter) setExpected(ctx context.Context, siteID, token, expectedDomain string) (map[string]any, error) {
+	return s.setFor(ctx, siteID, token, expectedDomain, "")
+}
+func (s *tokenSetter) setFor(ctx context.Context, siteID, token, expectedDomain, candidate string) (map[string]any, error) {
 	ac, err := storefrontOwner(ctx)
 	if err != nil {
 		return nil, err
 	}
 	ctx = memql.ContextWithFreshRead(ctx)
-	target, reason, err := s.target(ctx, siteID)
+	target, reason, err := s.target(ctx, siteID, candidate)
 	if err != nil || reason != "" {
 		return tokenReply(reason, "", ""), err
 	}
@@ -213,7 +235,7 @@ func (s *tokenSetter) setExpected(ctx context.Context, siteID, token, expectedDo
 		if err := hold.Verify(ctx); err != nil {
 			return "", err
 		}
-		now, reason, err := s.target(ctx, siteID)
+		now, reason, err := s.target(ctx, siteID, candidate)
 		if err != nil || reason != "" {
 			return reason, err
 		}
@@ -280,6 +302,17 @@ func (s *tokenSetter) setExpected(ctx context.Context, siteID, token, expectedDo
 		_, err = s.call(ctx, "mutation updateStore", map[string]any{"storeId": target.id, "storefrontTokenRef": ref})
 		if err != nil {
 			return nil, err
+		}
+	}
+	if candidate != "" {
+		if reason, err := recheck(); err != nil || reason != "" {
+			return tokenReply(reason, "", ""), err
+		}
+		if !target.bound {
+			guarded := memql.ContextWithRowVersionFence(ctx, "v1:deployables:site", siteID, target.siteVersion)
+			if _, err := s.call(guarded, "mutation bindSitePreviewStoreIfUnbound", map[string]any{"siteId": siteID, "storeId": target.id}); err != nil {
+				return nil, err
+			}
 		}
 	}
 	return tokenReply("ok", target.id, target.domain), nil

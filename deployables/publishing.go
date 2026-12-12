@@ -24,11 +24,11 @@ func validateGeneratedHost(host, domain string) error {
 		return fmt.Errorf("site requires a canonical hostname")
 	}
 	label, ok := strings.CutSuffix(h, "."+domain)
-	if !ok || len(label) < 3 || len(label) > 40 || strings.Contains(label, ".") || strings.HasPrefix(label, "test--") {
+	if !ok || len(label) < 3 || len(label) > 40 || strings.Contains(label, ".") || strings.HasPrefix(label, sites.SandboxPrefix) {
 		return fmt.Errorf("site requires a generated hostname under the instance domain")
 	}
 	switch label {
-	case "api", "identity", "www", "admin", "mail", "portal", "voice", "turn", "media":
+	case "api", "grpc", "identity", "www", "admin", "mail", "portal", "voice", "turn", "media":
 		return fmt.Errorf("reserved site hostname")
 	}
 	return nil

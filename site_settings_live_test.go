@@ -195,6 +195,7 @@ type livePerson struct {
 	passkey *passkey
 	handle  string
 	token   string
+	refresh string
 	queries *client.QueryClient
 	conn    *client.Connection
 }
@@ -391,13 +392,14 @@ func (p *livePerson) signIn(t *testing.T, ctx context.Context, signIn, state str
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	status, body = send(t, p.passkey.origin, req)
 	var tokens struct {
-		AccessToken string `json:"access_token"`
+		AccessToken  string `json:"access_token"`
+		RefreshToken string `json:"refresh_token"`
 	}
 	mustJSON(t, body, &tokens)
 	if status != http.StatusOK || tokens.AccessToken == "" {
 		t.Fatalf("the token endpoint: %d %s", status, body)
 	}
-	p.token = tokens.AccessToken
+	p.token, p.refresh = tokens.AccessToken, tokens.RefreshToken
 }
 
 func post(t *testing.T, address, origin, path, authorization string, body any) (int, []byte) {

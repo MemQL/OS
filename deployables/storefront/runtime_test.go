@@ -31,7 +31,7 @@ func TestBoundStoreConfigAndHeadersUseOnlyTheBoundRow(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			site := app.Row{Fields: map[string]any{
-				"hostname": "site.example.test", "kind": tc.kind, "binding": map[string]any{"storeId": tc.binding},
+				"hostname": "site.example.test", "kind": tc.kind, "accountId": "self", "binding": map[string]any{"storeId": tc.binding},
 				"settings": map[string]any{"root": "yes", "channel": "default"}, "storeSettings": map[string]any{"demo-store": map[string]any{"channel": "bound"}},
 			}}
 			reads, secrets := 0, 0
@@ -41,7 +41,7 @@ func TestBoundStoreConfigAndHeadersUseOnlyTheBoundRow(t *testing.T) {
 					if concept != "v1:deployables:store" || queryID != id {
 						t.Fatalf("unexpected store read %s, %s", concept, queryID)
 					}
-					return app.Row{ID: id, Fields: map[string]any{"domain": tc.domain, "storefrontTokenRef": tc.ref, "apiVersion": "2026-07"}}, tc.found, nil
+					return app.Row{ID: id, Fields: map[string]any{"accountId": "self", "domain": tc.domain, "storefrontTokenRef": tc.ref, "apiVersion": "2026-07"}}, tc.found, nil
 				},
 				resolve: func(_ context.Context, name string) (string, error) {
 					secrets++

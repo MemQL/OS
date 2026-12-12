@@ -28,6 +28,9 @@ func TestDeployCommandOnE7(t *testing.T) {
 		sourceToken: requiredTestEnv(t, "E7_SOURCE_TOKEN"),
 	}
 	person.connect(t, ctx, cmd.endpoint)
+	if entries, ok := cmd.call(t, ctx, "list")["packages"].([]any); !ok || len(entries) != 0 {
+		t.Fatal("expected a fresh instance with no tracked sources")
+	}
 	t.Run("source policy on a fresh instance", func(t *testing.T) {
 		rows := person.mustRows(t, ctx, "listPlatformRepositories", call(t, "builtin listPlatformRepositories", nil))
 		if len(rows) != 1 {
@@ -73,7 +76,20 @@ func TestDeployCommandOnE7(t *testing.T) {
 		}
 	})
 	cmd.publishSample(t, ctx, "e7-sample", requiredTestEnv(t, "E7_SITE_DOMAIN"),
-		requiredTestEnv(t, "E7_SITES_ADDRESS"), "published on the local cluster")
+		requiredTestEnv(t, "E7_SITES_ADDRESS"), "published on the local cluster", func(public, host string) {
+			addr := requiredTestEnv(t, "E7_IDENTITY_ADDRESS")
+			for _, role := range []string{"owner", "developer", "admin"} {
+				who := person
+				if role != "owner" {
+					who = enrol(t, ctx, addr, person, role)
+					who.connect(t, ctx, cmd.endpoint)
+				}
+				page := checkSandbox(t, ctx, public, host, who, role != "admin")
+				if role != "admin" && !strings.Contains(string(page("/", 200)), "published on the local cluster") {
+					t.Fatal("wrong draft on cluster")
+				}
+			}
+		})
 }
 
 func requiredTestEnv(t *testing.T, name string) string {
@@ -116,7 +132,7 @@ type installedSite struct {
 	PackageID, RunID, SiteID, Hostname, Marker string
 }
 
-func (o testOperator) publishSample(t *testing.T, ctx context.Context, pkg, domain, public, marker string) installedSite {
+func (o testOperator) publishSample(t *testing.T, ctx context.Context, pkg, domain, public, marker string, staged ...func(string, string)) installedSite {
 	t.Helper()
 	text := func(row map[string]any, key string) string {
 		t.Helper()
@@ -136,6 +152,9 @@ func (o testOperator) publishSample(t *testing.T, ctx context.Context, pkg, doma
 	o.call(t, ctx, "confirm", "--package", pkg, "--run", run)
 	host := "e7-sample." + domain
 	expectSitePage(t, ctx, public, host, 404, "")
+	for _, check := range staged {
+		check(public, host)
+	}
 	published := o.call(t, ctx, "publish", "--package", pkg, "--run", run, "--deployable", "web")
 	if published["hostname"] != host {
 		t.Fatal("unexpected serving hostname")

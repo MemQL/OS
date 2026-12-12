@@ -1,0 +1,43 @@
+package deployables
+
+import (
+	"context"
+	"strings"
+
+	"github.com/MemQL/OS/deployables/packages"
+	"github.com/MemQL/OS/deployables/storefront"
+)
+
+// Registration can only happen after the first candidate exists. A store
+// warning on that run is resolved only by a connected preview store on the
+// same draft. The original receipt remains immutable.
+func (p *publisher) resolvedStore(ctx context.Context, pkg, account string, plan packages.DeployableReport, outcome map[string]any) bool {
+	if plan.Kind != packages.KindStorefront || plan.Testing == nil || plan.Testing.Binding == nil || !p.capable(ctx, account, "execute", partPrefix+"store") {
+		return false
+	}
+	rows, err := p.rows(ctx, "siteById", map[string]any{"siteId": outcome["siteId"]})
+	if err != nil || len(rows) != 1 {
+		return false
+	}
+	stores, err := p.rows(ctx, "storeByDomain", map[string]any{"domain": plan.Testing.Binding.Store})
+	return err == nil && len(stores) == 1 && resolvedSandbox(pkg, account, plan, outcome, rows[0], stores[0])
+}
+
+func resolvedSandbox(pkg, account string, plan packages.DeployableReport, outcome, site, store map[string]any) bool {
+	refusal, _ := outcome["refusal"].(map[string]any)
+	if refusal["code"] != "deployable_store_unknown" || refusal["scope"] != plan.Name || plan.Testing == nil || plan.Testing.Binding == nil {
+		return false
+	}
+	domain := plan.Testing.Binding.Store
+	if domain == "" || plan.Binding != nil && plan.Binding.Store != "" && plan.Binding.Store != domain {
+		return false
+	}
+	binding, _ := site["previewBinding"].(map[string]any)
+	id := strings.TrimSuffix(domain, ".myshopify.com")
+	return site["kind"] == packages.KindStorefront && site["status"] == "draft" && siteText(site, "bundleRef") == "" &&
+		sameSiteID(pkg, siteText(site, "packageId")) && sameSiteID(account, siteText(site, "accountId")) &&
+		sameSiteID(siteText(outcome, "siteId"), siteText(site, "id")) && siteText(site, "hostname") != "" && site["hostname"] == outcome["hostname"] &&
+		siteText(site, "candidateRef") != "" && site["candidateRef"] == outcome["candidateRef"] && site["packageDeployableName"] == plan.Name && outcome["name"] == plan.Name &&
+		sameSiteID(id, siteText(binding, "storeId")) && sameSiteID(id, siteText(store, "id")) && sameSiteID(account, siteText(store, "accountId")) &&
+		store["domain"] == domain && storefront.HasTokenReference(store)
+}

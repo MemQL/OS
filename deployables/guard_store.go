@@ -9,16 +9,15 @@ import (
 
 	"github.com/MemQL/Engine/component/language/parser"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/deployables/storefront"
 )
 
 // Store reads in the guard use the writer's actor and a fresh snapshot. The
 // serving node's instance-scoped reader must never answer this question.
 func checkSiteStoreBindings(ctx context.Context, w *memql.GuardedWrite) error {
 	row := w.Row()
-	if w.Mutation == "bindSiteStoreIfUnbound" {
-		if err := checkFirstStoreBinding(w.Prior, row); err != nil {
-			return err
-		}
+	if err := checkFirstStoreBinding(w.Mutation, w.Prior, row); err != nil {
+		return err
 	}
 	return checkBindingFields(w.Prior, row, func(id string) (bool, error) {
 		query, err := parser.RenderCall("query storeById", map[string]any{"storeId": id})
@@ -29,15 +28,25 @@ func checkSiteStoreBindings(ctx context.Context, w *memql.GuardedWrite) error {
 		if err != nil {
 			return false, err
 		}
-		return len(memql.MaterializeRows(rows)) == 1, nil
+		stores := memql.MaterializeRows(rows)
+		return len(stores) == 1 && storefront.StoreInAccount(row, stores[0]), nil
 	})
 }
 
-func checkFirstStoreBinding(prior, row map[string]any) error {
+func checkFirstStoreBinding(mutation string, prior, row map[string]any) error {
+	var key string
+	switch mutation {
+	case "bindSiteStoreIfUnbound":
+		key = "binding"
+	case "bindSitePreviewStoreIfUnbound":
+		key = "previewBinding"
+	default:
+		return nil
+	}
 	bound := func(r map[string]any) string {
-		m, _ := r["binding"].(map[string]any)
+		m, _ := r[key].(map[string]any)
 		id, _ := m["storeId"].(string)
-		return strings.TrimPrefix(id, "v1:deployables:store:")
+		return strings.TrimPrefix(strings.TrimSpace(id), "v1:deployables:store:")
 	}
 	old, next := bound(prior), bound(row)
 	if prior == nil || row["kind"] != "shopify_storefront" || next == "" || (old != "" && old != next) {
@@ -67,7 +76,8 @@ func checkBindingFields(prior, row map[string]any, readable func(string) (bool, 
 		id = strings.TrimSpace(id)
 		old, _ := prior[key].(map[string]any)
 		oldID, _ := old["storeId"].(string)
-		if id == "" || strings.TrimPrefix(id, "v1:deployables:store:") == strings.TrimPrefix(strings.TrimSpace(oldID), "v1:deployables:store:") {
+		sameStore := strings.TrimPrefix(id, "v1:deployables:store:") == strings.TrimPrefix(strings.TrimSpace(oldID), "v1:deployables:store:")
+		if id == "" || (sameStore && prior["accountId"] == row["accountId"]) {
 			continue
 		}
 		yes, err := readable(id)
@@ -75,7 +85,7 @@ func checkBindingFields(prior, row map[string]any, readable func(string) (bool, 
 			return fmt.Errorf("read %s store: %w", key, err)
 		}
 		if !yes {
-			return fmt.Errorf("%w: %s must name a store the caller may read", memql.ErrCapabilityNotHeld, key)
+			return fmt.Errorf("%w: %s must name a readable store in the site's account", memql.ErrCapabilityNotHeld, key)
 		}
 	}
 	return nil

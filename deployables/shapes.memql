@@ -74,6 +74,7 @@ shape site siteFull {
 @row
 shape store storeFull {
   row.id
+  accountId
   domain
   storefrontTokenRef
   apiVersion

@@ -59,6 +59,7 @@ func init() {
 			return err
 		}
 		s.SetPublisher(p.publish)
+		s.SetResolutionCheck(p.resolvedStore)
 		s.SetReconciler(p.reconcile)
 		return nil
 	})

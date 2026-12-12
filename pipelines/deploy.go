@@ -76,7 +76,10 @@ func (s *Sources) Deploy(ctx context.Context, args map[string]any, publish Publi
 	placements, _ := args["placements"].(map[string]any)
 	return s.run(ctx, row, did, confirm, nil, placements, publish)
 }
-func latestApproval(newestFirst []map[string]any) *packages.Report {
+
+type ResolutionCheck func(ctx context.Context, packageID, accountID string, plan packages.DeployableReport, outcome map[string]any) bool
+
+func latestApproval(newestFirst []map[string]any, resolved func(packages.DeployableReport, map[string]any) bool) *packages.Report {
 	for _, row := range newestFirst {
 		if value(row, "status") != "succeeded" {
 			continue
@@ -93,8 +96,20 @@ func latestApproval(newestFirst []map[string]any) *packages.Report {
 		published := make(map[string]bool, len(outcomes))
 		for _, o := range outcomes {
 			entry, ok := o.(map[string]any)
-			if !ok || entry["refusal"] != nil || entry["skipped"] == true || value(entry, "status") == "skipped" {
+			if !ok || entry["skipped"] == true || value(entry, "status") == "skipped" {
 				return nil
+			}
+			if entry["refusal"] != nil {
+				found := false
+				for _, d := range plan.Deployables {
+					if d.Name == value(entry, "name") && resolved != nil && resolved(d, entry) {
+						found = true
+						break
+					}
+				}
+				if !found {
+					return nil
+				}
 			}
 			published[value(entry, "name")] = true
 		}
@@ -136,7 +151,7 @@ func (s *Sources) run(ctx context.Context, row map[string]any, did string, confi
 	if err != nil {
 		return nil, err
 	}
-	previous := latestApproval(history)
+	var previous *packages.Report
 	if isAuto {
 		sum := sha256.Sum256([]byte(pid + "\x00" + upstream.version))
 		did = fmt.Sprintf("%s:auto-%x", deploymentConcept, sum[:])
@@ -158,6 +173,26 @@ func (s *Sources) run(ctx context.Context, row map[string]any, did string, confi
 				return map[string]any{"deploymentId": value(prior, "id"), "status": status}, nil
 			}
 		}
+	}
+	if isAuto {
+		// deployedVersion follows public promotion. A private draft may therefore
+		// be current even though it has never had a public version.
+		for _, prior := range history {
+			if value(prior, "status") != "succeeded" {
+				continue
+			}
+			if value(prior, "sourceVersion") == upstream.version {
+				return map[string]any{"deploymentId": value(prior, "id"), "status": "succeeded"}, nil
+			}
+			break
+		}
+		s.callbacksMu.RLock()
+		check := s.resolved
+		s.callbacksMu.RUnlock()
+		previous = latestApproval(history, func(d packages.DeployableReport, entry map[string]any) bool {
+			return check != nil && check(ctx, pid, value(row, "accountId"), d, entry)
+		})
+
 	}
 	var snapshot *Snapshot
 	var outcomes []map[string]any

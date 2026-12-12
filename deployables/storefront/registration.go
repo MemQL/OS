@@ -16,6 +16,9 @@ func (s *tokenSetter) handleEnsure(ctx context.Context, args map[string]any, _ i
 // Registration and token rotation take the same per-store lock. In particular
 // a second registration cannot run a create that resets the first token link.
 func (s *tokenSetter) ensureStore(ctx context.Context, siteID, domain, version string) (map[string]any, error) {
+	return s.ensureFor(ctx, siteID, domain, version, "")
+}
+func (s *tokenSetter) ensureFor(ctx context.Context, siteID, domain, version, candidate string) (map[string]any, error) {
 	if _, err := storefrontOwner(ctx); err != nil {
 		return nil, err
 	}
@@ -30,7 +33,7 @@ func (s *tokenSetter) ensureStore(ctx context.Context, siteID, domain, version s
 	}
 	defer hold.Release()
 	lookup := func() (tokenTarget, string, error) {
-		target, reason, err := s.target(ctx, siteID)
+		target, reason, err := s.target(ctx, siteID, candidate)
 		if err == nil && reason == "" {
 			switch {
 			case target.domain != domain:

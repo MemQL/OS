@@ -608,3 +608,31 @@ mutation sitePreviewGrant revokeSitePreviewGrant {
     revokedAt:  args.revokedAt
   }
 }
+
+/// Attach the testing store only if there is no conflicting preview binding.
+@requiresCapability("execute", "app:deployables/store")
+mutation site bindSitePreviewStoreIfUnbound {
+  args {
+    siteId  string!
+    storeId string!
+  }
+  update {
+    id:             args.siteId
+    previewBinding: { storeId: args.storeId }
+  }
+}
+
+/// Exchange the ticket digest for a browser session digest once.
+@serverOnly
+mutation sitePreviewGrant consumeSitePreviewGrant {
+  args {
+    grantId     string!
+    tokenHash   string! @maxLength(64) @pattern("^[0-9a-f]{64}$")
+    lastSeenAt  datetime!
+  }
+  update {
+    id:          args.grantId
+    tokenHash:   args.tokenHash
+    lastSeenAt:  args.lastSeenAt
+  }
+}

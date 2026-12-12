@@ -2,7 +2,6 @@ package deployables
 
 import (
 	"context"
-	"net/http"
 	"strings"
 
 	"github.com/MemQL/Engine/app"
@@ -11,7 +10,7 @@ import (
 )
 
 func init() {
-	app.RegisterNodeType("sites", "Serves published sites by hostname.")
+	app.RegisterNodeType("sites", "Serves published sites and private sandboxes by hostname.")
 	app.RegisterWiring("sites", wireSites)
 }
 
@@ -31,8 +30,12 @@ func wireSites(w *app.Wiring) error {
 	if err != nil {
 		return err
 	}
+	gate, err := newSandboxGate(w)
+	if err != nil {
+		return err
+	}
 	names := w.Hostnames()
-	h := sites.Handler{Files: files, Runtime: runtime.Serve, Lookup: func(ctx context.Context, host string) (app.Row, bool, error) {
+	h := sites.Handler{Files: files, Runtime: runtime.Serve, AuthorizeSandbox: gate, Lookup: func(ctx context.Context, host string) (app.Row, bool, error) {
 		id, ok, err := names.Holder(ctx, host)
 		if err != nil || !ok || !strings.HasPrefix(id, sites.SiteConcept+":") {
 			return app.Row{}, false, err
@@ -40,5 +43,10 @@ func wireSites(w *app.Wiring) error {
 		row, found, err := reader.Get(ctx, sites.SiteConcept, id)
 		return row, found && row.ID == id, err
 	}}
-	return w.Handle(app.Route{Pattern: "GET /", Surface: app.Public, Handler: http.Handler(h)})
+	for _, pattern := range []string{"GET /", "POST " + sites.SystemPath, "POST " + sites.SystemPath + "/"} {
+		if err := w.Handle(app.Route{Pattern: pattern, Surface: app.Public, Handler: h}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
