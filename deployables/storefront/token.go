@@ -2,6 +2,7 @@ package storefront
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -17,8 +18,14 @@ import (
 	"github.com/MemQL/Engine/component/secret"
 )
 
+type tokenGate interface {
+	Verify(context.Context) error
+	Release()
+}
+
 // tokenSetter implements the one Shopify operation the deployment path uses.
 type tokenSetter struct {
+	gate  func(context.Context, string) (tokenGate, error)
 	call  func(context.Context, string, map[string]any) ([]map[string]any, error)
 	find  func(context.Context, string) ([]string, error)
 	probe func(context.Context, string, string, string) bool
@@ -26,7 +33,17 @@ type tokenSetter struct {
 
 func init() {
 	memql.RegisterPlugin("shopify", func(p memql.PluginContext) (memql.IntegrationProvider, error) {
+		if p.GateDB == nil {
+			return nil, fmt.Errorf("storefront token writes require the Engine write gate")
+		}
 		return &tokenSetter{
+			gate: func(ctx context.Context, name string) (tokenGate, error) {
+				db, err := memql.ResolveWriteGatePool(p.GateDB, "storefront token", "PluginContext.GateDB")
+				if err != nil {
+					return nil, err
+				}
+				return memql.AcquireGateHold(ctx, db, 0, "deployables:storefront-token:"+name)
+			},
 			call: func(ctx context.Context, op string, args map[string]any) ([]map[string]any, error) {
 				call, err := parser.RenderCall(op, args)
 				if err != nil {
@@ -43,13 +60,7 @@ func init() {
 				if err != nil {
 					return nil, err
 				}
-				var ids []string
-				for _, row := range memql.MaterializeRows(res) {
-					if id := field(row, "id"); id != "" {
-						ids = append(ids, memql.BareShortId(id))
-					}
-				}
-				return ids, nil
+				return secretIDs(memql.MaterializeRows(res), name), nil
 			},
 			probe: func(ctx context.Context, domain, version, token string) bool {
 				return probeToken(ctx, http.DefaultTransport, domain, version, token)
@@ -58,12 +69,35 @@ func init() {
 	})
 }
 
+// A raw Engine query may include related nodes alongside the match.
+func secretIDs(rows []map[string]any, name string) []string {
+	const prefix = "v1:platform:globalSecret:"
+	matches := make(map[string]bool)
+	var ids []string
+	for _, row := range rows {
+		id, ok := strings.CutPrefix(field(row, "id"), prefix)
+		if !ok || id == "" || matches[id] || row["deleted"] == true {
+			continue
+		}
+		payload := object(row, "payload")
+		if payload == nil {
+			payload = row
+		}
+		if field(payload, "name") != name || payload["deleted"] == true {
+			continue
+		}
+		matches[id] = true
+		ids = append(ids, id)
+	}
+	return ids
+}
+
 func (s *tokenSetter) IntegrationName() string { return "shopify" }
 func (s *tokenSetter) Capabilities() []memql.IntegrationCapability {
 	return []memql.IntegrationCapability{{Name: "storefrontTokenSet", Handler: s.handle}}
 }
 func (s *tokenSetter) handle(ctx context.Context, args map[string]any, _ int) ([]memorynodes.MemoryNode, error) {
-	reply, err := s.set(memql.ContextWithFreshRead(ctx), field(args, "siteId"), field(args, "token"))
+	reply, err := s.set(ctx, field(args, "siteId"), field(args, "token"))
 	if err != nil {
 		return nil, err
 	}
@@ -78,65 +112,107 @@ func tokenReply(reason, id, domain string) map[string]any {
 	return map[string]any{"reason": reason, "storeId": id, "shopDomain": domain}
 }
 
+type tokenTarget struct{ id, domain, version, ref string }
+
+func (s *tokenSetter) target(ctx context.Context, siteID string) (tokenTarget, string, error) {
+	sites, err := s.call(ctx, "query siteById", map[string]any{"siteId": siteID})
+	if err != nil {
+		return tokenTarget{}, "", err
+	}
+	if len(sites) != 1 {
+		return tokenTarget{}, "site_not_writable", nil
+	}
+	site := sites[0]
+	if field(site, "kind") != storefrontKind {
+		return tokenTarget{}, "not_a_storefront", nil
+	}
+	pkg, deployable := field(site, "packageId"), field(site, "packageDeployableName")
+	if pkg == "" || deployable == "" {
+		return tokenTarget{}, "store_not_named", nil
+	}
+	runs, err := s.call(ctx, "query packageDeployments", map[string]any{"packageId": pkg})
+	if err != nil {
+		return tokenTarget{}, "", err
+	}
+	domain := publishedDomain(runs, siteID, deployable)
+	if domain == "" {
+		return tokenTarget{}, "store_not_named", nil
+	}
+	id := strings.TrimSuffix(domain, ".myshopify.com")
+	if !validStoreID(id) {
+		return tokenTarget{}, "store_not_connected", nil
+	}
+	stores, err := s.call(ctx, "query storeById", map[string]any{"storeId": id})
+	if err != nil {
+		return tokenTarget{}, "", err
+	}
+	if len(stores) != 1 || storeDomain(field(stores[0], "domain")) != domain {
+		return tokenTarget{}, "store_not_connected", nil
+	}
+	row := stores[0]
+	if bareID(field(row, "id")) != id {
+		return tokenTarget{}, "store_not_connected", nil
+	}
+	version := field(row, "apiVersion")
+	if version == "" {
+		version = "2026-07"
+	}
+	return tokenTarget{id: id, domain: domain, version: version, ref: field(row, "storefrontTokenRef")}, "", nil
+}
+
 func (s *tokenSetter) set(ctx context.Context, siteID, token string) (map[string]any, error) {
 	ac, ok := auth.AccessFromContext(ctx)
 	if !ok || ac == nil || !ac.IsClusterOwner() || ac.Synthetic || strings.TrimSpace(ac.UserId) == "" {
 		return nil, fmt.Errorf("%w: only the signed-in instance owner can set a Storefront token", memql.ErrCapabilityNotHeld)
 	}
-	sites, err := s.call(ctx, "query siteById", map[string]any{"siteId": siteID})
+	ctx = memql.ContextWithFreshRead(ctx)
+	target, reason, err := s.target(ctx, siteID)
+	if err != nil || reason != "" {
+		return tokenReply(reason, "", ""), err
+	}
+	name := tokenName(target.id)
+	hold, err := s.gate(ctx, name)
 	if err != nil {
 		return nil, err
 	}
-	if len(sites) != 1 {
-		return tokenReply("site_not_writable", "", ""), nil
+	defer hold.Release()
+
+	// Probe only the originally selected shop. Re-read the actor's target
+	// after the wait or vendor call and again before linking a new secret.
+	recheck := func() (string, error) {
+		if err := hold.Verify(ctx); err != nil {
+			return "", err
+		}
+		now, reason, err := s.target(ctx, siteID)
+		if err != nil || reason != "" {
+			return reason, err
+		}
+		if now.id != target.id || now.domain != target.domain || now.version != target.version {
+			return "store_not_connected", nil
+		}
+		target = now
+		return "", nil
 	}
-	site := sites[0]
-	if field(site, "kind") != storefrontKind {
-		return tokenReply("not_a_storefront", "", ""), nil
-	}
-	pkg, deployable := field(site, "packageId"), field(site, "packageDeployableName")
-	if pkg == "" || deployable == "" {
-		return tokenReply("store_not_named", "", ""), nil
-	}
-	runs, err := s.call(ctx, "query packageDeployments", map[string]any{"packageId": pkg})
-	if err != nil {
-		return nil, err
-	}
-	domain := publishedDomain(runs, siteID, deployable)
-	if domain == "" {
-		return tokenReply("store_not_named", "", ""), nil
-	}
-	stores, err := s.call(ctx, "query storeByDomain", map[string]any{"domain": domain})
-	if err != nil {
-		return nil, err
-	}
-	if len(stores) != 1 || storeDomain(field(stores[0], "domain")) != domain {
-		return tokenReply("store_not_connected", "", ""), nil
-	}
-	store := stores[0]
-	id := bareID(field(store, "id"))
-	name := tokenName(id)
-	if name == "" {
-		return tokenReply("store_not_connected", "", ""), nil
+	if reason, err := recheck(); err != nil || reason != "" {
+		return tokenReply(reason, "", ""), err
 	}
 	ref := ""
 	if token == "" {
-		bound, err := s.call(ctx, "query sitesBoundToStore", map[string]any{"storeIds": []string{id, storeConcept + ":" + id}})
+		bound, err := s.call(ctx, "query sitesBoundToStore", map[string]any{"storeIds": []string{target.id, storeConcept + ":" + target.id}})
 		if err != nil {
 			return nil, err
 		}
 		for _, site := range bound {
-			if field(site, "status") == "live" && bareID(field(object(site, "binding"), "storeId")) == id {
+			if field(site, "status") == "live" && bareID(field(object(site, "binding"), "storeId")) == target.id {
 				return tokenReply("storefront_token_required", "", ""), nil
 			}
 		}
 	} else {
-		version := field(store, "apiVersion")
-		if version == "" {
-			version = "2026-07"
-		}
-		if !s.probe(ctx, domain, version, token) {
+		if !s.probe(ctx, target.domain, target.version, token) {
 			return tokenReply("storefront_token_invalid", "", ""), nil
+		}
+		if reason, err := recheck(); err != nil || reason != "" {
+			return tokenReply(reason, "", ""), err
 		}
 		ids, err := s.find(ctx, name)
 		if err != nil {
@@ -145,7 +221,9 @@ func (s *tokenSetter) set(ctx context.Context, siteID, token string) (map[string
 		if len(ids) > 1 {
 			return tokenReply("secret_name_ambiguous", "", ""), nil
 		}
-		secretID := "storefront-" + id
+		// The global secret table is shared with other integrations. A free
+		// name says nothing about any pre-existing, independently chosen ID.
+		secretID := rand.Text()
 		if len(ids) == 1 {
 			secretID = ids[0]
 		}
@@ -153,17 +231,28 @@ func (s *tokenSetter) set(ctx context.Context, siteID, token string) (map[string
 		if err != nil {
 			return nil, err
 		}
+		if err := hold.Verify(ctx); err != nil {
+			return nil, err
+		}
 		_, err = s.call(ctx, "mutation setGlobalSecret", map[string]any{"id": secretID, "name": name, "encryptedValue": cipher, "fingerprint": fingerprint, "kind": "vendor_api_key", "addedBy": ac.UserId})
 		if err != nil {
 			return nil, err
 		}
+		if reason, err := recheck(); err != nil || reason != "" {
+			return tokenReply(reason, "", ""), err
+		}
 		ref = name
 	}
-	_, err = s.call(ctx, "mutation updateStore", map[string]any{"storeId": id, "storefrontTokenRef": ref})
-	if err != nil {
+	if err := hold.Verify(ctx); err != nil {
 		return nil, err
 	}
-	return tokenReply("ok", id, domain), nil
+	if target.ref != ref {
+		_, err = s.call(ctx, "mutation updateStore", map[string]any{"storeId": target.id, "storefrontTokenRef": ref})
+		if err != nil {
+			return nil, err
+		}
+	}
+	return tokenReply("ok", target.id, target.domain), nil
 }
 
 // Choose the newest deployment whose published outcomes identify this site.
