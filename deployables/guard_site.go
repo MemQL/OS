@@ -6,22 +6,19 @@ import (
 	"context"
 	"fmt"
 	"reflect"
-	"regexp"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/deployables/storefront"
 )
 
 const (
-	maxSettings     = 64
-	maxSettingValue = 2048
+	maxSettings     = storefront.MaxSettings
+	maxSettingValue = storefront.MaxSettingValueLength
 	partPrefix      = "app:deployables/"
 )
-
-// A settings key is one a bundle can read as an identifier.
-var settingKey = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]{0,63}$`)
 
 // fieldParts is the part a change to each field of an existing site asks, any
 // one of the listed parts being enough. A create asks only the rules in
@@ -49,7 +46,10 @@ var fieldParts = []struct {
 // guardSite runs on every write to a site, a direct one as well as a named
 // mutation: the engine calls it with the row as it will be stored.
 func guardSite(ctx context.Context, w *memql.GuardedWrite) error {
-	return checkSiteWrite(w.Prior, w.Row(), holdsFor(ctx, w))
+	if err := checkSiteWrite(w.Prior, w.Row(), holdsFor(ctx, w)); err != nil {
+		return err
+	}
+	return checkSiteStoreBindings(ctx, w)
 }
 
 // holdsFor answers whether the writer holds a part in an account. Only the
@@ -160,27 +160,34 @@ func siteRequirements(prior, row map[string]any) []requirement {
 	return reqs
 }
 
-// checkSettingsChange holds a changed sandboxSettings to the settings rules.
+// Check the public settings fields whenever a write changes them.
 func checkSettingsChange(prior, row map[string]any) error {
-	if reflect.DeepEqual(prior["sandboxSettings"], row["sandboxSettings"]) {
-		return nil
+	for _, name := range []string{"settings", "sandboxSettings"} {
+		if !reflect.DeepEqual(prior[name], row[name]) {
+			if err := checkSettings(name, row[name]); err != nil {
+				return err
+			}
+		}
 	}
-	return checkSettings(row["sandboxSettings"])
+	if !reflect.DeepEqual(prior["storeSettings"], row["storeSettings"]) {
+		return checkStoreSettings(row["storeSettings"])
+	}
+	return nil
 }
 
-func checkSettings(v any) error {
+func checkSettings(name string, v any) error {
 	if v == nil {
 		return nil
 	}
 	settings, ok := v.(map[string]any)
 	if !ok {
-		return fmt.Errorf("sandboxSettings is %T, not an object", v)
+		return fmt.Errorf("%s is %T, not an object", name, v)
 	}
 	if len(settings) > maxSettings {
-		return fmt.Errorf("sandboxSettings holds %d keys, more than %d", len(settings), maxSettings)
+		return fmt.Errorf("%s holds %d keys, more than %d", name, len(settings), maxSettings)
 	}
 	for key, value := range settings {
-		if !settingKey.MatchString(key) || strings.HasSuffix(key, "Ref") {
+		if !storefront.ValidSettingKey(key) {
 			return fmt.Errorf("invalid settings key %q", key)
 		}
 		if s, ok := value.(string); !ok || utf8.RuneCountInString(s) > maxSettingValue {

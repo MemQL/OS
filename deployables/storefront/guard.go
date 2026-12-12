@@ -1,0 +1,38 @@
+package storefront
+
+import (
+	"context"
+	"fmt"
+	"regexp"
+	"strings"
+
+	"github.com/MemQL/Engine/component/memql"
+)
+
+var storeIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,55}$`)
+
+func bareID(raw string) string    { return strings.TrimPrefix(strings.TrimSpace(raw), storeConcept+":") }
+func validStoreID(id string) bool { return storeIDPattern.MatchString(id) }
+func tokenName(id string) string {
+	if !validStoreID(id) {
+		return ""
+	}
+	return "SHOPIFY_" + strings.ToUpper(id) + "_STOREFRONT_TOKEN"
+}
+
+func init() {
+	memql.RegisterWriteGuard(storeConcept, func(ctx context.Context, w *memql.GuardedWrite) error {
+		return validateStoreWrite(w.ID, w.Prior != nil, field(w.Prior, "storefrontTokenRef"), field(w.Row(), "storefrontTokenRef"))
+	})
+}
+
+func validateStoreWrite(id string, exists bool, prior, next string) error {
+	id = bareID(id)
+	if !exists && id != "" && !validStoreID(id) {
+		return fmt.Errorf("invalid store id %q", id)
+	}
+	if next != "" && next != prior && next != tokenName(id) {
+		return fmt.Errorf("storefrontTokenRef must name this store's Storefront token")
+	}
+	return nil
+}

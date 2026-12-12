@@ -7,9 +7,12 @@ toolchain go1.27.4
 require (
 	github.com/MemQL/Engine v1.0.0-alpha.1
 	github.com/MemQL/Engine/component/auth v1.0.0-alpha.1
+	github.com/MemQL/Engine/component/config v1.0.0-alpha.1
+	github.com/MemQL/Engine/component/database v1.0.0-alpha.1
 	github.com/MemQL/Engine/component/grpc/gen v1.0.0-alpha.1
 	github.com/MemQL/Engine/component/language v1.0.0-alpha.1
 	github.com/MemQL/Engine/component/memql v1.0.0-alpha.1
+	github.com/MemQL/Engine/component/secret v1.0.0-alpha.1
 	github.com/MemQL/Engine/dsl v1.0.0-alpha.1
 	github.com/MemQL/Engine/sdk/go v1.0.0-alpha.1
 	github.com/fxamacker/cbor/v2 v2.10.0
@@ -20,8 +23,6 @@ require (
 	github.com/MemQL/Engine/component/automations v1.0.0-alpha.1 // indirect
 	github.com/MemQL/Engine/component/bus v1.0.0-alpha.1 // indirect
 	github.com/MemQL/Engine/component/bus/gen v1.0.0-alpha.1 // indirect
-	github.com/MemQL/Engine/component/config v1.0.0-alpha.1 // indirect
-	github.com/MemQL/Engine/component/database v1.0.0-alpha.1 // indirect
 	github.com/MemQL/Engine/component/events v1.0.0-alpha.1 // indirect
 	github.com/MemQL/Engine/component/filestore v1.0.0-alpha.1 // indirect
 	github.com/MemQL/Engine/component/frontdoor v1.0.0-alpha.1 // indirect
@@ -36,7 +37,6 @@ require (
 	github.com/MemQL/Engine/component/node/gen v1.0.0-alpha.1 // indirect
 	github.com/MemQL/Engine/component/provenance v1.0.0-alpha.1 // indirect
 	github.com/MemQL/Engine/component/retention v1.0.0-alpha.1 // indirect
-	github.com/MemQL/Engine/component/secret v1.0.0-alpha.1 // indirect
 	github.com/MemQL/Engine/component/server v1.0.0-alpha.1 // indirect
 	github.com/MemQL/Engine/core v1.0.0-alpha.1 // indirect
 	github.com/MemQL/Engine/integrations/accounts v1.0.0-alpha.1 // indirect
