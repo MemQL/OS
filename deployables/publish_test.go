@@ -34,8 +34,8 @@ func TestPrepareSiteStagesPreservesServingVersionAndAccount(t *testing.T) {
 			t.Errorf("accepted invalid placement %+v: %+v", change, stages)
 		}
 	}
-	if _, err := prepareStages(pkg, account, "example.test", true, report, nil, []map[string]any{existing}, allow); err == nil {
-		t.Fatal("automatic first placement without a confirmed site")
+	if _, err := prepareStages(pkg, account, "example.test", true, report, nil, []map[string]any{existing}, allow); err != nil {
+		t.Fatalf("a confirmed automatic plan can stage a first draft in an authorized account: %v", err)
 	}
 	if _, err := prepareStages(pkg, account, "example.test", true, report[:1], nil, []map[string]any{existing}, allow); err != nil {
 		t.Fatal(err)

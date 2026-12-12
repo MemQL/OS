@@ -157,4 +157,46 @@ func TestPackagePublicationLive(t *testing.T) {
 	served("/", http.StatusOK, "revision b")
 	waitVersion(b)
 	served("/release/sample.txt", http.StatusOK, sampleReleaseAsset)
+
+	t.Run("ambiguous storefront binding", func(t *testing.T) {
+		const domain = "repeated.myshopify.com"
+		for _, id := range []string{"store-first", "store-second"} {
+			one("mutation createStore", map[string]any{"storeId": id, "domain": domain})
+		}
+		q := call(t, "query storeByDomain", map[string]any{"domain": domain})
+		page, err := owner.queries.ExecutePaginated(ctx, q, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(page.Rows) != 1 || page.NextCursor == "" {
+			t.Fatalf("first store page had %d rows, cursor present=%t", len(page.Rows), page.NextCursor != "")
+		}
+		next, err := owner.queries.ExecutePaginated(ctx, q, page.NextCursor)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(next.Rows) != 1 || next.Rows[0]["id"] == page.Rows[0]["id"] {
+			t.Fatal("second store page must contain the other matching row")
+		}
+		const manifest = "formatVersion: 1\nname: storefront\ndeployables:\n  - name: store\n    path: web\n    kind: shopify_storefront\n    deployment: {slug: shop}\n    binding: {store: repeated.myshopify.com}\n"
+		fixture.advance(t, strings.Repeat("c", 40), map[string]string{"memql-package.yaml": manifest, "web/dist/index.html": "storefront design"})
+		const packageID = "storefront-source"
+		one("mutation createPackage", map[string]any{"packageId": packageID, "accountId": "self", "name": "storefront", "sourceKind": "repo", "repoUrl": fixture.repoURL, "repoRef": "main", "credentialId": credential["credentialId"]})
+		analysis := one("builtin packageDeploy", map[string]any{"packageId": packageID})
+		run := one("builtin packageDeploy", map[string]any{"packageId": packageID, "deploymentId": analysis["deploymentId"], "confirm": true})
+		outcomes, _ := run["deployables"].([]any)
+		if len(outcomes) != 1 {
+			t.Fatalf("expected one storefront outcome, got %d", len(outcomes))
+		}
+		out, _ := outcomes[0].(map[string]any)
+		note, _ := out["refusal"].(map[string]any)
+		if run["status"] != "succeeded" || note["code"] != "deployable_store_unknown" || note["fatal"] != false {
+			t.Fatal("ambiguous store must be reported without preventing the candidate")
+		}
+		row := one("query sitesForPackage", map[string]any{"packageId": packageID})
+		binding, _ := row["binding"].(map[string]any)
+		if len(binding) != 0 || row["status"] != "draft" || row["candidateRef"] == nil || row["candidateRef"] == "" {
+			t.Fatal("storefront was not an unbound draft candidate")
+		}
+	})
 }
