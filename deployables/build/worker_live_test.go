@@ -19,6 +19,15 @@ func TestLiveBuildOnWorkbench(t *testing.T) {
 		t.Fatal("run through make test-live with a workbench")
 	}
 	source, plan := fixture(t, false)
+	// Installed project tools are executables in the build workspace.
+	// Exercise an offline npm script with the same layout as a real dependency.
+	source["web/build.sh"].Data = append(source["web/build.sh"].Data, []byte(`
+mkdir -p node_modules/.bin
+printf '%s\n' '#!/usr/bin/env node' 'require("node:fs").writeFileSync("dist/tool.txt", "ran")' > node_modules/.bin/fixture
+chmod 0700 node_modules/.bin/fixture
+printf '%s\n' '{"scripts":{"build":"fixture"}}' > package.json
+npm run build
+`)...)
 	files, err := Build(t.Context(), "live-deployment", source, plan)
 	if err != nil {
 		t.Fatal(err)
@@ -27,6 +36,9 @@ func TestLiveBuildOnWorkbench(t *testing.T) {
 		t.Fatalf("unexpected build output: %q", files)
 	}
 
+	if string(files["tool.txt"]) != "ran" {
+		t.Fatal("project tool did not run")
+	}
 	// A second node type may have a valid instance signature. The worker still
 	// requires the API node role before it reads any source.
 	t.Setenv("MEMQL_NODE_TYPE", "workbench")

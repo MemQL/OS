@@ -5,7 +5,7 @@ configure_workbench_live() {
     export MEMQL_DEPLOYABLES_BUILD_URL="http://127.0.0.1:$((BASE + 6))"
     MEMQL_NODE_BOOTSTRAP_TOKEN="$(head -c 32 /dev/urandom | base64)"
     export MEMQL_NODE_BOOTSTRAP_TOKEN
-    local image="${MEMQL_DEPLOYABLES_BUILD_IMAGE:-node:22-bookworm-slim}"
+    local image="${MEMQL_DEPLOYABLES_BUILD_IMAGE:-node:26.15.0-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f}"
     docker image inspect "$image" >/dev/null 2>&1 || docker pull "$image" >/dev/null
 }
 start_workbench_live() {
