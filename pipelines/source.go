@@ -38,7 +38,9 @@ func githubRepository(raw string) (githubRepo, error) {
 	if len(parts) != 2 {
 		return githubRepo{}, errors.New("source_unreadable: expected an owner and repository")
 	}
-	parts[1] = strings.TrimSuffix(parts[1], ".git")
+	if strings.HasSuffix(strings.ToLower(parts[1]), ".git") {
+		parts[1] = parts[1][:len(parts[1])-len(".git")]
+	}
 	for _, part := range parts {
 		if !repositoryPart.MatchString(part) || part == "." || part == ".." {
 			return githubRepo{}, errors.New("source_unreadable: invalid repository name")
@@ -51,7 +53,11 @@ func (r githubRepo) request(ctx context.Context, client *http.Client, suffix, to
 }
 
 func (r githubRepo) requestType(ctx context.Context, client *http.Client, suffix, token string, limit int64, accept string) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.github.com/repos/"+r.owner+"/"+r.name+"/"+suffix, nil)
+	endpoint := "https://api.github.com/repos/" + r.owner + "/" + r.name
+	if suffix != "" {
+		endpoint += "/" + suffix
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -77,12 +83,44 @@ func (r githubRepo) requestType(ctx context.Context, client *http.Client, suffix
 	}
 	return data, nil
 }
+func redirectRepository(u *url.URL) string {
+	path := strings.TrimPrefix(u.EscapedPath(), "/")
+	switch u.Host {
+	case "api.github.com":
+		var ok bool
+		path, ok = strings.CutPrefix(path, "repos/")
+		if !ok {
+			return ""
+		}
+	case "codeload.github.com":
+	default:
+		return ""
+	}
+	parts := strings.SplitN(path, "/", 3)
+	if len(parts) < 2 || !repositoryPart.MatchString(parts[0]) || !repositoryPart.MatchString(parts[1]) {
+		return ""
+	}
+	return parts[0] + "/" + parts[1]
+}
+
 func sourceClient() *http.Client {
 	return &http.Client{Timeout: 15 * time.Minute, CheckRedirect: func(req *http.Request, via []*http.Request) error {
-		if len(via) >= 5 || req.URL.Scheme != "https" || req.URL.User != nil || (req.URL.Host != "api.github.com" && req.URL.Host != "codeload.github.com" && req.URL.Host != "release-assets.githubusercontent.com") {
+		if len(via) >= 5 || req.URL.Scheme != "https" || req.URL.User != nil {
 			return errors.New("unsupported repository download redirect")
 		}
-		if req.URL.Host != via[0].URL.Host {
+		original := via[0].URL
+		if req.URL.Host == "release-assets.githubusercontent.com" {
+			prefix := "/repos/" + redirectRepository(original) + "/releases/assets/"
+			if !strings.HasPrefix(original.EscapedPath(), prefix) {
+				return errors.New("unexpected release asset redirect")
+			}
+		} else {
+			registered := redirectRepository(original)
+			if registered == "" || !strings.EqualFold(registered, redirectRepository(req.URL)) {
+				return errors.New("source repository moved; register its current address")
+			}
+		}
+		if req.URL.Host != original.Host {
 			req.Header.Del("Authorization")
 		}
 		return nil

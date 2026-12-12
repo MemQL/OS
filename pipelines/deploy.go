@@ -29,7 +29,7 @@ func (s *Sources) deployAccess(ctx context.Context, row map[string]any) error {
 	if account == "" || !s.capable(ctx, account, "read", "data") || !s.capable(ctx, account, "read", "app:deployables") || !s.capable(ctx, account, "execute", "app:deployables/deploy") {
 		return fmt.Errorf("%w: package deployment requires access to the source account", memql.ErrCapabilityNotHeld)
 	}
-	return nil
+	return authorizePlatformSource(ctx, s.engine, s.client, row)
 }
 func (s *Sources) gate(ctx context.Context, pid string) (func(), error) {
 	db, err := memql.ResolveWriteGatePool(s.gateDB, "repository deployment", "GateDB")
@@ -74,7 +74,7 @@ func (s *Sources) Deploy(ctx context.Context, args map[string]any, publish Publi
 		return nil, errors.New("deploymentId requires confirmation")
 	}
 	placements, _ := args["placements"].(map[string]any)
-	return s.run(ctx, row, did, confirm, "", placements, publish)
+	return s.run(ctx, row, did, confirm, nil, placements, publish)
 }
 func latestApproval(newestFirst []map[string]any) *packages.Report {
 	for _, row := range newestFirst {
@@ -128,9 +128,9 @@ func failedRun(did string, staged []map[string]any) map[string]any {
 	}
 	return args
 }
-func (s *Sources) run(ctx context.Context, row map[string]any, did string, confirm bool, automaticVersion string, placements map[string]any, publish PublishFunc) (out map[string]any, err error) {
+func (s *Sources) run(ctx context.Context, row map[string]any, did string, confirm bool, upstream *downloadedSource, placements map[string]any, publish PublishFunc) (out map[string]any, err error) {
 	pid := canonical(packageConcept, value(row, "id"))
-	isAuto := automaticVersion != ""
+	isAuto := upstream != nil
 	newRun := did == ""
 	history, err := s.query(ctx, "packageDeployments", map[string]any{"packageId": pid})
 	if err != nil {
@@ -138,7 +138,7 @@ func (s *Sources) run(ctx context.Context, row map[string]any, did string, confi
 	}
 	previous := latestApproval(history)
 	if isAuto {
-		sum := sha256.Sum256([]byte(pid + "\x00" + automaticVersion))
+		sum := sha256.Sum256([]byte(pid + "\x00" + upstream.version))
 		did = fmt.Sprintf("%s:auto-%x", deploymentConcept, sum[:])
 	} else if newRun {
 		did = rowID(deploymentConcept)
@@ -202,25 +202,41 @@ func (s *Sources) run(ctx context.Context, row map[string]any, did string, confi
 	}()
 	if newRun {
 		if isAuto {
-			snapshot, err = s.fetchVersion(ctx, row, automaticVersion)
+			snapshot, err = s.storeDownload(ctx, row, upstream)
 		} else {
-			snapshot, err = s.Fetch(ctx, pid)
+			download, fetchErr := s.inspectUpstream(ctx, row, true)
+			if fetchErr != nil {
+				return nil, fetchErr
+			}
+			snapshot, err = s.storeDownload(ctx, row, download)
 		}
 		if err != nil {
 			return nil, err
 		}
 		defer snapshot.Close()
-		if err = s.write(auth.ContextWithInternalOrigin(ctx), "recordPackageDeploymentReport", map[string]any{"deploymentId": did, "report": snapshot.Report, "sourceVersion": snapshot.Version, "snapshotArtifactId": snapshot.ArtifactID}); err != nil {
+		checked, err := sourceFence(auth.ContextWithInternalOrigin(ctx), row)
+		if err != nil {
 			return nil, err
 		}
-		if err = s.write(auth.ContextWithInternalOrigin(ctx), "recordPackageName", map[string]any{"packageId": pid, "name": snapshot.Report.Name}); err != nil {
+		if err = s.write(checked, "recordPackageDeploymentReport", map[string]any{"deploymentId": did, "report": snapshot.Report, "sourceVersion": snapshot.Version, "snapshotArtifactId": snapshot.ArtifactID}); err != nil {
+			return nil, err
+		}
+		if err = s.write(checked, "recordPackageName", map[string]any{"packageId": pid, "name": snapshot.Report.Name}); err != nil {
 			return nil, err
 		}
 		declares := make([]map[string]any, 0, len(snapshot.Report.Deployables))
 		for _, d := range snapshot.Report.Deployables {
 			declares = append(declares, map[string]any{"name": d.Name, "kind": d.Kind})
 		}
-		if err = s.write(auth.ContextWithInternalOrigin(ctx), "recordPackageDeployables", map[string]any{"packageId": pid, "declares": declares}); err != nil {
+		fresh, err := s.currentSource(ctx, row)
+		if err != nil {
+			return nil, err
+		}
+		checked, err = sourceFence(auth.ContextWithInternalOrigin(ctx), fresh)
+		if err != nil {
+			return nil, err
+		}
+		if err = s.write(checked, "recordPackageDeployables", map[string]any{"packageId": pid, "declares": declares}); err != nil {
 			return nil, err
 		}
 	}
@@ -238,12 +254,9 @@ func (s *Sources) run(ctx context.Context, row map[string]any, did string, confi
 	if publish == nil {
 		return nil, errors.New("deployables publisher unavailable")
 	}
-	fresh, err := s.packageRow(ctx, pid)
+	fresh, err := s.currentSource(ctx, row)
 	if err != nil {
 		return nil, err
-	}
-	if value(fresh, "accountId") != value(row, "accountId") || !same(value(fresh, "ownerUserId"), value(row, "ownerUserId")) {
-		return nil, errors.New("package ownership changed before confirmation")
 	}
 	if isAuto && fresh["autoDeploy"] != true {
 		return nil, errors.New("automatic deployment was disabled")
@@ -251,17 +264,23 @@ func (s *Sources) run(ctx context.Context, row map[string]any, did string, confi
 	if err = s.deployAccess(ctx, fresh); err != nil {
 		return nil, err
 	}
-	if err = s.write(auth.ContextWithInternalOrigin(ctx), "advancePackageDeployment", map[string]any{"deploymentId": did, "status": "building"}); err != nil {
+	// The publisher also uses this witness when it records a site's candidate.
+	// Its build can take longer than a change to the source or its policy.
+	publishCtx, err := sourceFence(ctx, fresh)
+	if err != nil {
 		return nil, err
 	}
-	outcomes, err = publish(ctx, Run{PackageID: pid, DeploymentID: did, OwnerID: value(row, "ownerUserId"), AccountID: value(row, "accountId"), Snapshot: snapshot, Placements: placements, Automatic: isAuto})
+	if err = s.write(auth.ContextWithInternalOrigin(publishCtx), "advancePackageDeployment", map[string]any{"deploymentId": did, "status": "building"}); err != nil {
+		return nil, err
+	}
+	outcomes, err = publish(publishCtx, Run{PackageID: pid, DeploymentID: did, OwnerID: value(row, "ownerUserId"), AccountID: value(row, "accountId"), Snapshot: snapshot, Placements: placements, Automatic: isAuto})
 	if err != nil {
 		return nil, err
 	}
 	if outcomes == nil {
 		outcomes = []map[string]any{}
 	}
-	if err = s.write(auth.ContextWithInternalOrigin(ctx), "closePackageDeployment", map[string]any{"deploymentId": did, "status": "succeeded", "finishedAt": now(), "deployables": outcomes}); err != nil {
+	if err = s.write(auth.ContextWithInternalOrigin(publishCtx), "closePackageDeployment", map[string]any{"deploymentId": did, "status": "succeeded", "finishedAt": now(), "deployables": outcomes}); err != nil {
 		return nil, err
 	}
 	result["status"] = "succeeded"
@@ -308,41 +327,47 @@ func (s *Sources) pollOne(instance context.Context, id string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	_, version, err := s.head(instance, row)
+	owner := value(row, "ownerUserId")
+	if owner == "" {
+		return false, errors.New("source has no owner")
+	}
+	user, err := s.one(auth.ContextWithInternalOrigin(instance), "userByIdSystem", map[string]any{"userId": owner})
 	if err != nil {
 		return false, err
 	}
+	if !same(value(user, "id"), owner) || strings.TrimSpace(value(user, "role")) == "" || user["active"] == false {
+		return false, errors.New("source owner is inactive")
+	}
+	ownerCtx := auth.ContextWithUserActor(auth.ContextWithClientOrigin(instance), owner)
+	ownerCtx = auth.ContextWithAccess(ownerCtx, &auth.AccessContext{UserId: owner, Role: auth.Role(value(user, "role"))})
+	upstream, err := s.inspectUpstream(ownerCtx, row, true)
+	if err != nil {
+		return false, err
+	}
+	defer upstream.close()
+	version := upstream.version
 	available := version != value(row, "deployedVersion")
 	changed := version != value(row, "latestKnownVersion") || row["updateAvailable"] != available
 	if changed {
-		at, _ := time.Parse(time.RFC3339Nano, value(row, "createdAt"))
-		if err := s.write(auth.ContextWithInternalOrigin(instance), "recordPackageUpstreamVersion", map[string]any{"packageId": id, "latestKnownVersion": version, "updateAvailable": available, "versionTime": memql.VersionTimeAfter(at, time.Now()).Format(time.RFC3339Nano)}); err != nil {
+		at := packageVersion(row)
+		checked, err := sourceFence(auth.ContextWithInternalOrigin(instance), row)
+		if err != nil {
+			return false, err
+		}
+		if err := s.write(checked, "recordPackageUpstreamVersion", map[string]any{"packageId": id, "latestKnownVersion": version, "updateAvailable": available, "versionTime": memql.VersionTimeAfter(at, time.Now()).Format(time.RFC3339Nano)}); err != nil {
 			return false, err
 		}
 	}
 	if row["autoDeploy"] != true || !available {
 		return changed, nil
 	}
-	owner := value(row, "ownerUserId")
-	if owner == "" {
-		return changed, errors.New("source has no owner")
-	}
-	user, err := s.one(auth.ContextWithInternalOrigin(instance), "userByIdSystem", map[string]any{"userId": owner})
-	if err != nil {
-		return changed, err
-	}
-	if !same(value(user, "id"), owner) || strings.TrimSpace(value(user, "role")) == "" || user["active"] == false {
-		return changed, errors.New("source owner is inactive")
-	}
-	ownerCtx := auth.ContextWithUserActor(auth.ContextWithClientOrigin(instance), owner)
-	ownerCtx = auth.ContextWithAccess(ownerCtx, &auth.AccessContext{UserId: owner, Role: auth.Role(value(user, "role"))})
-	row, err = s.packageRow(ownerCtx, id)
+	row, err = s.currentSource(ownerCtx, row)
 	if err != nil {
 		return changed, err
 	}
 	if err = s.deployAccess(ownerCtx, row); err != nil {
 		return changed, err
 	}
-	outcome, err = s.run(ownerCtx, row, "", false, version, nil, s.publisher())
+	outcome, err = s.run(ownerCtx, row, "", false, upstream, nil, s.publisher())
 	return changed, err
 }

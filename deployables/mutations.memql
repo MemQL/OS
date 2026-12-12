@@ -13,13 +13,12 @@
 /// Register a tracked package. The person's write: they supply the source, and the engine supplies
 /// the identity and the name.
 ///
-/// `name` is an argument here and only here, because no analysis has read the tree yet. The first
-/// analysis that does overwrites it with the manifest's name, through recordPackageName.
+/// The source guard checks the repository before this row exists. A deployment records the
+/// manifest's name through recordPackageName.
 ///
 /// `credentialId` names one of the caller's source credentials and is a plain string on purpose: no
 /// argument here carries a token value, and the fetcher resolves the name under this package's
-/// owner, so naming somebody else's credential buys nothing but a credential_not_found at the next
-/// fetch.
+/// owner. Registration and subsequent fetches require that person's active credential.
 @actor
 @requiresCapability("execute", "app:pipelines/repositories")
 mutation package createPackage {

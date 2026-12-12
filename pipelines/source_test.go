@@ -156,3 +156,10 @@ func TestAutomaticDeploymentParksWhenTheManifestBuildPipelineChanges(t *testing.
 		t.Fatal("new pipeline command inherited an older approval")
 	}
 }
+
+func TestSourceRecognizesCaseInsensitiveGitSuffix(t *testing.T) {
+	repo, err := githubRepository("https://github.com/MemQL/Engine.GiT")
+	if err != nil || repo.name != "Engine" {
+		t.Fatalf("normalized repository = %v, error %v", repo, err)
+	}
+}

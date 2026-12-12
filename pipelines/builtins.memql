@@ -43,3 +43,10 @@ builtin packageRegisterSource {
   repoRef       string
   credentialId  string
 }
+
+@sdk
+@executor("integration.pipelines.listPlatformRepositories")
+@requiresCapability("read", "app:pipelines")
+@description("List the platform repositories available from first start. A linked repository includes its running version when the build records one. Listing grants no authority to operate on a repository.")
+builtin listPlatformRepositories {
+}

@@ -81,7 +81,7 @@ func (u *sourceUpstream) RoundTrip(r *http.Request) (*http.Response, error) {
 	u.mu.Lock()
 	if r.Header.Get("Authorization") != "Bearer "+u.token {
 		status = http.StatusUnauthorized
-	} else if r.URL.Path == "/repos/example/sample/commits/main" {
+	} else if r.URL.Path == "/repos/example/sample/commits/main" || r.URL.Path == "/repos/example/sample/commits/first" || r.URL.Path == "/repos/example/sample/commits/second" {
 		data = []byte(fmt.Sprintf(`{"sha":%q}`, u.head))
 		status = 200
 	} else if r.URL.Path == "/repos/example/sample/releases/tags/v1" {
@@ -257,6 +257,55 @@ func TestSourceDeliveryLive(t *testing.T) {
 	if len(published) != 2 || len(history) != 3 || history[0]["status"] != "awaiting_confirm" {
 		t.Fatalf("changed plan did not park: published %d, runs %v", len(published), history)
 	}
+	// A source that loses its project layout cannot register under a new ID
+	// or advance a previously valid package, even if its manifest still parses.
+	badVersion := version("d")
+	fixture.advance(t, badVersion, map[string]string{"memql-package.yaml": manifest})
+	for _, tc := range []struct {
+		name, invoke string
+		args         map[string]any
+	}{
+		{"packageRegisterSource", "builtin packageRegisterSource", map[string]any{"packageId": "invalid-registration", "accountId": "self", "repoUrl": fixture.repoURL, "repoRef": "main", "credentialId": id}},
+		{"createPackage", "mutation createPackage", map[string]any{"packageId": "invalid-mutation", "accountId": "self", "name": "sample", "sourceKind": "repo", "repoUrl": fixture.repoURL, "repoRef": "main", "credentialId": id}},
+	} {
+		if _, err := owner.queries.ExecuteNamed(ctx, tc.name, call(t, tc.invoke, tc.args)); err == nil {
+			t.Errorf("%s accepted an invalid project", tc.name)
+		}
+		if rows := owner.mustRows(t, ctx, "packageById", call(t, "query packageById", map[string]any{"packageId": tc.args["packageId"]})); len(rows) != 0 {
+			t.Errorf("%s left a registered package on refusal", tc.name)
+		}
+	}
+	row := map[string]any{"ownerUserId": ownerID, "accountId": "self", "name": "sample", "sourceKind": "repo", "repoUrl": fixture.repoURL, "repoRef": "main", "credentialId": id, "status": "active"}
+	payload, err := json.Marshal(row)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const rawID = "v1:deployables:package:invalid-direct"
+	if _, err := owner.queries.ExecuteNamed(ctx, "insert", fmt.Sprintf("insert(%s, id=%s, payload=%s)", parser.QuoteString("v1:deployables:package"), parser.QuoteString(rawID), payload)); err == nil {
+		t.Error("a direct package write registered an invalid project")
+	}
+	if snapshot, err := sources.Fetch(caller, packageID); err == nil {
+		snapshot.Close()
+		t.Error("a manual fetch accepted a repository that stopped qualifying")
+	}
+	result, err := node.Engine().Execute(auth.ContextWithInternalOrigin(instance), "builtin packagePollUpstream()")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stats := memql.MaterializeRows(result.OutputPayload())
+	if len(stats) != 1 || fmt.Sprint(stats[0]["failed"]) != "1" || fmt.Sprint(stats[0]["updated"]) != "0" {
+		t.Errorf("poll of invalid project: %v", stats)
+	}
+	source = owner.mustRows(t, ctx, "packageById", call(t, "query packageById", map[string]any{"packageId": packageID}))
+	if len(source) != 1 || source[0]["latestKnownVersion"] != version("c") || len(runs()) != len(history) || len(published) != 2 {
+		t.Error("invalid revision changed the last accepted version, deployment history or published site")
+	}
+	fixture.advance(t, version("e"), map[string]string{"memql-package.yaml": manifest, "dist/index.html": "restored sample"})
+	poll()
+	source = owner.mustRows(t, ctx, "packageById", call(t, "query packageById", map[string]any{"packageId": packageID}))
+	if len(source) != 1 || source[0]["latestKnownVersion"] != version("e") {
+		t.Error("polling did not resume after the project layout was restored")
+	}
 	// A shared account does not transfer one person's pasted credential.
 	developer := enrol(t, ctx, identity, owner, "developer")
 	developer.connect(t, ctx, api)
@@ -284,7 +333,9 @@ func TestSourceDeliveryLive(t *testing.T) {
 			t.Fatal("a direct insert impersonated the credential owner")
 		}
 	}
-	developer.mustRows(t, ctx, "createPackage", call(t, "mutation createPackage", map[string]any{"packageId": "sample-dev", "accountId": "self", "name": "mine", "sourceKind": "repo", "repoUrl": fixture.repoURL, "repoRef": "main", "credentialId": id}))
+	if _, err := developer.queries.ExecuteNamed(ctx, "createPackage", call(t, "mutation createPackage", map[string]any{"packageId": "sample-dev", "accountId": "self", "name": "mine", "sourceKind": "repo", "repoUrl": fixture.repoURL, "repoRef": "main", "credentialId": id})); err == nil {
+		t.Error("a developer registered a source with another person's credential")
+	}
 	if snapshot, e := sources.Fetch(devCtx, "sample-dev"); e == nil {
 		snapshot.Close()
 		t.Fatal("a developer could fetch with another person's credential")

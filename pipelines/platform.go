@@ -1,0 +1,125 @@
+package pipelines
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"runtime/debug"
+	"strings"
+
+	"github.com/MemQL/Engine/component/auth"
+	memorynodes "github.com/MemQL/Engine/component/database/memory-nodes"
+	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/Engine/core/buildinfo"
+)
+
+// This catalogue belongs to the linked app. A new instance can read it before
+// anyone registers a project or supplies a repository credential.
+var platformRepositories = [...]string{"Engine", "OS", "Project"}
+
+type platformRepository struct {
+	Name    string `json:"name"`
+	RepoURL string `json:"repoUrl"`
+	Version string `json:"version,omitempty"`
+}
+
+func platformCatalog(info *debug.BuildInfo, commit string) []platformRepository {
+	list := make([]platformRepository, 0, len(platformRepositories))
+	for _, name := range platformRepositories {
+		module := "github.com/MemQL/" + name
+		repo := platformRepository{Name: name, RepoURL: "https://" + module}
+		if info != nil {
+			if info.Main.Path == module {
+				repo.Version = info.Main.Version
+				if repo.Version == "" || repo.Version == "(devel)" {
+					repo.Version = commit
+				}
+			}
+			for _, dep := range info.Deps {
+				if dep.Path != module {
+					continue
+				}
+				if dep.Replace != nil {
+					dep = dep.Replace
+				}
+				if dep.Path == module && dep.Version != "(devel)" {
+					repo.Version = dep.Version
+				}
+				break
+			}
+		}
+		list = append(list, repo)
+	}
+	return list
+}
+
+func (*Sources) listPlatformRepositories(context.Context, map[string]any, int) ([]memorynodes.MemoryNode, error) {
+	info, _ := debug.ReadBuildInfo()
+	return nodes(map[string]any{"repositories": platformCatalog(info, buildinfo.Commit())})
+}
+
+func isPlatformRepository(repo githubRepo) bool {
+	if !strings.EqualFold(repo.owner, "MemQL") {
+		return false
+	}
+	for _, name := range platformRepositories {
+		if strings.EqualFold(repo.name, name) {
+			return true
+		}
+	}
+	return false
+}
+
+func platformRefusal() error {
+	return fmt.Errorf("%w: platform repository actions require the caller's own current repository write access", memql.ErrCapabilityNotHeld)
+}
+
+func authorizePlatformSource(ctx context.Context, runner memql.QueryRunner, client *http.Client, row map[string]any) error {
+	raw := value(row, "repoUrl")
+	if raw == "" {
+		return nil
+	}
+	repo, err := githubRepository(raw)
+	if err != nil {
+		return fmt.Errorf("%w: invalid source repository", memql.ErrInvalidArgument)
+	}
+	return checkPlatformAccess(ctx, runner, client, repo, value(row, "ownerUserId"), value(row, "credentialId"))
+}
+
+func (s *Sources) authorizePlatformRepository(ctx context.Context, repo githubRepo, ownerID, credentialID string) error {
+	return checkPlatformAccess(ctx, s.engine, s.client, repo, ownerID, credentialID)
+}
+
+func checkPlatformAccess(ctx context.Context, runner memql.QueryRunner, client *http.Client, repo githubRepo, ownerID, credentialID string) error {
+	if !isPlatformRepository(repo) {
+		return nil
+	}
+	ac, ok := auth.AccessFromContext(ctx)
+	if !ok || ac.Synthetic || !same(ac.UserId, ownerID) || credentialID == "" {
+		return platformRefusal()
+	}
+	token, _, err := readSourceCredential(ctx, runner, credentialID, ownerID)
+	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return platformRefusal()
+	}
+
+	// The provider, rather than a MemQL role or a successful public read,
+	// supplies repository authority. It is never cached between actions.
+	data, err := repo.request(ctx, client, "", token, 1<<20)
+	if err != nil {
+		return platformRefusal()
+	}
+	var view struct {
+		ID          int64
+		FullName    string `json:"full_name"`
+		Permissions struct{ Admin, Maintain, Push bool }
+	}
+	if json.Unmarshal(data, &view) != nil || view.ID <= 0 || !strings.EqualFold(view.FullName, repo.owner+"/"+repo.name) || !(view.Permissions.Admin || view.Permissions.Maintain || view.Permissions.Push) {
+		return platformRefusal()
+	}
+	return nil
+}

@@ -14,10 +14,11 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/MemQL/Engine/sdk/go/client"
 )
 
-// Connect to the independently running E7 workloads. Everything after owner
-// setup is a call from the same operator executable delivered to OS users.
+// Connect to the independently running E7 workloads through the SDK and operator.
 func TestDeployCommandOnE7(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Minute)
 	defer cancel()
@@ -26,6 +27,51 @@ func TestDeployCommandOnE7(t *testing.T) {
 		endpoint: requiredTestEnv(t, "E7_API_ADDRESS"), bearer: person.token,
 		sourceToken: requiredTestEnv(t, "E7_SOURCE_TOKEN"),
 	}
+	person.connect(t, ctx, cmd.endpoint)
+	t.Run("source policy on a fresh instance", func(t *testing.T) {
+		rows := person.mustRows(t, ctx, "listPlatformRepositories", call(t, "builtin listPlatformRepositories", nil))
+		if len(rows) != 1 {
+			t.Fatalf("expected one platform catalog, got %d rows", len(rows))
+		}
+		repos, _ := rows[0]["repositories"].([]any)
+		want := map[string]bool{"Engine": true, "OS": true, "Project": true}
+		for _, repo := range repos {
+			row, _ := repo.(map[string]any)
+			name, _ := row["name"].(string)
+			if !want[name] || row["repoUrl"] != "https://github.com/MemQL/"+name {
+				t.Fatalf("unexpected platform repository: %v", row)
+			}
+			delete(want, name)
+		}
+		if len(want) != 0 {
+			t.Fatalf("missing platform repositories: %v", want)
+		}
+
+		cred, _ := cmd.call(t, ctx, "credential", "--label", "source policy fixture")["credentialId"].(string)
+		if cred == "" {
+			t.Fatal("missing fixture credential ID")
+		}
+		for _, tc := range []struct {
+			pkg, url, ref, code, credential string
+		}{
+			{"p2-platform", "https://github.com/MemQL/OS", "main", "PermissionDenied", ""},
+			{"p2-incomplete", "https://github.com/example/sample", "incomplete", "InvalidArgument", cred},
+		} {
+			args := map[string]any{"packageId": tc.pkg, "accountId": "self", "repoUrl": tc.url, "repoRef": tc.ref}
+			if tc.credential != "" {
+				args["credentialId"] = tc.credential
+			}
+			_, err := person.queries.ExecuteNamed(ctx, "packageRegisterSource", call(t, "builtin packageRegisterSource", args))
+			var refusal *client.QueryError
+			if !errors.As(err, &refusal) || refusal.Code != tc.code || !engineReference.MatchString(refusal.Reference) {
+				t.Fatalf("register %s: expected %s with a reference, got %v", tc.pkg, tc.code, err)
+			}
+			rows := person.mustRows(t, ctx, "packageById", call(t, "query packageById", map[string]any{"packageId": "v1:deployables:package:" + tc.pkg}))
+			if len(rows) != 0 {
+				t.Fatalf("a refused registration left a package for %s", tc.pkg)
+			}
+		}
+	})
 	cmd.publishSample(t, ctx, "e7-sample", requiredTestEnv(t, "E7_SITE_DOMAIN"),
 		requiredTestEnv(t, "E7_SITES_ADDRESS"), "published on the local cluster")
 }

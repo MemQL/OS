@@ -2,6 +2,7 @@ package pipelines
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -77,6 +78,12 @@ func (s *Sources) registerSource(ctx context.Context, args map[string]any, _ int
 	if err != nil {
 		return nil, err
 	}
+	if len(rows) > 0 && (len(rows) != 1 || !source.matches(rows[0], ac.UserId)) {
+		return nil, fmt.Errorf("%w: package unavailable for registration", memql.ErrInvalidArgument)
+	}
+	if err := s.checkRegistration(ctx, source, ac.UserId); err != nil {
+		return nil, err
+	}
 	if len(rows) == 0 {
 		create := map[string]any{
 			"packageId": source.packageID, "accountId": source.accountID, "name": memql.BareShortId(source.packageID),
@@ -87,7 +94,7 @@ func (s *Sources) registerSource(ctx context.Context, args map[string]any, _ int
 			create["credentialId"] = source.credentialID
 		}
 		absent := memql.ContextWithRowVersionFence(ctx, packageConcept, source.packageID, time.Time{})
-		if err := s.write(absent, "createPackage", create); err != nil {
+		if err := s.write(withCheckedRegistration(absent, source, ac.UserId), "createPackage", create); err != nil {
 			if memql.IsRowVersionChanged(err) {
 				return nil, fmt.Errorf("%w: package unavailable for registration", memql.ErrInvalidArgument)
 			}
@@ -102,4 +109,38 @@ func (s *Sources) registerSource(ctx context.Context, args map[string]any, _ int
 		return nil, fmt.Errorf("%w: package unavailable for registration", memql.ErrInvalidArgument)
 	}
 	return nodes(map[string]any{"packageId": source.packageID, "status": "active"})
+}
+
+// Source fetches can overlap direct writes, which do not take the polling
+// gate. Refreshing after our own bookkeeping may advance the row version,
+// but must never authorize an archive for a different repository or owner.
+func (s *Sources) currentSource(ctx context.Context, inspected map[string]any) (map[string]any, error) {
+	source, err := readRegistrationSource(inspected, "id")
+	if err != nil {
+		return nil, err
+	}
+	fresh, err := s.packageRow(ctx, source.packageID)
+	if err != nil {
+		return nil, err
+	}
+	if !source.matches(fresh, value(inspected, "ownerUserId")) {
+		return nil, memql.ErrRowVersionChanged
+	}
+	return fresh, nil
+}
+
+func packageVersion(row map[string]any) time.Time {
+	if timestamp, ok := row["createdAt"].(time.Time); ok {
+		return timestamp
+	}
+	timestamp, _ := time.Parse(time.RFC3339Nano, value(row, "createdAt"))
+	return timestamp
+}
+
+func sourceFence(ctx context.Context, row map[string]any) (context.Context, error) {
+	version := packageVersion(row)
+	if version.IsZero() {
+		return nil, errors.New("source version unavailable")
+	}
+	return memql.ContextWithRowVersionFence(ctx, packageConcept, value(row, "id"), version), nil
 }

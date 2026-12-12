@@ -8,6 +8,7 @@ import (
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/pipelines"
 )
 
 func init() {
@@ -53,10 +54,10 @@ func guardDeployment(ctx context.Context, w *memql.GuardedWrite) error {
 	return nil
 }
 func guardPackage(ctx context.Context, w *memql.GuardedWrite) error {
-	if auth.OriginFromContext(ctx).IsInternal() {
-		return nil
-	}
 	final := w.Row()
+	if auth.OriginFromContext(ctx).IsInternal() {
+		return pipelines.CheckSourceWrite(ctx, w, final)
+	}
 	if err := authorizeCredentialSource(ctx, w.Prior, final); err != nil {
 		return err
 	}
@@ -84,5 +85,5 @@ func guardPackage(ctx context.Context, w *memql.GuardedWrite) error {
 			return fmt.Errorf("%w: source owner is immutable", memql.ErrCapabilityNotHeld)
 		}
 	}
-	return nil
+	return pipelines.CheckSourceWrite(ctx, w, final)
 }
