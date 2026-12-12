@@ -32,7 +32,8 @@ func wireSites(w *app.Wiring) error {
 		if err != nil || !ok || !strings.HasPrefix(id, sites.SiteConcept+":") {
 			return app.Row{}, false, err
 		}
-		return reader.Get(ctx, sites.SiteConcept, id)
+		row, found, err := reader.Get(ctx, sites.SiteConcept, id)
+		return row, found && row.ID == id, err
 	}}
 	return w.Handle(app.Route{Pattern: "GET /", Surface: app.Public, Handler: http.Handler(h)})
 }

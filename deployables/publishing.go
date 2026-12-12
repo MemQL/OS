@@ -62,7 +62,7 @@ func guardSitePublication(ctx context.Context, w *memql.GuardedWrite) error {
 		return fmt.Errorf("%w: %v", memql.ErrInvalidArgument, err)
 	}
 	host := siteText(row, "hostname")
-	if host == "" || host == siteText(w.Prior, "hostname") {
+	if host == "" {
 		return nil
 	}
 	if err := validateGeneratedHost(host, siteDomain()); err != nil {

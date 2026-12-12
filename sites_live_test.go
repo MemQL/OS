@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"io"
 	"net/http"
 	"os"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/MemQL/Engine/component/filestore"
 	"github.com/MemQL/OS/deployables/sites"
+	"github.com/uptrace/bun/driver/pgdriver"
 )
 
 // Through the production SDK and the sites node, prove that a staged version
@@ -55,6 +57,20 @@ func verifyLiveSiteVersions(t *testing.T, ctx context.Context, p *livePerson, id
 	mut("createSite", map[string]any{"siteId": id, "hostname": host, "accountId": "self", "kind": "static", "bundleRef": a, "status": "live"})
 	get(host, 200, "version A")
 	get("unknown.example.test", 404, "")
+	// A site created by the earlier release predates the hostname register.
+	// Model that starting state, then make an ordinary write through the SDK.
+	db := sql.OpenDB(pgdriver.NewConnector(pgdriver.WithDSN(os.Getenv("MEMQL_DATABASE_DSN"))))
+	defer db.Close()
+	result, err := db.ExecContext(ctx, "DELETE FROM instance_hostnames WHERE hostname = $1 AND holder = $2", host, sites.SiteConcept+":"+id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if count, err := result.RowsAffected(); err != nil || count != 1 {
+		t.Fatalf("expected one existing hostname claim, got %d: %v", count, err)
+	}
+	get(host, 404, "")
+	mut("updateSiteStatus", map[string]any{"siteId": id, "status": "live"})
+	get(host, 200, "version A")
 	b := put("version B")
 	mut("setSiteCandidate", map[string]any{"siteId": id, "candidateRef": b})
 	get(host, 200, "version A")
