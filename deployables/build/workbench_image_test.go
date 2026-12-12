@@ -44,7 +44,7 @@ docker --version >/dev/null
 git init -q
 test "$(git rev-parse --is-inside-work-tree)" = true
 mkdir -p dist
-node -e 'if (process.versions.node.split(".")[0] !== "22") process.exit(1); require("fs").writeFileSync("dist/index.html", "built from source")'
+node -e 'if (process.versions.node !== "` + workbenchNodeVersion(t) + `") process.exit(1); require("fs").writeFileSync("dist/index.html", "built from source")'
 `)
 	files, err := newWorker().localBuild(t.Context(), "workbench-image", source, plan)
 	if err != nil {

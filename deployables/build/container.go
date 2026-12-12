@@ -15,6 +15,8 @@ import (
 	"github.com/google/uuid"
 )
 
+const defaultBuildImage = "node:26.15.0-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f"
+
 // This script runs inside a disposable container. The command comes from the
 // source manifest. The API process and the workbench host never evaluate it.
 const buildScript = `set -eu
@@ -33,7 +35,7 @@ tar -czf - .
 func runIsolated(ctx context.Context, tree fs.FS, dep packages.DeployableReport) (map[string][]byte, error) {
 	image := os.Getenv("MEMQL_DEPLOYABLES_BUILD_IMAGE")
 	if image == "" {
-		image = "node:26.15.0-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f"
+		image = defaultBuildImage
 	}
 	// The worker operator may supply a network with restricted registry egress
 	// for dependency installs. A build cannot select the network or its image.
