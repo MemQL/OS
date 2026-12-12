@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/MemQL/Engine/app"
 	"github.com/MemQL/Engine/component/node"
 	"github.com/MemQL/Engine/core/publicerror"
 	"github.com/MemQL/OS/deployables/packages"
@@ -29,11 +30,35 @@ const buildTimeout = 15 * time.Minute
 
 var ErrNoWorker = errors.New("no build node is available for this deployment")
 
-var apiIdentity = sync.OnceValue(func() *node.Identity { return node.NewIdentity("") })
+type BuildFunc func(context.Context, string, fs.FS, packages.DeployableReport) (map[string][]byte, error)
 
-// Build takes a snapshot and plan from an authorized deployment. Prebuilt output
-// is read from that snapshot; all build commands execute on the workbench node.
+type builder struct {
+	identity *node.Identity
+	worker   *worker
+}
+
+// BuilderFor connects a node's deployment provider to its build service.
+// A workbench runs local scheduled builds and API requests through one slot.
+func BuilderFor(w *app.Wiring) (BuildFunc, error) {
+	b := builder{identity: node.NewIdentity("")}
+	if w.NodeType() == "workbench" {
+		b.worker = newWorker()
+		b.worker.logger = w.Logger()
+		if err := w.Handle(app.Route{Pattern: "POST " + workerPath, Surface: app.SignedIn, Handler: b.worker}); err != nil {
+			return nil, err
+		}
+	}
+	return b.build, nil
+}
+
+var defaultBuilder = sync.OnceValue(func() *builder { return &builder{identity: node.NewIdentity("")} })
+
+// Build forwards an authorized API-side build or reads prebuilt output.
 func Build(ctx context.Context, deploymentID string, source fs.FS, plan packages.DeployableReport) (map[string][]byte, error) {
+	return defaultBuilder().build(ctx, deploymentID, source, plan)
+}
+
+func (b *builder) build(ctx context.Context, deploymentID string, source fs.FS, plan packages.DeployableReport) (map[string][]byte, error) {
 	if deploymentID == "" || plan.Name == "" || plan.Problem != nil || !relative(plan.Path) || !relative(plan.Output) {
 		return nil, errors.New("invalid deployment build plan")
 	}
@@ -61,6 +86,9 @@ func Build(ctx context.Context, deploymentID string, source fs.FS, plan packages
 		}
 		return files, nil
 	}
+	if b.worker != nil {
+		return b.worker.localBuild(ctx, deploymentID, source, plan)
+	}
 	address := os.Getenv(workerEnv)
 	if address == "" {
 		return nil, ErrNoWorker
@@ -68,7 +96,7 @@ func Build(ctx context.Context, deploymentID string, source fs.FS, plan packages
 	if _, err := workerURL(address); err != nil {
 		return nil, err
 	}
-	id := apiIdentity()
+	id := b.identity
 	if id.Type != node.NodeTypeBFF {
 		return nil, errors.New("only the API node dispatches deployment builds")
 	}

@@ -15,22 +15,12 @@ import (
 	"slices"
 	"time"
 
-	"github.com/MemQL/Engine/app"
 	"github.com/MemQL/Engine/component/identity"
 	"github.com/MemQL/Engine/component/identity/verifier"
 	"github.com/MemQL/OS/deployables/packages"
 )
 
-func init() {
-	app.RegisterWiring("deployables-build", func(w *app.Wiring) error {
-		if w.NodeType() != "workbench" {
-			return nil
-		}
-		worker := newWorker()
-		worker.logger = w.Logger()
-		return w.Handle(app.Route{Pattern: "POST " + workerPath, Surface: app.SignedIn, Handler: worker})
-	})
-}
+var ErrWorkerBusy = errors.New("workbench is busy")
 
 type worker struct {
 	active chan struct{}
@@ -40,6 +30,27 @@ type worker struct {
 
 func newWorker() *worker {
 	return &worker{active: make(chan struct{}, 1), logger: slog.Default(), run: runIsolated}
+}
+
+func (w *worker) acquire() bool {
+	select {
+	case w.active <- struct{}{}:
+		return true
+	default:
+		return false
+	}
+}
+
+func (w *worker) release() { <-w.active }
+
+func (w *worker) localBuild(ctx context.Context, _ string, source fs.FS, plan packages.DeployableReport) (map[string][]byte, error) {
+	if !w.acquire() {
+		return nil, ErrWorkerBusy
+	}
+	defer w.release()
+	ctx, cancel := context.WithTimeout(ctx, buildTimeout)
+	defer cancel()
+	return w.run(ctx, source, plan)
 }
 
 func (w *worker) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
@@ -54,13 +65,11 @@ func (w *worker) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 		identity.WriteHTTPError(rw, r, w.logger, http.StatusBadRequest, "invalid_argument", "missing deployment build identity")
 		return
 	}
-	select {
-	case w.active <- struct{}{}:
-		defer func() { <-w.active }()
-	default:
-		identity.WriteHTTPError(rw, r, w.logger, http.StatusServiceUnavailable, "unavailable", "workbench is busy")
+	if !w.acquire() {
+		identity.WriteHTTPError(rw, r, w.logger, http.StatusServiceUnavailable, "unavailable", ErrWorkerBusy.Error())
 		return
 	}
+	defer w.release()
 	ctx, cancel := context.WithTimeout(r.Context(), buildTimeout)
 	defer cancel()
 	deadline := time.Now().Add(buildTimeout)

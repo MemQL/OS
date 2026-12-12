@@ -164,3 +164,21 @@ func TestForwardRefusesIncompleteWorkerOutput(t *testing.T) {
 		t.Fatal("accepted output without index.html")
 	}
 }
+
+func TestScheduledAndForwardedBuildsShareTheWorkbenchSlot(t *testing.T) {
+	source, plan := fixture(t, false)
+	w := newWorker()
+	w.run = func(ctx context.Context, tree fs.FS, dep packages.DeployableReport) (map[string][]byte, error) {
+		return map[string][]byte{"index.html": []byte(dep.Name)}, nil
+	}
+	run := w.localBuild
+	out, err := run(t.Context(), "automatic", source, plan)
+	if err != nil || string(out["index.html"]) != "web" {
+		t.Fatalf("scheduled build: %s, %v", out["index.html"], err)
+	}
+	w.active <- struct{}{}
+	if _, err := run(t.Context(), "automatic", source, plan); !errors.Is(err, ErrWorkerBusy) {
+		t.Fatalf("second build accepted while the worker is busy: %v", err)
+	}
+	<-w.active
+}
