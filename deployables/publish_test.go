@@ -122,3 +122,23 @@ func TestPackageOriginCanOnlyBeRecordedByThePipeline(t *testing.T) {
 		}
 	}
 }
+
+func TestSamePackageNameCannotAcquireAnotherSiteOnRetry(t *testing.T) {
+	plan := []packages.DeployableReport{{Name: "docs", Kind: packages.KindStatic, Deployment: &packages.ManifestDeployment{Slug: "docs"}}}
+	allow := func(string, string) bool { return true }
+	sitesFor := func(pkg, account string) string {
+		t.Helper()
+		stages, err := prepareStages(pkg, account, "example.test", false, plan, nil, nil, allow)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return stages[0].siteID
+	}
+	id := sitesFor("v1:deployables:package:one", "a")
+	if id != sitesFor("v1:deployables:package:one", "b") {
+		t.Fatal("an unseen or partially staged package site could be duplicated in a second account")
+	}
+	if id == sitesFor("v1:deployables:package:two", "a") {
+		t.Fatal("different packages share a site")
+	}
+}
