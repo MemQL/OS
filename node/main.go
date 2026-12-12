@@ -4,6 +4,7 @@ package main
 import (
 	"github.com/MemQL/Engine/app"
 
+	_ "github.com/MemQL/OS/branding"
 	_ "github.com/MemQL/OS/deployables"
 	_ "github.com/MemQL/OS/pipelines"
 )

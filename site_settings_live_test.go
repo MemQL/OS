@@ -70,6 +70,10 @@ func TestSiteSettingsCasesLive(t *testing.T) {
 		p.id, _ = rows[0]["id"].(string)
 	}
 
+	t.Run("account brand kits", func(t *testing.T) {
+		verifyBrandKits(t, ctx, people["owner"], people["developer"], people["admin"])
+	})
+
 	// Each site, created by its own creator in the instance's own account.
 	run := fmt.Sprintf("%d", time.Now().UnixNano()%1e9)
 	siteID := map[string]string{}

@@ -1,0 +1,24 @@
+use accounts.concepts.{ account }
+
+/// A named, versioned pair of palettes owned by one account.
+@serverWritten
+@rowAuthz(clusterOwner, rankFloor="developer")
+@belongsTo(account, stated)
+concept brandKit {
+  accountId   string!
+  name        string!
+  revision    string!
+  light       object!
+  dark        object!
+  status      enum("active", "archived")!
+  archivedAt  string
+}
+
+/// A single selection per account. Until there is a selection, its starter is the default.
+@serverWritten
+@rowAuthz(clusterOwner, rankFloor="developer")
+@belongsTo(account, stated)
+concept brandDefault {
+  accountId  string!
+  kitId      string!
+}

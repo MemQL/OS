@@ -1,0 +1,62 @@
+@sdk
+@executor("integration.branding.resolve")
+@requiresCapability("read", "app:branding")
+@description("Resolve the active kit of the output's account. Omit kitId to use its default.")
+builtin brandKitResolve {
+  accountId  string!
+  kitId      string
+}
+
+@sdk
+@executor("integration.branding.list")
+@requiresCapability("read", "app:branding")
+@description("List the active kits of one account, including its default.")
+builtin brandKitList {
+  accountId  string!
+}
+
+@sdk
+@executor("integration.branding.create")
+@args(profile="object")
+@requiresCapability("execute", "app:branding/manage")
+@description("Create a kit with both palettes in one account.")
+builtin brandKitCreate {
+  accountId  string!
+  name       string!
+  light      object!
+  dark       object!
+}
+
+@sdk
+@executor("integration.branding.update")
+@args(profile="object")
+@requiresCapability("execute", "app:branding/manage")
+@description("Replace a kit's name and palettes if its revision still matches.")
+builtin brandKitUpdate {
+  accountId         string!
+  kitId             string!
+  expectedRevision  string!
+  name              string!
+  light             object!
+  dark              object!
+}
+
+@sdk
+@executor("integration.branding.selectDefault")
+@requiresCapability("execute", "app:branding/manage")
+@description("Switch the account's default from the expected kit to another active kit in that account.")
+builtin brandKitSelectDefault {
+  accountId          string!
+  kitId              string!
+  expectedDefaultId  string!
+}
+
+@sdk
+@executor("integration.branding.delete")
+@requiresCapability("execute", "app:branding/manage")
+@description("Delete a kit at the expected revision. Switch the default first if needed.")
+builtin brandKitDelete {
+  accountId         string!
+  kitId             string!
+  expectedRevision  string!
+}

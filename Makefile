@@ -25,7 +25,7 @@ test: lint test-client
 
 ## Run the generated Deployables client checks with the pinned test tools.
 test-client:
-	@GO="$(GO)" bash scripts/build-tool.sh client "$(ENGINE_REPO)" "$(ENGINE_COMMIT)" "$(MOVED)" .cache deployables pipelines
+	@GO="$(GO)" bash scripts/build-tool.sh client "$(ENGINE_REPO)" "$(ENGINE_COMMIT)" "$(MOVED)" .cache deployables pipelines branding
 
 ## Run the WebAssembly lifecycle tests in headless Chromium.
 test-web:

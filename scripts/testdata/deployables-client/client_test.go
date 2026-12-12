@@ -51,3 +51,16 @@ func TestSandboxSessionLookupIsAbsentFromPublicClient(t *testing.T) {
 		t.Fatal("server-only sandbox session lookup has a public client method")
 	}
 }
+
+func TestBrandKitOperations(t *testing.T) {
+	_ = (*client.QueryClient).BrandKitCreate
+	_ = (*client.QueryClient).BrandKitUpdate
+	_ = (*client.QueryClient).BrandKitDelete
+	_ = (*client.QueryClient).BrandKitSelectDefault
+	_ = (*client.QueryClient).BrandKitList
+	_ = (*client.QueryClient).BrandKitResolve
+	wire := client.BrandKitResolveBuild(client.BrandKitResolveArgs{AccountId: "self"})
+	if wire != `builtin brandKitResolve(accountId: "self")` {
+		t.Fatalf("unexpected default selection %s", wire)
+	}
+}

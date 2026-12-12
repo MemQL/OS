@@ -1,0 +1,37 @@
+@serverOnly
+@actor
+@cache(0)
+query brandKit storedBrandKit {
+  args {
+    accountId  string!
+    kitId      string!
+  }
+  filter  row => row.accountId == args.accountId && row.id == args.kitId
+  shape   brandKitFull
+}
+
+@serverOnly
+@actor
+@cache(0)
+query brandDefault storedBrandDefault {
+  args {
+    accountId  string!
+    defaultId  string!
+  }
+  filter  row => row.accountId == args.accountId && row.id == args.defaultId
+  shape   brandDefaultFull
+}
+
+/// Include archived rows so a deleted starter cannot reappear.
+@serverOnly
+@actor
+@cache(0)
+query brandKit storedAccountKits {
+  args {
+    accountId  string!
+  }
+  filter    row => row.accountId == args.accountId
+  sort      "row.createdAt", "desc"
+  paginate  50
+  shape     brandKitFull
+}

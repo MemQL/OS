@@ -1,0 +1,32 @@
+@serverOnly
+@actor
+mutation brandKit saveBrandKit {
+  args {
+    kitId       string!
+    accountId   string!
+    name        string!
+    revision    string!
+    light       object!
+    dark        object!
+    status      string!
+    archivedAt  string
+  }
+  insert {
+    accept { accountId, name, revision, light, dark, status, archivedAt }
+    stamp { id: args.kitId }
+  }
+}
+
+@serverOnly
+@actor
+mutation brandDefault saveBrandDefault {
+  args {
+    defaultId  string!
+    accountId  string!
+    kitId      string!
+  }
+  insert {
+    accept { accountId, kitId }
+    stamp { id: args.defaultId }
+  }
+}

@@ -1,0 +1,6 @@
+@description("Owner can use kits in an authorized account.")
+seed capability cap-owner-read-app-branding { roleSlug: "owner" verb: "read" resourceType: "app:branding" predefined: true }
+@description("Developer can use kits in an authorized account.")
+seed capability cap-developer-read-app-branding { roleSlug: "developer" verb: "read" resourceType: "app:branding" predefined: true }
+@description("Owner can create, edit, select and delete kits in an authorized account.")
+seed capability cap-owner-execute-app-branding-manage { roleSlug: "owner" verb: "execute" resourceType: "app:branding/manage" predefined: true }
