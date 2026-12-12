@@ -2,6 +2,7 @@ package deployables
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -68,5 +69,9 @@ func guardSitePublication(ctx context.Context, w *memql.GuardedWrite) error {
 	if err := validateGeneratedHost(host, siteDomain()); err != nil {
 		return fmt.Errorf("%w: %v", memql.ErrInvalidArgument, err)
 	}
-	return w.ClaimHostname(ctx, host)
+	err := w.ClaimHostname(ctx, host)
+	if errors.Is(err, memql.ErrHostnameTaken) || errors.Is(err, memql.ErrHostnameReserved) {
+		return fmt.Errorf("%w: %w", memql.ErrInvalidArgument, err)
+	}
+	return err
 }

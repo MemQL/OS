@@ -5,12 +5,14 @@ package main
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"io"
 	"net/http"
 	"os"
 	"testing"
 
 	"github.com/MemQL/Engine/component/filestore"
+	"github.com/MemQL/Engine/sdk/go/client"
 	"github.com/MemQL/OS/deployables/sites"
 	"github.com/uptrace/bun/driver/pgdriver"
 )
@@ -56,6 +58,11 @@ func verifyLiveSiteVersions(t *testing.T, ctx context.Context, p *livePerson, id
 	a := put("version A")
 	mut("createSite", map[string]any{"siteId": id, "hostname": host, "accountId": "self", "kind": "static", "bundleRef": a, "status": "live"})
 	get(host, 200, "version A")
+	_, err = p.queries.ExecuteNamed(ctx, "createSite", call(t, "mutation createSite", map[string]any{
+		"siteId": id + "-other", "hostname": host, "accountId": "self", "kind": "static", "bundleRef": "",
+	}))
+	requireLiveValidationError(t, err)
+	get(host, 200, "version A")
 	get("unknown.example.test", 404, "")
 	// A site created by the earlier release predates the hostname register.
 	// Model that starting state, then make an ordinary write through the SDK.
@@ -76,9 +83,7 @@ func verifyLiveSiteVersions(t *testing.T, ctx context.Context, p *livePerson, id
 	get(host, 200, "version A")
 	name := "promoteSiteCandidate"
 	_, err = p.queries.ExecuteNamed(ctx, name, call(t, "mutation "+name, map[string]any{"siteId": id, "candidateRef": a}))
-	if err == nil {
-		t.Fatal("stale candidate promoted")
-	}
+	requireLiveValidationError(t, err)
 	get(host, 200, "version A")
 	mut(name, map[string]any{"siteId": id, "candidateRef": b})
 	get(host, 200, "version B")
@@ -99,4 +104,12 @@ func verifyStorefrontSite(t *testing.T, ctx context.Context, owner *livePerson, 
 		"siteId": id, "hostname": host, "accountId": "self", "kind": "shopify_storefront", "bundleRef": ref, "status": "live",
 	}))
 	verifyLiveStorefront(t, ctx, owner, os.Getenv("LIVE_SITES_HTTP"), id, host)
+}
+
+func requireLiveValidationError(t *testing.T, err error) {
+	t.Helper()
+	var reply *client.QueryError
+	if !errors.As(err, &reply) || reply.Code != "InvalidArgument" || !engineReference.MatchString(reply.Reference) {
+		t.Fatalf("expected a validation refusal with a public reference, got %v", err)
+	}
 }

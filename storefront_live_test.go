@@ -97,9 +97,8 @@ func verifyLiveStorefront(t *testing.T, ctx context.Context, owner *livePerson, 
 		t.Fatal("bound site did not serve its bundle with the store's policy")
 	}
 	wrong := fmt.Sprintf("insert(%s, id=%s, payload={\"storefrontTokenRef\":\"SHOPIFY_OTHER_STOREFRONT_TOKEN\"})", parser.QuoteString("v1:deployables:store"), parser.QuoteString(storeID))
-	if _, err := owner.queries.ExecuteNamed(ctx, "insert", wrong); err == nil {
-		t.Fatal("direct store write accepted the wrong reference")
-	}
+	_, err = owner.queries.ExecuteNamed(ctx, "insert", wrong)
+	requireLiveValidationError(t, err)
 	config("connected")
 	run("updateSiteStoreBinding", map[string]any{"siteId": siteID, "storeId": ""})
 	config("unbound")
