@@ -166,7 +166,7 @@ func (p *publisher) publish(ctx context.Context, run pipelines.Run) ([]map[strin
 		if busy && holder != sites.SiteConcept+":"+memql.BareShortId(s.siteID) {
 			return nil, errors.New("deployment hostname unavailable")
 		}
-		if s.prior == nil && !run.Automatic && s.plan.Kind == packages.KindStorefront {
+		if s.placeServingStore {
 			s.binding, s.note, err = p.storeBinding(ctx, s.account, s.plan.Binding)
 			if err != nil {
 				return nil, err

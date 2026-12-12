@@ -16,6 +16,7 @@ import (
 )
 
 type siteStage struct {
+	placeServingStore              bool
 	plan                           packages.DeployableReport
 	siteID, hostname, account, ref string
 	prior, binding, previewBinding map[string]any
@@ -83,9 +84,7 @@ func prepareStages(pkg, defaultAccount, domain string, automatic bool, plans []p
 				return nil, fmt.Errorf("placement does not match existing site for %q", plan.Name)
 			}
 		} else {
-			if automatic {
-				return nil, fmt.Errorf("automatic deployment has no confirmed site placement for %q", plan.Name)
-			}
+			s.placeServingStore = !automatic && plan.Kind == packages.KindStorefront
 			if acct != "" {
 				s.account = acct
 			}
