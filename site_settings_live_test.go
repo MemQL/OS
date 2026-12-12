@@ -165,6 +165,7 @@ func TestSiteSettingsCasesLive(t *testing.T) {
 		readBack("after " + when)
 	}
 	t.Run("public site versions", func(t *testing.T) { verifyLiveSiteVersions(t, ctx, people["owner"], "sample-"+run) })
+	t.Run("public storefront binding", func(t *testing.T) { verifyStorefrontSite(t, ctx, people["owner"], "shop-"+run) })
 }
 
 func sameUser(a, b string) bool {
