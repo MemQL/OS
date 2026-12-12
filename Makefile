@@ -31,13 +31,13 @@ test-client:
 test-web:
 	BROWSER="$(BROWSER)" $(GO) test -count=1 -v ./interface/web/testdata/browser
 
-## Build the sign-in node and the API node into bin/: the engine and the apps here.
+## Build the sign-in, API and general-purpose OS node programs into bin/.
 nodes:
 	$(GO) build -tags identity -o bin/os-identity ./node
 	$(GO) build -tags bff -o bin/os-bff ./node
 	$(GO) build -o bin/os-node ./node
 
-## Run the site settings cases through the SDK against the nodes built here, on a fresh database.
+## Run the live SDK, build worker and public site cases on a fresh database.
 test-live: nodes
 	@GO="$(GO)" bash scripts/live.sh
 
