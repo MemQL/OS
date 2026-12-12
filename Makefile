@@ -61,3 +61,17 @@ test-e7: deploy-cli
 test-i1: deploy-cli
 	$(GO) test -count=1 ./scripts/testdata/e7-source
 	@GO="$(GO)" bash scripts/test-i1.sh
+
+.PHONY: images publish-images test-release-images
+
+## Build four OS-linked node images using the pinned Engine recipe.
+images:
+	@GO="$(GO)" bash scripts/os-images.sh build
+
+## Publish those images to IMAGE_REGISTRY and record their digests in IMAGE_PINS.
+publish-images:
+	@GO="$(GO)" bash scripts/os-images.sh publish
+
+## Exercise the published workbench toolchain and run a fresh installation by digest.
+test-release-images:
+	@GO="$(GO)" bash scripts/test-e7.sh --release-images

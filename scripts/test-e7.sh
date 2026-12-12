@@ -3,6 +3,16 @@
 # The owner claim and sample rows belong to that instance until it is removed.
 set -euo pipefail
 source scripts/cluster-test-helpers.sh
+mode=${1:-source}
+case "$mode" in
+    source) ;;
+    --release-images) exec "${GO:-go}" run ./scripts/releasecheck install ;;
+    --from-snapshots|--installed-release)
+        : "${D8_ENGINE_PINS:?name the Engine registry pins file}" "${D8_OS_PINS:?name the OS registry pins file}"
+        [[ $D8_ENGINE_PINS == /* && $D8_OS_PINS == /* ]] || { echo "Use absolute paths for release pins" >&2; exit 1; }
+        ;;
+    *) echo "Unknown installation test mode" >&2; exit 1 ;;
+esac
 # With no supplied cluster, install exactly the Engine root version pinned by
 # OS. Development may explicitly name an Engine source tree; only its private
 # copy is built. Never run commands in another working checkout.
@@ -29,9 +39,18 @@ run_disposable() (
     }
     trap dispose EXIT
     mkdir "$temp/engine"
-    if [[ -n "${E7_ENGINE_DIR:-}" ]]; then
-        [[ -f "$E7_ENGINE_DIR/scripts/local-instance.sh" ]] || { echo "E7_ENGINE_DIR must contain the Engine local instance installer" >&2; exit 1; }
-        rsync -a --exclude=.git --exclude=/.cache --exclude=/bin "$E7_ENGINE_DIR/" "$temp/engine/"
+    local engine_dir=${E7_ENGINE_DIR:-} inner_mode=source
+    local -a image_args=()
+    if [[ $mode == --from-snapshots ]]; then
+        engine_dir=${D8_ENGINE_DIR:-}
+        inner_mode=--installed-release
+        make deploy-cli
+        "${GO:-go}" test -count=1 -tags releaseimages -run '^TestPublishedWorkbenchBuildsSource$' ./deployables/build
+        image_args=(LOCAL_IMAGE_PINS="$D8_ENGINE_PINS" LOCAL_REGISTRY_CONFIG="${LOCAL_REGISTRY_CONFIG:-}" LOCAL_REGISTRY_NETWORK="${LOCAL_REGISTRY_NETWORK:-}")
+    fi
+    if [[ -n "$engine_dir" ]]; then
+        [[ -f "$engine_dir/scripts/local-instance.sh" ]] || { echo "The Engine checkout must contain its local instance installer" >&2; exit 1; }
+        rsync -a --exclude=.git --exclude=/.cache --exclude=/bin "$engine_dir/" "$temp/engine/"
     else
         version=$(GOWORK=off "${GO:-go}" list -m -f '{{if not .Replace}}{{.Version}}{{end}}' github.com/MemQL/Engine)
         [[ "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-+][A-Za-z0-9.+-]+)?$ ]] || { echo "OS must pin a released Engine version" >&2; exit 1; }
@@ -40,11 +59,19 @@ run_disposable() (
         git -C "$temp/engine" checkout -q --detach FETCH_HEAD
         [[ "$(<"$temp/engine/VERSION")" == "$version" || "v$(<"$temp/engine/VERSION")" == "$version" ]] || { echo "Engine release version mismatch" >&2; exit 1; }
     fi
-    GOWORK=auto make -C "$temp/engine" local-up LOCAL_INSTANCE="$name" LOCAL_STATE="$state" LOCAL_NAMESPACE=memql \
+    if [[ $mode == --from-snapshots ]] && ! grep -q LOCAL_IMAGE_PINS "$temp/engine/scripts/local-instance.sh"; then
+        echo "This Engine installer predates digest pulls. Set D8_ENGINE_DIR to an Engine checkout with release image support." >&2
+        exit 1
+    fi
+    GOWORK=auto make -C "$temp/engine" local-up "${image_args[@]+"${image_args[@]}"}" LOCAL_INSTANCE="$name" LOCAL_STATE="$state" LOCAL_NAMESPACE=memql \
         LOCAL_DATABASE_MODE=dedicated LOCAL_DOMAIN=example.test LOCAL_IDENTITY_ORIGIN=https://identity.test
-    E7_KUBECONFIG="$state/kubeconfig" E7_CLUSTER="$name" E7_NAMESPACE=memql bash scripts/test-e7.sh
+    E7_KUBECONFIG="$state/kubeconfig" E7_CLUSTER="$name" E7_NAMESPACE=memql bash scripts/test-e7.sh "$inner_mode"
 )
-if [[ -z "${E7_KUBECONFIG:-}" && -z "${E7_CLUSTER:-}" ]]; then
+if [[ $mode == --from-snapshots ]]; then
+    run_disposable
+    exit 0
+fi
+if [[ $mode == source && -z "${E7_KUBECONFIG:-}" && -z "${E7_CLUSTER:-}" ]]; then
     run_disposable
     exit 0
 fi
@@ -94,8 +121,30 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# Stage both executables locally. The registry is untouched.
-build_test_node_image "$work/image" "$image"
+# A digest install imports only its source-server fixture. All release
+# workloads run their own entrypoints from images pulled by kubelet.
+if [[ $mode == --installed-release ]]; then
+    server="k3d-$E7_CLUSTER-server-0"
+    node_os=$("${k[@]}" get node "$server" -o jsonpath='{.status.nodeInfo.operatingSystem}')
+    node_arch=$("${k[@]}" get node "$server" -o jsonpath='{.status.nodeInfo.architecture}')
+    verify_workload() {
+        local selector=$1 container=$2 pin=$3
+        "${k[@]}" get pods -l "$selector" -o json | "$D8_CHECK" pod "$server" "$node_os" "$node_arch" "$container" "$pin"
+    }
+    for role in identity api; do
+        verify_workload "app.kubernetes.io/name=$role" node "$(jq -er --arg key "$role" '.[$key]' "$D8_ENGINE_PINS")"
+    done
+    verify_workload "app.kubernetes.io/name=postgres" postgres "$(jq -er .database "$D8_ENGINE_PINS")"
+    forward_service identity 8080; export E7_IDENTITY_ADDRESS="$FORWARD_ADDRESS"
+    forward_service api 50051; export E7_API_ADDRESS="$FORWARD_ADDRESS"
+    export D8_OWNER_FILE="$work/owner-bearer"
+    "${GO:-go}" test -tags 'live e7' -count=1 -run '^TestReleaseEngineOwner$' -v .
+    for pid in "${pids[@]}"; do kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; done
+    pids=()
+    build_test_node_image "$work/image" "$image" --source-only
+else
+    build_test_node_image "$work/image" "$image"
+fi
 built=1
 docker save "$image" | docker exec -i "k3d-$E7_CLUSTER-server-0" ctr -n k8s.io images import - >/dev/null
 imported=1
@@ -141,11 +190,14 @@ done
 # Derive app node pods from the E7 API pod. The common config, scoped secrets,
 # restricted security context, readiness probe and mounted file claim stay the same.
 render_template() {
-    local kind=$1 base=$2
-    jq --arg kind "$kind" --arg image "$image" --arg prefix "$prefix" --arg ip "$source_ip" '
+    local kind=$1 base=$2 role_image=$image
+    if [[ $mode == --installed-release ]]; then role_image=$(jq -er --arg key "$kind" '.[$key]' "$D8_OS_PINS"); fi
+    jq --arg kind "$kind" --arg image "$role_image" --arg mode "$mode" --arg prefix "$prefix" --arg ip "$source_ip" '
       .spec.template |
       (.spec.containers[] | select(.name == "node")) |=
-        (.image = $image | .imagePullPolicy = "Never" | .command = ["/node"] | del(.args)) |
+        (.image = $image | if $mode == "--installed-release" then
+            .imagePullPolicy = "Always" | del(.command, .args)
+         else .imagePullPolicy = "Never" | .command = ["/node"] | del(.args) end) |
       if any(.spec.containers[] | select(.name == "node") | .volumeMounts[]?; .mountPath == "/tmp") then . else
         .spec.volumes += [{name:"os-tmp",emptyDir:{}}] |
         (.spec.containers[] | select(.name == "node")).volumeMounts += [{name:"os-tmp",mountPath:"/tmp"}]
@@ -186,4 +238,14 @@ E7_SITE_DOMAIN=$("${k[@]}" get configmap instance-config -o jsonpath='{.data.MEM
 export E7_SITE_DOMAIN
 E7_SOURCE_TOKEN=$(cat "$work/token")
 export E7_SOURCE_TOKEN
-"${GO:-go}" test -tags 'live e7' -count=1 -run '^TestDeployCommandOnE7$' -v .
+if [[ $mode == --installed-release ]]; then
+    for role in identity api; do
+        verify_workload "app.kubernetes.io/name=$role" node "$(jq -er --arg key "$role" '.[$key]' "$D8_OS_PINS")"
+    done
+    for role in sites workbench; do
+        verify_workload "app=$prefix-$role" node "$(jq -er --arg key "$role" '.[$key]' "$D8_OS_PINS")"
+    done
+    "${GO:-go}" test -tags 'live e7' -count=1 -run '^TestDeployOnReleaseImages$' -v .
+else
+    "${GO:-go}" test -tags 'live e7' -count=1 -run '^TestDeployCommandOnE7$' -v .
+fi

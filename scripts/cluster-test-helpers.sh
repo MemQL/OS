@@ -13,16 +13,26 @@ build_test_node_image() (
     esac
     mkdir -p "$build_dir/tmp"
     chmod 1777 "$build_dir/tmp"
-    CGO_ENABLED=0 GOOS=linux GOARCH=$arch "${GO:-go}" build -o "$build_dir/node" ./node
     CGO_ENABLED=0 GOOS=linux GOARCH=$arch "${GO:-go}" build -o "$build_dir/source" ./scripts/testdata/e7-source
-    chmod 0555 "$build_dir/node" "$build_dir/source"
-    cat > "$build_dir/Dockerfile" <<'DOCKERFILE'
+    chmod 0555 "$build_dir/source"
+    if [[ ${3:-} == --source-only ]]; then
+        cat > "$build_dir/Dockerfile" <<'DOCKERFILE'
+FROM scratch
+COPY source /source
+USER 65532:65532
+ENTRYPOINT ["/source"]
+DOCKERFILE
+    else
+        CGO_ENABLED=0 GOOS=linux GOARCH=$arch "${GO:-go}" build -o "$build_dir/node" ./node
+        chmod 0555 "$build_dir/node"
+        cat > "$build_dir/Dockerfile" <<'DOCKERFILE'
 FROM scratch
 COPY node source /
 COPY tmp /tmp
 USER 65532:65532
 ENTRYPOINT ["/node"]
 DOCKERFILE
+    fi
     docker build --quiet -t "$image" "$build_dir" >/dev/null
 )
 

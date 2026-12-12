@@ -21,6 +21,9 @@ copy.
 | `make deploy-cli` | Builds the headless operator program in `bin/os-deploy`; its help lists commands and environment inputs. |
 | `make test-e7` | Runs the headless deployment proof on a disposable E7 installation. |
 | `make test-i1` | Publishes a site in each of two instances on one local cluster, checks database and owner isolation, and takes one instance down while the other serves. |
+| `make images` | Builds identity, API, sites and workbench images with the pinned Engine recipe. |
+| `make publish-images` | Publishes the built images to IMAGE_REGISTRY and writes their registry digests to IMAGE_PINS. Public promotion also requires IMAGE_VERIFICATION from the cluster proof. |
+| `make test-release-images` | Tests the workbench and a fresh cluster using D8_ENGINE_PINS and D8_OS_PINS. Set D8_VERIFICATION to an absolute receipt path to record the verified digests. |
 | `make nodes` | Builds the sign-in, API and general-purpose OS node programs into `bin/`. |
 
 `make lint` builds the linter once from the engine commit the Makefile records,
