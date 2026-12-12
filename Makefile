@@ -75,3 +75,13 @@ publish-images:
 ## Exercise the published workbench toolchain and run a fresh installation by digest.
 test-release-images:
 	@GO="$(GO)" bash scripts/test-e7.sh --release-images
+
+.PHONY: pipeline-cli test-p3
+
+## The separate, headless pipeline operator. No node starts it automatically.
+pipeline-cli:
+	$(GO) build -o bin/os-pipeline ./cmd/os-pipeline
+
+## Verify isolated Jobs and persisted outcomes on a fresh local cluster.
+test-p3: pipeline-cli
+	@GO="$(GO)" bash scripts/test-p3.sh
