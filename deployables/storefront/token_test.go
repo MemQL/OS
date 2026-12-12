@@ -59,15 +59,19 @@ func TestTokenSetterAuthorizationAndSealedWrites(t *testing.T) {
 			ctx := auth.ContextWithAccess(context.Background(), &auth.AccessContext{UserId: "person-fixture", Role: auth.Role(tc.role)})
 			var writes []map[string]any
 			calls := 0
-			ops := tokenSetter{call: func(_ context.Context, fn string, args map[string]any) ([]map[string]any, error) {
+			ops := tokenSetter{gate: testTokenGate(), call: func(_ context.Context, fn string, args map[string]any) ([]map[string]any, error) {
 				calls++
 				switch fn {
 				case "query siteById":
 					return []map[string]any{{"id": "site", "kind": "shopify_storefront", "packageId": "pkg", "packageDeployableName": "web"}}, nil
 				case "query packageDeployments":
 					return []map[string]any{{"deployables": []any{map[string]any{"siteId": "v1:deployables:site:site"}}, "report": map[string]any{"deployables": []any{map[string]any{"name": "web", "binding": map[string]any{"store": "demo.myshopify.com"}}}}}}, nil
-				case "query storeByDomain":
-					return []map[string]any{{"id": "v1:deployables:store:demo", "domain": "demo.myshopify.com", "apiVersion": "2026-07"}}, nil
+				case "query storeById":
+					existingRef := ""
+					if tc.token == "" {
+						existingRef = tokenName("demo")
+					}
+					return []map[string]any{{"id": "v1:deployables:store:demo", "domain": "demo.myshopify.com", "apiVersion": "2026-07", "storefrontTokenRef": existingRef}}, nil
 				case "query sitesBoundToStore":
 					if tc.live {
 						return []map[string]any{{"status": "live", "binding": map[string]any{"storeId": "v1:deployables:store:demo"}}}, nil
