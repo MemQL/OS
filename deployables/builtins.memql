@@ -20,7 +20,7 @@ builtin packageDeploy {
 }
 
 @sdk
-@executor("integration.packages.setAutoDeploy")
+@executor("integration.pipelines.setAutoDeploy")
 @args(profile="object")
 @requiresCapability("execute", "app:pipelines/repositories")
 @description("Turn a source's auto-deploy on or off. With it on, a change the poll notices starts a run by itself, requested by the package's owner and marked automatic; the run confirms itself only when the new analysis plans exactly what the last confirmed run planned, and parks at the confirm gate for anything else, which is the same gate a person's deploy passes. Never more than one automatic run is live per package. With it off, which is the default, a noted change waits for a person. The write is owned: the guard admits the source's owner or a cluster owner. Returns {packageId, autoDeploy}.")

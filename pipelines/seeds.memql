@@ -5,3 +5,9 @@
 seed capability cap-owner-execute-app-pipelines-repositories { roleSlug: "owner" verb: "execute" resourceType: "app:pipelines/repositories" predefined: true }
 @description("developer: register a package source. This grants no authority over the repository itself.")
 seed capability cap-developer-execute-app-pipelines-repositories { roleSlug: "developer" verb: "execute" resourceType: "app:pipelines/repositories" predefined: true }
+
+@description("owner: read the Pipelines app.")
+seed capability cap-owner-read-app-pipelines { roleSlug: "owner" verb: "read" resourceType: "app:pipelines" predefined: true }
+
+@description("developer: read the Pipelines app.")
+seed capability cap-developer-read-app-pipelines { roleSlug: "developer" verb: "read" resourceType: "app:pipelines" predefined: true }
