@@ -5,13 +5,12 @@ package response
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"log/slog"
 	"sync"
 
 	"github.com/MemQL/OS/interface/access"
+	"github.com/MemQL/OS/internal/publicerror"
 )
 
 // Reply is ready for transport. It retains neither a failed operation's
@@ -51,13 +50,7 @@ func (r Reply) MarshalJSON() ([]byte, error) {
 			return data, err
 		}
 	}
-	type failure struct {
-		Message string `json:"message"`
-		ID      string `json:"error_id"`
-	}
-	return json.Marshal(struct {
-		Error failure `json:"error"`
-	}{failure{"Something went wrong. Contact an administrator with this reference.", id}})
+	return publicerror.Marshal(id)
 }
 
 type loggerKey struct{}
@@ -79,9 +72,7 @@ func Logger(ctx context.Context) *slog.Logger {
 // Use a server logger with the operation name or trace attached. A nil logger
 // uses the process default. Caller input never supplies the error reference.
 func Call[T any](ctx context.Context, logger *slog.Logger, operation func(context.Context) (T, error)) Reply {
-	var nonce [16]byte
-	rand.Read(nonce[:])
-	id := "ERR-" + hex.EncodeToString(nonce[:])
+	id := publicerror.NewID()
 	if logger == nil {
 		logger = slog.Default()
 	}

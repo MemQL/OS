@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -235,5 +237,25 @@ func TestSandboxRotationRechecksTheDeadlineAfterStanding(t *testing.T) {
 	w.Prior["expiresAt"] = time.Now()
 	if err := guardSandboxGrant(ctx, w); !errors.Is(err, memql.ErrCapabilityNotHeld) {
 		t.Fatal("rotation did not recheck grant expiry")
+	}
+}
+
+func TestSandboxFailureHasOnePrivateRecord(t *testing.T) {
+	var log strings.Builder
+	original := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(original) })
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&log, nil)))
+	rr := httptest.NewRecorder()
+	sandboxFailure(rr, httptest.NewRequest(http.MethodPost, "https://"+sandboxHost+"/", nil), errors.New("private reason"))
+	var entry struct {
+		ID     string `json:"error_id"`
+		Reason string `json:"reason"`
+	}
+	if json.Unmarshal([]byte(log.String()), &entry) != nil || entry.Reason != "private reason" || !regexp.MustCompile("^ERR-[0-9a-f]{32}$").MatchString(entry.ID) {
+		t.Fatal("expected a single correlated refusal in the private log")
+	}
+	want := `{"error":{"message":"Something went wrong. Contact an administrator with this reference.","error_id":"` + entry.ID + `"}}`
+	if rr.Code != http.StatusForbidden || strings.TrimSpace(rr.Body.String()) != want {
+		t.Fatal("public failure must contain only the safe message and same reference")
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"mime"
 	"net"
 	"net/http"
@@ -15,7 +16,7 @@ import (
 	"github.com/MemQL/Engine/app"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/deployables/sites"
-	"github.com/MemQL/OS/interface/response"
+	"github.com/MemQL/OS/internal/publicerror"
 )
 
 const (
@@ -132,11 +133,10 @@ func sandboxFailure(w http.ResponseWriter, r *http.Request, err error) {
 	if err == nil {
 		err = sandboxDenied
 	}
-	reply := response.Call(r.Context(), nil, func(ctx context.Context) (struct{}, error) {
-		response.Logger(ctx).Warn("sandbox entry refused", "reason", err)
-		return struct{}{}, err
-	})
+	id := publicerror.NewID()
+	slog.WarnContext(r.Context(), "sandbox entry refused", "error_id", id, "reason", err)
+	body, _ := publicerror.Marshal(id)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusForbidden)
-	_ = json.NewEncoder(w).Encode(reply)
+	_, _ = w.Write(body)
 }
