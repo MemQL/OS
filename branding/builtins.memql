@@ -78,7 +78,7 @@ builtin brandKitSetPalette {
 @executor("integration.branding.uploadAsset")
 @args(profile="object")
 @requiresCapability("execute", "app:branding/manage")
-@description("Add a logo, symbol, wordmark, icon, image or font to a kit if its revision still matches. The file, in base64, is kept exactly as uploaded. An upload to a held slot replaces it: one logo, symbol, wordmark or icon per mode, one image per name, one font per family, weight and style.")
+@description("Add a logo, symbol, wordmark, icon, image, font or override to a kit if its revision still matches. The file, in base64, is kept exactly as uploaded. An override is a PNG that replaces one of the kit's outputs: name it as brandOutputList does, at exactly that output's size, opaque where the output is. An upload to a held slot replaces it: one logo, symbol, wordmark or icon per mode, one image per name, one font per family, weight and style, one override per output.")
 builtin brandAssetUpload {
   accountId         string!
   kitId             string!
@@ -119,7 +119,7 @@ builtin brandAssetDelete {
 @sdk
 @executor("integration.branding.listOutputs")
 @requiresCapability("read", "app:branding")
-@description("List the files made from a kit for each platform: favicons and app icons for the web, iOS, Android, Windows, macOS and Linux, with store artwork. Each file is listed by name with its media type, size and SHA-256, or with why it could not be made. Omit kitId to use the account's default. Name a revision, with its kit, to list the files as they were then.")
+@description("List the files made from a kit for each platform: favicons and app icons for the web, iOS, Android, Windows, macOS and Linux, with store artwork. Each file is listed by name with its media type, size and SHA-256, or with why it could not be made, and with the override it is made from, if any. Omit kitId to use the account's default. Name a revision, with its kit, to list the files as they were then.")
 builtin brandOutputList {
   accountId  string!
   kitId      string
@@ -129,7 +129,7 @@ builtin brandOutputList {
 @sdk
 @executor("integration.branding.readOutput")
 @requiresCapability("read", "app:branding")
-@description("Read one file made from a kit, by its name from brandOutputList, in base64 parts of up to 2 MiB. Name an offset to read the part that starts there, and a revision to read the file as the kit made it then.")
+@description("Read one file made from a kit, by its name from brandOutputList, in base64 parts of up to 2 MiB. Name an offset to read the part that starts there, and a revision to read the file as the kit made it then. The answer names the override the file is made from, if any.")
 builtin brandOutputRead {
   accountId  string!
   kitId      string!

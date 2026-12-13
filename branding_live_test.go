@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"image/color"
 	"image/png"
 	"io/fs"
 	"maps"
@@ -552,6 +553,33 @@ func verifyBrandOutputs(t *testing.T, ctx context.Context, owner, dev, admin *li
 	if old := read(dev, kit["kitId"], "web/favicon.svg", kit["revision"]); digest(old) != before["web/favicon.svg"]["sha256"] {
 		t.Fatal("the revision before the upload reads another file")
 	}
+
+	// An override replaces one output, and the icon file that holds it;
+	// removing it brings back the output the kit makes.
+	small := image.NewNRGBA(image.Rect(0, 0, 16, 16))
+	for i := range small.Pix {
+		small.Pix[i] = []byte{0xC0, 0x20, 0x20, 0xff}[i%4]
+	}
+	var hand bytes.Buffer
+	if err := png.Encode(&hand, small); err != nil {
+		t.Fatal(err)
+	}
+	if code := reject(owner, "brandAssetUpload", map[string]any{"accountId": "self", "kitId": kit["kitId"], "expectedRevision": changed["revision"], "kind": "override", "name": "web/favicon-32.png", "content": base64.StdEncoding.EncodeToString(hand.Bytes())}); code != "InvalidArgument" {
+		t.Fatalf("an override of another size returned %s", code)
+	}
+	overridden := one(owner, "brandAssetUpload", map[string]any{"accountId": "self", "kitId": kit["kitId"], "expectedRevision": changed["revision"], "kind": "override", "name": "web/favicon-16.png", "content": base64.StdEncoding.EncodeToString(hand.Bytes())})
+	_, withOverride := list(dev, map[string]any{"accountId": "self", "kitId": kit["kitId"]})
+	if withOverride["web/favicon-16.png"]["override"] != overridden["assetId"] || withOverride["web/favicon.ico"]["sha256"] == after["web/favicon.ico"]["sha256"] {
+		t.Fatal("the override did not replace its output and the icon file")
+	}
+	if img, err := png.Decode(bytes.NewReader(read(dev, kit["kitId"], "web/favicon-16.png", nil))); err != nil || color.NRGBAModel.Convert(img.At(8, 8)) != small.At(8, 8) {
+		t.Fatalf("the overridden output is not the override: %v", err)
+	}
+	restored := one(owner, "brandAssetDelete", map[string]any{"accountId": "self", "kitId": kit["kitId"], "expectedRevision": overridden["revision"], "assetId": overridden["assetId"]})
+	if _, back := list(dev, map[string]any{"accountId": "self", "kitId": kit["kitId"], "revision": restored["revision"]}); !reflect.DeepEqual(back, after) {
+		t.Fatal("removing the override did not bring back the made outputs")
+	}
+
 	kept := map[string]bool{}
 	_ = filepath.WalkDir(filepath.Join(store, "branding"), func(path string, d fs.DirEntry, err error) error {
 		if err == nil && d.Type().IsRegular() && filepath.Base(filepath.Dir(path)) == "outputs" {

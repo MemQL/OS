@@ -131,7 +131,7 @@ func (m *maker) image(r recipe, s spec) (*image.RGBA64, string, error) {
 	}
 	missing := ""
 	switch s.Layout {
-	case "plain", "opaque", "dark":
+	case "plain", "opaque", "dark", "override":
 		missing, err = m.place(dst, a, all)
 	case "tinted":
 		if missing, err = m.place(dst, a, all); missing == "" && err == nil {

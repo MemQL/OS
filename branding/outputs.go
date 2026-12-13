@@ -268,9 +268,15 @@ func (k kit) plan() map[string]spec {
 	} else if light.Monogram {
 		figure.Ink = "#FFFFFF"
 	}
+	overrides := k.overrides()
 	specs := make(map[string]spec, len(recipes))
 	for _, r := range recipes {
 		s := spec{Version: version, Layout: r.layout, W: r.w, H: r.h, Alpha: r.alpha}
+		if a, ok := overrides[r.name]; ok {
+			s.Layout, s.Art = "override", &source{SHA256: a.SHA256, Size: a.Size, Format: a.Format}
+			specs[r.name] = s
+			continue
+		}
 		switch r.layout {
 		case "plain":
 			s.Art = &light
@@ -453,6 +459,7 @@ func (c *catalog) listOutputs(args map[string]any) (map[string]any, error) {
 	for name, o := range outputs {
 		list[name] = o.answer()
 	}
+	withOverrides(k, list)
 	return map[string]any{"accountId": k.AccountID, "kitId": k.ID, "revision": k.Revision, "outputs": list}, nil
 }
 
@@ -509,6 +516,7 @@ func (c *catalog) readOutput(args map[string]any) (map[string]any, error) {
 		}
 	}
 	row := o.answer()
+	withOverrides(k, map[string]any{name: row})
 	row["accountId"], row["kitId"], row["revision"], row["name"] = k.AccountID, k.ID, k.Revision, name
 	row["content"] = base64.StdEncoding.EncodeToString(data[offset:min(offset+maxReadBytes, len(data))])
 	row["offset"] = offset

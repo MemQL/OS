@@ -50,6 +50,7 @@ var kinds = map[string]struct {
 	"icon":     {[]string{"svg", "png", "webp"}, false},
 	"image":    {[]string{"svg", "png", "jpeg", "webp"}, true},
 	"font":     {[]string{"ttf", "otf", "woff2"}, false},
+	"override": {[]string{"png"}, false},
 }
 
 // Decoding a large image takes memory, so a node decodes two at a time.
@@ -61,15 +62,15 @@ func parseUpload(ctx context.Context, args map[string]any) (upload, error) {
 	kind := text(args, "kind")
 	rule, ok := kinds[kind]
 	if !ok {
-		return upload{}, invalid("expected a logo, symbol, wordmark, icon, image or font")
+		return upload{}, invalid("expected a logo, symbol, wordmark, icon, image, font or override")
 	}
 	for _, key := range []string{"family", "weight", "style"} {
 		if _, set := args[key]; set && kind != "font" {
 			return upload{}, invalid("only a font has a family, weight and style")
 		}
 	}
-	if _, set := args["name"]; set && kind != "image" {
-		return upload{}, invalid("only an image has a name")
+	if _, set := args["name"]; set && kind != "image" && kind != "override" {
+		return upload{}, invalid("only an image or an override has a name")
 	}
 	a := asset{Kind: kind, Mode: "any"}
 	if raw, set := args["mode"]; set {
@@ -77,18 +78,21 @@ func parseUpload(ctx context.Context, args map[string]any) (upload, error) {
 		if a.Mode != "light" && a.Mode != "dark" && a.Mode != "any" {
 			return upload{}, invalid("expected light, dark or any as the mode")
 		}
-		if (kind == "image" || kind == "font") && a.Mode != "any" {
-			return upload{}, invalid("an image or a font serves every mode")
+		if (kind == "image" || kind == "font" || kind == "override") && a.Mode != "any" {
+			return upload{}, invalid("an image, a font or an override serves every mode")
 		}
 	}
 	var err error
 	if a.Description, err = line(args, "description", 300, rule.described); err != nil {
 		return upload{}, err
 	}
-	if kind == "image" {
+	if kind == "image" || kind == "override" {
 		if a.Name, err = line(args, "name", 100, true); err != nil {
 			return upload{}, err
 		}
+	}
+	if _, ok := overridable(a.Name); kind == "override" && !ok {
+		return upload{}, invalid("an override is named by the PNG output it replaces, as brandOutputList lists it")
 	}
 	if kind == "font" {
 		if a.Family, err = line(args, "family", 100, true); err != nil {
@@ -111,12 +115,15 @@ func parseUpload(ctx context.Context, args map[string]any) (upload, error) {
 		return upload{}, ctx.Err()
 	}
 	o, err := inspect(data)
+	if err == nil && kind == "override" && o.Format == "png" {
+		err = checkOverride(a.Name, o, data)
+	}
 	<-decodeSlots
 	if err != nil {
 		return upload{}, err
 	}
 	if !slices.Contains(rule.formats, o.Format) {
-		return upload{}, invalid("a " + kind + " may be " + strings.Join(rule.formats, ", "))
+		return upload{}, invalid(article(kind) + " " + kind + " may be " + strings.Join(rule.formats, ", "))
 	}
 	if kind == "icon" && (o.Width != o.Height || o.Format != "svg" && o.Width < minIconPixels) {
 		return upload{}, invalid("an icon is square, and at least 1024 pixels unless it is an SVG")
@@ -125,6 +132,14 @@ func parseUpload(ctx context.Context, args map[string]any) (upload, error) {
 	a.Format, a.MediaType, a.Width, a.Height, a.Embedding = o.Format, o.MediaType, o.Width, o.Height, o.Embedding
 	a.SHA256, a.Size = hex.EncodeToString(sum[:]), int64(len(data))
 	return upload{asset: a, data: data}, nil
+}
+
+// article is the indefinite article before a kind.
+func article(kind string) string {
+	if strings.ContainsRune("aeiou", rune(kind[0])) {
+		return "an"
+	}
+	return "a"
 }
 
 // line reads an optional or required one-line text, trimmed.
@@ -194,6 +209,8 @@ func (a asset) slot() string {
 		return "image\x00" + strings.ToLower(a.Name)
 	case "font":
 		return "font\x00" + strings.ToLower(a.Family) + "\x00" + strconv.Itoa(a.Weight) + "\x00" + a.Style
+	case "override":
+		return "override\x00" + a.Name
 	}
 	return a.Kind + "\x00" + a.Mode
 }
