@@ -3,12 +3,22 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"image"
+	"image/png"
+	"io/fs"
 	"maps"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/MemQL/Engine/component/language/parser"
@@ -236,4 +246,205 @@ func verifyBrandKitRace(t *testing.T, ctx context.Context, owner *livePerson) {
 	if rows := owner.mustRows(t, ctx, "brandKitList", call(t, "builtin brandKitList", self)); len(rows) != 1 || rows[0]["kitId"] != starter["kitId"] || rows[0]["isDefault"] != true {
 		t.Fatal("the race candidate survived deletion or the starter was not restored")
 	}
+}
+
+// Originals go through the same calls as kits. An unsafe or disguised file is
+// refused, and an original comes back byte for byte from every revision that
+// held it, from the instance's file store rather than from a row.
+func verifyBrandAssets(t *testing.T, ctx context.Context, owner, dev, admin *livePerson) {
+	t.Helper()
+	store := os.Getenv("MEMQL_FILE_STORAGE_DIR")
+	if store == "" {
+		t.Fatal("run this through `make test-live`, which names the file store")
+	}
+	one := func(p *livePerson, name string, args map[string]any) client.Row {
+		t.Helper()
+		rows := p.mustRows(t, ctx, name, call(t, "builtin "+name, args))
+		if len(rows) != 1 {
+			t.Fatalf("%s returned %d rows", name, len(rows))
+		}
+		return rows[0]
+	}
+	refused := func(p *livePerson, name, text string) string {
+		t.Helper()
+		_, err := p.queries.ExecuteNamed(ctx, name, text)
+		var reply *client.QueryError
+		if !errors.As(err, &reply) || !engineReference.MatchString(reply.Reference) || reply.Message != "Something went wrong. Contact an administrator with this reference." {
+			t.Fatalf("%s: expected safe refusal with a reference, got %v", name, err)
+		}
+		return reply.Code
+	}
+	reject := func(p *livePerson, name string, args map[string]any) string {
+		t.Helper()
+		return refused(p, name, call(t, "builtin "+name, args))
+	}
+	original := func(row client.Row) []byte {
+		t.Helper()
+		data, err := base64.StdEncoding.DecodeString(client.RowString(row, "content"))
+		if err != nil {
+			t.Fatalf("unreadable original: %v", err)
+		}
+		return data
+	}
+	digest := func(data []byte) string {
+		sum := sha256.Sum256(data)
+		return hex.EncodeToString(sum[:])
+	}
+	kit := one(owner, "brandKitResolve", map[string]any{"accountId": "self"})
+	upload := func(revision any, kind string, data []byte, extra map[string]any) map[string]any {
+		args := map[string]any{"accountId": "self", "kitId": kit["kitId"], "expectedRevision": revision, "kind": kind, "content": base64.StdEncoding.EncodeToString(data)}
+		maps.Copy(args, extra)
+		return args
+	}
+	logo := []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 40"><title>Example</title><path d="M0 0h120v40H0z" fill="#1F6F4A"/></svg>`)
+	light := map[string]any{"mode": "light", "description": "Primary logo"}
+	if code := reject(dev, "brandAssetUpload", upload(kit["revision"], "logo", logo, light)); code != "PermissionDenied" {
+		t.Fatalf("developer upload returned %s", code)
+	}
+	for name, args := range map[string]map[string]any{
+		"a script in a drawing": upload(kit["revision"], "logo", []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><script>alert(1)</script></svg>`), light),
+		"a page as an image":    upload(kit["revision"], "image", []byte("<!DOCTYPE html><html><body>Hello</body></html>"), map[string]any{"name": "Page", "description": "A page"}),
+		"a drawing as a font":   upload(kit["revision"], "font", logo, map[string]any{"family": "Example Sans", "weight": 400, "style": "normal"}),
+		"an undescribed logo":   upload(kit["revision"], "logo", logo, map[string]any{"mode": "light"}),
+	} {
+		if code := reject(owner, "brandAssetUpload", args); code != "InvalidArgument" {
+			t.Fatalf("%s returned %s", name, code)
+		}
+	}
+
+	first := one(owner, "brandAssetUpload", upload(kit["revision"], "logo", logo, light))
+	id := client.RowString(first, "assetId")
+	meta, _ := client.RowObject(first, "assets")[id].(map[string]any)
+	if id == "" || first["kitId"] != kit["kitId"] || first["revision"] == kit["revision"] || first["content"] != nil || meta["sha256"] != digest(logo) ||
+		meta["size"] != float64(len(logo)) || meta["mediaType"] != "image/svg+xml" || meta["width"] != float64(120) || meta["height"] != float64(40) {
+		t.Fatalf("the upload recorded %v", meta)
+	}
+	stored := false
+	_ = filepath.WalkDir(filepath.Join(store, "branding"), func(path string, d fs.DirEntry, err error) error {
+		if err == nil && d.Type().IsRegular() {
+			data, _ := os.ReadFile(path)
+			stored = stored || bytes.Equal(data, logo)
+		}
+		return nil
+	})
+	if !stored {
+		t.Fatal("the original is not in the instance's file store under the app's prefix")
+	}
+	read := one(dev, "brandAssetRead", map[string]any{"accountId": "v1:accounts:account:self", "kitId": kit["kitId"], "assetId": id})
+	if !bytes.Equal(original(read), logo) || read["sha256"] != digest(logo) || read["revision"] != first["revision"] || read["mediaType"] != "image/svg+xml" {
+		t.Fatal("the original did not come back as uploaded")
+	}
+	if code := reject(admin, "brandAssetRead", map[string]any{"accountId": "self", "kitId": kit["kitId"], "assetId": id}); code != "PermissionDenied" {
+		t.Fatalf("admin read returned %s", code)
+	}
+	// Another account of the same owner cannot reach this kit's originals.
+	const other = "v1:accounts:account:brand-assets"
+	owner.mustRows(t, ctx, "createClientAccount", call(t, "mutation createClientAccount", map[string]any{"accountId": other, "name": "Assets"}))
+	reject(owner, "brandAssetRead", map[string]any{"accountId": other, "kitId": kit["kitId"], "assetId": id})
+	foreign := upload(first["revision"], "logo", logo, light)
+	foreign["accountId"] = other
+	reject(owner, "brandAssetUpload", foreign)
+
+	// A replacement leaves the earlier original in its revision.
+	raster := livePNG(t, 64, 32, png.DefaultCompression)
+	second := one(owner, "brandAssetUpload", upload(first["revision"], "logo", raster, map[string]any{"mode": "light", "description": "Raster logo"}))
+	reject(owner, "brandAssetUpload", upload(first["revision"], "logo", raster, light))
+	if code := reject(dev, "brandAssetRead", map[string]any{"accountId": "self", "kitId": kit["kitId"], "assetId": id}); code != "InvalidArgument" {
+		t.Fatalf("reading a replaced asset as current returned %s", code)
+	}
+	if old := one(dev, "brandAssetRead", map[string]any{"accountId": "self", "kitId": kit["kitId"], "assetId": id, "revision": first["revision"]}); !bytes.Equal(original(old), logo) {
+		t.Fatal("the replaced original is gone from its revision")
+	}
+
+	// A font's weight crosses the wire as a number.
+	ttf := liveFont(t)
+	withFont := one(owner, "brandAssetUpload", upload(second["revision"], "font", ttf, map[string]any{"family": "Example Sans", "weight": 400, "style": "normal"}))
+	fonts := 0
+	for _, a := range client.RowObject(withFont, "assets") {
+		if a, _ := a.(map[string]any); a["kind"] == "font" && a["weight"] == float64(400) && a["family"] == "Example Sans" && a["sha256"] == digest(ttf) {
+			fonts++
+		}
+	}
+	if fonts != 1 {
+		t.Fatal("the font was not recorded with its family and weight")
+	}
+
+	// Named colors are part of the revision.
+	colors := []any{map[string]any{"name": "Evergreen", "value": "#1F6F4A"}, map[string]any{"name": "Night", "value": "#0B1D2A"}}
+	colored := one(owner, "brandKitSetPalette", map[string]any{"accountId": "self", "kitId": kit["kitId"], "expectedRevision": withFont["revision"], "colors": colors})
+	if got := client.RowObject(colored, "palette"); !reflect.DeepEqual(got["colors"], colors) || colored["revision"] == withFont["revision"] {
+		t.Fatalf("the palette was recorded as %v", got)
+	}
+	if code := reject(owner, "brandKitSetPalette", map[string]any{"accountId": "self", "kitId": kit["kitId"], "expectedRevision": colored["revision"], "colors": []any{"#1F6F4A"}}); code != "InvalidArgument" {
+		t.Fatalf("an unnamed color returned %s", code)
+	}
+
+	// Removing an asset leaves it in the revisions that held it.
+	secondID := client.RowString(second, "assetId")
+	removed := one(owner, "brandAssetDelete", map[string]any{"accountId": "self", "kitId": kit["kitId"], "expectedRevision": colored["revision"], "assetId": secondID})
+	if _, ok := client.RowObject(removed, "assets")[secondID]; ok || len(client.RowObject(removed, "assets")) != 1 {
+		t.Fatal("the removed asset is still current")
+	}
+	if old := one(dev, "brandAssetRead", map[string]any{"accountId": "self", "kitId": kit["kitId"], "assetId": secondID, "revision": colored["revision"]}); !bytes.Equal(original(old), raster) {
+		t.Fatal("the removed original is gone from its revision")
+	}
+	before := one(dev, "brandKitResolve", map[string]any{"accountId": "self", "kitId": kit["kitId"], "revision": kit["revision"]})
+	if before["revision"] != kit["revision"] || before["name"] != kit["name"] || len(client.RowObject(before, "assets")) != 0 || !reflect.DeepEqual(before["light"], kit["light"]) {
+		t.Fatal("the kit as it was before its first upload is gone")
+	}
+	if current := one(dev, "brandKitResolve", map[string]any{"accountId": "self"}); current["revision"] != removed["revision"] || current["isDefault"] != true {
+		t.Fatal("the account's default is not the kit's latest revision")
+	}
+
+	// An original at the size limit goes up in one call and comes back in
+	// parts, each small enough for the client's default message size.
+	large := livePNG(t, 2040, 2040, png.NoCompression)
+	if len(large) > 16<<20 || len(large) < 16<<20-200_000 {
+		t.Fatalf("the large original is %d bytes", len(large))
+	}
+	big := one(owner, "brandAssetUpload", upload(removed["revision"], "image", large, map[string]any{"name": "Large", "description": "An original at the size limit"}))
+	var joined []byte
+	for parts := 0; len(joined) < len(large); parts++ {
+		args := map[string]any{"accountId": "self", "kitId": kit["kitId"], "assetId": big["assetId"]}
+		if parts > 0 {
+			args["offset"] = len(joined)
+		}
+		read := one(dev, "brandAssetRead", args)
+		part := original(read)
+		if parts > 8 || len(part) == 0 || len(part) > 2<<20 || read["offset"] != float64(len(joined)) || read["size"] != float64(len(large)) {
+			t.Fatalf("part %d: %d bytes at %v of %v", parts, len(part), read["offset"], read["size"])
+		}
+		joined = append(joined, part...)
+	}
+	if !bytes.Equal(joined, large) {
+		t.Fatal("the large original did not come back whole")
+	}
+	refused(owner, "insert", fmt.Sprintf(`insert("v1:branding:brandKitVersion", id=%s, payload={"name":"Bypass"})`, parser.QuoteString("v1:branding:brandKitVersion:bypass")))
+}
+
+func livePNG(t *testing.T, w, h int, level png.CompressionLevel) []byte {
+	t.Helper()
+	img := image.NewNRGBA(image.Rect(0, 0, w, h))
+	for i := range img.Pix {
+		img.Pix[i] = byte(i * 7)
+	}
+	var buf bytes.Buffer
+	if err := (&png.Encoder{CompressionLevel: level}).Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+// liveFont is a small TrueType font that ships with the image module's tests.
+func liveFont(t *testing.T) []byte {
+	t.Helper()
+	dir, err := exec.Command("go", "list", "-m", "-f", "{{.Dir}}", "golang.org/x/image").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(strings.TrimSpace(string(dir)), "font", "testdata", "glyfTest.ttf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
 }

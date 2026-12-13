@@ -4,13 +4,23 @@ import (
 	"crypto/rand"
 	"errors"
 	"strings"
-	"time"
 
-	"github.com/MemQL/Engine/component/language/parser"
 	"github.com/MemQL/Engine/component/memql"
 )
 
 func (c *catalog) resolve(args map[string]any) ([]kit, error) {
+	// An output that used a revision reads it again, as it was.
+	if _, pinned := args["revision"]; pinned {
+		id, err := kitID(text(args, "kitId"))
+		if err != nil {
+			return nil, invalid("a revision is read with its kit")
+		}
+		k, err := c.readRevision(id, text(args, "revision"))
+		if err != nil {
+			return nil, err
+		}
+		return []kit{k}, nil
+	}
 	id := c.selected
 	explicit := args["kitId"] != nil
 	if explicit {
@@ -54,23 +64,16 @@ func (c *catalog) list(_ map[string]any) ([]kit, error) {
 }
 
 func (c *catalog) activeKits() ([]kit, error) {
-	q, err := parser.RenderCall("query storedAccountKits", map[string]any{"accountId": c.starter.AccountID})
-	if err != nil {
-		return nil, err
-	}
 	var kits []kit
 	ctx := c.ctx
 	cursors := map[string]bool{}
 	storedStarter, hasDefault := false, false
 	for {
-		result, err := c.engine.Execute(ctx, q)
+		page, cursor, err := c.rows.read(ctx, "storedAccountKits", map[string]any{"accountId": c.starter.AccountID})
 		if err != nil {
 			return nil, err
 		}
-		if result == nil {
-			return nil, errors.New("branding list returned no result")
-		}
-		for _, row := range memql.MaterializeRows(result.OutputPayload()) {
+		for _, row := range page {
 			if text(row, "accountId") != c.starter.AccountID {
 				return nil, denied
 			}
@@ -80,22 +83,21 @@ func (c *catalog) activeKits() ([]kit, error) {
 			if text(row, "status") == "archived" {
 				continue
 			}
-			k, err := c.decode(row)
+			k, err := c.decode(row, text(row, "id"))
 			if err != nil {
 				return nil, err
 			}
 			hasDefault = hasDefault || k.ID == c.selected
 			kits = append(kits, k)
 		}
-		meta := result.GetMeta()
-		if meta == nil || meta.Cursor == "" {
+		if cursor == "" {
 			break
 		}
-		if cursors[meta.Cursor] {
+		if cursors[cursor] {
 			return nil, errors.New("repeated brand kit cursor")
 		}
-		cursors[meta.Cursor] = true
-		ctx = memql.ContextWithCursor(c.ctx, meta.Cursor)
+		cursors[cursor] = true
+		ctx = memql.ContextWithCursor(c.ctx, cursor)
 	}
 	if !storedStarter {
 		kits = append(kits, c.starter)
@@ -109,7 +111,7 @@ func (c *catalog) activeKits() ([]kit, error) {
 
 func (c *catalog) create(args map[string]any) ([]kit, error) {
 	k := kit{ID: kitConcept + ":" + rand.Text(), AccountID: c.starter.AccountID, Status: "active"}
-	return c.save(k, args)
+	return c.edit(k, args)
 }
 
 func (c *catalog) current(args map[string]any) (kit, error) {
@@ -132,7 +134,7 @@ func (c *catalog) update(args map[string]any) ([]kit, error) {
 	if err != nil {
 		return nil, err
 	}
-	return c.save(k, args)
+	return c.edit(k, args)
 }
 
 func (c *catalog) remove(args map[string]any) ([]kit, error) {
@@ -143,31 +145,43 @@ func (c *catalog) remove(args map[string]any) ([]kit, error) {
 	if k.ID == c.selected {
 		return nil, invalid("select a different default before deleting this brand kit")
 	}
-	k.Status = "archived"
-	return c.save(k, nil)
+	next := k
+	next.Status = "archived"
+	return c.save(k, next)
 }
 
-func (c *catalog) save(k kit, args map[string]any) ([]kit, error) {
-	prior := k.Revision
-	if k.ID == c.starter.ID && prior == c.starter.Revision {
-		prior = ""
-	}
-	if k.Status == "active" {
-		k.Name = strings.TrimSpace(text(args, "name"))
-		k.Light, k.Dark = palette(args, "light"), palette(args, "dark")
-		if err := k.validate(); err != nil {
-			return nil, err
-		}
-	}
-	k.Revision = rand.Text()
-	fields := k.fields()
-	if k.Status == "archived" {
-		fields["archivedAt"] = time.Now().UTC().Format(time.RFC3339Nano)
-	}
-	if err := c.write("saveBrandKit", k.ID, prior, fields); err != nil {
+// edit replaces a kit's name and mode colors.
+func (c *catalog) edit(prev kit, args map[string]any) ([]kit, error) {
+	next := prev
+	next.Name = strings.TrimSpace(text(args, "name"))
+	next.Light, next.Dark = palette(args, "light"), palette(args, "dark")
+	if err := next.validate(); err != nil {
 		return nil, err
 	}
-	return []kit{k}, nil
+	return c.save(prev, next)
+}
+
+// setPalette replaces a kit's named colors at the expected revision.
+func (c *catalog) setPalette(args map[string]any) ([]kit, error) {
+	colors, err := parsePalette(args["colors"])
+	if err != nil {
+		return nil, err
+	}
+	prev, err := c.current(args)
+	if err != nil {
+		return nil, err
+	}
+	next := prev
+	next.Palette = colors
+	return c.save(prev, next)
+}
+
+func (c *catalog) save(prev, next kit) ([]kit, error) {
+	saved, err := c.persist(prev, next)
+	if err != nil {
+		return nil, err
+	}
+	return []kit{saved}, nil
 }
 
 func (c *catalog) selectDefault(args map[string]any) ([]kit, error) {

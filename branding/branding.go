@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/MemQL/Engine/app"
 	"github.com/MemQL/Engine/component/auth"
 	memorynodes "github.com/MemQL/Engine/component/database/memory-nodes"
 	"github.com/MemQL/Engine/component/memql"
@@ -22,11 +23,12 @@ var tree embed.FS
 type service struct {
 	engine *memql.MemQLEngine
 	gateDB func() *sql.DB
+	files  files // the instance's file store, set by the app's wiring
 }
 
 func init() {
 	dsl.RegisterTree("branding", tree)
-	for _, concept := range []string{kitConcept, defaultConcept} {
+	for _, concept := range []string{kitConcept, defaultConcept, versionConcept} {
 		memql.RegisterOrganizationOwned(concept, "app:branding")
 		memql.RegisterWriteGuard(concept, guardWrite)
 	}
@@ -37,31 +39,102 @@ func init() {
 		}
 		return &service{engine: engine, gateDB: p.GateDB}, nil
 	})
+	app.RegisterWiring("branding", func(w *app.Wiring) error {
+		s, ok := w.Plugin("branding").(*service)
+		if !ok {
+			return errors.New("branding provider unavailable")
+		}
+		reads, err := w.Storage(storagePrefix)
+		if err != nil {
+			return err
+		}
+		writes, err := w.ImmutableStorage(storagePrefix)
+		if err != nil {
+			return err
+		}
+		s.files = storage{reads, writes}
+		return nil
+	})
 }
 
 func (*service) IntegrationName() string { return "branding" }
 
-type action func(*catalog, map[string]any) ([]kit, error)
+// An action answers with result rows: kits, or an asset with its original.
+type action func(*catalog, map[string]any) ([]map[string]any, error)
+
+// operation is one Branding call. When check is set, it runs before the
+// account's gate is taken, after a first authorization: an upload is decoded
+// and checked without holding up the account's other changes, and only for
+// someone who may make them.
+type operation struct {
+	name  string
+	write bool
+	run   action
+	check func(context.Context, map[string]any) (action, error)
+}
+
+var operations = []operation{
+	{name: "resolve", run: kits((*catalog).resolve)},
+	{name: "list", run: kits((*catalog).list)},
+	{name: "create", write: true, run: kits((*catalog).create)},
+	{name: "update", write: true, run: kits((*catalog).update)},
+	{name: "selectDefault", write: true, run: kits((*catalog).selectDefault)},
+	{name: "delete", write: true, run: kits((*catalog).remove)},
+	{name: "setPalette", write: true, run: kits((*catalog).setPalette)},
+	{name: "deleteAsset", write: true, run: kits((*catalog).deleteAsset)},
+	{name: "readAsset", run: func(c *catalog, args map[string]any) ([]map[string]any, error) {
+		row, err := c.readAsset(args)
+		if err != nil {
+			return nil, err
+		}
+		return []map[string]any{row}, nil
+	}},
+	{name: "uploadAsset", write: true, check: func(ctx context.Context, args map[string]any) (action, error) {
+		up, err := parseUpload(ctx, args)
+		if err != nil {
+			return nil, err
+		}
+		return func(c *catalog, args map[string]any) ([]map[string]any, error) {
+			k, id, err := c.uploadAsset(args, up)
+			if err != nil {
+				return nil, err
+			}
+			row := c.row(k)
+			row["assetId"] = id
+			return []map[string]any{row}, nil
+		}, nil
+	}},
+}
+
+// kits answers with each kit as a row.
+func kits(run func(*catalog, map[string]any) ([]kit, error)) action {
+	return func(c *catalog, args map[string]any) ([]map[string]any, error) {
+		found, err := run(c, args)
+		if err != nil {
+			return nil, err
+		}
+		out := make([]map[string]any, 0, len(found))
+		for _, k := range found {
+			out = append(out, c.row(k))
+		}
+		return out, nil
+	}
+}
+
+func (c *catalog) row(k kit) map[string]any {
+	data := k.fields()
+	data["isDefault"] = k.ID == c.selected
+	return data
+}
 
 func (s *service) Capabilities() []memql.IntegrationCapability {
-	var ops []memql.IntegrationCapability
-	for _, op := range []struct {
-		name  string
-		write bool
-		run   action
-	}{
-		{"resolve", false, (*catalog).resolve},
-		{"list", false, (*catalog).list},
-		{"create", true, (*catalog).create},
-		{"update", true, (*catalog).update},
-		{"selectDefault", true, (*catalog).selectDefault},
-		{"delete", true, (*catalog).remove},
-	} {
-		ops = append(ops, memql.IntegrationCapability{Name: op.name, Handler: func(ctx context.Context, args map[string]any, _ int) ([]memorynodes.MemoryNode, error) {
-			return s.run(ctx, args, op.write, op.run)
+	var caps []memql.IntegrationCapability
+	for _, op := range operations {
+		caps = append(caps, memql.IntegrationCapability{Name: op.name, Handler: func(ctx context.Context, args map[string]any, _ int) ([]memorynodes.MemoryNode, error) {
+			return s.run(ctx, args, op)
 		}})
 	}
-	return ops
+	return caps
 }
 
 var denied = fmt.Errorf("%w: no access to brand kits in this account", memql.ErrCapabilityNotHeld)
@@ -94,7 +167,7 @@ func (s *service) authorize(ctx context.Context, user, account string, write boo
 	}
 	// The primary account is seeded before the owner names it.
 	if a.Primary {
-		row, err := one(ctx, s.engine, "clientAccountById", map[string]any{"accountId": account})
+		row, err := one(ctx, engineRows{s.engine}, "clientAccountById", map[string]any{"accountId": account})
 		if err != nil {
 			return zero, err
 		}
@@ -105,7 +178,17 @@ func (s *service) authorize(ctx context.Context, user, account string, write boo
 	return a, nil
 }
 
-func (s *service) run(ctx context.Context, args map[string]any, write bool, run action) ([]memorynodes.MemoryNode, error) {
+// admit authorizes the caller with fresh reads of the target account.
+func (s *service) admit(ctx context.Context, user, account string, write bool) (context.Context, *auth.ReadFailures, memql.PersonAccount, error) {
+	ctx, failures := s.engine.OrganizationReadContext(memql.ContextWithFreshRead(ctx))
+	member, err := s.authorize(ctx, user, account, write)
+	if err == nil {
+		err = failures.Err()
+	}
+	return ctx, failures, member, err
+}
+
+func (s *service) run(ctx context.Context, args map[string]any, op operation) ([]memorynodes.MemoryNode, error) {
 	account, err := accountID(text(args, "accountId"))
 	if err != nil {
 		return nil, err
@@ -114,10 +197,19 @@ func (s *service) run(ctx context.Context, args map[string]any, write bool, run 
 	if err != nil {
 		return nil, denied
 	}
+	run := op.run
+	if op.check != nil {
+		if _, _, _, err := s.admit(ctx, user, account, op.write); err != nil {
+			return nil, err
+		}
+		if run, err = op.check(ctx, args); err != nil {
+			return nil, err
+		}
+	}
 	// Serialize changes across replicas. A switch and a deletion must never
 	// both decide against yesterday's default. Recheck access after waiting.
 	var hold *memql.GateHold
-	if write {
+	if op.write {
 		pool, err := memql.ResolveWriteGatePool(s.gateDB, "brand kit", "GateDB")
 		if err != nil {
 			return nil, err
@@ -129,34 +221,31 @@ func (s *service) run(ctx context.Context, args map[string]any, write bool, run 
 		defer hold.Release()
 		ctx = hold.Context(ctx)
 	}
-	ctx, failures := s.engine.OrganizationReadContext(memql.ContextWithFreshRead(ctx))
-	member, err := s.authorize(ctx, user, account, write)
+	ctx, failures, member, err := s.admit(ctx, user, account, op.write)
 	if err != nil {
 		return nil, err
 	}
-	if err := failures.Err(); err != nil {
-		return nil, err
+	c := catalog{ctx: auth.ContextWithInternalOrigin(ctx), rows: engineRows{s.engine}, files: s.files, starter: starterKit(account, member.Name), failures: failures}
+	if hold != nil {
+		c.hold = hold
 	}
-	c := catalog{ctx: auth.ContextWithInternalOrigin(ctx), engine: s.engine, starter: starterKit(account, member.Name), hold: hold, failures: failures}
 	if err := c.loadDefault(); err != nil {
 		return nil, err
 	}
-	kits, err := run(&c, args)
+	rows, err := run(&c, args)
 	if err != nil {
 		return nil, err
 	}
 	if err := failures.Err(); err != nil {
 		return nil, err
 	}
-	out := make([]memorynodes.MemoryNode, 0, len(kits))
-	for _, k := range kits {
-		data := k.fields()
-		data["isDefault"] = k.ID == c.selected
-		b, err := json.Marshal(data)
+	out := make([]memorynodes.MemoryNode, 0, len(rows))
+	for _, row := range rows {
+		b, err := json.Marshal(row)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, memorynodes.MemoryNode{ID: k.ID, Concept: "integration:branding:result", Type: memorynodes.NodeTypeObject, CreatedAt: time.Now().UTC(), Payload: b})
+		out = append(out, memorynodes.MemoryNode{ID: text(row, "kitId"), Concept: "integration:branding:result", Type: memorynodes.NodeTypeObject, CreatedAt: time.Now().UTC(), Payload: b})
 	}
 	return out, nil
 }

@@ -8,11 +8,13 @@ mutation brandKit saveBrandKit {
     revision    string!
     light       object!
     dark        object!
+    palette     object
+    assets      object
     status      string!
     archivedAt  string
   }
   insert {
-    accept { accountId, name, revision, light, dark, status, archivedAt }
+    accept { accountId, name, revision, light, dark, palette, assets, status, archivedAt }
     stamp { id: args.kitId }
   }
 }
@@ -28,5 +30,26 @@ mutation brandDefault saveBrandDefault {
   insert {
     accept { accountId, kitId }
     stamp { id: args.defaultId }
+  }
+}
+
+@serverOnly
+@actor
+mutation brandKitVersion saveBrandKitVersion {
+  args {
+    versionId  string!
+    accountId  string!
+    kitId      string!
+    revision   string!
+    name       string!
+    light      object!
+    dark       object!
+    palette    object
+    assets     object
+    status     string!
+  }
+  insert {
+    accept { accountId, kitId, revision, name, light, dark, palette, assets, status }
+    stamp { id: args.versionId }
   }
 }

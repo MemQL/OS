@@ -43,7 +43,7 @@ func TestReadDuringDefaultReplacement(t *testing.T) {
 				}
 				return memql.NewResultWithOutput(rows), nil
 			})
-			c := catalog{ctx: t.Context(), engine: q, starter: starter, selected: old}
+			c := catalog{ctx: t.Context(), rows: engineRows{q}, starter: starter, selected: old}
 			var got []kit
 			var err error
 			switch op {

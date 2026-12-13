@@ -20,6 +20,8 @@ const (
 type kit struct {
 	ID, AccountID, Name, Revision, Status string
 	Light, Dark                           map[string]any
+	Palette                               []swatch
+	Assets                                map[string]asset
 }
 
 func text(row map[string]any, key string) string {
@@ -76,6 +78,7 @@ func (k kit) fields() map[string]any {
 	return map[string]any{
 		"kitId": k.ID, "accountId": k.AccountID, "name": k.Name, "status": k.Status,
 		"revision": k.Revision, "light": k.Light, "dark": k.Dark,
+		"palette": paletteField(k.Palette), "assets": assetsField(k.Assets),
 	}
 }
 

@@ -6,8 +6,24 @@ shape brandKit brandKitFull {
   revision
   light
   dark
+  palette
+  assets
   status
   archivedAt
+}
+
+@row
+shape brandKitVersion brandKitVersionFull {
+  row.id
+  accountId
+  kitId
+  revision
+  name
+  light
+  dark
+  palette
+  assets
+  status
 }
 
 @row

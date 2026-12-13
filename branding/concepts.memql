@@ -1,6 +1,8 @@
 use accounts.concepts.{ account }
 
-/// A named, versioned pair of palettes owned by one account.
+/// A named, versioned pair of mode palettes owned by one account, with its
+/// named colors and the records of its assets. The assets' files live in the
+/// instance's file store.
 @serverWritten
 @rowAuthz(clusterOwner, rankFloor="developer")
 @belongsTo(account, stated)
@@ -10,8 +12,26 @@ concept brandKit {
   revision    string!
   light       object!
   dark        object!
+  palette     object
+  assets      object
   status      enum("active", "archived")!
   archivedAt  string
+}
+
+/// A kit as it was at one revision. Written once and never changed, so an output can read again the revision it used.
+@serverWritten
+@rowAuthz(clusterOwner, rankFloor="developer")
+@belongsTo(account, stated)
+concept brandKitVersion {
+  accountId  string!
+  kitId      string!
+  revision   string!
+  name       string!
+  light      object!
+  dark       object!
+  palette    object
+  assets     object
+  status     enum("active", "archived")!
 }
 
 /// A single selection per account. Until there is a selection, its starter is the default.

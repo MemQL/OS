@@ -1,6 +1,7 @@
 package clientcheck
 
 import (
+	"fmt"
 	"reflect"
 	"testing"
 
@@ -62,5 +63,49 @@ func TestBrandKitOperations(t *testing.T) {
 	wire := client.BrandKitResolveBuild(client.BrandKitResolveArgs{AccountId: "self"})
 	if wire != `builtin brandKitResolve(accountId: "self")` {
 		t.Fatalf("unexpected default selection %s", wire)
+	}
+}
+
+// Assets, palettes and pinned revisions are reached through the same client.
+func TestBrandAssetOperations(t *testing.T) {
+	_ = (*client.QueryClient).BrandAssetUpload
+	_ = (*client.QueryClient).BrandAssetRead
+	_ = (*client.QueryClient).BrandAssetDelete
+	_ = (*client.QueryClient).BrandKitSetPalette
+	colors := []any{map[string]any{"name": "Evergreen", "value": "#1F6F4A"}}
+	for _, tc := range []struct {
+		name, wire string
+		want       map[string]any
+	}{
+		{"brandKitResolve", client.BrandKitResolveBuild(client.BrandKitResolveArgs{AccountId: "self", KitId: "k", Revision: "r"}),
+			map[string]any{"accountId": "self", "kitId": "k", "revision": "r"}},
+		{"brandAssetUpload", client.BrandAssetUploadBuild(client.BrandAssetUploadArgs{AccountId: "self", KitId: "k", ExpectedRevision: "r", Kind: "font", Content: "AAAA", Family: "Example Sans", Weight: 400, Style: "normal"}),
+			map[string]any{"accountId": "self", "kitId": "k", "expectedRevision": "r", "kind": "font", "content": "AAAA", "family": "Example Sans", "weight": "400", "style": "normal"}},
+		{"brandAssetRead", client.BrandAssetReadBuild(client.BrandAssetReadArgs{AccountId: "self", KitId: "k", AssetId: "a", Revision: "r", Offset: 2 << 20}),
+			map[string]any{"accountId": "self", "kitId": "k", "assetId": "a", "revision": "r", "offset": "2097152"}},
+		{"brandAssetDelete", client.BrandAssetDeleteBuild(client.BrandAssetDeleteArgs{AccountId: "self", KitId: "k", ExpectedRevision: "r", AssetId: "a"}),
+			map[string]any{"accountId": "self", "kitId": "k", "expectedRevision": "r", "assetId": "a"}},
+		{"brandKitSetPalette", client.BrandKitSetPaletteBuild(client.BrandKitSetPaletteArgs{AccountId: "self", KitId: "k", ExpectedRevision: "r", Colors: colors}),
+			map[string]any{"accountId": "self", "kitId": "k", "expectedRevision": "r", "colors": "[map[name:Evergreen value:#1F6F4A]]"}},
+	} {
+		expr, err := parser.ParseExpression(tc.wire)
+		if err != nil {
+			t.Fatal(err)
+		}
+		call, ok := expr.(*parser.FunctionCallExpr)
+		if !ok || call.Kind != "builtin" || call.Name != tc.name {
+			t.Fatalf("expected a builtin %s call, got %s", tc.name, tc.wire)
+		}
+		got := map[string]any{}
+		for k, v := range call.Args {
+			if s, ok := v.(string); ok {
+				got[k] = s
+			} else {
+				got[k] = fmt.Sprint(v)
+			}
+		}
+		if !reflect.DeepEqual(got, tc.want) {
+			t.Fatalf("%s arguments = %#v, want %#v", tc.name, got, tc.want)
+		}
 	}
 }

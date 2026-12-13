@@ -1,10 +1,11 @@
 @sdk
 @executor("integration.branding.resolve")
 @requiresCapability("read", "app:branding")
-@description("Resolve the active kit of the output's account. Omit kitId to use its default.")
+@description("Resolve the active kit of the output's account. Omit kitId to use its default. Name a revision, with its kit, to read the kit as it was then.")
 builtin brandKitResolve {
   accountId  string!
   kitId      string
+  revision   string
 }
 
 @sdk
@@ -59,4 +60,58 @@ builtin brandKitDelete {
   accountId         string!
   kitId             string!
   expectedRevision  string!
+}
+
+@sdk
+@executor("integration.branding.setPalette")
+@args(profile="object")
+@requiresCapability("execute", "app:branding/manage")
+@description("Replace a kit's named colors, a list of up to 32 {name, value} in #RRGGBB, if its revision still matches.")
+builtin brandKitSetPalette {
+  accountId         string!
+  kitId             string!
+  expectedRevision  string!
+  colors            array!
+}
+
+@sdk
+@executor("integration.branding.uploadAsset")
+@args(profile="object")
+@requiresCapability("execute", "app:branding/manage")
+@description("Add a logo, symbol, wordmark, icon, image or font to a kit if its revision still matches. The file, in base64, is kept exactly as uploaded. An upload to a held slot replaces it: one logo, symbol, wordmark or icon per mode, one image per name, one font per family, weight and style.")
+builtin brandAssetUpload {
+  accountId         string!
+  kitId             string!
+  expectedRevision  string!
+  kind              string!
+  content           string!
+  mode              string
+  description       string
+  name              string
+  family            string
+  weight            int
+  style             string
+}
+
+@sdk
+@executor("integration.branding.readAsset")
+@requiresCapability("read", "app:branding")
+@description("Read one asset of a kit with its file as it was uploaded, in base64 parts of up to 2 MiB. Name an offset to read the part that starts there, and a revision to read the asset from the kit as it was then.")
+builtin brandAssetRead {
+  accountId  string!
+  kitId      string!
+  assetId    string!
+  revision   string
+  offset     int
+}
+
+@sdk
+@executor("integration.branding.deleteAsset")
+@requiresCapability("execute", "app:branding/manage")
+@description("Remove an asset from a kit if its revision still matches. Earlier revisions keep it.")
+builtin brandAssetDelete {
+  accountId         string!
+  kitId             string!
+  expectedRevision  string!
+  assetId           string!
 }

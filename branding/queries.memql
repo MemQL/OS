@@ -35,3 +35,15 @@ query brandKit storedAccountKits {
   paginate  50
   shape     brandKitFull
 }
+
+@serverOnly
+@actor
+@cache(0)
+query brandKitVersion storedBrandKitVersion {
+  args {
+    accountId  string!
+    versionId  string!
+  }
+  filter  row => row.accountId == args.accountId && row.id == args.versionId
+  shape   brandKitVersionFull
+}
