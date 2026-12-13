@@ -448,3 +448,121 @@ func liveFont(t *testing.T) []byte {
 	}
 	return data
 }
+
+// The files made from a kit for each platform are listed with the kit's
+// revision and read in parts. A change makes them anew where they depend on
+// it, each stored once by its content, and the revision before keeps its own.
+func verifyBrandOutputs(t *testing.T, ctx context.Context, owner, dev, admin *livePerson) {
+	t.Helper()
+	store := os.Getenv("MEMQL_FILE_STORAGE_DIR")
+	if store == "" {
+		t.Fatal("run this through `make test-live`, which names the file store")
+	}
+	one := func(p *livePerson, name string, args map[string]any) client.Row {
+		t.Helper()
+		rows := p.mustRows(t, ctx, name, call(t, "builtin "+name, args))
+		if len(rows) != 1 {
+			t.Fatalf("%s returned %d rows", name, len(rows))
+		}
+		return rows[0]
+	}
+	reject := func(p *livePerson, name string, args map[string]any) string {
+		t.Helper()
+		_, err := p.queries.ExecuteNamed(ctx, name, call(t, "builtin "+name, args))
+		var reply *client.QueryError
+		if !errors.As(err, &reply) || !engineReference.MatchString(reply.Reference) || reply.Message != "Something went wrong. Contact an administrator with this reference." {
+			t.Fatalf("%s: expected safe refusal with a reference, got %v", name, err)
+		}
+		return reply.Code
+	}
+	digest := func(data []byte) string {
+		sum := sha256.Sum256(data)
+		return hex.EncodeToString(sum[:])
+	}
+	list := func(p *livePerson, args map[string]any) (client.Row, map[string]map[string]any) {
+		t.Helper()
+		row := one(p, "brandOutputList", args)
+		out := map[string]map[string]any{}
+		for name, value := range client.RowObject(row, "outputs") {
+			out[name], _ = value.(map[string]any)
+		}
+		return row, out
+	}
+	read := func(p *livePerson, kitID any, name string, revision any) []byte {
+		t.Helper()
+		var data []byte
+		for parts := 0; ; parts++ {
+			args := map[string]any{"accountId": "self", "kitId": kitID, "name": name}
+			if revision != nil {
+				args["revision"] = revision
+			}
+			if len(data) > 0 {
+				args["offset"] = len(data)
+			}
+			row := one(p, "brandOutputRead", args)
+			part, err := base64.StdEncoding.DecodeString(client.RowString(row, "content"))
+			if err != nil || parts > 8 || len(part) == 0 || len(part) > 2<<20 || row["offset"] != float64(len(data)) || row["name"] != name {
+				t.Fatalf("%s part %d: %d bytes at %v, %v", name, parts, len(part), row["offset"], err)
+			}
+			if data = append(data, part...); float64(len(data)) >= row["size"].(float64) {
+				return data
+			}
+		}
+	}
+
+	kit := one(owner, "brandKitResolve", map[string]any{"accountId": "self"})
+	if _, ok := kit["outputs"]; ok {
+		t.Fatal("a kit answers with its outputs")
+	}
+	row, before := list(dev, map[string]any{"accountId": "self"})
+	if row["kitId"] != kit["kitId"] || row["revision"] != kit["revision"] || len(before) != 48 {
+		t.Fatalf("listed %d outputs of %v at %v", len(before), row["kitId"], row["revision"])
+	}
+	for name, o := range before {
+		if o["sha256"] == nil && o["missing"] == nil {
+			t.Fatalf("%s is neither made nor missing: %v", name, o)
+		}
+	}
+	ico := read(dev, kit["kitId"], "web/favicon.ico", nil)
+	if digest(ico) != before["web/favicon.ico"]["sha256"] || float64(len(ico)) != before["web/favicon.ico"]["size"] || ico[2] != 1 {
+		t.Fatal("the icon file read back is not the one listed")
+	}
+	if code := reject(admin, "brandOutputList", map[string]any{"accountId": "self"}); code != "PermissionDenied" {
+		t.Fatalf("admin list returned %s", code)
+	}
+	if code := reject(dev, "brandOutputRead", map[string]any{"accountId": "self", "kitId": kit["kitId"], "name": "web/nothing.png"}); code != "InvalidArgument" {
+		t.Fatalf("an unknown output returned %s", code)
+	}
+
+	icon := []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="28" fill="#1F6F4A"/></svg>`)
+	changed := one(owner, "brandAssetUpload", map[string]any{"accountId": "self", "kitId": kit["kitId"], "expectedRevision": kit["revision"], "kind": "icon", "content": base64.StdEncoding.EncodeToString(icon)})
+	if _, ok := changed["outputs"]; ok {
+		t.Fatal("an upload answers with the kit's outputs")
+	}
+	row, after := list(owner, map[string]any{"accountId": "self", "kitId": kit["kitId"]})
+	if row["revision"] != changed["revision"] || after["web/favicon.svg"]["sha256"] != digest(icon) || after["ios/icon-1024.png"]["sha256"] == before["ios/icon-1024.png"]["sha256"] {
+		t.Fatal("the outputs do not follow the uploaded icon")
+	}
+	if img, err := png.Decode(bytes.NewReader(read(owner, kit["kitId"], "ios/icon-1024.png", nil))); err != nil || img.Bounds() != image.Rect(0, 0, 1024, 1024) {
+		t.Fatalf("the iOS icon: %v", err)
+	}
+	if _, pinned := list(dev, map[string]any{"accountId": "self", "kitId": kit["kitId"], "revision": kit["revision"]}); !reflect.DeepEqual(pinned, before) {
+		t.Fatal("the revision before the upload lost its outputs")
+	}
+	if old := read(dev, kit["kitId"], "web/favicon.svg", kit["revision"]); digest(old) != before["web/favicon.svg"]["sha256"] {
+		t.Fatal("the revision before the upload reads another file")
+	}
+	kept := map[string]bool{}
+	_ = filepath.WalkDir(filepath.Join(store, "branding"), func(path string, d fs.DirEntry, err error) error {
+		if err == nil && d.Type().IsRegular() && filepath.Base(filepath.Dir(path)) == "outputs" {
+			data, _ := os.ReadFile(path)
+			kept[filepath.Base(path)] = digest(data) == filepath.Base(path)
+		}
+		return nil
+	})
+	for name, o := range after {
+		if sha, made := o["sha256"].(string); made && !kept[sha] {
+			t.Fatalf("%s is not stored under its digest", name)
+		}
+	}
+}

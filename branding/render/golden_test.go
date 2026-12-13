@@ -38,9 +38,15 @@ func goldenRaster() image.Image {
 	return img
 }
 
+// goldenHashes are the bytes TestGolden makes, by Version. Bytes that change
+// are a new Version, so icons made before the change are told apart from
+// those made after it.
+var goldenHashes = map[string]string{
+	"1": "5785f2948eeb6386ba761b10ef6ba7a11ef67b7a700a0d6d1b36b3074576b54b",
+}
+
 // TestGolden pins the bytes the renderer makes, which must be the same on
-// arm64 and amd64. A change that alters them alters every icon made from the
-// same originals, so it is made on purpose, with the new hash here.
+// arm64 and amd64.
 func TestGolden(t *testing.T) {
 	h := sha256.New()
 	add := func(label string, data []byte) {
@@ -99,8 +105,7 @@ func TestGolden(t *testing.T) {
 	}
 	add("ico", ico)
 	add("icns", icns)
-	const want = "5785f2948eeb6386ba761b10ef6ba7a11ef67b7a700a0d6d1b36b3074576b54b"
-	if got := hex.EncodeToString(h.Sum(nil)); got != want {
-		t.Errorf("the renderer's bytes changed: hash %s, want %s", got, want)
+	if got, want := hex.EncodeToString(h.Sum(nil)), goldenHashes[Version]; got != want {
+		t.Errorf("version %s makes hash %s, want %s: bytes that change are a new Version", Version, got, want)
 	}
 }

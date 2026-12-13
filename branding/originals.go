@@ -7,7 +7,6 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
-	"math"
 	"time"
 
 	"github.com/MemQL/Engine/app"
@@ -35,12 +34,17 @@ type storage struct {
 
 var noStorage = errors.New("brand assets need the instance's file storage")
 
-// originalKey is where an account keeps an original: by the account, so no
-// account's files depend on another's, and by content, so the same file
-// uploaded again is the same file.
-func originalKey(account, sha string) string {
+// accountDir is where an account keeps its files: by the account, so no
+// account's files depend on another's.
+func accountDir(account string) string {
 	sum := sha256.Sum256([]byte(account))
-	return storagePrefix + "accounts/" + hex.EncodeToString(sum[:]) + "/originals/" + sha
+	return storagePrefix + "accounts/" + hex.EncodeToString(sum[:]) + "/"
+}
+
+// originalKey is where an account keeps an original: by content, so the same
+// file uploaded again is the same file.
+func originalKey(account, sha string) string {
+	return accountDir(account) + "originals/" + sha
 }
 
 // uploadAsset adds an original to a kit at the expected revision. The file is
@@ -93,13 +97,9 @@ func (c *catalog) readAsset(args map[string]any) (map[string]any, error) {
 	if !ok {
 		return nil, invalid("brand asset unavailable in this kit")
 	}
-	offset := 0
-	if raw, set := args["offset"]; set {
-		n, ok := number(raw)
-		if !ok || n != math.Trunc(n) || n < 0 || n >= float64(a.Size) {
-			return nil, invalid("expected an offset inside the file")
-		}
-		offset = int(n)
+	offset, err := offsetIn(args, a.Size)
+	if err != nil {
+		return nil, err
 	}
 	data, err := c.original(a)
 	if err != nil {
@@ -114,18 +114,23 @@ func (c *catalog) readAsset(args map[string]any) (map[string]any, error) {
 }
 
 // original reads an asset's file and checks it against the asset's record.
-// A file that changed or went missing is never returned.
 func (c *catalog) original(a asset) ([]byte, error) {
+	return c.stored(originalKey(c.starter.AccountID, a.SHA256), a.SHA256, a.Size)
+}
+
+// stored reads a file a kit names and checks it against the kit's record of
+// it. A file that changed or went missing is never returned.
+func (c *catalog) stored(key, sha string, size int64) ([]byte, error) {
 	if c.files == nil {
 		return nil, noStorage
 	}
-	data, err := c.files.ReadWithLimit(c.ctx, originalKey(c.starter.AccountID, a.SHA256), a.Size)
+	data, err := c.files.ReadWithLimit(c.ctx, key, size)
 	if err != nil {
 		return nil, err
 	}
 	sum := sha256.Sum256(data)
-	if int64(len(data)) != a.Size || hex.EncodeToString(sum[:]) != a.SHA256 {
-		return nil, errors.New("a brand asset's file does not match its record")
+	if int64(len(data)) != size || hex.EncodeToString(sum[:]) != sha {
+		return nil, errors.New("a brand file does not match its record")
 	}
 	return data, nil
 }

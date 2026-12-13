@@ -115,3 +115,25 @@ builtin brandAssetDelete {
   expectedRevision  string!
   assetId           string!
 }
+
+@sdk
+@executor("integration.branding.listOutputs")
+@requiresCapability("read", "app:branding")
+@description("List the files made from a kit for each platform: favicons and app icons for the web, iOS, Android, Windows, macOS and Linux, with store artwork. Each file is listed by name with its media type, size and SHA-256, or with why it could not be made. Omit kitId to use the account's default. Name a revision, with its kit, to list the files as they were then.")
+builtin brandOutputList {
+  accountId  string!
+  kitId      string
+  revision   string
+}
+
+@sdk
+@executor("integration.branding.readOutput")
+@requiresCapability("read", "app:branding")
+@description("Read one file made from a kit, by its name from brandOutputList, in base64 parts of up to 2 MiB. Name an offset to read the part that starts there, and a revision to read the file as the kit made it then.")
+builtin brandOutputRead {
+  accountId  string!
+  kitId      string!
+  name       string!
+  revision   string
+  offset     int
+}

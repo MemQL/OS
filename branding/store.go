@@ -131,6 +131,9 @@ func (c *catalog) decode(row map[string]any, id string) (kit, error) {
 	if k.Assets, err = decodeAssets(row["assets"]); err != nil {
 		return kit{}, err
 	}
+	if k.Outputs, err = decodeOutputs(row["outputs"]); err != nil {
+		return kit{}, err
+	}
 	return k, k.validate()
 }
 

@@ -76,6 +76,9 @@ func TestSiteSettingsCasesLive(t *testing.T) {
 	t.Run("brand assets", func(t *testing.T) {
 		verifyBrandAssets(t, ctx, people["owner"], people["developer"], people["admin"])
 	})
+	t.Run("brand outputs", func(t *testing.T) {
+		verifyBrandOutputs(t, ctx, people["owner"], people["developer"], people["admin"])
+	})
 
 	// Each site, created by its own creator in the instance's own account.
 	run := fmt.Sprintf("%d", time.Now().UnixNano()%1e9)

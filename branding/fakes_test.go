@@ -103,6 +103,7 @@ func (m *memoryRows) read(_ context.Context, query string, args map[string]any) 
 type memoryFiles struct {
 	mu    sync.Mutex
 	files map[string][]byte
+	puts  int
 }
 
 func newMemoryFiles() *memoryFiles { return &memoryFiles{files: map[string][]byte{}} }
@@ -110,6 +111,7 @@ func newMemoryFiles() *memoryFiles { return &memoryFiles{files: map[string][]byt
 func (f *memoryFiles) PutImmutable(_ context.Context, key string, data []byte) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.puts++
 	if !filestore.ValidKey(key) || !strings.HasPrefix(key, "branding/") {
 		return fmt.Errorf("key %q outside the app's prefix", key)
 	}
@@ -140,6 +142,25 @@ func (f *memoryFiles) keys() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return slices.Sorted(maps.Keys(f.files))
+}
+
+// originals are the keys of the originals stored, without the outputs made
+// from them.
+func (f *memoryFiles) originals() []string {
+	var out []string
+	for _, key := range f.keys() {
+		if strings.Contains(key, "/originals/") {
+			out = append(out, key)
+		}
+	}
+	return out
+}
+
+// putCount is how many files were put, whether new or the same again.
+func (f *memoryFiles) putCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.puts
 }
 
 // testGate stands in for the account's gate hold.

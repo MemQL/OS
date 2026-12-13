@@ -10,11 +10,12 @@ mutation brandKit saveBrandKit {
     dark        object!
     palette     object
     assets      object
+    outputs     object
     status      string!
     archivedAt  string
   }
   insert {
-    accept { accountId, name, revision, light, dark, palette, assets, status, archivedAt }
+    accept { accountId, name, revision, light, dark, palette, assets, outputs, status, archivedAt }
     stamp { id: args.kitId }
   }
 }
@@ -46,10 +47,11 @@ mutation brandKitVersion saveBrandKitVersion {
     dark       object!
     palette    object
     assets     object
+    outputs    object
     status     string!
   }
   insert {
-    accept { accountId, kitId, revision, name, light, dark, palette, assets, status }
+    accept { accountId, kitId, revision, name, light, dark, palette, assets, outputs, status }
     stamp { id: args.versionId }
   }
 }

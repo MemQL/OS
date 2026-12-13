@@ -15,6 +15,33 @@ var pngSignature = []byte("\x89PNG\r\n\x1a\n")
 // pixel is opaque, RGBA otherwise. It writes the pixels and nothing else, at
 // a fixed compression level, so the same pixels make the same bytes.
 func EncodePNG(img *image.RGBA64) ([]byte, error) {
+	return encodePNG(straightColor(img))
+}
+
+// EncodePNGWithAlpha writes img as EncodePNG does, but always as RGBA: some
+// stores take only PNGs with an alpha channel, even for an opaque icon.
+func EncodePNGWithAlpha(img *image.RGBA64) ([]byte, error) {
+	return encodePNG(withAlpha{straightColor(img)})
+}
+
+// withAlpha is an image the PNG encoder takes as not opaque, so it keeps the
+// alpha channel.
+type withAlpha struct{ *image.NRGBA }
+
+func (withAlpha) Opaque() bool { return false }
+
+func encodePNG(img image.Image) ([]byte, error) {
+	var buf bytes.Buffer
+	enc := png.Encoder{CompressionLevel: png.BestCompression}
+	if err := enc.Encode(&buf, img); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+// straightColor converts premultiplied 16-bit color to straight 8-bit color,
+// rounded.
+func straightColor(img *image.RGBA64) *image.NRGBA {
 	b := img.Bounds()
 	out := image.NewNRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
 	for y := 0; y < b.Dy(); y++ {
@@ -29,12 +56,7 @@ func EncodePNG(img *image.RGBA64) ([]byte, error) {
 			out.Pix[i], out.Pix[i+1], out.Pix[i+2], out.Pix[i+3] = straight(r), straight(g), straight(bl), uint8(a8)
 		}
 	}
-	var buf bytes.Buffer
-	enc := png.Encoder{CompressionLevel: png.BestCompression}
-	if err := enc.Encode(&buf, out); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+	return out
 }
 
 // EncodeICO packs square PNG frames, keyed by their size, into an icon file,

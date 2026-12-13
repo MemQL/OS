@@ -82,13 +82,9 @@ var operations = []operation{
 	{name: "delete", write: true, run: kits((*catalog).remove)},
 	{name: "setPalette", write: true, run: kits((*catalog).setPalette)},
 	{name: "deleteAsset", write: true, run: kits((*catalog).deleteAsset)},
-	{name: "readAsset", run: func(c *catalog, args map[string]any) ([]map[string]any, error) {
-		row, err := c.readAsset(args)
-		if err != nil {
-			return nil, err
-		}
-		return []map[string]any{row}, nil
-	}},
+	{name: "readAsset", run: single((*catalog).readAsset)},
+	{name: "listOutputs", run: single((*catalog).listOutputs)},
+	{name: "readOutput", run: single((*catalog).readOutput)},
 	{name: "uploadAsset", write: true, check: func(ctx context.Context, args map[string]any) (action, error) {
 		up, err := parseUpload(ctx, args)
 		if err != nil {
@@ -121,8 +117,22 @@ func kits(run func(*catalog, map[string]any) ([]kit, error)) action {
 	}
 }
 
+// single answers with one row.
+func single(run func(*catalog, map[string]any) (map[string]any, error)) action {
+	return func(c *catalog, args map[string]any) ([]map[string]any, error) {
+		row, err := run(c, args)
+		if err != nil {
+			return nil, err
+		}
+		return []map[string]any{row}, nil
+	}
+}
+
+// row is a kit as Branding answers with it. Its outputs are listed and read
+// on their own.
 func (c *catalog) row(k kit) map[string]any {
 	data := k.fields()
+	delete(data, "outputs")
 	data["isDefault"] = k.ID == c.selected
 	return data
 }

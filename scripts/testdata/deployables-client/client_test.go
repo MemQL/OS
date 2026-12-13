@@ -66,6 +66,44 @@ func TestBrandKitOperations(t *testing.T) {
 	}
 }
 
+// The files made from a kit for each platform are listed and read through the
+// same client.
+func TestBrandOutputOperations(t *testing.T) {
+	_ = (*client.QueryClient).BrandOutputList
+	_ = (*client.QueryClient).BrandOutputRead
+	for _, tc := range []struct {
+		name, wire string
+		want       map[string]any
+	}{
+		{"brandOutputList", client.BrandOutputListBuild(client.BrandOutputListArgs{AccountId: "self"}),
+			map[string]any{"accountId": "self"}},
+		{"brandOutputList", client.BrandOutputListBuild(client.BrandOutputListArgs{AccountId: "self", KitId: "k", Revision: "r"}),
+			map[string]any{"accountId": "self", "kitId": "k", "revision": "r"}},
+		{"brandOutputRead", client.BrandOutputReadBuild(client.BrandOutputReadArgs{AccountId: "self", KitId: "k", Name: "web/favicon.ico", Revision: "r", Offset: 2 << 20}),
+			map[string]any{"accountId": "self", "kitId": "k", "name": "web/favicon.ico", "revision": "r", "offset": "2097152"}},
+	} {
+		expr, err := parser.ParseExpression(tc.wire)
+		if err != nil {
+			t.Fatal(err)
+		}
+		call, ok := expr.(*parser.FunctionCallExpr)
+		if !ok || call.Kind != "builtin" || call.Name != tc.name {
+			t.Fatalf("expected a builtin %s call, got %s", tc.name, tc.wire)
+		}
+		got := map[string]any{}
+		for k, v := range call.Args {
+			if s, ok := v.(string); ok {
+				got[k] = s
+			} else {
+				got[k] = fmt.Sprint(v)
+			}
+		}
+		if !reflect.DeepEqual(got, tc.want) {
+			t.Fatalf("%s arguments = %#v, want %#v", tc.name, got, tc.want)
+		}
+	}
+}
+
 // Assets, palettes and pinned revisions are reached through the same client.
 func TestBrandAssetOperations(t *testing.T) {
 	_ = (*client.QueryClient).BrandAssetUpload

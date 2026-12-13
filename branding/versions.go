@@ -9,8 +9,8 @@ import (
 )
 
 // A revision row keeps a kit as it was at one revision: its name, modes,
-// palette and assets. It is written once and never changes, so an output can
-// name the revision it used and read it again later.
+// palette, assets and outputs. It is written once and never changes, so an
+// output can name the revision it used and read it again later.
 const versionConcept = "v1:branding:brandKitVersion"
 
 // versionID names the row that keeps a kit at one revision.
@@ -20,15 +20,23 @@ func versionID(kitID, revision string) string {
 }
 
 // persist saves next as the kit's new revision, after prev, and keeps it as
-// a revision. The starter is computed until its first change, so that change
-// keeps the starter, as it was, first.
+// a revision, each with its outputs. The starter is computed until its first
+// change, so that change keeps the starter, as it was, first.
 func (c *catalog) persist(prev, next kit) (kit, error) {
 	prior := prev.Revision
 	if prev.ID == c.starter.ID && prior == c.starter.Revision {
-		if err := c.keepRevision(prev); err != nil {
+		starter, err := c.withOutputs(nil, prev)
+		if err != nil {
 			return kit{}, err
 		}
-		prior = ""
+		if err := c.keepRevision(starter); err != nil {
+			return kit{}, err
+		}
+		prev, prior = starter, ""
+	}
+	next, err := c.withOutputs(prev.Outputs, next)
+	if err != nil {
+		return kit{}, err
 	}
 	next.Revision = rand.Text()
 	if err := c.keepRevision(next); err != nil {

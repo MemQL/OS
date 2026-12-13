@@ -84,7 +84,7 @@ func TestUploadKeepsTheOriginalAndRecordsEachRevision(t *testing.T) {
 	if k.ID != starter.ID || k.Revision == "" || k.Revision == starter.Revision || a.SHA256 != sum(logo) || a.Size != int64(len(logo)) || a.Kind != "logo" || a.Mode != "light" {
 		t.Fatalf("unexpected kit %+v with %+v", k, a)
 	}
-	keys := files.keys()
+	keys := files.originals()
 	if len(keys) != 1 || !strings.HasPrefix(keys[0], "branding/") || string(files.files[keys[0]]) != string(logo) {
 		t.Fatalf("stored %v", keys)
 	}
@@ -105,7 +105,7 @@ func TestUploadKeepsTheOriginalAndRecordsEachRevision(t *testing.T) {
 	if _, _, err := c.uploadAsset(uploadArgs("logo", png, map[string]any{"accountId": testAccount, "kitId": k.ID, "expectedRevision": starter.Revision, "description": "Mark"}), mustParse(t, png)); !errors.Is(err, memql.ErrInvalidArgument) {
 		t.Fatalf("stale upload: %v", err)
 	}
-	if len(files.keys()) != 1 || !slices.Equal(rows.written(), writes) {
+	if len(files.originals()) != 1 || !slices.Equal(rows.written(), writes) {
 		t.Fatal("a refused upload wrote something")
 	}
 }
@@ -216,7 +216,7 @@ func TestAnOriginalIsCheckedOnEveryRead(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			c, _, files := newTestCatalog(t, testAccount)
 			k := c.mustUpload(t, c.starter.ID, c.starter.Revision, nil, logo)
-			key := files.keys()[0]
+			key := files.originals()[0]
 			if changed := tc.change(files.files[key]); changed == nil {
 				delete(files.files, key)
 			} else {
@@ -242,7 +242,7 @@ func TestOriginalsAreKeptPerAccount(t *testing.T) {
 	}
 	k := other.mustUpload(t, other.starter.ID, other.starter.Revision, nil, logo)
 	c.mustUpload(t, c.starter.ID, mustCurrent(t, c, c.starter.ID).Revision, map[string]any{"mode": "dark"}, logo)
-	if keys := files.keys(); len(keys) != 2 {
+	if keys := files.originals(); len(keys) != 2 {
 		t.Fatalf("stored %v", keys)
 	}
 	if got := other.mustReadAsset(t, k.ID, onlyAsset(t, k).ID, ""); string(got) != string(logo) {

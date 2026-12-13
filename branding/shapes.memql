@@ -8,6 +8,7 @@ shape brandKit brandKitFull {
   dark
   palette
   assets
+  outputs
   status
   archivedAt
 }
@@ -23,6 +24,7 @@ shape brandKitVersion brandKitVersionFull {
   dark
   palette
   assets
+  outputs
   status
 }
 

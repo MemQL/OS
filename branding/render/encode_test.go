@@ -69,6 +69,29 @@ func TestEncodePNG_OpaqueImagesHaveNoAlphaChannel(t *testing.T) {
 	}
 }
 
+// Some stores take only PNGs with an alpha channel, even for an opaque icon.
+func TestEncodePNGWithAlpha_KeepsTheAlphaChannelOfOpaqueImages(t *testing.T) {
+	img := uniform(4, 4, color.RGBA64{0x1111, 0x2222, 0x3333, 0xffff})
+	data, err := EncodePNGWithAlpha(img)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if data[25] != 6 {
+		t.Fatalf("color type %d, want 6 (RGBA)", data[25])
+	}
+	back, err := png.Decode(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := color.NRGBAModel.Convert(back.At(3, 3)); got != (color.NRGBA{0x11, 0x22, 0x33, 0xff}) {
+		t.Errorf("pixel %v", got)
+	}
+	plain, _ := EncodePNG(img)
+	if again, _ := EncodePNGWithAlpha(img); !bytes.Equal(again, data) || bytes.Equal(plain, data) {
+		t.Error("the encodings are not fixed, or not different")
+	}
+}
+
 func pngOf(t *testing.T, size int) []byte {
 	t.Helper()
 	data, err := EncodePNG(uniform(size, size, color.RGBA64{0, 0, 0xffff, 0xffff}))
