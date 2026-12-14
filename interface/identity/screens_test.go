@@ -1,0 +1,111 @@
+package identity_test
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/MemQL/OS/interface/identity"
+	"github.com/MemQL/OS/interface/screen"
+)
+
+func TestScreensAreValid(t *testing.T) {
+	screens := identity.Screens()
+	var names []string
+	for _, c := range screens {
+		names = append(names, c.Screen)
+		if err := c.Check(); err != nil {
+			t.Errorf("%s: %v", c.Screen, err)
+		}
+		if !c.BeforeSignIn {
+			t.Errorf("%s is not shown before sign-in", c.Screen)
+		}
+		if got, ok := identity.Screen(c.Screen); !ok || got.Screen != c.Screen {
+			t.Errorf("Screen(%q) did not find it", c.Screen)
+		}
+	}
+	want := []string{"identity/sign-in", "identity/add-passkey", "identity/signed-out"}
+	if !slices.Equal(names, want) {
+		t.Fatalf("screens = %v, want %v", names, want)
+	}
+	if _, ok := identity.Screen("identity/nothing"); ok {
+		t.Fatal("found a screen that does not exist")
+	}
+}
+
+func TestScreensAreCopies(t *testing.T) {
+	first, _ := identity.Screen("identity/sign-in")
+	first.Steps[0].Title = "changed"
+	first.Words["reference"] = "changed"
+	again, _ := identity.Screen("identity/sign-in")
+	if again.Steps[0].Title != "Sign in" || again.Words["reference"] != "Reference" {
+		t.Fatal("a caller's change reached the shared contents")
+	}
+}
+
+func get(t *testing.T, name string) screen.Contents {
+	t.Helper()
+	c, ok := identity.Screen(name)
+	if !ok {
+		t.Fatalf("no screen %s", name)
+	}
+	return c
+}
+
+func stepIDs(c screen.Contents) []string {
+	var ids []string
+	for _, s := range c.Steps {
+		ids = append(ids, s.ID)
+	}
+	return ids
+}
+
+func step(t *testing.T, c screen.Contents, id string) screen.Step {
+	t.Helper()
+	for _, s := range c.Steps {
+		if s.ID == id {
+			return s
+		}
+	}
+	t.Fatalf("%s has no step %s", c.Screen, id)
+	return screen.Step{}
+}
+
+func noticeIDs(s screen.Step) []string {
+	var ids []string
+	for _, n := range s.Notices {
+		ids = append(ids, n.ID)
+	}
+	return ids
+}
+
+func TestSignInSteps(t *testing.T) {
+	c := get(t, "identity/sign-in")
+	if got := stepIDs(c); !slices.Equal(got, []string{"start", "waiting", "finishing", "problem", "unsupported"}) {
+		t.Fatalf("steps = %v", got)
+	}
+	if got := noticeIDs(step(t, c, "problem")); !slices.Equal(got, []string{"rejected", "expired", "busy", "unreachable", "server"}) {
+		t.Fatalf("problem's notices = %v", got)
+	}
+	start := step(t, c, "start")
+	want := screen.Action{ID: "passkey", Label: "Continue with a passkey", Weight: "primary", Does: "passkeySignIn"}
+	if len(start.Actions) != 1 || start.Actions[0] != want {
+		t.Fatalf("start's actions = %+v", start.Actions)
+	}
+}
+
+func TestAddPasskeySteps(t *testing.T) {
+	c := get(t, "identity/add-passkey")
+	if got := stepIDs(c); !slices.Equal(got, []string{"start", "waiting", "done", "problem", "refused", "unsupported"}) {
+		t.Fatalf("steps = %v", got)
+	}
+	start := step(t, c, "start")
+	if len(start.Fields) != 1 || start.Fields[0].ID != "label" || start.Fields[0].Kind != "text" || start.Fields[0].Required {
+		t.Fatalf("start's fields = %+v", start.Fields)
+	}
+	if got := noticeIDs(step(t, c, "problem")); !slices.Equal(got, []string{"rejected", "duplicate", "expired", "busy", "unreachable", "server"}) {
+		t.Fatalf("problem's notices = %v", got)
+	}
+	if got := noticeIDs(step(t, c, "refused")); !slices.Equal(got, []string{"link-expired", "link-used", "link-invalid"}) {
+		t.Fatalf("refused's notices = %v", got)
+	}
+}

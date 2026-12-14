@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "screen": "identity/signed-out",
+  "beforeSignIn": true,
+  "steps": [
+    { "id": "start", "title": "You're signed out", "lead": "Sign in again when you're ready.",
+      "actions": [ { "id": "signin", "label": "Sign in", "weight": "primary", "does": "goSignIn" } ] }
+  ]
+}

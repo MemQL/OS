@@ -1,0 +1,32 @@
+{
+  "format": 1,
+  "screen": "identity/add-passkey",
+  "beforeSignIn": true,
+  "words": { "reference": "Reference" },
+  "steps": [
+    { "id": "start", "title": "Add a passkey", "lead": "A passkey lets you sign in with this device instead of a password.",
+      "fields": [ { "id": "label", "label": "Name for this passkey", "kind": "text", "required": false, "autofill": "off", "hint": "For example, the name of this device." } ],
+      "actions": [ { "id": "create", "label": "Create passkey", "weight": "primary", "does": "passkeyCreate" } ] },
+    { "id": "waiting", "busy": true, "title": "Waiting for your device", "lead": "Your browser is asking you to confirm.",
+      "actions": [ { "id": "cancel", "label": "Cancel", "weight": "quiet", "does": "cancel" } ] },
+    { "id": "done", "title": "Passkey added", "lead": "You can sign in with it now.",
+      "actions": [ { "id": "signin", "label": "Sign in", "weight": "primary", "does": "goSignIn" } ] },
+    { "id": "problem", "title": "That didn't work",
+      "notices": [
+        { "id": "rejected", "tone": "problem", "text": "That passkey couldn't be saved. Try again." },
+        { "id": "duplicate", "tone": "problem", "text": "This device already has a passkey for this account." },
+        { "id": "expired", "tone": "problem", "text": "That took too long. Try again." },
+        { "id": "busy", "tone": "problem", "text": "Too many tries. Wait a little, then try again." },
+        { "id": "unreachable", "tone": "problem", "text": "Can't reach the sign-in service. Check your connection, then try again." },
+        { "id": "server", "tone": "problem", "text": "Something went wrong on our side. Try again in a moment." }
+      ],
+      "actions": [ { "id": "retry", "label": "Try again", "weight": "primary", "does": "passkeyCreate" } ] },
+    { "id": "refused", "title": "This link can't be used",
+      "notices": [
+        { "id": "link-expired", "tone": "problem", "text": "This link has expired. Ask for a new one." },
+        { "id": "link-used", "tone": "problem", "text": "This link was already used. Ask for a new one." },
+        { "id": "link-invalid", "tone": "problem", "text": "This link isn't valid. Ask for a new one." }
+      ] },
+    { "id": "unsupported", "title": "This browser can't use a passkey here", "lead": "Open this page in a current version of Safari or Chrome." }
+  ]
+}

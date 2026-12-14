@@ -1,0 +1,180 @@
+package screen
+
+import (
+	"fmt"
+	"slices"
+)
+
+// MaxArrangementBytes is the most an arrangement may take, as JSON.
+const MaxArrangementBytes = 8192
+
+// Frame is how the page is divided.
+type Frame string
+
+// The frames.
+const (
+	FrameCenter Frame = "center"
+	FrameSplit  Frame = "split"
+	FrameTop    Frame = "top"
+	FrameRail   Frame = "rail"
+	FrameFull   Frame = "full"
+)
+
+// AllFrames lists every frame, in a fixed order.
+var AllFrames = []Frame{FrameCenter, FrameSplit, FrameTop, FrameRail, FrameFull}
+
+// Region is a part of a frame that holds roles, in order.
+type Region string
+
+// The regions.
+const (
+	RegionMain     Region = "main"
+	RegionAside    Region = "aside"
+	RegionBar      Region = "bar"
+	RegionRail     Region = "rail"
+	RegionBackdrop Region = "backdrop"
+)
+
+// frameRegions gives each frame's regions in reading order.
+var frameRegions = map[Frame][]Region{
+	FrameCenter: {RegionMain},
+	FrameSplit:  {RegionAside, RegionMain},
+	FrameTop:    {RegionBar, RegionMain},
+	FrameRail:   {RegionRail, RegionMain},
+	FrameFull:   {RegionBackdrop, RegionMain},
+}
+
+// FrameRegions returns the frame's regions, in reading order, or nil for an
+// unknown frame.
+func FrameRegions(f Frame) []Region {
+	return slices.Clone(frameRegions[f])
+}
+
+// RegionMay lists the roles each region other than main may hold. Main may
+// hold any role.
+var RegionMay = map[Region][]Role{
+	RegionAside:    {RoleBrand, RoleProgress, RoleLegal},
+	RegionBar:      {RoleBrand, RoleProgress},
+	RegionRail:     {RoleBrand, RoleProgress, RoleLegal},
+	RegionBackdrop: {RoleBrand},
+}
+
+// RegionMust gives the role each region must hold. Backdrop must hold none.
+var RegionMust = map[Region]Role{
+	RegionMain:  RoleTitle,
+	RegionAside: RoleBrand,
+	RegionBar:   RoleBrand,
+	RegionRail:  RoleProgress,
+}
+
+// SideOrder is the order of roles inside a region other than main.
+var SideOrder = []Role{RoleBrand, RoleProgress, RoleLegal}
+
+// MainOrder is the order of roles inside main, without notices. MainOrders
+// gives the freedoms it allows.
+var MainOrder = []Role{
+	RoleBrand, RoleProgress, RoleTitle, RoleLead, RoleFacts, RoleFields,
+	RoleCollection, RoleActions, RoleAlternatives, RoleLegal,
+}
+
+// Option names one option of an arrangement and the values it may take, in a
+// fixed order.
+type Option struct {
+	Name   string
+	Values []string
+}
+
+// AllOptions lists every option, by its JSON name.
+var AllOptions = []Option{
+	{"density", []string{"compact", "normal", "roomy"}},
+	{"align", []string{"start", "center"}},
+	{"surface", []string{"plain", "panel"}},
+	{"width", []string{"narrow", "medium", "wide"}},
+	{"actions", []string{"full", "start", "end", "center"}},
+	{"alternatives", []string{"divider", "quiet"}},
+	{"notices", []string{"inline", "banner"}},
+	{"brand", []string{"mark", "name", "mark-and-name"}},
+	{"brandSize", []string{"small", "medium", "large"}},
+	{"progress", []string{"none", "dots", "bar", "steps"}},
+	{"asideSide", []string{"start", "end"}},
+}
+
+// Arrangement says where each role of a screen sits and how it is drawn. It
+// serves every step of its screen, and never holds text, numbers, colours,
+// fonts, sizes, coordinates, addresses or code.
+type Arrangement struct {
+	Format  int               `json:"format"`
+	Screen  string            `json:"screen"`
+	Shape   string            `json:"shape"`
+	Frame   Frame             `json:"frame"`
+	Regions map[Region][]Role `json:"regions"`
+	Options Options           `json:"options"`
+}
+
+// Options are the arrangement's choices, each one name from AllOptions.
+type Options struct {
+	Density      string `json:"density"`
+	Align        string `json:"align"`
+	Surface      string `json:"surface"`
+	Width        string `json:"width"`
+	Actions      string `json:"actions"`
+	Alternatives string `json:"alternatives"`
+	Notices      string `json:"notices"`
+	Brand        string `json:"brand"`
+	BrandSize    string `json:"brandSize"`
+	Progress     string `json:"progress"`
+	AsideSide    string `json:"asideSide"`
+}
+
+// field returns the option of the given JSON name, or nil.
+func (o *Options) field(name string) *string {
+	switch name {
+	case "density":
+		return &o.Density
+	case "align":
+		return &o.Align
+	case "surface":
+		return &o.Surface
+	case "width":
+		return &o.Width
+	case "actions":
+		return &o.Actions
+	case "alternatives":
+		return &o.Alternatives
+	case "notices":
+		return &o.Notices
+	case "brand":
+		return &o.Brand
+	case "brandSize":
+		return &o.BrandSize
+	case "progress":
+		return &o.Progress
+	case "asideSide":
+		return &o.AsideSide
+	}
+	return nil
+}
+
+// ParseArrangement reads an arrangement strictly: unknown fields and data
+// after it are refused, and more than 8192 bytes is a Problem under rule 6. It
+// does not check it.
+func ParseArrangement(data []byte) (Arrangement, error) {
+	if len(data) > MaxArrangementBytes {
+		return Arrangement{}, &Problem{Rule: 6, Reason: fmt.Sprintf("%d bytes, more than %d", len(data), MaxArrangementBytes)}
+	}
+	var a Arrangement
+	if err := decodeStrict(data, &a); err != nil {
+		return Arrangement{}, fmt.Errorf("arrangement: %w", err)
+	}
+	return a, nil
+}
+
+// regionOf returns the region of the frame that holds the role, or "".
+func (a Arrangement) regionOf(r Role) Region {
+	for _, region := range frameRegions[a.Frame] {
+		if slices.Contains(a.Regions[region], r) {
+			return region
+		}
+	}
+	return ""
+}
