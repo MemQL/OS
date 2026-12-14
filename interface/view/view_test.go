@@ -1,0 +1,262 @@
+package view_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"flag"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/MemQL/OS/interface/generate"
+	"github.com/MemQL/OS/interface/identity"
+	"github.com/MemQL/OS/interface/look"
+	"github.com/MemQL/OS/interface/screen"
+	"github.com/MemQL/OS/interface/view"
+)
+
+var update = flag.Bool("update", false, "rewrite the files the browser tests read")
+
+// data is where the browser tests read the files these tests write.
+const data = "../web/app/test/data"
+
+// mark is an 8 by 8 filled square, as an SVG data: address.
+const mark = "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%208%208%22%3E%3Crect%20width%3D%228%22%20height%3D%228%22%2F%3E%3C%2Fsvg%3E"
+
+func contents(t *testing.T, name string) screen.Contents {
+	t.Helper()
+	c, ok := identity.Screen("identity/" + name)
+	if !ok {
+		t.Fatalf("no screen %s", name)
+	}
+	return c
+}
+
+// starter returns the named starter for the contents.
+func starter(t *testing.T, c screen.Contents, name string) screen.Arrangement {
+	t.Helper()
+	for _, m := range generate.Starters(c.Shape()) {
+		if m.Origin.Choices["name"] == name {
+			return m.Arrangement
+		}
+	}
+	t.Fatalf("no starter %s for %s", name, c.Screen)
+	return screen.Arrangement{}
+}
+
+func quiet(t *testing.T) look.Look {
+	t.Helper()
+	l, ok := look.ByID("quiet")
+	if !ok {
+		t.Fatal("no look quiet")
+	}
+	return l
+}
+
+func TestAssembleRefusesWhatFailsACheck(t *testing.T) {
+	signIn := contents(t, "sign-in")
+	a := starter(t, signIn, "split-brand")
+	brand := view.Brand{Name: "Example"}
+
+	refused := map[string]func() (view.View, error){
+		"add-passkey's arrangement with sign-in's contents": func() (view.View, error) {
+			other := starter(t, contents(t, "add-passkey"), "split-brand")
+			return view.Assemble(signIn, other, quiet(t), brand, look.Neutral(), "plain")
+		},
+		"a kit whose light text is #777777": func() (view.View, error) {
+			k := look.Neutral()
+			k.Light.Text = "#777777"
+			return view.Assemble(signIn, a, quiet(t), brand, k, "plain")
+		},
+		`draw "canvas"`: func() (view.View, error) {
+			return view.Assemble(signIn, a, quiet(t), brand, look.Neutral(), "canvas")
+		},
+		"a mark on another address": func() (view.View, error) {
+			b := view.Brand{Name: "Example", Mark: "https://example.com/logo.png"}
+			return view.Assemble(signIn, a, quiet(t), b, look.Neutral(), "plain")
+		},
+		"a mark on another address, written from the root": func() (view.View, error) {
+			b := view.Brand{Name: "Example", Mark: "//example.com/logo.png"}
+			return view.Assemble(signIn, a, quiet(t), b, look.Neutral(), "plain")
+		},
+		"a brand name of 81 characters": func() (view.View, error) {
+			b := view.Brand{Name: strings.Repeat("M", 81)}
+			return view.Assemble(signIn, a, quiet(t), b, look.Neutral(), "plain")
+		},
+		"an empty brand name": func() (view.View, error) {
+			return view.Assemble(signIn, a, quiet(t), view.Brand{}, look.Neutral(), "plain")
+		},
+	}
+	for name, assemble := range refused {
+		t.Run(name, func(t *testing.T) {
+			if _, err := assemble(); err == nil {
+				t.Fatal("Assemble gave no error")
+			}
+		})
+	}
+
+	lower := look.Kit{
+		Light: look.Mode{Background: "#ffffff", Text: "#171717", Accent: "#404040", OnAccent: "#ffffff"},
+		Dark:  look.Mode{Background: "#171717", Text: "#f5f5f5", Accent: "#d4d4d4", OnAccent: "#171717"},
+	}
+	accepted := map[string]struct {
+		brand view.Brand
+		kit   look.Kit
+	}{
+		"everything valid":                     {brand, look.Neutral()},
+		"a kit written in lower case":          {brand, lower},
+		"a mark on the page's own origin":      {view.Brand{Name: "Example", Mark: "/brand/mark.png"}, look.Neutral()},
+		"a mark as a data: address":            {view.Brand{Name: "Example", Mark: mark}, look.Neutral()},
+		"a brand name of 80 characters":        {view.Brand{Name: strings.Repeat("M", 80)}, look.Neutral()},
+		"a brand name of 80 non-ASCII letters": {view.Brand{Name: strings.Repeat("É", 80)}, look.Neutral()},
+	}
+	for name, c := range accepted {
+		t.Run(name, func(t *testing.T) {
+			v, err := view.Assemble(signIn, a, quiet(t), c.brand, c.kit, "plain")
+			if err != nil {
+				t.Fatalf("Assemble: %v", err)
+			}
+			if v.Version != a.ID() {
+				t.Fatalf("Version %q, want the arrangement's ID %q", v.Version, a.ID())
+			}
+			if v.Format != view.Format || v.Screen != signIn.Screen || v.Draw != "plain" {
+				t.Fatalf("format %d, screen %q, draw %q", v.Format, v.Screen, v.Draw)
+			}
+		})
+	}
+}
+
+func TestAssembleLeavesOutHowColoursAreWorkedOut(t *testing.T) {
+	signIn := contents(t, "sign-in")
+	v, err := view.Assemble(signIn, starter(t, signIn, "split-brand"), quiet(t), view.Brand{Name: "Example"}, look.Neutral(), "plain")
+	if err != nil {
+		t.Fatalf("Assemble: %v", err)
+	}
+	raw, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	lookDoc, _ := doc["look"].(map[string]any)
+	typeDoc, _ := lookDoc["type"].(map[string]any)
+	if text, _ := typeDoc["text"].(string); text == "" {
+		t.Error("no look.type.text")
+	}
+	colours, _ := doc["colours"].(map[string]any)
+	light, _ := colours["light"].(map[string]any)
+	if bg, _ := light["background"].(string); bg != "#FFFFFF" {
+		t.Errorf("colours.light.background %q, want #FFFFFF", bg)
+	}
+	var walk func(path string, value any)
+	walk = func(path string, value any) {
+		switch value := value.(type) {
+		case map[string]any:
+			for k, v := range value {
+				if k == "colour" {
+					t.Errorf("%s has the key colour", path)
+				}
+				walk(path+"."+k, v)
+			}
+		case []any:
+			for _, v := range value {
+				walk(path+"[]", v)
+			}
+		}
+	}
+	walk("look", lookDoc)
+}
+
+func TestGoldenView(t *testing.T) {
+	signIn := contents(t, "sign-in")
+	v, err := view.Assemble(signIn, starter(t, signIn, "split-brand"), quiet(t), view.Brand{Name: "Example"}, look.Neutral(), "plain")
+	if err != nil {
+		t.Fatalf("Assemble: %v", err)
+	}
+	golden(t, "view.sign-in.json", v)
+}
+
+// kitPart is a kit of parts.json: a brand, and its colours worked out by each
+// look.
+type kitPart struct {
+	Brand   view.Brand              `json:"brand"`
+	Colours map[string]view.Colours `json:"colours"`
+}
+
+type parts struct {
+	Screens  []screen.Contents          `json:"screens"`
+	Versions map[string][]generate.Made `json:"versions"`
+	Looks    []view.LookValues          `json:"looks"`
+	Kits     map[string]kitPart         `json:"kits"`
+}
+
+func TestGoldenParts(t *testing.T) {
+	p := parts{Screens: identity.Screens(), Versions: map[string][]generate.Made{}, Kits: map[string]kitPart{}}
+	for _, c := range p.Screens {
+		made := generate.Starters(c.Shape())
+		if len(made) != 8 {
+			t.Fatalf("%s has %d starters, want 8", c.Screen, len(made))
+		}
+		p.Versions[c.Screen] = made
+	}
+	for _, l := range look.Looks() {
+		p.Looks = append(p.Looks, view.Values(l))
+	}
+	hard := look.Kit{
+		Light: look.Mode{Background: "#FFFFFF", Text: "#171717", Accent: "#FFFFFF", OnAccent: "#171717"},
+		Dark:  look.Mode{Background: "#171717", Text: "#F5F5F5", Accent: "#171717", OnAccent: "#F5F5F5"},
+	}
+	kits := map[string]struct {
+		brand view.Brand
+		kit   look.Kit
+	}{
+		"neutral": {view.Brand{Name: "Example"}, look.Neutral()},
+		"marked":  {view.Brand{Name: "Example", Mark: mark}, look.Neutral()},
+		"hard":    {view.Brand{Name: strings.Repeat("M", 80)}, hard},
+	}
+	signIn := p.Screens[0]
+	a := p.Versions[signIn.Screen][0].Arrangement
+	for name, k := range kits {
+		part := kitPart{Brand: k.brand, Colours: map[string]view.Colours{}}
+		for _, l := range look.Looks() {
+			// Through Assemble, so every kit here is one a view may carry.
+			v, err := view.Assemble(signIn, a, l, k.brand, k.kit, "plain")
+			if err != nil {
+				t.Fatalf("kit %s, look %s: %v", name, l.ID, err)
+			}
+			part.Colours[l.ID] = v.Colours
+		}
+		p.Kits[name] = part
+	}
+	golden(t, "parts.json", p)
+}
+
+// golden holds the file under data equal to the value as JSON, indented by
+// two spaces; with -update it writes the file first.
+func golden(t *testing.T, name string, value any) {
+	t.Helper()
+	want, err := json.MarshalIndent(value, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want = append(want, '\n')
+	path := filepath.Join(data, name)
+	if *update {
+		if err := os.MkdirAll(data, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, want, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	have, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("%v (run the tests with -update to write it)", err)
+	}
+	if !bytes.Equal(have, want) {
+		t.Fatalf("%s is not what Go produces; run the tests with -update and read the difference", path)
+	}
+}

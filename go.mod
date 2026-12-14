@@ -20,6 +20,7 @@ require (
 	github.com/MemQL/Engine/core v1.0.0-alpha.6
 	github.com/MemQL/Engine/dsl v1.0.0-alpha.6
 	github.com/MemQL/Engine/sdk/go v1.0.0-alpha.6
+	github.com/evanw/esbuild v0.28.2
 	github.com/fxamacker/cbor/v2 v2.10.0
 	github.com/google/uuid v1.6.0
 	github.com/uptrace/bun/driver/pgdriver v1.3.0

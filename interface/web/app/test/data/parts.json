@@ -1,0 +1,1582 @@
+{
+  "screens": [
+    {
+      "format": 1,
+      "screen": "identity/sign-in",
+      "beforeSignIn": true,
+      "words": {
+        "reference": "Reference"
+      },
+      "steps": [
+        {
+          "id": "start",
+          "title": "Sign in",
+          "lead": "Use the passkey saved on this device.",
+          "actions": [
+            {
+              "id": "passkey",
+              "label": "Continue with a passkey",
+              "weight": "primary",
+              "does": "passkeySignIn"
+            }
+          ]
+        },
+        {
+          "id": "waiting",
+          "busy": true,
+          "title": "Waiting for your passkey",
+          "lead": "Your browser is asking you to confirm.",
+          "actions": [
+            {
+              "id": "cancel",
+              "label": "Cancel",
+              "weight": "quiet",
+              "does": "cancel"
+            }
+          ]
+        },
+        {
+          "id": "finishing",
+          "busy": true,
+          "title": "Signing you in",
+          "lead": "One moment."
+        },
+        {
+          "id": "problem",
+          "title": "That didn't work",
+          "notices": [
+            {
+              "id": "rejected",
+              "tone": "problem",
+              "text": "That passkey wasn't accepted. Try again, or use another passkey."
+            },
+            {
+              "id": "expired",
+              "tone": "problem",
+              "text": "That took too long. Try again."
+            },
+            {
+              "id": "busy",
+              "tone": "problem",
+              "text": "Too many tries. Wait a little, then try again."
+            },
+            {
+              "id": "unreachable",
+              "tone": "problem",
+              "text": "Can't reach the sign-in service. Check your connection, then try again."
+            },
+            {
+              "id": "server",
+              "tone": "problem",
+              "text": "Something went wrong on our side. Try again in a moment."
+            }
+          ],
+          "actions": [
+            {
+              "id": "retry",
+              "label": "Try again",
+              "weight": "primary",
+              "does": "passkeySignIn"
+            }
+          ]
+        },
+        {
+          "id": "unsupported",
+          "title": "This browser can't use a passkey here",
+          "lead": "Open this page in a current version of Safari or Chrome."
+        }
+      ]
+    },
+    {
+      "format": 1,
+      "screen": "identity/add-passkey",
+      "beforeSignIn": true,
+      "words": {
+        "reference": "Reference"
+      },
+      "steps": [
+        {
+          "id": "start",
+          "title": "Add a passkey",
+          "lead": "A passkey lets you sign in with this device instead of a password.",
+          "fields": [
+            {
+              "id": "label",
+              "label": "Name for this passkey",
+              "kind": "text",
+              "required": false,
+              "autofill": "off",
+              "hint": "For example, the name of this device."
+            }
+          ],
+          "actions": [
+            {
+              "id": "create",
+              "label": "Create passkey",
+              "weight": "primary",
+              "does": "passkeyCreate"
+            }
+          ]
+        },
+        {
+          "id": "waiting",
+          "busy": true,
+          "title": "Waiting for your device",
+          "lead": "Your browser is asking you to confirm.",
+          "actions": [
+            {
+              "id": "cancel",
+              "label": "Cancel",
+              "weight": "quiet",
+              "does": "cancel"
+            }
+          ]
+        },
+        {
+          "id": "done",
+          "title": "Passkey added",
+          "lead": "You can sign in with it now.",
+          "actions": [
+            {
+              "id": "signin",
+              "label": "Sign in",
+              "weight": "primary",
+              "does": "goSignIn"
+            }
+          ]
+        },
+        {
+          "id": "problem",
+          "title": "That didn't work",
+          "notices": [
+            {
+              "id": "rejected",
+              "tone": "problem",
+              "text": "That passkey couldn't be saved. Try again."
+            },
+            {
+              "id": "duplicate",
+              "tone": "problem",
+              "text": "This device already has a passkey for this account."
+            },
+            {
+              "id": "expired",
+              "tone": "problem",
+              "text": "That took too long. Try again."
+            },
+            {
+              "id": "busy",
+              "tone": "problem",
+              "text": "Too many tries. Wait a little, then try again."
+            },
+            {
+              "id": "unreachable",
+              "tone": "problem",
+              "text": "Can't reach the sign-in service. Check your connection, then try again."
+            },
+            {
+              "id": "server",
+              "tone": "problem",
+              "text": "Something went wrong on our side. Try again in a moment."
+            }
+          ],
+          "actions": [
+            {
+              "id": "retry",
+              "label": "Try again",
+              "weight": "primary",
+              "does": "passkeyCreate"
+            }
+          ]
+        },
+        {
+          "id": "refused",
+          "title": "This link can't be used",
+          "notices": [
+            {
+              "id": "link-expired",
+              "tone": "problem",
+              "text": "This link has expired. Ask for a new one."
+            },
+            {
+              "id": "link-used",
+              "tone": "problem",
+              "text": "This link was already used. Ask for a new one."
+            },
+            {
+              "id": "link-invalid",
+              "tone": "problem",
+              "text": "This link isn't valid. Ask for a new one."
+            }
+          ]
+        },
+        {
+          "id": "unsupported",
+          "title": "This browser can't use a passkey here",
+          "lead": "Open this page in a current version of Safari or Chrome."
+        }
+      ]
+    },
+    {
+      "format": 1,
+      "screen": "identity/signed-out",
+      "beforeSignIn": true,
+      "steps": [
+        {
+          "id": "start",
+          "title": "You're signed out",
+          "lead": "Sign in again when you're ready.",
+          "actions": [
+            {
+              "id": "signin",
+              "label": "Sign in",
+              "weight": "primary",
+              "does": "goSignIn"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "versions": {
+    "identity/add-passkey": [
+      {
+        "id": "eaf8aead68a3ca715bd32e680aacd1f0e0a33e676fc6048e303746014491c819",
+        "arrangement": {
+          "format": 1,
+          "screen": "identity/add-passkey",
+          "shape": "d8e1deb6c026c6cc7281f33b014066e14b263dd3e29aa22314332ea407ebffa0",
+          "frame": "center",
+          "regions": {
+            "main": [
+              "brand",
+              "title",
+              "lead",
+              "notices",
+              "fields",
+              "actions"
+            ]
+          },
+          "options": {
+            "density": "normal",
+            "align": "center",
+            "surface": "panel",
+            "width": "narrow",
+            "actions": "full",
+            "alternatives": "divider",
+            "notices": "inline",
+            "brand": "mark-and-name",
+            "brandSize": "medium",
+            "progress": "none",
+            "asideSide": "start"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "centered-panel",
+            "source": "starter"
+          }
+        }
+      },
+      {
+        "id": "c68a45529780354172ce0a2a2af6cb4619d6e99ec9fad980c3b846e6425b756d",
+        "arrangement": {
+          "format": 1,
+          "screen": "identity/add-passkey",
+          "shape": "d8e1deb6c026c6cc7281f33b014066e14b263dd3e29aa22314332ea407ebffa0",
+          "frame": "center",
+          "regions": {
+            "main": [
+              "brand",
+              "notices",
+              "title",
+              "lead",
+              "fields",
+              "actions"
+            ]
+          },
+          "options": {
+            "density": "roomy",
+            "align": "start",
+            "surface": "plain",
+            "width": "narrow",
+            "actions": "full",
+            "alternatives": "divider",
+            "notices": "inline",
+            "brand": "mark-and-name",
+            "brandSize": "small",
+            "progress": "none",
+            "asideSide": "start"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "centered-plain",
+            "source": "starter"
+          }
+        }
+      },
+      {
+        "id": "c87256502064cc51902ae1dd8c965be1b5177b76981f393b943abe07f459ff62",
+        "arrangement": {
+          "format": 1,
+          "screen": "identity/add-passkey",
+          "shape": "d8e1deb6c026c6cc7281f33b014066e14b263dd3e29aa22314332ea407ebffa0",
+          "frame": "split",
+          "regions": {
+            "aside": [
+              "brand"
+            ],
+            "main": [
+              "title",
+              "lead",
+              "notices",
+              "fields",
+              "actions"
+            ]
+          },
+          "options": {
+            "density": "normal",
+            "align": "start",
+            "surface": "plain",
+            "width": "narrow",
+            "actions": "full",
+            "alternatives": "divider",
+            "notices": "inline",
+            "brand": "mark-and-name",
+            "brandSize": "large",
+            "progress": "none",
+            "asideSide": "start"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "split-brand",
+            "source": "starter"
+          }
+        }
+      },
+      {
+        "id": "16029aee50fdf654d512b4e483669570181a2cb7b6c0ea566b522d2d39fa7570",
+        "arrangement": {
+          "format": 1,
+          "screen": "identity/add-passkey",
+          "shape": "d8e1deb6c026c6cc7281f33b014066e14b263dd3e29aa22314332ea407ebffa0",
+          "frame": "split",
+          "regions": {
+            "aside": [
+              "brand"
+            ],
+            "main": [
+              "title",
+              "lead",
+              "notices",
+              "fields",
+              "actions"
+            ]
+          },
+          "options": {
+            "density": "roomy",
+            "align": "start",
+            "surface": "panel",
+            "width": "narrow",
+            "actions": "start",
+            "alternatives": "divider",
+            "notices": "inline",
+            "brand": "mark",
+            "brandSize": "large",
+            "progress": "none",
+            "asideSide": "end"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "split-brand-end",
+            "source": "starter"
+          }
+        }
+      },
+      {
+        "id": "2f61445c379c9fdbfda3834aa0cbd9434c2c1a0ea86b3ced46d9d103b3966a9d",
+        "arrangement": {
+          "format": 1,
+          "screen": "identity/add-passkey",
+          "shape": "d8e1deb6c026c6cc7281f33b014066e14b263dd3e29aa22314332ea407ebffa0",
+          "frame": "top",
+          "regions": {
+            "bar": [
+              "brand"
+            ],
+            "main": [
+              "title",
+              "lead",
+              "notices",
+              "fields",
+              "actions"
+            ]
+          },
+          "options": {
+            "density": "normal",
+            "align": "start",
+            "surface": "plain",
+            "width": "medium",
+            "actions": "start",
+            "alternatives": "divider",
+            "notices": "inline",
+            "brand": "mark-and-name",
+            "brandSize": "small",
+            "progress": "none",
+            "asideSide": "start"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "top-bar",
+            "source": "starter"
+          }
+        }
+      },
+      {
+        "id": "1345f553241a8b351ecfd190d95b5ca8eccc11c218373b9bf913bd3d65775eb5",
+        "arrangement": {
+          "format": 1,
+          "screen": "identity/add-passkey",
+          "shape": "d8e1deb6c026c6cc7281f33b014066e14b263dd3e29aa22314332ea407ebffa0",
+          "frame": "top",
+          "regions": {
+            "bar": [
+              "brand"
+            ],
+            "main": [
+              "notices",
+              "title",
+              "lead",
+              "fields",
+              "actions"
+            ]
+          },
+          "options": {
+            "density": "normal",
+            "align": "center",
+            "surface": "panel",
+            "width": "narrow",
+            "actions": "full",
+            "alternatives": "divider",
+            "notices": "banner",
+            "brand": "name",
+            "brandSize": "small",
+            "progress": "none",
+            "asideSide": "start"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "top-bar-centered",
+            "source": "starter"
+          }
+        }
+      },
+      {
+        "id": "a65539d73e13375939b9a0fa744c587c87616c7ac04e66911a404d3bc61a10a9",
+        "arrangement": {
+          "format": 1,
+          "screen": "identity/add-passkey",
+          "shape": "d8e1deb6c026c6cc7281f33b014066e14b263dd3e29aa22314332ea407ebffa0",
+          "frame": "full",
+          "regions": {
+            "backdrop": [
+              "brand"
+            ],
+            "main": [
+              "title",
+              "lead",
+              "notices",
+              "fields",
+              "actions"
+            ]
+          },
+          "options": {
+            "density": "normal",
+            "align": "center",
+            "surface": "panel",
+            "width": "narrow",
+            "actions": "full",
+            "alternatives": "divider",
+            "notices": "inline",
+            "brand": "mark",
+            "brandSize": "large",
+            "progress": "none",
+            "asideSide": "start"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "full-backdrop",
+            "source": "starter"
+          }
+        }
+      },
+      {
+        "id": "7d8f01e11f241de229bfb9a51ac3e6be97bac1eb4dd9339cd80afb2837d70c5b",
+        "arrangement": {
+          "format": 1,
+          "screen": "identity/add-passkey",
+          "shape": "d8e1deb6c026c6cc7281f33b014066e14b263dd3e29aa22314332ea407ebffa0",
+          "frame": "full",
+          "regions": {
+            "backdrop": [],
+            "main": [
+              "brand",
+              "title",
+              "lead",
+              "notices",
+              "fields",
+              "actions"
+            ]
+          },
+          "options": {
+            "density": "compact",
+            "align": "start",
+            "surface": "panel",
+            "width": "narrow",
+            "actions": "full",
+            "alternatives": "divider",
+            "notices": "inline",
+            "brand": "mark-and-name",
+            "brandSize": "medium",
+            "progress": "none",
+            "asideSide": "start"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "full-panel-brand",
+            "source": "starter"
+          }
+        }
+      }
+    ],
+    "identity/sign-in": [
+      {
+        "id": "11af5cddb7c72e8a1282a0f7799678378fd0b2446941512e609e956f88a420f4",
+        "arrangement": {
+          "format": 1,
+          "screen": "identity/sign-in",
+          "shape": "44d78ddfcb3943dbdf281f7463d62febac4c58f10fd9794c8d23e49bb2b6b9ed",
+          "frame": "center",
+          "regions": {
+            "main": [
+              "brand",
+              "title",
+              "lead",
+              "notices",
+              "actions"
+            ]
+          },
+          "options": {
+            "density": "normal",
+            "align": "center",
+            "surface": "panel",
+            "width": "narrow",
+            "actions": "full",
+            "alternatives": "divider",
+            "notices": "inline",
+            "brand": "mark-and-name",
+            "brandSize": "medium",
+            "progress": "none",
+            "asideSide": "start"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "centered-panel",
+            "source": "starter"
+          }
+        }
+      },
+      {
+        "id": "aa9fbd5f8bbad7462ca1cca5d74e324f2e66755fdc11ac090944d36114fb088c",
+        "arrangement": {
+          "format": 1,
+          "screen": "identity/sign-in",
+          "shape": "44d78ddfcb3943dbdf281f7463d62febac4c58f10fd9794c8d23e49bb2b6b9ed",
+          "frame": "center",
+          "regions": {
+            "main": [
+              "brand",
+              "notices",
+              "title",
+              "lead",
+              "actions"
+            ]
+          },
+          "options": {
+            "density": "roomy",
+            "align": "start",
+            "surface": "plain",
+            "width": "narrow",
+            "actions": "full",
+            "alternatives": "divider",
+            "notices": "inline",
+            "brand": "mark-and-name",
+            "brandSize": "small",
+            "progress": "none",
+            "asideSide": "start"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "centered-plain",
+            "source": "starter"
+          }
+        }
+      },
+      {
+        "id": "43fab9eeedb4a7816ffe93f63ee2eda95a77d686803d1c6a1c3def1513856ef5",
+        "arrangement": {
+          "format": 1,
+          "screen": "identity/sign-in",
+          "shape": "44d78ddfcb3943dbdf281f7463d62febac4c58f10fd9794c8d23e49bb2b6b9ed",
+          "frame": "split",
+          "regions": {
+            "aside": [
+              "brand"
+            ],
+            "main": [
+              "title",
+              "lead",
+              "notices",
+              "actions"
+            ]
+          },
+          "options": {
+            "density": "normal",
+            "align": "start",
+            "surface": "plain",
+            "width": "narrow",
+            "actions": "full",
+            "alternatives": "divider",
+            "notices": "inline",
+            "brand": "mark-and-name",
+            "brandSize": "large",
+            "progress": "none",
+            "asideSide": "start"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "split-brand",
+            "source": "starter"
+          }
+        }
+      },
+      {
+        "id": "1b8a7d7ed86c049c834e795cb554d25772fec3bcf26b76421d649c1fe4e69b38",
+        "arrangement": {
+          "format": 1,
+          "screen": "identity/sign-in",
+          "shape": "44d78ddfcb3943dbdf281f7463d62febac4c58f10fd9794c8d23e49bb2b6b9ed",
+          "frame": "split",
+          "regions": {
+            "aside": [
+              "brand"
+            ],
+            "main": [
+              "title",
+              "lead",
+              "notices",
+              "actions"
+            ]
+          },
+          "options": {
+            "density": "roomy",
+            "align": "start",
+            "surface": "panel",
+            "width": "narrow",
+            "actions": "start",
+            "alternatives": "divider",
+            "notices": "inline",
+            "brand": "mark",
+            "brandSize": "large",
+            "progress": "none",
+            "asideSide": "end"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "split-brand-end",
+            "source": "starter"
+          }
+        }
+      },
+      {
+        "id": "cc5284986e30abac6d6aa74a9aee11161c342851cd8430217f483013ab723a3e",
+        "arrangement": {
+          "format": 1,
+          "screen": "identity/sign-in",
+          "shape": "44d78ddfcb3943dbdf281f7463d62febac4c58f10fd9794c8d23e49bb2b6b9ed",
+          "frame": "top",
+          "regions": {
+            "bar": [
+              "brand"
+            ],
+            "main": [
+              "title",
+              "lead",
+              "notices",
+              "actions"
+            ]
+          },
+          "options": {
+            "density": "normal",
+            "align": "start",
+            "surface": "plain",
+            "width": "medium",
+            "actions": "start",
+            "alternatives": "divider",
+            "notices": "inline",
+            "brand": "mark-and-name",
+            "brandSize": "small",
+            "progress": "none",
+            "asideSide": "start"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "top-bar",
+            "source": "starter"
+          }
+        }
+      },
+      {
+        "id": "09fdb0c4cf5da44d2bad9a7da940ac3755d206b8d2617200b8df267f4f0fdd07",
+        "arrangement": {
+          "format": 1,
+          "screen": "identity/sign-in",
+          "shape": "44d78ddfcb3943dbdf281f7463d62febac4c58f10fd9794c8d23e49bb2b6b9ed",
+          "frame": "top",
+          "regions": {
+            "bar": [
+              "brand"
+            ],
+            "main": [
+              "notices",
+              "title",
+              "lead",
+              "actions"
+            ]
+          },
+          "options": {
+            "density": "normal",
+            "align": "center",
+            "surface": "panel",
+            "width": "narrow",
+            "actions": "full",
+            "alternatives": "divider",
+            "notices": "banner",
+            "brand": "name",
+            "brandSize": "small",
+            "progress": "none",
+            "asideSide": "start"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "top-bar-centered",
+            "source": "starter"
+          }
+        }
+      },
+      {
+        "id": "e0f740cb3f1100c0df0a2654e304c4d4c54caebd7ce8cb75c9a2206dec211c88",
+        "arrangement": {
+          "format": 1,
+          "screen": "identity/sign-in",
+          "shape": "44d78ddfcb3943dbdf281f7463d62febac4c58f10fd9794c8d23e49bb2b6b9ed",
+          "frame": "full",
+          "regions": {
+            "backdrop": [
+              "brand"
+            ],
+            "main": [
+              "title",
+              "lead",
+              "notices",
+              "actions"
+            ]
+          },
+          "options": {
+            "density": "normal",
+            "align": "center",
+            "surface": "panel",
+            "width": "narrow",
+            "actions": "full",
+            "alternatives": "divider",
+            "notices": "inline",
+            "brand": "mark",
+            "brandSize": "large",
+            "progress": "none",
+            "asideSide": "start"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "full-backdrop",
+            "source": "starter"
+          }
+        }
+      },
+      {
+        "id": "ed98a68c5296aebac88e7182abd346c24777c651f16e46301aa5b579fceea4b2",
+        "arrangement": {
+          "format": 1,
+          "screen": "identity/sign-in",
+          "shape": "44d78ddfcb3943dbdf281f7463d62febac4c58f10fd9794c8d23e49bb2b6b9ed",
+          "frame": "full",
+          "regions": {
+            "backdrop": [],
+            "main": [
+              "brand",
+              "title",
+              "lead",
+              "notices",
+              "actions"
+            ]
+          },
+          "options": {
+            "density": "compact",
+            "align": "start",
+            "surface": "panel",
+            "width": "narrow",
+            "actions": "full",
+            "alternatives": "divider",
+            "notices": "inline",
+            "brand": "mark-and-name",
+            "brandSize": "medium",
+            "progress": "none",
+            "asideSide": "start"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "full-panel-brand",
+            "source": "starter"
+          }
+        }
+      }
+    ],
+    "identity/signed-out": [
+      {
+        "id": "932a207be7be4233247a8e140c861e76155168380f739213978612e42341d4a7",
+        "arrangement": {
+          "format": 1,
+          "screen": "identity/signed-out",
+          "shape": "9e600eab04369d41ac0b8ad9b5ded621cbcbb8c4f6f6656bad638101533fa803",
+          "frame": "center",
+          "regions": {
+            "main": [
+              "brand",
+              "title",
+              "lead",
+              "actions"
+            ]
+          },
+          "options": {
+            "density": "normal",
+            "align": "center",
+            "surface": "panel",
+            "width": "narrow",
+            "actions": "full",
+            "alternatives": "divider",
+            "notices": "inline",
+            "brand": "mark-and-name",
+            "brandSize": "medium",
+            "progress": "none",
+            "asideSide": "start"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "centered-panel",
+            "source": "starter"
+          }
+        }
+      },
+      {
+        "id": "34a3a24a64d73d9c7954904c48be7261bc7e19b32245d02abe98dfaec469fe1b",
+        "arrangement": {
+          "format": 1,
+          "screen": "identity/signed-out",
+          "shape": "9e600eab04369d41ac0b8ad9b5ded621cbcbb8c4f6f6656bad638101533fa803",
+          "frame": "center",
+          "regions": {
+            "main": [
+              "brand",
+              "title",
+              "lead",
+              "actions"
+            ]
+          },
+          "options": {
+            "density": "roomy",
+            "align": "start",
+            "surface": "plain",
+            "width": "narrow",
+            "actions": "full",
+            "alternatives": "divider",
+            "notices": "inline",
+            "brand": "mark-and-name",
+            "brandSize": "small",
+            "progress": "none",
+            "asideSide": "start"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "centered-plain",
+            "source": "starter"
+          }
+        }
+      },
+      {
+        "id": "1e3c994f1a8e15aaba3a828b582085180ae46f0cbe7b8c92a77e634b83649a99",
+        "arrangement": {
+          "format": 1,
+          "screen": "identity/signed-out",
+          "shape": "9e600eab04369d41ac0b8ad9b5ded621cbcbb8c4f6f6656bad638101533fa803",
+          "frame": "split",
+          "regions": {
+            "aside": [
+              "brand"
+            ],
+            "main": [
+              "title",
+              "lead",
+              "actions"
+            ]
+          },
+          "options": {
+            "density": "normal",
+            "align": "start",
+            "surface": "plain",
+            "width": "narrow",
+            "actions": "full",
+            "alternatives": "divider",
+            "notices": "inline",
+            "brand": "mark-and-name",
+            "brandSize": "large",
+            "progress": "none",
+            "asideSide": "start"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "split-brand",
+            "source": "starter"
+          }
+        }
+      },
+      {
+        "id": "2dab369012fa1095e06fd39e8214096254f4d2f098b2b6d447c1a1b1a5854b64",
+        "arrangement": {
+          "format": 1,
+          "screen": "identity/signed-out",
+          "shape": "9e600eab04369d41ac0b8ad9b5ded621cbcbb8c4f6f6656bad638101533fa803",
+          "frame": "split",
+          "regions": {
+            "aside": [
+              "brand"
+            ],
+            "main": [
+              "title",
+              "lead",
+              "actions"
+            ]
+          },
+          "options": {
+            "density": "roomy",
+            "align": "start",
+            "surface": "panel",
+            "width": "narrow",
+            "actions": "start",
+            "alternatives": "divider",
+            "notices": "inline",
+            "brand": "mark",
+            "brandSize": "large",
+            "progress": "none",
+            "asideSide": "end"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "split-brand-end",
+            "source": "starter"
+          }
+        }
+      },
+      {
+        "id": "100b4e0c9374734161744ece75b32a377687a7adf2587b81f6af27621b1eb89b",
+        "arrangement": {
+          "format": 1,
+          "screen": "identity/signed-out",
+          "shape": "9e600eab04369d41ac0b8ad9b5ded621cbcbb8c4f6f6656bad638101533fa803",
+          "frame": "top",
+          "regions": {
+            "bar": [
+              "brand"
+            ],
+            "main": [
+              "title",
+              "lead",
+              "actions"
+            ]
+          },
+          "options": {
+            "density": "normal",
+            "align": "start",
+            "surface": "plain",
+            "width": "medium",
+            "actions": "start",
+            "alternatives": "divider",
+            "notices": "inline",
+            "brand": "mark-and-name",
+            "brandSize": "small",
+            "progress": "none",
+            "asideSide": "start"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "top-bar",
+            "source": "starter"
+          }
+        }
+      },
+      {
+        "id": "6fc1c02228713303f61fc411aa1f3fb09ce64499baeed809cd1f8b93823ba8b4",
+        "arrangement": {
+          "format": 1,
+          "screen": "identity/signed-out",
+          "shape": "9e600eab04369d41ac0b8ad9b5ded621cbcbb8c4f6f6656bad638101533fa803",
+          "frame": "top",
+          "regions": {
+            "bar": [
+              "brand"
+            ],
+            "main": [
+              "title",
+              "lead",
+              "actions"
+            ]
+          },
+          "options": {
+            "density": "normal",
+            "align": "center",
+            "surface": "panel",
+            "width": "narrow",
+            "actions": "full",
+            "alternatives": "divider",
+            "notices": "inline",
+            "brand": "name",
+            "brandSize": "small",
+            "progress": "none",
+            "asideSide": "start"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "top-bar-centered",
+            "source": "starter"
+          }
+        }
+      },
+      {
+        "id": "de989cb2cdcf569302c0abcb1da8f18aa1e102ec79ff5db1aab9a05bec9f5f7f",
+        "arrangement": {
+          "format": 1,
+          "screen": "identity/signed-out",
+          "shape": "9e600eab04369d41ac0b8ad9b5ded621cbcbb8c4f6f6656bad638101533fa803",
+          "frame": "full",
+          "regions": {
+            "backdrop": [
+              "brand"
+            ],
+            "main": [
+              "title",
+              "lead",
+              "actions"
+            ]
+          },
+          "options": {
+            "density": "normal",
+            "align": "center",
+            "surface": "panel",
+            "width": "narrow",
+            "actions": "full",
+            "alternatives": "divider",
+            "notices": "inline",
+            "brand": "mark",
+            "brandSize": "large",
+            "progress": "none",
+            "asideSide": "start"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "full-backdrop",
+            "source": "starter"
+          }
+        }
+      },
+      {
+        "id": "e0434ccf1bb8d4dc2b105b033a5f1bda9c1ed6ea147ea63a970021c7d9632ef0",
+        "arrangement": {
+          "format": 1,
+          "screen": "identity/signed-out",
+          "shape": "9e600eab04369d41ac0b8ad9b5ded621cbcbb8c4f6f6656bad638101533fa803",
+          "frame": "full",
+          "regions": {
+            "backdrop": [],
+            "main": [
+              "brand",
+              "title",
+              "lead",
+              "actions"
+            ]
+          },
+          "options": {
+            "density": "compact",
+            "align": "start",
+            "surface": "panel",
+            "width": "narrow",
+            "actions": "full",
+            "alternatives": "divider",
+            "notices": "inline",
+            "brand": "mark-and-name",
+            "brandSize": "medium",
+            "progress": "none",
+            "asideSide": "start"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "full-panel-brand",
+            "source": "starter"
+          }
+        }
+      }
+    ]
+  },
+  "looks": [
+    {
+      "id": "quiet",
+      "type": {
+        "text": "ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+        "display": "ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+        "size": {
+          "body": 16,
+          "lead": 18,
+          "small": 14,
+          "title": 30
+        },
+        "weight": {
+          "regular": 400,
+          "strong": 600
+        },
+        "leading": {
+          "body": 1.5,
+          "tight": 1.15
+        },
+        "tracking": {
+          "body": 0,
+          "title": -0.02
+        }
+      },
+      "brandSizes": {
+        "mark": {
+          "large": 48,
+          "medium": 32,
+          "small": 24
+        },
+        "name": {
+          "large": 24,
+          "medium": 18,
+          "small": 16
+        }
+      },
+      "space": [
+        0,
+        4,
+        8,
+        12,
+        16,
+        24,
+        32,
+        48,
+        64,
+        96
+      ],
+      "shape": {
+        "control": 8,
+        "panel": 12,
+        "line": 1
+      },
+      "control": {
+        "height": {
+          "compact": 44,
+          "normal": 48,
+          "roomy": 56
+        },
+        "pad": 20
+      },
+      "motion": {
+        "fast": 120,
+        "base": 200,
+        "curve": "cubic-bezier(0.2, 0, 0, 1)"
+      }
+    },
+    {
+      "id": "paper",
+      "type": {
+        "text": "ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+        "display": "ui-serif, \"New York\", \"Iowan Old Style\", \"Palatino Linotype\", Palatino, Georgia, serif",
+        "size": {
+          "body": 17,
+          "lead": 19,
+          "small": 14,
+          "title": 36
+        },
+        "weight": {
+          "regular": 400,
+          "strong": 600
+        },
+        "leading": {
+          "body": 1.6,
+          "tight": 1.1
+        },
+        "tracking": {
+          "body": 0,
+          "title": -0.01
+        }
+      },
+      "brandSizes": {
+        "mark": {
+          "large": 56,
+          "medium": 36,
+          "small": 28
+        },
+        "name": {
+          "large": 28,
+          "medium": 20,
+          "small": 17
+        }
+      },
+      "space": [
+        0,
+        4,
+        8,
+        12,
+        16,
+        24,
+        36,
+        56,
+        80,
+        112
+      ],
+      "shape": {
+        "control": 999,
+        "panel": 20,
+        "line": 1
+      },
+      "control": {
+        "height": {
+          "compact": 44,
+          "normal": 52,
+          "roomy": 60
+        },
+        "pad": 28
+      },
+      "motion": {
+        "fast": 160,
+        "base": 320,
+        "curve": "cubic-bezier(0.3, 0, 0, 1)"
+      }
+    }
+  ],
+  "kits": {
+    "hard": {
+      "brand": {
+        "name": "MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM"
+      },
+      "colours": {
+        "paper": {
+          "light": {
+            "background": "#FFFFFF",
+            "surface": "#F3F3F3",
+            "text": "#171717",
+            "textQuiet": "#6F6F6F",
+            "line": "#E8E8E8",
+            "lineStrong": "#898989",
+            "accent": "#FFFFFF",
+            "accentEdge": "#898989",
+            "onAccent": "#171717",
+            "focus": "#8B8B8B",
+            "problem": "#B42318",
+            "success": "#067647"
+          },
+          "dark": {
+            "background": "#171717",
+            "surface": "#222222",
+            "text": "#F5F5F5",
+            "textQuiet": "#9C9C9C",
+            "line": "#2D2D2D",
+            "lineStrong": "#7B7B7B",
+            "accent": "#171717",
+            "accentEdge": "#7B7B7B",
+            "onAccent": "#F5F5F5",
+            "focus": "#707070",
+            "problem": "#F97066",
+            "success": "#47CD89"
+          }
+        },
+        "quiet": {
+          "light": {
+            "background": "#FFFFFF",
+            "surface": "#F8F8F8",
+            "text": "#171717",
+            "textQuiet": "#6F6F6F",
+            "line": "#E3E3E3",
+            "lineStrong": "#8D8D8D",
+            "accent": "#FFFFFF",
+            "accentEdge": "#8D8D8D",
+            "onAccent": "#171717",
+            "focus": "#8B8B8B",
+            "problem": "#B42318",
+            "success": "#067647"
+          },
+          "dark": {
+            "background": "#171717",
+            "surface": "#1E1E1E",
+            "text": "#F5F5F5",
+            "textQuiet": "#A1A1A1",
+            "line": "#323232",
+            "lineStrong": "#7B7B7B",
+            "accent": "#171717",
+            "accentEdge": "#7B7B7B",
+            "onAccent": "#F5F5F5",
+            "focus": "#707070",
+            "problem": "#F97066",
+            "success": "#47CD89"
+          }
+        }
+      }
+    },
+    "marked": {
+      "brand": {
+        "name": "Example",
+        "mark": "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%208%208%22%3E%3Crect%20width%3D%228%22%20height%3D%228%22%2F%3E%3C%2Fsvg%3E"
+      },
+      "colours": {
+        "paper": {
+          "light": {
+            "background": "#FFFFFF",
+            "surface": "#F3F3F3",
+            "text": "#171717",
+            "textQuiet": "#6F6F6F",
+            "line": "#E8E8E8",
+            "lineStrong": "#898989",
+            "accent": "#404040",
+            "accentEdge": "#404040",
+            "onAccent": "#FFFFFF",
+            "focus": "#404040",
+            "problem": "#B42318",
+            "success": "#067647"
+          },
+          "dark": {
+            "background": "#171717",
+            "surface": "#222222",
+            "text": "#F5F5F5",
+            "textQuiet": "#9C9C9C",
+            "line": "#2D2D2D",
+            "lineStrong": "#7B7B7B",
+            "accent": "#D4D4D4",
+            "accentEdge": "#D4D4D4",
+            "onAccent": "#171717",
+            "focus": "#D4D4D4",
+            "problem": "#F97066",
+            "success": "#47CD89"
+          }
+        },
+        "quiet": {
+          "light": {
+            "background": "#FFFFFF",
+            "surface": "#F8F8F8",
+            "text": "#171717",
+            "textQuiet": "#6F6F6F",
+            "line": "#E3E3E3",
+            "lineStrong": "#8D8D8D",
+            "accent": "#404040",
+            "accentEdge": "#404040",
+            "onAccent": "#FFFFFF",
+            "focus": "#404040",
+            "problem": "#B42318",
+            "success": "#067647"
+          },
+          "dark": {
+            "background": "#171717",
+            "surface": "#1E1E1E",
+            "text": "#F5F5F5",
+            "textQuiet": "#A1A1A1",
+            "line": "#323232",
+            "lineStrong": "#7B7B7B",
+            "accent": "#D4D4D4",
+            "accentEdge": "#D4D4D4",
+            "onAccent": "#171717",
+            "focus": "#D4D4D4",
+            "problem": "#F97066",
+            "success": "#47CD89"
+          }
+        }
+      }
+    },
+    "neutral": {
+      "brand": {
+        "name": "Example"
+      },
+      "colours": {
+        "paper": {
+          "light": {
+            "background": "#FFFFFF",
+            "surface": "#F3F3F3",
+            "text": "#171717",
+            "textQuiet": "#6F6F6F",
+            "line": "#E8E8E8",
+            "lineStrong": "#898989",
+            "accent": "#404040",
+            "accentEdge": "#404040",
+            "onAccent": "#FFFFFF",
+            "focus": "#404040",
+            "problem": "#B42318",
+            "success": "#067647"
+          },
+          "dark": {
+            "background": "#171717",
+            "surface": "#222222",
+            "text": "#F5F5F5",
+            "textQuiet": "#9C9C9C",
+            "line": "#2D2D2D",
+            "lineStrong": "#7B7B7B",
+            "accent": "#D4D4D4",
+            "accentEdge": "#D4D4D4",
+            "onAccent": "#171717",
+            "focus": "#D4D4D4",
+            "problem": "#F97066",
+            "success": "#47CD89"
+          }
+        },
+        "quiet": {
+          "light": {
+            "background": "#FFFFFF",
+            "surface": "#F8F8F8",
+            "text": "#171717",
+            "textQuiet": "#6F6F6F",
+            "line": "#E3E3E3",
+            "lineStrong": "#8D8D8D",
+            "accent": "#404040",
+            "accentEdge": "#404040",
+            "onAccent": "#FFFFFF",
+            "focus": "#404040",
+            "problem": "#B42318",
+            "success": "#067647"
+          },
+          "dark": {
+            "background": "#171717",
+            "surface": "#1E1E1E",
+            "text": "#F5F5F5",
+            "textQuiet": "#A1A1A1",
+            "line": "#323232",
+            "lineStrong": "#7B7B7B",
+            "accent": "#D4D4D4",
+            "accentEdge": "#D4D4D4",
+            "onAccent": "#171717",
+            "focus": "#D4D4D4",
+            "problem": "#F97066",
+            "success": "#47CD89"
+          }
+        }
+      }
+    }
+  }
+}

@@ -17,19 +17,32 @@ ENGINE_COMMIT := 2bbe71105fcd472ffeffde741a2c1da4d0428eb7
 MOVED  := scripts/moved.txt
 LINTER := .cache/memqllint-$(ENGINE_COMMIT)-$(shell git hash-object $(MOVED) | cut -c1-12)
 
-.PHONY: test test-client test-web test-live test-e7 test-i1 lint nodes deploy-cli
+.PHONY: test test-client test-web test-live test-e7 test-i1 lint nodes deploy-cli web-types
 
 ## Run the native Go suite, after the linter.
-test: lint test-client
+test: lint test-client web-types
 	MEMQL_LINTER=$(CURDIR)/$(LINTER) $(GO) test -count=1 ./...
 
 ## Run the generated Deployables client checks with the pinned test tools.
 test-client:
 	@GO="$(GO)" bash scripts/build-tool.sh client "$(ENGINE_REPO)" "$(ENGINE_COMMIT)" "$(MOVED)" .cache deployables pipelines branding
 
-## Run the WebAssembly lifecycle tests in headless Chromium.
-test-web:
-	BROWSER="$(BROWSER)" $(GO) test -count=1 -v ./interface/web/testdata/browser
+## Run the WebAssembly lifecycle tests and the interface app's browser tests in headless Chromium.
+test-web: web-types
+	BROWSER="$(BROWSER)" $(GO) test -count=1 -v ./interface/web/testdata/browser ./interface/web/app/testdata/browser
+
+# The TypeScript compiler, installed under .cache/ at the version the lock file pins.
+WEB_APP   := interface/web/app
+WEB_TOOLS := .cache/web-tools-$(shell git hash-object $(WEB_APP)/package-lock.json | cut -c1-12)
+
+## Check the interface app's TypeScript with the pinned compiler.
+web-types: $(WEB_TOOLS)/.installed
+	$(WEB_TOOLS)/node_modules/.bin/tsc --noEmit -p $(WEB_APP)
+
+$(WEB_TOOLS)/.installed: $(WEB_APP)/package.json $(WEB_APP)/package-lock.json
+	@mkdir -p $(WEB_TOOLS) && cp $(WEB_APP)/package.json $(WEB_APP)/package-lock.json $(WEB_TOOLS)/
+	cd $(WEB_TOOLS) && npm ci --ignore-scripts
+	@touch $@
 
 ## Build the sign-in, API and general-purpose OS node programs into bin/.
 nodes:

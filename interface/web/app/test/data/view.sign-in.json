@@ -1,0 +1,223 @@
+{
+  "format": 1,
+  "screen": "identity/sign-in",
+  "version": "43fab9eeedb4a7816ffe93f63ee2eda95a77d686803d1c6a1c3def1513856ef5",
+  "contents": {
+    "format": 1,
+    "screen": "identity/sign-in",
+    "beforeSignIn": true,
+    "words": {
+      "reference": "Reference"
+    },
+    "steps": [
+      {
+        "id": "start",
+        "title": "Sign in",
+        "lead": "Use the passkey saved on this device.",
+        "actions": [
+          {
+            "id": "passkey",
+            "label": "Continue with a passkey",
+            "weight": "primary",
+            "does": "passkeySignIn"
+          }
+        ]
+      },
+      {
+        "id": "waiting",
+        "busy": true,
+        "title": "Waiting for your passkey",
+        "lead": "Your browser is asking you to confirm.",
+        "actions": [
+          {
+            "id": "cancel",
+            "label": "Cancel",
+            "weight": "quiet",
+            "does": "cancel"
+          }
+        ]
+      },
+      {
+        "id": "finishing",
+        "busy": true,
+        "title": "Signing you in",
+        "lead": "One moment."
+      },
+      {
+        "id": "problem",
+        "title": "That didn't work",
+        "notices": [
+          {
+            "id": "rejected",
+            "tone": "problem",
+            "text": "That passkey wasn't accepted. Try again, or use another passkey."
+          },
+          {
+            "id": "expired",
+            "tone": "problem",
+            "text": "That took too long. Try again."
+          },
+          {
+            "id": "busy",
+            "tone": "problem",
+            "text": "Too many tries. Wait a little, then try again."
+          },
+          {
+            "id": "unreachable",
+            "tone": "problem",
+            "text": "Can't reach the sign-in service. Check your connection, then try again."
+          },
+          {
+            "id": "server",
+            "tone": "problem",
+            "text": "Something went wrong on our side. Try again in a moment."
+          }
+        ],
+        "actions": [
+          {
+            "id": "retry",
+            "label": "Try again",
+            "weight": "primary",
+            "does": "passkeySignIn"
+          }
+        ]
+      },
+      {
+        "id": "unsupported",
+        "title": "This browser can't use a passkey here",
+        "lead": "Open this page in a current version of Safari or Chrome."
+      }
+    ]
+  },
+  "arrangement": {
+    "format": 1,
+    "screen": "identity/sign-in",
+    "shape": "44d78ddfcb3943dbdf281f7463d62febac4c58f10fd9794c8d23e49bb2b6b9ed",
+    "frame": "split",
+    "regions": {
+      "aside": [
+        "brand"
+      ],
+      "main": [
+        "title",
+        "lead",
+        "notices",
+        "actions"
+      ]
+    },
+    "options": {
+      "density": "normal",
+      "align": "start",
+      "surface": "plain",
+      "width": "narrow",
+      "actions": "full",
+      "alternatives": "divider",
+      "notices": "inline",
+      "brand": "mark-and-name",
+      "brandSize": "large",
+      "progress": "none",
+      "asideSide": "start"
+    }
+  },
+  "look": {
+    "id": "quiet",
+    "type": {
+      "text": "ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+      "display": "ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+      "size": {
+        "body": 16,
+        "lead": 18,
+        "small": 14,
+        "title": 30
+      },
+      "weight": {
+        "regular": 400,
+        "strong": 600
+      },
+      "leading": {
+        "body": 1.5,
+        "tight": 1.15
+      },
+      "tracking": {
+        "body": 0,
+        "title": -0.02
+      }
+    },
+    "brandSizes": {
+      "mark": {
+        "large": 48,
+        "medium": 32,
+        "small": 24
+      },
+      "name": {
+        "large": 24,
+        "medium": 18,
+        "small": 16
+      }
+    },
+    "space": [
+      0,
+      4,
+      8,
+      12,
+      16,
+      24,
+      32,
+      48,
+      64,
+      96
+    ],
+    "shape": {
+      "control": 8,
+      "panel": 12,
+      "line": 1
+    },
+    "control": {
+      "height": {
+        "compact": 44,
+        "normal": 48,
+        "roomy": 56
+      },
+      "pad": 20
+    },
+    "motion": {
+      "fast": 120,
+      "base": 200,
+      "curve": "cubic-bezier(0.2, 0, 0, 1)"
+    }
+  },
+  "brand": {
+    "name": "Example"
+  },
+  "colours": {
+    "light": {
+      "background": "#FFFFFF",
+      "surface": "#F8F8F8",
+      "text": "#171717",
+      "textQuiet": "#6F6F6F",
+      "line": "#E3E3E3",
+      "lineStrong": "#8D8D8D",
+      "accent": "#404040",
+      "accentEdge": "#404040",
+      "onAccent": "#FFFFFF",
+      "focus": "#404040",
+      "problem": "#B42318",
+      "success": "#067647"
+    },
+    "dark": {
+      "background": "#171717",
+      "surface": "#1E1E1E",
+      "text": "#F5F5F5",
+      "textQuiet": "#A1A1A1",
+      "line": "#323232",
+      "lineStrong": "#7B7B7B",
+      "accent": "#D4D4D4",
+      "accentEdge": "#D4D4D4",
+      "onAccent": "#171717",
+      "focus": "#D4D4D4",
+      "problem": "#F97066",
+      "success": "#47CD89"
+    }
+  },
+  "draw": "plain"
+}

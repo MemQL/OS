@@ -1,0 +1,6 @@
+{
+  "name": "memql-interface-app",
+  "private": true,
+  "type": "module",
+  "devDependencies": { "typescript": "7.0.2" }
+}

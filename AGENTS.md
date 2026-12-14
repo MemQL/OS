@@ -13,9 +13,10 @@ copy.
 
 | Command | What it does |
 |---|---|
-| `make test` | Runs DSL lint, the generated client checks and the native Go suite. |
+| `make test` | Runs DSL lint, the generated client checks, the interface app's type check and the native Go suite. Needs Node for the type check. |
 | `make test-client` | Generates the Deployables Go client with the linter's tooling pin and tests its public calls headlessly. |
-| `make test-web` | Runs the WebAssembly acceptance tests in headless Chromium. |
+| `make test-web` | Runs the WebAssembly acceptance tests and the interface app's browser tests in headless Chromium. |
+| `make web-types` | Checks the interface app's TypeScript with the pinned compiler. Needs Node. |
 | `make lint` | Lints the apps' DSL with today's linter. |
 | `make test-live` | Starts fresh PostgreSQL and exercises sign-in, the API, the build worker and public sites headlessly. |
 | `make deploy-cli` | Builds the headless operator program in `bin/os-deploy`; its help lists commands and environment inputs. |

@@ -1,0 +1,286 @@
+// The view: one screen as Go assembles it for the page (interface/view), and
+// how the page reads it. An arrangement this page cannot draw is replaced by
+// one built in, so a view from a newer instance still draws.
+
+const ROLE_LIST = [
+  "brand", "title", "lead", "notices", "fields", "actions",
+  "alternatives", "facts", "progress", "legal", "collection",
+] as const;
+
+/** A part of a screen an arrangement places. */
+export type Role = (typeof ROLE_LIST)[number];
+
+/** The eleven roles, in order. */
+export const ROLES: readonly Role[] = ROLE_LIST;
+
+/** Each frame's regions, in reading order. */
+const FRAMES = {
+  center: ["main"],
+  split: ["aside", "main"],
+  top: ["bar", "main"],
+  rail: ["rail", "main"],
+  full: ["backdrop", "main"],
+} as const;
+
+/** How the page is divided. */
+export type Frame = keyof typeof FRAMES;
+
+/** A part of a frame that holds roles, in order. */
+export type Region = (typeof FRAMES)[Frame][number];
+
+/** Every option and the values it may take. */
+const OPTIONS = {
+  density: ["compact", "normal", "roomy"],
+  align: ["start", "center"],
+  surface: ["plain", "panel"],
+  width: ["narrow", "medium", "wide"],
+  actions: ["full", "start", "end", "center"],
+  alternatives: ["divider", "quiet"],
+  notices: ["inline", "banner"],
+  brand: ["mark", "name", "mark-and-name"],
+  brandSize: ["small", "medium", "large"],
+  progress: ["none", "dots", "bar", "steps"],
+  asideSide: ["start", "end"],
+} as const;
+
+/** The arrangement's choices, each one value from a closed list. */
+export type Options = { -readonly [K in keyof typeof OPTIONS]: (typeof OPTIONS)[K][number] };
+
+/** The order of roles in main, without notices. */
+const MAIN_ORDER: readonly Role[] = [
+  "brand", "progress", "title", "lead", "facts", "fields",
+  "collection", "actions", "alternatives", "legal",
+];
+
+export interface Notice {
+  id: string;
+  tone: "info" | "problem" | "success";
+  text: string;
+}
+
+export interface Field {
+  id: string;
+  label: string;
+  kind: "text" | "email" | "code";
+  required: boolean;
+  autofill?: string;
+  hint?: string;
+}
+
+export interface Action {
+  id: string;
+  label: string;
+  weight: "primary" | "secondary" | "quiet";
+  does: string;
+}
+
+export interface Step {
+  id: string;
+  busy?: boolean;
+  title: string;
+  lead?: string;
+  notices?: Notice[];
+  fields?: Field[];
+  actions?: Action[];
+}
+
+/** What a screen says and offers, step by step. */
+export interface Contents {
+  format: number;
+  screen: string;
+  beforeSignIn?: boolean;
+  words?: Record<string, string>;
+  steps: Step[];
+}
+
+/** Where each role sits, and how the screen is drawn. */
+export interface Arrangement {
+  format: number;
+  screen: string;
+  shape: string;
+  frame: Frame;
+  regions: Partial<Record<Region, Role[]>>;
+  options: Options;
+}
+
+type Sizes = Record<"small" | "medium" | "large", number>;
+
+/** A look's values: type, brand sizes, space, shape, controls and motion. */
+export interface LookValues {
+  id: string;
+  type: {
+    text: string;
+    display: string;
+    size: Record<"small" | "body" | "lead" | "title", number>;
+    weight: Record<"regular" | "strong", number>;
+    leading: Record<"tight" | "body", number>;
+    tracking: Record<"title" | "body", number>;
+  };
+  brandSizes: { mark: Sizes; name: Sizes };
+  space: number[];
+  shape: { control: number; panel: number; line: number };
+  control: { height: Record<"compact" | "normal" | "roomy", number>; pad: number };
+  motion: { fast: number; base: number; curve: string };
+}
+
+/** Every colour a screen is painted with, in one mode. */
+export interface Palette {
+  background: string;
+  surface: string;
+  text: string;
+  textQuiet: string;
+  line: string;
+  lineStrong: string;
+  accent: string;
+  accentEdge: string;
+  onAccent: string;
+  focus: string;
+  problem: string;
+  success: string;
+}
+
+export interface Brand {
+  name: string;
+  mark?: string;
+}
+
+/** One screen, ready to draw. */
+export interface View {
+  format: number;
+  screen: string;
+  version: string;
+  contents: Contents;
+  arrangement: Arrangement;
+  look: LookValues;
+  brand: Brand;
+  colours: { light: Palette; dark: Palette };
+  draw: string;
+}
+
+type Loose = Record<string, unknown>;
+
+function isObject(value: unknown): value is Loose {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function has<T extends object>(o: T, key: PropertyKey): key is keyof T {
+  return Object.prototype.hasOwnProperty.call(o, key);
+}
+
+/**
+ * Reads a view. It throws when the view or its contents are missing or not
+ * format 1. An arrangement with a frame, region, role or option this page
+ * does not know is replaced by fallbackArrangement, and fellBack is set.
+ */
+export function parseView(json: unknown): { view: View; fellBack: boolean } {
+  if (!isObject(json) || json.format !== 1) {
+    throw new Error("the view is not format 1");
+  }
+  const contents = json.contents;
+  if (!isObject(contents) || contents.format !== 1) {
+    throw new Error("the view has no contents of format 1");
+  }
+  if (!Array.isArray(contents.steps) || contents.steps.length === 0) {
+    throw new Error("the view's contents have no step");
+  }
+  const c = contents as unknown as Contents;
+  const known = knownArrangement(json.arrangement, c);
+  const view = { ...json, contents: c, arrangement: known ?? fallbackArrangement(c) } as unknown as View;
+  return { view, fellBack: known === undefined };
+}
+
+/**
+ * Returns the arrangement when this page knows every part of it and it places
+ * every role the contents use, or undefined.
+ */
+function knownArrangement(a: unknown, c: Contents): Arrangement | undefined {
+  if (!isObject(a) || a.format !== 1 || typeof a.frame !== "string" || !has(FRAMES, a.frame)) {
+    return undefined;
+  }
+  const inFrame: readonly string[] = FRAMES[a.frame];
+  const regions = a.regions;
+  if (!isObject(regions)) {
+    return undefined;
+  }
+  const placed = new Set<string>();
+  for (const [region, roles] of Object.entries(regions)) {
+    if (!inFrame.includes(region) || !Array.isArray(roles)) {
+      return undefined;
+    }
+    for (const role of roles) {
+      if (typeof role !== "string" || !(ROLES as readonly string[]).includes(role)) {
+        return undefined;
+      }
+      placed.add(role);
+    }
+  }
+  if (!rolesOf(c).every((role) => placed.has(role))) {
+    return undefined;
+  }
+  const options = a.options;
+  if (!isObject(options)) {
+    return undefined;
+  }
+  for (const name of Object.keys(options)) {
+    if (!has(OPTIONS, name)) {
+      return undefined;
+    }
+  }
+  for (const [name, values] of Object.entries(OPTIONS)) {
+    if (!(values as readonly unknown[]).includes(options[name])) {
+      return undefined;
+    }
+  }
+  return a as unknown as Arrangement;
+}
+
+/** The roles the contents use: brand and title always, the rest when a step uses them. */
+function rolesOf(c: Contents): Role[] {
+  const used = new Set<Role>(["brand", "title"]);
+  for (const s of c.steps) {
+    if (s.lead) used.add("lead");
+    if (s.notices?.length) used.add("notices");
+    if (s.fields?.length) used.add("fields");
+    if (s.actions?.length) used.add("actions");
+  }
+  return ROLES.filter((r) => used.has(r));
+}
+
+/**
+ * The arrangement the page draws when it cannot draw the view's own: the
+ * frame center, every role the contents use in main in reading order, notices
+ * directly before the first of fields and actions (before the title when
+ * there is neither), and the options of the starter centered-plain. The shape
+ * is left empty: the page does not need it.
+ */
+export function fallbackArrangement(contents: Contents): Arrangement {
+  const used = rolesOf(contents);
+  const main = MAIN_ORDER.filter((r) => used.includes(r));
+  if (used.includes("notices")) {
+    let at = main.findIndex((r) => r === "fields" || r === "actions");
+    if (at < 0) {
+      at = main.indexOf("title");
+    }
+    main.splice(at, 0, "notices");
+  }
+  return {
+    format: 1,
+    screen: contents.screen,
+    shape: "",
+    frame: "center",
+    regions: { main },
+    options: {
+      density: "roomy",
+      align: "start",
+      surface: "plain",
+      width: "narrow",
+      actions: "full",
+      alternatives: "divider",
+      notices: "inline",
+      brand: "mark-and-name",
+      brandSize: "small",
+      progress: "none",
+      asideSide: "start",
+    },
+  };
+}
