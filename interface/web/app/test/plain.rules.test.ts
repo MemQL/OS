@@ -1,0 +1,229 @@
+// The house rules, held by the plain way to draw for every version it draws.
+import { test, ok, same } from "./harness";
+import { contentsOf, drawAt, everyView, primaries, stateAt, stepsOf, unstage, viewOf, viewWith } from "./fixtures";
+import type { Arrangement, View } from "../src/view";
+import type { FlowState } from "../src/state";
+import sampleJSON from "./data/sample.json";
+
+const sample = sampleJSON as unknown as Record<string, Arrangement[]>;
+
+/** Calls check for every view of everyView() at every step, at 320 and at 1280 pixels. */
+function overEvery(check: (name: string, host: HTMLElement, view: View, state: FlowState, width: number) => void): void {
+  try {
+    for (const { name, view } of everyView()) {
+      for (const state of stepsOf(view)) {
+        for (const width of [320, 1280]) {
+          const { host } = drawAt(view, state, width);
+          check(`${name} at ${state.step}, ${width} pixels`, host, view, state, width);
+        }
+      }
+    }
+  } finally {
+    unstage();
+  }
+}
+
+/** Fails unless every button and input in the host is at least 44 by 44 pixels. */
+function targets(name: string, host: HTMLElement): void {
+  for (const el of host.querySelectorAll<HTMLElement>("button, input")) {
+    const r = el.getBoundingClientRect();
+    ok(r.width >= 44 && r.height >= 44, `${name}: ${el.tagName} ${el.dataset.action ?? el.id} is ${r.width} by ${r.height}`);
+  }
+}
+
+/** Fails unless the host scrolls sideways no further than its width. */
+function noSideways(name: string, host: HTMLElement, width: number): void {
+  ok(host.scrollWidth <= width, `${name}: scrollWidth ${host.scrollWidth}`);
+}
+
+/**
+ * Fails if any role element clips what it holds. A pixel is allowed for
+ * rounding: the browser rounds scrollHeight and clientHeight separately.
+ */
+function nothingClipped(name: string, host: HTMLElement): void {
+  for (const el of host.querySelectorAll<HTMLElement>("[data-role]")) {
+    ok(el.scrollHeight <= el.clientHeight + 1, `${name}: ${el.dataset.role} clips: ${el.scrollHeight} > ${el.clientHeight}`);
+    ok(el.scrollWidth <= el.clientWidth + 1, `${name}: ${el.dataset.role} clips sideways: ${el.scrollWidth} > ${el.clientWidth}`);
+  }
+}
+
+test("plain has at most one primary action per step", () => {
+  overEvery((name, host) => {
+    ok(primaries(host).length <= 1, `${name}: ${primaries(host).length} primary actions`);
+  });
+});
+
+test("plain labels every field", () => {
+  overEvery((name, host, view, state) => {
+    const fields = view.contents.steps.find((s) => s.id === state.step)?.fields ?? [];
+    same(host.querySelectorAll("input").length, fields.length, `${name}: inputs`);
+    for (const f of fields) {
+      const input = host.querySelector<HTMLInputElement>(`input#${CSS.escape(f.id)}`);
+      ok(input, `${name}: no input ${f.id}`);
+      const label = host.querySelector<HTMLLabelElement>(`label[for="${CSS.escape(f.id)}"]`);
+      ok(label, `${name}: no label for ${f.id}`);
+      same(label.textContent, f.label, `${name}: the label of ${f.id}`);
+      ok(label.getBoundingClientRect().height > 0, `${name}: the label of ${f.id} has no height`);
+    }
+  });
+});
+
+test("plain targets are at least 44 pixels", () => {
+  overEvery((name, host) => targets(name, host));
+});
+
+test("plain can be used without a pointer", () => {
+  overEvery((name, host, view, state) => {
+    const step = view.contents.steps.find((s) => s.id === state.step)!;
+    same(host.querySelectorAll("[data-action]").length, step.actions?.length ?? 0, `${name}: actions`);
+    for (const el of host.querySelectorAll("[data-action]")) {
+      ok(el instanceof HTMLButtonElement, `${name}: an action is a ${el.tagName}`);
+    }
+    for (const el of host.querySelectorAll("button, input")) {
+      ok(!el.hasAttribute("disabled"), `${name}: ${el.tagName} has disabled`);
+      ok(!el.hasAttribute("tabindex"), `${name}: ${el.tagName} has tabindex`);
+    }
+    const controls = [...host.querySelectorAll("button, input")].map((e) => e.tagName);
+    const lastInput = controls.lastIndexOf("INPUT");
+    const firstButton = controls.indexOf("BUTTON");
+    ok(lastInput < 0 || firstButton < 0 || lastInput < firstButton, `${name}: a field after an action`);
+  });
+  try {
+    const view = viewOf("sign-in", 0, "quiet", "neutral");
+    const { host } = drawAt(view, { ...stateAt("start"), held: true }, 1280);
+    const button = primaries(host)[0]!;
+    button.focus();
+    ok(document.activeElement === button, "a held primary action cannot take focus");
+  } finally {
+    unstage();
+  }
+});
+
+test("plain never scrolls sideways at 320 pixels", () => {
+  overEvery((name, host, _view, _state, width) => {
+    if (width === 320) noSideways(name, host, 320);
+  });
+});
+
+test("plain survives the longest words allowed", () => {
+  try {
+    const view = viewOf("sign-in", 0, "quiet", "neutral");
+    const start = view.contents.steps[0]!;
+    start.title = "W".repeat(80);
+    start.actions![0]!.label = "W".repeat(40);
+    for (let i = 0; i < 8; i++) {
+      const v = viewOf("sign-in", i, "quiet", "neutral");
+      v.contents = view.contents;
+      const { host } = drawAt(v, stateAt("start"), 320);
+      noSideways(`starter ${i}`, host, 320);
+      nothingClipped(`starter ${i}`, host);
+    }
+  } finally {
+    unstage();
+  }
+});
+
+test("plain stays usable at twice the text size", () => {
+  const root = document.documentElement;
+  const before = root.style.getPropertyValue("font-size");
+  root.style.setProperty("font-size", "200%");
+  try {
+    for (const { name, view } of everyView()) {
+      for (const state of stepsOf(view)) {
+        const { host } = drawAt(view, state, 320);
+        const n = `${name} at ${state.step}`;
+        noSideways(n, host, 320);
+        nothingClipped(n, host);
+        targets(n, host);
+      }
+    }
+  } finally {
+    unstage();
+    if (before) root.style.setProperty("font-size", before);
+    else root.style.removeProperty("font-size");
+  }
+});
+
+test("plain draws a long brand name and no mark without overflow", () => {
+  try {
+    for (let i = 0; i < 8; i++) {
+      const view = viewOf("sign-in", i, "quiet", "hard");
+      for (const width of [320, 1280]) {
+        const { host } = drawAt(view, stateAt("start"), width);
+        const n = `starter ${i} at ${width}`;
+        noSideways(n, host, width);
+        nothingClipped(n, host);
+        const brand = host.querySelector<HTMLElement>('[data-role="brand"]')!;
+        ok(brand.getBoundingClientRect().right <= host.getBoundingClientRect().right, `${n}: the brand runs past the host`);
+        ok(brand.textContent === view.brand.name, `${n}: the brand's name is not drawn whole`);
+      }
+    }
+  } finally {
+    unstage();
+  }
+});
+
+/** Every style rule of the page's style sheets, inside media and container rules too, with the media text around it. */
+function styleRules(): { rule: CSSStyleRule; media: string[] }[] {
+  const out: { rule: CSSStyleRule; media: string[] }[] = [];
+  const walk = (rules: CSSRuleList, media: string[]) => {
+    for (const r of rules) {
+      if (r instanceof CSSStyleRule) {
+        out.push({ rule: r, media });
+        walk(r.cssRules, media);
+      } else if (r instanceof CSSMediaRule) {
+        walk(r.cssRules, [...media, r.conditionText]);
+      } else if (r instanceof CSSGroupingRule) {
+        walk(r.cssRules, media);
+      }
+    }
+  };
+  for (const sheet of document.styleSheets) walk(sheet.cssRules, []);
+  return out;
+}
+
+test("plain honours reduced motion", () => {
+  const rules = styleRules();
+  ok(rules.length > 0, "no style rules in the page");
+  const reduced = rules.filter(
+    ({ rule, media }) =>
+      media.some((m) => m.includes("prefers-reduced-motion: reduce")) &&
+      rule.style.getPropertyValue("--mi-fast").trim() === "0ms" &&
+      rule.style.getPropertyValue("--mi-base").trim() === "0ms",
+  );
+  ok(reduced.length > 0, "no rule sets --mi-fast and --mi-base to 0ms under reduced motion");
+  let timed = 0;
+  for (const { rule } of rules) {
+    for (const prop of ["transition", "transition-duration", "transition-delay", "animation", "animation-duration", "animation-delay"]) {
+      const value = rule.style.getPropertyValue(prop);
+      if (!value) continue;
+      timed++;
+      const bare = value.replace(/var\(--mi-(fast|base)\)/g, "").replace(/cubic-bezier\([^)]*\)/g, "");
+      ok(!/\d(\.\d+)?m?s\b/.test(bare), `${rule.selectorText} { ${prop}: ${value} } holds a time of its own`);
+      ok(/var\(--mi-(fast|base)\)/.test(value) || !/(duration|^transition$|^animation$)/.test(prop), `${rule.selectorText} { ${prop}: ${value} } uses no look time`);
+    }
+  }
+  ok(timed > 0, "no rule moves anything, so nothing was checked");
+});
+
+test("plain keeps the house rules for 60 generated versions of each screen", () => {
+  try {
+    const screens = Object.keys(sample);
+    same(screens.sort(), ["identity/add-passkey", "identity/sign-in", "identity/signed-out"], "screens in sample.json");
+    for (const screen of screens) {
+      const list = sample[screen]!;
+      same(list.length, 60, `${screen}: versions`);
+      const first = contentsOf(screen).steps[0]!.id;
+      list.forEach((a, i) => {
+        const name = `${screen}, generated version ${i}`;
+        const view = viewWith(a, `sample-${i}`, "quiet", "neutral", name);
+        const { host } = drawAt(view, stateAt(first), 320);
+        noSideways(name, host, 320);
+        targets(name, host);
+        ok(primaries(host).length <= 1, `${name}: more than one primary action`);
+      });
+    }
+  } finally {
+    unstage();
+  }
+});

@@ -234,6 +234,27 @@ func TestGoldenParts(t *testing.T) {
 	golden(t, "parts.json", p)
 }
 
+// TestGoldenSample writes the versions the browser tests hold to the house
+// rules: for each screen, 60 versions made by rules far from its starters.
+func TestGoldenSample(t *testing.T) {
+	sample := map[string][]screen.Arrangement{}
+	for _, c := range identity.Screens() {
+		s := c.Shape()
+		var starters []screen.Arrangement
+		for _, m := range generate.Starters(s) {
+			starters = append(starters, m.Arrangement)
+		}
+		more := generate.More(s, starters, nil, 1, 60)
+		if len(more) != 60 {
+			t.Fatalf("%s: %d versions, want 60", c.Screen, len(more))
+		}
+		for _, m := range more {
+			sample[c.Screen] = append(sample[c.Screen], m.Arrangement)
+		}
+	}
+	golden(t, "sample.json", sample)
+}
+
 // golden holds the file under data equal to the value as JSON, indented by
 // two spaces; with -update it writes the file first.
 func golden(t *testing.T, name string, value any) {

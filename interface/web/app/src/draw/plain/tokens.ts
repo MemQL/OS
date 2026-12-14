@@ -1,0 +1,55 @@
+// The look's values and the two palettes, as custom properties on the host.
+// They reach the page only this way: plain.css reads them, and no element is
+// given a style written as text.
+import type { LookValues, Palette, View } from "../../view";
+
+/** The look's values as custom properties, by name without "--mi-". */
+function lookProperties(look: LookValues): [string, string][] {
+  const rem = (px: number) => `${px / 16}rem`;
+  const out: [string, string][] = [
+    ["font-text", look.type.text],
+    ["font-display", look.type.display],
+    ["weight-regular", String(look.type.weight.regular)],
+    ["weight-strong", String(look.type.weight.strong)],
+    ["leading-tight", String(look.type.leading.tight)],
+    ["leading-body", String(look.type.leading.body)],
+    ["tracking-title", `${look.type.tracking.title}em`],
+    ["tracking-body", `${look.type.tracking.body}em`],
+    ["radius-control", `${look.shape.control}px`],
+    ["radius-panel", `${look.shape.panel}px`],
+    ["line", `${look.shape.line}px`],
+    ["control-pad", `${look.control.pad}px`],
+    ["look-fast", `${look.motion.fast}ms`],
+    ["look-base", `${look.motion.base}ms`],
+    ["curve", look.motion.curve],
+  ];
+  for (const [name, px] of Object.entries(look.type.size)) out.push([`size-${name}`, rem(px)]);
+  for (const [name, px] of Object.entries(look.control.height)) out.push([`control-${name}`, `${px}px`]);
+  for (const [name, px] of Object.entries(look.brandSizes.mark)) out.push([`mark-${name}`, `${px}px`]);
+  for (const [name, px] of Object.entries(look.brandSizes.name)) out.push([`name-${name}`, rem(px)]);
+  look.space.forEach((px, i) => out.push([`space-${i}`, `${px}px`]));
+  return out;
+}
+
+/** A palette's colours as custom properties, each name with the prefix. */
+function paletteProperties(prefix: string, p: Palette): [string, string][] {
+  return Object.entries(p).map(([name, colour]) => [`${prefix}-${name}`, colour]);
+}
+
+/**
+ * Sets the view's look and its light and dark palettes on the host, as
+ * --mi-<name>, --mi-l-<colour> and --mi-d-<colour>. It returns the names it
+ * set, so they can be taken off again.
+ */
+export function setTokens(host: HTMLElement, view: View): string[] {
+  const all = [
+    ...lookProperties(view.look),
+    ...paletteProperties("l", view.colours.light),
+    ...paletteProperties("d", view.colours.dark),
+  ];
+  return all.map(([name, value]) => {
+    const property = `--mi-${name}`;
+    host.style.setProperty(property, value);
+    return property;
+  });
+}

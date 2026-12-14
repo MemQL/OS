@@ -2,6 +2,10 @@
 // whose results go to the harness that serves this page.
 import { runAll } from "./harness";
 import "./view.test";
+import "./plain.structure.test";
+import "./plain.rules.test";
+import "./plain.look.test";
+import "./plain.behaviour.test";
 
 const results = await runAll();
 await fetch("/result", {

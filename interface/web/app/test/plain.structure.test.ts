@@ -1,0 +1,144 @@
+// What the plain way to draw puts in the page: regions, roles and their order.
+import { test, ok, same } from "./harness";
+import { drawAt, everyView, parts, role, stateAt, stepsOf, unstage, viewOf } from "./fixtures";
+import type { View } from "../src/view";
+import type { FlowState } from "../src/state";
+
+/** The roles the step of the state uses, in the arrangement's order, by region. */
+function used(view: View, state: FlowState): { region: string; roles: string[] }[] {
+  const step = view.contents.steps.find((s) => s.id === state.step);
+  ok(step, `no step ${state.step}`);
+  const uses = (r: string): boolean => {
+    switch (r) {
+      case "brand":
+      case "title":
+        return true;
+      case "lead":
+        return !!step.lead;
+      case "notices":
+        return !!state.notice && !!step.notices?.some((n) => n.id === state.notice?.id);
+      case "fields":
+        return !!step.fields?.length;
+      case "actions":
+        return !!step.actions?.length;
+    }
+    return false;
+  };
+  return Object.entries(view.arrangement.regions)
+    .sort(([a], [b]) => (a === "main" ? 1 : 0) - (b === "main" ? 1 : 0))
+    .map(([region, roles]) => ({ region, roles: (roles ?? []).filter(uses) }));
+}
+
+/** Calls check for every view of everyView() at every step, drawn at the width. */
+function overEvery(width: number, check: (name: string, host: HTMLElement, view: View, state: FlowState) => void): void {
+  try {
+    for (const { name, view } of everyView()) {
+      for (const state of stepsOf(view)) {
+        const { host } = drawAt(view, state, width);
+        check(`${name} at ${state.step}`, host, view, state);
+      }
+    }
+  } finally {
+    unstage();
+  }
+}
+
+test("every starter version is drawn as itself, not as the built-in arrangement", () => {
+  for (const { name, view } of everyView()) {
+    const made = parts.versions[view.screen]?.find((m) => m.id === view.version);
+    ok(made, `${name}: no starter with id ${view.version}`);
+    same(view.arrangement, made.arrangement, name);
+  }
+});
+
+test("plain draws every role the step uses, once, in its region", () => {
+  overEvery(1280, (name, host, view, state) => {
+    const want = used(view, state);
+    for (const { region, roles } of want) {
+      const el = host.querySelector(`[data-region="${region}"]`);
+      ok(el, `${name}: no region ${region}`);
+      for (const r of roles) {
+        const all = host.querySelectorAll(`[data-role="${r}"]`);
+        same(all.length, 1, `${name}: elements of role ${r}`);
+        ok(el.contains(all[0]!), `${name}: ${r} is not in ${region}`);
+      }
+    }
+    const drawn = [...host.querySelectorAll<HTMLElement>("[data-role]")].map((e) => e.dataset.role).sort();
+    same(drawn, want.flatMap((w) => w.roles).sort(), `${name}: roles drawn`);
+    same(host.querySelectorAll("main").length, 1, `${name}: main elements`);
+    ok(host.querySelector('main[data-region="main"]'), `${name}: main is not a <main>`);
+  });
+});
+
+test("plain keeps the frame's order of regions and the arrangement's order of roles", () => {
+  overEvery(1280, (name, host, view, state) => {
+    const want = used(view, state);
+    const regions = [...host.querySelectorAll<HTMLElement>("[data-region]")].map((e) => e.dataset.region);
+    same(regions, want.map((w) => w.region), `${name}: regions in the document`);
+    const roles = [...host.querySelectorAll<HTMLElement>("[data-role]")].map((e) => e.dataset.role);
+    same(roles, want.flatMap((w) => w.roles), `${name}: roles in the document`);
+    for (const { region, roles } of want) {
+      let top = -Infinity;
+      for (const r of roles) {
+        const y = host.querySelector(`[data-role="${r}"]`)!.getBoundingClientRect().top;
+        ok(y >= top - 0.5, `${name}: ${r} in ${region} sits above the role before it`);
+        top = y;
+      }
+    }
+  });
+});
+
+test("plain draws only the notice the state names", () => {
+  try {
+    const view = viewOf("sign-in", 0, "quiet", "neutral");
+    const { host } = drawAt(view, stateAt("problem", "rejected"), 1280);
+    const notices = role(host, "notices");
+    ok(notices, "no notices role");
+    const shown = notices.querySelectorAll('[role="alert"], [role="status"]');
+    same(shown.length, 1, "notices shown");
+    same(shown[0]!.getAttribute("role"), "alert", "role of a problem");
+    const text = view.contents.steps.find((s) => s.id === "problem")!.notices!.find((n) => n.id === "rejected")!.text;
+    same(shown[0]!.textContent, text, "text of the notice");
+
+    const plainState = drawAt(view, stateAt("problem"), 1280);
+    same(role(plainState.host, "notices"), null, "a notices role with no notice named");
+
+    const quoted = drawAt(view, { ...stateAt("problem", "server"), notice: { id: "server", reference: "AB12" } }, 1280);
+    const lines = [...role(quoted.host, "notices")!.querySelectorAll("p")].map((p) => p.textContent);
+    same(lines[1], "Reference: AB12", "the reference line");
+  } finally {
+    unstage();
+  }
+});
+
+test("plain draws the mark, the name or both, as the option says", () => {
+  try {
+    const withBrand = (kit: "marked" | "neutral", brand: "mark" | "name" | "mark-and-name"): HTMLElement => {
+      const view = viewOf("sign-in", 0, "quiet", kit);
+      view.arrangement.options.brand = brand;
+      const { host } = drawAt(view, stateAt("start"), 1280);
+      const el = role(host, "brand");
+      ok(el, "no brand");
+      return el;
+    };
+    let b = withBrand("marked", "mark");
+    same(b.querySelectorAll("img").length, 1, "mark: images");
+    same(b.querySelector("img")!.getAttribute("alt"), "Example", "mark: alt");
+    same(b.textContent, "", "mark: the name as text");
+
+    b = withBrand("marked", "name");
+    same(b.querySelectorAll("img").length, 0, "name: images");
+    same(b.textContent, "Example", "name: the name as text");
+
+    b = withBrand("marked", "mark-and-name");
+    same(b.querySelectorAll("img").length, 1, "mark-and-name: images");
+    same(b.querySelector("img")!.getAttribute("alt"), "", "mark-and-name: alt");
+    same(b.textContent, "Example", "mark-and-name: the name as text");
+
+    b = withBrand("neutral", "mark");
+    same(b.querySelectorAll("img").length, 0, "no mark: images");
+    same(b.textContent, "Example", "no mark: the name as text");
+  } finally {
+    unstage();
+  }
+});
