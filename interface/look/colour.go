@@ -4,10 +4,11 @@ import (
 	"encoding/hex"
 	"fmt"
 	"math"
+	"strings"
 )
 
 // Palette is every colour a screen is painted with, in one mode, each
-// "#RRGGBB" in upper case except the kit's own four, which are kept as given.
+// "#RRGGBB" in upper case.
 type Palette struct {
 	Background string `json:"background"`
 	Surface    string `json:"surface"`
@@ -23,30 +24,39 @@ type Palette struct {
 	Success    string `json:"success"`
 }
 
-// Derive works out a palette from a kit's mode, which must pass Kit.Check.
-// Each derived colour starts where the look says and moves toward the kit's
-// text until it keeps its floor: text on the surface at least 4.5; textQuiet,
+// Derive works out a palette from a kit's mode, which should pass Kit.Check.
+// The kit's own four colours keep their value, written in upper case. Each
+// derived colour starts where the look says and moves toward the kit's text
+// until it keeps its floor: text on the surface at least 4.5; textQuiet,
 // problem and success at least 4.5 on the background and on the surface;
-// lineStrong, focus and accentEdge at least 3 on both. Every loop ends: the
-// surface reaches the background, and each other colour reaches the text,
-// which keeps every floor.
+// lineStrong, focus and accentEdge at least 3 on both. Every loop has a fixed
+// number of steps: the surface reaches the background, and each other colour
+// reaches the text, which keeps every floor. For a mode that fails Kit.Check
+// the colours are not specified, but Derive still returns.
 func Derive(l Look, m Mode, dark bool) Palette {
 	bg, text := m.Background, m.Text
-	p := Palette{Background: bg, Text: text, Accent: m.Accent, OnAccent: m.OnAccent}
+	p := Palette{Background: upper(bg), Text: upper(text), Accent: upper(m.Accent), OnAccent: upper(m.OnAccent)}
 
-	for t := l.Colour.Raise; ; t /= 2 {
-		p.Surface = mix(bg, text, t)
-		if Contrast(text, p.Surface) >= 4.5 {
+	// Halving 64 times takes any t in (0, 1) to the background.
+	p.Surface = mix(bg, text, 0)
+	for i, t := 0, l.Colour.Raise; i < 64; i, t = i+1, t/2 {
+		if c := mix(bg, text, t); Contrast(text, c) >= 4.5 {
+			p.Surface = c
 			break
 		}
 	}
 	on := func(c string, floor float64) bool {
 		return Contrast(c, bg) >= floor && Contrast(c, p.Surface) >= floor
 	}
-	// fromStart moves t from start by step toward the text until c keeps floor.
+	// fromStart moves t from start by step toward the text until c keeps
+	// floor; its last step is the text itself.
 	fromStart := func(from string, start, step, floor float64) string {
+		last := int(math.Ceil(1 / step))
 		for i := 0; ; i++ {
 			t := min(start+float64(i)*step, 1)
+			if i == last {
+				t = 1
+			}
 			if c := mix(from, text, t); on(c, floor) || t == 1 {
 				return c
 			}
@@ -65,7 +75,7 @@ func Derive(l Look, m Mode, dark bool) Palette {
 	p.Success = fromStart(success, 0, 0.1, 4.5)
 	p.AccentEdge = p.LineStrong
 	if on(m.Accent, 3) {
-		p.AccentEdge = m.Accent
+		p.AccentEdge = upper(m.Accent)
 	}
 	return p
 }
@@ -92,6 +102,9 @@ func mix(a, b string, t float64) string {
 	}
 	return fmt.Sprintf("#%02X%02X%02X", out[0], out[1], out[2])
 }
+
+// upper writes a colour in upper case.
+func upper(c string) string { return strings.ToUpper(c) }
 
 func parse(c string) ([3]byte, bool) {
 	var rgb [3]byte

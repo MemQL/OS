@@ -4,7 +4,9 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"regexp"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/MemQL/OS/interface/look"
 )
@@ -135,6 +137,60 @@ func TestHardKits(t *testing.T) {
 			}
 			if c := look.Contrast(p.Focus, bg); c < 3 {
 				t.Errorf("%s: focus %s on %s is %.3f", l.ID, p.Focus, bg, c)
+			}
+		}
+	}
+}
+
+func TestDeriveReturnsForModesThatFailTheCheck(t *testing.T) {
+	modes := map[string]look.Mode{
+		"malformed text":         {Background: "#FFFFFF", Text: "nope", Accent: "#404040", OnAccent: "#FFFFFF"},
+		"malformed background":   {Background: "nope", Text: "#171717", Accent: "#404040", OnAccent: "#FFFFFF"},
+		"empty":                  {},
+		"text equals background": {Background: "#808080", Text: "#808080", Accent: "#404040", OnAccent: "#FFFFFF"},
+	}
+	for name, m := range modes {
+		t.Run(name, func(t *testing.T) {
+			for _, l := range look.Looks() {
+				for _, dark := range []bool{false, true} {
+					done := make(chan struct{})
+					go func() {
+						defer close(done)
+						look.Derive(l, m, dark)
+					}()
+					select {
+					case <-done:
+					case <-time.After(time.Second):
+						t.Fatalf("%s dark=%v: Derive did not return within one second", l.ID, dark)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestDeriveWritesEveryColourInUpperCase(t *testing.T) {
+	k := look.Kit{
+		Light: look.Mode{Background: "#fafafa", Text: "#1a1a1a", Accent: "#0b5cad", OnAccent: "#ffffff"},
+		Dark:  look.Mode{Background: "#1a1a1a", Text: "#fafafa", Accent: "#9ecbff", OnAccent: "#0a0a0a"},
+	}
+	if err := k.Check(); err != nil {
+		t.Fatalf("the lower-case kit fails its check: %v", err)
+	}
+	for _, l := range look.Looks() {
+		for _, dark := range []bool{false, true} {
+			m := k.Light
+			if dark {
+				m = k.Dark
+			}
+			where := fmt.Sprintf("%s dark=%v", l.ID, dark)
+			p := look.Derive(l, m, dark)
+			checkFloors(t, where, p)
+			own := [][2]string{{p.Background, m.Background}, {p.Text, m.Text}, {p.Accent, m.Accent}, {p.OnAccent, m.OnAccent}}
+			for _, c := range own {
+				if c[0] != strings.ToUpper(c[1]) {
+					t.Errorf("%s: %s, want %s", where, c[0], strings.ToUpper(c[1]))
+				}
 			}
 		}
 	}
