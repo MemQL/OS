@@ -155,6 +155,28 @@ func (o *Options) field(name string) *string {
 	return nil
 }
 
+// Set gives the option of the given JSON name the value, without checking
+// the value. It reports false, and changes nothing, for a name that is not an
+// option.
+func (o *Options) Set(name, value string) bool {
+	f := o.field(name)
+	if f == nil {
+		return false
+	}
+	*f = value
+	return true
+}
+
+// Get returns the value of the option of the given JSON name, or false for a
+// name that is not an option.
+func (o Options) Get(name string) (string, bool) {
+	f := o.field(name)
+	if f == nil {
+		return "", false
+	}
+	return *f, true
+}
+
 // ParseArrangement reads an arrangement strictly: unknown fields and data
 // after it are refused, and more than 8192 bytes is a Problem under rule 6. It
 // does not check it.
