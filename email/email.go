@@ -20,8 +20,7 @@ import (
 var tree embed.FS
 
 // The instance's one connection is two instance secrets: the endpoint of its
-// ACS resource and the resource's access key. Campaigns reads whether both are
-// stored, never their values, to tell whether an organization can send.
+// ACS resource and the resource's access key.
 const EndpointSecret, AccessKeySecret = "EMAIL_ACS_ENDPOINT", "EMAIL_ACS_ACCESS_KEY"
 
 func init() {

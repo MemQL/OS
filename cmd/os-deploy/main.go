@@ -305,6 +305,11 @@ func (c command) perform(ctx context.Context, call deploycmd.Call, secret string
 	case "wholesale-application":
 		return deploycmd.WholesaleApplication(ctx, call, v["id"], v["reveal"])
 	case "email-apply":
+		// An error read through os.DirFS names no folder: name a missing or
+		// unreadable --dir here.
+		if _, err := os.ReadDir(v["dir"]); err != nil {
+			return nil, fmt.Errorf("--dir: %w", err)
+		}
 		return deploycmd.EmailApply(ctx, call, v["account"], os.DirFS(v["dir"]))
 	case "email-journey":
 		return deploycmd.EmailJourney(ctx, call, v["id"], v["state"], v["short-waits"] != "")

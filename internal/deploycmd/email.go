@@ -1,18 +1,14 @@
 package deploycmd
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"maps"
-	"path"
-	"regexp"
 	"slices"
 	"strings"
 )
@@ -51,10 +47,6 @@ const (
 	enrollmentType = "v1:campaigns:journeyEnrollment:"
 )
 
-// emailSlug is how an owner's files name a sender, an audience, a template or
-// a journey.
-var emailSlug = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
-
 // stableID is the id of the item an owner's files name by slug in an account:
 // the first 32 hex characters of the SHA-256 of the bare account, the kind and
 // the slug. Every run names the same rows, and no two organizations' files
@@ -78,51 +70,6 @@ func orDefault(value, fallback string) string {
 	return value
 }
 
-// The files an owner keeps an organization's email in. Each is decoded
-// strictly: a field its type does not have is an error naming the file.
-type (
-	senderFile struct {
-		Slug     string `json:"slug"`
-		Address  string `json:"address"`
-		FromName string `json:"fromName"`
-		ReplyTo  string `json:"replyTo"`
-		Status   string `json:"status"`
-		Notes    string `json:"notes"`
-	}
-	audienceFile struct {
-		Slug         string `json:"slug"`
-		Name         string `json:"name"`
-		Description  string `json:"description"`
-		Confirmation string `json:"confirmation"`
-		Status       string `json:"status"`
-	}
-	templateFile struct {
-		Name      string `json:"name"`
-		Subject   string `json:"subject"`
-		Preheader string `json:"preheader"`
-		Purpose   string `json:"purpose"`
-		Status    string `json:"status"`
-	}
-	journeyFile struct {
-		Name        string `json:"name"`
-		Description string `json:"description"`
-		Trigger     struct {
-			Kind     string `json:"kind"`
-			Audience string `json:"audience"`
-		} `json:"trigger"`
-		Steps []struct {
-			ID          string  `json:"id"`
-			Kind        string  `json:"kind"`
-			Template    *string `json:"template"`
-			Sender      *string `json:"sender"`
-			Days        *int    `json:"days"`
-			Hours       *int    `json:"hours"`
-			Minutes     *int    `json:"minutes"`
-			TimeoutDays *int    `json:"timeoutDays"`
-		} `json:"steps"`
-	}
-)
-
 // emailStep is a journey step as the instance stores it: the fields its kind
 // uses, its ids bare, a confirmation's wait 7 days when its file names none.
 type emailStep struct {
@@ -143,6 +90,14 @@ type emailItem struct {
 	status               string         // a template's status, which a save of its own sets
 	steps                []emailStep    // a journey's steps
 	stored               map[string]any // the row the instance holds, nil when none
+	storedTrigger        emailTrigger   // a stored journey's trigger
+	storedSteps          []emailStep    // a stored journey's steps
+}
+
+// emailTrigger is a journey's trigger as the instance stores it.
+type emailTrigger struct {
+	Kind       string `json:"kind"`
+	AudienceID string `json:"audienceId"`
 }
 
 // emailOps are, by kind, the builtin that saves an item, the query that reads
@@ -156,13 +111,14 @@ var emailOps = map[string]struct{ save, read, id string }{
 
 // EmailApply makes an organization's senders, audiences, templates and
 // journeys what the owner's files say. It reads every file and resolves every
-// slug a journey names within them, then reads each item's row; a journey
-// that is on, or archived, and whose file changes it stops the run before
-// anything is written. Then, senders first, then audiences, templates and
-// journeys, it saves each item that is new or differs from its row, and turns
-// a template to its file's status. It never turns a journey on. A refusal
-// stops the run with an error naming the item and the items applied before
-// it.
+// slug a journey names within them, then reads each item's row; a stored
+// journey whose trigger or steps it cannot read, or a journey that is on, or
+// archived, and whose file changes it, stops the run before anything is
+// written. Then, senders first, then audiences, templates and journeys, it
+// saves each item that is new or differs from its row, and turns a template
+// to its file's status. Each item is created, updated or unchanged as its
+// comparison with its row says. It never turns a journey on. A refusal stops
+// the run with an error naming the item and the items applied before it.
 func EmailApply(ctx context.Context, c Call, account string, files fs.FS) (map[string]any, error) {
 	account = bareIn(accountType, account)
 	if account == "" {
@@ -183,6 +139,11 @@ func EmailApply(ctx context.Context, c Call, account string, files fs.FS) (map[s
 		}
 		if len(rows) == 1 {
 			it.stored = rows[0]
+		}
+		if it.kind == "journey" && it.stored != nil {
+			if err := errors.Join(decodeStored(it.stored["trigger"], &it.storedTrigger), decodeStored(it.stored["steps"], &it.storedSteps)); err != nil {
+				return nil, fmt.Errorf("%s: the stored journey %s does not read: %w", it.file, it.id, err)
+			}
 		}
 	}
 	for _, it := range items {
@@ -214,10 +175,17 @@ func EmailApply(ctx context.Context, c Call, account string, files fs.FS) (map[s
 	return map[string]any{"accountId": account, "items": out}, nil
 }
 
-// differs reports whether a save of the item would change its row: whether a
-// field its file sets, after the defaults, differs from the stored one. A
-// template's status is not among them.
+// differs reports whether the item's file differs from its row, and so
+// whether applying it updates it: whether a save would change the row, or a
+// template's status differs from its stored one.
 func (it *emailItem) differs() bool {
+	return it.fieldsDiffer() || it.kind == "template" && it.status != orDefault(col(it.stored, "status"), "draft")
+}
+
+// fieldsDiffer reports whether a save of the item would change its row:
+// whether a field its file sets, after the defaults, differs from the stored
+// one. A template's status is not among them.
+func (it *emailItem) fieldsDiffer() bool {
 	row, s := it.stored, it.save
 	if row == nil {
 		return true
@@ -235,17 +203,9 @@ func (it *emailItem) differs() bool {
 			content["subject"] != col(row, "subject") || content["preheader"] != col(row, "preheader") ||
 			content["textBody"] != col(row, "textBody") || content["htmlBody"] != col(row, "htmlBody")
 	}
-	var trigger struct {
-		Kind       string `json:"kind"`
-		AudienceID string `json:"audienceId"`
-	}
-	var steps []emailStep
-	if decodeStored(row["trigger"], &trigger) != nil || decodeStored(row["steps"], &steps) != nil {
-		return true
-	}
 	want, _ := s["trigger"].(map[string]any)
 	return s["name"] != col(row, "name") || s["description"] != col(row, "description") ||
-		want["kind"] != trigger.Kind || want["audienceId"] != bareOf(trigger.AudienceID) || !slices.Equal(it.steps, steps)
+		want["kind"] != it.storedTrigger.Kind || want["audienceId"] != bareOf(it.storedTrigger.AudienceID) || !slices.Equal(it.steps, it.storedSteps)
 }
 
 // decodeStored reads a stored value into out, its ids bare.
@@ -266,14 +226,21 @@ func decodeStored(v any, out any) error {
 	return nil
 }
 
-// apply saves the item when it differs from its row, and then turns a
+// apply saves the item when a save would change its row, and then turns a
 // template to its file's status: publish, archive, or a save, which leaves it
 // a draft, each at the revision the call before answered. It answers what
-// became of the item and the issues the instance answered.
+// became of the item, which its comparison with its row alone decides, and
+// the issues the instance answered.
 func (it *emailItem) apply(ctx context.Context, c Call) (string, []any, error) {
 	result, issues := "unchanged", []any{}
+	switch {
+	case it.stored == nil:
+		result = "created"
+	case it.differs():
+		result = "updated"
+	}
 	revision, status := col(it.stored, "createdAt"), orDefault(col(it.stored, "status"), "draft")
-	call := func(action string) (map[string]any, error) {
+	call := func(action string) error {
 		args := maps.Clone(it.save)
 		if revision != "" && (it.kind == "template" || it.kind == "journey") {
 			args["expectedRevision"] = revision
@@ -283,28 +250,22 @@ func (it *emailItem) apply(ctx context.Context, c Call) (string, []any, error) {
 		}
 		receipt, err := single(ctx, c, emailOps[it.kind].save, args)
 		if err != nil {
-			return nil, fmt.Errorf("%s: %w", action, err)
+			return fmt.Errorf("%s: %w", action, err)
 		}
 		if list, ok := receipt["issues"].([]any); ok {
 			issues = list
 		}
 		revision, status = col(receipt, "revision"), col(receipt, "status")
-		result = "updated"
-		if it.stored == nil {
-			result = "created"
-		} else if receipt["saved"] == false {
-			result = "unchanged"
-		}
-		return receipt, nil
+		return nil
 	}
-	if it.differs() {
-		if _, err := call("save"); err != nil {
+	saved := it.fieldsDiffer()
+	if saved {
+		if err := call("save"); err != nil {
 			return "", nil, err
 		}
 	}
 	if it.kind == "template" && it.status != status {
-		saved := result != "unchanged"
-		if _, err := call(map[string]string{"draft": "save", "ready": "publish", "archived": "archive"}[it.status]); err != nil {
+		if err := call(map[string]string{"draft": "save", "ready": "publish", "archived": "archive"}[it.status]); err != nil {
 			if saved {
 				return "", nil, fmt.Errorf("%w; its content was saved as a draft", err)
 			}
@@ -312,257 +273,6 @@ func (it *emailItem) apply(ctx context.Context, c Call) (string, []any, error) {
 		}
 	}
 	return result, issues, nil
-}
-
-// readEmailFiles reads an owner's email files: senders.json, audiences.json,
-// templates/ and journeys/, each optional but not all. A template is
-// templates/<slug>.json with templates/<slug>.txt, its text, and optionally
-// templates/<slug>.html; a journey is journeys/<slug>.json. It answers the
-// items in the order they are applied, each with its save's arguments, slugs
-// resolved to ids.
-func readEmailFiles(account string, files fs.FS) ([]*emailItem, error) {
-	entries, err := fs.ReadDir(files, ".")
-	if err != nil {
-		return nil, fmt.Errorf("the email files: %w", err)
-	}
-	if !slices.ContainsFunc(entries, func(e fs.DirEntry) bool {
-		return !e.IsDir() && (e.Name() == "senders.json" || e.Name() == "audiences.json") || e.IsDir() && (e.Name() == "templates" || e.Name() == "journeys")
-	}) {
-		return nil, errors.New("the directory holds none of senders.json, audiences.json, templates/ or journeys/")
-	}
-	var items []*emailItem
-	slugs := map[string]map[string]bool{"sender": {}, "audience": {}, "template": {}}
-	add := func(kind, slug, file string, save map[string]any) (*emailItem, error) {
-		if !emailSlug.MatchString(slug) {
-			return nil, fmt.Errorf("%s: the slug %q is not lower-case letters, digits and hyphens, up to 64, starting with a letter or digit", file, slug)
-		}
-		if slugs[kind][slug] {
-			return nil, fmt.Errorf("%s: the slug %q is given twice", file, slug)
-		}
-		if slugs[kind] != nil {
-			slugs[kind][slug] = true
-		}
-		id := stableID(account, kind, slug)
-		save[emailOps[kind].id], save["accountId"] = id, account
-		it := &emailItem{kind: kind, slug: slug, file: file, id: id, save: save}
-		items = append(items, it)
-		return it, nil
-	}
-	oneOf := func(file, field, value string, allowed ...string) error {
-		if !slices.Contains(allowed, value) {
-			return fmt.Errorf("%s: the %s %q is not one of %s", file, field, value, strings.Join(allowed, ", "))
-		}
-		return nil
-	}
-
-	var senders []senderFile
-	if err := decodeEmailFile(files, "senders.json", &senders); err != nil {
-		return nil, err
-	}
-	for _, f := range senders {
-		status := orDefault(f.Status, "active")
-		if err := oneOf("senders.json: "+f.Slug, "status", status, "active", "disabled"); err != nil {
-			return nil, err
-		}
-		if _, err := add("sender", f.Slug, "senders.json", map[string]any{"address": strings.ToLower(strings.TrimSpace(f.Address)),
-			"fromName": strings.TrimSpace(f.FromName), "replyTo": strings.TrimSpace(f.ReplyTo), "status": status, "notes": strings.TrimSpace(f.Notes)}); err != nil {
-			return nil, err
-		}
-	}
-	var audiences []audienceFile
-	if err := decodeEmailFile(files, "audiences.json", &audiences); err != nil {
-		return nil, err
-	}
-	for _, f := range audiences {
-		confirmation, status := orDefault(f.Confirmation, "none"), orDefault(f.Status, "active")
-		if err := oneOf("audiences.json: "+f.Slug, "confirmation", confirmation, "none", "required"); err != nil {
-			return nil, err
-		}
-		if err := oneOf("audiences.json: "+f.Slug, "status", status, "active", "archived"); err != nil {
-			return nil, err
-		}
-		if _, err := add("audience", f.Slug, "audiences.json", map[string]any{"name": strings.TrimSpace(f.Name),
-			"description": strings.TrimSpace(f.Description), "confirmation": confirmation, "status": status}); err != nil {
-			return nil, err
-		}
-	}
-
-	templates, err := folder(files, "templates")
-	if err != nil {
-		return nil, err
-	}
-	for _, name := range templates {
-		file, ext := "templates/"+name, path.Ext(name)
-		slug := strings.TrimSuffix(name, ext)
-		switch {
-		case ext == ".txt" || ext == ".html":
-			if !slices.Contains(templates, slug+".json") {
-				return nil, fmt.Errorf("%s has no templates/%s.json", file, slug)
-			}
-			continue
-		case ext != ".json":
-			continue
-		case !slices.Contains(templates, slug+".txt"):
-			return nil, fmt.Errorf("%s has no templates/%s.txt", file, slug)
-		}
-		var f templateFile
-		if err := decodeEmailFile(files, file, &f); err != nil {
-			return nil, err
-		}
-		purpose, status := orDefault(f.Purpose, "marketing"), orDefault(f.Status, "draft")
-		if err := oneOf(file, "purpose", purpose, "marketing", "transactional"); err != nil {
-			return nil, err
-		}
-		if err := oneOf(file, "status", status, "draft", "ready", "archived"); err != nil {
-			return nil, err
-		}
-		text, err := fs.ReadFile(files, "templates/"+slug+".txt")
-		if err != nil {
-			return nil, err
-		}
-		html, err := fs.ReadFile(files, "templates/"+slug+".html")
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return nil, err
-		}
-		it, err := add("template", slug, file, map[string]any{"name": strings.TrimSpace(f.Name), "purpose": purpose,
-			"content": map[string]any{"subject": f.Subject, "preheader": f.Preheader, "textBody": string(text), "htmlBody": string(html)}})
-		if err != nil {
-			return nil, err
-		}
-		it.status = status
-	}
-
-	journeys, err := folder(files, "journeys")
-	if err != nil {
-		return nil, err
-	}
-	for _, name := range journeys {
-		if path.Ext(name) != ".json" {
-			continue
-		}
-		file, slug := "journeys/"+name, strings.TrimSuffix(name, ".json")
-		var f journeyFile
-		if err := decodeEmailFile(files, file, &f); err != nil {
-			return nil, err
-		}
-		if err := oneOf(file, "trigger kind", f.Trigger.Kind, "joined", "confirmed"); err != nil {
-			return nil, err
-		}
-		resolve := func(kind, slug, where, holder string) (string, error) {
-			if slug != "" && !slugs[kind][slug] {
-				return "", fmt.Errorf("%s: %s names %s %q, which %s does not hold", file, where, kind, slug, holder)
-			}
-			if slug == "" {
-				return "", nil
-			}
-			return stableID(account, kind, slug), nil
-		}
-		audience, err := resolve("audience", f.Trigger.Audience, "the trigger", "audiences.json")
-		if err != nil {
-			return nil, err
-		}
-		steps, args := []emailStep{}, []any{}
-		for _, st := range f.Steps {
-			step, uses := emailStep{ID: st.ID, Kind: st.Kind}, map[string]string{
-				"send": "sends an email", "confirm": "asks for confirmation", "wait": "waits"}[st.Kind]
-			if err := oneOf(file+": step "+st.ID, "kind", st.Kind, "send", "confirm", "wait"); err != nil {
-				return nil, err
-			}
-			for _, field := range []struct {
-				name  string
-				named bool
-				kinds []string
-			}{
-				{"template", st.Template != nil, []string{"send", "confirm"}}, {"sender", st.Sender != nil, []string{"send", "confirm"}},
-				{"days", st.Days != nil, []string{"wait"}}, {"hours", st.Hours != nil, []string{"wait"}}, {"minutes", st.Minutes != nil, []string{"wait"}},
-				{"timeoutDays", st.TimeoutDays != nil, []string{"confirm"}},
-			} {
-				if field.named && !slices.Contains(field.kinds, st.Kind) {
-					return nil, fmt.Errorf("%s: step %s %s and takes no %s", file, st.ID, uses, field.name)
-				}
-			}
-			arg := map[string]any{"id": st.ID, "kind": st.Kind}
-			if st.Kind == "wait" {
-				step.Days, step.Hours, step.Minutes = deref(st.Days, 0), deref(st.Hours, 0), deref(st.Minutes, 0)
-				arg["days"], arg["hours"], arg["minutes"] = step.Days, step.Hours, step.Minutes
-			} else {
-				where := "step " + st.ID
-				if step.TemplateID, err = resolve("template", derefText(st.Template), where, "templates/"); err != nil {
-					return nil, err
-				}
-				if step.SenderIdentityID, err = resolve("sender", derefText(st.Sender), where, "senders.json"); err != nil {
-					return nil, err
-				}
-				arg["templateId"], arg["senderIdentityId"] = step.TemplateID, step.SenderIdentityID
-				if st.Kind == "confirm" {
-					step.TimeoutDays = deref(st.TimeoutDays, 7)
-					arg["timeoutDays"] = step.TimeoutDays
-				}
-			}
-			steps, args = append(steps, step), append(args, arg)
-		}
-		it, err := add("journey", slug, file, map[string]any{"name": strings.TrimSpace(f.Name), "description": strings.TrimSpace(f.Description),
-			"trigger": map[string]any{"kind": f.Trigger.Kind, "audienceId": audience}, "steps": args})
-		if err != nil {
-			return nil, err
-		}
-		it.steps = steps
-	}
-	return items, nil
-}
-
-func deref(n *int, fallback int) int {
-	if n == nil {
-		return fallback
-	}
-	return *n
-}
-
-func derefText(s *string) string {
-	if s == nil {
-		return ""
-	}
-	return *s
-}
-
-// folder is the names of the files in one of the email folders, in order;
-// none when there is no such folder.
-func folder(files fs.FS, dir string) ([]string, error) {
-	entries, err := fs.ReadDir(files, dir)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("%s/: %w", dir, err)
-	}
-	var names []string
-	for _, e := range entries {
-		if !e.IsDir() {
-			names = append(names, e.Name())
-		}
-	}
-	return names, nil
-}
-
-// decodeEmailFile reads the one JSON value of the file name into out, refusing
-// a field out does not have; a file that is not there leaves out as it is.
-func decodeEmailFile(files fs.FS, name string, out any) error {
-	data, err := fs.ReadFile(files, name)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("%s: %w", name, err)
-	}
-	d := json.NewDecoder(bytes.NewReader(data))
-	d.DisallowUnknownFields()
-	if err := d.Decode(out); err != nil {
-		return fmt.Errorf("%s: %w", name, err)
-	}
-	if _, err := d.Token(); err != io.EOF {
-		return fmt.Errorf("%s: holds more than one JSON value", name)
-	}
-	return nil
 }
 
 // EmailJourney turns one of an organization's journeys on, pauses it or
@@ -632,9 +342,16 @@ func EmailRetry(ctx context.Context, c Call, journeyID, enrollmentID string) (ma
 	return map[string]any{"retried": retried}, nil
 }
 
+// emailPage is the most rows the audiences and journeys queries answer: a
+// full page may have more after it, which a Call cannot page to.
+const emailPage = 50
+
 // EmailStatus reads, and only reads, where an organization's email stands:
 // whether it can send, its audiences with how many people each holds and how
-// many can be mailed, and its journeys with their runs in each status.
+// many can be mailed, and its journeys with their runs in each status. Under
+// more it says which list came back a full page, and so may be cut short; an
+// audience, or a journey's runs, says atLeast when a count of it is a lower
+// bound, past the engine's window.
 func EmailStatus(ctx context.Context, c Call, account string) (map[string]any, error) {
 	account = bareIn(accountType, account)
 	if account == "" {
@@ -645,49 +362,66 @@ func EmailStatus(ctx context.Context, c Call, account string) (map[string]any, e
 		return nil, err
 	}
 	connection, _ := ready["connection"].(map[string]any)
+	connected, ok := connection["connected"].(bool)
+	if !ok {
+		return nil, errors.New("the instance answered no connection in its readiness")
+	}
 	readiness := map[string]any{"accountId": bareOf(col(ready, "accountId")), "ready": ready["ready"] == true, "reason": col(ready, "reason"),
 		"senderRefusal": col(ready, "senderRefusal"),
-		"connection":    map[string]any{"connected": connection["connected"] == true, "fingerprint": col(connection, "fingerprint")}}
-	count := func(op string, args map[string]any) (int, error) {
+		"connection":    map[string]any{"connected": connected, "fingerprint": col(connection, "fingerprint")}}
+	// count answers a count and whether it is a lower bound.
+	count := func(op string, args map[string]any) (int, bool, error) {
 		row, err := single(ctx, c, op, args)
 		if err != nil {
-			return 0, err
+			return 0, false, err
 		}
-		return number(row, "count")
+		n, err := number(row, "count")
+		return n, row["atLeast"] == true, err
 	}
-	rows, err := c(ctx, "query audiences", map[string]any{"accountId": account})
+	audienceRows, err := c(ctx, "query audiences", map[string]any{"accountId": account})
 	if err != nil {
 		return nil, err
 	}
 	audiences := []map[string]any{}
-	for _, row := range rows {
+	for _, row := range audienceRows {
 		id := bareOf(col(row, "id"))
-		recipients, err := count("query audienceRosterSize", map[string]any{"audienceId": id})
+		recipients, recipientsPast, err := count("query audienceRosterSize", map[string]any{"audienceId": id})
 		if err != nil {
 			return nil, err
 		}
-		subscribers, err := count("query audienceSubscriberCount", map[string]any{"audienceId": id})
+		subscribers, subscribersPast, err := count("query audienceSubscriberCount", map[string]any{"audienceId": id})
 		if err != nil {
 			return nil, err
 		}
-		audiences = append(audiences, map[string]any{"id": id, "name": col(row, "name"), "status": orDefault(col(row, "status"), "active"),
-			"confirmation": orDefault(col(row, "confirmation"), "none"), "recipients": recipients, "subscribers": subscribers})
+		audience := map[string]any{"id": id, "name": col(row, "name"), "status": orDefault(col(row, "status"), "active"),
+			"confirmation": orDefault(col(row, "confirmation"), "none"), "recipients": recipients, "subscribers": subscribers}
+		if recipientsPast || subscribersPast {
+			audience["atLeast"] = true
+		}
+		audiences = append(audiences, audience)
 	}
-	if rows, err = c(ctx, "query journeys", map[string]any{"accountId": account}); err != nil {
+	journeyRows, err := c(ctx, "query journeys", map[string]any{"accountId": account})
+	if err != nil {
 		return nil, err
 	}
 	journeys := []map[string]any{}
-	for _, row := range rows {
+	for _, row := range journeyRows {
 		id, enrollments := bareOf(col(row, "id")), map[string]any{}
 		for _, status := range []string{"active", "waiting", "completed", "exited", "failed"} {
-			if enrollments[status], err = count("query journeyEnrollmentCounts", map[string]any{"journeyId": id, "status": status}); err != nil {
+			n, past, err := count("query journeyEnrollmentCounts", map[string]any{"journeyId": id, "status": status})
+			if err != nil {
 				return nil, err
+			}
+			enrollments[status] = n
+			if past {
+				enrollments["atLeast"] = true
 			}
 		}
 		journeys = append(journeys, map[string]any{"id": id, "name": col(row, "name"), "status": col(row, "status"), "lastError": col(row, "lastError"),
 			"enrollments": enrollments})
 	}
-	return map[string]any{"accountId": account, "readiness": readiness, "audiences": audiences, "journeys": journeys}, nil
+	return map[string]any{"accountId": account, "readiness": readiness, "audiences": audiences, "journeys": journeys,
+		"more": map[string]any{"audiences": len(audienceRows) >= emailPage, "journeys": len(journeyRows) >= emailPage}}, nil
 }
 
 // number is a whole number the instance answered.

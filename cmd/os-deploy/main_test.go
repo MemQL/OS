@@ -409,3 +409,26 @@ func TestSwitchesTakeNoValue(t *testing.T) {
 		t.Error("the usage does not say that email-apply never turns a journey on")
 	}
 }
+
+// TestEmailApplyNamesAFolderItCannotRead: email-apply names a --dir that is
+// missing or is not a folder, and calls nothing.
+func TestEmailApplyNamesAFolderItCannotRead(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "senders.json")
+	if err := os.WriteFile(file, []byte("[]"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{filepath.Join(t.TempDir(), "nope"), file} {
+		c, err := parseCommand([]string{"email-apply", "--account", "self", "--dir", dir})
+		if err != nil {
+			t.Fatal(err)
+		}
+		called := 0
+		_, err = c.perform(t.Context(), func(context.Context, string, map[string]any) ([]map[string]any, error) {
+			called++
+			return nil, errors.New("unexpected call")
+		}, "")
+		if err == nil || !strings.Contains(err.Error(), dir) || called != 0 {
+			t.Errorf("--dir %s: %v, after %d calls", dir, err, called)
+		}
+	}
+}

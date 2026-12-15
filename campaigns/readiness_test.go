@@ -113,11 +113,15 @@ func TestSendingReadinessUsesSelectedOrganizationAndNeverSends(t *testing.T) {
 		name, account, want string
 		denied              bool
 	}{
-		{"an organization the caller may not send in", "client-c", noSendAuthority, true},
+		{"an organization the caller may not send in", "client-b", noSendAuthority, true},
 		{"no organization", " ", "choose an organization", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w, engine := readinessWorker(t, connectedRows(), news)
+			// Here the caller may send in self alone.
+			w.capable = func(_ context.Context, account, verb, resource string) bool {
+				return account == "self" && verb == auth.VerbUpdate && resource == auth.ResourceData
+			}
 			_, err := w.handleSendingReadiness(ownerCall(), map[string]any{"accountId": tc.account, "senderIdentityId": "news"}, 0)
 			if err == nil || err.Error() != tc.want || errors.Is(err, memql.ErrCapabilityNotHeld) != tc.denied || errors.Is(err, memql.ErrInvalidArgument) == tc.denied {
 				t.Fatalf("error = %v, want %q, a refusal of permission %v", err, tc.want, tc.denied)
