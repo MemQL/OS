@@ -5,3 +5,14 @@
 @description("Run one pass over the send receipts that are due. For each receipt whose outcome is in doubt, ask Azure Communication Services about its operation at the resource its POST went to, never at another, and record the answer; with no connection, or one to another resource, ask nothing and try again in five minutes. A receipt still in doubt 24 hours after its POST becomes unconfirmed and is never asked about or sent again. A receipt being sent is left to a later pass, and one receipt's failure never stops the others. Returns {checked, failed}.")
 builtin emailOperationSweep {
 }
+
+/// Connect the instance to its Azure Communication Services resource: check the endpoint and the
+/// access key with one request that sends no mail, then seal both as instance secrets.
+@sdk
+@executor("integration.email.setConnection")
+@requiresCapability("execute", "app:email/connection")
+@description("Cluster owners only. Connect the instance to its Azure Communication Services resource, in place of the connection it has. The endpoint must be https://<name>.communication.azure.com and the key the base64 of at least 32 bytes. The pair is checked with one signed GET, of an operation id nobody issued, which sends no mail: only a 404 passes. Then both are sealed as the instance secrets EMAIL_ACS_ENDPOINT and EMAIL_ACS_ACCESS_KEY, which every send reads, so the connection applies without a restart. Returns {reason, endpoint, fingerprint}; reason is 'ok', endpoint_invalid, access_key_invalid, connection_refused (the resource answered anything but 404, or nothing) or secret_name_ambiguous (more than one instance secret holds one of the connection's names). Only 'ok' carries the endpoint, as stored, and the key's fingerprint, '...' and its last four characters; a refusal stores nothing.")
+builtin emailSetConnection {
+  endpoint   string!  @description("The resource's endpoint, https://<name>.communication.azure.com.")
+  accessKey  string!  @secret @description("One of the resource's access keys, as Azure shows it. Read once, sealed, and discarded; never stored or echoed in the clear.")
+}

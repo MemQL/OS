@@ -43,8 +43,15 @@ func init() {
 		}
 		hold := poolHold(p.GateDB)
 		return &Service{
-			call:     call,
-			hold:     hold,
+			call: call,
+			hold: hold,
+			find: func(ctx context.Context, name string) ([]string, error) {
+				res, err := p.Engine.Execute(ctx, "concept==v1:platform:globalSecret&&payload.name=="+parser.QuoteString(name))
+				if err != nil {
+					return nil, err
+				}
+				return secretIDs(memql.MaterializeRows(res), name), nil
+			},
 			receipts: &storedACSOperations{call: call, hold: hold, now: time.Now},
 			now:      time.Now,
 			logger:   p.Logger,
@@ -72,6 +79,7 @@ func init() {
 type Service struct {
 	call      func(context.Context, string, map[string]any) ([]map[string]any, error)
 	hold      func(context.Context, string) (acsOperationGate, error)
+	find      func(ctx context.Context, name string) ([]string, error) // the ids of the instance secrets named name
 	receipts  acsOperationStore
 	secret    func(ctx context.Context, name string) (string, error) // set by the wiring; nil: no connection
 	transport http.RoundTripper                                      // nil: http.DefaultTransport, read at each request
@@ -81,9 +89,13 @@ type Service struct {
 
 func (*Service) IntegrationName() string { return "email" }
 
-// Capabilities: the schedule's pass over the send receipts.
+// Capabilities: the schedule's pass over the send receipts, and the owner's
+// connection of the instance.
 func (s *Service) Capabilities() []memql.IntegrationCapability {
-	return []memql.IntegrationCapability{{Name: "operationSweep", Handler: s.operationSweep}}
+	return []memql.IntegrationCapability{
+		{Name: "operationSweep", Handler: s.operationSweep},
+		{Name: "setConnection", Handler: s.connect},
+	}
 }
 
 // Send sends a message through the connection stored now (Sender).

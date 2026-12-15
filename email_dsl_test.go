@@ -2,9 +2,11 @@ package main
 
 // email_dsl_test.go -- the access contract of a send receipt: only the
 // server writes one, only server code reads one, and a row carries no part
-// of the message in the clear. Only the schedule settles one.
+// of the message in the clear. Only the schedule settles one, and only the
+// owner connects the instance.
 
 import (
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -59,5 +61,39 @@ func TestEmailOperationSweepContract(t *testing.T) {
 	}
 	if want := []string{"sweep := builtin emailOperationSweep()"}; !slices.Equal(body, want) {
 		t.Errorf("sweepEmailOperations runs %v, want %v", body, want)
+	}
+}
+
+// TestEmailConnectionContract: the owner connects the instance through an SDK
+// builtin that requires execute on app:email/connection, with the access key
+// a secret argument, and the owner's role alone holds that part: the
+// connection is two instance secrets, which the cluster owner alone may read
+// or write.
+func TestEmailConnectionContract(t *testing.T) {
+	annotations, body := appDecl(t, "email", "builtins", "builtin emailSetConnection")
+	slices.Sort(annotations)
+	if want := []string{`@executor("integration.email.setConnection")`, `@requiresCapability("execute", "app:email/connection")`, "@sdk"}; !slices.Equal(annotations, want) {
+		t.Errorf("emailSetConnection is annotated %v, want %v", annotations, want)
+	}
+	if want := []string{"endpoint string!", "accessKey string! @secret"}; !slices.Equal(body, want) {
+		t.Errorf("emailSetConnection takes %v, want %v", body, want)
+	}
+
+	raw, err := os.ReadFile("email/seeds.memql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = `seed capability cap-owner-execute-app-email-connection { roleSlug: "owner" verb: "execute" resourceType: "app:email/connection" predefined: true }`
+	held := false
+	for line := range strings.SplitSeq(string(raw), "\n") {
+		line = strings.Join(strings.Fields(line), " ")
+		if line == want {
+			held = true
+		} else if strings.Contains(line, `"app:email/connection"`) && !strings.HasPrefix(line, "//") && !strings.HasPrefix(line, "@description(") {
+			t.Errorf("another row names the connection's part: %s", line)
+		}
+	}
+	if !held {
+		t.Errorf("email/seeds.memql lacks %s", want)
 	}
 }

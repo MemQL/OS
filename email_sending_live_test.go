@@ -2,13 +2,15 @@
 
 package main
 
-// email_sending_live_test.go -- the email app on a fresh instance. A message
+// email_sending_live_test.go -- the email app on a fresh instance. The owner
+// connects it with os-deploy email-connection, which sends no mail. A message
 // whose answer was lost is posted once, whichever node sends it and however
 // often; its receipt is a row the instance reads and only the server writes,
 // and it holds no part of the message. The schedule's pass settles it from
 // ACS's record, asking once however many nodes sweep at once.
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/hmac"
@@ -21,6 +23,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"os/exec"
 	"slices"
 	"strings"
 	"sync"
@@ -41,16 +45,17 @@ import (
 const liveACSHost = "live.communication.azure.com"
 
 // fakeACS answers for the ACS resource at liveACSHost and hands every other
-// host to next. It checks each request's signature against the resource's
-// key and answers 401 to one it cannot verify. It takes every signed POST and
-// loses its answer; it answers a GET for an operation it took with Running,
-// until it is told another status (answer), and one for any other id with
-// 404.
+// host to next. It notes every request it receives. It checks each request's
+// signature against the resource's key and answers 401 to one it cannot
+// verify. It takes every signed POST and loses its answer; it answers a GET
+// for an operation it took with Running, until it is told another status
+// (answer), and one for any other id with 404.
 type fakeACS struct {
 	key  []byte
 	next http.RoundTripper
 
 	mu     sync.Mutex
+	seen   []string       // each request received, as "<method> <path>", in order
 	taken  []string       // the Operation-Id of each POST taken, in order
 	status string         // what a GET for an operation it took is answered; "" is Running
 	told   map[string]int // how many of those GETs it answered with each status
@@ -60,6 +65,9 @@ func (f *fakeACS) RoundTrip(r *http.Request) (*http.Response, error) {
 	if r.URL.Host != liveACSHost {
 		return f.next.RoundTrip(r)
 	}
+	f.mu.Lock()
+	f.seen = append(f.seen, r.Method+" "+r.URL.Path)
+	f.mu.Unlock()
 	var body []byte
 	if r.Body != nil {
 		var err error
@@ -103,6 +111,14 @@ func (f *fakeACS) signed(r *http.Request, body []byte) bool {
 	return hmac.Equal([]byte(r.Header.Get("Authorization")), []byte(want))
 }
 
+// requests are the requests the fake received, as "<method> <path>", in
+// order.
+func (f *fakeACS) requests() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.seen)
+}
+
 // posts are the Operation-Ids of the POSTs the fake took, in order.
 func (f *fakeACS) posts() []string {
 	f.mu.Lock()
@@ -129,6 +145,10 @@ func fakeAnswer(r *http.Request, code int, body string) *http.Response {
 }
 
 func TestEmailSendingLive(t *testing.T) {
+	const binary = "bin/os-deploy"
+	if _, err := os.Stat(binary); err != nil {
+		t.Fatalf("build the deployment command through make test-live: %v", err)
+	}
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
 	defer cancel()
 
@@ -145,8 +165,11 @@ func TestEmailSendingLive(t *testing.T) {
 	http.DefaultTransport = acs
 	t.Cleanup(func() { http.DefaultTransport = acs.next })
 
-	// 2. The sign-in, workbench and API nodes, and the connection the owner
-	// stores as two instance secrets.
+	// 2. The sign-in, workbench and API nodes, and the connection, made with
+	// os-deploy email-connection and the key in MEMQL_ACS_ACCESS_KEY. An
+	// enrolled developer is refused with no request made. The owner's run prints
+	// one JSON object, connected: ACS saw one GET, of an operation it never
+	// took, and no POST. No output holds the key.
 	_, identity, _ := startSourceTestNode(t, ctx, "identity")
 	t.Setenv("MEMQL_IDENTITY_VERIFIER_BASE_URL", "http://"+identity)
 	workbench, build, _ := startSourceTestNode(t, ctx, "workbench")
@@ -154,23 +177,48 @@ func TestEmailSendingLive(t *testing.T) {
 	bff, _, api := startSourceTestNode(t, ctx, "bff")
 	owner := claimOwner(t, ctx, identity)
 	owner.connect(t, ctx, api)
-	me := owner.mustRows(t, ctx, "currentUser", call(t, "query currentUser", nil))
-	if len(me) != 1 {
-		t.Fatal("the owner has no user row")
-	}
-	ownerID := memql.BareShortId(fmt.Sprint(me[0]["id"]))
-	for name, value := range map[string]string{
-		"EMAIL_ACS_ENDPOINT":   "https://" + liveACSHost,
-		"EMAIL_ACS_ACCESS_KEY": base64.StdEncoding.EncodeToString(key),
-	} {
-		cipher, fingerprint, err := secret.Encrypt(value)
-		if err != nil {
-			t.Fatal(err)
+	developer := enrol(t, ctx, identity, owner, "developer")
+	accessKey := base64.StdEncoding.EncodeToString(key)
+	refused := slices.Clone(key)
+	refused[len(refused)-1] ^= 0xff // a key the resource refuses, whose fingerprint differs
+	refusedKey := base64.StdEncoding.EncodeToString(refused)
+	connectAs := func(person *livePerson, envKey string) (string, error) {
+		t.Helper()
+		cmd := exec.CommandContext(ctx, binary, "email-connection", "--endpoint", "https://"+liveACSHost)
+		cmd.Env = []string{"MEMQL_ENDPOINT=" + api, "MEMQL_ACCESS_TOKEN=" + person.token, "MEMQL_ACS_ACCESS_KEY=" + envKey}
+		var stdout, stderr bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		err := cmd.Run()
+		for _, private := range []string{accessKey, refusedKey} {
+			if strings.Contains(stdout.String(), private) || strings.Contains(stderr.String(), private) {
+				t.Fatal("os-deploy email-connection printed an access key")
+			}
 		}
-		owner.mustRows(t, ctx, "setGlobalSecret", call(t, "mutation setGlobalSecret", map[string]any{
-			"id": rand.Text(), "name": name, "encryptedValue": cipher, "fingerprint": fingerprint,
-			"kind": "vendor_api_key", "addedBy": ownerID,
-		}))
+		return stdout.String(), err
+	}
+	if _, err := connectAs(developer, accessKey); err == nil {
+		t.Fatal("an enrolled developer connected the instance")
+	}
+	if requests := acs.requests(); len(requests) != 0 {
+		t.Fatalf("the developer's refused connection made the requests %v, want none", requests)
+	}
+	out, err := connectAs(owner, accessKey)
+	if err != nil {
+		t.Fatalf("the owner's connection: %v", err)
+	}
+	var connected map[string]any
+	printed := json.NewDecoder(strings.NewReader(out))
+	if err := printed.Decode(&connected); err != nil || printed.Decode(new(any)) != io.EOF || connected["status"] != "connected" ||
+		connected["endpoint"] != "https://"+liveACSHost || connected["fingerprint"] != secret.Fingerprint(accessKey) {
+		t.Fatalf("the owner's connection printed %q, want one JSON object: the endpoint, connected, and the key's fingerprint", out)
+	}
+	requests, taken := acs.requests(), acs.posts()
+	probed, asked := "", false
+	if len(requests) == 1 {
+		probed, asked = strings.CutPrefix(requests[0], "GET /emails/operations/")
+	}
+	if !asked || probed == "" || len(taken) != 0 {
+		t.Fatalf("connecting made the requests %v and the POSTs %v, want one GET, of an operation never taken, and no POST", requests, taken)
 	}
 
 	// 3. The answer to the POST is lost, so ACS may hold the message. The API
@@ -341,5 +389,50 @@ func TestEmailSendingLive(t *testing.T) {
 	var refusal *client.QueryError
 	if !errors.As(err, &refusal) || refusal.Code != "PermissionDenied" || refusal.ProtocolCode != "capability_not_held" {
 		t.Errorf("the owner's call of the receipts' pass answered %v, want PermissionDenied capability_not_held", err)
+	}
+
+	// 10. Connecting again writes over the connection's rows, never beside
+	// them: one instance secret of each name. With a key the resource refuses,
+	// the command fails after one more GET and no POST, and stores nothing: the
+	// EMAIL_ACS_ACCESS_KEY row, read as the instance, keeps the first run's
+	// fingerprint.
+	secretRows := func(name string) []map[string]any {
+		t.Helper()
+		res, err := bff.Engine().Execute(memql.ContextWithFreshRead(instance), "concept==v1:platform:globalSecret&&payload.name=="+parser.QuoteString(name))
+		if err != nil {
+			t.Fatalf("read the instance secrets named %s: %v", name, err)
+		}
+		var rows []map[string]any
+		for _, row := range memql.MaterializeRows(res) {
+			if strings.HasPrefix(fmt.Sprint(row["id"]), "v1:platform:globalSecret:") && row["deleted"] != true && fields(row)["name"] == name {
+				rows = append(rows, fields(row))
+			}
+		}
+		return rows
+	}
+	if _, err := connectAs(owner, accessKey); err != nil {
+		t.Fatalf("the owner's second connection: %v", err)
+	}
+	for _, name := range []string{"EMAIL_ACS_ENDPOINT", "EMAIL_ACS_ACCESS_KEY"} {
+		if rows := secretRows(name); len(rows) != 1 {
+			t.Fatalf("%d instance secrets named %s after a second connection, want 1", len(rows), name)
+		}
+	}
+	before := len(acs.requests())
+	if _, err := connectAs(owner, refusedKey); err == nil {
+		t.Fatal("a key the resource refuses was connected")
+	}
+	if again := acs.requests()[before:]; len(again) != 1 || !strings.HasPrefix(again[0], "GET /emails/operations/") {
+		t.Fatalf("the refused connection made the requests %v, want one GET", again)
+	}
+	if posts := acs.posts(); len(posts) != 1 {
+		t.Fatalf("%d POSTs, want still 1", len(posts))
+	}
+	if kept := secretRows("EMAIL_ACS_ACCESS_KEY"); len(kept) != 1 || kept[0]["fingerprint"] != connected["fingerprint"] {
+		fingerprints := make([]any, 0, len(kept))
+		for _, row := range kept {
+			fingerprints = append(fingerprints, row["fingerprint"])
+		}
+		t.Fatalf("the instance holds access keys of the fingerprints %v, want one, the first run's %v", fingerprints, connected["fingerprint"])
 	}
 }

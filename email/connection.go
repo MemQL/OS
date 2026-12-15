@@ -1,0 +1,165 @@
+package email
+
+// connection.go -- the owner's builtin, which checks the instance's one ACS
+// connection and seals it as two instance secrets. Only a signed-in cluster
+// owner connects. The connection is checked with one signed GET, of an
+// operation nobody issued, which sends no mail: only a 404 passes. Then the
+// endpoint and the key are sealed under the master key and written over the
+// rows that hold them now, under one hold, so two connections made at once
+// never mix their writes.
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/MemQL/Engine/component/auth"
+	memorynodes "github.com/MemQL/Engine/component/database/memory-nodes"
+	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/Engine/component/secret"
+	"github.com/MemQL/Engine/core/id"
+)
+
+// connectionHold is the gate a connection is checked and written under.
+const connectionHold = "email:connection"
+
+// connectionOwner is the signed-in cluster owner a connection is made as. A
+// synthetic actor, the instance's own included, and an owner with no user are
+// refused: the secrets are written as, and added by, the person connecting.
+func connectionOwner(ctx context.Context) (*auth.AccessContext, error) {
+	ac, ok := auth.AccessFromContext(ctx)
+	if !ok || ac == nil || !ac.IsClusterOwner() || ac.Synthetic || strings.TrimSpace(ac.UserId) == "" {
+		return nil, fmt.Errorf("%w: the email connection requires a signed-in instance owner", memql.ErrCapabilityNotHeld)
+	}
+	return ac, nil
+}
+
+// connect is the builtin's handler, the capability setConnection: its one node
+// carries setConnection's reply.
+func (s *Service) connect(ctx context.Context, args map[string]any, _ int) ([]memorynodes.MemoryNode, error) {
+	endpoint, _ := args["endpoint"].(string)
+	accessKey, _ := args["accessKey"].(string)
+	reply, err := s.setConnection(ctx, endpoint, accessKey)
+	if err != nil {
+		return nil, err
+	}
+	payload, err := json.Marshal(reply)
+	if err != nil {
+		return nil, err
+	}
+	return []memorynodes.MemoryNode{{ID: "email:" + id.NewShortId(), Concept: "integration:email:result", Type: memorynodes.NodeTypeObject, CreatedAt: time.Now().UTC(), Payload: payload}}, nil
+}
+
+// setConnection checks a connection and stores it as the instance's: the
+// endpoint, without its slash, as EMAIL_ACS_ENDPOINT and then the key as
+// EMAIL_ACS_ACCESS_KEY, each sealed under the master key. It answers {reason,
+// endpoint, fingerprint}: "ok" with the endpoint stored and the key's
+// fingerprint, or a refusal's reason alone, with nothing stored. An error is a
+// caller who is not the owner, or a hold, lookup, seal or write that failed;
+// none carries the key.
+func (s *Service) setConnection(ctx context.Context, endpoint, accessKey string) (map[string]any, error) {
+	ac, err := connectionOwner(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// Every lookup reads fresh: a connection another node wrote a moment ago is
+	// written over, never beside.
+	ctx = memql.ContextWithFreshRead(ctx)
+	sender, err := NewACSSender(ACSConfig{Endpoint: endpoint, AccessKey: accessKey})
+	switch {
+	case errors.Is(err, errEndpointInvalid):
+		return connectionRefusal("endpoint_invalid"), nil
+	case errors.Is(err, errAccessKeyInvalid):
+		return connectionRefusal("access_key_invalid"), nil
+	case err != nil:
+		return nil, err
+	}
+	sender.client.Transport = s.transport
+	hold, err := s.hold(ctx, connectionHold)
+	if err != nil {
+		return nil, err
+	}
+	defer hold.Release()
+	// A resource that holds the key answers 404 for an operation it does not
+	// have, and asking sends nothing. Any other answer, or none, stores nothing.
+	probe, cancel := context.WithTimeout(ctx, 20*time.Second)
+	status, _, err := sender.getOperation(probe, id.NewShortId())
+	cancel()
+	if err != nil || status != "notfound" {
+		return connectionRefusal("connection_refused"), nil
+	}
+	if err := hold.Verify(ctx); err != nil {
+		return nil, err
+	}
+	// The instance secrets are a table other apps write too, and a reader takes
+	// whichever row of a name it meets first. A name with one row is written
+	// over it, one with none gets a fresh id, and one with more is refused.
+	type stored struct{ name, value, id, sealed, fingerprint string }
+	keyRow := &stored{name: accessKeySecret, value: accessKey}
+	rows := []*stored{{name: endpointSecret, value: sender.cfg.Endpoint}, keyRow}
+	for _, row := range rows {
+		ids, err := s.find(ctx, row.name)
+		if err != nil {
+			return nil, err
+		}
+		if len(ids) > 1 {
+			return connectionRefusal("secret_name_ambiguous"), nil
+		}
+		row.id = rand.Text()
+		if len(ids) == 1 {
+			row.id = ids[0]
+		}
+	}
+	for _, row := range rows {
+		if row.sealed, row.fingerprint, err = secret.Encrypt(row.value); err != nil {
+			return nil, err
+		}
+	}
+	if err := hold.Verify(ctx); err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		if _, err := s.call(ctx, "mutation setGlobalSecret", map[string]any{
+			"id": row.id, "name": row.name, "encryptedValue": row.sealed, "fingerprint": row.fingerprint,
+			"kind": "vendor_api_key", "addedBy": ac.UserId,
+		}); err != nil {
+			return nil, err
+		}
+	}
+	return map[string]any{"reason": "ok", "endpoint": sender.cfg.Endpoint, "fingerprint": keyRow.fingerprint}, nil
+}
+
+// connectionRefusal is setConnection's answer for a connection it refused: the
+// reason alone.
+func connectionRefusal(reason string) map[string]any { return map[string]any{"reason": reason} }
+
+// secretIDs are the bare ids of the instance secrets named name among rows,
+// each once: a raw Engine query may include related nodes alongside the match,
+// and a deleted row holds nothing. A copy of deployables/storefront's, as one
+// app does not import another's package.
+func secretIDs(rows []map[string]any, name string) []string {
+	const prefix = "v1:platform:globalSecret:"
+	matches := make(map[string]bool)
+	var ids []string
+	for _, row := range rows {
+		rowID, _ := row["id"].(string)
+		bare, ok := strings.CutPrefix(strings.TrimSpace(rowID), prefix)
+		if !ok || bare == "" || matches[bare] || row["deleted"] == true {
+			continue
+		}
+		payload, _ := row["payload"].(map[string]any)
+		if payload == nil {
+			payload = row
+		}
+		if rowName, _ := payload["name"].(string); strings.TrimSpace(rowName) != name || payload["deleted"] == true {
+			continue
+		}
+		matches[bare] = true
+		ids = append(ids, bare)
+	}
+	return ids
+}

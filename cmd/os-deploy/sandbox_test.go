@@ -14,6 +14,7 @@ func TestOperatorPrivateOperations(t *testing.T) {
 		{"track --package p --auto on", "builtin packageSetAutoDeploy"},
 		{"track --package p --auto off", "builtin packageSetAutoDeploy"},
 		{"sandbox-store --site s --domain demo.myshopify.com", "query siteById"},
+		{"email-connection --endpoint https://x.communication.azure.com", "builtin emailSetConnection"},
 	} {
 		t.Run(tc.line, func(t *testing.T) {
 			c, err := parseCommand(strings.Fields(tc.line))
@@ -38,6 +39,11 @@ func TestOperatorPrivateOperations(t *testing.T) {
 					return []map[string]any{a}, nil
 				case "query packageById":
 					return []map[string]any{{"id": "p", "autoDeploy": strings.HasSuffix(tc.line, "on")}}, nil
+				case "builtin emailSetConnection":
+					if a["endpoint"] != "https://x.communication.azure.com" || a["accessKey"] != "private-value" {
+						t.Fatal("wrong connection")
+					}
+					return []map[string]any{{"reason": "ok", "endpoint": "https://x.communication.azure.com", "fingerprint": "...alue", "accessKey": "private-value"}}, nil
 				}
 				return nil, nil
 			}, "private-value")

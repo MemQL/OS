@@ -1,0 +1,9 @@
+// The capability row of this app: the one that guards connecting the instance
+// to its Azure Communication Services resource.
+
+// ---- app:email/connection -- connect the instance to its ACS resource ----
+//
+// The owner alone: the connection is two instance secrets, rows the cluster
+// owner alone may read or write.
+@description("owner: connect the instance to its Azure Communication Services resource.")
+seed capability cap-owner-execute-app-email-connection { roleSlug: "owner"  verb: "execute"  resourceType: "app:email/connection"  predefined: true }

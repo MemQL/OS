@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -26,6 +27,32 @@ func TestParseRequiresExplicitRunAndKeepsSecretsOutOfArguments(t *testing.T) {
 	}
 	if _, err := parseCommand([]string{"publish", "--package", "sample", "--run", "r", "--deployable", "web"}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestEmailConnectionReadsTheKeyFromTheEnvironment: the access key is never an
+// argument. A command line that names one, or names no endpoint, is refused
+// without repeating it, and with no MEMQL_ACS_ACCESS_KEY the command stops
+// before it dials.
+func TestEmailConnectionReadsTheKeyFromTheEnvironment(t *testing.T) {
+	for _, args := range [][]string{
+		{"email-connection", "--endpoint", "https://x.communication.azure.com", "--access-key", "sentinel"},
+		{"email-connection"},
+	} {
+		if _, err := parseCommand(args); err == nil || strings.Contains(err.Error(), "sentinel") {
+			t.Errorf("%d arguments: %v, want a usage error that does not repeat them", len(args), err)
+		}
+	}
+	t.Setenv("MEMQL_ENDPOINT", "127.0.0.1:1")
+	t.Setenv("MEMQL_ACCESS_TOKEN", "fixture-operator-token")
+	t.Setenv("MEMQL_CA_FILE", "")
+	t.Setenv("MEMQL_ACS_ACCESS_KEY", "")
+	if err := os.Unsetenv("MEMQL_ACS_ACCESS_KEY"); err != nil {
+		t.Fatal(err)
+	}
+	err := run(t.Context(), []string{"email-connection", "--endpoint", "https://x.communication.azure.com"}, io.Discard)
+	if err == nil || err.Error() != "set MEMQL_ACS_ACCESS_KEY for this operation" {
+		t.Errorf("with no key in the environment the command answered %v, want set MEMQL_ACS_ACCESS_KEY for this operation", err)
 	}
 }
 

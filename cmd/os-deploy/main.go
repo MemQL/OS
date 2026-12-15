@@ -43,12 +43,16 @@ const usage = `os-deploy COMMAND [OPTIONS]
   domains    --site ID
   domain     --id ID
   domain-remove --id ID
+  email-connection --endpoint https://RESOURCE.communication.azure.com
 
 Set MEMQL_ENDPOINT to the API gRPC endpoint and MEMQL_ACCESS_TOKEN to a signed-in
 operator's token. Use TLS outside loopback. MEMQL_CA_FILE can name a private CA.
-Use MEMQL_REPO_TOKEN for credential and MEMQL_STOREFRONT_TOKEN for store and sandbox-store.
-Both store operations require a signed-in instance owner. Sandbox-store only
-uses the staged testing binding. Sandbox returns the gated address.
+Use MEMQL_REPO_TOKEN for credential, MEMQL_STOREFRONT_TOKEN for store and
+sandbox-store, and MEMQL_ACS_ACCESS_KEY for email-connection.
+Both store operations and email-connection require a signed-in instance owner.
+Sandbox-store only uses the staged testing binding. Sandbox returns the gated address.
+Email-connection sends no mail: it checks the key with one request to the
+resource, then seals the endpoint and the key in the instance.
 
 Each command prints one JSON result. Review the exact revision and deployables
 from analyze before confirming its deploymentId. Confirm stages the candidate.
@@ -73,6 +77,17 @@ var commands = map[string]specification{
 	"sandbox": {"site", ""}, "track": {"package auto", ""}, "list": {"", ""},
 	"settings": {"site file", ""}, "shopper-forms": {"site state", ""}, "sandbox-settings": {"site file", ""},
 	"domain-add": {"site hostname", ""}, "domains": {"site", ""}, "domain": {"id", ""}, "domain-remove": {"id", ""},
+	"email-connection": {"endpoint", ""},
+}
+
+// secretVariables names, for each command that carries a secret, the
+// environment variable it reads the secret from: a secret is never an
+// argument.
+var secretVariables = map[string]string{
+	"credential":       "MEMQL_REPO_TOKEN",
+	"store":            "MEMQL_STOREFRONT_TOKEN",
+	"sandbox-store":    "MEMQL_STOREFRONT_TOKEN",
+	"email-connection": "MEMQL_ACS_ACCESS_KEY",
 }
 
 type command struct {
@@ -213,6 +228,8 @@ func (c command) perform(ctx context.Context, call deploycmd.Call, secret string
 		return deploycmd.Domain(ctx, call, v["id"])
 	case "domain-remove":
 		return deploycmd.DomainRemove(ctx, call, v["id"])
+	case "email-connection":
+		return deploycmd.EmailConnection(ctx, call, v["endpoint"], secret)
 	default:
 		return deploycmd.Status(ctx, call, v["package"], v["run"], v["deployable"])
 	}
@@ -267,14 +284,10 @@ func run(ctx context.Context, args []string, stdout io.Writer) error {
 		cfg.RootCAs = pool
 	}
 	var secret string
-	if c.name == "credential" || c.name == "store" || c.name == "sandbox-store" {
-		key := "MEMQL_REPO_TOKEN"
-		if c.name == "store" || c.name == "sandbox-store" {
-			key = "MEMQL_STOREFRONT_TOKEN"
-		}
-		secret = os.Getenv(key)
+	if variable, ok := secretVariables[c.name]; ok {
+		secret = os.Getenv(variable)
 		if strings.TrimSpace(secret) == "" {
-			return fmt.Errorf("set %s for this operation", key)
+			return fmt.Errorf("set %s for this operation", variable)
 		}
 	}
 	dial, cancel := context.WithTimeout(ctx, 15*time.Second)
