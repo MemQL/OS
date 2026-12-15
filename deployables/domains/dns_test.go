@@ -2,6 +2,7 @@ package domains
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"strings"
 	"testing"
@@ -165,6 +166,52 @@ func TestCheckOwnershipTreatsALookupErrorAsAMiss(t *testing.T) {
 	}
 	if !strings.Contains(res.Detail, "server misbehaving") {
 		t.Errorf("detail %q drops the resolver's own words, which is what makes a real outage legible", res.Detail)
+	}
+}
+
+// timeoutResolver times out on every lookup, in the words Go's own resolver
+// uses: the socket it waited on, with a new local port every time.
+type timeoutResolver struct{ lookups int }
+
+func (r *timeoutResolver) timeout(name string) error {
+	r.lookups++
+	return &net.DNSError{
+		Err:         fmt.Sprintf("read udp 10.0.0.5:%d->10.0.0.10:53: i/o timeout", 40000+r.lookups),
+		Name:        name,
+		Server:      "10.0.0.10:53",
+		IsTimeout:   true,
+		IsTemporary: true,
+	}
+}
+
+func (r *timeoutResolver) LookupTXT(_ context.Context, name string) ([]string, error) {
+	return nil, r.timeout(name)
+}
+
+func (r *timeoutResolver) LookupCNAME(_ context.Context, name string) (string, error) {
+	return "", r.timeout(name)
+}
+
+func (r *timeoutResolver) LookupHost(_ context.Context, name string) ([]string, error) {
+	return nil, r.timeout(name)
+}
+
+// A lookup that timed out says so, in the same words every time. The
+// resolver's own words name a new local port on every lookup, and a detail that
+// carried them would read as a change on every pass.
+func TestALookupThatTimesOutSaysSoInTheSameWordsEveryTime(t *testing.T) {
+	r := &timeoutResolver{}
+	for name, check := range map[string]func() CheckResult{
+		"ownership": func() CheckResult { return CheckOwnership(context.Background(), r, "www.example.com", testToken) },
+		"pointing":  func() CheckResult { return CheckPointing(context.Background(), r, "www.example.com", testEdgeHost) },
+	} {
+		first, second := check(), check()
+		if first.OK || first != second {
+			t.Errorf("%s: two lookups that timed out read %+v and %+v, want one miss in the same words", name, first, second)
+		}
+		if !strings.Contains(first.Detail, "timed out") {
+			t.Errorf("%s: detail %q does not say the lookup timed out", name, first.Detail)
+		}
 	}
 }
 

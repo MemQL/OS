@@ -21,6 +21,12 @@ type Binding struct {
 	Token      string
 	Status     string
 	VerifiedAt string
+
+	// What the row says a pass saw, and when a pass last recorded it: a pass
+	// that sees the same again need not write it.
+	FailureReason string
+	FailureDetail string
+	LastCheckedAt string
 }
 
 // The status vocabulary, closed by the concept's own enum.
@@ -178,6 +184,10 @@ func bindingFromRow(r map[string]any) Binding {
 		Token:      rowText(r, "token"),
 		Status:     rowText(r, "status"),
 		VerifiedAt: rowText(r, "verifiedAt"),
+
+		FailureReason: rowText(r, "failureReason"),
+		FailureDetail: rowText(r, "failureDetail"),
+		LastCheckedAt: rowText(r, "lastCheckedAt"),
 	}
 }
 

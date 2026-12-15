@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"strings"
 )
 
@@ -277,7 +278,9 @@ func PointingRecordFor(ctx context.Context, r Resolver, hostname, edgeHost strin
 }
 
 // dnsErrorText renders a resolver error as something a person can act on. A
-// *net.DNSError's own text is already the useful form; everything else falls
+// *net.DNSError's own text is already the useful form, except for a timeout:
+// Go's resolver then names the socket it waited on, a new local port on every
+// lookup, and the sweep would read each one as a change. Everything else falls
 // back to the error itself.
 func dnsErrorText(err error) string {
 	var dnsErr *net.DNSError
@@ -285,16 +288,24 @@ func dnsErrorText(err error) string {
 		if dnsErr.IsNotFound {
 			return "no such record"
 		}
+		if dnsErr.IsTimeout {
+			return "the lookup timed out"
+		}
 		return dnsErr.Err
 	}
 	return err.Error()
 }
 
+// quoteAll and joinOrNone list DNS answers in one order, whatever order they
+// came in. A resolver may rotate the records it returns from one lookup to the
+// next, and the detail is what the sweep compares to tell a change: the same
+// answers must read the same.
 func quoteAll(in []string) []string {
 	out := make([]string, 0, len(in))
 	for _, s := range in {
 		out = append(out, `"`+strings.TrimSpace(s)+`"`)
 	}
+	slices.Sort(out)
 	return out
 }
 
@@ -302,5 +313,5 @@ func joinOrNone(in []string) string {
 	if len(in) == 0 {
 		return "nothing"
 	}
-	return strings.Join(in, ", ")
+	return strings.Join(slices.Sorted(slices.Values(in)), ", ")
 }

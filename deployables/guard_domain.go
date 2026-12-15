@@ -21,7 +21,7 @@ import (
 const CustomDomainConcept = "v1:deployables:customDomain"
 
 // domainWalk is where each status may go next. A status may always be written
-// again: the sweep records every pass.
+// again: the sweep records what a pass saw in the status a binding already has.
 var domainWalk = map[string][]string{
 	"pending_dns": {"verifying", "issuing", "removing"},
 	"verifying":   {"issuing", "removing"},

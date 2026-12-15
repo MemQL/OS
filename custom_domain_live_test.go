@@ -14,6 +14,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io"
@@ -31,6 +32,7 @@ import (
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/Engine/sdk/go/client"
 	"github.com/MemQL/OS/deployables/sites"
+	"github.com/uptrace/bun/driver/pgdriver"
 )
 
 // shortID is the form of a row's short id: a UUID.
@@ -189,6 +191,19 @@ func TestCustomDomainLive(t *testing.T) {
 		t.Fatalf("a developer reads the instance's bindings: %v", rows)
 	}
 
+	// Every write stores a new version of the row; count them where they are.
+	db := sql.OpenDB(pgdriver.NewConnector(pgdriver.WithDSN(os.Getenv("MEMQL_DATABASE_DSN"))))
+	defer db.Close()
+	versions := func() int {
+		t.Helper()
+		var n int
+		if err := db.QueryRowContext(ctx, `SELECT count(*) FROM "MemoryNodes" WHERE id = $1`, domainID).Scan(&n); err != nil {
+			t.Fatalf("count the binding's versions: %v", err)
+		}
+		return n
+	}
+	created := versions()
+
 	// The sweep finds no ownership record: the binding waits, saying why.
 	if pass := sweep(); fmt.Sprint(pass["checked"]) != "1" || fmt.Sprint(pass["verified"]) != "0" {
 		t.Fatalf("first pass: %v", pass)
@@ -196,6 +211,17 @@ func TestCustomDomainLive(t *testing.T) {
 	row = one(owner, "query customDomainById", map[string]any{"domainId": domainID})
 	if row["status"] != "verifying" || row["failureReason"] != "dns_token_missing" || row["lastCheckedAt"] == nil {
 		t.Fatalf("after the first pass: %v", row)
+	}
+	// A pass that finds the same again stores nothing: two passes in which
+	// only the time changed stored one version of the binding.
+	if pass := sweep(); fmt.Sprint(pass["checked"]) != "1" || fmt.Sprint(pass["verified"]) != "0" || fmt.Sprint(pass["failed"]) != "0" {
+		t.Fatalf("second pass: %v", pass)
+	}
+	if stored := versions() - created; stored != 1 {
+		t.Fatalf("two passes that found the same stored %d versions of the binding, want 1", stored)
+	}
+	if again := one(owner, "query customDomainById", map[string]any{"domainId": domainID}); fmt.Sprint(again) != fmt.Sprint(row) {
+		t.Fatalf("a pass that found the same changed the binding:\n%v\nwas\n%v", again, row)
 	}
 	if code, _ := get("www.shop.example"); code != 404 {
 		t.Fatalf("a binding that is not live answered %d", code)

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -667,5 +668,252 @@ func TestAReconcilerWithNoResolverOrProvisionerStillWalks(t *testing.T) {
 	failures := g.wrote("recordCustomDomainIssuanceFailure")
 	if out.Failed != 0 || len(failures) != 1 || failures[0]["failureReason"] != ReasonIssuanceFailed {
 		t.Errorf("pass = %+v, failures = %v; want the bind refused and recorded", out, failures)
+	}
+}
+
+// ===========================================================================
+// A BINDING THAT WAITS STORES ONE VERSION, NOT ONE A PASS
+// ===========================================================================
+
+// sweepTwice runs two passes two minutes apart, the schedule's interval. The
+// graph should keep what each pass wrote. between, when set, runs between the
+// passes: what changed in DNS or in the cluster meanwhile.
+func sweepTwice(t *testing.T, g *fakeGraph, res Resolver, prov Provisioner, between func()) {
+	t.Helper()
+	clock := fixedNow()
+	rec := NewReconciler(NewStore(g.call), testConfig(), res, prov, nil, nil)
+	rec.now = func() time.Time { return clock }
+	for pass := 1; pass <= 2; pass++ {
+		if pass == 2 {
+			clock = clock.Add(2 * time.Minute)
+			if between != nil {
+				between()
+			}
+		}
+		if _, err := rec.Run(context.Background()); err != nil {
+			t.Fatalf("pass %d: %v", pass, err)
+		}
+	}
+}
+
+// The schedule runs every two minutes, and a binding can wait days for its DNS
+// records or its certificate. The engine keeps every write as a new version of
+// the row, so a sweep that wrote on every pass stored 720 versions a day of a
+// binding in which only lastCheckedAt moved. Every way a binding waits is
+// pinned: two passes in which nothing but the time changes store exactly one
+// version of the row.
+func TestTwoPassesThatSeeNothingNewStoreOneVersion(t *testing.T) {
+	ownedNotPointing := &fakeResolver{
+		txt:   map[string][]string{"_memql-verify.www.example.com": {testToken}},
+		hosts: edgeAddrs(),
+	}
+	for name, tc := range map[string]struct {
+		row  map[string]any
+		res  Resolver
+		prov Provisioner
+	}{
+		"no ownership record yet": {row("d1", "www.example.com", StatusPendingDNS),
+			&fakeResolver{hosts: edgeAddrs()}, &recordingProvisioner{}},
+		"an ownership record with another value": {row("d1", "www.example.com", StatusPendingDNS),
+			&fakeResolver{txt: map[string][]string{"_memql-verify.www.example.com": {"tok-someone-elses"}}, hosts: edgeAddrs()}, &recordingProvisioner{}},
+		"a hostname not pointing here yet": {row("d1", "www.example.com", StatusVerifying),
+			ownedNotPointing, &recordingProvisioner{}},
+		"lookups that time out": {row("d1", "www.example.com", StatusPendingDNS),
+			&timeoutResolver{}, &recordingProvisioner{}},
+		"a certificate not Ready yet": {row("d1", "www.example.com", StatusIssuing),
+			&fakeResolver{}, &recordingProvisioner{out: Outcome{Applied: true, Note: "Waiting for http-01 challenge propagation"}}},
+		"no ACME issuer": {row("d1", "www.example.com", StatusIssuing),
+			&fakeResolver{}, &recordingProvisioner{out: Outcome{Reason: ReasonNoACMEIssuer, Detail: "this cluster declares no ACME issuer"}}},
+		"a route the cluster refuses": {row("d1", "www.example.com", StatusIssuing),
+			&fakeResolver{}, &recordingProvisioner{out: Outcome{Applied: true, Reason: ReasonIssuanceFailed, Detail: "ingresses.networking.k8s.io is forbidden"}}},
+		// The row gives text back trimmed; what the pass saw is compared the
+		// same way.
+		"a refusal ending in a newline": {row("d1", "www.example.com", StatusIssuing),
+			&fakeResolver{}, &recordingProvisioner{out: Outcome{Applied: true, Reason: ReasonIssuanceFailed, Detail: "ingresses.networking.k8s.io is forbidden\n"}}},
+		"a provisioner that cannot run": {row("d1", "www.example.com", StatusIssuing),
+			&fakeResolver{}, &recordingProvisioner{err: errors.New("no route to the API server")}},
+		"a removal the cluster refuses": {verified(row("d1", "www.example.com", StatusRemoving)),
+			&fakeResolver{}, &recordingProvisioner{out: Outcome{Reason: ReasonRemovalFailed, Detail: "certificates.cert-manager.io is forbidden"}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := &fakeGraph{t: t, rows: []map[string]any{tc.row}, keep: true}
+			sweepTwice(t, g, tc.res, tc.prov, nil)
+			if got := g.stored("v1:deployables:customDomain:d1"); got != 1 {
+				t.Errorf("two passes that saw the same thing stored %d versions of the row, want 1: %v", got, g.mutations())
+			}
+		})
+	}
+}
+
+// A pass that sees anything new still stores it: a new status, a new reason, a
+// new answer from DNS, a certificate or a route that moved. In each case the
+// world changes between two passes, and each pass stores a version.
+func TestAPassThatSeesSomethingNewStoresAVersion(t *testing.T) {
+	const txt = "_memql-verify.www.example.com"
+	for name, tc := range map[string]struct {
+		row     map[string]any
+		res     *fakeResolver
+		prov    *recordingProvisioner
+		between func(*fakeResolver, *recordingProvisioner)
+	}{
+		"another value in the ownership record": {row("d1", "www.example.com", StatusPendingDNS),
+			&fakeResolver{txt: map[string][]string{txt: {"tok-someone-elses"}}, hosts: edgeAddrs()}, &recordingProvisioner{},
+			func(r *fakeResolver, _ *recordingProvisioner) {
+				r.txt[txt] = []string{"tok-someone-elses", "tok-another"}
+			}},
+		"the ownership record found, the hostname not pointing": {row("d1", "www.example.com", StatusPendingDNS),
+			&fakeResolver{txt: map[string][]string{}, hosts: edgeAddrs()}, &recordingProvisioner{},
+			func(r *fakeResolver, _ *recordingProvisioner) { r.txt[txt] = []string{testToken} }},
+		"the hostname resolving to another address": {row("d1", "www.example.com", StatusVerifying),
+			&fakeResolver{txt: map[string][]string{txt: {testToken}}, hosts: map[string][]string{testEdgeHost: {"203.0.113.10"}, "www.example.com": {"198.51.100.1"}}}, &recordingProvisioner{},
+			func(r *fakeResolver, _ *recordingProvisioner) { r.hosts["www.example.com"] = []string{"198.51.100.2"} }},
+		"both checks passing": {row("d1", "www.example.com", StatusVerifying),
+			&fakeResolver{txt: map[string][]string{txt: {testToken}}, cname: map[string]string{}, hosts: edgeAddrs()}, &recordingProvisioner{},
+			func(r *fakeResolver, _ *recordingProvisioner) { r.cname["www.example.com"] = testEdgeHost + "." }},
+		"the certificate's own message moving on": {row("d1", "www.example.com", StatusIssuing),
+			&fakeResolver{}, &recordingProvisioner{out: Outcome{Applied: true, Note: "Issuing certificate as Secret does not exist"}},
+			func(_ *fakeResolver, p *recordingProvisioner) {
+				p.out.Note = "Waiting for http-01 challenge propagation"
+			}},
+		"the route refused after the certificate was applied": {row("d1", "www.example.com", StatusIssuing),
+			&fakeResolver{}, &recordingProvisioner{out: Outcome{Applied: true, Note: "Waiting for http-01 challenge propagation"}},
+			func(_ *fakeResolver, p *recordingProvisioner) {
+				p.out = Outcome{Applied: true, Reason: ReasonIssuanceFailed, Detail: "ingresses.networking.k8s.io is forbidden"}
+			}},
+		"another reason in the same words": {row("d1", "www.example.com", StatusIssuing),
+			&fakeResolver{}, &recordingProvisioner{out: Outcome{Reason: ReasonNoACMEIssuer, Detail: "refused"}},
+			func(_ *fakeResolver, p *recordingProvisioner) { p.out.Reason = ReasonIssuanceFailed }},
+		"the certificate Ready": {row("d1", "www.example.com", StatusIssuing),
+			&fakeResolver{}, &recordingProvisioner{out: Outcome{Applied: true, Note: "Waiting for http-01 challenge propagation"}},
+			func(_ *fakeResolver, p *recordingProvisioner) { p.out = Outcome{Applied: true, CertificateReady: true} }},
+		"the cluster refusing the removal in other words": {verified(row("d1", "www.example.com", StatusRemoving)),
+			&fakeResolver{}, &recordingProvisioner{out: Outcome{Reason: ReasonRemovalFailed, Detail: "certificates.cert-manager.io is forbidden"}},
+			func(_ *fakeResolver, p *recordingProvisioner) {
+				p.out.Detail = "the server could not find the requested resource"
+			}},
+		"the removal going through": {verified(row("d1", "www.example.com", StatusRemoving)),
+			&fakeResolver{}, &recordingProvisioner{out: Outcome{Reason: ReasonRemovalFailed, Detail: "certificates.cert-manager.io is forbidden"}},
+			func(_ *fakeResolver, p *recordingProvisioner) { p.out = Outcome{Applied: true} }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := &fakeGraph{t: t, rows: []map[string]any{tc.row}, keep: true}
+			sweepTwice(t, g, tc.res, tc.prov, func() { tc.between(tc.res, tc.prov) })
+			if got := g.stored("v1:deployables:customDomain:d1"); got != 2 {
+				t.Errorf("two passes that saw different things stored %d versions of the row, want 2: %v", got, g.mutations())
+			}
+		})
+	}
+}
+
+// The status is part of what a pass saw: a binding still pending_dns moves to
+// verifying even when it already carries the reason and the detail this pass
+// finds, as no binding createCustomDomain wrote does.
+func TestAPassThatMovesOnlyTheStatusStillWrites(t *testing.T) {
+	r := row("d1", "www.example.com", StatusPendingDNS)
+	r["failureReason"] = ReasonTokenMissing
+	r["failureDetail"] = "looked up TXT _memql-verify.www.example.com: no such record"
+	r["lastCheckedAt"] = "2026-09-01T11:58:00Z"
+	g := &fakeGraph{t: t, rows: []map[string]any{r}}
+	if _, err := newTestReconciler(t, g, &fakeResolver{hosts: edgeAddrs()}, &recordingProvisioner{}).Run(context.Background()); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if got := g.mutations(); !reflect.DeepEqual(got, []string{"recordCustomDomainCheck"}) {
+		t.Errorf("mutations = %v, want the move to verifying", got)
+	}
+}
+
+// lastCheckedAt still tells a binding that waits from a sweep that stopped. A
+// pass that sees nothing new writes it again once it is an hour old, so a
+// binding that waits stores one version an hour, and a lastCheckedAt more than
+// an hour old means nothing has looked at the binding since.
+func TestAPassThatSeesNothingNewWritesOnceTheLastCheckIsAnHourOld(t *testing.T) {
+	const detail = "looked up TXT _memql-verify.www.example.com: no such record"
+	for name, tc := range map[string]struct {
+		checked string
+		writes  bool
+	}{
+		"checked two minutes ago": {"2026-09-01T11:58:00Z", false},
+		"checked 59 minutes ago":  {"2026-09-01T11:01:00Z", false},
+		"checked an hour ago":     {"2026-09-01T11:00:00Z", true},
+		"checked a day ago":       {"2026-08-31T12:00:00Z", true},
+		"never checked":           {"", true},
+		// A stamp from a clock ahead of this one would otherwise hold the
+		// write back until this clock caught up with it.
+		"checked in the future": {"2026-09-01T12:30:00Z", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := row("d1", "www.example.com", StatusVerifying)
+			r["failureReason"], r["failureDetail"], r["lastCheckedAt"] = ReasonTokenMissing, detail, tc.checked
+			g := &fakeGraph{t: t, rows: []map[string]any{r}}
+			if _, err := newTestReconciler(t, g, &fakeResolver{hosts: edgeAddrs()}, &recordingProvisioner{}).Run(context.Background()); err != nil {
+				t.Fatalf("Run: %v", err)
+			}
+			want := []map[string]any(nil)
+			if tc.writes {
+				want = []map[string]any{{
+					"domainId":      "v1:deployables:customDomain:d1",
+					"failureReason": ReasonTokenMissing,
+					"failureDetail": detail,
+					"lastCheckedAt": "2026-09-01T12:00:00Z",
+				}}
+			}
+			if got := g.wrote("recordCustomDomainCheck"); !reflect.DeepEqual(got, want) || len(g.mutations()) != len(want) {
+				t.Errorf("wrote %v (all mutations %v), want %v", got, g.mutations(), want)
+			}
+		})
+	}
+}
+
+// reversingResolver answers as its fakeResolver does, with every list of
+// answers reversed while reversed is set: what a resolver that rotates its
+// records does from one lookup to the next.
+type reversingResolver struct {
+	fakeResolver
+	reversed bool
+}
+
+func (r *reversingResolver) LookupTXT(ctx context.Context, name string) ([]string, error) {
+	v, err := r.fakeResolver.LookupTXT(ctx, name)
+	return r.order(v), err
+}
+
+func (r *reversingResolver) LookupHost(ctx context.Context, name string) ([]string, error) {
+	v, err := r.fakeResolver.LookupHost(ctx, name)
+	return r.order(v), err
+}
+
+func (r *reversingResolver) order(v []string) []string {
+	if !r.reversed {
+		return v
+	}
+	out := slices.Clone(v)
+	slices.Reverse(out)
+	return out
+}
+
+// The same answers in another order are not a change. A resolver may rotate
+// the records it returns on every lookup, and a detail that listed them as
+// they came would store a version on every pass that drew a new order.
+func TestTheSameAnswersInAnotherOrderAreNotAChange(t *testing.T) {
+	for name, tc := range map[string]struct {
+		hostname string
+		res      *reversingResolver
+	}{
+		"ownership records with other values": {"www.example.com", &reversingResolver{fakeResolver: fakeResolver{
+			txt:   map[string][]string{"_memql-verify.www.example.com": {"tok-one", "tok-two", "tok-three"}},
+			hosts: edgeAddrs(),
+		}}},
+		"addresses that are not this instance's": {"example.com", &reversingResolver{fakeResolver: fakeResolver{
+			txt:   map[string][]string{"_memql-verify.example.com": {testToken}},
+			hosts: map[string][]string{testEdgeHost: {"203.0.113.10", "203.0.113.11"}, "example.com": {"198.51.100.1", "198.51.100.2"}},
+		}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := &fakeGraph{t: t, rows: []map[string]any{row("d1", tc.hostname, StatusVerifying)}, keep: true}
+			sweepTwice(t, g, tc.res, &recordingProvisioner{}, func() { tc.res.reversed = true })
+			if got := g.stored("v1:deployables:customDomain:d1"); got != 1 {
+				t.Errorf("the same answers in another order stored %d versions of the row, want 1: %v", got, g.wrote("recordCustomDomainCheck"))
+			}
+		})
 	}
 }

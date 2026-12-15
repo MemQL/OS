@@ -25,6 +25,20 @@ import (
 // refuses on every pass, forever, and the row says so. Walking back to
 // verifying would re-run lookups that already passed and read as losing
 // ground. Re-applying is cheap and safe, because the apply is idempotent.
+//
+// A PASS THAT SEES NOTHING NEW WRITES NOTHING. The engine keeps every write as
+// a new version of the row, the schedule runs every two minutes, and a binding
+// can wait days for its DNS records. What a pass records short of a move
+// forward -- a check that missed, a refusal, a certificate on its way -- is
+// written only when it is not what the row says (the status, the reason, the
+// detail with the DNS answers or the cluster's words), or once the row's
+// lastCheckedAt is lastCheckedEvery old. A waiting binding so stores one
+// version an hour rather than one a pass, and while the sweep runs its
+// lastCheckedAt is never much older than that: much older, nothing is looking.
+
+// lastCheckedEvery is how old a binding's lastCheckedAt may grow before a pass
+// that sees nothing new writes it again.
+const lastCheckedEvery = time.Hour
 
 // Reconciler walks custom-domain bindings.
 type Reconciler struct {
@@ -146,9 +160,15 @@ func (r *Reconciler) verify(ctx context.Context, b Binding, out *PassResult) err
 	now := r.now()
 
 	if res := CheckOwnership(ctx, r.resolver, b.Hostname, b.Token); !res.OK {
+		if b.says(StatusVerifying, res.Reason, res.Detail, now) {
+			return nil
+		}
 		return r.store.RecordCheck(ctx, b.ID, res.Reason, res.Detail, now)
 	}
 	if res := CheckPointing(ctx, r.resolver, b.Hostname, r.edgeHost); !res.OK {
+		if b.says(StatusVerifying, res.Reason, res.Detail, now) {
+			return nil
+		}
 		return r.store.RecordCheck(ctx, b.ID, res.Reason, res.Detail, now)
 	}
 
@@ -170,15 +190,24 @@ func (r *Reconciler) provision(ctx context.Context, b Binding, out *PassResult) 
 		// The provisioner could not run at all. That is a fault on this side
 		// rather than a statement about the domain, and it is recorded on the
 		// row all the same.
+		if b.says(StatusIssuing, ReasonIssuanceFailed, err.Error(), now) {
+			return nil
+		}
 		return r.store.RecordIssuanceFailure(ctx, b.ID, ReasonIssuanceFailed, err.Error(), now)
 	}
 	if res.Reason != "" {
+		if b.says(StatusIssuing, res.Reason, res.Detail, now) {
+			return nil
+		}
 		return r.store.RecordIssuanceFailure(ctx, b.ID, res.Reason, res.Detail, now)
 	}
 	if !res.CertificateReady {
 		// Applied, not yet Ready: the ordinary first minute of an HTTP-01
-		// order. Not a failure, and not recorded as one; lastCheckedAt still
-		// moves, so the row says when we last looked.
+		// order. Not a failure, and not recorded as one. The note is the
+		// certificate's own message, so a new one is written as it comes.
+		if b.says(StatusIssuing, "", res.Note, now) {
+			return nil
+		}
 		return r.store.RecordIssuingProgress(ctx, b.ID, res.Note, now)
 	}
 	if err := r.store.MarkLive(ctx, b.ID, now); err != nil {
@@ -212,6 +241,9 @@ func (r *Reconciler) unprovision(ctx context.Context, b Binding, out *PassResult
 		reason, detail = ReasonRemovalFailed, err.Error()
 	}
 	if reason != "" && strings.TrimSpace(b.VerifiedAt) != "" {
+		if b.says(StatusRemoving, ReasonRemovalFailed, detail, now) {
+			return nil
+		}
 		return r.store.RecordRemovalFailure(ctx, b.ID, ReasonRemovalFailed, detail, now)
 	}
 	if err := r.store.MarkRemoved(ctx, b.ID, now); err != nil {
@@ -225,6 +257,23 @@ func (r *Reconciler) unprovision(ctx context.Context, b Binding, out *PassResult
 		}
 	}
 	return nil
+}
+
+// says reports whether the row already says what a pass saw, so that writing
+// it would store nothing new: the same status, reason and detail, last checked
+// less than lastCheckedEvery ago. The detail is compared trimmed, as the row
+// gives it back. A lastCheckedAt that cannot be read, or that is ahead of this
+// clock, says nothing: a stamp from a clock running ahead would otherwise hold
+// the hourly write back until this one caught up.
+func (b Binding) says(status, reason, detail string, now time.Time) bool {
+	if b.Status != status || b.FailureReason != reason || b.FailureDetail != strings.TrimSpace(detail) {
+		return false
+	}
+	checked, err := time.Parse(time.RFC3339, b.LastCheckedAt)
+	if err != nil || checked.After(now) {
+		return false
+	}
+	return now.Sub(checked) < lastCheckedEvery
 }
 
 // request describes one binding's cluster objects.

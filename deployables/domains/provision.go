@@ -312,8 +312,8 @@ func certificatePath(namespace, name string) string {
 // When factory fails, this node cannot reach the Kubernetes API, and that is
 // not a reason to fail at start: bindings still verify, and their guidance
 // still reads. Every Bind is then refused as issuance_failed and every Unbind
-// as removal_failed, the detail saying why, so each binding records it on every
-// pass rather than waiting with nothing to explain it.
+// as removal_failed, the detail saying why, so each binding records it rather
+// than waiting with nothing to explain it.
 func NewLazyProvisioner(factory func() (Provisioner, error)) Provisioner {
 	return &lazyProvisioner{factory: factory}
 }

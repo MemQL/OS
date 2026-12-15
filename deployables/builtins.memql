@@ -145,6 +145,6 @@ builtin customDomainDNSGuidance {
 // call that is not the schedule's before anything is read.
 
 @executor("integration.customDomain.reconcile")
-@description("Run one custom-domain pass. For each binding that is not live or removed: check the TXT ownership token and that the hostname points here and move it to issuing when both pass; apply its certificate and then its route and move it to live when the certificate is Ready; or delete them for a removing binding, free its hostname and move it to removed. Writes back what it saw with a typed failureReason. One binding's failure never stops the others. Returns {checked, verified, issued, removed, failed}.")
+@description("Run one custom-domain pass. For each binding that is not live or removed: check the TXT ownership token and that the hostname points here and move it to issuing when both pass; apply its certificate and then its route and move it to live when the certificate is Ready; or delete them for a removing binding, free its hostname and move it to removed. Writes back what it saw with a typed failureReason when that is not what the binding already says, and otherwise only once its lastCheckedAt is an hour old. One binding's failure never stops the others. Returns {checked, verified, issued, removed, failed}.")
 builtin customDomainReconcile {
 }

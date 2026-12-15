@@ -169,7 +169,7 @@ concept customDomain {
   status         enum("pending_dns", "verifying", "issuing", "live", "removing", "removed")!  @description("Where this binding is on its walk. pending_dns: created, nothing checked yet. verifying: a DNS check ran and one still fails; failureReason says which. issuing: both checks passed and the route and certificate are applied. live: the certificate is Ready and the sites node answers at the hostname. removing: asked to come down; the sites node stops answering at once. removed: the route and certificate are gone and the hostname is free.")
   failureReason  string   @description("The typed reason the last attempt did not advance, or empty: dns_token_missing, dns_not_pointing, no_acme_issuer, issuance_failed, or removal_failed on a removing row.")
   failureDetail  string   @description("What the check or the cluster actually reported, in its own words: the TXT values found, the addresses the hostname resolves to, the API server's refusal.")
-  lastCheckedAt  datetime @description("When the sweep last looked, written on every pass, including the ones that change nothing else.")
+  lastCheckedAt  datetime @description("When a pass last recorded what it saw. Written with every change a pass records, and by a pass that sees nothing new only once it is an hour old: a binding that waits stores one version an hour rather than one a pass, and while the sweep runs its lastCheckedAt is never much more than an hour old.")
   verifiedAt     datetime @description("When both DNS checks first passed. Never cleared by a later failure.")
   issuedAt       datetime @description("When the certificate first became Ready and the binding went live.")
   removedAt      datetime @description("When the route and certificate were deleted.")
