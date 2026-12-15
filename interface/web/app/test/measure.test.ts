@@ -3,7 +3,8 @@
 // has a drawing that must fail and one that must pass near its threshold.
 import { test, ok, same } from "./harness";
 import { drawAt, itemsOf, stage, stateAt, supplied, unstage, viewOf } from "./fixtures";
-import { contrastFindings, fitFindings, focusFindings, glareFindings, readTexts, type Finding } from "./measure";
+import { contrastFindings, fitFindings, focusFindings, glareFindings, markFindings, readTexts, type Finding } from "./measure";
+import { statesOf } from "./looks.states";
 import { parseColour } from "./measure.colour";
 import type { Palette } from "../src/view";
 
@@ -283,6 +284,48 @@ test("measure: t4, the words shown in a select are read in the select's colour",
   ok(found(h, "contrast").some((m) => m.includes('"Chosen option words"')), "no finding for the select's words");
 }));
 
+test("measure: a layer paints only where it paints: the plain way's own select reads its words against the field, not its arrow", staged(() => {
+  for (const mode of ["light", "dark"] as const) {
+    const view = viewOf("os/look", 0, "quiet", "neutral");
+    const given = supplied(view, "look");
+    const options = Array.from({ length: 9 }, (_, i) => ({ id: `look-${i + 1}`, label: `Look number ${i + 1}` }));
+    const state = { ...stateAt("look"), ...given, values: { look: "look-2" }, options: { ...given.options, look: options } };
+    const { host: h } = drawAt(view, state, 1280, { mode });
+    const select = h.querySelector<HTMLSelectElement>("select.mi-select");
+    ok(select, "no select drawn");
+    const fill = parseColour(getComputedStyle(select).backgroundColor);
+    ok(fill, "the select's fill");
+    const words = readTexts(h).readings.find((r) => r.text === "Look number 2");
+    ok(words, "the select's words are not read");
+    same(words.bg, "#" + fill.slice(0, 3).map((c) => Math.round(c * 255).toString(16).padStart(2, "0").toUpperCase()).join(""), `${mode}: the select's words are read against`);
+    ok(words.ratio >= 4.5, `${mode}: the select's words read ${words.ratio.toFixed(2)}`);
+    same(contrastFindings(h).findings.filter((f) => f.message.includes("Look number 2")).map((f) => f.message), [], `${mode}: findings for the select's words`);
+  }
+}));
+
+test("measure: a tile that does not repeat counts where it covers the text, and only there; one that repeats or cannot be placed counts everywhere", staged(() => {
+  // Words in #555555 on white (7.46) in a 300 by 40 box; a tile of the same grey.
+  const tile = "linear-gradient(#555555, #555555)";
+  const ratio = (styles: Record<string, string>) => {
+    const h = host();
+    const box = put(h, "div", { "inline-size": "300px", "block-size": "40px", "background-color": "#ffffff", "background-image": tile, ...styles });
+    put(box, "span", { color: "#555555" }, "Words");
+    const r = readTexts(h).readings.find((x) => x.text === "Words");
+    ok(r, "the words are not read");
+    return r.ratio;
+  };
+  const away = { "background-repeat": "no-repeat", "background-size": "20px 20px" };
+  near(ratio({ ...away, "background-position": "right 4px center" }), 7.46, 0.05, "a tile at the far end, away from the words");
+  near(ratio({ ...away, "background-position": "calc(100% - 4px) 50%" }), 7.46, 0.05, "a tile placed by calc()");
+  near(ratio({ ...away, "background-position": "250px 10px" }), 7.46, 0.05, "a tile placed by lengths");
+  near(ratio({ ...away, "background-position": "0 0" }), 1, 0.01, "a tile over the start of the words");
+  near(ratio({ "background-repeat": "repeat", "background-size": "20px 20px", "background-position": "right 4px center" }), 1, 0.01, "a tile that repeats");
+  near(ratio({ "background-repeat": "repeat-x", "background-size": "20px 20px", "background-position": "right 4px center" }), 1, 0.01, "a tile that repeats on one axis");
+  near(ratio({ ...away, "background-position": "max(250px, 80%) 10px" }), 1, 0.01, "a tile whose place cannot be worked out");
+  near(ratio({ "background-repeat": "no-repeat", "background-size": "auto", "background-position": "right 4px center" }), 1, 0.01, "a tile whose size is auto");
+  near(ratio({ "background-repeat": "no-repeat", "background-size": "20px 20px", "background-position": "right 4px center", "background-origin": "content-box", padding: "0 0 0 290px" }), 7.46, 0.05, "a tile placed in the content box");
+}));
+
 test("measure: an element with a picture behind its text is not measured, and said once; so is a control in front of one", staged(() => {
   const h = host();
   const pictured = put(h, "div", { "background-image": 'url("data:image/gif;base64,R0lGODlhAQABAAAAACw=")' });
@@ -377,7 +420,133 @@ test("measure: a quiet action needs a mark that is not colour: an underline, a b
   same(quiet({ "border-bottom": "2px solid #000000" }), 0, "a bottom edge");
 }));
 
+test("measure: a quiet action's underline must be seen: 3 against what is behind it, and close to its words", staged(() => {
+  const quiet = (styles: Record<string, string>) => {
+    const h = host();
+    const b = put(h, "button", { "background-color": "transparent", border: "none", color: "#000000", height: "44px", "text-decoration-line": "underline", ...styles }, "Quiet");
+    b.dataset.weight = "quiet";
+    return found(h, "mark");
+  };
+  same(quiet({ "text-decoration-color": "#949494" }), [], "an underline at 3.03");
+  same(quiet({ "text-decoration-color": "#959595" }).length, 1, "an underline at 2.99");
+  same(quiet({ "text-decoration-color": "#dddddd" }).length, 1, "a pale underline");
+  same(quiet({ "text-underline-offset": "0.5em" }), [], "an underline half an em below");
+  same(quiet({ "text-underline-offset": "0.6em" }).length, 1, "an underline pushed away from its words");
+  same(quiet({ "text-underline-offset": "-2px" }).length, 1, "an underline pushed into its words");
+}));
+
+test("measure: one control over a picture or with a colour not read leaves every other control judged", staged(() => {
+  const h = host();
+  const pictured = put(h, "div", { "background-image": 'url("data:image/gif;base64,R0lGODlhAQABAAAAACw=")' });
+  put(pictured, "input", { border: "1px solid #eeeeee", height: "44px" });
+  put(h, "input", { border: "none", "background-color": "#ffffff", height: "44px" }).setAttribute("aria-label", "Second");
+  const got = contrastFindings(h);
+  ok(got.findings.some((f) => f.kind === "edge" && f.message.includes('field "Second"')), `the second field's finding is lost: ${JSON.stringify(got.findings)}`);
+  same(got.notMeasured.length, 1, "notes for the field over a picture");
+}));
+
+// Pseudo-elements
+
+test("measure: a pseudo-element the hit test would skip is still behind the text", staged(() => {
+  rules('.m-veil::after { content: ""; position: absolute; left: 0; top: 0; width: 300px; height: 40px; background: #555555; pointer-events: none; }');
+  const h = host();
+  const box = put(h, "div", { position: "relative", "block-size": "40px" });
+  put(box, "div", { position: "absolute", left: "0", top: "0", width: "4px", height: "4px", "z-index": "0" }).className = "m-veil";
+  put(box, "span", { position: "relative", "z-index": "1", color: "#555555", "padding-inline-start": "20px" }, "Veiled words");
+  near(reading(h, "Veiled words").ratio, 1, 0.01, "words on a pseudo-element with pointer-events none");
+}));
+
+test("measure: a fixed pseudo-element is placed in the viewport; a transformed one cannot be measured", staged(() => {
+  // A fixed ::before at the viewport's corner, far from the words.
+  rules('.m-fixed::before { content: ""; position: fixed; left: 0; top: 0; width: 30px; height: 30px; background: #555555; }',
+    '.m-turned::before { content: ""; position: absolute; left: 0; top: 0; width: 300px; height: 40px; background: #eeeeee; transform: rotate(45deg); }');
+  const h = host();
+  put(h, "div", { "block-size": "200px" });
+  const box = put(h, "div", { position: "relative" });
+  box.className = "m-fixed";
+  put(box, "span", { color: "#555555" }, "Far from the corner");
+  near(reading(h, "Far from the corner").ratio, 7.46, 0.05, "words far from a fixed pseudo-element");
+  const t = host();
+  const turned = put(t, "div", { position: "relative" });
+  turned.className = "m-turned";
+  put(turned, "span", { color: "#555555" }, "Under a turned layer");
+  ok(found(t, "cannot").some((m) => m.includes("transform")), "no cannot-measure for a transformed ::before");
+}));
+
+// The mark that shows
+
+test("measure: the mark shown is the one for what is behind it", staged(() => {
+  const svg = (fill: string) => `data:image/svg+xml;base64,${btoa(`<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><rect width="20" height="20" fill="${fill}"/></svg>`)}`;
+  const brand = (background: string, shown: ("light" | "dark")[], two = true) => {
+    const h = host(400, background);
+    const box = put(h, "div", { "background-color": background, padding: "8px" });
+    box.dataset.role = "brand";
+    const into = two ? put(box, "span") : box;
+    if (two) into.className = "mi-marks";
+    for (const mode of two ? (["light", "dark"] as const) : (["light"] as const)) {
+      const img = put(into, "img", { width: "20px", height: "20px", display: shown.includes(mode) ? "inline-block" : "none" });
+      img.className = "mi-mark";
+      img.src = svg(mode === "light" ? "#000" : "#fff");
+      if (two) img.dataset.for = mode;
+    }
+    return markFindings(h).map((f) => f.message);
+  };
+  same(brand("#111111", ["dark"]), [], "the dark surface's mark on a dark surface");
+  const wrong = brand("#111111", ["light"]);
+  same(wrong.length, 1, "the light surface's mark on a dark surface");
+  ok(wrong[0]!.includes("#111111") && wrong[0]!.includes("dark surface"), wrong[0]!);
+  same(brand("#ffffff", ["light"]), [], "the light surface's mark on a light surface");
+  same(brand("#ffffff", ["dark"]).length, 1, "the dark surface's mark on a light surface");
+  same(brand("#808080", ["light"]), [], "a mid surface takes either");
+  same(brand("#808080", ["dark"]), [], "a mid surface takes either, the other");
+  same(brand("#ffffff", ["light", "dark"]).length, 1, "both marks shown");
+  same(brand("#ffffff", []).length, 1, "no mark shown");
+  same(brand("#111111", ["light"], false), [], "a kit with one mark");
+  // A mark whose picture has not loaded yet has no size and is still shown.
+  const h = host(400, "#111111");
+  const box = put(h, "div", { "background-color": "#111111", padding: "8px" });
+  box.dataset.role = "brand";
+  const marks = put(box, "span", { display: "inline-block", width: "20px", height: "20px" });
+  marks.className = "mi-marks";
+  for (const mode of ["light", "dark"] as const) {
+    const img = put(marks, "img", { display: mode === "dark" ? "inline" : "none" });
+    img.className = "mi-mark";
+    img.dataset.for = mode;
+  }
+  same(markFindings(h).map((f) => f.message), [], "a dark surface's mark with no picture yet, on a dark surface");
+}));
+
+// States
+
+test("measure: each step is drawn as first seen, filled, with each notice, busy, and as its sample", staged(() => {
+  const view = viewOf("identity/sign-in", 0, "quiet", "neutral");
+  const sample = { step: "start", values: {}, facts: {} };
+  const states = statesOf(view, [], "light", sample);
+  const names = states.map((s) => s.name);
+  for (const step of view.contents.steps) {
+    ok(names.includes(`step ${step.id}, as first seen`), `no state as first seen for ${step.id}`);
+    ok(names.includes(`step ${step.id}, filled`), `no filled state for ${step.id}`);
+    for (const n of step.notices ?? []) ok(names.includes(`step ${step.id}, notice ${n.id}`), `no state for notice ${n.id}`);
+  }
+  ok(names.includes(`step ${view.contents.steps[0]!.id}, busy`), "no busy state");
+  ok(states.find((s) => s.name.endsWith(", busy"))!.state.busy, "the busy state is not busy");
+  ok(names.includes("step start, sample"), "no sample state");
+  const withFields = view.contents.steps.find((s) => s.fields?.length);
+  if (withFields) {
+    same(states.find((s) => s.name === `step ${withFields.id}, as first seen`)!.state.values, {}, "values as first seen");
+    ok(Object.keys(states.find((s) => s.name === `step ${withFields.id}, filled`)!.state.values).length > 0, "no values when filled");
+  }
+}));
+
 // Focus
+
+test("measure: a ring that fades in is read as it ends, not as it starts", staged(() => {
+  rules(".m-fade { outline: 2px solid transparent; outline-offset: 2px; transition: outline-color 10s linear; }",
+    ".m-fade:focus-visible { outline-color: #000000; }");
+  const h = host();
+  put(h, "button", { border: "2px solid #000000", height: "44px", "background-color": "#ffffff" }, "Fades").className = "m-fade";
+  same(focusFindings(h).map((f) => f.message), [], "a ring that fades in over ten seconds");
+}));
 
 test("measure: a focused control's ring holds 3 against what is behind it", staged(() => {
   rules(".m-ring:focus-visible { outline: 2px solid #949494; outline-offset: 2px; }",
@@ -448,6 +617,29 @@ test("measure: in dark, a control is not glare, whatever its share; a bar or a p
   same(g.colour, "#52DCAC", "the colour of the cause");
   near(g.share, 0.4, 0.01, "the share of the cause");
   near(g.luminance, 0.56, 0.01, "the luminance of the cause");
+}));
+
+test("measure: a pale pseudo-element laid over a dark screen is glare", staged(() => {
+  rules('.m-glow::before { content: ""; position: absolute; inset: 0; background: #eeeeee; }');
+  const h = host(400, "#111111", "#eeeeee");
+  h.style.setProperty("block-size", "400px");
+  const box = put(h, "div", { position: "relative", "block-size": "100px" });
+  box.className = "m-glow";
+  const got = glareFindings(h);
+  same(got.length, 1, "glare findings for a pale ::before over a quarter of the screen");
+  ok(got[0]!.message.includes("::before"), got[0]!.message);
+}));
+
+test("measure: a control is exempt from glare only while it is control-sized", staged(() => {
+  const tall = (height: number) => {
+    const h = host(320, "#111111", "#eeeeee");
+    h.style.setProperty("block-size", "400px");
+    h.style.setProperty("--mi-control", "44px");
+    put(h, "button", { display: "block", "inline-size": "320px", "block-size": `${height}px`, "background-color": "#52dcac", border: "0" }, "Go");
+    return glareFindings(h).length;
+  };
+  same(tall(88), 0, "a button twice the control's height");
+  same(tall(89), 1, "a button taller than twice the control's height");
 }));
 
 // Fit

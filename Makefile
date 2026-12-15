@@ -29,12 +29,12 @@ test-client:
 
 ## Run the WebAssembly lifecycle tests, the interface app's browser tests and the sandbox's ticket page in headless Chromium.
 test-web: web-types
-	BROWSER="$(BROWSER)" $(GO) test -count=1 -v ./interface/web/testdata/browser ./interface/web/app/testdata/browser ./deployables/sites/testdata/browser
+	BROWSER="$(BROWSER)" $(GO) test -count=1 -timeout 30m -v ./interface/web/testdata/browser ./interface/web/app/testdata/browser ./deployables/sites/testdata/browser
 
 ## Draw every screen in every look, brand kit and mode in headless Chromium and measure contrast and fit.
 ## LOOKS and KITS name the looks and kits to measure, comma-separated; all by default.
 test-looks:
-	TEST_LOOKS=1 LOOKS="$(LOOKS)" KITS="$(KITS)" BROWSER="$(BROWSER)" $(GO) test -count=1 -timeout 20m -v -run '^TestLooks$$' ./interface/web/app/testdata/browser
+	TEST_LOOKS=1 LOOKS="$(LOOKS)" KITS="$(KITS)" BROWSER="$(BROWSER)" $(GO) test -count=1 -timeout 120m -v -run '^TestLooks$$' ./interface/web/app/testdata/browser
 
 # The TypeScript compiler, installed under .cache/ at the version the lock file pins.
 WEB_APP   := interface/web/app

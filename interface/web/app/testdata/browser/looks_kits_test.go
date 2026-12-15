@@ -1,10 +1,15 @@
 package browser_test
 
 import (
+	"context"
 	"fmt"
+	"os"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/MemQL/OS/branding/kits"
 	"github.com/MemQL/OS/interface/look"
@@ -74,13 +79,13 @@ func TestTheMeasuredKitsAreTheBuiltInOnesThenTheHardOnes(t *testing.T) {
 
 func TestTheFindingsTextShowsEachProblemOnceWithUpToThreePlacesSortedAndCapped(t *testing.T) {
 	all := []found{
-		{Where: "tidy / evergreen / light / os/home / bbbb / step home", What: `"Sign out" 1.22, needs 4.5`},
-		{Where: "tidy / evergreen / dark / os/home / aaaa / step home", What: `"Sign out" 1.22, needs 4.5`},
-		{Where: "tidy / evergreen / light / os/home / aaaa / step home", What: `"Sign out" 1.22, needs 4.5`},
-		{Where: "tidy / evergreen / light / os/home / cccc / step home", What: `"Sign out" 1.22, needs 4.5`},
-		{Where: "tidy / evergreen / light / identity/sign-in / cccc / step start", What: `field "Email" no edge`},
+		{Where: "tidy / evergreen / light / os/home / bbbb / step home", What: `"Sign out" 1.22, needs 4.5`, Kind: "contrast"},
+		{Where: "tidy / evergreen / dark / os/home / aaaa / step home", What: `"Sign out" 1.22, needs 4.5`, Kind: "contrast"},
+		{Where: "tidy / evergreen / light / os/home / aaaa / step home", What: `"Sign out" 1.22, needs 4.5`, Kind: "contrast"},
+		{Where: "tidy / evergreen / light / os/home / cccc / step home", What: `"Sign out" 1.22, needs 4.5`, Kind: "contrast"},
+		{Where: "tidy / evergreen / light / identity/sign-in / cccc / step start", What: `field "Email" no edge`, Kind: "edge"},
 	}
-	want := "5 findings in 40 drawings, 2 causes. Each cause once, where it is first found, up to two more places, and how many more drawings have it:\n" +
+	want := "5 findings in 40 drawings, 2 causes: contrast 1, edge 1. Each cause once, where it is first found, up to two more places, and how many more drawings have it:\n" +
 		"  tidy / evergreen / dark / os/home / aaaa / step home: \"Sign out\" 1.22, needs 4.5\n" +
 		"      also at tidy / evergreen / light / os/home / aaaa / step home\n" +
 		"      also at tidy / evergreen / light / os/home / bbbb / step home\n" +
@@ -94,7 +99,7 @@ func TestTheFindingsTextShowsEachProblemOnceWithUpToThreePlacesSortedAndCapped(t
 	}
 	var many []found
 	for i := range maxShown + 5 {
-		many = append(many, found{Where: fmt.Sprintf("where %02d", i), What: fmt.Sprintf("problem %02d", i)})
+		many = append(many, found{Where: fmt.Sprintf("where %02d", i), What: fmt.Sprintf("problem %02d", i), Kind: "contrast"})
 	}
 	got := strings.Split(strings.TrimSuffix(findingsText(many, 100), "\n"), "\n")
 	if len(got) != 1+maxShown+1 || got[len(got)-1] != "  … and 5 more causes" {
@@ -108,6 +113,7 @@ func TestAGlareCauseIsOneFindingWithItsLargestShareAndWorstLuminance(t *testing.
 		return found{
 			Where: where,
 			What:  fmt.Sprintf("glare: %.0f%% of the screen is %s (luminance %.3f) in dark; needs 0.20 or less at %s", share*100, colour, luminance, aside),
+			Kind:  "glare",
 			Glare: glareCause{At: aside, Share: share, Colour: colour, Luminance: luminance},
 		}
 	}
@@ -115,16 +121,18 @@ func TestAGlareCauseIsOneFindingWithItsLargestShareAndWorstLuminance(t *testing.
 		glare("quiet / onyx / dark / os/home / aaaa / step home, filled / 320 pixels", 0.45, "#F0F1F2", 0.878),
 		glare("quiet / onyx / dark / os/home / aaaa / step home, filled / 768 pixels", 0.30, "#F0F1F2", 0.878),
 		glare("quiet / onyx / dark / os/home / bbbb / step home, filled / 1280 pixels", 0.21, "#FFFFFF", 1),
-		glare("quiet / onyx / dark / os/home / cccc / step home, busy / 320 pixels", 0.12, "#F0F1F2", 0.878),
-		// Another screen is another cause.
-		glare("quiet / onyx / dark / os/screens / dddd / step browse, filled / 320 pixels", 0.40, "#F0F1F2", 0.878),
+		// Another kit and another screen: the same cause in the skin.
+		glare("quiet / amethyst / dark / os/screens / dddd / step browse, filled / 320 pixels", 0.50, "#D1B3FF", 0.530),
+		// Another element is another cause.
+		{Where: "quiet / onyx / dark / os/home / aaaa / step home, filled / 320 pixels", What: "glare: 30% … at div.mi-panel", Kind: "glare",
+			Glare: glareCause{At: "div.mi-panel", Share: 0.3, Colour: "#EEEEEE", Luminance: 0.855}},
 	}
-	want := "5 findings in 90 drawings, 2 causes. Each cause once, where it is first found, up to two more places, and how many more drawings have it:\n" +
-		"  quiet / onyx / dark / os/home / aaaa / step home, filled / 320 pixels: glare: up to 45% of the screen, at worst #FFFFFF (luminance 1.000) in dark; needs 0.20 or less at " + aside + "\n" +
+	want := "5 findings in 90 drawings, 2 causes: glare 2. Each cause once, where it is first found, up to two more places, and how many more drawings have it:\n" +
+		"  quiet / amethyst / dark / os/screens / dddd / step browse, filled / 320 pixels: glare: up to 50% of the screen, at worst #FFFFFF (luminance 1.000) in dark; needs 0.20 or less at " + aside + "\n" +
+		"      also at quiet / onyx / dark / os/home / aaaa / step home, filled / 320 pixels\n" +
 		"      also at quiet / onyx / dark / os/home / aaaa / step home, filled / 768 pixels\n" +
-		"      also at quiet / onyx / dark / os/home / bbbb / step home, filled / 1280 pixels\n" +
 		"      and in 1 more\n" +
-		"  quiet / onyx / dark / os/screens / dddd / step browse, filled / 320 pixels: glare: up to 40% of the screen, at worst #F0F1F2 (luminance 0.878) in dark; needs 0.20 or less at " + aside + "\n"
+		"  quiet / onyx / dark / os/home / aaaa / step home, filled / 320 pixels: glare: up to 30% of the screen, at worst #EEEEEE (luminance 0.855) in dark; needs 0.20 or less at div.mi-panel\n"
 	if got := findingsText(all, 90); got != want {
 		t.Fatalf("findingsText:\n%s\nwant:\n%s", got, want)
 	}
@@ -145,10 +153,11 @@ func TestARunThatMeasuresNothingFails(t *testing.T) {
 		results map[int]jobResult
 		want    string
 	}{
-		"no job":           {nil, map[int]jobResult{}, "no drawing was measured"},
-		"no drawing":       {jobs, map[int]jobResult{0: {ID: 0}, 1: {ID: 1}, 2: {ID: 2}}, "no drawing was measured"},
-		"a look with none": {jobs, map[int]jobResult{0: ok[0], 1: ok[1], 2: {ID: 2}}, "tidy: no drawing was measured"},
-		"no text read":     {jobs, map[int]jobResult{0: {ID: 0, Drawings: 4}, 1: ok[1], 2: ok[2]}, "quiet / evergreen / identity/sign-in: no text was read"},
+		"no job":                 {nil, map[int]jobResult{}, "no drawing was measured"},
+		"no drawing":             {jobs, map[int]jobResult{0: {ID: 0}, 1: {ID: 1}, 2: {ID: 2}}, "no drawing was measured"},
+		"a look with none":       {jobs, map[int]jobResult{0: ok[0], 1: ok[1], 2: {ID: 2}}, "tidy: no drawing was measured"},
+		"no text read":           {jobs, map[int]jobResult{0: {ID: 0, Drawings: 4}, 1: ok[1], 2: ok[2]}, "quiet / evergreen / identity/sign-in: no text was read"},
+		"a fit job drew nothing": {jobs, map[int]jobResult{0: ok[0], 1: {ID: 1}, 2: ok[2]}, "quiet / evergreen / identity/sign-in (fit): drew nothing"},
 	} {
 		got := strings.Join(emptiness(tc.jobs, tc.results), "; ")
 		if !strings.Contains(got, tc.want) {
@@ -198,5 +207,137 @@ func TestPickTakesTheNamedOnesAndRefusesAnUnknownName(t *testing.T) {
 	_, err := pick("tidy,nope", all, id, "look")
 	if err == nil || !strings.Contains(err.Error(), `"nope"`) || !strings.Contains(err.Error(), "quiet, tidy, paper") {
 		t.Errorf("pick of an unknown look: %v; want an error naming it and the known looks", err)
+	}
+}
+
+func TestTheWatchdogFailsARunThatStopsMovingAndNeverAHungOne(t *testing.T) {
+	jobs := []job{
+		{ID: 0, Kind: "contrast", Look: "quiet", Kit: "evergreen", Screen: "os/home"},
+		{ID: 1, Kind: "fit", Look: "quiet", Kit: "evergreen", Screen: "os/home"},
+		{ID: 2, Kind: "contrast", Look: "tidy", Kit: "evergreen", Screen: "os/screens"},
+	}
+	const idle = 200 * time.Millisecond
+
+	// A slow run that keeps moving passes, though it takes longer than idle in all.
+	w := newWatchdog(jobs, idle)
+	go func() {
+		for _, j := range jobs {
+			time.Sleep(idle / 2)
+			w.handedOut(j.ID)
+			time.Sleep(idle / 2)
+			w.results <- jobResult{ID: j.ID, Drawings: 1, Texts: 1}
+		}
+	}()
+	got, err := w.wait(t.Context(), make(chan string))
+	if err != nil || len(got) != len(jobs) {
+		t.Fatalf("a run that kept moving: %d results, %v", len(got), err)
+	}
+
+	// A run that stops moving fails, naming the jobs handed out and not reported.
+	w = newWatchdog(jobs, idle)
+	w.handedOut(0)
+	w.handedOut(2)
+	w.results <- jobResult{ID: 0, Drawings: 1, Texts: 1}
+	started := time.Now()
+	_, err = w.wait(t.Context(), make(chan string))
+	if err == nil {
+		t.Fatal("a run that stopped moving passed")
+	}
+	if took := time.Since(started); took < idle || took > 20*idle {
+		t.Errorf("failed after %v, want about %v", took, idle)
+	}
+	for _, want := range []string{"1 of 3 jobs reported", "no job handed out or reported for 200ms", "tidy / evergreen / os/screens (contrast)"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("%q does not say %q", err, want)
+		}
+	}
+	if strings.Contains(err.Error(), "quiet / evergreen / os/home (contrast)") {
+		t.Errorf("%q names a job that reported", err)
+	}
+
+	// A browser that exits fails at once; so does the end of the test's time.
+	w = newWatchdog(jobs, time.Hour)
+	exited := make(chan string, 1)
+	exited <- "signal: killed"
+	if _, err := w.wait(t.Context(), exited); err == nil || !strings.Contains(err.Error(), "signal: killed") {
+		t.Errorf("a browser that exited: %v", err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := newWatchdog(jobs, time.Hour).wait(ctx, make(chan string)); err == nil {
+		t.Error("a run whose time ran out passed")
+	}
+}
+
+func TestTheLooksRunHasTimeForSixteenLooksAndTenKits(t *testing.T) {
+	data, err := os.ReadFile("../../../../../Makefile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`(?m)^test-looks:\n\t.*-timeout (\d+)m `).FindSubmatch(data)
+	if m == nil {
+		t.Fatal("the Makefile's test-looks passes no -timeout in minutes")
+	}
+	// The line's nine looks and ten kits took 3 min 25 s when quiet, and a
+	// loaded machine was five times slower: sixteen looks need at least
+	// 16/9 * 3.5 * 5, about 31 minutes, and room on top.
+	if minutes, _ := strconv.Atoi(string(m[1])); minutes < 60 {
+		t.Errorf("test-looks has %d minutes, want at least 60", minutes)
+	}
+}
+
+func TestEveryScreenIsFocusedInItsFirstStarter(t *testing.T) {
+	first := measuredKits()[0]
+	p := plan{looks: look.Looks()[:1], kits: []measuredKit{first}, fitKit: first, starters: 1, densities: []string{"normal"}}
+	contrast := 0
+	for _, j := range p.jobs(t) {
+		switch j.Kind {
+		case "contrast":
+			contrast++
+			if !j.Focus {
+				t.Errorf("%s: its focus is not measured", j.Screen)
+			}
+		case "fit":
+			if j.Focus {
+				t.Errorf("%s: focus measured in a fit job", j.Screen)
+			}
+		}
+	}
+	if contrast < 2 {
+		t.Fatalf("%d contrast jobs, want one for each screen", contrast)
+	}
+}
+
+func TestTheNotesNotMeasuredAreTalliedByKind(t *testing.T) {
+	notes := []string{
+		"os/home: filter blur(2px) at div.a",
+		"os/home: filter brightness(2) at div.b",
+		"os/home: mix-blend-mode multiply at div.c",
+		"os/screens: text in front of a picture at div.d",
+		"os/screens: a control in front of a picture at div.e",
+		"os/screens: a blurred inset box-shadow at div.f",
+		"os/screens: a background on ::before of div.g, whose box is not placed",
+		"os/screens: backdrop-filter saturate(2) at div.h",
+	}
+	want := "not measured, by kind: a backdrop filter 1, a blend mode 1, a blurred inset shadow 1, a filter 2, a picture 2, an unplaced pseudo-element 1"
+	if got := notesTally(notes); got != want {
+		t.Errorf("notesTally:\n%s\nwant:\n%s", got, want)
+	}
+	if got := notesTally(nil); got != "not measured: nothing" {
+		t.Errorf("notesTally of none: %q", got)
+	}
+}
+
+func TestTidysQuietActionCarriesNoDeadRules(t *testing.T) {
+	data, err := os.ReadFile("../../src/draw/plain/skins/tidy.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The underline shows at rest in the action's own ink, so a transition of
+	// its colour and a hover that sets it to currentColor change nothing.
+	for _, dead := range []string{"transition-property: text-decoration-color", `.mi-action[data-weight="quiet"]:hover { text-decoration-color: currentColor; }`} {
+		if strings.Contains(string(data), dead) {
+			t.Errorf("tidy.css still carries %q", dead)
+		}
 	}
 }

@@ -82,10 +82,7 @@
   .mi-action[data-weight="quiet"] {
     color: var(--mi-c-accentText);
     text-decoration-thickness: 1px;
-    transition-property: text-decoration-color;
   }
-
-  .mi-action[data-weight="quiet"]:hover { text-decoration-color: currentColor; }
 
   /* Facts: each label small and quiet above its value. */
   .mi-facts { gap: var(--mi-space-4); }

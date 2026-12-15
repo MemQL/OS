@@ -43,13 +43,18 @@ let measuring = 0;
 
 /**
  * Runs fn with every element of the host hit-testable: an inert preview and
- * an element with pointer-events: none are skipped by the browser's hit
- * test, though they are painted.
+ * an element or a pseudo-element with pointer-events: none are skipped by the
+ * browser's hit test, though they are painted. Transitions and animations are
+ * off meanwhile, so what is read is where they end.
  */
 export function hitTestable<T>(host: HTMLElement, fn: () => T): T {
   if (!hitRule) {
     hitRule = new CSSStyleSheet();
-    hitRule.replaceSync("[data-measuring], [data-measuring] * { pointer-events: auto !important; }");
+    // Everything, pseudo-elements too, is hit-testable while measuring, and
+    // nothing moves: a transition or an animation is read at its end.
+    hitRule.replaceSync(`[data-measuring], [data-measuring] *, [data-measuring] *::before, [data-measuring] *::after {
+      pointer-events: auto !important; transition: none !important; animation: none !important;
+    }`);
     document.adoptedStyleSheets = [...document.adoptedStyleSheets, hitRule];
   }
   const inert = [host, ...host.querySelectorAll<HTMLElement>("[inert]")].filter((e) => e.inert);
@@ -162,26 +167,32 @@ export class Painter {
    * each image layer, a gradient as the choice of its stops (and of nothing
    * where it does not repeat). A picture throws Picture.
    */
-  private backgroundOps(s: CSSStyleDeclaration, at: Element, what: string): Op[] {
+  private backgroundOps(s: CSSStyleDeclaration, at: Element, what: string, here?: Point): { ops: Op[]; byPoint: boolean } {
     const out: Op[] = [];
-    if (/\btext\b/.test(s.backgroundClip)) return out;
+    let byPoint = false;
+    if (/\btext\b/.test(s.backgroundClip)) return { ops: out, byPoint };
     const c = this.colour(s.backgroundColor, `${what}background-color`, at);
     if (c[3] > 0) out.push({ paint: [c] });
     const image = s.backgroundImage;
-    if (!image || image === "none") return out;
+    if (!image || image === "none") return { ops: out, byPoint };
     const layers = splitTop(image);
     const repeats = splitTop(s.backgroundRepeat || "repeat");
     for (let i = layers.length - 1; i >= 0; i--) {
       const layer = layers[i]!;
       if (layer === "none") continue;
+      const tile = here ? layerRect(at, s, i) : null;
+      if (tile) {
+        byPoint = true;
+        if (here!.x < tile.left - 1 || here!.x > tile.right + 1 || here!.y < tile.top - 1 || here!.y > tile.bottom + 1) continue;
+      }
       if (!/gradient\(/.test(layer) || /\b(url|image-set|image|element|cross-fade|paint)\(/.test(layer)) throw new Picture(at);
       const stops: RGBA[] = [];
       for (const f of coloursIn(layer)) stops.push(f.colour ?? this.colour(f.text, `${what}background-image colour`, at));
       if (!stops.length) throw new CannotMeasure(`cannot measure: a gradient with no colour I can read, "${layer}"`, at);
-      if (/no-repeat/.test(repeats[i % repeats.length] ?? "")) stops.push(CLEAR);
+      if (!tile && /no-repeat/.test(repeats[i % repeats.length] ?? "")) stops.push(CLEAR);
       out.push({ paint: distinct(stops) });
     }
-    return out;
+    return { ops: out, byPoint };
   }
 
   /**
@@ -199,8 +210,9 @@ export class Painter {
     if (s.mixBlendMode && s.mixBlendMode !== "normal") this.note(`blend ${name}`, `mix-blend-mode ${s.mixBlendMode} at ${name}`);
     const backdrop = s.getPropertyValue("backdrop-filter");
     if (backdrop && backdrop !== "none" && !/^blur\([^)]*\)$/.test(backdrop)) this.note(`backdrop ${name}`, `backdrop-filter ${backdrop} at ${name}`);
-    const out = this.backgroundOps(s, e, "");
-    let byPoint = false;
+    const own = this.backgroundOps(s, e, "", p);
+    const out = own.ops;
+    let byPoint = own.byPoint;
     const r = e.getBoundingClientRect();
     const box = {
       left: r.left + scrollX + parseFloat(s.borderLeftWidth),
@@ -226,9 +238,10 @@ export class Painter {
     for (const which of ["::before", "::after"]) {
       const ps = this.style(e, which);
       if (ps.content === "none" || ps.content === "normal" || ps.display === "none") continue;
-      const bg = this.backgroundOps(ps, e, `${which} `);
+      const bg = this.backgroundOps(ps, e, `${which} `).ops;
       if (!bg.length) continue;
-      const positioned = (ps.position === "absolute" || ps.position === "fixed") && s.position !== "static";
+      const fixed = ps.position === "fixed";
+      const positioned = fixed || (ps.position === "absolute" && s.position !== "static");
       const left = parseFloat(ps.left);
       const top = parseFloat(ps.top);
       const width = parseFloat(ps.width);
@@ -237,9 +250,13 @@ export class Painter {
         this.note(`${which} ${name}`, `a background on ${which} of ${name}, whose box is not placed`);
         continue;
       }
+      if (ps.transform && ps.transform !== "none") {
+        throw new CannotMeasure(`cannot measure: ${which} of ${name} has a background and a transform (${ps.transform}), so where it paints is not known`, e);
+      }
       byPoint = true;
-      const x0 = box.left + left;
-      const y0 = box.top + top;
+      // A fixed pseudo-element is placed in the viewport; an absolute one in its element's padding box.
+      const x0 = fixed ? scrollX + left : box.left + left;
+      const y0 = fixed ? scrollY + top : box.top + top;
       if (p.x >= x0 && p.x <= x0 + width && p.y >= y0 && p.y <= y0 + height) out.push(...bg);
     }
     if (!byPoint) this.fixedLayers.set(e, out);
@@ -313,6 +330,85 @@ export class Builder {
   get length(): number {
     return this.ops.length;
   }
+}
+
+/** A position on one axis, as a share of the room left and a length: right 4px is 100% and -4px. */
+interface Place {
+  share: number;
+  length: number;
+}
+
+/**
+ * One axis of a computed background-position: a length, a percentage, a
+ * keyword, a keyword and an offset, or calc() of one percentage and one
+ * length. null for anything else.
+ */
+function placeOf(text: string, far: string, near: string): Place | null {
+  const t = text.trim().split(/\s+(?![^(]*\))/);
+  const one = (v: string): Place | null => {
+    if (v === near) return { share: 0, length: 0 };
+    if (v === "center") return { share: 0.5, length: 0 };
+    if (v === far) return { share: 1, length: 0 };
+    let m = /^(-?[\d.]+)px$/.exec(v);
+    if (m) return { share: 0, length: parseFloat(m[1]!) };
+    m = /^(-?[\d.]+)%$/.exec(v);
+    if (m) return { share: parseFloat(m[1]!) / 100, length: 0 };
+    m = /^calc\((-?[\d.]+)%\s*([+-])\s*(-?[\d.]+)px\)$/.exec(v);
+    if (m) return { share: parseFloat(m[1]!) / 100, length: (m[2] === "-" ? -1 : 1) * parseFloat(m[3]!) };
+    m = /^calc\((-?[\d.]+)px\s*([+-])\s*(-?[\d.]+)%\)$/.exec(v);
+    if (m) return { share: (m[2] === "-" ? -1 : 1) * parseFloat(m[3]!) / 100, length: parseFloat(m[1]!) };
+    return null;
+  };
+  if (t.length === 1) return one(t[0]!);
+  if (t.length === 2 && (t[0] === far || t[0] === near)) {
+    const off = one(t[1]!);
+    if (!off || off.share !== 0) return null;
+    return t[0] === far ? { share: 1, length: -off.length } : { share: 0, length: off.length };
+  }
+  return null;
+}
+
+/**
+ * Where the i-th background layer of the element paints, in page
+ * coordinates, when that can be worked out: the layer does not repeat on
+ * either axis, its size is two lengths, and its position can be evaluated.
+ * null otherwise: the layer is then taken to cover its whole element.
+ */
+function layerRect(e: Element, s: CSSStyleDeclaration, i: number): { left: number; top: number; right: number; bottom: number } | null {
+  const pick = (list: string) => {
+    const parts = splitTop(list);
+    return parts.length ? parts[i % parts.length]! : "";
+  };
+  if (!pick(s.backgroundRepeat).split(/\s+/).every((x) => x === "no-repeat")) return null;
+  const size = /^(-?[\d.]+)px\s+(-?[\d.]+)px$/.exec(pick(s.backgroundSize));
+  if (!size) return null;
+  const w = parseFloat(size[1]!);
+  const h = parseFloat(size[2]!);
+  const x = placeOf(pick(s.backgroundPositionX), "right", "left");
+  const y = placeOf(pick(s.backgroundPositionY), "bottom", "top");
+  if (!x || !y) return null;
+  const r = e.getBoundingClientRect();
+  const px = (v: string) => parseFloat(v) || 0;
+  const origin = pick(s.backgroundOrigin) || "padding-box";
+  let left = r.left + scrollX;
+  let top = r.top + scrollY;
+  let right = r.right + scrollX;
+  let bottom = r.bottom + scrollY;
+  if (origin !== "border-box") {
+    left += px(s.borderLeftWidth);
+    top += px(s.borderTopWidth);
+    right -= px(s.borderRightWidth);
+    bottom -= px(s.borderBottomWidth);
+  }
+  if (origin === "content-box") {
+    left += px(s.paddingLeft);
+    top += px(s.paddingTop);
+    right -= px(s.paddingRight);
+    bottom -= px(s.paddingBottom);
+  }
+  const x0 = left + x.share * (right - left - w) + x.length;
+  const y0 = top + y.share * (bottom - top - h) + y.length;
+  return { left: x0, top: y0, right: x0 + w, bottom: y0 + h };
 }
 
 /** The colours, without one that is another to a 255th in each channel. */

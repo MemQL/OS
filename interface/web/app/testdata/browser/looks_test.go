@@ -207,8 +207,11 @@ type job struct {
 // found is a finding as the page reports it: where in the run, and what;
 // for glare, its cause apart from its numbers.
 type found struct {
-	Where string     `json:"where"`
-	What  string     `json:"what"`
+	Where string `json:"where"`
+	What  string `json:"what"`
+	// Kind is the rule: contrast, edge, mark, brand, focus, glare, cannot,
+	// sideways, clipped, spill, target or small.
+	Kind  string     `json:"kind"`
 	Glare glareCause `json:"glare"`
 }
 
@@ -280,9 +283,9 @@ func (p plan) jobs(t *testing.T) []job {
 	for _, l := range p.looks {
 		for _, k := range p.kits {
 			shown := previews(l, k)
-			for i, s := range screens {
+			for _, s := range screens {
 				j := job{Kind: "contrast", Look: l.ID, Kit: k.ID, Screen: s.name, Modes: []string{"light", "dark"}, Widths: widths,
-					Previews: shown, Sample: s.sample, Focus: i == 0}
+					Previews: shown, Sample: s.sample, Focus: true}
 				for _, a := range arrangements(s) {
 					j.Views = append(j.Views, assemble(s.contents, a, l, "normal", k))
 				}
@@ -321,7 +324,7 @@ func TestLooks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	measure(t, plan{looks: looks, kits: chosen, fitKit: all[0], densities: view.Densities}, 15*time.Minute)
+	measure(t, plan{looks: looks, kits: chosen, fitKit: all[0], densities: view.Densities})
 }
 
 // TestLooksQuick is the quick part of the measurement that make test-web
@@ -330,7 +333,90 @@ func TestLooks(t *testing.T) {
 // the normal room.
 func TestLooksQuick(t *testing.T) {
 	first := measuredKits()[0]
-	measure(t, plan{looks: look.Looks(), kits: []measuredKit{first}, fitKit: first, starters: 1, densities: []string{"normal"}}, 3*time.Minute)
+	measure(t, plan{looks: look.Looks(), kits: []measuredKit{first}, fitKit: first, starters: 1, densities: []string{"normal"}})
+}
+
+// idleLimit is how long a run may go with no job handed out and none
+// reported before it fails. A loaded machine is slow, not stopped: the run
+// has no deadline of its own, only go test's -timeout as the outer bound.
+const idleLimit = 5 * time.Minute
+
+// watchdog waits for every job of a run to be reported, and fails the run
+// when nothing moves for its idle time: no job handed out to a page and none
+// reported. Only every job reported is a pass.
+type watchdog struct {
+	jobs    []job
+	idle    time.Duration
+	results chan jobResult
+	moved   chan struct{}
+
+	mu     sync.Mutex
+	handed map[int]bool
+}
+
+func newWatchdog(jobs []job, idle time.Duration) *watchdog {
+	return &watchdog{jobs: jobs, idle: idle, results: make(chan jobResult, len(jobs)), moved: make(chan struct{}, 1), handed: map[int]bool{}}
+}
+
+// handedOut records that a page took the job.
+func (w *watchdog) handedOut(id int) {
+	w.mu.Lock()
+	w.handed[id] = true
+	w.mu.Unlock()
+	select {
+	case w.moved <- struct{}{}:
+	default:
+	}
+}
+
+// wait returns every job's result, or an error: when nothing moves for the
+// idle time, naming the jobs handed out and not reported; when a browser
+// exits; when the context ends.
+func (w *watchdog) wait(ctx context.Context, exited <-chan string) (map[int]jobResult, error) {
+	byID := map[int]jobResult{}
+	timer := time.NewTimer(w.idle)
+	defer timer.Stop()
+	moved := func() {
+		if !timer.Stop() {
+			select {
+			case <-timer.C:
+			default:
+			}
+		}
+		timer.Reset(w.idle)
+	}
+	for len(byID) < len(w.jobs) {
+		select {
+		case r := <-w.results:
+			byID[r.ID] = r
+			moved()
+		case <-w.moved:
+			moved()
+		case why := <-exited:
+			return byID, fmt.Errorf("a browser exited with %d of %d jobs reported: %s", len(byID), len(w.jobs), why)
+		case <-ctx.Done():
+			return byID, fmt.Errorf("%d of %d jobs reported when the run ended: %v; %s", len(byID), len(w.jobs), ctx.Err(), w.waiting(byID))
+		case <-timer.C:
+			return byID, fmt.Errorf("%d of %d jobs reported, and no job handed out or reported for %v; %s", len(byID), len(w.jobs), w.idle, w.waiting(byID))
+		}
+	}
+	return byID, nil
+}
+
+// waiting names the jobs handed out and not reported.
+func (w *watchdog) waiting(byID map[int]jobResult) string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	var names []string
+	for _, j := range w.jobs {
+		if _, ok := byID[j.ID]; w.handed[j.ID] && !ok {
+			names = append(names, fmt.Sprintf("%s / %s / %s (%s)", j.Look, j.Kit, j.Screen, j.Kind))
+		}
+	}
+	if len(names) == 0 {
+		return "none was handed out and not reported"
+	}
+	return "handed out and not reported: " + strings.Join(names, ", ")
 }
 
 // maxShown is the most problems printed for a look; a count says how many
@@ -340,10 +426,10 @@ const maxShown = 40
 // measure runs the plan's jobs in headless Chromium, several pages at once,
 // and reports each look as a subtest: its findings, sorted, each on its own
 // line, and anything it could not measure.
-func measure(t *testing.T, p plan, limit time.Duration) {
+func measure(t *testing.T, p plan) {
 	ctx, stop := signal.NotifyContext(t.Context(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	ctx, cancel := context.WithTimeout(ctx, limit)
+	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	started := time.Now()
 
@@ -356,7 +442,7 @@ func measure(t *testing.T, p plan, limit time.Duration) {
 
 	var mu sync.Mutex
 	next := 0
-	results := make(chan jobResult, len(jobs))
+	dog := newWatchdog(jobs, idleLimit)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Security-Policy", build.Policy())
@@ -382,6 +468,7 @@ func measure(t *testing.T, p plan, limit time.Duration) {
 		j := jobs[next]
 		next++
 		mu.Unlock()
+		dog.handedOut(j.ID)
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(j)
 	})
@@ -391,7 +478,7 @@ func measure(t *testing.T, p plan, limit time.Duration) {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		results <- got
+		dog.results <- got
 		w.WriteHeader(http.StatusNoContent)
 	})
 	server := httptest.NewServer(mux)
@@ -422,16 +509,9 @@ func measure(t *testing.T, p plan, limit time.Duration) {
 		t.Cleanup(func() { cancel(); <-done })
 	}
 
-	byID := map[int]jobResult{}
-	for len(byID) < len(jobs) {
-		select {
-		case r := <-results:
-			byID[r.ID] = r
-		case why := <-exited:
-			t.Fatalf("a browser exited with %d of %d jobs reported: %s", len(byID), len(jobs), why)
-		case <-ctx.Done():
-			t.Fatalf("%d of %d jobs reported in %v: %v", len(byID), len(jobs), limit, ctx.Err())
-		}
+	byID, err := dog.wait(ctx, exited)
+	if err != nil {
+		t.Fatal(err)
 	}
 	cancel()
 
@@ -480,6 +560,7 @@ func measure(t *testing.T, p plan, limit time.Duration) {
 			if len(rep.findings) > 0 {
 				t.Error(findingsText(slices.Collect(maps.Keys(rep.findings)), rep.drawings))
 			}
+			t.Log(notesTally(slices.Sorted(maps.Keys(rep.notMeasured))))
 		})
 	}
 }
@@ -500,6 +581,9 @@ func emptiness(jobs []job, results map[int]jobResult) []string {
 		r := results[j.ID]
 		total += r.Drawings
 		byLook[j.Look] += r.Drawings
+		if r.Drawings == 0 && r.Error == "" {
+			out = append(out, fmt.Sprintf("%s / %s / %s (%s): drew nothing", j.Look, j.Kit, j.Screen, j.Kind))
+		}
 		if j.Kind == "contrast" && r.Drawings > 0 && r.Texts == 0 && r.Error == "" {
 			out = append(out, fmt.Sprintf("%s / %s / %s: no text was read in %d drawings", j.Look, j.Kit, j.Screen, r.Drawings))
 		}
@@ -518,6 +602,41 @@ func emptiness(jobs []job, results map[int]jobResult) []string {
 // shownPlaces is how many places a problem is printed at.
 const shownPlaces = 3
 
+// noteKinds name the kinds of note "not measured", each by words its notes
+// hold.
+var noteKinds = []struct{ words, kind string }{
+	{"picture", "a picture"},
+	{"backdrop-filter", "a backdrop filter"},
+	{"filter ", "a filter"},
+	{"mix-blend-mode", "a blend mode"},
+	{"blurred inset box-shadow", "a blurred inset shadow"},
+	{"whose box is not placed", "an unplaced pseudo-element"},
+}
+
+// notesTally is the line that ends a look's output: its notes "not
+// measured", counted by kind.
+func notesTally(notes []string) string {
+	if len(notes) == 0 {
+		return "not measured: nothing"
+	}
+	count := map[string]int{}
+	for _, n := range notes {
+		kind := "other"
+		for _, k := range noteKinds {
+			if strings.Contains(n, k.words) {
+				kind = k.kind
+				break
+			}
+		}
+		count[kind]++
+	}
+	var parts []string
+	for _, k := range slices.Sorted(maps.Keys(count)) {
+		parts = append(parts, fmt.Sprintf("%s %d", k, count[k]))
+	}
+	return "not measured, by kind: " + strings.Join(parts, ", ")
+}
+
 // findingsText is a look's findings, for a person. The same cause is
 // usually found in many drawings (every arrangement, every step), so each
 // cause is printed once, as "where: what" at the first place it is found,
@@ -532,6 +651,7 @@ func findingsText(all []found, drawings int) string {
 		return cmp.Or(strings.Compare(a.Where, b.Where), strings.Compare(a.What, b.What))
 	})
 	type cause struct {
+		kind   string
 		places []string
 		what   string
 		worst  glareCause
@@ -542,12 +662,12 @@ func findingsText(all []found, drawings int) string {
 	for _, f := range all {
 		key := f.What
 		if f.Glare.At != "" {
-			parts := strings.SplitN(f.Where, " / ", 5)
-			key = "glare\n" + strings.Join(parts[:min(4, len(parts))], " / ") + "\n" + f.Glare.At
+			look, _, _ := strings.Cut(f.Where, " / ")
+			key = "glare\n" + look + "\n" + f.Glare.At
 		}
 		c := byKey[key]
 		if c == nil {
-			c = &cause{what: f.What}
+			c = &cause{what: f.What, kind: cmp.Or(f.Kind, "other")}
 			byKey[key] = c
 			keys = append(keys, key)
 		}
@@ -562,8 +682,16 @@ func findingsText(all []found, drawings int) string {
 		}
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "%d findings in %d drawings, %d causes. Each cause once, where it is first found, up to two more places, and how many more drawings have it:\n",
-		len(all), drawings, len(keys))
+	kinds := map[string]int{}
+	for _, c := range byKey {
+		kinds[c.kind]++
+	}
+	var tally []string
+	for _, k := range slices.Sorted(maps.Keys(kinds)) {
+		tally = append(tally, fmt.Sprintf("%s %d", k, kinds[k]))
+	}
+	fmt.Fprintf(&b, "%d findings in %d drawings, %d causes: %s. Each cause once, where it is first found, up to two more places, and how many more drawings have it:\n",
+		len(all), drawings, len(keys), strings.Join(tally, ", "))
 	for _, key := range keys[:min(maxShown, len(keys))] {
 		c := byKey[key]
 		fmt.Fprintf(&b, "  %s: %s\n", c.places[0], c.what)

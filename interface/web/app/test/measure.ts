@@ -29,7 +29,7 @@ export interface TextReading {
 
 /** A problem found in a drawing. */
 export interface Finding {
-  kind: "contrast" | "edge" | "mark" | "focus" | "glare" | "cannot" | "sideways" | "clipped" | "spill" | "target" | "small";
+  kind: "contrast" | "edge" | "mark" | "brand" | "focus" | "glare" | "cannot" | "sideways" | "clipped" | "spill" | "target" | "small";
   /** What is wrong and where, in words a person can act on. */
   message: string;
   /**
@@ -375,21 +375,59 @@ function standing(p: Painter, el: HTMLElement): Standing | null {
 function shapeFindings(host: HTMLElement, p: Painter): Finding[] {
   const out: Finding[] = [];
   for (const el of controls(host)) {
-    const st = standing(p, el);
-    if (!st || st.fill >= EDGE || st.bottom >= EDGE || st.four >= EDGE) continue;
-    const at = describe(el, host);
-    const how = `bottom edge ${st.bottom ? shown(st.bottom) : "none"}, weakest side ${st.four ? shown(st.four) : "none"}, fill ${shown(st.fill)} (${hex(st.fillColour)} on ${hex(st.bg)})`;
-    if (quiet(el)) {
-      const s = p.style(el);
-      const line = s.textDecorationLine.includes("underline");
-      const colour = p.colour(s.textDecorationColor, "text-decoration-color", el);
-      if (line && colour[3] > 0) continue;
-      out.push({ kind: "mark", message: `quiet action ${controlName(el)} has no mark but colour: ${line ? "its underline is transparent" : "no underline"}, ${how}; needs an underline, a bottom edge or a box at ${at}` });
-    } else {
-      out.push({ kind: "edge", message: `${controlName(el)} is not found by its shape: ${how}; needs a bottom edge, all four sides or a fill of ${EDGE} at ${at}` });
+    // Each control on its own: a picture or a colour not read behind one leaves the others judged.
+    try {
+      const finding = shapeFinding(host, p, el);
+      if (finding) out.push(finding);
+    } catch (e) {
+      if (e instanceof Picture) p.note(`picture ${describe(e.at, host)}`, `a control in front of a picture at ${describe(e.at, host)}`);
+      else if (e instanceof CannotMeasure) out.push({ kind: "cannot", message: `${e.message} at ${describe(e.at, host)}` });
+      else throw e;
     }
   }
   return out;
+}
+
+/** The finding of one control, if it is not found by its shape. */
+function shapeFinding(host: HTMLElement, p: Painter, el: HTMLElement): Finding | null {
+  const st = standing(p, el);
+  if (!st || st.fill >= EDGE || st.bottom >= EDGE || st.four >= EDGE) return null;
+  const at = describe(el, host);
+  const how = `bottom edge ${st.bottom ? shown(st.bottom) : "none"}, weakest side ${st.four ? shown(st.four) : "none"}, fill ${shown(st.fill)} (${hex(st.fillColour)} on ${hex(st.bg)})`;
+  if (!quiet(el)) {
+    return { kind: "edge", message: `${controlName(el)} is not found by its shape: ${how}; needs a bottom edge, all four sides or a fill of ${EDGE} at ${at}` };
+  }
+  const why = underlineFault(p, el);
+  if (!why) return null;
+  return { kind: "mark", message: `quiet action ${controlName(el)} has no mark but colour: ${why}, ${how}; needs an underline, a bottom edge or a box at ${at}` };
+}
+
+/**
+ * Why a quiet action's underline is not seen, or null when it is: it has an
+ * underline, its colour holds 3 against what is behind the action, and it is
+ * close to its words (an offset from 0 to half an em, or auto).
+ */
+function underlineFault(p: Painter, el: HTMLElement): string | null {
+  const s = p.style(el);
+  if (!s.textDecorationLine.includes("underline")) return "no underline";
+  const colour = p.colour(s.textDecorationColor, "text-decoration-color", el);
+  if (colour[3] === 0) return "its underline is transparent";
+  const at = pagePoint(el.getBoundingClientRect(), 0.5, 0.5);
+  const b = behind(p, el, at);
+  if (b) {
+    const split = b.length;
+    b.enter(el).ops.push(...p.layers(el, at));
+    const w = weakest(b.colour(colour).ops, split, el);
+    if (w.ratio < EDGE) return `its underline is too faint, ${shown(w.ratio)} (${hex(w.over)} on ${hex(w.under)}), needs ${EDGE}`;
+  }
+  const offset = s.textUnderlineOffset;
+  if (offset && offset !== "auto") {
+    const px = parseFloat(offset);
+    const em = parseFloat(s.fontSize);
+    if (!Number.isFinite(px)) throw new CannotMeasure(`cannot measure: the text-underline-offset "${offset}"`, el);
+    if (px < 0 || px > em / 2 + 0.01) return `its underline is ${px < 0 ? "pushed into its words" : "pushed away from its words"} (an offset of ${offset}, needs 0 to half an em)`;
+  }
+  return null;
 }
 
 /**
@@ -403,15 +441,7 @@ export function contrastFindings(host: HTMLElement): { findings: Finding[]; notM
     .filter((r) => r.ratio < r.need)
     .map((r) => ({ kind: "contrast", message: `"${r.text}" ${shown(r.ratio)}, needs ${r.need} (${r.fg} on ${r.bg}) at ${r.at}` }));
   findings.push(...cannot);
-  hitTestable(host, () => {
-    try {
-      findings.push(...shapeFindings(host, painter));
-    } catch (e) {
-      if (e instanceof Picture) painter.note(`picture ${describe(e.at, host)}`, `a control in front of a picture at ${describe(e.at, host)}`);
-      else if (e instanceof CannotMeasure) findings.push({ kind: "cannot", message: `${e.message} at ${describe(e.at, host)}` });
-      else throw e;
-    }
-  });
+  hitTestable(host, () => findings.push(...shapeFindings(host, painter)));
   return { findings, notMeasured: [...new Set([...notMeasured, ...painter.notMeasured.values()])], texts: readings.length };
 }
 
@@ -422,6 +452,11 @@ export function contrastFindings(host: HTMLElement): { findings: Finding[]; notM
  * control with no ring is a finding.
  */
 export function focusFindings(host: HTMLElement): Finding[] {
+  return hitTestable(host, () => focusUnderMeasuring(host));
+}
+
+/** focusFindings, with transitions off so a ring that fades in is read where it ends. */
+function focusUnderMeasuring(host: HTMLElement): Finding[] {
   const out: Finding[] = [];
   const was = document.activeElement;
   for (const el of controls(host)) {
@@ -490,35 +525,131 @@ export function glareFindings(host: HTMLElement): Finding[] {
     const hr = host.getBoundingClientRect();
     const area = hr.width * hr.height;
     if (area <= 0) return out;
-    for (const el of [host, ...host.querySelectorAll("*")]) {
-      if (el.matches(NOT_GLARE)) continue;
-      const s = p.style(el);
-      const colour = p.colour(s.backgroundColor, "background-color", el);
-      if (colour[3] === 0 && (s.backgroundImage === "none" || !s.backgroundImage)) continue;
-      const r = el.getBoundingClientRect();
+    const control = controlHeight(host);
+    /** Judges a piece of paint in the box, viewport coordinates, and named so. */
+    const judge = (el: Element, r: { left: number; top: number; right: number; bottom: number }, at: string) => {
       const w = Math.min(r.right, hr.right) - Math.max(r.left, hr.left);
       const h = Math.min(r.bottom, hr.bottom) - Math.max(r.top, hr.top);
-      if (w <= 0 || h <= 0 || (w * h) / area < GLARE_AREA - 1e-9 || !seen(el)) continue;
+      if (w <= 0 || h <= 0 || (w * h) / area < GLARE_AREA - 1e-9) return;
       const box = new DOMRect(Math.max(r.left, hr.left), Math.max(r.top, hr.top), w, h);
+      const b = under(p, el, pagePoint(box, 0.5, 0.5));
+      if (!b) return;
+      let brightest: RGBA | null = null;
+      for (const way of ways(b.ops, b.length, el)) {
+        if (!brightest || luminance(way.over) > luminance(brightest)) brightest = way.over;
+      }
+      if (brightest && luminance(brightest) > GLARE_LUMINANCE) {
+        const share = (w * h) / area;
+        out.push({
+          kind: "glare",
+          message: `glare: ${Math.round(share * 100)}% of the screen is ${hex(brightest)} (luminance ${luminance(brightest).toFixed(3)}) in dark; needs ${GLARE_LUMINANCE.toFixed(2)} or less at ${at}`,
+          glare: { at, share, colour: hex(brightest), luminance: luminance(brightest) },
+        });
+      }
+    };
+    for (const el of [host, ...host.querySelectorAll("*")]) {
       try {
-        const b = under(p, el, pagePoint(box, 0.5, 0.5));
-        if (!b) continue;
-        let brightest: RGBA | null = null;
-        for (const way of ways(b.ops, b.length, el)) {
-          if (!brightest || luminance(way.over) > luminance(brightest)) brightest = way.over;
-        }
-        if (brightest && luminance(brightest) > GLARE_LUMINANCE) {
-          const at = describe(el, host);
-          const share = (w * h) / area;
-          out.push({
-            kind: "glare",
-            message: `glare: ${Math.round(share * 100)}% of the screen is ${hex(brightest)} (luminance ${luminance(brightest).toFixed(3)}) in dark; needs ${GLARE_LUMINANCE.toFixed(2)} or less at ${at}`,
-            glare: { at, share, colour: hex(brightest), luminance: luminance(brightest) },
-          });
+        if (!seen(el)) continue;
+        const r = el.getBoundingClientRect();
+        // A control is what a person is meant to find, while it is control-sized.
+        if (el.matches(NOT_GLARE) && r.height <= 2 * control + 0.5) continue;
+        const s = p.style(el);
+        const colour = p.colour(s.backgroundColor, "background-color", el);
+        if (colour[3] > 0 || (s.backgroundImage && s.backgroundImage !== "none")) judge(el, r, describe(el, host));
+        // A placed ::before or ::after is paint of its own, with its own share.
+        for (const which of ["::before", "::after"] as const) {
+          const box = pseudoBox(p, el, which);
+          if (box) judge(el, box, `${describe(el, host)}${which}`);
         }
       } catch (e) {
         if (e instanceof CannotMeasure) out.push({ kind: "cannot", message: `${e.message} at ${describe(e.at, host)}` });
         else if (!(e instanceof Picture)) throw e;
+      }
+    }
+    return out;
+  });
+}
+
+/**
+ * The box a ::before or ::after with a background paints, in viewport
+ * coordinates, when it is placed: absolute in its positioned element, or
+ * fixed in the viewport. null when it paints no background or is not placed
+ * (such a pseudo-element is in the flow of its element, inside its box).
+ */
+function pseudoBox(p: Painter, el: Element, which: "::before" | "::after"): { left: number; top: number; right: number; bottom: number } | null {
+  const ps = p.style(el, which);
+  if (ps.content === "none" || ps.content === "normal" || ps.display === "none") return null;
+  const bg = p.colour(ps.backgroundColor, `${which} background-color`, el);
+  if (bg[3] === 0 && (!ps.backgroundImage || ps.backgroundImage === "none")) return null;
+  const s = p.style(el);
+  const fixed = ps.position === "fixed";
+  if (!fixed && !(ps.position === "absolute" && s.position !== "static")) return null;
+  if (ps.transform && ps.transform !== "none") {
+    throw new CannotMeasure(`cannot measure: ${which} has a background and a transform (${ps.transform}), so where it paints is not known`, el);
+  }
+  const [left, top, width, height] = [ps.left, ps.top, ps.width, ps.height].map(parseFloat) as [number, number, number, number];
+  if (![left, top, width, height].every(Number.isFinite)) return null;
+  const r = el.getBoundingClientRect();
+  const x0 = fixed ? left : r.left + parseFloat(s.borderLeftWidth) + left;
+  const y0 = fixed ? top : r.top + parseFloat(s.borderTopWidth) + top;
+  return { left: x0, top: y0, right: x0 + width, bottom: y0 + height };
+}
+
+/** The look's control height in the host, in pixels: --mi-control as drawn, 44 if the host has none. */
+function controlHeight(host: HTMLElement): number {
+  const into = host.querySelector(".mi") ?? host;
+  const probe = document.createElement("div");
+  probe.style.setProperty("block-size", "var(--mi-control, 44px)");
+  probe.style.setProperty("position", "absolute");
+  probe.style.setProperty("visibility", "hidden");
+  into.append(probe);
+  const h = probe.getBoundingClientRect().height;
+  probe.remove();
+  return h > 0 ? h : 44;
+}
+
+/**
+ * The mark shown in each brand that has a mark for a light surface and one
+ * for a dark surface: what is painted behind the middle of the mark shown
+ * must agree with it. With a luminance below 0.10 the mark must be the one
+ * for a dark surface, above 0.30 the one for a light surface; between, either.
+ * Both marks shown, or none, is a finding too.
+ */
+export function markFindings(host: HTMLElement): Finding[] {
+  return hitTestable(host, () => {
+    const out: Finding[] = [];
+    const p = new Painter(host, (e) => describe(e, host));
+    for (const marks of host.querySelectorAll(".mi-marks")) {
+      const all = [...marks.querySelectorAll<HTMLImageElement>(".mi-mark[data-for]")];
+      if (all.length < 2) continue;
+      const at = describe(marks, host);
+      // Shown is displayed and visible: a mark whose picture has not loaded yet has no size, and is still the one shown.
+      const shownMarks = all.filter((m) => m.checkVisibility({ visibilityProperty: true, opacityProperty: true }));
+      if (shownMarks.length !== 1) {
+        out.push({ kind: "brand", message: `brand marks: ${shownMarks.length === 0 ? "no mark" : "both marks"} shown; needs the one for the surface behind it at ${at}` });
+        continue;
+      }
+      const mark = shownMarks[0]!;
+      try {
+        const own = mark.getBoundingClientRect();
+        const point = pagePoint(own.width > 1 && own.height > 1 ? own : marks.getBoundingClientRect(), 0.5, 0.5);
+        const b = behind(p, mark, point);
+        if (!b) continue;
+        const lums = ways(b.ops, b.length, mark).map((w) => w.over);
+        const dark = lums.every((c) => luminance(c) < 0.1);
+        const light = lums.every((c) => luminance(c) > 0.3);
+        const forDark = mark.dataset.for === "dark";
+        if ((dark && !forDark) || (light && forDark)) {
+          const c = lums[0]!;
+          out.push({
+            kind: "brand",
+            message: `brand mark for a ${forDark ? "dark" : "light"} surface shown on ${hex(c)} (luminance ${luminance(c).toFixed(3)}); needs the one for a ${forDark ? "light" : "dark"} surface at ${at}`,
+          });
+        }
+      } catch (e) {
+        if (e instanceof CannotMeasure) out.push({ kind: "cannot", message: `${e.message} at ${describe(e.at, host)}` });
+        else if (e instanceof Picture) p.note(`picture ${at}`, `a brand mark in front of a picture at ${at}`);
+        else throw e;
       }
     }
     return out;
@@ -642,4 +773,5 @@ export function fitFindings(host: HTMLElement): Finding[] {
   }
   return out;
 }
+
 
