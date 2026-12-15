@@ -119,6 +119,15 @@ func (r recipe) arrangement(s screen.Shape) screen.Arrangement {
 		}
 		place(role, screen.RegionMain)
 	}
+	o := r.options
+	// A screen with a list keeps its actions above the list, where a long
+	// list does not push them out of sight, and uses the width a list needs.
+	if s.Has(screen.RoleCollection) && s.Has(screen.RoleActions) {
+		main := regions[screen.RegionMain]
+		c, a := slices.Index(main, screen.RoleCollection), slices.Index(main, screen.RoleActions)
+		main[c], main[a] = main[a], main[c]
+		o.Width = "wide"
+	}
 	if s.Has(screen.RoleNotices) {
 		main := regions[screen.RegionMain]
 		at := slices.Index(main, screen.RoleTitle)
@@ -134,7 +143,6 @@ func (r recipe) arrangement(s screen.Shape) screen.Arrangement {
 		}
 	}
 
-	o := r.options
 	o.Alternatives = "divider"
 	o.Progress = "dots"
 	return screen.Arrangement{

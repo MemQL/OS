@@ -637,5 +637,823 @@
       }
     },
     "draw": "plain"
+  },
+  "os/home": {
+    "format": 1,
+    "screen": "os/home",
+    "version": "973c362b237a40f03ef975e3c4670fa707efb56334f35b18784044c3a5ac25fc",
+    "contents": {
+      "format": 1,
+      "screen": "os/home",
+      "words": {
+        "reference": "Reference",
+        "role-admin": "Admin",
+        "role-developer": "Developer",
+        "role-owner": "Owner",
+        "role-user": "Member",
+        "role-viewer": "Viewer"
+      },
+      "steps": [
+        {
+          "id": "loading",
+          "busy": true,
+          "title": "Loading",
+          "lead": "One moment."
+        },
+        {
+          "id": "home",
+          "title": "You're signed in",
+          "facts": [
+            {
+              "id": "name",
+              "label": "Name"
+            },
+            {
+              "id": "account",
+              "label": "Account"
+            },
+            {
+              "id": "role",
+              "label": "Role"
+            }
+          ],
+          "actions": [
+            {
+              "id": "screens",
+              "label": "Screens",
+              "weight": "primary",
+              "does": "openScreens"
+            },
+            {
+              "id": "sign-out",
+              "label": "Sign out",
+              "weight": "quiet",
+              "does": "signOut"
+            }
+          ]
+        },
+        {
+          "id": "problem",
+          "title": "That didn't work",
+          "notices": [
+            {
+              "id": "unreachable",
+              "tone": "problem",
+              "text": "Can't reach the instance. Check your connection, then try again."
+            },
+            {
+              "id": "server",
+              "tone": "problem",
+              "text": "Something went wrong on our side. Try again in a moment."
+            }
+          ],
+          "actions": [
+            {
+              "id": "retry",
+              "label": "Try again",
+              "weight": "primary",
+              "does": "load"
+            },
+            {
+              "id": "sign-out",
+              "label": "Sign out",
+              "weight": "quiet",
+              "does": "signOut"
+            }
+          ]
+        }
+      ]
+    },
+    "arrangement": {
+      "format": 1,
+      "screen": "os/home",
+      "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+      "frame": "center",
+      "regions": {
+        "main": [
+          "brand",
+          "notices",
+          "title",
+          "lead",
+          "facts",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "start",
+        "surface": "plain",
+        "width": "narrow",
+        "actions": "full",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "mark-and-name",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    "look": {
+      "id": "quiet",
+      "type": {
+        "text": "ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+        "display": "ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+        "size": {
+          "body": 16,
+          "lead": 18,
+          "small": 14,
+          "title": 30
+        },
+        "weight": {
+          "regular": 400,
+          "strong": 600
+        },
+        "leading": {
+          "body": 1.5,
+          "tight": 1.15
+        },
+        "tracking": {
+          "body": 0,
+          "title": -0.02
+        }
+      },
+      "brandSizes": {
+        "mark": {
+          "large": 48,
+          "medium": 32,
+          "small": 24
+        },
+        "name": {
+          "large": 24,
+          "medium": 18,
+          "small": 16
+        }
+      },
+      "space": [
+        0,
+        4,
+        8,
+        12,
+        16,
+        24,
+        32,
+        48,
+        64,
+        96
+      ],
+      "shape": {
+        "control": 8,
+        "panel": 12,
+        "line": 1
+      },
+      "control": {
+        "height": {
+          "compact": 44,
+          "normal": 48,
+          "roomy": 56
+        },
+        "pad": 20
+      },
+      "motion": {
+        "fast": 120,
+        "base": 200,
+        "curve": "cubic-bezier(0.2, 0, 0, 1)"
+      }
+    },
+    "brand": {
+      "name": "Example"
+    },
+    "colours": {
+      "light": {
+        "background": "#FFFFFF",
+        "surface": "#F8F8F8",
+        "text": "#171717",
+        "textQuiet": "#6F6F6F",
+        "line": "#E3E3E3",
+        "lineStrong": "#8D8D8D",
+        "accent": "#404040",
+        "accentEdge": "#404040",
+        "onAccent": "#FFFFFF",
+        "focus": "#404040",
+        "problem": "#B42318",
+        "success": "#067647"
+      },
+      "dark": {
+        "background": "#171717",
+        "surface": "#1E1E1E",
+        "text": "#F5F5F5",
+        "textQuiet": "#A1A1A1",
+        "line": "#323232",
+        "lineStrong": "#7B7B7B",
+        "accent": "#D4D4D4",
+        "accentEdge": "#D4D4D4",
+        "onAccent": "#171717",
+        "focus": "#D4D4D4",
+        "problem": "#F97066",
+        "success": "#47CD89"
+      }
+    },
+    "draw": "plain"
+  },
+  "os/sandbox": {
+    "format": 1,
+    "screen": "os/sandbox",
+    "version": "c43e9be77a488e55c0d1dc3a39d508cdf029abdaa40d31743239db97626162ab",
+    "contents": {
+      "format": 1,
+      "screen": "os/sandbox",
+      "words": {
+        "reference": "Reference"
+      },
+      "steps": [
+        {
+          "id": "opening",
+          "busy": true,
+          "title": "Opening the sandbox",
+          "lead": "One moment."
+        },
+        {
+          "id": "problem",
+          "title": "The sandbox didn't open",
+          "notices": [
+            {
+              "id": "invalid",
+              "tone": "problem",
+              "text": "This link isn't valid. Open the sandbox's address again."
+            },
+            {
+              "id": "refused",
+              "tone": "problem",
+              "text": "Your account can't open this sandbox."
+            },
+            {
+              "id": "unreachable",
+              "tone": "problem",
+              "text": "Can't reach the instance. Check your connection, then try again."
+            },
+            {
+              "id": "server",
+              "tone": "problem",
+              "text": "Something went wrong on our side. Try again in a moment."
+            }
+          ],
+          "actions": [
+            {
+              "id": "home",
+              "label": "Home",
+              "weight": "primary",
+              "does": "openHome"
+            },
+            {
+              "id": "sign-out",
+              "label": "Sign out",
+              "weight": "quiet",
+              "does": "signOut"
+            }
+          ]
+        }
+      ]
+    },
+    "arrangement": {
+      "format": 1,
+      "screen": "os/sandbox",
+      "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+      "frame": "center",
+      "regions": {
+        "main": [
+          "brand",
+          "notices",
+          "title",
+          "lead",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "start",
+        "surface": "plain",
+        "width": "narrow",
+        "actions": "full",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "mark-and-name",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    "look": {
+      "id": "quiet",
+      "type": {
+        "text": "ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+        "display": "ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+        "size": {
+          "body": 16,
+          "lead": 18,
+          "small": 14,
+          "title": 30
+        },
+        "weight": {
+          "regular": 400,
+          "strong": 600
+        },
+        "leading": {
+          "body": 1.5,
+          "tight": 1.15
+        },
+        "tracking": {
+          "body": 0,
+          "title": -0.02
+        }
+      },
+      "brandSizes": {
+        "mark": {
+          "large": 48,
+          "medium": 32,
+          "small": 24
+        },
+        "name": {
+          "large": 24,
+          "medium": 18,
+          "small": 16
+        }
+      },
+      "space": [
+        0,
+        4,
+        8,
+        12,
+        16,
+        24,
+        32,
+        48,
+        64,
+        96
+      ],
+      "shape": {
+        "control": 8,
+        "panel": 12,
+        "line": 1
+      },
+      "control": {
+        "height": {
+          "compact": 44,
+          "normal": 48,
+          "roomy": 56
+        },
+        "pad": 20
+      },
+      "motion": {
+        "fast": 120,
+        "base": 200,
+        "curve": "cubic-bezier(0.2, 0, 0, 1)"
+      }
+    },
+    "brand": {
+      "name": "Example"
+    },
+    "colours": {
+      "light": {
+        "background": "#FFFFFF",
+        "surface": "#F8F8F8",
+        "text": "#171717",
+        "textQuiet": "#6F6F6F",
+        "line": "#E3E3E3",
+        "lineStrong": "#8D8D8D",
+        "accent": "#404040",
+        "accentEdge": "#404040",
+        "onAccent": "#FFFFFF",
+        "focus": "#404040",
+        "problem": "#B42318",
+        "success": "#067647"
+      },
+      "dark": {
+        "background": "#171717",
+        "surface": "#1E1E1E",
+        "text": "#F5F5F5",
+        "textQuiet": "#A1A1A1",
+        "line": "#323232",
+        "lineStrong": "#7B7B7B",
+        "accent": "#D4D4D4",
+        "accentEdge": "#D4D4D4",
+        "onAccent": "#171717",
+        "focus": "#D4D4D4",
+        "problem": "#F97066",
+        "success": "#47CD89"
+      }
+    },
+    "draw": "plain"
+  },
+  "os/screens": {
+    "format": 1,
+    "screen": "os/screens",
+    "version": "d82a2b47dda1d441ca0d197a0c4d1053e46ae7afc096b0b2cd4bb1a74d5cc21f",
+    "contents": {
+      "format": 1,
+      "screen": "os/screens",
+      "words": {
+        "default": "Default",
+        "dislikes": "Dislikes",
+        "generated": "Generated",
+        "likes": "Likes",
+        "look-paper": "Paper",
+        "look-quiet": "Quiet",
+        "reference": "Reference",
+        "starter": "Starter"
+      },
+      "steps": [
+        {
+          "id": "loading",
+          "busy": true,
+          "title": "Screens",
+          "lead": "One moment."
+        },
+        {
+          "id": "manage",
+          "title": "Screens",
+          "lead": "Every version of a screen. Choose the one people see.",
+          "notices": [
+            {
+              "id": "saved",
+              "tone": "success",
+              "text": "Saved."
+            },
+            {
+              "id": "made",
+              "tone": "success",
+              "text": "New versions added."
+            },
+            {
+              "id": "full",
+              "tone": "info",
+              "text": "This screen has every version it can hold."
+            },
+            {
+              "id": "refused",
+              "tone": "problem",
+              "text": "You can't change this."
+            },
+            {
+              "id": "unreachable",
+              "tone": "problem",
+              "text": "Can't reach the instance. Check your connection, then try again."
+            },
+            {
+              "id": "server",
+              "tone": "problem",
+              "text": "Something went wrong on our side. Try again in a moment."
+            }
+          ],
+          "fields": [
+            {
+              "id": "screen",
+              "label": "Screen",
+              "kind": "choice",
+              "required": true,
+              "does": "pickScreen"
+            },
+            {
+              "id": "look",
+              "label": "Look",
+              "kind": "choice",
+              "required": true,
+              "does": "pickLook"
+            },
+            {
+              "id": "mode",
+              "label": "Preview in",
+              "kind": "choice",
+              "required": true,
+              "options": [
+                {
+                  "id": "light",
+                  "label": "Light"
+                },
+                {
+                  "id": "dark",
+                  "label": "Dark"
+                }
+              ],
+              "does": "pickMode"
+            }
+          ],
+          "actions": [
+            {
+              "id": "generate",
+              "label": "Generate more",
+              "weight": "primary",
+              "does": "generateMore"
+            },
+            {
+              "id": "use-look",
+              "label": "Use this look",
+              "weight": "secondary",
+              "does": "useLook"
+            },
+            {
+              "id": "home",
+              "label": "Home",
+              "weight": "quiet",
+              "does": "openHome"
+            },
+            {
+              "id": "sign-out",
+              "label": "Sign out",
+              "weight": "quiet",
+              "does": "signOut"
+            }
+          ],
+          "collection": {
+            "id": "versions",
+            "label": "Versions",
+            "empty": "No versions yet.",
+            "actions": [
+              {
+                "id": "like",
+                "label": "Like",
+                "weight": "quiet",
+                "does": "like",
+                "toggle": true
+              },
+              {
+                "id": "dislike",
+                "label": "Dislike",
+                "weight": "quiet",
+                "does": "dislike",
+                "toggle": true
+              },
+              {
+                "id": "make-default",
+                "label": "Make default",
+                "weight": "secondary",
+                "does": "makeDefault"
+              }
+            ]
+          }
+        },
+        {
+          "id": "browse",
+          "title": "Screens",
+          "lead": "Every version of a screen. Say which ones you like.",
+          "notices": [
+            {
+              "id": "saved",
+              "tone": "success",
+              "text": "Saved."
+            },
+            {
+              "id": "refused",
+              "tone": "problem",
+              "text": "You can't change this."
+            },
+            {
+              "id": "unreachable",
+              "tone": "problem",
+              "text": "Can't reach the instance. Check your connection, then try again."
+            },
+            {
+              "id": "server",
+              "tone": "problem",
+              "text": "Something went wrong on our side. Try again in a moment."
+            }
+          ],
+          "fields": [
+            {
+              "id": "screen",
+              "label": "Screen",
+              "kind": "choice",
+              "required": true,
+              "does": "pickScreen"
+            },
+            {
+              "id": "look",
+              "label": "Look",
+              "kind": "choice",
+              "required": true,
+              "does": "pickLook"
+            },
+            {
+              "id": "mode",
+              "label": "Preview in",
+              "kind": "choice",
+              "required": true,
+              "options": [
+                {
+                  "id": "light",
+                  "label": "Light"
+                },
+                {
+                  "id": "dark",
+                  "label": "Dark"
+                }
+              ],
+              "does": "pickMode"
+            }
+          ],
+          "actions": [
+            {
+              "id": "home",
+              "label": "Home",
+              "weight": "secondary",
+              "does": "openHome"
+            },
+            {
+              "id": "sign-out",
+              "label": "Sign out",
+              "weight": "quiet",
+              "does": "signOut"
+            }
+          ],
+          "collection": {
+            "id": "versions",
+            "label": "Versions",
+            "empty": "No versions yet.",
+            "actions": [
+              {
+                "id": "like",
+                "label": "Like",
+                "weight": "quiet",
+                "does": "like",
+                "toggle": true
+              },
+              {
+                "id": "dislike",
+                "label": "Dislike",
+                "weight": "quiet",
+                "does": "dislike",
+                "toggle": true
+              }
+            ]
+          }
+        },
+        {
+          "id": "problem",
+          "title": "That didn't work",
+          "notices": [
+            {
+              "id": "unreachable",
+              "tone": "problem",
+              "text": "Can't reach the instance. Check your connection, then try again."
+            },
+            {
+              "id": "server",
+              "tone": "problem",
+              "text": "Something went wrong on our side. Try again in a moment."
+            }
+          ],
+          "actions": [
+            {
+              "id": "retry",
+              "label": "Try again",
+              "weight": "primary",
+              "does": "load"
+            },
+            {
+              "id": "home",
+              "label": "Home",
+              "weight": "quiet",
+              "does": "openHome"
+            },
+            {
+              "id": "sign-out",
+              "label": "Sign out",
+              "weight": "quiet",
+              "does": "signOut"
+            }
+          ]
+        }
+      ]
+    },
+    "arrangement": {
+      "format": 1,
+      "screen": "os/screens",
+      "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+      "frame": "center",
+      "regions": {
+        "main": [
+          "brand",
+          "notices",
+          "title",
+          "lead",
+          "fields",
+          "actions",
+          "collection"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "start",
+        "surface": "plain",
+        "width": "wide",
+        "actions": "full",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "mark-and-name",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    "look": {
+      "id": "quiet",
+      "type": {
+        "text": "ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+        "display": "ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+        "size": {
+          "body": 16,
+          "lead": 18,
+          "small": 14,
+          "title": 30
+        },
+        "weight": {
+          "regular": 400,
+          "strong": 600
+        },
+        "leading": {
+          "body": 1.5,
+          "tight": 1.15
+        },
+        "tracking": {
+          "body": 0,
+          "title": -0.02
+        }
+      },
+      "brandSizes": {
+        "mark": {
+          "large": 48,
+          "medium": 32,
+          "small": 24
+        },
+        "name": {
+          "large": 24,
+          "medium": 18,
+          "small": 16
+        }
+      },
+      "space": [
+        0,
+        4,
+        8,
+        12,
+        16,
+        24,
+        32,
+        48,
+        64,
+        96
+      ],
+      "shape": {
+        "control": 8,
+        "panel": 12,
+        "line": 1
+      },
+      "control": {
+        "height": {
+          "compact": 44,
+          "normal": 48,
+          "roomy": 56
+        },
+        "pad": 20
+      },
+      "motion": {
+        "fast": 120,
+        "base": 200,
+        "curve": "cubic-bezier(0.2, 0, 0, 1)"
+      }
+    },
+    "brand": {
+      "name": "Example"
+    },
+    "colours": {
+      "light": {
+        "background": "#FFFFFF",
+        "surface": "#F8F8F8",
+        "text": "#171717",
+        "textQuiet": "#6F6F6F",
+        "line": "#E3E3E3",
+        "lineStrong": "#8D8D8D",
+        "accent": "#404040",
+        "accentEdge": "#404040",
+        "onAccent": "#FFFFFF",
+        "focus": "#404040",
+        "problem": "#B42318",
+        "success": "#067647"
+      },
+      "dark": {
+        "background": "#171717",
+        "surface": "#1E1E1E",
+        "text": "#F5F5F5",
+        "textQuiet": "#A1A1A1",
+        "line": "#323232",
+        "lineStrong": "#7B7B7B",
+        "accent": "#D4D4D4",
+        "accentEdge": "#D4D4D4",
+        "onAccent": "#171717",
+        "focus": "#D4D4D4",
+        "problem": "#F97066",
+        "success": "#47CD89"
+      }
+    },
+    "draw": "plain"
   }
 }

@@ -1,0 +1,20 @@
+{
+  "format": 1,
+  "screen": "os/home",
+  "words": { "reference": "Reference", "role-owner": "Owner", "role-developer": "Developer", "role-admin": "Admin", "role-user": "Member", "role-viewer": "Viewer" },
+  "steps": [
+    { "id": "loading", "busy": true, "title": "Loading", "lead": "One moment." },
+    { "id": "home", "title": "You're signed in",
+      "facts": [ { "id": "name", "label": "Name" }, { "id": "account", "label": "Account" }, { "id": "role", "label": "Role" } ],
+      "actions": [
+        { "id": "screens", "label": "Screens", "weight": "primary", "does": "openScreens" },
+        { "id": "sign-out", "label": "Sign out", "weight": "quiet", "does": "signOut" } ] },
+    { "id": "problem", "title": "That didn't work",
+      "notices": [
+        { "id": "unreachable", "tone": "problem", "text": "Can't reach the instance. Check your connection, then try again." },
+        { "id": "server", "tone": "problem", "text": "Something went wrong on our side. Try again in a moment." } ],
+      "actions": [
+        { "id": "retry", "label": "Try again", "weight": "primary", "does": "load" },
+        { "id": "sign-out", "label": "Sign out", "weight": "quiet", "does": "signOut" } ] }
+  ]
+}

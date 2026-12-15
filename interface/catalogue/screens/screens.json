@@ -1,0 +1,57 @@
+{
+  "format": 1,
+  "screen": "os/screens",
+  "words": { "reference": "Reference", "default": "Default", "starter": "Starter", "generated": "Generated", "likes": "Likes", "dislikes": "Dislikes", "look-quiet": "Quiet", "look-paper": "Paper" },
+  "steps": [
+    { "id": "loading", "busy": true, "title": "Screens", "lead": "One moment." },
+    { "id": "manage", "title": "Screens", "lead": "Every version of a screen. Choose the one people see.",
+      "notices": [
+        { "id": "saved", "tone": "success", "text": "Saved." },
+        { "id": "made", "tone": "success", "text": "New versions added." },
+        { "id": "full", "tone": "info", "text": "This screen has every version it can hold." },
+        { "id": "refused", "tone": "problem", "text": "You can't change this." },
+        { "id": "unreachable", "tone": "problem", "text": "Can't reach the instance. Check your connection, then try again." },
+        { "id": "server", "tone": "problem", "text": "Something went wrong on our side. Try again in a moment." } ],
+      "fields": [
+        { "id": "screen", "label": "Screen", "kind": "choice", "required": true, "does": "pickScreen" },
+        { "id": "look", "label": "Look", "kind": "choice", "required": true, "does": "pickLook" },
+        { "id": "mode", "label": "Preview in", "kind": "choice", "required": true, "does": "pickMode",
+          "options": [ { "id": "light", "label": "Light" }, { "id": "dark", "label": "Dark" } ] } ],
+      "actions": [
+        { "id": "generate", "label": "Generate more", "weight": "primary", "does": "generateMore" },
+        { "id": "use-look", "label": "Use this look", "weight": "secondary", "does": "useLook" },
+        { "id": "home", "label": "Home", "weight": "quiet", "does": "openHome" },
+        { "id": "sign-out", "label": "Sign out", "weight": "quiet", "does": "signOut" } ],
+      "collection": { "id": "versions", "label": "Versions", "empty": "No versions yet.",
+        "actions": [
+          { "id": "like", "label": "Like", "weight": "quiet", "does": "like", "toggle": true },
+          { "id": "dislike", "label": "Dislike", "weight": "quiet", "does": "dislike", "toggle": true },
+          { "id": "make-default", "label": "Make default", "weight": "secondary", "does": "makeDefault" } ] } },
+    { "id": "browse", "title": "Screens", "lead": "Every version of a screen. Say which ones you like.",
+      "notices": [
+        { "id": "saved", "tone": "success", "text": "Saved." },
+        { "id": "refused", "tone": "problem", "text": "You can't change this." },
+        { "id": "unreachable", "tone": "problem", "text": "Can't reach the instance. Check your connection, then try again." },
+        { "id": "server", "tone": "problem", "text": "Something went wrong on our side. Try again in a moment." } ],
+      "fields": [
+        { "id": "screen", "label": "Screen", "kind": "choice", "required": true, "does": "pickScreen" },
+        { "id": "look", "label": "Look", "kind": "choice", "required": true, "does": "pickLook" },
+        { "id": "mode", "label": "Preview in", "kind": "choice", "required": true, "does": "pickMode",
+          "options": [ { "id": "light", "label": "Light" }, { "id": "dark", "label": "Dark" } ] } ],
+      "actions": [
+        { "id": "home", "label": "Home", "weight": "secondary", "does": "openHome" },
+        { "id": "sign-out", "label": "Sign out", "weight": "quiet", "does": "signOut" } ],
+      "collection": { "id": "versions", "label": "Versions", "empty": "No versions yet.",
+        "actions": [
+          { "id": "like", "label": "Like", "weight": "quiet", "does": "like", "toggle": true },
+          { "id": "dislike", "label": "Dislike", "weight": "quiet", "does": "dislike", "toggle": true } ] } },
+    { "id": "problem", "title": "That didn't work",
+      "notices": [
+        { "id": "unreachable", "tone": "problem", "text": "Can't reach the instance. Check your connection, then try again." },
+        { "id": "server", "tone": "problem", "text": "Something went wrong on our side. Try again in a moment." } ],
+      "actions": [
+        { "id": "retry", "label": "Try again", "weight": "primary", "does": "load" },
+        { "id": "home", "label": "Home", "weight": "quiet", "does": "openHome" },
+        { "id": "sign-out", "label": "Sign out", "weight": "quiet", "does": "signOut" } ] }
+  ]
+}

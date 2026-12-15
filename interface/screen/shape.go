@@ -40,6 +40,8 @@ func (c Contents) Roles() []Role {
 		used[RoleNotices] = used[RoleNotices] || len(s.Notices) > 0
 		used[RoleFields] = used[RoleFields] || len(s.Fields) > 0
 		used[RoleActions] = used[RoleActions] || len(s.Actions) > 0
+		used[RoleFacts] = used[RoleFacts] || len(s.Facts) > 0
+		used[RoleCollection] = used[RoleCollection] || s.Collection != nil
 	}
 	var roles []Role
 	for _, r := range AllRoles {

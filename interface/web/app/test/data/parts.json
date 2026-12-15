@@ -236,6 +236,419 @@
           ]
         }
       ]
+    },
+    {
+      "format": 1,
+      "screen": "os/home",
+      "words": {
+        "reference": "Reference",
+        "role-admin": "Admin",
+        "role-developer": "Developer",
+        "role-owner": "Owner",
+        "role-user": "Member",
+        "role-viewer": "Viewer"
+      },
+      "steps": [
+        {
+          "id": "loading",
+          "busy": true,
+          "title": "Loading",
+          "lead": "One moment."
+        },
+        {
+          "id": "home",
+          "title": "You're signed in",
+          "facts": [
+            {
+              "id": "name",
+              "label": "Name"
+            },
+            {
+              "id": "account",
+              "label": "Account"
+            },
+            {
+              "id": "role",
+              "label": "Role"
+            }
+          ],
+          "actions": [
+            {
+              "id": "screens",
+              "label": "Screens",
+              "weight": "primary",
+              "does": "openScreens"
+            },
+            {
+              "id": "sign-out",
+              "label": "Sign out",
+              "weight": "quiet",
+              "does": "signOut"
+            }
+          ]
+        },
+        {
+          "id": "problem",
+          "title": "That didn't work",
+          "notices": [
+            {
+              "id": "unreachable",
+              "tone": "problem",
+              "text": "Can't reach the instance. Check your connection, then try again."
+            },
+            {
+              "id": "server",
+              "tone": "problem",
+              "text": "Something went wrong on our side. Try again in a moment."
+            }
+          ],
+          "actions": [
+            {
+              "id": "retry",
+              "label": "Try again",
+              "weight": "primary",
+              "does": "load"
+            },
+            {
+              "id": "sign-out",
+              "label": "Sign out",
+              "weight": "quiet",
+              "does": "signOut"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "format": 1,
+      "screen": "os/screens",
+      "words": {
+        "default": "Default",
+        "dislikes": "Dislikes",
+        "generated": "Generated",
+        "likes": "Likes",
+        "look-paper": "Paper",
+        "look-quiet": "Quiet",
+        "reference": "Reference",
+        "starter": "Starter"
+      },
+      "steps": [
+        {
+          "id": "loading",
+          "busy": true,
+          "title": "Screens",
+          "lead": "One moment."
+        },
+        {
+          "id": "manage",
+          "title": "Screens",
+          "lead": "Every version of a screen. Choose the one people see.",
+          "notices": [
+            {
+              "id": "saved",
+              "tone": "success",
+              "text": "Saved."
+            },
+            {
+              "id": "made",
+              "tone": "success",
+              "text": "New versions added."
+            },
+            {
+              "id": "full",
+              "tone": "info",
+              "text": "This screen has every version it can hold."
+            },
+            {
+              "id": "refused",
+              "tone": "problem",
+              "text": "You can't change this."
+            },
+            {
+              "id": "unreachable",
+              "tone": "problem",
+              "text": "Can't reach the instance. Check your connection, then try again."
+            },
+            {
+              "id": "server",
+              "tone": "problem",
+              "text": "Something went wrong on our side. Try again in a moment."
+            }
+          ],
+          "fields": [
+            {
+              "id": "screen",
+              "label": "Screen",
+              "kind": "choice",
+              "required": true,
+              "does": "pickScreen"
+            },
+            {
+              "id": "look",
+              "label": "Look",
+              "kind": "choice",
+              "required": true,
+              "does": "pickLook"
+            },
+            {
+              "id": "mode",
+              "label": "Preview in",
+              "kind": "choice",
+              "required": true,
+              "options": [
+                {
+                  "id": "light",
+                  "label": "Light"
+                },
+                {
+                  "id": "dark",
+                  "label": "Dark"
+                }
+              ],
+              "does": "pickMode"
+            }
+          ],
+          "actions": [
+            {
+              "id": "generate",
+              "label": "Generate more",
+              "weight": "primary",
+              "does": "generateMore"
+            },
+            {
+              "id": "use-look",
+              "label": "Use this look",
+              "weight": "secondary",
+              "does": "useLook"
+            },
+            {
+              "id": "home",
+              "label": "Home",
+              "weight": "quiet",
+              "does": "openHome"
+            },
+            {
+              "id": "sign-out",
+              "label": "Sign out",
+              "weight": "quiet",
+              "does": "signOut"
+            }
+          ],
+          "collection": {
+            "id": "versions",
+            "label": "Versions",
+            "empty": "No versions yet.",
+            "actions": [
+              {
+                "id": "like",
+                "label": "Like",
+                "weight": "quiet",
+                "does": "like",
+                "toggle": true
+              },
+              {
+                "id": "dislike",
+                "label": "Dislike",
+                "weight": "quiet",
+                "does": "dislike",
+                "toggle": true
+              },
+              {
+                "id": "make-default",
+                "label": "Make default",
+                "weight": "secondary",
+                "does": "makeDefault"
+              }
+            ]
+          }
+        },
+        {
+          "id": "browse",
+          "title": "Screens",
+          "lead": "Every version of a screen. Say which ones you like.",
+          "notices": [
+            {
+              "id": "saved",
+              "tone": "success",
+              "text": "Saved."
+            },
+            {
+              "id": "refused",
+              "tone": "problem",
+              "text": "You can't change this."
+            },
+            {
+              "id": "unreachable",
+              "tone": "problem",
+              "text": "Can't reach the instance. Check your connection, then try again."
+            },
+            {
+              "id": "server",
+              "tone": "problem",
+              "text": "Something went wrong on our side. Try again in a moment."
+            }
+          ],
+          "fields": [
+            {
+              "id": "screen",
+              "label": "Screen",
+              "kind": "choice",
+              "required": true,
+              "does": "pickScreen"
+            },
+            {
+              "id": "look",
+              "label": "Look",
+              "kind": "choice",
+              "required": true,
+              "does": "pickLook"
+            },
+            {
+              "id": "mode",
+              "label": "Preview in",
+              "kind": "choice",
+              "required": true,
+              "options": [
+                {
+                  "id": "light",
+                  "label": "Light"
+                },
+                {
+                  "id": "dark",
+                  "label": "Dark"
+                }
+              ],
+              "does": "pickMode"
+            }
+          ],
+          "actions": [
+            {
+              "id": "home",
+              "label": "Home",
+              "weight": "secondary",
+              "does": "openHome"
+            },
+            {
+              "id": "sign-out",
+              "label": "Sign out",
+              "weight": "quiet",
+              "does": "signOut"
+            }
+          ],
+          "collection": {
+            "id": "versions",
+            "label": "Versions",
+            "empty": "No versions yet.",
+            "actions": [
+              {
+                "id": "like",
+                "label": "Like",
+                "weight": "quiet",
+                "does": "like",
+                "toggle": true
+              },
+              {
+                "id": "dislike",
+                "label": "Dislike",
+                "weight": "quiet",
+                "does": "dislike",
+                "toggle": true
+              }
+            ]
+          }
+        },
+        {
+          "id": "problem",
+          "title": "That didn't work",
+          "notices": [
+            {
+              "id": "unreachable",
+              "tone": "problem",
+              "text": "Can't reach the instance. Check your connection, then try again."
+            },
+            {
+              "id": "server",
+              "tone": "problem",
+              "text": "Something went wrong on our side. Try again in a moment."
+            }
+          ],
+          "actions": [
+            {
+              "id": "retry",
+              "label": "Try again",
+              "weight": "primary",
+              "does": "load"
+            },
+            {
+              "id": "home",
+              "label": "Home",
+              "weight": "quiet",
+              "does": "openHome"
+            },
+            {
+              "id": "sign-out",
+              "label": "Sign out",
+              "weight": "quiet",
+              "does": "signOut"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "format": 1,
+      "screen": "os/sandbox",
+      "words": {
+        "reference": "Reference"
+      },
+      "steps": [
+        {
+          "id": "opening",
+          "busy": true,
+          "title": "Opening the sandbox",
+          "lead": "One moment."
+        },
+        {
+          "id": "problem",
+          "title": "The sandbox didn't open",
+          "notices": [
+            {
+              "id": "invalid",
+              "tone": "problem",
+              "text": "This link isn't valid. Open the sandbox's address again."
+            },
+            {
+              "id": "refused",
+              "tone": "problem",
+              "text": "Your account can't open this sandbox."
+            },
+            {
+              "id": "unreachable",
+              "tone": "problem",
+              "text": "Can't reach the instance. Check your connection, then try again."
+            },
+            {
+              "id": "server",
+              "tone": "problem",
+              "text": "Something went wrong on our side. Try again in a moment."
+            }
+          ],
+          "actions": [
+            {
+              "id": "home",
+              "label": "Home",
+              "weight": "primary",
+              "does": "openHome"
+            },
+            {
+              "id": "sign-out",
+              "label": "Sign out",
+              "weight": "quiet",
+              "does": "signOut"
+            }
+          ]
+        }
+      ]
     }
   ],
   "versions": {
@@ -1218,6 +1631,1029 @@
             "align": "start",
             "surface": "panel",
             "width": "narrow",
+            "actions": "full",
+            "alternatives": "divider",
+            "notices": "inline",
+            "brand": "mark-and-name",
+            "brandSize": "medium",
+            "progress": "none",
+            "asideSide": "start"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "full-panel-brand",
+            "source": "starter"
+          }
+        }
+      }
+    ],
+    "os/home": [
+      {
+        "id": "48bd6f147aa8be61df8d8b5902d75c17c1492884786690aa12dc83532b521f8e",
+        "arrangement": {
+          "format": 1,
+          "screen": "os/home",
+          "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+          "frame": "center",
+          "regions": {
+            "main": [
+              "brand",
+              "title",
+              "lead",
+              "facts",
+              "notices",
+              "actions"
+            ]
+          },
+          "options": {
+            "density": "normal",
+            "align": "center",
+            "surface": "panel",
+            "width": "narrow",
+            "actions": "full",
+            "alternatives": "divider",
+            "notices": "inline",
+            "brand": "mark-and-name",
+            "brandSize": "medium",
+            "progress": "none",
+            "asideSide": "start"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "centered-panel",
+            "source": "starter"
+          }
+        }
+      },
+      {
+        "id": "973c362b237a40f03ef975e3c4670fa707efb56334f35b18784044c3a5ac25fc",
+        "arrangement": {
+          "format": 1,
+          "screen": "os/home",
+          "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+          "frame": "center",
+          "regions": {
+            "main": [
+              "brand",
+              "notices",
+              "title",
+              "lead",
+              "facts",
+              "actions"
+            ]
+          },
+          "options": {
+            "density": "roomy",
+            "align": "start",
+            "surface": "plain",
+            "width": "narrow",
+            "actions": "full",
+            "alternatives": "divider",
+            "notices": "inline",
+            "brand": "mark-and-name",
+            "brandSize": "small",
+            "progress": "none",
+            "asideSide": "start"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "centered-plain",
+            "source": "starter"
+          }
+        }
+      },
+      {
+        "id": "2495dfefe3e39f8fb3812734f26ba23f2a5beb49191a5880edd18354d622c706",
+        "arrangement": {
+          "format": 1,
+          "screen": "os/home",
+          "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+          "frame": "split",
+          "regions": {
+            "aside": [
+              "brand"
+            ],
+            "main": [
+              "title",
+              "lead",
+              "facts",
+              "notices",
+              "actions"
+            ]
+          },
+          "options": {
+            "density": "normal",
+            "align": "start",
+            "surface": "plain",
+            "width": "narrow",
+            "actions": "full",
+            "alternatives": "divider",
+            "notices": "inline",
+            "brand": "mark-and-name",
+            "brandSize": "large",
+            "progress": "none",
+            "asideSide": "start"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "split-brand",
+            "source": "starter"
+          }
+        }
+      },
+      {
+        "id": "18586ec974ec90017f8e871fe431f87206555351f3c65d4b9bd1422505086518",
+        "arrangement": {
+          "format": 1,
+          "screen": "os/home",
+          "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+          "frame": "split",
+          "regions": {
+            "aside": [
+              "brand"
+            ],
+            "main": [
+              "title",
+              "lead",
+              "facts",
+              "notices",
+              "actions"
+            ]
+          },
+          "options": {
+            "density": "roomy",
+            "align": "start",
+            "surface": "panel",
+            "width": "narrow",
+            "actions": "start",
+            "alternatives": "divider",
+            "notices": "inline",
+            "brand": "mark",
+            "brandSize": "large",
+            "progress": "none",
+            "asideSide": "end"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "split-brand-end",
+            "source": "starter"
+          }
+        }
+      },
+      {
+        "id": "360825a8f85aeef7bb19069291c4a35124f7773531a64274efbca03edfca4906",
+        "arrangement": {
+          "format": 1,
+          "screen": "os/home",
+          "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+          "frame": "top",
+          "regions": {
+            "bar": [
+              "brand"
+            ],
+            "main": [
+              "title",
+              "lead",
+              "facts",
+              "notices",
+              "actions"
+            ]
+          },
+          "options": {
+            "density": "normal",
+            "align": "start",
+            "surface": "plain",
+            "width": "medium",
+            "actions": "start",
+            "alternatives": "divider",
+            "notices": "inline",
+            "brand": "mark-and-name",
+            "brandSize": "small",
+            "progress": "none",
+            "asideSide": "start"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "top-bar",
+            "source": "starter"
+          }
+        }
+      },
+      {
+        "id": "c451361a5630353107dc3b01c1cc85855e099caae3a2c26de458f25a52dc9467",
+        "arrangement": {
+          "format": 1,
+          "screen": "os/home",
+          "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+          "frame": "top",
+          "regions": {
+            "bar": [
+              "brand"
+            ],
+            "main": [
+              "notices",
+              "title",
+              "lead",
+              "facts",
+              "actions"
+            ]
+          },
+          "options": {
+            "density": "normal",
+            "align": "center",
+            "surface": "panel",
+            "width": "narrow",
+            "actions": "full",
+            "alternatives": "divider",
+            "notices": "banner",
+            "brand": "name",
+            "brandSize": "small",
+            "progress": "none",
+            "asideSide": "start"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "top-bar-centered",
+            "source": "starter"
+          }
+        }
+      },
+      {
+        "id": "6521b6e71c9895825014910b71863fd2c263cf9f705fb9214c20b60b2c767ee5",
+        "arrangement": {
+          "format": 1,
+          "screen": "os/home",
+          "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+          "frame": "full",
+          "regions": {
+            "backdrop": [
+              "brand"
+            ],
+            "main": [
+              "title",
+              "lead",
+              "facts",
+              "notices",
+              "actions"
+            ]
+          },
+          "options": {
+            "density": "normal",
+            "align": "center",
+            "surface": "panel",
+            "width": "narrow",
+            "actions": "full",
+            "alternatives": "divider",
+            "notices": "inline",
+            "brand": "mark",
+            "brandSize": "large",
+            "progress": "none",
+            "asideSide": "start"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "full-backdrop",
+            "source": "starter"
+          }
+        }
+      },
+      {
+        "id": "0f227f295617b05b7907c7c2de8788f962685543514f84032c576bf5b356fd1a",
+        "arrangement": {
+          "format": 1,
+          "screen": "os/home",
+          "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+          "frame": "full",
+          "regions": {
+            "backdrop": [],
+            "main": [
+              "brand",
+              "title",
+              "lead",
+              "facts",
+              "notices",
+              "actions"
+            ]
+          },
+          "options": {
+            "density": "compact",
+            "align": "start",
+            "surface": "panel",
+            "width": "narrow",
+            "actions": "full",
+            "alternatives": "divider",
+            "notices": "inline",
+            "brand": "mark-and-name",
+            "brandSize": "medium",
+            "progress": "none",
+            "asideSide": "start"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "full-panel-brand",
+            "source": "starter"
+          }
+        }
+      }
+    ],
+    "os/sandbox": [
+      {
+        "id": "ed16184d8fe7efc5f2393acd5999e65522e089c5bc8ecf1940d45bb12f69d5d6",
+        "arrangement": {
+          "format": 1,
+          "screen": "os/sandbox",
+          "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+          "frame": "center",
+          "regions": {
+            "main": [
+              "brand",
+              "title",
+              "lead",
+              "notices",
+              "actions"
+            ]
+          },
+          "options": {
+            "density": "normal",
+            "align": "center",
+            "surface": "panel",
+            "width": "narrow",
+            "actions": "full",
+            "alternatives": "divider",
+            "notices": "inline",
+            "brand": "mark-and-name",
+            "brandSize": "medium",
+            "progress": "none",
+            "asideSide": "start"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "centered-panel",
+            "source": "starter"
+          }
+        }
+      },
+      {
+        "id": "c43e9be77a488e55c0d1dc3a39d508cdf029abdaa40d31743239db97626162ab",
+        "arrangement": {
+          "format": 1,
+          "screen": "os/sandbox",
+          "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+          "frame": "center",
+          "regions": {
+            "main": [
+              "brand",
+              "notices",
+              "title",
+              "lead",
+              "actions"
+            ]
+          },
+          "options": {
+            "density": "roomy",
+            "align": "start",
+            "surface": "plain",
+            "width": "narrow",
+            "actions": "full",
+            "alternatives": "divider",
+            "notices": "inline",
+            "brand": "mark-and-name",
+            "brandSize": "small",
+            "progress": "none",
+            "asideSide": "start"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "centered-plain",
+            "source": "starter"
+          }
+        }
+      },
+      {
+        "id": "0892ee5031c48e8c75b2589d0927eb95827a44495b905c32e2015c183a809c5f",
+        "arrangement": {
+          "format": 1,
+          "screen": "os/sandbox",
+          "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+          "frame": "split",
+          "regions": {
+            "aside": [
+              "brand"
+            ],
+            "main": [
+              "title",
+              "lead",
+              "notices",
+              "actions"
+            ]
+          },
+          "options": {
+            "density": "normal",
+            "align": "start",
+            "surface": "plain",
+            "width": "narrow",
+            "actions": "full",
+            "alternatives": "divider",
+            "notices": "inline",
+            "brand": "mark-and-name",
+            "brandSize": "large",
+            "progress": "none",
+            "asideSide": "start"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "split-brand",
+            "source": "starter"
+          }
+        }
+      },
+      {
+        "id": "e56bd00af280ba08c1ff122461870ecc646c39d49feb75c6512a7898a01ae37e",
+        "arrangement": {
+          "format": 1,
+          "screen": "os/sandbox",
+          "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+          "frame": "split",
+          "regions": {
+            "aside": [
+              "brand"
+            ],
+            "main": [
+              "title",
+              "lead",
+              "notices",
+              "actions"
+            ]
+          },
+          "options": {
+            "density": "roomy",
+            "align": "start",
+            "surface": "panel",
+            "width": "narrow",
+            "actions": "start",
+            "alternatives": "divider",
+            "notices": "inline",
+            "brand": "mark",
+            "brandSize": "large",
+            "progress": "none",
+            "asideSide": "end"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "split-brand-end",
+            "source": "starter"
+          }
+        }
+      },
+      {
+        "id": "4905c256cc51a9b139f919243983808971bb13442b478d633a22c1bf593875e6",
+        "arrangement": {
+          "format": 1,
+          "screen": "os/sandbox",
+          "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+          "frame": "top",
+          "regions": {
+            "bar": [
+              "brand"
+            ],
+            "main": [
+              "title",
+              "lead",
+              "notices",
+              "actions"
+            ]
+          },
+          "options": {
+            "density": "normal",
+            "align": "start",
+            "surface": "plain",
+            "width": "medium",
+            "actions": "start",
+            "alternatives": "divider",
+            "notices": "inline",
+            "brand": "mark-and-name",
+            "brandSize": "small",
+            "progress": "none",
+            "asideSide": "start"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "top-bar",
+            "source": "starter"
+          }
+        }
+      },
+      {
+        "id": "08cffcef25d3e4a4f3a42a3908a8eba7168153fcbff61229e257945d4e0f75f7",
+        "arrangement": {
+          "format": 1,
+          "screen": "os/sandbox",
+          "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+          "frame": "top",
+          "regions": {
+            "bar": [
+              "brand"
+            ],
+            "main": [
+              "notices",
+              "title",
+              "lead",
+              "actions"
+            ]
+          },
+          "options": {
+            "density": "normal",
+            "align": "center",
+            "surface": "panel",
+            "width": "narrow",
+            "actions": "full",
+            "alternatives": "divider",
+            "notices": "banner",
+            "brand": "name",
+            "brandSize": "small",
+            "progress": "none",
+            "asideSide": "start"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "top-bar-centered",
+            "source": "starter"
+          }
+        }
+      },
+      {
+        "id": "ec85de4f18bb33f6b1bd2fc5f8c41cfcbf1f26284019bc1caed4bc06f8e8f3e7",
+        "arrangement": {
+          "format": 1,
+          "screen": "os/sandbox",
+          "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+          "frame": "full",
+          "regions": {
+            "backdrop": [
+              "brand"
+            ],
+            "main": [
+              "title",
+              "lead",
+              "notices",
+              "actions"
+            ]
+          },
+          "options": {
+            "density": "normal",
+            "align": "center",
+            "surface": "panel",
+            "width": "narrow",
+            "actions": "full",
+            "alternatives": "divider",
+            "notices": "inline",
+            "brand": "mark",
+            "brandSize": "large",
+            "progress": "none",
+            "asideSide": "start"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "full-backdrop",
+            "source": "starter"
+          }
+        }
+      },
+      {
+        "id": "989521ea2904be99da4dccd67cdde7f0b84cfed16681fa534b09784f9c2c71ae",
+        "arrangement": {
+          "format": 1,
+          "screen": "os/sandbox",
+          "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+          "frame": "full",
+          "regions": {
+            "backdrop": [],
+            "main": [
+              "brand",
+              "title",
+              "lead",
+              "notices",
+              "actions"
+            ]
+          },
+          "options": {
+            "density": "compact",
+            "align": "start",
+            "surface": "panel",
+            "width": "narrow",
+            "actions": "full",
+            "alternatives": "divider",
+            "notices": "inline",
+            "brand": "mark-and-name",
+            "brandSize": "medium",
+            "progress": "none",
+            "asideSide": "start"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "full-panel-brand",
+            "source": "starter"
+          }
+        }
+      }
+    ],
+    "os/screens": [
+      {
+        "id": "cb8e0f97da0bea2041d1a0489ad01506d96015e02d9e3c9249a62db0668e05d4",
+        "arrangement": {
+          "format": 1,
+          "screen": "os/screens",
+          "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+          "frame": "center",
+          "regions": {
+            "main": [
+              "brand",
+              "title",
+              "lead",
+              "notices",
+              "fields",
+              "actions",
+              "collection"
+            ]
+          },
+          "options": {
+            "density": "normal",
+            "align": "center",
+            "surface": "panel",
+            "width": "wide",
+            "actions": "full",
+            "alternatives": "divider",
+            "notices": "inline",
+            "brand": "mark-and-name",
+            "brandSize": "medium",
+            "progress": "none",
+            "asideSide": "start"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "centered-panel",
+            "source": "starter"
+          }
+        }
+      },
+      {
+        "id": "d82a2b47dda1d441ca0d197a0c4d1053e46ae7afc096b0b2cd4bb1a74d5cc21f",
+        "arrangement": {
+          "format": 1,
+          "screen": "os/screens",
+          "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+          "frame": "center",
+          "regions": {
+            "main": [
+              "brand",
+              "notices",
+              "title",
+              "lead",
+              "fields",
+              "actions",
+              "collection"
+            ]
+          },
+          "options": {
+            "density": "roomy",
+            "align": "start",
+            "surface": "plain",
+            "width": "wide",
+            "actions": "full",
+            "alternatives": "divider",
+            "notices": "inline",
+            "brand": "mark-and-name",
+            "brandSize": "small",
+            "progress": "none",
+            "asideSide": "start"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "centered-plain",
+            "source": "starter"
+          }
+        }
+      },
+      {
+        "id": "f3f8709f87b1962048347e8ba94286732c1e44c21479a5afab6010534ddec8ea",
+        "arrangement": {
+          "format": 1,
+          "screen": "os/screens",
+          "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+          "frame": "split",
+          "regions": {
+            "aside": [
+              "brand"
+            ],
+            "main": [
+              "title",
+              "lead",
+              "notices",
+              "fields",
+              "actions",
+              "collection"
+            ]
+          },
+          "options": {
+            "density": "normal",
+            "align": "start",
+            "surface": "plain",
+            "width": "wide",
+            "actions": "full",
+            "alternatives": "divider",
+            "notices": "inline",
+            "brand": "mark-and-name",
+            "brandSize": "large",
+            "progress": "none",
+            "asideSide": "start"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "split-brand",
+            "source": "starter"
+          }
+        }
+      },
+      {
+        "id": "fb40656b462170abd771d7aae708bc4c4c697bb229dedf976db4fcb6699423c2",
+        "arrangement": {
+          "format": 1,
+          "screen": "os/screens",
+          "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+          "frame": "split",
+          "regions": {
+            "aside": [
+              "brand"
+            ],
+            "main": [
+              "title",
+              "lead",
+              "notices",
+              "fields",
+              "actions",
+              "collection"
+            ]
+          },
+          "options": {
+            "density": "roomy",
+            "align": "start",
+            "surface": "panel",
+            "width": "wide",
+            "actions": "start",
+            "alternatives": "divider",
+            "notices": "inline",
+            "brand": "mark",
+            "brandSize": "large",
+            "progress": "none",
+            "asideSide": "end"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "split-brand-end",
+            "source": "starter"
+          }
+        }
+      },
+      {
+        "id": "4352e658b61dddcac2d17c4af90199f31baa6b7d267f275be000bb6188389e39",
+        "arrangement": {
+          "format": 1,
+          "screen": "os/screens",
+          "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+          "frame": "top",
+          "regions": {
+            "bar": [
+              "brand"
+            ],
+            "main": [
+              "title",
+              "lead",
+              "notices",
+              "fields",
+              "actions",
+              "collection"
+            ]
+          },
+          "options": {
+            "density": "normal",
+            "align": "start",
+            "surface": "plain",
+            "width": "wide",
+            "actions": "start",
+            "alternatives": "divider",
+            "notices": "inline",
+            "brand": "mark-and-name",
+            "brandSize": "small",
+            "progress": "none",
+            "asideSide": "start"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "top-bar",
+            "source": "starter"
+          }
+        }
+      },
+      {
+        "id": "180d22bcb66b60a6c9cec1ae4242549d5a0d33fa2dea505f902af92c429df8ad",
+        "arrangement": {
+          "format": 1,
+          "screen": "os/screens",
+          "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+          "frame": "top",
+          "regions": {
+            "bar": [
+              "brand"
+            ],
+            "main": [
+              "notices",
+              "title",
+              "lead",
+              "fields",
+              "actions",
+              "collection"
+            ]
+          },
+          "options": {
+            "density": "normal",
+            "align": "center",
+            "surface": "panel",
+            "width": "wide",
+            "actions": "full",
+            "alternatives": "divider",
+            "notices": "banner",
+            "brand": "name",
+            "brandSize": "small",
+            "progress": "none",
+            "asideSide": "start"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "top-bar-centered",
+            "source": "starter"
+          }
+        }
+      },
+      {
+        "id": "3762a53f11844eedffa60c8f3b00d88801639a33b27308f86c3a593dab2da035",
+        "arrangement": {
+          "format": 1,
+          "screen": "os/screens",
+          "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+          "frame": "full",
+          "regions": {
+            "backdrop": [
+              "brand"
+            ],
+            "main": [
+              "title",
+              "lead",
+              "notices",
+              "fields",
+              "actions",
+              "collection"
+            ]
+          },
+          "options": {
+            "density": "normal",
+            "align": "center",
+            "surface": "panel",
+            "width": "wide",
+            "actions": "full",
+            "alternatives": "divider",
+            "notices": "inline",
+            "brand": "mark",
+            "brandSize": "large",
+            "progress": "none",
+            "asideSide": "start"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "full-backdrop",
+            "source": "starter"
+          }
+        }
+      },
+      {
+        "id": "49deff1ec1448c284f91f87b56ce2e41f099c5bea7b394f3c868bb9a72f7b696",
+        "arrangement": {
+          "format": 1,
+          "screen": "os/screens",
+          "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+          "frame": "full",
+          "regions": {
+            "backdrop": [],
+            "main": [
+              "brand",
+              "title",
+              "lead",
+              "notices",
+              "fields",
+              "actions",
+              "collection"
+            ]
+          },
+          "options": {
+            "density": "compact",
+            "align": "start",
+            "surface": "panel",
+            "width": "wide",
             "actions": "full",
             "alternatives": "divider",
             "notices": "inline",

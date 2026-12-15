@@ -1,6 +1,6 @@
 // The house rules, held by the plain way to draw for every version it draws.
 import { test, ok, same } from "./harness";
-import { contentsOf, drawAt, everyView, primaries, stateAt, stepsOf, unstage, viewOf, viewWith } from "./fixtures";
+import { SCREENS, contentsOf, drawAt, everyView, parts, primaries, stateAt, stepsOf, unstage, viewOf, viewWith } from "./fixtures";
 import type { Arrangement, View } from "../src/view";
 import type { FlowState } from "../src/state";
 import sampleJSON from "./data/sample.json";
@@ -208,9 +208,11 @@ test("plain honours reduced motion", () => {
 
 test("plain keeps the house rules for 60 generated versions of each screen", () => {
   try {
-    const screens = Object.keys(sample);
-    same(screens.sort(), ["identity/add-passkey", "identity/sign-in", "identity/signed-out"], "screens in sample.json");
-    for (const screen of screens) {
+    same(Object.keys(sample).sort(), parts.screens.map((c) => c.screen).sort(), "screens in sample.json");
+    for (const name of ["identity/sign-in", "identity/add-passkey", "identity/signed-out"]) {
+      ok(SCREENS.includes(name), `plain no longer draws ${name}`);
+    }
+    for (const screen of SCREENS) {
       const list = sample[screen]!;
       same(list.length, 60, `${screen}: versions`);
       const first = contentsOf(screen).steps[0]!.id;

@@ -33,6 +33,13 @@ const (
 	maxHint          = 120
 	maxNotice        = 240
 	maxWord          = 40
+	maxFacts         = 8
+	maxFactLabel     = 60
+	maxListLabel     = 80
+	maxEmpty         = 240
+	minOptions       = 2
+	maxOptions       = 8
+	maxOptionLabel   = 40
 )
 
 var (
@@ -41,7 +48,7 @@ var (
 	doesPattern   = regexp.MustCompile(`^[a-z][a-zA-Z0-9]{0,39}$`)
 
 	tones   = []string{"info", "problem", "success"}
-	kinds   = []string{"text", "email", "code"}
+	kinds   = []string{"text", "email", "code", "choice"}
 	weights = []string{"primary", "secondary", "quiet"}
 )
 
@@ -57,13 +64,30 @@ type Contents struct {
 
 // Step is one state of a screen.
 type Step struct {
+	ID         string      `json:"id"`
+	Busy       bool        `json:"busy,omitempty"`
+	Title      string      `json:"title"`
+	Lead       string      `json:"lead,omitempty"`
+	Facts      []Fact      `json:"facts,omitempty"` // at most 8
+	Notices    []Notice    `json:"notices,omitempty"`
+	Fields     []Field     `json:"fields,omitempty"`
+	Actions    []Action    `json:"actions,omitempty"`
+	Collection *Collection `json:"collection,omitempty"`
+}
+
+// Fact is a labelled value. The flow supplies the value.
+type Fact struct {
+	ID    string `json:"id"`
+	Label string `json:"label"` // at most 60 characters
+}
+
+// Collection is a list of items. The flow supplies the items; the contents
+// name the list, say what an empty one reads, and give each item's actions.
+type Collection struct {
 	ID      string   `json:"id"`
-	Busy    bool     `json:"busy,omitempty"`
-	Title   string   `json:"title"`
-	Lead    string   `json:"lead,omitempty"`
-	Notices []Notice `json:"notices,omitempty"`
-	Fields  []Field  `json:"fields,omitempty"`
-	Actions []Action `json:"actions,omitempty"`
+	Label   string   `json:"label"`             // at most 80 characters
+	Empty   string   `json:"empty"`             // at most 240 characters
+	Actions []Action `json:"actions,omitempty"` // at most 4, none primary
 }
 
 // Notice is a message a step may show. Tone is info, problem or success.
@@ -73,23 +97,57 @@ type Notice struct {
 	Text string `json:"text"`
 }
 
-// Field is a text box. Kind is text, email or code.
+// Field is a text box, or a pick among options. Kind is text, email, code or
+// choice; only a choice has options or does.
 type Field struct {
-	ID       string `json:"id"`
-	Label    string `json:"label"`
-	Kind     string `json:"kind"`
-	Required bool   `json:"required"`
-	Autofill string `json:"autofill,omitempty"`
-	Hint     string `json:"hint,omitempty"`
+	ID       string        `json:"id"`
+	Label    string        `json:"label"`
+	Kind     string        `json:"kind"`
+	Required bool          `json:"required"`
+	Autofill string        `json:"autofill,omitempty"`
+	Hint     string        `json:"hint,omitempty"`
+	Options  []FieldOption `json:"options,omitempty"` // none, or 2 to 8; with none the flow supplies them
+	Does     string        `json:"does,omitempty"`    // what the flow does when the pick changes
+}
+
+// FieldOption is one option of a choice.
+type FieldOption struct {
+	ID    string `json:"id"`
+	Label string `json:"label"` // at most 40 characters
 }
 
 // Action is a button. Weight is primary, secondary or quiet; Does names what
-// the flow does when it is pressed.
+// the flow does when it is pressed. Toggle marks an action that is on or
+// off, such as a like; only a collection's action may be one.
 type Action struct {
 	ID     string `json:"id"`
 	Label  string `json:"label"`
 	Weight string `json:"weight"`
 	Does   string `json:"does"`
+	Toggle bool   `json:"toggle,omitempty"`
+}
+
+// Clone returns a copy of the contents that shares no map, slice or pointer
+// with them.
+func (c Contents) Clone() Contents {
+	c.Words = maps.Clone(c.Words)
+	c.Steps = slices.Clone(c.Steps)
+	for i := range c.Steps {
+		s := &c.Steps[i]
+		s.Facts = slices.Clone(s.Facts)
+		s.Notices = slices.Clone(s.Notices)
+		s.Fields = slices.Clone(s.Fields)
+		for j := range s.Fields {
+			s.Fields[j].Options = slices.Clone(s.Fields[j].Options)
+		}
+		s.Actions = slices.Clone(s.Actions)
+		if s.Collection != nil {
+			list := *s.Collection
+			list.Actions = slices.Clone(list.Actions)
+			s.Collection = &list
+		}
+	}
+	return c
 }
 
 // ParseContents reads contents strictly: unknown fields, data after the
@@ -147,6 +205,11 @@ func (c Contents) Check() error {
 		if err := s.check(); err != nil {
 			return fmt.Errorf("step %q: %w", s.ID, err)
 		}
+		// The drawing quotes a notice's reference under this word and holds
+		// no word of its own.
+		if len(s.Notices) > 0 && c.Words["reference"] == "" {
+			return fmt.Errorf("step %q has notices, so the contents need the word reference", s.ID)
+		}
 	}
 	return nil
 }
@@ -167,7 +230,19 @@ func (s Step) check() error {
 	if len(s.Actions) > maxActions {
 		return fmt.Errorf("%d actions, more than %d", len(s.Actions), maxActions)
 	}
+	if len(s.Facts) > maxFacts {
+		return fmt.Errorf("%d facts, more than %d", len(s.Facts), maxFacts)
+	}
 	seen := map[string]bool{}
+	for _, f := range s.Facts {
+		if err := id("fact", f.ID, seen); err != nil {
+			return err
+		}
+		if err := text("fact "+f.ID+" label", f.Label, maxFactLabel, true); err != nil {
+			return err
+		}
+	}
+	seen = map[string]bool{}
 	for _, n := range s.Notices {
 		if err := id("notice", n.ID, seen); err != nil {
 			return err
@@ -193,21 +268,19 @@ func (s Step) check() error {
 		if err := text("field "+f.ID+" hint", f.Hint, maxHint, false); err != nil {
 			return err
 		}
+		if err := f.checkChoice(); err != nil {
+			return err
+		}
 	}
+	// A step's actions and its collection's actions share their ids.
 	seen = map[string]bool{}
 	primary := 0
 	for _, a := range s.Actions {
-		if err := id("action", a.ID, seen); err != nil {
+		if err := a.check(seen); err != nil {
 			return err
 		}
-		if err := text("action "+a.ID+" label", a.Label, maxActionLabel, true); err != nil {
-			return err
-		}
-		if err := oneOf("action "+a.ID+" weight", a.Weight, weights); err != nil {
-			return err
-		}
-		if !doesPattern.MatchString(a.Does) {
-			return fmt.Errorf("action %s does %q is not a name such as passkeySignIn", a.ID, a.Does)
+		if a.Toggle {
+			return fmt.Errorf("action %s is a toggle; only a collection's action may be one", a.ID)
 		}
 		if a.Weight == "primary" {
 			primary++
@@ -215,6 +288,79 @@ func (s Step) check() error {
 	}
 	if primary > 1 {
 		return errors.New("more than one primary action; a step has at most one primary action")
+	}
+	if s.Collection != nil {
+		if err := s.Collection.check(seen); err != nil {
+			return fmt.Errorf("collection %q: %w", s.Collection.ID, err)
+		}
+	}
+	return nil
+}
+
+// checkChoice checks what only a choice may have: options and does.
+func (f Field) checkChoice() error {
+	if f.Kind != "choice" {
+		if len(f.Options) > 0 || f.Does != "" {
+			return fmt.Errorf("field %s has options or does, which only a choice may have", f.ID)
+		}
+		return nil
+	}
+	if n := len(f.Options); n != 0 && (n < minOptions || n > maxOptions) {
+		return fmt.Errorf("field %s has %d options; a choice has none, or %d to %d", f.ID, n, minOptions, maxOptions)
+	}
+	seen := map[string]bool{}
+	for _, o := range f.Options {
+		if err := id("field "+f.ID+" option", o.ID, seen); err != nil {
+			return err
+		}
+		if err := text("field "+f.ID+" option "+o.ID+" label", o.Label, maxOptionLabel, true); err != nil {
+			return err
+		}
+	}
+	if f.Does != "" && !doesPattern.MatchString(f.Does) {
+		return fmt.Errorf("field %s does %q is not a name such as pickScreen", f.ID, f.Does)
+	}
+	return nil
+}
+
+// check checks the action's id against seen, then its label, weight and does.
+func (a Action) check(seen map[string]bool) error {
+	if err := id("action", a.ID, seen); err != nil {
+		return err
+	}
+	if err := text("action "+a.ID+" label", a.Label, maxActionLabel, true); err != nil {
+		return err
+	}
+	if err := oneOf("action "+a.ID+" weight", a.Weight, weights); err != nil {
+		return err
+	}
+	if !doesPattern.MatchString(a.Does) {
+		return fmt.Errorf("action %s does %q is not a name such as passkeySignIn", a.ID, a.Does)
+	}
+	return nil
+}
+
+// check checks the collection. seen holds the ids of its step's actions.
+func (l Collection) check(seen map[string]bool) error {
+	if err := id("collection", l.ID, map[string]bool{}); err != nil {
+		return err
+	}
+	if err := text("label", l.Label, maxListLabel, true); err != nil {
+		return err
+	}
+	if err := text("empty text", l.Empty, maxEmpty, true); err != nil {
+		return err
+	}
+	if len(l.Actions) > maxActions {
+		return fmt.Errorf("%d actions, more than %d", len(l.Actions), maxActions)
+	}
+	for _, a := range l.Actions {
+		if err := a.check(seen); err != nil {
+			return err
+		}
+		if a.Weight == "primary" {
+			return fmt.Errorf("action %s is primary; a collection's action never is", a.ID)
+		}
 	}
 	return nil
 }

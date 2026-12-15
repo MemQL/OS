@@ -1,0 +1,17 @@
+{
+  "format": 1,
+  "screen": "os/sandbox",
+  "words": { "reference": "Reference" },
+  "steps": [
+    { "id": "opening", "busy": true, "title": "Opening the sandbox", "lead": "One moment." },
+    { "id": "problem", "title": "The sandbox didn't open",
+      "notices": [
+        { "id": "invalid", "tone": "problem", "text": "This link isn't valid. Open the sandbox's address again." },
+        { "id": "refused", "tone": "problem", "text": "Your account can't open this sandbox." },
+        { "id": "unreachable", "tone": "problem", "text": "Can't reach the instance. Check your connection, then try again." },
+        { "id": "server", "tone": "problem", "text": "Something went wrong on our side. Try again in a moment." } ],
+      "actions": [
+        { "id": "home", "label": "Home", "weight": "primary", "does": "openHome" },
+        { "id": "sign-out", "label": "Sign out", "weight": "quiet", "does": "signOut" } ] }
+  ]
+}

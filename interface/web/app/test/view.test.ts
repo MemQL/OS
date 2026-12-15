@@ -1,6 +1,12 @@
 import { test, ok, same } from "./harness";
 import { parseView, ROLES } from "../src/view";
 import golden from "./data/view.sign-in.json";
+import builtin from "../src/builtin/views.json";
+
+/** A fresh copy of the built-in view of the screen, to change. */
+function builtinCopy(screen: string): any {
+  return JSON.parse(JSON.stringify((builtin as Record<string, unknown>)[screen]));
+}
 
 /** A fresh copy of the golden view, to change. */
 function copy(): any {
@@ -44,4 +50,59 @@ test("the page knows the eleven roles", () => {
     ["brand", "title", "lead", "notices", "fields", "actions", "alternatives", "facts", "progress", "legal", "collection"],
     "roles",
   );
+});
+
+test("a view with facts, a collection and a choice parses", () => {
+  const { view, fellBack } = parseView(builtinCopy("os/screens"));
+  ok(!fellBack, "fell back");
+  const manage = view.contents.steps.find((s) => s.id === "manage");
+  ok(manage, "no step manage");
+  same(manage.collection?.actions?.map((a) => [a.id, a.toggle ?? false]),
+    [["like", true], ["dislike", true], ["make-default", false]], "the collection's actions");
+  same(manage.fields?.map((f) => [f.kind, f.does, f.options?.length ?? 0]),
+    [["choice", "pickScreen", 0], ["choice", "pickLook", 0], ["choice", "pickMode", 2]], "the choices");
+  const home = parseView(builtinCopy("os/home")).view;
+  same(home.contents.steps[1]?.facts?.map((f) => f.id), ["name", "account", "role"], "home's facts");
+});
+
+test("a view whose choice has one option falls back", () => {
+  const raw = builtinCopy("os/screens");
+  const mode = raw.contents.steps.find((s: any) => s.id === "manage").fields.find((f: any) => f.id === "mode");
+  mode.options = [mode.options[0]];
+  let threw = false;
+  try {
+    parseView(raw);
+  } catch {
+    threw = true;
+  }
+  ok(threw, "parseView read a choice of one option, so the page would not draw its built-in view");
+});
+
+test("a field of a kind the page does not know falls back", () => {
+  const raw = copy();
+  raw.contents.steps[0].fields = [{ id: "pick", label: "Pick", kind: "slider", required: true }];
+  let threw = false;
+  try {
+    parseView(raw);
+  } catch {
+    threw = true;
+  }
+  ok(threw, "parseView read a field of kind slider");
+});
+
+test("the built-in arrangement places a list screen's facts and collection", () => {
+  for (const screen of ["os/home", "os/screens"]) {
+    const raw = builtinCopy(screen);
+    raw.arrangement.frame = "spiral";
+    const { view, fellBack } = parseView(raw);
+    ok(fellBack, `${screen}: did not fall back`);
+    const want = screen === "os/home" ? "facts" : "collection";
+    ok(view.arrangement.regions.main?.includes(want), `${screen}: main has no ${want}`);
+  }
+});
+
+test("a view that leaves out its collection's role falls back", () => {
+  const raw = builtinCopy("os/screens");
+  raw.arrangement.regions.main = raw.arrangement.regions.main.filter((r: string) => r !== "collection");
+  ok(parseView(raw).fellBack, "did not fall back");
 });

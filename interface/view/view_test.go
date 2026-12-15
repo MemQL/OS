@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/MemQL/OS/interface/catalogue"
 	"github.com/MemQL/OS/interface/generate"
 	"github.com/MemQL/OS/interface/identity"
 	"github.com/MemQL/OS/interface/look"
@@ -189,6 +190,15 @@ type kitPart struct {
 	Colours map[string]view.Colours `json:"colours"`
 }
 
+// shipped returns the contents of every screen of the catalogue, in its order.
+func shipped() []screen.Contents {
+	var all []screen.Contents
+	for _, e := range catalogue.All() {
+		all = append(all, e.Contents)
+	}
+	return all
+}
+
 type parts struct {
 	Screens  []screen.Contents          `json:"screens"`
 	Versions map[string][]generate.Made `json:"versions"`
@@ -197,7 +207,7 @@ type parts struct {
 }
 
 func TestGoldenParts(t *testing.T) {
-	p := parts{Screens: identity.Screens(), Versions: map[string][]generate.Made{}, Kits: map[string]kitPart{}}
+	p := parts{Screens: shipped(), Versions: map[string][]generate.Made{}, Kits: map[string]kitPart{}}
 	for _, c := range p.Screens {
 		made := generate.Starters(c.Shape())
 		if len(made) != 8 {
@@ -234,14 +244,18 @@ func TestGoldenParts(t *testing.T) {
 		}
 		p.Kits[name] = part
 	}
+	if len(p.Screens) != 6 || p.Screens[0].Screen != "identity/sign-in" {
+		t.Fatalf("parts.json would hold %d screens, the first %s; want six, sign-in first", len(p.Screens), p.Screens[0].Screen)
+	}
 	golden(t, "parts.json", p)
 }
 
 // TestGoldenSample writes the versions the browser tests hold to the house
-// rules: for each screen, 60 versions made by rules far from its starters.
+// rules: for each of the six screens, 60 versions made by rules far from its
+// starters.
 func TestGoldenSample(t *testing.T) {
 	sample := map[string][]screen.Arrangement{}
-	for _, c := range identity.Screens() {
+	for _, c := range shipped() {
 		s := c.Shape()
 		var starters []screen.Arrangement
 		for _, m := range generate.Starters(s) {
@@ -255,28 +269,31 @@ func TestGoldenSample(t *testing.T) {
 			sample[c.Screen] = append(sample[c.Screen], m.Arrangement)
 		}
 	}
+	if len(sample) != 6 {
+		t.Fatalf("%d screens, want 6", len(sample))
+	}
 	golden(t, "sample.json", sample)
 }
 
 // TestBuiltInViews writes the views the page draws when it cannot read one:
-// each of the three screens in the starter centered-plain, the look quiet and
+// each of the six screens in the starter centered-plain, the look quiet and
 // the neutral kit, by screen name.
 func TestBuiltInViews(t *testing.T) {
 	views := map[string]view.View{}
-	for _, c := range identity.Screens() {
+	for _, c := range shipped() {
 		v, err := view.Assemble(c, starter(t, c, "centered-plain"), quiet(t), view.Brand{Name: "Example"}, look.Neutral(), "plain")
 		if err != nil {
 			t.Fatalf("%s: %v", c.Screen, err)
 		}
 		views[c.Screen] = v
 	}
-	for _, name := range []string{"identity/sign-in", "identity/add-passkey", "identity/signed-out"} {
+	for _, name := range []string{"identity/sign-in", "identity/add-passkey", "identity/signed-out", "os/home", "os/screens", "os/sandbox"} {
 		if _, ok := views[name]; !ok {
 			t.Fatalf("no screen %s", name)
 		}
 	}
-	if len(views) != 3 {
-		t.Fatalf("%d screens, want 3", len(views))
+	if len(views) != 6 {
+		t.Fatalf("%d screens, want 6", len(views))
 	}
 	goldenAt(t, builtin, views)
 }

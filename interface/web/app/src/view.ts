@@ -58,13 +58,26 @@ export interface Notice {
   text: string;
 }
 
+/** The kinds of field. A choice is one pick among options. */
+const KINDS = ["text", "email", "code", "choice"] as const;
+
+/** One option of a choice. */
+export interface FieldOption {
+  id: string;
+  label: string;
+}
+
 export interface Field {
   id: string;
   label: string;
-  kind: "text" | "email" | "code";
+  kind: (typeof KINDS)[number];
   required: boolean;
   autofill?: string;
   hint?: string;
+  /** A choice's options: none, when the flow supplies them, or 2 to 8. */
+  options?: FieldOption[];
+  /** What the flow does when a choice's pick changes. */
+  does?: string;
 }
 
 export interface Action {
@@ -72,6 +85,22 @@ export interface Action {
   label: string;
   weight: "primary" | "secondary" | "quiet";
   does: string;
+  /** An action that is on or off, such as a like. Only in a collection. */
+  toggle?: boolean;
+}
+
+/** A labelled value. The flow supplies the value. */
+export interface Fact {
+  id: string;
+  label: string;
+}
+
+/** A list of items the flow supplies, with what an empty one reads and each item's actions. */
+export interface Collection {
+  id: string;
+  label: string;
+  empty: string;
+  actions?: Action[];
 }
 
 export interface Step {
@@ -79,9 +108,11 @@ export interface Step {
   busy?: boolean;
   title: string;
   lead?: string;
+  facts?: Fact[];
   notices?: Notice[];
   fields?: Field[];
   actions?: Action[];
+  collection?: Collection;
 }
 
 /** What a screen says and offers, step by step. */
@@ -169,7 +200,8 @@ function has<T extends object>(o: T, key: PropertyKey): key is keyof T {
 
 /**
  * Reads a view. It throws when the view or its contents are missing or not
- * format 1. An arrangement with a frame, region, role or option this page
+ * format 1, or a field is of a kind this page does not know or is a choice
+ * whose options are neither none nor 2 to 8. An arrangement with a frame, region, role or option this page
  * does not know is replaced by fallbackArrangement, and fellBack is set.
  */
 export function parseView(json: unknown): { view: View; fellBack: boolean } {
@@ -183,10 +215,25 @@ export function parseView(json: unknown): { view: View; fellBack: boolean } {
   if (!Array.isArray(contents.steps) || contents.steps.length === 0) {
     throw new Error("the view's contents have no step");
   }
+  for (const step of contents.steps as unknown[]) {
+    const fields = isObject(step) ? step.fields : undefined;
+    for (const field of Array.isArray(fields) ? (fields as unknown[]) : []) {
+      if (!isObject(field) || !readableField(field)) {
+        throw new Error("the view's contents have a field this page cannot read");
+      }
+    }
+  }
   const c = contents as unknown as Contents;
   const known = knownArrangement(json.arrangement, c);
   const view = { ...json, contents: c, arrangement: known ?? fallbackArrangement(c) } as unknown as View;
   return { view, fellBack: known === undefined };
+}
+
+/** Whether the field is of a known kind, and only a choice has options: none, or 2 to 8. */
+function readableField(f: Loose): boolean {
+  if (!(KINDS as readonly unknown[]).includes(f.kind)) return false;
+  if (f.options === undefined) return true;
+  return f.kind === "choice" && Array.isArray(f.options) && f.options.length >= 2 && f.options.length <= 8;
 }
 
 /**
@@ -242,6 +289,8 @@ function rolesOf(c: Contents): Role[] {
     if (s.notices?.length) used.add("notices");
     if (s.fields?.length) used.add("fields");
     if (s.actions?.length) used.add("actions");
+    if (s.facts?.length) used.add("facts");
+    if (s.collection) used.add("collection");
   }
   return ROLES.filter((r) => used.has(r));
 }

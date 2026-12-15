@@ -5303,5 +5303,5490 @@
         "asideSide": "start"
       }
     }
+  ],
+  "os/home": [
+    {
+      "format": 1,
+      "screen": "os/home",
+      "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "notices",
+          "title",
+          "lead",
+          "facts",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "compact",
+        "align": "center",
+        "surface": "plain",
+        "width": "medium",
+        "actions": "center",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "name",
+        "brandSize": "medium",
+        "progress": "none",
+        "asideSide": "end"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/home",
+      "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+      "frame": "full",
+      "regions": {
+        "backdrop": [],
+        "main": [
+          "brand",
+          "notices",
+          "title",
+          "lead",
+          "facts",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "center",
+        "surface": "panel",
+        "width": "wide",
+        "actions": "center",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "name",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/home",
+      "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "notices",
+          "title",
+          "lead",
+          "facts",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "normal",
+        "align": "center",
+        "surface": "panel",
+        "width": "wide",
+        "actions": "full",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "mark",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/home",
+      "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+      "frame": "full",
+      "regions": {
+        "backdrop": [
+          "brand"
+        ],
+        "main": [
+          "notices",
+          "title",
+          "lead",
+          "facts",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "start",
+        "surface": "panel",
+        "width": "medium",
+        "actions": "end",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "name",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/home",
+      "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+      "frame": "center",
+      "regions": {
+        "main": [
+          "brand",
+          "title",
+          "lead",
+          "facts",
+          "notices",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "compact",
+        "align": "start",
+        "surface": "plain",
+        "width": "medium",
+        "actions": "start",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "name",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/home",
+      "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+      "frame": "center",
+      "regions": {
+        "main": [
+          "brand",
+          "notices",
+          "title",
+          "lead",
+          "facts",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "center",
+        "surface": "panel",
+        "width": "medium",
+        "actions": "center",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "mark",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/home",
+      "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "title",
+          "lead",
+          "facts",
+          "notices",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "compact",
+        "align": "start",
+        "surface": "panel",
+        "width": "wide",
+        "actions": "end",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "name",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/home",
+      "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "notices",
+          "title",
+          "lead",
+          "facts",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "compact",
+        "align": "start",
+        "surface": "panel",
+        "width": "medium",
+        "actions": "end",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "mark-and-name",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "end"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/home",
+      "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "title",
+          "lead",
+          "facts",
+          "notices",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "normal",
+        "align": "center",
+        "surface": "panel",
+        "width": "wide",
+        "actions": "center",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "mark-and-name",
+        "brandSize": "medium",
+        "progress": "none",
+        "asideSide": "end"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/home",
+      "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+      "frame": "top",
+      "regions": {
+        "bar": [
+          "brand"
+        ],
+        "main": [
+          "notices",
+          "title",
+          "lead",
+          "facts",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "compact",
+        "align": "start",
+        "surface": "plain",
+        "width": "wide",
+        "actions": "end",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "mark",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/home",
+      "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "notices",
+          "title",
+          "lead",
+          "facts",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "start",
+        "surface": "plain",
+        "width": "medium",
+        "actions": "end",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "mark",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/home",
+      "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+      "frame": "top",
+      "regions": {
+        "bar": [
+          "brand"
+        ],
+        "main": [
+          "title",
+          "lead",
+          "facts",
+          "notices",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "compact",
+        "align": "center",
+        "surface": "panel",
+        "width": "wide",
+        "actions": "center",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "mark",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/home",
+      "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+      "frame": "full",
+      "regions": {
+        "backdrop": [],
+        "main": [
+          "brand",
+          "notices",
+          "title",
+          "lead",
+          "facts",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "normal",
+        "align": "start",
+        "surface": "panel",
+        "width": "medium",
+        "actions": "start",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "mark",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/home",
+      "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "title",
+          "lead",
+          "facts",
+          "notices",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "center",
+        "surface": "plain",
+        "width": "narrow",
+        "actions": "center",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "mark",
+        "brandSize": "medium",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/home",
+      "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+      "frame": "center",
+      "regions": {
+        "main": [
+          "brand",
+          "title",
+          "lead",
+          "facts",
+          "notices",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "center",
+        "surface": "plain",
+        "width": "wide",
+        "actions": "center",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "mark",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/home",
+      "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+      "frame": "center",
+      "regions": {
+        "main": [
+          "brand",
+          "notices",
+          "title",
+          "lead",
+          "facts",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "compact",
+        "align": "start",
+        "surface": "panel",
+        "width": "wide",
+        "actions": "end",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "name",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/home",
+      "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+      "frame": "full",
+      "regions": {
+        "backdrop": [],
+        "main": [
+          "brand",
+          "title",
+          "lead",
+          "facts",
+          "notices",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "normal",
+        "align": "center",
+        "surface": "panel",
+        "width": "medium",
+        "actions": "center",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "mark",
+        "brandSize": "medium",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/home",
+      "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+      "frame": "center",
+      "regions": {
+        "main": [
+          "brand",
+          "notices",
+          "title",
+          "lead",
+          "facts",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "normal",
+        "align": "center",
+        "surface": "plain",
+        "width": "wide",
+        "actions": "full",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "name",
+        "brandSize": "medium",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/home",
+      "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "notices",
+          "title",
+          "lead",
+          "facts",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "start",
+        "surface": "panel",
+        "width": "narrow",
+        "actions": "start",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "name",
+        "brandSize": "medium",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/home",
+      "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+      "frame": "full",
+      "regions": {
+        "backdrop": [
+          "brand"
+        ],
+        "main": [
+          "notices",
+          "title",
+          "lead",
+          "facts",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "compact",
+        "align": "center",
+        "surface": "panel",
+        "width": "wide",
+        "actions": "center",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "mark-and-name",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/home",
+      "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "title",
+          "lead",
+          "facts",
+          "notices",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "center",
+        "surface": "plain",
+        "width": "wide",
+        "actions": "full",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "name",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "end"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/home",
+      "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+      "frame": "center",
+      "regions": {
+        "main": [
+          "brand",
+          "title",
+          "lead",
+          "facts",
+          "notices",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "normal",
+        "align": "start",
+        "surface": "panel",
+        "width": "wide",
+        "actions": "start",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "mark",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/home",
+      "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+      "frame": "top",
+      "regions": {
+        "bar": [
+          "brand"
+        ],
+        "main": [
+          "notices",
+          "title",
+          "lead",
+          "facts",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "compact",
+        "align": "center",
+        "surface": "plain",
+        "width": "narrow",
+        "actions": "center",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "mark-and-name",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/home",
+      "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+      "frame": "full",
+      "regions": {
+        "backdrop": [
+          "brand"
+        ],
+        "main": [
+          "title",
+          "lead",
+          "facts",
+          "notices",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "compact",
+        "align": "start",
+        "surface": "panel",
+        "width": "wide",
+        "actions": "end",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "mark-and-name",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/home",
+      "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "title",
+          "lead",
+          "facts",
+          "notices",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "compact",
+        "align": "start",
+        "surface": "plain",
+        "width": "medium",
+        "actions": "end",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "mark-and-name",
+        "brandSize": "medium",
+        "progress": "none",
+        "asideSide": "end"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/home",
+      "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "notices",
+          "title",
+          "lead",
+          "facts",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "normal",
+        "align": "start",
+        "surface": "panel",
+        "width": "narrow",
+        "actions": "full",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "mark",
+        "brandSize": "medium",
+        "progress": "none",
+        "asideSide": "end"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/home",
+      "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "notices",
+          "title",
+          "lead",
+          "facts",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "normal",
+        "align": "start",
+        "surface": "plain",
+        "width": "wide",
+        "actions": "full",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "name",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "end"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/home",
+      "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "notices",
+          "title",
+          "lead",
+          "facts",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "compact",
+        "align": "center",
+        "surface": "plain",
+        "width": "narrow",
+        "actions": "full",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "mark-and-name",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/home",
+      "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+      "frame": "top",
+      "regions": {
+        "bar": [
+          "brand"
+        ],
+        "main": [
+          "title",
+          "lead",
+          "facts",
+          "notices",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "compact",
+        "align": "start",
+        "surface": "panel",
+        "width": "narrow",
+        "actions": "end",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "name",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/home",
+      "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+      "frame": "full",
+      "regions": {
+        "backdrop": [],
+        "main": [
+          "brand",
+          "title",
+          "lead",
+          "facts",
+          "notices",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "normal",
+        "align": "start",
+        "surface": "panel",
+        "width": "wide",
+        "actions": "end",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "name",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/home",
+      "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "title",
+          "lead",
+          "facts",
+          "notices",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "normal",
+        "align": "center",
+        "surface": "panel",
+        "width": "medium",
+        "actions": "full",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "name",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/home",
+      "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+      "frame": "center",
+      "regions": {
+        "main": [
+          "brand",
+          "notices",
+          "title",
+          "lead",
+          "facts",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "normal",
+        "align": "start",
+        "surface": "panel",
+        "width": "medium",
+        "actions": "start",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "mark-and-name",
+        "brandSize": "medium",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/home",
+      "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+      "frame": "top",
+      "regions": {
+        "bar": [
+          "brand"
+        ],
+        "main": [
+          "title",
+          "lead",
+          "facts",
+          "notices",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "center",
+        "surface": "plain",
+        "width": "medium",
+        "actions": "center",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "name",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/home",
+      "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+      "frame": "top",
+      "regions": {
+        "bar": [
+          "brand"
+        ],
+        "main": [
+          "notices",
+          "title",
+          "lead",
+          "facts",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "start",
+        "surface": "panel",
+        "width": "medium",
+        "actions": "full",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "mark-and-name",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/home",
+      "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+      "frame": "center",
+      "regions": {
+        "main": [
+          "brand",
+          "title",
+          "lead",
+          "facts",
+          "notices",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "normal",
+        "align": "start",
+        "surface": "plain",
+        "width": "wide",
+        "actions": "full",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "mark-and-name",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/home",
+      "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+      "frame": "center",
+      "regions": {
+        "main": [
+          "brand",
+          "title",
+          "lead",
+          "facts",
+          "notices",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "start",
+        "surface": "panel",
+        "width": "medium",
+        "actions": "end",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "name",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/home",
+      "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "notices",
+          "title",
+          "lead",
+          "facts",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "normal",
+        "align": "start",
+        "surface": "plain",
+        "width": "wide",
+        "actions": "start",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "mark-and-name",
+        "brandSize": "medium",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/home",
+      "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "notices",
+          "title",
+          "lead",
+          "facts",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "center",
+        "surface": "panel",
+        "width": "medium",
+        "actions": "center",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "mark",
+        "brandSize": "medium",
+        "progress": "none",
+        "asideSide": "end"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/home",
+      "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+      "frame": "full",
+      "regions": {
+        "backdrop": [],
+        "main": [
+          "brand",
+          "title",
+          "lead",
+          "facts",
+          "notices",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "center",
+        "surface": "panel",
+        "width": "wide",
+        "actions": "center",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "mark-and-name",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/home",
+      "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+      "frame": "full",
+      "regions": {
+        "backdrop": [],
+        "main": [
+          "brand",
+          "notices",
+          "title",
+          "lead",
+          "facts",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "start",
+        "surface": "panel",
+        "width": "wide",
+        "actions": "end",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "mark-and-name",
+        "brandSize": "medium",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/home",
+      "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+      "frame": "center",
+      "regions": {
+        "main": [
+          "brand",
+          "notices",
+          "title",
+          "lead",
+          "facts",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "normal",
+        "align": "start",
+        "surface": "plain",
+        "width": "medium",
+        "actions": "start",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "mark",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/home",
+      "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "title",
+          "lead",
+          "facts",
+          "notices",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "compact",
+        "align": "center",
+        "surface": "panel",
+        "width": "medium",
+        "actions": "full",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "mark",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "end"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/home",
+      "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+      "frame": "top",
+      "regions": {
+        "bar": [
+          "brand"
+        ],
+        "main": [
+          "notices",
+          "title",
+          "lead",
+          "facts",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "normal",
+        "align": "start",
+        "surface": "plain",
+        "width": "narrow",
+        "actions": "start",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "name",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/home",
+      "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+      "frame": "full",
+      "regions": {
+        "backdrop": [],
+        "main": [
+          "brand",
+          "notices",
+          "title",
+          "lead",
+          "facts",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "normal",
+        "align": "center",
+        "surface": "panel",
+        "width": "narrow",
+        "actions": "full",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "mark-and-name",
+        "brandSize": "medium",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/home",
+      "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "title",
+          "lead",
+          "facts",
+          "notices",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "normal",
+        "align": "start",
+        "surface": "plain",
+        "width": "narrow",
+        "actions": "start",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "name",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "end"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/home",
+      "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+      "frame": "full",
+      "regions": {
+        "backdrop": [],
+        "main": [
+          "brand",
+          "title",
+          "lead",
+          "facts",
+          "notices",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "start",
+        "surface": "panel",
+        "width": "narrow",
+        "actions": "start",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "mark",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/home",
+      "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+      "frame": "center",
+      "regions": {
+        "main": [
+          "brand",
+          "title",
+          "lead",
+          "facts",
+          "notices",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "center",
+        "surface": "panel",
+        "width": "wide",
+        "actions": "center",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "name",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/home",
+      "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+      "frame": "full",
+      "regions": {
+        "backdrop": [
+          "brand"
+        ],
+        "main": [
+          "title",
+          "lead",
+          "facts",
+          "notices",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "center",
+        "surface": "panel",
+        "width": "wide",
+        "actions": "center",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "name",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/home",
+      "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "notices",
+          "title",
+          "lead",
+          "facts",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "compact",
+        "align": "center",
+        "surface": "panel",
+        "width": "narrow",
+        "actions": "full",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "name",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "end"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/home",
+      "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "title",
+          "lead",
+          "facts",
+          "notices",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "start",
+        "surface": "panel",
+        "width": "medium",
+        "actions": "start",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "mark-and-name",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/home",
+      "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+      "frame": "full",
+      "regions": {
+        "backdrop": [
+          "brand"
+        ],
+        "main": [
+          "title",
+          "lead",
+          "facts",
+          "notices",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "normal",
+        "align": "start",
+        "surface": "panel",
+        "width": "medium",
+        "actions": "start",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "name",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/home",
+      "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "title",
+          "lead",
+          "facts",
+          "notices",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "start",
+        "surface": "panel",
+        "width": "medium",
+        "actions": "full",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "name",
+        "brandSize": "medium",
+        "progress": "none",
+        "asideSide": "end"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/home",
+      "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "notices",
+          "title",
+          "lead",
+          "facts",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "center",
+        "surface": "plain",
+        "width": "wide",
+        "actions": "full",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "mark",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "end"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/home",
+      "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "notices",
+          "title",
+          "lead",
+          "facts",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "center",
+        "surface": "panel",
+        "width": "medium",
+        "actions": "center",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "name",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/home",
+      "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+      "frame": "full",
+      "regions": {
+        "backdrop": [
+          "brand"
+        ],
+        "main": [
+          "notices",
+          "title",
+          "lead",
+          "facts",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "normal",
+        "align": "start",
+        "surface": "panel",
+        "width": "narrow",
+        "actions": "start",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "mark",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/home",
+      "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "title",
+          "lead",
+          "facts",
+          "notices",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "compact",
+        "align": "center",
+        "surface": "plain",
+        "width": "wide",
+        "actions": "center",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "mark-and-name",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/home",
+      "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+      "frame": "center",
+      "regions": {
+        "main": [
+          "brand",
+          "title",
+          "lead",
+          "facts",
+          "notices",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "compact",
+        "align": "start",
+        "surface": "panel",
+        "width": "narrow",
+        "actions": "end",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "mark-and-name",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/home",
+      "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "title",
+          "lead",
+          "facts",
+          "notices",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "normal",
+        "align": "start",
+        "surface": "plain",
+        "width": "medium",
+        "actions": "start",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "mark",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/home",
+      "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+      "frame": "center",
+      "regions": {
+        "main": [
+          "brand",
+          "notices",
+          "title",
+          "lead",
+          "facts",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "compact",
+        "align": "start",
+        "surface": "panel",
+        "width": "narrow",
+        "actions": "full",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "mark",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/home",
+      "shape": "2f88190f9f23f3a5f495f1cb2786bcee91d5e83fc967931dd1b64e9e086c32c4",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "notices",
+          "title",
+          "lead",
+          "facts",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "start",
+        "surface": "plain",
+        "width": "narrow",
+        "actions": "full",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "mark-and-name",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "end"
+      }
+    }
+  ],
+  "os/sandbox": [
+    {
+      "format": 1,
+      "screen": "os/sandbox",
+      "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "notices",
+          "title",
+          "lead",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "compact",
+        "align": "center",
+        "surface": "plain",
+        "width": "medium",
+        "actions": "center",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "name",
+        "brandSize": "medium",
+        "progress": "none",
+        "asideSide": "end"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/sandbox",
+      "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+      "frame": "full",
+      "regions": {
+        "backdrop": [],
+        "main": [
+          "brand",
+          "notices",
+          "title",
+          "lead",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "center",
+        "surface": "panel",
+        "width": "wide",
+        "actions": "center",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "name",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/sandbox",
+      "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "notices",
+          "title",
+          "lead",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "normal",
+        "align": "center",
+        "surface": "panel",
+        "width": "wide",
+        "actions": "full",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "mark",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/sandbox",
+      "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+      "frame": "full",
+      "regions": {
+        "backdrop": [
+          "brand"
+        ],
+        "main": [
+          "notices",
+          "title",
+          "lead",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "start",
+        "surface": "panel",
+        "width": "medium",
+        "actions": "end",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "name",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/sandbox",
+      "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+      "frame": "center",
+      "regions": {
+        "main": [
+          "brand",
+          "title",
+          "lead",
+          "notices",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "compact",
+        "align": "start",
+        "surface": "plain",
+        "width": "medium",
+        "actions": "start",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "name",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/sandbox",
+      "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+      "frame": "center",
+      "regions": {
+        "main": [
+          "brand",
+          "notices",
+          "title",
+          "lead",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "center",
+        "surface": "panel",
+        "width": "medium",
+        "actions": "center",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "mark",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/sandbox",
+      "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "title",
+          "lead",
+          "notices",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "compact",
+        "align": "start",
+        "surface": "panel",
+        "width": "wide",
+        "actions": "end",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "name",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/sandbox",
+      "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "notices",
+          "title",
+          "lead",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "compact",
+        "align": "start",
+        "surface": "panel",
+        "width": "medium",
+        "actions": "end",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "mark-and-name",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "end"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/sandbox",
+      "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "title",
+          "lead",
+          "notices",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "normal",
+        "align": "center",
+        "surface": "panel",
+        "width": "wide",
+        "actions": "center",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "mark-and-name",
+        "brandSize": "medium",
+        "progress": "none",
+        "asideSide": "end"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/sandbox",
+      "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+      "frame": "top",
+      "regions": {
+        "bar": [
+          "brand"
+        ],
+        "main": [
+          "notices",
+          "title",
+          "lead",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "compact",
+        "align": "start",
+        "surface": "plain",
+        "width": "wide",
+        "actions": "end",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "mark",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/sandbox",
+      "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "notices",
+          "title",
+          "lead",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "start",
+        "surface": "plain",
+        "width": "medium",
+        "actions": "end",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "mark",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/sandbox",
+      "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+      "frame": "top",
+      "regions": {
+        "bar": [
+          "brand"
+        ],
+        "main": [
+          "title",
+          "lead",
+          "notices",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "compact",
+        "align": "center",
+        "surface": "panel",
+        "width": "wide",
+        "actions": "center",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "mark",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/sandbox",
+      "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+      "frame": "full",
+      "regions": {
+        "backdrop": [],
+        "main": [
+          "brand",
+          "notices",
+          "title",
+          "lead",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "normal",
+        "align": "start",
+        "surface": "panel",
+        "width": "medium",
+        "actions": "start",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "mark",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/sandbox",
+      "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "title",
+          "lead",
+          "notices",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "center",
+        "surface": "plain",
+        "width": "narrow",
+        "actions": "center",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "mark",
+        "brandSize": "medium",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/sandbox",
+      "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+      "frame": "center",
+      "regions": {
+        "main": [
+          "brand",
+          "title",
+          "lead",
+          "notices",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "center",
+        "surface": "plain",
+        "width": "wide",
+        "actions": "center",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "mark",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/sandbox",
+      "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+      "frame": "center",
+      "regions": {
+        "main": [
+          "brand",
+          "notices",
+          "title",
+          "lead",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "compact",
+        "align": "start",
+        "surface": "panel",
+        "width": "wide",
+        "actions": "end",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "name",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/sandbox",
+      "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+      "frame": "full",
+      "regions": {
+        "backdrop": [],
+        "main": [
+          "brand",
+          "title",
+          "lead",
+          "notices",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "normal",
+        "align": "center",
+        "surface": "panel",
+        "width": "medium",
+        "actions": "center",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "mark",
+        "brandSize": "medium",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/sandbox",
+      "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+      "frame": "center",
+      "regions": {
+        "main": [
+          "brand",
+          "notices",
+          "title",
+          "lead",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "normal",
+        "align": "center",
+        "surface": "plain",
+        "width": "wide",
+        "actions": "full",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "name",
+        "brandSize": "medium",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/sandbox",
+      "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "notices",
+          "title",
+          "lead",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "start",
+        "surface": "panel",
+        "width": "narrow",
+        "actions": "start",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "name",
+        "brandSize": "medium",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/sandbox",
+      "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+      "frame": "full",
+      "regions": {
+        "backdrop": [
+          "brand"
+        ],
+        "main": [
+          "notices",
+          "title",
+          "lead",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "compact",
+        "align": "center",
+        "surface": "panel",
+        "width": "wide",
+        "actions": "center",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "mark-and-name",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/sandbox",
+      "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "title",
+          "lead",
+          "notices",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "center",
+        "surface": "plain",
+        "width": "wide",
+        "actions": "full",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "name",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "end"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/sandbox",
+      "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+      "frame": "center",
+      "regions": {
+        "main": [
+          "brand",
+          "title",
+          "lead",
+          "notices",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "normal",
+        "align": "start",
+        "surface": "panel",
+        "width": "wide",
+        "actions": "start",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "mark",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/sandbox",
+      "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+      "frame": "top",
+      "regions": {
+        "bar": [
+          "brand"
+        ],
+        "main": [
+          "notices",
+          "title",
+          "lead",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "compact",
+        "align": "center",
+        "surface": "plain",
+        "width": "narrow",
+        "actions": "center",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "mark-and-name",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/sandbox",
+      "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+      "frame": "full",
+      "regions": {
+        "backdrop": [
+          "brand"
+        ],
+        "main": [
+          "title",
+          "lead",
+          "notices",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "compact",
+        "align": "start",
+        "surface": "panel",
+        "width": "wide",
+        "actions": "end",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "mark-and-name",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/sandbox",
+      "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "title",
+          "lead",
+          "notices",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "compact",
+        "align": "start",
+        "surface": "plain",
+        "width": "medium",
+        "actions": "end",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "mark-and-name",
+        "brandSize": "medium",
+        "progress": "none",
+        "asideSide": "end"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/sandbox",
+      "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "notices",
+          "title",
+          "lead",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "normal",
+        "align": "start",
+        "surface": "panel",
+        "width": "narrow",
+        "actions": "full",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "mark",
+        "brandSize": "medium",
+        "progress": "none",
+        "asideSide": "end"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/sandbox",
+      "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "notices",
+          "title",
+          "lead",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "normal",
+        "align": "start",
+        "surface": "plain",
+        "width": "wide",
+        "actions": "full",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "name",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "end"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/sandbox",
+      "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "notices",
+          "title",
+          "lead",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "compact",
+        "align": "center",
+        "surface": "plain",
+        "width": "narrow",
+        "actions": "full",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "mark-and-name",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/sandbox",
+      "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+      "frame": "top",
+      "regions": {
+        "bar": [
+          "brand"
+        ],
+        "main": [
+          "title",
+          "lead",
+          "notices",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "compact",
+        "align": "start",
+        "surface": "panel",
+        "width": "narrow",
+        "actions": "end",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "name",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/sandbox",
+      "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+      "frame": "full",
+      "regions": {
+        "backdrop": [],
+        "main": [
+          "brand",
+          "title",
+          "lead",
+          "notices",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "normal",
+        "align": "start",
+        "surface": "panel",
+        "width": "wide",
+        "actions": "end",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "name",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/sandbox",
+      "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "title",
+          "lead",
+          "notices",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "normal",
+        "align": "center",
+        "surface": "panel",
+        "width": "medium",
+        "actions": "full",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "name",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/sandbox",
+      "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+      "frame": "center",
+      "regions": {
+        "main": [
+          "brand",
+          "notices",
+          "title",
+          "lead",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "normal",
+        "align": "start",
+        "surface": "panel",
+        "width": "medium",
+        "actions": "start",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "mark-and-name",
+        "brandSize": "medium",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/sandbox",
+      "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+      "frame": "top",
+      "regions": {
+        "bar": [
+          "brand"
+        ],
+        "main": [
+          "title",
+          "lead",
+          "notices",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "center",
+        "surface": "plain",
+        "width": "medium",
+        "actions": "center",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "name",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/sandbox",
+      "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+      "frame": "top",
+      "regions": {
+        "bar": [
+          "brand"
+        ],
+        "main": [
+          "notices",
+          "title",
+          "lead",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "start",
+        "surface": "panel",
+        "width": "medium",
+        "actions": "full",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "mark-and-name",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/sandbox",
+      "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+      "frame": "center",
+      "regions": {
+        "main": [
+          "brand",
+          "title",
+          "lead",
+          "notices",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "normal",
+        "align": "start",
+        "surface": "plain",
+        "width": "wide",
+        "actions": "full",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "mark-and-name",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/sandbox",
+      "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+      "frame": "center",
+      "regions": {
+        "main": [
+          "brand",
+          "title",
+          "lead",
+          "notices",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "start",
+        "surface": "panel",
+        "width": "medium",
+        "actions": "end",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "name",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/sandbox",
+      "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "notices",
+          "title",
+          "lead",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "normal",
+        "align": "start",
+        "surface": "plain",
+        "width": "wide",
+        "actions": "start",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "mark-and-name",
+        "brandSize": "medium",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/sandbox",
+      "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "notices",
+          "title",
+          "lead",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "center",
+        "surface": "panel",
+        "width": "medium",
+        "actions": "center",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "mark",
+        "brandSize": "medium",
+        "progress": "none",
+        "asideSide": "end"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/sandbox",
+      "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+      "frame": "full",
+      "regions": {
+        "backdrop": [],
+        "main": [
+          "brand",
+          "title",
+          "lead",
+          "notices",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "center",
+        "surface": "panel",
+        "width": "wide",
+        "actions": "center",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "mark-and-name",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/sandbox",
+      "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+      "frame": "full",
+      "regions": {
+        "backdrop": [],
+        "main": [
+          "brand",
+          "notices",
+          "title",
+          "lead",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "start",
+        "surface": "panel",
+        "width": "wide",
+        "actions": "end",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "mark-and-name",
+        "brandSize": "medium",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/sandbox",
+      "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+      "frame": "center",
+      "regions": {
+        "main": [
+          "brand",
+          "notices",
+          "title",
+          "lead",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "normal",
+        "align": "start",
+        "surface": "plain",
+        "width": "medium",
+        "actions": "start",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "mark",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/sandbox",
+      "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "title",
+          "lead",
+          "notices",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "compact",
+        "align": "center",
+        "surface": "panel",
+        "width": "medium",
+        "actions": "full",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "mark",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "end"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/sandbox",
+      "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+      "frame": "top",
+      "regions": {
+        "bar": [
+          "brand"
+        ],
+        "main": [
+          "notices",
+          "title",
+          "lead",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "normal",
+        "align": "start",
+        "surface": "plain",
+        "width": "narrow",
+        "actions": "start",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "name",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/sandbox",
+      "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+      "frame": "full",
+      "regions": {
+        "backdrop": [],
+        "main": [
+          "brand",
+          "notices",
+          "title",
+          "lead",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "normal",
+        "align": "center",
+        "surface": "panel",
+        "width": "narrow",
+        "actions": "full",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "mark-and-name",
+        "brandSize": "medium",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/sandbox",
+      "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "title",
+          "lead",
+          "notices",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "normal",
+        "align": "start",
+        "surface": "plain",
+        "width": "narrow",
+        "actions": "start",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "name",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "end"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/sandbox",
+      "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+      "frame": "full",
+      "regions": {
+        "backdrop": [],
+        "main": [
+          "brand",
+          "title",
+          "lead",
+          "notices",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "start",
+        "surface": "panel",
+        "width": "narrow",
+        "actions": "start",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "mark",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/sandbox",
+      "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+      "frame": "center",
+      "regions": {
+        "main": [
+          "brand",
+          "title",
+          "lead",
+          "notices",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "center",
+        "surface": "panel",
+        "width": "wide",
+        "actions": "center",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "name",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/sandbox",
+      "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+      "frame": "full",
+      "regions": {
+        "backdrop": [
+          "brand"
+        ],
+        "main": [
+          "title",
+          "lead",
+          "notices",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "center",
+        "surface": "panel",
+        "width": "wide",
+        "actions": "center",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "name",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/sandbox",
+      "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "notices",
+          "title",
+          "lead",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "compact",
+        "align": "center",
+        "surface": "panel",
+        "width": "narrow",
+        "actions": "full",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "name",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "end"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/sandbox",
+      "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "title",
+          "lead",
+          "notices",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "start",
+        "surface": "panel",
+        "width": "medium",
+        "actions": "start",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "mark-and-name",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/sandbox",
+      "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+      "frame": "full",
+      "regions": {
+        "backdrop": [
+          "brand"
+        ],
+        "main": [
+          "title",
+          "lead",
+          "notices",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "normal",
+        "align": "start",
+        "surface": "panel",
+        "width": "medium",
+        "actions": "start",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "name",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/sandbox",
+      "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "title",
+          "lead",
+          "notices",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "start",
+        "surface": "panel",
+        "width": "medium",
+        "actions": "full",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "name",
+        "brandSize": "medium",
+        "progress": "none",
+        "asideSide": "end"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/sandbox",
+      "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "notices",
+          "title",
+          "lead",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "center",
+        "surface": "plain",
+        "width": "wide",
+        "actions": "full",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "mark",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "end"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/sandbox",
+      "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "notices",
+          "title",
+          "lead",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "center",
+        "surface": "panel",
+        "width": "medium",
+        "actions": "center",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "name",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/sandbox",
+      "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+      "frame": "full",
+      "regions": {
+        "backdrop": [
+          "brand"
+        ],
+        "main": [
+          "notices",
+          "title",
+          "lead",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "normal",
+        "align": "start",
+        "surface": "panel",
+        "width": "narrow",
+        "actions": "start",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "mark",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/sandbox",
+      "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "title",
+          "lead",
+          "notices",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "compact",
+        "align": "center",
+        "surface": "plain",
+        "width": "wide",
+        "actions": "center",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "mark-and-name",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/sandbox",
+      "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+      "frame": "center",
+      "regions": {
+        "main": [
+          "brand",
+          "title",
+          "lead",
+          "notices",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "compact",
+        "align": "start",
+        "surface": "panel",
+        "width": "narrow",
+        "actions": "end",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "mark-and-name",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/sandbox",
+      "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "title",
+          "lead",
+          "notices",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "normal",
+        "align": "start",
+        "surface": "plain",
+        "width": "medium",
+        "actions": "start",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "mark",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/sandbox",
+      "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+      "frame": "center",
+      "regions": {
+        "main": [
+          "brand",
+          "notices",
+          "title",
+          "lead",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "compact",
+        "align": "start",
+        "surface": "panel",
+        "width": "narrow",
+        "actions": "full",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "mark",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/sandbox",
+      "shape": "afa8ab959b165b3c7c6aa9154a93456fc4a20b9fc56e6b5bda70f347aca840d4",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "notices",
+          "title",
+          "lead",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "start",
+        "surface": "plain",
+        "width": "narrow",
+        "actions": "full",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "mark-and-name",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "end"
+      }
+    }
+  ],
+  "os/screens": [
+    {
+      "format": 1,
+      "screen": "os/screens",
+      "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "notices",
+          "title",
+          "lead",
+          "fields",
+          "actions",
+          "collection"
+        ]
+      },
+      "options": {
+        "density": "compact",
+        "align": "center",
+        "surface": "panel",
+        "width": "medium",
+        "actions": "center",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "name",
+        "brandSize": "medium",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/screens",
+      "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+      "frame": "full",
+      "regions": {
+        "backdrop": [],
+        "main": [
+          "brand",
+          "notices",
+          "title",
+          "lead",
+          "fields",
+          "collection",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "center",
+        "surface": "panel",
+        "width": "narrow",
+        "actions": "center",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "name",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/screens",
+      "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+      "frame": "center",
+      "regions": {
+        "main": [
+          "brand",
+          "notices",
+          "title",
+          "lead",
+          "fields",
+          "collection",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "compact",
+        "align": "start",
+        "surface": "panel",
+        "width": "narrow",
+        "actions": "end",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "name",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/screens",
+      "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "notices",
+          "title",
+          "lead",
+          "fields",
+          "collection",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "normal",
+        "align": "center",
+        "surface": "plain",
+        "width": "narrow",
+        "actions": "full",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "mark",
+        "brandSize": "medium",
+        "progress": "none",
+        "asideSide": "end"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/screens",
+      "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+      "frame": "full",
+      "regions": {
+        "backdrop": [
+          "brand"
+        ],
+        "main": [
+          "title",
+          "lead",
+          "notices",
+          "fields",
+          "collection",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "compact",
+        "align": "start",
+        "surface": "panel",
+        "width": "narrow",
+        "actions": "end",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "name",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/screens",
+      "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+      "frame": "center",
+      "regions": {
+        "main": [
+          "brand",
+          "title",
+          "lead",
+          "notices",
+          "fields",
+          "collection",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "normal",
+        "align": "center",
+        "surface": "plain",
+        "width": "medium",
+        "actions": "center",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "name",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/screens",
+      "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "title",
+          "lead",
+          "notices",
+          "fields",
+          "collection",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "compact",
+        "align": "start",
+        "surface": "plain",
+        "width": "medium",
+        "actions": "end",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "name",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "end"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/screens",
+      "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "notices",
+          "title",
+          "lead",
+          "fields",
+          "actions",
+          "collection"
+        ]
+      },
+      "options": {
+        "density": "normal",
+        "align": "start",
+        "surface": "panel",
+        "width": "narrow",
+        "actions": "full",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "mark-and-name",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "end"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/screens",
+      "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+      "frame": "top",
+      "regions": {
+        "bar": [
+          "brand"
+        ],
+        "main": [
+          "notices",
+          "title",
+          "lead",
+          "fields",
+          "collection",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "center",
+        "surface": "plain",
+        "width": "narrow",
+        "actions": "full",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "mark",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/screens",
+      "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+      "frame": "top",
+      "regions": {
+        "bar": [
+          "brand"
+        ],
+        "main": [
+          "title",
+          "lead",
+          "notices",
+          "fields",
+          "collection",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "compact",
+        "align": "start",
+        "surface": "panel",
+        "width": "narrow",
+        "actions": "end",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "mark",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/screens",
+      "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+      "frame": "full",
+      "regions": {
+        "backdrop": [],
+        "main": [
+          "brand",
+          "title",
+          "lead",
+          "notices",
+          "fields",
+          "collection",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "start",
+        "surface": "panel",
+        "width": "medium",
+        "actions": "start",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "mark",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/screens",
+      "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "title",
+          "lead",
+          "notices",
+          "fields",
+          "collection",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "center",
+        "surface": "panel",
+        "width": "narrow",
+        "actions": "full",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "mark",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/screens",
+      "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+      "frame": "center",
+      "regions": {
+        "main": [
+          "brand",
+          "title",
+          "lead",
+          "notices",
+          "fields",
+          "actions",
+          "collection"
+        ]
+      },
+      "options": {
+        "density": "compact",
+        "align": "start",
+        "surface": "plain",
+        "width": "medium",
+        "actions": "start",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "mark",
+        "brandSize": "medium",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/screens",
+      "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "title",
+          "lead",
+          "notices",
+          "fields",
+          "actions",
+          "collection"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "center",
+        "surface": "plain",
+        "width": "medium",
+        "actions": "center",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "mark-and-name",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "end"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/screens",
+      "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "notices",
+          "title",
+          "lead",
+          "fields",
+          "actions",
+          "collection"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "start",
+        "surface": "plain",
+        "width": "medium",
+        "actions": "start",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "mark",
+        "brandSize": "medium",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/screens",
+      "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+      "frame": "center",
+      "regions": {
+        "main": [
+          "brand",
+          "notices",
+          "title",
+          "lead",
+          "fields",
+          "actions",
+          "collection"
+        ]
+      },
+      "options": {
+        "density": "compact",
+        "align": "center",
+        "surface": "panel",
+        "width": "medium",
+        "actions": "full",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "mark",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/screens",
+      "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+      "frame": "full",
+      "regions": {
+        "backdrop": [
+          "brand"
+        ],
+        "main": [
+          "notices",
+          "title",
+          "lead",
+          "fields",
+          "actions",
+          "collection"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "start",
+        "surface": "panel",
+        "width": "medium",
+        "actions": "full",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "mark-and-name",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/screens",
+      "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "notices",
+          "title",
+          "lead",
+          "fields",
+          "collection",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "start",
+        "surface": "panel",
+        "width": "wide",
+        "actions": "full",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "name",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/screens",
+      "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+      "frame": "center",
+      "regions": {
+        "main": [
+          "brand",
+          "title",
+          "lead",
+          "notices",
+          "fields",
+          "collection",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "start",
+        "surface": "panel",
+        "width": "narrow",
+        "actions": "start",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "mark",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/screens",
+      "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+      "frame": "full",
+      "regions": {
+        "backdrop": [],
+        "main": [
+          "brand",
+          "notices",
+          "title",
+          "lead",
+          "fields",
+          "actions",
+          "collection"
+        ]
+      },
+      "options": {
+        "density": "normal",
+        "align": "center",
+        "surface": "panel",
+        "width": "medium",
+        "actions": "full",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "mark",
+        "brandSize": "medium",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/screens",
+      "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+      "frame": "center",
+      "regions": {
+        "main": [
+          "brand",
+          "notices",
+          "title",
+          "lead",
+          "fields",
+          "collection",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "center",
+        "surface": "plain",
+        "width": "wide",
+        "actions": "center",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "mark",
+        "brandSize": "medium",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/screens",
+      "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "notices",
+          "title",
+          "lead",
+          "fields",
+          "actions",
+          "collection"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "center",
+        "surface": "plain",
+        "width": "wide",
+        "actions": "full",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "name",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "end"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/screens",
+      "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "notices",
+          "title",
+          "lead",
+          "fields",
+          "collection",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "compact",
+        "align": "center",
+        "surface": "panel",
+        "width": "wide",
+        "actions": "center",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "mark-and-name",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "end"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/screens",
+      "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "title",
+          "lead",
+          "notices",
+          "fields",
+          "collection",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "compact",
+        "align": "start",
+        "surface": "panel",
+        "width": "medium",
+        "actions": "start",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "mark-and-name",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/screens",
+      "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "title",
+          "lead",
+          "notices",
+          "fields",
+          "collection",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "normal",
+        "align": "center",
+        "surface": "plain",
+        "width": "narrow",
+        "actions": "center",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "mark-and-name",
+        "brandSize": "medium",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/screens",
+      "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+      "frame": "full",
+      "regions": {
+        "backdrop": [],
+        "main": [
+          "brand",
+          "notices",
+          "title",
+          "lead",
+          "fields",
+          "actions",
+          "collection"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "start",
+        "surface": "panel",
+        "width": "narrow",
+        "actions": "end",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "mark-and-name",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/screens",
+      "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+      "frame": "top",
+      "regions": {
+        "bar": [
+          "brand"
+        ],
+        "main": [
+          "title",
+          "lead",
+          "notices",
+          "fields",
+          "actions",
+          "collection"
+        ]
+      },
+      "options": {
+        "density": "compact",
+        "align": "center",
+        "surface": "plain",
+        "width": "narrow",
+        "actions": "center",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "name",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/screens",
+      "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+      "frame": "top",
+      "regions": {
+        "bar": [
+          "brand"
+        ],
+        "main": [
+          "title",
+          "lead",
+          "notices",
+          "fields",
+          "collection",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "normal",
+        "align": "center",
+        "surface": "panel",
+        "width": "medium",
+        "actions": "center",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "mark-and-name",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/screens",
+      "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+      "frame": "full",
+      "regions": {
+        "backdrop": [],
+        "main": [
+          "brand",
+          "title",
+          "lead",
+          "notices",
+          "fields",
+          "collection",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "normal",
+        "align": "center",
+        "surface": "panel",
+        "width": "wide",
+        "actions": "center",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "mark-and-name",
+        "brandSize": "medium",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/screens",
+      "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+      "frame": "full",
+      "regions": {
+        "backdrop": [
+          "brand"
+        ],
+        "main": [
+          "notices",
+          "title",
+          "lead",
+          "fields",
+          "collection",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "center",
+        "surface": "panel",
+        "width": "medium",
+        "actions": "full",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "name",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/screens",
+      "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+      "frame": "top",
+      "regions": {
+        "bar": [
+          "brand"
+        ],
+        "main": [
+          "notices",
+          "title",
+          "lead",
+          "fields",
+          "collection",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "start",
+        "surface": "panel",
+        "width": "medium",
+        "actions": "start",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "name",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/screens",
+      "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "title",
+          "lead",
+          "notices",
+          "fields",
+          "collection",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "normal",
+        "align": "center",
+        "surface": "panel",
+        "width": "wide",
+        "actions": "full",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "name",
+        "brandSize": "medium",
+        "progress": "none",
+        "asideSide": "end"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/screens",
+      "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "notices",
+          "title",
+          "lead",
+          "fields",
+          "collection",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "normal",
+        "align": "center",
+        "surface": "plain",
+        "width": "medium",
+        "actions": "center",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "name",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/screens",
+      "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+      "frame": "full",
+      "regions": {
+        "backdrop": [],
+        "main": [
+          "brand",
+          "notices",
+          "title",
+          "lead",
+          "fields",
+          "collection",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "normal",
+        "align": "start",
+        "surface": "panel",
+        "width": "wide",
+        "actions": "end",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "mark",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/screens",
+      "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+      "frame": "center",
+      "regions": {
+        "main": [
+          "brand",
+          "notices",
+          "title",
+          "lead",
+          "fields",
+          "actions",
+          "collection"
+        ]
+      },
+      "options": {
+        "density": "normal",
+        "align": "start",
+        "surface": "panel",
+        "width": "medium",
+        "actions": "start",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "name",
+        "brandSize": "medium",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/screens",
+      "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+      "frame": "top",
+      "regions": {
+        "bar": [
+          "brand"
+        ],
+        "main": [
+          "notices",
+          "title",
+          "lead",
+          "fields",
+          "actions",
+          "collection"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "start",
+        "surface": "plain",
+        "width": "medium",
+        "actions": "start",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "mark",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/screens",
+      "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "title",
+          "lead",
+          "notices",
+          "fields",
+          "actions",
+          "collection"
+        ]
+      },
+      "options": {
+        "density": "compact",
+        "align": "start",
+        "surface": "panel",
+        "width": "narrow",
+        "actions": "end",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "name",
+        "brandSize": "medium",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/screens",
+      "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "notices",
+          "title",
+          "lead",
+          "fields",
+          "collection",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "start",
+        "surface": "plain",
+        "width": "narrow",
+        "actions": "start",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "mark-and-name",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "end"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/screens",
+      "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+      "frame": "center",
+      "regions": {
+        "main": [
+          "brand",
+          "notices",
+          "title",
+          "lead",
+          "fields",
+          "collection",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "compact",
+        "align": "center",
+        "surface": "plain",
+        "width": "medium",
+        "actions": "full",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "mark-and-name",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/screens",
+      "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "notices",
+          "title",
+          "lead",
+          "fields",
+          "actions",
+          "collection"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "center",
+        "surface": "panel",
+        "width": "narrow",
+        "actions": "center",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "mark",
+        "brandSize": "medium",
+        "progress": "none",
+        "asideSide": "end"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/screens",
+      "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "title",
+          "lead",
+          "notices",
+          "fields",
+          "actions",
+          "collection"
+        ]
+      },
+      "options": {
+        "density": "compact",
+        "align": "center",
+        "surface": "plain",
+        "width": "wide",
+        "actions": "center",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "mark",
+        "brandSize": "medium",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/screens",
+      "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+      "frame": "center",
+      "regions": {
+        "main": [
+          "brand",
+          "title",
+          "lead",
+          "notices",
+          "fields",
+          "collection",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "normal",
+        "align": "start",
+        "surface": "panel",
+        "width": "medium",
+        "actions": "full",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "mark-and-name",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/screens",
+      "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "notices",
+          "title",
+          "lead",
+          "fields",
+          "collection",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "compact",
+        "align": "start",
+        "surface": "panel",
+        "width": "medium",
+        "actions": "full",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "mark",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "end"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/screens",
+      "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+      "frame": "full",
+      "regions": {
+        "backdrop": [],
+        "main": [
+          "brand",
+          "title",
+          "lead",
+          "notices",
+          "fields",
+          "collection",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "compact",
+        "align": "start",
+        "surface": "panel",
+        "width": "narrow",
+        "actions": "end",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "name",
+        "brandSize": "medium",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/screens",
+      "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+      "frame": "top",
+      "regions": {
+        "bar": [
+          "brand"
+        ],
+        "main": [
+          "title",
+          "lead",
+          "notices",
+          "fields",
+          "collection",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "normal",
+        "align": "start",
+        "surface": "plain",
+        "width": "medium",
+        "actions": "full",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "name",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/screens",
+      "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "title",
+          "lead",
+          "notices",
+          "fields",
+          "collection",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "start",
+        "surface": "plain",
+        "width": "wide",
+        "actions": "start",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "mark",
+        "brandSize": "medium",
+        "progress": "none",
+        "asideSide": "end"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/screens",
+      "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "title",
+          "lead",
+          "notices",
+          "fields",
+          "actions",
+          "collection"
+        ]
+      },
+      "options": {
+        "density": "compact",
+        "align": "start",
+        "surface": "plain",
+        "width": "narrow",
+        "actions": "end",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "mark",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "end"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/screens",
+      "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+      "frame": "full",
+      "regions": {
+        "backdrop": [
+          "brand"
+        ],
+        "main": [
+          "notices",
+          "title",
+          "lead",
+          "fields",
+          "collection",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "start",
+        "surface": "panel",
+        "width": "narrow",
+        "actions": "end",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "mark",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/screens",
+      "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+      "frame": "center",
+      "regions": {
+        "main": [
+          "brand",
+          "title",
+          "lead",
+          "notices",
+          "fields",
+          "actions",
+          "collection"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "start",
+        "surface": "plain",
+        "width": "narrow",
+        "actions": "full",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "name",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/screens",
+      "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+      "frame": "center",
+      "regions": {
+        "main": [
+          "brand",
+          "notices",
+          "title",
+          "lead",
+          "fields",
+          "collection",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "normal",
+        "align": "start",
+        "surface": "plain",
+        "width": "wide",
+        "actions": "start",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "name",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/screens",
+      "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+      "frame": "full",
+      "regions": {
+        "backdrop": [
+          "brand"
+        ],
+        "main": [
+          "title",
+          "lead",
+          "notices",
+          "fields",
+          "actions",
+          "collection"
+        ]
+      },
+      "options": {
+        "density": "compact",
+        "align": "start",
+        "surface": "panel",
+        "width": "wide",
+        "actions": "start",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "mark-and-name",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/screens",
+      "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+      "frame": "full",
+      "regions": {
+        "backdrop": [],
+        "main": [
+          "brand",
+          "title",
+          "lead",
+          "notices",
+          "fields",
+          "actions",
+          "collection"
+        ]
+      },
+      "options": {
+        "density": "compact",
+        "align": "center",
+        "surface": "panel",
+        "width": "wide",
+        "actions": "center",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "mark",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/screens",
+      "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+      "frame": "full",
+      "regions": {
+        "backdrop": [],
+        "main": [
+          "brand",
+          "title",
+          "lead",
+          "notices",
+          "fields",
+          "actions",
+          "collection"
+        ]
+      },
+      "options": {
+        "density": "normal",
+        "align": "start",
+        "surface": "panel",
+        "width": "medium",
+        "actions": "end",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "name",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/screens",
+      "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "notices",
+          "title",
+          "lead",
+          "fields",
+          "actions",
+          "collection"
+        ]
+      },
+      "options": {
+        "density": "compact",
+        "align": "center",
+        "surface": "plain",
+        "width": "medium",
+        "actions": "full",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "mark-and-name",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/screens",
+      "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+      "frame": "top",
+      "regions": {
+        "bar": [
+          "brand"
+        ],
+        "main": [
+          "title",
+          "lead",
+          "notices",
+          "fields",
+          "actions",
+          "collection"
+        ]
+      },
+      "options": {
+        "density": "compact",
+        "align": "center",
+        "surface": "panel",
+        "width": "medium",
+        "actions": "full",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "mark",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/screens",
+      "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+      "frame": "center",
+      "regions": {
+        "main": [
+          "brand",
+          "title",
+          "lead",
+          "notices",
+          "fields",
+          "collection",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "compact",
+        "align": "center",
+        "surface": "panel",
+        "width": "narrow",
+        "actions": "full",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "name",
+        "brandSize": "medium",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/screens",
+      "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "notices",
+          "title",
+          "lead",
+          "fields",
+          "actions",
+          "collection"
+        ]
+      },
+      "options": {
+        "density": "compact",
+        "align": "start",
+        "surface": "plain",
+        "width": "wide",
+        "actions": "end",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "name",
+        "brandSize": "large",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/screens",
+      "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "notices",
+          "title",
+          "lead",
+          "fields",
+          "collection",
+          "actions"
+        ]
+      },
+      "options": {
+        "density": "compact",
+        "align": "start",
+        "surface": "plain",
+        "width": "medium",
+        "actions": "full",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "mark-and-name",
+        "brandSize": "medium",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/screens",
+      "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+      "frame": "split",
+      "regions": {
+        "aside": [
+          "brand"
+        ],
+        "main": [
+          "title",
+          "lead",
+          "notices",
+          "fields",
+          "actions",
+          "collection"
+        ]
+      },
+      "options": {
+        "density": "roomy",
+        "align": "start",
+        "surface": "plain",
+        "width": "medium",
+        "actions": "start",
+        "alternatives": "divider",
+        "notices": "banner",
+        "brand": "name",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    },
+    {
+      "format": 1,
+      "screen": "os/screens",
+      "shape": "f0c9ed8ddec0c63c6b01ecf19b4021d43e1ed37d7d411295041fd93bb5dbe8a8",
+      "frame": "top",
+      "regions": {
+        "bar": [
+          "brand"
+        ],
+        "main": [
+          "notices",
+          "title",
+          "lead",
+          "fields",
+          "actions",
+          "collection"
+        ]
+      },
+      "options": {
+        "density": "compact",
+        "align": "start",
+        "surface": "panel",
+        "width": "medium",
+        "actions": "end",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "mark-and-name",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "start"
+      }
+    }
   ]
 }

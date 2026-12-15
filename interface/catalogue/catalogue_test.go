@@ -2,6 +2,9 @@ package catalogue
 
 import (
 	"testing"
+
+	"github.com/MemQL/OS/interface/generate"
+	"github.com/MemQL/OS/interface/screen"
 )
 
 func TestCatalogueListsTheScreens(t *testing.T) {
@@ -9,6 +12,9 @@ func TestCatalogueListsTheScreens(t *testing.T) {
 		{"identity/sign-in", "Sign in"},
 		{"identity/add-passkey", "Add a passkey"},
 		{"identity/signed-out", "Signed out"},
+		{"os/home", "Home"},
+		{"os/screens", "Screens"},
+		{"os/sandbox", "Sandbox"},
 	}
 	all := All()
 	if len(all) != len(want) {
@@ -21,6 +27,9 @@ func TestCatalogueListsTheScreens(t *testing.T) {
 		}
 		if err := e.Contents.Check(); err != nil {
 			t.Errorf("%s: %v", w.name, err)
+		}
+		if before := i < 3; e.Contents.BeforeSignIn != before {
+			t.Errorf("%s: beforeSignIn %t, want %t", w.name, e.Contents.BeforeSignIn, before)
 		}
 		got, ok := Screen(w.name)
 		if !ok || got.Label != w.label || got.Contents.Screen != w.name {
@@ -59,5 +68,55 @@ func TestCatalogueGivesCopies(t *testing.T) {
 	}
 	if again, _ := Screen("identity/sign-in"); again.Contents.Steps[0].Title == "changed too" {
 		t.Error("Screen gave the catalogue's own contents")
+	}
+}
+
+func TestSignedInScreensHaveStarters(t *testing.T) {
+	for _, name := range []string{"os/home", "os/screens", "os/sandbox"} {
+		e, ok := Screen(name)
+		if !ok {
+			t.Fatalf("no screen %s", name)
+		}
+		s := e.Contents.Shape()
+		made := generate.Starters(s)
+		if len(made) < 6 {
+			t.Errorf("%s: %d starters, want at least 6", name, len(made))
+		}
+		for _, m := range made {
+			if err := screen.Check(m.Arrangement, s); err != nil {
+				t.Errorf("%s %s: %v", name, m.Origin.Choices["name"], err)
+			}
+		}
+	}
+}
+
+func TestCatalogueGivesCopiesOfLists(t *testing.T) {
+	first, _ := Screen("os/screens")
+	var manage *screen.Step
+	for i := range first.Contents.Steps {
+		if first.Contents.Steps[i].ID == "manage" {
+			manage = &first.Contents.Steps[i]
+		}
+	}
+	if manage == nil || manage.Collection == nil || len(manage.Fields) < 3 || len(manage.Fields[2].Options) == 0 {
+		t.Fatal("os/screens has no step manage with a collection and a choice with options")
+	}
+	manage.Collection.Label = "changed"
+	manage.Collection.Actions[0].Label = "changed"
+	manage.Fields[2].Options[0].Label = "changed"
+	home, _ := Screen("os/home")
+	home.Contents.Steps[1].Facts[0].Label = "changed"
+
+	again, _ := Screen("os/screens")
+	for _, s := range again.Contents.Steps {
+		if s.ID != "manage" {
+			continue
+		}
+		if s.Collection.Label == "changed" || s.Collection.Actions[0].Label == "changed" || s.Fields[2].Options[0].Label == "changed" {
+			t.Error("a change to a copy reached the catalogue")
+		}
+	}
+	if h, _ := Screen("os/home"); h.Contents.Steps[1].Facts[0].Label == "changed" {
+		t.Error("a fact's label changed")
 	}
 }

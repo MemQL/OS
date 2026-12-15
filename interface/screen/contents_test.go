@@ -3,6 +3,7 @@ package screen_test
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -145,5 +146,179 @@ func TestRolesAndShape(t *testing.T) {
 	withField.Steps[0].Fields = []screen.Field{{ID: "email", Label: "Email", Kind: "email"}}
 	if withField.Shape().Hash == shape.Hash {
 		t.Fatal("a new field did not change the hash")
+	}
+}
+
+// listJSON is contents with a step that uses facts, a collection and a
+// choice, written as encoding/json writes them back.
+const listJSON = `{"format":1,"screen":"test/lists","words":{"reference":"Reference"},"steps":[` +
+	`{"id":"manage","title":"Screens",` +
+	`"facts":[{"id":"name","label":"Name"},{"id":"role","label":"Role"}],` +
+	`"notices":[{"id":"saved","tone":"success","text":"Saved."}],` +
+	`"fields":[{"id":"screen","label":"Screen","kind":"choice","required":true,"does":"pickScreen"},` +
+	`{"id":"mode","label":"Preview in","kind":"choice","required":true,"options":[{"id":"light","label":"Light"},{"id":"dark","label":"Dark"}],"does":"pickMode"}],` +
+	`"actions":[{"id":"generate","label":"Generate more","weight":"primary","does":"generateMore"}],` +
+	`"collection":{"id":"versions","label":"Versions","empty":"No versions yet.","actions":[` +
+	`{"id":"like","label":"Like","weight":"quiet","does":"like","toggle":true},` +
+	`{"id":"make-default","label":"Make default","weight":"secondary","does":"makeDefault"}]}}]}`
+
+func listContents(t *testing.T) screen.Contents {
+	t.Helper()
+	c, err := screen.ParseContents([]byte(listJSON))
+	if err != nil {
+		t.Fatalf("ParseContents: %v", err)
+	}
+	return c
+}
+
+func TestContentsWithFactsACollectionAndAChoice(t *testing.T) {
+	c := listContents(t)
+	if err := c.Check(); err != nil {
+		t.Fatalf("Check: %v", err)
+	}
+	s := c.Steps[0]
+	if len(s.Facts) != 2 || s.Collection == nil || len(s.Collection.Actions) != 2 || len(s.Fields[1].Options) != 2 {
+		t.Fatalf("the step was not read whole: %+v", s)
+	}
+	if !s.Collection.Actions[0].Toggle || s.Fields[0].Does != "pickScreen" || s.Fields[1].Options[1].Label != "Dark" {
+		t.Fatalf("a toggle, a does or an option was lost: %+v", s)
+	}
+	out, err := json.Marshal(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(out) != listJSON {
+		t.Fatalf("marshalled back as\n%s\nwant\n%s", out, listJSON)
+	}
+}
+
+func TestCheckRefusesBadLists(t *testing.T) {
+	options := func(n int) []screen.FieldOption {
+		var o []screen.FieldOption
+		for i := range n {
+			o = append(o, screen.FieldOption{ID: "o" + string(rune('a'+i)), Label: "Option"})
+		}
+		return o
+	}
+	cases := []struct {
+		name   string
+		change func(*screen.Step)
+		phrase string
+	}{
+		{"9 facts", func(s *screen.Step) {
+			s.Facts = nil
+			for i := range 9 {
+				s.Facts = append(s.Facts, screen.Fact{ID: "f" + string(rune('a'+i)), Label: "Fact"})
+			}
+		}, "8"},
+		{"a fact label of 61 characters", func(s *screen.Step) { s.Facts[0].Label = strings.Repeat("é", 61) }, "60"},
+		{"two facts with one id", func(s *screen.Step) { s.Facts[1].ID = "name" }, `"name"`},
+		{"a choice with 1 option", func(s *screen.Step) { s.Fields[1].Options = options(1) }, "options"},
+		{"a choice with 9 options", func(s *screen.Step) { s.Fields[1].Options = options(9) }, "options"},
+		{"two options with one id", func(s *screen.Step) { s.Fields[1].Options[1].ID = "light" }, `"light"`},
+		{"options on a text field", func(s *screen.Step) {
+			s.Fields[1].Kind = "text"
+			s.Fields[1].Does = ""
+		}, "choice"},
+		{"does on a text field", func(s *screen.Step) {
+			s.Fields[0].Kind = "text"
+		}, "choice"},
+		{"a primary action in a collection", func(s *screen.Step) { s.Collection.Actions[1].Weight = "primary" }, "primary"},
+		{"toggle on a step's action", func(s *screen.Step) { s.Actions[0].Toggle = true }, "toggle"},
+		{"a collection action sharing an id with a step's action", func(s *screen.Step) {
+			s.Collection.Actions[1].ID = "generate"
+		}, `"generate"`},
+		{"a collection with 5 actions", func(s *screen.Step) {
+			for _, id := range []string{"a", "b", "c"} {
+				s.Collection.Actions = append(s.Collection.Actions, screen.Action{ID: id, Label: "A", Weight: "quiet", Does: "act"})
+			}
+		}, "4"},
+		{"an empty collection label", func(s *screen.Step) { s.Collection.Label = "" }, "label"},
+		{"an option label of 41 characters", func(s *screen.Step) { s.Fields[1].Options[0].Label = strings.Repeat("o", 41) }, "40"},
+		{"a collection label of 81 characters", func(s *screen.Step) { s.Collection.Label = strings.Repeat("c", 81) }, "80"},
+		{"an empty text for an empty collection", func(s *screen.Step) { s.Collection.Empty = "" }, "empty"},
+		{"a choice that does no name", func(s *screen.Step) { s.Fields[0].Does = "pick screen" }, "does"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			c := listContents(t)
+			tc.change(&c.Steps[0])
+			err := c.Check()
+			if err == nil {
+				t.Fatal("accepted")
+			}
+			if !strings.Contains(err.Error(), tc.phrase) {
+				t.Fatalf("error %q does not hold %q", err, tc.phrase)
+			}
+		})
+	}
+}
+
+func TestNoticesNeedTheWordReference(t *testing.T) {
+	c := validContents()
+	c.Words = nil
+	err := c.Check()
+	if err == nil || !strings.Contains(err.Error(), "reference") {
+		t.Fatalf("a step with a notice and no word reference: %v", err)
+	}
+	c.Words = map[string]string{"reference": "Reference"}
+	if err := c.Check(); err != nil {
+		t.Fatalf("with the word: %v", err)
+	}
+	c.Words = nil
+	c.Steps[1].Notices = nil
+	if err := c.Check(); err != nil {
+		t.Fatalf("no notice and no word: %v", err)
+	}
+}
+
+func TestRolesOfListScreens(t *testing.T) {
+	c := listContents(t)
+	want := []screen.Role{"brand", "title", "notices", "fields", "actions", "facts", "collection"}
+	if got := c.Roles(); !slices.Equal(got, want) {
+		t.Fatalf("Roles() = %v, want %v", got, want)
+	}
+	c.Steps[0].Collection = nil
+	if slices.Contains(c.Roles(), screen.RoleCollection) {
+		t.Fatal("collection without a collection")
+	}
+	c.Steps[0].Facts = nil
+	if slices.Contains(c.Roles(), screen.RoleFacts) {
+		t.Fatal("facts without facts")
+	}
+}
+
+// TestSignInShapesAreUnchanged holds the shape hashes of the three sign-in
+// screens to the values they had before contents could list things.
+func TestSignInShapesAreUnchanged(t *testing.T) {
+	want := map[string]string{
+		"identity/sign-in":     "44d78ddfcb3943dbdf281f7463d62febac4c58f10fd9794c8d23e49bb2b6b9ed",
+		"identity/add-passkey": "d8e1deb6c026c6cc7281f33b014066e14b263dd3e29aa22314332ea407ebffa0",
+		"identity/signed-out":  "9e600eab04369d41ac0b8ad9b5ded621cbcbb8c4f6f6656bad638101533fa803",
+	}
+	for name, hash := range want {
+		if got := screenOf(t, name).Shape().Hash; got != hash {
+			t.Errorf("%s: hash %s, want %s", name, got, hash)
+		}
+	}
+}
+
+func TestCloneCopiesEveryList(t *testing.T) {
+	c := listContents(t)
+	d := c.Clone()
+	d.Words["reference"] = "changed"
+	d.Steps[0].Title = "changed"
+	d.Steps[0].Facts[0].Label = "changed"
+	d.Steps[0].Notices[0].Text = "changed"
+	d.Steps[0].Fields[1].Options[0].Label = "changed"
+	d.Steps[0].Actions[0].Label = "changed"
+	d.Steps[0].Collection.Label = "changed"
+	d.Steps[0].Collection.Actions[0].Label = "changed"
+	out, err := json.Marshal(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(out) != listJSON {
+		t.Fatalf("changing the clone changed the original:\n%s", out)
 	}
 }

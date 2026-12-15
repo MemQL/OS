@@ -24,8 +24,23 @@ interface Parts {
 
 export const parts = partsJSON as unknown as Parts;
 
-/** The three screens, by their short names. */
-export const SCREENS = ["sign-in", "add-passkey", "signed-out"] as const;
+/** The roles the screen uses: those its first starter places. */
+function rolesOfScreen(name: string): string[] {
+  const made = parts.versions[name]?.[0];
+  if (!made) {
+    throw new Error(`no starter for ${name} in parts.json`);
+  }
+  return Object.values(made.arrangement.regions).flatMap((roles) => roles ?? []);
+}
+
+/**
+ * The screens of parts.json that plain can draw, every role of theirs being
+ * one plain lists, by full name, in the order of parts.json. The drawing
+ * tests walk these.
+ */
+export const SCREENS: readonly string[] = parts.screens
+  .map((c) => c.screen)
+  .filter((name) => rolesOfScreen(name).every((r) => plain.roles.includes(r)));
 
 /** The full name of a screen: "sign-in" is "identity/sign-in". */
 export function screenName(screen: string): string {
@@ -91,8 +106,8 @@ export function viewOf(screen: string, starter: number, look: LookId, kit: KitId
 }
 
 /**
- * Every starter of the three screens in both looks with the neutral kit, then
- * sign-in's starters in quiet with the hard kit.
+ * Every starter of the screens plain can draw, in both looks with the neutral
+ * kit, then sign-in's starters in quiet with the hard kit.
  */
 export function everyView(): { name: string; view: View }[] {
   const out: { name: string; view: View }[] = [];
