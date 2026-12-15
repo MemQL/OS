@@ -40,6 +40,7 @@ func as(user string) context.Context {
 type memoryPeople struct {
 	accounts map[string][]memql.PersonAccount
 	broken   error
+	blink    error // noted as a failed read, as the engine's tolerant readers do, with nothing returned
 }
 
 func newPeople() *memoryPeople {
@@ -64,9 +65,13 @@ func actorOf(ctx context.Context) string {
 	return ac.UserId
 }
 
-func (p *memoryPeople) PersonAccounts(_ context.Context, user string) ([]memql.PersonAccount, error) {
+func (p *memoryPeople) PersonAccounts(ctx context.Context, user string) ([]memql.PersonAccount, error) {
 	if p.broken != nil {
 		return nil, p.broken
+	}
+	if p.blink != nil {
+		auth.NoteReadFailure(ctx, p.blink)
+		return nil, nil
 	}
 	return slices.Clone(p.accounts[user]), nil
 }
@@ -82,6 +87,10 @@ func (p *memoryPeople) in(ctx context.Context, account string) bool {
 		}
 	}
 	return false
+}
+
+func (p *memoryPeople) OrganizationReadContext(ctx context.Context) (context.Context, *auth.ReadFailures) {
+	return auth.ContextWithReadFailures(ctx)
 }
 
 func (p *memoryPeople) MayAccessAccountContent(ctx context.Context, account string) bool {
@@ -111,6 +120,7 @@ type memoryRows struct {
 	order  []string // concept + " " + id, in the order of first write
 	writes []writeSeen
 	page   int
+	blink  error // noted as a failed read, with an empty page answered
 }
 
 func newRows() *memoryRows {
@@ -174,9 +184,13 @@ func (m *memoryRows) write(ctx context.Context, mutation string, args map[string
 	return nil
 }
 
-func (m *memoryRows) read(_ context.Context, query string, args map[string]any, cursor string) ([]map[string]any, string, error) {
+func (m *memoryRows) read(ctx context.Context, query string, args map[string]any, cursor string) ([]map[string]any, string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.blink != nil {
+		auth.NoteReadFailure(ctx, m.blink)
+		return nil, "", nil
+	}
 	var concept string
 	match := func(row map[string]any) bool {
 		return text(row, "accountId") == text(args, "accountId") && text(row, "screen") == text(args, "screen")

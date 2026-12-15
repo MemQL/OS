@@ -10,6 +10,7 @@ import (
 
 // people is what the store asks the engine about a caller.
 type people interface {
+	OrganizationReadContext(ctx context.Context) (context.Context, *auth.ReadFailures)
 	PersonAccounts(ctx context.Context, user string) ([]memql.PersonAccount, error)
 	MayAccessAccountContent(ctx context.Context, account string) bool
 	OrganizationCapable(ctx context.Context, account, verb, resource string) bool

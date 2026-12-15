@@ -117,3 +117,26 @@ func TestWriteGuard(t *testing.T) {
 		t.Errorf("the guard let through a write with no permit: %v", err)
 	}
 }
+
+// A read the engine cut short is noted, not answered: the store neither
+// answers from it nor writes, and does not call it a refusal.
+func TestAReadCutShortIsNotAnswered(t *testing.T) {
+	blink := errors.New("a membership read failed")
+	for _, moment := range []string{"membership", "rows"} {
+		for _, op := range []string{opList, opGenerate} {
+			f := newFixture(t)
+			if moment == "membership" {
+				f.people.blink = blink
+			} else {
+				f.rows.blink = blink
+			}
+			l, err := f.call(owner, op, signIn(nil))
+			if !errors.Is(err, blink) || errors.Is(err, memql.ErrCapabilityNotHeld) {
+				t.Errorf("%s cut short, %s: answered %d versions, error %v", moment, op, len(l.Versions), err)
+			}
+			if n := len(f.rows.seen()); n != 0 {
+				t.Errorf("%s cut short, %s: %d writes", moment, op, n)
+			}
+		}
+	}
+}

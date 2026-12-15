@@ -11,6 +11,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/MemQL/Engine/component/memql"
+
 	"github.com/MemQL/OS/interface/catalogue"
 	"github.com/MemQL/OS/interface/generate"
 	"github.com/MemQL/OS/interface/screen"
@@ -78,7 +80,14 @@ func (s *service) do(ctx context.Context, op string, args map[string]any) (listi
 	if !ok {
 		return listing{}, invalid("a screen of the catalogue, such as identity/sign-in")
 	}
+	// Fresh reads, and a holder that hears each read the engine answered in
+	// part. A list drawn from part of the rows is wrong and stated with
+	// confidence, so a noted failure is returned in place of any answer.
+	ctx, failures := s.people.OrganizationReadContext(memql.ContextWithFreshRead(ctx))
 	c, err := member(ctx, s.people, account)
+	if failed := failures.Err(); failed != nil {
+		return listing{}, failed
+	}
 	if err != nil {
 		return listing{}, err
 	}
@@ -110,6 +119,9 @@ func (s *service) do(ctx context.Context, op string, args map[string]any) (listi
 		return listing{}, errors.New("interface store: unknown operation " + op)
 	}
 	st, err := s.load(ctx, c, entry)
+	if err == nil {
+		err = failures.Err()
+	}
 	if err != nil {
 		return listing{}, err
 	}
@@ -117,6 +129,9 @@ func (s *service) do(ctx context.Context, op string, args map[string]any) (listi
 		if err := act(ctx, c, st); err != nil {
 			return listing{}, err
 		}
+	}
+	if err := failures.Err(); err != nil {
+		return listing{}, err
 	}
 	return st.listing(c), nil
 }
