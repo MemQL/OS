@@ -82,7 +82,7 @@ func (g *gallery) serveChoose(w http.ResponseWriter, r *http.Request) {
 		Density string `json:"density"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&ask); err != nil {
-		http.Error(w, `the request is not {"screen", "version", "look", "kit"}`, http.StatusBadRequest)
+		http.Error(w, `the request is not {"screen", "version", "look", "kit", "density"}`, http.StatusBadRequest)
 		return
 	}
 	g.mu.Lock()

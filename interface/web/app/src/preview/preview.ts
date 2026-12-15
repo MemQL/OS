@@ -3,7 +3,7 @@
 // It is a development tool: its own controls are ordinary elements, styled by
 // preview.css, and are not drawn from a description.
 import "./preview.css";
-import { DENSITIES, parseView, type Arrangement, type Brand, type Collection, type Contents, type Density, type LookValues, type Palette, type Step, type View } from "../view";
+import { DENSITIES, parseView, type Arrangement, type Brand, type Collection, type Contents, type Density, type LookValues, type Options, type Palette, type Step, type View } from "../view";
 import type { FlowState, Item } from "../state";
 import type { Drawing } from "../draw/way";
 import { plain } from "../draw/plain/plain";
@@ -40,6 +40,8 @@ interface Choices {
   look: string;
   /** The room every version is drawn with. */
   room: Density;
+  /** How every list is drawn, or "" for as each version says. */
+  list: "" | Options["collection"];
   mode: "light" | "dark";
   kit: string;
   size: "320" | "1280";
@@ -48,6 +50,9 @@ interface Choices {
 /** The rooms, as the Screens page names them. */
 const ROOMS: Record<Density, string> = { compact: "Tight", normal: "Balanced", roomy: "Airy" };
 
+/** The ways a list can be drawn. */
+const LISTS = ["cards", "tiles", "rows"] as const;
+
 /** The size of a host, by the size choice: a phone, or a desktop. */
 const SIZES = {
   "320": { width: 320, height: 640, label: "Phone (320)" },
@@ -55,7 +60,7 @@ const SIZES = {
 } as const;
 
 /** The query keys, in the order the address writes them. */
-const KEYS = ["screen", "step", "notice", "look", "room", "mode", "kit", "size"] as const;
+const KEYS = ["screen", "step", "notice", "look", "room", "list", "mode", "kit", "size"] as const;
 
 const MORE = 4;
 
@@ -99,6 +104,7 @@ function settle(c: Partial<Choices>): Choices {
     notice,
     look: state.looks.some((l) => l.id === c.look) ? c.look! : state.looks[0]!.id,
     room: (DENSITIES as readonly unknown[]).includes(c.room) ? c.room! : "normal",
+    list: (LISTS as readonly unknown[]).includes(c.list) ? c.list! : "",
     mode: c.mode === "dark" ? "dark" : "light",
     kit: state.kits.some((k) => k.name === c.kit) ? c.kit! : state.kits[0]!.name,
     size: c.size === "1280" ? "1280" : "320",
@@ -151,6 +157,9 @@ function drawControls(): void {
   if (step.notices?.length) {
     parts.push(select("Notice", [["", "None"], ...step.notices.map((n): [string, string] => [n.id, n.id])], choices.notice, set("notice")));
   }
+  if (step.collection) {
+    parts.push(select("List", [["", "As the version"], ...LISTS.map((l): [string, string] => [l, l])], choices.list, set("list")));
+  }
   parts.push(
     select("Look", state.looks.map((l) => [l.id, l.id]), choices.look, set("look")),
     select("Room", DENSITIES.map((d) => [d, ROOMS[d]]), choices.room, set("room")),
@@ -185,7 +194,7 @@ function choose(next: Partial<Choices>): void {
  * The flow's state at the chosen step: busy as the step says, with the chosen
  * notice, and what a flow would hand the drawing: an example's sample data at
  * the example's step; otherwise a value for each fact, three options for a
- * choice with none of its own, three items for a list.
+ * choice with none of its own, six items for a list.
  */
 function flowState(c: Choices): FlowState {
   const step = stepOf(c);
@@ -207,19 +216,21 @@ function flowState(c: Choices): FlowState {
 }
 
 /**
- * Three items for a list: each with a preview of a version of the first
- * screen in the chosen look, kit and mode; the first marked "Default", the
- * second with its first toggle on, the third without its last action.
+ * Six items for a list, enough for a second row of tiles: each with a
+ * preview of a version of the first screen in the chosen look, kit and mode,
+ * the versions taken in turn; the first marked "Default", the second with its
+ * first toggle on, the third without its last action.
  */
 function sampleItems(c: Collection): Item[] {
   const first = state.screens[0]!;
   const toggle = c.actions?.find((a) => a.toggle);
   const last = c.actions?.[c.actions.length - 1];
-  return first.versions.slice(0, 3).map((made, i): Item => {
+  return Array.from({ length: 6 }, (_, i): Item => {
+    const made = first.versions[i % first.versions.length]!;
     const view = viewOf(first, made);
     return {
-      id: made.id,
-      label: nameOf(made),
+      id: `${made.id}-${i + 1}`,
+      label: `${nameOf(made)} ${i + 1}`,
       ...(typeof view === "string" ? {} : { preview: { view, state: { step: first.contents.steps[0]!.id, busy: false, held: false, values: {} }, mode: choices.mode } }),
       ...(i === 0 ? { marks: ["Default"], note: "Starter" } : {}),
       ...(i === 1 && toggle ? { on: [toggle.id] } : {}),
@@ -237,7 +248,7 @@ function viewOf(screen: State["screens"][number], made: Made): View | string {
       screen: screen.name,
       version: made.id,
       contents: screen.contents,
-      arrangement: made.arrangement,
+      arrangement: choices.list ? { ...made.arrangement, options: { ...made.arrangement.options, collection: choices.list } } : made.arrangement,
       look: state.looks.find((l) => l.id === choices.look),
       density: choices.room,
       brand: kit.brand,
@@ -405,7 +416,10 @@ async function generateMore(button: HTMLButtonElement): Promise<void> {
   }
 }
 
-/** Shows the version alone, at full size and not inert. Its buttons do nothing yet. */
+/**
+ * Shows the version alone, at full size and not inert: at least the size's
+ * height, and taller to show all it holds. Its buttons do nothing yet.
+ */
 function openAlone(made: Made): void {
   closeAlone();
   const size = SIZES[choices.size];
@@ -414,7 +428,7 @@ function openAlone(made: Made): void {
   back.addEventListener("click", closeAlone);
   const host = el("div", "pv-host");
   host.style.setProperty("inline-size", `${size.width}px`);
-  host.style.setProperty("block-size", `${size.height}px`);
+  host.style.setProperty("min-block-size", `${size.height}px`);
   alone.replaceChildren(back, el("p", "pv-origin", `${nameOf(made)}. ${originOf(made)}`), host);
   const drawn = drawVersion(host, made, false);
   if (typeof drawn === "string") {
@@ -454,6 +468,10 @@ try {
     });
   }
   choose(fromAddress());
+  // ?open=<name> opens that version alone, so an address can show one version.
+  const open = new URLSearchParams(location.search).get("open");
+  const made = screenOf(settle(fromAddress())).versions.find((m) => nameOf(m) === open);
+  if (made) openAlone(made);
 } catch (e) {
   gallery.replaceChildren(el("p", "pv-note", `The preview's state could not be read: ${e instanceof Error ? e.message : String(e)}`));
 }

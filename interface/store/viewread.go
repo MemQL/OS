@@ -57,7 +57,8 @@ func (s *service) viewRead(ctx context.Context, args map[string]any) (view.View,
 // view puts a screen together for an account: the version a visitor sees,
 // the account's look or the one named, its room, its brand and its way to
 // draw. What cannot be read falls back: the first starter, the first look,
-// the room normal, plain, the neutral brand. account is in full form; who may see it is checked before.
+// the room normal, plain, the neutral brand. account is in full form; who
+// may see it is checked before.
 func (s *service) view(ctx context.Context, account string, entry catalogue.Entry, lookID string) (view.View, error) {
 	shape := entry.Contents.Shape()
 	st, _ := s.readAppearance(ctx, account)

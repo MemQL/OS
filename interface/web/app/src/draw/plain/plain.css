@@ -675,10 +675,17 @@
   }
 
   /* A list drawn as tiles: the same parts as a card, smaller and more to a
-     row, the note cut after two lines. */
+     row, two to a row even on a phone, the note cut after two lines. The
+     columns are in rem, so larger text makes fewer of them. */
   :scope[data-collection="tiles"] .mi-items {
-    grid-template-columns: repeat(auto-fill, minmax(min(140px, 100%), 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(6.5rem, 100%), 1fr));
     gap: var(--mi-space-3);
+  }
+
+  @container mi (width >= 480px) {
+    :scope[data-collection="tiles"] .mi-items {
+      grid-template-columns: repeat(auto-fill, minmax(min(9rem, 100%), 1fr));
+    }
   }
 
   :scope[data-collection="tiles"] .mi-item {
@@ -694,10 +701,25 @@
     overflow: hidden;
   }
 
+  /* In tiles and rows an item's actions are narrower than a card's, so they
+     share a line: still 44 pixels at least each way. */
+  :scope:is([data-collection="tiles"], [data-collection="rows"]) .mi-item-actions {
+    gap: var(--mi-space-1);
+  }
+
+  :scope:is([data-collection="tiles"], [data-collection="rows"]) .mi-item-actions .mi-action {
+    padding-inline: var(--mi-space-3);
+  }
+
   /* A list drawn as rows: one item a row, across the list, between lines.
-     The preview is a small picture at the start, the label and its marks
-     beside it with the note below, the actions at the end of the row; below
-     480 pixels of the host's width the actions go under the text. */
+     The preview is a small framed picture at the start, the label beside it
+     with the note below, the actions at the end of the row. From 480 pixels
+     of the host's width the marks sit beside the label; below, where there
+     is no room beside it, they go under the label, and the actions go under
+     the text. The grid has no gaps of its own: each part keeps its distance
+     from the one before with a margin, so a part an item does not have
+     leaves no empty space. An empty row of the grid that can grow takes
+     what a taller preview or actions add, so the text keeps together. */
   :scope[data-collection="rows"] .mi-items {
     grid-template-columns: minmax(0, 1fr);
     gap: 0;
@@ -706,9 +728,10 @@
   :scope[data-collection="rows"] .mi-item {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto auto auto;
     grid-template-areas: "label" "tags" "note" "actions";
     align-items: start;
-    gap: var(--mi-space-2) var(--mi-space-4);
+    gap: 0;
     padding-block: var(--mi-space-4);
     padding-inline: 0;
     background-color: transparent;
@@ -720,33 +743,68 @@
   :scope[data-collection="rows"] .mi-item:last-child { border-block-end: none; }
 
   :scope[data-collection="rows"] .mi-item:has(> .mi-preview) {
-    grid-template-columns: min(5rem, 30%) minmax(0, 1fr);
-    grid-template-areas: "preview label" "preview tags" "preview note" "actions actions";
+    grid-template-columns: min(6rem, 30%) minmax(0, 1fr);
+    grid-template-rows: auto auto auto minmax(0, 1fr) auto;
+    grid-template-areas: "preview label" "preview tags" "preview note" "preview ." "actions actions";
   }
 
-  :scope[data-collection="rows"] .mi-preview { grid-area: preview; }
+  :scope[data-collection="rows"] .mi-preview {
+    grid-area: preview;
+    border: var(--mi-line) solid var(--mi-c-line);
+    border-radius: var(--mi-radius-control);
+  }
+
   :scope[data-collection="rows"] .mi-item-label { grid-area: label; }
   :scope[data-collection="rows"] .mi-tags { grid-area: tags; }
   :scope[data-collection="rows"] .mi-note { grid-area: note; }
 
-  :scope[data-collection="rows"] .mi-item-actions {
-    grid-area: actions;
-    margin-block-start: 0;
+  :scope[data-collection="rows"] .mi-tags,
+  :scope[data-collection="rows"] .mi-note {
+    margin-block-start: var(--mi-space-1);
   }
 
+  :scope[data-collection="rows"] .mi-item:has(> .mi-preview) > :is(.mi-item-label, .mi-tags, .mi-note) {
+    margin-inline-start: var(--mi-space-4);
+  }
+
+  :scope[data-collection="rows"] .mi-item-actions {
+    grid-area: actions;
+    margin-block-start: var(--mi-space-3);
+  }
+
+  /* From 480 pixels: the label as wide as it needs, the marks right after
+     it, the actions at the end; the text is centred against the preview and
+     the actions by the empty rows above and below it. */
   @container mi (width >= 480px) {
-    :scope[data-collection="rows"] .mi-item {
-      grid-template-columns: minmax(0, 1fr) fit-content(30%) fit-content(40%);
-      grid-template-areas: "label tags actions" "note note actions";
+    :scope[data-collection="rows"] .mi-item,
+    :scope[data-collection="rows"] .mi-item:has(> .mi-preview) {
+      grid-template-columns: auto fit-content(60%) minmax(0, 1fr) fit-content(50%);
+      grid-template-rows: minmax(0, 1fr) auto auto minmax(0, 1fr);
+      grid-template-areas:
+        "preview .     .    actions"
+        "preview label tags actions"
+        "preview note  note actions"
+        "preview .     .    actions";
     }
 
     :scope[data-collection="rows"] .mi-item:has(> .mi-preview) {
-      grid-template-columns: min(5rem, 20%) minmax(0, 1fr) fit-content(30%) fit-content(40%);
-      grid-template-areas: "preview label tags actions" "preview note note actions";
+      grid-template-columns: min(6rem, 20%) fit-content(60%) minmax(0, 1fr) fit-content(50%);
     }
+
+    :scope[data-collection="rows"] .mi-item-label { align-self: center; }
+
+    :scope[data-collection="rows"] .mi-tags {
+      align-self: center;
+      margin-block-start: 0;
+      margin-inline-start: var(--mi-space-3);
+    }
+
+    :scope[data-collection="rows"] .mi-item:has(> .mi-preview) > .mi-tags { margin-inline-start: var(--mi-space-3); }
 
     :scope[data-collection="rows"] .mi-item-actions {
       align-self: center;
+      margin-block-start: 0;
+      margin-inline-start: var(--mi-space-4);
       justify-content: flex-end;
     }
   }

@@ -522,7 +522,9 @@ test("plain draws tiles denser than cards: more to a row, a smaller preview, a n
   }
 });
 
-test("plain draws rows one item a row, full width, between lines, the preview small at the start and the actions at the end", () => {
+// Rows put the marks beside the label from 480 pixels of the host's width up,
+// and under it below, where there is no room beside it.
+test("plain draws rows one item a row, full width, between lines, the preview small at the start, the actions at the end, the marks beside the label from 480 pixels and under it below", () => {
   try {
     const view = drawnAs(screens(), "rows");
     const items = withPreviews(view, 4);
@@ -552,11 +554,37 @@ test("plain draws rows one item a row, full width, between lines, the preview sm
       const actions = li.querySelector(".mi-item-actions")!.getBoundingClientRect();
       const text = [".mi-item-label", ".mi-note"].map((q) => li.querySelector(q)?.getBoundingClientRect().bottom ?? 0);
       ok(actions.top >= Math.max(...text) - 0.5, "below 480 pixels the actions are not under the text");
+      const tags = li.querySelector(".mi-tags")?.getBoundingClientRect();
+      if (tags) ok(tags.top >= li.querySelector(".mi-item-label")!.getBoundingClientRect().bottom - 0.5, "below 480 pixels the marks are not under the label");
     }
     for (const width of [320, 1280]) {
       const { host } = drawAt(view, manage(view, { items }), width);
       targets(`rows at ${width}`, host);
       noSideways(`rows at ${width}`, host, width);
+    }
+  } finally {
+    unstage();
+  }
+});
+
+test("plain leaves no empty space in a row for marks or a note it does not have", () => {
+  try {
+    const view = drawnAs(screens(), "rows");
+    // The first item has marks and a note; the other two have neither.
+    for (const items of [itemsOf(view.contents.steps.find((s) => s.id === "manage")!.collection!, 3), withPreviews(view, 3)]) {
+      const pictured = items[0]!.preview ? "with previews" : "without previews";
+      const box = (li: Element, q: string) => li.querySelector(q)?.getBoundingClientRect();
+      const narrow = own(drawAt(view, manage(view, { items }), 470).host, "li[data-item]");
+      const gap = (li: Element) => box(li, ".mi-item-actions")!.top - Math.max(...[".mi-preview", ".mi-item-label", ".mi-tags", ".mi-note"].map((q) => box(li, q)?.bottom ?? 0));
+      for (const li of narrow.slice(1)) {
+        ok(Math.abs(gap(li) - gap(narrow[0]!)) < 1, `${pictured}, below 480 pixels: ${gap(li)} pixels above the actions of an item with no marks or note, ${gap(narrow[0]!)} with them`);
+      }
+      for (const li of own(drawAt(view, manage(view, { items }), 1280).host, "li[data-item]").slice(1)) {
+        const style = getComputedStyle(li);
+        const inner = li.getBoundingClientRect().height - parseFloat(style.paddingBlockStart) - parseFloat(style.paddingBlockEnd) - parseFloat(style.borderBlockEndWidth);
+        const parts = [".mi-preview", ".mi-item-label", ".mi-item-actions"].map((q) => box(li, q)?.height ?? 0);
+        ok(Math.abs(inner - Math.max(...parts)) < 1, `${pictured}, at 1280 pixels: a row with no marks or note is ${inner} high inside, its parts at most ${Math.max(...parts)}`);
+      }
     }
   } finally {
     unstage();
