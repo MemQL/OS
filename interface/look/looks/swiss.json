@@ -1,0 +1,25 @@
+{
+  "format": 1, "id": "swiss", "name": "Swiss",
+  "family": "strong", "place": 4, "label": "Big type, strict grid", "skin": true,
+  "type": {
+    "text": "\"Helvetica Neue\", Helvetica, Arial, ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif",
+    "display": "\"Helvetica Neue\", Helvetica, Arial, ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, sans-serif",
+    "size": { "small": 13, "body": 17, "lead": 20, "title": 64 },
+    "weight": { "regular": 400, "strong": 700 },
+    "leading": { "tight": 1, "body": 1.45 },
+    "tracking": { "title": -0.045, "body": -0.005 }
+  },
+  "brandSizes": {
+    "mark": { "small": 24, "medium": 32, "large": 48 },
+    "name": { "small": 17, "medium": 20, "large": 28 }
+  },
+  "space": [0, 4, 8, 12, 16, 24, 32, 48, 72, 112],
+  "shape": { "control": 0, "panel": 0, "line": 2 },
+  "control": { "height": { "compact": 48, "normal": 52, "roomy": 58 }, "pad": 20 },
+  "motion": { "fast": 80, "base": 140, "curve": "cubic-bezier(0.2, 0, 0, 1)" },
+  "colour": {
+    "raise": 0.03, "sink": 0.04, "wash": 0.1, "line": 0.16, "lineStrong": 0.7, "quiet": 0.62,
+    "problem": { "light": "#B42318", "dark": "#F97066" },
+    "success": { "light": "#067647", "dark": "#47CD89" }
+  }
+}

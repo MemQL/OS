@@ -2,7 +2,7 @@
 // for a moment at most. The skins of the looks the drawing tests walk are
 // worn here first, so every test after this file draws them in their skins.
 import { test, ok, same } from "./harness";
-import { drawAt, lookOf, stateAt, unstage, viewOf } from "./fixtures";
+import { LOOKS, drawAt, lookOf, stateAt, unstage, viewOf } from "./fixtures";
 import { SKIN_WAIT_MS, wearSkin } from "../src/draw/plain/skin";
 
 /** The page's stylesheet links to the address. */
@@ -76,7 +76,7 @@ test("wearSkin resolves when the skin fails to load", async () => {
 
 test("the host carries data-look while drawn, and destroy takes it off", () => {
   try {
-    for (const look of ["quiet", "tidy", "paper"] as const) {
+    for (const look of ["quiet", "tidy", "paper", "bold", "playful", "raised", "swiss"] as const) {
       const { host, drawing } = drawAt(viewOf("sign-in", 0, look, "neutral"), stateAt("start"), 1280);
       same(host.dataset.look, look, `${look}: data-look`);
       drawing.destroy();
@@ -84,5 +84,16 @@ test("the host carries data-look while drawn, and destroy takes it off", () => {
     }
   } finally {
     unstage();
+  }
+});
+
+test("the skin of every look the drawing tests walk is worn, and has loaded", async () => {
+  for (const id of LOOKS) {
+    const look = lookOf(id);
+    if (!look.skin) continue;
+    await wearSkin(look);
+    const worn = links(`/skin/${id}.css`);
+    same(worn.length, 1, `${id}: links to /skin/${id}.css`);
+    ok(worn[0]?.sheet !== null, `${id}: the skin has not loaded`);
   }
 });

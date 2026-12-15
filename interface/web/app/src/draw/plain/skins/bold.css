@@ -1,0 +1,201 @@
+/* Bold: loud and confident. Thick outlines in the text colour around the
+   panel, fields, actions and cards; hard shadows with no blur, offset down
+   and to the end; heavy titles; the page a tint of the accent. Pressing an
+   action moves it into its shadow.
+
+   A skin's selectors weigh as much as plain.css's rules they restyle, and
+   come after them, so they win. Where plain.css changes a rule below 720
+   pixels, so does this skin. */
+@scope (.mi[data-look="bold"]) to (:scope .mi) {
+  :scope {
+    --bold-edge: var(--mi-line) solid var(--mi-c-text);
+    background-color: var(--mi-c-wash);
+  }
+
+  /* A panel: a sheet with an outline and a hard shadow. */
+  :scope[data-surface="panel"] .mi-column {
+    background-color: var(--mi-c-background);
+    border: var(--bold-edge);
+    box-shadow: 8px 8px 0 var(--mi-c-shade);
+  }
+
+  :scope[data-frame="full"] .mi-column { border-color: var(--mi-c-text); }
+
+  :scope [data-region="aside"] { border-inline-end: var(--bold-edge); }
+
+  :scope[data-aside-side="end"] [data-region="aside"] {
+    border-inline-end: none;
+    border-inline-start: var(--bold-edge);
+  }
+
+  :scope [data-region="bar"] {
+    background-color: var(--mi-c-background);
+    border-block-end: var(--bold-edge);
+  }
+
+  :scope [data-role="brand"] {
+    font-weight: 900;
+    line-height: 1.25;
+  }
+
+  :scope [data-role="title"] { font-weight: 900; }
+
+  :scope [data-role="lead"] { color: var(--mi-c-text); }
+
+  /* A notice: an outlined card with a thick bar of its tone. */
+  .mi-notice {
+    padding-block: var(--mi-space-3);
+    padding-inline: var(--mi-space-4);
+    background-color: var(--mi-c-background);
+    border: var(--bold-edge);
+    border-inline-start: 10px solid var(--mi-tone);
+    border-radius: var(--mi-radius-control);
+    box-shadow: 4px 4px 0 var(--mi-c-shade);
+    font-weight: var(--mi-weight-strong);
+  }
+
+  :scope[data-notices="banner"] .mi-notice,
+  :scope[data-surface="panel"][data-notices="banner"] .mi-notice { background-color: var(--mi-c-background); }
+
+  /* A field: a thick outline; with the focus, a hard shadow. */
+  .mi-field label,
+  .mi-choice legend { font-weight: var(--mi-weight-strong); }
+
+  .mi-field input {
+    background-color: var(--mi-c-background);
+    border: var(--bold-edge);
+    transition-property: box-shadow, transform;
+  }
+
+  .mi-field input:hover { box-shadow: 2px 2px 0 var(--mi-c-shade); }
+
+  .mi-field input:focus {
+    border-color: var(--mi-c-text);
+    box-shadow: 4px 4px 0 var(--mi-c-shade);
+    transform: translate(-2px, -2px);
+  }
+
+  .mi-option input { border: var(--mi-line) solid var(--mi-c-lineStrong); }
+
+  .mi-option input:checked { border-color: var(--mi-c-accentEdge); }
+
+  /* Actions: outlined, on a hard shadow; hover lifts, a press sinks in. */
+  .mi-action {
+    font-weight: var(--mi-weight-strong);
+    border: var(--bold-edge);
+    box-shadow: 4px 4px 0 var(--mi-c-shade);
+    transition-property: background-color, box-shadow, transform;
+  }
+
+  .mi-action:hover {
+    box-shadow: 6px 6px 0 var(--mi-c-shade);
+    transform: translate(-2px, -2px);
+  }
+
+  .mi-action:active,
+  .mi-action[aria-disabled="true"] {
+    box-shadow: 0 0 0 var(--mi-c-shade);
+    transform: translate(4px, 4px);
+  }
+
+  .mi-action[data-weight="primary"] {
+    background-color: var(--mi-c-accent);
+    color: var(--mi-c-onAccent);
+    border-color: var(--mi-c-text);
+  }
+
+  .mi-action[data-weight="secondary"] {
+    background-color: var(--mi-c-background);
+    border-color: var(--mi-c-text);
+  }
+
+  .mi-action[data-weight="quiet"] {
+    border-color: transparent;
+    box-shadow: none;
+    text-decoration-thickness: 3px;
+    text-underline-offset: 0.25em;
+  }
+
+  .mi-action[data-weight="quiet"]:hover {
+    background-color: var(--mi-c-background);
+    box-shadow: none;
+    transform: none;
+  }
+
+  .mi-action[data-weight="quiet"]:active { transform: translate(2px, 2px); }
+
+  /* Facts: a heavy small label in capitals above each value. */
+  .mi-facts dt {
+    color: var(--mi-c-text);
+    font-weight: 900;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  /* A list: outlined cards on hard shadows. */
+  .mi-item {
+    background-color: var(--mi-c-background);
+    border: var(--bold-edge);
+    box-shadow: 6px 6px 0 var(--mi-c-shade);
+  }
+
+  .mi-item-label { font-weight: 900; }
+
+  .mi-tag {
+    padding-inline: var(--mi-space-3);
+    background-color: var(--mi-c-wash);
+    color: var(--mi-c-text);
+    border: 2px solid var(--mi-c-text);
+    border-radius: 999px;
+    font-weight: var(--mi-weight-strong);
+  }
+
+  .mi-preview {
+    border: 2px solid var(--mi-c-text);
+    border-radius: var(--mi-radius-control);
+  }
+
+  /* An item's actions: small outlined keys, even the quiet ones. */
+  .mi-item-actions .mi-action {
+    min-block-size: 44px;
+    padding-inline: var(--mi-space-4);
+    border-color: var(--mi-c-text);
+    box-shadow: 3px 3px 0 var(--mi-c-shade);
+    text-decoration: none;
+  }
+
+  .mi-item-actions .mi-action[data-weight="quiet"] { background-color: var(--mi-c-background); }
+
+  /* One that is on: filled, and pushed into its shadow. */
+  .mi-item-actions .mi-action[aria-pressed="true"] {
+    background-color: var(--mi-c-accent);
+    color: var(--mi-c-onAccent);
+    border-color: var(--mi-c-text);
+    box-shadow: 0 0 0 var(--mi-c-shade);
+    transform: translate(3px, 3px);
+  }
+
+  :scope[data-collection="rows"] .mi-item {
+    background-color: transparent;
+    border-block-end: var(--bold-edge);
+    box-shadow: none;
+  }
+
+  :scope :focus-visible {
+    outline: 3px solid var(--mi-c-focus);
+    outline-offset: 3px;
+  }
+
+  @container mi (width < 720px) {
+    :scope[data-frame][data-aside-side] [data-region="aside"],
+    :scope[data-frame][data-aside-side] [data-region="backdrop"] {
+      border: none;
+      border-block-end: var(--bold-edge);
+    }
+
+    :scope[data-surface="panel"] .mi-column {
+      border: none;
+      box-shadow: none;
+    }
+  }
+}

@@ -1,0 +1,199 @@
+/* Raised: cards and shadows. A slightly tinted page; the panel, cards,
+   notices and the bar lifted off it by layered soft shadows, higher for
+   what matters more; few lines. Fields are filled with a firm bottom edge;
+   actions lift on hover and settle when pressed.
+
+   A skin's selectors weigh as much as plain.css's rules they restyle, and
+   come after them, so they win. Where plain.css changes a rule below 720
+   pixels, so does this skin. */
+@scope (.mi[data-look="raised"]) to (:scope .mi) {
+  :scope {
+    --raised-rim: 1px solid color-mix(in srgb, var(--mi-c-line) 60%, transparent);
+    background-color: var(--mi-c-sunken);
+  }
+
+  /* A panel: a card raised high. */
+  /* A card's rim is faint: in light the shadow lifts it, in dark, where a
+     shadow barely shows, the rim does. */
+  :scope[data-surface="panel"] .mi-column {
+    background-color: var(--mi-c-background);
+    border: var(--raised-rim);
+    box-shadow:
+      0 3px 5px -1px color-mix(in srgb, var(--mi-c-shade) 20%, transparent),
+      0 6px 10px color-mix(in srgb, var(--mi-c-shade) 14%, transparent),
+      0 1px 18px color-mix(in srgb, var(--mi-c-shade) 12%, transparent);
+  }
+
+  :scope[data-frame="full"] .mi-column {
+    box-shadow:
+      0 8px 10px -5px color-mix(in srgb, var(--mi-c-shade) 22%, transparent),
+      0 16px 24px 2px color-mix(in srgb, var(--mi-c-shade) 16%, transparent),
+      0 6px 30px 5px color-mix(in srgb, var(--mi-c-shade) 14%, transparent);
+  }
+
+  :scope [data-region="aside"],
+  :scope[data-aside-side="end"] [data-region="aside"] { border: none; }
+
+  /* The bar: the accent, raised over the page. */
+  :scope [data-region="bar"] {
+    background-color: var(--mi-c-accent);
+    color: var(--mi-c-onAccent);
+    border-block-end: none;
+    box-shadow:
+      0 2px 4px -1px color-mix(in srgb, var(--mi-c-shade) 18%, transparent),
+      0 4px 5px color-mix(in srgb, var(--mi-c-shade) 10%, transparent);
+  }
+
+  :scope [data-role="title"] { font-weight: 400; }
+
+  /* A notice: a low card with a bar of its tone. */
+  .mi-notice {
+    padding: var(--mi-space-3) var(--mi-space-4);
+    background-color: var(--mi-c-background);
+    border-inline-start: 4px solid var(--mi-tone);
+    border-radius: var(--mi-radius-control);
+    box-shadow: 0 1px 3px color-mix(in srgb, var(--mi-c-shade) 22%, transparent);
+  }
+
+  :scope[data-notices="banner"] .mi-notice { background-color: var(--mi-c-background); }
+
+  :scope[data-surface="panel"][data-notices="banner"] .mi-notice {
+    background-color: var(--mi-c-sunken);
+    box-shadow: none;
+  }
+
+  /* A field: filled, rounded at the top, with a firm bottom edge that
+     takes the accent and thickens when the field has the focus. */
+  .mi-field { gap: var(--mi-space-1); }
+
+  .mi-field label,
+  .mi-choice legend {
+    font-size: var(--mi-size-small);
+    color: var(--mi-c-textQuiet);
+  }
+
+  .mi-field:focus-within label { color: var(--mi-c-accentText); }
+
+  .mi-field input {
+    background-color: var(--mi-c-sunken);
+    border-color: transparent;
+    border-block-end: 1px solid var(--mi-c-lineStrong);
+    border-radius: var(--mi-radius-control) var(--mi-radius-control) 0 0;
+    transition-property: border-color, box-shadow, background-color;
+  }
+
+  .mi-field input:hover { border-block-end-color: var(--mi-c-text); }
+
+  .mi-field input:focus {
+    border-color: transparent;
+    border-block-end-color: var(--mi-c-accentEdge);
+    box-shadow: inset 0 -2px 0 var(--mi-c-accentEdge);
+  }
+
+  /* Actions: in capitals; the primary raised and lifting on hover, the
+     secondary a light card, the quiet one the accent's ink. */
+  .mi-action {
+    font-size: 0.9375rem;
+    font-weight: var(--mi-weight-strong);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    transition-property: background-color, border-color, box-shadow, transform;
+  }
+
+  .mi-action[data-weight="primary"] {
+    background-color: var(--mi-c-accent);
+    color: var(--mi-c-onAccent);
+    border-color: transparent;
+    box-shadow:
+      0 3px 1px -2px color-mix(in srgb, var(--mi-c-shade) 20%, transparent),
+      0 2px 2px color-mix(in srgb, var(--mi-c-shade) 14%, transparent),
+      0 1px 5px color-mix(in srgb, var(--mi-c-shade) 12%, transparent);
+  }
+
+  .mi-action[data-weight="secondary"] {
+    background-color: var(--mi-c-background);
+    color: var(--mi-c-accentText);
+    border-color: var(--mi-c-lineStrong);
+    box-shadow: 0 1px 3px color-mix(in srgb, var(--mi-c-shade) 16%, transparent);
+  }
+
+  .mi-action[data-weight="primary"]:hover,
+  .mi-action[data-weight="secondary"]:hover {
+    transform: translateY(-1px);
+    box-shadow:
+      0 2px 4px -1px color-mix(in srgb, var(--mi-c-shade) 20%, transparent),
+      0 4px 5px color-mix(in srgb, var(--mi-c-shade) 14%, transparent),
+      0 1px 10px color-mix(in srgb, var(--mi-c-shade) 12%, transparent);
+  }
+
+  .mi-action[data-weight="primary"]:active,
+  .mi-action[data-weight="secondary"]:active,
+  .mi-action[aria-disabled="true"] {
+    transform: none;
+    box-shadow: 0 1px 2px color-mix(in srgb, var(--mi-c-shade) 16%, transparent);
+  }
+
+  .mi-action[data-weight="quiet"] {
+    color: var(--mi-c-accentText);
+    text-decoration-thickness: 1px;
+  }
+
+  .mi-action[data-weight="quiet"]:hover { background-color: var(--mi-c-wash); }
+
+  /* Facts: each label small and quiet above its value. */
+  .mi-facts dd { font-weight: var(--mi-weight-regular); }
+
+  /* A list: cards raised a little, with no line; marks are filled chips. */
+  .mi-item {
+    background-color: var(--mi-c-background);
+    border: var(--raised-rim);
+    box-shadow:
+      0 2px 1px -1px color-mix(in srgb, var(--mi-c-shade) 18%, transparent),
+      0 1px 1px color-mix(in srgb, var(--mi-c-shade) 12%, transparent),
+      0 1px 3px color-mix(in srgb, var(--mi-c-shade) 12%, transparent);
+  }
+
+  .mi-item-label { font-size: var(--mi-size-lead); }
+
+  .mi-tag {
+    padding-inline: var(--mi-space-3);
+    background-color: var(--mi-c-wash);
+    color: var(--mi-c-accentText);
+    border-color: transparent;
+    border-radius: 999px;
+    font-weight: var(--mi-weight-strong);
+  }
+
+  .mi-preview { border-radius: var(--mi-radius-control); }
+
+  .mi-item-actions .mi-action[aria-pressed="true"] {
+    background-color: var(--mi-c-wash);
+    color: var(--mi-c-accentText);
+    border-color: var(--mi-c-accentEdge);
+    box-shadow: none;
+  }
+
+  :scope[data-collection="rows"] .mi-items {
+    background-color: var(--mi-c-background);
+    border-radius: var(--mi-radius-panel);
+    box-shadow: 0 1px 3px color-mix(in srgb, var(--mi-c-shade) 18%, transparent);
+  }
+
+  :scope[data-collection="rows"] .mi-item {
+    padding-inline: var(--mi-space-4);
+    box-shadow: none;
+    border-block-end: 1px solid var(--mi-c-line);
+  }
+
+  :scope :focus-visible {
+    outline: 2px solid var(--mi-c-focus);
+    outline-offset: 2px;
+  }
+
+  @container mi (width < 720px) {
+    :scope[data-surface="panel"] .mi-column { box-shadow: none; }
+
+    :scope[data-frame][data-aside-side] [data-region="aside"],
+    :scope[data-frame][data-aside-side] [data-region="backdrop"] { border: none; }
+  }
+}

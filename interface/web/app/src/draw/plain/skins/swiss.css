@@ -1,0 +1,226 @@
+/* Swiss: big type on a strict grid. Very large, tight titles; everything
+   set to the start; strong rules across the column instead of boxes; no
+   rounding and no shadow; much white space; small, strong labels. Fields
+   are a rule to write on.
+
+   A skin's selectors weigh as much as plain.css's rules they restyle, and
+   come after them, so they win. Where plain.css changes a rule below 720
+   pixels, so does this skin. */
+@scope (.mi[data-look="swiss"]) to (:scope .mi) {
+  :scope { --swiss-rule: var(--mi-line) solid var(--mi-c-text); }
+
+  /* Every part starts at the column's start edge, whatever the arrangement
+     centres. */
+  :scope[data-align="center"] .mi-column,
+  :scope[data-align="center"] [data-role="brand"] {
+    justify-content: flex-start;
+    text-align: start;
+  }
+
+  :scope[data-actions="center"] [data-role="actions"] { justify-content: flex-start; }
+
+  /* The column opens with a heavy rule; on a panel it is a sheet with no
+     edge but that rule. */
+  .mi-column {
+    border-block-start: 8px solid var(--mi-c-text);
+    padding-block-start: max(var(--mi-inset), var(--mi-space-6));
+  }
+
+  :scope[data-surface="panel"] .mi-column {
+    background-color: var(--mi-c-background);
+    border: none;
+    border-block-start: 8px solid var(--mi-c-text);
+    border-radius: 0;
+  }
+
+  :scope[data-frame="full"] .mi-column { border-color: var(--mi-c-text); }
+
+  :scope [data-region="aside"] {
+    align-items: flex-start;
+    justify-content: flex-end;
+    border: none;
+  }
+
+  :scope [data-region="aside"] [data-role="brand"] {
+    justify-content: flex-start;
+    text-align: start;
+  }
+
+  :scope[data-frame="full"] [data-region="backdrop"] > [data-role="brand"] {
+    justify-content: flex-start;
+    text-align: start;
+  }
+
+  :scope [data-region="bar"] { border-block-end: var(--swiss-rule); }
+
+  :scope [data-role="brand"] {
+    line-height: 1.25;
+    letter-spacing: -0.02em;
+  }
+
+  :scope [data-role="title"] {
+    font-size: clamp(2.5rem, 10cqi, var(--mi-size-title));
+    font-weight: var(--mi-weight-strong);
+  }
+
+  :scope [data-role="lead"] {
+    color: var(--mi-c-text);
+    letter-spacing: -0.01em;
+  }
+
+  /* A notice: a rule of its tone above the words. */
+  .mi-notice {
+    padding: var(--mi-space-3) 0 0;
+    border: none;
+    border-block-start: 4px solid var(--mi-tone);
+    font-weight: var(--mi-weight-strong);
+  }
+
+  :scope[data-notices="banner"] .mi-notice {
+    padding: var(--mi-space-3) var(--mi-space-4) var(--mi-space-4);
+    background-color: var(--mi-c-sunken);
+  }
+
+  :scope[data-surface="panel"][data-notices="banner"] .mi-notice { background-color: var(--mi-c-sunken); }
+
+  /* A field: no box, a rule to write on, in large type. */
+  .mi-field { gap: var(--mi-space-1); }
+
+  .mi-field label,
+  .mi-choice legend {
+    font-size: var(--mi-size-small);
+    font-weight: var(--mi-weight-strong);
+    letter-spacing: 0.02em;
+  }
+
+  .mi-field input {
+    padding-inline: 0;
+    font-size: var(--mi-size-lead);
+    letter-spacing: -0.01em;
+    background-color: transparent;
+    border: none;
+    border-block-end: var(--swiss-rule);
+    border-radius: 0;
+    transition-property: border-color, box-shadow;
+  }
+
+  .mi-field input:focus {
+    border-block-end-color: var(--mi-c-focus);
+    box-shadow: inset 0 -2px 0 var(--mi-c-focus);
+  }
+
+  /* Actions: square, their words at the start; the secondary a ruled box,
+     the quiet one words with a heavy underline. */
+  .mi-action {
+    justify-content: flex-start;
+    text-align: start;
+    font-weight: var(--mi-weight-strong);
+    letter-spacing: -0.01em;
+    border-radius: 0;
+  }
+
+  .mi-action[data-weight="primary"] { border-color: var(--mi-c-accentEdge); }
+
+  .mi-action[data-weight="primary"]:hover { box-shadow: inset 0 -4px 0 var(--mi-c-onAccent); }
+
+  .mi-action[data-weight="secondary"] {
+    background-color: transparent;
+    border: var(--swiss-rule);
+  }
+
+  .mi-action[data-weight="secondary"]:hover { box-shadow: inset 0 -4px 0 var(--mi-c-text); }
+
+  .mi-action[data-weight="quiet"] {
+    padding-inline: 0;
+    text-decoration-thickness: 2px;
+    text-underline-offset: 0.3em;
+  }
+
+  .mi-action[data-weight="quiet"]:hover { color: var(--mi-c-accentText); }
+
+  .mi-action:active { transform: translateY(1px); }
+
+  /* Facts: a rule above each, the label small and strong. */
+  .mi-facts { gap: 0; }
+
+  .mi-fact {
+    padding-block: var(--mi-space-2);
+    border-block-start: 1px solid var(--mi-c-text);
+  }
+
+  .mi-facts dt {
+    color: var(--mi-c-text);
+    font-weight: var(--mi-weight-strong);
+  }
+
+  .mi-facts dd {
+    font-size: var(--mi-size-lead);
+    letter-spacing: -0.01em;
+  }
+
+  /* A list: no cards, a heavy rule above each item, its name large. */
+  .mi-item {
+    padding: var(--mi-space-3) 0 0;
+    background-color: transparent;
+    border: none;
+    border-block-start: 4px solid var(--mi-c-text);
+    border-radius: 0;
+  }
+
+  .mi-item-label {
+    font-size: var(--mi-size-lead);
+    font-weight: var(--mi-weight-strong);
+    letter-spacing: -0.02em;
+  }
+
+  .mi-tag {
+    padding-inline: 0;
+    border: none;
+    border-radius: 0;
+    font-weight: var(--mi-weight-strong);
+  }
+
+  .mi-tag::before {
+    content: "";
+    display: inline-block;
+    inline-size: 0.6em;
+    block-size: 0.6em;
+    margin-inline-end: 0.4em;
+    background-color: var(--mi-c-accent);
+    border: 1px solid var(--mi-c-text);
+  }
+
+  .mi-preview {
+    border: 1px solid var(--mi-c-text);
+    border-radius: 0;
+  }
+
+  .mi-item-actions .mi-action { padding-inline: var(--mi-space-3); }
+
+  .mi-item-actions .mi-action[aria-pressed="true"] { border-color: var(--mi-c-text); }
+
+  :scope[data-collection="rows"] .mi-items { border-block-start: 4px solid var(--mi-c-text); }
+
+  :scope[data-collection="rows"] .mi-item {
+    border-block-start: none;
+    border-block-end: 1px solid var(--mi-c-text);
+  }
+
+  :scope :focus-visible {
+    outline: 3px solid var(--mi-c-focus);
+    outline-offset: 2px;
+  }
+
+  @container mi (width < 720px) {
+    :scope[data-frame][data-aside-side] [data-region="aside"],
+    :scope[data-frame][data-aside-side] [data-region="backdrop"] {
+      border: none;
+      border-block-end: var(--swiss-rule);
+    }
+
+    :scope[data-surface="panel"] .mi-column {
+      border: none;
+      border-block-start: 8px solid var(--mi-c-text);
+    }
+  }
+}
