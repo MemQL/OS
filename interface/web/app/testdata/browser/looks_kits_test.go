@@ -367,6 +367,33 @@ func TestOnlyJudgedNotesPassAMeasurement(t *testing.T) {
 	}
 }
 
+func TestALooksVerdictFailsOnErrorsFindingsAndUnjudgedNotes(t *testing.T) {
+	rep := func() *lookReport {
+		return &lookReport{drawings: 3, findings: map[found]bool{}, notMeasured: map[string]bool{}}
+	}
+	if got := lookVerdict("soft", rep()); len(got) != 0 {
+		t.Errorf("a clean look: %v", got)
+	}
+	r := rep()
+	r.notMeasured["os/screens: a blurred inset box-shadow at div.a"] = true
+	if got := lookVerdict("soft", r); len(got) != 0 {
+		t.Errorf("a judged note: %v", got)
+	}
+	if got := lookVerdict("glass", r); len(got) != 1 {
+		t.Errorf("an unjudged note in another look: %v", got)
+	}
+	r = rep()
+	r.errors = []string{"the page failed"}
+	if got := lookVerdict("soft", r); len(got) != 1 {
+		t.Errorf("an error: %v", got)
+	}
+	r = rep()
+	r.findings[found{Where: "os/home", What: "a problem"}] = true
+	if got := lookVerdict("soft", r); len(got) != 1 {
+		t.Errorf("a finding: %v", got)
+	}
+}
+
 func TestTidysQuietActionCarriesNoDeadRules(t *testing.T) {
 	data, err := os.ReadFile("../../src/draw/plain/skins/tidy.css")
 	if err != nil {

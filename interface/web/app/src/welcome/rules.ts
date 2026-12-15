@@ -625,7 +625,7 @@ export function offer(v: Visit): Reason | null {
   return v.offers[v.offers.length - 1] ?? null;
 }
 
-/** Scores the visit's picks against a kind's ways: the best-scoring way, and whether any pick bore on that kind at all. */
+/** Scores the visit's picks against a kind's ways: the best-scoring way, and if any pick bore on it. */
 export function expectedWay(v: Visit, kind: string): { way: string; sure: boolean } {
   return guess(kindOf(v.doc, kind), read(v));
 }

@@ -515,19 +515,13 @@ func measure(t *testing.T, p plan) {
 	}
 	cancel()
 
-	type report struct {
-		drawings    int
-		findings    map[found]bool
-		notMeasured map[string]bool
-		errors      []string
-	}
-	reports := map[string]*report{}
+	reports := map[string]*lookReport{}
 	total := 0
 	for _, j := range jobs {
 		r := byID[j.ID]
 		rep := reports[j.Look]
 		if rep == nil {
-			rep = &report{findings: map[found]bool{}, notMeasured: map[string]bool{}}
+			rep = &lookReport{findings: map[found]bool{}, notMeasured: map[string]bool{}}
 			reports[j.Look] = rep
 		}
 		rep.drawings += r.Drawings
@@ -554,19 +548,31 @@ func measure(t *testing.T, p plan) {
 			for _, n := range slices.Sorted(maps.Keys(rep.notMeasured)) {
 				t.Logf("not measured: %s", n)
 			}
-			for _, e := range rep.errors {
+			for _, e := range lookVerdict(l.ID, rep) {
 				t.Error(e)
 			}
-			if len(rep.findings) > 0 {
-				t.Error(findingsText(slices.Collect(maps.Keys(rep.findings)), rep.drawings))
-			}
-			notes := slices.Sorted(maps.Keys(rep.notMeasured))
-			for _, e := range unjudgedNotes(l.ID, notes) {
-				t.Error(e)
-			}
-			t.Log(notesTally(notes))
+			t.Log(notesTally(slices.Sorted(maps.Keys(rep.notMeasured))))
 		})
 	}
+}
+
+// lookReport is what a measurement found in one look.
+type lookReport struct {
+	drawings    int
+	findings    map[found]bool
+	notMeasured map[string]bool
+	errors      []string
+}
+
+// lookVerdict is what fails a look: its pages' errors, its findings (as
+// text) and its notes "not measured" that nobody has judged. A look passes
+// when it is empty. It is the only place that decides, so the test reads it.
+func lookVerdict(look string, rep *lookReport) []string {
+	out := slices.Clone(rep.errors)
+	if len(rep.findings) > 0 {
+		out = append(out, findingsText(slices.Collect(maps.Keys(rep.findings)), rep.drawings))
+	}
+	return append(out, unjudgedNotes(look, slices.Sorted(maps.Keys(rep.notMeasured)))...)
 }
 
 // emptiness is what makes a run measure nothing it should: no drawing at
@@ -620,7 +626,7 @@ var noteKinds = []struct{ words, kind string }{
 // judgedNotes are the notes "not measured" a look may end with and still
 // pass, by look and kind (a name of noteKinds), each with why it is safe. Any
 // other note fails its look until someone has judged the place and added it
-// here.
+// here. An entry's reason covers every place of that kind in that look.
 var judgedNotes = map[string]map[string]string{
 	"soft": {
 		"a blurred inset shadow": "the shade is 16 to 35 percent, blurred 4 to 10 px, at edges the text keeps its padding from, and the text there is still read without it",
