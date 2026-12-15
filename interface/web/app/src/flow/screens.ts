@@ -12,7 +12,6 @@ import { callEnd, makeFlow, type Core, type Flow } from "./flow";
 import { PAUSE_MS } from "./gate";
 import { apiNotice } from "./refusal";
 import { accountIdOf, factsOf, type FlowOptions } from "./home";
-import { lookLabel, type LookName } from "./look";
 
 /** The steps of os/screens, in order. */
 export const SCREENS_STEPS: readonly string[] = ["loading", "manage", "browse", "problem"];
@@ -84,16 +83,15 @@ function noticeOf(o: ApiOutcome, refused = "server", invalid = "server"): FlowSt
  * A session that has ended calls ends.signOut; Sign out calls it too and is
  * busy until it answers, a notice it gives shown on the step. A look saved
  * calls ends.lookChanged.
- * The looks offered are the account's appearance's, each named as Your look
- * names it, from names(), read with the appearance at each load; a look
- * names() does not name, or every look when it gives none, shows its id.
+ * The looks offered are the account's appearance's, each named by the word
+ * look-<id> of the screen's own words, which the page has already; a look
+ * with no word shows its id. Nothing else is read to name them.
  */
 export function screensFlow(
   api: ApiPort,
   device: Mode,
   ends: { openHome(): void; signOut(): unknown; lookChanged(): void },
   options: FlowOptions = {},
-  names: () => Promise<LookName[] | undefined> = () => Promise.resolve(undefined),
 ): Flow {
   const words = options.words ?? {};
   const clock = options.clock ?? systemClock;
@@ -104,8 +102,6 @@ export function screensFlow(
   let user: Loose[] = [];
   let mine: Loose[] = [];
   let looks: string[] = [];
-  /** Each look's name as the looks' names give it, by id. */
-  let lookNames = new Map<string, string>();
   let list: Listing | undefined;
   /** The view of the chosen screen in the chosen look, as read, and a count of the views read. */
   let view: Loose = {};
@@ -137,15 +133,6 @@ export function screensFlow(
     callEnd(() => ends.signOut());
   };
   const values = (): Record<string, string> => ({ ...chosen, ...latest });
-  /** The looks' names, or none when they cannot be read. */
-  const readNames = async (): Promise<LookName[] | undefined> => {
-    try {
-      return await names();
-    } catch (e) {
-      reportError(e);
-      return undefined;
-    }
-  };
   const listCall = (screen: string) => api.call("interfaceVersionList", { accountId: account, screen });
   const viewCall = (screen: string, look: string) => api.call("interfaceViewRead", { accountId: account, screen, look });
 
@@ -242,7 +229,7 @@ export function screensFlow(
     core.show({
       options: {
         screen: l.screens.map((s) => ({ id: s.name, label: s.label })),
-        look: looks.map((id) => ({ id, label: lookNames.get(id) ?? id })),
+        look: looks.map((id) => ({ id, label: word(`look-${id}`, id) })),
       },
       items: l.versions.map((v) => itemOf(v, previewOf(v, inner))),
     });
@@ -308,9 +295,8 @@ export function screensFlow(
       user = u.kind === "rows" ? u.rows : [];
       mine = u.kind === "rows" ? m.rows : [];
       account = accountIdOf(m.rows);
-      const [a, named] = await Promise.all([api.call("interfaceAppearanceRead", { accountId: account }), readNames()]);
+      const a = await api.call("interfaceAppearanceRead", { accountId: account });
       if (!live()) return;
-      lookNames = new Map((named ?? []).map((l) => [l.id, lookLabel(l)]));
       if (a.kind === "signedOut") return signOut();
       if (!takeAppearance(a)) return core.go("problem", noticeOf(a, "refused"));
       chosen = { screen: FIRST_SCREEN, look: rowOf(a)!["look"] as string, room: roomOf(a), mode: device };

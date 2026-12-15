@@ -30,7 +30,7 @@ export interface LookName {
   label: string;
 }
 
-/** How a list of looks shows a look, on Your look and on Screens: "{name} · {label}", its name without a label, its id without either. */
+/** How a list of looks shows a look, on Your look: "{name} · {label}", its name without a label, its id without either. */
 export function lookLabel(l: LookName): string {
   return l.label ? `${l.name} · ${l.label}` : l.name || l.id;
 }

@@ -16,7 +16,7 @@ import { plain } from "./draw/plain/plain";
 const host = document.getElementById("app");
 if (!host) throw new Error("the page has no #app");
 
-/** The looks' names, for Screens and Your look: fetched once for the page's life, when first asked, and again only after a fetch that gave none. */
+/** The looks' names, for Your look: fetched once for the page's life, when first asked, and again only after a fetch that gave none. */
 const lookNames = httpLookNames("");
 
 /** The browser's address, changed without loading. */

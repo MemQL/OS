@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/MemQL/OS/interface/generate"
+	"github.com/MemQL/OS/interface/look"
 	"github.com/MemQL/OS/interface/screen"
 )
 
@@ -191,5 +192,25 @@ func TestYourLookSaysItsWords(t *testing.T) {
 	}
 	if !found {
 		t.Error("home has no secondary action Your look that does openLook")
+	}
+}
+
+// The Screens page names each look of its Look choice by a word of its own
+// screen, so it needs no other read to name them. Every look has one, and it
+// is the look's name.
+func TestScreensNamesEveryLookByAWord(t *testing.T) {
+	e, ok := Screen("os/screens")
+	if !ok {
+		t.Fatal("no screen os/screens")
+	}
+	for _, l := range look.Looks() {
+		got, has := e.Contents.Words["look-"+l.ID]
+		if !has {
+			t.Errorf("os/screens has no word look-%s", l.ID)
+			continue
+		}
+		if got != l.Name {
+			t.Errorf("os/screens word look-%s is %q, want the look's name %q", l.ID, got, l.Name)
+		}
 	}
 }

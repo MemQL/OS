@@ -33,7 +33,7 @@ export interface SignedInDeps {
   ownHost: string;
   /** Leaves the page for the address, without keeping the page in the history. */
   leave(address: string): void;
-  /** The names of the instance's looks, for Screens and Your look; read from the page's own address when not given. */
+  /** The names of the instance's looks, for Your look; read from the page's own address when not given. */
   lookNames?: () => Promise<LookName[] | undefined>;
 }
 
@@ -97,7 +97,7 @@ export function startSignedIn(
   /** The view in the brand, look and colours the person saw last. */
   const asSeen = (view: View): View => (seen ? { ...view, brand: seen.brand, look: seen.look, colours: seen.colours, mode: seen.mode } : view);
   /**
-   * The names of the looks, for Screens and Your look: deps.lookNames, else a
+   * The names of the looks, for Your look: deps.lookNames, else a
    * reader of this signed-in part's own, which fetches them when first asked
    * and keeps them, fetching again only after a read that gave none.
    */
@@ -236,7 +236,7 @@ export function startSignedIn(
       sandbox && link !== null
         ? sandboxFlow(api, link, { leave: (address) => when(() => deps.leave(address))(), openHome: goTo("/"), signOut: signOutOf(mine) }, { clock: deps.clock })
         : screens
-          ? screensFlow(api, device, { openHome: goTo("/"), signOut: signOutOf(mine), lookChanged }, options, lookNames)
+          ? screensFlow(api, device, { openHome: goTo("/"), signOut: signOutOf(mine), lookChanged }, options)
           : look
             ? lookFlow(api, lookNames, { openHome: goTo("/"), signOut: signOutOf(mine), lookChanged }, options)
             : homeFlow(api, { openScreens: goTo("/screens"), openLook: goTo("/look"), signOut: signOutOf(mine) }, options);

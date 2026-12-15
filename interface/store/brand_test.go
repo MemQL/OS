@@ -571,6 +571,131 @@ func TestAReadThatPanicsEnds(t *testing.T) {
 	}
 }
 
+// gatedBrands stands in for a Branding whose reads wait until the test lets
+// them end, and then answer the account's document, or panic.
+type gatedBrands struct {
+	memoryBrands
+	panics  bool
+	release chan struct{} // closed when the reads may end
+	started chan struct{} // closed when the first read starts
+	first   sync.Once
+	mu      sync.Mutex
+	reads   int
+}
+
+func newGatedBrands(panics bool) *gatedBrands {
+	return &gatedBrands{memoryBrands: memoryBrands{docs: map[string]string{}}, panics: panics, release: make(chan struct{}), started: make(chan struct{})}
+}
+
+func (b *gatedBrands) PublicBrand(ctx context.Context, account string) ([]byte, error) {
+	b.mu.Lock()
+	b.reads++
+	b.mu.Unlock()
+	b.first.Do(func() { close(b.started) })
+	select {
+	case <-b.release:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	if b.panics {
+		panic("a read that panics")
+	}
+	return b.memoryBrands.PublicBrand(ctx, account)
+}
+
+func (b *gatedBrands) count() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.reads
+}
+
+// waitingOn starts the first ask of the account's read and then asks more
+// times, each of which the read in flight makes wait. It gives the asks'
+// lists, by ask, once the test has let the read end (done) and they have
+// all answered. A read that panics is swallowed in the first ask.
+func waitingOn(t *testing.T, f *fixture, b *gatedBrands, more int) (done func() [][]wornKit) {
+	t.Helper()
+	clock := &testClock{at: f.clock}
+	f.s.now = clock.now
+	f.s.brands = b
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	t.Cleanup(cancel)
+	lists := make([][]wornKit, more+1)
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		defer func() { _ = recover() }()
+		lists[0] = f.s.kitsOf(ctx, primaryAccount)
+	})
+	<-b.started
+	for i := 1; i <= more; i++ {
+		wg.Go(func() { lists[i] = f.s.kitsOf(ctx, primaryAccount) })
+	}
+	// Each ask takes the time first; give the others a moment to reach the
+	// read in flight before it ends.
+	for deadline := time.Now().Add(5 * time.Second); clock.taken() < more+1 && time.Now().Before(deadline); {
+		time.Sleep(time.Millisecond)
+	}
+	time.Sleep(20 * time.Millisecond)
+	return func() [][]wornKit {
+		close(b.release)
+		wg.Wait()
+		return lists
+	}
+}
+
+// Asks that wait on a slow read that then succeeds each answer the account's
+// list, and it is the very list that is kept: the welcome's document is kept
+// with the list and found by its identity.
+func TestAsksWaitingOnASlowReadAnswerTheListThatIsKept(t *testing.T) {
+	f := newFixture(t)
+	b := newGatedBrands(false)
+	b.docs[primaryAccount] = brandDoc("Harbor", "", nil)
+	done := waitingOn(t, f, b, 6)
+	lists := done()
+	if n := b.count(); n != 1 {
+		t.Errorf("seven asks read Branding %d times, want once", n)
+	}
+	kept := f.s.kitsOf(context.Background(), primaryAccount)
+	if n := b.count(); n != 1 {
+		t.Fatalf("the list was not kept: Branding was read %d times", n)
+	}
+	if len(kept) == 0 || kept[0].brand.Name != "Harbor" {
+		t.Fatalf("the kept list is %+v, want the account's", kept)
+	}
+	for i, list := range lists {
+		if len(list) == 0 || &list[0] != &kept[0] {
+			t.Errorf("ask %d did not answer the very list that is kept: %+v", i, list)
+		}
+	}
+}
+
+// An ask waiting on a read that panics answers the neutral list, and the
+// next ask reads again.
+func TestAnAskWaitingOnAReadThatPanicsAnswersTheNeutralKit(t *testing.T) {
+	f := newFixture(t)
+	b := newGatedBrands(true)
+	done := waitingOn(t, f, b, 1)
+	lists := done()
+	neutralList(t, lists[1])
+	if n := b.count(); n != 1 {
+		t.Fatalf("two asks read Branding %d times, want once", n)
+	}
+	// Bounded, so that a read left in flight fails the test and does not hang it.
+	next, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Error("the next ask did not read again")
+			}
+		}()
+		f.s.kitsOf(next, primaryAccount)
+	}()
+	if n := b.count(); n != 2 {
+		t.Errorf("the next ask made %d reads in all, want 2", n)
+	}
+}
+
 func TestTheFallbackName(t *testing.T) {
 	for setting, want := range map[string]string{
 		"  Example Organization ":     "Example Organization",

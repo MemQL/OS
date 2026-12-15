@@ -62,7 +62,7 @@ function pageAt(
   hash: string,
   refreshes: Result<Session>[],
   api: SignedInDeps["api"],
-  o: { before?: (screen: string) => Result<unknown>; way?: WayToDraw } = {},
+  o: { before?: (screen: string) => Result<unknown>; way?: WayToDraw; lookNames?: SignedInDeps["lookNames"] } = {},
 ) {
   const log: string[] = [];
   const address = addressAt(pathname, hash, log);
@@ -83,7 +83,7 @@ function pageAt(
     clock: ports.clock,
     ownHost: OWN,
     leave: (a) => left.push(a),
-    lookNames: () => Promise.resolve(LOOK_NAMES.map((l) => ({ ...l }))),
+    lookNames: o.lookNames ?? (() => Promise.resolve(LOOK_NAMES.map((l) => ({ ...l })))),
   };
   const starting = startPage(
     host,
@@ -250,6 +250,24 @@ test("signing in on /screens lands on the Screens page", async () => {
     own<HTMLButtonElement>(page.host, '[data-action="home"]')[0]!.click();
     await until("home is drawn", () => page.host.dataset.step === "home");
     same(page.address.pathname, "/", "the address after Home");
+  } finally {
+    await page.stop();
+  }
+});
+
+test("the Screens page names its looks by its words and never asks for the looks' names", async () => {
+  const api = fakeApi({ ...screensAnswers(fakeScreens(), () => ({ kind: "failed", reference: "" })), currentUser: USER, myAccounts: ACCOUNTS });
+  let asked = 0;
+  // Names that never arrive: a page waiting on them would never draw.
+  const page = pageAt("/screens", "", [{ ok: true, value: SESSION }], () => api, { lookNames: () => (asked++, new Promise(() => {})) });
+  try {
+    await until("the Screens page is drawn", () => page.host.dataset.step === "manage");
+    same(
+      own<HTMLInputElement>(page.host, 'input[name="look"]').map((r) => r.labels?.[0]?.textContent?.trim()),
+      ["Quiet", "Paper"],
+      "the looks' labels",
+    );
+    same(asked, 0, "the looks' names asked for");
   } finally {
     await page.stop();
   }
