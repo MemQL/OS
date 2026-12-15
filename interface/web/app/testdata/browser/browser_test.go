@@ -72,27 +72,7 @@ func TestApp(t *testing.T) {
 		w.Header().Set("Content-Type", "text/css; charset=utf-8")
 		w.Write(bundle.CSS)
 	})
-	// Each look's skin, where an instance serves it.
-	skins := map[string][]byte{}
-	for _, l := range look.Looks() {
-		if l.Skin {
-			css, err := build.Skin(os.DirFS(build.Dir()), l.ID, true)
-			if err != nil {
-				t.Fatal(err)
-			}
-			skins[l.ID] = css
-		}
-	}
-	mux.HandleFunc("GET /skin/{file}", func(w http.ResponseWriter, r *http.Request) {
-		id, ok := strings.CutSuffix(r.PathValue("file"), ".css")
-		css, found := skins[id]
-		if !ok || !found {
-			http.NotFound(w, r)
-			return
-		}
-		w.Header().Set("Content-Type", "text/css; charset=utf-8")
-		w.Write(css)
-	})
+	mux.HandleFunc("GET /skin/{file}", skins(t))
 	mux.HandleFunc("POST /result", func(w http.ResponseWriter, r *http.Request) {
 		var got struct {
 			Results []result `json:"results"`
@@ -177,6 +157,32 @@ func TestApp(t *testing.T) {
 				t.Error(r.Error)
 			}
 		})
+	}
+}
+
+// skins serves each look's skin where an instance does, at /skin/<id>.css,
+// built and minified once from this checkout.
+func skins(t *testing.T) http.HandlerFunc {
+	t.Helper()
+	built := map[string][]byte{}
+	for _, l := range look.Looks() {
+		if l.Skin {
+			css, err := build.Skin(os.DirFS(build.Dir()), l.ID, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			built[l.ID] = css
+		}
+	}
+	return func(w http.ResponseWriter, r *http.Request) {
+		id, ok := strings.CutSuffix(r.PathValue("file"), ".css")
+		css, found := built[id]
+		if !ok || !found {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/css; charset=utf-8")
+		w.Write(css)
 	}
 }
 

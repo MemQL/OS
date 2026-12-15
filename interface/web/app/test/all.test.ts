@@ -8,6 +8,7 @@ import "./plain.rules.test";
 import "./plain.look.test";
 import "./plain.behaviour.test";
 import "./plain.lists.test";
+import "./measure.test";
 import "./gate.test";
 import "./flow.test";
 import "./signin.test";
