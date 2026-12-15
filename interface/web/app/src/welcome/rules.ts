@@ -29,7 +29,7 @@ export interface Step {
   mode: Mode;
   /** In the order to show them. */
   options: Option[];
-  /** On a layout step, the way the picks so far point to, when they bear on this kind. */
+  /** On a layout step, the way the earlier picks score highest for this kind, or null when none of them bore on it. */
   expected: string | null;
   /** True when the step had to show a kind again within the window, because owed work was left and nothing else could be dealt. */
   forced?: boolean;
@@ -625,7 +625,7 @@ export function offer(v: Visit): Reason | null {
   return v.offers[v.offers.length - 1] ?? null;
 }
 
-/** The way the picks so far point to for a kind, and whether anything picked bears on it. */
+/** Scores the visit's picks against a kind's ways: the best-scoring way, and whether any pick bore on that kind at all. */
 export function expectedWay(v: Visit, kind: string): { way: string; sure: boolean } {
   return guess(kindOf(v.doc, kind), read(v));
 }

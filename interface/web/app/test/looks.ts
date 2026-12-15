@@ -55,12 +55,28 @@ function read(json: unknown): View {
   return view;
 }
 
+/** How long the measurement waits for a skin's file, whatever the page waits. */
+const SKIN_LOAD_LIMIT_MS = 30_000;
+
 /** Wears the look's skin, and fails when a look that has one could not load it. */
 async function wear(view: View): Promise<void> {
   await wearSkin(view.look);
   if (!view.look.skin) return;
   const href = `/skin/${encodeURIComponent(view.look.id)}.css`;
   const link = [...document.head.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')].find((l) => l.getAttribute("href") === href);
+  // The page's own wait is short; a slow machine may need longer to fetch the file.
+  if (link && !link.sheet) {
+    await new Promise<void>((done) => {
+      const timer = setTimeout(done, SKIN_LOAD_LIMIT_MS);
+      const end = () => {
+        clearTimeout(timer);
+        done();
+      };
+      link.addEventListener("load", end, { once: true });
+      link.addEventListener("error", end, { once: true });
+      if (link.sheet) end();
+    });
+  }
   if (!link?.sheet || link.sheet.cssRules.length === 0) throw new Error(`the skin ${href} did not load`);
 }
 

@@ -14,8 +14,10 @@
 // really painted: compounded opacity (a faded box inside a faded box); a
 // control shrunk by scale, a transform, a zero width or height or a
 // max-height; negative letter-spacing; a pseudo-element laid over a control;
-// a text-shadow used to move text; a huge inset shadow or a gradient of
-// surfaces painted over a box; text the colour of what is behind it through
+// a text-shadow used to move text; an inset shadow with no blur, or a
+// gradient of surfaces, painted over a box (a blurred inset shadow is only
+// noted as not measured, so review and the gate's list of judged notes are
+// what hold it); text the colour of what is behind it through
 // a surface mix; an element moved off its place with margins; a focus ring
 // removed (outline: none on focus) and a radio drawn with no edge, for it
 // measures the focus ring and every control's shape; sizes compounding

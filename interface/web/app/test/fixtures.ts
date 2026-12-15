@@ -260,10 +260,25 @@ export const SIXTEEN: readonly { id: string; label: string }[] = Array.from({ le
   label: `Look ${i + 1} · Rounded and tinted, with a long label`,
 }));
 
+/** The kits an account offers by default, as Your look names them: the seven built-in ones by their labels, then "As the account". */
+export const EIGHT_KITS: readonly { id: string; label: string }[] = [
+  { id: "", label: "As the account" },
+  ...["evergreen", "chartreuse", "lagoon", "ultramarine", "amethyst", "orchid", "onyx"].map((id) => ({ id, label: id[0]!.toUpperCase() + id.slice(1) })),
+];
+
+/** The options a choice really has when the account has all it can, or null for a choice with no fixed count. */
+function real(screen: string, field: string): { id: string; label: string }[] | null {
+  if (field === "look" && (screen === "os/look" || screen === "os/screens")) return [...SIXTEEN];
+  if (field === "kit" && screen === "os/look") return [...EIGHT_KITS];
+  return null;
+}
+
 /**
  * What a flow hands the drawing at the step: a value for each fact, three
- * options for each choice that has none of its own (sixteen, as many as the
- * looks, for Your look's style), and three items for a collection.
+ * options for each choice that has none of its own, except the choices with
+ * as many as a person meets (sixteen, as many as the looks, for Your look's
+ * style and for the Screens' look; eight for Your look's kit), and three
+ * items for a collection.
  */
 export function supplied(view: View, step: string): Pick<FlowState, "facts" | "options" | "items"> {
   const s = view.contents.steps.find((x) => x.id === step);
@@ -276,7 +291,7 @@ export function supplied(view: View, step: string): Pick<FlowState, "facts" | "o
   }
   for (const f of s.fields ?? []) {
     if (f.kind === "choice" && !f.options?.length) {
-      const options = view.screen === "os/look" && f.id === "look" ? [...SIXTEEN] : [{ id: "first", label: "First" }, { id: "second", label: "Second" }, { id: "third", label: "Third" }];
+      const options = real(view.screen, f.id) ?? [{ id: "first", label: "First" }, { id: "second", label: "Second" }, { id: "third", label: "Third" }];
       out.options = { ...out.options, [f.id]: options };
     }
   }

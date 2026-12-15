@@ -328,6 +328,45 @@ func TestTheNotesNotMeasuredAreTalliedByKind(t *testing.T) {
 	}
 }
 
+func TestOnlyJudgedNotesPassAMeasurement(t *testing.T) {
+	soft := "os/screens: a blurred inset box-shadow at div.a"
+	glass := "os/home: backdrop-filter saturate(1.6) at div.b"
+	for _, c := range []struct {
+		name, look string
+		notes      []string
+		refused    int
+	}{
+		{"no notes", "soft", nil, 0},
+		{"soft's blurred inset shadow", "soft", []string{soft}, 0},
+		{"glass's backdrop filter", "glass", []string{glass}, 0},
+		{"both, each in its own look", "glass", []string{glass, glass + "x"}, 0},
+		{"a listed kind in another look", "glass", []string{soft}, 1},
+		{"the other listed kind in another look", "soft", []string{glass}, 1},
+		{"an unlisted kind", "soft", []string{soft, "os/home: filter blur(2px) at div.c"}, 1},
+		{"a note of no known kind", "glass", []string{"os/home: something new at div.d"}, 1},
+		{"a look with none listed", "bold", []string{soft}, 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got := unjudgedNotes(c.look, c.notes)
+			if len(got) != c.refused {
+				t.Fatalf("%d refused, want %d: %v", len(got), c.refused, got)
+			}
+			for _, g := range got {
+				if !strings.Contains(g, "not measured") || !strings.Contains(g, "judged") || !strings.Contains(g, "list") {
+					t.Errorf("the message does not say the place is not measured and must be judged and listed: %q", g)
+				}
+			}
+		})
+	}
+	for look, kinds := range judgedNotes {
+		for kind, reason := range kinds {
+			if strings.TrimSpace(reason) == "" {
+				t.Errorf("%s / %s: no reason", look, kind)
+			}
+		}
+	}
+}
+
 func TestTidysQuietActionCarriesNoDeadRules(t *testing.T) {
 	data, err := os.ReadFile("../../src/draw/plain/skins/tidy.css")
 	if err != nil {

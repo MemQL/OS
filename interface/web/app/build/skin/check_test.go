@@ -574,6 +574,7 @@ func TestRoundFiveRefuses(t *testing.T) {
 		{"onBrand by a prefix", 4, "[data-region^=\"as\"] .x { " + onBrand + " }"},
 		{"onBrand by a nested sibling", 4, "[data-region=\"aside\"] { & ~ .x { " + onBrand + " } }"},
 		{"onBrand named in a string of another attribute", 4, "[title='[data-region=\"aside\"]'] .x { " + onBrand + " }"},
+		{"onBrand named in a double-quoted string of another attribute", 4, "[title=\"[data-region='aside']\"] .x { " + onBrand + " }"},
 		{"onBrand by a nested next", 4, "[data-region=\"aside\"] { & + .x { " + onBrand + " } }"},
 		// 2. A skin's own length where a cap applies.
 		{"an inset shadow of the skin's own", 7, ":scope { --sk-big: 4000px; } [data-region=\"aside\"] { box-shadow: inset 0 0 0 var(--sk-big) var(--mi-c-surface); }"},

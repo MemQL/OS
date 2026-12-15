@@ -4,7 +4,7 @@
 // start.
 import "./welcome.css";
 
-/** Shows the welcome. Not built yet: the page shows sign-in when it throws. */
+/** Shows the welcome. Not built yet: it throws, and nothing calls it today, so the page never loads this bundle. */
 export function start(): never {
   throw new Error("the welcome is not built yet");
 }

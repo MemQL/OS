@@ -560,7 +560,11 @@ func measure(t *testing.T, p plan) {
 			if len(rep.findings) > 0 {
 				t.Error(findingsText(slices.Collect(maps.Keys(rep.findings)), rep.drawings))
 			}
-			t.Log(notesTally(slices.Sorted(maps.Keys(rep.notMeasured))))
+			notes := slices.Sorted(maps.Keys(rep.notMeasured))
+			for _, e := range unjudgedNotes(l.ID, notes) {
+				t.Error(e)
+			}
+			t.Log(notesTally(notes))
 		})
 	}
 }
@@ -613,6 +617,46 @@ var noteKinds = []struct{ words, kind string }{
 	{"whose box is not placed", "an unplaced pseudo-element"},
 }
 
+// judgedNotes are the notes "not measured" a look may end with and still
+// pass, by look and kind (a name of noteKinds), each with why it is safe. Any
+// other note fails its look until someone has judged the place and added it
+// here.
+var judgedNotes = map[string]map[string]string{
+	"soft": {
+		"a blurred inset shadow": "the shade is 16 to 35 percent, blurred 4 to 10 px, at edges the text keeps its padding from, and the text there is still read without it",
+	},
+	"glass": {
+		"a backdrop filter": "saturate() acts on a near-neutral page, and the text there is still read without the effect",
+	},
+}
+
+// noteKind is the kind of a note "not measured": the first of noteKinds
+// whose words it holds, else "other".
+func noteKind(note string) string {
+	for _, k := range noteKinds {
+		if strings.Contains(note, k.words) {
+			return k.kind
+		}
+	}
+	return "other"
+}
+
+// unjudgedNotes are the messages for the notes of a look that are not in
+// judgedNotes: one for each kind, with a place it was seen at.
+func unjudgedNotes(look string, notes []string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, n := range notes {
+		kind := noteKind(n)
+		if _, ok := judgedNotes[look][kind]; ok || seen[kind] {
+			continue
+		}
+		seen[kind] = true
+		out = append(out, fmt.Sprintf("%s: a place is not measured (%s, for example %q) and has not been judged: judge it, and add its kind to the list judgedNotes with the reason, before it can pass", look, kind, n))
+	}
+	return out
+}
+
 // notesTally is the line that ends a look's output: its notes "not
 // measured", counted by kind.
 func notesTally(notes []string) string {
@@ -621,14 +665,7 @@ func notesTally(notes []string) string {
 	}
 	count := map[string]int{}
 	for _, n := range notes {
-		kind := "other"
-		for _, k := range noteKinds {
-			if strings.Contains(n, k.words) {
-				kind = k.kind
-				break
-			}
-		}
-		count[kind]++
+		count[noteKind(n)]++
 	}
 	var parts []string
 	for _, k := range slices.Sorted(maps.Keys(count)) {
