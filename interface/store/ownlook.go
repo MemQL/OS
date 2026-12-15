@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/MemQL/Engine/component/memql"
+
 	"github.com/MemQL/OS/interface/examples"
 	"github.com/MemQL/OS/interface/look"
 	"github.com/MemQL/OS/interface/screen"
@@ -55,6 +57,14 @@ type ownLook struct {
 	PickedAt  string          `json:"pickedAt"`
 	SnoozedAt string          `json:"snoozedAt"`
 	Card      string          `json:"card"`
+	Kits      []lookKit       `json:"kits"` // the kits the account offers, the default first
+}
+
+// lookKit is one kit the account offers, named as the welcome names it: by
+// its label, else by its brand's name.
+type lookKit struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 // lookEffective is what a person's screens are drawn with.
@@ -75,6 +85,7 @@ type preference struct {
 	tasteJSON, picksJSON     string // the canonical forms saved, or empty
 	picks                    []taste.Pick
 	pickedAt, snoozedAt      string
+	updatedAt                string // as read, empty with no row: the stamp a write is made over
 }
 
 func (p preference) has() bool {
@@ -109,32 +120,46 @@ func (s *service) ownLook(ctx context.Context, op string, args map[string]any) (
 	if err != nil {
 		return ownLook{}, err
 	}
-	p, err := s.readPreference(ctx, account, c.user)
-	if err == nil {
-		err = failures.Err()
-	}
-	if err != nil {
-		return ownLook{}, err
-	}
-	write := true
-	switch op {
-	case opLookRead:
-		write = false
-	case opLookSet:
-		write, err = s.setLook(ctx, account, args, &p)
-	case opLookSaveWelcome:
-		err = s.saveWelcome(ctx, account, args, &p)
-	case opLookSnooze:
-		p.snoozedAt = s.stamp()
-	default:
-		err = errors.New("interface store: unknown operation " + op)
-	}
-	if err != nil {
-		return ownLook{}, err
-	}
-	if write {
-		if err := s.savePreference(ctx, c, p); err != nil {
+	// Each change is made to the row as read and written over that row
+	// alone. When another write came first, the row is read again and the
+	// change made once more; a second loss answers a conflict.
+	var p preference
+	for attempt := 0; ; attempt++ {
+		p, err = s.readPreference(ctx, account, c.user)
+		if err == nil {
+			err = failures.Err()
+		}
+		if err != nil {
 			return ownLook{}, err
+		}
+		write := true
+		switch op {
+		case opLookRead:
+			write = false
+		case opLookSet:
+			write, err = s.setLook(ctx, account, args, &p)
+		case opLookSaveWelcome:
+			err = s.saveWelcome(ctx, account, args, &p)
+		case opLookSnooze:
+			p.snoozedAt = s.stamp()
+		default:
+			err = errors.New("interface store: unknown operation " + op)
+		}
+		if err != nil {
+			return ownLook{}, err
+		}
+		if !write {
+			break
+		}
+		err = s.savePreference(ctx, c, p)
+		if err == nil {
+			break
+		}
+		if !s.lost(ctx, c, p.updatedAt, err) {
+			return ownLook{}, err
+		}
+		if attempt == 1 {
+			return ownLook{}, errLookChanged()
 		}
 	}
 	answer := s.answerLook(ctx, account, p)
@@ -258,7 +283,8 @@ func (s *service) readPreference(ctx context.Context, account, user string) (pre
 			*p.value(key) = v
 		}
 	}
-	if t, err := taste.Parse([]byte(text(row.Fields, "taste")), known()); err == nil {
+	p.updatedAt = text(row.Fields, "updatedAt")
+	if t, ok := storedTaste(text(row.Fields, "taste")); ok {
 		p.taste, p.tasteJSON = t, string(t.JSON())
 	}
 	if picks, err := taste.ParsePicks([]byte(text(row.Fields, "picks"))); err == nil {
@@ -277,23 +303,100 @@ func (s *service) readPreference(ctx context.Context, account, user string) (pre
 	return p, nil
 }
 
-// savePreference writes the person's own look, as the instance.
+// storedTaste reads a saved taste, leaving out a look, a trait or a way the
+// instance no longer knows and keeping the rest. A taste that fails its
+// checks otherwise reads as none.
+func storedTaste(raw string) (taste.Taste, bool) {
+	if raw == "" {
+		return taste.Taste{}, false
+	}
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(raw), &top); err != nil {
+		return taste.Taste{}, false
+	}
+	ways := examples.Known()
+	keep := map[string]func(key string, value json.RawMessage) bool{
+		"looks":  func(key string, _ json.RawMessage) bool { return slices.Contains(lookIDs(), key) },
+		"traits": func(key string, _ json.RawMessage) bool { return taste.KnownTrait(key) },
+		"ways": func(key string, value json.RawMessage) bool {
+			var way string
+			return json.Unmarshal(value, &way) == nil && slices.Contains(ways[key], way)
+		},
+	}
+	for name, known := range keep {
+		var m map[string]json.RawMessage
+		if top[name] == nil || json.Unmarshal(top[name], &m) != nil || m == nil {
+			continue
+		}
+		for key, value := range m {
+			if !known(key, value) {
+				delete(m, key)
+			}
+		}
+		top[name], _ = json.Marshal(m)
+	}
+	cleaned, err := json.Marshal(top)
+	if err != nil {
+		return taste.Taste{}, false
+	}
+	t, err := taste.Parse(cleaned, known())
+	return t, err == nil
+}
+
+// savePreference writes the person's own look, as the instance, over the
+// row it was read from, with a stamp later than that row's.
 func (s *service) savePreference(ctx context.Context, c caller, p preference) error {
-	return write(ctx, s.rows, savePreference, map[string]any{
+	return writeOver(ctx, s.rows, savePreference, map[string]any{
 		"recordId": preferenceRowID(c.account, c.user), "accountId": c.account, "personId": c.user,
 		"look": p.look, "kit": p.kit, "density": p.density, "mode": p.mode,
 		"taste": p.tasteJSON, "picks": p.picksJSON, "pickedAt": p.pickedAt, "snoozedAt": p.snoozedAt,
-		"updatedAt": s.stamp(),
-	})
+		"updatedAt": s.stampAfter(p.updatedAt),
+	}, p.updatedAt)
+}
+
+// stampAfter is the clock's time, to the nanosecond, made later than the
+// stamp before when the clock has not passed it: two writes in one tick
+// still get two stamps, each later than the last.
+func (s *service) stampAfter(before string) string {
+	now := s.now().UTC()
+	if t, err := time.Parse(time.RFC3339Nano, before); err == nil && !now.After(t) {
+		now = t.Add(time.Nanosecond)
+	}
+	return now.Format(time.RFC3339Nano)
+}
+
+// lost reports whether a write failed because another write of the row came
+// first: the guard said so, or the row's stamp is no longer the one read.
+func (s *service) lost(ctx context.Context, c caller, readAt string, err error) bool {
+	if errors.Is(err, errStale) {
+		return true
+	}
+	now, readErr := s.readPreference(ctx, c.account, c.user)
+	return readErr == nil && now.updatedAt != readAt
+}
+
+// errLookChanged is the answer when a change lost to another write twice:
+// a conflict the page can show, to try again.
+func errLookChanged() error {
+	return memql.NewStructuredError(memql.ErrorCodeValidationFailed, "your look changed in another place at the same moment; try again").
+		WithDetails(map[string]any{"reason": "changed"})
 }
 
 // answerLook is the person's look as an operation answers it.
 func (s *service) answerLook(ctx context.Context, account string, p preference) ownLook {
 	st, _ := s.readAppearance(ctx, account)
+	kits := s.kitsOf(ctx, account)
+	offered := make([]lookKit, len(kits))
+	for i, k := range kits {
+		offered[i] = lookKit{ID: k.id, Name: k.brand.Label}
+		if offered[i].Name == "" {
+			offered[i].Name = k.brand.Name
+		}
+	}
 	return ownLook{
 		Has: p.has(), Look: p.look, Kit: p.kit, Density: p.density, Mode: p.mode,
-		Effective: effectiveOf(st, s.kitsOf(ctx, account), p),
-		Taste:     p.taste.JSON(), Picks: taste.PicksJSON(p.picks),
+		Effective: effectiveOf(st, kits, p), Kits: offered,
+		Taste: p.taste.JSON(), Picks: taste.PicksJSON(p.picks),
 		PickedAt: p.pickedAt, SnoozedAt: p.snoozedAt,
 		Card: cardOf(p, s.now()),
 	}

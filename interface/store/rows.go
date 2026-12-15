@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/MemQL/Engine/app"
 	"github.com/MemQL/Engine/component/auth"
@@ -105,7 +106,16 @@ func readAll(ctx context.Context, r rows, query string, args map[string]any) ([]
 // The permit names the one write the store means; the guard refuses any
 // other write to the store's concepts.
 type permitKey struct{}
-type permit struct{ account, mutation, id string }
+type permit struct {
+	account, mutation, id string
+	// readAt is the updatedAt of the row as the writer read it, empty for
+	// none: a person's look is written only over the row it was read from.
+	readAt string
+}
+
+// errStale refuses a write of a person's look whose row changed since it was
+// read.
+var errStale = fmt.Errorf("%w: the look changed since it was read", memql.ErrInvalidArgument)
 
 // instanceActor is who writes the store's rows: the instance, on behalf of a
 // caller the handler has already checked. A viewer may vote, and a viewer
@@ -116,12 +126,17 @@ const instanceActor = "system:app:interface"
 // origin and the permit the guard checks. args carry the row's id as
 // recordId and its account as accountId, in full.
 func write(ctx context.Context, r rows, mutation string, args map[string]any) error {
+	return writeOver(ctx, r, mutation, args, "")
+}
+
+// writeOver is write, over the row whose updatedAt was readAt.
+func writeOver(ctx context.Context, r rows, mutation string, args map[string]any, readAt string) error {
 	instance, err := memql.ContextAsInstance(ctx, instanceActor)
 	if err != nil {
 		return err
 	}
 	ctx = auth.ContextWithInternalOrigin(instance)
-	ctx = context.WithValue(ctx, permitKey{}, permit{account: text(args, "accountId"), mutation: mutation, id: text(args, "recordId")})
+	ctx = context.WithValue(ctx, permitKey{}, permit{account: text(args, "accountId"), mutation: mutation, id: text(args, "recordId"), readAt: readAt})
 	return r.write(ctx, mutation, args)
 }
 
@@ -138,7 +153,7 @@ func guardWrite(ctx context.Context, w *memql.GuardedWrite) error {
 // checkWrite admits only the write the permit names, with internal origin,
 // through the mutation of the row's concept, onto a row of the same account,
 // by a writer who may use the interface in that account. A version is
-// written once.
+// written once, and a person's look only over the row it was read from.
 func checkWrite(ctx context.Context, w attempt, capable func(account, verb, resource string) bool) error {
 	p, ok := ctx.Value(permitKey{}).(permit)
 	account := text(w.row, "accountId")
@@ -151,6 +166,9 @@ func checkWrite(ctx context.Context, w attempt, capable func(account, verb, reso
 	}
 	if w.concept == versionConcept && w.prior != nil {
 		return invalid("a version is written once")
+	}
+	if w.concept == preferenceConcept && text(w.prior, "updatedAt") != p.readAt {
+		return errStale
 	}
 	if !capable(account, "execute", "app:interface") {
 		return deniedMember

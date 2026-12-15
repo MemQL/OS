@@ -335,39 +335,80 @@ func TestInterfaceStoreLive(t *testing.T) {
 	t.Logf("the owner made the kit Harbor with an SVG symbol of mode any and chose it: the view's brand is %q, its mark %.30s…, its light background %v",
 		brand["name"], mark, object(object(branded, "colours"), "light")["background"])
 
-	// A member's own look: saved, read back, and followed by their view of
+	// Each member's own look: saved, read back, and followed by their view of
 	// os/home, while the owner's view keeps the account's.
 	home := map[string]any{"accountId": "self", "screen": "os/home"}
-	mine := mustRun("user", "interfaceLookRead", self)
-	if mine["has"] != false || mine["card"] != "first" || object(mine, "effective")["look"] != "paper" || object(mine, "effective")["mode"] != "auto" {
-		t.Errorf("the user's look before saving: %v", mine)
-	}
-	offered, _ := object(mine, "effective")["kit"].(string)
-	saved := mustRun("user", "interfaceLookSaveWelcome", map[string]any{"accountId": "self", "look": "tidy", "kit": offered, "density": "roomy", "mode": "dark",
-		"taste": `{ "ways": {"signin": "split"}, "v": 1 }`, "picks": `[{"kind":"signin","step":"layout","shown":["panel","split"],"chosen":"split"}]`})
-	const canonical = `map[looks:map[] traits:map[] v:1 ways:map[signin:split]]`
-	mine = mustRun("user", "interfaceLookRead", self)
-	if saved["has"] != true || mine["has"] != true || mine["look"] != "tidy" || mine["kit"] != offered || mine["density"] != "roomy" || mine["mode"] != "dark" ||
-		fmt.Sprint(mine["taste"]) != canonical || mine["card"] != "none" || mine["pickedAt"] == "" || object(mine, "effective")["signInWay"] != "split" {
-		t.Errorf("the user's look read back: %v", mine)
-	}
-	homeStarters := versions(mustRun("user", "interfaceVersionList", home))
-	pick := homeStarters[len(homeStarters)-1]["id"].(string)
-	if l := mustRun("user", "interfaceOwnChoiceSet", map[string]any{"accountId": "self", "screen": "os/home", "versionId": pick}); l["mine"] != pick {
-		t.Errorf("the user's own choice: mine %v", l["mine"])
-	}
-	own := mustRun("user", "interfaceViewRead", home)
-	if object(own, "look")["id"] != "tidy" || own["density"] != "roomy" || own["mode"] != "dark" || object(own, "brand")["kit"] != offered || own["version"] != pick {
-		t.Errorf("the user's view of os/home: look %v room %v mode %v kit %v version %v", object(own, "look")["id"], own["density"], own["mode"], object(own, "brand")["kit"], own["version"])
+	homeStarters := versions(mustRun("owner", "interfaceVersionList", home))
+	for i, m := range []struct{ who, look, density, mode string }{{"user", "tidy", "roomy", "dark"}, {"viewer", "quiet", "compact", "light"}} {
+		mine := mustRun(m.who, "interfaceLookRead", self)
+		if mine["has"] != false || mine["card"] != "first" || object(mine, "effective")["look"] != "paper" || object(mine, "effective")["mode"] != "auto" {
+			t.Errorf("%s's look before saving: %v", m.who, mine)
+		}
+		// The kits offered: each id goes back to interfaceLookSet as it came.
+		kits, _ := mine["kits"].([]any)
+		offered, _ := object(mine, "effective")["kit"].(string)
+		if len(kits) == 0 || kits[0].(map[string]any)["id"] != offered || kits[0].(map[string]any)["name"] == "" {
+			t.Errorf("%s's kits %v, effective kit %v", m.who, kits, offered)
+		}
+		for _, k := range kits {
+			id := k.(map[string]any)["id"]
+			if set := mustRun(m.who, "interfaceLookSet", map[string]any{"accountId": "self", "kit": id}); set["kit"] != id || object(set, "effective")["kit"] != id {
+				t.Errorf("%s set kit %v: kit %v effective %v", m.who, id, set["kit"], object(set, "effective")["kit"])
+			}
+		}
+		saved := mustRun(m.who, "interfaceLookSaveWelcome", map[string]any{"accountId": "self", "look": m.look, "kit": offered, "density": m.density, "mode": m.mode,
+			"taste": `{ "ways": {"signin": "split"}, "v": 1 }`, "picks": `[{"kind":"signin","step":"layout","shown":["panel","split"],"chosen":"split"}]`})
+		const canonical = `map[looks:map[] traits:map[] v:1 ways:map[signin:split]]`
+		mine = mustRun(m.who, "interfaceLookRead", self)
+		if saved["has"] != true || mine["has"] != true || mine["look"] != m.look || mine["kit"] != offered || mine["density"] != m.density || mine["mode"] != m.mode ||
+			fmt.Sprint(mine["taste"]) != canonical || mine["card"] != "none" || mine["pickedAt"] == "" || object(mine, "effective")["signInWay"] != "split" {
+			t.Errorf("%s's look read back: %v", m.who, mine)
+		}
+		pick := homeStarters[len(homeStarters)-1-i]["id"].(string)
+		if l := mustRun(m.who, "interfaceOwnChoiceSet", map[string]any{"accountId": "self", "screen": "os/home", "versionId": pick}); l["mine"] != pick {
+			t.Errorf("%s's own choice: mine %v", m.who, l["mine"])
+		}
+		own := mustRun(m.who, "interfaceViewRead", home)
+		if object(own, "look")["id"] != m.look || own["density"] != m.density || own["mode"] != m.mode || object(own, "brand")["kit"] != offered || own["version"] != pick {
+			t.Errorf("%s's view of os/home: look %v room %v mode %v kit %v version %v", m.who, object(own, "look")["id"], own["density"], own["mode"], object(own, "brand")["kit"], own["version"])
+		}
+		t.Logf("%s saved %s, kit %s, %s, %s and a taste, read it back in canonical form, set each of the %d kits offered by the id it was given, chose a starter of os/home, and their view of os/home follows it",
+			m.who, m.look, offered, m.density, m.mode, len(kits))
 	}
 	theirs := mustRun("owner", "interfaceViewRead", home)
-	if object(theirs, "look")["id"] != "paper" || theirs["mode"] != "auto" || theirs["version"] == pick {
-		t.Errorf("the owner's view of os/home after the user's look: look %v mode %v version %v", object(theirs, "look")["id"], theirs["mode"], theirs["version"])
+	if object(theirs, "look")["id"] != "paper" || theirs["mode"] != "auto" || theirs["version"] != homeStarters[0]["id"] {
+		t.Errorf("the owner's view of os/home after the members' looks: look %v mode %v version %v", object(theirs, "look")["id"], theirs["mode"], theirs["version"])
 	}
-	if n := len(rows("v1:interface:interfacePreference")); n != 1 {
-		t.Errorf("%d preference rows, want the user's one", n)
+
+	// A person's look and own choices are theirs alone: through the generic
+	// record API each member reads their own rows and no other.
+	rawAs := func(who, concept string) []client.Row {
+		t.Helper()
+		res, err := people[who].queries.ExecuteNamed(ctx, "raw", fmt.Sprintf("concept==%s", parser.QuoteString(concept)))
+		if err != nil {
+			t.Fatalf("%s reads %s: %v", who, concept, err)
+		}
+		return res.Rows()
 	}
-	t.Logf("the user saved tidy, kit %s, roomy, dark and a taste, read it back in canonical form, chose a starter of os/home for themselves, and their view of os/home follows it; the owner's stays paper in auto", offered)
+	for _, who := range []string{"user", "viewer"} {
+		for _, concept := range []string{"v1:interface:interfacePreference", "v1:interface:interfaceOwnChoice"} {
+			got := rawAs(who, concept)
+			if len(got) != 1 {
+				t.Errorf("%s reads %d rows of %s, want only their own: %v", who, len(got), concept, got)
+			}
+			for _, row := range got {
+				if !sameUser(fmt.Sprint(row["personId"]), people[who].id) {
+					t.Errorf("%s reads a row of %s that is not theirs: %v", who, concept, row)
+				}
+			}
+		}
+	}
+	for _, who := range []string{"admin", "developer"} {
+		if got := rawAs(who, "v1:interface:interfacePreference"); len(got) != 0 {
+			t.Errorf("%s reads %d preference rows of others", who, len(got))
+		}
+	}
+	t.Logf("through raw, user and viewer each read only their own preference and own choice rows; admin and developer read none; the account's owner reads %d preference rows", len(rows("v1:interface:interfacePreference")))
 }
 
 // enrolAs enrols a person under an id of the test's choosing, so that two

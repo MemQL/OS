@@ -123,6 +123,9 @@ type memoryRows struct {
 	writes []writeSeen
 	page   int
 	blink  error // noted as a failed read, with an empty page answered
+	// beforeWrite, when set, runs at the start of each write, before the
+	// stored row is read: a test interleaves another operation there.
+	beforeWrite func(mutation string)
 }
 
 func newRows() *memoryRows {
@@ -173,6 +176,12 @@ func (m *memoryRows) write(ctx context.Context, mutation string, args map[string
 	concept, ok := mutationConcept[mutation]
 	if !ok {
 		return fmt.Errorf("unexpected mutation %s", mutation)
+	}
+	m.mu.Lock()
+	hook := m.beforeWrite
+	m.mu.Unlock()
+	if hook != nil {
+		hook(mutation)
 	}
 	id := text(args, "recordId")
 	row := maps.Clone(args)
@@ -315,4 +324,31 @@ func signIn(extra map[string]any) map[string]any {
 	args := map[string]any{"accountId": "self", "screen": "identity/sign-in"}
 	maps.Copy(args, extra)
 	return args
+}
+
+// countingReader counts the rows read by id, by concept.
+type countingReader struct {
+	inner reader
+	mu    sync.Mutex
+	n     map[string]int
+}
+
+func (c *countingReader) Get(ctx context.Context, concept, id string) (app.Row, bool, error) {
+	c.mu.Lock()
+	if c.n == nil {
+		c.n = map[string]int{}
+	}
+	c.n[concept]++
+	c.mu.Unlock()
+	return c.inner.Get(ctx, concept, id)
+}
+
+func (c *countingReader) total() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	sum := 0
+	for _, n := range c.n {
+		sum += n
+	}
+	return sum
 }

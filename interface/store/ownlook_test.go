@@ -3,11 +3,14 @@ package store
 import (
 	"context"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/MemQL/Engine/component/memql"
+
+	builtin "github.com/MemQL/OS/branding/kits"
 
 	"github.com/MemQL/OS/interface/examples"
 	"github.com/MemQL/OS/interface/screen"
@@ -424,7 +427,7 @@ func TestTheLookAsTheWireSeesIt(t *testing.T) {
 		}
 		for _, key := range []string{`"has":false`, `"look":""`, `"kit":""`, `"density":""`, `"mode":""`,
 			`"effective":{"look":"quiet","kit":"neutral","density":"normal","mode":"auto","signInWay":"panel"}`,
-			`"taste":` + emptyTaste, `"picks":[]`, `"pickedAt":""`, `"snoozedAt":""`, `"card":"first"`} {
+			`"taste":` + emptyTaste, `"picks":[]`, `"pickedAt":""`, `"snoozedAt":""`, `"card":"first"`, `"kits":[{"id":"neutral","name":"Example Organization"}]`} {
 			if !strings.Contains(string(nodes[0].Payload), key) {
 				t.Errorf("the look has no %s: %s", key, nodes[0].Payload)
 			}
@@ -456,6 +459,139 @@ func TestAKitNamedInItsShortForm(t *testing.T) {
 	for _, bad := range []string{"brandKit:ABC123", "ABC", "v1:branding:brandKit:", ":ABC123"} {
 		if _, err := f.look(viewer, opLookSet, self(map[string]any{"kit": bad})); !errors.Is(err, memql.ErrInvalidArgument) {
 			t.Errorf("kit %q: %v", bad, err)
+		}
+	}
+}
+
+// interleave runs other inside the next times writes of a preference, each
+// before the stored row is read, as a second tab would.
+func (f *fixture) interleave(times int, other func()) {
+	busy := false
+	f.rows.beforeWrite = func(mutation string) {
+		if mutation != savePreference || busy || times == 0 {
+			return
+		}
+		busy = true
+		times--
+		other()
+		busy = false
+	}
+}
+
+func TestTwoSavesAtOnceKeepBoth(t *testing.T) {
+	for _, existing := range []bool{false, true} {
+		f := newFixture(t)
+		f.brands.docs[primaryAccount] = builtinDoc(t)
+		if existing {
+			f.mustLook(viewer, opLookSet, self(map[string]any{"look": "paper"}))
+		}
+		f.interleave(1, func() { f.mustLook(viewer, opLookSet, self(map[string]any{"kit": "lagoon"})) })
+		f.mustLook(viewer, opLookSet, self(map[string]any{"mode": "dark"}))
+		f.rows.beforeWrite = nil
+		if l := f.mustLook(viewer, opLookRead, self(nil)); l.Kit != "lagoon" || l.Mode != "dark" || existing && l.Look != "paper" {
+			t.Errorf("set mode beside set kit (a row before: %t): %+v", existing, l)
+		}
+	}
+
+	f := newFixture(t)
+	f.interleave(1, func() { f.mustLook(viewer, opLookSnooze, self(nil)) })
+	f.mustLook(viewer, opLookSaveWelcome, welcome(`{"v":1,"ways":{"list":"rows"}}`, `[]`))
+	f.rows.beforeWrite = nil
+	if l := f.mustLook(viewer, opLookRead, self(nil)); l.SnoozedAt == "" || l.PickedAt == "" || l.Look != "paper" || !strings.Contains(string(l.Taste), `"list":"rows"`) {
+		t.Errorf("a welcome beside a snooze: %+v", l)
+	}
+
+	f = newFixture(t)
+	f.interleave(1, func() { f.mustLook(viewer, opLookSaveWelcome, welcome(`{"v":1,"ways":{"list":"rows"}}`, `[]`)) })
+	f.mustLook(viewer, opLookSnooze, self(nil))
+	f.rows.beforeWrite = nil
+	if l := f.mustLook(viewer, opLookRead, self(nil)); l.SnoozedAt == "" || l.PickedAt == "" || l.Look != "paper" || !strings.Contains(string(l.Taste), `"list":"rows"`) {
+		t.Errorf("a snooze beside a welcome: %+v", l)
+	}
+}
+
+func TestASaveThatLosesTwiceAnswersAConflict(t *testing.T) {
+	f := newFixture(t)
+	f.brands.docs[primaryAccount] = builtinDoc(t)
+	kits := []string{"lagoon", "onyx"}
+	f.interleave(2, func() {
+		f.mustLook(viewer, opLookSet, self(map[string]any{"kit": kits[0]}))
+		kits = kits[1:]
+	})
+	_, err := f.look(viewer, opLookSet, self(map[string]any{"mode": "dark"}))
+	f.rows.beforeWrite = nil
+	var conflict *memql.StructuredError
+	if !errors.As(err, &conflict) || conflict.Code != memql.ErrorCodeValidationFailed || conflict.Details["reason"] != "changed" {
+		t.Fatalf("a save that lost twice: %v", err)
+	}
+	if l := f.mustLook(viewer, opLookRead, self(nil)); l.Kit != "onyx" || l.Mode != "" {
+		t.Errorf("after the conflict: %+v", l)
+	}
+}
+
+func TestTheStampStrictlyIncreases(t *testing.T) {
+	f := newFixture(t)
+	var last time.Time
+	for i, mode := range []string{"dark", "light", "auto", "dark"} {
+		f.mustLook(viewer, opLookSet, self(map[string]any{"mode": mode}))
+		at, err := time.Parse(time.RFC3339Nano, text(f.rows.get(preferenceConcept, preferenceRowID(primaryAccount, viewer)), "updatedAt"))
+		if err != nil || i > 0 && !at.After(last) {
+			t.Fatalf("write %d in one clock tick: updatedAt %v after %v (%v)", i, at, last, err)
+		}
+		last = at
+	}
+}
+
+func TestAStoredTasteKeepsItsKnownKeys(t *testing.T) {
+	f := newFixture(t)
+	f.mustLook(viewer, opLookSaveWelcome, welcome(emptyTaste, `[]`))
+	row := f.rows.get(preferenceConcept, preferenceRowID(primaryAccount, viewer))
+	delete(row, "id")
+	row["taste"] = `{"v":1,"looks":{"gone":1,"paper":2},"traits":{"frame=nosuch":1,"frame=split":1},"ways":{"list":"grid","signin":"split","table":"rows"}}`
+	f.rows.put(preferenceConcept, preferenceRowID(primaryAccount, viewer), row)
+	want := `{"v":1,"looks":{"paper":2},"traits":{"frame=split":1},"ways":{"signin":"split"}}`
+	if l := f.mustLook(viewer, opLookRead, self(nil)); string(l.Taste) != want || !l.Has || l.Effective.SignInWay != "split" {
+		t.Errorf("taste %s, want the known keys kept: %s", l.Taste, want)
+	}
+}
+
+func TestTheLookListsTheKitsOffered(t *testing.T) {
+	type kit = lookKit
+	builtins := func() []kit {
+		var list []kit
+		for _, k := range builtin.Builtin() {
+			list = append(list, kit{ID: k.ID, Name: k.Label})
+		}
+		return list
+	}
+	for _, tc := range []struct {
+		name string
+		doc  string
+		want func() []kit
+	}{
+		{"several", "", builtins},
+		{"one", brandDoc("Harbor", "", nil), func() []kit { return []kit{{ID: "harbor", Name: "Harbor"}} }},
+		{"one with no label", listDoc(kitJSON("v1:branding:brandKit:ABC123", "Harbor Co", "", "")), func() []kit { return []kit{{ID: "v1:branding:brandKit:ABC123", Name: "Harbor Co"}} }},
+		{"none", "-", func() []kit { return []kit{{ID: "neutral", Name: testBrandName}} }},
+	} {
+		f := newFixture(t)
+		switch tc.doc {
+		case "":
+			f.brands.docs[primaryAccount] = builtinDoc(t)
+		case "-":
+		default:
+			f.brands.docs[primaryAccount] = tc.doc
+		}
+		want := tc.want()
+		for _, op := range []string{opLookRead, opLookSnooze} {
+			if l := f.mustLook(viewer, op, self(nil)); !reflect.DeepEqual(l.Kits, want) {
+				t.Errorf("%s, %s: kits %+v, want %+v", tc.name, op, l.Kits, want)
+			}
+		}
+		for _, k := range want {
+			if l := f.mustLook(viewer, opLookSet, self(map[string]any{"kit": k.ID})); l.Kit != k.ID || l.Effective.Kit != k.ID || len(l.Kits) != len(want) {
+				t.Errorf("%s: set kit %s: %+v", tc.name, k.ID, l)
+			}
 		}
 	}
 }

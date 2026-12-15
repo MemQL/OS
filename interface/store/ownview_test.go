@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/MemQL/Engine/component/memql"
@@ -118,7 +119,7 @@ func TestADislikedStarterIsAvoided(t *testing.T) {
 func TestATieGoesToTheAccountsChoice(t *testing.T) {
 	f := newFixture(t)
 	starters := signInStarters(t)
-	// A taste that says something only about a list: every starter scores 0.
+	// A taste that says something only about a list: every version scores 0.
 	f.saveTaste(viewer, `{"v":1,"ways":{"list":"rows"}}`)
 	if got := f.viewAs(viewer); got != starters[0].ID() {
 		t.Errorf("a tie with no account's choice: %s, want the first starter", got)
@@ -127,15 +128,75 @@ func TestATieGoesToTheAccountsChoice(t *testing.T) {
 	if got := f.viewAs(viewer); got != starters[4].ID() {
 		t.Errorf("a tie: %s, want the account's choice", got)
 	}
-	// Only starters are scored: a generated version chosen by the account
-	// loses a tie to the first starter.
+	// The account's generated choice competes too, and wins the tie.
 	generated := f.must(owner, opGenerate, signIn(nil)).Versions[8]
 	f.must(owner, opSelect, signIn(map[string]any{"versionId": generated.ID}))
-	if got := f.viewAs(viewer); got != starters[0].ID() {
-		t.Errorf("a tie with a generated choice: %s, want the first starter", got)
+	if got := f.viewAs(viewer); got != generated.ID {
+		t.Errorf("a tie with a generated choice: %s, want the account's generated choice", got)
 	}
 	if got := f.viewAs(plainUser); got != generated.ID {
 		t.Errorf("a person with no taste: %s, want the account's generated choice", got)
+	}
+}
+
+func TestAStarterScoredHigherWinsOverTheAccountsChoice(t *testing.T) {
+	f := newFixture(t)
+	starters := signInStarters(t)
+	generated := f.must(owner, opGenerate, signIn(nil)).Versions[8]
+	f.must(owner, opSelect, signIn(map[string]any{"versionId": generated.ID}))
+	raw := tasteFor(t, starters[5], starters)
+	parsed, _ := taste.Parse([]byte(raw), taste.Known{Looks: lookIDs()})
+	if best, _ := taste.Best(parsed, append(slices.Clone(starters), generated.Arrangement), nil, generated.ID); best.ID() != starters[5].ID() {
+		t.Fatal("the case does not score the starter strictly higher than the generated choice")
+	}
+	f.saveTaste(viewer, raw)
+	if got := f.viewAs(viewer); got != starters[5].ID() {
+		t.Errorf("a starter the taste scores higher: %s, want it over the account's choice", got)
+	}
+}
+
+func TestADislikedAccountChoiceIsLeftOut(t *testing.T) {
+	f := newFixture(t)
+	starters := signInStarters(t)
+	generated := f.must(owner, opGenerate, signIn(nil)).Versions[8]
+	f.must(owner, opSelect, signIn(map[string]any{"versionId": generated.ID}))
+	f.saveTaste(viewer, `{"v":1,"ways":{"list":"rows"}}`)
+	f.must(viewer, opVote, signIn(map[string]any{"versionId": generated.ID, "value": "dislike"}))
+	if got := f.viewAs(viewer); got != starters[0].ID() {
+		t.Errorf("a disliked account's choice: %s, want the first starter", got)
+	}
+	if got := f.viewAs(plainUser); got != generated.ID {
+		t.Errorf("another person's dislike reached the user: %s", got)
+	}
+}
+
+// The store's reads by id for one view of the sign-in screen, for a person
+// with no look, with a look and no taste, with a taste, and with a taste
+// beside an account's generated choice.
+func TestTheReadsOfAView(t *testing.T) {
+	starters := signInStarters(t)
+	for _, tc := range []struct {
+		name  string
+		setup func(f *fixture)
+		want  int
+	}{
+		{"no look", func(*fixture) {}, 4},
+		{"a look, no taste", func(f *fixture) { f.mustLook(viewer, opLookSet, self(map[string]any{"mode": "dark"})) }, 4},
+		{"a taste", func(f *fixture) { f.saveTaste(viewer, tasteFor(t, starters[5], starters)) }, 5},
+		{"a taste and a generated choice", func(f *fixture) {
+			generated := f.must(owner, opGenerate, signIn(nil)).Versions[8]
+			f.must(owner, opSelect, signIn(map[string]any{"versionId": generated.ID}))
+			f.saveTaste(viewer, tasteFor(t, starters[5], starters))
+		}, 6},
+	} {
+		f := newFixture(t)
+		tc.setup(f)
+		counter := &countingReader{inner: f.rows}
+		f.s.reader = counter
+		f.viewAs(viewer)
+		if got := counter.total(); got != tc.want {
+			t.Errorf("%s: %d reads %v, want %d", tc.name, got, counter.n, tc.want)
+		}
 	}
 }
 
