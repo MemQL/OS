@@ -11,6 +11,8 @@ import "./signin.test";
 import "./addpasskey.test";
 import "./session.test";
 import "./same-result.test";
+import "./http.identity.test";
+import "./http.passkey.test";
 
 const results = await runAll();
 await fetch("/result", {

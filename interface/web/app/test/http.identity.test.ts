@@ -1,0 +1,179 @@
+// The HTTP port to the sign-in node, against the stand-ins the harness starts,
+// each on an address of its own.
+import { test, ok, same } from "./harness";
+import { DEFAULT_TIMEOUT_MS, httpIdentity, type RefreshLocks } from "../src/http/identity";
+import { systemClock } from "../src/http/clock";
+import type { Result } from "../src/ports";
+
+interface Config {
+  standin: string;
+  limited: string;
+  closed: string;
+  code: string;
+}
+
+let loaded: Promise<Config> | undefined;
+
+/** The addresses the harness serves, read once. */
+function config(): Promise<Config> {
+  loaded ??= fetch("/config.json").then((r) => r.json() as Promise<Config>);
+  return loaded;
+}
+
+function refusal<T>(result: Result<T>): { status: number; code: string; reference: string } {
+  ok(!result.ok, "the call succeeded");
+  ok(result.failure.kind === "refused", `the call ended ${result.failure.kind}`);
+  return result.failure;
+}
+
+/** Signs in with c1 on the stand-in. */
+async function signIn(base: string): Promise<void> {
+  const port = httpIdentity(base);
+  const begun = await port.loginBegin();
+  ok(begun.ok, "loginBegin");
+  ok((await port.loginFinish(begun.value.challengeId, { id: "c1", type: "public-key" })).ok, "loginFinish");
+}
+
+test("the port signs in across addresses and continues the session", async () => {
+  const port = httpIdentity((await config()).standin);
+  const begun = await port.loginBegin();
+  ok(begun.ok, "loginBegin");
+  ok(begun.value.challengeId !== "", "no challengeId");
+  const finished = await port.loginFinish(begun.value.challengeId, { id: "c1", type: "public-key" });
+  ok(finished.ok, `loginFinish: ${JSON.stringify(finished)}`);
+  const session = await port.refresh();
+  ok(session.ok, `refresh: ${JSON.stringify(session)}`);
+  same(session.value.expiresIn, 900, "expiresIn");
+});
+
+test("the port keeps the access token and drops the refresh token", async () => {
+  const base = (await config()).standin;
+  await signIn(base);
+  const session = await httpIdentity(base).refresh();
+  ok(session.ok, `refresh: ${JSON.stringify(session)}`);
+  same(Object.keys(session.value).sort(), ["accessToken", "expiresIn"], "keys");
+  ok(session.value.accessToken !== "", "no access token");
+});
+
+test("a refusal carries its code and its reference", async () => {
+  const port = httpIdentity((await config()).standin);
+  const begun = await port.loginBegin();
+  ok(begun.ok, "loginBegin");
+  const r = refusal(await port.loginFinish(begun.value.challengeId, { id: "nope" }));
+  same([r.status, r.code], [401, "assertion_rejected"], "refusal");
+  ok(r.reference !== "", "no reference");
+});
+
+test("a refusal for too many tries carries no wait the page can read", async () => {
+  const base = (await config()).limited;
+  const port = httpIdentity(base);
+  ok((await port.loginBegin()).ok, "the first loginBegin");
+  const r = refusal(await port.loginBegin());
+  same([r.status, r.code], [429, "rate_limited"], "refusal");
+  const plain = await fetch(base + "/auth/webauthn/login/begin", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ firstParty: true }),
+  });
+  same(plain.status, 429, "status");
+  same(plain.headers.get("Retry-After"), null, "Retry-After");
+});
+
+test("refresh with no session is a refusal, not an outage", async () => {
+  const base = (await config()).standin;
+  await signIn(base);
+  const port = httpIdentity(base);
+  ok((await port.logout()).ok, "logout");
+  const r = refusal(await port.refresh());
+  same([r.status, r.code], [401, "invalid_grant"], "refusal");
+});
+
+test("an address nothing answers on is unreachable", async () => {
+  same(await httpIdentity((await config()).closed).refresh(), { ok: false, failure: { kind: "unreachable" } }, "refresh");
+});
+
+test("a call that never answers ends as unreachable", async () => {
+  same(DEFAULT_TIMEOUT_MS, 30_000, "the default timeout");
+  same(httpIdentity(location.origin).timeoutMs, 30_000, "the port's timeout with no option");
+  const started = performance.now();
+  const result = await httpIdentity(location.origin + "/_slow", { timeoutMs: 50 }).refresh();
+  same(result, { ok: false, failure: { kind: "unreachable" } }, "refresh");
+  ok(performance.now() - started < 1000, "took a second or more");
+});
+
+test("refresh and logout are sent without a body or a content type", async () => {
+  const base = (await config()).standin;
+  const sent: { url: string; init: RequestInit | undefined }[] = [];
+  const real = globalThis.fetch;
+  globalThis.fetch = (input, init) => {
+    sent.push({ url: String(input), init });
+    return real(input, init);
+  };
+  try {
+    const port = httpIdentity(base, { locks: null });
+    await port.refresh();
+    await port.logout();
+  } finally {
+    globalThis.fetch = real;
+  }
+  same(sent.map((s) => s.url), [base + "/auth/refresh", base + "/auth/logout"], "calls");
+  for (const s of sent) {
+    same(s.init?.method, "POST", `${s.url}: method`);
+    same(s.init?.body, undefined, `${s.url}: body`);
+    same(new Headers(s.init?.headers).has("Content-Type"), false, `${s.url}: Content-Type`);
+    same(s.init?.credentials, "include", `${s.url}: credentials`);
+  }
+});
+
+test("refresh waits for its turn among the browser's tabs", async () => {
+  const base = (await config()).standin;
+  await signIn(base);
+  const asked: string[] = [];
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  const locks: RefreshLocks = {
+    async request(name, run) {
+      asked.push(name);
+      await held;
+      return run();
+    },
+  };
+  let answered = false;
+  const pending = httpIdentity(base, { locks, timeoutMs: 50 }).refresh().then((r) => {
+    answered = true;
+    return r;
+  });
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  same(answered, false, "answered while another tab held the lock");
+  release();
+  const result = await pending;
+  ok(result.ok, `refresh: ${JSON.stringify(result)}`);
+  same(asked, ["memql-interface-refresh"], "the lock asked for");
+
+  const manager = navigator.locks;
+  const real = manager.request;
+  let asks = 0;
+  manager.request = ((...args: Parameters<typeof real>) => {
+    asks++;
+    return (real as (...a: unknown[]) => Promise<unknown>).apply(manager, args);
+  }) as typeof real;
+  try {
+    ok((await httpIdentity(base, { locks: null }).refresh()).ok, "refresh with locks: null");
+    same(asks, 0, "asks of the browser's locks with locks: null");
+    ok((await httpIdentity(base).refresh()).ok, "refresh with the browser's locks");
+    same(asks, 1, "asks of the browser's locks by default");
+  } finally {
+    delete (manager as { request?: unknown }).request;
+  }
+});
+
+test("the system clock runs a while later, and can be cancelled", async () => {
+  const before = systemClock.now();
+  const ran: string[] = [];
+  systemClock.after(10, () => ran.push("kept"));
+  const cancel = systemClock.after(10, () => ran.push("cancelled"));
+  cancel();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  same(ran, ["kept"], "ran");
+  ok(systemClock.now() - before >= 10, "time did not move");
+});

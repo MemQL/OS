@@ -1,0 +1,144 @@
+// The sign-in node over HTTP, from a page that may be on another address.
+// Every call carries the browser's cookies; the session lives in them, and
+// the page keeps only the access token, in memory.
+import type { Challenge, IdentityPort, Result, Session } from "../ports";
+
+/** How long a call may take before it is unreachable, in milliseconds. */
+export const DEFAULT_TIMEOUT_MS = 30_000;
+
+/** The name of the lock a refresh is made under, the same in every tab. */
+const REFRESH_LOCK = "memql-interface-refresh";
+
+/**
+ * Runs one piece of work at a time under a name, across the browser's tabs.
+ * The sign-in node takes a replaced refresh value for a short while only, so
+ * two tabs must not refresh at once.
+ */
+export interface RefreshLocks {
+  request<T>(name: string, run: () => Promise<T>): Promise<T>;
+}
+
+/** The port, with the timeout it was made with. */
+export interface HttpIdentity extends IdentityPort {
+  readonly timeoutMs: number;
+}
+
+type Body = Record<string, unknown>;
+
+const UNREACHABLE = { ok: false, failure: { kind: "unreachable" } } as const;
+
+/** The browser's own locks, when it has them. */
+function browserLocks(): RefreshLocks | null {
+  if (typeof navigator === "undefined" || !navigator.locks) return null;
+  const manager = navigator.locks;
+  return { request: (name, run) => manager.request(name, () => run()) };
+}
+
+function text(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
+function server<T>(status: number): Result<T> {
+  return { ok: false, failure: { kind: "refused", status, code: "server", reference: "" } };
+}
+
+export function httpIdentity(
+  base: string,
+  options?: { timeoutMs?: number; locks?: RefreshLocks | null },
+): HttpIdentity {
+  const timeoutMs = options?.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const locks = options?.locks === undefined ? browserLocks() : options.locks;
+
+  /**
+   * Posts to the path and reads the answer: its JSON body when it is ok, the
+   * refusal it names when it is not. A body is sent as JSON; a call with none
+   * sends no Content-Type, and so needs no preflight.
+   */
+  async function post(path: string, body?: unknown, authorization?: string): Promise<Result<Body | null>> {
+    const headers: Record<string, string> = {};
+    if (body !== undefined) headers["Content-Type"] = "application/json";
+    if (authorization !== undefined) headers["Authorization"] = authorization;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      let response: Response;
+      try {
+        response = await fetch(base + path, {
+          method: "POST",
+          credentials: "include",
+          headers,
+          body: body === undefined ? undefined : JSON.stringify(body),
+          signal: controller.signal,
+        });
+      } catch {
+        return UNREACHABLE;
+      }
+      if (response.ok && response.status === 204) return { ok: true, value: null };
+      let answer: unknown;
+      try {
+        answer = await response.json();
+      } catch {
+        return controller.signal.aborted ? UNREACHABLE : server(response.status);
+      }
+      if (typeof answer !== "object" || answer === null || Array.isArray(answer)) return server(response.status);
+      const read = answer as Body;
+      if (!response.ok) {
+        return {
+          ok: false,
+          failure: {
+            kind: "refused",
+            status: response.status,
+            code: text(read["errorCode"]) || text(read["error"]),
+            reference: text(read["errorId"]),
+          },
+        };
+      }
+      return { ok: true, value: read };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /** A begun ceremony from a begin's answer, whose options are under the key. */
+  async function begin(path: string, key: string, body: unknown, authorization?: string): Promise<Result<Challenge>> {
+    const result = await post(path, body, authorization);
+    if (!result.ok) return result;
+    const challengeId = text(result.value?.["challengeId"]);
+    const options = result.value?.[key] as Body | undefined;
+    if (!challengeId || typeof options !== "object" || options === null || !("publicKey" in options)) {
+      return server(200);
+    }
+    return { ok: true, value: { challengeId, publicKey: options["publicKey"] } };
+  }
+
+  async function refresh(): Promise<Result<Session>> {
+    const result = await post("/auth/refresh");
+    if (!result.ok) return result;
+    const accessToken = text(result.value?.["access_token"]);
+    const expiresIn = result.value?.["expires_in"];
+    if (!accessToken || typeof expiresIn !== "number") return server(200);
+    return { ok: true, value: { accessToken, expiresIn } };
+  }
+
+  return {
+    timeoutMs,
+    loginBegin: () => begin("/auth/webauthn/login/begin", "requestOptions", { firstParty: true }),
+    async loginFinish(challengeId, credential) {
+      const result = await post("/auth/webauthn/login/finish", { challengeId, credential });
+      if (!result.ok) return result;
+      return { ok: true, value: { redirectTo: text(result.value?.["redirectTo"]) } };
+    },
+    registerBegin: (authorization, label) =>
+      begin("/auth/webauthn/register/begin", "creationOptions", { label }, authorization),
+    async registerFinish(authorization, challengeId, label, credential) {
+      const result = await post("/auth/webauthn/register/finish", { challengeId, label, credential }, authorization);
+      if (!result.ok) return result;
+      return { ok: true, value: { label: text(result.value?.["label"]) || label } };
+    },
+    refresh: () => (locks ? locks.request(REFRESH_LOCK, refresh) : refresh()),
+    async logout() {
+      const result = await post("/auth/logout");
+      return result.ok ? { ok: true, value: null } : result;
+    },
+  };
+}

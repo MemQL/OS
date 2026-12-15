@@ -5,6 +5,7 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -15,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/MemQL/OS/interface/standin"
 	"github.com/MemQL/OS/interface/web/app/build"
 )
 
@@ -29,7 +31,10 @@ type result struct {
 }
 
 // TestApp bundles the interface app's browser tests, runs them in headless
-// Chromium under the page's own policy, and reports each as a subtest.
+// Chromium under the page's own policy, and reports each as a subtest. Beside
+// the page it starts two stand-ins for the sign-in node, each on an address of
+// its own: one with no limit, which knows the passkey c1, and one that takes a
+// single passkey call an hour.
 func TestApp(t *testing.T) {
 	ctx, stop := signal.NotifyContext(t.Context(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -43,10 +48,16 @@ func TestApp(t *testing.T) {
 	browser := chromium(t)
 	dir := t.TempDir()
 
+	// The page's address, the stand-ins' and an address nothing listens on are
+	// known once the servers start, before the browser asks for any of them.
+	var policy string
+	var config []byte
+	done := make(chan struct{})
+
 	results := make(chan []result, 1)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Security-Policy", build.Policy())
+		w.Header().Set("Content-Security-Policy", policy)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Write(page)
 	})
@@ -72,8 +83,41 @@ func TestApp(t *testing.T) {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
+	mux.HandleFunc("GET /config.json", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Write(config)
+	})
+	// A call under /_slow/ is held open until the test ends.
+	mux.HandleFunc("/_slow/", func(_ http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+		case <-done:
+		}
+	})
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
+
+	open := standin.New(standin.Options{AllowedOrigins: []string{server.URL}, RelyingParty: "localhost"})
+	open.AddCredential("c1")
+	openServer := httptest.NewServer(open)
+	t.Cleanup(openServer.Close)
+	limitedServer := httptest.NewServer(standin.New(standin.Options{
+		AllowedOrigins: []string{server.URL}, RelyingParty: "localhost", Limit: 1,
+	}))
+	t.Cleanup(limitedServer.Close)
+	closed := closedAddress(t)
+	t.Cleanup(func() { close(done) })
+
+	policy = build.Policy(openServer.URL, limitedServer.URL, closed)
+	config, err = json.Marshal(map[string]string{
+		"standin": openServer.URL,
+		"limited": limitedServer.URL,
+		"closed":  closed,
+		"code":    open.IssueEnrolment("valid"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	cmd := exec.CommandContext(ctx, browser, "--headless", "--no-first-run", "--disable-background-networking",
 		"--disable-component-update", "--user-data-dir="+filepath.Join(dir, "profile"), server.URL)
@@ -110,6 +154,18 @@ func TestApp(t *testing.T) {
 			}
 		})
 	}
+}
+
+// closedAddress is a local address nothing listens on.
+func closedAddress(t *testing.T) string {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := "http://" + l.Addr().String()
+	l.Close()
+	return address
 }
 
 // chromium finds the browser the way interface/web/testdata/browser does.
