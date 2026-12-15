@@ -95,3 +95,22 @@ shape sitePreviewGrant sitePreviewGrantSession {
   revokedAt
   lastSeenAt
 }
+
+/// Every field of a custom-domain binding. The token is projected on purpose: it is what the owner
+/// publishes in DNS, never a secret.
+@row
+shape customDomain customDomainFull {
+  row.id
+  siteId
+  hostname
+  accountId
+  token
+  status
+  failureReason
+  failureDetail
+  lastCheckedAt
+  verifiedAt
+  issuedAt
+  removedAt
+  row.createdAt
+}

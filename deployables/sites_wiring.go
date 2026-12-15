@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/MemQL/Engine/app"
+	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/deployables/sites"
 	"github.com/MemQL/OS/deployables/storefront"
 )
@@ -18,7 +19,7 @@ func wireSites(w *app.Wiring) error {
 	if w.NodeType() != "sites" {
 		return nil
 	}
-	reader, err := w.Reader(sites.SiteConcept)
+	reader, err := w.Reader(sites.SiteConcept, CustomDomainConcept)
 	if err != nil {
 		return err
 	}
@@ -42,6 +43,8 @@ func wireSites(w *app.Wiring) error {
 		}
 		row, found, err := reader.Get(ctx, sites.SiteConcept, id)
 		return row, found && row.ID == id, err
+	}, Alias: func(ctx context.Context, host string) (app.Row, bool, error) {
+		return aliasSite(ctx, names.Holder, reader.Get, host)
 	}}
 	for _, pattern := range []string{"GET /", "POST " + sites.SystemPath, "POST " + sites.SystemPath + "/"} {
 		if err := w.Handle(app.Route{Pattern: pattern, Surface: app.Public, Handler: h}); err != nil {
@@ -49,4 +52,26 @@ func wireSites(w *app.Wiring) error {
 		}
 	}
 	return nil
+}
+
+// aliasSite finds the site a live custom domain serves at host: the binding
+// that holds host in the instance's register, while it is live, and the site
+// it names.
+func aliasSite(ctx context.Context, holder func(context.Context, string) (string, bool, error),
+	get func(context.Context, string, string) (app.Row, bool, error), host string) (app.Row, bool, error) {
+	id, ok, err := holder(ctx, host)
+	if err != nil || !ok || !strings.HasPrefix(id, CustomDomainConcept+":") {
+		return app.Row{}, false, err
+	}
+	binding, found, err := get(ctx, CustomDomainConcept, id)
+	if err != nil || !found || binding.ID != id || binding.Fields["deleted"] == true ||
+		binding.Fields["status"] != "live" || binding.Fields["hostname"] != host {
+		return app.Row{}, false, err
+	}
+	siteID := siteText(binding.Fields, "siteId")
+	if !strings.HasPrefix(siteID, sites.SiteConcept+":") {
+		siteID = sites.SiteConcept + ":" + memql.BareShortId(siteID)
+	}
+	site, found, err := get(ctx, sites.SiteConcept, siteID)
+	return site, found && site.ID == siteID, err
 }

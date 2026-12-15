@@ -19,7 +19,11 @@ import (
 
 type Handler struct {
 	Lookup func(context.Context, string) (app.Row, bool, error)
-	Files  interface {
+	// Alias finds the site a live custom domain serves, for a host that no
+	// site holds. It is asked for production only: a sandbox never answers at
+	// a custom domain.
+	Alias func(context.Context, string) (app.Row, bool, error)
+	Files interface {
 		ReadWithLimit(context.Context, string, int64) ([]byte, error)
 	}
 	Runtime func(http.ResponseWriter, *http.Request, app.Row) bool
@@ -56,6 +60,17 @@ func sandboxRow(site app.Row, host string) app.Row {
 		"binding": fields["previewBinding"], "settings": fields["sandboxSettings"],
 		"storeSettings": fields["storeSettings"],
 	}}
+}
+
+// aliasRow is a request-local view of a site at one of its custom domains:
+// the site as it is, answering at the request's host.
+func aliasRow(site app.Row, host string) app.Row {
+	fields := make(map[string]any, len(site.Fields))
+	for k, v := range site.Fields {
+		fields[k] = v
+	}
+	fields["hostname"] = host
+	return app.Row{ID: site.ID, Fields: fields}
 }
 
 func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -101,6 +116,12 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	row, found, err := h.Lookup(r.Context(), lookup)
+	if err == nil && !found && !sandbox && h.Alias != nil {
+		row, found, err = h.Alias(r.Context(), lookup)
+		if found {
+			row = aliasRow(row, lookup)
+		}
+	}
 	if err != nil {
 		Unavailable(w, r, "site lookup")
 		return

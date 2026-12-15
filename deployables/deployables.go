@@ -18,4 +18,5 @@ func init() {
 	dsl.RegisterTree("deployables", tree)
 	memql.RegisterOrganizationOwned("v1:deployables:site", "app:deployables")
 	memql.RegisterWriteGuard("v1:deployables:site", guardSite)
+	memql.RegisterWriteGuard(CustomDomainConcept, guardCustomDomain)
 }

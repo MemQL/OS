@@ -10,3 +10,11 @@ automation notePackageVersionOnSiteChange {
   }
   reconcile := builtin packageReconcileDeployedVersion(packageId: args.packageId, siteId: args.id)
 }
+
+/// Walk every unsettled custom-domain binding one step: check its DNS, apply its certificate and
+/// route, notice the certificate Ready, or take them down. It runs where the instance may manage
+/// those objects, one pass at a time across the instance. Retries ride this schedule.
+@trigger(schedule="0 */2 * * * *", node="workbench", lease="custom-domains")
+automation reconcileCustomDomains {
+  sweep := builtin customDomainReconcile()
+}

@@ -148,3 +148,30 @@ concept sitePreviewGrant {
   @relationship(type="parent", field="siteId", target=site, direction="outgoing")
   @relationship(type="references", as="previewedBy", field="ownerUserId", target=user, direction="outgoing")
 }
+
+/// A client's own hostname bound to a site, and its walk from the DNS checks to a certificate and a
+/// route on this instance, and back. Production only: a custom domain serves what the site serves
+/// to everyone, never its sandbox.
+///
+///   pending_dns --both checks pass--> issuing --certificate Ready--> live
+///        ^                               |
+///        +------ verifying <-------------+ (a check missed; typed reason on the row)
+///
+///   <any> --removeCustomDomain--> removing --route and certificate deleted--> removed
+@rowAuthz(clusterOwner)
+@belongsTo(account, via="siteId")
+concept customDomain {
+  siteId         string!  @description("The v1:deployables:site row this domain serves. The sites node reads exactly this field to answer a request at the hostname.")
+  hostname       string!  @description("The client's own fully qualified host, such as www.example.com or example.com. Held in the instance's hostname register from create until the binding is removed, so one host answers for one row across sites and custom domains. Never under the instance's own domain, which is the generated hostnames' territory.")
+  accountId      string   @description("The account of the site this domain serves (see @belongsTo). The engine fills it in.")
+  token          string!  @description("The ownership token published as TXT _memql-verify.<hostname>. Minted at create and never supplied: a caller who chose it would prove nothing. Stored in plain text on purpose: DNS publishes it to the world, and the setup guidance has to state it.")
+  status         enum("pending_dns", "verifying", "issuing", "live", "removing", "removed")!  @description("Where this binding is on its walk. pending_dns: created, nothing checked yet. verifying: a DNS check ran and one still fails; failureReason says which. issuing: both checks passed and the route and certificate are applied. live: the certificate is Ready and the sites node answers at the hostname. removing: asked to come down; the sites node stops answering at once. removed: the route and certificate are gone and the hostname is free.")
+  failureReason  string   @description("The typed reason the last attempt did not advance, or empty: dns_token_missing, dns_not_pointing, no_acme_issuer, issuance_failed, or removal_failed on a removing row.")
+  failureDetail  string   @description("What the check or the cluster actually reported, in its own words: the TXT values found, the addresses the hostname resolves to, the API server's refusal.")
+  lastCheckedAt  datetime @description("When the sweep last looked, written on every pass, including the ones that change nothing else.")
+  verifiedAt     datetime @description("When both DNS checks first passed. Never cleared by a later failure.")
+  issuedAt       datetime @description("When the certificate first became Ready and the binding went live.")
+  removedAt      datetime @description("When the route and certificate were deleted.")
+
+  @relationship(type="references", as="servedBy", field="siteId", target=site, direction="outgoing")
+}

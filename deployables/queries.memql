@@ -133,3 +133,35 @@ query sitePreviewGrant siteSandboxSessionByDigest {
               && (row.ownerUserId == actor.userId || actor.isClusterOwner == true)
   shape   sitePreviewGrantSession
 }
+
+/// The custom domains bound to one site.
+@actor
+query customDomain customDomainsForSite {
+  args {
+    siteId  string!
+  }
+  filter    row => row.siteId == args.siteId
+  sort      "hostname", "asc"
+  paginate  100
+  shape     customDomainFull
+}
+
+/// One custom-domain binding.
+@unbounded("custom domain by id -- bounded to a single row (id is the row's own primary key)")
+@actor
+query customDomain customDomainById {
+  args {
+    domainId  string!
+  }
+  filter  row => row.id == args.domainId
+  shape   customDomainFull
+}
+
+/// The bindings the sweep walks: every one that is not live or removed.
+@unbounded("custom domains awaiting reconciliation -- bounded by how many are in flight rather than by how many exist")
+@actor
+@serverOnly
+query customDomain customDomainsToReconcile {
+  filter  row => row.status in ["pending_dns", "verifying", "issuing", "removing"]
+  shape   customDomainFull
+}

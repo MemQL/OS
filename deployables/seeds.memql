@@ -36,3 +36,10 @@ seed capability cap-developer-execute-app-deployables-preview { roleSlug: "devel
 seed capability cap-owner-execute-app-deployables-store { roleSlug: "owner"  verb: "execute"  resourceType: "app:deployables/store"  predefined: true }
 @description("developer: attach or change the Shopify store a storefront fronts.")
 seed capability cap-developer-execute-app-deployables-store { roleSlug: "developer"  verb: "execute"  resourceType: "app:deployables/store"  predefined: true }
+
+// ---- app:deployables/domains -- bind or remove a custom domain ----
+//
+// The owner alone: a binding row is readable and writable by the cluster
+// owner only, so a role that could start a binding could not see or remove it.
+@description("owner: bind or remove a custom domain for a deployable.")
+seed capability cap-owner-execute-app-deployables-domains { roleSlug: "owner"  verb: "execute"  resourceType: "app:deployables/domains"  predefined: true }

@@ -2,6 +2,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/x509"
 	"encoding/json"
@@ -35,6 +36,12 @@ const usage = `os-deploy COMMAND [OPTIONS]
   publish    --package ID --run ID --deployable NAME
   status     --package ID [--run ID [--deployable NAME]]
   store      --site ID --domain SHOP.myshopify.com [--api-version VERSION]
+  settings   --site ID --file SETTINGS.json
+  sandbox-settings --site ID --file SETTINGS.json
+  domain-add --site ID --hostname HOST
+  domains    --site ID
+  domain     --id ID
+  domain-remove --id ID
 
 Set MEMQL_ENDPOINT to the API gRPC endpoint and MEMQL_ACCESS_TOKEN to a signed-in
 operator's token. Use TLS outside loopback. MEMQL_CA_FILE can name a private CA.
@@ -45,6 +52,12 @@ uses the staged testing binding. Sandbox returns the gated address.
 Each command prints one JSON result. Review the exact revision and deployables
 from analyze before confirming its deploymentId. Confirm stages the candidate.
 Publish selects that run's version and makes the named deployable live.
+Settings and sandbox-settings replace a site's production or sandbox settings
+with the JSON object of string values in the file.
+Domain-add binds a hostname of the client's own to a site's production version
+and prints the DNS records to publish; domain prints them again with where the
+binding is. The instance checks them every two minutes, then issues a
+certificate and serves the site at the hostname. Domain-remove takes it down.
 `
 
 type specification struct{ required, optional string }
@@ -55,6 +68,8 @@ var commands = map[string]specification{
 	"publish": {"package run deployable", ""}, "status": {"package", "run deployable"},
 	"store": {"site domain", "api-version"}, "sandbox-store": {"site domain", "api-version"},
 	"sandbox": {"site", ""}, "track": {"package auto", ""}, "list": {"", ""},
+	"settings": {"site file", ""}, "sandbox-settings": {"site file", ""},
+	"domain-add": {"site hostname", ""}, "domains": {"site", ""}, "domain": {"id", ""}, "domain-remove": {"id", ""},
 }
 
 type command struct {
@@ -176,9 +191,41 @@ func (c command) perform(ctx context.Context, call deploycmd.Call, secret string
 		return deploycmd.Publish(ctx, call, v["package"], v["run"], v["deployable"])
 	case "store":
 		return deploycmd.Store(ctx, call, v["site"], v["domain"], v["api-version"], secret)
+	case "settings", "sandbox-settings":
+		settings, err := readSettings(v["file"])
+		if err != nil {
+			return nil, err
+		}
+		return deploycmd.Settings(ctx, call, v["site"], settings, c.name == "sandbox-settings")
+	case "domain-add":
+		return deploycmd.DomainAdd(ctx, call, v["site"], v["hostname"])
+	case "domains":
+		return deploycmd.Domains(ctx, call, v["site"])
+	case "domain":
+		return deploycmd.Domain(ctx, call, v["id"])
+	case "domain-remove":
+		return deploycmd.DomainRemove(ctx, call, v["id"])
 	default:
 		return deploycmd.Status(ctx, call, v["package"], v["run"], v["deployable"])
 	}
+}
+
+// readSettings reads a settings file: one JSON object whose values are strings.
+func readSettings(path string) (map[string]string, error) {
+	invalid := errors.New("the settings file must hold one JSON object of string values")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, errors.New("cannot read the settings file")
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	var settings map[string]string
+	if err := dec.Decode(&settings); err != nil || settings == nil {
+		return nil, invalid
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return nil, invalid
+	}
+	return settings, nil
 }
 
 func run(ctx context.Context, args []string, stdout io.Writer) error {

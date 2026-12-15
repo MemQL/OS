@@ -636,3 +636,177 @@ mutation sitePreviewGrant consumeSitePreviewGrant {
     lastSeenAt:  args.lastSeenAt
   }
 }
+
+// ---- Custom domains ----
+//
+// The graph holds the state machine and these writes are its whole vocabulary: one create, one
+// write a person makes (asking for a binding to come down), and the ones the sweep makes.
+
+/// Record a new custom-domain binding, pending its DNS records. @serverOnly: the token this writes
+/// is the ownership proof a caller must not choose; customDomainAdd mints it.
+@serverOnly
+mutation customDomain createCustomDomain {
+  args {
+    domainId   string!
+    siteId     string!
+    hostname   string!  @maxLength(253) @pattern("^[a-z0-9][a-z0-9.-]*[a-z0-9]$")
+    token      string!
+  }
+  insert {
+    accept { siteId, hostname, token }
+    stamp {
+      id:             args.domainId
+      status:         "pending_dns"
+      failureReason:  ""
+      failureDetail:  ""
+    }
+  }
+}
+
+/// Ask for a binding to come down. The sites node stops answering at the hostname at this write;
+/// the sweep then deletes the certificate and the route and frees the hostname.
+@requiresCapability("execute", "app:deployables/domains")
+mutation customDomain removeCustomDomain {
+  args {
+    domainId  string!
+  }
+  update {
+    id:             args.domainId
+    status:         "removing"
+    failureReason:  ""
+    failureDetail:  ""
+  }
+}
+
+/// What the sweep saw when a DNS check did not pass.
+@serverOnly
+mutation customDomain recordCustomDomainCheck {
+  args {
+    domainId       string!
+    failureReason  string!
+    failureDetail  string
+    lastCheckedAt  datetime!
+  }
+  update {
+    accept { failureReason, lastCheckedAt }
+    stamp {
+      id:             args.domainId
+      status:         "verifying"
+      failureDetail:  args.failureDetail ?? ""
+    }
+  }
+}
+
+/// Both DNS checks passed: the binding may now be issued.
+@serverOnly
+mutation customDomain markCustomDomainVerified {
+  args {
+    domainId       string!
+    verifiedAt     datetime!
+    lastCheckedAt  datetime!
+  }
+  update {
+    accept { verifiedAt, lastCheckedAt }
+    stamp {
+      id:             args.domainId
+      status:         "issuing"
+      failureReason:  ""
+      failureDetail:  ""
+    }
+  }
+}
+
+/// Applying the certificate or the route was refused. The binding stays issuing and the next pass
+/// tries again.
+@serverOnly
+mutation customDomain recordCustomDomainIssuanceFailure {
+  args {
+    domainId       string!
+    failureReason  string!
+    failureDetail  string
+    lastCheckedAt  datetime!
+  }
+  update {
+    accept { failureReason, lastCheckedAt }
+    stamp {
+      id:             args.domainId
+      status:         "issuing"
+      failureDetail:  args.failureDetail ?? ""
+    }
+  }
+}
+
+/// Deleting the certificate or the route failed. The binding stays removing and the next pass tries
+/// again.
+@serverOnly
+mutation customDomain recordCustomDomainRemovalFailure {
+  args {
+    domainId       string!
+    failureReason  string!
+    failureDetail  string
+    lastCheckedAt  datetime!
+  }
+  update {
+    accept { failureReason, lastCheckedAt }
+    stamp {
+      id:             args.domainId
+      status:         "removing"
+      failureDetail:  args.failureDetail ?? ""
+    }
+  }
+}
+
+/// The certificate and route are applied and the certificate is not Ready yet.
+@serverOnly
+mutation customDomain recordCustomDomainIssuingProgress {
+  args {
+    domainId       string!
+    note           string
+    lastCheckedAt  datetime!
+  }
+  update {
+    id:             args.domainId
+    status:         "issuing"
+    failureReason:  ""
+    failureDetail:  args.note ?? ""
+    lastCheckedAt:  args.lastCheckedAt
+  }
+}
+
+/// The certificate is Ready: the sites node answers at the hostname from now on.
+@serverOnly
+mutation customDomain markCustomDomainLive {
+  args {
+    domainId       string!
+    issuedAt       datetime!
+    lastCheckedAt  datetime!
+  }
+  update {
+    accept { issuedAt, lastCheckedAt }
+    stamp {
+      id:             args.domainId
+      status:         "live"
+      failureReason:  ""
+      failureDetail:  ""
+    }
+  }
+}
+
+/// The certificate and the route are deleted. The row stays as the record of the binding.
+@serverOnly
+mutation customDomain markCustomDomainRemoved {
+  args {
+    domainId       string!
+    removedAt      datetime!
+    lastCheckedAt  datetime!
+  }
+  update {
+    accept { removedAt, lastCheckedAt }
+    stamp {
+      id:             args.domainId
+      status:         "removed"
+      failureReason:  ""
+      failureDetail:  ""
+    }
+  }
+}

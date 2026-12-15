@@ -115,3 +115,36 @@ builtin shopifySandboxTokenSet {
   expectedDomain string!
   token          string! @secret
 }
+
+// ---- Custom domains ----
+//
+// The create is reachable only through customDomainAdd, because the token it writes is the
+// ownership proof a caller must not choose. The sweep's writes are @serverOnly for the same reason
+// the deploy pipeline's are: they record what this instance saw and did, never what a caller says.
+
+@sdk
+@executor("integration.customDomain.add")
+@args(profile="object")
+@requiresCapability("execute", "app:deployables/domains")
+@description("Bind a client's own domain to a site of this instance. Mints the ownership token the client publishes at TXT _memql-verify.<hostname> and lands the binding pending_dns, holding the hostname for it. Refused before anything is written: a site the caller cannot read, a hostname under the instance's own domain or one of the engine's own, a hostname another site or binding holds, and more bindings for the site than MEMQL_CUSTOM_DOMAIN_MAX_PER_SITE. Nothing is issued until both DNS checks pass. Returns {domainId, siteId, hostname, status, records}: the TXT record to publish and the record that points the hostname here.")
+builtin customDomainAdd {
+  siteId    string!  @description("The v1:deployables:site row this domain should serve.")
+  hostname  string!  @description("The client's own fully qualified host, such as www.example.com or example.com.")
+}
+
+@sdk
+@executor("integration.customDomain.dnsGuidance")
+@args(profile="object")
+@requiresCapability("execute", "app:deployables/domains")
+@description("Read the DNS records a custom-domain binding visible to the caller needs: the TXT ownership record and the record that points the hostname at this instance. Changes nothing. Returns {domainId, hostname, status, failureReason, failureDetail, records}.")
+builtin customDomainDNSGuidance {
+  domainId  string!  @description("The custom-domain binding to read.")
+}
+
+// The sweep carries no @sdk and that keeps nothing out: the gate is in its handler, which refuses a
+// call that is not the schedule's before anything is read.
+
+@executor("integration.customDomain.reconcile")
+@description("Run one custom-domain pass. For each binding that is not live or removed: check the TXT ownership token and that the hostname points here and move it to issuing when both pass; apply its certificate and then its route and move it to live when the certificate is Ready; or delete them for a removing binding, free its hostname and move it to removed. Writes back what it saw with a typed failureReason. One binding's failure never stops the others. Returns {checked, verified, issued, removed, failed}.")
+builtin customDomainReconcile {
+}

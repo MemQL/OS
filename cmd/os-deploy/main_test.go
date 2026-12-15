@@ -2,6 +2,8 @@ package main
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -51,5 +53,56 @@ func TestRemoteFailuresOnlyPrintVerifiedReference(t *testing.T) {
 		if strings.Contains(public, ref) != (ok && q.Reference == ref) {
 			t.Fatalf("incorrect reference handling: %s", public)
 		}
+	}
+}
+
+func TestDomainAndSettingsCommandsParse(t *testing.T) {
+	for _, args := range [][]string{
+		{"domain-add", "--site", "s1"},
+		{"domain-add", "--hostname", "www.example.com"},
+		{"domain"},
+		{"domain-remove"},
+		{"domains"},
+		{"settings", "--site", "s1"},
+		{"sandbox-settings", "--file", "settings.json"},
+	} {
+		if _, err := parseCommand(args); err == nil {
+			t.Errorf("%v: accepted", args)
+		}
+	}
+	for _, args := range [][]string{
+		{"domain-add", "--site", "s1", "--hostname", "www.example.com"},
+		{"domains", "--site", "s1"},
+		{"domain", "--id", "d1"},
+		{"domain-remove", "--id", "d1"},
+		{"settings", "--site", "s1", "--file", "settings.json"},
+		{"sandbox-settings", "--site", "s1", "--file", "settings.json"},
+	} {
+		if _, err := parseCommand(args); err != nil {
+			t.Errorf("%v: %v", args, err)
+		}
+	}
+}
+
+func TestSettingsFileIsOneObjectOfStrings(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, body string) string {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	got, err := readSettings(write("ok.json", `{"greeting": "hello", "empty": ""}`))
+	if err != nil || len(got) != 2 || got["greeting"] != "hello" {
+		t.Fatalf("got %v, %v", got, err)
+	}
+	for name, body := range map[string]string{"list.json": `["a"]`, "number.json": `{"a": 1}`, "nested.json": `{"a": {"b": "c"}}`, "bad.json": `{`, "two.json": `{"a": "b"} {"c": "d"}`} {
+		if _, err := readSettings(write(name, body)); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	if _, err := readSettings(filepath.Join(dir, "missing.json")); err == nil {
+		t.Error("a missing file was accepted")
 	}
 }

@@ -143,3 +143,33 @@ dsl/repositoryauthority/builtins.memql builtin repositoryChangeStatus cut
 dsl/repositoryauthority/tools.memql tool inspectRepositoryAuthority cut
 dsl/repositoryauthority/tools.memql tool listRepositoryChangeRequests cut
 dsl/repositoryauthority/tools.memql tool repositoryChangeRequestStatus cut
+
+# deployables: a client's own domain bound to a site, with its sweep and the
+# rows that guard the domains part.
+dsl/platform/mutations.memql mutation createCustomDomain
+dsl/platform/mutations.memql mutation removeCustomDomain
+dsl/platform/mutations.memql mutation recordCustomDomainCheck
+dsl/platform/mutations.memql mutation markCustomDomainVerified
+dsl/platform/mutations.memql mutation recordCustomDomainIssuanceFailure
+dsl/platform/mutations.memql mutation recordCustomDomainRemovalFailure
+dsl/platform/mutations.memql mutation recordCustomDomainIssuingProgress
+dsl/platform/mutations.memql mutation markCustomDomainLive
+dsl/platform/mutations.memql mutation markCustomDomainRemoved
+dsl/platform/queries.memql query customDomainsForSite
+dsl/platform/queries.memql query customDomainById
+dsl/platform/queries.memql query customDomainsToReconcile
+dsl/platform/builtins.memql builtin customDomainAdd
+dsl/platform/builtins.memql builtin customDomainDNSGuidance
+dsl/platform/builtins.memql builtin customDomainReconcile
+dsl/platform/automations.memql automation reconcileCustomDomains
+dsl/rbac/seeds.memql seed cap-owner-execute-app-deployables-domains
+
+# Today's engine also grants the domains part to developers, whose bindings it
+# writes as a system actor. Here a binding is written as its caller, and only
+# the cluster owner holds those rows: cut.
+dsl/rbac/seeds.memql seed cap-developer-execute-app-deployables-domains cut
+
+# Today's engine keeps this and no app here takes it: a fronting proxy is left
+# out. It requires app:deployables/domains, whose rows moved here: cut so the
+# copy still loads.
+dsl/platform/mutations.memql mutation setCustomDomainFront cut
