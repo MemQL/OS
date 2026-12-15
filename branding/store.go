@@ -121,6 +121,8 @@ var unavailable = fmt.Errorf("%w: brand kit unavailable in this account", memql.
 // decode reads a kit, current or at a revision, from its row.
 func (c *catalog) decode(row map[string]any, id string) (kit, error) {
 	k := kit{ID: id, AccountID: text(row, "accountId"), Status: text(row, "status"), Name: text(row, "name"), Revision: text(row, "revision"), Light: palette(row, "light"), Dark: palette(row, "dark")}
+	// A kit saved before it could be offered is not.
+	k.Offered, _ = row["offered"].(bool)
 	if k.AccountID != c.starter.AccountID || k.Revision == "" || k.Status != "active" && k.Status != "archived" {
 		return kit{}, unavailable
 	}

@@ -20,6 +20,7 @@ const (
 type kit struct {
 	ID, AccountID, Name, Revision, Status string
 	Light, Dark                           map[string]any
+	Offered                               bool // people of the account may wear it
 	Palette                               []swatch
 	Assets                                map[string]asset
 	Outputs                               map[string]output // stored with the kit, or nil until they are
@@ -80,6 +81,7 @@ func (k kit) fields() map[string]any {
 		"kitId": k.ID, "accountId": k.AccountID, "name": k.Name, "status": k.Status,
 		"revision": k.Revision, "light": k.Light, "dark": k.Dark,
 		"palette": paletteField(k.Palette), "assets": assetsField(k.Assets),
+		"offered": k.Offered,
 	}
 	if len(k.Outputs) > 0 {
 		f["outputs"] = outputsField(k.Outputs)

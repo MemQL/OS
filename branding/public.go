@@ -17,9 +17,11 @@ var markKinds = []string{"symbol", "icon", "logo"}
 
 var markFormats = map[string]bool{"svg": true, "png": true, "webp": true}
 
-// reader reads one row by id as the instance itself, with no session.
+// reader reads rows as the instance itself, with no session: one by id, or
+// those whose field holds a value.
 type reader interface {
 	Get(ctx context.Context, concept, id string) (app.Row, bool, error)
+	Find(ctx context.Context, concept, field, value string) ([]app.Row, error)
 }
 
 var noReader = errors.New("brand kits cannot be read on this node: Branding has no reader")
@@ -77,7 +79,7 @@ func (s *service) PublicDefault(ctx context.Context, account string) (doc []byte
 	if err != nil {
 		return nil, false, err
 	}
-	out := publicKit{Name: k.Name, Light: modesOf(k.Light), Dark: modesOf(k.Dark), Mark: c.mark(k)}
+	out := publicKit{Name: k.Name, Light: modesOf(k.Light), Dark: modesOf(k.Dark), Mark: c.mark(k, "any")}
 	doc, err = json.Marshal(out)
 	if err != nil {
 		return nil, false, err
@@ -85,16 +87,16 @@ func (s *service) PublicDefault(ctx context.Context, account string) (doc []byte
 	return doc, true, nil
 }
 
-// mark is the kit's one mark for both modes: its asset of mode any of the
-// first kind it has whose file is small enough and is as its record says.
+// mark is the kit's mark for a mode, any for both: its asset of that mode of
+// the first kind it has whose file is small enough and is as its record says.
 // With no file store there is none.
-func (c *catalog) mark(k kit) *publicMark {
+func (c *catalog) mark(k kit, mode string) *publicMark {
 	if c.files == nil {
 		return nil
 	}
 	for _, kind := range markKinds {
 		for _, a := range k.Assets {
-			if a.Kind != kind || a.Mode != "any" || !markFormats[a.Format] || a.Size > maxMarkBytes {
+			if a.Kind != kind || a.Mode != mode || !markFormats[a.Format] || a.Size > maxMarkBytes {
 				continue
 			}
 			data, err := c.original(a)

@@ -37,6 +37,25 @@ func (r rowsReader) Get(_ context.Context, concept, id string) (app.Row, bool, e
 	return app.Row{ID: id, Fields: fields}, true, nil
 }
 
+// Find answers with the rows of the concept whose field holds the value, as
+// the reader does, in no particular order.
+func (r rowsReader) Find(_ context.Context, concept, field, value string) ([]app.Row, error) {
+	if r.err != nil {
+		return nil, r.err
+	}
+	r.rows.mu.Lock()
+	defer r.rows.mu.Unlock()
+	var out []app.Row
+	for id, row := range r.rows.rows[concept] {
+		if v, ok := row[field].(string); ok && v == value {
+			fields := maps.Clone(row)
+			delete(fields, "id")
+			out = append(out, app.Row{ID: id, Fields: fields})
+		}
+	}
+	return out, nil
+}
+
 var (
 	harborLight = map[string]any{"background": "#f7f9fc", "text": "#101828", "accent": "#1d4ed8", "onAccent": "#ffffff"}
 	harborDark  = map[string]any{"background": "#0b1220", "text": "#e6eaf2", "accent": "#7aa2ff", "onAccent": "#0b1220"}

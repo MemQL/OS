@@ -66,6 +66,35 @@ func TestBrandKitOperations(t *testing.T) {
 	}
 }
 
+// A kit is offered, or no longer, through its create and update. An update
+// that does not say leaves it as it was.
+func TestBrandKitOffered(t *testing.T) {
+	light := map[string]any{"accent": "#1D4ED8"}
+	for _, tc := range []struct {
+		name, wire string
+		want       map[string]any
+	}{
+		{"brandKitCreate", client.BrandKitCreateBuild(client.BrandKitCreateArgs{AccountId: "self", Name: "Harbor", Light: light, Dark: light, Offered: true, OfferedSet: true}),
+			map[string]any{"accountId": "self", "name": "Harbor", "light": light, "dark": light, "offered": true}},
+		{"brandKitUpdate", client.BrandKitUpdateBuild(client.BrandKitUpdateArgs{AccountId: "self", KitId: "k", ExpectedRevision: "r", Name: "Harbor", Light: light, Dark: light, Offered: false, OfferedSet: true}),
+			map[string]any{"accountId": "self", "kitId": "k", "expectedRevision": "r", "name": "Harbor", "light": light, "dark": light, "offered": false}},
+		{"brandKitUpdate", client.BrandKitUpdateBuild(client.BrandKitUpdateArgs{AccountId: "self", KitId: "k", ExpectedRevision: "r", Name: "Harbor", Light: light, Dark: light}),
+			map[string]any{"accountId": "self", "kitId": "k", "expectedRevision": "r", "name": "Harbor", "light": light, "dark": light}},
+	} {
+		expr, err := parser.ParseExpression(tc.wire)
+		if err != nil {
+			t.Fatal(err)
+		}
+		call, ok := expr.(*parser.FunctionCallExpr)
+		if !ok || call.Kind != "builtin" || call.Name != tc.name {
+			t.Fatalf("expected a builtin %s call, got %s", tc.name, tc.wire)
+		}
+		if !reflect.DeepEqual(call.Args, tc.want) {
+			t.Fatalf("%s arguments = %#v, want %#v", tc.name, call.Args, tc.want)
+		}
+	}
+}
+
 // The files made from a kit for each platform are listed and read through the
 // same client.
 func TestBrandOutputOperations(t *testing.T) {

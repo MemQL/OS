@@ -150,11 +150,19 @@ func (c *catalog) remove(args map[string]any) ([]kit, error) {
 	return c.save(k, next)
 }
 
-// edit replaces a kit's name and mode colors.
+// edit replaces a kit's name and mode colors, and whether it is offered when
+// the call says. A call that does not say keeps it.
 func (c *catalog) edit(prev kit, args map[string]any) ([]kit, error) {
 	next := prev
 	next.Name = strings.TrimSpace(text(args, "name"))
 	next.Light, next.Dark = palette(args, "light"), palette(args, "dark")
+	if raw := args["offered"]; raw != nil {
+		offered, ok := raw.(bool)
+		if !ok {
+			return nil, invalid("expected offered as true or false")
+		}
+		next.Offered = offered
+	}
 	if err := next.validate(); err != nil {
 		return nil, err
 	}

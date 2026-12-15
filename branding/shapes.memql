@@ -9,6 +9,7 @@ shape brandKit brandKitFull {
   palette
   assets
   outputs
+  offered
   status
   archivedAt
 }
@@ -25,6 +26,7 @@ shape brandKitVersion brandKitVersionFull {
   palette
   assets
   outputs
+  offered
   status
 }
 

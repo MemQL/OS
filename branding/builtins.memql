@@ -20,19 +20,20 @@ builtin brandKitList {
 @executor("integration.branding.create")
 @args(profile="object")
 @requiresCapability("execute", "app:branding/manage")
-@description("Create a kit with both palettes in one account.")
+@description("Create a kit with both palettes in one account. Set offered to let people of the account wear it beside the default; it is not offered unless set.")
 builtin brandKitCreate {
   accountId  string!
   name       string!
   light      object!
   dark       object!
+  offered    bool
 }
 
 @sdk
 @executor("integration.branding.update")
 @args(profile="object")
 @requiresCapability("execute", "app:branding/manage")
-@description("Replace a kit's name and palettes if its revision still matches.")
+@description("Replace a kit's name and palettes if its revision still matches. Set offered to let people of the account wear it beside the default, or to stop them; omitted, it stays as it was.")
 builtin brandKitUpdate {
   accountId         string!
   kitId             string!
@@ -40,6 +41,7 @@ builtin brandKitUpdate {
   name              string!
   light             object!
   dark              object!
+  offered           bool
 }
 
 @sdk
