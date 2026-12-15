@@ -612,7 +612,9 @@ func (b *gatedBrands) count() int {
 // waitingOn starts the first ask of the account's read and then asks more
 // times, each of which the read in flight makes wait. It gives the asks'
 // lists, by ask, once the test has let the read end (done) and they have
-// all answered. A read that panics is swallowed in the first ask.
+// all answered. A panic is caught in every ask. One in the first ask is the
+// read's own; one in an ask that should have waited fails the test, since
+// that ask reached the read only after it ended and read for itself.
 func waitingOn(t *testing.T, f *fixture, b *gatedBrands, more int) (done func() [][]wornKit) {
 	t.Helper()
 	clock := &testClock{at: f.clock}
@@ -621,24 +623,36 @@ func waitingOn(t *testing.T, f *fixture, b *gatedBrands, more int) (done func() 
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	t.Cleanup(cancel)
 	lists := make([][]wornKit, more+1)
+	panicked := make([]bool, more+1)
+	ask := func(i int) {
+		defer func() {
+			if recover() != nil {
+				panicked[i] = true
+			}
+		}()
+		lists[i] = f.s.kitsOf(ctx, primaryAccount)
+	}
 	var wg sync.WaitGroup
-	wg.Go(func() {
-		defer func() { _ = recover() }()
-		lists[0] = f.s.kitsOf(ctx, primaryAccount)
-	})
+	wg.Go(func() { ask(0) })
 	<-b.started
 	for i := 1; i <= more; i++ {
-		wg.Go(func() { lists[i] = f.s.kitsOf(ctx, primaryAccount) })
+		wg.Go(func() { ask(i) })
 	}
 	// Each ask takes the time first; give the others a moment to reach the
 	// read in flight before it ends.
 	for deadline := time.Now().Add(5 * time.Second); clock.taken() < more+1 && time.Now().Before(deadline); {
 		time.Sleep(time.Millisecond)
 	}
-	time.Sleep(20 * time.Millisecond)
+	time.Sleep(50 * time.Millisecond)
 	return func() [][]wornKit {
+		t.Helper()
 		close(b.release)
 		wg.Wait()
+		for i := 1; i <= more; i++ {
+			if panicked[i] {
+				t.Fatalf("ask %d panicked: it reached the read only after the read ended, and read for itself", i)
+			}
+		}
 		return lists
 	}
 }
