@@ -28,8 +28,13 @@ export function unseen(words: string): HTMLSpanElement {
   return el("span", "mw-spoken", words);
 }
 
-/** A small drawing of lines in a box of 24 by 24, in the colour of the words around it: a decoration, never read out. */
-export function drawing(className: string, path: string, box = "0 0 24 24"): SVGSVGElement {
+/**
+ * A small drawing of lines in a box of 24 by 24, in the colour of the words
+ * around it: a decoration, never read out. Its lines are marks, which the
+ * measurement judges against what lies behind them as it judges a chart's;
+ * a drawing that is only a background, faint on purpose, says it is a guide.
+ */
+export function drawing(className: string, path: string, box = "0 0 24 24", is: "mark" | "guide" = "mark"): SVGSVGElement {
   const NS = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(NS, "svg");
   svg.setAttribute("class", className);
@@ -39,6 +44,8 @@ export function drawing(className: string, path: string, box = "0 0 24 24"): SVG
   for (const d of path.split("|")) {
     const line = document.createElementNS(NS, "path");
     line.setAttribute("d", d);
+    if (is === "mark") line.setAttribute("data-mark", "line");
+    else line.setAttribute("data-guide", "");
     svg.append(line);
   }
   return svg;

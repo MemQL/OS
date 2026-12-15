@@ -4,7 +4,7 @@ import type { WelcomeDoc } from "./types";
 import { action, drawing, el } from "./dom";
 import { words } from "./words";
 
-/** The mark's idea, large and faint behind the opening: points joined by lines. Its own drawing, in a box of 100 by 100. */
+/** The mark's idea, large and faint behind the opening: points joined by lines. Its own drawing, in a box of 100 by 100, and a background: a guide, not a mark. */
 const POINTS = [[14, 22], [38, 8], [70, 14], [92, 34], [58, 40], [30, 52], [84, 66], [50, 78], [16, 84], [72, 94]] as const;
 const LINES = [[0, 1], [1, 2], [2, 3], [1, 4], [2, 4], [3, 4], [0, 5], [4, 5], [4, 6], [3, 6], [5, 7], [6, 7], [5, 8], [7, 8], [7, 9], [6, 9]] as const;
 
@@ -12,7 +12,7 @@ function constellation(): HTMLElement {
   const at = (i: number) => `${POINTS[i]![0]} ${POINTS[i]![1]}`;
   const lines = LINES.map(([a, b]) => `M${at(a)}L${at(b)}`).join("");
   const points = POINTS.map((_, i) => `M${at(i)}h0`).join("");
-  const box = el("div", "mw-constellation", drawing("", `${lines}|${points}`, "0 0 100 100"));
+  const box = el("div", "mw-constellation", drawing("", `${lines}|${points}`, "0 0 100 100", "guide"));
   box.setAttribute("aria-hidden", "true");
   return box;
 }
