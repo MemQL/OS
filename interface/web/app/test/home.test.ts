@@ -1,7 +1,8 @@
 // Home: the person's name, account and role, read from the instance's own data
 // through a fake API port; what it shows when the API cannot answer.
 import { test, same } from "./harness";
-import { fakeApi, fakePorts, rows, settled, watched, type ApiAnswer } from "./fakes";
+import { fakeApi, fakePorts, later, rows, settled, watched, type ApiAnswer } from "./fakes";
+import type { ApiOutcome } from "../src/ports";
 import { PAUSE_MS } from "../src/flow/gate";
 import { homeFlow } from "../src/flow/home";
 
@@ -83,4 +84,33 @@ test("home signs out when the session has ended", async () => {
   await settled();
   same(home.ended, ["signOut"], "the ends");
   same(home.flow.state().step, "loading", "the step");
+});
+
+const ONE = accounts([{ accountId: "self", name: "Example Organization", primary: true, role: "owner" }]);
+
+test("home loads again after a reset while its first load is still running", async () => {
+  const first = later<ApiOutcome>();
+  const answers: (() => Promise<ApiOutcome> | ApiOutcome)[] = [() => first.call(), () => USER];
+  const home = homeWith({ currentUser: () => answers.shift()!(), myAccounts: ONE });
+  await settled();
+  same(home.flow.state().step, "loading", "while the first load runs");
+  home.flow.reset();
+  await settled();
+  same(home.flow.state().step, "home", "the step after the reset");
+  same(home.api.calls.filter((c) => c === "query currentUser").length, 2, "loads");
+  first.answer({ kind: "unreachable" });
+  await settled();
+  same([home.flow.state().step, home.flow.state().notice], ["home", undefined], "after the stopped load answers");
+  same(home.flow.state().facts?.name, "Instance Owner", "the name");
+});
+
+test("home loads again after a reset within the gate's pause", async () => {
+  const answers: ApiOutcome[] = [{ kind: "unreachable" }, USER];
+  const home = homeWith({ currentUser: () => answers.shift()!, myAccounts: ONE });
+  await settled();
+  same(home.flow.state().step, "problem", "the first load's step");
+  home.flow.reset();
+  await settled();
+  same(home.flow.state().step, "home", "the step after the reset");
+  same(home.api.calls.filter((c) => c === "query currentUser").length, 2, "loads");
 });

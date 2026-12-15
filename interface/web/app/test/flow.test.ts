@@ -1,6 +1,6 @@
 // A flow's core: what a flow hands the drawing to show, across steps and resets.
 import { test, same } from "./harness";
-import { fakePorts, watched } from "./fakes";
+import { fakePorts, settled, watched } from "./fakes";
 import { makeFlow, type Core } from "../src/flow/flow";
 
 /** A flow whose act runs the test's own steps on its core. */
@@ -43,4 +43,36 @@ test("showing facts tells the watchers once", async () => {
   same(seen.states.length, 1, "states seen");
   same(seen.states[0]!.facts, { name: "Ada", role: "Owner" }, "the facts seen");
   same(seen.states[0]!.step, "first", "the step seen");
+});
+
+test("a flow that starts with an action starts again after a reset, whatever its gate says", async () => {
+  const clock = fakePorts().clock;
+  const started: string[] = [];
+  const answers: ((v: void) => void)[] = [];
+  const flow = makeFlow(
+    clock,
+    "first",
+    [],
+    async (core, does) => {
+      if (does !== "begin") return;
+      await core.run(async ({ live }) => {
+        started.push(core.state().step);
+        await new Promise<void>((resolve) => answers.push(resolve));
+        if (live()) core.go("arrived");
+      });
+    },
+    "begin",
+  );
+  same(started.length, 1, "starts at once");
+  // A reset while the first run is still going, at the same moment it started.
+  flow.reset();
+  same(started.length, 2, "starts again after a reset while a run is going, within the pause");
+  answers[1]!();
+  await settled();
+  same(flow.state().step, "arrived", "the new run arrives");
+  flow.reset();
+  same([started.length, flow.state().step], [3, "first"], "starts again within the pause of the last start");
+  answers[0]!();
+  await settled();
+  same(flow.state().step, "first", "the stopped run changes nothing");
 });

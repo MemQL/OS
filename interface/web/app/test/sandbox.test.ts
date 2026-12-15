@@ -1,7 +1,8 @@
 // The way into a sandbox: the link the sandbox's gate sends a browser with,
 // read only when it names this instance, and the ticket asked for it.
 import { test, ok, same } from "./harness";
-import { fakeApi, fakePorts, rows, settled, type ApiAnswer } from "./fakes";
+import { fakeApi, fakePorts, later, rows, settled, type ApiAnswer } from "./fakes";
+import type { ApiOutcome } from "../src/ports";
 import { readSandboxLink, sandboxFlow, type SandboxLink } from "../src/flow/sandbox";
 
 const OWN = "os.example.test";
@@ -62,6 +63,12 @@ test("a sandbox link is read only when it names this instance", () => {
     same(readSandboxLink(hashOf(parts), OWN), "invalid", what);
   }
   same(readSandboxLink(hashOf({ site: SITE, host: HOST, challenge: CHALLENGE }), "localhost"), "invalid", "a page on a host of one label");
+  // The API takes a text of 128 characters at most.
+  const longest = "test--" + "a".repeat(57) + "." + "b".repeat(51) + ".example.test";
+  same(longest.length, 128, "the longest host's length");
+  same(readSandboxLink(hashOf({ site: SITE, host: longest, challenge: CHALLENGE }), OWN), { site: SITE, host: longest, challenge: CHALLENGE }, "a host of 128 characters");
+  const longer = "test--" + "a".repeat(57) + "." + "b".repeat(52) + ".example.test";
+  same(readSandboxLink(hashOf({ site: SITE, host: longer, challenge: CHALLENGE }), OWN), "invalid", "a host of 129 characters");
 });
 
 test("the sandbox flow asks for a ticket and leaves for the sandbox's own address", async () => {
@@ -117,4 +124,30 @@ test("the sandbox flow tells every other answer apart", async () => {
   const ended = sandboxWith(LINK, { kind: "signedOut" });
   await settled();
   same(ended.ended, ["signOut"], "the ends when the session has ended");
+});
+
+test("the sandbox flow asks again after a reset while its first call is still running", async () => {
+  const first = later<ApiOutcome>();
+  const answers: (() => Promise<ApiOutcome> | ApiOutcome)[] = [() => first.call(), () => rows({ ticket: TICKET })];
+  const s = sandboxWith(LINK, () => answers.shift()!());
+  await settled();
+  same(s.ended, [], "the ends while the first call runs");
+  s.flow.reset();
+  await settled();
+  same(s.ended, [`leave https://${HOST}/_memql/sandbox/enter#ticket=${TICKET}`], "the ends after the reset");
+  first.answer({ kind: "refused", code: "PermissionDenied", reference: "ERR-1" });
+  await settled();
+  same([s.flow.state().step, s.flow.state().notice], ["opening", undefined], "after the stopped call answers");
+  same(s.ended.length, 1, "the ends at the end");
+});
+
+test("the sandbox flow asks again after a reset within the gate's pause", async () => {
+  const answers: ApiOutcome[] = [{ kind: "unreachable" }, rows({ ticket: TICKET })];
+  const s = sandboxWith(LINK, () => answers.shift()!);
+  await settled();
+  same(s.flow.state().step, "problem", "the first call's step");
+  s.flow.reset();
+  await settled();
+  same(s.ended, [`leave https://${HOST}/_memql/sandbox/enter#ticket=${TICKET}`], "the ends after the reset");
+  same(s.api.calls.length, 2, "calls");
 });

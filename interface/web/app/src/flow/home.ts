@@ -75,18 +75,16 @@ export function homeFlow(api: ApiPort, ends: { openScreens(): void; signOut(): v
       core.go("home");
     });
 
-  const flow = makeFlow(options.clock ?? systemClock, "loading", ["loading"], async (core, does) => {
-    const at = core.state().step;
-    if (does === "load" && (at === "loading" || at === "problem")) return load(core);
-    if (does === "openScreens" && at === "home") callEnd(() => ends.openScreens());
-    if (does === "signOut" && (at === "home" || at === "problem")) callEnd(() => ends.signOut());
-  });
-  void flow.act("load");
-  return {
-    ...flow,
-    reset() {
-      flow.reset();
-      void flow.act("load");
+  return makeFlow(
+    options.clock ?? systemClock,
+    "loading",
+    ["loading"],
+    async (core, does) => {
+      const at = core.state().step;
+      if (does === "load" && (at === "loading" || at === "problem")) return load(core);
+      if (does === "openScreens" && at === "home") callEnd(() => ends.openScreens());
+      if (does === "signOut" && (at === "home" || at === "problem")) callEnd(() => ends.signOut());
     },
-  };
+    "load",
+  );
 }

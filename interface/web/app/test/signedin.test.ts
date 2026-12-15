@@ -8,6 +8,8 @@ import type { ApiOutcome, ApiPort, Result, Session } from "../src/ports";
 import { plain } from "../src/draw/plain/plain";
 import { PAUSE_MS } from "../src/flow/gate";
 import { LOADING_DELAY_MS } from "../src/shell";
+import { VIEW_TIMEOUT_MS } from "../src/http/views";
+import type { WayToDraw } from "../src/draw/way";
 import { httpApi } from "../src/http/api";
 import { startPage, type PageAddress } from "../src/entry";
 import { startSignedIn, type SignedInDeps } from "../src/signedin";
@@ -60,6 +62,7 @@ function pageAt(
   hash: string,
   refreshes: Result<Session>[],
   api: SignedInDeps["api"],
+  o: { before?: (screen: string) => Result<unknown>; way?: WayToDraw } = {},
 ) {
   const log: string[] = [];
   const address = addressAt(pathname, hash, log);
@@ -73,13 +76,13 @@ function pageAt(
   const left: string[] = [];
   const host = stage(1280);
   let inner: { stop(): void } | undefined;
-  const deps: SignedInDeps = { identity: ports.identity, api, way: plain, clock: ports.clock, ownHost: OWN, leave: (a) => left.push(a) };
+  const deps: SignedInDeps = { identity: ports.identity, api, way: o.way ?? plain, clock: ports.clock, ownHost: OWN, leave: (a) => left.push(a) };
   const starting = startPage(
     host,
     address,
     () => Promise.resolve({ identity: "", api: "" }),
-    () => ({ ...ports, views: { read: (screen) => (reads.push(screen), Promise.resolve(unreachable())) }, way: plain }),
-    { signedIn: (session, signOut, place) => (inner = startSignedIn(host, place, session, signOut, deps)) },
+    () => ({ ...ports, views: { read: (screen) => (reads.push(screen), Promise.resolve(o.before ? o.before(screen) : unreachable())) }, way: plain }),
+    { signedIn: (session, signOut, place, seen) => (inner = startSignedIn(host, place, session, signOut, deps, seen)) },
   );
   return {
     host,
@@ -223,27 +226,6 @@ test("the page's title names the step and the brand", async () => {
   }
 });
 
-test("a signed-in screen whose view is slow is drawn from the page's own after a moment", async () => {
-  const slow = later<ApiOutcome>();
-  const api = fakeApi({ currentUser: USER, myAccounts: ACCOUNTS, interfaceViewRead: () => slow.call() });
-  const page = pageAt("/", "", [{ ok: true, value: SESSION }], () => api);
-  try {
-    await until("the view is asked for", () => api.calls.some((c) => c.startsWith("builtin interfaceViewRead")));
-    await settled();
-    same(page.host.childElementCount, 0, "elements drawn before the moment has passed");
-    page.ports.clock.advance(LOADING_DELAY_MS);
-    await until("home is drawn", () => page.host.dataset.step === "home");
-    same(document.title, "You're signed in · MemQL OS", "the page's own view");
-    // The view read later does not change the brand under the person's eyes.
-    slow.answer(viewNamed("os/home", "Example Brand") as ApiOutcome);
-    for (let i = 0; i < 5; i++) await settled();
-    same(document.title, "You're signed in · MemQL OS", "the title once the view is read");
-    ok(!role(page.host, "brand")?.textContent?.includes("Example Brand"), "the brand changed");
-  } finally {
-    await page.stop();
-  }
-});
-
 test("signing in on /screens lands on the Screens page", async () => {
   const api = fakeApi({ ...screensAnswers(fakeScreens(), () => ({ kind: "failed", reference: "" })), currentUser: USER, myAccounts: ACCOUNTS });
   const page = pageAt("/screens", "", [NO_SESSION, { ok: true, value: SESSION }], () => api);
@@ -298,5 +280,209 @@ test("Use this look draws the Screens page again in the new look, where the pers
     same(document.title, "Screens · Paper Brand", "the title");
   } finally {
     await page.stop();
+  }
+});
+
+/** The sign-in screen's view before sign-in, in the brand the person sees first. */
+function seenBefore(screen: string): Result<unknown> {
+  const answer = viewNamed(screen, "Seen Brand") as { kind: "rows"; rows: unknown[] };
+  return { ok: true, value: answer.rows[0] };
+}
+
+/** The view of home in the brand, laid out in the frame top, as the API would answer it. */
+function homeOnTop(name: string): ApiOutcome {
+  const answer = viewNamed("os/home", name) as { kind: "rows"; rows: Record<string, unknown>[] };
+  const arrangement = answer.rows[0]!["arrangement"] as Record<string, unknown>;
+  const main = (arrangement["regions"] as Record<string, string[]>)["main"]!;
+  arrangement["frame"] = "top";
+  arrangement["regions"] = { bar: ["brand"], main: main.filter((r) => r !== "brand") };
+  return answer;
+}
+
+/** plain, with each mount it is asked for listed: the screen, the brand and the step. */
+function counted(): { way: WayToDraw; mounts: string[] } {
+  const mounts: string[] = [];
+  const way: WayToDraw = {
+    ...plain,
+    mount(host, view, state, act, options) {
+      mounts.push(`${view.screen} ${view.brand.name} ${state.step}`);
+      return plain.mount(host, view, state, act, options);
+    },
+  };
+  return { way, mounts };
+}
+
+/** Starts the page on /, signs in on its sign-in screen in the brand Seen Brand, and waits for the view's read. */
+async function signedInWaiting(answers: Record<string, ApiAnswer>) {
+  const api = fakeApi({ currentUser: USER, myAccounts: ACCOUNTS, ...answers });
+  const drawing = counted();
+  const page = pageAt("/", "", [NO_SESSION, { ok: true, value: SESSION }], () => api, { before: seenBefore, way: drawing.way });
+  await until("sign-in is drawn", () => page.host.dataset.step === "start");
+  same(document.title, "Sign in · Seen Brand", "the sign-in screen's title");
+  primaries(page.host)[0]!.click();
+  await until("the view is asked for", () => api.calls.some((c) => c.startsWith("builtin interfaceViewRead")));
+  await settled();
+  same(page.host.childElementCount, 0, "elements drawn before the moment has passed");
+  return { api, page, mounts: drawing.mounts };
+}
+
+test("a view that comes after a moment draws the screen, with Loading in the brand last seen until then", async () => {
+  const slow = later<ApiOutcome>();
+  const { page, mounts } = await signedInWaiting({ interfaceViewRead: () => slow.call() });
+  try {
+    page.ports.clock.advance(LOADING_DELAY_MS);
+    await until("Loading is drawn", () => page.host.dataset.step === "loading");
+    ok(role(page.host, "brand")?.textContent?.includes("Seen Brand"), `the brand while loading: ${role(page.host, "brand")?.textContent}`);
+    same(document.title, "Loading · Seen Brand", "the title while loading");
+    same(own(page.host, "button").length, 0, "controls while loading");
+    page.ports.clock.advance(500);
+    await settled();
+    same(page.host.dataset.step, "loading", "the step before the view comes");
+    slow.answer(homeOnTop("Example Brand"));
+    await until("home is drawn", () => page.host.dataset.step === "home");
+    ok(role(page.host, "brand")?.textContent?.includes("Example Brand"), "the brand of the view read");
+    same(page.host.dataset.frame, "top", "the arrangement of the view read");
+    same(document.title, "You're signed in · Example Brand", "the title");
+    page.ports.clock.advance(VIEW_TIMEOUT_MS);
+    await settled();
+    same(mounts, ["os/home Seen Brand loading", "os/home Example Brand home"], "the mounts: Loading, then the screen once");
+  } finally {
+    await page.stop();
+  }
+});
+
+test("a view read that fails after two seconds leaves the page's own view in the brand last seen", async () => {
+  const slow = later<ApiOutcome>();
+  const { page, mounts } = await signedInWaiting({ interfaceViewRead: () => slow.call() });
+  try {
+    page.ports.clock.advance(2000);
+    await until("Loading is drawn", () => page.host.dataset.step === "loading");
+    slow.answer({ kind: "failed", reference: "ERR-1" });
+    await until("home is drawn", () => page.host.dataset.step === "home");
+    ok(role(page.host, "brand")?.textContent?.includes("Seen Brand"), "the brand last seen");
+    same(page.host.dataset.frame, "center", "the page's own arrangement");
+    same(document.title, "You're signed in · Seen Brand", "the title");
+    same(mounts, ["os/home Seen Brand loading", "os/home Seen Brand home"], "the mounts");
+  } finally {
+    await page.stop();
+  }
+});
+
+test("a view read that never answers ends with the page's own view at its time limit", async () => {
+  const slow = later<ApiOutcome>();
+  const { page, mounts } = await signedInWaiting({ interfaceViewRead: () => slow.call() });
+  try {
+    page.ports.clock.advance(VIEW_TIMEOUT_MS - 1);
+    await settled();
+    same(page.host.dataset.step, "loading", "the step before the time limit");
+    page.ports.clock.advance(1);
+    await until("home is drawn", () => page.host.dataset.step === "home");
+    ok(role(page.host, "brand")?.textContent?.includes("Seen Brand"), "the brand last seen");
+    slow.answer(homeOnTop("Example Brand"));
+    for (let i = 0; i < 5; i++) await settled();
+    ok(role(page.host, "brand")?.textContent?.includes("Seen Brand"), "the brand once the late view comes");
+    same(page.host.dataset.frame, "center", "the arrangement once the late view comes");
+    same(mounts, ["os/home Seen Brand loading", "os/home Seen Brand home"], "the mounts");
+  } finally {
+    await page.stop();
+  }
+});
+
+test("a session that ends while the view is awaited signs out once", async () => {
+  const slow = later<ApiOutcome>();
+  const user = later<ApiOutcome>();
+  const { page } = await signedInWaiting({ interfaceViewRead: () => slow.call(), currentUser: () => user.call() });
+  try {
+    page.ports.clock.advance(LOADING_DELAY_MS);
+    await until("Loading is drawn", () => page.host.dataset.step === "loading");
+    user.answer({ kind: "signedOut" });
+    await until("the signed-out screen is drawn", () => role(page.host, "title")?.textContent === "You're signed out");
+    slow.answer({ kind: "signedOut" });
+    for (let i = 0; i < 10; i++) await settled();
+    page.ports.clock.advance(VIEW_TIMEOUT_MS);
+    await settled();
+    same(page.ports.calls.filter((c) => c === "identity.logout").length, 1, "logouts");
+    same(page.reads.filter((r) => r === "identity/signed-out").length, 1, "the signed-out screen's reads");
+    same(role(page.host, "title")?.textContent, "You're signed out", "the screen at the end");
+  } finally {
+    await page.stop();
+  }
+});
+
+test("the signed-in part forgets the token when it stops", async () => {
+  const tokens: (() => string | undefined)[] = [];
+  const api = fakeApi({ currentUser: USER, myAccounts: ACCOUNTS });
+  const page = pageAt("/", "", [{ ok: true, value: SESSION }], (token) => (tokens.push(token), api));
+  try {
+    await until("home is drawn", () => page.host.dataset.step === "home");
+    ok(tokens.length > 0, "no API port was made");
+    same(tokens.map((t) => t()), tokens.map(() => SESSION.accessToken), "the tokens while signed in");
+    own<HTMLButtonElement>(page.host, '[data-action="sign-out"]')[0]!.click();
+    await until("the signed-out screen is drawn", () => role(page.host, "title")?.textContent === "You're signed out");
+    same(tokens.map((t) => t()), tokens.map(() => undefined), "the tokens after signing out");
+  } finally {
+    await page.stop();
+  }
+});
+
+/** Counts the errors reported and the rejections nobody listened to, keeping both out of the console. */
+function unheard(): { errors(): number; rejections(): number; stop(): void } {
+  let errors = 0;
+  let rejections = 0;
+  const error = (e: ErrorEvent) => (errors++, e.preventDefault());
+  const rejection = (e: PromiseRejectionEvent) => (rejections++, e.preventDefault());
+  window.addEventListener("error", error);
+  window.addEventListener("unhandledrejection", rejection);
+  return {
+    errors: () => errors,
+    rejections: () => rejections,
+    stop() {
+      window.removeEventListener("error", error);
+      window.removeEventListener("unhandledrejection", rejection);
+    },
+  };
+}
+
+test("a drawing or a sign-out that fails is reported, not left to reject", async () => {
+  const seen = unheard();
+  try {
+    const breaking: WayToDraw = {
+      ...plain,
+      mount() {
+        throw new Error("the way cannot draw");
+      },
+    };
+    const api = fakeApi({ currentUser: USER, myAccounts: ACCOUNTS });
+    const page = pageAt("/", "", [{ ok: true, value: SESSION }], () => api, { way: breaking });
+    try {
+      await until("the drawing's failure is reported", () => seen.errors() === 1);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      same([seen.errors(), seen.rejections()], [1, 0], "errors and lone rejections after a drawing fails");
+    } finally {
+      await page.stop();
+    }
+
+    const host = stage(1280);
+    const place = { pathname: "/", hash: "", replace: () => {} };
+    const ended = fakeApi({ currentUser: { kind: "signedOut" }, myAccounts: { kind: "signedOut" } });
+    const ports = fakePorts();
+    const inner = startSignedIn(host, place, SESSION, () => Promise.reject(new Error("the shell could not sign out")), {
+      identity: ports.identity,
+      api: () => ended,
+      way: plain,
+      clock: ports.clock,
+      ownHost: OWN,
+      leave: () => {},
+    });
+    try {
+      await until("the sign-out's failure is reported", () => seen.errors() === 2);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      same([seen.errors(), seen.rejections()], [2, 0], "errors and lone rejections after a sign-out fails");
+    } finally {
+      inner.stop();
+      unstage();
+    }
+  } finally {
+    seen.stop();
   }
 });

@@ -10,8 +10,10 @@ export const API_TIMEOUT_MS = 30_000;
 
 /** An operation's name, or an argument's. */
 const NAME = /^[a-zA-Z][a-zA-Z0-9]{0,63}$/;
+/** The longest text value a call may carry. */
+export const MOST_TEXT = 128;
 /** A text value: what an id, a screen's name or a host is made of. */
-const TEXT = /^[A-Za-z0-9:/_.-]{1,128}$/;
+const TEXT = new RegExp(`^[A-Za-z0-9:/_.-]{1,${MOST_TEXT}}$`);
 /** The largest number a call may carry. */
 const MOST = 1000;
 

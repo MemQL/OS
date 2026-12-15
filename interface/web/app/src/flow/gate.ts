@@ -18,6 +18,11 @@ export interface Gate {
   /** A success: the next hold is 30 s again. */
   settle(): void;
   held(): boolean;
+  /**
+   * Forgets the run going and the pause: the next run may start at once. A
+   * run that was going ends without changing what the gate holds. A hold stays.
+   */
+  reset(): void;
 }
 
 /**
@@ -29,16 +34,19 @@ export function createGate(clock: Clock, changed: () => void): Gate {
   let lastStart = -Infinity;
   let nextHold = FIRST_HOLD_MS;
   let endHold: (() => void) | undefined;
+  /** Counts resets: a run started before the last one leaves running alone. */
+  let epoch = 0;
 
   return {
     async run(work) {
       if (running || endHold || clock.now() - lastStart < PAUSE_MS) return "blocked";
       running = true;
       lastStart = clock.now();
+      const mine = epoch;
       try {
         await work();
       } finally {
-        running = false;
+        if (mine === epoch) running = false;
       }
       return "ran";
     },
@@ -56,5 +64,10 @@ export function createGate(clock: Clock, changed: () => void): Gate {
       nextHold = FIRST_HOLD_MS;
     },
     held: () => endHold !== undefined,
+    reset() {
+      epoch++;
+      running = false;
+      lastStart = -Infinity;
+    },
   };
 }

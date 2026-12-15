@@ -46,7 +46,7 @@ startPage(
     way: plain,
   }),
   (settings) => ({
-    signedIn(session, signOut, place) {
+    signedIn(session, signOut, place, seen) {
       startSignedIn(host, place, session, signOut, {
         // The same refresh as the shell's, under the same lock.
         identity: httpIdentity(settings.identity),
@@ -56,7 +56,7 @@ startPage(
         ownHost: window.location.hostname,
         // Replaced, so the page with the link is not left in the history.
         leave: (to) => window.location.replace(to),
-      });
+      }, seen);
     },
   }),
 ).catch(reportError);

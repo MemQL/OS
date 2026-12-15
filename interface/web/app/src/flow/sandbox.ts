@@ -6,6 +6,7 @@ import type { ApiPort } from "../ports";
 import { systemClock } from "../http/clock";
 import { callEnd, makeFlow, type Core, type Flow } from "./flow";
 import { apiNotice } from "./refusal";
+import { MOST_TEXT } from "../http/api";
 import type { FlowOptions } from "./home";
 
 /** The steps of os/sandbox, in order. */
@@ -38,6 +39,8 @@ export function readSandboxLink(hash: string, ownHost: string): SandboxLink | "i
   const host = parts.get("host");
   const challenge = parts.get("challenge");
   if (site === null || host === null || challenge === null) return "invalid";
+  // The API takes no longer text, and the host is sent to it.
+  if (host.length > MOST_TEXT) return "invalid";
   if (!HEX64.test(site) || !HEX64.test(challenge)) return "invalid";
   const dot = ownHost.indexOf(".");
   const domain = dot > 0 ? ownHost.slice(dot + 1) : "";
@@ -77,18 +80,16 @@ export function sandboxFlow(
     });
   };
 
-  const flow = makeFlow(options.clock ?? systemClock, "opening", ["opening"], async (core, does) => {
-    const at = core.state().step;
-    if (does === "open" && at === "opening") return open(core);
-    if (does === "openHome" && at === "problem") callEnd(() => ends.openHome());
-    if (does === "signOut" && at === "problem") callEnd(() => ends.signOut());
-  });
-  void flow.act("open");
-  return {
-    ...flow,
-    reset() {
-      flow.reset();
-      void flow.act("open");
+  return makeFlow(
+    options.clock ?? systemClock,
+    "opening",
+    ["opening"],
+    async (core, does) => {
+      const at = core.state().step;
+      if (does === "open" && at === "opening") return open(core);
+      if (does === "openHome" && at === "problem") callEnd(() => ends.openHome());
+      if (does === "signOut" && at === "problem") callEnd(() => ends.signOut());
     },
-  };
+    "open",
+  );
 }

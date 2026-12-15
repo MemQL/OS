@@ -27,11 +27,12 @@ export interface ShellPorts extends Ports {
 
 /**
  * Where the shell hands over, with the place: the path the person came to,
- * and the hash it held at load, which it gives once. From signedIn on, the
- * host is the page's.
+ * and the hash it held at load, which it gives once; and the view it read
+ * before sign-in, whose brand, look and colours the person saw last, when it
+ * has read one. From signedIn on, the host is the page's.
  */
 export interface ShellEnds {
-  signedIn(session: Session, signOut: () => Promise<void>, place: ShellPlace): void;
+  signedIn(session: Session, signOut: () => Promise<void>, place: ShellPlace, seen?: View): void;
 }
 
 /** How long resume may take before the shell shows that it is loading, in milliseconds. */
@@ -60,16 +61,23 @@ function drawable(way: WayToDraw, view: View): View {
  * flow goes to; with an arrangement the way can draw.
  */
 export function viewFor(way: WayToDraw, screen: string, steps: readonly string[], json?: unknown): View {
+  return viewIn(way, screen, steps, json) ?? drawable(way, parseView(BUILTIN[screen]).view);
+}
+
+/**
+ * The screen's view in json, with an arrangement the way can draw; undefined
+ * when there is none, it cannot be read, it is another screen's, or it lacks
+ * a step the screen's flow goes to.
+ */
+export function viewIn(way: WayToDraw, screen: string, steps: readonly string[], json?: unknown): View | undefined {
   let view: View | undefined;
   try {
     view = json === undefined ? undefined : parseView(json).view;
   } catch {
-    view = undefined;
+    return undefined;
   }
   const ids = view?.contents.steps.map((s) => s.id) ?? [];
-  if (!view || view.screen !== screen || !steps.every((s) => ids.includes(s))) {
-    view = parseView(BUILTIN[screen]).view;
-  }
+  if (!view || view.screen !== screen || !steps.every((s) => ids.includes(s))) return undefined;
   return drawable(way, view);
 }
 
@@ -77,7 +85,7 @@ export function viewFor(way: WayToDraw, screen: string, steps: readonly string[]
 const SIGNED_OUT_STEPS: readonly string[] = ["start"];
 
 /** A flow that stays at the state: a screen with nothing to do. */
-function still(state: FlowState): Flow {
+export function still(state: FlowState): Flow {
   return { state: () => state, act: async () => {}, watch: () => () => {}, reset: () => {} };
 }
 
@@ -134,9 +142,9 @@ export function startShell(host: HTMLElement, place: ShellPlace, ports: ShellPor
   };
 
   /** Hands the session to the page, whose the host is from then on. */
-  const enter = (session: Session) => {
+  const enter = (session: Session, seen?: View) => {
     clear();
-    ends.signedIn(session, leave, place);
+    ends.signedIn(session, leave, place, seen);
   };
 
   /** Goes to / and shows what it shows. */
@@ -194,7 +202,7 @@ export function startShell(host: HTMLElement, place: ShellPlace, ports: ShellPor
     if (!live(mine)) return;
     if (session) {
       try {
-        enter(session);
+        enter(session, read);
       } catch (e) {
         reportError(e);
       }
@@ -205,7 +213,7 @@ export function startShell(host: HTMLElement, place: ShellPlace, ports: ShellPor
     const flow = signInFlow(ports, {
       signedIn(s) {
         try {
-          enter(s);
+          enter(s, view);
         } catch (e) {
           // The flow shows its problem on the screen it was on.
           mount(view, flow);

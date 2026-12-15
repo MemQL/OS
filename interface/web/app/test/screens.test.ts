@@ -532,3 +532,33 @@ test("the same Screens script through the drawing makes the same calls as throug
   same(viaDrawing.ended, direct.ended, "the ends");
   same(direct.ended, ["lookChanged", "openHome"], "the ends of the script");
 });
+
+test("the Screens page loads again after a reset while its first load is still running", async () => {
+  const instance = fakeScreens();
+  const first = later<ApiOutcome>();
+  const answers: (() => Promise<ApiOutcome> | ApiOutcome)[] = [() => first.call(), () => asInstance(instance, "interfaceAppearanceRead")];
+  const page = screensWith(instance, { interfaceAppearanceRead: () => answers.shift()!() });
+  await settled();
+  same(page.flow.state().step, "loading", "while the first load runs");
+  page.flow.reset();
+  await settled();
+  same(page.flow.state().step, "manage", "the step after the reset");
+  first.answer({ kind: "unreachable" });
+  await settled();
+  same([page.flow.state().step, page.flow.state().notice], ["manage", undefined], "after the stopped load answers");
+  same(items(page.flow).map((i) => i.id), instance.versions("identity/sign-in").map((v) => v.id), "the versions shown");
+});
+
+test("the Screens page loads again after a reset within the gate's pause", async () => {
+  const answers: ApiOutcome[] = [{ kind: "unreachable" }];
+  const instance = fakeScreens();
+  const page = screensWith(instance, {
+    interfaceAppearanceRead: () => answers.shift() ?? asInstance(instance, "interfaceAppearanceRead"),
+  });
+  await settled();
+  same(page.flow.state().step, "problem", "the first load's step");
+  page.flow.reset();
+  await settled();
+  same(page.flow.state().step, "manage", "the step after the reset");
+  same(page.api.calls.filter((c) => c.startsWith("builtin interfaceAppearanceRead(")).length, 2, "appearance reads");
+});

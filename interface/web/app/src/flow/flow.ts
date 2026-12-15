@@ -90,13 +90,16 @@ export interface Core {
 
 /**
  * A flow that starts at the step first, is busy on the busy steps, and hands
- * each act to the flow's own steps.
+ * each act to the flow's own steps. With start, it does that action at once,
+ * and again after each reset, whatever run was going and whatever the gate's
+ * pause says, so a reset flow arrives where a new one would.
  */
 export function makeFlow(
   clock: Clock,
   first: string,
   busy: readonly string[],
   act: (core: Core, does: string, values: Record<string, string>, item?: string) => Promise<void>,
+  start?: string,
 ): Flow {
   const watchers = new Set<(state: FlowState) => void>();
   let state: FlowState;
@@ -156,7 +159,7 @@ export function makeFlow(
     },
   };
 
-  return {
+  const flow: Flow = {
     state: () => state,
     act: (does, values = {}, item) => act(core, does, values, item),
     watch(seen) {
@@ -169,9 +172,13 @@ export function makeFlow(
       going?.stop();
       going = undefined;
       shown = {};
+      gate.reset();
       go(first, undefined, {});
+      if (start !== undefined) void act(core, start, {});
     },
   };
+  if (start !== undefined) void act(core, start, {});
+  return flow;
 }
 
 /**

@@ -324,22 +324,18 @@ export function screensFlow(
       const look = chosen.look;
       return change(core, () => api.call("interfaceAppearanceSet", { accountId: account, look, draw: "plain" }), takeAppearance, "saved", undefined, () => ends.lookChanged());
     }
-  });
+  }, "load");
 
   /** The state as drawn: busy too while a call runs. */
   const busyOf = (s: FlowState): FlowState => (calling && !s.busy ? { ...s, busy: true } : s);
 
-  void flow.act("load");
   return {
     state: () => busyOf(flow.state()),
     act: flow.act,
     watch: (seen) => flow.watch((s) => seen(busyOf(s))),
     reset() {
-      const was = going;
       calling = false;
       flow.reset();
-      // The gate lets the load start once the run that was going has ended.
-      void was.then(() => flow.act("load"));
     },
   };
 }
