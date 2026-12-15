@@ -21,9 +21,10 @@ export interface Fit {
  * once for each switch. A picture once drawn stays until the width is more
  * than GIVE pixels under the least. The first call comes as soon as the
  * element has a width: when the page places it under the heading, or at
- * once if it is already in the page. With plainOnly (the kind's option is
- * its plain way) the picture is never drawn: draw is called once, with
- * false and a width of 0.
+ * once if it is already in the page. While the picture is drawn, a change
+ * of the page's colour scheme calls draw again with the same width. With
+ * plainOnly (the kind's option is its plain way) the picture is never
+ * drawn: draw is called once, with false and a width of 0.
  */
 export function fit(element: HTMLElement, least: number, draw: (picture: boolean, width: number) => void, plainOnly = false): Fit {
   let picture: boolean | null = null;
@@ -43,6 +44,13 @@ export function fit(element: HTMLElement, least: number, draw: (picture: boolean
     draw(want, width);
   };
   const measure = () => decide(element.getBoundingClientRect().width);
+  // A picture may read the page's colours (ring, labels.ts): it is drawn
+  // again, at its width, when the colour scheme changes.
+  const scheme = matchMedia("(prefers-color-scheme: dark)");
+  const again = () => {
+    if (picture) draw(true, drawnAt);
+  };
+  scheme.addEventListener("change", again);
   const watch = new ResizeObserver((entries) => {
     for (const e of entries) decide(e.borderBoxSize[0]?.inlineSize ?? e.contentRect.width);
   });
@@ -56,6 +64,7 @@ export function fit(element: HTMLElement, least: number, draw: (picture: boolean
     destroy() {
       watch.disconnect();
       element.removeEventListener(PLACED, measure);
+      scheme.removeEventListener("change", again);
     },
   };
 }

@@ -35,8 +35,8 @@ function stateWith(data?: unknown): FlowState {
 }
 
 /** Draws the example in the way at the width, with the data, and returns its host and its piece. */
-function drawFigures(way: string, width: number, data?: unknown, look?: LookId) {
-  const drawn = drawAt(figuresView(way, look), stateWith(data), width);
+function drawFigures(way: string, width: number, data?: unknown, look?: LookId, mode?: "light" | "dark") {
+  const drawn = drawAt(figuresView(way, look), stateWith(data), width, mode ? { mode } : undefined);
   const box = drawn.host.querySelector<HTMLElement>('.mi-piece[data-role="figures"]');
   ok(box, `${way}: no figures piece`);
   return { ...drawn, box };
@@ -284,10 +284,10 @@ test("figures: choosing a period draws its figures, lines and dashed lines in pl
     const day = box.querySelector<HTMLInputElement>('input[type=radio][value="day"]')!;
     day.focus();
     day.click();
-    same(document.activeElement, day, "the focus");
+    ok(document.activeElement === day, "the focus is not on the day's radio");
     ok(day.checked, "the day is not chosen");
-    same(box.querySelector(".mi-chart"), chart, "the chart is not drawn in place");
-    same(plots(box)[0], plot, "the plot is not kept");
+    ok(box.querySelector(".mi-chart") === chart, "the chart is not drawn in place");
+    ok(plots(box)[0] === plot, "the plot is not kept");
     same(texts(box, ".mi-tile .mi-figure"), ["2,139", "50", "178\u00a0ms", "1"], "the day's figures");
     same(texts(box, ".mi-tile .mi-change"), ["+7%", "+2%", "−3%"], "the day's changes: none from a value before of 0");
     same(texts(box, ".mi-chart-times span"), ["00:00", "11:00", "23:00"], "the day's times");
@@ -589,6 +589,109 @@ test("figures: one axis holds only series of one unit and a like scale, and the 
       same(box.querySelectorAll("details.mi-plain table")[1]?.querySelectorAll("thead th").length, 4, `${name}: every series is still in the table`);
       unstage();
     }
+  } finally {
+    unstage();
+  }
+});
+
+/** A pixel to read colours through. */
+const pen = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+
+/** A colour the page computes, as its sRGB bytes and alpha, read through a pixel of a canvas. */
+function rgba(colour: string): number[] {
+  pen.clearRect(0, 0, 1, 1);
+  pen.fillStyle = "rgba(0, 0, 0, 0)";
+  pen.fillStyle = colour;
+  pen.fillRect(0, 0, 1, 1);
+  return [...pen.getImageData(0, 0, 1, 1).data];
+}
+
+/** The colour that paints behind an element: its ancestors' background colours, each over those beyond it, down to the first opaque one. */
+function paintedBehind(e: Element): number[] {
+  const layers: number[][] = [];
+  for (let a = e.parentElement; a; a = a.parentElement) {
+    const c = rgba(getComputedStyle(a).backgroundColor);
+    if (c[3]! > 0) layers.unshift(c);
+    if (c[3] === 255) break;
+  }
+  return layers.reduce((under, [r, g, b, a]) => [r!, g!, b!].map((v, i) => Math.round(under[i]! * (1 - a! / 255) + v * (a! / 255))), [255, 255, 255]);
+}
+
+/** Whether two colours' bytes are the same, within the rounding of a pixel. */
+const alike = (a: number[], b: number[]) => a.slice(0, 3).every((v, i) => Math.abs(v - b[i]!) <= 2);
+
+for (const mode of ["light", "dark"] as const) {
+  test(`figures: the labels and the cursor's dot are ringed in the colour that paints behind the chart, in every look, ${mode}`, () => {
+    try {
+      for (const look of LOOKS) {
+        for (const way of ["tiles", "hero", "grid"]) {
+          const { box } = drawFigures(way, 1280, undefined, look, mode);
+          const n = `${look} ${mode} ${way}`;
+          ok(plots(box).length > 0, `${n}: no chart`);
+          for (const plot of plots(box)) {
+            const labels = [...plot.querySelectorAll<HTMLElement>(".mi-labels > *")];
+            ok(labels.length > 0, `${n}: no label`);
+            for (const label of labels) {
+              const want = paintedBehind(label);
+              const halo = rgba(getComputedStyle(label).textShadow.replace(/\)\s.*$/, ")"));
+              ok(alike(halo, want), `${n}: the halo of "${label.textContent}" is ${halo.slice(0, 3)}, behind it ${want}`);
+            }
+            plot.focus();
+            const dot = plot.querySelector<SVGElement>(".mi-cursor-dot");
+            ok(dot, `${n}: no cursor dot on focus`);
+            const want = paintedBehind(dot!);
+            const ringOf = rgba(getComputedStyle(dot!).stroke);
+            ok(alike(ringOf, want), `${n}: the cursor dot's ring is ${ringOf.slice(0, 3)}, behind it ${want}`);
+            plot.blur();
+          }
+          unstage();
+        }
+      }
+    } finally {
+      unstage();
+    }
+  });
+}
+
+/** The sample with sign-ins forty times over: of visits' scale, so on its axis. */
+function signinsLikeVisits(): Figures {
+  const data = sample();
+  for (const p of data.periods) for (const pt of p.series![1]!.points) if (pt.value !== null) pt.value *= 40;
+  return data;
+}
+
+test("figures: new data that brings a series onto the axis draws it there, and data that takes it off draws it no more", async () => {
+  try {
+    const { box, drawing, host } = drawFigures("tiles", 1280);
+    await piecesSettled(host);
+    const chart = () => box.querySelector<HTMLElement>(".mi-chart")!;
+    same([lines(chart()).length, texts(chart(), ".mi-legend-label")], [1, ["The period before"]], "visits alone at first");
+    drawing.update(stateWith(signinsLikeVisits()));
+    same([lines(chart()).length, texts(chart(), ".mi-legend-label")], [2, ["Visits", "Sign-ins", "The period before"]], "sign-ins brought onto the axis");
+    drawing.update(stateWith(sample()));
+    same([lines(chart()).length, texts(chart(), ".mi-legend-label")], [1, ["The period before"]], "sign-ins taken off it again");
+  } finally {
+    unstage();
+  }
+});
+
+test("figures: new data that changes the series on the axis keeps the focus where it was, and the tables open", async () => {
+  try {
+    const { box, drawing, host } = drawFigures("tiles", 1280);
+    await piecesSettled(host);
+    const details = () => box.querySelector<HTMLDetailsElement>("details.mi-plain")!;
+    details().open = true;
+    plots(box)[0]!.focus();
+    drawing.update(stateWith(signinsLikeVisits()));
+    same(lines(box.querySelector(".mi-chart")!).length, 2, "the chart built again, for two series");
+    ok(document.activeElement === plots(box)[0], `the focus is not on the new chart's plot but on ${document.activeElement?.tagName}`);
+    same(plots(box)[0]!.tabIndex, 0, "that plot a stop");
+    ok(details().open, "the tables are not open still");
+    details().querySelector("summary")!.focus();
+    drawing.update(stateWith(sample()));
+    same(lines(box.querySelector(".mi-chart")!).length, 1, "the chart built again, for one");
+    ok(document.activeElement === details().querySelector("summary"), `the focus is not on the new summary but on ${document.activeElement?.tagName}`);
+    ok(details().open, "the tables are not open still, after the second");
   } finally {
     unstage();
   }

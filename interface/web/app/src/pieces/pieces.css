@@ -210,8 +210,9 @@
 
   /* Labels over a picture: HTML over the svg, each with its start (or its
      end) at --mi-x and its middle at --mi-y, in the picture's pixels, ringed
-     in the colour behind the plot (--mi-behind where a kind sets it, else the
-     page's) so a line drawn through a label stays off its words. */
+     in the colour that paints behind the plot (--mi-behind, which ring in
+     labels.ts sets; else the page's) so a line drawn through a label stays
+     off its words. */
   .mi-labels {
     position: absolute;
     inset: 0;

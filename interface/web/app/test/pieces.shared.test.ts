@@ -18,7 +18,7 @@ import { legend } from "../src/pieces/legend";
 import { readout } from "../src/pieces/readout";
 import { alone, empty, list, table, withPlain } from "../src/pieces/plainform";
 import { GIVE, PLACED, fit } from "../src/pieces/fit";
-import { SPARE, apart, labelLayer, place, writeLabels } from "../src/pieces/labels";
+import { SPARE, apart, labelLayer, place, ring, writeLabels } from "../src/pieces/labels";
 
 /** add-passkey's first starter in quiet, with a figures piece before the fields in its steps start and done. */
 function withFigures(look: LookId = "quiet"): View {
@@ -955,6 +955,63 @@ test("pieces: the plain form under a picture is closed, its summary a target of 
 
 /** Two frames: a ResizeObserver has reported by then. */
 const frames = () => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+
+test("pieces: fit draws the picture again when the page's colour scheme changes, and stops listening when destroyed", () => {
+  const host = stage(1280);
+  const real = window.matchMedia;
+  const heard: (() => void)[] = [];
+  try {
+    window.matchMedia = ((media: string) => ({
+      matches: false,
+      media,
+      addEventListener: (_: string, f: () => void) => heard.push(f),
+      removeEventListener: (_: string, f: () => void) => heard.splice(heard.indexOf(f), 1),
+    })) as unknown as typeof window.matchMedia;
+    const box = el("div");
+    box.style.setProperty("inline-size", "500px");
+    host.append(box);
+    const calls: string[] = [];
+    const f = fit(box, 400, (p, w) => calls.push(`${p} ${w}`));
+    same(calls, ["true 500"], "drawn at 500 pixels");
+    for (const h of [...heard]) h();
+    same(calls, ["true 500", "true 500"], "drawn again at its width when the scheme changes");
+    f.destroy();
+    same(heard.length, 0, "no listener left after destroy");
+  } finally {
+    window.matchMedia = real;
+    unstage();
+  }
+});
+
+test("pieces: ring takes the colour that paints behind the plot, a translucent layer over the one under it", () => {
+  try {
+    const { host: drawn } = drawAt(wide(), stateAt("start"), 1280);
+    const host = pieceBox(drawn);
+    const under = el("div");
+    under.style.setProperty("background-color", "rgb(0, 0, 255)");
+    const over = el("div");
+    over.style.setProperty("background-color", "rgba(255, 0, 0, 0.5)");
+    const plot = el("div", "mi-plot");
+    const layer = labelLayer();
+    const [label] = writeLabels(layer, ["1,438"]);
+    plot.append(picture(300, 100), layer);
+    over.append(plot);
+    under.append(over);
+    host.append(under);
+    ring(plot);
+    const halo = getComputedStyle(label!).textShadow;
+    const [r, g, b] = (halo.match(/\d+(\.\d+)?/g) ?? []).map(Number);
+    ok(Math.abs(r! - 128) <= 1 && g === 0 && Math.abs(b! - 127) <= 1, `the halo over half red on blue: ${halo}`);
+    const opaque = el("div");
+    opaque.style.setProperty("background-color", "rgb(10, 20, 30)");
+    host.append(opaque);
+    opaque.append(plot);
+    ring(plot);
+    ok(getComputedStyle(label!).textShadow.startsWith("rgb(10, 20, 30)"), `the halo on an opaque box: ${getComputedStyle(label!).textShadow}`);
+  } finally {
+    unstage();
+  }
+});
 
 test("pieces: fit draws the picture from the kind's least width, follows its width, and does not flicker within the give", async () => {
   const host = stage(1280);

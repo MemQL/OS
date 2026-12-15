@@ -58,3 +58,35 @@ export function apart(ys: readonly number[], heights: readonly number[], lo: num
   }
   return out;
 }
+
+/** A pixel, to read any colour the page computes as sRGB. */
+let pen: CanvasRenderingContext2D | null = null;
+
+/**
+ * Rings the plot's labels and its cursor's dot in the colour that paints
+ * behind them: the background colours of the plot and its ancestors, each
+ * over those beyond it, down to the first that is opaque. It sets
+ * --mi-behind on the plot (pieces.css reads it). A kind calls it each time
+ * it draws the plot; fit draws again when the colour scheme changes.
+ */
+export function ring(plot: HTMLElement): void {
+  pen ??= document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+  if (!pen) return;
+  const layers: string[] = [];
+  for (let e: Element | null = plot; e; e = e.parentElement) {
+    const colour = getComputedStyle(e).backgroundColor;
+    pen.clearRect(0, 0, 1, 1);
+    pen.fillStyle = colour;
+    pen.fillRect(0, 0, 1, 1);
+    const alpha = pen.getImageData(0, 0, 1, 1).data[3];
+    if (alpha) layers.unshift(colour);
+    if (alpha === 255) break;
+  }
+  // Under a page that paints nothing, the canvas is white.
+  for (const colour of ["#fff", ...layers]) {
+    pen.fillStyle = colour;
+    pen.fillRect(0, 0, 1, 1);
+  }
+  const [r, g, b] = pen.getImageData(0, 0, 1, 1).data;
+  plot.style.setProperty("--mi-behind", `rgb(${r}, ${g}, ${b})`);
+}

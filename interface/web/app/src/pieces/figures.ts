@@ -6,7 +6,7 @@ import "./figures.css";
 import { el, picture, svg } from "./dom";
 import { fit } from "./fit";
 import { change, number } from "./format";
-import { SPARE, apart, labelLayer, place, writeLabels } from "./labels";
+import { SPARE, apart, labelLayer, place, ring, writeLabels } from "./labels";
 import { legend, type LegendEntry } from "./legend";
 import { alone, empty, table, withPlain, type Column } from "./plainform";
 import { readout, type Point as Spot, type Readout } from "./readout";
@@ -503,6 +503,7 @@ export const figures: DrawPiece = (input: PieceInput) => {
   /** Draws each chart's picture at its width: measured all at once, then drawn. */
   const drawCharts = () => {
     if (!built?.charts.length) return;
+    for (const c of built.charts) ring(c.plot);
     const unit = rem();
     const pad = Math.round(0.75 * unit);
     // The chart of the tiles is as wide as the piece: it takes the width
@@ -601,7 +602,17 @@ export const figures: DrawPiece = (input: PieceInput) => {
     if (pictureOn === null) return;
     const onAxis = oneAxis(period.series);
     const key = [pictureOn, period.counters.map((c) => c.id).join(" "), period.series.map((s) => s.id).join(" "), onAxis.join(" ")].join("|");
+    // What a person had in what is built again: the focus on a chart's plot
+    // or on the tables' summary, and the tables open.
+    let had: { chart: number; summary: boolean; open: boolean } | null = null;
     if (built?.key !== key) {
+      const focused = document.activeElement;
+      const details = body.querySelector("details");
+      had = {
+        chart: built?.charts.findIndex((c) => c.plot === focused) ?? -1,
+        summary: !!details?.querySelector("summary")?.isSameNode(focused),
+        open: !!details?.open,
+      };
       build(period, key, onAxis);
       filled = null;
     }
@@ -610,6 +621,16 @@ export const figures: DrawPiece = (input: PieceInput) => {
     if (pictureOn) {
       fitFigures();
       drawCharts();
+    }
+    if (had) {
+      const details = body.querySelector("details");
+      if (details && had.open) details.open = true;
+      const plot = had.chart < 0 ? null : built?.charts[Math.min(had.chart, built.charts.length - 1)]?.plot;
+      if (plot) {
+        // A plot with no point takes the focus out of the tab order (readout.ts).
+        if (!plot.hasAttribute("tabindex")) plot.tabIndex = -1;
+        plot.focus();
+      } else if (had.summary) details?.querySelector("summary")?.focus();
     }
   };
 

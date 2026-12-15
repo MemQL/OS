@@ -27,9 +27,6 @@
     list-style: none;
   }
 
-  /* What is behind a card's plot: its labels are ringed in it (pieces.css). */
-  .mi-card { --mi-behind: var(--mi-c-surface); }
-
   .mi-tile,
   .mi-card {
     display: flex;
