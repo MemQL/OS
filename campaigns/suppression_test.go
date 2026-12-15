@@ -2,9 +2,8 @@ package campaigns
 
 import (
 	"context"
-	"encoding/base64"
 	"errors"
-	"strings"
+	"slices"
 	"testing"
 
 	"github.com/MemQL/Engine/component/auth"
@@ -271,18 +270,48 @@ func organizationOptOut() UnsubscribePayload {
 }
 
 // TestUnsubscribeScopeCannotBeSwappedInTransit: the owner, the recipient, the
-// campaign, the organization and the mailbox's digest are each covered by the
-// token's tag, so a link cannot be aimed at another organization or mailbox.
+// campaign, the organization and the mailbox's digest are sealed together, so
+// a link cannot be aimed at another organization or mailbox. Under one key the
+// parts there are to swap are another genuine token's nonce, ciphertext and
+// tag, and no mix of the two tokens' parts opens.
 func TestUnsubscribeScopeCannotBeSwappedInTransit(t *testing.T) {
-	token, err := MintUnsubscribeToken(testSecret, organizationOptOut())
-	if err != nil {
-		t.Fatal(err)
+	keys := []string{testSecret}
+	elsewhere := organizationOptOut()
+	elsewhere.AccountID = "another-organization"
+	elsewhere.EmailDigest = EmailDigest("someone-else@example.test")
+	mine, theirs := mustMintUnsubscribe(t, testSecret, organizationOptOut()), mustMintUnsubscribe(t, testSecret, elsewhere)
+
+	parts := splitLinkToken(t, mine)
+	ours, other := decodeLinkSegment(t, parts[2]), decodeLinkSegment(t, splitLinkToken(t, theirs)[2])
+	// nonce, ciphertext and tag of each token.
+	pieces := func(sealed []byte) [3][]byte {
+		return [3][]byte{sealed[:12], sealed[12 : len(sealed)-16], sealed[len(sealed)-16:]}
 	}
-	for _, index := range []int{2, 3, 4, 5, 6} {
-		parts := strings.Split(token, ".")
-		parts[index] = base64.RawURLEncoding.EncodeToString([]byte("replacement"))
-		if _, err := ParseUnsubscribeToken([]string{testSecret}, strings.Join(parts, ".")); err == nil {
-			t.Fatalf("accepted changed field %d", index)
+	from := [2][3][]byte{pieces(ours), pieces(other)}
+	names := [3]string{"nonce", "ciphertext", "tag"}
+	for mix := 1; mix < 7; mix++ {
+		var spliced [][]byte
+		var taken []string
+		for piece := range 3 {
+			source := (mix >> piece) & 1
+			spliced = append(spliced, from[source][piece])
+			if source == 1 {
+				taken = append(taken, names[piece])
+			}
+		}
+		payload, err := ParseUnsubscribeToken(keys, rejoinLinkToken(parts, slices.Concat(spliced...)))
+		if !errors.Is(err, errBadToken) {
+			t.Errorf("my token with their %v: err = %v, want errBadToken", taken, err)
+		}
+		if payload != (UnsubscribePayload{}) {
+			t.Errorf("my token with their %v: returned payload %+v", taken, payload)
+		}
+	}
+
+	// Control: each token, whole, opens as its own.
+	for token, want := range map[string]UnsubscribePayload{mine: organizationOptOut(), theirs: elsewhere} {
+		if got, err := ParseUnsubscribeToken(keys, token); err != nil || got != want {
+			t.Errorf("a genuine token: %+v, %v, want %+v", got, err, want)
 		}
 	}
 }

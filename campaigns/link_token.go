@@ -23,20 +23,18 @@ import (
 // It is token.go's sibling in what it needs to be: no stored row, a key id
 // derived from the secret, one secret and its previous one for rotation,
 // constant-time checks. What token.go argues about statelessness and about
-// rotating the secret applies here unchanged and is not repeated. What is
-// different, and why:
+// rotating the secret applies here unchanged and is not repeated. What
+// follows is this family's own, except the sealing, which the unsubscribe
+// token's u4 shares under a key of its own.
 //
 // # The payload is sealed, not just signed
 //
-// The other family is signed and readable: the u3 unsubscribe token
-// carries the owner, the recipient, the organization and an unkeyed SHA-256 of
-// the address in base64, because a link in a mailbox has to keep working for
-// years and its format cannot change under it. This family has no such history,
-// so it does not inherit the habit. Its payload holds the same things and more
-// (the template revision, the sender's name, the campaign's name), and these
-// links are the ones that get forwarded and posted: preferences, view. A holder
-// of a readable token could read who it is for, and could confirm a guessed
-// address offline against the digest.
+// Its payload holds what the unsubscribe token holds and more (the template
+// revision, the sender's name, the campaign's name), and these links are the
+// ones that get forwarded and posted: preferences, view. A holder of a
+// readable token could read who it is for, and could confirm a guessed address
+// offline against the digest. The source's unsubscribe token, u3, was readable
+// in just that way, which is why its successor, u4, is sealed too.
 //
 // So the payload is encrypted and authenticated in one step with AES-256-GCM:
 //
@@ -71,9 +69,10 @@ import (
 // and NOT carried in the token. The route a request arrives at chooses the
 // context. A token minted for one page therefore fails to open on another: there
 // is no field to edit and no comparison to skip. The two families are kept apart
-// the same way: this one has three parts (u3 has eight), a different version
-// prefix, a key-id label that produces a different id for the same secret, and a
-// different key derivation, so neither parser recognises the other's tokens.
+// the same way: a different version prefix, a key-id label that produces a
+// different id for the same secret, and a key derived under a different HKDF
+// info, so neither parser recognises the other's tokens and neither key opens
+// them.
 //
 // # The payload is opened whole
 //
@@ -82,7 +81,7 @@ import (
 // is the rule the unsubscribe page follows, for the same reason: the token is the
 // only source of WHOSE row to read that the server itself vouched for. The
 // payload holds ids and a digest, never an address, and the organization id is
-// sealed in its bare form, as the u3 token signs it.
+// sealed in its bare form, as the u4 token seals it.
 //
 // # Only a confirm link expires
 //
@@ -209,7 +208,7 @@ var (
 // OwnerUserID, RecipientID and EmailDigest are required on every page. The
 // rest is optional, except that a view link needs TemplateID and
 // TemplateRevision and a confirm link needs ExpiresAt. MintLinkToken seals
-// AccountID in its bare form (as the u3 token does), so ParseLinkToken returns a
+// AccountID in its bare form (as the u4 token does), so ParseLinkToken returns a
 // bare organization id whichever form the caller passed.
 type LinkPayload struct {
 	OwnerUserID      string `json:"o"`
@@ -264,7 +263,7 @@ func MintLinkToken(secret string, kind LinkKind, p LinkPayload) (string, error) 
 // a token sealed under a nonce it did not get would be sealed under a repeat.
 func mintLinkToken(random io.Reader, secret string, kind LinkKind, p LinkPayload) (string, error) {
 	if strings.TrimSpace(secret) == "" {
-		return "", errors.New("campaigns: no unsubscribe secret configured, so no email link can be sealed")
+		return "", errors.New("campaigns: no email link key is held, so no email link can be sealed")
 	}
 	pageContext, ok := linkContext(kind)
 	if !ok {
@@ -273,7 +272,7 @@ func mintLinkToken(random io.Reader, secret string, kind LinkKind, p LinkPayload
 	if err := validateLinkPayload(kind, p); err != nil {
 		return "", err
 	}
-	// Sealed in its bare form, as MintUnsubscribeToken signs it: a canonical id
+	// Sealed in its bare form, as MintUnsubscribeToken seals it: a canonical id
 	// off a row would lengthen every URL, and the pages compare organizations
 	// bare. p is a copy, so the caller's payload is unchanged.
 	p.AccountID = bare(p.AccountID)
@@ -300,8 +299,9 @@ func mintLinkToken(random io.Reader, secret string, kind LinkKind, p LinkPayload
 
 // linkSealer is the AEAD one secret seals and opens link tokens with: AES-256-GCM
 // under a key derived from the secret with HKDF-SHA256. Deriving it, rather than
-// using the secret as a key, keeps this family's key apart from the HMAC keys the
-// same secret is used as in the unsubscribe family and for the key id.
+// using the secret as a key, keeps this family's key apart from the unsubscribe
+// family's, derived under its own info, and from the secret itself, which keys
+// both families' key-id HMACs.
 func linkSealer(secret string) (cipher.AEAD, error) {
 	key, err := hkdf.Key(sha256.New, []byte(secret), nil, linkSealInfo, linkSealKeyBytes)
 	if err != nil {
@@ -351,7 +351,7 @@ func ParseLinkToken(keys []string, kind LinkKind, token string, now time.Time) (
 		}
 	}
 	if len(ring) == 0 {
-		return empty, errors.New("campaigns: no unsubscribe secret configured, so no email link can be opened")
+		return empty, errors.New("campaigns: no email link key is held, so no email link can be opened")
 	}
 	if kind == LinkConfirm && now.IsZero() {
 		return empty, errNoLinkClock

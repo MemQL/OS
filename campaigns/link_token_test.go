@@ -322,8 +322,7 @@ func TestLinkKeyIDIsDerivedFromTheSecretAndLabelledApart(t *testing.T) {
 	}
 	// One secret keys both families. Each must name it differently, or each
 	// parser would recognise the other's tokens as naming a key it holds and
-	// go on to check the signature (or try to open the seal) instead of
-	// stopping at the label.
+	// go on to try to open the seal instead of stopping at the label.
 	if LinkKeyID(linkSecretA) == UnsubscribeKeyID(linkSecretA) {
 		t.Error("the link key-id label produces the same id as the unsubscribe family's for one secret")
 	}
@@ -490,7 +489,7 @@ func TestParseRefusesShapesThatAreNotLinkTokens(t *testing.T) {
 		}
 	}
 
-	// And the other direction: the older family may not accept a link token.
+	// And the other direction: the unsubscribe family may not accept a link token.
 	for _, kind := range linkKinds {
 		link := mustMintLink(t, linkSecretA, kind, fullLinkPayload())
 		if _, err := ParseUnsubscribeToken(keys, link); err == nil {
@@ -1071,7 +1070,7 @@ func TestARespelledSealedSegmentIsRefused(t *testing.T) {
 	}
 }
 
-// TestALinkCarriesTheBareOrganizationId -- as the u3 unsubscribe token does,
+// TestALinkCarriesTheBareOrganizationId -- as the u4 unsubscribe token does,
 // the organization id is sealed in its bare form. What ParseLinkToken returns is
 // then the id the pages compare against, and a canonical id never lengthens the URL.
 func TestALinkCarriesTheBareOrganizationId(t *testing.T) {

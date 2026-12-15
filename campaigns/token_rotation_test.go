@@ -48,14 +48,27 @@ func TestTokenSignedWithThePreviousSecretStillVerifies(t *testing.T) {
 	if payload.OwnerUserID != testOwner || payload.RecipientID != "r-1" || payload.CampaignID != testCampaign {
 		t.Fatalf("round trip across the rotation lost a field: %q %q %q", payload.OwnerUserID, payload.RecipientID, payload.CampaignID)
 	}
+
+	// Its key opens it only while a ring holds it. A node that keeps only the
+	// new key, and the second rotation, which drops it, report the key as one
+	// this node does not hold.
+	for name, keys := range map[string]linkKeys{
+		"the previous key dropped": {Current: currentSecret},
+		"a second rotation":        {Current: "a-third-unsubscribe-secret-for-tests", Previous: currentSecret},
+	} {
+		if _, err := ParseUnsubscribeToken(keys.ring(), tok); !errors.Is(err, errUnknownUnsubscribeKey) {
+			t.Errorf("%s: err = %v, want errUnknownUnsubscribeKey", name, err)
+		}
+	}
 }
 
 // TestTokenNamingAnUnknownKeyIsRefusedNotCrashed -- the second rotation.
-// The secret that signed this link is no longer held by anybody, which is
-// the one case that cannot be recovered. It must land on the existing
-// "not valid" page, not a 500, and it must write nothing. This is the
-// parser's half: the token is refused as naming a key this node does not
-// hold, which the page logs apart from a forgery.
+// The secret that sealed this link is no longer held by anybody, which is
+// the one case that cannot be recovered. On the page it is a 400 with the
+// "This link is not valid" page, not a 500, and nothing is written; that
+// half comes with the page. This is the parser's half: the token is refused
+// as naming a key this node does not hold, not as a forgery, so that the
+// page can log which key went missing.
 func TestTokenNamingAnUnknownKeyIsRefusedNotCrashed(t *testing.T) {
 	tok, err := MintUnsubscribeToken("a-secret-nobody-holds-any-more", UnsubscribePayload{OwnerUserID: testOwner, RecipientID: "r-1", CampaignID: testCampaign})
 	if err != nil {
