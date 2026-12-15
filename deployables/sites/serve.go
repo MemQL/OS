@@ -104,7 +104,8 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// path before looking up either runtime settings or a fallback page.
 	route := path.Clean(r.URL.Path)
 	exchange := r.Method == http.MethodPost && r.URL.EscapedPath() == SandboxEnterPath
-	if !exchange && (route == SystemPath || strings.HasPrefix(route, SystemPath+"/")) {
+	page := sandbox && enterFile(r) != nil
+	if !exchange && !page && (route == SystemPath || strings.HasPrefix(route, SystemPath+"/")) {
 		w.Header().Set("Cache-Control", "no-store")
 		http.NotFound(w, r)
 		return
@@ -136,6 +137,11 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if row.Fields["status"] != "live" && !(sandbox && row.Fields["status"] == "draft") {
 		http.NotFound(w, r)
+		return
+	}
+	if page {
+		// A browser opens this page before it holds a pass.
+		serveEnterFile(w, r)
 		return
 	}
 	if sandbox {

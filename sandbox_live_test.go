@@ -9,10 +9,12 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 
 	memqlv1 "github.com/MemQL/Engine/component/grpc/gen"
+	"github.com/MemQL/Engine/component/identity"
 	"github.com/MemQL/Engine/sdk/go/client"
 )
 
@@ -172,7 +174,114 @@ func checkSandbox(t *testing.T, ctx context.Context, public, host string, person
 	refused(do(enter, payload, browser))
 	require(do("/", nil, stranger, session), http.StatusUnauthorized)
 	cookies = append(cookies, session)
+	checkSandboxBrowserWay(t, ctx, public, host, fields["signIn"], person)
 	return read
+}
+
+// short cuts a secret to what a log may show of it.
+func short(secret string) string {
+	if len(secret) > 6 {
+		return secret[:6] + "…"
+	}
+	return secret
+}
+
+// checkSandboxBrowserWay walks the way a person's browser takes: a navigation
+// with no pass goes to the sign-in page, which hands the three values to
+// siteSandboxAuthorizeBrowser; the page on the sandbox's own address then
+// exchanges the ticket, and the site opens.
+func checkSandboxBrowserWay(t *testing.T, ctx context.Context, public, host, signIn string, person *livePerson) {
+	t.Helper()
+	page := strings.TrimSuffix(identity.ShellHomeURL("", strings.TrimSuffix(signIn, "/auth/webauthn/login/begin")), "/")
+	if page == "" {
+		t.Fatalf("no sign-in page for %q", signIn)
+	}
+	send := func(method, path string, payload []byte, navigate bool, cookies ...*http.Cookie) (*http.Response, []byte) {
+		t.Helper()
+		r, err := http.NewRequestWithContext(ctx, method, "http://"+public+path, bytes.NewReader(payload))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Host = host
+		if navigate {
+			r.Header.Set("Sec-Fetch-Mode", "navigate")
+			r.Header.Set("Sec-Fetch-Dest", "document")
+		}
+		if payload != nil {
+			r.Header.Set("Origin", "https://"+host)
+			r.Header.Set("Content-Type", "application/json")
+		}
+		for _, c := range cookies {
+			r.AddCookie(c)
+		}
+		noRedirect := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		response, err := noRedirect.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer response.Body.Close()
+		body, err := io.ReadAll(io.LimitReader(response.Body, 1<<20))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return response, body
+	}
+
+	sent, body := send(http.MethodGet, "/", nil, true)
+	location := sent.Header.Get("Location")
+	prefix := page + "/sandbox#site="
+	if sent.StatusCode != http.StatusFound || len(body) != 0 || !strings.HasPrefix(location, prefix) || sent.Header.Get("Cache-Control") != "private, no-store" || sent.Header.Get("Referrer-Policy") != "no-referrer" {
+		t.Fatalf("%s: a navigation with no pass: %d %q", host, sent.StatusCode, page)
+	}
+	if len(sent.Cookies()) != 1 || sent.Cookies()[0].Name != "__Host-memql-sandbox-browser" || !sent.Cookies()[0].HttpOnly || !sent.Cookies()[0].Secure {
+		t.Fatal("the navigation did not set the browser cookie")
+	}
+	browser := sent.Cookies()[0]
+	values, err := url.ParseQuery(strings.TrimPrefix(location, page+"/sandbox#"))
+	if err != nil || len(values) != 3 || values.Get("host") != host || len(values.Get("site")) != 64 || len(values.Get("challenge")) != 64 || strings.Contains(location, browser.Value) {
+		t.Fatalf("%s: the sign-in page's address does not carry site, host and challenge", host)
+	}
+	if !strings.Contains(location, "#site="+values.Get("site")+"&host="+url.QueryEscape(host)+"&challenge=") {
+		t.Fatal("the values are not in the order site, host, challenge")
+	}
+	t.Logf("%s: a navigation with no pass is 302 to %s/sandbox#site=%s&host=%s&challenge=%s", host, page, short(values.Get("site")), host, short(values.Get("challenge")))
+
+	const name = "siteSandboxAuthorizeBrowser"
+	args := map[string]any{"siteId": values.Get("site"), "hostname": values.Get("host"), "challenge": values.Get("challenge")}
+	result, err := person.queries.ExecuteNamed(ctx, name, call(t, "builtin "+name, args))
+	if err != nil || len(result.Rows()) != 1 {
+		t.Fatalf("authorize the browser from the page's address: %v", err)
+	}
+	ticket, _ := result.Rows()[0]["ticket"].(string)
+	if len(ticket) != 64 {
+		t.Fatal("no ticket for the page's values")
+	}
+	t.Logf("%s: the three values given to %s return a ticket %s", host, name, short(ticket))
+
+	for path, media := range map[string]string{"/_memql/sandbox/enter": "text/html; charset=utf-8", "/_memql/sandbox/enter.js": "text/javascript; charset=utf-8"} {
+		answer, body := send(http.MethodGet, path, nil, path == "/_memql/sandbox/enter")
+		if answer.StatusCode != http.StatusOK || answer.Header.Get("Content-Type") != media || answer.Header.Get("Cache-Control") != "no-store" || len(answer.Cookies()) != 0 || len(body) == 0 {
+			t.Fatalf("%s%s: %d %q", host, path, answer.StatusCode, answer.Header.Get("Content-Type"))
+		}
+		if path == "/_memql/sandbox/enter" && !bytes.Contains(body, []byte(`<script src="/_memql/sandbox/enter.js"></script>`)) {
+			t.Fatal("the page does not load its script")
+		}
+		t.Logf("%s: GET %s is 200 %s, no-store, with no cookie", host, path, media)
+	}
+
+	payload, _ := json.Marshal(map[string]string{"ticket": ticket})
+	entered, body := send(http.MethodPost, "/_memql/sandbox/enter", payload, false, browser)
+	if entered.StatusCode != http.StatusNoContent || len(body) != 0 || len(entered.Cookies()) != 1 || entered.Cookies()[0].Name != "__Host-memql-sandbox" {
+		t.Fatalf("%s: the POST with the ticket: %d", host, entered.StatusCode)
+	}
+	pass := entered.Cookies()[0]
+	t.Logf("%s: the POST with the ticket is 204 and sets a pass %s", host, short(pass.Value))
+
+	opened, _ := send(http.MethodGet, "/", nil, true, browser, pass)
+	if opened.StatusCode != http.StatusOK {
+		t.Fatalf("%s: the site did not open with the pass: %d", host, opened.StatusCode)
+	}
+	t.Logf("%s: with the pass the site opens: GET / is 200", host)
 }
 
 // Start a separate sign-in so a rejected request cannot be explained by

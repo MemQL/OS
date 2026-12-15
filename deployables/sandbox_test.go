@@ -259,3 +259,127 @@ func TestSandboxFailureHasOnePrivateRecord(t *testing.T) {
 		t.Fatal("public failure must contain only the safe message and same reference")
 	}
 }
+
+func browserNavigation(method, target string, cookies ...*http.Cookie) *http.Request {
+	r := httptest.NewRequest(method, "https://"+sandboxHost+target, nil)
+	r.Header.Set("Sec-Fetch-Mode", "navigate")
+	r.Header.Set("Sec-Fetch-Dest", "document")
+	for _, c := range cookies {
+		r.AddCookie(c)
+	}
+	return r
+}
+
+// A person's browser that opens the sandbox's address with no pass is sent to
+// the sign-in page, carrying what today's JSON carries, in the address's
+// fragment, so that it never reaches a server.
+func TestGateSendsANavigationToThePage(t *testing.T) {
+	row := sandboxRow()
+	gate := sandboxGateFor("https://identity.example.test")
+	rr := httptest.NewRecorder()
+	if gate.serve(rr, browserNavigation(http.MethodGet, "/"), row) {
+		t.Fatal("a browser with no pass reached the candidate")
+	}
+	if rr.Code != http.StatusFound || rr.Body.Len() != 0 {
+		t.Fatalf("want 302 with an empty body, got %d %q", rr.Code, rr.Body)
+	}
+	cookies := rr.Result().Cookies()
+	if len(cookies) != 1 || cookies[0].Name != browserCookie || !cookies[0].HttpOnly || !cookies[0].Secure || cookies[0].Path != "/" || cookies[0].Domain != "" || cookies[0].SameSite != http.SameSiteLaxMode || !cookies[0].Expires.IsZero() || !validSandboxSecret(cookies[0].Value) {
+		t.Fatalf("the browser cookie is not set as today: %v", rr.Header().Values("Set-Cookie"))
+	}
+	target, _ := sandboxTargetFor(row)
+	challenge := target.browserChallenge(cookies[0].Value)
+	want := "https://os.example.test/sandbox#site=" + sandboxAlias(sandboxHost, challenge) + "&host=" + sandboxHost + "&challenge=" + challenge
+	if got := rr.Header().Get("Location"); got != want {
+		t.Fatalf("Location = %q, want %q", got, want)
+	}
+	if rr.Header().Get("Cache-Control") != "private, no-store" || rr.Header().Get("Referrer-Policy") != "no-referrer" {
+		t.Fatalf("headers changed: %v", rr.Header())
+	}
+	if strings.Contains(rr.Header().Get("Location"), cookies[0].Value) {
+		t.Fatal("the browser secret is in the address")
+	}
+
+	// A browser that already has its cookie keeps its challenge.
+	again := httptest.NewRecorder()
+	gate.serve(again, browserNavigation(http.MethodGet, "/route", cookies[0]), row)
+	if again.Code != http.StatusFound || again.Header().Get("Location") != want || len(again.Result().Cookies()) != 0 {
+		t.Fatalf("a second navigation of the same browser: %d %q", again.Code, again.Header().Get("Location"))
+	}
+}
+
+func TestGateKeepsItsAnswerForAnythingElse(t *testing.T) {
+	row := sandboxRow()
+	gate := sandboxGateFor("https://identity.example.test")
+	for name, r := range map[string]*http.Request{
+		"no Sec-Fetch headers": httptest.NewRequest(http.MethodGet, "https://"+sandboxHost+"/", nil),
+		"an image": func() *http.Request {
+			r := browserNavigation(http.MethodGet, "/logo.png")
+			r.Header.Set("Sec-Fetch-Dest", "image")
+			return r
+		}(),
+		"a fetch": func() *http.Request {
+			r := browserNavigation(http.MethodGet, "/runtime-config.json")
+			r.Header.Set("Sec-Fetch-Mode", "cors")
+			return r
+		}(),
+		"only the mode": func() *http.Request {
+			r := browserNavigation(http.MethodGet, "/")
+			r.Header.Del("Sec-Fetch-Dest")
+			return r
+		}(),
+		"only the destination": func() *http.Request {
+			r := browserNavigation(http.MethodGet, "/")
+			r.Header.Del("Sec-Fetch-Mode")
+			return r
+		}(),
+		"a HEAD": browserNavigation(http.MethodHead, "/"),
+	} {
+		rr := httptest.NewRecorder()
+		if gate.serve(rr, r, row) {
+			t.Fatalf("%s: reached the candidate", name)
+		}
+		if rr.Code != http.StatusUnauthorized || rr.Header().Get("Location") != "" || rr.Header().Get("Content-Type") != "application/json" || len(rr.Result().Cookies()) != 1 {
+			t.Fatalf("%s: %d %v", name, rr.Code, rr.Header())
+		}
+		if r.Method == http.MethodHead {
+			if rr.Body.Len() != 0 {
+				t.Fatalf("%s: a body", name)
+			}
+			continue
+		}
+		var fields map[string]string
+		if err := json.Unmarshal(rr.Body.Bytes(), &fields); err != nil || len(fields) != 5 || fields["message"] == "" || fields["signIn"] != "https://identity.example.test/auth/webauthn/login/begin" || fields["hostname"] != sandboxHost || !validSandboxSecret(fields["siteId"]) || !validSandboxSecret(fields["challenge"]) {
+			t.Fatalf("%s: not today's five fields: %s", name, rr.Body)
+		}
+	}
+}
+
+func TestGateWithNoPageAddress(t *testing.T) {
+	row := sandboxRow()
+	for _, setting := range []string{"", "  ", "identity", "https://", "https://sign-in.example.test", "://identity.example.test"} {
+		gate := sandboxGateFor(setting)
+		rr := httptest.NewRecorder()
+		if gate.serve(rr, browserNavigation(http.MethodGet, "/"), row) {
+			t.Fatalf("%q: reached the candidate", setting)
+		}
+		var fields map[string]string
+		if rr.Code != http.StatusUnauthorized || rr.Header().Get("Location") != "" || json.Unmarshal(rr.Body.Bytes(), &fields) != nil || len(fields) != 5 {
+			t.Fatalf("%q: %d %q", setting, rr.Code, rr.Body)
+		}
+	}
+}
+
+func TestGateStillAdmitsAPass(t *testing.T) {
+	row := sandboxRow()
+	gate := sandboxGateFor("https://identity.example.test")
+	gate.admit = func(context.Context, sandboxTarget, string, string, string) (time.Time, error) {
+		return time.Now().Add(time.Minute), nil
+	}
+	browser := &http.Cookie{Name: browserCookie, Value: sandboxSecret()}
+	pass := &http.Cookie{Name: sessionCookie, Value: sandboxSecret()}
+	rr := httptest.NewRecorder()
+	if !gate.serve(rr, browserNavigation(http.MethodGet, "/", browser, pass), row) || rr.Code != http.StatusOK || rr.Header().Get("Location") != "" {
+		t.Fatalf("a navigation with a valid pass was not served: %d %v", rr.Code, rr.Header())
+	}
+}

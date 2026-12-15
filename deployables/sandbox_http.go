@@ -9,11 +9,13 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"time"
 
 	"github.com/MemQL/Engine/app"
+	"github.com/MemQL/Engine/component/identity"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/deployables/sites"
 	"github.com/MemQL/OS/internal/publicerror"
@@ -26,7 +28,10 @@ const (
 
 type sandboxGate struct {
 	signIn string
-	admit  func(ctx context.Context, target sandboxTarget, challenge, secret, replacement string) (time.Time, error)
+	// page is the sign-in page's address with no slash at its end, or empty
+	// when the setting does not name it.
+	page  string
+	admit func(ctx context.Context, target sandboxTarget, challenge, secret, replacement string) (time.Time, error)
 }
 
 func newSandboxGate(w *app.Wiring) (func(http.ResponseWriter, *http.Request, app.Row) bool, error) {
@@ -34,12 +39,25 @@ func newSandboxGate(w *app.Wiring) (func(http.ResponseWriter, *http.Request, app
 	if !ok {
 		return nil, errors.New("sandbox provider unavailable")
 	}
-	base := strings.TrimRight(strings.TrimSpace(os.Getenv("MEMQL_IDENTITY_BASE_URL")), "/")
+	gate := sandboxGateFor(os.Getenv("MEMQL_IDENTITY_BASE_URL"))
+	gate.admit = p.admit
+	return gate.serve, nil
+}
+
+// sandboxGateFor reads the sign-in node's address, MEMQL_IDENTITY_BASE_URL.
+func sandboxGateFor(setting string) sandboxGate {
+	base := strings.TrimRight(strings.TrimSpace(setting), "/")
 	if base == "" {
 		base = "https://identity." + siteDomain()
 	}
-	gate := sandboxGate{signIn: base + "/auth/webauthn/login/begin", admit: p.admit}
-	return gate.serve, nil
+	page := strings.TrimSuffix(identity.ShellHomeURL("", setting), "/")
+	return sandboxGate{signIn: base + "/auth/webauthn/login/begin", page: page}
+}
+
+// navigation is a browser opening an address as a page, not a script, an
+// image or a call from a page.
+func navigation(r *http.Request) bool {
+	return r.Method == http.MethodGet && r.Header.Get("Sec-Fetch-Mode") == "navigate" && r.Header.Get("Sec-Fetch-Dest") == "document"
 }
 
 func sandboxCookie(r *http.Request, name string) string {
@@ -91,6 +109,15 @@ func (g sandboxGate) serve(w http.ResponseWriter, r *http.Request, row app.Row) 
 	if nonce == "" {
 		nonce = sandboxSecret()
 		setSandboxCookie(w, browserCookie, nonce, time.Time{})
+	}
+	if g.page != "" && navigation(r) {
+		// A person's browser goes to sign in. The fragment never reaches a
+		// server, so its values stay out of every log.
+		challenge := t.browserChallenge(nonce)
+		w.Header().Set("Location", g.page+"/sandbox#site="+url.QueryEscape(sandboxAlias(host, challenge))+
+			"&host="+url.QueryEscape(host)+"&challenge="+url.QueryEscape(challenge))
+		w.WriteHeader(http.StatusFound)
+		return false
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusUnauthorized)

@@ -1,6 +1,7 @@
 package sites
 
 import (
+	"bytes"
 	"context"
 	"net/http"
 	"net/http/httptest"
@@ -189,4 +190,134 @@ func TestSandboxRequiresAccessToEveryCandidateResponse(t *testing.T) {
 	h.AuthorizeSandbox = nil
 	request("GET", sandbox, "/", 404, "")
 	request("GET", public, "/", 200, "live")
+}
+
+// enterHandler serves one draft site whose gate admits no one and records
+// every request it sees.
+func enterHandler(t *testing.T) (Handler, *int) {
+	t.Helper()
+	site := app.Row{ID: SiteConcept + ":demo", Fields: map[string]any{
+		"hostname": "demo.example.test", "status": "draft", "kind": "spa", "candidateRef": "blob://sites/demo/v1",
+	}}
+	gated := 0
+	return Handler{
+		Lookup: func(_ context.Context, host string) (app.Row, bool, error) {
+			return site, host == "demo.example.test", nil
+		},
+		AuthorizeSandbox: func(w http.ResponseWriter, r *http.Request, _ app.Row) bool {
+			gated++
+			if r.Method == http.MethodPost {
+				w.WriteHeader(http.StatusNoContent)
+				return false
+			}
+			w.WriteHeader(http.StatusUnauthorized)
+			return false
+		},
+	}, &gated
+}
+
+func TestEnterPageNeedsNoPass(t *testing.T) {
+	h, gated := enterHandler(t)
+	for target, media := range map[string]string{
+		"/_memql/sandbox/enter":    "text/html; charset=utf-8",
+		"/_memql/sandbox/enter.js": "text/javascript; charset=utf-8",
+	} {
+		rr := httptest.NewRecorder()
+		h.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "https://test--demo.example.test"+target, nil))
+		if rr.Code != http.StatusOK || rr.Header().Get("Content-Type") != media {
+			t.Fatalf("%s: %d %q", target, rr.Code, rr.Header().Get("Content-Type"))
+		}
+		if rr.Header().Get("Cache-Control") != "no-store" || len(rr.Result().Cookies()) != 0 {
+			t.Fatalf("%s: cacheable or sets a cookie: %v", target, rr.Header())
+		}
+		for name, value := range map[string]string{
+			"Referrer-Policy": "no-referrer", "Cross-Origin-Resource-Policy": "same-origin", "X-Robots-Tag": "noindex, nofollow",
+			"X-Frame-Options": "DENY", "X-Content-Type-Options": "nosniff",
+		} {
+			if rr.Header().Get(name) != value {
+				t.Fatalf("%s: %s = %q, want %q", target, name, rr.Header().Get(name), value)
+			}
+		}
+		policy := rr.Header().Get("Content-Security-Policy")
+		if !strings.Contains(policy, "script-src 'self';") || strings.Contains(policy, "unsafe-inline") || !strings.Contains(policy, "worker-src 'none'") || !strings.Contains(policy, "connect-src 'self'") {
+			t.Fatalf("%s: policy %q", target, policy)
+		}
+		body := rr.Body.Bytes()
+		if target == "/_memql/sandbox/enter" {
+			for _, want := range []string{"<title>Opening the sandbox</title>", `<p id="state">Opening the sandbox.</p>`, `<script src="/_memql/sandbox/enter.js"></script>`} {
+				if !strings.Contains(string(body), want) {
+					t.Fatalf("the page lacks %q", want)
+				}
+			}
+			if inlineScriptHashes(body) != "" || strings.Contains(string(body), "<script>") || strings.Contains(string(body), "style=") || strings.Contains(string(body), "<style") {
+				t.Fatal("the page holds an inline script or style")
+			}
+		} else if !bytes.Equal(body, enterScript) {
+			t.Fatal("the script is not enter.js")
+		}
+	}
+	if *gated != 0 {
+		t.Fatalf("the page went through the gate %d times", *gated)
+	}
+}
+
+func TestEnterPageOnlyOnASandbox(t *testing.T) {
+	h, gated := enterHandler(t)
+	h.Lookup = func(_ context.Context, host string) (app.Row, bool, error) {
+		return app.Row{ID: SiteConcept + ":demo", Fields: map[string]any{
+			"hostname": "demo.example.test", "status": "live", "kind": "spa", "bundleRef": "blob://sites/demo/v1", "candidateRef": "blob://sites/demo/v1",
+		}}, host == "demo.example.test", nil
+	}
+	for _, target := range []string{
+		"https://demo.example.test/_memql/sandbox/enter", "https://demo.example.test/_memql/sandbox/enter.js",
+		"https://test--demo.example.test/_memql/sandbox/enter?ticket=x", "https://test--demo.example.test/_memql/sandbox/enter.js?v=1",
+		"https://test--demo.example.test/_memql/sandbox/enter?", "https://test--demo.example.test/_memql/sandbox/enter.js?",
+		"https://test--demo.example.test/_memql/sandbox/other", "https://test--demo.example.test/_memql/sandbox/enter/",
+		"https://test--demo.example.test/_memql/sandbox/enter.html", "https://test--demo.example.test/_memql/sandbox/%65nter",
+		"https://test--demo.example.test/_memql/sandbox//enter", "https://test--unknown.example.test/_memql/sandbox/enter",
+	} {
+		for _, method := range []string{http.MethodGet, http.MethodHead} {
+			rr := httptest.NewRecorder()
+			h.ServeHTTP(rr, httptest.NewRequest(method, target, nil))
+			if rr.Code != http.StatusNotFound || strings.Contains(rr.Body.String(), "sandbox") {
+				t.Fatalf("%s %s = %d %q", method, target, rr.Code, rr.Body)
+			}
+		}
+	}
+	if *gated != 0 {
+		t.Fatalf("%d requests reached the gate", *gated)
+	}
+}
+
+func TestEnterScriptPostsFromItsOwnAddress(t *testing.T) {
+	script := string(enterScript)
+	for _, want := range []string{
+		`referrerPolicy: "same-origin"`, `credentials: "same-origin"`, `"Content-Type": "application/json"`,
+		`location.replace("/")`, `history.replaceState(null, "", location.pathname)`, `/^[0-9a-f]{64}$/.test(ticket)`,
+		`fetch("/_memql/sandbox/enter", {`, `method: "POST"`, `answer.status === 204`,
+	} {
+		if !strings.Contains(script, want) {
+			t.Errorf("enter.js lacks %s", want)
+		}
+	}
+}
+
+func TestThePostToEnterIsUnchanged(t *testing.T) {
+	h, gated := enterHandler(t)
+	for _, tc := range []struct {
+		target string
+		status int
+		gated  int
+	}{
+		{"https://test--demo.example.test/_memql/sandbox/enter", http.StatusNoContent, 1},
+		{"https://test--demo.example.test/_memql/sandbox/enter?x=1", http.StatusNoContent, 2},
+		{"https://test--demo.example.test/_memql/sandbox/enter.js", http.StatusNotFound, 2},
+		{"https://demo.example.test/_memql/sandbox/enter", http.StatusMethodNotAllowed, 2},
+	} {
+		rr := httptest.NewRecorder()
+		h.ServeHTTP(rr, httptest.NewRequest(http.MethodPost, tc.target, strings.NewReader(`{"ticket":""}`)))
+		if rr.Code != tc.status || *gated != tc.gated {
+			t.Fatalf("POST %s = %d after %d gate calls, want %d after %d", tc.target, rr.Code, *gated, tc.status, tc.gated)
+		}
+	}
 }
