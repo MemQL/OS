@@ -3,7 +3,8 @@
    labels in spaced monospaced capitals. Precise and technical.
 
    The grid joins two surfaces, so every ink holds on it at every point.
-   A panel's lines are drawn behind its contents, so they take no click.
+   A panel's lines are drawn under its contents, which stand a layer above
+   them, so the lines take no click.
    A skin's selectors weigh as much as plain.css's rules they restyle, and
    come after them, so they win. Where plain.css changes a rule below 720
    pixels, so does this skin. */
@@ -30,7 +31,7 @@
   :scope[data-surface="panel"] .mi-column::after {
     content: "";
     position: absolute;
-    z-index: -1;
+    z-index: 0;
     inset: -10px 0;
     border-inline: var(--mi-line) solid var(--mi-c-accentEdge);
   }
@@ -39,6 +40,11 @@
     inset: 0 -10px;
     border-inline: none;
     border-block: var(--mi-line) solid var(--mi-c-accentEdge);
+  }
+
+  :scope[data-surface="panel"] .mi-column > * {
+    position: relative;
+    z-index: 1;
   }
 
   :scope[data-frame="full"] .mi-column { background-color: var(--mi-c-background); }
@@ -89,14 +95,14 @@
   }
 
   /* A field: a thin outline on the page's own colour. */
-  .mi-field input {
+  .mi-field :is(input, select) {
     background-color: var(--mi-c-background);
     transition-property: border-color, box-shadow;
   }
 
-  .mi-field input:hover { border-color: var(--mi-c-accentEdge); }
+  .mi-field :is(input, select):hover { border-color: var(--mi-c-accentEdge); }
 
-  .mi-field input:focus {
+  .mi-field :is(input, select):focus {
     border-color: var(--mi-c-focus);
     box-shadow: 0 0 0 1px var(--mi-c-focus);
   }
@@ -113,7 +119,15 @@
     transition-property: background-color, border-color, color, box-shadow;
   }
 
-  .mi-action[data-weight="primary"]:hover { box-shadow: 0 0 0 3px var(--mi-c-background), 0 0 0 4px var(--mi-c-accentEdge); }
+  /* The primary: a heavy double outline over a fine hatch, as a drawing
+     marks what matters; solid wash under the pointer. */
+  .mi-action[data-weight="primary"] {
+    background: repeating-linear-gradient(-45deg, var(--mi-c-wash) 0 1px, var(--mi-c-background) 1px 6px);
+    color: var(--mi-c-accentText);
+    border: 3px double var(--mi-c-accentEdge);
+  }
+
+  .mi-action[data-weight="primary"]:hover { background: var(--mi-c-wash); }
 
   .mi-action[data-weight="secondary"] {
     background-color: var(--mi-c-background);
