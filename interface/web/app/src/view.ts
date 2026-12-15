@@ -169,7 +169,8 @@ export interface LookValues {
   motion: { fast: number; base: number; curve: string };
 }
 
-const PALETTE = [
+/** The names of a palette's colours, in the order Go writes them. */
+export const PALETTE = [
   "background", "surface", "text", "textQuiet", "line", "lineStrong", "accent", "accentEdge",
   "onAccent", "focus", "problem", "success", "sunken", "wash", "accentText", "shade",
   "brand", "onBrand",

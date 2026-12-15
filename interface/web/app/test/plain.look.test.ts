@@ -2,6 +2,7 @@
 import { test, ok, same } from "./harness";
 import { DENSITIES, LOOKS, drawAt, everyView, lookOf, own, primaries, role, stateAt, starterName, stepsOf, unstage, viewOf } from "./fixtures";
 import type { Palette, View } from "../src/view";
+import { brandArea } from "../src/draw/plain/tokens";
 
 /** A colour as "#RRGGBB", from a computed "rgb(r, g, b)". */
 function hex(computed: string): string {
@@ -194,11 +195,11 @@ function styleRules(): { rule: CSSStyleRule; inDark: boolean }[] {
   return rules;
 }
 
-/** The view of the starter, with its light palette's brand area made light: a pale accent with a dark ink. */
-function withLightArea(view: View): View {
+/** The view with one palette's brand area made light: a pale brand with a dark ink. */
+function withLightArea(view: View, mode: "light" | "dark" = "light"): View {
   const v: View = JSON.parse(JSON.stringify(view));
-  v.colours.light.brand = "#C6F432";
-  v.colours.light.onBrand = "#171717";
+  v.colours[mode].brand = "#C6F432";
+  v.colours[mode].onBrand = "#171717";
   return v;
 }
 
@@ -234,6 +235,68 @@ test("the page says on the host whether the brand's area is dark or light in eac
     same([host.hasAttribute("data-area-l"), host.hasAttribute("data-area-d")], [false, false], "taken off when the drawing goes");
     const pale = drawAt(withLightArea(view), stateAt("start"), 1280, { mode: "light" }).host;
     same([pale.dataset.areaL, pale.dataset.areaD], ["light", "dark"], "a pale accent with a dark ink");
+    const paleInDark = drawAt(withLightArea(view, "dark"), stateAt("start"), 1280, { mode: "light" }).host;
+    same([paleInDark.dataset.areaL, paleInDark.dataset.areaD], ["dark", "light"], "a pale brand in the dark palette");
+  } finally {
+    unstage();
+  }
+});
+
+test("a brand colour that is not #RRGGBB counts as a light area", () => {
+  const p: Palette = { ...viewOf("sign-in", 0, "quiet", "neutral").colours.light };
+  same(brandArea(p), "dark", "the neutral kit's dark accent with white ink");
+  for (const bad of ["nope", "", "#12", "#GGGGGG", "rgb(0, 0, 0)"]) {
+    same(brandArea({ ...p, brand: bad }), "light", `brand ${JSON.stringify(bad)}`);
+    same(brandArea({ ...p, onBrand: bad }), "light", `onBrand ${JSON.stringify(bad)}`);
+  }
+});
+
+/** The WCAG relative luminance of a colour "#RRGGBB". */
+function luminanceOf(colour: string): number {
+  const linear = (i: number) => {
+    const c = parseInt(colour.slice(i, i + 2), 16) / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * linear(1) + 0.7152 * linear(3) + 0.0722 * linear(5);
+}
+
+/** The WCAG contrast of two colours "#RRGGBB". */
+function contrastOf(a: string, b: string): number {
+  const [x, y] = [luminanceOf(a), luminanceOf(b)];
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+}
+
+test("a focus ring on the brand's large area is drawn in onBrand", async () => {
+  try {
+    // The colours of the built-in kits, as the instance works them out for the welcome.
+    const res = await fetch("/_interface/welcome");
+    same(res.status, 200, "the welcome's status");
+    const doc = (await res.json()) as { colours: Record<string, Record<string, View["colours"]>> };
+    for (const kit of ["evergreen", "chartreuse"]) {
+      for (const starter of ["split-brand", "full-backdrop"]) {
+        const view = viewOf("sign-in", starterNamed(starter), "quiet", "marked");
+        view.colours = doc.colours.quiet![kit]!;
+        const region = view.arrangement.frame === "split" ? "aside" : "backdrop";
+        for (const mode of ["light", "dark"] as const) {
+          const p: Palette = view.colours[mode];
+          const { host } = drawAt(view, stateAt("start"), 1280, { mode });
+          // A fixture: nothing focusable is drawn on the area today.
+          const button = document.createElement("button");
+          button.type = "button";
+          button.textContent = "On the area";
+          host.querySelector(`[data-region="${region}"]`)!.append(button);
+          button.focus();
+          const where = `${kit}, ${starter}, ${mode}`;
+          // Focus from a script counts as from the keyboard when no pointer was used.
+          ok(button.matches(":focus-visible"), `${where}: the focus is not visible`);
+          const s = getComputedStyle(button);
+          same(s.outlineStyle, "solid", `${where}: outline style`);
+          same(hex(s.outlineColor), p.onBrand, `${where}: the ring's colour`);
+          const c = contrastOf(hex(s.outlineColor), p.brand);
+          ok(c >= 3, `${where}: the ring on ${p.brand} is ${c.toFixed(2)}, under 3`);
+        }
+      }
+    }
   } finally {
     unstage();
   }
@@ -249,18 +312,23 @@ test("on the brand's large area the mark that reads on the area shows", () => {
     for (const starter of ["split-brand", "full-backdrop"]) {
       const view = viewOf("sign-in", starterNamed(starter), "quiet", "duo");
       view.arrangement.options.brand = "mark-and-name";
-      // A dark area in light (the neutral kit's accent with white ink), and in dark.
+      // Each case is one where the area's mark is not the mode's, so it
+      // shows only by the rule for the area it names.
+      // Light mode, a dark area (the neutral kit's accent with white ink): the dark mark.
       same(shown(drawAt(view, stateAt("start"), 1280, { mode: "light" }).host), ["dark"], `${starter}, a dark area in light`);
-      same(shown(drawAt(view, stateAt("start"), 1280, { mode: "dark" }).host), ["dark"], `${starter}, dark`);
-      same(shown(drawAt(view, stateAt("start"), 1280, { mode: "auto" }).host), ["dark"], `${starter}, auto with the system ${system}`);
-      // A light area in light: a pale accent with a dark ink.
-      const pale = withLightArea(view);
+      // Dark mode, a light area (a pale brand with a dark ink in the dark palette): the light mark.
+      const paleInDark = withLightArea(view, "dark");
+      same(shown(drawAt(paleInDark, stateAt("start"), 1280, { mode: "dark" }).host), ["light"], `${starter}, a light area in dark`);
+      // Auto: an area dark in light and light in dark shows the mark opposite to the system's setting.
+      const inverse = withLightArea(view, "dark");
+      same(shown(drawAt(inverse, stateAt("start"), 1280, { mode: "auto" }).host), [system === "dark" ? "light" : "dark"], `${starter}, auto with the system ${system}, an area against the mode`);
+      // The light-mode rule for a light area, distinguished from the area's
+      // dark rule: dark in light, light in light.
+      const pale = withLightArea(view, "light");
       same(shown(drawAt(pale, stateAt("start"), 1280, { mode: "light" }).host), ["light"], `${starter}, a light area in light`);
-      same(shown(drawAt(pale, stateAt("start"), 1280, { mode: "dark" }).host), ["dark"], `${starter}, a light area in light, drawn dark`);
-      same(shown(drawAt(pale, stateAt("start"), 1280, { mode: "auto" }).host), [system], `${starter}, a light area in light, auto with the system ${system}`);
       // At 320, where the area is a band above main, the same.
-      same(shown(drawAt(pale, stateAt("start"), 320, { mode: "light" }).host), ["light"], `${starter} at 320, a light area in light`);
       same(shown(drawAt(view, stateAt("start"), 320, { mode: "light" }).host), ["dark"], `${starter} at 320, a dark area in light`);
+      same(shown(drawAt(paleInDark, stateAt("start"), 320, { mode: "dark" }).host), ["light"], `${starter} at 320, a light area in dark`);
       // One mark shows everywhere.
       const one = viewOf("sign-in", starterNamed(starter), "quiet", "marked");
       for (const mode of ["light", "dark", "auto"] as const) {

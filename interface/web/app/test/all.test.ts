@@ -30,6 +30,7 @@ import "./welcome.sim.test";
 import "./welcome.doc.test";
 import "./plain.select.test";
 import "./look.test";
+import "./palette.test";
 
 const results = await runAll();
 await fetch("/result", {

@@ -117,6 +117,15 @@ func TestDeriveKeepsEveryFloor(t *testing.T) {
 				if dark && darkness(p.Sunken) > darkness(p.Background) {
 					t.Errorf("%s: sunken %s is lighter than the background %s", where, p.Sunken, p.Background)
 				}
+				// The brand's area stays dark in dark: onBrand is the text and
+				// holds 4.5 on it, so its luminance is at most 1.05/4.5 - 0.05,
+				// under 0.20. (checkFloors holds onBrand on brand in both modes.)
+				if lum := darkness(p.Brand)*0.05 - 0.05; dark && lum > 0.20 {
+					t.Errorf("%s: brand %s has a luminance of %.3f in dark, above 0.20", where, p.Brand, lum)
+				}
+				if dark && p.OnBrand != p.Text {
+					t.Errorf("%s: onBrand %s in dark, want the text %s", where, p.OnBrand, p.Text)
+				}
 				switch {
 				case m.AccentText == "":
 				case p.AccentText == m.AccentText:
