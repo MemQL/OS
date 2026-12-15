@@ -102,9 +102,11 @@ func asInstance(ctx context.Context, part string) (context.Context, error) {
 	return memql.ContextAsInstance(ctx, "system:campaigns:"+part)
 }
 
-// secretRow is one of the instance's secret rows: its bare id and the
-// fingerprint of the value it seals. The sealed value is not kept.
-type secretRow struct{ ID, Fingerprint string }
+// secretRow is one of the instance's secret rows: its bare id, the value it
+// seals, as sealed, and that value's fingerprint. Nothing here opens the
+// sealed value: a rotation of the link key copies it, as it is, to another
+// name.
+type secretRow struct{ ID, EncryptedValue, Fingerprint string }
 
 // secretRows are the instance's secret rows named name, read as the instance
 // for part (the rows are the cluster owner's), each once. The secrets are a
@@ -138,7 +140,7 @@ func (s *Store) secretRows(ctx context.Context, part, name string) ([]secretRow,
 			continue
 		}
 		seen[id] = true
-		rows = append(rows, secretRow{ID: id, Fingerprint: str(payload, "fingerprint")})
+		rows = append(rows, secretRow{ID: id, EncryptedValue: str(payload, "encryptedValue"), Fingerprint: str(payload, "fingerprint")})
 	}
 	return rows, nil
 }
@@ -636,4 +638,16 @@ func (s *Store) AudienceByID(ctx context.Context, id string) (Audience, bool, er
 		ID: bare(str(r, "id")), AccountID: bare(str(r, "accountId")), Name: str(r, "name"), Description: str(r, "description"),
 		Status: str(r, "status"), Confirmation: str(r, "confirmation"),
 	}, true, nil
+}
+
+// writeLinkKey writes the row of a link key's secret, name, sealed as row
+// holds it, over row.ID: an id the instance holds is the row it replaces. It
+// runs on the caller's context, so the row is the owner's to write
+// (@rowAuthz(clusterOwner)) and names the owner who added it.
+func (s *Store) writeLinkKey(ctx context.Context, row secretRow, name, addedBy string) error {
+	_, err := s.execute(ctx, "mutation setGlobalSecret", map[string]any{
+		"id": row.ID, "name": name, "encryptedValue": row.EncryptedValue, "fingerprint": row.Fingerprint,
+		"kind": "signing_key", "addedBy": addedBy,
+	})
+	return err
 }

@@ -347,11 +347,12 @@ func EmailRetry(ctx context.Context, c Call, journeyID, enrollmentID string) (ma
 const emailPage = 50
 
 // EmailStatus reads, and only reads, where an organization's email stands:
-// whether it can send, its audiences with how many people each holds and how
-// many can be mailed, and its journeys with their runs in each status. Under
-// more it says which list came back a full page, and so may be cut short; an
-// audience, or a journey's runs, says atLeast when a count of it is a lower
-// bound, past the engine's window.
+// whether it can send, with the instance's connection and link key, its
+// audiences with how many people each holds and how many can be mailed, and
+// its journeys with their runs in each status. Under more it says which list
+// came back a full page, and so may be cut short; an audience, or a journey's
+// runs, says atLeast when a count of it is a lower bound, past the engine's
+// window.
 func EmailStatus(ctx context.Context, c Call, account string) (map[string]any, error) {
 	account = bareIn(accountType, account)
 	if account == "" {
@@ -366,9 +367,17 @@ func EmailStatus(ctx context.Context, c Call, account string) (map[string]any, e
 	if !ok {
 		return nil, errors.New("the instance answered no connection in its readiness")
 	}
+	linkKey, _ := ready["linkKey"].(map[string]any)
+	made, madeOK := linkKey["made"].(bool)
+	readable, readableOK := linkKey["readable"].(bool)
+	if !madeOK || !readableOK {
+		return nil, errors.New("the instance answered no link key in its readiness")
+	}
 	readiness := map[string]any{"accountId": bareOf(col(ready, "accountId")), "ready": ready["ready"] == true, "reason": col(ready, "reason"),
 		"senderRefusal": col(ready, "senderRefusal"),
-		"connection":    map[string]any{"connected": connected, "fingerprint": col(connection, "fingerprint")}}
+		"connection":    map[string]any{"connected": connected, "fingerprint": col(connection, "fingerprint")},
+		"linkKey": map[string]any{"made": made, "fingerprint": col(linkKey, "fingerprint"), "previous": col(linkKey, "previous"),
+			"readable": readable}}
 	// count answers a count and whether it is a lower bound.
 	count := func(op string, args map[string]any) (int, bool, error) {
 		row, err := single(ctx, c, op, args)
@@ -436,4 +445,29 @@ func number(row map[string]any, key string) (int, error) {
 		return int(v), err
 	}
 	return 0, fmt.Errorf("the instance answered no %s", key)
+}
+
+// EmailLinkKey has the instance make its link key, or rotate it, inside the
+// instance: no key is sent, and none comes back. It prints the status and the
+// fingerprints of the new key, of the key kept and of the key dropped,
+// leaving out the empty ones. A refusal is the instance's sentence, or names
+// its reason when the instance gave none.
+func EmailLinkKey(ctx context.Context, c Call, rotate bool) (map[string]any, error) {
+	row, err := single(ctx, c, "builtin campaignLinkKey", map[string]any{"rotate": rotate})
+	if err != nil {
+		return nil, err
+	}
+	if reason := col(row, "reason"); reason != "ok" {
+		if message := col(row, "message"); message != "" {
+			return nil, errors.New(message)
+		}
+		return nil, fmt.Errorf("the instance refused the link key: %s", reason)
+	}
+	out := map[string]any{}
+	for _, key := range []string{"status", "fingerprint", "previous", "dropped"} {
+		if value := col(row, key); value != "" {
+			out[key] = value
+		}
+	}
+	return out, nil
 }

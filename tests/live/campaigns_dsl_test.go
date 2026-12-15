@@ -77,38 +77,52 @@ func TestCampaignsRowContract(t *testing.T) {
 	for line := range strings.SplitSeq(string(raw), "\n") {
 		seeds = append(seeds, strings.Join(strings.Fields(line), " "))
 	}
+	const linkKeyRow = `seed capability cap-owner-execute-app-campaigns-link-key { roleSlug: "owner" verb: "execute" resourceType: "app:campaigns/link-key" predefined: true }`
 	for _, want := range []string{
 		`seed capability cap-owner-read-app-campaigns { roleSlug: "owner" verb: "read" resourceType: "app:campaigns" predefined: true }`,
 		`seed capability cap-developer-read-app-campaigns { roleSlug: "developer" verb: "read" resourceType: "app:campaigns" predefined: true }`,
 		`seed capability cap-owner-execute-app-campaigns-manage { roleSlug: "owner" verb: "execute" resourceType: "app:campaigns/manage" predefined: true }`,
+		linkKeyRow,
 	} {
 		if !slices.Contains(seeds, want) {
 			t.Errorf("campaigns/seeds.memql lacks %s", want)
 		}
 	}
+	// The link key is the instance's, made by its owner alone: no other role
+	// holds the part.
+	for _, line := range seeds {
+		if strings.Contains(line, `"app:campaigns/link-key"`) && line != linkKeyRow {
+			t.Errorf("another role holds the link key's part: %s", line)
+		}
+	}
 }
 
-// The owner's builtins run for who holds the campaigns manage part, and
-// readiness for who may read the app; each takes the arguments its handler
-// reads, and says what it does.
+// The owner's builtins run for who holds the campaigns manage part, the link
+// key's for who holds its own part, and readiness for who may read the app;
+// each takes the arguments its handler reads, and says what it does.
 func TestCampaignsBuiltinContracts(t *testing.T) {
-	const manage = `@requiresCapability("execute", "app:campaigns/manage")`
-	for _, tc := range []struct{ name, capability, body string }{
-		{"campaignSaveTemplate", "saveTemplate",
+	const (
+		manage  = `@requiresCapability("execute", "app:campaigns/manage")`
+		linkKey = `@requiresCapability("execute", "app:campaigns/link-key")`
+	)
+	for _, tc := range []struct{ name, capability, requires, body string }{
+		{"campaignSaveTemplate", "saveTemplate", manage,
 			"templateId string! accountId string! name string! content object! expectedRevision string action string purpose string"},
-		{"campaignSaveSender", "saveSender",
+		{"campaignSaveSender", "saveSender", manage,
 			`senderIdentityId string! accountId string! address string! fromName string! replyTo string status enum("active", "disabled") notes string`},
-		{"campaignSaveAudience", "saveAudience",
+		{"campaignSaveAudience", "saveAudience", manage,
 			`audienceId string! accountId string! name string! description string confirmation enum("none", "required") status enum("active", "archived")`},
-		{"campaignSaveJourney", "saveJourney",
+		{"campaignSaveJourney", "saveJourney", manage,
 			"journeyId string! accountId string! name string! description string trigger object! steps []object! expectedRevision string"},
-		{"campaignSetJourneyState", "setJourneyState",
+		{"campaignSetJourneyState", "setJourneyState", manage,
 			`journeyId string! action enum("activate", "pause", "archive")! expectedRevision string!`},
-		{"campaignRetryEnrollments", "retryEnrollments",
+		{"campaignRetryEnrollments", "retryEnrollments", manage,
 			"journeyId string! enrollmentIds []string"},
+		{"campaignLinkKey", "linkKey", linkKey,
+			"rotate bool"},
 	} {
 		annotations, body := appDecl(t, "campaigns", "builtins", "builtin "+tc.name)
-		want := []string{"@sdk", `@executor("integration.campaigns.` + tc.capability + `")`, manage}
+		want := []string{"@sdk", `@executor("integration.campaigns.` + tc.capability + `")`, tc.requires}
 		if !slices.Equal(annotations, want) {
 			t.Errorf("%s is annotated %v, want %v", tc.name, annotations, want)
 		}

@@ -5,6 +5,8 @@ package campaigns
 // may send in the organization may ask. From the source's sending_readiness.go,
 // trimmed to an organization and an optional sender: the campaign it also took,
 // the unsubscribe link it required and the capture it reported are not here.
+// The instance's link key, which the links of an email are signed with, is
+// asked of here as the connection is.
 
 import (
 	"context"
@@ -47,10 +49,50 @@ func (w *Worker) connection(ctx context.Context) (connected bool, fingerprint, r
 	return true, key[0].Fingerprint, "", nil
 }
 
+// linkKeyState reports the instance's link key as readiness answers it: made
+// when EMAIL_LINK_KEY has its one row, read as the instance, beside at most
+// one row of the key before it; the fingerprints of the two; and readable,
+// whether this node reads the key. A key that is not ready gives its reason:
+// either name held twice, as campaignLinkKey refuses it, and then nothing is
+// made; then no key row; then a key this node cannot read. No sealed value
+// goes in the answer, and no key.
+func (w *Worker) linkKeyState(ctx context.Context) (state map[string]any, reason string, err error) {
+	ctx = memql.ContextWithFreshRead(ctx)
+	current, err := w.store.secretRows(ctx, "link-key", linkKeySecret)
+	if err != nil {
+		return nil, "", err
+	}
+	previous, err := w.store.secretRows(ctx, "link-key", previousLinkKeySecret)
+	if err != nil {
+		return nil, "", err
+	}
+	keys, err := w.linkKeys(ctx)
+	if err != nil {
+		return nil, "", err
+	}
+	readable := keys.Current != ""
+	state = map[string]any{"made": false, "fingerprint": "", "previous": "", "readable": readable}
+	switch {
+	case len(current) > 1 || len(previous) > 1:
+		return state, ambiguousLinkKey, nil
+	case len(current) == 0:
+		return state, linkKeyNotMade, nil
+	}
+	state["made"], state["fingerprint"] = true, current[0].Fingerprint
+	if len(previous) == 1 {
+		state["previous"] = previous[0].Fingerprint
+	}
+	if !readable {
+		return state, linkKeyUnreadable, nil
+	}
+	return state, "", nil
+}
+
 // handleSendingReadiness is campaignSendingReadiness. It needs the caller's
 // right to send in the organization. The reason is the first thing that keeps
-// the organization from sending: no connection, then, when a sender is named,
-// what a send would refuse of it; ready is true when nothing does.
+// the organization from sending: no connection, then the link key, then, when
+// a sender is named, what a send would refuse of it; ready is true when
+// nothing does.
 // senderRefusal is the sentence an automation holding its sends shows of the
 // sender, "" when there is none, whatever the reason: a page flags the sender
 // with it without reading the reason.
@@ -66,6 +108,13 @@ func (w *Worker) handleSendingReadiness(ctx context.Context, args map[string]any
 	connected, fingerprint, reason, err := w.connection(ctx)
 	if err != nil {
 		return nil, err
+	}
+	linkKey, keyReason, err := w.linkKeyState(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if reason == "" {
+		reason = keyReason
 	}
 	senderRefusal := ""
 	if senderID := bare(argString(args, "senderIdentityId")); senderID != "" {
@@ -85,5 +134,6 @@ func (w *Worker) handleSendingReadiness(ctx context.Context, args map[string]any
 	return resultNode("campaignSendingReadiness", map[string]any{
 		"accountId": accountID, "ready": reason == "", "reason": reason, "senderRefusal": senderRefusal,
 		"connection": map[string]any{"connected": connected, "fingerprint": fingerprint},
+		"linkKey":    linkKey,
 	})
 }

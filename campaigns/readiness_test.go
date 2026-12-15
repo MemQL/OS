@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -15,8 +16,8 @@ import (
 
 // readiness_test.go -- campaignSendingReadiness: whether an organization can
 // send now, asked of the caller's right to send there and answered without
-// sending: the instance's email connection first, then the sender when one is
-// named.
+// sending: the instance's email connection first, then its link key, then the
+// sender when one is named.
 
 // connectSentence is the reason of an instance with no email connection,
 // spelled out here so that a change of wording is a change of a test.
@@ -52,18 +53,36 @@ func connectedRows() map[string][]map[string]any {
 
 // readinessWorker is a worker whose engine answers senderIdentityById for the
 // senders given, and each of the connection's two secret reads with the rows
-// connection holds for its name. Its caller may send in self and client-b.
+// connection holds for its name. The instance has made its link key, of
+// fingerprint ...lnk1, with none before it, and the node reads it. Its caller
+// may send in self and client-b.
 func readinessWorker(t *testing.T, connection map[string][]map[string]any, senders ...map[string]any) (*Worker, *fakeEngine) {
 	t.Helper()
 	w, engine := identityWorker(t, senders...)
 	for _, name := range []string{email.EndpointSecret, email.AccessKeySecret} {
 		engine.answers[secretRead(name)] = fakeAnswer{rows: connection[name]}
 	}
+	engine.answers[secretRead(linkKeySecret)] = fakeAnswer{rows: []map[string]any{secretRowOf("link-1", linkKeySecret, "...lnk1")}}
+	w.secret = readableLinkKey
 	w.capable = func(_ context.Context, account, verb, resource string) bool {
 		return (account == "self" || account == "client-b") && verb == auth.VerbUpdate && resource == auth.ResourceData
 	}
 	return w, engine
 }
+
+// readinessLinkKey is the link key a readiness worker's node reads.
+const readinessLinkKey = "readiness-link-key-of-the-test-lnk1"
+
+// readableLinkKey is a node that reads the link key and finds none before it;
+// unreadableLinkKey, a node that reads neither.
+func readableLinkKey(_ context.Context, name string) (string, error) {
+	if name == linkKeySecret {
+		return readinessLinkKey, nil
+	}
+	return "", memql.ErrVariableNotFound
+}
+
+func unreadableLinkKey(context.Context, string) (string, error) { return "", memql.ErrVariableNotFound }
 
 // readinessOf runs campaignSendingReadiness as the owner, and answers its
 // answer and the answer as it is sent.
@@ -241,13 +260,17 @@ func TestSendingReadinessNeedsTheConnection(t *testing.T) {
 				t.Errorf("the answer carries a sealed value: %s", sent)
 			}
 			reads := callsWithPrefix(engine, "concept==v1:platform:globalSecret")
-			if len(reads) != 2 {
-				t.Fatalf("the secrets were read %d times, want once for each of the two", len(reads))
+			if len(reads) != 4 {
+				t.Fatalf("the secrets were read %d times, want once for each of the connection's two and the link key's two", len(reads))
 			}
 			for _, read := range reads {
+				part := "connection"
+				if read.statement == secretRead(linkKeySecret) || read.statement == secretRead(previousLinkKeySecret) {
+					part = "link-key"
+				}
 				ac, _ := auth.AccessFromContext(read.ctx)
-				if ac == nil || !ac.Synthetic || ac.UserId != "system:campaigns:connection" {
-					t.Errorf("%s ran as %+v, want the instance's system:campaigns:connection", read.statement, ac)
+				if ac == nil || !ac.Synthetic || ac.UserId != "system:campaigns:"+part {
+					t.Errorf("%s ran as %+v, want the instance's system:campaigns:%s", read.statement, ac, part)
 				}
 			}
 		})
@@ -271,5 +294,103 @@ func TestSendingReadinessAnswersAFailedSenderReadAsAnError(t *testing.T) {
 		if strings.Contains(string(node.Payload), "storage unavailable") {
 			t.Errorf("the answer carries the engine's words: %s", node.Payload)
 		}
+	}
+}
+
+// TestSendingReadinessNeedsTheLinkKey: an organization's links need the
+// instance's link key: one row of EMAIL_LINK_KEY, read as the instance, beside
+// at most one row of the key before it, and a key this node reads. The answer
+// names whether the key is made, the fingerprints of the key and of the one
+// before it, and whether this node reads it. With no key row the reason says
+// to make it; with either name held twice, that the instance cannot tell which
+// key links use, and nothing is made; with a key this node cannot read, that
+// every node needs the same master key. The connection's reason comes first,
+// and the sender's after. The answer never carries a sealed value or a key.
+func TestSendingReadinessNeedsTheLinkKey(t *testing.T) {
+	const (
+		makeLinkKeySentence   = "Make this instance's link key with os-deploy email-link-key."
+		unreadableKeySentence = "This node cannot read the link key. Every node needs the same MEMQL_MASTER_KEY."
+		turnedOff             = "The sender news@example.test is turned off. Turn it on to send this email."
+	)
+	current := secretRowOf("link-1", linkKeySecret, "...lnk1")
+	previous := secretRowOf("link-0", previousLinkKeySecret, "...lnk0")
+	readsBoth := func(_ context.Context, name string) (string, error) {
+		return map[string]string{linkKeySecret: readinessLinkKey, previousLinkKeySecret: "readiness-link-key-before-it-lnk0"}[name], nil
+	}
+	notMade := map[string]any{"made": false, "fingerprint": "", "previous": "", "readable": false}
+	for _, tc := range []struct {
+		name              string
+		current, previous []map[string]any
+		secret            func(context.Context, string) (string, error)
+		linkKey           map[string]any
+		reason            string
+	}{
+		{"no key row", nil, nil, unreadableLinkKey, notMade, makeLinkKeySentence},
+		{"a previous key alone", nil, []map[string]any{previous}, unreadableLinkKey, notMade, makeLinkKeySentence},
+		{"a key and none before it", []map[string]any{current}, nil, readableLinkKey,
+			map[string]any{"made": true, "fingerprint": "...lnk1", "previous": "", "readable": true}, ""},
+		{"a key and the one before it", []map[string]any{current}, []map[string]any{previous}, readsBoth,
+			map[string]any{"made": true, "fingerprint": "...lnk1", "previous": "...lnk0", "readable": true}, ""},
+		{"a key this node cannot read", []map[string]any{current}, []map[string]any{previous}, unreadableLinkKey,
+			map[string]any{"made": true, "fingerprint": "...lnk1", "previous": "...lnk0", "readable": false}, unreadableKeySentence},
+		{"two key rows", []map[string]any{current, secretRowOf("link-2", linkKeySecret, "...lnk2")}, []map[string]any{previous}, readsBoth,
+			map[string]any{"made": false, "fingerprint": "", "previous": "", "readable": true}, ambiguousKeySentence},
+		{"two previous rows", []map[string]any{current}, []map[string]any{previous, secretRowOf("link-00", previousLinkKeySecret, "...ln00")}, readsBoth,
+			map[string]any{"made": false, "fingerprint": "", "previous": "", "readable": true}, ambiguousKeySentence},
+		{"two previous rows and no key row", nil, []map[string]any{previous, secretRowOf("link-00", previousLinkKeySecret, "...ln00")}, unreadableLinkKey,
+			notMade, ambiguousKeySentence},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w, engine := readinessWorker(t, connectedRows())
+			engine.answers[secretRead(linkKeySecret)] = fakeAnswer{rows: tc.current}
+			engine.answers[secretRead(previousLinkKeySecret)] = fakeAnswer{rows: tc.previous}
+			w.secret = tc.secret
+			answer, sent := readinessOf(t, w, map[string]any{"accountId": "self"})
+			if !reflect.DeepEqual(answer["linkKey"], tc.linkKey) {
+				t.Errorf("linkKey = %v, want %v", answer["linkKey"], tc.linkKey)
+			}
+			if answer["ready"] != (tc.reason == "") || answer["reason"] != tc.reason {
+				t.Errorf("answered %v, want ready %v with the reason %q", answer, tc.reason == "", tc.reason)
+			}
+			if strings.Contains(sent, "sealed-") || strings.Contains(sent, "readiness-link-key") {
+				t.Errorf("the answer carries a sealed value or a key: %s", sent)
+			}
+			for _, name := range []string{linkKeySecret, previousLinkKeySecret} {
+				reads := callsWithPrefix(engine, secretRead(name))
+				if len(reads) != 1 {
+					t.Fatalf("%s was read %d times, want once", name, len(reads))
+				}
+				ac, _ := auth.AccessFromContext(reads[0].ctx)
+				if ac == nil || !ac.Synthetic || ac.UserId != "system:campaigns:link-key" || !memql.FreshReadFromContext(reads[0].ctx) {
+					t.Errorf("%s was read as %+v, fresh %v, want the instance's system:campaigns:link-key, fresh",
+						name, ac, memql.FreshReadFromContext(reads[0].ctx))
+				}
+			}
+		})
+	}
+
+	// The connection's reason comes before the link key's, and the link key's
+	// before the sender's, whose refusal is still said.
+	w, engine := readinessWorker(t, nil, senderRow("off", "self", "news@example.test", "Example News", "disabled"))
+	engine.answers[secretRead(linkKeySecret)] = fakeAnswer{}
+	w.secret = unreadableLinkKey
+	answer, _ := readinessOf(t, w, map[string]any{"accountId": "self", "senderIdentityId": "off"})
+	if answer["reason"] != connectSentence || answer["senderRefusal"] != turnedOff || !reflect.DeepEqual(answer["linkKey"], notMade) {
+		t.Errorf("with no connection, no link key and a sender turned off, answered %v", answer)
+	}
+	w, engine = readinessWorker(t, connectedRows(), senderRow("off", "self", "news@example.test", "Example News", "disabled"))
+	engine.answers[secretRead(linkKeySecret)] = fakeAnswer{}
+	w.secret = unreadableLinkKey
+	answer, _ = readinessOf(t, w, map[string]any{"accountId": "self", "senderIdentityId": "off"})
+	if answer["ready"] != false || answer["reason"] != makeLinkKeySentence || answer["senderRefusal"] != turnedOff {
+		t.Errorf("with no link key and a sender turned off, answered %v", answer)
+	}
+
+	// A read of the key that fails is the node's failure, not a reason.
+	w, _ = readinessWorker(t, connectedRows())
+	w.secret = func(context.Context, string) (string, error) { return "", errors.New("storage unavailable at db-7") }
+	if nodes, err := w.handleSendingReadiness(ownerCall(), map[string]any{"accountId": "self"}, 0); err == nil ||
+		errors.Is(err, memql.ErrInvalidArgument) || errors.Is(err, memql.ErrCapabilityNotHeld) {
+		t.Errorf("a failed read of the key answered %v (%v), want the node's error", nodes, err)
 	}
 }

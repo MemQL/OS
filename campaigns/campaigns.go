@@ -101,6 +101,9 @@ type Worker struct {
 	hold   func(ctx context.Context, keys ...string) (gateHold, error)
 	logger *slog.Logger
 	now    func() time.Time
+	// secret reads an instance secret's value as the instance: the wiring's
+	// Secrets.Resolve, for the link key's names. Nil until the node is wired.
+	secret func(ctx context.Context, name string) (string, error)
 }
 
 func init() {
@@ -155,6 +158,7 @@ func (w *Worker) Capabilities() []memql.IntegrationCapability {
 		{Name: "setJourneyState", Description: "Turn an organization's email automation on, pause it or archive it", Handler: w.handleSetJourneyState},
 		{Name: "retryEnrollments", Description: "Start an organization's failed email automation runs again", Handler: w.handleRetryEnrollments},
 		{Name: "sendingReadiness", Description: "Say whether an organization can send email now", Handler: w.handleSendingReadiness},
+		{Name: "linkKey", Description: "Make the instance's link key, or rotate it", Handler: w.handleLinkKey},
 	}
 }
 

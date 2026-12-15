@@ -134,6 +134,7 @@ func newEmailInstance(t *testing.T) *emailInstance {
 	return &emailInstance{t: t, rows: map[string]map[string]any{}, counts: map[string]int{}, atLeast: map[string]bool{}, readiness: map[string]any{
 		"accountId": "self", "ready": false, "reason": "Connect this instance to ACS with os-deploy email-connection.", "senderRefusal": "",
 		"connection": map[string]any{"connected": false, "fingerprint": ""},
+		"linkKey":    map[string]any{"made": true, "fingerprint": "...lnk1", "previous": "...lnk0", "readable": true},
 	}}
 }
 
@@ -904,7 +905,8 @@ func TestEmailStatusOnlyReads(t *testing.T) {
 	want := map[string]any{
 		"accountId": "self",
 		"readiness": map[string]any{"accountId": "self", "ready": false, "reason": "Connect this instance to ACS with os-deploy email-connection.",
-			"senderRefusal": "", "connection": map[string]any{"connected": false, "fingerprint": ""}},
+			"senderRefusal": "", "connection": map[string]any{"connected": false, "fingerprint": ""},
+			"linkKey": map[string]any{"made": true, "fingerprint": "...lnk1", "previous": "...lnk0", "readable": true}},
 		"more":      map[string]any{"audiences": false, "journeys": false},
 		"audiences": []any{map[string]any{"id": membersID, "name": "Members", "status": "active", "confirmation": "required", "recipients": 3, "subscribers": 1}},
 		"journeys": []any{map[string]any{"id": joinID, "name": "Join", "status": "draft", "lastError": held,
@@ -1165,5 +1167,90 @@ func TestEmailStatusNeedsTheConnectionInItsReadiness(t *testing.T) {
 		if out, err := EmailStatus(t.Context(), instance.call, "self"); err == nil {
 			t.Errorf("%s: answered %v", name, out)
 		}
+	}
+}
+
+// TestEmailStatusNeedsTheLinkKeyInItsReadiness: a readiness answer without its
+// link key, or whose link key does not say whether it is made and whether the
+// node reads it, is an error, not a key that is not made.
+func TestEmailStatusNeedsTheLinkKeyInItsReadiness(t *testing.T) {
+	for name, linkKey := range map[string]any{
+		"no link key":                      nil,
+		"a link key that is not an object": "made",
+		"a link key that says nothing":     map[string]any{"fingerprint": "...lnk1", "previous": ""},
+		"a link key not made or not":       map[string]any{"made": "yes", "fingerprint": "...lnk1", "previous": "", "readable": true},
+		"a link key not read or not":       map[string]any{"made": true, "fingerprint": "...lnk1", "previous": "", "readable": "yes"},
+	} {
+		instance := newEmailInstance(t)
+		delete(instance.readiness, "linkKey")
+		if linkKey != nil {
+			instance.readiness["linkKey"] = linkKey
+		}
+		if out, err := EmailStatus(t.Context(), instance.call, "self"); err == nil {
+			t.Errorf("%s: answered %v", name, out)
+		}
+	}
+}
+
+// TestEmailLinkKeyNeverCarriesAKey: email-link-key sends the instance its one
+// switch and nothing else: no key goes in, and none comes out. A key made or
+// rotated prints the status and the fingerprints the instance answered,
+// leaving out the empty ones; a refusal is its own sentence, and a reason
+// with no sentence names the reason.
+func TestEmailLinkKeyNeverCarriesAKey(t *testing.T) {
+	const key = "a-key-the-instance-should-never-answer-1234"
+	var calls []recorded
+	answering := func(row map[string]any) Call {
+		return func(_ context.Context, op string, args map[string]any) ([]map[string]any, error) {
+			calls = append(calls, recorded{op, maps.Clone(args)})
+			answer := map[string]any{"id": "campaignLinkKey", "concept": "integration:campaigns:campaignLinkKey", "createdAt": "2026-12-15T09:00:00Z", "private": key}
+			maps.Copy(answer, row)
+			return []map[string]any{emailJSON(answer).(map[string]any)}, nil
+		}
+	}
+	for _, tc := range []struct {
+		rotate    bool
+		row, want map[string]any
+	}{
+		{false, map[string]any{"reason": "ok", "status": "made", "fingerprint": "...lnk1", "previous": "", "dropped": ""},
+			map[string]any{"status": "made", "fingerprint": "...lnk1"}},
+		{true, map[string]any{"reason": "ok", "status": "rotated", "fingerprint": "...lnk2", "previous": "...lnk1", "dropped": ""},
+			map[string]any{"status": "rotated", "fingerprint": "...lnk2", "previous": "...lnk1"}},
+		{true, map[string]any{"reason": "ok", "status": "rotated", "fingerprint": "...lnk3", "previous": "...lnk2", "dropped": "...lnk1"},
+			map[string]any{"status": "rotated", "fingerprint": "...lnk3", "previous": "...lnk2", "dropped": "...lnk1"}},
+	} {
+		out, err := EmailLinkKey(t.Context(), answering(tc.row), tc.rotate)
+		if err != nil || !maps.Equal(out, tc.want) {
+			t.Errorf("rotate %v printed %v (%v), want %v", tc.rotate, out, err, tc.want)
+		}
+		if printed, _ := json.Marshal(out); strings.Contains(string(printed), key) {
+			t.Error("the command printed what the instance answered beside the fingerprints")
+		}
+	}
+	want := []recorded{
+		{"builtin campaignLinkKey", map[string]any{"rotate": false}},
+		{"builtin campaignLinkKey", map[string]any{"rotate": true}},
+		{"builtin campaignLinkKey", map[string]any{"rotate": true}},
+	}
+	if !reflect.DeepEqual(calls, want) {
+		t.Errorf("the command made the calls %v, want %v", calls, want)
+	}
+
+	const exists = "This instance already has a link key (...lnk1). Use --rotate to replace it; the current key is kept as the previous one."
+	for _, tc := range []struct {
+		row  map[string]any
+		want string
+	}{
+		{map[string]any{"reason": "link_key_exists", "message": exists}, exists},
+		{map[string]any{"reason": "a_reason_it_does_not_know"}, "the instance refused the link key: a_reason_it_does_not_know"},
+	} {
+		out, err := EmailLinkKey(t.Context(), answering(tc.row), false)
+		if err == nil || err.Error() != tc.want || out != nil {
+			t.Errorf("the reason %v printed %v (%v), want the error %q", tc.row["reason"], out, err, tc.want)
+		}
+	}
+	refused := func(context.Context, string, map[string]any) ([]map[string]any, error) { return nil, emailRefused }
+	if out, err := EmailLinkKey(t.Context(), refused, false); !errors.Is(err, emailRefused) || out != nil {
+		t.Errorf("a call the instance refused printed %v (%v), want its error", out, err)
 	}
 }

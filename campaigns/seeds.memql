@@ -4,3 +4,5 @@ seed capability cap-owner-read-app-campaigns { roleSlug: "owner" verb: "read" re
 seed capability cap-developer-read-app-campaigns { roleSlug: "developer" verb: "read" resourceType: "app:campaigns" predefined: true }
 @description("Owner can save senders, audiences, templates and journeys in an authorized account.")
 seed capability cap-owner-execute-app-campaigns-manage { roleSlug: "owner" verb: "execute" resourceType: "app:campaigns/manage" predefined: true }
+@description("Owner can make and rotate the instance's link key.")
+seed capability cap-owner-execute-app-campaigns-link-key { roleSlug: "owner" verb: "execute" resourceType: "app:campaigns/link-key" predefined: true }

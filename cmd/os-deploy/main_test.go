@@ -432,3 +432,51 @@ func TestEmailApplyNamesAFolderItCannotRead(t *testing.T) {
 		}
 	}
 }
+
+// TestTheLinkKeyIsNeverTyped: email-link-key takes its switch, --rotate,
+// alone. A key is never typed, as an option, a value or an argument, and the
+// command reads none from the environment; the instance is sent the switch as
+// it was parsed.
+func TestTheLinkKeyIsNeverTyped(t *testing.T) {
+	for _, tc := range []struct {
+		args   []string
+		rotate bool
+	}{
+		{[]string{"email-link-key"}, false},
+		{[]string{"email-link-key", "--rotate"}, true},
+	} {
+		c, err := parseCommand(tc.args)
+		if err != nil || (c.values["rotate"] != "") != tc.rotate {
+			t.Fatalf("%v: %v %v", tc.args, c, err)
+		}
+		var sent []map[string]any
+		_, err = c.perform(t.Context(), func(_ context.Context, op string, args map[string]any) ([]map[string]any, error) {
+			if op != "builtin campaignLinkKey" {
+				t.Errorf("%v called %s", tc.args, op)
+			}
+			sent = append(sent, args)
+			return []map[string]any{{"reason": "ok", "status": "made", "fingerprint": "...lnk1"}}, nil
+		}, "")
+		if err != nil || !reflect.DeepEqual(sent, []map[string]any{{"rotate": tc.rotate}}) {
+			t.Errorf("%v sent %v (%v), want rotate %v alone", tc.args, sent, err, tc.rotate)
+		}
+	}
+	for _, args := range [][]string{
+		{"email-link-key", "--rotate=x"},
+		{"email-link-key", "--rotate", "--rotate"},
+		{"email-link-key", "--key", "sentinel"},
+		{"email-link-key", "--key=sentinel"},
+		{"email-link-key", "sentinel"},
+		{"email-link-key", "--rotate", "sentinel"},
+	} {
+		if _, err := parseCommand(args); err == nil || strings.Contains(err.Error(), "sentinel") {
+			t.Errorf("%v: %v, want a usage error that does not repeat it", args, err)
+		}
+	}
+	if variable, ok := secretVariables["email-link-key"]; ok {
+		t.Errorf("email-link-key reads %s from the environment", variable)
+	}
+	if !strings.Contains(usage, "\n  email-link-key [--rotate]\n") {
+		t.Error("the usage has no line for email-link-key")
+	}
+}

@@ -16,17 +16,20 @@ package live
 // with os-deploy, as TestDeployCommandLive runs it: twice, the second run
 // changing nothing; the journey they hold is turned on only once its short
 // wait is allowed, and is not changed by a file while it is on; and the status
-// reads what the files made.
+// reads what the files made. Last, the owner alone makes the instance's link
+// key with os-deploy and rotates it, and the status names both keys.
 
 import (
 	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -38,6 +41,7 @@ import (
 	"github.com/MemQL/Engine/component/database/dbtest"
 	"github.com/MemQL/Engine/component/language/parser"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/Engine/component/secret"
 	"github.com/MemQL/Engine/sdk/go/client"
 	"github.com/MemQL/OS/campaigns"
 	"github.com/uptrace/bun/driver/pgdriver"
@@ -711,6 +715,140 @@ func TestCampaignsLive(t *testing.T) {
 	}
 	if retried, said, err := osDeploy("email-retry", "--journey", journeyID); err != nil || fmt.Sprint(retried) != "map[retried:0]" {
 		t.Errorf("email-retry printed %v %v %s, want {\"retried\": 0}", retried, err, said)
+	}
+
+	// 14. The link key is made inside the instance, by its owner alone. A
+	// developer's email-link-key fails and makes no key. The owner's prints
+	// made and the key's fingerprint: the EMAIL_LINK_KEY row, read as the
+	// instance, opens here, under the nodes' master key, to a key of 43
+	// characters and 32 bytes whose fingerprint is the one printed. A second
+	// run fails with the sentence that says to rotate, and leaves the row as
+	// it was. No run prints a key.
+	developer := enrol(t, ctx, identity, owner, "developer")
+	var printed strings.Builder
+	linkKeyRun := func(person *livePerson, args ...string) (map[string]any, string, error) {
+		t.Helper()
+		cmd := exec.CommandContext(ctx, binary, args...)
+		cmd.Env = []string{"MEMQL_ENDPOINT=" + api, "MEMQL_ACCESS_TOKEN=" + person.token}
+		var stdout, stderr bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		err := cmd.Run()
+		printed.WriteString(stdout.String() + stderr.String())
+		for _, token := range []string{owner.token, developer.token} {
+			if strings.Contains(stdout.String(), token) || strings.Contains(stderr.String(), token) {
+				t.Fatalf("os-deploy %s printed a token", args[0])
+			}
+		}
+		if err != nil {
+			return nil, strings.TrimSpace(stderr.String()), err
+		}
+		var out map[string]any
+		if err := json.Unmarshal(stdout.Bytes(), &out); err != nil {
+			t.Fatalf("os-deploy %s printed %q: %v", args[0], stdout.String(), err)
+		}
+		return out, "", nil
+	}
+	keyReader, err := memql.ContextAsInstance(ctx, "system:campaigns:link-key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// linkKeyRows are the payloads of the instance's secret rows named name,
+	// read fresh on the API node.
+	linkKeyRows := func(name string) []map[string]any {
+		t.Helper()
+		res, err := bff.Engine().Execute(memql.ContextWithFreshRead(keyReader), "concept==v1:platform:globalSecret&&payload.name=="+parser.QuoteString(name))
+		if err != nil {
+			t.Fatalf("read the instance secrets named %s: %v", name, err)
+		}
+		var rows []map[string]any
+		for _, row := range memql.MaterializeRows(res) {
+			payload, ok := row["payload"].(map[string]any)
+			if !ok {
+				payload = row
+			}
+			if strings.HasPrefix(fmt.Sprint(row["id"]), "v1:platform:globalSecret:") && row["deleted"] != true && payload["name"] == name {
+				rows = append(rows, payload)
+			}
+		}
+		return rows
+	}
+	// openKey is the key a row seals, which must be a key as the instance
+	// makes one.
+	openKey := func(row map[string]any) string {
+		t.Helper()
+		key, err := secret.Decrypt(fmt.Sprint(row["encryptedValue"]))
+		if err != nil {
+			t.Fatalf("the link key does not open under the nodes' master key: %v", err)
+		}
+		if raw, err := base64.RawURLEncoding.DecodeString(key); len(key) != 43 || err != nil || len(raw) != 32 {
+			t.Fatalf("the link key is %d characters of %d bytes (%v), want 43 characters and 32 bytes", len(key), len(raw), err)
+		}
+		return key
+	}
+	// publicCallError's sentences, with a reference or without.
+	if out, said, err := linkKeyRun(developer, "email-link-key"); err == nil || !strings.HasPrefix(said, "the instance ") ||
+		!strings.Contains(said, "could not complete the operation") {
+		t.Errorf("a developer's email-link-key printed %v and %q, want the instance's refusal", out, said)
+	}
+	if rows := linkKeyRows("EMAIL_LINK_KEY"); len(rows) != 0 {
+		t.Fatalf("after a developer's email-link-key the instance holds %d link keys, want none", len(rows))
+	}
+	made, said, err := linkKeyRun(owner, "email-link-key")
+	if err != nil || made["status"] != "made" || len(made) != 2 {
+		t.Fatalf("the owner's email-link-key printed %v (%v %s), want made and a fingerprint alone", made, err, said)
+	}
+	rows := linkKeyRows("EMAIL_LINK_KEY")
+	if len(rows) != 1 {
+		t.Fatalf("the instance holds %d link keys, want one", len(rows))
+	}
+	firstKey, firstSealed := openKey(rows[0]), rows[0]["encryptedValue"]
+	if fingerprint := secret.Fingerprint(firstKey); made["fingerprint"] != fingerprint || rows[0]["fingerprint"] != fingerprint || rows[0]["kind"] != "signing_key" {
+		t.Errorf("email-link-key printed the fingerprint %v, and the row holds %v of the kind %v; want the key's own, %s, of the kind signing_key",
+			made["fingerprint"], rows[0]["fingerprint"], rows[0]["kind"], fingerprint)
+	}
+	exists := "This instance already has a link key (" + fmt.Sprint(made["fingerprint"]) + "). Use --rotate to replace it; the current key is kept as the previous one."
+	if out, said, err := linkKeyRun(owner, "email-link-key"); err == nil || said != exists {
+		t.Errorf("a second email-link-key printed %v and %q, want the failure %q", out, said, exists)
+	}
+	if rows := linkKeyRows("EMAIL_LINK_KEY"); len(rows) != 1 || rows[0]["encryptedValue"] != firstSealed {
+		t.Errorf("after a second email-link-key the instance holds %d link keys, want the first as it was", len(rows))
+	}
+
+	// 15. A rotation keeps the key as the previous one: email-link-key
+	// --rotate prints rotated, the new key's fingerprint and step 14's as the
+	// previous, and drops nothing. EMAIL_LINK_KEY_PREVIOUS holds step 14's
+	// sealed value as it was, and EMAIL_LINK_KEY opens to another key.
+	// email-status prints the link key made, with both fingerprints, and read
+	// by the API node, and still the connect sentence first.
+	rotated, said, err := linkKeyRun(owner, "email-link-key", "--rotate")
+	if _, dropped := rotated["dropped"]; err != nil || rotated["status"] != "rotated" || rotated["previous"] != made["fingerprint"] || dropped {
+		t.Fatalf("email-link-key --rotate printed %v (%v %s), want rotated, with step 14's key as the previous and nothing dropped", rotated, err, said)
+	}
+	previousRows := linkKeyRows("EMAIL_LINK_KEY_PREVIOUS")
+	if len(previousRows) != 1 || previousRows[0]["encryptedValue"] != firstSealed || previousRows[0]["fingerprint"] != made["fingerprint"] {
+		t.Fatalf("after the rotation the instance holds %d previous keys, want one, step 14's sealed value as it was", len(previousRows))
+	}
+	rows = linkKeyRows("EMAIL_LINK_KEY")
+	if len(rows) != 1 {
+		t.Fatalf("after the rotation the instance holds %d link keys, want one", len(rows))
+	}
+	secondKey := openKey(rows[0])
+	if secondKey == firstKey || rotated["fingerprint"] != secret.Fingerprint(secondKey) || rows[0]["fingerprint"] != rotated["fingerprint"] {
+		t.Errorf("the rotation printed the fingerprint %v, and the row holds %v; want another key's own", rotated["fingerprint"], rows[0]["fingerprint"])
+	}
+	status, said, err = osDeploy("email-status", "--account", "self")
+	if err != nil {
+		t.Fatalf("email-status: %v: %s", err, said)
+	}
+	readiness, _ = status["readiness"].(map[string]any)
+	wantKey := map[string]any{"made": true, "fingerprint": rotated["fingerprint"], "previous": made["fingerprint"], "readable": true}
+	if linkKey, _ := readiness["linkKey"].(map[string]any); !maps.Equal(linkKey, wantKey) || readiness["reason"] != connectSentence {
+		t.Errorf("email-status printed the readiness %v, want the link key %v and still %q", readiness, wantKey, connectSentence)
+	}
+	for _, key := range []string{firstKey, secondKey} {
+		if strings.Contains(printed.String(), key) || strings.Contains(fmt.Sprint(status), key) {
+			t.Error("os-deploy printed a link key")
+		}
 	}
 }
 

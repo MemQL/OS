@@ -53,6 +53,7 @@ const usage = `os-deploy COMMAND [OPTIONS]
   email-journey --id ID --state on|paused|archived [--short-waits]
   email-retry --journey ID [--enrollment ID]
   email-status --account ID
+  email-link-key [--rotate]
 
 Set MEMQL_ENDPOINT to the API gRPC endpoint and MEMQL_ACCESS_TOKEN to a signed-in
 operator's token. Use TLS outside loopback. MEMQL_CA_FILE can name a private CA.
@@ -97,6 +98,10 @@ Email-journey turns a journey on, pauses or archives it, by the id email-apply
 printed; a wait under one hour needs --short-waits. Email-retry starts the
 journey's failed runs again, or the one named. Email-status reads whether the
 organization can send, its audiences and its journeys, and changes nothing.
+Email-link-key makes the instance's link key inside the instance and prints
+only its fingerprint. --rotate keeps the current key as the previous one, so
+links already sent keep working, and drops the key before it. Only a signed-in
+instance owner may run it.
 `
 
 type specification struct{ required, optional string }
@@ -112,11 +117,12 @@ var commands = map[string]specification{
 	"email-connection": {"endpoint", ""}, "wholesale-settings": {"site store applications", "fields"},
 	"wholesale-applications": {"site store", "limit"}, "wholesale-application": {"id", "reveal"},
 	"email-apply": {"account dir", ""}, "email-journey": {"id state", ""}, "email-retry": {"journey", "enrollment"}, "email-status": {"account", ""},
+	"email-link-key": {"", ""},
 }
 
 // switches names, for each command that takes one, its switch: an option
 // named alone, with no value, at most once.
-var switches = map[string]string{"email-journey": "short-waits"}
+var switches = map[string]string{"email-journey": "short-waits", "email-link-key": "rotate"}
 
 // secretVariables names, for each command that carries a secret, the
 // environment variable it reads the secret from: a secret is never an
@@ -317,6 +323,8 @@ func (c command) perform(ctx context.Context, call deploycmd.Call, secret string
 		return deploycmd.EmailRetry(ctx, call, v["journey"], v["enrollment"])
 	case "email-status":
 		return deploycmd.EmailStatus(ctx, call, v["account"])
+	case "email-link-key":
+		return deploycmd.EmailLinkKey(ctx, call, v["rotate"] != "")
 	default:
 		return deploycmd.Status(ctx, call, v["package"], v["run"], v["deployable"])
 	}
