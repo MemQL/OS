@@ -5,6 +5,7 @@ package wholesale
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/MemQL/Engine/component/auth"
@@ -60,5 +61,94 @@ func TestTheGuardAdmitsOnlyThePermittedWrite(t *testing.T) {
 	}
 	if !errors.Is(errWrittenOnce, memql.ErrInvalidArgument) {
 		t.Errorf("a second write of an application is refused as %v, want an invalid argument", errWrittenOnce)
+	}
+}
+
+// holding answers the guard's question for a writer who holds parts in the
+// store's account and nowhere else, and records each question, as "account
+// resource".
+type holding struct {
+	parts []string
+	asked []string
+}
+
+func (h *holding) holds(account, resource string) bool {
+	h.asked = append(h.asked, account+" "+resource)
+	return account == theAccount && slices.Contains(h.parts, resource)
+}
+
+// A settings write that changes the fields its store declares asks its writer
+// for the reveal part in the row's account, since the declaration says which
+// fields are sealed; a writer with the manage part alone is refused. The lists
+// are compared by what they say, not by how they are spelled, so a write that
+// keeps them asks for nothing. Their order counts, and a list that is no
+// declaration is a change.
+func TestTheGuardAsksTheRevealPartOfAChangeOfTheDeclaredFields(t *testing.T) {
+	stored := asStored(t, sealingDeclaration()...)
+	respelled := []any{
+		map[string]any{"enum": []any{"A", "B"}, "name": "segment", "required": true, "sealed": false},
+		map[string]any{"name": "taxId", "maxLength": int64(20), "sealed": true, "numeric": false},
+	}
+	unsealed := []any{
+		map[string]any{"name": "segment", "required": true, "enum": []any{"A", "B"}},
+		map[string]any{"name": "taxId", "maxLength": int64(20)},
+	}
+	row := func(decl any) map[string]any {
+		r := map[string]any{"accountId": theAccount, "applicationsOpen": true}
+		if decl != nil {
+			r["applicationFields"] = decl
+		}
+		return r
+	}
+	manage := []string{"app:wholesale/manage"}
+	reveal := []string{"app:wholesale/manage", "app:wholesale/reveal"}
+	for _, c := range []struct {
+		name       string
+		prior, row map[string]any
+		parts      []string
+		changes    bool
+		refused    bool
+	}{
+		{"the stored fields carried over", row(stored), row(stored), manage, false, false},
+		{"the stored fields in another spelling", row(stored), row(respelled), manage, false, false},
+		{"no fields before or after", row(nil), row(nil), manage, false, false},
+		{"a new row that declares none", nil, row([]any{}), manage, false, false},
+		{"a new row that declares fields", nil, row(stored), manage, true, true},
+		{"a field unsealed", row(stored), row(unsealed), manage, true, true},
+		{"the fields cleared", row(stored), row([]any{}), manage, true, true},
+		{"the fields left out of the row", row(stored), row(nil), manage, true, true},
+		{"the fields reordered", row(stored), row([]any{stored[1], stored[0]}), manage, true, true},
+		{"a list that is no declaration", row(stored), row([]any{"taxId"}), manage, true, true},
+		{"a field unsealed by a holder of the reveal part", row(stored), row(unsealed), reveal, true, false},
+		{"a new row that declares fields, by a holder", nil, row(stored), reveal, true, false},
+	} {
+		h := &holding{parts: c.parts}
+		err := checkDeclaredFields(c.prior, c.row, h.holds)
+		if c.refused != (err != nil) || c.refused && !errors.Is(err, memql.ErrCapabilityNotHeld) {
+			t.Errorf("%s: %v, want refused %v", c.name, err, c.refused)
+		}
+		var want []string
+		if c.changes {
+			want = []string{theAccount + " app:wholesale/reveal"}
+		}
+		if !slices.Equal(h.asked, want) {
+			t.Errorf("%s: asked %v, want %v", c.name, h.asked, want)
+		}
+	}
+
+	// Through the guard: a permitted write that would leave the row without
+	// the fields it declares is refused to a developer signed in, whom a write
+	// built here answers as holding no part, and admitted for the instance's
+	// own run, a synthetic actor, which holds every part.
+	permitted := func(ctx context.Context) context.Context {
+		return context.WithValue(auth.ContextWithInternalOrigin(ctx), permitKey{}, permit{"setWholesaleSettingsRow", settingsConcept, theStore})
+	}
+	declaring := &memql.GuardedWrite{Concept: settingsConcept, ID: theStore, Mutation: "setWholesaleSettingsRow",
+		Prior: row(stored), Supplied: map[string]any{"accountId": theAccount}}
+	if err := guardWrite(permitted(signedIn(theDeveloper, auth.RoleDeveloper)), declaring); !errors.Is(err, memql.ErrCapabilityNotHeld) {
+		t.Errorf("a developer's write dropping the declared fields: %v, want the reveal part not held", err)
+	}
+	if err := guardWrite(permitted(auth.ContextWithSystemActor(context.Background(), "wholesale-test")), declaring); err != nil {
+		t.Errorf("the instance's own write dropping the declared fields: %v", err)
 	}
 }

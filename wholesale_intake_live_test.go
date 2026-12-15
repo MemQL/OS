@@ -11,7 +11,9 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -25,8 +27,10 @@ import (
 	"github.com/MemQL/Engine/component/filestore"
 	"github.com/MemQL/Engine/component/language/parser"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/Engine/sdk/go/client"
 	"github.com/MemQL/OS/deployables/sites"
 	_ "github.com/MemQL/OS/wholesale"
+	"github.com/MemQL/OS/wholesale/fields"
 )
 
 func TestWholesaleIntakeLive(t *testing.T) {
@@ -429,14 +433,48 @@ func TestWholesaleIntakeLive(t *testing.T) {
 	t.Logf("step 10: thirteen fields declared and kept by a set-up naming none; a post of sixteen is 303 to %s; the row holds 11 plain values (branches %v), fingerprints %v and 2 ciphertexts; the owner's read carries no ciphertext; the owner's reveal of taxId answers the posted value",
 		thanks, fieldsRow["details"].(map[string]any)["branches"], fieldsRow["sealedFingerprints"])
 
-	// 11. A sealed field is the owner's to reveal: the developer's reveal is
-	// refused. A post that adds an input the store does not declare lands on
-	// the thank-you page, and the input reaches no row.
+	// 11. A sealed field is the owner's: the developer's reveal is refused as
+	// a part not held, and so is the developer's set-up that names fields, the
+	// store's own with taxId no longer sealed, which leaves the declaration as
+	// the owner made it. The developer's set-up that names none is admitted
+	// and keeps it. A post that adds an input the store does not declare lands
+	// on the thank-you page, and the input reaches no row.
+	notHeld := func(what string, err error) {
+		t.Helper()
+		var refusal *client.QueryError
+		if !errors.As(err, &refusal) || refusal.Code != "PermissionDenied" || refusal.ProtocolCode != "capability_not_held" {
+			t.Fatalf("step 11: %s: %v, want PermissionDenied capability_not_held", what, err)
+		}
+	}
 	_, developerReveal := developer.queries.ExecuteNamed(ctx, "wholesaleRevealApplicationField", call(t, "builtin wholesaleRevealApplicationField",
 		map[string]any{"applicationId": fieldsID, "field": "taxId"}))
-	if developerReveal == nil {
-		t.Fatal("step 11: the developer revealed a sealed field")
+	notHeld("the developer's reveal", developerReveal)
+	owners, err := fields.Parse(declaration)
+	if err != nil {
+		t.Fatal(err)
 	}
+	declaredNow := func(after string) {
+		t.Helper()
+		decl, err := fields.Parse(held("v1:wholesale:wholesaleSettings")[liveStore]["applicationFields"])
+		if err != nil || !reflect.DeepEqual(fields.Values(decl), fields.Values(owners)) {
+			t.Fatalf("step 11: after %s the live store declares %v (%v), want the owner's %v", after, fields.Values(decl), err, fields.Values(owners))
+		}
+	}
+	unsealed := make([]map[string]any, len(declaration))
+	for i, field := range declaration {
+		unsealed[i] = maps.Clone(field)
+		if field["name"] == "taxId" {
+			delete(unsealed[i], "sealed")
+		}
+	}
+	_, developerDeclares := developer.queries.ExecuteNamed(ctx, "wholesaleSetSettings", call(t, "builtin wholesaleSetSettings",
+		map[string]any{"storeId": liveStore, "siteId": siteID, "applicationsOpen": true, "fields": unsealed}))
+	notHeld("the developer's set-up unsealing taxId", developerDeclares)
+	declaredNow("the developer's refused set-up")
+	if err := settings(developer, liveStore, true); err != nil {
+		t.Fatalf("step 11: the developer's set-up naming no fields: %v", err)
+	}
+	declaredNow("the developer's set-up naming none")
 	rogue := full("rogue@example.test")
 	rogue.Set("rogue", "x")
 	landsOn("11", post(host, rogue), thanks)
@@ -445,8 +483,9 @@ func TestWholesaleIntakeLive(t *testing.T) {
 		t.Fatalf("step 11: the row holds the details %v, want the %d declared and no rogue", details, len(plain))
 	}
 	stored = applications()
-	t.Logf("step 11: the developer's reveal is refused (%v); a post adding rogue=x is 303 to %s and its row's details hold no rogue",
-		developerReveal, thanks)
+	t.Logf("step 11: the developer's reveal (%v) and set-up unsealing taxId (%v) are refused PermissionDenied capability_not_held, "+
+		"and the store keeps the owner's declaration, as it does after the developer's set-up naming none; a post adding rogue=x is "+
+		"303 to %s and its row's details hold no rogue", developerReveal, developerDeclares, thanks)
 
 	// 12. Two stores, two declarations: the preview store declares only
 	// segment, of C and D. On the sandbox, a post of segment C and of a sealed

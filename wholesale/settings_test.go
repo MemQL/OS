@@ -5,8 +5,10 @@ package wholesale
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -324,8 +326,17 @@ func declarationOfWrite(t *testing.T, w ranWrite) []map[string]any {
 // A set-up that names no fields keeps the declaration the store's row holds,
 // so closing a store does not drop the fields it asks for. Fields named are
 // stored whole, in their stored form; an empty list clears them; a store with
-// no row and no fields named writes none.
+// no row and no fields named writes none. Naming fields that change the
+// declaration is for whoever holds the reveal part, which the operator here
+// holds.
 func TestTheSettingsKeepTheirFieldsUnlessGiven(t *testing.T) {
+	revealing := func(f *fakeEngine) *Provider {
+		p := providerOn(f)
+		p.capable = (&partsHeld{held: map[string][]string{
+			"v1:identity:user:operator-1": {"read data", "read app:wholesale", "execute app:wholesale/reveal"},
+		}}).capable
+		return p
+	}
 	stored := []map[string]any{
 		{"name": "segment", "required": true, "enum": []string{"A", "B"}},
 		{"name": "branches", "numeric": true, "minimum": 1, "maximum": 9999},
@@ -353,7 +364,7 @@ func TestTheSettingsKeepTheirFieldsUnlessGiven(t *testing.T) {
 		map[string]any{"name": "notes", "maxLength": int64(400)},
 		map[string]any{"name": "taxId", "maxLength": int64(20), "sealed": true, "required": false},
 	}
-	if _, err := providerOn(given).setSettings(asAnOperator(), args, 0); err != nil {
+	if _, err := revealing(given).setSettings(asAnOperator(), args, 0); err != nil {
 		t.Fatal(err)
 	}
 	want := []map[string]any{{"name": "notes", "maxLength": 400}, {"name": "taxId", "maxLength": 20, "sealed": true}}
@@ -364,7 +375,7 @@ func TestTheSettingsKeepTheirFieldsUnlessGiven(t *testing.T) {
 	cleared := withFields(t)
 	args = setUp(theStore, theSite, true)
 	args["fields"] = []any{}
-	if _, err := providerOn(cleared).setSettings(asAnOperator(), args, 0); err != nil {
+	if _, err := revealing(cleared).setSettings(asAnOperator(), args, 0); err != nil {
 		t.Fatal(err)
 	}
 	if got, ok := cleared.only(t, "setWholesaleSettingsRow").args["applicationFields"].([]any); !ok || len(got) != 0 {
@@ -408,5 +419,284 @@ func TestABrokenDeclarationIsRefusedBeforeAnyRead(t *testing.T) {
 	args["fields"] = []any{map[string]any{"name": "storeId"}}
 	if _, err := providerOn(f).setSettings(asAnOperator(), args, 0); err == nil || !strings.Contains(err.Error(), `"storeId"`) {
 		t.Fatalf("a stamped name: refused with %v, want the field named", err)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Who changes the declared fields
+// ---------------------------------------------------------------------------
+
+const theDeveloper = "v1:identity:user:developer-1"
+
+// signedIn is a person signed in with a role of the instance.
+func signedIn(user string, role auth.Role) context.Context {
+	return auth.ContextWithAccess(context.Background(), &auth.AccessContext{UserId: user, Role: role})
+}
+
+// partsHeld answers what the settings builtin asks the engine about its
+// caller: each person holds the parts listed for them, as "verb resource", in
+// the store's account and nowhere else. It records every question, as
+// "person account verb resource".
+type partsHeld struct {
+	held  map[string][]string
+	asked []string
+}
+
+func (h *partsHeld) capable(ctx context.Context, account, verb, resource string) bool {
+	who := actorOf(ctx)
+	h.asked = append(h.asked, who+" "+account+" "+verb+" "+resource)
+	return account == theAccount && slices.Contains(h.held[who], verb+" "+resource)
+}
+
+// staff is the store's account as the seeds make it: its developer reads the
+// app and sets a store up, and its owner may also reveal a sealed field.
+func staff() *partsHeld {
+	manage := []string{"read data", "read app:wholesale", "execute app:wholesale/manage"}
+	return &partsHeld{held: map[string][]string{
+		theDeveloper: manage,
+		theOwner:     append(slices.Clone(manage), "execute app:wholesale/reveal"),
+	}}
+}
+
+// askedToReveal is the question of the reveal part, asked of who in the
+// store's account.
+func askedToReveal(who string) string {
+	return who + " " + theAccount + " execute app:wholesale/reveal"
+}
+
+// sealingDeclaration is what a store declares in these tests, a choice and a
+// sealed field, in its stored form.
+func sealingDeclaration() []map[string]any {
+	return []map[string]any{
+		{"name": "segment", "required": true, "enum": []string{"A", "B"}},
+		{"name": "taxId", "maxLength": 20, "sealed": true},
+	}
+}
+
+// storeDeclaring is an engine on which the store's site serves it and its
+// settings row is open and holds decl, as a row read back holds it.
+func storeDeclaring(t *testing.T, decl []map[string]any) *fakeEngine {
+	t.Helper()
+	f := newEngine()
+	f.answer(t, "siteById", siteArgs(theSite), aSite())
+	row := openSettings()
+	if decl != nil {
+		row["applicationFields"] = asStored(t, decl...)
+	}
+	f.answer(t, "wholesaleSettingsById", settingsOf(theStore), row)
+	return f
+}
+
+// A store's declared fields say which of its fields are sealed, so changing
+// them is for whoever may reveal one. A developer, who sets a store up and
+// holds no reveal part, is refused a set-up that changes them, whether it
+// unseals a field, clears them or declares a store's first ones. The part is
+// asked for in the store's account, nothing is written and no line is left.
+func TestADeveloperIsRefusedAChangeOfTheDeclaredFields(t *testing.T) {
+	unsealed := []any{
+		map[string]any{"name": "segment", "required": true, "enum": []any{"A", "B"}},
+		map[string]any{"name": "taxId", "maxLength": int64(20)},
+	}
+	for _, c := range []struct {
+		name   string
+		engine func() *fakeEngine
+		fields []any
+	}{
+		{"a sealed field unsealed", func() *fakeEngine { return storeDeclaring(t, sealingDeclaration()) }, unsealed},
+		{"the declared fields cleared", func() *fakeEngine { return storeDeclaring(t, sealingDeclaration()) }, []any{}},
+		{"the first fields of a store set up", func() *fakeEngine { return storeDeclaring(t, nil) }, unsealed},
+		{"the first fields of a new store", func() *fakeEngine {
+			f := newEngine()
+			f.answer(t, "siteById", siteArgs(theSite), aSite())
+			return f
+		}, unsealed},
+	} {
+		f := c.engine()
+		p, log := logged(f)
+		h := staff()
+		p.capable = h.capable
+		args := setUp(theStore, theSite, true)
+		args["fields"] = c.fields
+		_, err := p.setSettings(signedIn(theDeveloper, auth.RoleDeveloper), args, 0)
+		if !errors.Is(err, memql.ErrCapabilityNotHeld) || !strings.Contains(err.Error(), "app:wholesale/reveal") {
+			t.Errorf("%s: refused with %v, want the reveal part not held", c.name, err)
+		}
+		f.noWrite(t, c.name)
+		if !slices.Contains(h.asked, askedToReveal(theDeveloper)) {
+			t.Errorf("%s: asked %v, want the reveal part asked for in the store's account", c.name, h.asked)
+		}
+		if log.Len() != 0 {
+			t.Errorf("%s: the refused set-up left %s", c.name, log.String())
+		}
+	}
+}
+
+// Opening and closing a store stay with whoever sets it up: a developer's
+// set-up that names no fields is written and keeps the ones the store
+// declares, sealed as they were, asking for no part. So is one that names the
+// stored fields again in another spelling, and a new store's first set-up
+// that declares none.
+func TestADeveloperOpensAndClosesAStoreAndKeepsItsFields(t *testing.T) {
+	developer := signedIn(theDeveloper, auth.RoleDeveloper)
+	respelled := []any{
+		map[string]any{"enum": []any{"A", "B"}, "required": true, "name": "segment", "numeric": false, "sealed": false},
+		map[string]any{"sealed": true, "name": "taxId", "maxLength": float64(20), "required": false},
+	}
+	for _, c := range []struct {
+		name   string
+		open   bool
+		fields []any // nil: none named
+	}{
+		{"opened", true, nil},
+		{"closed", false, nil},
+		{"the stored fields named again", true, respelled},
+	} {
+		f := storeDeclaring(t, sealingDeclaration())
+		p := providerOn(f)
+		h := staff()
+		p.capable = h.capable
+		args := setUp(theStore, theSite, c.open)
+		if c.fields != nil {
+			args["fields"] = c.fields
+		}
+		if _, err := p.setSettings(developer, args, 0); err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		w := f.only(t, "setWholesaleSettingsRow")
+		if w.args["applicationsOpen"] != c.open {
+			t.Fatalf("%s: wrote applicationsOpen %v", c.name, w.args["applicationsOpen"])
+		}
+		if got := declarationOfWrite(t, w); !reflect.DeepEqual(got, sealingDeclaration()) {
+			t.Fatalf("%s: wrote the fields %v, want the stored %v", c.name, got, sealingDeclaration())
+		}
+		if len(h.asked) != 0 {
+			t.Fatalf("%s: asked %v, want no part asked for", c.name, h.asked)
+		}
+	}
+
+	fresh := newEngine()
+	fresh.answer(t, "siteById", siteArgs(theSite), aSite())
+	p := providerOn(fresh)
+	h := staff()
+	p.capable = h.capable
+	args := setUp(theStore, theSite, true)
+	args["fields"] = []any{}
+	if _, err := p.setSettings(developer, args, 0); err != nil {
+		t.Fatalf("a new store declaring none: %v", err)
+	}
+	fresh.only(t, "setWholesaleSettingsRow")
+	if len(h.asked) != 0 {
+		t.Fatalf("a new store declaring none: asked %v, want no part asked for", h.asked)
+	}
+}
+
+// Whoever holds the reveal part in the store's account changes the declared
+// fields: the owner's set-up that unseals a field is written as named, after
+// the part is asked for in the store's account, with the reads it rests on. The instance acting with no
+// person behind it, a synthetic actor, holds every part and is not asked. A
+// person's work at internal origin, and a call there with no actor, are asked
+// like any other and refused without the part.
+func TestWhoMayRevealChangesTheDeclaredFields(t *testing.T) {
+	run := func(ctx context.Context) (*fakeEngine, *partsHeld, error) {
+		f := storeDeclaring(t, sealingDeclaration())
+		p := providerOn(f)
+		h := staff()
+		p.capable = h.capable
+		args := setUp(theStore, theSite, true)
+		args["fields"] = []any{map[string]any{"name": "taxId", "maxLength": int64(20)}}
+		_, err := p.setSettings(ctx, args, 0)
+		return f, h, err
+	}
+
+	f, h, err := run(signedIn(theOwner, auth.RoleOwner))
+	if err != nil {
+		t.Fatalf("the owner: %v", err)
+	}
+	if got, want := declarationOfWrite(t, f.only(t, "setWholesaleSettingsRow")), []map[string]any{{"name": "taxId", "maxLength": 20}}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("the owner wrote the fields %v, want %v", got, want)
+	}
+	// The question is the guard's: the data and the app read, and the part.
+	if want := []string{theOwner + " " + theAccount + " read data", theOwner + " " + theAccount + " read app:wholesale",
+		askedToReveal(theOwner)}; !slices.Equal(h.asked, want) {
+		t.Fatalf("the owner was asked %v, want %v", h.asked, want)
+	}
+
+	f, h, err = run(asInternalCode())
+	if err != nil {
+		t.Fatalf("internal code: %v", err)
+	}
+	f.only(t, "setWholesaleSettingsRow")
+	if len(h.asked) != 0 {
+		t.Fatalf("internal code was asked %v, want no part asked for", h.asked)
+	}
+
+	for name, ctx := range map[string]context.Context{
+		"a person's work at internal origin": auth.ContextWithInternalOrigin(auth.ContextWithUserActor(context.Background(), theDeveloper)),
+		"internal origin with no actor":      auth.ContextWithInternalOrigin(context.Background()),
+	} {
+		f, h, err := run(ctx)
+		if !errors.Is(err, memql.ErrCapabilityNotHeld) {
+			t.Errorf("%s: %v, want the reveal part not held", name, err)
+		}
+		f.noWrite(t, name)
+		if len(h.asked) == 0 {
+			t.Errorf("%s: asked for no part", name)
+		}
+	}
+}
+
+// Every set-up that is written leaves one line: the store, the site, who set
+// it up, whether the store is open, the names of the fields it seals and
+// whether its declared fields changed. The line is pinned whole, so it holds
+// nothing else: no declared value, no bound, no enum member.
+func TestEverySettingsWriteLeavesOneLine(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		ctx     context.Context
+		by      string
+		open    bool
+		fields  []any // nil: none named
+		sealed  []any
+		changed bool
+	}{
+		{"the owner seals one field and unseals another", signedIn(theOwner, auth.RoleOwner), theOwner, true, []any{
+			map[string]any{"name": "segment", "required": true, "enum": []any{"A", "B"}},
+			map[string]any{"name": "permit", "maxLength": int64(60), "sealed": true},
+			map[string]any{"name": "taxId", "maxLength": int64(20)},
+		}, []any{"permit"}, true},
+		{"the developer closes the store", signedIn(theDeveloper, auth.RoleDeveloper), theDeveloper, false, nil, []any{"taxId"}, false},
+		{"internal code opens it", asInternalCode(), "system:wholesale-test", true, nil, []any{"taxId"}, false},
+	} {
+		p, log := logged(storeDeclaring(t, sealingDeclaration()))
+		p.capable = staff().capable
+		args := setUp(theStore, theSite, c.open)
+		if c.fields != nil {
+			args["fields"] = c.fields
+		}
+		if _, err := p.setSettings(c.ctx, args, 0); err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		text := strings.TrimSpace(log.String())
+		if text == "" {
+			t.Fatalf("%s: left no line", c.name)
+		}
+		lines := strings.Split(text, "\n")
+		if len(lines) != 1 {
+			t.Fatalf("%s: %d lines, want one: %s", c.name, len(lines), text)
+		}
+		var line map[string]any
+		if err := json.Unmarshal([]byte(lines[0]), &line); err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		want := map[string]any{"level": "INFO", "msg": SettingsWrittenLine, "component": "wholesale", "storeId": theStore,
+			"siteId": theSite, "by": c.by, "applicationsOpen": c.open, "sealedFields": c.sealed, "fieldsChanged": c.changed}
+		if !reflect.DeepEqual(line, want) {
+			t.Errorf("%s: the line is %v, want %v", c.name, line, want)
+		}
+		for _, value := range []string{"maxLength", "enum", `"A"`, "20", "60"} {
+			if strings.Contains(lines[0], value) {
+				t.Errorf("%s: the line carries %s: %s", c.name, value, lines[0])
+			}
+		}
 	}
 }

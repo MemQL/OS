@@ -23,6 +23,11 @@ const (
 	// AnotherOwnerSentence refuses a set-up that would tie a store's settings
 	// to a site of another owner than theirs: a row keeps its owner.
 	AnotherOwnerSentence = "That site belongs to another owner than this store's wholesale program."
+	// SettingsWrittenLine is the line every settings write leaves once it is
+	// written: the store, the site, who wrote, whether the store takes
+	// applications, the names of the fields it seals and whether its declared
+	// fields changed. It never carries a value.
+	SettingsWrittenLine = "wholesale: a store's settings were written"
 )
 
 // errAnotherOrganization refuses a site of another account than the one the
@@ -34,7 +39,9 @@ var errAnotherOrganization = errors.New("wholesale: the site belongs to another 
 // The cluster's operators and trusted server code only, refused before
 // anything is read. The write runs at internal origin, which the row gate
 // does not owner-check, so without this check any caller who reaches the
-// builtin could open, close or move any store's program.
+// builtin could open, close or move any store's program. A set-up that
+// changes the fields the store declares, which say what is sealed, is also
+// for whoever holds the reveal part in the store's account alone.
 func (p *Provider) setSettings(ctx context.Context, args map[string]any, _ int) ([]memorynodes.MemoryNode, error) {
 	if err := mayConfigureStores(ctx); err != nil {
 		return nil, err
@@ -123,6 +130,16 @@ func (p *Provider) setSettings(ctx context.Context, args map[string]any, _ int) 
 	case existing != nil && existing["applicationFields"] != nil:
 		row["applicationFields"] = existing["applicationFields"]
 	}
+	// A change of the declared fields is asked for here, before the write, as
+	// the app's guard asks it of the write itself: the guard stays the
+	// authority. Opening or closing a store keeps its fields and asks for no
+	// part beyond the manage part the builtin requires.
+	changed := !sameFields(existing["applicationFields"], row["applicationFields"])
+	if changed && !p.mayReveal(ctx, account) {
+		return nil, fmt.Errorf("%w: wholesale: only whoever may reveal a store's sealed fields changes the fields it declares: "+
+			"that needs execute on %s in account %q. Opening or closing store %q without naming fields needs the manage part alone",
+			memql.ErrCapabilityNotHeld, revealPart, account, storeID)
+	}
 	fenced := memql.ContextWithRowVersionFence(ctx, settingsConcept, storeID, version)
 	if err := p.write(fenced, "setWholesaleSettingsRow", settingsConcept, storeID, row); err != nil {
 		if memql.IsRowVersionChanged(err) {
@@ -130,6 +147,12 @@ func (p *Provider) setSettings(ctx context.Context, args map[string]any, _ int) 
 		}
 		return nil, err
 	}
+	by := ""
+	if ac, ok := auth.AccessFromContext(ctx); ok && ac != nil {
+		by = userRef(ac.UserId)
+	}
+	p.log().Info(SettingsWrittenLine, "component", "wholesale", "storeId", storeID, "siteId", siteID, "by", by,
+		"applicationsOpen", open, "sealedFields", sealedNames(row["applicationFields"]), "fieldsChanged", changed)
 	return receipt("wholesale:settings:written", map[string]any{
 		"settingsId":       storeID,
 		"storeId":          storeID,
@@ -137,6 +160,31 @@ func (p *Provider) setSettings(ctx context.Context, args map[string]any, _ int) 
 		"accountId":        account,
 		"applicationsOpen": open,
 	})
+}
+
+// mayReveal asks, before the write, what the app's guard asks of a change of
+// the declared fields (holdsFor): whether the caller holds the reveal part in
+// account, with the reads every part of an app there rests on, or is the
+// instance acting with no person behind it.
+func (p *Provider) mayReveal(ctx context.Context, account string) bool {
+	if synthetic(ctx) {
+		return true
+	}
+	return p.capable != nil && p.capable(ctx, account, auth.VerbRead, auth.ResourceData) &&
+		p.capable(ctx, account, auth.VerbRead, "app:wholesale") && p.capable(ctx, account, auth.VerbExecute, revealPart)
+}
+
+// sealedNames are the names of the fields a declaration seals, in its order,
+// and none for a list that does not read as a declaration.
+func sealedNames(declaration any) []string {
+	decl, _ := fields.Parse(declaration)
+	names := []string{}
+	for _, f := range decl {
+		if f.Sealed {
+			names = append(names, f.Name)
+		}
+	}
+	return names
 }
 
 // mayConfigureStores admits internal origin or one of the cluster's

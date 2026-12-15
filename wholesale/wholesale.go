@@ -4,13 +4,14 @@
 // surface runs the submit builtin as the site's owner, and the builtin
 // decides whether the store takes the application before the app's own
 // mutation writes it. An operator opens or closes a store's applications with
-// the settings builtin, and declares there the fields the store's application
-// takes beyond its own (package fields); the fields the store seals are
-// written as ciphertext, and an owner opens one at a time with the reveal
-// builtin. Only these builtins write the app's rows.
+// the settings builtin, and whoever may reveal a sealed field declares there
+// the fields the store's application takes beyond its own (package fields);
+// the fields the store seals are written as ciphertext, and an owner opens one
+// at a time with the reveal builtin. Only these builtins write the app's rows.
 package wholesale
 
 import (
+	"context"
 	"embed"
 	"errors"
 	"log/slog"
@@ -39,8 +40,11 @@ const (
 // Provider is the app's plug-in: the submit, settings and reveal builtins.
 type Provider struct {
 	engine memql.QueryRunner
-	logger *slog.Logger
-	now    func() time.Time
+	// capable asks the instance engine whether the caller holds a part in an
+	// account (memql.MemQLEngine.OrganizationCapable).
+	capable func(ctx context.Context, account, verb, resource string) bool
+	logger  *slog.Logger
+	now     func() time.Time
 }
 
 func init() {
@@ -50,10 +54,11 @@ func init() {
 		memql.RegisterWriteGuard(concept, guardWrite)
 	}
 	memql.RegisterPlugin(Domain, func(p memql.PluginContext) (memql.IntegrationProvider, error) {
-		if p.Engine == nil {
+		engine, ok := p.Engine.(*memql.MemQLEngine)
+		if !ok {
 			return nil, errors.New("wholesale requires the instance engine")
 		}
-		return &Provider{engine: p.Engine, logger: p.Logger, now: time.Now}, nil
+		return &Provider{engine: p.Engine, capable: engine.OrganizationCapable, logger: p.Logger, now: time.Now}, nil
 	})
 	shopper.RegisterForm(applicationForm())
 }
