@@ -32,6 +32,12 @@ export interface Finding {
   kind: "contrast" | "edge" | "mark" | "focus" | "glare" | "cannot" | "sideways" | "clipped" | "spill" | "target" | "small";
   /** What is wrong and where, in words a person can act on. */
   message: string;
+  /**
+   * For glare, the cause apart from its numbers, so a run counts each cause
+   * once: the element, and the share of the screen it covers, its colour and
+   * its luminance in this drawing.
+   */
+  glare?: { at: string; share: number; colour: string; luminance: number };
 }
 
 /** The floors. */
@@ -463,9 +469,19 @@ export function focusFindings(host: HTMLElement): Finding[] {
 }
 
 /**
- * In dark: each element whose own background covers 5% or more of the host
- * must be painted, after everything under it, at a luminance of 0.20 or
- * less. The weakest way a gradient lies is taken: its brightest.
+ * What a person is meant to find, and so is not held to stay dark: an action,
+ * a link, a field, a select, an option and a tag. What holds them (a bar, a
+ * panel, a list of options) is held.
+ */
+const NOT_GLARE = 'input, textarea, select, button, a[href], .mi-option, .mi-tag';
+
+/**
+ * In dark, a screen stays dark: each element the screen is made of (a region,
+ * a panel, a sheet, a card, a notice, a bar, the page itself) whose own
+ * background covers 5% or more of the host must be painted, after everything
+ * under it, at a luminance of 0.20 or less. The weakest way a gradient lies
+ * is taken: its brightest. Controls and tags are not held, whatever share of
+ * a small screen they cover.
  */
 export function glareFindings(host: HTMLElement): Finding[] {
   return hitTestable(host, () => {
@@ -475,6 +491,7 @@ export function glareFindings(host: HTMLElement): Finding[] {
     const area = hr.width * hr.height;
     if (area <= 0) return out;
     for (const el of [host, ...host.querySelectorAll("*")]) {
+      if (el.matches(NOT_GLARE)) continue;
       const s = p.style(el);
       const colour = p.colour(s.backgroundColor, "background-color", el);
       if (colour[3] === 0 && (s.backgroundImage === "none" || !s.backgroundImage)) continue;
@@ -491,9 +508,12 @@ export function glareFindings(host: HTMLElement): Finding[] {
           if (!brightest || luminance(way.over) > luminance(brightest)) brightest = way.over;
         }
         if (brightest && luminance(brightest) > GLARE_LUMINANCE) {
+          const at = describe(el, host);
+          const share = (w * h) / area;
           out.push({
             kind: "glare",
-            message: `glare: ${Math.round(((w * h) / area) * 100)}% of the screen is ${hex(brightest)} (luminance ${luminance(brightest).toFixed(3)}) in dark; needs ${GLARE_LUMINANCE.toFixed(2)} or less at ${describe(el, host)}`,
+            message: `glare: ${Math.round(share * 100)}% of the screen is ${hex(brightest)} (luminance ${luminance(brightest).toFixed(3)}) in dark; needs ${GLARE_LUMINANCE.toFixed(2)} or less at ${at}`,
+            glare: { at, share, colour: hex(brightest), luminance: luminance(brightest) },
           });
         }
       } catch (e) {

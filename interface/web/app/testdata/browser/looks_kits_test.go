@@ -74,31 +74,59 @@ func TestTheMeasuredKitsAreTheBuiltInOnesThenTheHardOnes(t *testing.T) {
 
 func TestTheFindingsTextShowsEachProblemOnceWithUpToThreePlacesSortedAndCapped(t *testing.T) {
 	all := []found{
-		{"tidy / evergreen / light / os/home / bbbb / step home", `"Sign out" 1.22, needs 4.5`},
-		{"tidy / evergreen / dark / os/home / aaaa / step home", `"Sign out" 1.22, needs 4.5`},
-		{"tidy / evergreen / light / os/home / aaaa / step home", `"Sign out" 1.22, needs 4.5`},
-		{"tidy / evergreen / light / os/home / cccc / step home", `"Sign out" 1.22, needs 4.5`},
-		{"tidy / evergreen / light / identity/sign-in / cccc / step start", `field "Email" no edge`},
+		{Where: "tidy / evergreen / light / os/home / bbbb / step home", What: `"Sign out" 1.22, needs 4.5`},
+		{Where: "tidy / evergreen / dark / os/home / aaaa / step home", What: `"Sign out" 1.22, needs 4.5`},
+		{Where: "tidy / evergreen / light / os/home / aaaa / step home", What: `"Sign out" 1.22, needs 4.5`},
+		{Where: "tidy / evergreen / light / os/home / cccc / step home", What: `"Sign out" 1.22, needs 4.5`},
+		{Where: "tidy / evergreen / light / identity/sign-in / cccc / step start", What: `field "Email" no edge`},
 	}
-	want := "5 findings, 2 problems. Each problem once, where it is first found, up to two more places, and how many more drawings have it:\n" +
+	want := "5 findings in 40 drawings, 2 causes. Each cause once, where it is first found, up to two more places, and how many more drawings have it:\n" +
 		"  tidy / evergreen / dark / os/home / aaaa / step home: \"Sign out\" 1.22, needs 4.5\n" +
 		"      also at tidy / evergreen / light / os/home / aaaa / step home\n" +
 		"      also at tidy / evergreen / light / os/home / bbbb / step home\n" +
 		"      and in 1 more\n" +
 		"  tidy / evergreen / light / identity/sign-in / cccc / step start: field \"Email\" no edge\n"
 	for range 3 {
-		if got := findingsText(slices.Clone(all)); got != want {
+		if got := findingsText(slices.Clone(all), 40); got != want {
 			t.Fatalf("findingsText:\n%s\nwant:\n%s", got, want)
 		}
 		slices.Reverse(all)
 	}
 	var many []found
 	for i := range maxShown + 5 {
-		many = append(many, found{fmt.Sprintf("where %02d", i), fmt.Sprintf("problem %02d", i)})
+		many = append(many, found{Where: fmt.Sprintf("where %02d", i), What: fmt.Sprintf("problem %02d", i)})
 	}
-	got := strings.Split(strings.TrimSuffix(findingsText(many), "\n"), "\n")
-	if len(got) != 1+maxShown+1 || got[len(got)-1] != "  … and 5 more problems" {
-		t.Fatalf("%d lines, the last %q; want a header, %d problems and \"  … and 5 more problems\"", len(got), got[len(got)-1], maxShown)
+	got := strings.Split(strings.TrimSuffix(findingsText(many, 100), "\n"), "\n")
+	if len(got) != 1+maxShown+1 || got[len(got)-1] != "  … and 5 more causes" {
+		t.Fatalf("%d lines, the last %q; want a header, %d causes and \"  … and 5 more causes\"", len(got), got[len(got)-1], maxShown)
+	}
+}
+
+func TestAGlareCauseIsOneFindingWithItsLargestShareAndWorstLuminance(t *testing.T) {
+	const aside = `div.mi-frame div[data-region="aside"]`
+	glare := func(where string, share float64, colour string, luminance float64) found {
+		return found{
+			Where: where,
+			What:  fmt.Sprintf("glare: %.0f%% of the screen is %s (luminance %.3f) in dark; needs 0.20 or less at %s", share*100, colour, luminance, aside),
+			Glare: glareCause{At: aside, Share: share, Colour: colour, Luminance: luminance},
+		}
+	}
+	all := []found{
+		glare("quiet / onyx / dark / os/home / aaaa / step home, filled / 320 pixels", 0.45, "#F0F1F2", 0.878),
+		glare("quiet / onyx / dark / os/home / aaaa / step home, filled / 768 pixels", 0.30, "#F0F1F2", 0.878),
+		glare("quiet / onyx / dark / os/home / bbbb / step home, filled / 1280 pixels", 0.21, "#FFFFFF", 1),
+		glare("quiet / onyx / dark / os/home / cccc / step home, busy / 320 pixels", 0.12, "#F0F1F2", 0.878),
+		// Another screen is another cause.
+		glare("quiet / onyx / dark / os/screens / dddd / step browse, filled / 320 pixels", 0.40, "#F0F1F2", 0.878),
+	}
+	want := "5 findings in 90 drawings, 2 causes. Each cause once, where it is first found, up to two more places, and how many more drawings have it:\n" +
+		"  quiet / onyx / dark / os/home / aaaa / step home, filled / 320 pixels: glare: up to 45% of the screen, at worst #FFFFFF (luminance 1.000) in dark; needs 0.20 or less at " + aside + "\n" +
+		"      also at quiet / onyx / dark / os/home / aaaa / step home, filled / 768 pixels\n" +
+		"      also at quiet / onyx / dark / os/home / bbbb / step home, filled / 1280 pixels\n" +
+		"      and in 1 more\n" +
+		"  quiet / onyx / dark / os/screens / dddd / step browse, filled / 320 pixels: glare: up to 40% of the screen, at worst #F0F1F2 (luminance 0.878) in dark; needs 0.20 or less at " + aside + "\n"
+	if got := findingsText(all, 90); got != want {
+		t.Fatalf("findingsText:\n%s\nwant:\n%s", got, want)
 	}
 }
 

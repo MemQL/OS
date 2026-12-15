@@ -204,10 +204,22 @@ type job struct {
 	Focus bool `json:"focus,omitempty"`
 }
 
-// found is a finding as the page reports it: where in the run, and what.
+// found is a finding as the page reports it: where in the run, and what;
+// for glare, its cause apart from its numbers.
 type found struct {
-	Where string `json:"where"`
-	What  string `json:"what"`
+	Where string     `json:"where"`
+	What  string     `json:"what"`
+	Glare glareCause `json:"glare"`
+}
+
+// glareCause is a glare finding's element, and the share of the screen it
+// covers, its colour and its luminance in one drawing. At is empty for a
+// finding that is not glare.
+type glareCause struct {
+	At        string  `json:"at"`
+	Share     float64 `json:"share"`
+	Colour    string  `json:"colour"`
+	Luminance float64 `json:"luminance"`
 }
 
 // jobResult is what a page reports for a job.
@@ -466,7 +478,7 @@ func measure(t *testing.T, p plan, limit time.Duration) {
 				t.Error(e)
 			}
 			if len(rep.findings) > 0 {
-				t.Error(findingsText(slices.Collect(maps.Keys(rep.findings))))
+				t.Error(findingsText(slices.Collect(maps.Keys(rep.findings)), rep.drawings))
 			}
 		})
 	}
@@ -506,38 +518,64 @@ func emptiness(jobs []job, results map[int]jobResult) []string {
 // shownPlaces is how many places a problem is printed at.
 const shownPlaces = 3
 
-// findingsText is a look's findings, for a person. The same problem is
+// findingsText is a look's findings, for a person. The same cause is
 // usually found in many drawings (every arrangement, every step), so each
-// problem is printed once, as "where: what" at the first place it is found,
-// then up to two more places, then how many more drawings have it. The lines
-// are sorted, at most maxShown problems, then a count of the problems left
+// cause is printed once, as "where: what" at the first place it is found,
+// then up to two more places, then how many more drawings have it. A cause is
+// the finding's words, except for glare, whose words carry numbers that
+// change with the width: a glare cause is the look, kit, mode, screen and
+// element, printed with the largest share and the worst colour seen. The
+// lines are sorted, at most maxShown causes, then a count of the causes left
 // out.
-func findingsText(all []found) string {
+func findingsText(all []found, drawings int) string {
 	slices.SortFunc(all, func(a, b found) int {
 		return cmp.Or(strings.Compare(a.Where, b.Where), strings.Compare(a.What, b.What))
 	})
-	places := map[string][]string{}
-	var problems []string
+	type cause struct {
+		places []string
+		what   string
+		worst  glareCause
+		share  float64
+	}
+	byKey := map[string]*cause{}
+	var keys []string
 	for _, f := range all {
-		if _, ok := places[f.What]; !ok {
-			problems = append(problems, f.What)
+		key := f.What
+		if f.Glare.At != "" {
+			parts := strings.SplitN(f.Where, " / ", 5)
+			key = "glare\n" + strings.Join(parts[:min(4, len(parts))], " / ") + "\n" + f.Glare.At
 		}
-		places[f.What] = append(places[f.What], f.Where)
+		c := byKey[key]
+		if c == nil {
+			c = &cause{what: f.What}
+			byKey[key] = c
+			keys = append(keys, key)
+		}
+		c.places = append(c.places, f.Where)
+		if f.Glare.At != "" {
+			c.share = max(c.share, f.Glare.Share)
+			if f.Glare.Luminance > c.worst.Luminance {
+				c.worst = f.Glare
+			}
+			c.what = fmt.Sprintf("glare: up to %.0f%% of the screen, at worst %s (luminance %.3f) in dark; needs 0.20 or less at %s",
+				c.share*100, c.worst.Colour, c.worst.Luminance, f.Glare.At)
+		}
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "%d findings, %d problems. Each problem once, where it is first found, up to two more places, and how many more drawings have it:\n", len(all), len(problems))
-	for _, what := range problems[:min(maxShown, len(problems))] {
-		at := places[what]
-		fmt.Fprintf(&b, "  %s: %s\n", at[0], what)
-		for _, where := range at[1:min(shownPlaces, len(at))] {
+	fmt.Fprintf(&b, "%d findings in %d drawings, %d causes. Each cause once, where it is first found, up to two more places, and how many more drawings have it:\n",
+		len(all), drawings, len(keys))
+	for _, key := range keys[:min(maxShown, len(keys))] {
+		c := byKey[key]
+		fmt.Fprintf(&b, "  %s: %s\n", c.places[0], c.what)
+		for _, where := range c.places[1:min(shownPlaces, len(c.places))] {
 			fmt.Fprintf(&b, "      also at %s\n", where)
 		}
-		if n := len(at) - shownPlaces; n > 0 {
+		if n := len(c.places) - shownPlaces; n > 0 {
 			fmt.Fprintf(&b, "      and in %d more\n", n)
 		}
 	}
-	if len(problems) > maxShown {
-		fmt.Fprintf(&b, "  … and %d more problems\n", len(problems)-maxShown)
+	if len(keys) > maxShown {
+		fmt.Fprintf(&b, "  … and %d more causes\n", len(keys)-maxShown)
 	}
 	return b.String()
 }

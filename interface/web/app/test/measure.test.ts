@@ -412,6 +412,44 @@ test("measure: in dark, a large area brighter than 0.20 is glare; just under is 
   same(dark("#ffffff", 20).length, 1, "white over 5%");
 }));
 
+test("measure: in dark, a control is not glare, whatever its share; a bar or a panel in the accent is", staged(() => {
+  const accent = "#52dcac";
+  const screen = () => {
+    const h = host(320, "#111111", "#eeeeee");
+    h.style.setProperty("block-size", "300px");
+    return h;
+  };
+  // A full-width primary action, a link, a field, an option and a tag: each a fifth of the screen.
+  const big = { display: "block", "inline-size": "320px", "block-size": "60px", "background-color": accent, border: "0", margin: "0" };
+  for (const [tag, cls] of [["button", ""], ["a", ""], ["input", ""], ["label", "mi-option"], ["span", "mi-tag"]] as const) {
+    const h = screen();
+    const el = put(h, tag, big, tag === "input" ? "" : "Go");
+    if (cls) el.classList.add(cls);
+    if (tag === "a") el.setAttribute("href", "#");
+    same(glareFindings(h).map((f) => f.message), [], `a ${tag}${cls ? "." + cls : ""} over a fifth of a 320 pixel dark screen`);
+  }
+  // A bar in the accent that holds an action: the bar is held, the action is not.
+  const h = screen();
+  const bar = put(h, "div", { "background-color": accent, "block-size": "60px", padding: "8px" });
+  bar.classList.add("m-bar");
+  put(bar, "button", { "background-color": accent, "inline-size": "100%", "block-size": "44px", border: "0" }, "Go");
+  const found = glareFindings(h);
+  same(found.length, 1, "glare findings for a bar in the accent with an action in it");
+  ok(found[0]!.message.includes("div.m-bar"), found[0]!.message);
+  // A panel in the accent.
+  const p = screen();
+  put(p, "section", { "background-color": accent, "block-size": "120px" }, "A panel");
+  const panel = glareFindings(p);
+  same(panel.length, 1, "glare findings for a panel in the accent");
+  // The cause is said apart from its numbers, so a run counts it once.
+  const g = panel[0]!.glare;
+  ok(g, "the glare finding carries no cause");
+  same(g.at, "section", "the element of the cause");
+  same(g.colour, "#52DCAC", "the colour of the cause");
+  near(g.share, 0.4, 0.01, "the share of the cause");
+  near(g.luminance, 0.56, 0.01, "the luminance of the cause");
+}));
+
 // Fit
 
 test("measure: a too-wide child scrolls the host sideways", staged(() => {
@@ -508,10 +546,11 @@ test("measure: a real screen in full frame is read against its backdrop, not the
   // Starter 6 of sign-in is the full frame with the brand on the backdrop.
   const view = viewOf("sign-in", 6, "quiet", "neutral");
   same(view.arrangement.frame, "full", "the starter's frame");
-  const accent = "#2B5DAA";
-  const coloured = { ...view, colours: { ...view.colours, light: { ...view.colours.light, accent, onAccent: "#FFFFFF" } } };
+  // The backdrop is the brand's large area, painted in brand with onBrand on it.
+  const brandColour = "#2B5DAA";
+  const coloured = { ...view, colours: { ...view.colours, light: { ...view.colours.light, brand: brandColour, onBrand: "#FFFFFF" } } };
   const { host: h } = drawAt(coloured, stateAt("start"), 1280, { mode: "light" });
   const brand = readTexts(h).readings.find((r) => r.at.includes('[data-role="brand"]'));
   ok(brand, "the brand's name is not read");
-  same(brand.bg, accent, "the brand's name is read against");
+  same(brand.bg, brandColour, "the brand's name is read against");
 }));

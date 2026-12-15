@@ -82,7 +82,6 @@
   .mi-action[data-weight="quiet"] {
     color: var(--mi-c-accentText);
     text-decoration-thickness: 1px;
-    text-decoration-color: transparent;
     transition-property: text-decoration-color;
   }
 

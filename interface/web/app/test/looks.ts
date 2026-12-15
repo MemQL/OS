@@ -31,6 +31,8 @@ interface Job {
 interface Found {
   where: string;
   what: string;
+  /** For glare, its cause apart from its numbers. */
+  glare?: Finding["glare"];
 }
 
 interface Result {
@@ -121,7 +123,7 @@ async function run(job: Job): Promise<Result> {
   let drawings = 0;
   let texts = 0;
   const note = (where: string, fs: Finding[]) => {
-    for (const f of fs) findings.set(`${where}\n${f.message}`, { where, what: f.message });
+    for (const f of fs) findings.set(`${where}\n${f.message}`, { where, what: f.message, ...(f.glare ? { glare: f.glare } : {}) });
   };
   const widest = Math.max(...job.widths);
   try {
