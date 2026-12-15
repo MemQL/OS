@@ -217,7 +217,22 @@ func TestShopperFormsLive(t *testing.T) {
 	if stores.code != http.StatusOK || stores.header.Get("Cache-Control") != "public, max-age=60" || string(stores.body) != `{"data":[]}` {
 		t.Fatalf("GET %s with the switch on = %d %q %q, want 200 with no row", storeRead, stores.code, stores.header.Get("Cache-Control"), stores.body)
 	}
-	t.Logf("switch on: GET %s at %s is 200 public, max-age=60 with the site's row; GET %s is 200 with no row", siteRead, host, storeRead)
+	// What makes it empty is who reads, not what is asked: the owner, signed
+	// in, runs the same query through the API with exactly the arguments the
+	// surface stamps for this site, the store its binding names as the site
+	// row holds it and the site's id in the full spelling the site read above
+	// answered, and finds the store.
+	held := owner.mustRows(t, ctx, "siteById", call(t, "query siteById", map[string]any{"siteId": siteID}))
+	if len(held) != 1 {
+		t.Fatalf("query siteById: %d rows, want the site's", len(held))
+	}
+	binding, _ := held[0]["binding"].(map[string]any)
+	stamped := map[string]any{"storeId": binding["storeId"], "siteId": sites.SiteConcept + ":" + siteID}
+	signedIn := owner.mustRows(t, ctx, "storeById", call(t, "query storeById", stamped))
+	if len(signedIn) != 1 || signedIn[0]["domain"] != liveStore+".myshopify.com" {
+		t.Fatalf("query storeById %v for the owner signed in: %v, want exactly the bound store's row", stamped, signedIn)
+	}
+	t.Logf("switch on: GET %s at %s is 200 public, max-age=60 with the site's row; GET %s is 200 with no row, and the owner signed in reads the store with the same arguments, %v", siteRead, host, storeRead, stamped)
 
 	// 3. A post from the site's own page without the required field goes back
 	// to the form's error page; the same post from another site is refused.

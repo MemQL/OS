@@ -89,7 +89,9 @@ func DomainRemove(ctx context.Context, c Call, domainID string) (map[string]any,
 	return map[string]any{"domainId": id, "hostname": col(row, "hostname"), "status": col(row, "status")}, nil
 }
 
-// ShopperForms switches a site's forms and reads on or off.
+// ShopperForms switches a site's forms and reads on or off, and reports the
+// switch as the site holds it once the write is done: read back, not asked
+// for. Absent reads as off.
 func ShopperForms(ctx context.Context, c Call, siteID string, on bool) (map[string]any, error) {
 	sid := normalizeID(siteType, siteID)
 	if sid == "" {
@@ -98,7 +100,11 @@ func ShopperForms(ctx context.Context, c Call, siteID string, on bool) (map[stri
 	if _, err := c(ctx, "mutation updateSiteShopperForms", map[string]any{"siteId": sid, "shopperForms": on}); err != nil {
 		return nil, err
 	}
-	return map[string]any{"siteId": sid, "shopperForms": on}, nil
+	site, err := single(ctx, c, "query siteById", map[string]any{"siteId": sid})
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"siteId": sid, "shopperForms": site["shopperForms"] == true}, nil
 }
 
 // Settings replaces a site's settings whole: its production settings, or with

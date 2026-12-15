@@ -605,7 +605,10 @@ func TestAnUndeclaredInputIsDropped(t *testing.T) {
 }
 
 // A declared field that fails its own rule is refused: that is the
-// declaration's contract broken, and the visitor can fix it.
+// declaration's contract broken, and the visitor can fix it. A value that is
+// not UTF-8 text, or that carries a NUL, is refused the same way, before
+// anything runs: the renderer would put a replacement character where the
+// bytes were, and a NUL is a byte no stored text can hold.
 func TestADeclaredFieldThatFailsItsRuleIsRefused(t *testing.T) {
 	for name, body := range map[string]string{
 		"missing required": "body=nice",
@@ -613,6 +616,9 @@ func TestADeclaredFieldThatFailsItsRuleIsRefused(t *testing.T) {
 		"not a number":     "productHandle=boot&body=nice&rating=five",
 		"blank required":   "productHandle=&body=nice",
 		"a malformed body": "productHandle=boot&body=%zz",
+		"not UTF-8":        "productHandle=boot&body=nice%FF",
+		"a NUL":            "productHandle=boot&body=ni%00ce",
+		"an optional NUL":  "productHandle=boot&body=nice&authorName=S%00m",
 	} {
 		t.Run(name, func(t *testing.T) {
 			h, exec := fixture(t)
@@ -625,6 +631,8 @@ func TestADeclaredFieldThatFailsItsRuleIsRefused(t *testing.T) {
 		for _, target := range []string{
 			"/_memql/reads/reviews/published",
 			"/_memql/reads/reviews/published?productHandle=" + strings.Repeat("x", 201),
+			"/_memql/reads/reviews/published?productHandle=boot%FF",
+			"/_memql/reads/reviews/published?productHandle=bo%00ot",
 		} {
 			rec := get(h, readySite(), target)
 			if rec.Code != http.StatusBadRequest || rec.Body.String() != `{"error":"invalid"}` {
@@ -1380,7 +1388,7 @@ func TestTheRefusalPageCarriesNothingFromTheRequest(t *testing.T) {
 	for name, tc := range map[string]struct {
 		site    Site
 		request func(t *testing.T) *http.Request
-		limits  func(*Limits)
+		limits  func(*testing.T, *Limits)
 		page    *refusalPage
 	}{
 		"not available": {site: unowned, page: &notAvailable,
@@ -1405,8 +1413,15 @@ func TestTheRefusalPageCarriesNothingFromTheRequest(t *testing.T) {
 				return req
 			}},
 		"rate limited": {site: readySite(), page: &rateLimited,
-			limits: func(l *Limits) {
-				for l.AllowForm("site1", netip.MustParseAddr("198.51.100.7"), time.Now()) {
+			limits: func(t *testing.T, l *Limits) {
+				// Spend the form budget, and no more than a fixed number of
+				// posts: a limit that never refuses fails here rather than
+				// spinning forever.
+				const most = 100
+				for spent := 0; l.AllowForm("site1", netip.MustParseAddr("198.51.100.7"), time.Now()); spent++ {
+					if spent == most {
+						t.Fatalf("the form budget of 5 allowed more than %d posts", most)
+					}
 				}
 			},
 			request: func(*testing.T) *http.Request { return hostile(strings.NewReader("body=" + url.QueryEscape(script))) }},
@@ -1417,7 +1432,7 @@ func TestTheRefusalPageCarriesNothingFromTheRequest(t *testing.T) {
 			h, exec := fixture(t)
 			h.Limits = NewLimits(5, 5)
 			if tc.limits != nil {
-				tc.limits(h.Limits)
+				tc.limits(t, h.Limits)
 			}
 			rec := serve(h, tc.site, tc.request(t))
 			if tc.page != nil {

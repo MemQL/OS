@@ -23,9 +23,12 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"unicode"
+
+	"github.com/MemQL/Engine/component/language/parser"
 )
 
 // DefaultMaxLength bounds a declared field that names no bound of its own, in
@@ -96,6 +99,34 @@ func IsReserved(name string) bool {
 // origin, so the set is narrower than an identifier needs to be: no dots, no
 // hyphens, no encoding to get wrong.
 var namePattern = regexp.MustCompile(`^[a-z][a-zA-Z0-9]{0,39}$`)
+
+// A declared field's name is written verbatim into the construct's call as an
+// argument name (parser.RenderCall encodes values, never names), and the
+// reserved names are checked against it as written, so a name with anything
+// more in it could say what the check never saw. So it is an identifier of the
+// Engine's DSL at v1.0.0-alpha.6, exactly as written, judged by the lexer of
+// component/language/parser itself (lexer.go, scanIdentifier): one identifier
+// token. A leading digit starts a number instead, and a keyword (in, not, nil,
+// where and the rest) is a token of its own that no call accepts as an
+// argument's name. The lexer's identifier is wider than a field name may be:
+// it takes any Unicode letter or digit, joins a '-' to its neighbours (the
+// hazard its own comment records, where a-b is one identifier and a - b a
+// subtraction), and joins a '.' or ':' into a path or a concept id. fieldName
+// narrows it to the plain shape the parser's rewriter reads a field name in
+// (rewriter.go: acceptFieldName for an accept list's entry, argsFieldName for
+// an args block's field).
+var fieldName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// isFieldName reports whether name may name a declared field: fieldName's
+// shape, and one identifier token to the Engine's lexer.
+func isFieldName(name string) bool {
+	if !fieldName.MatchString(name) {
+		return false
+	}
+	tokens, err := parser.NewLexer(name).Tokenize()
+	return err == nil && len(tokens) == 2 && tokens[0].Type == parser.TokenIdentifier &&
+		tokens[0].Literal == name && tokens[1].Type == parser.TokenEOF
+}
 
 // Field is one field a declared form accepts or a declared read takes as an
 // argument.
@@ -268,6 +299,7 @@ func RegisterForm(f Form) {
 	f.App = strings.TrimSpace(f.App)
 	f.Name = strings.TrimSpace(f.Name)
 	f.Construct = strings.TrimSpace(f.Construct)
+	f.Fields, f.Refusals = cloneFields(f.Fields), slices.Clone(f.Refusals)
 	if err := validateRoute(f.App, f.Name, f.Construct, f.Fields); err != nil {
 		panic("shopper.RegisterForm: " + err.Error())
 	}
@@ -310,6 +342,7 @@ func RegisterRead(r Read) {
 	r.Name = strings.TrimSpace(r.Name)
 	r.Construct = strings.TrimSpace(r.Construct)
 	r.Kind = strings.TrimSpace(r.Kind)
+	r.Fields, r.Refusals = cloneFields(r.Fields), slices.Clone(r.Refusals)
 	if err := validateRoute(r.App, r.Name, r.Construct, r.Fields); err != nil {
 		panic("shopper.RegisterRead: " + err.Error())
 	}
@@ -330,6 +363,17 @@ func RegisterRead(r Read) {
 		panic(fmt.Sprintf("shopper.RegisterRead: %q is already declared as a FORM", k))
 	}
 	reads[k] = r
+}
+
+// cloneFields is fields with every slice in it copied. A registration
+// validates and keeps its own copy, so a caller that edits its declaration
+// afterwards cannot change what was checked.
+func cloneFields(fields []Field) []Field {
+	out := slices.Clone(fields)
+	for i := range out {
+		out[i].Enum = slices.Clone(out[i].Enum)
+	}
+	return out
 }
 
 // FormFor resolves a declared form.
@@ -366,9 +410,11 @@ func validateRoute(app, name, construct string, fields []Field) error {
 	}
 	seen := map[string]struct{}{}
 	for _, f := range fields {
-		fname := strings.TrimSpace(f.Name)
-		if fname == "" {
-			return fmt.Errorf("%s/%s declares a field with no name", app, name)
+		fname := f.Name
+		if !isFieldName(fname) {
+			return fmt.Errorf("%s/%s declares the field %q, which is not an identifier: a letter or '_', "+
+				"then letters, digits and '_', and no keyword of the DSL. Its name is written into the "+
+				"construct's call exactly as declared", app, name, fname)
 		}
 		if why, isReserved := reserved[fname]; isReserved {
 			return fmt.Errorf("%s/%s declares the field %q, which is stamped server-side: %s. "+
@@ -403,25 +449,44 @@ func validateRoute(app, name, construct string, fields []Field) error {
 // a redirect or the visitor stares at a blank page), so the target is on the
 // request's critical path, and one a request could influence would be an open
 // redirect on the site's own origin. It is relative, with a leading slash, and
-// has no scheme, no authority, no dot-segment and no control character.
+// has no scheme, no authority, no dot-segment, no fragment and no control
+// character.
+//
+// The target is judged exactly as declared, untrimmed, because that is what
+// the handler writes into Location. No authority means more than no leading
+// "//": a browser reads a backslash as a slash in an http(s) URL and drops a
+// tab or a newline, so `/\host/x` and "/<tab>/host/x" both land on another
+// host. No fragment, because the handler appends ?reason= and a reason after
+// a '#' never reaches the page's query.
 func validateRedirect(field, target string) error {
-	t := strings.TrimSpace(target)
-	if t == "" {
+	if target == "" {
 		return fmt.Errorf("%s is empty. Declare where the visitor lands; a form post "+
 			"that answers no redirect leaves a blank page", field)
 	}
-	if !strings.HasPrefix(t, "/") {
-		return fmt.Errorf("%s = %q is not site-relative. It must begin with '/'", field, t)
+	if !strings.HasPrefix(target, "/") {
+		return fmt.Errorf("%s = %q is not site-relative. It must begin with '/'", field, target)
 	}
-	if strings.HasPrefix(t, "//") {
+	if strings.HasPrefix(target, "//") {
 		return fmt.Errorf("%s = %q begins with '//', which a browser reads as a "+
-			"protocol-relative URL to another host", field, t)
+			"protocol-relative URL to another host", field, target)
 	}
-	if strings.Contains(t, "://") || strings.Contains(t, "..") || strings.ContainsAny(t, "\r\n") {
+	if strings.Contains(target, "://") || strings.Contains(target, "..") ||
+		strings.ContainsAny(target, `\#`) || hasControlByte(target) {
 		return fmt.Errorf("%s = %q must be a plain site-relative path: no scheme, no "+
-			"dot-segment, no control character", field, t)
+			"backslash, no dot-segment, no fragment, no control character", field, target)
 	}
 	return nil
+}
+
+// hasControlByte reports whether s holds a control byte: one below 0x20, or
+// DEL.
+func hasControlByte(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] < 0x20 || s[i] == 0x7f {
+			return true
+		}
+	}
+	return false
 }
 
 // refusalPattern is a declared code's shape: it rides a query string and keys a

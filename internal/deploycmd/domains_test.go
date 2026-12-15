@@ -163,13 +163,15 @@ func TestShopperFormsSwitchTheSitesFormsAndReads(t *testing.T) {
 		var seen []recorded
 		call := fakeCall(map[string][]map[string]any{
 			"mutation updateSiteShopperForms": {{"id": "v1:deployables:site:s1"}},
+			"query siteById":                  {{"id": "v1:deployables:site:s1", "shopperForms": on}},
 		}, &seen)
 		out, err := ShopperForms(context.Background(), call, "s1", on)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(seen) == 0 || seen[0].op != "mutation updateSiteShopperForms" || !reflect.DeepEqual(seen[0].args, map[string]any{"siteId": "v1:deployables:site:s1", "shopperForms": on}) {
-			t.Fatalf("called %v", seen)
+		if len(seen) != 2 || seen[0].op != "mutation updateSiteShopperForms" || !reflect.DeepEqual(seen[0].args, map[string]any{"siteId": "v1:deployables:site:s1", "shopperForms": on}) ||
+			seen[1].op != "query siteById" || !reflect.DeepEqual(seen[1].args, map[string]any{"siteId": "v1:deployables:site:s1"}) {
+			t.Fatalf("called %v, want the switch and then the site read back", seen)
 		}
 		if !reflect.DeepEqual(out, map[string]any{"siteId": "v1:deployables:site:s1", "shopperForms": on}) {
 			t.Fatalf("got %v", out)
@@ -177,5 +179,56 @@ func TestShopperFormsSwitchTheSitesFormsAndReads(t *testing.T) {
 	}
 	if _, err := ShopperForms(context.Background(), fakeCall(nil, new([]recorded)), "a/b", true); err == nil {
 		t.Fatal("accepted a malformed site ID")
+	}
+}
+
+// What the command reports is the switch as the site holds it after the
+// write, read back, never the state it asked for.
+func TestShopperFormsReportsTheSwitchAsReadBack(t *testing.T) {
+	for name, row := range map[string]map[string]any{
+		"read off":    {"id": "v1:deployables:site:s1", "shopperForms": false},
+		"read absent": {"id": "v1:deployables:site:s1"},
+	} {
+		var seen []recorded
+		call := fakeCall(map[string][]map[string]any{
+			"mutation updateSiteShopperForms": {{"id": "v1:deployables:site:s1"}},
+			"query siteById":                  {row},
+		}, &seen)
+		out, err := ShopperForms(context.Background(), call, "s1", true)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if !reflect.DeepEqual(out, map[string]any{"siteId": "v1:deployables:site:s1", "shopperForms": false}) {
+			t.Fatalf("%s: asked on, the site holds it off, and the command reported %v", name, out)
+		}
+	}
+}
+
+// A failed switch is returned and reads nothing back; a failed read back is
+// returned too, rather than a state nobody read.
+func TestShopperFormsReturnsWhatFailed(t *testing.T) {
+	refused := errors.New("refused")
+	failing := func(failOp string, seen *[]recorded) Call {
+		return func(_ context.Context, op string, args map[string]any) ([]map[string]any, error) {
+			*seen = append(*seen, recorded{op, args})
+			if op == failOp {
+				return nil, refused
+			}
+			return []map[string]any{{"id": "v1:deployables:site:s1", "shopperForms": true}}, nil
+		}
+	}
+	var seen []recorded
+	if out, err := ShopperForms(context.Background(), failing("mutation updateSiteShopperForms", &seen), "s1", true); !errors.Is(err, refused) || out != nil {
+		t.Fatalf("a refused switch answered %v, %v; want its error", out, err)
+	}
+	if len(seen) != 1 {
+		t.Fatalf("after a refused switch it called %v; want no read", seen)
+	}
+	seen = nil
+	if out, err := ShopperForms(context.Background(), failing("query siteById", &seen), "s1", true); !errors.Is(err, refused) || out != nil {
+		t.Fatalf("a failed read back answered %v, %v; want its error", out, err)
+	}
+	if len(seen) != 2 {
+		t.Fatalf("called %v, want the switch and the read", seen)
 	}
 }

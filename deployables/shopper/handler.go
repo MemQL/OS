@@ -253,7 +253,7 @@ func (h Handler) serveForm(w http.ResponseWriter, r *http.Request, site Site, fo
 	// 9. Run, as the site's owner. Evidence only for a form that asked for it,
 	// on the context and never among the arguments, so nothing posted can
 	// stand in for it.
-	call, err := parser.RenderCall(CallPrefix(form.Kind)+form.Construct, args)
+	call, err := statement(form.Kind, form.Construct, args)
 	if err != nil {
 		h.logger().Error("shopper: could not render a form's construct call",
 			"component", "shopper", "app", form.App, "form", form.Name, "construct", form.Construct, "err", err)
@@ -302,7 +302,7 @@ func (h Handler) serveRead(w http.ResponseWriter, r *http.Request, site Site, re
 	// construct does: a declared read may be a builtin, and what a builtin
 	// writes is recorded in the site's account like anything else that arrives
 	// through the site.
-	call, err := parser.RenderCall(CallPrefix(read.Kind)+read.Construct, args)
+	call, err := statement(read.Kind, read.Construct, args)
 	if err != nil {
 		h.logger().Error("shopper: could not render a read's construct call",
 			"component", "shopper", "app", read.App, "read", read.Name, "construct", read.Construct, "err", err)
@@ -348,6 +348,12 @@ func (h Handler) serveRead(w http.ResponseWriter, r *http.Request, site Site, re
 // added would otherwise turn every submission into an error. A declared field
 // that fails its own rule is refused, because that is the declaration's
 // contract broken, and the visitor can fix it.
+//
+// Every value is text, so one that is not UTF-8, or that carries a NUL, is
+// refused the same way, whatever the field. The renderer would put U+FFFD
+// where the bytes were, handing the construct a value nobody sent (the
+// Engine's QuoteString leaves rejecting invalid UTF-8 to the boundary, and
+// this is it), and a NUL is a byte PostgreSQL's jsonb refuses to store.
 func declaredArgs(fields []Field, get func(string) string) (map[string]any, bool) {
 	args := make(map[string]any, len(fields)+4)
 	for _, f := range fields {
@@ -358,7 +364,8 @@ func declaredArgs(fields []Field, get func(string) string) (map[string]any, bool
 			}
 			continue
 		}
-		if len(raw) > f.EffectiveMaxLength() || len(f.Enum) > 0 && !slices.Contains(f.Enum, raw) || !f.MatchesFormat(raw) {
+		if len(raw) > f.EffectiveMaxLength() || !utf8.ValidString(raw) || strings.IndexByte(raw, 0) >= 0 ||
+			len(f.Enum) > 0 && !slices.Contains(f.Enum, raw) || !f.MatchesFormat(raw) {
 			return nil, false
 		}
 		if f.Numeric {
@@ -372,6 +379,13 @@ func declaredArgs(fields []Field, get func(string) string) (map[string]any, bool
 		args[f.Name] = raw
 	}
 	return args, true
+}
+
+// statement is the call a declared construct runs as, a form's or a read's:
+// its keyword, its name and its arguments, every value encoded by the Engine's
+// one renderer, so no value can leave its literal.
+func statement(kind, construct string, args map[string]any) (string, error) {
+	return parser.RenderCall(CallPrefix(kind)+construct, args)
 }
 
 // ownerContext is the context every declared construct runs under: the site

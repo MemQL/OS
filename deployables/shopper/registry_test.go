@@ -93,7 +93,12 @@ func TestFormsAndReadsNeverShareARoute(t *testing.T) {
 }
 
 // The 303 is on the request's critical path, so a target that is not
-// site-relative is an open redirect on a site's own origin.
+// site-relative is an open redirect on a site's own origin. A browser reads a
+// backslash as a slash and drops a tab, so `/\host` and `/<tab>/host` reach
+// another host; a fragment would carry the reason where the page's query
+// never sees it. The target is judged exactly as written, which is what the
+// handler writes into Location: a control byte a trim would have hidden is
+// refused too.
 func TestARedirectMustBeSiteRelative(t *testing.T) {
 	for _, bad := range []string{
 		"https://elsewhere.example/thanks",
@@ -102,6 +107,13 @@ func TestARedirectMustBeSiteRelative(t *testing.T) {
 		"reviews/thanks",
 		"",
 		"/thanks\r\nSet-Cookie: x=1",
+		`/\evil.example/x`,
+		"/\t/evil.example/x",
+		"/thanks#done",
+		"/thanks\x00",
+		"/thanks\x7f",
+		"/thanks\n",
+		" /thanks",
 	} {
 		t.Run(bad, func(t *testing.T) {
 			t.Cleanup(ResetForTest)
@@ -126,6 +138,59 @@ func TestARouteNameMustBeASinglePathSegment(t *testing.T) {
 			f.App = bad
 			expectPanic(t, "path segment", func() { RegisterForm(f) })
 		})
+	}
+}
+
+// A field's name is written into the construct's call as an argument name,
+// verbatim, and the reserved-name check must see the name that is written: it
+// is a plain identifier exactly as declared, with nothing trimmed. A word the
+// Engine's lexer reads as a keyword is no identifier, and no call names an
+// argument with one.
+func TestAFieldNameIsAnIdentifierExactlyAsWritten(t *testing.T) {
+	for _, bad := range []string{" email", "email ", "e mail", "e.mail", "e-mail", "1email", "", "in", "where", "nil"} {
+		t.Run(bad, func(t *testing.T) {
+			t.Cleanup(ResetForTest)
+			f := validForm()
+			f.Fields = []Field{{Name: bad}}
+			expectPanic(t, "not an identifier", func() { RegisterForm(f) })
+			r := validRead()
+			r.Fields = []Field{{Name: bad}}
+			expectPanic(t, "not an identifier", func() { RegisterRead(r) })
+		})
+	}
+	t.Cleanup(ResetForTest)
+	ResetForTest()
+	f := validForm()
+	f.Fields = []Field{{Name: "email"}, {Name: "e_mail"}, {Name: "_draft"}, {Name: "termsSha256"}}
+	if msg := registerPanics(func() { RegisterForm(f) }); msg != "" {
+		t.Fatalf("plain identifiers were refused: %s", msg)
+	}
+}
+
+// A registration keeps its own copy of what it validated: changing the
+// caller's slices afterwards cannot put a stamped name, an unchecked member or
+// a surface code into the registry.
+func TestEditingADeclarationAfterRegisteringChangesNothing(t *testing.T) {
+	t.Cleanup(ResetForTest)
+	ResetForTest()
+	f := validForm()
+	f.Fields = []Field{{Name: "body", Enum: []string{"short", "long"}}}
+	f.Refusals = []string{"link_used"}
+	RegisterForm(f)
+	f.Fields[0].Name, f.Fields[0].Enum[0], f.Refusals[0] = "storeId", "anything", "invalid"
+	form, _ := FormFor("reviews", "review")
+	if form.Fields[0].Name != "body" || form.Fields[0].Enum[0] != "short" || form.Refusals[0] != "link_used" {
+		t.Fatalf("the registered form changed with the caller's slices: %+v", form)
+	}
+
+	r := validRead()
+	r.Fields = []Field{{Name: "productHandle", Enum: []string{"boot"}}}
+	r.Refusals = []string{"link_used"}
+	RegisterRead(r)
+	r.Fields[0].Name, r.Fields[0].Enum[0], r.Refusals[0] = "storeId", "anything", "invalid"
+	read, _ := ReadFor("reviews", "published")
+	if read.Fields[0].Name != "productHandle" || read.Fields[0].Enum[0] != "boot" || read.Refusals[0] != "link_used" {
+		t.Fatalf("the registered read changed with the caller's slices: %+v", read)
 	}
 }
 
