@@ -759,6 +759,20 @@ function draw(parent: Element, tag: string, attributes: Record<string, string> =
   return e;
 }
 
+/** The finding for a foreignObject, an image or a use in a picture. */
+function unread(tag: string): string {
+  return `cannot measure: the ${tag} paints what is not read; a picture draws with a path, line, polyline, polygon, rect, circle or ellipse at ${tag.toLowerCase()}`;
+}
+
+/** The path of a ring about (100, 50) between the radii, from 0 to 350 degrees. */
+function ring(outer: number, inner: number): string {
+  const at = (r: number, degrees: number) => {
+    const a = (degrees * Math.PI) / 180;
+    return `${(100 + r * Math.cos(a)).toFixed(3)} ${(50 + r * Math.sin(a)).toFixed(3)}`;
+  };
+  return `M${at(outer, 0)} A${outer} ${outer} 0 1 1 ${at(outer, 350)} L${at(inner, 350)} A${inner} ${inner} 0 1 0 ${at(inner, 0)} Z`;
+}
+
 /** A picture of 200 by 100 pixels in a panel of the background given, on a white host. */
 function picture(background: string): { h: HTMLElement; svg: SVGElement } {
   const h = host();
@@ -784,11 +798,13 @@ test("measure: a line in --mi-c-series1 on the surface holds, in each mode", sta
 test("measure: a mark under 3 is faint, by its stroke, else by its fill; the period before too; and just over 3 holds", staged(() => {
   for (const [colour, faint] of [["#969696", true], ["#949494", false]] as const) {
     const { h, svg } = picture("#ffffff");
+    // A rule drawn as a guide is held to no floor. It is drawn first, as a guide near the marks must be, and
+    // clear of the bar, which would be judged against it where it lies on the rule.
+    draw(svg, "line", { x1: "40", y1: "99", x2: "200", y2: "99", stroke: "#eeeeee", "stroke-width": "1", "data-guide": "" });
     draw(svg, "line", { x1: "0", y1: "50", x2: "200", y2: "50", stroke: colour, "stroke-width": "2", "data-mark": "line" });
     draw(svg, "rect", { x: "10", y: "60", width: "20", height: "40", fill: colour, "data-mark": "bar" });
     draw(svg, "line", { x1: "0", y1: "20", x2: "200", y2: "20", stroke: colour, "stroke-width": "2", "stroke-dasharray": "4 4", "data-mark": "ref" });
-    // A rule drawn as a guide is held to no floor.
-    draw(svg, "line", { x1: "0", y1: "99", x2: "200", y2: "99", stroke: "#eeeeee", "stroke-width": "1", "data-guide": "" });
+    same(found(h, "cannot"), [], `marks in ${colour}: nothing that cannot be read`);
     const messages = found(h, "faint");
     if (faint) {
       same(messages.length, 3, `marks in ${colour}: ${messages.join(" | ")}`);
@@ -917,6 +933,100 @@ test("measure: a shape under a mark painted with what cannot be read fails the d
   ok(cannot[0]!.startsWith('cannot measure: the fill "url(') && cannot[0]!.endsWith(" at rect"), cannot[0]!);
 }));
 
+test("measure: a narrow band a line crosses is read where the line crosses it, both ways", staged(() => {
+  // The band, x 60 to 80, lies between the points of the line's box. #333333 is 1.29 on #444444 and 11.49 on #F4F4F4.
+  const across = (band: string) => {
+    const { h, svg } = picture("#ffffff");
+    draw(svg, "rect", { x: "60", y: "0", width: "20", height: "100", fill: band, "data-guide": "" });
+    draw(svg, "line", { x1: "0", y1: "50", x2: "200", y2: "50", stroke: "#333333", "stroke-width": "2", "data-mark": "line" });
+    const got = { faint: found(h, "faint"), cannot: found(h, "cannot") };
+    unstage();
+    return got;
+  };
+  const dark = across("#444444");
+  same(dark.faint.length, 1, `a line across a narrow dark band: ${dark.faint.join(" | ")}`);
+  ok(dark.faint[0]!.startsWith('mark "line" 1.29, needs 3 (#333333 on #444444) by its stroke'), dark.faint[0]!);
+  same(dark.cannot, [], "a line across a narrow dark band: nothing that cannot be read");
+  same(across("#f4f4f4"), { faint: [], cannot: [] }, "a line across a narrow band in a surface's colour");
+  // A bar has no stroke to read along: the box it shares with the band is read.
+  for (const [band, faint] of [["#444444", 1], ["#f4f4f4", 0]] as const) {
+    const { h, svg } = picture("#ffffff");
+    draw(svg, "rect", { x: "60", y: "0", width: "20", height: "100", fill: band, "data-guide": "" });
+    draw(svg, "rect", { x: "0", y: "40", width: "200", height: "20", fill: "#333333", "data-mark": "bar" });
+    const got = found(h, "faint");
+    same(got.length, faint, `a bar across a narrow band of ${band}: ${got.join(" | ")}`);
+    if (faint) ok(got[0]!.startsWith('mark "bar" 1.29, needs 3 (#333333 on #444444) by its fill'), got[0]!);
+    unstage();
+  }
+}));
+
+test("measure: a guide that crosses a line away from the points of either box is read at points along the line", staged(() => {
+  // The guide from (0, 0) to (200, 100) meets the line from (0, 90) to (200, 30) at (112.5, 56.25).
+  const across = (guide: string) => {
+    const { h, svg } = picture("#ffffff");
+    draw(svg, "line", { x1: "0", y1: "0", x2: "200", y2: "100", stroke: guide, "stroke-width": "2", "data-guide": "" });
+    draw(svg, "path", { d: "M0 90 L200 30", stroke: "#333333", "stroke-width": "2", fill: "none", "data-mark": "line" });
+    const got = { faint: found(h, "faint"), cannot: found(h, "cannot") };
+    unstage();
+    return got;
+  };
+  const dark = across("#444444");
+  same(dark.faint.length, 1, `a line crossed by a dark guide: ${dark.faint.join(" | ")}`);
+  ok(dark.faint[0]!.startsWith('mark "line" 1.29, needs 3 (#333333 on #444444) by its stroke'), dark.faint[0]!);
+  same(across("#eeeeee"), { faint: [], cannot: [] }, "a line crossed by a light guide");
+}));
+
+test("measure: a guide's stroke under a mark is painted under it, both ways", staged(() => {
+  // A band drawn as a stroke: 40 pixels wide along the line, or 20 across it.
+  const under = (band: Record<string, string>, colour: string) => {
+    const { h, svg } = picture("#ffffff");
+    draw(svg, "line", { ...band, stroke: colour, fill: "none", "data-guide": "" });
+    draw(svg, "line", { x1: "0", y1: "50", x2: "200", y2: "50", stroke: "#333333", "stroke-width": "2", "data-mark": "line" });
+    const got = { faint: found(h, "faint"), cannot: found(h, "cannot") };
+    unstage();
+    return got;
+  };
+  const along = { x1: "0", y1: "50", x2: "200", y2: "50", "stroke-width": "40" };
+  const crossing = { x1: "70", y1: "0", x2: "70", y2: "100", "stroke-width": "20" };
+  for (const [name, band] of [["along", along], ["across", crossing]] as const) {
+    const dark = under(band, "#444444");
+    same(dark.faint.length, 1, `a dark band ${name} the line: ${dark.faint.join(" | ")}`);
+    ok(dark.faint[0]!.startsWith('mark "line" 1.29, needs 3 (#333333 on #444444) by its stroke'), dark.faint[0]!);
+    same(dark.cannot, [], `a dark band ${name} the line: nothing that cannot be read`);
+    same(under(band, "#f4f4f4"), { faint: [], cannot: [] }, `a band in a surface's colour ${name} the line`);
+  }
+  // Where a guide's stroke and fill both lie, the one painted last is under the mark: the stroke, unless the
+  // paint-order puts it first.
+  for (const [order, faint] of [["normal", 1], ["stroke", 0]] as const) {
+    const { h, svg } = picture("#ffffff");
+    draw(svg, "rect", { x: "0", y: "40", width: "200", height: "20", fill: "#f4f4f4", stroke: "#444444", "stroke-width": "40", "paint-order": order, "data-guide": "" });
+    draw(svg, "line", { x1: "10", y1: "50", x2: "190", y2: "50", stroke: "#333333", "stroke-width": "2", "data-mark": "line" });
+    const got = found(h, "faint");
+    same(got.length, faint, `a line on a guide whose paint-order is ${order}: ${got.join(" | ")}`);
+    unstage();
+  }
+}));
+
+test("measure: a guide drawn after a mark it lies over cannot be measured; drawn first it is read", staged(() => {
+  // Black at 0.8 over white is #333333, the line's own colour.
+  const drawn = (after: boolean, y: string) => {
+    const { h, svg } = picture("#ffffff");
+    const guide = () => draw(svg, "rect", { x: "0", y, width: "200", height: "20", fill: "#000000", "fill-opacity": "0.8", "data-guide": "" });
+    if (!after) guide();
+    draw(svg, "line", { x1: "0", y1: "50", x2: "200", y2: "50", stroke: "#333333", "stroke-width": "2", "data-mark": "line" });
+    if (after) guide();
+    const got = { faint: found(h, "faint"), cannot: found(h, "cannot") };
+    unstage();
+    return got;
+  };
+  same(drawn(true, "40").cannot, ['cannot measure: a guide drawn after the mark "line" it lies over, which is not read; draw guides first at rect'], "a guide drawn over the line");
+  same(drawn(true, "70"), { faint: [], cannot: [] }, "a guide drawn after the line, away from it");
+  const first = drawn(false, "40");
+  same(first.cannot, [], "the guide drawn first");
+  same(first.faint.length, 1, `the guide drawn first, under the line: ${first.faint.join(" | ")}`);
+  ok(first.faint[0]!.includes("(#333333 on #333333)"), first.faint[0]!);
+}));
+
 // Nothing painted in a picture goes unmeasured
 
 test("measure: a mark outside a picture cannot be measured", staged(() => {
@@ -953,11 +1063,11 @@ test("measure: every shape a picture paints is a mark or a guide, else it cannot
   }
   same(cannotOf("rect", { x: "10", y: "10", width: "50", height: "50", fill: "none", stroke: "none" }), [], "a rect that paints nothing");
   same(cannotOf("rect", { x: "10", y: "10", width: "50", height: "50", fill: "none", stroke: "#000000", "stroke-width": "0" }), [], "a rect with no fill and a stroke of no width");
-  // A use paints what it refers to; a shape in defs paints only through a use.
+  // A use paints what it refers to, which is not read; a shape in defs paints only through a use.
   const { h, svg } = picture("#ffffff");
   draw(draw(svg, "defs"), "circle", { id: "measure-dot", r: "4" });
   draw(svg, "use", { href: "#measure-dot", x: "50", y: "50" });
-  same(found(h, "cannot"), [neither("use")], "a use, and the circle in defs it refers to");
+  same(found(h, "cannot"), [unread("use")], "a use, and the circle in defs it refers to");
 }));
 
 test("measure: a shape with a marker cannot be measured; an arrowhead drawn as a marked shape is", staged(() => {
@@ -973,6 +1083,58 @@ test("measure: a shape with a marker cannot be measured; an arrowhead drawn as a
   draw(drawn, "line", { x1: "10", y1: "50", x2: "180", y2: "50", stroke: "#000000", "stroke-width": "2", "data-mark": "edge" });
   draw(drawn, "path", { d: "M180,44 L192,50 L180,56 z", fill: "#000000", "data-mark": "edge" });
   same(contrastFindings(own).findings, [], "an arrowhead drawn as a marked shape of its own");
+}));
+
+test("measure: a foreignObject, an image and a use in a picture cannot be measured, marked or not", staged(() => {
+  const cannotOf = (build: (svg: SVGElement) => void) => {
+    const { h, svg } = picture("#ffffff");
+    build(svg);
+    const got = { cannot: found(h, "cannot"), faint: found(h, "faint") };
+    unstage();
+    return got;
+  };
+  // A faint mark drawn as a box of the page inside a foreignObject, and an unmarked one.
+  for (const marked of [true, false]) {
+    const got = cannotOf((svg) => {
+      const box = document.createElement("div");
+      box.style.cssText = "inline-size: 20px; block-size: 40px; background-color: #eeeeee";
+      if (marked) box.dataset.mark = "bar";
+      draw(svg, "foreignObject", { x: "0", y: "0", width: "200", height: "100" }).append(box);
+    });
+    const markOn = "cannot measure: the div carries data-mark, but only a path, line, polyline, polygon, rect, circle or ellipse is read as a mark at div";
+    same(got, { cannot: marked ? [markOn, unread("foreignObject")] : [unread("foreignObject")], faint: [] }, `a ${marked ? "marked" : "plain"} box in a foreignObject`);
+  }
+  same(cannotOf((svg) => draw(svg, "image", { x: "0", y: "0", width: "20", height: "20" })), { cannot: [unread("image")], faint: [] }, "an image");
+  same(cannotOf((svg) => draw(svg, "image", { x: "0", y: "0", width: "20", height: "20", "data-mark": "photo" })), { cannot: [unread("image")], faint: [] }, "an image marked as a mark");
+  // A use of a dark symbol under a light line would read as the use's own fill; a use marked as a mark as well.
+  same(cannotOf((svg) => {
+    draw(draw(svg, "defs"), "rect", { id: "measure-band", width: "200", height: "100", fill: "#222222" });
+    draw(svg, "use", { href: "#measure-band", "data-guide": "" });
+    draw(svg, "line", { x1: "0", y1: "50", x2: "200", y2: "50", stroke: "#dddddd", "stroke-width": "2", "data-mark": "line" });
+  }).cannot, [unread("use")], "a use as a guide");
+  same(cannotOf((svg) => {
+    draw(draw(svg, "defs"), "circle", { id: "measure-node", r: "6", fill: "#eeeeee" });
+    draw(svg, "use", { href: "#measure-node", x: "50", y: "50", "data-mark": "node" });
+  }), { cannot: [unread("use")], faint: [] }, "a use as a mark");
+}));
+
+test("measure: data-mark and data-guide are read only on a path, line, polyline, polygon, rect, circle or ellipse", staged(() => {
+  const on = (what: string, tag: string) => `cannot measure: the ${tag} carries data-${what}, but only a path, line, polyline, polygon, rect, circle or ellipse is read as a ${what} at ${tag}`;
+  for (const [attribute, what] of [["data-mark", "mark"], ["data-guide", "guide"]] as const) {
+    // A group marked around an unmarked shape: the group is not read, and the shape is neither.
+    const { h, svg } = picture("#ffffff");
+    draw(draw(svg, "g", { [attribute]: "" }), "rect", { x: "0", y: "0", width: "20", height: "40", fill: "#eeeeee" });
+    same(found(h, "cannot"), [on(what, "g"), "cannot measure: a shape in a picture that is neither a mark nor a guide at rect"], `a ${attribute} on a g`);
+    same(found(h, "faint"), [], `a ${attribute} on a g: no faint mark read`);
+    unstage();
+    const { h: whole, svg: marked } = picture("#ffffff");
+    marked.setAttribute(attribute, "");
+    same(found(whole, "cannot"), [on(what, "svg")], `a ${attribute} on the svg`);
+    unstage();
+  }
+  const h = host();
+  put(h, "div", { "inline-size": "20px", "block-size": "40px" }).dataset.guide = "";
+  same(found(h, "cannot"), ["cannot measure: a guide outside a picture at div"], "a guide drawn as a box of the page");
 }));
 
 // A mark is judged by the part that identifies it
@@ -1001,6 +1163,57 @@ test("measure: a mark is judged by the stronger of its stroke and its fill, and 
   same(found(h, "faint").length, 2, "a straight path and a line in #969696, each with the default black fill");
 }));
 
+test("measure: a fill too thin for the first points is still read: a faint ring 3 pixels wide, marked and unmarked", staged(() => {
+  // #EEEEEE is 1.16 on white.
+  const { h, svg } = picture("#ffffff");
+  draw(svg, "path", { d: ring(50, 47), fill: "#eeeeee", "data-mark": "ring" });
+  const faint = found(h, "faint");
+  same(faint.length, 1, `a faint ring, marked: ${faint.join(" | ")}`);
+  ok(faint[0]!.startsWith('mark "ring" 1.16, needs 3 (#EEEEEE on #FFFFFF) by its fill'), faint[0]!);
+  same(found(h, "cannot"), [], "a faint ring, marked: nothing that cannot be read");
+  unstage();
+  const { h: plain, svg: drawn } = picture("#ffffff");
+  draw(drawn, "path", { d: ring(50, 47), fill: "#eeeeee" });
+  same(found(plain, "cannot"), ["cannot measure: a shape in a picture that is neither a mark nor a guide at path"], "a faint ring, unmarked");
+}));
+
+test("measure: a mark whose fill has no area to be found is judged by its stroke, else it cannot be measured", staged(() => {
+  const { h, svg } = picture("#ffffff");
+  draw(svg, "path", { d: "M0 80 L200 20", fill: "#000000", "data-mark": "line" });
+  same(found(h, "cannot"), ["cannot measure: no point inside the mark's fill is found, and it has no stroke to judge it by at path"], "a straight path with a fill and no stroke");
+  same(found(h, "faint"), [], "a straight path with a fill and no stroke: not judged");
+  unstage();
+  const { h: stroked, svg: drawn } = picture("#ffffff");
+  draw(drawn, "path", { d: "M0 80 L200 20", fill: "#000000", stroke: "#969696", "stroke-width": "2", "data-mark": "line" });
+  same(found(stroked, "cannot"), [], "the straight path with a stroke");
+  same(found(stroked, "faint").length, 1, "the straight path judged by its stroke of #969696");
+}));
+
+test("measure: a stroke under a pixel wide on screen is not the part a mark holds by", staged(() => {
+  // The slice's fill, #EEEEEE, is 1.16 on white; its black stroke would hold.
+  // k is how many times the picture is drawn at its viewBox's size; the slice is the same on screen.
+  const slice = (width: string, k = 1) => {
+    const { h, svg } = picture("#ffffff");
+    svg.setAttribute("viewBox", `0 0 ${200 / k} ${100 / k}`);
+    const d = `M${100 / k},${50 / k} L${100 / k},0 A${50 / k},${50 / k} 0 0 1 ${150 / k},${50 / k} Z`;
+    draw(svg, "path", { d, fill: "#eeeeee", stroke: "#000000", "stroke-width": width, "data-mark": "slice" });
+    const got = found(h, "faint");
+    unstage();
+    return got;
+  };
+  const hair = slice("0.25");
+  same(hair.length, 1, `a faint slice with a hairline stroke: ${hair.join(" | ")}`);
+  ok(hair[0]!.startsWith('mark "slice" 1.16, needs 3 (#EEEEEE on #FFFFFF) by its fill'), hair[0]!);
+  same(slice("1"), [], "a stroke of a pixel");
+  // On screen: 0.5 in a picture drawn at twice its viewBox is a pixel; 2 at a quarter is half a pixel.
+  same(slice("0.5", 2), [], "a stroke of 0.5 drawn at twice its size");
+  same(slice("2", 0.25).length, 1, "a stroke of 2 drawn at a quarter of its size");
+  // A mark drawn only by a stroke under a pixel is not seen.
+  const { h, svg } = picture("#ffffff");
+  draw(svg, "line", { x1: "0", y1: "50", x2: "200", y2: "50", stroke: "#000000", "stroke-width": "0.5", "data-mark": "line" });
+  same(found(h, "faint"), ['mark "line" is not seen: its stroke is 0.50 pixels wide on screen, needs 1, and it has no fill at line'], "a black line half a pixel wide");
+}));
+
 // More cases of what a mark is judged against
 
 test("measure: text in a foreignObject is text inside a picture, and is not read as text", staged(() => {
@@ -1010,6 +1223,7 @@ test("measure: text in a foreignObject is text inside a picture, and is not read
   draw(svg, "foreignObject", { x: "0", y: "0", width: "200", height: "50" }).append(words);
   same(found(h, "picture"), ['text inside a picture: "Held in a foreign object" at p'], "text in a foreignObject");
   same(readTexts(h).readings, [], "the text read");
+  same(found(h, "cannot"), [unread("foreignObject")], "the foreignObject itself");
 }));
 
 test("measure: a mark in currentColor is measured in the colour it takes", staged(() => {

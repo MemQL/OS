@@ -721,8 +721,10 @@ func TestAWelcomeThatFailsDoesNotStopThePage(t *testing.T) {
 }
 
 // twelveKitsDoc is Branding's document for an account holding the most kits
-// it may offer, twelve: the seven built-in kits, then five more made from
-// them under ids of their own, each with its marks for light and dark.
+// it may offer, twelve: the seven built-in kits, then five more with the
+// marks of the first five for light and dark, under ids and colours of their
+// own (moreKits), in hues the seven do not take: red, orange, gold, teal and
+// rose. Their series are worked out from their accents.
 func twelveKitsDoc(t *testing.T) string {
 	t.Helper()
 	var doc struct {
@@ -735,6 +737,7 @@ func twelveKitsDoc(t *testing.T) string {
 		extra := maps.Clone(doc.Kits[i])
 		extra["id"] = "more-" + strconv.Itoa(i+1)
 		extra["name"] = "More " + strconv.Itoa(i+1)
+		extra["light"], extra["dark"] = moreKits[i][0], moreKits[i][1]
 		doc.Kits = append(doc.Kits, extra)
 	}
 	b, err := json.Marshal(doc)
@@ -744,17 +747,42 @@ func twelveKitsDoc(t *testing.T) string {
 	return string(b)
 }
 
+// moreKits are the colours of twelveKitsDoc's five more kits, light then dark.
+var moreKits = [5][2]map[string]string{
+	{
+		{"background": "#FAF5F4", "text": "#1E1311", "accent": "#B42318", "onAccent": "#FFFFFF"},
+		{"background": "#120A09", "text": "#F3E9E7", "accent": "#FF9C8F", "onAccent": "#2A0A06"},
+	},
+	{
+		{"background": "#FAF6F2", "text": "#1F160E", "accent": "#B54708", "onAccent": "#FFFFFF"},
+		{"background": "#120D08", "text": "#F4ECE4", "accent": "#FFB066", "onAccent": "#2B1503"},
+	},
+	{
+		{"background": "#F9F7F0", "text": "#1C180B", "accent": "#8A6100", "onAccent": "#FFFFFF"},
+		{"background": "#110F07", "text": "#F2EEE2", "accent": "#F2C94C", "onAccent": "#241A00"},
+	},
+	{
+		{"background": "#F3F8F8", "text": "#0C1C1D", "accent": "#0E7C86", "onAccent": "#FFFFFF"},
+		{"background": "#071112", "text": "#E5F0F0", "accent": "#5ED3DC", "onAccent": "#022326"},
+	},
+	{
+		{"background": "#FAF5F6", "text": "#201216", "accent": "#C0264F", "onAccent": "#FFFFFF"},
+		{"background": "#120A0C", "text": "#F4E8EB", "accent": "#FF94B0", "onAccent": "#2B0611"},
+	},
+}
+
 // TestTheWelcomesDocumentStaysUnderItsCap caps the welcome's document as it
 // is served to an account holding twelve kits, the most it may offer: every
 // look's twenty-six colours in light and dark for each kit, the kits' marks,
 // the looks and the kinds. On 15 December 2026 it is 288,518 bytes raw and
-// 19,263 gzipped. The caps leave room for stage 3's six kinds, each at most
-// 16 KiB as JSON in the kinds' list (98,304 bytes raw, taken as 24,576
-// gzipped at a quarter), which makes 386,822 raw and 43,839 gzipped, and a
-// margin over that: 416 KiB raw (425,984, a margin of 39,162, about 10%)
-// and 48 KiB gzipped (49,152, a margin of 5,313, about 12%).
+// 25,640 gzipped (with the five more kits in copies of the seven's colours it
+// was 19,263 gzipped: gzip folded the copies). The caps leave room for stage
+// 3's six kinds, each at most 16 KiB as JSON in the kinds' list (98,304 bytes
+// raw, taken as 24,576 gzipped at a quarter), which makes 386,822 raw and
+// 50,216 gzipped, and a margin of about 12% over that: 423 KiB raw (433,152,
+// a margin of 46,330) and 55 KiB gzipped (56,320, a margin of 6,104).
 func TestTheWelcomesDocumentStaysUnderItsCap(t *testing.T) {
-	const capRaw, capGzipped = 416 << 10, 48 << 10
+	const capRaw, capGzipped = 423 << 10, 55 << 10
 	f, h := shellOf(t, webapp.Source())
 	f.brands.docs[primaryAccount] = twelveKitsDoc(t)
 	raw := ask(t, h, http.MethodGet, "/_interface/welcome", nil)
@@ -767,6 +795,18 @@ func TestTheWelcomesDocumentStaysUnderItsCap(t *testing.T) {
 	}
 	if len(w.Kits) != 12 {
 		t.Fatalf("the welcome offers %d kits, want the twelve the account holds", len(w.Kits))
+	}
+	// Each kit's colours are its own: gzip would fold a copy of a kit's
+	// palettes into the kit's, and the document would measure less than
+	// twelve kits do.
+	for _, l := range w.Looks {
+		light, dark := map[look.Palette]bool{}, map[look.Palette]bool{}
+		for _, k := range w.Kits {
+			light[w.Colours[l.ID][k.ID].Light], dark[w.Colours[l.ID][k.ID].Dark] = true, true
+		}
+		if len(light) != 12 || len(dark) != 12 {
+			t.Fatalf("in look %s the twelve kits have %d palettes of their own in light and %d in dark, want 12", l.ID, len(light), len(dark))
+		}
 	}
 	zipped := ask(t, h, http.MethodGet, "/_interface/welcome", asksGzip)
 	if zipped.header.Get("Content-Encoding") != "gzip" || !bytes.Equal(gunzip(t, zipped.body), raw.body) {
