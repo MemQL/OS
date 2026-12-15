@@ -136,14 +136,17 @@ export function makeFlow(
 }
 
 /**
- * Calls an end the page gave the flow. A throw is reported to the page, not
- * handed back, and the flow stays where it is.
+ * Calls an end the page gave the flow, and says whether it ran without a
+ * throw. A throw is reported to the page, not handed back; the flow decides
+ * where to go after it.
  */
-export function callEnd(end: () => void): void {
+export function callEnd(end: () => void): boolean {
   try {
     end();
+    return true;
   } catch (e) {
     reportError(e);
+    return false;
   }
 }
 

@@ -243,15 +243,27 @@ test("too many tries after cancel holds at the first step", async () => {
   same(flow.state(), { step: "start", busy: false, held: true, values: {} }, "the state");
 });
 
-test("a sign-in whose end throws stays where it is", async () => {
+test("a page that fails after sign-in shows the server notice and is not left waiting", async () => {
   const ports = fakePorts();
   const flow = signInFlow(ports, {
     signedIn() {
-      throw new Error("a broken end");
+      throw new Error("a broken page");
     },
   });
-  let rejected: unknown;
-  await flow.act("passkeySignIn").catch((e: unknown) => (rejected = e));
-  same(rejected, undefined, "act rejected");
-  same(flow.state(), { step: "finishing", busy: true, held: false, values: {} }, "the state");
+  const reported: unknown[] = [];
+  const listen = (e: ErrorEvent) => {
+    reported.push(e.error);
+    e.preventDefault();
+  };
+  window.addEventListener("error", listen);
+  try {
+    let rejected: unknown;
+    await flow.act("passkeySignIn").catch((e: unknown) => (rejected = e));
+    same(rejected, undefined, "act rejected");
+    same(flow.state(), { step: "problem", busy: false, notice: { id: "server" }, held: false, values: {} }, "the state");
+    same(reported.length, 1, "errors reported");
+    same((reported[0] as Error | undefined)?.message, "a broken page", "the error reported");
+  } finally {
+    window.removeEventListener("error", listen);
+  }
 });

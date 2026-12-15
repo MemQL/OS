@@ -198,3 +198,31 @@ test("adding a passkey: an end that throws leaves the flow where it is", async (
   same(rejected, undefined, "act rejected");
   same(flow.state(), { step: "done", busy: false, held: false, values: { label: "My Mac" } }, "the state");
 });
+
+/** An add-passkey flow cancelled while registerFinish has not answered, then answered. */
+async function cancelAtFinish(answer: Result<{ label: string }>): Promise<Flow> {
+  const ports = fakePorts();
+  const finish = later<Result<{ label: string }>>();
+  ports.identity.registerFinish = () => (ports.calls.push("identity.registerFinish"), finish.call());
+  const { flow } = adding(ports);
+  const running = flow.act("passkeyCreate", { label: "My Mac" });
+  await settled();
+  same(ports.calls, ["passkey.supported", "identity.registerBegin", "passkey.create", "identity.registerFinish"], "calls");
+  same(flow.state().step, "waiting", "the step while registerFinish has not answered");
+  await flow.act("cancel", {});
+  finish.answer(answer);
+  await running;
+  return flow;
+}
+
+test("adding a passkey: a passkey the node kept after a cancel is shown as added", async () => {
+  const flow = await cancelAtFinish({ ok: true, value: { label: "My Mac" } });
+  same(flow.state(), { step: "done", busy: false, held: false, values: { label: "My Mac" } }, "the state");
+});
+
+test("adding a passkey: a refusal after a cancel at the finish returns to the first step", async () => {
+  let flow = await cancelAtFinish(refused(401, "enrolment_invalid", "r-11"));
+  same(flow.state(), { step: "start", busy: false, held: false, values: { label: "My Mac" } }, "the state after enrolment_invalid");
+  flow = await cancelAtFinish(refused(429, "rate_limited", "r-12"));
+  same(flow.state(), { step: "start", busy: false, held: true, values: { label: "My Mac" } }, "the state after rate_limited");
+});

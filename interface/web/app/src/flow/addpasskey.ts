@@ -34,7 +34,7 @@ export function addPasskeyFlow(ports: Ports, code: string, ends: { goSignIn(): v
       return;
     }
     if (does === "goSignIn") {
-      if (at === "done") callEnd(() => ends.goSignIn());
+      if (at === "done") callEnd(() => ends.goSignIn()); // a throw leaves the flow at done
       return;
     }
     if (does !== "passkeyCreate" || (at !== "start" && at !== "problem")) return;

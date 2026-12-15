@@ -50,7 +50,8 @@ export function signInFlow(ports: Ports, ends: { signedIn(session: Session): voi
       if (!live()) return;
       if (!session.ok) return core.go("problem", noticeOf("server", session.failure));
       core.gate.settle();
-      callEnd(() => ends.signedIn(session.value));
+      // A page that fails after sign-in must not leave the person waiting.
+      if (!callEnd(() => ends.signedIn(session.value))) core.go("problem", { id: "server" });
     });
   });
 }
