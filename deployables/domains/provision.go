@@ -102,6 +102,10 @@ const fieldManager = "memql-custom-domain"
 // It carries no issuer annotation: the explicit Certificate owns issuance and
 // renewal, and an annotation would have ingress-shim create a second
 // Certificate for the same Secret, competing with the one the sweep reads.
+//
+// The site's id is an annotation, not a label. A label value holds at most 63
+// characters, and a published package's site id is "pkg-" and 64 hex
+// characters: as a label, the API server refuses the whole Ingress.
 func IngressObject(req BindRequest) map[string]any {
 	name := objectName(req.DomainID)
 	return map[string]any{
@@ -111,9 +115,11 @@ func IngressObject(req BindRequest) map[string]any {
 			"name":      name,
 			"namespace": req.Namespace,
 			"labels": map[string]any{
-				"app.kubernetes.io/part-of":  "memql",
-				"app.kubernetes.io/name":     "custom-domain",
-				"memql/custom-domain-id":     shortID(req.DomainID),
+				"app.kubernetes.io/part-of": "memql",
+				"app.kubernetes.io/name":    "custom-domain",
+				"memql/custom-domain-id":    shortID(req.DomainID),
+			},
+			"annotations": map[string]any{
 				"memql/custom-domain-siteId": shortID(req.SiteID),
 			},
 		},

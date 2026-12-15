@@ -360,11 +360,14 @@ func TestUnbindReportsARefusedDeletionAsARemovalFailure(t *testing.T) {
 var labelValue = regexp.MustCompile(`^(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])?$`)
 
 // A row id may arrive in full. The objects carry the bare short id, in their
-// names and their labels, and a bare id gives the very same objects.
+// names and their labels, and a bare id gives the very same objects. The site's
+// id rides in an annotation, not a label: a published package's site id is
+// "pkg-" and 64 hex characters, past a label value's 63.
 func TestTheObjectsCarryTheBareShortIDOfAFullRowID(t *testing.T) {
 	for _, tc := range []struct{ domain, site string }{
 		{"abc123", "s1"},
 		{"0f8fad5b-d9cb-469f-a165-70867728950e", "7c9e6679-7425-40de-944b-e07fc1f90ae7"},
+		{"0f8fad5b-d9cb-469f-a165-70867728950e", "pkg-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"},
 	} {
 		full := testBindRequest()
 		full.DomainID = "v1:deployables:customDomain:" + tc.domain
@@ -382,8 +385,12 @@ func TestTheObjectsCarryTheBareShortIDOfAFullRowID(t *testing.T) {
 			if labels["memql/custom-domain-id"] != tc.domain {
 				t.Errorf("%s is labelled with the domain %v, want %s", obj["kind"], labels["memql/custom-domain-id"], tc.domain)
 			}
-			if obj["kind"] == "Ingress" && labels["memql/custom-domain-siteId"] != tc.site {
-				t.Errorf("the Ingress is labelled with the site %v, want %s", labels["memql/custom-domain-siteId"], tc.site)
+			annotations, _ := meta["annotations"].(map[string]any)
+			if obj["kind"] == "Ingress" && annotations["memql/custom-domain-siteId"] != tc.site {
+				t.Errorf("the Ingress is annotated with the site %v, want %s", annotations["memql/custom-domain-siteId"], tc.site)
+			}
+			if _, ok := labels["memql/custom-domain-siteId"]; ok {
+				t.Errorf("%s carries the site's id as a label, which a long site id breaks", obj["kind"])
 			}
 			for key, value := range labels {
 				if v, _ := value.(string); len(v) > 63 || !labelValue.MatchString(v) {
