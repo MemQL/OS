@@ -206,8 +206,14 @@ func TestStartersOfAScreenWithAPiece(t *testing.T) {
 	for name, shapes := range pieceShapes() {
 		for _, s := range shapes {
 			made := generate.Starters(s)
-			if len(made) < 6 {
-				t.Fatalf("%v: %d starters, want at least 6: %v", s.Roles, len(made), names(made))
+			without := s
+			without.Roles = slices.DeleteFunc(slices.Clone(s.Roles), func(r screen.Role) bool { return string(r) == name })
+			want := names(generate.Starters(without))
+			if len(want) < 6 {
+				t.Fatalf("%v: %d starters without the piece, want at least 6: %v", without.Roles, len(want), want)
+			}
+			if got := names(made); !slices.Equal(got, want) {
+				t.Fatalf("%v: starters %v, want the same as without the piece: %v", s.Roles, got, want)
 			}
 			checkMade(t, s, made)
 			for _, m := range made {

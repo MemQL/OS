@@ -4,6 +4,10 @@
 // The contents only name a piece and say what it reads with no data; the
 // data is neither contents nor arrangement. The package imports only the
 // standard library, so any flow can make the data.
+//
+// Every kind's check uses the shared helpers below instead of its own: isID
+// for an id in the contents' form, chars for a length in characters, and
+// finite for a number that is neither NaN nor an infinity.
 package pieces
 
 import (
@@ -12,8 +16,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"reflect"
+	"regexp"
 	"strings"
+	"unicode/utf8"
 )
 
 // checks holds each kind's check of its data, by role: it reads the data with
@@ -209,4 +216,30 @@ func jsonFields(t reflect.Type) map[string]reflect.Type {
 		fields[tag] = f.Type
 	}
 	return fields
+}
+
+// idPattern is the contents' id form, the same one the screen package holds
+// as idPattern in interface/screen/contents.go.
+var idPattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
+
+// isID reports whether s is an id in the contents' form: a lower-case letter,
+// then up to 39 lower-case letters, digits or hyphens.
+func isID(s string) bool { return idPattern.MatchString(s) }
+
+// chars holds s to a length of min to max characters (not bytes), and names
+// what it is in the error.
+func chars(what, s string, min, max int) error {
+	if n := utf8.RuneCountInString(s); n < min || n > max {
+		return fmt.Errorf("%s is %d characters, want %d to %d", what, n, min, max)
+	}
+	return nil
+}
+
+// finite refuses a number that is NaN or an infinity, and names what it is
+// in the error.
+func finite(what string, v float64) error {
+	if math.IsNaN(v) || math.IsInf(v, 0) {
+		return fmt.Errorf("%s is not a finite number", what)
+	}
+	return nil
 }

@@ -91,8 +91,8 @@ func TestMistakesStopTheStart(t *testing.T) {
 			return withData(withFigures(d), "figures", `{"periods":[]} {}`)
 		}, "one JSON value"},
 	}
-	if got := build(drafts()); len(got) != 4 {
-		t.Fatalf("the drafts as they are build %d kinds, want 4", len(got))
+	if got := build(drafts()); len(got) != len(drafts()) {
+		t.Fatalf("the drafts as they are build %d kinds, want %d", len(got), len(drafts()))
 	}
 	for name, m := range mistakes {
 		t.Run(name, func(t *testing.T) {
@@ -126,11 +126,12 @@ func TestKindsKeepToTheWelcomesList(t *testing.T) {
 	savedKinds, savedWelcome := kinds, welcome
 	t.Cleanup(func() { kinds, welcome = savedKinds, savedWelcome })
 
+	before := ids(All())
 	d := drafts()
 	extra := d[2]
 	extra.kind.ID = "extra"
 	kinds = build(append(d, extra))
-	if got := ids(All()); !slices.Equal(got, []string{"signin", "form", "detail", "list", "extra"}) {
+	if got := ids(All()); !slices.Equal(got, append(slices.Clone(before), "extra")) {
 		t.Fatalf("All() = %v", got)
 	}
 	if got := ids(Kinds()); !slices.Equal(got, []string{"signin", "form", "detail", "list"}) {
@@ -153,8 +154,12 @@ func TestKindsKeepToTheWelcomesList(t *testing.T) {
 // the start.
 func TestTheWelcomesListNamesKinds(t *testing.T) {
 	all := build(drafts())
-	if got := offered(all, []string{"signin", "form", "detail", "list"}); len(got) != 4 {
-		t.Fatalf("offered the four: %d kinds", len(got))
+	var every []string
+	for _, k := range all {
+		every = append(every, k.ID)
+	}
+	if got := offered(all, every); len(got) != len(all) {
+		t.Fatalf("offered all %d kinds: %d kinds", len(all), len(got))
 	}
 	for list, says := range map[string][]string{
 		`"menu"`: {"signin", "menu"},

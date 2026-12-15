@@ -146,9 +146,9 @@ func (r recipe) arrangement(s screen.Shape) screen.Arrangement {
 	// A piece is drawn its first way, and takes the width a list does. Each
 	// piece's option is named as its role is.
 	for _, option := range screen.AllOptions {
-		if r := screen.Role(option.Name); slices.Contains(screen.PieceRoles, r) {
+		if role := screen.Role(option.Name); slices.Contains(screen.PieceRoles, role) {
 			o.Set(option.Name, option.Values[0])
-			if s.Has(r) {
+			if s.Has(role) {
 				o.Width = "wide"
 			}
 		}

@@ -56,8 +56,8 @@ func TestKindsInOrder(t *testing.T) {
 	}
 }
 
-// Today every kind is one the welcome offers: All and Kinds hold the same
-// four, in order, each call a fresh copy.
+// All holds the four kinds first, in order, then any a later task adds;
+// Kinds holds exactly the four the welcome offers; each call a fresh copy.
 func TestAllAndKindsHoldTheFourKinds(t *testing.T) {
 	var all, offered []string
 	for _, k := range examples.All() {
@@ -67,8 +67,8 @@ func TestAllAndKindsHoldTheFourKinds(t *testing.T) {
 		offered = append(offered, k.ID)
 	}
 	ids := []string{"signin", "form", "detail", "list"}
-	if !slices.Equal(all, ids) || !slices.Equal(offered, ids) {
-		t.Fatalf("All() = %v and Kinds() = %v, want %v for both", all, offered, ids)
+	if len(all) < len(ids) || !slices.Equal(all[:len(ids)], ids) || !slices.Equal(offered, ids) {
+		t.Fatalf("All() = %v and Kinds() = %v, want %v first in All() and exactly that in Kinds()", all, offered, ids)
 	}
 	for _, k := range examples.All() {
 		if got, ok := examples.ByID(k.ID); !ok || got.ID != k.ID || len(got.Ways) != len(k.Ways) {
