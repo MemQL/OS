@@ -1,0 +1,25 @@
+{
+  "format": 1, "id": "editorial", "name": "Editorial",
+  "family": "character", "place": 2, "label": "Like a magazine", "skin": true,
+  "type": {
+    "text": "ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+    "display": "\"Palatino Linotype\", Palatino, Georgia, ui-serif, serif",
+    "size": { "small": 13, "body": 17, "lead": 21, "title": 52 },
+    "weight": { "regular": 400, "strong": 600 },
+    "leading": { "tight": 1.05, "body": 1.65 },
+    "tracking": { "title": -0.02, "body": 0 }
+  },
+  "brandSizes": {
+    "mark": { "small": 24, "medium": 32, "large": 48 },
+    "name": { "small": 18, "medium": 22, "large": 30 }
+  },
+  "space": [0, 4, 8, 12, 16, 24, 40, 56, 80, 112],
+  "shape": { "control": 0, "panel": 0, "line": 1 },
+  "control": { "height": { "compact": 44, "normal": 52, "roomy": 60 }, "pad": 28 },
+  "motion": { "fast": 140, "base": 260, "curve": "cubic-bezier(0.25, 0, 0, 1)" },
+  "colour": {
+    "raise": 0.02, "sink": 0.04, "wash": 0.08, "line": 0.14, "lineStrong": 0.6, "quiet": 0.62,
+    "problem": { "light": "#B42318", "dark": "#F97066" },
+    "success": { "light": "#067647", "dark": "#47CD89" }
+  }
+}

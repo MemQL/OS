@@ -1,0 +1,176 @@
+/* Terminal: one monospaced face, square corners and one-pixel lines. A
+   marker before the title, fields as underlined prompts, the primary action
+   an inverse block, quiet actions in brackets. Compact.
+
+   A skin's selectors weigh as much as plain.css's rules they restyle, and
+   come after them, so they win. Where plain.css changes a rule below 720
+   pixels, so does this skin. */
+@scope (.mi[data-look="terminal"]) to (:scope .mi) {
+  /* A panel: a box with a hard offset shadow of the hairline's colour. */
+  :scope[data-surface="panel"] .mi-column {
+    background-color: var(--mi-c-background);
+    border-color: var(--mi-c-lineStrong);
+    box-shadow: 6px 6px 0 var(--mi-c-line);
+  }
+
+  :scope[data-frame="full"] .mi-column {
+    background-color: var(--mi-c-background);
+    border-color: var(--mi-c-accentEdge);
+    box-shadow: none;
+  }
+
+  :scope [data-region="bar"] {
+    padding-block: var(--mi-space-3);
+    border-block-end: var(--mi-line) dashed var(--mi-c-lineStrong);
+  }
+
+  :scope [data-role="brand"] { letter-spacing: 0.02em; }
+
+  .mi-name::after {
+    content: "_";
+    color: var(--mi-c-accentText);
+  }
+
+  :scope [data-region="aside"] .mi-name::after,
+  :scope [data-region="backdrop"] .mi-name::after { color: inherit; }
+
+  :scope [data-role="title"]::before {
+    content: ">";
+    margin-inline-end: 0.6ch;
+    color: var(--mi-c-accentText);
+  }
+
+  :scope [data-role="lead"] { font-size: var(--mi-size-body); }
+
+  /* A notice: a dashed box of its tone, a symbol before its words. */
+  .mi-notice {
+    padding: var(--mi-space-3);
+    border: var(--mi-line) dashed var(--mi-tone);
+  }
+
+  .mi-notice > p:first-child::before {
+    content: "*";
+    margin-inline-end: 1ch;
+    color: var(--mi-c-textQuiet);
+    font-weight: var(--mi-weight-strong);
+  }
+
+  .mi-notice[data-tone="problem"] > p:first-child::before { content: "!"; color: var(--mi-c-problem); }
+  .mi-notice[data-tone="success"] > p:first-child::before { content: "\2713"; color: var(--mi-c-success); }
+
+  /* Labels in small capitals, as a comment; a field as a prompt on a line. */
+  .mi-field { gap: var(--mi-space-1); }
+
+  .mi-field label,
+  .mi-choice legend,
+  .mi-facts dt {
+    font-size: var(--mi-size-small);
+    font-weight: var(--mi-weight-regular);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--mi-c-textQuiet);
+  }
+
+  .mi-field label::before,
+  .mi-choice legend::before {
+    content: "//";
+    margin-inline-end: 1ch;
+  }
+
+  .mi-field input {
+    padding-inline: var(--mi-space-2);
+    background-color: transparent;
+    border-width: 0 0 var(--mi-line);
+    border-color: var(--mi-c-text);
+    caret-color: var(--mi-c-accentText);
+    transition-property: border-color, box-shadow;
+  }
+
+  .mi-field input:hover { box-shadow: inset 0 -1px 0 var(--mi-c-text); }
+
+  .mi-field input:focus {
+    border-color: var(--mi-c-focus);
+    box-shadow: inset 0 -1px 0 var(--mi-c-focus);
+  }
+
+  /* Actions in capitals. The primary an inverse block. */
+  .mi-action {
+    font-size: var(--mi-size-small);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    transition-property: background-color, border-color, color, box-shadow;
+  }
+
+  .mi-action[data-weight="primary"] {
+    background-color: var(--mi-c-accent);
+    color: var(--mi-c-onAccent);
+  }
+
+  .mi-action[data-weight="primary"]:hover { box-shadow: 3px 3px 0 var(--mi-c-lineStrong); }
+  .mi-action[data-weight="primary"]:active { box-shadow: none; }
+
+  .mi-action[data-weight="secondary"] { background-color: transparent; }
+  .mi-action[data-weight="secondary"]:hover { background-color: var(--mi-c-wash); }
+
+  .mi-action[data-weight="quiet"]::before { content: "["; margin-inline-end: 0.5ch; color: var(--mi-c-textQuiet); }
+  .mi-action[data-weight="quiet"]::after { content: "]"; margin-inline-start: 0.5ch; color: var(--mi-c-textQuiet); }
+  .mi-action[data-weight="quiet"]:hover { color: var(--mi-c-accentText); }
+
+  .mi-action[data-weight][aria-disabled="true"] {
+    background-color: var(--mi-c-sunken);
+    color: var(--mi-c-textQuiet);
+    border-color: var(--mi-c-lineStrong);
+    border-style: dashed;
+    box-shadow: none;
+  }
+
+  /* Facts: a key and its value on a line. */
+  .mi-facts { gap: var(--mi-space-1); }
+
+  .mi-fact {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 2ch;
+  }
+
+  .mi-facts dt { flex: 0 0 12ch; }
+  .mi-facts dd { font-weight: var(--mi-weight-regular); }
+
+  /* A list: boxes of one line; marks in brackets. */
+  .mi-item {
+    background-color: transparent;
+    border-color: var(--mi-c-lineStrong);
+  }
+
+  .mi-item:hover { background-color: var(--mi-c-surface); }
+
+  :scope[data-collection="rows"] .mi-item { border-block-end-style: dashed; }
+
+  .mi-tags { gap: var(--mi-space-3); }
+
+  .mi-tag {
+    padding: 0;
+    border: none;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    font-weight: var(--mi-weight-strong);
+    color: var(--mi-c-accentText);
+  }
+
+  .mi-tag::before { content: "["; }
+  .mi-tag::after { content: "]"; }
+
+  .mi-preview { border-block-end: var(--mi-line) dashed var(--mi-c-lineStrong); }
+
+  :scope :focus-visible { outline-offset: 3px; }
+
+  @container mi (width < 720px) {
+    :scope[data-surface="panel"] .mi-column {
+      border: none;
+      box-shadow: none;
+    }
+
+    :scope[data-frame="full"] .mi-column { border: none; }
+  }
+}

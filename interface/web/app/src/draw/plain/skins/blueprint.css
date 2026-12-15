@@ -1,0 +1,182 @@
+/* Blueprint: a fine grid on the page, panels and controls as thin outlines
+   with no fill whose lines run on past their corners, dashed dividers, and
+   labels in spaced monospaced capitals. Precise and technical.
+
+   The grid joins two surfaces, so every ink holds on it at every point.
+   A panel's lines are drawn behind its contents, so they take no click.
+   A skin's selectors weigh as much as plain.css's rules they restyle, and
+   come after them, so they win. Where plain.css changes a rule below 720
+   pixels, so does this skin. */
+@scope (.mi[data-look="blueprint"]) to (:scope .mi) {
+  :scope {
+    background:
+      linear-gradient(var(--mi-c-wash) 1px, transparent 1px) 0 0 / 80px 80px,
+      linear-gradient(90deg, var(--mi-c-wash) 1px, transparent 1px) 0 0 / 80px 80px,
+      linear-gradient(var(--mi-c-sunken) 1px, transparent 1px) 0 0 / 16px 16px,
+      linear-gradient(90deg, var(--mi-c-sunken) 1px, transparent 1px) 0 0 / 16px 16px,
+      var(--mi-c-background);
+  }
+
+  /* A panel: an outline, its lines running on past its corners. */
+  :scope[data-surface="panel"] .mi-column {
+    position: relative;
+    z-index: 0;
+    background-color: transparent;
+    border-color: transparent;
+    border-radius: 0;
+  }
+
+  :scope[data-surface="panel"] .mi-column::before,
+  :scope[data-surface="panel"] .mi-column::after {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: -10px 0;
+    border-inline: var(--mi-line) solid var(--mi-c-accentEdge);
+  }
+
+  :scope[data-surface="panel"] .mi-column::after {
+    inset: 0 -10px;
+    border-inline: none;
+    border-block: var(--mi-line) solid var(--mi-c-accentEdge);
+  }
+
+  :scope[data-frame="full"] .mi-column { background-color: var(--mi-c-background); }
+
+  :scope [data-region="bar"] {
+    padding-block: var(--mi-space-3);
+    border-block-end-color: var(--mi-c-accentEdge);
+  }
+
+  :scope [data-role="brand"] {
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+  }
+
+  /* The title: a drawing's title block, in spaced capitals. */
+  :scope [data-role="title"] {
+    font-weight: var(--mi-weight-regular);
+    text-transform: uppercase;
+  }
+
+  :scope [data-role="lead"] { font-size: var(--mi-size-body); }
+
+  /* Labels: spaced monospaced capitals in the accent's ink. */
+  .mi-field label,
+  .mi-choice legend,
+  .mi-facts dt,
+  .mi-tags,
+  .mi-hint {
+    font-family: var(--mi-font-display);
+    font-size: var(--mi-size-small);
+    font-weight: var(--mi-weight-regular);
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--mi-c-accentText);
+  }
+
+  .mi-hint {
+    letter-spacing: 0.04em;
+    text-transform: none;
+    color: var(--mi-c-textQuiet);
+  }
+
+  .mi-notice {
+    padding: var(--mi-space-3);
+    background-color: var(--mi-c-background);
+    border: var(--mi-line) dashed var(--mi-tone);
+    border-inline-start: 3px solid var(--mi-tone);
+  }
+
+  /* A field: a thin outline on the page's own colour. */
+  .mi-field input {
+    background-color: var(--mi-c-background);
+    transition-property: border-color, box-shadow;
+  }
+
+  .mi-field input:hover { border-color: var(--mi-c-accentEdge); }
+
+  .mi-field input:focus {
+    border-color: var(--mi-c-focus);
+    box-shadow: 0 0 0 1px var(--mi-c-focus);
+  }
+
+  .mi-option input { border-width: var(--mi-line); }
+
+  /* Actions: monospaced capitals in outlines. */
+  .mi-action {
+    font-family: var(--mi-font-display);
+    font-size: 0.8125rem;
+    font-weight: var(--mi-weight-strong);
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    transition-property: background-color, border-color, color, box-shadow;
+  }
+
+  .mi-action[data-weight="primary"]:hover { box-shadow: 0 0 0 3px var(--mi-c-background), 0 0 0 4px var(--mi-c-accentEdge); }
+
+  .mi-action[data-weight="secondary"] {
+    background-color: var(--mi-c-background);
+    color: var(--mi-c-accentText);
+    border-color: var(--mi-c-accentEdge);
+  }
+
+  .mi-action[data-weight="secondary"]:hover { background-color: var(--mi-c-wash); }
+
+  .mi-action[data-weight="quiet"] {
+    color: var(--mi-c-accentText);
+    text-decoration-style: dashed;
+    text-decoration-thickness: 1px;
+  }
+
+  .mi-action[data-weight="quiet"]:hover { text-decoration-style: solid; }
+
+  .mi-action[data-weight][aria-disabled="true"] {
+    background-color: var(--mi-c-sunken);
+    color: var(--mi-c-textQuiet);
+    border-color: var(--mi-c-lineStrong);
+    border-style: dashed;
+    box-shadow: none;
+  }
+
+  /* Facts and rows between dashed lines. */
+  .mi-facts { gap: 0; }
+
+  .mi-fact {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    gap: var(--mi-space-3);
+    padding-block: var(--mi-space-2);
+    border-block-end: var(--mi-line) dashed var(--mi-c-lineStrong);
+  }
+
+  .mi-facts dd { font-weight: var(--mi-weight-regular); }
+
+  /* A list: outlined sheets on the page's colour. */
+  .mi-item {
+    background-color: var(--mi-c-background);
+    border-color: var(--mi-c-accentEdge);
+    border-radius: 0;
+  }
+
+  .mi-item-label { font-weight: 500; }
+
+  :scope[data-collection="rows"] .mi-item { border-block-end: var(--mi-line) dashed var(--mi-c-lineStrong); }
+
+  .mi-tag {
+    padding-inline: var(--mi-space-1);
+    border-color: var(--mi-c-accentEdge);
+    border-radius: 0;
+  }
+
+  .mi-preview { outline: var(--mi-line) solid var(--mi-c-line); }
+
+  .mi-item-actions .mi-action[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--mi-c-background); }
+
+  :scope :focus-visible { outline-style: dashed; }
+
+  @container mi (width < 720px) {
+    :scope[data-surface="panel"] .mi-column::before,
+    :scope[data-surface="panel"] .mi-column::after { content: none; }
+  }
+}

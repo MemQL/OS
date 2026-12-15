@@ -3835,6 +3835,286 @@
         "base": 140,
         "curve": "cubic-bezier(0.2, 0, 0, 1)"
       }
+    },
+    {
+      "id": "terminal",
+      "name": "Terminal",
+      "family": "character",
+      "skin": true,
+      "type": {
+        "text": "ui-monospace, monospace",
+        "display": "ui-monospace, monospace",
+        "size": {
+          "body": 16,
+          "lead": 16,
+          "small": 13,
+          "title": 24
+        },
+        "weight": {
+          "regular": 400,
+          "strong": 700
+        },
+        "leading": {
+          "body": 1.5,
+          "tight": 1.25
+        },
+        "tracking": {
+          "body": 0,
+          "title": 0
+        }
+      },
+      "brandSizes": {
+        "mark": {
+          "large": 36,
+          "medium": 26,
+          "small": 20
+        },
+        "name": {
+          "large": 22,
+          "medium": 17,
+          "small": 15
+        }
+      },
+      "space": [
+        0,
+        4,
+        6,
+        8,
+        12,
+        16,
+        20,
+        28,
+        40,
+        56
+      ],
+      "shape": {
+        "control": 0,
+        "panel": 0,
+        "line": 1
+      },
+      "control": {
+        "height": {
+          "compact": 44,
+          "normal": 44,
+          "roomy": 52
+        },
+        "pad": 16
+      },
+      "motion": {
+        "fast": 60,
+        "base": 120,
+        "curve": "steps(2, end)"
+      }
+    },
+    {
+      "id": "editorial",
+      "name": "Editorial",
+      "family": "character",
+      "skin": true,
+      "type": {
+        "text": "ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+        "display": "\"Palatino Linotype\", Palatino, Georgia, ui-serif, serif",
+        "size": {
+          "body": 17,
+          "lead": 21,
+          "small": 13,
+          "title": 52
+        },
+        "weight": {
+          "regular": 400,
+          "strong": 600
+        },
+        "leading": {
+          "body": 1.65,
+          "tight": 1.05
+        },
+        "tracking": {
+          "body": 0,
+          "title": -0.02
+        }
+      },
+      "brandSizes": {
+        "mark": {
+          "large": 48,
+          "medium": 32,
+          "small": 24
+        },
+        "name": {
+          "large": 30,
+          "medium": 22,
+          "small": 18
+        }
+      },
+      "space": [
+        0,
+        4,
+        8,
+        12,
+        16,
+        24,
+        40,
+        56,
+        80,
+        112
+      ],
+      "shape": {
+        "control": 0,
+        "panel": 0,
+        "line": 1
+      },
+      "control": {
+        "height": {
+          "compact": 44,
+          "normal": 52,
+          "roomy": 60
+        },
+        "pad": 28
+      },
+      "motion": {
+        "fast": 140,
+        "base": 260,
+        "curve": "cubic-bezier(0.25, 0, 0, 1)"
+      }
+    },
+    {
+      "id": "blueprint",
+      "name": "Blueprint",
+      "family": "character",
+      "skin": true,
+      "type": {
+        "text": "ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+        "display": "ui-monospace, monospace",
+        "size": {
+          "body": 16,
+          "lead": 17,
+          "small": 12,
+          "title": 26
+        },
+        "weight": {
+          "regular": 400,
+          "strong": 600
+        },
+        "leading": {
+          "body": 1.5,
+          "tight": 1.15
+        },
+        "tracking": {
+          "body": 0,
+          "title": 0.04
+        }
+      },
+      "brandSizes": {
+        "mark": {
+          "large": 44,
+          "medium": 30,
+          "small": 22
+        },
+        "name": {
+          "large": 20,
+          "medium": 16,
+          "small": 14
+        }
+      },
+      "space": [
+        0,
+        4,
+        8,
+        12,
+        16,
+        24,
+        32,
+        48,
+        64,
+        96
+      ],
+      "shape": {
+        "control": 0,
+        "panel": 0,
+        "line": 1
+      },
+      "control": {
+        "height": {
+          "compact": 44,
+          "normal": 46,
+          "roomy": 54
+        },
+        "pad": 18
+      },
+      "motion": {
+        "fast": 100,
+        "base": 180,
+        "curve": "cubic-bezier(0.4, 0, 0.2, 1)"
+      }
+    },
+    {
+      "id": "sketch",
+      "name": "Sketch",
+      "family": "character",
+      "skin": true,
+      "type": {
+        "text": "ui-rounded, ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+        "display": "cursive",
+        "size": {
+          "body": 17,
+          "lead": 19,
+          "small": 14,
+          "title": 40
+        },
+        "weight": {
+          "regular": 400,
+          "strong": 700
+        },
+        "leading": {
+          "body": 1.55,
+          "tight": 1.25
+        },
+        "tracking": {
+          "body": 0,
+          "title": 0
+        }
+      },
+      "brandSizes": {
+        "mark": {
+          "large": 50,
+          "medium": 34,
+          "small": 26
+        },
+        "name": {
+          "large": 30,
+          "medium": 22,
+          "small": 18
+        }
+      },
+      "space": [
+        0,
+        4,
+        8,
+        12,
+        16,
+        24,
+        32,
+        48,
+        64,
+        96
+      ],
+      "shape": {
+        "control": 12,
+        "panel": 18,
+        "line": 2
+      },
+      "control": {
+        "height": {
+          "compact": 44,
+          "normal": 50,
+          "roomy": 58
+        },
+        "pad": 22
+      },
+      "motion": {
+        "fast": 120,
+        "base": 220,
+        "curve": "cubic-bezier(0.34, 1.4, 0.64, 1)"
+      }
     }
   ],
   "kits": {
@@ -3847,6 +4127,48 @@
         "markDark": "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2016%208%22%3E%3Crect%20width%3D%2216%22%20height%3D%228%22%20fill%3D%22%23fff%22%2F%3E%3C%2Fsvg%3E"
       },
       "colours": {
+        "blueprint": {
+          "light": {
+            "background": "#FFFFFF",
+            "surface": "#F8F8F8",
+            "text": "#171717",
+            "textQuiet": "#6B6B6B",
+            "line": "#DFDFDF",
+            "lineStrong": "#868686",
+            "accent": "#404040",
+            "accentEdge": "#404040",
+            "onAccent": "#FFFFFF",
+            "focus": "#404040",
+            "problem": "#B42318",
+            "success": "#067647",
+            "sunken": "#F3F3F3",
+            "wash": "#ECECEC",
+            "accentText": "#404040",
+            "shade": "#171717",
+            "brand": "#404040",
+            "onBrand": "#FFFFFF"
+          },
+          "dark": {
+            "background": "#171717",
+            "surface": "#1E1E1E",
+            "text": "#F5F5F5",
+            "textQuiet": "#A1A1A1",
+            "line": "#363636",
+            "lineStrong": "#868686",
+            "accent": "#D4D4D4",
+            "accentEdge": "#D4D4D4",
+            "onAccent": "#171717",
+            "focus": "#D4D4D4",
+            "problem": "#F97066",
+            "success": "#47CD89",
+            "sunken": "#161616",
+            "wash": "#2A2A2A",
+            "accentText": "#D4D4D4",
+            "shade": "#000000",
+            "brand": "#535353",
+            "onBrand": "#F5F5F5"
+          }
+        },
         "bold": {
           "light": {
             "background": "#FFFFFF",
@@ -3883,6 +4205,48 @@
             "success": "#47CD89",
             "sunken": "#161616",
             "wash": "#393939",
+            "accentText": "#D4D4D4",
+            "shade": "#000000",
+            "brand": "#535353",
+            "onBrand": "#F5F5F5"
+          }
+        },
+        "editorial": {
+          "light": {
+            "background": "#FFFFFF",
+            "surface": "#FAFAFA",
+            "text": "#171717",
+            "textQuiet": "#6B6B6B",
+            "line": "#DFDFDF",
+            "lineStrong": "#747474",
+            "accent": "#404040",
+            "accentEdge": "#404040",
+            "onAccent": "#FFFFFF",
+            "focus": "#404040",
+            "problem": "#B42318",
+            "success": "#067647",
+            "sunken": "#F6F6F6",
+            "wash": "#F0F0F0",
+            "accentText": "#404040",
+            "shade": "#171717",
+            "brand": "#404040",
+            "onBrand": "#FFFFFF"
+          },
+          "dark": {
+            "background": "#171717",
+            "surface": "#1B1B1B",
+            "text": "#F5F5F5",
+            "textQuiet": "#A1A1A1",
+            "line": "#363636",
+            "lineStrong": "#9C9C9C",
+            "accent": "#D4D4D4",
+            "accentEdge": "#D4D4D4",
+            "onAccent": "#171717",
+            "focus": "#D4D4D4",
+            "problem": "#F97066",
+            "success": "#47CD89",
+            "sunken": "#161616",
+            "wash": "#262626",
             "accentText": "#D4D4D4",
             "shade": "#000000",
             "brand": "#535353",
@@ -4099,6 +4463,48 @@
             "onBrand": "#F5F5F5"
           }
         },
+        "sketch": {
+          "light": {
+            "background": "#FFFFFF",
+            "surface": "#F6F6F6",
+            "text": "#171717",
+            "textQuiet": "#616161",
+            "line": "#D1D1D1",
+            "lineStrong": "#5D5D5D",
+            "accent": "#404040",
+            "accentEdge": "#404040",
+            "onAccent": "#FFFFFF",
+            "focus": "#404040",
+            "problem": "#B42318",
+            "success": "#086D42",
+            "sunken": "#F3F3F3",
+            "wash": "#DDDDDD",
+            "accentText": "#404040",
+            "shade": "#171717",
+            "brand": "#404040",
+            "onBrand": "#FFFFFF"
+          },
+          "dark": {
+            "background": "#171717",
+            "surface": "#202020",
+            "text": "#F5F5F5",
+            "textQuiet": "#AAAAAA",
+            "line": "#434343",
+            "lineStrong": "#B2B2B2",
+            "accent": "#D4D4D4",
+            "accentEdge": "#D4D4D4",
+            "onAccent": "#171717",
+            "focus": "#D4D4D4",
+            "problem": "#F97D74",
+            "success": "#47CD89",
+            "sunken": "#161616",
+            "wash": "#393939",
+            "accentText": "#D4D4D4",
+            "shade": "#000000",
+            "brand": "#535353",
+            "onBrand": "#F5F5F5"
+          }
+        },
         "square": {
           "light": {
             "background": "#FFFFFF",
@@ -4183,6 +4589,48 @@
             "onBrand": "#F5F5F5"
           }
         },
+        "terminal": {
+          "light": {
+            "background": "#FFFFFF",
+            "surface": "#F8F8F8",
+            "text": "#171717",
+            "textQuiet": "#666666",
+            "line": "#DADADA",
+            "lineStrong": "#828282",
+            "accent": "#404040",
+            "accentEdge": "#404040",
+            "onAccent": "#FFFFFF",
+            "focus": "#404040",
+            "problem": "#B42318",
+            "success": "#067647",
+            "sunken": "#F3F3F3",
+            "wash": "#E8E8E8",
+            "accentText": "#404040",
+            "shade": "#171717",
+            "brand": "#404040",
+            "onBrand": "#FFFFFF"
+          },
+          "dark": {
+            "background": "#171717",
+            "surface": "#1E1E1E",
+            "text": "#F5F5F5",
+            "textQuiet": "#A1A1A1",
+            "line": "#3B3B3B",
+            "lineStrong": "#868686",
+            "accent": "#D4D4D4",
+            "accentEdge": "#D4D4D4",
+            "onAccent": "#171717",
+            "focus": "#D4D4D4",
+            "problem": "#F97066",
+            "success": "#47CD89",
+            "sunken": "#161616",
+            "wash": "#2E2E2E",
+            "accentText": "#D4D4D4",
+            "shade": "#000000",
+            "brand": "#535353",
+            "onBrand": "#F5F5F5"
+          }
+        },
         "tidy": {
           "light": {
             "background": "#FFFFFF",
@@ -4232,6 +4680,48 @@
         "name": "MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM"
       },
       "colours": {
+        "blueprint": {
+          "light": {
+            "background": "#FFFFFF",
+            "surface": "#F8F8F8",
+            "text": "#171717",
+            "textQuiet": "#6F6F6F",
+            "line": "#DFDFDF",
+            "lineStrong": "#8B8B8B",
+            "accent": "#FFFFFF",
+            "accentEdge": "#8B8B8B",
+            "onAccent": "#171717",
+            "focus": "#8B8B8B",
+            "problem": "#B42318",
+            "success": "#067647",
+            "sunken": "#F3F3F3",
+            "wash": "#FFFFFF",
+            "accentText": "#686868",
+            "shade": "#171717",
+            "brand": "#FFFFFF",
+            "onBrand": "#171717"
+          },
+          "dark": {
+            "background": "#171717",
+            "surface": "#1E1E1E",
+            "text": "#F5F5F5",
+            "textQuiet": "#A1A1A1",
+            "line": "#363636",
+            "lineStrong": "#868686",
+            "accent": "#171717",
+            "accentEdge": "#868686",
+            "onAccent": "#F5F5F5",
+            "focus": "#707070",
+            "problem": "#F97066",
+            "success": "#47CD89",
+            "sunken": "#161616",
+            "wash": "#171717",
+            "accentText": "#868686",
+            "shade": "#000000",
+            "brand": "#171717",
+            "onBrand": "#F5F5F5"
+          }
+        },
         "bold": {
           "light": {
             "background": "#FFFFFF",
@@ -4269,6 +4759,48 @@
             "sunken": "#161616",
             "wash": "#171717",
             "accentText": "#919191",
+            "shade": "#000000",
+            "brand": "#171717",
+            "onBrand": "#F5F5F5"
+          }
+        },
+        "editorial": {
+          "light": {
+            "background": "#FFFFFF",
+            "surface": "#FAFAFA",
+            "text": "#171717",
+            "textQuiet": "#6F6F6F",
+            "line": "#DFDFDF",
+            "lineStrong": "#747474",
+            "accent": "#FFFFFF",
+            "accentEdge": "#747474",
+            "onAccent": "#171717",
+            "focus": "#8B8B8B",
+            "problem": "#B42318",
+            "success": "#067647",
+            "sunken": "#F6F6F6",
+            "wash": "#FFFFFF",
+            "accentText": "#686868",
+            "shade": "#171717",
+            "brand": "#FFFFFF",
+            "onBrand": "#171717"
+          },
+          "dark": {
+            "background": "#171717",
+            "surface": "#1B1B1B",
+            "text": "#F5F5F5",
+            "textQuiet": "#A1A1A1",
+            "line": "#363636",
+            "lineStrong": "#9C9C9C",
+            "accent": "#171717",
+            "accentEdge": "#9C9C9C",
+            "onAccent": "#F5F5F5",
+            "focus": "#707070",
+            "problem": "#F97066",
+            "success": "#47CD89",
+            "sunken": "#161616",
+            "wash": "#171717",
+            "accentText": "#868686",
             "shade": "#000000",
             "brand": "#171717",
             "onBrand": "#F5F5F5"
@@ -4484,6 +5016,48 @@
             "onBrand": "#F5F5F5"
           }
         },
+        "sketch": {
+          "light": {
+            "background": "#FFFFFF",
+            "surface": "#F6F6F6",
+            "text": "#171717",
+            "textQuiet": "#666666",
+            "line": "#D1D1D1",
+            "lineStrong": "#5D5D5D",
+            "accent": "#FFFFFF",
+            "accentEdge": "#5D5D5D",
+            "onAccent": "#171717",
+            "focus": "#8B8B8B",
+            "problem": "#B42318",
+            "success": "#067647",
+            "sunken": "#F3F3F3",
+            "wash": "#FFFFFF",
+            "accentText": "#686868",
+            "shade": "#171717",
+            "brand": "#FFFFFF",
+            "onBrand": "#171717"
+          },
+          "dark": {
+            "background": "#171717",
+            "surface": "#202020",
+            "text": "#F5F5F5",
+            "textQuiet": "#AAAAAA",
+            "line": "#434343",
+            "lineStrong": "#B2B2B2",
+            "accent": "#171717",
+            "accentEdge": "#B2B2B2",
+            "onAccent": "#F5F5F5",
+            "focus": "#707070",
+            "problem": "#F97066",
+            "success": "#47CD89",
+            "sunken": "#161616",
+            "wash": "#171717",
+            "accentText": "#919191",
+            "shade": "#000000",
+            "brand": "#171717",
+            "onBrand": "#F5F5F5"
+          }
+        },
         "square": {
           "light": {
             "background": "#FFFFFF",
@@ -4568,6 +5142,48 @@
             "onBrand": "#F5F5F5"
           }
         },
+        "terminal": {
+          "light": {
+            "background": "#FFFFFF",
+            "surface": "#F8F8F8",
+            "text": "#171717",
+            "textQuiet": "#6F6F6F",
+            "line": "#DADADA",
+            "lineStrong": "#8B8B8B",
+            "accent": "#FFFFFF",
+            "accentEdge": "#8B8B8B",
+            "onAccent": "#171717",
+            "focus": "#8B8B8B",
+            "problem": "#B42318",
+            "success": "#067647",
+            "sunken": "#F3F3F3",
+            "wash": "#FFFFFF",
+            "accentText": "#686868",
+            "shade": "#171717",
+            "brand": "#FFFFFF",
+            "onBrand": "#171717"
+          },
+          "dark": {
+            "background": "#171717",
+            "surface": "#1E1E1E",
+            "text": "#F5F5F5",
+            "textQuiet": "#A1A1A1",
+            "line": "#3B3B3B",
+            "lineStrong": "#868686",
+            "accent": "#171717",
+            "accentEdge": "#868686",
+            "onAccent": "#F5F5F5",
+            "focus": "#707070",
+            "problem": "#F97066",
+            "success": "#47CD89",
+            "sunken": "#161616",
+            "wash": "#171717",
+            "accentText": "#868686",
+            "shade": "#000000",
+            "brand": "#171717",
+            "onBrand": "#F5F5F5"
+          }
+        },
         "tidy": {
           "light": {
             "background": "#FFFFFF",
@@ -4618,6 +5234,48 @@
         "mark": "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%208%208%22%3E%3Crect%20width%3D%228%22%20height%3D%228%22%2F%3E%3C%2Fsvg%3E"
       },
       "colours": {
+        "blueprint": {
+          "light": {
+            "background": "#FFFFFF",
+            "surface": "#F8F8F8",
+            "text": "#171717",
+            "textQuiet": "#6B6B6B",
+            "line": "#DFDFDF",
+            "lineStrong": "#868686",
+            "accent": "#404040",
+            "accentEdge": "#404040",
+            "onAccent": "#FFFFFF",
+            "focus": "#404040",
+            "problem": "#B42318",
+            "success": "#067647",
+            "sunken": "#F3F3F3",
+            "wash": "#ECECEC",
+            "accentText": "#404040",
+            "shade": "#171717",
+            "brand": "#404040",
+            "onBrand": "#FFFFFF"
+          },
+          "dark": {
+            "background": "#171717",
+            "surface": "#1E1E1E",
+            "text": "#F5F5F5",
+            "textQuiet": "#A1A1A1",
+            "line": "#363636",
+            "lineStrong": "#868686",
+            "accent": "#D4D4D4",
+            "accentEdge": "#D4D4D4",
+            "onAccent": "#171717",
+            "focus": "#D4D4D4",
+            "problem": "#F97066",
+            "success": "#47CD89",
+            "sunken": "#161616",
+            "wash": "#2A2A2A",
+            "accentText": "#D4D4D4",
+            "shade": "#000000",
+            "brand": "#535353",
+            "onBrand": "#F5F5F5"
+          }
+        },
         "bold": {
           "light": {
             "background": "#FFFFFF",
@@ -4654,6 +5312,48 @@
             "success": "#47CD89",
             "sunken": "#161616",
             "wash": "#393939",
+            "accentText": "#D4D4D4",
+            "shade": "#000000",
+            "brand": "#535353",
+            "onBrand": "#F5F5F5"
+          }
+        },
+        "editorial": {
+          "light": {
+            "background": "#FFFFFF",
+            "surface": "#FAFAFA",
+            "text": "#171717",
+            "textQuiet": "#6B6B6B",
+            "line": "#DFDFDF",
+            "lineStrong": "#747474",
+            "accent": "#404040",
+            "accentEdge": "#404040",
+            "onAccent": "#FFFFFF",
+            "focus": "#404040",
+            "problem": "#B42318",
+            "success": "#067647",
+            "sunken": "#F6F6F6",
+            "wash": "#F0F0F0",
+            "accentText": "#404040",
+            "shade": "#171717",
+            "brand": "#404040",
+            "onBrand": "#FFFFFF"
+          },
+          "dark": {
+            "background": "#171717",
+            "surface": "#1B1B1B",
+            "text": "#F5F5F5",
+            "textQuiet": "#A1A1A1",
+            "line": "#363636",
+            "lineStrong": "#9C9C9C",
+            "accent": "#D4D4D4",
+            "accentEdge": "#D4D4D4",
+            "onAccent": "#171717",
+            "focus": "#D4D4D4",
+            "problem": "#F97066",
+            "success": "#47CD89",
+            "sunken": "#161616",
+            "wash": "#262626",
             "accentText": "#D4D4D4",
             "shade": "#000000",
             "brand": "#535353",
@@ -4870,6 +5570,48 @@
             "onBrand": "#F5F5F5"
           }
         },
+        "sketch": {
+          "light": {
+            "background": "#FFFFFF",
+            "surface": "#F6F6F6",
+            "text": "#171717",
+            "textQuiet": "#616161",
+            "line": "#D1D1D1",
+            "lineStrong": "#5D5D5D",
+            "accent": "#404040",
+            "accentEdge": "#404040",
+            "onAccent": "#FFFFFF",
+            "focus": "#404040",
+            "problem": "#B42318",
+            "success": "#086D42",
+            "sunken": "#F3F3F3",
+            "wash": "#DDDDDD",
+            "accentText": "#404040",
+            "shade": "#171717",
+            "brand": "#404040",
+            "onBrand": "#FFFFFF"
+          },
+          "dark": {
+            "background": "#171717",
+            "surface": "#202020",
+            "text": "#F5F5F5",
+            "textQuiet": "#AAAAAA",
+            "line": "#434343",
+            "lineStrong": "#B2B2B2",
+            "accent": "#D4D4D4",
+            "accentEdge": "#D4D4D4",
+            "onAccent": "#171717",
+            "focus": "#D4D4D4",
+            "problem": "#F97D74",
+            "success": "#47CD89",
+            "sunken": "#161616",
+            "wash": "#393939",
+            "accentText": "#D4D4D4",
+            "shade": "#000000",
+            "brand": "#535353",
+            "onBrand": "#F5F5F5"
+          }
+        },
         "square": {
           "light": {
             "background": "#FFFFFF",
@@ -4948,6 +5690,48 @@
             "success": "#47CD89",
             "sunken": "#161616",
             "wash": "#2A2A2A",
+            "accentText": "#D4D4D4",
+            "shade": "#000000",
+            "brand": "#535353",
+            "onBrand": "#F5F5F5"
+          }
+        },
+        "terminal": {
+          "light": {
+            "background": "#FFFFFF",
+            "surface": "#F8F8F8",
+            "text": "#171717",
+            "textQuiet": "#666666",
+            "line": "#DADADA",
+            "lineStrong": "#828282",
+            "accent": "#404040",
+            "accentEdge": "#404040",
+            "onAccent": "#FFFFFF",
+            "focus": "#404040",
+            "problem": "#B42318",
+            "success": "#067647",
+            "sunken": "#F3F3F3",
+            "wash": "#E8E8E8",
+            "accentText": "#404040",
+            "shade": "#171717",
+            "brand": "#404040",
+            "onBrand": "#FFFFFF"
+          },
+          "dark": {
+            "background": "#171717",
+            "surface": "#1E1E1E",
+            "text": "#F5F5F5",
+            "textQuiet": "#A1A1A1",
+            "line": "#3B3B3B",
+            "lineStrong": "#868686",
+            "accent": "#D4D4D4",
+            "accentEdge": "#D4D4D4",
+            "onAccent": "#171717",
+            "focus": "#D4D4D4",
+            "problem": "#F97066",
+            "success": "#47CD89",
+            "sunken": "#161616",
+            "wash": "#2E2E2E",
             "accentText": "#D4D4D4",
             "shade": "#000000",
             "brand": "#535353",
@@ -5003,6 +5787,48 @@
         "name": "Example"
       },
       "colours": {
+        "blueprint": {
+          "light": {
+            "background": "#FFFFFF",
+            "surface": "#F8F8F8",
+            "text": "#171717",
+            "textQuiet": "#6B6B6B",
+            "line": "#DFDFDF",
+            "lineStrong": "#868686",
+            "accent": "#404040",
+            "accentEdge": "#404040",
+            "onAccent": "#FFFFFF",
+            "focus": "#404040",
+            "problem": "#B42318",
+            "success": "#067647",
+            "sunken": "#F3F3F3",
+            "wash": "#ECECEC",
+            "accentText": "#404040",
+            "shade": "#171717",
+            "brand": "#404040",
+            "onBrand": "#FFFFFF"
+          },
+          "dark": {
+            "background": "#171717",
+            "surface": "#1E1E1E",
+            "text": "#F5F5F5",
+            "textQuiet": "#A1A1A1",
+            "line": "#363636",
+            "lineStrong": "#868686",
+            "accent": "#D4D4D4",
+            "accentEdge": "#D4D4D4",
+            "onAccent": "#171717",
+            "focus": "#D4D4D4",
+            "problem": "#F97066",
+            "success": "#47CD89",
+            "sunken": "#161616",
+            "wash": "#2A2A2A",
+            "accentText": "#D4D4D4",
+            "shade": "#000000",
+            "brand": "#535353",
+            "onBrand": "#F5F5F5"
+          }
+        },
         "bold": {
           "light": {
             "background": "#FFFFFF",
@@ -5039,6 +5865,48 @@
             "success": "#47CD89",
             "sunken": "#161616",
             "wash": "#393939",
+            "accentText": "#D4D4D4",
+            "shade": "#000000",
+            "brand": "#535353",
+            "onBrand": "#F5F5F5"
+          }
+        },
+        "editorial": {
+          "light": {
+            "background": "#FFFFFF",
+            "surface": "#FAFAFA",
+            "text": "#171717",
+            "textQuiet": "#6B6B6B",
+            "line": "#DFDFDF",
+            "lineStrong": "#747474",
+            "accent": "#404040",
+            "accentEdge": "#404040",
+            "onAccent": "#FFFFFF",
+            "focus": "#404040",
+            "problem": "#B42318",
+            "success": "#067647",
+            "sunken": "#F6F6F6",
+            "wash": "#F0F0F0",
+            "accentText": "#404040",
+            "shade": "#171717",
+            "brand": "#404040",
+            "onBrand": "#FFFFFF"
+          },
+          "dark": {
+            "background": "#171717",
+            "surface": "#1B1B1B",
+            "text": "#F5F5F5",
+            "textQuiet": "#A1A1A1",
+            "line": "#363636",
+            "lineStrong": "#9C9C9C",
+            "accent": "#D4D4D4",
+            "accentEdge": "#D4D4D4",
+            "onAccent": "#171717",
+            "focus": "#D4D4D4",
+            "problem": "#F97066",
+            "success": "#47CD89",
+            "sunken": "#161616",
+            "wash": "#262626",
             "accentText": "#D4D4D4",
             "shade": "#000000",
             "brand": "#535353",
@@ -5255,6 +6123,48 @@
             "onBrand": "#F5F5F5"
           }
         },
+        "sketch": {
+          "light": {
+            "background": "#FFFFFF",
+            "surface": "#F6F6F6",
+            "text": "#171717",
+            "textQuiet": "#616161",
+            "line": "#D1D1D1",
+            "lineStrong": "#5D5D5D",
+            "accent": "#404040",
+            "accentEdge": "#404040",
+            "onAccent": "#FFFFFF",
+            "focus": "#404040",
+            "problem": "#B42318",
+            "success": "#086D42",
+            "sunken": "#F3F3F3",
+            "wash": "#DDDDDD",
+            "accentText": "#404040",
+            "shade": "#171717",
+            "brand": "#404040",
+            "onBrand": "#FFFFFF"
+          },
+          "dark": {
+            "background": "#171717",
+            "surface": "#202020",
+            "text": "#F5F5F5",
+            "textQuiet": "#AAAAAA",
+            "line": "#434343",
+            "lineStrong": "#B2B2B2",
+            "accent": "#D4D4D4",
+            "accentEdge": "#D4D4D4",
+            "onAccent": "#171717",
+            "focus": "#D4D4D4",
+            "problem": "#F97D74",
+            "success": "#47CD89",
+            "sunken": "#161616",
+            "wash": "#393939",
+            "accentText": "#D4D4D4",
+            "shade": "#000000",
+            "brand": "#535353",
+            "onBrand": "#F5F5F5"
+          }
+        },
         "square": {
           "light": {
             "background": "#FFFFFF",
@@ -5333,6 +6243,48 @@
             "success": "#47CD89",
             "sunken": "#161616",
             "wash": "#2A2A2A",
+            "accentText": "#D4D4D4",
+            "shade": "#000000",
+            "brand": "#535353",
+            "onBrand": "#F5F5F5"
+          }
+        },
+        "terminal": {
+          "light": {
+            "background": "#FFFFFF",
+            "surface": "#F8F8F8",
+            "text": "#171717",
+            "textQuiet": "#666666",
+            "line": "#DADADA",
+            "lineStrong": "#828282",
+            "accent": "#404040",
+            "accentEdge": "#404040",
+            "onAccent": "#FFFFFF",
+            "focus": "#404040",
+            "problem": "#B42318",
+            "success": "#067647",
+            "sunken": "#F3F3F3",
+            "wash": "#E8E8E8",
+            "accentText": "#404040",
+            "shade": "#171717",
+            "brand": "#404040",
+            "onBrand": "#FFFFFF"
+          },
+          "dark": {
+            "background": "#171717",
+            "surface": "#1E1E1E",
+            "text": "#F5F5F5",
+            "textQuiet": "#A1A1A1",
+            "line": "#3B3B3B",
+            "lineStrong": "#868686",
+            "accent": "#D4D4D4",
+            "accentEdge": "#D4D4D4",
+            "onAccent": "#171717",
+            "focus": "#D4D4D4",
+            "problem": "#F97066",
+            "success": "#47CD89",
+            "sunken": "#161616",
+            "wash": "#2E2E2E",
             "accentText": "#D4D4D4",
             "shade": "#000000",
             "brand": "#535353",

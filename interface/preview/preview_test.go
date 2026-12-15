@@ -119,14 +119,14 @@ func TestStateHasEveryStarterForEveryScreen(t *testing.T) {
 	if want := []string{"identity/sign-in", "identity/add-passkey", "identity/signed-out", "os/home", "os/screens", "os/sandbox", "os/look"}; !slices.Equal(names, want) {
 		t.Fatalf("screens %v, want %v", names, want)
 	}
-	if len(st.Looks) != 9 {
-		t.Fatalf("%d looks, want 9", len(st.Looks))
+	if len(st.Looks) != 13 {
+		t.Fatalf("%d looks, want 13", len(st.Looks))
 	}
 	if len(st.Kits) != 3 {
 		t.Fatalf("%d kits, want 3", len(st.Kits))
 	}
 	for _, k := range st.Kits {
-		for _, l := range []string{"quiet", "tidy", "square", "grouped", "paper", "bold", "playful", "raised", "swiss"} {
+		for _, l := range []string{"quiet", "tidy", "square", "grouped", "paper", "bold", "playful", "raised", "swiss", "terminal", "editorial", "blueprint", "sketch"} {
 			if c, ok := k.Colours[l]; !ok || c.Light.Background == "" || c.Dark.Background == "" {
 				t.Errorf("kit %s has no colours for %s", k.Name, l)
 			}

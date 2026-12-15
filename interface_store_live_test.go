@@ -278,7 +278,7 @@ func TestInterfaceStoreLive(t *testing.T) {
 		return m
 	}
 	appearance := mustRun("viewer", "interfaceAppearanceRead", self)
-	if appearance["look"] != "quiet" || appearance["draw"] != "plain" || appearance["density"] != "normal" || appearance["mayManage"] != false || fmt.Sprint(appearance["looks"]) != "[quiet tidy square grouped paper bold playful raised swiss]" || fmt.Sprint(appearance["draws"]) != "[plain]" {
+	if appearance["look"] != "quiet" || appearance["draw"] != "plain" || appearance["density"] != "normal" || appearance["mayManage"] != false || fmt.Sprint(appearance["looks"]) != "[quiet tidy square grouped paper bold playful raised swiss terminal editorial blueprint sketch]" || fmt.Sprint(appearance["draws"]) != "[plain]" {
 		t.Errorf("the viewer's appearance: %v", appearance)
 	}
 	viewed = ok("viewer", "interfaceViewRead", nil)

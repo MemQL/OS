@@ -35,6 +35,14 @@ test("wearSkin adds one link for two calls and resolves when it has loaded", asy
   same(links("/skin/tidy.css").length, 1, "links to /skin/tidy.css after a third call");
 });
 
+test("every look the drawing tests walk wears its skin before they draw", async () => {
+  for (const id of LOOKS) {
+    const look = lookOf(id);
+    await wearSkin(look);
+    if (look.skin) ok(links(`/skin/${id}.css`)[0]?.sheet?.cssRules.length, `${id}: its skin did not load`);
+  }
+});
+
 test("a view in tidy wears its skin, and a view in quiet does not", () => {
   try {
     for (const mode of ["light", "dark"] as const) {
@@ -94,7 +102,7 @@ test("wearSkin resolves when the skin fails to load", async () => {
 
 test("the host carries data-look while drawn, and destroy takes it off", () => {
   try {
-    for (const look of ["quiet", "tidy", "square", "grouped", "paper", "bold", "playful", "raised", "swiss"] as const) {
+    for (const look of ["quiet", "tidy", "square", "grouped", "paper", "bold", "playful", "raised", "swiss", "terminal", "editorial", "blueprint", "sketch"] as const) {
       const { host, drawing } = drawAt(viewOf("sign-in", 0, look, "neutral"), stateAt("start"), 1280);
       same(host.dataset.look, look, `${look}: data-look`);
       drawing.destroy();

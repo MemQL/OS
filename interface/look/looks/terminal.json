@@ -1,0 +1,25 @@
+{
+  "format": 1, "id": "terminal", "name": "Terminal",
+  "family": "character", "place": 1, "label": "Like a terminal", "skin": true,
+  "type": {
+    "text": "ui-monospace, monospace",
+    "display": "ui-monospace, monospace",
+    "size": { "small": 13, "body": 16, "lead": 16, "title": 24 },
+    "weight": { "regular": 400, "strong": 700 },
+    "leading": { "tight": 1.25, "body": 1.5 },
+    "tracking": { "title": 0, "body": 0 }
+  },
+  "brandSizes": {
+    "mark": { "small": 20, "medium": 26, "large": 36 },
+    "name": { "small": 15, "medium": 17, "large": 22 }
+  },
+  "space": [0, 4, 6, 8, 12, 16, 20, 28, 40, 56],
+  "shape": { "control": 0, "panel": 0, "line": 1 },
+  "control": { "height": { "compact": 44, "normal": 44, "roomy": 52 }, "pad": 16 },
+  "motion": { "fast": 60, "base": 120, "curve": "steps(2, end)" },
+  "colour": {
+    "raise": 0.03, "sink": 0.05, "wash": 0.12, "line": 0.16, "lineStrong": 0.5, "quiet": 0.62,
+    "problem": { "light": "#B42318", "dark": "#F97066" },
+    "success": { "light": "#067647", "dark": "#47CD89" }
+  }
+}

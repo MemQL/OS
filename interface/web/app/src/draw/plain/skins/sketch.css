@@ -1,0 +1,199 @@
+/* Sketch: drawn by hand. Outlines a little heavier than a hairline with
+   uneven corners, a second line drawn beside a panel's, a highlighter under
+   the title, a slight tilt on cards and actions (never on a text field), and
+   a pen-coloured offset shadow under the primary action. Warm and informal,
+   still easy to read.
+
+   A panel's second line is drawn behind its contents, so it takes no click.
+   A skin's selectors weigh as much as plain.css's rules they restyle, and
+   come after them, so they win. Where plain.css changes a rule below 720
+   pixels, so does this skin. */
+@scope (.mi[data-look="sketch"]) to (:scope .mi) {
+  :scope {
+    --sk-a: 255px 15px 225px 15px / 15px 225px 15px 255px;
+    --sk-b: 15px 225px 15px 255px / 255px 15px 225px 15px;
+    --sk-blob: 58% 42% 55% 45% / 52% 46% 54% 48%;
+  }
+
+  /* A panel: a pen outline with uneven corners, and a second, fainter line
+     a little off it. */
+  :scope[data-surface="panel"] .mi-column {
+    position: relative;
+    z-index: 0;
+    background-color: var(--mi-c-background);
+    border: var(--mi-line) solid var(--mi-c-text);
+    border-radius: var(--sk-a);
+  }
+
+  :scope[data-surface="panel"] .mi-column::after {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: -6px -3px -4px -6px;
+    border: 1.5px solid var(--mi-c-lineStrong);
+    border-radius: var(--sk-b);
+    rotate: -0.6deg;
+  }
+
+  :scope[data-frame="full"] .mi-column { border-color: var(--mi-c-text); }
+
+  :scope [data-region="bar"] {
+    border-block-end: var(--mi-line) solid var(--mi-c-text);
+    border-end-start-radius: 40% 3px;
+    border-end-end-radius: 60% 5px;
+  }
+
+  :scope [data-role="brand"] { font-weight: var(--mi-weight-regular); }
+
+  /* The title: a highlighter stroke under its lower half. */
+  :scope [data-role="title"] {
+    inline-size: fit-content;
+    max-inline-size: 100%;
+    padding-inline: 0.12em;
+    font-weight: var(--mi-weight-regular);
+    background: linear-gradient(178deg, transparent 50%, var(--mi-c-wash) 54% 88%, transparent 92%);
+  }
+
+  :scope[data-align="center"] [data-role="title"] { margin-inline: auto; }
+
+  .mi-notice {
+    padding: var(--mi-space-3) var(--mi-space-4);
+    background-color: var(--mi-c-surface);
+    border: var(--mi-line) dashed var(--mi-tone);
+    border-radius: var(--sk-b);
+  }
+
+  /* A field: a pen box, never tilted. */
+  .mi-field label,
+  .mi-choice legend,
+  .mi-facts dt { font-weight: var(--mi-weight-strong); }
+
+  .mi-facts dt { color: var(--mi-c-text); }
+
+  .mi-field input {
+    border-width: var(--mi-line);
+    border-color: var(--mi-c-lineStrong);
+    border-radius: var(--sk-a);
+    transition-property: border-color, box-shadow;
+  }
+
+  .mi-field input:hover { border-color: var(--mi-c-text); }
+
+  .mi-field input:focus {
+    border-color: var(--mi-c-focus);
+    box-shadow: 3px 4px 0 var(--mi-c-wash);
+  }
+
+  .mi-option input { border-radius: var(--sk-blob); }
+
+  /* Actions: pen outlines with uneven corners. */
+  .mi-action {
+    border-width: var(--mi-line);
+    border-radius: var(--sk-b);
+    transition-property: background-color, border-color, color, box-shadow, translate;
+  }
+
+  /* The primary stands straight, its height exact; the others lean, inside
+     a little room the actions keep for them. */
+  :scope [data-role="actions"] { padding-block: var(--mi-space-1); }
+  :scope [data-role="actions"] .mi-action[data-weight="secondary"] { rotate: -0.7deg; }
+  :scope [data-role="actions"] .mi-action[data-weight="quiet"] { rotate: 0.8deg; }
+
+  .mi-action[data-weight="primary"] {
+    border-color: var(--mi-c-text);
+    box-shadow: 3px 3px 0 var(--mi-c-text);
+  }
+
+  .mi-action[data-weight="primary"]:hover { translate: -1px -1px; box-shadow: 4px 4px 0 var(--mi-c-text); }
+  .mi-action[data-weight="primary"]:active { translate: 2px 2px; box-shadow: 1px 1px 0 var(--mi-c-text); }
+
+  .mi-action[data-weight="secondary"] {
+    background-color: transparent;
+    border-color: var(--mi-c-text);
+    border-radius: var(--sk-a);
+  }
+
+  .mi-action[data-weight="secondary"]:hover { background-color: var(--mi-c-wash); }
+
+  .mi-action[data-weight="quiet"] {
+    text-decoration-style: wavy;
+    text-decoration-color: var(--mi-c-accentEdge);
+    text-decoration-thickness: 1.5px;
+    text-underline-offset: 0.3em;
+  }
+
+  .mi-action[data-weight="quiet"]:hover { color: var(--mi-c-accentText); }
+
+  .mi-action[data-weight][aria-disabled="true"] {
+    background-color: var(--mi-c-sunken);
+    color: var(--mi-c-textQuiet);
+    border-color: var(--mi-c-lineStrong);
+    border-style: dashed;
+    box-shadow: none;
+    translate: none;
+  }
+
+  /* Facts between dashed pen lines. */
+  .mi-facts { gap: 0; }
+
+  .mi-fact {
+    padding-block: var(--mi-space-2);
+    border-block-end: 1.5px dashed var(--mi-c-lineStrong);
+  }
+
+  .mi-facts dd { font-weight: var(--mi-weight-regular); }
+
+  /* A list: cards drawn by hand, each set down a little askew, with room
+     around them for the lean. */
+  .mi-items { padding: var(--mi-space-1); }
+
+  .mi-item {
+    background-color: var(--mi-c-background);
+    border-width: var(--mi-line);
+    border-color: var(--mi-c-text);
+    border-radius: var(--sk-a);
+    rotate: -0.3deg;
+  }
+
+  .mi-item:nth-child(even) {
+    border-radius: var(--sk-b);
+    rotate: 0.4deg;
+  }
+
+  :scope[data-collection="rows"] .mi-item {
+    rotate: none;
+    border-block-end: 1.5px dashed var(--mi-c-lineStrong);
+  }
+
+  .mi-item-label { font-size: var(--mi-size-lead); }
+
+  .mi-tag {
+    padding-inline: var(--mi-space-2);
+    background-color: var(--mi-c-wash);
+    border-width: 1.5px;
+    border-color: var(--mi-c-lineStrong);
+    border-radius: var(--sk-blob);
+    font-weight: var(--mi-weight-strong);
+  }
+
+  .mi-preview {
+    border: 1.5px solid var(--mi-c-lineStrong);
+    border-radius: var(--sk-b);
+  }
+
+  :scope :focus-visible {
+    outline-style: dashed;
+    outline-offset: 3px;
+  }
+
+  @container mi (width < 720px) {
+    :scope[data-surface="panel"] .mi-column {
+      border: none;
+      border-radius: 0;
+    }
+
+    :scope[data-surface="panel"] .mi-column::after { content: none; }
+
+    :scope[data-frame="full"] .mi-column { border: none; }
+  }
+}
