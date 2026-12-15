@@ -89,6 +89,32 @@ func TestNewsletterSignupLive(t *testing.T) {
 		return out, "", nil
 	}
 	bare := func(v any) string { return memql.BareShortId(fmt.Sprint(v)) }
+	// Every check of what a post wrote, or left alone, reads as the owner
+	// in the API node, fresh: a sites node's write evicts the API node's
+	// cached answers only by an asynchronous broadcast, so a read through
+	// the owner's client could pass on an answer from before the post.
+	me := owner.mustRows(t, ctx, "currentUser", call(t, "query currentUser", nil))
+	if len(me) != 1 {
+		t.Fatalf("the owner reads itself as %v", me)
+	}
+	ownerID := fmt.Sprint(me[0]["id"])
+	ownerCtx := auth.ContextWithAccess(auth.ContextWithUserActor(ctx, ownerID), &auth.AccessContext{UserId: ownerID, Role: auth.RoleOwner})
+	readFresh := func(name string, args map[string]any) []client.Row {
+		t.Helper()
+		res, err := bff.Engine().Execute(memql.ContextWithFreshRead(ownerCtx), call(t, "query "+name, args))
+		if err != nil {
+			t.Fatalf("query %s: %v", name, err)
+		}
+		return memql.MaterializeRows(res)
+	}
+	// instant is a time a row read there holds: a row's own times come as
+	// time.Time, the times the app wrote as RFC 3339 text.
+	instant := func(v any) (time.Time, error) {
+		if at, ok := v.(time.Time); ok {
+			return at, nil
+		}
+		return time.Parse(time.RFC3339Nano, fmt.Sprint(v))
+	}
 
 	// 1. A live storefront in self with a candidate for its sandbox, bound to
 	// a live store, with a development store beside it. Its switch is off.
@@ -154,7 +180,7 @@ func TestNewsletterSignupLive(t *testing.T) {
 	}
 	binding := func() []client.Row {
 		t.Helper()
-		return owner.mustRows(t, ctx, "newsletterForSite", call(t, "query newsletterForSite", map[string]any{"siteId": siteID}))
+		return readFresh("newsletterForSite", map[string]any{"siteId": siteID})
 	}
 
 	// 2. Another organization's audience is refused, and so is a developer;
@@ -189,7 +215,7 @@ func TestNewsletterSignupLive(t *testing.T) {
 			rows[0]["enabled"] != true || bare(rows[0]["id"]) != saved["newsletterId"] {
 			t.Fatalf("%s, newsletterForSite answers %v", what, rows)
 		}
-		if at, err := time.Parse(time.RFC3339Nano, fmt.Sprint(rows[0]["createdAt"])); err != nil || !at.Equal(stamped) {
+		if at, err := instant(rows[0]["createdAt"]); err != nil || !at.Equal(stamped) {
 			t.Fatalf("%s, the binding's createdAt %v is not the printed revision %s", what, rows[0]["createdAt"], revision)
 		}
 	}
@@ -245,7 +271,7 @@ func TestNewsletterSignupLive(t *testing.T) {
 		"submissionId": "forged-submission", "consentText": sentence, "consentRevision": revision, "requestedAt": now,
 	})
 	held("after the client's writes")
-	if rows := owner.mustRows(t, ctx, "newsletterSignupById", call(t, "query newsletterSignupById", map[string]any{"signupId": "forged-signup"})); len(rows) != 0 {
+	if rows := readFresh("newsletterSignupById", map[string]any{"signupId": "forged-signup"}); len(rows) != 0 {
 		t.Fatalf("the client's sign-up reads back: %v", rows)
 	}
 
@@ -265,7 +291,7 @@ func TestNewsletterSignupLive(t *testing.T) {
 	}
 	read := func(name, key, value string) []client.Row {
 		t.Helper()
-		return owner.mustRows(t, ctx, name, call(t, "query "+name, map[string]any{key: value}))
+		return readFresh(name, map[string]any{key: value})
 	}
 	signups := func(address string) []client.Row {
 		t.Helper()
@@ -318,7 +344,7 @@ func TestNewsletterSignupLive(t *testing.T) {
 		signed[0]["email"] != "subscriber@example.test" || bare(signed[0]["ownerUserId"]) != bare(site[0]["ownerUserId"]) {
 		t.Fatalf("the sign-up reads back %v, want it none in self, for the binding's audience and store, as the site's owner %v", signed, site[0]["ownerUserId"])
 	}
-	if at, err := time.Parse(time.RFC3339Nano, fmt.Sprint(signed[0]["consentRevision"])); err != nil || !at.Equal(stamped) {
+	if at, err := instant(signed[0]["consentRevision"]); err != nil || !at.Equal(stamped) {
 		t.Fatalf("the sign-up's consentRevision %v is not the printed revision %s", signed[0]["consentRevision"], revision)
 	}
 	subscriber := signupOf(audience, "subscriber@example.test")
@@ -338,8 +364,7 @@ func TestNewsletterSignupLive(t *testing.T) {
 	}
 	mailbox := func(address string) []client.Row {
 		t.Helper()
-		return owner.mustRows(t, ctx, "recipientInAudienceByDigest", call(t, "query recipientInAudienceByDigest",
-			map[string]any{"audienceId": audience, "emailDigest": campaigns.EmailDigest(address)}))
+		return readFresh("recipientInAudienceByDigest", map[string]any{"audienceId": audience, "emailDigest": campaigns.EmailDigest(address)})
 	}
 	if rows := mailbox("subscriber@example.test"); len(rows) != 1 {
 		t.Fatalf("after the sign-up again, the audience holds %d rows for the address, want one", len(rows))
@@ -397,12 +422,6 @@ func TestNewsletterSignupLive(t *testing.T) {
 	if err := front.RecordOrganizationSuppression(ctx, "self", campaigns.EmailDigest("blocked@example.test"), "unsubscribed", "example.test", ""); err != nil {
 		t.Fatalf("recording self's opt-out: %v", err)
 	}
-	me := owner.mustRows(t, ctx, "currentUser", call(t, "query currentUser", nil))
-	if len(me) != 1 {
-		t.Fatalf("the owner reads itself as %v", me)
-	}
-	ownerID := fmt.Sprint(me[0]["id"])
-	ownerCtx := auth.ContextWithAccess(auth.ContextWithUserActor(ctx, ownerID), &auth.AccessContext{UserId: ownerID, Role: auth.RoleOwner})
 	if err := front.AddRecipient(ownerCtx, "gone-one", audience, "gone@example.test", "", "manual", "self", "subscribed", nil); err != nil {
 		t.Fatalf("adding gone@example.test: %v", err)
 	}
@@ -467,15 +486,7 @@ func TestNewsletterSignupLive(t *testing.T) {
 	none("a post while another holds the site's lock", "busy@example.test")
 	holder.Release()
 	answered("the post once the lock is given back", signUp(public, signupForm("busy@example.test", revision)), "/newsletter/thank-you")
-	// Read fresh, in the API node: the owner's read just above left the API
-	// node's result cache holding no row for this address, and node A's
-	// write evicts that answer only by a broadcast that may still be on its
-	// way.
-	stored, err := bff.Engine().Execute(memql.ContextWithFreshRead(ownerCtx), call(t, "query newsletterSignupById", map[string]any{"signupId": signupOf(audience, "busy@example.test")}))
-	if err != nil {
-		t.Fatalf("reading the sign-up of busy@example.test: %v", err)
-	}
-	if rows := memql.MaterializeRows(stored); len(rows) != 1 {
+	if rows := signups("busy@example.test"); len(rows) != 1 {
 		t.Fatalf("once the lock was given back, %d sign-ups read back, want one", len(rows))
 	}
 
@@ -526,8 +537,8 @@ func TestNewsletterSignupLive(t *testing.T) {
 		bare(grant[0]["accountId"]) != "self" || grant[0]["recipientId"] != nil && grant[0]["recipientId"] != "" {
 		t.Fatalf("the consent reads back %v, want a grant from the sign-up in self naming no recipient", grant[0])
 	}
-	requested, err := time.Parse(time.RFC3339Nano, fmt.Sprint(joined[0]["requestedAt"]))
-	given, err2 := time.Parse(time.RFC3339Nano, fmt.Sprint(grant[0]["occurredAt"]))
+	requested, err := instant(joined[0]["requestedAt"])
+	given, err2 := instant(grant[0]["occurredAt"])
 	if err != nil || err2 != nil || !requested.Equal(given) {
 		t.Fatalf("the sign-up was requested at %v and the consent given at %v, want one instant", joined[0]["requestedAt"], grant[0]["occurredAt"])
 	}

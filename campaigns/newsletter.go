@@ -371,6 +371,7 @@ func (w *Worker) handleSubscribe(ctx context.Context, args map[string]any, _ int
 		return nil, err
 	}
 	member, found, optedOut := mailboxVerdict(members)
+	// Its pending half never decides (mailboxVerdict counts pending as opted out); kept as in the source.
 	if optedOut || found && member.SubscriptionStatus == "pending" {
 		return accepted()
 	}
@@ -484,6 +485,7 @@ func (w *Worker) handleSubscribe(ctx context.Context, args map[string]any, _ int
 		return nil, errSignupAudience
 	}
 	pending := audience.Confirmation == "required"
+	// The member's pending half never decides (mailboxVerdict, as above); kept as in the source.
 	if found && (pending || member.SubscriptionStatus == "pending") {
 		return accepted()
 	}
