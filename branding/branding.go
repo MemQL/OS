@@ -139,6 +139,7 @@ func single(run func(*catalog, map[string]any) (map[string]any, error)) action {
 func (c *catalog) row(k kit) map[string]any {
 	data := k.fields()
 	delete(data, "outputs")
+	delete(data, "offeredTo")
 	data["isDefault"] = k.ID == c.selected
 	return data
 }

@@ -147,14 +147,27 @@ func TestPublicBrandKeepsTheDefaultFirstAndOrdersTheRestByNameThenID(t *testing.
 	zed := c.newKit(t, "Zed")
 	c.choose(t, zed)
 	zeta := c.offer(t, "Zeta", true)
+	lower, upper := c.offer(t, "beacon", true), c.offer(t, "Beacon", true)
 	a1, a2 := c.offer(t, "Alpha", true), c.offer(t, "Alpha", true)
 	if a2.ID < a1.ID {
 		a1, a2 = a2, a1
 	}
+	// By name without regard to case, then by name, then by id.
 	got := brandOf(t, publicService(rows, files), testAccount)
-	if want := []string{zed.ID, a1.ID, a2.ID, zeta.ID}; !reflect.DeepEqual(idsOf(got), want) {
+	if want := []string{zed.ID, a1.ID, a2.ID, upper.ID, lower.ID, zeta.ID}; !reflect.DeepEqual(idsOf(got), want) {
 		t.Fatalf("got %v, want %v", idsOf(got), want)
 	}
+}
+
+// store writes a copy of k as a new kit of its account straight into the
+// rows, under name, past the operations and their limit, as a stored state
+// they no longer allow or a large account would hold.
+func store(t *testing.T, rows *memoryRows, k kit, name, status string, offered bool) kit {
+	t.Helper()
+	k.ID = kitConcept + ":" + fmt.Sprintf("stored-%s-%s-%t", name, status, offered)
+	k.Name, k.Status, k.Offered = name, status, offered
+	rows.put(kitConcept, k.ID, k.fields())
+	return k
 }
 
 func TestPublicBrandHoldsAtMostTwelveKits(t *testing.T) {
@@ -163,7 +176,7 @@ func TestPublicBrandHoldsAtMostTwelveKits(t *testing.T) {
 	c.choose(t, zed)
 	want := []string{zed.ID}
 	for i := range 14 {
-		k := c.offer(t, fmt.Sprintf("Kit %02d", i), true)
+		k := store(t, rows, zed, fmt.Sprintf("Kit %02d", i), "active", true)
 		if i < 11 {
 			want = append(want, k.ID)
 		}
@@ -354,5 +367,105 @@ func TestPublicBrandAnswersAreSortedStable(t *testing.T) {
 	}
 	if !slices.Equal(labels, []string{"Harbor", "Beacon", "Cove", "Delta"}) {
 		t.Fatalf("labels %v", labels)
+	}
+}
+
+// cappedReader cuts every Find at 50 rows, in no order, as the Engine's
+// default window does.
+type cappedReader struct{ rowsReader }
+
+func (r cappedReader) Find(ctx context.Context, concept, field, value string) ([]app.Row, error) {
+	found, err := r.rowsReader.Find(ctx, concept, field, value)
+	if len(found) > 50 {
+		found = found[:50]
+	}
+	return found, err
+}
+
+func TestPublicBrandOfAnAccountWithManyKits(t *testing.T) {
+	c, rows, files := newTestCatalog(t, testAccount)
+	harbor := c.newKit(t, "Harbor")
+	c.choose(t, harbor)
+	want := []string{harbor.ID}
+	for _, name := range []string{"Anchor", "beacon", "Cove"} {
+		want = append(want, store(t, rows, harbor, name, "active", true).ID)
+	}
+	for i := range 40 {
+		store(t, rows, harbor, fmt.Sprintf("Archived %02d", i), "archived", true)
+	}
+	for i := range 16 {
+		store(t, rows, harbor, fmt.Sprintf("Plain %02d", i), "active", false)
+	}
+	if n := len(rows.rows[kitConcept]); n != 60 {
+		t.Fatalf("%d kits", n)
+	}
+	s := publicService(rows, files)
+	s.reader = cappedReader{rowsReader{rows: rows}}
+	for range 5 {
+		if got := brandOf(t, s, testAccount); !reflect.DeepEqual(idsOf(got), want) {
+			t.Fatalf("got %v, want %v", idsOf(got), want)
+		}
+	}
+}
+
+func TestPublicBrandDropsAKitArchivedOrUnmarked(t *testing.T) {
+	c, rows, files := newTestCatalog(t, testAccount)
+	harbor := c.newKit(t, "Harbor")
+	c.choose(t, harbor)
+	beacon, cove := c.offer(t, "Beacon", true), c.offer(t, "Cove", true)
+	s := publicService(rows, files)
+	if got := brandOf(t, s, testAccount); !reflect.DeepEqual(idsOf(got), []string{harbor.ID, beacon.ID, cove.ID}) {
+		t.Fatalf("got %v", idsOf(got))
+	}
+	c.archive(t, beacon)
+	c.setOffered(t, cove, false)
+	if got := brandOf(t, s, testAccount); !reflect.DeepEqual(idsOf(got), []string{harbor.ID}) {
+		t.Fatalf("an archived or unmarked kit is still offered: %v", idsOf(got))
+	}
+}
+
+func TestAKitStoredBeforeItCouldBeOfferedIsNot(t *testing.T) {
+	c, rows, files := newTestCatalog(t, testAccount)
+	harbor := c.newKit(t, "Harbor")
+	c.choose(t, harbor)
+	old := store(t, rows, harbor, "Old", "active", false)
+	row := rows.rows[kitConcept][old.ID]
+	delete(row, "offered")
+	delete(row, "offeredTo")
+	got, err := c.read(old.ID)
+	if err != nil || got.Offered {
+		t.Fatalf("an old kit reads as offered %v (%v)", got.Offered, err)
+	}
+	if ids := idsOf(brandOf(t, publicService(rows, files), testAccount)); !reflect.DeepEqual(ids, []string{harbor.ID}) {
+		t.Fatalf("got %v", ids)
+	}
+}
+
+// failingGet fails the read of one row by id.
+type failingGet struct {
+	rowsReader
+	concept, id string
+	err         error
+}
+
+func (r failingGet) Get(ctx context.Context, concept, id string) (app.Row, bool, error) {
+	if concept == r.concept && (r.id == "" || id == r.id) {
+		return app.Row{}, false, r.err
+	}
+	return r.rowsReader.Get(ctx, concept, id)
+}
+
+func TestPublicBrandWhenAKitOrThePrimaryAccountCannotBeRead(t *testing.T) {
+	failure := errors.New("storage unavailable")
+	c, rows, files := newTestCatalog(t, testAccount)
+	c.choose(t, c.newKit(t, "Harbor"))
+	s := publicService(rows, files)
+	s.reader = failingGet{rowsReader{rows: rows}, kitConcept, "", failure}
+	if doc, err := s.PublicBrand(context.Background(), testAccount); !errors.Is(err, failure) || doc != nil {
+		t.Fatalf("the kit's read failed: %s, %v", doc, err)
+	}
+	s.reader = failingGet{rowsReader{rows: rows}, defaultConcept, defaultID(testAccount), failure}
+	if doc, err := s.PublicBrand(context.Background(), otherAccount); !errors.Is(err, failure) || doc != nil {
+		t.Fatalf("the primary account's read failed: %s, %v", doc, err)
 	}
 }

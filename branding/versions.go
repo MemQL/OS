@@ -70,6 +70,7 @@ func (c *catalog) keepRevision(k kit) error {
 		return nil
 	}
 	fields := k.fields()
+	delete(fields, "offeredTo") // a revision is never found as offered
 	fields["versionId"] = id
 	return c.write("saveBrandKitVersion", id, "", fields)
 }

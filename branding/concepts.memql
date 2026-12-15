@@ -4,6 +4,8 @@ use accounts.concepts.{ account }
 /// named colors, the records of its assets and the records of the files made
 /// from it for each platform. The files live in the instance's file store.
 /// An offered kit is one people of the account may wear beside its default.
+/// offeredTo is the account's ID while the kit is active and offered, and
+/// empty otherwise, so that the offered kits are found without the rest.
 @serverWritten
 @rowAuthz(clusterOwner, rankFloor="developer")
 @belongsTo(account, stated)
@@ -17,6 +19,7 @@ concept brandKit {
   assets      object
   outputs     object
   offered     bool
+  offeredTo   string
   status      enum("active", "archived")!
   archivedAt  string
 }

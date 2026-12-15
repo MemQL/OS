@@ -10,6 +10,7 @@ shape brandKit brandKitFull {
   assets
   outputs
   offered
+  offeredTo
   status
   archivedAt
 }

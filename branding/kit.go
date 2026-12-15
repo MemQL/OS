@@ -81,12 +81,22 @@ func (k kit) fields() map[string]any {
 		"kitId": k.ID, "accountId": k.AccountID, "name": k.Name, "status": k.Status,
 		"revision": k.Revision, "light": k.Light, "dark": k.Dark,
 		"palette": paletteField(k.Palette), "assets": assetsField(k.Assets),
-		"offered": k.Offered,
+		"offered": k.Offered, "offeredTo": k.offeredTo(),
 	}
 	if len(k.Outputs) > 0 {
 		f["outputs"] = outputsField(k.Outputs)
 	}
 	return f
+}
+
+// offeredTo is the account people of which may wear the kit beside its
+// default: its own while it is active and offered, else none. Stored, it lets
+// a read find an account's offered kits without reading all its kits.
+func (k kit) offeredTo() string {
+	if k.Status == "active" && k.Offered {
+		return k.AccountID
+	}
+	return ""
 }
 
 // Both checks matter. The storage tier uses the cluster role. A caller

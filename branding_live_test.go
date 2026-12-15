@@ -188,7 +188,53 @@ func verifyBrandKits(t *testing.T, ctx context.Context, owner, dev, admin *liveP
 	if len(want) != 0 {
 		t.Fatalf("listing skipped %d kits across pages", len(want))
 	}
+	verifyOfferedKit(t, ctx, owner, dev, one, reject, create)
 	verifyBrandKitRace(t, ctx, owner)
+}
+
+// Only who may change a kit offers it. Stored, an offered kit is found by
+// the read PublicBrand makes, its account in offeredTo, until it is no
+// longer offered or is archived.
+func verifyOfferedKit(t *testing.T, ctx context.Context, owner, dev *livePerson, one func(*livePerson, string, map[string]any) client.Row, reject func(*livePerson, string, map[string]any) string, create map[string]any) {
+	t.Helper()
+	found := func() []client.Row {
+		t.Helper()
+		return owner.mustRows(t, ctx, "raw", fmt.Sprintf("concept==%s && offeredTo==%s", parser.QuoteString("v1:branding:brandKit"), parser.QuoteString("v1:accounts:account:self")))
+	}
+	offer := maps.Clone(create)
+	offer["name"], offer["offered"] = "Lagoon", true
+	if code := reject(dev, "brandKitCreate", offer); code != "PermissionDenied" {
+		t.Fatalf("a developer offering a kit returned %s", code)
+	}
+	worn := one(owner, "brandKitCreate", offer)
+	if _, leaked := worn["offeredTo"]; worn["offered"] != true || leaked {
+		t.Fatalf("the offered kit answered offered=%v offeredTo leaked=%t", worn["offered"], leaked)
+	}
+	if rows := found(); len(rows) != 1 || rows[0]["name"] != "Lagoon" || rows[0]["offered"] != true {
+		t.Fatalf("the offered kit as stored: %v", rows)
+	}
+	unmark := maps.Clone(offer)
+	unmark["kitId"], unmark["expectedRevision"], unmark["offered"] = worn["kitId"], worn["revision"], false
+	if code := reject(dev, "brandKitUpdate", unmark); code != "PermissionDenied" {
+		t.Fatalf("a developer unmarking a kit returned %s", code)
+	}
+	if len(found()) != 1 {
+		t.Fatal("a refused unmark changed the kit")
+	}
+	unmarked := one(owner, "brandKitUpdate", unmark)
+	if unmarked["offered"] != false || len(found()) != 0 {
+		t.Fatalf("an unmarked kit is still found as offered: %v", unmarked["offered"])
+	}
+	again := maps.Clone(unmark)
+	again["expectedRevision"], again["offered"] = unmarked["revision"], true
+	marked := one(owner, "brandKitUpdate", again)
+	if marked["offered"] != true || len(found()) != 1 {
+		t.Fatal("marking the kit again did not offer it")
+	}
+	one(owner, "brandKitDelete", map[string]any{"accountId": "self", "kitId": worn["kitId"], "expectedRevision": marked["revision"]})
+	if len(found()) != 0 {
+		t.Fatal("an archived kit is still found as offered")
+	}
 }
 
 // A second stream lets the two requests race even if each stream serves

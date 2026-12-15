@@ -2,6 +2,9 @@ package branding
 
 import (
 	"errors"
+	"fmt"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/MemQL/Engine/component/auth"
@@ -121,5 +124,42 @@ func TestAKitOfAnotherAccountOrArchivedCannotBeMarked(t *testing.T) {
 	rows.mu.Unlock()
 	if _, err := mine.update(map[string]any{"accountId": testAccount, "kitId": gone.ID, "expectedRevision": archived, "name": "Cove", "light": harborLight, "dark": harborDark, "offered": true}); !errors.Is(err, unavailable) {
 		t.Fatalf("marked an archived kit: %v", err)
+	}
+}
+
+func TestAnAccountOffersAtMostElevenKitsBesideOne(t *testing.T) {
+	c, rows, _ := newTestCatalog(t, testAccount)
+	for i := range 11 {
+		c.offer(t, fmt.Sprintf("Kit %02d", i), true)
+	}
+	plain := c.newKit(t, "Plain")
+	before := rows.written()
+	_, err := c.create(map[string]any{"accountId": testAccount, "name": "Twelfth", "light": harborLight, "dark": harborDark, "offered": true})
+	if !errors.Is(err, memql.ErrInvalidArgument) || !strings.Contains(err.Error(), "11") {
+		t.Fatalf("a twelfth offered kit: %v", err)
+	}
+	_, err = c.update(map[string]any{"accountId": testAccount, "kitId": plain.ID, "expectedRevision": plain.Revision, "name": "Plain", "light": harborLight, "dark": harborDark, "offered": true})
+	if !errors.Is(err, memql.ErrInvalidArgument) {
+		t.Fatalf("marking a twelfth kit: %v", err)
+	}
+	if after := rows.written(); !slices.Equal(after, before) {
+		t.Fatalf("a refused mark wrote %v", after[len(before):])
+	}
+	// A kit not offered is still made and changed.
+	c.newKit(t, "Another")
+}
+
+func TestOfferedToIsKeptOutOfAnswers(t *testing.T) {
+	c, rows, _ := newTestCatalog(t, testAccount)
+	k := c.offer(t, "Harbor", true)
+	if got := text(rows.rows[kitConcept][k.ID], "offeredTo"); got != testAccount {
+		t.Fatalf("stored offeredTo %q", got)
+	}
+	if _, ok := c.row(k)["offeredTo"]; ok {
+		t.Fatal("a kit's answer carries offeredTo")
+	}
+	made, err := c.create(map[string]any{"accountId": testAccount, "name": "Cove", "light": harborLight, "dark": harborDark, "offeredTo": testAccount})
+	if err != nil || text(rows.rows[kitConcept][made[0].ID], "offeredTo") != "" {
+		t.Fatalf("offeredTo was taken as an argument: %v", err)
 	}
 }

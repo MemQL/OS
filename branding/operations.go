@@ -163,6 +163,11 @@ func (c *catalog) edit(prev kit, args map[string]any) ([]kit, error) {
 		}
 		next.Offered = offered
 	}
+	if next.Offered && !prev.Offered {
+		if err := c.roomToOffer(next.ID); err != nil {
+			return nil, err
+		}
+	}
 	if err := next.validate(); err != nil {
 		return nil, err
 	}
@@ -213,4 +218,23 @@ func (c *catalog) selectDefault(args map[string]any) ([]kit, error) {
 		c.selected = k.ID
 	}
 	return []kit{k}, nil
+}
+
+// roomToOffer refuses to offer one more kit of an account that already offers
+// eleven others, so the kits people may wear stay few to read.
+func (c *catalog) roomToOffer(id string) error {
+	kits, err := c.list(nil)
+	if err != nil {
+		return err
+	}
+	offered := 0
+	for _, k := range kits {
+		if k.Offered && k.ID != id {
+			offered++
+		}
+	}
+	if offered >= maxWornKits-1 {
+		return invalid("an account may have at most 11 other offered kits: stop offering one first")
+	}
+	return nil
 }

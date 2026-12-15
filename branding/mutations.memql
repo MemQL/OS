@@ -12,11 +12,12 @@ mutation brandKit saveBrandKit {
     assets      object
     outputs     object
     offered     bool
+    offeredTo   string
     status      string!
     archivedAt  string
   }
   insert {
-    accept { accountId, name, revision, light, dark, palette, assets, outputs, offered, status, archivedAt }
+    accept { accountId, name, revision, light, dark, palette, assets, outputs, offered, offeredTo, status, archivedAt }
     stamp { id: args.kitId }
   }
 }

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strings"
 
 	builtin "github.com/MemQL/OS/branding/kits"
 )
@@ -60,8 +61,10 @@ func (s *service) PublicBrand(ctx context.Context, account string) (doc []byte, 
 }
 
 // offered is the account's chosen kit, then its other active offered kits by
-// name then id, at most twelve in all. It is empty when the account has chosen
-// no kit that can be shown. Only a failed read is an error.
+// name without regard to case, then name, then id, at most twelve in all.
+// The operations keep at most twelve kits of an account offered, so the read
+// that finds them stays small. It is empty when the account has chosen no kit
+// that can be shown. Only a failed read is an error.
 func (s *service) offered(ctx context.Context, account string) ([]wornKit, error) {
 	choiceID := defaultID(account)
 	choice, found, err := s.reader.Get(ctx, defaultConcept, choiceID)
@@ -81,21 +84,23 @@ func (s *service) offered(ctx context.Context, account string) ([]wornKit, error
 	if !ok {
 		return nil, nil
 	}
-	rows, err := s.reader.Find(ctx, kitConcept, "accountId", account)
+	rows, err := s.reader.Find(ctx, kitConcept, "offeredTo", account)
 	if err != nil {
 		return nil, err
 	}
 	var others []kit
 	for _, r := range rows {
 		other, err := kitID(r.ID)
-		if err != nil || other == id || r.Fields["offered"] != true {
+		if err != nil || other == id || r.Fields["offered"] != true || text(r.Fields, "offeredTo") != account {
 			continue
 		}
 		if k, ok := c.wearable(r.Fields, other); ok {
 			others = append(others, k)
 		}
 	}
-	slices.SortFunc(others, func(a, b kit) int { return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.ID, b.ID)) })
+	slices.SortFunc(others, func(a, b kit) int {
+		return cmp.Or(cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)), cmp.Compare(a.Name, b.Name), cmp.Compare(a.ID, b.ID))
+	})
 	if len(others) > maxWornKits-1 {
 		others = others[:maxWornKits-1]
 	}
