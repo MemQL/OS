@@ -217,6 +217,31 @@ func TestTheSettingsOwnerIsReadAtTheIdTheWriteGoesTo(t *testing.T) {
 	}
 }
 
+// The set-up reads the site as the caller, so a site the caller cannot see is
+// refused, and the store's settings as the system, which no caller may read;
+// it writes as the caller, at internal origin, under the app's permit.
+func TestTheSetUpReadsTheSiteAsTheCallerAndWritesAsTheCaller(t *testing.T) {
+	f := newEngine()
+	f.answer(t, "siteById", siteArgs(theSite), aSite())
+	f.answer(t, "wholesaleSettingsById", settingsOf(theStore), openSettings())
+	if _, err := providerOn(f).setSettings(asAnOperator(), setUp(theStore, theSite, true), 0); err != nil {
+		t.Fatal(err)
+	}
+	const operator = "v1:identity:user:operator-1"
+	sites := f.reads("siteById")
+	if len(sites) != 1 || actorOf(sites[0].ctx) != operator {
+		t.Fatalf("the site was read as %+v, want once, as the operator %q", sites, operator)
+	}
+	settings := f.reads("wholesaleSettingsById")
+	if len(settings) != 1 || actorOf(settings[0].ctx) != "system:wholesale:checks" {
+		t.Fatalf("the settings were read as %+v, want once, as system:wholesale:checks", settings)
+	}
+	w := f.only(t, "setWholesaleSettingsRow")
+	if actorOf(w.ctx) != operator || !auth.OriginFromContext(w.ctx).IsInternal() {
+		t.Fatalf("written as %q, internal %v, want the operator, internal", actorOf(w.ctx), auth.OriginFromContext(w.ctx).IsInternal())
+	}
+}
+
 // A site of another account than the one the store's settings are tied to is
 // refused, whichever form the store is named in. Nothing but the site and the
 // store's settings is read to refuse it.

@@ -242,8 +242,8 @@ func (h Handler) serveForm(w http.ResponseWriter, r *http.Request, site Site, fo
 	// owner, held to the rules of a declared field, and each value then judged
 	// as a declared field's is. Their values travel as the one argument
 	// ExtraArg, so none can stand in for a field of the form's own or for a
-	// stamp. A resolver that fails, or a declaration that breaks a rule, is the
-	// site's mistake rather than the visitor's: failed, and logged.
+	// stamp. A resolver that fails, or a declaration that breaks a rule, is not
+	// the visitor's: failed, and logged.
 	if form.ExtraFields != nil {
 		extra, err := form.ExtraFields(ownerContext(r.Context(), site), h.Engine, site)
 		if err != nil {

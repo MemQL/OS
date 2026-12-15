@@ -230,17 +230,20 @@ func TestAnExtraDeclarationThatBreaksARuleAnswersFailed(t *testing.T) {
 		fields []Field
 		rule   string
 	}{
-		"a stamped name, submissionId": {append(declared(), Field{Name: "submissionId"}), "stamped server-side"},
-		"a stamped name, storeId":      {append(declared(), Field{Name: "storeId"}), "stamped server-side"},
-		"a field of the form's own":    {append(declared(), Field{Name: "email"}), "itself"},
-		"the argument's own name":      {append(declared(), Field{Name: ExtraArg}), "travels in"},
-		"a keyword":                    {append(declared(), Field{Name: "in"}), "not an identifier"},
-		"a field declared twice":       {append(declared(), Field{Name: "segment"}), "twice"},
-		"Bounded without Numeric":      {[]Field{{Name: "notes", Bounded: true, Minimum: 1, Maximum: 9}}, "Bounded but not Numeric"},
-		"a Minimum above its Maximum":  {[]Field{{Name: "branches", Numeric: true, Bounded: true, Minimum: 5, Maximum: 1}}, "above its Maximum"},
-		"a negative MaxLength":         {[]Field{{Name: "notes", MaxLength: -1}}, "negative MaxLength"},
-		"an unknown format":            {[]Field{{Name: "notes", Format: "phone"}}, `the format "phone"`},
-		"Numeric with an Enum":         {[]Field{{Name: "branches", Numeric: true, Enum: []string{"1", "2"}}}, "Numeric and an Enum"},
+		"a stamped name, submissionId":           {append(declared(), Field{Name: "submissionId"}), "stamped server-side"},
+		"a stamped name, storeId":                {append(declared(), Field{Name: "storeId"}), "stamped server-side"},
+		"a field of the form's own":              {append(declared(), Field{Name: "email"}), "itself"},
+		"the argument's own name":                {append(declared(), Field{Name: ExtraArg}), "travels in"},
+		"a keyword":                              {append(declared(), Field{Name: "in"}), "not an identifier"},
+		"a field declared twice":                 {append(declared(), Field{Name: "segment"}), "twice"},
+		"Bounded without Numeric":                {[]Field{{Name: "notes", Bounded: true, Minimum: 1, Maximum: 9}}, "Bounded but not Numeric"},
+		"a Minimum above its Maximum":            {[]Field{{Name: "branches", Numeric: true, Bounded: true, Minimum: 5, Maximum: 1}}, "above its Maximum"},
+		"a negative MaxLength":                   {[]Field{{Name: "notes", MaxLength: -1}}, "negative MaxLength"},
+		"an unbounded Minimum above its Maximum": {[]Field{{Name: "branches", Numeric: true, Minimum: 5, Maximum: 1}}, "without Bounded"},
+		"a text field with bounds":               {[]Field{{Name: "notes", Minimum: 5, Maximum: 1}}, "without Bounded"},
+		"a lone Minimum without Bounded":         {[]Field{{Name: "branches", Numeric: true, Minimum: 1}}, "without Bounded"},
+		"an unknown format":                      {[]Field{{Name: "notes", Format: "phone"}}, `the format "phone"`},
+		"Numeric with an Enum":                   {[]Field{{Name: "branches", Numeric: true, Enum: []string{"1", "2"}}}, "Numeric and an Enum"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h, exec, _ := extraFixture(t, tc.fields)
@@ -301,6 +304,12 @@ func TestTheResolverAsksAsTheSiteOwnerOnlyForAValidPost(t *testing.T) {
 	if origin := auth.OriginFromContext(asked.ctx); origin != auth.OriginClient {
 		t.Errorf("the resolver asks with origin %v, want a client's", origin)
 	}
+	if got, ok := auth.CallAccountFromContext(asked.ctx); !ok || got != site.AccountID {
+		t.Errorf("the resolver's call account is %q (%v), want the site's %q", got, ok, site.AccountID)
+	}
+	if got, ok := auth.UnattendedAccountFromContext(asked.ctx); !ok || got != site.AccountID {
+		t.Errorf("the resolver's unattended account is %q (%v), want the site's %q", got, ok, site.AccountID)
+	}
 	if asked.site != site || asked.exec != Executor(exec) {
 		t.Errorf("the resolver was handed %+v and %v, want the site and the handler's engine", asked.site, asked.exec)
 	}
@@ -352,8 +361,12 @@ func TestABoundedNumericFieldHoldsItsBounds(t *testing.T) {
 		field Field
 		says  string
 	}{
-		"Bounded without Numeric":     {Field{Name: "branches", Bounded: true, Minimum: 1, Maximum: 9999}, "Bounded but not Numeric"},
-		"a Minimum above its Maximum": {Field{Name: "branches", Numeric: true, Bounded: true, Minimum: 5, Maximum: 1}, "above its Maximum"},
+		"Bounded without Numeric":                {Field{Name: "branches", Bounded: true, Minimum: 1, Maximum: 9999}, "Bounded but not Numeric"},
+		"a Minimum above its Maximum":            {Field{Name: "branches", Numeric: true, Bounded: true, Minimum: 5, Maximum: 1}, "above its Maximum"},
+		"an unbounded Minimum above its Maximum": {Field{Name: "branches", Numeric: true, Minimum: 5, Maximum: 1}, "without Bounded"},
+		"a text field with bounds":               {Field{Name: "notes", Minimum: 5, Maximum: 1}, "without Bounded"},
+		"a lone Minimum without Bounded":         {Field{Name: "branches", Numeric: true, Minimum: 1}, "without Bounded"},
+		"a Maximum without Bounded":              {Field{Name: "branches", Numeric: true, Maximum: 9999}, "without Bounded"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Cleanup(ResetForTest)

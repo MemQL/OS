@@ -257,8 +257,9 @@ type Form struct {
 	// optional value is left out, and with none left there is no ExtraArg. An
 	// input neither Fields nor these declare is dropped, as ever. A resolver
 	// that fails, or a declaration that breaks a rule, answers failed: it is
-	// the site's mistake, not the visitor's. Nil, the usual answer, is a form
-	// whose fields are Fields alone.
+	// not the visitor's mistake. The resolver is called on every valid post,
+	// concurrently, so it must be safe for concurrent use. Nil, the usual
+	// answer, is a form whose fields are Fields alone.
 	ExtraFields func(ctx context.Context, exec Executor, site Site) ([]Field, error)
 	// Description is what a guide or an inventory shows.
 	Description string
@@ -448,9 +449,9 @@ func validateRoute(app, name, construct string, fields []Field) error {
 // validateField holds one field of app/name to the rules every declared field
 // meets, a route's own or one a site declares for a form: an identifier, no
 // stamped name, declared once (seen holds the names declared before it, and
-// gains this one), no negative bound, a known format that is a rule of its own,
-// a number or an Enum but not both, bounds on a number only, and a minimum no
-// higher than its maximum.
+// gains this one), no negative MaxLength, a known format that is a rule of its own,
+// a number or an Enum but not both, bounds on a number only, bounds only on a
+// Bounded number, and a minimum no higher than its maximum.
 func validateField(app, name string, f Field, seen map[string]struct{}) error {
 	fname := f.Name
 	if !isFieldName(fname) {
@@ -484,6 +485,10 @@ func validateField(app, name string, f Field, seen map[string]struct{}) error {
 	if f.Bounded && !f.Numeric {
 		return fmt.Errorf("%s/%s declares %q as Bounded but not Numeric; only a number has a "+
 			"Minimum and a Maximum", app, name, fname)
+	}
+	if !f.Bounded && (f.Minimum != 0 || f.Maximum != 0) {
+		return fmt.Errorf("%s/%s declares %q with a Minimum or a Maximum without Bounded; bounds count "+
+			"only on a Bounded number, so these would be ignored", app, name, fname)
 	}
 	if f.Minimum > f.Maximum {
 		return fmt.Errorf("%s/%s declares %q with a Minimum of %d above its Maximum of %d; no value "+

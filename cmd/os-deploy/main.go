@@ -71,17 +71,18 @@ and prints the DNS records to publish; domain prints them again with where the
 binding is. The instance checks them every two minutes, then issues a
 certificate and serves the site at the hostname. Domain-remove takes it down.
 Wholesale-settings opens or closes a store's wholesale applications through the
-site its program belongs to, which must serve the store; a cluster operator
+site its program belongs to, which must serve the store; an owner or developer
 runs it. It prints the store's settings as the instance holds them.
 With --fields it also declares the fields the store's application takes beyond
 its own, from a file of one JSON array of them, replacing the declared ones;
-without it they are kept.
+without it they are kept. Declaring fields needs the reveal part too, since a
+field may be sealed.
 Wholesale-applications lists a store's applications through a site that serves
 it, newest first: at most --limit of them, 50 when not given, each with its
 details and the fingerprints of its sealed fields, never a sealed value.
 Wholesale-application shows one application; --reveal FIELD also prints that
-one sealed field's value, and the instance records who asked. Only an owner of
-the application's organization may reveal.
+one sealed field's value, and the instance records who asked. Whoever holds
+app:wholesale/reveal where the application lives may reveal.
 `
 
 type specification struct{ required, optional string }
