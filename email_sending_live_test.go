@@ -5,9 +5,11 @@ package main
 // email_sending_live_test.go -- the email app on a fresh instance. A message
 // whose answer was lost is posted once, whichever node sends it and however
 // often; its receipt is a row the instance reads and only the server writes,
-// and it holds no part of the message.
+// and it holds no part of the message. The schedule's pass settles it from
+// ACS's record, asking once however many nodes sweep at once.
 
 import (
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
@@ -26,10 +28,12 @@ import (
 	"time"
 
 	"github.com/MemQL/Engine/app"
+	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/database/dbtest"
 	"github.com/MemQL/Engine/component/language/parser"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/Engine/component/secret"
+	"github.com/MemQL/Engine/sdk/go/client"
 	"github.com/MemQL/OS/email"
 )
 
@@ -40,13 +44,16 @@ const liveACSHost = "live.communication.azure.com"
 // host to next. It checks each request's signature against the resource's
 // key and answers 401 to one it cannot verify. It takes every signed POST and
 // loses its answer; it answers a GET for an operation it took with Running,
-// and one for any other id with 404.
+// until it is told another status (answer), and one for any other id with
+// 404.
 type fakeACS struct {
 	key  []byte
 	next http.RoundTripper
 
-	mu    sync.Mutex
-	taken []string // the Operation-Id of each POST taken, in order
+	mu     sync.Mutex
+	taken  []string       // the Operation-Id of each POST taken, in order
+	status string         // what a GET for an operation it took is answered; "" is Running
+	told   map[string]int // how many of those GETs it answered with each status
 }
 
 func (f *fakeACS) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -71,7 +78,12 @@ func (f *fakeACS) RoundTrip(r *http.Request) (*http.Response, error) {
 		f.taken = append(f.taken, r.Header.Get("Operation-Id"))
 		return nil, errors.New("the answer to the POST was lost")
 	case r.Method == http.MethodGet && asked && slices.Contains(f.taken, operation):
-		return fakeAnswer(r, http.StatusOK, fmt.Sprintf(`{"id":%q,"status":"Running"}`, operation)), nil
+		status := cmp.Or(f.status, "Running")
+		if f.told == nil {
+			f.told = map[string]int{}
+		}
+		f.told[status]++
+		return fakeAnswer(r, http.StatusOK, fmt.Sprintf(`{"id":%q,"status":%q}`, operation, status)), nil
 	}
 	return fakeAnswer(r, http.StatusNotFound, `{}`), nil
 }
@@ -96,6 +108,20 @@ func (f *fakeACS) posts() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return slices.Clone(f.taken)
+}
+
+// answer has the fake answer a GET for an operation it took with status.
+func (f *fakeACS) answer(status string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.status = status
+}
+
+// answered is how many GETs the fake answered with status.
+func (f *fakeACS) answered(status string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.told[status]
 }
 
 func fakeAnswer(r *http.Request, code int, body string) *http.Response {
@@ -175,13 +201,15 @@ func TestEmailSendingLive(t *testing.T) {
 
 	// 4. Its receipt, read as the instance, is one row: the account self, the
 	// status in doubt and the Operation-Id posted, and nothing of the message.
+	// It is read fresh, never from the API node's cache: another node may have
+	// written it a moment ago.
 	instance, err := memql.ContextAsInstance(ctx, "system:email-test")
 	if err != nil {
 		t.Fatal(err)
 	}
 	receipts := func() []map[string]any {
 		t.Helper()
-		res, err := bff.Engine().Execute(instance, "concept==v1:email:sendOperation")
+		res, err := bff.Engine().Execute(memql.ContextWithFreshRead(instance), "concept==v1:email:sendOperation")
 		if err != nil {
 			t.Fatalf("read the receipts: %v", err)
 		}
@@ -243,5 +271,75 @@ func TestEmailSendingLive(t *testing.T) {
 	}
 	if rows := receipts(); len(rows) != 1 || fields(rows[0])["status"] != "unknown" || fields(rows[0])["providerMessageId"] != posts[0] {
 		t.Fatalf("the receipts changed: %d rows", len(rows))
+	}
+
+	// 7. ACS now says it processed the message. The schedule's pass runs on the
+	// API and the workbench nodes at once, every 2 s, until the receipt is
+	// settled: it is due 15 s after its POST. ACS is asked about it once, and
+	// the message is still posted once.
+	acs.answer("Succeeded")
+	schedule := auth.ContextWithInternalOrigin(auth.ContextWithSystemActor(ctx, "email-operations-schedule"))
+	sweep := func(node *app.Node) error {
+		res, err := node.Engine().Execute(schedule, "builtin emailOperationSweep()")
+		if err != nil {
+			return err
+		}
+		rows := memql.MaterializeRows(res)
+		if len(rows) != 1 {
+			return fmt.Errorf("the pass answered %v", rows)
+		}
+		if failed := fields(rows[0])["failed"]; fmt.Sprint(failed) != "0" {
+			return fmt.Errorf("the pass failed %v receipts: %v", failed, rows[0])
+		}
+		return nil
+	}
+	nodes := []*app.Node{bff, workbench}
+	for deadline := time.Now().Add(time.Minute); ; {
+		passes := make([]error, len(nodes))
+		var wg sync.WaitGroup
+		for i, node := range nodes {
+			wg.Go(func() { passes[i] = sweep(node) })
+		}
+		wg.Wait()
+		for i, err := range passes {
+			if err != nil {
+				t.Fatalf("the %s node's pass: %v", nodes[i].Type(), err)
+			}
+		}
+		if rows := receipts(); len(rows) == 1 && fields(rows[0])["status"] == "succeeded" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the receipt is not settled a minute on: %v", receipts())
+		}
+		time.Sleep(2 * time.Second)
+	}
+	if told := acs.answered("Succeeded"); told != 1 {
+		t.Fatalf("ACS was asked %d times for an operation it had processed, want once", told)
+	}
+	if posts := acs.posts(); len(posts) != 1 {
+		t.Fatalf("%d POSTs, want still 1", len(posts))
+	}
+
+	// 8. The message is known accepted, on either node, and sending it again
+	// posts nothing.
+	for _, s := range senders {
+		if outcome, err := s.service.DeliveryOutcome(ctx, msg, as); err != nil || outcome != email.OutcomeAccepted {
+			t.Fatalf("the %s node's outcome is %v (%v), want accepted", s.node, outcome, err)
+		}
+		if err := s.service.Send(ctx, msg, as); err != nil {
+			t.Fatalf("the %s node's send of the accepted message answered %v, want nil", s.node, err)
+		}
+	}
+	if posts := acs.posts(); len(posts) != 1 {
+		t.Fatalf("%d POSTs, want still 1", len(posts))
+	}
+
+	// 9. Only the schedule settles receipts: the owner's call of the pass,
+	// through the client, is refused by its gate.
+	_, err = owner.queries.ExecuteNamed(ctx, "emailOperationSweep", call(t, "builtin emailOperationSweep", nil))
+	var refusal *client.QueryError
+	if !errors.As(err, &refusal) || refusal.Code != "PermissionDenied" || refusal.ProtocolCode != "capability_not_held" {
+		t.Errorf("the owner's call of the receipts' pass answered %v, want PermissionDenied capability_not_held", err)
 	}
 }

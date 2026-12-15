@@ -1,0 +1,7 @@
+/// Settle the send receipts that are due: once a minute, on the workbench, one pass at a time
+/// across the instance. A receipt is first due 15 seconds after its POST; retries ride this
+/// schedule.
+@trigger(schedule="0 * * * * *", node="workbench", lease="email-operations")
+automation sweepEmailOperations {
+  sweep := builtin emailOperationSweep()
+}

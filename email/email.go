@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"embed"
 	"errors"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -46,6 +47,7 @@ func init() {
 			hold:     hold,
 			receipts: &storedACSOperations{call: call, hold: hold, now: time.Now},
 			now:      time.Now,
+			logger:   p.Logger,
 		}, nil
 	})
 	app.RegisterWiring("email", func(w *app.Wiring) error {
@@ -65,7 +67,8 @@ func init() {
 // Service is how another app sends email: Sender, Reserver, DeliveryOutcomes
 // and AcceptanceTimes, called in-process. A send reads the instance's
 // connection when it is made, so a connection stored since applies without a
-// restart; what became of a message is read from its receipt alone.
+// restart; what became of a message is read from its receipt alone, which the
+// schedule's pass settles (operationSweep).
 type Service struct {
 	call      func(context.Context, string, map[string]any) ([]map[string]any, error)
 	hold      func(context.Context, string) (acsOperationGate, error)
@@ -73,12 +76,15 @@ type Service struct {
 	secret    func(ctx context.Context, name string) (string, error) // set by the wiring; nil: no connection
 	transport http.RoundTripper                                      // nil: http.DefaultTransport, read at each request
 	now       func() time.Time
+	logger    *slog.Logger // nil: nothing is logged
 }
 
 func (*Service) IntegrationName() string { return "email" }
 
-// Capabilities: the Service has no builtin of its own yet.
-func (*Service) Capabilities() []memql.IntegrationCapability { return nil }
+// Capabilities: the schedule's pass over the send receipts.
+func (s *Service) Capabilities() []memql.IntegrationCapability {
+	return []memql.IntegrationCapability{{Name: "operationSweep", Handler: s.operationSweep}}
+}
 
 // Send sends a message through the connection stored now (Sender).
 func (s *Service) Send(ctx context.Context, msg Message, as SendAs) error {

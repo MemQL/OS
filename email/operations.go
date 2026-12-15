@@ -62,6 +62,25 @@ func (s *storedACSOperations) read(ctx context.Context, key string) (acsOperatio
 	return operation, prior, true, nil
 }
 
+// pending lists the receipts due by dueBefore through
+// emailPendingSendOperations, as the instance at internal origin: its first
+// page, by the bare ids the receipts are keyed, locked and read by.
+func (s *storedACSOperations) pending(ctx context.Context, dueBefore time.Time) ([]string, error) {
+	instance, err := memql.ContextAsInstance(ctx, receiptsActor)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.call(auth.ContextWithInternalOrigin(instance), "query emailPendingSendOperations", map[string]any{"dueBefore": dueBefore.Format(time.RFC3339Nano)})
+	if err != nil {
+		return nil, fmt.Errorf("could not read Azure send receipts")
+	}
+	keys := make([]string, 0, len(rows))
+	for _, row := range rows {
+		keys = append(keys, memql.BareShortId(fmt.Sprint(row["id"])))
+	}
+	return keys, nil
+}
+
 // write seals a receipt and writes it as a new version of its row, later than
 // prior.
 func (s *storedACSOperations) write(ctx context.Context, key string, operation acsOperation, prior time.Time) (time.Time, error) {

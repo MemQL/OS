@@ -66,11 +66,14 @@ type acsOperationGate interface {
 }
 
 // acsOperationStore keeps the receipts, each under its key, and the lock that
-// serializes a delivery's receipts across nodes.
+// serializes a delivery's receipts across nodes. pending lists, by their keys,
+// the receipts still to be settled that are due by dueBefore, the oldest first:
+// the first 50.
 type acsOperationStore interface {
 	lock(ctx context.Context, key string) (acsOperationGate, error)
 	read(ctx context.Context, key string) (acsOperation, time.Time, bool, error)
 	write(ctx context.Context, key string, op acsOperation, prior time.Time) (time.Time, error)
+	pending(ctx context.Context, dueBefore time.Time) ([]string, error)
 }
 
 // sendAccount is the account whose receipts a send is kept among: the caller's,

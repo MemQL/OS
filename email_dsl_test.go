@@ -2,7 +2,7 @@ package main
 
 // email_dsl_test.go -- the access contract of a send receipt: only the
 // server writes one, only server code reads one, and a row carries no part
-// of the message in the clear.
+// of the message in the clear. Only the schedule settles one.
 
 import (
 	"slices"
@@ -41,5 +41,23 @@ func TestEmailReceiptContract(t *testing.T) {
 	_, projection := appDecl(t, "email", "shapes", "shape sendOperation emailSendOperationStored")
 	if want := strings.Fields("row.id row.createdAt accountId status nextPollAt encryptedValue"); !slices.Equal(projection, want) {
 		t.Errorf("emailSendOperationStored projects %v, want %v", projection, want)
+	}
+}
+
+// TestEmailOperationSweepContract: the schedule settles the receipts every
+// minute, on the workbench, one pass at a time across the instance. Its
+// builtin is no SDK call and requires no capability: the handler is the gate,
+// and refuses every caller but the schedule.
+func TestEmailOperationSweepContract(t *testing.T) {
+	annotations, body := appDecl(t, "email", "builtins", "builtin emailOperationSweep")
+	if want := []string{`@executor("integration.email.operationSweep")`}; !slices.Equal(annotations, want) || len(body) != 0 {
+		t.Errorf("emailOperationSweep is annotated %v with the arguments %v, want %v and none", annotations, body, want)
+	}
+	annotations, body = appDecl(t, "email", "automations", "automation sweepEmailOperations")
+	if want := []string{`@trigger(schedule="0 * * * * *", node="workbench", lease="email-operations")`}; !slices.Equal(annotations, want) {
+		t.Errorf("sweepEmailOperations is annotated %v, want %v", annotations, want)
+	}
+	if want := []string{"sweep := builtin emailOperationSweep()"}; !slices.Equal(body, want) {
+		t.Errorf("sweepEmailOperations runs %v, want %v", body, want)
 	}
 }

@@ -1,10 +1,13 @@
 package email
 
 import (
+	"cmp"
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -18,13 +21,16 @@ import (
 // them as rows. Its gate stands in for the Engine's write gate as a sender meets
 // it. A lock that is held answers memql.ErrWriteGateBusy at once, the gate's own
 // answer when it does not wait. A hold ends with the context it was taken on, as
-// the gate's transaction does, and from then on Verify says it is lost.
+// the gate's transaction does, and from then on Verify says it is lost. A key in
+// failRead cannot be read; listed counts the listings of what is due.
 type memoryACSOperations struct {
 	gate      sync.Mutex
 	rows      map[string]acsOperation
 	failWrite int
+	failRead  map[string]bool
 	writes    int
 	locks     int
+	listed    int
 }
 
 type memoryOperationGate struct {
@@ -50,8 +56,27 @@ func (s *memoryACSOperations) lock(ctx context.Context, _ string) (acsOperationG
 	return memoryOperationGate{held: ctx, release: func() { ended(); unlock() }}, nil
 }
 func (s *memoryACSOperations) read(_ context.Context, key string) (acsOperation, time.Time, bool, error) {
+	if s.failRead[key] {
+		return acsOperation{}, time.Time{}, false, fmt.Errorf("could not read Azure send receipts")
+	}
 	value, found := s.rows[key]
 	return value, time.Time{}, found, nil
+}
+
+// pending lists the receipts emailPendingSendOperations would: those still to be
+// settled and due by dueBefore, the oldest first, the first 50.
+func (s *memoryACSOperations) pending(_ context.Context, dueBefore time.Time) ([]string, error) {
+	s.listed++
+	var keys []string
+	for key, op := range s.rows {
+		if operationPending(op.Status) && !op.NextPollAt.After(dueBefore) {
+			keys = append(keys, key)
+		}
+	}
+	slices.SortFunc(keys, func(a, b string) int {
+		return cmp.Or(s.rows[a].NextPollAt.Compare(s.rows[b].NextPollAt), strings.Compare(a, b))
+	})
+	return keys[:min(len(keys), 50)], nil
 }
 func (s *memoryACSOperations) write(_ context.Context, key string, op acsOperation, _ time.Time) (time.Time, error) {
 	s.writes++
@@ -161,5 +186,99 @@ func TestACSDelayedPOSTDoesNotOverwriteAReconciledOperation(t *testing.T) {
 		if op.Status != "succeeded" {
 			t.Fatal("late POST regressed reconciled status")
 		}
+	}
+}
+
+// TestAnAcceptedOperationAzureNoLongerReportsIsNeverSubmittedAgain: a missing
+// operation means Azure never took the request only while nothing confirmed that
+// it did. An operation Azure accepted and no longer reports (its record expired)
+// stays accepted: it is never made resubmittable, and Send does not POST it again.
+func TestAnAcceptedOperationAzureNoLongerReportsIsNeverSubmittedAgain(t *testing.T) {
+	now := fixtureNow()
+	op := "12345678-1234-1234-1234-123456789012"
+	body := []byte(`{"stored":"elsewhere"}`)
+	for _, tc := range []struct {
+		before, after string
+		outcome       Outcome
+	}{
+		{"accepted", "accepted", OutcomeAccepted},
+		{"running", "running", OutcomeAccepted},
+		{"unknown", "notfound", OutcomeNotAccepted},
+		{"submitting", "notfound", OutcomeNotAccepted},
+	} {
+		t.Run(tc.before, func(t *testing.T) {
+			var requests []string
+			ops := &memoryACSOperations{}
+			s := serviceFixture(t, ops, acsRoundTrip(func(r *http.Request) (*http.Response, error) {
+				requests = append(requests, r.Method)
+				if r.Method != http.MethodGet {
+					return &http.Response{StatusCode: 202, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("{}"))}, nil
+				}
+				return &http.Response{StatusCode: 404, Body: io.NopCloser(strings.NewReader(`{"error":{"code":"NotFound"}}`))}, nil
+			}), fixtureNow)
+			msg := Message{IntentID: "campaign-single:polled", To: "reader@example.test", Subject: "Hello", TextBody: "Hello"}
+			key := operationKey("client", msg.IntentID)
+			ops.rows = map[string]acsOperation{key: {ID: op, AccountID: "client", Endpoint: "https://client.communication.azure.com", Digest: fmt.Sprintf("%x", sha256.Sum256(body)), Intent: msg.IntentID, Status: tc.before, SubmittedAt: now.Add(-time.Minute), NextPollAt: now.Add(-time.Second)}}
+			if err := s.pollOperation(context.Background(), ops, key); err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(requests, []string{http.MethodGet}) {
+				t.Fatalf("the poller made the requests %v, want one GET", requests)
+			}
+			if got := ops.rows[key].Status; got != tc.after {
+				t.Fatalf("a %s operation Azure has no record of is %q, want %q", tc.before, got, tc.after)
+			}
+			if outcome, err := s.DeliveryOutcome(context.Background(), msg, asClient); err != nil || outcome != tc.outcome {
+				t.Fatalf("its outcome is %v (%v), want %v", outcome, err, tc.outcome)
+			}
+			if tc.outcome != OutcomeAccepted {
+				return
+			}
+			requests = nil
+			_ = s.Send(context.Background(), msg, asClient)
+			if len(requests) != 0 {
+				t.Fatalf("an operation Azure accepted was submitted again: %v", requests)
+			}
+		})
+	}
+}
+
+// TestA409LongAfterTheEarlierPOSTIsStillAskedAbout: an unchanged retry a day after
+// the earlier POST draws a 409 (Azure holds that earlier submission). The poller's
+// window starts at this POST, as for any submission, so its first pass asks Azure
+// rather than giving up on a day-old clock; the earlier submission's time is kept
+// apart, and is what the delivery's acceptance is dated by.
+func TestA409LongAfterTheEarlierPOSTIsStillAskedAbout(t *testing.T) {
+	op := "12345678-1234-1234-1234-123456789012"
+	now := fixtureNow()
+	clock := now
+	gets := 0
+	ops := &memoryACSOperations{}
+	s := serviceFixture(t, ops, acsRoundTrip(func(r *http.Request) (*http.Response, error) {
+		if r.Method == http.MethodPost {
+			return &http.Response{StatusCode: 409, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("{}"))}, nil
+		}
+		gets++
+		return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`{"id":"` + op + `","status":"Succeeded"}`))}, nil
+	}), func() time.Time { return clock })
+	msg := Message{IntentID: "campaign-single:held-a-day", To: "reader@example.test", Subject: "Hello", TextBody: "Hello"}
+	key := operationKey("client", msg.IntentID)
+	earlier := now.Add(-25 * time.Hour)
+	ops.rows = map[string]acsOperation{key: {ID: op, AccountID: "client", Endpoint: "https://client.communication.azure.com", Digest: "the first message", Intent: msg.IntentID, Status: "rejected", Refusal: "server", SubmittedAt: earlier}}
+	if err := s.Send(context.Background(), msg, asClient); !HeldEarlier(err) {
+		t.Fatalf("the retry Azure answered 409: %v", err)
+	}
+	if got := ops.rows[key]; got.Status != "unknown" || !got.SubmittedAt.Equal(now) || !got.HeldSubmittedAt.Equal(earlier) {
+		t.Fatalf("the receipt is %+v, want the window from this POST (%s) and the earlier submission's time (%s) kept apart", got, now, earlier)
+	}
+	clock = now.Add(time.Minute)
+	if err := s.pollOperation(context.Background(), ops, key); err != nil {
+		t.Fatal(err)
+	}
+	if got := ops.rows[key]; gets != 1 || got.Status != "succeeded" {
+		t.Fatalf("the poller asked Azure %d times and left %q, want it asked, and the delivery succeeded", gets, got.Status)
+	}
+	if at, err := s.AcceptedAt(context.Background(), msg, asClient); err != nil || !at.Equal(earlier) {
+		t.Fatalf("the delivery was taken at %s (%v), want when the earlier message was submitted (%s)", at, err, earlier)
 	}
 }
