@@ -15,6 +15,7 @@ import (
 	"github.com/MemQL/Engine/component/filestore"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/deployables/packages"
+	"github.com/MemQL/OS/deployables/shopper"
 )
 
 type Handler struct {
@@ -30,6 +31,13 @@ type Handler struct {
 	// AuthorizeSandbox checks every request and writes the response on refusal
 	// or ticket exchange. Without a gate no sandbox is served.
 	AuthorizeSandbox func(http.ResponseWriter, *http.Request, app.Row) bool
+	// Shopper answers a request for one of a site's forms or reads, whatever
+	// its method, once the site is found and served at the request's host and,
+	// on its sandbox host, the visitor admitted. row is the site as found for
+	// that host: on a sandbox host, the sandbox's own view, whose binding is
+	// the preview binding. Without it those paths are refused as every other
+	// system path is.
+	Shopper func(w http.ResponseWriter, r *http.Request, row app.Row, sandbox bool)
 }
 
 const (
@@ -52,6 +60,8 @@ func SandboxHost(host string) string {
 
 // Use a request-local view. A missing candidate, setting or store must never
 // take its value from the public site, even when the site is already live.
+// The owner and the switch of the site's forms and reads are the site's own on
+// either host.
 func sandboxRow(site app.Row, host string) app.Row {
 	fields := site.Fields
 	return app.Row{ID: site.ID, Fields: map[string]any{
@@ -59,6 +69,7 @@ func sandboxRow(site app.Row, host string) app.Row {
 		"accountId": fields["accountId"], "bundleRef": fields["candidateRef"],
 		"binding": fields["previewBinding"], "settings": fields["sandboxSettings"],
 		"storeSettings": fields["storeSettings"],
+		"ownerUserId":   fields["ownerUserId"], "shopperForms": fields["shopperForms"],
 	}}
 }
 
@@ -105,13 +116,23 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	route := path.Clean(r.URL.Path)
 	exchange := r.Method == http.MethodPost && r.URL.EscapedPath() == SandboxEnterPath
 	page := sandbox && enterFile(r) != nil
-	if !exchange && !page && (route == SystemPath || strings.HasPrefix(route, SystemPath+"/")) {
+	// A site's forms and reads are the system calls this node implements. The
+	// surface answers them, and decides their method, after the same checks as
+	// any other request.
+	_, shopperPath := shopper.IsSurfacePath(route)
+	surface := shopperPath && h.Shopper != nil
+	if !exchange && !page && !surface && (route == SystemPath || strings.HasPrefix(route, SystemPath+"/")) {
 		w.Header().Set("Cache-Control", "no-store")
 		http.NotFound(w, r)
 		return
 	}
+	if surface {
+		// No cache keeps an answer to a system path, so where no site is
+		// served a surface path answers exactly as every other one does.
+		w.Header().Set("Cache-Control", "no-store")
+	}
 	enter := sandbox && exchange
-	if !enter && r.Method != http.MethodGet && r.Method != http.MethodHead {
+	if !enter && !surface && r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD")
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
@@ -154,6 +175,10 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		row = sandboxRow(row, host)
+	}
+	if surface {
+		h.Shopper(w, r, row, sandbox)
+		return
 	}
 	ref, _ := row.Fields["bundleRef"].(string)
 	prefix, ok := BundlePrefix(row.ID, ref)

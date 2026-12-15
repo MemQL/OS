@@ -11,12 +11,14 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path"
 	"strings"
 	"time"
 
 	"github.com/MemQL/Engine/app"
 	"github.com/MemQL/Engine/component/identity"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/deployables/shopper"
 	"github.com/MemQL/OS/deployables/sites"
 	"github.com/MemQL/OS/internal/publicerror"
 )
@@ -60,6 +62,13 @@ func navigation(r *http.Request) bool {
 	return r.Method == http.MethodGet && r.Header.Get("Sec-Fetch-Mode") == "navigate" && r.Header.Get("Sec-Fetch-Dest") == "document"
 }
 
+// shopperForm reports whether r is for one of a site's form paths, judged on
+// the path as the sites node judges it.
+func shopperForm(r *http.Request) bool {
+	form, ok := shopper.IsSurfacePath(path.Clean(r.URL.Path))
+	return ok && form
+}
+
 func sandboxCookie(r *http.Request, name string) string {
 	values := r.CookiesNamed(name)
 	if len(values) != 1 || !validSandboxSecret(values[0].Value) {
@@ -87,7 +96,9 @@ func (g sandboxGate) serve(w http.ResponseWriter, r *http.Request, row app.Row) 
 	}
 
 	nonce := sandboxCookie(r, browserCookie)
-	if r.Method == http.MethodPost {
+	// A post to one of the site's forms is admitted as a GET is, by its pass.
+	form := r.Method == http.MethodPost && shopperForm(r)
+	if r.Method == http.MethodPost && !form {
 		if !ready || nonce == "" || r.URL.Path != sites.SandboxEnterPath {
 			sandboxFailure(w, r, sandboxDenied)
 			return false
@@ -95,7 +106,7 @@ func (g sandboxGate) serve(w http.ResponseWriter, r *http.Request, row app.Row) 
 		g.enter(w, r, t, t.browserChallenge(nonce))
 		return false
 	}
-	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+	if !form && r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return false
 	}
@@ -103,6 +114,12 @@ func (g sandboxGate) serve(w http.ResponseWriter, r *http.Request, row app.Row) 
 		if expires, err := g.admit(r.Context(), t, t.browserChallenge(nonce), token, ""); err == nil && time.Now().Before(expires) {
 			return true
 		}
+	}
+	if form {
+		// Without a pass it is refused as any other post is: no challenge, no
+		// cookie and no way to sign in.
+		sandboxFailure(w, r, sandboxDenied)
+		return false
 	}
 	// Sign-in happens on the identity node. The SDK sends only the challenge
 	// to the authorization builtin; neither browser secret enters a URL.

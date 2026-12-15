@@ -104,7 +104,7 @@ function main() {
 
     # LIVE_RUN, when set, is the whole pattern of the tests run here, and the
     # build worker's test is left out.
-    local pattern="${LIVE_RUN:-^(TestSiteSettingsCasesLive|TestSourceDeliveryLive|TestSourcePolicyConcurrentEditLive|TestPackagePublicationLive|TestDeployCommandLive|TestCustomDomainLive|TestInterfaceStoreLive|TestInterfaceShellLive|TestStandInAgreesWithTheSignInNode)$}"
+    local pattern="${LIVE_RUN:-^(TestSiteSettingsCasesLive|TestSourceDeliveryLive|TestSourcePolicyConcurrentEditLive|TestPackagePublicationLive|TestDeployCommandLive|TestCustomDomainLive|TestShopperFormsLive|TestInterfaceStoreLive|TestInterfaceShellLive|TestStandInAgreesWithTheSignInNode)$}"
     [[ -n "${LIVE_RUN:-}" ]] || test_workbench_live
     export LIVE_SIGNIN_HTTP="127.0.0.1:$BASE" LIVE_API_HTTP="127.0.0.1:$((BASE + 3))" LIVE_API_STREAM="127.0.0.1:$((BASE + 4))" LIVE_API_LOG="$work/bff.log"
     # One package after the other: the stand-in's test asks the sign-in node

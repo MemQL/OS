@@ -5,11 +5,13 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"path"
 	"strings"
 	"testing"
 
 	"github.com/MemQL/Engine/app"
 	"github.com/MemQL/Engine/component/filestore"
+	"github.com/MemQL/OS/deployables/shopper"
 )
 
 func TestSandboxHostIsReservedAndUnambiguous(t *testing.T) {
@@ -27,53 +29,92 @@ func TestSandboxHostIsReservedAndUnambiguous(t *testing.T) {
 	}
 }
 
-func TestMissingShopperCallsNeverReachFilesOrTheSPAFallback(t *testing.T) {
+// A site's forms and reads belong to the surface. With it wired, every path
+// below that is a form or read path once decoded and cleaned, as the node
+// decides, reaches it whatever the method, on the site's own host and on its
+// sandbox; any other system path is still the plain 404. With no surface, every
+// one is the plain 404. Neither a file nor the index.html fallback is read for
+// any of them, and the site's runtime is never asked.
+func TestShopperPathsReachTheSurfaceAndNeverTheFiles(t *testing.T) {
 	const public = "demo.example.test"
-	files, err := filestore.OpenDir(t.TempDir())
+	store, err := filestore.OpenDir(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	site := app.Row{ID: SiteConcept + ":demo", Fields: map[string]any{
 		"hostname": public, "kind": "shopify_storefront", "status": "live", "resolutionTail": "fallback",
 	}}
-	ref, err := UploadBundle(context.Background(), files, site.ID, map[string][]byte{
+	ref, err := UploadBundle(context.Background(), store, site.ID, map[string][]byte{
 		"index.html": []byte("shell"), "_memql/reads/reviews/published": []byte("shadow"),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	site.Fields["candidateRef"], site.Fields["bundleRef"] = ref, ref
-	calls := 0
+	files := &countingFiles{files: store}
+	runtimeCalls := 0
 	h := Handler{
 		Files:            files,
 		Lookup:           func(_ context.Context, host string) (app.Row, bool, error) { return site, host == public, nil },
 		AuthorizeSandbox: func(http.ResponseWriter, *http.Request, app.Row) bool { return true },
-		Runtime:          func(http.ResponseWriter, *http.Request, app.Row) bool { calls++; return false },
+		Runtime:          func(http.ResponseWriter, *http.Request, app.Row) bool { runtimeCalls++; return false },
 	}
-	for _, host := range []string{public, "test--" + public} {
-		for _, target := range []string{
-			"/_memql", "/_memql/reads/reviews/published?productHandle=demo", "/_memql/reads/reviews/draft",
-			"/_memql/reads/wholesale/priceSheet", "/_memql/reads/wholesale/terms",
-			"/_memql/forms/wholesale/application", "/_memql/forms/wholesale/acceptance",
-			"/_memql/forms/reviews/review", "/_memql/forms/campaigns/subscribe",
-			"/%5Fmemql/reads/reviews/published", "/_memql%2freads%2freviews%2fdraft", "/%2F_memql/reads/reviews/draft",
-		} {
-			for _, method := range []string{"GET", "HEAD", "POST"} {
-				rr := httptest.NewRecorder()
-				h.ServeHTTP(rr, httptest.NewRequest(method, "https://"+host+target, nil))
-				if rr.Code != http.StatusNotFound || strings.Contains(rr.Body.String(), "shell") || strings.Contains(rr.Body.String(), "shadow") {
-					t.Fatalf("%s %s%s = %d %q", method, host, target, rr.Code, rr.Body)
+	targets := []string{
+		"/_memql", "/_memql/reads/reviews/published?productHandle=demo", "/_memql/reads/reviews/draft",
+		"/_memql/reads/wholesale/priceSheet", "/_memql/reads/wholesale/terms",
+		"/_memql/forms/wholesale/application", "/_memql/forms/wholesale/acceptance",
+		"/_memql/forms/reviews/review", "/_memql/forms/campaigns/subscribe",
+		"/%5Fmemql/reads/reviews/published", "/_memql%2freads%2freviews%2fdraft", "/%2F_memql/reads/reviews/draft",
+	}
+	// A surface path as the node computes its route: the decoded path, cleaned.
+	surfacePath := func(target string) bool {
+		_, ok := shopper.IsSurfacePath(path.Clean(httptest.NewRequest(http.MethodGet, "https://"+public+target, nil).URL.Path))
+		return ok
+	}
+	surface := 0
+	for _, target := range targets {
+		if surfacePath(target) {
+			surface++
+		}
+	}
+	if surface != len(targets)-1 {
+		t.Fatalf("%d of the %d paths are surface paths, want all but /_memql", surface, len(targets))
+	}
+	for _, wired := range []bool{true, false} {
+		var calls []surfaceCall
+		h.Shopper = nil
+		if wired {
+			h.Shopper = surfaceSpy(&calls)
+		}
+		for _, host := range []string{public, "test--" + public} {
+			for _, target := range targets {
+				for _, method := range []string{http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodDelete, http.MethodOptions} {
+					calls = nil
+					rr := httptest.NewRecorder()
+					h.ServeHTTP(rr, httptest.NewRequest(method, "https://"+host+target, nil))
+					if body := rr.Body.String(); strings.Contains(body, "shell") || strings.Contains(body, "shadow") {
+						t.Fatalf("%s %s%s (surface wired: %t) answered from the bundle: %q", method, host, target, wired, body)
+					}
+					if wired && surfacePath(target) {
+						if rr.Code != http.StatusSeeOther || len(calls) != 1 || calls[0].r.Method != method {
+							t.Fatalf("%s %s%s = %d after %d surface calls, want it handed to the surface once", method, host, target, rr.Code, len(calls))
+						}
+						continue
+					}
+					if rr.Code != http.StatusNotFound || rr.Header().Get("Cache-Control") != "no-store" || len(calls) != 0 {
+						t.Fatalf("%s %s%s (surface wired: %t) = %d %q after %d surface calls, want the plain 404", method, host, target, wired, rr.Code, rr.Header().Get("Cache-Control"), len(calls))
+					}
 				}
 			}
 		}
 	}
-	if calls != 0 {
-		t.Fatalf("%d runtime reads for unavailable calls", calls)
+	if files.reads != 0 || runtimeCalls != 0 {
+		t.Fatalf("system paths read %d files and asked the runtime %d times", files.reads, runtimeCalls)
 	}
 	rr := httptest.NewRecorder()
-	h.ServeHTTP(rr, httptest.NewRequest("GET", "https://"+public+"/_memql-docs", nil))
-	if rr.Code != 200 || rr.Body.String() != "shell" {
-		t.Fatal("unrelated SPA route refused")
+	h.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "https://"+public+"/_memql-docs", nil))
+	if rr.Code != http.StatusOK || rr.Body.String() != "shell" {
+		t.Fatal("an unrelated SPA route was refused")
 	}
 }
 

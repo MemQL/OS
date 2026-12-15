@@ -2,10 +2,12 @@ package deployables
 
 import (
 	"context"
+	"net/http"
 	"strings"
 
 	"github.com/MemQL/Engine/app"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/deployables/shopper"
 	"github.com/MemQL/OS/deployables/sites"
 	"github.com/MemQL/OS/deployables/storefront"
 )
@@ -35,8 +37,10 @@ func wireSites(w *app.Wiring) error {
 	if err != nil {
 		return err
 	}
+	// A site's forms and reads run on this node's own engine.
+	surface := shopper.Handler{Engine: w.PluginContext().Engine, Limits: shopper.LimitsFromEnv(), Logger: w.Logger()}
 	names := w.Hostnames()
-	h := sites.Handler{Files: files, Runtime: runtime.Serve, AuthorizeSandbox: gate, Lookup: func(ctx context.Context, host string) (app.Row, bool, error) {
+	h := sites.Handler{Files: files, Runtime: runtime.Serve, AuthorizeSandbox: gate, Shopper: shopperHook(surface.Serve), Lookup: func(ctx context.Context, host string) (app.Row, bool, error) {
 		id, ok, err := names.Holder(ctx, host)
 		if err != nil || !ok || !strings.HasPrefix(id, sites.SiteConcept+":") {
 			return app.Row{}, false, err
@@ -52,6 +56,24 @@ func wireSites(w *app.Wiring) error {
 		}
 	}
 	return nil
+}
+
+// shopperHook hands a request for a site's forms or reads to serve, with the
+// request as it arrived and the site as the sites node found it for the
+// request's host. The store is the one the row's binding names, which on a
+// sandbox host is the preview binding. The switch is on only when it is true.
+func shopperHook(serve func(http.ResponseWriter, *http.Request, shopper.Site)) func(http.ResponseWriter, *http.Request, app.Row, bool) {
+	return func(w http.ResponseWriter, r *http.Request, row app.Row, sandbox bool) {
+		binding, _ := row.Fields["binding"].(map[string]any)
+		serve(w, r, shopper.Site{
+			ID:          row.ID,
+			OwnerUserID: siteText(row.Fields, "ownerUserId"),
+			AccountID:   siteText(row.Fields, "accountId"),
+			StoreID:     siteText(binding, "storeId"),
+			Enabled:     row.Fields["shopperForms"] == true,
+			Sandbox:     sandbox,
+		})
+	}
 }
 
 // aliasSite finds the site a live custom domain serves at host: the binding

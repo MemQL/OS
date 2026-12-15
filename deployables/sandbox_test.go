@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -19,6 +20,7 @@ import (
 	"github.com/MemQL/Engine/component/identity"
 	"github.com/MemQL/Engine/component/identity/verifier"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/deployables/shopper"
 	"github.com/MemQL/OS/deployables/sites"
 )
 
@@ -384,6 +386,130 @@ func TestGateWithNoPageAddress(t *testing.T) {
 		var fields map[string]string
 		if rr.Code != http.StatusUnauthorized || rr.Header().Get("Location") != "" || json.Unmarshal(rr.Body.Bytes(), &fields) != nil || len(fields) != 5 {
 			t.Fatalf("%q: %d %q", setting, rr.Code, cut(rr.Body.String()))
+		}
+	}
+}
+
+// A post to a site's form on its sandbox host goes through the gate as a GET
+// does. With no pass it is refused as any other post is, and the surface never
+// sees it, even when the browser posts it as a navigation; with a pass the
+// surface is handed the sandbox's own view of the site, whose store is the
+// preview store and never the live one.
+func TestSandboxFormNeedsAPass(t *testing.T) {
+	site := sandboxRow()
+	site.Fields["binding"] = map[string]any{"storeId": "live"}
+	site.Fields["ownerUserId"] = "v1:identity:user:owner"
+	site.Fields["shopperForms"] = true
+	target, _ := sandboxTargetFor(site)
+	browser := &http.Cookie{Name: browserCookie, Value: sandboxSecret()}
+	pass := &http.Cookie{Name: sessionCookie, Value: sandboxSecret()}
+	gate := sandboxGateFor("https://identity.example.test")
+	admitted := 0
+	gate.admit = func(_ context.Context, t sandboxTarget, challenge, secret, replacement string) (time.Time, error) {
+		if t != target || challenge != target.browserChallenge(browser.Value) || secret != pass.Value || replacement != "" {
+			return time.Time{}, sandboxDenied
+		}
+		admitted++
+		return time.Now().Add(time.Minute), nil
+	}
+	var rows []app.Row
+	var handed []shopper.Site
+	hook := shopperHook(func(w http.ResponseWriter, _ *http.Request, s shopper.Site) {
+		handed = append(handed, s)
+		w.WriteHeader(http.StatusSeeOther)
+	})
+	h := sites.Handler{
+		Lookup: func(_ context.Context, host string) (app.Row, bool, error) {
+			return site, host == site.Fields["hostname"], nil
+		},
+		AuthorizeSandbox: gate.serve,
+		Shopper: func(w http.ResponseWriter, r *http.Request, row app.Row, sandbox bool) {
+			rows = append(rows, row)
+			hook(w, r, row, sandbox)
+		},
+	}
+	post := func(path string, navigate bool, cookies ...*http.Cookie) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodPost, "https://"+sandboxHost+path, strings.NewReader("note=hello"))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		r.Header.Set("Origin", "https://"+sandboxHost)
+		if navigate {
+			r.Header.Set("Sec-Fetch-Mode", "navigate")
+			r.Header.Set("Sec-Fetch-Dest", "document")
+		}
+		for _, c := range cookies {
+			r.AddCookie(c)
+		}
+		rr := httptest.NewRecorder()
+		h.ServeHTTP(rr, r)
+		return rr
+	}
+	for _, tc := range []struct {
+		name     string
+		path     string
+		navigate bool
+		cookies  []*http.Cookie
+	}{
+		{"no cookie", "/_memql/forms/a/b", false, nil},
+		{"only the browser's cookie", "/_memql/forms/a/b", false, []*http.Cookie{browser}},
+		{"a pass without the browser's cookie", "/_memql/forms/a/b", false, []*http.Cookie{pass}},
+		{"a pass the gate does not accept", "/_memql/forms/a/b", false, []*http.Cookie{browser, {Name: sessionCookie, Value: sandboxSecret()}}},
+		{"a navigation with no pass", "/_memql/forms/a/b", true, []*http.Cookie{browser}},
+		{"a post to a read, with a pass", "/_memql/reads/a/b", false, []*http.Cookie{browser, pass}},
+	} {
+		rr := post(tc.path, tc.navigate, tc.cookies...)
+		var failure struct {
+			Error struct {
+				ID string `json:"error_id"`
+			} `json:"error"`
+		}
+		if rr.Code != http.StatusForbidden || json.Unmarshal(rr.Body.Bytes(), &failure) != nil || failure.Error.ID == "" {
+			t.Fatalf("%s: %d %s, want the refusal any post gets", tc.name, rr.Code, cut(rr.Body.String()))
+		}
+		if len(rr.Result().Cookies()) != 0 || rr.Header().Get("Location") != "" || !strings.Contains(rr.Header().Get("Cache-Control"), "no-store") {
+			t.Fatalf("%s: a refused post set a cookie or a location, or may be kept: %s", tc.name, cut(fmt.Sprint(rr.Header())))
+		}
+		if len(rows) != 0 || admitted != 0 {
+			t.Fatalf("%s: a post the gate refused was admitted %d times and reached the surface %d times", tc.name, admitted, len(rows))
+		}
+	}
+
+	rr := post("/_memql/forms/a/b", true, browser, pass)
+	if rr.Code != http.StatusSeeOther || admitted != 1 || len(rows) != 1 || len(handed) != 1 {
+		t.Fatalf("a post with a pass: %d after %d admissions, %d surface calls, want it admitted once and handed on", rr.Code, admitted, len(rows))
+	}
+	if binding := rows[0].Fields["binding"]; !reflect.DeepEqual(binding, site.Fields["previewBinding"]) {
+		t.Fatalf("the surface got the binding %v, want the preview binding %v", binding, site.Fields["previewBinding"])
+	}
+	want := shopper.Site{ID: site.ID, OwnerUserID: "v1:identity:user:owner", AccountID: "v1:accounts:account:self", StoreID: "preview", Enabled: true, Sandbox: true}
+	if handed[0] != want {
+		t.Fatalf("the surface serves %+v, want %+v", handed[0], want)
+	}
+}
+
+// The site the surface serves is the row the sites node found: its owner, its
+// account, the store of the binding in force on the request's host, and its
+// switch, on only when it is true.
+func TestTheSurfaceServesTheSiteTheNodeFound(t *testing.T) {
+	var handed []shopper.Site
+	hook := shopperHook(func(_ http.ResponseWriter, _ *http.Request, s shopper.Site) { handed = append(handed, s) })
+	for _, tc := range []struct {
+		fields  map[string]any
+		sandbox bool
+		want    shopper.Site
+	}{
+		{map[string]any{"ownerUserId": "owner", "accountId": "self", "binding": map[string]any{"storeId": "live"}, "shopperForms": true}, false,
+			shopper.Site{ID: "v1:deployables:site:s", OwnerUserID: "owner", AccountID: "self", StoreID: "live", Enabled: true}},
+		{map[string]any{"ownerUserId": "owner", "accountId": "self", "binding": map[string]any{"storeId": "test"}, "shopperForms": true}, true,
+			shopper.Site{ID: "v1:deployables:site:s", OwnerUserID: "owner", AccountID: "self", StoreID: "test", Enabled: true, Sandbox: true}},
+		{map[string]any{"ownerUserId": "owner", "binding": map[string]any{"storeId": "live"}, "shopperForms": "true"}, false,
+			shopper.Site{ID: "v1:deployables:site:s", OwnerUserID: "owner", StoreID: "live"}},
+		{map[string]any{"binding": "live", "shopperForms": false}, false, shopper.Site{ID: "v1:deployables:site:s"}},
+		{map[string]any{}, true, shopper.Site{ID: "v1:deployables:site:s", Sandbox: true}},
+	} {
+		handed = nil
+		hook(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "https://sample.example.test/_memql/reads/a/b", nil), app.Row{ID: "v1:deployables:site:s", Fields: tc.fields}, tc.sandbox)
+		if len(handed) != 1 || handed[0] != tc.want {
+			t.Fatalf("%v (sandbox %t): the surface serves %+v, want %+v", tc.fields, tc.sandbox, handed, tc.want)
 		}
 	}
 }
