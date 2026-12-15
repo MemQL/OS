@@ -2,30 +2,32 @@ package build_test
 
 import (
 	"encoding/json"
+	"io/fs"
+	"os"
+	"path"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/evanw/esbuild/pkg/api"
 
 	"github.com/MemQL/OS/interface/web/app/build"
 )
 
-// inputs bundles the entry, relative to the app's folder, and returns the
-// files the bundle is made of, by their paths from that folder.
+// welcomeDir is the welcome's folder in the page's tree: a bundle of its own.
+const welcomeDir = "src/welcome/"
+
+// inputs bundles the entry, relative to the app's folder, with the build's
+// own options, and returns the files the bundle is made of, by their paths
+// from that folder.
 func inputs(t *testing.T, entry string) []string {
 	t.Helper()
-	result := api.Build(api.BuildOptions{
-		EntryPoints:   []string{entry},
-		Bundle:        true,
-		Write:         false,
-		Metafile:      true,
-		Format:        api.FormatESModule,
-		Target:        api.ES2022,
-		Platform:      api.PlatformBrowser,
-		AbsWorkingDir: build.Dir(),
-		Outfile:       "out.js",
-		LogLevel:      api.LogLevelSilent,
-	})
+	o := build.Options(false, build.Dir())
+	o.EntryPoints = []string{entry}
+	o.Metafile = true
+	result := api.Build(o)
 	if len(result.Errors) > 0 {
 		t.Fatalf("bundle %s: %s", entry, result.Errors[0].Text)
 	}
@@ -46,22 +48,160 @@ func inputs(t *testing.T, entry string) []string {
 // page's first bundle holds none of it, so the welcome cannot make it grow.
 func TestThePageBundleHoldsNothingOfTheWelcome(t *testing.T) {
 	for _, f := range inputs(t, "src/main.ts") {
-		if strings.HasPrefix(f, "src/welcome/") {
+		if strings.HasPrefix(f, welcomeDir) {
 			t.Errorf("the page's bundle holds %s", f)
 		}
 	}
 }
 
-// The welcome's rules take nothing but types from the rest of the page, so
-// their bundle is made of the welcome's own files only.
-func TestTheWelcomeRulesBundleHoldsOnlyTheWelcome(t *testing.T) {
-	files := inputs(t, "src/welcome/rules.ts")
+// The welcome's bundle is made of the welcome's own files only.
+func TestTheWelcomeBundleHoldsOnlyTheWelcome(t *testing.T) {
+	files := inputs(t, "src/welcome/main.ts")
 	if len(files) == 0 {
 		t.Fatal("the bundle has no input")
 	}
 	for _, f := range files {
-		if !strings.HasPrefix(f, "src/welcome/") {
+		if !strings.HasPrefix(f, welcomeDir) {
 			t.Errorf("the welcome's bundle holds %s", f)
 		}
+	}
+}
+
+// An import or export of a module, or a dynamic import of one: whether it
+// is type-only, and the module's path.
+var (
+	staticImport  = regexp.MustCompile(`(?m)^[ \t]*(?:import|export)(\s+type\b)?(?:[^;"'` + "`" + `]*?\bfrom)?\s*["']([^"']+)["']`)
+	dynamicImport = regexp.MustCompile(`\bimport\s*\(\s*["']([^"']+)["']`)
+)
+
+// valueImport is one import of a value: the file that imports and the module
+// it names, resolved against the file's folder when it is relative.
+type valueImport struct{ file, module string }
+
+// valueImports lists every import of a value in the TypeScript files under
+// src/ of the tree: an import or export from a module that is not
+// "import type" or "export type", a side-effect import, or a dynamic import.
+func valueImports(t *testing.T, tree fs.FS) []valueImport {
+	t.Helper()
+	var found []valueImport
+	err := fs.WalkDir(tree, "src", func(name string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || path.Ext(name) != ".ts" {
+			return err
+		}
+		data, err := fs.ReadFile(tree, name)
+		if err != nil {
+			return err
+		}
+		text := string(data)
+		var modules []string
+		for _, m := range staticImport.FindAllStringSubmatch(text, -1) {
+			if m[1] == "" {
+				modules = append(modules, m[2])
+			}
+		}
+		for _, m := range dynamicImport.FindAllStringSubmatch(text, -1) {
+			modules = append(modules, m[1])
+		}
+		for _, module := range modules {
+			if strings.HasPrefix(module, "./") || strings.HasPrefix(module, "../") {
+				module = path.Join(path.Dir(name), module)
+			}
+			found = append(found, valueImport{name, module})
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return found
+}
+
+func inWelcome(p string) bool { return strings.HasPrefix(p, welcomeDir) }
+
+// intoTheWelcome are the imports of a value from src/welcome/ by a file
+// under src/ outside it.
+func intoTheWelcome(t *testing.T, tree fs.FS) []string {
+	var bad []string
+	for _, i := range valueImports(t, tree) {
+		if !inWelcome(i.file) && inWelcome(i.module+"/") {
+			bad = append(bad, i.file+" imports "+i.module)
+		}
+	}
+	return bad
+}
+
+// outOfTheWelcome are the imports by a file under src/welcome/ of a value
+// from outside it.
+func outOfTheWelcome(t *testing.T, tree fs.FS) []string {
+	var bad []string
+	for _, i := range valueImports(t, tree) {
+		if inWelcome(i.file) && !inWelcome(i.module) {
+			bad = append(bad, i.file+" imports "+i.module)
+		}
+	}
+	return bad
+}
+
+// Nothing under src/ outside src/welcome/ imports a value from src/welcome/
+// (a type-only import, import type, is fine): the first bundle never carries
+// the welcome.
+func TestNothingOutsideTheWelcomeImportsAValueFromIt(t *testing.T) {
+	for _, bad := range intoTheWelcome(t, os.DirFS(build.Dir())) {
+		t.Error(bad)
+	}
+}
+
+// Nothing under src/welcome/ imports a value from outside it (import type is
+// fine): the welcome never carries the first bundle. The page hands it what
+// it needs when it calls start.
+func TestTheWelcomeImportsNoValueFromOutsideIt(t *testing.T) {
+	for _, bad := range outOfTheWelcome(t, os.DirFS(build.Dir())) {
+		t.Error(bad)
+	}
+}
+
+// The checks find a planted import of a value either way, and pass imports
+// of types.
+func TestTheImportChecksFindAPlantedImport(t *testing.T) {
+	tree := fstest.MapFS{
+		"src/main.ts": {Data: []byte(`import { start } from "./welcome/main";
+import type { WelcomeDoc } from "./welcome/types";
+export type { Pick } from "./welcome/types";
+import "./page.css";
+`)},
+		"src/late.ts": {Data: []byte(`export async function late() {
+  return import("./welcome/rules");
+}
+`)},
+		"src/fine.ts": {Data: []byte(`import {
+  a,
+  b,
+} from "./view";
+// A word "from" in a comment, and "./welcome/main" in a string, import nothing.
+export const note = "./welcome/main";
+`)},
+		"src/welcome/main.ts": {Data: []byte(`import "./welcome.css";
+import type { Palette } from "../view";
+import { draw } from "../draw/way";
+export { parse } from "./parse";
+export * from "../state";
+`)},
+		"src/welcome/parse.ts": {Data: []byte(`import { isObject } from "./types";
+export function parse() { return import("../http/views"); }
+`)},
+	}
+	into := intoTheWelcome(t, tree)
+	slices.Sort(into)
+	if want := []string{"src/late.ts imports src/welcome/rules", "src/main.ts imports src/welcome/main"}; !slices.Equal(into, want) {
+		t.Errorf("imports into the welcome: %q, want %q", into, want)
+	}
+	out := outOfTheWelcome(t, tree)
+	slices.Sort(out)
+	if want := []string{
+		"src/welcome/main.ts imports src/draw/way",
+		"src/welcome/main.ts imports src/state",
+		"src/welcome/parse.ts imports src/http/views",
+	}; !slices.Equal(out, want) {
+		t.Errorf("imports out of the welcome: %q, want %q", out, want)
 	}
 }

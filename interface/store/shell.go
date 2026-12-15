@@ -1,6 +1,7 @@
 package store
 
 import (
+	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -63,45 +64,71 @@ func shellPlaceFor(nodeType, signIn, domain string) (p shellPlace, why string) {
 // draws the screen the address names.
 var pagePaths = map[string]bool{"/": true, "/identity/enroll": true, "/signed-out": true, "/screens": true, "/sandbox": true}
 
-// asset is a file of the bundle as the page loads it.
+// asset is a file of the bundle as the page loads it, as it is and gzipped,
+// each with its own tag.
 type asset struct {
-	body []byte
-	tag  string // a strong ETag made from the body
+	body, gz   []byte
+	tag, gzTag string // strong ETags made from the body
 }
 
 func assetOf(body []byte) asset {
 	sum := sha256.Sum256(body)
-	return asset{body: body, tag: `"` + hex.EncodeToString(sum[:16]) + `"`}
+	tag := hex.EncodeToString(sum[:16])
+	return asset{body: body, gz: gzipped(body, gzip.BestCompression), tag: `"` + tag + `"`, gzTag: `"` + tag + `-gzip"`}
+}
+
+// beforeSignIn is what a browser may read of the instance before sign-in.
+type beforeSignIn interface {
+	// PublicViewIn is the view of a screen shown before sign-in, in the look
+	// asked for; ErrNotPublic for any other name.
+	PublicViewIn(ctx context.Context, name string, w wear) (view.View, error)
+	// PublicWelcome is the welcome's document.
+	PublicWelcome(ctx context.Context) view.Welcome
 }
 
 // shell serves the page on its host: its document on its addresses, its
-// bundle, its settings and the view of a screen shown before sign-in.
+// bundles, its settings, the welcome's document and the view of a screen
+// shown before sign-in.
 type shell struct {
 	page     []byte
 	policy   string
 	settings []byte
-	views    func(ctx context.Context, name string) (view.View, error)
+	reads    beforeSignIn
 	source   fs.FS
 	log      *slog.Logger
+	code     map[string]string // each bundle's entry, by the path of its files without .js or .css
 
-	once    sync.Once
-	js, css asset
-	bundled bool
-	skins   map[string]asset // the skin of each look that has one, by the look's id
+	once  sync.Once
+	built map[string]asset // each file of a bundle that was built, by its path
+	skins map[string]asset // the skin of each look that has one, by the look's id
 }
 
-// newShell is the page's handler at the place given, with views the view of a
-// screen before sign-in and source the tree it bundles, the first time its
-// code is asked for.
-func newShell(p shellPlace, views func(context.Context, string) (view.View, error), source fs.FS, log *slog.Logger) http.Handler {
+// newShell is the page's handler at the place given, with reads what a
+// browser reads before sign-in and source the tree it bundles, the first time
+// its code is asked for.
+func newShell(p shellPlace, reads beforeSignIn, source fs.FS, log *slog.Logger) http.Handler {
 	settings, _ := json.Marshal(struct {
 		Identity string `json:"identity"`
 		API      string `json:"api"`
 	}{p.signIn, p.api})
+	code := map[string]string{}
+	for _, b := range build.Bundles() {
+		code["/"+b.Name] = b.Entry
+	}
 	return &shell{
 		page: webapp.Page(), policy: build.Policy(p.signIn, p.api), settings: settings,
-		views: views, source: source, log: log,
+		reads: reads, source: source, log: log, code: code,
 	}
+}
+
+// codePath says whether the path is a file of one of the page's bundles.
+func (s *shell) codePath(path string) bool {
+	name, ext := strings.CutSuffix(path, ".js")
+	if !ext {
+		name, ext = strings.CutSuffix(path, ".css")
+	}
+	_, ok := s.code[name]
+	return ext && ok
 }
 
 func (s *shell) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -115,7 +142,7 @@ func (s *shell) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("Content-Security-Policy", s.policy)
 		s.write(w, r, http.StatusOK, s.page)
-	case path == "/app.js" || path == "/app.css":
+	case s.codePath(path):
 		s.serveCode(w, r, path)
 	case strings.HasPrefix(path, "/skin/") && strings.HasSuffix(path, ".css"):
 		s.serveSkin(w, r, strings.TrimSuffix(strings.TrimPrefix(path, "/skin/"), ".css"))
@@ -125,6 +152,8 @@ func (s *shell) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.write(w, r, http.StatusOK, s.settings)
 	case path == "/_interface/view":
 		s.serveView(w, r)
+	case path == "/_interface/welcome":
+		s.serveWelcome(w, r)
 	default:
 		s.fail(w, http.StatusNotFound, "not found")
 	}
@@ -144,17 +173,18 @@ func (*shell) fail(w http.ResponseWriter, status int, text string) {
 	http.Error(w, text, status)
 }
 
-// serveCode answers the bundle's script or stylesheet. It is checked again on
+// serveCode answers a bundle's script or stylesheet. It is checked again on
 // every load, so a new release of the page is seen at once.
 func (s *shell) serveCode(w http.ResponseWriter, r *http.Request, path string) {
 	s.once.Do(s.bundle)
-	if !s.bundled {
+	a, ok := s.built[path]
+	if !ok {
 		s.fail(w, http.StatusInternalServerError, "the page's code could not be built")
 		return
 	}
-	a, contentType := s.js, "text/javascript; charset=utf-8"
-	if path == "/app.css" {
-		a, contentType = s.css, "text/css; charset=utf-8"
+	contentType := "text/javascript; charset=utf-8"
+	if strings.HasSuffix(path, ".css") {
+		contentType = "text/css; charset=utf-8"
 	}
 	s.serveAsset(w, r, a, contentType)
 }
@@ -172,22 +202,46 @@ func (s *shell) serveSkin(w http.ResponseWriter, r *http.Request, id string) {
 }
 
 // serveAsset answers a file of the bundle with its tag: 304 when the
-// request names the tag.
+// request names the tag. A request that accepts gzip gets the file gzipped,
+// with the gzipped form's own tag.
 func (s *shell) serveAsset(w http.ResponseWriter, r *http.Request, a asset, contentType string) {
 	h := w.Header()
-	h.Set("ETag", a.tag)
+	h.Set("Vary", "Accept-Encoding")
+	body, tag := a.body, a.tag
+	zipped := acceptsGzip(r.Header.Get("Accept-Encoding"))
+	if zipped {
+		body, tag = a.gz, a.gzTag
+	}
+	h.Set("ETag", tag)
 	h.Set("Cache-Control", "no-cache")
-	if matches(r.Header.Get("If-None-Match"), a.tag) {
+	if matches(r.Header.Get("If-None-Match"), tag) {
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
 	h.Set("Content-Type", contentType)
-	s.write(w, r, http.StatusOK, a.body)
+	if zipped {
+		h.Set("Content-Encoding", "gzip")
+	}
+	s.write(w, r, http.StatusOK, body)
 }
 
-// bundle makes the page's code once, and the skin of each look that has one.
-// A failure is logged and the node goes on: the code answers 500, a skin that
-// fails 404, everything else as before.
+// serveDocument answers a JSON document made for this request, never kept;
+// gzipped when the request accepts it.
+func (s *shell) serveDocument(w http.ResponseWriter, r *http.Request, body []byte) {
+	h := w.Header()
+	h.Set("Content-Type", "application/json")
+	h.Set("Cache-Control", "no-store")
+	h.Set("Vary", "Accept-Encoding")
+	if acceptsGzip(r.Header.Get("Accept-Encoding")) {
+		h.Set("Content-Encoding", "gzip")
+		body = gzipped(body, gzip.DefaultCompression)
+	}
+	s.write(w, r, http.StatusOK, body)
+}
+
+// bundle makes the page's bundles once, and the skin of each look that has
+// one. A failure is logged and the node goes on: a bundle that fails answers
+// 500, a skin that fails 404, everything else as before.
 func (s *shell) bundle() {
 	s.skins = map[string]asset{}
 	for _, l := range look.Looks() {
@@ -201,12 +255,15 @@ func (s *shell) bundle() {
 		}
 		s.skins[l.ID] = assetOf(css)
 	}
-	out, err := build.BundleFrom(s.source, "src/main.ts", true)
-	if err != nil {
-		s.log.Error("interface: the page's code could not be built", "error", err)
-		return
+	s.built = map[string]asset{}
+	for path, entry := range s.code {
+		out, err := build.BundleFrom(s.source, entry, true)
+		if err != nil {
+			s.log.Error("interface: the page's code could not be built", "bundle", strings.TrimPrefix(path, "/"), "error", err)
+			continue
+		}
+		s.built[path+".js"], s.built[path+".css"] = assetOf(out.JS), assetOf(out.CSS)
 	}
-	s.js, s.css, s.bundled = assetOf(out.JS), assetOf(out.CSS), true
 }
 
 // matches says whether an If-None-Match header names the tag, as a weak
@@ -221,16 +278,26 @@ func matches(header, tag string) bool {
 	return false
 }
 
+// viewKeys are the keys the view's query may have, each at most once.
+var viewKeys = map[string]bool{"screen": true, "look": true, "kit": true, "density": true, "way": true}
+
 // serveView answers the view of the one screen ?screen= names, when it is
-// shown before sign-in.
+// shown before sign-in, in the look, kit, room and way the query asks for.
 func (s *shell) serveView(w http.ResponseWriter, r *http.Request) {
 	query, err := url.ParseQuery(r.URL.RawQuery)
 	names, named := query["screen"]
-	if err != nil || len(query) != 1 || !named || len(names) != 1 {
-		s.fail(w, http.StatusBadRequest, "ask for one screen: ?screen=<name>")
+	for key, values := range query {
+		if !viewKeys[key] || len(values) != 1 {
+			err = errors.New("a key not known or given twice")
+		}
+	}
+	if err != nil || !named {
+		s.fail(w, http.StatusBadRequest, "ask for one screen: ?screen=<name>, and at most one look, kit, density and way")
 		return
 	}
-	v, err := s.views(r.Context(), names[0])
+	v, err := s.reads.PublicViewIn(r.Context(), names[0], wear{
+		look: query.Get("look"), kit: query.Get("kit"), density: query.Get("density"), way: query.Get("way"),
+	})
 	if errors.Is(err, ErrNotPublic) {
 		s.fail(w, http.StatusNotFound, "no screen shown before sign-in has this name")
 		return
@@ -244,7 +311,20 @@ func (s *shell) serveView(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, http.StatusInternalServerError, "the view could not be made")
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	s.write(w, r, http.StatusOK, body)
+	s.serveDocument(w, r, body)
+}
+
+// serveWelcome answers the welcome's document. It takes no query.
+func (s *shell) serveWelcome(w http.ResponseWriter, r *http.Request) {
+	if r.URL.RawQuery != "" || r.URL.ForceQuery {
+		s.fail(w, http.StatusBadRequest, "the welcome takes no query")
+		return
+	}
+	body, err := json.Marshal(s.reads.PublicWelcome(r.Context()))
+	if err != nil {
+		s.log.Error("interface: the welcome's document could not be made", "error", err)
+		s.fail(w, http.StatusInternalServerError, "the welcome could not be made")
+		return
+	}
+	s.serveDocument(w, r, body)
 }

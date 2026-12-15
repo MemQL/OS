@@ -78,7 +78,7 @@ func shellOf(t *testing.T, source fs.FS) (*fixture, http.Handler) {
 	if why != "" {
 		t.Fatal(why)
 	}
-	return f, newShell(p, f.s.PublicView, source, slog.New(slog.DiscardHandler))
+	return f, newShell(p, f.s, source, slog.New(slog.DiscardHandler))
 }
 
 type answer struct {
@@ -87,6 +87,8 @@ type answer struct {
 	body   []byte
 }
 
+// ask sends a request with exactly the headers given: the client neither
+// asks for gzip nor undoes it.
 func ask(t *testing.T, h http.Handler, method, target string, header map[string]string) answer {
 	t.Helper()
 	s := httptest.NewServer(h)
@@ -99,7 +101,7 @@ func ask(t *testing.T, h http.Handler, method, target string, header map[string]
 	for k, v := range header {
 		req.Header.Set(k, v)
 	}
-	res, err := s.Client().Do(req)
+	res, err := (&http.Client{Transport: &http.Transport{DisableCompression: true}}).Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -252,7 +254,8 @@ func TestPublicViewRoute(t *testing.T) {
 		"/_interface/view":                                                     http.StatusBadRequest,
 		"/_interface/view?screen=identity/sign-in&screen=identity/sign-in":     http.StatusBadRequest,
 		"/_interface/view?screen=identity/sign-in&screen=identity/add-passkey": http.StatusBadRequest,
-		"/_interface/view?screen=identity/sign-in&look=paper":                  http.StatusBadRequest,
+		"/_interface/view?screen=identity/sign-in&colour=paper":                http.StatusBadRequest,
+		"/_interface/view?screen=identity/sign-in&look=paper":                  http.StatusOK, // a look of the instance
 		"/_interface/view?look=paper":                                          http.StatusBadRequest,
 		"/_interface/view?screen=identity/sign-in;x":                           http.StatusBadRequest,
 		"/_interface/view?screen=identity/sign-in&":                            http.StatusOK,

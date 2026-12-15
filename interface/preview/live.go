@@ -7,8 +7,10 @@ import (
 	"net/url"
 	"slices"
 
+	"github.com/MemQL/OS/interface/examples"
 	"github.com/MemQL/OS/interface/generate"
 	"github.com/MemQL/OS/interface/look"
+	"github.com/MemQL/OS/interface/screen"
 	"github.com/MemQL/OS/interface/view"
 	webapp "github.com/MemQL/OS/interface/web/app"
 	"github.com/MemQL/OS/interface/web/app/build"
@@ -30,13 +32,23 @@ type choice struct {
 }
 
 // LiveHandler serves what Handler serves, and the live page: the page itself
-// at /live/, /identity/enroll and /signed-out, its minified bundle, its
+// at /live/, /identity/enroll and /signed-out, its minified bundles, its
 // settings naming the stand-in, the view of each screen as last chosen in the
-// gallery, the route the gallery chooses by, and a link to add a passkey with
-// a code from enrol.
+// gallery or as the query asks, the welcome's document with the gallery's
+// kits, the route the gallery chooses by, and a link to add a passkey with a
+// code from enrol.
 func LiveHandler(o Options, live LiveOptions, enrol func() string) http.Handler {
 	mux, g := newGallery(o)
-	bundle, bundleErr := build.Bundle("src/main.ts", true)
+	for _, b := range build.Bundles() {
+		out, err := build.Bundle(b.Entry, true)
+		mux.HandleFunc("GET /"+b.Name+".js", asset("text/javascript", func() []byte { return out.JS }, err))
+		mux.HandleFunc("GET /"+b.Name+".css", asset("text/css", func() []byte { return out.CSS }, err))
+	}
+	offered := make([]view.OfferedKit, len(g.kits))
+	for i, k := range g.kits {
+		offered[i] = view.OfferedKit{ID: k.Name, Brand: k.Brand, Kit: k.Kit}
+	}
+	welcome := view.NewWelcome(offered, look.Looks(), examples.Kinds())
 	policy := build.Policy(live.StandIn)
 	page := webapp.Page() // the document an instance serves
 
@@ -48,8 +60,7 @@ func LiveHandler(o Options, live LiveOptions, enrol func() string) http.Handler 
 	for _, path := range []string{"/live/{$}", "/identity/enroll", "/signed-out"} {
 		mux.HandleFunc("GET "+path, serve)
 	}
-	mux.HandleFunc("GET /app.js", asset("text/javascript", func() []byte { return bundle.JS }, bundleErr))
-	mux.HandleFunc("GET /app.css", asset("text/css", func() []byte { return bundle.CSS }, bundleErr))
+	mux.HandleFunc("GET /_interface/welcome", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, welcome) })
 	mux.HandleFunc("GET /_interface/settings.json", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, map[string]string{"identity": live.StandIn, "api": ""})
 	})
@@ -120,9 +131,12 @@ func (g *gallery) serveChoose(w http.ResponseWriter, r *http.Request) {
 
 // serveView answers the view of ?screen=<name>: the version chosen for that
 // screen, or its first; the look and kit chosen last, or the first of each;
-// the room chosen last, or normal.
+// the room chosen last, or normal. As on an instance, ?look=, ?kit= (a kit's
+// name), ?density= and, for identity/sign-in, ?way= (a way of the sign-in
+// example) are taken over the choice when they are on their lists.
 func (g *gallery) serveView(w http.ResponseWriter, r *http.Request) {
-	name := r.URL.Query().Get("screen")
+	query := r.URL.Query()
+	name := query.Get("screen")
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	s, ok := g.screenOf(name)
@@ -134,9 +148,20 @@ func (g *gallery) serveView(w http.ResponseWriter, r *http.Request) {
 	if i := slices.IndexFunc(s.Versions, func(m generate.Made) bool { return m.ID == g.chosen.versions[name] }); i >= 0 {
 		made = s.Versions[i]
 	}
+	arrangement := made.Arrangement
+	if signin, ok := examples.ByID("signin"); ok && name == "identity/sign-in" {
+		for _, way := range signin.Ways {
+			if way.ID == query.Get("way") && screen.Check(way.Arrangement, s.Contents.Shape()) == nil {
+				arrangement = way.Arrangement
+			}
+		}
+	}
 	l := look.Looks()[0]
 	if chosen, ok := look.ByID(g.chosen.look); ok {
 		l = chosen
+	}
+	if asked, ok := look.ByID(query.Get("look")); ok {
+		l = asked
 	}
 	if len(g.kits) == 0 {
 		http.Error(w, "the preview has no kit", http.StatusInternalServerError)
@@ -146,11 +171,17 @@ func (g *gallery) serveView(w http.ResponseWriter, r *http.Request) {
 	if i := slices.IndexFunc(g.kits, func(k NamedKit) bool { return k.Name == g.chosen.kit }); i >= 0 {
 		k = g.kits[i]
 	}
+	if i := slices.IndexFunc(g.kits, func(k NamedKit) bool { return k.Name == query.Get("kit") }); i >= 0 {
+		k = g.kits[i]
+	}
 	density := g.chosen.density
 	if density == "" {
 		density = "normal"
 	}
-	v, err := view.Assemble(s.Contents, made.Arrangement, l, density, k.Brand, k.Kit, "plain")
+	if asked := query.Get("density"); slices.Contains(view.Densities, asked) {
+		density = asked
+	}
+	v, err := view.Assemble(s.Contents, arrangement, l, density, k.Brand, k.Kit, "plain")
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return

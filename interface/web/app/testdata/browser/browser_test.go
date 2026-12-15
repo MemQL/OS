@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	_ "embed"
+	"encoding/base64"
 	"encoding/json"
 	"net"
 	"net/http"
@@ -17,8 +18,11 @@ import (
 	"testing"
 	"time"
 
+	builtin "github.com/MemQL/OS/branding/kits"
+	"github.com/MemQL/OS/interface/examples"
 	"github.com/MemQL/OS/interface/look"
 	"github.com/MemQL/OS/interface/standin"
+	"github.com/MemQL/OS/interface/view"
 	"github.com/MemQL/OS/interface/web/app/build"
 )
 
@@ -37,7 +41,10 @@ type result struct {
 // the page it starts two stand-ins for the sign-in node, each on an address of
 // its own: one with no limit, which knows the passkey c1, and one that takes a
 // single passkey call an hour. It serves each look's skin where an instance
-// does.
+// does, the page's later bundles where an instance serves them (the welcome's
+// at /welcome.js and /welcome.css), and at /_interface/welcome the welcome's
+// document made by the instance's own function from the built-in kits, every
+// look and the examples.
 func TestApp(t *testing.T) {
 	ctx, stop := signal.NotifyContext(t.Context(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -73,6 +80,29 @@ func TestApp(t *testing.T) {
 		w.Write(bundle.CSS)
 	})
 	mux.HandleFunc("GET /skin/{file}", skins(t))
+	// Each bundle after the first, where an instance serves it.
+	for _, b := range build.Bundles()[1:] {
+		out, err := build.Bundle(b.Entry, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		mux.HandleFunc("GET /"+b.Name+".js", func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+			w.Write(out.JS)
+		})
+		mux.HandleFunc("GET /"+b.Name+".css", func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "text/css; charset=utf-8")
+			w.Write(out.CSS)
+		})
+	}
+	welcome, err := json.Marshal(view.NewWelcome(offeredKits(), look.Looks(), examples.Kinds()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux.HandleFunc("GET /_interface/welcome", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Write(welcome)
+	})
 	mux.HandleFunc("POST /result", func(w http.ResponseWriter, r *http.Request) {
 		var got struct {
 			Results []result `json:"results"`
@@ -184,6 +214,24 @@ func skins(t *testing.T) http.HandlerFunc {
 		w.Header().Set("Content-Type", "text/css; charset=utf-8")
 		w.Write(css)
 	}
+}
+
+// offeredKits are the seven built-in kits as an instance with no kit chosen
+// offers them, Evergreen first, each with its marks for light and dark.
+func offeredKits() []view.OfferedKit {
+	svg := func(b []byte) string { return "data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString(b) }
+	mode := func(m builtin.Mode) look.Mode {
+		return look.Mode{Background: m.Background, Text: m.Text, Accent: m.Accent, OnAccent: m.OnAccent, AccentText: m.AccentText, Series: m.Series}
+	}
+	var kits []view.OfferedKit
+	for _, k := range builtin.Builtin() {
+		kits = append(kits, view.OfferedKit{
+			ID:    k.ID,
+			Brand: view.Brand{Name: k.Name, Kit: k.ID, Label: k.Label, Mark: svg(k.MarkLight), MarkDark: svg(k.MarkDark)},
+			Kit:   look.Kit{Light: mode(k.Light), Dark: mode(k.Dark)},
+		})
+	}
+	return kits
 }
 
 // closedAddress is a local address nothing listens on.

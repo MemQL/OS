@@ -38,6 +38,6 @@ func wire(w *app.Wiring) error {
 	w.Logger().Info("interface: the page is served", "host", p.host)
 	return w.Handle(app.Route{
 		Pattern: "GET " + p.host + "/", Surface: app.Public,
-		Handler: newShell(p, s.PublicView, webapp.Source(), w.Logger()),
+		Handler: newShell(p, s, webapp.Source(), w.Logger()),
 	})
 }

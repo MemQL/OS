@@ -5,9 +5,12 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/MemQL/OS/interface/examples"
+	"github.com/MemQL/OS/interface/look"
 	"github.com/MemQL/OS/interface/preview"
 	"github.com/MemQL/OS/interface/view"
 	webapp "github.com/MemQL/OS/interface/web/app"
@@ -178,5 +181,59 @@ func TestEnrolGivesAnAddressWithACode(t *testing.T) {
 		if want := "/identity/enroll#code=" + written; got.Address != want {
 			t.Fatalf("address %q, want %q", got.Address, want)
 		}
+	}
+}
+
+// The live page reads the welcome's document as from an instance, with the
+// gallery's kits, each by its name.
+func TestLiveServesTheWelcome(t *testing.T) {
+	s := serveLive(t, "c")
+	res, body := get(t, s.URL+"/_interface/welcome")
+	if res.StatusCode != http.StatusOK || res.Header.Get("Content-Type") != "application/json" {
+		t.Fatalf("status %d, Content-Type %q", res.StatusCode, res.Header.Get("Content-Type"))
+	}
+	var kits []view.OfferedKit
+	for _, k := range preview.SampleKits() {
+		kits = append(kits, view.OfferedKit{ID: k.Name, Brand: k.Brand, Kit: k.Kit})
+	}
+	want, err := json.Marshal(view.NewWelcome(kits, look.Looks(), examples.Kinds()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.TrimSpace(string(body)) != string(want) {
+		t.Errorf("the document differs\ngot  %.200s\nwant %.200s", body, want)
+	}
+}
+
+func TestLiveServesTheWelcomeBundle(t *testing.T) {
+	s := serveLive(t, "c")
+	want, err := build.Bundle("src/welcome/main.ts", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, body := range map[string][]byte{"/welcome.js": want.JS, "/welcome.css": want.CSS} {
+		if res, got := get(t, s.URL+path); res.StatusCode != http.StatusOK || string(got) != string(body) {
+			t.Errorf("%s: status %d, %d bytes, want %d", path, res.StatusCode, len(got), len(body))
+		}
+	}
+}
+
+// The view takes a look, a kit, a room and a way as an instance's does: a
+// value not on its list is ignored, and the way applies to sign-in only.
+func TestLiveViewTakesALook(t *testing.T) {
+	s := serveLive(t, "c")
+	_, before := readView(t, s.URL, "identity/sign-in")
+	signin, _ := examples.ByID("signin")
+	split := signin.Ways[2]
+	status, v := readView(t, s.URL, "identity/sign-in&look=paper&kit=Harbor&density=roomy&way="+split.ID)
+	if status != http.StatusOK || v.Look.ID != "paper" || v.Brand.Name != "Harbor" || v.Density != "roomy" || v.Version != split.Arrangement.ID() {
+		t.Errorf("status %d: look %s, brand %s, room %s, version %s", status, v.Look.ID, v.Brand.Name, v.Density, v.Version)
+	}
+	if _, v := readView(t, s.URL, "identity/sign-in&look=nosuch&kit=Nobody&density=huge&way=nosuch"); !reflect.DeepEqual(v, before) {
+		t.Error("values not on their lists changed the view")
+	}
+	_, out := readView(t, s.URL, "identity/signed-out")
+	if _, v := readView(t, s.URL, "identity/signed-out&way="+split.ID); !reflect.DeepEqual(v, out) {
+		t.Error("a way changed another screen")
 	}
 }

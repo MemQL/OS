@@ -33,7 +33,10 @@ import (
 
 	"github.com/MemQL/OS/deployables/sites"
 	"github.com/MemQL/OS/interface/catalogue"
+	"github.com/MemQL/OS/interface/examples"
 	"github.com/MemQL/OS/interface/generate"
+	"github.com/MemQL/OS/interface/look"
+	"github.com/MemQL/OS/interface/view"
 	webapp "github.com/MemQL/OS/interface/web/app"
 	"github.com/MemQL/OS/interface/web/app/build"
 )
@@ -173,6 +176,68 @@ func TestInterfaceShellLive(t *testing.T) {
 		!strings.HasPrefix(b.Mark, svg) || !strings.HasPrefix(b.MarkDark, svg) || b.Mark == b.MarkDark {
 		t.Errorf("the view's brand: %q, kit %q, label %q, marks %.40q and %.40q; want MemQL in Evergreen with two SVG marks", b.Name, b.Kit, b.Label, b.Mark, b.MarkDark)
 	}
+	// The welcome's document before sign-in on a fresh instance: the seven
+	// built-in kits, Evergreen first, and every look, with colours for each
+	// kit in each look.
+	welcome := askNode(t, ctx, sites, http.MethodGet, "/_interface/welcome", nil)
+	if welcome.status != http.StatusOK || welcome.header.Get("Cache-Control") != "no-store" || welcome.header.Get("Content-Type") != "application/json" {
+		t.Fatalf("the welcome: status %d, Cache-Control %q, Content-Type %q", welcome.status, welcome.header.Get("Cache-Control"), welcome.header.Get("Content-Type"))
+	}
+	var doc view.Welcome
+	if err := json.Unmarshal(welcome.body, &doc); err != nil {
+		t.Fatal(err)
+	}
+	var kitIDs []string
+	for _, k := range doc.Kits {
+		kitIDs = append(kitIDs, k.ID)
+	}
+	var lookIDs []string
+	for _, l := range doc.Looks {
+		lookIDs = append(lookIDs, l.ID)
+	}
+	var wantLooks []string
+	for _, l := range look.Looks() {
+		wantLooks = append(wantLooks, l.ID)
+	}
+	if len(kitIDs) != 7 || kitIDs[0] != "evergreen" || doc.Brand != "MemQL" || !slices.Equal(lookIDs, wantLooks) || len(doc.Kinds) == 0 {
+		t.Errorf("the welcome: brand %q, kits %q, looks %q (want %q), %d kinds", doc.Brand, kitIDs, lookIDs, wantLooks, len(doc.Kinds))
+	}
+	for _, l := range lookIDs {
+		for _, k := range kitIDs {
+			if doc.Colours[l][k].Light.Background == "" || doc.Colours[l][k].Dark.Background == "" {
+				t.Errorf("the welcome has no colours for %s in %s", k, l)
+			}
+		}
+	}
+	t.Logf("the welcome's document: %d bytes, %d after gzip", len(welcome.body), gzippedSize(t, welcome.body))
+	if a := askNode(t, ctx, sites, http.MethodGet, "/_interface/welcome?kit=evergreen", nil); a.status != http.StatusBadRequest {
+		t.Errorf("the welcome with a query: status %d", a.status)
+	}
+
+	// The sign-in view in a chosen look, kit, room and way.
+	last, second := wantLooks[len(wantLooks)-1], kitIDs[1]
+	signin, _ := examples.ByID("signin")
+	split := signin.Ways[2]
+	worn := askNode(t, ctx, sites, http.MethodGet, "/_interface/view?screen=identity/sign-in&look="+last+"&kit="+second+"&density=roomy&way="+split.ID, nil)
+	var w view.View
+	if worn.status != http.StatusOK || json.Unmarshal(worn.body, &w) != nil {
+		t.Fatalf("the view in a chosen look: status %d, %.200s", worn.status, worn.body)
+	}
+	if w.Look.ID != last || w.Brand.Kit != second || w.Density != "roomy" || w.Version != split.Arrangement.ID() {
+		t.Errorf("the view in a chosen look: look %s, kit %s, room %s, version %s; want %s, %s, roomy, %s", w.Look.ID, w.Brand.Kit, w.Density, w.Version, last, second, split.Arrangement.ID())
+	}
+	if ignored := askNode(t, ctx, sites, http.MethodGet, "/_interface/view?screen=identity/sign-in&look=nosuch&kit=nosuch&density=airy&way=nosuch", nil); ignored.status != http.StatusOK || !bytes.Equal(ignored.body, a.body) {
+		t.Errorf("the view with values not on their lists: status %d, the same as without %v", ignored.status, bytes.Equal(ignored.body, a.body))
+	}
+
+	// The page's code and documents come gzipped when asked.
+	for _, path := range []string{"/app.js", "/welcome.js", "/_interface/welcome"} {
+		zipped := askNode(t, ctx, sites, http.MethodGet, path, map[string]string{"Accept-Encoding": "gzip"})
+		if zipped.status != http.StatusOK || zipped.header.Get("Content-Encoding") != "gzip" || zipped.header.Get("Vary") != "Accept-Encoding" {
+			t.Errorf("GET %s with gzip: status %d, Content-Encoding %q, Vary %q", path, zipped.status, zipped.header.Get("Content-Encoding"), zipped.header.Get("Vary"))
+		}
+	}
+
 	for path, status := range map[string]int{
 		"/_interface/view?screen=os/home": http.StatusNotFound,
 		"/_interface/view":                http.StatusBadRequest,
@@ -184,7 +249,7 @@ func TestInterfaceShellLive(t *testing.T) {
 	}
 
 	// The API node does not serve the page.
-	for _, path := range append(pagePaths, "/app.js", "/_interface/settings.json", "/_interface/view?screen=identity/sign-in") {
+	for _, path := range append(pagePaths, "/app.js", "/welcome.js", "/_interface/settings.json", "/_interface/view?screen=identity/sign-in", "/_interface/welcome") {
 		a := askNode(t, ctx, api, http.MethodGet, path, nil)
 		if a.status == http.StatusOK || bytes.Equal(a.body, page) || bytes.Equal(a.body, settings.body) {
 			t.Errorf("the API node answers GET %s with status %d, %.80q", path, a.status, a.body)

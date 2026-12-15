@@ -19,6 +19,20 @@ import (
 // empty.
 type Output struct{ JS, CSS []byte }
 
+// Named is one of the page's bundles: its name, which its files are served
+// as (<name>.js and <name>.css), and its entry in the page's tree.
+type Named struct{ Name, Entry string }
+
+// bundles are the page's bundles, the first one first. A later bundle is
+// loaded only when the page needs it, and carries none of the first.
+var bundles = []Named{
+	{Name: "app", Entry: "src/main.ts"},
+	{Name: "welcome", Entry: "src/welcome/main.ts"},
+}
+
+// Bundles returns the page's bundles, the first one first.
+func Bundles() []Named { return append([]Named(nil), bundles...) }
+
 // Dir returns the absolute path of interface/web/app in this checkout, found
 // from this file's own path. It serves what runs from a checkout: the tests
 // and the preview.
@@ -34,7 +48,7 @@ func Dir() string {
 // imports into one ES2022 module for a browser. A stylesheet the code imports
 // comes out as the CSS. An error lists each problem with its file and line.
 func Bundle(entry string, minify bool) (Output, error) {
-	return bundle(entry, options(minify, Dir()))
+	return bundle(entry, Options(minify, Dir()))
 }
 
 // BundleFrom is Bundle reading from the tree given, with the entry a path in
@@ -42,13 +56,15 @@ func Bundle(entry string, minify bool) (Output, error) {
 // tree it carries. An import is relative and names a file of the tree, with or
 // without its extension .ts.
 func BundleFrom(source fs.FS, entry string, minify bool) (Output, error) {
-	o := options(minify, "/")
+	o := Options(minify, "/")
 	o.Plugins = []api.Plugin{fromTree(source)}
 	return bundle(entry, o)
 }
 
-// options are the build's options with the working directory given.
-func options(minify bool, dir string) api.BuildOptions {
+// Options are the build's options with the working directory given, with no
+// entry: the one place they are made, for every bundle and for a test that
+// reads what a bundle is made of.
+func Options(minify bool, dir string) api.BuildOptions {
 	return api.BuildOptions{
 		Bundle:            true,
 		Write:             false,

@@ -12,6 +12,10 @@ import (
 // app.css together.
 const budget = 51200
 
+// caps are the most each bundle may weigh after gzip, its script and its
+// stylesheet together, by the bundle's name.
+var caps = map[string]int{"app": budget, "welcome": 30720}
+
 func gzipped(t *testing.T, b []byte) int {
 	t.Helper()
 	var out bytes.Buffer
@@ -37,6 +41,35 @@ func TestThePageFitsItsBudget(t *testing.T) {
 	t.Logf("app.js %d bytes gzipped (%d raw), app.css %d bytes gzipped (%d raw), %d of %d", js, len(out.JS), css, len(out.CSS), js+css, budget)
 	if js+css > budget {
 		t.Fatalf("app.js is %d bytes and app.css %d bytes after gzip: %d, over the budget of %d", js, css, js+css, budget)
+	}
+}
+
+// Every bundle has a cap and keeps under it.
+func TestEveryBundleFitsItsCap(t *testing.T) {
+	for _, b := range build.Bundles() {
+		limit, ok := caps[b.Name]
+		if !ok {
+			t.Errorf("the bundle %s has no cap", b.Name)
+			continue
+		}
+		out, err := build.Bundle(b.Entry, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		js, css := gzipped(t, out.JS), gzipped(t, out.CSS)
+		t.Logf("%s.js %d bytes gzipped (%d raw), %s.css %d bytes gzipped (%d raw), %d of %d", b.Name, js, len(out.JS), b.Name, css, len(out.CSS), js+css, limit)
+		if js+css > limit {
+			t.Errorf("%s.js and %s.css are %d bytes after gzip, over the cap of %d", b.Name, b.Name, js+css, limit)
+		}
+	}
+}
+
+// The page's bundles: the first as it was, then the welcome's.
+func TestTheBundlesAreTheFirstThenTheWelcome(t *testing.T) {
+	got := build.Bundles()
+	if len(got) < 2 || got[0] != (build.Named{Name: "app", Entry: "src/main.ts"}) ||
+		got[1] != (build.Named{Name: "welcome", Entry: "src/welcome/main.ts"}) {
+		t.Fatalf("the bundles are %+v", got)
 	}
 }
 

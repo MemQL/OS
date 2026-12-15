@@ -1,0 +1,361 @@
+package store
+
+import (
+	"bytes"
+	"compress/gzip"
+	"encoding/json"
+	"io"
+	"net/http"
+	"testing"
+	"testing/fstest"
+
+	"github.com/MemQL/OS/interface/catalogue"
+	"github.com/MemQL/OS/interface/examples"
+	"github.com/MemQL/OS/interface/look"
+	"github.com/MemQL/OS/interface/view"
+	webapp "github.com/MemQL/OS/interface/web/app"
+	"github.com/MemQL/OS/interface/web/app/build"
+)
+
+var asksGzip = map[string]string{"Accept-Encoding": "gzip, deflate, br"}
+
+func gunzip(t *testing.T, b []byte) []byte {
+	t.Helper()
+	r, err := gzip.NewReader(bytes.NewReader(b))
+	if err != nil {
+		t.Fatalf("not gzip: %v", err)
+	}
+	out, err := io.ReadAll(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// offeredOf is the kits of the primary account as the welcome offers them.
+func offeredOf(f *fixture) []view.OfferedKit {
+	var out []view.OfferedKit
+	for _, k := range f.s.kitsOf(f.t.Context(), primaryAccount) {
+		out = append(out, view.OfferedKit{ID: k.id, Brand: k.brand, Kit: k.kit})
+	}
+	return out
+}
+
+func TestWelcomeRoute(t *testing.T) {
+	f, h := shellOf(t, webapp.Source())
+	f.brands.docs[primaryAccount] = builtinDoc(t)
+	a := ask(t, h, http.MethodGet, "/_interface/welcome", nil)
+	if a.status != http.StatusOK {
+		t.Fatalf("status %d %s", a.status, a.body)
+	}
+	for key, want := range map[string]string{
+		"Content-Type": "application/json", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+		"Vary": "Accept-Encoding", "Content-Encoding": "",
+	} {
+		if got := a.header.Get(key); got != want {
+			t.Errorf("%s %q, want %q", key, got, want)
+		}
+	}
+	want, err := json.Marshal(view.NewWelcome(offeredOf(f), look.Looks(), examples.Kinds()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(a.body, want) {
+		t.Errorf("the document differs\ngot  %.200s\nwant %.200s", a.body, want)
+	}
+	var w view.Welcome
+	if err := json.Unmarshal(a.body, &w); err != nil {
+		t.Fatal(err)
+	}
+	if len(w.Kits) != 7 || w.Kits[0].ID != "evergreen" || w.Brand != "MemQL" || len(w.Looks) != len(look.Looks()) {
+		t.Errorf("%d kits, the first %+v, brand %q, %d looks", len(w.Kits), w.Kits[0], w.Brand, len(w.Looks))
+	}
+	t.Logf("the welcome with the seven built-in kits and %d looks: %d bytes, %d gzipped",
+		len(w.Looks), len(a.body), len(ask(t, h, http.MethodGet, "/_interface/welcome", asksGzip).body))
+	if head := ask(t, h, http.MethodHead, "/_interface/welcome", nil); head.status != http.StatusOK || len(head.body) != 0 {
+		t.Errorf("HEAD: status %d, %d bytes", head.status, len(head.body))
+	}
+	for _, target := range []string{"/_interface/welcome?", "/_interface/welcome?kit=evergreen", "/_interface/welcome?x", "/_interface/welcome?;"} {
+		a := ask(t, h, http.MethodGet, target, nil)
+		if a.status != http.StatusBadRequest {
+			t.Errorf("%s: status %d", target, a.status)
+		}
+		noStore(t, target, a)
+	}
+	if a := ask(t, h, http.MethodGet, "/_interface/welcome/", nil); a.status != http.StatusNotFound {
+		t.Errorf("/_interface/welcome/: status %d", a.status)
+	}
+}
+
+// With no Branding the welcome offers the neutral kit with the node's name.
+func TestWelcomeWithTheNeutralKit(t *testing.T) {
+	f, h := shellOf(t, webapp.Source())
+	f.s.brands = nil
+	var w view.Welcome
+	if err := json.Unmarshal(ask(t, h, http.MethodGet, "/_interface/welcome", nil).body, &w); err != nil {
+		t.Fatal(err)
+	}
+	if w.Brand != testBrandName || len(w.Kits) != 1 || w.Kits[0] != (view.WelcomeKit{ID: "neutral", Name: testBrandName}) {
+		t.Errorf("brand %q, kits %+v", w.Brand, w.Kits)
+	}
+}
+
+// signInView is the view the route answers for the query.
+func signInView(t *testing.T, h http.Handler, query string) []byte {
+	t.Helper()
+	a := ask(t, h, http.MethodGet, "/_interface/view?screen=identity/sign-in"+query, nil)
+	if a.status != http.StatusOK {
+		t.Fatalf("%s: status %d %s", query, a.status, a.body)
+	}
+	return a.body
+}
+
+func decodeView(t *testing.T, body []byte) view.View {
+	t.Helper()
+	var v view.View
+	if err := json.Unmarshal(body, &v); err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+func TestTheViewTakesALook(t *testing.T) {
+	f, h := shellOf(t, webapp.Source())
+	f.brands.docs[primaryAccount] = builtinDoc(t)
+	today := signInView(t, h, "")
+	v0 := decodeView(t, today)
+	public, err := f.s.PublicView(t.Context(), "identity/sign-in")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want, _ := json.Marshal(public); !bytes.Equal(today, want) {
+		t.Fatal("with no parameter the view is not today's")
+	}
+
+	// Each parameter applied.
+	other := look.Looks()[len(look.Looks())-1]
+	if other.ID == v0.Look.ID {
+		t.Fatal("the last look is the one worn")
+	}
+	if v := decodeView(t, signInView(t, h, "&look="+other.ID)); v.Look.ID != other.ID || v.Version != v0.Version || v.Brand != v0.Brand {
+		t.Errorf("look: %s, version %s, brand %+v", v.Look.ID, v.Version, v.Brand)
+	}
+	kits := f.s.kitsOf(t.Context(), primaryAccount)
+	second := kits[1]
+	if v := decodeView(t, signInView(t, h, "&kit="+second.id)); v.Brand != second.brand || v.Look.ID != v0.Look.ID ||
+		v.Colours.Light != look.Derive(mustLook(t, v0.Look.ID), second.kit.Light, false) {
+		t.Errorf("kit: brand %+v, want %+v", v.Brand, second.brand)
+	}
+	if v := decodeView(t, signInView(t, h, "&density=roomy")); v.Density != "roomy" || v0.Density == "roomy" {
+		t.Errorf("density: %s", v.Density)
+	}
+	signin, _ := examples.ByID("signin")
+	for _, way := range signin.Ways {
+		v := decodeView(t, signInView(t, h, "&way="+way.ID))
+		if v.Version != way.Arrangement.ID() {
+			t.Errorf("way %s: version %s, want %s", way.ID, v.Version, way.Arrangement.ID())
+		}
+	}
+	all := decodeView(t, signInView(t, h, "&look="+other.ID+"&kit="+second.id+"&density=compact&way="+signin.Ways[2].ID))
+	if all.Look.ID != other.ID || all.Brand != second.brand || all.Density != "compact" || all.Version != signin.Ways[2].Arrangement.ID() {
+		t.Errorf("all four: look %s, kit %s, density %s, version %s", all.Look.ID, all.Brand.Kit, all.Density, all.Version)
+	}
+
+	// A value not on its list is ignored: the answer is the one without it.
+	for _, query := range []string{"&look=nosuch", "&look=", "&kit=nosuch", "&kit=", "&density=airy", "&density=", "&way=nosuch", "&way=", "&look=Quiet"} {
+		if got := signInView(t, h, query); !bytes.Equal(got, today) {
+			t.Errorf("%s: the view is not the one without it", query)
+		}
+	}
+	withLook := signInView(t, h, "&look="+other.ID)
+	if got := signInView(t, h, "&look="+other.ID+"&kit=nosuch&way=nosuch&density=airy"); !bytes.Equal(got, withLook) {
+		t.Error("unknown values beside a known look change the view")
+	}
+
+	// way applies to the sign-in screen only.
+	out := ask(t, h, http.MethodGet, "/_interface/view?screen=identity/signed-out", nil)
+	outWay := ask(t, h, http.MethodGet, "/_interface/view?screen=identity/signed-out&way="+signin.Ways[2].ID, nil)
+	if out.status != http.StatusOK || !bytes.Equal(out.body, outWay.body) {
+		t.Errorf("way on another screen: status %d, the same view %v", outWay.status, bytes.Equal(out.body, outWay.body))
+	}
+	// look, kit and density apply to every screen before sign-in.
+	if v := decodeView(t, ask(t, h, http.MethodGet, "/_interface/view?screen=identity/signed-out&look="+other.ID+"&kit="+second.id+"&density=roomy", nil).body); v.Look.ID != other.ID || v.Brand != second.brand || v.Density != "roomy" {
+		t.Errorf("signed-out: look %s, kit %s, density %s", v.Look.ID, v.Brand.Kit, v.Density)
+	}
+
+	// Any other key, or a key given twice, is refused.
+	for _, query := range []string{"&look=" + other.ID + "&look=" + other.ID, "&kit=a&kit=b", "&density=roomy&density=roomy", "&way=split&way=split", "&mode=dark", "&Look=quiet", "&colour=x"} {
+		if a := ask(t, h, http.MethodGet, "/_interface/view?screen=identity/sign-in"+query, nil); a.status != http.StatusBadRequest {
+			t.Errorf("%s: status %d", query, a.status)
+		}
+	}
+	// Without a screen, the parameters are refused as before.
+	if a := ask(t, h, http.MethodGet, "/_interface/view?look="+other.ID, nil); a.status != http.StatusBadRequest {
+		t.Errorf("a look and no screen: status %d", a.status)
+	}
+}
+
+func mustLook(t *testing.T, id string) look.Look {
+	t.Helper()
+	l, ok := look.ByID(id)
+	if !ok {
+		t.Fatalf("no look %s", id)
+	}
+	return l
+}
+
+// A way whose arrangement does not pass the screen's check falls back to
+// the version shown today.
+func TestAWayThatDoesNotFitFallsBack(t *testing.T) {
+	f, h := shellOf(t, webapp.Source())
+	signed, _ := examples.ByID("signin")
+	// The signed-out screen has another shape: a sign-in way does not fit it.
+	f.s.screens = func(name string) (catalogue.Entry, bool) {
+		if name == "identity/sign-in" {
+			e, _ := catalogue.Screen("identity/signed-out")
+			e.Contents.Screen = "identity/sign-in"
+			return e, true
+		}
+		return catalogue.Screen(name)
+	}
+	moved := signInView(t, h, "")
+	if got := signInView(t, h, "&way="+signed.Ways[2].ID); !bytes.Equal(got, moved) {
+		t.Error("a way that does not fit changed the view")
+	}
+}
+
+// Each built file and each document, with and without gzip.
+func TestAnswersAreGzippedWhenAsked(t *testing.T) {
+	f, h := shellOf(t, webapp.Source())
+	f.brands.docs[primaryAccount] = builtinDoc(t)
+	built := map[string][]byte{}
+	for _, b := range build.Bundles() {
+		out, err := build.BundleFrom(webapp.Source(), b.Entry, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		built["/"+b.Name+".js"], built["/"+b.Name+".css"] = out.JS, out.CSS
+	}
+	tidy, err := build.Skin(webapp.Source(), "tidy", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	built["/skin/tidy.css"] = tidy
+	for path, want := range built {
+		plain := ask(t, h, http.MethodGet, path, nil)
+		zipped := ask(t, h, http.MethodGet, path, asksGzip)
+		if plain.status != http.StatusOK || zipped.status != http.StatusOK {
+			t.Fatalf("%s: status %d and %d", path, plain.status, zipped.status)
+		}
+		if !bytes.Equal(plain.body, want) || plain.header.Get("Content-Encoding") != "" {
+			t.Errorf("%s without gzip: %d bytes, Content-Encoding %q", path, len(plain.body), plain.header.Get("Content-Encoding"))
+		}
+		if zipped.header.Get("Content-Encoding") != "gzip" || !bytes.Equal(gunzip(t, zipped.body), want) {
+			t.Errorf("%s with gzip: Content-Encoding %q", path, zipped.header.Get("Content-Encoding"))
+		}
+		for _, a := range []answer{plain, zipped} {
+			if a.header.Get("Vary") != "Accept-Encoding" {
+				t.Errorf("%s: Vary %q", path, a.header.Get("Vary"))
+			}
+		}
+		plainTag, zippedTag := plain.header.Get("ETag"), zipped.header.Get("ETag")
+		if plainTag == "" || zippedTag == "" || plainTag == zippedTag {
+			t.Errorf("%s: tags %q and %q", path, plainTag, zippedTag)
+		}
+		for _, c := range []struct {
+			tag    string
+			header map[string]string
+		}{{plainTag, nil}, {zippedTag, asksGzip}} {
+			header := map[string]string{"If-None-Match": c.tag}
+			for k, v := range c.header {
+				header[k] = v
+			}
+			if a := ask(t, h, http.MethodGet, path, header); a.status != http.StatusNotModified || len(a.body) != 0 ||
+				a.header.Get("ETag") != c.tag || a.header.Get("Vary") != "Accept-Encoding" {
+				t.Errorf("%s with the tag %s: status %d, ETag %q, Vary %q", path, c.tag, a.status, a.header.Get("ETag"), a.header.Get("Vary"))
+			}
+		}
+		// The other form's tag names another body.
+		if a := ask(t, h, http.MethodGet, path, map[string]string{"If-None-Match": plainTag, "Accept-Encoding": "gzip"}); a.status != http.StatusOK {
+			t.Errorf("%s with gzip and the plain tag: status %d", path, a.status)
+		}
+	}
+	for _, target := range []string{"/_interface/welcome", "/_interface/view?screen=identity/sign-in", "/_interface/view?screen=identity/sign-in&density=roomy"} {
+		plain := ask(t, h, http.MethodGet, target, nil)
+		zipped := ask(t, h, http.MethodGet, target, asksGzip)
+		if plain.status != http.StatusOK || zipped.status != http.StatusOK {
+			t.Fatalf("%s: status %d and %d", target, plain.status, zipped.status)
+		}
+		if plain.header.Get("Content-Encoding") != "" || zipped.header.Get("Content-Encoding") != "gzip" ||
+			!bytes.Equal(gunzip(t, zipped.body), plain.body) || len(zipped.body) >= len(plain.body) {
+			t.Errorf("%s: Content-Encoding %q and %q, %d and %d bytes", target, plain.header.Get("Content-Encoding"), zipped.header.Get("Content-Encoding"), len(plain.body), len(zipped.body))
+		}
+		for _, a := range []answer{plain, zipped} {
+			if a.header.Get("Vary") != "Accept-Encoding" || a.header.Get("Cache-Control") != "no-store" || a.header.Get("Content-Type") != "application/json" {
+				t.Errorf("%s: Vary %q, Cache-Control %q, Content-Type %q", target, a.header.Get("Vary"), a.header.Get("Cache-Control"), a.header.Get("Content-Type"))
+			}
+		}
+	}
+}
+
+func TestAcceptsGzip(t *testing.T) {
+	for header, want := range map[string]bool{
+		"": false, "gzip": true, "GZIP": true, "deflate, gzip": true, "gzip;q=1.0, br": true, "gzip; q=0.5": true,
+		"gzip;q=0": false, "gzip;q=0.000": false, "identity": false, "br, deflate": false, "x-gzip": false, "gzipped": false, "*": false,
+	} {
+		if got := acceptsGzip(header); got != want {
+			t.Errorf("Accept-Encoding %q: %v, want %v", header, got, want)
+		}
+	}
+}
+
+func TestTheWelcomeBundleIsServedWithATag(t *testing.T) {
+	_, h := shellOf(t, webapp.Source())
+	want, err := build.BundleFrom(webapp.Source(), "src/welcome/main.ts", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, c := range map[string]struct {
+		contentType string
+		body        []byte
+	}{"/welcome.js": {"text/javascript; charset=utf-8", want.JS}, "/welcome.css": {"text/css; charset=utf-8", want.CSS}} {
+		a := ask(t, h, http.MethodGet, path, nil)
+		tag := a.header.Get("ETag")
+		if a.status != http.StatusOK || !bytes.Equal(a.body, c.body) || tag == "" ||
+			a.header.Get("Content-Type") != c.contentType || a.header.Get("Cache-Control") != "no-cache" {
+			t.Fatalf("%s: status %d, %d bytes, ETag %q, Content-Type %q, Cache-Control %q", path, a.status, len(a.body), tag,
+				a.header.Get("Content-Type"), a.header.Get("Cache-Control"))
+		}
+		if again := ask(t, h, http.MethodGet, path, map[string]string{"If-None-Match": tag}); again.status != http.StatusNotModified {
+			t.Errorf("%s with its tag: status %d", path, again.status)
+		}
+	}
+	if a, b := ask(t, h, http.MethodGet, "/welcome.js", nil), ask(t, h, http.MethodGet, "/app.js", nil); a.header.Get("ETag") == b.header.Get("ETag") {
+		t.Error("welcome.js and app.js have one tag")
+	}
+	for _, path := range []string{"/pieces.js", "/welcome.js.map", "/welcome", "/src/welcome/main.ts"} {
+		if a := ask(t, h, http.MethodGet, path, nil); a.status != http.StatusNotFound {
+			t.Errorf("%s: status %d", path, a.status)
+		}
+	}
+}
+
+// A welcome that cannot be built fails alone: the first bundle is served.
+func TestAWelcomeThatFailsDoesNotStopThePage(t *testing.T) {
+	tree := fstest.MapFS{
+		"src/main.ts":         {Data: []byte("export const page = 1;\n")},
+		"src/welcome/main.ts": {Data: []byte("const = ;\n")},
+	}
+	_, h := shellOf(t, tree)
+	if a := ask(t, h, http.MethodGet, "/app.js", nil); a.status != http.StatusOK {
+		t.Errorf("/app.js: status %d", a.status)
+	}
+	for _, path := range []string{"/welcome.js", "/welcome.css"} {
+		if a := ask(t, h, http.MethodGet, path, nil); a.status != http.StatusInternalServerError {
+			t.Errorf("%s: status %d", path, a.status)
+		}
+	}
+	if a := ask(t, h, http.MethodGet, "/_interface/welcome", nil); a.status != http.StatusOK {
+		t.Errorf("the welcome's document: status %d", a.status)
+	}
+}
