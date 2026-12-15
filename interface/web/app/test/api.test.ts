@@ -130,6 +130,55 @@ test("the API port refuses to send a name or a value it would have to escape", a
   same(sent.length, 0, "requests made");
 });
 
+test("the API port writes a taste and picks as JSON text, and only those two arguments", async () => {
+  // A quote, a backslash and a brace, as a JSON text may hold them.
+  const text = '{"v":1,"ways":{"list":"rows"},"note":"a \\"b\\" c\\\\d"}';
+  for (const key of ["taste", "picks"]) {
+    const rendered = render("builtin", "interfaceLookSaveWelcome", { accountId: "self", [key]: text, mode: "auto" });
+    same(rendered, `builtin interfaceLookSaveWelcome(accountId: "self", ${key}: ${JSON.stringify(text)}, mode: "auto")`, `the ${key} written`);
+    const literal = rendered.slice(rendered.indexOf(`${key}: `) + key.length + 2, rendered.lastIndexOf(", mode"));
+    same(JSON.parse(literal), text, `the ${key} as it arrives`);
+  }
+  same(render("builtin", "op", { picks: "x".repeat(8192) }).length, 'builtin op(picks: "")'.length + 8192, "8,192 bytes, the most");
+
+  const { fetch, sent } = answering(json(200, NO_ROWS));
+  const port = portWith(fetch);
+  await port.call("interfaceLookSaveWelcome", { accountId: "self", taste: text });
+  same(JSON.parse(String(sent[0]!.init?.body)).query, `builtin interfaceLookSaveWelcome(accountId: "self", taste: ${JSON.stringify(text)})`, "the text sent");
+
+  for (const [what, value] of [
+    ["a control character", '{"a":"\u0001"}'],
+    ["a tab", '{"a":\t1}'],
+    ["a line break", '{"a":\n1}'],
+    ["a letter that is not ASCII", '{"a":"é"}'],
+    ["8,193 bytes", "x".repeat(8193)],
+    ["nothing", ""],
+  ] as const) {
+    for (const key of ["taste", "picks"]) {
+      let threw = false;
+      try {
+        render("builtin", "interfaceLookSaveWelcome", { [key]: value });
+      } catch {
+        threw = true;
+      }
+      ok(threw, `render took ${what} in ${key}`);
+      let rejected = false;
+      await port.call("interfaceLookSaveWelcome", { [key]: value }).catch(() => (rejected = true));
+      ok(rejected, `call took ${what} in ${key}`);
+    }
+  }
+  for (const key of ["look", "kit", "accountId", "tastes", "pick", "value"]) {
+    let threw = false;
+    try {
+      render("builtin", "op", { [key]: '{"v":1}' });
+    } catch {
+      threw = true;
+    }
+    ok(threw, `render wrote ${key} as JSON text: every other argument keeps the plain rule`);
+  }
+  same(sent.length, 1, "requests made");
+});
+
 test("the API port reads a builtin's rows, a query's rows, and no rows", async () => {
   const builtin = {
     result: {

@@ -1,45 +1,73 @@
-// The names of the instance's looks, read from the welcome's document (GET
-// /_interface/welcome) at the address that serves the page: each look's id,
-// name and label, in order. The document is public, and the looks are the
-// instance's, the same for every account; nothing else in it is kept.
+// The welcome's document (GET /_interface/welcome) at the address that
+// serves the page, fetched once and kept for the reader's life, and the
+// names of the instance's looks read from it: each look's id, name and
+// label, in order. The document is public, and the looks are the instance's,
+// the same for every account.
 import type { LookName } from "../flow/look";
 import { VIEW_TIMEOUT_MS } from "./views";
 
 type Loose = Record<string, unknown>;
 
 /**
- * A reader of the looks the document lists, each with an id, a name and a
- * label that are texts; undefined when the read fails, runs out of its time,
- * or the document lists none. It fetches the document when first asked, and
- * keeps the names it read for as long as the reader is kept: asks while the
- * fetch runs share it, and only a read that gave no names is made again by
- * the next ask. get is the fetch it uses.
+ * A reader of the welcome's document, as JSON not yet checked: it is fetched
+ * when first asked, with VIEW_TIMEOUT_MS to answer, and kept for as long as
+ * the reader is kept; asks while the fetch runs share it. A fetch that fails
+ * (no answer, a status other than 2xx, or no JSON) rejects, and is made again
+ * by the next ask. get is the fetch it uses.
  */
-export function httpLookNames(base: string, get: typeof fetch = (input, init) => fetch(input, init)): () => Promise<LookName[] | undefined> {
-  const read = async (): Promise<LookName[] | undefined> => {
+export function welcomeDocument(base: string, get: typeof fetch = (input, init) => fetch(input, init)): () => Promise<unknown> {
+  const read = async (): Promise<unknown> => {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), VIEW_TIMEOUT_MS);
     try {
       const response = await get(`${base}/_interface/welcome`, { signal: controller.signal });
-      if (!response.ok) return undefined;
-      return namesIn(await response.json());
-    } catch {
-      return undefined;
+      if (!response.ok) throw new Error(`the welcome's document: status ${response.status}`);
+      return (await response.json()) as unknown;
     } finally {
       clearTimeout(timer);
     }
   };
-  let kept: Promise<LookName[] | undefined> | undefined;
+  let kept: Promise<unknown> | undefined;
   return () => {
     if (!kept) {
       const reading = read();
       kept = reading;
-      void reading.then((names) => {
-        if (!names && kept === reading) kept = undefined;
+      reading.catch(() => {
+        if (kept === reading) kept = undefined;
       });
     }
     return kept;
   };
+}
+
+/**
+ * A reader of the looks a document lists, each with an id, a name and a
+ * label that are texts; undefined when the document cannot be read or lists
+ * none. Asked again after a document that listed none, the document is read
+ * again.
+ */
+export function lookNamesIn(document: () => Promise<unknown>): () => Promise<LookName[] | undefined> {
+  let named: Promise<LookName[] | undefined> | undefined;
+  return () => {
+    if (!named) {
+      const reading = document().then(namesIn, () => undefined);
+      named = reading;
+      void reading.then((names) => {
+        if (!names && named === reading) named = undefined;
+      });
+    }
+    return named;
+  };
+}
+
+/**
+ * A reader of the looks the welcome's document lists at base (lookNamesIn
+ * over welcomeDocument): fetched when first asked and kept for as long as the
+ * reader is kept; only a read that gave no names is made again by the next
+ * ask. get is the fetch it uses.
+ */
+export function httpLookNames(base: string, get: typeof fetch = (input, init) => fetch(input, init)): () => Promise<LookName[] | undefined> {
+  return lookNamesIn(welcomeDocument(base, get));
 }
 
 /** The looks of a welcome's document, or undefined when it lists none this page can read. */

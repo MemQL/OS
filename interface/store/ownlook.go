@@ -237,18 +237,21 @@ func (s *service) setLook(ctx context.Context, account string, args map[string]a
 	return given, nil
 }
 
-// saveWelcome takes the result of picking: the four values, none empty, the
-// taste and the picks, each kept in canonical form, and the time of picking.
+// saveWelcome takes the result of picking: the four values, each given (an
+// empty text is "as the account", as in setLook), the taste and the picks,
+// each kept in canonical form, and the time of picking.
 func (s *service) saveWelcome(ctx context.Context, account string, args map[string]any, p *preference) error {
 	next := *p
 	for _, key := range lookValues {
-		v, _ := args[key].(string)
-		if v == "" {
+		v, isText := args[key].(string)
+		if !isText {
 			return invalid("a text for " + key)
 		}
-		v, err := s.checkValue(ctx, account, key, v)
-		if err != nil {
-			return err
+		if v != "" {
+			var err error
+			if v, err = s.checkValue(ctx, account, key, v); err != nil {
+				return err
+			}
 		}
 		*next.value(key) = v
 	}

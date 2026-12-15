@@ -428,6 +428,47 @@ func TestInterfaceStoreLive(t *testing.T) {
 	}
 	t.Logf("a refused interfaceLookSet over HTTP answers %d %s", status, maskedBody(body))
 
+	// A welcome's result saved over HTTP as the page writes it: the taste and
+	// picks as JSON string literals, in which only a quote and a backslash are
+	// escaped; the picks as long as the instance takes, 8192 bytes in the form
+	// it keeps (eleven picks of eight ids of 80 characters, and a last that
+	// takes what is left); and the look and kit empty, "as the account", as a
+	// second try after a refusal sends them. It reads back equal.
+	pageText := func(s string) string { return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(s) + `"` }
+	shown := func(lengths ...int) string {
+		ids := make([]string, len(lengths))
+		for j, n := range lengths {
+			ids[j] = `"` + fmt.Sprint(j) + strings.Repeat("i", n-1) + `"`
+		}
+		return strings.Join(ids, ",")
+	}
+	var longest []string
+	for i := 0; i < 11; i++ {
+		longest = append(longest, fmt.Sprintf(`{"kind":"k%02d","step":"layout","shown":[%s],"chosen":null}`, i, shown(80, 80, 80, 80, 80, 80, 80, 80)))
+	}
+	longest = append(longest, fmt.Sprintf(`{"kind":"k11","step":"style","shown":[%s],"chosen":"0%s"}`, shown(80, 64), strings.Repeat("i", 79)))
+	picks := "[" + strings.Join(longest, ",") + "]"
+	if len(picks) != 8192 {
+		t.Fatalf("the longest picks take %d bytes", len(picks))
+	}
+	tasteText := `{"v":1,"looks":{"paper":2},"traits":{"frame=split":1},"ways":{"signin":"split"}}`
+	status, body = apiCall(t, ctx, apiHTTP, people["user"].token, fmt.Sprintf(
+		`builtin interfaceLookSaveWelcome(accountId: "self", look: "", kit: "", density: "compact", mode: "light", taste: %s, picks: %s)`, pageText(tasteText), pageText(picks)))
+	if status != http.StatusOK || strings.Contains(string(body), `"errors"`) {
+		t.Fatalf("the longest picks saved over HTTP: %d %s", status, maskedBody(body))
+	}
+	var wantPicks, wantTaste any
+	if err := errors.Join(json.Unmarshal([]byte(picks), &wantPicks), json.Unmarshal([]byte(tasteText), &wantTaste)); err != nil {
+		t.Fatal(err)
+	}
+	back := mustRun("user", "interfaceLookRead", self)
+	if fmt.Sprint(back["picks"]) != fmt.Sprint(wantPicks) || fmt.Sprint(back["taste"]) != fmt.Sprint(wantTaste) || back["look"] != "" || back["kit"] != "" ||
+		back["density"] != "compact" || back["mode"] != "light" || object(back, "effective")["look"] != "paper" || object(back, "effective")["kit"] == "" {
+		t.Errorf("the look read back after the longest picks: %v", back)
+	}
+	t.Logf("a welcome's result with picks of %d bytes, the most the instance takes, and the look and kit as the account, saved over HTTP as the page writes it (%d), reads back equal, its look %v as the account's",
+		len(picks), status, object(back, "effective")["look"])
+
 	// Two sessions of one person save two fields at the same moment, 20
 	// times. After each round each field holds the value its call saved, or
 	// the call answered the conflict: never a silent loss.

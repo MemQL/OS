@@ -187,6 +187,35 @@ func TestLookSaveWelcome(t *testing.T) {
 	}
 }
 
+// An empty look, kit, room or mode in a welcome's save is "as the account",
+// as in interfaceLookSet: the page sends it when a pick is one the instance
+// does not take (a kit the account no longer offers), and when the person's
+// mode is the account's. The taste and picks are saved with it.
+func TestLookSaveWelcomeAsTheAccount(t *testing.T) {
+	f := newFixture(t)
+	f.mustLook(viewer, opLookSet, self(map[string]any{"look": "tidy", "kit": "neutral", "density": "compact", "mode": "light"}))
+	args := welcome(`{"v":1,"ways":{"list":"rows"}}`, `[{"kind":"list","step":"layout","shown":["cards","rows"],"chosen":"rows"}]`)
+	for _, key := range []string{"look", "kit", "density", "mode"} {
+		args[key] = ""
+	}
+	l := f.mustLook(viewer, opLookSaveWelcome, args)
+	if !l.Has || l.Look != "" || l.Kit != "" || l.Density != "" || l.Mode != "" {
+		t.Errorf("saved: %+v, want every value as the account", l)
+	}
+	if want := (lookEffective{Look: "quiet", Kit: "neutral", Density: "normal", Mode: "auto", SignInWay: "panel"}); l.Effective != want {
+		t.Errorf("effective %+v, want the account's %+v", l.Effective, want)
+	}
+	if string(l.Taste) != `{"v":1,"looks":{},"traits":{},"ways":{"list":"rows"}}` || l.PickedAt == "" {
+		t.Errorf("taste %s pickedAt %q, want the taste saved and the time of picking", l.Taste, l.PickedAt)
+	}
+	// One empty value beside three given: only that one is the account's.
+	args = welcome(emptyTaste, `[]`)
+	args["kit"] = ""
+	if l = f.mustLook(viewer, opLookSaveWelcome, args); l.Kit != "" || l.Look != "paper" || l.Density != "roomy" || l.Mode != "dark" {
+		t.Errorf("saved with an empty kit: %+v", l)
+	}
+}
+
 func TestLookSaveWelcomeRefusals(t *testing.T) {
 	f := newFixture(t)
 	big := `{"v":1,"looks":{},"traits":{},"ways":{}` + strings.Repeat(" ", 8192) + `}`
@@ -221,7 +250,11 @@ func TestLookSaveWelcomeRefusals(t *testing.T) {
 		if _, err := f.look(viewer, opLookSaveWelcome, args); !errors.Is(err, memql.ErrInvalidArgument) {
 			t.Errorf("no %s: %v", key, err)
 		}
-		args = welcome(emptyTaste, `[]`)
+	}
+	// An empty look, kit, room or mode is "as the account" (TestLookSaveWelcomeAsTheAccount);
+	// an empty taste or picks is no JSON text.
+	for _, key := range []string{"taste", "picks"} {
+		args := welcome(emptyTaste, `[]`)
 		args[key] = ""
 		if _, err := f.look(viewer, opLookSaveWelcome, args); !errors.Is(err, memql.ErrInvalidArgument) {
 			t.Errorf("an empty %s: %v", key, err)

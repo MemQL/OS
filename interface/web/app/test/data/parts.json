@@ -294,6 +294,96 @@
           ]
         },
         {
+          "id": "first",
+          "title": "You're signed in",
+          "lead": "Start with a look you like. Three picks, about a minute. Your screens follow them.",
+          "facts": [
+            {
+              "id": "name",
+              "label": "Name"
+            },
+            {
+              "id": "account",
+              "label": "Account"
+            },
+            {
+              "id": "role",
+              "label": "Role"
+            }
+          ],
+          "actions": [
+            {
+              "id": "start",
+              "label": "Start",
+              "weight": "primary",
+              "does": "startPicking"
+            },
+            {
+              "id": "not-now",
+              "label": "Not now",
+              "weight": "secondary",
+              "does": "notNow"
+            },
+            {
+              "id": "screens",
+              "label": "Screens",
+              "weight": "secondary",
+              "does": "openScreens"
+            },
+            {
+              "id": "sign-out",
+              "label": "Sign out",
+              "weight": "quiet",
+              "does": "signOut"
+            }
+          ]
+        },
+        {
+          "id": "checkin",
+          "title": "You're signed in",
+          "lead": "A quick check-in. Your apps now use a few kinds of screens you haven’t seen yet. Three picks will fit them to you.",
+          "facts": [
+            {
+              "id": "name",
+              "label": "Name"
+            },
+            {
+              "id": "account",
+              "label": "Account"
+            },
+            {
+              "id": "role",
+              "label": "Role"
+            }
+          ],
+          "actions": [
+            {
+              "id": "start",
+              "label": "Start",
+              "weight": "primary",
+              "does": "startPicking"
+            },
+            {
+              "id": "not-now",
+              "label": "Not now",
+              "weight": "secondary",
+              "does": "notNow"
+            },
+            {
+              "id": "screens",
+              "label": "Screens",
+              "weight": "secondary",
+              "does": "openScreens"
+            },
+            {
+              "id": "sign-out",
+              "label": "Sign out",
+              "weight": "quiet",
+              "does": "signOut"
+            }
+          ]
+        },
+        {
           "id": "problem",
           "title": "That didn't work",
           "notices": [
@@ -755,6 +845,12 @@
           "id": "look",
           "title": "Your look",
           "lead": "How your screens are drawn. A change is saved at once.",
+          "facts": [
+            {
+              "id": "combination",
+              "label": "Combination"
+            }
+          ],
           "notices": [
             {
               "id": "refused",
@@ -808,6 +904,12 @@
             }
           ],
           "actions": [
+            {
+              "id": "examples",
+              "label": "Pick from examples",
+              "weight": "secondary",
+              "does": "pickFromExamples"
+            },
             {
               "id": "home",
               "label": "Home",
@@ -2197,17 +2299,18 @@
     ],
     "os/look": [
       {
-        "id": "ccb01e34e5350a25b5ae0b7ec1518b5fa3524d5021d675a99df3400a0883144f",
+        "id": "b602887956be171a745ee600efbf6e45b1c67d1079fe8e74248d453ee07aa47a",
         "arrangement": {
           "format": 1,
           "screen": "os/look",
-          "shape": "1cf801e9ef65236c7f17e93696e5031c5b164be6cde9d27cf842fa9815a89cc6",
+          "shape": "7c3ee9e6137659145ed83d2543a0d331d4ee790e722e575c2c06c89d0b5dce77",
           "frame": "center",
           "regions": {
             "main": [
               "brand",
               "title",
               "lead",
+              "facts",
               "notices",
               "fields",
               "actions"
@@ -2238,11 +2341,11 @@
         }
       },
       {
-        "id": "2596ba4643fe252e48b20c91b56fa6d52addb6a22f73e69d8f2a59e72a785581",
+        "id": "97f5bf1a11386f874129ce940b25dff22725ea2876312900ae802c0477936033",
         "arrangement": {
           "format": 1,
           "screen": "os/look",
-          "shape": "1cf801e9ef65236c7f17e93696e5031c5b164be6cde9d27cf842fa9815a89cc6",
+          "shape": "7c3ee9e6137659145ed83d2543a0d331d4ee790e722e575c2c06c89d0b5dce77",
           "frame": "center",
           "regions": {
             "main": [
@@ -2250,6 +2353,7 @@
               "notices",
               "title",
               "lead",
+              "facts",
               "fields",
               "actions"
             ]
@@ -2279,11 +2383,11 @@
         }
       },
       {
-        "id": "c78973b8306bced672ac329356263a1f797f9d222449dd4bd9f96d3cd88b26b4",
+        "id": "2a41ca550a3d321b2f6b407a347aa409b9bc0b7fde03c3f1a1b273348ac3545b",
         "arrangement": {
           "format": 1,
           "screen": "os/look",
-          "shape": "1cf801e9ef65236c7f17e93696e5031c5b164be6cde9d27cf842fa9815a89cc6",
+          "shape": "7c3ee9e6137659145ed83d2543a0d331d4ee790e722e575c2c06c89d0b5dce77",
           "frame": "split",
           "regions": {
             "aside": [
@@ -2292,6 +2396,7 @@
             "main": [
               "title",
               "lead",
+              "facts",
               "notices",
               "fields",
               "actions"
@@ -2322,11 +2427,11 @@
         }
       },
       {
-        "id": "41905c913ac6f1533eb5dc6e24192c50d3864ddaaa21eab5110c14231a21d729",
+        "id": "6f1bcab8b14624407e3a864a4c22f3934c6f062b17fb95550aefabe603aa79e1",
         "arrangement": {
           "format": 1,
           "screen": "os/look",
-          "shape": "1cf801e9ef65236c7f17e93696e5031c5b164be6cde9d27cf842fa9815a89cc6",
+          "shape": "7c3ee9e6137659145ed83d2543a0d331d4ee790e722e575c2c06c89d0b5dce77",
           "frame": "split",
           "regions": {
             "aside": [
@@ -2335,6 +2440,7 @@
             "main": [
               "title",
               "lead",
+              "facts",
               "notices",
               "fields",
               "actions"
@@ -2365,11 +2471,11 @@
         }
       },
       {
-        "id": "8f05f9e8dfecd4fc10478d77eaeb25beabd79835e2a1af556f5dd6d428de5abf",
+        "id": "5c9eb105e54658e7673adf6992c4b24d37d78a391ce44d405bbc5f80e6665188",
         "arrangement": {
           "format": 1,
           "screen": "os/look",
-          "shape": "1cf801e9ef65236c7f17e93696e5031c5b164be6cde9d27cf842fa9815a89cc6",
+          "shape": "7c3ee9e6137659145ed83d2543a0d331d4ee790e722e575c2c06c89d0b5dce77",
           "frame": "top",
           "regions": {
             "bar": [
@@ -2378,6 +2484,7 @@
             "main": [
               "title",
               "lead",
+              "facts",
               "notices",
               "fields",
               "actions"
@@ -2408,11 +2515,11 @@
         }
       },
       {
-        "id": "c3cec990387ac20d00ca9ab97b4ea439270b61e9e32500d19b7a0e0ff5e40df9",
+        "id": "89bc79e77dd0370dbaa40da92fcaa080ee3b1b5eade819321a4c908995de48a5",
         "arrangement": {
           "format": 1,
           "screen": "os/look",
-          "shape": "1cf801e9ef65236c7f17e93696e5031c5b164be6cde9d27cf842fa9815a89cc6",
+          "shape": "7c3ee9e6137659145ed83d2543a0d331d4ee790e722e575c2c06c89d0b5dce77",
           "frame": "top",
           "regions": {
             "bar": [
@@ -2422,6 +2529,7 @@
               "notices",
               "title",
               "lead",
+              "facts",
               "fields",
               "actions"
             ]
@@ -2451,11 +2559,11 @@
         }
       },
       {
-        "id": "3779919a2ce259dc4519d0ecb6346883b6b19c6a360b0e2e207933c720512642",
+        "id": "df18c9b65c49c0e4086440bfb36356c3324454df4077194b678d0c56c4e31a47",
         "arrangement": {
           "format": 1,
           "screen": "os/look",
-          "shape": "1cf801e9ef65236c7f17e93696e5031c5b164be6cde9d27cf842fa9815a89cc6",
+          "shape": "7c3ee9e6137659145ed83d2543a0d331d4ee790e722e575c2c06c89d0b5dce77",
           "frame": "full",
           "regions": {
             "backdrop": [
@@ -2464,6 +2572,7 @@
             "main": [
               "title",
               "lead",
+              "facts",
               "notices",
               "fields",
               "actions"
@@ -2494,11 +2603,11 @@
         }
       },
       {
-        "id": "13177d0661087204ff9666f6df40379a1c8ae32fcea2d2993f189b6c4b7c096d",
+        "id": "3fe91b58fe8e8217c953758eecc761cc0eeecb5a76662c5df0c561fb5d940c0a",
         "arrangement": {
           "format": 1,
           "screen": "os/look",
-          "shape": "1cf801e9ef65236c7f17e93696e5031c5b164be6cde9d27cf842fa9815a89cc6",
+          "shape": "7c3ee9e6137659145ed83d2543a0d331d4ee790e722e575c2c06c89d0b5dce77",
           "frame": "full",
           "regions": {
             "backdrop": [],
@@ -2506,6 +2615,7 @@
               "brand",
               "title",
               "lead",
+              "facts",
               "notices",
               "fields",
               "actions"

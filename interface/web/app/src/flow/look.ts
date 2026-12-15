@@ -1,13 +1,23 @@
 // Your look (os/look): how a signed-in person's screens are drawn, their
 // style, colour, room and light or dark, each "as the account" until they
 // pick one. A pick is saved at once, with that one value, and the screen is
-// then drawn again in the look saved.
+// then drawn again in the look saved. When the welcome's examples have
+// loaded, the person's combination among them is shown, and they may pick
+// from the examples again.
 import type { ApiOutcome, ApiPort } from "../ports";
 import type { FlowState } from "../state";
+import type { PersonLook } from "../ownlook";
+import { personLookOf } from "../ownlook";
 import { systemClock } from "../http/clock";
 import { callEnd, makeFlow, type Core, type Flow } from "./flow";
 import { apiNotice } from "./refusal";
 import { accountIdOf, type FlowOptions } from "./home";
+
+/** The welcome's examples, once its three loads have come: where a person's look stands among them. */
+export interface Examples {
+  /** The person's combination, such as "1,204 of 64,512". */
+  combination(person: PersonLook): string;
+}
 
 /** The steps of os/look, in order. */
 export const LOOK_STEPS: readonly string[] = ["loading", "look", "problem"];
@@ -79,7 +89,14 @@ function kitsOf(r: Loose): Option[] {
  * names, the looks are the account's appearance's ids, each shown as its
  * id. The colour field has options only when the account offers two kits or
  * more; otherwise it is not drawn. A stored value no field offers is shown
- * as "as the account".
+ * as "as the account". options.notice, when given, is shown with the step
+ * look when it first comes (what a later visit's save ended with).
+ *
+ * Beside the reads, options.examples loads the welcome's examples. Once
+ * they have come, the fact combination shows where the person's look stands
+ * among them, and the action examples (Pick from examples) calls
+ * ends.pickFromExamples with the person's look; until then, and when they do
+ * not come, neither is shown.
  *
  * A pick of a field sends interfaceLookSet with that one value ("" for "as
  * the account"). While it saves, the field is held, and a pick in it is put
@@ -93,8 +110,8 @@ function kitsOf(r: Loose): Option[] {
 export function lookFlow(
   api: ApiPort,
   names: () => Promise<LookName[] | undefined>,
-  ends: { openHome(): void; signOut(): unknown; lookChanged(field: string): void },
-  options: FlowOptions = {},
+  ends: { openHome(): void; signOut(): unknown; lookChanged(field: string): void; pickFromExamples?(person: PersonLook): void },
+  options: FlowOptions & { examples?: () => Promise<Examples | null>; notice?: string } = {},
 ): Flow {
   const words = options.words ?? {};
   const word = (id: string, or = id) => (Object.hasOwn(words, id) ? words[id]! : or);
@@ -107,6 +124,14 @@ export function lookFlow(
   let held: string[] = [];
   /** Counts resets: a save started before the last one changes nothing. */
   let generation = 0;
+  /** Counts the saves started; each field keeps the count of its latest save. */
+  let starts = 0;
+  let startedAt: Record<string, number> = {};
+  /** The person's look as last answered, and the welcome's examples once they have come. */
+  let person: PersonLook | undefined;
+  let examples: Examples | null = null;
+  /** The notice the step look first comes with, once. */
+  let first = options.notice;
 
   const signOut = () => callEnd(() => ends.signOut());
 
@@ -153,17 +178,43 @@ export function lookFlow(
     return ids.filter((id): id is string => typeof id === "string").map((id) => ({ id, label: id }));
   };
 
+  /**
+   * The combination, and the action that picks from the examples, when the
+   * examples have come and the person's look is known; otherwise neither.
+   */
+  const offered = (): Pick<FlowState, "facts" | "off"> => {
+    let combination = "";
+    if (examples && person && ends.pickFromExamples) {
+      try {
+        combination = examples.combination(person);
+      } catch (e) {
+        reportError(e);
+      }
+    }
+    return combination ? { facts: { combination }, off: [] } : { facts: {}, off: ["examples"] };
+  };
+
   /** Shows the values, the fields held and their options, at the step look. */
   const present = (core: Core, values: Record<string, string>, notice?: FlowState["notice"], r?: Loose) => {
-    core.show({ heldFields: [...held], ...(r ? { options: optionsOf(r, looks) } : {}) });
+    core.show({ heldFields: [...held], ...offered(), ...(r ? { options: optionsOf(r, looks) } : {}) });
     core.go("look", notice, values);
   };
 
   const load = (core: Core) =>
     core.run(async ({ live }) => {
       held = [];
-      core.show({ heldFields: [] });
+      core.show({ heldFields: [], facts: {}, off: ["examples"] });
       core.go("loading");
+      // The examples load beside the reads, and are offered once they have come.
+      const loading = (options.examples?.() ?? Promise.resolve(null)).catch((e: unknown) => {
+        reportError(e);
+        return null;
+      });
+      void loading.then((ex) => {
+        if (!live()) return;
+        examples = ex;
+        if (core.state().step === "look") core.show(offered());
+      });
       const mine = await api.call("myAccounts");
       if (!live()) return;
       if (mine.kind === "signedOut") return void signOut();
@@ -177,7 +228,10 @@ export function lookFlow(
       if (!Array.isArray(l)) return core.go("problem", failure(l));
       looks = l;
       saved = known(row, valuesOf(row));
-      present(core, { ...saved }, undefined, row);
+      person = personLookOf(r);
+      const notice = first ? { id: first } : undefined;
+      first = undefined;
+      present(core, { ...saved }, notice, row);
     });
 
   /**
@@ -194,6 +248,7 @@ export function lookFlow(
   const save = async (core: Core, field: string, value: string) => {
     const mine = generation;
     held = [...held, field];
+    startedAt = { ...startedAt, [field]: ++starts };
     present(core, { ...core.state().values, [field]: value }, core.state().notice);
     const answer = await api.call("interfaceLookSet", { accountId, [field]: value });
     if (mine !== generation) return;
@@ -210,6 +265,7 @@ export function lookFlow(
     // been saved since, and this answer would hold its older value.
     const now = known(row, valuesOf(row))[field] ?? "";
     saved = { ...saved, [field]: now };
+    person = personLookOf(answer) ?? person;
     present(core, { ...shown, [field]: now }, undefined, row);
     callEnd(() => ends.lookChanged(field));
   };
@@ -217,17 +273,25 @@ export function lookFlow(
   /**
    * A save lost to another tab's, twice: the look is read again and what is
    * stored now is shown, with the notice changed. A field still saving keeps
-   * the pick it shows. When the read fails, the fields go back to the values
-   * last read, with the same notice.
+   * the pick it shows, and a field whose save was started after the read was
+   * sent keeps what that save answered: the read's answer may be older. When
+   * the read fails, the fields go back to the values last read, with the
+   * same notice.
    */
   const lostToAnotherTab = async (core: Core, refusal: ApiOutcome & { kind: "refused" }) => {
     const mine = generation;
     const notice = apiNotice(refusal, "changed");
+    const sent = starts;
     const again = await api.call("interfaceLookRead", { accountId });
     if (mine !== generation) return;
     if (again.kind === "signedOut") return void signOut();
     const row = rowOf(again);
-    if (row) saved = known(row, valuesOf(row));
+    if (row) {
+      const stored = known(row, valuesOf(row));
+      saved = { ...saved };
+      for (const [f, v] of Object.entries(stored)) if ((startedAt[f] ?? 0) <= sent) saved[f] = v;
+      if (Object.values(startedAt).every((n) => n <= sent)) person = personLookOf(again) ?? person;
+    }
     const shown = core.state().values;
     const values = { ...saved };
     for (const f of held) values[f] = shown[f] ?? values[f]!;
@@ -242,6 +306,11 @@ export function lookFlow(
       const at = core.state().step;
       if (does === "load" && (at === "loading" || at === "problem")) return load(core);
       if (does === "openHome" && at !== "loading") return void callEnd(() => ends.openHome());
+      if (does === "pickFromExamples" && at === "look") {
+        const p = person;
+        if (p && examples && ends.pickFromExamples && !core.state().off?.includes("examples")) callEnd(() => ends.pickFromExamples!(p));
+        return;
+      }
       const field = Object.hasOwn(FIELDS, does) ? FIELDS[does]! : undefined;
       if (!field || at !== "look") return;
       const value = picked[field];
@@ -259,6 +328,7 @@ export function lookFlow(
     reset() {
       generation++;
       held = [];
+      startedAt = {};
       flow.reset();
     },
   };

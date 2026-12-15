@@ -93,6 +93,29 @@ export function viewIn(way: WayToDraw, screen: string, steps: readonly string[],
 /** The steps of identity/signed-out. */
 const SIGNED_OUT_STEPS: readonly string[] = ["start"];
 
+/**
+ * The page's order, decided in this one place once resume has answered, for
+ * every path but the two the shell's routes take whatever the session (the
+ * add-passkey link and the signed-out screen):
+ *
+ * | The browser    | has a session        | no session, an entry          | no session, no entry |
+ * |----------------|----------------------|-------------------------------|----------------------|
+ * | /              | home (after 1)       | sign-in in the entry's look   | the welcome          |
+ * | any other path | as today             | as today, in the entry's look | as today             |
+ *
+ * (1) The signed-in part reads the person's look and keeps the browser's
+ * entry in step with it before it draws home (signedin.ts, ownlook.ts).
+ * "As today": with a session, the signed-in part shows what the path shows;
+ * with none, sign-in, after which it does. "In the entry's look": every
+ * screen before sign-in is read wearing what a finished welcome picked
+ * (wearFor). The welcome opens only the page's first screen, on /, and only
+ * when the page has the welcome's port; otherwise that cell is sign-in.
+ */
+export function firstShown(o: { first: boolean; session: boolean; entry: Kept["state"]; welcome: boolean }): "signedIn" | "signIn" | "welcome" {
+  if (o.session) return "signedIn";
+  return o.first && o.entry === "none" && o.welcome ? "welcome" : "signIn";
+}
+
 /** A flow that stays at the state: a screen with nothing to do. */
 export function still(state: FlowState): Flow {
   return { state: () => state, act: async () => {}, watch: () => () => {}, reset: () => {} };
@@ -297,10 +320,10 @@ export function startShell(host: HTMLElement, place: ShellPlace, ports: ShellPor
 
   /**
    * Signs in: the session on return, or the sign-in screen; or, at the page's
-   * start on / with no session and no entry, the welcome. Until one of them
-   * is shown, nothing is drawn for a moment, then the step loading: while
-   * resume has not answered, and while the welcome or the sign-in screen
-   * loads.
+   * start on / with no session and no entry, the welcome (firstShown). Until
+   * one of them is shown, nothing is drawn for a moment, then the step
+   * loading: while resume has not answered, and while the welcome or the
+   * sign-in screen loads.
    */
   const signIn = async (mine: number, first: boolean) => {
     const viewing = viewOf("identity/sign-in", SIGN_IN_STEPS);
@@ -316,7 +339,8 @@ export function startShell(host: HTMLElement, place: ShellPlace, ports: ShellPor
     try {
       const session = await resume(ports.identity);
       if (!live(mine)) return;
-      if (session) {
+      const shows = firstShown({ first, session: session !== null, entry: kept.state, welcome: ports.welcome !== undefined });
+      if (session && shows === "signedIn") {
         try {
           enter(session, read);
         } catch (e) {
@@ -324,7 +348,7 @@ export function startShell(host: HTMLElement, place: ShellPlace, ports: ShellPor
         }
         return;
       }
-      if (first && ports.welcome && kept.state === "none") {
+      if (shows === "welcome" && ports.welcome) {
         if (await welcomed(mine, ports.welcome, viewing)) return;
         if (!live(mine)) return;
       }

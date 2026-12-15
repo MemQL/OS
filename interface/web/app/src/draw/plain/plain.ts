@@ -58,8 +58,8 @@ function sameRecord(a: Record<string, string> = {}, b: Record<string, string> = 
  * drawings mounted on the page from 1, so several repeat no id and share no
  * group.
  *
- * Within one step, a change of the notice, the facts, the options or the
- * items draws again only the role it changes, and focus stays on the control
+ * Within one step, a change of the notice, the facts, the options, the
+ * items or the actions not offered draws again only the role it changes, and focus stays on the control
  * that has it; when that control is no longer drawn, focus goes to its item's
  * first action still drawn, else to the list, and for a control of no item to
  * the title. A radio button with the focus is the checked one of its group.
@@ -233,6 +233,7 @@ function mount(
         redraw("notices", next);
       }
       if (!sameRecord(before.facts, next.facts)) redraw("facts", next);
+      if ((before.off ?? []).join("\n") !== (next.off ?? []).join("\n")) redraw("actions", next);
       if (JSON.stringify(before.options ?? {}) !== JSON.stringify(next.options ?? {})) {
         // What was typed and not yet in the state stays in the fields.
         redraw("fields", { ...next, values: { ...values(), ...next.values } });

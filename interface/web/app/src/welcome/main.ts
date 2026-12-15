@@ -22,6 +22,8 @@ import type { WelcomeDoc, WelcomeKit } from "./types";
 import { words } from "./words";
 
 export { parseWelcome } from "./parse";
+// For a signed-in page, which counts a person's combination with these rules.
+export { beginLater, count, result } from "./rules";
 
 /** A kit's colours in one look: the palette for light and the one for dark. */
 export type Colours = { light: Palette; dark: Palette };

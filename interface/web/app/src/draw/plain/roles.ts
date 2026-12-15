@@ -216,11 +216,12 @@ function fields(input: RoleInput): HTMLElement | null {
   return box;
 }
 
-/** Each action as a button. */
-function actions({ step, press }: RoleInput): HTMLElement | null {
-  if (!step.actions?.length) return null;
+/** Each action the state offers as a button. */
+function actions({ step, state, press }: RoleInput): HTMLElement | null {
+  const offered = (step.actions ?? []).filter((a) => !state.off?.includes(a.id));
+  if (!offered.length) return null;
   const box = marked("actions", el("div"));
-  for (const a of step.actions) {
+  for (const a of offered) {
     const b = el("button", "mi-action", a.label);
     b.type = "button";
     b.dataset.action = a.id;

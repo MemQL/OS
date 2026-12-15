@@ -8,7 +8,7 @@ import { PAUSE_MS } from "../src/flow/gate";
 import { lookFlow, lostTheRace, type LookName } from "../src/flow/look";
 import { httpApi } from "../src/http/api";
 import { parseView } from "../src/view";
-import { httpLookNames, namesIn } from "../src/http/looks";
+import { httpLookNames, lookNamesIn, namesIn, welcomeDocument } from "../src/http/looks";
 import { show } from "../src/flow/flow";
 import { plain } from "../src/draw/plain/plain";
 import { own, stage, unstage } from "./fixtures";
@@ -237,6 +237,21 @@ test("the looks' names are fetched once for the page's life, and a failed fetch 
   same(asked, ["/_interface/welcome", "/_interface/welcome"], "the fetches: the failed one, then one for every ask after it");
 });
 
+test("the welcome's document is fetched once for the page's life, for the welcome and the looks' names alike", async () => {
+  const asked: string[] = [];
+  const welcome = { format: 1, looks: LOOK_NAMES };
+  const get: typeof globalThis.fetch = (input) => {
+    asked.push(String(input));
+    return Promise.resolve(new Response(JSON.stringify(welcome), { status: 200, headers: { "Content-Type": "application/json" } }));
+  };
+  const doc = welcomeDocument("", get);
+  const names = lookNamesIn(doc);
+  same(await doc(), welcome, "the document, as the welcome reads it");
+  same(await names(), LOOK_NAMES.map(({ id, name, label }) => ({ id, name, label })), "the names, from the same document");
+  same(await doc(), welcome, "the document asked for again");
+  same(asked, ["/_interface/welcome"], "the fetches");
+});
+
 /** The outcome the API port gives for a body the instance sends, through the port itself. */
 function onTheWire(body: unknown): Promise<ApiOutcome> {
   const fetch: typeof globalThis.fetch = () => Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } }));
@@ -324,6 +339,51 @@ test("two saves answered in reverse order each show only what they saved", async
   void page.flow.act("pickRoom", { ...page.flow.state().values, density: "roomy" });
   await settled();
   same(page.api.calls.slice(before), ['builtin interfaceLookSet(accountId: "self", density: "roomy")'], "a third pick sends the room");
+});
+
+test("after a lost race, the look read again never replaces a field whose save started after the read was sent, in either order", async () => {
+  for (const order of ["the save's answer first", "the read's answer first"]) {
+    const instance = fakeOwnLook({ own: { mode: "light", density: "roomy" } });
+    const set = instance.answers["interfaceLookSet"] as (args: Record<string, string | number>) => ApiOutcome;
+    const read = instance.answers["interfaceLookRead"] as () => ApiOutcome;
+    const race = await onTheWire(LOST_RACE_BODY);
+    let raced = false;
+    const out: { what: string; answer: ApiOutcome; done: ReturnType<typeof later<ApiOutcome>> }[] = [];
+    // An answer the instance gave when asked, handed back when the test says.
+    const held = (what: string, answer: ApiOutcome) => {
+      const done = later<ApiOutcome>();
+      out.push({ what, answer, done });
+      return done.call();
+    };
+    const page = lookWith(instance, {
+      interfaceLookSet: (args) => {
+        if (raced) return held("save", set(args));
+        raced = true;
+        // Another tab saved the room meanwhile.
+        set({ accountId: "self", density: "compact" });
+        return race;
+      },
+      interfaceLookRead: () => (raced ? held("read", read()) : read()),
+    });
+    await settled();
+    void page.flow.act("pickMode", { ...page.flow.state().values, mode: "dark" });
+    await settled();
+    same(out.map((o) => o.what), ["read"], `${order}: the look read again is out`);
+    void page.flow.act("pickRoom", { ...page.flow.state().values, density: "normal" });
+    await settled();
+    same(out.map((o) => o.what), ["read", "save"], `${order}: the room's save started after it`);
+    same(((out[0]!.answer as { rows: Record<string, unknown>[] }).rows[0]!)["density"], "compact", "the read's answer holds the other tab's room");
+    const [first, second] = order === "the save's answer first" ? [out[1]!, out[0]!] : [out[0]!, out[1]!];
+    first.done.answer(first.answer);
+    await settled();
+    second.done.answer(second.answer);
+    await settled();
+    same(page.flow.state().values, { look: "", kit: "", density: "normal", mode: "light" }, `${order}: what is shown`);
+    // The notice is the last answer's: a save that goes through after it clears it, as any does.
+    same(page.flow.state().notice, order === "the save's answer first" ? { id: "changed", reference: "ERR-RACE" } : undefined, `${order}: the notice`);
+    same(page.flow.state().heldFields, [], `${order}: the fields held`);
+    same(instance.own().density, "normal", `${order}: the room stored`);
+  }
 });
 
 test("a stored value the instance no longer has is shown as As the account, and nothing is written", async () => {

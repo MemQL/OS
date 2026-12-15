@@ -337,44 +337,101 @@ export interface FakeOwnLook {
   mode: string;
 }
 
+/** A taste with nothing in it, as the instance answers one. */
+export const EMPTY_TASTE = { v: 1, looks: {}, traits: {}, ways: {} };
+
 /**
- * The person's look as interfaceLookRead and interfaceLookSet keep and answer
- * it, with the kits the account offers. A value not on its list is refused,
- * as the instance refuses it, and nothing is saved.
+ * The person's look as interfaceLookRead, interfaceLookSet,
+ * interfaceLookSaveWelcome and interfaceLookSnooze keep and answer it, with
+ * the kits the account offers. A value not on its list is refused, as the
+ * instance refuses it, and nothing is saved; "" is "as the account". has is
+ * true once a value or a welcome is saved; card is as given until the person
+ * picks or puts it off, then none. The sign-in way is the taste's, else panel.
  */
-export function fakeOwnLook(o: { kits?: { id: string; name: string }[]; own?: Partial<FakeOwnLook> } = {}) {
+export function fakeOwnLook(
+  o: {
+    kits?: { id: string; name: string }[];
+    own?: Partial<FakeOwnLook>;
+    has?: boolean;
+    card?: string;
+    taste?: object;
+    picks?: readonly object[];
+  } = {},
+) {
   const kits = o.kits ?? [{ id: "evergreen", name: "Evergreen" }];
   const own: FakeOwnLook = { look: "", kit: "", density: "", mode: "", ...o.own };
+  const kept = {
+    has: o.has ?? Object.values(own).some((v) => v !== ""),
+    card: o.card ?? "none",
+    taste: structuredClone(o.taste ?? EMPTY_TASTE) as Record<string, unknown>,
+    picks: structuredClone(o.picks ?? []) as Record<string, unknown>[],
+    pickedAt: "",
+    snoozedAt: "",
+  };
   const allowed: Record<keyof FakeOwnLook, string[]> = {
     look: ["", ...LOOK_NAMES.map((l) => l.id)],
     kit: ["", ...kits.map((k) => k.id)],
     density: ["", "compact", "normal", "roomy"],
     mode: ["", "auto", "light", "dark"],
   };
+  const keys = Object.keys(allowed) as (keyof FakeOwnLook)[];
+  const refusal: ApiOutcome = { kind: "refused", code: "InvalidArgument", reference: "ERR-LOOK" };
   const answer = (): ApiOutcome =>
     rows({
-      has: false,
+      has: kept.has,
       ...own,
-      effective: { look: own.look || "quiet", kit: own.kit || kits[0]!.id, density: own.density || "normal", mode: own.mode || "auto", signInWay: "panel" },
-      taste: { v: 1, looks: {}, traits: {}, ways: {} },
-      picks: [],
-      pickedAt: "",
-      snoozedAt: "",
-      card: "none",
+      effective: {
+        look: own.look || "quiet",
+        kit: own.kit || kits[0]!.id,
+        density: own.density || "normal",
+        mode: own.mode || "auto",
+        signInWay: String((kept.taste["ways"] as Record<string, unknown> | undefined)?.["signin"] ?? "panel"),
+      },
+      taste: structuredClone(kept.taste),
+      picks: structuredClone(kept.picks),
+      pickedAt: kept.pickedAt,
+      snoozedAt: kept.snoozedAt,
+      card: kept.card,
       kits: kits.map((k) => ({ ...k })),
     });
   const answers: Record<string, ApiAnswer> = {
     interfaceLookRead: answer,
     interfaceLookSet(args) {
-      const keys = Object.keys(allowed) as (keyof FakeOwnLook)[];
       for (const key of keys) {
-        if (args[key] !== undefined && !allowed[key].includes(String(args[key]))) return { kind: "refused", code: "InvalidArgument", reference: "ERR-LOOK" };
+        if (args[key] !== undefined && !allowed[key].includes(String(args[key]))) return refusal;
       }
       for (const key of keys) if (args[key] !== undefined) own[key] = String(args[key]);
+      if (keys.some((key) => args[key] !== undefined)) kept.has = true;
+      return answer();
+    },
+    interfaceLookSaveWelcome(args) {
+      for (const key of keys) {
+        if (args[key] === undefined || !allowed[key].includes(String(args[key]))) return refusal;
+      }
+      let taste: unknown;
+      let picks: unknown;
+      try {
+        taste = JSON.parse(String(args["taste"]));
+        picks = JSON.parse(String(args["picks"]));
+      } catch {
+        return refusal;
+      }
+      if (typeof taste !== "object" || taste === null || Array.isArray(taste) || !Array.isArray(picks) || picks.length > 22) return refusal;
+      for (const key of keys) own[key] = String(args[key]);
+      kept.taste = { ...EMPTY_TASTE, ...(taste as Record<string, unknown>) };
+      kept.picks = picks as Record<string, unknown>[];
+      kept.has = true;
+      kept.card = "none";
+      kept.pickedAt = "2026-12-15T10:00:00Z";
+      return answer();
+    },
+    interfaceLookSnooze() {
+      kept.card = "none";
+      kept.snoozedAt = "2026-12-15T10:00:00Z";
       return answer();
     },
   };
-  return { answers, own: () => ({ ...own }) };
+  return { answers, own: () => ({ ...own }), kept: () => structuredClone(kept) };
 }
 
 /** The two refusals the instance's look operations send, as captured on the wire: a lost race, and any other. */

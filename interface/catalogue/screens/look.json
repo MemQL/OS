@@ -10,12 +10,14 @@
         { "id": "changed", "tone": "problem", "text": "Your look changed in another tab. Try again." },
         { "id": "unreachable", "tone": "problem", "text": "Can't reach the instance. Check your connection, then try again." },
         { "id": "server", "tone": "problem", "text": "Something went wrong on our side. Try again in a moment." } ],
+      "facts": [ { "id": "combination", "label": "Combination" } ],
       "fields": [
         { "id": "look", "label": "Style", "kind": "choice", "required": true, "does": "pickLook" },
         { "id": "kit", "label": "Colour", "kind": "choice", "required": true, "does": "pickKit" },
         { "id": "density", "label": "Room", "kind": "choice", "required": true, "does": "pickRoom" },
         { "id": "mode", "label": "Light or dark", "kind": "choice", "required": true, "does": "pickMode" } ],
       "actions": [
+        { "id": "examples", "label": "Pick from examples", "weight": "secondary", "does": "pickFromExamples" },
         { "id": "home", "label": "Home", "weight": "quiet", "does": "openHome" } ] },
     { "id": "problem", "title": "That didn't work",
       "notices": [

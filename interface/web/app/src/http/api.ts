@@ -1,7 +1,8 @@
 // The instance's API over HTTP, as the signed-in person: one POST of a call's
 // text with the access token, never the browser's cookies. The text is put
-// together from names and values that need no escaping; anything else is
-// refused before a request is made. The answers' shapes are those the API was
+// together from names and values that need no escaping, but for a welcome's
+// taste and picks, which are JSON texts written as JSON string literals;
+// anything else is refused before a request is made. The answers' shapes are those the API was
 // seen to give (research r6, section B4).
 import { PROTOCOL_CODES, type ApiOutcome, type ApiPort, type ProtocolCode, type Result } from "../ports";
 
@@ -20,6 +21,15 @@ const TEXT = new RegExp(`^[A-Za-z0-9:/_.-]{1,${MOST_TEXT}}$`);
  * empty is a mistake, and is refused as before.
  */
 const MAY_BE_EMPTY: readonly string[] = ["look", "kit", "density", "mode"];
+/** The longest JSON text a call may carry, in bytes: as much as the instance takes for a taste or picks. */
+export const MOST_JSON = 8192;
+/**
+ * The arguments that carry a JSON text, a welcome's taste and picks: written
+ * as a JSON string literal, of printable ASCII only (one byte each), 1 to
+ * MOST_JSON long. Every other argument keeps the plain rule.
+ */
+const JSON_TEXT: readonly string[] = ["taste", "picks"];
+const PRINTABLE = new RegExp(`^[\\x20-\\x7e]{1,${MOST_JSON}}$`);
 /** The largest number a call may carry. */
 const MOST = 1000;
 
@@ -39,6 +49,10 @@ function text(value: unknown): string {
 /** One argument as the call's text writes it. The error names the argument, never its value. */
 function argument(key: string, value: unknown): string {
   if (!NAME.test(key)) throw new Error("an argument's name the API port would have to escape");
+  if (JSON_TEXT.includes(key)) {
+    if (typeof value === "string" && PRINTABLE.test(value)) return `${key}: ${JSON.stringify(value)}`;
+    throw new Error(`the argument ${key} holds a text the API port does not send`);
+  }
   if (typeof value === "string" && (TEXT.test(value) || (value === "" && MAY_BE_EMPTY.includes(key)))) return `${key}: "${value}"`;
   if (typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= MOST) return `${key}: ${value}`;
   throw new Error(`the argument ${key} holds a value the API port would have to escape`);

@@ -2,7 +2,9 @@
 // history, the settings read from /_interface/settings.json, and the ports
 // made from them, the welcome's over the browser among them. A signed-in
 // person goes on to what the address shows: home, the Screens page, Your
-// look, or the way into a sandbox.
+// look, or the way into a sandbox; the browser's entry of the welcome follows
+// their look. The welcome's document is fetched once for the page's life,
+// for the welcome, the looks' names and the examples after sign-in.
 import "./page.css";
 import { startPage, type PageAddress } from "./entry";
 import { browserWelcome } from "./firstvisit";
@@ -12,14 +14,19 @@ import { httpIdentity } from "./http/identity";
 import { browserPasskey } from "./http/passkey";
 import { systemClock } from "./http/clock";
 import { httpViews } from "./http/views";
-import { httpLookNames } from "./http/looks";
+import { lookNamesIn, welcomeDocument } from "./http/looks";
+import { browserEntry } from "./ownlook";
 import { plain } from "./draw/plain/plain";
 
 const host = document.getElementById("app");
 if (!host) throw new Error("the page has no #app");
 
-/** The looks' names, for Your look: fetched once for the page's life, when first asked, and again only after a fetch that gave none. */
-const lookNames = httpLookNames("");
+/** The welcome's document: fetched once for the page's life, when first asked, and again only after a fetch that failed. */
+const welcomeDoc = welcomeDocument("");
+/** The looks' names, for Your look, from that document. */
+const lookNames = lookNamesIn(welcomeDoc);
+/** What the welcome needs of the browser, its document the one fetch above. */
+const welcome = { ...browserWelcome(), document: welcomeDoc };
 
 /** The browser's address, changed without loading. */
 const address: PageAddress = {
@@ -51,7 +58,7 @@ startPage(
     clock: systemClock,
     views: httpViews(""),
     way: plain,
-    welcome: browserWelcome(),
+    welcome,
   }),
   (settings) => ({
     signedIn(session, signedOut, place, seen) {
@@ -65,6 +72,8 @@ startPage(
         // Replaced, so the page with the link is not left in the history.
         leave: (to) => window.location.replace(to),
         lookNames,
+        keep: browserEntry(),
+        welcome,
       }, seen);
     },
   }),

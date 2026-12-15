@@ -10,6 +10,22 @@
         { "id": "screens", "label": "Screens", "weight": "primary", "does": "openScreens" },
         { "id": "look", "label": "Your look", "weight": "secondary", "does": "openLook" },
         { "id": "sign-out", "label": "Sign out", "weight": "quiet", "does": "signOut" } ] },
+    { "id": "first", "title": "You're signed in",
+      "lead": "Start with a look you like. Three picks, about a minute. Your screens follow them.",
+      "facts": [ { "id": "name", "label": "Name" }, { "id": "account", "label": "Account" }, { "id": "role", "label": "Role" } ],
+      "actions": [
+        { "id": "start", "label": "Start", "weight": "primary", "does": "startPicking" },
+        { "id": "not-now", "label": "Not now", "weight": "secondary", "does": "notNow" },
+        { "id": "screens", "label": "Screens", "weight": "secondary", "does": "openScreens" },
+        { "id": "sign-out", "label": "Sign out", "weight": "quiet", "does": "signOut" } ] },
+    { "id": "checkin", "title": "You're signed in",
+      "lead": "A quick check-in. Your apps now use a few kinds of screens you haven’t seen yet. Three picks will fit them to you.",
+      "facts": [ { "id": "name", "label": "Name" }, { "id": "account", "label": "Account" }, { "id": "role", "label": "Role" } ],
+      "actions": [
+        { "id": "start", "label": "Start", "weight": "primary", "does": "startPicking" },
+        { "id": "not-now", "label": "Not now", "weight": "secondary", "does": "notNow" },
+        { "id": "screens", "label": "Screens", "weight": "secondary", "does": "openScreens" },
+        { "id": "sign-out", "label": "Sign out", "weight": "quiet", "does": "signOut" } ] },
     { "id": "problem", "title": "That didn't work",
       "notices": [
         { "id": "unreachable", "tone": "problem", "text": "Can't reach the instance. Check your connection, then try again." },

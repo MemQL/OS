@@ -747,6 +747,96 @@
           ]
         },
         {
+          "id": "first",
+          "title": "You're signed in",
+          "lead": "Start with a look you like. Three picks, about a minute. Your screens follow them.",
+          "facts": [
+            {
+              "id": "name",
+              "label": "Name"
+            },
+            {
+              "id": "account",
+              "label": "Account"
+            },
+            {
+              "id": "role",
+              "label": "Role"
+            }
+          ],
+          "actions": [
+            {
+              "id": "start",
+              "label": "Start",
+              "weight": "primary",
+              "does": "startPicking"
+            },
+            {
+              "id": "not-now",
+              "label": "Not now",
+              "weight": "secondary",
+              "does": "notNow"
+            },
+            {
+              "id": "screens",
+              "label": "Screens",
+              "weight": "secondary",
+              "does": "openScreens"
+            },
+            {
+              "id": "sign-out",
+              "label": "Sign out",
+              "weight": "quiet",
+              "does": "signOut"
+            }
+          ]
+        },
+        {
+          "id": "checkin",
+          "title": "You're signed in",
+          "lead": "A quick check-in. Your apps now use a few kinds of screens you haven’t seen yet. Three picks will fit them to you.",
+          "facts": [
+            {
+              "id": "name",
+              "label": "Name"
+            },
+            {
+              "id": "account",
+              "label": "Account"
+            },
+            {
+              "id": "role",
+              "label": "Role"
+            }
+          ],
+          "actions": [
+            {
+              "id": "start",
+              "label": "Start",
+              "weight": "primary",
+              "does": "startPicking"
+            },
+            {
+              "id": "not-now",
+              "label": "Not now",
+              "weight": "secondary",
+              "does": "notNow"
+            },
+            {
+              "id": "screens",
+              "label": "Screens",
+              "weight": "secondary",
+              "does": "openScreens"
+            },
+            {
+              "id": "sign-out",
+              "label": "Sign out",
+              "weight": "quiet",
+              "does": "signOut"
+            }
+          ]
+        },
+        {
           "id": "problem",
           "title": "That didn't work",
           "notices": [
@@ -928,7 +1018,7 @@
   "os/look": {
     "format": 1,
     "screen": "os/look",
-    "version": "2596ba4643fe252e48b20c91b56fa6d52addb6a22f73e69d8f2a59e72a785581",
+    "version": "97f5bf1a11386f874129ce940b25dff22725ea2876312900ae802c0477936033",
     "contents": {
       "format": 1,
       "screen": "os/look",
@@ -953,6 +1043,12 @@
           "id": "look",
           "title": "Your look",
           "lead": "How your screens are drawn. A change is saved at once.",
+          "facts": [
+            {
+              "id": "combination",
+              "label": "Combination"
+            }
+          ],
           "notices": [
             {
               "id": "refused",
@@ -1007,6 +1103,12 @@
           ],
           "actions": [
             {
+              "id": "examples",
+              "label": "Pick from examples",
+              "weight": "secondary",
+              "does": "pickFromExamples"
+            },
+            {
               "id": "home",
               "label": "Home",
               "weight": "quiet",
@@ -1054,7 +1156,7 @@
     "arrangement": {
       "format": 1,
       "screen": "os/look",
-      "shape": "1cf801e9ef65236c7f17e93696e5031c5b164be6cde9d27cf842fa9815a89cc6",
+      "shape": "7c3ee9e6137659145ed83d2543a0d331d4ee790e722e575c2c06c89d0b5dce77",
       "frame": "center",
       "regions": {
         "main": [
@@ -1062,6 +1164,7 @@
           "notices",
           "title",
           "lead",
+          "facts",
           "fields",
           "actions"
         ]

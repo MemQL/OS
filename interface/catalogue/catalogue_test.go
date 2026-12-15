@@ -1,6 +1,7 @@
 package catalogue
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/MemQL/OS/interface/generate"
@@ -146,8 +147,9 @@ func TestScreensProblemSaysARefusal(t *testing.T) {
 }
 
 // TestYourLookSaysItsWords holds os/look to the brief: its title and lead,
-// the four choices whose options the flow supplies, Home, and a problem step
-// with Try again; and home offers it.
+// the four choices whose options the flow supplies, the fact Combination,
+// Pick from examples and Home, and a problem step with Try again; and home
+// offers it.
 func TestYourLookSaysItsWords(t *testing.T) {
 	e, ok := Screen("os/look")
 	if !ok {
@@ -171,8 +173,12 @@ func TestYourLookSaysItsWords(t *testing.T) {
 					t.Errorf("field %d is %q %q %q with %d options, does %q", i, f.ID, f.Label, f.Kind, len(f.Options), f.Does)
 				}
 			}
-			if len(s.Actions) != 1 || s.Actions[0].Label != "Home" || s.Actions[0].Weight != "quiet" {
+			if len(s.Actions) != 2 || s.Actions[0] != (screen.Action{ID: "examples", Label: "Pick from examples", Weight: "secondary", Does: "pickFromExamples"}) ||
+				s.Actions[1].Label != "Home" || s.Actions[1].Weight != "quiet" {
 				t.Errorf("the step look's actions are %+v", s.Actions)
+			}
+			if len(s.Facts) != 1 || s.Facts[0] != (screen.Fact{ID: "combination", Label: "Combination"}) {
+				t.Errorf("the step look's facts are %+v", s.Facts)
 			}
 		case "problem":
 			if len(s.Actions) == 0 || s.Actions[0].Label != "Try again" || s.Actions[0].Weight != "primary" {
@@ -212,5 +218,41 @@ func TestScreensNamesEveryLookByAWord(t *testing.T) {
 		if got != l.Name {
 			t.Errorf("os/screens word look-%s is %q, want the look's name %q", l.ID, got, l.Name)
 		}
+	}
+}
+
+// TestHomeOffersItsCards holds home's two cards to the brief: each a step of
+// its own beside home, with home's title and facts, the card's words as its
+// lead (drawn under the title, above the facts), Start as the one primary
+// action, Not now, Screens and Sign out.
+func TestHomeOffersItsCards(t *testing.T) {
+	home, ok := Screen("os/home")
+	if !ok {
+		t.Fatal("no screen os/home")
+	}
+	want := map[string]string{
+		"first":   "Start with a look you like. Three picks, about a minute. Your screens follow them.",
+		"checkin": "A quick check-in. Your apps now use a few kinds of screens you haven\u2019t seen yet. Three picks will fit them to you.",
+	}
+	found := 0
+	for _, s := range home.Contents.Steps {
+		text, isCard := want[s.ID]
+		if !isCard {
+			continue
+		}
+		found++
+		if s.Title != "You're signed in" || s.Lead != text || len(s.Facts) != 3 || len(s.Notices) != 0 {
+			t.Errorf("the card %s says %q %q with %d facts and %d notices", s.ID, s.Title, s.Lead, len(s.Facts), len(s.Notices))
+		}
+		var actions []string
+		for _, a := range s.Actions {
+			actions = append(actions, a.Label+"/"+a.Weight+"/"+a.Does)
+		}
+		if strings.Join(actions, " ") != "Start/primary/startPicking Not now/secondary/notNow Screens/secondary/openScreens Sign out/quiet/signOut" {
+			t.Errorf("the card %s's actions are %v", s.ID, actions)
+		}
+	}
+	if found != len(want) {
+		t.Errorf("home has %d of the %d cards", found, len(want))
 	}
 }
