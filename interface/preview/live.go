@@ -1,6 +1,7 @@
 package preview
 
 import (
+	_ "embed"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -15,6 +16,12 @@ import (
 	webapp "github.com/MemQL/OS/interface/web/app"
 	"github.com/MemQL/OS/interface/web/app/build"
 )
+
+// welcomePage is the gallery's page for the welcome: one stylesheet and one
+// script of its own, and no style or script written in it.
+//
+//go:embed welcome.html
+var welcomePage []byte
 
 // LiveOptions are what the live page needs beside the gallery.
 type LiveOptions struct {
@@ -36,7 +43,9 @@ type choice struct {
 // settings naming the stand-in, the view of each screen as last chosen in the
 // gallery or as the query asks, the welcome's document with the gallery's
 // kits, the route the gallery chooses by, and a link to add a passkey with a
-// code from enrol.
+// code from enrol. At /welcome/ it serves the gallery's page for the welcome,
+// under the live page's policy, which loads the welcome as the live page does
+// and begins it where its query says.
 func LiveHandler(o Options, live LiveOptions, enrol func() string) http.Handler {
 	mux, g := newGallery(o)
 	for _, b := range build.Bundles() {
@@ -44,6 +53,9 @@ func LiveHandler(o Options, live LiveOptions, enrol func() string) http.Handler 
 		mux.HandleFunc("GET /"+b.Name+".js", asset("text/javascript", func() []byte { return out.JS }, err))
 		mux.HandleFunc("GET /"+b.Name+".css", asset("text/css", func() []byte { return out.CSS }, err))
 	}
+	welcomeBundle, welcomeErr := build.Bundle("src/preview/welcome.page.ts", false)
+	mux.HandleFunc("GET /welcome-page.js", asset("text/javascript", func() []byte { return welcomeBundle.JS }, welcomeErr))
+	mux.HandleFunc("GET /welcome-page.css", asset("text/css", func() []byte { return welcomeBundle.CSS }, welcomeErr))
 	offered := make([]view.OfferedKit, len(g.kits))
 	for i, k := range g.kits {
 		offered[i] = view.OfferedKit{ID: k.Name, Brand: k.Brand, Kit: k.Kit}
@@ -60,6 +72,11 @@ func LiveHandler(o Options, live LiveOptions, enrol func() string) http.Handler 
 	for _, path := range []string{"/live/{$}", "/identity/enroll", "/signed-out"} {
 		mux.HandleFunc("GET "+path, serve)
 	}
+	mux.HandleFunc("GET /welcome/{$}", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Security-Policy", policy)
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Write(welcomePage)
+	})
 	mux.HandleFunc("GET /_interface/welcome", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, welcome) })
 	mux.HandleFunc("GET /_interface/settings.json", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, map[string]string{"identity": live.StandIn, "api": ""})

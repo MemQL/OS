@@ -1,1 +1,1049 @@
-/* The welcome's own styles, served as /welcome.css. */
+/* The welcome's own frame: what is around its example screens. It wears the
+   look and the colours the code sets on it as custom properties, the same
+   ones a screen gets: the first look's values as --mi-<name>, the palettes
+   of the kit in force as --mi-l-<colour> and --mi-d-<colour>, so the whole
+   frame tints when a colour is chosen. Logical properties only.
+
+   Every rule is scoped to the frame and stops at an example screen's
+   contents: a screen inside is drawn by its own way's rules, as its own
+   version looks, whatever is around it. */
+
+@scope (.mw) to (.mw-screen > *) {
+  /* The colours in use, by mode, and which of the brand's two marks shows. */
+  :scope,
+  :scope[data-mode="light"] {
+    color-scheme: light;
+    --mw-background: var(--mi-l-background);
+    --mw-text: var(--mi-l-text);
+    --mw-quiet: var(--mi-l-textQuiet);
+    --mw-line: var(--mi-l-line);
+    --mw-line-strong: var(--mi-l-lineStrong);
+    --mw-accent: var(--mi-l-accent);
+    --mw-accent-edge: var(--mi-l-accentEdge);
+    --mw-on-accent: var(--mi-l-onAccent);
+    --mw-accent-text: var(--mi-l-accentText);
+    --mw-focus: var(--mi-l-focus);
+    --mw-wash: var(--mi-l-wash);
+    --mw-shade: var(--mi-l-shade);
+    --mw-mark-light: block;
+    --mw-mark-dark: none;
+  }
+
+  :scope[data-mode="dark"] {
+    color-scheme: dark;
+    --mw-background: var(--mi-d-background);
+    --mw-text: var(--mi-d-text);
+    --mw-quiet: var(--mi-d-textQuiet);
+    --mw-line: var(--mi-d-line);
+    --mw-line-strong: var(--mi-d-lineStrong);
+    --mw-accent: var(--mi-d-accent);
+    --mw-accent-edge: var(--mi-d-accentEdge);
+    --mw-on-accent: var(--mi-d-onAccent);
+    --mw-accent-text: var(--mi-d-accentText);
+    --mw-focus: var(--mi-d-focus);
+    --mw-wash: var(--mi-d-wash);
+    --mw-shade: var(--mi-d-shade);
+    --mw-mark-light: none;
+    --mw-mark-dark: block;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :scope[data-mode="auto"] {
+      color-scheme: dark;
+      --mw-background: var(--mi-d-background);
+      --mw-text: var(--mi-d-text);
+      --mw-quiet: var(--mi-d-textQuiet);
+      --mw-line: var(--mi-d-line);
+      --mw-line-strong: var(--mi-d-lineStrong);
+      --mw-accent: var(--mi-d-accent);
+      --mw-accent-edge: var(--mi-d-accentEdge);
+      --mw-on-accent: var(--mi-d-onAccent);
+      --mw-accent-text: var(--mi-d-accentText);
+      --mw-focus: var(--mi-d-focus);
+      --mw-wash: var(--mi-d-wash);
+      --mw-shade: var(--mi-d-shade);
+      --mw-mark-light: none;
+      --mw-mark-dark: block;
+    }
+  }
+
+  /* The frame. It fills the window, grows with what it holds, and folds by
+     its own width, not the window's. Its wash is the kit's, fading into the
+     background: both are colours every text of the palette holds on. */
+  :scope {
+    --mw-pad: 1.5rem;
+    --mw-ease: var(--mi-curve, cubic-bezier(0.2, 0, 0, 1));
+    --mi-fast: var(--mi-look-fast);
+    --mi-base: var(--mi-look-base);
+    --mw-shadow: color-mix(in srgb, var(--mw-shade) 34%, transparent);
+    --mw-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    container: mw / inline-size;
+    position: relative;
+    isolation: isolate;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    min-block-size: 100dvh;
+    background-color: var(--mw-background);
+    background-image: radial-gradient(62.5rem 28.75rem at 50% -6%, var(--mw-wash), transparent 72%);
+    background-repeat: no-repeat;
+    color: var(--mw-text);
+    font-family: var(--mi-font-text, system-ui, sans-serif);
+    font-size: 1rem;
+    font-weight: var(--mi-weight-regular, 400);
+    line-height: 1.5;
+    letter-spacing: normal;
+    text-align: start;
+    overflow-wrap: anywhere;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  h1 {
+    margin: 0;
+    font-family: var(--mi-font-display, inherit);
+    font-weight: 700;
+    letter-spacing: -0.035em;
+    text-wrap: balance;
+    outline: none;
+  }
+
+  p {
+    margin: 0;
+  }
+
+  /* Words for assistive technology only. */
+  .mw-spoken {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* ---------- actions ---------- */
+
+  button {
+    margin: 0;
+    font: inherit;
+    letter-spacing: inherit;
+    color: inherit;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button:focus-visible {
+    outline: 2px solid var(--mw-focus);
+    outline-offset: 2px;
+  }
+
+  button:disabled {
+    opacity: 0.4;
+    cursor: default;
+    box-shadow: none;
+  }
+
+  [data-weight="primary"],
+  [data-weight="secondary"] {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-inline-size: 44px;
+    min-block-size: max(44px, 3rem);
+    padding: 0.5rem 1.375rem;
+    border: 1px solid;
+    border-radius: calc(var(--mi-radius-control, 8px) + 2px);
+    font-size: 1rem;
+    font-weight: 600;
+    line-height: 1.2;
+    transition: transform var(--mi-fast) var(--mw-ease), background-color var(--mi-base), border-color var(--mi-base), box-shadow var(--mi-base);
+  }
+
+  [data-weight="primary"] {
+    background-color: var(--mw-accent);
+    border-color: var(--mw-accent-edge);
+    color: var(--mw-on-accent);
+    box-shadow: 0 0.625rem 1.5rem -0.75rem color-mix(in srgb, var(--mw-accent) 80%, transparent);
+  }
+
+  [data-weight="secondary"] {
+    background-color: var(--mw-background);
+    border-color: var(--mw-line-strong);
+    color: var(--mw-text);
+  }
+
+  [data-weight="primary"]:enabled:hover {
+    background-color: color-mix(in srgb, var(--mw-accent) 90%, var(--mw-text));
+  }
+
+  [data-weight="secondary"]:hover {
+    border-color: var(--mw-text);
+  }
+
+  :is([data-weight="primary"], [data-weight="secondary"]):enabled:active {
+    transform: scale(0.98);
+  }
+
+  /* A quiet action is words: underlined, so it is found by more than colour. */
+  .mw-link {
+    min-inline-size: 44px;
+    min-block-size: 44px;
+    padding: 0.5rem 0.25rem;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: var(--mw-quiet);
+    font-size: 0.9375rem;
+    line-height: 1.3;
+    text-decoration: underline;
+    text-decoration-color: var(--mw-line-strong);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.25em;
+    transition: color var(--mi-fast), text-decoration-color var(--mi-fast);
+  }
+
+  .mw-link:hover {
+    color: var(--mw-text);
+    text-decoration-color: currentColor;
+  }
+
+  /* ---------- the header: the brand, which pick this is, the way out ---------- */
+
+  .mw-head {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.25rem 1rem;
+    min-block-size: 4.25rem;
+    padding: 0.75rem 1.75rem;
+  }
+
+  .mw-brand {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-inline-size: 0;
+    font-family: var(--mi-font-display, inherit);
+    font-size: 1.5rem;
+    font-weight: 800;
+    line-height: 1.1;
+    letter-spacing: -0.02em;
+  }
+
+  .mw-mark {
+    flex: none;
+    inline-size: 1.875rem;
+    block-size: 1.875rem;
+    object-fit: contain;
+  }
+
+  .mw-mark-light { display: var(--mw-mark-light); }
+  .mw-mark-dark { display: var(--mw-mark-dark); }
+
+  .mw-progress {
+    order: 3;
+    flex: 1 1 100%;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 0.25rem 0.625rem;
+    font-size: 0.875rem;
+    font-weight: 600;
+  }
+
+  .mw-progress:empty {
+    display: none;
+  }
+
+  .mw-pips {
+    display: inline-flex;
+    gap: 0.25rem;
+  }
+
+  .mw-pips i {
+    inline-size: 1.75rem;
+    block-size: 0.375rem;
+    border-radius: 0.1875rem;
+    background-color: var(--mw-line);
+    transition: background-color var(--mi-base);
+  }
+
+  .mw-pips i[data-state="current"] { background-color: color-mix(in srgb, var(--mw-accent-edge) 40%, var(--mw-line)); }
+  .mw-pips i[data-state="filled"] { background-color: var(--mw-accent-edge); }
+
+  .mw-optional,
+  .mw-chips li {
+    border: 1px solid var(--mw-line);
+    border-radius: 999px;
+    background-color: var(--mw-wash);
+  }
+
+  .mw-optional {
+    padding: 0.125rem 0.5625rem;
+    font-size: 0.75rem;
+  }
+
+  .mw-aside {
+    margin-inline-start: auto;
+    text-align: end;
+  }
+
+  /* From 900 pixels the pick's number sits in the middle of the header. */
+  @container mw (min-width: 900px) {
+    .mw-head {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    }
+
+    .mw-progress { order: 0; }
+    .mw-aside { grid-column: 3; }
+  }
+
+  /* ---------- a view ---------- */
+
+  .mw-main {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.875rem;
+    min-inline-size: 0;
+    padding: 0.375rem var(--mw-pad) 1.25rem;
+    animation: mw-in calc(var(--mi-base) * 1.5) var(--mw-ease);
+  }
+
+  @keyframes mw-in {
+    from { opacity: 0; }
+  }
+
+  .mw-question {
+    flex: none;
+    max-inline-size: 100%;
+    text-align: center;
+  }
+
+  .mw-question h1 {
+    font-size: clamp(1.25rem, 2.3cqi, 1.75rem);
+    line-height: 1.15;
+    letter-spacing: -0.025em;
+  }
+
+  .mw-what {
+    margin-block-start: 0.1875rem;
+    font-size: 0.875rem;
+    color: var(--mw-quiet);
+  }
+
+  /* ---------- an example screen: the real screen at a real width, scaled down to its box ---------- */
+
+  .mw-shot {
+    position: relative;
+    container-type: inline-size;
+    aspect-ratio: 16 / 10;
+    overflow: hidden;
+    border-radius: var(--mi-radius-panel, 12px);
+    background-color: var(--mw-background);
+    box-shadow: 0 0 0 1px var(--mw-line), 0 1.375rem 1.875rem -1.25rem var(--mw-shadow);
+  }
+
+  .mw-shot > .mw-screen {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-start: 0;
+    inline-size: var(--mw-canvas, 960px);
+    block-size: calc(var(--mw-canvas, 960px) * 0.625);
+    overflow: hidden;
+    transform-origin: 0 0;
+    transform: scale(tan(atan2(100cqi, var(--mw-canvas, 960px))));
+  }
+
+  /* ---------- tiles: the versions of a step, and the result's screens ----------
+     As large as the room allows. The code says how many go side by side and
+     in how many rows at each width (--mw-c*, --mw-r*), and how much height
+     the window leaves (--mw-room); a tile is as wide as its column, or as its
+     row's height allows, and never smaller than a person can judge. */
+
+  .mw-tiles {
+    --gx: 1.125rem;
+    --gy: 0.75rem;
+    --cap: 1.625rem;
+    --most: 760px;
+    --least: 8.75rem;
+    --c: var(--mw-cs, 2);
+    --r: var(--mw-rs, 1);
+    --w: calc((100cqi - 2 * var(--mw-pad) - (var(--c) - 1) * var(--gx)) / var(--c) - 0.5px);
+    --h: calc(((var(--mw-room, 100dvh - 19rem) - (var(--r) - 1) * var(--gy)) / var(--r) - var(--cap)) * 1.6);
+    --tile: max(min(var(--w), var(--least)), min(var(--w), var(--h), var(--most)));
+    flex: 1 1 auto;
+    inline-size: 100%;
+    /* A row holds the tiles the code says, never more, however small they are. */
+    max-inline-size: calc(var(--c) * var(--tile) + (var(--c) - 1) * var(--gx) + 1px);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-content: center;
+    gap: var(--gy) var(--gx);
+  }
+
+  @container mw (min-width: 560px) {
+    .mw-tiles { --c: var(--mw-cm, 2); --r: var(--mw-rm, 1); }
+  }
+
+  @container mw (min-width: 760px) {
+    .mw-tiles { --c: var(--mw-cl, 2); --r: var(--mw-rl, 1); }
+  }
+
+  @container mw (min-width: 1100px) {
+    .mw-tiles { --c: var(--mw-cx, 2); --r: var(--mw-rx, 1); }
+  }
+
+  /* A card's foot holds a target of 44 pixels: the tiles leave room for it. */
+  .mw-options {
+    --cap: calc(44px + 0.5rem + 2px);
+    animation: mw-rise calc(var(--mi-base) * 1.8) var(--mw-ease);
+  }
+
+  @keyframes mw-rise {
+    from { opacity: 0; transform: translateY(0.625rem); }
+  }
+
+  /* An option is a card: the radio button is the whole of it, outlined so it
+     is found by its shape; the picture lies over its top and lets a press
+     through; its words are the card's foot, with "Look closer" at the end.
+     The outline is drawn inside the card, on the card's own fill, so it holds
+     against that fill whatever is behind. */
+  .mw-option {
+    --mw-radius: var(--mi-radius-panel, 12px);
+    container: mw-card / inline-size;
+    position: relative;
+    inline-size: var(--tile);
+    min-inline-size: 0;
+  }
+
+  .mw-choose {
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    inline-size: 100%;
+    min-block-size: 44px;
+    padding: calc(62.5% - 1.25px + 0.25rem) calc(44px + 0.625rem) 0.25rem 0.875rem;
+    border: 0;
+    border-radius: var(--mw-radius);
+    background-color: var(--mw-background);
+    box-shadow: inset 0 0 0 1px var(--mw-line-strong), 0 1.375rem 1.875rem -1.25rem var(--mw-shadow);
+    color: var(--mw-quiet);
+    font-size: 0.875rem;
+    font-weight: 500;
+    line-height: 1.25;
+    text-align: start;
+    transition: box-shadow var(--mi-base), transform var(--mi-base) var(--mw-ease);
+  }
+
+  .mw-choose:focus-visible {
+    outline-offset: 3px;
+  }
+
+  .mw-label,
+  .mw-number {
+    display: flex;
+    align-items: center;
+    min-block-size: 44px;
+  }
+
+  /* A name too long for a small card breaks where a dictionary would. */
+  .mw-label {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    hyphens: auto;
+  }
+
+  .mw-number {
+    flex: none;
+    font-family: var(--mw-mono);
+    font-size: 0.75rem;
+    font-weight: 400;
+  }
+
+  /* On a small card the words keep the room: the number, a hint for the
+     digit keys, steps aside. */
+  @container mw-card (max-width: 13rem) {
+    .mw-number { display: none; }
+    .mw-choose {
+      padding-inline: 0.5rem calc(44px + 0.5rem);
+      font-size: 0.8125rem;
+    }
+  }
+
+  .mw-picture {
+    position: absolute;
+    inset-block-start: 1px;
+    inset-inline: 1px;
+    pointer-events: none;
+    transition: transform var(--mi-base) var(--mw-ease);
+  }
+
+  .mw-picture .mw-shot {
+    border-radius: calc(var(--mw-radius) - 1px) calc(var(--mw-radius) - 1px) 0 0;
+    box-shadow: 0 1px 0 var(--mw-line);
+    transition: opacity var(--mi-base);
+  }
+
+  .mw-option:hover .mw-choose {
+    box-shadow: inset 0 0 0 1px var(--mw-text), 0 1.375rem 1.875rem -1.25rem var(--mw-shadow);
+  }
+
+  .mw-option[data-chosen] .mw-choose {
+    box-shadow: inset 0 0 0 1px var(--mw-accent-edge), 0 0 0 2px var(--mw-accent-edge), 0 1.375rem 1.875rem -1.25rem var(--mw-shadow);
+    color: var(--mw-text);
+    font-weight: 600;
+  }
+
+  .mw-options[data-settled] .mw-option:not([data-chosen], :hover) .mw-shot {
+    opacity: 0.72;
+  }
+
+  /* The mark of the option chosen: a tick, in the corner of its picture. */
+  .mw-chosen-mark {
+    position: absolute;
+    inset-block-start: 0.625rem;
+    inset-inline-end: 0.625rem;
+    z-index: 2;
+    inline-size: 1.75rem;
+    block-size: 1.75rem;
+    padding: 0.375rem;
+    border-radius: 50%;
+    background-color: var(--mw-accent-edge);
+    box-shadow: 0 0 0 3px var(--mw-background);
+    fill: none;
+    stroke: var(--mw-background);
+    stroke-width: 2.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    transform: scale(0);
+    transition: transform var(--mi-base) var(--mw-ease);
+  }
+
+  .mw-option[data-chosen] .mw-chosen-mark {
+    transform: none;
+  }
+
+  /* "Look closer": a round button at the end of the card's foot, 44 pixels
+     whatever the size of the text, outlined on its own fill. */
+  .mw-peek {
+    position: absolute;
+    inset-block-end: 0.25rem;
+    inset-inline-end: 0.375rem;
+    display: grid;
+    place-items: center;
+    inline-size: 44px;
+    block-size: 44px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background-color: var(--mw-background);
+    box-shadow: inset 0 0 0 1px var(--mw-line-strong);
+    color: var(--mw-text);
+    cursor: zoom-in;
+    transition: box-shadow var(--mi-fast);
+  }
+
+  .mw-peek:hover {
+    box-shadow: inset 0 0 0 1px var(--mw-text);
+  }
+
+  .mw-peek svg {
+    inline-size: 18px;
+    block-size: 18px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  /* ---------- the actions under a view ---------- */
+
+  .mw-controls {
+    flex: none;
+    inline-size: 100%;
+    max-inline-size: 60rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+
+  .mw-under,
+  .mw-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 1.125rem;
+  }
+
+  .mw-under {
+    min-block-size: 44px;
+    font-size: 0.875rem;
+    color: var(--mw-quiet);
+  }
+
+  .mw-bar {
+    justify-content: flex-end;
+    margin-inline-start: auto;
+  }
+
+  /* A step's actions: back and what is left on one side, the answer on the other. */
+  .mw-pick .mw-controls {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 1.5rem;
+  }
+
+  .mw-pick [data-weight="primary"] {
+    min-inline-size: 8.5rem;
+  }
+
+  /* ---------- one option looked at closer ---------- */
+
+  .mw-showcase {
+    flex: 1 1 auto;
+    inline-size: 100%;
+    display: grid;
+    place-items: center;
+  }
+
+  .mw-large {
+    --w: calc(100cqi - 2 * var(--mw-pad));
+    inline-size: max(min(var(--w), 10rem), min(var(--w), calc((var(--mw-room, 100dvh - 17rem)) * 1.6), 1080px));
+  }
+
+  .mw-large .mw-shot {
+    border-radius: 1rem;
+    box-shadow: 0 0 0 1px var(--mw-line), 0 2.5rem 3.125rem -2.5rem var(--mw-shadow), 0 2px 10px color-mix(in srgb, var(--mw-shade) 8%, transparent);
+  }
+
+  .mw-shot[data-enter="after"] { animation: mw-from-after calc(var(--mi-base) * 1.7) var(--mw-ease); }
+  .mw-shot[data-enter="before"] { animation: mw-from-before calc(var(--mi-base) * 1.7) var(--mw-ease); }
+
+  @keyframes mw-from-after {
+    from { opacity: 0; transform: translateX(6%); }
+  }
+
+  @keyframes mw-from-before {
+    from { opacity: 0; transform: translateX(-6%); }
+  }
+
+  .mw-closer .mw-controls {
+    max-inline-size: 35rem;
+    align-items: center;
+  }
+
+  .mw-turn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.75rem;
+    max-inline-size: 100%;
+  }
+
+  /* The arrows grow with the text, and are never under 44 pixels. */
+  .mw-step {
+    flex: none;
+    inline-size: max(44px, 2.75rem);
+    block-size: max(44px, 2.75rem);
+    padding: 0 0 0.125rem;
+    border: 1px solid var(--mw-line-strong);
+    border-radius: 50%;
+    background-color: var(--mw-background);
+    color: var(--mw-text);
+    font-size: 1.375rem;
+    line-height: 1;
+  }
+
+  .mw-step:hover {
+    border-color: var(--mw-text);
+  }
+
+  .mw-where {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: center;
+    gap: 0 0.625rem;
+    min-inline-size: 0;
+    text-align: center;
+  }
+
+  .mw-closer-label {
+    font-family: inherit;
+    font-size: 1rem;
+    font-weight: 600;
+    letter-spacing: normal;
+  }
+
+  .mw-place {
+    font-size: 0.875rem;
+    color: var(--mw-quiet);
+  }
+
+  .mw-pair {
+    inline-size: 100%;
+    justify-content: center;
+    margin-inline: 0;
+    gap: 0.75rem;
+  }
+
+  .mw-pair > button {
+    flex: 1 1 12rem;
+    max-inline-size: 17.5rem;
+  }
+
+  /* ---------- the result ---------- */
+
+  .mw-result .mw-question h1 {
+    margin-block-end: 0.375rem;
+    font-size: clamp(1.75rem, 3.4cqi, 2.5rem);
+    line-height: 1.05;
+    letter-spacing: -0.03em;
+  }
+
+  .mw-line {
+    font-size: 1.0625rem;
+    color: var(--mw-quiet);
+  }
+
+  .mw-screens {
+    --cap: 3.25rem;
+    --most: 520px;
+    --gy: 1rem;
+  }
+
+  .mw-screens figure {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    inline-size: var(--tile);
+    min-inline-size: 0;
+    margin: 0;
+  }
+
+  /* Three screens where two fit side by side: one above two. */
+  .mw-screens[data-n="3"] > :first-child {
+    margin-inline: calc((100% - var(--tile)) / 2);
+  }
+
+  @container mw (min-width: 560px) {
+    .mw-screens[data-n="3"] > :first-child { margin-inline: 0; }
+  }
+
+  figcaption {
+    display: flex;
+    flex-direction: column;
+    padding-inline: 0.1875rem;
+    font-size: 0.875rem;
+    line-height: 1.35;
+  }
+
+  .mw-way {
+    font-weight: 600;
+  }
+
+  .mw-source {
+    font-size: 0.8125rem;
+    color: var(--mw-quiet);
+  }
+
+  .mw-result .mw-controls {
+    max-inline-size: 40rem;
+    align-items: center;
+    gap: 0.75rem;
+  }
+
+  .mw-chips {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.5rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .mw-chips li {
+    padding: 0.3125rem 0.8125rem;
+    font-size: 0.8125rem;
+    font-weight: 500;
+  }
+
+  .mw-result .mw-under {
+    justify-content: center;
+    text-align: center;
+  }
+
+  /* ---------- the opening ---------- */
+
+  .mw-opening {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: center;
+    gap: 2rem;
+    inline-size: 100%;
+    max-inline-size: 82.5rem;
+    margin-inline: auto;
+    padding: 0.75rem var(--mw-pad) 2.5rem;
+  }
+
+  .mw-pitch {
+    min-inline-size: 0;
+  }
+
+  .mw-greeting {
+    display: flex;
+    align-items: center;
+    gap: 0.5625rem;
+    margin-block-end: 1rem;
+    font-size: 0.875rem;
+    font-weight: 500;
+    color: var(--mw-quiet);
+  }
+
+  .mw-greeting::before {
+    content: "";
+    flex: none;
+    inline-size: 7px;
+    block-size: 7px;
+    border-radius: 50%;
+    background-color: var(--mw-accent);
+  }
+
+  .mw-opening h1 {
+    margin-block-end: 1rem;
+    font-size: clamp(2rem, 4.3cqi, 3.625rem);
+    line-height: 1.03;
+  }
+
+  .mw-opening h1 em {
+    font-style: normal;
+    color: var(--mw-accent-text);
+  }
+
+  .mw-lead {
+    max-inline-size: 27em;
+    margin-block-end: 1.75rem;
+    font-size: clamp(1.0625rem, 1.45cqi, 1.1875rem);
+    line-height: 1.45;
+    color: var(--mw-quiet);
+  }
+
+  /* How much there is to choose from: counted from what the instance can draw. */
+  .mw-tally {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 2.125rem;
+    margin: 0 0 1.75rem;
+    padding: 0;
+    list-style: none;
+    font-size: 0.8125rem;
+    line-height: 1.2;
+    letter-spacing: 0.02em;
+    color: var(--mw-quiet);
+  }
+
+  .mw-tally li {
+    display: flex;
+    flex-direction: column;
+    gap: 0.125rem;
+  }
+
+  .mw-tally b {
+    font-family: var(--mi-font-display, inherit);
+    font-size: 2.5rem;
+    font-weight: 800;
+    line-height: 1;
+    letter-spacing: -0.03em;
+    font-variant-numeric: tabular-nums;
+    color: var(--mw-text);
+  }
+
+  .mw-go {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.625rem 1.25rem;
+  }
+
+  .mw-start {
+    min-block-size: 3.5rem;
+    padding-inline: 1.875rem;
+    border-radius: calc(var(--mi-radius-control, 8px) + 4px);
+    font-size: 1.0625rem;
+  }
+
+  .mw-note {
+    font-size: 0.875rem;
+    color: var(--mw-quiet);
+  }
+
+  /* The deck: four cards, the front one whole, the others stepping back. */
+  .mw-show {
+    min-inline-size: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1.125rem;
+  }
+
+  .mw-deck,
+  .mw-spec {
+    inline-size: 100%;
+    max-inline-size: min(48.75rem, 62dvh);
+  }
+
+  .mw-deck {
+    position: relative;
+    aspect-ratio: 16 / 9.6;
+  }
+
+  .mw-card {
+    position: absolute;
+    inset-block-end: 0;
+    inset-inline-start: 0;
+    inline-size: 80%;
+    border-radius: 0.875rem;
+    transform-origin: 50% 100%;
+    transition: transform calc(var(--mi-base) * 3.5) var(--mw-ease), opacity calc(var(--mi-base) * 2.25) var(--mw-ease);
+  }
+
+  .mw-card .mw-shot {
+    border-radius: inherit;
+    box-shadow: 0 0 0 1px var(--mw-line), 0 2.75rem 4.375rem -2.75rem var(--mw-shadow), 0 2px 8px color-mix(in srgb, var(--mw-shade) 6%, transparent);
+  }
+
+  /* A card further back is veiled by the page's own colour. */
+  .mw-card::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background-color: var(--mw-background);
+    opacity: 0;
+    transition: opacity calc(var(--mi-base) * 3) var(--mw-ease);
+  }
+
+  .mw-card[data-place="0"] { z-index: 4; }
+  .mw-card[data-place="1"] { z-index: 3; transform: translate(8.5%, -12%) scale(0.955); }
+  .mw-card[data-place="1"]::after { opacity: 0.3; }
+  .mw-card[data-place="2"] { z-index: 2; transform: translate(17%, -23%) scale(0.91); }
+  .mw-card[data-place="2"]::after { opacity: 0.55; }
+  .mw-card[data-place="3"] { z-index: 1; transform: translate(25%, -33%) scale(0.87); opacity: 0; }
+  .mw-card[data-place="gone"] { z-index: 5; transform: translate(-9%, 5%) rotate(-5deg); opacity: 0; transition-duration: calc(var(--mi-base) * 2.15); }
+
+  /* The line under the deck: which combination the front card is. */
+  .mw-spec {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0 1rem;
+    font-family: var(--mw-mono);
+    font-size: 0.75rem;
+    line-height: 1.6;
+    letter-spacing: 0.02em;
+    color: var(--mw-quiet);
+  }
+
+  .mw-combo {
+    align-self: end;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--mw-text);
+  }
+
+  .mw-card-line {
+    align-self: start;
+  }
+
+  .mw-spec button {
+    grid-area: 1 / 2 / span 2;
+    font-size: inherit;
+    color: var(--mw-accent-text);
+  }
+
+  /* The idea of the mark, very large and very faint, behind the opening. */
+  .mw-constellation {
+    display: none;
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    overflow: hidden;
+    pointer-events: none;
+  }
+
+  .mw-constellation svg {
+    position: absolute;
+    inset-block-start: 50%;
+    inset-inline-end: -14dvh;
+    inline-size: 124dvh;
+    block-size: 124dvh;
+    transform: translateY(-50%) rotate(-8deg);
+    opacity: 0.13;
+    fill: none;
+    stroke: var(--mw-accent);
+    stroke-width: 0.2;
+    stroke-linecap: round;
+    mask-image: linear-gradient(100deg, transparent 8%, #000 52%);
+  }
+
+  .mw-constellation path + path {
+    stroke-width: 2.6;
+  }
+
+  /* From 860 pixels: the words beside the deck. */
+  @container mw (min-width: 860px) {
+    .mw-opening {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
+      gap: 3rem;
+      padding: 0 clamp(1.5rem, 6cqi, 5.5rem) 4.5rem;
+    }
+
+    .mw-deck,
+    .mw-spec {
+      max-inline-size: 48.75rem;
+    }
+
+    .mw-spec {
+      padding-inline-end: 20%;
+    }
+
+    .mw-constellation {
+      display: block;
+    }
+  }
+
+  /* ---------- less motion ----------
+     Every time above is the look's fast or base time, or a multiple of it:
+     with both at nothing, nothing moves. The code asks through the page
+     (data-still); the setting itself is honoured here too. */
+
+  :scope[data-still] {
+    --mi-fast: 0ms;
+    --mi-base: 0ms;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    :scope {
+      --mi-fast: 0ms;
+      --mi-base: 0ms;
+    }
+  }
+}

@@ -2,6 +2,7 @@
 // They reach the page only this way: plain.css reads them, and no element is
 // given a style written as text.
 import type { LookValues, Palette, View } from "../../view";
+import type { Mode } from "../way";
 
 /** The look's values as custom properties, by name without "--mi-". */
 function lookProperties(look: LookValues): [string, string][] {
@@ -54,20 +55,36 @@ export function brandArea(p: Palette): "dark" | "light" {
   return luminance(p.onBrand) > luminance(p.brand) ? "dark" : "light";
 }
 
+/** Sets a look and its light and dark palettes on the host, and returns the names it set. */
+function setAll(host: HTMLElement, look: LookValues, colours: View["colours"]): string[] {
+  const all = [...lookProperties(look), ...paletteProperties("l", colours.light), ...paletteProperties("d", colours.dark)];
+  return all.map(([name, value]) => {
+    const property = `--mi-${name}`;
+    host.style.setProperty(property, value);
+    return property;
+  });
+}
+
 /**
  * Sets the view's look and its light and dark palettes on the host, as
  * --mi-<name>, --mi-l-<colour> and --mi-d-<colour>. It returns the names it
  * set, so they can be taken off again.
  */
 export function setTokens(host: HTMLElement, view: View): string[] {
-  const all = [
-    ...lookProperties(view.look),
-    ...paletteProperties("l", view.colours.light),
-    ...paletteProperties("d", view.colours.dark),
-  ];
-  return all.map(([name, value]) => {
-    const property = `--mi-${name}`;
-    host.style.setProperty(property, value);
-    return property;
-  });
+  return setAll(host, view.look, view.colours);
+}
+
+/**
+ * Dresses a host that is not a drawing, such as the frame around the
+ * welcome's examples, in a look and a kit's colours: the same properties
+ * setTokens sets, all eighteen colours of each palette among them, the mode
+ * as data-mode, and as data-area-l and data-area-d whether the brand's large
+ * area is dark or light in each mode. A stylesheet of the host's own reads
+ * them; dressing again in other colours changes them in place.
+ */
+export function dress(host: HTMLElement, look: LookValues, colours: View["colours"], mode: Mode): void {
+  setAll(host, look, colours);
+  host.dataset.mode = mode;
+  host.dataset.areaL = brandArea(colours.light);
+  host.dataset.areaD = brandArea(colours.dark);
 }

@@ -31,6 +31,10 @@ import "./welcome.doc.test";
 import "./plain.select.test";
 import "./look.test";
 import "./palette.test";
+import "./welcome.views.test";
+import "./welcome.house.test";
+import "./welcome.start.test";
+import "./preview.welcome.test";
 
 const results = await runAll();
 await fetch("/result", {

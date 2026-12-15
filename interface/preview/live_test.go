@@ -237,3 +237,44 @@ func TestLiveViewTakesALook(t *testing.T) {
 		t.Error("a way changed another screen")
 	}
 }
+
+// The gallery's page for the welcome is a document of its own, under the
+// policy of the page people use, that loads one script and one stylesheet and
+// carries none itself. Its script loads the welcome as the page people use
+// does, so the welcome it shows is the bundle an instance serves.
+func TestLiveServesAPageForTheWelcome(t *testing.T) {
+	base := serveLive(t, "c").URL
+	res, body := get(t, base+"/welcome/")
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("status %d", res.StatusCode)
+	}
+	if got, want := res.Header.Get("Content-Security-Policy"), build.Policy(standIn); got != want {
+		t.Errorf("policy %q, want %q", got, want)
+	}
+	doc := string(body)
+	for _, part := range []string{`<div id="app">`, `<link rel="stylesheet" href="/welcome-page.css">`, `<script type="module" src="/welcome-page.js">`} {
+		if !strings.Contains(doc, part) {
+			t.Errorf("the page lacks %s", part)
+		}
+	}
+	if strings.Contains(doc, "style=") || strings.Contains(doc, "<style") || strings.Count(doc, "<script") != 1 {
+		t.Error("the page carries a script or a style of its own")
+	}
+	want, err := build.Bundle("src/preview/welcome.page.ts", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, body := range map[string][]byte{"/welcome-page.js": want.JS, "/welcome-page.css": want.CSS} {
+		if res, got := get(t, base+path); res.StatusCode != http.StatusOK || len(got) == 0 || string(got) != string(body) {
+			t.Errorf("%s: status %d, %d bytes, want %d", path, res.StatusCode, len(got), len(body))
+		}
+	}
+}
+
+// The gallery's first page says where the welcome is.
+func TestTheGalleryLinksToTheWelcome(t *testing.T) {
+	_, body := get(t, serveLive(t, "c").URL+"/")
+	if !strings.Contains(string(body), `<a href="/welcome/">`) {
+		t.Error("the gallery does not link to /welcome/")
+	}
+}

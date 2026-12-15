@@ -1,0 +1,30 @@
+/* The gallery's page for the welcome, around the welcome's own frame: only
+   what it shows once the welcome has ended. */
+
+.pw-ended {
+  max-inline-size: 40rem;
+  margin: 3rem auto;
+  padding-inline: 1.5rem;
+  font-family: system-ui, sans-serif;
+  line-height: 1.5;
+}
+
+.pw-ended h1 {
+  font-size: 1.5rem;
+}
+
+.pw-ended pre {
+  overflow-x: auto;
+  padding: 1rem;
+  border: 1px solid;
+  border-radius: 8px;
+  font-size: 0.8125rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.pw-ended a {
+  display: inline-block;
+  min-block-size: 44px;
+  padding-block: 0.625rem;
+}

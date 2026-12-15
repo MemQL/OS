@@ -1,9 +1,11 @@
 // The page's entry: it starts the page on #app with the window's address and
 // history, the settings read from /_interface/settings.json, and the ports
-// made from them. A signed-in person goes on to what the address shows: home,
-// the Screens page, Your look, or the way into a sandbox.
+// made from them, the welcome's over the browser among them. A signed-in
+// person goes on to what the address shows: home, the Screens page, Your
+// look, or the way into a sandbox.
 import "./page.css";
 import { startPage, type PageAddress } from "./entry";
+import { browserWelcome } from "./firstvisit";
 import { startSignedIn } from "./signedin";
 import { httpApi } from "./http/api";
 import { httpIdentity } from "./http/identity";
@@ -49,6 +51,7 @@ startPage(
     clock: systemClock,
     views: httpViews(""),
     way: plain,
+    welcome: browserWelcome(),
   }),
   (settings) => ({
     signedIn(session, signedOut, place, seen) {

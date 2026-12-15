@@ -1,18 +1,22 @@
 // The page's shell: it shows the screen the address names, keeps the session
 // in memory, and hands a signed-in person to the page with the way to the
-// signed-out screen.
-// It writes nothing to the browser's storage or cookies. Every screen it draws
-// names its step and its brand in the page's title.
+// signed-out screen. A first visit to / with no session opens with the
+// welcome, when the page was given the welcome's port.
+// It writes no cookie, and nothing to the browser's storage but the welcome's
+// one entry and its tab mark, through that port. Every screen it draws names
+// its step and its brand in the page's title.
 import type { Ports, Session } from "./ports";
 import type { FlowState } from "./state";
 import { fallbackArrangement, parseView, type View } from "./view";
-import type { Drawing, WayToDraw } from "./draw/way";
-import type { ViewPort } from "./http/views";
+import type { Drawing, Mode, WayToDraw } from "./draw/way";
+import type { ViewPort, Wear } from "./http/views";
 import { callEnd, makeFlow, show, type Flow } from "./flow/flow";
 import { SIGN_IN_STEPS, signInFlow } from "./flow/signin";
 import { ADD_PASSKEY_STEPS, addPasskeyFlow } from "./flow/addpasskey";
 import { resume } from "./flow/session";
 import { wearSkin } from "./draw/plain/skin";
+import { dress } from "./draw/plain/tokens";
+import { doneEntry, loadWelcome, readEntry, skippedEntry, type Kept, type WelcomePort } from "./firstvisit";
 import builtinViews from "./builtin/views.json";
 
 /** Where the page is. replace changes the address without loading. */
@@ -25,6 +29,8 @@ export interface ShellPlace {
 export interface ShellPorts extends Ports {
   views: ViewPort;
   way: WayToDraw;
+  /** What the welcome needs of the browser. Without it there is no welcome, and nothing is kept. */
+  welcome?: WelcomePort;
 }
 
 /**
@@ -102,28 +108,60 @@ export function startShell(host: HTMLElement, place: ShellPlace, ports: ShellPor
   let generation = 0;
   let stopped = false;
   let shown: { flow: Flow; drawing: Drawing } | undefined;
+  /** The welcome, while it has the host. */
+  let welcome: { stop(): void } | undefined;
+
+  /**
+   * What the browser keeps of the welcome, read once at the start. Without
+   * the welcome's port, or when the storage cannot be read, it is as skipped.
+   */
+  let kept: Kept = { state: "skipped" };
+  if (ports.welcome) {
+    try {
+      kept = readEntry(ports.welcome.keep.read());
+    } catch {
+      // A browser that lets nothing be read is never shown the welcome.
+    }
+  }
+  /** The welcome opens the page only: a screen reached later, by signing out or from a link, is never it. */
+  let opening = true;
 
   const live = (mine: number) => !stopped && mine === generation;
 
   const clear = () => {
+    welcome?.stop();
+    welcome = undefined;
     shown?.drawing.destroy();
     shown = undefined;
   };
 
+  /** The mode the screens before sign-in are drawn in: the entry's, or as the system says. */
+  const mode = (): Mode => (kept.state === "done" ? kept.mode : "auto");
+
+  /** What the entry asks a screen before sign-in to wear, the way for sign-in only; undefined with no finished welcome. */
+  const wearFor = (screen: string): Wear | undefined => {
+    if (kept.state !== "done") return undefined;
+    const wear: Wear = { look: kept.look, kit: kept.kit, density: kept.density };
+    if (screen === "identity/sign-in" && kept.way !== undefined) wear.way = kept.way;
+    return wear;
+  };
+
   const mount = (view: View, flow: Flow) => {
     clear();
-    shown = { flow, drawing: show(ports.way, host, view, flow, { mode: "auto", title: pageTitle }) };
+    shown = { flow, drawing: show(ports.way, host, view, flow, { mode: mode(), title: pageTitle }) };
   };
 
   /**
-   * The screen's view as read, or the built-in one when the read fails or
-   * what it gives cannot be drawn; once its look's skin has loaded, failed or
-   * been waited for long enough, when it has one.
+   * The screen's view as read, in what the welcome's entry says when a
+   * welcome was finished, or the built-in one when the read fails or what it
+   * gives cannot be drawn; once its look's skin has loaded, failed or been
+   * waited for long enough, when it has one.
    */
   const viewOf = async (screen: string, steps: readonly string[]): Promise<View> => {
     let json: unknown;
     try {
-      const answer = await ports.views.read(screen);
+      const wear = wearFor(screen);
+      const answer = await (wear ? ports.views.read(screen, wear) : ports.views.read(screen));
       if (answer.ok) json = answer.value;
     } catch {
       json = undefined;
@@ -186,11 +224,83 @@ export function startShell(host: HTMLElement, place: ShellPlace, ports: ShellPor
     },
   };
 
+  /** Shows the sign-in screen, drawn as the view says. */
+  const signInOn = (view: View) => {
+    const flow = signInFlow(ports, {
+      signedIn(s) {
+        try {
+          enter(s, view);
+        } catch (e) {
+          // The flow shows its problem on the screen it was on.
+          mount(view, flow);
+          throw e;
+        }
+      },
+    });
+    mount(view, flow);
+  };
+
   /**
-   * Signs in: the session on return, or the sign-in screen. While resume has
+   * Opens with the welcome, when its three loads come in time, and says
+   * whether it did. The welcome then has the host until it ends. The page
+   * writes the entry then, and marks the tab of a finished one, and shows
+   * sign-in: in what was picked, read anew, or as the instance draws it for
+   * someone who already has an account. Nothing is written when the loads
+   * fail or are late, so the next visit tries again.
+   */
+  const welcomed = async (mine: number, port: WelcomePort, viewing: Promise<View>): Promise<boolean> => {
+    const loaded = await loadWelcome(port, ports.clock);
+    if (!loaded || !live(mine)) return false;
+    const { doc } = loaded;
+    let ended = false;
+    clear();
+    try {
+      welcome = loaded.welcome.start(host, {
+        doc,
+        way: ports.way,
+        wearSkin(id) {
+          const look = doc.looks.find((l) => l.id === id);
+          return look ? wearSkin(look.values) : Promise.resolve();
+        },
+        dress,
+        seed: port.seed(),
+        reducedMotion: () => port.reducedMotion(),
+        after: (ms, run) => ports.clock.after(ms, run),
+        title: pageTitle,
+        done(outcome) {
+          if (ended || !live(mine)) return;
+          ended = true;
+          const entry = outcome.kind === "finished" ? doneEntry(outcome.result, ports.clock.now()) : skippedEntry(ports.clock.now());
+          try {
+            // Put off, which only a later visit offers, leaves the browser as it was.
+            if (outcome.kind !== "notNow") port.keep.write(entry);
+            if (outcome.kind === "finished") port.keep.mark();
+          } catch {
+            // A browser that keeps nothing still goes on to sign-in, as picked.
+          }
+          kept = readEntry(entry);
+          const next = outcome.kind === "finished" ? viewOf("identity/sign-in", SIGN_IN_STEPS) : viewing;
+          // The welcome stays, no longer answering, until sign-in can be drawn.
+          next
+            .then((view) => {
+              if (live(mine)) signInOn(view);
+            })
+            .catch(reportError);
+        },
+      });
+    } catch (e) {
+      reportError(e);
+      return false;
+    }
+    return true;
+  };
+
+  /**
+   * Signs in: the session on return, or the sign-in screen; or, at the page's
+   * start on / with no session and no entry, the welcome. While resume has
    * not answered, nothing is drawn for a moment, then the step loading.
    */
-  const signIn = async (mine: number) => {
+  const signIn = async (mine: number, first: boolean) => {
     const viewing = viewOf("identity/sign-in", SIGN_IN_STEPS);
     let read: View | undefined;
     // Not awaited when a session is found: it must not reject alone.
@@ -216,28 +326,22 @@ export function startShell(host: HTMLElement, place: ShellPlace, ports: ShellPor
       }
       return;
     }
+    if (first && ports.welcome && kept.state === "none") {
+      if (await welcomed(mine, ports.welcome, viewing)) return;
+      if (!live(mine)) return;
+    }
     const view = await viewing;
     if (!live(mine)) return;
-    const flow = signInFlow(ports, {
-      signedIn(s) {
-        try {
-          enter(s, view);
-        } catch (e) {
-          // The flow shows its problem on the screen it was on.
-          mount(view, flow);
-          throw e;
-        }
-      },
-    });
-    mount(view, flow);
+    signInOn(view);
   };
 
   /** Shows what the path shows. It runs at once up to its first wait. */
   const open = async (path: string) => {
     const mine = ++generation;
-    const route = Object.hasOwn(ROUTES, path) ? ROUTES[path]! : signIn;
+    const first = opening && path === "/";
+    opening = false;
     try {
-      await route(mine);
+      await (Object.hasOwn(ROUTES, path) ? ROUTES[path]!(mine) : signIn(mine, first));
     } catch (e) {
       reportError(e);
     }
