@@ -1333,3 +1333,74 @@ func TestEmailLinksSaysWhyAHostIsRefused(t *testing.T) {
 		t.Errorf("a call the instance refused printed %v (%v), want its error", out, err)
 	}
 }
+
+// newsletterCalls answers the newsletter command as an instance would: the
+// site's stored binding when there is one, and the builtin's receipt, enabled
+// as asked. It records each call.
+func newsletterCalls(stored map[string]any, seen *[]recorded) Call {
+	return func(_ context.Context, op string, args map[string]any) ([]map[string]any, error) {
+		*seen = append(*seen, recorded{op, maps.Clone(args)})
+		switch op {
+		case "query newsletterForSite":
+			if stored == nil {
+				return nil, nil
+			}
+			return []map[string]any{stored}, nil
+		case "builtin campaignConfigureNewsletter":
+			return []map[string]any{{"saved": true, "newsletterId": "n-1", "revision": "2026-12-15T09:30:00.000002Z", "enabled": args["enabled"]}}, nil
+		}
+		return nil, errors.New("unexpected " + op)
+	}
+}
+
+// TestNewsletterSendsTheBindingAndPrintsItsRevision: newsletter reads the
+// site's binding, then saves it at the revision it read, with the sentence as
+// it was given; it prints the site, the binding, the revision and whether it
+// takes sign-ups. An id that is not one is refused before any call.
+func TestNewsletterSendsTheBindingAndPrintsItsRevision(t *testing.T) {
+	const sentence = "Yes, email me news and offers. I can unsubscribe anytime."
+	var seen []recorded
+	out, err := Newsletter(t.Context(), newsletterCalls(nil, &seen), "s1", "aud-1", sentence, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []recorded{
+		{"query newsletterForSite", map[string]any{"siteId": "v1:deployables:site:s1"}},
+		{"builtin campaignConfigureNewsletter", map[string]any{
+			"siteId": "v1:deployables:site:s1", "audienceId": "v1:campaigns:audience:aud-1", "consentText": sentence, "enabled": true,
+		}},
+	}
+	if !reflect.DeepEqual(seen, want) {
+		t.Errorf("calls %v, want %v", seen, want)
+	}
+	if want := map[string]any{"siteId": "s1", "newsletterId": "n-1", "revision": "2026-12-15T09:30:00.000002Z", "enabled": true}; !reflect.DeepEqual(out, want) {
+		t.Errorf("printed %v, want %v", out, want)
+	}
+
+	// A stored binding: its createdAt is the revision the save is made at.
+	seen = nil
+	stored := map[string]any{"id": "v1:campaigns:newsletterBinding:n-1", "siteId": "v1:deployables:site:s1", "createdAt": "2026-12-15T09:00:00.000001Z"}
+	out, err = Newsletter(t.Context(), newsletterCalls(stored, &seen), "v1:deployables:site:s1", "v1:campaigns:audience:aud-1", "  "+sentence+"\n", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(seen) != 2 || !reflect.DeepEqual(seen[1].args, map[string]any{
+		"siteId": "v1:deployables:site:s1", "audienceId": "v1:campaigns:audience:aud-1", "consentText": "  " + sentence + "\n",
+		"enabled": false, "expectedRevision": "2026-12-15T09:00:00.000001Z",
+	}) {
+		t.Errorf("calls %v, want the save at the stored revision", seen)
+	}
+	if out["enabled"] != false || out["siteId"] != "s1" {
+		t.Errorf("printed %v", out)
+	}
+
+	for _, tc := range []struct{ site, audience, refusal string }{
+		{"a/b", "aud-1", "expected a site ID"},
+		{"s1", "x:y", "expected an audience ID"},
+	} {
+		seen = nil
+		if _, err := Newsletter(t.Context(), newsletterCalls(nil, &seen), tc.site, tc.audience, sentence, true); err == nil || err.Error() != tc.refusal || len(seen) != 0 {
+			t.Errorf("--site %s --audience %s: %v after %d calls, want %q before any", tc.site, tc.audience, err, len(seen), tc.refusal)
+		}
+	}
+}

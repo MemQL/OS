@@ -521,3 +521,60 @@ func TestEmailLinksTakesTheAccountTheSiteAndTheHost(t *testing.T) {
 		t.Errorf("the usage does not say %q", says)
 	}
 }
+
+// TestNewsletterReadsTheConsentFile: newsletter takes a site, an audience, a
+// consent file and the state on or off. It reads the file before it calls
+// anything, and sends its text as it is.
+func TestNewsletterReadsTheConsentFile(t *testing.T) {
+	command := func(file, state string) []string {
+		return []string{"newsletter", "--site", "s1", "--audience", "aud-1", "--consent-file", file, "--state", state}
+	}
+	c, err := parseCommand(command("consent.txt", "on"))
+	if err != nil || c.values["site"] != "s1" || c.values["audience"] != "aud-1" || c.values["consent-file"] != "consent.txt" || c.values["state"] != "on" {
+		t.Fatalf("newsletter: %v %v", c, err)
+	}
+	for _, args := range [][]string{
+		command("consent.txt", "maybe"),
+		{"newsletter", "--site", "s1", "--audience", "aud-1", "--state", "on"},
+	} {
+		if _, err := parseCommand(args); err == nil {
+			t.Errorf("%v: accepted", args)
+		}
+	}
+
+	c, err = parseCommand(command(filepath.Join(t.TempDir(), "none.txt"), "on"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	called := 0
+	_, err = c.perform(t.Context(), func(context.Context, string, map[string]any) ([]map[string]any, error) {
+		called++
+		return nil, errors.New("unexpected call")
+	}, "")
+	if err == nil || err.Error() != "cannot read the consent file" || called != 0 {
+		t.Errorf("a missing consent file: %v, after %d calls", err, called)
+	}
+
+	const sentence = "  Yes, email me news and offers. I can unsubscribe anytime.\n"
+	file := filepath.Join(t.TempDir(), "consent.txt")
+	if err := os.WriteFile(file, []byte(sentence), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, state := range []string{"on", "off"} {
+		c, err := parseCommand(command(file, state))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var sent []map[string]any
+		_, err = c.perform(t.Context(), func(_ context.Context, op string, args map[string]any) ([]map[string]any, error) {
+			sent = append(sent, args)
+			if op == "query newsletterForSite" {
+				return nil, nil
+			}
+			return []map[string]any{{"saved": true, "newsletterId": "n-1", "revision": "2026-12-15T09:00:00.000001Z", "enabled": args["enabled"]}}, nil
+		}, "")
+		if err != nil || len(sent) != 2 || sent[1]["consentText"] != sentence || sent[1]["enabled"] != (state == "on") {
+			t.Errorf("--state %s: sent %v: %v", state, sent, err)
+		}
+	}
+}

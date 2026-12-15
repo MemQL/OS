@@ -117,3 +117,15 @@ builtin campaignSetLinkHost {
   siteId     string!
   hostname   string!
 }
+
+@sdk
+@executor("integration.campaigns.configureNewsletter")
+@requiresCapability("execute", "app:campaigns/manage")
+@description("Bind a site's newsletter form to an active audience of the site's organization, with the consent sentence the form shows word for word (10 to 1000 characters), and turn its sign-ups on or off. A changed binding needs expectedRevision, the createdAt newsletterForSite answers; the same binding again writes nothing and keeps its revision. Answers {saved, newsletterId, revision, enabled}: revision is what the form sends as consentRevision, and any change gives a new one. This leaves the site's forms switch alone: whether the site answers its forms at all is updateSiteShopperForms. Needs the right to send, the deployables read and the campaigns manage part in the site's organization.")
+builtin campaignConfigureNewsletter {
+  siteId            string!
+  audienceId        string!
+  consentText       string!
+  enabled           bool!
+  expectedRevision  string
+}

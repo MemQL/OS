@@ -498,3 +498,34 @@ func EmailLinks(ctx context.Context, c Call, account, site, hostname string) (ma
 	}
 	return map[string]any{"accountId": col(row, "accountId"), "siteId": col(row, "siteId"), "hostname": col(row, "hostname"), "saved": row["saved"] == true}, nil
 }
+
+// Newsletter binds a site's sign-up form to an audience of the site's
+// organization, with the consent sentence the form shows as it is given, and
+// turns its sign-ups on or off. It saves at the revision it reads first, so
+// the same binding again changes nothing; it leaves the site's switch to
+// ShopperForms. It answers the site, the binding, the revision the form sends
+// as consentRevision, and whether it takes sign-ups.
+func Newsletter(ctx context.Context, c Call, siteID, audienceID, consentText string, on bool) (map[string]any, error) {
+	sid := normalizeID(siteType, siteID)
+	if sid == "" {
+		return nil, errors.New("expected a site ID")
+	}
+	aid := normalizeID("v1:campaigns:audience:", audienceID)
+	if aid == "" {
+		return nil, errors.New("expected an audience ID")
+	}
+	rows, err := c(ctx, "query newsletterForSite", map[string]any{"siteId": sid})
+	if err != nil {
+		return nil, err
+	}
+	args := map[string]any{"siteId": sid, "audienceId": aid, "consentText": consentText, "enabled": on}
+	if len(rows) > 0 && rows[0] != nil {
+		args["expectedRevision"] = col(rows[0], "createdAt")
+	}
+	receipt, err := single(ctx, c, "builtin campaignConfigureNewsletter", args)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"siteId": strings.TrimPrefix(sid, siteType), "newsletterId": col(receipt, "newsletterId"),
+		"revision": col(receipt, "revision"), "enabled": receipt["enabled"] == true}, nil
+}

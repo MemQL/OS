@@ -166,6 +166,7 @@ func (w *Worker) Capabilities() []memql.IntegrationCapability {
 		{Name: "sendingReadiness", Description: "Say whether an organization can send email now", Handler: w.handleSendingReadiness},
 		{Name: "linkKey", Description: "Make the instance's link key, or rotate it", Handler: w.handleLinkKey},
 		{Name: "setLinkHost", Description: "Set the host an organization's email links open on", Handler: w.handleSetLinkHost},
+		{Name: "configureNewsletter", Description: "Bind a site's newsletter form to an audience of its organization", Handler: w.handleConfigureNewsletter},
 	}
 }
 

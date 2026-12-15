@@ -1,0 +1,442 @@
+package campaigns
+
+// newsletter_test.go -- saving a site's newsletter binding
+// (campaignConfigureNewsletter) on C2's fake engine and a recording gate pool.
+// The binding names the audience a site's sign-ups join and the consent
+// sentence its form shows. It never touches the site's switch, which is
+// os-deploy shopper-forms'.
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/MemQL/Engine/component/auth"
+	memorynodes "github.com/MemQL/Engine/component/database/memory-nodes"
+	"github.com/MemQL/Engine/component/memql"
+)
+
+// The sentences of a binding's save, word for word.
+const (
+	selectDeployable     = "select a deployable while connected to the cluster"
+	ownedDeployable      = "choose an organization-owned deployable"
+	newsletterPermission = "newsletter setup requires permission to update this deployable"
+	chooseSignups        = "choose whether to accept newsletter signups"
+	shortConsent         = "write a short consent sentence for the signup form (10–1000 characters)"
+	newsletterMoved      = "a newsletter cannot change organizations"
+	activeAudience       = "choose an active audience in this organization"
+	newsletterChanged    = "this newsletter changed; reload before saving"
+	newsletterLocked     = "Someone else is changing this newsletter. Try again in a moment."
+
+	newsletterConsent = "Yes, email me news and offers. I can unsubscribe anytime."
+)
+
+// newsletterWorld is a worker over C2's fakeEngine that knows the site s1 and
+// the audience aud-1 (newsletterSiteRow, audienceRow), with a recording gate
+// pool, a fixed clock, and a caller who may do anything unless the test says
+// otherwise. It stands between the worker and the engine to note, at each
+// mutation, the locks held then.
+type newsletterWorld struct {
+	t           *testing.T
+	w           *Worker
+	engine      *fakeEngine
+	gate        *holdLog
+	asked       []capabilityAsk
+	capable     func(account, verb, resource string) bool // nil allows everything
+	heldAtWrite [][]string
+}
+
+func newNewsletterWorld(t *testing.T) *newsletterWorld {
+	t.Helper()
+	nw := &newsletterWorld{t: t, gate: &holdLog{}, engine: &fakeEngine{answers: map[string]fakeAnswer{
+		"query siteById":     {rows: []map[string]any{newsletterSiteRow(nil)}},
+		"query audienceById": {rows: []map[string]any{audienceRow("aud-1", "self", nil)}},
+	}}}
+	nw.w = &Worker{
+		store: NewStore(nw),
+		capable: func(_ context.Context, account, verb, resource string) bool {
+			nw.asked = append(nw.asked, capabilityAsk{account, verb, resource})
+			return nw.capable == nil || nw.capable(account, verb, resource)
+		},
+		hold: nw.gate.hold,
+		now:  func() time.Time { return templateNow },
+	}
+	return nw
+}
+
+// Execute notes the locks held at a mutation, then hands the statement on.
+func (nw *newsletterWorld) Execute(ctx context.Context, statement string) (*memql.ExecuteResult, error) {
+	if strings.HasPrefix(statement, "mutation ") {
+		nw.heldAtWrite = append(nw.heldAtWrite, newsletterHeld(nw.gate))
+	}
+	return nw.engine.Execute(ctx, statement)
+}
+
+// newsletterHeld is the keys a holdLog holds now, sorted.
+func newsletterHeld(g *holdLog) []string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return slices.Sorted(maps.Keys(g.held))
+}
+
+// answer makes the engine answer a statement that starts with prefix with
+// rows, or with none.
+func (nw *newsletterWorld) answer(prefix string, rows ...map[string]any) {
+	nw.engine.mu.Lock()
+	defer nw.engine.mu.Unlock()
+	nw.engine.answers[prefix] = fakeAnswer{rows: rows}
+}
+
+// setBinding makes newsletterForSite answer the binding row.
+func (nw *newsletterWorld) setBinding(row map[string]any) { nw.answer("query newsletterForSite", row) }
+
+// configure runs campaignConfigureNewsletter as the owner.
+func (nw *newsletterWorld) configure(args map[string]any) ([]memorynodes.MemoryNode, error) {
+	nw.t.Helper()
+	return nw.w.handleConfigureNewsletter(ownerCall(), args, 0)
+}
+
+// writes are the mutations the worker made, in order.
+func (nw *newsletterWorld) writes() []engineCall { return callsWithPrefix(nw.engine, "mutation ") }
+
+// newsletterSiteRow is the site s1 as siteById answers it: a live storefront
+// in self, owned by owner-1, bound to the store store-1, its switch off. more
+// replaces fields.
+func newsletterSiteRow(more map[string]any) map[string]any {
+	row := map[string]any{
+		"id": "v1:deployables:site:s1", "ownerUserId": "v1:identity:user:owner-1", "accountId": "v1:accounts:account:self",
+		"hostname": "s1.example.test", "kind": "shopify_storefront", "status": "live",
+		"binding": map[string]any{"storeId": "store-1"}, "shopperForms": false,
+	}
+	maps.Copy(row, more)
+	return row
+}
+
+// newsletterBindingRow is the binding of s1 as newsletterForSite answers it,
+// saved at templateStored by owner-1: the audience aud-1, the store store-1
+// and the sentence, turned on, every id canonical. more replaces fields.
+func newsletterBindingRow(more map[string]any) map[string]any {
+	row := map[string]any{
+		"id": "v1:campaigns:newsletterBinding:" + newsletterID("s1"), "ownerUserId": "v1:identity:user:owner-1",
+		"accountId": "v1:accounts:account:self", "siteId": "v1:deployables:site:s1", "storeId": "v1:deployables:store:store-1",
+		"audienceId": "v1:campaigns:audience:aud-1", "consentText": newsletterConsent, "enabled": true,
+		"createdAt": templateStored.Format(time.RFC3339Nano),
+	}
+	maps.Copy(row, more)
+	return row
+}
+
+// newsletterArgs is a call that turns s1's sign-ups on into aud-1; mutate
+// changes it.
+func newsletterArgs(mutate func(map[string]any)) map[string]any {
+	args := map[string]any{"siteId": "s1", "audienceId": "aud-1", "consentText": newsletterConsent, "enabled": true}
+	if mutate != nil {
+		mutate(args)
+	}
+	return args
+}
+
+// newsletterSaved is the receipt of a save, as its fields.
+func newsletterSaved(t *testing.T, nodes []memorynodes.MemoryNode) map[string]any {
+	t.Helper()
+	if len(nodes) != 1 || nodes[0].ID != "campaignNewsletterSaved" {
+		t.Fatalf("expected one campaignNewsletterSaved node, got %+v", nodes)
+	}
+	var out map[string]any
+	if err := json.Unmarshal(nodes[0].Payload, &out); err != nil {
+		t.Fatalf("decoding the receipt: %v", err)
+	}
+	return out
+}
+
+// newsletterForbiddenAs fails the test unless err is the permission refusal of
+// sentence: its words, and memql.ErrCapabilityNotHeld to errors.Is, so the
+// caller is told PermissionDenied.
+func newsletterForbiddenAs(t *testing.T, err error, sentence string) {
+	t.Helper()
+	if err == nil || err.Error() != sentence {
+		t.Fatalf("error = %v, want %q", err, sentence)
+	}
+	if !errors.Is(err, memql.ErrCapabilityNotHeld) || errors.Is(err, memql.ErrInvalidArgument) {
+		t.Errorf("%q is not told as a missing permission: permission %v, invalid argument %v", sentence,
+			errors.Is(err, memql.ErrCapabilityNotHeld), errors.Is(err, memql.ErrInvalidArgument))
+	}
+}
+
+func TestConfigureNewsletterSavesTheBinding(t *testing.T) {
+	nw := newNewsletterWorld(t)
+	nodes, err := nw.configure(newsletterArgs(func(a map[string]any) { a["consentText"] = "  " + newsletterConsent + "\n" }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	writes := nw.writes()
+	if len(writes) != 1 {
+		t.Fatalf("writes = %v, want the binding's one", writes)
+	}
+	now := templateNow.Format(time.RFC3339Nano)
+	_, name, args := parseRenderedCall(writes[0].statement)
+	want := map[string]any{
+		"newsletterId": newsletterID("s1"), "accountId": "v1:accounts:account:self", "siteId": "s1", "storeId": "store-1",
+		"audienceId": "aud-1", "consentText": newsletterConsent, "enabled": true, "versionTime": now,
+	}
+	if name != "configureNewsletter" || !reflect.DeepEqual(args, want) {
+		t.Errorf("wrote %s(%v), want configureNewsletter(%v)", name, args, want)
+	}
+	if p, _ := writes[0].ctx.Value(permitKey{}).(permit); p != (permit{mutation: "configureNewsletter", id: newsletterID("s1"), account: "self"}) ||
+		!auth.OriginFromContext(writes[0].ctx).IsInternal() {
+		t.Errorf("the write carried the permit %+v", p)
+	}
+	if !reflect.DeepEqual(nw.heldAtWrite, [][]string{{"campaign-newsletter:site:s1"}}) {
+		t.Errorf("locks held at the write: %v, want the site's", nw.heldAtWrite)
+	}
+	if keys, held := nw.gate.snapshot(); held != 0 || !slices.Equal(keys, []string{"campaign-newsletter:site:s1"}) {
+		t.Errorf("locks taken %v, %d still held", keys, held)
+	}
+	if got, want := newsletterSaved(t, nodes), map[string]any{"saved": true, "newsletterId": newsletterID("s1"), "revision": now, "enabled": true}; !reflect.DeepEqual(got, want) {
+		t.Errorf("receipt %v, want %v", got, want)
+	}
+
+	// Turning a binding off with its audience unchanged asks nothing of the
+	// audience, so one archived since never keeps the form on.
+	off := newNewsletterWorld(t)
+	off.setBinding(newsletterBindingRow(nil))
+	off.answer("query audienceById", audienceRow("aud-1", "self", map[string]any{"status": "archived"}))
+	nodes, err = off.configure(newsletterArgs(func(a map[string]any) {
+		a["enabled"], a["expectedRevision"] = false, templateStored.Format(time.RFC3339Nano)
+	}))
+	if err != nil {
+		t.Fatalf("turning the binding off: %v", err)
+	}
+	if writes := off.writes(); len(writes) != 1 {
+		t.Fatalf("turning off wrote %v, want one write", writes)
+	} else if _, _, args := parseRenderedCall(writes[0].statement); args["enabled"] != false {
+		t.Errorf("turning off wrote %v", args)
+	}
+	if got := newsletterSaved(t, nodes); got["enabled"] != false || got["revision"] != now {
+		t.Errorf("receipt %v, want it off at %s", got, now)
+	}
+	if asked := callsWithPrefix(off.engine, "query audienceById"); len(asked) != 0 {
+		t.Errorf("turning off read the audience %d times", len(asked))
+	}
+}
+
+func TestConfigureNewsletterKeepsItsRevisionWhenNothingChanged(t *testing.T) {
+	stored := templateStored.Format(time.RFC3339Nano)
+	// The stored binding says what the call says, its ids canonical where the
+	// call's are bare. With no revision, or with the stored one, the call
+	// writes nothing and answers the stored revision.
+	for _, revision := range []any{nil, stored} {
+		nw := newNewsletterWorld(t)
+		nw.setBinding(newsletterBindingRow(nil))
+		nodes, err := nw.configure(newsletterArgs(func(a map[string]any) {
+			if revision != nil {
+				a["expectedRevision"] = revision
+			}
+		}))
+		if err != nil {
+			t.Fatalf("revision %v: %v", revision, err)
+		}
+		if writes := nw.writes(); len(writes) != 0 {
+			t.Errorf("revision %v: an unchanged binding wrote %v", revision, writes)
+		}
+		if got, want := newsletterSaved(t, nodes), map[string]any{"saved": true, "newsletterId": newsletterID("s1"), "revision": stored, "enabled": true}; !reflect.DeepEqual(got, want) {
+			t.Errorf("revision %v: receipt %v, want %v", revision, got, want)
+		}
+	}
+
+	// A changed sentence at the stored revision writes a later one.
+	nw := newNewsletterWorld(t)
+	nw.setBinding(newsletterBindingRow(nil))
+	const changed = "Yes, send me the monthly letter."
+	nodes, err := nw.configure(newsletterArgs(func(a map[string]any) { a["consentText"], a["expectedRevision"] = changed, stored }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	later := memql.VersionTimeAfter(templateStored, templateNow)
+	if !later.After(templateStored) {
+		t.Fatalf("the revision %v is not after %v", later, templateStored)
+	}
+	writes := nw.writes()
+	if len(writes) != 1 {
+		t.Fatalf("writes = %v, want one", writes)
+	}
+	if _, _, args := parseRenderedCall(writes[0].statement); args["consentText"] != changed || args["versionTime"] != later.Format(time.RFC3339Nano) {
+		t.Errorf("wrote %v, want the sentence at %s", args, later.Format(time.RFC3339Nano))
+	}
+	if got := newsletterSaved(t, nodes); got["revision"] != later.Format(time.RFC3339Nano) {
+		t.Errorf("receipt %v, want the revision %s", got, later.Format(time.RFC3339Nano))
+	}
+
+	// A change made from a revision that is not the stored one is refused, and
+	// so is one with no revision while a binding exists, or with one while none
+	// does. Each changes the sentence: an unchanged call answers the stored
+	// receipt before any revision is asked.
+	for _, tc := range []struct {
+		name     string
+		stored   map[string]any
+		revision any
+	}{
+		{"a stale revision", newsletterBindingRow(nil), templateStored.Add(-time.Second).Format(time.RFC3339Nano)},
+		{"no revision while a binding exists", newsletterBindingRow(nil), nil},
+		{"a revision while none exists", nil, stored},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			nw := newNewsletterWorld(t)
+			if tc.stored != nil {
+				nw.setBinding(tc.stored)
+			}
+			_, err := nw.configure(newsletterArgs(func(a map[string]any) {
+				a["consentText"] = changed
+				if tc.revision != nil {
+					a["expectedRevision"] = tc.revision
+				}
+			}))
+			refusedAs(t, err, newsletterChanged)
+			if writes := nw.writes(); len(writes) != 0 {
+				t.Errorf("wrote %v", writes)
+			}
+		})
+	}
+}
+
+func TestConfigureNewsletterRefusals(t *testing.T) {
+	const siteLock = "campaign-newsletter:site:s1"
+	deny := func(verb, resource string) func(*newsletterWorld) {
+		return func(nw *newsletterWorld) {
+			nw.capable = func(account, v, r string) bool { return account != "self" || v != verb || r != resource }
+		}
+	}
+	for _, tc := range []struct {
+		name      string
+		call      func(map[string]any)
+		world     func(*newsletterWorld)
+		anonymous bool
+		forbidden bool   // the refusal is a missing permission
+		sentence  string // the refusal's words
+		locked    bool   // whether the site's lock was taken
+	}{
+		{name: "a site id outside the pattern", call: func(a map[string]any) { a["siteId"] = "s/1" }, sentence: selectDeployable},
+		{name: "no site id", call: func(a map[string]any) { delete(a, "siteId") }, sentence: selectDeployable},
+		{name: "no caller", anonymous: true, sentence: selectDeployable},
+		{name: "a missing site", world: func(nw *newsletterWorld) { nw.answer("query siteById") }, sentence: ownedDeployable},
+		{name: "a site with no account", world: func(nw *newsletterWorld) {
+			nw.answer("query siteById", newsletterSiteRow(map[string]any{"accountId": ""}))
+		}, sentence: ownedDeployable},
+		{name: "a site with no owner", world: func(nw *newsletterWorld) {
+			nw.answer("query siteById", newsletterSiteRow(map[string]any{"ownerUserId": ""}))
+		}, sentence: ownedDeployable},
+		{name: "no send authority", world: deny(auth.VerbUpdate, auth.ResourceData), forbidden: true, sentence: errNoSendAuthority.Error()},
+		{name: "no read of the deployables", world: deny(auth.VerbRead, "app:deployables"), forbidden: true, sentence: newsletterPermission},
+		{name: "no manage part", world: deny(auth.VerbExecute, managePart), forbidden: true, sentence: errNoManagePart.Error()},
+		{name: "the site's lock held by someone else", world: func(nw *newsletterWorld) {
+			nw.gate.err = fmt.Errorf("%w: lock wait ended", memql.ErrWriteGateBusy)
+		}, sentence: newsletterLocked},
+
+		// Under the lock the site and the right to send are asked again.
+		{name: "a site that loses its owner while the lock is taken", world: func(nw *newsletterWorld) {
+			nw.gate.taking = func() { nw.answer("query siteById", newsletterSiteRow(map[string]any{"ownerUserId": ""})) }
+		}, sentence: ownedDeployable, locked: true},
+		{name: "the right to send lost while the lock is taken", world: func(nw *newsletterWorld) {
+			nw.gate.taking = func() { deny(auth.VerbUpdate, auth.ResourceData)(nw) }
+		}, forbidden: true, sentence: errNoSendAuthority.Error(), locked: true},
+		{name: "enabled absent", call: func(a map[string]any) { delete(a, "enabled") }, sentence: chooseSignups, locked: true},
+		{name: `enabled "yes"`, call: func(a map[string]any) { a["enabled"] = "yes" }, sentence: chooseSignups, locked: true},
+		{name: "a sentence of 9 bytes", call: func(a map[string]any) { a["consentText"] = "Yes, sure" }, sentence: shortConsent, locked: true},
+		{name: "a sentence of 1001 bytes", call: func(a map[string]any) { a["consentText"] = strings.Repeat("a", 1001) }, sentence: shortConsent, locked: true},
+		{name: "a sentence with an inner newline", call: func(a map[string]any) { a["consentText"] = "Yes, email me news.\nI can unsubscribe." }, sentence: shortConsent, locked: true},
+		{name: "a stored binding in client-b", world: func(nw *newsletterWorld) {
+			nw.setBinding(newsletterBindingRow(map[string]any{"accountId": "v1:accounts:account:client-b"}))
+		}, sentence: newsletterMoved, locked: true},
+		{name: "an audience in client-b", world: func(nw *newsletterWorld) {
+			nw.answer("query audienceById", audienceRow("aud-1", "client-b", nil))
+		}, sentence: activeAudience, locked: true},
+		{name: "a missing audience", world: func(nw *newsletterWorld) { nw.answer("query audienceById") }, sentence: activeAudience, locked: true},
+		{name: "an archived audience", world: func(nw *newsletterWorld) {
+			nw.answer("query audienceById", audienceRow("aud-1", "self", map[string]any{"status": "archived"}))
+		}, sentence: activeAudience, locked: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			nw := newNewsletterWorld(t)
+			if tc.world != nil {
+				tc.world(nw)
+			}
+			ctx := ownerCall()
+			if tc.anonymous {
+				ctx = context.Background()
+			}
+			_, err := nw.w.handleConfigureNewsletter(ctx, newsletterArgs(tc.call), 0)
+			if tc.forbidden {
+				newsletterForbiddenAs(t, err, tc.sentence)
+			} else {
+				refusedAs(t, err, tc.sentence)
+			}
+			if writes := nw.writes(); len(writes) != 0 {
+				t.Errorf("wrote %v", writes)
+			}
+			var want []string
+			if tc.locked {
+				want = []string{siteLock}
+			}
+			keys, held := nw.gate.snapshot()
+			if !slices.Equal(keys, want) {
+				t.Errorf("locks taken %v, want %v", keys, want)
+			}
+			if held != 0 {
+				t.Errorf("%d locks still held", held)
+			}
+		})
+	}
+}
+
+func TestNewsletterLeavesTheSiteSwitchAlone(t *testing.T) {
+	nw := newNewsletterWorld(t)
+	on, err := nw.configure(newsletterArgs(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved := newsletterSaved(t, on)
+	// The binding as the engine now answers it, then turned off at its
+	// revision.
+	writes := nw.writes()
+	if len(writes) != 1 {
+		t.Fatalf("writes = %v, want the binding's one", writes)
+	}
+	_, _, written := parseRenderedCall(writes[0].statement)
+	nw.setBinding(newsletterBindingRow(map[string]any{"siteId": written["siteId"], "storeId": written["storeId"], "audienceId": written["audienceId"], "createdAt": written["versionTime"]}))
+	off, err := nw.configure(newsletterArgs(func(a map[string]any) { a["enabled"], a["expectedRevision"] = false, saved["revision"] }))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, c := range callsWithPrefix(nw.engine, "") {
+		if !strings.HasPrefix(c.statement, "query ") && !strings.HasPrefix(c.statement, "mutation configureNewsletter(") {
+			t.Errorf("ran %s", c.statement)
+		}
+		if strings.Contains(c.statement, "updateSiteShopperForms") {
+			t.Errorf("touched the switch: %s", c.statement)
+		}
+	}
+	if writes := nw.writes(); len(writes) != 2 {
+		t.Errorf("writes = %v, want the binding on, then off", writes)
+	}
+	for _, ask := range nw.asked {
+		if ask.resource == "app:deployables/publish" {
+			t.Errorf("asked %+v", ask)
+		}
+	}
+	for _, receipt := range [][]memorynodes.MemoryNode{on, off} {
+		if keys := slices.Sorted(maps.Keys(newsletterSaved(t, receipt))); !slices.Equal(keys, []string{"enabled", "newsletterId", "revision", "saved"}) {
+			t.Errorf("the receipt says %v", keys)
+		}
+	}
+	if got := newsletterSaved(t, off); got["enabled"] != false {
+		t.Errorf("turned off, the receipt says %v", got)
+	}
+}

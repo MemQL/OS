@@ -132,6 +132,8 @@ func TestCampaignsBuiltinContracts(t *testing.T) {
 			"rotate bool"},
 		{"campaignSetLinkHost", "setLinkHost", manage,
 			"accountId string! siteId string! hostname string!"},
+		{"campaignConfigureNewsletter", "configureNewsletter", manage,
+			"siteId string! audienceId string! consentText string! enabled bool! expectedRevision string"},
 	} {
 		annotations, body := appDecl(t, "campaigns", "builtins", "builtin "+tc.name)
 		want := []string{"@sdk", `@executor("integration.campaigns.` + tc.capability + `")`, tc.requires}

@@ -667,3 +667,31 @@ func (s *Store) EmailLinksFor(ctx context.Context, accountID string) (EmailLinks
 	r := rows[0]
 	return EmailLinks{ID: bare(str(r, "id")), AccountID: bare(str(r, "accountId")), SiteID: bare(str(r, "siteId")), Hostname: str(r, "hostname")}, true, nil
 }
+
+// booleanOr reads a row's yes-or-no field: a bool as it is, the text true or
+// false as it says, and an absent field, or anything else, as fallback. A
+// field written before it existed is absent from the row, which is not the
+// same answer as false.
+func booleanOr(m map[string]any, key string, fallback bool) bool {
+	switch v := m[key].(type) {
+	case bool:
+		return v
+	case string:
+		switch strings.ToLower(strings.TrimSpace(v)) {
+		case "true":
+			return true
+		case "false":
+			return false
+		}
+	}
+	return fallback
+}
+
+// objectField reads a row's nested object, nil for anything that is not one.
+// Nothing is decoded: text that looks like an object is not one.
+func objectField(m map[string]any, key string) map[string]any {
+	if v, ok := m[key].(map[string]any); ok {
+		return v
+	}
+	return nil
+}

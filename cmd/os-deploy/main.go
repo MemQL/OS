@@ -55,6 +55,7 @@ const usage = `os-deploy COMMAND [OPTIONS]
   email-status --account ID
   email-link-key [--rotate]
   email-links --account ID --site ID --hostname HOST
+  newsletter --site ID --audience ID --consent-file FILE --state on|off
 
 Set MEMQL_ENDPOINT to the API gRPC endpoint and MEMQL_ACCESS_TOKEN to a signed-in
 operator's token. Use TLS outside loopback. MEMQL_CA_FILE can name a private CA.
@@ -105,6 +106,12 @@ links already sent keep working, and drops the key before it. Only a signed-in
 instance owner may run it.
 Email-links sets the host an organization's email links open on: the site's
 production hostname or one of its live custom domains, never a test-- host.
+Newsletter binds a site's sign-up form to an audience of the site's
+organization, by the id email-apply printed, and turns its sign-ups on or off;
+it needs the instance owner. FILE holds the consent sentence the form shows,
+word for word. It prints the revision the form sends as consentRevision: the
+same binding again prints the same one, and any change prints a new one. It
+leaves the site's switch to shopper-forms.
 `
 
 type specification struct{ required, optional string }
@@ -122,6 +129,7 @@ var commands = map[string]specification{
 	"email-apply": {"account dir", ""}, "email-journey": {"id state", ""}, "email-retry": {"journey", "enrollment"}, "email-status": {"account", ""},
 	"email-link-key": {"", ""},
 	"email-links":    {"account site hostname", ""},
+	"newsletter":     {"site audience consent-file state", ""},
 }
 
 // switches names, for each command that takes one, its switch: an option
@@ -202,6 +210,9 @@ func parseCommand(args []string) (command, error) {
 		return command{}, invalid
 	}
 	if c.name == "email-journey" && c.values["state"] != "on" && c.values["state"] != "paused" && c.values["state"] != "archived" {
+		return command{}, invalid
+	}
+	if c.name == "newsletter" && c.values["state"] != "on" && c.values["state"] != "off" {
 		return command{}, invalid
 	}
 	return c, nil
@@ -331,6 +342,12 @@ func (c command) perform(ctx context.Context, call deploycmd.Call, secret string
 		return deploycmd.EmailLinkKey(ctx, call, v["rotate"] != "")
 	case "email-links":
 		return deploycmd.EmailLinks(ctx, call, v["account"], v["site"], v["hostname"])
+	case "newsletter":
+		consent, err := os.ReadFile(v["consent-file"])
+		if err != nil {
+			return nil, errors.New("cannot read the consent file")
+		}
+		return deploycmd.Newsletter(ctx, call, v["site"], v["audience"], string(consent), v["state"] == "on")
 	default:
 		return deploycmd.Status(ctx, call, v["package"], v["run"], v["deployable"])
 	}
