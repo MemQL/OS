@@ -98,7 +98,7 @@ func TestValidateRejectsBadHeadersUpFront(t *testing.T) {
 
 func TestSendAsRefusesWhatCannotGoOnAHeader(t *testing.T) {
 	for name, as := range map[string]SendAs{
-		"a display name with a line break": {FromName: "Acme\r\nBcc: victim@example.test"},
+		"a display name with a line break": {FromName: "Example\r\nBcc: victim@example.test"},
 		"an address with a line break":     {Address: "a@b.test\nBcc: c@d.test"},
 	} {
 		err := as.Validate()

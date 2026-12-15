@@ -161,45 +161,64 @@ func acsMaySubmitAgain(status string) bool {
 }
 
 // deliveryOutcome reads what a delivery's receipt says (DeliveryOutcomes). It
-// submits nothing, takes no lock and needs no connection: the receipt is written
-// under the delivery's lock, and a read that misses a newer version only waits for
-// the next.
+// submits nothing and takes no lock: the receipt is written under the delivery's
+// lock, and a read that misses a newer version only waits for the next.
 //
 // A delivery with no receipt is unknown, not "not accepted": a receipt is looked up
 // by the account the caller names, and one asked for under another account would
-// be missing for a message that went. A sender with no receipt storage keeps no
-// record at all (OutcomeUnrecorded).
-func deliveryOutcome(ctx context.Context, ops acsOperationStore, msg Message, as SendAs) (Outcome, error) {
+// be missing for a message that went. A receipt that names another account than
+// the caller's reads as missing, as a send checks. A sender with no receipt
+// storage keeps no record at all (OutcomeUnrecorded).
+//
+// A receipt that may be submitted again reads not accepted, unless another
+// resource than the connection's may hold it (heldElsewhere): it reads unknown, as
+// the sender holds it. Only for a receipt that may be held is endpoint called, for
+// the endpoint of the connection now, "" when there is none; a call that fails is
+// the answer's error. Every other receipt answers with no connection.
+func deliveryOutcome(ctx context.Context, ops acsOperationStore, msg Message, as SendAs, endpoint func(context.Context) (string, error)) (Outcome, error) {
 	if ops == nil {
 		return OutcomeUnrecorded, nil
 	}
 	if msg.IntentID == "" {
 		return OutcomeUnknown, nil
 	}
-	op, _, found, err := ops.read(ctx, operationKey(sendAccount(as), msg.IntentID))
+	account := sendAccount(as)
+	op, _, found, err := ops.read(ctx, operationKey(account, msg.IntentID))
 	switch {
 	case err != nil:
 		return OutcomeUnknown, err
-	case !found:
+	case !found || op.AccountID != account:
 		return OutcomeUnknown, nil
 	case acsAccepted(op.Status):
 		return OutcomeAccepted, nil
-	case acsMaySubmitAgain(op.Status):
+	case !acsMaySubmitAgain(op.Status):
+		return OutcomeUnknown, nil
+	case !heldElsewhere(op, ""):
+		// Held at no resource, whichever is connected.
 		return OutcomeNotAccepted, nil
 	}
-	return OutcomeUnknown, nil
+	connected, err := endpoint(ctx)
+	switch {
+	case err != nil:
+		return OutcomeUnknown, err
+	case heldElsewhere(op, connected):
+		return OutcomeUnknown, nil
+	}
+	return OutcomeNotAccepted, nil
 }
 
 // acceptedAt is when a delivery's receipt says the message was submitted, for a
 // message the receipt records as accepted (AcceptanceTimes): when the submission
-// Azure holds was made. Zero when it was not accepted, or the receipt does not
-// say. Like deliveryOutcome it submits nothing and takes no lock.
+// Azure holds was made. Zero when it was not accepted, the receipt does not say,
+// or it names another account than the caller's. Like deliveryOutcome it submits
+// nothing and takes no lock.
 func acceptedAt(ctx context.Context, ops acsOperationStore, msg Message, as SendAs) (time.Time, error) {
 	if ops == nil || msg.IntentID == "" {
 		return time.Time{}, nil
 	}
-	op, _, found, err := ops.read(ctx, operationKey(sendAccount(as), msg.IntentID))
-	if err != nil || !found || !acsAccepted(op.Status) {
+	account := sendAccount(as)
+	op, _, found, err := ops.read(ctx, operationKey(account, msg.IntentID))
+	if err != nil || !found || op.AccountID != account || !acsAccepted(op.Status) {
 		return time.Time{}, err
 	}
 	return op.heldSince(), nil

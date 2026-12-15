@@ -356,7 +356,7 @@ func TestARevisedMessageGoesUnderAFreshOperationId(t *testing.T) {
 		t.Run("not after a refusal of no recorded class ("+status+")", func(t *testing.T) {
 			s := acsFixture(t)
 			ops := s.operations.(*memoryACSOperations)
-			msg := Message{IntentID: "campaign-single:revised-legacy-" + status, To: "reader@example.test", Subject: "Welcome", TextBody: "Welcome aboard", Revised: true}
+			msg := Message{IntentID: "campaign-single:revised-unclassified-" + status, To: "reader@example.test", Subject: "Welcome", TextBody: "Welcome aboard", Revised: true}
 			op := "12345678-1234-1234-1234-123456789012"
 			ops.rows = map[string]acsOperation{operationKey("client", msg.IntentID): {ID: op, AccountID: "client", Endpoint: s.cfg.Endpoint, Digest: "the earlier message", Intent: msg.IntentID, Status: status}}
 			var posted []string
@@ -488,6 +488,21 @@ func TestAnAcceptedSendSaysWhenAzureTookIt(t *testing.T) {
 	}
 }
 
+// TestAReceiptOfAnotherAccountReadsAsMissing: a receipt is read under the key of
+// the account its caller names, and answers only if it names that account too,
+// as a send checks: one that names another reads as no receipt at all.
+func TestAReceiptOfAnotherAccountReadsAsMissing(t *testing.T) {
+	s := acsFixture(t)
+	msg := Message{IntentID: "campaign-single:another"}
+	s.operations.(*memoryACSOperations).rows = map[string]acsOperation{operationKey("client", msg.IntentID): {ID: "12345678-1234-1234-1234-123456789012", AccountID: "another", Endpoint: s.cfg.Endpoint, Status: "accepted", SubmittedAt: s.now()}}
+	if outcome, err := s.DeliveryOutcome(context.Background(), msg, SendAs{AccountID: "client", Address: "news@client.test"}); err != nil || outcome != OutcomeUnknown {
+		t.Errorf("a receipt that names another account reads %v (%v), want unknown, as no receipt does", outcome, err)
+	}
+	if at, err := s.AcceptedAt(context.Background(), msg, SendAs{AccountID: "client", Address: "news@client.test"}); err != nil || !at.IsZero() {
+		t.Errorf("a receipt that names another account says it was taken at %s (%v), want the zero time", at, err)
+	}
+}
+
 // TestAnOperationIdIsRenewedOnlyWhileEveryPOSTUnderItTookNothing: the receipt's
 // latest refusal is not enough. A revised message gets a fresh Operation-Id only
 // while EVERY POST made under the receipt's current id provably took nothing --
@@ -515,8 +530,8 @@ func TestAnOperationIdIsRenewedOnlyWhileEveryPOSTUnderItTookNothing(t *testing.T
 		{"504 then 429", "", []int{504, 429}, false},
 		{"504 then 400", "", []int{504, 400}, false},
 		{"notfound then 429", "notfound", []int{429}, false},
-		{"legacy rejected then 429", "rejected", []int{429}, false},
-		{"legacy rejected then 400", "rejected", []int{400}, false},
+		{"unclassified rejected then 429", "rejected", []int{429}, false},
+		{"unclassified rejected then 400", "rejected", []int{400}, false},
 		{"400", "", []int{400}, true},
 		{"400 then 429", "", []int{400, 429}, true},
 		{"429", "", []int{429}, true},
@@ -722,9 +737,11 @@ func acsSenderAt(t *testing.T, s *ACSSender, endpoint string) *ACSSender {
 // only by the resource it was posted to, through its 409. After the connection
 // moves to another resource, a delivery the old one may hold -- a server error, a
 // timeout, a 503 that named a wait, Azure having no record of it, a client
-// refusal after a server error -- is held in doubt: a permanent refusal that does
-// not say it was not accepted, at once (not after the wait Azure named), with no
-// request of any kind and its receipt exactly as it was.
+// refusal after a server error -- is held in doubt (heldElsewhere): a send, and a
+// reservation before it, get a permanent refusal that does not say it was not
+// accepted, at once (not after the wait Azure named), with no request of any kind
+// and its receipt exactly as it was. Its outcome reads unknown through the moved
+// sender and not accepted through the old one.
 func TestASendInDoubtIsNotSentToAnotherResource(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -744,6 +761,12 @@ func TestASendInDoubtIsNotSentToAnotherResource(t *testing.T) {
 			key := operationKey("client", msg.IntentID)
 			before, _ := json.Marshal(ops.rows[key])
 			writes, requests := ops.writes, len(*log)
+			if _, _, err := moved.Reserve(context.Background(), msg, SendAs{AccountID: "client", Address: "news@client.test"}); !IsPermanent(err) || IsNotAccepted(err) {
+				t.Fatalf("a delivery the old resource may hold, reserved through another: %v, want it held, permanently, and not as unaccepted", err)
+			}
+			if lockHeldBy(ops) {
+				t.Fatal("the refused reservation kept the delivery's lock")
+			}
 			err := moved.Send(context.Background(), msg, SendAs{AccountID: "client", Address: "news@client.test"})
 			if !IsPermanent(err) || IsNotAccepted(err) {
 				t.Fatalf("a delivery the old resource may hold, sent through another: %v, want it held, permanently, and not as unaccepted", err)
@@ -754,15 +777,22 @@ func TestASendInDoubtIsNotSentToAnotherResource(t *testing.T) {
 			if after, _ := json.Marshal(ops.rows[key]); string(after) != string(before) || ops.writes != writes {
 				t.Fatalf("the receipt became %s after %d writes, want it as it was: %s", after, ops.writes-writes, before)
 			}
+			if outcome, err := moved.DeliveryOutcome(context.Background(), msg, SendAs{AccountID: "client", Address: "news@client.test"}); err != nil || outcome != OutcomeUnknown {
+				t.Fatalf("a delivery held in doubt reads %v (%v) through the moved sender, want unknown", outcome, err)
+			}
+			if outcome, err := s.DeliveryOutcome(context.Background(), msg, SendAs{AccountID: "client", Address: "news@client.test"}); err != nil || outcome != OutcomeNotAccepted {
+				t.Fatalf("a delivery held in doubt reads %v (%v) through the old resource's sender, want not accepted", outcome, err)
+			}
 		})
 	}
 }
 
 // TestASendThatTookNothingGoesToAnotherResource: after the connection moves to
-// another resource, a delivery the old one provably holds nothing of goes to the
-// new one: every POST under its id was refused outright or throttled, or Azure
-// recorded the operation failed or canceled. Those last go under a fresh
-// Operation-Id, as anywhere: the old one names the failed operation.
+// another resource, a delivery the old one provably holds nothing of reads not
+// accepted and goes to the new one: every POST under its id was refused outright
+// or throttled, or Azure recorded the operation failed or canceled. Those last go
+// under a fresh Operation-Id, as anywhere: the old one names the failed
+// operation.
 func TestASendThatTookNothingGoesToAnotherResource(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -783,6 +813,9 @@ func TestASendThatTookNothingGoesToAnotherResource(t *testing.T) {
 			moved := acsSenderAt(t, s, "https://moved.communication.azure.com")
 			later := s.now().Add(time.Hour) // past any wait Azure named
 			moved.now = func() time.Time { return later }
+			if outcome, err := moved.DeliveryOutcome(context.Background(), msg, SendAs{AccountID: "client", Address: "news@client.test"}); err != nil || outcome != OutcomeNotAccepted {
+				t.Fatalf("a delivery that took nothing reads %v (%v) through another resource's sender, want not accepted", outcome, err)
+			}
 			requests := len(*log)
 			if err := moved.Send(context.Background(), msg, SendAs{AccountID: "client", Address: "news@client.test"}); err != nil {
 				t.Fatalf("a delivery that took nothing, sent through another resource: %v", err)

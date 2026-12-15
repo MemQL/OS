@@ -5,8 +5,11 @@ package email
 // owner connects. The connection is checked with one signed GET, of an
 // operation nobody issued, which sends no mail: only a 404 passes. Then the
 // endpoint and the key are sealed under the master key and written over the
-// rows that hold them now, under one hold, so two connections made at once
-// never mix their writes.
+// rows that hold them now, under one hold, which keeps two connections' writes
+// from interleaving. A send that reads between the two writes, or after a
+// failed write of the key, pairs the new endpoint with the old key: that send
+// fails with a 401 and is never sent twice, and running the command again
+// repairs the pair.
 
 import (
 	"context"

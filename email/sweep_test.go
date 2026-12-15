@@ -188,51 +188,66 @@ func TestTheSweepAsksOnlyTheReceiptsEndpoint(t *testing.T) {
 }
 
 // TestAReceiptPast24HoursIsNeverAskedAboutAgain: Azure is asked about a send
-// for 24 hours after its POST. A receipt still in doubt then is unconfirmed,
-// with no request; no later pass asks about it, and the message is never sent
-// again.
+// for 24 hours after its POST. A receipt still pending then -- in doubt, or
+// accepted and not yet processed -- is unconfirmed, with no request; no later
+// pass asks about it, and the message is never sent again.
 func TestAReceiptPast24HoursIsNeverAskedAboutAgain(t *testing.T) {
-	var requests []string
-	ops := &memoryACSOperations{}
-	clock := fixtureNow()
-	s := serviceFixture(t, ops, acsRoundTrip(func(r *http.Request) (*http.Response, error) {
-		requests = append(requests, r.Method)
-		return nil, errors.New("the answer was lost")
-	}), func() time.Time { return clock })
-	msg := Message{IntentID: "campaign-single:a-day-in-doubt", To: "reader@example.test", Subject: "Hello", TextBody: "Hello"}
-	key := operationKey("client", msg.IntentID)
-	if err := s.Send(context.Background(), msg, asClient); !IsPermanent(err) || IsNotAccepted(err) || ops.rows[key].Status != "unknown" {
-		t.Fatalf("setup: a send whose answer was lost answered %v and left %+v, want it in doubt", err, ops.rows[key])
-	}
-	clock = clock.Add(24 * time.Hour)
-	requests = nil
+	for _, tc := range []struct {
+		name   string
+		answer func() (*http.Response, error) // Azure's answer to the POST
+		status string                         // the receipt it leaves
+	}{
+		{"in doubt", func() (*http.Response, error) { return nil, errors.New("the answer was lost") }, "unknown"},
+		{"accepted", func() (*http.Response, error) { return accepted(), nil }, "accepted"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var requests []string
+			ops := &memoryACSOperations{}
+			clock := fixtureNow()
+			s := serviceFixture(t, ops, acsRoundTrip(func(r *http.Request) (*http.Response, error) {
+				requests = append(requests, r.Method)
+				if r.Method == http.MethodPost {
+					return tc.answer()
+				}
+				return nil, errors.New("the answer was lost")
+			}), func() time.Time { return clock })
+			msg := Message{IntentID: "campaign-single:a-day-pending", To: "reader@example.test", Subject: "Hello", TextBody: "Hello"}
+			key := operationKey("client", msg.IntentID)
+			_ = s.Send(context.Background(), msg, asClient)
+			if got := ops.rows[key].Status; got != tc.status {
+				t.Fatalf("setup: the send left a receipt that says %q, want %q", got, tc.status)
+			}
+			clock = clock.Add(24 * time.Hour)
+			requests = nil
 
-	nodes, err := s.operationSweep(schedule(), nil, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := sweepResult(t, nodes); !maps.Equal(got, map[string]int{"checked": 1, "failed": 0}) {
-		t.Errorf("the pass answered %v, want one receipt checked and none failed", got)
-	}
-	if op := ops.rows[key]; op.Status != "unconfirmed" || len(requests) != 0 {
-		t.Fatalf("24 hours after its POST, the receipt is %+v after the requests %v, want it unconfirmed with none", op, requests)
-	}
-	settled, writes := ops.rows[key], ops.writes
-	nodes, err = s.operationSweep(schedule(), nil, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := sweepResult(t, nodes); !maps.Equal(got, map[string]int{"checked": 0, "failed": 0}) {
-		t.Errorf("the next pass answered %v, want nothing checked", got)
-	}
-	if len(requests) != 0 || ops.writes != writes || !reflect.DeepEqual(ops.rows[key], settled) {
-		t.Fatalf("the next pass made the requests %v and %d writes, want it to leave the receipt alone", requests, ops.writes-writes)
-	}
-	if err := s.Send(context.Background(), msg, asClient); !IsPermanent(err) || IsNotAccepted(err) {
-		t.Fatalf("an unconfirmed message, sent again: %v, want a permanent refusal that does not say it was not accepted", err)
-	}
-	if len(requests) != 0 {
-		t.Fatalf("an unconfirmed message made the requests %v", requests)
+			nodes, err := s.operationSweep(schedule(), nil, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := sweepResult(t, nodes); !maps.Equal(got, map[string]int{"checked": 1, "failed": 0}) {
+				t.Errorf("the pass answered %v, want one receipt checked and none failed", got)
+			}
+			if op := ops.rows[key]; op.Status != "unconfirmed" || len(requests) != 0 {
+				t.Fatalf("24 hours after its POST, the receipt is %+v after the requests %v, want it unconfirmed with none", op, requests)
+			}
+			settled, writes := ops.rows[key], ops.writes
+			nodes, err = s.operationSweep(schedule(), nil, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := sweepResult(t, nodes); !maps.Equal(got, map[string]int{"checked": 0, "failed": 0}) {
+				t.Errorf("the next pass answered %v, want nothing checked", got)
+			}
+			if len(requests) != 0 || ops.writes != writes || !reflect.DeepEqual(ops.rows[key], settled) {
+				t.Fatalf("the next pass made the requests %v and %d writes, want it to leave the receipt alone", requests, ops.writes-writes)
+			}
+			if err := s.Send(context.Background(), msg, asClient); !IsPermanent(err) || IsNotAccepted(err) {
+				t.Fatalf("an unconfirmed message, sent again: %v, want a permanent refusal that does not say it was not accepted", err)
+			}
+			if len(requests) != 0 {
+				t.Fatalf("an unconfirmed message made the requests %v", requests)
+			}
+		})
 	}
 }
 
@@ -304,6 +319,78 @@ func TestACancelledPassStopsBeforeItsNextReceipt(t *testing.T) {
 	if checked != 1 || failed != 1 {
 		t.Errorf("the pass answered %d checked and %d failed, want the counts so far: the one receipt it took up, which it could not settle", checked, failed)
 	}
+}
+
+// passRecorder is a store that remembers the context of the pass that last
+// listed the receipts due.
+type passRecorder struct {
+	*memoryACSOperations
+	pass context.Context
+}
+
+func (r *passRecorder) pending(ctx context.Context, dueBefore time.Time) ([]string, error) {
+	r.pass = ctx
+	return r.memoryACSOperations.pending(ctx, dueBefore)
+}
+
+// TestAPassStopsAtItsDeadline: a scheduled run has no deadline of its own, so
+// the sweep gives each pass one, sweepPassLimit after it starts. A pass that
+// outruns it ends the request it is waiting on and stops before its next
+// receipt, as a cancelled pass does, and answers the deadline's error: the
+// receipt it was on is not written, and the next is not locked or asked about.
+func TestAPassStopsAtItsDeadline(t *testing.T) {
+	t.Run("its deadline", func(t *testing.T) {
+		ops := &memoryACSOperations{}
+		s := serviceFixture(t, ops, acsRoundTrip(func(*http.Request) (*http.Response, error) {
+			t.Error("a pass with nothing due reached the network")
+			return nil, errors.New("unreachable")
+		}), fixtureNow)
+		recorder := &passRecorder{memoryACSOperations: ops}
+		s.receipts = recorder
+		start := time.Now()
+		if _, err := s.operationSweep(schedule(), nil, 0); err != nil {
+			t.Fatal(err)
+		}
+		if recorder.pass == nil {
+			t.Fatal("the pass listed no receipts")
+		}
+		if deadline, bounded := recorder.pass.Deadline(); !bounded || deadline.Before(start.Add(sweepPassLimit)) || deadline.After(time.Now().Add(sweepPassLimit)) {
+			t.Errorf("the pass ran until %v (bounded: %v), want %s after it started", deadline, bounded, sweepPassLimit)
+		}
+	})
+	t.Run("a pass that outruns it", func(t *testing.T) {
+		var requests []string
+		ops := &memoryACSOperations{}
+		s := serviceFixture(t, ops, acsRoundTrip(func(r *http.Request) (*http.Response, error) {
+			requests = append(requests, r.Method+" "+r.URL.Path)
+			select {
+			case <-r.Context().Done(): // ACS has not answered by the pass's deadline
+				return nil, r.Context().Err()
+			case <-time.After(10 * time.Second):
+				t.Error("the pass's deadline did not end its request")
+				return nil, errors.New("unanswered")
+			}
+		}), fixtureNow)
+		s.passLimit = 250 * time.Millisecond
+		now := fixtureNow()
+		first, second := operationKey("client", "campaign-single:first"), operationKey("client", "campaign-single:second")
+		ops.rows = map[string]acsOperation{
+			first:  {ID: "11111111-1111-1111-1111-111111111111", AccountID: "client", Endpoint: "https://client.communication.azure.com", Status: "unknown", SubmittedAt: now.Add(-time.Minute), NextPollAt: now.Add(-2 * time.Second)},
+			second: {ID: "22222222-2222-2222-2222-222222222222", AccountID: "client", Endpoint: "https://client.communication.azure.com", Status: "unknown", SubmittedAt: now.Add(-time.Minute), NextPollAt: now.Add(-time.Second)},
+		}
+		before := maps.Clone(ops.rows)
+
+		nodes, err := s.operationSweep(schedule(), nil, 0)
+		if !errors.Is(err, context.DeadlineExceeded) || nodes != nil {
+			t.Errorf("a pass that outran its deadline answered %v (%v), want the deadline's error", nodes, err)
+		}
+		if want := []string{"GET /emails/operations/11111111-1111-1111-1111-111111111111"}; !slices.Equal(requests, want) || ops.locks != 1 {
+			t.Fatalf("a pass that outran its deadline at its first receipt made the requests %v and took %d locks, want %v and one", requests, ops.locks, want)
+		}
+		if ops.writes != 0 || !reflect.DeepEqual(ops.rows, before) {
+			t.Errorf("a pass that outran its deadline made %d writes, want none: the receipts are\n%+v\nwant\n%+v", ops.writes, ops.rows, before)
+		}
+	})
 }
 
 // TestThePollerSkipsAnOperationThatIsBeingSent: a delivery holds its receipt's

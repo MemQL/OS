@@ -229,38 +229,103 @@ func TestTheServiceSendsThroughTheStoredConnection(t *testing.T) {
 }
 
 // TestOutcomesAnswerFromTheReceiptWithoutAConnection: what became of a message
-// is read from its receipt alone, on an instance with no connection, with no
-// lock and no request.
+// is read from its receipt, on an instance with no connection, with no lock and
+// no request. Only a receipt that another resource than the connected one may
+// hold (heldElsewhere) reads the connection, its endpoint alone: with none
+// stored, it reads unknown, as the sender would hold it. A refusal of no
+// recorded class may have followed a POST Azure took, so it may be held. A
+// receipt that provably took nothing, or that Azure recorded failed, reads not
+// accepted wherever it went.
 func TestOutcomesAnswerFromTheReceiptWithoutAConnection(t *testing.T) {
 	ops := &memoryACSOperations{}
 	s := serviceFixture(t, ops, acsRoundTrip(func(*http.Request) (*http.Response, error) {
 		t.Error("reading an outcome reached the network")
 		return nil, errors.New("unreachable")
 	}), fixtureNow)
+	var read []string
 	s.secret = func(_ context.Context, name string) (string, error) {
+		read = append(read, name)
 		return "", fmt.Errorf("secret %q: %w", name, memql.ErrVariableNotFound)
 	}
 	submitted := time.Date(2026, 9, 30, 8, 0, 0, 0, time.UTC)
 	ops.rows = map[string]acsOperation{
 		operationKey("client", "outcome:accepted"): {AccountID: "client", Status: "accepted", SubmittedAt: submitted},
 		operationKey("client", "outcome:rejected"): {AccountID: "client", Status: "rejected", SubmittedAt: submitted},
+		operationKey("client", "outcome:untaken"):  {AccountID: "client", Status: "rejected", Refusal: "client", Untaken: true, SubmittedAt: submitted},
+		operationKey("client", "outcome:failed"):   {AccountID: "client", Status: "failed", SubmittedAt: submitted},
 	}
 	for _, tc := range []struct {
 		intent  string
 		outcome Outcome
 		at      time.Time
+		read    []string // the connection's secrets its outcome reads
 	}{
-		{"outcome:accepted", OutcomeAccepted, submitted},
-		{"outcome:rejected", OutcomeNotAccepted, time.Time{}},
-		{"outcome:none", OutcomeUnknown, time.Time{}},
+		{"outcome:accepted", OutcomeAccepted, submitted, nil},
+		{"outcome:rejected", OutcomeUnknown, time.Time{}, []string{endpointSecret}},
+		{"outcome:untaken", OutcomeNotAccepted, time.Time{}, nil},
+		{"outcome:failed", OutcomeNotAccepted, time.Time{}, nil},
+		{"outcome:none", OutcomeUnknown, time.Time{}, nil},
 	} {
 		msg := Message{IntentID: tc.intent}
+		read = nil
 		if outcome, err := s.DeliveryOutcome(context.Background(), msg, asClient); err != nil || outcome != tc.outcome {
 			t.Errorf("the outcome of %s is %v (%v), want %v", tc.intent, outcome, err, tc.outcome)
+		}
+		if !slices.Equal(read, tc.read) {
+			t.Errorf("the outcome of %s read the secrets %v, want %v", tc.intent, read, tc.read)
 		}
 		if at, err := s.AcceptedAt(context.Background(), msg, asClient); err != nil || !at.Equal(tc.at) {
 			t.Errorf("%s was accepted at %v (%v), want %v", tc.intent, at, err, tc.at)
 		}
+	}
+	if ops.locks != 0 || ops.writes != 0 {
+		t.Errorf("reading outcomes took %d locks and made %d receipt writes, want none", ops.locks, ops.writes)
+	}
+}
+
+// TestAReceiptAnotherResourceMayHoldReadsUnknown: a receipt that may be
+// submitted again, but that the resource its POST went to may hold
+// (heldElsewhere), reads not accepted while the connection names that
+// resource, and unknown while it names another, as the sender then holds it.
+// Its outcome reads the connection's endpoint alone. A read of it that fails is
+// that outcome's error; an outcome that needs no connection still answers.
+func TestAReceiptAnotherResourceMayHoldReadsUnknown(t *testing.T) {
+	ops := &memoryACSOperations{}
+	s := serviceFixture(t, ops, acsRoundTrip(func(*http.Request) (*http.Response, error) {
+		t.Error("reading an outcome reached the network")
+		return nil, errors.New("unreachable")
+	}), fixtureNow)
+	stored := s.secret
+	var read []string
+	s.secret = func(ctx context.Context, name string) (string, error) {
+		read = append(read, name)
+		return stored(ctx, name)
+	}
+	// A server error: Azure may have taken the POST.
+	here := acsOperation{AccountID: "client", Endpoint: "https://client.communication.azure.com", Status: "rejected", Refusal: "server"}
+	elsewhere := here
+	elsewhere.Endpoint = "https://old.communication.azure.com"
+	ops.rows = map[string]acsOperation{
+		operationKey("client", "held:here"):       here,
+		operationKey("client", "held:elsewhere"):  elsewhere,
+		operationKey("client", "taken:elsewhere"): {AccountID: "client", Endpoint: elsewhere.Endpoint, Status: "accepted"},
+	}
+	for intent, want := range map[string]Outcome{"held:here": OutcomeNotAccepted, "held:elsewhere": OutcomeUnknown} {
+		read = nil
+		if outcome, err := s.DeliveryOutcome(context.Background(), Message{IntentID: intent}, asClient); err != nil || outcome != want {
+			t.Errorf("the outcome of %s is %v (%v), want %v", intent, outcome, err, want)
+		}
+		if !slices.Equal(read, []string{endpointSecret}) {
+			t.Errorf("the outcome of %s read the secrets %v, want the endpoint's alone", intent, read)
+		}
+	}
+	unreadable := errors.New("the instance secrets could not be read")
+	s.secret = func(context.Context, string) (string, error) { return "", unreadable }
+	if outcome, err := s.DeliveryOutcome(context.Background(), Message{IntentID: "held:here"}, asClient); !errors.Is(err, unreadable) || outcome != OutcomeUnknown {
+		t.Errorf("with the connection unreadable, a receipt a resource may hold reads %v (%v), want unknown and the read's error", outcome, err)
+	}
+	if outcome, err := s.DeliveryOutcome(context.Background(), Message{IntentID: "taken:elsewhere"}, asClient); err != nil || outcome != OutcomeAccepted {
+		t.Errorf("with the connection unreadable, an accepted receipt reads %v (%v), want accepted", outcome, err)
 	}
 	if ops.locks != 0 || ops.writes != 0 {
 		t.Errorf("reading outcomes took %d locks and made %d receipt writes, want none", ops.locks, ops.writes)

@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/MemQL/Engine/component/auth"
@@ -20,9 +22,10 @@ const receiptsActor = "system:email:receipts"
 // fields are its account, its status, its Operation-Id and when it is next due;
 // the receipt itself is sealed under the master key.
 type storedACSOperations struct {
-	call func(ctx context.Context, op string, args map[string]any) ([]map[string]any, error)
-	hold func(ctx context.Context, key string) (acsOperationGate, error)
-	now  func() time.Time
+	call   func(ctx context.Context, op string, args map[string]any) ([]map[string]any, error)
+	hold   func(ctx context.Context, key string) (acsOperationGate, error)
+	now    func() time.Time
+	logger *slog.Logger // nil: nothing is logged
 }
 
 // lock takes the gate of a receipt's key on the context it is given, so the hold
@@ -41,6 +44,7 @@ func (s *storedACSOperations) read(ctx context.Context, key string) (acsOperatio
 	}
 	rows, err := s.call(memql.ContextWithFreshRead(auth.ContextWithInternalOrigin(instance)), "query emailSendOperationById", map[string]any{"operationId": key})
 	if err != nil {
+		s.warn("an email send receipt could not be read", key, err.Error())
 		return operation, time.Time{}, false, fmt.Errorf("could not read Azure send receipts")
 	}
 	if len(rows) == 0 {
@@ -72,6 +76,7 @@ func (s *storedACSOperations) pending(ctx context.Context, dueBefore time.Time) 
 	}
 	rows, err := s.call(auth.ContextWithInternalOrigin(instance), "query emailPendingSendOperations", map[string]any{"dueBefore": dueBefore.Format(time.RFC3339Nano)})
 	if err != nil {
+		s.warn("the email send receipts due could not be listed", "", err.Error())
 		return nil, fmt.Errorf("could not read Azure send receipts")
 	}
 	keys := make([]string, 0, len(rows))
@@ -90,6 +95,7 @@ func (s *storedACSOperations) write(ctx context.Context, key string, operation a
 	}
 	sealed, _, err := secret.Encrypt(string(data))
 	if err != nil {
+		s.warn("an email send receipt could not be sealed", key, err.Error())
 		return prior, fmt.Errorf("could not encrypt Azure send receipt")
 	}
 	now := time.Now
@@ -107,7 +113,25 @@ func (s *storedACSOperations) write(ctx context.Context, key string, operation a
 		"nextPollAt":        operation.NextPollAt.Format(time.RFC3339Nano), "encryptedValue": sealed, "versionTime": version.Format(time.RFC3339Nano),
 	})
 	if err != nil {
+		// The cause may quote what the call was sent: the sealed receipt is kept
+		// out of the log.
+		s.warn("an email send receipt could not be written", key, strings.ReplaceAll(err.Error(), sealed, "[sealed]"))
 		return prior, fmt.Errorf("could not persist Azure send receipt")
 	}
 	return version, nil
+}
+
+// warn logs at Warn the cause of a failure the store answers with a fixed text,
+// before it answers, so that a warning about the receipt tells an outage from a
+// refusal. key names the receipt; "" names none. The cause is given as text,
+// and never with the sealed receipt in it.
+func (s *storedACSOperations) warn(message, key, cause string) {
+	if s.logger == nil {
+		return
+	}
+	attrs := []any{"component", "email"}
+	if key != "" {
+		attrs = append(attrs, "receipt", key)
+	}
+	s.logger.Warn(message, append(attrs, "error", cause)...)
 }

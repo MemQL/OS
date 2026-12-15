@@ -1,9 +1,11 @@
 package email
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"reflect"
 	"slices"
@@ -125,5 +127,69 @@ func TestAReceiptsLockIsTakenOnItsCallersContext(t *testing.T) {
 	cancel()
 	if held == nil || held.Err() == nil {
 		t.Error("the gate was taken on a context that did not end with its caller's")
+	}
+}
+
+// TestAStoreFailureLogsItsCauseFirst: a failed call of the receipts' store is
+// answered with a fixed text, which its callers keep, once its cause is logged
+// at Warn, with the receipt's key where there is one, so the sweep's warning
+// can be told apart as an outage or a refusal. The sealed receipt never reaches
+// the log, not even from a cause that quotes it.
+func TestAStoreFailureLogsItsCauseFirst(t *testing.T) {
+	t.Setenv(secret.EnvMasterKey, strings.Repeat("ac", 32))
+	outage := errors.New("the database is unreachable")
+	var sealed string
+	var logs bytes.Buffer
+	now := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
+	ops := &storedACSOperations{
+		call: func(_ context.Context, _ string, args map[string]any) ([]map[string]any, error) {
+			if value, ok := args["encryptedValue"].(string); ok {
+				sealed = value
+				return nil, fmt.Errorf("%w: storeEmailSendOperation(encryptedValue: %q)", outage, value)
+			}
+			return nil, outage
+		},
+		now:    func() time.Time { return now },
+		logger: slog.New(slog.NewTextHandler(&logs, nil)),
+	}
+	key := operationKey("client", "stored:failing")
+	op := acsOperation{ID: "12345678-1234-1234-1234-123456789012", AccountID: "client", Intent: "stored:failing", Status: "unknown", NextPollAt: now}
+	for _, tc := range []struct {
+		name, fixed, cause string
+		keyed              bool // whether the warning names the receipt
+		run                func() error
+	}{
+		{"a read", "could not read Azure send receipts", outage.Error(), true, func() error {
+			_, _, _, err := ops.read(context.Background(), key)
+			return err
+		}},
+		{"a listing", "could not read Azure send receipts", outage.Error(), false, func() error {
+			_, err := ops.pending(context.Background(), now)
+			return err
+		}},
+		{"a write", "could not persist Azure send receipt", outage.Error(), true, func() error {
+			_, err := ops.write(context.Background(), key, op, time.Time{})
+			return err
+		}},
+		{"a seal", "could not encrypt Azure send receipt", secret.EnvMasterKey + " is not set", true, func() error {
+			t.Setenv(secret.EnvMasterKey, "")
+			_, err := ops.write(context.Background(), key, op, time.Time{})
+			return err
+		}},
+	} {
+		logs.Reset()
+		if err := tc.run(); err == nil || err.Error() != tc.fixed {
+			t.Errorf("%s answered %v, want %q", tc.name, err, tc.fixed)
+		}
+		logged := logs.String()
+		if !strings.Contains(logged, "level=WARN") || !strings.Contains(logged, tc.cause) || strings.Contains(logged, key) != tc.keyed {
+			t.Errorf("%s logged %q, want a warning with its cause %q that names the receipt: %v", tc.name, logged, tc.cause, tc.keyed)
+		}
+		if sealed != "" && strings.Contains(logged, sealed) {
+			t.Errorf("%s logged the sealed receipt: %s", tc.name, logged)
+		}
+	}
+	if sealed == "" {
+		t.Error("the write never reached the store, so nothing showed the sealed receipt kept out of the log")
 	}
 }

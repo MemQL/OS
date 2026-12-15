@@ -6,7 +6,7 @@
 # and removed at the end, as the engine's own tests start theirs.
 #
 # LIVE_RUN names the tests to run, as a pattern of go test -run, in the root
-# package and in interface/standin; unset, every live case runs.
+# package, in interface/standin and in email; unset, every live case runs.
 #
 # LIVE_KEEP_LOGS, when set, keeps the nodes' logs and names their folder.
 #
@@ -104,7 +104,7 @@ function main() {
 
     # LIVE_RUN, when set, is the whole pattern of the tests run here, and the
     # build worker's test is left out.
-    local pattern="${LIVE_RUN:-^(TestSiteSettingsCasesLive|TestSourceDeliveryLive|TestSourcePolicyConcurrentEditLive|TestPackagePublicationLive|TestDeployCommandLive|TestCustomDomainLive|TestShopperFormsLive|TestEmailSendingLive|TestInterfaceStoreLive|TestInterfaceShellLive|TestStandInAgreesWithTheSignInNode)$}"
+    local pattern="${LIVE_RUN:-^(TestSiteSettingsCasesLive|TestSourceDeliveryLive|TestSourcePolicyConcurrentEditLive|TestPackagePublicationLive|TestDeployCommandLive|TestCustomDomainLive|TestShopperFormsLive|TestEmailSendingLive|TestInterfaceStoreLive|TestInterfaceShellLive|TestStandInAgreesWithTheSignInNode|TestAReceiptLockTakesATransactionOfItsOwn)$}"
     [[ -n "${LIVE_RUN:-}" ]] || test_workbench_live
     export LIVE_SIGNIN_HTTP="127.0.0.1:$BASE" LIVE_API_HTTP="127.0.0.1:$((BASE + 3))" LIVE_API_STREAM="127.0.0.1:$((BASE + 4))" LIVE_API_LOG="$work/bff.log"
     # One package after the other: the stand-in's test asks the sign-in node
@@ -112,6 +112,7 @@ function main() {
     local status=0
     "${GO:-go}" test -tags live -count=1 -v -run "$pattern" . || status=$?
     "${GO:-go}" test -tags live -count=1 -v -run "$pattern" ./interface/standin || status=$?
+    "${GO:-go}" test -tags live -count=1 -v -run "$pattern" ./email || status=$?
     return "$status"
 }
 

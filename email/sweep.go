@@ -7,6 +7,7 @@ package email
 // restart all settle on the same operation without another POST.
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -18,6 +19,18 @@ import (
 	"github.com/MemQL/Engine/core/id"
 )
 
+// sweepPassLimit is how long one pass of the sweep may run. A scheduled run has
+// no deadline of its own (the scheduler starts it on context.Background()), and
+// while a pass runs @mode(single) refuses the schedule's next firings on this
+// node, so a pass stuck on a read would stop all settling here. A healthy pass
+// asks about each receipt of its page of 50 once, and ends in seconds. Besides
+// its reads, which this deadline bounds, one receipt takes at most about 40 s:
+// up to 7 s waiting for its lock, 20 s for the GET and 10 s for the write. Five
+// minutes, five of the schedule's periods, still lets a pass whose every receipt
+// runs to those bounds settle at least seven, and holds back at most five
+// firings. A pass that stops leaves its other receipts due, for the next.
+const sweepPassLimit = 5 * time.Minute
+
 // operationPending says whether a receipt with this status is still to be
 // settled from Azure's record: its POST's answer is in doubt, or Azure took
 // the message and has not finished processing it.
@@ -28,13 +41,17 @@ func operationPending(status string) bool {
 // operationSweep runs one pass over the receipts that are due, for the
 // schedule alone: a call that is not internal and synthetic is refused before
 // anything is read. It answers how many receipts the pass checked and how many
-// of those it could not settle.
+// of those it could not settle. The pass runs for sweepPassLimit at most: one
+// that outruns it stops before its next receipt and answers the deadline's
+// error.
 func (s *Service) operationSweep(ctx context.Context, _ map[string]any, _ int) ([]memorynodes.MemoryNode, error) {
 	ac, ok := auth.AccessFromContext(ctx)
 	if !auth.OriginFromContext(ctx).IsInternal() || !ok || !ac.Synthetic {
 		return nil, fmt.Errorf("%w: settling email send receipts requires the schedule", memql.ErrCapabilityNotHeld)
 	}
-	checked, failed, err := s.pollOperations(ctx)
+	pass, cancel := context.WithTimeout(ctx, cmp.Or(s.passLimit, sweepPassLimit))
+	defer cancel()
+	checked, failed, err := s.pollOperations(pass)
 	if err != nil {
 		return nil, err
 	}
@@ -79,12 +96,12 @@ func (s *Service) pollOperations(ctx context.Context) (checked, failed int, err 
 // Operation-Id names an operation there and nowhere else. With no connection,
 // or one to another resource, nothing is asked; the receipt says what would let
 // it be asked, and is due again in five minutes. Twenty-four hours after its
-// POST, a receipt still in doubt is unconfirmed: it is never asked about or
+// POST, a receipt still pending is unconfirmed: it is never asked about or
 // sent again.
 func (s *Service) pollOperation(ctx context.Context, store acsOperationStore, key string) error {
 	// The lock is held on a context the pass's cancellation does not end, so
-	// what the pass learned is written under it. It is bounded as a delivery's
-	// is, and given up once this receipt is done.
+	// what the pass learned is written under the lock or not at all. It is
+	// bounded as a delivery's is, and given up once this receipt is done.
 	held, release := context.WithTimeout(context.WithoutCancel(ctx), acsHoldLimit)
 	defer release()
 	hold, err := store.lock(held, key)

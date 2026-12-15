@@ -244,7 +244,9 @@ func (s *ACSSender) lockDelivery(ctx context.Context, key string) (acsOperationG
 //
 // A delivery Azure throttled is refused here until the time Azure named, with what
 // is left of the wait: before its caller records an attempt, so the caller spends
-// none, writes nothing, and waits as asked.
+// none, writes nothing, and waits as asked. A delivery held in doubt by another
+// resource (heldElsewhere) is refused for good, as Send refuses it, ahead of any
+// wait that resource named.
 func (s *ACSSender) Reserve(ctx context.Context, msg Message, as SendAs) (context.Context, func(), error) {
 	if s.operations == nil || msg.IntentID == "" {
 		return ctx, func() {}, nil
@@ -256,7 +258,11 @@ func (s *ACSSender) Reserve(ctx context.Context, msg Message, as SendAs) (contex
 	}
 	op, _, found, err := s.operations.read(ctx, key)
 	if err == nil && found {
-		err = s.asksToWait(op)
+		if heldElsewhere(op, s.cfg.Endpoint) {
+			err = heldElsewhereRefusal()
+		} else {
+			err = s.asksToWait(op)
+		}
 	}
 	if err != nil {
 		hold.Release()
@@ -286,6 +292,31 @@ func sameACSResource(a, b string) bool {
 	return err == nil && ua.Hostname() != "" && strings.EqualFold(ua.Hostname(), ub.Hostname())
 }
 
+// heldElsewhere says whether a receipt is held in doubt by another resource than
+// endpoint's, the connection's now: it may be submitted again (acsMaySubmitAgain),
+// but its POST went to another resource (sameACSResource), which may hold it --
+// not every POST under its id provably took nothing (Untaken and acsTookNothing),
+// and Azure did not record the operation failed or canceled. An Operation-Id is
+// matched only by the resource it was posted to, so the delivery is refused, by
+// Send and by Reserve alike, and reads unknown (deliveryOutcome). An empty
+// endpoint, no connection, names no resource, so every receipt that may be held
+// reads held.
+//
+// A held receipt is rejected, throttled or notfound, statuses the sweep never
+// lists (emailPendingSendOperations). Nothing here settles it: it reads unknown
+// for as long as the connection names another resource.
+func heldElsewhere(op acsOperation, endpoint string) bool {
+	return acsMaySubmitAgain(op.Status) && !sameACSResource(op.Endpoint, endpoint) &&
+		!(op.Untaken && acsTookNothing(op)) && op.Status != "failed" && op.Status != "canceled"
+}
+
+// heldElsewhereRefusal is what a send or a reservation of a delivery held
+// elsewhere (heldElsewhere) answers: permanent, and not as unaccepted, since the
+// resource it went to may hold it.
+func heldElsewhereRefusal() error {
+	return unconfirmedSend("this delivery went to another Azure Communication Services resource, which may hold it; it is not sent through this one")
+}
+
 // submitOnce submits one delivery under its Azure receipt.
 //
 // A delivery Azure definitely did not accept may be submitted again
@@ -304,9 +335,9 @@ func sameACSResource(a, b string) bool {
 // under its id took nothing (Untaken, and the latest was refused or throttled
 // outright), or Azure recorded the operation failed or canceled. Any other -- after
 // a server error, a timeout, a 503 that named a wait, no record at Azure, or a
-// refusal after one of those -- is held in doubt: refused permanently, not as
-// unaccepted, at once, with no request and its receipt as it was. The old resource
-// may hold it, and only that resource can match it.
+// refusal after one of those -- is held in doubt (heldElsewhere): refused
+// permanently, not as unaccepted, at once, with no request and its receipt as it
+// was. The old resource may hold it, and only that resource can match it.
 //
 // A REVISED message (Message.Revised: its caller changed what the delivery sends
 // after Azure definitely did not accept it) goes under a new Operation-Id only
@@ -368,8 +399,8 @@ func (s *ACSSender) submitOnce(ctx context.Context, account, intent string, body
 		}
 		// Held in doubt ahead of any wait the old resource named: no wait makes it
 		// sendable here.
-		if moved && !(op.Untaken && acsTookNothing(op)) && op.Status != "failed" && op.Status != "canceled" {
-			return unconfirmedSend("this delivery went to another Azure Communication Services resource, which may hold it; it is not sent through this one")
+		if heldElsewhere(op, s.cfg.Endpoint) {
+			return heldElsewhereRefusal()
 		}
 		if err := s.asksToWait(op); err != nil {
 			return err
@@ -459,9 +490,10 @@ func (s *ACSSender) submitOnce(ctx context.Context, account, intent string, body
 }
 
 // DeliveryOutcome reads what this delivery's Azure receipt says (DeliveryOutcomes,
-// deliveryOutcome).
+// deliveryOutcome), held elsewhere as this sender's own endpoint decides, so it
+// answers as Send and Reserve act.
 func (s *ACSSender) DeliveryOutcome(ctx context.Context, msg Message, as SendAs) (Outcome, error) {
-	return deliveryOutcome(ctx, s.operations, msg, as)
+	return deliveryOutcome(ctx, s.operations, msg, as, func(context.Context) (string, error) { return s.cfg.Endpoint, nil })
 }
 
 // AcceptedAt is when this delivery's Azure receipt says the message was submitted,

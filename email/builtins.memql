@@ -2,7 +2,7 @@
 // in its handler, which refuses a call that is not the schedule's before anything is read.
 
 @executor("integration.email.operationSweep")
-@description("Run one pass over the send receipts that are due. For each receipt whose outcome is in doubt, ask Azure Communication Services about its operation at the resource its POST went to, never at another, and record the answer; with no connection, or one to another resource, ask nothing and try again in five minutes. A receipt still in doubt 24 hours after its POST becomes unconfirmed and is never asked about or sent again. A receipt being sent is left to a later pass, and one receipt's failure never stops the others. Returns {checked, failed}.")
+@description("Run one pass over the send receipts that are due. For each receipt whose outcome is in doubt, ask Azure Communication Services about its operation at the resource its POST went to, never at another, and record the answer; with no connection, or one to another resource, ask nothing and try again in five minutes. Twenty-four hours after its POST, a receipt still pending is unconfirmed: it is never asked about or sent again. A receipt being sent is left to a later pass, and one receipt's failure never stops the others. Returns {checked, failed}.")
 builtin emailOperationSweep {
 }
 

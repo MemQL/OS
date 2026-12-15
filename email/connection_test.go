@@ -243,8 +243,8 @@ func TestConnectionProbeSendsNoMail(t *testing.T) {
 			t.Errorf("x-ms-content-sha256 is %q, want %q, the hash of an empty body", got, hash)
 		}
 		date := r.Header.Get("x-ms-date")
-		if at, err := time.Parse(http.TimeFormat, date); err != nil || at.Location() != time.UTC || at.Format(http.TimeFormat) != date {
-			t.Errorf("x-ms-date is %q, want an HTTP date in UTC", date)
+		if at, err := time.Parse(http.TimeFormat, date); err != nil || at.Location() != time.UTC || at.Format(http.TimeFormat) != date || time.Since(at).Abs() >= time.Minute {
+			t.Errorf("x-ms-date is %q, want an HTTP date in UTC, of now", date)
 		}
 		mac := hmac.New(sha256.New, connectionKeyBytes)
 		_, _ = io.WriteString(mac, "GET\n/emails/operations/"+operation+"?api-version=2025-09-01\n"+date+";x.communication.azure.com;"+hash)

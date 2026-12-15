@@ -39,8 +39,10 @@ type Reserver interface {
 type Outcome int
 
 const (
-	// OutcomeUnknown: the record does not say yet, or there is no record to ask.
-	// The message may have been accepted, and is not submitted again.
+	// OutcomeUnknown: the record does not say yet, there is no record to ask, or
+	// the message went to the provider through a connection the sender no longer
+	// has, and may be held there. The message may have been accepted, and is not
+	// submitted again.
 	OutcomeUnknown Outcome = iota
 	// OutcomeAccepted: the provider accepted the message.
 	OutcomeAccepted
@@ -76,11 +78,11 @@ type AcceptanceTimes interface {
 
 // SendAs names the mailbox a message leaves from.
 //
-// It is a parameter rather than a field on Message, and that placement is the
-// design. Message carries no From: a caller-supplied From header is refused,
-// because an arbitrary From is a sender the connection did not authenticate as.
-// An identity is a mailbox the transport must actually be able to send as, a
-// fact about the transport, so it travels beside the message.
+// It is a parameter of every send, not a field on Message. Message carries no
+// From: a caller-supplied From header is refused, because an arbitrary From is a
+// sender the connection did not authenticate as. An identity is a mailbox the
+// transport must actually be able to send as, a fact about the transport, so it
+// travels beside the message.
 //
 // Nothing here validates that the address is a mailbox the connection may send
 // as. It cannot: that is the provider's state, and the honest check is the
@@ -91,9 +93,10 @@ type SendAs struct {
 	AccountID string
 	// Address is the mailbox to send as, the address half of the From header.
 	Address string
-	// FromName is the display name half of the From header. It may be set on its
-	// own: a SendAs carrying only a FromName means "the default mailbox, under
-	// this display name".
+	// FromName is the display name half of the From header. Validate checks it
+	// as it checks the address. It names no mailbox: a SendAs with no Address is
+	// refused when it is sent, whatever its FromName. The ACS sender never sends
+	// it; ACS shows the name registered for the address.
 	FromName string
 }
 
@@ -120,6 +123,8 @@ func (s SendAs) Validate() error {
 type Message struct {
 	// IntentID is a stable internal delivery identity, never an email header.
 	// A transport can reconcile a lost response without submitting it again.
+	// An empty IntentID gets a fresh receipt on every Send, so a send retried
+	// without one is sent again: every caller that may retry a send sets one.
 	IntentID string
 	// DeliveryID binds authenticated provider feedback to the caller's ledger.
 	// It is internal metadata, never an email header or provider argument.
