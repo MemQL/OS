@@ -88,8 +88,9 @@ func TestCampaignsRowContract(t *testing.T) {
 	}
 }
 
-// The owner's builtins run for who holds the campaigns manage part, take the
-// arguments their handlers read, and each says what it does.
+// The owner's builtins run for who holds the campaigns manage part, and
+// readiness for who may read the app; each takes the arguments its handler
+// reads, and says what it does.
 func TestCampaignsBuiltinContracts(t *testing.T) {
 	const manage = `@requiresCapability("execute", "app:campaigns/manage")`
 	for _, tc := range []struct{ name, capability, body string }{
@@ -114,6 +115,15 @@ func TestCampaignsBuiltinContracts(t *testing.T) {
 		if got := strings.Join(body, " "); got != tc.body {
 			t.Errorf("%s takes %q, want %q", tc.name, got, tc.body)
 		}
+	}
+	// Whoever may read an organization's email may ask whether it can send;
+	// the handler then asks for the right to send there.
+	annotations, body := appDecl(t, "campaigns", "builtins", "builtin campaignSendingReadiness")
+	if want := []string{"@sdk", `@executor("integration.campaigns.sendingReadiness")`, `@requiresCapability("read", "app:campaigns")`}; !slices.Equal(annotations, want) {
+		t.Errorf("campaignSendingReadiness is annotated %v, want %v", annotations, want)
+	}
+	if got, want := strings.Join(body, " "), "accountId string! senderIdentityId string"; got != want {
+		t.Errorf("campaignSendingReadiness takes %q, want %q", got, want)
 	}
 
 	raw, err := os.ReadFile("campaigns/builtins.memql")

@@ -43,9 +43,9 @@ func serviceFixture(t *testing.T, ops *memoryACSOperations, transport http.Round
 		receipts: ops,
 		secret: func(_ context.Context, name string) (string, error) {
 			switch name {
-			case endpointSecret:
+			case EndpointSecret:
 				return "https://client.communication.azure.com", nil
-			case accessKeySecret:
+			case AccessKeySecret:
 				return storedKey, nil
 			}
 			return "", fmt.Errorf("secret %q: %w", name, memql.ErrVariableNotFound)
@@ -128,7 +128,7 @@ func TestAnUnconnectedInstanceRefusesEverySend(t *testing.T) {
 			switch {
 			case err != nil:
 				return "", err
-			case name == endpointSecret:
+			case name == EndpointSecret:
 				return endpoint, nil
 			}
 			return storedKey, nil
@@ -140,9 +140,9 @@ func TestAnUnconnectedInstanceRefusesEverySend(t *testing.T) {
 		permanent bool
 	}{
 		{"no secrets wired", nil, true},
-		{"nothing stored", answers("", fmt.Errorf("secret %q: %w", endpointSecret, memql.ErrVariableNotFound)), true},
-		{"a value the master key cannot open", answers("", fmt.Errorf("secret %q: %w", endpointSecret, memql.ErrSecretUndecryptable)), true},
-		{"a name outside the app's secrets", answers("", fmt.Errorf("app email: secret %q: %w", endpointSecret, app.ErrSecretOutOfScope)), true},
+		{"nothing stored", answers("", fmt.Errorf("secret %q: %w", EndpointSecret, memql.ErrVariableNotFound)), true},
+		{"a value the master key cannot open", answers("", fmt.Errorf("secret %q: %w", EndpointSecret, memql.ErrSecretUndecryptable)), true},
+		{"a name outside the app's secrets", answers("", fmt.Errorf("app email: secret %q: %w", EndpointSecret, app.ErrSecretOutOfScope)), true},
 		{"an endpoint outside Azure", answers("https://example.com", nil), true},
 		{"a read that failed", answers("", errors.New("unavailable")), false},
 	} {
@@ -209,7 +209,7 @@ func TestTheServiceSendsThroughTheStoredConnection(t *testing.T) {
 	}
 	stored := s.secret
 	s.secret = func(ctx context.Context, name string) (string, error) {
-		if name == accessKeySecret {
+		if name == AccessKeySecret {
 			return base64.StdEncoding.EncodeToString(second), nil
 		}
 		return stored(ctx, name)
@@ -261,7 +261,7 @@ func TestOutcomesAnswerFromTheReceiptWithoutAConnection(t *testing.T) {
 		read    []string // the connection's secrets its outcome reads
 	}{
 		{"outcome:accepted", OutcomeAccepted, submitted, nil},
-		{"outcome:rejected", OutcomeUnknown, time.Time{}, []string{endpointSecret}},
+		{"outcome:rejected", OutcomeUnknown, time.Time{}, []string{EndpointSecret}},
 		{"outcome:untaken", OutcomeNotAccepted, time.Time{}, nil},
 		{"outcome:failed", OutcomeNotAccepted, time.Time{}, nil},
 		{"outcome:none", OutcomeUnknown, time.Time{}, nil},
@@ -315,7 +315,7 @@ func TestAReceiptAnotherResourceMayHoldReadsUnknown(t *testing.T) {
 		if outcome, err := s.DeliveryOutcome(context.Background(), Message{IntentID: intent}, asClient); err != nil || outcome != want {
 			t.Errorf("the outcome of %s is %v (%v), want %v", intent, outcome, err, want)
 		}
-		if !slices.Equal(read, []string{endpointSecret}) {
+		if !slices.Equal(read, []string{EndpointSecret}) {
 			t.Errorf("the outcome of %s read the secrets %v, want the endpoint's alone", intent, read)
 		}
 	}

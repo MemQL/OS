@@ -295,7 +295,7 @@ func TestConnectionProbeSendsNoMail(t *testing.T) {
 // fresh id. Two rows under either name are ambiguous, and nothing is written.
 func TestConnectionReplacesTheRowItFinds(t *testing.T) {
 	f := newConnectionFixture(t)
-	f.found = map[string][]string{accessKeySecret: {"stored-key-row"}}
+	f.found = map[string][]string{AccessKeySecret: {"stored-key-row"}}
 	reply, err := f.service.setConnection(connectionOwnerContext(), connectionEndpoint+"/", connectionKey)
 	if err != nil {
 		t.Fatal(err)
@@ -312,7 +312,7 @@ func TestConnectionReplacesTheRowItFinds(t *testing.T) {
 	if len(f.written) != 2 {
 		t.Fatalf("%d setGlobalSecret, want 2", len(f.written))
 	}
-	for i, tc := range []struct{ name, value string }{{endpointSecret, connectionEndpoint}, {accessKeySecret, connectionKey}} {
+	for i, tc := range []struct{ name, value string }{{EndpointSecret, connectionEndpoint}, {AccessKeySecret, connectionKey}} {
 		row := f.written[i]
 		if keys := slices.Sorted(maps.Keys(row)); !slices.Equal(keys, []string{"addedBy", "encryptedValue", "fingerprint", "id", "kind", "name"}) {
 			t.Errorf("%s was written with %v, want exactly id, name, encryptedValue, fingerprint, kind and addedBy", tc.name, keys)
@@ -332,7 +332,7 @@ func TestConnectionReplacesTheRowItFinds(t *testing.T) {
 		t.Errorf("the endpoint's row was written under %q, want a fresh id", id)
 	}
 
-	for _, name := range []string{endpointSecret, accessKeySecret} {
+	for _, name := range []string{EndpointSecret, AccessKeySecret} {
 		t.Run("two rows named "+name, func(t *testing.T) {
 			f := newConnectionFixture(t)
 			f.found = map[string][]string{name: {"one-row", "another-row"}}
@@ -381,14 +381,14 @@ func TestConnectionWritesNothingOnceItsHoldIsLost(t *testing.T) {
 // deleted row whose payload still names the secret.)
 func TestSecretNameLookupPicksOnlyExactCurrentSecretRows(t *testing.T) {
 	rows := []map[string]any{
-		{"id": "v1:platform:globalSecret:existing", "payload": map[string]any{"name": accessKeySecret}},
-		{"id": "v1:platform:globalSecret:existing", "name": accessKeySecret},
+		{"id": "v1:platform:globalSecret:existing", "payload": map[string]any{"name": AccessKeySecret}},
+		{"id": "v1:platform:globalSecret:existing", "name": AccessKeySecret},
 		{"id": "v1:platform:globalSecret:unrelated", "name": "OTHER_SECRET"},
-		{"id": "v1:platform:globalSecret:gone", "name": accessKeySecret, "deleted": true},
-		{"id": "v1:platform:globalSecret:removed", "deleted": true, "payload": map[string]any{"name": accessKeySecret}},
-		{"id": "v1:identity:user:linked", "name": accessKeySecret},
+		{"id": "v1:platform:globalSecret:gone", "name": AccessKeySecret, "deleted": true},
+		{"id": "v1:platform:globalSecret:removed", "deleted": true, "payload": map[string]any{"name": AccessKeySecret}},
+		{"id": "v1:identity:user:linked", "name": AccessKeySecret},
 	}
-	if ids := secretIDs(rows, accessKeySecret); len(ids) != 1 || ids[0] != "existing" {
+	if ids := secretIDs(rows, AccessKeySecret); len(ids) != 1 || ids[0] != "existing" {
 		t.Fatalf("secret lookup returned %v", ids)
 	}
 }

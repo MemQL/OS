@@ -350,3 +350,62 @@ func TestEveryCommandIsInTheUsage(t *testing.T) {
 		}
 	}
 }
+
+// TestSwitchesTakeNoValue: a command's switch is named alone, once, and
+// never given a value; no other command takes it. email-journey takes the
+// state on, paused or archived, and the other email commands their own
+// options.
+func TestSwitchesTakeNoValue(t *testing.T) {
+	c, err := parseCommand([]string{"email-journey", "--id", "j", "--state", "on", "--short-waits"})
+	if err != nil || c.values["id"] != "j" || c.values["state"] != "on" || c.values["short-waits"] == "" {
+		t.Fatalf("email-journey with --short-waits: %v %v", c, err)
+	}
+	for _, state := range []string{"on", "paused", "archived"} {
+		c, err := parseCommand([]string{"email-journey", "--state", state, "--id", "j"})
+		if err != nil || c.values["state"] != state || c.values["short-waits"] != "" {
+			t.Errorf("email-journey --state %s: %v %v", state, c, err)
+		}
+	}
+	for _, args := range [][]string{
+		{"email-journey", "--id", "j", "--state", "on", "--short-waits=x"},
+		{"email-journey", "--id", "j", "--state", "on", "--short-waits="},
+		{"email-journey", "--id", "j", "--state", "on", "--short-waits", "--short-waits"},
+		{"email-journey", "--id", "j", "--state", "live"},
+		{"email-journey", "--id", "j", "--state", "ON"},
+		{"email-journey", "--id", "j"},
+		{"email-journey", "--state", "on"},
+		{"email-status", "--account", "self", "--short-waits"},
+		{"email-apply", "--account", "self", "--dir", "email", "--short-waits"},
+		{"email-apply", "--account", "self"},
+		{"email-apply", "--dir", "email"},
+		{"email-retry", "--enrollment", "e1"},
+		{"email-status"},
+	} {
+		if _, err := parseCommand(args); err == nil {
+			t.Errorf("%v: accepted", args)
+		}
+	}
+	for _, args := range [][]string{
+		{"email-apply", "--account", "self", "--dir", "email"},
+		{"email-retry", "--journey", "j"},
+		{"email-retry", "--journey", "j", "--enrollment", "e1"},
+		{"email-status", "--account", "self"},
+	} {
+		if _, err := parseCommand(args); err != nil {
+			t.Errorf("%v: %v", args, err)
+		}
+	}
+	for _, line := range []string{
+		"email-apply --account ID --dir DIR",
+		"email-journey --id ID --state on|paused|archived [--short-waits]",
+		"email-retry --journey ID [--enrollment ID]",
+		"email-status --account ID",
+	} {
+		if !strings.Contains(usage, "\n  "+line+"\n") {
+			t.Errorf("the usage has no line %q", line)
+		}
+	}
+	if !strings.Contains(usage, "never turns a journey on") {
+		t.Error("the usage does not say that email-apply never turns a journey on")
+	}
+}

@@ -12,16 +12,24 @@ package main
 // borrowed authority reads and writes what a sign-up needs; a template's
 // revision is exact across nodes; a journey is saved through one node and
 // turned on and paused through another; and a journey that names a
-// transactional template is refused.
+// transactional template is refused. Then the owner's email files are applied
+// with os-deploy, as TestDeployCommandLive runs it: twice, the second run
+// changing nothing; the journey they hold is turned on only once its short
+// wait is allowed, and is not changed by a file while it is on; and the status
+// reads what the files made.
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -36,6 +44,10 @@ import (
 )
 
 func TestCampaignsLive(t *testing.T) {
+	const binary = "bin/os-deploy"
+	if _, err := os.Stat(binary); err != nil {
+		t.Fatalf("build the deployment command through make test-live: %v", err)
+	}
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
 	defer cancel()
 
@@ -541,6 +553,161 @@ func TestCampaignsLive(t *testing.T) {
 	}
 	if n := versions("v1:campaigns:journey:live-requests"); n != 0 {
 		t.Errorf("the refused journey is stored: %d versions", n)
+	}
+
+	// 10. The owner's email files, in a directory of their own: a sender, an
+	// audience that asks its people to confirm, a ready template that asks
+	// them, a ready welcome, and a journey that, when somebody joins, asks
+	// them to confirm, waits 30 minutes and welcomes them. email-apply
+	// creates every item, published templates included, so the journey is
+	// saved with nothing keeping it from being turned on. The same files again
+	// change nothing.
+	dir := t.TempDir()
+	for name, content := range map[string]string{
+		"senders.json":           `[{"slug": "news", "address": "apply@example.test", "fromName": "Applied News"}]`,
+		"audiences.json":         `[{"slug": "members", "name": "Applied members", "confirmation": "required"}]`,
+		"templates/confirm.json": `{"name": "Applied confirm", "subject": "Please confirm", "status": "ready"}`,
+		"templates/confirm.txt":  "Confirm: {{confirmUrl}}\n",
+		"templates/confirm.html": `<p><a href="{{confirmUrl}}">Confirm</a></p>`,
+		"templates/welcome.json": `{"name": "Applied welcome", "subject": "Welcome", "status": "ready"}`,
+		"templates/welcome.txt":  "Welcome.\n",
+		"journeys/joined.json": `{"name": "Applied joined", "trigger": {"kind": "joined", "audience": "members"}, "steps": [
+			{"id": "ask", "kind": "confirm", "template": "confirm", "sender": "news"},
+			{"id": "soon", "kind": "wait", "minutes": 30},
+			{"id": "hello", "kind": "send", "template": "welcome", "sender": "news"}]}`,
+	} {
+		path := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// osDeploy runs the command as the owner: one JSON object printed, or
+	// what it printed to say why it failed.
+	osDeploy := func(args ...string) (map[string]any, string, error) {
+		t.Helper()
+		cmd := exec.CommandContext(ctx, binary, args...)
+		cmd.Env = []string{"MEMQL_ENDPOINT=" + api, "MEMQL_ACCESS_TOKEN=" + owner.token}
+		var stdout, stderr bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		err := cmd.Run()
+		if strings.Contains(stdout.String(), owner.token) || strings.Contains(stderr.String(), owner.token) {
+			t.Fatalf("os-deploy %s printed the owner's token", args[0])
+		}
+		if err != nil {
+			return nil, strings.TrimSpace(stderr.String()), err
+		}
+		var out map[string]any
+		if err := json.Unmarshal(stdout.Bytes(), &out); err != nil {
+			t.Fatalf("os-deploy %s printed %q: %v", args[0], stdout.String(), err)
+		}
+		return out, "", nil
+	}
+	apply := func(want string) map[string]string {
+		t.Helper()
+		out, said, err := osDeploy("email-apply", "--account", "self", "--dir", dir)
+		if err != nil {
+			t.Fatalf("email-apply: %v: %s", err, said)
+		}
+		items, _ := out["items"].([]any)
+		ids, results := map[string]string{}, []string{}
+		for _, item := range items {
+			fields, _ := item.(map[string]any)
+			ids[fmt.Sprint(fields["kind"], " ", fields["slug"])] = fmt.Sprint(fields["id"])
+			results = append(results, fmt.Sprint(fields["kind"], " ", fields["slug"], " ", fields["result"]))
+			if issues, ok := fields["issues"].([]any); !ok || len(issues) != 0 {
+				t.Errorf("email-apply said of %v %v the issues %#v, want none", fields["kind"], fields["slug"], fields["issues"])
+			}
+		}
+		if got := strings.Join(results, ", "); out["accountId"] != "self" || got != strings.ReplaceAll(
+			"sender news R, audience members R, template confirm R, template welcome R, journey joined R", "R", want) {
+			t.Fatalf("email-apply printed %v, want every item %s", out, want)
+		}
+		return ids
+	}
+	ids := apply("created")
+	journeyID := ids["journey joined"]
+	if again := apply("unchanged"); fmt.Sprint(again) != fmt.Sprint(ids) {
+		t.Errorf("the second email-apply named the ids %v, the first %v", again, ids)
+	}
+	journeyNow := func() map[string]any {
+		t.Helper()
+		rows := owner.mustRows(t, ctx, "journeyById", call(t, "query journeyById", map[string]any{"journeyId": journeyID}))
+		if len(rows) != 1 {
+			t.Fatalf("journeyById read %v", rows)
+		}
+		return rows[0]
+	}
+
+	// 11. The journey waits 30 minutes, so turning it on fails and says why,
+	// and it stays a draft; asked with --short-waits, it is on.
+	shortWait := "journey " + journeyID + " waits 30 minutes at step soon; a wait under one hour needs --short-waits"
+	if out, said, err := osDeploy("email-journey", "--id", journeyID, "--state", "on"); err == nil || said != shortWait {
+		t.Errorf("email-journey --state on printed %v and %q, want the failure %q", out, said, shortWait)
+	}
+	if status := journeyNow()["status"]; status != "draft" {
+		t.Errorf("after the refused email-journey, the journey is %v", status)
+	}
+	turnedOn, said, err := osDeploy("email-journey", "--id", journeyID, "--state", "on", "--short-waits")
+	if err != nil || turnedOn["journeyId"] != journeyID || turnedOn["status"] != "active" || fmt.Sprint(turnedOn["waits"]) != "[map[minutes:30 step:soon]]" {
+		t.Fatalf("email-journey --state on --short-waits: %v %v %s", turnedOn, err, said)
+	}
+	activeRevision := fmt.Sprint(turnedOn["revision"])
+
+	// 12. A file that changes the journey while it is on stops email-apply
+	// before it calls anything, and says how to pause it; the journey keeps
+	// its revision.
+	renamed := `{"name": "Applied joined, renamed", "trigger": {"kind": "joined", "audience": "members"}, "steps": [
+		{"id": "ask", "kind": "confirm", "template": "confirm", "sender": "news"},
+		{"id": "soon", "kind": "wait", "minutes": 30},
+		{"id": "hello", "kind": "send", "template": "welcome", "sender": "news"}]}`
+	if err := os.WriteFile(filepath.Join(dir, "journeys", "joined.json"), []byte(renamed), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pause := "journeys/joined.json changes a journey that is on; pause it first with email-journey --id " + journeyID + " --state paused"
+	if out, said, err := osDeploy("email-apply", "--account", "self", "--dir", dir); err == nil || said != pause {
+		t.Errorf("email-apply of a renamed journey that is on printed %v and %q, want the failure %q", out, said, pause)
+	}
+	kept := journeyNow()
+	was, errWas := time.Parse(time.RFC3339Nano, activeRevision)
+	is, errIs := time.Parse(time.RFC3339Nano, fmt.Sprint(kept["createdAt"]))
+	if errWas != nil || errIs != nil || !is.Equal(was) || kept["name"] != "Applied joined" || kept["status"] != "active" {
+		t.Errorf("after the refused email-apply, the journey reads %v, want it on at the revision %s", kept, activeRevision)
+	}
+
+	// 13. The status reads what the files made: not ready, since this
+	// instance has no email connection, the audience with nobody in it, and
+	// the journey on. Nobody's run failed, so a retry restarts none.
+	const connectSentence = "Connect this instance to ACS with os-deploy email-connection."
+	status, said, err := osDeploy("email-status", "--account", "self")
+	if err != nil {
+		t.Fatalf("email-status: %v: %s", err, said)
+	}
+	readiness, _ := status["readiness"].(map[string]any)
+	connection, _ := readiness["connection"].(map[string]any)
+	if status["accountId"] != "self" || readiness["ready"] != false || readiness["reason"] != connectSentence || connection["connected"] != false {
+		t.Errorf("email-status printed the readiness %v, want not ready: %q", status["readiness"], connectSentence)
+	}
+	found := map[string]map[string]any{}
+	for _, list := range []string{"audiences", "journeys"} {
+		entries, _ := status[list].([]any)
+		for _, entry := range entries {
+			fields, _ := entry.(map[string]any)
+			found[fmt.Sprint(fields["id"])] = fields
+		}
+	}
+	if members := found[ids["audience members"]]; members == nil || members["name"] != "Applied members" || members["confirmation"] != "required" ||
+		members["recipients"] != float64(0) || members["subscribers"] != float64(0) {
+		t.Errorf("email-status printed the audience %v, want the files' audience with nobody in it; it printed %v", members, status["audiences"])
+	}
+	if joined := found[journeyID]; joined == nil || joined["status"] != "active" || joined["lastError"] != "" ||
+		fmt.Sprint(joined["enrollments"]) != "map[active:0 completed:0 exited:0 failed:0 waiting:0]" {
+		t.Errorf("email-status printed the journey %v, want it on with no runs; it printed %v", joined, status["journeys"])
+	}
+	if retried, said, err := osDeploy("email-retry", "--journey", journeyID); err != nil || fmt.Sprint(retried) != "map[retried:0]" {
+		t.Errorf("email-retry printed %v %v %s, want {\"retried\": 0}", retried, err, said)
 	}
 }
 

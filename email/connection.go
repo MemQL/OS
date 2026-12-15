@@ -102,8 +102,8 @@ func (s *Service) setConnection(ctx context.Context, endpoint, accessKey string)
 	// whichever row of a name it meets first. A name with one row is written
 	// over it, one with none gets a fresh id, and one with more is refused.
 	type stored struct{ name, value, id, sealed, fingerprint string }
-	keyRow := &stored{name: accessKeySecret, value: accessKey}
-	rows := []*stored{{name: endpointSecret, value: sender.cfg.Endpoint}, keyRow}
+	keyRow := &stored{name: AccessKeySecret, value: accessKey}
+	rows := []*stored{{name: EndpointSecret, value: sender.cfg.Endpoint}, keyRow}
 	for _, row := range rows {
 		ids, err := s.find(ctx, row.name)
 		if err != nil {

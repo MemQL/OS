@@ -102,6 +102,47 @@ func asInstance(ctx context.Context, part string) (context.Context, error) {
 	return memql.ContextAsInstance(ctx, "system:campaigns:"+part)
 }
 
+// secretRow is one of the instance's secret rows: its bare id and the
+// fingerprint of the value it seals. The sealed value is not kept.
+type secretRow struct{ ID, Fingerprint string }
+
+// secretRows are the instance's secret rows named name, read as the instance
+// for part (the rows are the cluster owner's), each once. The secrets are a
+// table other apps write too: a raw read may bring related nodes along with
+// the match, and a deleted row holds nothing, so neither is a row of the
+// secret. The filter is deployables/storefront's secretIDs, as email's copy
+// of it is, answering the rows rather than their ids: readiness reads the
+// access key row's fingerprint.
+func (s *Store) secretRows(ctx context.Context, part, name string) ([]secretRow, error) {
+	instance, err := asInstance(ctx, part)
+	if err != nil {
+		return nil, err
+	}
+	res, err := s.engine.Execute(instance, "concept==v1:platform:globalSecret&&payload.name=="+parser.QuoteString(name))
+	if err != nil {
+		return nil, fmt.Errorf("campaigns: the secret %s: %w", name, err)
+	}
+	const prefix = "v1:platform:globalSecret:"
+	seen := map[string]bool{}
+	var rows []secretRow
+	for _, row := range memql.MaterializeRows(res) {
+		id, ok := strings.CutPrefix(strings.TrimSpace(str(row, "id")), prefix)
+		if !ok || id == "" || seen[id] || row["deleted"] == true {
+			continue
+		}
+		payload, _ := row["payload"].(map[string]any)
+		if payload == nil {
+			payload = row
+		}
+		if strings.TrimSpace(str(payload, "name")) != name || payload["deleted"] == true {
+			continue
+		}
+		seen[id] = true
+		rows = append(rows, secretRow{ID: id, Fingerprint: str(payload, "fingerprint")})
+	}
+	return rows, nil
+}
+
 // accountRef is an account id as the app writes it, canonical. alpha.6 writes
 // a person's account id in this form and leaves the instance's as given, so the
 // app writes it so itself.

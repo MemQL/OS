@@ -2,11 +2,19 @@ package deploycmd
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"maps"
+	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
+	"time"
 )
 
 // TestEmailConnectionSendsTheKeyOnlyToItsBuiltin: the access key goes to the
@@ -85,5 +93,820 @@ func TestEmailConnectionSendsTheKeyOnlyToItsBuiltin(t *testing.T) {
 			t.Errorf("the refusal %s is not an error of its own: %q", reason, refusals[reason])
 		}
 		told[refusals[reason]] = true
+	}
+}
+
+// emailRefused is what os-deploy's call answers for a builtin the instance
+// refused: a reference, never the instance's sentence.
+var emailRefused = errors.New("the instance refused or could not complete the operation; reference ERR-0123456789abcdef0123456789abcdef")
+
+// emailInstance stands in for the instance behind the email commands. It
+// keeps the senders, audiences, templates and journeys the save builtins
+// write, by concept and bare id, and answers a read as the client hands it
+// over: a row's id and account canonical, its revision (createdAt) as text,
+// every number as JSON carries it, and a builtin's answer beside the node's
+// own id, concept and createdAt. Each save keeps the rules of the instance's
+// builtin that the commands depend on: a sender or audience writes only what
+// differs; a template's content save leaves it a draft and publishing needs
+// its exact revision and content; a journey step names only its kind's
+// fields, a confirmation waits 7 days when it names none, the same journey
+// again answers saved false, and a journey changes only at its exact revision
+// and never while it is on or archived. Every call is kept, in order; refuse
+// makes the instance refuse a call.
+type emailInstance struct {
+	t     *testing.T
+	rows  map[string]map[string]any
+	calls []recorded
+	clock int
+	// counts answers the count queries, by "<query>:<id>", and for
+	// journeyEnrollmentCounts by "journeyEnrollmentCounts:<id>:<status>".
+	counts    map[string]int
+	readiness map[string]any
+	retried   int
+	refuse    func(op string, args map[string]any) bool
+}
+
+func newEmailInstance(t *testing.T) *emailInstance {
+	return &emailInstance{t: t, rows: map[string]map[string]any{}, counts: map[string]int{}, readiness: map[string]any{
+		"accountId": "self", "ready": false, "reason": "Connect this instance to ACS with os-deploy email-connection.", "senderRefusal": "",
+		"connection": map[string]any{"connected": false, "fingerprint": ""},
+	}}
+}
+
+// emailJSON is v as the client hands it over: through JSON.
+func emailJSON(v any) any {
+	data, err := json.Marshal(v)
+	if err != nil {
+		panic(err)
+	}
+	var out any
+	if err := json.Unmarshal(data, &out); err != nil {
+		panic(err)
+	}
+	return out
+}
+
+func emailText(m map[string]any, key string) string { s, _ := m[key].(string); return s }
+
+// next is a revision later than every one before it.
+func (e *emailInstance) next() string {
+	e.clock++
+	return time.Date(2026, 12, 15, 9, 0, e.clock, 123456000, time.UTC).Format(time.RFC3339Nano)
+}
+
+func (e *emailInstance) call(_ context.Context, op string, args map[string]any) ([]map[string]any, error) {
+	sent, _ := emailJSON(args).(map[string]any)
+	e.calls = append(e.calls, recorded{op, sent})
+	if e.refuse != nil && e.refuse(op, sent) {
+		return nil, emailRefused
+	}
+	switch op {
+	case "query senderIdentityById":
+		return e.byID("senderIdentity", sent["senderIdentityId"])
+	case "query audienceById":
+		return e.byID("audience", sent["audienceId"])
+	case "query templateById":
+		return e.byID("template", sent["templateId"])
+	case "query journeyById":
+		return e.byID("journey", sent["journeyId"])
+	case "query audiences":
+		return e.list("audience", sent["accountId"])
+	case "query journeys":
+		return e.list("journey", sent["accountId"])
+	case "query audienceRosterSize", "query audienceSubscriberCount":
+		return e.count(strings.TrimPrefix(op, "query ") + ":" + emailText(sent, "audienceId"))
+	case "query journeyEnrollmentCounts":
+		return e.count("journeyEnrollmentCounts:" + emailText(sent, "journeyId") + ":" + emailText(sent, "status"))
+	case "builtin campaignSaveSender":
+		return e.saveSender(sent)
+	case "builtin campaignSaveAudience":
+		return e.saveAudience(sent)
+	case "builtin campaignSaveTemplate":
+		return e.saveTemplate(sent)
+	case "builtin campaignSaveJourney":
+		return e.saveJourney(sent)
+	case "builtin campaignSetJourneyState":
+		return e.setJourneyState(sent)
+	case "builtin campaignRetryEnrollments":
+		return e.answer("campaignRetryEnrollments", map[string]any{"retried": e.retried})
+	case "builtin campaignSendingReadiness":
+		return e.answer("campaignSendingReadiness", e.readiness)
+	}
+	e.t.Errorf("the instance was asked %s", op)
+	return nil, errors.New("unexpected " + op)
+}
+
+func (e *emailInstance) byID(concept string, id any) ([]map[string]any, error) {
+	row, ok := e.rows[concept+":"+fmt.Sprint(id)]
+	if !ok {
+		return nil, nil
+	}
+	return []map[string]any{emailJSON(row).(map[string]any)}, nil
+}
+
+// list answers the rows of one concept in an account, by id.
+func (e *emailInstance) list(concept string, account any) ([]map[string]any, error) {
+	var rows []map[string]any
+	for _, key := range slices.Sorted(maps.Keys(e.rows)) {
+		row := e.rows[key]
+		if strings.HasPrefix(key, concept+":") && strings.TrimPrefix(emailText(row, "accountId"), "v1:accounts:account:") == fmt.Sprint(account) {
+			rows = append(rows, emailJSON(row).(map[string]any))
+		}
+	}
+	return rows, nil
+}
+
+func (e *emailInstance) count(key string) ([]map[string]any, error) {
+	return []map[string]any{emailJSON(map[string]any{"count": e.counts[key]}).(map[string]any)}, nil
+}
+
+// answer is a builtin's answer as the client hands it over.
+func (e *emailInstance) answer(kind string, payload map[string]any) ([]map[string]any, error) {
+	row := map[string]any{"id": kind, "concept": "integration:campaigns:" + kind, "createdAt": "2026-12-15T09:00:00Z"}
+	maps.Copy(row, payload)
+	return []map[string]any{emailJSON(row).(map[string]any)}, nil
+}
+
+// stored is a new row of concept in the account a save names.
+func (e *emailInstance) stored(concept, id string, args map[string]any) map[string]any {
+	row := map[string]any{"id": "v1:campaigns:" + concept + ":" + id, "createdAt": e.next(),
+		"accountId": "v1:accounts:account:" + strings.TrimPrefix(emailText(args, "accountId"), "v1:accounts:account:")}
+	e.rows[concept+":"+id] = row
+	return row
+}
+
+func (e *emailInstance) saveSender(args map[string]any) ([]map[string]any, error) {
+	id, status := emailText(args, "senderIdentityId"), emailText(args, "status")
+	fields := map[string]any{
+		"address": strings.ToLower(strings.TrimSpace(emailText(args, "address"))), "fromName": strings.TrimSpace(emailText(args, "fromName")),
+		"replyTo": strings.TrimSpace(emailText(args, "replyTo")), "notes": strings.TrimSpace(emailText(args, "notes")),
+	}
+	row, saved := e.rows["senderIdentity:"+id], true
+	if row == nil {
+		row = e.stored("senderIdentity", id, args)
+		row["status"] = "active"
+	} else {
+		saved = !reflect.DeepEqual(fields, map[string]any{"address": row["address"], "fromName": row["fromName"], "replyTo": row["replyTo"], "notes": row["notes"]})
+	}
+	maps.Copy(row, fields)
+	if status != "" && status != row["status"] {
+		row["status"], saved = status, true
+	}
+	return e.answer("campaignSenderSaved", map[string]any{"senderIdentityId": id, "status": row["status"], "saved": saved})
+}
+
+func (e *emailInstance) saveAudience(args map[string]any) ([]map[string]any, error) {
+	id := emailText(args, "audienceId")
+	fields := map[string]any{"name": strings.TrimSpace(emailText(args, "name")), "description": strings.TrimSpace(emailText(args, "description"))}
+	row, saved := e.rows["audience:"+id], true
+	if row == nil {
+		row = e.stored("audience", id, args)
+		row["status"], row["confirmation"] = "active", "none"
+	} else {
+		saved = row["name"] != fields["name"] || row["description"] != fields["description"]
+	}
+	maps.Copy(row, fields)
+	for _, key := range []string{"confirmation", "status"} {
+		if value := emailText(args, key); value != "" && value != row[key] {
+			row[key], saved = value, true
+		}
+	}
+	return e.answer("campaignAudienceSaved", map[string]any{"audienceId": id, "status": row["status"], "saved": saved})
+}
+
+func (e *emailInstance) saveTemplate(args map[string]any) ([]map[string]any, error) {
+	id, action := emailText(args, "templateId"), emailText(args, "action")
+	if action == "" {
+		action = "save"
+	}
+	content, _ := args["content"].(map[string]any)
+	fields := map[string]any{"name": strings.TrimSpace(emailText(args, "name")), "purpose": emailText(args, "purpose"),
+		"subject": content["subject"], "preheader": content["preheader"], "textBody": content["textBody"], "htmlBody": content["htmlBody"]}
+	target := map[string]string{"save": "draft", "publish": "ready", "archive": "archived"}[action]
+	row := e.rows["template:"+id]
+	receipt := func() ([]map[string]any, error) {
+		return e.answer("campaignTemplateSaved", map[string]any{"templateId": id, "revision": row["createdAt"], "status": row["status"], "saved": true, "issues": []any{}})
+	}
+	switch {
+	case target == "":
+		return nil, emailRefused
+	case row == nil:
+		if action != "save" || emailText(args, "expectedRevision") != "" {
+			return nil, emailRefused
+		}
+		row = e.stored("template", id, args)
+		maps.Copy(row, fields)
+		row["status"] = "draft"
+		return receipt()
+	}
+	same := true
+	for key, value := range fields {
+		same = same && row[key] == value
+	}
+	switch {
+	case row["status"] == target && (same || action == "archive"):
+		return receipt()
+	case args["expectedRevision"] != row["createdAt"], action == "publish" && !same:
+		return nil, emailRefused
+	}
+	if action == "save" {
+		maps.Copy(row, fields)
+	}
+	row["status"], row["createdAt"] = target, e.next()
+	return receipt()
+}
+
+// emailStoredStep is a journey step as the instance stores it: zeros and
+// what the step does not use left out.
+type emailStoredStep struct {
+	ID               string `json:"id"`
+	Kind             string `json:"kind"`
+	TemplateID       string `json:"templateId,omitempty"`
+	SenderIdentityID string `json:"senderIdentityId,omitempty"`
+	Days             int    `json:"days,omitempty"`
+	Hours            int    `json:"hours,omitempty"`
+	Minutes          int    `json:"minutes,omitempty"`
+	TimeoutDays      int    `json:"timeoutDays,omitempty"`
+}
+
+func (e *emailInstance) saveJourney(args map[string]any) ([]map[string]any, error) {
+	id := emailText(args, "journeyId")
+	raw, _ := args["steps"].([]any)
+	steps := make([]emailStoredStep, 0, len(raw))
+	for i, r := range raw {
+		step, _ := r.(map[string]any)
+		uses := map[string][]string{"send": {"templateId", "senderIdentityId"}, "confirm": {"templateId", "senderIdentityId", "timeoutDays"},
+			"wait": {"days", "hours", "minutes"}}[emailText(step, "kind")]
+		for key := range step {
+			if key != "id" && key != "kind" && !slices.Contains(uses, key) {
+				e.t.Logf("step %d of the journey %s has a field it does not use: %s", i+1, id, key)
+				return nil, emailRefused
+			}
+		}
+		var stored emailStoredStep
+		if err := json.Unmarshal(must(json.Marshal(step)), &stored); err != nil {
+			return nil, emailRefused
+		}
+		if _, named := step["timeoutDays"]; stored.Kind == "confirm" && !named {
+			stored.TimeoutDays = 7
+		}
+		steps = append(steps, stored)
+	}
+	journey := map[string]any{"name": strings.TrimSpace(emailText(args, "name")), "description": strings.TrimSpace(emailText(args, "description")),
+		"trigger": args["trigger"], "steps": emailJSON(steps)}
+	row := e.rows["journey:"+id]
+	receipt := func(saved bool) ([]map[string]any, error) {
+		return e.answer("campaignJourneySaved", map[string]any{"journeyId": id, "revision": row["createdAt"], "status": row["status"], "saved": saved, "issues": []any{}})
+	}
+	if row == nil {
+		if _, named := args["expectedRevision"]; named {
+			return nil, emailRefused
+		}
+		row = e.stored("journey", id, args)
+		maps.Copy(row, journey)
+		row["status"], row["lastError"] = "draft", ""
+		return receipt(true)
+	}
+	same := true
+	for key, value := range journey {
+		same = same && reflect.DeepEqual(row[key], value)
+	}
+	switch {
+	case same:
+		return receipt(false)
+	case row["status"] == "active", row["status"] == "archived", args["expectedRevision"] != row["createdAt"]:
+		return nil, emailRefused
+	}
+	maps.Copy(row, journey)
+	row["createdAt"] = e.next()
+	return receipt(true)
+}
+
+func (e *emailInstance) setJourneyState(args map[string]any) ([]map[string]any, error) {
+	id := emailText(args, "journeyId")
+	row := e.rows["journey:"+id]
+	if row == nil || args["expectedRevision"] != row["createdAt"] {
+		return nil, emailRefused
+	}
+	switch status := row["status"]; {
+	case args["action"] == "activate" && (status == "draft" || status == "paused"):
+		row["status"] = "active"
+	case args["action"] == "pause" && status == "active":
+		row["status"] = "paused"
+	case args["action"] == "archive" && status != "archived":
+		row["status"] = "archived"
+	default:
+		return nil, emailRefused
+	}
+	row["createdAt"] = e.next()
+	return e.answer("campaignJourneySaved", map[string]any{"journeyId": id, "revision": row["createdAt"], "status": row["status"], "saved": true, "issues": []any{}})
+}
+
+func must(data []byte, err error) []byte {
+	if err != nil {
+		panic(err)
+	}
+	return data
+}
+
+// since is every call from the mark'th on.
+func (e *emailInstance) since(mark int) []recorded { return slices.Clone(e.calls[mark:]) }
+
+// emailBuiltins are the builtins among calls, in order.
+func emailBuiltins(calls []recorded) []recorded {
+	var builtins []recorded
+	for _, c := range calls {
+		if strings.HasPrefix(c.op, "builtin ") {
+			builtins = append(builtins, c)
+		}
+	}
+	return builtins
+}
+
+// The ids email-apply gives emailFiles' items in self.
+var (
+	newsID    = stableID("self", "sender", "news")
+	membersID = stableID("self", "audience", "members")
+	confirmID = stableID("self", "template", "confirm")
+	welcomeID = stableID("self", "template", "welcome")
+	joinID    = stableID("self", "journey", "join")
+)
+
+// emailFiles are an owner's email files: the sender news; the audience
+// members, which asks people to confirm; the ready templates confirm, which
+// asks it, and welcome, which has no HTML; and the journey join: when
+// somebody joins members, ask them to confirm, leaving how long to wait for it
+// to the default, wait three days, then send welcome. more adds files, or
+// replaces them.
+func emailFiles(more fstest.MapFS) fstest.MapFS {
+	files := fstest.MapFS{
+		"senders.json":           {Data: []byte(`[{"slug": "news", "address": "News@Example.test", "fromName": "Example News", "replyTo": "reply@example.test"}]`)},
+		"audiences.json":         {Data: []byte(`[{"slug": "members", "name": "Members", "confirmation": "required"}]`)},
+		"templates/confirm.json": {Data: []byte(`{"name": "Confirm", "subject": "Please confirm", "status": "ready"}`)},
+		"templates/confirm.txt":  {Data: []byte("Confirm: {{confirmUrl}}\n")},
+		"templates/confirm.html": {Data: []byte(`<p><a href="{{confirmUrl}}">Confirm</a></p>`)},
+		"templates/welcome.json": {Data: []byte(`{"name": "Welcome", "subject": "Welcome", "preheader": "Glad you are here", "status": "ready"}`)},
+		"templates/welcome.txt":  {Data: []byte("Welcome.\n")},
+		"journeys/join.json": {Data: []byte(`{"name": "Join", "trigger": {"kind": "joined", "audience": "members"}, "steps": [
+			{"id": "ask", "kind": "confirm", "template": "confirm", "sender": "news"},
+			{"id": "rest", "kind": "wait", "days": 3},
+			{"id": "hello", "kind": "send", "template": "welcome", "sender": "news"}]}`)},
+	}
+	maps.Copy(files, more)
+	return files
+}
+
+// applied runs EmailApply in self, which must succeed, and answers what it
+// says of each item: its kind, slug and id, and what became of it. Every
+// item's issues are a list, empty here.
+func applied(t *testing.T, e *emailInstance, files fstest.MapFS) []string {
+	t.Helper()
+	out, err := EmailApply(t.Context(), e.call, "self", files)
+	if err != nil {
+		t.Fatalf("email-apply: %v", err)
+	}
+	items, _ := out["items"].([]map[string]any)
+	if out["accountId"] != "self" || len(items) == 0 {
+		t.Fatalf("email-apply answered %v", out)
+	}
+	said := make([]string, 0, len(items))
+	for _, item := range items {
+		if issues, ok := item["issues"].([]any); !ok || len(issues) != 0 || len(item) != 5 {
+			t.Errorf("the item %v has the issues %#v, want an empty list", item, item["issues"])
+		}
+		said = append(said, fmt.Sprintf("%v %v %v %v", item["kind"], item["slug"], item["id"], item["result"]))
+	}
+	return said
+}
+
+// emailItems are what applied says of emailFiles' items, each with its
+// result.
+func emailItems(sender, audience, confirm, welcome, join string) []string {
+	return []string{
+		"sender news " + newsID + " " + sender,
+		"audience members " + membersID + " " + audience,
+		"template confirm " + confirmID + " " + confirm,
+		"template welcome " + welcomeID + " " + welcome,
+		"journey join " + joinID + " " + join,
+	}
+}
+
+// TestEmailApplyTwiceChangesNothing: a first run creates every item, a ready
+// template saved and then published, and sends each journey step only its
+// kind's fields, slugs as ids. The same files again change nothing and call
+// no builtin, a sender's address in another case and a confirmation that
+// leaves its wait to the default included. A ready template whose subject
+// changes is saved and published again, at the revision its save answered.
+func TestEmailApplyTwiceChangesNothing(t *testing.T) {
+	instance := newEmailInstance(t)
+	files := emailFiles(nil)
+	if got, want := applied(t, instance, files), emailItems("created", "created", "created", "created", "created"); !slices.Equal(got, want) {
+		t.Fatalf("the first run said %v, want %v", got, want)
+	}
+	var ops []string
+	for _, c := range emailBuiltins(instance.calls) {
+		ops = append(ops, fmt.Sprintf("%s %v", c.op, c.args["action"]))
+	}
+	if want := []string{
+		"builtin campaignSaveSender <nil>", "builtin campaignSaveAudience <nil>",
+		"builtin campaignSaveTemplate save", "builtin campaignSaveTemplate publish",
+		"builtin campaignSaveTemplate save", "builtin campaignSaveTemplate publish",
+		"builtin campaignSaveJourney <nil>",
+	}; !slices.Equal(ops, want) {
+		t.Fatalf("the first run called %v, want %v", ops, want)
+	}
+	builtins := emailBuiltins(instance.calls)
+	if want := map[string]any{"senderIdentityId": newsID, "accountId": "self", "address": "news@example.test", "fromName": "Example News",
+		"replyTo": "reply@example.test", "status": "active", "notes": ""}; !reflect.DeepEqual(builtins[0].args, want) {
+		t.Errorf("the sender's save was sent %v, want %v", builtins[0].args, want)
+	}
+	if want := map[string]any{"audienceId": membersID, "accountId": "self", "name": "Members", "description": "", "confirmation": "required",
+		"status": "active"}; !reflect.DeepEqual(builtins[1].args, want) {
+		t.Errorf("the audience's save was sent %v, want %v", builtins[1].args, want)
+	}
+	if want := map[string]any{"templateId": welcomeID, "accountId": "self", "name": "Welcome", "purpose": "marketing", "action": "save",
+		"content": map[string]any{"subject": "Welcome", "preheader": "Glad you are here", "textBody": "Welcome.\n", "htmlBody": ""}}; !reflect.DeepEqual(builtins[4].args, want) {
+		t.Errorf("welcome's save was sent %v, want %v", builtins[4].args, want)
+	}
+	if want := map[string]any{"journeyId": joinID, "accountId": "self", "name": "Join", "description": "",
+		"trigger": map[string]any{"kind": "joined", "audienceId": membersID},
+		"steps": []any{
+			map[string]any{"id": "ask", "kind": "confirm", "templateId": confirmID, "senderIdentityId": newsID, "timeoutDays": float64(7)},
+			map[string]any{"id": "rest", "kind": "wait", "days": float64(3), "hours": float64(0), "minutes": float64(0)},
+			map[string]any{"id": "hello", "kind": "send", "templateId": welcomeID, "senderIdentityId": newsID},
+		}}; !reflect.DeepEqual(builtins[6].args, want) {
+		t.Errorf("the journey's save was sent %v, want %v", builtins[6].args, want)
+	}
+	for _, id := range []string{confirmID, welcomeID} {
+		if status := instance.rows["template:"+id]["status"]; status != "ready" {
+			t.Errorf("the template %s is %v after the first run, want ready", id, status)
+		}
+	}
+
+	mark := len(instance.calls)
+	if got, want := applied(t, instance, files), emailItems("unchanged", "unchanged", "unchanged", "unchanged", "unchanged"); !slices.Equal(got, want) {
+		t.Errorf("the second run said %v, want %v", got, want)
+	}
+	if calls := emailBuiltins(instance.since(mark)); len(calls) != 0 {
+		t.Errorf("the second run called %v, want no builtin", calls)
+	}
+
+	files["templates/welcome.json"] = &fstest.MapFile{Data: []byte(`{"name": "Welcome", "subject": "Welcome aboard", "preheader": "Glad you are here", "status": "ready"}`)}
+	mark = len(instance.calls)
+	if got, want := applied(t, instance, files), emailItems("unchanged", "unchanged", "unchanged", "updated", "unchanged"); !slices.Equal(got, want) {
+		t.Errorf("the run with a new subject said %v, want %v", got, want)
+	}
+	ops = nil
+	for _, c := range emailBuiltins(instance.since(mark)) {
+		ops = append(ops, fmt.Sprintf("%s %v %v", c.op, c.args["templateId"], c.args["action"]))
+	}
+	if want := []string{"builtin campaignSaveTemplate " + welcomeID + " save", "builtin campaignSaveTemplate " + welcomeID + " publish"}; !slices.Equal(ops, want) {
+		t.Errorf("the run with a new subject called %v, want %v", ops, want)
+	}
+	if row := instance.rows["template:"+welcomeID]; row["subject"] != "Welcome aboard" || row["status"] != "ready" {
+		t.Errorf("welcome is %v after its new subject, want it ready with the new subject", row)
+	}
+}
+
+// TestEmailApplyNeverActivates: no run turns a journey on. A journey that is
+// on and whose file is unchanged reads unchanged; one whose file changes, or
+// one that is archived, stops the run before any builtin is called.
+func TestEmailApplyNeverActivates(t *testing.T) {
+	instance := newEmailInstance(t)
+	files := emailFiles(nil)
+	applied(t, instance, files)
+	journey := instance.rows["journey:"+joinID]
+	journey["status"] = "active"
+	revision := journey["createdAt"]
+	if got, want := applied(t, instance, files), emailItems("unchanged", "unchanged", "unchanged", "unchanged", "unchanged"); !slices.Equal(got, want) {
+		t.Errorf("with the journey on and its file unchanged, the run said %v, want %v", got, want)
+	}
+
+	changed := emailFiles(fstest.MapFS{
+		"senders.json": {Data: []byte(`[{"slug": "news", "address": "news@example.test", "fromName": "The News"}]`)},
+		"journeys/join.json": {Data: []byte(`{"name": "Join us", "trigger": {"kind": "joined", "audience": "members"}, "steps": [
+			{"id": "ask", "kind": "confirm", "template": "confirm", "sender": "news"},
+			{"id": "rest", "kind": "wait", "days": 3},
+			{"id": "hello", "kind": "send", "template": "welcome", "sender": "news"}]}`)},
+	})
+	for status, want := range map[string]string{
+		"active":   "journeys/join.json changes a journey that is on; pause it first with email-journey --id " + joinID + " --state paused",
+		"archived": "journeys/join.json changes a journey that is archived, which never changes; give it another slug",
+	} {
+		journey["status"] = status
+		mark := len(instance.calls)
+		if out, err := EmailApply(t.Context(), instance.call, "self", changed); err == nil || err.Error() != want {
+			t.Errorf("a changed journey that is %s: %v %v, want %q", status, out, err, want)
+		}
+		if calls := emailBuiltins(instance.since(mark)); len(calls) != 0 {
+			t.Errorf("a changed journey that is %s: the run called %v, want no builtin", status, calls)
+		}
+	}
+	if journey["createdAt"] != revision || instance.rows["senderIdentity:"+newsID]["fromName"] != "Example News" {
+		t.Errorf("the refused runs changed the journey %v or the sender %v", journey, instance.rows["senderIdentity:"+newsID])
+	}
+	for _, c := range instance.calls {
+		if c.op == "builtin campaignSetJourneyState" {
+			t.Errorf("email-apply called %s %v", c.op, c.args)
+		}
+	}
+}
+
+// TestEmailApplyNamesWhereARefusalStoppedIt: the instance's refusal reaches
+// the command as a reference, so the run stops with an error naming the item
+// it was applying and the items it applied before it.
+func TestEmailApplyNamesWhereARefusalStoppedIt(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		refuse func(op string, args map[string]any) bool
+		want   string
+	}{
+		{"the first save", func(op string, _ map[string]any) bool { return op == "builtin campaignSaveSender" },
+			"sender news (senders.json): save: " + emailRefused.Error() + "; nothing was applied before it"},
+		{"a publish", func(op string, args map[string]any) bool {
+			return op == "builtin campaignSaveTemplate" && args["templateId"] == welcomeID && args["action"] == "publish"
+		}, "template welcome (templates/welcome.json): publish: " + emailRefused.Error() +
+			"; its content was saved as a draft; applied before it: sender news (created), audience members (created), template confirm (created)"},
+		{"a journey's save", func(op string, _ map[string]any) bool { return op == "builtin campaignSaveJourney" },
+			"journey join (journeys/join.json): save: " + emailRefused.Error() +
+				"; applied before it: sender news (created), audience members (created), template confirm (created), template welcome (created)"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			instance := newEmailInstance(t)
+			instance.refuse = tc.refuse
+			if out, err := EmailApply(t.Context(), instance.call, "self", emailFiles(nil)); err == nil || err.Error() != tc.want {
+				t.Errorf("answered %v, %v; want the error %q", out, err, tc.want)
+			}
+		})
+	}
+}
+
+// TestEmailApplyRefusesFilesItCannotResolve: a file that does not decode,
+// strictly, or names what the files do not hold, is refused with an error
+// naming it, before anything is asked of the instance.
+func TestEmailApplyRefusesFilesItCannotResolve(t *testing.T) {
+	file := func(data string) *fstest.MapFile { return &fstest.MapFile{Data: []byte(data)} }
+	join := func(steps string) *fstest.MapFile {
+		return file(`{"name": "Join", "trigger": {"kind": "joined", "audience": "members"}, "steps": [` + steps + `]}`)
+	}
+	without := func(name string) fstest.MapFS {
+		files := emailFiles(nil)
+		delete(files, name)
+		return files
+	}
+	for _, tc := range []struct {
+		name  string
+		files fstest.MapFS
+		says  string
+	}{
+		{"an unknown field in senders.json", emailFiles(fstest.MapFS{"senders.json": file(`[{"slug": "news", "address": "news@example.test", "fromName": "News", "from": "x"}]`)}),
+			`senders.json: json: unknown field "from"`},
+		{"an unknown field in audiences.json", emailFiles(fstest.MapFS{"audiences.json": file(`[{"slug": "members", "name": "Members", "confirm": "required"}]`)}),
+			`audiences.json: json: unknown field "confirm"`},
+		{"an unknown field in a template", emailFiles(fstest.MapFS{"templates/welcome.json": file(`{"name": "Welcome", "subjet": "Welcome"}`)}),
+			`templates/welcome.json: json: unknown field "subjet"`},
+		{"an unknown field in a trigger", emailFiles(fstest.MapFS{"journeys/join.json": file(`{"name": "Join", "trigger": {"kind": "joined", "audienceId": "members"}, "steps": []}`)}),
+			`journeys/join.json: json: unknown field "audienceId"`},
+		{"a step naming its template by id", emailFiles(fstest.MapFS{"journeys/join.json": join(`{"id": "hello", "kind": "send", "templateId": "welcome", "sender": "news"}`)}),
+			`journeys/join.json: json: unknown field "templateId"`},
+		{"a file that is not JSON", emailFiles(fstest.MapFS{"senders.json": file(`[{"slug": "news"`)}), "senders.json: "},
+		{"two values in a file", emailFiles(fstest.MapFS{"audiences.json": file(`[] []`)}), "audiences.json: "},
+		{"a bad sender slug", emailFiles(fstest.MapFS{"senders.json": file(`[{"slug": "News", "address": "news@example.test", "fromName": "News"}]`)}),
+			`senders.json: the slug "News" is not`},
+		{"a slug given twice", emailFiles(fstest.MapFS{"audiences.json": file(`[{"slug": "members", "name": "Members"}, {"slug": "members", "name": "More"}]`)}),
+			`audiences.json: the slug "members" is given twice`},
+		{"a bad template slug", emailFiles(fstest.MapFS{"templates/Farewell.json": file(`{"name": "Farewell", "subject": "Bye"}`), "templates/Farewell.txt": file("Bye.")}),
+			`templates/Farewell.json: the slug "Farewell" is not`},
+		{"a bad journey slug", emailFiles(fstest.MapFS{"journeys/join_now.json": join(`{"id": "hello", "kind": "send", "template": "welcome", "sender": "news"}`)}),
+			`journeys/join_now.json: the slug "join_now" is not`},
+		{"a template status", emailFiles(fstest.MapFS{"templates/welcome.json": file(`{"name": "Welcome", "subject": "Welcome", "status": "published"}`)}),
+			`templates/welcome.json: the status "published" is not one of draft, ready, archived`},
+		{"a sender status", emailFiles(fstest.MapFS{"senders.json": file(`[{"slug": "news", "address": "news@example.test", "fromName": "News", "status": "on"}]`)}),
+			`senders.json: news: the status "on" is not one of active, disabled`},
+		{"an audience confirmation", emailFiles(fstest.MapFS{"audiences.json": file(`[{"slug": "members", "name": "Members", "confirmation": "yes"}]`)}),
+			`audiences.json: members: the confirmation "yes" is not one of none, required`},
+		{"a template purpose", emailFiles(fstest.MapFS{"templates/welcome.json": file(`{"name": "Welcome", "subject": "Welcome", "purpose": "news"}`)}),
+			`templates/welcome.json: the purpose "news" is not one of marketing, transactional`},
+		{"a trigger kind", emailFiles(fstest.MapFS{"journeys/join.json": file(`{"name": "Join", "trigger": {"kind": "left", "audience": "members"}, "steps": []}`)}),
+			`journeys/join.json: the trigger kind "left" is not one of joined, confirmed`},
+		{"a step kind", emailFiles(fstest.MapFS{"journeys/join.json": join(`{"id": "hello", "kind": "mail", "template": "welcome", "sender": "news"}`)}),
+			`journeys/join.json: step hello: the kind "mail" is not one of send, confirm, wait`},
+		{"a field of another kind's step", emailFiles(fstest.MapFS{"journeys/join.json": join(`{"id": "hello", "kind": "send", "template": "welcome", "sender": "news", "days": 0}`)}),
+			"journeys/join.json: step hello sends an email and takes no days"},
+		{"a template without its text", without("templates/welcome.txt"), "templates/welcome.json has no templates/welcome.txt"},
+		{"a text without its template", emailFiles(fstest.MapFS{"templates/farewell.txt": file("Bye.")}), "templates/farewell.txt has no templates/farewell.json"},
+		{"an absent template", emailFiles(fstest.MapFS{"journeys/join.json": join(`{"id": "hello", "kind": "send", "template": "farewell", "sender": "news"}`)}),
+			`journeys/join.json: step hello names template "farewell", which templates/ does not hold`},
+		{"an absent sender", emailFiles(fstest.MapFS{"journeys/join.json": join(`{"id": "ask", "kind": "confirm", "template": "confirm", "sender": "office"}`)}),
+			`journeys/join.json: step ask names sender "office", which senders.json does not hold`},
+		{"an absent audience", without("audiences.json"),
+			`journeys/join.json: the trigger names audience "members", which audiences.json does not hold`},
+		{"no email files", fstest.MapFS{"notes.md": file("nothing here")}, "the directory holds none of senders.json, audiences.json, templates/ or journeys/"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			instance := newEmailInstance(t)
+			out, err := EmailApply(t.Context(), instance.call, "self", tc.files)
+			if err == nil || !strings.Contains(err.Error(), tc.says) {
+				t.Errorf("answered %v, %v; want an error saying %q", out, err, tc.says)
+			}
+			if len(instance.calls) != 0 {
+				t.Errorf("the instance was asked %v", instance.calls)
+			}
+		})
+	}
+	for _, account := range []string{"", " self", "v1:accounts:account:", "a/b"} {
+		instance := newEmailInstance(t)
+		if out, err := EmailApply(t.Context(), instance.call, account, emailFiles(nil)); err == nil || len(instance.calls) != 0 {
+			t.Errorf("the account %q: answered %v, %v, and asked %v", account, out, err, instance.calls)
+		}
+	}
+}
+
+// TestEmailApplyTakesAnyOfItsFilesAlone: every file and folder is optional,
+// so audiences.json alone applies its audiences.
+func TestEmailApplyTakesAnyOfItsFilesAlone(t *testing.T) {
+	instance := newEmailInstance(t)
+	files := fstest.MapFS{"audiences.json": {Data: []byte(`[{"slug": "members", "name": "Members", "confirmation": "required"}]`)}}
+	if got, want := applied(t, instance, files), []string{"audience members " + membersID + " created"}; !slices.Equal(got, want) {
+		t.Errorf("audiences.json alone: %v, want %v", got, want)
+	}
+}
+
+// TestStableIDsAreLegalAndPerAccount: an item's id is the first 32 hex
+// characters of the SHA-256 of the bare account, the kind and the slug, a
+// legal id for every kind, one for either spelling of an account, and another
+// for another account or kind.
+func TestStableIDsAreLegalAndPerAccount(t *testing.T) {
+	legal, hex32 := regexp.MustCompile(`^[A-Za-z0-9_-]{1,160}$`), regexp.MustCompile(`^[0-9a-f]{32}$`)
+	sum := sha256.Sum256([]byte("self\x00template\x00welcome"))
+	if got, want := stableID("self", "template", "welcome"), hex.EncodeToString(sum[:])[:32]; got != want {
+		t.Errorf("stableID(self, template, welcome) = %s, want %s", got, want)
+	}
+	seen := map[string]string{}
+	for _, account := range []string{"self", "client-b"} {
+		for _, kind := range []string{"sender", "audience", "template", "journey"} {
+			id := stableID(account, kind, "welcome")
+			if !hex32.MatchString(id) || !legal.MatchString(id) {
+				t.Errorf("stableID(%s, %s, welcome) = %q, want 32 lower-case hex characters", account, kind, id)
+			}
+			if other, taken := seen[id]; taken {
+				t.Errorf("%s %s has the id of %s", account, kind, other)
+			}
+			seen[id] = account + " " + kind
+			if canonical := stableID("v1:accounts:account:"+account, kind, "welcome"); canonical != id {
+				t.Errorf("%s %s: the canonical account gives %s, the bare one %s", account, kind, canonical, id)
+			}
+		}
+	}
+}
+
+// TestJourneyOnRefusesShortWaits: turning a journey on reads its waits, and
+// one under an hour refuses it with no builtin called, unless short waits are
+// asked for; then it is turned on at its stored revision. Pausing and
+// archiving never ask about waits. Every answer lists the waits in minutes,
+// in order, and an empty list for a journey with none.
+func TestJourneyOnRefusesShortWaits(t *testing.T) {
+	instance := newEmailInstance(t)
+	hourlyID, directID := stableID("self", "journey", "hourly"), stableID("self", "journey", "direct")
+	applied(t, instance, emailFiles(fstest.MapFS{
+		"journeys/join.json": {Data: []byte(`{"name": "Join", "trigger": {"kind": "joined", "audience": "members"}, "steps": [
+			{"id": "ask", "kind": "confirm", "template": "confirm", "sender": "news"},
+			{"id": "rest", "kind": "wait", "days": 2},
+			{"id": "soon", "kind": "wait", "minutes": 30},
+			{"id": "later", "kind": "wait", "minutes": 20},
+			{"id": "hello", "kind": "send", "template": "welcome", "sender": "news"}]}`)},
+		"journeys/hourly.json": {Data: []byte(`{"name": "Hourly", "trigger": {"kind": "confirmed", "audience": "members"}, "steps": [
+			{"id": "rest", "kind": "wait", "hours": 1},
+			{"id": "hello", "kind": "send", "template": "welcome", "sender": "news"}]}`)},
+		"journeys/direct.json": {Data: []byte(`{"name": "Direct", "trigger": {"kind": "confirmed", "audience": "members"}, "steps": [
+			{"id": "hello", "kind": "send", "template": "welcome", "sender": "news"}]}`)},
+	}))
+	revision := instance.rows["journey:"+joinID]["createdAt"]
+	waits := []map[string]any{{"step": "rest", "minutes": 2880}, {"step": "soon", "minutes": 30}, {"step": "later", "minutes": 20}}
+
+	mark := len(instance.calls)
+	want := "journey " + joinID + " waits 30 minutes at step soon; a wait under one hour needs --short-waits"
+	if out, err := EmailJourney(t.Context(), instance.call, joinID, "on", false); err == nil || err.Error() != want {
+		t.Errorf("on with a wait of 30 minutes: %v, %v; want %q", out, err, want)
+	}
+	if calls := instance.since(mark); len(calls) != 1 || calls[0].op != "query journeyById" || emailText(calls[0].args, "journeyId") != joinID {
+		t.Errorf("the refused on asked %v, want journeyById alone", calls)
+	}
+
+	for _, tc := range []struct {
+		state, action, status string
+		shortWaits            bool
+	}{
+		{"on", "activate", "active", true},
+		{"paused", "pause", "paused", false},
+		{"on", "activate", "active", true},
+		{"archived", "archive", "archived", false},
+	} {
+		mark := len(instance.calls)
+		out, err := EmailJourney(t.Context(), instance.call, joinID, tc.state, tc.shortWaits)
+		calls := instance.since(mark)
+		if err != nil || len(calls) != 2 {
+			t.Fatalf("%s: %v, %v; asked %v", tc.state, out, err, calls)
+		}
+		if want := (recorded{"builtin campaignSetJourneyState", map[string]any{"journeyId": joinID, "action": tc.action, "expectedRevision": revision}}); !reflect.DeepEqual(calls[1], want) {
+			t.Errorf("%s: called %v, want %v", tc.state, calls[1], want)
+		}
+		revision = instance.rows["journey:"+joinID]["createdAt"]
+		if want := map[string]any{"journeyId": joinID, "status": tc.status, "revision": revision, "waits": waits}; !reflect.DeepEqual(out, want) {
+			t.Errorf("%s: answered %v, want %v", tc.state, out, want)
+		}
+	}
+
+	for id, waits := range map[string][]map[string]any{hourlyID: {{"step": "rest", "minutes": 60}}, directID: {}} {
+		out, err := EmailJourney(t.Context(), instance.call, id, "on", false)
+		if err != nil || out["status"] != "active" || !reflect.DeepEqual(out["waits"], waits) {
+			t.Errorf("on for %s: %v, %v; want it active with the waits %v", id, out, err, waits)
+		}
+	}
+
+	for _, tc := range []struct{ id, state string }{{stableID("self", "journey", "nobody"), "on"}, {joinID, "live"}, {"", "paused"}} {
+		mark := len(instance.calls)
+		if out, err := EmailJourney(t.Context(), instance.call, tc.id, tc.state, true); err == nil || len(emailBuiltins(instance.since(mark))) != 0 {
+			t.Errorf("%q %s: %v, %v, and called %v", tc.id, tc.state, out, err, emailBuiltins(instance.since(mark)))
+		}
+	}
+}
+
+// TestEmailRetryRestartsTheNamedRuns: a retry names the journey, and the run
+// when one is given, and answers how many were started again.
+func TestEmailRetryRestartsTheNamedRuns(t *testing.T) {
+	instance := newEmailInstance(t)
+	instance.retried = 2
+	for _, tc := range []struct {
+		enrollment string
+		want       map[string]any
+	}{
+		{"", map[string]any{"journeyId": joinID}},
+		{"e1", map[string]any{"journeyId": joinID, "enrollmentIds": []any{"e1"}}},
+		{"v1:campaigns:journeyEnrollment:e1", map[string]any{"journeyId": joinID, "enrollmentIds": []any{"e1"}}},
+	} {
+		mark := len(instance.calls)
+		out, err := EmailRetry(t.Context(), instance.call, joinID, tc.enrollment)
+		if err != nil || !reflect.DeepEqual(out, map[string]any{"retried": 2}) {
+			t.Errorf("%q: answered %v, %v", tc.enrollment, out, err)
+		}
+		if calls := instance.since(mark); len(calls) != 1 || !reflect.DeepEqual(calls[0], recorded{"builtin campaignRetryEnrollments", tc.want}) {
+			t.Errorf("%q: called %v, want %v", tc.enrollment, calls, tc.want)
+		}
+	}
+	for _, tc := range [][2]string{{"", ""}, {"a/b", ""}, {joinID, "a:b"}} {
+		mark := len(instance.calls)
+		if out, err := EmailRetry(t.Context(), instance.call, tc[0], tc[1]); err == nil || len(instance.since(mark)) != 0 {
+			t.Errorf("%q %q: %v, %v", tc[0], tc[1], out, err)
+		}
+	}
+}
+
+// TestEmailStatusOnlyReads: the status asks readiness and reads the account's
+// audiences and journeys with their counts, and calls nothing that writes.
+func TestEmailStatusOnlyReads(t *testing.T) {
+	instance := newEmailInstance(t)
+	applied(t, instance, emailFiles(nil))
+	const held = "The sender news@example.test is turned off. Turn it on to send this email."
+	instance.rows["journey:"+joinID]["lastError"] = held
+	instance.counts = map[string]int{
+		"audienceRosterSize:" + membersID: 3, "audienceSubscriberCount:" + membersID: 1,
+		"journeyEnrollmentCounts:" + joinID + ":active": 2, "journeyEnrollmentCounts:" + joinID + ":waiting": 1,
+		"journeyEnrollmentCounts:" + joinID + ":completed": 5, "journeyEnrollmentCounts:" + joinID + ":failed": 1,
+	}
+	mark := len(instance.calls)
+	out, err := EmailStatus(t.Context(), instance.call, "v1:accounts:account:self")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range instance.since(mark) {
+		if !strings.HasPrefix(c.op, "query ") && c.op != "builtin campaignSendingReadiness" {
+			t.Errorf("the status called %s %v", c.op, c.args)
+		}
+	}
+	want := map[string]any{
+		"accountId": "self",
+		"readiness": map[string]any{"accountId": "self", "ready": false, "reason": "Connect this instance to ACS with os-deploy email-connection.",
+			"senderRefusal": "", "connection": map[string]any{"connected": false, "fingerprint": ""}},
+		"audiences": []any{map[string]any{"id": membersID, "name": "Members", "status": "active", "confirmation": "required", "recipients": 3, "subscribers": 1}},
+		"journeys": []any{map[string]any{"id": joinID, "name": "Join", "status": "draft", "lastError": held,
+			"enrollments": map[string]any{"active": 2, "waiting": 1, "completed": 5, "exited": 0, "failed": 1}}},
+	}
+	if got, wanted := string(must(json.Marshal(out))), string(must(json.Marshal(want))); got != wanted {
+		t.Errorf("the status is\n%s\nwant\n%s", got, wanted)
+	}
+	if calls := instance.since(mark); len(calls) == 0 || !reflect.DeepEqual(calls[0], recorded{"builtin campaignSendingReadiness", map[string]any{"accountId": "self"}}) {
+		t.Errorf("the status asked first %v, want readiness for self", calls)
+	}
+	for _, c := range instance.since(mark) {
+		if (c.op == "query audiences" || c.op == "query journeys") && !reflect.DeepEqual(c.args, map[string]any{"accountId": "self"}) {
+			t.Errorf("%s was asked %v, want self's", c.op, c.args)
+		}
+	}
+	for _, account := range []string{"", "a/b"} {
+		mark := len(instance.calls)
+		if out, err := EmailStatus(t.Context(), instance.call, account); err == nil || len(instance.since(mark)) != 0 {
+			t.Errorf("the account %q: %v, %v", account, out, err)
+		}
 	}
 }

@@ -1,0 +1,232 @@
+package campaigns
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/MemQL/Engine/component/auth"
+	"github.com/MemQL/Engine/component/language/parser"
+	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/email"
+)
+
+// readiness_test.go -- campaignSendingReadiness: whether an organization can
+// send now, asked of the caller's right to send there and answered without
+// sending: the instance's email connection first, then the sender when one is
+// named.
+
+// connectSentence is the reason of an instance with no email connection,
+// spelled out here so that a change of wording is a change of a test.
+const connectSentence = "Connect this instance to ACS with os-deploy email-connection."
+
+// secretRead is the statement that reads the instance's secret rows of one
+// name.
+func secretRead(name string) string {
+	return "concept==v1:platform:globalSecret&&payload.name==" + parser.QuoteString(name)
+}
+
+// secretRowOf is an instance secret row as a raw read answers it: its payload
+// nested, the sealed value beside the fingerprint.
+func secretRowOf(id, name, fingerprint string) map[string]any {
+	return map[string]any{"id": "v1:platform:globalSecret:" + id, "concept": "v1:platform:globalSecret", "payload": map[string]any{
+		"name": name, "encryptedValue": "sealed-" + id, "fingerprint": fingerprint, "kind": "vendor_api_key",
+	}}
+}
+
+// connectedRows is a connection: one endpoint row and one key row, whose
+// fingerprint is ...k3y9.
+func connectedRows() map[string][]map[string]any {
+	return map[string][]map[string]any{
+		email.EndpointSecret:  {secretRowOf("endpoint-1", email.EndpointSecret, "...test")},
+		email.AccessKeySecret: {secretRowOf("key-1", email.AccessKeySecret, "...k3y9")},
+	}
+}
+
+// readinessWorker is a worker whose engine answers senderIdentityById for the
+// senders given, and each of the connection's two secret reads with the rows
+// connection holds for its name. Its caller may send in self and client-b.
+func readinessWorker(t *testing.T, connection map[string][]map[string]any, senders ...map[string]any) (*Worker, *fakeEngine) {
+	t.Helper()
+	w, engine := identityWorker(t, senders...)
+	for _, name := range []string{email.EndpointSecret, email.AccessKeySecret} {
+		engine.answers[secretRead(name)] = fakeAnswer{rows: connection[name]}
+	}
+	w.capable = func(_ context.Context, account, verb, resource string) bool {
+		return (account == "self" || account == "client-b") && verb == auth.VerbUpdate && resource == auth.ResourceData
+	}
+	return w, engine
+}
+
+// readinessOf runs campaignSendingReadiness as the owner, and answers its
+// answer and the answer as it is sent.
+func readinessOf(t *testing.T, w *Worker, args map[string]any) (map[string]any, string) {
+	t.Helper()
+	nodes, err := w.handleSendingReadiness(ownerCall(), args, 0)
+	if err != nil {
+		t.Fatalf("campaignSendingReadiness: %v", err)
+	}
+	if len(nodes) != 1 || nodes[0].ID != "campaignSendingReadiness" {
+		t.Fatalf("expected one campaignSendingReadiness node, got %+v", nodes)
+	}
+	var answer map[string]any
+	if err := json.Unmarshal(nodes[0].Payload, &answer); err != nil {
+		t.Fatalf("decoding the answer: %v", err)
+	}
+	return answer, string(nodes[0].Payload)
+}
+
+// TestSendingReadinessUsesSelectedOrganizationAndNeverSends: readiness is the
+// selected organization's, with the sender named for it, and asking writes
+// nothing. Who may not send there is refused before anything is read.
+func TestSendingReadinessUsesSelectedOrganizationAndNeverSends(t *testing.T) {
+	news := senderRow("news", "self", "news@example.test", "Example News", "active")
+	for _, tc := range []struct {
+		name, account, sender, answered, reason string
+		connected                               bool
+	}{
+		{"self's sender in self", "self", "news", "self", "", true},
+		{"no sender named", "self", "", "self", "", true},
+		{"the organization named canonically", "v1:accounts:account:self", "news", "self", "", true},
+		{"self's sender named for client-b", "client-b", "news", "client-b", "campaign and sending identity must belong to the same organization", true},
+		{"no connection", "self", "news", "self", connectSentence, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var connection map[string][]map[string]any
+			if tc.connected {
+				connection = connectedRows()
+			}
+			w, engine := readinessWorker(t, connection, news)
+			answer, _ := readinessOf(t, w, map[string]any{"accountId": tc.account, "senderIdentityId": tc.sender})
+			if answer["ready"] != (tc.reason == "") || answer["reason"] != tc.reason || answer["accountId"] != tc.answered {
+				t.Errorf("answered %v, want ready %v with the reason %q for %s", answer, tc.reason == "", tc.reason, tc.answered)
+			}
+			if writes := callsWithPrefix(engine, "mutation "); len(writes) != 0 {
+				t.Errorf("readiness wrote: %v", writes)
+			}
+		})
+	}
+
+	for _, tc := range []struct {
+		name, account, want string
+		denied              bool
+	}{
+		{"an organization the caller may not send in", "client-c", noSendAuthority, true},
+		{"no organization", " ", "choose an organization", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w, engine := readinessWorker(t, connectedRows(), news)
+			_, err := w.handleSendingReadiness(ownerCall(), map[string]any{"accountId": tc.account, "senderIdentityId": "news"}, 0)
+			if err == nil || err.Error() != tc.want || errors.Is(err, memql.ErrCapabilityNotHeld) != tc.denied || errors.Is(err, memql.ErrInvalidArgument) == tc.denied {
+				t.Fatalf("error = %v, want %q, a refusal of permission %v", err, tc.want, tc.denied)
+			}
+			if len(engine.calls) != 0 {
+				t.Errorf("a refused caller read %d statements", len(engine.calls))
+			}
+		})
+	}
+}
+
+// TestSendingReadinessNamesTheSenderRefusal: a sender a send would refuse
+// keeps the organization from being ready, and senderRefusal says what an
+// automation holding its sends would say of it, so a page can flag the sender
+// without reading the reason. A missing connection is the reason before the
+// sender's, and the sender's refusal is still said.
+func TestSendingReadinessNamesTheSenderRefusal(t *testing.T) {
+	senders := []map[string]any{
+		senderRow("news", "self", "news@example.test", "Example News", "active"),
+		senderRow("off", "self", "news@example.test", "Example News", "disabled"),
+		senderRow("b-news", "client-b", "news@example.test", "B News", "active"),
+	}
+	const (
+		turnedOff = "The sender news@example.test is turned off. Turn it on to send this email."
+		gone      = "The sender of this email no longer exists. Choose another sender to send it."
+	)
+	for _, tc := range []struct {
+		name, sender, refusal string
+		ready                 bool
+	}{
+		{"an active sender", "news", "", true},
+		{"a sender turned off", "off", turnedOff, false},
+		{"a sender that no longer exists", "gone", gone, false},
+		{"another organization's sender", "b-news", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w, _ := readinessWorker(t, connectedRows(), senders...)
+			answer, _ := readinessOf(t, w, map[string]any{"accountId": "self", "senderIdentityId": tc.sender})
+			reason, _ := answer["reason"].(string)
+			if answer["ready"] != tc.ready || answer["senderRefusal"] != tc.refusal || tc.ready != (reason == "") || reason == connectSentence {
+				t.Errorf("answered %v, want ready %v and the sender's refusal %q", answer, tc.ready, tc.refusal)
+			}
+		})
+	}
+
+	w, _ := readinessWorker(t, nil, senders...)
+	answer, _ := readinessOf(t, w, map[string]any{"accountId": "self", "senderIdentityId": "off"})
+	if answer["ready"] != false || answer["reason"] != connectSentence || answer["senderRefusal"] != turnedOff {
+		t.Errorf("with no connection and a sender turned off, answered %v", answer)
+	}
+}
+
+// TestSendingReadinessNeedsTheConnection: an instance is connected when each
+// of the connection's two secrets is one row, read as the instance; the
+// fingerprint is the key row's. A deleted row, another name and a node a raw
+// read brings along are not rows of the secret. The answer never carries a
+// sealed value.
+func TestSendingReadinessNeedsTheConnection(t *testing.T) {
+	endpoint := secretRowOf("endpoint-1", email.EndpointSecret, "...test")
+	key := secretRowOf("key-1", email.AccessKeySecret, "...k3y9")
+	deleted := secretRowOf("key-0", email.AccessKeySecret, "...old0")
+	deleted["deleted"] = true
+	removed := secretRowOf("key-00", email.AccessKeySecret, "...old1")
+	removed["payload"].(map[string]any)["deleted"] = true
+	other := secretRowOf("other-1", "EMAIL_OTHER", "...othr")
+	related := map[string]any{"id": "v1:identity:user:owner-1", "name": email.AccessKeySecret, "fingerprint": "...user"}
+	flat := map[string]any{"id": "v1:platform:globalSecret:key-1", "name": email.AccessKeySecret, "encryptedValue": "sealed-key-1", "fingerprint": "...k3y9"}
+	for _, tc := range []struct {
+		name        string
+		rows        map[string][]map[string]any
+		connected   bool
+		fingerprint string
+	}{
+		{"nothing stored", nil, false, ""},
+		{"no key row", map[string][]map[string]any{email.EndpointSecret: {endpoint}}, false, ""},
+		{"no endpoint row", map[string][]map[string]any{email.AccessKeySecret: {key}}, false, ""},
+		{"both rows", connectedRows(), true, "...k3y9"},
+		{"both rows, among what is not a row of the key", map[string][]map[string]any{
+			email.EndpointSecret:  {endpoint, other},
+			email.AccessKeySecret: {deleted, key, flat, removed, related, other},
+		}, true, "...k3y9"},
+		{"two key rows", map[string][]map[string]any{
+			email.EndpointSecret:  {endpoint},
+			email.AccessKeySecret: {key, secretRowOf("key-2", email.AccessKeySecret, "...k3y2")},
+		}, false, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w, engine := readinessWorker(t, tc.rows)
+			answer, sent := readinessOf(t, w, map[string]any{"accountId": "self"})
+			connection, _ := answer["connection"].(map[string]any)
+			if connection["connected"] != tc.connected || connection["fingerprint"] != tc.fingerprint || len(connection) != 2 {
+				t.Errorf("connection = %v, want connected %v with the fingerprint %q", answer["connection"], tc.connected, tc.fingerprint)
+			}
+			if want := map[bool]string{true: "", false: connectSentence}[tc.connected]; answer["ready"] != tc.connected || answer["reason"] != want {
+				t.Errorf("answered %v, want ready %v with the reason %q", answer, tc.connected, want)
+			}
+			if strings.Contains(sent, "sealed-") {
+				t.Errorf("the answer carries a sealed value: %s", sent)
+			}
+			reads := callsWithPrefix(engine, "concept==v1:platform:globalSecret")
+			if len(reads) != 2 {
+				t.Fatalf("the secrets were read %d times, want once for each of the two", len(reads))
+			}
+			for _, read := range reads {
+				ac, _ := auth.AccessFromContext(read.ctx)
+				if ac == nil || !ac.Synthetic || ac.UserId != "system:campaigns:connection" {
+					t.Errorf("%s ran as %+v, want the instance's system:campaigns:connection", read.statement, ac)
+				}
+			}
+		})
+	}
+}

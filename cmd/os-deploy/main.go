@@ -49,6 +49,10 @@ const usage = `os-deploy COMMAND [OPTIONS]
   wholesale-settings --site ID --store ID --applications open|closed [--fields FILE]
   wholesale-applications --site ID --store ID [--limit N]
   wholesale-application --id ID [--reveal FIELD]
+  email-apply --account ID --dir DIR
+  email-journey --id ID --state on|paused|archived [--short-waits]
+  email-retry --journey ID [--enrollment ID]
+  email-status --account ID
 
 Set MEMQL_ENDPOINT to the API gRPC endpoint and MEMQL_ACCESS_TOKEN to a signed-in
 operator's token. Use TLS outside loopback. MEMQL_CA_FILE can name a private CA.
@@ -83,6 +87,16 @@ details and the fingerprints of its sealed fields, never a sealed value.
 Wholesale-application shows one application; --reveal FIELD also prints that
 one sealed field's value, and the instance records who asked. Whoever holds
 app:wholesale/reveal where the application lives may reveal.
+Email-apply makes an organization's senders, audiences, templates and journeys
+what the files in DIR say: senders.json, audiences.json, templates/SLUG.json
+with SLUG.txt and an optional SLUG.html, and journeys/SLUG.json, each optional.
+Each item's id comes from the account, its kind and its slug, so a second run
+of the same files changes nothing. Email-apply never turns a journey on, and
+stops before it writes anything when a file changes a journey that is on.
+Email-journey turns a journey on, pauses or archives it, by the id email-apply
+printed; a wait under one hour needs --short-waits. Email-retry starts the
+journey's failed runs again, or the one named. Email-status reads whether the
+organization can send, its audiences and its journeys, and changes nothing.
 `
 
 type specification struct{ required, optional string }
@@ -97,7 +111,12 @@ var commands = map[string]specification{
 	"domain-add": {"site hostname", ""}, "domains": {"site", ""}, "domain": {"id", ""}, "domain-remove": {"id", ""},
 	"email-connection": {"endpoint", ""}, "wholesale-settings": {"site store applications", "fields"},
 	"wholesale-applications": {"site store", "limit"}, "wholesale-application": {"id", "reveal"},
+	"email-apply": {"account dir", ""}, "email-journey": {"id state", ""}, "email-retry": {"journey", "enrollment"}, "email-status": {"account", ""},
 }
+
+// switches names, for each command that takes one, its switch: an option
+// named alone, with no value, at most once.
+var switches = map[string]string{"email-journey": "short-waits"}
 
 // secretVariables names, for each command that carries a secret, the
 // environment variable it reads the secret from: a secret is never an
@@ -128,6 +147,13 @@ func parseCommand(args []string) (command, error) {
 	for i := 1; i < len(args); i++ {
 		key, flag := strings.CutPrefix(args[i], "--")
 		key, value, inline := strings.Cut(key, "=")
+		if name, ok := switches[c.name]; ok && flag && key == name {
+			if inline || c.values[key] != "" {
+				return command{}, invalid
+			}
+			c.values[key] = "on"
+			continue
+		}
 		if !flag || !contains(allowed, key) || c.values[key] != "" {
 			return command{}, invalid
 		}
@@ -163,6 +189,9 @@ func parseCommand(args []string) (command, error) {
 		}
 	}
 	if c.name == "confirm" && (c.values["deployable"] == "") != (c.values["hostname"] == "") || c.name == "status" && c.values["deployable"] != "" && c.values["run"] == "" {
+		return command{}, invalid
+	}
+	if c.name == "email-journey" && c.values["state"] != "on" && c.values["state"] != "paused" && c.values["state"] != "archived" {
 		return command{}, invalid
 	}
 	return c, nil
@@ -275,6 +304,14 @@ func (c command) perform(ctx context.Context, call deploycmd.Call, secret string
 		return deploycmd.WholesaleApplications(ctx, call, v["site"], v["store"], limit)
 	case "wholesale-application":
 		return deploycmd.WholesaleApplication(ctx, call, v["id"], v["reveal"])
+	case "email-apply":
+		return deploycmd.EmailApply(ctx, call, v["account"], os.DirFS(v["dir"]))
+	case "email-journey":
+		return deploycmd.EmailJourney(ctx, call, v["id"], v["state"], v["short-waits"] != "")
+	case "email-retry":
+		return deploycmd.EmailRetry(ctx, call, v["journey"], v["enrollment"])
+	case "email-status":
+		return deploycmd.EmailStatus(ctx, call, v["account"])
 	default:
 		return deploycmd.Status(ctx, call, v["package"], v["run"], v["deployable"])
 	}

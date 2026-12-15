@@ -20,8 +20,9 @@ import (
 var tree embed.FS
 
 // The instance's one connection is two instance secrets: the endpoint of its
-// ACS resource and the resource's access key.
-const endpointSecret, accessKeySecret = "EMAIL_ACS_ENDPOINT", "EMAIL_ACS_ACCESS_KEY"
+// ACS resource and the resource's access key. Campaigns reads whether both are
+// stored, never their values, to tell whether an organization can send.
+const EndpointSecret, AccessKeySecret = "EMAIL_ACS_ENDPOINT", "EMAIL_ACS_ACCESS_KEY"
 
 func init() {
 	dsl.RegisterTree("email", tree)
@@ -142,11 +143,11 @@ func (s *Service) sender(ctx context.Context) (*ACSSender, error) {
 	if s.secret == nil {
 		return nil, notConfigured()
 	}
-	endpoint, err := s.stored(ctx, endpointSecret)
+	endpoint, err := s.stored(ctx, EndpointSecret)
 	if err != nil {
 		return nil, err
 	}
-	key, err := s.stored(ctx, accessKeySecret)
+	key, err := s.stored(ctx, AccessKeySecret)
 	if err != nil {
 		return nil, err
 	}
@@ -188,7 +189,7 @@ func (s *Service) endpoint(ctx context.Context) (string, error) {
 	if s.secret == nil {
 		return "", nil
 	}
-	endpoint, err := s.secret(ctx, endpointSecret)
+	endpoint, err := s.secret(ctx, EndpointSecret)
 	switch {
 	case err == nil:
 		return endpoint, nil

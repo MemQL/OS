@@ -1,10 +1,11 @@
 // campaigns domain -- the owner's builtins: the saves, and an automation's
-// change of state and retry.
+// change of state and retry; and whether an organization can send.
 //
-// Each runs in the plug-in (campaigns/template.go, sender.go, audience.go,
-// journey_save.go, journey_retry.go) for a caller who holds the campaigns
-// manage part, and writes only through the app's own mutations. None of them
-// sends mail.
+// Each save, change and retry runs in the plug-in (campaigns/template.go,
+// sender.go, audience.go, journey_save.go, journey_retry.go) for a caller who
+// holds the campaigns manage part, and writes only through the app's own
+// mutations. Readiness (readiness.go) is for whoever may read the app, and
+// writes nothing. None of them sends mail.
 
 @sdk
 @executor("integration.campaigns.saveTemplate")
@@ -78,4 +79,13 @@ builtin campaignSetJourneyState {
 builtin campaignRetryEnrollments {
   journeyId      string!
   enrollmentIds  []string
+}
+
+@sdk
+@executor("integration.campaigns.sendingReadiness")
+@requiresCapability("read", "app:campaigns")
+@description("Say whether an organization can send email now, and with the sender senderIdentityId when one is named. Needs the right to send in the organization. Answers {accountId, ready, reason, senderRefusal, connection: {connected, fingerprint}}: reason is the first thing that keeps it from sending, an instance with no email connection before the sender's refusal, and empty when it is ready; senderRefusal is the sentence an automation shows while it holds its sends for the sender, empty when there is none; connected is whether the instance holds its email connection, and fingerprint the last characters of its access key. No secret value is read. This never sends mail and writes nothing.")
+builtin campaignSendingReadiness {
+  accountId         string!
+  senderIdentityId  string
 }
