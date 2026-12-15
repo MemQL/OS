@@ -109,6 +109,16 @@ func drafts() []draft {
 			),
 		},
 		{
+			kind: Kind{ID: "calendar", Name: "A calendar", Group: "time", Contents: contents("calendar"),
+				State: State{Step: "schedule", Pieces: map[string]json.RawMessage{"calendar": sample("calendar")}}},
+			ways: ways(map[string]string{},
+				way{id: "month", label: "A month", starter: "top-bar", options: map[string]string{"calendar": "month"}},
+				way{id: "week", label: "A week", starter: "top-bar", options: map[string]string{"calendar": "week"}},
+				way{id: "agenda", label: "An agenda", starter: "top-bar", options: map[string]string{"calendar": "agenda"}},
+				way{id: "line", label: "A timeline", starter: "top-bar", options: map[string]string{"calendar": "line"}},
+			),
+		},
+		{
 			kind: Kind{ID: "groups", Name: "People in groups", Group: "people", Contents: contents("groups"),
 				State: State{Step: "people", Pieces: map[string]json.RawMessage{"groups": sample("groups")}}},
 			ways: ways(map[string]string{},

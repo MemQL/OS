@@ -1,0 +1,301 @@
+/*
+ * A calendar: a month, a week, an agenda or a timeline. Days are on the
+ * surface and events on the wash, their words in an ink; an event's edge,
+ * the timeline's bars and the line for now carry a colour as a mark. Sizes
+ * and colours come from the look's custom properties and the palette.
+ */
+@scope (.mi) to (:scope .mi) {
+  .mi-calendar,
+  .mi-agenda,
+  .mi-agenda-day {
+    display: flex;
+    flex-direction: column;
+    gap: var(--mi-space-4);
+    min-inline-size: 0;
+  }
+
+  .mi-agenda-day { gap: var(--mi-space-2); }
+
+  /* Headings and the tag for now keep the body's leading: a look's tight
+     leading can be under the height of its letters, and both sit on a rule
+     or in a box. */
+  .mi-calendar h3 {
+    margin: 0;
+    font-size: var(--mi-size-body);
+    font-weight: var(--mi-weight-strong);
+    line-height: var(--mi-leading-body);
+  }
+
+  .mi-calendar .mi-tags { line-height: var(--mi-leading-body); }
+
+  /* A day in the agenda starts on a rule, above its heading: a look that
+     rules its facts draws its own rules under it. The tag for now is beside
+     the heading's words. */
+  .mi-agenda h3 {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--mi-space-2);
+    padding-block-start: var(--mi-space-2);
+    border-block-start: var(--mi-line) solid var(--mi-c-line);
+  }
+
+  /* From 560 pixels of the piece, the days run down two columns. */
+  @container mi-piece (width >= 560px) {
+    .mi-agenda {
+      display: block;
+      column-count: 2;
+      column-gap: var(--mi-space-6);
+    }
+
+    .mi-agenda-day {
+      break-inside: avoid;
+      padding-block-end: var(--mi-space-5);
+    }
+  }
+
+  /* A time, or a day and a time, stays on one line. The calendar's own
+     class names are read inside it only, so another kind may use them. */
+  .mi-calendar .mi-time {
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* A time a little wider than a skin's column for it runs into the gap, so the titles line up. */
+  .mi-agenda dt { min-inline-size: 0; }
+
+  .mi-calendar .mi-place {
+    display: block;
+    font-size: var(--mi-size-small);
+    font-weight: var(--mi-weight-regular);
+    color: var(--mi-c-textQuiet);
+  }
+
+  /* Words read aloud and not shown. */
+  .mi-calendar .mi-spoken {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .mi-calendar ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  /* An event on the wash, its edge marked. Its words take two lines at
+     most in a month, one in a week's band, and in a week at a time as
+     many as its time holds, cut short with an ellipsis. */
+  .mi-calendar .mi-event {
+    min-inline-size: 0;
+    padding: 0.1lh var(--mi-space-1);
+    background-color: var(--mi-c-wash);
+    border-inline-start: 3px solid var(--mi-c-series1);
+    border-radius: 2px;
+    color: var(--mi-c-text);
+    overflow: hidden;
+  }
+
+  .mi-calendar .mi-event,
+  .mi-calendar .mi-words {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: var(--mi-lines, 2);
+    overflow: hidden;
+    hyphens: auto;
+  }
+
+  .mi-calendar .mi-event .mi-time,
+  .mi-calendar .mi-more { color: var(--mi-c-textQuiet); }
+
+  /* The month: a week a row, from Monday; each day in range on the surface. */
+  .mi-month {
+    inline-size: 100%;
+    table-layout: fixed;
+    border-spacing: 2px;
+    font-size: var(--mi-size-small);
+    line-height: var(--mi-leading-tight);
+  }
+
+  .mi-month caption {
+    padding-block-end: var(--mi-space-2);
+    text-align: start;
+    font-size: var(--mi-size-body);
+    font-weight: var(--mi-weight-strong);
+  }
+
+  .mi-month th {
+    padding-inline: var(--mi-space-1);
+    text-align: start;
+    font-weight: var(--mi-weight-regular);
+    color: var(--mi-c-textQuiet);
+  }
+
+  .mi-month td {
+    block-size: 5.5rem;
+    padding: var(--mi-space-1);
+    vertical-align: top;
+    background-color: var(--mi-c-surface);
+    border: var(--mi-line) solid var(--mi-c-line);
+  }
+
+  .mi-month td[data-outside] {
+    background: none;
+    border-color: transparent;
+    color: var(--mi-c-textQuiet);
+  }
+
+  .mi-month td[aria-current] { outline: 2px solid var(--mi-c-accentEdge); outline-offset: -2px; }
+
+  .mi-month .mi-day {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--mi-space-1);
+    margin-block-end: var(--mi-space-1);
+  }
+
+  .mi-month ul {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .mi-month .mi-more { margin: var(--mi-space-1) 0 0; }
+
+  /*
+   * The week: the hours' labels, then a column a day, each a subgrid of
+   * three rows: the day's name, the band of bars, and its hours. An hour is
+   * 2.75 lines of the week's small text (HOUR in calendar.ts), so an event's
+   * height tells how many lines of words it holds.
+   */
+  .mi-week {
+    --mi-hour: 2.75lh;
+    --mi-row: 1.4lh;
+    display: grid;
+    grid-template-columns: auto repeat(7, minmax(0, 1fr));
+    grid-template-rows: auto calc(var(--mi-band) * var(--mi-row)) calc(var(--mi-hours) * var(--mi-hour));
+    column-gap: 2px;
+    font-size: var(--mi-size-small);
+    line-height: var(--mi-leading-tight);
+  }
+
+  .mi-week > *,
+  .mi-week ul {
+    display: grid;
+    grid-row: 1 / -1;
+    grid-template-rows: subgrid;
+    grid-template-columns: minmax(0, 1fr);
+    min-inline-size: 0;
+  }
+
+  .mi-week-day > * { grid-column: 1; }
+
+  .mi-week ul {
+    grid-row: 2 / -1;
+    background: repeating-linear-gradient(transparent 0 calc(var(--mi-hour) - 1px), var(--mi-c-sunken) 0 var(--mi-hour)) 0 calc(var(--mi-band) * var(--mi-row)) / 100% calc(var(--mi-hours) * var(--mi-hour)) no-repeat;
+  }
+
+  .mi-week-day {
+    background-color: var(--mi-c-surface);
+    border: var(--mi-line) solid var(--mi-c-line);
+  }
+
+  .mi-week-day[data-outside] {
+    background: none;
+    border-color: transparent;
+    color: var(--mi-c-textQuiet);
+  }
+
+  .mi-week h3 {
+    padding: var(--mi-space-1);
+    font-size: inherit;
+  }
+
+  .mi-week h3[aria-current] { color: var(--mi-c-accentText); }
+
+  .mi-week-hours > *,
+  .mi-week .mi-now,
+  .mi-week li {
+    grid-area: 2 / 1;
+    align-self: start;
+    margin-block-start: calc(var(--mi-top, 0) * var(--mi-hour));
+  }
+
+  .mi-week-hours > *,
+  .mi-week .mi-now { grid-row: 3; }
+
+  .mi-week-hours > * {
+    max-inline-size: 6em;
+    padding-inline-end: var(--mi-space-1);
+    color: var(--mi-c-textQuiet);
+    font-variant-numeric: tabular-nums;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .mi-week-hours .mi-now-word,
+  .mi-timeline .mi-now-word { color: var(--mi-c-accentText); }
+
+  /* A bar in the band, in its row: one line, its height its own, so no second line shows under it. */
+  .mi-week li {
+    --mi-lines: 1;
+    grid-row: 1;
+    margin-block-start: calc(var(--mi-at, 0) * var(--mi-row));
+  }
+
+  /* An event at its time and for as long as it lasts, those at once side by side. */
+  .mi-week .mi-timed {
+    display: block;
+    container-type: inline-size;
+    grid-row: 2;
+    z-index: 1;
+    inline-size: calc(100% / var(--mi-cols) - 2px);
+    block-size: calc(var(--mi-size) * var(--mi-hour) - 1px);
+    margin-block-start: calc(var(--mi-top) * var(--mi-hour));
+    margin-inline-start: calc(100% * var(--mi-col) / var(--mi-cols));
+    padding-inline: 2px;
+  }
+
+  /* An event too narrow for its time and a word: its title on one line, cut
+     short, and its time for a screen reader only. */
+  @container (width < 5em) {
+    .mi-timed .mi-words {
+      display: block;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+
+    .mi-timed .mi-time {
+      position: absolute;
+      inline-size: 1px;
+      block-size: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+  }
+
+  /* The line for now, under the events. */
+  .mi-week .mi-now {
+    z-index: 0;
+    margin-block-start: calc(var(--mi-top) * var(--mi-hour) - 1px);
+    border-block-start: 2px solid var(--mi-c-accentEdge);
+  }
+
+  /* The timeline: titles over the picture, cut short where they would leave it. */
+  .mi-timeline .mi-labels > * {
+    max-inline-size: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .mi-timeline-days > * { color: var(--mi-c-textQuiet); }
+  .mi-timeline :is(.mi-weekend, .mi-tick) { fill: var(--mi-c-sunken); }
+  .mi-timeline .mi-now-line { stroke: var(--mi-c-accentEdge); }
+}

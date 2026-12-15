@@ -11074,6 +11074,286 @@
       ]
     },
     {
+      "id": "calendar",
+      "name": "A calendar",
+      "group": "time",
+      "contents": {
+        "format": 1,
+        "screen": "example/calendar",
+        "words": {
+          "all-day": "All day",
+          "more": "more",
+          "now": "Now",
+          "table": "Show the schedule as a list"
+        },
+        "steps": [
+          {
+            "id": "schedule",
+            "title": "Schedule",
+            "lead": "What the team has planned for the month, and where.",
+            "calendar": {
+              "id": "plans",
+              "label": "What is on",
+              "empty": "Nothing is planned yet."
+            }
+          }
+        ]
+      },
+      "state": {
+        "step": "schedule",
+        "pieces": {
+          "calendar": {
+            "from": "2026-12-01",
+            "to": "2026-12-31",
+            "now": "2026-12-14T09:30",
+            "events": [
+              {
+                "id": "planning",
+                "title": "Planning",
+                "start": "2026-12-01T10:00",
+                "end": "2026-12-01T11:00",
+                "place": "Meeting room"
+              },
+              {
+                "id": "fair",
+                "title": "Book fair",
+                "start": "2026-12-08",
+                "end": "2026-12-10",
+                "allDay": true,
+                "place": "Exhibition hall"
+              },
+              {
+                "id": "review",
+                "title": "Layout review",
+                "start": "2026-12-14T10:00",
+                "end": "2026-12-14T11:30",
+                "place": "Studio"
+              },
+              {
+                "id": "shoot",
+                "title": "Photo shoot",
+                "start": "2026-12-14T11:00",
+                "end": "2026-12-14T13:00",
+                "place": "Studio"
+              },
+              {
+                "id": "copy",
+                "title": "Copy check",
+                "start": "2026-12-14T15:00",
+                "end": "2026-12-14T16:00"
+              },
+              {
+                "id": "training",
+                "title": "Training day",
+                "start": "2026-12-16",
+                "end": "2026-12-16",
+                "allDay": true,
+                "place": "Meeting room"
+              },
+              {
+                "id": "proofs",
+                "title": "Print proofs",
+                "start": "2026-12-17T09:00",
+                "end": "2026-12-17T10:00",
+                "place": "Print shop"
+              },
+              {
+                "id": "check-in",
+                "title": "Team check-in",
+                "start": "2026-12-17T10:30",
+                "end": "2026-12-17T11:00"
+              },
+              {
+                "id": "cover",
+                "title": "Cover shoot",
+                "start": "2026-12-17T13:00",
+                "end": "2026-12-17T15:30",
+                "place": "Studio"
+              },
+              {
+                "id": "deadline",
+                "title": "Print deadline",
+                "start": "2026-12-17T17:00",
+                "end": "2026-12-17T17:00"
+              },
+              {
+                "id": "delivery",
+                "title": "Delivery",
+                "start": "2026-12-22T08:00",
+                "end": "2026-12-22T09:00",
+                "place": "Loading bay"
+              },
+              {
+                "id": "wrap-up",
+                "title": "Wrap-up",
+                "start": "2026-12-29T14:00",
+                "end": "2026-12-29T15:00",
+                "place": "Meeting room"
+              }
+            ]
+          }
+        }
+      },
+      "ways": [
+        {
+          "id": "month",
+          "label": "A month",
+          "arrangement": {
+            "format": 1,
+            "screen": "example/calendar",
+            "shape": "93276a1f4ecc019f8287cce316fd8b678ccc534cad3d8215d7ba1d3ea1e6c6c0",
+            "frame": "top",
+            "regions": {
+              "bar": [
+                "brand"
+              ],
+              "main": [
+                "title",
+                "lead",
+                "calendar"
+              ]
+            },
+            "options": {
+              "align": "start",
+              "surface": "plain",
+              "width": "wide",
+              "actions": "full",
+              "alternatives": "divider",
+              "notices": "inline",
+              "brand": "mark-and-name",
+              "brandSize": "small",
+              "progress": "none",
+              "asideSide": "start",
+              "collection": "cards",
+              "figures": "tiles",
+              "shares": "pie",
+              "calendar": "month",
+              "links": "web",
+              "process": "across",
+              "groups": "board"
+            }
+          }
+        },
+        {
+          "id": "week",
+          "label": "A week",
+          "arrangement": {
+            "format": 1,
+            "screen": "example/calendar",
+            "shape": "93276a1f4ecc019f8287cce316fd8b678ccc534cad3d8215d7ba1d3ea1e6c6c0",
+            "frame": "top",
+            "regions": {
+              "bar": [
+                "brand"
+              ],
+              "main": [
+                "title",
+                "lead",
+                "calendar"
+              ]
+            },
+            "options": {
+              "align": "start",
+              "surface": "plain",
+              "width": "wide",
+              "actions": "full",
+              "alternatives": "divider",
+              "notices": "inline",
+              "brand": "mark-and-name",
+              "brandSize": "small",
+              "progress": "none",
+              "asideSide": "start",
+              "collection": "cards",
+              "figures": "tiles",
+              "shares": "pie",
+              "calendar": "week",
+              "links": "web",
+              "process": "across",
+              "groups": "board"
+            }
+          }
+        },
+        {
+          "id": "agenda",
+          "label": "An agenda",
+          "arrangement": {
+            "format": 1,
+            "screen": "example/calendar",
+            "shape": "93276a1f4ecc019f8287cce316fd8b678ccc534cad3d8215d7ba1d3ea1e6c6c0",
+            "frame": "top",
+            "regions": {
+              "bar": [
+                "brand"
+              ],
+              "main": [
+                "title",
+                "lead",
+                "calendar"
+              ]
+            },
+            "options": {
+              "align": "start",
+              "surface": "plain",
+              "width": "wide",
+              "actions": "full",
+              "alternatives": "divider",
+              "notices": "inline",
+              "brand": "mark-and-name",
+              "brandSize": "small",
+              "progress": "none",
+              "asideSide": "start",
+              "collection": "cards",
+              "figures": "tiles",
+              "shares": "pie",
+              "calendar": "agenda",
+              "links": "web",
+              "process": "across",
+              "groups": "board"
+            }
+          }
+        },
+        {
+          "id": "line",
+          "label": "A timeline",
+          "arrangement": {
+            "format": 1,
+            "screen": "example/calendar",
+            "shape": "93276a1f4ecc019f8287cce316fd8b678ccc534cad3d8215d7ba1d3ea1e6c6c0",
+            "frame": "top",
+            "regions": {
+              "bar": [
+                "brand"
+              ],
+              "main": [
+                "title",
+                "lead",
+                "calendar"
+              ]
+            },
+            "options": {
+              "align": "start",
+              "surface": "plain",
+              "width": "wide",
+              "actions": "full",
+              "alternatives": "divider",
+              "notices": "inline",
+              "brand": "mark-and-name",
+              "brandSize": "small",
+              "progress": "none",
+              "asideSide": "start",
+              "collection": "cards",
+              "figures": "tiles",
+              "shares": "pie",
+              "calendar": "line",
+              "links": "web",
+              "process": "across",
+              "groups": "board"
+            }
+          }
+        }
+      ]
+    },
+    {
       "id": "groups",
       "name": "People in groups",
       "group": "people",

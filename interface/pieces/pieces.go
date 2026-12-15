@@ -28,9 +28,10 @@ import (
 // adds its one line, in the order figures, shares, calendar, links, process,
 // groups.
 var checks = map[string]func([]byte) error{
-	"figures": checkFigures,
-	"shares":  checkShares,
-	"groups":  checkGroups,
+	"figures":  checkFigures,
+	"shares":   checkShares,
+	"calendar": checkCalendar,
+	"groups":   checkGroups,
 }
 
 // Check checks the data of a piece of the role: strict JSON, then the

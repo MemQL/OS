@@ -1,0 +1,19 @@
+{
+  "from": "2026-12-01",
+  "to": "2026-12-31",
+  "now": "2026-12-14T09:30",
+  "events": [
+    {"id": "planning", "title": "Planning", "start": "2026-12-01T10:00", "end": "2026-12-01T11:00", "place": "Meeting room"},
+    {"id": "fair", "title": "Book fair", "start": "2026-12-08", "end": "2026-12-10", "allDay": true, "place": "Exhibition hall"},
+    {"id": "review", "title": "Layout review", "start": "2026-12-14T10:00", "end": "2026-12-14T11:30", "place": "Studio"},
+    {"id": "shoot", "title": "Photo shoot", "start": "2026-12-14T11:00", "end": "2026-12-14T13:00", "place": "Studio"},
+    {"id": "copy", "title": "Copy check", "start": "2026-12-14T15:00", "end": "2026-12-14T16:00"},
+    {"id": "training", "title": "Training day", "start": "2026-12-16", "end": "2026-12-16", "allDay": true, "place": "Meeting room"},
+    {"id": "proofs", "title": "Print proofs", "start": "2026-12-17T09:00", "end": "2026-12-17T10:00", "place": "Print shop"},
+    {"id": "check-in", "title": "Team check-in", "start": "2026-12-17T10:30", "end": "2026-12-17T11:00"},
+    {"id": "cover", "title": "Cover shoot", "start": "2026-12-17T13:00", "end": "2026-12-17T15:30", "place": "Studio"},
+    {"id": "deadline", "title": "Print deadline", "start": "2026-12-17T17:00", "end": "2026-12-17T17:00"},
+    {"id": "delivery", "title": "Delivery", "start": "2026-12-22T08:00", "end": "2026-12-22T09:00", "place": "Loading bay"},
+    {"id": "wrap-up", "title": "Wrap-up", "start": "2026-12-29T14:00", "end": "2026-12-29T15:00", "place": "Meeting room"}
+  ]
+}

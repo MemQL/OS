@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "screen": "example/calendar",
+  "words": {
+    "table": "Show the schedule as a list",
+    "now": "Now",
+    "more": "more",
+    "all-day": "All day"
+  },
+  "steps": [
+    { "id": "schedule", "title": "Schedule", "lead": "What the team has planned for the month, and where.",
+      "calendar": { "id": "plans", "label": "What is on", "empty": "Nothing is planned yet." } }
+  ]
+}
