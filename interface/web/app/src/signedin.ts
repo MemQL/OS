@@ -26,7 +26,7 @@ import { signOut as endSession } from "./flow/session";
 import { wearSkin } from "./draw/plain/skin";
 import { dress } from "./draw/plain/tokens";
 import { loadWelcome, type Loaded, type WelcomePort } from "./firstvisit";
-import { combinationOf, knownOf, listedKit, personEntry, personLookOf, saveVisit, settleLook, type EntryKeep, type PersonLook, type Settled } from "./ownlook";
+import { combinationOf, knownOf, listedKit, personEntry, personLookOf, saveVisit, settleLook, takeMark, type EntryKeep, type PersonLook, type Settled } from "./ownlook";
 import { LOADING_DELAY_MS, pageTitle, still, viewFor, viewIn, type ShellPlace } from "./shell";
 
 /** What the signed-in part works with. */
@@ -439,17 +439,18 @@ export function startSignedIn(
   /**
    * The person's look after sign-in (settleLook), kept in step with the
    * browser's entry with the kits the welcome's document lists; undefined
-   * when the account could not be read, which takes the tab's mark off all
-   * the same.
+   * when the account could not be read. The tab's mark is taken off first,
+   * before anything waits, and settleLook is told what it was; a sign-in
+   * that has stopped saves nothing more and writes no entry.
    */
   const settle = async (): Promise<Settled | undefined> => {
+    const own = deps.keep;
+    const marked = takeMark(own);
+    const keep: EntryKeep | undefined = own && { read: () => own.read(), write: (text) => own.write(text), marked: () => marked, unmark: () => {} };
     try {
       const accountId = await accountOf();
-      if (accountId !== undefined) return await settleLook(api, accountId, deps.keep, () => deps.clock.now(), listedKits);
-      if (deps.keep && !stopped) {
-        deps.keep.unmark();
-        reportError(new Error("after sign-in: the person's account could not be read"));
-      }
+      if (accountId !== undefined) return await settleLook(api, accountId, keep, () => deps.clock.now(), listedKits, () => !stopped);
+      if (keep && !stopped) reportError(new Error("after sign-in: the person's account could not be read"));
     } catch (e) {
       reportError(e);
     }

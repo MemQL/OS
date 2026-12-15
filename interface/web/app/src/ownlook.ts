@@ -321,7 +321,11 @@ export interface Settled {
  * 3. The entry is set as settledEntry says: to the person's look, when they
  *    have one or the browser held picks, so the screens before sign-in match
  *    it next time; to I already have an account when it held none.
- * 4. The tab's mark is taken off, whatever happened.
+ *
+ * The tab's mark is taken off first, before anything waits, so a sign-in
+ * that comes after on this tab never finds it. A sign-in that has ended
+ * meanwhile (live says no longer: signed out, or another took its place)
+ * saves nothing more and writes no entry when its late answers come.
  *
  * Without keep, only the look is read. Nothing here throws: a failure is
  * reported once, and a read or a save that got no answer leaves the entry as
@@ -333,10 +337,12 @@ export async function settleLook(
   keep: EntryKeep | undefined,
   now: () => number,
   kits: () => Promise<readonly string[] | undefined> = () => Promise.resolve(undefined),
+  live: () => boolean = () => true,
 ): Promise<Settled> {
   let problem: string | undefined;
   let person: PersonLook | undefined;
   let saved = false;
+  const marked = takeMark(keep);
   const listed = keep ? kits().catch(() => undefined) : Promise.resolve(undefined);
   try {
     const read = await api.call("interfaceLookRead", { accountId });
@@ -346,9 +352,8 @@ export async function settleLook(
       problem = `the person's look could not be read (${read.kind})`;
       return { person, saved };
     }
-    if (!keep) return { person, saved };
+    if (!keep || !live()) return { person, saved };
     const entry = entryIn(keep);
-    const marked = keep.marked();
     const welcomed = entry.kept.state === "done" && !entry.saved ? entry.kept : undefined;
     if (welcomed) {
       for (let race = 0; ; race++) {
@@ -375,6 +380,7 @@ export async function settleLook(
             return { person, saved };
           }
           person = fresh;
+          if (!live()) return { person, saved };
           continue;
         }
         problem = answer.kind === "lost" ? "the welcome's picks lost to another tab twice, and are dropped" : `the welcome's picks were refused (${answer.reason}), and are dropped`;
@@ -382,20 +388,29 @@ export async function settleLook(
       }
     }
     const text = settledEntry(person, entry.kept, await listed, now());
-    if (text !== undefined) keep.write(text);
+    if (text !== undefined && live()) keep.write(text);
     return { person, saved };
   } catch (e) {
     problem ??= e instanceof Error ? e.message : String(e);
     return { person, saved };
   } finally {
-    if (keep) {
-      try {
-        keep.unmark();
-      } catch (e) {
-        reportError(e);
-      }
-    }
     if (problem && keep) reportError(new Error(`after sign-in: ${problem}`));
+  }
+}
+
+/**
+ * Takes the tab's mark off and says whether it was there; false without
+ * keep. A browser that keeps nothing is reported, and counts as unmarked.
+ */
+export function takeMark(keep: EntryKeep | undefined): boolean {
+  if (!keep) return false;
+  try {
+    const marked = keep.marked();
+    keep.unmark();
+    return marked;
+  } catch (e) {
+    reportError(e);
+    return false;
   }
 }
 

@@ -793,6 +793,11 @@
     visibility: hidden;
   }
 
+  /* So does the combination's line, which is not the person's until saved. */
+  .mw-yours[data-unsaved] {
+    visibility: hidden;
+  }
+
   .mw-screens {
     --cap: 3.25rem;
     --most: 520px;

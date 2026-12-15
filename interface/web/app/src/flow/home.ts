@@ -3,11 +3,12 @@
 // Your look and to sign out. When the person's look says a card is due, and
 // the welcome's examples have loaded, home offers it instead: an invitation
 // to pick a look for the first time, or to a check-in.
-import type { ApiPort, Clock } from "../ports";
+import type { ApiOutcome, ApiPort, Clock } from "../ports";
 import type { PersonLook } from "../ownlook";
 import type { Examples } from "./look";
 import { personLookOf } from "../ownlook";
 import { systemClock } from "../http/clock";
+import { VIEW_TIMEOUT_MS } from "../http/views";
 import { callEnd, makeFlow, type Core, type Flow } from "./flow";
 import { apiNotice } from "./refusal";
 
@@ -77,7 +78,9 @@ export function factsOf(user: Loose[], mine: Loose[], words: Record<string, stri
  * ends.startPicking with the person's look; Not now puts the card off
  * (interfaceLookSnooze) and goes to the step home, whatever the answer; Your
  * look opens it, as from home. A look that cannot be read, or examples that
- * do not load, give home with no card.
+ * do not load, give home with no card. The read waits VIEW_TIMEOUT_MS at
+ * most, as the first screen after sign-in does: past it, home is shown with
+ * no card, and the read may end behind it.
  */
 export function homeFlow(
   api: ApiPort,
@@ -93,7 +96,10 @@ export function homeFlow(
   const cardDue = async (rows: Record<string, unknown>[]): Promise<string | undefined> => {
     if (!ends.startPicking || !options.examples) return undefined;
     accountId = accountIdOf(rows);
-    const read = await api.call("interfaceLookRead", { accountId });
+    let limit = () => {};
+    const late = new Promise<ApiOutcome>((resolve) => (limit = (options.clock ?? systemClock).after(VIEW_TIMEOUT_MS, () => resolve({ kind: "unreachable" }))));
+    const read = await Promise.race([api.call("interfaceLookRead", { accountId }), late]);
+    limit();
     const p = personLookOf(read);
     if (!p || !CARDS.includes(p.card)) return undefined;
     let examples: Examples | null = null;

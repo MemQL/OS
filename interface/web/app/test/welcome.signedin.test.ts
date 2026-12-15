@@ -96,7 +96,7 @@ test("welcome signed in: the first visit's steps with no opening, Not now for I 
   }
 });
 
-test("welcome signed in: a check-in says Updated. only once saved; a save that fails says so in place, offers Try again, and going back leaves it", async () => {
+test("welcome signed in: a check-in says Updated., and which combination is the person's, only once saved; a save that fails says so in place, offers Try again, and going back leaves it", async () => {
   const doc = await served();
   const known = knownIn(doc);
   const page = pageSave("Back to home");
@@ -109,6 +109,8 @@ test("welcome signed in: a check-in says Updated. only once saved; a save that f
     pick(w.host, 0);
     same(page.results.length, 1, "the result handed to the page");
     ok(!seen(heading(w.host)), "Updated. is said before the save answers");
+    const yours = w.host.querySelector(".mw-yours");
+    ok(yours && !seen(yours), `while it saves: ${yours?.textContent}`);
     ok(busy(any(w.host, "Back to home")), "the way back is not busy while it saves");
 
     page.answer("Your picks weren't saved. Try again.");
@@ -117,6 +119,7 @@ test("welcome signed in: a check-in says Updated. only once saved; a save that f
     ok(seen(heading(w.host)), "the notice is not seen");
     same(document.activeElement, heading(w.host), "the focus, on the notice");
     ok(!seen(w.host.querySelector(".mw-line")), "the line under Updated., when not saved");
+    ok(!seen(yours), `after a failed save: ${yours.textContent}`);
     const again = button(w.host, "Try again");
     ok(again && again.dataset.weight === "primary", "Try again, the primary action");
     same(button(w.host, "Back to home")?.dataset.weight, "secondary", "the way back's weight beside Try again");
@@ -134,6 +137,7 @@ test("welcome signed in: a check-in says Updated. only once saved; a save that f
     await settled();
     same(words(heading(w.host)), "Updated.", "the headline once saved");
     same(said(w.host, ".mw-line"), "From now on, your screens follow these picks.", "the line once saved");
+    ok(seen(yours) && /^Yours is combination [\d,]+ of [\d,]+\. Change it any time\.$/.test(yours.textContent ?? ""), `the combination's line once saved: ${yours.textContent}`);
     ok(!button(w.host, "Try again"), "Try again once saved");
     same(button(w.host, "Back to home")?.dataset.weight, "primary", "the way back's weight once saved");
     press(w.host, "Back to home");

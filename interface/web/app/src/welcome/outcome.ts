@@ -1,8 +1,9 @@
 // The result: a headline for why the welcome stops here, three screens drawn
 // from the picks, with under each its layout and where that came from, what
 // is clear enough to name, and the number of the person's combination. For a
-// signed-in person the headline waits until the page has saved the result,
-// and a save that did not go through puts the page's notice in its place.
+// signed-in person the headline, and the line that says which combination
+// is theirs, wait until the page has saved the result, and a save that did
+// not go through puts the page's notice in the headline's place.
 import { count, expectedWay, next, result, type Reason, type Visit } from "./rules";
 import type { Shots } from "./example";
 import type { WelcomeKind } from "./types";
@@ -51,15 +52,15 @@ export interface OutcomeView {
   /** Takes down its screens. */
   drop(): void;
   /**
-   * Signed in, while the page saves the result: the headline and its line
-   * wait, unseen in their place, and every action is held, the one that
-   * waits on the save shown busy. After a save that did not go through, the
-   * notice stays, and Try again is the one busy.
+   * Signed in, while the page saves the result: the headline and its line,
+   * and the combination's line, wait unseen in their place, and every action
+   * is held, the one that waits on the save shown busy. After a save that
+   * did not go through, the notice stays, and Try again is the one busy.
    */
   saving(): void;
-  /** Saved: the headline and its line, and the way on. */
+  /** Saved: the headline and its line, the combination's line, and the way on. */
   saved(): void;
-  /** Not saved: the notice in the headline's place, with Try again, and the way back beside it. */
+  /** Not saved: the notice in the headline's place, with Try again, and the way back beside it; the combination's line stays unseen. */
   failed(notice: string): void;
 }
 
@@ -100,6 +101,8 @@ export function outcomeView(o: {
   const more = !later && next(visit) !== null;
   const on = o.back ?? (later ? w.home : w.go);
   const bar = el("div", "mw-bar mw-pair");
+  /** Yours is combination N: kept in its place but unseen while a save waits or after it failed. */
+  const yours = el("p", "mw-yours", w.yours(r.number, count(doc)));
   /** The bar: Keep going when there is more to ask, and the way on; or, not saved, the way back beside Try again. */
   const fill = (unsaved: boolean) =>
     bar.replaceChildren(
@@ -113,7 +116,7 @@ export function outcomeView(o: {
     "mw-controls",
     r.chips.length > 0 && el("ul", "mw-chips", ...r.chips.map((c) => el("li", "", c.label))),
     bar,
-    el("div", "mw-under", action("rback", "quiet", words.back), el("p", "mw-yours", w.yours(r.number, count(doc)))),
+    el("div", "mw-under", action("rback", "quiet", words.back), yours),
   );
   const node = el("main", "mw-main mw-result", question, screens, controls);
 
@@ -136,6 +139,7 @@ export function outcomeView(o: {
     },
     saving() {
       if (!unsaved) question.toggleAttribute("data-waiting", true);
+      yours.toggleAttribute("data-unsaved", true);
       hold(bar.querySelector<HTMLElement>(unsaved ? '[data-act="again"]' : '[data-act="go"]'));
     },
     saved() {
@@ -143,6 +147,7 @@ export function outcomeView(o: {
       title.textContent = headline;
       line.hidden = false;
       question.removeAttribute("data-waiting");
+      yours.removeAttribute("data-unsaved");
       fill(false);
       hold(null);
     },
@@ -151,6 +156,7 @@ export function outcomeView(o: {
       title.textContent = notice;
       line.hidden = true;
       question.removeAttribute("data-waiting");
+      yours.toggleAttribute("data-unsaved", true);
       fill(true);
       hold(null);
     },

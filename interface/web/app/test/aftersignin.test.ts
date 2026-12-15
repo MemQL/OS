@@ -514,6 +514,87 @@ test("after sign-in: the first screen waits for the look at most VIEW_TIMEOUT_MS
   }
 });
 
+test("after sign-in: when every read of the look hangs, home is still drawn by the limit, with a way to sign out", async () => {
+  const look = fakeOwnLook({ card: "first" });
+  const api = instanceApi(look, { interfaceLookRead: () => new Promise<ApiOutcome>(() => {}) });
+  const page = signedInAt("/", api, fakeKeep(null, false).keep);
+  try {
+    for (let i = 0; i < 10; i++) await settled();
+    page.clock.advance(VIEW_TIMEOUT_MS);
+    for (let i = 0; i < 40; i++) await settled();
+    page.clock.advance(VIEW_TIMEOUT_MS);
+    await until("home is drawn two limits after sign-in", () => homeDrawn(page.host));
+    ok(own(page.host, "button").some((b) => b.textContent === "Sign out"), "no way to sign out");
+  } finally {
+    page.stop();
+  }
+});
+
+test("after sign-in: on a shared tab, a sign-in that comes while an earlier one still waits never saves the earlier picks over a person's look", async () => {
+  const waits: [string, Record<string, ApiAnswer>][] = [
+    ["A's accounts", { myAccounts: () => new Promise<ApiOutcome>(() => {}) }],
+    ["A's look", { interfaceLookRead: () => new Promise<ApiOutcome>(() => {}) }],
+    ["A's save", { interfaceLookSaveWelcome: () => new Promise<ApiOutcome>(() => {}) }],
+  ];
+  for (const [what, held] of waits) {
+    const { keep, kept } = fakeKeep(finished(), true);
+    // A finished the welcome on this tab and signs in; the instance is slow, and the first screen opens at the limit.
+    const apiA = instanceApi(fakeOwnLook(), held);
+    const a = signedInAt("/", apiA, keep);
+    try {
+      for (let i = 0; i < 10; i++) await settled();
+      a.clock.advance(VIEW_TIMEOUT_MS);
+      for (let i = 0; i < 20; i++) await settled();
+      same(kept.tab, null, `${what} waiting: the tab's mark`);
+    } finally {
+      a.stop();
+    }
+    // A signs out; B, who has a look of their own, signs in on the same tab.
+    const apiB = instanceApi(fakeOwnLook({ own: { look: "bold", density: "compact", mode: "dark" } }));
+    const b = signedInAt("/", apiB, keep);
+    try {
+      await until(`${what} waiting: B's home is drawn`, () => homeDrawn(b.host));
+      same(saves(apiB.calls), [], `${what} waiting: B's look saved over with A's picks`);
+    } finally {
+      b.stop();
+    }
+  }
+});
+
+test("after sign-in: a sign-in that has stopped saves nothing and writes no entry when its late answers come", async () => {
+  // A's read answers after A signed out: no save is sent, and the entry is left as it was.
+  {
+    const look = fakeOwnLook();
+    const read = look.answers["interfaceLookRead"] as () => ApiOutcome;
+    let release: () => void = () => {};
+    const late = new Promise<void>((resolve) => (release = resolve));
+    const api = instanceApi(look, { interfaceLookRead: () => late.then(read) });
+    const { keep, kept } = fakeKeep(finished(), true);
+    const page = signedInAt("/", api, keep);
+    for (let i = 0; i < 10; i++) await settled();
+    page.stop();
+    release();
+    for (let i = 0; i < 40; i++) await settled();
+    same(saves(api.calls), [], "the saves after the late read");
+    same([kept.writes, kept.entry], [0, finished()], "the entry after the late read");
+  }
+  // A's save answers after A signed out: the entry is left as it was.
+  {
+    const look = fakeOwnLook();
+    const save = look.answers["interfaceLookSaveWelcome"] as (args: Record<string, string | number>) => ApiOutcome;
+    let release: () => void = () => {};
+    const late = new Promise<void>((resolve) => (release = resolve));
+    const api = instanceApi(look, { interfaceLookSaveWelcome: (args) => late.then(() => save(args)) });
+    const { keep, kept } = fakeKeep(finished(), true);
+    const page = signedInAt("/", api, keep);
+    await until("A's save is sent", () => saves(api.calls).length === 1);
+    page.stop();
+    release();
+    for (let i = 0; i < 40; i++) await settled();
+    same([kept.writes, kept.entry, kept.tab], [0, finished(), null], "the entry and the mark after the late save");
+  }
+});
+
 test("after sign-in: the browser keeps only a kit the welcome's document lists", async () => {
   // A member of an account whose kits the primary account does not offer: the entry keeps the first kit the document lists.
   const look = fakeOwnLook({ kits: [{ id: "house-colours", name: "House colours" }], own: { look: "paper" } });
