@@ -27,7 +27,9 @@ import (
 // decode, then holds it to the kind's own limits. A hand-kept list: each kind
 // adds its one line, in the order figures, shares, calendar, links, process,
 // groups.
-var checks = map[string]func([]byte) error{}
+var checks = map[string]func([]byte) error{
+	"figures": checkFigures,
+}
 
 // Check checks the data of a piece of the role: strict JSON, then the
 // kind's own limits. A role with no check yet refuses any data.

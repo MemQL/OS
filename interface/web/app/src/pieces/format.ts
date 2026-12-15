@@ -7,6 +7,7 @@ const MINUS = "−";
 const small = new Intl.NumberFormat("en", { maximumFractionDigits: 1 });
 const grouped = new Intl.NumberFormat("en", { maximumFractionDigits: 0 });
 const compact = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
+const exact = new Intl.NumberFormat("en", { maximumFractionDigits: 2 });
 
 function known(v: number | null | undefined): v is number {
   return typeof v === "number" && Number.isFinite(v);
@@ -25,10 +26,15 @@ function withUnit(text: string, unit?: string): string {
   return unit === "%" ? `${text}%` : `${text} ${unit}`;
 }
 
-/** A number for people, with its unit after it when it has one: "3.5", "1,234", "12.9K", "182 ms", "−4". */
-export function number(v: number | null | undefined, unit?: string): string {
+/**
+ * A number for people, with its unit after it when it has one: "3.5",
+ * "1,234", "12.9K", "182 ms", "−4". Exact, it keeps every digit, grouped,
+ * and two decimals at most ("12,202", "3.14"), as a table or a readout
+ * gives a value.
+ */
+export function number(v: number | null | undefined, unit?: string, exactly = false): string {
   if (!known(v)) return MISSING;
-  const text = digits(Math.abs(v));
+  const text = exactly ? exact.format(Math.abs(v)) : digits(Math.abs(v));
   return withUnit(v < 0 && text !== "0" ? MINUS + text : text, unit);
 }
 

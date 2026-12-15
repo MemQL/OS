@@ -1,0 +1,405 @@
+{
+  "period": "week",
+  "periods": [
+    {
+      "id": "day",
+      "counters": [
+        {
+          "id": "visits",
+          "label": "Visits",
+          "value": 2139,
+          "before": 1991,
+          "better": "up"
+        },
+        {
+          "id": "sign-ins",
+          "label": "Sign-ins",
+          "value": 50,
+          "before": 49,
+          "better": "up"
+        },
+        {
+          "id": "response",
+          "label": "Response time",
+          "value": 178,
+          "unit": "ms",
+          "before": 184,
+          "better": "down"
+        },
+        {
+          "id": "errors",
+          "label": "Errors",
+          "value": 1,
+          "before": 0,
+          "better": "down"
+        }
+      ],
+      "series": [
+        {
+          "id": "visits",
+          "label": "Visits",
+          "points": [
+            {"at": "00:00", "value": 32},
+            {"at": "01:00", "value": 31},
+            {"at": "02:00", "value": 29},
+            {"at": "03:00", "value": 29},
+            {"at": "04:00", "value": 31},
+            {"at": "05:00", "value": 30},
+            {"at": "06:00", "value": 47},
+            {"at": "07:00", "value": 70},
+            {"at": "08:00", "value": 91},
+            {"at": "09:00", "value": 103},
+            {"at": "10:00", "value": 116},
+            {"at": "11:00", "value": 134},
+            {"at": "12:00", "value": 139},
+            {"at": "13:00", "value": 134},
+            {"at": "14:00", "value": 139},
+            {"at": "15:00", "value": 148},
+            {"at": "16:00", "value": 141},
+            {"at": "17:00", "value": 131},
+            {"at": "18:00", "value": 132},
+            {"at": "19:00", "value": 125},
+            {"at": "20:00", "value": 103},
+            {"at": "21:00", "value": 84},
+            {"at": "22:00", "value": 70},
+            {"at": "23:00", "value": 50}
+          ],
+          "before": [
+            {"at": "00:00", "value": 28},
+            {"at": "01:00", "value": 27},
+            {"at": "02:00", "value": 29},
+            {"at": "03:00", "value": 28},
+            {"at": "04:00", "value": 26},
+            {"at": "05:00", "value": 28},
+            {"at": "06:00", "value": 49},
+            {"at": "07:00", "value": 65},
+            {"at": "08:00", "value": 80},
+            {"at": "09:00", "value": 100},
+            {"at": "10:00", "value": 114},
+            {"at": "11:00", "value": 115},
+            {"at": "12:00", "value": 121},
+            {"at": "13:00", "value": 134},
+            {"at": "14:00", "value": 135},
+            {"at": "15:00", "value": 128},
+            {"at": "16:00", "value": 133},
+            {"at": "17:00", "value": 136},
+            {"at": "18:00", "value": 123},
+            {"at": "19:00", "value": 107},
+            {"at": "20:00", "value": 98},
+            {"at": "21:00", "value": 83},
+            {"at": "22:00", "value": 61},
+            {"at": "23:00", "value": 43}
+          ]
+        },
+        {
+          "id": "sign-ins",
+          "label": "Sign-ins",
+          "points": [
+            {"at": "00:00", "value": 1},
+            {"at": "01:00", "value": 1},
+            {"at": "02:00", "value": 1},
+            {"at": "03:00", "value": 1},
+            {"at": "04:00", "value": 1},
+            {"at": "05:00", "value": 0},
+            {"at": "06:00", "value": 1},
+            {"at": "07:00", "value": 2},
+            {"at": "08:00", "value": 2},
+            {"at": "09:00", "value": 2},
+            {"at": "10:00", "value": 3},
+            {"at": "11:00", "value": 3},
+            {"at": "12:00", "value": 3},
+            {"at": "13:00", "value": 3},
+            {"at": "14:00", "value": 4},
+            {"at": "15:00", "value": 3},
+            {"at": "16:00", "value": 3},
+            {"at": "17:00", "value": 3},
+            {"at": "18:00", "value": 3},
+            {"at": "19:00", "value": 3},
+            {"at": "20:00", "value": 2},
+            {"at": "21:00", "value": 2},
+            {"at": "22:00", "value": 2},
+            {"at": "23:00", "value": 1}
+          ],
+          "before": [
+            {"at": "00:00", "value": 1},
+            {"at": "01:00", "value": 1},
+            {"at": "02:00", "value": 1},
+            {"at": "03:00", "value": 0},
+            {"at": "04:00", "value": 1},
+            {"at": "05:00", "value": 1},
+            {"at": "06:00", "value": 1},
+            {"at": "07:00", "value": 1},
+            {"at": "08:00", "value": 2},
+            {"at": "09:00", "value": 3},
+            {"at": "10:00", "value": 3},
+            {"at": "11:00", "value": 3},
+            {"at": "12:00", "value": 3},
+            {"at": "13:00", "value": 3},
+            {"at": "14:00", "value": 3},
+            {"at": "15:00", "value": 3},
+            {"at": "16:00", "value": 3},
+            {"at": "17:00", "value": 3},
+            {"at": "18:00", "value": 3},
+            {"at": "19:00", "value": 3},
+            {"at": "20:00", "value": 3},
+            {"at": "21:00", "value": 2},
+            {"at": "22:00", "value": 1},
+            {"at": "23:00", "value": 1}
+          ]
+        }
+      ]
+    },
+    {
+      "id": "week",
+      "counters": [
+        {
+          "id": "visits",
+          "label": "Visits",
+          "value": 12202,
+          "before": 11394,
+          "better": "up"
+        },
+        {
+          "id": "sign-ins",
+          "label": "Sign-ins",
+          "value": 260,
+          "before": 277,
+          "better": "up"
+        },
+        {
+          "id": "response",
+          "label": "Response time",
+          "value": 182,
+          "unit": "ms",
+          "before": 194,
+          "better": "down"
+        },
+        {
+          "id": "errors",
+          "label": "Errors",
+          "value": 4,
+          "before": 2,
+          "better": "down"
+        }
+      ],
+      "series": [
+        {
+          "id": "visits",
+          "label": "Visits",
+          "points": [
+            {"at": "Mon", "value": 1947},
+            {"at": "Tue", "value": 1866},
+            {"at": "Wed", "value": 1773},
+            {"at": "Thu", "value": 1837},
+            {"at": "Fri", "value": 1902},
+            {"at": "Sat", "value": 1439},
+            {"at": "Sun", "value": 1438}
+          ],
+          "before": [
+            {"at": "Mon", "value": 1712},
+            {"at": "Tue", "value": 1706},
+            {"at": "Wed", "value": 1770},
+            {"at": "Thu", "value": 1727},
+            {"at": "Fri", "value": 1672},
+            {"at": "Sat", "value": 1371},
+            {"at": "Sun", "value": 1436}
+          ]
+        },
+        {
+          "id": "sign-ins",
+          "label": "Sign-ins",
+          "points": [
+            {"at": "Mon", "value": 49},
+            {"at": "Tue", "value": 44},
+            {"at": "Wed", "value": 43},
+            {"at": "Thu", "value": null},
+            {"at": "Fri", "value": 51},
+            {"at": "Sat", "value": 36},
+            {"at": "Sun", "value": 37}
+          ],
+          "before": [
+            {"at": "Mon", "value": 38},
+            {"at": "Tue", "value": 42},
+            {"at": "Wed", "value": 45},
+            {"at": "Thu", "value": 41},
+            {"at": "Fri", "value": 41},
+            {"at": "Sat", "value": 35},
+            {"at": "Sun", "value": 35}
+          ]
+        }
+      ]
+    },
+    {
+      "id": "month",
+      "counters": [
+        {
+          "id": "visits",
+          "label": "Visits",
+          "value": 53417,
+          "before": 48007,
+          "better": "up"
+        },
+        {
+          "id": "sign-ins",
+          "label": "Sign-ins",
+          "value": 1339,
+          "before": 1150,
+          "better": "up"
+        },
+        {
+          "id": "response",
+          "label": "Response time",
+          "value": 183,
+          "unit": "ms",
+          "before": 195,
+          "better": "down"
+        },
+        {
+          "id": "errors",
+          "label": "Errors",
+          "value": 9,
+          "before": 12,
+          "better": "down"
+        }
+      ],
+      "series": [
+        {
+          "id": "visits",
+          "label": "Visits",
+          "points": [
+            {"at": "16 Nov", "value": 1876},
+            {"at": "17 Nov", "value": 1876},
+            {"at": "18 Nov", "value": 1771},
+            {"at": "19 Nov", "value": 1769},
+            {"at": "20 Nov", "value": 1836},
+            {"at": "21 Nov", "value": 1396},
+            {"at": "22 Nov", "value": 1350},
+            {"at": "23 Nov", "value": 1823},
+            {"at": "24 Nov", "value": 1918},
+            {"at": "25 Nov", "value": 1873},
+            {"at": "26 Nov", "value": 1855},
+            {"at": "27 Nov", "value": 1946},
+            {"at": "28 Nov", "value": 1520},
+            {"at": "29 Nov", "value": 1429},
+            {"at": "30 Nov", "value": 1819},
+            {"at": "1 Dec", "value": 1902},
+            {"at": "2 Dec", "value": 1880},
+            {"at": "3 Dec", "value": 1822},
+            {"at": "4 Dec", "value": 1913},
+            {"at": "5 Dec", "value": 1576},
+            {"at": "6 Dec", "value": 1539},
+            {"at": "7 Dec", "value": 1929},
+            {"at": "8 Dec", "value": 2006},
+            {"at": "9 Dec", "value": 2014},
+            {"at": "10 Dec", "value": 1895},
+            {"at": "11 Dec", "value": 1875},
+            {"at": "12 Dec", "value": 1541},
+            {"at": "13 Dec", "value": 1543},
+            {"at": "14 Dec", "value": 1921},
+            {"at": "15 Dec", "value": 2004}
+          ],
+          "before": [
+            {"at": "17 Oct", "value": 1338},
+            {"at": "18 Oct", "value": 1305},
+            {"at": "19 Oct", "value": 1736},
+            {"at": "20 Oct", "value": 1738},
+            {"at": "21 Oct", "value": 1632},
+            {"at": "22 Oct", "value": 1615},
+            {"at": "23 Oct", "value": 1701},
+            {"at": "24 Oct", "value": 1327},
+            {"at": "25 Oct", "value": 1287},
+            {"at": "26 Oct", "value": 1719},
+            {"at": "27 Oct", "value": 1811},
+            {"at": "28 Oct", "value": 1762},
+            {"at": "29 Oct", "value": 1697},
+            {"at": "30 Oct", "value": 1747},
+            {"at": "31 Oct", "value": 1373},
+            {"at": "1 Nov", "value": 1296},
+            {"at": "2 Nov", "value": 1642},
+            {"at": "3 Nov", "value": 1741},
+            {"at": "4 Nov", "value": 1763},
+            {"at": "5 Nov", "value": 1709},
+            {"at": "6 Nov", "value": 1763},
+            {"at": "7 Nov", "value": 1446},
+            {"at": "8 Nov", "value": 1405},
+            {"at": "9 Nov", "value": 1717},
+            {"at": "10 Nov", "value": 1756},
+            {"at": "11 Nov", "value": 1785},
+            {"at": "12 Nov", "value": 1699},
+            {"at": "13 Nov", "value": 1678},
+            {"at": "14 Nov", "value": 1394},
+            {"at": "15 Nov", "value": 1425}
+          ]
+        },
+        {
+          "id": "sign-ins",
+          "label": "Sign-ins",
+          "points": [
+            {"at": "16 Nov", "value": 49},
+            {"at": "17 Nov", "value": 46},
+            {"at": "18 Nov", "value": 47},
+            {"at": "19 Nov", "value": 49},
+            {"at": "20 Nov", "value": 46},
+            {"at": "21 Nov", "value": 32},
+            {"at": "22 Nov", "value": 33},
+            {"at": "23 Nov", "value": 45},
+            {"at": "24 Nov", "value": 43},
+            {"at": "25 Nov", "value": 44},
+            {"at": "26 Nov", "value": 50},
+            {"at": "27 Nov", "value": 52},
+            {"at": "28 Nov", "value": 38},
+            {"at": "29 Nov", "value": 37},
+            {"at": "30 Nov", "value": 50},
+            {"at": "1 Dec", "value": 47},
+            {"at": "2 Dec", "value": 42},
+            {"at": "3 Dec", "value": 44},
+            {"at": "4 Dec", "value": 48},
+            {"at": "5 Dec", "value": 37},
+            {"at": "6 Dec", "value": 37},
+            {"at": "7 Dec", "value": 52},
+            {"at": "8 Dec", "value": 54},
+            {"at": "9 Dec", "value": 50},
+            {"at": "10 Dec", "value": 48},
+            {"at": "11 Dec", "value": 50},
+            {"at": "12 Dec", "value": 38},
+            {"at": "13 Dec", "value": 34},
+            {"at": "14 Dec", "value": 46},
+            {"at": "15 Dec", "value": 51}
+          ],
+          "before": [
+            {"at": "17 Oct", "value": 34},
+            {"at": "18 Oct", "value": 34},
+            {"at": "19 Oct", "value": 40},
+            {"at": "20 Oct", "value": 38},
+            {"at": "21 Oct", "value": 39},
+            {"at": "22 Oct", "value": 39},
+            {"at": "23 Oct", "value": 38},
+            {"at": "24 Oct", "value": 31},
+            {"at": "25 Oct", "value": 34},
+            {"at": "26 Oct", "value": 44},
+            {"at": "27 Oct", "value": 43},
+            {"at": "28 Oct", "value": 43},
+            {"at": "29 Oct", "value": 43},
+            {"at": "30 Oct", "value": 40},
+            {"at": "31 Oct", "value": 29},
+            {"at": "1 Nov", "value": 30},
+            {"at": "2 Nov", "value": 40},
+            {"at": "3 Nov", "value": 40},
+            {"at": "4 Nov", "value": 42},
+            {"at": "5 Nov", "value": 45},
+            {"at": "6 Nov", "value": 46},
+            {"at": "7 Nov", "value": 34},
+            {"at": "8 Nov", "value": 34},
+            {"at": "9 Nov", "value": 43},
+            {"at": "10 Nov", "value": 40},
+            {"at": "11 Nov", "value": 38},
+            {"at": "12 Nov", "value": 40},
+            {"at": "13 Nov", "value": 42},
+            {"at": "14 Nov", "value": 33},
+            {"at": "15 Nov", "value": 34}
+          ]
+        }
+      ]
+    }
+  ]
+}

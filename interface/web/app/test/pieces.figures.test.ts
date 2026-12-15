@@ -1,0 +1,484 @@
+// The figures piece: counters and charts, in its four ways, with the three
+// extras drawn only when their data is there.
+import { test, ok, same } from "./harness";
+import { drawAt, exampleState, noSideways, parts, piecesSettled, targets, unstage, viewWith, type ExampleKind, type LookId } from "./fixtures";
+import type { View } from "../src/view";
+import type { FlowState } from "../src/state";
+import { MISSING } from "../src/pieces/format";
+
+interface Point { at: string; value: number | null }
+interface Counter { id: string; label: string; value: number | null; unit?: string; before?: number; better?: "up" | "down" }
+interface Series { id: string; label: string; unit?: string; points: Point[]; before?: Point[] }
+interface Period { id: "day" | "week" | "month"; counters?: Counter[]; series?: Series[] }
+interface Figures { period?: string; periods: Period[] }
+
+const kind = (): ExampleKind => {
+  const k = parts.examples.find((x) => x.id === "figures");
+  if (!k) throw new Error("no example figures in parts.json");
+  return k;
+};
+
+/** The sample's data, a fresh copy. */
+const sample = (): Figures => JSON.parse(JSON.stringify((kind().state as FlowState).pieces!.figures)) as Figures;
+
+/** The example in the way, in the look. */
+function figuresView(way: string, look: LookId = "quiet"): View {
+  const k = kind();
+  const w = k.ways.find((x) => x.id === way)!;
+  return viewWith(w.arrangement, w.id, look, "neutral", `example figures ${way}`, "normal", k.contents);
+}
+
+/** The state with the data given, or the sample's. */
+function stateWith(data?: unknown): FlowState {
+  const s = exampleState(kind());
+  return data === undefined ? s : { ...s, pieces: { figures: data } };
+}
+
+/** Draws the example in the way at the width, with the data, and returns its host and its piece. */
+function drawFigures(way: string, width: number, data?: unknown, look?: LookId) {
+  const drawn = drawAt(figuresView(way, look), stateWith(data), width);
+  const box = drawn.host.querySelector<HTMLElement>('.mi-piece[data-role="figures"]');
+  ok(box, `${way}: no figures piece`);
+  return { ...drawn, box };
+}
+
+const texts = (root: ParentNode, selector: string) => [...root.querySelectorAll(selector)].map((e) => e.textContent ?? "");
+
+/** One period of two counters and one series, for the cases. */
+function small(change: (p: Period) => void = () => {}): Figures {
+  const p: Period = {
+    id: "week",
+    counters: [
+      { id: "visits", label: "Visits", value: 1100, before: 1000, better: "up" },
+      { id: "time", label: "Response time", value: 180, unit: "ms", before: 200, better: "down" },
+    ],
+    series: [{
+      id: "visits", label: "Visits",
+      points: [{ at: "Mon", value: 100 }, { at: "Tue", value: 200 }, { at: "Wed", value: 300 }],
+      before: [{ at: "Mon", value: 90 }, { at: "Tue", value: 150 }, { at: "Wed", value: 250 }],
+    }],
+  };
+  change(p);
+  return { periods: [p] };
+}
+
+/** The colour the palette's name has in the piece, as the page computes it. */
+function colour(box: HTMLElement, name: string): string {
+  const probe = document.createElement("span");
+  probe.style.setProperty("color", `var(--mi-c-${name})`);
+  box.append(probe);
+  const c = getComputedStyle(probe).color;
+  probe.remove();
+  return c;
+}
+
+const lines = (root: ParentNode) => [...root.querySelectorAll<SVGPathElement>('path[data-mark="line"]')];
+const dashed = (root: ParentNode) => [...root.querySelectorAll<SVGPathElement>('path[data-mark="ref"]')];
+const plots = (root: ParentNode) => [...root.querySelectorAll<HTMLElement>(".mi-plot")];
+
+test("figures: the example is in parts.json with its four ways", () => {
+  same(kind().ways.map((w) => [w.id, w.label]), [["tiles", "Counters, then a chart"], ["hero", "One big number"], ["grid", "Small charts"], ["table", "A table"]], "the ways");
+});
+
+test("figures: tiles draws a tile for each counter, then one chart of every series, the tables closed under them", () => {
+  try {
+    const { box } = drawFigures("tiles", 1280);
+    same(texts(box, ".mi-tile .mi-tile-label"), ["Visits", "Sign-ins", "Response time", "Errors"], "the tiles' labels");
+    same(texts(box, ".mi-tile .mi-figure"), ["12.2K", "260", "182\u00a0ms", "4"], "the figures");
+    same(texts(box, ".mi-tile .mi-change"), ["+7%", "−6%", "−6%", "+100%"], "the changes");
+    const charts = box.querySelectorAll(".mi-chart");
+    same(charts.length, 1, "charts");
+    same(lines(charts[0]!).length, 2, "a line for each series");
+    same(dashed(charts[0]!).length, 2, "a dashed line for each series with a period before");
+    same(texts(charts[0]!, ".mi-legend-label"), ["Visits", "Sign-ins", "The period before"], "the legend");
+    same(texts(box, ".mi-chart-times span"), ["Mon", "Thu", "Sun"], "the first, middle and last times");
+    const ticks = texts(box, ".mi-chart-ticks span");
+    ok(ticks.length >= 3 && ticks.length <= 5, `${ticks.length} ticks`);
+    const details = box.querySelector<HTMLDetailsElement>("details.mi-plain")!;
+    ok(details && !details.open, "the tables are not closed under the picture");
+    same(details.querySelector("summary")?.textContent, "Show the figures as a table", "the summary");
+    same(details.querySelectorAll("table").length, 2, "the tables under the picture");
+  } finally {
+    unstage();
+  }
+});
+
+test("figures: hero draws the first counter large beside its chart when wide, under it when not, the others as rows", () => {
+  try {
+    for (const width of [1280, 420]) {
+      const { box } = drawFigures("hero", width);
+      const hero = box.querySelector<HTMLElement>(".mi-hero")!;
+      ok(hero, `${width}: no hero`);
+      same(hero.querySelector(".mi-hero-label")?.textContent, "Visits", `${width}: the hero's label`);
+      same(hero.querySelector(".mi-figure")?.textContent, "12.2K", `${width}: the hero's figure`);
+      same(hero.querySelector(".mi-change")?.textContent, "+7%", `${width}: the hero's change`);
+      const chart = hero.querySelector<HTMLElement>(".mi-chart")!;
+      same(chart.querySelector(".mi-chart-label")?.textContent, "Visits", `${width}: the chart's heading`);
+      same(lines(chart).length, 1, `${width}: one series`);
+      same(texts(chart, ".mi-legend-label"), ["The period before"], `${width}: the legend of one series`);
+      const figure = hero.querySelector<HTMLElement>(".mi-hero-figure")!.getBoundingClientRect();
+      const plot = chart.getBoundingClientRect();
+      const beside = box.clientWidth >= 560;
+      same(beside, width === 1280, `${width}: the piece is ${box.clientWidth} wide`);
+      ok(beside ? plot.left >= figure.right - 1 && plot.top < figure.bottom : plot.top >= figure.bottom - 1, `${width}: the chart is not ${beside ? "beside" : "under"} the figure`);
+      same(texts(box, ".mi-facts dt"), ["Sign-ins", "Response time", "Errors"], `${width}: the rows' labels`);
+      same(texts(box, ".mi-facts .mi-figure"), ["260", "182\u00a0ms", "4"], `${width}: the rows' figures`);
+      same(texts(box, ".mi-facts .mi-change"), ["−6%", "−6%", "+100%"], `${width}: the rows' changes`);
+      noSideways(`hero at ${width}`, box, box.clientWidth);
+      ok(chart.querySelector<HTMLElement>(".mi-chart-label")!.hidden, `${width}: the chart's heading repeats the big number's label`);
+    }
+    const other = drawFigures("hero", 1280, small((p) => (p.series![0]!.label = "Visits by day"))).box;
+    const heading = other.querySelector<HTMLElement>(".mi-hero .mi-chart-label")!;
+    ok(!heading.hidden && heading.textContent === "Visits by day", "a chart's heading of its own is not shown");
+    same(other.querySelector(".mi-plot")!.getAttribute("aria-labelledby"), heading.id, "the plot's label");
+  } finally {
+    unstage();
+  }
+});
+
+test("figures: grid draws the counters as tiles, then a card for each series with its newest value and its own chart", () => {
+  try {
+    const { box } = drawFigures("grid", 1280);
+    same(texts(box, ".mi-tile .mi-tile-label"), ["Visits", "Sign-ins", "Response time", "Errors"], "the tiles");
+    const cards = [...box.querySelectorAll<HTMLElement>(".mi-card")];
+    same(cards.map((c) => c.querySelector(".mi-chart-label")?.textContent), ["Visits", "Sign-ins"], "the cards' labels");
+    same(cards.map((c) => c.querySelector(".mi-figure")?.textContent), ["1,438", "37"], "the cards' newest values");
+    for (const c of cards) {
+      same(c.querySelectorAll(".mi-chart").length, 1, "a chart in each card");
+      same(lines(c).length, 1, "one series in each card's chart");
+      same(texts(c, ".mi-legend-label"), ["The period before"], "each card's legend");
+    }
+    same(box.querySelectorAll("details.mi-plain table").length, 2, "the tables under the picture");
+  } finally {
+    unstage();
+  }
+});
+
+test("figures: table draws the plain form alone, open: the counters, then the series, in the contents' words", () => {
+  try {
+    const { box } = drawFigures("table", 1280);
+    same(box.querySelectorAll("svg, details, .mi-tile, .mi-chart").length, 0, "pictures or a closed table");
+    const tables = [...box.querySelectorAll<HTMLTableElement>(".mi-alone table")];
+    same(tables.length, 2, "the tables");
+    const head = (t: HTMLTableElement) => [...t.tHead!.rows[0]!.cells].map((c) => c.textContent);
+    const row = (t: HTMLTableElement, i: number) => [...t.tBodies[0]!.rows[i]!.cells].map((c) => c.querySelector(".mi-cell-value")?.textContent);
+    same(head(tables[0]!), ["How the sites did", "7 days", "The period before", "Change"], "the counters' columns");
+    same(row(tables[0]!, 0), ["Visits", "12,202", "11,394", "+7%"], "the visits' row");
+    same(row(tables[0]!, 2), ["Response time", "182\u00a0ms", "194\u00a0ms", "−6%"], "the response time's row");
+    same(head(tables[1]!), ["When", "Visits", "Visits · The period before", "Sign-ins", "Sign-ins · The period before"], "the series' columns");
+    same(row(tables[1]!, 0), ["Mon", "1,947", "1,712", "49", "38"], "Monday's row");
+    same(row(tables[1]!, 3)[3], MISSING, "a missing point's cell");
+    same(tables[1]!.tBodies[0]!.rows.length, 7, "a row for each time");
+    const names = [...tables[1]!.tBodies[0]!.rows[0]!.querySelectorAll(".mi-cell-name")].map((e) => e.textContent);
+    same(names, ["When", "Visits", "Visits · The period before", "Sign-ins", "Sign-ins · The period before"], "the names of the cells");
+    // As blocks, a row is headed by its name alone; each value keeps its column's name.
+    const narrow = drawFigures("table", 320).box;
+    const shown = (e: Element) => getComputedStyle(e).display !== "none";
+    for (const t of narrow.querySelectorAll("table")) {
+      const row = t.tBodies[0]!.rows[0]!;
+      same([...row.querySelectorAll(".mi-cell-name")].map(shown), [...row.cells].map((_, i) => i > 0), "the names shown in a block");
+    }
+  } finally {
+    unstage();
+  }
+});
+
+test("figures: a counter with a missing value shows a dash and no change; one with no value before shows no change", () => {
+  try {
+    const data = small((p) => {
+      p.counters![0]!.value = null;
+      delete p.counters![1]!.before;
+    });
+    for (const way of ["tiles", "grid"]) {
+      const { box } = drawFigures(way, 1280, data);
+      same(texts(box, ".mi-tile .mi-figure"), [MISSING, "180\u00a0ms"], `${way}: the figures`);
+      same(box.querySelectorAll(".mi-tile .mi-change").length, 0, `${way}: changes`);
+    }
+    const { box } = drawFigures("table", 1280, data);
+    const rows = [...box.querySelector("table")!.tBodies[0]!.rows].map((r) => [...r.cells].map((c) => c.querySelector(".mi-cell-value")?.textContent));
+    same(rows, [["Visits", MISSING, "1,000", ""], ["Response time", "180\u00a0ms", "", ""]], "the counters' table");
+    const none = small((p) => {
+      for (const c of p.counters!) delete c.before;
+    });
+    const plainOnly = drawFigures("table", 1280, none).box;
+    same(texts(plainOnly, "table:first-of-type thead th"), ["How the sites did", "7 days"], "the columns with no value before");
+    const zero = drawFigures("tiles", 1280, small((p) => (p.counters![0]!.before = 0))).box;
+    same(texts(zero, ".mi-tile .mi-change"), ["−10%"], "a value before of 0 shows no change");
+  } finally {
+    unstage();
+  }
+});
+
+test("figures: better colours a change by its ink, and its sign is in its words", () => {
+  try {
+    const data = small((p) => {
+      p.counters!.push(
+        { id: "worse", label: "Errors", value: 12, before: 10, better: "down" },
+        { id: "neither", label: "Builds", value: 9, before: 10 },
+        { id: "same", label: "Pages", value: 1001, before: 1000, better: "up" },
+      );
+    });
+    const { box } = drawFigures("tiles", 1280, data);
+    const changes = [...box.querySelectorAll<HTMLElement>(".mi-tile .mi-change")];
+    same(changes.map((c) => c.textContent), ["+10%", "−10%", "+20%", "−10%", "0%"], "the changes");
+    const want = ["success", "success", "problem", "textQuiet", "textQuiet"];
+    changes.forEach((c, i) => {
+      same(getComputedStyle(c).color, colour(box, want[i]!), `${c.textContent}: its ink`);
+      ok(/^[+−]|^0%$/.test(c.textContent ?? ""), `${c.textContent}: no sign`);
+    });
+    same(changes.map((c) => c.dataset.tone), ["success", "success", "problem", "quiet", "quiet"], "the tones");
+  } finally {
+    unstage();
+  }
+});
+
+test("figures: a series with no period before has no dashed line and no swatch for it", () => {
+  try {
+    const data = small((p) => delete p.series![0]!.before);
+    for (const way of ["tiles", "hero", "grid"]) {
+      const { box } = drawFigures(way, 1280, data);
+      same(dashed(box).length, 0, `${way}: dashed lines`);
+      same(box.querySelectorAll(".mi-legend").length, 0, `${way}: a legend of one series and nothing before`);
+      same(lines(box).length, 1, `${way}: the line`);
+    }
+    const two = small((p) => p.series!.push({ id: "sign-ins", label: "Sign-ins", points: [{ at: "Mon", value: 3 }, { at: "Tue", value: 4 }, { at: "Wed", value: 2 }] }));
+    const { box } = drawFigures("tiles", 1280, two);
+    same(dashed(box).length, 1, "one dashed line of two series");
+    same(texts(box, ".mi-legend-label"), ["Visits", "Sign-ins", "The period before"], "the legend");
+    const swatches = [...box.querySelectorAll(".mi-legend [data-mark]")].map((m) => m.getAttribute("data-mark"));
+    same(swatches, ["line", "line", "ref"], "the swatches");
+  } finally {
+    unstage();
+  }
+});
+
+test("figures: one period draws no control; two draw it, the data's period chosen", () => {
+  try {
+    same(drawFigures("tiles", 1280, small()).box.querySelectorAll("fieldset").length, 0, "a control for one period");
+    const { box } = drawFigures("tiles", 1280);
+    const set = box.querySelector<HTMLFieldSetElement>("fieldset.mi-choice")!;
+    ok(set, "no control for three periods");
+    same(set.querySelector("legend")?.textContent, "Period", "its label");
+    const radios = [...set.querySelectorAll<HTMLInputElement>('.mi-option input[type="radio"]')];
+    same(radios.map((r) => r.closest("label")?.textContent), ["24 hours", "7 days", "30 days"], "its options");
+    same(radios.map((r) => r.checked), [false, true, false], "the data's period chosen");
+    const data = sample();
+    data.periods = data.periods.filter((p) => p.id !== "day");
+    delete data.period;
+    const firstListed = drawFigures("tiles", 1280, data).box;
+    same([...firstListed.querySelectorAll<HTMLInputElement>("input[type=radio]")].map((r) => [r.closest("label")?.textContent, r.checked]),
+      [["7 days", true], ["30 days", false]], "the first listed when the data names none");
+  } finally {
+    unstage();
+  }
+});
+
+test("figures: choosing a period draws its figures, lines and dashed lines in place, and keeps the focus", () => {
+  try {
+    const { box, host } = drawFigures("tiles", 1280);
+    const chart = box.querySelector(".mi-chart")!;
+    const plot = plots(box)[0]!;
+    const before = [lines(box).map((p) => p.getAttribute("d")), dashed(box).map((p) => p.getAttribute("d"))];
+    const day = box.querySelector<HTMLInputElement>('input[type=radio][value="day"]')!;
+    day.focus();
+    day.click();
+    same(document.activeElement, day, "the focus");
+    ok(day.checked, "the day is not chosen");
+    same(box.querySelector(".mi-chart"), chart, "the chart is not drawn in place");
+    same(plots(box)[0], plot, "the plot is not kept");
+    same(texts(box, ".mi-tile .mi-figure"), ["2,139", "50", "178\u00a0ms", "1"], "the day's figures");
+    same(texts(box, ".mi-tile .mi-change"), ["+7%", "+2%", "−3%"], "the day's changes: none from a value before of 0");
+    same(texts(box, ".mi-chart-times span"), ["00:00", "11:00", "23:00"], "the day's times");
+    const after = [lines(box).map((p) => p.getAttribute("d")), dashed(box).map((p) => p.getAttribute("d"))];
+    same([after[0]!.length, after[1]!.length], [2, 2], "the lines and dashed lines");
+    ok(after[0]![0] !== before[0]![0] && after[1]![0] !== before[1]![0], "the lines are the week's still");
+    same(texts(box, "details table:first-of-type thead th")[1], "24 hours", "the table's period");
+    same(host.dataset.pieces, undefined, "data-pieces");
+  } finally {
+    unstage();
+  }
+});
+
+test("figures: new data in the same step keeps the chosen period, and falls back when the period is gone", async () => {
+  try {
+    const { box, drawing, host } = drawFigures("tiles", 1280);
+    await piecesSettled(host);
+    box.querySelector<HTMLInputElement>('input[type=radio][value="month"]')!.click();
+    const data = sample();
+    data.periods[2]!.counters![0]!.value = 99;
+    drawing.update(stateWith(data));
+    same(box.querySelector<HTMLInputElement>("input[type=radio]:checked")?.value, "month", "the period after new data");
+    same(texts(box, ".mi-tile .mi-figure")[0], "99", "the new data drawn");
+    const without = sample();
+    without.periods = without.periods.filter((p) => p.id !== "month");
+    drawing.update(stateWith(without));
+    same(box.querySelector<HTMLInputElement>("input[type=radio]:checked")?.value, "week", "the data's period when the chosen one is gone");
+    same(box.querySelectorAll("input[type=radio]").length, 2, "the options of the new data");
+  } finally {
+    unstage();
+  }
+});
+
+test("figures: in an inert drawing the control is drawn and does nothing", () => {
+  try {
+    const drawn = drawAt(figuresView("tiles"), stateWith(), 1280, { inert: true });
+    const box = drawn.host.querySelector<HTMLElement>(".mi-piece")!;
+    const radios = [...box.querySelectorAll<HTMLInputElement>("input[type=radio]")];
+    same(radios.length, 3, "the control");
+    const figures = texts(box, ".mi-tile .mi-figure");
+    radios[0]!.checked = true;
+    radios[0]!.dispatchEvent(new Event("change", { bubbles: true }));
+    same(texts(box, ".mi-tile .mi-figure"), figures, "the figures after a change");
+  } finally {
+    unstage();
+  }
+});
+
+test("figures: a missing point breaks the line", () => {
+  try {
+    const { box } = drawFigures("tiles", 1280);
+    const signins = lines(box)[1]!;
+    same((signins.getAttribute("d")!.match(/M/g) ?? []).length, 2, "the pieces of the line with a missing point");
+    same((lines(box)[0]!.getAttribute("d")!.match(/M/g) ?? []).length, 1, "the pieces of a whole line");
+  } finally {
+    unstage();
+  }
+});
+
+test("figures: the readout gives the time, the value and its unit, and the value before, by keyboard and by hover", () => {
+  try {
+    const data = small((p) => (p.series![0]!.unit = "ms"));
+    const { box } = drawFigures("tiles", 1280, data);
+    const plot = plots(box)[0]!;
+    const readout = box.querySelector(".mi-readout")!;
+    plot.focus();
+    same(readout.textContent, "Mon · Visits 100\u00a0ms · The period before 90\u00a0ms", "on focus");
+    plot.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
+    same(readout.textContent, "Tue · Visits 200\u00a0ms · The period before 150\u00a0ms", "after Right");
+    plot.blur();
+    const pic = plot.querySelector("svg")!.getBoundingClientRect();
+    plot.dispatchEvent(new PointerEvent("pointermove", { clientX: pic.right - 2, clientY: pic.top + 2, bubbles: true }));
+    same(readout.textContent, "Wed · Visits 300\u00a0ms · The period before 250\u00a0ms", "on hover");
+  } finally {
+    unstage();
+  }
+});
+
+test("figures: each plot is one tab stop, and nothing else in a chart takes the focus", () => {
+  try {
+    for (const way of ["tiles", "hero", "grid"]) {
+      const { box } = drawFigures(way, 1280);
+      for (const chart of box.querySelectorAll(".mi-chart")) {
+        const stops = [...chart.querySelectorAll<HTMLElement>("[tabindex], button, input, select, a, summary")];
+        same(stops.map((s) => s.className), ["mi-plot"], `${way}: the stops in a chart`);
+        same(stops[0]!.tabIndex, 0, `${way}: the plot's tabindex`);
+        const ids = (stops[0]!.getAttribute("aria-labelledby") ?? "").split(" ").filter(Boolean);
+        ok(ids.length > 0 && ids.every((id) => document.getElementById(id)?.textContent), `${way}: the plot's label ${ids.join(" ")}`);
+      }
+    }
+  } finally {
+    unstage();
+  }
+});
+
+test("figures: every line, dot and swatch is a mark, no text is in an svg, and the ends' labels do not overlap", () => {
+  try {
+    const crowded = small((p) => p.series!.push({ id: "again", label: "Again", points: [{ at: "Mon", value: 110 }, { at: "Tue", value: 210 }, { at: "Wed", value: 301 }] }));
+    for (const [way, data] of [["tiles", undefined], ["hero", undefined], ["grid", undefined], ["tiles", crowded]] as const) {
+      const { box } = drawFigures(way, 1280, data);
+      for (const svg of box.querySelectorAll("svg")) {
+        same(svg.getAttribute("aria-hidden"), "true", `${way}: an svg not hidden`);
+        same(svg.textContent, "", `${way}: text in an svg`);
+        for (const shape of svg.querySelectorAll("*")) {
+          ok(shape.hasAttribute("data-mark") !== shape.hasAttribute("data-guide"), `${way}: a ${shape.tagName} is not one of a mark or a guide`);
+        }
+        same(svg.getAttribute("viewBox"), `0 0 ${svg.getAttribute("width")} ${svg.getAttribute("height")}`, `${way}: drawn at its own scale`);
+      }
+      for (const chart of box.querySelectorAll(".mi-chart")) {
+        const ends = [...chart.querySelectorAll<HTMLElement>(".mi-chart-ends span")].map((e) => e.getBoundingClientRect());
+        same(ends.length, chart.querySelectorAll('path[data-mark="line"]').length, `${way}: an end's label for each line`);
+        for (const e of chart.querySelectorAll<HTMLElement>(".mi-chart-ends span")) {
+          ok(e.offsetHeight < 1.5 * parseFloat(getComputedStyle(e).lineHeight), `${way}: the end's label ${e.textContent} breaks: ${e.offsetHeight} high`);
+        }
+        ends.sort((a, b) => a.top - b.top);
+        for (let i = 1; i < ends.length; i++) ok(ends[i]!.top >= ends[i - 1]!.bottom - 0.5, `${way}: the ends' labels overlap`);
+        same(chart.querySelectorAll('circle.mi-end[data-mark="dot"]').length, ends.length, `${way}: a dot at each line's end`);
+      }
+    }
+    const { box } = drawFigures("tiles", 1280, crowded);
+    same(texts(box, ".mi-chart-ends span"), ["300", "301"], "the ends' values");
+  } finally {
+    unstage();
+  }
+});
+
+test("figures: under 280 pixels only the tables are drawn; from 280, the picture", () => {
+  try {
+    for (const way of ["tiles", "hero", "grid"]) {
+      for (const width of [280, 340, 1280]) {
+        const { box, host } = drawFigures(way, width);
+        const picture = box.querySelector(".mi-figures")!.clientWidth >= 280;
+        same(box.querySelectorAll("svg.mi-chart-lines").length > 0, picture, `${way} at ${width} (${box.clientWidth}): a picture`);
+        same(box.querySelectorAll(".mi-alone table").length, picture ? 0 : 2, `${way} at ${width}: the tables alone`);
+        noSideways(`${way} at ${width}`, host, width);
+        targets(`${way} at ${width}`, host);
+      }
+    }
+  } finally {
+    unstage();
+  }
+});
+
+test("figures: data that cannot be read draws the piece's empty sentence", () => {
+  try {
+    const bad: unknown[] = [undefined, null, 3, "week", {}, { periods: [] }, { periods: [{ id: "year" }] }, { periods: [{ id: "week", counters: [{ id: "a", value: 1 }] }] },
+      { periods: [{ id: "week", series: [{ id: "a", label: "A", points: "many" }] }] }, { periods: [{ id: "week", counters: [{ id: "a", label: "A", value: "12" }] }] }];
+    for (const data of bad) {
+      for (const way of ["tiles", "table"]) {
+        const state = data === undefined ? { ...stateWith(), pieces: {} } : stateWith(data);
+        const drawn = drawAt(figuresView(way), state, 1280);
+        const box = drawn.host.querySelector<HTMLElement>(".mi-piece")!;
+        same(texts(box, ".mi-empty"), ["No figures yet."], `${way}, ${JSON.stringify(data)}: the empty sentence`);
+        same(box.querySelectorAll("svg, table, fieldset").length, 0, `${way}, ${JSON.stringify(data)}: drawn`);
+      }
+    }
+  } finally {
+    unstage();
+  }
+});
+
+test("figures: the longest words allowed fit at 320 pixels, and at twice the text size", () => {
+  const w = (n: number) => "W".repeat(n);
+  const root = document.documentElement;
+  try {
+    const data = sample();
+    for (const p of data.periods) {
+      for (const c of p.counters ?? []) {
+        c.label = w(40);
+        c.unit = w(12);
+      }
+      for (const s of p.series ?? []) {
+        s.label = w(40);
+        s.unit = w(12);
+        for (const pt of [...s.points, ...(s.before ?? [])]) pt.at = w(16);
+      }
+    }
+    for (const size of ["", "200%"]) {
+      if (size) root.style.setProperty("font-size", size);
+      for (const way of ["tiles", "hero", "grid", "table"]) {
+        for (const width of [320, 1280]) {
+          const { host, box } = drawFigures(way, width, data);
+          const n = `${way} at ${width}${size ? ", text at 200%" : ""}`;
+          noSideways(n, host, width);
+          targets(n, host);
+          for (const e of box.querySelectorAll<HTMLElement>(".mi-tile, .mi-card, .mi-hero, .mi-fact, .mi-chart, td, th")) {
+            ok(e.scrollWidth <= e.clientWidth + 1, `${n}: ${e.className || e.tagName} clips sideways: ${e.scrollWidth} > ${e.clientWidth}`);
+          }
+        }
+      }
+    }
+  } finally {
+    root.style.removeProperty("font-size");
+    unstage();
+  }
+});

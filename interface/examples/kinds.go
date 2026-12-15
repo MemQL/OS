@@ -1,6 +1,9 @@
 package examples
 
-import "maps"
+import (
+	"encoding/json"
+	"maps"
+)
 
 // drafts returns every kind, in order: their contents, sample values and
 // how each way is made. A new kind's draft goes at the end; it reaches the
@@ -83,6 +86,16 @@ func drafts() []draft {
 				way{id: "cards", label: "Cards", starter: "top-bar", options: map[string]string{"collection": "cards"}},
 				way{id: "tiles", label: "Small tiles", starter: "top-bar", options: map[string]string{"collection": "tiles"}},
 				way{id: "rows", label: "Rows", starter: "top-bar", options: map[string]string{"collection": "rows"}},
+			),
+		},
+		{
+			kind: Kind{ID: "figures", Name: "Counters and charts", Group: "numbers", Contents: contents("figures"),
+				State: State{Step: "overview", Pieces: map[string]json.RawMessage{"figures": sample("figures")}}},
+			ways: ways(map[string]string{},
+				way{id: "tiles", label: "Counters, then a chart", starter: "top-bar", options: map[string]string{"figures": "tiles"}},
+				way{id: "hero", label: "One big number", starter: "top-bar", options: map[string]string{"figures": "hero"}},
+				way{id: "grid", label: "Small charts", starter: "top-bar", options: map[string]string{"figures": "grid"}},
+				way{id: "table", label: "A table", starter: "top-bar", options: map[string]string{"figures": "table"}},
 			),
 		},
 	}

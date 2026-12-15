@@ -6,6 +6,7 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -337,8 +338,13 @@ func TestGoldenParts(t *testing.T) {
 	if len(p.Screens) != 7 || p.Screens[0].Screen != "identity/sign-in" {
 		t.Fatalf("parts.json would hold %d screens, the first %s; want seven, sign-in first", len(p.Screens), p.Screens[0].Screen)
 	}
-	if len(p.Examples) != 4 {
-		t.Fatalf("parts.json would hold %d kinds of example, want four", len(p.Examples))
+	var kinds []string
+	for _, k := range p.Examples {
+		kinds = append(kinds, k.ID)
+	}
+	// The welcome's four, then figures; a later kind follows them.
+	if first := []string{"signin", "form", "detail", "list", "figures"}; len(kinds) < len(first) || !slices.Equal(kinds[:len(first)], first) {
+		t.Fatalf("parts.json would hold the kinds of example %v, want %v first", kinds, first)
 	}
 	golden(t, "parts.json", p)
 }

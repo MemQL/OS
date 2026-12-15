@@ -561,6 +561,8 @@ test("pieces: numbers are written for people", () => {
   same([number(3), number(3.14), number(9.96), number(182), number(1234.5), number(9999), number(12900), number(1_234_567)],
     ["3", "3.1", "10", "182", "1,235", "9,999", "12.9K", "1.2M"], "numbers");
   same([number(182, "ms"), number(46, "%"), number(-4), number(-0.01)], ["182 ms", "46%", "−4", "0"], "units and signs");
+  same([number(12202, undefined, true), number(1_234_567.891, "ms", true), number(-3.14159, "%", true), number(9.5, undefined, true), number(null, "ms", true)],
+    ["12,202", "1,234,567.89 ms", "−3.14%", "9.5", MISSING], "exact");
   same([share(0.46), share(0.046), share(1)], ["46%", "4.6%", "100%"], "shares");
   same([change(12, "%"), change(-3), change(0), change(-12900)], ["+12%", "−3", "0", "−12.9K"], "changes");
   same([number(null), number(undefined), number(NaN), share(null), change(Infinity)], [MISSING, MISSING, MISSING, MISSING, MISSING], "missing");
@@ -697,8 +699,12 @@ test("pieces: the readout takes new points, keeps its cursor where it can, and d
     move(150);
     move(152);
     same([r.at, said], [{ series: 0, index: 1 }, 1], "the same point twice");
+    const heard = new MutationObserver(() => {});
+    heard.observe(r.element, { childList: true, characterData: true, subtree: true });
     r.update([[{ x: 10, y: 70 }, { x: 100, y: 60 }, null, { x: 250, y: 10 }]]);
     same([r.at, r.element.textContent, said], [{ series: 0, index: 1 }, "series 0 point 1", 2], "new points");
+    same(heard.takeRecords().length, 0, "changes to the readout when its words are the same");
+    heard.disconnect();
     same(pic.querySelector(".mi-cursor-dot")?.getAttribute("cx"), "100", "the dot on the new point");
     r.update([[{ x: 10, y: 70 }, null]]);
     same(r.at, { series: 0, index: 0 }, "the nearest point the series has");

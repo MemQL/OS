@@ -6,7 +6,9 @@
  * change, each drawn as the plain way draws it:
  * - a card: li or article .mi-item, with .mi-item-label, p.mi-tags, .mi-note
  *   and .mi-item-actions in it, in that order;
- * - an action: button.mi-action with data-weight primary, secondary or quiet;
+ * - an action: button.mi-action with data-weight secondary or quiet, never
+ *   primary: the step's one primary action is the step's own, and the page
+ *   holds it while the step is busy, not a piece's;
  * - a choice: fieldset.mi-choice > legend, then div.mi-options holding
  *   label.mi-option > input[type=radio] + span;
  * - a picker: div.mi-field > label + select.mi-select;

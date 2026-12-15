@@ -30,8 +30,8 @@ export interface Readout {
   /**
    * Takes new points, and the picture they are drawn in when the kind drew
    * it anew: the cursor stays on its series and point, or the nearest point
-   * that series has, and the readout says it anew; with no point left it is
-   * hidden.
+   * that series has, and the readout says it anew when its words changed;
+   * with no point left it is hidden.
    */
   update(series: readonly (readonly Point[])[], picture?: SVGSVGElement): void;
   destroy(): void;
@@ -76,7 +76,9 @@ export function readout(o: ReadoutOptions): Readout {
     dot.setAttribute("cy", String(p.y));
     dot.setAttribute("class", `mi-cursor-dot mi-series${s + 1}`);
     picture.append(line, dot);
-    element.textContent = o.says(s, i);
+    // Words that did not change are not said again.
+    const words = o.says(s, i);
+    if (element.textContent !== words) element.textContent = words;
     element.dataset.shown = "true";
   };
 
@@ -179,8 +181,8 @@ export function readout(o: ReadoutOptions): Readout {
       if (!at) return;
       const i = series[at.series] ? nearest(series[at.series]!, at.index) : -1;
       const here: [number, number] | null = i >= 0 ? [at.series, i] : start();
-      hide();
       if (here) show(here[0], here[1]);
+      else hide();
     },
     destroy() {
       hide();

@@ -1,0 +1,207 @@
+/*
+ * Figures: tiles of counters, one big number, small charts and their
+ * tables. Sizes and colours come from the look's custom properties and the
+ * palette; a chart's labels are HTML over its picture, placed by the
+ * custom properties the drawing sets.
+ */
+@scope (.mi) to (:scope .mi) {
+  .mi-figures,
+  .mi-figures-body,
+  .mi-figures-drawn,
+  .mi-figures-tables {
+    display: flex;
+    flex-direction: column;
+    gap: var(--mi-space-4);
+    min-inline-size: 0;
+  }
+
+  .mi-figures-drawn { gap: var(--mi-space-5); }
+
+  /* Tiles: as many columns of at least 10rem as fit. */
+  .mi-tiles {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+    gap: var(--mi-space-3);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .mi-tile,
+  .mi-card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--mi-space-1);
+    min-inline-size: 0;
+    padding: var(--mi-space-4);
+    background-color: var(--mi-c-surface);
+    border: var(--mi-line) solid var(--mi-c-line);
+    border-radius: var(--mi-radius-panel);
+  }
+
+  .mi-tile-label,
+  .mi-hero-label,
+  .mi-chart-label {
+    margin: 0;
+    font-size: var(--mi-size-small);
+    line-height: var(--mi-leading-body);
+    color: var(--mi-c-textQuiet);
+    overflow-wrap: anywhere;
+  }
+
+  .mi-chart-label { font-weight: var(--mi-weight-strong); }
+
+  .mi-figure {
+    font-family: var(--mi-font-display);
+    font-size: var(--mi-size-title);
+    font-weight: var(--mi-weight-strong);
+    line-height: var(--mi-leading-tight);
+    letter-spacing: var(--mi-tracking-title);
+    font-variant-numeric: tabular-nums;
+    color: var(--mi-c-text);
+    overflow-wrap: anywhere;
+  }
+
+  /* The change: its sign in its words, its ink by which way is better. */
+  .mi-change {
+    font-size: var(--mi-size-small);
+    font-weight: var(--mi-weight-strong);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .mi-change[data-tone="success"] { color: var(--mi-c-success); }
+  .mi-change[data-tone="problem"] { color: var(--mi-c-problem); }
+  .mi-change[data-tone="quiet"] { color: var(--mi-c-textQuiet); }
+  .mi-tile-change:empty { display: none; }
+
+  /* One big number, its chart beside it from 560 pixels of the piece, under it below. */
+  .mi-hero {
+    display: grid;
+    gap: var(--mi-space-5);
+    align-items: start;
+    min-inline-size: 0;
+  }
+
+  @container mi-piece (width >= 560px) {
+    .mi-hero:has(> .mi-hero-figure + .mi-chart) { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
+  }
+
+  .mi-hero-figure {
+    display: flex;
+    flex-direction: column;
+    gap: var(--mi-space-1);
+    min-inline-size: 0;
+  }
+
+  .mi-hero .mi-figure { font-size: calc(var(--mi-size-title) * 2); }
+
+  /* The other counters, a row each: label, then figure and change. */
+  .mi-figures-rows .mi-fact {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--mi-space-1) var(--mi-space-4);
+  }
+
+  .mi-figures-rows dt { overflow-wrap: anywhere; min-inline-size: 0; }
+
+  .mi-figures-rows dd {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--mi-space-3);
+    min-inline-size: 0;
+    margin: 0;
+  }
+
+  .mi-figures-rows .mi-figure,
+  .mi-card .mi-figure { font-size: var(--mi-size-lead); }
+
+  /* Small charts: a card a series, as many columns of at least 18rem as fit. */
+  .mi-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+    gap: var(--mi-space-3);
+  }
+
+  /* A chart: its label, legend and readout, the plot, then its times. */
+  .mi-chart {
+    display: flex;
+    flex-direction: column;
+    gap: var(--mi-space-2);
+    min-inline-size: 0;
+  }
+
+  .mi-chart-legend:empty { display: none; }
+  .mi-figures .mi-legend-label { min-inline-size: 0; overflow-wrap: anywhere; }
+  .mi-figures .mi-readout { overflow-wrap: anywhere; }
+  .mi-figures .mi-plot { position: relative; }
+
+  /* The gridlines in the sunken colour: every mark keeps its 3:1 over the
+     page's surfaces, the sunken one among them, and so over a gridline. */
+  .mi-grid {
+    stroke: var(--mi-c-sunken);
+    stroke-width: 1px;
+  }
+
+  /* The labels over the picture: the axis to the start, each line's last value at its end. */
+  .mi-chart-ticks,
+  .mi-chart-ends {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+
+  :is(.mi-chart-ticks, .mi-chart-ends) > span {
+    position: absolute;
+    inset-block-start: calc(var(--mi-y, 0) * 1px);
+    translate: 0 -50%;
+    font-size: var(--mi-size-small);
+    line-height: var(--mi-leading-tight);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .mi-chart-ticks > span {
+    inset-inline-end: calc(100% - var(--mi-w, 0) * 1px);
+    white-space: nowrap;
+    color: var(--mi-c-textQuiet);
+  }
+
+  .mi-chart-ends > span {
+    inset-inline-start: calc(var(--mi-x, 0) * 1px);
+    max-inline-size: calc(var(--mi-end-most, 10000) * 1px);
+    overflow-wrap: anywhere;
+    color: var(--mi-c-text);
+  }
+
+  /* The first, middle and last times, under the plot's ends and middle. */
+  .mi-chart-times {
+    display: flex;
+    gap: var(--mi-space-2);
+    padding-inline: calc(var(--mi-l, 0) * 1px) calc(var(--mi-r, 0) * 1px);
+    font-size: var(--mi-size-small);
+    line-height: var(--mi-leading-tight);
+    color: var(--mi-c-textQuiet);
+  }
+
+  .mi-chart-times > span {
+    flex: 1 1 0;
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .mi-chart-times > span:nth-child(2):not(:last-child) { text-align: center; }
+  .mi-chart-times > span:last-child:not(:first-child) { text-align: end; }
+
+  /* The tables' words break where they must, never past the piece. */
+  .mi-figures-tables .mi-table :is(th, td) { overflow-wrap: anywhere; }
+
+  /* A row drawn as a block is headed by its name alone: the counter's
+     label, or the time, without its column's name over it. */
+  @container mi-piece (width < 480px) {
+    .mi-figures-tables tbody th .mi-cell-name { display: none; }
+    .mi-figures-tables tbody th { font-weight: var(--mi-weight-strong); }
+  }
+}

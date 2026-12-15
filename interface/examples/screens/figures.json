@@ -1,0 +1,18 @@
+{
+  "format": 1,
+  "screen": "example/figures",
+  "words": {
+    "table": "Show the figures as a table",
+    "when": "When",
+    "before": "The period before",
+    "change": "Change",
+    "period": "Period",
+    "day": "24 hours",
+    "week": "7 days",
+    "month": "30 days"
+  },
+  "steps": [
+    { "id": "overview", "title": "Overview", "lead": "How every site is doing, against the same length of time just before.",
+      "figures": { "id": "sites", "label": "How the sites did", "empty": "No figures yet." } }
+  ]
+}

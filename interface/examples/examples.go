@@ -18,7 +18,7 @@ import (
 	"github.com/MemQL/OS/interface/screen"
 )
 
-//go:embed screens/*.json
+//go:embed screens/*.json samples/*.json
 var files embed.FS
 
 // Kind is one kind of example screen.
@@ -214,6 +214,17 @@ func contents(name string) screen.Contents {
 		panic(fmt.Sprintf("examples: screens/%s.json: %v", name, err))
 	}
 	return c
+}
+
+// sample reads a piece's sample data from samples/<name>.json, as the
+// example's state hands it to the drawing; build checks it. A file that is
+// missing stops the program at start.
+func sample(name string) json.RawMessage {
+	data, err := files.ReadFile("samples/" + name + ".json")
+	if err != nil {
+		panic(fmt.Sprintf("examples: samples/%s.json: %v", name, err))
+	}
+	return data
 }
 
 // All returns every kind, in order, each call a fresh copy. The gallery,
