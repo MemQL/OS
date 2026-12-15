@@ -1,0 +1,14 @@
+/// A send's receipt: the ACS operation a message was posted under, and what is
+/// known of its outcome. Server code alone writes it, before the POST and
+/// after it, under the delivery's lock. Its content is sealed; addresses,
+/// message content and credentials are not stored.
+@serverWritten
+@rowAuthz(clusterOwner)
+@belongsTo(account, shared, stated, stays="transit")
+concept sendOperation {
+  accountId string!
+  providerMessageId string @description("The opaque ACS Operation-Id the message was posted under. Content and mailboxes remain absent.")
+  status string!
+  nextPollAt datetime!
+  encryptedValue string!
+}

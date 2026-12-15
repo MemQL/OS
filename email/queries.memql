@@ -1,0 +1,27 @@
+use common.traits.{ statusIsRunning }
+
+/// A receipt by its id, for the sender that holds its lock. actor.userId
+/// cannot represent a receipt every sending node shares; only the instance
+/// reads it.
+@actor
+@serverOnly
+@cache(0)
+query sendOperation emailSendOperationById {
+  args { operationId string! }
+  filter row => row.id == args.operationId && actor.isClusterOwner == true
+  shape emailSendOperationStored
+}
+
+/// The receipts whose outcome is due to be asked about, across every account,
+/// the oldest first. The instance alone settles them; actor.userId cannot
+/// represent that shared task.
+@actor
+@serverOnly
+@cache(0)
+query sendOperation emailPendingSendOperations {
+  args { dueBefore datetime! }
+  filter row => actor.isClusterOwner == true && row.nextPollAt <= args.dueBefore && (row.status == "submitting" || row.status == "unknown" || row.status == "accepted" || statusIsRunning(row))
+  sort "nextPollAt", "asc"
+  paginate 50
+  shape emailSendOperationStored
+}

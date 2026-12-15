@@ -176,3 +176,6 @@ dsl/platform/mutations.memql mutation setCustomDomainFront cut
 
 # deployables: the switch for a site's forms and reads
 dsl/platform/mutations.memql mutation updateSiteShopperForms
+
+# email: the sender's receipts
+dsl/email domain email

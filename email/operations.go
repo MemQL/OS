@@ -1,0 +1,94 @@
+package email
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"time"
+
+	"github.com/MemQL/Engine/component/auth"
+	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/Engine/component/secret"
+)
+
+// receiptsActor is the system actor the instance reads and writes its send
+// receipts as.
+const receiptsActor = "system:email:receipts"
+
+// storedACSOperations keeps the receipts as rows of v1:email:sendOperation, one
+// a delivery, read and written as the instance at internal origin. A row's open
+// fields are its account, its status, its Operation-Id and when it is next due;
+// the receipt itself is sealed under the master key.
+type storedACSOperations struct {
+	call func(ctx context.Context, op string, args map[string]any) ([]map[string]any, error)
+	hold func(ctx context.Context, key string) (acsOperationGate, error)
+	now  func() time.Time
+}
+
+// lock takes the gate of a receipt's key on the context it is given, so the hold
+// ends when that context does.
+func (s *storedACSOperations) lock(ctx context.Context, key string) (acsOperationGate, error) {
+	return s.hold(ctx, "email-operation:"+key)
+}
+
+// read reads a receipt fresh, never from this node's cache: the last holder of
+// its lock may have written it on another node a moment ago.
+func (s *storedACSOperations) read(ctx context.Context, key string) (acsOperation, time.Time, bool, error) {
+	var operation acsOperation
+	instance, err := memql.ContextAsInstance(ctx, receiptsActor)
+	if err != nil {
+		return operation, time.Time{}, false, err
+	}
+	rows, err := s.call(memql.ContextWithFreshRead(auth.ContextWithInternalOrigin(instance)), "query emailSendOperationById", map[string]any{"operationId": key})
+	if err != nil {
+		return operation, time.Time{}, false, fmt.Errorf("could not read Azure send receipts")
+	}
+	if len(rows) == 0 {
+		return operation, time.Time{}, false, nil
+	}
+	row := rows[0]
+	prior, ok := row["createdAt"].(time.Time)
+	if !ok {
+		prior, err = time.Parse(time.RFC3339Nano, fmt.Sprint(row["createdAt"]))
+	}
+	if err != nil {
+		return operation, prior, false, fmt.Errorf("Azure send receipt revision is invalid")
+	}
+	sealed, _ := row["encryptedValue"].(string)
+	plain, err := secret.Decrypt(sealed)
+	if err != nil || json.Unmarshal([]byte(plain), &operation) != nil {
+		return operation, prior, false, fmt.Errorf("could not decrypt Azure send receipt")
+	}
+	return operation, prior, true, nil
+}
+
+// write seals a receipt and writes it as a new version of its row, later than
+// prior.
+func (s *storedACSOperations) write(ctx context.Context, key string, operation acsOperation, prior time.Time) (time.Time, error) {
+	data, err := json.Marshal(operation)
+	if err != nil {
+		return prior, err
+	}
+	sealed, _, err := secret.Encrypt(string(data))
+	if err != nil {
+		return prior, fmt.Errorf("could not encrypt Azure send receipt")
+	}
+	now := time.Now
+	if s.now != nil {
+		now = s.now
+	}
+	version := memql.VersionTimeAfter(prior, now())
+	instance, err := memql.ContextAsInstance(ctx, receiptsActor)
+	if err != nil {
+		return prior, err
+	}
+	_, err = s.call(auth.ContextWithInternalOrigin(instance), "mutation storeEmailSendOperation", map[string]any{
+		"id": key, "accountId": operation.AccountID, "status": operation.Status,
+		"providerMessageId": operation.ID,
+		"nextPollAt":        operation.NextPollAt.Format(time.RFC3339Nano), "encryptedValue": sealed, "versionTime": version.Format(time.RFC3339Nano),
+	})
+	if err != nil {
+		return prior, fmt.Errorf("could not persist Azure send receipt")
+	}
+	return version, nil
+}

@@ -1,0 +1,19 @@
+/// The sender records its attempt under the delivery's lock, with its content
+/// sealed. actor.userId cannot attest what a provider was sent or answered;
+/// only internal origin writes.
+@serverOnly
+mutation sendOperation storeEmailSendOperation {
+  args {
+    id string!
+    accountId string!
+    providerMessageId string
+    status string!
+    nextPollAt datetime!
+    encryptedValue string!
+    versionTime datetime!
+  }
+  insert {
+    accept { id, accountId, providerMessageId, status, nextPollAt, encryptedValue }
+    stamp { createdAt: args.versionTime }
+  }
+}

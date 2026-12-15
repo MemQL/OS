@@ -9,7 +9,7 @@ import (
 // Check transitive dependencies too. Tests may exercise a caller and an app
 // together, but shipping an app must not pull in an interface.
 func TestAppsIndependentOfInterface(t *testing.T) {
-	out, err := exec.Command("go", "list", "-deps", "./branding/...", "./deployables/...", "./pipelines/...").CombinedOutput()
+	out, err := exec.Command("go", "list", "-deps", "./branding/...", "./deployables/...", "./email/...", "./pipelines/...").CombinedOutput()
 	if err != nil {
 		t.Fatalf("app dependencies: %v: %s", err, out)
 	}

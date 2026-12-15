@@ -1,0 +1,10 @@
+/// A receipt as its readers take it: its open fields and its sealed content.
+@row
+shape sendOperation emailSendOperationStored {
+  row.id
+  row.createdAt
+  accountId
+  status
+  nextPollAt
+  encryptedValue
+}

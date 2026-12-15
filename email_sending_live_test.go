@@ -1,0 +1,247 @@
+//go:build live
+
+package main
+
+// email_sending_live_test.go -- the email app on a fresh instance. A message
+// whose answer was lost is posted once, whichever node sends it and however
+// often; its receipt is a row the instance reads and only the server writes,
+// and it holds no part of the message.
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/MemQL/Engine/app"
+	"github.com/MemQL/Engine/component/database/dbtest"
+	"github.com/MemQL/Engine/component/language/parser"
+	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/Engine/component/secret"
+	"github.com/MemQL/OS/email"
+)
+
+// liveACSHost is the ACS resource the instance is connected to.
+const liveACSHost = "live.communication.azure.com"
+
+// fakeACS answers for the ACS resource at liveACSHost and hands every other
+// host to next. It checks each request's signature against the resource's
+// key and answers 401 to one it cannot verify. It takes every signed POST and
+// loses its answer; it answers a GET for an operation it took with Running,
+// and one for any other id with 404.
+type fakeACS struct {
+	key  []byte
+	next http.RoundTripper
+
+	mu    sync.Mutex
+	taken []string // the Operation-Id of each POST taken, in order
+}
+
+func (f *fakeACS) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.URL.Host != liveACSHost {
+		return f.next.RoundTrip(r)
+	}
+	var body []byte
+	if r.Body != nil {
+		var err error
+		if body, err = io.ReadAll(r.Body); err != nil {
+			return nil, err
+		}
+		_ = r.Body.Close()
+	}
+	if !f.signed(r, body) {
+		return fakeAnswer(r, http.StatusUnauthorized, `{}`), nil
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	switch operation, asked := strings.CutPrefix(r.URL.Path, "/emails/operations/"); {
+	case r.Method == http.MethodPost && r.URL.Path == "/emails:send":
+		f.taken = append(f.taken, r.Header.Get("Operation-Id"))
+		return nil, errors.New("the answer to the POST was lost")
+	case r.Method == http.MethodGet && asked && slices.Contains(f.taken, operation):
+		return fakeAnswer(r, http.StatusOK, fmt.Sprintf(`{"id":%q,"status":"Running"}`, operation)), nil
+	}
+	return fakeAnswer(r, http.StatusNotFound, `{}`), nil
+}
+
+// signed says whether r carries the signature ACS checks: its date, the hash
+// of its body, and their HMAC under the resource's key.
+func (f *fakeACS) signed(r *http.Request, body []byte) bool {
+	digest := sha256.Sum256(body)
+	hash := base64.StdEncoding.EncodeToString(digest[:])
+	date := r.Header.Get("x-ms-date")
+	if _, err := http.ParseTime(date); err != nil || r.Header.Get("x-ms-content-sha256") != hash {
+		return false
+	}
+	mac := hmac.New(sha256.New, f.key)
+	_, _ = io.WriteString(mac, r.Method+"\n"+r.URL.RequestURI()+"\n"+date+";"+r.URL.Host+";"+hash)
+	want := "HMAC-SHA256 SignedHeaders=x-ms-date;host;x-ms-content-sha256&Signature=" + base64.StdEncoding.EncodeToString(mac.Sum(nil))
+	return hmac.Equal([]byte(r.Header.Get("Authorization")), []byte(want))
+}
+
+// posts are the Operation-Ids of the POSTs the fake took, in order.
+func (f *fakeACS) posts() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.taken)
+}
+
+func fakeAnswer(r *http.Request, code int, body string) *http.Response {
+	return &http.Response{StatusCode: code, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: r}
+}
+
+func TestEmailSendingLive(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
+	defer cancel()
+
+	// 1. A fresh instance, whose ACS resource is the fake.
+	t.Setenv("MEMQL_DATABASE_DSN", dbtest.EmptyDatabase(t, "email sending"))
+	t.Setenv("MEMQL_FILE_STORAGE_DIR", t.TempDir())
+	t.Setenv("MEMQL_DOMAIN", "example.test")
+	master := make([]byte, 32)
+	rand.Read(master)
+	t.Setenv(secret.EnvMasterKey, hex.EncodeToString(master))
+	key := make([]byte, 32)
+	rand.Read(key)
+	acs := &fakeACS{key: key, next: http.DefaultTransport}
+	http.DefaultTransport = acs
+	t.Cleanup(func() { http.DefaultTransport = acs.next })
+
+	// 2. The sign-in, workbench and API nodes, and the connection the owner
+	// stores as two instance secrets.
+	_, identity, _ := startSourceTestNode(t, ctx, "identity")
+	t.Setenv("MEMQL_IDENTITY_VERIFIER_BASE_URL", "http://"+identity)
+	workbench, build, _ := startSourceTestNode(t, ctx, "workbench")
+	t.Setenv("MEMQL_DEPLOYABLES_BUILD_URL", "http://"+build)
+	bff, _, api := startSourceTestNode(t, ctx, "bff")
+	owner := claimOwner(t, ctx, identity)
+	owner.connect(t, ctx, api)
+	me := owner.mustRows(t, ctx, "currentUser", call(t, "query currentUser", nil))
+	if len(me) != 1 {
+		t.Fatal("the owner has no user row")
+	}
+	ownerID := memql.BareShortId(fmt.Sprint(me[0]["id"]))
+	for name, value := range map[string]string{
+		"EMAIL_ACS_ENDPOINT":   "https://" + liveACSHost,
+		"EMAIL_ACS_ACCESS_KEY": base64.StdEncoding.EncodeToString(key),
+	} {
+		cipher, fingerprint, err := secret.Encrypt(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		owner.mustRows(t, ctx, "setGlobalSecret", call(t, "mutation setGlobalSecret", map[string]any{
+			"id": rand.Text(), "name": name, "encryptedValue": cipher, "fingerprint": fingerprint,
+			"kind": "vendor_api_key", "addedBy": ownerID,
+		}))
+	}
+
+	// 3. The answer to the POST is lost, so ACS may hold the message. The API
+	// node's send, then the workbench's, each say so for good: it is posted once.
+	service := func(name string, node *app.Node) *email.Service {
+		t.Helper()
+		s, ok := node.Engine().IntegrationByName("email").(*email.Service)
+		if !ok {
+			t.Fatalf("the %s node has no email service", name)
+		}
+		return s
+	}
+	senders := []struct {
+		node    string
+		service *email.Service
+	}{{"bff", service("bff", bff)}, {"workbench", service("workbench", workbench)}}
+	msg := email.Message{IntentID: "live:one", To: "private-recipient@example.test", Subject: "Private subject", TextBody: "private body"}
+	as := email.SendAs{Address: "news@live.test"}
+	for _, s := range senders {
+		if err := s.service.Send(ctx, msg, as); !email.IsPermanent(err) || email.IsNotAccepted(err) {
+			t.Fatalf("the %s node's send answered %v, want a permanent refusal of a message that may have been accepted", s.node, err)
+		}
+	}
+	posts := acs.posts()
+	if len(posts) != 1 {
+		t.Fatalf("%d POSTs for one message, want 1", len(posts))
+	}
+
+	// 4. Its receipt, read as the instance, is one row: the account self, the
+	// status in doubt and the Operation-Id posted, and nothing of the message.
+	instance, err := memql.ContextAsInstance(ctx, "system:email-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	receipts := func() []map[string]any {
+		t.Helper()
+		res, err := bff.Engine().Execute(instance, "concept==v1:email:sendOperation")
+		if err != nil {
+			t.Fatalf("read the receipts: %v", err)
+		}
+		var rows []map[string]any
+		for _, row := range memql.MaterializeRows(res) {
+			if strings.HasPrefix(fmt.Sprint(row["id"]), "v1:email:sendOperation:") && row["deleted"] != true {
+				rows = append(rows, row)
+			}
+		}
+		return rows
+	}
+	fields := func(row map[string]any) map[string]any {
+		if payload, ok := row["payload"].(map[string]any); ok {
+			return payload
+		}
+		return row
+	}
+	rows := receipts()
+	if len(rows) != 1 {
+		t.Fatalf("%d receipts for one message, want 1", len(rows))
+	}
+	if f := fields(rows[0]); f["accountId"] != "self" || f["status"] != "unknown" || f["providerMessageId"] != posts[0] {
+		t.Fatalf("the receipt says account %v, status %v and operation %v, want self, unknown and %s", f["accountId"], f["status"], f["providerMessageId"], posts[0])
+	}
+	raw, err := json.Marshal(rows[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, private := range []string{msg.To, msg.Subject, msg.TextBody} {
+		if strings.Contains(string(raw), private) {
+			t.Errorf("the receipt holds %q", private)
+		}
+	}
+
+	// 5. No caller from outside writes a receipt or runs its queries: not even
+	// the owner, to mark this one refused so that it is sent again.
+	receipt := memql.BareShortId(fmt.Sprint(rows[0]["id"]))
+	forged, err := json.Marshal(map[string]any{"accountId": "self", "status": "rejected", "providerMessageId": posts[0], "nextPollAt": "2026-10-01T00:00:00Z", "encryptedValue": "forged"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := owner.queries.ExecuteNamed(ctx, "insert", fmt.Sprintf("insert(%s, id=%s, payload=%s)",
+		parser.QuoteString("v1:email:sendOperation"), parser.QuoteString(receipt), forged)); err == nil {
+		t.Error("the owner wrote a send receipt")
+	}
+	if _, err := owner.queries.ExecuteNamed(ctx, "emailSendOperationById", call(t, "query emailSendOperationById", map[string]any{"operationId": receipt})); err == nil {
+		t.Error("the owner read a send receipt through its query")
+	}
+
+	// 6. The same delivery with another body is not sent either: ACS may hold
+	// the first, and the receipt stays as it was.
+	changed := msg
+	changed.TextBody = "another private body"
+	if err := senders[0].service.Send(ctx, changed, as); !email.IsPermanent(err) || email.IsNotAccepted(err) {
+		t.Fatalf("a changed message under the same intent answered %v, want a permanent refusal", err)
+	}
+	if posts := acs.posts(); len(posts) != 1 {
+		t.Fatalf("%d POSTs, want still 1", len(posts))
+	}
+	if rows := receipts(); len(rows) != 1 || fields(rows[0])["status"] != "unknown" || fields(rows[0])["providerMessageId"] != posts[0] {
+		t.Fatalf("the receipts changed: %d rows", len(rows))
+	}
+}

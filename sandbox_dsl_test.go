@@ -8,11 +8,18 @@ import (
 	"testing"
 )
 
-// Inspect one declaration in Deployables' linted DSL. Ignore documentation
-// so edits to descriptions do not change the access contract under test.
+// Inspect one declaration in Deployables' linted DSL.
 func sandboxDecl(t *testing.T, file, header string) (annotations, body []string) {
 	t.Helper()
-	data, err := os.ReadFile("deployables/" + file + ".memql")
+	return appDecl(t, "deployables", file, header)
+}
+
+// Inspect one declaration in an app's linted DSL, <app>/<file>.memql. Ignore
+// documentation so edits to descriptions do not change the access contract
+// under test.
+func appDecl(t *testing.T, app, file, header string) (annotations, body []string) {
+	t.Helper()
+	data, err := os.ReadFile(app + "/" + file + ".memql")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +45,7 @@ func sandboxDecl(t *testing.T, file, header string) (annotations, body []string)
 			annotations = nil
 		}
 	}
-	t.Fatalf("%s.memql: missing %s", file, header)
+	t.Fatalf("%s/%s.memql: missing %s", app, file, header)
 	return nil, nil
 }
 
