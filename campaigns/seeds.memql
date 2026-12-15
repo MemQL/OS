@@ -1,0 +1,6 @@
+@description("Owner can use email campaigns in an authorized account.")
+seed capability cap-owner-read-app-campaigns { roleSlug: "owner" verb: "read" resourceType: "app:campaigns" predefined: true }
+@description("Developer can use email campaigns in an authorized account.")
+seed capability cap-developer-read-app-campaigns { roleSlug: "developer" verb: "read" resourceType: "app:campaigns" predefined: true }
+@description("Owner can save senders, audiences, templates and journeys in an authorized account.")
+seed capability cap-owner-execute-app-campaigns-manage { roleSlug: "owner" verb: "execute" resourceType: "app:campaigns/manage" predefined: true }

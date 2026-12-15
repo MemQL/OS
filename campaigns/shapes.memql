@@ -1,0 +1,228 @@
+// campaigns domain -- row projections.
+//
+// One "Full" shape per concept: every reader of these rows wants the whole row.
+// A list of templates reads a summary instead, as a body can be large; the
+// automation and delivery reads that need less take a narrower shape.
+
+/// Every field of an audience, with the row's id and creation time.
+@row
+shape audience audienceFull {
+  confirmation
+  row.id
+  ownerUserId
+  name
+  description
+  status
+  accountId
+  row.createdAt
+}
+
+/// Every field of a recipient. It carries the address and the name, which are personal data.
+@row
+shape recipient recipientFull {
+  joinedAt
+  confirmedAt
+  row.id
+  ownerUserId
+  accountId
+  audienceId
+  email
+  emailDigest
+  displayName
+  subscriptionStatus
+  unsubscribedAt
+  source
+  fields
+  row.createdAt
+}
+
+/// What a list shows of a template, and nothing of what it holds: no body, which can be large, so a
+/// list of fifty never outgrows one answer. A template is read whole with templateById.
+@row
+shape template templateSummary {
+  row.id
+  ownerUserId
+  name
+  subject
+  status
+  accountId
+  preheader
+  purpose
+  row.createdAt
+}
+
+/// Every field of a template: its content and its lifecycle, as a send and the revision check before
+/// a write read it.
+@row
+shape template templateFull {
+  row.id
+  ownerUserId
+  name
+  subject
+  textBody
+  htmlBody
+  status
+  accountId
+  preheader
+  purpose
+  row.createdAt
+}
+
+/// Every field of a suppression. It carries no address: the row's key is a digest, and the domain is
+/// the most identifying thing in it.
+@row
+shape suppression suppressionFull {
+  liftedAt
+  row.id
+  accountId
+  emailDigest
+  reason
+  domain
+  suppressedAt
+  note
+  row.createdAt
+}
+
+/// Every field of a consent event: status (kind), date (occurredAt), source and the reason for a
+/// suppress.
+@row
+shape consentEvent consentEventFull {
+  row.id
+  ownerUserId
+  accountId
+  emailDigest
+  kind
+  source
+  occurredAt
+  reason
+  recipientId
+  row.createdAt
+}
+
+/// Every field of a sending identity. None is a secret: the row declares that a mailbox exists and
+/// may be used, and an owner reads back what their mail is sent as.
+@row
+shape senderIdentity senderIdentityFull {
+  row.id
+  ownerUserId
+  address
+  fromName
+  replyTo
+  accountId
+  status
+  notes
+  row.createdAt
+}
+
+/// Every field of a send receipt but its owner.
+@row
+shape singleSendReceipt campaignSingleSendFull {
+  row.id
+  accountId
+  fingerprint
+  status
+  result
+  row.createdAt
+}
+
+/// What became of a message sent under a request: the sending code reads the outcome, and the owner
+/// and organization identify the row.
+@row
+shape delivery rowMessageStatusRef {
+ ownerUserId
+ accountId
+ requestId
+ status
+ skipReason
+ sentAt
+ row.createdAt
+}
+
+/// Every field of a site's newsletter configuration.
+@row
+shape newsletterBinding newsletterBindingFull {
+  row.id
+  ownerUserId
+  accountId
+  siteId
+  storeId
+  audienceId
+  consentText
+  enabled
+  row.createdAt
+}
+
+/// Every field of a sign-up.
+@row
+shape newsletterSignup newsletterSignupFull {
+  row.id
+  ownerUserId
+  accountId
+  newsletterId
+  siteId
+  storeId
+  audienceId
+  recipientId
+  emailDigest
+  email
+  displayName
+  submissionId
+  consentText
+  consentRevision
+  requestedAt
+  status
+  lastError
+  row.createdAt
+}
+
+/// Automation state without the recipient mailbox.
+@row
+shape journey journeyFull {
+ row.id
+ ownerUserId
+ accountId
+ name
+ description
+ trigger
+ steps
+ status
+ activatedAt
+ retiredAt
+ lastError
+ row.createdAt
+}
+
+/// Automation state without the recipient mailbox.
+@row
+shape journeyEnrollment journeyEnrollmentFull {
+ row.id
+ ownerUserId
+ accountId
+ journeyId
+ recipientId
+ emailDigest
+ stepId
+ stepIndex
+ nextAt
+ status
+ exitReason
+ enrolledAt
+ triggeredAt
+ completedAt
+ lastError
+ attempts
+ row.createdAt
+}
+
+/// Automation state without the recipient mailbox.
+@row
+shape recipient recipientEnrollmentRef {
+ row.id
+ accountId
+ audienceId
+ emailDigest
+ subscriptionStatus
+ joinedAt
+ confirmedAt
+ row.createdAt
+}

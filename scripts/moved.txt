@@ -182,3 +182,7 @@ dsl/email domain email
 
 # wholesale: the application intake
 packs/wholesalepack pack wholesale
+
+# campaigns: rows and owner commands
+dsl/campaigns domain campaigns
+dsl/accounts/queries.memql query campaignsForAccount cut

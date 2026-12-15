@@ -1,0 +1,203 @@
+// Package campaigns owns an organization's email as rows: the addresses it
+// mails, what it sends and as whom, its automations, and what became of each
+// message. Only this package writes those rows (guard.go), through its Store
+// (store.go).
+package campaigns
+
+import (
+	"bytes"
+	"context"
+	"embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"github.com/MemQL/Engine/component/auth"
+	memorynodes "github.com/MemQL/Engine/component/database/memory-nodes"
+	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/Engine/dsl"
+
+	// A newsletter binding names a site: the tree that declares sites is
+	// registered with this one.
+	_ "github.com/MemQL/OS/deployables"
+)
+
+//go:embed *.memql memql.toml
+var tree embed.FS
+
+// appResource is the app's read, which every organization-owned row asks in its
+// account. managePart is the part an owner's change to the sending setup asks.
+const appResource, managePart = "app:campaigns", "app:campaigns/manage"
+
+// rowClass is who makes a concept's rows, which decides what the guard asks of a
+// write beyond its permit, internal origin and one account.
+type rowClass int
+
+const (
+	// ownerMade rows are an organization's sending setup, saved by its owner:
+	// a write asks for the manage part in the row's account, which the instance
+	// holds.
+	ownerMade rowClass = iota
+	// visitorMade rows are written for the people who sign up, follow a link or
+	// are mailed, on the authority the work runs with: a write asks nothing more
+	// of its writer than the engine's own data and app checks.
+	visitorMade
+	// instanceOnly rows are written by the instance alone.
+	instanceOnly
+)
+
+// rowClasses is every concept of the tree, by its canonical name, with its
+// class.
+var rowClasses = map[string]rowClass{
+	"v1:campaigns:audience":          ownerMade,
+	"v1:campaigns:template":          ownerMade,
+	"v1:campaigns:senderIdentity":    ownerMade,
+	"v1:campaigns:journey":           ownerMade,
+	"v1:campaigns:newsletterBinding": ownerMade,
+	"v1:campaigns:recipient":         visitorMade,
+	"v1:campaigns:consentEvent":      visitorMade,
+	"v1:campaigns:newsletterSignup":  visitorMade,
+	"v1:campaigns:journeyEnrollment": visitorMade,
+	"v1:campaigns:delivery":          visitorMade,
+	"v1:campaigns:singleSendReceipt": visitorMade,
+	"v1:campaigns:suppression":       instanceOnly,
+}
+
+// organizationOwned is the concepts whose rows belong to an organization, read
+// and written there with the app's read. A send receipt is its writer's alone,
+// and the suppression list is the instance's.
+var organizationOwned = []string{
+	"v1:campaigns:audience",
+	"v1:campaigns:recipient",
+	"v1:campaigns:template",
+	"v1:campaigns:senderIdentity",
+	"v1:campaigns:consentEvent",
+	"v1:campaigns:delivery",
+	"v1:campaigns:newsletterBinding",
+	"v1:campaigns:newsletterSignup",
+	"v1:campaigns:journey",
+	"v1:campaigns:journeyEnrollment",
+}
+
+// gateHold is an open write gate: the transaction holding a change's locks. The
+// holder gives them up when it is done, and can ask whether they are still held
+// (memql.GateHold) before it writes what they exist to protect.
+type gateHold interface {
+	Release()
+	Verify(context.Context) error
+}
+
+// Worker is the app's plug-in: the Go that reads and writes campaigns rows
+// through its Store, under its locks.
+type Worker struct {
+	store *Store
+	// capable asks whether the caller holds a verb on a resource in an account
+	// ((*memql.MemQLEngine).OrganizationCapable).
+	capable func(ctx context.Context, account, verb, resource string) bool
+	// hold takes the locks of the keys given, in the order given, in one
+	// transaction on the gate pool.
+	hold   func(ctx context.Context, keys ...string) (gateHold, error)
+	logger *slog.Logger
+	now    func() time.Time
+}
+
+func init() {
+	dsl.RegisterTree("campaigns", tree)
+	for _, concept := range organizationOwned {
+		memql.RegisterOrganizationOwned(concept, appResource)
+	}
+	for concept := range rowClasses {
+		memql.RegisterWriteGuard(concept, guardWrite)
+	}
+	memql.RegisterPlugin("campaigns", func(p memql.PluginContext) (memql.IntegrationProvider, error) {
+		// The app's changes take write gates on the gate pool and on nothing
+		// else: a context without it is refused here, not by the first locked
+		// write.
+		if p.GateDB == nil {
+			return nil, errors.New("campaigns: no GateDB in the plug-in context: the app's changes take write gates on the gate pool (PluginContext.GateDB)")
+		}
+		engine, ok := p.Engine.(*memql.MemQLEngine)
+		if !ok {
+			return nil, errors.New("campaigns requires the instance engine")
+		}
+		gateDB := p.GateDB
+		return &Worker{
+			store:   NewStore(engine),
+			capable: engine.OrganizationCapable,
+			hold: func(ctx context.Context, keys ...string) (gateHold, error) {
+				db, err := memql.ResolveWriteGatePool(gateDB, "campaigns", "PluginContext.GateDB")
+				if err != nil {
+					return nil, err
+				}
+				hold, err := memql.AcquireGateHold(ctx, db, 0, keys...)
+				if err != nil {
+					return nil, err // a nil gate, never a nil *GateHold in the interface
+				}
+				return hold, nil
+			},
+			logger: p.Logger,
+			now:    time.Now,
+		}, nil
+	})
+}
+
+func (*Worker) IntegrationName() string { return "campaigns" }
+
+// Capabilities: the app's builtins.
+func (*Worker) Capabilities() []memql.IntegrationCapability { return nil }
+
+// argString is a builtin's argument as text, "" when it is absent.
+func argString(args map[string]any, key string) string {
+	v, ok := args[key]
+	if !ok || v == nil {
+		return ""
+	}
+	if s, ok := v.(string); ok {
+		return s
+	}
+	return fmt.Sprintf("%v", v)
+}
+
+// callerUserID is the id of the person or system actor the call is made as, ""
+// when the call carries no identity.
+func callerUserID(ctx context.Context) string {
+	ac, _ := auth.AccessFromContext(ctx)
+	if ac == nil {
+		return ""
+	}
+	return ac.UserId
+}
+
+// plainJSON is v written as JSON with nothing escaped that JSON does not need
+// escaped. encoding/json by default writes each "<", ">" and "&" of a string as
+// six bytes (<), a safeguard for JSON that is placed inside HTML; the
+// answer of a builtin is not, and an answer that carries an email would be
+// several times its size.
+func plainJSON(v any) ([]byte, error) {
+	var buf bytes.Buffer
+	encoder := json.NewEncoder(&buf)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(v); err != nil {
+		return nil, err
+	}
+	// Encode ends what it writes with a newline.
+	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), nil
+}
+
+// resultNode wraps a builtin's answer. It is never stored, and its concept is
+// outside the v{major}:{domain}:{name} form so nothing takes it for a row.
+func resultNode(kind string, payload map[string]any) ([]memorynodes.MemoryNode, error) {
+	body, err := plainJSON(payload)
+	if err != nil {
+		return nil, fmt.Errorf("campaigns: marshal result: %w", err)
+	}
+	return []memorynodes.MemoryNode{{
+		ID:        kind,
+		Concept:   "integration:campaigns:" + kind,
+		Type:      memorynodes.NodeTypeObject,
+		CreatedAt: time.Now().UTC(),
+		Payload:   body,
+	}}, nil
+}

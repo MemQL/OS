@@ -1,0 +1,291 @@
+// campaigns domain -- an organization's email as ordinary rows: who it mails,
+// what, from whom, and what became of each message.
+//
+// TWELVE CONCEPTS:
+//
+//   audience           WHO      a named set of addresses
+//   recipient          WHO      one address in an audience, with its subscription state
+//   template           WHAT     the subject and bodies, written once and reused
+//   senderIdentity     FROM     a mailbox the instance may send an organization's mail as
+//   journey            WHEN     an organization's email automation: a trigger and its steps
+//   journeyEnrollment  WHEN     one recipient's way through a journey
+//   newsletterBinding  SIGN-UP  a site's form bound to the audience it fills
+//   newsletterSignup   SIGN-UP  one opt-in on that form
+//   delivery           OUTCOME  one message to one recipient, and what became of it
+//   singleSendReceipt  OUTCOME  a private receipt for one intended message, so a retry finds it
+//   consentEvent       RECORD   append-only grant, withdraw, bounce, complaint and suppress
+//   suppression        RECORD   the addresses an organization, or every organization, may not mail
+//
+// ONLY THE APP WRITES A ROW. Every concept is @serverWritten, every mutation is
+// @serverOnly, and the write guard (campaigns/guard.go) refuses any write the
+// app's own Go did not make, a direct insert as well as a named mutation.
+//
+// ORGANIZATION OWNERSHIP. Ten concepts belong to an organization: each row
+// names its account, keeps it, and is read and written there with the app's
+// read (app:campaigns). Creation stamps the writer as ownerUserId; shared edits
+// keep the original owner. None of them asks a rank, so a site's newsletter
+// form reads and writes the ones it needs on the site owner's borrowed
+// authority. The receipt is its writer's alone, and the suppression list is the
+// instance's.
+
+use accounts.concepts.{ account }
+use deployables.concepts.{ site }
+use identity.concepts.{ user }
+
+/// A named set of email recipients. Membership lives on recipient rows that point back here rather
+/// than in a list on this row, so a large audience is many small rows. Audiences are archived, never
+/// deleted: a deleted audience would orphan every delivery that names it.
+@serverWritten
+@rowAuthz(owner="ownerUserId", clusterOwner, account="accountId")
+@belongsTo(account, stated)
+concept audience {
+  ownerUserId   string!  @description("v1:identity:user.id of the person who created the audience. Kept across edits.")
+  accountId     string!  @description("The v1:accounts:account the audience belongs to. It never changes.")
+  name          string!  @description("Short name for the audience, e.g. 'Beta waitlist'. Not required to be unique.")
+  description   string   @description("What this audience is and how someone lands in it.")
+  status        enum("active", "archived")  @description("'active' audiences are offered to journeys; 'archived' ones are kept for the history that names them and offered to nothing.")
+  confirmation  enum("none", "required")  @description("Required signups remain pending until the person confirms their subscription.")
+
+  @relationship(type="parent", field="ownerUserId", target=user, direction="outgoing")
+  @relationship(type="references", as="forAccount", field="accountId", target=account, direction="outgoing")
+}
+
+/// One email address in an audience, with the subscription state that decides whether it may be
+/// mailed. The state is a standing fact about a person, not a property of one message: an unsubscribe
+/// stops every later one.
+@serverWritten
+@rowAuthz(owner="ownerUserId", clusterOwner, account="accountId")
+@belongsTo(account, stated)
+concept recipient {
+  ownerUserId         string!  @description("v1:identity:user.id of the writer that added the address.")
+  accountId           string!  @description("The v1:accounts:account of the recipient's audience, copied from it when the row is written.")
+  audienceId          string!  @description("v1:campaigns:audience.id this address belongs to. A person in two audiences is two rows.")
+  email               string!  @pii  @description("The recipient's email address, as it was given: the delivery target.")
+  displayName         string   @pii  @description("Optional name used to personalize the greeting.")
+  emailDigest         string   @description("SHA-256 of the address trimmed and lower-cased, stamped by addRecipient, so the rows a mailbox holds are found by it. Like the suppression list's keys it discloses no address to anyone who does not already hold it.")
+  subscriptionStatus  enum("subscribed", "pending", "unsubscribed", "bounced", "complained")  @description("Whether this address may be mailed. 'subscribed' is the only sendable state, and 'pending' waits for the person to confirm. 'unsubscribed' is the recipient's own choice; 'bounced' and 'complained' are the provider's verdict, kept apart because a bounce is a bad address and a complaint is a person reporting the mail as spam.")
+  joinedAt            datetime  @description("When this membership was first created; edits never move it.")
+  confirmedAt         datetime  @description("When the person confirmed their subscription.")
+  unsubscribedAt      datetime  @description("When the address left the subscribed state. Empty while subscribed.")
+  source              enum("manual", "import", "signup")  @description("How the address got here: added by hand, imported, or by a sign-up.")
+  fields              object  @pii  @description("Per-recipient merge data as a flat string map, reachable from a template as {{fields.<key>}}. A value is substituted, never executed.")
+
+  @relationship(type="parent", field="ownerUserId", target=user, direction="outgoing")
+  @relationship(type="parent", field="audienceId", target=audience, direction="outgoing")
+  @relationship(type="references", as="forAccount", field="accountId", target=account, direction="outgoing")
+}
+
+/// The content of a message: a subject line, a plain-text body and an optional HTML body. Kept apart
+/// from what sends it, so one piece of content serves several journeys and editing copy is an action
+/// of its own.
+@serverWritten
+@rowAuthz(owner="ownerUserId", clusterOwner, account="accountId")
+@belongsTo(account, stated)
+concept template {
+  ownerUserId  string!  @description("v1:identity:user.id of the person who created the template. Kept across edits.")
+  accountId    string!  @description("The v1:accounts:account the template belongs to. It never changes.")
+  name         string!  @description("Name for the template, e.g. 'August product update'. Distinct from the subject line, which is what the recipient sees.")
+  subject      string!  @description("The subject line, rendered verbatim.")
+  preheader    string   @description("The line an inbox shows after the subject. It is already written into htmlBody; kept here so it can be read back.")
+  textBody     string!  @description("The plain-text body. Required: a text alternative keeps a message readable in a client that refuses HTML.")
+  htmlBody     string   @description("Optional HTML alternative. When present the message goes out as multipart/alternative with text first.")
+  purpose      enum("marketing", "transactional")  @description("'transactional' is a message about one person's own request: it carries no unsubscribe and is sent only to that person, never to a list, so a journey step refuses it. 'marketing' is everything else, and absent reads as marketing.")
+  status       enum("draft", "ready", "archived")  @description("'draft' is being written; 'ready' may be sent; 'archived' stays readable for what names it and is offered to nothing.")
+
+  @relationship(type="parent", field="ownerUserId", target=user, direction="outgoing")
+  @relationship(type="references", as="forAccount", field="accountId", target=account, direction="outgoing")
+}
+
+/// A mailbox the instance may send an organization's mail as. The row says that the mailbox exists
+/// and may be used; it carries no credential.
+@serverWritten
+@rowAuthz(owner="ownerUserId", clusterOwner, account="accountId")
+@belongsTo(account, stated)
+concept senderIdentity {
+  ownerUserId  string!  @description("v1:identity:user.id of the person who declared the identity. Kept across edits.")
+  accountId    string!  @description("The v1:accounts:account the identity belongs to. Only that organization's mail is sent as it.")
+  address      string!  @description("The From address, stored lowercase. It becomes a header, so it is checked to be one bare mailbox before it is stored.")
+  fromName     string!  @maxLength(100)  @description("The display name on the From header, e.g. 'Example News'. At most 100 characters.")
+  replyTo      string   @description("The Reply-To of mail sent as this identity. Empty means replies go to the sending address itself.")
+  status       enum("active", "disabled")  @description("Whether this identity may be used. 'disabled' retires a mailbox without deleting the row past deliveries name. A send naming a disabled identity is refused, never sent from another mailbox.")
+  notes        string   @description("Free-text provenance: who asked for the mailbox, and when. Never a credential.")
+
+  @relationship(type="parent", field="ownerUserId", target=user, direction="outgoing")
+  @relationship(type="references", as="forAccount", field="accountId", target=account, direction="outgoing")
+}
+
+/// An address that may not be mailed. An organization's opt-out has a digest of the organization and
+/// the address as its row id, so leaving one organization's list does not leave another's; a row with
+/// no account blocks the address for every organization. Both are checked when a message is sent. No
+/// mailbox is stored.
+@serverWritten
+@rowAuthz(clusterOwner)
+@belongsTo(account, shared, stated)
+concept suppression {
+  accountId     string  @description("The organization whose mail is blocked. Absent on a suppression for every organization.")
+  emailDigest   string  @description("SHA-256 of the normalized mailbox. No address is stored.")
+  reason        enum("unsubscribed", "hard_bounce", "complaint", "manual")!  @description("Why the address may not be mailed. 'unsubscribed' is the recipient's own choice; 'hard_bounce' and 'complaint' are the provider's verdict; 'manual' is an operator's.")
+  domain        string  @description("The domain of the suppressed address, lowercased: which domains bounce is answerable without who unsubscribed being so.")
+  suppressedAt  datetime!  @description("When the address entered the list, stamped from the engine clock.")
+  liftedAt      datetime  @description("When the person subscribed again. A lifted opt-out no longer blocks sends.")
+  note          string  @description("Free-text provenance, or the provider's bounce classification. Never the address.")
+
+  @relationship(type="references", field="accountId", target=account, direction="outgoing")
+}
+
+/// One consent event for one subscriber, appended and never changed: the record of status, date and
+/// source. There is no status column: the current status is the latest event's kind.
+@serverWritten
+@rowAuthz(owner="ownerUserId", clusterOwner, account="accountId")
+@belongsTo(account, stated)
+concept consentEvent {
+  ownerUserId  string!  @description("v1:identity:user.id of the writer whose send or form the consent belongs to.")
+  accountId    string!  @description("The v1:accounts:account the event is for, copied from its recipient's audience.")
+  emailDigest  string!  @description("SHA-256 of the normalized address: the subscriber key. The mailbox is never stored here.")
+  kind         enum("grant", "withdraw", "bounce", "complaint", "suppress")!  @description("grant is an opt-in; withdraw an opt-out; bounce and complaint the provider's verdict; suppress an operator's or a policy's.")
+  source       enum("signup", "one_click", "import", "provider", "operator", "rfc8058", "double_opt_in", "preferences")!  @description("Where the event came from.")
+  occurredAt   datetime!  @description("When the event happened: the engine clock, unless the writer records an earlier verified time, such as a provider's.")
+  reason       string   @description("Why, when kind is suppress, where it is required. Empty otherwise.")
+  recipientId  string   @description("v1:campaigns:recipient.id of the membership the event is about, when there is one.")
+
+  @relationship(type="parent", field="ownerUserId", target=user, direction="outgoing")
+  @relationship(type="references", field="recipientId", target=recipient, direction="outgoing")
+  @relationship(type="references", as="forAccount", field="accountId", target=account, direction="outgoing")
+}
+
+/// A private receipt for one intended message. A durable 'attempting' record keeps a lost response or
+/// another replica from sending the message again; 'failed' records an attempt the provider certainly
+/// did not accept, so the next attempt sends it again.
+@serverWritten
+@rowAuthz(owner="ownerUserId")
+@belongsTo(account, stated)
+concept singleSendReceipt {
+  ownerUserId string! @serverSet
+  accountId string!
+  fingerprint string!
+  status enum("attempting", "complete", "failed")!
+  result object!
+  @relationship(type="parent", field="ownerUserId", target=user, direction="outgoing")
+}
+
+/// One message to one recipient, and what became of it. A row is written once the message was tried;
+/// its absence is the not-yet-tried state. Its id derives from the request and the recipient, so a
+/// retried send writes a new version of the same row rather than a second delivery.
+@serverWritten
+@rowAuthz(owner="ownerUserId", clusterOwner, account="accountId")
+@belongsTo(account, stated)
+concept delivery {
+  ownerUserId       string!  @description("v1:identity:user.id of the writer that sent the message, on whose authority the send was made.")
+  accountId         string!  @description("The v1:accounts:account the message was sent for.")
+  recipientId       string!  @description("v1:campaigns:recipient.id that was sent to.")
+  email             string!  @pii  @description("The address the send targeted, captured at send time: a later change to the recipient does not rewrite what was mailed.")
+  status            enum("pending", "sent", "failed", "skipped")!  @description("'sent', 'skipped' and 'failed' are final; 'pending' is a retryable failure whose next attempt is due at nextAttemptAt. 'skipped' is a correct outcome rather than an error: the address was suppressed or may not be mailed.")
+  skipReason        string   @description("Why a 'skipped' delivery was not sent. Empty otherwise.")
+  lastError         string   @description("The transport's error for a 'failed' or retrying 'pending' delivery, truncated. Empty otherwise.")
+  sentAt            datetime  @description("When the transport accepted the message. Empty unless status is 'sent'.")
+  attempts          int  @description("Attempts made for this recipient. Zero on a 'skipped' row, which never reaches the transport.")
+  nextAttemptAt     datetime  @description("When a retryable 'pending' row is due again.")
+  requestId         string   @description("The request this message answers: the stable id a journey step supplied for one intended message. The row id derives from it and the recipient, so each message to a person has a row of its own.")
+  templateId        string   @description("v1:campaigns:template.id of the message sent, so the row says what this person was sent after the journey that sent it has changed.")
+  senderIdentityId  string   @description("v1:campaigns:senderIdentity.id the message went out as.")
+  templateRevision  datetime  @description("The revision (createdAt) of the template that was sent.")
+  operationId       string   @description("The ACS operation id the message was posted under.")
+
+  @relationship(type="parent", field="ownerUserId", target=user, direction="outgoing")
+  @relationship(type="references", field="recipientId", target=recipient, direction="outgoing")
+  @relationship(type="references", field="templateId", target=template, direction="outgoing")
+  @relationship(type="references", as="sentAs", field="senderIdentityId", target=senderIdentity, direction="outgoing")
+  @relationship(type="references", as="forAccount", field="accountId", target=account, direction="outgoing")
+}
+
+/// A site's newsletter form, bound to the audience its sign-ups join. One binding per site.
+@serverWritten
+@rowAuthz(owner="ownerUserId", clusterOwner, account="accountId")
+@belongsTo(account, stated)
+concept newsletterBinding {
+  ownerUserId string! @description("The person who configured the form; kept across edits.")
+  accountId string! @description("The organization the site, the audience and every sign-up belong to.")
+  siteId string! @description("The site whose form accepts sign-ups.")
+  storeId string! @description("The live store the site is bound to, or empty for a site with none. A preview binding cannot enroll a live audience.")
+  audienceId string! @description("The organization's audience a sign-up joins.")
+  consentText string! @description("The consent sentence the form shows and each sign-up records.")
+  enabled bool! @description("Whether the site accepts new sign-ups.")
+  @relationship(type="parent", field="ownerUserId", target=user, direction="outgoing")
+  @relationship(type="references", as="forAccount", field="accountId", target=account, direction="outgoing")
+  @relationship(type="references", field="siteId", target=site, direction="outgoing")
+  @relationship(type="references", field="audienceId", target=audience, direction="outgoing")
+}
+
+/// One opt-in on a site's newsletter form: who consented, to what, and when. Only the sign-up writes
+/// it, on the site owner's borrowed authority.
+@serverWritten
+@rowAuthz(owner="ownerUserId", clusterOwner, account="accountId")
+@belongsTo(account, stated)
+concept newsletterSignup {
+  ownerUserId string! @description("The site's owner at sign-up. Never replaced.")
+  accountId string! @description("The organization, from the site's binding.")
+  newsletterId string! @description("The binding the sign-up came through.")
+  siteId string! @description("The site the form was submitted on.")
+  storeId string! @description("The live store binding through which the sign-up arrived.")
+  audienceId string! @description("The audience the person joined.")
+  recipientId string! @description("The normalized address's recipient in that audience.")
+  emailDigest string! @description("SHA-256 of the normalized mailbox, which with the audience keeps one sign-up per person.")
+  email string! @pii @description("The address that consented, kept even if the recipient is later edited.")
+  displayName string @pii @description("The name given on the form, never an authenticated identity.")
+  submissionId string! @description("The server-minted id of the form submission.")
+  consentText string! @description("The consent sentence as it stood when the person agreed.")
+  consentRevision datetime! @description("The revision of the binding the person agreed to.")
+  requestedAt datetime! @description("When the opt-in was first recorded.")
+  status enum("pending", "none", "suppressed", "blocked")! @description("The sign-up's outcome, as the sign-up recorded it.")
+  lastError string @description("Why a sign-up was refused, without the address.")
+  @relationship(type="parent", field="ownerUserId", target=user, direction="outgoing")
+  @relationship(type="references", as="forAccount", field="accountId", target=account, direction="outgoing")
+  @relationship(type="references", field="newsletterId", target=newsletterBinding, direction="outgoing")
+  @relationship(type="references", field="recipientId", target=recipient, direction="outgoing")
+  @relationship(type="references", field="audienceId", target=audience, direction="outgoing")
+}
+
+/// An email automation owned by its organization.
+@serverWritten
+@rowAuthz(owner="ownerUserId", clusterOwner, account="accountId")
+@belongsTo(account, stated)
+concept journey {
+  ownerUserId  string!  @description("The creator; the drain sends under this person's current authority.")
+  accountId    string!  @description("Immutable.")
+  name         string!
+  description  string
+  trigger      object!  @description("{kind: 'joined'|'confirmed', audienceId}")
+  steps        []object!  @description("[{id, kind: 'send'|'confirm'|'wait', templateId?, senderIdentityId?, days?, hours?, minutes?, timeoutDays?}]")
+  status       enum("draft", "active", "paused", "archived")!
+  activatedAt  datetime  @description("The first activation; enrollment starts from here.")
+  retiredAt    datetime  @description("When archiving finished exiting every open enrollment.")
+  lastError    string
+  @relationship(type="parent", field="ownerUserId", target=user, direction="outgoing")
+  @relationship(type="references", as="forAccount", field="accountId", target=account, direction="outgoing")
+}
+
+/// One recipient's way through a journey.
+@serverWritten
+@rowAuthz(owner="ownerUserId", clusterOwner, account="accountId")
+@belongsTo(account, stated)
+concept journeyEnrollment {
+  ownerUserId  string!  @description("The journey's owner, stamped by the drain.")
+  accountId    string!
+  journeyId    string!
+  recipientId  string!
+  emailDigest  string!  @description("The address that joined; a changed address exits.")
+  stepId       string  @description("The next step to run.")
+  stepIndex    int!
+  nextAt       datetime
+  status       enum("active", "waiting", "completed", "exited", "failed")!
+  exitReason   string  @description("Why the enrollment exited.")
+  enrolledAt   datetime!
+  triggeredAt  datetime!  @description("The member's joinedAt or confirmedAt.")
+  completedAt  datetime
+  lastError    string
+  attempts     int
+  @relationship(type="parent", field="ownerUserId", target=user, direction="outgoing")
+  @relationship(type="parent", field="journeyId", target=journey, direction="outgoing")
+  @relationship(type="references", field="recipientId", target=recipient, direction="outgoing")
+  @relationship(type="references", as="forAccount", field="accountId", target=account, direction="outgoing")
+}

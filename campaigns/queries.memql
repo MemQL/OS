@@ -1,0 +1,447 @@
+use accounts.concepts.{ account }
+use common.traits.{ statusIsActive, statusIsArchived }
+
+// campaigns domain -- reads.
+//
+// The engine applies current organization membership and app permissions to
+// organization-owned rows, so a query adds only its own selection and never
+// restates an owner-only predicate that would hide authorized peers' work.
+// Arguments never widen that scope. A query that names an account asks for
+// both spellings of it, canonical and bare, as an account id may be stored in
+// either; both are computed from the argument, since a filter applies no
+// function to a stored field.
+//
+// A by-id read reads at most one row, and every list is sorted. A server-only
+// read is the app's own: one that scans across owners also asks for the cluster
+// owner, which the instance's own work is.
+
+/// An organization's audiences, or every audience the caller may read, newest first.
+@actor
+query audience audiences {
+  args {
+    status     string
+    accountId  string
+  }
+  filter    row => true
+                && (args.status == nil || row.status == args.status)
+                && (args.accountId == nil || (row.accountId == canonicalId(args.accountId, "account") || row.accountId == shortId(args.accountId)))
+  sort      "row.createdAt", "desc"
+  paginate  50
+  shape     audienceFull
+}
+
+/// One audience by id.
+@actor
+query audience audienceById {
+  args {
+    audienceId  string!
+  }
+  filter  row => row.id == args.audienceId
+  shape   audienceFull
+}
+
+/// How many people one audience holds, as a {count, atLeast} aggregate: past the engine's window,
+/// count is the window and atLeast is true.
+@actor
+query recipient audienceRosterSize {
+  args {
+    audienceId  string!
+  }
+  filter  row => true
+              && row.audienceId == args.audienceId
+  count
+}
+
+/// How many people in one audience can be mailed now, as a {count, atLeast} aggregate. Pending and
+/// unsubscribed members are on the list but are not counted.
+@actor
+query recipient audienceSubscriberCount {
+  args {
+    audienceId  string!
+  }
+  filter  row => true
+              && row.audienceId == args.audienceId
+              && row.subscriptionStatus == "subscribed"
+  count
+}
+
+/// One recipient by id. A recipient outside the caller's authorized organizations is not found.
+@actor
+query recipient recipientById {
+  args {
+    recipientId  string!
+  }
+  filter  row => row.id == args.recipientId
+  shape   recipientFull
+}
+
+/// The memberships of one mailbox in one audience, by address digest, oldest first, in any
+/// subscription state: the same mailbox can hold more than one row, and one can have opted out while
+/// another has not. A FULL page cannot rule out another row beyond it; the caller must refuse rather
+/// than assume it saw every membership. The caller checks each row's own address before it believes
+/// the key.
+@actor
+query recipient recipientInAudienceByDigest {
+  args {
+    audienceId   string!
+    emailDigest  string!
+  }
+  filter    row => row.audienceId == args.audienceId && row.emailDigest == args.emailDigest
+  sort      "row.createdAt", "asc"
+  paginate  50
+  shape     recipientFull
+}
+
+/// Every template the caller may read, newest first, as summaries with no body: a template's
+/// content is read with templateById.
+@actor
+query template templates {
+  args {
+    status  string
+  }
+  filter    row => true
+                && (args.status == nil || row.status == args.status)
+  sort      "row.createdAt", "desc"
+  paginate  50
+  shape     templateSummary
+}
+
+/// One template by id.
+@actor
+query template templateById {
+  args {
+    templateId  string!
+  }
+  filter  row => row.id == args.templateId
+  shape   templateFull
+}
+
+/// A template as it stood at one revision: the message a delivery sent.
+@actor
+query template templateAtRevision {
+ args {
+  templateId string!
+  revision datetime!
+ }
+ asOf args.revision ?? latest
+ filter row => row.id == args.templateId
+ shape templateFull
+}
+
+/// Every sending identity the caller may read, newest first. Sorted by when it was added, because
+/// the sort is also the page cursor and a payload field is not.
+@actor
+query senderIdentity senderIdentities {
+  args {
+    status  string
+  }
+  filter    row => true
+                && (args.status == nil || row.status == args.status)
+  sort      "row.createdAt", "desc"
+  paginate  200
+  shape     senderIdentityFull
+}
+
+/// One sending identity by id. An identity the sender cannot read is one the send refuses to use,
+/// which is the same answer as it not existing.
+@actor
+query senderIdentity senderIdentityById {
+  args {
+    senderIdentityId  string!
+  }
+  filter  row => row.id == args.senderIdentityId
+
+  shape   senderIdentityFull
+}
+
+/// The sending identities of one organization, newest first.
+@actor
+query senderIdentity senderIdentitiesForAccount {
+  args {
+    accountId  string!
+  }
+  filter  row => (row.accountId == canonicalId(args.accountId, "account") || row.accountId == shortId(args.accountId))
+
+  shape   senderIdentityFull
+  sort    "row.createdAt", "desc"
+}
+
+/// A suppression for every organization, by the digest of the normalized address, which is also its
+/// row id: one row, and only about an address the caller already holds. Only the instance reads the
+/// list, so no organization's authority decides whether it applies to it.
+@actor
+@serverOnly
+query suppression suppressionByDigest {
+  args {
+    emailDigest  string!
+  }
+  filter  row => row.id == args.emailDigest && actor.isClusterOwner == true
+  shape   suppressionFull
+}
+
+/// An organization's opt-out, by the id the server derives from the organization and the address.
+/// Only the instance reads the list.
+@actor
+@serverOnly
+query suppression suppressionForOrganization {
+  args {
+    suppressionId string!
+    accountId string!
+  }
+  filter row => row.id == args.suppressionId && (row.accountId == canonicalId(args.accountId, "account") || row.accountId == shortId(args.accountId)) && actor.isClusterOwner == true
+  shape suppressionFull
+}
+
+/// The consent events of one subscriber, newest first: what an export answers status, date and source
+/// from. The current status is the latest kind.
+@actor
+query consentEvent consentEventsBySubscriber {
+  args {
+    emailDigest  string!
+  }
+  filter    row => true
+                && row.emailDigest == args.emailDigest
+  sort      "row.createdAt", "desc"
+  paginate  50
+  shape     consentEventFull
+}
+
+/// The latest consent event of one subscriber: their current status.
+@actor
+query consentEvent consentStatus {
+  args {
+    emailDigest  string!
+  }
+  filter    row => true
+                && row.emailDigest == args.emailDigest
+  sort      "row.createdAt", "desc"
+  paginate  1
+  shape     consentEventFull
+}
+
+/// The sending code's replay check: its own receipt, by id.
+@actor
+@serverOnly
+query singleSendReceipt campaignSingleSendById {
+  args { receiptId string! }
+  filter row => row.id == args.receiptId && row.ownerUserId == actor.userId
+  shape campaignSingleSendFull
+}
+
+/// The deliveries one organization made under these request ids, oldest first: what became of the
+/// messages a journey step asked for. The sending code asks about messages sent as several owners, and
+/// the answer must come back after a sender loses membership, so the instance reads it.
+@actor
+@serverOnly
+@cache(0)
+query delivery deliveriesByRequestIds {
+  args {
+    requestIds  []string!
+    accountId   string!
+  }
+  filter row => actor.isClusterOwner == true && row.requestId in args.requestIds && (row.accountId == canonicalId(args.accountId, "account") || row.accountId == shortId(args.accountId))
+  sort "row.createdAt", "asc"
+  paginate 100
+  shape rowMessageStatusRef
+}
+
+/// A site's newsletter configuration.
+@actor
+query newsletterBinding newsletterForSite {
+  args { siteId string! }
+  filter row => row.siteId == args.siteId
+  sort "row.createdAt", "desc"
+  paginate 1
+  shape newsletterBindingFull
+}
+
+/// One sign-up and the address it captured.
+@actor
+query newsletterSignup newsletterSignupById {
+  args { signupId string! }
+  filter row => row.id == args.signupId
+  shape newsletterSignupFull
+}
+
+/// An organization's email automations, or every one the caller may read, oldest first.
+@actor
+query journey journeys {
+ args {
+ status string
+ accountId string
+ }
+ filter row => ((args.status == nil || row.status == args.status) && (args.accountId == nil || (row.accountId == canonicalId(args.accountId, "account") || row.accountId == shortId(args.accountId))))
+ sort "row.createdAt", "asc"
+ paginate 50
+ shape journeyFull
+}
+
+/// One email automation by id.
+@actor
+query journey journeyById {
+ args {
+ journeyId string!
+ }
+ filter row => (row.id == args.journeyId)
+ shape journeyFull
+}
+
+/// How many runs of one automation are in a status, or at a step.
+@actor
+query journeyEnrollment journeyEnrollmentCounts {
+ args {
+ journeyId string!
+ status string
+ stepId string
+ }
+ filter row => (row.journeyId == args.journeyId && (args.status == nil || row.status == args.status) && (args.stepId == nil || row.stepId == args.stepId))
+ count
+}
+
+/// The runs of one automation in one status, newest first.
+@actor
+query journeyEnrollment journeyEnrollmentsByStatus {
+ args {
+ journeyId string!
+ status string!
+ }
+ filter row => (row.journeyId == args.journeyId && row.status == args.status)
+ sort "row.createdAt", "desc"
+ paginate 50
+ shape journeyEnrollmentFull
+}
+
+/// The drain's scan across owners: actor.userId scoping would miss other owners' due work, so it
+/// asks for the cluster owner and internal origin both.
+@actor
+@serverOnly
+query journey activeJourneys {
+ filter row => actor.isClusterOwner == true && (statusIsActive(row))
+ sort "row.createdAt", "asc"
+ paginate 100
+ shape journeyFull
+}
+
+/// The drain's scan across owners: actor.userId scoping would miss other owners' due work, so it
+/// asks for the cluster owner and internal origin both.
+@actor
+@serverOnly
+query journey journeysToRetire {
+ filter row => actor.isClusterOwner == true && (statusIsArchived(row) && (row.retiredAt == nil || row.retiredAt == ""))
+ sort "row.createdAt", "asc"
+ paginate 50
+ shape journeyFull
+}
+
+/// The drain's scan across owners: actor.userId scoping would miss other owners' due work, so it
+/// asks for the cluster owner and internal origin both.
+@actor
+@serverOnly
+query journeyEnrollment dueEnrollmentsForJourney {
+ args {
+ journeyId string!
+ dueAt datetime!
+ }
+ filter row => actor.isClusterOwner == true && (row.journeyId == args.journeyId && (statusIsActive(row) || row.status == "waiting") && row.nextAt <= args.dueAt)
+ sort "row.createdAt", "asc"
+ paginate 100
+ shape journeyEnrollmentFull
+}
+
+/// The drain's scan across owners: actor.userId scoping would miss other owners' due work, so it
+/// asks for the cluster owner and internal origin both.
+@actor
+@serverOnly
+query journeyEnrollment openEnrollmentsForJourney {
+ args {
+ journeyId string!
+ }
+ filter row => actor.isClusterOwner == true && (row.journeyId == args.journeyId && (statusIsActive(row) || row.status == "waiting"))
+ sort "row.createdAt", "asc"
+ paginate 100
+ shape journeyEnrollmentFull
+}
+
+/// The retry's scan across owners: actor.userId scoping would miss other owners' failed work, so it
+/// asks for the cluster owner and internal origin both.
+@actor
+@serverOnly
+query journeyEnrollment failedEnrollmentsForJourney {
+ args {
+ journeyId string!
+ }
+ filter row => actor.isClusterOwner == true && (row.journeyId == args.journeyId && row.status == "failed")
+ sort "row.createdAt", "asc"
+ paginate 100
+ shape journeyEnrollmentFull
+}
+
+/// The drain's read across owners: actor.userId scoping would miss other owners' work, so it asks
+/// for the cluster owner and internal origin both.
+@actor
+@serverOnly
+query journeyEnrollment newestJourneyEnrollment {
+ args {
+ journeyId string!
+ }
+ filter row => actor.isClusterOwner == true && (row.journeyId == args.journeyId)
+ sort "triggeredAt", "desc"
+ paginate 1
+ shape journeyEnrollmentFull
+}
+
+/// The drain's read across owners: actor.userId scoping would miss other owners' work, so it asks
+/// for the cluster owner and internal origin both.
+@actor
+@serverOnly
+query journeyEnrollment journeyEnrollmentById {
+ args {
+ enrollmentId string!
+ }
+ filter row => actor.isClusterOwner == true && (row.id == args.enrollmentId)
+ shape journeyEnrollmentFull
+}
+
+/// The drain's scan across owners: actor.userId scoping would miss other owners' due work, so it
+/// asks for the cluster owner and internal origin both.
+@actor
+@serverOnly
+query recipient audienceJoinersSince {
+ args {
+ audienceId string!
+ since datetime!
+ }
+ filter row => actor.isClusterOwner == true && (row.audienceId == args.audienceId && row.joinedAt >= args.since && (row.subscriptionStatus == "subscribed" || row.subscriptionStatus == "pending"))
+ sort "row.createdAt", "asc"
+ paginate 200
+ shape recipientEnrollmentRef
+}
+
+/// The drain's scan across owners: actor.userId scoping would miss other owners' due work, so it
+/// asks for the cluster owner and internal origin both.
+@actor
+@serverOnly
+query recipient audienceConfirmationsSince {
+ args {
+ audienceId string!
+ since datetime!
+ }
+ filter row => actor.isClusterOwner == true && (row.audienceId == args.audienceId && row.confirmedAt >= args.since && row.subscriptionStatus == "subscribed")
+ sort "row.createdAt", "asc"
+ paginate 200
+ shape recipientEnrollmentRef
+}
+
+/// The enrollments waiting on one recipient's confirmation, across owners: actor.userId scoping
+/// would miss other owners' work, so it asks for the cluster owner and internal origin both.
+@actor
+@serverOnly
+query journeyEnrollment waitingEnrollmentsForRecipient {
+ args {
+ recipientId string!
+ }
+ filter row => actor.isClusterOwner == true && (row.recipientId == args.recipientId && (row.status == "waiting" || (row.status == "exited" && row.exitReason == "not confirmed")))
+ sort "row.createdAt", "asc"
+ paginate 100
+ shape journeyEnrollmentFull
+}

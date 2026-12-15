@@ -1,0 +1,635 @@
+// campaigns domain -- writes.
+//
+// Every mutation here is server-only. The app's own Go calls it through its
+// Store (campaigns/store.go), on a statement that carries internal origin and a
+// permit for that one write, and the write guard (campaigns/guard.go) refuses
+// any other. What a mutation cannot check, its caller does first: the
+// organization and the caller's rights there, a revision, the lock that
+// serializes a change.
+//
+// Organization-owned rows stamp ownerUserId from the actor when they are
+// created. Shared edits keep the original owner, and each stored version records
+// its own writer.
+
+/// Create an audience in an organization.
+@actor
+@serverOnly
+mutation audience createAudience {
+  args {
+    confirmation enum("none", "required")
+    audienceId   string!
+    name         string!
+    description  string
+    accountId    string!
+  }
+  insert {
+    accept { name, description, accountId }
+    stamp {
+      id: args.audienceId
+      ownerUserId: actor.userId
+      status: "active"
+      confirmation: args.confirmation ?? "none"
+    }
+  }
+}
+
+/// Rename an audience or change its description.
+@actor
+@serverOnly
+mutation audience updateAudience {
+  args {
+    audienceId   string!
+    name         string!
+    description  string
+  }
+  update {
+    accept { name, description }
+    stamp { id: args.audienceId }
+  }
+}
+
+/// Archive an audience: keep it, and every delivery naming it, readable, but offer it to nothing.
+@actor
+@serverOnly
+mutation audience archiveAudience {
+  args {
+    audienceId  string!
+  }
+  update {
+    id: args.audienceId
+    ownerUserId: actor.userId
+    status: "archived"
+  }
+}
+
+/// Restore an archived audience: it is offered again.
+@actor
+@serverOnly
+mutation audience restoreAudience {
+  args {
+    audienceId  string!
+  }
+  update {
+    id: args.audienceId
+    ownerUserId: actor.userId
+    status: "active"
+  }
+}
+
+/// Choose whether new newsletter members must confirm their address.
+@actor
+@serverOnly
+mutation audience setAudienceConfirmation {
+ args {
+ audienceId string!
+ confirmation enum("none", "required")!
+ }
+ update { accept { confirmation } stamp { id: args.audienceId, ownerUserId: actor.userId } }
+}
+
+/// Add one address to an audience. source defaults to 'manual' through ?? rather than the concept,
+/// whose defaults are never applied on insert. Stamps the address's digest (emailDigest) so the
+/// membership is found by it (recipientInAudienceByDigest). The caller makes the address unique in
+/// the audience, and knows whether the audience asks people to confirm, under the audience's lock.
+@actor
+@serverOnly
+@createOnly("joinedAt")
+mutation recipient addRecipient {
+  args {
+    subscriptionStatus enum("subscribed", "pending")
+    recipientId  string!
+    audienceId   string!
+    email        string!
+    displayName  string
+    fields       object
+    source       string
+    accountId    string!
+  }
+  insert {
+    accept { audienceId, email, displayName, fields }
+    stamp {
+      id: args.recipientId
+      ownerUserId: actor.userId
+      subscriptionStatus: args.subscriptionStatus ?? "subscribed"
+      joinedAt: now
+      source: args.source ?? "manual"
+      // The mailbox's key: the SHA-256 of the address trimmed and lower-cased,
+      // so the rows a mailbox holds are found by whoever holds the address. The
+      // stored email stays as it was typed. Text that cannot be a mailbox is
+      // stamped too, with the digest of the text as given, and is never looked
+      // up.
+      emailDigest: hash(lower(trim(args.email)))
+      // Copied from the parent audience by the caller: a mutation body cannot
+      // join, and the writer already holds the audience row it is adding to.
+      accountId: args.accountId
+    }
+  }
+}
+
+/// Change one recipient's subscription state. unsubscribedAt is the caller's rather than the clock's,
+/// because a change is often recorded after it happened (a bounce report processed hours later). A
+/// pending person in a confirm-first audience becomes subscribed only by confirming
+/// (confirmRecipientSubscription), which the caller routes.
+@actor
+@serverOnly
+mutation recipient setRecipientSubscription {
+  args {
+    recipientId         string!
+    subscriptionStatus  string!
+    unsubscribedAt      datetime
+  }
+  update {
+    accept { subscriptionStatus, unsubscribedAt }
+    stamp {
+      id: args.recipientId
+      ownerUserId: actor.userId
+    }
+  }
+}
+
+/// Confirmation is written only after the mailed token was verified.
+@actor
+@serverOnly
+mutation recipient confirmRecipientSubscription {
+ args {
+ recipientId string!
+ confirmedAt datetime!
+ }
+ update { accept { confirmedAt } stamp { id: args.recipientId, ownerUserId: actor.userId, subscriptionStatus: "subscribed" } }
+}
+
+/// A renewed opt-in starts a new membership; it never reuses an old journey's enrollment. The caller
+/// verifies the opt-in under the mailbox's lock first.
+@actor
+@serverOnly
+mutation recipient restartRecipientMembership {
+ args {
+ recipientId string!
+ subscriptionStatus enum("pending", "subscribed")!
+ joinedAt datetime!
+ confirmedAt string
+ }
+ update { accept { subscriptionStatus, joinedAt, confirmedAt } stamp { id: args.recipientId, ownerUserId: actor.userId } }
+}
+
+/// Create a template, after the caller checked the organization and took the template's lock. The
+/// revision (createdAt) is the server's.
+@actor
+@serverOnly
+mutation template createTemplate {
+  args {
+    templateId string!
+    name string!
+    subject string!
+    textBody string!
+    htmlBody string
+    preheader string
+    purpose string
+    accountId string!
+    versionTime datetime!
+  }
+  insert {
+    accept { name, subject, textBody, htmlBody, preheader, accountId, purpose }
+    stamp {
+      id: args.templateId
+      createdAt: args.versionTime
+      ownerUserId: actor.userId
+      status: "draft"
+    }
+  }
+}
+
+/// Update a template, after the caller checked the revision it read under the template's lock, so an
+/// editor never overwrites a concurrent edit or publishes what they did not review.
+@actor
+@serverOnly
+mutation template updateTemplate {
+  args {
+    templateId string!
+    name string!
+    subject string!
+    textBody string!
+    htmlBody string
+    preheader string
+    purpose string
+    status string!
+    versionTime datetime!
+  }
+  update {
+    accept { name, subject, textBody, htmlBody, preheader, status, purpose }
+    stamp {
+      id: args.templateId
+      createdAt: args.versionTime
+      ownerUserId: actor.userId
+    }
+  }
+}
+
+/// Declare a mailbox an organization's mail may be sent as. No credential crosses this boundary: the
+/// row says that the mailbox exists and may be used. The caller checks the address is one bare
+/// mailbox before it comes here: it becomes a From header, where a CR or LF would be header
+/// injection into every message the identity sends.
+@actor
+@serverOnly
+mutation senderIdentity createSenderIdentity {
+  args {
+    senderIdentityId  string!
+    address           string!
+    fromName          string!
+    replyTo           string
+    accountId         string!
+    notes             string
+  }
+  insert {
+    accept { address, fromName, replyTo, accountId, notes }
+    stamp {
+      id: args.senderIdentityId
+      ownerUserId: actor.userId
+      status: "active"
+    }
+  }
+}
+
+/// Edit a sending identity's presentation. It does not accept `status`: enabling and disabling an
+/// identity is setSenderIdentityStatus's, so the two never overlap. Nor `accountId`: an identity
+/// stays in its organization.
+@actor
+@serverOnly
+mutation senderIdentity updateSenderIdentity {
+  args {
+    senderIdentityId  string!
+    address           string!
+    fromName          string!
+    replyTo           string
+    notes             string
+  }
+  update {
+    accept { address, fromName, replyTo, notes }
+    stamp {
+      id: args.senderIdentityId
+      ownerUserId: actor.userId
+    }
+  }
+}
+
+/// Enable or retire a sending identity. Retiring is a status change and never a delete: past
+/// deliveries name the row.
+@actor
+@serverOnly
+mutation senderIdentity setSenderIdentityStatus {
+  args {
+    senderIdentityId  string!
+    status            string!
+  }
+  update {
+    accept { status }
+    stamp {
+      id: args.senderIdentityId
+      ownerUserId: actor.userId
+    }
+  }
+}
+
+/// Record an organization's opt-out of one address. The caller derives the row id from the
+/// organization and the address's digest, so no caller can forge a suppression for another
+/// organization.
+@actor
+@serverOnly
+mutation suppression recordOrganizationSuppression {
+  args {
+    suppressionId string!
+    accountId string!
+    emailDigest string!
+    reason enum("unsubscribed", "hard_bounce", "complaint", "manual")!
+    domain string
+    note string
+  }
+  insert {
+    accept { accountId, emailDigest, reason, domain, note }
+    stamp {
+      id: args.suppressionId
+      suppressedAt: now
+      liftedAt: ""
+    }
+  }
+}
+
+/// Append a consent grant. There is no update path on consentEvent: a later withdraw is a new row.
+@actor
+@serverOnly
+mutation consentEvent recordConsentGrant {
+  args {
+    eventId      string!
+    emailDigest  string!
+    source       string!
+    occurredAt   datetime
+    recipientId  string
+    accountId    string!
+  }
+  insert {
+    accept { emailDigest, source, recipientId }
+    stamp {
+      // Copied from the recipient's audience by the writer.
+      accountId: args.accountId
+      id: args.eventId
+      ownerUserId: actor.userId
+      kind: "grant"
+      occurredAt: args.occurredAt ?? now
+    }
+  }
+}
+
+/// Append a consent withdraw: an unsubscribe or an opt-out.
+@actor
+@serverOnly
+mutation consentEvent recordConsentWithdraw {
+  args {
+    eventId      string!
+    emailDigest  string!
+    source       string!
+    occurredAt   datetime
+    recipientId  string
+    accountId    string!
+  }
+  insert {
+    accept { emailDigest, source, recipientId }
+    stamp {
+      // Copied from the recipient's audience by the writer.
+      accountId: args.accountId
+      id: args.eventId
+      ownerUserId: actor.userId
+      kind: "withdraw"
+      occurredAt: args.occurredAt ?? now
+    }
+  }
+}
+
+/// Append a suppression event. reason is required: a suppress without a reason cannot be written
+/// here.
+@actor
+@serverOnly
+mutation consentEvent recordConsentSuppress {
+  args {
+    eventId      string!
+    emailDigest  string!
+    source       string!
+    reason       string!
+    occurredAt   datetime
+    recipientId  string
+    accountId    string!
+  }
+  insert {
+    accept { emailDigest, source, reason, recipientId }
+    stamp {
+      // Copied from the recipient's audience by the writer.
+      accountId: args.accountId
+      id: args.eventId
+      ownerUserId: actor.userId
+      kind: "suppress"
+      occurredAt: args.occurredAt ?? now
+    }
+  }
+}
+
+/// Record that one intended message was attempted, sent or certainly not accepted. Only the sending
+/// code, holding the message's lock, can know whether a provider call began.
+@actor
+@serverOnly
+mutation singleSendReceipt recordCampaignSingleSend {
+  args {
+    receiptId string!
+    accountId string!
+    fingerprint string!
+    status enum("attempting", "complete", "failed")!
+    result object!
+    versionTime datetime!
+  }
+  insert {
+    accept { accountId, fingerprint, status, result }
+    stamp { id: args.receiptId, ownerUserId: actor.userId, createdAt: args.versionTime }
+  }
+}
+
+/// Record what became of one message to one recipient.
+///
+/// THE ID IS DERIVED, NOT PASSED, and that is what keeps a send from repeating. (requestId,
+/// recipientId) hashes to exactly one row id, so a resumed, restarted or retried send writes a new
+/// VERSION of the same row instead of a second delivery. Each part is hashed before they are joined,
+/// so no separator in an id can make two different pairs collide onto one row.
+///
+/// ownerUserId is stamped from actor.userId: the writer runs on the authority the send was made
+/// under, so no caller can name a different owner.
+@actor
+@serverOnly
+mutation delivery recordCampaignDelivery {
+  args {
+    versionTime       datetime
+    recipientId       string!
+    email             string!
+    status            enum("pending", "sent", "failed", "skipped")!
+    skipReason        string
+    lastError         string
+    sentAt            datetime
+    attempts          int
+    nextAttemptAt     datetime
+    accountId         string!
+    requestId         string! @pattern("^[A-Za-z0-9_-]{8,160}$")
+    templateId        string
+    senderIdentityId  string
+    templateRevision  datetime
+    operationId       string
+  }
+  insert {
+    accept { recipientId, email, status, skipReason, lastError, sentAt, nextAttemptAt, requestId, templateId, senderIdentityId, templateRevision, operationId }
+    stamp {
+      createdAt: args.versionTime ?? now
+      id: hash(hash(args.requestId) + hash(canonicalId(args.recipientId, "recipient")))
+      ownerUserId: actor.userId
+      attempts: args.attempts ?? 0
+      // Copied by the writer from the row the message was sent for.
+      accountId: args.accountId
+    }
+  }
+}
+
+/// A site's newsletter configuration, written after the caller checked every row it names and the
+/// revision it read, under the site's lock.
+@actor
+@serverOnly
+mutation newsletterBinding configureNewsletter {
+  args {
+    newsletterId string!
+    accountId string!
+    siteId string!
+    storeId string!
+    audienceId string!
+    consentText string!
+    enabled bool!
+    versionTime datetime!
+  }
+  insert {
+    accept { accountId, siteId, storeId, audienceId, consentText, enabled }
+    stamp { id: args.newsletterId, ownerUserId: actor.userId, createdAt: args.versionTime }
+  }
+}
+
+/// This row proves that explicit consent was given and the recipient enrolled, which the sign-up
+/// writes first.
+@actor
+@serverOnly
+mutation newsletterSignup recordNewsletterSignup {
+  args {
+    status enum("pending", "none", "suppressed", "blocked")
+    signupId string!
+    accountId string!
+    newsletterId string!
+    siteId string!
+    storeId string!
+    audienceId string!
+    recipientId string!
+    email string!
+    displayName string
+    emailDigest string!
+    submissionId string!
+    consentText string!
+    consentRevision datetime!
+    requestedAt datetime!
+  }
+  insert {
+    accept { accountId, newsletterId, siteId, storeId, audienceId, recipientId, email, displayName, emailDigest, submissionId, consentText, consentRevision, requestedAt }
+    stamp { id: args.signupId, ownerUserId: actor.userId, status: args.status ?? "pending", lastError: "" }
+  }
+}
+
+/// Automation state the server owns: the caller checks the revision, holds the journey's lock and
+/// checks the writer's current authority in the organization before it writes.
+@actor
+@serverOnly
+mutation journey createJourney {
+ args {
+ journeyId string!
+ accountId string!
+ name string!
+ description string
+ trigger object!
+ steps []object!
+ versionTime datetime!
+ }
+ insert {
+ accept { accountId, name, description, trigger, steps }
+ stamp { id: args.journeyId, ownerUserId: actor.userId, status: "draft", createdAt: args.versionTime }
+ }
+}
+
+/// Automation state the server owns: the caller checks the revision, holds the journey's lock and
+/// checks the writer's current authority in the organization before it writes.
+@actor
+@serverOnly
+mutation journey updateJourney {
+ args {
+ journeyId string!
+ name string!
+ description string
+ trigger object!
+ steps []object!
+ versionTime datetime!
+ }
+ update {
+ accept { name, description, trigger, steps }
+ stamp { id: args.journeyId, createdAt: args.versionTime }
+ }
+}
+
+/// Automation state the server owns: the caller checks the revision, holds the journey's lock and
+/// checks the writer's current authority in the organization before it writes.
+@actor
+@serverOnly
+mutation journey setJourneyStatus {
+ args {
+ journeyId string!
+ status enum("draft", "active", "paused", "archived")!
+ activatedAt datetime
+ lastError string
+ versionTime datetime!
+ }
+ update {
+ accept { status, activatedAt, lastError }
+ stamp { id: args.journeyId, createdAt: args.versionTime }
+ }
+}
+
+/// Automation state the server owns: what the drain last found wrong with a journey, and when an
+/// archived one finished exiting its enrollments.
+@actor
+@serverOnly
+mutation journey recordJourneyDrain {
+ args {
+ journeyId string!
+ lastError string
+ retiredAt datetime
+ versionTime datetime!
+ }
+ update {
+ accept { lastError, retiredAt }
+ stamp { id: args.journeyId, createdAt: args.versionTime }
+ }
+}
+
+/// Automation state the server owns: one recipient enters a journey, once. The enrollment's fields are
+/// written at creation only, so a repeated enrollment changes nothing.
+@actor
+@serverOnly
+@createOnly("ownerUserId", "accountId", "journeyId", "recipientId", "emailDigest", "stepId", "stepIndex", "nextAt", "status", "exitReason", "enrolledAt", "triggeredAt", "completedAt", "lastError", "attempts")
+mutation journeyEnrollment enrollJourneyRecipient {
+ args {
+ enrollmentId string!
+ accountId string!
+ journeyId string!
+ recipientId string!
+ emailDigest string!
+ stepId string!
+ enrolledAt datetime!
+ triggeredAt datetime!
+ }
+ insert {
+ accept { accountId, journeyId, recipientId, emailDigest, stepId, enrolledAt, triggeredAt }
+ stamp { id: args.enrollmentId, ownerUserId: actor.userId, stepIndex: 0, nextAt: args.enrolledAt, status: "active", attempts: 0, exitReason: "", lastError: "", completedAt: "" }
+ }
+}
+
+/// Automation state the server owns: an enrollment moves to its next step, waits, or ends.
+@actor
+@serverOnly
+mutation journeyEnrollment advanceJourneyEnrollment {
+ args {
+ enrollmentId string!
+ stepId string
+ stepIndex int!
+ nextAt datetime
+ status enum("active", "waiting", "completed", "exited", "failed")!
+ exitReason string
+ completedAt datetime
+ lastError string
+ attempts int
+ versionTime datetime!
+ }
+ update {
+ accept { stepId, stepIndex, nextAt, status, exitReason, completedAt, lastError, attempts }
+ stamp { id: args.enrollmentId, createdAt: args.versionTime }
+ }
+}
+
+/// Automation state the server owns: an enrollment's next step is due sooner.
+@actor
+@serverOnly
+mutation journeyEnrollment nudgeJourneyEnrollment {
+ args {
+ enrollmentId string!
+ nextAt datetime!
+ versionTime datetime!
+ }
+ update {
+ accept { nextAt }
+ stamp { id: args.enrollmentId, createdAt: args.versionTime }
+ }
+}
