@@ -23,7 +23,8 @@ var tree embed.FS
 type service struct {
 	engine *memql.MemQLEngine
 	gateDB func() *sql.DB
-	files  files // the instance's file store, set by the app's wiring
+	files  files  // the instance's file store, set by the app's wiring
+	reader reader // reads as the instance what a kit shows to anyone, set by the app's wiring
 }
 
 func init() {
@@ -53,6 +54,11 @@ func init() {
 			return err
 		}
 		s.files = storage{reads, writes}
+		r, err := w.Reader(kitConcept, defaultConcept)
+		if err != nil {
+			return err
+		}
+		s.reader = r
 		return nil
 	})
 }
