@@ -1,45 +1,45 @@
-/* Soft: soft and raised. Everything is the page's own colour, the raised
-   colour, lifted or pressed by soft shadows: light from the top left (the
-   plain background), shade to the bottom right. Panels and buttons rise a
-   little; fields and radios are wells of the sunken colour, pressed in, and
-   tags are pressed in too. No hard
-   lines: a field is found by the firm upper rim of its well, a second
-   action by the firm lower rim of its key.
+/* Soft: soft and raised. Everything is the page's own colour, the sunken
+   colour, lifted or pressed by soft shadows: lit from the top left, shaded
+   to the bottom right. The light is the plain background with a touch of
+   the text in it, which is lighter than the sunken page in both modes, so
+   the relief holds in dark too. Panels, cards, notices and buttons rise a
+   little; fields, radios, tags and facts are pressed in. No hard lines: a
+   field is found by the firm floor of its well, a second action by the firm
+   lower rim of its key, a quiet action by its underline. The brand's area
+   keeps the brand's colour and is raised like a panel.
 
    Selectors weigh as much as the plain.css rules they restyle and come
    after them, so they win. Where plain.css changes a rule below 720 pixels,
    so does this skin. */
 @scope (.mi[data-look="soft"]) to (:scope .mi) {
-  :scope { background-color: var(--mi-c-surface); }
+  :scope { background-color: var(--mi-c-sunken); }
 
   /* A panel: raised from the page, in the page's colour. */
   :scope[data-surface="panel"] .mi-column {
-    background-color: var(--mi-c-surface);
+    background-color: var(--mi-c-sunken);
     border-color: transparent;
-    box-shadow: 10px 10px 24px color-mix(in srgb, var(--mi-c-shade) 20%, transparent), -10px -10px 24px var(--mi-c-background);
+    box-shadow: 10px 10px 24px color-mix(in srgb, var(--mi-c-shade) 22%, transparent), -10px -10px 24px color-mix(in srgb, var(--mi-c-background) 94%, var(--mi-c-text));
   }
 
   :scope[data-frame="full"] .mi-column {
     border-color: transparent;
-    box-shadow: 0 24px 48px -16px color-mix(in srgb, var(--mi-c-shade) 45%, transparent);
+    box-shadow: 0 24px 48px -16px color-mix(in srgb, var(--mi-c-shade) 45%, transparent), inset 1px 1px 0 color-mix(in srgb, var(--mi-c-background) 94%, var(--mi-c-text));
   }
 
-  /* The aside: a raised slab on the page, not a band of the accent. */
+  /* The aside: a raised slab of the brand's colour, floating on the page. */
   :scope [data-region="aside"] {
     margin: var(--mi-space-5);
-    background-color: var(--mi-c-surface);
-    color: var(--mi-c-text);
     border: none;
     border-radius: 32px;
-    box-shadow: 10px 10px 24px color-mix(in srgb, var(--mi-c-shade) 20%, transparent), -10px -10px 24px var(--mi-c-background);
+    box-shadow: 10px 10px 24px color-mix(in srgb, var(--mi-c-shade) 26%, transparent), -10px -10px 24px color-mix(in srgb, var(--mi-c-background) 94%, var(--mi-c-text));
   }
 
   :scope[data-aside-side="end"] [data-region="aside"] { border: none; }
 
   :scope [data-region="bar"] {
-    background-color: var(--mi-c-surface);
+    background-color: var(--mi-c-sunken);
     border-block-end: none;
-    box-shadow: 0 6px 16px -6px color-mix(in srgb, var(--mi-c-shade) 22%, transparent);
+    box-shadow: 0 6px 16px -6px color-mix(in srgb, var(--mi-c-shade) 22%, transparent), inset 0 -1px 0 color-mix(in srgb, var(--mi-c-background) 94%, var(--mi-c-text));
   }
 
   :scope [data-role="title"] { font-weight: 700; }
@@ -48,65 +48,63 @@
   .mi-notice {
     padding-block: var(--mi-space-3);
     padding-inline: var(--mi-space-4);
-    background-color: var(--mi-c-surface);
+    background-color: var(--mi-c-sunken);
     border-radius: 14px;
     border-start-start-radius: 4px;
     border-end-start-radius: 4px;
-    box-shadow: 4px 4px 10px color-mix(in srgb, var(--mi-c-shade) 16%, transparent), -4px -4px 10px var(--mi-c-background);
+    box-shadow: 4px 4px 10px color-mix(in srgb, var(--mi-c-shade) 18%, transparent), -4px -4px 10px color-mix(in srgb, var(--mi-c-background) 94%, var(--mi-c-text));
   }
 
   :scope[data-notices="banner"] .mi-notice,
-  :scope[data-surface="panel"][data-notices="banner"] .mi-notice { background-color: var(--mi-c-surface); }
+  :scope[data-surface="panel"][data-notices="banner"] .mi-notice { background-color: var(--mi-c-sunken); }
 
-  /* A field: a well pressed into the page, its upper rim firm. */
-  .mi-field input {
+  /* A field: a well pressed into the page, its floor firm. */
+  .mi-field :is(input, select) {
     background-color: var(--mi-c-sunken);
     border-color: transparent;
-    box-shadow: inset 0 2px 0 var(--mi-c-lineStrong), inset 4px 5px 9px color-mix(in srgb, var(--mi-c-shade) 18%, transparent), inset -4px -4px 9px var(--mi-c-background);
+    box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--mi-c-lineStrong) 75%, var(--mi-c-text)), inset 4px 5px 9px color-mix(in srgb, var(--mi-c-shade) 20%, transparent), inset -4px -4px 9px color-mix(in srgb, var(--mi-c-background) 94%, var(--mi-c-text));
     transition-property: box-shadow;
   }
 
-  .mi-field input:focus {
+  .mi-field :is(input, select):focus {
     border-color: transparent;
-    box-shadow: inset 0 2px 0 var(--mi-c-focus), inset 4px 5px 9px color-mix(in srgb, var(--mi-c-shade) 18%, transparent), inset -4px -4px 9px var(--mi-c-background), 0 0 0 1px var(--mi-c-focus);
+    box-shadow: inset 0 -2px 0 var(--mi-c-focus), inset 4px 5px 9px color-mix(in srgb, var(--mi-c-shade) 20%, transparent), inset -4px -4px 9px color-mix(in srgb, var(--mi-c-background) 94%, var(--mi-c-text));
   }
 
-  /* A radio: a small well; picked, it fills with the accent. */
+  /* A radio: a small well with a lit lip of the page's lightest colour, so
+     its ring holds on the sunken page; picked, it fills with the accent. */
   .mi-option input {
     background-color: var(--mi-c-sunken);
-    box-shadow: inset 2px 2px 4px color-mix(in srgb, var(--mi-c-shade) 22%, transparent);
+    box-shadow: inset 2px 2px 4px color-mix(in srgb, var(--mi-c-shade) 22%, transparent), 0 0 0 4px var(--mi-c-background);
   }
 
-  .mi-option input:checked { box-shadow: inset 0 0 0 0.3rem var(--mi-c-accent), 2px 2px 5px color-mix(in srgb, var(--mi-c-shade) 22%, transparent); }
+  .mi-option input:checked { box-shadow: inset 0 0 0 0.3rem var(--mi-c-accent), 0 0 0 4px var(--mi-c-background); }
 
-  /* Actions rise; pressed, they sink. */
+  /* Actions rise; pressed, they sink. A key's rim and the first action's
+     edge go a step toward the text, so each holds against the page as
+     darkened or lightened by the key's own shadow. */
   .mi-action {
     border-width: 0;
     transition-property: background-color, color, box-shadow;
   }
 
-  .mi-action[data-weight="primary"],
-  .mi-action[data-weight="secondary"] {
-    box-shadow: 5px 5px 12px color-mix(in srgb, var(--mi-c-shade) 22%, transparent), -5px -5px 12px var(--mi-c-background);
-  }
-
   .mi-action[data-weight="primary"] {
     border-width: var(--mi-line);
-    border-color: var(--mi-c-accentEdge);
+    border-color: color-mix(in srgb, var(--mi-c-accentEdge) 75%, var(--mi-c-text));
+    box-shadow: 5px 5px 12px color-mix(in srgb, var(--mi-c-shade) 24%, transparent), -5px -5px 12px color-mix(in srgb, var(--mi-c-background) 94%, var(--mi-c-text));
   }
 
   .mi-action[data-weight="secondary"] {
-    background-color: var(--mi-c-surface);
-    box-shadow: inset 0 -2px 0 var(--mi-c-lineStrong), 5px 5px 12px color-mix(in srgb, var(--mi-c-shade) 22%, transparent), -5px -5px 12px var(--mi-c-background);
+    background-color: var(--mi-c-sunken);
+    box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--mi-c-lineStrong) 75%, var(--mi-c-text)), 5px 5px 12px color-mix(in srgb, var(--mi-c-shade) 24%, transparent), -5px -5px 12px color-mix(in srgb, var(--mi-c-background) 94%, var(--mi-c-text));
   }
 
-  .mi-action[data-weight="primary"]:hover,
-  .mi-action[data-weight="secondary"]:hover {
-    box-shadow: 7px 7px 16px color-mix(in srgb, var(--mi-c-shade) 26%, transparent), -7px -7px 16px var(--mi-c-background);
+  .mi-action[data-weight="primary"]:hover {
+    box-shadow: 7px 7px 16px color-mix(in srgb, var(--mi-c-shade) 28%, transparent), -7px -7px 16px color-mix(in srgb, var(--mi-c-background) 94%, var(--mi-c-text));
   }
 
   .mi-action[data-weight="secondary"]:hover {
-    box-shadow: inset 0 -2px 0 var(--mi-c-lineStrong), 7px 7px 16px color-mix(in srgb, var(--mi-c-shade) 26%, transparent), -7px -7px 16px var(--mi-c-background);
+    box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--mi-c-lineStrong) 75%, var(--mi-c-text)), 7px 7px 16px color-mix(in srgb, var(--mi-c-shade) 28%, transparent), -7px -7px 16px color-mix(in srgb, var(--mi-c-background) 94%, var(--mi-c-text));
   }
 
   .mi-action[data-weight="primary"]:active {
@@ -114,16 +112,18 @@
   }
 
   .mi-action[data-weight="secondary"]:active {
-    box-shadow: inset 0 -2px 0 var(--mi-c-lineStrong), inset 3px 3px 7px color-mix(in srgb, var(--mi-c-shade) 20%, transparent), inset -3px -3px 7px var(--mi-c-background);
+    box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--mi-c-lineStrong) 75%, var(--mi-c-text)), inset 3px 3px 7px color-mix(in srgb, var(--mi-c-shade) 22%, transparent), inset -3px -3px 7px color-mix(in srgb, var(--mi-c-background) 94%, var(--mi-c-text));
   }
 
+  /* A quiet action: the accent's ink, underlined, pressed in on hover. */
   .mi-action[data-weight="quiet"] {
     color: var(--mi-c-accentText);
-    text-decoration: none;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.25em;
   }
 
   .mi-action[data-weight="quiet"]:hover {
-    box-shadow: inset 2px 2px 5px color-mix(in srgb, var(--mi-c-shade) 16%, transparent), inset -2px -2px 5px var(--mi-c-background);
+    box-shadow: inset 2px 2px 5px color-mix(in srgb, var(--mi-c-shade) 18%, transparent), inset -2px -2px 5px color-mix(in srgb, var(--mi-c-background) 94%, var(--mi-c-text));
   }
 
   /* Facts: in a shallow well. */
@@ -131,40 +131,40 @@
     gap: var(--mi-space-4);
     padding: var(--mi-space-5);
     border-radius: 20px;
-    box-shadow: inset 4px 4px 10px color-mix(in srgb, var(--mi-c-shade) 14%, transparent), inset -4px -4px 10px var(--mi-c-background);
+    box-shadow: inset 4px 4px 10px color-mix(in srgb, var(--mi-c-shade) 16%, transparent), inset -4px -4px 10px color-mix(in srgb, var(--mi-c-background) 94%, var(--mi-c-text));
   }
 
   /* A list: raised cards; tags pressed in; the picked action sunk in the accent. */
   .mi-item {
-    background-color: var(--mi-c-surface);
+    background-color: var(--mi-c-sunken);
     border-color: transparent;
     border-radius: 22px;
-    box-shadow: 7px 7px 16px color-mix(in srgb, var(--mi-c-shade) 18%, transparent), -7px -7px 16px var(--mi-c-background);
+    box-shadow: 7px 7px 16px color-mix(in srgb, var(--mi-c-shade) 20%, transparent), -7px -7px 16px color-mix(in srgb, var(--mi-c-background) 94%, var(--mi-c-text));
   }
 
   :scope[data-collection="rows"] .mi-item {
     background-color: transparent;
     border-block-end-color: color-mix(in srgb, var(--mi-c-line) 60%, transparent);
-    box-shadow: 0 1px 0 var(--mi-c-background);
+    box-shadow: 0 1px 0 color-mix(in srgb, var(--mi-c-background) 94%, var(--mi-c-text));
   }
 
   :scope[data-collection="rows"] .mi-item:last-child { box-shadow: none; }
 
   .mi-tag {
     padding-inline: var(--mi-space-3);
-    color: var(--mi-c-textQuiet);
+    color: var(--mi-c-text);
     border-color: transparent;
     border-radius: 999px;
-    box-shadow: inset 2px 2px 4px color-mix(in srgb, var(--mi-c-shade) 16%, transparent), inset -2px -2px 4px var(--mi-c-background);
+    box-shadow: inset 2px 2px 4px color-mix(in srgb, var(--mi-c-shade) 18%, transparent), inset -2px -2px 4px color-mix(in srgb, var(--mi-c-background) 94%, var(--mi-c-text));
   }
 
   .mi-preview {
     border-radius: 14px;
-    box-shadow: 4px 4px 10px color-mix(in srgb, var(--mi-c-shade) 18%, transparent), -4px -4px 10px var(--mi-c-background);
+    box-shadow: 4px 4px 10px color-mix(in srgb, var(--mi-c-shade) 20%, transparent), -4px -4px 10px color-mix(in srgb, var(--mi-c-background) 94%, var(--mi-c-text));
   }
 
   .mi-item-actions .mi-action[aria-pressed="true"] {
-    box-shadow: inset 3px 3px 7px color-mix(in srgb, var(--mi-c-shade) 35%, transparent);
+    box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--mi-c-accentEdge) 75%, var(--mi-c-text)), inset 3px 3px 7px color-mix(in srgb, var(--mi-c-shade) 35%, transparent);
   }
 
   :scope :focus-visible { outline-offset: 3px; }
@@ -177,6 +177,7 @@
       margin: var(--mi-space-3);
       padding-inline: calc(var(--mi-start) - var(--mi-space-3));
       border: none;
+      border-radius: 24px;
     }
   }
 }

@@ -2,8 +2,9 @@
    in three steps that deepen in both modes: the page a little, a panel or
    the bar more, and fields, notices, facts, cards and second actions the
    full tint. Actions are pills; a field's firm bottom edge is the line a
-   person finds it by. On a card, which is already the full tint, a second
-   action is drawn as an outline instead.
+   person finds it by, a second action's thin ring of the accent's edge
+   colour, a quiet action's underline. On a card, which is already the full
+   tint, a second action is drawn as an outline instead.
 
    Selectors weigh as much as the plain.css rules they restyle and come
    after them, so they win. Where plain.css changes a rule below 720 pixels,
@@ -55,27 +56,30 @@
     color: var(--mi-c-accentText);
   }
 
-  .mi-field input {
+  .mi-field :is(input, select) {
     min-block-size: max(var(--mi-control), 52px);
     padding-inline: var(--mi-space-4);
     background-color: var(--mi-c-wash);
     border-color: transparent;
-    border-block-end-color: var(--mi-c-lineStrong);
+    border-block-end-color: color-mix(in srgb, var(--mi-c-lineStrong) 75%, var(--mi-c-text));
     border-radius: 12px 12px 2px 2px;
     transition-property: border-color, box-shadow;
   }
 
-  .mi-field input:hover { border-block-end-color: var(--mi-c-text); }
+  .mi-field :is(input, select):hover { border-block-end-color: var(--mi-c-text); }
 
-  .mi-field input:focus {
+  .mi-field :is(input, select):focus {
     border-color: transparent;
     border-block-end-color: var(--mi-c-focus);
     box-shadow: inset 0 -2px 0 var(--mi-c-focus);
   }
 
-  /* A radio: a ring that gets a tinted halo on hover. */
-  .mi-option input:hover { box-shadow: 0 0 0 0.5rem var(--mi-c-wash); }
-  .mi-option input:checked:hover { box-shadow: inset 0 0 0 0.3rem var(--mi-c-accent), 0 0 0 0.5rem var(--mi-c-wash); }
+  /* A radio: plain's ring, set in a small halo of the page's colour so it
+     holds on the tints; on hover the halo grows in the tint. */
+  .mi-option input { box-shadow: 0 0 0 4px var(--mi-c-background); }
+  .mi-option input:checked { box-shadow: inset 0 0 0 0.3rem var(--mi-c-accent), 0 0 0 4px var(--mi-c-background); }
+  .mi-option input:hover { box-shadow: 0 0 0 4px var(--mi-c-background), 0 0 0 0.5rem var(--mi-c-wash); }
+  .mi-option input:checked:hover { box-shadow: inset 0 0 0 0.3rem var(--mi-c-accent), 0 0 0 4px var(--mi-c-background), 0 0 0 0.5rem var(--mi-c-wash); }
 
   /* Actions: pills. The first filled, the second the tint, the quiet one
      the accent's ink on nothing until hovered. */
@@ -89,17 +93,18 @@
 
   .mi-action[data-weight="secondary"] {
     background-color: var(--mi-c-wash);
-    border-color: transparent;
+    border-color: var(--mi-c-accentEdge);
   }
 
   .mi-item .mi-action[data-weight="secondary"] {
     background-color: transparent;
-    border-color: var(--mi-c-lineStrong);
+    border-color: color-mix(in srgb, var(--mi-c-lineStrong) 75%, var(--mi-c-text));
   }
 
   .mi-action[data-weight="quiet"] {
     color: var(--mi-c-accentText);
-    text-decoration: none;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.25em;
   }
 
   .mi-action[data-weight="quiet"]:hover { background-color: color-mix(in srgb, var(--mi-c-wash) 60%, var(--mi-c-background)); }
