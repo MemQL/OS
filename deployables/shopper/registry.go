@@ -1,0 +1,486 @@
+// Package shopper is the whole of what a site's visitors can reach.
+//
+// A visitor is nobody to MemQL: no user row, no session, no bearer and no
+// actor. An app declares the forms a visitor may post and the reads a visitor
+// may make, each on a route of its own, and everything else on that app is as
+// unreachable as it was. A declared route runs its construct under the site
+// owner's borrowed authority, and the declaration bounds what a request may
+// name.
+//
+// Reach is declared per route rather than per concept. A concept cannot be
+// made public without making every row of it readable and writable by
+// everyone, and a form that takes a tax identifier must not do that.
+//
+// The registry is filled at init and fails loudly. Every refusal here is a
+// panic, because every caller is an app's init running before the node serves
+// anything: a declared server-stamped field name, a duplicate route, an
+// absolute redirect or a name that is not one path segment is a programming
+// error, and one that reached a running cluster as a silently dropped
+// declaration would be a surface nobody can find and nobody can audit.
+package shopper
+
+import (
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+	"sync"
+	"unicode"
+)
+
+// DefaultMaxLength bounds a declared field that names no bound of its own, in
+// bytes. A field with no bound at all would leave the cap on the whole body as
+// the only limit, and one field could consume it.
+const DefaultMaxLength = 4096
+
+// The construct kinds. A form's construct is a mutation (the usual answer) or
+// a builtin, for a write that needs Go: deriving a row id, or writing more than
+// one row from one submission. A read's construct is a builtin, usually, or a
+// query. A builtin is the usual read because a read almost always has a gate a
+// filter cannot express, such as "only while this store's display switch is on",
+// and putting the gate in the caller means every future caller has to remember
+// it.
+const (
+	KindBuiltin  = "builtin"
+	KindMutation = "mutation" // forms only
+	KindQuery    = "query"    // reads only
+)
+
+// The formats a field may name.
+const (
+	// FormatSHA256 accepts exactly 64 hexadecimal characters, of either case:
+	// a SHA-256 digest as hex.
+	FormatSHA256 = "sha256"
+	// FormatEmail accepts one email address, judged by IsEmailAddress.
+	FormatEmail = "email"
+)
+
+// maxEmailAddress is the longest address IsEmailAddress accepts, in bytes.
+const maxEmailAddress = 320
+
+// reserved are the names the handler stamps and a request may never supply.
+//
+// The store is the load-bearing one: it is taken from the binding the request
+// arrived through, and a form that could supply its own would let a visitor aim
+// a row at a store the site is not on, which is the confusion between preview
+// and live that the site's two bindings exist to prevent. The rest are row
+// identity and provenance: a caller that can set createdBy can forge one.
+var reserved = map[string]string{
+	"storeId":       "stamped from the binding the request arrived through",
+	"siteId":        "stamped from the site the request arrived on",
+	"accountId":     "stamped from the account of the site the request arrived on, for a form that asks for it",
+	"ownerUserId":   "stamped from the site owner, whose authority the write borrows",
+	"id":            "the row id, derived server-side",
+	"concept":       "a row intrinsic",
+	"createdAt":     "a row intrinsic",
+	"createdBy":     "a row intrinsic; a caller that can set it can forge provenance",
+	"submittedAt":   "stamped from the server clock, never the visitor's",
+	"submissionId":  "minted per post and stamped into the construct, so one submission has one id",
+	"clientAddress": "the address the sites node saw the request come from, handed to an Evidence form on its context, never posted",
+	"userAgent":     "the browser's User-Agent, handed to an Evidence form on its context, never posted",
+	"actor":         "a reserved engine root",
+	"now":           "a reserved engine root",
+	"partition":     "a reserved engine root",
+	"config":        "a reserved engine root",
+	"trace":         "a reserved engine root",
+}
+
+// IsReserved reports whether name is one the handler stamps, so a declaration
+// may not offer it and a request may not supply it.
+func IsReserved(name string) bool {
+	_, ok := reserved[name]
+	return ok
+}
+
+// namePattern bounds an app or route name. Both are path segments on a public
+// origin, so the set is narrower than an identifier needs to be: no dots, no
+// hyphens, no encoding to get wrong.
+var namePattern = regexp.MustCompile(`^[a-z][a-zA-Z0-9]{0,39}$`)
+
+// Field is one field a declared form accepts or a declared read takes as an
+// argument.
+type Field struct {
+	// Name is the form input name and the construct argument name. They are the
+	// same on purpose: a mapping layer between them is a place for the two to
+	// drift, and the form is authored against this declaration.
+	Name string
+	// Required refuses the request when the field is absent or blank.
+	Required bool
+	// MaxLength bounds the value, in bytes. Zero means DefaultMaxLength; there
+	// is no unbounded field.
+	MaxLength int
+	// Enum, when non-empty, is the closed set of accepted values.
+	Enum []string
+	// Numeric parses the value as an integer before it reaches the construct,
+	// so a rating arrives as a number rather than a string.
+	Numeric bool
+	// Format, when set, is a named rule the value must meet, checked by the
+	// handler before the construct runs and refused as the surface's own
+	// invalid: FormatSHA256 or FormatEmail.
+	Format string
+	// Description is what a guide or an inventory shows.
+	Description string
+}
+
+// IsEmailAddress reports whether value, trimmed, is one email address: at most
+// 320 bytes, exactly one @ with something on each side, and no whitespace.
+// Nothing more is judged, no DNS and no list of domains: the rule is that a
+// value is shaped like an address, so a link or a customer lookup is never sent
+// to text that is not one.
+func IsEmailAddress(value string) bool {
+	v := strings.TrimSpace(value)
+	if v == "" || len(v) > maxEmailAddress || strings.Count(v, "@") != 1 {
+		return false
+	}
+	if strings.IndexFunc(v, unicode.IsSpace) >= 0 {
+		return false
+	}
+	at := strings.IndexByte(v, '@')
+	return at > 0 && at < len(v)-1
+}
+
+// MatchesFormat reports whether value meets the field's Format; a field with
+// none accepts every value.
+func (f Field) MatchesFormat(value string) bool {
+	switch f.Format {
+	case "":
+		return true
+	case FormatSHA256:
+		if len(value) != 64 {
+			return false
+		}
+		for i := 0; i < len(value); i++ {
+			c := value[i]
+			if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F') {
+				return false
+			}
+		}
+		return true
+	case FormatEmail:
+		return IsEmailAddress(value)
+	}
+	return false
+}
+
+// EffectiveMaxLength resolves the declared bound, in bytes.
+func (f Field) EffectiveMaxLength() int {
+	if f.MaxLength > 0 {
+		return f.MaxLength
+	}
+	return DefaultMaxLength
+}
+
+// Form is one declared write: a plain HTML form post a visitor may make, and
+// the construct it writes through.
+type Form struct {
+	// App is the declaring app. It is the first path segment.
+	App string
+	// Name is this form's route name. It is the second path segment, so the
+	// route is POST /_memql/forms/<App>/<Name> on the site's own origin.
+	Name string
+	// Construct is the construct the accepted fields are passed to. It runs
+	// under the site owner's borrowed authority, so it must be an ordinary
+	// actor construct, never one only the server may call.
+	Construct string
+	// Kind is KindMutation (the default and the usual answer) or KindBuiltin.
+	Kind string
+	// Fields is the closed set of accepted inputs. A field the form posts that
+	// is not declared here is dropped, not refused: a browser sends what the
+	// page contains, and refusing an unexpected input would make every
+	// unrelated page edit an error.
+	Fields []Field
+	// RedirectOK and RedirectError are site-relative paths the 303 names. They
+	// are validated, because a redirect target a form could influence would be
+	// an open redirect on the site's own origin.
+	RedirectOK    string
+	RedirectError string
+	// Refusals are the codes this form's construct may refuse with by name (see
+	// Refusal), beyond the four the surface answers itself. The handler
+	// forwards a declared code on ?reason= and answers "failed" for anything
+	// else, so an app cannot put an arbitrary error on a site's page, only a
+	// code the page was written for.
+	Refusals []string
+	// AcceptsAccount asks the handler to hand the construct the account of the
+	// site the form was posted on, as the argument accountId, stamped after the
+	// declared fields. A form that does not ask is handed none, and since the
+	// name is reserved no posted field can stand in for it.
+	AcceptsAccount bool
+	// Evidence asks the handler to put what the request itself says about where
+	// it came from on the context the construct runs under (see Evidence), for
+	// a construct that records a person's assent. A form that does not ask is
+	// given none.
+	Evidence bool
+	// Description is what a guide or an inventory shows.
+	Description string
+}
+
+// CallPrefix is the keyword a construct invocation is written with, for the
+// kind of construct it names: "builtin ", "query " or "mutation ". Every call
+// is written with its keyword. It lives here because it is a property of the
+// declaration and the handler renders both forms and reads.
+func CallPrefix(kind string) string {
+	switch kind {
+	case KindBuiltin:
+		return "builtin "
+	case KindQuery:
+		return "query "
+	default:
+		return "mutation "
+	}
+}
+
+// Read is one declared read: a query or builtin a visitor's browser may call
+// for data the site renders.
+type Read struct {
+	App       string
+	Name      string
+	Construct string
+	// Kind is KindBuiltin or KindQuery.
+	Kind string
+	// Fields are the arguments the caller may supply. storeId is not among them
+	// and cannot be: it is stamped, exactly as on a form.
+	Fields []Field
+	// Refusals are the codes this read's construct may refuse with by name,
+	// answered as {"error": code}; see Form.Refusals.
+	Refusals []string
+	// Private marks a read whose answer depends on a secret argument (a link's
+	// token) rather than being the same for everyone. It is answered with
+	// Cache-Control: private, no-store and Referrer-Policy: no-referrer,
+	// refusals included: a shared cache must not keep one person's answer, and
+	// the secret must not leave in a Referer.
+	Private     bool
+	Description string
+}
+
+var (
+	mu    sync.RWMutex
+	forms = map[string]Form{}
+	reads = map[string]Read{}
+)
+
+func key(app, name string) string {
+	return strings.TrimSpace(app) + "/" + strings.TrimSpace(name)
+}
+
+// RegisterForm declares a form a visitor may post. It panics on an invalid or
+// duplicate declaration: see the package comment on why every refusal is loud.
+func RegisterForm(f Form) {
+	f.App = strings.TrimSpace(f.App)
+	f.Name = strings.TrimSpace(f.Name)
+	f.Construct = strings.TrimSpace(f.Construct)
+	if err := validateRoute(f.App, f.Name, f.Construct, f.Fields); err != nil {
+		panic("shopper.RegisterForm: " + err.Error())
+	}
+	if f.Kind == "" {
+		f.Kind = KindMutation
+	}
+	if f.Kind != KindMutation && f.Kind != KindBuiltin {
+		panic(fmt.Sprintf("shopper.RegisterForm: Kind %q is neither %q nor %q",
+			f.Kind, KindMutation, KindBuiltin))
+	}
+	if err := validateRedirect("RedirectOK", f.RedirectOK); err != nil {
+		panic("shopper.RegisterForm: " + err.Error())
+	}
+	if err := validateRedirect("RedirectError", f.RedirectError); err != nil {
+		panic("shopper.RegisterForm: " + err.Error())
+	}
+	if err := validateRefusals(f.Refusals); err != nil {
+		panic("shopper.RegisterForm: " + err.Error())
+	}
+	k := key(f.App, f.Name)
+	mu.Lock()
+	defer mu.Unlock()
+	if _, taken := forms[k]; taken {
+		panic(fmt.Sprintf("shopper.RegisterForm: %q is already declared. A duplicate is "+
+			"refused rather than last-wins: the surface a visitor reaches must be readable off "+
+			"the declarations, and last-wins makes which one is live depend on init order", k))
+	}
+	if _, taken := reads[k]; taken {
+		panic(fmt.Sprintf("shopper.RegisterForm: %q is already declared as a READ. One "+
+			"(app, name) names one route; a form and a read sharing it would differ only by "+
+			"HTTP method, which a form author cannot see", k))
+	}
+	forms[k] = f
+}
+
+// RegisterRead declares a read a visitor's browser may make. It panics as
+// RegisterForm does.
+func RegisterRead(r Read) {
+	r.App = strings.TrimSpace(r.App)
+	r.Name = strings.TrimSpace(r.Name)
+	r.Construct = strings.TrimSpace(r.Construct)
+	r.Kind = strings.TrimSpace(r.Kind)
+	if err := validateRoute(r.App, r.Name, r.Construct, r.Fields); err != nil {
+		panic("shopper.RegisterRead: " + err.Error())
+	}
+	if r.Kind != KindBuiltin && r.Kind != KindQuery {
+		panic(fmt.Sprintf("shopper.RegisterRead: Kind %q is neither %q nor %q",
+			r.Kind, KindBuiltin, KindQuery))
+	}
+	if err := validateRefusals(r.Refusals); err != nil {
+		panic("shopper.RegisterRead: " + err.Error())
+	}
+	k := key(r.App, r.Name)
+	mu.Lock()
+	defer mu.Unlock()
+	if _, taken := reads[k]; taken {
+		panic(fmt.Sprintf("shopper.RegisterRead: %q is already declared", k))
+	}
+	if _, taken := forms[k]; taken {
+		panic(fmt.Sprintf("shopper.RegisterRead: %q is already declared as a FORM", k))
+	}
+	reads[k] = r
+}
+
+// FormFor resolves a declared form.
+func FormFor(app, name string) (Form, bool) {
+	mu.RLock()
+	defer mu.RUnlock()
+	f, ok := forms[key(app, name)]
+	return f, ok
+}
+
+// ReadFor resolves a declared read.
+func ReadFor(app, name string) (Read, bool) {
+	mu.RLock()
+	defer mu.RUnlock()
+	r, ok := reads[key(app, name)]
+	return r, ok
+}
+
+// validateRoute holds the halves a form and a read share.
+func validateRoute(app, name, construct string, fields []Field) error {
+	if !namePattern.MatchString(app) {
+		return fmt.Errorf("App %q is not a single lowerCamelCase path segment (%s)", app, namePattern)
+	}
+	if !namePattern.MatchString(name) {
+		return fmt.Errorf("Name %q is not a single lowerCamelCase path segment (%s)", name, namePattern)
+	}
+	if construct == "" {
+		return fmt.Errorf("%s/%s declares no Construct. A route that names no "+
+			"construct is reachable and does nothing", app, name)
+	}
+	if len(fields) == 0 {
+		return fmt.Errorf("%s/%s declares no fields. A declaration with no fields "+
+			"accepts nothing, so it is a route nobody can use rather than an open one", app, name)
+	}
+	seen := map[string]struct{}{}
+	for _, f := range fields {
+		fname := strings.TrimSpace(f.Name)
+		if fname == "" {
+			return fmt.Errorf("%s/%s declares a field with no name", app, name)
+		}
+		if why, isReserved := reserved[fname]; isReserved {
+			return fmt.Errorf("%s/%s declares the field %q, which is stamped server-side: %s. "+
+				"A declared one would let the request supply its own", app, name, fname, why)
+		}
+		if _, dup := seen[fname]; dup {
+			return fmt.Errorf("%s/%s declares the field %q twice", app, name, fname)
+		}
+		seen[fname] = struct{}{}
+		if f.MaxLength < 0 {
+			return fmt.Errorf("%s/%s declares a negative MaxLength on %q", app, name, fname)
+		}
+		if f.Format != "" && f.Format != FormatSHA256 && f.Format != FormatEmail {
+			return fmt.Errorf("%s/%s declares %q with the format %q; the formats there are %q and %q",
+				app, name, fname, f.Format, FormatSHA256, FormatEmail)
+		}
+		if f.Format != "" && (f.Numeric || len(f.Enum) > 0) {
+			return fmt.Errorf("%s/%s declares %q with a format and Numeric or an Enum; a format is a rule "+
+				"of its own", app, name, fname)
+		}
+		if f.Numeric && len(f.Enum) > 0 {
+			return fmt.Errorf("%s/%s declares %q as both Numeric and an Enum; Enum members "+
+				"are string literals, so the two cannot both hold", app, name, fname)
+		}
+	}
+	return nil
+}
+
+// validateRedirect refuses anything but a site-relative path.
+//
+// The 303 is the whole point of a form endpoint (a plain form post answers with
+// a redirect or the visitor stares at a blank page), so the target is on the
+// request's critical path, and one a request could influence would be an open
+// redirect on the site's own origin. It is relative, with a leading slash, and
+// has no scheme, no authority, no dot-segment and no control character.
+func validateRedirect(field, target string) error {
+	t := strings.TrimSpace(target)
+	if t == "" {
+		return fmt.Errorf("%s is empty. Declare where the visitor lands; a form post "+
+			"that answers no redirect leaves a blank page", field)
+	}
+	if !strings.HasPrefix(t, "/") {
+		return fmt.Errorf("%s = %q is not site-relative. It must begin with '/'", field, t)
+	}
+	if strings.HasPrefix(t, "//") {
+		return fmt.Errorf("%s = %q begins with '//', which a browser reads as a "+
+			"protocol-relative URL to another host", field, t)
+	}
+	if strings.Contains(t, "://") || strings.Contains(t, "..") || strings.ContainsAny(t, "\r\n") {
+		return fmt.Errorf("%s = %q must be a plain site-relative path: no scheme, no "+
+			"dot-segment, no control character", field, t)
+	}
+	return nil
+}
+
+// refusalPattern is a declared code's shape: it rides a query string and keys a
+// site's copy, so it is lower_snake and short.
+var refusalPattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,39}$`)
+
+// surfaceReasons are the codes the surface answers itself. An app may not
+// declare one: it would make a refusal from the construct indistinguishable
+// from the surface's own.
+var surfaceReasons = map[string]bool{"invalid": true, "too_large": true, "unavailable": true, "failed": true}
+
+func validateRefusals(codes []string) error {
+	seen := map[string]bool{}
+	for _, code := range codes {
+		if !refusalPattern.MatchString(code) {
+			return fmt.Errorf("refusal %q is not a lower_snake code", code)
+		}
+		if surfaceReasons[code] {
+			return fmt.Errorf("refusal %q is one the surface answers itself", code)
+		}
+		if seen[code] {
+			return fmt.Errorf("refusal %q is declared twice", code)
+		}
+		seen[code] = true
+	}
+	return nil
+}
+
+// Refusal is a refusal a construct may tell a visitor about by name. Code is
+// what the site's page keys its copy on; Message is for the log.
+type Refusal struct {
+	Code    string
+	Message string
+}
+
+func (r *Refusal) Error() string {
+	if r.Message == "" {
+		return "refused: " + r.Code
+	}
+	return "refused (" + r.Code + "): " + r.Message
+}
+
+// NewRefusal builds a named refusal. Wrap it with %w freely: the handler finds
+// it with errors.As.
+func NewRefusal(code, message string) error {
+	return &Refusal{Code: code, Message: message}
+}
+
+// RefusalCode reports the refusal err carries when its code is one of declared,
+// and false for every other error.
+func RefusalCode(err error, declared []string) (string, bool) {
+	var refusal *Refusal
+	if !errors.As(err, &refusal) || refusal == nil {
+		return "", false
+	}
+	for _, code := range declared {
+		if code == refusal.Code {
+			return code, true
+		}
+	}
+	return "", false
+}
