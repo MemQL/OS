@@ -4,7 +4,10 @@
 // surface runs the submit builtin as the site's owner, and the builtin
 // decides whether the store takes the application before the app's own
 // mutation writes it. An operator opens or closes a store's applications with
-// the settings builtin. Only these builtins write the app's rows.
+// the settings builtin, and declares there the fields the store's application
+// takes beyond its own (package fields); the fields the store seals are
+// written as ciphertext, and an owner opens one at a time with the reveal
+// builtin. Only these builtins write the app's rows.
 package wholesale
 
 import (
@@ -33,7 +36,7 @@ const (
 	checksActor = "wholesale:checks"
 )
 
-// Provider is the app's plug-in: the submit builtin and the settings builtin.
+// Provider is the app's plug-in: the submit, settings and reveal builtins.
 type Provider struct {
 	engine memql.QueryRunner
 	logger *slog.Logger
@@ -61,5 +64,6 @@ func (p *Provider) Capabilities() []memql.IntegrationCapability {
 	return []memql.IntegrationCapability{
 		{Name: "submitApplication", Handler: p.submitApplication},
 		{Name: "setWholesaleSettings", Handler: p.setSettings},
+		{Name: "revealApplicationField", Handler: p.revealApplicationField},
 	}
 }

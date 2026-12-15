@@ -11,7 +11,16 @@ shape application applicationFull {
   accountId
   source
   submittedAt
+  details
+  sealedFingerprints
   row.createdAt
+}
+
+@description("An application's sealed values, and nothing else. Projected by applicationSealedById alone.")
+@row
+shape application applicationSealed {
+  row.id
+  sealedDetails
 }
 
 @description("A store's wholesale settings, whole.")
@@ -23,5 +32,6 @@ shape wholesaleSettings wholesaleSettingsFull {
   siteId
   accountId
   applicationsOpen
+  applicationFields
   row.createdAt
 }

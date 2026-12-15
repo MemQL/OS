@@ -15,6 +15,7 @@ import (
 	memorynodes "github.com/MemQL/Engine/component/database/memory-nodes"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/deployables/shopper"
+	"github.com/MemQL/OS/wholesale/fields"
 )
 
 const (
@@ -31,26 +32,34 @@ const (
 	OpenApplicationNotWrittenLine = "wholesale: an application from an address with an open application on this store was not written"
 )
 
+// packDescriptions are what a guide shows of the application's own fields.
+var packDescriptions = map[string]string{
+	"companyName":    "The business that applies.",
+	"applicantName":  "The person who applies for it.",
+	"applicantEmail": "The address the store answers at.",
+}
+
 // applicationForm is the form a visitor posts on the store's site. Its
 // construct is the submit builtin, which the shopper surface runs as the
-// site's owner with the post's three fields and its four stamps.
+// site's owner with the post's three fields, the details of the fields its
+// store declares and its four stamps.
 func applicationForm() shopper.Form {
+	own := Surface(fields.Pack)
+	for i := range own {
+		own[i].Description = packDescriptions[own[i].Name]
+	}
 	return shopper.Form{
-		App:       Domain,
-		Name:      "application",
-		Construct: "wholesaleSubmitApplication",
-		Kind:      shopper.KindBuiltin,
-		Fields: []shopper.Field{
-			{Name: "companyName", Required: true, MaxLength: 200, Description: "The business that applies."},
-			{Name: "applicantName", Required: true, MaxLength: 120, Description: "The person who applies for it."},
-			{Name: "applicantEmail", Required: true, MaxLength: 320, Format: shopper.FormatEmail,
-				Description: "The address the store answers at."},
-		},
+		App:            Domain,
+		Name:           "application",
+		Construct:      "wholesaleSubmitApplication",
+		Kind:           shopper.KindBuiltin,
+		Fields:         own,
+		ExtraFields:    extraFields,
 		RedirectOK:     "/wholesale/thank-you",
 		RedirectError:  "/wholesale/problem",
 		Refusals:       []string{RefusalApplicationsClosed},
 		AcceptsAccount: true,
-		Description:    "A wholesale application to the store the site serves.",
+		Description:    "A wholesale application to the store the site serves, with the fields the store declares.",
 	}
 }
 
@@ -138,8 +147,26 @@ func (p *Provider) submitApplication(ctx context.Context, args map[string]any, _
 		p.log().Info(OpenApplicationNotWrittenLine, "component", "wholesale", "storeId", storeID, "openApplicationId", bareID(open))
 		return acceptedReceipt(applicationID, storeID, company)
 	}
-	fenced := memql.ContextWithRowVersionFence(ctx, applicationConcept, applicationID, time.Time{})
-	if err := p.write(fenced, "createApplicationRow", applicationConcept, applicationID, map[string]any{
+	// The details are held to the declaration on the settings row read
+	// above, whoever called: the surface judged them by the same row, and a
+	// direct caller is held to it here. The sealed ones are sealed last, only
+	// for a write that will run.
+	decl, err := declarationOf(settings)
+	if err != nil {
+		return nil, err
+	}
+	details, err := detailsOf(args)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkDetails(decl, details); err != nil {
+		return nil, err
+	}
+	plain, sealed, fingerprints, err := sealDetails(decl, details)
+	if err != nil {
+		return nil, err
+	}
+	row := map[string]any{
 		"applicationId":  applicationID,
 		"ownerUserId":    owner,
 		"storeId":        storeID,
@@ -150,7 +177,14 @@ func (p *Provider) submitApplication(ctx context.Context, args map[string]any, _
 		"accountId":      accountRef(account),
 		"source":         SourceStorefront,
 		"submittedAt":    stamp(p.clock()),
-	}); err != nil {
+	}
+	for key, values := range map[string]map[string]any{"details": plain, "sealedDetails": sealed, "sealedFingerprints": fingerprints} {
+		if len(values) > 0 {
+			row[key] = values
+		}
+	}
+	fenced := memql.ContextWithRowVersionFence(ctx, applicationConcept, applicationID, time.Time{})
+	if err := p.write(fenced, "createApplicationRow", applicationConcept, applicationID, row); err != nil {
 		// Another write landed at this id between the check and this one:
 		// the fence refuses the loser, or the guard does when the winner was
 		// committed before the loser's read. Either is answered as a taken id.

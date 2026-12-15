@@ -3,9 +3,11 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -185,6 +187,151 @@ func TestWholesaleSettingsCommandParses(t *testing.T) {
 		if err != nil || sent["applicationsOpen"] != (state == "open") || sent["storeId"] != "st" || sent["siteId"] != "v1:deployables:site:s" {
 			t.Fatalf("%s: sent %v, %v", state, sent, err)
 		}
+	}
+}
+
+// TestWholesaleCommandsParse: the listing takes a limit from 1 to 50, 50 when
+// none is given; one application takes a field to reveal, never a bare
+// --reveal; and the settings take a fields file, sent only when named.
+func TestWholesaleCommandsParse(t *testing.T) {
+	for _, args := range [][]string{
+		{"wholesale-applications", "--site", "s", "--store", "st", "--limit", "0"},
+		{"wholesale-applications", "--site", "s", "--store", "st", "--limit", "51"},
+		{"wholesale-applications", "--site", "s", "--store", "st", "--limit", "-1"},
+		{"wholesale-applications", "--site", "s", "--store", "st", "--limit", "ten"},
+		{"wholesale-applications", "--site", "s", "--store", "st", "--limit", "5x"},
+		{"wholesale-applications", "--site", "s", "--limit", "5"},
+		{"wholesale-applications", "--store", "st"},
+		{"wholesale-application"},
+		{"wholesale-application", "--id", "a", "--reveal"},
+		{"wholesale-application", "--id", "a", "--reveal", ""},
+		{"wholesale-application", "--id", "a", "--reveal", "--limit", "2"},
+		{"wholesale-application", "--reveal", "taxId"},
+		{"wholesale-settings", "--site", "s", "--store", "st", "--applications", "open", "--fields"},
+	} {
+		if _, err := parseCommand(args); err == nil {
+			t.Errorf("%v: accepted", args)
+		}
+	}
+	for _, args := range [][]string{
+		{"wholesale-applications", "--site", "s", "--store", "st", "--limit", "1"},
+		{"wholesale-applications", "--site", "s", "--store", "st", "--limit", "50"},
+		{"wholesale-application", "--id", "a", "--reveal", "taxId"},
+		{"wholesale-settings", "--site", "s", "--store", "st", "--applications", "open", "--fields", "fields.json"},
+	} {
+		if _, err := parseCommand(args); err != nil {
+			t.Errorf("%v: %v", args, err)
+		}
+	}
+
+	for _, line := range []string{
+		"wholesale-settings --site ID --store ID --applications open|closed [--fields FILE]",
+		"wholesale-applications --site ID --store ID [--limit N]",
+		"wholesale-application --id ID [--reveal FIELD]",
+	} {
+		if !strings.Contains(usage, "\n  "+line+"\n") {
+			t.Errorf("the usage has no line %q", line)
+		}
+	}
+
+	page := make([]map[string]any, 51)
+	for i := range page {
+		page[i] = map[string]any{"id": fmt.Sprintf("v1:wholesale:application:a%d", i+1), "storeId": "st"}
+	}
+	for limit, want := range map[string]int{"": 50, "2": 2} {
+		line := []string{"wholesale-applications", "--site", "s", "--store", "st"}
+		if limit != "" {
+			line = append(line, "--limit", limit)
+		}
+		c, err := parseCommand(line)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := c.perform(t.Context(), func(_ context.Context, op string, _ map[string]any) ([]map[string]any, error) {
+			switch op {
+			case "query siteById":
+				return []map[string]any{{"id": "v1:deployables:site:s", "binding": map[string]any{"storeId": "st"}}}, nil
+			case "query applicationsForStore":
+				return page, nil
+			}
+			return nil, errors.New("unexpected " + op)
+		}, "")
+		listed, _ := out["applications"].([]map[string]any)
+		if err != nil || len(listed) != want || out["more"] != true {
+			t.Errorf("limit %q: listed %d, more %v, %v; want %d and more", limit, len(listed), out["more"], err, want)
+		}
+	}
+
+	path := filepath.Join(t.TempDir(), "fields.json")
+	if err := os.WriteFile(path, []byte(`[{"name": "segment", "required": true, "enum": ["A", "B"]}]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, named := range []bool{true, false} {
+		line := []string{"wholesale-settings", "--site", "s", "--store", "st", "--applications", "open"}
+		if named {
+			line = append(line, "--fields", path)
+		}
+		c, err := parseCommand(line)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var sent map[string]any
+		_, err = c.perform(t.Context(), func(_ context.Context, op string, args map[string]any) ([]map[string]any, error) {
+			switch op {
+			case "builtin wholesaleSetSettings":
+				sent = args
+				return []map[string]any{{"settingsId": "st"}}, nil
+			case "query wholesaleSettingsById":
+				return []map[string]any{{"id": "st", "storeId": "st", "siteId": "s", "accountId": "self", "applicationsOpen": true}}, nil
+			}
+			return nil, errors.New("unexpected " + op)
+		}, "")
+		want := []map[string]any{{"name": "segment", "required": true, "enum": []string{"A", "B"}}}
+		if _, has := sent["fields"]; err != nil || has != named || named && !reflect.DeepEqual(sent["fields"], want) {
+			t.Errorf("fields named %v: sent %v, %v", named, sent, err)
+		}
+	}
+}
+
+// TestReadFieldsTakesOneArrayOfDeclarations: a fields file holds one JSON
+// array of declarations, read into their stored form; anything else is
+// refused with the reason.
+func TestReadFieldsTakesOneArrayOfDeclarations(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, body string) string {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	got, err := readFields(write("ok.json", `[{"name": "segment", "required": true, "enum": ["A", "B"]},
+		{"name": "branches", "numeric": true, "minimum": 1, "maximum": 9999}, {"name": "taxId", "maxLength": 20, "sealed": true}]`))
+	want := []map[string]any{
+		{"name": "segment", "required": true, "enum": []string{"A", "B"}},
+		{"name": "branches", "numeric": true, "minimum": 1, "maximum": 9999},
+		{"name": "taxId", "maxLength": 20, "sealed": true},
+	}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("read %v, %v, want %v", got, err, want)
+	}
+	if got, err := readFields(write("empty.json", `[]`)); err != nil || got == nil || len(got) != 0 {
+		t.Fatalf("an empty list read as %#v, %v, want an empty list", got, err)
+	}
+	for name, c := range map[string]struct{ body, says string }{
+		"object.json":  {`{"name": "segment"}`, "one JSON array of field declarations"},
+		"broken.json":  {`[{"name": "segment"`, "one JSON array of field declarations"},
+		"two.json":     {`[] []`, "one JSON array of field declarations"},
+		"unknown.json": {`[{"name": "notes", "sealedd": true}]`, "sealedd"},
+		"rule.json":    {`[{"name": "storeId"}]`, `"storeId"`},
+		"bounds.json":  {`[{"name": "branches", "numeric": true, "minimum": 5, "maximum": 1}]`, `"branches"`},
+	} {
+		if got, err := readFields(write(name, c.body)); err == nil || !strings.Contains(err.Error(), c.says) {
+			t.Errorf("%s: read %v, %v, want a refusal saying %q", name, got, err, c.says)
+		}
+	}
+	if _, err := readFields(filepath.Join(dir, "missing.json")); err == nil || err.Error() != "cannot read the fields file" {
+		t.Errorf("a missing file: %v", err)
 	}
 }
 

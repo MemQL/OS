@@ -23,6 +23,19 @@ query application applicationsForStore {
   shape     applicationFull
 }
 
+@description("One application's sealed values, by its id: what a reveal opens and nothing a person reads. Server-only, so no client reaches the ciphertext, and read as the caller, after the caller's own read of the application.")
+@unbounded("sealed application by id -- bounded to a single row (id is the row's own primary key)")
+@actor
+@serverOnly
+@cache(0)
+query application applicationSealedById {
+  args {
+    applicationId  string!
+  }
+  filter  row => row.id == args.applicationId
+  shape   applicationSealed
+}
+
 @description("A store's wholesale settings, by the store's bare id.")
 @unbounded("settings by id -- bounded to a single row (id is the row's own primary key)")
 @actor

@@ -1,7 +1,7 @@
 package wholesale
 
 // settings.go -- setting a store up: opening or closing its applications,
-// through the site its program belongs to.
+// through the site its program belongs to, and the fields it declares.
 
 import (
 	"context"
@@ -13,6 +13,7 @@ import (
 	"github.com/MemQL/Engine/component/auth"
 	memorynodes "github.com/MemQL/Engine/component/database/memory-nodes"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/wholesale/fields"
 )
 
 const (
@@ -45,6 +46,22 @@ func (p *Provider) setSettings(ctx context.Context, args map[string]any, _ int) 
 	open, ok := args["applicationsOpen"].(bool)
 	if !ok {
 		return nil, errors.New("wholesale: applicationsOpen must be a bool")
+	}
+	// The fields the store declares, when the set-up names them: held to the
+	// rules before anything is read, and stored whole, an empty list clearing
+	// them. A set-up that names none keeps those the row holds, as they are,
+	// so opening or closing a store never drops them.
+	named := args["fields"] != nil
+	var declared []map[string]any
+	if named {
+		decl, err := fields.Parse(args["fields"])
+		if err == nil {
+			err = checkDeclaration(decl)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("wholesale: the declared fields are refused: %w", err)
+		}
+		declared = fields.Values(decl)
 	}
 	site, err := p.siteServingStore(ctx, trimmed(args["siteId"]), storeID)
 	if err != nil {
@@ -92,15 +109,22 @@ func (p *Provider) setSettings(ctx context.Context, args map[string]any, _ int) 
 	// Fenced on what it read: an existing row on its version, an absent row
 	// on its absence. A write that lands between the read and this one is not
 	// overwritten; the set-up is refused, and the operator reloads.
-	fenced := memql.ContextWithRowVersionFence(ctx, settingsConcept, storeID, version)
-	if err := p.write(fenced, "setWholesaleSettingsRow", settingsConcept, storeID, map[string]any{
+	row := map[string]any{
 		"settingsId":       storeID,
 		"ownerUserId":      owner,
 		"storeId":          storeID,
 		"siteId":           siteID,
 		"accountId":        account,
 		"applicationsOpen": open,
-	}); err != nil {
+	}
+	switch {
+	case named:
+		row["applicationFields"] = declared
+	case existing != nil && existing["applicationFields"] != nil:
+		row["applicationFields"] = existing["applicationFields"]
+	}
+	fenced := memql.ContextWithRowVersionFence(ctx, settingsConcept, storeID, version)
+	if err := p.write(fenced, "setWholesaleSettingsRow", settingsConcept, storeID, row); err != nil {
 		if memql.IsRowVersionChanged(err) {
 			return nil, errors.New(ChangedWhileEditingSentence)
 		}

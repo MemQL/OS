@@ -5,7 +5,7 @@ use accounts.concepts.{ account }
 // origin, and the app's write guard admits only the one write a builtin
 // decided on.
 
-@description("A wholesale application to one store: the business that applies, the person who applies for it and the address to answer. It is written once, as the owner of the site it was posted on, at the id the shopper surface minted for the post.")
+@description("A wholesale application to one store: the business that applies, the person who applies for it, the address to answer and the fields the store declares. It is written once, as the owner of the site it was posted on, at the id the shopper surface minted for the post.")
 @serverWritten
 @rowAuthz(owner="ownerUserId", clusterOwner, account="accountId")
 @belongsTo(account, stated)
@@ -19,9 +19,12 @@ concept application {
   accountId       string   @description("The account of the site the application was posted on; canonical.")
   source          enum("storefront", "staff")  @description("How the application arrived: storefront for a post on the store's site.")
   submittedAt     datetime @description("When the application arrived, by the server's clock.")
+  details             object  @description("The values of the fields the store declares that it does not seal, by field name; a number as a number.")
+  sealedDetails       object  @secret  @description("The values of the fields the store seals, by field name, each sealed under the instance's master key. Projected only by applicationSealed, which the reveal alone reads.")
+  sealedFingerprints  object  @description("What a listing shows of each sealed value, by field name: its last four characters, or ... alone for a short one.")
 }
 
-@description("A store's wholesale settings: whether it takes applications, and the site, owner and account its program belongs to. One row per store, at the store's bare id. Set by the cluster's operators.")
+@description("A store's wholesale settings: whether it takes applications, the fields its application declares beyond its own, and the site, owner and account its program belongs to. One row per store, at the store's bare id. Set by the cluster's operators.")
 @serverWritten
 @rowAuthz(owner="ownerUserId", clusterOwner, account="accountId")
 @belongsTo(account, stated)
@@ -31,4 +34,5 @@ concept wholesaleSettings {
   siteId            string   @description("The site the store's program belongs to; bare.")
   accountId         string   @description("The account of that site; canonical. A store takes applications only through a site of this account.")
   applicationsOpen  bool!    @description("Whether the store takes applications. Absent settings take none.")
+  applicationFields  []object  @description("The fields the store's application declares beyond its own, in the form os-deploy reads them in: name, required, maxLength, enum, numeric, minimum, maximum, format and sealed.")
 }

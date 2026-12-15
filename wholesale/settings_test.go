@@ -12,6 +12,7 @@ import (
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/wholesale/fields"
 )
 
 // asAnOperator is one of the cluster's operators, signed in.
@@ -307,4 +308,105 @@ func TestASetUpIsFencedOnWhatItRead(t *testing.T) {
 		t.Fatalf("a row with no version: %v", err)
 	}
 	unversioned.noWrite(t, "a row with no version")
+}
+
+// declarationOfWrite is the declaration a settings write holds, in its stored
+// form.
+func declarationOfWrite(t *testing.T, w ranWrite) []map[string]any {
+	t.Helper()
+	decl, err := fields.Parse(w.args["applicationFields"])
+	if err != nil {
+		t.Fatalf("the write's applicationFields: %v", err)
+	}
+	return fields.Values(decl)
+}
+
+// A set-up that names no fields keeps the declaration the store's row holds,
+// so closing a store does not drop the fields it asks for. Fields named are
+// stored whole, in their stored form; an empty list clears them; a store with
+// no row and no fields named writes none.
+func TestTheSettingsKeepTheirFieldsUnlessGiven(t *testing.T) {
+	stored := []map[string]any{
+		{"name": "segment", "required": true, "enum": []string{"A", "B"}},
+		{"name": "branches", "numeric": true, "minimum": 1, "maximum": 9999},
+	}
+	withFields := func(t *testing.T) *fakeEngine {
+		f := newEngine()
+		f.answer(t, "siteById", siteArgs(theSite), aSite())
+		existing := openSettings()
+		existing["applicationFields"] = asStored(t, stored...)
+		f.answer(t, "wholesaleSettingsById", settingsOf(theStore), existing)
+		return f
+	}
+
+	kept := withFields(t)
+	if _, err := providerOn(kept).setSettings(asAnOperator(), setUp(theStore, theSite, false), 0); err != nil {
+		t.Fatal(err)
+	}
+	if got := declarationOfWrite(t, kept.only(t, "setWholesaleSettingsRow")); !reflect.DeepEqual(got, stored) {
+		t.Fatalf("closing the store wrote the fields %v, want the stored %v", got, stored)
+	}
+
+	given := withFields(t)
+	args := setUp(theStore, theSite, true)
+	args["fields"] = []any{
+		map[string]any{"name": "notes", "maxLength": int64(400)},
+		map[string]any{"name": "taxId", "maxLength": int64(20), "sealed": true, "required": false},
+	}
+	if _, err := providerOn(given).setSettings(asAnOperator(), args, 0); err != nil {
+		t.Fatal(err)
+	}
+	want := []map[string]any{{"name": "notes", "maxLength": 400}, {"name": "taxId", "maxLength": 20, "sealed": true}}
+	if got := declarationOfWrite(t, given.only(t, "setWholesaleSettingsRow")); !reflect.DeepEqual(got, want) {
+		t.Fatalf("fields named wrote %v, want %v", got, want)
+	}
+
+	cleared := withFields(t)
+	args = setUp(theStore, theSite, true)
+	args["fields"] = []any{}
+	if _, err := providerOn(cleared).setSettings(asAnOperator(), args, 0); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := cleared.only(t, "setWholesaleSettingsRow").args["applicationFields"].([]any); !ok || len(got) != 0 {
+		t.Fatalf("an empty list wrote applicationFields %#v, want an empty list", got)
+	}
+
+	fresh := newEngine()
+	fresh.answer(t, "siteById", siteArgs(theSite), aSite())
+	if _, err := providerOn(fresh).setSettings(asAnOperator(), setUp(theStore, theSite, true), 0); err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := fresh.only(t, "setWholesaleSettingsRow").args["applicationFields"]; ok {
+		t.Fatalf("a new store with no fields named wrote applicationFields %v", v)
+	}
+}
+
+// A declaration that breaks a rule is refused, naming the field, before
+// anything is read or written.
+func TestABrokenDeclarationIsRefusedBeforeAnyRead(t *testing.T) {
+	for name, decl := range map[string]any{
+		"a stamped name":  []any{map[string]any{"name": "storeId"}},
+		"a pack field":    []any{map[string]any{"name": "companyName"}},
+		"an unknown key":  []any{map[string]any{"name": "notes", "sealedd": true}},
+		"a sealed number": []any{map[string]any{"name": "notes", "numeric": true, "minimum": int64(1), "maximum": int64(2), "sealed": true}},
+		"not a list":      map[string]any{"name": "notes"},
+	} {
+		f := newEngine()
+		f.answer(t, "siteById", siteArgs(theSite), aSite())
+		args := setUp(theStore, theSite, true)
+		args["fields"] = decl
+		_, err := providerOn(f).setSettings(asAnOperator(), args, 0)
+		if err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+		if len(f.calls) != 0 {
+			t.Errorf("%s: ran %d statements, want none", name, len(f.calls))
+		}
+	}
+	f := newEngine()
+	args := setUp(theStore, theSite, true)
+	args["fields"] = []any{map[string]any{"name": "storeId"}}
+	if _, err := providerOn(f).setSettings(asAnOperator(), args, 0); err == nil || !strings.Contains(err.Error(), `"storeId"`) {
+		t.Fatalf("a stamped name: refused with %v, want the field named", err)
+	}
 }

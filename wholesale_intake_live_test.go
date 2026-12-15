@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -336,4 +337,138 @@ func TestWholesaleIntakeLive(t *testing.T) {
 	landsOn("9", post(host, long), "/wholesale/problem?reason=invalid")
 	unchanged("9", stored)
 	t.Logf("step 9: an applicantName of 121 bytes is 303 to /wholesale/problem?reason=invalid, nothing written")
+
+	// 10. The owner declares thirteen fields for the live store, two of them
+	// sealed and one a number. A set-up that then names none keeps them. A
+	// post of all sixteen fields lands on the thank-you page; its row holds
+	// the eleven plain values, the number as a number, and the two sealed ones
+	// as ciphertext with their fingerprints. The owner reads the application
+	// without the ciphertext, and reveals one sealed field.
+	declaration := []map[string]any{
+		{"name": "segment", "required": true, "enum": []string{"A", "B"}},
+		{"name": "band", "required": true, "enum": []string{"low", "mid", "high"}},
+		{"name": "street", "required": true, "maxLength": 200},
+		{"name": "town", "required": true, "maxLength": 120},
+		{"name": "region", "required": true, "maxLength": 60},
+		{"name": "postcode", "required": true, "maxLength": 20},
+		{"name": "branches", "numeric": true, "minimum": 1, "maximum": 9999},
+		{"name": "homepage", "maxLength": 300},
+		{"name": "telephone", "maxLength": 40},
+		{"name": "permit", "maxLength": 60, "sealed": true},
+		{"name": "taxId", "maxLength": 20, "sealed": true},
+		{"name": "referral", "maxLength": 200},
+		{"name": "notes", "maxLength": 4000},
+	}
+	declare := func(store string, decl []map[string]any) {
+		t.Helper()
+		if _, err := owner.queries.ExecuteNamed(ctx, "wholesaleSetSettings", call(t, "builtin wholesaleSetSettings",
+			map[string]any{"storeId": store, "siteId": siteID, "applicationsOpen": true, "fields": decl})); err != nil {
+			t.Fatalf("the owner's declaration for %s: %v", store, err)
+		}
+	}
+	declare(liveStore, declaration)
+	openStore(liveStore, true)
+	if kept, _ := held("v1:wholesale:wholesaleSettings")[liveStore]["applicationFields"].([]any); len(kept) != len(declaration) {
+		t.Fatalf("step 10: the live store's settings hold %d fields after a set-up that names none, want the %d declared", len(kept), len(declaration))
+	}
+	const taxID, permit = "12-3456789", "RS-0042-7781"
+	full := func(email string) url.Values {
+		v := application(email)
+		for k, s := range map[string]string{"segment": "A", "band": "mid", "street": "1 Example Street", "town": "Example Town",
+			"region": "EX", "postcode": "00000", "branches": "3", "homepage": "https://example.test", "telephone": "555-0100",
+			"permit": permit, "taxId": taxID, "referral": "A trade fair", "notes": "Two shops and a stall."} {
+			v.Set(k, s)
+		}
+		return v
+	}
+	byAddress := func(step, email string) (map[string]any, string) {
+		t.Helper()
+		for id, row := range applications() {
+			if row["applicantEmail"] == email {
+				return row, id
+			}
+		}
+		t.Fatalf("step %s: no application from %s is held", step, email)
+		return nil, ""
+	}
+	landsOn("10", post(host, full("fields@example.test")), thanks)
+	fieldsRow, fieldsID := byAddress("10", "fields@example.test")
+	plain := map[string]any{"segment": "A", "band": "mid", "street": "1 Example Street", "town": "Example Town",
+		"region": "EX", "postcode": "00000", "branches": float64(3), "homepage": "https://example.test", "telephone": "555-0100",
+		"referral": "A trade fair", "notes": "Two shops and a stall."}
+	if !reflect.DeepEqual(fieldsRow["details"], plain) {
+		t.Fatalf("step 10: the row holds the details %v, want %v", fieldsRow["details"], plain)
+	}
+	if fingerprints := map[string]any{"permit": "...7781", "taxId": "...6789"}; !reflect.DeepEqual(fieldsRow["sealedFingerprints"], fingerprints) {
+		t.Fatalf("step 10: the row holds the fingerprints %v, want %v", fieldsRow["sealedFingerprints"], fingerprints)
+	}
+	sealedValues, _ := fieldsRow["sealedDetails"].(map[string]any)
+	for field, value := range map[string]string{"permit": permit, "taxId": taxID} {
+		cipher, _ := sealedValues[field].(string)
+		if cipher == "" || strings.Contains(cipher, value) || strings.Contains(cipher, value[len(value)-4:]) {
+			t.Fatalf("step 10: %s is not held as ciphertext alone", field)
+		}
+	}
+	if len(sealedValues) != 2 {
+		t.Fatalf("step 10: the row seals %d values, want 2", len(sealedValues))
+	}
+	ownRead := owner.mustRows(t, ctx, "applicationById", call(t, "query applicationById", map[string]any{"applicationId": fieldsID}))
+	if len(ownRead) != 1 || ownRead[0]["details"] == nil || ownRead[0]["sealedFingerprints"] == nil {
+		t.Fatalf("step 10: the owner reads %d applications at %s, want one with its details and fingerprints", len(ownRead), fieldsID)
+	}
+	if _, ok := ownRead[0]["sealedDetails"]; ok {
+		t.Fatal("step 10: the owner's read of the application carries its ciphertext")
+	}
+	revealed := owner.mustRows(t, ctx, "wholesaleRevealApplicationField", call(t, "builtin wholesaleRevealApplicationField",
+		map[string]any{"applicationId": fieldsID, "field": "taxId"}))
+	if len(revealed) != 1 || revealed[0]["field"] != "taxId" || revealed[0]["value"] != taxID {
+		t.Fatalf("step 10: the owner's reveal of taxId answered %d rows, the posted value: %v", len(revealed),
+			len(revealed) == 1 && revealed[0]["value"] == taxID)
+	}
+	stored = applications()
+	t.Logf("step 10: thirteen fields declared and kept by a set-up naming none; a post of sixteen is 303 to %s; the row holds 11 plain values (branches %v), fingerprints %v and 2 ciphertexts; the owner's read carries no ciphertext; the owner's reveal of taxId answers the posted value",
+		thanks, fieldsRow["details"].(map[string]any)["branches"], fieldsRow["sealedFingerprints"])
+
+	// 11. A sealed field is the owner's to reveal: the developer's reveal is
+	// refused. A post that adds an input the store does not declare lands on
+	// the thank-you page, and the input reaches no row.
+	_, developerReveal := developer.queries.ExecuteNamed(ctx, "wholesaleRevealApplicationField", call(t, "builtin wholesaleRevealApplicationField",
+		map[string]any{"applicationId": fieldsID, "field": "taxId"}))
+	if developerReveal == nil {
+		t.Fatal("step 11: the developer revealed a sealed field")
+	}
+	rogue := full("rogue@example.test")
+	rogue.Set("rogue", "x")
+	landsOn("11", post(host, rogue), thanks)
+	rogueRow, _ := byAddress("11", "rogue@example.test")
+	if details, _ := rogueRow["details"].(map[string]any); len(details) != len(plain) || details["rogue"] != nil {
+		t.Fatalf("step 11: the row holds the details %v, want the %d declared and no rogue", details, len(plain))
+	}
+	stored = applications()
+	t.Logf("step 11: the developer's reveal is refused (%v); a post adding rogue=x is 303 to %s and its row's details hold no rogue",
+		developerReveal, thanks)
+
+	// 12. Two stores, two declarations: the preview store declares only
+	// segment, of C and D. On the sandbox, a post of segment C and of a sealed
+	// field the preview store does not declare is written with segment alone
+	// and nothing sealed; on the live host the same segment is the surface's
+	// own refusal, and nothing is written.
+	declare(previewStore, []map[string]any{{"name": "segment", "enum": []string{"C", "D"}}})
+	preview := application("preview-fields@example.test")
+	preview.Set("segment", "C")
+	preview.Set("taxId", "99-1234567")
+	landsOn("12", post(sandbox, preview, pass...), thanks)
+	previewRow, _ := byAddress("12", "preview-fields@example.test")
+	if !reflect.DeepEqual(previewRow["details"], map[string]any{"segment": "C"}) || previewRow["storeId"] != previewStore ||
+		previewRow["sealedDetails"] != nil || previewRow["sealedFingerprints"] != nil {
+		t.Fatalf("step 12: the sandbox's row holds the details %v for store %v, sealed %v",
+			previewRow["details"], previewRow["storeId"], previewRow["sealedFingerprints"])
+	}
+	stored = applications()
+	live := full("live-c@example.test")
+	live.Set("segment", "C")
+	landsOn("12", post(host, live), "/wholesale/problem?reason=invalid")
+	unchanged("12", stored)
+	t.Logf("step 12: on the sandbox, segment=C and an undeclared sealed field are 303 to %s with details {segment: C} and nothing sealed; on the live host segment=C is 303 to /wholesale/problem?reason=invalid, nothing written",
+		thanks)
 }

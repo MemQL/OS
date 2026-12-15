@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -21,6 +22,7 @@ import (
 	"github.com/MemQL/Engine/core/publicerror"
 	"github.com/MemQL/Engine/sdk/go/client"
 	"github.com/MemQL/OS/internal/deploycmd"
+	"github.com/MemQL/OS/wholesale/fields"
 )
 
 const usage = `os-deploy COMMAND [OPTIONS]
@@ -44,7 +46,9 @@ const usage = `os-deploy COMMAND [OPTIONS]
   domain     --id ID
   domain-remove --id ID
   email-connection --endpoint https://RESOURCE.communication.azure.com
-  wholesale-settings --site ID --store ID --applications open|closed
+  wholesale-settings --site ID --store ID --applications open|closed [--fields FILE]
+  wholesale-applications --site ID --store ID [--limit N]
+  wholesale-application --id ID [--reveal FIELD]
 
 Set MEMQL_ENDPOINT to the API gRPC endpoint and MEMQL_ACCESS_TOKEN to a signed-in
 operator's token. Use TLS outside loopback. MEMQL_CA_FILE can name a private CA.
@@ -69,6 +73,15 @@ certificate and serves the site at the hostname. Domain-remove takes it down.
 Wholesale-settings opens or closes a store's wholesale applications through the
 site its program belongs to, which must serve the store; a cluster operator
 runs it. It prints the store's settings as the instance holds them.
+With --fields it also declares the fields the store's application takes beyond
+its own, from a file of one JSON array of them, replacing the declared ones;
+without it they are kept.
+Wholesale-applications lists a store's applications through a site that serves
+it, newest first: at most --limit of them, 50 when not given, each with its
+details and the fingerprints of its sealed fields, never a sealed value.
+Wholesale-application shows one application; --reveal FIELD also prints that
+one sealed field's value, and the instance records who asked. Only an owner of
+the application's organization may reveal.
 `
 
 type specification struct{ required, optional string }
@@ -81,7 +94,8 @@ var commands = map[string]specification{
 	"sandbox": {"site", ""}, "track": {"package auto", ""}, "list": {"", ""},
 	"settings": {"site file", ""}, "shopper-forms": {"site state", ""}, "sandbox-settings": {"site file", ""},
 	"domain-add": {"site hostname", ""}, "domains": {"site", ""}, "domain": {"id", ""}, "domain-remove": {"id", ""},
-	"email-connection": {"endpoint", ""}, "wholesale-settings": {"site store applications", ""},
+	"email-connection": {"endpoint", ""}, "wholesale-settings": {"site store applications", "fields"},
+	"wholesale-applications": {"site store", "limit"}, "wholesale-application": {"id", "reveal"},
 }
 
 // secretVariables names, for each command that carries a secret, the
@@ -141,6 +155,11 @@ func parseCommand(args []string) (command, error) {
 	}
 	if c.name == "wholesale-settings" && c.values["applications"] != "open" && c.values["applications"] != "closed" {
 		return command{}, invalid
+	}
+	if c.name == "wholesale-applications" && c.values["limit"] != "" {
+		if n, err := strconv.Atoi(c.values["limit"]); err != nil || n < 1 || n > deploycmd.MaxApplications {
+			return command{}, invalid
+		}
 	}
 	if c.name == "confirm" && (c.values["deployable"] == "") != (c.values["hostname"] == "") || c.name == "status" && c.values["deployable"] != "" && c.values["run"] == "" {
 		return command{}, invalid
@@ -238,8 +257,23 @@ func (c command) perform(ctx context.Context, call deploycmd.Call, secret string
 	case "email-connection":
 		return deploycmd.EmailConnection(ctx, call, v["endpoint"], secret)
 	case "wholesale-settings":
-		return deploycmd.WholesaleSettings(ctx, call, deploycmd.WholesaleSettingsInput{
-			SiteID: v["site"], StoreID: v["store"], Open: v["applications"] == "open"})
+		in := deploycmd.WholesaleSettingsInput{SiteID: v["site"], StoreID: v["store"], Open: v["applications"] == "open"}
+		if v["fields"] != "" {
+			declared, err := readFields(v["fields"])
+			if err != nil {
+				return nil, err
+			}
+			in.Fields = declared
+		}
+		return deploycmd.WholesaleSettings(ctx, call, in)
+	case "wholesale-applications":
+		limit := deploycmd.MaxApplications
+		if v["limit"] != "" {
+			limit, _ = strconv.Atoi(v["limit"])
+		}
+		return deploycmd.WholesaleApplications(ctx, call, v["site"], v["store"], limit)
+	case "wholesale-application":
+		return deploycmd.WholesaleApplication(ctx, call, v["id"], v["reveal"])
 	default:
 		return deploycmd.Status(ctx, call, v["package"], v["run"], v["deployable"])
 	}
@@ -261,6 +295,33 @@ func readSettings(path string) (map[string]string, error) {
 		return nil, invalid
 	}
 	return settings, nil
+}
+
+// readFields reads a fields file: one JSON array of field declarations, held
+// to the rules and read into the form a store's settings hold them in.
+func readFields(path string) ([]map[string]any, error) {
+	invalid := errors.New("the fields file must hold one JSON array of field declarations")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, errors.New("cannot read the fields file")
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	var raw []any
+	if err := dec.Decode(&raw); err != nil || raw == nil {
+		return nil, invalid
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return nil, invalid
+	}
+	decl, err := fields.Parse(raw)
+	if err == nil {
+		err = fields.Check(decl)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("the fields file is refused: %w", err)
+	}
+	return fields.Values(decl), nil
 }
 
 func run(ctx context.Context, args []string, stdout io.Writer) error {

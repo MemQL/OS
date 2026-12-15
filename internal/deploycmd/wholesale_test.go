@@ -2,7 +2,10 @@ package deploycmd
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -30,7 +33,9 @@ func TestWholesaleSettingsCallsTheBuiltinAndReadsTheRowBack(t *testing.T) {
 		if !reflect.DeepEqual(seen, want) {
 			t.Fatalf("%s: called %v, want %v", tc.store, seen, want)
 		}
-		if answer := map[string]any{"settingsId": "store-live", "storeId": "store-live", "siteId": "s1", "accountId": "self", "applicationsOpen": tc.open}; !reflect.DeepEqual(out, answer) {
+		// A row that declares no fields answers an empty list of them.
+		if answer := map[string]any{"settingsId": "store-live", "storeId": "store-live", "siteId": "s1", "accountId": "self", "applicationsOpen": tc.open,
+			"fields": []map[string]any{}}; !reflect.DeepEqual(out, answer) {
 			t.Fatalf("%s: answered %v, want %v", tc.store, out, answer)
 		}
 	}
@@ -57,5 +62,223 @@ func TestWholesaleSettingsRefusesAnotherRowReadBack(t *testing.T) {
 	}, &seen)
 	if out, err := WholesaleSettings(context.Background(), call, WholesaleSettingsInput{SiteID: "s1", StoreID: "store-live", Open: true}); err == nil {
 		t.Fatalf("reported %v", out)
+	}
+}
+
+// A set-up that names fields sends them, and one that names none sends no
+// fields, so the store keeps the ones it holds. The answer shows the fields
+// the row holds once the write is done.
+func TestWholesaleSettingsSendsFieldsOnlyWhenGiven(t *testing.T) {
+	declared := []map[string]any{
+		{"name": "segment", "required": true, "enum": []string{"A", "B"}},
+		{"name": "branches", "numeric": true, "minimum": 1, "maximum": 9999},
+	}
+	// The row as the SDK reads it back: decoded JSON.
+	held := []any{
+		map[string]any{"name": "segment", "required": true, "enum": []any{"A", "B"}},
+		map[string]any{"name": "branches", "numeric": true, "minimum": float64(1), "maximum": float64(9999)},
+	}
+	for _, tc := range []struct {
+		name   string
+		fields []map[string]any
+		sent   any
+	}{
+		{"no fields named", nil, nil},
+		{"fields named", declared, declared},
+		{"an empty list", []map[string]any{}, []map[string]any{}},
+	} {
+		var seen []recorded
+		call := fakeCall(map[string][]map[string]any{
+			"builtin wholesaleSetSettings": {{"settingsId": "store-live"}},
+			"query wholesaleSettingsById": {{"id": "v1:wholesale:wholesaleSettings:store-live", "storeId": "store-live", "siteId": "s1",
+				"accountId": "self", "applicationsOpen": true, "applicationFields": held}},
+		}, &seen)
+		out, err := WholesaleSettings(context.Background(), call, WholesaleSettingsInput{SiteID: "s1", StoreID: "store-live", Open: true, Fields: tc.fields})
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		args := map[string]any{"siteId": "v1:deployables:site:s1", "storeId": "store-live", "applicationsOpen": true}
+		if tc.sent != nil {
+			args["fields"] = tc.sent
+		}
+		if len(seen) != 2 || !reflect.DeepEqual(seen[0], recorded{"builtin wholesaleSetSettings", args}) {
+			t.Fatalf("%s: called %v, want the builtin with %v", tc.name, seen, args)
+		}
+		if !reflect.DeepEqual(out["fields"], declared) {
+			t.Fatalf("%s: answered the fields %v, want %v", tc.name, out["fields"], declared)
+		}
+	}
+}
+
+// application is a row of applicationsForStore as the SDK reads it, holding
+// what the listing must never show.
+func application(id string) map[string]any {
+	return map[string]any{"id": "v1:wholesale:application:" + id, "storeId": "store-live", "siteId": "s1", "source": "storefront",
+		"companyName": "Example Co", "applicantName": "Ada Example", "applicantEmail": "ada@example.test",
+		"submittedAt": "2026-12-15T09:30:00.000000000Z", "ownerUserId": "v1:identity:user:owner-1", "accountId": "v1:accounts:account:self",
+		"details":            map[string]any{"segment": "A", "branches": float64(12)},
+		"sealedDetails":      map[string]any{"taxId": "private-value"},
+		"sealedFingerprints": map[string]any{"taxId": "...6789"},
+	}
+}
+
+// boundSite is the site s1 as siteById reads it, its binding naming a store.
+func boundSite(binding, preview string) map[string]any {
+	site := map[string]any{"id": "v1:deployables:site:s1"}
+	if binding != "" {
+		site["binding"] = map[string]any{"storeId": binding}
+	}
+	if preview != "" {
+		site["previewBinding"] = map[string]any{"storeId": preview}
+	}
+	return site
+}
+
+// The listing shows each application's details and the fingerprints of its
+// sealed fields, never a sealed value, the first limit of them, and whether
+// the store holds more. A site that does not serve the store is refused.
+func TestTheListingShowsDetailsAndFingerprintsOnly(t *testing.T) {
+	page := make([]map[string]any, 51)
+	for i := range page {
+		page[i] = application(fmt.Sprintf("app-%d", i+1))
+	}
+	bare := application("app-52")
+	for _, k := range []string{"details", "sealedDetails", "sealedFingerprints"} {
+		delete(bare, k)
+	}
+	for _, tc := range []struct {
+		name  string
+		site  map[string]any
+		rows  []map[string]any
+		limit int
+		count int
+		more  bool
+	}{
+		{"a full page", boundSite("v1:deployables:store:store-live", ""), page, 50, 50, true},
+		{"a short page", boundSite("", "store-live"), page[:3], 50, 3, false},
+		{"a page past the limit", boundSite("store-live", ""), page[:3], 2, 2, true},
+		{"an application with no details", boundSite("store-live", ""), []map[string]any{bare}, 1, 1, false},
+	} {
+		var seen []recorded
+		call := fakeCall(map[string][]map[string]any{
+			"query siteById":             {tc.site},
+			"query applicationsForStore": tc.rows,
+		}, &seen)
+		out, err := WholesaleApplications(context.Background(), call, "s1", "v1:deployables:store:store-live", tc.limit)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		want := []recorded{
+			{"query siteById", map[string]any{"siteId": "v1:deployables:site:s1"}},
+			{"query applicationsForStore", map[string]any{"storeId": "store-live"}},
+		}
+		if !reflect.DeepEqual(seen, want) {
+			t.Fatalf("%s: called %v, want %v", tc.name, seen, want)
+		}
+		listed, _ := out["applications"].([]map[string]any)
+		if out["siteId"] != "s1" || out["storeId"] != "store-live" || len(listed) != tc.count || out["more"] != tc.more {
+			t.Fatalf("%s: answered %d applications of %v, more %v", tc.name, len(listed), out["storeId"], out["more"])
+		}
+		printed, _ := json.Marshal(out)
+		if strings.Contains(string(printed), "private-value") || strings.Contains(string(printed), "sealedDetails") {
+			t.Fatalf("%s: the listing shows a sealed value: %s", tc.name, printed)
+		}
+		first := map[string]any{"applicationId": "app-1", "submittedAt": "2026-12-15T09:30:00.000000000Z", "siteId": "s1",
+			"source": "storefront", "companyName": "Example Co", "applicantName": "Ada Example", "applicantEmail": "ada@example.test",
+			"details": map[string]any{"segment": "A", "branches": float64(12)}, "sealed": map[string]any{"taxId": "...6789"}}
+		if tc.name == "an application with no details" {
+			first["applicationId"], first["details"], first["sealed"] = "app-52", map[string]any{}, map[string]any{}
+		}
+		if !reflect.DeepEqual(listed[0], first) {
+			t.Fatalf("%s: listed\n%v\nwant\n%v", tc.name, listed[0], first)
+		}
+	}
+
+	for name, site := range map[string]map[string]any{
+		"a site serving another store": boundSite("store-other", "store-preview"),
+		"a site serving no store":      boundSite("", ""),
+		"another site":                 {"id": "v1:deployables:site:s2", "binding": map[string]any{"storeId": "store-live"}},
+	} {
+		var seen []recorded
+		call := fakeCall(map[string][]map[string]any{"query siteById": {site}, "query applicationsForStore": page}, &seen)
+		if out, err := WholesaleApplications(context.Background(), call, "s1", "store-live", 50); err == nil || len(seen) != 1 {
+			t.Errorf("%s: answered %v, %v after %v, want a refusal before the store's applications are read", name, out, err, seen)
+		}
+	}
+	for _, tc := range []struct {
+		site, store string
+		limit       int
+	}{{"s1", "store-live", 0}, {"s1", "store-live", 51}, {"", "store-live", 50}, {"s1", "", 50}, {"a/b", "store-live", 50}, {"s1", "v1:deployables:store:", 50}} {
+		var seen []recorded
+		if _, err := WholesaleApplications(context.Background(), fakeCall(nil, &seen), tc.site, tc.store, tc.limit); err == nil || len(seen) != 0 {
+			t.Errorf("site %q, store %q, limit %d: err %v, calls %v", tc.site, tc.store, tc.limit, err, seen)
+		}
+	}
+}
+
+// One application shows what the listing shows and its store; asked to,
+// it reveals one sealed field through the reveal builtin, and no other.
+func TestWholesaleApplicationRevealsOneField(t *testing.T) {
+	listed := map[string]any{"applicationId": "app-1", "storeId": "store-live", "submittedAt": "2026-12-15T09:30:00.000000000Z",
+		"siteId": "s1", "source": "storefront", "companyName": "Example Co", "applicantName": "Ada Example",
+		"applicantEmail": "ada@example.test", "details": map[string]any{"segment": "A", "branches": float64(12)},
+		"sealed": map[string]any{"taxId": "...6789"}}
+	var seen []recorded
+	call := fakeCall(map[string][]map[string]any{"query applicationById": {application("app-1")}}, &seen)
+	out, err := WholesaleApplication(context.Background(), call, "v1:wholesale:application:app-1", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(out, listed) || !reflect.DeepEqual(seen, []recorded{{"query applicationById", map[string]any{"applicationId": "app-1"}}}) {
+		t.Fatalf("answered %v after %v", out, seen)
+	}
+
+	seen = nil
+	call = fakeCall(map[string][]map[string]any{
+		"query applicationById": {application("app-1")},
+		"builtin wholesaleRevealApplicationField": {{"id": "wholesale:field:revealed@x", "concept": "wholesale:field:revealed",
+			"applicationId": "app-1", "field": "taxId", "value": "revealed-value"}},
+	}, &seen)
+	out, err = WholesaleApplication(context.Background(), call, "app-1", "taxId")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []recorded{
+		{"query applicationById", map[string]any{"applicationId": "app-1"}},
+		{"builtin wholesaleRevealApplicationField", map[string]any{"applicationId": "app-1", "field": "taxId"}},
+	}
+	if !reflect.DeepEqual(seen, want) {
+		t.Fatalf("called %v, want %v", seen, want)
+	}
+	if !reflect.DeepEqual(out["revealed"], map[string]any{"field": "taxId", "value": "revealed-value"}) {
+		t.Fatalf("revealed %v", out["revealed"])
+	}
+	if printed, _ := json.Marshal(out); strings.Contains(string(printed), "private-value") {
+		t.Fatalf("the answer shows a sealed value it was not asked for: %s", printed)
+	}
+
+	for name, receipt := range map[string]map[string]any{
+		"another field":       {"applicationId": "app-1", "field": "permit", "value": "x"},
+		"another application": {"applicationId": "app-2", "field": "taxId", "value": "x"},
+		"no value":            {"applicationId": "app-1", "field": "taxId"},
+	} {
+		seen = nil
+		call = fakeCall(map[string][]map[string]any{"query applicationById": {application("app-1")},
+			"builtin wholesaleRevealApplicationField": {receipt}}, &seen)
+		if out, err := WholesaleApplication(context.Background(), call, "app-1", "taxId"); err == nil {
+			t.Errorf("%s: answered %v", name, out)
+		}
+	}
+
+	seen = nil
+	call = fakeCall(map[string][]map[string]any{"query applicationById": {application("app-2")}}, &seen)
+	if out, err := WholesaleApplication(context.Background(), call, "app-1", "taxId"); err == nil || len(seen) != 1 {
+		t.Fatalf("another application read back: answered %v, %v after %v, want a refusal and no reveal", out, err, seen)
+	}
+	for _, id := range []string{"", "a/b", "v1:wholesale:application:", " app-1"} {
+		seen = nil
+		if _, err := WholesaleApplication(context.Background(), fakeCall(nil, &seen), id, ""); err == nil || len(seen) != 0 {
+			t.Errorf("id %q: err %v, calls %v", id, err, seen)
+		}
 	}
 }

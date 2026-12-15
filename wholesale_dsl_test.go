@@ -40,7 +40,7 @@ func TestWholesaleContracts(t *testing.T) {
 		t.Errorf("wholesaleSubmitApplication is annotated %v, want %v: no @serverOnly, no capability and no @sdk", annotations, want)
 	}
 	if want := []string{"storeId string!", "siteId string", "submissionId string", "accountId string",
-		"companyName string!", "applicantName string!", "applicantEmail string!"}; !slices.Equal(args, want) {
+		"companyName string!", "applicantName string!", "applicantEmail string!", "details object"}; !slices.Equal(args, want) {
 		t.Errorf("wholesaleSubmitApplication takes %v, want %v", args, want)
 	}
 
@@ -50,8 +50,63 @@ func TestWholesaleContracts(t *testing.T) {
 		`@requiresCapability("execute", "app:wholesale/manage")`}; !slices.Equal(annotations, want) {
 		t.Errorf("wholesaleSetSettings is annotated %v, want %v", annotations, want)
 	}
-	if want := []string{"storeId string!", "siteId string!", "applicationsOpen bool!"}; !slices.Equal(args, want) {
+	if want := []string{"storeId string!", "siteId string!", "applicationsOpen bool!", "fields array"}; !slices.Equal(args, want) {
 		t.Errorf("wholesaleSetSettings takes %v, want %v", args, want)
+	}
+
+	// A sealed field is revealed by the store's owners alone, one field at a
+	// time, and its values are read by the reveal alone.
+	annotations, args = appDecl(t, "wholesale", "builtins", "builtin wholesaleRevealApplicationField")
+	slices.Sort(annotations)
+	if want := []string{`@args(profile="object")`, `@executor("integration.wholesale.revealApplicationField")`,
+		`@requiresCapability("execute", "app:wholesale/reveal")`}; !slices.Equal(annotations, want) {
+		t.Errorf("wholesaleRevealApplicationField is annotated %v, want %v", annotations, want)
+	}
+	if want := []string{"applicationId string!", "field string!"}; !slices.Equal(args, want) {
+		t.Errorf("wholesaleRevealApplicationField takes %v, want %v", args, want)
+	}
+	_, held := appDecl(t, "wholesale", "concepts", "concept application")
+	for _, field := range []string{"details object", "sealedDetails object @secret", "sealedFingerprints object"} {
+		if !slices.Contains(held, field) {
+			t.Errorf("concept application does not hold %q", field)
+		}
+	}
+	if _, held := appDecl(t, "wholesale", "concepts", "concept wholesaleSettings"); !slices.Contains(held, "applicationFields []object") {
+		t.Error("concept wholesaleSettings does not hold applicationFields []object")
+	}
+	for header, want := range map[string]string{"shape application applicationFull": "details", "shape wholesaleSettings wholesaleSettingsFull": "applicationFields"} {
+		if _, projected := appDecl(t, "wholesale", "shapes", header); !slices.Contains(projected, want) {
+			t.Errorf("%s does not project %s", header, want)
+		}
+	}
+	for _, header := range declared(t, "wholesale/shapes.memql", "shape ") {
+		_, projected := appDecl(t, "wholesale", "shapes", header)
+		if slices.Contains(projected, "sealedDetails") != (header == "shape application applicationSealed") {
+			t.Errorf("%s projects %v: sealedDetails is applicationSealed's alone", header, projected)
+		}
+	}
+	for _, header := range declared(t, "wholesale/queries.memql", "query ") {
+		annotations, body := appDecl(t, "wholesale", "queries", header)
+		if slices.Contains(body, "shape applicationSealed") && !slices.Contains(annotations, "@serverOnly") {
+			t.Errorf("%s reads the sealed values without @serverOnly", header)
+		}
+	}
+	if annotations, _ := appDecl(t, "wholesale", "queries", "query application applicationSealedById"); !slices.Contains(annotations, "@serverOnly") {
+		t.Error("applicationSealedById is not @serverOnly")
+	}
+	seeds, err := os.ReadFile("wholesale/seeds.memql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var revealers []string
+	for line := range strings.SplitSeq(string(seeds), "\n") {
+		if strings.Contains(line, `resourceType: "app:wholesale/reveal"`) {
+			role, _, _ := strings.Cut(strings.SplitN(line, `roleSlug: "`, 2)[1], `"`)
+			revealers = append(revealers, role)
+		}
+	}
+	if !slices.Equal(revealers, []string{"owner"}) {
+		t.Errorf("app:wholesale/reveal is held by %v, want the owner alone", revealers)
 	}
 
 	files, err := filepath.Glob("wholesale/*.memql")
@@ -67,4 +122,24 @@ func TestWholesaleContracts(t *testing.T) {
 			t.Errorf("%s carries @version", file)
 		}
 	}
+}
+
+// declared are the headers of the declarations in file that begin with
+// keyword, as appDecl finds them.
+func declared(t *testing.T, file, keyword string) []string {
+	t.Helper()
+	data, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var headers []string
+	for line := range strings.SplitSeq(string(data), "\n") {
+		if header, ok := strings.CutSuffix(line, " {"); ok && strings.HasPrefix(line, keyword) {
+			headers = append(headers, header)
+		}
+	}
+	if len(headers) == 0 {
+		t.Fatalf("%s declares no %s", file, keyword)
+	}
+	return headers
 }

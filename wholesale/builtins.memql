@@ -4,7 +4,7 @@
 
 @executor("integration.wholesale.submitApplication")
 @args(profile="object")
-@description("Take one wholesale application for a store, posted on its site's wholesale form. Refused alike, as applications_closed, when the store's settings are absent or closed, or when the call does not come through a site that serves the store and is of the account the store's settings are tied to, carrying that account, from that site's owner. Nothing is then written. A post from an address that has an application on the store, compared trimmed and lower-cased, writes nothing and is answered as an accepted one. Returns {applicationId, storeId, companyName}; a submission id already written returns {applicationId, storeId, existing}.")
+@description("Take one wholesale application for a store, posted on its site's wholesale form. Refused alike, as applications_closed, when the store's settings are absent or closed, or when the call does not come through a site that serves the store and is of the account the store's settings are tied to, carrying that account, from that site's owner. Nothing is then written. A post from an address that has an application on the store, compared trimmed and lower-cased, writes nothing and is answered as an accepted one. The details are held to the fields the store declares: a key it does not declare, a number that is not whole or is out of its bounds, or a text field's value that is not text is refused, and nothing is written. The fields the store seals are written sealed, with their fingerprints. Returns {applicationId, storeId, companyName}; a submission id already written returns {applicationId, storeId, existing}.")
 builtin wholesaleSubmitApplication {
   storeId         string!  @description("Stamped from the binding the post arrived through.")
   siteId          string   @description("Stamped: the site the post arrived on.")
@@ -13,14 +13,25 @@ builtin wholesaleSubmitApplication {
   companyName     string!  @description("The business that applies.")
   applicantName   string!  @description("The person who applies for it.")
   applicantEmail  string!  @description("The address the store answers at.")
+  details         object   @description("The values of the fields the store declares, by field name, as the shopper surface judged them.")
 }
 
 @executor("integration.wholesale.setWholesaleSettings")
 @args(profile="object")
 @requiresCapability("execute", "app:wholesale/manage")
-@description("Open or close a store's wholesale applications, through the site its program belongs to. The cluster's operators only. The site must serve the store, name an owner and belong to an account. A new settings row takes the site's owner and account; an existing one keeps its owner and its account, and a site of another owner or account is refused. Returns {settingsId, storeId, siteId, accountId, applicationsOpen}.")
+@description("Open or close a store's wholesale applications, through the site its program belongs to, and declare the fields its application takes beyond its own. The cluster's operators only. The site must serve the store, name an owner and belong to an account. A new settings row takes the site's owner and account; an existing one keeps its owner and its account, and a site of another owner or account is refused. Fields named are held to the rules and stored whole, an empty list clearing them; a set-up that names none keeps the ones the row holds. Returns {settingsId, storeId, siteId, accountId, applicationsOpen}.")
 builtin wholesaleSetSettings {
   storeId           string!  @description("The store, bare or canonical.")
   siteId            string!  @description("The site the store's program belongs to. It must serve the store.")
   applicationsOpen  bool!    @description("Whether the store takes applications.")
+  fields            array    @description("The fields the store's application declares beyond its own: at most 32 objects of name, required, maxLength, enum, numeric, minimum, maximum, format and sealed. Absent keeps the declared ones.")
+}
+
+@executor("integration.wholesale.revealApplicationField")
+@args(profile="object")
+@requiresCapability("execute", "app:wholesale/reveal")
+@description("Reveal one sealed field of one application: the store's owners only, for an application the caller can read. The reveal is logged with the application, the field and who asked, never the value. Returns {applicationId, field, value}.")
+builtin wholesaleRevealApplicationField {
+  applicationId  string!  @description("The application, bare or canonical.")
+  field          string!  @description("The sealed field to reveal.")
 }

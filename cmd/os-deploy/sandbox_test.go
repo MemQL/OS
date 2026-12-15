@@ -15,6 +15,8 @@ func TestOperatorPrivateOperations(t *testing.T) {
 		{"track --package p --auto off", "builtin packageSetAutoDeploy"},
 		{"sandbox-store --site s --domain demo.myshopify.com", "query siteById"},
 		{"email-connection --endpoint https://x.communication.azure.com", "builtin emailSetConnection"},
+		{"wholesale-applications --site s --store st", "query siteById"},
+		{"wholesale-application --id a", "query applicationById"},
 	} {
 		t.Run(tc.line, func(t *testing.T) {
 			c, err := parseCommand(strings.Fields(tc.line))
@@ -39,6 +41,14 @@ func TestOperatorPrivateOperations(t *testing.T) {
 					return []map[string]any{a}, nil
 				case "query packageById":
 					return []map[string]any{{"id": "p", "autoDeploy": strings.HasSuffix(tc.line, "on")}}, nil
+				case "query siteById":
+					if c.name == "wholesale-applications" {
+						return []map[string]any{{"id": "v1:deployables:site:s", "binding": map[string]any{"storeId": "st"}}}, nil
+					}
+				case "query applicationsForStore", "query applicationById":
+					return []map[string]any{{"id": "v1:wholesale:application:a", "storeId": "st", "companyName": "Example Co",
+						"details": map[string]any{"segment": "A"}, "sealedDetails": map[string]any{"taxId": "private-value"},
+						"sealedFingerprints": map[string]any{"taxId": "...alue"}}}, nil
 				case "builtin emailSetConnection":
 					if a["endpoint"] != "https://x.communication.azure.com" || a["accessKey"] != "private-value" {
 						t.Fatal("wrong connection")

@@ -849,7 +849,8 @@ func TestTheChecksRunAsTheSystemAndTheWriteAsTheCaller(t *testing.T) {
 }
 
 // The form a visitor posts is declared with the three fields, their bounds,
-// its two pages and its one refusal, and hands the builtin the site's account.
+// its two pages and its one refusal, hands the builtin the site's account,
+// and takes the fields its store declares from the store's resolver.
 func TestTheApplicationFormIsDeclared(t *testing.T) {
 	form, ok := shopper.FormFor("wholesale", "application")
 	if !ok {
@@ -861,6 +862,12 @@ func TestTheApplicationFormIsDeclared(t *testing.T) {
 	for i := range form.Fields {
 		form.Fields[i].Description = ""
 	}
+	// The resolver is a func, which DeepEqual equals only when both are nil;
+	// the store's fields it answers are TestTheResolverAnswersTheStoresDeclaration's.
+	if form.ExtraFields == nil {
+		t.Fatal("the form takes no fields its store declares")
+	}
+	form.ExtraFields = nil
 	want := shopper.Form{
 		App: "wholesale", Name: "application", Construct: "wholesaleSubmitApplication", Kind: shopper.KindBuiltin,
 		Fields: []shopper.Field{

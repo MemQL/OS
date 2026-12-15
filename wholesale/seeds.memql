@@ -11,3 +11,7 @@ seed capability cap-developer-read-app-wholesale { roleSlug: "developer" verb: "
 seed capability cap-owner-execute-app-wholesale-manage { roleSlug: "owner" verb: "execute" resourceType: "app:wholesale/manage" predefined: true }
 @description("developer: open or close a store's wholesale applications.")
 seed capability cap-developer-execute-app-wholesale-manage { roleSlug: "developer" verb: "execute" resourceType: "app:wholesale/manage" predefined: true }
+
+// ---- app:wholesale/reveal -- reveal a sealed field of an application ----
+@description("owner: reveal one sealed field of a wholesale application.")
+seed capability cap-owner-execute-app-wholesale-reveal { roleSlug: "owner" verb: "execute" resourceType: "app:wholesale/reveal" predefined: true }

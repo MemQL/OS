@@ -16,16 +16,19 @@ mutation application createApplicationRow {
     accountId       string
     source          string   @enum("storefront", "staff")
     submittedAt     datetime!
+    details             object
+    sealedDetails       object
+    sealedFingerprints  object
   }
   insert {
-    accept { ownerUserId, storeId, siteId, companyName, applicantName, applicantEmail, accountId, source, submittedAt }
+    accept { ownerUserId, storeId, siteId, companyName, applicantName, applicantEmail, accountId, source, submittedAt, details, sealedDetails, sealedFingerprints }
     stamp {
       id: args.applicationId
     }
   }
 }
 
-@description("Write a store's one settings row, at the store's bare id. Run by wholesaleSetSettings alone; an existing row keeps its owner and its account.")
+@description("Write a store's one settings row, at the store's bare id. Run by wholesaleSetSettings alone; an existing row keeps its owner, its account and, unless the set-up names them, its declared fields.")
 @serverOnly
 @actor
 mutation wholesaleSettings setWholesaleSettingsRow {
@@ -36,9 +39,10 @@ mutation wholesaleSettings setWholesaleSettingsRow {
     siteId            string
     accountId         string
     applicationsOpen  bool!
+    applicationFields  array
   }
   insert {
-    accept { ownerUserId, storeId, siteId, accountId, applicationsOpen }
+    accept { ownerUserId, storeId, siteId, accountId, applicationsOpen, applicationFields }
     stamp {
       id: args.settingsId
     }
