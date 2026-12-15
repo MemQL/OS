@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"slices"
 	"sync"
+	"sync/atomic"
 
 	"github.com/MemQL/OS/interface/examples"
 	"github.com/MemQL/OS/interface/look"
@@ -26,45 +27,81 @@ var welcomeParts = sync.OnceValue(func() view.WelcomeBase {
 	return view.WelcomeParts(look.Looks(), examples.Kinds())
 })
 
-// document is a JSON document as it is answered: its bytes, and gzipped
-// when made ahead (nil otherwise).
-type document struct{ json, gz []byte }
+// document is a JSON document as it is answered: its bytes, and, when it
+// is the welcome kept with its kits, where its gzipped form is kept.
+type document struct {
+	json []byte
+	kept *keptWelcome
+}
+
+// zipped is the document gzipped: made once and kept when the document is
+// kept, made for this answer otherwise.
+func (d document) zipped() []byte {
+	if d.kept == nil {
+		return compress(d.json)
+	}
+	d.kept.gzOnce.Do(func() {
+		gz := compress(d.kept.json)
+		d.kept.gz.Store(&gz)
+	})
+	return *d.kept.gz.Load()
+}
+
+// zippedLength is the length of the gzipped form, when it was made already.
+func (d document) zippedLength() (int, bool) {
+	if d.kept == nil {
+		return 0, false
+	}
+	gz := d.kept.gz.Load()
+	if gz == nil {
+		return 0, false
+	}
+	return len(*gz), true
+}
+
+// keptWelcome is the welcome's document kept beside the list of kits it is
+// made from: made once, by the first ask, while the others wait; gzipped
+// once, by the first answer that sends it gzipped.
+type keptWelcome struct {
+	once   sync.Once
+	json   []byte
+	err    error
+	gzOnce sync.Once
+	gz     atomic.Pointer[[]byte]
+}
+
+// welcomeBuilds counts the welcome's documents made, for the tests.
+var welcomeBuilds atomic.Int64
 
 // PublicWelcome is the welcome's document for the primary account: the kits
-// it offers, every look and the examples, as JSON and gzipped. It needs no
-// session. It is kept beside the list of kits it was made from, for as long
-// as that list is kept and no longer: a list from a failed read is never
-// kept, nor is a document made from it.
+// it offers, every look and the examples. It needs no session. It is kept
+// beside the list of kits it was made from, for as long as that list is kept
+// and no longer: the answer of a failed read is never kept with a document.
 func (s *service) PublicWelcome(ctx context.Context) (document, error) {
 	kits := s.kitsOf(ctx, primaryAccount)
 	s.kits.mu.Lock()
-	kept, ok := s.kits.byID[primaryAccount]
+	entry, ok := s.kits.byID[primaryAccount]
 	s.kits.mu.Unlock()
-	keeping := ok && sameList(kept.list, kits)
-	if keeping && kept.welcome != nil {
-		return *kept.welcome, nil
+	if !ok || entry.welcome == nil || !sameList(entry.list, kits) {
+		body, err := welcomeOf(kits)
+		return document{json: body}, err
 	}
+	k := entry.welcome
+	k.once.Do(func() { k.json, k.err = welcomeOf(kits) })
+	if k.err != nil {
+		return document{}, k.err
+	}
+	return document{json: k.json, kept: k}, nil
+}
+
+// welcomeOf is the welcome's document for the kits, as JSON.
+func welcomeOf(kits []wornKit) ([]byte, error) {
+	welcomeBuilds.Add(1)
 	offered := make([]view.OfferedKit, len(kits))
 	for i, k := range kits {
 		offered[i] = view.OfferedKit{ID: k.id, Brand: k.brand, Kit: k.kit}
 	}
-	body, err := json.Marshal(welcomeParts().With(offered))
-	if err != nil {
-		return document{}, err
-	}
-	d := document{json: body}
-	if len(body) >= smallest {
-		d.gz = compress(body)
-	}
-	if keeping {
-		s.kits.mu.Lock()
-		if k, ok := s.kits.byID[primaryAccount]; ok && sameList(k.list, kits) {
-			k.welcome = &d
-			s.kits.byID[primaryAccount] = k
-		}
-		s.kits.mu.Unlock()
-	}
-	return d, nil
+	return json.Marshal(welcomeParts().With(offered))
 }
 
 // sameList says whether two lists are one answer of kitsOf: the same kept

@@ -83,6 +83,7 @@ func TestALookOfNothingSaved(t *testing.T) {
 	// The account's look and room, and its first offered kit.
 	f.mustAppearance(owner, opAppearanceSet, self(map[string]any{"look": "paper", "draw": "plain", "density": "compact"}))
 	f.brands.docs[primaryAccount] = builtinDoc(t)
+	f.clock = f.clock.Add(failedKept) // the answer with no kit above is held for two seconds
 	if e := f.mustLook(viewer, opLookRead, self(nil)).Effective; e != (lookEffective{Look: "paper", Kit: "evergreen", Density: "compact", Mode: "auto", SignInWay: "panel"}) {
 		t.Errorf("effective %+v, want the account's", e)
 	}

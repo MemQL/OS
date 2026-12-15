@@ -382,7 +382,9 @@ func TestTheListIsKeptTenSeconds(t *testing.T) {
 	}
 }
 
-func TestAFailedReadIsNotKept(t *testing.T) {
+// A failed read is held for two seconds, not ten: a failing Branding is
+// asked at most once in two seconds, and its recovery shows within two.
+func TestAFailedReadIsHeldTwoSeconds(t *testing.T) {
 	ctx := context.Background()
 	for name, fail := range map[string]func(f *fixture){
 		"an error":             func(f *fixture) { f.brands.err = errors.New("storage unavailable") },
@@ -395,6 +397,12 @@ func TestAFailedReadIsNotKept(t *testing.T) {
 			neutralList(t, f.s.kitsOf(ctx, primaryAccount))
 			f.brands.err = nil
 			f.brands.docs[primaryAccount] = brandDoc("Harbor", "", nil)
+			f.clock = f.clock.Add(failedKept - time.Millisecond)
+			neutralList(t, f.s.kitsOf(ctx, primaryAccount))
+			if len(f.brands.asked) != 1 {
+				t.Errorf("within two seconds Branding was asked %d times", len(f.brands.asked))
+			}
+			f.clock = f.clock.Add(time.Millisecond)
 			if b, _ := f.s.brandOf(ctx, primaryAccount, ""); b.Name != "Harbor" || len(f.brands.asked) != 2 {
 				t.Errorf("after the failure: %s, asked %d times", b.Name, len(f.brands.asked))
 			}

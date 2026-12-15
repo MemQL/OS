@@ -8,9 +8,11 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"testing/fstest"
 
@@ -447,8 +449,137 @@ func TestTheWelcomeIsKeptWithItsKits(t *testing.T) {
 		t.Errorf("with Branding failing: %q", got)
 	}
 	f.brands.err = nil
+	f.clock = f.clock.Add(failedKept)
 	if got := kitsIn(); !slices.Equal(got, []string{"harbor"}) {
-		t.Errorf("once Branding answers again, at once: %q", got)
+		t.Errorf("once Branding answers again, within two seconds: %q", got)
+	}
+}
+
+// A kept welcome whose list lapsed and was replaced by a failed read is
+// dropped: what follows the failure is made from the next read.
+func TestAFailureDropsTheKeptWelcome(t *testing.T) {
+	f, h := shellOf(t, webapp.Source())
+	f.brands.docs[primaryAccount] = builtinDoc(t)
+	ask(t, h, http.MethodGet, "/_interface/welcome", asksGzip)
+	f.clock = f.clock.Add(kitsKept)
+	f.brands.err = errors.New("branding is down")
+	ask(t, h, http.MethodGet, "/_interface/welcome", nil)
+	f.s.kits.mu.Lock()
+	held := f.s.kits.byID[primaryAccount]
+	f.s.kits.mu.Unlock()
+	if held.welcome != nil || held.list[0].id != "neutral" {
+		t.Errorf("after the failure the entry is %+v", held)
+	}
+	f.brands.err = nil
+	f.brands.docs[primaryAccount] = brandDoc("Harbor", "", nil)
+	f.clock = f.clock.Add(failedKept)
+	var w view.Welcome
+	if err := json.Unmarshal(ask(t, h, http.MethodGet, "/_interface/welcome", nil).body, &w); err != nil || len(w.Kits) != 1 || w.Kits[0].ID != "harbor" {
+		t.Errorf("after recovery: %+v", w.Kits)
+	}
+}
+
+// While Branding fails nothing is kept, and a welcome is compressed only for
+// a GET that accepts gzip: never for a HEAD or a plain GET.
+func TestAnUnkeptWelcomeIsCompressedOnlyWhenAsked(t *testing.T) {
+	f, h := shellOf(t, webapp.Source())
+	f.brands.err = errors.New("branding is down")
+	before := compressions.Load()
+	for range 5 {
+		ask(t, h, http.MethodGet, "/_interface/welcome", nil)
+		ask(t, h, http.MethodHead, "/_interface/welcome", nil)
+		ask(t, h, http.MethodHead, "/_interface/welcome", asksGzip)
+	}
+	if n := compressions.Load() - before; n != 0 {
+		t.Errorf("%d compressions for HEADs and plain GETs", n)
+	}
+	plain := ask(t, h, http.MethodGet, "/_interface/welcome", nil)
+	zipped := ask(t, h, http.MethodGet, "/_interface/welcome", asksGzip)
+	if zipped.header.Get("Content-Encoding") != "gzip" || !bytes.Equal(gunzip(t, zipped.body), plain.body) {
+		t.Errorf("GET with gzip: Content-Encoding %q", zipped.header.Get("Content-Encoding"))
+	}
+	if n := compressions.Load() - before; n != 1 {
+		t.Errorf("%d compressions for one GET with gzip", n)
+	}
+}
+
+// A kept welcome is compressed once, on the first GET that accepts gzip,
+// never for a HEAD.
+func TestAKeptWelcomeIsCompressedOnce(t *testing.T) {
+	f, h := shellOf(t, webapp.Source())
+	f.brands.docs[primaryAccount] = builtinDoc(t)
+	before := compressions.Load()
+	ask(t, h, http.MethodGet, "/_interface/welcome", nil)
+	ask(t, h, http.MethodHead, "/_interface/welcome", asksGzip)
+	if n := compressions.Load() - before; n != 0 {
+		t.Errorf("%d compressions before a GET with gzip", n)
+	}
+	first := ask(t, h, http.MethodGet, "/_interface/welcome", asksGzip)
+	second := ask(t, h, http.MethodGet, "/_interface/welcome", asksGzip)
+	if n := compressions.Load() - before; n != 1 || !bytes.Equal(first.body, second.body) {
+		t.Errorf("%d compressions for two GETs with gzip", n)
+	}
+	if head := ask(t, h, http.MethodHead, "/_interface/welcome", asksGzip); head.header.Get("Content-Length") != strconv.Itoa(len(first.body)) {
+		t.Errorf("HEAD once compressed: Content-Length %q, want %d", head.header.Get("Content-Length"), len(first.body))
+	}
+}
+
+// At a refill, concurrent asks of the welcome build it once.
+func TestConcurrentAsksBuildTheWelcomeOnce(t *testing.T) {
+	f, _ := shellOf(t, webapp.Source())
+	f.brands.docs[primaryAccount] = builtinDoc(t)
+	f.s.kitsOf(t.Context(), primaryAccount)
+	before := welcomeBuilds.Load()
+	var wg sync.WaitGroup
+	bodies := make([][]byte, 16)
+	for i := range bodies {
+		wg.Go(func() {
+			d, err := f.s.PublicWelcome(t.Context())
+			if err != nil {
+				t.Error(err)
+			}
+			bodies[i] = d.json
+		})
+	}
+	wg.Wait()
+	if n := welcomeBuilds.Load() - before; n != 1 {
+		t.Errorf("built %d times", n)
+	}
+	for _, b := range bodies[1:] {
+		if !bytes.Equal(b, bodies[0]) {
+			t.Error("the bodies differ")
+		}
+	}
+}
+
+// The boundary: a body of 1023 bytes is sent plain, one of 1024 gzipped,
+// for a built file and for a document.
+func TestGzipFromTheBoundary(t *testing.T) {
+	for size, want := range map[int]bool{1023: false, 1024: true} {
+		body := bytes.Repeat([]byte("a"), size)
+		if a := assetOf(body); (a.gz != nil) != want || (a.gzTag != "" && a.gzTag == a.tag) {
+			t.Errorf("a file of %d bytes: gzipped %v", size, a.gz != nil)
+		}
+		s := &shell{}
+		for _, method := range []string{http.MethodGet} {
+			req := httptest.NewRequest(method, "/_interface/view", nil)
+			req.Header.Set("Accept-Encoding", "gzip")
+			w := httptest.NewRecorder()
+			s.serveDocument(w, req, document{json: body})
+			if got := w.Header().Get("Content-Encoding") == "gzip"; got != want {
+				t.Errorf("a document of %d bytes: gzipped %v", size, got)
+			}
+		}
+	}
+}
+
+// A pooled writer goes back to the pool holding no answer's buffer.
+func TestAPooledWriterHoldsNoBuffer(t *testing.T) {
+	compress(bytes.Repeat([]byte("ab"), 4096))
+	w := compressors.Get().(*gzip.Writer)
+	defer compressors.Put(w)
+	if held := reflect.ValueOf(w).Elem().FieldByName("w").Elem().Type(); held != reflect.TypeOf(io.Discard) {
+		t.Errorf("the pooled writer writes to a %s", held)
 	}
 }
 

@@ -235,8 +235,9 @@ func (s *shell) serveAsset(w http.ResponseWriter, r *http.Request, a asset, cont
 
 // serveDocument answers a JSON document, never to be kept by the browser:
 // gzipped when the request accepts gzip and it has smallest bytes or more,
-// by its gzipped form when made ahead, else compressed for this answer. A
-// HEAD is not compressed for: it is answered with no length.
+// compressed only for a GET (kept with the document when the document is
+// kept). A HEAD is never compressed for: it carries the gzipped length only
+// when the gzipped form was made already.
 func (s *shell) serveDocument(w http.ResponseWriter, r *http.Request, d document) {
 	h := w.Header()
 	h.Set("Content-Type", "application/json")
@@ -244,15 +245,14 @@ func (s *shell) serveDocument(w http.ResponseWriter, r *http.Request, d document
 	body := d.json
 	if len(body) >= smallest && acceptsGzip(r.Header.Values("Accept-Encoding")) {
 		h.Set("Content-Encoding", "gzip")
-		switch {
-		case d.gz != nil:
-			body = d.gz
-		case r.Method == http.MethodHead:
+		if r.Method == http.MethodHead {
+			if n, ok := d.zippedLength(); ok {
+				h.Set("Content-Length", strconv.Itoa(n))
+			}
 			w.WriteHeader(http.StatusOK)
 			return
-		default:
-			body = compress(body)
 		}
+		body = d.zipped()
 	}
 	s.write(w, r, http.StatusOK, body)
 }

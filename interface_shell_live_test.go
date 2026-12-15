@@ -232,12 +232,18 @@ func TestInterfaceShellLive(t *testing.T) {
 	}
 
 	// The page's code and documents come gzipped when asked, from 1024
-	// bytes; a smaller file, such as the welcome's script today, comes as it is.
-	for path, encoding := range map[string]string{"/app.js": "gzip", "/_interface/welcome": "gzip", "/welcome.js": ""} {
+	// bytes; a smaller one comes as it is. The expected encoding follows the
+	// plain body's length, so a file that grows past 1024 bytes stays right.
+	for _, path := range []string{"/app.js", "/app.css", "/welcome.js", "/welcome.css", "/_interface/welcome"} {
+		plain := askNode(t, ctx, sites, http.MethodGet, path, map[string]string{"Accept-Encoding": "identity"})
+		encoding := ""
+		if len(plain.body) >= 1024 {
+			encoding = "gzip"
+		}
 		zipped := askNode(t, ctx, sites, http.MethodGet, path, map[string]string{"Accept-Encoding": "gzip"})
 		if zipped.status != http.StatusOK || zipped.header.Get("Content-Encoding") != encoding || zipped.header.Get("Vary") != "Accept-Encoding" ||
 			zipped.header.Get("Content-Length") != strconv.Itoa(len(zipped.body)) {
-			t.Errorf("GET %s with gzip: status %d, Content-Encoding %q (want %q), Vary %q, Content-Length %q for %d bytes", path, zipped.status,
+			t.Errorf("GET %s (%d bytes) with gzip: status %d, Content-Encoding %q (want %q), Vary %q, Content-Length %q for %d bytes", path, len(plain.body), zipped.status,
 				zipped.header.Get("Content-Encoding"), encoding, zipped.header.Get("Vary"), zipped.header.Get("Content-Length"), len(zipped.body))
 		}
 	}

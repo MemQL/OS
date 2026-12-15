@@ -30,6 +30,7 @@ const (
 	defaultName  = "MemQL OS" // the name when the node's setting gives none
 	neutralKit   = "neutral"  // the id of the kit worn when Branding cannot be read
 	kitsKept     = 10 * time.Second
+	failedKept   = 2 * time.Second // how long the neutral answer of a failed read is held
 )
 
 // markTypes are the media types a mark may have in a view.
@@ -77,7 +78,7 @@ type publicKit struct {
 type keptKits struct {
 	list    []wornKit
 	until   time.Time
-	welcome *document // the welcome's document made from list, once asked for; kept no longer than list
+	welcome *keptWelcome // the welcome's document made from list; nil for a failed read, whose document is never kept
 }
 
 // kitCache keeps each account's list for a while, so a burst of reads costs
@@ -108,7 +109,8 @@ func pick(list []wornKit, kitID string) (view.Brand, look.Kit) {
 // first. It is never empty: with no Branding, an error, a document that
 // cannot be read or no kit that can be worn, it is the neutral kit with the
 // node's name. A list read from Branding is kept for ten seconds by the
-// service's clock; a failed read is not kept.
+// service's clock; the neutral answer of a failed read is held for two, so
+// a failing Branding is asked at most once in two seconds.
 func (s *service) kitsOf(ctx context.Context, account string) []wornKit {
 	if s.brands == nil {
 		return s.neutral()
@@ -120,13 +122,9 @@ func (s *service) kitsOf(ctx context.Context, account string) []wornKit {
 	if ok && now.Before(kept.until) {
 		return kept.list
 	}
-	doc, err := s.brands.PublicBrand(ctx, account)
-	if err != nil {
-		return s.neutral()
-	}
-	list := s.wearable(doc)
-	if len(list) == 0 {
-		return s.neutral()
+	entry := keptKits{list: s.read(ctx, account), until: now.Add(kitsKept), welcome: &keptWelcome{}}
+	if entry.list == nil {
+		entry = keptKits{list: s.neutral(), until: now.Add(failedKept)}
 	}
 	s.kits.mu.Lock()
 	defer s.kits.mu.Unlock()
@@ -138,7 +136,21 @@ func (s *service) kitsOf(ctx context.Context, account string) []wornKit {
 			delete(s.kits.byID, id)
 		}
 	}
-	s.kits.byID[account] = keptKits{list: list, until: now.Add(kitsKept)}
+	s.kits.byID[account] = entry
+	return entry.list
+}
+
+// read asks Branding for the account's kits; nil when it fails, its
+// document cannot be read or it has no kit that can be worn.
+func (s *service) read(ctx context.Context, account string) []wornKit {
+	doc, err := s.brands.PublicBrand(ctx, account)
+	if err != nil {
+		return nil
+	}
+	list := s.wearable(doc)
+	if len(list) == 0 {
+		return nil
+	}
 	return list
 }
 

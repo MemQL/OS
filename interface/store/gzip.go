@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 )
 
 // smallest is the size from which a body is gzipped: a smaller one is sent
@@ -57,10 +58,18 @@ func gzipped(body []byte, level int) []byte {
 // answer: a new writer costs about 800 KB.
 var compressors = sync.Pool{New: func() any { return gzip.NewWriter(io.Discard) }}
 
-// compress is the body gzipped at the default level, by a reused writer.
+// compressions counts the bodies compress has compressed, for the tests.
+var compressions atomic.Int64
+
+// compress is the body gzipped at the default level, by a reused writer,
+// which goes back to the pool holding no answer's buffer.
 func compress(body []byte) []byte {
+	compressions.Add(1)
 	w := compressors.Get().(*gzip.Writer)
-	defer compressors.Put(w)
+	defer func() {
+		w.Reset(io.Discard)
+		compressors.Put(w)
+	}()
 	var out bytes.Buffer
 	out.Grow(len(body)/4 + 64)
 	w.Reset(&out)
