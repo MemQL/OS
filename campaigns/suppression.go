@@ -27,8 +27,11 @@ func organizationSuppressionID(accountID, digest string) string {
 // whose every reason stops it, then the organization's opt-outs. A lifted
 // opt-out stops nothing.
 func (s *Store) SuppressionForSend(ctx context.Context, accountID, digest string) (Suppression, bool, error) {
+	if accountID == "" || digest == "" {
+		return Suppression{}, false, errors.New("campaigns: a suppression read needs the organization and the address digest")
+	}
 	shared, found, err := s.SuppressionByDigest(ctx, digest)
-	if found || err != nil || accountID == "" || digest == "" {
+	if found || err != nil {
 		return shared, found, err
 	}
 	r, err := s.organizationSuppression(ctx, accountID, digest)
@@ -104,7 +107,7 @@ func (s *Store) RecordOrganizationSuppression(ctx context.Context, accountID, di
 // lifted or not, or nil when there is none.
 func (s *Store) organizationSuppression(ctx context.Context, accountID, digest string) (map[string]any, error) {
 	if accountID == "" || digest == "" {
-		return nil, nil
+		return nil, errors.New("campaigns: an organization suppression read needs the organization and the address digest")
 	}
 	instance, err := asInstance(ctx, "suppression")
 	if err != nil {

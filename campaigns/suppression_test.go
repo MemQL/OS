@@ -227,3 +227,35 @@ func TestAnUnsubscribeNeverWeakensAStoredBounce(t *testing.T) {
 		t.Errorf("a first unsubscribe sent %v, want %s", writes, want)
 	}
 }
+
+// TestAnEmptyAccountOrDigestIsAnErrorNotAnOpenList: a send read that is given
+// no organization or no address answers an error and sends no statement; it
+// never answers "not suppressed" for a list it did not read. The same holds for
+// the blocking read's organization read.
+func TestAnEmptyAccountOrDigestIsAnErrorNotAnOpenList(t *testing.T) {
+	digest := EmailDigest("reader@example.test")
+	for name, args := range map[string][2]string{
+		"no account": {"", digest},
+		"no digest":  {"self", ""},
+		"neither":    {"", ""},
+	} {
+		engine := &fakeEngine{}
+		store := NewStore(engine)
+		if sup, found, err := store.SuppressionForSend(context.Background(), args[0], args[1]); err == nil || found {
+			t.Errorf("%s: the send read answered %+v %v %v", name, sup, found, err)
+		}
+		if calls := callsWithPrefix(engine, ""); len(calls) != 0 {
+			t.Errorf("%s: the send read sent %d statements", name, len(calls))
+		}
+		if row, err := store.organizationSuppression(context.Background(), args[0], args[1]); err == nil || row != nil {
+			t.Errorf("%s: the organization read answered %v %v", name, row, err)
+		}
+		if calls := callsWithPrefix(engine, "query suppressionForOrganization("); len(calls) != 0 {
+			t.Errorf("%s: the organization read sent %d statements", name, len(calls))
+		}
+	}
+	engine := &fakeEngine{}
+	if sup, blocked, err := NewStore(engine).BlockingSuppression(context.Background(), "", digest); err == nil || blocked {
+		t.Errorf("a blocking read with no organization answered %+v %v %v", sup, blocked, err)
+	}
+}

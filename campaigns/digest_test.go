@@ -28,7 +28,7 @@ func TestNormalizeDoesNotFoldSubaddressingOrDots(t *testing.T) {
 	base := EmailDigest("person@example.test")
 	for _, other := range []string{
 		"person+news@example.test", // sub-addressing is the recipient's own separation
-		"per.son@example.test",     // dot-equivalence is Gmail-specific
+		"per.son@example.test",     // dot-equivalence is provider-specific
 	} {
 		if EmailDigest(other) == base {
 			t.Errorf("%q folded onto person@example.test; that suppresses an address the person did not opt out", other)

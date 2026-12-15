@@ -22,6 +22,11 @@ import (
 // spelled out here so that a change of wording is a change of a test.
 const connectSentence = "Connect this instance to ACS with os-deploy email-connection."
 
+// ambiguousSentence is the reason of an instance that holds more than one
+// secret under one of the connection's names: reconnecting cannot help, so it
+// is not the sentence that says to connect.
+const ambiguousSentence = "The instance holds more than one secret under one of the connection's names, so it cannot tell which one sends."
+
 // secretRead is the statement that reads the instance's secret rows of one
 // name.
 func secretRead(name string) string {
@@ -194,19 +199,27 @@ func TestSendingReadinessNeedsTheConnection(t *testing.T) {
 		rows        map[string][]map[string]any
 		connected   bool
 		fingerprint string
+		reason      string // the reason when not connected; connectSentence by default
 	}{
-		{"nothing stored", nil, false, ""},
-		{"no key row", map[string][]map[string]any{email.EndpointSecret: {endpoint}}, false, ""},
-		{"no endpoint row", map[string][]map[string]any{email.AccessKeySecret: {key}}, false, ""},
-		{"both rows", connectedRows(), true, "...k3y9"},
+		{"nothing stored", nil, false, "", ""},
+		{"no key row", map[string][]map[string]any{email.EndpointSecret: {endpoint}}, false, "", ""},
+		{"no endpoint row", map[string][]map[string]any{email.AccessKeySecret: {key}}, false, "", ""},
+		{"both rows", connectedRows(), true, "...k3y9", ""},
 		{"both rows, among what is not a row of the key", map[string][]map[string]any{
 			email.EndpointSecret:  {endpoint, other},
 			email.AccessKeySecret: {deleted, key, flat, removed, related, other},
-		}, true, "...k3y9"},
+		}, true, "...k3y9", ""},
 		{"two key rows", map[string][]map[string]any{
 			email.EndpointSecret:  {endpoint},
 			email.AccessKeySecret: {key, secretRowOf("key-2", email.AccessKeySecret, "...k3y2")},
-		}, false, ""},
+		}, false, "", ambiguousSentence},
+		{"two endpoint rows", map[string][]map[string]any{
+			email.EndpointSecret:  {endpoint, secretRowOf("endpoint-2", email.EndpointSecret, "...two")},
+			email.AccessKeySecret: {key},
+		}, false, "", ambiguousSentence},
+		{"two key rows and no endpoint row", map[string][]map[string]any{
+			email.AccessKeySecret: {key, secretRowOf("key-2", email.AccessKeySecret, "...k3y2")},
+		}, false, "", connectSentence},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w, engine := readinessWorker(t, tc.rows)
@@ -215,7 +228,13 @@ func TestSendingReadinessNeedsTheConnection(t *testing.T) {
 			if connection["connected"] != tc.connected || connection["fingerprint"] != tc.fingerprint || len(connection) != 2 {
 				t.Errorf("connection = %v, want connected %v with the fingerprint %q", answer["connection"], tc.connected, tc.fingerprint)
 			}
-			if want := map[bool]string{true: "", false: connectSentence}[tc.connected]; answer["ready"] != tc.connected || answer["reason"] != want {
+			want := ""
+			if !tc.connected {
+				if want = tc.reason; want == "" {
+					want = connectSentence
+				}
+			}
+			if answer["ready"] != tc.connected || answer["reason"] != want {
 				t.Errorf("answered %v, want ready %v with the reason %q", answer, tc.connected, want)
 			}
 			if strings.Contains(sent, "sealed-") {
@@ -232,5 +251,25 @@ func TestSendingReadinessNeedsTheConnection(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestSendingReadinessAnswersAFailedSenderReadAsAnError: a sender read that
+// fails is the node's failure, not a reason for the page. The caller is told a
+// code and a reference, and the engine's words are never in an answer.
+func TestSendingReadinessAnswersAFailedSenderReadAsAnError(t *testing.T) {
+	w, engine := readinessWorker(t, connectedRows())
+	engine.answers[rendered(t, "query senderIdentityById", map[string]any{"senderIdentityId": "news"})] = fakeAnswer{err: errors.New("storage unavailable at db-7")}
+	nodes, err := w.handleSendingReadiness(ownerCall(), map[string]any{"accountId": "self", "senderIdentityId": "news"}, 0)
+	if err == nil {
+		t.Fatalf("a failed sender read was answered: %+v", nodes)
+	}
+	if errors.Is(err, memql.ErrInvalidArgument) || errors.Is(err, memql.ErrCapabilityNotHeld) {
+		t.Errorf("a failed read is a refusal or a permission: %v", err)
+	}
+	for _, node := range nodes {
+		if strings.Contains(string(node.Payload), "storage unavailable") {
+			t.Errorf("the answer carries the engine's words: %s", node.Payload)
+		}
 	}
 }

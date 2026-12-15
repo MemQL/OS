@@ -190,7 +190,7 @@ func callerUserID(ctx context.Context) string {
 
 // plainJSON is v written as JSON with nothing escaped that JSON does not need
 // escaped. encoding/json by default writes each "<", ">" and "&" of a string as
-// six bytes (<), a safeguard for JSON that is placed inside HTML; the
+// six bytes (\u003c), a safeguard for JSON that is placed inside HTML; the
 // answer of a builtin is not, and an answer that carries an email would be
 // several times its size.
 func plainJSON(v any) ([]byte, error) {

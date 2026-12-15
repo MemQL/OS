@@ -184,8 +184,10 @@ func checkReferences(ctx context.Context, g guarded, account string) error {
 
 // holdsFor answers whether the writer holds a part in an account. Only the
 // instance acting with no person behind it, a synthetic access context such as
-// a seed's, holds every part. A copy of deployables' (guard_site.go), which is
-// not exported.
+// a seed's, holds every part. A writer the engine marks as system is not enough:
+// an automation run for a person is one too and keeps that person's parts, and
+// a write with no access context is asked like any other. A copy of deployables'
+// (guard_site.go), which is not exported.
 func holdsFor(ctx context.Context, w *memql.GuardedWrite) func(account, resource string) bool {
 	if ac, ok := auth.AccessFromContext(ctx); ok && ac.Synthetic {
 		return func(string, string) bool { return true }

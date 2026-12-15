@@ -375,7 +375,9 @@ func (s *Store) AddRecipient(ctx context.Context, recipientID, audienceID, email
 // permitted in the account the call states, and the guard refuses it on a
 // recipient of any other: a caller stating one organization never changes
 // another's recipient. A call that states none is refused before anything is
-// read or written.
+// read or written. The call's account is not an authorization input, and nothing
+// here treats it as one: it only narrows. A call stating another account is
+// refused by the guard, and nothing is admitted because of what it states.
 func statedAccount(ctx context.Context) (string, error) {
 	account, ok := auth.CallAccountFromContext(ctx)
 	if !ok {

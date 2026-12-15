@@ -631,7 +631,7 @@ func TestSaveTemplateKeepsCustomTemplatesWorking(t *testing.T) {
 	sw := newSaveWorld(t)
 	// What an owner's files hold: a subject and the two bodies, with markup and
 	// merge tags in them.
-	const html = `<p>Tom & <b>Jerry</b>, here is your {{fields.plan}} plan.</p>`
+	const html = `<p>Salt & <b>Pepper</b>, here is your {{fields.plan}} plan.</p>`
 	content := map[string]any{"subject": "Hello {{displayName}}", "textBody": "Plain & simple.", "htmlBody": html}
 
 	receipt := sw.saved(saveTemplateArgs(content))
@@ -1239,17 +1239,17 @@ func TestSaveTemplateRefusalsInsideTheGate(t *testing.T) {
 	// save needs is asked under the lock, on organization data.
 	t.Run("creating asks for create, editing asks for update, both on organization data", func(t *testing.T) {
 		sw := newSaveWorld(t)
-		// Somebody who may update but not create.
-		sw.capable = func(_, verb, _ string) bool { return verb == auth.VerbUpdate }
+		// Somebody who manages the campaigns and may update but not create.
+		sw.capable = func(_, verb, _ string) bool { return verb == auth.VerbUpdate || verb == auth.VerbExecute }
 		if _, err := sw.save(saveTemplateArgs(readyContent())); err == nil || err.Error() != templateNeeds {
 			t.Fatalf("create without permission: %v", err)
 		}
 		if last := sw.asked[len(sw.asked)-1]; last != (capabilityAsk{"self", auth.VerbCreate, auth.ResourceData}) {
 			t.Errorf("a new template was decided on %+v, want create on organization data", last)
 		}
-		// Somebody who may create but not update.
+		// Somebody who manages the campaigns and may create but not update.
 		sw.asked = nil
-		sw.capable = func(_, verb, _ string) bool { return verb == auth.VerbCreate }
+		sw.capable = func(_, verb, _ string) bool { return verb == auth.VerbCreate || verb == auth.VerbExecute }
 		sw.engine.setRow(storedTemplateRow("t1", "draft", nil))
 		args := saveTemplateArgs(readyContent(), func(a map[string]any) { a["expectedRevision"] = templateStored.Format(time.RFC3339Nano) })
 		if _, err := sw.save(args); err == nil || err.Error() != templateNeeds {
@@ -1417,6 +1417,24 @@ func TestPublishRefusesAnEmailTooLargeToSend(t *testing.T) {
 		_, err := sw.save(saveTemplateArgs(content, revised(saved.Revision, "publish")))
 		if err == nil || err.Error() != "fix these before publishing: "+tooLargeToSend {
 			t.Fatalf("publishing error = %v", err)
+		}
+	})
+
+	// The check is on the whole of the markup, the link included: one byte
+	// over the limit in total is too large, whatever the link's own length.
+	t.Run("one byte more than a send takes, link included", func(t *testing.T) {
+		sw := newSaveWorld(t)
+		content := readyContent()
+		link := `<p><a href="{{unsubscribeUrl}}">Unsubscribe</a></p>`
+		content["htmlBody"] = link + strings.Repeat("a", sendLimit+1-len(link))
+		if len(content["htmlBody"].(string)) != sendLimit+1 {
+			t.Fatalf("the markup is %d bytes, want %d", len(content["htmlBody"].(string)), sendLimit+1)
+		}
+
+		saved := sw.saved(saveTemplateArgs(content))
+
+		if len(saved.Issues) != 1 || !saved.hasIssue("email_too_large") {
+			t.Fatalf("issues = %+v, want the one that says the email is too large", saved.Issues)
 		}
 	})
 
@@ -1834,6 +1852,9 @@ func TestTheSaveBuiltinsRefuseAsRefusals(t *testing.T) {
 		{"a template the caller may not write", func(sw *saveWorld) {
 			sw.capable = func(string, string, string) bool { return false }
 		}, template(saveTemplateArgs(readyContent())), forbidden},
+		{"a classification of a template with no readable revision", func(sw *saveWorld) {
+			sw.engine.setRow(storedTemplateRow("t1", "draft", map[string]any{"createdAt": ""}))
+		}, template(saveTemplateArgs(nil, revised(at, "classify"), func(a map[string]any) { a["purpose"] = "transactional" })), nil},
 		{"no write coordination", func(sw *saveWorld) { sw.w.hold = nil }, template(saveTemplateArgs(readyContent())), nil},
 		{"a gate that fails for another reason", func(sw *saveWorld) { sw.gate.err = errors.New("gate unavailable") }, template(saveTemplateArgs(readyContent())), nil},
 		{"a write the engine fails", func(sw *saveWorld) {
@@ -1875,5 +1896,69 @@ func TestTheSaveBuiltinsRefuseAsRefusals(t *testing.T) {
 	}
 	if !errors.Is(errTransactionalTemplate, refused) {
 		t.Error("the refusal of a transactional template where a list could be mailed is not a refusal")
+	}
+}
+
+// TestTheManagePartIsAskedBeforeEveryLock: the engine asks the manage part of
+// the caller's session role alone, so a person who manages their own
+// organization passes it for another's. Each save builtin asks it of the
+// organization the call is for before its lock, for every action: the person
+// costs no lock and writes nothing, and is told they lack the permission.
+func TestTheManagePartIsAskedBeforeEveryLock(t *testing.T) {
+	// A caller who may update the data of every organization and manages none.
+	updatesOnly := func(sw *saveWorld) {
+		sw.capable = func(_, verb, resource string) bool { return !(verb == auth.VerbExecute && resource == managePart) }
+	}
+	stored := func(sw *saveWorld) {
+		updatesOnly(sw)
+		sw.engine.setRow(storedTemplateRow("t1", "draft", nil))
+	}
+	at := templateStored.Format(time.RFC3339Nano)
+	for _, tc := range []struct {
+		name  string
+		setup func(*saveWorld)
+		call  func(*saveWorld) error
+	}{
+		{"a template save", updatesOnly, func(sw *saveWorld) error { _, err := sw.save(saveTemplateArgs(readyContent())); return err }},
+		{"a template publication", func(sw *saveWorld) {
+			updatesOnly(sw)
+			sw.engine.setRow(storedTemplateRow("t1", "draft", map[string]any{"htmlBody": `<p>Old text. <a href="{{unsubscribeUrl}}">Leave</a></p>`}))
+		}, func(sw *saveWorld) error {
+			content := map[string]any{"subject": "Old subject", "textBody": "Old text.", "htmlBody": `<p>Old text. <a href="{{unsubscribeUrl}}">Leave</a></p>`}
+			_, err := sw.save(saveTemplateArgs(content, revised(at, "publish")))
+			return err
+		}},
+		{"a template archive", stored, func(sw *saveWorld) error {
+			_, err := sw.save(saveTemplateArgs(nil, revised(at, "archive")))
+			return err
+		}},
+		{"a template restore", func(sw *saveWorld) {
+			updatesOnly(sw)
+			sw.engine.setRow(storedTemplateRow("t1", "archived", nil))
+		}, func(sw *saveWorld) error {
+			_, err := sw.save(saveTemplateArgs(nil, revised(at, "restore")))
+			return err
+		}},
+		{"a template classification", stored, func(sw *saveWorld) error {
+			_, err := sw.save(saveTemplateArgs(nil, revised(at, "classify"), func(a map[string]any) { a["purpose"] = "transactional" }))
+			return err
+		}},
+		{"a sender save", updatesOnly, func(sw *saveWorld) error { _, err := sw.saveSender(saveSenderArgs()); return err }},
+		{"an audience save", updatesOnly, func(sw *saveWorld) error { _, err := sw.saveAudience(saveAudienceArgs()); return err }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sw := newSaveWorld(t)
+			tc.setup(sw)
+			err := tc.call(sw)
+			if err == nil || !errors.Is(err, memql.ErrCapabilityNotHeld) {
+				t.Fatalf("error = %v, want a permission the caller does not hold", err)
+			}
+			if keys, _ := sw.gate.snapshot(); len(keys) != 0 {
+				t.Errorf("took the locks %v", keys)
+			}
+			if writes := sw.engine.writes(); len(writes) != 0 {
+				t.Errorf("wrote %d statements: %v", len(writes), writes)
+			}
+		})
 	}
 }

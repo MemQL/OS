@@ -63,6 +63,9 @@ func (w *Worker) handleSaveAudience(ctx context.Context, args map[string]any, _ 
 	if err := w.requireSendAuthority(ctx, account); err != nil {
 		return nil, err
 	}
+	if err := w.requireManagePart(ctx, account); err != nil {
+		return nil, err
+	}
 	hold, err := w.takeGate(ctx, "campaign-audience:"+id, errAudienceLocked)
 	if err != nil {
 		return nil, err

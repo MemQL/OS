@@ -167,9 +167,11 @@ func (w *Worker) handleSaveTemplate(ctx context.Context, args map[string]any, _ 
 		return nil, errors.New("template write coordination is unavailable")
 	}
 
-	// Before any lock, the caller must be able to save in the organization, so
-	// that somebody who may not costs no lock; archive and restore have nothing
-	// to judge.
+	// Before any lock, the caller must be able to save in the organization and
+	// hold the manage part there, for every action, so that somebody who may
+	// not costs no lock. The engine asks the manage part of the caller's session
+	// role alone, so a person who manages their own organization passes it for
+	// another's. Archive and restore have no content to judge.
 	var issues []Issue
 	if writing || classifying {
 		if err := w.requireOrganization(ctx, req.accountID); err != nil {
@@ -178,6 +180,11 @@ func (w *Worker) handleSaveTemplate(ctx context.Context, args map[string]any, _ 
 		if !w.mayWriteTemplates(ctx, req.accountID) {
 			return nil, errTemplateNeedsWrite
 		}
+	}
+	if err := w.requireManagePart(ctx, req.accountID); err != nil {
+		return nil, err
+	}
+	if writing || classifying {
 		// What judges the email: the purpose named, else the stored one; and for
 		// a change of purpose, the email the engine holds, at the revision the
 		// caller read. Whatever content the call carries is never read for it.
@@ -190,8 +197,11 @@ func (w *Worker) handleSaveTemplate(ctx context.Context, args map[string]any, _ 
 			case classifying && len(rows) == 0:
 				return nil, errTemplateNotFound
 			case classifying:
-				wanted, parseErr := time.Parse(time.RFC3339Nano, req.expected)
-				if prior := templateTime(rows[0]["createdAt"]); parseErr != nil || prior.IsZero() || !prior.Equal(wanted) {
+				prior := templateTime(rows[0]["createdAt"])
+				if prior.IsZero() {
+					return nil, errTemplateNoRevision
+				}
+				if wanted, parseErr := time.Parse(time.RFC3339Nano, req.expected); parseErr != nil || !prior.Equal(wanted) {
 					return nil, errTemplateChanged
 				}
 				req.content = storedFields(rows[0]).content

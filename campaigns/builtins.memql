@@ -10,7 +10,7 @@
 @sdk
 @executor("integration.campaigns.saveTemplate")
 @requiresCapability("execute", "app:campaigns/manage")
-@description("Save an organization's email template with an exact revision precondition, publish, archive or restore it, or change its purpose. content is the email: {subject, preheader, textBody, htmlBody}. Answers {templateId, revision, status, saved, issues}; issues are what keeps the email from being sent as it is: a picture a send cannot embed, an email too large to send, and in a transactional template a list link. Saving works with issues and returns the template to draft. Publishing needs the exact saved revision and the exact saved content, and is refused while any issue remains, for a recipient link where a send would not put it, and for a merge tag no send fills in. Archive and restore need only the exact revision; restore returns a template to draft. classify changes the purpose, marketing or transactional, and nothing else. An empty expectedRevision creates a draft. This never sends mail.")
+@description("Save an organization's email template with an exact revision precondition, publish, archive or restore it, or change its purpose. content is the email: {subject, preheader, textBody, htmlBody}. Answers {templateId, revision, status, saved, issues}; issues are what keeps the email from being sent as it is: a picture a send cannot embed, an email too large to send, and in a transactional template a list link. Saving works with issues and returns the template to draft. Publishing needs the exact saved revision and the exact saved content, and is refused while any issue remains, for a recipient link where a send would not put it, and for a merge tag no send fills in. Archive and restore need only the exact revision; restore returns a template to draft. classify changes the purpose, marketing or transactional, and nothing else. An empty expectedRevision creates a draft. Needs the right to save and the campaigns manage part in the organization. This never sends mail.")
 builtin campaignSaveTemplate {
   templateId        string!
   accountId         string!
@@ -24,7 +24,7 @@ builtin campaignSaveTemplate {
 @sdk
 @executor("integration.campaigns.saveSender")
 @requiresCapability("execute", "app:campaigns/manage")
-@description("Save one of an organization's sending identities: the one mailbox its email is sent as, stored lowercased, the name shown, an optional reply-to address and notes, and whether it is active. A reply-to or notes left out are cleared; a status left out is kept, and a new sender is active. Only what differs is written. Answers {senderIdentityId, status, saved}. Needs the right to send in the organization. This never sends mail.")
+@description("Save one of an organization's sending identities: the one mailbox its email is sent as, stored lowercased, the name shown, an optional reply-to address and notes, and whether it is active. A reply-to or notes left out are cleared; a status left out is kept, and a new sender is active. Only what differs is written. Answers {senderIdentityId, status, saved}. Needs the right to send and the campaigns manage part in the organization. This never sends mail.")
 builtin campaignSaveSender {
   senderIdentityId  string!
   accountId         string!
@@ -38,7 +38,7 @@ builtin campaignSaveSender {
 @sdk
 @executor("integration.campaigns.saveAudience")
 @requiresCapability("execute", "app:campaigns/manage")
-@description("Save one of an organization's audiences: its name and description, whether new members must confirm their address, and whether it is active or archived. A description left out is cleared; a confirmation or status left out is kept, and a new audience asks no confirmation and is active. Only what differs is written. Answers {audienceId, status, saved}. Needs the right to send in the organization.")
+@description("Save one of an organization's audiences: its name and description, whether new members must confirm their address, and whether it is active or archived. A description left out is cleared; a confirmation or status left out is kept, and a new audience asks no confirmation and is active. Only what differs is written. Answers {audienceId, status, saved}. Needs the right to send and the campaigns manage part in the organization.")
 builtin campaignSaveAudience {
   audienceId    string!
   accountId     string!
@@ -51,7 +51,7 @@ builtin campaignSaveAudience {
 @sdk
 @executor("integration.campaigns.saveJourney")
 @requiresCapability("execute", "app:campaigns/manage")
-@description("Save one of an organization's email automations with an exact revision precondition. journeyId is a stable id the caller makes; reuse it after a create whose answer was lost. accountId is the organization that owns it, which never changes. trigger is {kind: joined or confirmed, audienceId}. steps are 1 to 20 in order, each {id, kind: send, confirm or wait}: an email names templateId and senderIdentityId, a wait lasts days, hours and minutes, and a confirmation waits timeoutDays, 7 when left out. Omit expectedRevision to create a draft; give the exact revision from journeyById to change one. Only a draft or paused automation is edited, and the same automation again writes nothing. Answers {journeyId, revision, status, saved, issues}; issues are what still blocks turning it on. A step naming a transactional template is refused. Needs the right to send in the organization. This never sends mail.")
+@description("Save one of an organization's email automations with an exact revision precondition. journeyId is a stable id the caller makes; reuse it after a create whose answer was lost. accountId is the organization that owns it, which never changes. trigger is {kind: joined or confirmed, audienceId}. steps are 1 to 20 in order, each {id, kind: send, confirm or wait}: an email names templateId and senderIdentityId, a wait lasts days, hours and minutes, and a confirmation waits timeoutDays, 7 when left out. Omit expectedRevision to create a draft; give the exact revision from journeyById to change one. Only a draft or paused automation is edited, and the same automation again writes nothing. Answers {journeyId, revision, status, saved, issues}; issues are what still blocks turning it on. A step naming a transactional template is refused. Needs the right to send and the campaigns manage part in the organization. This never sends mail.")
 builtin campaignSaveJourney {
   journeyId         string!
   accountId         string!
@@ -65,7 +65,7 @@ builtin campaignSaveJourney {
 @sdk
 @executor("integration.campaigns.setJourneyState")
 @requiresCapability("execute", "app:campaigns/manage")
-@description("Turn one of an organization's email automations on, pause it, or archive it, with the exact revision from journeyById. Only a draft or paused automation is turned on, and only once its audience, templates and senders are ready: what blocks it refuses the call. Only an active automation is paused. Archiving is permanent and exits everyone still in it. Answers {journeyId, revision, status, saved, issues}. Needs the right to send in the organization.")
+@description("Turn one of an organization's email automations on, pause it, or archive it, with the exact revision from journeyById. Only a draft or paused automation is turned on, and only once its audience, templates and senders are ready: what blocks it refuses the call. Only an active automation is paused. Archiving is permanent and exits everyone still in it. Answers {journeyId, revision, status, saved, issues}. Needs the right to send and the campaigns manage part in the organization.")
 builtin campaignSetJourneyState {
   journeyId         string!
   action            enum("activate", "pause", "archive")!
@@ -75,7 +75,7 @@ builtin campaignSetJourneyState {
 @sdk
 @executor("integration.campaigns.retryEnrollments")
 @requiresCapability("execute", "app:campaigns/manage")
-@description("Retry the runs of one of an organization's email automations that failed. Each starts its step again, due now, with no attempt spent; an unsubscribed or suppressed person still leaves instead of being mailed. enrollmentIds names the runs; leave it empty to retry every failed run of the automation. A run that is not failed is left alone. Answers {retried}. Needs the right to send in the organization.")
+@description("Retry the runs of one of an organization's email automations that failed. Each starts its step again, due now, with no attempt spent; an unsubscribed or suppressed person still leaves instead of being mailed. enrollmentIds names the runs; leave it empty to retry every failed run of the automation. A run that is not failed is left alone. Answers {retried}. Needs the right to send and the campaigns manage part in the organization.")
 builtin campaignRetryEnrollments {
   journeyId      string!
   enrollmentIds  []string

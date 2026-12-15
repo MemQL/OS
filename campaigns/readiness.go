@@ -8,6 +8,7 @@ package campaigns
 
 import (
 	"context"
+	"fmt"
 
 	memorynodes "github.com/MemQL/Engine/component/database/memory-nodes"
 	"github.com/MemQL/Engine/component/memql"
@@ -17,23 +18,33 @@ import (
 // notConnected is the reason of an instance that holds no email connection.
 const notConnected = "Connect this instance to ACS with os-deploy email-connection."
 
+// ambiguousConnection is the reason of an instance that holds more than one
+// secret under one of the connection's names: connecting again is refused for
+// the same cause, so it is not the sentence that says to connect.
+const ambiguousConnection = "The instance holds more than one secret under one of the connection's names, so it cannot tell which one sends."
+
 // connection reports whether the instance holds its email connection: one row
 // of each of its two secrets, read as the instance. The fingerprint is the
-// access key row's, the last characters of the key; no value is read.
-func (w *Worker) connection(ctx context.Context) (connected bool, fingerprint string, err error) {
+// access key row's, the last characters of the key; no value is read. A
+// connection that is not one gives its reason: not connected when a name has no
+// row, then that a name has more than one.
+func (w *Worker) connection(ctx context.Context) (connected bool, fingerprint, reason string, err error) {
 	ctx = memql.ContextWithFreshRead(ctx)
 	endpoint, err := w.store.secretRows(ctx, "connection", email.EndpointSecret)
 	if err != nil {
-		return false, "", err
+		return false, "", "", err
 	}
 	key, err := w.store.secretRows(ctx, "connection", email.AccessKeySecret)
 	if err != nil {
-		return false, "", err
+		return false, "", "", err
 	}
-	if len(endpoint) != 1 || len(key) != 1 {
-		return false, "", nil
+	switch {
+	case len(endpoint) == 0 || len(key) == 0:
+		return false, "", notConnected, nil
+	case len(endpoint) > 1 || len(key) > 1:
+		return false, "", ambiguousConnection, nil
 	}
-	return true, key[0].Fingerprint, nil
+	return true, key[0].Fingerprint, "", nil
 }
 
 // handleSendingReadiness is campaignSendingReadiness. It needs the caller's
@@ -52,16 +63,19 @@ func (w *Worker) handleSendingReadiness(ctx context.Context, args map[string]any
 	if err := w.requireSendAuthority(ctx, accountID); err != nil {
 		return nil, err
 	}
-	connected, fingerprint, err := w.connection(ctx)
+	connected, fingerprint, reason, err := w.connection(ctx)
 	if err != nil {
 		return nil, err
 	}
-	reason, senderRefusal := "", ""
-	if !connected {
-		reason = notConnected
-	}
+	senderRefusal := ""
 	if senderID := bare(argString(args, "senderIdentityId")); senderID != "" {
 		if _, refused := w.resolveSendIdentityFor(ctx, accountID, senderID); refused.refused() {
+			// A refusal that is neither a sender's authoring nor a sender to
+			// hold for is a read that failed: its words are the engine's, so
+			// the caller is told a code and a reference, not a reason.
+			if !refused.Terminal && refused.Held == "" {
+				return nil, fmt.Errorf("campaigns: the sender could not be read: %s", refused.Reason)
+			}
 			senderRefusal = refused.Held
 			if reason == "" {
 				reason = refused.Reason

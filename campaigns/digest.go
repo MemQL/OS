@@ -37,7 +37,7 @@ import (
 //     collapsing it would suppress an address the person never opted out.
 //     It also is not universal -- the separator is provider-specific --
 //     so a general rule would be wrong somewhere.
-//   - No dot-stripping in the local part. That is a Gmail-specific
+//   - No dot-stripping in the local part. That is a provider-specific
 //     equivalence; applying it globally merges genuinely distinct
 //     mailboxes on providers that do not share it.
 //   - No Unicode / IDN folding. An internationalized domain has a
