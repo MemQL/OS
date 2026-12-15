@@ -142,7 +142,7 @@ test("figures: grid draws the counters as tiles, then a card for each series wit
     same(texts(box, ".mi-tile .mi-tile-label"), ["Visits", "Sign-ins", "Response time", "Errors"], "the tiles");
     const cards = [...box.querySelectorAll<HTMLElement>(".mi-card")];
     same(cards.map((c) => c.querySelector(".mi-chart-label")?.textContent), ["Visits", "Sign-ins"], "the cards' labels");
-    same(cards.map((c) => c.querySelector(".mi-figure")?.textContent), ["1,438", "37"], "the cards' newest values");
+    same(cards.map((c) => c.querySelector(".mi-figure")?.textContent), ["1,438 · Sun", "37 · Sun"], "the cards' newest values, with their time");
     for (const c of cards) {
       same(c.querySelectorAll(".mi-chart").length, 1, "a chart in each card");
       same(lines(c).length, 1, "one series in each card's chart");
@@ -368,7 +368,9 @@ test("figures: each plot is one tab stop, and nothing else in a chart takes the 
   try {
     for (const way of ["tiles", "hero", "grid"]) {
       const { box } = drawFigures(way, 1280);
-      for (const chart of box.querySelectorAll(".mi-chart")) {
+      const charts = box.querySelectorAll(".mi-chart");
+      ok(charts.length > 0, `${way}: no chart drawn`);
+      for (const chart of charts) {
         const stops = [...chart.querySelectorAll<HTMLElement>("[tabindex], button, input, select, a, summary")];
         same(stops.map((s) => s.className), ["mi-plot"], `${way}: the stops in a chart`);
         same(stops[0]!.tabIndex, 0, `${way}: the plot's tabindex`);
@@ -407,6 +409,93 @@ test("figures: every line, dot and swatch is a mark, no text is in an svg, and t
     }
     const { box } = drawFigures("tiles", 1280, crowded);
     same(texts(box, ".mi-chart-ends span"), ["300", "301"], "the ends' values");
+  } finally {
+    unstage();
+  }
+});
+
+test("figures: a card's cursor is drawn in its own series' colour", () => {
+  try {
+    const { box } = drawFigures("grid", 1280);
+    const cards = [...box.querySelectorAll<HTMLElement>(".mi-card")];
+    plots(cards[1]!)[0]!.focus();
+    const dot = cards[1]!.querySelector<SVGElement>(".mi-cursor-dot");
+    ok(dot, "no cursor in the second card");
+    same(dot!.getAttribute("class"), "mi-cursor-dot mi-series2", "the second card's cursor");
+    same(getComputedStyle(dot!).fill, colour(box, "series2"), "its colour");
+  } finally {
+    unstage();
+  }
+});
+
+test("figures: a line whose last point is missing ends at its last known point, its value beside it; a card gives that value with its time", () => {
+  try {
+    const data = small((p) => {
+      p.series![0]!.points[2]!.value = null;
+      p.series!.push({ id: "again", label: "Again", points: [{ at: "Mon", value: 110 }, { at: "Tue", value: 210 }, { at: "Wed", value: 301 }] });
+    });
+    const { box } = drawFigures("tiles", 1280, data);
+    const svg = box.querySelector<SVGSVGElement>("svg.mi-chart-lines")!.getBoundingClientRect();
+    const dots = [...box.querySelectorAll<SVGCircleElement>("circle.mi-end")].map((d) => Number(d.getAttribute("cx")));
+    const ends = [...box.querySelectorAll<HTMLElement>(".mi-chart-ends span")];
+    same(ends.map((e) => e.textContent), ["200", "301"], "the ends' values");
+    ends.forEach((e, j) => {
+      const left = e.getBoundingClientRect().left - svg.left;
+      ok(Math.abs(left - (dots[j]! + 8)) <= 1.5, `${e.textContent}: at ${left}, its dot at ${dots[j]}`);
+    });
+    ok(dots[0]! < dots[1]!, "the dot of the line whose last point is missing is at its last known point");
+    unstage();
+    const grid = drawFigures("grid", 1280, data).box;
+    same(texts(grid, ".mi-card .mi-figure"), ["200 · Tue", "301 · Wed"], "the cards' newest values");
+  } finally {
+    unstage();
+  }
+});
+
+test("figures: a period before with no value draws no mark and no swatch; a lone value before is a dot, measured as a mark", () => {
+  try {
+    const none = small((p) => (p.series![0]!.before = p.series![0]!.before!.map((q) => ({ ...q, value: null }))));
+    const empty = drawFigures("tiles", 1280, none).box;
+    same(empty.querySelectorAll("svg.mi-chart-lines .mi-before").length, 0, "the marks of a period before with no value");
+    same(texts(empty, ".mi-legend-label"), [], "the legend");
+    unstage();
+    const lone = small((p) => (p.series![0]!.before = [{ at: "Mon", value: null }, { at: "Tue", value: 150 }, { at: "Wed", value: null }]));
+    const box = drawFigures("tiles", 1280, lone).box;
+    const marks = [...box.querySelectorAll<SVGElement>("svg.mi-chart-lines .mi-before")];
+    same(marks.map((m) => [m.tagName, m.getAttribute("data-mark")]), [["circle", "dot"]], "a lone value before");
+    same(getComputedStyle(marks[0]!).fill, colour(box, "lineStrong"), "its colour");
+    same(texts(box, ".mi-legend-label"), ["The period before"], "its swatch");
+  } finally {
+    unstage();
+  }
+});
+
+test("figures: a chart with no value has no tab stop", () => {
+  try {
+    const none = small((p) => {
+      p.series![0]!.points = p.series![0]!.points.map((q) => ({ ...q, value: null }));
+      delete p.series![0]!.before;
+    });
+    const { box } = drawFigures("tiles", 1280, none);
+    same(plots(box).length, 1, "the plot");
+    same(box.querySelectorAll(".mi-chart [tabindex]").length, 0, "the stops in the chart");
+  } finally {
+    unstage();
+  }
+});
+
+test("figures: when new data drops the chosen period while its radio has the focus, the focus moves to the period now chosen", async () => {
+  try {
+    const { box, drawing, host } = drawFigures("tiles", 1280);
+    await piecesSettled(host);
+    const month = box.querySelector<HTMLInputElement>('input[type=radio][value="month"]')!;
+    month.focus();
+    month.click();
+    const without = sample();
+    without.periods = without.periods.filter((p) => p.id !== "month");
+    drawing.update(stateWith(without));
+    const focused = document.activeElement as HTMLInputElement | null;
+    same([focused?.type, focused?.value, focused?.checked], ["radio", "week", true], "the focus after its period went");
   } finally {
     unstage();
   }

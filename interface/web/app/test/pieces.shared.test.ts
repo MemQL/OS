@@ -3,7 +3,7 @@
 import { test, ok, same } from "./harness";
 import {
   contentsOf, drawAt, labelsEveryField, mountToMeasure, own, pieceControls, piecesFailure, piecesSettled, stage, stateAt, targets, unstage,
-  usableWithoutPointer, viewOf, viewWith,
+  usableWithoutPointer, viewOf, viewWith, type LookId,
 } from "./fixtures";
 import type { View } from "../src/view";
 import type { FlowState } from "../src/state";
@@ -18,9 +18,10 @@ import { legend } from "../src/pieces/legend";
 import { readout } from "../src/pieces/readout";
 import { alone, empty, list, table, withPlain } from "../src/pieces/plainform";
 import { GIVE, PLACED, fit } from "../src/pieces/fit";
+import { SPARE, apart, labelLayer, place, writeLabels } from "../src/pieces/labels";
 
 /** add-passkey's first starter in quiet, with a figures piece before the fields in its steps start and done. */
-function withFigures(look: "quiet" | "grouped" | "square" = "quiet"): View {
+function withFigures(look: LookId = "quiet"): View {
   const base = viewOf("add-passkey", 0, look, "neutral");
   const contents = JSON.parse(JSON.stringify(contentsOf("add-passkey")));
   for (const step of contents.steps) {
@@ -261,6 +262,31 @@ test("pieces: a kind the bundle lacks leaves the heading, reported once", async 
     drawAt(withFigures(), stateAt("done"), 1280);
     same(errors.count(), 1, "reports");
   } finally {
+    errors.stop();
+    back();
+    unstage();
+  }
+});
+
+test("pieces: a box holding only its heading does not clip, in paper at the text's size and at twice it", async () => {
+  const back = standInForPieces(standIn(() => Promise.resolve({ draw: {} })));
+  const errors = heard();
+  const root = document.documentElement;
+  const before = root.style.getPropertyValue("font-size");
+  try {
+    for (const size of ["100%", "200%"]) {
+      root.style.setProperty("font-size", size);
+      const { host } = drawAt(withFigures("paper"), stateAt("start"), 320);
+      await piecesSettled(host);
+      const box = piece(host)!;
+      same([...box.children].map((c) => c.tagName), ["H2"], `${size}: what the piece holds`);
+      ok(box.scrollHeight <= box.clientHeight + 1, `${size}: the piece clips: ${box.scrollHeight} > ${box.clientHeight}`);
+      const heading = box.firstElementChild as HTMLElement;
+      ok(heading.scrollHeight <= heading.clientHeight + 1, `${size}: the heading clips: ${heading.scrollHeight} > ${heading.clientHeight}`);
+    }
+  } finally {
+    if (before) root.style.setProperty("font-size", before);
+    else root.style.removeProperty("font-size");
     errors.stop();
     back();
     unstage();
@@ -720,6 +746,132 @@ test("pieces: the readout takes new points, keeps its cursor where it can, and d
   }
 });
 
+test("pieces: the readout's dot takes its series' colour from the kind, else its place's", () => {
+  try {
+    const { host } = drawAt(wide(), stateAt("start"), 1280);
+    const box = pieceBox(host);
+    for (const [colours, want] of [[[2], "mi-cursor-dot mi-series2"], [undefined, "mi-cursor-dot mi-series1"]] as const) {
+      const plot = el("div");
+      const pic = picture(300, 100);
+      plot.append(pic);
+      const r = readout({
+        plot, picture: pic, labelledBy: "chart-label", series: [[{ x: 10, y: 80 }, { x: 150, y: 50 }]],
+        ...(colours ? { colours } : {}), says: (s, i) => `series ${s} point ${i}`,
+      });
+      box.append(r.element, plot);
+      plot.focus();
+      same(pic.querySelector(".mi-cursor-dot")?.getAttribute("class"), want, `the dot, coloured ${colours ?? "by its place"}`);
+      r.destroy();
+    }
+  } finally {
+    unstage();
+  }
+});
+
+test("pieces: a plot with no point is no tab stop, until it has one", () => {
+  try {
+    const { host } = drawAt(wide(), stateAt("start"), 1280);
+    const plot = el("div");
+    const pic = picture(300, 100);
+    plot.append(pic);
+    const r = readout({ plot, picture: pic, labelledBy: "chart-label", series: [[null, null]], says: () => "nothing" });
+    pieceBox(host).append(r.element, plot);
+    same(plot.hasAttribute("tabindex"), false, "a plot with no point");
+    r.update([[{ x: 10, y: 10 }, null]]);
+    same(plot.tabIndex, 0, "a plot with a point");
+    r.update([[null, null]]);
+    same(plot.hasAttribute("tabindex"), false, "a plot with no point again");
+    r.destroy();
+  } finally {
+    unstage();
+  }
+});
+
+test("pieces: labels kept apart do not overlap, stay within their bounds and keep their order", () => {
+  const cases = [
+    { ys: [50, 52, 51], heights: [10, 10, 10], lo: 0, hi: 100 },
+    { ys: [2, 3], heights: [10, 10], lo: 0, hi: 100 },
+    { ys: [98, 99, 97], heights: [10, 12, 10], lo: 0, hi: 100 },
+    { ys: [40, 40, 40, 40], heights: [20, 20, 20, 20], lo: 0, hi: 100 },
+  ];
+  for (const c of cases) {
+    const got = apart(c.ys, c.heights, c.lo, c.hi);
+    const name = `${JSON.stringify(c.ys)} → ${JSON.stringify(got)}`;
+    const order = c.ys.map((_, i) => i).sort((a, b) => c.ys[a]! - c.ys[b]! || a - b);
+    for (let k = 1; k < order.length; k++) {
+      const a = order[k - 1]!;
+      const b = order[k]!;
+      ok(got[b]! - c.heights[b]! / 2 >= got[a]! + c.heights[a]! / 2 - 1e-9, `${name}: labels ${a} and ${b} overlap`);
+    }
+    got.forEach((y, i) => ok(y - c.heights[i]! / 2 >= c.lo - 1e-9 && y + c.heights[i]! / 2 <= c.hi + 1e-9, `${name}: label ${i} out of bounds`));
+  }
+  same(apart([10, 90], [10, 10], 0, 100), [10, 90], "labels already apart stay where they are");
+});
+
+test("pieces: a layer of labels over a picture is hidden, and puts each label's start or end at x and its middle at y", () => {
+  try {
+    const { host } = drawAt(wide(), stateAt("start"), 1280);
+    const box = pieceBox(host);
+    const plot = el("div", "mi-plot");
+    const pic = picture(300, 100);
+    const layer = labelLayer("mi-test-labels");
+    const spans = writeLabels(layer, ["1,000", "Visits 1,438"]);
+    plot.append(pic, layer);
+    box.append(plot);
+    same([layer.getAttribute("aria-hidden"), layer.className, spans.map((e) => e.textContent)], ["true", "mi-labels mi-test-labels", ["1,000", "Visits 1,438"]], "the layer");
+    same(writeLabels(layer, ["2,000"]).length, 1, "labels written anew");
+    const [tick] = [...layer.children] as HTMLElement[];
+    const end = el("span", undefined, "Visits 1,438");
+    layer.append(end);
+    place(tick!, 40, 20, "end");
+    place(end, 200, 60);
+    const at = pic.getBoundingClientRect();
+    const t = tick!.getBoundingClientRect();
+    const e = end.getBoundingClientRect();
+    ok(Math.abs(t.right - (at.left + 40)) <= 1, `a label's end at x: ${t.right - at.left}`);
+    ok(Math.abs((t.top + t.bottom) / 2 - (at.top + 20)) <= 1, `that label's middle at y: ${(t.top + t.bottom) / 2 - at.top}`);
+    ok(Math.abs(e.left - (at.left + 200)) <= 1, `a label's start at x: ${e.left - at.left}`);
+    ok(Math.abs((e.top + e.bottom) / 2 - (at.top + 60)) <= 1, `that label's middle at y: ${(e.top + e.bottom) / 2 - at.top}`);
+    ok(end.offsetHeight < 1.5 * parseFloat(getComputedStyle(end).lineHeight), `a label breaks: ${end.offsetHeight} high`);
+    same(getComputedStyle(layer).pointerEvents, "none", "the layer lets the pointer through to the plot");
+    same(SPARE, 1, "the pixel a label's width read in whole pixels needs to spare");
+  } finally {
+    unstage();
+  }
+});
+
+test("pieces: long words break in a table's cells, a legend's labels and the readout, and a row drawn as a block is headed by its name alone", () => {
+  const word = "Measurementsofthewholeyearinoneverylongword";
+  try {
+    for (const width of [320, 1280]) {
+      const { host } = drawAt(wide(), stateAt("start"), width);
+      const box = pieceBox(host);
+      const t = table([{ label: "Site" }, { label: "Visits", numeric: true }], [[word, "5,934"], ["Blog", word]]);
+      const l = legend([{ label: word, series: 1, line: true }, { label: `${word} before`, before: true }]);
+      const plot = el("div");
+      const pic = picture(100, 50);
+      plot.append(pic);
+      const r = readout({ plot, picture: pic, labelledBy: "chart-label", series: [[{ x: 10, y: 10 }]], says: () => `Mon · ${word} 5,934` });
+      box.append(alone(t), l, r.element, plot);
+      plot.focus();
+      ok(host.scrollWidth <= width, `${width}: scrolls sideways, ${host.scrollWidth}`);
+      const right = box.getBoundingClientRect().right;
+      for (const e of [...t.querySelectorAll<HTMLElement>("tbody :is(th, td)"), ...l.querySelectorAll<HTMLElement>(".mi-legend-label"), r.element]) {
+        ok(e.scrollWidth <= e.clientWidth + 1, `${width}: ${e.className || e.tagName} clips: ${e.scrollWidth} > ${e.clientWidth}`);
+        ok(e.getBoundingClientRect().right <= right + 1, `${width}: ${e.className || e.tagName} runs past the piece`);
+      }
+      const narrow = width < 480;
+      const [head, value] = [...t.tBodies[0]!.rows[0]!.cells];
+      same(getComputedStyle(head!.querySelector(".mi-cell-name")!).display, "none", `${width}: the column's name over a row's name`);
+      same(getComputedStyle(value!.querySelector(".mi-cell-name")!).display, narrow ? "block" : "none", `${width}: the column's name over a value`);
+      if (narrow) ok(Number(getComputedStyle(head!).fontWeight) > Number(getComputedStyle(value!).fontWeight), `${width}: a block's name is not strong`);
+      r.destroy();
+    }
+  } finally {
+    unstage();
+  }
+});
+
 /** A table of three columns, one numeric, with a long word. */
 function sampleTable(): HTMLTableElement {
   return table([{ label: "Site" }, { label: "Visits", numeric: true }, { label: "Change", numeric: true }], [
@@ -743,7 +895,7 @@ test("pieces: a table at 1280 pixels, as blocks at 320, never scrolls sideways o
       same(t.caption?.textContent, "Visits by site", `${width}: the caption`);
       const narrow = width < 480;
       same(getComputedStyle(t.querySelector("tbody tr")!).display, narrow ? "block" : "table-row", `${width}: a row`);
-      same(getComputedStyle(t.querySelector(".mi-cell-name")!).display, narrow ? "block" : "none", `${width}: a cell's column name`);
+      same(getComputedStyle(t.querySelector("td .mi-cell-name")!).display, narrow ? "block" : "none", `${width}: a cell's column name`);
       same(getComputedStyle(t.tHead!).display, narrow ? "none" : "table-header-group", `${width}: the column names' row`);
       same([...t.tBodies[0]!.rows[0]!.cells].map((c) => c.querySelector(".mi-cell-name")?.textContent), ["Site", "Visits", "Change"], `${width}: the names`);
       ok(!t.closest(".mi-plain")?.matches("details"), `${width}: the plain form alone is in a details`);

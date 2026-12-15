@@ -1,8 +1,8 @@
 /*
  * Figures: tiles of counters, one big number, small charts and their
  * tables. Sizes and colours come from the look's custom properties and the
- * palette; a chart's labels are HTML over its picture, placed by the
- * custom properties the drawing sets.
+ * palette; a chart's labels are the shared layers over its picture
+ * (labels.ts, pieces.css).
  */
 @scope (.mi) to (:scope .mi) {
   .mi-figures,
@@ -119,6 +119,15 @@
   .mi-figures-rows .mi-figure,
   .mi-card .mi-figure { font-size: var(--mi-size-lead); }
 
+  /* The time of a card's newest value, beside it and said with it. */
+  .mi-figure-at {
+    font-family: var(--mi-font-text);
+    font-size: var(--mi-size-small);
+    font-weight: var(--mi-weight-regular);
+    letter-spacing: normal;
+    color: var(--mi-c-textQuiet);
+  }
+
   /* Small charts: a card a series, as many columns of at least 18rem as fit. */
   .mi-cards {
     display: grid;
@@ -135,9 +144,6 @@
   }
 
   .mi-chart-legend:empty { display: none; }
-  .mi-figures .mi-legend-label { min-inline-size: 0; overflow-wrap: anywhere; }
-  .mi-figures .mi-readout { overflow-wrap: anywhere; }
-  .mi-figures .mi-plot { position: relative; }
 
   /* The gridlines in the sunken colour: every mark keeps its 3:1 over the
      page's surfaces, the sunken one among them, and so over a gridline. */
@@ -146,32 +152,13 @@
     stroke-width: 1px;
   }
 
-  /* The labels over the picture: the axis to the start, each line's last value at its end. */
-  .mi-chart-ticks,
-  .mi-chart-ends {
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-  }
-
-  :is(.mi-chart-ticks, .mi-chart-ends) > span {
-    position: absolute;
-    inset-block-start: calc(var(--mi-y, 0) * 1px);
-    translate: 0 -50%;
-    font-size: var(--mi-size-small);
-    line-height: var(--mi-leading-tight);
-    font-variant-numeric: tabular-nums;
-  }
-
-  .mi-chart-ticks > span {
-    inset-inline-end: calc(100% - var(--mi-w, 0) * 1px);
-    white-space: nowrap;
-    color: var(--mi-c-textQuiet);
-  }
+  /* The labels over the picture: the axis to the start, each line's last
+     value beside its dot, at most a third of the chart wide. */
+  .mi-chart-ticks > span { color: var(--mi-c-textQuiet); }
 
   .mi-chart-ends > span {
-    inset-inline-start: calc(var(--mi-x, 0) * 1px);
     max-inline-size: calc(var(--mi-end-most, 10000) * 1px);
+    white-space: normal;
     overflow-wrap: anywhere;
     color: var(--mi-c-text);
   }
@@ -195,13 +182,4 @@
   .mi-chart-times > span:nth-child(2):not(:last-child) { text-align: center; }
   .mi-chart-times > span:last-child:not(:first-child) { text-align: end; }
 
-  /* The tables' words break where they must, never past the piece. */
-  .mi-figures-tables .mi-table :is(th, td) { overflow-wrap: anywhere; }
-
-  /* A row drawn as a block is headed by its name alone: the counter's
-     label, or the time, without its column's name over it. */
-  @container mi-piece (width < 480px) {
-    .mi-figures-tables tbody th .mi-cell-name { display: none; }
-    .mi-figures-tables tbody th { font-weight: var(--mi-weight-strong); }
-  }
 }

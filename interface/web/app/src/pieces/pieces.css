@@ -51,8 +51,12 @@
     text-align: start;
   }
 
+  /* The heading's glyphs reach about 0.1em under a tight line in some
+     display fonts (paper's): a little room under it holds them, so a box
+     holding only its heading never overflows. */
   .mi-piece-heading {
     margin: 0;
+    padding-block-end: 0.15em;
     font-family: var(--mi-font-display);
     font-size: var(--mi-size-lead);
     font-weight: var(--mi-weight-strong);
@@ -106,11 +110,13 @@
     font-weight: var(--mi-weight-strong);
   }
 
+  /* A cell's words break where they must, never past the piece. */
   .mi-table :is(th, td) {
     padding-block: var(--mi-space-2);
     padding-inline: var(--mi-space-3);
     text-align: start;
     vertical-align: top;
+    overflow-wrap: anywhere;
     border-block-end: var(--mi-line) solid var(--mi-c-line);
   }
 
@@ -149,6 +155,11 @@
       display: block;
       color: var(--mi-c-textQuiet);
     }
+
+    /* A row's block is headed by the row's name alone, strong: the first
+       column's name over every row would say the same again and again. */
+    .mi-table tbody th { font-weight: var(--mi-weight-strong); }
+    .mi-table tbody th .mi-cell-name { display: none; }
   }
 
   /* A legend: a swatch and a label for each series. */
@@ -169,6 +180,12 @@
     min-inline-size: 0;
   }
 
+  /* A label's words break where they must, never past the piece. */
+  .mi-legend-label {
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+  }
+
   .mi-swatch {
     flex: none;
     display: block;
@@ -180,12 +197,39 @@
     min-block-size: 1lh;
     font-size: var(--mi-size-small);
     font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
   }
 
+  /* The plot holds the picture and the layers of labels over it (labels.ts). */
   .mi-plot {
+    position: relative;
     display: block;
     min-inline-size: 0;
     border-radius: var(--mi-radius-control);
+  }
+
+  /* Labels over a picture: HTML over the svg, each with its start (or its
+     end) at --mi-x and its middle at --mi-y, in the picture's pixels. */
+  .mi-labels {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+
+  .mi-labels > * {
+    position: absolute;
+    inset-inline-start: calc(var(--mi-x, 0) * 1px);
+    inset-block-start: calc(var(--mi-y, 0) * 1px);
+    translate: 0 -50%;
+    font-size: var(--mi-size-small);
+    line-height: var(--mi-leading-tight);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .mi-labels > [data-align="end"] {
+    inset-inline-start: auto;
+    inset-inline-end: calc(100% - var(--mi-x, 0) * 1px);
   }
 
   .mi-plot svg { display: block; }
@@ -208,11 +252,16 @@
     stroke-linecap: round;
   }
 
-  /* The period before: dashed, in lineStrong. */
+  /* The period before: dashed, in lineStrong; a lone value of it a dot. */
   .mi-before {
     fill: none;
     stroke: var(--mi-c-lineStrong);
     stroke-dasharray: 6 4;
+  }
+
+  circle.mi-before {
+    fill: var(--mi-c-lineStrong);
+    stroke: none;
   }
 
   /* The cursor: a hairline in lineStrong, a dot in the series' colour ringed with the page's. */

@@ -1,6 +1,7 @@
-// A chart's cursor and readout: the plot is one stop in the tab order; the
-// arrow keys, Home and End, or a pointer over it, move a cursor along the
-// points, and the readout above the plot says what the cursor is on.
+// A chart's cursor and readout: the plot is one stop in the tab order while
+// it has a point; the arrow keys, Home and End, or a pointer over it, move a
+// cursor along the points, and the readout above the plot says what the
+// cursor is on.
 import { el, svg } from "./dom";
 
 /** A point of a series in the picture's own pixels, or null where it has none. */
@@ -15,6 +16,12 @@ export interface ReadoutOptions {
   labelledBy: string;
   /** Each series' points, in order along the plot. */
   series: readonly (readonly Point[])[];
+  /**
+   * Each series' colour, 1 to 8, by its place in series: the cursor's dot
+   * takes it. A series' place + 1 when not given, as when a chart draws
+   * every series of the data; a chart that draws some of them gives theirs.
+   */
+  colours?: readonly number[];
   /** What the readout says for the cursor on the series' point. */
   says(series: number, index: number): string;
   /** The hairline's top and bottom, in the picture's pixels: the whole picture if not given. */
@@ -31,7 +38,8 @@ export interface Readout {
    * Takes new points, and the picture they are drawn in when the kind drew
    * it anew: the cursor stays on its series and point, or the nearest point
    * that series has, and the readout says it anew when its words changed;
-   * with no point left it is hidden.
+   * with no point left it is hidden, and the plot is no stop until a point
+   * comes.
    */
   update(series: readonly (readonly Point[])[], picture?: SVGSVGElement): void;
   destroy(): void;
@@ -56,13 +64,19 @@ export function readout(o: ReadoutOptions): Readout {
   element.setAttribute("aria-live", "polite");
   element.dataset.shown = "false";
   o.plot.classList.add("mi-plot");
-  o.plot.tabIndex = 0;
   o.plot.setAttribute("role", "group");
   o.plot.setAttribute("aria-labelledby", o.labelledBy);
   const line = svg("line", { "data-mark": "line", class: "mi-cursor-line" });
   const dot = svg("circle", { r: 4, "data-mark": "dot" });
   let at: { series: number; index: number } | null = null;
   const height = () => Number(picture.getAttribute("height")) || picture.getBoundingClientRect().height;
+
+  /** The plot is a stop while it has a point to move to, and none while it has none. */
+  const stop = () => {
+    if (series.some((points) => points.some(Boolean))) o.plot.tabIndex = 0;
+    else o.plot.removeAttribute("tabindex");
+  };
+  stop();
 
   const show = (s: number, i: number) => {
     const p = series[s]?.[i];
@@ -74,7 +88,7 @@ export function readout(o: ReadoutOptions): Readout {
     line.setAttribute("y2", String(o.bottom ?? height()));
     dot.setAttribute("cx", String(p.x));
     dot.setAttribute("cy", String(p.y));
-    dot.setAttribute("class", `mi-cursor-dot mi-series${s + 1}`);
+    dot.setAttribute("class", `mi-cursor-dot mi-series${o.colours?.[s] ?? s + 1}`);
     picture.append(line, dot);
     // Words that did not change are not said again.
     const words = o.says(s, i);
@@ -178,6 +192,7 @@ export function readout(o: ReadoutOptions): Readout {
     update(next, drawnIn) {
       series = next;
       if (drawnIn) picture = drawnIn;
+      stop();
       if (!at) return;
       const i = series[at.series] ? nearest(series[at.series]!, at.index) : -1;
       const here: [number, number] | null = i >= 0 ? [at.series, i] : start();

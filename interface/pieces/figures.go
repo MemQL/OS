@@ -170,14 +170,6 @@ func newID(kind, id string, seen map[string]bool) error {
 	return nil
 }
 
-// value holds a value, when there is one, to a finite number.
-func value(what string, v *float64) error {
-	if v == nil {
-		return nil
-	}
-	return finite(what, *v)
-}
-
 // sameShape reports how the period differs from the first in its counters
 // or series, by id and in order.
 func sameShape(first, p Period) error {
@@ -197,16 +189,6 @@ func sameShape(first, p Period) error {
 	b = ids(len(p.Series), func(i int) string { return p.Series[i].ID })
 	if !slices.Equal(a, b) {
 		return fmt.Errorf("series %v, not the same series in the same order as the period %s's %v", b, first.ID, a)
-	}
-	return nil
-}
-
-// firstError returns the first error that is not nil.
-func firstError(errs ...error) error {
-	for _, err := range errs {
-		if err != nil {
-			return err
-		}
 	}
 	return nil
 }

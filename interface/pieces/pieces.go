@@ -245,3 +245,22 @@ func finite(what string, v float64) error {
 	}
 	return nil
 }
+
+// value holds a value, when there is one, to a finite number: a missing
+// value (nil) is allowed.
+func value(what string, v *float64) error {
+	if v == nil {
+		return nil
+	}
+	return finite(what, *v)
+}
+
+// firstError returns the first error that is not nil.
+func firstError(errs ...error) error {
+	for _, err := range errs {
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}

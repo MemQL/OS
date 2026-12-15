@@ -6,6 +6,7 @@ import "./figures.css";
 import { el, picture, svg } from "./dom";
 import { fit } from "./fit";
 import { change, number } from "./format";
+import { SPARE, apart, labelLayer, place, writeLabels } from "./labels";
 import { legend, type LegendEntry } from "./legend";
 import { alone, empty, table, withPlain, type Column } from "./plainform";
 import { readout, type Point as Spot, type Readout } from "./readout";
@@ -148,23 +149,12 @@ function lastKnown(points: readonly Point[]): number {
   return -1;
 }
 
-/** Centres moved apart so no two labels of the heights overlap, kept within lo and hi where they fit. */
-function apart(ys: number[], heights: number[], lo: number, hi: number): number[] {
-  const order = ys.map((_, i) => i).sort((a, b) => ys[a]! - ys[b]!);
-  const out = ys.slice();
-  let edge = -Infinity;
-  for (const i of order) {
-    const top = Math.max(out[i]! - heights[i]! / 2, edge, lo);
-    out[i] = top + heights[i]! / 2;
-    edge = top + heights[i]!;
-  }
-  edge = Infinity;
-  for (const i of order.reverse()) {
-    const bottom = Math.min(out[i]! + heights[i]! / 2, edge, hi);
-    out[i] = bottom - heights[i]! / 2;
-    edge = bottom - heights[i]!;
-  }
-  return out;
+/** Whether a period before has a value to draw. */
+const hasValue = (points: readonly Point[] | null) => !!points?.some((p) => p.value !== null);
+
+/** The points with no neighbour: alone between missing ones, a path would not show them. */
+function lone(points: readonly Spot[]): number[] {
+  return points.flatMap((p, i) => (p && !points[i - 1] && !points[i + 1] ? [i] : []));
 }
 
 /** A path through the points, broken where one is missing. */
@@ -265,7 +255,8 @@ export const figures: DrawPiece = (input: PieceInput) => {
       if (control) control.replaceWith(next);
       else root.prepend(next);
       control = next;
-      if (focused) next.querySelector<HTMLInputElement>(`input[value="${focused}"]`)?.focus();
+      // The radio that had the focus keeps it; if its period went, the one now chosen takes it.
+      if (focused) (next.querySelector<HTMLInputElement>(`input[value="${focused}"]`) ?? next.querySelector<HTMLInputElement>(`input[value="${chosen}"]`))?.focus();
     }
     for (const radio of control.querySelectorAll("input")) radio.checked = radio.value === chosen;
   };
@@ -283,11 +274,11 @@ export const figures: DrawPiece = (input: PieceInput) => {
     if (figureEl) chart.append(figureEl);
     const legendBox = el("div", "mi-chart-legend");
     legendBox.id = `${id}-legend`;
-    const plot = el("div");
-    const tickBox = el("div", "mi-chart-ticks");
-    const ends = el("div", "mi-chart-ends");
+    const plot = el("div", "mi-plot");
+    const tickBox = labelLayer("mi-chart-ticks");
+    const ends = labelLayer("mi-chart-ends");
     const times = el("div", "mi-chart-times");
-    for (const e of [tickBox, ends, times]) e.setAttribute("aria-hidden", "true");
+    times.setAttribute("aria-hidden", "true");
     plot.append(tickBox, ends);
     chart.append(legendBox, plot, times);
     return {
@@ -442,22 +433,24 @@ export const figures: DrawPiece = (input: PieceInput) => {
         c.label.hidden = input.option === "hero" && counters[0]?.label === drawn[0]?.label;
       }
       if (c.figure) {
+        // The newest value known, with its time: the newest time may have none.
         const s = drawn[0]!;
         const last = lastKnown(s.points);
-        c.figure.textContent = number(last < 0 ? null : s.points[last]!.value, s.unit);
+        c.figure.replaceChildren(number(last < 0 ? null : s.points[last]!.value, s.unit));
+        if (last >= 0) c.figure.append(el("span", "mi-figure-at", ` · ${s.points[last]!.at}`));
       }
       const entries: LegendEntry[] = drawn.length > 1 ? drawn.map((s, k) => ({ label: s.label, series: (c.series[k]! % 8) + 1, line: true })) : [];
-      if (drawn.some((s) => s.before)) entries.push({ label: word("before"), before: true });
+      if (drawn.some((s) => hasValue(s.before))) entries.push({ label: word("before"), before: true });
       c.legend.replaceChildren(...(entries.length ? [legend(entries)] : []));
       const values = drawn.flatMap((s) => [...s.points, ...(s.before ?? [])].map((p) => p.value));
       const tall = c.small ? 6 : 10.5;
       const height = Math.max(c.small ? 96 : 168, Math.round(tall * rem()));
       const lineHeight = 1.5 * rem() * 0.875;
       c.scale = ticks(values, { count: Math.min(5, Math.max(3, 1 + Math.floor(height / (2 * lineHeight)))) });
-      c.ticks.replaceChildren(...c.scale.ticks.map((t) => el("span", undefined, number(t))));
-      c.ends.replaceChildren(...drawn.flatMap((s) => {
+      writeLabels(c.ticks, c.scale.ticks.map((t) => number(t)));
+      writeLabels(c.ends, drawn.flatMap((s) => {
         const last = lastKnown(s.points);
-        return last < 0 ? [] : [el("span", undefined, number(s.points[last]!.value, s.unit))];
+        return last < 0 ? [] : [number(s.points[last]!.value, s.unit)];
       }));
       const length = Math.max(0, ...drawn.map((s) => s.points.length));
       const longest = drawn.find((s) => s.points.length === length);
@@ -491,8 +484,7 @@ export const figures: DrawPiece = (input: PieceInput) => {
       const size = sizes[k]!;
       const w = widths[k]!;
       const height = Math.max(c.small ? 96 : 168, Math.round((c.small ? 6 : 10.5) * unit));
-      // A pixel to spare: a width read in whole pixels may be a fraction short, and the label would break.
-      const endWidth = size.ends.length ? Math.max(...size.ends.map(([x]) => x)) + 1 : 0;
+      const endWidth = size.ends.length ? Math.max(...size.ends.map(([x]) => x)) + SPARE : 0;
       const left = size.ticks + GAP;
       const right = Math.max(left + 1, w - (endWidth ? endWidth + GAP : DOT));
       const top = pad;
@@ -505,29 +497,36 @@ export const figures: DrawPiece = (input: PieceInput) => {
       for (const t of c.scale.ticks) {
         pic.append(svg("line", { x1: left, x2: right, y1: y(t), y2: y(t), "data-guide": "grid", class: "mi-grid" }));
       }
-      for (const s of c.drawn) if (s.before) pic.append(svg("path", { d: pathOf(spots(s.before)), "data-mark": "ref", class: "mi-before" }));
+      // The period before, under every line: dashed where it has two values
+      // side by side, a dot where a value is alone; nothing with none.
+      for (const s of c.drawn) {
+        if (!hasValue(s.before)) continue;
+        const before = spots(s.before!);
+        const d = pathOf(before);
+        if (d.includes("L")) pic.append(svg("path", { d, "data-mark": "ref", class: "mi-before" }));
+        for (const i of lone(before)) pic.append(svg("circle", { cx: before[i]!.x, cy: before[i]!.y, r: 2, "data-mark": "dot", class: "mi-before" }));
+      }
       const lines = c.drawn.map((s) => spots(s.points));
       const ys: number[] = [];
+      const xs: number[] = [];
       c.drawn.forEach((s, j) => {
         const colour = `mi-series${(c.series[j]! % 8) + 1}`;
         const last = lastKnown(s.points);
         if (last < 0) return;
         pic.append(svg("path", { d: pathOf(lines[j]!), "data-mark": "line", class: colour }));
         // A point with no neighbour is a dot, so it shows.
-        lines[j]!.forEach((p, i) => {
-          if (p && i !== last && !lines[j]![i - 1] && !lines[j]![i + 1]) pic.append(svg("circle", { cx: p.x, cy: p.y, r: 2, "data-mark": "dot", class: colour }));
-        });
+        for (const i of lone(lines[j]!)) {
+          if (i !== last) pic.append(svg("circle", { cx: lines[j]![i]!.x, cy: lines[j]![i]!.y, r: 2, "data-mark": "dot", class: colour }));
+        }
         const end = lines[j]![last]!;
         pic.append(svg("circle", { cx: end.x, cy: end.y, r: DOT - 0.5, "data-mark": "dot", class: `mi-end ${colour}` }));
         ys.push(end.y);
+        xs.push(end.x);
       });
+      // Each line's last value beside its own dot, the labels kept apart.
       const placed = apart(ys, size.ends.map(([, h]) => h), 0, height);
-      [...c.ends.children].forEach((e, j) => {
-        (e as HTMLElement).style.setProperty("--mi-x", String(Math.round(right + GAP)));
-        (e as HTMLElement).style.setProperty("--mi-y", String(Math.round(placed[j] ?? 0)));
-      });
-      c.ticks.style.setProperty("--mi-w", String(size.ticks));
-      [...c.ticks.children].forEach((e, j) => (e as HTMLElement).style.setProperty("--mi-y", String(Math.round(y(c.scale.ticks[j]!)))));
+      [...c.ends.children].forEach((e, j) => place(e as HTMLElement, (xs[j] ?? right) + GAP, placed[j] ?? 0));
+      [...c.ticks.children].forEach((e, j) => place(e as HTMLElement, size.ticks, y(c.scale.ticks[j]!), "end"));
       c.times.style.setProperty("--mi-l", String(Math.round(left)));
       c.times.style.setProperty("--mi-r", String(Math.round(w - right)));
       c.picture?.remove();
@@ -538,6 +537,7 @@ export const figures: DrawPiece = (input: PieceInput) => {
       } else {
         c.readout = readout({
           plot: c.plot, picture: pic, labelledBy: c.labelledBy, series: lines, top, bottom,
+          colours: c.series.map((i) => (i % 8) + 1),
           says: (s, i) => {
             const series = c.drawn[s]!;
             const p = series.points[i]!;

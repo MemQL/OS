@@ -1,8 +1,13 @@
 package pieces
 
 import (
+	"errors"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"math"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -54,6 +59,59 @@ func TestFinite(t *testing.T) {
 		err := finite("the value", v)
 		if err == nil || !strings.Contains(err.Error(), "the value") {
 			t.Errorf("finite(%v) = %v, want an error naming the value", v, err)
+		}
+	}
+}
+
+func TestValue(t *testing.T) {
+	one := 1.5
+	if err := value("v", nil); err != nil {
+		t.Errorf("value(nil) = %v, want nil: a missing value is allowed", err)
+	}
+	if err := value("v", &one); err != nil {
+		t.Errorf("value(1.5) = %v", err)
+	}
+	nan := math.NaN()
+	if err := value("the value before", &nan); err == nil || !strings.Contains(err.Error(), "the value before") {
+		t.Errorf("value(NaN) = %v, want an error naming the value", err)
+	}
+}
+
+func TestFirstError(t *testing.T) {
+	a, b := errors.New("a"), errors.New("b")
+	if err := firstError(); err != nil {
+		t.Errorf("firstError() = %v", err)
+	}
+	if err := firstError(nil, a, b); err != a {
+		t.Errorf("firstError(nil, a, b) = %v, want a", err)
+	}
+}
+
+// The checks every kind shares are declared in pieces.go, so a kind built
+// beside another finds them there and writes none of its own.
+func TestSharedCheckHelpersLiveInPiecesGo(t *testing.T) {
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	where := map[string]string{}
+	for _, f := range files {
+		if strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), f, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range file.Decls {
+			if fn, ok := d.(*ast.FuncDecl); ok && fn.Recv == nil {
+				where[fn.Name.Name] = f
+			}
+		}
+	}
+	for _, name := range []string{"isID", "chars", "finite", "value", "firstError"} {
+		if where[name] != "pieces.go" {
+			t.Errorf("%s is declared in %q, want pieces.go", name, where[name])
 		}
 	}
 }
