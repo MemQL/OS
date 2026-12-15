@@ -418,8 +418,9 @@ var lookRetries atomic.Int64
 var lookConflicts atomic.Int64
 
 // LookRetries is how many changes to a person's look lost to another write
-// of the row and were made again, in this program: a live test reads it to
-// know that its race was run.
+// of the row and were made again, in this program: a test reads it to report
+// how often a race was met. A change that lost twice is not in it; see
+// LookConflicts.
 func LookRetries() int64 { return lookRetries.Load() }
 
 // LookConflicts is how many changes to a person's look lost twice to other

@@ -572,16 +572,17 @@ func twin(prop string) (name string, known bool) {
 	return t, ruled[t] || refusedProp(t)
 }
 
-// noStandard are the properties that only a browser's prefix names: the
-// unprefixed name is no property.
-var noStandard = map[string]bool{"box-reflect": true}
+// knownTwins are the properties a browser's prefix spells that have an
+// unprefixed form the check has no rule for. Any other prefixed property is
+// not known to have one, and is told to use the standard property if there is one.
+var knownTwins = map[string]bool{"tab-size": true, "hyphens": true, "text-size-adjust": true}
 
 // unprefixed is the property a prefixed one is the browser's own form of:
 // the written name without its -webkit-, -moz-, -ms- or -o-. ok is false
-// when there is none: another prefix, or a property no standard has.
+// unless the name is on the list of known twins.
 func unprefixed(prop string) (name string, ok bool) {
 	p := prefix.FindString(prop)
-	if p == "" || noStandard[prop[len(p):]] {
+	if p == "" || !knownTwins[prop[len(p):]] {
 		return "", false
 	}
 	return prop[len(p):], true
@@ -820,7 +821,7 @@ func (c *checker) declaration(d declaration, block []declaration) {
 		if t, ok := unprefixed(d.prop); ok {
 			add(7, "a browser's own property a skin may not set: write the unprefixed property "+t)
 		} else {
-			add(7, "a browser's own property with no unprefixed property; a skin may not set it at all")
+			add(7, "a browser's own property a skin may not set; use the standard property if there is one")
 		}
 	}
 	d.prop = prop
