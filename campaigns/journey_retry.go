@@ -48,12 +48,19 @@ func (w *Worker) handleRetryEnrollments(ctx context.Context, args map[string]any
 	if err = w.requireJourneyOrganization(ctx, j.AccountID); err != nil {
 		return nil, err
 	}
+	// The engine asks the builtin's part of the caller's session role only, and
+	// the guard asks none of the instance's resets below: the manage part in the
+	// automation's own organization is asked here, before any run is looked for.
+	if err = w.requireManagePart(ctx, j.AccountID); err != nil {
+		return nil, err
+	}
 	if j.Status == "archived" {
 		return nil, errJourneyArchived
 	}
 	// The runs are read and reset as the instance: they are the journey
 	// owner's rows, not the caller's, and the caller has been judged by their
-	// own read of the automation and their right to send in its organization.
+	// own read of the automation, their right to send in its organization and
+	// their manage part there.
 	system, err := asInstance(ctx, "journeys")
 	if err != nil {
 		return nil, err
@@ -106,8 +113,20 @@ func (w *Worker) handleRetryEnrollments(ctx context.Context, args map[string]any
 // (why sends wait, say) is the drain's to keep, and a run that fails again notes
 // its reason again. It reads the automation and its failed runs under the
 // journey gate the drain notes the error under.
+//
+// A gate that is busy (a drain step holds it) leaves the error, which the drain
+// clears when it next sends, and the node logs that it was left. The runs are
+// started again, which is what the caller asked, so the call answers that:
+// told to try again, the caller would find nothing failed, and the error would
+// stay.
 func (w *Worker) clearRetriedJourneyError(ctx, system context.Context, id string, reasons map[string]bool) error {
 	hold, err := w.takeGate(context.WithoutCancel(ctx), journeyLock(id), errJourneyLocked)
+	if errors.Is(err, errJourneyLocked) {
+		if w.logger != nil {
+			w.logger.Warn("campaigns: a retry could not clear the automation error; its lock was busy", "journey", id)
+		}
+		return nil
+	}
 	if err != nil {
 		return err
 	}

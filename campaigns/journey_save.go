@@ -289,52 +289,6 @@ func (w *Worker) journeyIssues(ctx context.Context, accountID string, d journeyD
 	return issues, nil
 }
 
-// sendHeld is a send refused because of configuration an operator can fix
-// where it stands: the template is not published (a draft, or archived), the
-// sender is turned off or no longer exists, or the organization is not
-// active. Nothing about the person or the message is wrong, and nothing was
-// attempted. An automation holds the step until the configuration is fixed,
-// spending no attempt on it, and says why with reason: a sentence for the
-// operator that names what to fix. Every other refusal is not held.
-//
-// To an owner's own call it is a refusal like any other: errors.Is matches it
-// to memql.ErrInvalidArgument, so the caller is told InvalidArgument and the
-// node logs a refusal. Code that holds a step asks errors.As first.
-type sendHeld struct{ reason string }
-
-func (h sendHeld) Error() string { return h.reason }
-
-// Is makes a held send memql.ErrInvalidArgument to errors.Is.
-func (sendHeld) Is(target error) bool { return target == memql.ErrInvalidArgument }
-
-// requireJourneyOrganization asks the caller's right to send in the
-// organization of an automation, and then whether the organization is
-// active.
-func (w *Worker) requireJourneyOrganization(ctx context.Context, account string) error {
-	if err := w.requireSendAuthority(ctx, account); err != nil {
-		return err
-	}
-	// Organization status is operational state. Read it as the instance only
-	// AFTER resolving the real owner's current scoped write authority.
-	instance, err := asInstance(ctx, "accounts")
-	if err != nil {
-		return err
-	}
-	rows, err := w.store.rows(instance, "clientAccountById", map[string]any{"accountId": accountRef(account)})
-	if err != nil {
-		return err
-	}
-	if len(rows) != 1 {
-		return errOrganizationClosed
-	}
-	// An organization that is filed away comes back by an operator's decision; its
-	// automations hold their sends until then (sendHeld).
-	if str(rows[0], "status") != "active" {
-		return sendHeld{reason: "The organization is not active. Make it active again to send this email."}
-	}
-	return nil
-}
-
 // journeyDraftValues is a draft as a journey write's arguments, with its
 // description written even when empty.
 func journeyDraftValues(d journeyDraft) map[string]any {
@@ -363,12 +317,25 @@ func (w *Worker) handleSaveJourney(ctx context.Context, args map[string]any, _ i
 	if w.hold == nil {
 		return nil, errors.New("automation coordination is unavailable")
 	}
+	// Before the lock, the caller must be able to send in the organization and
+	// to manage its email, so that somebody who may not costs no lock: the
+	// automation's lock is every drain step's. Under it both are asked again,
+	// with whether the organization is active.
+	if err = w.requireSendAuthority(ctx, account); err != nil {
+		return nil, err
+	}
+	if err = w.requireManagePart(ctx, account); err != nil {
+		return nil, err
+	}
 	hold, err := w.takeGate(context.WithoutCancel(ctx), journeyLock(id), errJourneyLocked)
 	if err != nil {
 		return nil, err
 	}
 	defer hold.Release()
 	if err = w.requireJourneyOrganization(ctx, account); err != nil {
+		return nil, err
+	}
+	if err = w.requireManagePart(ctx, account); err != nil {
 		return nil, err
 	}
 	prior, err := w.journeyByID(ctx, id)
@@ -443,13 +410,30 @@ func (w *Worker) handleSetJourneyState(ctx context.Context, args map[string]any,
 	if w.hold == nil {
 		return nil, errors.New(selectAutomation)
 	}
+	// The automation is read before its lock for its organization, where the
+	// caller must be able to send and to manage its email, so that somebody who
+	// may not costs no lock: the automation's lock is every drain step's. Under
+	// the lock it is read again, and what it is then decides, with both asked
+	// again and whether the organization is active.
+	row, err := w.journeyByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if row == nil {
+		return nil, errNoJourney
+	}
+	if err = w.requireSendAuthority(ctx, str(row, "accountId")); err != nil {
+		return nil, err
+	}
+	if err = w.requireManagePart(ctx, str(row, "accountId")); err != nil {
+		return nil, err
+	}
 	hold, err := w.takeGate(context.WithoutCancel(ctx), journeyLock(id), errJourneyLocked)
 	if err != nil {
 		return nil, err
 	}
 	defer hold.Release()
-	row, err := w.journeyByID(ctx, id)
-	if err != nil {
+	if row, err = w.journeyByID(ctx, id); err != nil {
 		return nil, err
 	}
 	if row == nil {
@@ -460,6 +444,9 @@ func (w *Worker) handleSetJourneyState(ctx context.Context, args map[string]any,
 		return nil, err
 	}
 	if err = w.requireJourneyOrganization(ctx, j.AccountID); err != nil {
+		return nil, err
+	}
+	if err = w.requireManagePart(ctx, j.AccountID); err != nil {
 		return nil, err
 	}
 	if j.Status == "archived" {

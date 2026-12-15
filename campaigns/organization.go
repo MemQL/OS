@@ -8,8 +8,9 @@ import (
 )
 
 // organization.go -- the organization a change or a send is for: whether two
-// rows are in the same one, whether the caller may use it at all, and whether
-// the caller may send in it.
+// rows are in the same one, whether the caller may use it at all, whether the
+// caller may send in it and manage its email, and whether its automations'
+// sends are held there.
 
 // sameOrganization reports whether two account ids name one organization.
 // Authorization to read two organizations never authorizes mailing one with
@@ -44,6 +45,9 @@ func (forbidden) Is(target error) bool { return target == memql.ErrCapabilityNot
 // that answers a refusal by what it is reads it without reading its text.
 var errNoSendAuthority = forbidden("campaign send requires write permission in this organization")
 
+// errNoManagePart is requireManagePart's refusal.
+var errNoManagePart = forbidden("campaign manage permission is required in this organization")
+
 // errOrganizationClosed is requireOrganization's refusal.
 var errOrganizationClosed = refusal("organization is not active or accessible")
 
@@ -54,6 +58,19 @@ var errOrganizationClosed = refusal("organization is not active or accessible")
 func (w *Worker) requireSendAuthority(ctx context.Context, account string) error {
 	if w.capable == nil || !w.capable(ctx, bare(account), auth.VerbUpdate, auth.ResourceData) {
 		return errNoSendAuthority
+	}
+	return nil
+}
+
+// requireManagePart asks the caller's manage part in the organization. Every
+// builtin of the app asks it too, but the engine asks it of the caller's
+// session role alone, whatever organization the call is for. The guard asks it
+// again of a person's write of an owner-made row there, and of no write the
+// instance makes: a change written as the instance (a retry's reset of a run)
+// has this check alone.
+func (w *Worker) requireManagePart(ctx context.Context, account string) error {
+	if w.capable == nil || !w.capable(ctx, bare(account), auth.VerbExecute, managePart) {
+		return errNoManagePart
 	}
 	return nil
 }
@@ -72,6 +89,52 @@ func (w *Worker) requireOrganization(ctx context.Context, accountID string) erro
 	}
 	if len(accounts) != 1 || str(accounts[0], "status") != "active" {
 		return errOrganizationClosed
+	}
+	return nil
+}
+
+// sendHeld is a send refused because of configuration an operator can fix
+// where it stands: the template is not published (a draft, or archived), the
+// sender is turned off or no longer exists, or the organization is not
+// active. Nothing about the person or the message is wrong, and nothing was
+// attempted. An automation holds the step until the configuration is fixed,
+// spending no attempt on it, and says why with reason: a sentence for the
+// operator that names what to fix. Every other refusal is not held.
+//
+// To an owner's own call it is a refusal like any other: errors.Is matches it
+// to memql.ErrInvalidArgument, so the caller is told InvalidArgument and the
+// node logs a refusal. Code that holds a step asks errors.As first.
+type sendHeld struct{ reason string }
+
+func (h sendHeld) Error() string { return h.reason }
+
+// Is makes a held send memql.ErrInvalidArgument to errors.Is.
+func (sendHeld) Is(target error) bool { return target == memql.ErrInvalidArgument }
+
+// requireJourneyOrganization asks the caller's right to send in the
+// organization of an automation, and then whether the organization is
+// active.
+func (w *Worker) requireJourneyOrganization(ctx context.Context, account string) error {
+	if err := w.requireSendAuthority(ctx, account); err != nil {
+		return err
+	}
+	// Organization status is operational state. Read it as the instance only
+	// AFTER resolving the real owner's current scoped write authority.
+	instance, err := asInstance(ctx, "accounts")
+	if err != nil {
+		return err
+	}
+	rows, err := w.store.rows(instance, "clientAccountById", map[string]any{"accountId": accountRef(account)})
+	if err != nil {
+		return err
+	}
+	if len(rows) != 1 {
+		return errOrganizationClosed
+	}
+	// An organization that is filed away comes back by an operator's decision; its
+	// automations hold their sends until then (sendHeld).
+	if str(rows[0], "status") != "active" {
+		return sendHeld{reason: "The organization is not active. Make it active again to send this email."}
 	}
 	return nil
 }

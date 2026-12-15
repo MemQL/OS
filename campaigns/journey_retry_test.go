@@ -1,13 +1,16 @@
 package campaigns
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -202,11 +205,12 @@ func TestRetryResetsOnlyFailedEnrollments(t *testing.T) {
 // drain's: the retry reads it again under the lock and leaves it.
 func TestARetryLeavesARunThatMovedOnSinceItsScan(t *testing.T) {
 	for name, moved := range map[string]map[string]any{
-		"retried already":       {"status": "active"},
-		"at another step":       {"stepId": "later"},
-		"of another owner":      {"ownerUserId": "v1:identity:user:owner-2"},
-		"of another automation": {"journeyId": "v1:campaigns:journey:j2"},
-		"gone":                  nil,
+		"retried already":         {"status": "active"},
+		"at another step":         {"stepId": "later"},
+		"of another owner":        {"ownerUserId": "v1:identity:user:owner-2"},
+		"of another automation":   {"journeyId": "v1:campaigns:journey:j2"},
+		"of another organization": {"accountId": "v1:accounts:account:client-b"},
+		"gone":                    nil,
 	} {
 		t.Run(name, func(t *testing.T) {
 			sw := retryWorld(t)
@@ -289,6 +293,86 @@ func TestARetryThatLeavesNothingFailedClearsTheAutomationsError(t *testing.T) {
 			t.Errorf("the automation says %q while e2 is still failed", said)
 		}
 	})
+}
+
+// The runs are reset before the automation's error is looked at, under the
+// automation's lock. A retry that finds that lock busy (a drain step holds it)
+// has still started the runs again: it answers so, and logs the error it left,
+// which the drain clears when the next email goes out. Told to try again, the
+// caller would find nothing failed, and the error would stay.
+func TestARetryWhoseClearingFindsTheLockBusyIsDone(t *testing.T) {
+	sw := retryWorld(t)
+	var logged bytes.Buffer
+	sw.w.logger = slog.New(slog.NewTextHandler(&logged, nil))
+	hold := sw.w.hold
+	sw.w.hold = func(ctx context.Context, keys ...string) (gateHold, error) {
+		if slices.Equal(keys, []string{"campaign-journey:journey:j1"}) {
+			return nil, fmt.Errorf("%w: lock wait ended", memql.ErrWriteGateBusy)
+		}
+		return hold(ctx, keys...)
+	}
+	if n := sw.retried(); n != 1 {
+		t.Fatalf("retried %d, want 1", n)
+	}
+	if row := sw.engine.row("journeyEnrollment", "e1"); row["status"] != "active" || row["lastError"] != "" {
+		t.Errorf("the run is %v, want it started again", row)
+	}
+	if said := sw.engine.row("journey", "j1")["lastError"]; said != runFailed {
+		t.Errorf("the automation says %q, want its error left", said)
+	}
+	if writes := sw.engine.writes(); len(writes) != 1 {
+		t.Errorf("writes = %v, want the reset alone", writes)
+	}
+	if text := logged.String(); !strings.Contains(text, "level=WARN") || !strings.Contains(text, "could not clear the automation error") ||
+		!strings.Contains(text, "journey=j1") {
+		t.Errorf("logged %q, want a warning that names the automation whose error was left", text)
+	}
+	if _, held := sw.gate.snapshot(); held != 0 {
+		t.Errorf("%d locks still held", held)
+	}
+}
+
+// A retry's reset of a run is one step phase, as a drain step is: the run is
+// read again, and its locks checked before the reset is written, on a context
+// that ends stepPhaseCeiling after the locks were taken, so a retry stalled on
+// the engine gives them back. The write itself is waited for lockedWriteLimit
+// at most (detachedWrite), which ends within the phase.
+func TestARetrysResetIsOneStepPhase(t *testing.T) {
+	sw := retryWorld(t)
+	var checked []context.Context
+	sw.gate.verifying = func(ctx context.Context, keys []string) {
+		if len(keys) == 3 {
+			checked = append(checked, ctx)
+		}
+	}
+	start := time.Now()
+	if n := sw.retried(); n != 1 {
+		t.Fatalf("retried %d, want 1", n)
+	}
+	end := time.Now()
+	inPhase := func(what string, ctx context.Context) time.Time {
+		t.Helper()
+		deadline, ok := ctx.Deadline()
+		if !ok || deadline.Before(start.Add(stepPhaseCeiling)) || deadline.After(end.Add(stepPhaseCeiling)) {
+			t.Errorf("%s had the deadline %v (%v), want stepPhaseCeiling after the run's locks were taken", what, deadline, ok)
+		}
+		return deadline
+	}
+	reads := sw.engine.statements("query journeyEnrollmentById")
+	if len(reads) != 1 || len(checked) != 1 {
+		t.Fatalf("the run was read again %d times and its locks checked %d times, want once each", len(reads), len(checked))
+	}
+	phase := inPhase("the run's second read", reads[0].ctx)
+	if deadline := inPhase("the check of the run's locks", checked[0]); !deadline.Equal(phase) {
+		t.Errorf("the locks were checked in another phase than the read: %v, %v", deadline, phase)
+	}
+	writes := sw.engine.writes()
+	_, name, _ := parseRenderedCall(writes[0].statement)
+	deadline, ok := writes[0].ctx.Deadline()
+	if name != "advanceJourneyEnrollment" || !ok || deadline.After(phase) ||
+		deadline.Before(start.Add(lockedWriteLimit)) || deadline.After(end.Add(lockedWriteLimit)) {
+		t.Errorf("%s was written with the deadline %v (%v), want lockedWriteLimit after it started, within the phase that ends %v", name, deadline, ok, phase)
+	}
 }
 
 func TestRetryEnrollmentIDsMustBeText(t *testing.T) {

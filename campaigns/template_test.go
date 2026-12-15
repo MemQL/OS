@@ -70,8 +70,9 @@ var (
 // runs (failedEnrollments). A write is checked as the engine checks it before
 // anything is kept: its arguments against the mutation's in mutations.memql,
 // then the app's guard over the row as it will be stored, with the stored one
-// as its prior, reading the rows it names by their ids. Every statement is
-// recorded with the context it ran on, and must parse.
+// as its prior, reading the rows it names by their ids and asking holds for the
+// parts a person holds. Every statement is recorded with the context it ran on,
+// and must parse.
 type savingEngine struct {
 	mu       sync.Mutex
 	calls    []engineCall
@@ -80,6 +81,9 @@ type savingEngine struct {
 	declared map[string]map[string]bool
 	// refuse answers a mutation, by name, with an error, and keeps nothing.
 	refuse map[string]error
+	// holds answers the guard whether a person holds a part in an account; nil
+	// holds every part. The instance holds every part, as holdsFor answers.
+	holds func(account, part string) bool
 }
 
 func newSavingEngine(t *testing.T) *savingEngine {
@@ -230,7 +234,9 @@ func (e *savingEngine) keep(ctx context.Context, mutation string, args map[strin
 	if err := checkWrite(ctx, guarded{
 		Concept: "v1:campaigns:" + write.concept, Mutation: mutation, ID: id, Prior: prior, Row: row,
 		Permit: p, Permitted: permitted, Internal: auth.OriginFromContext(ctx).IsInternal(), Instance: ac != nil && ac.Synthetic,
-		Holds: func(string, string) bool { return true },
+		Holds: func(account, part string) bool {
+			return (ac != nil && ac.Synthetic) || e.holds == nil || e.holds(account, part)
+		},
 		Read: func(_ context.Context, op string, args map[string]any) ([]map[string]any, error) {
 			return e.byID(op, args), nil
 		},
@@ -310,14 +316,16 @@ func parseRenderedCall(statement string) (kind, name string, args map[string]any
 // holdLog stands in for the gate pool: it records each key taken, and holds it
 // until its hold is given back. A test can make every take fail (err), a hold
 // say its locks are gone (lost), or something happen just as a lock is taken
-// (taking): the moment after which the save decides.
+// (taking): the moment after which the save decides. verifying, when set, is
+// told the context and the keys of every check of a hold (Verify).
 type holdLog struct {
-	mu     sync.Mutex
-	taken  []string
-	held   map[string]int
-	err    error
-	lost   bool
-	taking func()
+	mu        sync.Mutex
+	taken     []string
+	held      map[string]int
+	err       error
+	lost      bool
+	taking    func()
+	verifying func(ctx context.Context, keys []string)
 }
 
 func (g *holdLog) hold(_ context.Context, keys ...string) (gateHold, error) {
@@ -371,9 +379,12 @@ func (h *loggedHold) Release() {
 	})
 }
 
-func (h *loggedHold) Verify(context.Context) error {
+func (h *loggedHold) Verify(ctx context.Context) error {
 	h.log.mu.Lock()
 	defer h.log.mu.Unlock()
+	if h.log.verifying != nil {
+		h.log.verifying(ctx, h.keys)
+	}
 	if h.log.lost {
 		return memql.ErrWriteGateLost
 	}
@@ -459,6 +470,10 @@ func newSaveWorld(t *testing.T) *saveWorld {
 		},
 		hold: sw.gate.hold,
 		now:  func() time.Time { return templateNow },
+	}
+	// The guard asks the parts a person holds of what the world allows them.
+	sw.engine.holds = func(account, part string) bool {
+		return sw.capable == nil || sw.capable(account, auth.VerbExecute, part)
 	}
 	return sw
 }
