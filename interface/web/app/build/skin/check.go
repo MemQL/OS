@@ -5,13 +5,18 @@
 //
 // The check reads a stylesheet as far as the rules need, not as a browser
 // parses it, and it judges values one declaration at a time. It does not try
-// to catch what is drawn with allowed values: a huge inset shadow or a
-// gradient of surfaces painted over a box, a transform or size that shrinks
-// a control to nothing, text the colour of what is behind it through a
-// surface mix, an element moved off its place with margins, a pseudo-element
-// laid over a control, a text-shadow used to move text, or anything else that
-// needs to know the layout. For those the measurement of looks and the
-// pictures are the second line of defence, with review.
+// to catch what is drawn with allowed values, which needs the layout:
+// compounded opacity (a faded box inside a faded box), a control shrunk by
+// scale, a transform, a zero width or height or a max-height, negative
+// letter-spacing, a pseudo-element laid over a control, a text-shadow used to
+// move text, a huge inset shadow or a gradient of surfaces painted over a
+// box, text the colour of what is behind it through a surface mix, or an
+// element moved off its place with margins. The measurement of looks
+// (make test-looks) and the pictures are what catch those, with review.
+//
+// Where it can, the check allows a list rather than refuses one: a prefixed
+// property is judged as its twin, a font size is a plain size or the look's,
+// and a string holds only symbols and punctuation of named blocks.
 package skin
 
 import (
@@ -95,8 +100,12 @@ var (
 	textFuncs     = regexp.MustCompile(`(?i)\bcounters?\(`)
 	attr          = regexp.MustCompile(`(?i)\battr\(`)
 	featureTag    = regexp.MustCompile(`^[A-Za-z0-9]{4}$`)
-	zero          = regexp.MustCompile(`^[+-]?(0*\.?0+|0+\.)([a-z%]+)?$`)
-	vendor        = regexp.MustCompile(`(?i)^-(webkit|moz)-`)
+	prefix        = regexp.MustCompile(`^-(webkit|moz|ms|o)-`)
+	vendor        = regexp.MustCompile(`(?i)^-(webkit|moz|ms|o)-`)
+	plainNumber   = regexp.MustCompile(`^(\d+\.?\d*|\.\d+)$`)
+	plainSize     = regexp.MustCompile(`^(\d+\.?\d*|\.\d+)(px|em|rem|%)$`)
+	lookFontSize  = regexp.MustCompile(`^(?i:var)\((--mi-size-[A-Za-z0-9_-]+|--mi-name-size|--mi-name-small|--mi-mark-size)\)$`)
+	lookValue     = regexp.MustCompile(`^(?i:var)\(--mi-[A-Za-z0-9_-]+\)$`)
 	backdrops     = regexp.MustCompile(`(?i)^(blur|saturate)\($`)
 	motion        = regexp.MustCompile(`^\(\s*prefers-reduced-motion\s*(:\s*(reduce|no-preference)\s*)?\)$`)
 	opacityFilter = regexp.MustCompile(`opacity\(([^)]*)\)`)
@@ -425,7 +434,7 @@ func varNames(value string) []string {
 // textInks are the properties that colour text or what is drawn with it, and
 // whether transparent is allowed for each: never for the text itself.
 var textInks = map[string]bool{
-	"color": false, "-webkit-text-fill-color": false,
+	"color": false, "-webkit-text-fill-color": false, "fill": false, "stroke": false,
 	"-webkit-text-stroke-color": true, "text-emphasis-color": true,
 }
 
@@ -433,29 +442,121 @@ var textInks = map[string]bool{
 // colour they name is an ink.
 var textShorthands = map[string]bool{"text-emphasis": true, "-webkit-text-stroke": true}
 
-// lines are the properties that colour a caret or a line by the text, and
-// may take any colour of the palette.
-var lines = map[string]bool{"caret-color": true, "text-decoration-color": true, "text-decoration": true}
+// lines are the properties that colour a caret, a line by the text or a
+// tap, and may take any colour of the palette.
+var lines = map[string]bool{
+	"caret-color": true, "text-decoration-color": true, "text-decoration": true, "-webkit-tap-highlight-color": true,
+}
 
-// refused are the properties a skin never sets: they hide, cut away or move
-// what is drawn.
+// refused are the properties a skin never sets: they hide, cut away, shrink
+// or move what is drawn.
 var refused = map[string]bool{
 	"visibility": true, "pointer-events": true, "content-visibility": true, "all": true,
-	"clip-path": true, "clip": true, "text-indent": true,
+	"clip-path": true, "clip": true, "text-indent": true, "font-size-adjust": true, "zoom": true,
+	"text-security": true,
 }
 
 // refusedProp says whether a skin may not set the property at all.
 func refusedProp(prop string) bool {
-	return refused[prop] || prop == "mask" || strings.HasPrefix(prop, "mask-") || strings.HasPrefix(prop, "-webkit-mask") ||
+	return refused[prop] || prop == "mask" || strings.HasPrefix(prop, "mask-") ||
 		prop == "border-image" || strings.HasPrefix(prop, "border-image-")
+}
+
+// keptPrefixed are the prefixed properties a skin may write as they are,
+// with no twin: the line clamp, the text's fill and stroke, smoothing and
+// the tap's highlight.
+var keptPrefixed = map[string]bool{
+	"-webkit-line-clamp": true, "-webkit-box-orient": true, "-webkit-text-fill-color": true,
+	"-webkit-text-stroke": true, "-webkit-text-stroke-color": true, "-webkit-text-stroke-width": true,
+	"-webkit-font-smoothing": true, "-moz-osx-font-smoothing": true, "-webkit-tap-highlight-color": true,
+}
+
+// ruled are the unprefixed properties the check has a rule for, besides
+// those it refuses: a prefixed property is judged as one of them, or refused.
+var ruled = map[string]bool{
+	"appearance": true, "user-select": true, "backdrop-filter": true, "filter": true, "opacity": true,
+	"display": true, "position": true, "z-index": true, "font-size": true, "line-height": true,
+	"list-style": true, "list-style-type": true, "content": true, "font": true, "font-family": true,
+	"font-feature-settings": true, "font-variation-settings": true, "color": true, "fill": true, "stroke": true,
+	"caret-color": true, "text-decoration": true, "text-decoration-color": true, "text-emphasis": true,
+	"text-emphasis-color": true, "background": true, "background-color": true, "background-image": true,
+	"box-shadow": true, "transition": true, "transition-property": true, "will-change": true,
+	"mix-blend-mode": true,
+}
+
+// twin is the property a written one is judged as: a prefixed property as
+// its unprefixed twin, unless it is kept as it is. known is false for a
+// prefixed property whose twin the check has no rule for.
+func twin(prop string) (name string, known bool) {
+	p := prefix.FindString(prop)
+	if p == "" || keptPrefixed[prop] {
+		return prop, true
+	}
+	t := prop[len(p):]
+	return t, ruled[t] || refusedProp(t)
+}
+
+// browserWords are the prefixed value words a skin may write, by property.
+var browserWords = map[string]map[string]bool{
+	"display": {"-webkit-box": true, "-webkit-inline-box": true},
+}
+
+// sizes are the properties that may be the available size.
+var sizes = map[string]bool{
+	"width": true, "min-width": true, "max-width": true, "height": true, "min-height": true, "max-height": true,
+	"inline-size": true, "min-inline-size": true, "max-inline-size": true,
+	"block-size": true, "min-block-size": true, "max-block-size": true,
+}
+
+// browserWord says whether a prefixed value word is allowed in the property.
+func browserWord(prop, w string) bool {
+	w = strings.ToLower(w)
+	if browserWords[prop][w] {
+		return true
+	}
+	return sizes[prop] && (w == "-webkit-fill-available" || w == "-moz-available")
 }
 
 // listStyles are the markers a list may have.
 var listStyles = map[string]bool{"none": true, "disc": true, "circle": true, "square": true}
 
-// lookValues are the custom properties the look sets for sizes and spacing,
-// which a skin reads and never sets anew.
-var lookValues = []string{"--mi-size-", "--mi-space-", "--mi-control", "--mi-radius", "--mi-fast", "--mi-slow"}
+// globals are the words every property takes. Where a property is held to a
+// list they are allowed: they cannot hide or pin what a skin could not.
+var globals = map[string]bool{"inherit": true, "initial": true, "unset": true, "revert": true, "revert-layer": true}
+
+// minFontSizes are the least plain font size in each unit a skin may write.
+var minFontSizes = map[string]float64{"px": 8, "em": 0.5, "rem": 0.5, "%": 50}
+
+// fontSize says whether a font size is allowed: a plain size of at least the
+// least of its unit, or exactly one of the look's sizes.
+func fontSize(value, lower string) bool {
+	if lookFontSize.MatchString(value) {
+		return true
+	}
+	m := plainSize.FindStringSubmatch(lower)
+	if m == nil {
+		return false
+	}
+	n, err := strconv.ParseFloat(m[1], 64)
+	return err == nil && n >= minFontSizes[m[2]]
+}
+
+// lineHeight says whether a line height is allowed: normal, a plain number
+// or size above zero, or one of the look's values.
+func lineHeight(value, lower string) bool {
+	if lower == "normal" || lookValue.MatchString(value) {
+		return true
+	}
+	num := strings.TrimRight(lower, "pxrem%")
+	if num != lower && !plainSize.MatchString(lower) {
+		return false
+	}
+	if !plainNumber.MatchString(num) {
+		return false
+	}
+	n, err := strconv.ParseFloat(num, 64)
+	return err == nil && n > 0
+}
 
 // positions are the positions a skin may set; absolute only on a
 // pseudo-element.
@@ -467,7 +568,13 @@ const minOpacity = 0.3
 
 // declaration checks one declaration, with the others of its block beside it.
 func (c *checker) declaration(d declaration, block []declaration) {
-	add := func(rule int, why string) { c.add(rule, d.line, fmt.Sprintf("%s: %s (%s)", d.prop, d.value, why)) }
+	written := d.prop
+	add := func(rule int, why string) { c.add(rule, d.line, fmt.Sprintf("%s: %s (%s)", written, d.value, why)) }
+	prop, known := twin(d.prop)
+	if !known {
+		add(7, "a browser's own property a skin may not set")
+	}
+	d.prop = prop
 	value := d.value
 	if important.MatchString(value) {
 		add(7, "!important")
@@ -477,15 +584,18 @@ func (c *checker) declaration(d declaration, block []declaration) {
 	lower := strings.ToLower(bare)
 	names := varNames(bare)
 	refers := len(names) > 0
+	global := globals[strings.TrimSpace(lower)]
 
-	// 3. No colour written out.
+	// 3. No colour written out; and a skin's own properties are its own.
 	switch {
 	case strings.HasPrefix(d.prop, "--mi-c-"), strings.HasPrefix(d.prop, "--mi-l-"), strings.HasPrefix(d.prop, "--mi-d-"):
 		add(3, "a palette colour is not set anew")
 	case strings.HasPrefix(d.prop, "--mi-font-"):
 		add(9, "a look's font is not set anew")
-	case slices.ContainsFunc(lookValues, func(p string) bool { return strings.HasPrefix(d.prop, p) }):
-		add(7, "a look's size is not set anew")
+	case strings.HasPrefix(strings.ToLower(d.prop), "--mi-"):
+		add(7, "--mi- names are the look's; a skin's own start with --sk-")
+	case strings.HasPrefix(d.prop, "--") && !strings.HasPrefix(d.prop, "--sk-"):
+		add(7, "a skin's own property starts with --sk-")
 	}
 	if strings.Contains(bare, "#") {
 		add(3, "a colour written with #")
@@ -497,8 +607,8 @@ func (c *checker) declaration(d declaration, block []declaration) {
 		if !strings.HasPrefix(w, "--") && !strings.HasSuffix(w, "(") && namedColours[strings.ToLower(w)] && !namesThings[d.prop] {
 			add(3, "the colour name "+w)
 		}
-		if vendor.MatchString(w) && !strings.HasSuffix(w, "(") {
-			add(3, "the browser's own word "+w)
+		if vendor.MatchString(w) && !namesThings[d.prop] && !browserWord(d.prop, w) && !fetches.MatchString(w) {
+			add(7, "a browser's own word: "+w)
 		}
 	}
 	for _, name := range names {
@@ -515,6 +625,7 @@ func (c *checker) declaration(d declaration, block []declaration) {
 		switch {
 		case slices.Contains(inks, value), strings.EqualFold(value, "inherit"), strings.EqualFold(value, "currentColor"):
 		case transparentOK && strings.EqualFold(value, "transparent"):
+		case (d.prop == "fill" || d.prop == "stroke") && strings.EqualFold(value, "none"):
 		case value == onAccent:
 			if !fills(block, accent) {
 				add(4, "onAccent only where the same rule sets the background to the accent")
@@ -561,23 +672,54 @@ func (c *checker) declaration(d declaration, block []declaration) {
 	if refusedProp(d.prop) {
 		add(7, d.prop+" is not set")
 	}
+	if refusedProp(d.prop) {
+		// Said above.
+	} else if global {
+		// A global word is allowed wherever a property is held to a list.
+	} else {
+		c.held(d, add, lower, refers)
+	}
+	if d.prop == "filter" {
+		if !pseudoElements(d.selector) {
+			add(7, "a filter only on ::before or ::after")
+		}
+	}
+
+	// 8. No words added.
+	c.words(d, add, value, bare)
+
+	// 9. Only the look's fonts.
+	if d.prop == "font-family" && !slices.Contains(fonts, value) && !strings.EqualFold(value, "inherit") {
+		add(9, "not one of the look's fonts")
+	}
+	if d.prop == "font" && !strings.EqualFold(value, "inherit") {
+		add(9, "the shorthand font may only inherit")
+	}
+}
+
+// held checks the properties rule 7 holds to a list of values.
+func (c *checker) held(d declaration, add func(int, string), lower string, refers bool) {
+	lower = strings.TrimSpace(lower)
 	switch d.prop {
+	case "mix-blend-mode":
+		if lower != "normal" {
+			add(7, "a blend is normal")
+		}
+	case "line-height":
+		if !lineHeight(d.value, lower) {
+			add(7, "a line height is normal, a plain number or size above zero, or the look's")
+		}
 	case "display":
 		if hasWord(lower, "none") || hasWord(lower, "contents") || refers {
 			add(7, "nothing is hidden or dissolved, and display is written out")
 		}
 	case "z-index":
-		if n, err := strconv.Atoi(strings.TrimSpace(lower)); lower != "auto" && (err != nil || n < 0) {
-			add(7, "z-index is auto or a whole number of at least 0, written out")
+		if lower != "auto" && !regexp.MustCompile(`^\d+$`).MatchString(lower) {
+			add(7, "z-index is auto or a plain whole number")
 		}
 	case "font-size":
-		if zero.MatchString(strings.TrimSpace(lower)) {
-			add(7, "a font size of zero")
-		}
-		for _, name := range names {
-			if !strings.HasPrefix(name, "--mi-") {
-				add(7, "a font size reads only the look's sizes")
-			}
+		if !fontSize(strings.TrimSpace(d.value), lower) {
+			add(7, "a font size is at least 8px, 0.5em, 0.5rem or 50%, written plainly, or var(--mi-size-…)")
 		}
 	case "list-style-type", "list-style":
 		for _, w := range strings.Fields(lower) {
@@ -609,57 +751,106 @@ func (c *checker) declaration(d declaration, block []declaration) {
 		}
 	case "opacity":
 		if !pseudoElements(d.selector) && !(opacity(lower) >= minOpacity) {
-			add(7, fmt.Sprintf("an element that is not a pseudo-element has an opacity of at least %v, written out", minOpacity))
+			add(7, fmt.Sprintf("an opacity is at least %v, written as a plain number, except on ::before or ::after", minOpacity))
 		}
 	case "filter":
-		if !pseudoElements(d.selector) {
-			add(7, "a filter only on ::before or ::after")
-		}
 		for _, m := range opacityFilter.FindAllStringSubmatch(lower, -1) {
 			if !pseudoElements(d.selector) && !(opacity(m[1]) >= minOpacity) {
-				add(7, fmt.Sprintf("an element that is not a pseudo-element is filtered to an opacity of at least %v, written out", minOpacity))
+				add(7, fmt.Sprintf("an opacity is at least %v, written as a plain number, except on ::before or ::after", minOpacity))
 			}
 		}
 	}
+}
 
-	// 8. No words added: no letter or digit in any string, and content is
-	// written out.
+// words checks rule 8: strings hold only symbols and punctuation, nothing
+// reads text from the page, and content is written out with no alternative
+// text but an empty one.
+func (c *checker) words(d declaration, add func(int, string), value, bare string) {
 	fontSettings := d.prop == "font-feature-settings" || d.prop == "font-variation-settings"
 	for _, s := range stringsIn(value) {
 		if fontSettings && featureTag.MatchString(s) {
 			continue
 		}
-		if strings.ContainsFunc(s, wordy) {
-			add(8, "a letter, a mark or a number in a string")
+		if strings.ContainsFunc(s, func(r rune) bool { return !symbol(r) }) {
+			add(8, "a string holds only spaces, symbols and punctuation")
 			break
 		}
 	}
 	if m := attr.FindString(bare); m != "" {
 		add(8, m+" reads text from the page")
 	}
-	if d.prop == "content" {
-		if m := textFuncs.FindString(value); m != "" {
-			add(8, m+" writes text")
-		}
-		if refers {
-			add(8, "content is written out, not read from a property")
-		}
+	if d.prop != "content" {
+		return
 	}
-
-	// 9. Only the look's fonts.
-	if d.prop == "font-family" && !slices.Contains(fonts, value) && !strings.EqualFold(value, "inherit") {
-		add(9, "not one of the look's fonts")
+	if m := textFuncs.FindString(value); m != "" {
+		add(8, m+" writes text")
 	}
-	if d.prop == "font" && !strings.EqualFold(value, "inherit") {
-		add(9, "the shorthand font may only inherit")
+	if len(varNames(bare)) > 0 {
+		add(8, "content is written out, not read from a property")
+	}
+	if parts := slashes(value); len(parts) > 2 {
+		add(8, "content has one alternative text at most")
+	} else if len(parts) == 2 {
+		if alt := strings.TrimSpace(parts[1]); alt != `""` && alt != "''" {
+			add(8, "an alternative text is empty: \"\"")
+		}
 	}
 }
 
-// wordy says whether r could be read as part of a word: a letter, a mark or
-// a number of any script, or an enclosed letter or number such as ① or 🅱.
-func wordy(r rune) bool {
-	return unicode.In(r, unicode.L, unicode.M, unicode.N) ||
-		(r >= 0x2460 && r <= 0x24FF) || (r >= 0x1F100 && r <= 0x1F2FF)
+// symbols are the blocks of symbols and punctuation a string may hold,
+// besides a space and ASCII's punctuation and symbols.
+var symbols = [][2]rune{
+	{0x00A1, 0x00BF}, {0x00D7, 0x00D7}, {0x00F7, 0x00F7}, // Latin-1 punctuation and symbols, × and ÷
+	{0x2010, 0x2027}, {0x2030, 0x205E}, // general punctuation
+	{0x2190, 0x21FF},                                     // arrows
+	{0x2200, 0x22FF},                                     // mathematical operators
+	{0x2300, 0x23FF},                                     // miscellaneous technical
+	{0x2500, 0x25FF},                                     // box drawing, block elements, geometric shapes
+	{0x2600, 0x26FF},                                     // miscellaneous symbols
+	{0x2700, 0x27BF},                                     // dingbats
+	{0x27F0, 0x27FF}, {0x2900, 0x297F}, {0x2B00, 0x2BFF}, // supplemental arrows, symbols and arrows
+}
+
+// symbol says whether a string may hold r: a space, ASCII punctuation or a
+// symbol, or a character of the blocks of symbols that is no letter, mark,
+// number or invisible format character.
+func symbol(r rune) bool {
+	if r < 0x80 {
+		return r == ' ' || (r > ' ' && r < 0x7F && !unicode.IsLetter(r) && !unicode.IsDigit(r))
+	}
+	if unicode.In(r, unicode.L, unicode.M, unicode.N, unicode.Cf, unicode.Zs, unicode.Zl, unicode.Zp) {
+		return false
+	}
+	for _, b := range symbols {
+		if r >= b[0] && r <= b[1] {
+			return true
+		}
+	}
+	return false
+}
+
+// slashes splits a value at each slash outside strings and parentheses.
+func slashes(v string) []string {
+	var out []string
+	depth, start := 0, 0
+	for i := 0; i < len(v); i++ {
+		switch v[i] {
+		case '"', '\'':
+			if end := stringEnd(v, i); end >= 0 {
+				i = end
+			}
+		case '(':
+			depth++
+		case ')':
+			depth--
+		case '/':
+			if depth == 0 {
+				out = append(out, v[start:i])
+				start = i + 1
+			}
+		}
+	}
+	return append(out, v[start:])
 }
 
 // fills says whether the block sets the background to exactly the colour.
@@ -725,6 +916,9 @@ func opacity(v string) float64 {
 	scale := 1.0
 	if p, ok := strings.CutSuffix(v, "%"); ok {
 		v, scale = p, 100
+	}
+	if !plainNumber.MatchString(v) {
+		return -1
 	}
 	n, err := strconv.ParseFloat(v, 64)
 	if err != nil {

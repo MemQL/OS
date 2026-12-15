@@ -19,7 +19,7 @@ func scoped(body string) string {
 // good is a small skin that uses everything the rules allow.
 const good = `/* A comment before the block. */
 @scope (.mi[data-look="tidy"]) to (:scope .mi) {
-  :scope { background-color: var(--mi-c-sunken); --mi-gap: var(--mi-space-4); }
+  :scope { background-color: var(--mi-c-sunken); --sk-gap: var(--mi-space-4); }
   .mi-column {
     background: linear-gradient(to bottom, var(--mi-c-surface), color-mix(in srgb, var(--mi-c-background) 60%, transparent));
     border: var(--mi-line) solid color-mix(in srgb, var(--mi-c-line) 50%, var(--mi-c-lineStrong));
@@ -62,9 +62,40 @@ const symbols = "@scope (.mi[data-look=\"tidy\"]) to (:scope .mi) {\n" +
 	"  @supports (backdrop-filter: blur(4px)) { .mi-column { border: none; } }\n" +
 	"}\n"
 
+// twins is a good skin that writes the prefixed forms a browser still needs,
+// sizes in the plain forms, a symbol with an empty alternative text, and the
+// global words where a property is held to a list.
+const twins = "@scope (.mi[data-look=\"tidy\"]) to (:scope .mi) {\n" +
+	"  .mi-column { backdrop-filter: blur(12px) saturate(1.4); -webkit-backdrop-filter: blur(12px) saturate(1.4); }\n" +
+	"  .mi-item p { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }\n" +
+	"  .mi-tag { display: -webkit-inline-box; }\n" +
+	"  .mi-action { user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }\n" +
+	"  .mi-option { -webkit-tap-highlight-color: var(--mi-c-wash); }\n" +
+	"  .mi-field input { appearance: none; -webkit-appearance: none; -moz-appearance: none; }\n" +
+	"  :scope { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; --sk-gap: 12px; }\n" +
+	"  .mi-column { width: -webkit-fill-available; max-width: -moz-available; gap: var(--sk-gap); }\n" +
+	"  .mi-column { transition: -webkit-backdrop-filter 1s, box-shadow var(--mi-fast); }\n" +
+	"  .mi-title { -webkit-text-stroke: 1px var(--mi-c-text); -webkit-text-stroke-width: 1px; -webkit-text-fill-color: var(--mi-c-text); }\n" +
+	"  .mi-small { font-size: .875rem; line-height: 1.4; }\n" +
+	"  .mi-a { font-size: 13px; line-height: 1.25em; }\n" +
+	"  .mi-b { font-size: 90%; line-height: normal; }\n" +
+	"  .mi-c { font-size: inherit; line-height: var(--mi-leading-tight); }\n" +
+	"  .mi-d { font-size: var(--mi-name-size); }\n" +
+	"  .mi-e { font-size: 0.5em; }\n" +
+	"  .mi-f { font-size: 8px; }\n" +
+	"  .mi-item::before { content: \"//\" / \"\"; }\n" +
+	"  .mi-item::after { content: \"→ — • ✓ · « » ¶ § × ÷ ‰ ⌘ ■ ☐ ✦ ⟶ ⤴ ⬤ ‐\"; }\n" +
+	"  .mi-quote { quotes: \"«\" \"»\"; }\n" +
+	"  .mi-tag { z-index: inherit; opacity: unset; list-style: revert; position: initial; display: unset; mix-blend-mode: normal; }\n" +
+	"  .mi-items { z-index: 0; line-height: initial; }\n" +
+	"  .mi-icon { fill: currentColor; stroke: var(--mi-c-text); }\n" +
+	"  .mi-mark { fill: none; stroke: none; }\n" +
+	"  .mi-action[data-weight=\"quiet\"] { text-decoration: underline wavy var(--mi-c-accentEdge) 1px; text-underline-offset: 3px; }\n" +
+	"}\n"
+
 // Every good skin passes as written and as the build minifies it.
 func TestGoodSkinsPassWrittenAndMinified(t *testing.T) {
-	for name, css := range map[string]string{"good": good, "symbols": symbols} {
+	for name, css := range map[string]string{"good": good, "symbols": symbols, "twins": twins} {
 		if problems := skin.Check("tidy", []byte(css)); len(problems) != 0 {
 			t.Errorf("%s as written was refused: %v", name, problems)
 		}
@@ -171,7 +202,6 @@ func TestEachRuleRefusesABadSkin(t *testing.T) {
 		{"text filled with nothing", 4, 2, scoped(".a { -webkit-text-fill-color: transparent; }")},
 		{"a text stroke of a line", 4, 2, scoped(".a { -webkit-text-stroke-color: var(--mi-c-line); }")},
 		{"an emphasis of the accent", 4, 2, scoped(".a { text-emphasis-color: var(--mi-c-accent); }")},
-		{"an emphasis of the accent", 4, 2, scoped(".a { text-emphasis-color: var(--mi-c-accent); }")},
 		{"a stroke of the line in the shorthand", 4, 2, scoped(".a { -webkit-text-stroke: 1px var(--mi-c-line); }")},
 		{"all", 7, 2, scoped(".a { all: unset; }")},
 		{"position -webkit-sticky", 7, 2, scoped(".a { position: -webkit-sticky; }")},
@@ -192,8 +222,8 @@ func TestEachRuleRefusesABadSkin(t *testing.T) {
 		{"a feature tag outside font settings", 8, 2, scoped(".a { quotes: \"tnum\" \"\"; }")},
 		{"a fill of the line", 4, 2, scoped(".a { -webkit-text-fill-color: var(--mi-c-line); }")},
 		{"a caret of no palette colour", 3, 2, scoped(".a { caret-color: var(--mine); }")},
-		{"a webkit system colour", 3, 2, scoped(".a { outline-color: -webkit-focus-ring-color; }")},
-		{"a moz system colour", 3, 2, scoped(".a { border-color: -moz-buttondefault; }")},
+		{"a webkit system colour", 7, 2, scoped(".a { outline-color: -webkit-focus-ring-color; }")},
+		{"a moz system colour", 7, 2, scoped(".a { border-color: -moz-buttondefault; }")},
 		{"a system colour in upper case", 3, 2, scoped(".a { border-color: FIELDTEXT; }")},
 		{"a mask", 7, 2, scoped(".a { mask: linear-gradient(transparent, transparent); }")},
 		{"a mask image", 7, 2, scoped(".a { mask-image: none; }")},
@@ -219,7 +249,97 @@ func TestEachRuleRefusesABadSkin(t *testing.T) {
 		{"attr outside content", 8, 2, scoped(".a { display: attr(data-x type(<custom-ident>)); }")},
 		{"a placeholder made faint", 7, 2, scoped(".mi-field input::placeholder { opacity: 0.1; }")},
 		{"below the new floor", 7, 2, scoped(".mi-action { opacity: 0.29; }")},
-		{"a vendor word", 3, 2, scoped(".mi-action { display: -webkit-box; }")},
+		// Fix round 3: a prefixed property is judged as its twin.
+		{"a prefixed clip path", 7, 2, scoped(".mi-action { -webkit-clip-path: inset(50%); }")},
+		{"a prefixed filter to nothing", 7, 2, scoped(".mi-action { -webkit-filter: opacity(0); }")},
+		{"a prefixed blur", 7, 2, scoped(".mi-action { -webkit-filter: blur(30px); }")},
+		{"a prefixed backdrop made black", 7, 2, scoped(".mi-column { -webkit-backdrop-filter: brightness(0); }")},
+		{"a prefixed backdrop of a fetch", 7, 2, scoped(".mi-column { -webkit-backdrop-filter: opacity(0); }")},
+		{"text hidden as a password", 7, 2, scoped(".mi-title { -webkit-text-security: disc; }")},
+		{"text hidden as a password unprefixed", 7, 2, scoped(".mi-title { text-security: disc; }")},
+		{"a reflection", 7, 2, scoped(".mi-action { -webkit-box-reflect: below 0; }")},
+		{"a prefixed text indent", 7, 2, scoped(".mi-action { -webkit-text-indent: -999px; }")},
+		{"a prefixed transform", 7, 2, scoped(".mi-action { -webkit-transform: scale(0); }")},
+		{"an ms filter", 7, 2, scoped(".mi-action { -ms-filter: blur(1px); }")},
+		{"a prefixed opacity", 7, 2, scoped(".mi-action { -moz-opacity: 0; }")},
+		{"a tap highlight of no palette colour", 3, 2, scoped(".mi-action { -webkit-tap-highlight-color: var(--sk-x); }")},
+		{"a tap highlight written out", 3, 2, scoped(".mi-action { -webkit-tap-highlight-color: red; }")},
+		// A browser's own word.
+		{"a prefixed display", 7, 2, scoped(".mi-action { display: -webkit-flex; }")},
+		{"a prefixed none", 7, 2, scoped(".mi-action { display: -webkit-none; }")},
+		{"a prefixed size word outside sizes", 7, 2, scoped(".mi-action { display: -webkit-fill-available; }")},
+		{"a box outside display", 7, 2, scoped(".mi-action { width: -webkit-box; }")},
+		{"a prefixed function", 7, 2, scoped(".mi-action { width: -webkit-calc(1px); }")},
+		// A font size is a plain size or the look's.
+		{"a font size by calc", 7, 2, scoped(".mi-action { font-size: calc(0px); }")},
+		{"a font size by min", 7, 2, scoped(".mi-action { font-size: min(0px, 1px); }")},
+		{"a font size by max", 7, 2, scoped(".mi-action { font-size: max(0px); }")},
+		{"a font size by clamp", 7, 2, scoped(".mi-title { font-size: clamp(0px, 0px, 0px); }")},
+		{"a reasonable clamp", 7, 2, scoped(".mi-title { font-size: clamp(1.25rem, 1rem + 1vw, 1.75rem); }")},
+		{"a look's size times nothing", 7, 2, scoped(".mi-title { font-size: calc(var(--mi-size-body) * 0); }")},
+		{"a font size with an exponent", 7, 2, scoped(".mi-action { font-size: 0e1px; }")},
+		{"a tiny font size with an exponent", 7, 2, scoped(".mi-action { font-size: 1e-9px; }")},
+		{"a font size of point nothing", 7, 2, scoped(".mi-action { font-size: .0; }")},
+		{"a font size of nothing and a point", 7, 2, scoped(".mi-action { font-size: 0.px; }")},
+		{"a font size of zero in capitals", 7, 2, scoped(".mi-action { font-size: 0PX; }")},
+		{"a font size cut by a comment", 7, 2, scoped(".mi-action { font-size: 0/**/px; }")},
+		{"a font size of a hundredth", 7, 2, scoped(".mi-action { font-size: 0.01px; }")},
+		{"a font size of 7px", 7, 2, scoped(".mi-action { font-size: 7px; }")},
+		{"a font size of 0.4em", 7, 2, scoped(".mi-action { font-size: 0.4em; }")},
+		{"a font size of 49%", 7, 2, scoped(".mi-action { font-size: 49%; }")},
+		{"a font size in points", 7, 2, scoped(".mi-action { font-size: 10pt; }")},
+		{"a font size of the skin's own", 7, 2, scoped(".mi-action { font-size: var(--sk-x); }")},
+		{"a font size of the gap", 7, 2, scoped(".mi-action { font-size: var(--mi-gap); }")},
+		{"a font size with a fallback", 7, 2, scoped(".mi-action { font-size: var(--mi-size-body, 0); }")},
+		{"a font size adjusted", 7, 2, scoped(".mi-title { font-size-adjust: 0; }")},
+		{"a zoom", 7, 2, scoped(".mi-action { zoom: 0.01; }")},
+		{"a line height of zero", 7, 2, scoped(".mi-action { line-height: 0; }")},
+		{"a line height below zero", 7, 2, scoped(".mi-action { line-height: -1px; }")},
+		{"a line height of the skin's own", 7, 2, scoped(".mi-action { line-height: var(--sk-x); }")},
+		// A skin's own properties are --sk-.
+		{"a property of the look's name", 7, 2, scoped(":scope { --mi-x: 0px; }")},
+		{"the brand name's size set anew", 7, 2, scoped(":scope { --mi-name-size: 0; }")},
+		{"the gap set anew", 7, 2, scoped(":scope { --mi-gap: 12px; }")},
+		{"the tracking set anew", 7, 2, scoped(":scope { --mi-tracking-title: -1em; }")},
+		{"the line set anew", 7, 2, scoped(":scope { --mi-line: 999px; }")},
+		{"a look's size in capitals", 7, 2, scoped(":scope { --MI-SIZE-BODY: 0; }")},
+		{"a property of no skin name", 7, 2, scoped(":scope { --x: 1px; }")},
+		// Strings hold only what is allowed.
+		{"circled katakana", 8, 2, scoped(".a::before { content: \"㋐㋑\"; }")},
+		{"a circled ideograph", 8, 2, scoped(".a::before { content: \"㊙\"; }")},
+		{"circled hangul", 8, 2, scoped(".a::before { content: \"㉠\"; }")},
+		{"squared CJK", 8, 2, scoped(".a::before { content: \"㌀㍱㎏\"; }")},
+		{"letterlike symbols", 8, 2, scoped(".a::before { content: \"™℡℻\"; }")},
+		{"braille", 8, 2, scoped(".a::before { content: \"⠃⠥⠽\"; }")},
+		{"regional indicators", 8, 2, scoped(".a::before { content: \"🇺🇸\"; }")},
+		{"mathematical letters", 8, 2, scoped(".a::before { content: \"𝐁𝐮𝐲\"; }")},
+		{"an emoji", 8, 2, scoped(".a::before { content: \"🙂\"; }")},
+		{"a no-break space", 8, 2, scoped(".a::before { content: \"\u00a0\"; }")},
+		{"a zero-width space", 8, 2, scoped(".a::before { content: \"\u200b\"; }")},
+		{"a line separator", 8, 2, scoped(".a::before { content: \"\u2028\"; }")},
+		{"a joiner", 8, 2, scoped(".a::before { content: \"\u200d\"; }")},
+		{"a direction mark", 8, 2, scoped(".a::before { content: \"\u200e\"; }")},
+		{"a soft hyphen", 8, 2, scoped(".a::before { content: \"\u00ad\"; }")},
+		{"a tab", 8, 2, scoped(".a::before { content: \"\t\"; }")},
+		{"a superscript one", 8, 2, scoped(".a::before { content: \"¹\"; }")},
+		{"a feminine ordinal", 8, 2, scoped(".a::before { content: \"ª\"; }")},
+		{"a dingbat digit", 8, 2, scoped(".a::before { content: \"❶\"; }")},
+		// An alternative text is empty.
+		{"an alternative text", 8, 2, scoped(".a::before { content: \"→\" / \"Hello\"; }")},
+		{"an alternative text of a symbol", 8, 2, scoped(".a::before { content: \"→\" / \"→\"; }")},
+		{"two alternative texts", 8, 2, scoped(".a::before { content: \"→\" / \"\" / \"\"; }")},
+		// Small.
+		{"a blend", 7, 2, scoped(".mi-action { mix-blend-mode: difference; }")},
+		{"a fill of a surface", 4, 2, scoped(".mi-icon { fill: var(--mi-c-surface); }")},
+		{"a stroke of a surface", 4, 2, scoped(".mi-icon { stroke: var(--mi-c-surface); }")},
+		{"a fill of nothing seen", 4, 2, scoped(".mi-icon { fill: transparent; }")},
+		{"an opacity of infinity", 7, 2, scoped(".mi-action { opacity: Inf; }")},
+		{"an opacity of no number", 7, 2, scoped(".mi-action { opacity: NaN; }")},
+		{"an opacity of plus infinity", 7, 2, scoped(".mi-action { opacity: +Inf; }")},
+		{"an opacity in hexadecimal", 7, 2, scoped(".mi-action { opacity: 0x1p-2; }")},
+		{"an opacity with an exponent", 7, 2, scoped(".mi-action { opacity: 1e0; }")},
+		{"a z-index with a plus", 7, 2, scoped(".mi-action { z-index: +0; }")},
+		{"a z-index of minus nothing", 7, 2, scoped(".mi-action { z-index: -0; }")},
 		// 9. The look's fonts only.
 		{"a font of its own", 9, 2, scoped(".a { font-family: Georgia, serif; }")},
 		{"a font in the shorthand", 9, 2, scoped(".a { font: 16px serif; }")},
