@@ -604,3 +604,39 @@ func (s *ACSSender) getOperation(ctx context.Context, operationID string) (strin
 	}
 	return state, wait, nil
 }
+
+// errKeyUnconfirmed is checkKey's answer for anything but the refusal that
+// confirms the key. It carries no part of the answer.
+var errKeyUnconfirmed = errors.New("email: Azure Communication Services did not confirm the access key")
+
+// checkKey asks the resource whether the connection's key is its own, and sends
+// nothing. It POSTs exactly {} to emails:send, signed as a send is, with no
+// Operation-Id: an empty object names no sender, recipient or content, so it can
+// never be sent. ACS answers it at once: signed with the resource's key, 400
+// with the error code BadRequest, its refusal of what the object lacks; signed
+// with any other key, 401. Only that 400 confirms the key. Any other answer --
+// another status, a 2xx or a redirect included, or a 400 of another code or
+// with no readable body -- or none confirms nothing (errKeyUnconfirmed).
+func (s *ACSSender) checkKey(ctx context.Context) error {
+	body := []byte("{}")
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.cfg.Endpoint+"/emails:send?api-version="+acsEmailAPIVersion, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	s.sign(req, body)
+	response, err := s.client.Do(req)
+	if err != nil {
+		return errKeyUnconfirmed
+	}
+	defer response.Body.Close()
+	answer, err := io.ReadAll(io.LimitReader(response.Body, 64<<10))
+	var refusal struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	if err != nil || response.StatusCode != http.StatusBadRequest || json.Unmarshal(answer, &refusal) != nil || refusal.Error.Code != "BadRequest" {
+		return errKeyUnconfirmed
+	}
+	return nil
+}

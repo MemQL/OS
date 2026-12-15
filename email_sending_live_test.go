@@ -46,10 +46,13 @@ const liveACSHost = "live.communication.azure.com"
 
 // fakeACS answers for the ACS resource at liveACSHost and hands every other
 // host to next. It notes every request it receives. It checks each request's
-// signature against the resource's key and answers 401 to one it cannot
-// verify. It takes every signed POST and loses its answer; it answers a GET
-// for an operation it took with Running, until it is told another status
-// (answer), and one for any other id with 404.
+// signature against the resource's key and answers 401 Denied to one it cannot
+// verify. A signed POST of an empty object with no Operation-Id, which names
+// nothing to send, it refuses with 400 BadRequest and does not take, as ACS did
+// when measured. It takes every other signed POST and loses its answer. It
+// answers a GET for an operation it took with Running, until it is told
+// another status (answer), and one for any other id with 504, as ACS did
+// (there after about 30 s), never 404.
 type fakeACS struct {
 	key  []byte
 	next http.RoundTripper
@@ -77,11 +80,13 @@ func (f *fakeACS) RoundTrip(r *http.Request) (*http.Response, error) {
 		_ = r.Body.Close()
 	}
 	if !f.signed(r, body) {
-		return fakeAnswer(r, http.StatusUnauthorized, `{}`), nil
+		return fakeAnswer(r, http.StatusUnauthorized, `{"error":{"code":"Denied"}}`), nil
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	switch operation, asked := strings.CutPrefix(r.URL.Path, "/emails/operations/"); {
+	case r.Method == http.MethodPost && r.URL.Path == "/emails:send" && string(body) == "{}" && len(r.Header.Values("Operation-Id")) == 0:
+		return fakeAnswer(r, http.StatusBadRequest, `{"error":{"code":"BadRequest","message":"Request body validation error. See property 'content'"}}`), nil
 	case r.Method == http.MethodPost && r.URL.Path == "/emails:send":
 		f.taken = append(f.taken, r.Header.Get("Operation-Id"))
 		return nil, errors.New("the answer to the POST was lost")
@@ -93,7 +98,7 @@ func (f *fakeACS) RoundTrip(r *http.Request) (*http.Response, error) {
 		f.told[status]++
 		return fakeAnswer(r, http.StatusOK, fmt.Sprintf(`{"id":%q,"status":%q}`, operation, status)), nil
 	}
-	return fakeAnswer(r, http.StatusNotFound, `{}`), nil
+	return fakeAnswer(r, http.StatusGatewayTimeout, ``), nil
 }
 
 // signed says whether r carries the signature ACS checks: its date, the hash
@@ -168,8 +173,8 @@ func TestEmailSendingLive(t *testing.T) {
 	// 2. The sign-in, workbench and API nodes, and the connection, made with
 	// os-deploy email-connection and the key in MEMQL_ACS_ACCESS_KEY. An
 	// enrolled developer is refused with no request made. The owner's run prints
-	// one JSON object, connected: ACS saw one GET, of an operation it never
-	// took, and no POST. No output holds the key.
+	// one JSON object, connected: ACS saw one POST, of an empty object it
+	// refused, and took none. No output holds the key.
 	_, identity, _ := startSourceTestNode(t, ctx, "identity")
 	t.Setenv("MEMQL_IDENTITY_VERIFIER_BASE_URL", "http://"+identity)
 	workbench, build, _ := startSourceTestNode(t, ctx, "workbench")
@@ -212,13 +217,8 @@ func TestEmailSendingLive(t *testing.T) {
 		connected["endpoint"] != "https://"+liveACSHost || connected["fingerprint"] != secret.Fingerprint(accessKey) {
 		t.Fatalf("the owner's connection printed %q, want one JSON object: the endpoint, connected, and the key's fingerprint", out)
 	}
-	requests, taken := acs.requests(), acs.posts()
-	probed, asked := "", false
-	if len(requests) == 1 {
-		probed, asked = strings.CutPrefix(requests[0], "GET /emails/operations/")
-	}
-	if !asked || probed == "" || len(taken) != 0 {
-		t.Fatalf("connecting made the requests %v and the POSTs %v, want one GET, of an operation never taken, and no POST", requests, taken)
+	if requests, taken := acs.requests(), acs.posts(); !slices.Equal(requests, []string{"POST /emails:send"}) || len(taken) != 0 {
+		t.Fatalf("connecting made the requests %v and ACS took the POSTs %v, want one POST, of an empty object it refused, and none taken", requests, taken)
 	}
 
 	// 3. The answer to the POST is lost, so ACS may hold the message. The API
@@ -393,9 +393,9 @@ func TestEmailSendingLive(t *testing.T) {
 
 	// 10. Connecting again writes over the connection's rows, never beside
 	// them: one instance secret of each name. With a key the resource refuses,
-	// the command fails after one more GET and no POST, and stores nothing: the
-	// EMAIL_ACS_ACCESS_KEY row, read as the instance, keeps the first run's
-	// fingerprint.
+	// the command fails after one more POST, which ACS answers 401 and does not
+	// take, and stores nothing: the EMAIL_ACS_ACCESS_KEY row, read as the
+	// instance, keeps the first run's fingerprint.
 	secretRows := func(name string) []map[string]any {
 		t.Helper()
 		res, err := bff.Engine().Execute(memql.ContextWithFreshRead(instance), "concept==v1:platform:globalSecret&&payload.name=="+parser.QuoteString(name))
@@ -422,8 +422,8 @@ func TestEmailSendingLive(t *testing.T) {
 	if _, err := connectAs(owner, refusedKey); err == nil {
 		t.Fatal("a key the resource refuses was connected")
 	}
-	if again := acs.requests()[before:]; len(again) != 1 || !strings.HasPrefix(again[0], "GET /emails/operations/") {
-		t.Fatalf("the refused connection made the requests %v, want one GET", again)
+	if again := acs.requests()[before:]; !slices.Equal(again, []string{"POST /emails:send"}) {
+		t.Fatalf("the refused connection made the requests %v, want one POST", again)
 	}
 	if posts := acs.posts(); len(posts) != 1 {
 		t.Fatalf("%d POSTs, want still 1", len(posts))

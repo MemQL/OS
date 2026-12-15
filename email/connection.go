@@ -2,14 +2,15 @@ package email
 
 // connection.go -- the owner's builtin, which checks the instance's one ACS
 // connection and seals it as two instance secrets. Only a signed-in cluster
-// owner connects. The connection is checked with one signed GET, of an
-// operation nobody issued, which sends no mail: only a 404 passes. Then the
-// endpoint and the key are sealed under the master key and written over the
-// rows that hold them now, under one hold, which keeps two connections' writes
-// from interleaving. A send that reads between the two writes, or after a
-// failed write of the key, pairs the new endpoint with the old key: that send
-// fails with a 401 and is never sent twice, and running the command again
-// repairs the pair.
+// owner connects. The connection is checked with one signed POST to
+// emails:send, of an empty object, which sends no mail: only the resource's
+// refusal of it, 400 BadRequest, which it gives only to a request signed with
+// its key, passes. Then the endpoint and the key are sealed under the master
+// key and written over the rows that hold them now, under one hold, which keeps
+// two connections' writes from interleaving. A send that reads between the two
+// writes, or after a failed write of the key, pairs the new endpoint with the
+// old key: that send fails with a 401 and is never sent twice, and running the
+// command again repairs the pair.
 
 import (
 	"context"
@@ -87,12 +88,17 @@ func (s *Service) setConnection(ctx context.Context, endpoint, accessKey string)
 		return nil, err
 	}
 	defer hold.Release()
-	// A resource that holds the key answers 404 for an operation it does not
-	// have, and asking sends nothing. Any other answer, or none, stores nothing.
+	// The key is checked with a send ACS must refuse (checkKey): a signed POST of
+	// an empty object, which names no sender, recipient or content and so sends
+	// nothing, is answered at once with 400 BadRequest when it is signed with the
+	// resource's key, and with 401 when it is not. Only that 400 passes. Any other
+	// answer, or none within 20 s, stores nothing. Asking about an operation the
+	// resource does not hold is no check: with the right key, ACS answers that GET
+	// with 504 after about 30 s, never with 404.
 	probe, cancel := context.WithTimeout(ctx, 20*time.Second)
-	status, _, err := sender.getOperation(probe, id.NewShortId())
+	err = sender.checkKey(probe)
 	cancel()
-	if err != nil || status != "notfound" {
+	if err != nil {
 		return connectionRefusal("connection_refused"), nil
 	}
 	if err := hold.Verify(ctx); err != nil {

@@ -1,6 +1,7 @@
 package email
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -41,9 +42,10 @@ func connectionOwnerContext() context.Context {
 // connectionFixture is a Service whose holds, secret lookups, calls and
 // requests are recorded in order, as events: "hold <key>", "probe", "find
 // <name>", "write <name>" (a setGlobalSecret), "call <op>" (any other call)
-// and "release <key>". Its resource answers every request with answer: a 404
-// unless a case says otherwise, as ACS answers for an operation it does not
-// hold. From the lostAt-th Verify on, counted from 1, its hold says it is lost.
+// and "release <key>". Its resource, whose key is connectionKeyBytes, answers
+// every request with answer: as ACS answered when it was measured
+// (acsAsMeasured), unless a case says otherwise. From the lostAt-th Verify on,
+// counted from 1, its hold says it is lost.
 type connectionFixture struct {
 	service  *Service
 	events   []string
@@ -52,16 +54,42 @@ type connectionFixture struct {
 	written  []map[string]any    // the arguments of each setGlobalSecret
 	writers  []string            // the actor each setGlobalSecret ran as
 	requests []*http.Request
+	bodies   []string // the body of each request, in order
 	answer   func(*http.Request) (*http.Response, error)
 	lostAt   int
+}
+
+// acsAsMeasured answers as an ACS resource whose key is key answered when it
+// was measured, in December 2026, though always at once. A request whose
+// signature it cannot verify: 401, Denied. A signed POST to emails:send of an
+// empty object with no Operation-Id, which names no sender, recipient or
+// content and so can never send: 400, BadRequest. A signed GET of an operation
+// it does not hold: 504, which ACS gave after about 30 s, never 404. Anything
+// else it was never measured answering, and it fails the test.
+func acsAsMeasured(t *testing.T, key []byte) func(*http.Request) (*http.Response, error) {
+	return func(r *http.Request) (*http.Response, error) {
+		var body []byte
+		if r.Body != nil {
+			body, _ = io.ReadAll(r.Body)
+		}
+		_, namesOperation := r.Header[http.CanonicalHeaderKey("Operation-Id")]
+		switch {
+		case !signedWith(r, body, key):
+			return answerStatus(r, http.StatusUnauthorized, `{"error":{"code":"Denied"}}`), nil
+		case r.Method == http.MethodPost && r.URL.Path == "/emails:send" && string(body) == "{}" && !namesOperation:
+			return answerStatus(r, http.StatusBadRequest, `{"error":{"code":"BadRequest","message":"Request body validation error. See property 'content'"}}`), nil
+		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/emails/operations/"):
+			return answerStatus(r, http.StatusGatewayTimeout, ``), nil
+		}
+		t.Errorf("the resource was sent %s %s with a body of %d bytes, which it was never measured answering", r.Method, r.URL, len(body))
+		return answerStatus(r, http.StatusInternalServerError, ``), nil
+	}
 }
 
 func newConnectionFixture(t *testing.T) *connectionFixture {
 	t.Helper()
 	t.Setenv(secret.EnvMasterKey, strings.Repeat("ac", 32))
-	f := &connectionFixture{answer: func(r *http.Request) (*http.Response, error) {
-		return answerStatus(r, http.StatusNotFound, `{}`), nil
-	}}
+	f := &connectionFixture{answer: acsAsMeasured(t, connectionKeyBytes)}
 	verified := 0
 	f.service = &Service{
 		hold: func(_ context.Context, key string) (acsOperationGate, error) {
@@ -99,7 +127,13 @@ func newConnectionFixture(t *testing.T) *connectionFixture {
 		},
 		transport: acsRoundTrip(func(r *http.Request) (*http.Response, error) {
 			f.events = append(f.events, "probe")
+			var body []byte
+			if r.Body != nil {
+				body, _ = io.ReadAll(r.Body)
+				r.Body = io.NopCloser(bytes.NewReader(body)) // for answer, which may read it too
+			}
 			f.requests = append(f.requests, r)
+			f.bodies = append(f.bodies, string(body))
 			return f.answer(r)
 		}),
 	}
@@ -213,11 +247,16 @@ func TestConnectionRefusesABadEndpointOrKey(t *testing.T) {
 }
 
 // TestConnectionProbeSendsNoMail: a good endpoint and key are checked with one
-// request, which sends no mail: a GET of an operation nobody issued, signed
-// with the key, under a 20 s bound. Only a 404 passes. Any other answer, or
-// none, refuses the connection, and nothing is written.
+// request, which sends no mail: a POST to emails:send of exactly {}, with no
+// Operation-Id, signed with the key, under a 20 s bound. An empty object names
+// no sender, recipient or content, so it can never send. No operation is asked
+// about: with the right key, ACS answers that GET with 504 after about 30 s,
+// never 404, so it never confirms a key. Only a 400 whose error code is exactly
+// BadRequest, the resource's refusal of a signed request it could read,
+// passes. Any other answer, or none within the bound, refuses the connection,
+// and nothing is looked up or written.
 func TestConnectionProbeSendsNoMail(t *testing.T) {
-	t.Run("a 404", func(t *testing.T) {
+	t.Run("the resource's key", func(t *testing.T) {
 		f := newConnectionFixture(t)
 		reply, err := f.service.setConnection(connectionOwnerContext(), connectionEndpoint, connectionKey)
 		if err != nil || reply["reason"] != "ok" {
@@ -227,27 +266,26 @@ func TestConnectionProbeSendsNoMail(t *testing.T) {
 			t.Fatalf("the connection made %d requests, want 1", len(f.requests))
 		}
 		r := f.requests[0]
-		operation, asked := strings.CutPrefix(r.URL.Path, "/emails/operations/")
-		if r.Method != http.MethodGet || r.URL.Scheme != "https" || r.URL.Host != "x.communication.azure.com" || !asked ||
-			!azureUUID.MatchString(operation) || r.URL.RawQuery != "api-version=2025-09-01" {
-			t.Fatalf("the probe was %s %s, want GET https://x.communication.azure.com/emails/operations/<UUID>?api-version=2025-09-01", r.Method, r.URL)
+		if r.Method != http.MethodPost || r.URL.String() != "https://x.communication.azure.com/emails:send?api-version=2025-09-01" {
+			t.Fatalf("the probe was %s %s, want POST https://x.communication.azure.com/emails:send?api-version=2025-09-01", r.Method, r.URL)
 		}
-		if r.Body != nil && r.Body != http.NoBody {
-			if body, _ := io.ReadAll(r.Body); len(body) != 0 {
-				t.Errorf("the probe carried a body of %d bytes, want none", len(body))
-			}
+		if f.bodies[0] != "{}" {
+			t.Errorf("the probe carried %q, want exactly {}", f.bodies[0])
 		}
-		empty := sha256.Sum256(nil)
-		hash := base64.StdEncoding.EncodeToString(empty[:])
+		if id, named := r.Header[http.CanonicalHeaderKey("Operation-Id")]; named {
+			t.Errorf("the probe named the Operation-Id %q, want none", id)
+		}
+		digest := sha256.Sum256([]byte("{}"))
+		hash := base64.StdEncoding.EncodeToString(digest[:])
 		if got := r.Header.Get("x-ms-content-sha256"); got != hash {
-			t.Errorf("x-ms-content-sha256 is %q, want %q, the hash of an empty body", got, hash)
+			t.Errorf("x-ms-content-sha256 is %q, want %q, the hash of {}", got, hash)
 		}
 		date := r.Header.Get("x-ms-date")
 		if at, err := time.Parse(http.TimeFormat, date); err != nil || at.Location() != time.UTC || at.Format(http.TimeFormat) != date || time.Since(at).Abs() >= time.Minute {
 			t.Errorf("x-ms-date is %q, want an HTTP date in UTC, of now", date)
 		}
 		mac := hmac.New(sha256.New, connectionKeyBytes)
-		_, _ = io.WriteString(mac, "GET\n/emails/operations/"+operation+"?api-version=2025-09-01\n"+date+";x.communication.azure.com;"+hash)
+		_, _ = io.WriteString(mac, "POST\n/emails:send?api-version=2025-09-01\n"+date+";x.communication.azure.com;"+hash)
 		want := "HMAC-SHA256 SignedHeaders=x-ms-date;host;x-ms-content-sha256&Signature=" + base64.StdEncoding.EncodeToString(mac.Sum(nil))
 		if got := r.Header.Get("Authorization"); got != want {
 			t.Errorf("the probe's Authorization is %q, want %q", got, want)
@@ -256,36 +294,73 @@ func TestConnectionProbeSendsNoMail(t *testing.T) {
 			t.Errorf("the probe waits until %v (bounded %v), want at most 20 s", deadline, bounded)
 		}
 	})
-	status := func(code int) func(*http.Request) (*http.Response, error) {
-		return func(r *http.Request) (*http.Response, error) { return answerStatus(r, code, `{}`), nil }
+	status := func(code int, body string) func(*http.Request) (*http.Response, error) {
+		return func(r *http.Request) (*http.Response, error) { return answerStatus(r, code, body), nil }
 	}
-	for name, answer := range map[string]func(*http.Request) (*http.Response, error){
-		"a 401": status(http.StatusUnauthorized),
-		"a 403": status(http.StatusForbidden),
-		"a 500": status(http.StatusInternalServerError),
-		"a 200 naming the operation as Succeeded": func(r *http.Request) (*http.Response, error) {
-			operation := strings.TrimPrefix(r.URL.Path, "/emails/operations/")
-			return answerStatus(r, http.StatusOK, `{"id":"`+operation+`","status":"Succeeded"}`), nil
-		},
-		"a transport error": func(*http.Request) (*http.Response, error) {
+	oneBitOff := slices.Clone(connectionKeyBytes)
+	oneBitOff[len(oneBitOff)-1] ^= 1
+	for _, tc := range []struct {
+		name   string
+		key    string
+		answer func(*http.Request) (*http.Response, error) // nil: as measured
+	}{
+		{"a key one bit off, which the resource answers 401 Denied", base64.StdEncoding.EncodeToString(oneBitOff), nil},
+		{"a 401", connectionKey, status(http.StatusUnauthorized, `{"error":{"code":"Denied"}}`)},
+		{"a 403", connectionKey, status(http.StatusForbidden, `{"error":{"code":"Forbidden"}}`)},
+		{"a 404, which the GET's check took for the key", connectionKey, status(http.StatusNotFound, `{}`)},
+		{"a 500", connectionKey, status(http.StatusInternalServerError, `{}`)},
+		{"a 504", connectionKey, status(http.StatusGatewayTimeout, ``)},
+		{"a 400 of another code", connectionKey, status(http.StatusBadRequest, `{"error":{"code":"UnsupportedApiVersion","message":"The requested api-version is unsupported."}}`)},
+		{"a 400 whose code is BadRequest in another case", connectionKey, status(http.StatusBadRequest, `{"error":{"code":"badrequest"}}`)},
+		{"a 400 with no body", connectionKey, status(http.StatusBadRequest, ``)},
+		{"a 400 whose body is not JSON", connectionKey, status(http.StatusBadRequest, `Bad Request`)},
+		{"a 202, as for a message taken", connectionKey, func(r *http.Request) (*http.Response, error) {
+			answer := answerStatus(r, http.StatusAccepted, `{"id":"11111111-1111-1111-1111-111111111111","status":"Running"}`)
+			answer.Header.Set("Operation-Location", "https://x.communication.azure.com/emails/operations/11111111-1111-1111-1111-111111111111?api-version=2025-09-01")
+			return answer, nil
+		}},
+		{"a 200 that names BadRequest", connectionKey, status(http.StatusOK, `{"error":{"code":"BadRequest"}}`)},
+		{"a redirect, which is not followed", connectionKey, func(r *http.Request) (*http.Response, error) {
+			answer := answerStatus(r, http.StatusTemporaryRedirect, ``)
+			answer.Header.Set("Location", "https://elsewhere.example.test/emails:send?api-version=2025-09-01")
+			return answer, nil
+		}},
+		{"a transport error", connectionKey, func(*http.Request) (*http.Response, error) {
 			return nil, errors.New("the resource could not be reached")
-		},
+		}},
 	} {
-		t.Run(name, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			f := newConnectionFixture(t)
-			f.answer = answer
-			reply, err := f.service.setConnection(connectionOwnerContext(), connectionEndpoint, connectionKey)
+			if tc.answer != nil {
+				f.answer = tc.answer
+			}
+			reply, err := f.service.setConnection(connectionOwnerContext(), connectionEndpoint, tc.key)
 			if err != nil || !maps.Equal(reply, map[string]any{"reason": "connection_refused"}) {
 				t.Errorf("the connection answered %v (%v), want only the reason connection_refused", reply, err)
 			}
-			if len(f.requests) != 1 || len(f.written) != 0 {
-				t.Errorf("%d requests and %d setGlobalSecret, want one request and no write", len(f.requests), len(f.written))
-			}
-			if !slices.Contains(f.events, "release email:connection") {
-				t.Errorf("the hold was not released: %v", f.events)
+			if want := []string{"hold email:connection", "probe", "release email:connection"}; !slices.Equal(f.events, want) {
+				t.Errorf("the connection made %v, want %v: one request, no lookup and no write", f.events, want)
 			}
 		})
 	}
+	// No answer: the resource holds the request until the probe gives up. The
+	// caller's own deadline, shorter than the probe's 20 s, stands in for it.
+	t.Run("no answer within the probe's time", func(t *testing.T) {
+		f := newConnectionFixture(t)
+		f.answer = func(r *http.Request) (*http.Response, error) {
+			<-r.Context().Done()
+			return nil, r.Context().Err()
+		}
+		ctx, cancel := context.WithTimeout(connectionOwnerContext(), 100*time.Millisecond)
+		defer cancel()
+		reply, err := f.service.setConnection(ctx, connectionEndpoint, connectionKey)
+		if err != nil || !maps.Equal(reply, map[string]any{"reason": "connection_refused"}) {
+			t.Errorf("the connection answered %v (%v), want only the reason connection_refused", reply, err)
+		}
+		if want := []string{"hold email:connection", "probe", "release email:connection"}; !slices.Equal(f.events, want) {
+			t.Errorf("the connection made %v, want %v: one request, no lookup and no write", f.events, want)
+		}
+	})
 }
 
 // TestConnectionReplacesTheRowItFinds: the connection is sealed as two
