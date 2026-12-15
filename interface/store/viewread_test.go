@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/MemQL/Engine/app"
+	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
 
 	"github.com/MemQL/OS/interface/catalogue"
@@ -330,5 +332,35 @@ func TestTheAppearanceAndTheViewAsTheWireSeesThem(t *testing.T) {
 	}
 	if _, err := handlers[opViewRead](as(stranger), signIn(nil), 0); !errors.Is(err, memql.ErrCapabilityNotHeld) {
 		t.Errorf("a stranger: %v", err)
+	}
+}
+
+// blinkingReader notes each read as failed, as the engine's tolerant readers
+// do, and finds nothing.
+type blinkingReader struct{ err error }
+
+func (b blinkingReader) Get(ctx context.Context, _, _ string) (app.Row, bool, error) {
+	auth.NoteReadFailure(ctx, b.err)
+	return app.Row{}, false, nil
+}
+
+func TestAReadThatFailsWhileTheViewIsBuiltDoesNotReachThePerson(t *testing.T) {
+	f := newFixture(t)
+	generated := f.must(owner, opGenerate, signIn(nil)).Versions[9]
+	f.must(owner, opSelect, signIn(map[string]any{"versionId": generated.ID}))
+	f.mustAppearance(owner, opAppearanceSet, self(map[string]any{"look": "paper", "draw": "plain"}))
+	f.s.reader = blinkingReader{errors.New("a page of rows was cut short")}
+	v, err := f.s.viewRead(as(viewer), signIn(nil))
+	if err != nil {
+		t.Fatalf("a read that failed while the view was built reached the person: %v", err)
+	}
+	if v.Version != generate.Starters(signInShape(t))[0].ID || v.Look.ID != "quiet" {
+		t.Errorf("the view is %s in %s, want the first starter in quiet", v.Version, v.Look.ID)
+	}
+	// The membership read is still the person's: when it fails, the call does.
+	f.s.reader = f.rows
+	f.people.blink = errors.New("the accounts were cut short")
+	if _, err := f.s.viewRead(as(viewer), signIn(nil)); err == nil {
+		t.Error("a membership read that failed gave a view")
 	}
 }

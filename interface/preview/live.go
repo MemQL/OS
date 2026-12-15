@@ -1,7 +1,6 @@
 package preview
 
 import (
-	_ "embed"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -11,11 +10,9 @@ import (
 	"github.com/MemQL/OS/interface/generate"
 	"github.com/MemQL/OS/interface/look"
 	"github.com/MemQL/OS/interface/view"
+	webapp "github.com/MemQL/OS/interface/web/app"
 	"github.com/MemQL/OS/interface/web/app/build"
 )
-
-//go:embed live.html
-var livePage []byte
 
 // LiveOptions are what the live page needs beside the gallery.
 type LiveOptions struct {
@@ -39,11 +36,12 @@ func LiveHandler(o Options, live LiveOptions, enrol func() string) http.Handler 
 	mux, g := newGallery(o)
 	bundle, bundleErr := build.Bundle("src/main.ts", true)
 	policy := build.Policy(live.StandIn)
+	page := webapp.Page() // the document an instance serves
 
 	serve := func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Security-Policy", policy)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Write(livePage)
+		w.Write(page)
 	}
 	for _, path := range []string{"/live/{$}", "/identity/enroll", "/signed-out"} {
 		mux.HandleFunc("GET "+path, serve)

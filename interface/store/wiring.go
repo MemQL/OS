@@ -2,8 +2,11 @@ package store
 
 import (
 	"errors"
+	"os"
 
 	"github.com/MemQL/Engine/app"
+
+	webapp "github.com/MemQL/OS/interface/web/app"
 )
 
 func init() {
@@ -12,7 +15,8 @@ func init() {
 
 // wire gives the store its reader: one row of a version, a choice or an
 // appearance by its id, as the instance; and Branding, when the node has it.
-// It registers no route.
+// On the sites node it serves the page people see, on its own host; on any
+// other node, or with a setting it needs missing, it logs why it does not.
 func wire(w *app.Wiring) error {
 	s, ok := w.Plugin(PluginName).(*service)
 	if !ok {
@@ -26,5 +30,14 @@ func wire(w *app.Wiring) error {
 	if b, ok := w.Plugin(brandingPlugin).(brands); ok {
 		s.brands = b
 	}
-	return nil
+	p, why := shellPlaceFor(w.NodeType(), os.Getenv("MEMQL_IDENTITY_BASE_URL"), os.Getenv("MEMQL_DOMAIN"))
+	if why != "" {
+		w.Logger().Info("interface: this node does not serve the page", "reason", why)
+		return nil
+	}
+	w.Logger().Info("interface: the page is served", "host", p.host)
+	return w.Handle(app.Route{
+		Pattern: "GET " + p.host + "/", Surface: app.Public,
+		Handler: newShell(p, s.PublicView, webapp.Source(), w.Logger()),
+	})
 }

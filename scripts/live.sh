@@ -100,9 +100,9 @@ function main() {
 
     # LIVE_RUN, when set, is the whole pattern of the tests run here, and the
     # build worker's test is left out.
-    local pattern="${LIVE_RUN:-^(TestSiteSettingsCasesLive|TestSourceDeliveryLive|TestSourcePolicyConcurrentEditLive|TestPackagePublicationLive|TestDeployCommandLive|TestCustomDomainLive|TestInterfaceStoreLive)$}"
+    local pattern="${LIVE_RUN:-^(TestSiteSettingsCasesLive|TestSourceDeliveryLive|TestSourcePolicyConcurrentEditLive|TestPackagePublicationLive|TestDeployCommandLive|TestCustomDomainLive|TestInterfaceStoreLive|TestInterfaceShellLive)$}"
     [[ -n "${LIVE_RUN:-}" ]] || test_workbench_live
-    LIVE_SIGNIN_HTTP="127.0.0.1:$BASE" LIVE_API_STREAM="127.0.0.1:$((BASE + 4))" LIVE_API_LOG="$work/bff.log" \
+    LIVE_SIGNIN_HTTP="127.0.0.1:$BASE" LIVE_API_HTTP="127.0.0.1:$((BASE + 3))" LIVE_API_STREAM="127.0.0.1:$((BASE + 4))" LIVE_API_LOG="$work/bff.log" \
         "${GO:-go}" test -tags live -count=1 -v -run "$pattern" .
 }
 

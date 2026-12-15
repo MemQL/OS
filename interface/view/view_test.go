@@ -277,11 +277,12 @@ func TestGoldenSample(t *testing.T) {
 
 // TestBuiltInViews writes the views the page draws when it cannot read one:
 // each of the six screens in the starter centered-plain, the look quiet and
-// the neutral kit, by screen name.
+// the neutral kit, by screen name. A visitor of any instance may see them, so
+// their name is the one true anywhere: MemQL OS, the store's own fallback.
 func TestBuiltInViews(t *testing.T) {
 	views := map[string]view.View{}
 	for _, c := range shipped() {
-		v, err := view.Assemble(c, starter(t, c, "centered-plain"), quiet(t), view.Brand{Name: "Example"}, look.Neutral(), "plain")
+		v, err := view.Assemble(c, starter(t, c, "centered-plain"), quiet(t), view.Brand{Name: "MemQL OS"}, look.Neutral(), "plain")
 		if err != nil {
 			t.Fatalf("%s: %v", c.Screen, err)
 		}

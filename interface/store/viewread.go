@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 
+	"github.com/MemQL/Engine/component/memql"
+
 	"github.com/MemQL/OS/interface/catalogue"
 	"github.com/MemQL/OS/interface/generate"
 	"github.com/MemQL/OS/interface/look"
@@ -35,8 +37,11 @@ func (s *service) viewRead(ctx context.Context, args map[string]any) (view.View,
 	if !ok {
 		return view.View{}, invalid("a screen of the catalogue, such as identity/sign-in")
 	}
-	ctx, failures, _, err := s.enter(ctx, account)
-	if err != nil {
+	// The membership read is the only read that can turn into an error: it
+	// is about the person. The view is built on a fresh read without the
+	// holder of read failures, and what it cannot read falls back, as a
+	// visitor's does.
+	if _, _, _, err := s.enter(ctx, account); err != nil {
 		return view.View{}, err
 	}
 	lookID, isText := args["look"].(string)
@@ -46,14 +51,7 @@ func (s *service) viewRead(ctx context.Context, args map[string]any) (view.View,
 	if _, known := look.ByID(lookID); lookID != "" && !known {
 		return view.View{}, invalid("a look of the instance, such as quiet")
 	}
-	v, err := s.view(ctx, account, entry, lookID)
-	if err == nil {
-		err = failures.Err()
-	}
-	if err != nil {
-		return view.View{}, err
-	}
-	return v, nil
+	return s.view(memql.ContextWithFreshRead(ctx), account, entry, lookID)
 }
 
 // view puts a screen together for an account: the version a visitor sees,

@@ -102,6 +102,10 @@ func TestViewWithAHardBrand(t *testing.T) {
 		{"Branding has no choice", func(b *memoryBrands) {}, testBrandName, true, false},
 		{"a document that is not JSON", func(b *memoryBrands) { b.docs[primaryAccount] = "{not json" }, testBrandName, true, false},
 		{"a document that is not an object", func(b *memoryBrands) { b.docs[primaryAccount] = `["Harbor"]` }, testBrandName, true, false},
+		{"a name of 200 characters with a mark", func(b *memoryBrands) {
+			b.docs[primaryAccount] = brandDoc(long, "image/svg+xml", harborMark)
+		}, string([]rune(long)[:80]), false, true},
+		{"Branding answers an empty document", func(b *memoryBrands) { b.ok = true }, testBrandName, true, false},
 		{"a mark that is not base64", func(b *memoryBrands) {
 			b.docs[primaryAccount] = `{"name":"Harbor",` + harborColours + `,"mark":{"mediaType":"image/png","data":"%%%"}}`
 		}, testBrandName, true, false},

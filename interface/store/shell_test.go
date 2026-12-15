@@ -1,0 +1,287 @@
+package store
+
+import (
+	"encoding/json"
+	"io"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"testing/fstest"
+
+	webapp "github.com/MemQL/OS/interface/web/app"
+	"github.com/MemQL/OS/interface/web/app/build"
+)
+
+const (
+	testSignIn = "https://identity.example.test"
+	testAPI    = "https://api.example.test"
+)
+
+func TestRouteOnlyOnTheSitesNode(t *testing.T) {
+	p, why := shellPlaceFor("sites", testSignIn, "example.test")
+	if why != "" {
+		t.Fatalf("the sites node with both settings: %s", why)
+	}
+	if p != (shellPlace{host: "os.example.test", signIn: testSignIn, api: testAPI}) {
+		t.Errorf("the place is %+v", p)
+	}
+	if p, why := shellPlaceFor("sites", testSignIn+"/", " Example.Test "); why != "" || p.signIn != testSignIn || p.api != testAPI {
+		t.Errorf("a slash at the end and a domain to tidy: %+v %q", p, why)
+	}
+	for _, nodeType := range []string{"bff", "identity", "workbench", ""} {
+		if p, why := shellPlaceFor(nodeType, testSignIn, "example.test"); why == "" {
+			t.Errorf("node type %q: %+v", nodeType, p)
+		}
+	}
+	for _, tc := range []struct{ signIn, domain string }{
+		{"", "example.test"},
+		{testSignIn, ""},
+		{"   ", "example.test"},
+		{testSignIn, "   "},
+		{"identity.example.test", "example.test"},        // no scheme
+		{"https://sign-in.example.test", "example.test"}, // no identity. to make os. of
+		{"ftp://identity.example.test", "example.test"},
+		{"https://identity.example.test/path", "example.test"},
+		{"https://identity.example.test/?q=1", "example.test"},
+		{"https://user@identity.example.test", "example.test"},
+		{"https://identity.example.test", "example.test/path"},
+		{"https://identity.example.test", "https://example.test"},
+		{"https://identity.example.test", "example test"},
+		{"https://identity.example.test", "example.test:443"},
+	} {
+		if p, why := shellPlaceFor("sites", tc.signIn, tc.domain); why == "" {
+			t.Errorf("sign-in %q, domain %q: %+v", tc.signIn, tc.domain, p)
+		}
+	}
+}
+
+// shellOf is the page's handler on the place of example.test, over the
+// fixture's store and the source tree given.
+func shellOf(t *testing.T, source fs.FS) (*fixture, http.Handler) {
+	t.Helper()
+	f := newFixture(t)
+	withAScreenAfterSignIn(f)
+	p, why := shellPlaceFor("sites", testSignIn, "example.test")
+	if why != "" {
+		t.Fatal(why)
+	}
+	return f, newShell(p, f.s.PublicView, source, slog.New(slog.DiscardHandler))
+}
+
+type answer struct {
+	status int
+	header http.Header
+	body   []byte
+}
+
+func ask(t *testing.T, h http.Handler, method, target string, header map[string]string) answer {
+	t.Helper()
+	s := httptest.NewServer(h)
+	defer s.Close()
+	req, err := http.NewRequest(method, s.URL+target, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Host = "os.example.test"
+	for k, v := range header {
+		req.Header.Set(k, v)
+	}
+	res, err := s.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	body, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return answer{res.StatusCode, res.Header, body}
+}
+
+func noStore(t *testing.T, target string, a answer) {
+	t.Helper()
+	if got := a.header.Get("Cache-Control"); got != "no-store" {
+		t.Errorf("%s: Cache-Control %q, want no-store", target, got)
+	}
+}
+
+func TestPageAnswersOnItsAddresses(t *testing.T) {
+	_, h := shellOf(t, webapp.Source())
+	policy := build.Policy("https://identity.example.test", "https://api.example.test")
+	for _, path := range []string{"/", "/identity/enroll", "/signed-out", "/screens", "/sandbox"} {
+		for _, method := range []string{http.MethodGet, http.MethodHead} {
+			a := ask(t, h, method, path, nil)
+			if a.status != http.StatusOK {
+				t.Errorf("%s %s: status %d", method, path, a.status)
+				continue
+			}
+			for key, want := range map[string]string{
+				"Content-Type":            "text/html; charset=utf-8",
+				"Cache-Control":           "no-store",
+				"Referrer-Policy":         "no-referrer",
+				"Content-Security-Policy": policy,
+			} {
+				if got := a.header.Get(key); got != want {
+					t.Errorf("%s %s: %s %q, want %q", method, path, key, got, want)
+				}
+			}
+			want := webapp.Page()
+			if method == http.MethodHead {
+				want = nil
+			}
+			if string(a.body) != string(want) {
+				t.Errorf("%s %s: the body is %.80q", method, path, a.body)
+			}
+		}
+	}
+	// A query does not change the page.
+	if a := ask(t, h, http.MethodGet, "/?from=somewhere", nil); a.status != http.StatusOK || string(a.body) != string(webapp.Page()) {
+		t.Errorf("/ with a query: %d", a.status)
+	}
+}
+
+func TestPageServesItsCodeWithATag(t *testing.T) {
+	_, h := shellOf(t, webapp.Source())
+	want, err := build.BundleFrom(webapp.Source(), "src/main.ts", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, tc := range map[string]struct {
+		contentType string
+		body        []byte
+	}{
+		"/app.js":  {"text/javascript; charset=utf-8", want.JS},
+		"/app.css": {"text/css; charset=utf-8", want.CSS},
+	} {
+		a := ask(t, h, http.MethodGet, path, nil)
+		if a.status != http.StatusOK || string(a.body) != string(tc.body) {
+			t.Fatalf("%s: status %d, %d bytes, want %d", path, a.status, len(a.body), len(tc.body))
+		}
+		if got := a.header.Get("Content-Type"); got != tc.contentType {
+			t.Errorf("%s: Content-Type %q", path, got)
+		}
+		if got := a.header.Get("Cache-Control"); got != "no-cache" {
+			t.Errorf("%s: Cache-Control %q, want no-cache", path, got)
+		}
+		tag := a.header.Get("ETag")
+		if !strings.HasPrefix(tag, `"`) || !strings.HasSuffix(tag, `"`) || len(tag) < 10 {
+			t.Fatalf("%s: ETag %q", path, tag)
+		}
+		if again := ask(t, h, http.MethodGet, path, nil); again.header.Get("ETag") != tag {
+			t.Errorf("%s: the tag changed between two loads", path)
+		}
+		for _, match := range []string{tag, `"other", ` + tag, "W/" + tag, "*"} {
+			a := ask(t, h, http.MethodGet, path, map[string]string{"If-None-Match": match})
+			if a.status != http.StatusNotModified || len(a.body) != 0 {
+				t.Errorf("%s with If-None-Match %s: status %d, %d bytes", path, match, a.status, len(a.body))
+			}
+			if a.header.Get("ETag") != tag || a.header.Get("Cache-Control") != "no-cache" {
+				t.Errorf("%s 304: ETag %q, Cache-Control %q", path, a.header.Get("ETag"), a.header.Get("Cache-Control"))
+			}
+		}
+		if a := ask(t, h, http.MethodGet, path, map[string]string{"If-None-Match": `"other"`}); a.status != http.StatusOK {
+			t.Errorf("%s with another tag: status %d", path, a.status)
+		}
+		if a := ask(t, h, http.MethodHead, path, nil); a.status != http.StatusOK || len(a.body) != 0 || a.header.Get("ETag") != tag {
+			t.Errorf("HEAD %s: status %d, %d bytes, ETag %q", path, a.status, len(a.body), a.header.Get("ETag"))
+		}
+	}
+	js, css := ask(t, h, http.MethodGet, "/app.js", nil), ask(t, h, http.MethodGet, "/app.css", nil)
+	if js.header.Get("ETag") == css.header.Get("ETag") {
+		t.Error("the script and the stylesheet have the same tag")
+	}
+}
+
+func TestSettings(t *testing.T) {
+	_, h := shellOf(t, webapp.Source())
+	a := ask(t, h, http.MethodGet, "/_interface/settings.json", nil)
+	if a.status != http.StatusOK {
+		t.Fatalf("status %d", a.status)
+	}
+	if want := `{"identity":"https://identity.example.test","api":"https://api.example.test"}`; string(a.body) != want {
+		t.Errorf("settings %s, want %s", a.body, want)
+	}
+	if got := a.header.Get("Content-Type"); got != "application/json" {
+		t.Errorf("Content-Type %q", got)
+	}
+	noStore(t, "settings", a)
+}
+
+func TestPublicViewRoute(t *testing.T) {
+	f, h := shellOf(t, webapp.Source())
+	a := ask(t, h, http.MethodGet, "/_interface/view?screen=identity/sign-in", nil)
+	if a.status != http.StatusOK {
+		t.Fatalf("identity/sign-in: status %d %s", a.status, a.body)
+	}
+	v, err := f.s.PublicView(t.Context(), "identity/sign-in")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(a.body) != string(want) {
+		t.Errorf("the view differs\ngot  %.300s\nwant %.300s", a.body, want)
+	}
+	if got := a.header.Get("Content-Type"); got != "application/json" {
+		t.Errorf("Content-Type %q", got)
+	}
+	noStore(t, "the view", a)
+	if a := ask(t, h, http.MethodGet, "/_interface/view?screen=identity%2Fsigned-out", nil); a.status != http.StatusOK {
+		t.Errorf("an escaped name: status %d", a.status)
+	}
+	for target, status := range map[string]int{
+		"/_interface/view?screen=os/home":                                      http.StatusNotFound,
+		"/_interface/view?screen=" + afterSignIn:                               http.StatusNotFound,
+		"/_interface/view?screen=identity/nosuch":                              http.StatusNotFound,
+		"/_interface/view?screen=":                                             http.StatusNotFound,
+		"/_interface/view":                                                     http.StatusBadRequest,
+		"/_interface/view?screen=identity/sign-in&screen=identity/sign-in":     http.StatusBadRequest,
+		"/_interface/view?screen=identity/sign-in&screen=identity/add-passkey": http.StatusBadRequest,
+		"/_interface/view?screen=identity/sign-in&look=paper":                  http.StatusBadRequest,
+		"/_interface/view?look=paper":                                          http.StatusBadRequest,
+		"/_interface/view?screen=identity/sign-in;x":                           http.StatusBadRequest,
+		"/_interface/view?screen=identity/sign-in&":                            http.StatusOK,
+	} {
+		a := ask(t, h, http.MethodGet, target, nil)
+		if a.status != status {
+			t.Errorf("%s: status %d, want %d", target, a.status, status)
+		}
+		noStore(t, target, a)
+	}
+}
+
+func TestEverythingElseIsNotFound(t *testing.T) {
+	_, h := shellOf(t, webapp.Source())
+	for _, path := range []string{"/x", "/identity", "/identity/enroll/", "/screens/", "/index.html", "/app.js.map", "/main.ts",
+		"/src/main.ts", "/_interface/", "/_interface/settings", "/_interface/view/", "/_interface/settings.json/"} {
+		a := ask(t, h, http.MethodGet, path, nil)
+		if a.status != http.StatusNotFound {
+			t.Errorf("%s: status %d", path, a.status)
+		}
+		noStore(t, path, a)
+	}
+}
+
+func TestABundleThatFailsDoesNotStopThePage(t *testing.T) {
+	broken := fstest.MapFS{"src/main.ts": {Data: []byte("const = ;\n")}}
+	_, h := shellOf(t, broken)
+	for _, path := range []string{"/app.js", "/app.css"} {
+		if a := ask(t, h, http.MethodGet, path, nil); a.status != http.StatusInternalServerError {
+			t.Errorf("%s: status %d", path, a.status)
+		}
+	}
+	if a := ask(t, h, http.MethodGet, "/", nil); a.status != http.StatusOK || string(a.body) != string(webapp.Page()) {
+		t.Errorf("/: status %d", a.status)
+	}
+	if a := ask(t, h, http.MethodGet, "/_interface/settings.json", nil); a.status != http.StatusOK {
+		t.Errorf("the settings: status %d", a.status)
+	}
+	if a := ask(t, h, http.MethodGet, "/_interface/view?screen=identity/sign-in", nil); a.status != http.StatusOK {
+		t.Errorf("the view: status %d", a.status)
+	}
+}

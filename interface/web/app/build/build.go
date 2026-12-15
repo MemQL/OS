@@ -6,6 +6,8 @@ package build
 import (
 	"errors"
 	"fmt"
+	"io/fs"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -32,20 +34,39 @@ func Dir() string {
 // imports into one ES2022 module for a browser. A stylesheet the code imports
 // comes out as the CSS. An error lists each problem with its file and line.
 func Bundle(entry string, minify bool) (Output, error) {
-	result := api.Build(api.BuildOptions{
-		EntryPoints:       []string{entry},
+	return bundle(entry, options(minify, Dir()))
+}
+
+// BundleFrom is Bundle reading from the tree given, with the entry a path in
+// it such as src/main.ts. It reads nothing from disk, so a node can bundle the
+// tree it carries. An import is relative and names a file of the tree, with or
+// without its extension .ts.
+func BundleFrom(source fs.FS, entry string, minify bool) (Output, error) {
+	o := options(minify, "/")
+	o.Plugins = []api.Plugin{fromTree(source)}
+	return bundle(entry, o)
+}
+
+// options are the build's options with the working directory given.
+func options(minify bool, dir string) api.BuildOptions {
+	return api.BuildOptions{
 		Bundle:            true,
 		Write:             false,
 		Format:            api.FormatESModule,
 		Target:            api.ES2022,
 		Platform:          api.PlatformBrowser,
-		AbsWorkingDir:     Dir(),
+		AbsWorkingDir:     dir,
 		Outfile:           "app.js",
 		MinifyWhitespace:  minify,
 		MinifyIdentifiers: minify,
 		MinifySyntax:      minify,
 		LogLevel:          api.LogLevelSilent,
-	})
+	}
+}
+
+func bundle(entry string, o api.BuildOptions) (Output, error) {
+	o.EntryPoints = []string{entry}
+	result := api.Build(o)
 	if len(result.Errors) > 0 {
 		problems := make([]string, len(result.Errors))
 		for i, m := range result.Errors {
@@ -66,6 +87,47 @@ func Bundle(entry string, minify bool) (Output, error) {
 		return Output{}, errors.New("bundle " + entry + ": no script came out")
 	}
 	return out, nil
+}
+
+// treeNamespace is where the files of a tree live in a build.
+const treeNamespace = "tree"
+
+// loaders are the kinds of file a tree may hold, by extension.
+var loaders = map[string]api.Loader{".ts": api.LoaderTS, ".css": api.LoaderCSS, ".json": api.LoaderJSON}
+
+// fromTree is the plug-in that finds every file of a build in the tree: the
+// entry by its path, an import relative to the file that imports it.
+func fromTree(source fs.FS) api.Plugin {
+	return api.Plugin{Name: "tree", Setup: func(b api.PluginBuild) {
+		b.OnResolve(api.OnResolveOptions{Filter: ".*"}, func(args api.OnResolveArgs) (api.OnResolveResult, error) {
+			want := args.Path
+			if args.Kind != api.ResolveEntryPoint {
+				if !strings.HasPrefix(want, "./") && !strings.HasPrefix(want, "../") {
+					return api.OnResolveResult{}, fmt.Errorf("%q is not a relative import of the tree", want)
+				}
+				want = path.Join(path.Dir(args.Importer), want)
+			}
+			want = path.Clean(want)
+			for _, name := range []string{want, want + ".ts"} {
+				if info, err := fs.Stat(source, name); err == nil && info.Mode().IsRegular() {
+					return api.OnResolveResult{Path: name, Namespace: treeNamespace}, nil
+				}
+			}
+			return api.OnResolveResult{}, fmt.Errorf("the tree has no file %s", want)
+		})
+		b.OnLoad(api.OnLoadOptions{Filter: ".*", Namespace: treeNamespace}, func(args api.OnLoadArgs) (api.OnLoadResult, error) {
+			loader, ok := loaders[path.Ext(args.Path)]
+			if !ok {
+				return api.OnLoadResult{}, fmt.Errorf("%s is not TypeScript, a stylesheet or JSON", args.Path)
+			}
+			data, err := fs.ReadFile(source, args.Path)
+			if err != nil {
+				return api.OnLoadResult{}, err
+			}
+			text := string(data)
+			return api.OnLoadResult{Contents: &text, Loader: loader}, nil
+		})
+	}}
 }
 
 // message writes one of esbuild's messages as "file:line:column: text".

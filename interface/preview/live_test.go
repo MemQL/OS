@@ -10,6 +10,7 @@ import (
 
 	"github.com/MemQL/OS/interface/preview"
 	"github.com/MemQL/OS/interface/view"
+	webapp "github.com/MemQL/OS/interface/web/app"
 	"github.com/MemQL/OS/interface/web/app/build"
 )
 
@@ -140,6 +141,9 @@ func TestLivePagesCarryThePolicy(t *testing.T) {
 		}
 		if !strings.Contains(string(body), `<script type="module" src="/app.js">`) {
 			t.Errorf("%s does not load /app.js", path)
+		}
+		if string(body) != string(webapp.Page()) {
+			t.Errorf("%s is not the page an instance serves", path)
 		}
 	}
 	for _, path := range []string{"/app.js", "/app.css"} {
