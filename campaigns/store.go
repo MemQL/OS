@@ -50,6 +50,11 @@ func (s *Store) serverRows(ctx context.Context, op string, args map[string]any) 
 // The cursor rides the context, as the engine reads it: a query declares its
 // page size, and a cursor spelled into a statement would be a caller's choice
 // of where a scan starts.
+//
+// A full page says more may follow, but the engine names where they start only
+// for a sort it can key, so a page that says more follow with no cursor is
+// refused: taking it for the last page would cut a scan short. A read of one
+// row, such as the newest by a field of the row, goes through serverRows.
 func (s *Store) serverPage(ctx context.Context, op string, args map[string]any, cursor string) ([]map[string]any, string, error) {
 	ctx = memql.ContextWithCursor(memql.ContextWithFreshRead(ctx), cursor)
 	res, err := s.execute(auth.ContextWithInternalOrigin(ctx), "query "+op, args)
@@ -58,6 +63,9 @@ func (s *Store) serverPage(ctx context.Context, op string, args map[string]any, 
 	}
 	next := ""
 	if meta := res.GetMeta(); meta != nil && meta.HasMore {
+		if strings.TrimSpace(meta.Cursor) == "" {
+			return nil, "", fmt.Errorf("campaigns: query %s: an incomplete page has no continuation cursor", op)
+		}
 		next = meta.Cursor
 	}
 	return memql.MaterializeRows(res), next, nil

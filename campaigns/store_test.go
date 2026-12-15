@@ -13,7 +13,9 @@ import (
 // with a permit for that one mutation, row and account and with internal
 // origin, both on the one statement and neither on the caller's context. Reads
 // are fresh, server-only reads carry internal origin, and a page names a next
-// one only when the engine says more follow.
+// one only when the engine says more follow. A page that says more follow and
+// not where they start is refused, not taken for the last one: a scan would
+// stop short of rows it never read.
 func TestStoreWritesCarryAPermitAndInternalOrigin(t *testing.T) {
 	engine := &fakeEngine{}
 	store := NewStore(engine)
@@ -71,6 +73,11 @@ func TestStoreWritesCarryAPermitAndInternalOrigin(t *testing.T) {
 	page, next, err = store.serverPage(ctx, "activeJourneys", nil, "")
 	if err != nil || len(page) != 1 || next != "after-j-1" {
 		t.Errorf("a page with more after it answered %v, next %q, %v; want its row and the engine's cursor", page, next, err)
+	}
+	engine.answers = map[string]fakeAnswer{"query activeJourneys(": {rows: []map[string]any{{"id": "j-1"}}, hasMore: true, cursor: ""}}
+	page, next, err = store.serverPage(ctx, "activeJourneys", nil, "")
+	if err == nil || !strings.Contains(err.Error(), "an incomplete page has no continuation cursor") || page != nil || next != "" {
+		t.Errorf("a page with more after it and no cursor answered %v, next %q, %v; want it refused", page, next, err)
 	}
 	for _, call := range callsWithPrefix(engine, "query activeJourneys(") {
 		if !memql.FreshReadFromContext(call.ctx) || !auth.OriginFromContext(call.ctx).IsInternal() {
