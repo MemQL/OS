@@ -1,10 +1,12 @@
 // What a signed-in person sees: home, the Screens page on /screens, Your look
 // on /look, or the way into a sandbox when the page was opened with a
-// sandbox's link. Each screen is drawn once, from the view the API reads for
-// the person's account, in the person's light or dark, or from the page's own
-// in the brand last seen when that read fails or runs out of time; while it
-// waits, Loading is shown in that brand. The access token is kept here, in
-// memory only, while the person is signed in.
+// sandbox's link. A screen is drawn when it opens, from the view the API reads
+// for the person's account, in the person's light or dark, or from the page's
+// own in the brand last seen when that read fails or runs out of time; while
+// it waits, Loading is shown in that brand. A look saved on Screens or Your
+// look reads the view again and, when it can be drawn, draws the screen anew
+// in it. The access token is kept here, in memory only, while the person is
+// signed in.
 import type { ApiOutcome, ApiPort, Clock, IdentityPort, Result, Session } from "./ports";
 import type { View } from "./view";
 import type { Drawing, WayToDraw } from "./draw/way";
@@ -31,7 +33,7 @@ export interface SignedInDeps {
   ownHost: string;
   /** Leaves the page for the address, without keeping the page in the history. */
   leave(address: string): void;
-  /** The names of the instance's looks, for Your look; read from the page's own address when not given. */
+  /** The names of the instance's looks, for Screens and Your look; read from the page's own address when not given. */
   lookNames?: () => Promise<LookName[] | undefined>;
 }
 
@@ -94,7 +96,11 @@ export function startSignedIn(
 
   /** The view in the brand, look and colours the person saw last. */
   const asSeen = (view: View): View => (seen ? { ...view, brand: seen.brand, look: seen.look, colours: seen.colours, mode: seen.mode } : view);
-  /** The names of the looks, read once they are first asked for. */
+  /**
+   * The names of the looks, for Screens and Your look: deps.lookNames, else a
+   * reader of this signed-in part's own, which fetches them when first asked
+   * and keeps them, fetching again only after a read that gave none.
+   */
   const lookNames = deps.lookNames ?? httpLookNames("");
 
   const restored = (e: PageTransitionEvent) => {
@@ -181,8 +187,9 @@ export function startSignedIn(
   /**
    * Shows what the path shows. The flow starts at once. After a moment with
    * no view, Loading is shown in the brand last seen. The screen is drawn
-   * once: with its view when that is read, or with the page's own in the
-   * brand last seen when the read fails or runs out of its time.
+   * once when it opens: with its view when that is read, or with the page's
+   * own in the brand last seen when the read fails or runs out of its time;
+   * a look saved draws it again (lookChanged).
    */
   const open = (path: string) => {
     const mine = ++generation;
@@ -229,7 +236,7 @@ export function startSignedIn(
       sandbox && link !== null
         ? sandboxFlow(api, link, { leave: (address) => when(() => deps.leave(address))(), openHome: goTo("/"), signOut: signOutOf(mine) }, { clock: deps.clock })
         : screens
-          ? screensFlow(api, device, { openHome: goTo("/"), signOut: signOutOf(mine), lookChanged }, options)
+          ? screensFlow(api, device, { openHome: goTo("/"), signOut: signOutOf(mine), lookChanged }, options, lookNames)
           : look
             ? lookFlow(api, lookNames, { openHome: goTo("/"), signOut: signOutOf(mine), lookChanged }, options)
             : homeFlow(api, { openScreens: goTo("/screens"), openLook: goTo("/look"), signOut: signOutOf(mine) }, options);

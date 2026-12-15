@@ -16,7 +16,7 @@ copy.
 | `make test` | Runs DSL lint, the generated client checks, the interface app's type check and the native Go suite. Needs Node for the type check. |
 | `make test-client` | Generates the Deployables Go client with the linter's tooling pin and tests its public calls headlessly. |
 | `make test-web` | Runs the interface app's type check, then the WebAssembly acceptance tests, the interface app's browser tests and the sandbox's ticket page in headless Chromium. Needs Node for the type check. |
-| `make test-looks` | Draws every screen in every look, brand kit and mode in headless Chromium and measures contrast and fit. `LOOKS` and `KITS` name the looks and kits to measure, comma-separated; all by default. |
+| `make test-looks` | Draws every screen in every look, brand kit, room, mode and width in headless Chromium and measures text contrast, fit, control shapes, glare, the brand's mark and the focus ring. `LOOKS` and `KITS` name the looks and kits to measure, comma-separated; all by default. |
 | `make web-types` | Checks the interface app's TypeScript with the pinned compiler. Needs Node. |
 | `make interface-preview` | Opens the gallery on this machine: the catalogue's screens and the example screens in every look, colour scheme, room, light and dark, at a phone's and a desk's width, and a live page against a stand-in for the sign-in node. `PREVIEW_FLAGS="-kit <file>"` adds a brand kit from a file. |
 | `make lint` | Lints the apps' DSL with today's linter. |

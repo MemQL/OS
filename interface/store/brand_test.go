@@ -7,6 +7,7 @@ import (
 	"errors"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -382,8 +383,9 @@ func TestTheListIsKeptTenSeconds(t *testing.T) {
 	}
 }
 
-// A failed read is held for two seconds, not ten: a failing Branding is
-// asked at most once in two seconds, and its recovery shows within two.
+// A failed read is held for two seconds from its end, not ten: here the read
+// takes no time on the service's clock, and its recovery shows two seconds
+// after it.
 func TestAFailedReadIsHeldTwoSeconds(t *testing.T) {
 	ctx := context.Background()
 	for name, fail := range map[string]func(f *fixture){
@@ -407,6 +409,165 @@ func TestAFailedReadIsHeldTwoSeconds(t *testing.T) {
 				t.Errorf("after the failure: %s, asked %d times", b.Name, len(f.brands.asked))
 			}
 		})
+	}
+}
+
+// testClock is a service's clock that a test and a fake Branding move.
+type testClock struct {
+	mu    sync.Mutex
+	at    time.Time
+	reads int // how many times the service took the time
+}
+
+func (c *testClock) now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.reads++
+	return c.at
+}
+
+func (c *testClock) add(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.at = c.at.Add(d)
+}
+
+func (c *testClock) taken() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.reads
+}
+
+// slowBrands stands in for a Branding that is slow and then fails, as a
+// struggling store times out: a read waits until the test lets reads end
+// (or its caller's context ends), moves the clock on by took and fails.
+type slowBrands struct {
+	clock   *testClock
+	took    time.Duration
+	release chan struct{} // closed when the reads may end
+	started chan struct{} // closed when the first read starts
+	first   sync.Once
+	mu      sync.Mutex
+	reads   int
+}
+
+func newSlowBrands(clock *testClock, took time.Duration) *slowBrands {
+	return &slowBrands{clock: clock, took: took, release: make(chan struct{}), started: make(chan struct{})}
+}
+
+func (b *slowBrands) PublicBrand(ctx context.Context, _ string) ([]byte, error) {
+	b.mu.Lock()
+	b.reads++
+	b.mu.Unlock()
+	b.first.Do(func() { close(b.started) })
+	select {
+	case <-b.release:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	b.clock.add(b.took)
+	return nil, errors.New("storage timed out")
+}
+
+func (b *slowBrands) count() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.reads
+}
+
+// A slow failing Branding is read once by concurrent asks: those that come
+// while the read runs wait for it and answer its neutral list. The neutral
+// answer is held for two seconds from the end of the read, however long the
+// read took, so no read follows for two seconds after it ends.
+func TestASlowFailedReadIsReadOnceAndHeldFromItsEnd(t *testing.T) {
+	f := newFixture(t)
+	clock := &testClock{at: f.clock}
+	f.s.now = clock.now
+	slow := newSlowBrands(clock, 3*time.Second) // longer than the hold
+	f.s.brands = slow
+	ctx := context.Background()
+	const asks = 8
+	lists := make([][]wornKit, asks)
+	var wg sync.WaitGroup
+	wg.Go(func() { lists[0] = f.s.kitsOf(ctx, primaryAccount) })
+	<-slow.started
+	for i := 1; i < asks; i++ {
+		wg.Go(func() { lists[i] = f.s.kitsOf(ctx, primaryAccount) })
+	}
+	// Each ask takes the time first; give the others a moment to reach the
+	// read in flight before it ends.
+	for deadline := time.Now().Add(5 * time.Second); clock.taken() < asks && time.Now().Before(deadline); {
+		time.Sleep(time.Millisecond)
+	}
+	time.Sleep(20 * time.Millisecond)
+	close(slow.release)
+	wg.Wait()
+	if n := slow.count(); n != 1 {
+		t.Errorf("%d concurrent asks read Branding %d times, want once", asks, n)
+	}
+	for _, list := range lists {
+		neutralList(t, list)
+	}
+	ended := clock.now()
+	clock.add(failedKept - time.Nanosecond)
+	neutralList(t, f.s.kitsOf(ctx, primaryAccount))
+	if n := slow.count(); n != 1 {
+		t.Errorf("within two seconds of the end of the failed read Branding was read %d times, want once", n)
+	}
+	clock.add(time.Nanosecond)
+	f.s.kitsOf(ctx, primaryAccount)
+	if n := slow.count(); n != 2 {
+		t.Errorf("two seconds after the end of the failed read (%s) Branding was read %d times, want twice", ended.Format(time.TimeOnly), n)
+	}
+}
+
+// An ask whose own context ends while it waits for a read in flight stops
+// waiting: it answers the neutral list and reads nothing itself.
+func TestAnAskThatStopsWaitingAnswersTheNeutralKit(t *testing.T) {
+	f := newFixture(t)
+	clock := &testClock{at: f.clock}
+	f.s.now = clock.now
+	slow := newSlowBrands(clock, time.Second)
+	f.s.brands = slow
+	var wg sync.WaitGroup
+	wg.Go(func() { f.s.kitsOf(context.Background(), primaryAccount) })
+	<-slow.started
+	gone, cancel := context.WithCancel(context.Background())
+	cancel()
+	neutralList(t, f.s.kitsOf(gone, primaryAccount))
+	if n := slow.count(); n != 1 {
+		t.Errorf("Branding was read %d times, want once: by the ask that started the read", n)
+	}
+	close(slow.release)
+	wg.Wait()
+}
+
+// panickingBrands stands in for a Branding whose read panics.
+type panickingBrands struct{ memoryBrands }
+
+func (b *panickingBrands) PublicBrand(ctx context.Context, account string) ([]byte, error) {
+	b.memoryBrands.PublicBrand(ctx, account)
+	panic("a read that panics")
+}
+
+// A read that panics ends all the same: nothing is kept, and the next ask
+// reads again rather than waiting for it.
+func TestAReadThatPanicsEnds(t *testing.T) {
+	f := newFixture(t)
+	b := &panickingBrands{memoryBrands{docs: map[string]string{}}}
+	f.s.brands = b
+	for range 2 {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Error("the panic was not passed on")
+				}
+			}()
+			f.s.kitsOf(context.Background(), primaryAccount)
+		}()
+	}
+	if len(b.asked) != 2 {
+		t.Errorf("Branding was read %d times, want twice", len(b.asked))
 	}
 }
 

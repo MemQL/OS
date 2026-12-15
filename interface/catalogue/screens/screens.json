@@ -1,7 +1,7 @@
 {
   "format": 1,
   "screen": "os/screens",
-  "words": { "reference": "Reference", "default": "Default", "starter": "Starter", "generated": "Generated", "likes": "Likes", "dislikes": "Dislikes", "look-quiet": "Quiet", "look-paper": "Paper", "yours": "Yours", "stop-mine": "Stop using for me" },
+  "words": { "reference": "Reference", "default": "Default", "starter": "Starter", "generated": "Generated", "likes": "Likes", "dislikes": "Dislikes", "yours": "Yours", "stop-mine": "Stop using for me" },
   "steps": [
     { "id": "loading", "busy": true, "title": "Screens", "lead": "One moment." },
     { "id": "manage", "title": "Screens", "lead": "Every version of a screen. Choose the one people see.",

@@ -51,6 +51,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+
+	"github.com/MemQL/OS/interface/look"
 )
 
 // MaxGzip is the most bytes a skin may weigh after gzip.
@@ -654,8 +656,8 @@ func lineHeight(value, lower string) bool {
 }
 
 // lookLengths are the look's lengths a capped value may read, at the most
-// any look sets them: the line is at most 3px.
-var lookLengths = map[string]float64{"--mi-line": 3}
+// any look may set them: the line at the looks' bound, look.MaxLine pixels.
+var lookLengths = map[string]float64{"--mi-line": look.MaxLine}
 
 // length is a plain length, in px or in em (rem as em, a % as a hundredth of
 // an em); unit is "" for a bare zero.

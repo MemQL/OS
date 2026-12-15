@@ -2,13 +2,14 @@
 // anyone in the account, chosen, generated and given a look by those who may
 // manage, read from a fake instance through a fake API port.
 import { test, ok, same } from "./harness";
-import { fakeApi, fakePorts, fakeScreens, later, rows, settled, watched, CATALOGUE, type ApiAnswer } from "./fakes";
+import { fakeApi, fakePorts, fakeScreens, later, rows, settled, watched, CATALOGUE, LOOK_NAMES, type ApiAnswer } from "./fakes";
 import { own, primaries, stage, unstage, noSideways } from "./fixtures";
 import type { ApiOutcome } from "../src/ports";
 import type { Item } from "../src/state";
 import { PAUSE_MS } from "../src/flow/gate";
 import { show, type Flow } from "../src/flow/flow";
 import { screensFlow } from "../src/flow/screens";
+import type { LookName } from "../src/flow/look";
 import { plain } from "../src/draw/plain/plain";
 import { parseView } from "../src/view";
 import builtinViews from "../src/builtin/views.json";
@@ -19,8 +20,6 @@ const WORDS = {
   generated: "Generated",
   likes: "Likes",
   dislikes: "Dislikes",
-  "look-quiet": "Quiet",
-  "look-paper": "Paper",
   yours: "Yours",
   "stop-mine": "Stop using for me",
 };
@@ -31,22 +30,25 @@ const ACCOUNTS = rows({ accounts: [{ accountId: "self", name: "Example Organizat
 /** The page's own view of os/screens, to draw the flow with. */
 const SCREENS_VIEW = parseView((builtinViews as Record<string, unknown>)["os/screens"]).view;
 
-/** The Screens page on a fake instance, with the API's answers changed as given, and its ends listed. */
+/** The Screens page on a fake instance, with the API's answers changed as given, the looks' names given, and its ends listed. */
 function screensWith(
   instance: ReturnType<typeof fakeScreens>,
   more: Record<string, ApiAnswer> = {},
   device: "light" | "dark" = "light",
+  names: () => Promise<LookName[] | undefined> = () => Promise.resolve(LOOK_NAMES.map(({ id, name, label }) => ({ id, name, label }))),
 ) {
   const api = fakeApi({ currentUser: USER, myAccounts: ACCOUNTS, ...instance.answers, ...more });
   const clock = fakePorts().clock;
   const ended: string[] = [];
+  const read: string[] = [];
   const flow = screensFlow(
     api,
     device,
     { openHome: () => ended.push("openHome"), signOut: () => ended.push("signOut"), lookChanged: () => ended.push("lookChanged") },
     { clock, words: WORDS },
+    () => (read.push("names"), names()),
   );
-  return { api, clock, ended, flow, seen: watched(flow) };
+  return { api, clock, ended, read, flow, seen: watched(flow) };
 }
 
 /** Moves the clock past the gate's pause, so the next press may start. */
@@ -93,7 +95,7 @@ test("the Screens page lists a screen's versions with their previews, marks and 
   same(s.values, { screen: "identity/sign-in", look: "quiet", room: "normal", mode: "light" }, "the choices");
   same(s.options?.["room"], undefined, "rooms from the instance: the page's own field lists them");
   same(s.options?.["screen"], CATALOGUE.map((c) => ({ id: c.name, label: c.label })), "the screens");
-  same(s.options?.["look"], [{ id: "quiet", label: "Quiet" }, { id: "paper", label: "Paper" }], "the looks");
+  same(s.options?.["look"], [{ id: "quiet", label: "Quiet · Calm and plain" }, { id: "paper", label: "Paper · Warm and printed" }], "the looks");
   same(
     items(page.flow).map((i) => [i.label, i.marks ?? [], i.note, i.on ?? [], i.off ?? []]),
     [
@@ -115,6 +117,37 @@ test("the Screens page lists a screen's versions with their previews, marks and 
     same(p.view.density, "normal", `the room of ${i.label}'s preview`);
   }
   same(page.ended, [], "the ends");
+});
+
+test("the Screens page names each of the account's looks as Your look does, from the looks' names", async () => {
+  const instance = fakeScreens();
+  const appearance = (looks: string[]) => ({ interfaceAppearanceRead: rows({ accountId: "self", look: "quiet", draw: "plain", density: "normal", looks, draws: ["plain"], mayManage: true }) });
+  const page = screensWith(instance, appearance(["paper", "tidy", "quiet", "square"]));
+  await settled();
+  same(page.flow.state().step, "manage", "the step");
+  same(
+    page.flow.state().options?.["look"],
+    [
+      { id: "paper", label: "Paper · Warm and printed" },
+      { id: "tidy", label: "Tidy · Neat and light" },
+      { id: "quiet", label: "Quiet · Calm and plain" },
+      { id: "square", label: "square" },
+    ],
+    "the looks, in the appearance's order; one the names lack by its id",
+  );
+  same(page.read, ["names"], "the names read at load");
+  await page.flow.act("pickLook", { ...page.flow.state().values, look: "tidy" });
+  await settled();
+  same(page.read, ["names"], "the names read once: a pick reads none");
+  for (const [name, names] of [
+    ["no names", () => Promise.resolve(undefined)],
+    ["names that cannot be read", () => Promise.reject(new Error("unreachable"))],
+  ] as const) {
+    const without = screensWith(fakeScreens(), appearance(["quiet", "tidy"]), "light", names);
+    await settled();
+    same(without.flow.state().step, "manage", `the step with ${name}`);
+    same(without.flow.state().options?.["look"], [{ id: "quiet", label: "quiet" }, { id: "tidy", label: "tidy" }], `the looks with ${name}: each by its id`);
+  }
 });
 
 test("the Screens page offers managing only to someone who may manage", async () => {

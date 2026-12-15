@@ -1,6 +1,7 @@
 // The page's entry: it starts the page on #app with the window's address and
 // history, the settings read from /_interface/settings.json, and the ports
-// made from them. A signed-in person goes on to home, or into a sandbox.
+// made from them. A signed-in person goes on to what the address shows: home,
+// the Screens page, Your look, or the way into a sandbox.
 import "./page.css";
 import { startPage, type PageAddress } from "./entry";
 import { startSignedIn } from "./signedin";
@@ -9,10 +10,14 @@ import { httpIdentity } from "./http/identity";
 import { browserPasskey } from "./http/passkey";
 import { systemClock } from "./http/clock";
 import { httpViews } from "./http/views";
+import { httpLookNames } from "./http/looks";
 import { plain } from "./draw/plain/plain";
 
 const host = document.getElementById("app");
 if (!host) throw new Error("the page has no #app");
+
+/** The looks' names, for Screens and Your look: fetched once for the page's life, when first asked, and again only after a fetch that gave none. */
+const lookNames = httpLookNames("");
 
 /** The browser's address, changed without loading. */
 const address: PageAddress = {
@@ -56,6 +61,7 @@ startPage(
         ownHost: window.location.hostname,
         // Replaced, so the page with the link is not left in the history.
         leave: (to) => window.location.replace(to),
+        lookNames,
       }, seen);
     },
   }),

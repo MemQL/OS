@@ -159,9 +159,10 @@ var errStale = fmt.Errorf("%w: the look changed since it was read", memql.ErrInv
 // holds no right to write in the account.
 const instanceActor = "system:app:interface"
 
-// write is the one way the store writes: as the instance, with internal
-// origin and the permit the guard checks. args carry the row's id as
-// recordId and its account as accountId, in full.
+// write is how the store writes a row with no read to hold it to: as the
+// instance, with internal origin and the permit the guard checks. writeOver
+// is the store's only other way, and passes the same guard. args carry the
+// row's id as recordId and its account as accountId, in full.
 func write(ctx context.Context, r rows, mutation string, args map[string]any) error {
 	instance, err := memql.ContextAsInstance(ctx, instanceActor)
 	if err != nil {

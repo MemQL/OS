@@ -31,7 +31,7 @@ test-client:
 test-web: web-types
 	BROWSER="$(BROWSER)" $(GO) test -count=1 -timeout 30m -v ./interface/web/testdata/browser ./interface/web/app/testdata/browser ./deployables/sites/testdata/browser
 
-## Draw every screen in every look, brand kit and mode in headless Chromium and measure contrast and fit.
+## Draw every screen in every look, brand kit, room, mode and width in headless Chromium and measure text contrast, fit, control shapes, glare, the brand's mark and the focus ring.
 ## LOOKS and KITS name the looks and kits to measure, comma-separated; all by default.
 test-looks:
 	TEST_LOOKS=1 LOOKS="$(LOOKS)" KITS="$(KITS)" BROWSER="$(BROWSER)" $(GO) test -count=1 -timeout 120m -v -run '^TestLooks$$' ./interface/web/app/testdata/browser
@@ -49,7 +49,7 @@ $(WEB_TOOLS)/.installed: $(WEB_APP)/package.json $(WEB_APP)/package-lock.json
 	cd $(WEB_TOOLS) && npm ci --ignore-scripts
 	@touch $@
 
-## Open the generated sign-in screens in every version, look and mode, on this machine.
+## Open the gallery on this machine: the catalogue's screens and the example screens in every look, colour scheme, room, light and dark, at a phone's and a desk's width, and a live page against a stand-in for the sign-in node.
 interface-preview:
 	$(GO) run ./cmd/os-interface-preview $(PREVIEW_FLAGS)
 

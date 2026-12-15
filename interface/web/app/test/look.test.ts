@@ -8,7 +8,7 @@ import { PAUSE_MS } from "../src/flow/gate";
 import { lookFlow, lostTheRace, type LookName } from "../src/flow/look";
 import { httpApi } from "../src/http/api";
 import { parseView } from "../src/view";
-import { namesIn } from "../src/http/looks";
+import { httpLookNames, namesIn } from "../src/http/looks";
 import { show } from "../src/flow/flow";
 import { plain } from "../src/draw/plain/plain";
 import { own, stage, unstage } from "./fixtures";
@@ -216,6 +216,25 @@ test("the looks' names are read from the welcome's document, in order, and nothi
     "the names",
   );
   for (const doc of [null, {}, { looks: [] }, { looks: "quiet" }, "looks"]) same(namesIn(doc), undefined, `the names in ${JSON.stringify(doc)}`);
+});
+
+test("the looks' names are fetched once for the page's life, and a failed fetch is not kept", async () => {
+  const asked: string[] = [];
+  let status = 503;
+  const welcome = { format: 1, looks: LOOK_NAMES };
+  const get: typeof globalThis.fetch = (input) => {
+    asked.push(String(input));
+    return Promise.resolve(new Response(JSON.stringify(welcome), { status, headers: { "Content-Type": "application/json" } }));
+  };
+  const names = httpLookNames("", get);
+  same(await names(), undefined, "the names when the document cannot be read");
+  status = 200;
+  const want = LOOK_NAMES.map(({ id, name, label }) => ({ id, name, label }));
+  const [first, second] = await Promise.all([names(), names()]);
+  same(first, want, "the names once the document is read");
+  same(second, want, "the names asked for while they were read");
+  same(await names(), want, "the names asked for again");
+  same(asked, ["/_interface/welcome", "/_interface/welcome"], "the fetches: the failed one, then one for every ask after it");
 });
 
 /** The outcome the API port gives for a body the instance sends, through the port itself. */

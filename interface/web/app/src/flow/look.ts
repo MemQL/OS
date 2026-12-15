@@ -17,8 +17,7 @@ export const LOOK_STEPS: readonly string[] = ["loading", "look", "problem"];
  * another tab, twice. The engine has no conflict code on the wire, so the
  * instance's look operations answer a lost race as InvalidArgument with the
  * protocol code VALIDATION_FAILED; any other refusal of theirs carries no
- * protocol code. The save of the welcome's picks at sign-in reads it the
- * same way.
+ * protocol code.
  */
 export function lostTheRace(o: ApiOutcome): o is ApiOutcome & { kind: "refused" } {
   return o.kind === "refused" && o.code === "InvalidArgument" && o.protocol === "VALIDATION_FAILED";
@@ -29,6 +28,11 @@ export interface LookName {
   id: string;
   name: string;
   label: string;
+}
+
+/** How a list of looks shows a look, on Your look and on Screens: "{name} · {label}", its name without a label, its id without either. */
+export function lookLabel(l: LookName): string {
+  return l.label ? `${l.name} · ${l.label}` : l.name || l.id;
 }
 
 type Loose = Record<string, unknown>;
@@ -142,7 +146,7 @@ export function lookFlow(
     } catch (e) {
       reportError(e);
     }
-    if (named?.length) return named.map((l) => ({ id: l.id, label: l.label ? `${l.name} · ${l.label}` : l.name || l.id }));
+    if (named?.length) return named.map((l) => ({ id: l.id, label: lookLabel(l) }));
     const a = await api.call("interfaceAppearanceRead", { accountId });
     const ids = rowOf(a)?.["looks"];
     if (!Array.isArray(ids)) return a.kind === "rows" ? { kind: "failed", reference: "" } : a;

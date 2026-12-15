@@ -81,11 +81,45 @@ type keptKits struct {
 	welcome *keptWelcome // the welcome's document made from list; nil for a failed read, whose document is never kept
 }
 
+// kitRead is a read of an account's kits in flight. The asks that come while
+// it runs wait for its list.
+type kitRead struct {
+	done chan struct{} // closed when the read has ended and list is set
+	list []wornKit     // the neutral list until the read ends well
+}
+
 // kitCache keeps each account's list for a while, so a burst of reads costs
-// one read of Branding. Its zero value is ready.
+// one read of Branding, and runs at most one read of an account at a time.
+// Its zero value is ready.
 type kitCache struct {
-	mu   sync.Mutex
-	byID map[string]keptKits
+	mu      sync.Mutex
+	byID    map[string]keptKits
+	reading map[string]*kitRead // by account, its read in flight
+}
+
+// keep keeps the account's entry, and drops every entry that lapsed by now.
+func (c *kitCache) keep(account string, entry keptKits, now time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.byID == nil {
+		c.byID = map[string]keptKits{}
+	}
+	for id, k := range c.byID {
+		if !now.Before(k.until) {
+			delete(c.byID, id)
+		}
+	}
+	c.byID[account] = entry
+}
+
+// ended ends the account's read r, also when the read panicked: the asks
+// waiting for it take its list, and the next ask that finds nothing kept
+// starts a read again.
+func (c *kitCache) ended(account string, r *kitRead) {
+	c.mu.Lock()
+	delete(c.reading, account)
+	c.mu.Unlock()
+	close(r.done)
 }
 
 // brandOf is the brand and the kit of the account's list with the id, else
@@ -108,35 +142,48 @@ func pick(list []wornKit, kitID string) (view.Brand, look.Kit) {
 // kitsOf is the list of kits people of the account may wear, the default
 // first. It is never empty: with no Branding, an error, a document that
 // cannot be read or no kit that can be worn, it is the neutral kit with the
-// node's name. A list read from Branding is kept for ten seconds by the
-// service's clock; the neutral answer of a failed read is held for two, so
-// a failing Branding is asked at most once in two seconds.
+// node's name.
+//
+// At most one read of an account runs at a time: an ask that finds nothing
+// kept while a read runs waits for that read's list, or answers the neutral
+// list if its own context ends first. By the service's clock, a list read
+// from Branding is kept for ten seconds from the ask that started its read;
+// the neutral answer of a failed read is held for two seconds from the end
+// of the read, so no read of the account starts in the two seconds after a
+// failed one ends, however long it took.
 func (s *service) kitsOf(ctx context.Context, account string) []wornKit {
 	if s.brands == nil {
 		return s.neutral()
 	}
-	now := s.now()
+	asked := s.now()
 	s.kits.mu.Lock()
-	kept, ok := s.kits.byID[account]
-	s.kits.mu.Unlock()
-	if ok && now.Before(kept.until) {
+	if kept, ok := s.kits.byID[account]; ok && asked.Before(kept.until) {
+		s.kits.mu.Unlock()
 		return kept.list
 	}
-	entry := keptKits{list: s.read(ctx, account), until: now.Add(kitsKept), welcome: &keptWelcome{}}
-	if entry.list == nil {
-		entry = keptKits{list: s.neutral(), until: now.Add(failedKept)}
-	}
-	s.kits.mu.Lock()
-	defer s.kits.mu.Unlock()
-	if s.kits.byID == nil {
-		s.kits.byID = map[string]keptKits{}
-	}
-	for id, k := range s.kits.byID {
-		if !now.Before(k.until) {
-			delete(s.kits.byID, id)
+	if r, ok := s.kits.reading[account]; ok {
+		s.kits.mu.Unlock()
+		select {
+		case <-r.done:
+			return r.list
+		case <-ctx.Done():
+			return s.neutral()
 		}
 	}
-	s.kits.byID[account] = entry
+	r := &kitRead{done: make(chan struct{}), list: s.neutral()}
+	if s.kits.reading == nil {
+		s.kits.reading = map[string]*kitRead{}
+	}
+	s.kits.reading[account] = r
+	s.kits.mu.Unlock()
+	defer s.kits.ended(account, r)
+	entry := keptKits{list: s.read(ctx, account), until: asked.Add(kitsKept), welcome: &keptWelcome{}}
+	end := s.now()
+	if entry.list == nil {
+		entry = keptKits{list: s.neutral(), until: end.Add(failedKept)}
+	}
+	s.kits.keep(account, entry, end)
+	r.list = entry.list
 	return entry.list
 }
 

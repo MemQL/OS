@@ -8,16 +8,19 @@ import { VIEW_TIMEOUT_MS } from "./views";
 type Loose = Record<string, unknown>;
 
 /**
- * The looks the document lists, each with an id, a name and a label that are
- * texts; undefined when the read fails, runs out of its time, or the document
- * lists none.
+ * A reader of the looks the document lists, each with an id, a name and a
+ * label that are texts; undefined when the read fails, runs out of its time,
+ * or the document lists none. It fetches the document when first asked, and
+ * keeps the names it read for as long as the reader is kept: asks while the
+ * fetch runs share it, and only a read that gave no names is made again by
+ * the next ask. get is the fetch it uses.
  */
-export function httpLookNames(base: string): () => Promise<LookName[] | undefined> {
-  return async () => {
+export function httpLookNames(base: string, get: typeof fetch = (input, init) => fetch(input, init)): () => Promise<LookName[] | undefined> {
+  const read = async (): Promise<LookName[] | undefined> => {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), VIEW_TIMEOUT_MS);
     try {
-      const response = await fetch(`${base}/_interface/welcome`, { signal: controller.signal });
+      const response = await get(`${base}/_interface/welcome`, { signal: controller.signal });
       if (!response.ok) return undefined;
       return namesIn(await response.json());
     } catch {
@@ -25,6 +28,17 @@ export function httpLookNames(base: string): () => Promise<LookName[] | undefine
     } finally {
       clearTimeout(timer);
     }
+  };
+  let kept: Promise<LookName[] | undefined> | undefined;
+  return () => {
+    if (!kept) {
+      const reading = read();
+      kept = reading;
+      void reading.then((names) => {
+        if (!names && kept === reading) kept = undefined;
+      });
+    }
+    return kept;
   };
 }
 

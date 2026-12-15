@@ -94,6 +94,27 @@ func TestWelcomeRoute(t *testing.T) {
 	}
 }
 
+// The welcome's document is where every screen of the page takes the looks'
+// names (Your look and Screens alike): each look of the instance is in it,
+// in order, with a name and a label to show.
+func TestTheWelcomeNamesEveryLook(t *testing.T) {
+	f, h := shellOf(t, webapp.Source())
+	f.brands.docs[primaryAccount] = builtinDoc(t)
+	var w view.Welcome
+	if err := json.Unmarshal(ask(t, h, http.MethodGet, "/_interface/welcome", nil).body, &w); err != nil {
+		t.Fatal(err)
+	}
+	looks := look.Looks()
+	if len(w.Looks) != len(looks) {
+		t.Fatalf("the welcome lists %d looks, the instance has %d", len(w.Looks), len(looks))
+	}
+	for i, l := range looks {
+		if got := w.Looks[i]; got.ID != l.ID || strings.TrimSpace(got.Name) == "" || strings.TrimSpace(got.Label) == "" {
+			t.Errorf("look %d, %s: the welcome has %q named %q, labelled %q", i, l.ID, got.ID, got.Name, got.Label)
+		}
+	}
+}
+
 // With no Branding the welcome offers the neutral kit with the node's name.
 func TestWelcomeWithTheNeutralKit(t *testing.T) {
 	f, h := shellOf(t, webapp.Source())
