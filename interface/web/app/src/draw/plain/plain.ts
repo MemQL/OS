@@ -8,7 +8,7 @@ import { makeList, type List } from "./collection";
 import { FRAME_REGIONS, makeRegions } from "./regions";
 import { PLAIN_ROLES, drawRole } from "./roles";
 import { wearSkin } from "./skin";
-import { setTokens } from "./tokens";
+import { brandArea, setTokens } from "./tokens";
 
 /** The inert drawings mounted on the page so far. */
 let inertMounted = 0;
@@ -40,13 +40,15 @@ function sameRecord(a: Record<string, string> = {}, b: Record<string, string> = 
 
 /**
  * Draws the view in the host. The host is given the class mi, data-frame,
- * data-mode, data-step, data-look, data-density from the view's room and one
- * data-<option> for each option; destroy takes them off again. The look's
- * skin, when it has one, is linked and not waited for: it applies when it
- * arrives. A field's text box has the field's id, and its hint the id with
- * "-hint"; an inert drawing puts "mi<n>-" before both, and before the name of
- * a choice's radio buttons, n counting the inert drawings mounted on the page
- * from 1, so several repeat no id and share no group.
+ * data-mode, data-step, data-look, data-density from the view's room,
+ * data-area-l and data-area-d, whether the brand's large area is dark or
+ * light in each mode, and one data-<option> for each option; destroy takes
+ * them off again. The look's skin, when it has one, is linked and not waited
+ * for: it applies when it arrives. A field's text box has the field's id, and
+ * its hint the id with "-hint"; an inert drawing puts "mi<n>-" before both,
+ * and before the name of a choice's radio buttons, n counting the inert
+ * drawings mounted on the page from 1, so several repeat no id and share no
+ * group.
  *
  * Within one step, a change of the notice, the facts, the options or the
  * items draws again only the role it changes, and focus stays on the control
@@ -67,8 +69,10 @@ function mount(
   const a = view.arrangement;
   const { frame, elements } = makeRegions(a);
   const main = elements.find((e) => e.region === "main")!.element;
-  const attributes = ["data-frame", "data-mode", "data-step", "data-look", "data-density"];
+  const attributes = ["data-frame", "data-mode", "data-step", "data-look", "data-density", "data-area-l", "data-area-d"];
   const properties = setTokens(host, view);
+  host.dataset.areaL = brandArea(view.colours.light);
+  host.dataset.areaD = brandArea(view.colours.dark);
   void wearSkin(view.look);
   host.classList.add("mi");
   host.dataset.look = view.look.id;

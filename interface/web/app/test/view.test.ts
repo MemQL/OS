@@ -160,20 +160,20 @@ function refused(raw: unknown): boolean {
   return false;
 }
 
-test("the golden view carries sixteen colours in each mode and the look's name, family and skin", () => {
+test("the golden view carries eighteen colours in each mode and the look's name, family and skin", () => {
   const { view } = parseView(copy());
   for (const mode of ["light", "dark"] as const) {
-    same(Object.keys(view.colours[mode]).length, 16, `${mode}: colours`);
-    for (const name of ["sunken", "wash", "accentText", "shade"] as const) {
+    same(Object.keys(view.colours[mode]).length, 18, `${mode}: colours`);
+    for (const name of ["sunken", "wash", "accentText", "shade", "brand", "onBrand"] as const) {
       ok(/^#[0-9A-F]{6}$/.test(view.colours[mode][name]), `${mode}: ${name} is ${view.colours[mode][name]}`);
     }
   }
   same([view.look.name, view.look.family, view.look.skin], ["Quiet", "plain", false], "the look");
 });
 
-test("a palette that lacks one of the sixteen colours is refused", () => {
+test("a palette that lacks one of the eighteen colours is refused", () => {
   for (const mode of ["light", "dark"]) {
-    for (const name of ["sunken", "wash", "accentText", "shade", "background"]) {
+    for (const name of ["sunken", "wash", "accentText", "shade", "brand", "onBrand", "background"]) {
       const raw = copy();
       delete raw.colours[mode][name];
       ok(refused(raw), `parseView read a ${mode} palette without ${name}`);
@@ -182,6 +182,9 @@ test("a palette that lacks one of the sixteen colours is refused", () => {
   const raw = copy();
   raw.colours.dark.wash = 7;
   ok(refused(raw), "parseView read a wash that is not a string");
+  const brand = copy();
+  brand.colours.light.onBrand = null;
+  ok(refused(brand), "parseView read an onBrand that is not a string");
   const none = copy();
   delete none.colours.light;
   ok(refused(none), "parseView read a view without a light palette");

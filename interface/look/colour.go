@@ -26,7 +26,13 @@ type Palette struct {
 	Wash       string `json:"wash"`
 	AccentText string `json:"accentText"`
 	Shade      string `json:"shade"`
+	Brand      string `json:"brand"`
+	OnBrand    string `json:"onBrand"`
 }
+
+// brandTint is how far a dark brand's area moves from the background toward
+// the accent.
+const brandTint = 0.32
 
 // Derive works out a palette from a kit's mode, which should pass Kit.Check.
 // The kit's own four colours keep their value, written in upper case. The
@@ -42,10 +48,15 @@ type Palette struct {
 // success at least 4.5; lineStrong, focus and accentEdge at least 3.
 // accentText is the kit's suggestion when it is #RRGGBB and keeps its floor,
 // and otherwise starts from the accent. shade, for shadows, is the kit's text
-// in light and black in dark. Every loop has a fixed number of steps: a
-// surface reaches the background, and each other colour reaches the text,
-// which keeps every floor. For a mode that fails Kit.Check the colours are
-// not specified, but Derive still returns.
+// in light and black in dark. brand is the colour of the brand's large areas,
+// a panel beside the content or a backdrop, and onBrand the ink on it: in
+// light the kit's accent and onAccent; in dark the background moved toward
+// the kit's accent by 0.32, halved until the kit's text holds 4.5 on it, and
+// the kit's text, so the area is a deep tint of the accent and stays dark.
+// Every loop has a fixed number of steps: a surface reaches the background,
+// and each other colour reaches the text, which keeps every floor. For a mode
+// that fails Kit.Check the colours are not specified, but Derive still
+// returns.
 func Derive(l Look, m Mode, dark bool) Palette {
 	bg, text := m.Background, m.Text
 	p := Palette{Background: upper(bg), Text: upper(text), Accent: upper(m.Accent), OnAccent: upper(m.OnAccent)}
@@ -115,8 +126,10 @@ func Derive(l Look, m Mode, dark bool) Palette {
 		p.AccentText = fromStart(m.Accent, 0, 0.05, 4.5)
 	}
 	p.Shade = upper(text)
+	p.Brand, p.OnBrand = p.Accent, p.OnAccent
 	if dark {
 		p.Shade = "#000000"
+		p.Brand, p.OnBrand = raise(m.Accent, brandTint), p.Text
 	}
 	return p
 }

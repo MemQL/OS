@@ -62,6 +62,7 @@ var (
 	palette = []string{
 		"background", "surface", "text", "textQuiet", "line", "lineStrong", "accent", "accentEdge",
 		"onAccent", "focus", "problem", "success", "sunken", "wash", "accentText", "shade",
+		"brand", "onBrand",
 	}
 	surfaces = []string{"var(--mi-c-background)", "var(--mi-c-surface)", "var(--mi-c-sunken)", "var(--mi-c-wash)"}
 	inks     = []string{"var(--mi-c-text)", "var(--mi-c-textQuiet)", "var(--mi-c-accentText)", "var(--mi-c-problem)", "var(--mi-c-success)"}
@@ -79,6 +80,8 @@ var namesThings = map[string]bool{
 const (
 	onAccent = "var(--mi-c-onAccent)"
 	accent   = "var(--mi-c-accent)"
+	onBrand  = "var(--mi-c-onBrand)"
+	brand    = "var(--mi-c-brand)"
 	shade    = "var(--mi-c-shade)"
 )
 
@@ -100,6 +103,7 @@ var (
 	pseudoElement = regexp.MustCompile(`(?i)::?(before|after)$`)
 	supports      = regexp.MustCompile(`^(not\s*)?\(.*\)$`)
 	space         = regexp.MustCompile(`\s+`)
+	brandArea     = regexp.MustCompile(`(?i)\[\s*data-region\s*=\s*["']?(aside|backdrop)["']?\s*\]$`)
 )
 
 // Check returns every way the skin of the look id breaks the rules, by line.
@@ -512,10 +516,12 @@ func (c *checker) declaration(d declaration, block []declaration) {
 		case slices.Contains(inks, value), strings.EqualFold(value, "inherit"), strings.EqualFold(value, "currentColor"):
 		case transparentOK && strings.EqualFold(value, "transparent"):
 		case value == onAccent:
-			if !slices.ContainsFunc(block, func(o declaration) bool {
-				return (o.prop == "background" || o.prop == "background-color") && o.value == accent
-			}) {
+			if !fills(block, accent) {
 				add(4, "onAccent only where the same rule sets the background to the accent")
+			}
+		case value == onBrand:
+			if !fills(block, brand) {
+				add(4, "onBrand only where the same rule sets the background to the brand")
 			}
 		default:
 			add(4, "not one ink")
@@ -539,7 +545,10 @@ func (c *checker) declaration(d declaration, block []declaration) {
 	// 5. A background is a surface.
 	if d.prop == "background" || d.prop == "background-color" || d.prop == "background-image" {
 		if !background(value, lower, names) {
-			add(5, "not one surface, the accent, transparent or none, nor a gradient or mix of surfaces")
+			add(5, "not one surface, the accent, the brand, transparent or none, nor a gradient or mix of surfaces")
+		}
+		if value == accent && brandAreas(d.selector) {
+			add(5, "the brand's large area is filled with the brand, never the accent")
 		}
 	}
 
@@ -653,6 +662,24 @@ func wordy(r rune) bool {
 		(r >= 0x2460 && r <= 0x24FF) || (r >= 0x1F100 && r <= 0x1F2FF)
 }
 
+// fills says whether the block sets the background to exactly the colour.
+func fills(block []declaration, colour string) bool {
+	return slices.ContainsFunc(block, func(o declaration) bool {
+		return (o.prop == "background" || o.prop == "background-color") && o.value == colour
+	})
+}
+
+// brandAreas says whether a selector of the list is the brand's large area:
+// the aside or the backdrop region.
+func brandAreas(selector string) bool {
+	for _, p := range splitTop(selector) {
+		if brandArea.MatchString(strings.TrimSpace(p)) {
+			return true
+		}
+	}
+	return false
+}
+
 // pseudoElements says whether every selector of the list ends in ::before
 // or ::after.
 func pseudoElements(selector string) bool {
@@ -707,11 +734,11 @@ func opacity(v string) float64 {
 }
 
 // background says whether a background's value is allowed: exactly one
-// surface, the accent, transparent or none; or gradients and mixes whose only
-// colours are surfaces and transparent.
+// surface, the accent, the brand, transparent or none; or gradients and mixes
+// whose only colours are surfaces and transparent.
 func background(value, lower string, names []string) bool {
 	switch {
-	case slices.Contains(surfaces, value), value == accent:
+	case slices.Contains(surfaces, value), value == accent, value == brand:
 		return true
 	case strings.EqualFold(value, "transparent"), strings.EqualFold(value, "none"):
 		return true

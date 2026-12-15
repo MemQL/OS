@@ -28,6 +28,8 @@
     --mi-c-wash: var(--mi-l-wash);
     --mi-c-accentText: var(--mi-l-accentText);
     --mi-c-shade: var(--mi-l-shade);
+    --mi-c-brand: var(--mi-l-brand);
+    --mi-c-onBrand: var(--mi-l-onBrand);
   }
 
   :scope[data-mode="dark"] {
@@ -48,6 +50,8 @@
     --mi-c-wash: var(--mi-d-wash);
     --mi-c-accentText: var(--mi-d-accentText);
     --mi-c-shade: var(--mi-d-shade);
+    --mi-c-brand: var(--mi-d-brand);
+    --mi-c-onBrand: var(--mi-d-onBrand);
   }
 
   @media (prefers-color-scheme: dark) {
@@ -69,6 +73,8 @@
       --mi-c-wash: var(--mi-d-wash);
       --mi-c-accentText: var(--mi-d-accentText);
       --mi-c-shade: var(--mi-d-shade);
+      --mi-c-brand: var(--mi-d-brand);
+      --mi-c-onBrand: var(--mi-d-onBrand);
     }
   }
 
@@ -152,12 +158,17 @@
   :scope[data-frame="split"][data-aside-side="end"] [data-region="aside"] { grid-column: 2; }
   :scope[data-frame="split"][data-aside-side="end"] main { grid-column: 1; }
 
+  /* The brand's large areas: brand, with onBrand on it, which in dark is a
+     deep tint of the accent, not the light accent itself. A focus ring there
+     is drawn in the area's ink. */
   :scope [data-region="aside"],
   :scope [data-region="backdrop"] {
-    background-color: var(--mi-c-accent);
-    color: var(--mi-c-onAccent);
+    background-color: var(--mi-c-brand);
+    color: var(--mi-c-onBrand);
     min-inline-size: 0;
   }
+
+  :scope :is([data-region="aside"], [data-region="backdrop"]) :focus-visible { outline-color: var(--mi-c-onBrand); }
 
   :scope [data-region="aside"] {
     display: flex;
@@ -176,6 +187,27 @@
   :scope [data-region="aside"] [data-role="brand"] {
     justify-content: center;
     text-align: center;
+  }
+
+  /* The brand alone in the aside, beside the content, is drawn one step
+     larger than brandSize says: small as medium, medium as large, and large
+     larger again by the step from medium to large. Where the frame stacks,
+     it keeps its size. */
+  @container mi (width >= 720px) {
+    :scope[data-frame="split"][data-brand-size="small"] [data-region="aside"] > [data-role="brand"]:only-child {
+      --mi-mark-size: var(--mi-mark-medium);
+      --mi-name-size: var(--mi-name-medium);
+    }
+
+    :scope[data-frame="split"][data-brand-size="medium"] [data-region="aside"] > [data-role="brand"]:only-child {
+      --mi-mark-size: var(--mi-mark-large);
+      --mi-name-size: var(--mi-name-large);
+    }
+
+    :scope[data-frame="split"][data-brand-size="large"] [data-region="aside"] > [data-role="brand"]:only-child {
+      --mi-mark-size: calc(2 * var(--mi-mark-large) - var(--mi-mark-medium));
+      --mi-name-size: calc(2 * var(--mi-name-large) - var(--mi-name-medium));
+    }
   }
 
   /* top: the bar across the top, the column centred below it. */
@@ -360,6 +392,27 @@
     :scope[data-mode="auto"] .mi-mark[data-for="dark"] { display: block; }
   }
 
+  /* On the brand's large area the mark follows the area, not the mode: the
+     host's data-area-l and data-area-d say whether the area is dark or light
+     in light and in dark, and the mark for that surface shows. */
+  :scope:not([data-mode="dark"])[data-area-l="dark"] :is([data-region="aside"], [data-region="backdrop"]) .mi-mark[data-for="light"],
+  :scope:not([data-mode="dark"])[data-area-l="light"] :is([data-region="aside"], [data-region="backdrop"]) .mi-mark[data-for="dark"],
+  :scope[data-mode="dark"][data-area-d="dark"] :is([data-region="aside"], [data-region="backdrop"]) .mi-mark[data-for="light"],
+  :scope[data-mode="dark"][data-area-d="light"] :is([data-region="aside"], [data-region="backdrop"]) .mi-mark[data-for="dark"] { display: none; }
+
+  :scope:not([data-mode="dark"])[data-area-l="dark"] :is([data-region="aside"], [data-region="backdrop"]) .mi-mark[data-for="dark"],
+  :scope:not([data-mode="dark"])[data-area-l="light"] :is([data-region="aside"], [data-region="backdrop"]) .mi-mark[data-for="light"],
+  :scope[data-mode="dark"][data-area-d="dark"] :is([data-region="aside"], [data-region="backdrop"]) .mi-mark[data-for="dark"],
+  :scope[data-mode="dark"][data-area-d="light"] :is([data-region="aside"], [data-region="backdrop"]) .mi-mark[data-for="light"] { display: block; }
+
+  @media (prefers-color-scheme: dark) {
+    :scope[data-mode="auto"][data-area-d="dark"] :is([data-region="aside"], [data-region="backdrop"]) .mi-mark[data-for="light"],
+    :scope[data-mode="auto"][data-area-d="light"] :is([data-region="aside"], [data-region="backdrop"]) .mi-mark[data-for="dark"] { display: none; }
+
+    :scope[data-mode="auto"][data-area-d="dark"] :is([data-region="aside"], [data-region="backdrop"]) .mi-mark[data-for="dark"],
+    :scope[data-mode="auto"][data-area-d="light"] :is([data-region="aside"], [data-region="backdrop"]) .mi-mark[data-for="light"] { display: block; }
+  }
+
   .mi-name {
     display: -webkit-box;
     -webkit-box-orient: vertical;
@@ -466,6 +519,21 @@
     flex-direction: row;
     flex-wrap: wrap;
     align-items: center;
+  }
+
+  /* Under actions that fill the width, a link is not stretched: it stands
+     where the column's text does, by align. At the start its words line up
+     with the text above; centred, it keeps its padding. */
+  :scope[data-actions="full"] [data-role="actions"] > .mi-action[data-weight="quiet"] {
+    align-self: flex-start;
+    padding-inline: 0;
+    text-align: start;
+  }
+
+  :scope[data-actions="full"][data-align="center"] [data-role="actions"] > .mi-action[data-weight="quiet"] {
+    align-self: center;
+    padding-inline: var(--mi-control-pad);
+    text-align: center;
   }
 
   :scope[data-actions="start"] [data-role="actions"] { justify-content: flex-start; }

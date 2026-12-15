@@ -38,6 +38,8 @@ const good = `/* A comment before the block. */
   @container mi (width < 720px) { .mi-column { border: none; } }
   @supports (backdrop-filter: blur(4px)) { .mi-column { backdrop-filter: blur(4px); } }
   .mi-option { &:hover { background-color: var(--mi-c-wash); } }
+  :scope [data-region="aside"], :scope [data-region=backdrop] { background-color: var(--mi-c-brand); color: var(--mi-c-onBrand); }
+  :scope [data-region="aside"] [data-role="brand"] { border-color: var(--mi-c-onBrand); }
 }
 /* A comment after it. */
 `
@@ -122,6 +124,10 @@ func TestEachRuleRefusesABadSkin(t *testing.T) {
 		{"a mix as ink", 4, 2, scoped(".a { color: color-mix(in srgb, var(--mi-c-text) 50%, transparent); }")},
 		{"onAccent not on the accent", 4, 2, scoped(".a { color: var(--mi-c-onAccent); background-color: var(--mi-c-surface); }")},
 		{"onAccent with no background", 4, 3, scoped(".a {\n  color: var(--mi-c-onAccent);\n}")},
+		{"the brand as ink", 4, 2, scoped(".a { color: var(--mi-c-brand); }")},
+		{"onBrand not on the brand", 4, 2, scoped(".a { color: var(--mi-c-onBrand); background-color: var(--mi-c-surface); }")},
+		{"onBrand on the accent", 4, 2, scoped(".a { color: var(--mi-c-onBrand); background-color: var(--mi-c-accent); }")},
+		{"onAccent on the brand", 4, 2, scoped(".a { color: var(--mi-c-onAccent); background-color: var(--mi-c-brand); }")},
 		// 5. A background is a surface.
 		{"text as a background", 5, 2, scoped(".a { background: var(--mi-c-text); }")},
 		{"a line as a background", 5, 2, scoped(".a { background-color: var(--mi-c-line); }")},
@@ -129,6 +135,10 @@ func TestEachRuleRefusesABadSkin(t *testing.T) {
 		{"a mix with the text", 5, 2, scoped(".a { background-color: color-mix(in srgb, var(--mi-c-surface), var(--mi-c-text)); }")},
 		{"the current colour as a background", 5, 2, scoped(".a { background-color: currentColor; }")},
 		{"a property as a background", 5, 2, scoped(".a { background-color: var(--mine); }")},
+		{"a gradient into the brand", 5, 2, scoped(".a { background: linear-gradient(var(--mi-c-surface), var(--mi-c-brand)); }")},
+		{"the accent filling the aside", 5, 2, scoped(":scope [data-region=\"aside\"] { background-color: var(--mi-c-accent); }")},
+		{"the accent filling the backdrop, minified", 5, 2, scoped(":scope [data-region=backdrop]{background:var(--mi-c-accent)}")},
+		{"the accent filling one of a list of regions", 5, 4, scoped(".a,\n:scope[data-frame=\"split\"] [ data-region = 'aside' ] {\n  background-color: var(--mi-c-accent);\n}")},
 		// 6. The shade is for shadows.
 		{"the shade as a line", 6, 2, scoped(".a { border-color: var(--mi-c-shade); }")},
 		{"the shade in a property", 6, 3, scoped(".a {\n  --edge: var(--mi-c-shade);\n}")},

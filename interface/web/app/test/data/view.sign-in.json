@@ -210,7 +210,9 @@
       "sunken": "#F3F3F3",
       "wash": "#E8E8E8",
       "accentText": "#404040",
-      "shade": "#171717"
+      "shade": "#171717",
+      "brand": "#404040",
+      "onBrand": "#FFFFFF"
     },
     "dark": {
       "background": "#171717",
@@ -228,7 +230,9 @@
       "sunken": "#161616",
       "wash": "#2E2E2E",
       "accentText": "#D4D4D4",
-      "shade": "#000000"
+      "shade": "#000000",
+      "brand": "#535353",
+      "onBrand": "#F5F5F5"
     }
   },
   "draw": "plain"

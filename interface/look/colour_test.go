@@ -55,11 +55,13 @@ func checkFloors(t *testing.T, where string, p look.Palette) {
 		at(line[0], line[1], 3, surfaces...)
 	}
 	at("onAccent", p.OnAccent, 4.5, p.Accent)
+	at("onBrand", p.OnBrand, 4.5, p.Brand)
 	for name, c := range map[string]string{
 		"background": p.Background, "surface": p.Surface, "text": p.Text, "textQuiet": p.TextQuiet,
 		"line": p.Line, "lineStrong": p.LineStrong, "accent": p.Accent, "accentEdge": p.AccentEdge,
 		"onAccent": p.OnAccent, "focus": p.Focus, "problem": p.Problem, "success": p.Success,
 		"sunken": p.Sunken, "wash": p.Wash, "accentText": p.AccentText, "shade": p.Shade,
+		"brand": p.Brand, "onBrand": p.OnBrand,
 	} {
 		if !hexColour.MatchString(c) {
 			t.Errorf("%s: %s %q is not #RRGGBB in upper case", where, name, c)
@@ -179,6 +181,7 @@ func TestDeriveIsStable(t *testing.T) {
 		Line: "#E3E3E3", LineStrong: "#848484", Accent: "#404040", AccentEdge: "#404040",
 		OnAccent: "#FFFFFF", Focus: "#404040", Problem: "#B42318", Success: "#067647",
 		Sunken: "#F3F3F3", Wash: "#E8E8E8", AccentText: "#404040", Shade: "#171717",
+		Brand: "#404040", OnBrand: "#FFFFFF",
 	}
 	if got != want {
 		t.Errorf("Derive(quiet, Neutral().Light) =\n%#v\nwant\n%#v", got, want)

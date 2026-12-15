@@ -166,9 +166,10 @@ export interface LookValues {
 const PALETTE = [
   "background", "surface", "text", "textQuiet", "line", "lineStrong", "accent", "accentEdge",
   "onAccent", "focus", "problem", "success", "sunken", "wash", "accentText", "shade",
+  "brand", "onBrand",
 ] as const;
 
-/** Every colour a screen is painted with, in one mode: the sixteen of PALETTE, each "#RRGGBB". */
+/** Every colour a screen is painted with, in one mode: the eighteen of PALETTE, each "#RRGGBB". */
 export type Palette = Record<(typeof PALETTE)[number], string>;
 
 /** Whom a screen belongs to: a name, and the kit worn with its label and its marks. */
@@ -213,7 +214,7 @@ function has<T extends object>(o: T, key: PropertyKey): key is keyof T {
  * Reads a view. It throws when the view or its contents are missing or not
  * format 1, its room is not one of DENSITIES, a field is of a kind this page
  * does not know or is a choice whose options are neither none nor 2 to 8, the
- * look lacks its name, family or skin, or a palette lacks one of its sixteen
+ * look lacks its name, family or skin, or a palette lacks one of its eighteen
  * colours. An arrangement with a frame, region, role or option this page does
  * not know is replaced by fallbackArrangement, and fellBack is set.
  */
@@ -263,7 +264,7 @@ function brandOf(b: unknown): unknown {
   return brand;
 }
 
-/** Whether the palette has each of the sixteen colours, as a string. */
+/** Whether the palette has each of the eighteen colours, as a string. */
 function wholePalette(p: unknown): boolean {
   return isObject(p) && PALETTE.every((name) => typeof p[name] === "string");
 }

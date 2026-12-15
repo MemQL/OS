@@ -4,10 +4,11 @@
 import type { Palette } from "../view";
 import type { WelcomeDoc } from "./types";
 
-/** The sixteen colours of a palette, as the page's view names them. */
+/** The colours of a palette, as the page's view names them. */
 const PALETTE = [
   "background", "surface", "text", "textQuiet", "line", "lineStrong", "accent", "accentEdge",
   "onAccent", "focus", "problem", "success", "sunken", "wash", "accentText", "shade",
+  "brand", "onBrand",
 ] as const;
 
 // The list names every colour of Palette and nothing else: a colour added to
@@ -39,7 +40,7 @@ function wholePalette(p: unknown): boolean {
  * lacks its brand or its way to draw; has no kit, look or kind; a kit lacks
  * its id, name or label, or has a mark that is not a text; a look lacks its
  * id, name, label, family or values; a look has no light and dark palette,
- * each of sixteen colours, for some kit; a kind lacks its id, name, group,
+ * each of its colours, for some kit; a kind lacks its id, name, group,
  * contents, a state with a step, or a way; a way lacks its id, label,
  * arrangement or a list of traits; or a kind's room is not one of its ways.
  * A field it does not know is let through.

@@ -2961,7 +2961,9 @@
             "sunken": "#EFEFEF",
             "wash": "#ECECEC",
             "accentText": "#404040",
-            "shade": "#171717"
+            "shade": "#171717",
+            "brand": "#404040",
+            "onBrand": "#FFFFFF"
           },
           "dark": {
             "background": "#171717",
@@ -2979,7 +2981,9 @@
             "sunken": "#151515",
             "wash": "#2A2A2A",
             "accentText": "#D4D4D4",
-            "shade": "#000000"
+            "shade": "#000000",
+            "brand": "#535353",
+            "onBrand": "#F5F5F5"
           }
         },
         "quiet": {
@@ -2999,7 +3003,9 @@
             "sunken": "#F3F3F3",
             "wash": "#E8E8E8",
             "accentText": "#404040",
-            "shade": "#171717"
+            "shade": "#171717",
+            "brand": "#404040",
+            "onBrand": "#FFFFFF"
           },
           "dark": {
             "background": "#171717",
@@ -3017,7 +3023,9 @@
             "sunken": "#161616",
             "wash": "#2E2E2E",
             "accentText": "#D4D4D4",
-            "shade": "#000000"
+            "shade": "#000000",
+            "brand": "#535353",
+            "onBrand": "#F5F5F5"
           }
         },
         "tidy": {
@@ -3037,7 +3045,9 @@
             "sunken": "#F5F5F5",
             "wash": "#ECECEC",
             "accentText": "#404040",
-            "shade": "#171717"
+            "shade": "#171717",
+            "brand": "#404040",
+            "onBrand": "#FFFFFF"
           },
           "dark": {
             "background": "#171717",
@@ -3055,7 +3065,9 @@
             "sunken": "#161616",
             "wash": "#2A2A2A",
             "accentText": "#D4D4D4",
-            "shade": "#000000"
+            "shade": "#000000",
+            "brand": "#535353",
+            "onBrand": "#F5F5F5"
           }
         }
       }
@@ -3082,7 +3094,9 @@
             "sunken": "#EFEFEF",
             "wash": "#FFFFFF",
             "accentText": "#686868",
-            "shade": "#171717"
+            "shade": "#171717",
+            "brand": "#FFFFFF",
+            "onBrand": "#171717"
           },
           "dark": {
             "background": "#171717",
@@ -3100,7 +3114,9 @@
             "sunken": "#151515",
             "wash": "#171717",
             "accentText": "#919191",
-            "shade": "#000000"
+            "shade": "#000000",
+            "brand": "#171717",
+            "onBrand": "#F5F5F5"
           }
         },
         "quiet": {
@@ -3120,7 +3136,9 @@
             "sunken": "#F3F3F3",
             "wash": "#FFFFFF",
             "accentText": "#686868",
-            "shade": "#171717"
+            "shade": "#171717",
+            "brand": "#FFFFFF",
+            "onBrand": "#171717"
           },
           "dark": {
             "background": "#171717",
@@ -3138,7 +3156,9 @@
             "sunken": "#161616",
             "wash": "#171717",
             "accentText": "#868686",
-            "shade": "#000000"
+            "shade": "#000000",
+            "brand": "#171717",
+            "onBrand": "#F5F5F5"
           }
         },
         "tidy": {
@@ -3158,7 +3178,9 @@
             "sunken": "#F5F5F5",
             "wash": "#FFFFFF",
             "accentText": "#686868",
-            "shade": "#171717"
+            "shade": "#171717",
+            "brand": "#FFFFFF",
+            "onBrand": "#171717"
           },
           "dark": {
             "background": "#171717",
@@ -3176,7 +3198,9 @@
             "sunken": "#161616",
             "wash": "#171717",
             "accentText": "#868686",
-            "shade": "#000000"
+            "shade": "#000000",
+            "brand": "#171717",
+            "onBrand": "#F5F5F5"
           }
         }
       }
@@ -3204,7 +3228,9 @@
             "sunken": "#EFEFEF",
             "wash": "#ECECEC",
             "accentText": "#404040",
-            "shade": "#171717"
+            "shade": "#171717",
+            "brand": "#404040",
+            "onBrand": "#FFFFFF"
           },
           "dark": {
             "background": "#171717",
@@ -3222,7 +3248,9 @@
             "sunken": "#151515",
             "wash": "#2A2A2A",
             "accentText": "#D4D4D4",
-            "shade": "#000000"
+            "shade": "#000000",
+            "brand": "#535353",
+            "onBrand": "#F5F5F5"
           }
         },
         "quiet": {
@@ -3242,7 +3270,9 @@
             "sunken": "#F3F3F3",
             "wash": "#E8E8E8",
             "accentText": "#404040",
-            "shade": "#171717"
+            "shade": "#171717",
+            "brand": "#404040",
+            "onBrand": "#FFFFFF"
           },
           "dark": {
             "background": "#171717",
@@ -3260,7 +3290,9 @@
             "sunken": "#161616",
             "wash": "#2E2E2E",
             "accentText": "#D4D4D4",
-            "shade": "#000000"
+            "shade": "#000000",
+            "brand": "#535353",
+            "onBrand": "#F5F5F5"
           }
         },
         "tidy": {
@@ -3280,7 +3312,9 @@
             "sunken": "#F5F5F5",
             "wash": "#ECECEC",
             "accentText": "#404040",
-            "shade": "#171717"
+            "shade": "#171717",
+            "brand": "#404040",
+            "onBrand": "#FFFFFF"
           },
           "dark": {
             "background": "#171717",
@@ -3298,7 +3332,9 @@
             "sunken": "#161616",
             "wash": "#2A2A2A",
             "accentText": "#D4D4D4",
-            "shade": "#000000"
+            "shade": "#000000",
+            "brand": "#535353",
+            "onBrand": "#F5F5F5"
           }
         }
       }
@@ -3325,7 +3361,9 @@
             "sunken": "#EFEFEF",
             "wash": "#ECECEC",
             "accentText": "#404040",
-            "shade": "#171717"
+            "shade": "#171717",
+            "brand": "#404040",
+            "onBrand": "#FFFFFF"
           },
           "dark": {
             "background": "#171717",
@@ -3343,7 +3381,9 @@
             "sunken": "#151515",
             "wash": "#2A2A2A",
             "accentText": "#D4D4D4",
-            "shade": "#000000"
+            "shade": "#000000",
+            "brand": "#535353",
+            "onBrand": "#F5F5F5"
           }
         },
         "quiet": {
@@ -3363,7 +3403,9 @@
             "sunken": "#F3F3F3",
             "wash": "#E8E8E8",
             "accentText": "#404040",
-            "shade": "#171717"
+            "shade": "#171717",
+            "brand": "#404040",
+            "onBrand": "#FFFFFF"
           },
           "dark": {
             "background": "#171717",
@@ -3381,7 +3423,9 @@
             "sunken": "#161616",
             "wash": "#2E2E2E",
             "accentText": "#D4D4D4",
-            "shade": "#000000"
+            "shade": "#000000",
+            "brand": "#535353",
+            "onBrand": "#F5F5F5"
           }
         },
         "tidy": {
@@ -3401,7 +3445,9 @@
             "sunken": "#F5F5F5",
             "wash": "#ECECEC",
             "accentText": "#404040",
-            "shade": "#171717"
+            "shade": "#171717",
+            "brand": "#404040",
+            "onBrand": "#FFFFFF"
           },
           "dark": {
             "background": "#171717",
@@ -3419,7 +3465,9 @@
             "sunken": "#161616",
             "wash": "#2A2A2A",
             "accentText": "#D4D4D4",
-            "shade": "#000000"
+            "shade": "#000000",
+            "brand": "#535353",
+            "onBrand": "#F5F5F5"
           }
         }
       }

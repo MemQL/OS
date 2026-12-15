@@ -1,7 +1,7 @@
 // The plain way to draw paints with the look and the colours of the mode.
 import { test, ok, same } from "./harness";
 import { DENSITIES, LOOKS, drawAt, everyView, lookOf, own, primaries, role, stateAt, starterName, stepsOf, unstage, viewOf } from "./fixtures";
-import type { Palette } from "../src/view";
+import type { Palette, View } from "../src/view";
 
 /** A colour as "#RRGGBB", from a computed "rgb(r, g, b)". */
 function hex(computed: string): string {
@@ -16,12 +16,12 @@ function rgb(colour: string): string {
   return `rgb(${n(1)}, ${n(3)}, ${n(5)})`;
 }
 
-/** The index of the starter of sign-in with the name, looked up by its name, not its place. */
-function starterNamed(name: string): number {
+/** The index of the screen's starter with the name, sign-in's unless named, looked up by its name, not its place. */
+function starterNamed(name: string, screen = "sign-in"): number {
   for (let i = 0; i < 8; i++) {
-    if (starterName("sign-in", i) === name) return i;
+    if (starterName(screen, i) === name) return i;
   }
-  throw new Error(`sign-in has no starter named ${name}`);
+  throw new Error(`${screen} has no starter named ${name}`);
 }
 
 test("plain applies the look", () => {
@@ -60,21 +60,21 @@ test("plain applies the colours of the mode", () => {
       same(hex(button.backgroundColor), p.accent, `${mode}: primary fill`);
       same(hex(button.color), p.onAccent, `${mode}: primary text`);
       const aside = host.querySelector<HTMLElement>('[data-region="aside"]')!;
-      same(hex(getComputedStyle(aside).backgroundColor), p.accent, `${mode}: aside fill`);
-      same(hex(getComputedStyle(role(host, "brand")!).color), p.onAccent, `${mode}: brand text`);
+      same(hex(getComputedStyle(aside).backgroundColor), p.brand, `${mode}: aside fill`);
+      same(hex(getComputedStyle(role(host, "brand")!).color), p.onBrand, `${mode}: brand text`);
     }
   } finally {
     unstage();
   }
 });
 
-test("plain sets the sunken, wash, accentText and shade of each mode on the host", () => {
+test("plain sets the sunken, wash, accentText, shade, brand and onBrand of each mode on the host", () => {
   try {
     const view = viewOf("sign-in", 0, "quiet", "marked");
     for (const mode of ["light", "dark"] as const) {
       const p: Palette = view.colours[mode];
       const { host } = drawAt(view, stateAt("start"), 1280, { mode });
-      for (const name of ["sunken", "wash", "accentText", "shade"] as const) {
+      for (const name of ["sunken", "wash", "accentText", "shade", "brand", "onBrand"] as const) {
         same(host.style.getPropertyValue(`--mi-l-${name}`), view.colours.light[name], `${mode}: --mi-l-${name}`);
         same(host.style.getPropertyValue(`--mi-d-${name}`), view.colours.dark[name], `${mode}: --mi-d-${name}`);
         same(getComputedStyle(host).getPropertyValue(`--mi-c-${name}`).trim(), p[name], `${mode}: --mi-c-${name}`);
@@ -163,7 +163,8 @@ test("plain shows the mark of the mode in force", () => {
     for (const sheet of document.styleSheets) walk(sheet.cssRules, false);
     const display = (inDark: boolean, selector: (s: string) => boolean): string[] =>
       rules.filter((r) => r.inDark === inDark && selector(r.rule.selectorText)).map((r) => r.rule.style.getPropertyValue("display"));
-    const auto = (s: string) => s.includes('[data-mode="auto"]');
+    // The rules for the brand's large area are their own: see the test of the mark on it.
+    const auto = (s: string) => s.includes('[data-mode="auto"]') && !s.includes("data-area");
     same(display(true, (s) => auto(s) && s.includes('[data-for="light"]')), ["none"], "auto in dark: the light mark");
     same(display(true, (s) => auto(s) && s.includes('[data-for="dark"]')), ["block"], "auto in dark: the dark mark");
     same(display(false, (s) => s.includes('[data-for="dark"]') && !s.includes("data-mode")), ["none"], "outside dark: the dark mark");
@@ -171,6 +172,199 @@ test("plain shows the mark of the mode in force", () => {
     const one = viewOf("sign-in", 0, "quiet", "marked");
     for (const mode of ["light", "dark", "auto"] as const) {
       same(shown(drawAt(one, stateAt("start"), 1280, { mode }).host), ["both"], `one mark, ${mode}: shown`);
+    }
+  } finally {
+    unstage();
+  }
+});
+
+/** The rules of every style sheet on the page, each with whether it is under prefers-color-scheme dark. */
+function styleRules(): { rule: CSSStyleRule; inDark: boolean }[] {
+  const rules: { rule: CSSStyleRule; inDark: boolean }[] = [];
+  const walk = (list: CSSRuleList, inDark: boolean) => {
+    for (const r of list) {
+      if (r instanceof CSSMediaRule) walk(r.cssRules, inDark || r.conditionText.includes("prefers-color-scheme: dark"));
+      else if (r instanceof CSSStyleRule) {
+        rules.push({ rule: r, inDark });
+        walk(r.cssRules, inDark);
+      } else if (r instanceof CSSGroupingRule) walk(r.cssRules, inDark);
+    }
+  };
+  for (const sheet of document.styleSheets) walk(sheet.cssRules, false);
+  return rules;
+}
+
+/** The view of the starter, with its light palette's brand area made light: a pale accent with a dark ink. */
+function withLightArea(view: View): View {
+  const v: View = JSON.parse(JSON.stringify(view));
+  v.colours.light.brand = "#C6F432";
+  v.colours.light.onBrand = "#171717";
+  return v;
+}
+
+test("the brand's large areas are painted brand with onBrand, and actions keep the accent", () => {
+  try {
+    for (const starter of ["split-brand", "split-brand-end", "full-backdrop"]) {
+      const view = viewOf("sign-in", starterNamed(starter), "quiet", "marked");
+      const region = view.arrangement.frame === "split" ? "aside" : "backdrop";
+      for (const mode of ["light", "dark"] as const) {
+        const p: Palette = view.colours[mode];
+        ok(p.brand !== p.accent || mode === "light", `${starter}: the dark brand is the accent ${p.accent}`);
+        const { host } = drawAt(view, stateAt("start"), 1280, { mode });
+        const area = getComputedStyle(host.querySelector<HTMLElement>(`[data-region="${region}"]`)!);
+        same(hex(area.backgroundColor), p.brand, `${starter}, ${mode}: the ${region}'s fill`);
+        same(hex(area.color), p.onBrand, `${starter}, ${mode}: the ${region}'s text`);
+        same(hex(getComputedStyle(role(host, "brand")!).color), p.onBrand, `${starter}, ${mode}: the brand's text`);
+        const button = getComputedStyle(primaries(host)[0]!);
+        same(hex(button.backgroundColor), p.accent, `${starter}, ${mode}: primary fill`);
+        same(hex(button.color), p.onAccent, `${starter}, ${mode}: primary text`);
+      }
+    }
+  } finally {
+    unstage();
+  }
+});
+
+test("the page says on the host whether the brand's area is dark or light in each mode", () => {
+  try {
+    const view = viewOf("sign-in", starterNamed("split-brand"), "quiet", "duo");
+    const { host, drawing } = drawAt(view, stateAt("start"), 1280, { mode: "light" });
+    same([host.dataset.areaL, host.dataset.areaD], ["dark", "dark"], "the neutral kit: a dark accent with white ink, and dark");
+    drawing.destroy();
+    same([host.hasAttribute("data-area-l"), host.hasAttribute("data-area-d")], [false, false], "taken off when the drawing goes");
+    const pale = drawAt(withLightArea(view), stateAt("start"), 1280, { mode: "light" }).host;
+    same([pale.dataset.areaL, pale.dataset.areaD], ["light", "dark"], "a pale accent with a dark ink");
+  } finally {
+    unstage();
+  }
+});
+
+test("on the brand's large area the mark that reads on the area shows", () => {
+  try {
+    const shown = (host: HTMLElement): string[] =>
+      [...role(host, "brand")!.querySelectorAll<HTMLImageElement>("img")]
+        .filter((i) => getComputedStyle(i).display !== "none")
+        .map((i) => i.dataset.for ?? "both");
+    const system = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    for (const starter of ["split-brand", "full-backdrop"]) {
+      const view = viewOf("sign-in", starterNamed(starter), "quiet", "duo");
+      view.arrangement.options.brand = "mark-and-name";
+      // A dark area in light (the neutral kit's accent with white ink), and in dark.
+      same(shown(drawAt(view, stateAt("start"), 1280, { mode: "light" }).host), ["dark"], `${starter}, a dark area in light`);
+      same(shown(drawAt(view, stateAt("start"), 1280, { mode: "dark" }).host), ["dark"], `${starter}, dark`);
+      same(shown(drawAt(view, stateAt("start"), 1280, { mode: "auto" }).host), ["dark"], `${starter}, auto with the system ${system}`);
+      // A light area in light: a pale accent with a dark ink.
+      const pale = withLightArea(view);
+      same(shown(drawAt(pale, stateAt("start"), 1280, { mode: "light" }).host), ["light"], `${starter}, a light area in light`);
+      same(shown(drawAt(pale, stateAt("start"), 1280, { mode: "dark" }).host), ["dark"], `${starter}, a light area in light, drawn dark`);
+      same(shown(drawAt(pale, stateAt("start"), 1280, { mode: "auto" }).host), [system], `${starter}, a light area in light, auto with the system ${system}`);
+      // At 320, where the area is a band above main, the same.
+      same(shown(drawAt(pale, stateAt("start"), 320, { mode: "light" }).host), ["light"], `${starter} at 320, a light area in light`);
+      same(shown(drawAt(view, stateAt("start"), 320, { mode: "light" }).host), ["dark"], `${starter} at 320, a dark area in light`);
+      // One mark shows everywhere.
+      const one = viewOf("sign-in", starterNamed(starter), "quiet", "marked");
+      for (const mode of ["light", "dark", "auto"] as const) {
+        same(shown(drawAt(one, stateAt("start"), 1280, { mode }).host), ["both"], `${starter}, one mark, ${mode}`);
+      }
+    }
+    // The other system setting, read from the style sheet: under
+    // prefers-color-scheme dark, mode auto shows on the area the mark of the
+    // dark palette's area.
+    const rules = styleRules();
+    const display = (inDark: boolean, selector: (s: string) => boolean): string[] =>
+      rules.filter((r) => r.inDark === inDark && selector(r.rule.selectorText)).map((r) => r.rule.style.getPropertyValue("display"));
+    /** The selectors of a list, split at the commas outside parentheses. */
+    const selectors = (list: string): string[] => {
+      const out: string[] = [];
+      let depth = 0, start = 0;
+      for (let i = 0; i < list.length; i++) {
+        if (list[i] === "(") depth++;
+        else if (list[i] === ")") depth--;
+        else if (list[i] === "," && depth === 0) {
+          out.push(list.slice(start, i));
+          start = i + 1;
+        }
+      }
+      return [...out, list.slice(start)];
+    };
+    const auto = (area: string, mark: string) => (s: string) =>
+      selectors(s).some((one) => one.includes('[data-mode="auto"]') && one.includes(`[data-area-d="${area}"]`) && one.includes(`[data-for="${mark}"]`));
+    same(display(true, auto("dark", "light")), ["none"], "auto in dark, a dark area: the light mark");
+    same(display(true, auto("dark", "dark")), ["block"], "auto in dark, a dark area: the dark mark");
+    same(display(true, auto("light", "light")), ["block"], "auto in dark, a light area: the light mark");
+    same(display(true, auto("light", "dark")), ["none"], "auto in dark, a light area: the dark mark");
+  } finally {
+    unstage();
+  }
+});
+
+test("the brand alone in the aside of split is drawn a step larger, its arrangement unchanged", () => {
+  try {
+    const split = viewOf("sign-in", starterNamed("split-brand"), "quiet", "marked");
+    // The id of split-brand in the sample data: an arrangement's normal form,
+    // and so its id, does not change for the larger brand.
+    same(split.version, "14e5bab4d207b39dbb5250b94d45ca7aa1e619e55785cf0c33914a3044c8577b", "split-brand's id");
+    const top = viewOf("sign-in", starterNamed("top-bar"), "quiet", "marked");
+    const sizeOf = (host: HTMLElement) => {
+      const brand = role(host, "brand")!;
+      return {
+        mark: brand.querySelector("img")!.getBoundingClientRect().height,
+        name: parseFloat(getComputedStyle(brand.querySelector(".mi-name")!).fontSize),
+      };
+    };
+    const look = lookOf("quiet");
+    for (const size of ["small", "medium", "large"] as const) {
+      for (const view of [split, top]) {
+        view.arrangement.options.brandSize = size;
+        view.arrangement.options.brand = "mark-and-name";
+      }
+      const header = sizeOf(drawAt(top, stateAt("start"), 1280).host);
+      same(header.mark, look.brandSizes.mark[size], `${size}: the mark in a header`);
+      const aside = sizeOf(drawAt(split, stateAt("start"), 1280).host);
+      ok(aside.mark > header.mark, `${size}: the mark in the aside is ${aside.mark}, not larger than ${header.mark} in a header`);
+      ok(aside.name > header.name, `${size}: the name in the aside is ${aside.name}, not larger than ${header.name} in a header`);
+      const next = { small: "medium", medium: "large" } as const;
+      if (size !== "large") {
+        same(aside.mark, look.brandSizes.mark[next[size]], `${size}: the mark in the aside`);
+      } else {
+        same(aside.mark, 2 * look.brandSizes.mark.large - look.brandSizes.mark.medium, "large: the mark in the aside");
+      }
+      // Where the frame stacks, the brand keeps its size.
+      same(sizeOf(drawAt(split, stateAt("start"), 320).host).mark, look.brandSizes.mark[size], `${size}: the mark in the band at 320`);
+    }
+  } finally {
+    unstage();
+  }
+});
+
+test("a link action under full-width actions stands where the column's text does", () => {
+  try {
+    for (const align of ["start", "center"] as const) {
+      const view = viewOf("os/screens", starterNamed("centered-plain", "os/screens"), "quiet", "neutral");
+      view.arrangement.options.align = align;
+      same(view.arrangement.options.actions, "full", "centered-plain's actions");
+      const state = stepsOf(view).find((s) => s.step === "manage")!;
+      const { host } = drawAt(view, state, 1280);
+      const actions = role(host, "actions")!;
+      const box = actions.getBoundingClientRect();
+      const links = [...actions.querySelectorAll<HTMLElement>('.mi-action[data-weight="quiet"]')];
+      ok(links.length > 0, `${align}: no link action`);
+      for (const link of links) {
+        const r = link.getBoundingClientRect();
+        const where = `${align}, ${link.textContent}`;
+        ok(r.width < box.width / 2, `${where}: the link is ${r.width} wide, across the actions' ${box.width}`);
+        if (align === "start") {
+          // Its words, not only its box, start where the column's text
+          // does: past the button's own edge, of the look's line, only.
+          const words = document.createRange();
+          words.selectNodeContents(link);
+          const left = words.getBoundingClientRect().left;
+          const edge = parseFloat(getComputedStyle(link).borderInlineStartWidth);
+          ok(Math.abs(left - box.left - edge) < 1, `${where}: the words start at ${left}, not at the actions' start ${box.left} and the edge ${edge}`);
+        }
+        else ok(Math.abs(r.left + r.width / 2 - (box.left + box.width / 2)) < 1, `${where}: not centred`);
+        ok(r.height >= 44 && r.width >= 44, `${where}: ${r.width} by ${r.height}, under 44`);
+      }
     }
   } finally {
     unstage();

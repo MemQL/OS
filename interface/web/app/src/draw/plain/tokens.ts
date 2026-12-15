@@ -36,6 +36,24 @@ function paletteProperties(prefix: string, p: Palette): [string, string][] {
   return Object.entries(p).map(([name, colour]) => [`${prefix}-${name}`, colour]);
 }
 
+/** The WCAG relative luminance of a colour "#RRGGBB". */
+function luminance(colour: string): number {
+  const linear = (i: number) => {
+    const c = parseInt(colour.slice(i, i + 2), 16) / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * linear(1) + 0.7152 * linear(3) + 0.0722 * linear(5);
+}
+
+/**
+ * Whether the brand's large area is dark or light in the palette's mode: dark
+ * when its ink, onBrand, is lighter than the area, brand. The mark for that
+ * kind of surface is the one shown on it.
+ */
+export function brandArea(p: Palette): "dark" | "light" {
+  return luminance(p.onBrand) > luminance(p.brand) ? "dark" : "light";
+}
+
 /**
  * Sets the view's look and its light and dark palettes on the host, as
  * --mi-<name>, --mi-l-<colour> and --mi-d-<colour>. It returns the names it
