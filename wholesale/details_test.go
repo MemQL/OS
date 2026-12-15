@@ -272,7 +272,7 @@ func TestASealedValueIsInNoListingLogOrError(t *testing.T) {
 	var log bytes.Buffer
 	f := declaring(t, declared(t))
 	p := providerOn(f)
-	p.logger = slog.New(slog.NewJSONHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	p.logger = slog.New(slog.NewJSONHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug, ReplaceAttr: withoutTime}))
 	// testNow's nanoseconds end in the sealed value's tail; a clock on the
 	// second keeps submittedAt from reading as a leak.
 	p.now = func() time.Time { return testNow.Truncate(time.Second) }

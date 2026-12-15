@@ -43,12 +43,22 @@ func sealedAs(t *testing.T, value string) string {
 	return cipher
 }
 
-// logged is the provider on f with its lines captured.
+// logged is the provider on f with its lines captured, without the time.
 func logged(f *fakeEngine) (*Provider, *bytes.Buffer) {
 	var log bytes.Buffer
 	p := providerOn(f)
-	p.logger = slog.New(slog.NewJSONHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	p.logger = slog.New(slog.NewJSONHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug, ReplaceAttr: withoutTime}))
 	return p, &log
+}
+
+// withoutTime drops the time slog stamps on a line. A leak check reads every
+// byte of the line, and the clock's fractional digits can spell any four
+// digits, a sealed value's among them.
+func withoutTime(groups []string, a slog.Attr) slog.Attr {
+	if len(groups) == 0 && a.Key == slog.TimeKey {
+		return slog.Attr{}
+	}
+	return a
 }
 
 // TestARevealDecryptsOneFieldAndRecordsWhoAskedNeverTheValue: the reveal
