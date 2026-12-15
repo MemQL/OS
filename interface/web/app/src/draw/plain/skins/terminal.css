@@ -106,8 +106,8 @@
   .mi-action[data-weight="secondary"] { background-color: transparent; }
   .mi-action[data-weight="secondary"]:hover { background-color: var(--mi-c-wash); }
 
-  .mi-action[data-weight="quiet"]::before { content: "[" / ""; margin-inline-end: 0.5ch; color: var(--mi-c-textQuiet); }
-  .mi-action[data-weight="quiet"]::after { content: "]" / ""; margin-inline-start: 0.5ch; color: var(--mi-c-textQuiet); }
+  .mi-action[data-weight="quiet"]::before { content: "[" / ""; margin-inline-end: 0.5ch; }
+  .mi-action[data-weight="quiet"]::after { content: "]" / ""; margin-inline-start: 0.5ch; }
   .mi-action[data-weight="quiet"]:hover { color: var(--mi-c-accentText); }
 
   .mi-action[data-weight][aria-disabled="true"] {

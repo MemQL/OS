@@ -4,7 +4,7 @@
   "type": {
     "text": "ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
     "display": "ui-monospace, monospace",
-    "size": { "small": 12, "body": 16, "lead": 17, "title": 26 },
+    "size": { "small": 13, "body": 16, "lead": 17, "title": 26 },
     "weight": { "regular": 400, "strong": 600 },
     "leading": { "tight": 1.15, "body": 1.5 },
     "tracking": { "title": 0.04, "body": 0 }

@@ -119,15 +119,15 @@
     transition-property: background-color, border-color, color, box-shadow;
   }
 
-  /* The primary: a heavy double outline over a fine hatch, as a drawing
-     marks what matters; solid wash under the pointer. */
+  /* The primary: a heavy double outline, as a drawing marks what
+     matters; solid wash under the pointer. */
   .mi-action[data-weight="primary"] {
-    background: repeating-linear-gradient(-45deg, var(--mi-c-wash) 0 1px, var(--mi-c-background) 1px 6px);
+    background-color: var(--mi-c-background);
     color: var(--mi-c-accentText);
     border: 3px double var(--mi-c-accentEdge);
   }
 
-  .mi-action[data-weight="primary"]:hover { background: var(--mi-c-wash); }
+  .mi-action[data-weight="primary"]:hover { background-color: var(--mi-c-wash); }
 
   .mi-action[data-weight="secondary"] {
     background-color: var(--mi-c-background);
