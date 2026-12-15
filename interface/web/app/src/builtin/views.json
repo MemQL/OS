@@ -2,7 +2,7 @@
   "identity/add-passkey": {
     "format": 1,
     "screen": "identity/add-passkey",
-    "version": "c68a45529780354172ce0a2a2af6cb4619d6e99ec9fad980c3b846e6425b756d",
+    "version": "e717f4c03cee36a3867117dcf90f04d8d7a5ee8aa4b424ac4a961d247f3bfa8d",
     "contents": {
       "format": 1,
       "screen": "identity/add-passkey",
@@ -149,7 +149,6 @@
         ]
       },
       "options": {
-        "density": "roomy",
         "align": "start",
         "surface": "plain",
         "width": "narrow",
@@ -159,7 +158,8 @@
         "brand": "mark-and-name",
         "brandSize": "small",
         "progress": "none",
-        "asideSide": "start"
+        "asideSide": "start",
+        "collection": "cards"
       }
     },
     "look": {
@@ -232,6 +232,7 @@
         "curve": "cubic-bezier(0.2, 0, 0, 1)"
       }
     },
+    "density": "normal",
     "brand": {
       "name": "MemQL OS"
     },
@@ -278,7 +279,7 @@
   "identity/sign-in": {
     "format": 1,
     "screen": "identity/sign-in",
-    "version": "aa9fbd5f8bbad7462ca1cca5d74e324f2e66755fdc11ac090944d36114fb088c",
+    "version": "03af6c5be503a3db9fbf1acf86d3e2c892ab0fbf876e677c59c3ca7b7e875e17",
     "contents": {
       "format": 1,
       "screen": "identity/sign-in",
@@ -381,7 +382,6 @@
         ]
       },
       "options": {
-        "density": "roomy",
         "align": "start",
         "surface": "plain",
         "width": "narrow",
@@ -391,7 +391,8 @@
         "brand": "mark-and-name",
         "brandSize": "small",
         "progress": "none",
-        "asideSide": "start"
+        "asideSide": "start",
+        "collection": "cards"
       }
     },
     "look": {
@@ -464,6 +465,7 @@
         "curve": "cubic-bezier(0.2, 0, 0, 1)"
       }
     },
+    "density": "normal",
     "brand": {
       "name": "MemQL OS"
     },
@@ -510,7 +512,7 @@
   "identity/signed-out": {
     "format": 1,
     "screen": "identity/signed-out",
-    "version": "34a3a24a64d73d9c7954904c48be7261bc7e19b32245d02abe98dfaec469fe1b",
+    "version": "eb8287fcde2f0d0ea99a4d47421276082cdcab61210d8db854f76123213a77ef",
     "contents": {
       "format": 1,
       "screen": "identity/signed-out",
@@ -545,7 +547,6 @@
         ]
       },
       "options": {
-        "density": "roomy",
         "align": "start",
         "surface": "plain",
         "width": "narrow",
@@ -555,7 +556,8 @@
         "brand": "mark-and-name",
         "brandSize": "small",
         "progress": "none",
-        "asideSide": "start"
+        "asideSide": "start",
+        "collection": "cards"
       }
     },
     "look": {
@@ -628,6 +630,7 @@
         "curve": "cubic-bezier(0.2, 0, 0, 1)"
       }
     },
+    "density": "normal",
     "brand": {
       "name": "MemQL OS"
     },
@@ -674,7 +677,7 @@
   "os/home": {
     "format": 1,
     "screen": "os/home",
-    "version": "973c362b237a40f03ef975e3c4670fa707efb56334f35b18784044c3a5ac25fc",
+    "version": "ddc0c09d84a301bc47ad051263c1b2fa787c80b34e267a7d4862162d872c73bf",
     "contents": {
       "format": 1,
       "screen": "os/home",
@@ -773,7 +776,6 @@
         ]
       },
       "options": {
-        "density": "roomy",
         "align": "start",
         "surface": "plain",
         "width": "narrow",
@@ -783,7 +785,8 @@
         "brand": "mark-and-name",
         "brandSize": "small",
         "progress": "none",
-        "asideSide": "start"
+        "asideSide": "start",
+        "collection": "cards"
       }
     },
     "look": {
@@ -856,6 +859,7 @@
         "curve": "cubic-bezier(0.2, 0, 0, 1)"
       }
     },
+    "density": "normal",
     "brand": {
       "name": "MemQL OS"
     },
@@ -902,7 +906,7 @@
   "os/sandbox": {
     "format": 1,
     "screen": "os/sandbox",
-    "version": "c43e9be77a488e55c0d1dc3a39d508cdf029abdaa40d31743239db97626162ab",
+    "version": "47fff273b572e638612c5c597b9beeb1463b97f3380e704e886806e6dc1a9426",
     "contents": {
       "format": 1,
       "screen": "os/sandbox",
@@ -973,7 +977,6 @@
         ]
       },
       "options": {
-        "density": "roomy",
         "align": "start",
         "surface": "plain",
         "width": "narrow",
@@ -983,7 +986,8 @@
         "brand": "mark-and-name",
         "brandSize": "small",
         "progress": "none",
-        "asideSide": "start"
+        "asideSide": "start",
+        "collection": "cards"
       }
     },
     "look": {
@@ -1056,6 +1060,7 @@
         "curve": "cubic-bezier(0.2, 0, 0, 1)"
       }
     },
+    "density": "normal",
     "brand": {
       "name": "MemQL OS"
     },
@@ -1102,7 +1107,7 @@
   "os/screens": {
     "format": 1,
     "screen": "os/screens",
-    "version": "d82a2b47dda1d441ca0d197a0c4d1053e46ae7afc096b0b2cd4bb1a74d5cc21f",
+    "version": "13ae9f0bd88eff3c9bf1b9b9f5f4ee65a33bac4257903a10f1fbbf42e26c7c2f",
     "contents": {
       "format": 1,
       "screen": "os/screens",
@@ -1173,6 +1178,27 @@
               "kind": "choice",
               "required": true,
               "does": "pickLook"
+            },
+            {
+              "id": "room",
+              "label": "Room",
+              "kind": "choice",
+              "required": true,
+              "options": [
+                {
+                  "id": "compact",
+                  "label": "Tight"
+                },
+                {
+                  "id": "normal",
+                  "label": "Balanced"
+                },
+                {
+                  "id": "roomy",
+                  "label": "Airy"
+                }
+              ],
+              "does": "pickRoom"
             },
             {
               "id": "mode",
@@ -1288,6 +1314,27 @@
               "does": "pickLook"
             },
             {
+              "id": "room",
+              "label": "Room",
+              "kind": "choice",
+              "required": true,
+              "options": [
+                {
+                  "id": "compact",
+                  "label": "Tight"
+                },
+                {
+                  "id": "normal",
+                  "label": "Balanced"
+                },
+                {
+                  "id": "roomy",
+                  "label": "Airy"
+                }
+              ],
+              "does": "pickRoom"
+            },
+            {
               "id": "mode",
               "label": "Preview in",
               "kind": "choice",
@@ -1401,7 +1448,6 @@
         ]
       },
       "options": {
-        "density": "roomy",
         "align": "start",
         "surface": "plain",
         "width": "wide",
@@ -1411,7 +1457,8 @@
         "brand": "mark-and-name",
         "brandSize": "small",
         "progress": "none",
-        "asideSide": "start"
+        "asideSide": "start",
+        "collection": "cards"
       }
     },
     "look": {
@@ -1484,6 +1531,7 @@
         "curve": "cubic-bezier(0.2, 0, 0, 1)"
       }
     },
+    "density": "normal",
     "brand": {
       "name": "MemQL OS"
     },

@@ -9,9 +9,10 @@ import (
 	"github.com/MemQL/OS/interface/screen"
 )
 
-// pinnedA is A's id. It changes only if the arrangement format or the shape
-// hash of add-passkey changes, and then every saved id changes with it.
-const pinnedA = "586f7c2fb7cdc407e806e201054e279476fd55def0c3ee2ab0a03893b9b1648b"
+// pinnedA is A's id. It changes only if the arrangement format, its set of
+// options or the shape hash of add-passkey changes, and then every saved id
+// changes with it.
+const pinnedA = "c316a7bbab66b9bcebfab51fa7c048b84a1426f49955c3a6bc39cb22cddb9e0f"
 
 func TestIDIsStableAndDistinct(t *testing.T) {
 	a := baseA(t)
@@ -22,9 +23,9 @@ func TestIDIsStableAndDistinct(t *testing.T) {
 	if id != pinnedA {
 		t.Fatalf("ID = %s, want the pinned %s", id, pinnedA)
 	}
-	denser := with(a, func(a *screen.Arrangement) { a.Options.Density = "compact" })
-	if denser.ID() == id {
-		t.Fatal("changing density kept the id")
+	wider := with(a, func(a *screen.Arrangement) { a.Options.Width = "wide" })
+	if wider.ID() == id {
+		t.Fatal("changing width kept the id")
 	}
 	first, err := json.Marshal(a)
 	if err != nil {

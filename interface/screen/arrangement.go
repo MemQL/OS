@@ -86,7 +86,6 @@ type Option struct {
 
 // AllOptions lists every option, by its JSON name.
 var AllOptions = []Option{
-	{"density", []string{"compact", "normal", "roomy"}},
 	{"align", []string{"start", "center"}},
 	{"surface", []string{"plain", "panel"}},
 	{"width", []string{"narrow", "medium", "wide"}},
@@ -97,6 +96,7 @@ var AllOptions = []Option{
 	{"brandSize", []string{"small", "medium", "large"}},
 	{"progress", []string{"none", "dots", "bar", "steps"}},
 	{"asideSide", []string{"start", "end"}},
+	{"collection", []string{"cards", "tiles", "rows"}},
 }
 
 // Arrangement says where each role of a screen sits and how it is drawn. It
@@ -113,7 +113,6 @@ type Arrangement struct {
 
 // Options are the arrangement's choices, each one name from AllOptions.
 type Options struct {
-	Density      string `json:"density"`
 	Align        string `json:"align"`
 	Surface      string `json:"surface"`
 	Width        string `json:"width"`
@@ -124,13 +123,12 @@ type Options struct {
 	BrandSize    string `json:"brandSize"`
 	Progress     string `json:"progress"`
 	AsideSide    string `json:"asideSide"`
+	Collection   string `json:"collection"` // how a list's items are drawn
 }
 
 // field returns the option of the given JSON name, or nil.
 func (o *Options) field(name string) *string {
 	switch name {
-	case "density":
-		return &o.Density
 	case "align":
 		return &o.Align
 	case "surface":
@@ -151,6 +149,8 @@ func (o *Options) field(name string) *string {
 		return &o.Progress
 	case "asideSide":
 		return &o.AsideSide
+	case "collection":
+		return &o.Collection
 	}
 	return nil
 }

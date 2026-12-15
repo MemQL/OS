@@ -391,6 +391,27 @@
               "does": "pickLook"
             },
             {
+              "id": "room",
+              "label": "Room",
+              "kind": "choice",
+              "required": true,
+              "options": [
+                {
+                  "id": "compact",
+                  "label": "Tight"
+                },
+                {
+                  "id": "normal",
+                  "label": "Balanced"
+                },
+                {
+                  "id": "roomy",
+                  "label": "Airy"
+                }
+              ],
+              "does": "pickRoom"
+            },
+            {
               "id": "mode",
               "label": "Preview in",
               "kind": "choice",
@@ -502,6 +523,27 @@
               "kind": "choice",
               "required": true,
               "does": "pickLook"
+            },
+            {
+              "id": "room",
+              "label": "Room",
+              "kind": "choice",
+              "required": true,
+              "options": [
+                {
+                  "id": "compact",
+                  "label": "Tight"
+                },
+                {
+                  "id": "normal",
+                  "label": "Balanced"
+                },
+                {
+                  "id": "roomy",
+                  "label": "Airy"
+                }
+              ],
+              "does": "pickRoom"
             },
             {
               "id": "mode",
@@ -659,7 +701,7 @@
   "versions": {
     "identity/add-passkey": [
       {
-        "id": "eaf8aead68a3ca715bd32e680aacd1f0e0a33e676fc6048e303746014491c819",
+        "id": "767da10df5b2460ff7cb53cc8df4dc416779b6a63837d16b440b2f7bbd9c7407",
         "arrangement": {
           "format": 1,
           "screen": "identity/add-passkey",
@@ -676,7 +718,6 @@
             ]
           },
           "options": {
-            "density": "normal",
             "align": "center",
             "surface": "panel",
             "width": "narrow",
@@ -686,7 +727,8 @@
             "brand": "mark-and-name",
             "brandSize": "medium",
             "progress": "none",
-            "asideSide": "start"
+            "asideSide": "start",
+            "collection": "cards"
           }
         },
         "origin": {
@@ -700,7 +742,7 @@
         }
       },
       {
-        "id": "c68a45529780354172ce0a2a2af6cb4619d6e99ec9fad980c3b846e6425b756d",
+        "id": "e717f4c03cee36a3867117dcf90f04d8d7a5ee8aa4b424ac4a961d247f3bfa8d",
         "arrangement": {
           "format": 1,
           "screen": "identity/add-passkey",
@@ -717,7 +759,6 @@
             ]
           },
           "options": {
-            "density": "roomy",
             "align": "start",
             "surface": "plain",
             "width": "narrow",
@@ -727,7 +768,8 @@
             "brand": "mark-and-name",
             "brandSize": "small",
             "progress": "none",
-            "asideSide": "start"
+            "asideSide": "start",
+            "collection": "cards"
           }
         },
         "origin": {
@@ -741,7 +783,7 @@
         }
       },
       {
-        "id": "c87256502064cc51902ae1dd8c965be1b5177b76981f393b943abe07f459ff62",
+        "id": "a57243fdc693ee23ce6f14ab4f58cb06c3b469bad057973dda155b310aba5377",
         "arrangement": {
           "format": 1,
           "screen": "identity/add-passkey",
@@ -760,7 +802,6 @@
             ]
           },
           "options": {
-            "density": "normal",
             "align": "start",
             "surface": "plain",
             "width": "narrow",
@@ -770,7 +811,8 @@
             "brand": "mark-and-name",
             "brandSize": "large",
             "progress": "none",
-            "asideSide": "start"
+            "asideSide": "start",
+            "collection": "cards"
           }
         },
         "origin": {
@@ -784,7 +826,7 @@
         }
       },
       {
-        "id": "16029aee50fdf654d512b4e483669570181a2cb7b6c0ea566b522d2d39fa7570",
+        "id": "90c5b0ca3825122bb22d7889dbf91ef659668df160f9af1fddd248e212dcab05",
         "arrangement": {
           "format": 1,
           "screen": "identity/add-passkey",
@@ -803,7 +845,6 @@
             ]
           },
           "options": {
-            "density": "roomy",
             "align": "start",
             "surface": "panel",
             "width": "narrow",
@@ -813,7 +854,8 @@
             "brand": "mark",
             "brandSize": "large",
             "progress": "none",
-            "asideSide": "end"
+            "asideSide": "end",
+            "collection": "cards"
           }
         },
         "origin": {
@@ -827,7 +869,7 @@
         }
       },
       {
-        "id": "2f61445c379c9fdbfda3834aa0cbd9434c2c1a0ea86b3ced46d9d103b3966a9d",
+        "id": "c68a008377226e77f8481f910ebecc6b05671fa7fe12956540a757499d88f5df",
         "arrangement": {
           "format": 1,
           "screen": "identity/add-passkey",
@@ -846,7 +888,6 @@
             ]
           },
           "options": {
-            "density": "normal",
             "align": "start",
             "surface": "plain",
             "width": "medium",
@@ -856,7 +897,8 @@
             "brand": "mark-and-name",
             "brandSize": "small",
             "progress": "none",
-            "asideSide": "start"
+            "asideSide": "start",
+            "collection": "cards"
           }
         },
         "origin": {
@@ -870,7 +912,7 @@
         }
       },
       {
-        "id": "1345f553241a8b351ecfd190d95b5ca8eccc11c218373b9bf913bd3d65775eb5",
+        "id": "a0b7f460e4ebc6a1629ce69334f7926c99485f569c6af889341601e0e983fffe",
         "arrangement": {
           "format": 1,
           "screen": "identity/add-passkey",
@@ -889,7 +931,6 @@
             ]
           },
           "options": {
-            "density": "normal",
             "align": "center",
             "surface": "panel",
             "width": "narrow",
@@ -899,7 +940,8 @@
             "brand": "name",
             "brandSize": "small",
             "progress": "none",
-            "asideSide": "start"
+            "asideSide": "start",
+            "collection": "cards"
           }
         },
         "origin": {
@@ -913,7 +955,7 @@
         }
       },
       {
-        "id": "a65539d73e13375939b9a0fa744c587c87616c7ac04e66911a404d3bc61a10a9",
+        "id": "b1affc9bd429330c86d6c973844252445cd07fcc64f41c8352b12d26a57ca141",
         "arrangement": {
           "format": 1,
           "screen": "identity/add-passkey",
@@ -932,7 +974,6 @@
             ]
           },
           "options": {
-            "density": "normal",
             "align": "center",
             "surface": "panel",
             "width": "narrow",
@@ -942,7 +983,8 @@
             "brand": "mark",
             "brandSize": "large",
             "progress": "none",
-            "asideSide": "start"
+            "asideSide": "start",
+            "collection": "cards"
           }
         },
         "origin": {
@@ -956,7 +998,7 @@
         }
       },
       {
-        "id": "7d8f01e11f241de229bfb9a51ac3e6be97bac1eb4dd9339cd80afb2837d70c5b",
+        "id": "d979b0819b09e3f76d4327ca3f7e13eeb4e3fba1ad3a7af1f5dd184c55628bc3",
         "arrangement": {
           "format": 1,
           "screen": "identity/add-passkey",
@@ -974,7 +1016,6 @@
             ]
           },
           "options": {
-            "density": "compact",
             "align": "start",
             "surface": "panel",
             "width": "narrow",
@@ -984,7 +1025,8 @@
             "brand": "mark-and-name",
             "brandSize": "medium",
             "progress": "none",
-            "asideSide": "start"
+            "asideSide": "start",
+            "collection": "cards"
           }
         },
         "origin": {
@@ -1000,7 +1042,7 @@
     ],
     "identity/sign-in": [
       {
-        "id": "11af5cddb7c72e8a1282a0f7799678378fd0b2446941512e609e956f88a420f4",
+        "id": "145651eeb46813c351e41946312a545b0eb78aa66a90294fb1e776294739e24b",
         "arrangement": {
           "format": 1,
           "screen": "identity/sign-in",
@@ -1016,7 +1058,6 @@
             ]
           },
           "options": {
-            "density": "normal",
             "align": "center",
             "surface": "panel",
             "width": "narrow",
@@ -1026,7 +1067,8 @@
             "brand": "mark-and-name",
             "brandSize": "medium",
             "progress": "none",
-            "asideSide": "start"
+            "asideSide": "start",
+            "collection": "cards"
           }
         },
         "origin": {
@@ -1040,7 +1082,7 @@
         }
       },
       {
-        "id": "aa9fbd5f8bbad7462ca1cca5d74e324f2e66755fdc11ac090944d36114fb088c",
+        "id": "03af6c5be503a3db9fbf1acf86d3e2c892ab0fbf876e677c59c3ca7b7e875e17",
         "arrangement": {
           "format": 1,
           "screen": "identity/sign-in",
@@ -1056,7 +1098,6 @@
             ]
           },
           "options": {
-            "density": "roomy",
             "align": "start",
             "surface": "plain",
             "width": "narrow",
@@ -1066,7 +1107,8 @@
             "brand": "mark-and-name",
             "brandSize": "small",
             "progress": "none",
-            "asideSide": "start"
+            "asideSide": "start",
+            "collection": "cards"
           }
         },
         "origin": {
@@ -1080,7 +1122,7 @@
         }
       },
       {
-        "id": "43fab9eeedb4a7816ffe93f63ee2eda95a77d686803d1c6a1c3def1513856ef5",
+        "id": "14e5bab4d207b39dbb5250b94d45ca7aa1e619e55785cf0c33914a3044c8577b",
         "arrangement": {
           "format": 1,
           "screen": "identity/sign-in",
@@ -1098,7 +1140,6 @@
             ]
           },
           "options": {
-            "density": "normal",
             "align": "start",
             "surface": "plain",
             "width": "narrow",
@@ -1108,7 +1149,8 @@
             "brand": "mark-and-name",
             "brandSize": "large",
             "progress": "none",
-            "asideSide": "start"
+            "asideSide": "start",
+            "collection": "cards"
           }
         },
         "origin": {
@@ -1122,7 +1164,7 @@
         }
       },
       {
-        "id": "1b8a7d7ed86c049c834e795cb554d25772fec3bcf26b76421d649c1fe4e69b38",
+        "id": "c344f033c6714bf0b5c96e3248479ef741c113efd40b860462e4d3c2309a2283",
         "arrangement": {
           "format": 1,
           "screen": "identity/sign-in",
@@ -1140,7 +1182,6 @@
             ]
           },
           "options": {
-            "density": "roomy",
             "align": "start",
             "surface": "panel",
             "width": "narrow",
@@ -1150,7 +1191,8 @@
             "brand": "mark",
             "brandSize": "large",
             "progress": "none",
-            "asideSide": "end"
+            "asideSide": "end",
+            "collection": "cards"
           }
         },
         "origin": {
@@ -1164,7 +1206,7 @@
         }
       },
       {
-        "id": "cc5284986e30abac6d6aa74a9aee11161c342851cd8430217f483013ab723a3e",
+        "id": "e5881ceac3323f0fed5396bc537296021f088e31f734d3efac479617fe676dec",
         "arrangement": {
           "format": 1,
           "screen": "identity/sign-in",
@@ -1182,7 +1224,6 @@
             ]
           },
           "options": {
-            "density": "normal",
             "align": "start",
             "surface": "plain",
             "width": "medium",
@@ -1192,7 +1233,8 @@
             "brand": "mark-and-name",
             "brandSize": "small",
             "progress": "none",
-            "asideSide": "start"
+            "asideSide": "start",
+            "collection": "cards"
           }
         },
         "origin": {
@@ -1206,7 +1248,7 @@
         }
       },
       {
-        "id": "09fdb0c4cf5da44d2bad9a7da940ac3755d206b8d2617200b8df267f4f0fdd07",
+        "id": "2db4c023f8873ea95eedfec2b7d19a39b5c2d801756bc8ccd5799a69fa0cf723",
         "arrangement": {
           "format": 1,
           "screen": "identity/sign-in",
@@ -1224,7 +1266,6 @@
             ]
           },
           "options": {
-            "density": "normal",
             "align": "center",
             "surface": "panel",
             "width": "narrow",
@@ -1234,7 +1275,8 @@
             "brand": "name",
             "brandSize": "small",
             "progress": "none",
-            "asideSide": "start"
+            "asideSide": "start",
+            "collection": "cards"
           }
         },
         "origin": {
@@ -1248,7 +1290,7 @@
         }
       },
       {
-        "id": "e0f740cb3f1100c0df0a2654e304c4d4c54caebd7ce8cb75c9a2206dec211c88",
+        "id": "977f66bcc9923e9dceedee83b0635a449b0f2607ff55853a81998894ded0a1c6",
         "arrangement": {
           "format": 1,
           "screen": "identity/sign-in",
@@ -1266,7 +1308,6 @@
             ]
           },
           "options": {
-            "density": "normal",
             "align": "center",
             "surface": "panel",
             "width": "narrow",
@@ -1276,7 +1317,8 @@
             "brand": "mark",
             "brandSize": "large",
             "progress": "none",
-            "asideSide": "start"
+            "asideSide": "start",
+            "collection": "cards"
           }
         },
         "origin": {
@@ -1290,7 +1332,7 @@
         }
       },
       {
-        "id": "ed98a68c5296aebac88e7182abd346c24777c651f16e46301aa5b579fceea4b2",
+        "id": "be90b010d24cd81c62dce3a37582604b7fc4ceced3b61117862f28462c6f4a7f",
         "arrangement": {
           "format": 1,
           "screen": "identity/sign-in",
@@ -1307,7 +1349,6 @@
             ]
           },
           "options": {
-            "density": "compact",
             "align": "start",
             "surface": "panel",
             "width": "narrow",
@@ -1317,7 +1358,8 @@
             "brand": "mark-and-name",
             "brandSize": "medium",
             "progress": "none",
-            "asideSide": "start"
+            "asideSide": "start",
+            "collection": "cards"
           }
         },
         "origin": {
@@ -1333,7 +1375,7 @@
     ],
     "identity/signed-out": [
       {
-        "id": "932a207be7be4233247a8e140c861e76155168380f739213978612e42341d4a7",
+        "id": "0dde24179fa47126daec66aeb8b163608a81d6e1a1fb70dc05808eb0b2c13ab8",
         "arrangement": {
           "format": 1,
           "screen": "identity/signed-out",
@@ -1348,7 +1390,6 @@
             ]
           },
           "options": {
-            "density": "normal",
             "align": "center",
             "surface": "panel",
             "width": "narrow",
@@ -1358,7 +1399,8 @@
             "brand": "mark-and-name",
             "brandSize": "medium",
             "progress": "none",
-            "asideSide": "start"
+            "asideSide": "start",
+            "collection": "cards"
           }
         },
         "origin": {
@@ -1372,7 +1414,7 @@
         }
       },
       {
-        "id": "34a3a24a64d73d9c7954904c48be7261bc7e19b32245d02abe98dfaec469fe1b",
+        "id": "eb8287fcde2f0d0ea99a4d47421276082cdcab61210d8db854f76123213a77ef",
         "arrangement": {
           "format": 1,
           "screen": "identity/signed-out",
@@ -1387,7 +1429,6 @@
             ]
           },
           "options": {
-            "density": "roomy",
             "align": "start",
             "surface": "plain",
             "width": "narrow",
@@ -1397,7 +1438,8 @@
             "brand": "mark-and-name",
             "brandSize": "small",
             "progress": "none",
-            "asideSide": "start"
+            "asideSide": "start",
+            "collection": "cards"
           }
         },
         "origin": {
@@ -1411,7 +1453,7 @@
         }
       },
       {
-        "id": "1e3c994f1a8e15aaba3a828b582085180ae46f0cbe7b8c92a77e634b83649a99",
+        "id": "2bad94b0d9aefb19ff51a0aec86625943d730266f9db9afda58fa96c60829780",
         "arrangement": {
           "format": 1,
           "screen": "identity/signed-out",
@@ -1428,7 +1470,6 @@
             ]
           },
           "options": {
-            "density": "normal",
             "align": "start",
             "surface": "plain",
             "width": "narrow",
@@ -1438,7 +1479,8 @@
             "brand": "mark-and-name",
             "brandSize": "large",
             "progress": "none",
-            "asideSide": "start"
+            "asideSide": "start",
+            "collection": "cards"
           }
         },
         "origin": {
@@ -1452,7 +1494,7 @@
         }
       },
       {
-        "id": "2dab369012fa1095e06fd39e8214096254f4d2f098b2b6d447c1a1b1a5854b64",
+        "id": "9652f4dc9a0c8cee6842237b673930c456760e1c2a1ad0e0b3c6c4e71c4e441a",
         "arrangement": {
           "format": 1,
           "screen": "identity/signed-out",
@@ -1469,7 +1511,6 @@
             ]
           },
           "options": {
-            "density": "roomy",
             "align": "start",
             "surface": "panel",
             "width": "narrow",
@@ -1479,7 +1520,8 @@
             "brand": "mark",
             "brandSize": "large",
             "progress": "none",
-            "asideSide": "end"
+            "asideSide": "end",
+            "collection": "cards"
           }
         },
         "origin": {
@@ -1493,7 +1535,7 @@
         }
       },
       {
-        "id": "100b4e0c9374734161744ece75b32a377687a7adf2587b81f6af27621b1eb89b",
+        "id": "f6b3362371d29c8f533c0363d7fa021cb3ec8d9704a129fc83a9886476b6245b",
         "arrangement": {
           "format": 1,
           "screen": "identity/signed-out",
@@ -1510,7 +1552,6 @@
             ]
           },
           "options": {
-            "density": "normal",
             "align": "start",
             "surface": "plain",
             "width": "medium",
@@ -1520,7 +1561,8 @@
             "brand": "mark-and-name",
             "brandSize": "small",
             "progress": "none",
-            "asideSide": "start"
+            "asideSide": "start",
+            "collection": "cards"
           }
         },
         "origin": {
@@ -1534,7 +1576,7 @@
         }
       },
       {
-        "id": "6fc1c02228713303f61fc411aa1f3fb09ce64499baeed809cd1f8b93823ba8b4",
+        "id": "f656346d32f12961afe7729bba8c6647bc354e53940c89c2b7cc950f194a4d15",
         "arrangement": {
           "format": 1,
           "screen": "identity/signed-out",
@@ -1551,7 +1593,6 @@
             ]
           },
           "options": {
-            "density": "normal",
             "align": "center",
             "surface": "panel",
             "width": "narrow",
@@ -1561,7 +1602,8 @@
             "brand": "name",
             "brandSize": "small",
             "progress": "none",
-            "asideSide": "start"
+            "asideSide": "start",
+            "collection": "cards"
           }
         },
         "origin": {
@@ -1575,7 +1617,7 @@
         }
       },
       {
-        "id": "de989cb2cdcf569302c0abcb1da8f18aa1e102ec79ff5db1aab9a05bec9f5f7f",
+        "id": "16d0fc9e52bcaaed990a51ef5f2e27ccd12717d9198b8e74a28db571f9ae0328",
         "arrangement": {
           "format": 1,
           "screen": "identity/signed-out",
@@ -1592,7 +1634,6 @@
             ]
           },
           "options": {
-            "density": "normal",
             "align": "center",
             "surface": "panel",
             "width": "narrow",
@@ -1602,7 +1643,8 @@
             "brand": "mark",
             "brandSize": "large",
             "progress": "none",
-            "asideSide": "start"
+            "asideSide": "start",
+            "collection": "cards"
           }
         },
         "origin": {
@@ -1616,7 +1658,7 @@
         }
       },
       {
-        "id": "e0434ccf1bb8d4dc2b105b033a5f1bda9c1ed6ea147ea63a970021c7d9632ef0",
+        "id": "e68f62e02eb7509954a069ed0732493a282d619186520d92ab536ea4a34ee35d",
         "arrangement": {
           "format": 1,
           "screen": "identity/signed-out",
@@ -1632,7 +1674,6 @@
             ]
           },
           "options": {
-            "density": "compact",
             "align": "start",
             "surface": "panel",
             "width": "narrow",
@@ -1642,7 +1683,8 @@
             "brand": "mark-and-name",
             "brandSize": "medium",
             "progress": "none",
-            "asideSide": "start"
+            "asideSide": "start",
+            "collection": "cards"
           }
         },
         "origin": {
@@ -1658,7 +1700,7 @@
     ],
     "os/home": [
       {
-        "id": "48bd6f147aa8be61df8d8b5902d75c17c1492884786690aa12dc83532b521f8e",
+        "id": "fdaa25021041ce68abcac220a5d93e70701bfec3bfe1251cc67197124df68ea2",
         "arrangement": {
           "format": 1,
           "screen": "os/home",
@@ -1675,7 +1717,6 @@
             ]
           },
           "options": {
-            "density": "normal",
             "align": "center",
             "surface": "panel",
             "width": "narrow",
@@ -1685,7 +1726,8 @@
             "brand": "mark-and-name",
             "brandSize": "medium",
             "progress": "none",
-            "asideSide": "start"
+            "asideSide": "start",
+            "collection": "cards"
           }
         },
         "origin": {
@@ -1699,7 +1741,7 @@
         }
       },
       {
-        "id": "973c362b237a40f03ef975e3c4670fa707efb56334f35b18784044c3a5ac25fc",
+        "id": "ddc0c09d84a301bc47ad051263c1b2fa787c80b34e267a7d4862162d872c73bf",
         "arrangement": {
           "format": 1,
           "screen": "os/home",
@@ -1716,7 +1758,6 @@
             ]
           },
           "options": {
-            "density": "roomy",
             "align": "start",
             "surface": "plain",
             "width": "narrow",
@@ -1726,7 +1767,8 @@
             "brand": "mark-and-name",
             "brandSize": "small",
             "progress": "none",
-            "asideSide": "start"
+            "asideSide": "start",
+            "collection": "cards"
           }
         },
         "origin": {
@@ -1740,7 +1782,7 @@
         }
       },
       {
-        "id": "2495dfefe3e39f8fb3812734f26ba23f2a5beb49191a5880edd18354d622c706",
+        "id": "cb3d2cccd6d71bb21b147bfc13d87dd6dfe5ca02a1649d5ad04414d95ce94666",
         "arrangement": {
           "format": 1,
           "screen": "os/home",
@@ -1759,7 +1801,6 @@
             ]
           },
           "options": {
-            "density": "normal",
             "align": "start",
             "surface": "plain",
             "width": "narrow",
@@ -1769,7 +1810,8 @@
             "brand": "mark-and-name",
             "brandSize": "large",
             "progress": "none",
-            "asideSide": "start"
+            "asideSide": "start",
+            "collection": "cards"
           }
         },
         "origin": {
@@ -1783,7 +1825,7 @@
         }
       },
       {
-        "id": "18586ec974ec90017f8e871fe431f87206555351f3c65d4b9bd1422505086518",
+        "id": "0604f1a8125beccee5d617b7531dc4044c94502e98ea8e0f8e9ccca059de795d",
         "arrangement": {
           "format": 1,
           "screen": "os/home",
@@ -1802,7 +1844,6 @@
             ]
           },
           "options": {
-            "density": "roomy",
             "align": "start",
             "surface": "panel",
             "width": "narrow",
@@ -1812,7 +1853,8 @@
             "brand": "mark",
             "brandSize": "large",
             "progress": "none",
-            "asideSide": "end"
+            "asideSide": "end",
+            "collection": "cards"
           }
         },
         "origin": {
@@ -1826,7 +1868,7 @@
         }
       },
       {
-        "id": "360825a8f85aeef7bb19069291c4a35124f7773531a64274efbca03edfca4906",
+        "id": "a19e9f64f0832153b63263b1f2b84933d0b7ad31e0efa1136ffdf6b522a44add",
         "arrangement": {
           "format": 1,
           "screen": "os/home",
@@ -1845,7 +1887,6 @@
             ]
           },
           "options": {
-            "density": "normal",
             "align": "start",
             "surface": "plain",
             "width": "medium",
@@ -1855,7 +1896,8 @@
             "brand": "mark-and-name",
             "brandSize": "small",
             "progress": "none",
-            "asideSide": "start"
+            "asideSide": "start",
+            "collection": "cards"
           }
         },
         "origin": {
@@ -1869,7 +1911,7 @@
         }
       },
       {
-        "id": "c451361a5630353107dc3b01c1cc85855e099caae3a2c26de458f25a52dc9467",
+        "id": "236b4026e369609b7a325d897397367411c5ee3c160e22ef4dc640b311e838d7",
         "arrangement": {
           "format": 1,
           "screen": "os/home",
@@ -1888,7 +1930,6 @@
             ]
           },
           "options": {
-            "density": "normal",
             "align": "center",
             "surface": "panel",
             "width": "narrow",
@@ -1898,7 +1939,8 @@
             "brand": "name",
             "brandSize": "small",
             "progress": "none",
-            "asideSide": "start"
+            "asideSide": "start",
+            "collection": "cards"
           }
         },
         "origin": {
@@ -1912,7 +1954,7 @@
         }
       },
       {
-        "id": "6521b6e71c9895825014910b71863fd2c263cf9f705fb9214c20b60b2c767ee5",
+        "id": "7a76cdb18b770926a1cbbeec1e9ec70ab4e0e6258e562afa4b392613e1beab50",
         "arrangement": {
           "format": 1,
           "screen": "os/home",
@@ -1931,7 +1973,6 @@
             ]
           },
           "options": {
-            "density": "normal",
             "align": "center",
             "surface": "panel",
             "width": "narrow",
@@ -1941,7 +1982,8 @@
             "brand": "mark",
             "brandSize": "large",
             "progress": "none",
-            "asideSide": "start"
+            "asideSide": "start",
+            "collection": "cards"
           }
         },
         "origin": {
@@ -1955,7 +1997,7 @@
         }
       },
       {
-        "id": "0f227f295617b05b7907c7c2de8788f962685543514f84032c576bf5b356fd1a",
+        "id": "37ab63e93f8d1644682a5a54554644dc3aca03995b58def62b0a9919a90d3924",
         "arrangement": {
           "format": 1,
           "screen": "os/home",
@@ -1973,7 +2015,6 @@
             ]
           },
           "options": {
-            "density": "compact",
             "align": "start",
             "surface": "panel",
             "width": "narrow",
@@ -1983,7 +2024,8 @@
             "brand": "mark-and-name",
             "brandSize": "medium",
             "progress": "none",
-            "asideSide": "start"
+            "asideSide": "start",
+            "collection": "cards"
           }
         },
         "origin": {
@@ -1999,7 +2041,7 @@
     ],
     "os/sandbox": [
       {
-        "id": "ed16184d8fe7efc5f2393acd5999e65522e089c5bc8ecf1940d45bb12f69d5d6",
+        "id": "eb1a1c7effd25823f6e7f91cb68657e405b64a58dc03f48218cb91a152013b50",
         "arrangement": {
           "format": 1,
           "screen": "os/sandbox",
@@ -2015,7 +2057,6 @@
             ]
           },
           "options": {
-            "density": "normal",
             "align": "center",
             "surface": "panel",
             "width": "narrow",
@@ -2025,7 +2066,8 @@
             "brand": "mark-and-name",
             "brandSize": "medium",
             "progress": "none",
-            "asideSide": "start"
+            "asideSide": "start",
+            "collection": "cards"
           }
         },
         "origin": {
@@ -2039,7 +2081,7 @@
         }
       },
       {
-        "id": "c43e9be77a488e55c0d1dc3a39d508cdf029abdaa40d31743239db97626162ab",
+        "id": "47fff273b572e638612c5c597b9beeb1463b97f3380e704e886806e6dc1a9426",
         "arrangement": {
           "format": 1,
           "screen": "os/sandbox",
@@ -2055,7 +2097,6 @@
             ]
           },
           "options": {
-            "density": "roomy",
             "align": "start",
             "surface": "plain",
             "width": "narrow",
@@ -2065,7 +2106,8 @@
             "brand": "mark-and-name",
             "brandSize": "small",
             "progress": "none",
-            "asideSide": "start"
+            "asideSide": "start",
+            "collection": "cards"
           }
         },
         "origin": {
@@ -2079,7 +2121,7 @@
         }
       },
       {
-        "id": "0892ee5031c48e8c75b2589d0927eb95827a44495b905c32e2015c183a809c5f",
+        "id": "3384115e69eaccfd0b928b165b59276c8ca4c2189e788895173ef382a945207a",
         "arrangement": {
           "format": 1,
           "screen": "os/sandbox",
@@ -2097,7 +2139,6 @@
             ]
           },
           "options": {
-            "density": "normal",
             "align": "start",
             "surface": "plain",
             "width": "narrow",
@@ -2107,7 +2148,8 @@
             "brand": "mark-and-name",
             "brandSize": "large",
             "progress": "none",
-            "asideSide": "start"
+            "asideSide": "start",
+            "collection": "cards"
           }
         },
         "origin": {
@@ -2121,7 +2163,7 @@
         }
       },
       {
-        "id": "e56bd00af280ba08c1ff122461870ecc646c39d49feb75c6512a7898a01ae37e",
+        "id": "cfe66f93b6f0720193eede899aef4308402c32a8fdea7f565cb7f537b25e306d",
         "arrangement": {
           "format": 1,
           "screen": "os/sandbox",
@@ -2139,7 +2181,6 @@
             ]
           },
           "options": {
-            "density": "roomy",
             "align": "start",
             "surface": "panel",
             "width": "narrow",
@@ -2149,7 +2190,8 @@
             "brand": "mark",
             "brandSize": "large",
             "progress": "none",
-            "asideSide": "end"
+            "asideSide": "end",
+            "collection": "cards"
           }
         },
         "origin": {
@@ -2163,7 +2205,7 @@
         }
       },
       {
-        "id": "4905c256cc51a9b139f919243983808971bb13442b478d633a22c1bf593875e6",
+        "id": "f645ee777beca7fd2788f447d244f087e0606942e5c40b80ae9849a7ceef1ab2",
         "arrangement": {
           "format": 1,
           "screen": "os/sandbox",
@@ -2181,7 +2223,6 @@
             ]
           },
           "options": {
-            "density": "normal",
             "align": "start",
             "surface": "plain",
             "width": "medium",
@@ -2191,7 +2232,8 @@
             "brand": "mark-and-name",
             "brandSize": "small",
             "progress": "none",
-            "asideSide": "start"
+            "asideSide": "start",
+            "collection": "cards"
           }
         },
         "origin": {
@@ -2205,7 +2247,7 @@
         }
       },
       {
-        "id": "08cffcef25d3e4a4f3a42a3908a8eba7168153fcbff61229e257945d4e0f75f7",
+        "id": "99e8b96f41c414296c19aa25e13a89d2010d8efbc3914f6c1302ca426368022a",
         "arrangement": {
           "format": 1,
           "screen": "os/sandbox",
@@ -2223,7 +2265,6 @@
             ]
           },
           "options": {
-            "density": "normal",
             "align": "center",
             "surface": "panel",
             "width": "narrow",
@@ -2233,7 +2274,8 @@
             "brand": "name",
             "brandSize": "small",
             "progress": "none",
-            "asideSide": "start"
+            "asideSide": "start",
+            "collection": "cards"
           }
         },
         "origin": {
@@ -2247,7 +2289,7 @@
         }
       },
       {
-        "id": "ec85de4f18bb33f6b1bd2fc5f8c41cfcbf1f26284019bc1caed4bc06f8e8f3e7",
+        "id": "aab6a4e1db61e661abf78faa830f678bcfce8c11471caf1189333905a0d8e918",
         "arrangement": {
           "format": 1,
           "screen": "os/sandbox",
@@ -2265,7 +2307,6 @@
             ]
           },
           "options": {
-            "density": "normal",
             "align": "center",
             "surface": "panel",
             "width": "narrow",
@@ -2275,7 +2316,8 @@
             "brand": "mark",
             "brandSize": "large",
             "progress": "none",
-            "asideSide": "start"
+            "asideSide": "start",
+            "collection": "cards"
           }
         },
         "origin": {
@@ -2289,7 +2331,7 @@
         }
       },
       {
-        "id": "989521ea2904be99da4dccd67cdde7f0b84cfed16681fa534b09784f9c2c71ae",
+        "id": "92f09ef0ab0d43307573a5b20b9600b070151a4e7d75211026159cd8df38a306",
         "arrangement": {
           "format": 1,
           "screen": "os/sandbox",
@@ -2306,7 +2348,6 @@
             ]
           },
           "options": {
-            "density": "compact",
             "align": "start",
             "surface": "panel",
             "width": "narrow",
@@ -2316,7 +2357,8 @@
             "brand": "mark-and-name",
             "brandSize": "medium",
             "progress": "none",
-            "asideSide": "start"
+            "asideSide": "start",
+            "collection": "cards"
           }
         },
         "origin": {
@@ -2332,7 +2374,7 @@
     ],
     "os/screens": [
       {
-        "id": "cb8e0f97da0bea2041d1a0489ad01506d96015e02d9e3c9249a62db0668e05d4",
+        "id": "2eada0884819ca2d96917731db68486bc18257861338b459dcc7f9c26eeee97c",
         "arrangement": {
           "format": 1,
           "screen": "os/screens",
@@ -2350,7 +2392,6 @@
             ]
           },
           "options": {
-            "density": "normal",
             "align": "center",
             "surface": "panel",
             "width": "wide",
@@ -2360,7 +2401,8 @@
             "brand": "mark-and-name",
             "brandSize": "medium",
             "progress": "none",
-            "asideSide": "start"
+            "asideSide": "start",
+            "collection": "cards"
           }
         },
         "origin": {
@@ -2374,7 +2416,7 @@
         }
       },
       {
-        "id": "d82a2b47dda1d441ca0d197a0c4d1053e46ae7afc096b0b2cd4bb1a74d5cc21f",
+        "id": "13ae9f0bd88eff3c9bf1b9b9f5f4ee65a33bac4257903a10f1fbbf42e26c7c2f",
         "arrangement": {
           "format": 1,
           "screen": "os/screens",
@@ -2392,7 +2434,6 @@
             ]
           },
           "options": {
-            "density": "roomy",
             "align": "start",
             "surface": "plain",
             "width": "wide",
@@ -2402,7 +2443,8 @@
             "brand": "mark-and-name",
             "brandSize": "small",
             "progress": "none",
-            "asideSide": "start"
+            "asideSide": "start",
+            "collection": "cards"
           }
         },
         "origin": {
@@ -2416,7 +2458,7 @@
         }
       },
       {
-        "id": "f3f8709f87b1962048347e8ba94286732c1e44c21479a5afab6010534ddec8ea",
+        "id": "8721eaf8d6577f65648f460e1ab41c7db06ce242af6e15e764d958eefdc5ff3c",
         "arrangement": {
           "format": 1,
           "screen": "os/screens",
@@ -2436,7 +2478,6 @@
             ]
           },
           "options": {
-            "density": "normal",
             "align": "start",
             "surface": "plain",
             "width": "wide",
@@ -2446,7 +2487,8 @@
             "brand": "mark-and-name",
             "brandSize": "large",
             "progress": "none",
-            "asideSide": "start"
+            "asideSide": "start",
+            "collection": "cards"
           }
         },
         "origin": {
@@ -2460,7 +2502,7 @@
         }
       },
       {
-        "id": "fb40656b462170abd771d7aae708bc4c4c697bb229dedf976db4fcb6699423c2",
+        "id": "b63398e19dc2abd7db772c8166d22b5dc827e566d330d699de959af05614545e",
         "arrangement": {
           "format": 1,
           "screen": "os/screens",
@@ -2480,7 +2522,6 @@
             ]
           },
           "options": {
-            "density": "roomy",
             "align": "start",
             "surface": "panel",
             "width": "wide",
@@ -2490,7 +2531,8 @@
             "brand": "mark",
             "brandSize": "large",
             "progress": "none",
-            "asideSide": "end"
+            "asideSide": "end",
+            "collection": "cards"
           }
         },
         "origin": {
@@ -2504,7 +2546,7 @@
         }
       },
       {
-        "id": "4352e658b61dddcac2d17c4af90199f31baa6b7d267f275be000bb6188389e39",
+        "id": "e14722bd03257197523e644e1a0b1ff2ada414fa7334945b941efe45d0fbe8b7",
         "arrangement": {
           "format": 1,
           "screen": "os/screens",
@@ -2524,7 +2566,6 @@
             ]
           },
           "options": {
-            "density": "normal",
             "align": "start",
             "surface": "plain",
             "width": "wide",
@@ -2534,7 +2575,8 @@
             "brand": "mark-and-name",
             "brandSize": "small",
             "progress": "none",
-            "asideSide": "start"
+            "asideSide": "start",
+            "collection": "cards"
           }
         },
         "origin": {
@@ -2548,7 +2590,7 @@
         }
       },
       {
-        "id": "180d22bcb66b60a6c9cec1ae4242549d5a0d33fa2dea505f902af92c429df8ad",
+        "id": "a135066aa4b2120b495cfa874d9be795f63a16f9a2c130de54632273f325618b",
         "arrangement": {
           "format": 1,
           "screen": "os/screens",
@@ -2568,7 +2610,6 @@
             ]
           },
           "options": {
-            "density": "normal",
             "align": "center",
             "surface": "panel",
             "width": "wide",
@@ -2578,7 +2619,8 @@
             "brand": "name",
             "brandSize": "small",
             "progress": "none",
-            "asideSide": "start"
+            "asideSide": "start",
+            "collection": "cards"
           }
         },
         "origin": {
@@ -2592,7 +2634,7 @@
         }
       },
       {
-        "id": "3762a53f11844eedffa60c8f3b00d88801639a33b27308f86c3a593dab2da035",
+        "id": "57b5015d969f9c98ed7018490b042b921b7eafd4dc679b144a96d9db35cea294",
         "arrangement": {
           "format": 1,
           "screen": "os/screens",
@@ -2612,7 +2654,6 @@
             ]
           },
           "options": {
-            "density": "normal",
             "align": "center",
             "surface": "panel",
             "width": "wide",
@@ -2622,7 +2663,8 @@
             "brand": "mark",
             "brandSize": "large",
             "progress": "none",
-            "asideSide": "start"
+            "asideSide": "start",
+            "collection": "cards"
           }
         },
         "origin": {
@@ -2636,7 +2678,7 @@
         }
       },
       {
-        "id": "49deff1ec1448c284f91f87b56ce2e41f099c5bea7b394f3c868bb9a72f7b696",
+        "id": "f5a770d0a349fa8038ae30df277d9ed0fc55888f254a5506235ea3e12f137e37",
         "arrangement": {
           "format": 1,
           "screen": "os/screens",
@@ -2655,7 +2697,6 @@
             ]
           },
           "options": {
-            "density": "compact",
             "align": "start",
             "surface": "panel",
             "width": "wide",
@@ -2665,7 +2706,8 @@
             "brand": "mark-and-name",
             "brandSize": "medium",
             "progress": "none",
-            "asideSide": "start"
+            "asideSide": "start",
+            "collection": "cards"
           }
         },
         "origin": {

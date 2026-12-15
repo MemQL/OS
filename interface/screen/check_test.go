@@ -34,9 +34,10 @@ func baseA(t testing.TB) screen.Arrangement {
 			"main":  {"title", "lead", "notices", "fields", "actions"},
 		},
 		Options: screen.Options{
-			Density: "normal", Align: "start", Surface: "panel", Width: "narrow",
+			Align: "start", Surface: "panel", Width: "narrow",
 			Actions: "full", Alternatives: "divider", Notices: "inline",
 			Brand: "mark-and-name", BrandSize: "large", Progress: "none", AsideSide: "start",
+			Collection: "cards",
 		},
 	}
 }
@@ -98,7 +99,8 @@ func refusals(t testing.TB) []refusal {
 	return []refusal{
 		{"frame grid", baseA, func(a *screen.Arrangement) { a.Frame = "grid" }, 1},
 		{"format 2", baseA, func(a *screen.Arrangement) { a.Format = 2 }, 1},
-		{"density huge", baseA, func(a *screen.Arrangement) { a.Options.Density = "huge" }, 1},
+		{"collection huge", baseA, func(a *screen.Arrangement) { a.Options.Collection = "huge" }, 1},
+		{"no collection", baseA, func(a *screen.Arrangement) { a.Options.Collection = "" }, 1},
 		{"a third region footer", baseA, func(a *screen.Arrangement) { a.Regions["footer"] = []screen.Role{"legal"} }, 1},
 		{"the shape hash of sign-in", baseA, func(a *screen.Arrangement) { a.Shape = signIn(t).Hash }, 1},
 		{"screen identity/sign-in", baseA, func(a *screen.Arrangement) { a.Screen = "identity/sign-in" }, 1},
@@ -133,6 +135,8 @@ func refusals(t testing.TB) []refusal {
 		{"full with surface plain", baseC, func(a *screen.Arrangement) { a.Options.Surface = "plain" }, 4},
 		{"progress dots without progress", baseA, func(a *screen.Arrangement) { a.Options.Progress = "dots" }, 4},
 		{"alternatives quiet without alternatives", baseA, func(a *screen.Arrangement) { a.Options.Alternatives = "quiet" }, 4},
+		{"collection tiles without a list", baseA, func(a *screen.Arrangement) { a.Options.Collection = "tiles" }, 4},
+		{"collection rows without a list", baseA, func(a *screen.Arrangement) { a.Options.Collection = "rows" }, 4},
 	}
 }
 
@@ -227,6 +231,90 @@ func TestParseArrangement(t *testing.T) {
 	}
 	if _, err := screen.ParseArrangement(append(data, data...)); err == nil {
 		t.Fatal("data after the arrangement was accepted")
+	}
+}
+
+// An arrangement saved before room left it holds density among its options:
+// it is refused as an unknown field, and one without collection fails the
+// checks.
+func TestParseArrangementRefusesTheFormerDensity(t *testing.T) {
+	data, err := json.Marshal(baseA(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	withDensity := strings.Replace(string(data), `"options":{`, `"options":{"density":"normal",`, 1)
+	if withDensity == string(data) {
+		t.Fatal("the case changes nothing")
+	}
+	if _, err := screen.ParseArrangement([]byte(withDensity)); err == nil || !strings.Contains(err.Error(), "density") {
+		t.Fatalf("an arrangement with density: %v, want it refused as an unknown field", err)
+	}
+	without := strings.Replace(string(data), `,"collection":"cards"`, "", 1)
+	if without == string(data) {
+		t.Fatal("the arrangement has no collection to leave out")
+	}
+	a, err := screen.ParseArrangement([]byte(without))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var p *screen.Problem
+	if err := screen.Check(a, addPasskey(t)); !errors.As(err, &p) || p.Rule != 1 {
+		t.Fatalf("an arrangement without collection: %v, want rule 1", err)
+	}
+}
+
+// listShape is a shape with a list and the actions of a step.
+func listShape() screen.Shape {
+	return screen.Shape{Screen: "a/b", Hash: "list", Roles: []screen.Role{"brand", "title", "actions", "collection"}}
+}
+
+func TestCheckTakesEveryCollectionForAList(t *testing.T) {
+	s := listShape()
+	a := screen.Arrangement{
+		Format: 1, Screen: s.Screen, Shape: s.Hash, Frame: "center",
+		Regions: map[screen.Region][]screen.Role{"main": {"brand", "title", "actions", "collection"}},
+		Options: baseD(t).Options,
+	}
+	var values []string
+	for _, o := range screen.AllOptions {
+		if o.Name == "collection" {
+			values = o.Values
+		}
+	}
+	if !slices.Equal(values, []string{"cards", "tiles", "rows"}) {
+		t.Fatalf("collection takes %v, want cards, tiles, rows", values)
+	}
+	for _, value := range values {
+		b := with(a, func(b *screen.Arrangement) { b.Options.Collection = value })
+		if err := screen.Check(b, s); err != nil {
+			t.Errorf("collection %s for a list: %v", value, err)
+		}
+		if n := screen.Normalize(b, s); n.Options.Collection != value {
+			t.Errorf("Normalize changed collection %s to %s for a list", value, n.Options.Collection)
+		}
+	}
+	b := with(a, func(b *screen.Arrangement) { b.Options.Collection = "grid" })
+	var p *screen.Problem
+	if err := screen.Check(b, s); !errors.As(err, &p) || p.Rule != 1 {
+		t.Errorf("collection grid: %v, want rule 1", err)
+	}
+	for _, value := range values {
+		b := with(baseA(t), func(b *screen.Arrangement) { b.Options.Collection = value })
+		if n := screen.Normalize(b, addPasskey(t)); n.Options.Collection != "cards" {
+			t.Errorf("Normalize kept collection %s for a screen with no list", value)
+		}
+	}
+}
+
+func TestDensityIsNoLongerAnOption(t *testing.T) {
+	for _, o := range screen.AllOptions {
+		if o.Name == "density" {
+			t.Fatal("density is still an option of the arrangement")
+		}
+	}
+	var o screen.Options
+	if o.Set("density", "normal") {
+		t.Error(`Set("density") accepted a name that is no longer an option`)
 	}
 }
 

@@ -2,7 +2,7 @@
 // options and a list of items, each item with its preview and its actions.
 import { test, ok, same } from "./harness";
 import {
-  drawAt, itemsOf, noSideways, own, parts, primaries, role, stage, stateAt, starterName, supplied, targets, unstage, viewOf,
+  COLLECTIONS, drawAt, drawnAs, itemsOf, noSideways, own, parts, primaries, role, stage, stateAt, starterName, supplied, targets, unstage, viewOf,
 } from "./fixtures";
 import type { FlowState, Item } from "../src/state";
 import type { View } from "../src/view";
@@ -72,10 +72,12 @@ test("plain draws a choice as a labelled group of radio buttons, with the state'
     const view = screens();
     const { host } = drawAt(view, manage(view, { values: { mode: "dark", look: "second" } }), 1280);
     const sets = [...role(host, "fields")!.querySelectorAll("fieldset")];
-    same(sets.length, 3, "choices");
+    same(sets.length, 4, "choices");
     for (const set of sets) ok(set.classList.contains("mi-choice"), "a choice has no class mi-choice");
-    same(sets.map((s) => s.querySelector("legend")?.textContent), ["Screen", "Look", "Preview in"], "the legends");
-    const mode = [...sets[2]!.querySelectorAll<HTMLInputElement>("input")];
+    same(sets.map((s) => s.querySelector("legend")?.textContent), ["Screen", "Look", "Room", "Preview in"], "the legends");
+    same([...sets[2]!.querySelectorAll<HTMLInputElement>("input")].map((r) => [r.value, r.closest("label")?.textContent]),
+      [["compact", "Tight"], ["normal", "Balanced"], ["roomy", "Airy"]], "the options of room");
+    const mode = [...sets[3]!.querySelectorAll<HTMLInputElement>("input")];
     same(mode.map((r) => [r.type, r.name, r.value, r.closest("label")?.textContent]),
       [["radio", "mode", "light", "Light"], ["radio", "mode", "dark", "Dark"]], "the options of mode");
     same(mode.map((r) => r.checked), [false, true], "the pick of mode");
@@ -91,7 +93,7 @@ test("plain takes a choice's options from the state when the field has none", ()
     const view = screens();
     const options = { screen: [{ id: "identity/sign-in", label: "Sign in" }, { id: "os/home", label: "Home" }] };
     const { host, drawing } = drawAt(view, manage(view, { options }), 1280);
-    same([...role(host, "fields")!.querySelectorAll("legend")].map((l) => l.textContent), ["Screen", "Preview in"], "the choices drawn");
+    same([...role(host, "fields")!.querySelectorAll("legend")].map((l) => l.textContent), ["Screen", "Room", "Preview in"], "the choices drawn");
     same([...host.querySelectorAll<HTMLInputElement>('input[name="screen"]')].map((r) => r.value), ["identity/sign-in", "os/home"], "the options of screen");
     // A field's own options win over the state's.
     drawing.update(manage(view, { options: { ...options, mode: [{ id: "x", label: "X" }, { id: "y", label: "Y" }] } }));
@@ -112,7 +114,7 @@ test("plain reports a new pick once, with what it does", () => {
     same(acts.length, 1, "calls of act after picking the same again");
 
     const quiet = screens();
-    delete quiet.contents.steps.find((s) => s.id === "manage")!.fields![2]!.does;
+    delete quiet.contents.steps.find((s) => s.id === "manage")!.fields!.find((f) => f.id === "mode")!.does;
     const other = drawAt(quiet, manage(quiet), 1280);
     other.host.querySelector<HTMLInputElement>('input[name="mode"][value="dark"]')!.click();
     same(other.acts, [], "calls of act for a choice that does nothing");
@@ -432,7 +434,7 @@ test("plain targets are at least 44 pixels in a choice and in an item", () => {
       for (const width of [320, 1280]) {
         const { host } = drawAt(view, manage(view), width);
         const name = `${starterName("os/screens", i)} at ${width}`;
-        same(own(host, "input[type=radio]").length, 8, `${name}: radio buttons`);
+        same(own(host, "input[type=radio]").length, 11, `${name}: radio buttons`);
         same(own(host, "button[data-item-action]").length, 8, `${name}: items' buttons`);
         targets(name, host);
       }
@@ -455,6 +457,106 @@ test("plain lays a collection out in one column below 480 pixels, and in columns
     ok(columns(drawn.host).length >= 2, `${columns(drawn.host).length} columns at 1280 pixels`);
     for (const li of own(drawn.host, "li[data-item]")) {
       ok(li.getBoundingClientRect().width >= 220, `a card is ${li.getBoundingClientRect().width} pixels wide`);
+    }
+  } finally {
+    unstage();
+  }
+});
+
+/** What an item holds, element by element, in order: its preview's box, its label, marks, note and actions. */
+function shapeOfItem(li: HTMLElement): string[] {
+  return [...li.children].map((c) => {
+    if (c.classList.contains("mi-preview")) return "preview";
+    const buttons = [...c.querySelectorAll<HTMLElement>("button")].map((b) => `${b.dataset.itemAction}:${b.getAttribute("aria-pressed") ?? ""}`);
+    return `${c.tagName.toLowerCase()}.${c.className} ${buttons.length ? buttons.join(",") : (c.textContent ?? "")}`;
+  });
+}
+
+test("plain draws a list as cards, tiles or rows with the same elements in the same order", () => {
+  try {
+    const view = screens();
+    const items = withPreviews(view, 6);
+    let first: string[][] | undefined;
+    for (const way of COLLECTIONS) {
+      const v = drawnAs(view, way);
+      const { host } = drawAt(v, manage(v, { items }), 1280);
+      const drawn = own(host, "li[data-item]").map(shapeOfItem);
+      same(drawn.length, 6, `${way}: items`);
+      same(own(host, ".mi-preview").length, 6, `${way}: previews`);
+      if (first) same(drawn, first, `${way}: the items' elements`);
+      first ??= drawn;
+    }
+  } finally {
+    unstage();
+  }
+});
+
+/** The distinct left edges of the items, rounded, in the host. */
+function columnsOf(host: HTMLElement): number {
+  return new Set(own(host, "li[data-item]").map((li) => Math.round(li.getBoundingClientRect().left))).size;
+}
+
+test("plain draws tiles denser than cards: more to a row, a smaller preview, a note of two lines at most", () => {
+  try {
+    const view = screens();
+    const items = withPreviews(view, 9).map((item) => ({ ...item, note: "A note that goes on and on. ".repeat(12) }));
+    const cards = drawAt(view, manage(view, { items }), 1280);
+    const cardColumns = columnsOf(cards.host);
+    const cardPreview = own(cards.host, ".mi-preview")[0]!.getBoundingClientRect();
+    const tiles = drawAt(drawnAs(view, "tiles"), manage(view, { items }), 1280);
+    ok(columnsOf(tiles.host) > cardColumns, `${columnsOf(tiles.host)} columns of tiles, ${cardColumns} of cards`);
+    const tilePreview = own(tiles.host, ".mi-preview")[0]!.getBoundingClientRect();
+    ok(tilePreview.width < cardPreview.width && tilePreview.height > 0, `a tile's preview is ${tilePreview.width} wide, a card's ${cardPreview.width}`);
+    for (const note of own(tiles.host, ".mi-note")) {
+      const line = parseFloat(getComputedStyle(note).lineHeight);
+      ok(note.getBoundingClientRect().height <= 2 * line + 1, `a tile's note is ${note.getBoundingClientRect().height} high, lines of ${line}`);
+    }
+    for (const width of [320, 1280]) {
+      const { host } = drawAt(drawnAs(view, "tiles"), manage(view, { items }), width);
+      targets(`tiles at ${width}`, host);
+      noSideways(`tiles at ${width}`, host, width);
+      same(own(host, "button[data-item-action]").length, 9 * 3 - 3, `tiles at ${width}: items' buttons`);
+    }
+  } finally {
+    unstage();
+  }
+});
+
+test("plain draws rows one item a row, full width, between lines, the preview small at the start and the actions at the end", () => {
+  try {
+    const view = drawnAs(screens(), "rows");
+    const items = withPreviews(view, 4);
+    const { host } = drawAt(view, manage(view, { items }), 1280);
+    const list = own(host, ".mi-items")[0]!.getBoundingClientRect();
+    const lis = own(host, "li[data-item]");
+    same(columnsOf(host), 1, "columns of rows");
+    lis.forEach((li, i) => {
+      const r = li.getBoundingClientRect();
+      ok(Math.abs(r.width - list.width) < 1, `row ${i} is ${r.width} wide in a list of ${list.width}`);
+      if (i > 0) ok(r.top >= lis[i - 1]!.getBoundingClientRect().bottom - 0.5, `row ${i} is not below row ${i - 1}`);
+      const preview = li.querySelector(".mi-preview")!.getBoundingClientRect();
+      const label = li.querySelector(".mi-item-label")!.getBoundingClientRect();
+      const tags = li.querySelector(".mi-tags")?.getBoundingClientRect();
+      const actions = li.querySelector(".mi-item-actions")!.getBoundingClientRect();
+      ok(preview.width > 0 && preview.width <= 160, `row ${i}: a preview ${preview.width} wide`);
+      ok(preview.right <= label.left + 0.5, `row ${i}: the preview is not before the label`);
+      ok(actions.left >= label.right - 0.5 && actions.top < label.bottom, `row ${i}: the actions are not at the end of the row`);
+      ok(Math.abs(actions.right - r.right) <= 32, `row ${i}: the actions end ${r.right - actions.right} pixels before the row`);
+      if (tags) ok(tags.left >= label.left && tags.top < label.bottom, `row ${i}: the marks are not beside the label`);
+    });
+    const lines = lis.slice(0, -1).map((li) => parseFloat(getComputedStyle(li).borderBlockEndWidth));
+    ok(lines.every((w) => w > 0), `rows not separated by lines: ${lines}`);
+
+    const narrow = drawAt(view, manage(view, { items }), 470).host;
+    for (const li of own(narrow, "li[data-item]")) {
+      const actions = li.querySelector(".mi-item-actions")!.getBoundingClientRect();
+      const text = [".mi-item-label", ".mi-note"].map((q) => li.querySelector(q)?.getBoundingClientRect().bottom ?? 0);
+      ok(actions.top >= Math.max(...text) - 0.5, "below 480 pixels the actions are not under the text");
+    }
+    for (const width of [320, 1280]) {
+      const { host } = drawAt(view, manage(view, { items }), width);
+      targets(`rows at ${width}`, host);
+      noSideways(`rows at ${width}`, host, width);
     }
   } finally {
     unstage();

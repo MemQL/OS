@@ -100,17 +100,25 @@ func TestViewFollowsTheChoice(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("status %d", status)
 	}
-	if v.Version != versions[0] || v.Look.ID != "quiet" || v.Brand.Name != "Example" || v.Screen != "identity/sign-in" {
-		t.Fatalf("first view: version %s, look %s, brand %q; want %s, quiet, Example", v.Version, v.Look.ID, v.Brand.Name, versions[0])
+	if v.Version != versions[0] || v.Look.ID != "quiet" || v.Brand.Name != "Example" || v.Screen != "identity/sign-in" || v.Density != "normal" {
+		t.Fatalf("first view: version %s, look %s, brand %q, room %s; want %s, quiet, Example, normal", v.Version, v.Look.ID, v.Brand.Name, v.Density, versions[0])
 	}
 
-	choice := `{"screen":"identity/sign-in","version":"` + versions[2] + `","look":"paper","kit":"Harbor"}`
+	choice := `{"screen":"identity/sign-in","version":"` + versions[2] + `","look":"paper","kit":"Harbor","density":"roomy"}`
 	if res, body := post(t, base+"/_preview/choose", choice); res.StatusCode != http.StatusNoContent {
 		t.Fatalf("choose: status %d: %s", res.StatusCode, body)
 	}
 	_, v = readView(t, base, "identity/sign-in")
-	if v.Version != versions[2] || v.Look.ID != "paper" || v.Brand.Name != "Harbor" {
-		t.Fatalf("after the choice: version %s, look %s, brand %q; want %s, paper, Harbor", v.Version, v.Look.ID, v.Brand.Name, versions[2])
+	if v.Version != versions[2] || v.Look.ID != "paper" || v.Brand.Name != "Harbor" || v.Density != "roomy" {
+		t.Fatalf("after the choice: version %s, look %s, brand %q, room %s; want %s, paper, Harbor, roomy", v.Version, v.Look.ID, v.Brand.Name, v.Density, versions[2])
+	}
+	// A choice that names no room is in the room normal.
+	choice = `{"screen":"identity/sign-in","version":"` + versions[2] + `","look":"paper","kit":"Harbor"}`
+	if res, body := post(t, base+"/_preview/choose", choice); res.StatusCode != http.StatusNoContent {
+		t.Fatalf("choose: status %d: %s", res.StatusCode, body)
+	}
+	if _, v = readView(t, base, "identity/sign-in"); v.Density != "normal" {
+		t.Fatalf("a choice with no room: room %s, want normal", v.Density)
 	}
 
 	if status, _ := readView(t, base, "identity/none"); status != http.StatusNotFound {
@@ -121,6 +129,7 @@ func TestViewFollowsTheChoice(t *testing.T) {
 		`{"screen":"identity/sign-in","version":"nothing","look":"paper","kit":"Harbor"}`,
 		`{"screen":"identity/sign-in","version":"` + versions[2] + `","look":"loud","kit":"Harbor"}`,
 		`{"screen":"identity/sign-in","version":"` + versions[2] + `","look":"paper","kit":"Nobody"}`,
+		`{"screen":"identity/sign-in","version":"` + versions[2] + `","look":"paper","kit":"Harbor","density":"huge"}`,
 	} {
 		if res, _ := post(t, base+"/_preview/choose", bad); res.StatusCode < 400 {
 			t.Errorf("choose %s: status %d, want a refusal", bad, res.StatusCode)

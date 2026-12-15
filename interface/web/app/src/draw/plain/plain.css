@@ -85,7 +85,7 @@
     }
   }
 
-  /* The options, as the sizes the rules below use. */
+  /* The view's room and the options, as the sizes the rules below use. */
   :scope[data-density="compact"] { --mi-control: var(--mi-control-compact); --mi-gap: var(--mi-space-4); --mi-pad: var(--mi-space-5); }
   :scope[data-density="normal"] { --mi-control: var(--mi-control-normal); --mi-gap: var(--mi-space-5); --mi-pad: var(--mi-space-6); }
   :scope[data-density="roomy"] { --mi-control: var(--mi-control-roomy); --mi-gap: var(--mi-space-6); --mi-pad: var(--mi-space-7); }
@@ -656,6 +656,83 @@
     color: var(--mi-c-onAccent);
     border-color: var(--mi-c-accentEdge);
     text-decoration: none;
+  }
+
+  /* A list drawn as tiles: the same parts as a card, smaller and more to a
+     row, the note cut after two lines. */
+  :scope[data-collection="tiles"] .mi-items {
+    grid-template-columns: repeat(auto-fill, minmax(min(140px, 100%), 1fr));
+    gap: var(--mi-space-3);
+  }
+
+  :scope[data-collection="tiles"] .mi-item {
+    gap: var(--mi-space-2);
+    padding: var(--mi-space-3);
+  }
+
+  :scope[data-collection="tiles"] .mi-note {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+  }
+
+  /* A list drawn as rows: one item a row, across the list, between lines.
+     The preview is a small picture at the start, the label and its marks
+     beside it with the note below, the actions at the end of the row; below
+     480 pixels of the host's width the actions go under the text. */
+  :scope[data-collection="rows"] .mi-items {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  :scope[data-collection="rows"] .mi-item {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "label" "tags" "note" "actions";
+    align-items: start;
+    gap: var(--mi-space-2) var(--mi-space-4);
+    padding-block: var(--mi-space-4);
+    padding-inline: 0;
+    background-color: transparent;
+    border: none;
+    border-block-end: var(--mi-line) solid var(--mi-c-line);
+    border-radius: 0;
+  }
+
+  :scope[data-collection="rows"] .mi-item:last-child { border-block-end: none; }
+
+  :scope[data-collection="rows"] .mi-item:has(> .mi-preview) {
+    grid-template-columns: min(5rem, 30%) minmax(0, 1fr);
+    grid-template-areas: "preview label" "preview tags" "preview note" "actions actions";
+  }
+
+  :scope[data-collection="rows"] .mi-preview { grid-area: preview; }
+  :scope[data-collection="rows"] .mi-item-label { grid-area: label; }
+  :scope[data-collection="rows"] .mi-tags { grid-area: tags; }
+  :scope[data-collection="rows"] .mi-note { grid-area: note; }
+
+  :scope[data-collection="rows"] .mi-item-actions {
+    grid-area: actions;
+    margin-block-start: 0;
+  }
+
+  @container mi (width >= 480px) {
+    :scope[data-collection="rows"] .mi-item {
+      grid-template-columns: minmax(0, 1fr) fit-content(30%) fit-content(40%);
+      grid-template-areas: "label tags actions" "note note actions";
+    }
+
+    :scope[data-collection="rows"] .mi-item:has(> .mi-preview) {
+      grid-template-columns: min(5rem, 20%) minmax(0, 1fr) fit-content(30%) fit-content(40%);
+      grid-template-areas: "preview label tags actions" "preview note note actions";
+    }
+
+    :scope[data-collection="rows"] .mi-item-actions {
+      align-self: center;
+      justify-content: flex-end;
+    }
   }
 
   /* An item's preview: a box of 4 to 3 that the drawing in it fills, whole. */

@@ -39,8 +39,8 @@ function sameRecord(a: Record<string, string> = {}, b: Record<string, string> = 
 
 /**
  * Draws the view in the host. The host is given the class mi, data-frame,
- * data-mode, data-step and one data-<option> for each option; destroy takes
- * them off again. A field's text box has the field's id, and its hint the
+ * data-mode, data-step, data-density from the view's room and one
+ * data-<option> for each option; destroy takes them off again. A field's text box has the field's id, and its hint the
  * id with "-hint"; an inert drawing puts "mi<n>-" before both, and before the
  * name of a choice's radio buttons, n counting the inert drawings mounted on
  * the page from 1, so several repeat no id and share no group.
@@ -64,11 +64,12 @@ function mount(
   const a = view.arrangement;
   const { frame, elements } = makeRegions(a);
   const main = elements.find((e) => e.region === "main")!.element;
-  const attributes = ["data-frame", "data-mode", "data-step"];
+  const attributes = ["data-frame", "data-mode", "data-step", "data-density"];
   const properties = setTokens(host, view);
   host.classList.add("mi");
   host.dataset.frame = a.frame;
   host.dataset.mode = options.mode ?? "auto";
+  host.dataset.density = view.density;
   for (const [name, value] of Object.entries(a.options)) {
     host.dataset[name] = value;
     attributes.push(`data-${name.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase())}`);

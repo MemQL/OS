@@ -1,6 +1,6 @@
 // Views for the drawing tests, put together from the parts Go writes
 // (test/data/parts.json), and a stage to draw them on.
-import { parseView, type Arrangement, type Collection, type Contents, type View } from "../src/view";
+import { parseView, type Arrangement, type Collection, type Contents, type Density, type Options, type View } from "../src/view";
 import type { FlowState, Item } from "../src/state";
 import type { Drawing, Mode } from "../src/draw/way";
 import { plain } from "../src/draw/plain/plain";
@@ -72,12 +72,16 @@ export function starterName(screen: string, starter: number): string {
   return parts.versions[screenName(screen)]?.[starter]?.origin.choices.name ?? `starter ${starter}`;
 }
 
+/** The rooms a view may be drawn in, and the ways a list may be drawn, in order. */
+export const DENSITIES: readonly Density[] = ["compact", "normal", "roomy"];
+export const COLLECTIONS: readonly Options["collection"][] = ["cards", "tiles", "rows"];
+
 /**
- * Puts a view together from an arrangement and passes it through parseView.
- * It throws, naming the version, when the page would draw the built-in
- * arrangement instead of this one.
+ * Puts a view together from an arrangement, in the room, normal unless
+ * named, and passes it through parseView. It throws, naming the version,
+ * when the page would draw the built-in arrangement instead of this one.
  */
-export function viewWith(arrangement: Arrangement, id: string, look: LookId, kit: KitId, name: string): View {
+export function viewWith(arrangement: Arrangement, id: string, look: LookId, kit: KitId, name: string, density: Density = "normal"): View {
   const k = parts.kits[kit];
   const raw = {
     format: 1,
@@ -86,6 +90,7 @@ export function viewWith(arrangement: Arrangement, id: string, look: LookId, kit
     contents: contentsOf(arrangement.screen),
     arrangement,
     look: lookOf(look),
+    density,
     brand: k.brand,
     colours: k.colours[look],
     draw: "plain",
@@ -97,13 +102,18 @@ export function viewWith(arrangement: Arrangement, id: string, look: LookId, kit
   return view;
 }
 
-/** The screen's starter version, in the look, with the kit's brand and colours. */
-export function viewOf(screen: string, starter: number, look: LookId, kit: KitId): View {
+/** The screen's starter version, in the look and the room, with the kit's brand and colours. */
+export function viewOf(screen: string, starter: number, look: LookId, kit: KitId, density: Density = "normal"): View {
   const made = parts.versions[screenName(screen)]?.[starter];
   if (!made) {
     throw new Error(`no starter ${starter} for ${screenName(screen)}`);
   }
-  return viewWith(made.arrangement, made.id, look, kit, `${screenName(screen)}, starter ${made.origin.choices.name}`);
+  return viewWith(made.arrangement, made.id, look, kit, `${screenName(screen)}, starter ${made.origin.choices.name}`, density);
+}
+
+/** The view with its list drawn the way given. A starter draws a list as cards. */
+export function drawnAs(view: View, collection: Options["collection"]): View {
+  return { ...view, arrangement: { ...view.arrangement, options: { ...view.arrangement.options, collection } } };
 }
 
 /**
@@ -127,6 +137,30 @@ export function everyView(): { name: string; view: View }[] {
   }
   for (let i = 0; i < 8; i++) {
     add("sign-in", i, "quiet", "hard");
+  }
+  return out;
+}
+
+/**
+ * Every starter of the screens plain can draw in the rooms compact and
+ * roomy, and every starter of a screen with a list with the list drawn as
+ * tiles and as rows, in quiet with the neutral kit. With everyView, the
+ * house rules are held in every room and every way to draw a list.
+ */
+export function everyRoomAndWay(): { name: string; view: View }[] {
+  const out: { name: string; view: View }[] = [];
+  for (const screen of SCREENS) {
+    const hasList = contentsOf(screen).steps.some((s) => s.collection);
+    for (let i = 0; i < 8; i++) {
+      const name = `${screen} ${starterName(screen, i)} quiet neutral`;
+      for (const density of ["compact", "roomy"] as const) {
+        out.push({ name: `${name} ${density}`, view: viewOf(screen, i, "quiet", "neutral", density) });
+      }
+      if (!hasList) continue;
+      for (const way of ["tiles", "rows"] as const) {
+        out.push({ name: `${name} as ${way}`, view: drawnAs(viewOf(screen, i, "quiet", "neutral"), way) });
+      }
+    }
   }
   return out;
 }

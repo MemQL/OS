@@ -30,6 +30,36 @@ func TestSpaceIsValidAndDistinct(t *testing.T) {
 	}
 }
 
+func TestSpaceOfAListHoldsEveryCollection(t *testing.T) {
+	seen := map[string]int{}
+	for _, a := range generate.Space(listShape) {
+		seen[a.Options.Collection]++
+	}
+	for _, value := range []string{"cards", "tiles", "rows"} {
+		if seen[value] == 0 {
+			t.Errorf("no arrangement of the list draws it as %s: %v", value, seen)
+		}
+	}
+	if len(seen) != 3 {
+		t.Errorf("collections %v, want cards, tiles and rows only", seen)
+	}
+	for _, a := range generate.Space(shapeOf(t, "identity/sign-in")) {
+		if a.Options.Collection != "cards" {
+			t.Fatalf("sign-in, which has no list, has collection %q", a.Options.Collection)
+		}
+	}
+}
+
+func TestMoreOffersEveryCollectionForAList(t *testing.T) {
+	seen := map[string]bool{}
+	for _, m := range generate.More(listShape, arrangements(generate.Starters(listShape)), nil, 1, 24) {
+		seen[m.Arrangement.Options.Collection] = true
+	}
+	if !seen["tiles"] || !seen["rows"] {
+		t.Errorf("24 more versions of a list draw it only as %v", seen)
+	}
+}
+
 func TestSpaceIsTheSameEachTimeAndOwnedByTheCaller(t *testing.T) {
 	s := shapeOf(t, "identity/sign-in")
 	first := generate.Space(s)
@@ -95,7 +125,7 @@ func TestDistanceWeights(t *testing.T) {
 		{"align", func(b *screen.Arrangement) { b.Options.Align = "start" }, 2},
 		{"asideSide", func(b *screen.Arrangement) { b.Options.AsideSide = "end" }, 2},
 		{"brand", func(b *screen.Arrangement) { b.Options.Brand = "mark" }, 2},
-		{"density", func(b *screen.Arrangement) { b.Options.Density = "roomy" }, 1},
+		{"collection", func(b *screen.Arrangement) { b.Options.Collection = "rows" }, 2},
 		{"width", func(b *screen.Arrangement) { b.Options.Width = "wide" }, 1},
 		{"actions", func(b *screen.Arrangement) { b.Options.Actions = "center" }, 1},
 		{"alternatives", func(b *screen.Arrangement) { b.Options.Alternatives = "quiet" }, 1},

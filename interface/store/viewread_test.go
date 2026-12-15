@@ -2,9 +2,13 @@ package store
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/MemQL/Engine/app"
@@ -31,7 +35,7 @@ func freshView(t *testing.T, name string) view.View {
 	t.Helper()
 	e, _ := catalogue.Screen(name)
 	quiet, _ := look.ByID("quiet")
-	v, err := view.Assemble(e.Contents, generate.Starters(e.Contents.Shape())[0].Arrangement, quiet, view.Brand{Name: testBrandName}, look.Neutral(), "plain")
+	v, err := view.Assemble(e.Contents, generate.Starters(e.Contents.Shape())[0].Arrangement, quiet, "normal", view.Brand{Name: testBrandName}, look.Neutral(), "plain")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,6 +81,63 @@ func TestViewFollowsTheChoiceAndTheLook(t *testing.T) {
 	f.must(developer, opSelect, signIn(map[string]any{"versionId": starter}))
 	if v := f.viewOf(map[string]any{"accountId": "v1:accounts:account:self"}); v.Version != starter {
 		t.Errorf("after a starter is chosen the view is %s", v.Version)
+	}
+}
+
+func TestViewCarriesTheAccountsRoom(t *testing.T) {
+	f := newFixture(t)
+	if v := f.viewOf(nil); v.Density != "normal" {
+		t.Errorf("a fresh account's view has room %q", v.Density)
+	}
+	f.mustAppearance(owner, opAppearanceSet, self(map[string]any{"look": "quiet", "draw": "plain", "density": "roomy"}))
+	if v := f.viewOf(nil); v.Density != "roomy" {
+		t.Errorf("the view has room %q, want the account's roomy", v.Density)
+	}
+	if v := f.viewOf(map[string]any{"look": "paper"}); v.Density != "roomy" || v.Look.ID != "paper" {
+		t.Errorf("a view in another look has room %q in %s", v.Density, v.Look.ID)
+	}
+	v, err := f.s.PublicView(context.Background(), "identity/sign-in")
+	if err != nil || v.Density != "roomy" {
+		t.Errorf("the view before sign-in has room %q: %v", v.Density, err)
+	}
+	// Account B's room is its own.
+	if v, err := f.s.viewRead(as(owner), signIn(map[string]any{"accountId": "client-b"})); err != nil || v.Density != "normal" {
+		t.Errorf("account B's view has room %q: %v", v.Density, err)
+	}
+}
+
+// A version stored before room left the arrangement holds density and no
+// collection: it no longer parses, so the view falls back to the first
+// starter, and the list leaves it out.
+func TestAVersionStoredInTheFormerFormFallsBack(t *testing.T) {
+	f := newFixture(t)
+	shape := signInShape(t)
+	good := generate.More(shape, nil, nil, 5, 1)[0].Arrangement
+	data, _ := json.Marshal(good)
+	former := strings.Replace(string(data), `"collection":"cards"`, `"density":"normal"`, 1)
+	if former == string(data) {
+		t.Fatal("the case changes nothing")
+	}
+	sum := sha256.Sum256([]byte(former))
+	id := hex.EncodeToString(sum[:])
+	f.rows.put(versionConcept, versionRowID(primaryAccount, shape.Screen, id), map[string]any{
+		"accountId": primaryAccount, "screen": shape.Screen, "shape": shape.Hash, "versionId": id,
+		"arrangement": former, "origin": `{"by":"rules","generator":"rules/1","seed":5,"choices":{"source":"space"}}`, "madeBy": owner,
+	})
+	f.rows.put(choiceConcept, choiceRowID(primaryAccount, shape.Screen), map[string]any{
+		"accountId": primaryAccount, "screen": shape.Screen, "versionId": id, "firstChosenBy": owner, "chosenBy": owner, "chosenAt": "2026-12-01T00:00:00Z",
+	})
+	first := generate.Starters(shape)[0].ID
+	if v := f.viewOf(nil); v.Version != first {
+		t.Errorf("the view shows %s, want the first starter %s", v.Version, first)
+	}
+	v, err := f.s.PublicView(context.Background(), shape.Screen)
+	if err != nil || v.Version != first {
+		t.Errorf("the view before sign-in shows %s: %v", v.Version, err)
+	}
+	l := f.must(viewer, opList, signIn(nil))
+	if slices.Contains(ids(l), id) || l.Default != first {
+		t.Errorf("the list holds %v, default %s", ids(l), l.Default)
 	}
 }
 
@@ -314,7 +375,7 @@ func TestTheAppearanceAndTheViewAsTheWireSeesThem(t *testing.T) {
 	if err != nil || len(rows) != 1 {
 		t.Fatalf("%v %v", rows, err)
 	}
-	for _, key := range []string{"accountId", "look", "draw", "looks", "draws", "mayManage"} {
+	for _, key := range []string{"accountId", "look", "draw", "density", "looks", "draws", "mayManage"} {
 		if _, ok := rows[0][key]; !ok {
 			t.Errorf("the appearance has no %s", key)
 		}
@@ -325,7 +386,7 @@ func TestTheAppearanceAndTheViewAsTheWireSeesThem(t *testing.T) {
 	if rows, err = handlers[opViewRead](as(viewer), signIn(nil), 0); err != nil || len(rows) != 1 {
 		t.Fatalf("%v %v", rows, err)
 	}
-	for _, key := range []string{"format", "screen", "version", "contents", "arrangement", "look", "brand", "colours", "draw"} {
+	for _, key := range []string{"format", "screen", "version", "contents", "arrangement", "look", "density", "brand", "colours", "draw"} {
 		if _, ok := rows[0][key]; !ok {
 			t.Errorf("the view has no %s", key)
 		}

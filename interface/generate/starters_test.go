@@ -5,6 +5,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/MemQL/OS/interface/catalogue"
 	"github.com/MemQL/OS/interface/generate"
 	"github.com/MemQL/OS/interface/identity"
 	"github.com/MemQL/OS/interface/screen"
@@ -143,6 +144,22 @@ var listShape = screen.Shape{
 	Hash: "list",
 }
 
+func TestEveryStarterFitsEveryScreenOfTheCatalogue(t *testing.T) {
+	for _, e := range catalogue.All() {
+		s := e.Contents.Shape()
+		made := generate.Starters(s)
+		if len(made) == 0 {
+			t.Errorf("%s has no starter", s.Screen)
+		}
+		checkMade(t, s, made)
+		for _, m := range made {
+			if c := m.Arrangement.Options.Collection; c != "cards" {
+				t.Errorf("%s %s: collection %q, want cards", s.Screen, m.Origin.Choices["name"], c)
+			}
+		}
+	}
+}
+
 func TestStartersOfAListScreen(t *testing.T) {
 	made := generate.Starters(listShape)
 	if len(made) < 6 {
@@ -158,6 +175,9 @@ func TestStartersOfAListScreen(t *testing.T) {
 		if a, c := slices.Index(main, screen.RoleActions), slices.Index(main, screen.RoleCollection); a < 0 || c < 0 || a > c {
 			t.Errorf("%s: main = %v, want actions before collection", name, main)
 		}
+		if c := m.Arrangement.Options.Collection; c != "cards" {
+			t.Errorf("%s: collection %q, want cards", name, c)
+		}
 		if w := m.Arrangement.Options.Width; w != "wide" {
 			t.Errorf("%s: width %q, want wide", name, w)
 		}
@@ -165,38 +185,40 @@ func TestStartersOfAListScreen(t *testing.T) {
 }
 
 // TestStartersWithoutAListAreUnchanged holds the starters of the sign-in
-// screens to the ids they had before starters were made for a list.
+// screens to the ids they had before starters were made for a list. The ids
+// changed once since, on purpose, when density left the options and
+// collection joined them.
 func TestStartersWithoutAListAreUnchanged(t *testing.T) {
 	want := map[string][]string{
 		"identity/sign-in": {
-			"11af5cddb7c72e8a1282a0f7799678378fd0b2446941512e609e956f88a420f4",
-			"aa9fbd5f8bbad7462ca1cca5d74e324f2e66755fdc11ac090944d36114fb088c",
-			"43fab9eeedb4a7816ffe93f63ee2eda95a77d686803d1c6a1c3def1513856ef5",
-			"1b8a7d7ed86c049c834e795cb554d25772fec3bcf26b76421d649c1fe4e69b38",
-			"cc5284986e30abac6d6aa74a9aee11161c342851cd8430217f483013ab723a3e",
-			"09fdb0c4cf5da44d2bad9a7da940ac3755d206b8d2617200b8df267f4f0fdd07",
-			"e0f740cb3f1100c0df0a2654e304c4d4c54caebd7ce8cb75c9a2206dec211c88",
-			"ed98a68c5296aebac88e7182abd346c24777c651f16e46301aa5b579fceea4b2",
+			"145651eeb46813c351e41946312a545b0eb78aa66a90294fb1e776294739e24b",
+			"03af6c5be503a3db9fbf1acf86d3e2c892ab0fbf876e677c59c3ca7b7e875e17",
+			"14e5bab4d207b39dbb5250b94d45ca7aa1e619e55785cf0c33914a3044c8577b",
+			"c344f033c6714bf0b5c96e3248479ef741c113efd40b860462e4d3c2309a2283",
+			"e5881ceac3323f0fed5396bc537296021f088e31f734d3efac479617fe676dec",
+			"2db4c023f8873ea95eedfec2b7d19a39b5c2d801756bc8ccd5799a69fa0cf723",
+			"977f66bcc9923e9dceedee83b0635a449b0f2607ff55853a81998894ded0a1c6",
+			"be90b010d24cd81c62dce3a37582604b7fc4ceced3b61117862f28462c6f4a7f",
 		},
 		"identity/add-passkey": {
-			"eaf8aead68a3ca715bd32e680aacd1f0e0a33e676fc6048e303746014491c819",
-			"c68a45529780354172ce0a2a2af6cb4619d6e99ec9fad980c3b846e6425b756d",
-			"c87256502064cc51902ae1dd8c965be1b5177b76981f393b943abe07f459ff62",
-			"16029aee50fdf654d512b4e483669570181a2cb7b6c0ea566b522d2d39fa7570",
-			"2f61445c379c9fdbfda3834aa0cbd9434c2c1a0ea86b3ced46d9d103b3966a9d",
-			"1345f553241a8b351ecfd190d95b5ca8eccc11c218373b9bf913bd3d65775eb5",
-			"a65539d73e13375939b9a0fa744c587c87616c7ac04e66911a404d3bc61a10a9",
-			"7d8f01e11f241de229bfb9a51ac3e6be97bac1eb4dd9339cd80afb2837d70c5b",
+			"767da10df5b2460ff7cb53cc8df4dc416779b6a63837d16b440b2f7bbd9c7407",
+			"e717f4c03cee36a3867117dcf90f04d8d7a5ee8aa4b424ac4a961d247f3bfa8d",
+			"a57243fdc693ee23ce6f14ab4f58cb06c3b469bad057973dda155b310aba5377",
+			"90c5b0ca3825122bb22d7889dbf91ef659668df160f9af1fddd248e212dcab05",
+			"c68a008377226e77f8481f910ebecc6b05671fa7fe12956540a757499d88f5df",
+			"a0b7f460e4ebc6a1629ce69334f7926c99485f569c6af889341601e0e983fffe",
+			"b1affc9bd429330c86d6c973844252445cd07fcc64f41c8352b12d26a57ca141",
+			"d979b0819b09e3f76d4327ca3f7e13eeb4e3fba1ad3a7af1f5dd184c55628bc3",
 		},
 		"identity/signed-out": {
-			"932a207be7be4233247a8e140c861e76155168380f739213978612e42341d4a7",
-			"34a3a24a64d73d9c7954904c48be7261bc7e19b32245d02abe98dfaec469fe1b",
-			"1e3c994f1a8e15aaba3a828b582085180ae46f0cbe7b8c92a77e634b83649a99",
-			"2dab369012fa1095e06fd39e8214096254f4d2f098b2b6d447c1a1b1a5854b64",
-			"100b4e0c9374734161744ece75b32a377687a7adf2587b81f6af27621b1eb89b",
-			"6fc1c02228713303f61fc411aa1f3fb09ce64499baeed809cd1f8b93823ba8b4",
-			"de989cb2cdcf569302c0abcb1da8f18aa1e102ec79ff5db1aab9a05bec9f5f7f",
-			"e0434ccf1bb8d4dc2b105b033a5f1bda9c1ed6ea147ea63a970021c7d9632ef0",
+			"0dde24179fa47126daec66aeb8b163608a81d6e1a1fb70dc05808eb0b2c13ab8",
+			"eb8287fcde2f0d0ea99a4d47421276082cdcab61210d8db854f76123213a77ef",
+			"2bad94b0d9aefb19ff51a0aec86625943d730266f9db9afda58fa96c60829780",
+			"9652f4dc9a0c8cee6842237b673930c456760e1c2a1ad0e0b3c6c4e71c4e441a",
+			"f6b3362371d29c8f533c0363d7fa021cb3ec8d9704a129fc83a9886476b6245b",
+			"f656346d32f12961afe7729bba8c6647bc354e53940c89c2b7cc950f194a4d15",
+			"16d0fc9e52bcaaed990a51ef5f2e27ccd12717d9198b8e74a28db571f9ae0328",
+			"e68f62e02eb7509954a069ed0732493a282d619186520d92ab536ea4a34ee35d",
 		},
 	}
 	for name, ids := range want {

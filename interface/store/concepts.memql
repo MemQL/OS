@@ -45,8 +45,9 @@ concept interfaceChoice {
   chosenAt       string!
 }
 
-/// The look and the way to draw an account's screens use. One per account;
-/// it keeps the first person who set it and the latest.
+/// The look, the way to draw and the room (compact, normal or roomy) an
+/// account's screens use. One per account; it keeps the first person who set
+/// it and the latest.
 @serverWritten
 @rowAuthz(owner="firstSetBy", clusterOwner, account="accountId")
 @belongsTo(account, stated)
@@ -54,6 +55,7 @@ concept interfaceAppearance {
   accountId   string!
   look        string!
   draw        string!
+  density     string!
   firstSetBy  string!
   setBy       string!
   setAt       string!

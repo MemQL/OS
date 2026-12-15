@@ -62,12 +62,13 @@ mutation interfaceAppearance saveInterfaceAppearance {
     accountId   string!
     look        string!
     draw        string!
+    density     string!
     firstSetBy  string!
     setBy       string!
     setAt       string!
   }
   insert {
-    accept { accountId, look, draw, firstSetBy, setBy, setAt }
+    accept { accountId, look, draw, density, firstSetBy, setBy, setAt }
     stamp { id: args.recordId }
   }
 }

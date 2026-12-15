@@ -81,7 +81,7 @@ func colours(k NamedKit) (map[string]view.Colours, error) {
 	a := generate.Starters(c.Shape())[0].Arrangement
 	out := map[string]view.Colours{}
 	for _, l := range look.Looks() {
-		v, err := view.Assemble(c, a, l, k.Brand, k.Kit, "plain")
+		v, err := view.Assemble(c, a, l, "normal", k.Brand, k.Kit, "plain")
 		if err != nil {
 			return nil, err
 		}

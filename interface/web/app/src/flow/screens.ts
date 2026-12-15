@@ -1,11 +1,11 @@
 // The Screens page (os/screens): a screen's versions side by side, each with
 // a small preview, its marks and its counts. Anyone in the account likes or
 // dislikes them; someone who may manage also chooses the one everyone sees,
-// generates more and sets the account's look. Every answer of the instance
-// replaces what the page holds: the page never counts a vote itself.
+// generates more and sets the account's look and room. Every answer of the
+// instance replaces what the page holds: the page never counts a vote itself.
 import type { ApiOutcome, ApiPort } from "../ports";
 import type { FlowState, Item } from "../state";
-import { parseView } from "../view";
+import { DENSITIES, parseView, type Density } from "../view";
 import { systemClock } from "../http/clock";
 import { callEnd, makeFlow, type Core, type Flow } from "./flow";
 import { PAUSE_MS } from "./gate";
@@ -71,7 +71,9 @@ function noticeOf(o: ApiOutcome, refused = "server", invalid = "server"): FlowSt
  * time: while it runs the state is busy, and a press of a version's action,
  * Generate more or Use this look does nothing. The last pick of a screen or a
  * look wins: it stays chosen while a call runs or the gate's pause lasts, and
- * is read once a run may start; a pick of light or dark is applied at once.
+ * is read once a run may start; a pick of a room or of light or dark is
+ * applied at once, to the previews. Use this look saves the room with the
+ * look.
  * A session that has ended calls ends.signOut; Sign out calls it too and is
  * busy until it answers, a notice it gives shown on the step. A look saved
  * calls ends.lookChanged.
@@ -95,8 +97,8 @@ export function screensFlow(
   /** The view of the chosen screen in the chosen look, as read, and a count of the views read. */
   let view: Loose = {};
   let viewsRead = 0;
-  /** The choices the list and view held belong to. */
-  let chosen: { screen: string; look: string; mode: Mode } = { screen: FIRST_SCREEN, look: "", mode: device };
+  /** The choices the list and view held belong to, and the room the previews are drawn in. */
+  let chosen: { screen: string; look: string; room: Density; mode: Mode } = { screen: FIRST_SCREEN, look: "", room: "normal", mode: device };
   /** The latest pick of a screen or a look, until it is read or given up. */
   let latest: { screen: string; look: string } | undefined;
   /** The list held may be older than the instance's: a change failed and its list was not read again. */
@@ -152,6 +154,12 @@ export function screensFlow(
     return true;
   };
 
+  /** The room of the appearance in the answer, or normal when it names none this page knows. */
+  const roomOf = (o: ApiOutcome): Density => {
+    const d = rowOf(o)?.["density"];
+    return (DENSITIES as readonly unknown[]).includes(d) ? (d as Density) : "normal";
+  };
+
   /** A version's item, with the preview given. */
   const itemOf = (v: Version, preview?: Preview): Item => {
     const item: Item = {
@@ -170,14 +178,15 @@ export function screensFlow(
 
   /**
    * The version's preview: the view read, with the version's arrangement and
-   * id, at the screen's first step that is not busy, in the chosen mode. Home's
-   * shows the person's own facts; the Screens page's lists the items inner.
+   * id, at the screen's first step that is not busy, in the chosen room and
+   * mode. Home's shows the person's own facts; the Screens page's lists the
+   * items inner.
    */
   const previewOf = (v: Version, inner: Item[]): Preview | undefined => {
     const kept = previews.get(v.id);
     if (kept) return kept;
     try {
-      const shown = parseView({ ...view, version: v.id, arrangement: v.arrangement }).view;
+      const shown = parseView({ ...view, version: v.id, arrangement: v.arrangement, density: chosen.room }).view;
       const step = shown.contents.steps.find((s) => !s.busy);
       if (!step) return undefined;
       const state: FlowState = { step: step.id, busy: false, held: false, values: {} };
@@ -195,7 +204,7 @@ export function screensFlow(
   const present = (core: Core, notice?: FlowState["notice"]) => {
     const l = list!;
     const inner = l.screen === "os/screens" ? l.versions.slice(0, 3).map((v) => itemOf(v)) : [];
-    const key = JSON.stringify([viewsRead, chosen.mode, inner]);
+    const key = JSON.stringify([viewsRead, chosen.room, chosen.mode, inner]);
     if (key !== previewsFor) {
       previews = new Map();
       previewsFor = key;
@@ -273,7 +282,7 @@ export function screensFlow(
       if (!live()) return;
       if (a.kind === "signedOut") return signOut();
       if (!takeAppearance(a)) return core.go("problem", noticeOf(a, "refused"));
-      chosen = { screen: FIRST_SCREEN, look: rowOf(a)!["look"] as string, mode: device };
+      chosen = { screen: FIRST_SCREEN, look: rowOf(a)!["look"] as string, room: roomOf(a), mode: device };
       const [l, v] = await Promise.all([listCall(FIRST_SCREEN), viewCall(FIRST_SCREEN, chosen.look)]);
       if (!live()) return;
       if (l.kind === "signedOut" || v.kind === "signedOut") return signOut();
@@ -362,13 +371,18 @@ export function screensFlow(
   };
 
   /**
-   * A pick of a choice: a new mode is applied at once and reads nothing; a
-   * new screen or look becomes the latest pick, read as soon as a run may
-   * start.
+   * A pick of a choice: a new room or mode is applied at once and reads
+   * nothing; a room this page does not know changes nothing. A new screen or
+   * look becomes the latest pick, read as soon as a run may start.
    */
   const pick = (core: Core, does: string, picked: Record<string, string>) => {
     if (does === "pickMode") {
       chosen = { ...chosen, mode: picked["mode"] === "dark" ? "dark" : "light" };
+      return present(core, core.state().notice);
+    }
+    if (does === "pickRoom") {
+      const room = picked["room"];
+      if ((DENSITIES as readonly unknown[]).includes(room)) chosen = { ...chosen, room: room as Density };
       return present(core, core.state().notice);
     }
     const base = latest ?? chosen;
@@ -405,8 +419,8 @@ export function screensFlow(
       return change(core, () => api.call("interfaceVersionGenerate", { accountId: account, screen }), takeList, "made", "full");
     }
     if (does === "useLook") {
-      const look = chosen.look;
-      return change(core, () => api.call("interfaceAppearanceSet", { accountId: account, look, draw: "plain" }), takeAppearance, "saved", undefined, () => ends.lookChanged());
+      const { look, room } = chosen;
+      return change(core, () => api.call("interfaceAppearanceSet", { accountId: account, look, draw: "plain", density: room }), takeAppearance, "saved", undefined, () => ends.lookChanged());
     }
   }, "load");
 

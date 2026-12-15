@@ -193,23 +193,25 @@ export interface FakeVersion {
 }
 
 const VIEWS = builtinViews as Record<string, Record<string, unknown>>;
-const DENSITIES = ["compact", "normal", "roomy"];
+const COLLECTIONS = ["cards", "tiles", "rows"];
 
 /**
  * An instance's screens as the interface's operations keep them, for one
  * person in the account self: each screen has its starters, then its
- * generated versions, with the page's own arrangement in a density of its
- * own; the first starter is the default until another is chosen. A vote,
- * a default, a generate and a look are kept as the node keeps them, and a
- * person who may not manage is refused as the node refuses them. answers
- * holds the operations, for fakeApi; a view read is the page's own view of
- * the screen in the look asked for, else the saved one.
+ * generated versions, with the page's own arrangement drawing a list in a
+ * way of its own; the first starter is the default until another is chosen.
+ * A vote, a default, a generate, a look and a room are kept as the node
+ * keeps them, and a person who may not manage is refused as the node refuses
+ * them. answers holds the operations, for fakeApi; a view read is the page's
+ * own view of the screen in the look asked for, else the saved one, in the
+ * saved room.
  */
-export function fakeScreens(o: { starters?: number; generated?: number; limit?: number; mayManage?: boolean } = {}) {
+export function fakeScreens(o: { starters?: number; generated?: number; limit?: number; mayManage?: boolean; density?: string } = {}) {
   const limit = o.limit ?? 40;
   const mayManage = o.mayManage ?? true;
   const lists = new Map<string, { default: string; versions: FakeVersion[]; generated: number }>();
   let look = "quiet";
+  let density = o.density ?? "normal";
 
   const listOf = (screen: string) => {
     let list = lists.get(screen);
@@ -218,7 +220,7 @@ export function fakeScreens(o: { starters?: number; generated?: number; limit?: 
     const base = VIEWS[screen]!["arrangement"] as Record<string, unknown>;
     const made = (i: number, rules: boolean): FakeVersion => ({
       id: `${at}${rules ? "f" : "0"}${i.toString(16).padStart(6, "0")}`.padEnd(64, "a"),
-      arrangement: { ...base, options: { ...(base["options"] as object), density: DENSITIES[i % 3] } },
+      arrangement: { ...base, options: { ...(base["options"] as object), collection: COLLECTIONS[i % 3] } },
       made: rules ? "rules" : "starter",
       name: rules ? "" : `starter-${i + 1}`,
       likes: 0,
@@ -249,7 +251,7 @@ export function fakeScreens(o: { starters?: number; generated?: number; limit?: 
     });
   };
   const denied: ApiOutcome = { kind: "refused", code: "PermissionDenied", reference: "ERR-DENIED" };
-  const appearance = () => rows({ accountId: "self", look, draw: "plain", looks: ["quiet", "paper"], draws: ["plain"], mayManage });
+  const appearance = () => rows({ accountId: "self", look, draw: "plain", density, looks: ["quiet", "paper"], draws: ["plain"], mayManage });
   const screenOf = (args: Record<string, string | number>) => String(args["screen"]);
 
   const answers: Record<string, ApiAnswer> = {
@@ -257,6 +259,7 @@ export function fakeScreens(o: { starters?: number; generated?: number; limit?: 
     interfaceAppearanceSet(args) {
       if (!mayManage) return denied;
       look = String(args["look"]);
+      if (args["density"] !== undefined) density = String(args["density"]);
       return appearance();
     },
     interfaceVersionList: (args) => listing(screenOf(args)),
@@ -289,6 +292,7 @@ export function fakeScreens(o: { starters?: number; generated?: number; limit?: 
     interfaceViewRead(args) {
       const view = JSON.parse(JSON.stringify(VIEWS[screenOf(args)])) as Record<string, unknown>;
       view["look"] = { ...(view["look"] as object), id: args["look"] ?? look };
+      view["density"] = density;
       return rows(view);
     },
   };
@@ -299,5 +303,7 @@ export function fakeScreens(o: { starters?: number; generated?: number; limit?: 
     versions: (screen: string) => listOf(screen).versions,
     /** The look saved for the account. */
     look: () => look,
+    /** The room saved for the account. */
+    density: () => density,
   };
 }

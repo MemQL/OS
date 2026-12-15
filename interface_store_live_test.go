@@ -273,7 +273,7 @@ func TestInterfaceStoreLive(t *testing.T) {
 		return m
 	}
 	appearance := mustRun("viewer", "interfaceAppearanceRead", self)
-	if appearance["look"] != "quiet" || appearance["draw"] != "plain" || appearance["mayManage"] != false || fmt.Sprint(appearance["looks"]) != "[quiet paper]" || fmt.Sprint(appearance["draws"]) != "[plain]" {
+	if appearance["look"] != "quiet" || appearance["draw"] != "plain" || appearance["density"] != "normal" || appearance["mayManage"] != false || fmt.Sprint(appearance["looks"]) != "[quiet paper]" || fmt.Sprint(appearance["draws"]) != "[plain]" {
 		t.Errorf("the viewer's appearance: %v", appearance)
 	}
 	viewed = ok("viewer", "interfaceViewRead", nil)
@@ -282,7 +282,7 @@ func TestInterfaceStoreLive(t *testing.T) {
 		object(viewed, "brand")["mark"] != nil || light["background"] != "#FFFFFF" || light["text"] != "#171717" {
 		t.Errorf("the viewer's view: version %v look %v brand %v light %v", viewed["version"], object(viewed, "look")["id"], viewed["brand"], light)
 	}
-	t.Logf("the viewer reads the appearance (quiet, plain, mayManage false) and the view: the chosen starter, look quiet, brand %q with the neutral colours and no mark", object(viewed, "brand")["name"])
+	t.Logf("the viewer reads the appearance (quiet, plain, normal, mayManage false) and the view: the chosen starter, look quiet, brand %q with the neutral colours and no mark", object(viewed, "brand")["name"])
 	_, err = run("viewer", "interfaceAppearanceSet", map[string]any{"accountId": "self", "look": "paper", "draw": "plain"})
 	refusedRun("viewer", "interfaceAppearanceSet", err)
 	refused("outsider", "interfaceViewRead", nil)

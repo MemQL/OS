@@ -1,5 +1,5 @@
 import { test, ok, same } from "./harness";
-import { parseView, ROLES } from "../src/view";
+import { fallbackArrangement, parseView, ROLES } from "../src/view";
 import golden from "./data/view.sign-in.json";
 import builtin from "../src/builtin/views.json";
 
@@ -30,8 +30,51 @@ test("an unknown frame falls back to the built-in arrangement", () => {
 
 test("an unknown option value falls back", () => {
   const raw = copy();
-  raw.arrangement.options.density = "huge";
+  raw.arrangement.options.collection = "huge";
   ok(parseView(raw).fellBack, "did not fall back");
+});
+
+test("a list is drawn as cards, tiles or rows, and the golden view as cards", () => {
+  same(parseView(copy()).view.arrangement.options.collection, "cards", "the golden view's collection");
+  for (const way of ["cards", "tiles", "rows"]) {
+    const raw = copy();
+    raw.arrangement.options.collection = way;
+    const { view, fellBack } = parseView(raw);
+    ok(!fellBack, `collection ${way} fell back`);
+    same(view.arrangement.options.collection, way, "collection");
+  }
+  const raw = copy();
+  delete raw.arrangement.options.collection;
+  ok(parseView(raw).fellBack, "an arrangement without collection did not fall back");
+});
+
+test("room is the view's, not an option of the arrangement", () => {
+  const raw = copy();
+  raw.arrangement.options.density = "normal";
+  ok(parseView(raw).fellBack, "an arrangement with density did not fall back");
+  same(fallbackArrangement(parseView(copy()).view.contents).options.collection, "cards", "the built-in arrangement's collection");
+  ok(!("density" in fallbackArrangement(parseView(copy()).view.contents).options), "the built-in arrangement has density");
+});
+
+test("a view carries its room, and one without a room it knows is refused", () => {
+  same(parseView(copy()).view.density, "normal", "the golden view's room");
+  for (const density of ["compact", "normal", "roomy"]) {
+    const raw = copy();
+    raw.density = density;
+    same(parseView(raw).view.density, density, "the room");
+  }
+  for (const density of [undefined, "huge", "Roomy", "", 2]) {
+    const raw = copy();
+    if (density === undefined) delete raw.density;
+    else raw.density = density;
+    let threw = false;
+    try {
+      parseView(raw);
+    } catch {
+      threw = true;
+    }
+    ok(threw, `parseView read a view whose room is ${JSON.stringify(density)}`);
+  }
 });
 
 test("a view with no contents is refused", () => {
@@ -60,7 +103,7 @@ test("a view with facts, a collection and a choice parses", () => {
   same(manage.collection?.actions?.map((a) => [a.id, a.toggle ?? false]),
     [["like", true], ["dislike", true], ["make-default", false]], "the collection's actions");
   same(manage.fields?.map((f) => [f.kind, f.does, f.options?.length ?? 0]),
-    [["choice", "pickScreen", 0], ["choice", "pickLook", 0], ["choice", "pickMode", 2]], "the choices");
+    [["choice", "pickScreen", 0], ["choice", "pickLook", 0], ["choice", "pickRoom", 3], ["choice", "pickMode", 2]], "the choices");
   const home = parseView(builtinCopy("os/home")).view;
   same(home.contents.steps[1]?.facts?.map((f) => f.id), ["name", "account", "role"], "home's facts");
 });

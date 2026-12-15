@@ -35,7 +35,7 @@ func TestAppearanceDefaults(t *testing.T) {
 	f := newFixture(t)
 	for _, who := range []string{owner, developer, admin, plainUser, viewer} {
 		a := f.mustAppearance(who, opAppearanceRead, self(nil))
-		if a.AccountID != primaryAccount || a.Look != "quiet" || a.Draw != "plain" {
+		if a.AccountID != primaryAccount || a.Look != "quiet" || a.Draw != "plain" || a.Density != "normal" {
 			t.Errorf("%s: %+v", who, a)
 		}
 		if !slices.Equal(a.Looks, []string{"quiet", "paper"}) || !slices.Equal(a.Draws, []string{"plain"}) {
@@ -110,6 +110,53 @@ func TestAppearanceSet(t *testing.T) {
 	}
 }
 
+func TestAppearanceRoom(t *testing.T) {
+	f := newFixture(t)
+	a := f.mustAppearance(owner, opAppearanceSet, self(map[string]any{"look": "paper", "draw": "plain", "density": "roomy"}))
+	if a.Density != "roomy" || a.Look != "paper" {
+		t.Errorf("the owner's set answers %+v", a)
+	}
+	if got := f.mustAppearance(viewer, opAppearanceRead, self(nil)); got.Density != "roomy" {
+		t.Errorf("read back: %+v", got)
+	}
+	if row := f.rows.get(appearanceConcept, appearanceRowID(primaryAccount)); text(row, "density") != "roomy" {
+		t.Errorf("the row: %v", row)
+	}
+	// A set that leaves density out keeps the stored one.
+	if a := f.mustAppearance(developer, opAppearanceSet, self(map[string]any{"look": "quiet", "draw": "plain"})); a.Density != "roomy" || a.Look != "quiet" {
+		t.Errorf("a set without density answers %+v", a)
+	}
+	if row := f.rows.get(appearanceConcept, appearanceRowID(primaryAccount)); text(row, "density") != "roomy" {
+		t.Errorf("the row after a set without density: %v", row)
+	}
+	if a := f.mustAppearance(owner, opAppearanceSet, self(map[string]any{"look": "quiet", "draw": "plain", "density": nil})); a.Density != "roomy" {
+		t.Errorf("a set with density null answers %+v", a)
+	}
+	a = f.mustAppearance(developer, opAppearanceSet, self(map[string]any{"look": "quiet", "draw": "plain", "density": "compact"}))
+	if a.Density != "compact" {
+		t.Errorf("the developer's set answers %+v", a)
+	}
+
+	before := len(f.rows.seen())
+	for _, who := range []string{admin, plainUser, viewer} {
+		_, err := f.appearance(who, opAppearanceSet, self(map[string]any{"look": "quiet", "draw": "plain", "density": "roomy"}))
+		if !errors.Is(err, memql.ErrCapabilityNotHeld) {
+			t.Errorf("%s sets roomy: %v", who, err)
+		}
+	}
+	for _, bad := range []any{"huge", "Roomy", "", 7} {
+		if _, err := f.appearance(owner, opAppearanceSet, self(map[string]any{"look": "quiet", "draw": "plain", "density": bad})); !errors.Is(err, memql.ErrInvalidArgument) {
+			t.Errorf("density %v: %v", bad, err)
+		}
+	}
+	if len(f.rows.seen()) != before {
+		t.Error("a refused set wrote")
+	}
+	if got := f.mustAppearance(owner, opAppearanceRead, self(nil)); got.Density != "compact" {
+		t.Errorf("after the refusals: %+v", got)
+	}
+}
+
 func TestAppearanceRefusals(t *testing.T) {
 	f := newFixture(t)
 	if _, err := f.appearance(stranger, opAppearanceRead, self(nil)); !errors.Is(err, memql.ErrCapabilityNotHeld) {
@@ -131,8 +178,15 @@ func TestAStoredAppearanceThatCannotBeUsed(t *testing.T) {
 	f.rows.put(appearanceConcept, appearanceRowID(primaryAccount), map[string]any{
 		"accountId": primaryAccount, "look": "gone", "draw": "canvas", "firstSetBy": owner, "setBy": owner, "setAt": "2026-12-01T00:00:00Z",
 	})
-	if a := f.mustAppearance(viewer, opAppearanceRead, self(nil)); a.Look != "quiet" || a.Draw != "plain" {
+	if a := f.mustAppearance(viewer, opAppearanceRead, self(nil)); a.Look != "quiet" || a.Draw != "plain" || a.Density != "normal" {
 		t.Errorf("an unknown look: %+v", a)
+	}
+	// A room not known, or none, as a row from before room was stored has.
+	f.rows.put(appearanceConcept, appearanceRowID(primaryAccount), map[string]any{
+		"accountId": primaryAccount, "look": "paper", "draw": "plain", "density": "huge", "firstSetBy": owner, "setBy": owner,
+	})
+	if a := f.mustAppearance(viewer, opAppearanceRead, self(nil)); a.Look != "paper" || a.Density != "normal" {
+		t.Errorf("an unknown room: %+v", a)
 	}
 	// A row under this account's id that names another account.
 	f.rows.put(appearanceConcept, appearanceRowID(primaryAccount), map[string]any{

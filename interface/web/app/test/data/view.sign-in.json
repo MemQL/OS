@@ -1,7 +1,7 @@
 {
   "format": 1,
   "screen": "identity/sign-in",
-  "version": "43fab9eeedb4a7816ffe93f63ee2eda95a77d686803d1c6a1c3def1513856ef5",
+  "version": "14e5bab4d207b39dbb5250b94d45ca7aa1e619e55785cf0c33914a3044c8577b",
   "contents": {
     "format": 1,
     "screen": "identity/sign-in",
@@ -106,7 +106,6 @@
       ]
     },
     "options": {
-      "density": "normal",
       "align": "start",
       "surface": "plain",
       "width": "narrow",
@@ -116,7 +115,8 @@
       "brand": "mark-and-name",
       "brandSize": "large",
       "progress": "none",
-      "asideSide": "start"
+      "asideSide": "start",
+      "collection": "cards"
     }
   },
   "look": {
@@ -189,6 +189,7 @@
       "curve": "cubic-bezier(0.2, 0, 0, 1)"
     }
   },
+  "density": "normal",
   "brand": {
     "name": "Example"
   },

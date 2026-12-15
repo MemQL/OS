@@ -42,31 +42,31 @@ type recipe struct {
 // starters are the recipes, in the order Starters returns them.
 var starters = []recipe{
 	{name: "centered-panel", frame: screen.FrameCenter, brandIn: screen.RegionMain, options: screen.Options{
-		Density: "normal", Align: "center", Surface: "panel", Width: "narrow", Actions: "full",
+		Align: "center", Surface: "panel", Width: "narrow", Actions: "full",
 		Notices: "inline", Brand: "mark-and-name", BrandSize: "medium"}},
 	{name: "centered-plain", frame: screen.FrameCenter, brandIn: screen.RegionMain, noticesFirst: true, options: screen.Options{
-		Density: "roomy", Align: "start", Surface: "plain", Width: "narrow", Actions: "full",
+		Align: "start", Surface: "plain", Width: "narrow", Actions: "full",
 		Notices: "inline", Brand: "mark-and-name", BrandSize: "small"}},
 	{name: "split-brand", frame: screen.FrameSplit, brandIn: screen.RegionAside, options: screen.Options{
-		Density: "normal", Align: "start", Surface: "plain", Width: "narrow", Actions: "full",
+		Align: "start", Surface: "plain", Width: "narrow", Actions: "full",
 		Notices: "inline", Brand: "mark-and-name", BrandSize: "large", AsideSide: "start"}},
 	{name: "split-brand-end", frame: screen.FrameSplit, brandIn: screen.RegionAside, options: screen.Options{
-		Density: "roomy", Align: "start", Surface: "panel", Width: "narrow", Actions: "start",
+		Align: "start", Surface: "panel", Width: "narrow", Actions: "start",
 		Notices: "inline", Brand: "mark", BrandSize: "large", AsideSide: "end"}},
 	{name: "top-bar", frame: screen.FrameTop, brandIn: screen.RegionBar, options: screen.Options{
-		Density: "normal", Align: "start", Surface: "plain", Width: "medium", Actions: "start",
+		Align: "start", Surface: "plain", Width: "medium", Actions: "start",
 		Notices: "inline", Brand: "mark-and-name"}},
 	{name: "top-bar-centered", frame: screen.FrameTop, brandIn: screen.RegionBar, noticesFirst: true, options: screen.Options{
-		Density: "normal", Align: "center", Surface: "panel", Width: "narrow", Actions: "full",
+		Align: "center", Surface: "panel", Width: "narrow", Actions: "full",
 		Notices: "banner", Brand: "name"}},
 	{name: "full-backdrop", frame: screen.FrameFull, brandIn: screen.RegionBackdrop, options: screen.Options{
-		Density: "normal", Align: "center", Width: "narrow", Actions: "full",
+		Align: "center", Width: "narrow", Actions: "full",
 		Notices: "inline", Brand: "mark"}},
 	{name: "full-panel-brand", frame: screen.FrameFull, brandIn: screen.RegionMain, options: screen.Options{
-		Density: "compact", Align: "start", Width: "narrow", Actions: "full",
+		Align: "start", Width: "narrow", Actions: "full",
 		Notices: "inline", Brand: "mark-and-name", BrandSize: "medium"}},
 	{name: "rail-steps", frame: screen.FrameRail, brandIn: screen.RegionMain, progressInRail: true, options: screen.Options{
-		Density: "normal", Align: "start", Surface: "plain", Width: "medium", Actions: "end",
+		Align: "start", Surface: "plain", Width: "medium", Actions: "end",
 		Notices: "inline", Brand: "name", BrandSize: "small", AsideSide: "start"}},
 }
 
@@ -145,6 +145,7 @@ func (r recipe) arrangement(s screen.Shape) screen.Arrangement {
 
 	o.Alternatives = "divider"
 	o.Progress = "dots"
+	o.Collection = "cards"
 	return screen.Arrangement{
 		Format:  screen.Format,
 		Screen:  s.Screen,

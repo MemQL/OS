@@ -1,6 +1,6 @@
 // What the plain way to draw puts in the page: regions, roles and their order.
 import { test, ok, same } from "./harness";
-import { drawAt, everyView, own, parts, role, stateAt, stepsOf, supplied, unstage, viewOf } from "./fixtures";
+import { COLLECTIONS, DENSITIES, drawAt, drawnAs, everyView, own, parts, role, stateAt, stepsOf, supplied, unstage, viewOf } from "./fixtures";
 import type { View } from "../src/view";
 import type { FlowState } from "../src/state";
 import { plain } from "../src/draw/plain/plain";
@@ -54,6 +54,28 @@ test("every starter version is drawn as itself, not as the built-in arrangement"
     const made = parts.versions[view.screen]?.find((m) => m.id === view.version);
     ok(made, `${name}: no starter with id ${view.version}`);
     same(view.arrangement, made.arrangement, name);
+  }
+});
+
+test("plain marks the host with the view's room and each option, the way to draw a list among them", () => {
+  try {
+    const screens = viewOf("os/screens", 0, "quiet", "neutral");
+    for (const density of DENSITIES) {
+      for (const way of COLLECTIONS) {
+        const view = drawnAs(viewOf("os/screens", 0, "quiet", "neutral", density), way);
+        const { host, drawing } = drawAt(view, { ...stateAt("manage"), ...supplied(view, "manage") }, 1280);
+        same(host.dataset.density, density, "data-density");
+        same(host.dataset.collection, way, "data-collection");
+        for (const [name, value] of Object.entries(view.arrangement.options)) {
+          same(host.getAttribute(`data-${name.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase())}`), value, `data- of ${name}`);
+        }
+        drawing.destroy();
+        ok(!host.hasAttribute("data-density") && !host.hasAttribute("data-collection"), "destroy left data-density or data-collection");
+      }
+    }
+    same(screens.arrangement.options.collection, "cards", "a starter's list");
+  } finally {
+    unstage();
   }
 });
 

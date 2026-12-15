@@ -42,7 +42,7 @@ builtin interfaceDefaultSelect {
 @sdk
 @executor("integration.interfaceStore.appearanceRead")
 @requiresCapability("execute", "app:interface")
-@description("Read the look and the way to draw of one account's screens, with the looks and ways to draw it may choose. Any member of the account may read.")
+@description("Read the look, the way to draw and the room of one account's screens, with the looks and ways to draw it may choose. Any member of the account may read.")
 builtin interfaceAppearanceRead {
   accountId  string!
 }
@@ -50,17 +50,18 @@ builtin interfaceAppearanceRead {
 @sdk
 @executor("integration.interfaceStore.appearanceSet")
 @requiresCapability("execute", "app:interface")
-@description("Set the look and the way to draw of one account's screens. Only an owner or a developer of the account may set them.")
+@description("Set the look, the way to draw and, when density is given, the room of one account's screens: compact, normal or roomy. Leaving density out keeps the room. Only an owner or a developer of the account may set them.")
 builtin interfaceAppearanceSet {
   accountId  string!
   look       string!
   draw       string!
+  density    string
 }
 
 @sdk
 @executor("integration.interfaceStore.viewRead")
 @requiresCapability("execute", "app:interface")
-@description("Put one screen of one account together for a browser: the version a visitor sees, the account's look, or the look named, which is not saved, its brand and its way to draw. Any member of the account may read.")
+@description("Put one screen of one account together for a browser: the version a visitor sees, the account's look, or the look named, which is not saved, its room, its brand and its way to draw. Any member of the account may read.")
 builtin interfaceViewRead {
   accountId  string!
   screen     string!

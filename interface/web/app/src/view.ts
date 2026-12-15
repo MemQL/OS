@@ -30,7 +30,6 @@ export type Region = (typeof FRAMES)[Frame][number];
 
 /** Every option and the values it may take. */
 const OPTIONS = {
-  density: ["compact", "normal", "roomy"],
   align: ["start", "center"],
   surface: ["plain", "panel"],
   width: ["narrow", "medium", "wide"],
@@ -41,7 +40,14 @@ const OPTIONS = {
   brandSize: ["small", "medium", "large"],
   progress: ["none", "dots", "bar", "steps"],
   asideSide: ["start", "end"],
+  collection: ["cards", "tiles", "rows"],
 } as const;
+
+/** The rooms a view may be drawn in, from the tightest. */
+export const DENSITIES = ["compact", "normal", "roomy"] as const;
+
+/** How much room a view is drawn with: the account's, or the person's. */
+export type Density = (typeof DENSITIES)[number];
 
 /** The arrangement's choices, each one value from a closed list. */
 export type Options = { -readonly [K in keyof typeof OPTIONS]: (typeof OPTIONS)[K][number] };
@@ -153,7 +159,7 @@ export interface LookValues {
   brandSizes: { mark: Sizes; name: Sizes };
   space: number[];
   shape: { control: number; panel: number; line: number };
-  control: { height: Record<"compact" | "normal" | "roomy", number>; pad: number };
+  control: { height: Record<Density, number>; pad: number };
   motion: { fast: number; base: number; curve: string };
 }
 
@@ -178,6 +184,8 @@ export interface View {
   contents: Contents;
   arrangement: Arrangement;
   look: LookValues;
+  /** The room the view is drawn with. */
+  density: Density;
   brand: Brand;
   colours: { light: Palette; dark: Palette };
   draw: string;
@@ -195,14 +203,18 @@ function has<T extends object>(o: T, key: PropertyKey): key is keyof T {
 
 /**
  * Reads a view. It throws when the view or its contents are missing or not
- * format 1, a field is of a kind this page does not know or is a choice
- * whose options are neither none nor 2 to 8, the look lacks its name, family
- * or skin, or a palette lacks one of its sixteen colours. An arrangement with a frame, region, role or option this page
- * does not know is replaced by fallbackArrangement, and fellBack is set.
+ * format 1, its room is not one of DENSITIES, a field is of a kind this page
+ * does not know or is a choice whose options are neither none nor 2 to 8, the
+ * look lacks its name, family or skin, or a palette lacks one of its sixteen
+ * colours. An arrangement with a frame, region, role or option this page does
+ * not know is replaced by fallbackArrangement, and fellBack is set.
  */
 export function parseView(json: unknown): { view: View; fellBack: boolean } {
   if (!isObject(json) || json.format !== 1) {
     throw new Error("the view is not format 1");
+  }
+  if (!(DENSITIES as readonly unknown[]).includes(json.density)) {
+    throw new Error("the view has no room this page knows");
   }
   const contents = json.contents;
   if (!isObject(contents) || contents.format !== 1) {
@@ -328,7 +340,6 @@ export function fallbackArrangement(contents: Contents): Arrangement {
     frame: "center",
     regions: { main },
     options: {
-      density: "roomy",
       align: "start",
       surface: "plain",
       width: "narrow",
@@ -339,6 +350,7 @@ export function fallbackArrangement(contents: Contents): Arrangement {
       brandSize: "small",
       progress: "none",
       asideSide: "start",
+      collection: "cards",
     },
   };
 }

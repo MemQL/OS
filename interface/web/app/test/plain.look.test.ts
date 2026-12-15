@@ -1,6 +1,6 @@
 // The plain way to draw paints with the look and the colours of the mode.
 import { test, ok, same } from "./harness";
-import { drawAt, everyView, lookOf, own, primaries, role, stateAt, starterName, stepsOf, unstage, viewOf } from "./fixtures";
+import { DENSITIES, drawAt, everyView, lookOf, own, primaries, role, stateAt, starterName, stepsOf, unstage, viewOf } from "./fixtures";
 import type { Palette } from "../src/view";
 
 /** A colour as "#RRGGBB", from a computed "rgb(r, g, b)". */
@@ -29,14 +29,16 @@ test("plain applies the look", () => {
     for (const look of ["quiet", "paper"] as const) {
       const values = lookOf(look);
       for (let i = 0; i < 8; i++) {
-        const view = viewOf("sign-in", i, look, "neutral");
-        const { host } = drawAt(view, stateAt("start"), 1280);
-        const title = getComputedStyle(role(host, "title")!);
-        const first = values.type.display.split(",")[0]!.trim();
-        ok(title.fontFamily.startsWith(first), `${look} ${i}: title font ${title.fontFamily}, want it to start with ${first}`);
-        same(parseFloat(title.fontSize), values.type.size.title, `${look} ${i}: title size`);
-        const button = primaries(host)[0]!;
-        same(button.getBoundingClientRect().height, values.control.height[view.arrangement.options.density], `${look} ${i}: primary height`);
+        for (const density of DENSITIES) {
+          const view = viewOf("sign-in", i, look, "neutral", density);
+          const { host } = drawAt(view, stateAt("start"), 1280);
+          const title = getComputedStyle(role(host, "title")!);
+          const first = values.type.display.split(",")[0]!.trim();
+          ok(title.fontFamily.startsWith(first), `${look} ${i}: title font ${title.fontFamily}, want it to start with ${first}`);
+          same(parseFloat(title.fontSize), values.type.size.title, `${look} ${i}: title size`);
+          const button = primaries(host)[0]!;
+          same(button.getBoundingClientRect().height, values.control.height[density], `${look} ${i} ${density}: primary height`);
+        }
       }
     }
   } finally {

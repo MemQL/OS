@@ -1,16 +1,24 @@
 // The house rules, held by the plain way to draw for every version it draws.
 import { test, ok, same } from "./harness";
-import { SCREENS, contentsOf, drawAt, everyView, noSideways, parts, primaries, stateAt, stepsOf, supplied, targets, unstage, viewOf, viewWith } from "./fixtures";
+import {
+  COLLECTIONS, DENSITIES, SCREENS, contentsOf, drawAt, drawnAs, everyRoomAndWay, everyView, itemsOf, noSideways, parts, primaries, stateAt,
+  stepsOf, supplied, targets, unstage, viewOf, viewWith,
+} from "./fixtures";
 import type { Arrangement, View } from "../src/view";
 import type { FlowState } from "../src/state";
 import sampleJSON from "./data/sample.json";
 
 const sample = sampleJSON as unknown as Record<string, Arrangement[]>;
 
-/** Calls check for every view of everyView() at every step, at 320 and at 1280 pixels. */
+/** Every starter in both looks, and in every room and every way to draw a list. */
+function everyDrawing(): { name: string; view: View }[] {
+  return [...everyView(), ...everyRoomAndWay()];
+}
+
+/** Calls check for every view of everyDrawing() at every step, at 320 and at 1280 pixels. */
 function overEvery(check: (name: string, host: HTMLElement, view: View, state: FlowState, width: number) => void): void {
   try {
-    for (const { name, view } of everyView()) {
+    for (const { name, view } of everyDrawing()) {
       for (const state of stepsOf(view)) {
         for (const width of [320, 1280]) {
           const { host } = drawAt(view, state, width);
@@ -122,12 +130,44 @@ test("plain survives the longest words allowed", () => {
   }
 });
 
+test("plain survives the longest words allowed in a list drawn as cards, tiles or rows", () => {
+  try {
+    const screens = viewOf("os/screens", 0, "quiet", "neutral");
+    const manage = screens.contents.steps.find((s) => s.id === "manage")!;
+    manage.title = "W".repeat(80);
+    manage.collection!.label = "W".repeat(80);
+    for (const a of manage.collection!.actions!) a.label = "W".repeat(40);
+    const items = itemsOf(manage.collection!, 6, () => "W".repeat(80)).map((item) => ({
+      ...item, marks: ["W".repeat(40), "W".repeat(40)], note: "W".repeat(240),
+    }));
+    for (const way of COLLECTIONS) {
+      for (let i = 0; i < 8; i++) {
+        const v = drawnAs(viewOf("os/screens", i, "quiet", "neutral"), way);
+        v.contents = screens.contents;
+        for (const width of [320, 1280]) {
+          const { host } = drawAt(v, { ...stateAt("manage"), ...supplied(v, "manage"), items }, width);
+          const n = `${way}, starter ${i} at ${width}`;
+          noSideways(n, host, width);
+          nothingClipped(n, host);
+          targets(n, host);
+          const right = host.getBoundingClientRect().right;
+          for (const li of host.querySelectorAll("li[data-item]")) {
+            ok(li.getBoundingClientRect().right <= right + 0.5, `${n}: an item runs past the host`);
+          }
+        }
+      }
+    }
+  } finally {
+    unstage();
+  }
+});
+
 test("plain stays usable at twice the text size", () => {
   const root = document.documentElement;
   const before = root.style.getPropertyValue("font-size");
   root.style.setProperty("font-size", "200%");
   try {
-    for (const { name, view } of everyView()) {
+    for (const { name, view } of everyDrawing()) {
       for (const state of stepsOf(view)) {
         const { host } = drawAt(view, state, 320);
         const n = `${name} at ${state.step}`;
@@ -217,7 +257,7 @@ test("plain keeps the house rules for 60 generated versions of each screen", () 
       const first = contentsOf(screen).steps[0]!.id;
       list.forEach((a, i) => {
         const name = `${screen}, generated version ${i}`;
-        const view = viewWith(a, `sample-${i}`, "quiet", "neutral", name);
+        const view = viewWith(a, `sample-${i}`, "quiet", "neutral", name, DENSITIES[i % 3]!);
         const { host } = drawAt(view, stateAt(first), 320);
         noSideways(name, host, 320);
         targets(name, host);
@@ -236,7 +276,7 @@ test("plain keeps the house rules for 60 generated versions of each signed-in sc
       const list = sample[screen]!;
       same(list.length, 60, `${screen}: versions`);
       list.forEach((a, i) => {
-        const view = viewWith(a, `sample-${i}`, "quiet", "neutral", `${screen}, generated version ${i}`);
+        const view = viewWith(a, `sample-${i}`, "quiet", "neutral", `${screen}, generated version ${i}`, DENSITIES[i % 3]!);
         for (const s of view.contents.steps) {
           const name = `${screen}, generated version ${i} at ${s.id}`;
           const { host } = drawAt(view, { ...stateAt(s.id, s.notices?.[0]?.id), ...supplied(view, s.id) }, 320);

@@ -20,11 +20,13 @@ type LiveOptions struct {
 }
 
 // choice is what the live page shows: a version for each screen chosen, and
-// the look and kit chosen last. An empty value is the first of its list.
+// the look, kit and room chosen last. An empty value is the first of its
+// list; an empty room is normal.
 type choice struct {
 	versions map[string]string // a screen's name to a version's id
 	look     string
 	kit      string
+	density  string
 }
 
 // LiveHandler serves what Handler serves, and the live page: the page itself
@@ -69,14 +71,15 @@ func (g *gallery) screenOf(name string) (*screenState, bool) {
 	return &g.state.Screens[i], true
 }
 
-// serveChoose takes {"screen", "version", "look", "kit"} as what the live
-// page shows next.
+// serveChoose takes {"screen", "version", "look", "kit"} and an optional
+// "density" as what the live page shows next.
 func (g *gallery) serveChoose(w http.ResponseWriter, r *http.Request) {
 	var ask struct {
 		Screen  string `json:"screen"`
 		Version string `json:"version"`
 		Look    string `json:"look"`
 		Kit     string `json:"kit"`
+		Density string `json:"density"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&ask); err != nil {
 		http.Error(w, `the request is not {"screen", "version", "look", "kit"}`, http.StatusBadRequest)
@@ -101,17 +104,23 @@ func (g *gallery) serveChoose(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, fmt.Sprintf("no kit %q", ask.Kit), http.StatusBadRequest)
 		return
 	}
+	if ask.Density != "" && !slices.Contains(view.Densities, ask.Density) {
+		http.Error(w, fmt.Sprintf("no room %q", ask.Density), http.StatusBadRequest)
+		return
+	}
 	if g.chosen.versions == nil {
 		g.chosen.versions = map[string]string{}
 	}
 	g.chosen.versions[ask.Screen] = ask.Version
 	g.chosen.look = ask.Look
 	g.chosen.kit = ask.Kit
+	g.chosen.density = ask.Density
 	w.WriteHeader(http.StatusNoContent)
 }
 
 // serveView answers the view of ?screen=<name>: the version chosen for that
-// screen, or its first; the look and kit chosen last, or the first of each.
+// screen, or its first; the look and kit chosen last, or the first of each;
+// the room chosen last, or normal.
 func (g *gallery) serveView(w http.ResponseWriter, r *http.Request) {
 	name := r.URL.Query().Get("screen")
 	g.mu.Lock()
@@ -137,7 +146,11 @@ func (g *gallery) serveView(w http.ResponseWriter, r *http.Request) {
 	if i := slices.IndexFunc(g.kits, func(k NamedKit) bool { return k.Name == g.chosen.kit }); i >= 0 {
 		k = g.kits[i]
 	}
-	v, err := view.Assemble(s.Contents, made.Arrangement, l, k.Brand, k.Kit, "plain")
+	density := g.chosen.density
+	if density == "" {
+		density = "normal"
+	}
+	v, err := view.Assemble(s.Contents, made.Arrangement, l, density, k.Brand, k.Kit, "plain")
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return

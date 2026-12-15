@@ -20,6 +20,9 @@ const Format = 1
 // The ways to draw a view may name. Canvas comes in a later milestone.
 var draws = []string{"plain"}
 
+// Densities are the rooms a view may be drawn in, from the tightest.
+var Densities = []string{"compact", "normal", "roomy"}
+
 // maxBrandName is the most characters a brand's name may have.
 const maxBrandName = 80
 
@@ -58,6 +61,7 @@ type View struct {
 	Contents    screen.Contents    `json:"contents"`
 	Arrangement screen.Arrangement `json:"arrangement"`
 	Look        LookValues         `json:"look"`
+	Density     string             `json:"density"` // the room: one of Densities
 	Brand       Brand              `json:"brand"`
 	Colours     Colours            `json:"colours"`
 	Draw        string             `json:"draw"` // "plain"
@@ -80,11 +84,12 @@ func Values(l look.Look) LookValues {
 	}
 }
 
-// Assemble puts one screen together for a browser. It refuses contents, an
-// arrangement, a look, a brand or a kit that fails its check, an arrangement
-// made for other contents, and a way to draw other than "plain". A kit's own
-// colours are kept as given, in either case.
-func Assemble(c screen.Contents, a screen.Arrangement, l look.Look, b Brand, k look.Kit, draw string) (View, error) {
+// Assemble puts one screen together for a browser, in the room density. It
+// refuses contents, an arrangement, a look, a brand or a kit that fails its
+// check, an arrangement made for other contents, a density not one of
+// Densities, and a way to draw other than "plain". A kit's own colours are
+// kept as given, in either case.
+func Assemble(c screen.Contents, a screen.Arrangement, l look.Look, density string, b Brand, k look.Kit, draw string) (View, error) {
 	if err := c.Check(); err != nil {
 		return View{}, fmt.Errorf("contents: %w", err)
 	}
@@ -93,6 +98,9 @@ func Assemble(c screen.Contents, a screen.Arrangement, l look.Look, b Brand, k l
 	}
 	if err := l.Check(); err != nil {
 		return View{}, fmt.Errorf("look %s: %w", l.ID, err)
+	}
+	if !slices.Contains(Densities, density) {
+		return View{}, fmt.Errorf("density %q is not one of %v", density, Densities)
 	}
 	if err := b.check(); err != nil {
 		return View{}, fmt.Errorf("brand: %w", err)
@@ -110,6 +118,7 @@ func Assemble(c screen.Contents, a screen.Arrangement, l look.Look, b Brand, k l
 		Contents:    c,
 		Arrangement: a,
 		Look:        Values(l),
+		Density:     density,
 		Brand:       b,
 		Colours: Colours{
 			Light: look.Derive(l, k.Light, false),

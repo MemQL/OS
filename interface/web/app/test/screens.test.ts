@@ -88,7 +88,8 @@ test("the Screens page lists a screen's versions with their previews, marks and 
   );
   const s = page.flow.state();
   same(s.step, "manage", "the step");
-  same(s.values, { screen: "identity/sign-in", look: "quiet", mode: "light" }, "the choices");
+  same(s.values, { screen: "identity/sign-in", look: "quiet", room: "normal", mode: "light" }, "the choices");
+  same(s.options?.["room"], undefined, "rooms from the instance: the page's own field lists them");
   same(s.options?.["screen"], CATALOGUE.map((c) => ({ id: c.name, label: c.label })), "the screens");
   same(s.options?.["look"], [{ id: "quiet", label: "Quiet" }, { id: "paper", label: "Paper" }], "the looks");
   same(
@@ -109,6 +110,7 @@ test("the Screens page lists a screen's versions with their previews, marks and 
     same(p.view.arrangement, instance.versions("identity/sign-in")[at]!.arrangement, `the arrangement of ${i.label}'s preview`);
     same(p.view.screen, "identity/sign-in", `the screen of ${i.label}'s preview`);
     same([p.state.step, p.state.busy, p.mode], ["start", false, "light"], `the step and mode of ${i.label}'s preview`);
+    same(p.view.density, "normal", `the room of ${i.label}'s preview`);
   }
   same(page.ended, [], "the ends");
 });
@@ -272,6 +274,56 @@ test("picking light or dark changes the previews and calls nothing", async () =>
   ok(items(page.flow).every((i) => i.preview?.mode === "light"), "a preview is not light");
 });
 
+test("the Screens page offers Room beside Look as Tight, Balanced and Airy, and starts in the account's room", async () => {
+  const view = parseView((builtinViews as Record<string, unknown>)["os/screens"]).view;
+  for (const step of ["manage", "browse"]) {
+    const fields = view.contents.steps.find((s) => s.id === step)!.fields!;
+    same(fields.map((f) => f.id), ["screen", "look", "room", "mode"], `${step}: the fields`);
+    const room = fields.find((f) => f.id === "room")!;
+    same([room.label, room.kind, room.does], ["Room", "choice", "pickRoom"], `${step}: the room field`);
+    same(room.options, [{ id: "compact", label: "Tight" }, { id: "normal", label: "Balanced" }, { id: "roomy", label: "Airy" }], `${step}: the rooms`);
+    same(view.contents.steps.find((s) => s.id === step)!.actions!.filter((a) => a.weight === "primary").length, step === "manage" ? 1 : 0, `${step}: primary actions`);
+  }
+  const instance = fakeScreens({ density: "compact" });
+  const page = screensWith(instance);
+  await settled();
+  same(page.flow.state().values["room"], "compact", "the room chosen at first");
+  ok(items(page.flow).every((i) => i.preview?.view.density === "compact"), "a preview is not in the account's room");
+});
+
+test("picking a room redraws the previews at it and calls nothing", async () => {
+  const instance = fakeScreens();
+  const page = screensWith(instance);
+  await settled();
+  const calls = page.api.calls.length;
+  const before = items(page.flow)[0]!.preview!;
+  await page.flow.act("pickRoom", { screen: "identity/sign-in", look: "quiet", room: "roomy", mode: "light" });
+  same(page.api.calls.length, calls, "the calls");
+  same(page.flow.state().values["room"], "roomy", "the room chosen");
+  ok(items(page.flow).every((i) => i.preview?.view.density === "roomy"), "a preview is not in the room picked");
+  ok(items(page.flow)[0]!.preview !== before, "the preview was kept");
+  same(instance.density(), "normal", "the room saved");
+  await page.flow.act("pickRoom", { screen: "identity/sign-in", look: "quiet", room: "huge", mode: "light" });
+  same(page.flow.state().values["room"], "roomy", "a room not known was taken");
+  pause(page);
+  await page.flow.act("pickLook", { screen: "identity/sign-in", look: "paper", room: "roomy", mode: "light" });
+  ok(items(page.flow).every((i) => i.preview?.view.density === "roomy" && i.preview.view.look.id === "paper"), "a new look lost the room picked");
+});
+
+test("Use this look saves the room with the look", async () => {
+  const instance = fakeScreens();
+  const page = screensWith(instance);
+  await settled();
+  await page.flow.act("pickRoom", { screen: "identity/sign-in", look: "quiet", room: "compact", mode: "light" });
+  pause(page);
+  await page.flow.act("useLook");
+  same(sent(page.api.calls, "interfaceAppearanceSet"), ['builtin interfaceAppearanceSet(accountId: "self", look: "quiet", draw: "plain", density: "compact")'], "the call");
+  same([instance.look(), instance.density()], ["quiet", "compact"], "the look and room saved");
+  same(page.flow.state().notice, { id: "saved" }, "the notice");
+  same(page.ended, ["lookChanged"], "the ends");
+  same(page.flow.state().values["room"], "compact", "the room chosen");
+});
+
 test("Use this look saves it and redraws the page in it", async () => {
   const instance = fakeScreens();
   const page = screensWith(instance);
@@ -280,7 +332,7 @@ test("Use this look saves it and redraws the page in it", async () => {
   await page.flow.act("pickLook", { screen: "identity/sign-in", look: "paper", mode: "light" });
   pause(page);
   await page.flow.act("useLook");
-  same(sent(page.api.calls, "interfaceAppearanceSet"), ['builtin interfaceAppearanceSet(accountId: "self", look: "paper", draw: "plain")'], "the call");
+  same(sent(page.api.calls, "interfaceAppearanceSet"), ['builtin interfaceAppearanceSet(accountId: "self", look: "paper", draw: "plain", density: "normal")'], "the call");
   same(instance.look(), "paper", "the look saved");
   same(page.flow.state().notice, { id: "saved" }, "the notice");
   same(page.ended, ["lookChanged"], "the ends");
@@ -493,7 +545,7 @@ async function screensScript(press: (flow: Flow, host: HTMLElement | null, page:
 test("the same Screens script through the drawing makes the same calls as through the flow alone", async () => {
   const ids = fakeScreens().versions("identity/sign-in").map((v) => v.id);
   const direct = await screensScript(async (flow, _host, page) => {
-    const v = { screen: "identity/sign-in", look: "quiet", mode: "light" };
+    const v = { screen: "identity/sign-in", look: "quiet", room: "normal", mode: "light" };
     pause(page);
     await flow.act("like", v, ids[1]);
     pause(page);
@@ -502,10 +554,11 @@ test("the same Screens script through the drawing makes the same calls as throug
     await flow.act("generateMore", v);
     pause(page);
     await flow.act("pickLook", { ...v, look: "paper" });
-    await flow.act("pickMode", { ...v, look: "paper", mode: "dark" });
+    await flow.act("pickRoom", { ...v, look: "paper", room: "roomy" });
+    await flow.act("pickMode", { ...v, look: "paper", room: "roomy", mode: "dark" });
     pause(page);
-    await flow.act("useLook", { ...v, look: "paper", mode: "dark" });
-    await flow.act("openHome", { ...v, look: "paper", mode: "dark" });
+    await flow.act("useLook", { ...v, look: "paper", room: "roomy", mode: "dark" });
+    await flow.act("openHome", { ...v, look: "paper", room: "roomy", mode: "dark" });
   }, false);
   const viaDrawing = await screensScript(async (_flow, host, page) => {
     const click = async (selector: string) => {
@@ -519,6 +572,7 @@ test("the same Screens script through the drawing makes the same calls as throug
     await click(`li[data-item="${ids[2]}"] [data-item-action="make-default"]`);
     await click('[data-action="generate"]');
     await click('input[name="look"][value="paper"]');
+    await click('input[name="room"][value="roomy"]');
     await click('input[name="mode"][value="dark"]');
     await click('[data-action="use-look"]');
     await click('[data-action="home"]');

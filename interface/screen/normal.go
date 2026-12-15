@@ -44,5 +44,8 @@ func Normalize(a Arrangement, s Shape) Arrangement {
 	if a.Frame != FrameSplit && a.Frame != FrameRail {
 		o.AsideSide = "start"
 	}
+	if !s.Has(RoleCollection) {
+		o.Collection = "cards"
+	}
 	return a
 }

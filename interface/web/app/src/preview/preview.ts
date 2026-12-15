@@ -3,7 +3,7 @@
 // It is a development tool: its own controls are ordinary elements, styled by
 // preview.css, and are not drawn from a description.
 import "./preview.css";
-import { parseView, type Arrangement, type Brand, type Contents, type LookValues, type Palette, type Step } from "../view";
+import { DENSITIES, parseView, type Arrangement, type Brand, type Contents, type Density, type LookValues, type Palette, type Step } from "../view";
 import type { FlowState } from "../state";
 import type { Drawing } from "../draw/way";
 import { plain } from "../draw/plain/plain";
@@ -29,10 +29,15 @@ interface Choices {
   /** A notice id of the step, or "" for none. */
   notice: string;
   look: string;
+  /** The room every version is drawn with. */
+  room: Density;
   mode: "light" | "dark";
   kit: string;
   size: "320" | "1280";
 }
+
+/** The rooms, as the Screens page names them. */
+const ROOMS: Record<Density, string> = { compact: "Tight", normal: "Balanced", roomy: "Airy" };
 
 /** The size of a host, by the size choice: a phone, or a desktop. */
 const SIZES = {
@@ -41,7 +46,7 @@ const SIZES = {
 } as const;
 
 /** The query keys, in the order the address writes them. */
-const KEYS = ["screen", "step", "notice", "look", "mode", "kit", "size"] as const;
+const KEYS = ["screen", "step", "notice", "look", "room", "mode", "kit", "size"] as const;
 
 const MORE = 4;
 
@@ -84,6 +89,7 @@ function settle(c: Partial<Choices>): Choices {
     step: step.id,
     notice,
     look: state.looks.some((l) => l.id === c.look) ? c.look! : state.looks[0]!.id,
+    room: (DENSITIES as readonly unknown[]).includes(c.room) ? c.room! : "normal",
     mode: c.mode === "dark" ? "dark" : "light",
     kit: state.kits.some((k) => k.name === c.kit) ? c.kit! : state.kits[0]!.name,
     size: c.size === "1280" ? "1280" : "320",
@@ -138,6 +144,7 @@ function drawControls(): void {
   }
   parts.push(
     select("Look", state.looks.map((l) => [l.id, l.id]), choices.look, set("look")),
+    select("Room", DENSITIES.map((d) => [d, ROOMS[d]]), choices.room, set("room")),
     select("Mode", [["light", "Light"], ["dark", "Dark"]], choices.mode, set("mode")),
     select("Kit", state.kits.map((k) => [k.name, k.name]), choices.kit, set("kit")),
     select("Size", Object.entries(SIZES).map(([v, s]) => [v, s.label]), choices.size, set("size")),
@@ -197,6 +204,7 @@ function drawVersion(host: HTMLElement, made: Made, inert: boolean): Drawing | s
       contents: screen.contents,
       arrangement: made.arrangement,
       look: state.looks.find((l) => l.id === choices.look),
+      density: choices.room,
       brand: kit.brand,
       colours: kit.colours[choices.look],
       draw: "plain",
@@ -271,7 +279,7 @@ async function openLive(made: Made): Promise<void> {
     const res = await fetch("/_preview/choose", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ screen: choices.screen, version: made.id, look: choices.look, kit: choices.kit }),
+      body: JSON.stringify({ screen: choices.screen, version: made.id, look: choices.look, kit: choices.kit, density: choices.room }),
     });
     if (!res.ok) throw new Error(`status ${res.status}`);
     location.assign("/live/");
