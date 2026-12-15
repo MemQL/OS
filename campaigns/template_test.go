@@ -65,11 +65,13 @@ var (
 
 // savingEngine stands in for the engine behind the Store of an owner's save.
 // It knows two active organizations, self and client-b, and keeps the
-// templates, senders and audiences written to it, answering a read of one by
-// its id. A write is checked as the engine checks it before anything is kept:
-// its arguments against the mutation's in mutations.memql, then the app's
-// guard over the row as it will be stored, with the stored one as its prior.
-// Every statement is recorded with the context it ran on, and must parse.
+// templates, senders, audiences, journeys and journey runs written to it,
+// answering a read of one by its id (byID) and the scan of a journey's failed
+// runs (failedEnrollments). A write is checked as the engine checks it before
+// anything is kept: its arguments against the mutation's in mutations.memql,
+// then the app's guard over the row as it will be stored, with the stored one
+// as its prior, reading the rows it names by their ids. Every statement is
+// recorded with the context it ran on, and must parse.
 type savingEngine struct {
 	mu       sync.Mutex
 	calls    []engineCall
@@ -145,6 +147,13 @@ var savedWrites = map[string]struct {
 	"setAudienceConfirmation": {"audience", "audienceId", false, nil},
 	"archiveAudience":         {"audience", "audienceId", false, map[string]any{"status": "archived"}},
 	"restoreAudience":         {"audience", "audienceId", false, map[string]any{"status": "active"}},
+
+	// A journey's save and change of state, and the retry's writes.
+	"createJourney":            {"journey", "journeyId", true, map[string]any{"status": "draft"}},
+	"updateJourney":            {"journey", "journeyId", false, nil},
+	"setJourneyStatus":         {"journey", "journeyId", false, nil},
+	"recordJourneyDrain":       {"journey", "journeyId", false, nil},
+	"advanceJourneyEnrollment": {"journeyEnrollment", "enrollmentId", false, nil},
 }
 
 func (e *savingEngine) Execute(ctx context.Context, statement string) (*memql.ExecuteResult, error) {
@@ -164,11 +173,12 @@ func (e *savingEngine) Execute(ctx context.Context, statement string) (*memql.Ex
 		if row, ok := e.accounts[bare(str(args, "accountId"))]; ok {
 			rows = append(rows, maps.Clone(row))
 		}
-	case "templateById", "senderIdentityById", "audienceById":
-		concept := strings.TrimSuffix(name, "ById")
-		if row, ok := e.rows["v1:campaigns:"+concept+":"+bare(str(args, concept+"Id"))]; ok {
-			rows = append(rows, maps.Clone(row))
+	case "templateById", "senderIdentityById", "audienceById", "journeyById", "recipientById", "journeyEnrollmentById":
+		for _, row := range e.byID(name, args) {
+			rows = append(rows, row)
 		}
+	case "failedEnrollmentsForJourney":
+		rows = e.failedEnrollments(args)
 	}
 	return memql.NewResultWithOutput(rows), nil
 }
@@ -221,7 +231,9 @@ func (e *savingEngine) keep(ctx context.Context, mutation string, args map[strin
 		Concept: "v1:campaigns:" + write.concept, Mutation: mutation, ID: id, Prior: prior, Row: row,
 		Permit: p, Permitted: permitted, Internal: auth.OriginFromContext(ctx).IsInternal(), Instance: ac != nil && ac.Synthetic,
 		Holds: func(string, string) bool { return true },
-		Read:  func(context.Context, string, map[string]any) ([]map[string]any, error) { return nil, nil },
+		Read: func(_ context.Context, op string, args map[string]any) ([]map[string]any, error) {
+			return e.byID(op, args), nil
+		},
 	}); err != nil {
 		return err
 	}

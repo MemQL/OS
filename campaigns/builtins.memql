@@ -1,8 +1,10 @@
-// campaigns domain -- the owner's save builtins.
+// campaigns domain -- the owner's builtins: the saves, and an automation's
+// change of state and retry.
 //
-// Each runs in the plug-in (campaigns/template.go, sender.go, audience.go) for
-// a caller who holds the campaigns manage part, and writes only through the
-// app's own mutations. None of them sends mail.
+// Each runs in the plug-in (campaigns/template.go, sender.go, audience.go,
+// journey_save.go, journey_retry.go) for a caller who holds the campaigns
+// manage part, and writes only through the app's own mutations. None of them
+// sends mail.
 
 @sdk
 @executor("integration.campaigns.saveTemplate")
@@ -43,4 +45,37 @@ builtin campaignSaveAudience {
   description   string
   confirmation  enum("none", "required")
   status        enum("active", "archived")
+}
+
+@sdk
+@executor("integration.campaigns.saveJourney")
+@requiresCapability("execute", "app:campaigns/manage")
+@description("Save one of an organization's email automations with an exact revision precondition. journeyId is a stable id the caller makes; reuse it after a create whose answer was lost. accountId is the organization that owns it, which never changes. trigger is {kind: joined or confirmed, audienceId}. steps are 1 to 20 in order, each {id, kind: send, confirm or wait}: an email names templateId and senderIdentityId, a wait lasts days, hours and minutes, and a confirmation waits timeoutDays, 7 when left out. Omit expectedRevision to create a draft; give the exact revision from journeyById to change one. Only a draft or paused automation is edited, and the same automation again writes nothing. Answers {journeyId, revision, status, saved, issues}; issues are what still blocks turning it on. A step naming a transactional template is refused. Needs the right to send in the organization. This never sends mail.")
+builtin campaignSaveJourney {
+  journeyId         string!
+  accountId         string!
+  name              string!
+  description       string
+  trigger           object!
+  steps             []object!
+  expectedRevision  string
+}
+
+@sdk
+@executor("integration.campaigns.setJourneyState")
+@requiresCapability("execute", "app:campaigns/manage")
+@description("Turn one of an organization's email automations on, pause it, or archive it, with the exact revision from journeyById. Only a draft or paused automation is turned on, and only once its audience, templates and senders are ready: what blocks it refuses the call. Only an active automation is paused. Archiving is permanent and exits everyone still in it. Answers {journeyId, revision, status, saved, issues}. Needs the right to send in the organization.")
+builtin campaignSetJourneyState {
+  journeyId         string!
+  action            enum("activate", "pause", "archive")!
+  expectedRevision  string!
+}
+
+@sdk
+@executor("integration.campaigns.retryEnrollments")
+@requiresCapability("execute", "app:campaigns/manage")
+@description("Retry the runs of one of an organization's email automations that failed. Each starts its step again, due now, with no attempt spent; an unsubscribed or suppressed person still leaves instead of being mailed. enrollmentIds names the runs; leave it empty to retry every failed run of the automation. A run that is not failed is left alone. Answers {retried}. Needs the right to send in the organization.")
+builtin campaignRetryEnrollments {
+  journeyId      string!
+  enrollmentIds  []string
 }

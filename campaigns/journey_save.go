@@ -1,0 +1,518 @@
+package campaigns
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	memorynodes "github.com/MemQL/Engine/component/database/memory-nodes"
+	"github.com/MemQL/Engine/component/memql"
+)
+
+// journey_save.go -- an organization's email automations (journeys): the rules
+// a saved one keeps, what still blocks turning one on, and the owner's save of
+// one and change of its state, each under the journey's one lock. Running a
+// journey is the drain's.
+
+// journeyTrigger is when a journey starts: when somebody joins its audience,
+// or when they confirm.
+type journeyTrigger struct {
+	Kind       string `json:"kind"`
+	AudienceID string `json:"audienceId"`
+}
+
+// journeyStep is one step of a journey: an email sent, a confirmation asked,
+// or a wait.
+type journeyStep struct {
+	ID               string `json:"id"`
+	Kind             string `json:"kind"`
+	TemplateID       string `json:"templateId,omitempty"`
+	SenderIdentityID string `json:"senderIdentityId,omitempty"`
+	Days             int    `json:"days,omitempty"`
+	Hours            int    `json:"hours,omitempty"`
+	// Minutes (0-59) lets a tester turn a days-long wait into minutes to walk
+	// an automation end to end, then turn it back. The OS's Days / Minutes
+	// switch saves a minutes total split into days, hours and minutes, so each
+	// field stays in its own range.
+	Minutes     int `json:"minutes,omitempty"`
+	TimeoutDays int `json:"timeoutDays,omitempty"`
+}
+
+// wait is how long a wait step holds a person before their next step.
+func (s journeyStep) wait() time.Duration {
+	return time.Duration(s.Days)*24*time.Hour + time.Duration(s.Hours)*time.Hour + time.Duration(s.Minutes)*time.Minute
+}
+
+// journeyDraft is a journey as an owner saves it.
+type journeyDraft struct {
+	Name        string         `json:"name"`
+	Description string         `json:"description,omitempty"`
+	Trigger     journeyTrigger `json:"trigger"`
+	Steps       []journeyStep  `json:"steps"`
+}
+
+// JourneyIssue is one thing that keeps a journey from being turned on: the
+// step it is about ("" for the journey as a whole) and a sentence for the
+// owner.
+type JourneyIssue struct {
+	StepID string `json:"stepId"`
+	Text   string `json:"text"`
+}
+
+// journeyRow is a stored journey, its ids bare and its revision its
+// createdAt.
+type journeyRow struct {
+	ID, OwnerUserID, AccountID, Name, Description, Status, LastError string
+	Trigger                                                          journeyTrigger
+	Steps                                                            []journeyStep
+	ActivatedAt, RetiredAt, Revision                                 time.Time
+}
+
+var journeyStepIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,40}$`)
+
+// The refusals of a journey's save and change of state that more than one
+// place gives.
+var (
+	errJourneyArchived = refusal("An archived automation can't be changed.")
+	errJourneyChanged  = refusal("This automation changed; reload before saving.")
+	errJourneyLocked   = refusal("Someone else is changing this automation. Try again in a moment.")
+	errNoJourney       = refusal("automation is not readable")
+)
+
+// selectAutomation is the sentence for a call that names no automation, and
+// for a node with no write coordination: a refusal for the first, the node's
+// own failure for the second.
+const selectAutomation = "select an automation while connected to the cluster"
+
+// journeyLock is the one lock of an automation. Turning it on, pausing,
+// editing, archiving, enrolling and every step's send take it, so a pause
+// never lands between a step's check that the automation is on and its email
+// going out.
+func journeyLock(journeyID string) string { return "campaign-journey:journey:" + bare(journeyID) }
+
+// decodeJourneyValue reads a trigger or steps into out, refusing a field out
+// does not have.
+func decodeJourneyValue(v any, out any) error {
+	data, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	d := json.NewDecoder(bytes.NewReader(data))
+	d.DisallowUnknownFields()
+	return d.Decode(out)
+}
+
+// parseJourneyDraft is the journey a save names, held to the rules a saved one
+// keeps: each broken rule is refused with its sentence.
+func parseJourneyDraft(args map[string]any) (journeyDraft, error) {
+	d := journeyDraft{Name: strings.TrimSpace(argString(args, "name")), Description: strings.TrimSpace(argString(args, "description"))}
+	refuse := func(message string) (journeyDraft, error) { return journeyDraft{}, refusal(message) }
+	if d.Name == "" || utf8.RuneCountInString(d.Name) > 200 || strings.IndexFunc(d.Name, unicode.IsControl) >= 0 {
+		return refuse("Name the automation (up to 200 characters).")
+	}
+	if utf8.RuneCountInString(d.Description) > 1000 {
+		return refuse("Keep the description under 1000 characters.")
+	}
+	if err := decodeJourneyValue(args["trigger"], &d.Trigger); err != nil {
+		return refuse("The trigger names only its kind and audience.")
+	}
+	if d.Trigger.Kind != "joined" && d.Trigger.Kind != "confirmed" {
+		return refuse("Choose when the automation starts: when someone joins or when someone confirms.")
+	}
+	d.Trigger.AudienceID = bare(strings.TrimSpace(d.Trigger.AudienceID))
+	var raw []map[string]any
+	if err := decodeJourneyValue(args["steps"], &raw); err != nil || len(raw) < 1 || len(raw) > 20 {
+		return refuse("An automation has 1 to 20 steps.")
+	}
+	seen := map[string]bool{}
+	for i, r := range raw {
+		kind := str(r, "kind")
+		allowed := map[string]bool{"id": true, "kind": true}
+		switch kind {
+		case "send":
+			allowed["templateId"], allowed["senderIdentityId"] = true, true
+		case "confirm":
+			allowed["templateId"], allowed["senderIdentityId"], allowed["timeoutDays"] = true, true, true
+		case "wait":
+			allowed["days"], allowed["hours"], allowed["minutes"] = true, true, true
+		default:
+			return refuse("A step sends an email, asks for confirmation, or waits.")
+		}
+		// In the order of their names, so that a step with two fields it does
+		// not use is told the same one every time.
+		for _, key := range slices.Sorted(maps.Keys(r)) {
+			if !allowed[key] {
+				return refuse(fmt.Sprintf("Step %d has a field it does not use: %s.", i+1, key))
+			}
+		}
+		var step journeyStep
+		if err := decodeJourneyValue(r, &step); err != nil {
+			return refuse("Use whole numbers for days, hours and minutes.")
+		}
+		if !journeyStepIDPattern.MatchString(step.ID) || seen[step.ID] {
+			return refuse("Give each step a unique id of up to 40 letters, digits, hyphens or underscores.")
+		}
+		seen[step.ID] = true
+		step.TemplateID, step.SenderIdentityID = bare(strings.TrimSpace(step.TemplateID)), bare(strings.TrimSpace(step.SenderIdentityID))
+		if step.Kind == "wait" && (step.Days < 0 || step.Days > 365 || step.Hours < 0 || step.Hours > 23 || step.Minutes < 0 || step.Minutes > 59 || step.wait() < time.Minute || step.wait() > 365*24*time.Hour) {
+			return refuse("A wait lasts from one minute to 365 days.")
+		}
+		if step.Kind == "confirm" {
+			if _, exists := r["timeoutDays"]; !exists {
+				step.TimeoutDays = 7
+			}
+			if step.TimeoutDays < 1 || step.TimeoutDays > 30 {
+				return refuse("A confirmation waits 1 to 30 days.")
+			}
+		}
+		d.Steps = append(d.Steps, step)
+	}
+	return d, nil
+}
+
+// journeyFromRow reads a journeyFull row. A trigger or steps that do not
+// read are the node's error, not a refusal.
+func journeyFromRow(row map[string]any) (journeyRow, error) {
+	var trigger journeyTrigger
+	var steps []journeyStep
+	if err := decodeJourneyValue(row["trigger"], &trigger); err != nil {
+		return journeyRow{}, err
+	}
+	if err := decodeJourneyValue(row["steps"], &steps); err != nil {
+		return journeyRow{}, err
+	}
+	return journeyRow{ID: bare(str(row, "id")), OwnerUserID: bare(str(row, "ownerUserId")), AccountID: bare(str(row, "accountId")), Name: str(row, "name"), Description: str(row, "description"), Status: str(row, "status"), LastError: str(row, "lastError"), Trigger: trigger, Steps: steps, ActivatedAt: templateTime(row["activatedAt"]), RetiredAt: templateTime(row["retiredAt"]), Revision: templateTime(row["createdAt"])}, nil
+}
+
+// journeyByID reads one journey, fresh, as ctx's actor: nil when there is
+// none the actor can read.
+func (w *Worker) journeyByID(ctx context.Context, id string) (map[string]any, error) {
+	rows, err := w.store.rows(ctx, "journeyById", map[string]any{"journeyId": bare(id)})
+	if err != nil || len(rows) == 0 {
+		return nil, err
+	}
+	return rows[0], nil
+}
+
+// journeyIssues is what keeps a journey of the organization accountID from
+// being turned on, read as the caller: never nil, empty when nothing does. A
+// step naming a transactional template is refused (errTransactionalTemplate).
+func (w *Worker) journeyIssues(ctx context.Context, accountID string, d journeyDraft) ([]JourneyIssue, error) {
+	issues := []JourneyIssue{}
+	add := func(id, text string) { issues = append(issues, JourneyIssue{StepID: id, Text: text}) }
+	audience, found, err := w.store.AudienceByID(ctx, d.Trigger.AudienceID)
+	if err != nil {
+		return nil, err
+	}
+	if d.Trigger.AudienceID == "" {
+		add("", "Choose an audience.")
+	} else if !found || !sameOrganization(accountID, audience.AccountID) {
+		add("", "Choose an audience in this organization.")
+	} else if audience.Status == "archived" {
+		add("", fmt.Sprintf("The audience “%s” is archived.", audience.Name))
+	}
+	emails, confirms := 0, 0
+	for _, step := range d.Steps {
+		if step.Kind == "wait" {
+			continue
+		}
+		emails++
+		if emails == 1 && d.Trigger.Kind == "joined" && audience.Confirmation == "required" && step.Kind != "confirm" {
+			add(step.ID, "This audience asks people to confirm, so the first email must ask them to confirm.")
+		}
+		if step.Kind == "confirm" {
+			confirms++
+			if d.Trigger.Kind == "confirmed" {
+				add(step.ID, "People in this automation have already confirmed. Remove this step.")
+			}
+			if confirms > 1 {
+				add(step.ID, "An automation asks people to confirm once.")
+			}
+		}
+		if step.TemplateID == "" {
+			add(step.ID, "Choose a template.")
+		} else {
+			t, ok, err := w.store.TemplateByID(ctx, step.TemplateID)
+			if err != nil {
+				return nil, err
+			}
+			if !ok || !sameOrganization(accountID, t.AccountID) {
+				add(step.ID, "Choose a template in this organization.")
+			} else {
+				// A journey mails everybody who joins its audience: a template
+				// about one person's own request refuses the save itself, not a
+				// line among its issues.
+				if t.Transactional() {
+					return nil, errTransactionalTemplate
+				}
+				name := t.Name
+				if name == "" {
+					name = t.Subject
+				}
+				if t.Status != "ready" {
+					add(step.ID, fmt.Sprintf("Publish “%s” before turning this on.", name))
+				}
+				if step.Kind == "confirm" && !strings.Contains(t.TextBody, "{{confirmUrl}}") && !strings.Contains(t.HTMLBody, "{{confirmUrl}}") {
+					add(step.ID, fmt.Sprintf("Add {{confirmUrl}} to “%s” so people can confirm.", name))
+				}
+			}
+		}
+		// The instance has no default sender: a step that names none is
+		// told to choose one, in the instance's own organization as in any
+		// other.
+		if step.SenderIdentityID == "" {
+			add(step.ID, "Choose a sender.")
+		} else {
+			sender, ok, err := w.store.SenderIdentityByID(ctx, step.SenderIdentityID)
+			if err != nil {
+				return nil, err
+			}
+			if !ok || !sameOrganization(accountID, sender.AccountID) {
+				add(step.ID, "Choose a sender in this organization.")
+			} else if sender.Disabled() {
+				add(step.ID, fmt.Sprintf("The sender %s is turned off.", sender.Address))
+			}
+		}
+	}
+	if emails == 0 {
+		add("", "Add at least one email.")
+	}
+	return issues, nil
+}
+
+// sendHeld is a send refused because of configuration an operator can fix
+// where it stands: the template is not published (a draft, or archived), the
+// sender is turned off or no longer exists, or the organization is not
+// active. Nothing about the person or the message is wrong, and nothing was
+// attempted. An automation holds the step until the configuration is fixed,
+// spending no attempt on it, and says why with reason: a sentence for the
+// operator that names what to fix. Every other refusal is not held.
+//
+// To an owner's own call it is a refusal like any other: errors.Is matches it
+// to memql.ErrInvalidArgument, so the caller is told InvalidArgument and the
+// node logs a refusal. Code that holds a step asks errors.As first.
+type sendHeld struct{ reason string }
+
+func (h sendHeld) Error() string { return h.reason }
+
+// Is makes a held send memql.ErrInvalidArgument to errors.Is.
+func (sendHeld) Is(target error) bool { return target == memql.ErrInvalidArgument }
+
+// requireJourneyOrganization asks the caller's right to send in the
+// organization of an automation, and then whether the organization is
+// active.
+func (w *Worker) requireJourneyOrganization(ctx context.Context, account string) error {
+	if err := w.requireSendAuthority(ctx, account); err != nil {
+		return err
+	}
+	// Organization status is operational state. Read it as the instance only
+	// AFTER resolving the real owner's current scoped write authority.
+	instance, err := asInstance(ctx, "accounts")
+	if err != nil {
+		return err
+	}
+	rows, err := w.store.rows(instance, "clientAccountById", map[string]any{"accountId": accountRef(account)})
+	if err != nil {
+		return err
+	}
+	if len(rows) != 1 {
+		return errOrganizationClosed
+	}
+	// An organization that is filed away comes back by an operator's decision; its
+	// automations hold their sends until then (sendHeld).
+	if str(rows[0], "status") != "active" {
+		return sendHeld{reason: "The organization is not active. Make it active again to send this email."}
+	}
+	return nil
+}
+
+// journeyDraftValues is a draft as a journey write's arguments, with its
+// description written even when empty.
+func journeyDraftValues(d journeyDraft) map[string]any {
+	encoded, _ := json.Marshal(d)
+	var values map[string]any
+	_ = json.Unmarshal(encoded, &values)
+	if _, ok := values["description"]; !ok {
+		values["description"] = ""
+	}
+	return values
+}
+
+// handleSaveJourney is campaignSaveJourney: it creates a draft journey, or
+// changes a draft or paused one at its exact revision, and answers what still
+// blocks turning it on. The same journey again writes nothing.
+func (w *Worker) handleSaveJourney(ctx context.Context, args map[string]any, _ int) ([]memorynodes.MemoryNode, error) {
+	ctx = memql.ContextWithFreshRead(ctx)
+	id, account := bare(argString(args, "journeyId")), bare(argString(args, "accountId"))
+	if !templateIDPattern.MatchString(id) || account == "" || callerUserID(ctx) == "" {
+		return nil, refusal("choose an organization and an automation identifier")
+	}
+	d, err := parseJourneyDraft(args)
+	if err != nil {
+		return nil, err
+	}
+	if w.hold == nil {
+		return nil, errors.New("automation coordination is unavailable")
+	}
+	hold, err := w.takeGate(context.WithoutCancel(ctx), journeyLock(id), errJourneyLocked)
+	if err != nil {
+		return nil, err
+	}
+	defer hold.Release()
+	if err = w.requireJourneyOrganization(ctx, account); err != nil {
+		return nil, err
+	}
+	prior, err := w.journeyByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	values := journeyDraftValues(d)
+	mutation := "createJourney"
+	status := "draft"
+	if prior != nil {
+		if !sameOrganization(account, str(prior, "accountId")) {
+			return nil, refusal("an automation cannot change organizations")
+		}
+		status = str(prior, "status")
+		if status == "active" {
+			return nil, refusal("Pause the automation before editing it.")
+		}
+		if status == "archived" {
+			return nil, errJourneyArchived
+		}
+		current, parseErr := journeyFromRow(prior)
+		if parseErr != nil {
+			return nil, parseErr
+		}
+		currentDraft := journeyDraft{Name: current.Name, Description: current.Description, Trigger: current.Trigger, Steps: current.Steps}
+		a, _ := json.Marshal(currentDraft)
+		b, _ := json.Marshal(d)
+		if bytes.Equal(a, b) {
+			issues, err := w.journeyIssues(ctx, account, d)
+			if err != nil {
+				return nil, err
+			}
+			return journeyReceipt(id, current.Revision, status, false, issues)
+		}
+		if !current.Revision.Equal(templateTime(args["expectedRevision"])) || current.Revision.IsZero() {
+			return nil, errJourneyChanged
+		}
+		mutation = "updateJourney"
+	} else if argString(args, "expectedRevision") != "" {
+		return nil, errJourneyChanged
+	}
+	issues, err := w.journeyIssues(ctx, account, d)
+	if err != nil {
+		return nil, err
+	}
+	revision := w.revisionAfter(templateTime(prior["createdAt"]))
+	values["journeyId"], values["versionTime"] = id, revision.Format(time.RFC3339Nano)
+	if mutation == "createJourney" {
+		values["accountId"] = accountRef(account)
+	}
+	if err = w.journeyWrite(ctx, hold, mutation, account, values); err != nil {
+		return nil, err
+	}
+	return journeyReceipt(id, revision, status, true, issues)
+}
+
+// journeyReceipt is the answer of a journey's save or change of state: saved
+// is false for a save that changed nothing.
+func journeyReceipt(id string, revision time.Time, status string, saved bool, issues []JourneyIssue) ([]memorynodes.MemoryNode, error) {
+	return resultNode("campaignJourneySaved", map[string]any{"saved": saved, "journeyId": id, "revision": revision.UTC().Format(time.RFC3339Nano), "status": status, "issues": issues})
+}
+
+// handleSetJourneyState is campaignSetJourneyState: it turns a journey on,
+// pauses it or archives it, at its exact revision.
+func (w *Worker) handleSetJourneyState(ctx context.Context, args map[string]any, _ int) ([]memorynodes.MemoryNode, error) {
+	ctx = memql.ContextWithFreshRead(ctx)
+	id := bare(argString(args, "journeyId"))
+	action := argString(args, "action")
+	if !templateIDPattern.MatchString(id) {
+		return nil, refusal(selectAutomation)
+	}
+	if w.hold == nil {
+		return nil, errors.New(selectAutomation)
+	}
+	hold, err := w.takeGate(context.WithoutCancel(ctx), journeyLock(id), errJourneyLocked)
+	if err != nil {
+		return nil, err
+	}
+	defer hold.Release()
+	row, err := w.journeyByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if row == nil {
+		return nil, errNoJourney
+	}
+	j, err := journeyFromRow(row)
+	if err != nil {
+		return nil, err
+	}
+	if err = w.requireJourneyOrganization(ctx, j.AccountID); err != nil {
+		return nil, err
+	}
+	if j.Status == "archived" {
+		return nil, errJourneyArchived
+	}
+	if j.Revision.IsZero() || !j.Revision.Equal(templateTime(args["expectedRevision"])) {
+		return nil, errJourneyChanged
+	}
+	target := ""
+	issues := []JourneyIssue{}
+	values := map[string]any{"journeyId": id}
+	switch action {
+	case "activate":
+		if j.Status != "draft" && j.Status != "paused" {
+			return nil, refusal("Only a draft or paused automation can be turned on.")
+		}
+		issues, err = w.journeyIssues(ctx, j.AccountID, journeyDraft{Name: j.Name, Description: j.Description, Trigger: j.Trigger, Steps: j.Steps})
+		if err != nil {
+			return nil, err
+		}
+		if len(issues) > 0 {
+			text := []string{}
+			for _, issue := range issues {
+				text = append(text, issue.Text)
+			}
+			return nil, refusal(strings.Join(text, " "))
+		}
+		target = "active"
+		if j.ActivatedAt.IsZero() {
+			values["activatedAt"] = w.nowUTC().Format(time.RFC3339Nano)
+		}
+		values["lastError"] = ""
+	case "pause":
+		if j.Status != "active" {
+			return nil, refusal("Only an active automation can be paused.")
+		}
+		target = "paused"
+	case "archive":
+		target = "archived"
+	default:
+		return nil, refusal("choose activate, pause or archive")
+	}
+	revision := w.revisionAfter(j.Revision)
+	values["status"], values["versionTime"] = target, revision.Format(time.RFC3339Nano)
+	if err = w.journeyWrite(ctx, hold, "setJourneyStatus", j.AccountID, values); err != nil {
+		return nil, err
+	}
+	return journeyReceipt(id, revision, target, true, issues)
+}
+
+// A journey write keeps the shared lock through its bounded durable append even
+// if the request leaves. Verify before every append; a lost lock permits none.
+// account is the journey's organization, which the permit names.
+func (w *Worker) journeyWrite(ctx context.Context, hold gateHold, mutation, account string, values map[string]any) error {
+	return w.lockedWrite(ctx, hold, mutation, str(values, "journeyId"), account, values)
+}

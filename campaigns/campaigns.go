@@ -151,7 +151,18 @@ func (w *Worker) Capabilities() []memql.IntegrationCapability {
 		{Name: "saveTemplate", Description: "Save, publish, archive or restore an organization's email template, or change its purpose", Handler: w.handleSaveTemplate},
 		{Name: "saveSender", Description: "Save one of an organization's sending identities", Handler: w.handleSaveSender},
 		{Name: "saveAudience", Description: "Save one of an organization's audiences", Handler: w.handleSaveAudience},
+		{Name: "saveJourney", Description: "Save one of an organization's email automations", Handler: w.handleSaveJourney},
+		{Name: "setJourneyState", Description: "Turn an organization's email automation on, pause it or archive it", Handler: w.handleSetJourneyState},
+		{Name: "retryEnrollments", Description: "Start an organization's failed email automation runs again", Handler: w.handleRetryEnrollments},
 	}
+}
+
+// nowUTC is the worker's clock, in UTC.
+func (w *Worker) nowUTC() time.Time {
+	if w.now != nil {
+		return w.now().UTC()
+	}
+	return time.Now().UTC()
 }
 
 // argString is a builtin's argument as text, "" when it is absent.

@@ -88,8 +88,8 @@ func TestCampaignsRowContract(t *testing.T) {
 	}
 }
 
-// The owner's save builtins run for who holds the campaigns manage part, take
-// the arguments their handlers read, and each says what it does.
+// The owner's builtins run for who holds the campaigns manage part, take the
+// arguments their handlers read, and each says what it does.
 func TestCampaignsBuiltinContracts(t *testing.T) {
 	const manage = `@requiresCapability("execute", "app:campaigns/manage")`
 	for _, tc := range []struct{ name, capability, body string }{
@@ -99,6 +99,12 @@ func TestCampaignsBuiltinContracts(t *testing.T) {
 			`senderIdentityId string! accountId string! address string! fromName string! replyTo string status enum("active", "disabled") notes string`},
 		{"campaignSaveAudience", "saveAudience",
 			`audienceId string! accountId string! name string! description string confirmation enum("none", "required") status enum("active", "archived")`},
+		{"campaignSaveJourney", "saveJourney",
+			"journeyId string! accountId string! name string! description string trigger object! steps []object! expectedRevision string"},
+		{"campaignSetJourneyState", "setJourneyState",
+			`journeyId string! action enum("activate", "pause", "archive")! expectedRevision string!`},
+		{"campaignRetryEnrollments", "retryEnrollments",
+			"journeyId string! enrollmentIds []string"},
 	} {
 		annotations, body := appDecl(t, "campaigns", "builtins", "builtin "+tc.name)
 		want := []string{"@sdk", `@executor("integration.campaigns.` + tc.capability + `")`, manage}

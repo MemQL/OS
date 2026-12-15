@@ -9,8 +9,10 @@ package main
 // writes the app's rows or reads the list: not the owner, directly or through
 // the client, and not another app's code with internal origin. The owner saves
 // senders, audiences and templates through the app's builtins; a site's
-// borrowed authority reads and writes what a sign-up needs; and a template's
-// revision is exact across nodes.
+// borrowed authority reads and writes what a sign-up needs; a template's
+// revision is exact across nodes; a journey is saved through one node and
+// turned on and paused through another; and a journey that names a
+// transactional template is refused.
 
 import (
 	"context"
@@ -425,6 +427,120 @@ func TestCampaignsLive(t *testing.T) {
 	if then, found, err := worker.TemplateAtRevision(ownerCtx, "live-receipt", firstRevision); err != nil || !found ||
 		then.Subject != "Your application" || then.Purpose != "transactional" || then.Revision != firstRevision.UTC().Format(time.RFC3339Nano) {
 		t.Errorf("the template at its first revision reads %+v %v %v", then, found, err)
+	}
+
+	// 8. Step 5's audience now asks its people to confirm, and a journey
+	// asks them first: confirm, wait 3 days, send. Saved through the API node
+	// while its template is a draft, the journey is saved with what blocks
+	// it. Once the template is published, the same journey again saves
+	// nothing and answers no issue. Turned on through the workbench with the
+	// revision the API node answered, it is active; paused, it is paused. The
+	// owner finds it through the client by its account in either spelling.
+	audience["confirmation"] = "required"
+	if got := saveOwn("campaignSaveAudience", audience); got["saved"] != true {
+		t.Fatalf("asking the audience's people to confirm answered %v", got)
+	}
+	confirmArgs := func(revision, action string) map[string]any {
+		return map[string]any{"templateId": "live-confirm", "accountId": "self", "name": "Confirm", "expectedRevision": revision, "action": action,
+			"content": map[string]any{"subject": "Please confirm", "textBody": "Confirm: {{confirmUrl}}\n\nUnsubscribe: {{unsubscribeUrl}}",
+				"htmlBody": `<p><a href="{{confirmUrl}}">Confirm</a></p><p><a href="{{unsubscribeUrl}}">Unsubscribe</a></p>`}}
+	}
+	confirmDraft := fmt.Sprint(saveOwn("campaignSaveTemplate", confirmArgs("", "save"))["revision"])
+	journey := map[string]any{"journeyId": "live-journey", "accountId": "self", "name": "Welcome sequence",
+		"trigger": map[string]any{"kind": "joined", "audienceId": "live-letters"},
+		"steps": []any{
+			map[string]any{"id": "ask", "kind": "confirm", "templateId": "live-confirm", "senderIdentityId": "live-news"},
+			map[string]any{"id": "rest", "kind": "wait", "days": 3},
+			map[string]any{"id": "hello", "kind": "send", "templateId": "live-confirm", "senderIdentityId": "live-news"},
+		}}
+	issues := func(receipt map[string]any) string {
+		t.Helper()
+		list, ok := receipt["issues"].([]any)
+		if !ok {
+			t.Fatalf("the receipt's issues are %#v, want a list", receipt["issues"])
+		}
+		said := []string{}
+		for _, issue := range list {
+			fields, _ := issue.(map[string]any)
+			said = append(said, fmt.Sprintf("%v: %v", fields["stepId"], fields["text"]))
+		}
+		return strings.Join(said, " | ")
+	}
+	saved := saveOwn("campaignSaveJourney", journey)
+	const publishConfirm = "Publish “Confirm” before turning this on."
+	if want := "ask: " + publishConfirm + " | hello: " + publishConfirm; saved["saved"] != true || saved["status"] != "draft" || issues(saved) != want {
+		t.Fatalf("saving the journey with a draft template answered %v, want a draft with the issues %q", saved, want)
+	}
+	journeyRevision := fmt.Sprint(saved["revision"])
+	if got := saveOwn("campaignSaveTemplate", confirmArgs(confirmDraft, "publish")); got["status"] != "ready" {
+		t.Fatalf("publishing the confirmation answered %v", got)
+	}
+	journey["expectedRevision"] = journeyRevision
+	if again := saveOwn("campaignSaveJourney", journey); again["saved"] != false || again["status"] != "draft" || issues(again) != "" ||
+		fmt.Sprint(again["revision"]) != journeyRevision {
+		t.Fatalf("the same journey again, with its template published, answered %v", again)
+	}
+	for _, account := range []string{"self", "v1:accounts:account:self"} {
+		rows := owner.mustRows(t, ctx, "journeys", call(t, "query journeys", map[string]any{"accountId": account}))
+		if len(rows) != 1 || memql.BareShortId(fmt.Sprint(rows[0]["id"])) != "live-journey" || rows[0]["status"] != "draft" {
+			t.Errorf("journeys, with the account %s, read %v", account, rows)
+		}
+	}
+	setState := func(action, revision string) map[string]any {
+		t.Helper()
+		res, err := workbench.Engine().Execute(ownerCtx, call(t, "builtin campaignSetJourneyState",
+			map[string]any{"journeyId": "live-journey", "action": action, "expectedRevision": revision}))
+		if err != nil {
+			t.Fatalf("%s through the workbench: %v", action, err)
+		}
+		rows := memql.MaterializeRows(res)
+		if len(rows) != 1 {
+			t.Fatalf("%s through the workbench answered %v", action, rows)
+		}
+		return rows[0]
+	}
+	on := setState("activate", journeyRevision)
+	if on["status"] != "active" || on["saved"] != true || !campaignsRevisionAfter(fmt.Sprint(on["revision"]), journeyRevision) {
+		t.Fatalf("turning the journey on answered %v", on)
+	}
+	if off := setState("pause", fmt.Sprint(on["revision"])); off["status"] != "paused" || !campaignsRevisionAfter(fmt.Sprint(off["revision"]), fmt.Sprint(on["revision"])) {
+		t.Fatalf("pausing the journey answered %v", off)
+	}
+	// Read on the workbench's own engine, which answers ids as they are
+	// stored: the account canonical, as the save wrote it.
+	if res, err := workbench.Engine().Execute(memql.ContextWithFreshRead(ownerCtx), call(t, "query journeyById", map[string]any{"journeyId": "live-journey"})); err != nil {
+		t.Errorf("after the pause, journeyById: %v", err)
+	} else if rows := memql.MaterializeRows(res); len(rows) != 1 || rows[0]["status"] != "paused" ||
+		!campaignsRevisionAfter(fmt.Sprint(rows[0]["activatedAt"]), journeyRevision) || rows[0]["accountId"] != "v1:accounts:account:self" {
+		t.Errorf("after the pause, journeyById read %v", rows)
+	}
+
+	// 9. A journey whose step names a transactional template is refused: the
+	// client is told InvalidArgument and a reference, the node's own engine
+	// says errTransactionalTemplate's sentence, and no journey is stored.
+	const transactionalSentence = "This template is about one person's own request and has no unsubscribe, so it cannot be sent to a list."
+	if got := saveOwn("campaignSaveTemplate", map[string]any{"templateId": "live-request", "accountId": "self", "name": "Your request",
+		"purpose": "transactional", "content": map[string]any{"subject": "Your request", "textBody": "We have it.", "htmlBody": "<p>We have it.</p>"}}); got["saved"] != true {
+		t.Fatalf("saving the transactional template answered %v", got)
+	}
+	requests := call(t, "builtin campaignSaveJourney", map[string]any{"journeyId": "live-requests", "accountId": "self", "name": "Requests",
+		"trigger": map[string]any{"kind": "confirmed", "audienceId": "live-letters"},
+		"steps":   []any{map[string]any{"id": "hello", "kind": "send", "templateId": "live-request", "senderIdentityId": "live-news"}}})
+	_, err = owner.queries.ExecuteNamed(ctx, "campaignSaveJourney", requests)
+	var journeyRefusal *client.QueryError
+	if !errors.As(err, &journeyRefusal) || journeyRefusal.Code != "InvalidArgument" || !engineReference.MatchString(journeyRefusal.Reference) ||
+		journeyRefusal.Message != "Something went wrong. Contact an administrator with this reference." {
+		t.Errorf("a journey naming a transactional template, through the client: %v", err)
+	}
+	if _, err := bff.Engine().Execute(ownerCtx, requests); err == nil || !errors.Is(err, memql.ErrInvalidArgument) ||
+		!strings.Contains(err.Error(), transactionalSentence) {
+		t.Errorf("a journey naming a transactional template, on the API node: %v, want %q", err, transactionalSentence)
+	}
+	if rows := owner.mustRows(t, ctx, "journeyById", call(t, "query journeyById", map[string]any{"journeyId": "live-requests"})); len(rows) != 0 {
+		t.Errorf("the refused journey reads %v", rows)
+	}
+	if n := versions("v1:campaigns:journey:live-requests"); n != 0 {
+		t.Errorf("the refused journey is stored: %d versions", n)
 	}
 }
 
