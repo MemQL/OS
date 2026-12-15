@@ -38,7 +38,7 @@ func TestAppearanceDefaults(t *testing.T) {
 		if a.AccountID != primaryAccount || a.Look != "quiet" || a.Draw != "plain" || a.Density != "normal" {
 			t.Errorf("%s: %+v", who, a)
 		}
-		if !slices.Equal(a.Looks, []string{"quiet", "tidy", "paper", "bold", "playful", "raised", "swiss"}) || !slices.Equal(a.Draws, []string{"plain"}) {
+		if !slices.Equal(a.Looks, []string{"quiet", "tidy", "square", "grouped", "paper", "bold", "playful", "raised", "swiss"}) || !slices.Equal(a.Draws, []string{"plain"}) {
 			t.Errorf("%s: looks %v draws %v", who, a.Looks, a.Draws)
 		}
 		if want := who == owner || who == developer; a.MayManage != want {

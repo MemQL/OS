@@ -25,8 +25,8 @@ func TestThreeLooksShip(t *testing.T) {
 			t.Errorf("look %s: %v", l.ID, err)
 		}
 	}
-	if !slices.Equal(ids, []string{"quiet", "tidy", "paper", "bold", "playful", "raised", "swiss"}) {
-		t.Fatalf("looks %v, want [quiet tidy paper bold playful raised swiss]", ids)
+	if !slices.Equal(ids, []string{"quiet", "tidy", "square", "grouped", "paper", "bold", "playful", "raised", "swiss"}) {
+		t.Fatalf("looks %v, want [quiet tidy square grouped paper bold playful raised swiss]", ids)
 	}
 	want := map[string]struct {
 		family string
@@ -38,6 +38,8 @@ func TestThreeLooksShip(t *testing.T) {
 		"tidy":  {"plain", 2, "Neat and light", true},
 		"paper": {"soft", 1, "Soft, with serif titles", false},
 
+		"square":  {"plain", 3, "Square and businesslike", true},
+		"grouped": {"plain", 4, "Grouped lists", true},
 		"bold":    {"strong", 1, "Bold outlines", true},
 		"playful": {"strong", 2, "Round and friendly", true},
 		"raised":  {"strong", 3, "Cards and shadows", true},

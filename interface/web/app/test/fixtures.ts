@@ -7,7 +7,7 @@ import { plain } from "../src/draw/plain/plain";
 import { ok } from "./harness";
 import partsJSON from "./data/parts.json";
 
-export type LookId = "quiet" | "tidy" | "paper" | "bold" | "playful" | "raised" | "swiss";
+export type LookId = "quiet" | "tidy" | "square" | "grouped" | "paper" | "bold" | "playful" | "raised" | "swiss";
 export type KitId = "neutral" | "marked" | "hard" | "duo";
 
 interface Made {
@@ -135,7 +135,7 @@ export function drawnAs(view: View, collection: Options["collection"]): View {
 }
 
 /** The looks the drawing tests walk: every look that ships. */
-export const LOOKS: readonly LookId[] = ["quiet", "tidy", "paper", "bold", "playful", "raised", "swiss"];
+export const LOOKS: readonly LookId[] = ["quiet", "tidy", "square", "grouped", "paper", "bold", "playful", "raised", "swiss"];
 
 /**
  * Every starter of the screens plain can draw, in every look with the

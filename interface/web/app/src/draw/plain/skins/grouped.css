@@ -1,0 +1,269 @@
+/* Grouped: grouped lists. A tinted page with light, softly rounded groups on
+   it; fields, a choice's options and facts sit in a group as rows divided by
+   hairlines, like a settings screen; actions plain and full-width under the
+   group.
+
+   A skin's selectors weigh as much as plain.css's rules they restyle, and
+   come after them, so they win. Where plain.css changes a rule below 720
+   pixels, so does this skin. */
+@scope (.mi[data-look="grouped"]) to (:scope .mi) {
+  :scope { background-color: var(--mi-c-sunken); }
+
+  :scope [data-region="bar"] {
+    padding-block: var(--mi-space-4);
+    background-color: color-mix(in srgb, var(--mi-c-background) 70%, var(--mi-c-surface));
+    border-block-end-color: var(--mi-c-line);
+  }
+
+  /* A panel: a light sheet with large soft corners. */
+  :scope[data-surface="panel"] .mi-column {
+    background-color: color-mix(in srgb, var(--mi-c-background) 70%, var(--mi-c-surface));
+    border-color: transparent;
+    border-radius: calc(var(--mi-radius-panel) + 6px);
+    box-shadow: 0 16px 40px -24px color-mix(in srgb, var(--mi-c-shade) 40%, transparent);
+  }
+
+  :scope[data-frame="full"] .mi-column { border-color: transparent; }
+
+  :scope [data-role="title"] { font-weight: 700; }
+
+  /* A group: lifted from the page, a well on a panel; in both modes a
+     half of the page and of the surface, which is lighter than the sunken
+     page, with a faint ring. */
+  .mi-field,
+  .mi-options,
+  .mi-facts,
+  :scope[data-collection="rows"] .mi-items,
+  .mi-item,
+  .mi-notice {
+    background-color: color-mix(in srgb, var(--mi-c-background) 70%, var(--mi-c-surface));
+    border-radius: var(--mi-radius-panel);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--mi-c-line) 60%, transparent);
+  }
+
+  :scope[data-surface="panel"] .mi-field,
+  :scope[data-surface="panel"] .mi-options,
+  :scope[data-surface="panel"] .mi-facts,
+  :scope[data-surface="panel"][data-collection="rows"] .mi-items { background-color: var(--mi-c-sunken); }
+
+  /* A field is a row: its label at the start, its box after it, its hint
+     below. Fields that follow each other join in one group. */
+  .mi-field {
+    position: relative;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: var(--mi-space-5);
+    row-gap: 0;
+    padding-inline: var(--mi-space-5);
+    padding-block: var(--mi-space-1);
+  }
+
+  .mi-field + .mi-field {
+    margin-block-start: calc(-1 * var(--mi-gap));
+    border-start-start-radius: 0;
+    border-start-end-radius: 0;
+  }
+
+  .mi-field:has(+ .mi-field) {
+    border-end-start-radius: 0;
+    border-end-end-radius: 0;
+  }
+
+  .mi-field + .mi-field::before,
+  .mi-option + .mi-option::before,
+  .mi-fact + .mi-fact::before {
+    content: "";
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline: var(--mi-space-5) 0;
+    border-block-start: var(--mi-line) solid var(--mi-c-line);
+  }
+
+  .mi-field label {
+    flex: 0 1 auto;
+    min-inline-size: min(7rem, 100%);
+    font-weight: var(--mi-weight-regular);
+  }
+
+  .mi-field input {
+    flex: 1 1 8rem;
+    inline-size: auto;
+    padding-inline: 0;
+    background-color: transparent;
+    border: none;
+    border-block-end: var(--mi-line) solid var(--mi-c-lineStrong);
+    border-radius: 0;
+  }
+
+  .mi-field input:focus { border-block-end-color: var(--mi-c-focus); }
+
+  .mi-hint {
+    flex: 1 0 100%;
+    padding-block: var(--mi-space-2);
+  }
+
+  /* A choice: a header above its group, each option a row with its button
+     at the end. */
+  .mi-choice legend {
+    margin-block-end: var(--mi-space-2);
+    padding-inline: var(--mi-space-5);
+    font-size: var(--mi-size-small);
+    font-weight: var(--mi-weight-regular);
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+    color: var(--mi-c-textQuiet);
+  }
+
+  .mi-options {
+    flex-direction: column;
+    flex-wrap: nowrap;
+  }
+
+  .mi-option {
+    position: relative;
+    min-block-size: var(--mi-control);
+    padding-inline: var(--mi-space-5);
+    transition-property: background-color;
+    transition-duration: var(--mi-fast);
+  }
+
+  .mi-option:first-child { border-start-start-radius: inherit; border-start-end-radius: inherit; }
+  .mi-option:last-child { border-end-start-radius: inherit; border-end-end-radius: inherit; }
+
+  .mi-option:hover { background-color: var(--mi-c-wash); }
+
+  .mi-option span { flex: 1 1 auto; }
+
+  .mi-option input { order: 1; }
+
+  /* Actions: plain, full-width, softly rounded. */
+  .mi-action { transition-property: background-color, border-color, box-shadow; }
+
+  .mi-action[data-weight="primary"]:hover {
+    background-color: var(--mi-c-accent);
+    box-shadow: 0 0 0 3px var(--mi-c-wash);
+  }
+
+  .mi-action[data-weight="secondary"] {
+    background-color: color-mix(in srgb, var(--mi-c-background) 70%, var(--mi-c-surface));
+    color: var(--mi-c-accentText);
+    border-color: var(--mi-c-accentEdge);
+  }
+
+  .mi-action[data-weight="secondary"]:hover { background-color: var(--mi-c-wash); }
+
+  .mi-action[data-weight="quiet"] {
+    color: var(--mi-c-accentText);
+    font-weight: var(--mi-weight-regular);
+  }
+
+  .mi-action[data-weight="quiet"]:hover { background-color: var(--mi-c-wash); }
+
+  .mi-action[aria-disabled="true"] {
+    background-color: var(--mi-c-surface);
+    color: var(--mi-c-textQuiet);
+    border-color: var(--mi-c-lineStrong);
+    box-shadow: none;
+  }
+
+  /* A notice: a light group with its tone at the start. */
+  .mi-notice {
+    position: relative;
+    padding-block: var(--mi-space-4);
+    padding-inline: calc(var(--mi-space-5) + 1.25rem) var(--mi-space-5);
+    background-color: color-mix(in srgb, var(--mi-c-background) 70%, var(--mi-c-surface));
+    border-inline-start: none;
+    border-radius: var(--mi-radius-panel);
+  }
+
+  /* Its tone: a dot before the words. */
+  .mi-notice::before {
+    content: "";
+    position: absolute;
+    inset-block-start: calc(var(--mi-space-4) + 0.7em - 5px);
+    inset-inline-start: var(--mi-space-5);
+    border: 5px solid var(--mi-tone);
+    border-radius: 50%;
+  }
+
+  :scope[data-surface="panel"] .mi-notice,
+  :scope[data-surface="panel"][data-notices="banner"] .mi-notice { background-color: var(--mi-c-sunken); }
+
+  :scope[data-notices="banner"] .mi-notice { background-color: color-mix(in srgb, var(--mi-c-background) 70%, var(--mi-c-surface)); }
+
+  /* Facts: rows in a group, the label at the start, the value at the end. */
+  .mi-facts {
+    gap: 0;
+    padding-inline-start: var(--mi-space-5);
+  }
+
+  .mi-fact {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    column-gap: var(--mi-space-5);
+    padding-block: var(--mi-space-4);
+    padding-inline-end: var(--mi-space-5);
+  }
+
+  .mi-fact + .mi-fact::before { inset-inline-start: 0; }
+
+  .mi-facts dt {
+    font-size: var(--mi-size-body);
+    color: var(--mi-c-text);
+  }
+
+  .mi-facts dd {
+    font-weight: var(--mi-weight-regular);
+    color: var(--mi-c-textQuiet);
+    text-align: end;
+  }
+
+  /* A list: light groups; as rows, one group with hairlines between. */
+  .mi-item {
+    background-color: color-mix(in srgb, var(--mi-c-background) 70%, var(--mi-c-surface));
+    border-color: transparent;
+    border-radius: calc(var(--mi-radius-panel) + 2px);
+  }
+
+  :scope[data-surface="panel"] .mi-item { background-color: var(--mi-c-sunken); }
+
+  :scope[data-collection="rows"] .mi-items { padding-inline-start: var(--mi-space-5); }
+
+  :scope[data-collection="rows"] .mi-item {
+    padding-inline-end: var(--mi-space-5);
+    background-color: transparent;
+  }
+
+  .mi-tag {
+    padding-inline: var(--mi-space-3);
+    background-color: var(--mi-c-wash);
+    color: var(--mi-c-accentText);
+    border-color: transparent;
+    border-radius: 999px;
+  }
+
+  .mi-preview {
+    border: var(--mi-line) solid var(--mi-c-line);
+    border-radius: var(--mi-radius-control);
+  }
+
+  .mi-item-actions .mi-action[aria-pressed="true"] { border-color: transparent; }
+
+  /* Narrow: the panel gives way to the page, and the groups sit on it. */
+  @container mi (width < 720px) {
+    :scope[data-surface="panel"] .mi-column {
+      background-color: transparent;
+      box-shadow: none;
+    }
+
+    :scope[data-surface="panel"] .mi-field,
+    :scope[data-surface="panel"] .mi-options,
+    :scope[data-surface="panel"] .mi-facts,
+    :scope[data-surface="panel"][data-collection="rows"] .mi-items,
+    :scope[data-surface="panel"] .mi-item,
+    :scope[data-surface="panel"] .mi-notice { background-color: color-mix(in srgb, var(--mi-c-background) 70%, var(--mi-c-surface)); }
+  }
+}

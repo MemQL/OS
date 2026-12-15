@@ -1,0 +1,186 @@
+/* Square: square and businesslike. No rounding anywhere; firm one-pixel
+   lines; a dense, even grid; small strong labels; filled fields with a firm
+   bottom rule; actions as solid rectangles, their words at the start.
+
+   A skin's selectors weigh as much as plain.css's rules they restyle, and
+   come after them, so they win. Where plain.css changes a rule below 720
+   pixels, so does this skin. */
+@scope (.mi[data-look="square"]) to (:scope .mi) {
+  /* The bar: a solid band of the accent, the brand on it. */
+  :scope [data-region="bar"] {
+    padding-block: var(--mi-space-3);
+    background-color: var(--mi-c-accent);
+    color: var(--mi-c-onAccent);
+    border-block-end: none;
+  }
+
+  /* A panel: a flat sheet with a firm rule across its top. */
+  :scope[data-surface="panel"] .mi-column {
+    background-color: var(--mi-c-surface);
+    border-color: var(--mi-c-line);
+    border-block-start: 3px solid var(--mi-c-accentEdge);
+  }
+
+  :scope[data-frame="full"] .mi-column { border-color: var(--mi-c-accentEdge); }
+
+  :scope [data-role="title"] { font-weight: 300; }
+
+  /* Labels: small and strong. */
+  .mi-field { gap: var(--mi-space-1); }
+
+  .mi-field label,
+  .mi-choice legend {
+    font-size: var(--mi-size-small);
+    font-weight: var(--mi-weight-strong);
+    letter-spacing: 0.02em;
+  }
+
+  /* A field: a filled well with a firm bottom rule; with the focus, a ring
+     inside its edge. */
+  .mi-field input {
+    background-color: var(--mi-c-sunken);
+    border-color: transparent;
+    border-block-end-color: var(--mi-c-lineStrong);
+    transition-property: border-color, background-color;
+  }
+
+  :scope[data-surface="panel"] .mi-field input { background-color: var(--mi-c-background); }
+
+  .mi-field input:hover { border-block-end-color: var(--mi-c-text); }
+
+  .mi-field input:focus {
+    border-color: transparent;
+    border-block-end-color: var(--mi-c-lineStrong);
+  }
+
+  .mi-field input:focus-visible { outline-offset: -2px; }
+
+  /* A choice: its options joined in a row of rectangles. */
+  .mi-options {
+    column-gap: 0;
+    padding-inline-start: 1px;
+  }
+
+  .mi-option {
+    margin-inline-start: -1px;
+    margin-block-end: -1px;
+    padding-inline: var(--mi-space-4);
+    border: var(--mi-line) solid var(--mi-c-lineStrong);
+    transition-property: background-color;
+    transition-duration: var(--mi-fast);
+  }
+
+  .mi-option:hover { background-color: var(--mi-c-sunken); }
+
+  .mi-option:has(input:checked) {
+    position: relative;
+    background-color: var(--mi-c-wash);
+    border-color: var(--mi-c-accentEdge);
+    box-shadow: inset 0 0 0 1px var(--mi-c-accentEdge);
+  }
+
+  /* Actions: solid rectangles. A full-width action at the start keeps its
+     words at the start; a primary in a row has room at its end. */
+  :scope[data-actions="full"][data-align="start"] [data-role="actions"] .mi-action:not([data-weight="quiet"]) {
+    justify-content: flex-start;
+    text-align: start;
+  }
+
+  .mi-action {
+    font-weight: var(--mi-weight-strong);
+    transition-property: background-color, border-color, box-shadow;
+  }
+
+  :scope:not([data-actions="full"]) [data-role="actions"] .mi-action[data-weight="primary"] {
+    padding-inline-end: calc(var(--mi-control-pad) * 3);
+  }
+
+  .mi-action[data-weight="primary"]:hover {
+    background-color: var(--mi-c-accent);
+    box-shadow: inset 0 0 0 2px var(--mi-c-accentEdge), inset 0 0 0 3px var(--mi-c-background);
+  }
+
+  .mi-action[data-weight="secondary"] {
+    background-color: var(--mi-c-background);
+    border-color: var(--mi-c-text);
+  }
+
+  .mi-action[data-weight="secondary"]:hover { background-color: var(--mi-c-sunken); }
+
+  .mi-action[data-weight="secondary"]:active { background-color: var(--mi-c-wash); }
+
+  .mi-action[data-weight="quiet"] {
+    color: var(--mi-c-accentText);
+    text-underline-offset: 0.25em;
+  }
+
+  .mi-action[data-weight="quiet"]:hover { text-decoration-thickness: 2px; }
+
+  .mi-action[data-weight="quiet"]:active { background-color: var(--mi-c-wash); }
+
+  /* A held or busy action: a grey rectangle, still readable. */
+  .mi-action[aria-disabled="true"] {
+    background-color: var(--mi-c-sunken);
+    color: var(--mi-c-textQuiet);
+    border-color: var(--mi-c-lineStrong);
+    box-shadow: none;
+  }
+
+  /* A notice: a flat strip with a bar of its tone at the start. */
+  .mi-notice {
+    padding-block: var(--mi-space-3);
+    padding-inline: var(--mi-space-4);
+    background-color: var(--mi-c-surface);
+    border: var(--mi-line) solid var(--mi-c-line);
+    border-inline-start: 3px solid var(--mi-tone);
+  }
+
+  :scope[data-surface="panel"] .mi-notice { background-color: var(--mi-c-background); }
+
+  /* Facts: a table of two columns, ruled. */
+  .mi-facts {
+    gap: 0;
+    border-block-start: var(--mi-line) solid var(--mi-c-lineStrong);
+  }
+
+  .mi-fact {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    gap: var(--mi-space-4);
+    padding-block: var(--mi-space-3);
+    border-block-end: var(--mi-line) solid var(--mi-c-line);
+  }
+
+  .mi-facts dt { font-weight: var(--mi-weight-strong); }
+
+  .mi-facts dd { font-weight: var(--mi-weight-regular); }
+
+  /* A list: flat tiles on a layer, square marks. */
+  .mi-items { gap: var(--mi-space-3); }
+
+  .mi-item {
+    gap: var(--mi-space-2);
+    background-color: var(--mi-c-surface);
+    border-color: var(--mi-c-line);
+  }
+
+  .mi-tag {
+    padding-inline: var(--mi-space-2);
+    background-color: var(--mi-c-wash);
+    color: var(--mi-c-accentText);
+    border-color: transparent;
+  }
+
+  .mi-preview { border: var(--mi-line) solid var(--mi-c-line); }
+
+  :scope :focus-visible { outline-offset: 1px; }
+
+  @container mi (width < 720px) {
+    :scope[data-surface="panel"] .mi-column {
+      border: none;
+      border-block-start: none;
+    }
+
+    :scope[data-frame="full"] .mi-column { border: none; }
+  }
+}

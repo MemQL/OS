@@ -48,6 +48,24 @@ test("a view in tidy wears its skin, and a view in quiet does not", () => {
   }
 });
 
+test("every look's skin is worn, and square and grouped are each unlike quiet", async () => {
+  await Promise.all(LOOKS.map((id) => wearSkin(lookOf(id))));
+  try {
+    for (const mode of ["light", "dark"] as const) {
+      const quiet = drawAt(viewOf("sign-in", 0, "quiet", "neutral"), stateAt("start"), 1280, { mode }).host;
+      const radius = getComputedStyle(quiet.querySelector(".mi-action")!).borderRadius;
+      const square = drawAt(viewOf("sign-in", 0, "square", "neutral"), stateAt("start"), 1280, { mode }).host;
+      same(getComputedStyle(square.querySelector(".mi-action")!).borderRadius, "0px", `${mode}: square's action is rounded`);
+      const grouped = drawAt(viewOf("sign-in", 0, "grouped", "neutral"), stateAt("start"), 1280, { mode }).host;
+      const page = getComputedStyle(grouped).backgroundColor;
+      ok(page !== getComputedStyle(quiet).backgroundColor, `${mode}: grouped's page is quiet's colour, ${page}`);
+      ok(radius !== "0px", `${mode}: quiet's action is square`);
+    }
+  } finally {
+    unstage();
+  }
+});
+
 test("wearSkin resolves after its wait when the address never answers", async () => {
   const href = "/_slow/skin/tidy.css";
   const start = performance.now();
@@ -76,7 +94,7 @@ test("wearSkin resolves when the skin fails to load", async () => {
 
 test("the host carries data-look while drawn, and destroy takes it off", () => {
   try {
-    for (const look of ["quiet", "tidy", "paper", "bold", "playful", "raised", "swiss"] as const) {
+    for (const look of ["quiet", "tidy", "square", "grouped", "paper", "bold", "playful", "raised", "swiss"] as const) {
       const { host, drawing } = drawAt(viewOf("sign-in", 0, look, "neutral"), stateAt("start"), 1280);
       same(host.dataset.look, look, `${look}: data-look`);
       drawing.destroy();
