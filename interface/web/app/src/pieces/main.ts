@@ -5,9 +5,11 @@ import type { PieceRole } from "../view";
 import type { DrawPiece } from "./types";
 import { figures } from "./figures";
 import { shares } from "./shares";
+import { groups } from "./groups";
 
 /** How each kind of piece is drawn, by its role: one line for each kind. */
 export const draw: Partial<Record<PieceRole, DrawPiece>> = {
   figures,
   shares,
+  groups,
 };

@@ -108,6 +108,15 @@ func drafts() []draft {
 				way{id: "table", label: "A table", starter: "top-bar", options: map[string]string{"shares": "table"}},
 			),
 		},
+		{
+			kind: Kind{ID: "groups", Name: "People in groups", Group: "people", Contents: contents("groups"),
+				State: State{Step: "people", Pieces: map[string]json.RawMessage{"groups": sample("groups")}}},
+			ways: ways(map[string]string{},
+				way{id: "board", label: "A board", starter: "top-bar", options: map[string]string{"groups": "board"}},
+				way{id: "panes", label: "Panes", starter: "top-bar", options: map[string]string{"groups": "panes"}},
+				way{id: "table", label: "A table", starter: "top-bar", options: map[string]string{"groups": "table"}},
+			),
+		},
 	}
 }
 

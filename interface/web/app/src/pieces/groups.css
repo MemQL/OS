@@ -1,0 +1,239 @@
+/*
+ * Groups: a board of boxes to drag people across, panes to tick who is in a
+ * chosen group, or a table with a picker for each person. Sizes and colours
+ * come from the look's custom properties and the palette. The pickers, the
+ * choice of group and the tags are the plain way's own parts (pieces.css),
+ * restyled by every skin; the boxes, cards and tick boxes are the piece's.
+ */
+@scope (.mi) to (:scope .mi) {
+  .mi-groups { min-inline-size: 0; }
+
+  /* The board: one box under another, and from 560 pixels of the piece's
+     width the groups' boxes side by side under the box for no group, which
+     spans them. */
+  .mi-groups-board {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--mi-space-4);
+  }
+
+  /* A box: a well in sunken, its people's cards in it. */
+  .mi-group {
+    display: flex;
+    flex-direction: column;
+    gap: var(--mi-space-3);
+    min-inline-size: 0;
+    padding: var(--mi-space-3);
+    background-color: var(--mi-c-sunken);
+    border: var(--mi-line) solid var(--mi-c-line);
+    border-radius: var(--mi-radius-panel);
+  }
+
+  /* The box a person is dragged over. */
+  .mi-group[data-over] {
+    outline: max(2px, var(--mi-line)) dashed var(--mi-c-accentEdge);
+    outline-offset: 2px;
+  }
+
+  .mi-group-heading {
+    display: flex;
+    align-items: baseline;
+    gap: var(--mi-space-2);
+    margin: 0;
+    font-size: var(--mi-size-body);
+    font-weight: var(--mi-weight-strong);
+    line-height: var(--mi-leading-tight);
+    color: var(--mi-c-text);
+  }
+
+  .mi-group-name { min-inline-size: 0; }
+
+  .mi-group-count {
+    margin-inline-start: auto;
+    font-size: var(--mi-size-small);
+    font-weight: var(--mi-weight-regular);
+    font-variant-numeric: tabular-nums;
+    color: var(--mi-c-textQuiet);
+  }
+
+  .mi-group-people {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    gap: var(--mi-space-2);
+    min-inline-size: 0;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  /* A box with no one in it keeps room to drop a person on. */
+  .mi-group .mi-group-people {
+    flex: 1 0 auto;
+    min-block-size: 3rem;
+  }
+
+  @container mi-piece (width >= 560px) {
+    .mi-groups-board { grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); }
+    .mi-group-none { grid-column: 1 / -1; }
+    .mi-group-none .mi-group-people { grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); }
+  }
+
+  /* A card: the person to drag by, then their picker. */
+  .mi-person {
+    display: flex;
+    flex-direction: column;
+    gap: var(--mi-space-3);
+    min-inline-size: 0;
+    padding: var(--mi-space-3);
+    background-color: var(--mi-c-background);
+    border: var(--mi-line) solid var(--mi-c-line);
+    /* A panel's corner at most: a look with pill controls keeps its cards cards. */
+    border-radius: min(var(--mi-radius-control), var(--mi-radius-panel));
+  }
+
+  .mi-person[data-dragging] { opacity: 0.5; }
+
+  .mi-person-who {
+    display: flex;
+    align-items: center;
+    gap: var(--mi-space-2);
+    min-inline-size: 0;
+  }
+
+  .mi-person-who[draggable="true"] { cursor: grab; }
+  .mi-person-who[draggable="true"]:active { cursor: grabbing; }
+
+  /* The person's icon, in their group's series colour (pieces.css), or
+     lineStrong in none: a mark, flat. */
+  .mi-person-icon {
+    display: block;
+    flex: none;
+    stroke-width: 0;
+  }
+
+  .mi-ungrouped { fill: var(--mi-c-lineStrong); }
+
+  .mi-person-text {
+    display: flex;
+    flex-direction: column;
+    min-inline-size: 0;
+  }
+
+  .mi-person-name { font-weight: var(--mi-weight-strong); }
+
+  .mi-person-detail {
+    font-size: var(--mi-size-small);
+    font-weight: var(--mi-weight-regular);
+    color: var(--mi-c-textQuiet);
+  }
+
+  /* The panes: the choice of group, and the people beside it from 560
+     pixels of the piece's width, under it below. */
+  .mi-groups-panes {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+    gap: var(--mi-space-5);
+  }
+
+  @container mi-piece (width >= 560px) {
+    .mi-groups-panes { grid-template-columns: minmax(9rem, 13rem) minmax(0, 1fr); }
+    .mi-groups-panes .mi-options { flex-direction: column; }
+  }
+
+  .mi-members {
+    min-inline-size: 0;
+    margin: 0;
+    padding: 0;
+    border: none;
+  }
+
+  .mi-members > legend {
+    padding: 0;
+    margin-block-end: var(--mi-space-2);
+    font-weight: var(--mi-weight-strong);
+  }
+
+  .mi-member-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  /* A person's row: the tick box, the icon, the name and detail, then the
+     group they are in, which goes under them when the row is narrow. */
+  .mi-member-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--mi-space-1) var(--mi-space-2);
+    padding-block: var(--mi-space-1);
+    border-block-end: var(--mi-line) solid var(--mi-c-line);
+  }
+
+  .mi-member-row .mi-person-text { flex: 1 1 8rem; }
+  .mi-member-row .mi-tags { margin-inline-start: auto; }
+  .mi-member-row label { cursor: pointer; }
+
+  /* A tick box: a target of 44 pixels, its box drawn 24 across inside it, a
+     ring of lineStrong; ticked, a tick of onAccent on the accent in a ring of
+     accentEdge. The focus ring stands 2 pixels off the box drawn. */
+  .mi-tick-box {
+    flex: none;
+    box-sizing: border-box;
+    inline-size: 44px;
+    block-size: 44px;
+    margin: 0;
+    appearance: none;
+    background-color: transparent;
+    background-clip: padding-box;
+    border: 10px solid transparent;
+    border-radius: calc(min(var(--mi-radius-control), 6px) + 10px);
+    box-shadow: inset 0 0 0 max(2px, var(--mi-line)) var(--mi-c-lineStrong);
+    cursor: pointer;
+    transition-property: background-color, box-shadow;
+    transition-duration: var(--mi-fast);
+    transition-timing-function: var(--mi-curve);
+  }
+
+  .mi-tick-box:checked {
+    background-color: var(--mi-c-accent);
+    background-image:
+      linear-gradient(to top right, transparent calc(50% - 1.25px), var(--mi-c-onAccent) calc(50% - 1.25px) calc(50% + 1.25px), transparent calc(50% + 1.25px)),
+      linear-gradient(to bottom right, transparent calc(50% - 1.25px), var(--mi-c-onAccent) calc(50% - 1.25px) calc(50% + 1.25px), transparent calc(50% + 1.25px));
+    background-size: 7px 7px, 10px 12px;
+    background-position: 4.5px 10.5px, 9px 5.5px;
+    background-repeat: no-repeat;
+    box-shadow: inset 0 0 0 max(2px, var(--mi-line)) var(--mi-c-accentEdge);
+  }
+
+  .mi-tick-box:focus-visible { outline-offset: -8px; }
+
+  /* With forced colours a shadow and a gradient are not drawn: the browser's own tick box shows. */
+  @media (forced-colors: active) {
+    .mi-tick-box { appearance: auto; }
+  }
+
+  /* The table: a row a person, their picker beside their name, 15rem wide
+     while the table is a table; a block of its own below 480 pixels
+     (pieces.css), as wide as the row. */
+  .mi-groups-table :is(th, td) { vertical-align: middle; }
+  .mi-groups-table td { inline-size: 15rem; }
+
+  @container mi-piece (width < 480px) {
+    .mi-groups-table td { inline-size: auto; }
+  }
+
+  /* What a move said, for a screen reader alone. */
+  .mi-spoken {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}

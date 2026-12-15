@@ -1,0 +1,17 @@
+{
+  "people": [
+    { "id": "photographer", "name": "Photographer", "detail": "Joined last week" },
+    { "id": "copy-editor", "name": "Copy editor", "detail": "Joined in March" },
+    { "id": "designer", "name": "Designer", "detail": "Joined yesterday" },
+    { "id": "print-buyer", "name": "Print buyer", "detail": "Joined in June" },
+    { "id": "project-lead", "name": "Project lead", "detail": "Joined in January" },
+    { "id": "writer", "name": "Writer", "detail": "Joined in March" },
+    { "id": "proofreader", "name": "Proofreader", "detail": "Joined in May" },
+    { "id": "accounts", "name": "Accounts", "detail": "Joined in January" }
+  ],
+  "groups": [
+    { "id": "owners", "name": "Owners", "members": ["project-lead", "accounts"] },
+    { "id": "editors", "name": "Editors", "members": ["copy-editor", "writer", "proofreader"] },
+    { "id": "viewers", "name": "Viewers", "members": ["print-buyer"] }
+  ]
+}

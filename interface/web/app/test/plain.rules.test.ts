@@ -137,7 +137,7 @@ test("plain survives the longest words allowed in a list drawn as cards, tiles o
 test("plain survives the longest words allowed in every example in every way", () => {
   const w = (n: number) => "W".repeat(n);
   try {
-    same(parts.examples.map((k) => k.id), ["signin", "form", "detail", "list", "figures", "shares"], "kinds of example in parts.json");
+    same(parts.examples.map((k) => k.id), ["signin", "form", "detail", "list", "figures", "shares", "groups"], "kinds of example in parts.json");
     for (const kind of parts.examples) {
       const contents = JSON.parse(JSON.stringify(kind.contents)) as Contents;
       const step = contents.steps.find((s) => s.id === kind.state.step)!;

@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "screen": "example/groups",
+  "words": {
+    "none": "No group",
+    "group": "Group",
+    "person": "Person"
+  },
+  "steps": [
+    { "id": "people", "title": "Who is in which group", "lead": "Everyone on the spring catalogue, and the group each of them is in.",
+      "actions": [
+        { "id": "invite", "label": "Invite", "weight": "primary", "does": "invitePerson" } ],
+      "groups": { "id": "team", "label": "The team", "empty": "No one to put in a group yet.", "does": "movePerson" } }
+  ]
+}
