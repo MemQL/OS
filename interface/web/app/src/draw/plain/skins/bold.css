@@ -8,29 +8,29 @@
    pixels, so does this skin. */
 @scope (.mi[data-look="bold"]) to (:scope .mi) {
   :scope {
-    --bold-edge: var(--mi-line) solid var(--mi-c-text);
+    --sk-edge: var(--mi-line) solid var(--mi-c-text);
     background-color: var(--mi-c-wash);
   }
 
   /* A panel: a sheet with an outline and a hard shadow. */
   :scope[data-surface="panel"] .mi-column {
     background-color: var(--mi-c-background);
-    border: var(--bold-edge);
+    border: var(--sk-edge);
     box-shadow: 8px 8px 0 var(--mi-c-shade);
   }
 
   :scope[data-frame="full"] .mi-column { border-color: var(--mi-c-text); }
 
-  :scope [data-region="aside"] { border-inline-end: var(--bold-edge); }
+  :scope [data-region="aside"] { border-inline-end: var(--sk-edge); }
 
   :scope[data-aside-side="end"] [data-region="aside"] {
     border-inline-end: none;
-    border-inline-start: var(--bold-edge);
+    border-inline-start: var(--sk-edge);
   }
 
   :scope [data-region="bar"] {
     background-color: var(--mi-c-background);
-    border-block-end: var(--bold-edge);
+    border-block-end: var(--sk-edge);
   }
 
   :scope [data-role="brand"] {
@@ -47,7 +47,7 @@
     padding-block: var(--mi-space-3);
     padding-inline: var(--mi-space-4);
     background-color: var(--mi-c-background);
-    border: var(--bold-edge);
+    border: var(--sk-edge);
     border-inline-start: 10px solid var(--mi-tone);
     border-radius: var(--mi-radius-control);
     box-shadow: 4px 4px 0 var(--mi-c-shade);
@@ -61,15 +61,15 @@
   .mi-field label,
   .mi-choice legend { font-weight: var(--mi-weight-strong); }
 
-  .mi-field input {
+  .mi-field :is(input, select) {
     background-color: var(--mi-c-background);
-    border: var(--bold-edge);
+    border: var(--sk-edge);
     transition-property: box-shadow, transform;
   }
 
-  .mi-field input:hover { box-shadow: 2px 2px 0 var(--mi-c-shade); }
+  .mi-field :is(input, select):hover { box-shadow: 2px 2px 0 var(--mi-c-shade); }
 
-  .mi-field input:focus {
+  .mi-field :is(input, select):focus {
     border-color: var(--mi-c-text);
     box-shadow: 4px 4px 0 var(--mi-c-shade);
     transform: translate(-2px, -2px);
@@ -82,7 +82,7 @@
   /* Actions: outlined, on a hard shadow; hover lifts, a press sinks in. */
   .mi-action {
     font-weight: var(--mi-weight-strong);
-    border: var(--bold-edge);
+    border: var(--sk-edge);
     box-shadow: 4px 4px 0 var(--mi-c-shade);
     transition-property: background-color, box-shadow, transform;
   }
@@ -135,7 +135,7 @@
   /* A list: outlined cards on hard shadows. */
   .mi-item {
     background-color: var(--mi-c-background);
-    border: var(--bold-edge);
+    border: var(--sk-edge);
     box-shadow: 6px 6px 0 var(--mi-c-shade);
   }
 
@@ -177,7 +177,7 @@
 
   :scope[data-collection="rows"] .mi-item {
     background-color: transparent;
-    border-block-end: var(--bold-edge);
+    border-block-end: var(--sk-edge);
     box-shadow: none;
   }
 
@@ -190,7 +190,7 @@
     :scope[data-frame][data-aside-side] [data-region="aside"],
     :scope[data-frame][data-aside-side] [data-region="backdrop"] {
       border: none;
-      border-block-end: var(--bold-edge);
+      border-block-end: var(--sk-edge);
     }
 
     :scope[data-surface="panel"] .mi-column {

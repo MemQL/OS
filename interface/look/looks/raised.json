@@ -18,7 +18,7 @@
   "control": { "height": { "compact": 44, "normal": 48, "roomy": 56 }, "pad": 22 },
   "motion": { "fast": 150, "base": 250, "curve": "cubic-bezier(0.4, 0, 0.2, 1)" },
   "colour": {
-    "raise": 0.03, "sink": 0.08, "wash": 0.12, "line": 0.12, "lineStrong": 0.45, "quiet": 0.64,
+    "raise": 0.05, "sink": 0.12, "wash": 0.12, "line": 0.12, "lineStrong": 0.45, "quiet": 0.64,
     "problem": { "light": "#B42318", "dark": "#F97066" },
     "success": { "light": "#067647", "dark": "#47CD89" }
   }

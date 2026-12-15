@@ -64,7 +64,7 @@
   .mi-field label,
   .mi-choice legend { font-weight: 800; }
 
-  .mi-field input {
+  .mi-field :is(input, select) {
     padding-inline: var(--mi-space-5);
     background-color: var(--mi-c-background);
     border: 2px solid var(--mi-c-lineStrong);
@@ -73,9 +73,9 @@
     transition-duration: var(--mi-base);
   }
 
-  .mi-field input:hover { border-color: var(--mi-c-accentEdge); }
+  .mi-field :is(input, select):hover { border-color: var(--mi-c-accentEdge); }
 
-  .mi-field input:focus {
+  .mi-field :is(input, select):focus {
     border-color: var(--mi-c-accentEdge);
     box-shadow: 0 0 0 5px var(--mi-c-wash);
   }
@@ -115,10 +115,12 @@
     transition-duration: var(--mi-fast);
   }
 
+  /* The edge is the accent where it holds against the page, and a strong
+     line where the accent is pale. */
   .mi-action[data-weight="primary"] {
     background-color: var(--mi-c-accent);
     color: var(--mi-c-onAccent);
-    border: none;
+    border: 2px solid var(--mi-c-accentEdge);
   }
 
   .mi-action[data-weight="secondary"] {
@@ -140,7 +142,7 @@
     box-shadow: none;
   }
 
-  /* Facts: each in a tinted bubble. */
+  /* Facts: a strong label above a heavier value. */
   .mi-facts dt { font-weight: 700; }
 
   .mi-facts dd { font-weight: 800; }
