@@ -144,14 +144,14 @@ func TestNewsletterSignupLive(t *testing.T) {
 	}
 
 	// 2. Another organization's audience is refused, and so is a developer;
-	// neither leaves a binding.
-	if _, said, err := bind(owner, elsewhere); err == nil || !strings.HasPrefix(said, "the instance refused or could not complete the operation; reference ERR-") {
+	// neither leaves a binding. The command prints the instance's refusal and
+	// its reference.
+	const refusedByTheInstance = "the instance refused or could not complete the operation; reference ERR-"
+	if _, said, err := bind(owner, elsewhere); err == nil || !strings.HasPrefix(said, refusedByTheInstance) {
 		t.Fatalf("newsletter with client-b's audience: %v %q, want the instance's refusal", err, said)
 	}
-	if _, said, err := bind(developer, audience); err == nil || !strings.HasPrefix(said, "the instance ") {
+	if _, said, err := bind(developer, audience); err == nil || !strings.HasPrefix(said, refusedByTheInstance) {
 		t.Fatalf("newsletter as a developer: %v %q, want the instance's refusal", err, said)
-	} else {
-		t.Logf("newsletter as a developer: %s", said)
 	}
 	if rows := binding(); len(rows) != 0 {
 		t.Fatalf("after both refusals, newsletterForSite answers %v", rows)
@@ -206,14 +206,18 @@ func TestNewsletterSignupLive(t *testing.T) {
 	t.Logf("newsletter printed %v, and the same again; the switch is off and the sign-up post answers 404", saved)
 
 	// 4. No client writes a binding or a sign-up itself: both mutations are
-	// server-only. Engine alpha.6 answers the client with a public code and a
-	// reference; what matters is the refusal, and that nothing is written.
+	// server-only. Engine alpha.6 answers a client's call of one with the
+	// public code Internal and a reference, and nothing is written.
 	refused := func(name string, args map[string]any) {
 		t.Helper()
 		_, err := owner.queries.ExecuteNamed(ctx, name, call(t, "mutation "+name, args))
 		var reply *client.QueryError
-		if !errors.As(err, &reply) || !engineReference.MatchString(reply.Reference) {
-			t.Fatalf("mutation %s from the owner's client: %v, want a refusal with a public reference", name, err)
+		if !errors.As(err, &reply) {
+			t.Fatalf("mutation %s from the owner's client: %v, want a refusal", name, err)
+		}
+		if reply.Code != "Internal" || !engineReference.MatchString(reply.Reference) {
+			t.Fatalf("mutation %s from the owner's client answered the code %q and the reference %q, want Internal and a public reference",
+				name, reply.Code, reply.Reference)
 		}
 	}
 	newsletter := fmt.Sprint(saved["newsletterId"])

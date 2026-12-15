@@ -25,15 +25,15 @@ import (
 
 // The sentences of a binding's save, word for word.
 const (
-	selectDeployable     = "select a deployable while connected to the cluster"
-	ownedDeployable      = "choose an organization-owned deployable"
-	newsletterPermission = "newsletter setup requires permission to update this deployable"
-	chooseSignups        = "choose whether to accept newsletter signups"
-	shortConsent         = "write a short consent sentence for the signup form (10–1000 characters)"
-	newsletterMoved      = "a newsletter cannot change organizations"
-	activeAudience       = "choose an active audience in this organization"
-	newsletterChanged    = "this newsletter changed; reload before saving"
-	newsletterLocked     = "Someone else is changing this newsletter. Try again in a moment."
+	newsletterSelectDeployable = "select a deployable while connected to the cluster"
+	newsletterOwnedDeployable  = "choose an organization-owned deployable"
+	newsletterPermission       = "newsletter setup requires permission to update this deployable"
+	newsletterChooseSignups    = "choose whether to accept newsletter signups"
+	newsletterShortConsent     = "write a short consent sentence for the signup form (10–1000 characters)"
+	newsletterMoved            = "a newsletter cannot change organizations"
+	newsletterActiveAudience   = "choose an active audience in this organization"
+	newsletterChanged          = "this newsletter changed; reload before saving"
+	newsletterLocked           = "Someone else is changing this newsletter. Try again in a moment."
 
 	newsletterConsent = "Yes, email me news and offers. I can unsubscribe anytime."
 )
@@ -225,6 +225,20 @@ func TestConfigureNewsletterSavesTheBinding(t *testing.T) {
 	if asked := callsWithPrefix(off.engine, "query audienceById"); len(asked) != 0 {
 		t.Errorf("turning off read the audience %d times", len(asked))
 	}
+
+	// The sentence's bounds are inclusive: one of 10 bytes and one of 1000 are
+	// saved as they are.
+	for _, sentence := range []string{strings.Repeat("a", 10), strings.Repeat("a", 1000)} {
+		bound := newNewsletterWorld(t)
+		if _, err := bound.configure(newsletterArgs(func(a map[string]any) { a["consentText"] = sentence })); err != nil {
+			t.Fatalf("a sentence of %d bytes: %v", len(sentence), err)
+		}
+		if writes := bound.writes(); len(writes) != 1 {
+			t.Errorf("a sentence of %d bytes wrote %v, want one write", len(sentence), writes)
+		} else if _, _, args := parseRenderedCall(writes[0].statement); args["consentText"] != sentence {
+			t.Errorf("a sentence of %d bytes was written as %q", len(sentence), args["consentText"])
+		}
+	}
 }
 
 func TestConfigureNewsletterKeepsItsRevisionWhenNothingChanged(t *testing.T) {
@@ -274,6 +288,21 @@ func TestConfigureNewsletterKeepsItsRevisionWhenNothingChanged(t *testing.T) {
 		t.Errorf("receipt %v, want the revision %s", got, later.Format(time.RFC3339Nano))
 	}
 
+	// The revision is compared as a time: the stored one, written with another
+	// offset, is the same revision.
+	offset := newNewsletterWorld(t)
+	offset.setBinding(newsletterBindingRow(nil))
+	elsewhere := templateStored.In(time.FixedZone("", 2*60*60)).Format(time.RFC3339Nano)
+	if elsewhere == stored {
+		t.Fatalf("%s is written as the stored revision is", elsewhere)
+	}
+	if _, err := offset.configure(newsletterArgs(func(a map[string]any) { a["consentText"], a["expectedRevision"] = changed, elsewhere })); err != nil {
+		t.Fatalf("the stored revision written as %s: %v", elsewhere, err)
+	}
+	if writes := offset.writes(); len(writes) != 1 {
+		t.Errorf("the stored revision written as %s wrote %v, want one write", elsewhere, writes)
+	}
+
 	// A change made from a revision that is not the stored one is refused, and
 	// so is one with no revision while a binding exists, or with one while none
 	// does. Each changes the sentence: an unchanged call answers the stored
@@ -306,6 +335,36 @@ func TestConfigureNewsletterKeepsItsRevisionWhenNothingChanged(t *testing.T) {
 	}
 }
 
+// TestConfigureNewsletterAnUnreadableRevisionIsAFault: a stored binding whose
+// createdAt reads as no time is a fault of the stored row, which no reload
+// cures. The save answers a plain error, neither a refusal nor a missing
+// permission, and writes nothing, whether the call changes the binding or not.
+func TestConfigureNewsletterAnUnreadableRevisionIsAFault(t *testing.T) {
+	const fault = "newsletter has no readable revision"
+	for _, tc := range []struct {
+		name      string
+		createdAt any
+		call      func(map[string]any)
+	}{
+		{"an unchanged call, the stored revision empty", "", nil},
+		{"a changed sentence, the stored revision not a time", "latest", func(a map[string]any) {
+			a["consentText"], a["expectedRevision"] = "Yes, send me the monthly letter.", "latest"
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			nw := newNewsletterWorld(t)
+			nw.setBinding(newsletterBindingRow(map[string]any{"createdAt": tc.createdAt}))
+			_, err := nw.configure(newsletterArgs(tc.call))
+			if err == nil || err.Error() != fault || errors.Is(err, memql.ErrInvalidArgument) || errors.Is(err, memql.ErrCapabilityNotHeld) {
+				t.Errorf("error = %v, want the plain error %q", err, fault)
+			}
+			if writes := nw.writes(); len(writes) != 0 {
+				t.Errorf("wrote %v", writes)
+			}
+		})
+	}
+}
+
 func TestConfigureNewsletterRefusals(t *testing.T) {
 	const siteLock = "campaign-newsletter:site:s1"
 	deny := func(verb, resource string) func(*newsletterWorld) {
@@ -322,16 +381,16 @@ func TestConfigureNewsletterRefusals(t *testing.T) {
 		sentence  string // the refusal's words
 		locked    bool   // whether the site's lock was taken
 	}{
-		{name: "a site id outside the pattern", call: func(a map[string]any) { a["siteId"] = "s/1" }, sentence: selectDeployable},
-		{name: "no site id", call: func(a map[string]any) { delete(a, "siteId") }, sentence: selectDeployable},
-		{name: "no caller", anonymous: true, sentence: selectDeployable},
-		{name: "a missing site", world: func(nw *newsletterWorld) { nw.answer("query siteById") }, sentence: ownedDeployable},
+		{name: "a site id outside the pattern", call: func(a map[string]any) { a["siteId"] = "s/1" }, sentence: newsletterSelectDeployable},
+		{name: "no site id", call: func(a map[string]any) { delete(a, "siteId") }, sentence: newsletterSelectDeployable},
+		{name: "no caller", anonymous: true, sentence: newsletterSelectDeployable},
+		{name: "a missing site", world: func(nw *newsletterWorld) { nw.answer("query siteById") }, sentence: newsletterOwnedDeployable},
 		{name: "a site with no account", world: func(nw *newsletterWorld) {
 			nw.answer("query siteById", newsletterSiteRow(map[string]any{"accountId": ""}))
-		}, sentence: ownedDeployable},
+		}, sentence: newsletterOwnedDeployable},
 		{name: "a site with no owner", world: func(nw *newsletterWorld) {
 			nw.answer("query siteById", newsletterSiteRow(map[string]any{"ownerUserId": ""}))
-		}, sentence: ownedDeployable},
+		}, sentence: newsletterOwnedDeployable},
 		{name: "no send authority", world: deny(auth.VerbUpdate, auth.ResourceData), forbidden: true, sentence: errNoSendAuthority.Error()},
 		{name: "no read of the deployables", world: deny(auth.VerbRead, "app:deployables"), forbidden: true, sentence: newsletterPermission},
 		{name: "no manage part", world: deny(auth.VerbExecute, managePart), forbidden: true, sentence: errNoManagePart.Error()},
@@ -342,25 +401,28 @@ func TestConfigureNewsletterRefusals(t *testing.T) {
 		// Under the lock the site and the right to send are asked again.
 		{name: "a site that loses its owner while the lock is taken", world: func(nw *newsletterWorld) {
 			nw.gate.taking = func() { nw.answer("query siteById", newsletterSiteRow(map[string]any{"ownerUserId": ""})) }
-		}, sentence: ownedDeployable, locked: true},
+		}, sentence: newsletterOwnedDeployable, locked: true},
 		{name: "the right to send lost while the lock is taken", world: func(nw *newsletterWorld) {
 			nw.gate.taking = func() { deny(auth.VerbUpdate, auth.ResourceData)(nw) }
 		}, forbidden: true, sentence: errNoSendAuthority.Error(), locked: true},
-		{name: "enabled absent", call: func(a map[string]any) { delete(a, "enabled") }, sentence: chooseSignups, locked: true},
-		{name: `enabled "yes"`, call: func(a map[string]any) { a["enabled"] = "yes" }, sentence: chooseSignups, locked: true},
-		{name: "a sentence of 9 bytes", call: func(a map[string]any) { a["consentText"] = "Yes, sure" }, sentence: shortConsent, locked: true},
-		{name: "a sentence of 1001 bytes", call: func(a map[string]any) { a["consentText"] = strings.Repeat("a", 1001) }, sentence: shortConsent, locked: true},
-		{name: "a sentence with an inner newline", call: func(a map[string]any) { a["consentText"] = "Yes, email me news.\nI can unsubscribe." }, sentence: shortConsent, locked: true},
+		{name: "the manage part lost while the lock is taken", world: func(nw *newsletterWorld) {
+			nw.gate.taking = func() { deny(auth.VerbExecute, managePart)(nw) }
+		}, forbidden: true, sentence: errNoManagePart.Error(), locked: true},
+		{name: "enabled absent", call: func(a map[string]any) { delete(a, "enabled") }, sentence: newsletterChooseSignups, locked: true},
+		{name: `enabled "yes"`, call: func(a map[string]any) { a["enabled"] = "yes" }, sentence: newsletterChooseSignups, locked: true},
+		{name: "a sentence of 9 bytes", call: func(a map[string]any) { a["consentText"] = "Yes, sure" }, sentence: newsletterShortConsent, locked: true},
+		{name: "a sentence of 1001 bytes", call: func(a map[string]any) { a["consentText"] = strings.Repeat("a", 1001) }, sentence: newsletterShortConsent, locked: true},
+		{name: "a sentence with an inner newline", call: func(a map[string]any) { a["consentText"] = "Yes, email me news.\nI can unsubscribe." }, sentence: newsletterShortConsent, locked: true},
 		{name: "a stored binding in client-b", world: func(nw *newsletterWorld) {
 			nw.setBinding(newsletterBindingRow(map[string]any{"accountId": "v1:accounts:account:client-b"}))
 		}, sentence: newsletterMoved, locked: true},
 		{name: "an audience in client-b", world: func(nw *newsletterWorld) {
 			nw.answer("query audienceById", audienceRow("aud-1", "client-b", nil))
-		}, sentence: activeAudience, locked: true},
-		{name: "a missing audience", world: func(nw *newsletterWorld) { nw.answer("query audienceById") }, sentence: activeAudience, locked: true},
+		}, sentence: newsletterActiveAudience, locked: true},
+		{name: "a missing audience", world: func(nw *newsletterWorld) { nw.answer("query audienceById") }, sentence: newsletterActiveAudience, locked: true},
 		{name: "an archived audience", world: func(nw *newsletterWorld) {
 			nw.answer("query audienceById", audienceRow("aud-1", "self", map[string]any{"status": "archived"}))
-		}, sentence: activeAudience, locked: true},
+		}, sentence: newsletterActiveAudience, locked: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			nw := newNewsletterWorld(t)

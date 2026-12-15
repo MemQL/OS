@@ -7,6 +7,7 @@ package campaigns
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 	"unicode"
@@ -32,6 +33,9 @@ var (
 	errNewsletterAudience  = refusal("choose an active audience in this organization")
 	errNewsletterChanged   = refusal("this newsletter changed; reload before saving")
 	errNewsletterLocked    = refusal("Someone else is changing this newsletter. Try again in a moment.")
+	// errNewsletterNoRevision is a stored binding whose revision reads as no
+	// time: a fault of the row, which no reload cures, so not a refusal.
+	errNewsletterNoRevision = errors.New("newsletter has no readable revision")
 )
 
 // newsletterID is the id of a site's binding: a site has one.
@@ -103,6 +107,9 @@ func (w *Worker) handleConfigureNewsletter(ctx context.Context, args map[string]
 	if err != nil {
 		return nil, err
 	}
+	if err := w.requireManagePart(ctx, account); err != nil {
+		return nil, err
+	}
 	prior, err := w.newsletterRow(ctx, "newsletterForSite", "siteId", siteID)
 	if err != nil {
 		return nil, err
@@ -127,6 +134,10 @@ func (w *Worker) handleConfigureNewsletter(ctx context.Context, args map[string]
 	if prior != nil && !sameOrganization(str(prior, "accountId"), account) {
 		return nil, errNewsletterMoved
 	}
+	stored := templateTime(prior["createdAt"])
+	if prior != nil && stored.IsZero() {
+		return nil, errNewsletterNoRevision
+	}
 	// The audience is asked when sign-ups are turned on or it changes, so a
 	// binding whose audience was archived since can always be turned off.
 	sameAudience := prior != nil && bare(str(prior, "audienceId")) == str(values, "audienceId")
@@ -138,9 +149,8 @@ func (w *Worker) handleConfigureNewsletter(ctx context.Context, args map[string]
 	if prior != nil && sameNewsletter(prior, values) {
 		return newsletterReceipt(prior)
 	}
-	stored := templateTime(prior["createdAt"])
 	if prior == nil && argString(args, "expectedRevision") != "" ||
-		prior != nil && (stored.IsZero() || !stored.Equal(templateTime(args["expectedRevision"]))) {
+		prior != nil && !stored.Equal(templateTime(args["expectedRevision"])) {
 		return nil, errNewsletterChanged
 	}
 	values["versionTime"] = w.revisionAfter(stored).Format(time.RFC3339Nano)
