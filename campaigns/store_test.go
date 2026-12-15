@@ -2,8 +2,10 @@ package campaigns
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
@@ -82,6 +84,153 @@ func TestStoreWritesCarryAPermitAndInternalOrigin(t *testing.T) {
 	for _, call := range callsWithPrefix(engine, "query activeJourneys(") {
 		if !memql.FreshReadFromContext(call.ctx) || !auth.OriginFromContext(call.ctx).IsInternal() {
 			t.Errorf("a server-only page was not fresh with internal origin: %q", call.statement)
+		}
+	}
+}
+
+// recipientOfSelf is an engine that holds one recipient, r-1 of the audience
+// a-1, both in self, and runs the app's guard on every write to it as the
+// engine does: over the stored row merged with the write, before anything is
+// stored. A write the guard refuses is answered with its error and stores
+// nothing.
+type recipientOfSelf struct {
+	fakeEngine
+	sent, stored []string
+}
+
+func (e *recipientOfSelf) Execute(ctx context.Context, statement string) (*memql.ExecuteResult, error) {
+	e.sent = append(e.sent, statement)
+	call, write := strings.CutPrefix(statement, "mutation ")
+	if !write {
+		return e.fakeEngine.Execute(ctx, statement)
+	}
+	mutation, _, _ := strings.Cut(call, "(")
+	row := map[string]any{"id": "v1:campaigns:recipient:r-1", "accountId": "v1:accounts:account:self", "audienceId": "v1:campaigns:audience:a-1"}
+	audience := &referenceRows{rows: map[string]map[string]any{"audienceById a-1": {"id": "v1:campaigns:audience:a-1", "accountId": "v1:accounts:account:self"}}}
+	p, permitted := ctx.Value(permitKey{}).(permit)
+	ac, _ := auth.AccessFromContext(ctx)
+	if err := checkWrite(ctx, guarded{
+		Concept: "v1:campaigns:recipient", Mutation: mutation, ID: str(row, "id"), Prior: row, Row: row,
+		Permit: p, Permitted: permitted, Internal: auth.OriginFromContext(ctx).IsInternal(), Instance: ac != nil && ac.Synthetic,
+		Holds: func(string, string) bool { return false }, Read: audience.read,
+	}); err != nil {
+		return nil, err
+	}
+	e.stored = append(e.stored, statement)
+	return e.fakeEngine.Execute(ctx, statement)
+}
+
+// TestARecipientUpdateWritesOnlyInTheAccountTheCallStates: an update of a
+// recipient names no account, so it writes in the one the call states. A call
+// that states none is refused before anything is read or written; one that
+// states another account than the recipient's is refused by the guard, and
+// nothing is stored.
+func TestARecipientUpdateWritesOnlyInTheAccountTheCallStates(t *testing.T) {
+	at := time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		mutation string
+		update   func(context.Context, *Store) error
+	}{
+		{"setRecipientSubscription", func(ctx context.Context, s *Store) error {
+			return s.SetRecipientSubscription(ctx, "r-1", "unsubscribed", at)
+		}},
+		{"confirmRecipientSubscription", func(ctx context.Context, s *Store) error { return s.ConfirmRecipient(ctx, "r-1", at) }},
+		{"restartRecipientMembership", func(ctx context.Context, s *Store) error { return s.RejoinRecipient(ctx, "r-1", "pending", at) }},
+	} {
+		t.Run(tc.mutation, func(t *testing.T) {
+			engine := &recipientOfSelf{}
+			store := NewStore(engine)
+			if err := tc.update(context.Background(), store); err == nil {
+				t.Error("an update in no stated account was made")
+			}
+			if len(engine.sent) != 0 {
+				t.Errorf("an update in no stated account sent %q, want nothing read or written", engine.sent)
+			}
+			if err := tc.update(auth.ContextWithCallAccount(context.Background(), "client-b"), store); !errors.Is(err, memql.ErrCapabilityNotHeld) {
+				t.Errorf("an update stating client-b, of a recipient of self, answered %v, want it refused", err)
+			}
+			if len(engine.stored) != 0 {
+				t.Errorf("an update stating client-b stored %q", engine.stored)
+			}
+			for _, account := range []string{"self", "v1:accounts:account:self"} {
+				if err := tc.update(auth.ContextWithCallAccount(context.Background(), account), store); err != nil {
+					t.Errorf("an update stating %s answered %v", account, err)
+				}
+			}
+			if len(engine.stored) != 2 || !strings.HasPrefix(engine.stored[0], "mutation "+tc.mutation+"(") {
+				t.Errorf("stored %q, want two %s, one for each spelling of self", engine.stored, tc.mutation)
+			}
+		})
+	}
+}
+
+// TestRejoinRecipientStartsANewMembership: a renewed opt-in is pending or
+// subscribed, and its membership starts at the time given; a subscribed one is
+// confirmed then too. Any other state is refused before anything is sent.
+func TestRejoinRecipientStartsANewMembership(t *testing.T) {
+	at := time.Date(2026, 12, 15, 10, 0, 0, 123, time.UTC)
+	self := auth.ContextWithCallAccount(context.Background(), "self")
+	engine := &fakeEngine{}
+	store := NewStore(engine)
+	if err := store.RejoinRecipient(self, "r-1", "unsubscribed", at); err == nil || len(engine.calls) != 0 {
+		t.Errorf("a renewal to unsubscribed answered %v and sent %d statements, want it refused with none", err, len(engine.calls))
+	}
+	for _, status := range []string{"pending", "subscribed"} {
+		engine.calls = nil
+		if err := store.RejoinRecipient(self, "v1:campaigns:recipient:r-1", status, at); err != nil {
+			t.Fatal(err)
+		}
+		confirmed := ""
+		if status == "subscribed" {
+			confirmed = at.Format(time.RFC3339Nano)
+		}
+		want := rendered(t, "mutation restartRecipientMembership", map[string]any{
+			"recipientId": "r-1", "subscriptionStatus": status, "joinedAt": at.Format(time.RFC3339Nano), "confirmedAt": confirmed,
+		})
+		if len(engine.calls) != 1 || engine.calls[0].statement != want {
+			t.Errorf("a %s renewal sent %v, want %s", status, engine.calls, want)
+		}
+	}
+}
+
+// TestWritersNameTheirAccountCanonically: a recipient needs its account, and is
+// refused before the engine without one. Every writer names the account
+// canonically, as the engine stores a person's write, and its permit names the
+// account it was given.
+func TestWritersNameTheirAccountCanonically(t *testing.T) {
+	engine := &fakeEngine{}
+	store := NewStore(engine)
+	ctx := context.Background()
+	if err := store.AddRecipient(ctx, "r-1", "a-1", "reader@example.test", "", "", " ", "", nil); err == nil || len(engine.calls) != 0 {
+		t.Errorf("a recipient with no account answered %v and sent %d statements, want it refused with none", err, len(engine.calls))
+	}
+	if err := store.AddRecipient(ctx, "r-1", "a-1", "reader@example.test", "Reader", "signup", "self", "pending", map[string]string{"Company Name": "Example"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.RecordConsent(ctx, ConsentGrant, ConsentRecord{EventID: "e-1", EmailDigest: EmailDigest("reader@example.test"), Source: "signup", RecipientID: "r-1", AccountID: "self"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []struct {
+		mutation string
+		args     map[string]any
+		permit   permit
+	}{
+		{"addRecipient", map[string]any{
+			"recipientId": "r-1", "audienceId": "a-1", "email": "reader@example.test", "displayName": "Reader", "source": "signup",
+			"accountId": "v1:accounts:account:self", "subscriptionStatus": "pending", "fields": map[string]string{"Company Name": "Example"},
+		}, permit{mutation: "addRecipient", id: "r-1", account: "self"}},
+		{"recordConsentGrant", map[string]any{
+			"eventId": "e-1", "emailDigest": EmailDigest("reader@example.test"), "source": "signup", "recipientId": "r-1",
+			"accountId": "v1:accounts:account:self",
+		}, permit{mutation: "recordConsentGrant", id: "e-1", account: "self"}},
+	} {
+		sent := callsWithPrefix(engine, "mutation "+want.mutation+"(")
+		if statement := rendered(t, "mutation "+want.mutation, want.args); len(sent) != 1 || sent[0].statement != statement {
+			t.Errorf("%s sent %v, want %s", want.mutation, sent, statement)
+			continue
+		}
+		if p, ok := sent[0].ctx.Value(permitKey{}).(permit); !ok || p != want.permit {
+			t.Errorf("%s carried the permit %+v (%v), want %+v", want.mutation, p, ok, want.permit)
 		}
 	}
 }

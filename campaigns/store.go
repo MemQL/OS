@@ -5,6 +5,7 @@ package campaigns
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -200,3 +201,267 @@ func detachedWrite(phase context.Context, write func(context.Context) error) err
 type visitorMessage string
 
 func (m visitorMessage) Error() string { return string(m) }
+
+// Recipient is one address in an audience.
+type Recipient struct {
+	JoinedAt, ConfirmedAt time.Time
+	AudienceID            string
+	AccountID             string
+	ID                    string
+	// CanonicalID is the id as stored, `v1:campaigns:recipient:<short>`, kept
+	// beside the bare id for a caller that compares stored ids, such as a read
+	// given a list of them.
+	CanonicalID        string
+	Email              string
+	DisplayName        string
+	SubscriptionStatus string
+
+	// Fields is the recipient's merge data: every column an import carried that
+	// was not the address or a display name, verbatim, reachable from a template
+	// as {{fields.<key>}}.
+	//
+	// Enumerable and nothing more. The renderer walks these keys to build a
+	// replacer; it never evaluates a path, so a key that is not present leaves
+	// its tag in the body as literal text rather than resolving to something.
+	// That is the whole reason this is a map rather than an expression context.
+	Fields map[string]any
+}
+
+// recipientFromRow projects one recipientFull row. Every reader of a recipient
+// shares it: two projections would come to disagree about a field, and a merge
+// tag would resolve on one path and render empty on the other, with nothing
+// anywhere saying why.
+func recipientFromRow(r map[string]any) Recipient {
+	canonical := str(r, "id")
+	fields, _ := r["fields"].(map[string]any)
+	return Recipient{
+		AccountID:          bare(str(r, "accountId")),
+		AudienceID:         bare(str(r, "audienceId")),
+		JoinedAt:           templateTime(r["joinedAt"]),
+		ConfirmedAt:        templateTime(r["confirmedAt"]),
+		ID:                 bare(canonical),
+		CanonicalID:        canonical,
+		Email:              str(r, "email"),
+		DisplayName:        str(r, "displayName"),
+		SubscriptionStatus: str(r, "subscriptionStatus"),
+		Fields:             fields,
+	}
+}
+
+func recipientsFromRows(rows []map[string]any) []Recipient {
+	out := make([]Recipient, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, recipientFromRow(r))
+	}
+	return out
+}
+
+// RecipientByID reads one recipient as the caller. A recipient outside the
+// caller's authorized organizations is not found, so false means both "no such
+// row" and "not yours", which is the right answer for both.
+func (s *Store) RecipientByID(ctx context.Context, recipientID string) (Recipient, bool, error) {
+	rows, err := s.rows(ctx, "recipientById", map[string]any{"recipientId": recipientID})
+	if err != nil || len(rows) == 0 {
+		return Recipient{}, false, err
+	}
+	return recipientFromRow(rows[0]), true, nil
+}
+
+// RecipientsInAudienceByDigest returns, as the caller reads them, the
+// memberships of one audience that carry the digest of one address (EmailDigest,
+// which addRecipient stamps on every recipient it writes as emailDigest), oldest
+// first and in any subscription state.
+//
+// Every match comes back, not the first. A mailbox can hold more than one row
+// (a manual add beside an earlier row, a race), one of them can have opted out
+// while another has not, and a caller that looked at one row would act for the
+// mailbox on the strength of the wrong one. The digest is a key, not proof: a
+// caller compares each row's own address before it believes the match, as
+// MailboxMembers does.
+//
+// A full page returns ErrMailboxUndecidable: an opted-out duplicate may follow
+// it. A digest of "" matches nothing and is not sent: EmailDigest answers "" for
+// an address that cannot be a mailbox.
+func (s *Store) RecipientsInAudienceByDigest(ctx context.Context, audienceID, digest string) ([]Recipient, error) {
+	if digest == "" {
+		return nil, nil
+	}
+	rows, err := s.rows(ctx, "recipientInAudienceByDigest", map[string]any{"audienceId": audienceID, "emailDigest": digest})
+	if err != nil {
+		return nil, err
+	}
+	// This read also runs under a sign-up's lock, so an incomplete answer is
+	// refused rather than walked on while the lock is held.
+	if len(rows) >= digestWindow {
+		return nil, fmt.Errorf("%w: the mailbox filled the digest lookup's %d-row window", ErrMailboxUndecidable, digestWindow)
+	}
+	return recipientsFromRows(rows), nil
+}
+
+// AddRecipient writes one address into an audience, as the caller, whose actor
+// stamps ownerUserId. The account is the audience's, which the caller holds,
+// since a mutation body cannot join; it is required, and a recipient without
+// one is refused before the engine. A status is sent only when one is given:
+// the mutation's default is subscribed.
+//
+// fields carries every column of an import that was not the address or a
+// display name, verbatim. Its keys are quoted in the rendered call, because a
+// spreadsheet header is "Company Name" or "2026 spend" far more often than it
+// is an identifier.
+func (s *Store) AddRecipient(ctx context.Context, recipientID, audienceID, email, displayName, source, accountID, status string, fields map[string]string) error {
+	account := accountRef(accountID)
+	if account == "" {
+		return errors.New("campaigns: a recipient needs its organization")
+	}
+	args := map[string]any{"recipientId": recipientID, "audienceId": audienceID, "email": email, "accountId": account}
+	if status != "" {
+		args["subscriptionStatus"] = status
+	}
+	if displayName != "" {
+		args["displayName"] = displayName
+	}
+	if source != "" {
+		args["source"] = source
+	}
+	if len(fields) > 0 {
+		args["fields"] = fields
+	}
+	return s.write(ctx, "addRecipient", recipientID, accountID, args)
+}
+
+// statedAccount is the account the call states (auth.ContextWithCallAccount),
+// bare. An update of a recipient names no account of its own, so it is
+// permitted in the account the call states, and the guard refuses it on a
+// recipient of any other: a caller stating one organization never changes
+// another's recipient. A call that states none is refused before anything is
+// read or written.
+func statedAccount(ctx context.Context) (string, error) {
+	account, ok := auth.CallAccountFromContext(ctx)
+	if !ok {
+		return "", errors.New("campaigns: the call states no organization for this recipient")
+	}
+	return account, nil
+}
+
+// SetRecipientSubscription sets one recipient's subscription state, in the
+// account the call states, as of at when at is not zero.
+func (s *Store) SetRecipientSubscription(ctx context.Context, recipientID, status string, at time.Time) error {
+	account, err := statedAccount(ctx)
+	if err != nil {
+		return err
+	}
+	args := map[string]any{"recipientId": recipientID, "subscriptionStatus": status}
+	if !at.IsZero() {
+		args["unsubscribedAt"] = at.UTC().Format(time.RFC3339)
+	}
+	return s.write(ctx, "setRecipientSubscription", recipientID, account, args)
+}
+
+// ConfirmRecipient confirms one recipient's subscription, in the account the
+// call states, once the mailed token was verified.
+func (s *Store) ConfirmRecipient(ctx context.Context, id string, at time.Time) error {
+	account, err := statedAccount(ctx)
+	if err != nil {
+		return err
+	}
+	return s.write(ctx, "confirmRecipientSubscription", id, account, map[string]any{
+		"recipientId": bare(id), "confirmedAt": at.UTC().Format(time.RFC3339Nano),
+	})
+}
+
+// RejoinRecipient starts a new membership after an explicit renewed opt-in, in
+// the account the call states. Its caller holds the recipient's and the
+// mailbox's locks and has checked consent.
+func (s *Store) RejoinRecipient(ctx context.Context, id, status string, at time.Time) error {
+	if status != "pending" && status != "subscribed" {
+		return errors.New("invalid renewed subscription status")
+	}
+	account, err := statedAccount(ctx)
+	if err != nil {
+		return err
+	}
+	confirmed := ""
+	if status == "subscribed" {
+		confirmed = at.UTC().Format(time.RFC3339Nano)
+	}
+	return s.write(ctx, "restartRecipientMembership", id, account, map[string]any{
+		"recipientId": bare(id), "subscriptionStatus": status, "joinedAt": at.UTC().Format(time.RFC3339Nano), "confirmedAt": confirmed,
+	})
+}
+
+// ConsentRecord is one append-only consent event. AccountID is the
+// organization it is for, copied from its recipient's audience by the caller.
+type ConsentRecord struct {
+	EventID, EmailDigest, Source, Reason, RecipientID, AccountID string
+	OccurredAt                                                   time.Time
+}
+
+// RecordConsent appends one consent event of the given kind: grant, withdraw or
+// suppress. The writer is the caller, whose send or form the consent belongs
+// to.
+//
+// One method over three mutations rather than three methods, because the
+// argument list is identical apart from reason and the kind is a value the
+// caller already holds.
+func (s *Store) RecordConsent(ctx context.Context, kind string, c ConsentRecord) error {
+	mutation, ok := consentMutations[kind]
+	if !ok {
+		return fmt.Errorf("campaigns: %q is not a consent kind", kind)
+	}
+	if SuppressReasonRequired(kind, c.Reason) {
+		// The mutation declares reason as required, so this would be refused
+		// at the engine anyway. Refusing here names the caller instead of the
+		// construct, which is what the operator reading the log needs.
+		return fmt.Errorf("campaigns: a %q consent event needs a reason", kind)
+	}
+	args := map[string]any{"eventId": c.EventID, "emailDigest": c.EmailDigest, "source": c.Source}
+	if c.Reason != "" {
+		args["reason"] = c.Reason
+	}
+	if c.RecipientID != "" {
+		args["recipientId"] = c.RecipientID
+	}
+	if !c.OccurredAt.IsZero() {
+		args["occurredAt"] = c.OccurredAt.UTC().Format(time.RFC3339)
+	}
+	if account := accountRef(c.AccountID); account != "" {
+		args["accountId"] = account
+	}
+	return s.write(ctx, mutation, c.EventID, c.AccountID, args)
+}
+
+// consentMutations maps a kind onto its writer. They are separate mutations
+// rather than one taking a kind argument, because each STAMPS its kind -- so a
+// caller cannot write an event claiming to be something it is not, and the
+// append-only stream stays trustworthy without a validation step. A provider's
+// bounce and complaint have no writer here.
+var consentMutations = map[string]string{
+	ConsentGrant:    "recordConsentGrant",
+	ConsentWithdraw: "recordConsentWithdraw",
+	ConsentSuppress: "recordConsentSuppress",
+}
+
+// Suppression is a row of a do-not-mail list.
+type Suppression struct {
+	Digest, Reason string
+	SuppressedAt   time.Time
+}
+
+// SuppressionByDigest asks the list every organization shares about one
+// address, as the instance and never as the caller: no organization's
+// authority decides whether the list applies to it.
+func (s *Store) SuppressionByDigest(ctx context.Context, digest string) (Suppression, bool, error) {
+	if digest == "" {
+		return Suppression{}, false, nil
+	}
+	instance, err := asInstance(ctx, "suppression")
+	if err != nil {
+		return Suppression{}, false, err
+	}
+	rows, err := s.serverRows(instance, "suppressionByDigest", map[string]any{"emailDigest": digest})
+	if err != nil || len(rows) == 0 {
+		return Suppression{}, false, err
+	}
+	r := rows[len(rows)-1]
+	return Suppression{Digest: bare(str(r, "id")), Reason: str(r, "reason"), SuppressedAt: parseTime(str(r, "suppressedAt"))}, true, nil
+}

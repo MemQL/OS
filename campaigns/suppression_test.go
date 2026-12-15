@@ -1,0 +1,229 @@
+package campaigns
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"github.com/MemQL/Engine/component/auth"
+	"github.com/MemQL/Engine/component/language/parser"
+	"github.com/MemQL/Engine/component/memql"
+)
+
+// rendered is the statement the Store sends for one call.
+func rendered(t *testing.T, construct string, args map[string]any) string {
+	t.Helper()
+	statement, err := parser.RenderCall(construct, args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return statement
+}
+
+// sharedRead is the read of the list every organization shares, for one
+// address; organizationRead is the read of one organization's opt-out of it.
+func sharedRead(t *testing.T, digest string) string {
+	t.Helper()
+	return rendered(t, "query suppressionByDigest", map[string]any{"emailDigest": digest})
+}
+
+func organizationRead(t *testing.T, account, digest string) string {
+	t.Helper()
+	return rendered(t, "query suppressionForOrganization", map[string]any{"accountId": account, "suppressionId": organizationSuppressionID(account, digest)})
+}
+
+// BlockingSuppression is the read for a message about one person's own
+// request: an unsubscribe, from every organization or from the organization,
+// does not stop it.
+func TestBlockingSuppressionIgnoresAnUnsubscribe(t *testing.T) {
+	digest := EmailDigest("applicant@example.test")
+	e := &fakeEngine{answers: map[string]fakeAnswer{
+		sharedRead(t, digest):               {rows: []map[string]any{{"id": "v1:campaigns:suppression:" + digest, "reason": "unsubscribed"}}},
+		organizationRead(t, "self", digest): {rows: []map[string]any{{"accountId": "v1:accounts:account:self", "reason": "unsubscribed"}}},
+	}}
+	if sup, blocked, err := NewStore(e).BlockingSuppression(context.Background(), "self", digest); err != nil || blocked {
+		t.Fatalf("an unsubscribe blocked a message about the person's own request: %+v %v %v", sup, blocked, err)
+	}
+	// The marketing read still honours both.
+	if _, suppressed, err := NewStore(e).SuppressionForSend(context.Background(), "self", digest); err != nil || !suppressed {
+		t.Fatalf("the marketing read stopped honouring an unsubscribe: %v %v", suppressed, err)
+	}
+}
+
+// The shared row is read first, and an unsubscribe there does not hide the
+// organization's bounce behind it.
+func TestBlockingSuppressionFindsAnOrganizationBounceBehindAClusterUnsubscribe(t *testing.T) {
+	digest := EmailDigest("applicant@example.test")
+	for _, reason := range []string{"hard_bounce", "complaint", "manual"} {
+		organization := map[string]any{"accountId": "v1:accounts:account:self", "reason": reason}
+		e := &fakeEngine{answers: map[string]fakeAnswer{
+			sharedRead(t, digest):               {rows: []map[string]any{{"id": "v1:campaigns:suppression:" + digest, "reason": "unsubscribed"}}},
+			organizationRead(t, "self", digest): {rows: []map[string]any{organization}},
+		}}
+		sup, blocked, err := NewStore(e).BlockingSuppression(context.Background(), "self", digest)
+		if err != nil || !blocked || sup.Reason != reason {
+			t.Fatalf("%s behind a shared unsubscribe: %+v %v %v", reason, sup, blocked, err)
+		}
+		// A lifted organization row blocks nothing.
+		organization["liftedAt"] = "2026-11-01T00:00:00Z"
+		if _, blocked, _ := NewStore(e).BlockingSuppression(context.Background(), "self", digest); blocked {
+			t.Fatalf("a lifted %s blocked the message", reason)
+		}
+	}
+	// A shared bounce blocks on its own.
+	e := &fakeEngine{answers: map[string]fakeAnswer{
+		sharedRead(t, digest): {rows: []map[string]any{{"id": "v1:campaigns:suppression:" + digest, "reason": "hard_bounce"}}},
+	}}
+	if sup, blocked, _ := NewStore(e).BlockingSuppression(context.Background(), "self", digest); !blocked || sup.Reason != "hard_bounce" {
+		t.Fatalf("a shared bounce: %+v %v", sup, blocked)
+	}
+}
+
+// TestSuppressionIsReadAndWrittenAsTheInstance: a site's form or link borrows
+// its owner's authority, at writer rank, from a client, in one account. Under
+// it, every statement the suppression methods send runs as the instance's own
+// system:campaigns:suppression, synthetic, with internal origin, reads fresh,
+// and the caller's context is left as it was.
+func TestSuppressionIsReadAndWrittenAsTheInstance(t *testing.T) {
+	borrowed := auth.ContextWithUserActor(auth.ContextWithClientOrigin(context.Background()), "v1:identity:user:owner-1")
+	borrowed = auth.ContextWithUnattendedAccount(auth.ContextWithCallAccount(borrowed, "self"), "self")
+	digest := EmailDigest("reader@example.test")
+	engine := &fakeEngine{}
+	store := NewStore(engine)
+
+	if _, _, err := store.SuppressionByDigest(borrowed, digest); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := store.SuppressionForSend(borrowed, "self", digest); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := store.BlockingSuppression(borrowed, "self", digest); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.RecordOrganizationSuppression(borrowed, "self", digest, "unsubscribed", "example.test", ""); err != nil {
+		t.Fatal(err)
+	}
+
+	reads, writes := callsWithPrefix(engine, "query "), callsWithPrefix(engine, "mutation ")
+	if len(reads) != 6 || len(writes) != 1 {
+		t.Fatalf("the suppression methods sent %d reads and %d writes, want 6 and 1", len(reads), len(writes))
+	}
+	for _, call := range append(reads, writes...) {
+		ac, ok := auth.AccessFromContext(call.ctx)
+		if !ok || ac.UserId != "system:campaigns:suppression" || !ac.Synthetic {
+			t.Errorf("%q ran as %+v, want the instance's system:campaigns:suppression", call.statement, ac)
+		}
+		if !auth.OriginFromContext(call.ctx).IsInternal() {
+			t.Errorf("%q ran without internal origin", call.statement)
+		}
+	}
+	for _, read := range reads {
+		if !memql.FreshReadFromContext(read.ctx) {
+			t.Errorf("%q was not a fresh read", read.statement)
+		}
+	}
+	want := permit{mutation: "recordOrganizationSuppression", id: organizationSuppressionID("self", digest), account: "self"}
+	if p, ok := writes[0].ctx.Value(permitKey{}).(permit); !ok || p != want {
+		t.Errorf("the write carried the permit %+v (%v), want %+v", p, ok, want)
+	}
+	if ac, ok := auth.AccessFromContext(borrowed); !ok || ac.UserId != "v1:identity:user:owner-1" || ac.Synthetic || auth.OriginFromContext(borrowed).IsInternal() {
+		t.Errorf("the caller's context changed: %+v", ac)
+	}
+}
+
+// TestOrganizationSuppressionIsPerOrganization: an organization's opt-out is
+// found for that organization, in either spelling of its account, and not for
+// another; recording one names its organization.
+func TestOrganizationSuppressionIsPerOrganization(t *testing.T) {
+	digest := EmailDigest("reader@example.test")
+	if organizationSuppressionID("self", digest) == organizationSuppressionID("client-b", digest) {
+		t.Fatal("two organizations share the id of one address's opt-out")
+	}
+	if organizationSuppressionID("v1:accounts:account:self", digest) != organizationSuppressionID("self", digest) {
+		t.Fatal("the two spellings of one account name two opt-outs")
+	}
+	engine := &fakeEngine{answers: map[string]fakeAnswer{
+		organizationRead(t, "self", digest): {rows: []map[string]any{{"accountId": "v1:accounts:account:self", "emailDigest": digest, "reason": "unsubscribed", "liftedAt": ""}}},
+	}}
+	store := NewStore(engine)
+	for _, account := range []string{"self", "v1:accounts:account:self"} {
+		if sup, found, err := store.SuppressionForSend(context.Background(), account, digest); err != nil || !found || sup.Reason != "unsubscribed" || sup.Digest != digest {
+			t.Errorf("self's opt-out, asked for as %s: %+v %v %v", account, sup, found, err)
+		}
+	}
+	if sup, found, err := store.SuppressionForSend(context.Background(), "client-b", digest); err != nil || found {
+		t.Errorf("self's opt-out stopped client-b's mail: %+v %v %v", sup, found, err)
+	}
+	if asked := callsWithPrefix(engine, organizationRead(t, "client-b", digest)); len(asked) != 1 {
+		t.Errorf("client-b's read was not of client-b's own opt-out: %d reads of it", len(asked))
+	}
+
+	for _, missing := range [][2]string{{"", digest}, {"self", ""}} {
+		if err := store.RecordOrganizationSuppression(context.Background(), missing[0], missing[1], "unsubscribed", "", ""); err == nil {
+			t.Errorf("an opt-out of organization %q and digest %q was recorded", missing[0], missing[1])
+		}
+	}
+	if writes := callsWithPrefix(engine, "mutation "); len(writes) != 0 {
+		t.Errorf("an opt-out with no organization or no address was sent: %d writes", len(writes))
+	}
+}
+
+// TestAFailedSuppressionReadPreventsMail: a read of either list that fails is
+// an error, never "not suppressed", and an unsubscribe whose stored row cannot
+// be read writes nothing over it.
+func TestAFailedSuppressionReadPreventsMail(t *testing.T) {
+	digest := EmailDigest("reader@example.test")
+	for _, failing := range []string{"query suppressionByDigest(", "query suppressionForOrganization("} {
+		engine := &fakeEngine{answers: map[string]fakeAnswer{failing: {err: errors.New("storage unavailable")}}}
+		store := NewStore(engine)
+		if sup, found, err := store.SuppressionForSend(context.Background(), "self", digest); err == nil || found {
+			t.Errorf("%s failed, and the send read answered %+v %v %v", failing, sup, found, err)
+		}
+		if sup, blocked, err := store.BlockingSuppression(context.Background(), "self", digest); err == nil || blocked {
+			t.Errorf("%s failed, and the blocking read answered %+v %v %v", failing, sup, blocked, err)
+		}
+	}
+	engine := &fakeEngine{answers: map[string]fakeAnswer{"query suppressionForOrganization(": {err: errors.New("storage unavailable")}}}
+	if err := NewStore(engine).RecordOrganizationSuppression(context.Background(), "self", digest, "unsubscribed", "example.test", ""); err == nil {
+		t.Error("an unsubscribe was recorded over a stored row nobody could read")
+	}
+	if writes := callsWithPrefix(engine, "mutation "); len(writes) != 0 {
+		t.Errorf("an unsubscribe over an unread row was written: %d writes", len(writes))
+	}
+}
+
+// TestAnUnsubscribeNeverWeakensAStoredBounce: an organization's unlifted
+// bounce, complaint or operator's block stays when the person unsubscribes:
+// the unsubscribe writes nothing. Over a lifted one, or none, it is written.
+func TestAnUnsubscribeNeverWeakensAStoredBounce(t *testing.T) {
+	digest := EmailDigest("reader@example.test")
+	for _, reason := range []string{"hard_bounce", "complaint", "manual"} {
+		stored := map[string]any{"accountId": "v1:accounts:account:self", "reason": reason, "liftedAt": ""}
+		engine := &fakeEngine{answers: map[string]fakeAnswer{organizationRead(t, "self", digest): {rows: []map[string]any{stored}}}}
+		store := NewStore(engine)
+		if err := store.RecordOrganizationSuppression(context.Background(), "self", digest, "unsubscribed", "example.test", ""); err != nil {
+			t.Fatal(err)
+		}
+		if writes := callsWithPrefix(engine, "mutation "); len(writes) != 0 {
+			t.Errorf("an unsubscribe was written over a stored %s", reason)
+		}
+		stored["liftedAt"] = "2026-11-01T00:00:00Z"
+		if err := store.RecordOrganizationSuppression(context.Background(), "self", digest, "unsubscribed", "example.test", ""); err != nil {
+			t.Fatal(err)
+		}
+		if writes := callsWithPrefix(engine, "mutation recordOrganizationSuppression("); len(writes) != 1 {
+			t.Errorf("an unsubscribe over a lifted %s was written %d times, want once", reason, len(writes))
+		}
+	}
+	engine := &fakeEngine{}
+	if err := NewStore(engine).RecordOrganizationSuppression(context.Background(), "self", digest, "unsubscribed", "example.test", ""); err != nil {
+		t.Fatal(err)
+	}
+	want := rendered(t, "mutation recordOrganizationSuppression", map[string]any{
+		"suppressionId": organizationSuppressionID("self", digest), "accountId": "v1:accounts:account:self",
+		"emailDigest": digest, "reason": "unsubscribed", "domain": "example.test", "note": "",
+	})
+	if writes := callsWithPrefix(engine, "mutation "); len(writes) != 1 || writes[0].statement != want {
+		t.Errorf("a first unsubscribe sent %v, want %s", writes, want)
+	}
+}
