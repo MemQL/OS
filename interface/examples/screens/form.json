@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "screen": "example/form",
+  "steps": [
+    { "id": "new", "title": "New project", "lead": "Give it a name and say who can see it. You can change both later.",
+      "fields": [
+        { "id": "name", "label": "Name", "kind": "text", "required": true },
+        { "id": "contact", "label": "Contact email", "kind": "email", "required": true, "hint": "Updates about the project go here." },
+        { "id": "visibility", "label": "Who can see it", "kind": "choice", "required": true,
+          "options": [ { "id": "everyone", "label": "Everyone in the account" }, { "id": "added", "label": "Only people I add" } ] } ],
+      "actions": [
+        { "id": "create", "label": "Create project", "weight": "primary", "does": "createProject" },
+        { "id": "cancel", "label": "Cancel", "weight": "quiet", "does": "cancel" } ] }
+  ]
+}

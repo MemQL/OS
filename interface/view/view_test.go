@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/MemQL/OS/interface/catalogue"
+	"github.com/MemQL/OS/interface/examples"
 	"github.com/MemQL/OS/interface/generate"
 	"github.com/MemQL/OS/interface/identity"
 	"github.com/MemQL/OS/interface/look"
@@ -246,10 +247,11 @@ type parts struct {
 	Versions map[string][]generate.Made `json:"versions"`
 	Looks    []view.LookValues          `json:"looks"`
 	Kits     map[string]kitPart         `json:"kits"`
+	Examples []examples.Kind            `json:"examples"` // the example screens, each with its ways
 }
 
 func TestGoldenParts(t *testing.T) {
-	p := parts{Screens: shipped(), Versions: map[string][]generate.Made{}, Kits: map[string]kitPart{}}
+	p := parts{Screens: shipped(), Versions: map[string][]generate.Made{}, Kits: map[string]kitPart{}, Examples: examples.Kinds()}
 	for _, c := range p.Screens {
 		made := generate.Starters(c.Shape())
 		if len(made) != 8 {
@@ -288,6 +290,9 @@ func TestGoldenParts(t *testing.T) {
 	}
 	if len(p.Screens) != 6 || p.Screens[0].Screen != "identity/sign-in" {
 		t.Fatalf("parts.json would hold %d screens, the first %s; want six, sign-in first", len(p.Screens), p.Screens[0].Screen)
+	}
+	if len(p.Examples) != 4 {
+		t.Fatalf("parts.json would hold %d kinds of example, want four", len(p.Examples))
 	}
 	golden(t, "parts.json", p)
 }

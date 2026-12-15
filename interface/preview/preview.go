@@ -1,6 +1,7 @@
 // Package preview serves the gallery: every version of the generated screens,
-// those before sign-in and those after, side by side, in each look, mode and brand kit, on one machine. It
-// is a development tool. The gallery's own controls are drawn by hand, not
+// those before sign-in and those after, side by side, and every example
+// screen in each of its ways, in each look, mode and brand kit, on one
+// machine. It is a development tool. The gallery's own controls are drawn by hand, not
 // from a description.
 package preview
 
@@ -15,6 +16,7 @@ import (
 	"sync"
 
 	"github.com/MemQL/OS/interface/catalogue"
+	"github.com/MemQL/OS/interface/examples"
 	"github.com/MemQL/OS/interface/generate"
 	"github.com/MemQL/OS/interface/look"
 	"github.com/MemQL/OS/interface/screen"
@@ -51,9 +53,10 @@ type kitState struct {
 }
 
 type state struct {
-	Screens []screenState     `json:"screens"`
-	Looks   []view.LookValues `json:"looks"`
-	Kits    []kitState        `json:"kits"`
+	Screens  []screenState     `json:"screens"`
+	Looks    []view.LookValues `json:"looks"`
+	Kits     []kitState        `json:"kits"`
+	Examples []examples.Kind   `json:"examples"` // drawn in their ways only: no more versions, not live
 }
 
 // gallery holds the versions in memory; they are gone when the process stops.
@@ -81,6 +84,7 @@ func Handler(o Options) http.Handler {
 // newGallery makes the gallery and the routes Handler serves.
 func newGallery(o Options) (*http.ServeMux, *gallery) {
 	g := &gallery{seed: o.Seed, kits: o.Kits}
+	g.state.Examples = examples.Kinds()
 	for _, e := range catalogue.All() {
 		c := e.Contents
 		g.state.Screens = append(g.state.Screens, screenState{Name: c.Screen, Contents: c, Versions: generate.Starters(c.Shape())})

@@ -1,10 +1,10 @@
 // The house rules, held by the plain way to draw for every version it draws.
 import { test, ok, same } from "./harness";
 import {
-  COLLECTIONS, DENSITIES, LOOKS, SCREENS, contentsOf, drawAt, drawnAs, everyRoomAndWay, everyView, itemsOf, noSideways, parts, primaries, stateAt,
-  stepsOf, supplied, targets, unstage, viewOf, viewWith,
+  COLLECTIONS, DENSITIES, LOOKS, SCREENS, contentsOf, drawAt, drawnAs, everyExample, everyRoomAndWay, everyView, exampleState, itemsOf, noSideways,
+  parts, primaries, stateAt, stepsOf, supplied, targets, unstage, viewOf, viewWith, type ViewAt,
 } from "./fixtures";
-import type { Arrangement, View } from "../src/view";
+import type { Arrangement, Contents, View } from "../src/view";
 import type { FlowState } from "../src/state";
 import sampleJSON from "./data/sample.json";
 
@@ -15,15 +15,22 @@ function everyDrawing(): { name: string; view: View }[] {
   return [...everyView(), ...everyRoomAndWay()];
 }
 
-/** Calls check for every view of everyDrawing() at every step, at 320 and at 1280 pixels. */
+/** Every view of everyDrawing() at every step, then every example in every way at its own state. */
+function everyState(): ViewAt[] {
+  const out: ViewAt[] = [];
+  for (const { name, view } of everyDrawing()) {
+    for (const state of stepsOf(view)) out.push({ name, view, state });
+  }
+  return [...out, ...everyExample()];
+}
+
+/** Calls check for every view of everyState(), at 320 and at 1280 pixels. */
 function overEvery(check: (name: string, host: HTMLElement, view: View, state: FlowState, width: number) => void): void {
   try {
-    for (const { name, view } of everyDrawing()) {
-      for (const state of stepsOf(view)) {
-        for (const width of [320, 1280]) {
-          const { host } = drawAt(view, state, width);
-          check(`${name} at ${state.step}, ${width} pixels`, host, view, state, width);
-        }
+    for (const { name, view, state } of everyState()) {
+      for (const width of [320, 1280]) {
+        const { host } = drawAt(view, state, width);
+        check(`${name} at ${state.step}, ${width} pixels`, host, view, state, width);
       }
     }
   } finally {
@@ -164,19 +171,58 @@ test("plain survives the longest words allowed in a list drawn as cards, tiles o
   }
 });
 
+test("plain survives the longest words allowed in every example in every way", () => {
+  const w = (n: number) => "W".repeat(n);
+  try {
+    same(parts.examples.map((k) => k.id), ["signin", "form", "detail", "list"], "kinds of example in parts.json");
+    for (const kind of parts.examples) {
+      const contents = JSON.parse(JSON.stringify(kind.contents)) as Contents;
+      const step = contents.steps.find((s) => s.id === kind.state.step)!;
+      step.title = w(80);
+      if (step.lead) step.lead = w(240);
+      for (const f of step.facts ?? []) f.label = w(60);
+      for (const f of step.fields ?? []) {
+        f.label = w(60);
+        if (f.hint) f.hint = w(120);
+        for (const o of f.options ?? []) o.label = w(40);
+      }
+      for (const a of step.actions ?? []) a.label = w(40);
+      if (step.collection) {
+        step.collection.label = w(80);
+        for (const a of step.collection.actions ?? []) a.label = w(40);
+      }
+      const state = exampleState(kind);
+      for (const id of Object.keys(state.facts ?? {})) state.facts![id] = w(60);
+      for (const f of step.fields ?? []) if (f.kind !== "choice" && state.values[f.id]) state.values[f.id] = w(60);
+      for (const options of Object.values(state.options ?? {})) for (const o of options) o.label = w(40);
+      state.items = state.items?.map((item) => ({ ...item, label: w(80), note: w(240), marks: (item.marks ?? []).map(() => w(40)) }));
+      for (const way of kind.ways) {
+        const v = viewWith(way.arrangement, way.id, "quiet", "neutral", `example ${kind.id} ${way.id}`, "normal", contents);
+        for (const width of [320, 1280]) {
+          const { host } = drawAt(v, state, width);
+          const n = `example ${kind.id} ${way.id} at ${width}`;
+          noSideways(n, host, width);
+          nothingClipped(n, host);
+          targets(n, host);
+        }
+      }
+    }
+  } finally {
+    unstage();
+  }
+});
+
 test("plain stays usable at twice the text size", () => {
   const root = document.documentElement;
   const before = root.style.getPropertyValue("font-size");
   root.style.setProperty("font-size", "200%");
   try {
-    for (const { name, view } of everyDrawing()) {
-      for (const state of stepsOf(view)) {
-        const { host } = drawAt(view, state, 320);
-        const n = `${name} at ${state.step}`;
-        noSideways(n, host, 320);
-        nothingClipped(n, host);
-        targets(n, host);
-      }
+    for (const { name, view, state } of everyState()) {
+      const { host } = drawAt(view, state, 320);
+      const n = `${name} at ${state.step}`;
+      noSideways(n, host, 320);
+      nothingClipped(n, host);
+      targets(n, host);
     }
   } finally {
     unstage();

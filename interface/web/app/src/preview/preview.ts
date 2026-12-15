@@ -15,11 +15,20 @@ interface Made {
   origin: { by: string; generator: string; seed: number; choices: Record<string, string> };
 }
 
+/** A screen of the gallery. An example's comes with the state it is drawn at. */
+interface Screen {
+  name: string;
+  contents: Contents;
+  versions: Made[];
+  sample?: Partial<FlowState>;
+}
+
 /** What GET /_preview/state answers. */
 interface State {
-  screens: { name: string; contents: Contents; versions: Made[] }[];
+  screens: Screen[];
   looks: LookValues[];
   kits: { name: string; brand: Brand; colours: Record<string, { light: Palette; dark: Palette }> }[];
+  examples: { id: string; contents: Contents; state: Partial<FlowState>; ways: { id: string; label: string; arrangement: Arrangement }[] }[];
 }
 
 /** The gallery's choices. They are also the address's query. */
@@ -151,6 +160,7 @@ function drawControls(): void {
   );
   const more = el("button", "pv-more", "Generate more");
   more.type = "button";
+  more.disabled = isExample(choices);
   more.addEventListener("click", () => void generateMore(more));
   const enrol = el("button", "pv-more", "Add a passkey");
   enrol.type = "button";
@@ -173,12 +183,19 @@ function choose(next: Partial<Choices>): void {
 
 /**
  * The flow's state at the chosen step: busy as the step says, with the chosen
- * notice, and what a flow would hand the drawing: a value for each fact,
- * three options for a choice with none of its own, three items for a list.
+ * notice, and what a flow would hand the drawing: an example's sample data at
+ * the example's step; otherwise a value for each fact, three options for a
+ * choice with none of its own, three items for a list.
  */
 function flowState(c: Choices): FlowState {
   const step = stepOf(c);
-  const state: FlowState = { step: step.id, busy: step.busy ?? false, held: false, values: {}, ...(c.notice ? { notice: { id: c.notice } } : {}) };
+  const sample = screenOf(c).sample;
+  const state: FlowState = {
+    step: step.id, busy: step.busy ?? false, held: false, values: {},
+    ...(sample?.step === step.id ? sample : {}),
+    ...(c.notice ? { notice: { id: c.notice } } : {}),
+  };
+  if (sample) return state;
   if (step.facts?.length) state.facts = Object.fromEntries(step.facts.map((f) => [f.id, `The ${f.label.toLowerCase()}`]));
   for (const f of step.fields ?? []) {
     if (f.kind === "choice" && !f.options?.length) {
@@ -233,6 +250,11 @@ function viewOf(screen: State["screens"][number], made: Made): View | string {
   }
 }
 
+/** Whether the screen is an example: drawn in its ways only, never live. */
+function isExample(c: Choices): boolean {
+  return screenOf(c).sample !== undefined;
+}
+
 /** Why plain cannot draw the version, or "" when it can. */
 function cannotDraw(a: Arrangement): string {
   if (!plain.frames.includes(a.frame)) return "Not drawn by plain";
@@ -266,6 +288,7 @@ function nameOf(made: Made): string {
 
 /** Where the version came from. */
 function originOf(made: Made): string {
+  if (made.origin.choices.source === "example") return `Way ${made.id}`;
   return made.origin.choices.source === "starter" ? "Starter" : `Made by ${made.origin.generator}, seed ${made.origin.seed}`;
 }
 
@@ -307,6 +330,7 @@ function addCell(made: Made): void {
     return;
   }
   cells.push({ drawing: drawn, frame });
+  if (isExample(choices)) return;
   frame.title = `Open ${nameOf(made)} live`;
   frame.addEventListener("click", () => void openLive(made));
   const live = el("button", "pv-name", "Open live");
@@ -421,6 +445,14 @@ try {
   const res = await fetch("/_preview/state");
   if (!res.ok) throw new Error(`status ${res.status}`);
   state = (await res.json()) as State;
+  for (const k of state.examples ?? []) {
+    state.screens.push({
+      name: `example/${k.id}`,
+      contents: k.contents,
+      versions: k.ways.map((w) => ({ id: w.id, arrangement: w.arrangement, origin: { by: "example", generator: "", seed: 0, choices: { source: "example", name: w.label } } })),
+      sample: k.state,
+    });
+  }
   choose(fromAddress());
 } catch (e) {
   gallery.replaceChildren(el("p", "pv-note", `The preview's state could not be read: ${e instanceof Error ? e.message : String(e)}`));

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/MemQL/OS/interface/examples"
 	"github.com/MemQL/OS/interface/generate"
 	"github.com/MemQL/OS/interface/preview"
 	"github.com/MemQL/OS/interface/view"
@@ -76,6 +77,7 @@ type state struct {
 		Brand   view.Brand              `json:"brand"`
 		Colours map[string]view.Colours `json:"colours"`
 	} `json:"kits"`
+	Examples []examples.Kind `json:"examples"`
 }
 
 func serve(t *testing.T) *httptest.Server {
@@ -128,6 +130,20 @@ func TestStateHasEveryStarterForEveryScreen(t *testing.T) {
 			if c, ok := k.Colours[l]; !ok || c.Light.Background == "" || c.Dark.Background == "" {
 				t.Errorf("kit %s has no colours for %s", k.Name, l)
 			}
+		}
+	}
+}
+
+func TestStateHasTheExamples(t *testing.T) {
+	got := getState(t, serve(t)).Examples
+	want := examples.Kinds()
+	if len(got) != len(want) {
+		t.Fatalf("%d kinds of example, want %d", len(got), len(want))
+	}
+	for i, k := range want {
+		if got[i].ID != k.ID || len(got[i].Ways) != len(k.Ways) || got[i].State.Step != k.State.Step {
+			t.Errorf("example %d is %s with %d ways at %q; want %s with %d at %q",
+				i, got[i].ID, len(got[i].Ways), got[i].State.Step, k.ID, len(k.Ways), k.State.Step)
 		}
 	}
 }

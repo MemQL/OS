@@ -3299,5 +3299,843 @@
         }
       }
     }
-  }
+  },
+  "examples": [
+    {
+      "id": "signin",
+      "name": "A sign-in",
+      "group": "entry",
+      "contents": {
+        "format": 1,
+        "screen": "identity/sign-in",
+        "beforeSignIn": true,
+        "words": {
+          "reference": "Reference"
+        },
+        "steps": [
+          {
+            "id": "start",
+            "title": "Sign in",
+            "lead": "Use the passkey saved on this device.",
+            "actions": [
+              {
+                "id": "passkey",
+                "label": "Continue with a passkey",
+                "weight": "primary",
+                "does": "passkeySignIn"
+              }
+            ]
+          },
+          {
+            "id": "waiting",
+            "busy": true,
+            "title": "Waiting for your passkey",
+            "lead": "Your browser is asking you to confirm.",
+            "actions": [
+              {
+                "id": "cancel",
+                "label": "Cancel",
+                "weight": "quiet",
+                "does": "cancel"
+              }
+            ]
+          },
+          {
+            "id": "finishing",
+            "busy": true,
+            "title": "Signing you in",
+            "lead": "One moment."
+          },
+          {
+            "id": "problem",
+            "title": "That didn't work",
+            "notices": [
+              {
+                "id": "rejected",
+                "tone": "problem",
+                "text": "That passkey wasn't accepted. Try again, or use another passkey."
+              },
+              {
+                "id": "expired",
+                "tone": "problem",
+                "text": "That took too long. Try again."
+              },
+              {
+                "id": "busy",
+                "tone": "problem",
+                "text": "Too many tries. Wait a little, then try again."
+              },
+              {
+                "id": "unreachable",
+                "tone": "problem",
+                "text": "Can't reach the sign-in service. Check your connection, then try again."
+              },
+              {
+                "id": "server",
+                "tone": "problem",
+                "text": "Something went wrong on our side. Try again in a moment."
+              }
+            ],
+            "actions": [
+              {
+                "id": "retry",
+                "label": "Try again",
+                "weight": "primary",
+                "does": "passkeySignIn"
+              }
+            ]
+          },
+          {
+            "id": "unsupported",
+            "title": "This browser can't use a passkey here",
+            "lead": "Open this page in a current version of Safari or Chrome."
+          }
+        ]
+      },
+      "state": {
+        "step": "start"
+      },
+      "ways": [
+        {
+          "id": "panel",
+          "label": "In a panel, centred",
+          "arrangement": {
+            "format": 1,
+            "screen": "identity/sign-in",
+            "shape": "44d78ddfcb3943dbdf281f7463d62febac4c58f10fd9794c8d23e49bb2b6b9ed",
+            "frame": "center",
+            "regions": {
+              "main": [
+                "brand",
+                "title",
+                "lead",
+                "notices",
+                "actions"
+              ]
+            },
+            "options": {
+              "align": "center",
+              "surface": "panel",
+              "width": "narrow",
+              "actions": "full",
+              "alternatives": "divider",
+              "notices": "inline",
+              "brand": "mark-and-name",
+              "brandSize": "medium",
+              "progress": "none",
+              "asideSide": "start",
+              "collection": "cards"
+            }
+          }
+        },
+        {
+          "id": "bare",
+          "label": "Bare, left-aligned",
+          "arrangement": {
+            "format": 1,
+            "screen": "identity/sign-in",
+            "shape": "44d78ddfcb3943dbdf281f7463d62febac4c58f10fd9794c8d23e49bb2b6b9ed",
+            "frame": "center",
+            "regions": {
+              "main": [
+                "brand",
+                "title",
+                "lead",
+                "notices",
+                "actions"
+              ]
+            },
+            "options": {
+              "align": "start",
+              "surface": "plain",
+              "width": "narrow",
+              "actions": "full",
+              "alternatives": "divider",
+              "notices": "inline",
+              "brand": "mark-and-name",
+              "brandSize": "medium",
+              "progress": "none",
+              "asideSide": "start",
+              "collection": "cards"
+            }
+          }
+        },
+        {
+          "id": "split",
+          "label": "Split in two",
+          "arrangement": {
+            "format": 1,
+            "screen": "identity/sign-in",
+            "shape": "44d78ddfcb3943dbdf281f7463d62febac4c58f10fd9794c8d23e49bb2b6b9ed",
+            "frame": "split",
+            "regions": {
+              "aside": [
+                "brand"
+              ],
+              "main": [
+                "title",
+                "lead",
+                "notices",
+                "actions"
+              ]
+            },
+            "options": {
+              "align": "start",
+              "surface": "plain",
+              "width": "narrow",
+              "actions": "full",
+              "alternatives": "divider",
+              "notices": "inline",
+              "brand": "mark-and-name",
+              "brandSize": "medium",
+              "progress": "none",
+              "asideSide": "start",
+              "collection": "cards"
+            }
+          }
+        },
+        {
+          "id": "backdrop",
+          "label": "On a backdrop",
+          "arrangement": {
+            "format": 1,
+            "screen": "identity/sign-in",
+            "shape": "44d78ddfcb3943dbdf281f7463d62febac4c58f10fd9794c8d23e49bb2b6b9ed",
+            "frame": "full",
+            "regions": {
+              "backdrop": [
+                "brand"
+              ],
+              "main": [
+                "title",
+                "lead",
+                "notices",
+                "actions"
+              ]
+            },
+            "options": {
+              "align": "center",
+              "surface": "panel",
+              "width": "narrow",
+              "actions": "full",
+              "alternatives": "divider",
+              "notices": "inline",
+              "brand": "mark-and-name",
+              "brandSize": "large",
+              "progress": "none",
+              "asideSide": "start",
+              "collection": "cards"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "form",
+      "name": "A form",
+      "group": "entry",
+      "contents": {
+        "format": 1,
+        "screen": "example/form",
+        "steps": [
+          {
+            "id": "new",
+            "title": "New project",
+            "lead": "Give it a name and say who can see it. You can change both later.",
+            "fields": [
+              {
+                "id": "name",
+                "label": "Name",
+                "kind": "text",
+                "required": true
+              },
+              {
+                "id": "contact",
+                "label": "Contact email",
+                "kind": "email",
+                "required": true,
+                "hint": "Updates about the project go here."
+              },
+              {
+                "id": "visibility",
+                "label": "Who can see it",
+                "kind": "choice",
+                "required": true,
+                "options": [
+                  {
+                    "id": "everyone",
+                    "label": "Everyone in the account"
+                  },
+                  {
+                    "id": "added",
+                    "label": "Only people I add"
+                  }
+                ]
+              }
+            ],
+            "actions": [
+              {
+                "id": "create",
+                "label": "Create project",
+                "weight": "primary",
+                "does": "createProject"
+              },
+              {
+                "id": "cancel",
+                "label": "Cancel",
+                "weight": "quiet",
+                "does": "cancel"
+              }
+            ]
+          }
+        ]
+      },
+      "state": {
+        "step": "new",
+        "values": {
+          "contact": "catalogue@example.com",
+          "name": "Spring catalogue",
+          "visibility": "everyone"
+        }
+      },
+      "ways": [
+        {
+          "id": "panel",
+          "label": "In a panel",
+          "arrangement": {
+            "format": 1,
+            "screen": "example/form",
+            "shape": "026817ebcdfcf738fcb7360444fe10f3ba4213d60f4d3edcb1591066ef52eee2",
+            "frame": "center",
+            "regions": {
+              "main": [
+                "brand",
+                "title",
+                "lead",
+                "fields",
+                "actions"
+              ]
+            },
+            "options": {
+              "align": "start",
+              "surface": "panel",
+              "width": "narrow",
+              "actions": "full",
+              "alternatives": "divider",
+              "notices": "inline",
+              "brand": "mark-and-name",
+              "brandSize": "medium",
+              "progress": "none",
+              "asideSide": "start",
+              "collection": "cards"
+            }
+          }
+        },
+        {
+          "id": "bare",
+          "label": "Bare",
+          "arrangement": {
+            "format": 1,
+            "screen": "example/form",
+            "shape": "026817ebcdfcf738fcb7360444fe10f3ba4213d60f4d3edcb1591066ef52eee2",
+            "frame": "center",
+            "regions": {
+              "main": [
+                "brand",
+                "title",
+                "lead",
+                "fields",
+                "actions"
+              ]
+            },
+            "options": {
+              "align": "start",
+              "surface": "plain",
+              "width": "narrow",
+              "actions": "full",
+              "alternatives": "divider",
+              "notices": "inline",
+              "brand": "mark-and-name",
+              "brandSize": "medium",
+              "progress": "none",
+              "asideSide": "start",
+              "collection": "cards"
+            }
+          }
+        },
+        {
+          "id": "split",
+          "label": "Beside the brand",
+          "arrangement": {
+            "format": 1,
+            "screen": "example/form",
+            "shape": "026817ebcdfcf738fcb7360444fe10f3ba4213d60f4d3edcb1591066ef52eee2",
+            "frame": "split",
+            "regions": {
+              "aside": [
+                "brand"
+              ],
+              "main": [
+                "title",
+                "lead",
+                "fields",
+                "actions"
+              ]
+            },
+            "options": {
+              "align": "start",
+              "surface": "plain",
+              "width": "narrow",
+              "actions": "full",
+              "alternatives": "divider",
+              "notices": "inline",
+              "brand": "mark-and-name",
+              "brandSize": "medium",
+              "progress": "none",
+              "asideSide": "start",
+              "collection": "cards"
+            }
+          }
+        },
+        {
+          "id": "bar",
+          "label": "Under a bar",
+          "arrangement": {
+            "format": 1,
+            "screen": "example/form",
+            "shape": "026817ebcdfcf738fcb7360444fe10f3ba4213d60f4d3edcb1591066ef52eee2",
+            "frame": "top",
+            "regions": {
+              "bar": [
+                "brand"
+              ],
+              "main": [
+                "title",
+                "lead",
+                "fields",
+                "actions"
+              ]
+            },
+            "options": {
+              "align": "start",
+              "surface": "plain",
+              "width": "narrow",
+              "actions": "full",
+              "alternatives": "divider",
+              "notices": "inline",
+              "brand": "mark-and-name",
+              "brandSize": "small",
+              "progress": "none",
+              "asideSide": "start",
+              "collection": "cards"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "detail",
+      "name": "One thing",
+      "group": "things",
+      "contents": {
+        "format": 1,
+        "screen": "example/detail",
+        "steps": [
+          {
+            "id": "project",
+            "title": "Spring catalogue",
+            "lead": "The new season's catalogue, from the first photos to the printed copy.",
+            "facts": [
+              {
+                "id": "status",
+                "label": "Status"
+              },
+              {
+                "id": "owner",
+                "label": "Owner"
+              },
+              {
+                "id": "started",
+                "label": "Started"
+              },
+              {
+                "id": "due",
+                "label": "Due"
+              },
+              {
+                "id": "budget",
+                "label": "Budget used"
+              },
+              {
+                "id": "changed",
+                "label": "Last change"
+              }
+            ],
+            "actions": [
+              {
+                "id": "open",
+                "label": "Open",
+                "weight": "primary",
+                "does": "openProject"
+              },
+              {
+                "id": "share",
+                "label": "Share",
+                "weight": "secondary",
+                "does": "shareProject"
+              },
+              {
+                "id": "archive",
+                "label": "Archive",
+                "weight": "quiet",
+                "does": "archiveProject"
+              }
+            ]
+          }
+        ]
+      },
+      "state": {
+        "step": "project",
+        "facts": {
+          "budget": "62 percent",
+          "changed": "8 April 2026, by the print team",
+          "due": "24 April 2026",
+          "owner": "Design team",
+          "started": "2 March 2026",
+          "status": "On track"
+        }
+      },
+      "ways": [
+        {
+          "id": "centred",
+          "label": "Centred",
+          "arrangement": {
+            "format": 1,
+            "screen": "example/detail",
+            "shape": "9339fbb8fda33d16cbe62d92f2958ded748b3b3b96dda4e39b3c3b465cf2c62d",
+            "frame": "center",
+            "regions": {
+              "main": [
+                "brand",
+                "title",
+                "lead",
+                "facts",
+                "actions"
+              ]
+            },
+            "options": {
+              "align": "center",
+              "surface": "plain",
+              "width": "medium",
+              "actions": "full",
+              "alternatives": "divider",
+              "notices": "inline",
+              "brand": "mark-and-name",
+              "brandSize": "medium",
+              "progress": "none",
+              "asideSide": "start",
+              "collection": "cards"
+            }
+          }
+        },
+        {
+          "id": "start",
+          "label": "Left-aligned",
+          "arrangement": {
+            "format": 1,
+            "screen": "example/detail",
+            "shape": "9339fbb8fda33d16cbe62d92f2958ded748b3b3b96dda4e39b3c3b465cf2c62d",
+            "frame": "center",
+            "regions": {
+              "main": [
+                "brand",
+                "title",
+                "lead",
+                "facts",
+                "actions"
+              ]
+            },
+            "options": {
+              "align": "start",
+              "surface": "plain",
+              "width": "medium",
+              "actions": "full",
+              "alternatives": "divider",
+              "notices": "inline",
+              "brand": "mark-and-name",
+              "brandSize": "medium",
+              "progress": "none",
+              "asideSide": "start",
+              "collection": "cards"
+            }
+          }
+        },
+        {
+          "id": "split",
+          "label": "Beside the brand",
+          "arrangement": {
+            "format": 1,
+            "screen": "example/detail",
+            "shape": "9339fbb8fda33d16cbe62d92f2958ded748b3b3b96dda4e39b3c3b465cf2c62d",
+            "frame": "split",
+            "regions": {
+              "aside": [
+                "brand"
+              ],
+              "main": [
+                "title",
+                "lead",
+                "facts",
+                "actions"
+              ]
+            },
+            "options": {
+              "align": "start",
+              "surface": "plain",
+              "width": "medium",
+              "actions": "full",
+              "alternatives": "divider",
+              "notices": "inline",
+              "brand": "mark-and-name",
+              "brandSize": "medium",
+              "progress": "none",
+              "asideSide": "start",
+              "collection": "cards"
+            }
+          }
+        },
+        {
+          "id": "bar",
+          "label": "Under a bar",
+          "arrangement": {
+            "format": 1,
+            "screen": "example/detail",
+            "shape": "9339fbb8fda33d16cbe62d92f2958ded748b3b3b96dda4e39b3c3b465cf2c62d",
+            "frame": "top",
+            "regions": {
+              "bar": [
+                "brand"
+              ],
+              "main": [
+                "title",
+                "lead",
+                "facts",
+                "actions"
+              ]
+            },
+            "options": {
+              "align": "start",
+              "surface": "plain",
+              "width": "medium",
+              "actions": "full",
+              "alternatives": "divider",
+              "notices": "inline",
+              "brand": "mark-and-name",
+              "brandSize": "small",
+              "progress": "none",
+              "asideSide": "start",
+              "collection": "cards"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "list",
+      "name": "A list",
+      "group": "things",
+      "contents": {
+        "format": 1,
+        "screen": "example/list",
+        "steps": [
+          {
+            "id": "projects",
+            "title": "Projects",
+            "lead": "Everything your teams are working on.",
+            "actions": [
+              {
+                "id": "new",
+                "label": "New project",
+                "weight": "primary",
+                "does": "newProject"
+              }
+            ],
+            "collection": {
+              "id": "projects",
+              "label": "All projects",
+              "empty": "No projects yet.",
+              "actions": [
+                {
+                  "id": "open",
+                  "label": "Open",
+                  "weight": "secondary",
+                  "does": "openProject"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "state": {
+        "step": "projects",
+        "items": [
+          {
+            "id": "spring-catalogue",
+            "label": "Spring catalogue",
+            "note": "The photos are in; the layout is next.",
+            "marks": [
+              "Active",
+              "Due soon"
+            ]
+          },
+          {
+            "id": "office-move",
+            "label": "Office move",
+            "note": "Movers are booked for the last week of May.",
+            "marks": [
+              "Active"
+            ]
+          },
+          {
+            "id": "website-refresh",
+            "label": "Website refresh",
+            "note": "Waiting for the new photos.",
+            "marks": [
+              "Paused"
+            ]
+          },
+          {
+            "id": "welcome-pack",
+            "label": "Welcome pack",
+            "note": "A box for the people who start this summer.",
+            "marks": [
+              "Active"
+            ]
+          },
+          {
+            "id": "annual-report",
+            "label": "Annual report",
+            "note": "The figures are due from the finance team on Friday.",
+            "marks": [
+              "Active",
+              "Due soon"
+            ]
+          },
+          {
+            "id": "training-days",
+            "label": "Training days",
+            "note": "Two days in the autumn; the place is not chosen yet.",
+            "marks": [
+              "Paused"
+            ]
+          }
+        ]
+      },
+      "ways": [
+        {
+          "id": "cards",
+          "label": "Cards",
+          "arrangement": {
+            "format": 1,
+            "screen": "example/list",
+            "shape": "ab8f752db843d9e9ec4ade1ffac7a740b87fdb98b4dc7246aa4c39bc333cb9ff",
+            "frame": "top",
+            "regions": {
+              "bar": [
+                "brand"
+              ],
+              "main": [
+                "title",
+                "lead",
+                "actions",
+                "collection"
+              ]
+            },
+            "options": {
+              "align": "start",
+              "surface": "plain",
+              "width": "wide",
+              "actions": "start",
+              "alternatives": "divider",
+              "notices": "inline",
+              "brand": "mark-and-name",
+              "brandSize": "small",
+              "progress": "none",
+              "asideSide": "start",
+              "collection": "cards"
+            }
+          }
+        },
+        {
+          "id": "tiles",
+          "label": "Small tiles",
+          "arrangement": {
+            "format": 1,
+            "screen": "example/list",
+            "shape": "ab8f752db843d9e9ec4ade1ffac7a740b87fdb98b4dc7246aa4c39bc333cb9ff",
+            "frame": "top",
+            "regions": {
+              "bar": [
+                "brand"
+              ],
+              "main": [
+                "title",
+                "lead",
+                "actions",
+                "collection"
+              ]
+            },
+            "options": {
+              "align": "start",
+              "surface": "plain",
+              "width": "wide",
+              "actions": "start",
+              "alternatives": "divider",
+              "notices": "inline",
+              "brand": "mark-and-name",
+              "brandSize": "small",
+              "progress": "none",
+              "asideSide": "start",
+              "collection": "tiles"
+            }
+          }
+        },
+        {
+          "id": "rows",
+          "label": "Rows",
+          "arrangement": {
+            "format": 1,
+            "screen": "example/list",
+            "shape": "ab8f752db843d9e9ec4ade1ffac7a740b87fdb98b4dc7246aa4c39bc333cb9ff",
+            "frame": "top",
+            "regions": {
+              "bar": [
+                "brand"
+              ],
+              "main": [
+                "title",
+                "lead",
+                "actions",
+                "collection"
+              ]
+            },
+            "options": {
+              "align": "start",
+              "surface": "plain",
+              "width": "wide",
+              "actions": "start",
+              "alternatives": "divider",
+              "notices": "inline",
+              "brand": "mark-and-name",
+              "brandSize": "small",
+              "progress": "none",
+              "asideSide": "start",
+              "collection": "rows"
+            }
+          }
+        }
+      ],
+      "room": "rows"
+    }
+  ]
 }

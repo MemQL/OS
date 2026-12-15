@@ -16,11 +16,26 @@ interface Made {
   origin: { choices: Record<string, string> };
 }
 
+/**
+ * One kind of example screen (interface/examples): its contents, the part of
+ * a flow's state it is drawn with, and its ways.
+ */
+export interface ExampleKind {
+  id: string;
+  name: string;
+  group: string;
+  contents: Contents;
+  state: Pick<FlowState, "step"> & Partial<Pick<FlowState, "values" | "facts" | "options" | "items">>;
+  ways: { id: string; label: string; arrangement: Arrangement }[];
+  room?: string;
+}
+
 interface Parts {
   screens: Contents[];
   versions: Record<string, Made[]>;
   looks: View["look"][];
   kits: Record<KitId, { brand: View["brand"]; colours: Record<LookId, View["colours"]> }>;
+  examples: ExampleKind[];
 }
 
 export const parts = partsJSON as unknown as Parts;
@@ -81,13 +96,16 @@ export const COLLECTIONS: readonly Options["collection"][] = ["cards", "tiles", 
  * named, and passes it through parseView. It throws, naming the version,
  * when the page would draw the built-in arrangement instead of this one.
  */
-export function viewWith(arrangement: Arrangement, id: string, look: LookId, kit: KitId, name: string, density: Density = "normal"): View {
+export function viewWith(
+  arrangement: Arrangement, id: string, look: LookId, kit: KitId, name: string, density: Density = "normal",
+  contents: Contents = contentsOf(arrangement.screen),
+): View {
   const k = parts.kits[kit];
   const raw = {
     format: 1,
     screen: arrangement.screen,
     version: id,
-    contents: contentsOf(arrangement.screen),
+    contents,
     arrangement,
     look: lookOf(look),
     density,
@@ -166,6 +184,40 @@ export function everyRoomAndWay(): { name: string; view: View }[] {
       for (const way of ["tiles", "rows"] as const) {
         out.push({ name: `${name} as ${way}`, view: drawnAs(viewOf(screen, i, "quiet", "neutral"), way) });
       }
+    }
+  }
+  return out;
+}
+
+/** A view drawn at one state. */
+export interface ViewAt {
+  name: string;
+  view: View;
+  state: FlowState;
+}
+
+/** The example's own state, as a flow hands it to the drawing. */
+export function exampleState(kind: ExampleKind): FlowState {
+  return { busy: false, held: false, values: {}, ...JSON.parse(JSON.stringify(kind.state)) };
+}
+
+/**
+ * Every example in every way, at its own state, in both looks with the
+ * neutral kit and in quiet in the rooms compact and roomy.
+ */
+export function everyExample(): ViewAt[] {
+  const out: ViewAt[] = [];
+  for (const kind of parts.examples) {
+    for (const way of kind.ways) {
+      const name = `example ${kind.id} ${way.id}`;
+      const add = (look: LookId, density: Density) => {
+        const n = `${name} ${look} ${density}`;
+        out.push({ name: n, view: viewWith(way.arrangement, way.id, look, "neutral", n, density, kind.contents), state: exampleState(kind) });
+      };
+      add("quiet", "normal");
+      add("paper", "normal");
+      add("quiet", "compact");
+      add("quiet", "roomy");
     }
   }
   return out;

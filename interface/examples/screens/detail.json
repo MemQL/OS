@@ -1,0 +1,18 @@
+{
+  "format": 1,
+  "screen": "example/detail",
+  "steps": [
+    { "id": "project", "title": "Spring catalogue", "lead": "The new season's catalogue, from the first photos to the printed copy.",
+      "facts": [
+        { "id": "status", "label": "Status" },
+        { "id": "owner", "label": "Owner" },
+        { "id": "started", "label": "Started" },
+        { "id": "due", "label": "Due" },
+        { "id": "budget", "label": "Budget used" },
+        { "id": "changed", "label": "Last change" } ],
+      "actions": [
+        { "id": "open", "label": "Open", "weight": "primary", "does": "openProject" },
+        { "id": "share", "label": "Share", "weight": "secondary", "does": "shareProject" },
+        { "id": "archive", "label": "Archive", "weight": "quiet", "does": "archiveProject" } ] }
+  ]
+}

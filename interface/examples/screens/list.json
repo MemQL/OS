@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "screen": "example/list",
+  "steps": [
+    { "id": "projects", "title": "Projects", "lead": "Everything your teams are working on.",
+      "actions": [
+        { "id": "new", "label": "New project", "weight": "primary", "does": "newProject" } ],
+      "collection": { "id": "projects", "label": "All projects", "empty": "No projects yet.",
+        "actions": [
+          { "id": "open", "label": "Open", "weight": "secondary", "does": "openProject" } ] } }
+  ]
+}
