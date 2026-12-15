@@ -733,6 +733,12 @@
               "does": "openScreens"
             },
             {
+              "id": "look",
+              "label": "Your look",
+              "weight": "secondary",
+              "does": "openLook"
+            },
+            {
               "id": "sign-out",
               "label": "Sign out",
               "weight": "quiet",
@@ -784,6 +790,279 @@
           "title",
           "lead",
           "facts",
+          "actions"
+        ]
+      },
+      "options": {
+        "align": "start",
+        "surface": "plain",
+        "width": "narrow",
+        "actions": "full",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "mark-and-name",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "start",
+        "collection": "cards"
+      }
+    },
+    "look": {
+      "id": "quiet",
+      "name": "Quiet",
+      "family": "plain",
+      "skin": false,
+      "type": {
+        "text": "ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+        "display": "ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+        "size": {
+          "body": 16,
+          "lead": 18,
+          "small": 14,
+          "title": 30
+        },
+        "weight": {
+          "regular": 400,
+          "strong": 600
+        },
+        "leading": {
+          "body": 1.5,
+          "tight": 1.15
+        },
+        "tracking": {
+          "body": 0,
+          "title": -0.02
+        }
+      },
+      "brandSizes": {
+        "mark": {
+          "large": 48,
+          "medium": 32,
+          "small": 24
+        },
+        "name": {
+          "large": 24,
+          "medium": 18,
+          "small": 16
+        }
+      },
+      "space": [
+        0,
+        4,
+        8,
+        12,
+        16,
+        24,
+        32,
+        48,
+        64,
+        96
+      ],
+      "shape": {
+        "control": 8,
+        "panel": 12,
+        "line": 1
+      },
+      "control": {
+        "height": {
+          "compact": 44,
+          "normal": 48,
+          "roomy": 56
+        },
+        "pad": 20
+      },
+      "motion": {
+        "fast": 120,
+        "base": 200,
+        "curve": "cubic-bezier(0.2, 0, 0, 1)"
+      }
+    },
+    "density": "normal",
+    "brand": {
+      "name": "MemQL OS"
+    },
+    "colours": {
+      "light": {
+        "background": "#FFFFFF",
+        "surface": "#F8F8F8",
+        "text": "#171717",
+        "textQuiet": "#666666",
+        "line": "#E3E3E3",
+        "lineStrong": "#848484",
+        "accent": "#404040",
+        "accentEdge": "#404040",
+        "onAccent": "#FFFFFF",
+        "focus": "#404040",
+        "problem": "#B42318",
+        "success": "#067647",
+        "sunken": "#F3F3F3",
+        "wash": "#E8E8E8",
+        "accentText": "#404040",
+        "shade": "#171717",
+        "brand": "#404040",
+        "onBrand": "#FFFFFF"
+      },
+      "dark": {
+        "background": "#171717",
+        "surface": "#1E1E1E",
+        "text": "#F5F5F5",
+        "textQuiet": "#A1A1A1",
+        "line": "#323232",
+        "lineStrong": "#7B7B7B",
+        "accent": "#D4D4D4",
+        "accentEdge": "#D4D4D4",
+        "onAccent": "#171717",
+        "focus": "#D4D4D4",
+        "problem": "#F97066",
+        "success": "#47CD89",
+        "sunken": "#161616",
+        "wash": "#2E2E2E",
+        "accentText": "#D4D4D4",
+        "shade": "#000000",
+        "brand": "#535353",
+        "onBrand": "#F5F5F5"
+      }
+    },
+    "draw": "plain"
+  },
+  "os/look": {
+    "format": 1,
+    "screen": "os/look",
+    "version": "2596ba4643fe252e48b20c91b56fa6d52addb6a22f73e69d8f2a59e72a785581",
+    "contents": {
+      "format": 1,
+      "screen": "os/look",
+      "words": {
+        "account": "As the account",
+        "compact": "Tight",
+        "dark": "Dark",
+        "device": "As this device",
+        "light": "Light",
+        "normal": "Balanced",
+        "reference": "Reference",
+        "roomy": "Airy"
+      },
+      "steps": [
+        {
+          "id": "loading",
+          "busy": true,
+          "title": "Your look",
+          "lead": "One moment."
+        },
+        {
+          "id": "look",
+          "title": "Your look",
+          "lead": "How your screens are drawn. A change is saved at once.",
+          "notices": [
+            {
+              "id": "refused",
+              "tone": "problem",
+              "text": "You can't change this."
+            },
+            {
+              "id": "changed",
+              "tone": "problem",
+              "text": "Your look changed in another tab. Try again."
+            },
+            {
+              "id": "unreachable",
+              "tone": "problem",
+              "text": "Can't reach the instance. Check your connection, then try again."
+            },
+            {
+              "id": "server",
+              "tone": "problem",
+              "text": "Something went wrong on our side. Try again in a moment."
+            }
+          ],
+          "fields": [
+            {
+              "id": "look",
+              "label": "Style",
+              "kind": "choice",
+              "required": true,
+              "does": "pickLook"
+            },
+            {
+              "id": "kit",
+              "label": "Colour",
+              "kind": "choice",
+              "required": true,
+              "does": "pickKit"
+            },
+            {
+              "id": "density",
+              "label": "Room",
+              "kind": "choice",
+              "required": true,
+              "does": "pickRoom"
+            },
+            {
+              "id": "mode",
+              "label": "Light or dark",
+              "kind": "choice",
+              "required": true,
+              "does": "pickMode"
+            }
+          ],
+          "actions": [
+            {
+              "id": "home",
+              "label": "Home",
+              "weight": "quiet",
+              "does": "openHome"
+            }
+          ]
+        },
+        {
+          "id": "problem",
+          "title": "That didn't work",
+          "notices": [
+            {
+              "id": "refused",
+              "tone": "problem",
+              "text": "Your account can't change your look."
+            },
+            {
+              "id": "unreachable",
+              "tone": "problem",
+              "text": "Can't reach the instance. Check your connection, then try again."
+            },
+            {
+              "id": "server",
+              "tone": "problem",
+              "text": "Something went wrong on our side. Try again in a moment."
+            }
+          ],
+          "actions": [
+            {
+              "id": "retry",
+              "label": "Try again",
+              "weight": "primary",
+              "does": "load"
+            },
+            {
+              "id": "home",
+              "label": "Home",
+              "weight": "quiet",
+              "does": "openHome"
+            }
+          ]
+        }
+      ]
+    },
+    "arrangement": {
+      "format": 1,
+      "screen": "os/look",
+      "shape": "1cf801e9ef65236c7f17e93696e5031c5b164be6cde9d27cf842fa9815a89cc6",
+      "frame": "center",
+      "regions": {
+        "main": [
+          "brand",
+          "notices",
+          "title",
+          "lead",
+          "fields",
           "actions"
         ]
       },
@@ -1139,7 +1418,9 @@
         "look-paper": "Paper",
         "look-quiet": "Quiet",
         "reference": "Reference",
-        "starter": "Starter"
+        "starter": "Starter",
+        "stop-mine": "Stop using for me",
+        "yours": "Yours"
       },
       "steps": [
         {
@@ -1284,6 +1565,12 @@
                 "toggle": true
               },
               {
+                "id": "use-mine",
+                "label": "Use for me",
+                "weight": "quiet",
+                "does": "useForMe"
+              },
+              {
                 "id": "make-default",
                 "label": "Make default",
                 "weight": "secondary",
@@ -1404,6 +1691,12 @@
                 "weight": "quiet",
                 "does": "dislike",
                 "toggle": true
+              },
+              {
+                "id": "use-mine",
+                "label": "Use for me",
+                "weight": "quiet",
+                "does": "useForMe"
               }
             ]
           }

@@ -20,7 +20,7 @@ function homeWith(answers: Record<string, ApiAnswer>) {
   const api = fakeApi(answers);
   const clock = fakePorts().clock;
   const ended: string[] = [];
-  const flow = homeFlow(api, { openScreens: () => ended.push("openScreens"), signOut: () => ended.push("signOut") }, { clock, words: WORDS });
+  const flow = homeFlow(api, { openScreens: () => ended.push("openScreens"), openLook: () => ended.push("openLook"), signOut: () => ended.push("signOut") }, { clock, words: WORDS });
   return { api, clock, ended, flow, seen: watched(flow) };
 }
 
@@ -113,4 +113,11 @@ test("home loads again after a reset within the gate's pause", async () => {
   await settled();
   same(home.flow.state().step, "home", "the step after the reset");
   same(home.api.calls.filter((c) => c === "query currentUser").length, 2, "loads");
+});
+
+test("home's Your look opens Your look", async () => {
+  const home = homeWith({ currentUser: USER, myAccounts: ONE });
+  await settled();
+  await home.flow.act("openLook");
+  same(home.ended, ["openLook"], "the ends");
 });

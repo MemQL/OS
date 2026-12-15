@@ -1,0 +1,29 @@
+{
+  "format": 1,
+  "screen": "os/look",
+  "words": { "reference": "Reference", "account": "As the account", "device": "As this device", "light": "Light", "dark": "Dark", "compact": "Tight", "normal": "Balanced", "roomy": "Airy" },
+  "steps": [
+    { "id": "loading", "busy": true, "title": "Your look", "lead": "One moment." },
+    { "id": "look", "title": "Your look", "lead": "How your screens are drawn. A change is saved at once.",
+      "notices": [
+        { "id": "refused", "tone": "problem", "text": "You can't change this." },
+        { "id": "changed", "tone": "problem", "text": "Your look changed in another tab. Try again." },
+        { "id": "unreachable", "tone": "problem", "text": "Can't reach the instance. Check your connection, then try again." },
+        { "id": "server", "tone": "problem", "text": "Something went wrong on our side. Try again in a moment." } ],
+      "fields": [
+        { "id": "look", "label": "Style", "kind": "choice", "required": true, "does": "pickLook" },
+        { "id": "kit", "label": "Colour", "kind": "choice", "required": true, "does": "pickKit" },
+        { "id": "density", "label": "Room", "kind": "choice", "required": true, "does": "pickRoom" },
+        { "id": "mode", "label": "Light or dark", "kind": "choice", "required": true, "does": "pickMode" } ],
+      "actions": [
+        { "id": "home", "label": "Home", "weight": "quiet", "does": "openHome" } ] },
+    { "id": "problem", "title": "That didn't work",
+      "notices": [
+        { "id": "refused", "tone": "problem", "text": "Your account can't change your look." },
+        { "id": "unreachable", "tone": "problem", "text": "Can't reach the instance. Check your connection, then try again." },
+        { "id": "server", "tone": "problem", "text": "Something went wrong on our side. Try again in a moment." } ],
+      "actions": [
+        { "id": "retry", "label": "Try again", "weight": "primary", "does": "load" },
+        { "id": "home", "label": "Home", "weight": "quiet", "does": "openHome" } ] }
+  ]
+}

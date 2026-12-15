@@ -138,15 +138,21 @@ function textField(f: Field, { state, idPrefix }: RoleInput): HTMLElement {
   return wrap;
 }
 
+/** The most options a choice draws as radio buttons; with more it is a list to pick from. */
+export const MOST_RADIOS = 8;
+
 /**
  * A choice: a group of radio buttons named by the field's label, one for
  * each option, the field's own or else the state's. With no options it is
- * not drawn. The radio buttons' name is the field's id, with the drawing's
- * prefix, so the radio buttons of a preview make no group with the page's.
+ * not drawn; with more than MOST_RADIOS it is a select (selectField). The
+ * radio buttons' name is the field's id, with the drawing's prefix, so the
+ * radio buttons of a preview make no group with the page's.
  */
-function choiceField(f: Field, { state, idPrefix, pick }: RoleInput): HTMLElement | null {
+function choiceField(f: Field, input: RoleInput): HTMLElement | null {
+  const { state, idPrefix, pick } = input;
   const options = f.options?.length ? f.options : state.options?.[f.id] ?? [];
   if (!options.length) return null;
+  if (options.length > MOST_RADIOS) return selectField(f, options, input);
   const set = el("fieldset", "mi-choice");
   set.append(el("legend", undefined, f.label));
   const box = el("div", "mi-options");
@@ -163,6 +169,38 @@ function choiceField(f: Field, { state, idPrefix, pick }: RoleInput): HTMLElemen
   set.append(box);
   set.addEventListener("change", () => pick(f));
   return set;
+}
+
+/**
+ * A long choice: a select in a field, as a text box is, with its label for
+ * it, one option for each. It carries the class mi-select for what differs
+ * from a text box: its arrow and the room at its end. Its name is the
+ * field's id, as a text box's is; its id has the drawing's prefix.
+ */
+function selectField(f: Field, options: readonly { id: string; label: string }[], { state, idPrefix, pick }: RoleInput): HTMLElement {
+  const wrap = el("div", "mi-field");
+  const label = el("label", undefined, f.label);
+  label.htmlFor = idPrefix + f.id;
+  const select = el("select", "mi-select");
+  select.id = idPrefix + f.id;
+  select.name = f.id;
+  if (f.required) select.required = true;
+  for (const o of options) {
+    const option = el("option", undefined, o.label);
+    option.value = o.id;
+    select.append(option);
+  }
+  select.value = state.values[f.id] ?? "";
+  if (!options.some((o) => o.id === select.value)) select.selectedIndex = -1;
+  select.addEventListener("change", () => pick(f));
+  wrap.append(label, select);
+  if (f.hint) {
+    const hint = el("p", "mi-hint", f.hint);
+    hint.id = `${idPrefix}${f.id}-hint`;
+    select.setAttribute("aria-describedby", hint.id);
+    wrap.append(hint);
+  }
+  return wrap;
 }
 
 /** Each field: a text box with its label and hint, or a choice. Its value is what the state holds. */

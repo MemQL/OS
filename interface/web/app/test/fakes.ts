@@ -179,6 +179,7 @@ export const CATALOGUE: readonly { name: string; label: string }[] = [
   { name: "os/home", label: "Home" },
   { name: "os/screens", label: "Screens" },
   { name: "os/sandbox", label: "Sandbox" },
+  { name: "os/look", label: "Your look" },
 ];
 
 /** A version as a fake instance holds it, and as its list answers it. */
@@ -209,7 +210,7 @@ const COLLECTIONS = ["cards", "tiles", "rows"];
 export function fakeScreens(o: { starters?: number; generated?: number; limit?: number; mayManage?: boolean; density?: string } = {}) {
   const limit = o.limit ?? 40;
   const mayManage = o.mayManage ?? true;
-  const lists = new Map<string, { default: string; versions: FakeVersion[]; generated: number }>();
+  const lists = new Map<string, { default: string; versions: FakeVersion[]; generated: number; mine: string }>();
   let look = "quiet";
   let density = o.density ?? "normal";
 
@@ -229,7 +230,7 @@ export function fakeScreens(o: { starters?: number; generated?: number; limit?: 
     });
     const versions = Array.from({ length: o.starters ?? 3 }, (_, i) => made(i, false));
     for (let i = 0; i < (o.generated ?? 0); i++) versions.push(made(i, true));
-    list = { default: versions[0]!.id, versions, generated: o.generated ?? 0 };
+    list = { default: versions[0]!.id, versions, generated: o.generated ?? 0, mine: "" };
     lists.set(screen, list);
     return list;
   };
@@ -248,6 +249,7 @@ export function fakeScreens(o: { starters?: number; generated?: number; limit?: 
       generated: l.generated,
       versions: l.versions.map((v) => ({ ...v })),
       screens: CATALOGUE.map((s) => ({ ...s })),
+      mine: l.mine,
     });
   };
   const denied: ApiOutcome = { kind: "refused", code: "PermissionDenied", reference: "ERR-DENIED" };
@@ -289,6 +291,16 @@ export function fakeScreens(o: { starters?: number; generated?: number; limit?: 
       }
       return listing(screenOf(args));
     },
+    interfaceOwnChoiceSet(args) {
+      const l = listOf(screenOf(args));
+      if (!l.versions.some((v) => v.id === args["versionId"])) return { kind: "refused", code: "InvalidArgument", reference: "ERR-MINE" };
+      l.mine = String(args["versionId"]);
+      return listing(screenOf(args));
+    },
+    interfaceOwnChoiceClear(args) {
+      listOf(screenOf(args)).mine = "";
+      return listing(screenOf(args));
+    },
     interfaceViewRead(args) {
       const view = JSON.parse(JSON.stringify(VIEWS[screenOf(args)])) as Record<string, unknown>;
       view["look"] = { ...(view["look"] as object), id: args["look"] ?? look };
@@ -305,5 +317,62 @@ export function fakeScreens(o: { starters?: number; generated?: number; limit?: 
     look: () => look,
     /** The room saved for the account. */
     density: () => density,
+    /** The person's own choice of a version of the screen, or "". */
+    mine: (screen: string) => listOf(screen).mine,
   };
+}
+
+/** The looks of the instance as the welcome's document names them: three, in order. */
+export const LOOK_NAMES: readonly { id: string; name: string; label: string; family: string }[] = [
+  { id: "quiet", name: "Quiet", label: "Calm and plain", family: "plain" },
+  { id: "tidy", name: "Tidy", label: "Neat and light", family: "plain" },
+  { id: "paper", name: "Paper", label: "Warm and printed", family: "plain" },
+];
+
+/** A person's look as the instance keeps it: their own values, "" for "as the account". */
+export interface FakeOwnLook {
+  look: string;
+  kit: string;
+  density: string;
+  mode: string;
+}
+
+/**
+ * The person's look as interfaceLookRead and interfaceLookSet keep and answer
+ * it, with the kits the account offers. A value not on its list is refused,
+ * as the instance refuses it, and nothing is saved.
+ */
+export function fakeOwnLook(o: { kits?: { id: string; name: string }[]; own?: Partial<FakeOwnLook> } = {}) {
+  const kits = o.kits ?? [{ id: "evergreen", name: "Evergreen" }];
+  const own: FakeOwnLook = { look: "", kit: "", density: "", mode: "", ...o.own };
+  const allowed: Record<keyof FakeOwnLook, string[]> = {
+    look: ["", ...LOOK_NAMES.map((l) => l.id)],
+    kit: ["", ...kits.map((k) => k.id)],
+    density: ["", "compact", "normal", "roomy"],
+    mode: ["", "auto", "light", "dark"],
+  };
+  const answer = (): ApiOutcome =>
+    rows({
+      has: false,
+      ...own,
+      effective: { look: own.look || "quiet", kit: own.kit || kits[0]!.id, density: own.density || "normal", mode: own.mode || "auto", signInWay: "panel" },
+      taste: { v: 1, looks: {}, traits: {}, ways: {} },
+      picks: [],
+      pickedAt: "",
+      snoozedAt: "",
+      card: "none",
+      kits: kits.map((k) => ({ ...k })),
+    });
+  const answers: Record<string, ApiAnswer> = {
+    interfaceLookRead: answer,
+    interfaceLookSet(args) {
+      const keys = Object.keys(allowed) as (keyof FakeOwnLook)[];
+      for (const key of keys) {
+        if (args[key] !== undefined && !allowed[key].includes(String(args[key]))) return { kind: "refused", code: "InvalidArgument", reference: "ERR-LOOK" };
+      }
+      for (const key of keys) if (args[key] !== undefined) own[key] = String(args[key]);
+      return answer();
+    },
+  };
+  return { answers, own: () => ({ ...own }) };
 }

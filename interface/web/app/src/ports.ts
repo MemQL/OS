@@ -74,8 +74,11 @@ export interface Clock {
 /** What the instance's API answered a call. */
 export type ApiOutcome =
   | { kind: "rows"; rows: Record<string, unknown>[] }
-  /** The operation said no: InvalidArgument, PermissionDenied, Internal. */
-  | { kind: "refused"; code: string; reference: string }
+  /**
+   * The operation said no: InvalidArgument, PermissionDenied, Internal; with
+   * the reason its details give, when they give one, such as "changed".
+   */
+  | { kind: "refused"; code: string; reference: string; reason?: string }
   /** The session has ended. */
   | { kind: "signedOut" }
   /** No answer within 30 seconds, or no connection. */

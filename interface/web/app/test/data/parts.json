@@ -280,6 +280,12 @@
               "does": "openScreens"
             },
             {
+              "id": "look",
+              "label": "Your look",
+              "weight": "secondary",
+              "does": "openLook"
+            },
+            {
               "id": "sign-out",
               "label": "Sign out",
               "weight": "quiet",
@@ -330,7 +336,9 @@
         "look-paper": "Paper",
         "look-quiet": "Quiet",
         "reference": "Reference",
-        "starter": "Starter"
+        "starter": "Starter",
+        "stop-mine": "Stop using for me",
+        "yours": "Yours"
       },
       "steps": [
         {
@@ -475,6 +483,12 @@
                 "toggle": true
               },
               {
+                "id": "use-mine",
+                "label": "Use for me",
+                "weight": "quiet",
+                "does": "useForMe"
+              },
+              {
                 "id": "make-default",
                 "label": "Make default",
                 "weight": "secondary",
@@ -595,6 +609,12 @@
                 "weight": "quiet",
                 "does": "dislike",
                 "toggle": true
+              },
+              {
+                "id": "use-mine",
+                "label": "Use for me",
+                "weight": "quiet",
+                "does": "useForMe"
               }
             ]
           }
@@ -692,6 +712,128 @@
               "label": "Sign out",
               "weight": "quiet",
               "does": "signOut"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "format": 1,
+      "screen": "os/look",
+      "words": {
+        "account": "As the account",
+        "compact": "Tight",
+        "dark": "Dark",
+        "device": "As this device",
+        "light": "Light",
+        "normal": "Balanced",
+        "reference": "Reference",
+        "roomy": "Airy"
+      },
+      "steps": [
+        {
+          "id": "loading",
+          "busy": true,
+          "title": "Your look",
+          "lead": "One moment."
+        },
+        {
+          "id": "look",
+          "title": "Your look",
+          "lead": "How your screens are drawn. A change is saved at once.",
+          "notices": [
+            {
+              "id": "refused",
+              "tone": "problem",
+              "text": "You can't change this."
+            },
+            {
+              "id": "changed",
+              "tone": "problem",
+              "text": "Your look changed in another tab. Try again."
+            },
+            {
+              "id": "unreachable",
+              "tone": "problem",
+              "text": "Can't reach the instance. Check your connection, then try again."
+            },
+            {
+              "id": "server",
+              "tone": "problem",
+              "text": "Something went wrong on our side. Try again in a moment."
+            }
+          ],
+          "fields": [
+            {
+              "id": "look",
+              "label": "Style",
+              "kind": "choice",
+              "required": true,
+              "does": "pickLook"
+            },
+            {
+              "id": "kit",
+              "label": "Colour",
+              "kind": "choice",
+              "required": true,
+              "does": "pickKit"
+            },
+            {
+              "id": "density",
+              "label": "Room",
+              "kind": "choice",
+              "required": true,
+              "does": "pickRoom"
+            },
+            {
+              "id": "mode",
+              "label": "Light or dark",
+              "kind": "choice",
+              "required": true,
+              "does": "pickMode"
+            }
+          ],
+          "actions": [
+            {
+              "id": "home",
+              "label": "Home",
+              "weight": "quiet",
+              "does": "openHome"
+            }
+          ]
+        },
+        {
+          "id": "problem",
+          "title": "That didn't work",
+          "notices": [
+            {
+              "id": "refused",
+              "tone": "problem",
+              "text": "Your account can't change your look."
+            },
+            {
+              "id": "unreachable",
+              "tone": "problem",
+              "text": "Can't reach the instance. Check your connection, then try again."
+            },
+            {
+              "id": "server",
+              "tone": "problem",
+              "text": "Something went wrong on our side. Try again in a moment."
+            }
+          ],
+          "actions": [
+            {
+              "id": "retry",
+              "label": "Try again",
+              "weight": "primary",
+              "does": "load"
+            },
+            {
+              "id": "home",
+              "label": "Home",
+              "weight": "quiet",
+              "does": "openHome"
             }
           ]
         }
@@ -2011,6 +2153,347 @@
               "lead",
               "facts",
               "notices",
+              "actions"
+            ]
+          },
+          "options": {
+            "align": "start",
+            "surface": "panel",
+            "width": "narrow",
+            "actions": "full",
+            "alternatives": "divider",
+            "notices": "inline",
+            "brand": "mark-and-name",
+            "brandSize": "medium",
+            "progress": "none",
+            "asideSide": "start",
+            "collection": "cards"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "full-panel-brand",
+            "source": "starter"
+          }
+        }
+      }
+    ],
+    "os/look": [
+      {
+        "id": "ccb01e34e5350a25b5ae0b7ec1518b5fa3524d5021d675a99df3400a0883144f",
+        "arrangement": {
+          "format": 1,
+          "screen": "os/look",
+          "shape": "1cf801e9ef65236c7f17e93696e5031c5b164be6cde9d27cf842fa9815a89cc6",
+          "frame": "center",
+          "regions": {
+            "main": [
+              "brand",
+              "title",
+              "lead",
+              "notices",
+              "fields",
+              "actions"
+            ]
+          },
+          "options": {
+            "align": "center",
+            "surface": "panel",
+            "width": "narrow",
+            "actions": "full",
+            "alternatives": "divider",
+            "notices": "inline",
+            "brand": "mark-and-name",
+            "brandSize": "medium",
+            "progress": "none",
+            "asideSide": "start",
+            "collection": "cards"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "centered-panel",
+            "source": "starter"
+          }
+        }
+      },
+      {
+        "id": "2596ba4643fe252e48b20c91b56fa6d52addb6a22f73e69d8f2a59e72a785581",
+        "arrangement": {
+          "format": 1,
+          "screen": "os/look",
+          "shape": "1cf801e9ef65236c7f17e93696e5031c5b164be6cde9d27cf842fa9815a89cc6",
+          "frame": "center",
+          "regions": {
+            "main": [
+              "brand",
+              "notices",
+              "title",
+              "lead",
+              "fields",
+              "actions"
+            ]
+          },
+          "options": {
+            "align": "start",
+            "surface": "plain",
+            "width": "narrow",
+            "actions": "full",
+            "alternatives": "divider",
+            "notices": "inline",
+            "brand": "mark-and-name",
+            "brandSize": "small",
+            "progress": "none",
+            "asideSide": "start",
+            "collection": "cards"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "centered-plain",
+            "source": "starter"
+          }
+        }
+      },
+      {
+        "id": "c78973b8306bced672ac329356263a1f797f9d222449dd4bd9f96d3cd88b26b4",
+        "arrangement": {
+          "format": 1,
+          "screen": "os/look",
+          "shape": "1cf801e9ef65236c7f17e93696e5031c5b164be6cde9d27cf842fa9815a89cc6",
+          "frame": "split",
+          "regions": {
+            "aside": [
+              "brand"
+            ],
+            "main": [
+              "title",
+              "lead",
+              "notices",
+              "fields",
+              "actions"
+            ]
+          },
+          "options": {
+            "align": "start",
+            "surface": "plain",
+            "width": "narrow",
+            "actions": "full",
+            "alternatives": "divider",
+            "notices": "inline",
+            "brand": "mark-and-name",
+            "brandSize": "large",
+            "progress": "none",
+            "asideSide": "start",
+            "collection": "cards"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "split-brand",
+            "source": "starter"
+          }
+        }
+      },
+      {
+        "id": "41905c913ac6f1533eb5dc6e24192c50d3864ddaaa21eab5110c14231a21d729",
+        "arrangement": {
+          "format": 1,
+          "screen": "os/look",
+          "shape": "1cf801e9ef65236c7f17e93696e5031c5b164be6cde9d27cf842fa9815a89cc6",
+          "frame": "split",
+          "regions": {
+            "aside": [
+              "brand"
+            ],
+            "main": [
+              "title",
+              "lead",
+              "notices",
+              "fields",
+              "actions"
+            ]
+          },
+          "options": {
+            "align": "start",
+            "surface": "panel",
+            "width": "narrow",
+            "actions": "start",
+            "alternatives": "divider",
+            "notices": "inline",
+            "brand": "mark",
+            "brandSize": "large",
+            "progress": "none",
+            "asideSide": "end",
+            "collection": "cards"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "split-brand-end",
+            "source": "starter"
+          }
+        }
+      },
+      {
+        "id": "8f05f9e8dfecd4fc10478d77eaeb25beabd79835e2a1af556f5dd6d428de5abf",
+        "arrangement": {
+          "format": 1,
+          "screen": "os/look",
+          "shape": "1cf801e9ef65236c7f17e93696e5031c5b164be6cde9d27cf842fa9815a89cc6",
+          "frame": "top",
+          "regions": {
+            "bar": [
+              "brand"
+            ],
+            "main": [
+              "title",
+              "lead",
+              "notices",
+              "fields",
+              "actions"
+            ]
+          },
+          "options": {
+            "align": "start",
+            "surface": "plain",
+            "width": "medium",
+            "actions": "start",
+            "alternatives": "divider",
+            "notices": "inline",
+            "brand": "mark-and-name",
+            "brandSize": "small",
+            "progress": "none",
+            "asideSide": "start",
+            "collection": "cards"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "top-bar",
+            "source": "starter"
+          }
+        }
+      },
+      {
+        "id": "c3cec990387ac20d00ca9ab97b4ea439270b61e9e32500d19b7a0e0ff5e40df9",
+        "arrangement": {
+          "format": 1,
+          "screen": "os/look",
+          "shape": "1cf801e9ef65236c7f17e93696e5031c5b164be6cde9d27cf842fa9815a89cc6",
+          "frame": "top",
+          "regions": {
+            "bar": [
+              "brand"
+            ],
+            "main": [
+              "notices",
+              "title",
+              "lead",
+              "fields",
+              "actions"
+            ]
+          },
+          "options": {
+            "align": "center",
+            "surface": "panel",
+            "width": "narrow",
+            "actions": "full",
+            "alternatives": "divider",
+            "notices": "banner",
+            "brand": "name",
+            "brandSize": "small",
+            "progress": "none",
+            "asideSide": "start",
+            "collection": "cards"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "top-bar-centered",
+            "source": "starter"
+          }
+        }
+      },
+      {
+        "id": "3779919a2ce259dc4519d0ecb6346883b6b19c6a360b0e2e207933c720512642",
+        "arrangement": {
+          "format": 1,
+          "screen": "os/look",
+          "shape": "1cf801e9ef65236c7f17e93696e5031c5b164be6cde9d27cf842fa9815a89cc6",
+          "frame": "full",
+          "regions": {
+            "backdrop": [
+              "brand"
+            ],
+            "main": [
+              "title",
+              "lead",
+              "notices",
+              "fields",
+              "actions"
+            ]
+          },
+          "options": {
+            "align": "center",
+            "surface": "panel",
+            "width": "narrow",
+            "actions": "full",
+            "alternatives": "divider",
+            "notices": "inline",
+            "brand": "mark",
+            "brandSize": "large",
+            "progress": "none",
+            "asideSide": "start",
+            "collection": "cards"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "full-backdrop",
+            "source": "starter"
+          }
+        }
+      },
+      {
+        "id": "13177d0661087204ff9666f6df40379a1c8ae32fcea2d2993f189b6c4b7c096d",
+        "arrangement": {
+          "format": 1,
+          "screen": "os/look",
+          "shape": "1cf801e9ef65236c7f17e93696e5031c5b164be6cde9d27cf842fa9815a89cc6",
+          "frame": "full",
+          "regions": {
+            "backdrop": [],
+            "main": [
+              "brand",
+              "title",
+              "lead",
+              "notices",
+              "fields",
               "actions"
             ]
           },

@@ -21,6 +21,8 @@ const WORDS = {
   dislikes: "Dislikes",
   "look-quiet": "Quiet",
   "look-paper": "Paper",
+  yours: "Yours",
+  "stop-mine": "Stop using for me",
 };
 
 const USER = rows({ displayName: "A person", role: "owner" });
@@ -945,4 +947,60 @@ test("a session ended elsewhere at a read signs out once", async () => {
   await afterChange.flow.act("makeDefault", {}, items(afterChange.flow)[1]!.id);
   await settle();
   same(afterChange.ended, ["signOut"], "the ends at the read after a failed change");
+});
+
+test("Use for me chooses a version for the person, marks it Yours, and Stop using for me clears it", async () => {
+  const instance = fakeScreens();
+  const page = screensWith(instance, {}, "light");
+  await settled();
+  const second = items(page.flow)[1]!.id;
+  for (const i of items(page.flow)) {
+    same(i.off?.includes("use-mine") ?? false, false, `${i.id}: Use for me is not offered`);
+    same(i.says, undefined, `${i.id}: an action reads other words before a choice`);
+  }
+  pause(page);
+  await page.flow.act("useForMe", {}, second);
+  same(
+    sent(page.api.calls, "interfaceOwnChoiceSet"),
+    [`builtin interfaceOwnChoiceSet(accountId: "self", screen: "identity/sign-in", versionId: "${second}")`],
+    "the choice sent",
+  );
+  same(instance.mine("identity/sign-in"), second, "the choice the instance keeps");
+  ok(item(page.flow, second).marks?.includes("Yours"), `the version is not marked Yours: ${item(page.flow, second).marks}`);
+  same(item(page.flow, second).says, { "use-mine": "Stop using for me" }, "what the own version's action reads");
+  ok(items(page.flow).filter((i) => i.id !== second).every((i) => !i.marks?.includes("Yours") && !i.says), "another version is marked Yours");
+  pause(page);
+  await page.flow.act("useForMe", {}, second);
+  same(sent(page.api.calls, "interfaceOwnChoiceClear"), ['builtin interfaceOwnChoiceClear(accountId: "self", screen: "identity/sign-in")'], "the clear sent");
+  same(instance.mine("identity/sign-in"), "", "the choice the instance keeps after");
+  ok(!item(page.flow, second).marks?.includes("Yours"), "the version is still marked Yours");
+  same(page.flow.state().step, "manage", "the step");
+});
+
+test("a member who may not manage is offered Use for me and none of the owner's actions", async () => {
+  const instance = fakeScreens({ mayManage: false });
+  const page = drawnScreens(instance);
+  try {
+    await settle();
+    same(page.flow.state().step, "browse", "the step");
+    const second = items(page.flow)[1]!.id;
+    same(own(page.host, '[data-item-action="make-default"]').length, 0, "the owner's Make default is drawn");
+    for (const action of ["generate", "use-look"]) same(own(page.host, `[data-action="${action}"]`).length, 0, `the owner's ${action} is drawn`);
+    same(own(page.host, '[data-item-action="use-mine"]').length, 3, "Use for me on each version");
+    same(page.button(second, "use-mine").textContent, "Use for me", "the action's words");
+    pause(page);
+    page.button(second, "use-mine").click();
+    await settle();
+    same(instance.mine("identity/sign-in"), second, "the choice the instance keeps");
+    same(page.button(second, "use-mine").textContent, "Stop using for me", "the own version's action");
+    same(page.button(second, "use-mine").getAttribute("aria-label")?.startsWith("Stop using for me: "), true, "the own version's action's name");
+    ok(own(page.host, `li[data-item="${second}"] .mi-tag`).some((t) => t.textContent === "Yours"), "the own version is not marked Yours");
+    pause(page);
+    page.button(second, "use-mine").click();
+    await settle();
+    same(instance.mine("identity/sign-in"), "", "the choice the instance keeps after");
+    same(page.button(second, "use-mine").textContent, "Use for me", "the action's words after");
+  } finally {
+    page.stop();
+  }
 });

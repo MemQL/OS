@@ -1,6 +1,6 @@
 // Home: the signed-in person's name, the account the session is in and their
-// role in it, read from the instance's own data, with the way to Screens and
-// to sign out.
+// role in it, read from the instance's own data, with the way to Screens, to
+// Your look and to sign out.
 import type { ApiPort, Clock } from "../ports";
 import { systemClock } from "../http/clock";
 import { callEnd, makeFlow, type Core, type Flow } from "./flow";
@@ -58,7 +58,7 @@ export function factsOf(user: Loose[], mine: Loose[], words: Record<string, stri
  * a session that has ended calls ends.signOut. Sign out calls it too, busy
  * until it answers: a notice it gives is shown on the step problem.
  */
-export function homeFlow(api: ApiPort, ends: { openScreens(): void; signOut(): unknown }, options: FlowOptions = {}): Flow {
+export function homeFlow(api: ApiPort, ends: { openScreens(): void; openLook(): void; signOut(): unknown }, options: FlowOptions = {}): Flow {
   const words = options.words ?? {};
 
   const load = (core: Core) =>
@@ -84,6 +84,7 @@ export function homeFlow(api: ApiPort, ends: { openScreens(): void; signOut(): u
       const at = core.state().step;
       if (does === "load" && (at === "loading" || at === "problem")) return load(core);
       if (does === "openScreens" && at === "home") callEnd(() => ends.openScreens());
+      if (does === "openLook" && at === "home") callEnd(() => ends.openLook());
       if (does === "signOut" && (at === "home" || at === "problem")) return core.leave(() => ends.signOut(), "problem");
     },
     "load",

@@ -1,9 +1,10 @@
-// What a signed-in person sees: home, the Screens page on /screens, or the way
-// into a sandbox when the page was opened with a sandbox's link. Each screen is
-// drawn once, from the view the API reads for the person's account, or from
-// the page's own in the brand last seen when that read fails or runs out of
-// time; while it waits, Loading is shown in that brand. The access token is
-// kept here, in memory only, while the person is signed in.
+// What a signed-in person sees: home, the Screens page on /screens, Your look
+// on /look, or the way into a sandbox when the page was opened with a
+// sandbox's link. Each screen is drawn once, from the view the API reads for
+// the person's account, in the person's light or dark, or from the page's own
+// in the brand last seen when that read fails or runs out of time; while it
+// waits, Loading is shown in that brand. The access token is kept here, in
+// memory only, while the person is signed in.
 import type { ApiOutcome, ApiPort, Clock, IdentityPort, Result, Session } from "./ports";
 import type { View } from "./view";
 import type { Drawing, WayToDraw } from "./draw/way";
@@ -12,6 +13,8 @@ import { show, type Flow } from "./flow/flow";
 import { HOME_STEPS, accountIdOf, homeFlow } from "./flow/home";
 import { SANDBOX_STEPS, readSandboxLink, sandboxFlow } from "./flow/sandbox";
 import { SCREENS_STEPS, screensFlow } from "./flow/screens";
+import { LOOK_STEPS, lookFlow, type LookName } from "./flow/look";
+import { httpLookNames } from "./http/looks";
 import { signOut as endSession } from "./flow/session";
 import { wearSkin } from "./draw/plain/skin";
 import { LOADING_DELAY_MS, pageTitle, still, viewFor, viewIn, type ShellPlace } from "./shell";
@@ -28,12 +31,15 @@ export interface SignedInDeps {
   ownHost: string;
   /** Leaves the page for the address, without keeping the page in the history. */
   leave(address: string): void;
+  /** The names of the instance's looks, for Your look; read from the page's own address when not given. */
+  lookNames?: () => Promise<LookName[] | undefined>;
 }
 
 /**
  * Shows what the place's path shows to a signed-in person: the sandbox flow
  * on /sandbox when the place held a link at load, the Screens page on
- * /screens, home on any other path. signedOut shows the signed-out screen;
+ * /screens, Your look on /look, home on any other path. Each screen is drawn
+ * in the mode its view carries, auto when it carries none. signedOut shows the signed-out screen;
  * it is called once, when the sign-in node has ended the session the person
  * asked to end, or when the session has ended. seen is the view the person
  * saw last, if any: its brand, look and colours are kept until a screen's own
@@ -87,7 +93,9 @@ export function startSignedIn(
   };
 
   /** The view in the brand, look and colours the person saw last. */
-  const asSeen = (view: View): View => (seen ? { ...view, brand: seen.brand, look: seen.look, colours: seen.colours } : view);
+  const asSeen = (view: View): View => (seen ? { ...view, brand: seen.brand, look: seen.look, colours: seen.colours, mode: seen.mode } : view);
+  /** The names of the looks, read once they are first asked for. */
+  const lookNames = deps.lookNames ?? httpLookNames("");
 
   const restored = (e: PageTransitionEvent) => {
     if (e.persisted) shown?.flow.reset();
@@ -189,27 +197,30 @@ export function startSignedIn(
       });
     const sandbox = path === "/sandbox" && link !== null;
     const screens = path === "/screens";
-    const screen = sandbox ? "os/sandbox" : screens ? "os/screens" : "os/home";
-    const steps = sandbox ? SANDBOX_STEPS : screens ? SCREENS_STEPS : HOME_STEPS;
+    const look = path === "/look";
+    const screen = sandbox ? "os/sandbox" : screens ? "os/screens" : look ? "os/look" : "os/home";
+    const steps = sandbox ? SANDBOX_STEPS : screens ? SCREENS_STEPS : look ? LOOK_STEPS : HOME_STEPS;
     const builtin = viewFor(deps.way, screen, steps);
     const options = { clock: deps.clock, words: builtin.contents.words ?? {} };
+    /** Counts the reads of a look saved: only the latest draws. */
+    let reads = 0;
     /**
      * A look saved: the page's view is read again and, when it can be drawn,
      * the screen is drawn anew with it and the same flow, so what it shows
-     * stays, and a step's action that had the focus has it again. When the
-     * read fails or gives no view this page can draw, the drawing stays as it
-     * stands.
+     * stays, and a step's action or a field's control that had the focus has
+     * it again (a radio button's group, its checked one). When the read
+     * fails or gives no view this page can draw, or a later save's read has
+     * been asked for, the drawing stays as it stands.
      */
     const lookChanged = when(() => {
-      void readView(screen, steps).then((read) => {
-        if (!read || !live(mine) || !now.drawing) return;
-        const active = document.activeElement;
-        const action = active instanceof HTMLElement && host.contains(active) ? active.dataset.action : undefined;
+      const read = ++reads;
+      void readView(screen, steps).then((view) => {
+        if (!view || !live(mine) || !now.drawing || read !== reads) return;
+        const again = focusAgain(host);
         now.drawing.destroy();
         now.drawing = undefined;
-        draw(read, true);
-        const again = [...host.querySelectorAll<HTMLElement>("[data-action]")].find((e) => e.dataset.action === action && e.closest(".mi") === host);
-        again?.focus();
+        draw(view, true);
+        again();
       }).catch(reportError);
     });
     const device = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
@@ -218,7 +229,9 @@ export function startSignedIn(
         ? sandboxFlow(api, link, { leave: (address) => when(() => deps.leave(address))(), openHome: goTo("/"), signOut: signOutOf(mine) }, { clock: deps.clock })
         : screens
           ? screensFlow(api, device, { openHome: goTo("/"), signOut: signOutOf(mine), lookChanged }, options)
-          : homeFlow(api, { openScreens: goTo("/screens"), signOut: signOutOf(mine) }, options);
+          : look
+            ? lookFlow(api, lookNames, { openHome: goTo("/"), signOut: signOutOf(mine), lookChanged }, options)
+            : homeFlow(api, { openScreens: goTo("/screens"), openLook: goTo("/look"), signOut: signOutOf(mine) }, options);
     const now: { flow: Flow; loading?: Drawing; drawing?: Drawing } = { flow };
     shown = now;
     /** Draws the screen with its flow, once; Loading is taken down first. keepFocus leaves the focus where it is. */
@@ -228,15 +241,16 @@ export function startSignedIn(
       ranOut();
       now.loading?.destroy();
       now.loading = undefined;
-      now.drawing = show(deps.way, host, view, flow, { mode: "auto", keepFocus, title: pageTitle });
+      now.drawing = show(deps.way, host, view, flow, { mode: view.mode ?? "auto", keepFocus, title: pageTitle });
       seen = view;
     }
     // Loading is not the flow's drawing: it shows the screen's first step,
     // whatever step the flow has reached, and nothing on it can be pressed.
     const waited = deps.clock.after(LOADING_DELAY_MS, () => {
       if (!live(mine) || now.drawing || now.loading) return;
-      now.loading = show(deps.way, host, asSeen(builtin), still({ step: steps[0]!, busy: true, held: false, values: {} }), {
-        mode: "auto",
+      const loading = asSeen(builtin);
+      now.loading = show(deps.way, host, loading, still({ step: steps[0]!, busy: true, held: false, values: {} }), {
+        mode: loading.mode ?? "auto",
         title: pageTitle,
       });
     });
@@ -249,4 +263,22 @@ export function startSignedIn(
   window.addEventListener("pageshow", restored);
   open(place.pathname);
   return { stop };
+}
+
+/**
+ * What has the focus in the host's own drawing, as a way to give it the
+ * focus again once the drawing is made anew: a step's action by its id, a
+ * field's control by its name (a radio button's group, its checked one).
+ */
+function focusAgain(host: HTMLElement): () => void {
+  const active = document.activeElement;
+  if (!(active instanceof HTMLElement) || !host.contains(active) || active.closest(".mi") !== host) return () => {};
+  const own = (selector: string) => [...host.querySelectorAll<HTMLElement>(selector)].filter((e) => e.closest(".mi") === host);
+  const action = active.dataset.action;
+  if (action) return () => own("[data-action]").find((e) => e.dataset.action === action)?.focus();
+  if (active instanceof HTMLSelectElement || active instanceof HTMLInputElement) {
+    const name = CSS.escape(active.name);
+    return () => (own(`input[name="${name}"]:checked`)[0] ?? own(`[name="${name}"]`)[0])?.focus();
+  }
+  return () => {};
 }

@@ -480,7 +480,7 @@
 
   .mi-field label { font-weight: var(--mi-weight-strong); }
 
-  .mi-field input {
+  .mi-field :is(input, select) {
     inline-size: 100%;
     min-inline-size: 44px;
     min-block-size: var(--mi-control);
@@ -498,7 +498,45 @@
     transition-timing-function: var(--mi-curve);
   }
 
-  .mi-field input:focus { border-color: var(--mi-c-focus); }
+  .mi-field :is(input, select):focus { border-color: var(--mi-c-focus); }
+
+  /* A long choice is a select in the field's own box, which the field rules
+     above (and a look's) draw. What differs: no arrow of the browser's, an
+     arrow of its own drawn with two gradients in the words' ink, and room for
+     it at the end, in em so it grows with the text. Rules on the select alone
+     weigh more than the field rules, so a look's field rule leaves them be. */
+  .mi-field .mi-select {
+    appearance: none;
+    padding-inline-end: calc(var(--mi-control-pad) + 1.5em);
+    text-overflow: ellipsis;
+    cursor: pointer;
+    background-image:
+      linear-gradient(45deg, transparent 50%, currentColor 50%),
+      linear-gradient(135deg, currentColor 50%, transparent 50%);
+    background-size: 0.375em 0.375em, 0.375em 0.375em;
+    background-position:
+      right calc(var(--mi-control-pad) + 0.375em) center,
+      right var(--mi-control-pad) center;
+    background-repeat: no-repeat;
+  }
+
+  .mi-field .mi-select:dir(rtl) {
+    background-position:
+      left var(--mi-control-pad) center,
+      left calc(var(--mi-control-pad) + 0.375em) center;
+  }
+
+  /* With forced colours a gradient is not drawn: the browser's own arrow shows. */
+  @media (forced-colors: active) {
+    .mi-field .mi-select {
+      appearance: auto;
+      background-image: none;
+    }
+  }
+
+  /* A field held while it saves keeps the focus and its look; it only says so. */
+  .mi-field .mi-select[aria-disabled="true"],
+  .mi-option:has(input[aria-disabled="true"]) { cursor: not-allowed; }
 
   .mi-hint {
     margin: 0;

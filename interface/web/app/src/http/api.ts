@@ -12,8 +12,8 @@ export const API_TIMEOUT_MS = 30_000;
 const NAME = /^[a-zA-Z][a-zA-Z0-9]{0,63}$/;
 /** The longest text value a call may carry. */
 export const MOST_TEXT = 128;
-/** A text value: what an id, a screen's name or a host is made of. */
-const TEXT = new RegExp(`^[A-Za-z0-9:/_.-]{1,${MOST_TEXT}}$`);
+/** A text value: what an id, a screen's name or a host is made of; or empty, which clears a value. */
+const TEXT = new RegExp(`^[A-Za-z0-9:/_.-]{0,${MOST_TEXT}}$`);
 /** The largest number a call may carry. */
 const MOST = 1000;
 
@@ -69,6 +69,29 @@ function rowsOf(result: unknown): Loose[] | null {
   return rows;
 }
 
+/** The reasons a refusal may carry to the page: a closed list, never the server's own text. */
+const REASONS: readonly string[] = ["changed"];
+
+/**
+ * The reason a refused error gives, when it is one of REASONS: its details'
+ * reason, the details being an object on the error, or JSON text of one in
+ * its metadata, as the engine sends a structured error's details. Nothing
+ * else of the details is kept.
+ */
+function reasonOf(error: Loose): string | undefined {
+  const metadata: Loose = isObject(error["metadata"]) ? error["metadata"] : {};
+  let details: unknown = isObject(error["details"]) ? error["details"] : metadata["details"];
+  if (typeof details === "string") {
+    try {
+      details = JSON.parse(details);
+    } catch {
+      return undefined;
+    }
+  }
+  const reason = isObject(details) ? details["reason"] : undefined;
+  return typeof reason === "string" && REASONS.includes(reason) ? reason : undefined;
+}
+
 /** The outcome of an answer of status 200. */
 function answered(body: unknown): ApiOutcome {
   if (!isObject(body)) return { kind: "failed", reference: "" };
@@ -76,7 +99,9 @@ function answered(body: unknown): ApiOutcome {
   if (Array.isArray(errors) && errors.length > 0) {
     const first: Loose = isObject(errors[0]) ? errors[0] : {};
     const metadata: Loose = isObject(first["metadata"]) ? first["metadata"] : {};
-    return { kind: "refused", code: text(first["code"]), reference: text(metadata["errorId"]) };
+    const refusal: ApiOutcome = { kind: "refused", code: text(first["code"]), reference: text(metadata["errorId"]) };
+    const reason = reasonOf(first);
+    return reason ? { ...refusal, reason } : refusal;
   }
   const rows = rowsOf(body["result"]);
   return rows ? { kind: "rows", rows } : { kind: "failed", reference: "" };

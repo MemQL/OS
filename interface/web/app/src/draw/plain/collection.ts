@@ -42,7 +42,7 @@ function samePreview(a: Preview, b: Preview): boolean {
 
 /** What a card shows besides its preview, as text to compare. */
 function body(item: Item): string {
-  return JSON.stringify([item.label, item.marks ?? [], item.note ?? "", item.on ?? [], item.off ?? []]);
+  return JSON.stringify([item.label, item.marks ?? [], item.note ?? "", item.on ?? [], item.off ?? [], item.says ?? {}]);
 }
 
 /**
@@ -111,12 +111,13 @@ export function makeList(
     if (offered.length) {
       const box = el("div", "mi-item-actions");
       for (const a of offered) {
-        const b = el("button", "mi-action", a.label);
+        const words = item.says?.[a.id] ?? a.label;
+        const b = el("button", "mi-action", words);
         b.type = "button";
         b.dataset.itemAction = a.id;
         b.dataset.does = a.does;
         b.dataset.weight = a.weight;
-        b.setAttribute("aria-label", `${a.label}: ${item.label}`);
+        b.setAttribute("aria-label", `${words}: ${item.label}`);
         if (a.toggle) b.setAttribute("aria-pressed", String(!!item.on?.includes(a.id)));
         b.addEventListener("click", () => press(a, item.id));
         box.append(b);

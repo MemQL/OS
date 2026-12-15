@@ -249,9 +249,9 @@ test("two inert drawings on one page share no id", () => {
   }
 });
 
-test("plain draws every starter of the three signed-in screens as itself, in every look", () => {
+test("plain draws every starter of the four signed-in screens as itself, in every look", () => {
   try {
-    for (const screen of ["os/home", "os/screens", "os/sandbox"]) {
+    for (const screen of ["os/home", "os/screens", "os/sandbox", "os/look"]) {
       for (let i = 0; i < 8; i++) {
         for (const look of LOOKS) {
           const view = viewOf(screen, i, look, "neutral");

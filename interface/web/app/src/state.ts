@@ -1,7 +1,8 @@
 // The state of a screen's flow, as a way to draw is told it: the step, whether
 // the step is busy, the notice to show, whether the step's actions are held,
 // what the person typed, and what the flow hands the drawing to show: the
-// values of facts, the options of a choice and the items of a list.
+// values of facts, the options of a choice, the items of a list and the
+// fields held while they save.
 import type { View } from "./view";
 
 /** Where a screen's flow is. */
@@ -21,6 +22,11 @@ export interface FlowState {
   options?: Record<string, { id: string; label: string }[]>;
   /** The items of the step's collection. */
   items?: Item[];
+  /**
+   * The ids of the fields held while what was picked in them is saved: each
+   * keeps the focus, says it is held, and a change to it is put back.
+   */
+  heldFields?: string[];
 }
 
 /** One item of a step's collection, as the flow hands it to the drawing. */
@@ -36,4 +42,6 @@ export interface Item {
   on?: string[];
   /** Ids of the collection's actions this item does not offer. */
   off?: string[];
+  /** What an action of this item reads instead of its own label, by action id, such as "Stop using for me". */
+  says?: Record<string, string>;
 }

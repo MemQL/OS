@@ -1,7 +1,7 @@
 {
   "format": 1,
   "screen": "os/screens",
-  "words": { "reference": "Reference", "default": "Default", "starter": "Starter", "generated": "Generated", "likes": "Likes", "dislikes": "Dislikes", "look-quiet": "Quiet", "look-paper": "Paper" },
+  "words": { "reference": "Reference", "default": "Default", "starter": "Starter", "generated": "Generated", "likes": "Likes", "dislikes": "Dislikes", "look-quiet": "Quiet", "look-paper": "Paper", "yours": "Yours", "stop-mine": "Stop using for me" },
   "steps": [
     { "id": "loading", "busy": true, "title": "Screens", "lead": "One moment." },
     { "id": "manage", "title": "Screens", "lead": "Every version of a screen. Choose the one people see.",
@@ -28,6 +28,7 @@
         "actions": [
           { "id": "like", "label": "Like", "weight": "quiet", "does": "like", "toggle": true },
           { "id": "dislike", "label": "Dislike", "weight": "quiet", "does": "dislike", "toggle": true },
+          { "id": "use-mine", "label": "Use for me", "weight": "quiet", "does": "useForMe" },
           { "id": "make-default", "label": "Make default", "weight": "secondary", "does": "makeDefault" } ] } },
     { "id": "browse", "title": "Screens", "lead": "Every version of a screen. Say which ones you like.",
       "notices": [
@@ -48,7 +49,8 @@
       "collection": { "id": "versions", "label": "Versions", "empty": "No versions yet.",
         "actions": [
           { "id": "like", "label": "Like", "weight": "quiet", "does": "like", "toggle": true },
-          { "id": "dislike", "label": "Dislike", "weight": "quiet", "does": "dislike", "toggle": true } ] } },
+          { "id": "dislike", "label": "Dislike", "weight": "quiet", "does": "dislike", "toggle": true },
+          { "id": "use-mine", "label": "Use for me", "weight": "quiet", "does": "useForMe" } ] } },
     { "id": "problem", "title": "That didn't work",
       "notices": [
         { "id": "refused", "tone": "problem", "text": "Your account can't see these screens." },

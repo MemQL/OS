@@ -60,7 +60,20 @@ test("plain labels every field", () => {
     const all = view.contents.steps.find((s) => s.id === state.step)?.fields ?? [];
     const fields = all.filter((f) => f.kind !== "choice");
     same(host.querySelectorAll("input:not([type=radio])").length, fields.length, `${name}: text boxes`);
-    const choices = all.filter((f) => f.kind === "choice" && (f.options ?? state.options?.[f.id] ?? []).length > 0);
+    const offered = all.filter((f) => f.kind === "choice" && (f.options ?? state.options?.[f.id] ?? []).length > 0);
+    // A choice of more than eight options is a select, labelled as a text box is.
+    const long = offered.filter((f) => (f.options ?? state.options![f.id]!).length > 8);
+    const choices = offered.filter((f) => !long.includes(f));
+    same(host.querySelectorAll("select").length, long.length, `${name}: selects`);
+    for (const f of long) {
+      const options = f.options ?? state.options![f.id]!;
+      const select = host.querySelector<HTMLSelectElement>(`select#${CSS.escape(f.id)}`);
+      ok(select, `${name}: no select ${f.id}`);
+      same([...select.options].map((o) => [o.value, o.text]), options.map((o) => [o.id, o.label]), `${name}: the options of ${f.id}`);
+      const label = host.querySelector<HTMLLabelElement>(`label[for="${CSS.escape(f.id)}"]`);
+      same(label?.textContent, f.label, `${name}: the label of ${f.id}`);
+      ok(label!.getBoundingClientRect().height > 0, `${name}: the label of ${f.id} has no height`);
+    }
     same(host.querySelectorAll("fieldset").length, choices.length, `${name}: choices`);
     for (const f of choices) {
       const options = f.options ?? state.options![f.id]!;
@@ -93,7 +106,7 @@ test("plain can be used without a pointer", () => {
     for (const el of host.querySelectorAll("[data-action]")) {
       ok(el instanceof HTMLButtonElement, `${name}: an action is a ${el.tagName}`);
     }
-    for (const el of host.querySelectorAll("button, input")) {
+    for (const el of host.querySelectorAll("button, input, select")) {
       ok(!el.hasAttribute("disabled"), `${name}: ${el.tagName} has disabled`);
       ok(!el.hasAttribute("tabindex"), `${name}: ${el.tagName} has tabindex`);
     }
@@ -319,7 +332,7 @@ test("plain keeps the house rules for 60 generated versions of each screen", () 
 
 test("plain keeps the house rules for 60 generated versions of each signed-in screen", () => {
   try {
-    for (const screen of ["os/home", "os/screens", "os/sandbox"]) {
+    for (const screen of ["os/home", "os/screens", "os/sandbox", "os/look"]) {
       ok(SCREENS.includes(screen), `plain does not draw ${screen}`);
       const list = sample[screen]!;
       same(list.length, 60, `${screen}: versions`);

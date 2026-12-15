@@ -182,8 +182,8 @@ test("plain leaves out an action the item does not offer", () => {
     const view = screens();
     const { host } = drawAt(view, manage(view), 1280);
     same(button(host, "v3", "make-default"), null, "make default of v3");
-    same([...card(host, "v3").querySelectorAll<HTMLElement>("button")].map((b) => b.dataset.itemAction), ["like", "dislike"], "the actions of v3");
-    same([...card(host, "v1").querySelectorAll<HTMLElement>("button")].map((b) => b.dataset.itemAction), ["like", "dislike", "make-default"], "the actions of v1");
+    same([...card(host, "v3").querySelectorAll<HTMLElement>("button")].map((b) => b.dataset.itemAction), ["like", "dislike", "use-mine"], "the actions of v3");
+    same([...card(host, "v1").querySelectorAll<HTMLElement>("button")].map((b) => b.dataset.itemAction), ["like", "dislike", "use-mine", "make-default"], "the actions of v1");
   } finally {
     unstage();
   }
@@ -435,7 +435,7 @@ test("plain targets are at least 44 pixels in a choice and in an item", () => {
         const { host } = drawAt(view, manage(view), width);
         const name = `${starterName("os/screens", i)} at ${width}`;
         same(own(host, "input[type=radio]").length, 11, `${name}: radio buttons`);
-        same(own(host, "button[data-item-action]").length, 8, `${name}: items' buttons`);
+        same(own(host, "button[data-item-action]").length, 11, `${name}: items' buttons`);
         targets(name, host);
       }
     }
@@ -515,7 +515,7 @@ test("plain draws tiles denser than cards: more to a row, a smaller preview, a n
       const { host } = drawAt(drawnAs(view, "tiles"), manage(view, { items }), width);
       targets(`tiles at ${width}`, host);
       noSideways(`tiles at ${width}`, host, width);
-      same(own(host, "button[data-item-action]").length, 9 * 3 - 3, `tiles at ${width}: items' buttons`);
+      same(own(host, "button[data-item-action]").length, 9 * 4 - 3, `tiles at ${width}: items' buttons`);
     }
   } finally {
     unstage();
@@ -651,7 +651,7 @@ test("plain shows a preview of every starter of every screen whole, with what th
       ok(Math.abs(r.width - b.width) < 1 || Math.abs(r.height - b.height) < 1, `${name}: the drawing does not fill its box either way`);
       ok(Math.abs((r.left - b.left) - (b.right - r.right)) < 1, `${name}: the drawing is not centred`);
     }
-    same(own(host, "li[data-item]").length, 48, "previews");
+    same(own(host, "li[data-item]").length, 56, "previews");
   } finally {
     unstage();
   }

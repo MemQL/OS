@@ -29,6 +29,7 @@ var labels = []struct{ screen, label string }{
 	{"os/home", "Home"},
 	{"os/screens", "Screens"},
 	{"os/sandbox", "Sandbox"},
+	{"os/look", "Your look"},
 }
 
 // signedIn are the contents of the screens after sign-in, by screen name,
@@ -36,7 +37,7 @@ var labels = []struct{ screen, label string }{
 // a build mistake, so it stops the program at start.
 var signedIn = func() map[string]screen.Contents {
 	all := map[string]screen.Contents{}
-	for _, name := range []string{"home", "screens", "sandbox"} {
+	for _, name := range []string{"home", "screens", "sandbox", "look"} {
 		data, err := files.ReadFile("screens/" + name + ".json")
 		if err != nil {
 			panic(err)

@@ -96,3 +96,30 @@ func TestAnUnknownSkinIsAnError(t *testing.T) {
 		}
 	}
 }
+
+// TestTidyWritesItsFieldRulesForATextBoxAndASelect holds the skin of the look
+// tidy to field rules that reach a select as they reach a text box: written
+// as .mi-field :is(input, select), never as .mi-field input, and within the
+// rules as written and minified.
+func TestTidyWritesItsFieldRulesForATextBoxAndASelect(t *testing.T) {
+	written, err := build.Skin(webapp.Source(), "tidy", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(written, []byte(".mi-field :is(input, select)")) || bytes.Contains(written, []byte(".mi-field input")) {
+		t.Fatalf("tidy's field rules are not written as .mi-field :is(input, select)")
+	}
+	if problems := skin.Check("tidy", written); len(problems) != 0 {
+		t.Errorf("tidy as written breaks the rules: %v", problems)
+	}
+	minified, err := build.Skin(webapp.Source(), "tidy", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(minified, []byte(":is(input,select)")) {
+		t.Errorf("the minified tidy lost its :is(input,select):\n%s", minified)
+	}
+	if problems := skin.Check("tidy", minified); len(problems) != 0 {
+		t.Errorf("tidy minified breaks the rules: %v", problems)
+	}
+}

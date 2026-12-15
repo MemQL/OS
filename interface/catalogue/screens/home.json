@@ -8,6 +8,7 @@
       "facts": [ { "id": "name", "label": "Name" }, { "id": "account", "label": "Account" }, { "id": "role", "label": "Role" } ],
       "actions": [
         { "id": "screens", "label": "Screens", "weight": "primary", "does": "openScreens" },
+        { "id": "look", "label": "Your look", "weight": "secondary", "does": "openLook" },
         { "id": "sign-out", "label": "Sign out", "weight": "quiet", "does": "signOut" } ] },
     { "id": "problem", "title": "That didn't work",
       "notices": [

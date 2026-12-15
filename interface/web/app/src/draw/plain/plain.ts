@@ -18,7 +18,8 @@ const hosted = new WeakSet<HTMLElement>();
 
 /**
  * A selector that finds the control again once it is drawn anew: an action,
- * an item's action, a radio button or a text box. null for anything else.
+ * an item's action, a radio button, a text box or a select. null for
+ * anything else.
  */
 function focusKey(e: Element): string | null {
   if (!(e instanceof HTMLElement)) return null;
@@ -29,7 +30,14 @@ function focusKey(e: Element): string | null {
   if (e instanceof HTMLInputElement) {
     return e.type === "radio" ? `input[name=${q(e.name)}][value=${q(e.value)}]` : `input[name=${q(e.name)}]`;
   }
+  if (e instanceof HTMLSelectElement) return `select[name=${q(e.name)}]`;
   return null;
+}
+
+/** Marks a field's control held, or not: aria-disabled, never disabled, so it keeps the focus. */
+function heldMark(control: HTMLElement, held: boolean): void {
+  if (held) control.setAttribute("aria-disabled", "true");
+  else control.removeAttribute("aria-disabled");
 }
 
 /** Whether the two records hold the same values. */
@@ -55,7 +63,8 @@ function sameRecord(a: Record<string, string> = {}, b: Record<string, string> = 
  * that has it; when that control is no longer drawn, focus goes to its item's
  * first action still drawn, else to the list, and for a control of no item to
  * the title. A radio button with the focus is the checked one of its group.
- * A change of step, or a drawing that takes the place of another in the
+ * The controls of a field the state holds are marked aria-disabled, and keep
+ * the focus; a pick in one is put back and not reported. A change of step, or a drawing that takes the place of another in the
  * host, moves the focus to the title, unless keepFocus. An item's preview is
  * drawn with this same way, inert.
  */
@@ -107,6 +116,7 @@ function mount(
       if (input.type !== "radio") out[input.name] = input.value;
       else if (input.checked) out[input.name.slice(idPrefix.length)] = input.value;
     }
+    for (const select of own<HTMLSelectElement>("select")) out[select.name] = select.value;
     return out;
   };
 
@@ -120,7 +130,9 @@ function mount(
     act(action.does, values(), item);
   };
 
+  /** A pick in a held field is put back and not reported. */
   const pick = (field: Field) => {
+    if (state.heldFields?.includes(field.id)) return mark();
     if (field.does) act(field.does, values());
   };
 
@@ -174,8 +186,9 @@ function mount(
     slot.element = element;
   };
 
-  /** Marks busy and held, and puts what the state holds in the fields. */
+  /** Marks busy and held, the fields held too, and puts what the state holds in the fields. */
   const mark = () => {
+    const held = (name: string) => state.heldFields?.includes(name) ?? false;
     host.dataset.step = state.step;
     if (state.busy) main.setAttribute("aria-busy", "true");
     else main.removeAttribute("aria-busy");
@@ -185,12 +198,23 @@ function mount(
     }
     for (const input of own<HTMLInputElement>("input")) {
       if (input.type === "radio") {
-        const v = state.values[input.name.slice(idPrefix.length)];
+        const name = input.name.slice(idPrefix.length);
+        const v = state.values[name];
         if (v !== undefined) input.checked = v === input.value;
+        heldMark(input, held(name));
         continue;
       }
       const v = state.values[input.name];
       if (v !== undefined && v !== input.value) input.value = v;
+      heldMark(input, held(input.name));
+    }
+    for (const select of own<HTMLSelectElement>("select")) {
+      const v = state.values[select.name];
+      if (v !== undefined && v !== select.value) {
+        select.value = v;
+        if (select.value !== v) select.selectedIndex = -1;
+      }
+      heldMark(select, held(select.name));
     }
   };
 

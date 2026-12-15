@@ -254,10 +254,16 @@ export function stateAt(step: string, notice?: string): FlowState {
   return { step, busy: false, held: false, values: {}, ...(notice ? { notice: { id: notice } } : {}) };
 }
 
+/** Sixteen options of a choice, each as long as a look's name and label: more than radio buttons hold. */
+export const SIXTEEN: readonly { id: string; label: string }[] = Array.from({ length: 16 }, (_, i) => ({
+  id: `look-${i + 1}`,
+  label: `Look ${i + 1} · Rounded and tinted, with a long label`,
+}));
+
 /**
  * What a flow hands the drawing at the step: a value for each fact, three
- * options for each choice that has none of its own, and three items for a
- * collection.
+ * options for each choice that has none of its own (sixteen, as many as the
+ * looks, for Your look's style), and three items for a collection.
  */
 export function supplied(view: View, step: string): Pick<FlowState, "facts" | "options" | "items"> {
   const s = view.contents.steps.find((x) => x.id === step);
@@ -270,7 +276,8 @@ export function supplied(view: View, step: string): Pick<FlowState, "facts" | "o
   }
   for (const f of s.fields ?? []) {
     if (f.kind === "choice" && !f.options?.length) {
-      out.options = { ...out.options, [f.id]: [{ id: "first", label: "First" }, { id: "second", label: "Second" }, { id: "third", label: "Third" }] };
+      const options = view.screen === "os/look" && f.id === "look" ? [...SIXTEEN] : [{ id: "first", label: "First" }, { id: "second", label: "Second" }, { id: "third", label: "Third" }];
+      out.options = { ...out.options, [f.id]: options };
     }
   }
   if (s.collection) {
@@ -338,13 +345,13 @@ export function primaries(host: HTMLElement): HTMLButtonElement[] {
 }
 
 /**
- * Fails unless every button and input of the drawing in the host is at least
- * 44 by 44 pixels. A radio button's target is the label around it: a press
+ * Fails unless every button, input and select of the drawing in the host is
+ * at least 44 by 44 pixels. A radio button's target is the label around it: a press
  * anywhere on the label picks the option. A preview's controls are inert and
  * are not targets.
  */
 export function targets(name: string, host: HTMLElement): void {
-  for (const el of own(host, "button, input")) {
+  for (const el of own(host, "button, input, select")) {
     const radio = el instanceof HTMLInputElement && el.type === "radio";
     const target = radio ? el.closest("label") : el;
     ok(target, `${name}: the radio button ${el.getAttribute("value")} has no label around it`);

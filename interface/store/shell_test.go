@@ -123,7 +123,7 @@ func noStore(t *testing.T, target string, a answer) {
 func TestPageAnswersOnItsAddresses(t *testing.T) {
 	_, h := shellOf(t, webapp.Source())
 	policy := build.Policy("https://identity.example.test", "https://api.example.test")
-	for _, path := range []string{"/", "/identity/enroll", "/signed-out", "/screens", "/sandbox"} {
+	for _, path := range []string{"/", "/identity/enroll", "/signed-out", "/screens", "/sandbox", "/look"} {
 		for _, method := range []string{http.MethodGet, http.MethodHead} {
 			a := ask(t, h, method, path, nil)
 			if a.status != http.StatusOK {

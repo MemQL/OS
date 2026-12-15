@@ -49,6 +49,12 @@ export const DENSITIES = ["compact", "normal", "roomy"] as const;
 /** How much room a view is drawn with: the account's, or the person's. */
 export type Density = (typeof DENSITIES)[number];
 
+/** The modes a signed-in person's view may be drawn in: as the device says, light or dark. */
+export const MODES = ["auto", "light", "dark"] as const;
+
+/** Light, dark, or as the person's device says. */
+export type ViewMode = (typeof MODES)[number];
+
 /** The arrangement's choices, each one value from a closed list. */
 export type Options = { -readonly [K in keyof typeof OPTIONS]: (typeof OPTIONS)[K][number] };
 
@@ -195,6 +201,8 @@ export interface View {
   look: LookValues;
   /** The room the view is drawn with. */
   density: Density;
+  /** The person's light or dark, in a view read after sign-in; none before. */
+  mode?: ViewMode;
   brand: Brand;
   colours: { light: Palette; dark: Palette };
   draw: string;
@@ -212,7 +220,8 @@ function has<T extends object>(o: T, key: PropertyKey): key is keyof T {
 
 /**
  * Reads a view. It throws when the view or its contents are missing or not
- * format 1, its room is not one of DENSITIES, a field is of a kind this page
+ * format 1, its room is not one of DENSITIES, it has a mode that is not one
+ * of MODES, a field is of a kind this page
  * does not know or is a choice whose options are neither none nor 2 to 8, the
  * look lacks its name, family or skin, or a palette lacks one of its eighteen
  * colours. An arrangement with a frame, region, role or option this page does
@@ -224,6 +233,9 @@ export function parseView(json: unknown): { view: View; fellBack: boolean } {
   }
   if (!(DENSITIES as readonly unknown[]).includes(json.density)) {
     throw new Error("the view has no room this page knows");
+  }
+  if (Object.hasOwn(json, "mode") && !(MODES as readonly unknown[]).includes(json.mode)) {
+    throw new Error("the view has a mode this page does not know");
   }
   const contents = json.contents;
   if (!isObject(contents) || contents.format !== 1) {

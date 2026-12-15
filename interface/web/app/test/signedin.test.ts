@@ -2,7 +2,7 @@
 // signed in with fake ports, then home or the way into a sandbox, each drawn
 // from the view the API reads or from the page's own.
 import { test, ok, same } from "./harness";
-import { SESSION, fakeApi, fakePorts, fakeScreens, later, refused, rows, settled, unreachable, type ApiAnswer } from "./fakes";
+import { LOOK_NAMES, SESSION, fakeApi, fakeOwnLook, fakePorts, fakeScreens, later, refused, rows, settled, unreachable, type ApiAnswer } from "./fakes";
 import { drawnWhenSkinSettles, lookOf, own, primaries, role, stage, unstage } from "./fixtures";
 import type { ApiOutcome, ApiPort, Result, Session } from "../src/ports";
 import { plain } from "../src/draw/plain/plain";
@@ -76,7 +76,15 @@ function pageAt(
   const left: string[] = [];
   const host = stage(1280);
   let inner: { stop(): void } | undefined;
-  const deps: SignedInDeps = { identity: ports.identity, api, way: o.way ?? plain, clock: ports.clock, ownHost: OWN, leave: (a) => left.push(a) };
+  const deps: SignedInDeps = {
+    identity: ports.identity,
+    api,
+    way: o.way ?? plain,
+    clock: ports.clock,
+    ownHost: OWN,
+    leave: (a) => left.push(a),
+    lookNames: () => Promise.resolve(LOOK_NAMES.map((l) => ({ ...l }))),
+  };
   const starting = startPage(
     host,
     address,
@@ -809,5 +817,150 @@ test("Use this look draws the Screens page again once the new look's skin has lo
     same(page.host.dataset.step, "manage", "the step");
   } finally {
     await page.stop();
+  }
+});
+
+/** The built-in view of the screen in the mode, as the API would answer it for a signed-in person; no mode when mode is undefined. */
+function viewInMode(screen: string, mode: unknown, name = "Example Brand"): ApiOutcome {
+  const answer = viewNamed(screen, name) as { kind: "rows"; rows: Record<string, unknown>[] };
+  if (mode !== undefined) answer.rows[0]!["mode"] = mode;
+  return answer;
+}
+
+test("a signed-in screen is drawn in the view's mode, auto when it has none, and a view with another mode is not drawn", async () => {
+  const cases: [string, unknown, string, string][] = [
+    ["dark", "dark", "dark", "Example Brand"],
+    ["light", "light", "light", "Example Brand"],
+    ["no mode", undefined, "auto", "Example Brand"],
+    ["the mode dim", "dim", "auto", "MemQL OS"],
+  ];
+  for (const [what, mode, drawn, brand] of cases) {
+    const api = fakeApi({ currentUser: USER, myAccounts: ACCOUNTS, interfaceViewRead: viewInMode("os/home", mode) });
+    const page = pageAt("/", "", [{ ok: true, value: SESSION }], () => api);
+    try {
+      await until(`home is drawn for ${what}`, () => page.host.dataset.step === "home");
+      same(page.host.dataset.mode, drawn, `the mode drawn for ${what}`);
+      ok(role(page.host, "brand")?.textContent?.includes(brand), `the brand for ${what}`);
+    } finally {
+      await page.stop();
+    }
+  }
+});
+
+/** The answers of an instance where the person's look is kept, and each screen's view is drawn in the person's mode. */
+function lookAnswers(instance: ReturnType<typeof fakeOwnLook>): Record<string, ApiAnswer> {
+  return {
+    ...instance.answers,
+    currentUser: USER,
+    myAccounts: ACCOUNTS,
+    interfaceViewRead: (args) => viewInMode(String(args["screen"]), instance.own().mode || "auto", instance.own().mode === "dark" ? "Dark Brand" : "Example Brand"),
+  };
+}
+
+test("home's Your look opens /look, whose Home goes back", async () => {
+  const api = fakeApi(lookAnswers(fakeOwnLook()));
+  const page = pageAt("/", "", [{ ok: true, value: SESSION }], () => api);
+  try {
+    await until("home is drawn", () => page.host.dataset.step === "home");
+    const action = own<HTMLButtonElement>(page.host, '[data-action="look"]')[0];
+    ok(action, "home has no Your look");
+    same([action.textContent, action.dataset.weight], ["Your look", "secondary"], "the action");
+    page.ports.clock.advance(PAUSE_MS);
+    action.click();
+    await until("the address is /look", () => page.address.pathname === "/look");
+    await until("Your look is drawn", () => page.host.dataset.step === "look");
+    same(document.title, "Your look · Example Brand", "the title");
+    ok(api.calls.includes('builtin interfaceViewRead(accountId: "self", screen: "os/look")'), `the view read: ${api.calls}`);
+    page.ports.clock.advance(PAUSE_MS);
+    own<HTMLButtonElement>(page.host, '[data-action="home"]')[0]!.click();
+    await until("home is drawn again", () => page.host.dataset.step === "home");
+    same(page.address.pathname, "/", "the address after Home");
+  } finally {
+    await page.stop();
+  }
+});
+
+test("signing in on /look lands on Your look, and signed out it shows sign-in", async () => {
+  const api = fakeApi(lookAnswers(fakeOwnLook()));
+  const page = pageAt("/look", "", [NO_SESSION, { ok: true, value: SESSION }], () => api);
+  try {
+    await until("sign-in is drawn", () => page.host.dataset.step === "start");
+    same(page.address.pathname, "/look", "the address while signed out");
+    primaries(page.host)[0]!.click();
+    await until("Your look is drawn", () => page.host.dataset.step === "look");
+    same(page.address.pathname, "/look", "the address");
+  } finally {
+    await page.stop();
+  }
+});
+
+test("a change on Your look saves it, draws the screen again in the new look, and the field keeps the focus", async () => {
+  const instance = fakeOwnLook({ kits: [{ id: "evergreen", name: "Evergreen" }, { id: "harbour", name: "Harbour" }] });
+  const api = fakeApi(lookAnswers(instance));
+  const page = pageAt("/look", "", [{ ok: true, value: SESSION }], () => api);
+  try {
+    await until("Your look is drawn", () => page.host.dataset.step === "look");
+    same(page.host.dataset.mode, "auto", "the mode before");
+    ok(own(page.host, 'input[name="kit"]').length > 0, "the colour field is not drawn with two kits");
+    const dark = own<HTMLInputElement>(page.host, 'input[name="mode"][value="dark"]')[0]!;
+    dark.focus();
+    dark.click();
+    await until("the screen is drawn dark", () => page.host.dataset.mode === "dark");
+    same(instance.own().mode, "dark", "the mode saved");
+    ok(api.calls.includes('builtin interfaceLookSet(accountId: "self", mode: "dark")'), `the save: ${api.calls}`);
+    same(api.calls.filter((c) => c === 'builtin interfaceViewRead(accountId: "self", screen: "os/look")').length, 2, "the view reads");
+    ok(role(page.host, "brand")?.textContent?.includes("Dark Brand"), "the screen is not drawn with the view read again");
+    const focused = document.activeElement as HTMLInputElement | null;
+    same([focused?.name, focused?.value], ["mode", "dark"], "the control with the focus");
+    ok(focused && own(page.host, "input").includes(focused), "the focus is not in the new drawing");
+    same(own<HTMLInputElement>(page.host, 'input[name="mode"]:checked')[0]?.value, "dark", "the pick shown");
+
+    const select = own<HTMLSelectElement>(page.host, 'select[name="look"]')[0];
+    ok(!select, "a select for three looks");
+    const paper = own<HTMLInputElement>(page.host, 'input[name="look"][value="paper"]')[0]!;
+    paper.focus();
+    paper.click();
+    await until("the look is saved", () => instance.own().look === "paper");
+    await until("the view is read again", () => api.calls.filter((c) => c === 'builtin interfaceViewRead(accountId: "self", screen: "os/look")').length === 3);
+    await until("the focus is back", () => (document.activeElement as HTMLInputElement | null)?.name === "look");
+    same((document.activeElement as HTMLInputElement).value, "paper", "the radio with the focus");
+  } finally {
+    await page.stop();
+  }
+});
+
+test("on Your look with more than eight looks the style is a select that keeps the focus across the redraw", async () => {
+  const many = Array.from({ length: 16 }, (_, i) => ({ id: i < 3 ? LOOK_NAMES[i]!.id : `look-${i}`, name: `Look ${i}`, label: "A label", family: "plain" }));
+  const instance = fakeOwnLook();
+  const api = fakeApi(lookAnswers(instance));
+  const log: string[] = [];
+  const address = addressAt("/look", "", log);
+  const ports = fakePorts();
+  const host = stage(1280);
+  const inner = startSignedIn(host, address, SESSION, () => {}, {
+    identity: ports.identity,
+    api: () => api,
+    way: plain,
+    clock: ports.clock,
+    ownHost: OWN,
+    leave: () => {},
+    lookNames: () => Promise.resolve(many),
+  });
+  try {
+    await until("Your look is drawn", () => host.dataset.step === "look");
+    same(own(host, 'input[name="kit"]').length + own(host, 'select[name="kit"]').length, 0, "the colour field with one kit");
+    const select = own<HTMLSelectElement>(host, 'select[name="look"]')[0];
+    ok(select, "no select for sixteen looks");
+    same(select.options.length, 17, "the options");
+    select.focus();
+    select.value = "paper";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    await until("the look is saved", () => instance.own().look === "paper");
+    await until("the view is read again", () => api.calls.filter((c) => c === 'builtin interfaceViewRead(accountId: "self", screen: "os/look")').length === 2);
+    await until("the select has the focus again", () => (document.activeElement as HTMLSelectElement | null)?.name === "look" && document.activeElement !== select);
+    same((document.activeElement as HTMLSelectElement).value, "paper", "the select's pick");
+  } finally {
+    inner.stop();
+    unstage();
   }
 });

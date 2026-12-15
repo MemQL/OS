@@ -190,11 +190,17 @@ function choose(next: Partial<Choices>): void {
   drawGallery();
 }
 
+/** Sixteen sample looks to pick from, each named as Your look names one. */
+function sixteenLooks(): { id: string; label: string }[] {
+  return Array.from({ length: 16 }, (_, i) => ({ id: `look-${i + 1}`, label: `Look ${i + 1} · Rounded and tinted` }));
+}
+
 /**
  * The flow's state at the chosen step: busy as the step says, with the chosen
  * notice, and what a flow would hand the drawing: an example's sample data at
  * the example's step; otherwise a value for each fact, three options for a
- * choice with none of its own, six items for a list.
+ * choice with none of its own (sixteen for a choice of a look, as many as the
+ * looks, so it is drawn as a list to pick from), six items for a list.
  */
 function flowState(c: Choices): FlowState {
   const step = stepOf(c);
@@ -208,7 +214,8 @@ function flowState(c: Choices): FlowState {
   if (step.facts?.length) state.facts = Object.fromEntries(step.facts.map((f) => [f.id, `The ${f.label.toLowerCase()}`]));
   for (const f of step.fields ?? []) {
     if (f.kind === "choice" && !f.options?.length) {
-      state.options = { ...state.options, [f.id]: [{ id: "first", label: "First" }, { id: "second", label: "Second" }, { id: "third", label: "Third" }] };
+      state.options = { ...state.options, [f.id]: f.id === "look" ? sixteenLooks() : [{ id: "first", label: "First" }, { id: "second", label: "Second" }, { id: "third", label: "Third" }] };
+      if (f.id === "look") state.values = { ...state.values, look: "look-2" };
     }
   }
   if (step.collection) state.items = sampleItems(step.collection);

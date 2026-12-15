@@ -1,6 +1,7 @@
 // The Screens page (os/screens): a screen's versions side by side, each with
 // a small preview, its marks and its counts. Anyone in the account likes or
-// dislikes them; someone who may manage also chooses the one everyone sees,
+// dislikes them, and chooses one to use for themselves; someone who may
+// manage also chooses the one everyone sees,
 // generates more and sets the account's look and room. Every answer of the
 // instance replaces what the page holds: the page never counts a vote itself.
 import type { ApiOutcome, ApiPort } from "../ports";
@@ -42,6 +43,8 @@ interface Listing {
   generated: number;
   versions: Version[];
   screens: { name: string; label: string }[];
+  /** The version the person chose for themselves, or "". */
+  mine?: string;
 }
 
 /** The one row of an answer, if it has exactly one. */
@@ -73,7 +76,9 @@ function noticeOf(o: ApiOutcome, refused = "server", invalid = "server"): FlowSt
  * look wins: it stays chosen while a call runs or the gate's pause lasts, and
  * is read once a run may start; a pick of a room or of light or dark is
  * applied at once, to the previews. Use this look saves the room with the
- * look.
+ * look. Use for me chooses a version for the person alone, marked Yours;
+ * on that version the action reads Stop using for me and clears the choice.
+ * The list each answers is shown.
  * A session that has ended calls ends.signOut; Sign out calls it too and is
  * busy until it answers, a notice it gives shown on the step. A look saved
  * calls ends.lookChanged.
@@ -167,10 +172,18 @@ export function screensFlow(
       label: v.made === "starter" ? `${word("starter")} ${v.name}` : `${word("generated")} ${v.id.slice(0, 8)}`,
       note: `${word("likes")} ${v.likes} · ${word("dislikes")} ${v.dislikes}`,
     };
+    const marks: string[] = [];
+    const off: string[] = [];
     if (v.id === list?.default) {
-      item.marks = [word("default")];
-      item.off = ["make-default"];
+      marks.push(word("default"));
+      off.push("make-default");
     }
+    if (v.id === list?.mine) {
+      marks.push(word("yours"));
+      item.says = { "use-mine": word("stop-mine", "Stop using for me") };
+    }
+    if (marks.length) item.marks = marks;
+    if (off.length) item.off = off;
     if (v.mine === "like" || v.mine === "dislike") item.on = [v.mine];
     if (preview) item.preview = preview;
     return item;
@@ -409,6 +422,12 @@ export function screensFlow(
     if ((does === "like" || does === "dislike") && v) {
       const value = v.mine === does ? "none" : does;
       return change(core, () => api.call("interfaceVersionVote", { accountId: account, screen, versionId: v.id, value }), takeList);
+    }
+    if (does === "useForMe" && v && v.id === list.mine) {
+      return change(core, () => api.call("interfaceOwnChoiceClear", { accountId: account, screen }), takeList);
+    }
+    if (does === "useForMe" && v) {
+      return change(core, () => api.call("interfaceOwnChoiceSet", { accountId: account, screen, versionId: v.id }), takeList);
     }
     if (!manage) return;
     if (does === "makeDefault" && v && v.id !== list.default) {

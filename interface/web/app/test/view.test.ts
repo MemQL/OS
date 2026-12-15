@@ -101,7 +101,7 @@ test("a view with facts, a collection and a choice parses", () => {
   const manage = view.contents.steps.find((s) => s.id === "manage");
   ok(manage, "no step manage");
   same(manage.collection?.actions?.map((a) => [a.id, a.toggle ?? false]),
-    [["like", true], ["dislike", true], ["make-default", false]], "the collection's actions");
+    [["like", true], ["dislike", true], ["use-mine", false], ["make-default", false]], "the collection's actions");
   same(manage.fields?.map((f) => [f.kind, f.does, f.options?.length ?? 0]),
     [["choice", "pickScreen", 0], ["choice", "pickLook", 0], ["choice", "pickRoom", 3], ["choice", "pickMode", 2]], "the choices");
   const home = parseView(builtinCopy("os/home")).view;
@@ -211,4 +211,24 @@ test("a brand carries its kit, its label and its marks for light and dark, each 
   const none = copy();
   none.brand = { name: "Example" };
   same(parseView(none).view.brand, { name: "Example" }, "a brand with a name alone");
+});
+
+test("a view carries the person's mode, none before sign-in, and one with another mode is refused", () => {
+  same(parseView(copy()).view.mode, undefined, "the mode of a view before sign-in");
+  for (const mode of ["auto", "light", "dark"]) {
+    const raw = copy();
+    raw.mode = mode;
+    same(parseView(raw).view.mode, mode, `the mode ${mode}`);
+  }
+  for (const mode of ["dim", "Dark", "", 1, null]) {
+    const raw = copy();
+    raw.mode = mode;
+    let threw = false;
+    try {
+      parseView(raw);
+    } catch {
+      threw = true;
+    }
+    ok(threw, `the mode ${JSON.stringify(mode)} was taken`);
+  }
 });

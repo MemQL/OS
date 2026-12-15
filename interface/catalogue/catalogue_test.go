@@ -15,6 +15,7 @@ func TestCatalogueListsTheScreens(t *testing.T) {
 		{"os/home", "Home"},
 		{"os/screens", "Screens"},
 		{"os/sandbox", "Sandbox"},
+		{"os/look", "Your look"},
 	}
 	all := All()
 	if len(all) != len(want) {
@@ -72,7 +73,7 @@ func TestCatalogueGivesCopies(t *testing.T) {
 }
 
 func TestSignedInScreensHaveStarters(t *testing.T) {
-	for _, name := range []string{"os/home", "os/screens", "os/sandbox"} {
+	for _, name := range []string{"os/home", "os/screens", "os/sandbox", "os/look"} {
 		e, ok := Screen(name)
 		if !ok {
 			t.Fatalf("no screen %s", name)
@@ -141,4 +142,54 @@ func TestScreensProblemSaysARefusal(t *testing.T) {
 		t.Fatal("the step problem of os/screens has no notice refused")
 	}
 	t.Fatal("os/screens has no step problem")
+}
+
+// TestYourLookSaysItsWords holds os/look to the brief: its title and lead,
+// the four choices whose options the flow supplies, Home, and a problem step
+// with Try again; and home offers it.
+func TestYourLookSaysItsWords(t *testing.T) {
+	e, ok := Screen("os/look")
+	if !ok {
+		t.Fatal("no screen os/look")
+	}
+	var steps []string
+	for _, s := range e.Contents.Steps {
+		steps = append(steps, s.ID)
+		switch s.ID {
+		case "look":
+			if s.Title != "Your look" || s.Lead != "How your screens are drawn. A change is saved at once." {
+				t.Errorf("the step look says %q %q", s.Title, s.Lead)
+			}
+			want := [][2]string{{"look", "Style"}, {"kit", "Colour"}, {"density", "Room"}, {"mode", "Light or dark"}}
+			if len(s.Fields) != len(want) {
+				t.Fatalf("%d fields, want %d", len(s.Fields), len(want))
+			}
+			for i, w := range want {
+				f := s.Fields[i]
+				if f.ID != w[0] || f.Label != w[1] || f.Kind != "choice" || len(f.Options) != 0 || f.Does == "" {
+					t.Errorf("field %d is %q %q %q with %d options, does %q", i, f.ID, f.Label, f.Kind, len(f.Options), f.Does)
+				}
+			}
+			if len(s.Actions) != 1 || s.Actions[0].Label != "Home" || s.Actions[0].Weight != "quiet" {
+				t.Errorf("the step look's actions are %+v", s.Actions)
+			}
+		case "problem":
+			if len(s.Actions) == 0 || s.Actions[0].Label != "Try again" || s.Actions[0].Weight != "primary" {
+				t.Errorf("the step problem's actions are %+v", s.Actions)
+			}
+		}
+	}
+	if len(steps) != 3 || steps[0] != "loading" || steps[1] != "look" || steps[2] != "problem" {
+		t.Errorf("the steps are %v", steps)
+	}
+	home, _ := Screen("os/home")
+	found := false
+	for _, a := range home.Contents.Steps[1].Actions {
+		if a.Label == "Your look" && a.Weight == "secondary" && a.Does == "openLook" {
+			found = true
+		}
+	}
+	if !found {
+		t.Error("home has no secondary action Your look that does openLook")
+	}
 }

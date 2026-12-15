@@ -62,6 +62,7 @@ test("the API port renders a call with its arguments, and one with none", async 
   same(render("builtin", "myAccounts"), "builtin myAccounts", "with none");
   same(render("builtin", "myAccounts", {}), "builtin myAccounts", "with an empty set");
   same(render("query", "currentUser"), "query currentUser", "a query");
+  same(render("builtin", "interfaceLookSet", { accountId: "self", kit: "" }), 'builtin interfaceLookSet(accountId: "self", kit: "")', "an empty text, which clears a value");
   same(render("builtin", "interfaceVoteList", { limit: 40, first: 0 }), "builtin interfaceVoteList(limit: 40, first: 0)", "numbers");
   same(
     render("builtin", "siteSandboxAuthorizeBrowser", { siteId: "ab12", hostname: "test--demo.example.test", challenge: "cd34" }),
@@ -79,7 +80,7 @@ test("the API port renders a call with its arguments, and one with none", async 
 
 test("the API port refuses to send a name or a value it would have to escape", async () => {
   const names = ["", "1abc", "a-b", "a b", 'a"b', "a".repeat(65), "é"];
-  const values: (string | number)[] = ['say "hi"', "a\\b", "", "x".repeat(129), "é", "a b", "a\nb", "a)b", -1, 1001, 1.5, NaN, Infinity];
+  const values: (string | number)[] = ['say "hi"', "a\\b", "x".repeat(129), "é", "a b", "a\nb", "a)b", -1, 1001, 1.5, NaN, Infinity];
   const { fetch, sent } = answering();
   const port = portWith(fetch);
   for (const name of names) {
@@ -158,6 +159,25 @@ test("the API port reports an operation's refusal with its code and reference", 
   const port = portWith(fetch);
   same(await port.call("brandKitList", { accountId: "nobody" }), { kind: "refused", code: "PermissionDenied", reference: "ERR-371e" }, "the first refusal");
   same(await port.call("noSuchThing"), { kind: "refused", code: "Internal", reference: "" }, "a refusal with no reference");
+});
+
+test("the API port carries a refusal's reason when it is changed, drops any other, and is as before without one", async () => {
+  const { fetch } = answering(
+    json(200, { errors: [{ code: "InvalidArgument", message: "your look changed in another place at the same moment; try again", details: { reason: "changed" }, metadata: { code: "VALIDATION_FAILED", errorId: "ERR-9" } }] }),
+    json(200, { errors: [{ code: "InvalidArgument", metadata: { code: "VALIDATION_FAILED", details: '{"reason":"changed"}', errorId: "ERR-10" } }] }),
+    json(200, { errors: [{ code: "InvalidArgument", details: { reason: "gone", text: "free text" }, metadata: { errorId: "ERR-11" } }] }),
+    json(200, { errors: [{ code: "InvalidArgument", details: { reason: 7 }, metadata: { errorId: "ERR-12" } }] }),
+    json(200, { errors: [{ code: "InvalidArgument", metadata: { details: "not json", errorId: "ERR-13" } }] }),
+    json(200, { errors: [{ code: "InvalidArgument", metadata: { code: "VALIDATION_FAILED", errorId: "ERR-14" } }] }),
+  );
+  const port = portWith(fetch);
+  const call = () => port.call("interfaceLookSet", { accountId: "self", mode: "dark" });
+  same(await call(), { kind: "refused", code: "InvalidArgument", reference: "ERR-9", reason: "changed" }, "changed in the error's details");
+  same(await call(), { kind: "refused", code: "InvalidArgument", reference: "ERR-10", reason: "changed" }, "changed in the metadata's details");
+  same(await call(), { kind: "refused", code: "InvalidArgument", reference: "ERR-11" }, "another reason");
+  same(await call(), { kind: "refused", code: "InvalidArgument", reference: "ERR-12" }, "a reason that is not a text");
+  same(await call(), { kind: "refused", code: "InvalidArgument", reference: "ERR-13" }, "details that are not JSON");
+  same(await call(), { kind: "refused", code: "InvalidArgument", reference: "ERR-14" }, "no details");
 });
 
 test("the API port renews once after a 401 and tries again", async () => {
