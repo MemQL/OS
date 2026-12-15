@@ -138,7 +138,7 @@ if [[ $mode == --installed-release ]]; then
     forward_service identity 8080; export E7_IDENTITY_ADDRESS="$FORWARD_ADDRESS"
     forward_service api 50051; export E7_API_ADDRESS="$FORWARD_ADDRESS"
     export D8_OWNER_FILE="$work/owner-bearer"
-    "${GO:-go}" test -tags 'live e7' -count=1 -run '^TestReleaseEngineOwner$' -v .
+    "${GO:-go}" test -tags 'live e7' -count=1 -run '^TestReleaseEngineOwner$' -v ./tests/live
     for pid in "${pids[@]}"; do kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; done
     pids=()
     build_test_node_image "$work/image" "$image" --source-only
@@ -245,7 +245,7 @@ if [[ $mode == --installed-release ]]; then
     for role in sites workbench; do
         verify_workload "app=$prefix-$role" node "$(jq -er --arg key "$role" '.[$key]' "$D8_OS_PINS")"
     done
-    "${GO:-go}" test -tags 'live e7' -count=1 -run '^TestDeployOnReleaseImages$' -v .
+    "${GO:-go}" test -tags 'live e7' -count=1 -run '^TestDeployOnReleaseImages$' -v ./tests/live
 else
-    "${GO:-go}" test -tags 'live e7' -count=1 -run '^TestDeployCommandOnE7$' -v .
+    "${GO:-go}" test -tags 'live e7' -count=1 -run '^TestDeployCommandOnE7$' -v ./tests/live
 fi

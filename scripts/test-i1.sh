@@ -93,7 +93,7 @@ for instance in a b; do
     export "${prefix}_SOURCE_TOKEN_FILE=$work/$instance.source-token"
 done
 require_absent_namespace memql
-"${GO:-go}" test -tags 'live e7' -count=1 -v -run '^TestTwoInstancesOnSharedPostgres$' .
+"${GO:-go}" test -tags 'live e7' -count=1 -v -run '^TestTwoInstancesOnSharedPostgres$' ./tests/live
 
 # Sample B continuously during A's deletion, then perform another signed-in read.
 surviving_site() {
@@ -118,4 +118,4 @@ wait "$removing"
 unset 'pids[${#pids[@]}-1]'
 require_absent_namespace instance-a
 surviving_site
-"${GO:-go}" test -tags 'live e7' -count=1 -v -run '^TestRemainingInstanceOnSharedPostgres$' .
+"${GO:-go}" test -tags 'live e7' -count=1 -v -run '^TestRemainingInstanceOnSharedPostgres$' ./tests/live

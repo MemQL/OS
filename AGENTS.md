@@ -69,4 +69,12 @@ domains were checked by the first tier only. A `.memql` file never carries
    lands it on `main`.
 8. **Every command goes through make.** A command this file teaches is
    `make <target>`, and the Makefile has the target. A new command is a new
-   target, added in the same change. `agents_md_make_test.go` fails otherwise.
+   target, added in the same change. `tests/repo/agents_md_make_test.go`
+   fails otherwise.
+9. **Tests sit by what they test.** A package's tests are in its folder. The
+   live tests, which start nodes (build tag `live`, and `live e7` on an
+   installation), are in `tests/live`, with the helpers they share and the
+   checks on the apps' declarations that share those helpers; `tests/live`
+   runs from the repository's root. The checks of this repository's own rules
+   are in `tests/repo`. No Go file sits at the repository root: `tests/repo`
+   fails otherwise.
