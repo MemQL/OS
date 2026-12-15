@@ -6,6 +6,11 @@ import "./plain.structure.test";
 import "./plain.rules.test";
 import "./plain.look.test";
 import "./plain.behaviour.test";
+import "./gate.test";
+import "./signin.test";
+import "./addpasskey.test";
+import "./session.test";
+import "./same-result.test";
 
 const results = await runAll();
 await fetch("/result", {
