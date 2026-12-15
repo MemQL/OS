@@ -14,8 +14,8 @@ import (
 )
 
 // The figures kind: its name, group and screen, its ways in order with their
-// labels, the last of All, and offered by the welcome after the list, its
-// four ways known to the taste.
+// labels, in All right after the welcome's kinds before it, and offered by
+// the welcome after the list, its four ways known to the taste.
 func TestFiguresIsAKindTheWelcomeOffers(t *testing.T) {
 	k, ok := ByID("figures")
 	if !ok {
@@ -32,13 +32,15 @@ func TestFiguresIsAKindTheWelcomeOffers(t *testing.T) {
 	if !slices.Equal(ways, want) {
 		t.Errorf("ways %v, want %v", ways, want)
 	}
-	all := All()
-	if all[len(all)-1].ID != "figures" {
-		t.Errorf("figures is not the last kind of All: %s", all[len(all)-1].ID)
+	// Figures comes right after the welcome's kinds before it; later kinds
+	// follow it.
+	all, offered := All(), Kinds()
+	at := slices.IndexFunc(offered, func(k Kind) bool { return k.ID == "figures" })
+	if at < 0 || len(all) <= at || all[at].ID != "figures" {
+		t.Errorf("figures is not the kind of All right after the welcome's kinds before it, %d", at)
 	}
-	offered := Kinds()
-	if i := slices.IndexFunc(offered, func(k Kind) bool { return k.ID == "figures" }); i < 1 || offered[i-1].ID != "list" {
-		t.Errorf("the welcome does not offer figures after the list: at %d", i)
+	if at < 1 || offered[at-1].ID != "list" {
+		t.Errorf("the welcome does not offer figures after the list: at %d", at)
 	}
 	if got := Known()["figures"]; !slices.Equal(got, []string{"tiles", "hero", "grid", "table"}) {
 		t.Errorf("the taste knows figures' ways as %v", got)

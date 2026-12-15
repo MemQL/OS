@@ -589,7 +589,8 @@ test("pieces: numbers are written for people", () => {
   same([number(182, "ms"), number(46, "%"), number(-4), number(-0.01)], ["182 ms", "46%", "−4", "0"], "units and signs");
   same([number(12202, undefined, true), number(1_234_567.891, "ms", true), number(-3.14159, "%", true), number(9.5, undefined, true), number(null, "ms", true)],
     ["12,202", "1,234,567.89 ms", "−3.14%", "9.5", MISSING], "exact");
-  same([share(0.46), share(0.046), share(1)], ["46%", "4.6%", "100%"], "shares");
+  same([share(0.46), share(0.046), share(1), share(0.004), share(0.0004), share(0), share(0.0096)],
+    ["46%", "5%", "100%", "0.4%", "<0.1%", "0%", "1%"], "shares: whole, with one decimal under 1% and not zero");
   same([change(12, "%"), change(-3), change(0), change(-12900)], ["+12%", "−3", "0", "−12.9K"], "changes");
   same([number(null), number(undefined), number(NaN), share(null), change(Infinity)], [MISSING, MISSING, MISSING, MISSING, MISSING], "missing");
   same(MISSING, "—", "missing");

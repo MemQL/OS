@@ -38,10 +38,16 @@ export function number(v: number | null | undefined, unit?: string, exactly = fa
   return withUnit(v < 0 && text !== "0" ? MINUS + text : text, unit);
 }
 
-/** A share of a whole, given as a fraction: 0.46 is "46%", 0.046 is "4.6%". */
+/**
+ * A share of a whole, given as a fraction, whole, with one decimal only
+ * under 1% and not zero: 0.46 is "46%", 0.046 is "5%", 0.004 is "0.4%", 0
+ * is "0%". A share too small for one decimal, but not zero, is "<0.1%".
+ */
 export function share(fraction: number | null | undefined): string {
   if (!known(fraction)) return MISSING;
-  return number(fraction * 100, "%");
+  const percent = fraction * 100;
+  if (percent > 0 && percent < 0.05) return "<0.1%";
+  return number(percent > 0 && percent < 1 ? Math.round(percent * 10) / 10 : Math.round(percent), "%");
 }
 
 /** A change, signed: "+12%", "−3", "0". The unit as number takes it. */

@@ -10814,6 +10814,264 @@
           }
         }
       ]
+    },
+    {
+      "id": "shares",
+      "name": "Shares of a whole",
+      "group": "numbers",
+      "contents": {
+        "format": 1,
+        "screen": "example/shares",
+        "words": {
+          "before": "The week before",
+          "other": "Other",
+          "part": "Source",
+          "share": "Share",
+          "table": "Show the shares as a table"
+        },
+        "steps": [
+          {
+            "id": "sources",
+            "title": "Where visits come from",
+            "lead": "How this week's visits divide among the ways people found the sites, against the week before.",
+            "shares": {
+              "id": "visits",
+              "label": "Visits by source",
+              "empty": "No visits yet."
+            }
+          }
+        ]
+      },
+      "state": {
+        "step": "sources",
+        "pieces": {
+          "shares": {
+            "total": 12510,
+            "before": 12020,
+            "unit": "visits",
+            "slices": [
+              {
+                "id": "search",
+                "label": "Search",
+                "value": 4210,
+                "before": 3980
+              },
+              {
+                "id": "direct",
+                "label": "Typed in or bookmarked",
+                "value": 2630,
+                "before": 2710
+              },
+              {
+                "id": "newsletter",
+                "label": "Newsletter",
+                "value": 1480,
+                "before": 1190
+              },
+              {
+                "id": "partner",
+                "label": "A partner's page",
+                "value": 1120,
+                "before": 1240
+              },
+              {
+                "id": "social",
+                "label": "Social posts",
+                "value": 960,
+                "before": 870
+              },
+              {
+                "id": "adverts",
+                "label": "Adverts",
+                "value": 780,
+                "before": 820
+              },
+              {
+                "id": "links",
+                "label": "Links on other sites",
+                "value": 520,
+                "before": 560
+              },
+              {
+                "id": "video",
+                "label": "Video descriptions",
+                "value": 310,
+                "before": 240
+              },
+              {
+                "id": "flyers",
+                "label": "Printed flyers",
+                "value": 140,
+                "before": 95
+              },
+              {
+                "id": "podcast",
+                "label": "Podcast notes",
+                "value": 90,
+                "before": 60
+              }
+            ]
+          }
+        }
+      },
+      "ways": [
+        {
+          "id": "pie",
+          "label": "A pie",
+          "arrangement": {
+            "format": 1,
+            "screen": "example/shares",
+            "shape": "5791d4aa9026fd3fe3f79c41cddb5a4faedefa4e5d0d9926c3b59ae2224a84d6",
+            "frame": "top",
+            "regions": {
+              "bar": [
+                "brand"
+              ],
+              "main": [
+                "title",
+                "lead",
+                "shares"
+              ]
+            },
+            "options": {
+              "align": "start",
+              "surface": "plain",
+              "width": "wide",
+              "actions": "full",
+              "alternatives": "divider",
+              "notices": "inline",
+              "brand": "mark-and-name",
+              "brandSize": "small",
+              "progress": "none",
+              "asideSide": "start",
+              "collection": "cards",
+              "figures": "tiles",
+              "shares": "pie",
+              "calendar": "month",
+              "links": "web",
+              "process": "across",
+              "groups": "board"
+            }
+          }
+        },
+        {
+          "id": "bars",
+          "label": "Bars",
+          "arrangement": {
+            "format": 1,
+            "screen": "example/shares",
+            "shape": "5791d4aa9026fd3fe3f79c41cddb5a4faedefa4e5d0d9926c3b59ae2224a84d6",
+            "frame": "top",
+            "regions": {
+              "bar": [
+                "brand"
+              ],
+              "main": [
+                "title",
+                "lead",
+                "shares"
+              ]
+            },
+            "options": {
+              "align": "start",
+              "surface": "plain",
+              "width": "wide",
+              "actions": "full",
+              "alternatives": "divider",
+              "notices": "inline",
+              "brand": "mark-and-name",
+              "brandSize": "small",
+              "progress": "none",
+              "asideSide": "start",
+              "collection": "cards",
+              "figures": "tiles",
+              "shares": "bars",
+              "calendar": "month",
+              "links": "web",
+              "process": "across",
+              "groups": "board"
+            }
+          }
+        },
+        {
+          "id": "parts",
+          "label": "One bar in parts",
+          "arrangement": {
+            "format": 1,
+            "screen": "example/shares",
+            "shape": "5791d4aa9026fd3fe3f79c41cddb5a4faedefa4e5d0d9926c3b59ae2224a84d6",
+            "frame": "top",
+            "regions": {
+              "bar": [
+                "brand"
+              ],
+              "main": [
+                "title",
+                "lead",
+                "shares"
+              ]
+            },
+            "options": {
+              "align": "start",
+              "surface": "plain",
+              "width": "wide",
+              "actions": "full",
+              "alternatives": "divider",
+              "notices": "inline",
+              "brand": "mark-and-name",
+              "brandSize": "small",
+              "progress": "none",
+              "asideSide": "start",
+              "collection": "cards",
+              "figures": "tiles",
+              "shares": "parts",
+              "calendar": "month",
+              "links": "web",
+              "process": "across",
+              "groups": "board"
+            }
+          }
+        },
+        {
+          "id": "table",
+          "label": "A table",
+          "arrangement": {
+            "format": 1,
+            "screen": "example/shares",
+            "shape": "5791d4aa9026fd3fe3f79c41cddb5a4faedefa4e5d0d9926c3b59ae2224a84d6",
+            "frame": "top",
+            "regions": {
+              "bar": [
+                "brand"
+              ],
+              "main": [
+                "title",
+                "lead",
+                "shares"
+              ]
+            },
+            "options": {
+              "align": "start",
+              "surface": "plain",
+              "width": "wide",
+              "actions": "full",
+              "alternatives": "divider",
+              "notices": "inline",
+              "brand": "mark-and-name",
+              "brandSize": "small",
+              "progress": "none",
+              "asideSide": "start",
+              "collection": "cards",
+              "figures": "tiles",
+              "shares": "table",
+              "calendar": "month",
+              "links": "web",
+              "process": "across",
+              "groups": "board"
+            }
+          }
+        }
+      ]
     }
   ]
 }

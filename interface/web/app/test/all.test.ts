@@ -41,6 +41,7 @@ import "./aftersignin.test";
 import "./pickagain.test";
 import "./pieces.shared.test";
 import "./pieces.figures.test";
+import "./pieces.shares.test";
 
 const results = await runAll();
 await fetch("/result", {

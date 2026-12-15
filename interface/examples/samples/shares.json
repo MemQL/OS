@@ -1,0 +1,17 @@
+{
+  "total": 12510,
+  "before": 12020,
+  "unit": "visits",
+  "slices": [
+    { "id": "search", "label": "Search", "value": 4210, "before": 3980 },
+    { "id": "direct", "label": "Typed in or bookmarked", "value": 2630, "before": 2710 },
+    { "id": "newsletter", "label": "Newsletter", "value": 1480, "before": 1190 },
+    { "id": "partner", "label": "A partner's page", "value": 1120, "before": 1240 },
+    { "id": "social", "label": "Social posts", "value": 960, "before": 870 },
+    { "id": "adverts", "label": "Adverts", "value": 780, "before": 820 },
+    { "id": "links", "label": "Links on other sites", "value": 520, "before": 560 },
+    { "id": "video", "label": "Video descriptions", "value": 310, "before": 240 },
+    { "id": "flyers", "label": "Printed flyers", "value": 140, "before": 95 },
+    { "id": "podcast", "label": "Podcast notes", "value": 90, "before": 60 }
+  ]
+}

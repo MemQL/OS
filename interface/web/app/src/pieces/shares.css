@@ -1,0 +1,184 @@
+/*
+ * Shares: a pie, bars, one bar in parts, and their legends. Sizes and
+ * colours come from the look's custom properties and the palette; the
+ * series colours are the shared rules' (pieces.css).
+ */
+@scope (.mi) to (:scope .mi) {
+  .mi-shares,
+  .mi-shares-drawn,
+  .mi-shares-parts {
+    display: flex;
+    flex-direction: column;
+    gap: var(--mi-space-4);
+    min-inline-size: 0;
+  }
+
+  /* A part is its fill alone: the gap between two is nothing, so whatever
+     is behind shows. Other is in lineStrong. */
+  .mi-shares :is([data-mark="slice"], [data-mark="bar"]) { stroke: none; }
+  .mi-shares .mi-other { fill: var(--mi-c-lineStrong); }
+
+  /* The share before on a bar, and its swatch: a thin line in lineStrong. */
+  .mi-shares-mark { stroke: var(--mi-c-lineStrong); }
+
+  /* The pie, the whole under it; the legend beside it from 480 pixels of the piece, under it below. */
+  .mi-shares-pie {
+    display: grid;
+    gap: var(--mi-space-5);
+    align-items: center;
+    min-inline-size: 0;
+  }
+
+  @container mi-piece (width >= 480px) {
+    .mi-shares-pie { grid-template-columns: auto minmax(0, 1fr); }
+  }
+
+  .mi-shares-whole {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--mi-space-2);
+    min-inline-size: 0;
+  }
+
+  .mi-pie,
+  .mi-shares-bar,
+  .mi-shares-strip { display: block; flex: none; }
+
+  .mi-shares-total {
+    margin: 0;
+    max-inline-size: 100%;
+    text-align: center;
+    font-weight: var(--mi-weight-strong);
+    font-variant-numeric: tabular-nums;
+    color: var(--mi-c-text);
+  }
+
+  /* The legend: a row a part, the figures in columns while the legend is
+     wide enough; else the share before under the part's name. */
+  .mi-shares-key {
+    container: mi-shares-key / inline-size;
+    min-inline-size: 0;
+  }
+
+  .mi-shares-legend {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    gap: var(--mi-space-2) var(--mi-space-3);
+    align-items: center;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: var(--mi-size-small);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .mi-shares-entry {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    align-items: center;
+    row-gap: var(--mi-space-1);
+    min-inline-size: 0;
+  }
+
+  .mi-shares-name { min-inline-size: 0; }
+  .mi-shares-value,
+  .mi-shares-share,
+  .mi-shares-n { white-space: nowrap; }
+  .mi-shares-value,
+  .mi-shares-share { text-align: end; }
+  /* A share takes the room of four digits at least, so the values above and under it line up. */
+  .mi-shares-share { min-inline-size: 4ch; font-weight: var(--mi-weight-strong); }
+  .mi-shares-was { color: var(--mi-c-textQuiet); }
+  .mi-shares-entry .mi-shares-was { grid-column: 2 / -1; }
+
+  @container mi-shares-key (width >= 30rem) {
+    .mi-shares-legend:not(.mi-shares-flat):has(.mi-shares-was) { grid-template-columns: auto minmax(0, 1fr) auto auto auto; }
+    .mi-shares-legend:not(.mi-shares-flat) .mi-shares-was { grid-column: auto; }
+  }
+
+  /* The value and the share are columns of the legend; in a legend too
+     narrow for them, they go under the name, side by side while they fit,
+     and from the swatch's edge in the narrowest. */
+  .mi-shares-figures { display: contents; }
+
+  @container mi-shares-key (width < 15rem) {
+    .mi-shares-legend:not(.mi-shares-flat),
+    .mi-shares-flat .mi-shares-entry { grid-template-columns: auto minmax(0, 1fr); }
+
+    .mi-shares-figures {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0 var(--mi-space-3);
+      grid-column: 2;
+      min-inline-size: 0;
+    }
+  }
+
+  @container mi-shares-key (width < 10rem) {
+    .mi-shares-figures,
+    .mi-shares-entry .mi-shares-was { grid-column: 1 / -1; }
+  }
+
+  /* In parts, the entries side by side, as many columns of 15rem as fit. */
+  .mi-shares-flat {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
+    gap: var(--mi-space-3) var(--mi-space-5);
+  }
+
+  .mi-shares-flat .mi-shares-entry {
+    grid-column: auto;
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    column-gap: var(--mi-space-2);
+  }
+
+  /* Bars: a row a part, its name over its bar, its figures at the bar's end. */
+  .mi-shares-rows {
+    display: flex;
+    flex-direction: column;
+    gap: var(--mi-space-3);
+    min-inline-size: 0;
+  }
+
+  .mi-shares-row {
+    display: flex;
+    flex-direction: column;
+    gap: var(--mi-space-1);
+    min-inline-size: 0;
+  }
+
+  .mi-shares-track {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: var(--mi-space-1) var(--mi-space-2);
+    min-inline-size: 0;
+    font-size: var(--mi-size-small);
+  }
+
+  /* The end beside its bar while its figures fit there, under it when not;
+     its first line centred on the bar, or the bar on its first line. */
+  .mi-shares-end {
+    flex: 1 1 0;
+    min-inline-size: min(100%, calc(var(--mi-end, 0) * 1px));
+    padding-block-start: max(0px, calc((var(--mi-shares-bar) - 1lh) / 2));
+    font-variant-numeric: tabular-nums;
+  }
+
+  .mi-shares-bar { margin-block-start: max(0px, calc((1lh - var(--mi-shares-bar)) / 2)); }
+
+  /* The share before moves under the figure whole when both do not fit on a line. */
+  .mi-shares-end .mi-shares-was { display: inline-block; }
+
+  .mi-shares-figure { font-weight: var(--mi-weight-strong); }
+
+  /* One bar in parts, and the bar before under it, named. */
+  .mi-shares-strip-label {
+    margin: var(--mi-space-2) 0 0;
+    font-size: var(--mi-size-small);
+    color: var(--mi-c-textQuiet);
+  }
+
+  .mi-shares-parts > .mi-shares-key { margin-block-start: var(--mi-space-2); }
+}

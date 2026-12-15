@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "screen": "example/shares",
+  "words": {
+    "table": "Show the shares as a table",
+    "part": "Source",
+    "share": "Share",
+    "before": "The week before",
+    "other": "Other"
+  },
+  "steps": [
+    { "id": "sources", "title": "Where visits come from", "lead": "How this week's visits divide among the ways people found the sites, against the week before.",
+      "shares": { "id": "visits", "label": "Visits by source", "empty": "No visits yet." } }
+  ]
+}

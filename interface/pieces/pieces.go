@@ -29,6 +29,7 @@ import (
 // groups.
 var checks = map[string]func([]byte) error{
 	"figures": checkFigures,
+	"shares":  checkShares,
 }
 
 // Check checks the data of a piece of the role: strict JSON, then the
