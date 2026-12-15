@@ -1,7 +1,12 @@
 /* Grouped: grouped lists. A tinted page with light, softly rounded groups on
-   it; fields, a choice's options and facts sit in a group as rows divided by
-   hairlines, like a settings screen; actions plain and full-width under the
-   group.
+   it, like a settings screen: fields, a choice's options and facts are rows
+   in a group divided by hairlines, a choice has a small header above its
+   group, and the actions sit in a group of their own. On a panel the sheet
+   lies between the page and its groups.
+
+   Three colours, the same order in light and in dark: the page is sunken;
+   a group is seven tenths of the page's own colour and three of the
+   surface, lighter than sunken in both modes; a sheet is half of each.
 
    A skin's selectors weigh as much as plain.css's rules they restyle, and
    come after them, so they win. Where plain.css changes a rule below 720
@@ -15,36 +20,40 @@
     border-block-end-color: var(--mi-c-line);
   }
 
-  /* A panel: a light sheet with large soft corners. */
+  /* A panel: a sheet between the page and its groups, with large corners,
+     a hairline ring and a soft shade. */
   :scope[data-surface="panel"] .mi-column {
-    background-color: color-mix(in srgb, var(--mi-c-background) 70%, var(--mi-c-surface));
-    border-color: transparent;
-    border-radius: calc(var(--mi-radius-panel) + 6px);
-    box-shadow: 0 16px 40px -24px color-mix(in srgb, var(--mi-c-shade) 40%, transparent);
+    background-color: color-mix(in srgb, var(--mi-c-sunken) 50%, color-mix(in srgb, var(--mi-c-background) 70%, var(--mi-c-surface)));
+    border-color: var(--mi-c-line);
+    border-radius: calc(var(--mi-radius-panel) + 8px);
+    box-shadow: 0 18px 44px -26px color-mix(in srgb, var(--mi-c-shade) 45%, transparent);
   }
 
-  :scope[data-frame="full"] .mi-column { border-color: transparent; }
+  :scope[data-frame="full"] .mi-column { border-color: var(--mi-c-line); }
 
-  :scope [data-role="title"] { font-weight: 700; }
+  /* A large, heavy title, tight. */
+  :scope [data-role="title"] {
+    font-weight: 800;
+    letter-spacing: var(--mi-tracking-title);
+  }
 
-  /* A group: lifted from the page, a well on a panel; in both modes a
-     half of the page and of the surface, which is lighter than the sunken
-     page, with a faint ring. */
+  :scope [data-role="lead"] { font-size: var(--mi-size-body); }
+
+  /* A group. */
   .mi-field,
   .mi-options,
   .mi-facts,
   :scope[data-collection="rows"] .mi-items,
   .mi-item,
-  .mi-notice {
+  .mi-notice,
+  :scope [data-role="actions"] {
     background-color: color-mix(in srgb, var(--mi-c-background) 70%, var(--mi-c-surface));
     border-radius: var(--mi-radius-panel);
-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--mi-c-line) 60%, transparent);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--mi-c-line) 70%, transparent);
   }
 
-  :scope[data-surface="panel"] .mi-field,
-  :scope[data-surface="panel"] .mi-options,
-  :scope[data-surface="panel"] .mi-facts,
-  :scope[data-surface="panel"][data-collection="rows"] .mi-items { background-color: var(--mi-c-sunken); }
+  /* The actions: a group of their own, the buttons inside it. */
+  :scope [data-role="actions"] { padding: var(--mi-space-4); }
 
   /* A field is a row: its label at the start, its box after it, its hint
      below. Fields that follow each other join in one group. */
@@ -53,10 +62,10 @@
     flex-direction: row;
     flex-wrap: wrap;
     align-items: center;
-    column-gap: var(--mi-space-5);
-    row-gap: 0;
+    column-gap: var(--mi-space-4);
+    row-gap: var(--mi-space-1);
     padding-inline: var(--mi-space-5);
-    padding-block: var(--mi-space-1);
+    padding-block: var(--mi-space-3);
   }
 
   .mi-field + .mi-field {
@@ -86,31 +95,31 @@
     font-weight: var(--mi-weight-regular);
   }
 
-  .mi-field input {
+  /* Its box: a tinted well with a firm bottom edge. */
+  .mi-field :is(input, select) {
     flex: 1 1 8rem;
     inline-size: auto;
-    padding-inline: 0;
-    background-color: transparent;
+    padding-inline-start: var(--mi-space-3);
+    background-color: var(--mi-c-sunken);
     border: none;
     border-block-end: var(--mi-line) solid var(--mi-c-lineStrong);
-    border-radius: 0;
+    border-radius: 6px 6px 0 0;
   }
 
-  .mi-field input:focus { border-block-end-color: var(--mi-c-focus); }
+  .mi-field input { padding-inline-end: var(--mi-space-3); }
 
-  .mi-hint {
-    flex: 1 0 100%;
-    padding-block: var(--mi-space-2);
-  }
+  .mi-field :is(input, select):focus { border-block-end-color: var(--mi-c-focus); }
 
-  /* A choice: a header above its group, each option a row with its button
-     at the end. */
+  .mi-hint { flex: 1 0 100%; }
+
+  /* A choice: a small header above its group, each option a row with its
+     button at the end; the chosen row is tinted and its words strong. */
   .mi-choice legend {
     margin-block-end: var(--mi-space-2);
     padding-inline: var(--mi-space-5);
     font-size: var(--mi-size-small);
     font-weight: var(--mi-weight-regular);
-    letter-spacing: 0.02em;
+    letter-spacing: 0.04em;
     text-transform: uppercase;
     color: var(--mi-c-textQuiet);
   }
@@ -131,13 +140,18 @@
   .mi-option:first-child { border-start-start-radius: inherit; border-start-end-radius: inherit; }
   .mi-option:last-child { border-end-start-radius: inherit; border-end-end-radius: inherit; }
 
-  .mi-option:hover { background-color: var(--mi-c-wash); }
+  .mi-option:hover { background-color: var(--mi-c-sunken); }
+
+  .mi-option:has(input:checked) {
+    background-color: var(--mi-c-wash);
+    font-weight: var(--mi-weight-strong);
+  }
 
   .mi-option span { flex: 1 1 auto; }
 
   .mi-option input { order: 1; }
 
-  /* Actions: plain, full-width, softly rounded. */
+  /* Actions: softly rounded; the secondary in the accent's ink. */
   .mi-action { transition-property: background-color, border-color, box-shadow; }
 
   .mi-action[data-weight="primary"]:hover {
@@ -167,17 +181,17 @@
     box-shadow: none;
   }
 
-  /* A notice: a light group with its tone at the start. */
+  /* A notice: a group with a dot of its tone before the words. */
   .mi-notice {
     position: relative;
     padding-block: var(--mi-space-4);
     padding-inline: calc(var(--mi-space-5) + 1.25rem) var(--mi-space-5);
-    background-color: color-mix(in srgb, var(--mi-c-background) 70%, var(--mi-c-surface));
     border-inline-start: none;
-    border-radius: var(--mi-radius-panel);
   }
 
-  /* Its tone: a dot before the words. */
+  :scope[data-notices="banner"] .mi-notice,
+  :scope[data-surface="panel"][data-notices="banner"] .mi-notice { background-color: color-mix(in srgb, var(--mi-c-background) 70%, var(--mi-c-surface)); }
+
   .mi-notice::before {
     content: "";
     position: absolute;
@@ -186,11 +200,6 @@
     border: 5px solid var(--mi-tone);
     border-radius: 50%;
   }
-
-  :scope[data-surface="panel"] .mi-notice,
-  :scope[data-surface="panel"][data-notices="banner"] .mi-notice { background-color: var(--mi-c-sunken); }
-
-  :scope[data-notices="banner"] .mi-notice { background-color: color-mix(in srgb, var(--mi-c-background) 70%, var(--mi-c-surface)); }
 
   /* Facts: rows in a group, the label at the start, the value at the end. */
   .mi-facts {
@@ -202,6 +211,7 @@
     position: relative;
     display: flex;
     flex-wrap: wrap;
+    align-items: baseline;
     justify-content: space-between;
     column-gap: var(--mi-space-5);
     padding-block: var(--mi-space-4);
@@ -221,20 +231,19 @@
     text-align: end;
   }
 
-  /* A list: light groups; as rows, one group with hairlines between. */
+  /* A list: groups; as rows, one group with hairlines between. */
   .mi-item {
-    background-color: color-mix(in srgb, var(--mi-c-background) 70%, var(--mi-c-surface));
     border-color: transparent;
     border-radius: calc(var(--mi-radius-panel) + 2px);
   }
-
-  :scope[data-surface="panel"] .mi-item { background-color: var(--mi-c-sunken); }
 
   :scope[data-collection="rows"] .mi-items { padding-inline-start: var(--mi-space-5); }
 
   :scope[data-collection="rows"] .mi-item {
     padding-inline-end: var(--mi-space-5);
     background-color: transparent;
+    border-radius: 0;
+    box-shadow: none;
   }
 
   .mi-tag {
@@ -252,18 +261,11 @@
 
   .mi-item-actions .mi-action[aria-pressed="true"] { border-color: transparent; }
 
-  /* Narrow: the panel gives way to the page, and the groups sit on it. */
+  /* Narrow: the panel gives way, and its groups sit on the page. */
   @container mi (width < 720px) {
     :scope[data-surface="panel"] .mi-column {
       background-color: transparent;
       box-shadow: none;
     }
-
-    :scope[data-surface="panel"] .mi-field,
-    :scope[data-surface="panel"] .mi-options,
-    :scope[data-surface="panel"] .mi-facts,
-    :scope[data-surface="panel"][data-collection="rows"] .mi-items,
-    :scope[data-surface="panel"] .mi-item,
-    :scope[data-surface="panel"] .mi-notice { background-color: color-mix(in srgb, var(--mi-c-background) 70%, var(--mi-c-surface)); }
   }
 }

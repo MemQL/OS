@@ -1,18 +1,20 @@
 /* Square: square and businesslike. No rounding anywhere; firm one-pixel
    lines; a dense, even grid; small strong labels; filled fields with a firm
-   bottom rule; actions as solid rectangles, their words at the start.
+   bottom rule; actions as solid rectangles.
 
    A skin's selectors weigh as much as plain.css's rules they restyle, and
    come after them, so they win. Where plain.css changes a rule below 720
    pixels, so does this skin. */
 @scope (.mi[data-look="square"]) to (:scope .mi) {
-  /* The bar: a solid band of the accent, the brand on it. */
+  /* The bar: a solid band of the brand's colour, the brand on it. */
   :scope [data-region="bar"] {
     padding-block: var(--mi-space-3);
-    background-color: var(--mi-c-accent);
-    color: var(--mi-c-onAccent);
+    background-color: var(--mi-c-brand);
+    color: var(--mi-c-onBrand);
     border-block-end: none;
   }
+
+  :scope [data-region="bar"] :focus-visible { outline-color: currentColor; }
 
   /* A panel: a flat sheet with a firm rule across its top. */
   :scope[data-surface="panel"] .mi-column {
@@ -37,31 +39,33 @@
 
   /* A field: a filled well with a firm bottom rule; with the focus, a ring
      inside its edge. */
-  .mi-field input {
+  .mi-field :is(input, select) {
     background-color: var(--mi-c-sunken);
     border-color: transparent;
     border-block-end-color: var(--mi-c-lineStrong);
     transition-property: border-color, background-color;
   }
 
-  :scope[data-surface="panel"] .mi-field input { background-color: var(--mi-c-background); }
+  :scope[data-surface="panel"] .mi-field :is(input, select) { background-color: var(--mi-c-background); }
 
-  .mi-field input:hover { border-block-end-color: var(--mi-c-text); }
+  .mi-field :is(input, select):hover { border-block-end-color: var(--mi-c-text); }
 
-  .mi-field input:focus {
+  .mi-field :is(input, select):focus {
     border-color: transparent;
     border-block-end-color: var(--mi-c-lineStrong);
   }
 
-  .mi-field input:focus-visible { outline-offset: -2px; }
+  .mi-field :is(input, select):focus-visible { outline-offset: -2px; }
 
-  /* A choice: its options joined in a row of rectangles. */
+  /* A choice: its options joined in a row of rectangles that share the
+     width; below 480 pixels, a column. The chosen one is framed twice. */
   .mi-options {
     column-gap: 0;
     padding-inline-start: 1px;
   }
 
   .mi-option {
+    flex: 1 1 auto;
     margin-inline-start: -1px;
     margin-block-end: -1px;
     padding-inline: var(--mi-space-4);
@@ -79,20 +83,25 @@
     box-shadow: inset 0 0 0 1px var(--mi-c-accentEdge);
   }
 
-  /* Actions: solid rectangles. A full-width action at the start keeps its
-     words at the start; a primary in a row has room at its end. */
-  :scope[data-actions="full"][data-align="start"] [data-role="actions"] .mi-action:not([data-weight="quiet"]) {
-    justify-content: flex-start;
-    text-align: start;
+  @container mi (width < 480px) {
+    .mi-options {
+      flex-direction: column;
+      flex-wrap: nowrap;
+      padding-inline-start: 0;
+      padding-block-start: 1px;
+    }
+
+    .mi-option {
+      flex: none;
+      margin-inline-start: 0;
+      margin-block: -1px 0;
+    }
   }
 
+  /* Actions: solid rectangles, standing where the arrangement puts them. */
   .mi-action {
     font-weight: var(--mi-weight-strong);
     transition-property: background-color, border-color, box-shadow;
-  }
-
-  :scope:not([data-actions="full"]) [data-role="actions"] .mi-action[data-weight="primary"] {
-    padding-inline-end: calc(var(--mi-control-pad) * 3);
   }
 
   .mi-action[data-weight="primary"]:hover {
@@ -146,6 +155,7 @@
   .mi-fact {
     display: grid;
     grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    align-items: baseline;
     gap: var(--mi-space-4);
     padding-block: var(--mi-space-3);
     border-block-end: var(--mi-line) solid var(--mi-c-line);
