@@ -148,18 +148,18 @@ func linkHostReadsAsTheInstance(t *testing.T, e *fakeEngine) {
 
 // linkHostReadFailures each make one read of the link host fail, as the
 // node's failure: the stored host, the site, the custom domain, the register,
-// or a node with no register at all.
-func linkHostReadFailures(t *testing.T) map[string]func(*linkHostWorld) {
+// or a node with no register at all. Each renders on the world's own test.
+func linkHostReadFailures() map[string]func(*linkHostWorld) {
 	failed := fakeAnswer{err: errors.New("storage unavailable at db-7")}
 	return map[string]func(*linkHostWorld){
 		"the link host": func(lw *linkHostWorld) {
-			lw.engine.answers[rendered(t, "query emailLinksForAccount", map[string]any{"accountId": "self"})] = failed
+			lw.engine.answers[rendered(lw.t, "query emailLinksForAccount", map[string]any{"accountId": "self"})] = failed
 		},
 		"the site": func(lw *linkHostWorld) {
-			lw.engine.answers[rendered(t, "query siteById", map[string]any{"siteId": "v1:deployables:site:s1"})] = failed
+			lw.engine.answers[rendered(lw.t, "query siteById", map[string]any{"siteId": "v1:deployables:site:s1"})] = failed
 		},
 		"the custom domain": func(lw *linkHostWorld) {
-			lw.engine.answers[rendered(t, "query customDomainById", map[string]any{"domainId": "v1:deployables:customDomain:d1"})] = failed
+			lw.engine.answers[rendered(lw.t, "query customDomainById", map[string]any{"domainId": "v1:deployables:customDomain:d1"})] = failed
 		},
 		"the register": func(lw *linkHostWorld) {
 			lw.w.holder = func(context.Context, string) (string, bool, error) {
@@ -245,6 +245,8 @@ func TestLinkHostMustServeTheSite(t *testing.T) {
 		{"a name held for the site, which carries another", "s1", "former.shop.example.test", "host_not_serving",
 			notServingSentence("former.shop.example.test", "shop.example.test"), 3},
 		{"a name held for a binding never written", "s1", "gone.shop.example", "host_not_serving", notServingSentence("gone.shop.example", "shop.example.test"), 3},
+		{"a name held for a live binding of the site, which carries another", "s1", "alias.shop.example", "host_not_serving",
+			notServingSentence("alias.shop.example", "shop.example.test"), 3},
 		{"a name that is not a hostname", "s1", "not a host", "not_a_hostname", `"not a host" is not a hostname.`, 0},
 		{"another organization's site", "s3", "b-shop.example.test", "site_unavailable", "This organization has no site s3.", 2},
 		{"a site nobody has", "s9", "shop.example.test", "site_unavailable", "This organization has no site s9.", 2},
@@ -269,7 +271,7 @@ func TestLinkHostMustServeTheSite(t *testing.T) {
 		})
 	}
 
-	for name, fail := range linkHostReadFailures(t) {
+	for name, fail := range linkHostReadFailures() {
 		t.Run("a failed read of "+name, func(t *testing.T) {
 			lw := newLinkHostWorld(t)
 			fail(lw)
@@ -383,13 +385,14 @@ func TestSetLinkHostNeedsSendAuthority(t *testing.T) {
 		name, account string
 		capable       func(verb, resource string) bool // nil: as the world's
 		status        string                           // self's status, when not active
+		unseen        bool                             // the organization's account row is not answered
 		want          error
 	}{
-		{"no right to send", "self", func(verb, resource string) bool { return verb == auth.VerbExecute && resource == managePart }, "", errNoSendAuthority},
-		{"no manage part", "self", func(verb, resource string) bool { return verb == auth.VerbUpdate && resource == auth.ResourceData }, "", errNoManagePart},
-		{"an organization filed away", "self", nil, "archived", errOrganizationClosed},
-		{"an organization the caller cannot see", "client-c", nil, "", errOrganizationClosed},
-		{"no organization", "", nil, "", errOrganizationClosed},
+		{"no right to send", "self", func(verb, resource string) bool { return verb == auth.VerbExecute && resource == managePart }, "", false, errNoSendAuthority},
+		{"no manage part", "self", func(verb, resource string) bool { return verb == auth.VerbUpdate && resource == auth.ResourceData }, "", false, errNoManagePart},
+		{"an organization filed away", "self", nil, "archived", false, errOrganizationClosed},
+		{"an organization the caller cannot see", "client-b", nil, "", true, errOrganizationClosed},
+		{"no organization", "", nil, "", false, errOrganizationClosed},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			lw := newLinkHostWorld(t)
@@ -399,6 +402,9 @@ func TestSetLinkHostNeedsSendAuthority(t *testing.T) {
 			if tc.status != "" {
 				lw.engine.answers[rendered(t, "query clientAccountById", map[string]any{"accountId": "v1:accounts:account:self"})] =
 					fakeAnswer{rows: []map[string]any{{"id": "v1:accounts:account:self", "status": tc.status}}}
+			}
+			if tc.unseen {
+				delete(lw.engine.answers, rendered(t, "query clientAccountById", map[string]any{"accountId": "v1:accounts:account:" + tc.account}))
 			}
 			reply, err := lw.set(tc.account, "s1", "shop.example.test")
 			if reply != nil || !errors.Is(err, tc.want) {
@@ -476,7 +482,7 @@ func TestALinkHostThatStopsServingIsNoHost(t *testing.T) {
 		}
 	}
 
-	for name, fail := range linkHostReadFailures(t) {
+	for name, fail := range linkHostReadFailures() {
 		t.Run("a failed read of "+name, func(t *testing.T) {
 			lw := newLinkHostWorld(t)
 			answerEmailLinks(t, lw.engine.fakeEngine, "self", "s1", "www.shop.example")

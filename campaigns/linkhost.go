@@ -8,10 +8,8 @@ package campaigns
 // instance's hostname register and the rows that hold it. The row is checked
 // again whenever it is read, so a host that stops serving stops being the
 // organization's link host, with a sentence that says why. New: it takes the
-// place of the source's MEMQL_CAMPAIGNS_UNSUBSCRIBE_BASE_URL, one origin for
-// every organization, which the node's environment named, and of the checks
-// made of it, RequireUnsubscribe and validateUnsubscribeBaseURL. None of
-// them moves.
+// place of the source's one link origin for every organization, which the
+// node's environment named, and of the checks made of it.
 
 import (
 	"context"

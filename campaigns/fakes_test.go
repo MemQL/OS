@@ -196,10 +196,10 @@ func refusedAs(t *testing.T, err error, sentence string) {
 // old.shop.example, removing; site s2 in self, live, at other.example.test;
 // site s3 in client-b, live, at b-shop.example.test; and site s4 in self, a
 // draft, at draft.example.test. The register holds each of those hosts for its
-// row, and nowhere.example.test for none. It also holds two names that serve
-// nothing, as a claim can outlive its write: former.shop.example.test for s1,
-// which carries another hostname, and gone.shop.example for d9, a binding that
-// was never written.
+// row, and nowhere.example.test for none. It also holds three names that serve
+// nothing, as the register does not follow the rows: former.shop.example.test
+// for s1, and alias.shop.example for d1, each of which carries another
+// hostname, and gone.shop.example for d9, a binding that was never written.
 
 // linkHostSite is a site as siteById answers it.
 func linkHostSite(id, account, hostname, status string) map[string]any {
@@ -256,6 +256,7 @@ func linkHostRegister() map[string]string {
 		"draft.example.test":       "v1:deployables:site:s4",
 		"former.shop.example.test": "v1:deployables:site:s1",
 		"gone.shop.example":        "v1:deployables:customDomain:d9",
+		"alias.shop.example":       "v1:deployables:customDomain:d1",
 	}
 }
 
