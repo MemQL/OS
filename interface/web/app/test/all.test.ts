@@ -23,6 +23,8 @@ import "./home.test";
 import "./sandbox.test";
 import "./screens.test";
 import "./signedin.test";
+import "./welcome.rules.test";
+import "./welcome.sim.test";
 
 const results = await runAll();
 await fetch("/result", {
