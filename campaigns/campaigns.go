@@ -145,8 +145,14 @@ func init() {
 
 func (*Worker) IntegrationName() string { return "campaigns" }
 
-// Capabilities: the app's builtins.
-func (*Worker) Capabilities() []memql.IntegrationCapability { return nil }
+// Capabilities: the app's builtins (builtins.memql).
+func (w *Worker) Capabilities() []memql.IntegrationCapability {
+	return []memql.IntegrationCapability{
+		{Name: "saveTemplate", Description: "Save, publish, archive or restore an organization's email template, or change its purpose", Handler: w.handleSaveTemplate},
+		{Name: "saveSender", Description: "Save one of an organization's sending identities", Handler: w.handleSaveSender},
+		{Name: "saveAudience", Description: "Save one of an organization's audiences", Handler: w.handleSaveAudience},
+	}
+}
 
 // argString is a builtin's argument as text, "" when it is absent.
 func argString(args map[string]any, key string) string {

@@ -87,3 +87,46 @@ func TestCampaignsRowContract(t *testing.T) {
 		}
 	}
 }
+
+// The owner's save builtins run for who holds the campaigns manage part, take
+// the arguments their handlers read, and each says what it does.
+func TestCampaignsBuiltinContracts(t *testing.T) {
+	const manage = `@requiresCapability("execute", "app:campaigns/manage")`
+	for _, tc := range []struct{ name, capability, body string }{
+		{"campaignSaveTemplate", "saveTemplate",
+			"templateId string! accountId string! name string! content object! expectedRevision string action string purpose string"},
+		{"campaignSaveSender", "saveSender",
+			`senderIdentityId string! accountId string! address string! fromName string! replyTo string status enum("active", "disabled") notes string`},
+		{"campaignSaveAudience", "saveAudience",
+			`audienceId string! accountId string! name string! description string confirmation enum("none", "required") status enum("active", "archived")`},
+	} {
+		annotations, body := appDecl(t, "campaigns", "builtins", "builtin "+tc.name)
+		want := []string{"@sdk", `@executor("integration.campaigns.` + tc.capability + `")`, manage}
+		if !slices.Equal(annotations, want) {
+			t.Errorf("%s is annotated %v, want %v", tc.name, annotations, want)
+		}
+		if got := strings.Join(body, " "); got != tc.body {
+			t.Errorf("%s takes %q, want %q", tc.name, got, tc.body)
+		}
+	}
+
+	raw, err := os.ReadFile("campaigns/builtins.memql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	described := false
+	for line := range strings.SplitSeq(string(raw), "\n") {
+		line = strings.TrimSpace(line)
+		switch {
+		case strings.HasPrefix(line, "@description(") && strings.HasSuffix(line, `")`) && len(line) > len(`@description("")`):
+			described = true
+		case strings.HasPrefix(line, "builtin "):
+			if !described {
+				t.Errorf("%s has no @description", strings.TrimSuffix(line, " {"))
+			}
+			described = false
+		case strings.Contains(line, "@description(") || strings.Contains(line, "@default("):
+			t.Errorf("an argument is described or defaulted: %s", line)
+		}
+	}
+}

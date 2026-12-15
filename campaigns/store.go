@@ -465,3 +465,132 @@ func (s *Store) SuppressionByDigest(ctx context.Context, digest string) (Suppres
 	r := rows[len(rows)-1]
 	return Suppression{Digest: bare(str(r, "id")), Reason: str(r, "reason"), SuppressedAt: parseTime(str(r, "suppressedAt"))}, true, nil
 }
+
+// strOr is a row's text field, or fallback when the field is absent or blank:
+// for a field whose absence means a value other than the empty string.
+func strOr(m map[string]any, key, fallback string) string {
+	if v := strings.TrimSpace(str(m, key)); v != "" {
+		return v
+	}
+	return fallback
+}
+
+// SenderIdentity is a declared sending mailbox. It holds no secret: the row is
+// the owner's statement that the mailbox exists and may be used.
+type SenderIdentity struct {
+	ID          string
+	OwnerUserID string
+	Address     string
+	FromName    string
+	ReplyTo     string
+	AccountID   string
+	Status      string
+	Notes       string
+}
+
+// Disabled reports whether this identity has been retired. Retiring is a
+// status change and never a delete, because past deliveries name the row.
+func (s SenderIdentity) Disabled() bool { return s.Status == "disabled" }
+
+// SenderIdentityByID reads one sending identity as the caller. An identity the
+// caller cannot read is one a send refuses to use, which is the same answer as
+// it not existing: a send never reaches a mailbox declaration its own owner
+// cannot see.
+func (s *Store) SenderIdentityByID(ctx context.Context, id string) (SenderIdentity, bool, error) {
+	rows, err := s.rows(ctx, "senderIdentityById", map[string]any{"senderIdentityId": bare(id)})
+	if err != nil || len(rows) == 0 {
+		return SenderIdentity{}, false, err
+	}
+	r := rows[0]
+	return SenderIdentity{
+		ID:          bare(str(r, "id")),
+		OwnerUserID: bare(str(r, "ownerUserId")),
+		Address:     str(r, "address"),
+		FromName:    str(r, "fromName"),
+		ReplyTo:     str(r, "replyTo"),
+		AccountID:   bare(str(r, "accountId")),
+		// No default is applied on insert, so an identity row written without
+		// a status is active, the value the concept promises. Reading "unknown"
+		// as disabled would refuse every send naming it, and terminally.
+		Status: strOr(r, "status", "active"),
+		Notes:  str(r, "notes"),
+	}, true, nil
+}
+
+// Template is an organization's email as a send uses it, and where it stands.
+type Template struct {
+	Name      string
+	AccountID string
+	ID        string
+	Subject   string
+	TextBody  string
+	HTMLBody  string
+	Status    string
+	// Revision is the version's createdAt, in UTC: the exact revision a save
+	// names.
+	Revision string
+	// Purpose is "transactional" for a template about one person's own
+	// request, which carries no unsubscribe and is never sent to a list;
+	// "marketing", or nothing at all, is marketing.
+	Purpose string
+	// Preheader is the line an inbox shows after the subject, kept so that
+	// every part a person sees can be judged.
+	Preheader string
+}
+
+// Transactional says the template is about one person's own request: it has no
+// unsubscribe, so nothing that sends to a list may use it. A template with no
+// purpose is marketing.
+func (t Template) Transactional() bool { return t.Purpose == purposeTransactional }
+
+// TemplateByID reads a template as the caller.
+func (s *Store) TemplateByID(ctx context.Context, id string) (Template, bool, error) {
+	rows, err := s.rows(ctx, "templateById", map[string]any{"templateId": bare(id)})
+	if err != nil || len(rows) == 0 {
+		return Template{}, false, err
+	}
+	return templateFromRow(rows[0]), true, nil
+}
+
+// TemplateAtRevision reads a template as it stood at one revision, as the
+// caller: the message a delivery sent. It reports false when the template had
+// no version then.
+func (s *Store) TemplateAtRevision(ctx context.Context, id string, revision time.Time) (Template, bool, error) {
+	rows, err := s.rows(ctx, "templateAtRevision", map[string]any{"templateId": bare(id), "revision": revision.UTC().Format(time.RFC3339Nano)})
+	if err != nil || len(rows) == 0 {
+		return Template{}, false, err
+	}
+	return templateFromRow(rows[0]), true, nil
+}
+
+// templateFromRow projects one templateFull row.
+func templateFromRow(r map[string]any) Template {
+	return Template{
+		Name:      str(r, "name"),
+		AccountID: bare(str(r, "accountId")),
+		ID:        bare(str(r, "id")),
+		Subject:   str(r, "subject"),
+		TextBody:  str(r, "textBody"),
+		HTMLBody:  str(r, "htmlBody"),
+		Status:    str(r, "status"),
+		Revision:  templateTime(r["createdAt"]).UTC().Format(time.RFC3339Nano),
+		Purpose:   str(r, "purpose"),
+		Preheader: str(r, "preheader"),
+	}
+}
+
+// Audience is a list an organization mails.
+type Audience struct{ ID, AccountID, Name, Description, Status, Confirmation string }
+
+// AudienceByID reads one audience as the caller.
+func (s *Store) AudienceByID(ctx context.Context, id string) (Audience, bool, error) {
+	rows, err := s.rows(ctx, "audienceById", map[string]any{"audienceId": bare(id)})
+	if err != nil || len(rows) == 0 {
+		return Audience{}, false, err
+	}
+	r := rows[0]
+	return Audience{
+		ID: bare(str(r, "id")), AccountID: bare(str(r, "accountId")), Name: str(r, "name"), Description: str(r, "description"),
+		Status: str(r, "status"), Confirmation: str(r, "confirmation"),
+	}, true, nil
+}
