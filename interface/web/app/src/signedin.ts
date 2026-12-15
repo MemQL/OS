@@ -1,0 +1,146 @@
+// What a signed-in person sees: home, or the way into a sandbox when the page
+// was opened with a sandbox's link. Each screen is drawn from the view the
+// API reads for the person's account, or from the page's own when that read
+// fails. The access token is kept here, in memory only.
+import type { ApiPort, Clock, IdentityPort, Session } from "./ports";
+import type { View } from "./view";
+import type { Drawing, WayToDraw } from "./draw/way";
+import { VIEW_TIMEOUT_MS } from "./http/views";
+import { show, type Flow } from "./flow/flow";
+import { HOME_STEPS, accountIdOf, homeFlow } from "./flow/home";
+import { SANDBOX_STEPS, readSandboxLink, sandboxFlow } from "./flow/sandbox";
+import { LOADING_DELAY_MS, pageTitle, viewFor, type ShellPlace } from "./shell";
+
+/** What the signed-in part works with. */
+export interface SignedInDeps {
+  /** The sign-in node, whose refresh renews the session when the API says it has ended. */
+  identity: IdentityPort;
+  /** The API as the person: the token of the moment, the way to renew it, and a time limit when one is given. */
+  api(token: () => string | undefined, renew: () => Promise<boolean>, timeoutMs?: number): ApiPort;
+  way: WayToDraw;
+  clock: Clock;
+  /** The page's own host name: a sandbox's link must name a host of its domain. */
+  ownHost: string;
+  /** Leaves the page for the address, without keeping the page in the history. */
+  leave(address: string): void;
+}
+
+/**
+ * Shows what the place's path shows to a signed-in person: the sandbox flow
+ * on /sandbox when the place held a link at load, home on any other path
+ * (on /screens too, until the Screens page exists). signOut is called once,
+ * when the person asks or the session has ended. stop() takes the screen down
+ * and makes anything still running change nothing.
+ */
+export function startSignedIn(
+  host: HTMLElement,
+  place: ShellPlace,
+  session: Session,
+  signOut: () => Promise<void>,
+  deps: SignedInDeps,
+): { stop(): void } {
+  let token = session.accessToken;
+  const renew = async () => {
+    const renewed = await deps.identity.refresh();
+    if (renewed.ok) token = renewed.value.accessToken;
+    return renewed.ok;
+  };
+  const api = deps.api(() => token, renew);
+  /** The view of a screen is read within the time a view before sign-in is. */
+  const reader = deps.api(() => token, renew, VIEW_TIMEOUT_MS);
+  // The link is read once, from the hash the page held at load.
+  const link = place.pathname === "/sandbox" ? readSandboxLink(place.hash, deps.ownHost) : null;
+
+  /** Counts the screens opened: work for an older one changes nothing. */
+  let generation = 0;
+  let stopped = false;
+  let shown: { flow: Flow; drawing?: Drawing } | undefined;
+  const live = (mine: number) => !stopped && mine === generation;
+
+  const clear = () => {
+    shown?.drawing?.destroy();
+    shown = undefined;
+  };
+
+  const restored = (e: PageTransitionEvent) => {
+    if (e.persisted) shown?.flow.reset();
+  };
+
+  const stop = () => {
+    stopped = true;
+    generation++;
+    window.removeEventListener("pageshow", restored);
+    clear();
+  };
+
+  /** Signs out, once, whoever asks first. */
+  const out = () => {
+    if (stopped) return;
+    stop();
+    void signOut();
+  };
+
+  /** The account whose views are read: known once myAccounts has answered. */
+  let account: string | undefined;
+  const accountOf = async (): Promise<string | undefined> => {
+    if (account !== undefined) return account;
+    const answer = await reader.call("myAccounts");
+    if (answer.kind === "signedOut") out();
+    if (answer.kind === "rows") account = accountIdOf(answer.rows);
+    return account;
+  };
+
+  /** The screen's view as the API reads it, or the page's own when that fails. */
+  const viewOf = async (screen: string, steps: readonly string[]): Promise<View> => {
+    let json: unknown;
+    try {
+      const accountId = await accountOf();
+      const answer = accountId === undefined ? undefined : await reader.call("interfaceViewRead", { accountId, screen });
+      if (answer?.kind === "signedOut") out();
+      if (answer?.kind === "rows" && answer.rows.length === 1) json = answer.rows[0];
+    } catch (e) {
+      reportError(e);
+    }
+    return viewFor(deps.way, screen, steps, json);
+  };
+
+  /**
+   * Shows what the path shows. The flow starts at once; the screen is drawn
+   * when its view is known, or after a moment with the page's own view.
+   */
+  const open = (path: string) => {
+    const mine = ++generation;
+    clear();
+    const when = (run: () => void) => () => {
+      if (live(mine)) run();
+    };
+    const goTo = (to: string) =>
+      when(() => {
+        place.replace(to);
+        open(to);
+      });
+    const sandbox = path === "/sandbox" && link !== null;
+    const screen = sandbox ? "os/sandbox" : "os/home";
+    const steps = sandbox ? SANDBOX_STEPS : HOME_STEPS;
+    const builtin = viewFor(deps.way, screen, steps);
+    const flow =
+      sandbox && link !== null
+        ? sandboxFlow(api, link, { leave: (address) => when(() => deps.leave(address))(), openHome: goTo("/"), signOut: when(out) }, { clock: deps.clock })
+        : homeFlow(api, { openScreens: goTo("/screens"), signOut: when(out) }, { clock: deps.clock, words: builtin.contents.words ?? {} });
+    const now = { flow } as { flow: Flow; drawing?: Drawing };
+    shown = now;
+    const draw = (view: View) => {
+      if (!live(mine) || now.drawing) return;
+      now.drawing = show(deps.way, host, view, flow, { mode: "auto", title: pageTitle });
+    };
+    const waited = deps.clock.after(LOADING_DELAY_MS, () => draw(builtin));
+    void viewOf(screen, steps).then((view) => {
+      waited();
+      draw(view);
+    });
+  };
+
+  window.addEventListener("pageshow", restored);
+  open(place.pathname);
+  return { stop };
+}

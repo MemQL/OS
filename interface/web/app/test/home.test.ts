@@ -1,0 +1,86 @@
+// Home: the person's name, account and role, read from the instance's own data
+// through a fake API port; what it shows when the API cannot answer.
+import { test, same } from "./harness";
+import { fakeApi, fakePorts, rows, settled, watched, type ApiAnswer } from "./fakes";
+import { PAUSE_MS } from "../src/flow/gate";
+import { homeFlow } from "../src/flow/home";
+
+const WORDS = { "role-owner": "Owner", "role-viewer": "Viewer" };
+
+const USER = rows({ displayName: "Instance Owner", role: "owner", primaryEmail: "owner@example.test" });
+
+/** myAccounts' row for the accounts and the session's account, if any. */
+function accounts(list: Record<string, unknown>[], sessionAccountId?: string) {
+  return rows({ accounts: list, ...(sessionAccountId === undefined ? {} : { sessionAccountId }) });
+}
+
+/** Home on a fake API, with its ends listed. */
+function homeWith(answers: Record<string, ApiAnswer>) {
+  const api = fakeApi(answers);
+  const clock = fakePorts().clock;
+  const ended: string[] = [];
+  const flow = homeFlow(api, { openScreens: () => ended.push("openScreens"), signOut: () => ended.push("signOut") }, { clock, words: WORDS });
+  return { api, clock, ended, flow, seen: watched(flow) };
+}
+
+test("home shows the person's name, account and role", async () => {
+  const two = [
+    { accountId: "self", name: "Example Organization", primary: true, role: "owner" },
+    { accountId: "other", name: "Second Account", primary: false, role: "viewer" },
+  ];
+  const home = homeWith({ currentUser: USER, myAccounts: accounts(two, "other") });
+  same(home.flow.state().step, "loading", "the first step");
+  await settled();
+  same(home.api.calls, ["query currentUser", "builtin myAccounts"], "the calls");
+  same(home.flow.state().step, "home", "the step");
+  same(home.flow.state().facts, { name: "Instance Owner", account: "Second Account", role: "Viewer" }, "the session's account");
+
+  const primary = homeWith({
+    currentUser: USER,
+    myAccounts: accounts([
+      { accountId: "other", name: "Second Account", primary: false, role: "owner" },
+      { accountId: "self", name: "Example Organization", primary: true, role: "auditor" },
+    ]),
+  });
+  await settled();
+  same(primary.flow.state().facts, { name: "Instance Owner", account: "Example Organization", role: "auditor" }, "the primary account, a role with no word");
+
+  await home.flow.act("openScreens");
+  await home.flow.act("signOut");
+  same(home.ended, ["openScreens", "signOut"], "the ends");
+});
+
+test("home says the instance can't be reached, and loads again on Try again", async () => {
+  const answers: ApiAnswer[] = [{ kind: "unreachable" }, USER];
+  const home = homeWith({ currentUser: () => answers.shift() as never, myAccounts: accounts([{ accountId: "self", name: "Example Organization", primary: true, role: "owner" }]) });
+  await settled();
+  same(home.flow.state().step, "problem", "the step");
+  same(home.flow.state().notice, { id: "unreachable" }, "the notice");
+  home.clock.advance(PAUSE_MS);
+  await home.flow.act("load");
+  same(home.seen.steps, ["problem", "loading", "home"], "the steps");
+  same(home.flow.state().facts?.name, "Instance Owner", "the name");
+  same(home.api.calls.length, 4, "calls");
+});
+
+test("home shows a refusal's reference", async () => {
+  const cases: [ApiAnswer, unknown][] = [
+    [{ kind: "refused", code: "Internal", reference: "ERR-1" }, { id: "server", reference: "ERR-1" }],
+    [{ kind: "failed", reference: "ERR-2" }, { id: "server", reference: "ERR-2" }],
+    [{ kind: "failed", reference: "" }, { id: "server" }],
+  ];
+  for (const [answer, notice] of cases) {
+    const home = homeWith({ currentUser: USER, myAccounts: answer });
+    await settled();
+    same(home.flow.state().step, "problem", `the step for ${JSON.stringify(answer)}`);
+    same(home.flow.state().notice, notice, `the notice for ${JSON.stringify(answer)}`);
+    same(home.ended, [], "the ends");
+  }
+});
+
+test("home signs out when the session has ended", async () => {
+  const home = homeWith({ currentUser: { kind: "signedOut" }, myAccounts: { kind: "signedOut" } });
+  await settled();
+  same(home.ended, ["signOut"], "the ends");
+  same(home.flow.state().step, "loading", "the step");
+});

@@ -12,10 +12,11 @@ const REFRESH_LOCK = "memql-interface-refresh";
 /**
  * Runs one piece of work at a time under a name, across the browser's tabs.
  * The sign-in node takes a replaced refresh value for a short while only, so
- * two tabs must not refresh at once.
+ * two tabs must not refresh at once. A request whose signal aborts before the
+ * lock is given rejects.
  */
 export interface RefreshLocks {
-  request<T>(name: string, run: () => Promise<T>): Promise<T>;
+  request<T>(name: string, run: () => Promise<T>, signal?: AbortSignal): Promise<T>;
 }
 
 /** The port, with the timeout it was made with. */
@@ -31,7 +32,9 @@ const UNREACHABLE = { ok: false, failure: { kind: "unreachable" } } as const;
 function browserLocks(): RefreshLocks | null {
   if (typeof navigator === "undefined" || !navigator.locks) return null;
   const manager = navigator.locks;
-  return { request: (name, run) => manager.request(name, () => run()) };
+  return {
+    request: (name, run, signal) => (signal ? manager.request(name, { signal }, () => run()) : manager.request(name, () => run())),
+  };
 }
 
 function text(value: unknown): string {
@@ -52,14 +55,16 @@ export function httpIdentity(
   /**
    * Posts to the path and reads the answer: its JSON body when it is ok, the
    * refusal it names when it is not. A body is sent as JSON; a call with none
-   * sends no Content-Type, and so needs no preflight.
+   * sends no Content-Type, and so needs no preflight. The call ends at the
+   * time limit counted from now or, when a signal is given, when it aborts.
    */
-  async function post(path: string, body?: unknown, authorization?: string): Promise<Result<Body | null>> {
+  async function post(path: string, body?: unknown, authorization?: string, signal?: AbortSignal): Promise<Result<Body | null>> {
     const headers: Record<string, string> = {};
     if (body !== undefined) headers["Content-Type"] = "application/json";
     if (authorization !== undefined) headers["Authorization"] = authorization;
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const timer = signal ? undefined : setTimeout(() => controller.abort(), timeoutMs);
+    const ending = signal ?? controller.signal;
     try {
       let response: Response;
       try {
@@ -68,7 +73,7 @@ export function httpIdentity(
           credentials: "include",
           headers,
           body: body === undefined ? undefined : JSON.stringify(body),
-          signal: controller.signal,
+          signal: ending,
         });
       } catch {
         return UNREACHABLE;
@@ -78,7 +83,7 @@ export function httpIdentity(
       try {
         answer = await response.json();
       } catch {
-        return controller.signal.aborted ? UNREACHABLE : server(response.status);
+        return ending.aborted ? UNREACHABLE : server(response.status);
       }
       if (typeof answer !== "object" || answer === null || Array.isArray(answer)) return server(response.status);
       const read = answer as Body;
@@ -111,8 +116,8 @@ export function httpIdentity(
     return { ok: true, value: { challengeId, publicKey: options["publicKey"] } };
   }
 
-  async function refresh(): Promise<Result<Session>> {
-    const result = await post("/auth/refresh");
+  async function refreshWithin(signal: AbortSignal): Promise<Result<Session>> {
+    const result = await post("/auth/refresh", undefined, undefined, signal);
     if (!result.ok) return result;
     const accessToken = text(result.value?.["access_token"]);
     const expiresIn = result.value?.["expires_in"];
@@ -135,7 +140,23 @@ export function httpIdentity(
       if (!result.ok) return result;
       return { ok: true, value: { label: text(result.value?.["label"]) || label } };
     },
-    refresh: () => (locks ? locks.request(REFRESH_LOCK, refresh) : refresh()),
+    /**
+     * Continues the session. Its time limit counts from this call, the wait
+     * for the lock included; a lock that is not given in time, or refuses,
+     * ends as unreachable. It never rejects.
+     */
+    async refresh() {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      const run = () => refreshWithin(controller.signal);
+      try {
+        return await (locks ? locks.request(REFRESH_LOCK, run, controller.signal) : run());
+      } catch {
+        return UNREACHABLE;
+      } finally {
+        clearTimeout(timer);
+      }
+    },
     async logout() {
       const result = await post("/auth/logout");
       return result.ok ? { ok: true, value: null } : result;

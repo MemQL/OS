@@ -1,5 +1,4 @@
-/* The live page around the screen: the screen fills the window, and the
-   line a signed-in person sees for now. */
+/* The live page around the screen: the screen fills the window. */
 
 html,
 body {
@@ -10,16 +9,3 @@ body {
 html { color-scheme: light dark; }
 
 #app { min-block-size: 100%; }
-
-.app-signed-in {
-  padding: 24px;
-  font-family: system-ui, sans-serif;
-}
-
-.app-signed-in button {
-  min-block-size: 44px;
-  min-inline-size: 44px;
-  padding-inline: 16px;
-  font: inherit;
-}
-

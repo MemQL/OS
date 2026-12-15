@@ -1,6 +1,6 @@
 // The ports: what a flow asks of the world outside the page. The sign-in node
 // answers through IdentityPort, the browser's passkeys through PasskeyPort,
-// and time through Clock. Tests give fakes, the preview a stand-in, and the
+// the instance's API through ApiPort, and time through Clock. Tests give fakes, the preview a stand-in, and the
 // page the real ones, and the flows do not know which.
 
 /** The sign-in node said no: its status, its code and a reference to quote. */
@@ -69,6 +69,26 @@ export interface PasskeyPort {
 export interface Clock {
   now(): number;
   after(ms: number, run: () => void): () => void;
+}
+
+/** What the instance's API answered a call. */
+export type ApiOutcome =
+  | { kind: "rows"; rows: Record<string, unknown>[] }
+  /** The operation said no: InvalidArgument, PermissionDenied, Internal. */
+  | { kind: "refused"; code: string; reference: string }
+  /** The session has ended. */
+  | { kind: "signedOut" }
+  /** No answer within 30 seconds, or no connection. */
+  | { kind: "unreachable" }
+  /** Any other answer. */
+  | { kind: "failed"; reference: string };
+
+/** The instance's API, as the signed-in person. */
+export interface ApiPort {
+  /** Runs `builtin <name>(<args>)`. */
+  call(name: string, args?: Record<string, string | number>): Promise<ApiOutcome>;
+  /** Runs `query <name>`. */
+  query(name: string): Promise<ApiOutcome>;
 }
 
 export interface Ports {

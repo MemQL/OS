@@ -8,6 +8,7 @@ import "./plain.look.test";
 import "./plain.behaviour.test";
 import "./plain.lists.test";
 import "./gate.test";
+import "./flow.test";
 import "./signin.test";
 import "./addpasskey.test";
 import "./session.test";
@@ -17,6 +18,10 @@ import "./http.passkey.test";
 import "./http.views.test";
 import "./shell.test";
 import "./entry.test";
+import "./api.test";
+import "./home.test";
+import "./sandbox.test";
+import "./signedin.test";
 
 const results = await runAll();
 await fetch("/result", {

@@ -139,7 +139,7 @@ test("refresh waits for its turn among the browser's tabs", async () => {
     },
   };
   let answered = false;
-  const pending = httpIdentity(base, { locks, timeoutMs: 50 }).refresh().then((r) => {
+  const pending = httpIdentity(base, { locks, timeoutMs: 2_000 }).refresh().then((r) => {
     answered = true;
     return r;
   });
@@ -165,6 +165,42 @@ test("refresh waits for its turn among the browser's tabs", async () => {
   } finally {
     delete (manager as { request?: unknown }).request;
   }
+});
+
+test("a refresh that never gets the lock ends as unreachable", async () => {
+  const base = (await config()).standin;
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  let granted!: () => void;
+  const holding = new Promise<void>((resolve) => (granted = resolve));
+  // Another tab holds the browser's lock and does not let go.
+  const other = navigator.locks.request("memql-interface-refresh", () => (granted(), held));
+  await holding;
+  try {
+    const started = performance.now();
+    same(await httpIdentity(base, { timeoutMs: 50 }).refresh(), { ok: false, failure: { kind: "unreachable" } }, "with the browser's locks");
+    ok(performance.now() - started < 1000, "took a second or more");
+    const ignoring: RefreshLocks = { request: (_name, run, signal) => new Promise((resolve, reject) => {
+      signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
+      void held.then(() => resolve(run()));
+    }) };
+    same(await httpIdentity(base, { timeoutMs: 50, locks: ignoring }).refresh(), { ok: false, failure: { kind: "unreachable" } }, "with locks of the page's own");
+  } finally {
+    release();
+    await other;
+  }
+});
+
+test("a lock that refuses ends as unreachable", async () => {
+  const base = (await config()).standin;
+  const refusing: RefreshLocks = { request: () => Promise.reject(new DOMException("no", "InvalidStateError")) };
+  same(await httpIdentity(base, { locks: refusing }).refresh(), { ok: false, failure: { kind: "unreachable" } }, "a lock that rejects");
+  const throwing: RefreshLocks = {
+    request: () => {
+      throw new Error("no");
+    },
+  };
+  same(await httpIdentity(base, { locks: throwing }).refresh(), { ok: false, failure: { kind: "unreachable" } }, "a lock that throws");
 });
 
 test("the system clock runs a while later, and can be cancelled", async () => {

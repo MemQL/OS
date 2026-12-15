@@ -1,6 +1,6 @@
 // From a failed call to the notice a screen shows. A code not named here is
 // the server's notice.
-import type { Failure } from "../ports";
+import type { ApiOutcome, Failure } from "../ports";
 
 const SIGN_IN: Record<string, "rejected" | "expired" | "busy"> = {
   rate_limited: "busy",
@@ -39,4 +39,14 @@ const ADD_PASSKEY: Record<string, { step: "problem" | "refused"; id: string }> =
 export function addPasskeyNotice(f: Failure): { step: "problem" | "refused"; id: string } {
   if (f.kind === "unreachable") return { step: "problem", id: "unreachable" };
   return Object.hasOwn(ADD_PASSKEY, f.code) ? { ...ADD_PASSKEY[f.code]! } : { step: "problem", id: "server" };
+}
+
+/**
+ * The notice of a signed-in screen's problem step for an API outcome that
+ * holds no rows: unreachable, or the server's notice with the operation's
+ * own reference when it gave one.
+ */
+export function apiNotice(o: Exclude<ApiOutcome, { kind: "rows" | "signedOut" }>, id = "server"): { id: string; reference?: string } {
+  if (o.kind === "unreachable") return { id: "unreachable" };
+  return o.reference ? { id, reference: o.reference } : { id };
 }

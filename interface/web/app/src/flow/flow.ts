@@ -20,8 +20,15 @@ export interface Flow {
   reset(): void;
 }
 
+/** A page's title for the view at the state: the step's title, then the brand's name. */
+export function titleOf(view: View, state: FlowState): string {
+  const step = view.contents.steps.find((s) => s.id === state.step);
+  return step ? `${step.title} · ${view.brand.name}` : view.brand.name;
+}
+
 /**
- * Mounts the way to draw on the flow and keeps the two in step. destroy()
+ * Mounts the way to draw on the flow and keeps the two in step. With title,
+ * it is told the page's title at once and whenever the step changes. destroy()
  * also stops watching.
  */
 export function show(
@@ -29,10 +36,21 @@ export function show(
   host: HTMLElement,
   view: View,
   flow: Flow,
-  options?: { mode?: Mode; inert?: boolean },
+  options?: { mode?: Mode; inert?: boolean; title?: (text: string) => void },
 ): Drawing {
-  const drawing = way.mount(host, view, flow.state(), (does, values, item) => void flow.act(does, values, item), options);
-  const stop = flow.watch((state) => drawing.update(state));
+  const { title, ...drawn } = options ?? {};
+  const drawing = way.mount(host, view, flow.state(), (does, values, item) => void flow.act(does, values, item), drawn);
+  let titled = "";
+  const retitle = (state: FlowState) => {
+    if (!title) return;
+    const text = titleOf(view, state);
+    if (text !== titled) title((titled = text));
+  };
+  retitle(flow.state());
+  const stop = flow.watch((state) => {
+    drawing.update(state);
+    retitle(state);
+  });
   return {
     update: (state) => drawing.update(state),
     destroy() {
@@ -50,11 +68,19 @@ export interface Run {
   live(): boolean;
 }
 
+/** What a flow hands the drawing to show. */
+export type Shown = Pick<FlowState, "facts" | "options" | "items">;
+
 /** What a flow's own steps work with. */
 export interface Core {
   state(): FlowState;
   /** Moves to the step, with the notice or none, keeping what was typed unless values are given. */
   go(step: string, notice?: FlowState["notice"], values?: Record<string, string>): void;
+  /**
+   * Sets what the flow hands the drawing to show. What is not named is kept.
+   * What is shown stays across steps until it is set again, and reset() clears it.
+   */
+  show(shown: Shown): void;
   /** Runs the work through the gate. A run that throws ends at the step problem, notice server. */
   run(work: (run: Run) => Promise<void>): Promise<void>;
   /** Aborts the signal of the run going, if any. */
@@ -87,6 +113,9 @@ export function makeFlow(
   let generation = 0;
   let going: { controller: AbortController; stop: () => void } | undefined;
 
+  /** What is shown, kept across steps. */
+  let shown: Shown = {};
+
   const go: Core["go"] = (step, notice, values) => {
     state = {
       step,
@@ -94,6 +123,7 @@ export function makeFlow(
       ...(notice ? { notice } : {}),
       held: gate.held(),
       values: values ?? state.values,
+      ...shown,
     };
     emit();
   };
@@ -101,6 +131,11 @@ export function makeFlow(
   const core: Core = {
     state: () => state,
     go,
+    show(more) {
+      shown = { ...shown, ...more };
+      state = { ...state, ...shown };
+      emit();
+    },
     gate,
     cancel: () => going?.controller.abort(),
     async run(work) {
@@ -133,6 +168,7 @@ export function makeFlow(
       going?.controller.abort();
       going?.stop();
       going = undefined;
+      shown = {};
       go(first, undefined, {});
     },
   };

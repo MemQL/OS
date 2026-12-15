@@ -1,0 +1,149 @@
+// The instance's API over HTTP, as the signed-in person: one POST of a call's
+// text with the access token, never the browser's cookies. The text is put
+// together from names and values that need no escaping; anything else is
+// refused before a request is made. The answers' shapes are those the API was
+// seen to give (research r6, section B4).
+import type { ApiOutcome, ApiPort } from "../ports";
+
+/** How long a call may take before it is unreachable, in milliseconds. */
+export const API_TIMEOUT_MS = 30_000;
+
+/** An operation's name, or an argument's. */
+const NAME = /^[a-zA-Z][a-zA-Z0-9]{0,63}$/;
+/** A text value: what an id, a screen's name or a host is made of. */
+const TEXT = /^[A-Za-z0-9:/_.-]{1,128}$/;
+/** The largest number a call may carry. */
+const MOST = 1000;
+
+type Loose = Record<string, unknown>;
+
+const UNREACHABLE: ApiOutcome = { kind: "unreachable" };
+const SIGNED_OUT: ApiOutcome = { kind: "signedOut" };
+
+function isObject(value: unknown): value is Loose {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function text(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
+/** One argument as the call's text writes it. The error names the argument, never its value. */
+function argument(key: string, value: unknown): string {
+  if (!NAME.test(key)) throw new Error("an argument's name the API port would have to escape");
+  if (typeof value === "string" && TEXT.test(value)) return `${key}: "${value}"`;
+  if (typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= MOST) return `${key}: ${value}`;
+  throw new Error(`the argument ${key} holds a value the API port would have to escape`);
+}
+
+/**
+ * The text of a call: `builtin <name>(<key>: <value>, …)` with the arguments
+ * in the order given, `builtin <name>` with none, or `query <name>`. It throws
+ * on a name or a value it would have to escape.
+ */
+export function render(kind: "builtin" | "query", name: string, args?: Record<string, string | number>): string {
+  if (!NAME.test(name)) throw new Error("an operation's name the API port would have to escape");
+  const parts = Object.entries(args ?? {}).map(([key, value]) => argument(key, value));
+  return parts.length ? `${kind} ${name}(${parts.join(", ")})` : `${kind} ${name}`;
+}
+
+/**
+ * The rows of a successful answer. A builtin's row comes as an object of one
+ * key whose value holds the row in payload; a query's row is the element
+ * itself. No data is no rows. null when the answer holds no list of rows.
+ */
+function rowsOf(result: unknown): Loose[] | null {
+  if (!isObject(result)) return null;
+  if (!("data" in result)) return [];
+  const data = result["data"];
+  if (!Array.isArray(data)) return null;
+  const rows: Loose[] = [];
+  for (const element of data) {
+    if (!isObject(element)) return null;
+    const keys = Object.keys(element);
+    const only = keys.length === 1 ? element[keys[0]!] : undefined;
+    rows.push(isObject(only) && isObject(only["payload"]) ? only["payload"] : element);
+  }
+  return rows;
+}
+
+/** The outcome of an answer of status 200. */
+function answered(body: unknown): ApiOutcome {
+  if (!isObject(body)) return { kind: "failed", reference: "" };
+  const errors = body["errors"];
+  if (Array.isArray(errors) && errors.length > 0) {
+    const first: Loose = isObject(errors[0]) ? errors[0] : {};
+    const metadata: Loose = isObject(first["metadata"]) ? first["metadata"] : {};
+    return { kind: "refused", code: text(first["code"]), reference: text(metadata["errorId"]) };
+  }
+  const rows = rowsOf(body["result"]);
+  return rows ? { kind: "rows", rows } : { kind: "failed", reference: "" };
+}
+
+/**
+ * The API at base. token gives the access token of the moment; renew
+ * continues the session and says whether it did, after which token gives the
+ * new one. A call that meets a 401 renews once and is sent once more.
+ */
+export function httpApi(
+  base: string,
+  token: () => string | undefined,
+  renew: () => Promise<boolean>,
+  options?: { fetch?: typeof fetch; timeoutMs?: number },
+): ApiPort {
+  const send = options?.fetch ?? ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, init));
+  const timeoutMs = options?.timeoutMs ?? API_TIMEOUT_MS;
+
+  /** Sends the call once: its outcome, or "renew" on a 401. */
+  async function once(query: string): Promise<ApiOutcome | "renew"> {
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    const bearer = token();
+    if (bearer) headers["Authorization"] = `Bearer ${bearer}`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      let response: Response;
+      try {
+        response = await send(base + "/memql/query", {
+          method: "POST",
+          credentials: "omit",
+          headers,
+          body: JSON.stringify({ query, variables: {} }),
+          signal: controller.signal,
+        });
+      } catch {
+        return UNREACHABLE;
+      }
+      if (response.status === 401) return "renew";
+      let body: unknown;
+      try {
+        body = await response.json();
+      } catch {
+        return controller.signal.aborted ? UNREACHABLE : { kind: "failed", reference: "" };
+      }
+      if (response.status !== 200) return { kind: "failed", reference: isObject(body) ? text(body["error_id"]) : "" };
+      return answered(body);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async function run(query: string): Promise<ApiOutcome> {
+    const first = await once(query);
+    if (first !== "renew") return first;
+    let renewed = false;
+    try {
+      renewed = await renew();
+    } catch {
+      renewed = false;
+    }
+    if (!renewed) return SIGNED_OUT;
+    const second = await once(query);
+    return second === "renew" ? SIGNED_OUT : second;
+  }
+
+  return {
+    call: async (name, args) => run(render("builtin", name, args)),
+    query: async (name) => run(render("query", name)),
+  };
+}

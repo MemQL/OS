@@ -3,11 +3,11 @@
 // one it reads cannot be drawn. Fake ports, the plain way to draw, and a
 // place made by the test.
 import { test, ok, same } from "./harness";
-import { SESSION, fakePorts, refused, settled, unreachable, type Script } from "./fakes";
+import { SESSION, fakePorts, later, refused, settled, unreachable, type FakeClock, type Script } from "./fakes";
 import { contentsOf, primaries, role, stage, unstage } from "./fixtures";
 import type { Result, Session } from "../src/ports";
 import { plain } from "../src/draw/plain/plain";
-import { startShell, type ShellPlace, type ShellPorts } from "../src/shell";
+import { LOADING_DELAY_MS, startShell, type ShellPlace, type ShellPorts } from "../src/shell";
 import golden from "./data/view.sign-in.json";
 
 /** A place at the path and hash; replace is listed in the calls it is given. */
@@ -32,7 +32,7 @@ function shellPorts(
   first: Result<Session>,
   views: (screen: string) => Result<unknown> = () => unreachable(),
   script: Partial<Script> = {},
-): ShellPorts & { calls: string[]; reads: string[] } {
+): ShellPorts & { calls: string[]; reads: string[]; clock: FakeClock } {
   const ports = fakePorts(script);
   const reads: string[] = [];
   let refreshes = 0;
@@ -303,6 +303,82 @@ test("a page restored from the back-forward cache starts at the first step", asy
     same(page.host.dataset.step, "start", "data-step");
     await settled();
     same(page.host.dataset.step, "start", "data-step once the prompt is let go");
+  } finally {
+    page.stop();
+  }
+});
+
+/** A shell whose first refresh answers only when the test says, with the views read as given. */
+function slowResume(views: (screen: string) => Result<unknown>) {
+  const ports = shellPorts(NO_SESSION, views);
+  const resumed = later<Result<Session>>();
+  ports.identity.refresh = () => (ports.calls.push("identity.refresh"), resumed.call());
+  return { ports, resumed };
+}
+
+/** Every step the host shows from now on, in order, as data-step changes. */
+function stepsSeen(host: HTMLElement): { steps: string[]; stop(): void } {
+  const steps: string[] = [];
+  const observer = new MutationObserver(() => {
+    const step = host.dataset.step;
+    if (step && steps[steps.length - 1] !== step) steps.push(step);
+  });
+  observer.observe(host, { attributes: true, attributeFilter: ["data-step"] });
+  return { steps, stop: () => observer.disconnect() };
+}
+
+test("a slow resume shows Loading after a moment, then the sign-in screen", async () => {
+  same(LOADING_DELAY_MS, 1000, "the delay");
+  const { ports, resumed } = slowResume(() => ({ ok: true, value: JSON.parse(JSON.stringify(golden)) }));
+  const page = run(placeAt("/", "", ports.calls), ports);
+  try {
+    await settled();
+    ports.clock.advance(LOADING_DELAY_MS - 1);
+    await settled();
+    same(page.host.childElementCount, 0, "elements drawn before the moment has passed");
+    ports.clock.advance(1);
+    await until("Loading is drawn", () => page.host.dataset.step === "loading");
+    same(title(page.host), "Loading", "the title");
+    ok(role(page.host, "brand")?.textContent?.includes("Example"), `the sign-in view's brand: ${role(page.host, "brand")?.textContent}`);
+    same(document.title, "Loading · Example", "the page's title");
+    resumed.answer(NO_SESSION);
+    await until("sign-in is drawn", () => page.host.dataset.step === "start");
+    same(title(page.host), "Sign in", "the title after resume");
+    same(document.title, "Sign in · Example", "the page's title after resume");
+  } finally {
+    page.stop();
+  }
+});
+
+test("a quick resume draws nothing before the sign-in screen", async () => {
+  const { ports, resumed } = slowResume(() => unreachable());
+  const page = run(placeAt("/", "", ports.calls), ports);
+  const seen = stepsSeen(page.host);
+  try {
+    await settled();
+    ports.clock.advance(LOADING_DELAY_MS - 1);
+    resumed.answer(NO_SESSION);
+    await until("sign-in is drawn", () => page.host.dataset.step === "start");
+    ports.clock.advance(LOADING_DELAY_MS);
+    await settled();
+    same(seen.steps, ["start"], "the steps drawn");
+  } finally {
+    seen.stop();
+    page.stop();
+  }
+});
+
+test("a slow resume that finds a session hands it over after Loading", async () => {
+  const { ports, resumed } = slowResume(() => unreachable());
+  const page = run(placeAt("/", "", ports.calls), ports);
+  try {
+    await settled();
+    ports.clock.advance(LOADING_DELAY_MS);
+    await until("Loading is drawn", () => page.host.dataset.step === "loading");
+    same(document.title, "Loading · MemQL OS", "the page's title with the built-in brand");
+    resumed.answer({ ok: true, value: SESSION });
+    await until("signedIn is called", () => page.ended.length === 1);
+    same(page.host.childElementCount, 0, "elements left drawn");
   } finally {
     page.stop();
   }

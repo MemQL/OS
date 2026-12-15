@@ -1,8 +1,9 @@
 // Fake ports for the flow tests: each call answers as a script says, every
 // call is listed in order, and time moves only when a test advances it.
-import type { Challenge, Clock, PasskeyOutcome, Ports, Result, Session } from "../src/ports";
+import type { ApiOutcome, ApiPort, Challenge, Clock, PasskeyOutcome, Ports, Result, Session } from "../src/ports";
 import type { FlowState } from "../src/state";
 import type { Flow } from "../src/flow/flow";
+import { render } from "../src/http/api";
 
 /** What each port call answers; a call left out succeeds. */
 export interface Script {
@@ -128,6 +129,33 @@ export function fakePorts(script: Partial<Script> = {}): Ports & { calls: string
         return prompt(script.create ?? { kind: "credential", credential: { id: "key-2" } }, signal);
       },
     },
+  };
+}
+
+/** The API's answer of the rows. */
+export function rows(...list: Record<string, unknown>[]): ApiOutcome {
+  return { kind: "rows", rows: list };
+}
+
+/** What a fake API answers an operation: an outcome, or a function that gives one when asked. */
+export type ApiAnswer = ApiOutcome | (() => ApiOutcome | Promise<ApiOutcome>);
+
+/**
+ * An API port that answers each operation by its name as the answers say; a
+ * name left out has no rows. calls lists the text of each call, as the real
+ * port would send it.
+ */
+export function fakeApi(answers: Record<string, ApiAnswer> = {}): ApiPort & { calls: string[] } {
+  const calls: string[] = [];
+  const answer = (name: string, text: string): Promise<ApiOutcome> => {
+    calls.push(text);
+    const a = Object.hasOwn(answers, name) ? answers[name]! : rows();
+    return Promise.resolve(typeof a === "function" ? a() : a);
+  };
+  return {
+    calls,
+    call: (name, args) => answer(name, render("builtin", name, args)),
+    query: (name) => answer(name, render("query", name)),
   };
 }
 

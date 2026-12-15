@@ -1,6 +1,7 @@
 // What the page does when it loads, with the window's address, its history
 // and the settings read handed in, so a test can stand in for each. The code
-// of an enrolment link leaves the address before anything is read.
+// of an enrolment link and a sandbox's link leave the address before anything
+// is read.
 import { startShell, type ShellEnds, type ShellPlace, type ShellPorts } from "./shell";
 
 /** What GET /_interface/settings.json answers: where the sign-in node and the API are. */
@@ -15,8 +16,8 @@ export type PageAddress = ShellPlace;
 /** How long the settings read may take before the page starts without it, in milliseconds. */
 export const SETTINGS_TIMEOUT_MS = 5_000;
 
-/** The path whose hash carries a code. */
-const ENROLL = "/identity/enroll";
+/** The paths whose hash carries what must leave the address at once: an enrolment code, a sandbox's link. */
+const HELD = ["/identity/enroll", "/sandbox"];
 
 /** Each address is the page's own when the settings cannot be read. */
 const FALLBACK: Settings = { identity: "", api: "" };
@@ -40,9 +41,9 @@ async function readWithin(read: (signal: AbortSignal) => Promise<unknown>, timeo
       reject(new Error(`the page's settings did not come within ${timeoutMs} ms`));
     }, timeoutMs);
   });
-  const reading = read(controller.signal);
-  reading.catch(() => {}); // a read that fails after the time is already reported as late
   try {
+    const reading = read(controller.signal);
+    reading.catch(() => {}); // a read that fails after the time is already reported as late
     return settingsIn(await Promise.race([reading, late]));
   } catch (e) {
     reportError(e);
@@ -53,23 +54,24 @@ async function readWithin(read: (signal: AbortSignal) => Promise<unknown>, timeo
 }
 
 /**
- * Starts the page in the host. On /identity/enroll it first takes the hash
- * and replaces the address, before any wait; the hash is handed to the shell
- * once, in memory, and then forgotten. Then it reads the settings, makes the
- * ports from them, and starts the shell.
+ * Starts the page in the host. On /identity/enroll and /sandbox it first
+ * takes the hash and replaces the address, before any wait; the hash is
+ * handed on once, in memory, and then forgotten. Then it reads the settings,
+ * makes the ports and the ends from them, and starts the shell.
  */
 export async function startPage(
   host: HTMLElement,
   address: PageAddress,
   readSettings: (signal: AbortSignal) => Promise<unknown>,
   portsFor: (settings: Settings) => ShellPorts,
-  ends: ShellEnds,
+  ends: ShellEnds | ((settings: Settings) => ShellEnds),
   timeoutMs = SETTINGS_TIMEOUT_MS,
 ): Promise<{ stop(): void }> {
   let held: string | undefined;
-  if (address.pathname === ENROLL) {
+  const path = address.pathname;
+  if (HELD.includes(path)) {
     held = address.hash;
-    address.replace(ENROLL);
+    address.replace(path);
   }
   const place: ShellPlace = {
     get pathname() {
@@ -84,5 +86,5 @@ export async function startPage(
     replace: (path) => address.replace(path),
   };
   const settings = await readWithin(readSettings, timeoutMs);
-  return startShell(host, place, portsFor(settings), ends);
+  return startShell(host, place, portsFor(settings), typeof ends === "function" ? ends(settings) : ends);
 }

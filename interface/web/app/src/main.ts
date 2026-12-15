@@ -1,10 +1,10 @@
 // The page's entry: it starts the page on #app with the window's address and
 // history, the settings read from /_interface/settings.json, and the ports
-// made from them. In this milestone a signed-in person sees one line and a
-// button to sign out; the next milestone puts a screen there.
+// made from them. A signed-in person goes on to home, or into a sandbox.
 import "./page.css";
-import type { Session } from "./ports";
 import { startPage, type PageAddress } from "./entry";
+import { startSignedIn } from "./signedin";
+import { httpApi } from "./http/api";
 import { httpIdentity } from "./http/identity";
 import { browserPasskey } from "./http/passkey";
 import { systemClock } from "./http/clock";
@@ -34,25 +34,7 @@ async function readSettings(signal: AbortSignal): Promise<unknown> {
   return response.json();
 }
 
-/** Signed in: a line and a button that signs out. */
-function signedIn(_session: Session, signOut: () => Promise<void>): void {
-  const main = document.createElement("main");
-  main.className = "app-signed-in";
-  const line = document.createElement("p");
-  line.textContent = "Signed in.";
-  const button = document.createElement("button");
-  button.type = "button";
-  button.textContent = "Sign out";
-  button.addEventListener("click", () => {
-    button.disabled = true;
-    void signOut();
-  });
-  main.append(line, button);
-  host!.replaceChildren(main);
-  button.focus();
-}
-
-void startPage(
+startPage(
   host,
   address,
   readSettings,
@@ -63,5 +45,18 @@ void startPage(
     views: httpViews(""),
     way: plain,
   }),
-  { signedIn },
-);
+  (settings) => ({
+    signedIn(session, signOut, place) {
+      startSignedIn(host, place, session, signOut, {
+        // The same refresh as the shell's, under the same lock.
+        identity: httpIdentity(settings.identity),
+        api: (token, renew, timeoutMs) => httpApi(settings.api, token, renew, { timeoutMs }),
+        way: plain,
+        clock: systemClock,
+        ownHost: window.location.hostname,
+        // Replaced, so the page with the link is not left in the history.
+        leave: (to) => window.location.replace(to),
+      });
+    },
+  }),
+).catch(reportError);

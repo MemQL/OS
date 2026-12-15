@@ -2,9 +2,9 @@
 // the page starts when its settings cannot be read. Fake ports, the plain way
 // to draw, an address made by the test.
 import { test, ok, same } from "./harness";
-import { fakePorts, later, refused, settled } from "./fakes";
+import { SESSION, fakePorts, later, refused, settled } from "./fakes";
 import { primaries, stage, unstage } from "./fixtures";
-import type { Session } from "../src/ports";
+import type { Result, Session } from "../src/ports";
 import { plain } from "../src/draw/plain/plain";
 import type { ShellPorts } from "../src/shell";
 import { startPage, type PageAddress, type Settings } from "../src/entry";
@@ -23,9 +23,14 @@ function addressAt(pathname: string, hash: string, log: string[]): PageAddress {
   return address;
 }
 
-/** Fake ports whose views cannot be read and that have no session, with each registerBegin's authorization. */
-function entryPorts(log: string[]) {
-  const ports = fakePorts({ refresh: refused<Session>(401, "invalid_grant") });
+/**
+ * Fake ports whose views cannot be read, with each registerBegin's
+ * authorization. Refresh answers as the answers say, in turn, then with no
+ * session.
+ */
+function entryPorts(log: string[], refreshes: Result<Session>[] = []) {
+  const ports = fakePorts();
+  ports.identity.refresh = () => Promise.resolve(refreshes.shift() ?? refused<Session>(401, "invalid_grant"));
   const authorizations: string[] = [];
   const { registerBegin } = ports.identity;
   ports.identity.registerBegin = (authorization, label) => (authorizations.push(authorization), registerBegin(authorization, label));
@@ -138,5 +143,57 @@ test("entry: settings that are not the settings fall back", async () => {
       page?.stop();
       unstage();
     }
+  }
+});
+
+test("the sandbox link is taken out of the address before anything else", async () => {
+  const log: string[] = [];
+  const link = "#site=" + "a".repeat(64) + "&host=test--demo.example.test&challenge=" + "b".repeat(64);
+  const address = addressAt("/sandbox", link, log);
+  const settings = later<unknown>();
+  const { portsFor } = entryPorts(log, [refused<Session>(401, "invalid_grant"), { ok: true, value: SESSION }]);
+  const host = stage(1280);
+  const handed: string[] = [];
+  log.push("start");
+  const starting = startPage(host, address, () => (log.push("settings"), settings.call()), portsFor, {
+    signedIn: (_session, _signOut, place) => {
+      handed.push(place.pathname, place.hash, place.hash);
+    },
+  });
+  let page: { stop(): void } | undefined;
+  try {
+    same(address.hash, "", "the hash at once, before the settings answer");
+    same(log.slice(0, 2), ["start", "replace /sandbox"], "the first things done");
+    settings.answer({ identity: "", api: "" });
+    page = await starting;
+    await until("sign-in is drawn", () => host.dataset.step === "start");
+    primaries(host)[0]!.click();
+    await until("signedIn is called", () => handed.length > 0);
+    same(handed, ["/sandbox", link, ""], "the place handed over: its path, the link once, then nothing");
+    same(address.hash, "", "the hash at the end");
+  } finally {
+    page?.stop();
+    unstage();
+  }
+});
+
+test("entry: a settings read that throws at once still gives a drawn screen", async () => {
+  const errors = reported();
+  const log: string[] = [];
+  const { given, portsFor } = entryPorts(log);
+  const host = stage(1280);
+  let page: { stop(): void } | undefined;
+  try {
+    const throwing = (): Promise<unknown> => {
+      throw new Error("no fetch here");
+    };
+    page = await startPage(host, addressAt("/", "", log), throwing, portsFor, { signedIn: () => {} });
+    same(given, [{ identity: "", api: "" }], "the fallback settings");
+    await until("sign-in is drawn", () => host.dataset.step === "start");
+    same(errors.count(), 1, "errors reported");
+  } finally {
+    errors.stop();
+    page?.stop();
+    unstage();
   }
 });

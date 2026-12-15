@@ -1,6 +1,7 @@
 // The page's shell: it shows the screen the address names, keeps the session
 // in memory, and hands a signed-in person to the page with a way to sign out.
-// It writes nothing to the browser's storage or cookies.
+// It writes nothing to the browser's storage or cookies. Every screen it draws
+// names its step and its brand in the page's title.
 import type { Ports, Session } from "./ports";
 import type { FlowState } from "./state";
 import { fallbackArrangement, parseView, type View } from "./view";
@@ -24,13 +25,53 @@ export interface ShellPorts extends Ports {
   way: WayToDraw;
 }
 
-/** Where the shell hands over. From signedIn on, the host is the page's. */
+/**
+ * Where the shell hands over, with the place: the path the person came to,
+ * and the hash it held at load, which it gives once. From signedIn on, the
+ * host is the page's.
+ */
 export interface ShellEnds {
-  signedIn(session: Session, signOut: () => Promise<void>): void;
+  signedIn(session: Session, signOut: () => Promise<void>, place: ShellPlace): void;
 }
+
+/** How long resume may take before the shell shows that it is loading, in milliseconds. */
+export const LOADING_DELAY_MS = 1000;
 
 /** The views built into the page, by screen name, for when one cannot be read. */
 const BUILTIN = builtinViews as Record<string, unknown>;
+
+/** Sets the page's title. */
+export function pageTitle(text: string): void {
+  document.title = text;
+}
+
+/** The view with an arrangement the way to draw can draw: its own, or the built-in one. */
+function drawable(way: WayToDraw, view: View): View {
+  const a = view.arrangement;
+  const can =
+    way.frames.includes(a.frame) &&
+    Object.values(a.regions).every((roles) => (roles ?? []).every((r) => way.roles.includes(r)));
+  return can ? view : { ...view, arrangement: fallbackArrangement(view.contents) };
+}
+
+/**
+ * The screen's view in json, or the built-in one when there is none, it
+ * cannot be read, it is another screen's, or it lacks a step the screen's
+ * flow goes to; with an arrangement the way can draw.
+ */
+export function viewFor(way: WayToDraw, screen: string, steps: readonly string[], json?: unknown): View {
+  let view: View | undefined;
+  try {
+    view = json === undefined ? undefined : parseView(json).view;
+  } catch {
+    view = undefined;
+  }
+  const ids = view?.contents.steps.map((s) => s.id) ?? [];
+  if (!view || view.screen !== screen || !steps.every((s) => ids.includes(s))) {
+    view = parseView(BUILTIN[screen]).view;
+  }
+  return drawable(way, view);
+}
 
 /** The steps of identity/signed-out. */
 const SIGNED_OUT_STEPS: readonly string[] = ["start"];
@@ -60,36 +101,28 @@ export function startShell(host: HTMLElement, place: ShellPlace, ports: ShellPor
 
   const mount = (view: View, flow: Flow) => {
     clear();
-    shown = { flow, drawing: show(ports.way, host, view, flow, { mode: "auto" }) };
+    shown = { flow, drawing: show(ports.way, host, view, flow, { mode: "auto", title: pageTitle }) };
   };
 
-  /** The view with an arrangement the way to draw can draw: its own, or the built-in one. */
-  const drawable = (view: View): View => {
-    const { way } = ports;
-    const a = view.arrangement;
-    const can =
-      way.frames.includes(a.frame) &&
-      Object.values(a.regions).every((roles) => (roles ?? []).every((r) => way.roles.includes(r)));
-    return can ? view : { ...view, arrangement: fallbackArrangement(view.contents) };
+  /** The screen's view as read, or the built-in one when the read fails or what it gives cannot be drawn. */
+  const viewOf = async (screen: string, steps: readonly string[]): Promise<View> => {
+    let json: unknown;
+    try {
+      const answer = await ports.views.read(screen);
+      if (answer.ok) json = answer.value;
+    } catch {
+      json = undefined;
+    }
+    return viewFor(ports.way, screen, steps, json);
   };
 
   /**
-   * The screen's view as read, or the built-in one when the read fails, the
-   * view cannot be read, or it lacks a step the screen's flow goes to.
+   * The built-in view of home at its step loading, in the brand, look and
+   * colours of the view given, when there is one.
    */
-  const viewOf = async (screen: string, steps: readonly string[]): Promise<View> => {
-    let view: View | undefined;
-    try {
-      const answer = await ports.views.read(screen);
-      if (answer.ok) view = parseView(answer.value).view;
-    } catch {
-      view = undefined;
-    }
-    const ids = view?.contents.steps.map((s) => s.id) ?? [];
-    if (!view || view.screen !== screen || !steps.every((s) => ids.includes(s))) {
-      view = parseView(BUILTIN[screen]).view;
-    }
-    return drawable(view);
+  const loadingView = (like?: View): View => {
+    const home = viewFor(ports.way, "os/home", ["loading"]);
+    return like ? { ...home, brand: like.brand, look: like.look, colours: like.colours } : home;
   };
 
   /** Ends the session, then shows the signed-out screen. */
@@ -103,7 +136,7 @@ export function startShell(host: HTMLElement, place: ShellPlace, ports: ShellPor
   /** Hands the session to the page, whose the host is from then on. */
   const enter = (session: Session) => {
     clear();
-    ends.signedIn(session, leave);
+    ends.signedIn(session, leave, place);
   };
 
   /** Goes to / and shows what it shows. */
@@ -137,10 +170,27 @@ export function startShell(host: HTMLElement, place: ShellPlace, ports: ShellPor
     },
   };
 
-  /** Signs in: the session on return, or the sign-in screen. */
+  /**
+   * Signs in: the session on return, or the sign-in screen. While resume has
+   * not answered, nothing is drawn for a moment, then the step loading.
+   */
   const signIn = async (mine: number) => {
     const viewing = viewOf("identity/sign-in", SIGN_IN_STEPS);
-    const session = await resume(ports.identity);
+    let read: View | undefined;
+    // Not awaited when a session is found: it must not reject alone.
+    viewing.then(
+      (view) => (read = view),
+      () => {},
+    );
+    const waited = ports.clock.after(LOADING_DELAY_MS, () => {
+      if (live(mine)) mount(loadingView(read), still({ step: "loading", busy: true, held: false, values: {} }));
+    });
+    let session: Session | null;
+    try {
+      session = await resume(ports.identity);
+    } finally {
+      waited();
+    }
     if (!live(mine)) return;
     if (session) {
       try {
