@@ -16,10 +16,14 @@
 // anything: a declared server-stamped field name, a duplicate route, an
 // absolute redirect or a name that is not one path segment is a programming
 // error, and one that reached a running cluster as a silently dropped
-// declaration would be a surface nobody can find and nobody can audit.
+// declaration would be a surface nobody can find and nobody can audit. The one
+// declaration made later is the fields a site declares for a form at run time
+// (Form.ExtraFields): CheckExtraFields answers an error rather than a panic,
+// and the post it meets is answered failed.
 package shopper
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"regexp"
@@ -145,6 +149,10 @@ type Field struct {
 	// Numeric parses the value as an integer before it reaches the construct,
 	// so a rating arrives as a number rather than a string.
 	Numeric bool
+	// Bounded holds a Numeric field's value to Minimum and Maximum, both
+	// included. Only a Numeric field may be Bounded.
+	Bounded          bool
+	Minimum, Maximum int
 	// Format, when set, is a named rule the value must meet, checked by the
 	// handler before the construct runs and refused as the surface's own
 	// invalid: FormatSHA256 or FormatEmail.
@@ -215,10 +223,10 @@ type Form struct {
 	Construct string
 	// Kind is KindMutation (the default and the usual answer) or KindBuiltin.
 	Kind string
-	// Fields is the closed set of accepted inputs. A field the form posts that
-	// is not declared here is dropped, not refused: a browser sends what the
-	// page contains, and refusing an unexpected input would make every
-	// unrelated page edit an error.
+	// Fields is the closed set of accepted inputs, beside any ExtraFields. A
+	// field the form posts that neither declares is dropped, not refused: a
+	// browser sends what the page contains, and refusing an unexpected input
+	// would make every unrelated page edit an error.
 	Fields []Field
 	// RedirectOK and RedirectError are site-relative paths the 303 names. They
 	// are validated, because a redirect target a form could influence would be
@@ -241,9 +249,25 @@ type Form struct {
 	// a construct that records a person's assent. A form that does not ask is
 	// given none.
 	Evidence bool
+	// ExtraFields answers, per request, the fields the request's site declares
+	// beyond Fields. It runs as the site's owner, after Fields have passed,
+	// before the construct. What it answers is held to CheckExtraFields, each
+	// value then to its own field's rule as a declared field's is, and the
+	// values reach the construct as one object argument, ExtraArg: an empty
+	// optional value is left out, and with none left there is no ExtraArg. An
+	// input neither Fields nor these declare is dropped, as ever. A resolver
+	// that fails, or a declaration that breaks a rule, answers failed: it is
+	// the site's mistake, not the visitor's. Nil, the usual answer, is a form
+	// whose fields are Fields alone.
+	ExtraFields func(ctx context.Context, exec Executor, site Site) ([]Field, error)
 	// Description is what a guide or an inventory shows.
 	Description string
 }
+
+// ExtraArg is the argument a form's extra fields reach its construct in: one
+// object of their values by field name. A form with ExtraFields may not declare
+// a field of this name itself.
+const ExtraArg = "details"
 
 // CallPrefix is the keyword a construct invocation is written with, for the
 // kind of construct it names: "builtin ", "query " or "mutation ". Every call
@@ -302,6 +326,10 @@ func RegisterForm(f Form) {
 	f.Fields, f.Refusals = cloneFields(f.Fields), slices.Clone(f.Refusals)
 	if err := validateRoute(f.App, f.Name, f.Construct, f.Fields); err != nil {
 		panic("shopper.RegisterForm: " + err.Error())
+	}
+	if f.ExtraFields != nil && slices.ContainsFunc(f.Fields, func(field Field) bool { return field.Name == ExtraArg }) {
+		panic(fmt.Sprintf("shopper.RegisterForm: %s/%s declares the field %q and takes extra fields, which "+
+			"travel in the argument %q. A declared one would let the request supply its own", f.App, f.Name, ExtraArg, ExtraArg))
 	}
 	if f.Kind == "" {
 		f.Kind = KindMutation
@@ -410,34 +438,84 @@ func validateRoute(app, name, construct string, fields []Field) error {
 	}
 	seen := map[string]struct{}{}
 	for _, f := range fields {
-		fname := f.Name
-		if !isFieldName(fname) {
-			return fmt.Errorf("%s/%s declares the field %q, which is not an identifier: a letter or '_', "+
-				"then letters, digits and '_', and no keyword of the DSL. Its name is written into the "+
-				"construct's call exactly as declared", app, name, fname)
+		if err := validateField(app, name, f, seen); err != nil {
+			return err
 		}
-		if why, isReserved := reserved[fname]; isReserved {
-			return fmt.Errorf("%s/%s declares the field %q, which is stamped server-side: %s. "+
-				"A declared one would let the request supply its own", app, name, fname, why)
+	}
+	return nil
+}
+
+// validateField holds one field of app/name to the rules every declared field
+// meets, a route's own or one a site declares for a form: an identifier, no
+// stamped name, declared once (seen holds the names declared before it, and
+// gains this one), no negative bound, a known format that is a rule of its own,
+// a number or an Enum but not both, bounds on a number only, and a minimum no
+// higher than its maximum.
+func validateField(app, name string, f Field, seen map[string]struct{}) error {
+	fname := f.Name
+	if !isFieldName(fname) {
+		return fmt.Errorf("%s/%s declares the field %q, which is not an identifier: a letter or '_', "+
+			"then letters, digits and '_', and no keyword of the DSL. Its name is written into the "+
+			"construct's call exactly as declared", app, name, fname)
+	}
+	if why, isReserved := reserved[fname]; isReserved {
+		return fmt.Errorf("%s/%s declares the field %q, which is stamped server-side: %s. "+
+			"A declared one would let the request supply its own", app, name, fname, why)
+	}
+	if _, dup := seen[fname]; dup {
+		return fmt.Errorf("%s/%s declares the field %q twice", app, name, fname)
+	}
+	seen[fname] = struct{}{}
+	if f.MaxLength < 0 {
+		return fmt.Errorf("%s/%s declares a negative MaxLength on %q", app, name, fname)
+	}
+	if f.Format != "" && f.Format != FormatSHA256 && f.Format != FormatEmail {
+		return fmt.Errorf("%s/%s declares %q with the format %q; the formats there are %q and %q",
+			app, name, fname, f.Format, FormatSHA256, FormatEmail)
+	}
+	if f.Format != "" && (f.Numeric || len(f.Enum) > 0) {
+		return fmt.Errorf("%s/%s declares %q with a format and Numeric or an Enum; a format is a rule "+
+			"of its own", app, name, fname)
+	}
+	if f.Numeric && len(f.Enum) > 0 {
+		return fmt.Errorf("%s/%s declares %q as both Numeric and an Enum; Enum members "+
+			"are string literals, so the two cannot both hold", app, name, fname)
+	}
+	if f.Bounded && !f.Numeric {
+		return fmt.Errorf("%s/%s declares %q as Bounded but not Numeric; only a number has a "+
+			"Minimum and a Maximum", app, name, fname)
+	}
+	if f.Minimum > f.Maximum {
+		return fmt.Errorf("%s/%s declares %q with a Minimum of %d above its Maximum of %d; no value "+
+			"is within both", app, name, fname, f.Minimum, f.Maximum)
+	}
+	return nil
+}
+
+// CheckExtraFields holds the fields a form's site declares beyond the form's
+// own to the rules every declared field meets, and three more: an extra field
+// is not one of form.Fields, does not take the name ExtraArg, which the extra
+// values travel in, and is declared once. The handler checks what a resolver
+// answers with it on every post, before anything runs; an app may check a
+// declaration with it when the declaration is made, so a broken one is refused
+// then rather than on a visitor's post.
+func CheckExtraFields(form Form, extra []Field) error {
+	own := make(map[string]bool, len(form.Fields))
+	for _, f := range form.Fields {
+		own[f.Name] = true
+	}
+	seen := map[string]struct{}{}
+	for _, f := range extra {
+		if err := validateField(form.App, form.Name, f, seen); err != nil {
+			return err
 		}
-		if _, dup := seen[fname]; dup {
-			return fmt.Errorf("%s/%s declares the field %q twice", app, name, fname)
+		if own[f.Name] {
+			return fmt.Errorf("%s/%s declares the field %q itself, so it cannot be an extra field as well",
+				form.App, form.Name, f.Name)
 		}
-		seen[fname] = struct{}{}
-		if f.MaxLength < 0 {
-			return fmt.Errorf("%s/%s declares a negative MaxLength on %q", app, name, fname)
-		}
-		if f.Format != "" && f.Format != FormatSHA256 && f.Format != FormatEmail {
-			return fmt.Errorf("%s/%s declares %q with the format %q; the formats there are %q and %q",
-				app, name, fname, f.Format, FormatSHA256, FormatEmail)
-		}
-		if f.Format != "" && (f.Numeric || len(f.Enum) > 0) {
-			return fmt.Errorf("%s/%s declares %q with a format and Numeric or an Enum; a format is a rule "+
-				"of its own", app, name, fname)
-		}
-		if f.Numeric && len(f.Enum) > 0 {
-			return fmt.Errorf("%s/%s declares %q as both Numeric and an Enum; Enum members "+
-				"are string literals, so the two cannot both hold", app, name, fname)
+		if f.Name == ExtraArg {
+			return fmt.Errorf("%s/%s cannot take an extra field named %q, the argument every extra field "+
+				"travels in", form.App, form.Name, f.Name)
 		}
 	}
 	return nil

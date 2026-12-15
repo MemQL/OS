@@ -127,7 +127,9 @@ func (p *Provider) submitApplication(ctx context.Context, args map[string]any, _
 	// One open application per address on a store. A post from an address
 	// with an application writes nothing and is answered as an accepted one,
 	// so nobody posting somebody else's address learns who has applied. The
-	// store's people see it in one line, which never names the address.
+	// store's people see it in one line, which never names the address. It is
+	// a check before the write, not a claim: two posts from one address in the
+	// same instant, each with its own submissionId, can both be written.
 	open, err := p.openApplicationOf(ctx, storeID, email)
 	if err != nil {
 		return nil, err

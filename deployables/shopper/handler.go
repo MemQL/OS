@@ -39,7 +39,7 @@ const (
 	reasonParam    = "reason"
 	reasonInvalid  = "invalid"   // the body was not a form, or a declared field failed its rule
 	reasonTooLarge = "too_large" // the body grew past the cap while it was read
-	reasonFailed   = "failed"    // the construct refused, with no code the form declared
+	reasonFailed   = "failed"    // the construct refused, with no code the form declared, or the site's extra fields could not be used
 )
 
 // maxUserAgentBytes bounds the User-Agent an Evidence form is handed.
@@ -237,6 +237,36 @@ func (h Handler) serveForm(w http.ResponseWriter, r *http.Request, site Site, fo
 		redirect(w, r, form.RedirectError, reasonInvalid)
 		return
 	}
+	// The fields the site declares beyond the form's own, for a form that has
+	// them: asked for only once the form's own have passed, as the site's
+	// owner, held to the rules of a declared field, and each value then judged
+	// as a declared field's is. Their values travel as the one argument
+	// ExtraArg, so none can stand in for a field of the form's own or for a
+	// stamp. A resolver that fails, or a declaration that breaks a rule, is the
+	// site's mistake rather than the visitor's: failed, and logged.
+	if form.ExtraFields != nil {
+		extra, err := form.ExtraFields(ownerContext(r.Context(), site), h.Engine, site)
+		if err != nil {
+			h.logger().Warn("shopper: could not resolve the fields a site declares for a form",
+				"component", "shopper", "app", form.App, "form", form.Name, "site", site.ID, "err", err)
+			redirect(w, r, form.RedirectError, reasonFailed)
+			return
+		}
+		if err := CheckExtraFields(form, extra); err != nil {
+			h.logger().Error("shopper: the fields a site declares for a form break a rule of the surface",
+				"component", "shopper", "app", form.App, "form", form.Name, "site", site.ID, "err", err)
+			redirect(w, r, form.RedirectError, reasonFailed)
+			return
+		}
+		details, ok := declaredArgs(extra, r.PostForm.Get)
+		if !ok {
+			redirect(w, r, form.RedirectError, reasonInvalid)
+			return
+		}
+		if len(details) > 0 {
+			args[ExtraArg] = details
+		}
+	}
 
 	// 8. Stamps, written after the declared fields so nothing a request sent can
 	// reach these names, whatever a declaration said. The registry already
@@ -347,7 +377,8 @@ func (h Handler) serveRead(w http.ResponseWriter, r *http.Request, site Site, re
 // contains, so a hidden token, a honeypot or a stray input the site's author
 // added would otherwise turn every submission into an error. A declared field
 // that fails its own rule is refused, because that is the declaration's
-// contract broken, and the visitor can fix it.
+// contract broken, and the visitor can fix it. A bounded number outside its
+// bounds is one.
 //
 // Every value is text, so one that is not UTF-8, or that carries a NUL, is
 // refused the same way, whatever the field. The renderer would put U+FFFD
@@ -370,7 +401,7 @@ func declaredArgs(fields []Field, get func(string) string) (map[string]any, bool
 		}
 		if f.Numeric {
 			n, err := strconv.Atoi(raw)
-			if err != nil {
+			if err != nil || f.Bounded && (n < f.Minimum || n > f.Maximum) {
 				return nil, false
 			}
 			args[f.Name] = n
