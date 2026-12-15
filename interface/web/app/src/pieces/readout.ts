@@ -27,20 +27,31 @@ export interface Readout {
   element: HTMLElement;
   /** The cursor's series and point, or null while hidden. */
   readonly at: { series: number; index: number } | null;
+  /**
+   * Takes new points, and the picture they are drawn in when the kind drew
+   * it anew: the cursor stays on its series and point, or the nearest point
+   * that series has, and the readout says it anew; with no point left it is
+   * hidden.
+   */
+  update(series: readonly (readonly Point[])[], picture?: SVGSVGElement): void;
   destroy(): void;
 }
 
 /** The index of the series' point nearest to index that it has, or -1. */
 function nearest(points: readonly Point[], index: number): number {
+  const from = Math.min(Math.max(index, 0), points.length - 1);
   for (let d = 0; d < points.length; d++) {
-    if (points[index - d]) return index - d;
-    if (points[index + d]) return index + d;
+    if (points[from - d]) return from - d;
+    if (points[from + d]) return from + d;
   }
   return -1;
 }
 
 /** Makes the plot one tab stop with a cursor, and the readout that says where it is. */
 export function readout(o: ReadoutOptions): Readout {
+  let series = o.series;
+  let picture = o.picture;
+  // The live region is in the page, empty, before it first says anything.
   const element = el("p", "mi-readout");
   element.setAttribute("aria-live", "polite");
   element.dataset.shown = "false";
@@ -51,21 +62,21 @@ export function readout(o: ReadoutOptions): Readout {
   const line = svg("line", { "data-mark": "line", class: "mi-cursor-line" });
   const dot = svg("circle", { r: 4, "data-mark": "dot" });
   let at: { series: number; index: number } | null = null;
-  const height = () => Number(o.picture.getAttribute("height")) || o.picture.getBoundingClientRect().height;
+  const height = () => Number(picture.getAttribute("height")) || picture.getBoundingClientRect().height;
 
-  const show = (series: number, index: number) => {
-    const p = o.series[series]?.[index];
+  const show = (s: number, i: number) => {
+    const p = series[s]?.[i];
     if (!p) return;
-    at = { series, index };
+    at = { series: s, index: i };
     line.setAttribute("x1", String(p.x));
     line.setAttribute("x2", String(p.x));
     line.setAttribute("y1", String(o.top ?? 0));
     line.setAttribute("y2", String(o.bottom ?? height()));
     dot.setAttribute("cx", String(p.x));
     dot.setAttribute("cy", String(p.y));
-    dot.setAttribute("class", `mi-cursor-dot mi-series${series + 1}`);
-    o.picture.append(line, dot);
-    element.textContent = o.says(series, index);
+    dot.setAttribute("class", `mi-cursor-dot mi-series${s + 1}`);
+    picture.append(line, dot);
+    element.textContent = o.says(s, i);
     element.dataset.shown = "true";
   };
 
@@ -79,8 +90,8 @@ export function readout(o: ReadoutOptions): Readout {
 
   /** The first point of the first series that has one: where the cursor starts. */
   const start = (): [number, number] | null => {
-    for (let s = 0; s < o.series.length; s++) {
-      const i = nearest(o.series[s]!, 0);
+    for (let s = 0; s < series.length; s++) {
+      const i = nearest(series[s]!, 0);
       if (i >= 0) return [s, i];
     }
     return null;
@@ -90,7 +101,7 @@ export function readout(o: ReadoutOptions): Readout {
     const here = at ? [at.series, at.index] : start();
     if (!here) return;
     let [s, i] = here as [number, number];
-    const points = o.series[s]!;
+    const points = series[s]!;
     const along = (from: number, by: number) => {
       for (let j = from + by; j >= 0 && j < points.length; j += by) if (points[j]) return j;
       return from;
@@ -103,8 +114,8 @@ export function readout(o: ReadoutOptions): Readout {
       case "ArrowUp":
       case "ArrowDown": {
         const by = e.key === "ArrowUp" ? -1 : 1;
-        for (let t = s + by; t >= 0 && t < o.series.length; t += by) {
-          const j = nearest(o.series[t]!, i);
+        for (let t = s + by; t >= 0 && t < series.length; t += by) {
+          const j = nearest(series[t]!, i);
           if (j >= 0) {
             s = t;
             i = j;
@@ -131,11 +142,11 @@ export function readout(o: ReadoutOptions): Readout {
   };
 
   const onMove = (e: PointerEvent) => {
-    const box = o.picture.getBoundingClientRect();
+    const box = picture.getBoundingClientRect();
     const x = e.clientX - box.left;
     const y = e.clientY - box.top;
     let best = { series: -1, index: -1, far: Infinity };
-    for (const [s, points] of o.series.entries()) {
+    for (const [s, points] of series.entries()) {
       for (const [i, p] of points.entries()) {
         if (!p) continue;
         // Along the plot first, then up and down.
@@ -143,7 +154,8 @@ export function readout(o: ReadoutOptions): Readout {
         if (far < best.far) best = { series: s, index: i, far };
       }
     }
-    if (best.series >= 0) show(best.series, best.index);
+    // The same point again is not said again.
+    if (best.series >= 0 && (best.series !== at?.series || best.index !== at.index)) show(best.series, best.index);
   };
 
   const onLeave = () => {
@@ -160,6 +172,15 @@ export function readout(o: ReadoutOptions): Readout {
     element,
     get at() {
       return at;
+    },
+    update(next, drawnIn) {
+      series = next;
+      if (drawnIn) picture = drawnIn;
+      if (!at) return;
+      const i = series[at.series] ? nearest(series[at.series]!, at.index) : -1;
+      const here: [number, number] | null = i >= 0 ? [at.series, i] : start();
+      hide();
+      if (here) show(here[0], here[1]);
     },
     destroy() {
       hide();

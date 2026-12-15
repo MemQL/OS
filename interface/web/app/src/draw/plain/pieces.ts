@@ -75,10 +75,10 @@ export function loadPieces(): Promise<PiecesModule> {
   const attempt = new Promise<PiecesModule>((resolve, reject) => {
     // Once settled, a later call of either does nothing.
     const fail = (cause: unknown) => reject(new Error("the pieces did not load", { cause }));
-    setTimeout(fail, PIECES_WAIT_MS, "they took too long");
+    setTimeout(fail, PIECES_WAIT_MS, "too slow");
     Promise.all([from.module(), from.styles()]).then(([m]) => {
       if (typeof (m as PiecesModule | null)?.draw == "object") resolve(m as PiecesModule);
-      else fail("they have no draw");
+      else fail("no draw");
     }, fail);
   });
   p.loading = attempt;

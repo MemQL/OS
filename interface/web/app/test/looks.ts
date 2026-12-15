@@ -7,7 +7,7 @@ import type { FlowState } from "../src/state";
 import type { Mode } from "../src/draw/way";
 import { plain } from "../src/draw/plain/plain";
 import { wearSkin } from "../src/draw/plain/skin";
-import { piecesSettled, stage, unstage } from "./fixtures";
+import { mountToMeasure, stage, unstage } from "./fixtures";
 import { statesOf } from "./looks.states";
 import { contrastFindings, fitFindings, focusFindings, glareFindings, markFindings, type Finding } from "./measure";
 
@@ -99,13 +99,11 @@ async function run(job: Job): Promise<Result> {
         for (const { name, state } of statesOf(view, previews, mode, job.sample)) {
           for (const width of job.widths) {
             const host = stage(width);
-            const drawing = plain.mount(host, view, state, () => {}, { mode });
             const room = job.kind === "fit" ? [`room ${view.density}`] : [];
             const where = [job.look, job.kit, mode, job.screen, view.version.slice(0, 8), name, ...room, `${width} pixels`].join(" / ");
-            // What a person sees: every piece drawn, not a heading waiting for its bundle.
-            await piecesSettled(host).catch((e: unknown) => {
-              note(where, [{ kind: "cannot", message: `cannot measure: ${e instanceof Error ? e.message : String(e)}` }]);
-            });
+            // What a person sees: every piece drawn, not a heading waiting for its bundle; a piece that failed cannot be measured.
+            const { drawing, cannot } = await mountToMeasure(host, () => plain.mount(host, view, state, () => {}, { mode }));
+            note(where, cannot.map((message) => ({ kind: "cannot", message })));
             if (job.kind === "contrast") {
               const got = contrastFindings(host);
               texts += got.texts;

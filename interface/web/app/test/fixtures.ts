@@ -5,7 +5,7 @@ import type { FlowState, Item } from "../src/state";
 import type { Drawing, Mode } from "../src/draw/way";
 import { plain } from "../src/draw/plain/plain";
 import { loadPieces } from "../src/draw/plain/pieces";
-import { ok } from "./harness";
+import { ok, same } from "./harness";
 import partsJSON from "./data/parts.json";
 
 /**
@@ -47,6 +47,42 @@ export async function piecesSettled(host: HTMLElement, limit = PIECES_SETTLE_MS)
     watch.observe(host, { attributes: true, attributeFilter: ["data-pieces"], subtree: true });
     check();
   });
+}
+
+/** An error's words, for a finding. */
+function wordsOf(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
+}
+
+/**
+ * Mounts a drawing as the measurement does, and waits until what a person
+ * sees is drawn: every piece drawn, not a heading waiting for its bundle.
+ * What it cannot measure comes back as the words of findings of the kind
+ * cannot: a piece still loading after PIECES_SETTLE_MS; a piece on a page
+ * whose bundle did not load (failure); a piece whose kind drew nothing
+ * under its heading, because the bundle failed, lacks the kind or the kind
+ * threw, even when the page reported that once already; and any error
+ * reported on the page between the mount and the end of the wait.
+ */
+export async function mountToMeasure(host: HTMLElement, mount: () => Drawing, failure: unknown = piecesFailure): Promise<{ drawing: Drawing; cannot: string[] }> {
+  const cannot: string[] = [];
+  const hear = (e: ErrorEvent) => {
+    // An event with no error object (a ResizeObserver loop, say) says what it is in its message.
+    cannot.push(`cannot measure: an error was reported while it was drawn: ${e.error == null ? e.message : wordsOf(e.error)}`);
+  };
+  window.addEventListener("error", hear);
+  try {
+    const drawing = mount();
+    await piecesSettled(host).catch((e: unknown) => cannot.push(`cannot measure: ${wordsOf(e)}`));
+    const boxes = host.querySelectorAll<HTMLElement>(".mi-piece");
+    if (failure !== undefined && boxes.length > 0) cannot.push(`cannot measure: the pieces' bundle did not load for this page: ${wordsOf(failure)}`);
+    for (const box of boxes) {
+      if (!box.hasAttribute("aria-busy") && box.children.length < 2) cannot.push(`cannot measure: the piece ${box.dataset.role} drew nothing under its heading`);
+    }
+    return { drawing, cannot };
+  } finally {
+    window.removeEventListener("error", hear);
+  }
 }
 
 export type LookId = "quiet" | "tidy" | "square" | "grouped" | "paper" | "tonal" | "soft" | "glass" | "bold" | "playful" | "raised" | "swiss" | "terminal" | "editorial" | "blueprint" | "sketch";
@@ -416,6 +452,115 @@ export function targets(name: string, host: HTMLElement): void {
     const what = el.dataset.action ?? el.dataset.itemAction ?? (el.id || el.getAttribute("value"));
     ok(r.width >= 44 && r.height >= 44, `${name}: ${el.tagName} ${what} is ${r.width} by ${r.height}`);
   }
+}
+
+/**
+ * The elements of the selector that are the step's own: not inside a piece,
+ * whose controls are the kind's (the plain way leaves them out of the
+ * step's values and marks in the same way).
+ */
+export function stepOwn<E extends Element = HTMLElement>(host: HTMLElement, selector: string): E[] {
+  return [...host.querySelectorAll<E>(selector)].filter((e) => !e.closest(".mi-piece"));
+}
+
+/** Whether the element has text a person sees: some, and a height. */
+function shows(e: Element | null | undefined): boolean {
+  return !!e && !!e.textContent?.trim() && e.getBoundingClientRect().height > 0;
+}
+
+/**
+ * The house rules for the controls inside a piece, as for a step's: each
+ * has a name a person sees (its own text, a label of its own, or a label
+ * around a radio button in a set with a legend) or one given by aria-label;
+ * none is disabled; none has a tabindex; none is an action of the step's.
+ * Each is a target of 44 pixels too: targets checks every control.
+ */
+export function pieceControls(name: string, host: HTMLElement): void {
+  for (const el of host.querySelectorAll<HTMLElement>(".mi-piece :is(button, input, select, textarea)")) {
+    const at = `${name}: a piece's ${el.tagName.toLowerCase()} ${el.id || el.getAttribute("value") || el.textContent?.trim()}`;
+    ok(!el.hasAttribute("disabled"), `${at} has disabled`);
+    ok(!el.hasAttribute("tabindex"), `${at} has tabindex`);
+    ok(!el.hasAttribute("data-action"), `${at} is an action of the step's`);
+    const named = !!el.getAttribute("aria-label")?.trim();
+    if (el instanceof HTMLButtonElement) {
+      ok(named || shows(el), `${at} has no name`);
+    } else if (el instanceof HTMLInputElement && el.type === "radio") {
+      ok(shows(el.closest("label")), `${at} has no label around it`);
+      ok(shows(el.closest("fieldset")?.querySelector("legend")), `${at} is in no set with a legend`);
+    } else {
+      const labels = (el as HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement).labels;
+      ok(named || [...(labels ?? [])].some(shows), `${at} has no label`);
+    }
+  }
+  same(host.querySelectorAll(".mi-piece [data-action]").length, 0, `${name}: actions of the step's in a piece`);
+}
+
+/**
+ * The step's own fields are drawn and labelled, each as its kind asks: a
+ * text box, a select for a choice of more than eight options, a set of
+ * radio buttons for a shorter one; a piece's controls are held to
+ * pieceControls.
+ */
+export function labelsEveryField(name: string, host: HTMLElement, view: View, state: FlowState): void {
+  const all = view.contents.steps.find((s) => s.id === state.step)?.fields ?? [];
+  const fields = all.filter((f) => f.kind !== "choice");
+  same(stepOwn(host, "input:not([type=radio])").length, fields.length, `${name}: text boxes`);
+  const offered = all.filter((f) => f.kind === "choice" && (f.options ?? state.options?.[f.id] ?? []).length > 0);
+  // A choice of more than eight options is a select, labelled as a text box is.
+  const long = offered.filter((f) => (f.options ?? state.options![f.id]!).length > 8);
+  const choices = offered.filter((f) => !long.includes(f));
+  same(stepOwn(host, "select").length, long.length, `${name}: selects`);
+  for (const f of long) {
+    const options = f.options ?? state.options![f.id]!;
+    const select = host.querySelector<HTMLSelectElement>(`select#${CSS.escape(f.id)}`);
+    ok(select, `${name}: no select ${f.id}`);
+    same([...select.options].map((o) => [o.value, o.text]), options.map((o) => [o.id, o.label]), `${name}: the options of ${f.id}`);
+    const label = host.querySelector<HTMLLabelElement>(`label[for="${CSS.escape(f.id)}"]`);
+    same(label?.textContent, f.label, `${name}: the label of ${f.id}`);
+    ok(label!.getBoundingClientRect().height > 0, `${name}: the label of ${f.id} has no height`);
+  }
+  same(stepOwn(host, "fieldset").length, choices.length, `${name}: choices`);
+  for (const f of choices) {
+    const options = f.options ?? state.options![f.id]!;
+    const radios = stepOwn<HTMLInputElement>(host, `input[type=radio][name="${CSS.escape(f.id)}"]`);
+    same(radios.length, options.length, `${name}: radio buttons of ${f.id}`);
+    const set = radios[0]!.closest("fieldset")!;
+    same(set.querySelector("legend")?.textContent, f.label, `${name}: the legend of ${f.id}`);
+    ok(set.querySelector("legend")!.getBoundingClientRect().height > 0, `${name}: the legend of ${f.id} has no height`);
+    radios.forEach((r, i) => same(r.closest("label")?.textContent, options[i]!.label, `${name}: the label of ${f.id} ${r.value}`));
+  }
+  for (const f of fields) {
+    const input = host.querySelector<HTMLInputElement>(`input#${CSS.escape(f.id)}`);
+    ok(input, `${name}: no input ${f.id}`);
+    const label = host.querySelector<HTMLLabelElement>(`label[for="${CSS.escape(f.id)}"]`);
+    ok(label, `${name}: no label for ${f.id}`);
+    same(label.textContent, f.label, `${name}: the label of ${f.id}`);
+    ok(label.getBoundingClientRect().height > 0, `${name}: the label of ${f.id} has no height`);
+  }
+  pieceControls(name, host);
+}
+
+/**
+ * Every action of the step is a button with data-action, and nothing else
+ * is; no control is disabled or has a tabindex; no field of the step comes
+ * after one of its actions. A piece's controls are the kind's, in its own
+ * order, and are held to pieceControls.
+ */
+export function usableWithoutPointer(name: string, host: HTMLElement, view: View, state: FlowState): void {
+  const step = view.contents.steps.find((s) => s.id === state.step)!;
+  same(stepOwn(host, "[data-action]").length, step.actions?.length ?? 0, `${name}: actions`);
+  for (const el of host.querySelectorAll("[data-action]")) {
+    ok(el instanceof HTMLButtonElement, `${name}: an action is a ${el.tagName}`);
+  }
+  for (const el of host.querySelectorAll("button, input, select")) {
+    ok(!el.hasAttribute("disabled"), `${name}: ${el.tagName} has disabled`);
+    ok(!el.hasAttribute("tabindex"), `${name}: ${el.tagName} has tabindex`);
+  }
+  const controls = stepOwn(host, "button, input").map((e) => e.tagName);
+  const lastInput = controls.lastIndexOf("INPUT");
+  const firstButton = controls.indexOf("BUTTON");
+  ok(lastInput < 0 || firstButton < 0 || lastInput < firstButton, `${name}: a field after an action`);
+  pieceControls(name, host);
 }
 
 /** Fails unless the host scrolls sideways no further than its width. */

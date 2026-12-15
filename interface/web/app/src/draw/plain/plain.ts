@@ -224,11 +224,15 @@ function mount(
     }).finally(loadingMark);
   };
 
-  /** Takes the step's pieces down. */
+  /** Takes the step's pieces down; a kind that throws is reported, and the step still changes. */
   const dropPieces = () => {
     for (const slot of shown.values()) {
       slot.live = false;
-      slot.drawing?.destroy();
+      try {
+        slot.drawing?.destroy();
+      } catch (e) {
+        reportOnce(e);
+      }
     }
     shown.clear();
   };
@@ -353,9 +357,10 @@ function mount(
       }
       if (before.items !== next.items) list?.update(next.items ?? []);
       for (const slot of shown.values()) {
+        const was = before.pieces?.[slot.role];
         const now = next.pieces?.[slot.role];
         // The same value, or the same JSON, is no change.
-        if (!slot.drawing || JSON.stringify(before.pieces?.[slot.role]) === JSON.stringify(now)) continue;
+        if (!slot.drawing || was === now || JSON.stringify(was) === JSON.stringify(now)) continue;
         try {
           slot.drawing.update(now);
         } catch (e) {

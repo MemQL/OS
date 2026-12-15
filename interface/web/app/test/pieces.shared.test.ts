@@ -1,11 +1,14 @@
 // The pieces' bundle as the plain way loads it, and the parts every kind of
 // piece is drawn from.
 import { test, ok, same } from "./harness";
-import { contentsOf, drawAt, own, piecesFailure, piecesSettled, stage, stateAt, unstage, viewOf, viewWith } from "./fixtures";
+import {
+  contentsOf, drawAt, labelsEveryField, mountToMeasure, own, pieceControls, piecesFailure, piecesSettled, stage, stateAt, targets, unstage,
+  usableWithoutPointer, viewOf, viewWith,
+} from "./fixtures";
 import type { View } from "../src/view";
 import type { FlowState } from "../src/state";
 import { plain } from "../src/draw/plain/plain";
-import { pieces, type PieceLoads } from "../src/draw/plain/pieces";
+import { PIECES_WAIT_MS, pieces, type PieceLoads } from "../src/draw/plain/pieces";
 import { wearSkin } from "../src/draw/plain/skin";
 import type { DrawPiece, PieceInput } from "../src/pieces/types";
 import { arrowhead, el, picture, svg } from "../src/pieces/dom";
@@ -63,21 +66,58 @@ function standIn(module: () => Promise<unknown>): PieceLoads & { asked: { module
   };
 }
 
-/** A stand-in figures: it keeps each input, update and destroy, and draws a button. */
-function standInKind(): { draw: DrawPiece; inputs: PieceInput[]; updates: unknown[]; destroyed: number } {
+/** The controls a kind may draw, by the plain way's classes: a choice, a picker and a button. */
+function controlsOf(prefix: string): HTMLElement[] {
+  const set = el("fieldset", "mi-choice");
+  set.append(el("legend", undefined, "Period"));
+  const options = el("div", "mi-options");
+  for (const [i, label] of ["24 hours", "7 days", "30 days"].entries()) {
+    const l = el("label", "mi-option");
+    const input = el("input");
+    input.type = "radio";
+    input.name = `${prefix}period`;
+    input.value = String(i);
+    input.checked = i === 1;
+    l.append(input, el("span", undefined, label));
+    options.append(l);
+  }
+  set.append(options);
+  const field = el("div", "mi-field");
+  const label = el("label", undefined, "Site");
+  label.htmlFor = `${prefix}site`;
+  const select = el("select", "mi-select");
+  select.id = `${prefix}site`;
+  for (const name of ["Storefront", "Docs"]) select.append(el("option", undefined, name));
+  field.append(label, select);
+  return [set, field];
+}
+
+/**
+ * A stand-in figures: it keeps each input, update, destroy and the
+ * "placed" it heard (whether its element was in the page then), and draws a
+ * button; with controls, a choice and a picker too; it throws in draw or
+ * destroy when told to.
+ */
+function standInKind(o: { throws?: "draw" | "destroy"; controls?: boolean } = {}): {
+  draw: DrawPiece; inputs: PieceInput[]; updates: unknown[]; destroyed: number; placed: boolean[];
+} {
   const kind = {
     inputs: [] as PieceInput[],
     updates: [] as unknown[],
     destroyed: 0,
+    placed: [] as boolean[],
     draw: (input: PieceInput) => {
       kind.inputs.push(input);
+      if (o.throws === "draw") throw new Error("the stand-in cannot draw");
       const element = el("div", "stand-in");
+      element.addEventListener(PLACED, () => kind.placed.push(element.isConnected));
       const button = () => {
         const b = el("button", "mi-action", "Next week");
         b.dataset.weight = "secondary";
         b.type = "button";
         return b;
       };
+      if (o.controls) element.append(...controlsOf(input.idPrefix));
       element.append(button());
       return {
         element,
@@ -86,6 +126,7 @@ function standInKind(): { draw: DrawPiece; inputs: PieceInput[]; updates: unknow
         },
         destroy() {
           kind.destroyed++;
+          if (o.throws === "destroy") throw new Error("the stand-in cannot be taken down");
         },
       };
     },
@@ -221,6 +262,165 @@ test("pieces: a kind the bundle lacks leaves the heading, reported once", async 
     same(errors.count(), 1, "reports");
   } finally {
     errors.stop();
+    back();
+    unstage();
+  }
+});
+
+test("pieces: a bundle that has not come after 3 seconds gives up: the heading stays, data-pieces goes, reported once, and a later screen asks again", async () => {
+  const kind = standInKind();
+  let never = true;
+  const loads = standIn(() => (never ? new Promise(() => {}) : Promise.resolve({ draw: { figures: kind.draw } })));
+  const back = standInForPieces(loads);
+  const errors = heard();
+  const timers: { ms: number | undefined; run(): void }[] = [];
+  const real = window.setTimeout;
+  // The page's clock, held: the test says when 3 seconds have passed.
+  window.setTimeout = ((run: (...a: unknown[]) => void, ms?: number, ...args: unknown[]) => {
+    if (ms !== PIECES_WAIT_MS) return real(run, ms, ...args);
+    timers.push({ ms, run: () => run(...args) });
+    return 0;
+  }) as typeof window.setTimeout;
+  try {
+    same(PIECES_WAIT_MS, 3000, "the limit");
+    const { host } = drawAt(withFigures(), stateAt("start"), 1280);
+    same(timers.length, 1, "the limits set");
+    same(host.dataset.pieces, "loading", "data-pieces while it is not 3 seconds");
+    window.setTimeout = real;
+    timers[0]!.run();
+    await piecesSettled(host);
+    const box = piece(host)!;
+    same([...box.children].map((c) => c.tagName), ["H2"], "what the piece holds");
+    same(box.hasAttribute("aria-busy"), false, "aria-busy");
+    same(host.dataset.pieces, undefined, "data-pieces");
+    same(errors.count(), 1, "reports");
+    never = false;
+    const again = drawAt(withFigures(), stateAt("start"), 1280);
+    await piecesSettled(again.host);
+    same(loads.asked.module, 2, "asked for again");
+    ok(piece(again.host)!.querySelector(".stand-in"), "drawn once it came");
+  } finally {
+    window.setTimeout = real;
+    errors.stop();
+    back();
+    unstage();
+  }
+});
+
+test("pieces: a kind whose destroy throws is reported, and the step still changes", async () => {
+  const kind = standInKind({ throws: "destroy" });
+  const back = standInForPieces(standIn(() => Promise.resolve({ draw: { figures: kind.draw } })));
+  const errors = heard();
+  try {
+    const { host, drawing } = drawAt(withFigures(), stateAt("start"), 1280);
+    await piecesSettled(host);
+    drawing.update({ ...stateAt("done") });
+    same(host.dataset.step, "done", "the step after a change");
+    same([kind.destroyed, kind.inputs.length, errors.count()], [1, 2, 1], "destroyed, drawn and reported");
+    ok(piece(host)!.querySelector(".stand-in"), "the new step's piece");
+    drawing.destroy();
+    same([kind.destroyed, errors.count()], [2, 2], "destroyed and reported with the drawing");
+    same(host.querySelector(".mi-piece"), null, "the piece after destroy");
+  } finally {
+    errors.stop();
+    back();
+    unstage();
+  }
+});
+
+test("pieces: the page tells the kind it is placed, once and in the page, by the name fit listens for", async () => {
+  const kind = standInKind();
+  const coming = later<unknown>();
+  const back = standInForPieces(standIn(() => coming.promise));
+  try {
+    const { host } = drawAt(withFigures(), stateAt("start"), 1280);
+    coming.resolve({ draw: { figures: kind.draw } });
+    await piecesSettled(host);
+    same(kind.placed, [true], "when the bundle came");
+    drawAt(withFigures(), stateAt("start"), 1280);
+    same(kind.placed, [true, true], "with the bundle here");
+  } finally {
+    back();
+    unstage();
+  }
+});
+
+test("pieces: a piece's controls are held to the house rules, and the step's are counted without them", async () => {
+  const kind = standInKind({ controls: true });
+  const back = standInForPieces(standIn(() => Promise.resolve({ draw: { figures: kind.draw } })));
+  try {
+    const view = withFigures();
+    const state = stateAt("start");
+    for (const width of [320, 1280]) {
+      const { host } = drawAt(view, state, width);
+      await piecesSettled(host);
+      same(own(host, ".mi-piece fieldset, .mi-piece select, .mi-piece button").length, 3, `${width}: the piece's controls`);
+      const name = `with a choice, a picker and a button in a piece, ${width} pixels`;
+      labelsEveryField(name, host, view, state);
+      usableWithoutPointer(name, host, view, state);
+      targets(name, host);
+    }
+    const broken: [string, (piece: HTMLElement) => void, RegExp][] = [
+      ["a button with a tabindex", (p) => p.querySelector("button")!.setAttribute("tabindex", "0"), /has tabindex/],
+      ["a disabled select", (p) => p.querySelector("select")!.setAttribute("disabled", ""), /has disabled/],
+      ["a select with no label", (p) => p.querySelector(".mi-field label")!.remove(), /has no label/],
+      ["a radio button with no legend", (p) => p.querySelector("legend")!.remove(), /no set with a legend/],
+      ["a button with no name", (p) => (p.querySelector("button")!.textContent = ""), /has no name/],
+      ["an action of the step's", (p) => p.querySelector("button")!.setAttribute("data-action", "next"), /action/],
+    ];
+    for (const [what, breakIt, says] of broken) {
+      const { host } = drawAt(view, state, 1280);
+      breakIt(piece(host)!);
+      let caught = "nothing";
+      try {
+        pieceControls(what, host);
+      } catch (e) {
+        caught = String(e);
+      }
+      ok(says.test(caught), `${what}: caught ${caught}`);
+    }
+  } finally {
+    back();
+    unstage();
+  }
+});
+
+test("pieces: the measurement cannot measure a piece that failed, and says so", async () => {
+  const fine = standInKind();
+  const throws = standInKind({ throws: "draw" });
+  const measured = async (failure?: unknown): Promise<string[]> => {
+    const host = stage(1280);
+    const { drawing, cannot } = await mountToMeasure(host, () => plain.mount(host, withFigures(), stateAt("start"), () => {}), failure);
+    drawing.destroy();
+    return cannot;
+  };
+  const quiet = (e: ErrorEvent) => e.preventDefault();
+  window.addEventListener("error", quiet);
+  let back = standInForPieces(standIn(() => Promise.resolve({ draw: { figures: fine.draw } })));
+  try {
+    same(await measured(), [], "a kind that draws");
+    back();
+    back = standInForPieces(standIn(() => Promise.resolve({ draw: { figures: throws.draw } })));
+    same(await measured(), [
+      "cannot measure: an error was reported while it was drawn: the stand-in cannot draw",
+      "cannot measure: the piece figures drew nothing under its heading",
+    ], "a kind that throws");
+    back();
+    back = standInForPieces(standIn(() => Promise.resolve({ draw: {} })));
+    same((await measured()).length, 2, "a kind the bundle lacks");
+    same(await measured(), ["cannot measure: the piece figures drew nothing under its heading"], "a kind the bundle lacks, already reported");
+    back();
+    back = standInForPieces(standIn(() => Promise.reject(new Error("refused"))));
+    same((await measured()).at(-1), "cannot measure: the piece figures drew nothing under its heading", "a bundle that fails");
+    back();
+    back = standInForPieces(standIn(() => Promise.resolve({ draw: { figures: fine.draw } })));
+    same(await measured(new Error("refused")), ["cannot measure: the pieces' bundle did not load for this page: refused"], "a page whose bundle did not load");
+    const host = stage(1280);
+    const plainOnly = await mountToMeasure(host, () => plain.mount(host, wide(), stateAt("start"), () => {}), new Error("refused"));
+    plainOnly.drawing.destroy();
+    same(plainOnly.cannot, [], "a screen with no piece on that page");
+  } finally {
+    window.removeEventListener("error", quiet);
     back();
     unstage();
   }
@@ -440,6 +640,8 @@ test("pieces: the readout moves along the points by key and by pointer, the plot
     same([plot.tabIndex, plot.getAttribute("aria-labelledby"), r.element.getAttribute("aria-live")], [0, "chart-label", "polite"], "the plot and the readout");
     same(plot.querySelectorAll("[tabindex], button, a, input, select").length, 0, "other stops in the plot");
     same(r.element.dataset.shown, "false", "shown before");
+    // The live region is in the page and empty before it says anything, so its first words are heard.
+    same([r.element.textContent, getComputedStyle(r.element).visibility, r.element.getBoundingClientRect().height > 0], ["", "visible", true], "the live region before");
     const key = (k: string) => plot.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
     plot.focus();
     same(r.at, { series: 0, index: 0 }, "on focus");
@@ -472,6 +674,40 @@ test("pieces: the readout moves along the points by key and by pointer, the plot
     same(r.at, { series: 1, index: 2 }, "hover");
     plot.dispatchEvent(new PointerEvent("pointerleave"));
     same([r.at, marks()], [null, []], "after the pointer left");
+    r.destroy();
+  } finally {
+    unstage();
+  }
+});
+
+test("pieces: the readout takes new points, keeps its cursor where it can, and does not say the same point again", () => {
+  try {
+    const { host } = drawAt(wide(), stateAt("start"), 1280);
+    const plot = el("div");
+    const pic = picture(300, 100);
+    plot.append(pic);
+    let said = 0;
+    const r = readout({
+      plot, picture: pic, labelledBy: "chart-label", series: [[{ x: 10, y: 80 }, { x: 150, y: 50 }, { x: 290, y: 20 }]],
+      says: (s, i) => (said++, `series ${s} point ${i}`),
+    });
+    pieceBox(host).append(r.element, plot);
+    const at = pic.getBoundingClientRect();
+    const move = (x: number) => plot.dispatchEvent(new PointerEvent("pointermove", { clientX: at.left + x, clientY: at.top + 50, bubbles: true }));
+    move(150);
+    move(152);
+    same([r.at, said], [{ series: 0, index: 1 }, 1], "the same point twice");
+    r.update([[{ x: 10, y: 70 }, { x: 100, y: 60 }, null, { x: 250, y: 10 }]]);
+    same([r.at, r.element.textContent, said], [{ series: 0, index: 1 }, "series 0 point 1", 2], "new points");
+    same(pic.querySelector(".mi-cursor-dot")?.getAttribute("cx"), "100", "the dot on the new point");
+    r.update([[{ x: 10, y: 70 }, null]]);
+    same(r.at, { series: 0, index: 0 }, "the nearest point the series has");
+    const next = picture(200, 100);
+    plot.replaceChildren(next);
+    r.update([[{ x: 20, y: 30 }]], next);
+    same([r.at, next.querySelectorAll("[data-mark]").length, pic.querySelectorAll("[data-mark]").length], [{ series: 0, index: 0 }, 2, 0], "a picture drawn anew");
+    r.update([[null]]);
+    same([r.at, r.element.textContent, r.element.dataset.shown], [null, "", "false"], "no point left");
     r.destroy();
   } finally {
     unstage();
@@ -543,40 +779,64 @@ test("pieces: the plain form under a picture is closed, its summary a target of 
 /** Two frames: a ResizeObserver has reported by then. */
 const frames = () => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
 
-test("pieces: fit draws the picture from the kind's least width, and does not flicker within the give", async () => {
+test("pieces: fit draws the picture from the kind's least width, follows its width, and does not flicker within the give", async () => {
   const host = stage(1280);
   try {
     const box = el("div");
     box.style.setProperty("inline-size", "500px");
-    const calls: boolean[] = [];
-    const f = fit(box, 400, (p) => calls.push(p));
+    const calls: string[] = [];
+    const f = fit(box, 400, (p, w) => calls.push(`${p} ${w}`));
     same(f.picture, null, "before the box has a width");
     host.append(box);
     box.dispatchEvent(new Event(PLACED));
-    same(calls, [true], "placed at 500 pixels");
+    same(calls, ["true 500"], "placed at 500 pixels");
     const width = async (px: number) => {
       box.style.setProperty("inline-size", `${px}px`);
       await frames();
     };
+    await width(500.6);
+    same(calls, ["true 500"], "the same whole pixels");
     await width(400 - GIVE + 2);
-    same(calls, [true], "within the give");
+    same(calls, ["true 500", "true 386"], "within the give, at its width");
     await width(400 - GIVE - 2);
-    same(calls, [true, false], "past the give");
+    same(calls, ["true 500", "true 386", "false 382"], "past the give");
     await width(398);
-    same(calls, [true, false], "under the least width");
+    same(calls.length, 3, "under the least width, the plain form alone");
     await width(400);
-    same(calls, [true, false, true], "at the least width");
+    same(calls.at(-1), "true 400", "at the least width");
     f.destroy();
     await width(100);
-    same(calls, [true, false, true], "after destroy");
-    const only: boolean[] = [];
-    const g = fit(box, 10, (p) => only.push(p), true);
+    same(calls.length, 4, "after destroy");
+    const only: string[] = [];
+    const g = fit(box, 10, (p, w) => only.push(`${p} ${w}`), true);
     await width(1000);
-    same(only, [false], "the plain way only");
+    same(only, ["false 0"], "the plain way only");
     g.destroy();
-    const connected: boolean[] = [];
-    fit(box, 50, (p) => connected.push(p)).destroy();
-    same(connected, [true], "already in the page");
+    const connected: string[] = [];
+    fit(box, 50, (p, w) => connected.push(`${p} ${w}`)).destroy();
+    same(connected, ["true 1000"], "already in the page");
+  } finally {
+    unstage();
+  }
+});
+
+test("pieces: a picture drawn at its own scale through fit follows the piece's width, and never scrolls sideways", async () => {
+  const host = stage(1280);
+  try {
+    const box = el("div");
+    box.style.setProperty("inline-size", "382px");
+    host.append(box);
+    let drawn = 0;
+    const f = fit(box, 200, (p, w) => {
+      drawn++;
+      box.replaceChildren(p ? picture(w, 80) : el("p", undefined, "The table"));
+    });
+    same([drawn, box.querySelector("svg")?.getAttribute("width")], [1, "382"], "at 382 pixels");
+    box.style.setProperty("inline-size", "232px");
+    await frames();
+    same([drawn, box.querySelector("svg")?.getAttribute("width"), box.querySelector("svg")?.getAttribute("viewBox")], [2, "232", "0 0 232 80"], "at 232 pixels");
+    ok(box.scrollWidth <= box.clientWidth, `scrolls sideways: ${box.scrollWidth} > ${box.clientWidth}`);
+    f.destroy();
   } finally {
     unstage();
   }

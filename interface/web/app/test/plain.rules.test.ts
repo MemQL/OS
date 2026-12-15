@@ -2,7 +2,7 @@
 import { test, ok, same } from "./harness";
 import {
   COLLECTIONS, DENSITIES, LOOKS, SCREENS, contentsOf, drawAt, drawnAs, everyExample, everyRoomAndWay, everyView, exampleState, itemsOf, noSideways,
-  parts, primaries, stateAt, stepsOf, supplied, targets, unstage, viewOf, viewWith, type ViewAt,
+  labelsEveryField, parts, primaries, stateAt, stepsOf, supplied, targets, unstage, usableWithoutPointer, viewOf, viewWith, type ViewAt,
 } from "./fixtures";
 import type { Arrangement, Contents, View } from "../src/view";
 import type { FlowState } from "../src/state";
@@ -56,43 +56,7 @@ test("plain has at most one primary action per step", () => {
 });
 
 test("plain labels every field", () => {
-  overEvery((name, host, view, state) => {
-    const all = view.contents.steps.find((s) => s.id === state.step)?.fields ?? [];
-    const fields = all.filter((f) => f.kind !== "choice");
-    same(host.querySelectorAll("input:not([type=radio])").length, fields.length, `${name}: text boxes`);
-    const offered = all.filter((f) => f.kind === "choice" && (f.options ?? state.options?.[f.id] ?? []).length > 0);
-    // A choice of more than eight options is a select, labelled as a text box is.
-    const long = offered.filter((f) => (f.options ?? state.options![f.id]!).length > 8);
-    const choices = offered.filter((f) => !long.includes(f));
-    same(host.querySelectorAll("select").length, long.length, `${name}: selects`);
-    for (const f of long) {
-      const options = f.options ?? state.options![f.id]!;
-      const select = host.querySelector<HTMLSelectElement>(`select#${CSS.escape(f.id)}`);
-      ok(select, `${name}: no select ${f.id}`);
-      same([...select.options].map((o) => [o.value, o.text]), options.map((o) => [o.id, o.label]), `${name}: the options of ${f.id}`);
-      const label = host.querySelector<HTMLLabelElement>(`label[for="${CSS.escape(f.id)}"]`);
-      same(label?.textContent, f.label, `${name}: the label of ${f.id}`);
-      ok(label!.getBoundingClientRect().height > 0, `${name}: the label of ${f.id} has no height`);
-    }
-    same(host.querySelectorAll("fieldset").length, choices.length, `${name}: choices`);
-    for (const f of choices) {
-      const options = f.options ?? state.options![f.id]!;
-      const radios = [...host.querySelectorAll<HTMLInputElement>(`input[type=radio][name="${CSS.escape(f.id)}"]`)];
-      same(radios.length, options.length, `${name}: radio buttons of ${f.id}`);
-      const set = radios[0]!.closest("fieldset")!;
-      same(set.querySelector("legend")?.textContent, f.label, `${name}: the legend of ${f.id}`);
-      ok(set.querySelector("legend")!.getBoundingClientRect().height > 0, `${name}: the legend of ${f.id} has no height`);
-      radios.forEach((r, i) => same(r.closest("label")?.textContent, options[i]!.label, `${name}: the label of ${f.id} ${r.value}`));
-    }
-    for (const f of fields) {
-      const input = host.querySelector<HTMLInputElement>(`input#${CSS.escape(f.id)}`);
-      ok(input, `${name}: no input ${f.id}`);
-      const label = host.querySelector<HTMLLabelElement>(`label[for="${CSS.escape(f.id)}"]`);
-      ok(label, `${name}: no label for ${f.id}`);
-      same(label.textContent, f.label, `${name}: the label of ${f.id}`);
-      ok(label.getBoundingClientRect().height > 0, `${name}: the label of ${f.id} has no height`);
-    }
-  });
+  overEvery(labelsEveryField);
 });
 
 test("plain targets are at least 44 pixels", () => {
@@ -100,21 +64,7 @@ test("plain targets are at least 44 pixels", () => {
 });
 
 test("plain can be used without a pointer", () => {
-  overEvery((name, host, view, state) => {
-    const step = view.contents.steps.find((s) => s.id === state.step)!;
-    same(host.querySelectorAll("[data-action]").length, step.actions?.length ?? 0, `${name}: actions`);
-    for (const el of host.querySelectorAll("[data-action]")) {
-      ok(el instanceof HTMLButtonElement, `${name}: an action is a ${el.tagName}`);
-    }
-    for (const el of host.querySelectorAll("button, input, select")) {
-      ok(!el.hasAttribute("disabled"), `${name}: ${el.tagName} has disabled`);
-      ok(!el.hasAttribute("tabindex"), `${name}: ${el.tagName} has tabindex`);
-    }
-    const controls = [...host.querySelectorAll("button, input")].map((e) => e.tagName);
-    const lastInput = controls.lastIndexOf("INPUT");
-    const firstButton = controls.indexOf("BUTTON");
-    ok(lastInput < 0 || firstButton < 0 || lastInput < firstButton, `${name}: a field after an action`);
-  });
+  overEvery(usableWithoutPointer);
   try {
     const view = viewOf("sign-in", 0, "quiet", "neutral");
     const { host } = drawAt(view, { ...stateAt("start"), held: true }, 1280);
