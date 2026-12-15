@@ -781,6 +781,13 @@ test("pieces: a plot with no point is no tab stop, until it has one", () => {
     same(plot.tabIndex, 0, "a plot with a point");
     r.update([[null, null]]);
     same(plot.hasAttribute("tabindex"), false, "a plot with no point again");
+    // A focused plot whose points go keeps the focus, out of the tab order, until it loses it.
+    r.update([[{ x: 10, y: 10 }, null]]);
+    plot.focus();
+    r.update([[null, null]]);
+    same([document.activeElement === plot, plot.tabIndex], [true, -1], "a focused plot whose points went");
+    plot.blur();
+    same(plot.hasAttribute("tabindex"), false, "that plot once the focus left");
     r.destroy();
   } finally {
     unstage();
@@ -834,6 +841,18 @@ test("pieces: a layer of labels over a picture is hidden, and puts each label's 
     ok(Math.abs((e.top + e.bottom) / 2 - (at.top + 60)) <= 1, `that label's middle at y: ${(e.top + e.bottom) / 2 - at.top}`);
     ok(end.offsetHeight < 1.5 * parseFloat(getComputedStyle(end).lineHeight), `a label breaks: ${end.offsetHeight} high`);
     same(getComputedStyle(layer).pointerEvents, "none", "the layer lets the pointer through to the plot");
+    // A halo in the colour behind the plot keeps a line drawn through a label off its words.
+    pic.append(svg("line", { x1: 0, x2: 300, y1: 60, y2: 60, "data-mark": "line", class: "mi-series1" }));
+    const behind = (() => {
+      const probe = el("span");
+      probe.style.setProperty("color", "var(--mi-c-background)");
+      box.append(probe);
+      const c = getComputedStyle(probe).color;
+      probe.remove();
+      return c;
+    })();
+    const halo = getComputedStyle(end).textShadow;
+    ok(halo !== "none" && halo.includes(behind), `the halo of a label: ${halo}, want ${behind}`);
     same(SPARE, 1, "the pixel a label's width read in whole pixels needs to spare");
   } finally {
     unstage();

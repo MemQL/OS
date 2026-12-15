@@ -143,6 +143,20 @@ function changeElement(c: Counter): HTMLElement[] {
   return [e];
 }
 
+/**
+ * The series one axis holds: the first, then each of the same unit as those
+ * held whose largest value is neither under a fifth of theirs nor theirs
+ * under a fifth of its.
+ */
+function oneAxis(series: readonly Series[]): number[] {
+  const most = (s: Series) => Math.max(0, ...s.points.map((p) => Math.abs(p.value ?? 0)));
+  const held: number[] = [];
+  series.forEach((s, i) => {
+    if (held.every((j) => series[j]!.unit === s.unit && most(s) * 5 >= most(series[j]!) && most(series[j]!) * 5 >= most(s))) held.push(i);
+  });
+  return held;
+}
+
 /** The last point that has a value, by its index, or -1. */
 function lastKnown(points: readonly Point[]): number {
   for (let i = points.length - 1; i >= 0; i--) if (points[i]!.value !== null) return i;
@@ -297,7 +311,7 @@ export const figures: DrawPiece = (input: PieceInput) => {
   };
 
   /** Builds the drawing for the period's shape: its tiles, charts and tables, empty. */
-  const build = (period: Period, key: string) => {
+  const build = (period: Period, key: string, onAxis: number[]) => {
     for (const c of built?.charts ?? []) c.readout?.destroy();
     const tablesBox = el("div", "mi-figures-tables");
     const made: Chart[] = [];
@@ -312,7 +326,6 @@ export const figures: DrawPiece = (input: PieceInput) => {
     // it cannot measure by the words in it, the element's classes among them.
     const pictureBox = el("div", `mi-figures-drawn mi-figures-${option}`);
     const counters = period.counters;
-    const allSeries = period.series.map((_, i) => i);
     const tiles = (list: number[]) => {
       if (!list.length) return;
       const ul = el("ul", "mi-tiles");
@@ -355,7 +368,7 @@ export const figures: DrawPiece = (input: PieceInput) => {
       tiles(counters.map((_, i) => i));
       if (period.series.length) {
         const cards = el("div", "mi-cards");
-        for (const i of allSeries) {
+        for (const i of period.series.keys()) {
           const c = makeChart([i], true, true, true);
           const card = el("div", "mi-card");
           card.append(c.root);
@@ -367,7 +380,9 @@ export const figures: DrawPiece = (input: PieceInput) => {
     } else {
       tiles(counters.map((_, i) => i));
       if (period.series.length) {
-        const c = makeChart(allSeries, false, allSeries.length === 1, false);
+        // One axis: the first series and those of its unit and a like scale;
+        // the others are in the tables, and a card each in small charts.
+        const c = makeChart(onAxis, false, onAxis.length === 1, false);
         made.push(c);
         pictureBox.append(c.root);
       }
@@ -459,6 +474,30 @@ export const figures: DrawPiece = (input: PieceInput) => {
       c.times.replaceChildren(...(longest ? marks.map(at) : []));
     }
     built.tables.replaceChildren(...tablesOf(period));
+  };
+
+  /**
+   * Steps the figures' type down to fit their boxes, the tiles, the rows and
+   * the cards each together: measured all at once, then sized. A figure too
+   * long even at the body's size may wrap.
+   */
+  const fitFigures = () => {
+    const figures = [...root.querySelectorAll<HTMLElement>(".mi-figure")];
+    for (const f of figures) {
+      f.style.removeProperty("--mi-fit");
+      f.removeAttribute("data-wrap");
+    }
+    const sizes = figures.map((f) => ({
+      f,
+      group: f.parentElement?.closest(".mi-tiles, .mi-figures-rows, .mi-cards") ?? f,
+      share: f.scrollWidth > f.clientWidth ? f.clientWidth / f.scrollWidth : 1,
+      size: parseFloat(getComputedStyle(f).fontSize),
+    }));
+    const least = new Map<Element, number>();
+    for (const s of sizes) least.set(s.group, Math.min(least.get(s.group) ?? 1, s.share));
+    const stepped = sizes.filter((s) => least.get(s.group)! < 1);
+    for (const s of stepped) s.f.style.setProperty("--mi-fit", `${Math.floor(s.size * least.get(s.group)! * 0.98 * 2) / 2}px`);
+    for (const s of stepped) if (s.f.scrollWidth > s.f.clientWidth) s.f.setAttribute("data-wrap", "");
   };
 
   /** Draws each chart's picture at its width: measured all at once, then drawn. */
@@ -560,14 +599,18 @@ export const figures: DrawPiece = (input: PieceInput) => {
       return;
     }
     if (pictureOn === null) return;
-    const key = [pictureOn, period.counters.map((c) => c.id).join(" "), period.series.map((s) => s.id).join(" ")].join("|");
+    const onAxis = oneAxis(period.series);
+    const key = [pictureOn, period.counters.map((c) => c.id).join(" "), period.series.map((s) => s.id).join(" "), onAxis.join(" ")].join("|");
     if (built?.key !== key) {
-      build(period, key);
+      build(period, key, onAxis);
       filled = null;
     }
     if (filled !== period) fill(period);
     filled = period;
-    if (pictureOn) drawCharts();
+    if (pictureOn) {
+      fitFigures();
+      drawCharts();
+    }
   };
 
   const fitted = fit(root, LEAST, (on, w) => {

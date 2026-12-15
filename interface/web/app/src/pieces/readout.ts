@@ -71,9 +71,14 @@ export function readout(o: ReadoutOptions): Readout {
   let at: { series: number; index: number } | null = null;
   const height = () => Number(picture.getAttribute("height")) || picture.getBoundingClientRect().height;
 
-  /** The plot is a stop while it has a point to move to, and none while it has none. */
+  /**
+   * The plot is a stop while it has a point to move to, and none while it
+   * has none; a plot that holds the focus when its points go keeps it, out of
+   * the tab order, until the focus leaves.
+   */
   const stop = () => {
     if (series.some((points) => points.some(Boolean))) o.plot.tabIndex = 0;
+    else if (document.activeElement === o.plot) o.plot.tabIndex = -1;
     else o.plot.removeAttribute("tabindex");
   };
   stop();
@@ -154,6 +159,7 @@ export function readout(o: ReadoutOptions): Readout {
   };
 
   const onBlur = () => {
+    stop();
     if (!o.plot.matches(":hover")) hide();
   };
 

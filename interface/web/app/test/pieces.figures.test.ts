@@ -1,7 +1,7 @@
 // The figures piece: counters and charts, in its four ways, with the three
 // extras drawn only when their data is there.
 import { test, ok, same } from "./harness";
-import { drawAt, exampleState, noSideways, parts, piecesSettled, targets, unstage, viewWith, type ExampleKind, type LookId } from "./fixtures";
+import { LOOKS, drawAt, exampleState, noSideways, parts, piecesSettled, targets, unstage, viewWith, type ExampleKind, type LookId } from "./fixtures";
 import type { View } from "../src/view";
 import type { FlowState } from "../src/state";
 import { MISSING } from "../src/pieces/format";
@@ -80,7 +80,7 @@ test("figures: the example is in parts.json with its four ways", () => {
   same(kind().ways.map((w) => [w.id, w.label]), [["tiles", "Counters, then a chart"], ["hero", "One big number"], ["grid", "Small charts"], ["table", "A table"]], "the ways");
 });
 
-test("figures: tiles draws a tile for each counter, then one chart of every series, the tables closed under them", () => {
+test("figures: tiles draws a tile for each counter, then one chart of the series that share the first's unit and scale, the tables closed under them", () => {
   try {
     const { box } = drawFigures("tiles", 1280);
     same(texts(box, ".mi-tile .mi-tile-label"), ["Visits", "Sign-ins", "Response time", "Errors"], "the tiles' labels");
@@ -88,9 +88,10 @@ test("figures: tiles draws a tile for each counter, then one chart of every seri
     same(texts(box, ".mi-tile .mi-change"), ["+7%", "−6%", "−6%", "+100%"], "the changes");
     const charts = box.querySelectorAll(".mi-chart");
     same(charts.length, 1, "charts");
-    same(lines(charts[0]!).length, 2, "a line for each series");
-    same(dashed(charts[0]!).length, 2, "a dashed line for each series with a period before");
-    same(texts(charts[0]!, ".mi-legend-label"), ["Visits", "Sign-ins", "The period before"], "the legend");
+    same(lines(charts[0]!).length, 1, "a line for each series on the axis: sign-ins, under a fifth of visits, is not");
+    same(dashed(charts[0]!).length, 1, "a dashed line for each of them with a period before");
+    same(charts[0]!.querySelector(".mi-chart-label")?.textContent, "Visits", "the heading of a chart of one series");
+    same(texts(charts[0]!, ".mi-legend-label"), ["The period before"], "the legend");
     same(texts(box, ".mi-chart-times span"), ["Mon", "Thu", "Sun"], "the first, middle and last times");
     const ticks = texts(box, ".mi-chart-ticks span");
     ok(ticks.length >= 3 && ticks.length <= 5, `${ticks.length} ticks`);
@@ -241,7 +242,8 @@ test("figures: a series with no period before has no dashed line and no swatch f
       same(box.querySelectorAll(".mi-legend").length, 0, `${way}: a legend of one series and nothing before`);
       same(lines(box).length, 1, `${way}: the line`);
     }
-    const two = small((p) => p.series!.push({ id: "sign-ins", label: "Sign-ins", points: [{ at: "Mon", value: 3 }, { at: "Tue", value: 4 }, { at: "Wed", value: 2 }] }));
+    // Of the first's scale, so the two share an axis.
+    const two = small((p) => p.series!.push({ id: "sign-ins", label: "Sign-ins", points: [{ at: "Mon", value: 120 }, { at: "Tue", value: 150 }, { at: "Wed", value: 90 }] }));
     const { box } = drawFigures("tiles", 1280, two);
     same(dashed(box).length, 1, "one dashed line of two series");
     same(texts(box, ".mi-legend-label"), ["Visits", "Sign-ins", "The period before"], "the legend");
@@ -290,7 +292,7 @@ test("figures: choosing a period draws its figures, lines and dashed lines in pl
     same(texts(box, ".mi-tile .mi-change"), ["+7%", "+2%", "−3%"], "the day's changes: none from a value before of 0");
     same(texts(box, ".mi-chart-times span"), ["00:00", "11:00", "23:00"], "the day's times");
     const after = [lines(box).map((p) => p.getAttribute("d")), dashed(box).map((p) => p.getAttribute("d"))];
-    same([after[0]!.length, after[1]!.length], [2, 2], "the lines and dashed lines");
+    same([after[0]!.length, after[1]!.length], [1, 1], "the lines and dashed lines: visits alone on the axis, sign-ins under a fifth of it");
     ok(after[0]![0] !== before[0]![0] && after[1]![0] !== before[1]![0], "the lines are the week's still");
     same(texts(box, "details table:first-of-type thead th")[1], "24 hours", "the table's period");
     same(host.dataset.pieces, undefined, "data-pieces");
@@ -336,7 +338,7 @@ test("figures: in an inert drawing the control is drawn and does nothing", () =>
 
 test("figures: a missing point breaks the line", () => {
   try {
-    const { box } = drawFigures("tiles", 1280);
+    const { box } = drawFigures("grid", 1280);
     const signins = lines(box)[1]!;
     same((signins.getAttribute("d")!.match(/M/g) ?? []).length, 2, "the pieces of the line with a missing point");
     same((lines(box)[0]!.getAttribute("d")!.match(/M/g) ?? []).length, 1, "the pieces of a whole line");
@@ -496,6 +498,97 @@ test("figures: when new data drops the chosen period while its radio has the foc
     drawing.update(stateWith(without));
     const focused = document.activeElement as HTMLInputElement | null;
     same([focused?.type, focused?.value, focused?.checked], ["radio", "week", true], "the focus after its period went");
+  } finally {
+    unstage();
+  }
+});
+
+/** Whether the element's words lie on one line: each piece of its text in one box, each box after the one before. */
+function oneLine(e: Element): boolean {
+  const boxes: DOMRect[] = [];
+  const walk = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+    const range = document.createRange();
+    range.selectNodeContents(n);
+    boxes.push(...[...range.getClientRects()].filter((r) => r.width > 0));
+  }
+  return boxes.every((r, i) => i === 0 || r.left >= boxes[i - 1]!.right - 1);
+}
+
+test("figures: every figure is on one line, in every look, at 1280 and at 390", () => {
+  try {
+    for (const look of LOOKS) {
+      for (const width of [1280, 390]) {
+        for (const way of ["tiles", "hero", "grid", "table"]) {
+          const { host, box } = drawFigures(way, width, undefined, look);
+          const n = `${look} ${way} at ${width}`;
+          noSideways(n, host, width);
+          box.querySelector<HTMLDetailsElement>("details.mi-plain")?.setAttribute("open", "");
+          const figures = [...box.querySelectorAll<HTMLElement>(".mi-figure, .mi-chart-ends > span, .mi-table .mi-number .mi-cell-value")];
+          ok(figures.length > 0, `${n}: no figure`);
+          for (const e of figures) {
+            ok(oneLine(e), `${n}: ${e.className || e.tagName} "${e.textContent}" breaks`);
+            if (e.matches(".mi-figure")) ok(e.scrollWidth <= e.clientWidth + 1, `${n}: "${e.textContent}" overflows: ${e.scrollWidth} > ${e.clientWidth}`);
+          }
+          unstage();
+        }
+      }
+    }
+  } finally {
+    unstage();
+  }
+});
+
+test("figures: a figure's type steps down to fit its box, the tiles' together, never under the look's body size", () => {
+  try {
+    const sizes = (box: HTMLElement) => [...box.querySelectorAll<HTMLElement>(".mi-tile .mi-figure")].map((e) => parseFloat(getComputedStyle(e).fontSize));
+    const fits = drawFigures("tiles", 390, small(), "swiss").box;
+    const body = (() => {
+      const probe = document.createElement("span");
+      probe.style.setProperty("font-size", "var(--mi-size-body)");
+      fits.append(probe);
+      const size = parseFloat(getComputedStyle(probe).fontSize);
+      probe.remove();
+      return size;
+    })();
+    const [visits, time] = sizes(fits);
+    same(visits, time, "two figures that fit, at the look's size");
+    unstage();
+    const longer = drawFigures("tiles", 390, small((p) => (p.counters![1]!.unit = "requests")), "swiss").box;
+    const stepped = sizes(longer);
+    ok(stepped[1]! < time!, `a longer figure in a box as wide steps down: ${stepped[1]} against ${time}`);
+    same(stepped[0], stepped[1], "the tiles' figures step down together");
+    ok(stepped[1]! >= body - 0.01, `and not under the body size: ${stepped[1]} against ${body}`);
+    for (const e of longer.querySelectorAll<HTMLElement>(".mi-tile .mi-figure")) ok(oneLine(e) && e.scrollWidth <= e.clientWidth, `"${e.textContent}" on one line, in its box`);
+    unstage();
+    const longest = drawFigures("tiles", 390, small((p) => (p.counters![1]!.unit = "requests in all, a day")), "swiss").box;
+    const floor = sizes(longest);
+    ok(floor.every((s) => s >= body - 0.01), `a figure too long even at the body size stays at it: ${floor}`);
+    noSideways("too long a figure", longest, 390);
+  } finally {
+    unstage();
+  }
+});
+
+test("figures: one axis holds only series of one unit and a like scale, and the legend follows", () => {
+  try {
+    const points = (values: number[]) => values.map((value, i) => ({ at: ["Mon", "Tue", "Wed"][i]!, value }));
+    const cases: [string, Series, string[]][] = [
+      ["a series like the first", { id: "again", label: "Again", points: points([110, 210, 301]) }, ["Visits", "Again", "The period before"]],
+      ["a series of another unit", { id: "time", label: "Response time", unit: "ms", points: points([120, 210, 300]) }, ["The period before"]],
+      ["a series under a fifth of the first", { id: "few", label: "Few", points: points([10, 20, 59]) }, ["The period before"]],
+      ["a series at a fifth of the first", { id: "some", label: "Some", points: points([10, 20, 60]) }, ["Visits", "Some", "The period before"]],
+      ["a series five times the first", { id: "more", label: "More", points: points([500, 1000, 1500]) }, ["Visits", "More", "The period before"]],
+      ["a series over five times the first", { id: "most", label: "Most", points: points([500, 1000, 1501]) }, ["The period before"]],
+    ];
+    for (const [name, series, legend] of cases) {
+      const { box } = drawFigures("tiles", 1280, small((p) => p.series!.push(series)));
+      const chart = box.querySelector<HTMLElement>(".mi-chart")!;
+      same(texts(chart, ".mi-legend-label"), legend, `${name}: the legend`);
+      same(lines(chart).length, legend.length - 1 || 1, `${name}: the lines`);
+      same(box.querySelectorAll("details.mi-plain table")[1]?.querySelectorAll("thead th").length, 4, `${name}: every series is still in the table`);
+      unstage();
+    }
   } finally {
     unstage();
   }

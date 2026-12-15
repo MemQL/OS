@@ -27,6 +27,9 @@
     list-style: none;
   }
 
+  /* What is behind a card's plot: its labels are ringed in it (pieces.css). */
+  .mi-card { --mi-behind: var(--mi-c-surface); }
+
   .mi-tile,
   .mi-card {
     display: flex;
@@ -51,16 +54,23 @@
 
   .mi-chart-label { font-weight: var(--mi-weight-strong); }
 
+  /* A figure keeps to one line. At its size, --mi-figure-size, wider than
+     its box, its type steps down to fit (--mi-fit, set by figures.ts), never
+     under the body's size; only a figure too long even then wraps. */
   .mi-figure {
+    --mi-figure-size: var(--mi-size-title);
+    min-inline-size: 0;
     font-family: var(--mi-font-display);
-    font-size: var(--mi-size-title);
+    font-size: clamp(var(--mi-size-body), var(--mi-fit, var(--mi-figure-size)), var(--mi-figure-size));
     font-weight: var(--mi-weight-strong);
     line-height: var(--mi-leading-tight);
     letter-spacing: var(--mi-tracking-title);
     font-variant-numeric: tabular-nums;
     color: var(--mi-c-text);
-    overflow-wrap: anywhere;
+    white-space: nowrap;
   }
+
+  .mi-figure[data-wrap] { white-space: normal; }
 
   /* The change: its sign in its words, its ink by which way is better. */
   .mi-change {
@@ -94,7 +104,7 @@
     min-inline-size: 0;
   }
 
-  .mi-hero .mi-figure { font-size: calc(var(--mi-size-title) * 2); }
+  .mi-hero .mi-figure { --mi-figure-size: calc(var(--mi-size-title) * 2); }
 
   /* The other counters, a row each: label, then figure and change. */
   .mi-figures-rows .mi-fact {
@@ -117,7 +127,7 @@
   }
 
   .mi-figures-rows .mi-figure,
-  .mi-card .mi-figure { font-size: var(--mi-size-lead); }
+  .mi-card .mi-figure { --mi-figure-size: var(--mi-size-lead); }
 
   /* The time of a card's newest value, beside it and said with it. */
   .mi-figure-at {

@@ -209,7 +209,9 @@
   }
 
   /* Labels over a picture: HTML over the svg, each with its start (or its
-     end) at --mi-x and its middle at --mi-y, in the picture's pixels. */
+     end) at --mi-x and its middle at --mi-y, in the picture's pixels, ringed
+     in the colour behind the plot (--mi-behind where a kind sets it, else the
+     page's) so a line drawn through a label stays off its words. */
   .mi-labels {
     position: absolute;
     inset: 0;
@@ -225,6 +227,10 @@
     line-height: var(--mi-leading-tight);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
+    --mi-halo: var(--mi-behind, var(--mi-c-background));
+    text-shadow:
+      1px 0 1px var(--mi-halo), -1px 0 1px var(--mi-halo),
+      0 1px 1px var(--mi-halo), 0 -1px 1px var(--mi-halo);
   }
 
   .mi-labels > [data-align="end"] {
@@ -264,14 +270,14 @@
     stroke: none;
   }
 
-  /* The cursor: a hairline in lineStrong, a dot in the series' colour ringed with the page's. */
+  /* The cursor: a hairline in lineStrong, a dot in the series' colour ringed with the colour behind the plot. */
   .mi-cursor-line {
     stroke: var(--mi-c-lineStrong);
     stroke-width: 1px;
   }
 
   .mi-cursor-dot {
-    stroke: var(--mi-c-background);
+    stroke: var(--mi-behind, var(--mi-c-background));
     stroke-width: 2px;
   }
 }
