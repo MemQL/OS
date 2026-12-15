@@ -26,13 +26,7 @@
 
   :scope [data-role="brand"] { letter-spacing: 0.02em; }
 
-  .mi-name::after {
-    content: "_" / "";
-    color: var(--mi-c-accentText);
-  }
-
-  :scope [data-region="aside"] .mi-name::after,
-  :scope [data-region="backdrop"] .mi-name::after { color: inherit; }
+  .mi-name::after { content: "_" / ""; }
 
   :scope [data-role="title"]::before {
     content: ">" / "";
