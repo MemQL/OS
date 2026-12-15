@@ -396,54 +396,22 @@ func (w *Worker) handleSubscribe(ctx context.Context, args map[string]any, _ int
 		return nil, err
 	}
 
-	// 2. The locks, in one transaction, site then audience. They are taken on
-	// a context the request's end does not reach: a person who leaves while a
-	// write runs must not end the transaction that holds them. A request
-	// already over takes none.
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	hold, err := w.hold(context.WithoutCancel(ctx), newsletterLock("site", siteID), newsletterLock("audience", audienceID))
-	if errors.Is(err, memql.ErrWriteGateBusy) {
-		w.warnSignup("campaigns: a sign-up could not take the site's locks in time, so it was not taken",
-			"site", siteID, "audience", audienceID)
-		return nil, signupsBusy
-	}
+	// 2. The locks, in one transaction, site then audience, taken as every
+	// sign-up takes them (holdSignupLocks).
+	locks, err := w.holdSignupLocks(ctx, siteID, audienceID, signupGiveUps{
+		busy: "campaigns: a sign-up could not take the site's locks in time, so it was not taken",
+		lost: "campaigns: a sign-up's locks were gone, or its time under them was up, before it wrote, so it was not taken",
+		late: "campaigns: a sign-up ran past its time under the site's locks, so it was not taken",
+	}, newsletterLock("site", siteID), newsletterLock("audience", audienceID))
 	if err != nil {
 		return nil, err
 	}
-	defer hold.Release()
+	defer locks.release()
 
 	// 3. Under the locks, for at most signupLockedPhase. Past it the phase's
-	// context ends, every read under the locks with it, and no write starts.
-	locked, endPhase := context.WithTimeout(ctx, signupLockedPhase)
-	defer endPhase()
-	fail := func(err error) error {
-		if !signupContextEnded(ctx) && signupContextEnded(locked) {
-			w.warnSignup("campaigns: a sign-up ran past its time under the site's locks, so it was not taken",
-				"site", siteID, "audience", audienceID, "limit", signupLockedPhase.String())
-			return signupsBusy
-		}
-		return err
-	}
-	// write makes one write the locks protect: only once the gate says they
-	// are still held, for the server may have ended the gate's session without
-	// a word to its holder, and on a context neither the phase nor the person
-	// can end mid-write.
-	write := func(do func(context.Context) error) error {
-		if err := hold.Verify(locked); err != nil {
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			w.warnSignup("campaigns: a sign-up's locks were gone, or its time under them was up, before it wrote, so it was not taken",
-				"site", siteID, "audience", audienceID, "error", err)
-			return signupsBusy
-		}
-		if err := detachedWrite(locked, do); err != nil {
-			return fail(err)
-		}
-		return nil
-	}
+	// context ends, every read under the locks with it, and no write starts:
+	// fail answers what a read under them met, and write makes each write.
+	locked, fail, write := locks.phase, locks.fail, locks.write
 	if row, err = w.subscribeBinding(locked, args, siteID); err != nil {
 		return nil, fail(err)
 	}
@@ -575,4 +543,79 @@ func (w *Worker) warnSignup(msg string, args ...any) {
 	if w.logger != nil {
 		w.logger.Warn(msg, args...)
 	}
+}
+
+// signupGiveUps is what a sign-up's log says, in its own words, when it gives
+// up: busy, its locks not taken in time; lost, its locks gone before a write;
+// late, its locks held past their time.
+type signupGiveUps struct{ busy, lost, late string }
+
+// signupLocks is a sign-up's hold on its locks and its time under them, at
+// most signupLockedPhase from when they were taken. A sign-up and the renewal
+// of an expired one take theirs through holdSignupLocks, and give up alike:
+// locks not taken in time, gone before a write, or held past their time while
+// the person is still there, are signupsBusy, with why in the node's log; any
+// other failure stays as it is.
+type signupLocks struct {
+	w              *Worker
+	request, phase context.Context
+	end            context.CancelFunc
+	hold           gateHold
+	site, audience string
+	say            signupGiveUps
+}
+
+// holdSignupLocks takes keys in one transaction, for a sign-up of siteID's
+// form to audienceID, and starts its time under them. A request already over
+// takes none. The locks are taken on a context the request's end does not
+// reach: a person who leaves while a write runs must not end the transaction
+// that holds them. The caller releases them.
+func (w *Worker) holdSignupLocks(ctx context.Context, siteID, audienceID string, say signupGiveUps, keys ...string) (*signupLocks, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	hold, err := w.hold(context.WithoutCancel(ctx), keys...)
+	if errors.Is(err, memql.ErrWriteGateBusy) {
+		w.warnSignup(say.busy, "site", siteID, "audience", audienceID)
+		return nil, signupsBusy
+	}
+	if err != nil {
+		return nil, err
+	}
+	phase, end := context.WithTimeout(ctx, signupLockedPhase)
+	return &signupLocks{w: w, request: ctx, phase: phase, end: end, hold: hold, site: siteID, audience: audienceID, say: say}, nil
+}
+
+// release ends the time under the locks, then gives them back.
+func (l *signupLocks) release() {
+	l.end()
+	l.hold.Release()
+}
+
+// fail answers err, met under the locks: past their time, while the person is
+// still there, it is signupsBusy.
+func (l *signupLocks) fail(err error) error {
+	if !signupContextEnded(l.request) && signupContextEnded(l.phase) {
+		l.w.warnSignup(l.say.late, "site", l.site, "audience", l.audience, "limit", signupLockedPhase.String())
+		return signupsBusy
+	}
+	return err
+}
+
+// write makes one write the locks protect: only once the gate says they are
+// still held, for the server may have ended the gate's session without a word
+// to its holder, and on a context neither the phase nor the person can end
+// mid-write.
+func (l *signupLocks) write(do func(context.Context) error) error {
+	if err := l.hold.Verify(l.phase); err != nil {
+		if l.request.Err() != nil {
+			return l.request.Err()
+		}
+		l.w.warnSignup(l.say.lost, "site", l.site, "audience", l.audience, "error", err)
+		return signupsBusy
+	}
+	if err := detachedWrite(l.phase, do); err != nil {
+		return l.fail(err)
+	}
+	return nil
 }

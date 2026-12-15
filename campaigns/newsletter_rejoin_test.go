@@ -6,9 +6,11 @@ package campaigns
 // membership expired.
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"reflect"
 	"slices"
 	"strings"
@@ -191,6 +193,26 @@ func TestOnlyAnExpiredMembershipStartsAgain(t *testing.T) {
 		{name: "another member of the mailbox found under the locks", locked: true, set: meanwhile(func(e *signupEngine, _ expiredSignup) {
 			e.member("r-meanwhile", "Again@Example.test", "subscribed")
 		})},
+		{name: "the person confirmed under the locks", locked: true, set: meanwhile(func(e *signupEngine, fx expiredSignup) {
+			e.mu.Lock()
+			defer e.mu.Unlock()
+			fx.person["subscriptionStatus"] = "subscribed"
+		})},
+		{name: "the person moved to another audience under the locks", locked: true, set: meanwhile(func(e *signupEngine, fx expiredSignup) {
+			e.mu.Lock()
+			defer e.mu.Unlock()
+			fx.person["audienceId"] = "v1:campaigns:audience:aud-2"
+		})},
+		{name: "the person moved to another organization under the locks", locked: true, set: meanwhile(func(e *signupEngine, fx expiredSignup) {
+			e.mu.Lock()
+			defer e.mu.Unlock()
+			fx.person["accountId"] = "v1:accounts:account:client-b"
+		})},
+		{name: "the person's address changed under the locks", locked: true, set: meanwhile(func(e *signupEngine, fx expiredSignup) {
+			e.mu.Lock()
+			defer e.mu.Unlock()
+			fx.person["email"], fx.person["emailDigest"] = "moved@example.test", EmailDigest("moved@example.test")
+		})},
 		{name: "the binding saved again under the locks", locked: true, sentence: "the signup form changed; refresh it before subscribing",
 			set: meanwhile(func(e *signupEngine, _ expiredSignup) {
 				e.mu.Lock()
@@ -307,6 +329,69 @@ func TestAMembershipScanThatCannotFinishStartsNothing(t *testing.T) {
 		}
 		signupTookNothing(t, e, g)
 	})
+}
+
+func TestAMembershipScanThatCannotFinishIsNamedInTheLog(t *testing.T) {
+	const address, name = "sentinel-addr@example.test", "Sentinel Name"
+	for _, tc := range []struct {
+		name string
+		// locked: the scan that cannot finish is the one under the locks.
+		locked bool
+	}{
+		{"the scan before the locks", false},
+		{"the scan under the locks", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := &fakeGate{}
+			e := newSignupEngine(g)
+			fx := expiredSignupOf(e, address)
+			var pages []fakeAnswer
+			if tc.locked {
+				// The scan before the locks reads one page and finishes.
+				pages = append(pages, fakeAnswer{rows: []map[string]any{fx.run}})
+			}
+			for i := range journeyDuePages {
+				pages = append(pages, fakeAnswer{hasMore: true, cursor: fmt.Sprintf("after-%d", i+1)})
+			}
+			w := signupWorker(&membershipPages{signupEngine: e, pages: pages}, g)
+			var logged bytes.Buffer
+			w.logger = slog.New(slog.NewTextHandler(&logged, nil))
+			ctx, args := storefrontPost(address)
+			args["displayName"] = name
+			_, err := w.handleSubscribe(ctx, args, 0)
+			refusedAs(t, err, "Too many signups at once. Try again in a moment.")
+			// One warning, naming the site, the audience and the page limit,
+			// and saying it is not contention.
+			var warned []string
+			for line := range strings.Lines(logged.String()) {
+				if strings.Contains(line, "not contention") {
+					warned = append(warned, line)
+				}
+			}
+			if len(warned) != 1 {
+				t.Fatalf("the log holds %d lines saying it is not contention, want 1: %q", len(warned), logged.String())
+			}
+			for _, want := range []string{"level=WARN", "site=s1", "audience=aud-1", "pages=5"} {
+				if !strings.Contains(warned[0], want) {
+					t.Errorf("the warning %q does not hold %q", warned[0], want)
+				}
+			}
+			// Nothing posted: the address in any spelling, its digest, the
+			// name, the submission or the revision.
+			text := strings.ToLower(logged.String())
+			for _, posted := range []string{"sentinel", EmailDigest(address), str(args, "submissionId"), str(args, "consentRevision")} {
+				if strings.Contains(text, strings.ToLower(posted)) {
+					t.Errorf("the log holds %q, which was posted: %q", posted, logged.String())
+				}
+			}
+			if writes := e.writes(); len(writes) != 0 {
+				t.Errorf("the post wrote %s, want nothing", writes[0].name)
+			}
+			if held := g.held(); len(held) != 0 {
+				t.Errorf("after the post, the gate holds %v", held)
+			}
+		})
+	}
 }
 
 func TestTheMembershipScanReadsAsTheInstance(t *testing.T) {

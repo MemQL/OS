@@ -23,7 +23,9 @@ import (
 // suppression lists and the membership, and writes only if all of them still
 // say so. It answers as a sign-up does: locks it could not take in time, or
 // lost, and a phase past its time are signupsBusy, and a mailbox that cannot
-// be decided is errSignupUndecidable.
+// be decided is errSignupUndecidable. A scan of the person's runs that cannot
+// finish is signupsBusy as well, and is named in the node's log, for trying
+// again does not clear it.
 func (w *Worker) renewExpiredSignup(ctx context.Context, binding, args map[string]any, signupID, address string) error {
 	signup, err := w.newsletterRow(ctx, "newsletterSignupById", "signupId", signupID)
 	if err != nil || signup == nil {
@@ -38,41 +40,37 @@ func (w *Worker) renewExpiredSignup(ctx context.Context, binding, args map[strin
 	if err != nil || !found || recipient.SubscriptionStatus != "pending" {
 		return err
 	}
-	if expired, err := w.expiredMembership(ctx, recipient); err != nil || !expired {
-		return err
-	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	// The locks are taken on a context the request's end does not reach, as
-	// the sign-up's are: a person who leaves while the write runs must not end
-	// the transaction that holds them.
 	account, audienceID, siteID := str(binding, "accountId"), bare(str(binding, "audienceId")), bare(str(binding, "siteId"))
-	hold, err := w.hold(context.WithoutCancel(ctx), newsletterLock("site", siteID), newsletterLock("audience", audienceID),
-		"campaign-journey:recipient:"+recipientID, "campaign-email-mailbox:"+organizationSuppressionID(account, EmailDigest(address)))
-	if errors.Is(err, memql.ErrWriteGateBusy) {
-		w.warnSignup("campaigns: a sign-up could not take the locks to start its membership again in time, so it was not taken",
-			"site", siteID, "audience", audienceID)
-		return signupsBusy
+	// membershipExpired asks expiredMembership, which answers signupsBusy only
+	// for a scan it could not finish. That one is named in the node's log, for
+	// the person's runs fill more pages than a scan reads, and trying again
+	// does not change that.
+	membershipExpired := func(read context.Context, r Recipient) (bool, error) {
+		expired, err := w.expiredMembership(read, r)
+		if errors.Is(err, signupsBusy) {
+			w.warnSignup("campaigns: a sign-up could not finish reading the person's journey runs in the pages a scan may read, so it was not taken; this is not contention, and trying again will not clear it",
+				"site", siteID, "audience", audienceID, "pages", journeyDuePages)
+		}
+		return expired, err
 	}
+	if expired, err := membershipExpired(ctx, recipient); err != nil || !expired {
+		return err
+	}
+	// The locks, taken as every sign-up takes them (holdSignupLocks).
+	locks, err := w.holdSignupLocks(ctx, siteID, audienceID, signupGiveUps{
+		busy: "campaigns: a sign-up could not take the locks to start its membership again in time, so it was not taken",
+		lost: "campaigns: a sign-up's locks were gone, or its time under them was up, before it started its membership again, so it was not taken",
+		late: "campaigns: a sign-up ran past its time under the locks to start its membership again, so it was not taken",
+	}, newsletterLock("site", siteID), newsletterLock("audience", audienceID),
+		"campaign-journey:recipient:"+recipientID, "campaign-email-mailbox:"+organizationSuppressionID(account, EmailDigest(address)))
 	if err != nil {
 		return err
 	}
-	defer hold.Release()
+	defer locks.release()
 
-	// Under the locks, for at most signupLockedPhase, as a sign-up's are: a
-	// phase past its time, or locks gone before the write, while the person is
-	// still there, is signupsBusy.
-	phase, endPhase := context.WithTimeout(ctx, signupLockedPhase)
-	defer endPhase()
-	fail := func(err error) error {
-		if !signupContextEnded(ctx) && signupContextEnded(phase) {
-			w.warnSignup("campaigns: a sign-up ran past its time under the locks to start its membership again, so it was not taken",
-				"site", siteID, "audience", audienceID, "limit", signupLockedPhase.String())
-			return signupsBusy
-		}
-		return err
-	}
+	// Under the locks, for at most signupLockedPhase: fail answers what a read
+	// under them met, and locks.write makes the one write.
+	phase, fail := locks.phase, locks.fail
 	current, err := w.subscribeBinding(phase, args, siteID)
 	if err != nil {
 		return fail(err)
@@ -111,27 +109,16 @@ func (w *Worker) renewExpiredSignup(ctx context.Context, binding, args map[strin
 	if suppressed {
 		return nil
 	}
-	expired, err := w.expiredMembership(phase, recipient)
+	expired, err := membershipExpired(phase, recipient)
 	if err != nil {
 		return fail(err)
 	}
 	if !expired {
 		return nil
 	}
-	if err := hold.Verify(phase); err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		w.warnSignup("campaigns: a sign-up's locks were gone, or its time under them was up, before it started its membership again, so it was not taken",
-			"site", siteID, "audience", audienceID, "error", err)
-		return signupsBusy
-	}
-	if err := detachedWrite(phase, func(write context.Context) error {
+	return locks.write(func(write context.Context) error {
 		return w.store.RejoinRecipient(write, recipientID, "pending", memql.VersionTimeAfter(recipient.JoinedAt, w.nowUTC()))
-	}); err != nil {
-		return fail(err)
-	}
-	return nil
+	})
 }
 
 // expiredMembership reports whether the person's current membership ran out
