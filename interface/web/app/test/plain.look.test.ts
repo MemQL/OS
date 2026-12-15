@@ -370,9 +370,8 @@ test("the brand alone in the aside of split is drawn a step larger, its arrangem
   try {
     const split = viewOf("sign-in", starterNamed("split-brand"), "quiet", "marked");
     // The id of split-brand in the sample data: an arrangement's normal form,
-    // and so its id, does not change for the larger brand. (It changed once
-    // since, on purpose, when the six pieces' options joined the options.)
-    same(split.version, "1321f2100cb2140bdcd9c3c7f27820815b4a991c0417f6fd948f67cbc6b43f2e", "split-brand's id");
+    // and so its id, does not change for the larger brand.
+    same(split.version, "14e5bab4d207b39dbb5250b94d45ca7aa1e619e55785cf0c33914a3044c8577b", "split-brand's id");
     const top = viewOf("sign-in", starterNamed("top-bar"), "quiet", "marked");
     const sizeOf = (host: HTMLElement) => {
       const brand = role(host, "brand")!;

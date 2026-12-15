@@ -207,12 +207,19 @@ func (o Options) Get(name string) (string, bool) {
 
 // ParseArrangement reads an arrangement strictly: unknown fields and data
 // after it are refused, and more than 8192 bytes is a Problem under rule 6. It
-// does not check it.
+// does not check it. A piece's option the data leaves out takes its first
+// value, as an arrangement saved before the pieces joined has none of their
+// six; one the data gives, even empty, is kept.
 func ParseArrangement(data []byte) (Arrangement, error) {
 	if len(data) > MaxArrangementBytes {
 		return Arrangement{}, &Problem{Rule: 6, Reason: fmt.Sprintf("%d bytes, more than %d", len(data), MaxArrangementBytes)}
 	}
 	var a Arrangement
+	for _, option := range AllOptions {
+		if slices.Contains(PieceRoles, Role(option.Name)) {
+			a.Options.Set(option.Name, option.Values[0])
+		}
+	}
 	if err := decodeStrict(data, &a); err != nil {
 		return Arrangement{}, fmt.Errorf("arrangement: %w", err)
 	}

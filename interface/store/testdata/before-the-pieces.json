@@ -1,0 +1,133 @@
+[
+  {
+    "concept": "v1:interface:interfaceVersion",
+    "id": "v1:interface:interfaceVersion:ea3c8b3503c7123e05bed26c53b0762c",
+    "fields": {
+      "accountId": "v1:accounts:account:self",
+      "arrangement": "{\"format\":1,\"screen\":\"identity/sign-in\",\"shape\":\"44d78ddfcb3943dbdf281f7463d62febac4c58f10fd9794c8d23e49bb2b6b9ed\",\"frame\":\"split\",\"regions\":{\"aside\":[\"brand\"],\"main\":[\"notices\",\"title\",\"lead\",\"actions\"]},\"options\":{\"align\":\"center\",\"surface\":\"panel\",\"width\":\"wide\",\"actions\":\"center\",\"alternatives\":\"divider\",\"notices\":\"banner\",\"brand\":\"name\",\"brandSize\":\"small\",\"progress\":\"none\",\"asideSide\":\"start\",\"collection\":\"cards\"}}",
+      "madeBy": "v1:identity:user:owner-one",
+      "origin": "{\"by\":\"rules\",\"generator\":\"rules/1\",\"seed\":11598692977706901461,\"choices\":{\"source\":\"space\"}}",
+      "screen": "identity/sign-in",
+      "shape": "44d78ddfcb3943dbdf281f7463d62febac4c58f10fd9794c8d23e49bb2b6b9ed",
+      "versionId": "c9b691f15000c6c5f1738c31f91a33ae9726dd08e3fd16910891e9c44ec941b6"
+    }
+  },
+  {
+    "concept": "v1:interface:interfaceVersion",
+    "id": "v1:interface:interfaceVersion:14451672713b2aa235c4a29f1d402416",
+    "fields": {
+      "accountId": "v1:accounts:account:self",
+      "arrangement": "{\"format\":1,\"screen\":\"identity/sign-in\",\"shape\":\"44d78ddfcb3943dbdf281f7463d62febac4c58f10fd9794c8d23e49bb2b6b9ed\",\"frame\":\"full\",\"regions\":{\"backdrop\":[],\"main\":[\"brand\",\"notices\",\"title\",\"lead\",\"actions\"]},\"options\":{\"align\":\"center\",\"surface\":\"panel\",\"width\":\"wide\",\"actions\":\"center\",\"alternatives\":\"divider\",\"notices\":\"banner\",\"brand\":\"name\",\"brandSize\":\"large\",\"progress\":\"none\",\"asideSide\":\"start\",\"collection\":\"cards\"}}",
+      "madeBy": "v1:identity:user:owner-one",
+      "origin": "{\"by\":\"rules\",\"generator\":\"rules/1\",\"seed\":11598692977706901461,\"choices\":{\"source\":\"space\"}}",
+      "screen": "identity/sign-in",
+      "shape": "44d78ddfcb3943dbdf281f7463d62febac4c58f10fd9794c8d23e49bb2b6b9ed",
+      "versionId": "854e3224f05efc068338a27fa365d1b5e656a254662136b2144ea1ec4a2116cd"
+    }
+  },
+  {
+    "concept": "v1:interface:interfaceChoice",
+    "id": "v1:interface:interfaceChoice:95c2b679948f7e97d6da3303e0a049c3",
+    "fields": {
+      "accountId": "v1:accounts:account:self",
+      "chosenAt": "2026-12-14T12:00:00Z",
+      "chosenBy": "v1:identity:user:owner-one",
+      "firstChosenBy": "v1:identity:user:owner-one",
+      "screen": "identity/sign-in",
+      "versionId": "c9b691f15000c6c5f1738c31f91a33ae9726dd08e3fd16910891e9c44ec941b6"
+    }
+  },
+  {
+    "concept": "v1:interface:interfaceVote",
+    "id": "v1:interface:interfaceVote:79ac13b27ee3bee74e10fe47a51ea734",
+    "fields": {
+      "accountId": "v1:accounts:account:self",
+      "reason": "",
+      "screen": "identity/sign-in",
+      "value": "like",
+      "versionId": "c9b691f15000c6c5f1738c31f91a33ae9726dd08e3fd16910891e9c44ec941b6",
+      "votedAt": "2026-12-14T12:00:00Z",
+      "voterId": "v1:identity:user:viewer-one"
+    }
+  },
+  {
+    "concept": "v1:interface:interfaceVote",
+    "id": "v1:interface:interfaceVote:7abe20c41e2507d21fab655926ad9150",
+    "fields": {
+      "accountId": "v1:accounts:account:self",
+      "reason": "too wide",
+      "screen": "identity/sign-in",
+      "value": "dislike",
+      "versionId": "c9b691f15000c6c5f1738c31f91a33ae9726dd08e3fd16910891e9c44ec941b6",
+      "votedAt": "2026-12-14T12:00:00Z",
+      "voterId": "v1:identity:user:developer-one"
+    }
+  },
+  {
+    "concept": "v1:interface:interfaceVote",
+    "id": "v1:interface:interfaceVote:d8fb7b7fff1d6c761e2fff085c02f0bb",
+    "fields": {
+      "accountId": "v1:accounts:account:self",
+      "reason": "",
+      "screen": "identity/sign-in",
+      "value": "like",
+      "versionId": "14e5bab4d207b39dbb5250b94d45ca7aa1e619e55785cf0c33914a3044c8577b",
+      "votedAt": "2026-12-14T12:00:00Z",
+      "voterId": "v1:identity:user:owner-one"
+    }
+  },
+  {
+    "concept": "v1:interface:interfaceOwnChoice",
+    "id": "v1:interface:interfaceOwnChoice:b1580025178ce90df575db69827a62df",
+    "fields": {
+      "accountId": "v1:accounts:account:self",
+      "chosenAt": "2026-12-14T12:00:00Z",
+      "personId": "v1:identity:user:viewer-one",
+      "screen": "identity/sign-in",
+      "shape": "44d78ddfcb3943dbdf281f7463d62febac4c58f10fd9794c8d23e49bb2b6b9ed",
+      "versionId": "e5881ceac3323f0fed5396bc537296021f088e31f734d3efac479617fe676dec"
+    }
+  },
+  {
+    "concept": "v1:interface:interfaceOwnChoice",
+    "id": "v1:interface:interfaceOwnChoice:3f8ff17be76cd19fe60716a3129924b5",
+    "fields": {
+      "accountId": "v1:accounts:account:self",
+      "chosenAt": "2026-12-14T12:00:00Z",
+      "personId": "v1:identity:user:user-one",
+      "screen": "identity/sign-in",
+      "shape": "44d78ddfcb3943dbdf281f7463d62febac4c58f10fd9794c8d23e49bb2b6b9ed",
+      "versionId": "854e3224f05efc068338a27fa365d1b5e656a254662136b2144ea1ec4a2116cd"
+    }
+  },
+  {
+    "concept": "v1:interface:interfacePreference",
+    "id": "v1:interface:interfacePreference:d500e63927b69082bd57cbdd9df05938",
+    "fields": {
+      "accountId": "v1:accounts:account:self",
+      "density": "roomy",
+      "kit": "neutral",
+      "look": "paper",
+      "mode": "dark",
+      "personId": "v1:identity:user:admin-one",
+      "pickedAt": "2026-12-14T12:00:00Z",
+      "picks": "[]",
+      "snoozedAt": "",
+      "taste": "{\"v\":1,\"looks\":{},\"traits\":{\"actions=full\":1,\"align=center\":1,\"alternatives=divider\":1,\"asideSide=start\":1,\"brand=name\":1,\"brandSize=small\":1,\"collection=cards\":1,\"frame=top\":1,\"notices=banner\":1,\"progress=none\":1,\"surface=panel\":1,\"width=narrow\":1},\"ways\":{}}",
+      "updatedAt": "2026-12-14T12:00:00Z"
+    }
+  },
+  {
+    "concept": "v1:interface:interfaceVote",
+    "id": "v1:interface:interfaceVote:33e0e948ff7ef7e4510923b02346ca33",
+    "fields": {
+      "accountId": "v1:accounts:account:self",
+      "reason": "",
+      "screen": "identity/sign-in",
+      "value": "dislike",
+      "versionId": "2db4c023f8873ea95eedfec2b7d19a39b5c2d801756bc8ccd5799a69fa0cf723",
+      "votedAt": "2026-12-14T12:00:00Z",
+      "voterId": "v1:identity:user:admin-one"
+    }
+  }
+]

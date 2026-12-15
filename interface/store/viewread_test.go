@@ -6,6 +6,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"os"
 	"reflect"
 	"slices"
 	"strings"
@@ -115,50 +117,203 @@ func TestViewCarriesTheAccountsRoom(t *testing.T) {
 	}
 }
 
-// A version stored in a former form no longer reads or passes the checks:
-// one from before room left the arrangement holds density and no
-// collection; one from before the pieces were added lacks their six
-// options. The view falls back to the first starter, and the list leaves it
-// out.
+// A version stored before room left the arrangement holds density and no
+// collection: it no longer parses, so the view falls back to the first
+// starter, and the list leaves it out.
 func TestAVersionStoredInTheFormerFormFallsBack(t *testing.T) {
+	f := newFixture(t)
 	shape := signInShape(t)
 	good := generate.More(shape, nil, nil, 5, 1)[0].Arrangement
 	data, _ := json.Marshal(good)
-	// Each former form: room among the options, before collection took its
-	// place; and none of the six pieces' options, before they were added.
-	formers := map[string]string{
-		"room among the options": strings.Replace(string(data), `"collection":"cards"`, `"density":"normal"`, 1),
-		"without the pieces' options": strings.Replace(string(data),
-			`,"figures":"tiles","shares":"pie","calendar":"month","links":"web","process":"across","groups":"board"`, "", 1),
+	former := strings.Replace(string(data), `"collection":"cards"`, `"density":"normal"`, 1)
+	if former == string(data) {
+		t.Fatal("the case changes nothing")
 	}
-	for name, former := range formers {
-		t.Run(name, func(t *testing.T) {
-			f := newFixture(t)
-			if former == string(data) {
-				t.Fatal("the case changes nothing")
+	sum := sha256.Sum256([]byte(former))
+	id := hex.EncodeToString(sum[:])
+	f.rows.put(versionConcept, versionRowID(primaryAccount, shape.Screen, id), map[string]any{
+		"accountId": primaryAccount, "screen": shape.Screen, "shape": shape.Hash, "versionId": id,
+		"arrangement": former, "origin": `{"by":"rules","generator":"rules/1","seed":5,"choices":{"source":"space"}}`, "madeBy": owner,
+	})
+	f.rows.put(choiceConcept, choiceRowID(primaryAccount, shape.Screen), map[string]any{
+		"accountId": primaryAccount, "screen": shape.Screen, "versionId": id, "firstChosenBy": owner, "chosenBy": owner, "chosenAt": "2026-12-01T00:00:00Z",
+	})
+	first := generate.Starters(shape)[0].ID
+	if v := f.viewOf(nil); v.Version != first {
+		t.Errorf("the view shows %s, want the first starter %s", v.Version, first)
+	}
+	v, err := f.s.PublicView(context.Background(), shape.Screen)
+	if err != nil || v.Version != first {
+		t.Errorf("the view before sign-in shows %s: %v", v.Version, err)
+	}
+	l := f.must(viewer, opList, signIn(nil))
+	if slices.Contains(ids(l), id) || l.Default != first {
+		t.Errorf("the list holds %v, default %s", ids(l), l.Default)
+	}
+}
+
+// A version stored before the pieces joined lacks their six options. It
+// reads with each at its first value, under the id it was saved with, and
+// stays chosen: the view, the view before sign-in and the list show it.
+func TestAVersionStoredBeforeThePiecesReadsAndStaysChosen(t *testing.T) {
+	f := newFixture(t)
+	shape := signInShape(t)
+	good := generate.More(shape, nil, nil, 5, 1)[0].Arrangement
+	data, _ := json.Marshal(good)
+	former := strings.Replace(string(data),
+		`,"figures":"tiles","shares":"pie","calendar":"month","links":"web","process":"across","groups":"board"`, "", 1)
+	if former == string(data) {
+		t.Fatal("the case changes nothing")
+	}
+	sum := sha256.Sum256([]byte(former))
+	id := hex.EncodeToString(sum[:])
+	f.rows.put(versionConcept, versionRowID(primaryAccount, shape.Screen, id), map[string]any{
+		"accountId": primaryAccount, "screen": shape.Screen, "shape": shape.Hash, "versionId": id,
+		"arrangement": former, "origin": `{"by":"rules","generator":"rules/1","seed":5,"choices":{"source":"space"}}`, "madeBy": owner,
+	})
+	f.rows.put(choiceConcept, choiceRowID(primaryAccount, shape.Screen), map[string]any{
+		"accountId": primaryAccount, "screen": shape.Screen, "versionId": id, "firstChosenBy": owner, "chosenBy": owner, "chosenAt": "2026-12-01T00:00:00Z",
+	})
+	if v := f.viewOf(nil); v.Version != id || v.Arrangement.Frame != good.Frame {
+		t.Errorf("the view shows %s in frame %s, want the stored version %s in %s", v.Version, v.Arrangement.Frame, id, good.Frame)
+	}
+	v, err := f.s.PublicView(context.Background(), shape.Screen)
+	if err != nil || v.Version != id {
+		t.Errorf("the view before sign-in shows %s: %v", v.Version, err)
+	}
+	l := f.must(viewer, opList, signIn(nil))
+	if l.Chosen != id || l.Default != id || l.Generated != 1 {
+		t.Errorf("the list has chosen %q, default %q and %d generated, want %s chosen and 1", l.Chosen, l.Default, l.Generated, id)
+	}
+	if got := find(t, l, id); got.Made != "rules" || got.Arrangement.Options != good.Options {
+		t.Errorf("the stored version is listed as %+v, want made by rules with %+v", got, good.Options)
+	}
+}
+
+// testdata/before-the-pieces.json holds rows of the sign-in screen as the
+// release before the pieces joined wrote them, through its own operations,
+// copied from its run: two versions made with "Make more", the account's
+// choice of the first, the viewer's like and the developer's dislike of it,
+// the owner's like of split-brand, the viewer's own choice of top-bar and the
+// user's of the second made version, and the admin's look with a taste that
+// scores top-bar-centered best, then their dislike of it. They read on this
+// line and mean what they meant then: each person sees what they saw, the
+// list holds what it held, and a dislike still keeps a version away.
+func TestWhatWasSavedBeforeThePiecesMeansTheSame(t *testing.T) {
+	const (
+		madeSplit      = "c9b691f15000c6c5f1738c31f91a33ae9726dd08e3fd16910891e9c44ec941b6"
+		madeFull       = "854e3224f05efc068338a27fa365d1b5e656a254662136b2144ea1ec4a2116cd"
+		splitBrand     = "14e5bab4d207b39dbb5250b94d45ca7aa1e619e55785cf0c33914a3044c8577b"
+		topBar         = "e5881ceac3323f0fed5396bc537296021f088e31f734d3efac479617fe676dec"
+		topBarCentered = "2db4c023f8873ea95eedfec2b7d19a39b5c2d801756bc8ccd5799a69fa0cf723"
+	)
+	data, err := os.ReadFile("testdata/before-the-pieces.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rows []struct {
+		Concept string         `json:"concept"`
+		ID      string         `json:"id"`
+		Fields  map[string]any `json:"fields"`
+	}
+	if err := json.Unmarshal(data, &rows); err != nil {
+		t.Fatal(err)
+	}
+	f := newFixture(t)
+	saved := map[string]string{} // each made version's arrangement, as saved
+	for _, r := range rows {
+		f.rows.put(r.Concept, r.ID, r.Fields)
+		if r.Concept == versionConcept {
+			saved[text(r.Fields, "versionId")] = text(r.Fields, "arrangement")
+		}
+	}
+
+	v, err := f.s.PublicView(context.Background(), "identity/sign-in")
+	if err != nil || v.Version != madeSplit || v.Arrangement.Frame != "split" {
+		t.Errorf("before sign-in: %s in %s (%v), want the account's choice %s in split", v.Version, v.Arrangement.Frame, err, madeSplit)
+	}
+	sees := map[string]struct {
+		version string
+		frame   string
+	}{
+		owner:     {madeSplit, "split"},
+		developer: {madeSplit, "split"},
+		admin:     {madeSplit, "split"}, // their taste's best, top-bar-centered, is disliked
+		viewer:    {topBar, "top"},
+		plainUser: {madeFull, "full"},
+	}
+	for who, want := range sees {
+		v, err := f.s.viewRead(as(who), signIn(nil))
+		if err != nil || v.Version != want.version || string(v.Arrangement.Frame) != want.frame {
+			t.Errorf("%s sees %s in %s (%v), want %s in %s", who, v.Version, v.Arrangement.Frame, err, want.version, want.frame)
+		}
+	}
+
+	// The list, as the viewer read it then: the starters, then the made
+	// versions, with every vote.
+	l := f.must(viewer, opList, signIn(nil))
+	if l.Chosen != madeSplit || l.Default != madeSplit || l.Mine != topBar || l.Generated != 2 {
+		t.Errorf("the viewer's list: chosen %q, default %q, mine %q, %d generated", l.Chosen, l.Default, l.Mine, l.Generated)
+	}
+	var listed []string
+	for _, v := range l.Versions {
+		listed = append(listed, fmt.Sprintf("%s %s %d %d %s", v.ID, v.Made, v.Likes, v.Dislikes, v.Mine))
+	}
+	want := []string{
+		"145651eeb46813c351e41946312a545b0eb78aa66a90294fb1e776294739e24b starter 0 0 ",
+		"03af6c5be503a3db9fbf1acf86d3e2c892ab0fbf876e677c59c3ca7b7e875e17 starter 0 0 ",
+		splitBrand + " starter 1 0 ",
+		"c344f033c6714bf0b5c96e3248479ef741c113efd40b860462e4d3c2309a2283 starter 0 0 ",
+		topBar + " starter 0 0 ",
+		topBarCentered + " starter 0 1 ",
+		"977f66bcc9923e9dceedee83b0635a449b0f2607ff55853a81998894ded0a1c6 starter 0 0 ",
+		"be90b010d24cd81c62dce3a37582604b7fc4ceced3b61117862f28462c6f4a7f starter 0 0 ",
+		madeSplit + " rules 1 1 like",
+		madeFull + " rules 0 0 ",
+	}
+	if !slices.Equal(listed, want) {
+		t.Errorf("the viewer's list:\n%s\nwant\n%s", strings.Join(listed, "\n"), strings.Join(want, "\n"))
+	}
+	// Each made version reads as it was saved.
+	for id, arrangement := range saved {
+		a := find(t, l, id).Arrangement
+		out, err := json.Marshal(a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Replace(string(out), `,"figures":"tiles","shares":"pie","calendar":"month","links":"web","process":"across","groups":"board"`, "", 1); got != arrangement {
+			t.Errorf("%s reads as\n%s\nsaved as\n%s", id, out, arrangement)
+		}
+	}
+	// Each person's own vote and own choice.
+	for who, own := range map[string]struct{ mine, voted, vote string }{
+		owner:     {"", splitBrand, "like"},
+		developer: {"", madeSplit, "dislike"},
+		admin:     {"", topBarCentered, "dislike"},
+		plainUser: {madeFull, "", ""},
+	} {
+		l := f.must(who, opList, signIn(nil))
+		if l.Mine != own.mine || l.Chosen != madeSplit {
+			t.Errorf("%s's list: mine %q, chosen %q; want mine %q", who, l.Mine, l.Chosen, own.mine)
+		}
+		for _, v := range l.Versions {
+			if v.ID == own.voted && v.Mine != own.vote || v.ID != own.voted && v.Mine != "" {
+				t.Errorf("%s's own vote on %s is %q", who, v.ID, v.Mine)
 			}
-			sum := sha256.Sum256([]byte(former))
-			id := hex.EncodeToString(sum[:])
-			f.rows.put(versionConcept, versionRowID(primaryAccount, shape.Screen, id), map[string]any{
-				"accountId": primaryAccount, "screen": shape.Screen, "shape": shape.Hash, "versionId": id,
-				"arrangement": former, "origin": `{"by":"rules","generator":"rules/1","seed":5,"choices":{"source":"space"}}`, "madeBy": owner,
-			})
-			f.rows.put(choiceConcept, choiceRowID(primaryAccount, shape.Screen), map[string]any{
-				"accountId": primaryAccount, "screen": shape.Screen, "versionId": id, "firstChosenBy": owner, "chosenBy": owner, "chosenAt": "2026-12-01T00:00:00Z",
-			})
-			first := generate.Starters(shape)[0].ID
-			if v := f.viewOf(nil); v.Version != first {
-				t.Errorf("the view shows %s, want the first starter %s", v.Version, first)
-			}
-			v, err := f.s.PublicView(context.Background(), shape.Screen)
-			if err != nil || v.Version != first {
-				t.Errorf("the view before sign-in shows %s: %v", v.Version, err)
-			}
-			l := f.must(viewer, opList, signIn(nil))
-			if slices.Contains(ids(l), id) || l.Default != first {
-				t.Errorf("the list holds %v, default %s", ids(l), l.Default)
-			}
-		})
+		}
+	}
+	// "Make more" goes on from the two made then, with the two it would have
+	// made next.
+	l = f.must(owner, opGenerate, signIn(map[string]any{"count": 2}))
+	var next []string
+	for _, v := range l.Versions[len(listed):] {
+		next = append(next, v.ID)
+	}
+	if !slices.Equal(next, []string{
+		"af701c34f5052495d2b61576540e46d45b83edac637d3e128a19a75a62f0bc83",
+		"88ca9fd4313ad00aa9f17cb8880c8743e598f81d972c3b7ff38836e737b901e9",
+	}) {
+		t.Errorf("Make more made %v next", next)
 	}
 }
 

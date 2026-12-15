@@ -562,23 +562,49 @@ func TestReadingOrderWithPieces(t *testing.T) {
 }
 
 // An arrangement saved before the pieces' options were added lacks them: it
-// still reads, and fails rule 1, so it is never drawn.
-func TestAnArrangementWithoutThePiecesOptionsIsRefused(t *testing.T) {
-	data, err := json.Marshal(baseA(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	six := `,"figures":"tiles","shares":"pie","calendar":"month","links":"web","process":"across","groups":"board"`
-	former := strings.Replace(string(data), six, "", 1)
-	if former == string(data) {
-		t.Fatalf("the arrangement does not hold the six options as %s: %s", six, data)
-	}
+// reads with each at its first value, passes the checks and keeps the id it
+// was saved under. Only an option left out is filled: one written empty
+// stays empty and fails rule 1.
+func TestAnArrangementWithoutThePiecesOptionsReadsWithTheirFirstValues(t *testing.T) {
+	former := formerJSON(t, baseA(t))
 	a, err := screen.ParseArrangement([]byte(former))
 	if err != nil {
 		t.Fatalf("an arrangement without the six options does not read: %v", err)
 	}
+	if a.Options != baseA(t).Options {
+		t.Errorf("read with options %+v, want A's %+v", a.Options, baseA(t).Options)
+	}
+	if err := screen.Check(a, addPasskey(t)); err != nil {
+		t.Errorf("an arrangement without the six options: %v, want it to pass", err)
+	}
+	if got, want := a.ID(), hashOf([]byte(former)); got != want || got != pinnedA {
+		t.Errorf("ID = %s, want the hash it was saved under %s, A's %s", got, want, pinnedA)
+	}
+
+	s := pieceShape("figures")
+	hero := centerOf(t, s, "brand", "title", "figures")
+	hero.Options.Figures = "hero"
+	data, err := json.Marshal(hero)
+	if err != nil {
+		t.Fatal(err)
+	}
+	without := strings.Replace(string(data), `,"groups":"board"`, "", 1)
+	if without == string(data) {
+		t.Fatalf("no groups to leave out: %s", data)
+	}
+	if a, err = screen.ParseArrangement([]byte(without)); err != nil {
+		t.Fatal(err)
+	}
+	if a.Options != hero.Options {
+		t.Errorf("groups left out: options %+v, want %+v", a.Options, hero.Options)
+	}
+
+	empty := strings.Replace(formerJSON(t, baseA(t)), `"collection":"cards"`, `"collection":"cards","figures":""`, 1)
+	if a, err = screen.ParseArrangement([]byte(empty)); err != nil {
+		t.Fatal(err)
+	}
 	var p *screen.Problem
 	if err := screen.Check(a, addPasskey(t)); !errors.As(err, &p) || p.Rule != 1 || !strings.Contains(p.Reason, "figures") {
-		t.Fatalf("an arrangement without the six options: %v, want rule 1 naming figures", err)
+		t.Errorf("figures written empty: %v, want rule 1 naming figures", err)
 	}
 }
