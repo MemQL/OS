@@ -2,7 +2,9 @@ package campaigns
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/MemQL/Engine/component/auth"
@@ -257,5 +259,30 @@ func TestAnEmptyAccountOrDigestIsAnErrorNotAnOpenList(t *testing.T) {
 	engine := &fakeEngine{}
 	if sup, blocked, err := NewStore(engine).BlockingSuppression(context.Background(), "", digest); err == nil || blocked {
 		t.Errorf("a blocking read with no organization answered %+v %v %v", sup, blocked, err)
+	}
+}
+
+// organizationOptOut is what an organization's unsubscribe link carries: the
+// owner, the recipient, the campaign, the organization self and the mailbox's
+// digest.
+func organizationOptOut() UnsubscribePayload {
+	return UnsubscribePayload{OwnerUserID: testOwner, RecipientID: "r-1", CampaignID: testCampaign,
+		AccountID: "self", EmailDigest: EmailDigest("leaving@example.test")}
+}
+
+// TestUnsubscribeScopeCannotBeSwappedInTransit: the owner, the recipient, the
+// campaign, the organization and the mailbox's digest are each covered by the
+// token's tag, so a link cannot be aimed at another organization or mailbox.
+func TestUnsubscribeScopeCannotBeSwappedInTransit(t *testing.T) {
+	token, err := MintUnsubscribeToken(testSecret, organizationOptOut())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, index := range []int{2, 3, 4, 5, 6} {
+		parts := strings.Split(token, ".")
+		parts[index] = base64.RawURLEncoding.EncodeToString([]byte("replacement"))
+		if _, err := ParseUnsubscribeToken([]string{testSecret}, strings.Join(parts, ".")); err == nil {
+			t.Fatalf("accepted changed field %d", index)
+		}
 	}
 }
