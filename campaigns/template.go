@@ -413,7 +413,9 @@ func (w *Worker) revisionAfter(prior time.Time) time.Time {
 // publishCheck is what keeps content from going live: an issue (judged by the
 // purpose the template will have), then a recipient link where a send would
 // not put it, then a merge tag no send fills in, which would go out literally
-// to everyone. Each is refused when the template is published, so a send never
+// to everyone, then HTML a send could not place its unsubscribe footer in
+// (a templateFault), judged by the send's own check on the HTML merged with
+// probeLinks. Each is refused when the template is published, so a send never
 // meets one in a template that is ready.
 func publishCheck(c templateContent, issues []Issue) error {
 	if len(issues) > 0 {
@@ -425,7 +427,30 @@ func publishCheck(c templateContent, issues []Issue) error {
 	if unknown := UnknownMergeTags(c.Subject, c.Preheader, c.TextBody, c.HTMLBody); len(unknown) > 0 {
 		return unknownTagRefusal(unknown)
 	}
+	if strings.TrimSpace(c.HTMLBody) != "" {
+		_, merged := mergeReplacers(Recipient{}, c.Subject, "", probeLinks)
+		if _, err := completeHTML(merged.Replace(c.HTMLBody), RenderOptions{Links: probeLinks}); err != nil {
+			var fault templateFault
+			if errors.As(err, &fault) {
+				return refusal(fault)
+			}
+			return err
+		}
+	}
 	return nil
+}
+
+// probeLinks are the links publishCheck merges into a template's HTML, so that
+// an href of {{unsubscribeUrl}} is the template's own link there as it is in a
+// message, and publishing and sending judge one template on one tree. They are
+// never sent. The unsubscribe link is not probeUnsubscribeURL, the address of
+// the footer checkShown tries: the template's own link and the probe footer's
+// have to be told apart, as a message's are.
+var probeLinks = MessageLinks{
+	Unsubscribe: "https://probe.invalid" + UnsubscribePath + "?token=probe",
+	Preferences: "https://probe.invalid" + PreferencesPath + "?token=probe",
+	View:        "https://probe.invalid" + ViewPath + "?token=probe",
+	Confirm:     "https://probe.invalid" + ConfirmPath + "?token=probe",
 }
 
 // publishRefusal is the refusal to publish a template that has issues: their

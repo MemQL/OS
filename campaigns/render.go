@@ -1,0 +1,912 @@
+package campaigns
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"html"
+	texttemplate "html/template"
+	"io"
+	"regexp"
+	"strconv"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	nethtml "golang.org/x/net/html"
+
+	"github.com/MemQL/OS/email"
+)
+
+// render.go -- turning a template plus a recipient into a message.
+//
+// # SPF / DKIM alignment is STRUCTURAL here, not configured
+//
+// Alignment means the domain in the visible `From:` matches the domain the
+// message was authenticated as. This package cannot sign DKIM itself -- the
+// provider (Azure Communication Services, through the email package's ACS
+// sender) signs with the keys of the domain it verified for the sending
+// address. What this package CAN guarantee is that it never sets a From
+// address the provider did not authenticate as:
+//
+//   - The From ADDRESS is never CALLER-SETTABLE. `email.Message` has no From
+//     field, a caller-supplied `From:` header is refused outright
+//     (Message.Validate), and no argument to this package's builtins can name
+//     one.
+//   - The address is chosen from a `v1:campaigns:senderIdentity` row an owner
+//     declared and the send explicitly names -- resolved in identity.go and
+//     carried to the sender as `email.SendAs` beside the message, never inside
+//     it. The distinction that matters is authored-versus-arbitrary: an
+//     identity is a mailbox somebody wrote down, not free text a request
+//     supplied.
+//   - The SENDER owns the header. This package hands over a mailbox and a
+//     display name, the ACS sender builds the request from them, and nothing
+//     here writes a header line, so the escaping and injection barrier stays
+//     in one place. The display name cannot affect alignment, which is a
+//     property of the address, and ACS shows the name registered for the
+//     address rather than one it is sent.
+//   - `Reply-To` is set per identity, and that is the correct escape valve --
+//     it steers replies without touching the authenticated identity.
+//
+// So there is no "alignment check" to run, and there is one way to misalign
+// that an owner owns: declaring an identity whose address the connection may
+// not send as. No preflight can verify that -- it is the provider's state --
+// and the honest check is the provider's own refusal.
+//
+// # The unsubscribe surface is TWO things, and both are required
+//
+//  1. The RFC 8058 header pair -- `List-Unsubscribe` carrying an https
+//     URI, and `List-Unsubscribe-Post: List-Unsubscribe=One-Click`. This
+//     is what the mailbox provider's own "unsubscribe" button uses. It is
+//     machine-facing, and it is what the large providers now require of
+//     anyone who sends at volume.
+//  2. A visible link in the body. The header serves the provider's UI;
+//     a person reading the message in a client that does not surface it
+//     needs somewhere to click. Appending it is not optional politeness --
+//     the legal requirement is a working opt-out the RECIPIENT can find.
+//
+// Both carry the same sealed token, so they cannot disagree about who is
+// unsubscribing.
+//
+// # The footer is the default, and a template can carry its own
+//
+// A message gets the footer below unless its template already links to the
+// unsubscribe page, which is what {{unsubscribeUrl}} is for: a layout with a
+// footer of its own puts the tag in it and is not given a second one. The header
+// pair is there either way. Deciding that is a judgement about what a person
+// would SEE, so it is made per part and from the tokenized HTML, not from a
+// search of the text (see planHTML and textCarriesTag).
+//
+// The footer names who the person subscribed to: the sending identity's display
+// name, else the organization, else "this mailing list" (footerSender). It never
+// names the template's subject.
+//
+// # Where the footer sits
+//
+// Inside the body, at the start of the template's last real closing body tag
+// (else its last closing html tag, else the end), and nowhere else is touched:
+// every other byte of the template is sent as written (see completeHTML). A
+// footer written after the last byte of an ordinary document lands after
+// </html>, and one written after a template that ends in an open tag, an
+// unterminated comment or a style element lands INSIDE the unfinished construct,
+// where no client shows it. The second is refused instead, with a sentence for
+// the template's author, because a message with no footer is the one thing this
+// package must not send.
+
+const (
+	headerListUnsubscribe     = "List-Unsubscribe"
+	headerListUnsubscribePost = "List-Unsubscribe-Post"
+	oneClickValue             = "List-Unsubscribe=One-Click"
+)
+
+// RenderOptions carries what a rendered message needs beyond the template and
+// the recipient.
+//
+// A struct rather than more positional parameters because every field here
+// but Links is OPTIONAL in the honest sense -- its zero value renders the
+// message without it -- and because the alternative grows a three-argument
+// function into a seven-argument one whose call sites nobody can read.
+type RenderOptions struct {
+	// ReplyTo is the resolved Reply-To for this send: the sending identity's.
+	// Empty sets none, and replies go to the sending address.
+	ReplyTo string
+
+	// AccountName backs {{accountName}}. Empty is correct: the tag then renders
+	// as an empty string rather than staying literal, because "no organization
+	// name" is an ANSWER, whereas an unknown tag is a typo.
+	//
+	// It is also the footer's second choice of who the person subscribed to,
+	// after SenderName.
+	AccountName string
+
+	// SenderName is who the footer says the person subscribed to: the display
+	// name of the identity the message is sent as, which callers take from
+	// the resolved identity's SendAs.FromName. Empty falls back to AccountName
+	// and then to "this mailing list" (footerSender).
+	SenderName string
+
+	// CampaignName backs {{campaignName}}: the template's subject, which the
+	// message shows cut to maxCampaignNameRunes, as its view link carries it.
+	CampaignName string
+
+	// Links is every address the message can point at. Links.Unsubscribe is
+	// required: it is the footer's link and the List-Unsubscribe header, and
+	// renderMessage refuses a message without one. The other three back
+	// {{preferencesUrl}}, {{viewUrl}} and {{confirmUrl}}, and an empty one
+	// renders its tag empty.
+	Links MessageLinks
+}
+
+// mergeReplacers builds the pair of substituters for one message.
+//
+// # Still not a template engine, and the closed set is what keeps it so
+//
+// The set is EIGHT fixed tags -- {{displayName}}, {{email}}, {{campaignName}},
+// {{accountName}} and the four link tags {{unsubscribeUrl}},
+// {{preferencesUrl}}, {{viewUrl}} and {{confirmUrl}} -- plus
+// {{fields.<key>}} for each key the recipient actually carries. The reason
+// that is not a slide toward an expression evaluator is worth stating
+// precisely, because "a closed set" sounds like the same argument every
+// template language starts from.
+//
+// What makes this safe is not the SIZE of the set, it is that every member is
+// ENUMERATED BEFORE THE BODY IS READ. strings.NewReplacer is handed a literal
+// list of exact strings; the body is never parsed, no path is ever evaluated,
+// and a tag that is not on the list is not a lookup that returns nothing --
+// it is text nobody looked at. So there is no expression to inject into,
+// nothing recursive, no way for one substituted value to become another tag,
+// and no attacker-supplied string that can name a value the organization did
+// not put there. {{fields.<key>}} widens the LIST from the recipient's own row
+// and still cannot widen the GRAMMAR: an unknown key contributes no entry.
+//
+// A template's body is text an organization wrote that goes to thousands of
+// strangers. An expression evaluator in that position is an injection surface
+// with a mailing list attached, and it stays out.
+//
+// # The TWO-REPLACER asymmetry, and why every new tag has to be in both
+//
+// `displayName` and every `fields.*` value are RECIPIENT-supplied -- they
+// arrive on an imported roster, which is the one part of a send the
+// organization did not author. The HTML path must escape them; the text path
+// must NOT, because text/plain has no markup context and the reader would see
+// "&amp;" where an ampersand belongs. The four link values are URLs this
+// package built, and they are escaped in the HTML replacer like everything
+// else: a value that reaches markup unescaped is the bug this layout exists to
+// prevent.
+//
+// Using one replacer for both is the bug a static analyser once caught here:
+// the footer escaped its own values while the substitution above it
+// interpolated recipient data raw. The failure mode of forgetting a tag in ONE
+// of the two is silent in both directions -- an unescaped tag in the HTML body
+// is an injection, an escaped one in the text body is visible mojibake -- so
+// both replacers are built from ONE list here rather than assembled
+// separately, and render_escaping_test.go pins each tag in both.
+const (
+	// baseMergeTagCount is the closed set: displayName, email, campaignName,
+	// accountName and the four link tags -- two slice entries each.
+	baseMergeTagCount = 16
+)
+
+func mergeReplacers(r Recipient, campaignName, accountName string, links MessageLinks) (text, html *strings.Replacer) {
+	pairs := func(escape bool) []string {
+		// CONSTANT capacity, covering the closed base set only. The fields
+		// grow the slice through append.
+		//
+		// A recipient's `fields` map is whatever columns a CSV carried -- the
+		// one caller-influenced length on the render path -- and a capacity
+		// computed from it is arithmetic on a length nobody bounds. A capacity
+		// hint is only ever an optimization: append reallocates a handful of
+		// times for a recipient with many fields, on a path that is already
+		// doing string substitution over a whole message body, so the
+		// arithmetic is gone rather than guarded.
+		out := make([]string, 0, baseMergeTagCount)
+		add := func(tag, value string) {
+			if escape {
+				value = htmlEscape(value)
+			}
+			out = append(out, mergeTagPrefix+tag+mergeTagSuffix, value)
+		}
+		add("displayName", greetingNameFor(r))
+		add("email", strings.TrimSpace(r.Email))
+		add("campaignName", strings.TrimSpace(campaignName))
+		add("accountName", strings.TrimSpace(accountName))
+		add(tagUnsubscribeURL, links.Unsubscribe)
+		add(tagPreferencesURL, links.Preferences)
+		add(tagViewURL, links.View)
+		add(tagConfirmURL, links.Confirm)
+		for key, value := range r.Fields {
+			key = strings.TrimSpace(key)
+			if key == "" {
+				continue
+			}
+			add(mergeFieldsPrefix+key, mergeValueString(value))
+		}
+		return out
+	}
+	return strings.NewReplacer(pairs(false)...), strings.NewReplacer(pairs(true)...)
+}
+
+// greetingNameFor is the {{displayName}} value: the recipient's own name,
+// falling back to the address's local part and then to "there". The fallback
+// chain exists because the tag is overwhelmingly used in a greeting, and
+// "Hi ," is worse than a slightly impersonal one.
+func greetingNameFor(r Recipient) string {
+	if name := strings.TrimSpace(r.DisplayName); name != "" {
+		return name
+	}
+	if at := strings.Index(r.Email, "@"); at > 0 {
+		return r.Email[:at]
+	}
+	return "there"
+}
+
+// mergeValueString renders one imported field value as text.
+//
+// Strings pass through. Numbers and booleans are rendered in their Go
+// spelling, which is what a CSV import produced them from anyway. Anything
+// STRUCTURED -- a nested object or list -- renders EMPTY rather than as Go's
+// %v, because "map[a:1]" in the middle of a sentence in somebody's inbox is
+// worse than a blank, and there is no spelling of a nested object that reads
+// as prose.
+func mergeValueString(v any) string {
+	switch t := v.(type) {
+	case nil:
+		return ""
+	case string:
+		return t
+	case bool:
+		return strconv.FormatBool(t)
+	case float64:
+		return strconv.FormatFloat(t, 'f', -1, 64)
+	case float32:
+		return strconv.FormatFloat(float64(t), 'f', -1, 32)
+	case int:
+		return strconv.Itoa(t)
+	case int64:
+		return strconv.FormatInt(t, 10)
+	case json.Number:
+		return t.String()
+	default:
+		return ""
+	}
+}
+
+// errNoUnsubscribeLink is the refusal for a message with no unsubscribe link. A
+// message sent without one is the thing this package exists to make
+// impossible, so it is an error at the last place it could be caught and not a
+// footer that quietly says nothing.
+var errNoUnsubscribeLink = errors.New("campaigns: a message needs its unsubscribe link")
+
+// renderMessage builds the outgoing message for one recipient.
+//
+// Personalization is the closed merge-tag set mergeReplacers documents, in
+// two replacers whose escaping asymmetry is the point. {{campaignName}} shows
+// opts.CampaignName cut to maxCampaignNameRunes, as the view link carries it.
+//
+// opts.Links.Unsubscribe is required (errNoUnsubscribeLink). It is the
+// List-Unsubscribe header, the footer's link and {{unsubscribeUrl}}; the
+// header pair is on every message, whatever the body carries.
+//
+// The sender's own checks (email.Message.Validate) are not run here: the sender
+// runs them on every message it is given, and a subject a recipient's name put
+// a line break in is refused there, never sent as a second header.
+func renderMessage(t Template, r Recipient, opts RenderOptions) (email.Message, error) {
+	if err := validateRecipientLinkLocations(t); err != nil {
+		return email.Message{}, err
+	}
+	if strings.TrimSpace(opts.Links.Unsubscribe) == "" {
+		return email.Message{}, errNoUnsubscribeLink
+	}
+	subst, substHTML := mergeReplacers(r, clipRunes(opts.CampaignName, maxCampaignNameRunes), opts.AccountName, opts.Links)
+
+	// Substitute first and append the footer after, here and in the HTML
+	// part, so nothing in the footer (a sender's name, say) is read as a tag.
+	text := subst.Replace(t.TextBody)
+	if !textCarriesTag(t.TextBody, mergeTagPrefix+tagUnsubscribeURL+mergeTagSuffix) {
+		text += fmt.Sprintf("\r\n\r\n--\r\nYou are receiving this because you subscribed to %s.\r\nUnsubscribe: %s\r\n",
+			footerSender(opts), opts.Links.Unsubscribe)
+	}
+
+	msg := email.Message{
+		To:       r.Email,
+		Subject:  subst.Replace(t.Subject),
+		TextBody: text,
+		Headers: map[string]string{
+			// Angle brackets are required by RFC 2369 -- a bare URI here
+			// is a header some clients silently ignore, which is the same
+			// as having no unsubscribe at all.
+			headerListUnsubscribe:     "<" + opts.Links.Unsubscribe + ">",
+			headerListUnsubscribePost: oneClickValue,
+		},
+	}
+	if strings.TrimSpace(t.HTMLBody) != "" {
+		var err error
+		if msg.HTMLBody, err = completeHTML(substHTML.Replace(t.HTMLBody), opts); err != nil {
+			return email.Message{}, err
+		}
+	}
+	if replyTo := strings.TrimSpace(opts.ReplyTo); replyTo != "" {
+		msg.Headers["Reply-To"] = replyTo
+	}
+	return msg, nil
+}
+
+// footerSender is who the footer says the person subscribed to: the display name
+// the message is sent under, else the organization, else "this mailing list".
+//
+// It is never built from the template's subject. Whitespace is collapsed so a
+// name with a line break in it stays one line in a plain-text footer.
+func footerSender(opts RenderOptions) string {
+	for _, name := range []string{opts.SenderName, opts.AccountName} {
+		if name = strings.Join(strings.Fields(name), " "); name != "" {
+			return name
+		}
+	}
+	return "this mailing list"
+}
+
+// templateFault is a refusal whose text is for the person who wrote the
+// template. It is a sentence that says what is wrong and what to do, and the
+// places that show it (a refused publication, a message that was not sent) show
+// it as it is, with no wrapper that would turn it back into a diagnostic.
+type templateFault string
+
+func (f templateFault) Error() string { return string(f) }
+
+const (
+	// errTemplateEndsOpen: the HTML stops inside a comment, a tag or an element
+	// whose content is text (<style>, <script>, <textarea>, <title>, <xmp>,
+	// <iframe>, <noembed>, <noframes>, <noscript>, <plaintext>). Anything
+	// written after the last byte of such a template is part of the unfinished
+	// construct, and no client shows it. The same sentence is the answer when the
+	// tokenizer found a clean spot and a client's parser still would not show what
+	// is put there (checkShown): a comment that only the tree builder sees, an
+	// element left open whose content is not the page's.
+	errTemplateEndsOpen = templateFault("This template's HTML ends inside a comment or a tag, so its unsubscribe link cannot be placed. Fix the HTML and save it again.")
+
+	// errTemplateFrames: a frameset document has no body, and a message built
+	// from one shows nothing a footer could be part of.
+	errTemplateFrames = templateFault("This template uses frames, which email cannot show.")
+
+	// errTemplateOutlookOpen: a section that Outlook does not show (<![if !mso]>
+	// or <!--[if !mso]><!-->, see readSection) is still open where the footer
+	// would go, so Outlook would not show the footer.
+	errTemplateOutlookOpen = templateFault("This template leaves an Outlook-only section open at its end, so its unsubscribe link cannot be placed. Close the section and save it again.")
+)
+
+// completeHTML adds to a substituted HTML part what every message needs and the
+// template may not carry: the unsubscribe footer, unless the template already
+// links to the unsubscribe page.
+//
+// # The template's bytes are the template's
+//
+// The footer is one fragment, put in at one byte offset (planHTML); every other
+// byte of the part is the byte the author wrote. The part is not parsed into a
+// tree and written back out. That would change what a client renders: a
+// downlevel-revealed conditional comment (<![if !mso]>) is read as an ordinary
+// comment and written as one, so Outlook shows what the author hid from it; a
+// table gains a tbody; a fragment gains an html, a head and a body; entities
+// and attributes are respelled. Email layouts put conditional comments around
+// buttons, columns and media queries, and keeping the bytes is how those reach
+// a client as they were written.
+//
+// # A fault is refused, not repaired
+//
+// The same pass finds the templates a fragment cannot be put in. Those return a
+// templateFault whether or not this message would have anything placed in it,
+// so a template is judged the same whatever links it carries, and the same when
+// it is published (publishCheck) as when it is sent.
+//
+// # What a client shows is a tree's answer
+//
+// The tokenizer reads a template alone, with scripting on and no namespaces. A
+// mail client builds a tree, with scripting off, and the two can disagree about
+// what is markup: a <noscript> whose content opens a comment, an svg <style> or
+// <![CDATA[ section, an element left open whose content is not the page's. So
+// the spot is checked again, after the pass and before anything is placed, in a
+// tree built the client's way (checkShown), and a template that fails is refused
+// with the same sentence as one that ends inside a comment. The bytes sent are
+// still the splice's: the tree only judges.
+func completeHTML(body string, opts RenderOptions) (string, error) {
+	plan, err := planHTML(body, opts.Links.Unsubscribe)
+	if err != nil {
+		return "", err
+	}
+	if err := checkShown(body, plan, opts); err != nil {
+		return "", err
+	}
+	if plan.linksToUnsubscribe {
+		return body, nil
+	}
+	// The footer goes through html/template rather than Sprintf + a manual
+	// escaper. Not scanner appeasement: `{{.URL}}` sits in an href, and
+	// html/template is CONTEXT-aware -- it applies URL escaping there and text
+	// escaping around it, and its urlFilter neutralises a `javascript:` scheme,
+	// none of which html.EscapeString knows to do. Hand-escaping into an
+	// attribute means re-deriving per call site which of those applies; this
+	// asks the standard library instead.
+	footer, err := footerTemplate(footerSender(opts), opts.Links.Unsubscribe)
+	if err != nil {
+		// Unreachable with a fixed template and string inputs; refusing to
+		// send beats mailing a body with no unsubscribe footer, which is the
+		// one thing RFC 8058 compliance cannot go out without.
+		return "", err
+	}
+	return body[:plan.insertAt] + footer + body[plan.insertAt:], nil
+}
+
+// probeUnsubscribeURL is the address checkShown puts in the footer it tries at
+// the spot. It is never sent. The check asks whether a client would show a
+// footer put there, and asks it of every template, whatever is to be placed:
+// the real footer goes in only when the template has no link of its own. The
+// same question for every message is what lets publishing and sending agree
+// about a template.
+const probeUnsubscribeURL = "https://probe.invalid/unsubscribe"
+
+// checkShown builds, the way a mail client does, the message the template would
+// make with a footer at the spot, and refuses the template when a person would
+// not be shown it. It is read-only: the bytes that are sent are the splice's,
+// and the tree only judges.
+//
+// A client parses with the HTML5 algorithm and scripting off. What is shown is an
+// element of the HTML namespace with no <template>, <noscript> or foreign-content
+// (svg, math) ancestor; a link that a comment swallowed, that sits in a
+// template, or that is an svg element, is not shown. The template's own link,
+// when it has one, has to be shown too, in the same tree: the tokenizer counted
+// it, and a client may see otherwise.
+//
+// The cost is one more pass over the part, about 0.3 ms for a 33 kB message
+// (BenchmarkCheckShown), against the round trip to the provider, so there is
+// nothing worth caching per revision.
+func checkShown(body string, plan htmlPlan, opts RenderOptions) error {
+	footer, err := footerTemplate(footerSender(opts), probeUnsubscribeURL)
+	if err != nil {
+		return err
+	}
+	doc, err := nethtml.ParseWithOptions(
+		strings.NewReader(body[:plan.insertAt]+footer+body[plan.insertAt:]),
+		nethtml.ParseOptionEnableScripting(false))
+	if err != nil {
+		return fmt.Errorf("campaigns: reading the HTML part: %w", err)
+	}
+	if !clientShows(doc, opts.Links.Unsubscribe).enough(plan.linksToUnsubscribe) {
+		return errTemplateEndsOpen
+	}
+	return nil
+}
+
+// shownByClient is what a client's tree shows of the probe and of the
+// template's own link.
+type shownByClient struct {
+	footer  bool // the probe footer's link
+	ownLink bool // a link to the message's own unsubscribe address
+}
+
+// clientShows reads a client's tree for what checkShown asks about.
+func clientShows(doc *nethtml.Node, ownURL string) (got shownByClient) {
+	eachShownElement(doc, func(n *nethtml.Node) {
+		if n.Data != "a" {
+			return
+		}
+		if href := attrValue(n, "href"); href == probeUnsubscribeURL {
+			got.footer = true
+		} else if ownURL != "" && href == ownURL {
+			got.ownLink = true
+		}
+	})
+	return got
+}
+
+// enough is whether a message with this much shown has what every message needs:
+// a spot where the footer is shown and, when the template was counted as having
+// a link of its own, that link.
+func (got shownByClient) enough(templateHasOwnLink bool) bool {
+	return got.footer && (!templateHasOwnLink || got.ownLink)
+}
+
+// eachShownElement calls visit for every element of the tree that a client
+// shows: in the HTML namespace, with no <template>, <noscript> or foreign-content
+// ancestor.
+func eachShownElement(doc *nethtml.Node, visit func(*nethtml.Node)) {
+	type frame struct {
+		node   *nethtml.Node
+		hidden bool
+	}
+	stack := []frame{{doc, false}}
+	for len(stack) > 0 {
+		f := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		hidden := f.hidden
+		if f.node.Type == nethtml.ElementNode {
+			if !hidden && f.node.Namespace == "" {
+				visit(f.node)
+			}
+			hidden = hidden || f.node.Namespace != "" || f.node.Data == "template" || f.node.Data == "noscript"
+		}
+		for c := f.node.FirstChild; c != nil; c = c.NextSibling {
+			stack = append(stack, frame{c, hidden})
+		}
+	}
+}
+
+// attrValue is the value of an element's first attribute of that name, trimmed
+// the way a browser trims a URL.
+func attrValue(n *nethtml.Node, key string) string {
+	for _, a := range n.Attr {
+		if a.Key == key {
+			return strings.TrimFunc(a.Val, isURLPadding)
+		}
+	}
+	return ""
+}
+
+// htmlPlan is what one pass over a template's HTML finds.
+type htmlPlan struct {
+	// insertAt is the byte offset the footer goes at: the start of the last real
+	// closing body tag, else of the last real closing html tag, else the end of
+	// the part. A closing tag inside a <template> is not real: it closes nothing
+	// of the document's, and a footer put before it is inside the template,
+	// where no client shows it.
+	insertAt int
+
+	// linksToUnsubscribe is whether the template has a link a client would show
+	// to the unsubscribe URL: a real <a> whose href is exactly that URL (the
+	// space and control characters around the value are dropped, as a browser
+	// drops them before it reads a URL).
+	//
+	// It is how a template that links to {{unsubscribeUrl}} itself is
+	// recognised, and it counts nothing else. The tag in a hidden preheader, an
+	// alt or title attribute, a comment, a script, the text of a link to
+	// somewhere else or the middle of a longer URL shows nobody an opt-out, so
+	// none of them stops the footer. Neither does a link inside a <template>,
+	// whose content a client does not render, or inside <svg> or <math>, whose
+	// <a> is not an HTML link. When an <a> repeats href, the first is the one a
+	// browser uses, and the tokenizer keeps only that one.
+	linksToUnsubscribe bool
+}
+
+// rawTextElements are the elements the HTML tokenizer reads the content of as
+// text, up to their own end tag; <plaintext> has none and runs to the end of
+// the input. Markup inside them is not markup: a closing body tag in a script is
+// a few characters of script. This is the tokenizer's own list.
+var rawTextElements = map[string]bool{
+	"iframe": true, "noembed": true, "noframes": true, "noscript": true,
+	"plaintext": true, "script": true, "style": true, "textarea": true,
+	"title": true, "xmp": true,
+}
+
+// planHTML reads a template's HTML once, with the HTML tokenizer, and says where
+// the footer goes and whether the template has its own link. It returns a
+// templateFault for a template the footer cannot be put in.
+//
+// # Why the tokenizer
+//
+// The tokenizer's tokens partition the bytes (x/net/html documents it): there is
+// no gap and no overlap, so the offset of a token is the sum of the lengths of
+// the tokens before it. It also knows what is a tag and what is not -- a
+// comment, a bogus comment (<![if !mso]>, <?xml ?>), the content of a script or
+// a style, an attribute value -- which no search of the string for "</body>"
+// can know. It does not build a tree, which is the point.
+//
+// # What it cannot know, and what it does about it
+//
+// It does not know which elements are still open when the document ends, so the
+// fragment lands inside whatever is. A table cell or a division left open is
+// where the footer is shown, and that is fine; an anchor left open nests the
+// footer in a link, which a client sorts out. An element whose content a client
+// does not show as HTML (<template>, <svg>, <math>) left open would hide it, and
+// so would a comment or a style that only a tree builder sees, and the tokenizer
+// cannot see that. checkShown does, in a tree built the way a client builds one,
+// and refuses what it finds. What a division with display:none hides is not
+// something either can see. What this pass refuses itself is the end of the
+// input falling inside something that swallows what follows it:
+//
+//   - a comment, a bogus comment or a doctype with no closing ">" (a comment
+//     needs "-->" or "--!>", or to be "<!-->" or "<!--->");
+//   - a start or end tag cut short, which the tokenizer reports as an error with
+//     the partial tag still in its raw bytes, or a "<" or "</" with nothing
+//     after it (a lone "<" would not swallow a tag written after it, but it is
+//     the start of a tag the template did not finish, and the template is
+//     refused for it all the same);
+//   - a raw-text element with no end tag, <plaintext> always.
+//
+// A frameset is refused for a different reason: it has no body to show a footer
+// in. A template whose spot is inside a section Outlook does not show (see
+// readSection) is refused for a third, when a footer is to go there. The pass
+// also checks that the tokens added up to the whole part, because an offset that
+// is off by one is a footer in the middle of a tag.
+func planHTML(source, unsubscribeURL string) (htmlPlan, error) {
+	z := nethtml.NewTokenizer(strings.NewReader(source))
+	plan := htmlPlan{insertAt: len(source)}
+	closingHTML := -1
+	var (
+		offset     int
+		rawText    string // the raw-text element the tokenizer is inside, if any
+		inTemplate int
+		inForeign  int
+		cutShort   bool
+		frames     bool
+		bracket    bool // the token just read is text ending in "<" or "</"
+
+		// The Outlook sections open at this point, innermost last, each true when
+		// Outlook does not show it; hiding counts the true ones. spotHiding is
+		// whether one was open where the footer will go.
+		sections   []bool
+		hiding     int
+		spotHiding bool
+		htmlHiding bool // hiding at the closing html tag closingHTML records
+	)
+	for {
+		kind := z.Next()
+		raw := z.Raw()
+		start := offset
+		offset += len(raw)
+
+		if kind == nethtml.ErrorToken {
+			if err := z.Err(); err != io.EOF {
+				return htmlPlan{}, fmt.Errorf("campaigns: reading the HTML part: %w", err)
+			}
+			// The end of the input. Whatever the last token left in its raw
+			// bytes is a tag the end cut short, and a "<" or "</" that ended the
+			// last text is the start of one.
+			cutShort = cutShort || len(raw) > 0 || bracket
+			break
+		}
+
+		// Only the last token can be cut short by the end of the input, so a
+		// bracket is judged when nothing follows it. "a<" is also a whole text
+		// token when another "<" starts a tag right after it, as in
+		// <<First Name>>, a merge tag some other tools write.
+		bracket = false
+		switch kind {
+		case nethtml.TextToken:
+			bracket = rawText == "" && (bytes.HasSuffix(raw, []byte("<")) || bytes.HasSuffix(raw, []byte("</")))
+		case nethtml.CommentToken:
+			cutShort = cutShort || !commentTerminated(raw)
+			switch section, hidesFromOutlook := readSection(raw); section {
+			case sectionOpens:
+				sections = append(sections, hidesFromOutlook)
+				if hidesFromOutlook {
+					hiding++
+				}
+			case sectionCloses:
+				if n := len(sections); n > 0 {
+					if sections[n-1] {
+						hiding--
+					}
+					sections = sections[:n-1]
+				}
+			}
+		case nethtml.DoctypeToken:
+			cutShort = cutShort || !bytes.HasSuffix(raw, []byte(">"))
+		case nethtml.StartTagToken, nethtml.SelfClosingTagToken:
+			name, hasAttr := z.TagName()
+			tag := string(name)
+			// The tokenizer reads what follows these as text, a self-closing
+			// slash notwithstanding (a start tag is a start tag).
+			if rawTextElements[tag] {
+				rawText = tag
+			}
+			frames = frames || tag == "frameset"
+			switch tag {
+			case "template":
+				// A slash on a template is ignored by the HTML parser: it opens one.
+				inTemplate++
+			case "svg", "math":
+				// In foreign content the slash is honoured: <svg/> is an empty svg.
+				if kind == nethtml.StartTagToken {
+					inForeign++
+				}
+			}
+			if tag == "a" && inTemplate == 0 && inForeign == 0 && hiding == 0 && !plan.linksToUnsubscribe {
+				plan.linksToUnsubscribe = hrefIs(z, hasAttr, unsubscribeURL)
+			}
+		case nethtml.EndTagToken:
+			name, _ := z.TagName()
+			tag := string(name)
+			if tag == rawText {
+				rawText = ""
+			}
+			switch tag {
+			case "body":
+				if inTemplate == 0 {
+					plan.insertAt, spotHiding = start, hiding > 0
+				}
+			case "html":
+				if inTemplate == 0 {
+					closingHTML, htmlHiding = start, hiding > 0
+				}
+			case "template":
+				if inTemplate > 0 {
+					inTemplate--
+				}
+			case "svg", "math":
+				if inForeign > 0 {
+					inForeign--
+				}
+			}
+		}
+	}
+
+	switch {
+	case offset != len(source):
+		return htmlPlan{}, fmt.Errorf("campaigns: reading the HTML part: the tokens cover %d of its %d bytes", offset, len(source))
+	case frames:
+		return htmlPlan{}, errTemplateFrames
+	case cutShort || rawText != "":
+		return htmlPlan{}, errTemplateEndsOpen
+	}
+	// No closing body tag: before the closing html tag if there is one, so the
+	// footer is not written after the document, else at the end.
+	if plan.insertAt == len(source) {
+		spotHiding = hiding > 0
+		if closingHTML >= 0 {
+			plan.insertAt, spotHiding = closingHTML, htmlHiding
+		}
+	}
+	// Outlook would not show a footer put where a section it hides is still open.
+	// Only a footer that is to be put there: a template with a link of its own
+	// gets none.
+	if spotHiding && !plan.linksToUnsubscribe {
+		return htmlPlan{}, errTemplateOutlookOpen
+	}
+	return plan, nil
+}
+
+// Outlook sections.
+//
+// A layout hides markup from Outlook, and shows it to every other client, with a
+// downlevel-revealed conditional: <![if !mso]> ... <![endif]>, or the same
+// written so that an HTML parser reads it as two ordinary comments,
+// <!--[if !mso]><!--> ... <!--<![endif]-->. To the tokenizer each of the four is
+// a comment, and what stands between them is markup like any other. Outlook
+// shows the markup between them only when the expression is true for it, so the
+// section is one Outlook hides when the expression is !mso.
+//
+// A footer put where such a section is still open is a footer Outlook does not
+// show, and so is a link the template has inside one: neither is a way out for
+// the person reading in Outlook. Only these two forms of !mso are read. Layouts
+// close their sections around buttons, columns and media queries, and a section
+// that is closed before the spot is no obstacle; the forms with other
+// expressions ((gte mso 9), (!mso)|(IE), !IE) either show Outlook the markup or
+// are not how layouts hide markup from it.
+var (
+	revealedSectionOpen = regexp.MustCompile(`(?is)^<!\[\s*if\s+([^\]]*?)\s*\]>$`)
+	wrappedSectionOpen  = regexp.MustCompile(`(?is)^<!--\s*\[\s*if\s+([^\]]*?)\s*\]\s*><!.*-->$`)
+	sectionClose        = regexp.MustCompile(`(?is)^(?:<!\[\s*endif\s*\]>|<!--\s*<!\[\s*endif\s*\]\s*-->)$`)
+
+	sectionOpenForms = []*regexp.Regexp{revealedSectionOpen, wrappedSectionOpen}
+)
+
+type sectionToken int
+
+const (
+	notASection sectionToken = iota
+	sectionOpens
+	sectionCloses
+)
+
+// readSection reads one comment token of the tokenizer as a boundary of an
+// Outlook section, and says whether the section it opens is one Outlook hides.
+func readSection(raw []byte) (sectionToken, bool) {
+	if bytes.IndexByte(raw, '[') < 0 {
+		return notASection, false
+	}
+	if sectionClose.Match(raw) {
+		return sectionCloses, false
+	}
+	for _, open := range sectionOpenForms {
+		if m := open.FindSubmatch(raw); m != nil {
+			return sectionOpens, hidesFromOutlook(string(m[1]))
+		}
+	}
+	return notASection, false
+}
+
+// hidesFromOutlook is whether an expression in <![if EXPRESSION]> is false for
+// Outlook, which is true for the mso feature.
+func hidesFromOutlook(expression string) bool {
+	switch strings.ToLower(strings.Join(strings.Fields(expression), "")) {
+	case "!mso", "!(mso)", "(!mso)":
+		return true
+	}
+	return false
+}
+
+// commentTerminated reports whether the raw bytes of a comment token, as the
+// tokenizer read them, end the comment. A comment ends with "-->" or "--!>" after
+// its "<!--", or is "<!-->" or "<!--->"; a bogus comment (<!x ...>, <?x ...>,
+// </ ...>, and "<![if ...]>") ends at the first ">". Bytes that merely end in
+// "-->" because the opening's own dashes are part of them ("<!--!>") do not.
+func commentTerminated(raw []byte) bool {
+	const opening = "<!--"
+	if !bytes.HasPrefix(raw, []byte(opening)) {
+		return bytes.HasSuffix(raw, []byte(">"))
+	}
+	body := raw[len(opening):]
+	return string(body) == ">" || string(body) == "->" ||
+		bytes.HasSuffix(body, []byte("-->")) || bytes.HasSuffix(body, []byte("--!>"))
+}
+
+// hrefIs reports whether the tag the tokenizer is at has an href equal to want.
+func hrefIs(z *nethtml.Tokenizer, more bool, want string) bool {
+	for more {
+		var key, val []byte
+		key, val, more = z.TagAttr()
+		if string(key) == "href" {
+			return strings.TrimFunc(string(val), isURLPadding) == want
+		}
+	}
+	return false
+}
+
+// isURLPadding is what a browser strips from both ends of a URL attribute: the
+// C0 controls and the space.
+func isURLPadding(r rune) bool { return r <= ' ' }
+
+// textCarriesTag reports whether the template's plain-text part shows tag as a
+// URL on its own: between whitespace or the ends of the text, or alone inside a
+// pair of angle brackets, which is how a plain-text message delimits one.
+//
+// Anything else is the tag inside other text -- glued to a label or a word, in
+// parentheses, at the end of a sentence -- and a client may not make it a link.
+// That is stricter than it has to be, on purpose. When this says no, the worst
+// case is a second unsubscribe line; when it says yes it stands in for the
+// footer, so a yes has to be one a reader can follow.
+func textCarriesTag(text, tag string) bool {
+	const edge rune = -1
+	for from := 0; from < len(text); {
+		i := strings.Index(text[from:], tag)
+		if i < 0 {
+			return false
+		}
+		start, end := from+i, from+i+len(tag)
+		before, after := edge, edge
+		if start > 0 {
+			before, _ = utf8.DecodeLastRuneInString(text[:start])
+		}
+		if end < len(text) {
+			after, _ = utf8.DecodeRuneInString(text[end:])
+		}
+		bounded := (before == edge || unicode.IsSpace(before)) && (after == edge || unicode.IsSpace(after))
+		if bounded || (before == '<' && after == '>') {
+			return true
+		}
+		from = end
+	}
+	return false
+}
+
+// htmlEscape delegates to the standard library rather than hand-rolling the
+// five replacements. html.EscapeString escapes exactly the five characters that
+// matter in text and in a quoted attribute, and a custom escaper is a sanitizer
+// no static analyser recognises: any reader would have to re-derive that the
+// five are sufficient for the context. The standard library carries both
+// guarantees for free.
+func htmlEscape(s string) string {
+	return html.EscapeString(s)
+}
+
+// unsubscribeFooter is parsed once. html/template is CONTEXT-aware: it knows
+// `{{.URL}}` sits inside an href and applies URL escaping plus its urlFilter
+// (which replaces a `javascript:` or `data:` scheme with "#ZgotmplZ"), while
+// `{{.Sender}}` in text position gets ordinary HTML escaping. That difference
+// is the reason this is a template rather than a Sprintf with a manual
+// escaper -- html.EscapeString applies one rule everywhere and cannot know
+// which context it landed in.
+var unsubscribeFooter = texttemplate.Must(texttemplate.New("unsubscribeFooter").Parse(
+	`<hr><p style="font-size:12px;color:#666">You are receiving this because ` +
+		`you subscribed to {{.Sender}}. <a href="{{.URL}}">Unsubscribe</a>.</p>`))
+
+// footerTemplate renders the RFC 8058 footer appended to every HTML body.
+func footerTemplate(sender, url string) (string, error) {
+	var b strings.Builder
+	if err := unsubscribeFooter.Execute(&b, struct {
+		Sender string
+		URL    string
+	}{Sender: sender, URL: url}); err != nil {
+		return "", fmt.Errorf("campaigns: rendering unsubscribe footer: %w", err)
+	}
+	return b.String(), nil
+}

@@ -200,6 +200,8 @@ func refusedAs(t *testing.T, err error, sentence string) {
 // nothing, as the register does not follow the rows: former.shop.example.test
 // for s1, and alias.shop.example for d1, each of which carries another
 // hostname, and gone.shop.example for d9, a binding that was never written.
+// Site s3 has one custom domain, d3 at news.example.test, live, which the
+// register holds for d3.
 
 // linkHostSite is a site as siteById answers it.
 func linkHostSite(id, account, hostname, status string) map[string]any {
@@ -241,6 +243,7 @@ func answerLinkHosts(t *testing.T, e *fakeEngine) {
 		linkHostSite("s2", "self", "other.example.test", "live"),
 		linkHostSite("s3", "client-b", "b-shop.example.test", "live"),
 		linkHostSite("s4", "self", "draft.example.test", "draft"),
+		linkHostDomain("d3", "s3", "client-b", "news.example.test", "live"),
 	)
 }
 
@@ -257,6 +260,7 @@ func linkHostRegister() map[string]string {
 		"former.shop.example.test": "v1:deployables:site:s1",
 		"gone.shop.example":        "v1:deployables:customDomain:d9",
 		"alias.shop.example":       "v1:deployables:customDomain:d1",
+		"news.example.test":        "v1:deployables:customDomain:d3",
 	}
 }
 

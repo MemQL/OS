@@ -1717,7 +1717,9 @@ func TestClassifyChangesOnlyThePurpose(t *testing.T) {
 
 // TestPublishRefusesWhatTheSendWouldRefuse: a template a send would refuse is
 // refused when it is published, so a template that is ready is one that can go
-// out. Each is saved as a draft, and its publication writes nothing.
+// out. Each is saved as a draft, and its publication writes nothing. The last
+// four are HTML a send could not put its unsubscribe footer in, judged as the
+// send judges it (render_placement_test.go).
 func TestPublishRefusesWhatTheSendWouldRefuse(t *testing.T) {
 	big := readyContent()
 	big["htmlBody"] = `<p><a href="{{unsubscribeUrl}}">Unsubscribe</a></p>` + strings.Repeat("a", 2<<20+1)
@@ -1739,6 +1741,16 @@ func TestPublishRefusesWhatTheSendWouldRefuse(t *testing.T) {
 			"fix these before publishing: " + tooLargeToSend},
 		{"a view link in a transactional template", map[string]any{"subject": "Your order", "textBody": "Seen online: {{viewUrl}}"}, "transactional",
 			"fix these before publishing: " + noWebCopy},
+		{"HTML that ends inside a comment", map[string]any{"subject": "Hello", "textBody": "Hello.", "htmlBody": "<p>Hello.</p><!-- draft"}, "",
+			wantEndsOpen},
+		{"HTML in frames", map[string]any{"subject": "Hello", "textBody": "Hello.", "htmlBody": `<frameset><frame src="a.html"></frameset>`}, "",
+			wantFrames},
+		{"HTML that leaves an Outlook-only section open", map[string]any{"subject": "Hello", "textBody": "Hello.",
+			"htmlBody": "<html><body><p>Hello.</p><![if !mso]><p>Not in Outlook.</p></body></html>"}, "",
+			wantOutlookOpen},
+		{"HTML whose footer a client would not show", map[string]any{"subject": "Hello", "textBody": "Hello.",
+			"htmlBody": "<html><body><p>Hello.</p><svg><style><!--</style></svg></body></html>"}, "",
+			wantEndsOpen},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			sw := newSaveWorld(t)
@@ -1841,6 +1853,7 @@ func TestTheSaveBuiltinsRefuseAsRefusals(t *testing.T) {
 		{"a publication with an issue", stored, template(saveTemplateArgs(content(func(c map[string]any) { c["htmlBody"] = `<img src="memql-asset:x">` }), revised(at, "publish"))), refused},
 		{"a publication with a tag no send fills in", stored, template(saveTemplateArgs(content(func(c map[string]any) { c["subject"] = "Hi {{nickname}}" }), revised(at, "publish"))), refused},
 		{"a publication with a recipient link in the subject", stored, template(saveTemplateArgs(content(func(c map[string]any) { c["subject"] = "Leave: {{unsubscribeUrl}}" }), revised(at, "publish"))), refused},
+		{"a publication of HTML no footer can be placed in", stored, template(saveTemplateArgs(content(func(c map[string]any) { c["htmlBody"] = "<p>Hi</p><!--" }), revised(at, "publish"))), refused},
 		{"another organization's template", func(sw *saveWorld) {
 			sw.engine.setRow(storedTemplateRow("t1", "draft", map[string]any{"accountId": "v1:accounts:account:client-b"}))
 		}, template(saveTemplateArgs(readyContent(), revised(at, "save"))), refused},
