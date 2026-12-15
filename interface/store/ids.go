@@ -64,3 +64,14 @@ func fullUser(id string) string {
 func appearanceRowID(account string) string {
 	return rowID(appearanceConcept, "interfaceAppearance", account)
 }
+
+// preferenceRowID names one person's own look in an account. account and
+// user are full ids.
+func preferenceRowID(account, user string) string {
+	return rowID(preferenceConcept, "interfacePreference", account, user)
+}
+
+// ownChoiceRowID names one person's own choice of a screen in an account.
+func ownChoiceRowID(account, user, screen string) string {
+	return rowID(ownChoiceConcept, "interfaceOwnChoice", account, user, screen)
+}

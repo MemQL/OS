@@ -26,8 +26,8 @@ func (s *service) PublicView(ctx context.Context, name string) (view.View, error
 	return s.view(ctx, primaryAccount, entry, "")
 }
 
-// viewRead is the view of a screen for a member of the account, with the
-// account's look or the one the call names, which is not saved.
+// viewRead is the view of a screen for a member of the account, as their own
+// look has it, with the look the call names, which is not saved.
 func (s *service) viewRead(ctx context.Context, args map[string]any) (view.View, error) {
 	account, err := fullAccount(text(args, "accountId"))
 	if err != nil {
@@ -41,7 +41,8 @@ func (s *service) viewRead(ctx context.Context, args map[string]any) (view.View,
 	// is about the person. The view is built on a fresh read without the
 	// holder of read failures, and what it cannot read falls back, as a
 	// visitor's does.
-	if _, _, _, err := s.enter(ctx, account); err != nil {
+	_, _, c, err := s.enter(ctx, account)
+	if err != nil {
 		return view.View{}, err
 	}
 	lookID, isText := args["look"].(string)
@@ -51,7 +52,7 @@ func (s *service) viewRead(ctx context.Context, args map[string]any) (view.View,
 	if _, known := look.ByID(lookID); lookID != "" && !known {
 		return view.View{}, invalid("a look of the instance, such as quiet")
 	}
-	return s.view(memql.ContextWithFreshRead(ctx), account, entry, lookID)
+	return s.personView(memql.ContextWithFreshRead(ctx), c, entry, lookID)
 }
 
 // view puts a screen together for an account: the version a visitor sees,
@@ -74,7 +75,7 @@ func (s *service) view(ctx context.Context, account string, entry catalogue.Entr
 		return view.View{}, err
 	}
 	brand, kit := s.brandOf(ctx, account, "")
-	return view.Assemble(entry.Contents, shown, l, st.density, brand, kit, st.draw)
+	return view.Assemble(entry.Contents, shown, l, st.density, brand, kit, st.draw, "")
 }
 
 // shown is the arrangement a visitor sees: the choice, when it is a starter
@@ -85,25 +86,12 @@ func (s *service) shown(ctx context.Context, account string, shape screen.Shape)
 	if len(starters) == 0 {
 		return screen.Arrangement{}, errors.New("interface store: the screen " + shape.Screen + " has no starter")
 	}
-	first := starters[0].Arrangement
 	choice, err := s.readChoice(ctx, account, shape.Screen)
-	chosen := text(choice, "versionId")
-	if err != nil || !versionIDForm.MatchString(chosen) {
-		return first, nil
+	if err != nil {
+		return starters[0].Arrangement, nil
 	}
-	for _, m := range starters {
-		if m.ID == chosen {
-			return m.Arrangement, nil
-		}
-	}
-	id := versionRowID(account, shape.Screen, chosen)
-	row, found, err := s.reader.Get(ctx, versionConcept, id)
-	if err != nil || !found || row.ID != id || text(row.Fields, "accountId") != account ||
-		text(row.Fields, "screen") != shape.Screen || text(row.Fields, "shape") != shape.Hash {
-		return first, nil
-	}
-	if a, ok := storedArrangement(row.Fields, shape); ok && a.ID() == chosen {
+	if a, ok := s.versionOf(ctx, account, shape, text(choice, "versionId")); ok {
 		return a, nil
 	}
-	return first, nil
+	return starters[0].Arrangement, nil
 }

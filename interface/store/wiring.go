@@ -13,8 +13,9 @@ func init() {
 	app.RegisterWiring("interface", wire)
 }
 
-// wire gives the store its reader: one row of a version, a choice or an
-// appearance by its id, as the instance; and Branding, when the node has it.
+// wire gives the store its reader: one row of a version, a vote, a choice,
+// an appearance, a person's look or a person's own choice by its id, as the
+// instance; and Branding, when the node has it.
 // On the sites node it serves the page people see, on its own host; on any
 // other node, or with a setting it needs missing, it logs why it does not.
 func wire(w *app.Wiring) error {
@@ -22,7 +23,7 @@ func wire(w *app.Wiring) error {
 	if !ok {
 		return errors.New("the interface store's provider is unavailable")
 	}
-	r, err := w.Reader(versionConcept, choiceConcept, appearanceConcept)
+	r, err := w.Reader(versionConcept, voteConcept, choiceConcept, appearanceConcept, preferenceConcept, ownChoiceConcept)
 	if err != nil {
 		return err
 	}

@@ -203,7 +203,7 @@ func (p plan) jobs(t *testing.T) []job {
 		t.Fatal("no screen to measure")
 	}
 	assemble := func(c screen.Contents, a screen.Arrangement, l look.Look, density string, k measuredKit) view.View {
-		v, err := view.Assemble(c, a, l, density, k.Brand, k.Kit, "plain")
+		v, err := view.Assemble(c, a, l, density, k.Brand, k.Kit, "plain", "")
 		if err != nil {
 			t.Fatalf("%s in %s, kit %s, room %s: %v", c.Screen, l.ID, k.ID, density, err)
 		}

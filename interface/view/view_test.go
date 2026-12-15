@@ -71,60 +71,82 @@ func TestAssembleRefusesWhatFailsACheck(t *testing.T) {
 	refused := map[string]func() (view.View, error){
 		"add-passkey's arrangement with sign-in's contents": func() (view.View, error) {
 			other := starter(t, contents(t, "add-passkey"), "split-brand")
-			return view.Assemble(signIn, other, quiet(t), "normal", brand, look.Neutral(), "plain")
+			return view.Assemble(signIn, other, quiet(t), "normal", brand, look.Neutral(), "plain", "")
 		},
 		"a kit whose light text is #777777": func() (view.View, error) {
 			k := look.Neutral()
 			k.Light.Text = "#777777"
-			return view.Assemble(signIn, a, quiet(t), "normal", brand, k, "plain")
+			return view.Assemble(signIn, a, quiet(t), "normal", brand, k, "plain", "")
 		},
 		`draw "canvas"`: func() (view.View, error) {
-			return view.Assemble(signIn, a, quiet(t), "normal", brand, look.Neutral(), "canvas")
+			return view.Assemble(signIn, a, quiet(t), "normal", brand, look.Neutral(), "canvas", "")
 		},
 		"a mark on another address": func() (view.View, error) {
 			b := view.Brand{Name: "Example", Mark: "https://example.com/logo.png"}
-			return view.Assemble(signIn, a, quiet(t), "normal", b, look.Neutral(), "plain")
+			return view.Assemble(signIn, a, quiet(t), "normal", b, look.Neutral(), "plain", "")
 		},
 		"a mark on another address, written from the root": func() (view.View, error) {
 			b := view.Brand{Name: "Example", Mark: "//example.com/logo.png"}
-			return view.Assemble(signIn, a, quiet(t), "normal", b, look.Neutral(), "plain")
+			return view.Assemble(signIn, a, quiet(t), "normal", b, look.Neutral(), "plain", "")
 		},
 		"a brand name of 81 characters": func() (view.View, error) {
 			b := view.Brand{Name: strings.Repeat("M", 81)}
-			return view.Assemble(signIn, a, quiet(t), "normal", b, look.Neutral(), "plain")
+			return view.Assemble(signIn, a, quiet(t), "normal", b, look.Neutral(), "plain", "")
 		},
 		"a dark mark on another address": func() (view.View, error) {
 			b := view.Brand{Name: "Example", Mark: mark, MarkDark: "https://example.com/logo.png"}
-			return view.Assemble(signIn, a, quiet(t), "normal", b, look.Neutral(), "plain")
+			return view.Assemble(signIn, a, quiet(t), "normal", b, look.Neutral(), "plain", "")
 		},
 		"a dark mark on another address, written from the root": func() (view.View, error) {
 			b := view.Brand{Name: "Example", MarkDark: `/\example.com/logo.png`}
-			return view.Assemble(signIn, a, quiet(t), "normal", b, look.Neutral(), "plain")
+			return view.Assemble(signIn, a, quiet(t), "normal", b, look.Neutral(), "plain", "")
 		},
 		"a kit id of 81 characters": func() (view.View, error) {
 			b := view.Brand{Name: "Example", Kit: strings.Repeat("k", 81)}
-			return view.Assemble(signIn, a, quiet(t), "normal", b, look.Neutral(), "plain")
+			return view.Assemble(signIn, a, quiet(t), "normal", b, look.Neutral(), "plain", "")
 		},
 		"a kit label of 81 characters": func() (view.View, error) {
 			b := view.Brand{Name: "Example", Label: strings.Repeat("É", 81)}
-			return view.Assemble(signIn, a, quiet(t), "normal", b, look.Neutral(), "plain")
+			return view.Assemble(signIn, a, quiet(t), "normal", b, look.Neutral(), "plain", "")
 		},
 		"an empty brand name": func() (view.View, error) {
-			return view.Assemble(signIn, a, quiet(t), "normal", view.Brand{}, look.Neutral(), "plain")
+			return view.Assemble(signIn, a, quiet(t), "normal", view.Brand{}, look.Neutral(), "plain", "")
 		},
 		`density "huge"`: func() (view.View, error) {
-			return view.Assemble(signIn, a, quiet(t), "huge", brand, look.Neutral(), "plain")
+			return view.Assemble(signIn, a, quiet(t), "huge", brand, look.Neutral(), "plain", "")
 		},
 		"no density": func() (view.View, error) {
-			return view.Assemble(signIn, a, quiet(t), "", brand, look.Neutral(), "plain")
+			return view.Assemble(signIn, a, quiet(t), "", brand, look.Neutral(), "plain", "")
 		},
 		`density "Roomy"`: func() (view.View, error) {
-			return view.Assemble(signIn, a, quiet(t), "Roomy", brand, look.Neutral(), "plain")
+			return view.Assemble(signIn, a, quiet(t), "Roomy", brand, look.Neutral(), "plain", "")
 		},
+		`mode "dim"`: func() (view.View, error) {
+			return view.Assemble(signIn, a, quiet(t), "normal", brand, look.Neutral(), "plain", "dim")
+		},
+		`mode "Dark"`: func() (view.View, error) {
+			return view.Assemble(signIn, a, quiet(t), "normal", brand, look.Neutral(), "plain", "Dark")
+		},
+	}
+	for _, mode := range []string{"auto", "light", "dark", ""} {
+		t.Run("mode "+mode, func(t *testing.T) {
+			v, err := view.Assemble(signIn, a, quiet(t), "normal", brand, look.Neutral(), "plain", mode)
+			if err != nil {
+				t.Fatalf("Assemble: %v", err)
+			}
+			raw, err := json.Marshal(v)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if v.Mode != mode || (mode == "") == strings.Contains(string(raw), `"mode"`) ||
+				mode != "" && !strings.Contains(string(raw), `"mode":"`+mode+`"`) {
+				t.Fatalf("Mode %q, want %q; JSON %.80s…", v.Mode, mode, raw)
+			}
+		})
 	}
 	for _, density := range []string{"compact", "normal", "roomy"} {
 		t.Run("density "+density, func(t *testing.T) {
-			v, err := view.Assemble(signIn, a, quiet(t), density, brand, look.Neutral(), "plain")
+			v, err := view.Assemble(signIn, a, quiet(t), density, brand, look.Neutral(), "plain", "")
 			if err != nil {
 				t.Fatalf("Assemble: %v", err)
 			}
@@ -168,7 +190,7 @@ func TestAssembleRefusesWhatFailsACheck(t *testing.T) {
 	}
 	for name, c := range accepted {
 		t.Run(name, func(t *testing.T) {
-			v, err := view.Assemble(signIn, a, quiet(t), "normal", c.brand, c.kit, "plain")
+			v, err := view.Assemble(signIn, a, quiet(t), "normal", c.brand, c.kit, "plain", "")
 			if err != nil {
 				t.Fatalf("Assemble: %v", err)
 			}
@@ -184,7 +206,7 @@ func TestAssembleRefusesWhatFailsACheck(t *testing.T) {
 
 func TestAssembleLeavesOutHowColoursAreWorkedOut(t *testing.T) {
 	signIn := contents(t, "sign-in")
-	v, err := view.Assemble(signIn, starter(t, signIn, "split-brand"), quiet(t), "normal", view.Brand{Name: "Example"}, look.Neutral(), "plain")
+	v, err := view.Assemble(signIn, starter(t, signIn, "split-brand"), quiet(t), "normal", view.Brand{Name: "Example"}, look.Neutral(), "plain", "")
 	if err != nil {
 		t.Fatalf("Assemble: %v", err)
 	}
@@ -242,7 +264,7 @@ func TestValuesCarryNameFamilyAndSkin(t *testing.T) {
 
 func TestGoldenView(t *testing.T) {
 	signIn := contents(t, "sign-in")
-	v, err := view.Assemble(signIn, starter(t, signIn, "split-brand"), quiet(t), "normal", view.Brand{Name: "Example"}, look.Neutral(), "plain")
+	v, err := view.Assemble(signIn, starter(t, signIn, "split-brand"), quiet(t), "normal", view.Brand{Name: "Example"}, look.Neutral(), "plain", "")
 	if err != nil {
 		t.Fatalf("Assemble: %v", err)
 	}
@@ -304,7 +326,7 @@ func TestGoldenParts(t *testing.T) {
 		part := kitPart{Brand: k.brand, Colours: map[string]view.Colours{}}
 		for _, l := range look.Looks() {
 			// Through Assemble, so every kit here is one a view may carry.
-			v, err := view.Assemble(signIn, a, l, "normal", k.brand, k.kit, "plain")
+			v, err := view.Assemble(signIn, a, l, "normal", k.brand, k.kit, "plain", "")
 			if err != nil {
 				t.Fatalf("kit %s, look %s: %v", name, l.ID, err)
 			}
@@ -354,7 +376,7 @@ func TestGoldenSample(t *testing.T) {
 func TestBuiltInViews(t *testing.T) {
 	views := map[string]view.View{}
 	for _, c := range shipped() {
-		v, err := view.Assemble(c, starter(t, c, "centered-plain"), quiet(t), "normal", view.Brand{Name: "MemQL OS"}, look.Neutral(), "plain")
+		v, err := view.Assemble(c, starter(t, c, "centered-plain"), quiet(t), "normal", view.Brand{Name: "MemQL OS"}, look.Neutral(), "plain", "")
 		if err != nil {
 			t.Fatalf("%s: %v", c.Screen, err)
 		}

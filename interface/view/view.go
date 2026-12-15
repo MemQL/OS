@@ -23,6 +23,10 @@ var draws = []string{"plain"}
 // Densities are the rooms a view may be drawn in, from the tightest.
 var Densities = []string{"compact", "normal", "roomy"}
 
+// Modes are the modes a view may be drawn in: as the device says, light or
+// dark.
+var Modes = []string{"auto", "light", "dark"}
+
 // maxBrandName is the most characters a brand's name may have.
 const maxBrandName = 80
 
@@ -67,7 +71,8 @@ type View struct {
 	Density     string             `json:"density"` // the room: one of Densities
 	Brand       Brand              `json:"brand"`
 	Colours     Colours            `json:"colours"`
-	Draw        string             `json:"draw"` // "plain"
+	Draw        string             `json:"draw"`           // "plain"
+	Mode        string             `json:"mode,omitempty"` // one of Modes, or none: as the device says
 }
 
 // Values returns the look's values a browser needs. They share the look's
@@ -90,9 +95,10 @@ func Values(l look.Look) LookValues {
 // Assemble puts one screen together for a browser, in the room density. It
 // refuses contents, an arrangement, a look, a brand or a kit that fails its
 // check, an arrangement made for other contents, a density not one of
-// Densities, and a way to draw other than "plain". A kit's own colours are
-// kept as given, in either case.
-func Assemble(c screen.Contents, a screen.Arrangement, l look.Look, density string, b Brand, k look.Kit, draw string) (View, error) {
+// Densities, a way to draw other than "plain" and a mode that is neither
+// empty nor one of Modes. A kit's own colours are kept as given, in either
+// case.
+func Assemble(c screen.Contents, a screen.Arrangement, l look.Look, density string, b Brand, k look.Kit, draw, mode string) (View, error) {
 	if err := c.Check(); err != nil {
 		return View{}, fmt.Errorf("contents: %w", err)
 	}
@@ -114,6 +120,9 @@ func Assemble(c screen.Contents, a screen.Arrangement, l look.Look, density stri
 	if !slices.Contains(draws, draw) {
 		return View{}, fmt.Errorf("draw %q is not one of %v", draw, draws)
 	}
+	if mode != "" && !slices.Contains(Modes, mode) {
+		return View{}, fmt.Errorf("mode %q is not one of %v", mode, Modes)
+	}
 	return View{
 		Format:      Format,
 		Screen:      c.Screen,
@@ -128,6 +137,7 @@ func Assemble(c screen.Contents, a screen.Arrangement, l look.Look, density stri
 			Dark:  look.Derive(l, k.Dark, true),
 		},
 		Draw: draw,
+		Mode: mode,
 	}, nil
 }
 

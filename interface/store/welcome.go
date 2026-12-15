@@ -14,9 +14,6 @@ import (
 // signInScreen is the screen a way of the sign-in example applies to.
 const signInScreen = "identity/sign-in"
 
-// signInKind is the kind of example whose ways the sign-in screen may wear.
-const signInKind = "signin"
-
 // wear is the look a browser asks screens before sign-in to wear: a look's
 // id, a kit's id, a room and a way of the sign-in example. An empty value is
 // not given.
@@ -60,7 +57,7 @@ func (s *service) PublicViewIn(ctx context.Context, name string, w wear) (view.V
 		return v, nil
 	}
 	a := v.Arrangement
-	if way, ok := signInWay(w.way); ok && screen.Check(way, entry.Contents.Shape()) == nil {
+	if way, ok := wayOfSignIn(w.way); ok && screen.Check(way, entry.Contents.Shape()) == nil {
 		a = way
 	}
 	density := v.Density
@@ -68,7 +65,7 @@ func (s *service) PublicViewIn(ctx context.Context, name string, w wear) (view.V
 		density = w.density
 	}
 	brand, kit := s.brandOf(ctx, primaryAccount, w.kit)
-	return view.Assemble(v.Contents, a, l, density, brand, kit, v.Draw)
+	return view.Assemble(v.Contents, a, l, density, brand, kit, v.Draw, "")
 }
 
 // known keeps of w the values on their lists, for the screen name.
@@ -82,14 +79,14 @@ func (s *service) known(ctx context.Context, name string, w wear) wear {
 	if !slices.Contains(view.Densities, w.density) {
 		w.density = ""
 	}
-	if _, ok := signInWay(w.way); !ok || name != signInScreen {
+	if _, ok := wayOfSignIn(w.way); !ok || name != signInScreen {
 		w.way = ""
 	}
 	return w
 }
 
-// signInWay is the arrangement of the sign-in example's way with the id.
-func signInWay(id string) (screen.Arrangement, bool) {
+// wayOfSignIn is the arrangement of the sign-in example's way with the id.
+func wayOfSignIn(id string) (screen.Arrangement, bool) {
 	kind, ok := examples.ByID(signInKind)
 	if !ok {
 		return screen.Arrangement{}, false

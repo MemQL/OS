@@ -345,7 +345,7 @@ func TestEveryWayAssembles(t *testing.T) {
 	for _, l := range look.Looks() {
 		for _, k := range examples.Kinds() {
 			for _, w := range k.Ways {
-				if _, err := view.Assemble(k.Contents, w.Arrangement, l, "normal", brand, look.Neutral(), "plain"); err != nil {
+				if _, err := view.Assemble(k.Contents, w.Arrangement, l, "normal", brand, look.Neutral(), "plain", ""); err != nil {
 					t.Errorf("%s %s in %s: %v", k.ID, w.ID, l.ID, err)
 				}
 			}

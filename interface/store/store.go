@@ -1,8 +1,9 @@
 // Package store is the interface's own part of the node: the versions of its
 // screens made for an account, the votes on them, the version each account
-// shows and the account's look, kept as records of the domain interface; the
-// operations on them, run by the plug-in interfaceStore; and the view of a
-// screen put together for a person or for a visitor before sign-in.
+// shows, the account's look, and each person's own look and own choice of
+// version, kept as records of the domain interface; the operations on them,
+// run by the plug-in interfaceStore; and the view of a screen put together
+// for a person or for a visitor before sign-in.
 package store
 
 import (
@@ -34,6 +35,8 @@ const (
 	choiceConcept  = "v1:interface:interfaceChoice"
 
 	appearanceConcept = "v1:interface:interfaceAppearance"
+	preferenceConcept = "v1:interface:interfacePreference"
+	ownChoiceConcept  = "v1:interface:interfaceOwnChoice"
 
 	resultConcept = "integration:" + PluginName + ":result"
 )
@@ -48,11 +51,18 @@ const (
 	opAppearanceRead = "appearanceRead"
 	opAppearanceSet  = "appearanceSet"
 	opViewRead       = "viewRead"
+
+	opLookRead        = "lookRead"
+	opLookSet         = "lookSet"
+	opLookSaveWelcome = "lookSaveWelcome"
+	opLookSnooze      = "lookSnooze"
+	opOwnChoiceSet    = "ownChoiceSet"
+	opOwnChoiceClear  = "ownChoiceClear"
 )
 
 func init() {
 	dsl.RegisterTree("interface", tree)
-	for _, concept := range []string{versionConcept, voteConcept, choiceConcept, appearanceConcept} {
+	for _, concept := range []string{versionConcept, voteConcept, choiceConcept, appearanceConcept, preferenceConcept, ownChoiceConcept} {
 		memql.RegisterOrganizationOwned(concept, "app:interface")
 		memql.RegisterWriteGuard(concept, guardWrite)
 	}
@@ -99,7 +109,7 @@ func (s *service) Capabilities() []memql.IntegrationCapability {
 			return []memorynodes.MemoryNode{{ID: id, Concept: resultConcept, Type: memorynodes.NodeTypeObject, CreatedAt: s.now().UTC(), Payload: payload}}, nil
 		}})
 	}
-	for _, op := range []string{opList, opGenerate, opVote, opSelect} {
+	for _, op := range []string{opList, opGenerate, opVote, opSelect, opOwnChoiceSet, opOwnChoiceClear} {
 		add(op, func(ctx context.Context, args map[string]any) (string, any, error) {
 			l, err := s.do(ctx, op, args)
 			return l.Screen, l, err
@@ -109,6 +119,12 @@ func (s *service) Capabilities() []memql.IntegrationCapability {
 		add(op, func(ctx context.Context, args map[string]any) (string, any, error) {
 			a, err := s.appearance(ctx, op, args)
 			return a.AccountID, a, err
+		})
+	}
+	for _, op := range []string{opLookRead, opLookSet, opLookSaveWelcome, opLookSnooze} {
+		add(op, func(ctx context.Context, args map[string]any) (string, any, error) {
+			l, err := s.ownLook(ctx, op, args)
+			return text(args, "accountId"), l, err
 		})
 	}
 	add(opViewRead, func(ctx context.Context, args map[string]any) (string, any, error) {

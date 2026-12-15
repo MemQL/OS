@@ -126,7 +126,9 @@ type memoryRows struct {
 }
 
 func newRows() *memoryRows {
-	return &memoryRows{rows: map[string]map[string]map[string]any{versionConcept: {}, voteConcept: {}, choiceConcept: {}, appearanceConcept: {}}, page: 3}
+	return &memoryRows{rows: map[string]map[string]map[string]any{
+		versionConcept: {}, voteConcept: {}, choiceConcept: {}, appearanceConcept: {}, preferenceConcept: {}, ownChoiceConcept: {},
+	}, page: 3}
 }
 
 var mutationConcept = map[string]string{
@@ -134,6 +136,8 @@ var mutationConcept = map[string]string{
 	saveVote:       voteConcept,
 	saveChoice:     choiceConcept,
 	saveAppearance: appearanceConcept,
+	savePreference: preferenceConcept,
+	saveOwnChoice:  ownChoiceConcept,
 }
 
 func (m *memoryRows) put(concept, id string, row map[string]any) {
@@ -235,7 +239,7 @@ func (m *memoryRows) read(ctx context.Context, query string, args map[string]any
 
 // Get is the instance's reader, over the same rows.
 func (m *memoryRows) Get(_ context.Context, concept, id string) (app.Row, bool, error) {
-	if concept != versionConcept && concept != choiceConcept && concept != appearanceConcept {
+	if !slices.Contains([]string{versionConcept, voteConcept, choiceConcept, appearanceConcept, preferenceConcept, ownChoiceConcept}, concept) {
 		return app.Row{}, false, fmt.Errorf("this reader does not read %s", concept)
 	}
 	row := m.get(concept, id)

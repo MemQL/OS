@@ -67,3 +67,64 @@ builtin interfaceViewRead {
   screen     string!
   look       string
 }
+
+@sdk
+@executor("integration.interfaceStore.lookRead")
+@requiresCapability("execute", "app:interface")
+@description("Read the caller's own look in one account: the style, kit, room and mode they set, what their screens are drawn with, their taste and picks, and whether home should offer picking. Any member of the account may read their own.")
+builtin interfaceLookRead {
+  accountId  string!
+}
+
+@sdk
+@executor("integration.interfaceStore.lookSet")
+@requiresCapability("execute", "app:interface")
+@description("Set the caller's own style, kit, room or mode in one account, each one given; an empty text sets it back to the account's. Any member of the account may set their own.")
+builtin interfaceLookSet {
+  accountId  string!
+  look       string
+  kit        string
+  density    string
+  mode       string
+}
+
+@sdk
+@executor("integration.interfaceStore.lookSaveWelcome")
+@requiresCapability("execute", "app:interface")
+@description("Save the result of the caller's picking in one account: style, kit, room, mode, and the taste and picks as JSON text. Any member of the account may save their own.")
+builtin interfaceLookSaveWelcome {
+  accountId  string!
+  look       string!
+  kit        string!
+  density    string!
+  mode       string!
+  taste      string!
+  picks      string!
+}
+
+@sdk
+@executor("integration.interfaceStore.lookSnooze")
+@requiresCapability("execute", "app:interface")
+@description("Put off the caller's offer to pick a look in one account. Any member of the account may put off their own.")
+builtin interfaceLookSnooze {
+  accountId  string!
+}
+
+@sdk
+@executor("integration.interfaceStore.ownChoiceSet")
+@requiresCapability("execute", "app:interface")
+@description("Choose, for the caller alone, the version of one screen they see in one account: a starter of the screen or a version the account keeps for it. Any member of the account may choose for themselves.")
+builtin interfaceOwnChoiceSet {
+  accountId  string!
+  screen     string!
+  versionId  string!
+}
+
+@sdk
+@executor("integration.interfaceStore.ownChoiceClear")
+@requiresCapability("execute", "app:interface")
+@description("Clear the caller's own choice of version for one screen in one account. Any member of the account may clear their own.")
+builtin interfaceOwnChoiceClear {
+  accountId  string!
+  screen     string!
+}

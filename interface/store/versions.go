@@ -32,6 +32,7 @@ type listing struct {
 	Shape     string       `json:"shape"`
 	Default   string       `json:"default"`
 	Chosen    string       `json:"chosen"`
+	Mine      string       `json:"mine"` // the caller's own choice, or empty
 	MayManage bool         `json:"mayManage"`
 	Limit     int          `json:"limit"`
 	Generated int          `json:"generated"`
@@ -66,6 +67,9 @@ type state struct {
 	votes     map[string]voteRow // by row id
 	choice    map[string]any     // the stored choice, nil when there is none or it is not this screen's
 	choiceErr error
+	own       map[string]any // the caller's own choice as stored, nil when there is none
+	ownErr    error
+	mine      string // the caller's own choice, when it is of this shape
 }
 
 // do runs one operation for the caller and answers with the screen's list.
@@ -108,6 +112,14 @@ func (s *service) do(ctx context.Context, op string, args map[string]any) (listi
 			return listing{}, err
 		}
 		act = func(ctx context.Context, c caller, st *state) error { return s.choose(ctx, c, st, id) }
+	case opOwnChoiceSet:
+		id, err := versionIDOf(args)
+		if err != nil {
+			return listing{}, err
+		}
+		act = func(ctx context.Context, c caller, st *state) error { return s.chooseOwn(ctx, c, st, id) }
+	case opOwnChoiceClear:
+		act = s.clearOwn
 	default:
 		return listing{}, errors.New("interface store: unknown operation " + op)
 	}
@@ -130,7 +142,7 @@ func (s *service) do(ctx context.Context, op string, args map[string]any) (listi
 }
 
 // load reads the screen's stored versions and votes as the caller, and its
-// choice as the instance.
+// choice and the caller's own choice as the instance.
 func (s *service) load(ctx context.Context, c caller, entry catalogue.Entry) (*state, error) {
 	shape := entry.Contents.Shape()
 	st := &state{entry: entry, shape: shape, votes: map[string]voteRow{}}
@@ -163,6 +175,10 @@ func (s *service) load(ctx context.Context, c caller, entry catalogue.Entry) (*s
 		st.votes[text(row, "id")] = voteRow{versionID: text(row, "versionId"), voterID: text(row, "voterId"), value: text(row, "value")}
 	}
 	st.choice, st.choiceErr = s.readChoice(ctx, c.account, shape.Screen)
+	st.own, st.ownErr = s.readOwnChoice(ctx, c, shape.Screen)
+	if text(st.own, "shape") == shape.Hash {
+		st.mine = text(st.own, "versionId")
+	}
 	return st, nil
 }
 
@@ -232,6 +248,9 @@ func (st *state) listing(c caller) listing {
 	}
 	if chosen := text(st.choice, "versionId"); chosen != "" && st.has(chosen) {
 		l.Chosen = chosen
+	}
+	if st.mine != "" && st.has(st.mine) {
+		l.Mine = st.mine
 	}
 	l.Default = l.Chosen
 	if l.Default == "" && len(st.versions) > 0 {

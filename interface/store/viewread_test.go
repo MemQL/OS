@@ -30,15 +30,24 @@ func sameView(t *testing.T, got, want view.View) {
 	}
 }
 
-// freshView is the view every account starts with.
+// freshView is the view every account starts with, before sign-in.
 func freshView(t *testing.T, name string) view.View {
 	t.Helper()
 	e, _ := catalogue.Screen(name)
 	quiet, _ := look.ByID("quiet")
-	v, err := view.Assemble(e.Contents, generate.Starters(e.Contents.Shape())[0].Arrangement, quiet, "normal", view.Brand{Name: testBrandName, Kit: "neutral"}, look.Neutral(), "plain")
+	v, err := view.Assemble(e.Contents, generate.Starters(e.Contents.Shape())[0].Arrangement, quiet, "normal", view.Brand{Name: testBrandName, Kit: "neutral"}, look.Neutral(), "plain", "")
 	if err != nil {
 		t.Fatal(err)
 	}
+	return v
+}
+
+// freshPersonView is the view every person starts with: as before sign-in,
+// in the device's mode.
+func freshPersonView(t *testing.T, name string) view.View {
+	t.Helper()
+	v := freshView(t, name)
+	v.Mode = "auto"
 	return v
 }
 
@@ -49,14 +58,14 @@ func TestViewOfAFreshScreen(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", who, err)
 		}
-		sameView(t, v, freshView(t, "identity/sign-in"))
+		sameView(t, v, freshPersonView(t, "identity/sign-in"))
 	}
 	for _, e := range catalogue.All() {
 		v, err := f.s.viewRead(as(viewer), signIn(map[string]any{"screen": e.Contents.Screen}))
 		if err != nil {
 			t.Fatalf("%s: %v", e.Contents.Screen, err)
 		}
-		sameView(t, v, freshView(t, e.Contents.Screen))
+		sameView(t, v, freshPersonView(t, e.Contents.Screen))
 	}
 	if len(f.rows.seen()) != 0 {
 		t.Error("a view wrote")
@@ -245,6 +254,11 @@ func TestPublicViewShowsTheChosenDefault(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A person's view is the visitor's, in the device's mode.
+	if signedIn.Mode != "auto" {
+		t.Errorf("the signed-in view's mode is %q", signedIn.Mode)
+	}
+	signedIn.Mode = ""
 	sameView(t, v, signedIn)
 	first := generate.Starters(signInShape(t))[0].ID
 

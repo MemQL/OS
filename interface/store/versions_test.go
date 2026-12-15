@@ -110,7 +110,7 @@ func TestTheListAsTheWireSeesIt(t *testing.T) {
 		names = append(names, c.Name)
 	}
 	slices.Sort(names)
-	if want := []string{opAppearanceRead, opAppearanceSet, opSelect, opGenerate, opList, opVote, opViewRead}; !slices.Equal(names, want) {
+	if want := []string{opAppearanceRead, opAppearanceSet, opSelect, opLookRead, opLookSaveWelcome, opLookSet, opLookSnooze, opOwnChoiceClear, opOwnChoiceSet, opGenerate, opList, opVote, opViewRead}; !slices.Equal(names, want) {
 		t.Fatalf("capabilities %v, want %v", names, want)
 	}
 	for _, c := range caps {
@@ -128,7 +128,7 @@ func TestTheListAsTheWireSeesIt(t *testing.T) {
 		if err := json.Unmarshal(nodes[0].Payload, &row); err != nil {
 			t.Fatal(err)
 		}
-		for _, key := range []string{"accountId", "screen", "label", "shape", "default", "chosen", "mayManage", "limit", "generated", "versions", "screens"} {
+		for _, key := range []string{"accountId", "screen", "label", "shape", "default", "chosen", "mayManage", "limit", "generated", "versions", "screens", "mine"} {
 			if _, ok := row[key]; !ok {
 				t.Errorf("the row has no %s", key)
 			}

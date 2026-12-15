@@ -334,6 +334,40 @@ func TestInterfaceStoreLive(t *testing.T) {
 	}
 	t.Logf("the owner made the kit Harbor with an SVG symbol of mode any and chose it: the view's brand is %q, its mark %.30s…, its light background %v",
 		brand["name"], mark, object(object(branded, "colours"), "light")["background"])
+
+	// A member's own look: saved, read back, and followed by their view of
+	// os/home, while the owner's view keeps the account's.
+	home := map[string]any{"accountId": "self", "screen": "os/home"}
+	mine := mustRun("user", "interfaceLookRead", self)
+	if mine["has"] != false || mine["card"] != "first" || object(mine, "effective")["look"] != "paper" || object(mine, "effective")["mode"] != "auto" {
+		t.Errorf("the user's look before saving: %v", mine)
+	}
+	offered, _ := object(mine, "effective")["kit"].(string)
+	saved := mustRun("user", "interfaceLookSaveWelcome", map[string]any{"accountId": "self", "look": "tidy", "kit": offered, "density": "roomy", "mode": "dark",
+		"taste": `{ "ways": {"signin": "split"}, "v": 1 }`, "picks": `[{"kind":"signin","step":"layout","shown":["panel","split"],"chosen":"split"}]`})
+	const canonical = `map[looks:map[] traits:map[] v:1 ways:map[signin:split]]`
+	mine = mustRun("user", "interfaceLookRead", self)
+	if saved["has"] != true || mine["has"] != true || mine["look"] != "tidy" || mine["kit"] != offered || mine["density"] != "roomy" || mine["mode"] != "dark" ||
+		fmt.Sprint(mine["taste"]) != canonical || mine["card"] != "none" || mine["pickedAt"] == "" || object(mine, "effective")["signInWay"] != "split" {
+		t.Errorf("the user's look read back: %v", mine)
+	}
+	homeStarters := versions(mustRun("user", "interfaceVersionList", home))
+	pick := homeStarters[len(homeStarters)-1]["id"].(string)
+	if l := mustRun("user", "interfaceOwnChoiceSet", map[string]any{"accountId": "self", "screen": "os/home", "versionId": pick}); l["mine"] != pick {
+		t.Errorf("the user's own choice: mine %v", l["mine"])
+	}
+	own := mustRun("user", "interfaceViewRead", home)
+	if object(own, "look")["id"] != "tidy" || own["density"] != "roomy" || own["mode"] != "dark" || object(own, "brand")["kit"] != offered || own["version"] != pick {
+		t.Errorf("the user's view of os/home: look %v room %v mode %v kit %v version %v", object(own, "look")["id"], own["density"], own["mode"], object(own, "brand")["kit"], own["version"])
+	}
+	theirs := mustRun("owner", "interfaceViewRead", home)
+	if object(theirs, "look")["id"] != "paper" || theirs["mode"] != "auto" || theirs["version"] == pick {
+		t.Errorf("the owner's view of os/home after the user's look: look %v mode %v version %v", object(theirs, "look")["id"], theirs["mode"], theirs["version"])
+	}
+	if n := len(rows("v1:interface:interfacePreference")); n != 1 {
+		t.Errorf("%d preference rows, want the user's one", n)
+	}
+	t.Logf("the user saved tidy, kit %s, roomy, dark and a taste, read it back in canonical form, chose a starter of os/home for themselves, and their view of os/home follows it; the owner's stays paper in auto", offered)
 }
 
 // enrolAs enrols a person under an id of the test's choosing, so that two

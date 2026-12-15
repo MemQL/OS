@@ -72,3 +72,44 @@ mutation interfaceAppearance saveInterfaceAppearance {
     stamp { id: args.recordId }
   }
 }
+
+@serverOnly
+@actor
+mutation interfacePreference saveInterfacePreference {
+  args {
+    recordId   string!
+    accountId  string!
+    personId   string!
+    look       string
+    kit        string
+    density    string
+    mode       string
+    taste      string
+    picks      string
+    pickedAt   string
+    snoozedAt  string
+    updatedAt  string!
+  }
+  insert {
+    accept { accountId, personId, look, kit, density, mode, taste, picks, pickedAt, snoozedAt, updatedAt }
+    stamp { id: args.recordId }
+  }
+}
+
+@serverOnly
+@actor
+mutation interfaceOwnChoice saveInterfaceOwnChoice {
+  args {
+    recordId   string!
+    accountId  string!
+    personId   string!
+    screen     string!
+    shape      string
+    versionId  string
+    chosenAt   string!
+  }
+  insert {
+    accept { accountId, personId, screen, shape, versionId, chosenAt }
+    stamp { id: args.recordId }
+  }
+}

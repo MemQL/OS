@@ -181,7 +181,7 @@ func (g *gallery) serveView(w http.ResponseWriter, r *http.Request) {
 	if asked := query.Get("density"); slices.Contains(view.Densities, asked) {
 		density = asked
 	}
-	v, err := view.Assemble(s.Contents, arrangement, l, density, k.Brand, k.Kit, "plain")
+	v, err := view.Assemble(s.Contents, arrangement, l, density, k.Brand, k.Kit, "plain", "")
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return

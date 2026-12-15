@@ -60,3 +60,39 @@ concept interfaceAppearance {
   setBy       string!
   setAt       string!
 }
+
+/// One person's own look in one account: the style, the kit, the room and the
+/// mode they chose, each empty for "as the account"; the taste and the picks
+/// of their last welcome, as JSON; when they picked, when they last put the
+/// check-in off and when the row last changed. One per account and person.
+@serverWritten
+@rowAuthz(owner="personId", clusterOwner, account="accountId")
+@belongsTo(account, stated)
+concept interfacePreference {
+  accountId  string!
+  personId   string!
+  look       string
+  kit        string
+  density    string
+  mode       string
+  taste      string
+  picks      string
+  pickedAt   string
+  snoozedAt  string
+  updatedAt  string!
+}
+
+/// The version of a screen one person chose for themselves in one account,
+/// and the shape it fits; an empty version once they clear it. One per
+/// account, person and screen.
+@serverWritten
+@rowAuthz(owner="personId", clusterOwner, account="accountId")
+@belongsTo(account, stated)
+concept interfaceOwnChoice {
+  accountId  string!
+  personId   string!
+  screen     string!
+  shape      string
+  versionId  string
+  chosenAt   string!
+}

@@ -21,6 +21,8 @@ func TestRowIDs(t *testing.T) {
 		{versionRowID(account, name, version), "v1:interface:interfaceVersion:0051adc1b672e94e235646000bebf04c", "v1:interface:interfaceVersion:"},
 		{voteRowID(account, name, version, user), "v1:interface:interfaceVote:4a75cf6179d4e514420b52930a978217", "v1:interface:interfaceVote:"},
 		{choiceRowID(account, name), "v1:interface:interfaceChoice:95c2b679948f7e97d6da3303e0a049c3", "v1:interface:interfaceChoice:"},
+		{preferenceRowID(account, user), "v1:interface:interfacePreference:749e83625219d0bbbe26549ee6af8fc9", "v1:interface:interfacePreference:"},
+		{ownChoiceRowID(account, user, name), "v1:interface:interfaceOwnChoice:f89c9b8f2da191f65760664d450418f4", "v1:interface:interfaceOwnChoice:"},
 	} {
 		if tc.got != tc.want {
 			t.Errorf("got %s, want %s", tc.got, tc.want)
