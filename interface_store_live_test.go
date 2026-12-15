@@ -437,7 +437,7 @@ func TestInterfaceStoreLive(t *testing.T) {
 	before := mustRun("user", "interfaceLookRead", self)
 	mode, density := fmt.Sprint(before["mode"]), fmt.Sprint(before["density"])
 	retriesBefore := store.LookRetries()
-	conflicts, conflictBody, roundsCollided := 0, "", 0
+	conflicts, roundsCollided := 0, 0
 	for round := range 20 {
 		retriesRound := store.LookRetries()
 		wantMode, wantDensity := modes[round%3], densities[(round+1)%3]
@@ -470,7 +470,6 @@ func TestInterfaceStoreLive(t *testing.T) {
 					t.Fatalf("round %d, call %d: refused with %s", round, i, maskedBody(a.body))
 				}
 				conflicts++
-				conflictBody = maskedBody(a.body)
 				continue
 			}
 			if i == 0 {
@@ -502,64 +501,71 @@ func TestInterfaceStoreLive(t *testing.T) {
 	retriesCrowd, crowdConflicts := store.LookRetries(), 0
 	values := map[string][]string{"look": {"quiet", "tidy", "paper"}, "density": {"compact", "normal", "roomy"}, "mode": {"dark", "light", "auto"}}
 	held := map[string]string{"look": fmt.Sprint(before["look"]), "density": density, "mode": mode}
-	for round := range 10 {
-		type outcome struct {
-			field  string
-			status int
-			body   []byte
-		}
-		var calls []outcome
-		for _, field := range []string{"look", "density", "mode"} {
-			calls = append(calls, outcome{field: field}, outcome{field: field})
-		}
-		start := make(chan struct{})
-		var wg sync.WaitGroup
-		for i := range calls {
-			token := people["user"].token
-			if i%2 == 1 {
-				token = twin.token
+	// Whether a call loses twice depends on timing, so the crowd is run again,
+	// up to 10 times, until one call answered the conflict; every outcome is
+	// checked on every crowd.
+	crowds, crowdBody := 0, ""
+	for crowds < 10 && crowdConflicts == 0 {
+		crowds++
+		for round := range 10 {
+			type outcome struct {
+				field  string
+				status int
+				body   []byte
 			}
-			want := values[calls[i].field][round%3]
-			q := call(t, "builtin interfaceLookSet", map[string]any{"accountId": "self", calls[i].field: want})
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				<-start
-				calls[i].status, calls[i].body = apiCall(t, ctx, apiHTTP, token, q)
-			}()
-		}
-		close(start)
-		wg.Wait()
-		answered := map[string]bool{}
-		for _, c := range calls {
-			if c.status != http.StatusOK {
-				t.Fatalf("crowd round %d, %s: status %d %s", round, c.field, c.status, c.body)
+			var calls []outcome
+			for _, field := range []string{"look", "density", "mode"} {
+				calls = append(calls, outcome{field: field}, outcome{field: field})
 			}
-			if strings.Contains(string(c.body), `"errors"`) {
-				if !strings.Contains(string(c.body), `"code":"VALIDATION_FAILED"`) {
-					t.Fatalf("crowd round %d, %s: refused with %s", round, c.field, maskedBody(c.body))
+			start := make(chan struct{})
+			var wg sync.WaitGroup
+			for i := range calls {
+				token := people["user"].token
+				if i%2 == 1 {
+					token = twin.token
 				}
-				crowdConflicts++
-				conflictBody = maskedBody(c.body)
-				continue
+				want := values[calls[i].field][round%3]
+				q := call(t, "builtin interfaceLookSet", map[string]any{"accountId": "self", calls[i].field: want})
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					<-start
+					calls[i].status, calls[i].body = apiCall(t, ctx, apiHTTP, token, q)
+				}()
 			}
-			answered[c.field] = true
-		}
-		now := mustRun("user", "interfaceLookRead", self)
-		for field := range values {
-			if answered[field] {
-				held[field] = values[field][round%3]
+			close(start)
+			wg.Wait()
+			answered := map[string]bool{}
+			for _, c := range calls {
+				if c.status != http.StatusOK {
+					t.Fatalf("crowd round %d, %s: status %d %s", round, c.field, c.status, c.body)
+				}
+				if strings.Contains(string(c.body), `"errors"`) {
+					if !strings.Contains(string(c.body), `"code":"VALIDATION_FAILED"`) {
+						t.Fatalf("crowd round %d, %s: refused with %s", round, c.field, maskedBody(c.body))
+					}
+					crowdConflicts++
+					crowdBody = maskedBody(c.body)
+					continue
+				}
+				answered[c.field] = true
 			}
-			if fmt.Sprint(now[field]) != held[field] {
-				t.Fatalf("crowd round %d: %s is %v, want %s: a save was lost", round, field, now[field], held[field])
+			now := mustRun("user", "interfaceLookRead", self)
+			for field := range values {
+				if answered[field] {
+					held[field] = values[field][round%3]
+				}
+				if fmt.Sprint(now[field]) != held[field] {
+					t.Fatalf("crowd round %d: %s is %v, want %s: a save was lost", round, field, now[field], held[field])
+				}
 			}
 		}
 	}
-	t.Logf("10 rounds of six calls at once on one person's look: %d saves lost the race and were made again, %d answered the conflict; every field holds its latest saved value", store.LookRetries()-retriesCrowd, crowdConflicts)
-	if conflictBody == "" {
-		t.Errorf("no call answered the conflict: its body was not seen")
+	t.Logf("%d crowd(s) of 10 rounds of six calls at once on one person's look: %d saves lost the race and were made again, %d answered the conflict; every field holds its latest saved value", crowds, store.LookRetries()-retriesCrowd, crowdConflicts)
+	if crowdBody == "" {
+		t.Errorf("none of %d crowds of 10 rounds of six calls answered the conflict: the shape of a lost race's answer was not seen", crowds)
 	} else {
-		t.Logf("a conflict over HTTP answers %s", conflictBody)
+		t.Logf("a conflict over HTTP answers %s", crowdBody)
 	}
 }
 
