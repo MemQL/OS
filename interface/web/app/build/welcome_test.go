@@ -47,23 +47,15 @@ func inputs(t *testing.T, entry string) []string {
 // The welcome is a bundle of its own, loaded only on a first visit: the
 // page's first bundle holds none of it, so the welcome cannot make it grow.
 func TestThePageBundleHoldsNothingOfTheWelcome(t *testing.T) {
-	for _, f := range inputs(t, "src/main.ts") {
-		if strings.HasPrefix(f, welcomeDir) {
-			t.Errorf("the page's bundle holds %s", f)
-		}
+	for _, f := range holds(t, "src/main.ts", welcomeDir) {
+		t.Errorf("the page's bundle holds %s", f)
 	}
 }
 
 // The welcome's bundle is made of the welcome's own files only.
 func TestTheWelcomeBundleHoldsOnlyTheWelcome(t *testing.T) {
-	files := inputs(t, "src/welcome/main.ts")
-	if len(files) == 0 {
-		t.Fatal("the bundle has no input")
-	}
-	for _, f := range files {
-		if !strings.HasPrefix(f, welcomeDir) {
-			t.Errorf("the welcome's bundle holds %s", f)
-		}
+	for _, f := range strays(t, "src/welcome/main.ts", welcomeDir) {
+		t.Errorf("the welcome's bundle holds %s", f)
 	}
 }
 
@@ -130,37 +122,63 @@ func valueImports(t *testing.T, tree fs.FS) []valueImport {
 	return found
 }
 
-func inWelcome(p string) bool { return strings.HasPrefix(p, welcomeDir) }
-
-// intoTheWelcome are the imports of a value from src/welcome/ by a file
-// under src/ outside it.
-func intoTheWelcome(t *testing.T, tree fs.FS) []string {
+// into are the imports of a value from the folder dir (such as
+// "src/welcome/") by a file under src/ outside it.
+func into(t *testing.T, tree fs.FS, dir string) []string {
 	var bad []string
 	for _, i := range valueImports(t, tree) {
-		if !inWelcome(i.file) && inWelcome(i.module+"/") {
+		if !strings.HasPrefix(i.file, dir) && strings.HasPrefix(i.module+"/", dir) {
 			bad = append(bad, i.file+" imports "+i.module)
 		}
 	}
 	return bad
 }
 
-// outOfTheWelcome are the imports by a file under src/welcome/ of a value
-// from outside it.
-func outOfTheWelcome(t *testing.T, tree fs.FS) []string {
+// outOf are the imports by a file under the folder dir of a value from
+// outside it.
+func outOf(t *testing.T, tree fs.FS, dir string) []string {
 	var bad []string
 	for _, i := range valueImports(t, tree) {
-		if inWelcome(i.file) && !inWelcome(i.module) {
+		if strings.HasPrefix(i.file, dir) && !strings.HasPrefix(i.module, dir) {
 			bad = append(bad, i.file+" imports "+i.module)
 		}
 	}
 	return bad
+}
+
+// holds are the files of the bundle made from entry that are under the
+// folder dir.
+func holds(t *testing.T, entry, dir string) []string {
+	var found []string
+	for _, f := range inputs(t, entry) {
+		if strings.HasPrefix(f, dir) {
+			found = append(found, f)
+		}
+	}
+	return found
+}
+
+// strays are the files of the bundle made from entry that are not under the
+// folder dir; it fails when the bundle has no input.
+func strays(t *testing.T, entry, dir string) []string {
+	files := inputs(t, entry)
+	if len(files) == 0 {
+		t.Fatalf("the bundle %s has no input", entry)
+	}
+	var found []string
+	for _, f := range files {
+		if !strings.HasPrefix(f, dir) {
+			found = append(found, f)
+		}
+	}
+	return found
 }
 
 // Nothing under src/ outside src/welcome/ imports a value from src/welcome/
 // (a type-only import, import type, is fine): the first bundle never carries
 // the welcome.
 func TestNothingOutsideTheWelcomeImportsAValueFromIt(t *testing.T) {
-	for _, bad := range intoTheWelcome(t, os.DirFS(build.Dir())) {
+	for _, bad := range into(t, os.DirFS(build.Dir()), welcomeDir) {
 		t.Error(bad)
 	}
 }
@@ -169,7 +187,7 @@ func TestNothingOutsideTheWelcomeImportsAValueFromIt(t *testing.T) {
 // fine): the welcome never carries the first bundle. The page hands it what
 // it needs when it calls start.
 func TestTheWelcomeImportsNoValueFromOutsideIt(t *testing.T) {
-	for _, bad := range outOfTheWelcome(t, os.DirFS(build.Dir())) {
+	for _, bad := range outOf(t, os.DirFS(build.Dir()), welcomeDir) {
 		t.Error(bad)
 	}
 }
@@ -219,18 +237,18 @@ export function parse() { return import("../http/views"); }
 			"const r = require(\"./welcome/rules\");\n" +
 			"import type from \"./welcome/types\";\n")},
 	}
-	into := intoTheWelcome(t, tree)
-	slices.Sort(into)
+	in := into(t, tree, welcomeDir)
+	slices.Sort(in)
 	if want := []string{
 		"src/late.ts imports src/welcome/rules",
 		"src/late2.ts imports src/welcome/main",
 		"src/late2.ts imports src/welcome/rules",
 		"src/late2.ts imports src/welcome/types",
 		"src/main.ts imports src/welcome/main",
-	}; !slices.Equal(into, want) {
-		t.Errorf("imports into the welcome: %q, want %q", into, want)
+	}; !slices.Equal(in, want) {
+		t.Errorf("imports into the welcome: %q, want %q", in, want)
 	}
-	out := outOfTheWelcome(t, tree)
+	out := outOf(t, tree, welcomeDir)
 	slices.Sort(out)
 	if want := []string{
 		"src/welcome/main.ts imports src/draw/way",

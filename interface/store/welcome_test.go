@@ -693,9 +693,32 @@ func TestTheWelcomeBundleIsServedWithATag(t *testing.T) {
 	if a, b := ask(t, h, http.MethodGet, "/welcome.js", nil), ask(t, h, http.MethodGet, "/app.js", nil); a.header.Get("ETag") == b.header.Get("ETag") {
 		t.Error("welcome.js and app.js have one tag")
 	}
-	for _, path := range []string{"/pieces.js", "/welcome.js.map", "/welcome", "/src/welcome/main.ts"} {
+	for _, path := range []string{"/later.js", "/welcome.js.map", "/welcome", "/src/welcome/main.ts"} {
 		if a := ask(t, h, http.MethodGet, path, nil); a.status != http.StatusNotFound {
 			t.Errorf("%s: status %d", path, a.status)
+		}
+	}
+}
+
+// The pieces' bundle, the third, is served as the welcome's is: built from
+// the tree the node carries, with a tag of its own.
+func TestThePiecesBundleIsServedWithATag(t *testing.T) {
+	_, h := shellOf(t, webapp.Source())
+	want, err := build.BundleFrom(webapp.Source(), "src/pieces/main.ts", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, c := range map[string]struct {
+		contentType string
+		body        []byte
+	}{"/pieces.js": {"text/javascript; charset=utf-8", want.JS}, "/pieces.css": {"text/css; charset=utf-8", want.CSS}} {
+		a := ask(t, h, http.MethodGet, path, nil)
+		tag := a.header.Get("ETag")
+		if a.status != http.StatusOK || !bytes.Equal(a.body, c.body) || tag == "" || a.header.Get("Content-Type") != c.contentType {
+			t.Fatalf("%s: status %d, %d bytes, ETag %q, Content-Type %q", path, a.status, len(a.body), tag, a.header.Get("Content-Type"))
+		}
+		if again := ask(t, h, http.MethodGet, path, map[string]string{"If-None-Match": tag}); again.status != http.StatusNotModified {
+			t.Errorf("%s with its tag: status %d", path, again.status)
 		}
 	}
 }

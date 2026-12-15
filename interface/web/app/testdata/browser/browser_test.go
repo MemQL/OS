@@ -36,13 +36,35 @@ type result struct {
 	Error string `json:"error"`
 }
 
+// laterBundles serves each of the page's bundles after the first where an
+// instance serves it: /<name>.js and /<name>.css (the welcome's, the
+// pieces').
+func laterBundles(t *testing.T, mux *http.ServeMux) {
+	t.Helper()
+	for _, b := range build.Bundles()[1:] {
+		out, err := build.Bundle(b.Entry, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		mux.HandleFunc("GET /"+b.Name+".js", func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+			w.Write(out.JS)
+		})
+		mux.HandleFunc("GET /"+b.Name+".css", func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "text/css; charset=utf-8")
+			w.Write(out.CSS)
+		})
+	}
+}
+
 // TestApp bundles the interface app's browser tests, runs them in headless
 // Chromium under the page's own policy, and reports each as a subtest. Beside
 // the page it starts two stand-ins for the sign-in node, each on an address of
 // its own: one with no limit, which knows the passkey c1, and one that takes a
 // single passkey call an hour. It serves each look's skin where an instance
 // does, the page's later bundles where an instance serves them (the welcome's
-// at /welcome.js and /welcome.css), and at /_interface/welcome the welcome's
+// at /welcome.js and /welcome.css, the pieces' at /pieces.js and
+// /pieces.css), and at /_interface/welcome the welcome's
 // document made by the instance's own function from the built-in kits, every
 // look and the examples.
 func TestApp(t *testing.T) {
@@ -80,21 +102,7 @@ func TestApp(t *testing.T) {
 		w.Write(bundle.CSS)
 	})
 	mux.HandleFunc("GET /skin/{file}", skins(t))
-	// Each bundle after the first, where an instance serves it.
-	for _, b := range build.Bundles()[1:] {
-		out, err := build.Bundle(b.Entry, true)
-		if err != nil {
-			t.Fatal(err)
-		}
-		mux.HandleFunc("GET /"+b.Name+".js", func(w http.ResponseWriter, _ *http.Request) {
-			w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
-			w.Write(out.JS)
-		})
-		mux.HandleFunc("GET /"+b.Name+".css", func(w http.ResponseWriter, _ *http.Request) {
-			w.Header().Set("Content-Type", "text/css; charset=utf-8")
-			w.Write(out.CSS)
-		})
-	}
+	laterBundles(t, mux)
 	welcome, err := json.Marshal(view.NewWelcome(offeredKits(), look.Looks(), examples.Kinds()))
 	if err != nil {
 		t.Fatal(err)

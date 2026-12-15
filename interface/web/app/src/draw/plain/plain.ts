@@ -1,10 +1,12 @@
 // The plain way to draw: a view as plain web elements, painted by plain.css
 // from the custom properties tokens.ts sets.
 import "./plain.css";
-import type { Action, Field, Role, View } from "../../view";
+import { PIECE_ROLES, type Action, type Field, type Piece, type PieceRole, type Role, type Step, type View } from "../../view";
 import type { FlowState } from "../../state";
+import type { PieceDrawing, PieceInput } from "../../pieces/types";
 import type { Drawing, Mode, WayToDraw } from "../way";
 import { makeList, type List } from "./collection";
+import { loadPieces, pieces, reportOnce, type PiecesModule } from "./pieces";
 import { FRAME_REGIONS, makeRegions } from "./regions";
 import { PLAIN_ROLES, drawRole } from "./roles";
 import { wearSkin } from "./skin";
@@ -40,6 +42,23 @@ function heldMark(control: HTMLElement, held: boolean): void {
   else control.removeAttribute("aria-disabled");
 }
 
+/** Whether the role is a piece's. */
+function isPiece(role: Role): role is PieceRole {
+  return (PIECE_ROLES as readonly Role[]).includes(role);
+}
+
+/** A piece of the step drawn: its box and heading, and its kind's drawing once the bundle has come. */
+interface Shown {
+  role: PieceRole;
+  piece: Piece;
+  box: HTMLElement;
+  /** What the kind puts before every id it writes. */
+  prefix: string;
+  drawing?: PieceDrawing;
+  /** False once the step it was drawn for is gone. */
+  live: boolean;
+}
+
 /** Whether the two records hold the same values. */
 function sameRecord(a: Record<string, string> = {}, b: Record<string, string> = {}): boolean {
   const keys = Object.keys(a);
@@ -67,6 +86,15 @@ function sameRecord(a: Record<string, string> = {}, b: Record<string, string> = 
  * the focus; a pick in one is put back and not reported. A change of step, or a drawing that takes the place of another in the
  * host, moves the focus to the title, unless keepFocus. An item's preview is
  * drawn with this same way, inert.
+ *
+ * A piece is a section labelled by its heading, its label as an h2 whose id
+ * is the piece's id after the drawing's prefix, then ".heading". Its kind's
+ * drawing comes from the pieces' bundle, loaded when a screen first has a
+ * piece: until it comes the section is aria-busy and the host carries
+ * data-pieces="loading". A kind the bundle lacks, a bundle that failed or a
+ * kind that throws leaves the heading, reported once. Within a step a piece
+ * is handed new data when its data changed, and nothing else: the kind
+ * keeps the focus in it.
  */
 function mount(
   host: HTMLElement,
@@ -78,7 +106,7 @@ function mount(
   const a = view.arrangement;
   const { frame, elements } = makeRegions(a);
   const main = elements.find((e) => e.region === "main")!.element;
-  const attributes = ["data-frame", "data-mode", "data-step", "data-look", "data-density", "data-area-l", "data-area-d"];
+  const attributes = ["data-frame", "data-mode", "data-step", "data-look", "data-density", "data-area-l", "data-area-d", "data-pieces"];
   const properties = setTokens(host, view);
   host.dataset.areaL = brandArea(view.colours.light);
   host.dataset.areaD = brandArea(view.colours.dark);
@@ -104,19 +132,24 @@ function mount(
   const placed = new Map<Role, { holder: HTMLElement; roles: Role[]; element: HTMLElement | null }>();
   /** The step's collection, while the step has one. */
   let list: List | undefined;
+  /** The step's pieces, by role. */
+  const shown = new Map<PieceRole, Shown>();
 
   /** The elements of the selector that are this drawing's, not a preview's. */
   const own = <E extends Element>(selector: string): E[] =>
     [...host.querySelectorAll<E>(selector)].filter((e) => e.closest(".mi") === host);
 
+  /** The elements of the selector that are the step's own: this drawing's, and in no piece. */
+  const stepOwn = <E extends Element>(selector: string): E[] => own<E>(selector).filter((e) => !e.closest(".mi-piece"));
+
   /** What the person typed in the step's fields, and each choice's pick, by field id. */
   const values = (): Record<string, string> => {
     const out: Record<string, string> = {};
-    for (const input of own<HTMLInputElement>("input")) {
+    for (const input of stepOwn<HTMLInputElement>("input")) {
       if (input.type !== "radio") out[input.name] = input.value;
       else if (input.checked) out[input.name.slice(idPrefix.length)] = input.value;
     }
-    for (const select of own<HTMLSelectElement>("select")) out[select.name] = select.value;
+    for (const select of stepOwn<HTMLSelectElement>("select")) out[select.name] = select.value;
     return out;
   };
 
@@ -142,9 +175,86 @@ function mount(
     return step;
   };
 
+  /** Says on the host whether any piece of its waits for the bundle: is still aria-busy. */
+  const loadingMark = () => {
+    if (own(".mi-piece[aria-busy]").length) host.dataset.pieces = "loading";
+    else delete host.dataset.pieces;
+  };
+
+  /** What the kind is handed: act goes through the plain way's guard, with what was typed in the step's fields. */
+  const inputOf = (slot: Shown): PieceInput => ({
+    role: slot.role,
+    piece: slot.piece,
+    words: view.contents.words ?? {},
+    option: a.options[slot.role],
+    data: state.pieces?.[slot.role],
+    idPrefix: slot.prefix,
+    inert: !!options.inert,
+    act: options.inert ? () => {} : (does, given, item) => {
+      if (!state.held && !state.busy) act(does, { ...given, ...values() }, item);
+    },
+  });
+
+  /** Puts the kind's drawing under the heading, and tells it it is placed. */
+  const fill = (slot: Shown, m: PiecesModule) => {
+    slot.box.removeAttribute("aria-busy");
+    const kind = m.draw[slot.role];
+    // Once for the page's life for each role.
+    if (!kind) return reportOnce((pieces.missing[slot.role] ??= new Error(`no kind draws ${slot.role}`)));
+    try {
+      slot.drawing = kind(inputOf(slot));
+      slot.box.append(slot.drawing.element);
+    } catch (e) {
+      reportOnce(e);
+      return;
+    }
+    slot.drawing.element.dispatchEvent(new Event("mi-placed"));
+  };
+
+  /** Draws the piece's kind now if the bundle is here, else when it comes. */
+  const start = (slot: Shown) => {
+    const m = pieces.loaded;
+    if (m) return fill(slot, m);
+    loadPieces().then((got) => {
+      if (slot.live) fill(slot, got);
+    }, (e: unknown) => {
+      if (!slot.live) return;
+      slot.box.removeAttribute("aria-busy");
+      reportOnce(e);
+    }).finally(loadingMark);
+  };
+
+  /** Takes the step's pieces down. */
+  const dropPieces = () => {
+    for (const slot of shown.values()) {
+      slot.live = false;
+      slot.drawing?.destroy();
+    }
+    shown.clear();
+  };
+
+  /** The piece's box and heading; its kind's drawing comes once the box is in the page. */
+  const makePiece = (role: PieceRole, step: Step): HTMLElement | null => {
+    const piece = step[role];
+    if (!piece) return null;
+    const prefix = `${idPrefix}${piece.id}.`;
+    const box = document.createElement("section");
+    const heading = document.createElement("h2");
+    box.className = "mi-piece";
+    box.dataset.role = role;
+    box.ariaBusy = "true";
+    box.setAttribute("aria-labelledby", (heading.id = `${prefix}heading`));
+    heading.className = "mi-piece-heading";
+    heading.textContent = piece.label;
+    box.append(heading);
+    shown.set(role, { role, piece, box, prefix, live: true });
+    return box;
+  };
+
   /** The role's element at the state; the collection's is kept in list. */
   const make = (role: Role, at: FlowState): HTMLElement | null => {
     const step = stepOf(at);
+    if (isPiece(role)) return makePiece(role, step);
     if (role === "collection") {
       if (!step.collection) return null;
       list = makeList(step.collection, pressItem, (h, shown) =>
@@ -159,6 +269,7 @@ function mount(
   const drawAll = () => {
     list?.destroy();
     list = undefined;
+    dropPieces();
     placed.clear();
     for (const { region, holder } of elements) {
       const roles = (a.regions[region] ?? []) as Role[];
@@ -170,6 +281,8 @@ function mount(
       }
       holder.replaceChildren(...made);
     }
+    for (const slot of shown.values()) start(slot);
+    loadingMark();
   };
 
   /** Draws the role again in its place, at the state. */
@@ -192,11 +305,11 @@ function mount(
     host.dataset.step = state.step;
     if (state.busy) main.setAttribute("aria-busy", "true");
     else main.removeAttribute("aria-busy");
-    for (const b of own<HTMLButtonElement>('button[data-weight="primary"], button[data-item-action]')) {
+    for (const b of stepOwn<HTMLButtonElement>('button[data-weight="primary"], button[data-item-action]')) {
       if (state.held || state.busy) b.setAttribute("aria-disabled", "true");
       else b.removeAttribute("aria-disabled");
     }
-    for (const input of own<HTMLInputElement>("input")) {
+    for (const input of stepOwn<HTMLInputElement>("input")) {
       if (input.type === "radio") {
         const name = input.name.slice(idPrefix.length);
         const v = state.values[name];
@@ -208,7 +321,7 @@ function mount(
       if (v !== undefined && v !== input.value) input.value = v;
       heldMark(input, held(input.name));
     }
-    for (const select of own<HTMLSelectElement>("select")) {
+    for (const select of stepOwn<HTMLSelectElement>("select")) {
       const v = state.values[select.name];
       if (v !== undefined && v !== select.value) {
         select.value = v;
@@ -239,6 +352,16 @@ function mount(
         redraw("fields", { ...next, values: { ...values(), ...next.values } });
       }
       if (before.items !== next.items) list?.update(next.items ?? []);
+      for (const slot of shown.values()) {
+        const now = next.pieces?.[slot.role];
+        // The same value, or the same JSON, is no change.
+        if (!slot.drawing || JSON.stringify(before.pieces?.[slot.role]) === JSON.stringify(now)) continue;
+        try {
+          slot.drawing.update(now);
+        } catch (e) {
+          reportOnce(e);
+        }
+      }
     }
     drawn = next;
     mark();
@@ -265,6 +388,7 @@ function mount(
     destroy() {
       list?.destroy();
       list = undefined;
+      dropPieces();
       host.replaceChildren();
       host.classList.remove("mi");
       if (host.classList.length === 0) host.removeAttribute("class");

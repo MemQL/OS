@@ -4,8 +4,50 @@ import { parseView, type Arrangement, type Collection, type Contents, type Densi
 import type { FlowState, Item } from "../src/state";
 import type { Drawing, Mode } from "../src/draw/way";
 import { plain } from "../src/draw/plain/plain";
+import { loadPieces } from "../src/draw/plain/pieces";
 import { ok } from "./harness";
 import partsJSON from "./data/parts.json";
+
+/**
+ * Why the pieces' bundle did not come, if it did not. It is asked for before
+ * any test runs, so a drawing in a test draws its pieces at once, as the
+ * page does once the bundle has come.
+ */
+export const piecesFailure: unknown = await loadPieces().then(() => undefined, (e: unknown) => e ?? new Error("the pieces did not load"));
+
+/** How long a test, or the measurement, waits for a host's pieces. */
+export const PIECES_SETTLE_MS = 5000;
+
+/** Whether a piece of the host, or of a drawing in it, waits for the pieces' bundle. */
+function piecesWait(host: HTMLElement): boolean {
+  return host.matches("[data-pieces]") || host.querySelector("[data-pieces]") !== null;
+}
+
+/**
+ * Resolves once no piece of the host, or of a drawing in it, waits for the
+ * pieces' bundle, and two frames have passed, so the kinds have seen their
+ * width; at once for a host with no piece. It rejects when the host still
+ * waits after PIECES_SETTLE_MS.
+ */
+export async function piecesSettled(host: HTMLElement, limit = PIECES_SETTLE_MS): Promise<void> {
+  if (!host.querySelector(".mi-piece") && !piecesWait(host)) return;
+  await new Promise<void>((resolve, reject) => {
+    let timer = 0;
+    const watch = new MutationObserver(() => check());
+    const end = (e?: Error) => {
+      clearTimeout(timer);
+      watch.disconnect();
+      if (e) reject(e);
+      else requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+    };
+    const check = () => {
+      if (!piecesWait(host)) end();
+    };
+    timer = window.setTimeout(() => end(new Error(`pieces still loading after ${limit / 1000} seconds`)), limit);
+    watch.observe(host, { attributes: true, attributeFilter: ["data-pieces"], subtree: true });
+    check();
+  });
+}
 
 export type LookId = "quiet" | "tidy" | "square" | "grouped" | "paper" | "tonal" | "soft" | "glass" | "bold" | "playful" | "raised" | "swiss" | "terminal" | "editorial" | "blueprint" | "sketch";
 export type KitId = "neutral" | "marked" | "hard" | "duo";

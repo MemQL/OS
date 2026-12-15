@@ -170,6 +170,10 @@ test("the roles of contents with pieces, and the built-in arrangement of them", 
   for (const role of PIECE_ROLES) {
     same(a.options[role], PIECE_OPTIONS[role][0], `the built-in ${role}`);
   }
+  // As the starters do: a screen with a piece takes the wide column, where a picture has room.
+  same(a.options.width, "wide", "the built-in width of a screen with a piece");
+  same(fallbackArrangement({ format: 1, screen: "test/none", steps: [{ id: "one", title: "One" }] }).options.width, "narrow",
+    "the built-in width of a screen with no piece");
   const none = rolesOf({ format: 1, screen: "test/none", steps: [{ id: "one", title: "One" }] });
   same(none, ["brand", "title"], "the roles of contents with no piece");
   for (const role of PIECE_ROLES) {

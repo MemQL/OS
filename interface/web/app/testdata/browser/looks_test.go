@@ -459,6 +459,8 @@ func measure(t *testing.T, p plan) {
 		w.Write(bundle.CSS)
 	})
 	mux.HandleFunc("GET /skin/{file}", skins(t))
+	// The pieces' bundle, which a screen with a piece loads, as an instance serves it.
+	laterBundles(t, mux)
 	mux.HandleFunc("GET /next", func(w http.ResponseWriter, _ *http.Request) {
 		mu.Lock()
 		if next >= len(jobs) {

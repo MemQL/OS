@@ -121,6 +121,7 @@ test("plain says what it can draw", () => {
   for (const list of Object.values(parts.versions)) {
     for (const m of list) ok(plain.frames.includes(m.arrangement.frame), `plain does not lay out ${m.arrangement.frame}`);
   }
-  same([...plain.roles], ["brand", "title", "lead", "notices", "fields", "actions", "facts", "collection"], "roles");
+  same([...plain.roles], ["brand", "title", "lead", "notices", "fields", "actions", "facts", "collection",
+    "figures", "shares", "calendar", "links", "process", "groups"], "roles");
   same([...plain.frames], ["center", "split", "top", "full"], "frames");
 });

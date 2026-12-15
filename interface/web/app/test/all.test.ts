@@ -39,6 +39,7 @@ import "./welcome.applied.test";
 import "./preview.welcome.test";
 import "./aftersignin.test";
 import "./pickagain.test";
+import "./pieces.shared.test";
 
 const results = await runAll();
 await fetch("/result", {

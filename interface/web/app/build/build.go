@@ -28,6 +28,7 @@ type Named struct{ Name, Entry string }
 var bundles = []Named{
 	{Name: "app", Entry: "src/main.ts"},
 	{Name: "welcome", Entry: "src/welcome/main.ts"},
+	{Name: "pieces", Entry: "src/pieces/main.ts"},
 }
 
 // Bundles returns the page's bundles, the first one first.

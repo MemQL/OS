@@ -1,0 +1,228 @@
+/*
+ * The parts every piece is drawn from. Sizes and colours come from the
+ * look's custom properties and the palette, as plain.css's do.
+ *
+ * What a piece may reuse of the plain way, restyled by every skin with no
+ * change, each drawn as the plain way draws it:
+ * - a card: li or article .mi-item, with .mi-item-label, p.mi-tags, .mi-note
+ *   and .mi-item-actions in it, in that order;
+ * - an action: button.mi-action with data-weight primary, secondary or quiet;
+ * - a choice: fieldset.mi-choice > legend, then div.mi-options holding
+ *   label.mi-option > input[type=radio] + span;
+ * - a picker: div.mi-field > label + select.mi-select;
+ * - a tag: span.mi-tag in p.mi-tags;
+ * - facts: dl.mi-facts > div.mi-fact > dt + dd.
+ *
+ * Where a rule depends on where the part stands:
+ * - The host carries every option of the arrangement (data-collection,
+ *   data-surface and the rest), so a rule keyed on it reaches a piece too.
+ *   :scope[data-collection="rows"] .mi-item (plain.css and twelve skins) and
+ *   :scope[data-collection="tiles"] .mi-item (plain.css, playful, tonal) draw
+ *   every card as a row or a tile when the screen's list is drawn so. A
+ *   piece's card therefore holds the card's own parts only, which those
+ *   rules place; anything else it shows (a number, a small picture) goes in
+ *   a box of the piece's own around or beside the card, not in it.
+ *   :scope[data-surface="panel"] .mi-item (glass) and
+ *   :scope[data-surface="panel"] .mi-field select (square) give a panel's
+ *   look, as wanted.
+ * - Rules keyed on a role do not reach a piece: [data-role="actions"]
+ *   restyles the step's row of actions (editorial, playful and sketch;
+ *   grouped trays two actions side by side; plain.css sets a quiet action
+ *   under full-width actions) and sketch turns secondary and quiet actions
+ *   there. A piece's action is drawn as a lone .mi-action, which every skin
+ *   styles; it does not take the role's name.
+ * - .mi-item-actions .mi-action (nine skins, and aria-pressed in plain.css)
+ *   and .mi-item .mi-action (tonal) style an item's actions: a piece uses
+ *   them for a card's own actions only, in its .mi-item-actions.
+ * - Rules keyed on a neighbour (grouped: .mi-field + .mi-field,
+ *   .mi-option + .mi-option, .mi-fact + .mi-fact) and on the host's width
+ *   (square: @container mi on .mi-options) work in a piece as in a step.
+ */
+@scope (.mi) to (:scope .mi) {
+  /* The piece's box: a container of its own, so a piece folds by its own width. */
+  .mi-piece {
+    container: mi-piece / inline-size;
+    display: flex;
+    flex-direction: column;
+    gap: var(--mi-space-4);
+    min-inline-size: 0;
+    text-align: start;
+  }
+
+  .mi-piece-heading {
+    margin: 0;
+    font-family: var(--mi-font-display);
+    font-size: var(--mi-size-lead);
+    font-weight: var(--mi-weight-strong);
+    line-height: var(--mi-leading-tight);
+    color: var(--mi-c-text);
+  }
+
+  /* A picture with its plain form under it. */
+  .mi-shown {
+    display: flex;
+    flex-direction: column;
+    gap: var(--mi-space-3);
+    min-inline-size: 0;
+  }
+
+  .mi-plain { min-inline-size: 0; }
+
+  /* The summary is a quiet action: words underlined, a target of 44 pixels. */
+  .mi-plain-summary {
+    display: list-item;
+    list-style: inside disclosure-closed;
+    inline-size: fit-content;
+    max-inline-size: 100%;
+    min-block-size: max(44px, var(--mi-control));
+    padding-block: max(0px, (max(44px, var(--mi-control)) - 1lh) / 2);
+    font-weight: var(--mi-weight-strong);
+    color: var(--mi-c-text);
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+    cursor: pointer;
+  }
+
+  .mi-plain[open] > .mi-plain-summary { list-style-type: disclosure-open; }
+
+  .mi-plain-list {
+    margin: 0;
+    padding-inline-start: 1.25em;
+  }
+
+  /* A table: a row of column names, then a row a row, numbers to the end. */
+  .mi-table {
+    inline-size: 100%;
+    border-collapse: collapse;
+    font-size: var(--mi-size-small);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .mi-table caption {
+    padding-block-end: var(--mi-space-2);
+    text-align: start;
+    font-weight: var(--mi-weight-strong);
+  }
+
+  .mi-table :is(th, td) {
+    padding-block: var(--mi-space-2);
+    padding-inline: var(--mi-space-3);
+    text-align: start;
+    vertical-align: top;
+    border-block-end: var(--mi-line) solid var(--mi-c-line);
+  }
+
+  .mi-table :is(th, td):first-child { padding-inline-start: 0; }
+  .mi-table :is(th, td):last-child { padding-inline-end: 0; }
+  .mi-table thead th { color: var(--mi-c-textQuiet); }
+  .mi-table tbody th { font-weight: var(--mi-weight-regular); }
+  .mi-table .mi-number { text-align: end; }
+  .mi-cell-name { display: none; }
+
+  /* Under 480 pixels of the piece's width a row is a block, each cell under its column's name. */
+  @container mi-piece (width < 480px) {
+    .mi-table,
+    .mi-table caption,
+    .mi-table tbody,
+    .mi-table tr,
+    .mi-table :is(th, td) { display: block; }
+
+    .mi-table thead { display: none; }
+
+    .mi-table tr {
+      padding-block: var(--mi-space-3);
+      border-block-end: var(--mi-line) solid var(--mi-c-line);
+    }
+
+    .mi-table :is(th, td),
+    .mi-table .mi-number {
+      padding: 0;
+      text-align: start;
+      border: none;
+    }
+
+    .mi-table :is(th, td) + :is(th, td) { margin-block-start: var(--mi-space-2); }
+
+    .mi-cell-name {
+      display: block;
+      color: var(--mi-c-textQuiet);
+    }
+  }
+
+  /* A legend: a swatch and a label for each series. */
+  .mi-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--mi-space-2) var(--mi-space-4);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: var(--mi-size-small);
+  }
+
+  .mi-legend-entry {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--mi-space-2);
+    min-inline-size: 0;
+  }
+
+  .mi-swatch {
+    flex: none;
+    display: block;
+  }
+
+  /* The readout keeps its place above the plot, shown or not. */
+  .mi-readout {
+    margin: 0;
+    min-block-size: 1lh;
+    font-size: var(--mi-size-small);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .mi-readout[data-shown="false"] { visibility: hidden; }
+
+  .mi-plot {
+    display: block;
+    min-inline-size: 0;
+    border-radius: var(--mi-radius-control);
+  }
+
+  .mi-plot svg { display: block; }
+
+  /* The series: each mark painted in its colour, in order. */
+  .mi-series1 { stroke: var(--mi-c-series1); fill: var(--mi-c-series1); }
+  .mi-series2 { stroke: var(--mi-c-series2); fill: var(--mi-c-series2); }
+  .mi-series3 { stroke: var(--mi-c-series3); fill: var(--mi-c-series3); }
+  .mi-series4 { stroke: var(--mi-c-series4); fill: var(--mi-c-series4); }
+  .mi-series5 { stroke: var(--mi-c-series5); fill: var(--mi-c-series5); }
+  .mi-series6 { stroke: var(--mi-c-series6); fill: var(--mi-c-series6); }
+  .mi-series7 { stroke: var(--mi-c-series7); fill: var(--mi-c-series7); }
+  .mi-series8 { stroke: var(--mi-c-series8); fill: var(--mi-c-series8); }
+
+  /* A line is a stroke alone, two pixels, its joins round. */
+  :is([data-mark="line"], [data-mark="ref"]) {
+    fill: none;
+    stroke-width: 2px;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+  }
+
+  /* The period before: dashed, in lineStrong. */
+  .mi-before {
+    fill: none;
+    stroke: var(--mi-c-lineStrong);
+    stroke-dasharray: 6 4;
+  }
+
+  /* The cursor: a hairline in lineStrong, a dot in the series' colour ringed with the page's. */
+  .mi-cursor-line {
+    stroke: var(--mi-c-lineStrong);
+    stroke-width: 1px;
+  }
+
+  .mi-cursor-dot {
+    stroke: var(--mi-c-background);
+    stroke-width: 2px;
+  }
+}

@@ -4,8 +4,11 @@
 import type { Action, Brand, Contents, Field, Options, Step } from "../../view";
 import type { FlowState } from "../../state";
 
-/** The roles the plain way draws. */
-export const PLAIN_ROLES = ["brand", "title", "lead", "notices", "fields", "actions", "facts", "collection"] as const;
+/** The roles the plain way draws; plain.ts draws the pieces, with the pieces' bundle. */
+export const PLAIN_ROLES = [
+  "brand", "title", "lead", "notices", "fields", "actions", "facts", "collection",
+  "figures", "shares", "calendar", "links", "process", "groups",
+] as const;
 
 /** What drawing a role needs. */
 export interface RoleInput {

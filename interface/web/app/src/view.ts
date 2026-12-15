@@ -394,11 +394,13 @@ export function rolesOf(c: Contents): Role[] {
  * frame center, every role the contents use in main in reading order, notices
  * directly before the first of fields and actions (before the title when
  * there is neither), and the options of the starter centered-plain, each
- * piece drawn its first way. The shape is left empty: the page does not need
- * it.
+ * piece drawn its first way; as the starters do, a screen with a piece takes
+ * the wide column, where its picture has room. The shape is left empty: the
+ * page does not need it.
  */
 export function fallbackArrangement(contents: Contents): Arrangement {
   const used = rolesOf(contents);
+  const piece = used.some((r) => (PIECE_ROLES as readonly Role[]).includes(r));
   const main = MAIN_ORDER.filter((r) => used.includes(r));
   if (used.includes("notices")) {
     let at = main.findIndex((r) => r === "fields" || r === "actions");
@@ -416,7 +418,7 @@ export function fallbackArrangement(contents: Contents): Arrangement {
     options: {
       align: "start",
       surface: "plain",
-      width: "narrow",
+      width: piece ? "wide" : "narrow",
       actions: "full",
       alternatives: "divider",
       notices: "inline",
