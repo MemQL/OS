@@ -181,3 +181,19 @@ function rgbHex(rgb: string): string {
   const m = rgb.match(/\d+/g) ?? [];
   return "#" + m.slice(0, 3).map((n) => Number(n).toString(16).padStart(2, "0")).join("");
 }
+
+test("a select holding the empty option, As the account, is valid and not marked invalid", () => {
+  try {
+    const view = viewOf("os/look", 0, "quiet", "neutral");
+    const given = supplied(view, "look");
+    const options = [{ id: "", label: "As the account" }, ...SIXTEEN.slice(0, 8).map((o) => ({ ...o }))];
+    const { host } = drawAt(view, { ...stateAt("look"), ...given, values: { look: "" }, options: { ...given.options, look: options } }, 1280);
+    const select = own<HTMLSelectElement>(host, 'select[name="look"]')[0]!;
+    same(select.value, "", "the value");
+    ok(!select.matches(":invalid"), "the select is :invalid on As the account");
+    ok(!select.hasAttribute("aria-invalid"), "the select has aria-invalid");
+    ok(!select.required, "the select is required, so its empty option is a placeholder");
+  } finally {
+    unstage();
+  }
+});

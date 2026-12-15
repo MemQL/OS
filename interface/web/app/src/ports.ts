@@ -71,14 +71,20 @@ export interface Clock {
   after(ms: number, run: () => void): () => void;
 }
 
+/** The protocol codes of a refusal the page reads (errors[0].metadata.code): a closed list. */
+export const PROTOCOL_CODES = ["VALIDATION_FAILED"] as const;
+
+/** A protocol code of PROTOCOL_CODES. */
+export type ProtocolCode = (typeof PROTOCOL_CODES)[number];
+
 /** What the instance's API answered a call. */
 export type ApiOutcome =
   | { kind: "rows"; rows: Record<string, unknown>[] }
   /**
    * The operation said no: InvalidArgument, PermissionDenied, Internal; with
-   * the reason its details give, when they give one, such as "changed".
+   * the protocol code the answer gives, when it is one of PROTOCOL_CODES.
    */
-  | { kind: "refused"; code: string; reference: string; reason?: string }
+  | { kind: "refused"; code: string; reference: string; protocol?: ProtocolCode }
   /** The session has ended. */
   | { kind: "signedOut" }
   /** No answer within 30 seconds, or no connection. */

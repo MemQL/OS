@@ -964,3 +964,78 @@ test("on Your look with more than eight looks the style is a select that keeps t
     unstage();
   }
 });
+
+test("the Screens page's previews start in the person's light or dark, as last seen", async () => {
+  // The person's mode is the one the device does not say, so the test tells the two apart.
+  const person = window.matchMedia("(prefers-color-scheme: dark)").matches ? "light" : "dark";
+  const instance = fakeScreens();
+  const api = fakeApi({ ...screensAnswers(instance, (args) => viewInMode(String(args["screen"]), person)), currentUser: USER, myAccounts: ACCOUNTS });
+  const page = pageAt("/", "", [{ ok: true, value: SESSION }], () => api);
+  try {
+    await until("home is drawn", () => page.host.dataset.step === "home");
+    same(page.host.dataset.mode, person, "home's mode");
+    page.ports.clock.advance(PAUSE_MS);
+    own<HTMLButtonElement>(page.host, '[data-action="screens"]')[0]!.click();
+    await until("the Screens page is drawn", () => page.host.dataset.step === "manage");
+    same(own<HTMLInputElement>(page.host, 'input[name="mode"]:checked')[0]?.value, person, "Preview in");
+    const previews = [...page.host.querySelectorAll<HTMLElement>(".mi-preview .mi")];
+    ok(previews.length > 0 && previews.every((p) => p.dataset.mode === person), `the previews' modes: ${previews.map((p) => p.dataset.mode)}`);
+  } finally {
+    await page.stop();
+  }
+});
+
+test("Loading is drawn in the light or dark last seen", async () => {
+  const slow = later<ApiOutcome>();
+  const api = fakeApi({
+    ...screensAnswers(fakeScreens(), (args) => (args["screen"] === "os/screens" ? (slow.call() as never) : viewInMode(String(args["screen"]), "dark"))),
+    currentUser: USER,
+    myAccounts: ACCOUNTS,
+  });
+  const page = pageAt("/", "", [{ ok: true, value: SESSION }], () => api);
+  try {
+    await until("home is drawn", () => page.host.dataset.step === "home");
+    same(page.host.dataset.mode, "dark", "home's mode");
+    page.ports.clock.advance(PAUSE_MS);
+    own<HTMLButtonElement>(page.host, '[data-action="screens"]')[0]!.click();
+    await until("the view of the Screens page is asked for", () => api.calls.includes('builtin interfaceViewRead(accountId: "self", screen: "os/screens")'));
+    page.ports.clock.advance(LOADING_DELAY_MS);
+    await until("Loading is drawn", () => page.host.dataset.step === "loading");
+    same(page.host.dataset.mode, "dark", "the mode while loading");
+  } finally {
+    await page.stop();
+  }
+});
+
+test("of two reads after two saves on Your look, only the later one draws, whichever answers last", async () => {
+  const instance = fakeOwnLook();
+  const reads: ReturnType<typeof later<ApiOutcome>>[] = [];
+  const answers = lookAnswers(instance);
+  const first = answers["interfaceViewRead"] as (args: Record<string, string | number>) => ApiOutcome;
+  let n = 0;
+  const api = fakeApi({
+    ...answers,
+    interfaceViewRead: (args) => {
+      if (n++ === 0) return first(args);
+      const read = later<ApiOutcome>();
+      reads.push(read);
+      return read.call();
+    },
+  });
+  const page = pageAt("/look", "", [{ ok: true, value: SESSION }], () => api);
+  try {
+    await until("Your look is drawn", () => page.host.dataset.step === "look");
+    own<HTMLInputElement>(page.host, 'input[name="mode"][value="dark"]')[0]!.click();
+    await until("the first read is asked for", () => reads.length === 1);
+    own<HTMLInputElement>(page.host, 'input[name="density"][value="compact"]')[0]!.click();
+    await until("the second read is asked for", () => reads.length === 2);
+    reads[1]!.answer(viewInMode("os/look", "dark", "Newer Brand"));
+    await until("the later read is drawn", () => !!role(page.host, "brand")?.textContent?.includes("Newer Brand"));
+    reads[0]!.answer(viewInMode("os/look", "light", "Older Brand"));
+    for (let i = 0; i < 10; i++) await settled();
+    ok(role(page.host, "brand")?.textContent?.includes("Newer Brand"), `the brand after the older read answers: ${role(page.host, "brand")?.textContent}`);
+    same(page.host.dataset.mode, "dark", "the mode after the older read answers");
+  } finally {
+    await page.stop();
+  }
+});

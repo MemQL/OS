@@ -12,6 +12,18 @@ import { accountIdOf, type FlowOptions } from "./home";
 /** The steps of os/look, in order. */
 export const LOOK_STEPS: readonly string[] = ["loading", "look", "problem"];
 
+/**
+ * Whether the answer is a save of the person's look that lost a race with
+ * another tab, twice. The engine has no conflict code on the wire, so the
+ * instance's look operations answer a lost race as InvalidArgument with the
+ * protocol code VALIDATION_FAILED; any other refusal of theirs carries no
+ * protocol code. The save of the welcome's picks at sign-in reads it the
+ * same way.
+ */
+export function lostTheRace(o: ApiOutcome): o is ApiOutcome & { kind: "refused" } {
+  return o.kind === "refused" && o.code === "InvalidArgument" && o.protocol === "VALIDATION_FAILED";
+}
+
 /** A look of the instance as the welcome's document names it. */
 export interface LookName {
   id: string;
@@ -62,15 +74,17 @@ function kitsOf(r: Loose): Option[] {
  * (interfaceLookRead), and the looks' names from names(). Without those
  * names, the looks are the account's appearance's ids, each shown as its
  * id. The colour field has options only when the account offers two kits or
- * more; otherwise it is not drawn.
+ * more; otherwise it is not drawn. A stored value no field offers is shown
+ * as "as the account".
  *
  * A pick of a field sends interfaceLookSet with that one value ("" for "as
  * the account"). While it saves, the field is held, and a pick in it is put
- * back; other fields may be picked meanwhile. Once saved, ends.lookChanged is
- * called with the field's id; a refusal puts the field back and shows its
- * notice. A save that lost to another tab's (a refusal whose reason is
- * changed) reads the look again and shows what is stored now, with the
- * notice changed. A session that has ended calls ends.signOut.
+ * back; other fields may be picked meanwhile. Once saved, the field takes
+ * its value from the answer, and no other field does (an older answer holds
+ * older values), and ends.lookChanged is called with the field's id. A
+ * refusal puts the field back and shows its notice. A save that lost to
+ * another tab's (lostTheRace) reads the look again and shows what is stored
+ * now, with the notice changed. A session that has ended calls ends.signOut.
  */
 export function lookFlow(
   api: ApiPort,
@@ -103,6 +117,22 @@ export function lookFlow(
     };
   };
   let looks: Option[] = [];
+
+  /**
+   * The values, each one its field offers: a stored value the instance no
+   * longer has (a look gone, a kit no longer offered) is shown as "as the
+   * account", which is what the person's screens are drawn in. Nothing is
+   * written until the person picks.
+   */
+  const known = (r: Loose, values: Record<string, string>): Record<string, string> => {
+    const offered = optionsOf(r, looks);
+    const out: Record<string, string> = {};
+    for (const [field, value] of Object.entries(values)) {
+      const options = offered[field] ?? [];
+      out[field] = !options.length || options.some((o) => o.id === value) ? value : field === "mode" ? "auto" : "";
+    }
+    return out;
+  };
 
   /** The looks, named "{name} · {label}"; or, without names, the account's appearance's ids, each as its name. */
   const readLooks = async (): Promise<Option[] | ApiOutcome> => {
@@ -142,14 +172,18 @@ export function lookFlow(
       if (!row) return core.go("problem", failure(r));
       if (!Array.isArray(l)) return core.go("problem", failure(l));
       looks = l;
-      saved = valuesOf(row);
+      saved = known(row, valuesOf(row));
       present(core, { ...saved }, undefined, row);
     });
 
-  /** The notice for an answer that is not the look: refused for PermissionDenied, else the server's or unreachable. */
+  /**
+   * The notice for an answer that is not the look: refused for a refusal of
+   * PermissionDenied or InvalidArgument (a value the instance does not take),
+   * else the server's or unreachable.
+   */
   const failure = (o: ApiOutcome): FlowState["notice"] => {
     if (o.kind === "rows" || o.kind === "signedOut") return { id: "server" };
-    return apiNotice(o, o.kind === "refused" && o.code === "PermissionDenied" ? "refused" : "server");
+    return apiNotice(o, o.kind === "refused" && (o.code === "PermissionDenied" || o.code === "InvalidArgument") ? "refused" : "server");
   };
 
   /** Saves the pick of the field, holding it until the instance answers. */
@@ -163,16 +197,16 @@ export function lookFlow(
     if (answer.kind === "signedOut") return void signOut();
     const row = rowOf(answer);
     const shown = core.state().values;
-    if (!row && answer.kind === "refused" && answer.reason === "changed") return lostToAnotherTab(core, answer);
+    if (!row && lostTheRace(answer)) return lostToAnotherTab(core, answer);
     if (!row) {
       present(core, { ...shown, [field]: saved[field] ?? "" }, failure(answer));
       return;
     }
-    saved = valuesOf(row);
-    // A field still saving keeps the pick it shows.
-    const values = { ...saved };
-    for (const f of held) values[f] = shown[f] ?? values[f]!;
-    present(core, values, undefined, row);
+    // Only the field saved is taken from its answer: another field may have
+    // been saved since, and this answer would hold its older value.
+    const now = known(row, valuesOf(row))[field] ?? "";
+    saved = { ...saved, [field]: now };
+    present(core, { ...shown, [field]: now }, undefined, row);
     callEnd(() => ends.lookChanged(field));
   };
 
@@ -182,14 +216,14 @@ export function lookFlow(
    * the pick it shows. When the read fails, the fields go back to the values
    * last read, with the same notice.
    */
-  const lostToAnotherTab = async (core: Core, refusal: Extract<ApiOutcome, { kind: "refused" }>) => {
+  const lostToAnotherTab = async (core: Core, refusal: ApiOutcome & { kind: "refused" }) => {
     const mine = generation;
     const notice = apiNotice(refusal, "changed");
     const again = await api.call("interfaceLookRead", { accountId });
     if (mine !== generation) return;
     if (again.kind === "signedOut") return void signOut();
     const row = rowOf(again);
-    if (row) saved = valuesOf(row);
+    if (row) saved = known(row, valuesOf(row));
     const shown = core.state().values;
     const values = { ...saved };
     for (const f of held) values[f] = shown[f] ?? values[f]!;

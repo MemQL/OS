@@ -2,12 +2,16 @@
 // read from a fake instance through a fake API port, each change saved at
 // once with only its own value.
 import { test, ok, same } from "./harness";
-import { LOOK_NAMES, fakeApi, fakeOwnLook, fakePorts, later, rows, settled, watched, type ApiAnswer } from "./fakes";
+import { INVALID_BODY, LOOK_NAMES, LOST_RACE_BODY, fakeApi, fakeOwnLook, fakePorts, later, rows, settled, watched, type ApiAnswer } from "./fakes";
 import type { ApiOutcome } from "../src/ports";
 import { PAUSE_MS } from "../src/flow/gate";
-import { lookFlow, type LookName } from "../src/flow/look";
+import { lookFlow, lostTheRace, type LookName } from "../src/flow/look";
+import { httpApi } from "../src/http/api";
 import { parseView } from "../src/view";
 import { namesIn } from "../src/http/looks";
+import { show } from "../src/flow/flow";
+import { plain } from "../src/draw/plain/plain";
+import { own, stage, unstage } from "./fixtures";
 import builtinViews from "../src/builtin/views.json";
 
 const LOOK_VIEW = parseView((builtinViews as Record<string, unknown>)["os/look"]).view;
@@ -139,7 +143,7 @@ test("while it saves, the field is held, and a change to it is put back", async 
 test("a refusal puts the field back and shows the screen's notice", async () => {
   const cases: [ApiOutcome, unknown][] = [
     [{ kind: "refused", code: "PermissionDenied", reference: "ERR-1" }, { id: "refused", reference: "ERR-1" }],
-    [{ kind: "refused", code: "InvalidArgument", reference: "ERR-2" }, { id: "server", reference: "ERR-2" }],
+    [{ kind: "refused", code: "InvalidArgument", reference: "ERR-2" }, { id: "refused", reference: "ERR-2" }],
     [{ kind: "unreachable" }, { id: "unreachable" }],
   ];
   for (const [refusal, notice] of cases) {
@@ -214,9 +218,23 @@ test("the looks' names are read from the welcome's document, in order, and nothi
   for (const doc of [null, {}, { looks: [] }, { looks: "quiet" }, "looks"]) same(namesIn(doc), undefined, `the names in ${JSON.stringify(doc)}`);
 });
 
+/** The outcome the API port gives for a body the instance sends, through the port itself. */
+function onTheWire(body: unknown): Promise<ApiOutcome> {
+  const fetch: typeof globalThis.fetch = () => Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } }));
+  return httpApi("https://api.example.test", () => "token", () => Promise.resolve({ ok: true, value: null }), { fetch }).call("interfaceLookSet", { accountId: "self", mode: "dark" });
+}
+
+test("lostTheRace is an InvalidArgument with the protocol code VALIDATION_FAILED, and nothing else", async () => {
+  same(lostTheRace(await onTheWire(LOST_RACE_BODY)), true, "the lost race");
+  same(lostTheRace(await onTheWire(INVALID_BODY)), false, "another InvalidArgument");
+  same(lostTheRace({ kind: "refused", code: "PermissionDenied", reference: "", protocol: "VALIDATION_FAILED" }), false, "another code with the protocol code");
+  same(lostTheRace({ kind: "unreachable" }), false, "no answer");
+});
+
 test("a save that lost to another tab reads the look again, shows what is stored, and says so", async () => {
   const instance = fakeOwnLook({ own: { mode: "light", density: "roomy" } });
   const set = instance.answers["interfaceLookSet"] as (args: Record<string, string | number>) => ApiOutcome;
+  const race = await onTheWire(LOST_RACE_BODY);
   let lost = false;
   const page = lookWith(instance, {
     interfaceLookSet: (args) => {
@@ -224,7 +242,7 @@ test("a save that lost to another tab reads the look again, shows what is stored
       lost = true;
       // Another tab saved meanwhile.
       set({ accountId: "self", density: "compact" });
-      return { kind: "refused", code: "InvalidArgument", reference: "ERR-7", reason: "changed" };
+      return race;
     },
   });
   await settled();
@@ -234,7 +252,7 @@ test("a save that lost to another tab reads the look again, shows what is stored
   await settled();
   same(reads(), 2, "the reads after the conflict");
   same(page.flow.state().values, { look: "", kit: "", density: "compact", mode: "light" }, "what is stored now");
-  same(page.flow.state().notice, { id: "changed", reference: "ERR-7" }, "the notice");
+  same(page.flow.state().notice, { id: "changed", reference: "ERR-RACE" }, "the notice");
   same(LOOK_VIEW.contents.steps.find((s) => s.id === "look")!.notices!.find((n) => n.id === "changed")?.text, "Your look changed in another tab. Try again.", "the notice's words");
   same(page.flow.state().heldFields, [], "the fields held");
   same(page.ended, [], "the ends");
@@ -243,10 +261,73 @@ test("a save that lost to another tab reads the look again, shows what is stored
   same(instance.own().mode, "dark", "the mode saved on trying again");
   same(page.flow.state().notice, undefined, "the notice after trying again");
 
-  const other = lookWith(fakeOwnLook({ own: { mode: "light" } }), { interfaceLookSet: { kind: "refused", code: "InvalidArgument", reference: "ERR-8", reason: "other" } });
+  const invalid = await onTheWire(INVALID_BODY);
+  const other = lookWith(fakeOwnLook({ own: { mode: "light" } }), { interfaceLookSet: invalid });
   await settled();
   await other.flow.act("pickMode", { ...other.flow.state().values, mode: "dark" });
   await settled();
-  same(other.flow.state().notice, { id: "server", reference: "ERR-8" }, "another reason's notice");
-  same(other.api.calls.filter((c) => c.startsWith("builtin interfaceLookRead(")).length, 1, "reads for another reason");
+  same(other.flow.state().notice, { id: "refused", reference: "ERR-INVALID" }, "a plain InvalidArgument's notice");
+  same(other.flow.state().values["mode"], "light", "the field put back");
+  same(other.api.calls.filter((c) => c.startsWith("builtin interfaceLookRead(")).length, 1, "reads for a plain InvalidArgument");
+});
+
+test("two saves answered in reverse order each show only what they saved", async () => {
+  const instance = fakeOwnLook({ own: { mode: "light", density: "roomy" } });
+  const set = instance.answers["interfaceLookSet"] as (args: Record<string, string | number>) => ApiOutcome;
+  const pending: { args: Record<string, string | number>; done: ReturnType<typeof later<ApiOutcome>> }[] = [];
+  const page = lookWith(instance, {
+    interfaceLookSet: (args) => {
+      const done = later<ApiOutcome>();
+      const p = done.call();
+      pending.push({ args, done });
+      return p;
+    },
+  });
+  await settled();
+  void page.flow.act("pickMode", { ...page.flow.state().values, mode: "dark" });
+  await settled();
+  void page.flow.act("pickRoom", { ...page.flow.state().values, density: "compact" });
+  await settled();
+  same(pending.length, 2, "saves out");
+  // The instance saves in order; the room's answer comes back first.
+  const first = set(pending[0]!.args);
+  const second = set(pending[1]!.args);
+  // The mode's answer, as the instance gave it before the room was saved, holds the old room.
+  same((first as { rows: Record<string, unknown>[] }).rows[0]!["density"], "roomy", "the older answer's room");
+  pending[1]!.done.answer(second);
+  await settled();
+  pending[0]!.done.answer(first);
+  await settled();
+  same(page.flow.state().values["mode"], "dark", "the mode shown");
+  same(page.flow.state().values["density"], "compact", "the room shown after the older answer");
+  same(page.flow.state().heldFields, [], "the fields held");
+  const before = page.api.calls.length;
+  void page.flow.act("pickRoom", { ...page.flow.state().values, density: "roomy" });
+  await settled();
+  same(page.api.calls.slice(before), ['builtin interfaceLookSet(accountId: "self", density: "roomy")'], "a third pick sends the room");
+});
+
+test("a stored value the instance no longer has is shown as As the account, and nothing is written", async () => {
+  for (const count of [3, 16]) {
+    const many = Array.from({ length: count }, (_, i) => ({ id: `look-${i}`, name: `Look ${i}`, label: "A label" }));
+    const page = lookWith(
+      fakeOwnLook({ kits: TWO_KITS, own: { look: "gone", kit: "retired", density: "roomy" } }),
+      {},
+      () => Promise.resolve(many),
+    );
+    await settled();
+    same(page.flow.state().values["look"], "", `${count}: the style shown`);
+    same(page.flow.state().values["kit"], "", `${count}: the colour shown`);
+    same(page.flow.state().values["density"], "roomy", `${count}: a known room is kept`);
+    same(sets(page.api.calls), [], `${count}: calls`);
+    const host = stage(1280);
+    const drawing = show(plain, host, LOOK_VIEW, page.flow);
+    try {
+      if (count > 8) same(own<HTMLSelectElement>(host, 'select[name="look"]')[0]?.value, "", "the select shows As the account");
+      else same(own<HTMLInputElement>(host, 'input[name="look"]:checked')[0]?.value, "", "the radio checked is As the account");
+    } finally {
+      drawing.destroy();
+      unstage();
+    }
+  }
 });

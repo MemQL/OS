@@ -966,6 +966,7 @@ test("Use for me chooses a version for the person, marks it Yours, and Stop usin
     "the choice sent",
   );
   same(instance.mine("identity/sign-in"), second, "the choice the instance keeps");
+  same(page.flow.state().notice, { id: "saved" }, "the notice after Use for me");
   ok(item(page.flow, second).marks?.includes("Yours"), `the version is not marked Yours: ${item(page.flow, second).marks}`);
   same(item(page.flow, second).says, { "use-mine": "Stop using for me" }, "what the own version's action reads");
   ok(items(page.flow).filter((i) => i.id !== second).every((i) => !i.marks?.includes("Yours") && !i.says), "another version is marked Yours");
@@ -973,6 +974,7 @@ test("Use for me chooses a version for the person, marks it Yours, and Stop usin
   await page.flow.act("useForMe", {}, second);
   same(sent(page.api.calls, "interfaceOwnChoiceClear"), ['builtin interfaceOwnChoiceClear(accountId: "self", screen: "identity/sign-in")'], "the clear sent");
   same(instance.mine("identity/sign-in"), "", "the choice the instance keeps after");
+  same(page.flow.state().notice, { id: "saved" }, "the notice after Stop using for me");
   ok(!item(page.flow, second).marks?.includes("Yours"), "the version is still marked Yours");
   same(page.flow.state().step, "manage", "the step");
 });
@@ -993,6 +995,7 @@ test("a member who may not manage is offered Use for me and none of the owner's 
     await settle();
     same(instance.mine("identity/sign-in"), second, "the choice the instance keeps");
     same(page.button(second, "use-mine").textContent, "Stop using for me", "the own version's action");
+    same(page.notice(), "Saved.", "the notice heard after Use for me");
     same(page.button(second, "use-mine").getAttribute("aria-label")?.startsWith("Stop using for me: "), true, "the own version's action's name");
     ok(own(page.host, `li[data-item="${second}"] .mi-tag`).some((t) => t.textContent === "Yours"), "the own version is not marked Yours");
     pause(page);

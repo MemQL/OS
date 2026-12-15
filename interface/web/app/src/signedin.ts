@@ -223,7 +223,8 @@ export function startSignedIn(
         again();
       }).catch(reportError);
     });
-    const device = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    // The previews start in the person's light or dark as last seen, else in the device's.
+    const device = seen?.mode === "light" || seen?.mode === "dark" ? seen.mode : window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
     const flow =
       sandbox && link !== null
         ? sandboxFlow(api, link, { leave: (address) => when(() => deps.leave(address))(), openHome: goTo("/"), signOut: signOutOf(mine) }, { clock: deps.clock })

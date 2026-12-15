@@ -175,7 +175,10 @@ function choiceField(f: Field, input: RoleInput): HTMLElement | null {
  * A long choice: a select in a field, as a text box is, with its label for
  * it, one option for each. It carries the class mi-select for what differs
  * from a text box: its arrow and the room at its end. Its name is the
- * field's id, as a text box's is; its id has the drawing's prefix.
+ * field's id, as a text box's is; its id has the drawing's prefix. It is
+ * never required: a choice always holds one of its options, and a required
+ * select would take an option of empty id, such as "As the account", for a
+ * placeholder and call itself invalid.
  */
 function selectField(f: Field, options: readonly { id: string; label: string }[], { state, idPrefix, pick }: RoleInput): HTMLElement {
   const wrap = el("div", "mi-field");
@@ -184,7 +187,6 @@ function selectField(f: Field, options: readonly { id: string; label: string }[]
   const select = el("select", "mi-select");
   select.id = idPrefix + f.id;
   select.name = f.id;
-  if (f.required) select.required = true;
   for (const o of options) {
     const option = el("option", undefined, o.label);
     option.value = o.id;

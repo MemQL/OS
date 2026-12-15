@@ -78,7 +78,8 @@ function noticeOf(o: ApiOutcome, refused = "server", invalid = "server"): FlowSt
  * applied at once, to the previews. Use this look saves the room with the
  * look. Use for me chooses a version for the person alone, marked Yours;
  * on that version the action reads Stop using for me and clears the choice.
- * The list each answers is shown.
+ * The list each answers is shown, with Saved, so the change of the action's
+ * words is heard.
  * A session that has ended calls ends.signOut; Sign out calls it too and is
  * busy until it answers, a notice it gives shown on the step. A look saved
  * calls ends.lookChanged.
@@ -424,10 +425,10 @@ export function screensFlow(
       return change(core, () => api.call("interfaceVersionVote", { accountId: account, screen, versionId: v.id, value }), takeList);
     }
     if (does === "useForMe" && v && v.id === list.mine) {
-      return change(core, () => api.call("interfaceOwnChoiceClear", { accountId: account, screen }), takeList);
+      return change(core, () => api.call("interfaceOwnChoiceClear", { accountId: account, screen }), takeList, "saved");
     }
     if (does === "useForMe" && v) {
-      return change(core, () => api.call("interfaceOwnChoiceSet", { accountId: account, screen, versionId: v.id }), takeList);
+      return change(core, () => api.call("interfaceOwnChoiceSet", { accountId: account, screen, versionId: v.id }), takeList, "saved");
     }
     if (!manage) return;
     if (does === "makeDefault" && v && v.id !== list.default) {

@@ -3,7 +3,7 @@
 // together from names and values that need no escaping; anything else is
 // refused before a request is made. The answers' shapes are those the API was
 // seen to give (research r6, section B4).
-import type { ApiOutcome, ApiPort, Result } from "../ports";
+import { PROTOCOL_CODES, type ApiOutcome, type ApiPort, type ProtocolCode, type Result } from "../ports";
 
 /** How long a call may take before it is unreachable, in milliseconds. */
 export const API_TIMEOUT_MS = 30_000;
@@ -12,8 +12,14 @@ export const API_TIMEOUT_MS = 30_000;
 const NAME = /^[a-zA-Z][a-zA-Z0-9]{0,63}$/;
 /** The longest text value a call may carry. */
 export const MOST_TEXT = 128;
-/** A text value: what an id, a screen's name or a host is made of; or empty, which clears a value. */
-const TEXT = new RegExp(`^[A-Za-z0-9:/_.-]{0,${MOST_TEXT}}$`);
+/** A text value: what an id, a screen's name or a host is made of. */
+const TEXT = new RegExp(`^[A-Za-z0-9:/_.-]{1,${MOST_TEXT}}$`);
+/**
+ * The arguments that may be an empty text, because empty means "clear this"
+ * (interfaceLookSet: back to "as the account"). Any other argument that is
+ * empty is a mistake, and is refused as before.
+ */
+const MAY_BE_EMPTY: readonly string[] = ["look", "kit", "density", "mode"];
 /** The largest number a call may carry. */
 const MOST = 1000;
 
@@ -33,7 +39,7 @@ function text(value: unknown): string {
 /** One argument as the call's text writes it. The error names the argument, never its value. */
 function argument(key: string, value: unknown): string {
   if (!NAME.test(key)) throw new Error("an argument's name the API port would have to escape");
-  if (typeof value === "string" && TEXT.test(value)) return `${key}: "${value}"`;
+  if (typeof value === "string" && (TEXT.test(value) || (value === "" && MAY_BE_EMPTY.includes(key)))) return `${key}: "${value}"`;
   if (typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= MOST) return `${key}: ${value}`;
   throw new Error(`the argument ${key} holds a value the API port would have to escape`);
 }
@@ -69,27 +75,14 @@ function rowsOf(result: unknown): Loose[] | null {
   return rows;
 }
 
-/** The reasons a refusal may carry to the page: a closed list, never the server's own text. */
-const REASONS: readonly string[] = ["changed"];
-
 /**
- * The reason a refused error gives, when it is one of REASONS: its details'
- * reason, the details being an object on the error, or JSON text of one in
- * its metadata, as the engine sends a structured error's details. Nothing
- * else of the details is kept.
+ * The protocol code of a refused error's metadata, when it is a text of
+ * PROTOCOL_CODES; otherwise none. The engine sends one code from its own
+ * fixed list there; nothing else of the answer's text is kept.
  */
-function reasonOf(error: Loose): string | undefined {
-  const metadata: Loose = isObject(error["metadata"]) ? error["metadata"] : {};
-  let details: unknown = isObject(error["details"]) ? error["details"] : metadata["details"];
-  if (typeof details === "string") {
-    try {
-      details = JSON.parse(details);
-    } catch {
-      return undefined;
-    }
-  }
-  const reason = isObject(details) ? details["reason"] : undefined;
-  return typeof reason === "string" && REASONS.includes(reason) ? reason : undefined;
+function protocolOf(metadata: Loose): ProtocolCode | undefined {
+  const code = metadata["code"];
+  return typeof code === "string" && (PROTOCOL_CODES as readonly string[]).includes(code) ? (code as ProtocolCode) : undefined;
 }
 
 /** The outcome of an answer of status 200. */
@@ -100,8 +93,8 @@ function answered(body: unknown): ApiOutcome {
     const first: Loose = isObject(errors[0]) ? errors[0] : {};
     const metadata: Loose = isObject(first["metadata"]) ? first["metadata"] : {};
     const refusal: ApiOutcome = { kind: "refused", code: text(first["code"]), reference: text(metadata["errorId"]) };
-    const reason = reasonOf(first);
-    return reason ? { ...refusal, reason } : refusal;
+    const protocol = protocolOf(metadata);
+    return protocol ? { ...refusal, protocol } : refusal;
   }
   const rows = rowsOf(body["result"]);
   return rows ? { kind: "rows", rows } : { kind: "failed", reference: "" };

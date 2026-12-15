@@ -376,3 +376,7 @@ export function fakeOwnLook(o: { kits?: { id: string; name: string }[]; own?: Pa
   };
   return { answers, own: () => ({ ...own }) };
 }
+
+/** The two refusals the instance's look operations send, as captured on the wire: a lost race, and any other. */
+export const LOST_RACE_BODY = { errors: [{ code: "InvalidArgument", message: "Something went wrong. Contact an administrator with this reference.", metadata: { code: "VALIDATION_FAILED", errorId: "ERR-RACE" } }] };
+export const INVALID_BODY = { errors: [{ code: "InvalidArgument", message: "Something went wrong. Contact an administrator with this reference.", metadata: { errorId: "ERR-INVALID" } }] };
