@@ -8,10 +8,15 @@ import { FRAME_REGIONS, makeRegions } from "./regions";
 import { PLAIN_ROLES, drawRole } from "./roles";
 import { setTokens } from "./tokens";
 
+/** The inert drawings mounted on the page so far. */
+let inertMounted = 0;
+
 /**
  * Draws the view in the host. The host is given the class mi, data-frame,
  * data-mode, data-step and one data-<option> for each option; destroy takes
- * them off again.
+ * them off again. A field's text box has the field's id, and its hint the
+ * id with "-hint"; an inert drawing puts "mi<n>-" before both, n counting the
+ * inert drawings mounted on the page from 1, so several repeat no id.
  */
 function mount(
   host: HTMLElement,
@@ -33,6 +38,7 @@ function mount(
     attributes.push(`data-${name.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase())}`);
   }
   if (options.inert) host.inert = true;
+  const idPrefix = options.inert ? `mi${++inertMounted}-` : "";
   host.replaceChildren(frame);
 
   let state = first;
@@ -42,7 +48,7 @@ function mount(
   /** What the person typed in the step's fields, by field id. */
   const values = (): Record<string, string> => {
     const out: Record<string, string> = {};
-    for (const input of main.querySelectorAll("input")) out[input.id] = input.value;
+    for (const input of main.querySelectorAll("input")) out[input.name] = input.value;
     return out;
   };
 
@@ -57,7 +63,7 @@ function mount(
     if (!step) throw new Error(`the screen has no step ${state.step}`);
     for (const { region, holder } of elements) {
       const roles = a.regions[region] ?? [];
-      const made = roles.map((role) => drawRole(role, { contents: view.contents, step, state, brand: view.brand, options: a.options, press }));
+      const made = roles.map((role) => drawRole(role, { contents: view.contents, step, state, brand: view.brand, options: a.options, idPrefix, press }));
       holder.replaceChildren(...made.filter((e): e is HTMLElement => e !== null));
     }
   };
@@ -72,7 +78,7 @@ function mount(
       else b.removeAttribute("aria-disabled");
     }
     for (const input of main.querySelectorAll("input")) {
-      const v = state.values[input.id];
+      const v = state.values[input.name];
       if (v !== undefined && v !== input.value) input.value = v;
     }
   };

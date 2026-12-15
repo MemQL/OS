@@ -1,0 +1,148 @@
+/* The preview's gallery: its own controls and the cells that hold each
+   version. The screens themselves are painted by plain.css. */
+
+:root {
+  color-scheme: light;
+  font-family: system-ui, sans-serif;
+  font-size: 100%;
+  color: #1A1A1A;
+  background: #EDEDED;
+}
+
+* { box-sizing: border-box; }
+
+body { margin: 0; }
+
+.pv-bar {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  padding: 12px 16px;
+  background: #FFFFFF;
+  border-block-end: 1px solid #8A8A8A;
+}
+
+.pv-bar h1 {
+  margin: 0 0 8px;
+  font-size: 1.125rem;
+}
+
+.pv-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px 16px;
+}
+
+.pv-control {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.875rem;
+}
+
+.pv-controls select,
+.pv-controls button,
+.pv-name,
+.pv-back {
+  min-block-size: 44px;
+  font: inherit;
+  font-size: 1rem;
+}
+
+.pv-more,
+.pv-back {
+  padding-inline: 16px;
+  border: 1px solid #1A1A1A;
+  border-radius: 6px;
+  color: #FFFFFF;
+  background: #1A1A1A;
+  cursor: pointer;
+}
+
+.pv-more:disabled { opacity: 0.6; cursor: progress; }
+
+.pv-status {
+  margin: 0;
+  align-self: center;
+  font-size: 0.875rem;
+}
+
+.pv-gallery {
+  display: grid;
+  gap: 24px 16px;
+  padding: 16px;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+}
+
+.pv-gallery[data-size="1280"] {
+  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+}
+
+.pv-cell {
+  margin: 0;
+  min-inline-size: 0;
+}
+
+.pv-frame {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid #8A8A8A;
+  background: #FFFFFF;
+  cursor: zoom-in;
+}
+
+.pv-frame .pv-host {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  transform-origin: 0 0;
+}
+
+.pv-host { overflow: hidden; }
+
+.pv-cell figcaption {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-block-start: 6px;
+  font-size: 0.875rem;
+}
+
+.pv-name {
+  align-self: start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-weight: 600;
+  text-align: start;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.pv-origin { color: #4A4A4A; }
+
+.pv-note {
+  color: #9B1C1C;
+  font-weight: 600;
+}
+
+.pv-single {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: 8px;
+  padding: 16px;
+  overflow: auto;
+}
+
+.pv-single .pv-host { border: 1px solid #8A8A8A; flex: none; }
+
+.pv-single[hidden],
+.pv-gallery[hidden] { display: none; }
+
+:focus-visible {
+  outline: 3px solid #1D4ED8;
+  outline-offset: 2px;
+}

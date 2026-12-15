@@ -13,6 +13,8 @@ export interface RoleInput {
   state: FlowState;
   brand: Brand;
   options: Options;
+  /** Put before each id the drawing writes, so drawings on one page repeat none; "" keeps the field's own id. */
+  idPrefix: string;
   /** Called when an action is pressed. */
   press: (action: Action) => void;
 }
@@ -73,15 +75,15 @@ function notices({ step, state, contents }: RoleInput): HTMLElement | null {
 }
 
 /** Each field with its label and hint; its value is what the state holds. */
-function fields({ step, state }: RoleInput): HTMLElement | null {
+function fields({ step, state, idPrefix }: RoleInput): HTMLElement | null {
   if (!step.fields?.length) return null;
   const box = marked("fields", el("div"));
   for (const f of step.fields) {
     const wrap = el("div", "mi-field");
     const label = el("label", undefined, f.label);
-    label.htmlFor = f.id;
+    label.htmlFor = idPrefix + f.id;
     const input = el("input");
-    input.id = f.id;
+    input.id = idPrefix + f.id;
     input.name = f.id;
     input.type = f.kind === "email" ? "email" : "text";
     if (f.kind === "code") {
@@ -94,7 +96,7 @@ function fields({ step, state }: RoleInput): HTMLElement | null {
     wrap.append(label, input);
     if (f.hint) {
       const hint = el("p", "mi-hint", f.hint);
-      hint.id = `${f.id}-hint`;
+      hint.id = `${idPrefix}${f.id}-hint`;
       input.setAttribute("aria-describedby", hint.id);
       wrap.append(hint);
     }

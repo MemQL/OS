@@ -3,6 +3,7 @@ import { test, ok, same } from "./harness";
 import { drawAt, everyView, parts, role, stateAt, stepsOf, unstage, viewOf } from "./fixtures";
 import type { View } from "../src/view";
 import type { FlowState } from "../src/state";
+import { plain } from "../src/draw/plain/plain";
 
 /** The roles the step of the state uses, in the arrangement's order, by region. */
 function used(view: View, state: FlowState): { region: string; roles: string[] }[] {
@@ -140,5 +141,31 @@ test("plain draws the mark, the name or both, as the option says", () => {
     same(b.textContent, "Example", "no mark: the name as text");
   } finally {
     unstage();
+  }
+});
+
+test("two inert drawings on one page share no id", () => {
+  const root = document.getElementById("stage");
+  ok(root, "the page has no #stage");
+  const hosts = [document.createElement("div"), document.createElement("div")];
+  const drawings = hosts.map((host) => {
+    root.append(host);
+    return plain.mount(host, viewOf("add-passkey", 0, "quiet", "neutral"), stateAt("start"), () => {}, { inert: true });
+  });
+  try {
+    const ids = [...root.querySelectorAll("[id]")].map((e) => e.id);
+    ok(ids.length >= 4, `${ids.length} ids, want a field and its hint in each drawing`);
+    same(new Set(ids).size, ids.length, `ids ${ids.join(" ")} repeat`);
+    for (const host of hosts) {
+      const input = host.querySelector("input");
+      ok(input, "no text box");
+      same(input.name, "label", "the text box's name");
+      same(host.querySelector("label")?.htmlFor, input.id, "the label names its text box");
+      const hint = input.getAttribute("aria-describedby");
+      ok(hint && host.querySelector(`[id="${hint}"]`), `the hint ${hint} is not in the same drawing`);
+    }
+  } finally {
+    for (const d of drawings) d.destroy();
+    for (const h of hosts) h.remove();
   }
 });

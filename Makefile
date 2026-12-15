@@ -17,7 +17,7 @@ ENGINE_COMMIT := 2bbe71105fcd472ffeffde741a2c1da4d0428eb7
 MOVED  := scripts/moved.txt
 LINTER := .cache/memqllint-$(ENGINE_COMMIT)-$(shell git hash-object $(MOVED) | cut -c1-12)
 
-.PHONY: test test-client test-web test-live test-e7 test-i1 lint nodes deploy-cli web-types
+.PHONY: test test-client test-web test-live test-e7 test-i1 lint nodes deploy-cli web-types interface-preview
 
 ## Run the native Go suite, after the linter.
 test: lint test-client web-types
@@ -43,6 +43,10 @@ $(WEB_TOOLS)/.installed: $(WEB_APP)/package.json $(WEB_APP)/package-lock.json
 	@mkdir -p $(WEB_TOOLS) && cp $(WEB_APP)/package.json $(WEB_APP)/package-lock.json $(WEB_TOOLS)/
 	cd $(WEB_TOOLS) && npm ci --ignore-scripts
 	@touch $@
+
+## Open the generated sign-in screens in every version, look and mode, on this machine.
+interface-preview:
+	$(GO) run ./cmd/os-interface-preview $(PREVIEW_FLAGS)
 
 ## Build the sign-in, API and general-purpose OS node programs into bin/.
 nodes:
