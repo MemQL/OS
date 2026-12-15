@@ -67,11 +67,19 @@ func TestTheWelcomeBundleHoldsOnlyTheWelcome(t *testing.T) {
 	}
 }
 
-// An import or export of a module, or a dynamic import of one: whether it
-// is type-only, and the module's path.
+// The ways a file names another module.
 var (
-	staticImport  = regexp.MustCompile(`(?m)^[ \t]*(?:import|export)(\s+type\b)?(?:[^;"'` + "`" + `]*?\bfrom)?\s*["']([^"']+)["']`)
-	dynamicImport = regexp.MustCompile(`\bimport\s*\(\s*["']([^"']+)["']`)
+	// An import or export from a module, at the start of a line or after a
+	// ";": whether it is type-only ("import type {…}", "import type * as",
+	// "import type A from", "export type {…}", "export type *"; not
+	// "import type from", a default import named type), and the module.
+	staticImport = regexp.MustCompile(`(?m)(?:^|;)[ \t]*(?:import|export)(\s+type\s+(?:[{*]|[A-Za-z_$][\w$]*\s+from\b))?(?:[^;"'` + "`" + `]*?\bfrom)?\s*["']([^"']+)["']`)
+	// A dynamic import, its module in quotes or in a template literal with
+	// no substitution.
+	dynamicImport = regexp.MustCompile("\\bimport\\s*\\(\\s*(?:\"([^\"]+)\"|'([^']+)'|`([^`$]+)`)")
+	// A require, bare or in "import x = require(…)"; with "import type x ="
+	// before it, it is type-only.
+	required = regexp.MustCompile("(\\bimport\\s+type\\s+[A-Za-z_$][\\w$]*\\s*=\\s*)?\\brequire\\s*\\(\\s*(?:\"([^\"]+)\"|'([^']+)'|`([^`$]+)`)")
 )
 
 // valueImport is one import of a value: the file that imports and the module
@@ -80,7 +88,8 @@ type valueImport struct{ file, module string }
 
 // valueImports lists every import of a value in the TypeScript files under
 // src/ of the tree: an import or export from a module that is not
-// "import type" or "export type", a side-effect import, or a dynamic import.
+// "import type" or "export type", a side-effect import, a dynamic import, or
+// a require that is not "import type x = require".
 func valueImports(t *testing.T, tree fs.FS) []valueImport {
 	t.Helper()
 	var found []valueImport
@@ -100,7 +109,12 @@ func valueImports(t *testing.T, tree fs.FS) []valueImport {
 			}
 		}
 		for _, m := range dynamicImport.FindAllStringSubmatch(text, -1) {
-			modules = append(modules, m[1])
+			modules = append(modules, m[1]+m[2]+m[3])
+		}
+		for _, m := range required.FindAllStringSubmatch(text, -1) {
+			if m[1] == "" {
+				modules = append(modules, m[2]+m[3]+m[4])
+			}
 		}
 		for _, module := range modules {
 			if strings.HasPrefix(module, "./") || strings.HasPrefix(module, "../") {
@@ -189,10 +203,31 @@ export * from "../state";
 		"src/welcome/parse.ts": {Data: []byte(`import { isObject } from "./types";
 export function parse() { return import("../http/views"); }
 `)},
+		// Forms a first checker missed: an import = require, a bare require,
+		// a template literal with no substitution, an import after a ; on
+		// one line, and a default import named type.
+		"src/welcome/more.ts": {Data: []byte("import x = require(\"../legacy\");\n" +
+			"const y = require('../bare');\n" +
+			"export const later = () => import(`../tpl`);\n" +
+			"const z = 1; import { a } from \"../after\";\n" +
+			"import type from \"../named-type\";\n" +
+			"import type T = require(\"../type-require\");\n" +
+			"import type { A } from \"../types-only\"; import type * as N from \"../ns-only\";\n" +
+			"import type D from \"../default-type\";\n" +
+			"export type Alias = \"../not-an-import\";\n")},
+		"src/late2.ts": {Data: []byte("const q = 1; import { w } from \"./welcome/main\";\n" +
+			"const r = require(\"./welcome/rules\");\n" +
+			"import type from \"./welcome/types\";\n")},
 	}
 	into := intoTheWelcome(t, tree)
 	slices.Sort(into)
-	if want := []string{"src/late.ts imports src/welcome/rules", "src/main.ts imports src/welcome/main"}; !slices.Equal(into, want) {
+	if want := []string{
+		"src/late.ts imports src/welcome/rules",
+		"src/late2.ts imports src/welcome/main",
+		"src/late2.ts imports src/welcome/rules",
+		"src/late2.ts imports src/welcome/types",
+		"src/main.ts imports src/welcome/main",
+	}; !slices.Equal(into, want) {
 		t.Errorf("imports into the welcome: %q, want %q", into, want)
 	}
 	out := outOfTheWelcome(t, tree)
@@ -200,6 +235,11 @@ export function parse() { return import("../http/views"); }
 	if want := []string{
 		"src/welcome/main.ts imports src/draw/way",
 		"src/welcome/main.ts imports src/state",
+		"src/welcome/more.ts imports src/after",
+		"src/welcome/more.ts imports src/bare",
+		"src/welcome/more.ts imports src/legacy",
+		"src/welcome/more.ts imports src/named-type",
+		"src/welcome/more.ts imports src/tpl",
 		"src/welcome/parse.ts imports src/http/views",
 	}; !slices.Equal(out, want) {
 		t.Errorf("imports out of the welcome: %q, want %q", out, want)

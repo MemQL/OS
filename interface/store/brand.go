@@ -75,8 +75,9 @@ type publicKit struct {
 
 // keptKits is an account's list and when it stops being used.
 type keptKits struct {
-	list  []wornKit
-	until time.Time
+	list    []wornKit
+	until   time.Time
+	welcome *document // the welcome's document made from list, once asked for; kept no longer than list
 }
 
 // kitCache keeps each account's list for a while, so a burst of reads costs
@@ -89,7 +90,12 @@ type kitCache struct {
 // brandOf is the brand and the kit of the account's list with the id, else
 // the list's first: the account's default.
 func (s *service) brandOf(ctx context.Context, account, kitID string) (view.Brand, look.Kit) {
-	list := s.kitsOf(ctx, account)
+	return pick(s.kitsOf(ctx, account), kitID)
+}
+
+// pick is the brand and the kit of the list with the id, else the list's
+// first. The list is never empty.
+func pick(list []wornKit, kitID string) (view.Brand, look.Kit) {
 	for _, k := range list {
 		if k.id == kitID {
 			return k.brand, k.kit

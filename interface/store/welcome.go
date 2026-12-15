@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"sync"
 
@@ -25,15 +26,51 @@ var welcomeParts = sync.OnceValue(func() view.WelcomeBase {
 	return view.WelcomeParts(look.Looks(), examples.Kinds())
 })
 
+// document is a JSON document as it is answered: its bytes, and gzipped
+// when made ahead (nil otherwise).
+type document struct{ json, gz []byte }
+
 // PublicWelcome is the welcome's document for the primary account: the kits
-// it offers, every look and the examples. It needs no session.
-func (s *service) PublicWelcome(ctx context.Context) view.Welcome {
+// it offers, every look and the examples, as JSON and gzipped. It needs no
+// session. It is kept beside the list of kits it was made from, for as long
+// as that list is kept and no longer: a list from a failed read is never
+// kept, nor is a document made from it.
+func (s *service) PublicWelcome(ctx context.Context) (document, error) {
 	kits := s.kitsOf(ctx, primaryAccount)
+	s.kits.mu.Lock()
+	kept, ok := s.kits.byID[primaryAccount]
+	s.kits.mu.Unlock()
+	keeping := ok && sameList(kept.list, kits)
+	if keeping && kept.welcome != nil {
+		return *kept.welcome, nil
+	}
 	offered := make([]view.OfferedKit, len(kits))
 	for i, k := range kits {
 		offered[i] = view.OfferedKit{ID: k.id, Brand: k.brand, Kit: k.kit}
 	}
-	return welcomeParts().With(offered)
+	body, err := json.Marshal(welcomeParts().With(offered))
+	if err != nil {
+		return document{}, err
+	}
+	d := document{json: body}
+	if len(body) >= smallest {
+		d.gz = compress(body)
+	}
+	if keeping {
+		s.kits.mu.Lock()
+		if k, ok := s.kits.byID[primaryAccount]; ok && sameList(k.list, kits) {
+			k.welcome = &d
+			s.kits.byID[primaryAccount] = k
+		}
+		s.kits.mu.Unlock()
+	}
+	return d, nil
+}
+
+// sameList says whether two lists are one answer of kitsOf: the same kept
+// list, not merely equal ones.
+func sameList(a, b []wornKit) bool {
+	return len(a) > 0 && len(a) == len(b) && &a[0] == &b[0]
 }
 
 // PublicViewIn is PublicView in the look a browser asks for. Each value is
@@ -47,8 +84,9 @@ func (s *service) PublicViewIn(ctx context.Context, name string, w wear) (view.V
 	if !ok || !entry.Contents.BeforeSignIn {
 		return view.View{}, ErrNotPublic
 	}
-	w = s.known(ctx, name, w)
-	v, err := s.view(ctx, primaryAccount, entry, w.look)
+	kits := s.kitsOf(ctx, primaryAccount)
+	w = onTheirLists(kits, name, w)
+	v, err := s.view(ctx, primaryAccount, entry, w.look, kits)
 	if err != nil || (w.kit == "" && w.density == "" && w.way == "") {
 		return v, err
 	}
@@ -64,16 +102,17 @@ func (s *service) PublicViewIn(ctx context.Context, name string, w wear) (view.V
 	if w.density != "" {
 		density = w.density
 	}
-	brand, kit := s.brandOf(ctx, primaryAccount, w.kit)
+	brand, kit := pick(kits, w.kit)
 	return view.Assemble(v.Contents, a, l, density, brand, kit, v.Draw, "")
 }
 
-// known keeps of w the values on their lists, for the screen name.
-func (s *service) known(ctx context.Context, name string, w wear) wear {
+// onTheirLists keeps of w the values on their lists, for the screen name and the
+// account's kits.
+func onTheirLists(kits []wornKit, name string, w wear) wear {
 	if _, ok := look.ByID(w.look); !ok {
 		w.look = ""
 	}
-	if !slices.ContainsFunc(s.kitsOf(ctx, primaryAccount), func(k wornKit) bool { return k.id == w.kit }) {
+	if !slices.ContainsFunc(kits, func(k wornKit) bool { return k.id == w.kit }) {
 		w.kit = ""
 	}
 	if !slices.Contains(view.Densities, w.density) {

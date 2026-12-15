@@ -4,8 +4,13 @@ import (
 	"bytes"
 	"compress/gzip"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strconv"
+	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -250,15 +255,25 @@ func TestAnswersAreGzippedWhenAsked(t *testing.T) {
 		if !bytes.Equal(plain.body, want) || plain.header.Get("Content-Encoding") != "" {
 			t.Errorf("%s without gzip: %d bytes, Content-Encoding %q", path, len(plain.body), plain.header.Get("Content-Encoding"))
 		}
-		if zipped.header.Get("Content-Encoding") != "gzip" || !bytes.Equal(gunzip(t, zipped.body), want) {
-			t.Errorf("%s with gzip: Content-Encoding %q", path, zipped.header.Get("Content-Encoding"))
-		}
 		for _, a := range []answer{plain, zipped} {
 			if a.header.Get("Vary") != "Accept-Encoding" {
 				t.Errorf("%s: Vary %q", path, a.header.Get("Vary"))
 			}
+			if a.header.Get("Content-Length") != strconv.Itoa(len(a.body)) {
+				t.Errorf("%s: Content-Length %q for %d bytes", path, a.header.Get("Content-Length"), len(a.body))
+			}
 		}
 		plainTag, zippedTag := plain.header.Get("ETag"), zipped.header.Get("ETag")
+		// A file under 1024 bytes is sent as it is, even when gzip is asked.
+		if len(want) < smallest {
+			if zipped.header.Get("Content-Encoding") != "" || !bytes.Equal(zipped.body, want) || zippedTag != plainTag {
+				t.Errorf("%s (%d bytes) with gzip: Content-Encoding %q, tag %q, want the plain form", path, len(want), zipped.header.Get("Content-Encoding"), zippedTag)
+			}
+			continue
+		}
+		if zipped.header.Get("Content-Encoding") != "gzip" || !bytes.Equal(gunzip(t, zipped.body), want) {
+			t.Errorf("%s with gzip: Content-Encoding %q", path, zipped.header.Get("Content-Encoding"))
+		}
 		if plainTag == "" || zippedTag == "" || plainTag == zippedTag {
 			t.Errorf("%s: tags %q and %q", path, plainTag, zippedTag)
 		}
@@ -294,6 +309,9 @@ func TestAnswersAreGzippedWhenAsked(t *testing.T) {
 			if a.header.Get("Vary") != "Accept-Encoding" || a.header.Get("Cache-Control") != "no-store" || a.header.Get("Content-Type") != "application/json" {
 				t.Errorf("%s: Vary %q, Cache-Control %q, Content-Type %q", target, a.header.Get("Vary"), a.header.Get("Cache-Control"), a.header.Get("Content-Type"))
 			}
+			if a.header.Get("Content-Length") != strconv.Itoa(len(a.body)) {
+				t.Errorf("%s: Content-Length %q for %d bytes", target, a.header.Get("Content-Length"), len(a.body))
+			}
 		}
 	}
 }
@@ -302,10 +320,166 @@ func TestAcceptsGzip(t *testing.T) {
 	for header, want := range map[string]bool{
 		"": false, "gzip": true, "GZIP": true, "deflate, gzip": true, "gzip;q=1.0, br": true, "gzip; q=0.5": true,
 		"gzip;q=0": false, "gzip;q=0.000": false, "identity": false, "br, deflate": false, "x-gzip": false, "gzipped": false, "*": false,
+		// Named twice, the highest weight wins.
+		"gzip;q=0, gzip": true, "gzip, gzip;q=0": true, "gzip;q=0, gzip;q=0.0": false,
 	} {
-		if got := acceptsGzip(header); got != want {
+		if got := acceptsGzip([]string{header}); got != want {
 			t.Errorf("Accept-Encoding %q: %v, want %v", header, got, want)
 		}
+	}
+	// Every line of the header is read.
+	for _, c := range []struct {
+		lines []string
+		want  bool
+	}{
+		{nil, false}, {[]string{"br", "gzip"}, true}, {[]string{"gzip;q=0", "gzip;q=0.5"}, true},
+		{[]string{"gzip;q=0.5", "gzip;q=0"}, true}, {[]string{"deflate", "br"}, false},
+	} {
+		if got := acceptsGzip(c.lines); got != c.want {
+			t.Errorf("Accept-Encoding lines %q: %v, want %v", c.lines, got, c.want)
+		}
+	}
+}
+
+// Two Accept-Encoding lines reach the handler as two lines: the second names gzip.
+func TestEveryAcceptEncodingLineIsRead(t *testing.T) {
+	f, h := shellOf(t, webapp.Source())
+	f.brands.docs[primaryAccount] = builtinDoc(t)
+	req := httptest.NewRequest(http.MethodGet, "/_interface/welcome", nil)
+	req.Host = "os.example.test"
+	req.Header.Add("Accept-Encoding", "br")
+	req.Header.Add("Accept-Encoding", "gzip")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	if w.Code != http.StatusOK || w.Header().Get("Content-Encoding") != "gzip" {
+		t.Errorf("status %d, Content-Encoding %q", w.Code, w.Header().Get("Content-Encoding"))
+	}
+}
+
+// Every answer of the host says it varies by Accept-Encoding, a refusal too.
+func TestErrorAnswersVaryByEncoding(t *testing.T) {
+	_, h := shellOf(t, webapp.Source())
+	for target, status := range map[string]int{
+		"/_interface/view":                      http.StatusBadRequest,
+		"/_interface/welcome?x":                 http.StatusBadRequest,
+		"/_interface/view?screen=os/home":       http.StatusNotFound,
+		"/nosuch":                               http.StatusNotFound,
+		"/skin/nosuch.css":                      http.StatusNotFound,
+		"/_interface/view?screen=x&kit=a&kit=b": http.StatusBadRequest,
+	} {
+		a := ask(t, h, http.MethodGet, target, asksGzip)
+		if a.status != status || a.header.Get("Vary") != "Accept-Encoding" {
+			t.Errorf("%s: status %d (want %d), Vary %q", target, a.status, status, a.header.Get("Vary"))
+		}
+	}
+	_, broken := shellOf(t, fstest.MapFS{"src/main.ts": {Data: []byte("const = ;\n")}})
+	if a := ask(t, broken, http.MethodGet, "/app.js", nil); a.status != http.StatusInternalServerError || a.header.Get("Vary") != "Accept-Encoding" {
+		t.Errorf("a bundle that failed: status %d, Vary %q", a.status, a.header.Get("Vary"))
+	}
+}
+
+// HEAD and GET agree on every header, Content-Length included, for each
+// form of a built file and of the welcome's document.
+func TestHeadAndGetAgree(t *testing.T) {
+	f, h := shellOf(t, webapp.Source())
+	f.brands.docs[primaryAccount] = builtinDoc(t)
+	for _, target := range []string{"/app.js", "/app.css", "/welcome.js", "/skin/tidy.css", "/_interface/welcome", "/_interface/view?screen=identity/sign-in"} {
+		for _, header := range []map[string]string{nil, asksGzip} {
+			get, head := ask(t, h, http.MethodGet, target, header), ask(t, h, http.MethodHead, target, header)
+			if head.status != get.status || len(head.body) != 0 {
+				t.Errorf("HEAD %s %v: status %d, %d bytes", target, header, head.status, len(head.body))
+			}
+			for _, key := range []string{"Content-Type", "Content-Encoding", "ETag", "Vary", "Cache-Control"} {
+				if head.header.Get(key) != get.header.Get(key) {
+					t.Errorf("HEAD %s %v: %s %q, GET %q", target, header, key, head.header.Get(key), get.header.Get(key))
+				}
+			}
+			if get.header.Get("Content-Length") != strconv.Itoa(len(get.body)) {
+				t.Errorf("GET %s %v: Content-Length %q for %d bytes", target, header, get.header.Get("Content-Length"), len(get.body))
+			}
+			// A view gzipped for a HEAD is not compressed only to be thrown away: it has no length.
+			zippedView := header != nil && strings.HasPrefix(target, "/_interface/view") && get.header.Get("Content-Encoding") == "gzip"
+			want := get.header.Get("Content-Length")
+			if zippedView {
+				want = ""
+			}
+			if head.header.Get("Content-Length") != want {
+				t.Errorf("HEAD %s %v: Content-Length %q, want %q", target, header, head.header.Get("Content-Length"), want)
+			}
+		}
+	}
+}
+
+// The welcome's document is kept as long as the kit list it was made from,
+// and never longer: a change of Branding shows once the kept list lapses,
+// and a document made from a failed read is not kept.
+func TestTheWelcomeIsKeptWithItsKits(t *testing.T) {
+	f, h := shellOf(t, webapp.Source())
+	f.brands.docs[primaryAccount] = builtinDoc(t)
+	kitsIn := func() []string {
+		t.Helper()
+		var w view.Welcome
+		if err := json.Unmarshal(ask(t, h, http.MethodGet, "/_interface/welcome", nil).body, &w); err != nil {
+			t.Fatal(err)
+		}
+		var ids []string
+		for _, k := range w.Kits {
+			ids = append(ids, k.ID)
+		}
+		return ids
+	}
+	first := kitsIn()
+	if len(first) != 7 {
+		t.Fatalf("kits %q", first)
+	}
+	f.brands.docs[primaryAccount] = brandDoc("Harbor", "", nil)
+	if got := kitsIn(); !slices.Equal(got, first) {
+		t.Errorf("within ten seconds the document changed: %q", got)
+	}
+	f.clock = f.clock.Add(kitsKept)
+	if got := kitsIn(); !slices.Equal(got, []string{"harbor"}) {
+		t.Errorf("after the list lapsed: %q, want harbor alone", got)
+	}
+	// A failed read gives the neutral kit and keeps nothing.
+	f.clock = f.clock.Add(kitsKept)
+	f.brands.err = errors.New("branding is down")
+	if got := kitsIn(); !slices.Equal(got, []string{"neutral"}) {
+		t.Errorf("with Branding failing: %q", got)
+	}
+	f.brands.err = nil
+	if got := kitsIn(); !slices.Equal(got, []string{"harbor"}) {
+		t.Errorf("once Branding answers again, at once: %q", got)
+	}
+}
+
+// A kept welcome is answered without working it out, marshalling or
+// compressing it again.
+func TestAKeptWelcomeCostsLittle(t *testing.T) {
+	f, h := shellOf(t, webapp.Source())
+	f.brands.docs[primaryAccount] = builtinDoc(t)
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		req := httptest.NewRequest(method, "/_interface/welcome", nil)
+		req.Host = "os.example.test"
+		req.Header.Set("Accept-Encoding", "gzip")
+		h.ServeHTTP(httptest.NewRecorder(), req)
+		allocs := testing.AllocsPerRun(20, func() { h.ServeHTTP(httptest.NewRecorder(), req) })
+		if allocs > 40 {
+			t.Errorf("%s of a kept welcome: %.0f allocations", method, allocs)
+		}
+	}
+}
+
+// A view read reads the account's kits once, even when Branding fails and
+// nothing is kept.
+func TestAViewReadsTheKitsOnce(t *testing.T) {
+	f, h := shellOf(t, webapp.Source())
+	f.brands.err = errors.New("branding is down")
+	f.brands.asked = nil
+	if a := ask(t, h, http.MethodGet, "/_interface/view?screen=identity/sign-in&kit=neutral&density=roomy", nil); a.status != http.StatusOK {
+		t.Fatalf("status %d", a.status)
+	}
+	if len(f.brands.asked) != 1 {
+		t.Errorf("Branding was asked %d times", len(f.brands.asked))
 	}
 }
 

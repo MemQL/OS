@@ -23,7 +23,7 @@ func (s *service) PublicView(ctx context.Context, name string) (view.View, error
 	if !ok || !entry.Contents.BeforeSignIn {
 		return view.View{}, ErrNotPublic
 	}
-	return s.view(ctx, primaryAccount, entry, "")
+	return s.view(ctx, primaryAccount, entry, "", s.kitsOf(ctx, primaryAccount))
 }
 
 // viewRead is the view of a screen for a member of the account, as their own
@@ -59,8 +59,8 @@ func (s *service) viewRead(ctx context.Context, args map[string]any) (view.View,
 // the account's look or the one named, its room, its brand and its way to
 // draw. What cannot be read falls back: the first starter, the first look,
 // the room normal, plain, the neutral brand. account is in full form; who
-// may see it is checked before.
-func (s *service) view(ctx context.Context, account string, entry catalogue.Entry, lookID string) (view.View, error) {
+// may see it is checked before. kits are the account's, read by the caller.
+func (s *service) view(ctx context.Context, account string, entry catalogue.Entry, lookID string, kits []wornKit) (view.View, error) {
 	shape := entry.Contents.Shape()
 	st, _ := s.readAppearance(ctx, account)
 	if lookID == "" {
@@ -74,7 +74,7 @@ func (s *service) view(ctx context.Context, account string, entry catalogue.Entr
 	if err != nil {
 		return view.View{}, err
 	}
-	brand, kit := s.brandOf(ctx, account, "")
+	brand, kit := pick(kits, "")
 	return view.Assemble(entry.Contents, shown, l, st.density, brand, kit, st.draw, "")
 }
 

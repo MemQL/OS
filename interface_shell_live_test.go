@@ -23,6 +23,7 @@ import (
 	"net/url"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -230,11 +231,14 @@ func TestInterfaceShellLive(t *testing.T) {
 		t.Errorf("the view with values not on their lists: status %d, the same as without %v", ignored.status, bytes.Equal(ignored.body, a.body))
 	}
 
-	// The page's code and documents come gzipped when asked.
-	for _, path := range []string{"/app.js", "/welcome.js", "/_interface/welcome"} {
+	// The page's code and documents come gzipped when asked, from 1024
+	// bytes; a smaller file, such as the welcome's script today, comes as it is.
+	for path, encoding := range map[string]string{"/app.js": "gzip", "/_interface/welcome": "gzip", "/welcome.js": ""} {
 		zipped := askNode(t, ctx, sites, http.MethodGet, path, map[string]string{"Accept-Encoding": "gzip"})
-		if zipped.status != http.StatusOK || zipped.header.Get("Content-Encoding") != "gzip" || zipped.header.Get("Vary") != "Accept-Encoding" {
-			t.Errorf("GET %s with gzip: status %d, Content-Encoding %q, Vary %q", path, zipped.status, zipped.header.Get("Content-Encoding"), zipped.header.Get("Vary"))
+		if zipped.status != http.StatusOK || zipped.header.Get("Content-Encoding") != encoding || zipped.header.Get("Vary") != "Accept-Encoding" ||
+			zipped.header.Get("Content-Length") != strconv.Itoa(len(zipped.body)) {
+			t.Errorf("GET %s with gzip: status %d, Content-Encoding %q (want %q), Vary %q, Content-Length %q for %d bytes", path, zipped.status,
+				zipped.header.Get("Content-Encoding"), encoding, zipped.header.Get("Vary"), zipped.header.Get("Content-Length"), len(zipped.body))
 		}
 	}
 

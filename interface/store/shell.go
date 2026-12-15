@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -64,17 +65,21 @@ func shellPlaceFor(nodeType, signIn, domain string) (p shellPlace, why string) {
 // draws the screen the address names.
 var pagePaths = map[string]bool{"/": true, "/identity/enroll": true, "/signed-out": true, "/screens": true, "/sandbox": true}
 
-// asset is a file of the bundle as the page loads it, as it is and gzipped,
-// each with its own tag.
+// asset is a file of the bundle as the page loads it, as it is and, from
+// smallest bytes, gzipped, each form with its own tag.
 type asset struct {
-	body, gz   []byte
+	body, gz   []byte // gz is nil for a file under smallest bytes
 	tag, gzTag string // strong ETags made from the body
 }
 
 func assetOf(body []byte) asset {
 	sum := sha256.Sum256(body)
 	tag := hex.EncodeToString(sum[:16])
-	return asset{body: body, gz: gzipped(body, gzip.BestCompression), tag: `"` + tag + `"`, gzTag: `"` + tag + `-gzip"`}
+	a := asset{body: body, tag: `"` + tag + `"`}
+	if len(body) >= smallest {
+		a.gz, a.gzTag = gzipped(body, gzip.BestCompression), `"`+tag+`-gzip"`
+	}
+	return a
 }
 
 // beforeSignIn is what a browser may read of the instance before sign-in.
@@ -82,8 +87,8 @@ type beforeSignIn interface {
 	// PublicViewIn is the view of a screen shown before sign-in, in the look
 	// asked for; ErrNotPublic for any other name.
 	PublicViewIn(ctx context.Context, name string, w wear) (view.View, error)
-	// PublicWelcome is the welcome's document.
-	PublicWelcome(ctx context.Context) view.Welcome
+	// PublicWelcome is the welcome's document, as JSON and gzipped.
+	PublicWelcome(ctx context.Context) (document, error)
 }
 
 // shell serves the page on its host: its document on its addresses, its
@@ -132,8 +137,10 @@ func (s *shell) codePath(path string) bool {
 }
 
 func (s *shell) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	// Every answer is read as the type it names.
+	// Every answer is read as the type it names, and may differ by the
+	// encodings the request accepts.
 	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Vary", "Accept-Encoding")
 	switch path := r.URL.Path; {
 	case pagePaths[path]:
 		h := w.Header()
@@ -159,8 +166,10 @@ func (s *shell) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// write answers with the body, or with none to a HEAD.
+// write answers with the body and its length, or with the length and no
+// body to a HEAD.
 func (*shell) write(w http.ResponseWriter, r *http.Request, status int, body []byte) {
+	w.Header().Set("Content-Length", strconv.Itoa(len(body)))
 	w.WriteHeader(status)
 	if r.Method != http.MethodHead {
 		_, _ = w.Write(body)
@@ -202,13 +211,12 @@ func (s *shell) serveSkin(w http.ResponseWriter, r *http.Request, id string) {
 }
 
 // serveAsset answers a file of the bundle with its tag: 304 when the
-// request names the tag. A request that accepts gzip gets the file gzipped,
-// with the gzipped form's own tag.
+// request names the tag. A request that accepts gzip gets a file of
+// smallest bytes or more gzipped, with the gzipped form's own tag.
 func (s *shell) serveAsset(w http.ResponseWriter, r *http.Request, a asset, contentType string) {
 	h := w.Header()
-	h.Set("Vary", "Accept-Encoding")
 	body, tag := a.body, a.tag
-	zipped := acceptsGzip(r.Header.Get("Accept-Encoding"))
+	zipped := a.gz != nil && acceptsGzip(r.Header.Values("Accept-Encoding"))
 	if zipped {
 		body, tag = a.gz, a.gzTag
 	}
@@ -225,16 +233,26 @@ func (s *shell) serveAsset(w http.ResponseWriter, r *http.Request, a asset, cont
 	s.write(w, r, http.StatusOK, body)
 }
 
-// serveDocument answers a JSON document made for this request, never kept;
-// gzipped when the request accepts it.
-func (s *shell) serveDocument(w http.ResponseWriter, r *http.Request, body []byte) {
+// serveDocument answers a JSON document, never to be kept by the browser:
+// gzipped when the request accepts gzip and it has smallest bytes or more,
+// by its gzipped form when made ahead, else compressed for this answer. A
+// HEAD is not compressed for: it is answered with no length.
+func (s *shell) serveDocument(w http.ResponseWriter, r *http.Request, d document) {
 	h := w.Header()
 	h.Set("Content-Type", "application/json")
 	h.Set("Cache-Control", "no-store")
-	h.Set("Vary", "Accept-Encoding")
-	if acceptsGzip(r.Header.Get("Accept-Encoding")) {
+	body := d.json
+	if len(body) >= smallest && acceptsGzip(r.Header.Values("Accept-Encoding")) {
 		h.Set("Content-Encoding", "gzip")
-		body = gzipped(body, gzip.DefaultCompression)
+		switch {
+		case d.gz != nil:
+			body = d.gz
+		case r.Method == http.MethodHead:
+			w.WriteHeader(http.StatusOK)
+			return
+		default:
+			body = compress(body)
+		}
 	}
 	s.write(w, r, http.StatusOK, body)
 }
@@ -311,7 +329,7 @@ func (s *shell) serveView(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, http.StatusInternalServerError, "the view could not be made")
 		return
 	}
-	s.serveDocument(w, r, body)
+	s.serveDocument(w, r, document{json: body})
 }
 
 // serveWelcome answers the welcome's document. It takes no query.
@@ -320,11 +338,11 @@ func (s *shell) serveWelcome(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, http.StatusBadRequest, "the welcome takes no query")
 		return
 	}
-	body, err := json.Marshal(s.reads.PublicWelcome(r.Context()))
+	d, err := s.reads.PublicWelcome(r.Context())
 	if err != nil {
 		s.log.Error("interface: the welcome's document could not be made", "error", err)
 		s.fail(w, http.StatusInternalServerError, "the welcome could not be made")
 		return
 	}
-	s.serveDocument(w, r, body)
+	s.serveDocument(w, r, d)
 }
