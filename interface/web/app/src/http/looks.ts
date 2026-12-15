@@ -82,3 +82,14 @@ export function namesIn(doc: unknown): LookName[] | undefined {
   }
   return names.length ? names : undefined;
 }
+
+/** The ids of the kits a welcome's document lists, in order, or undefined when it lists none this page can read. */
+export function kitsIn(doc: unknown): string[] | undefined {
+  const kits = typeof doc === "object" && doc !== null ? (doc as Loose)["kits"] : undefined;
+  if (!Array.isArray(kits)) return undefined;
+  const ids = (kits as unknown[]).flatMap((k) => {
+    const id = typeof k === "object" && k !== null ? (k as Loose)["id"] : undefined;
+    return typeof id === "string" && id ? [id] : [];
+  });
+  return ids.length ? ids : undefined;
+}

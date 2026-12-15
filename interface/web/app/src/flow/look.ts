@@ -89,14 +89,13 @@ function kitsOf(r: Loose): Option[] {
  * names, the looks are the account's appearance's ids, each shown as its
  * id. The colour field has options only when the account offers two kits or
  * more; otherwise it is not drawn. A stored value no field offers is shown
- * as "as the account". options.notice, when given, is shown with the step
- * look when it first comes (what a later visit's save ended with).
+ * as "as the account".
  *
- * Beside the reads, options.examples loads the welcome's examples. Once
- * they have come, the fact combination shows where the person's look stands
- * among them, and the action examples (Pick from examples) calls
- * ends.pickFromExamples with the person's look; until then, and when they do
- * not come, neither is shown.
+ * Beside the reads, options.examples loads the welcome's examples. While they
+ * load, the fact combination shows "…", so the step keeps its shape; once
+ * they have come, it shows where the person's look stands among them, and
+ * the action examples (Pick from examples) calls ends.pickFromExamples with
+ * the person's look. When they do not come, neither is shown.
  *
  * A pick of a field sends interfaceLookSet with that one value ("" for "as
  * the account"). While it saves, the field is held, and a pick in it is put
@@ -111,7 +110,7 @@ export function lookFlow(
   api: ApiPort,
   names: () => Promise<LookName[] | undefined>,
   ends: { openHome(): void; signOut(): unknown; lookChanged(field: string): void; pickFromExamples?(person: PersonLook): void },
-  options: FlowOptions & { examples?: () => Promise<Examples | null>; notice?: string } = {},
+  options: FlowOptions & { examples?: () => Promise<Examples | null> } = {},
 ): Flow {
   const words = options.words ?? {};
   const word = (id: string, or = id) => (Object.hasOwn(words, id) ? words[id]! : or);
@@ -127,11 +126,9 @@ export function lookFlow(
   /** Counts the saves started; each field keeps the count of its latest save. */
   let starts = 0;
   let startedAt: Record<string, number> = {};
-  /** The person's look as last answered, and the welcome's examples once they have come. */
+  /** The person's look as last answered, and the welcome's examples: undefined while they load, null when they did not come. */
   let person: PersonLook | undefined;
-  let examples: Examples | null = null;
-  /** The notice the step look first comes with, once. */
-  let first = options.notice;
+  let examples: Examples | null | undefined = null;
 
   const signOut = () => callEnd(() => ends.signOut());
 
@@ -180,9 +177,11 @@ export function lookFlow(
 
   /**
    * The combination, and the action that picks from the examples, when the
-   * examples have come and the person's look is known; otherwise neither.
+   * examples have come and the person's look is known; "…" in place of the
+   * combination while they load; otherwise neither.
    */
   const offered = (): Pick<FlowState, "facts" | "off"> => {
+    if (examples === undefined && ends.pickFromExamples) return { facts: { combination: "…" }, off: ["examples"] };
     let combination = "";
     if (examples && person && ends.pickFromExamples) {
       try {
@@ -203,6 +202,7 @@ export function lookFlow(
   const load = (core: Core) =>
     core.run(async ({ live }) => {
       held = [];
+      examples = options.examples ? undefined : null;
       core.show({ heldFields: [], facts: {}, off: ["examples"] });
       core.go("loading");
       // The examples load beside the reads, and are offered once they have come.
@@ -229,9 +229,7 @@ export function lookFlow(
       looks = l;
       saved = known(row, valuesOf(row));
       person = personLookOf(r);
-      const notice = first ? { id: first } : undefined;
-      first = undefined;
-      present(core, { ...saved }, notice, row);
+      present(core, { ...saved }, undefined, row);
     });
 
   /**

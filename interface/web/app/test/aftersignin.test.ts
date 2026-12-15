@@ -1,18 +1,23 @@
-// Right after sign-in, before the first signed-in screen is drawn: the
-// person's look is read; a welcome finished in this browser is saved to the
-// person when they have no look yet or finished it in this tab; the browser's
-// entry then follows the person's look; the tab's mark goes. Each case is run
-// through the signed-in part as the page starts it, with stand-ins for the
-// API, the storage and the clock.
+// Right after sign-in, before the first signed-in screen is drawn, for at
+// most VIEW_TIMEOUT_MS: the person's look is read; a welcome finished in this
+// browser is saved to the person when they have no look yet or finished it in
+// this tab, changing only what the welcome asked; the browser's entry then
+// follows the person's look, with a kit the welcome's document lists; the
+// tab's mark goes, whatever happened. Each case is run through the signed-in
+// part as the page starts it, with stand-ins for the API, the storage, the
+// welcome's document and the clock.
 import { test, ok, same } from "./harness";
 import { EMPTY_TASTE, LOOK_NAMES, LOST_RACE_BODY, SESSION, fakeApi, fakeOwnLook, fakePorts, rows, settled, type ApiAnswer } from "./fakes";
 import { own, stage, unstage } from "./fixtures";
 import type { ApiOutcome, ApiPort } from "../src/ports";
 import { plain } from "../src/draw/plain/plain";
 import { startSignedIn } from "../src/signedin";
-import { ENTRY_KEY, TAB_KEY } from "../src/firstvisit";
+import { ENTRY_KEY, TAB_KEY, type WelcomePort } from "../src/firstvisit";
 import { browserEntry, type EntryKeep } from "../src/ownlook";
 import { httpApi } from "../src/http/api";
+import { VIEW_TIMEOUT_MS } from "../src/http/views";
+import * as welcome from "../src/welcome/main";
+import { servedJSON } from "./welcome.stage";
 import builtinViews from "../src/builtin/views.json";
 
 const USER = rows({ displayName: "Instance Owner", role: "owner" });
@@ -21,7 +26,9 @@ const NOW = Date.parse("2026-12-15T11:00:00Z");
 const FIELDS = ["at", "density", "kit", "look", "mode", "picks", "saved", "state", "taste", "v", "way"];
 
 const TASTE = { v: 1, looks: { paper: 1 }, traits: { "frame=split": 1 }, ways: { signin: "split" } };
+// A first visit's picks: a colour, a style and a layout; no room, and no mode, which the welcome never asks.
 const PICKS = [
+  { kind: "signin", step: "colour", shown: ["evergreen", "orchid"], chosen: "evergreen" },
   { kind: "signin", step: "style", shown: ["quiet", "paper"], chosen: "paper" },
   { kind: "signin", step: "layout", shown: ["panel", "split"], chosen: "split" },
 ];
@@ -67,9 +74,20 @@ function reported(): { count(): number; stop(): void } {
   return { count: () => n, stop: () => window.removeEventListener("error", seen) };
 }
 
+/** The welcome's loads as an instance serves them: its document is the test server's, which lists the built-in kits. */
+const WELCOME: WelcomePort = {
+  keep: { read: () => null, write: () => {}, mark: () => {} },
+  module: () => Promise.resolve(welcome),
+  styles: () => Promise.resolve(),
+  document: () => servedJSON(),
+  seed: () => 7,
+  reducedMotion: () => true,
+};
+
 /**
  * The signed-in part started on the path as the page starts it after sign-in,
- * with the API given, the entry's stand-in and a fake clock at NOW.
+ * with the API given, the entry's stand-in, the welcome's loads and a fake
+ * clock at NOW.
  */
 function signedInAt(path: string, api: ApiPort, keep?: EntryKeep) {
   const host = stage(1280);
@@ -90,6 +108,7 @@ function signedInAt(path: string, api: ApiPort, keep?: EntryKeep) {
     ownHost: "os.example.test",
     leave: () => {},
     lookNames: () => Promise.resolve(LOOK_NAMES.map((l) => ({ ...l }))),
+    welcome: WELCOME,
     ...(keep ? { keep } : {}),
   });
   return {
@@ -112,7 +131,7 @@ const saves = (calls: string[]) => calls.filter((c) => c.startsWith("builtin int
 const entryOf = (text: string | null) => JSON.parse(text ?? "null") as Record<string, unknown>;
 const homeDrawn = (host: HTMLElement) => host.dataset.step === "home";
 
-test("after sign-in: a welcome finished here is saved for a person with no look, before home is drawn", async () => {
+test("after sign-in: a welcome finished here is saved for a person with no look, before home is drawn, with only what it asked", async () => {
   const look = fakeOwnLook({ card: "first" });
   const api = instanceApi(look);
   const { keep, kept } = fakeKeep(finished(), false);
@@ -121,8 +140,8 @@ test("after sign-in: a welcome finished here is saved for a person with no look,
     await until("home is drawn", () => homeDrawn(page.host));
     same(
       saves(api.calls),
-      [`builtin interfaceLookSaveWelcome(accountId: "self", look: "paper", kit: "evergreen", density: "roomy", mode: "auto", taste: ${JSON.stringify(JSON.stringify(TASTE))}, picks: ${JSON.stringify(JSON.stringify(PICKS))})`],
-      "the save",
+      [`builtin interfaceLookSaveWelcome(accountId: "self", look: "paper", kit: "evergreen", density: "", mode: "", taste: ${JSON.stringify(JSON.stringify(TASTE))}, picks: ${JSON.stringify(JSON.stringify(PICKS))})`],
+      "the save: the style and colour asked; the room, not asked, and the mode, the person's own",
     );
     const read = api.calls.indexOf('builtin interfaceLookRead(accountId: "self")');
     const saved = api.calls.findIndex((c) => c.startsWith("builtin interfaceLookSaveWelcome("));
@@ -130,7 +149,7 @@ test("after sign-in: a welcome finished here is saved for a person with no look,
     ok(read >= 0 && read < saved && saved < view, `the order of the calls: ${api.calls.join(" | ")}`);
     same(
       entryOf(kept.entry),
-      { v: 1, state: "done", look: "paper", kit: "evergreen", density: "roomy", mode: "auto", way: "split", taste: { ...EMPTY_TASTE, ...TASTE }, picks: PICKS, at: "2026-12-15T11:00:00Z", saved: true },
+      { v: 1, state: "done", look: "paper", kit: "evergreen", density: "normal", mode: "auto", way: "split", taste: { ...EMPTY_TASTE, ...TASTE }, picks: PICKS, at: "2026-12-15T11:00:00Z", saved: true },
       "the entry: the look saved, as the instance answers it",
     );
     same(kept.tab, null, "the tab's mark");
@@ -159,7 +178,7 @@ test("after sign-in: a person who has a look, on a tab the welcome was not finis
   }
 });
 
-test("after sign-in: a person who has a look, on the tab the welcome was finished in, takes the newer picks", async () => {
+test("after sign-in: a person who has a look, on the tab the welcome was finished in, takes the newer picks, and keeps their room and mode", async () => {
   const look = fakeOwnLook({ own: { look: "tidy", kit: "", density: "compact", mode: "dark" } });
   const api = instanceApi(look);
   const { keep, kept } = fakeKeep(finished(), true);
@@ -167,7 +186,7 @@ test("after sign-in: a person who has a look, on the tab the welcome was finishe
   try {
     await until("home is drawn", () => homeDrawn(page.host));
     same(saves(api.calls).length, 1, "the saves");
-    same(look.own(), { look: "paper", kit: "evergreen", density: "roomy", mode: "auto" }, "the person's look");
+    same(look.own(), { look: "paper", kit: "evergreen", density: "compact", mode: "dark" }, "the person's look: the room and mode not asked are theirs");
     same([entryOf(kept.entry)["look"], entryOf(kept.entry)["saved"]], ["paper", true], "the entry");
     same(kept.tab, null, "the tab's mark");
   } finally {
@@ -189,7 +208,7 @@ test("after sign-in: an entry already saved is not saved again, and follows the 
   }
 });
 
-test("after sign-in: I already have an account saves nothing; the entry becomes the person's look, or stays as it is when they have none", async () => {
+test("after sign-in: I already have an account saves nothing; the entry becomes the person's look, or stays as it is when they have none; a browser with no entry is left one", async () => {
   const skipped = JSON.stringify({ v: 1, state: "skipped", at: "2026-12-15T10:00:00Z" });
   for (const [has, marked] of [[true, false], [true, true], [false, false], [false, true]] as const) {
     const look = fakeOwnLook(has ? { own: { look: "paper", density: "roomy" } } : {});
@@ -206,22 +225,26 @@ test("after sign-in: I already have an account saves nothing; the entry becomes 
       page.stop();
     }
   }
-  // No entry at all: a person with a look gets one; a person with none is left with none.
+  // No entry at all: a person with a look gets theirs; a person with none an
+  // entry of I already have an account, so the browser is not greeted as new.
   for (const has of [true, false]) {
     const look = fakeOwnLook(has ? { own: { look: "paper" } } : {});
+    const api = instanceApi(look);
     const { keep, kept } = fakeKeep(null, false);
-    const page = signedInAt("/", instanceApi(look), keep);
+    const page = signedInAt("/", api, keep);
     try {
       await until("home is drawn", () => homeDrawn(page.host));
-      same(kept.entry === null, !has, `an entry where there was none (a look: ${has})`);
+      for (let i = 0; i < 5; i++) await settled();
+      same([entryOf(kept.entry)["state"], entryOf(kept.entry)["look"]], has ? ["done", "paper"] : ["skipped", undefined], `the entry where there was none (a look: ${has})`);
+      same(saves(api.calls).length, 0, "the saves");
     } finally {
       page.stop();
     }
   }
 });
 
-test("after sign-in: a kit the account does not offer is tried once more as the account's, and a second refusal drops the picks", async () => {
-  // The kit is not offered: the second try sends it empty, as the account's, and keeps the rest.
+test("after sign-in: a kit the account does not offer is sent as the account's, a look refused is tried once more as the account's, and a second refusal drops the picks", async () => {
+  // The kit is not offered: it is sent empty, as the account's, and the rest kept.
   {
     const look = fakeOwnLook();
     const api = instanceApi(look);
@@ -230,9 +253,9 @@ test("after sign-in: a kit the account does not offer is tried once more as the 
     try {
       await until("home is drawn", () => homeDrawn(page.host));
       const tries = saves(api.calls);
-      same(tries.length, 2, "the tries");
-      ok(tries[0]!.includes('kit: "orchid"') && tries[1]!.includes('kit: ""') && tries[1]!.includes('look: "paper"'), `the tries: ${tries}`);
-      same(look.own(), { look: "paper", kit: "", density: "roomy", mode: "auto" }, "the person's look");
+      same(tries.length, 1, "the tries");
+      ok(tries[0]!.includes('kit: ""') && tries[0]!.includes('look: "paper"'), `the tries: ${tries}`);
+      same(look.own(), { look: "paper", kit: "", density: "", mode: "" }, "the person's look");
       same([entryOf(kept.entry)["kit"], entryOf(kept.entry)["look"], entryOf(kept.entry)["saved"]], ["evergreen", "paper", true], "the entry");
     } finally {
       page.stop();
@@ -257,8 +280,8 @@ test("after sign-in: a kit the account does not offer is tried once more as the 
   {
     const errors = reported();
     const look = fakeOwnLook();
-    const api = instanceApi(look);
-    const { keep, kept } = fakeKeep(finished({ kit: "orchid", look: "loud" }), true);
+    const api = instanceApi(look, { interfaceLookSaveWelcome: { kind: "refused", code: "InvalidArgument", reference: "ERR-NO" } });
+    const { keep, kept } = fakeKeep(finished({ look: "loud" }), true);
     const page = signedInAt("/", api, keep);
     try {
       await until("home is drawn", () => homeDrawn(page.host));
@@ -275,7 +298,7 @@ test("after sign-in: a kit the account does not offer is tried once more as the 
   }
 });
 
-test("after sign-in: a look that cannot be read leaves the browser as it is, is reported once, and home is drawn", async () => {
+test("after sign-in: a look that cannot be read leaves the entry as it is and takes the mark off, is reported once, and home is drawn", async () => {
   for (const failing of [{ kind: "failed", reference: "" }, { kind: "unreachable" }, { kind: "refused", code: "PermissionDenied", reference: "ERR" }, rows()] as ApiOutcome[]) {
     const errors = reported();
     const api = instanceApi(fakeOwnLook(), { interfaceLookRead: failing });
@@ -285,21 +308,21 @@ test("after sign-in: a look that cannot be read leaves the browser as it is, is 
       await until("home is drawn", () => homeDrawn(page.host));
       for (let i = 0; i < 10; i++) await settled();
       same(saves(api.calls), [], `the saves (${failing.kind})`);
-      same([kept.entry, kept.tab, kept.writes], [finished(), "1", 0], `the browser (${failing.kind})`);
+      same([kept.entry, kept.tab, kept.writes], [finished(), null, 0], `the browser (${failing.kind})`);
       same(errors.count(), 1, `the errors reported (${failing.kind})`);
     } finally {
       errors.stop();
       page.stop();
     }
   }
-  // A save that cannot be made (no answer) leaves the browser as it is too, so the next sign-in tries again.
+  // A save that cannot be made (no answer) leaves the entry as it is too, so the next sign-in tries again; the mark goes.
   const api = instanceApi(fakeOwnLook(), { interfaceLookSaveWelcome: { kind: "unreachable" } });
   const { keep, kept } = fakeKeep(finished(), true);
   const errors = reported();
   const page = signedInAt("/", api, keep);
   try {
     await until("home is drawn", () => homeDrawn(page.host));
-    same([kept.entry, kept.tab], [finished(), "1"], "the browser after a save with no answer");
+    same([kept.entry, kept.tab], [finished(), null], "the browser after a save with no answer");
     same(errors.count(), 1, "the errors reported");
   } finally {
     errors.stop();
@@ -441,5 +464,66 @@ test("after sign-in: nothing identifying is kept, only the entry of its fields, 
     page.stop();
     window.localStorage.removeItem(ENTRY_KEY);
     window.sessionStorage.removeItem(TAB_KEY);
+  }
+});
+
+test("after sign-in: the first screen waits for the look at most VIEW_TIMEOUT_MS, and a save made after it draws the screen again in the look saved", async () => {
+  // A read that never answers: home is drawn by the limit all the same.
+  {
+    const look = fakeOwnLook();
+    const read = look.answers["interfaceLookRead"] as () => ApiOutcome;
+    let reads = 0;
+    const api = instanceApi(look, { interfaceLookRead: () => (reads++ === 0 ? new Promise<ApiOutcome>(() => {}) : read()) });
+    const { keep } = fakeKeep(finished(), true);
+    const page = signedInAt("/", api, keep);
+    try {
+      for (let i = 0; i < 10; i++) await settled();
+      page.clock.advance(VIEW_TIMEOUT_MS - 1);
+      for (let i = 0; i < 10; i++) await settled();
+      ok(!homeDrawn(page.host), "home is drawn before the limit");
+      page.clock.advance(1);
+      await until("home is drawn by the limit", () => homeDrawn(page.host));
+    } finally {
+      page.stop();
+    }
+  }
+  // A read that answers after the limit: home's card is drawn by the limit; then the picks are saved, and home is drawn again in the look saved, without its card.
+  {
+    const look = fakeOwnLook({ card: "first" });
+    const read = look.answers["interfaceLookRead"] as () => ApiOutcome;
+    let release: () => void = () => {};
+    const late = new Promise<void>((resolve) => (release = resolve));
+    let reads = 0;
+    const api = instanceApi(look, { interfaceLookRead: () => (reads++ === 0 ? late.then(read) : read()) });
+    const { keep, kept } = fakeKeep(finished(), true);
+    const page = signedInAt("/", api, keep);
+    try {
+      for (let i = 0; i < 10; i++) await settled();
+      page.clock.advance(VIEW_TIMEOUT_MS);
+      await until("home's card is drawn by the limit", () => page.host.dataset.step === "first");
+      same(saves(api.calls).length, 0, "the saves before the read answers");
+      const views = api.calls.filter((c) => c.startsWith("builtin interfaceViewRead(")).length;
+      release();
+      await until("the picks are saved", () => saves(api.calls).length === 1);
+      await until("home is drawn again, without its card", () => homeDrawn(page.host));
+      ok(api.calls.filter((c) => c.startsWith("builtin interfaceViewRead(")).length > views, `the view read again in the look saved: ${api.calls.join(" | ")}`);
+      same([entryOf(kept.entry)["look"], entryOf(kept.entry)["saved"], kept.tab], ["paper", true, null], "the entry and the mark, once settled");
+    } finally {
+      page.stop();
+    }
+  }
+});
+
+test("after sign-in: the browser keeps only a kit the welcome's document lists", async () => {
+  // A member of an account whose kits the primary account does not offer: the entry keeps the first kit the document lists.
+  const look = fakeOwnLook({ kits: [{ id: "house-colours", name: "House colours" }], own: { look: "paper" } });
+  const { keep, kept } = fakeKeep(null, false);
+  const page = signedInAt("/", instanceApi(look), keep);
+  try {
+    await until("home is drawn", () => homeDrawn(page.host));
+    await until("the entry is written", () => kept.entry !== null);
+    same([entryOf(kept.entry)["look"], entryOf(kept.entry)["kit"]], ["paper", "evergreen"], "the entry: the person's style, and the first kit the document lists");
+  } finally {
+    page.stop();
   }
 });

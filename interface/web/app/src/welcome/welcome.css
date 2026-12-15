@@ -150,6 +150,33 @@
     box-shadow: none;
   }
 
+  /* Held while the page answers: it keeps its look, and does nothing. */
+  button[aria-disabled="true"] {
+    cursor: default;
+  }
+
+  /* The action that waits on the page shows it is busy: a ring that turns,
+     and stands still with less motion. */
+  button[aria-busy="true"] {
+    cursor: progress;
+  }
+
+  button[aria-busy="true"]::after {
+    content: "";
+    flex: none;
+    inline-size: 1em;
+    block-size: 1em;
+    margin-inline-start: 0.625rem;
+    border: 2px solid currentColor;
+    border-inline-end-color: transparent;
+    border-radius: 50%;
+    animation: mw-turn calc(var(--mi-base) * 4) linear infinite;
+  }
+
+  @keyframes mw-turn {
+    to { transform: rotate(1turn); }
+  }
+
   [data-weight="primary"],
   [data-weight="secondary"] {
     display: inline-flex;
@@ -759,6 +786,11 @@
   .mw-line {
     font-size: 1.0625rem;
     color: var(--mw-quiet);
+  }
+
+  /* Signed in, the headline waits in its place until the result is saved. */
+  .mw-question[data-waiting] {
+    visibility: hidden;
   }
 
   .mw-screens {

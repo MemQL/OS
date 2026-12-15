@@ -91,7 +91,7 @@ builtin interfaceLookSet {
 @sdk
 @executor("integration.interfaceStore.lookSaveWelcome")
 @requiresCapability("execute", "app:interface")
-@description("Save the result of the caller's picking in one account: style, kit, room, mode, and the taste and picks as JSON text. Any member of the account may save their own.")
+@description("Save the result of the caller's picking in one account: style, kit, room and mode, each one given, where an empty text is the account's, and the taste and picks as JSON text. Any member of the account may save their own.")
 builtin interfaceLookSaveWelcome {
   accountId  string!
   look       string!

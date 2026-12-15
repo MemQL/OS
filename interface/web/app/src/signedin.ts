@@ -1,30 +1,32 @@
 // What a signed-in person sees: home, the Screens page on /screens, Your look
 // on /look, or the way into a sandbox when the page was opened with a
-// sandbox's link. Before the first screen is drawn, the person's look is
-// read and kept in step with the browser's entry (ownlook.ts). A screen is
-// drawn when it opens, from the view the API reads for the person's account,
-// in the person's light or dark, or from the page's own in the brand last
-// seen when that read fails or runs out of time; while it waits, Loading is
-// shown in that brand. A look saved on Screens or Your look reads the view
-// again and, when it can be drawn, draws the screen anew in it. Your look and
-// home's card start a later visit of the welcome in the host. The access
-// token is kept here, in memory only, while the person is signed in.
+// sandbox's link. Before the first screen is drawn, for VIEW_TIMEOUT_MS at
+// most, the person's look is read and kept in step with the browser's entry
+// (ownlook.ts). A screen is drawn when it opens, from the view the API reads
+// for the person's account, in the person's light or dark, or from the page's
+// own in the brand last seen when that read fails or runs out of time; while
+// it waits, Loading is shown in that brand. A look saved on Screens or Your
+// look reads the view again and, when it can be drawn, draws the screen anew
+// in it. Your look and home's cards start a visit of the welcome in the host,
+// which this part saves. The access token is kept here, in memory only, while
+// the person is signed in.
 import type { ApiOutcome, ApiPort, Clock, IdentityPort, Result, Session } from "./ports";
 import type { View } from "./view";
 import type { Drawing, WayToDraw } from "./draw/way";
-import type { Outcome } from "./welcome/main";
+import type { SignedIn } from "./welcome/main";
+import type { Result as Picked } from "./welcome/rules";
 import { VIEW_TIMEOUT_MS } from "./http/views";
 import { show, type Flow } from "./flow/flow";
 import { HOME_STEPS, accountIdOf, homeFlow } from "./flow/home";
 import { SANDBOX_STEPS, readSandboxLink, sandboxFlow } from "./flow/sandbox";
 import { SCREENS_STEPS, screensFlow } from "./flow/screens";
 import { LOOK_STEPS, lookFlow, type Examples, type LookName } from "./flow/look";
-import { httpLookNames } from "./http/looks";
+import { httpLookNames, kitsIn } from "./http/looks";
 import { signOut as endSession } from "./flow/session";
 import { wearSkin } from "./draw/plain/skin";
 import { dress } from "./draw/plain/tokens";
 import { loadWelcome, type Loaded, type WelcomePort } from "./firstvisit";
-import { combinationOf, knownOf, personEntry, personLookOf, saveLater, settleLook, type EntryKeep, type PersonLook } from "./ownlook";
+import { combinationOf, knownOf, listedKit, personEntry, personLookOf, saveVisit, settleLook, type EntryKeep, type PersonLook, type Settled } from "./ownlook";
 import { LOADING_DELAY_MS, pageTitle, still, viewFor, viewIn, type ShellPlace } from "./shell";
 
 /** What the signed-in part works with. */
@@ -94,9 +96,9 @@ export function startSignedIn(
   let stopped = false;
   /** A screen's Sign out: the person's ask while the screen is the one open. */
   const signOutOf = (mine: number) => () => (live(mine) ? leave() : undefined);
-  /** The screen open: its flow, its Loading while it waits, and its drawing once drawn. */
-  let shown: { flow: Flow; loading?: Drawing; drawing?: Drawing } | undefined;
-  /** A later visit of the welcome, while it has the host. */
+  /** The screen open: its flow, its Loading while it waits, its drawing once drawn, and how a look saved draws it again. */
+  let shown: { flow: Flow; loading?: Drawing; drawing?: Drawing; screen?: string; lookChanged?: () => void } | undefined;
+  /** A visit of the welcome, while it has the host. */
   let picking: { stop(): void } | undefined;
   const live = (mine: number) => !stopped && mine === generation;
   /** The person's look as last answered: read before the first screen is drawn. */
@@ -137,10 +139,16 @@ export function startSignedIn(
     clear();
   };
 
-  /** Sets the browser's entry to the person's look; a browser that keeps nothing changes nothing. */
-  const keepLook = (p: PersonLook) => {
+  /**
+   * Sets the browser's entry to the person's look, with a kit of kits, those
+   * the welcome's document lists; a browser that keeps nothing changes
+   * nothing.
+   */
+  const keepLook = (p: PersonLook, kits: readonly string[]) => {
+    const kit = listedKit(p, kits);
+    if (kit === undefined) return;
     try {
-      deps.keep?.write(personEntry(p, deps.clock.now()));
+      deps.keep?.write(personEntry(p, deps.clock.now(), kit));
     } catch (e) {
       reportError(e);
     }
@@ -149,48 +157,67 @@ export function startSignedIn(
   /** The welcome's three loads, as a first visit makes them: the module, the stylesheet and the document, within the same wait. */
   const loadExamples = async (): Promise<Loaded | null> => (deps.welcome ? loadWelcome(deps.welcome, deps.clock) : null);
 
-  /**
-   * Ends a later visit: finished, what it ended with is saved with every
-   * pick, and the entry follows the look saved; put off, the offer is put
-   * off. Gives the notice for Your look when the save did not go through.
-   */
-  const endPicking = async (outcome: Outcome, from: PersonLook): Promise<string | undefined> => {
+  /** The kits the welcome's document lists, read as it is for the welcome; undefined when it cannot be read. */
+  const listedKits = async (): Promise<readonly string[] | undefined> => (deps.welcome ? kitsIn(await deps.welcome.document()) : undefined);
+
+  /** Puts home's card off. A failure is reported, and changes nothing else. */
+  const snooze = async () => {
     const accountId = await accountOf();
-    if (accountId === undefined) return "server";
-    if (outcome.kind === "finished") {
-      const r = outcome.result;
-      const saved = await saveLater(api, accountId, from, { look: r.look, kit: r.kit, density: r.density, taste: r.taste, picks: r.picks });
-      if (saved.kind === "notice") return saved.id;
-      if (saved.kind === "saved") {
-        person = saved.person;
-        keepLook(saved.person);
-      }
-      return undefined;
-    }
-    if (outcome.kind === "notNow") {
-      const answer = await api.call("interfaceLookSnooze", { accountId });
-      person = personLookOf(answer) ?? person;
-      if (answer.kind !== "rows" && answer.kind !== "signedOut") reportError(new Error(`the offer could not be put off (${answer.kind})`));
-    }
-    return undefined;
+    if (accountId === undefined) return;
+    const answer = await api.call("interfaceLookSnooze", { accountId });
+    person = personLookOf(answer) ?? person;
+    if (answer.kind !== "rows" && answer.kind !== "signedOut") reportError(new Error(`the card could not be put off (${answer.kind})`));
   };
 
   /**
-   * Starts a later visit of the welcome in the host, from the person's look:
-   * no opening, three picks, in their light or dark. When it ends (endPicking),
-   * the path back is shown again, with the notice the save gave, if any.
+   * Starts a visit of the welcome in the host, from the person's look, in
+   * their light or dark, with no opening: a check-in when checkin says so,
+   * else the first visit's steps. back is the path it came from. The welcome
+   * hands this part its result to save (saveVisit) and waits for the answer
+   * before it says so; a save that did not go through gives it that screen's
+   * notice, and a refusal is reported. When it ends, the path back is shown
+   * again; Not now from home puts home's card off first.
    */
-  const pickAgain = (loaded: Loaded, from: PersonLook, back: string) => {
+  const pickAgain = (loaded: Loaded, from: PersonLook, back: string, checkin: boolean) => {
     const port = deps.welcome;
     if (stopped || !port) return;
     const mine = ++generation;
     clear();
     const { doc } = loaded;
+    const kits = doc.kits.map((k) => k.id);
+    const { screen, steps } = screenOf(back);
+    const contents = viewFor(deps.way, screen, steps).contents;
+    /** The screen's notice of a save of picks: Your look's step look gives them, and home's cards. */
+    const notices = contents.steps.find((s) => s.id === (screen === "os/look" ? "look" : "first"))?.notices ?? [];
+    const noticeOf = (id: string) => (notices.find((n) => n.id === id) ?? notices.find((n) => n.id === "unsaved"))?.text ?? "";
     let ended = false;
-    const again = (notice?: string) => {
+    const goBack = () => {
       if (!live(mine)) return;
       place.replace(back);
-      open(back, notice);
+      open(back);
+    };
+    const signedIn: SignedIn = {
+      back: contents.words?.["back"] ?? "",
+      async save(r: Picked) {
+        try {
+          const accountId = await accountOf();
+          if (accountId === undefined) return noticeOf("server");
+          const saved = await saveVisit(api, accountId, from, r);
+          if (saved.kind === "signedOut") return undefined;
+          if (saved.kind === "saved") {
+            if (live(mine)) {
+              person = saved.person;
+              keepLook(saved.person, kits);
+            }
+            return undefined;
+          }
+          if (saved.notice === "unsaved" || saved.notice === "changed") reportError(new Error(`picking: ${saved.reason}`));
+          return noticeOf(saved.notice);
+        } catch (e) {
+          reportError(e);
+          return noticeOf("server");
+        }
+      },
     };
     try {
       picking = loaded.welcome.start(host, {
@@ -206,19 +233,18 @@ export function startSignedIn(
         after: (ms, run) => deps.clock.after(ms, run),
         title: pageTitle,
         mode: from.effective.mode,
-        later: knownOf(from),
+        ...(checkin ? { later: knownOf(from, kits) } : {}),
+        signedIn,
         done(outcome) {
           if (ended || !live(mine)) return;
           ended = true;
-          endPicking(outcome, from).then(again, (e: unknown) => {
-            reportError(e);
-            again("server");
-          });
+          if (outcome.kind === "notNow" && screen === "os/home") void snooze().catch(reportError).then(goBack);
+          else goBack();
         },
       });
     } catch (e) {
       reportError(e);
-      again();
+      goBack();
     }
   };
 
@@ -315,10 +341,9 @@ export function startSignedIn(
    * no view, Loading is shown in the brand last seen. The screen is drawn
    * once when it opens: with its view when that is read, or with the page's
    * own in the brand last seen when the read fails or runs out of its time;
-   * a look saved draws it again (lookChanged). notice is what Your look
-   * first says, after a later visit.
+   * a look saved draws it again (lookChanged).
    */
-  const open = (path: string, notice?: string) => {
+  const open = (path: string) => {
     const mine = ++generation;
     clear();
     const when = (run: () => void) => () => {
@@ -356,16 +381,17 @@ export function startSignedIn(
     // The previews start in the person's light or dark as last seen, else in the device's.
     const last = lastMode();
     const device = last === "light" || last === "dark" ? last : window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-    /** The welcome's examples for this screen, once loaded; a later visit starts from them. */
+    /** The welcome's examples for this screen, once loaded; a visit starts from them. */
     let loaded: Loaded | null = null;
     const examples = async (): Promise<Examples | null> => {
       const l = await loadExamples();
       loaded = l;
-      return l ? { combination: (p) => combinationOf(l, knownOf(p)) } : null;
+      return l ? { combination: (p) => combinationOf(l, knownOf(p, l.doc.kits.map((k) => k.id))) } : null;
     };
+    /** A visit from the path: home's check-in card runs a check-in; its first card and Your look, the first visit's steps. */
     const pickFrom = (back: string) => (p: PersonLook) =>
       when(() => {
-        if (loaded) pickAgain(loaded, p, back);
+        if (loaded) pickAgain(loaded, p, back, back === "/" && p.card === "checkin");
       })();
     const flow =
       sandbox && link !== null
@@ -377,14 +403,14 @@ export function startSignedIn(
                 api,
                 lookNames,
                 { openHome: goTo("/"), signOut: signOutOf(mine), lookChanged, ...(deps.welcome ? { pickFromExamples: pickFrom("/look") } : {}) },
-                { ...options, ...(deps.welcome ? { examples } : {}), ...(notice ? { notice } : {}) },
+                { ...options, ...(deps.welcome ? { examples } : {}) },
               )
             : homeFlow(
                 api,
                 { openScreens: goTo("/screens"), openLook: goTo("/look"), signOut: signOutOf(mine), ...(deps.welcome ? { startPicking: pickFrom("/") } : {}) },
                 { ...options, ...(deps.welcome ? { examples } : {}) },
               );
-    const now: { flow: Flow; loading?: Drawing; drawing?: Drawing } = { flow };
+    const now: { flow: Flow; loading?: Drawing; drawing?: Drawing; screen?: string; lookChanged?: () => void } = { flow, screen, lookChanged };
     shown = now;
     /** Draws the screen with its flow, once; Loading is taken down first. keepFocus leaves the focus where it is. */
     function draw(view: View, keepFocus = false) {
@@ -409,11 +435,43 @@ export function startSignedIn(
   };
 
   /**
-   * Right after sign-in, before the first screen is drawn: the person's look
-   * is read and kept in step with the browser's entry (settleLook), so the
-   * first screen is read and drawn in the look as saved, and in the person's
-   * light or dark. While it runs, after a moment, Loading is shown. Nothing
-   * in it stops the first screen.
+   * The person's look after sign-in (settleLook), kept in step with the
+   * browser's entry with the kits the welcome's document lists; undefined
+   * when the account could not be read, which takes the tab's mark off all
+   * the same.
+   */
+  const settle = async (): Promise<Settled | undefined> => {
+    try {
+      const accountId = await accountOf();
+      if (accountId !== undefined) return await settleLook(api, accountId, deps.keep, () => deps.clock.now(), listedKits);
+      if (deps.keep && !stopped) {
+        deps.keep.unmark();
+        reportError(new Error("after sign-in: the person's account could not be read"));
+      }
+    } catch (e) {
+      reportError(e);
+    }
+    return undefined;
+  };
+
+  /**
+   * Picks saved after the first screen was drawn: the screen is drawn again
+   * in the look saved, as a change of look draws it, and home and Your look
+   * read again what they show, so home's card and Your look's values follow.
+   */
+  const lookSaved = () => {
+    if (stopped || !shown?.lookChanged) return;
+    shown.lookChanged();
+    if (shown.screen === "os/home" || shown.screen === "os/look") shown.flow.reset();
+  };
+
+  /**
+   * Right after sign-in: the person's look is read and kept in step with the
+   * browser's entry (settle), so the first screen is read and drawn in the
+   * look as saved, and in the person's light or dark. While it runs, after a
+   * moment, Loading is shown. The first screen waits for it VIEW_TIMEOUT_MS
+   * at most, and opens then while it goes on behind; if it then saves picks,
+   * lookSaved. Nothing in it stops the first screen.
    */
   const begin = async () => {
     const mine = generation;
@@ -421,16 +479,21 @@ export function startSignedIn(
     const waiting = deps.clock.after(LOADING_DELAY_MS, () => {
       if (live(mine) && !shown) shown = { flow: still({ step: steps[0]!, busy: true, held: false, values: {} }), loading: loadingOf(screen, steps) };
     });
-    try {
-      const accountId = await accountOf();
-      if (accountId !== undefined) person = await settleLook(api, accountId, deps.keep, () => deps.clock.now());
-      else if (deps.keep && !stopped) reportError(new Error("after sign-in: the person's account could not be read"));
-    } catch (e) {
-      reportError(e);
-    } finally {
-      waiting();
-    }
+    const settling = settle();
+    let limit = () => {};
+    const late = new Promise<"late">((resolve) => (limit = deps.clock.after(VIEW_TIMEOUT_MS, () => resolve("late"))));
+    const first = await Promise.race([settling, late]);
+    limit();
+    waiting();
+    if (first !== "late") person = first?.person ?? person;
     if (live(mine)) open(place.pathname);
+    if (first !== "late") return;
+    const settled = await settling;
+    if (stopped || !settled) return;
+    if (settled.saved) {
+      person = settled.person ?? person;
+      lookSaved();
+    } else person ??= settled.person;
   };
 
   window.addEventListener("pageshow", restored);

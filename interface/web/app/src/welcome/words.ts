@@ -126,6 +126,10 @@ export const words = {
     more: "Keep going",
     go: "Continue",
     home: "Back to home",
+    /** Signed in, when the page's save did not go through. */
+    again: "Try again",
+    /** The notice when the page's save failed without one of its own. */
+    unsaved: "Your picks weren't saved. Try again.",
   },
 
   /** A view's name in the page's title, with the brand's. */

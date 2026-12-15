@@ -1,7 +1,7 @@
 {
   "format": 1,
   "screen": "os/home",
-  "words": { "reference": "Reference", "role-owner": "Owner", "role-developer": "Developer", "role-admin": "Admin", "role-user": "Member", "role-viewer": "Viewer" },
+  "words": { "reference": "Reference", "role-owner": "Owner", "role-developer": "Developer", "role-admin": "Admin", "role-user": "Member", "role-viewer": "Viewer", "back": "Back to home" },
   "steps": [
     { "id": "loading", "busy": true, "title": "Loading", "lead": "One moment." },
     { "id": "home", "title": "You're signed in",
@@ -10,21 +10,29 @@
         { "id": "screens", "label": "Screens", "weight": "primary", "does": "openScreens" },
         { "id": "look", "label": "Your look", "weight": "secondary", "does": "openLook" },
         { "id": "sign-out", "label": "Sign out", "weight": "quiet", "does": "signOut" } ] },
-    { "id": "first", "title": "You're signed in",
-      "lead": "Start with a look you like. Three picks, about a minute. Your screens follow them.",
-      "facts": [ { "id": "name", "label": "Name" }, { "id": "account", "label": "Account" }, { "id": "role", "label": "Role" } ],
+    { "id": "first", "title": "Start with a look you like.",
+      "lead": "Three picks, about a minute. Your screens follow them.",
+      "notices": [
+        { "id": "unsaved", "tone": "problem", "text": "Your picks weren't saved. Try again." },
+        { "id": "changed", "tone": "problem", "text": "Your look changed in another tab. Try again." },
+        { "id": "unreachable", "tone": "problem", "text": "Can't reach the instance. Check your connection, then try again." },
+        { "id": "server", "tone": "problem", "text": "Something went wrong on our side. Try again in a moment." } ],
       "actions": [
         { "id": "start", "label": "Start", "weight": "primary", "does": "startPicking" },
         { "id": "not-now", "label": "Not now", "weight": "secondary", "does": "notNow" },
-        { "id": "screens", "label": "Screens", "weight": "secondary", "does": "openScreens" },
+        { "id": "look", "label": "Your look", "weight": "secondary", "does": "openLook" },
         { "id": "sign-out", "label": "Sign out", "weight": "quiet", "does": "signOut" } ] },
-    { "id": "checkin", "title": "You're signed in",
-      "lead": "A quick check-in. Your apps now use a few kinds of screens you haven’t seen yet. Three picks will fit them to you.",
-      "facts": [ { "id": "name", "label": "Name" }, { "id": "account", "label": "Account" }, { "id": "role", "label": "Role" } ],
+    { "id": "checkin", "title": "A quick check-in.",
+      "lead": "Three picks keep your screens fitted to you.",
+      "notices": [
+        { "id": "unsaved", "tone": "problem", "text": "Your picks weren't saved. Try again." },
+        { "id": "changed", "tone": "problem", "text": "Your look changed in another tab. Try again." },
+        { "id": "unreachable", "tone": "problem", "text": "Can't reach the instance. Check your connection, then try again." },
+        { "id": "server", "tone": "problem", "text": "Something went wrong on our side. Try again in a moment." } ],
       "actions": [
         { "id": "start", "label": "Start", "weight": "primary", "does": "startPicking" },
         { "id": "not-now", "label": "Not now", "weight": "secondary", "does": "notNow" },
-        { "id": "screens", "label": "Screens", "weight": "secondary", "does": "openScreens" },
+        { "id": "look", "label": "Your look", "weight": "secondary", "does": "openLook" },
         { "id": "sign-out", "label": "Sign out", "weight": "quiet", "does": "signOut" } ] },
     { "id": "problem", "title": "That didn't work",
       "notices": [

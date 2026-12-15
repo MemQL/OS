@@ -694,6 +694,7 @@
       "format": 1,
       "screen": "os/home",
       "words": {
+        "back": "Back to home",
         "reference": "Reference",
         "role-admin": "Admin",
         "role-developer": "Developer",
@@ -748,20 +749,28 @@
         },
         {
           "id": "first",
-          "title": "You're signed in",
-          "lead": "Start with a look you like. Three picks, about a minute. Your screens follow them.",
-          "facts": [
+          "title": "Start with a look you like.",
+          "lead": "Three picks, about a minute. Your screens follow them.",
+          "notices": [
             {
-              "id": "name",
-              "label": "Name"
+              "id": "unsaved",
+              "tone": "problem",
+              "text": "Your picks weren't saved. Try again."
             },
             {
-              "id": "account",
-              "label": "Account"
+              "id": "changed",
+              "tone": "problem",
+              "text": "Your look changed in another tab. Try again."
             },
             {
-              "id": "role",
-              "label": "Role"
+              "id": "unreachable",
+              "tone": "problem",
+              "text": "Can't reach the instance. Check your connection, then try again."
+            },
+            {
+              "id": "server",
+              "tone": "problem",
+              "text": "Something went wrong on our side. Try again in a moment."
             }
           ],
           "actions": [
@@ -778,10 +787,10 @@
               "does": "notNow"
             },
             {
-              "id": "screens",
-              "label": "Screens",
+              "id": "look",
+              "label": "Your look",
               "weight": "secondary",
-              "does": "openScreens"
+              "does": "openLook"
             },
             {
               "id": "sign-out",
@@ -793,20 +802,28 @@
         },
         {
           "id": "checkin",
-          "title": "You're signed in",
-          "lead": "A quick check-in. Your apps now use a few kinds of screens you haven’t seen yet. Three picks will fit them to you.",
-          "facts": [
+          "title": "A quick check-in.",
+          "lead": "Three picks keep your screens fitted to you.",
+          "notices": [
             {
-              "id": "name",
-              "label": "Name"
+              "id": "unsaved",
+              "tone": "problem",
+              "text": "Your picks weren't saved. Try again."
             },
             {
-              "id": "account",
-              "label": "Account"
+              "id": "changed",
+              "tone": "problem",
+              "text": "Your look changed in another tab. Try again."
             },
             {
-              "id": "role",
-              "label": "Role"
+              "id": "unreachable",
+              "tone": "problem",
+              "text": "Can't reach the instance. Check your connection, then try again."
+            },
+            {
+              "id": "server",
+              "tone": "problem",
+              "text": "Something went wrong on our side. Try again in a moment."
             }
           ],
           "actions": [
@@ -823,10 +840,10 @@
               "does": "notNow"
             },
             {
-              "id": "screens",
-              "label": "Screens",
+              "id": "look",
+              "label": "Your look",
               "weight": "secondary",
-              "does": "openScreens"
+              "does": "openLook"
             },
             {
               "id": "sign-out",
@@ -1024,6 +1041,7 @@
       "screen": "os/look",
       "words": {
         "account": "As the account",
+        "back": "Back to Your look",
         "compact": "Tight",
         "dark": "Dark",
         "device": "As this device",
@@ -1054,6 +1072,11 @@
               "id": "refused",
               "tone": "problem",
               "text": "You can't change this."
+            },
+            {
+              "id": "unsaved",
+              "tone": "problem",
+              "text": "Your picks weren't saved. Try again."
             },
             {
               "id": "changed",

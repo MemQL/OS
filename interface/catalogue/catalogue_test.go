@@ -222,37 +222,85 @@ func TestScreensNamesEveryLookByAWord(t *testing.T) {
 }
 
 // TestHomeOffersItsCards holds home's two cards to the brief: each a step of
-// its own beside home, with home's title and facts, the card's words as its
-// lead (drawn under the title, above the facts), Start as the one primary
-// action, Not now, Screens and Sign out.
+// its own beside home, an invitation with the card's own title and its words
+// as the lead, so that Start follows them; nothing between them and Start;
+// Start as the one primary action, Not now, Your look and Sign out; the
+// notices of a save of picks that did not go through, which the welcome shows
+// in place; and the words of the way back to home.
 func TestHomeOffersItsCards(t *testing.T) {
 	home, ok := Screen("os/home")
 	if !ok {
 		t.Fatal("no screen os/home")
 	}
-	want := map[string]string{
-		"first":   "Start with a look you like. Three picks, about a minute. Your screens follow them.",
-		"checkin": "A quick check-in. Your apps now use a few kinds of screens you haven\u2019t seen yet. Three picks will fit them to you.",
+	want := map[string][2]string{
+		"first":   {"Start with a look you like.", "Three picks, about a minute. Your screens follow them."},
+		"checkin": {"A quick check-in.", "Three picks keep your screens fitted to you."},
 	}
 	found := 0
 	for _, s := range home.Contents.Steps {
-		text, isCard := want[s.ID]
+		words, isCard := want[s.ID]
 		if !isCard {
 			continue
 		}
 		found++
-		if s.Title != "You're signed in" || s.Lead != text || len(s.Facts) != 3 || len(s.Notices) != 0 {
-			t.Errorf("the card %s says %q %q with %d facts and %d notices", s.ID, s.Title, s.Lead, len(s.Facts), len(s.Notices))
+		if s.Title != words[0] || s.Lead != words[1] || len(s.Facts) != 0 {
+			t.Errorf("the card %s says %q %q with %d facts", s.ID, s.Title, s.Lead, len(s.Facts))
 		}
 		var actions []string
 		for _, a := range s.Actions {
 			actions = append(actions, a.Label+"/"+a.Weight+"/"+a.Does)
 		}
-		if strings.Join(actions, " ") != "Start/primary/startPicking Not now/secondary/notNow Screens/secondary/openScreens Sign out/quiet/signOut" {
+		if strings.Join(actions, " ") != "Start/primary/startPicking Not now/secondary/notNow Your look/secondary/openLook Sign out/quiet/signOut" {
 			t.Errorf("the card %s's actions are %v", s.ID, actions)
+		}
+		if got := noticesOf(s); got != unsaved {
+			t.Errorf("the card %s's notices are %s, want %s", s.ID, got, unsaved)
 		}
 	}
 	if found != len(want) {
 		t.Errorf("home has %d of the %d cards", found, len(want))
+	}
+	if got := home.Contents.Words["back"]; got != "Back to home" {
+		t.Errorf("home's word back is %q, want the way back from the welcome to home", got)
+	}
+}
+
+// unsaved are the notices of a save of picks that did not go through, as
+// home's cards and Your look give them to the welcome: the same on both.
+const unsaved = "unsaved/problem/Your picks weren't saved. Try again. " +
+	"changed/problem/Your look changed in another tab. Try again. " +
+	"unreachable/problem/Can't reach the instance. Check your connection, then try again. " +
+	"server/problem/Something went wrong on our side. Try again in a moment."
+
+// noticesOf lists a step's notices as id/tone/text, in order, those of a
+// save of picks only.
+func noticesOf(s screen.Step) string {
+	var out []string
+	for _, n := range s.Notices {
+		switch n.ID {
+		case "unsaved", "changed", "unreachable", "server":
+			out = append(out, n.ID+"/"+n.Tone+"/"+n.Text)
+		}
+	}
+	return strings.Join(out, " ")
+}
+
+// TestYourLookGivesTheSameNoticesOfPicks holds Your look to the same notices
+// for a save of picks as home's cards, with its own way back: a refused save
+// of picks says so, not that the person cannot change their look.
+func TestYourLookGivesTheSameNoticesOfPicks(t *testing.T) {
+	e, ok := Screen("os/look")
+	if !ok {
+		t.Fatal("no screen os/look")
+	}
+	for _, s := range e.Contents.Steps {
+		if s.ID == "look" {
+			if got := noticesOf(s); got != unsaved {
+				t.Errorf("the step look's notices of picks are %s, want %s", got, unsaved)
+			}
+		}
+	}
+	if got := e.Contents.Words["back"]; got != "Back to Your look" {
+		t.Errorf("Your look's word back is %q, want the way back from the welcome to Your look", got)
 	}
 }

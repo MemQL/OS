@@ -3,16 +3,19 @@
 // this browser is saved to the person when they have no look yet or finished
 // it in this tab; the browser's one entry is then set to the person's look,
 // so the screens before sign-in match it next time, and the tab's mark goes.
-// A later visit of the welcome, from Your look or home's card, is saved here
-// too, with every pick the person has made, the oldest dropped first.
+// A visit of the welcome from Your look or home's card is saved here too,
+// with every pick the person has made, the oldest dropped first. A save
+// changes only what the visit asked: the style, the colour or the room it
+// picked; everything else stays the person's own.
 // The browser keeps nothing else: the entry holds the fields it always held,
-// and no name, address, token, code or identifier of the person.
+// with a kit the welcome's document lists, and no name, address, token, code
+// or identifier of the person.
 import type { ApiOutcome, ApiPort } from "./ports";
 import type { Mode } from "./draw/way";
 import type { Pick, Taste } from "./welcome/types";
 import type { Known } from "./welcome/rules";
 import type { Loaded } from "./firstvisit";
-import { ENTRY_KEY, TAB_KEY, readEntry, type Kept } from "./firstvisit";
+import { ENTRY_KEY, TAB_KEY, readEntry, skippedEntry, type Kept } from "./firstvisit";
 import { DENSITIES, type Density } from "./view";
 import { lostTheRace } from "./flow/look";
 import { MOST_JSON } from "./http/api";
@@ -119,17 +122,28 @@ function stamp(ms: number): string {
 }
 
 /**
+ * The kit of the person's look among the kits the welcome's document lists:
+ * theirs when it lists it, else the first it lists. The screens before
+ * sign-in are drawn with the primary account's kits, which the document
+ * lists, so a kit of another account is never kept in the browser.
+ */
+export function listedKit(p: PersonLook, kits: readonly string[]): string | undefined {
+  return kits.includes(p.effective.kit) ? p.effective.kit : kits[0];
+}
+
+/**
  * The entry of the person's look, as text: what their screens are drawn
- * with, the sign-in way their taste points to, their taste and picks as the
+ * with, the kit given in place of theirs (one the welcome's document lists),
+ * the sign-in way their taste points to, their taste and picks as the
  * instance holds them, saved. The same fields a finished welcome writes.
  */
-export function personEntry(p: PersonLook, at: number): string {
+export function personEntry(p: PersonLook, at: number, kit: string): string {
   const e = p.effective;
   return JSON.stringify({
     v: 1,
     state: "done",
     look: e.look,
-    kit: e.kit,
+    kit,
     density: e.density,
     mode: e.mode,
     ...(e.signInWay ? { way: e.signInWay } : {}),
@@ -140,10 +154,44 @@ export function personEntry(p: PersonLook, at: number): string {
   });
 }
 
-/** What a later visit of the welcome starts from: the person's look, taste and the kinds whose layout they were asked. */
-export function knownOf(p: PersonLook): Known {
+/**
+ * What a check-in starts from: the person's look, with a kit the welcome's
+ * document lists (kits), their taste, and the kinds whose layout they were
+ * asked.
+ */
+export function knownOf(p: PersonLook, kits: readonly string[]): Known {
   const asked = [...new Set(p.picks.filter((x) => x.step === "layout").map((x) => x.kind))];
-  return { kit: p.effective.kit, look: p.effective.look, density: p.effective.density, taste: p.taste, asked };
+  return { kit: listedKit(p, kits) ?? p.effective.kit, look: p.effective.look, density: p.effective.density, taste: p.taste, asked };
+}
+
+/** The four values a save sends: "" is "as the account". */
+export interface Changes {
+  look: string;
+  kit: string;
+  density: string;
+  mode: string;
+}
+
+/**
+ * What a save of a visit's result sends: its style when the visit asked for
+ * one, its kit when it asked for a colour (the account's, when the account
+ * does not offer it), its room when it asked the room step; otherwise, and
+ * always for the mode, which the welcome never asks, the person's own value,
+ * "" for "as the account" included. A step was asked when one of the picks
+ * names it with a choice; a step passed leaves the value as it was. An own
+ * value the instance no longer draws (a look gone, a kit no longer offered)
+ * is sent as the account's, which is what the person's screens show.
+ */
+export function changes(p: PersonLook, r: { look: string; kit: string; density: string }, picks: readonly Pick[]): Changes {
+  const asked = (step: Pick["step"]) => picks.some((x) => x.step === step && x.chosen !== null);
+  const own = (key: keyof Changes) => (p.own[key] !== "" && p.own[key] === p.effective[key] ? p.own[key] : "");
+  const kit = asked("colour") ? r.kit : own("kit");
+  return {
+    look: asked("style") ? r.look : own("look"),
+    kit: kit !== "" && p.kits.includes(kit) ? kit : "",
+    density: asked("room") ? r.density : own("density"),
+    mode: own("mode"),
+  };
 }
 
 /**
@@ -185,7 +233,7 @@ type Saved =
   | { kind: "saved"; person: PersonLook }
   | { kind: "lost" }
   /** The instance refused it: the picks go. */
-  | { kind: "refused"; reason: string }
+  | { kind: "refused"; reason: string; reference?: string }
   /** No answer, or one that could not be read: nothing is decided. */
   | { kind: "failed"; reason: string }
   | { kind: "signedOut" };
@@ -210,113 +258,159 @@ async function saveOnce(api: ApiPort, accountId: string, v: Values): Promise<Sav
   const person = personLookOf(o);
   if (person) return { kind: "saved", person };
   if (o.kind === "refused") {
-    const reason = o.code;
-    return lostTheRace(o) ? { kind: "lost" } : { kind: "refused", reason };
+    const { code, reference } = o;
+    return lostTheRace(o) ? { kind: "lost" } : { kind: "refused", reason: code, reference };
   }
   return { kind: "failed", reason: o.kind === "rows" ? "an answer with no look" : o.kind };
 }
 
 /**
  * Saves the values, and once more when the instance refuses them with
- * InvalidArgument: a value it does not take is taken as the account's (the
- * empty text), the kit when the account does not offer it, else the look.
+ * InvalidArgument and a style is sent: the style is then taken as the
+ * account's (the empty text). The kit sent is always one the account offers.
  */
-async function saveWithRetry(api: ApiPort, accountId: string, v: Values, person: PersonLook): Promise<Saved> {
+async function saveWithRetry(api: ApiPort, accountId: string, v: Values): Promise<Saved> {
   const first = await saveOnce(api, accountId, v);
-  if (first.kind !== "refused" || first.reason !== "InvalidArgument") return first;
-  const again = person.kits.includes(v.kit) ? { ...v, look: "" } : { ...v, kit: "" };
-  return saveOnce(api, accountId, again);
+  if (first.kind !== "refused" || first.reason !== "InvalidArgument" || v.look === "") return first;
+  return saveOnce(api, accountId, { ...v, look: "" });
 }
 
 /** The browser's entry: what it says, and a finished welcome's taste, picks and whether they were saved. */
-function entryIn(keep: EntryKeep): { kept: Kept; taste: unknown; picks: unknown; saved: boolean } {
+function entryIn(keep: EntryKeep): { kept: Kept; taste: unknown; picks: unknown[]; saved: boolean } {
   const raw = keep.read();
   const kept = readEntry(raw);
-  if (kept.state !== "done" || raw === null) return { kept, taste: undefined, picks: undefined, saved: false };
+  if (kept.state !== "done" || raw === null) return { kept, taste: undefined, picks: [], saved: false };
   const e = JSON.parse(raw) as Loose;
   return { kept, taste: isObject(e["taste"]) ? e["taste"] : { v: 1, looks: {}, traits: {}, ways: {} }, picks: Array.isArray(e["picks"]) ? e["picks"] : [], saved: e["saved"] === true };
 }
 
 /**
- * Right after sign-in, once, before the first signed-in screen is drawn:
+ * The entry a sign-in whose reads succeeded leaves, as text, or undefined to
+ * leave the browser's as it is. A person with a look, or a browser that held
+ * a finished welcome, gets the person's look, with a kit the welcome's
+ * document lists; when that list could not be read, with the kit the entry
+ * holds. A browser with no entry gets one of I already have an account, so
+ * it is not greeted as new again: the person has no look of their own, or
+ * no kit is known that may be kept.
+ */
+function settledEntry(p: PersonLook, kept: Kept, kits: readonly string[] | undefined, at: number): string | undefined {
+  const kit = kits?.length ? listedKit(p, kits) : kept.state === "done" ? kept.kit : undefined;
+  if ((p.has || kept.state === "done") && kit !== undefined) return personEntry(p, at, kit);
+  return kept.state === "none" ? skippedEntry(at) : undefined;
+}
+
+/** How the look settled after sign-in: the person's look as last answered, if read, and whether picks were saved to it. */
+export interface Settled {
+  person: PersonLook | undefined;
+  saved: boolean;
+}
+
+/**
+ * Right after sign-in, once, while the first signed-in screen waits for it
+ * (for VIEW_TIMEOUT_MS at most; it may end after that screen is drawn):
  *
- * 1. The person's look is read.
+ * 1. The person's look is read, and beside it the kits the welcome's
+ *    document lists (kits).
  * 2. A welcome finished in this browser and not yet saved is saved to the
  *    person when they have no look yet, or when it was finished in this tab
  *    (the newer picks win); otherwise its picks are dropped and the saved
- *    look wins. A refused save is tried once more with the value the
- *    instance does not take as the account's; a save that lost a race with
- *    another tab reads the look again and decides once more. A second
- *    refusal or loss drops the picks.
- * 3. The entry is set to the person's look, when they have one or the
- *    browser held picks: so the screens before sign-in match it next time.
- * 4. The tab's mark is taken off.
+ *    look wins. It changes only what the welcome asked (changes). A refused
+ *    save is tried once more with the style as the account's; a save that
+ *    lost a race with another tab reads the look again and decides once
+ *    more. A second refusal or loss drops the picks.
+ * 3. The entry is set as settledEntry says: to the person's look, when they
+ *    have one or the browser held picks, so the screens before sign-in match
+ *    it next time; to I already have an account when it held none.
+ * 4. The tab's mark is taken off, whatever happened.
  *
  * Without keep, only the look is read. Nothing here throws: a failure is
- * reported once, and a read or a save that got no answer leaves the browser
- * as it was, so the next sign-in tries again. It gives the person's look as
- * last answered, or undefined when it could not be read.
+ * reported once, and a read or a save that got no answer leaves the entry as
+ * it was, so the next sign-in tries again.
  */
-export async function settleLook(api: ApiPort, accountId: string, keep: EntryKeep | undefined, now: () => number): Promise<PersonLook | undefined> {
+export async function settleLook(
+  api: ApiPort,
+  accountId: string,
+  keep: EntryKeep | undefined,
+  now: () => number,
+  kits: () => Promise<readonly string[] | undefined> = () => Promise.resolve(undefined),
+): Promise<Settled> {
   let problem: string | undefined;
   let person: PersonLook | undefined;
+  let saved = false;
+  const listed = keep ? kits().catch(() => undefined) : Promise.resolve(undefined);
   try {
     const read = await api.call("interfaceLookRead", { accountId });
-    if (read.kind === "signedOut") return undefined;
+    if (read.kind === "signedOut") return { person: undefined, saved };
     person = personLookOf(read);
     if (!person) {
       problem = `the person's look could not be read (${read.kind})`;
-      return undefined;
+      return { person, saved };
     }
-    if (!keep) return person;
+    if (!keep) return { person, saved };
     const entry = entryIn(keep);
     const marked = keep.marked();
-    const values = entry.kept.state === "done" && !entry.saved ? { ...entry.kept, taste: entry.taste, picks: entry.picks } : undefined;
-    if (values) {
+    const welcomed = entry.kept.state === "done" && !entry.saved ? entry.kept : undefined;
+    if (welcomed) {
       for (let race = 0; ; race++) {
         // The person's saved look wins over picks made on another tab.
         if (person.has && !marked) break;
-        const saved = await saveWithRetry(api, accountId, values, person);
-        if (saved.kind === "signedOut") return undefined;
-        if (saved.kind === "saved") {
-          person = saved.person;
+        const values: Values = { ...changes(person, welcomed, picksOf(entry.picks)), taste: entry.taste, picks: entry.picks };
+        const answer = await saveWithRetry(api, accountId, values);
+        if (answer.kind === "signedOut") return { person: undefined, saved };
+        if (answer.kind === "saved") {
+          person = answer.person;
+          saved = true;
           break;
         }
-        if (saved.kind === "failed") {
-          problem = `the welcome's picks could not be saved (${saved.reason})`;
-          return person;
+        if (answer.kind === "failed") {
+          problem = `the welcome's picks could not be saved (${answer.reason})`;
+          return { person, saved };
         }
-        if (saved.kind === "lost" && race === 0) {
+        if (answer.kind === "lost" && race === 0) {
           const again = await api.call("interfaceLookRead", { accountId });
-          if (again.kind === "signedOut") return undefined;
+          if (again.kind === "signedOut") return { person: undefined, saved };
           const fresh = personLookOf(again);
           if (!fresh) {
             problem = `the person's look could not be read again (${again.kind})`;
-            return person;
+            return { person, saved };
           }
           person = fresh;
           continue;
         }
-        problem = saved.kind === "lost" ? "the welcome's picks lost to another tab twice, and are dropped" : `the welcome's picks were refused (${saved.reason}), and are dropped`;
+        problem = answer.kind === "lost" ? "the welcome's picks lost to another tab twice, and are dropped" : `the welcome's picks were refused (${answer.reason}), and are dropped`;
         break;
       }
     }
-    if (person.has || entry.kept.state === "done") keep.write(personEntry(person, now()));
-    keep.unmark();
-    return person;
+    const text = settledEntry(person, entry.kept, await listed, now());
+    if (text !== undefined) keep.write(text);
+    return { person, saved };
   } catch (e) {
     problem ??= e instanceof Error ? e.message : String(e);
-    return person;
+    return { person, saved };
   } finally {
+    if (keep) {
+      try {
+        keep.unmark();
+      } catch (e) {
+        reportError(e);
+      }
+    }
     if (problem && keep) reportError(new Error(`after sign-in: ${problem}`));
   }
 }
 
-/** How a later visit's save ended: the person's look, or the notice Your look shows. */
-export type LaterSaved = { kind: "saved"; person: PersonLook } | { kind: "notice"; id: "changed" | "refused" | "unreachable" | "server" } | { kind: "signedOut" };
+/**
+ * How a save of a visit's result ended: the person's look; or not saved, with
+ * the notice of why (unsaved: refused; changed: lost to another tab twice;
+ * unreachable; server) and the reason in words; or signed out.
+ */
+export type VisitSaved =
+  | { kind: "saved"; person: PersonLook }
+  | { kind: "unsaved"; notice: "unsaved" | "changed" | "unreachable" | "server"; reason: string }
+  | { kind: "signedOut" };
 
-/** What a later visit of the welcome ended with: its look, kit and room, its taste, and this visit's picks. */
-export interface LaterResult {
+/** What a visit of the welcome ended with: its look, kit and room, its taste, and this visit's picks. */
+export interface VisitResult {
   look: string;
   kit: string;
   density: string;
@@ -325,32 +419,29 @@ export interface LaterResult {
 }
 
 /**
- * Saves what a later visit ended with: its look, kit (the account's, when
- * the account does not offer it) and room, the person's own mode, its taste,
- * and every pick the person has made, the saved ones first. A save that lost
- * a race reads the look again and is made once more, with the picks then
- * saved; a second loss gives the notice changed, any other refusal refused.
+ * Saves what a visit of the welcome ended with, from the person's look when
+ * it started: what the visit asked (changes), its taste, and every pick the
+ * person has made, the saved ones first. A save that lost a race reads the
+ * look again and is made once more from it, without the picks of this visit
+ * it may already hold; a second loss gives the notice changed, a refusal
+ * unsaved.
  */
-export async function saveLater(api: ApiPort, accountId: string, person: PersonLook, r: LaterResult): Promise<LaterSaved> {
+export async function saveVisit(api: ApiPort, accountId: string, person: PersonLook, r: VisitResult): Promise<VisitSaved> {
   let base = person;
+  const mine = new Set(r.picks.map((p) => JSON.stringify(p)));
   for (let race = 0; ; race++) {
-    const values: Values = {
-      look: r.look,
-      kit: base.kits.includes(r.kit) ? r.kit : "",
-      density: r.density,
-      mode: base.own.mode,
-      taste: r.taste,
-      picks: allPicks(base.picks, r.picks),
-    };
+    // The look when the visit started holds none of its picks; one read again may.
+    const before = race === 0 ? base.picks : base.picks.filter((p) => !mine.has(JSON.stringify(p)));
+    const values: Values = { ...changes(base, r, r.picks), taste: r.taste, picks: allPicks(before, r.picks) };
     const saved = await saveOnce(api, accountId, values);
     if (saved.kind === "saved" || saved.kind === "signedOut") return saved;
-    if (saved.kind === "refused") return { kind: "notice", id: "refused" };
-    if (saved.kind === "failed") return { kind: "notice", id: saved.reason === "unreachable" ? "unreachable" : "server" };
-    if (race > 0) return { kind: "notice", id: "changed" };
+    if (saved.kind === "refused") return { kind: "unsaved", notice: "unsaved", reason: `the picks were refused (${saved.reason}${saved.reference ? `, reference ${saved.reference}` : ""})` };
+    if (saved.kind === "failed") return { kind: "unsaved", notice: saved.reason === "unreachable" ? "unreachable" : "server", reason: saved.reason };
+    if (race > 0) return { kind: "unsaved", notice: "changed", reason: "the picks lost to another tab twice" };
     const again = await api.call("interfaceLookRead", { accountId });
     if (again.kind === "signedOut") return again;
     const fresh = personLookOf(again);
-    if (!fresh) return { kind: "notice", id: "changed" };
+    if (!fresh) return { kind: "unsaved", notice: "changed", reason: `the look could not be read again (${again.kind})` };
     base = fresh;
   }
 }

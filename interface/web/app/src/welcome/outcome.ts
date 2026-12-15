@@ -1,6 +1,8 @@
 // The result: a headline for why the welcome stops here, three screens drawn
 // from the picks, with under each its layout and where that came from, what
-// is clear enough to name, and the number of the person's combination.
+// is clear enough to name, and the number of the person's combination. For a
+// signed-in person the headline waits until the page has saved the result,
+// and a save that did not go through puts the page's notice in its place.
 import { count, expectedWay, next, result, type Reason, type Visit } from "./rules";
 import type { Shots } from "./example";
 import type { WelcomeKind } from "./types";
@@ -48,6 +50,17 @@ export interface OutcomeView {
   node: HTMLElement;
   /** Takes down its screens. */
   drop(): void;
+  /**
+   * Signed in, while the page saves the result: the headline and its line
+   * wait, unseen in their place, and every action is held, the one that
+   * waits on the save shown busy. After a save that did not go through, the
+   * notice stays, and Try again is the one busy.
+   */
+  saving(): void;
+  /** Saved: the headline and its line, and the way on. */
+  saved(): void;
+  /** Not saved: the notice in the headline's place, with Try again, and the way back beside it. */
+  failed(notice: string): void;
 }
 
 export function outcomeView(o: {
@@ -55,14 +68,18 @@ export function outcomeView(o: {
   shots: Shots;
   /** Why the welcome stops here. */
   reason: Reason | "later";
+  /** Signed in: the words of the way back, which the page names. */
+  back?: string;
 }): OutcomeView {
   const { visit, shots } = o;
   const { doc } = visit;
   const w = words.result;
   const r = result(visit);
-  const [headline, line] = w.head(o.reason, doc.brand);
+  const [headline, said] = w.head(o.reason, doc.brand);
   const title = el("h1", "", headline);
   title.tabIndex = -1;
+  const line = el("p", "mw-line", said);
+  const question = el("div", "mw-question", title, line);
 
   const boxes: HTMLElement[] = [];
   const kinds = kindsShown(visit);
@@ -81,22 +98,61 @@ export function outcomeView(o: {
 
   const later = o.reason === "later";
   const more = !later && next(visit) !== null;
+  const on = o.back ?? (later ? w.home : w.go);
+  const bar = el("div", "mw-bar mw-pair");
+  /** The bar: Keep going when there is more to ask, and the way on; or, not saved, the way back beside Try again. */
+  const fill = (unsaved: boolean) =>
+    bar.replaceChildren(
+      ...(unsaved
+        ? [action("go", "secondary", on), action("again", "primary", w.again)]
+        : [...(more ? [action("more", "secondary", w.more)] : []), action("go", "primary", on)]),
+    );
+  fill(false);
+  const controls = el(
+    "div",
+    "mw-controls",
+    r.chips.length > 0 && el("ul", "mw-chips", ...r.chips.map((c) => el("li", "", c.label))),
+    bar,
+    el("div", "mw-under", action("rback", "quiet", words.back), el("p", "mw-yours", w.yours(r.number, count(doc)))),
+  );
+  const node = el("main", "mw-main mw-result", question, screens, controls);
+
+  /** Holds every action while busy waits on the save, or lets them go when it is null. */
+  const hold = (busy: HTMLElement | null) => {
+    if (busy) node.setAttribute("aria-busy", "true");
+    else node.removeAttribute("aria-busy");
+    for (const b of controls.querySelectorAll<HTMLButtonElement>("button[data-act]")) {
+      if (busy) b.setAttribute("aria-disabled", "true");
+      else b.removeAttribute("aria-disabled");
+      b.removeAttribute("aria-busy");
+    }
+    busy?.setAttribute("aria-busy", "true");
+  };
+  let unsaved = false;
   return {
-    node: el(
-      "main",
-      "mw-main mw-result",
-      el("div", "mw-question", title, el("p", "mw-line", line)),
-      screens,
-      el(
-        "div",
-        "mw-controls",
-        r.chips.length > 0 && el("ul", "mw-chips", ...r.chips.map((c) => el("li", "", c.label))),
-        el("div", "mw-bar mw-pair", more && action("more", "secondary", w.more), action("go", "primary", later ? w.home : w.go)),
-        el("div", "mw-under", action("rback", "quiet", words.back), el("p", "mw-yours", w.yours(r.number, count(doc)))),
-      ),
-    ),
+    node,
     drop() {
       for (const box of boxes) shots.drop(box);
+    },
+    saving() {
+      if (!unsaved) question.toggleAttribute("data-waiting", true);
+      hold(bar.querySelector<HTMLElement>(unsaved ? '[data-act="again"]' : '[data-act="go"]'));
+    },
+    saved() {
+      unsaved = false;
+      title.textContent = headline;
+      line.hidden = false;
+      question.removeAttribute("data-waiting");
+      fill(false);
+      hold(null);
+    },
+    failed(notice) {
+      unsaved = true;
+      title.textContent = notice;
+      line.hidden = true;
+      question.removeAttribute("data-waiting");
+      fill(true);
+      hold(null);
     },
   };
 }

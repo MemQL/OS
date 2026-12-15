@@ -1,12 +1,13 @@
 {
   "format": 1,
   "screen": "os/look",
-  "words": { "reference": "Reference", "account": "As the account", "device": "As this device", "light": "Light", "dark": "Dark", "compact": "Tight", "normal": "Balanced", "roomy": "Airy" },
+  "words": { "reference": "Reference", "account": "As the account", "device": "As this device", "light": "Light", "dark": "Dark", "compact": "Tight", "normal": "Balanced", "roomy": "Airy", "back": "Back to Your look" },
   "steps": [
     { "id": "loading", "busy": true, "title": "Your look", "lead": "One moment." },
     { "id": "look", "title": "Your look", "lead": "How your screens are drawn. A change is saved at once.",
       "notices": [
         { "id": "refused", "tone": "problem", "text": "You can't change this." },
+        { "id": "unsaved", "tone": "problem", "text": "Your picks weren't saved. Try again." },
         { "id": "changed", "tone": "problem", "text": "Your look changed in another tab. Try again." },
         { "id": "unreachable", "tone": "problem", "text": "Can't reach the instance. Check your connection, then try again." },
         { "id": "server", "tone": "problem", "text": "Something went wrong on our side. Try again in a moment." } ],

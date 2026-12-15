@@ -1,21 +1,24 @@
 // Picking again, signed in: Your look shows the person's combination among
 // the welcome's examples and offers Pick from examples; home offers its card
-// when the person's look says one is due. Either starts a later visit of the
-// welcome in the page's host, from the person's look; what it ends with is
-// saved with every pick, and the screen comes back. Then the page's order
-// before and after sign-in, cell by cell. Stand-ins for the API, the
-// storage, the welcome's loads and the clock.
+// when the person's look says one is due. The first card and Pick from
+// examples run the first visit's steps with no opening, the check-in card a
+// check-in. Each hands the welcome a save and the words of its way back: the
+// result is saved, changing only what the visit asked, with every pick, before
+// the welcome says so; a save that did not go through gives the welcome the
+// screen's notice. Then the page's order before and after sign-in, cell by
+// cell. Stand-ins for the API, the storage, the welcome's loads and the clock.
 import { test, ok, same } from "./harness";
 import { LOOK_NAMES, SESSION, fakeApi, fakeOwnLook, fakePorts, rows, settled, type ApiAnswer } from "./fakes";
 import { own, role, stage, unstage } from "./fixtures";
 import type { ApiOutcome, ApiPort, Result, Session } from "../src/ports";
 import type { Pick } from "../src/welcome/types";
+import { EMPTY_TASTE } from "./fakes";
 import { plain } from "../src/draw/plain/plain";
 import { startSignedIn } from "../src/signedin";
 import { startShell, firstShown, type ShellPlace, type ShellPorts } from "../src/shell";
 import { ENTRY_KEY, TAB_KEY, type WelcomePort } from "../src/firstvisit";
 import { PAUSE_MS } from "../src/flow/gate";
-import { allPicks, browserEntry, type EntryKeep } from "../src/ownlook";
+import { allPicks, browserEntry, changes, personLookOf, type EntryKeep } from "../src/ownlook";
 import * as welcome from "../src/welcome/main";
 import type { Outcome, WelcomeDeps } from "../src/welcome/main";
 import { beginLater, count, result, type Result as Picked } from "../src/welcome/rules";
@@ -45,12 +48,31 @@ async function until(what: string, holds: () => boolean): Promise<void> {
   throw new Error(`never: ${what}`);
 }
 
+/** A promise the test lets go of when it says. */
+function gate(): { opened: Promise<void>; open(): void } {
+  let open: () => void = () => {};
+  const opened = new Promise<void>((resolve) => (open = resolve));
+  return { opened, open };
+}
+
+/** Counts the errors the page reports, keeping them out of the console, until stopped. */
+function reported(): { count(): number; stop(): void } {
+  let n = 0;
+  const seen = (e: ErrorEvent) => {
+    n++;
+    e.preventDefault();
+  };
+  window.addEventListener("error", seen);
+  return { count: () => n, stop: () => window.removeEventListener("error", seen) };
+}
+
 /**
  * A stand-in for the welcome's port: the welcome's own module, whose start
  * is listed with what it was handed and draws nothing, so a test ends the
- * visit as a person would; the stylesheet fails when failing says so.
+ * visit as a person would; the stylesheet comes once wait has, and fails when
+ * failing says so.
  */
-function welcomeLoads(o: { failing?: boolean } = {}) {
+function welcomeLoads(o: { failing?: boolean; wait?: Promise<void> } = {}) {
   const started: WelcomeDeps[] = [];
   const loads: string[] = [];
   const module = {
@@ -64,7 +86,12 @@ function welcomeLoads(o: { failing?: boolean } = {}) {
   const port: WelcomePort = {
     keep: { read: () => null, write: () => {}, mark: () => {} },
     module: () => (loads.push("module"), Promise.resolve(module)),
-    styles: () => (loads.push("styles"), o.failing ? Promise.reject(new Error("the stylesheet did not load")) : Promise.resolve()),
+    styles: () => {
+      loads.push("styles");
+      return (o.wait ?? Promise.resolve()).then(() => {
+        if (o.failing) throw new Error("the stylesheet did not load");
+      });
+    },
     document: () => (loads.push("document"), servedJSON()),
     seed: () => 7,
     reducedMotion: () => true,
@@ -121,7 +148,25 @@ const action = (host: HTMLElement, id: string) => own<HTMLButtonElement>(host, `
 const noticeText = (host: HTMLElement) => role(host, "notices")?.querySelector("p")?.textContent ?? "";
 const saves = (calls: string[]) => calls.filter((c) => c.startsWith("builtin interfaceLookSaveWelcome("));
 
-/** What a later visit ended with: three picks of its own. */
+/** What a first visit's steps ended with: a colour, a style and a layout. */
+function firstVisit(): Picked {
+  return {
+    kit: "evergreen",
+    look: "paper",
+    density: "normal",
+    ways: { signin: "split" },
+    taste: { v: 1, looks: { paper: 1 }, traits: {}, ways: { signin: "split" } },
+    picks: [
+      { kind: "signin", step: "colour", shown: ["evergreen", "orchid"], chosen: "evergreen" },
+      { kind: "signin", step: "style", shown: ["quiet", "paper"], chosen: "paper" },
+      { kind: "signin", step: "layout", shown: ["panel", "split"], chosen: "split" },
+    ],
+    chips: [],
+    number: 9,
+  };
+}
+
+/** What a check-in ended with: three picks of its own, of layouts only. */
 function picked(): Picked {
   return {
     kit: "evergreen",
@@ -141,13 +186,13 @@ function picked(): Picked {
 
 // ---------- Your look ----------
 
-test("Your look: with the examples loaded, the combination is counted by the rules and Pick from examples starts a later visit", async () => {
+test("Your look: with the examples loaded, the combination is counted by the rules and Pick from examples starts the first visit's steps", async () => {
   const look = fakeOwnLook({ own: { look: "paper", density: "roomy", mode: "dark" }, taste: TASTE, picks: SAVED_PICKS });
   const api = instanceApi(look);
   const w = welcomeLoads();
   const page = signedInAt("/look", api, w.port);
   try {
-    await until("Your look is drawn with its combination", () => page.host.dataset.step === "look" && factValue(page.host, "Combination") !== null);
+    await until("Your look is drawn with its combination", () => page.host.dataset.step === "look" && factValue(page.host, "Combination") !== "…" && factValue(page.host, "Combination") !== null);
     same([...w.loads].sort(), ["document", "module", "styles"], "the three loads");
     const known = { kit: "evergreen", look: "paper", density: "roomy" as const, taste: TASTE, asked: ["signin", "list"] };
     same(factValue(page.host, "Combination"), await combination(known), "the combination");
@@ -156,11 +201,37 @@ test("Your look: with the examples loaded, the combination is counted by the rul
     ok(pick && pick.textContent === "Pick from examples", "the action Pick from examples");
     pick.click();
     await until("the welcome is started", () => w.started.length === 1);
-    same(w.started[0]!.later, known, "what the later visit starts from: only layout picks are asked");
-    same(w.started[0]!.mode, "dark", "the later visit's light or dark");
+    same(w.started[0]!.later, undefined, "a check-in: the first visit's steps are run");
+    same(w.started[0]!.signedIn?.back, "Back to Your look", "the way back, named");
+    same(w.started[0]!.mode, "dark", "the visit's light or dark");
     same(role(page.host, "title"), null, "Your look is taken down");
   } finally {
     page.stop();
+  }
+});
+
+test("Your look: the combination's row is there with … while the examples load, and goes only when they fail", async () => {
+  for (const fails of [false, true]) {
+    const look = fakeOwnLook();
+    const held = gate();
+    const w = welcomeLoads({ failing: fails, wait: held.opened });
+    const page = signedInAt("/look", instanceApi(look), w.port);
+    try {
+      await until("Your look is drawn", () => page.host.dataset.step === "look");
+      for (let i = 0; i < 5; i++) await settled();
+      same(factValue(page.host, "Combination"), "…", "the combination while the examples load");
+      same(action(page.host, "examples"), undefined, "Pick from examples while the examples load");
+      held.open();
+      if (fails) {
+        await until("the row goes", () => factValue(page.host, "Combination") === null);
+        same(action(page.host, "examples"), undefined, "Pick from examples once the examples failed");
+      } else {
+        await until("the combination", () => /^\d/.test(factValue(page.host, "Combination") ?? ""));
+        ok(action(page.host, "examples"), "Pick from examples once the examples came");
+      }
+    } finally {
+      page.stop();
+    }
   }
 });
 
@@ -184,7 +255,7 @@ test("Your look: when a load fails, neither the combination nor Pick from exampl
   }
 });
 
-test("a later visit from Your look: finished, the result is saved with every pick in order, the entry follows it, and Your look comes back", async () => {
+test("Pick from examples: the result is saved before the welcome says so, changing only what was asked, with every pick; the entry follows; the way back is Your look", async () => {
   window.localStorage.removeItem(ENTRY_KEY);
   const before = { local: Object.keys(window.localStorage).sort(), session: Object.keys(window.sessionStorage).sort() };
   const look = fakeOwnLook({ own: { look: "tidy", mode: "dark" }, taste: TASTE, picks: SAVED_PICKS });
@@ -195,27 +266,29 @@ test("a later visit from Your look: finished, the result is saved with every pic
     await until("Pick from examples is offered", () => !!action(page.host, "examples"));
     action(page.host, "examples")!.click();
     await until("the welcome is started", () => w.started.length === 1);
-    const r = picked();
-    w.started[0]!.done({ kind: "finished", result: r });
-    await until("Your look is drawn again", () => page.host.dataset.step === "look");
+    const r = firstVisit();
+    same(await w.started[0]!.signedIn!.save(r), undefined, "the save's answer to the welcome");
     same(saves(api.calls), [
-      `builtin interfaceLookSaveWelcome(accountId: "self", look: "paper", kit: "evergreen", density: "roomy", mode: "dark", taste: ${JSON.stringify(JSON.stringify(r.taste))}, picks: ${JSON.stringify(JSON.stringify([...SAVED_PICKS, ...r.picks]))})`,
-    ], "the save: the saved picks, then this visit's, and the person's own mode");
-    same(page.place.pathname, "/look", "the address");
-    same(look.own(), { look: "paper", kit: "evergreen", density: "roomy", mode: "dark" }, "the look saved");
+      `builtin interfaceLookSaveWelcome(accountId: "self", look: "paper", kit: "evergreen", density: "", mode: "dark", taste: ${JSON.stringify(JSON.stringify(r.taste))}, picks: ${JSON.stringify(JSON.stringify([...SAVED_PICKS, ...r.picks]))})`,
+    ], "the save: the style and colour asked, the person's own room and mode, the saved picks then this visit's");
+    same(look.own(), { look: "paper", kit: "evergreen", density: "", mode: "dark" }, "the look saved");
     const entry = JSON.parse(window.localStorage.getItem(ENTRY_KEY) ?? "null") as Record<string, unknown>;
-    same([entry["look"], entry["density"], entry["mode"], entry["saved"]], ["paper", "roomy", "dark", true], "the entry");
+    same([entry["look"], entry["kit"], entry["density"], entry["mode"], entry["saved"]], ["paper", "evergreen", "normal", "dark", true], "the entry, as the instance answers");
     same(Object.keys(entry).sort(), ["at", "density", "kit", "look", "mode", "picks", "saved", "state", "taste", "v", "way"], "the entry's fields");
+    w.started[0]!.done({ kind: "back" });
+    await until("Your look is drawn again", () => page.host.dataset.step === "look");
+    same(page.place.pathname, "/look", "the address");
+    same(saves(api.calls).length, 1, "the saves");
+    same(noticeText(page.host), "", "the notice");
     same(Object.keys(window.localStorage).sort(), [...before.local, ENTRY_KEY].sort(), "the keys in localStorage");
     same(Object.keys(window.sessionStorage).sort(), before.session.filter((k) => k !== TAB_KEY), "the keys in sessionStorage");
-    same(noticeText(page.host), "", "the notice");
   } finally {
     page.stop();
     window.localStorage.removeItem(ENTRY_KEY);
   }
 });
 
-test("a later visit from Your look: Not now puts the offer off, and Your look comes back", async () => {
+test("Pick from examples: Not now comes back to Your look and puts nothing off", async () => {
   const look = fakeOwnLook({ card: "checkin" });
   const api = instanceApi(look);
   const w = welcomeLoads();
@@ -226,47 +299,57 @@ test("a later visit from Your look: Not now puts the offer off, and Your look co
     await until("the welcome is started", () => w.started.length === 1);
     w.started[0]!.done({ kind: "notNow" } as Outcome);
     await until("Your look is drawn again", () => page.host.dataset.step === "look");
-    ok(api.calls.includes('builtin interfaceLookSnooze(accountId: "self")'), `the snooze: ${api.calls}`);
-    same(saves(api.calls), [], "the saves");
-    same(look.kept().card, "none", "the card");
+    same(page.place.pathname, "/look", "the address");
+    same(api.calls.filter((c) => c.startsWith("builtin interfaceLookSnooze(")), [], "the snoozes");
+    same(look.kept().card, "checkin", "home's card");
   } finally {
     page.stop();
   }
 });
 
-test("a later visit's save that lost a race reads the look again and saves once more; a second loss says so on Your look", async () => {
+test("a save that fails tells the welcome in Your look's words or home's, a refusal is reported, and going back says nothing more", async () => {
   const lost: ApiOutcome = { kind: "refused", code: "InvalidArgument", reference: "ERR-RACE", protocol: "VALIDATION_FAILED" };
-  for (const [answers, notice] of [
-    [[lost, "save"], ""],
-    [[lost, lost], "Your look changed in another tab. Try again."],
-    [[{ kind: "refused", code: "InvalidArgument", reference: "ERR-NO" }], "You can't change this."],
-  ] as [(ApiOutcome | "save")[], string][]) {
-    const look = fakeOwnLook({ picks: SAVED_PICKS.slice(0, 1) });
-    const save = look.answers["interfaceLookSaveWelcome"] as (args: Record<string, string | number>) => ApiOutcome;
-    const queue = [...answers];
-    let reads = 0;
-    const read = look.answers["interfaceLookRead"] as () => ApiOutcome;
-    const api = instanceApi(look, {
-      interfaceLookSaveWelcome: (args) => {
-        const next = queue.shift() ?? "save";
-        return next === "save" ? save(args) : next;
-      },
-      interfaceLookRead: () => (reads++, read()),
-    });
-    const w = welcomeLoads();
-    const page = signedInAt("/look", api, w.port);
-    try {
-      await until("Pick from examples is offered", () => !!action(page.host, "examples"));
-      action(page.host, "examples")!.click();
-      await until("the welcome is started", () => w.started.length === 1);
-      const readsBefore = reads;
-      w.started[0]!.done({ kind: "finished", result: picked() });
-      await until("Your look is drawn again", () => page.host.dataset.step === "look" && reads > readsBefore);
-      for (let i = 0; i < 10; i++) await settled();
-      same(saves(api.calls).length, Math.min(answers.length, 2), `the saves (${notice || "saved"})`);
-      same(noticeText(page.host), notice, "the notice");
-    } finally {
-      page.stop();
+  const plain: ApiOutcome = { kind: "refused", code: "InvalidArgument", reference: "ERR-NO" };
+  const cases: [string, (ApiOutcome | "save")[], string | undefined, number][] = [
+    ["lost once", [lost, "save"], undefined, 0],
+    ["lost twice", [lost, lost], "Your look changed in another tab. Try again.", 1],
+    ["refused", [plain], "Your picks weren't saved. Try again.", 1],
+    ["unreachable", [{ kind: "unreachable" }], "Can't reach the instance. Check your connection, then try again.", 0],
+    ["failed", [{ kind: "failed", reference: "ERR-500" }], "Something went wrong on our side. Try again in a moment.", 0],
+  ];
+  for (const from of ["/look", "/"]) {
+    for (const [what, answers, notice, reports] of cases) {
+      const look = fakeOwnLook({ picks: SAVED_PICKS.slice(0, 1), card: "checkin" });
+      const save = look.answers["interfaceLookSaveWelcome"] as (args: Record<string, string | number>) => ApiOutcome;
+      const queue = [...answers];
+      const api = instanceApi(look, {
+        interfaceLookSaveWelcome: (args) => {
+          const next = queue.shift() ?? "save";
+          return next === "save" ? save(args) : next;
+        },
+      });
+      const w = welcomeLoads();
+      const errors = reported();
+      const page = signedInAt(from, api, w.port);
+      const name = `${what}, from ${from}`;
+      try {
+        await until(`${name}: the way in`, () => !!action(page.host, from === "/" ? "start" : "examples"));
+        page.clock.advance(PAUSE_MS);
+        action(page.host, from === "/" ? "start" : "examples")!.click();
+        await until(`${name}: the welcome is started`, () => w.started.length === 1);
+        const answer = await w.started[0]!.signedIn!.save(picked());
+        same(answer, notice, `${name}: what the welcome is told`);
+        same(saves(api.calls).length, Math.min(answers.length, 2), `${name}: the saves`);
+        same(errors.count(), reports, `${name}: the refusals reported`);
+        w.started[0]!.done({ kind: "back" });
+        await until(`${name}: back`, () => page.host.dataset.step === (from === "/" ? (notice ? "checkin" : "home") : "look"));
+        for (let i = 0; i < 5; i++) await settled();
+        same(noticeText(page.host), "", `${name}: the notice after going back`);
+        same(saves(api.calls).length, Math.min(answers.length, 2), `${name}: the saves after going back`);
+      } finally {
+        errors.stop();
+        page.stop();
+      }
     }
   }
 });
@@ -286,25 +369,43 @@ test("all picks: the saved ones, then this visit's, in order; the oldest go beyo
   ok(JSON.stringify([big[big.length - (all.length - 3) - 1], ...all]).length > 8192, "no more was dropped than needed");
 });
 
-// ---------- home's card ----------
+test("what a save changes: only what the visit asked; a step passed or not asked keeps the person's own, \"\" included; the mode is always theirs", () => {
+  const person = personLookOf(
+    rows({
+      has: true, look: "", kit: "orchid", density: "", mode: "dark",
+      effective: { look: "quiet", kit: "orchid", density: "normal", mode: "dark", signInWay: "panel" },
+      taste: TASTE, picks: [], card: "none", kits: [{ id: "evergreen" }, { id: "orchid" }],
+    }),
+  )!;
+  const asked = (...steps: [Pick["step"], string | null][]) => steps.map(([step, chosen]): Pick => ({ kind: "list", step, shown: ["a", "b"], chosen }));
+  const result = { look: "paper", kit: "evergreen", density: "roomy" };
+  same(changes(person, result, asked(["layout", "rows"])), { look: "", kit: "orchid", density: "", mode: "dark" }, "a check-in: layouts only");
+  same(changes(person, result, asked(["colour", "evergreen"], ["style", "paper"], ["room", "roomy"])), { look: "paper", kit: "evergreen", density: "roomy", mode: "dark" }, "each asked");
+  same(changes(person, result, asked(["colour", null], ["style", null], ["room", null])), { look: "", kit: "orchid", density: "", mode: "dark" }, "each passed");
+  same(changes(person, { ...result, kit: "lagoon" }, asked(["colour", "lagoon"])), { look: "", kit: "", density: "", mode: "dark" }, "a kit the account does not offer: the account's");
+  const stale = personLookOf(rows({ has: true, look: "gone", kit: "gone", density: "", mode: "", effective: { look: "quiet", kit: "evergreen", density: "normal", mode: "auto", signInWay: "panel" }, taste: TASTE, picks: [], card: "none", kits: [{ id: "evergreen" }] }))!;
+  same(changes(stale, result, asked(["layout", "rows"])), { look: "", kit: "", density: "", mode: "" }, "an own value the instance no longer draws: the account's");
+});
 
-test("home: a card first or checkin, with its words, Start and Not now; none for none, or when a load fails", async () => {
-  const words: Record<string, string> = {
-    first: "Start with a look you like. Three picks, about a minute. Your screens follow them.",
-    checkin: "A quick check-in. Your apps now use a few kinds of screens you haven’t seen yet. Three picks will fit them to you.",
+// ---------- home's cards ----------
+
+test("home: each card is an invitation of its own words, with Start, Not now, Your look and Sign out; none for none, or when a load fails", async () => {
+  const cards: Record<string, [string, string]> = {
+    first: ["Start with a look you like.", "Three picks, about a minute. Your screens follow them."],
+    checkin: ["A quick check-in.", "Three picks keep your screens fitted to you."],
   };
   for (const card of ["first", "checkin"]) {
     const api = instanceApi(fakeOwnLook({ card }));
     const page = signedInAt("/", api, welcomeLoads().port);
     try {
       await until(`home's card ${card} is drawn`, () => page.host.dataset.step === card);
-      same(role(page.host, "lead")?.textContent, words[card], `the card ${card}'s words, under the title`);
-      const order = ["title", "lead", "facts"].map((r) => role(page.host, r));
-      ok(order.every((e, i) => e && (i === 0 || order[i - 1]!.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING)), `the card ${card} comes before the facts`);
-      same(own<HTMLButtonElement>(page.host, "[data-action]").map((b) => b.textContent), ["Start", "Not now", "Screens", "Sign out"], `the card ${card}'s actions`);
+      same([role(page.host, "title")?.textContent, role(page.host, "lead")?.textContent], cards[card], `the card ${card}'s words`);
+      same(role(page.host, "facts"), null, `the card ${card}: nothing between its words and Start`);
+      same(own<HTMLButtonElement>(page.host, "[data-action]").map((b) => b.textContent), ["Start", "Not now", "Your look", "Sign out"], `the card ${card}'s actions`);
       same(action(page.host, "start")?.dataset.weight, "primary", "Start's weight");
-      same(role(page.host, "title")?.textContent, "You're signed in", "the title");
-      ok((role(page.host, "facts")?.textContent ?? "").includes("Instance Owner"), "home's facts");
+      page.clock.advance(PAUSE_MS);
+      action(page.host, "look")!.click();
+      await until("Your look", () => page.place.pathname === "/look");
     } finally {
       page.stop();
     }
@@ -317,41 +418,73 @@ test("home: a card first or checkin, with its words, Start and Not now; none for
       for (let i = 0; i < 20; i++) await settled();
       same(page.host.dataset.step, "home", `the step (${what})`);
       same(action(page.host, "start"), undefined, `Start (${what})`);
+      ok((role(page.host, "facts")?.textContent ?? "").includes("Instance Owner"), `home's facts (${what})`);
     } finally {
       page.stop();
     }
   }
 });
 
-test("home: Not now puts the card off and it goes; Start runs a later visit, which comes back to home", async () => {
-  const look = fakeOwnLook({ card: "first" });
-  const api = instanceApi(look);
-  const page = signedInAt("/", api, welcomeLoads().port);
-  try {
-    await until("the card is drawn", () => page.host.dataset.step === "first");
-    page.clock.advance(PAUSE_MS);
-    action(page.host, "not-now")!.click();
-    await until("home is drawn without it", () => page.host.dataset.step === "home");
-    ok(api.calls.includes('builtin interfaceLookSnooze(accountId: "self")'), `the snooze: ${api.calls}`);
-    same(look.kept().card, "none", "the card as the instance keeps it");
-  } finally {
-    page.stop();
+test("home: the first card runs the first visit's steps, the check-in card a check-in; each saves, comes back home, and Not now puts the card off", async () => {
+  // Not now on the card.
+  {
+    const look = fakeOwnLook({ card: "first" });
+    const api = instanceApi(look);
+    const page = signedInAt("/", api, welcomeLoads().port);
+    try {
+      await until("the card is drawn", () => page.host.dataset.step === "first");
+      page.clock.advance(PAUSE_MS);
+      action(page.host, "not-now")!.click();
+      await until("home is drawn without it", () => page.host.dataset.step === "home");
+      ok(api.calls.includes('builtin interfaceLookSnooze(accountId: "self")'), `the snooze: ${api.calls}`);
+      same(look.kept().card, "none", "the card as the instance keeps it");
+    } finally {
+      page.stop();
+    }
   }
-  const look2 = fakeOwnLook({ card: "first" });
-  const api2 = instanceApi(look2);
-  const w = welcomeLoads();
-  const page2 = signedInAt("/", api2, w.port);
-  try {
-    await until("the card is drawn", () => page2.host.dataset.step === "first");
-    action(page2.host, "start")!.click();
-    await until("the welcome is started", () => w.started.length === 1);
-    same(w.started[0]!.later, { kit: "evergreen", look: "quiet", density: "normal", taste: { v: 1, looks: {}, traits: {}, ways: {} }, asked: [] }, "a first card's later visit: an empty taste, nothing asked");
-    w.started[0]!.done({ kind: "finished", result: picked() });
-    await until("home is drawn again, without the card", () => page2.host.dataset.step === "home");
-    same(saves(api2.calls).length, 1, "the saves");
-    same(page2.place.pathname, "/", "the address");
-  } finally {
-    page2.stop();
+  for (const card of ["first", "checkin"]) {
+    const look = fakeOwnLook({ card, own: card === "checkin" ? { look: "", kit: "", density: "", mode: "" } : {}, has: card === "checkin", picks: card === "checkin" ? SAVED_PICKS : [] });
+    const api = instanceApi(look);
+    const w = welcomeLoads();
+    const page = signedInAt("/", api, w.port);
+    try {
+      await until(`the card ${card} is drawn`, () => page.host.dataset.step === card);
+      page.clock.advance(PAUSE_MS);
+      action(page.host, "start")!.click();
+      await until("the welcome is started", () => w.started.length === 1);
+      same(w.started[0]!.signedIn?.back, "Back to home", `${card}: the way back`);
+      if (card === "first") same(w.started[0]!.later, undefined, "the first card: the first visit's steps");
+      else same(w.started[0]!.later, { kit: "evergreen", look: "quiet", density: "normal", taste: EMPTY_TASTE, asked: ["signin", "list"] }, "the check-in card: a check-in from the person's look");
+      const r = card === "first" ? firstVisit() : picked();
+      same(await w.started[0]!.signedIn!.save(r), undefined, `${card}: the save's answer`);
+      const sent = card === "first"
+        ? `look: "paper", kit: "evergreen", density: "", mode: "", taste: ${JSON.stringify(JSON.stringify(r.taste))}, picks: ${JSON.stringify(JSON.stringify(r.picks))}`
+        : `look: "", kit: "", density: "", mode: "", taste: ${JSON.stringify(JSON.stringify(r.taste))}, picks: ${JSON.stringify(JSON.stringify([...SAVED_PICKS, ...r.picks]))}`;
+      same(saves(api.calls), [`builtin interfaceLookSaveWelcome(accountId: "self", ${sent})`], `${card}: the save, changing only what was asked`);
+      w.started[0]!.done({ kind: "back" });
+      await until("home is drawn again, without the card", () => page.host.dataset.step === "home");
+      same(page.place.pathname, "/", "the address");
+    } finally {
+      page.stop();
+    }
+  }
+  // Not now inside a visit from home puts the card off.
+  {
+    const look = fakeOwnLook({ card: "first" });
+    const api = instanceApi(look);
+    const w = welcomeLoads();
+    const page = signedInAt("/", api, w.port);
+    try {
+      await until("the card is drawn", () => page.host.dataset.step === "first");
+      page.clock.advance(PAUSE_MS);
+      action(page.host, "start")!.click();
+      await until("the welcome is started", () => w.started.length === 1);
+      w.started[0]!.done({ kind: "notNow" } as Outcome);
+      await until("home is drawn", () => page.host.dataset.step === "home");
+      ok(api.calls.includes('builtin interfaceLookSnooze(accountId: "self")'), `the snooze: ${api.calls}`);
+    } finally {
+      page.stop();
+    }
   }
 });
 
@@ -362,9 +495,32 @@ test("home: a view of os/home read from the instance without the card's steps is
   const page = signedInAt("/", api, welcomeLoads().port);
   try {
     await until("the card is drawn", () => page.host.dataset.step === "first" && role(page.host, "lead") !== null);
-    same(role(page.host, "lead")?.textContent, "Start with a look you like. Three picks, about a minute. Your screens follow them.", "the card's words");
+    same(role(page.host, "lead")?.textContent, "Three picks, about a minute. Your screens follow them.", "the card's words");
   } finally {
     page.stop();
+  }
+});
+
+test("a member of an account other than the primary starts a check-in from a kit the welcome's document lists, and the browser keeps only a listed kit", async () => {
+  window.localStorage.removeItem(ENTRY_KEY);
+  const doc = parseWelcome(await servedJSON());
+  const look = fakeOwnLook({ card: "checkin", kits: [{ id: "house-colours", name: "House colours" }], has: true, picks: SAVED_PICKS });
+  const api = instanceApi(look);
+  const w = welcomeLoads();
+  const page = signedInAt("/", api, w.port, browserEntry());
+  try {
+    await until("the card is drawn", () => page.host.dataset.step === "checkin");
+    page.clock.advance(PAUSE_MS);
+    action(page.host, "start")!.click();
+    await until("the welcome is started", () => w.started.length === 1);
+    same(w.started[0]!.later?.kit, doc.kits[0]!.id, "the kit the check-in starts from");
+    same(await w.started[0]!.signedIn!.save(picked()), undefined, "the save");
+    ok(saves(api.calls)[0]?.includes('kit: ""'), `the kit saved: ${saves(api.calls)[0]}`);
+    const entry = JSON.parse(window.localStorage.getItem(ENTRY_KEY) ?? "null") as Record<string, unknown>;
+    same(entry["kit"], doc.kits[0]!.id, "the kit the browser keeps");
+  } finally {
+    page.stop();
+    window.localStorage.removeItem(ENTRY_KEY);
   }
 });
 

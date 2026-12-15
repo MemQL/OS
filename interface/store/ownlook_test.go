@@ -700,3 +700,28 @@ func TestAnUnfencedWriteOfALookIsRefused(t *testing.T) {
 		t.Errorf("an unfenced write: %v", err)
 	}
 }
+
+// TestTheSavesOfALookSayWhatAnEmptyTextIs holds the descriptions of the two
+// operations that take a style, kit, room or mode to what an empty one means,
+// as the store answers it (TestLookSaveWelcomeAsTheAccount): the account's.
+func TestTheSavesOfALookSayWhatAnEmptyTextIs(t *testing.T) {
+	data, err := tree.ReadFile("builtins.memql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	for _, name := range []string{"interfaceLookSet", "interfaceLookSaveWelcome"} {
+		at := strings.Index(text, "builtin "+name+" {")
+		if at < 0 {
+			t.Fatalf("no builtin %s", name)
+		}
+		from := strings.LastIndex(text[:at], "@description(")
+		if from < 0 {
+			t.Fatalf("builtin %s has no description", name)
+		}
+		said := text[from:at]
+		if !strings.Contains(said, "an empty text") || !strings.Contains(said, "the account's") {
+			t.Errorf("the description of %s does not say an empty text is the account's: %s", name, strings.TrimSpace(said))
+		}
+	}
+}

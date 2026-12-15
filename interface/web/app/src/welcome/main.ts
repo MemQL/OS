@@ -6,7 +6,8 @@
 //
 // This is a bundle of its own. It imports nothing but types from the rest of
 // the page: the page hands it the way to draw, the skins and how a host is
-// dressed. It keeps nothing in the browser and reads nothing from the
+// dressed, and for a signed-in person how to save the result and the words
+// of the way back. It keeps nothing in the browser and reads nothing from the
 // network but skins, through wearSkin; the page is told how it ended, once.
 import "./welcome.css";
 import type { Mode, WayToDraw } from "../draw/way";
@@ -43,6 +44,20 @@ export interface From {
   select?: number;
 }
 
+/**
+ * What a signed-in page hands the welcome: how to save what the visit ends
+ * with, and the words of the result's way back.
+ */
+export interface SignedIn {
+  /** The words of the way back, such as "Back to home". */
+  back: string;
+  /**
+   * Saves the result. It gives nothing once saved, else the words of the
+   * notice to show in the headline's place; it never rejects.
+   */
+  save(result: Result): Promise<string | undefined>;
+}
+
 /** What the page hands the welcome. */
 export interface WelcomeDeps {
   /** The welcome's document, read. */
@@ -55,8 +70,15 @@ export interface WelcomeDeps {
   dress(host: HTMLElement, look: LookValues, colours: Colours, mode: Mode): void;
   /** What the steps are dealt from: the same seed and the same answers give the same steps. */
   seed: number;
-  /** Set when a signed-in person picks again: a check-in, with no opening. */
+  /** Set for a check-in: three layouts, from what is known of the person. */
   later?: Known;
+  /**
+   * Set when a signed-in person picks: the visit takes the place of a screen,
+   * with no opening, and Not now in place of I already have an account; its
+   * result is saved by the page before it says so, and ends with the page's
+   * way back. Without later, the first visit's steps; with it, a check-in.
+   */
+  signedIn?: SignedIn;
   /** Whether the person asks for less motion. */
   reducedMotion(): boolean;
   /** Called once, when the welcome ends. */
@@ -75,7 +97,8 @@ export interface WelcomeDeps {
 export type Outcome =
   | { kind: "finished"; result: Result } // Continue, or Back to home
   | { kind: "known" } // "I already have an account"
-  | { kind: "notNow" }; // a later visit, put off
+  | { kind: "notNow" } // a signed-in visit, or a check-in, put off
+  | { kind: "back" }; // signed in: the way back, the result saved or not
 
 /**
  * Starts the welcome in the host. stop takes it down: its frame, its screens
@@ -85,6 +108,9 @@ export function start(host: HTMLElement, deps: WelcomeDeps): { stop(): void } {
   const { doc } = deps;
   const mode = deps.mode ?? "auto";
   const later = deps.later !== undefined;
+  const signedIn = deps.signedIn;
+  /** A visit with no opening: a check-in, or any signed-in visit. */
+  const bare = later || signedIn !== undefined;
   const need = later ? LATER_PICKS : NEED;
   const after = deps.after ?? ((ms: number, run: () => void) => {
     const timer = setTimeout(run, ms);
@@ -179,7 +205,7 @@ export function start(host: HTMLElement, deps: WelcomeDeps): { stop(): void } {
     if (!count.isConnected || progress.childElementCount !== (past ? 3 : 2)) {
       progress.replaceChildren(count, pips, ...(past ? [el("span", "mw-optional", words.pick.optional)] : []));
     }
-    const out = later ? "notNow" : b < need ? "known" : "";
+    const out = later ? "notNow" : b < need ? (signedIn ? "notNow" : "known") : "";
     if ((aside.firstElementChild as HTMLElement | null)?.dataset.act !== out) {
       aside.replaceChildren(...(out ? [action(out, "quiet", out === "known" ? words.known : words.notNow)] : []));
     }
@@ -205,8 +231,8 @@ export function start(host: HTMLElement, deps: WelcomeDeps): { stop(): void } {
   });
   watcher.observe(frame);
 
-  /** Puts a view in the frame, in place of the one there, and says its name to the page. */
-  const put = (node: HTMLElement, title: string, focus: boolean) => {
+  /** Puts a view in the frame, in place of the one there, and says its name to the page, when it has one yet. */
+  const put = (node: HTMLElement, title: string | undefined, focus: boolean) => {
     frame.toggleAttribute("data-still", deps.reducedMotion());
     if (main) main.replaceWith(node);
     else frame.append(node);
@@ -214,7 +240,7 @@ export function start(host: HTMLElement, deps: WelcomeDeps): { stop(): void } {
     tint();
     head();
     fit();
-    deps.title?.(words.title(title, doc.brand));
+    if (title !== undefined) deps.title?.(words.title(title, doc.brand));
     if (focus) {
       frame.scrollIntoView();
       node.querySelector<HTMLElement>("h1")?.focus({ preventScroll: true });
@@ -232,7 +258,7 @@ export function start(host: HTMLElement, deps: WelcomeDeps): { stop(): void } {
 
   // ---------- the views ----------
 
-  /** The opening and its deck, made when first shown: a later visit has neither. */
+  /** The opening and its deck, made when first shown: a check-in and a signed-in visit have neither. */
   let cards: Deck | undefined;
   let first: HTMLElement | undefined;
 
@@ -262,21 +288,66 @@ export function start(host: HTMLElement, deps: WelcomeDeps): { stop(): void } {
     leave();
     chosen = trail[at + 1]?.answers[at] ?? null;
     reach = 0;
-    const pick = pickView({ doc, step, shots, before: picksBefore(at), need, later, back: at > 0 || !later });
+    const pick = pickView({ doc, step, shots, before: picksBefore(at), need, later, back: at > 0 || !bare });
     shown = { view: "pick", step: pick.step, pick };
     pick.mark(chosen, reach);
     put(pick.node, words.pick.progress(picksBefore(at) + 1, need, later), focus);
   };
 
-  /** Shows the result of every answer so far; why is what the rules offered, or the end. */
+  /**
+   * Shows the result of every answer so far; why is what the rules offered,
+   * or the end. Signed in, the page saves it first (save).
+   */
   const showResult = (why: Reason, focus = true) => {
     leave();
     const visit = tip();
     // Fewer than three picks with nothing left to ask, or all passed: a simple start.
     const reason = later ? "later" : picksBefore(trail.length - 1) < NEED ? "few" : why;
-    const outcome = outcomeView({ visit, shots, reason });
+    const outcome = outcomeView({ visit, shots, reason, ...(signedIn ? { back: signedIn.back } : {}) });
     shown = { view: "result", outcome };
-    put(outcome.node, outcome.node.querySelector("h1")?.textContent ?? "", focus);
+    if (!signedIn) {
+      put(outcome.node, outcome.node.querySelector("h1")?.textContent ?? "", focus);
+      return;
+    }
+    put(outcome.node, undefined, false);
+    save(outcome, focus);
+  };
+
+  /** Counts the saves asked for: only the answer to the latest is shown. */
+  let saves = 0;
+
+  /**
+   * Hands the result shown to the page to save, holding the result's actions
+   * while it does: once saved, the headline is said; otherwise the page's
+   * notice takes its place, with Try again. The focus waits on the busy
+   * action, then goes to the headline, unless the person has moved it away.
+   */
+  const save = (outcome: OutcomeView, focus: boolean) => {
+    if (!signedIn) return;
+    const mine = ++saves;
+    outcome.saving();
+    if (focus) outcome.node.querySelector<HTMLElement>('button[aria-busy="true"]')?.focus({ preventScroll: true });
+    let asked: Promise<string | undefined>;
+    try {
+      asked = signedIn.save(result(tip()));
+    } catch (e) {
+      asked = Promise.reject(e);
+    }
+    void asked
+      .catch((e: unknown) => {
+        reportError(e);
+        return words.result.unsaved;
+      })
+      .then((notice) => {
+        if (stopped || ended || mine !== saves || shown?.view !== "result" || shown.outcome !== outcome) return;
+        const active = document.activeElement;
+        const ours = !active || active === document.body || outcome.node.contains(active);
+        if (notice === undefined) outcome.saved();
+        else outcome.failed(notice);
+        const h1 = outcome.node.querySelector<HTMLElement>("h1");
+        deps.title?.(words.title(h1?.textContent ?? "", doc.brand));
+        if (ours) h1?.focus({ preventScroll: true });
+      });
   };
 
   /** Answers the step shown, unless it was answered so before: then the steps dealt after it are kept. */
@@ -389,7 +460,7 @@ export function start(host: HTMLElement, deps: WelcomeDeps): { stop(): void } {
         if (at > 0) {
           at -= 1;
           showStep();
-        } else if (!later) showOpening();
+        } else if (!bare) showOpening();
         break;
       case "closer":
         openCloser(Number(el.dataset.i));
@@ -414,14 +485,17 @@ export function start(host: HTMLElement, deps: WelcomeDeps): { stop(): void } {
         showStep();
         break;
       case "go":
-        end({ kind: "finished", result: result(tip()) });
+        end(signedIn ? { kind: "back" } : { kind: "finished", result: result(tip()) });
+        break;
+      case "again":
+        if (shown?.view === "result") save(shown.outcome, true);
         break;
     }
   };
 
   const onClick = (e: MouseEvent) => {
     const control = (e.target as Element).closest<HTMLButtonElement>("button[data-act]");
-    if (control && !control.disabled) act(control.dataset.act!, control);
+    if (control && !control.disabled && control.getAttribute("aria-disabled") !== "true") act(control.dataset.act!, control);
   };
 
   /** A double press on the version already chosen answers the step with it. */
@@ -493,15 +567,16 @@ export function start(host: HTMLElement, deps: WelcomeDeps): { stop(): void } {
     trail.push(answer(tip(), n === null ? null : numbered(step, n).id));
   }
   at = next(tip()) ? trail.length - 1 : Math.max(0, trail.length - 2);
-  // A later visit takes the place of a screen the person was on, so its first
-  // view takes the focus; a first visit opens the page, and does not.
-  const view = from.view ?? (later || from.answers?.length ? "pick" : "opening");
-  if (view === "opening" && !later) {
+  // A signed-in visit or a check-in takes the place of a screen the person
+  // was on, so its first view takes the focus; a first visit opens the page,
+  // and does not.
+  const view = from.view ?? (bare || from.answers?.length ? "pick" : "opening");
+  if (view === "opening" && !bare) {
     showOpening(false);
   } else if (view === "result" || !next(tip())) {
-    showResult(offer(tip()) ?? "end", later);
+    showResult(offer(tip()) ?? "end", bare);
   } else {
-    showStep(later);
+    showStep(bare);
     // The numbers are of the options shown.
     if (shown?.view === "pick" && shown.step.options.length) {
       const { step } = shown;

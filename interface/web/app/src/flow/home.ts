@@ -1,8 +1,8 @@
 // Home: the signed-in person's name, the account the session is in and their
 // role in it, read from the instance's own data, with the way to Screens, to
 // Your look and to sign out. When the person's look says a card is due, and
-// the welcome's examples have loaded, home offers it: picking a look for the
-// first time, or a check-in.
+// the welcome's examples have loaded, home offers it instead: an invitation
+// to pick a look for the first time, or to a check-in.
 import type { ApiPort, Clock } from "../ports";
 import type { PersonLook } from "../ownlook";
 import type { Examples } from "./look";
@@ -15,10 +15,10 @@ import { apiNotice } from "./refusal";
 export const HOME_STEPS: readonly string[] = ["loading", "home", "first", "checkin", "problem"];
 
 /**
- * The cards home may offer, each a step of its own beside home: its words are
- * the step's lead, which every arrangement draws under the title and above
- * the facts, and Start and Not now are its actions. The page's vocabulary has
- * no card with a title of its own; a step's lead is the nearest thing.
+ * The cards home may offer, each a step of its own beside home: the card's
+ * title and words are the step's title and lead, with nothing between them
+ * and its actions, Start, Not now and Your look. The page's vocabulary has no
+ * card of its own; a step of its own is the nearest thing.
  */
 const CARDS: readonly string[] = ["first", "checkin"];
 
@@ -73,11 +73,11 @@ export function factsOf(user: Loose[], mine: Loose[], words: Record<string, stri
  *
  * With ends.startPicking and options.examples, home also reads the person's
  * look (interfaceLookRead). When its card is first or checkin and the
- * examples load, home is shown at the step of that card, its words its lead:
- * Start calls ends.startPicking with the person's look; Not now puts the
- * card off (interfaceLookSnooze) and goes to the step home, whatever the
- * answer. A look that cannot be read, or examples that do not load, give
- * home with no card.
+ * examples load, home is shown at the step of that card: Start calls
+ * ends.startPicking with the person's look; Not now puts the card off
+ * (interfaceLookSnooze) and goes to the step home, whatever the answer; Your
+ * look opens it, as from home. A look that cannot be read, or examples that
+ * do not load, give home with no card.
  */
 export function homeFlow(
   api: ApiPort,
@@ -145,7 +145,7 @@ export function homeFlow(
       const home = at === "home" || CARDS.includes(at);
       if (does === "load" && (at === "loading" || at === "problem")) return load(core);
       if (does === "openScreens" && home) callEnd(() => ends.openScreens());
-      if (does === "openLook" && at === "home") callEnd(() => ends.openLook());
+      if (does === "openLook" && home) callEnd(() => ends.openLook());
       if (does === "startPicking" && CARDS.includes(at) && person && ends.startPicking) {
         const p = person;
         callEnd(() => ends.startPicking!(p));
