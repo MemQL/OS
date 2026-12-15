@@ -615,19 +615,19 @@ func emptiness(jobs []job, results map[int]jobResult) []string {
 // shownPlaces is how many places a problem is printed at.
 const shownPlaces = 3
 
-// noteKinds name the kinds of note "not measured", each by words its notes
-// hold.
-var noteKinds = []struct{ words, kind string }{
-	{"picture", "a picture"},
-	{"backdrop-filter", "a backdrop filter"},
+// noteKinds name the kinds of note "not measured", each by how the effect
+// it is about begins: the words of the note after its screen and before
+// " at " and the place. The place is never read: its class names may hold
+// any word.
+var noteKinds = []struct{ effect, kind string }{
+	{"backdrop-filter ", "a backdrop filter"},
 	{"filter ", "a filter"},
-	{"mix-blend-mode", "a blend mode"},
-	{"blurred inset box-shadow", "a blurred inset shadow"},
-	{"whose box is not placed", "an unplaced pseudo-element"},
+	{"mix-blend-mode ", "a blend mode"},
+	{"a blurred inset box-shadow", "a blurred inset shadow"},
 }
 
 // judgedNotes are the notes "not measured" a look may end with and still
-// pass, by look and kind (a name of noteKinds), each with why it is safe. Any
+// pass, by look and kind (as noteKind names it), each with why it is safe. Any
 // other note fails its look until someone has judged the place and added it
 // here. An entry's reason covers every place of that kind in that look.
 var judgedNotes = map[string]map[string]string{
@@ -639,11 +639,25 @@ var judgedNotes = map[string]map[string]string{
 	},
 }
 
-// noteKind is the kind of a note "not measured": the first of noteKinds
-// whose words it holds, else "other".
+// noteKind is the kind of a note "not measured", "<screen>: <effect> at
+// <place>", by its effect alone: a background on a pseudo-element whose box
+// is not placed (a note of its own form, its place inside it), something in
+// front of a picture, else the first of noteKinds the effect begins with,
+// else "other".
 func noteKind(note string) string {
+	_, words, ok := strings.Cut(note, ": ")
+	if !ok {
+		words = note
+	}
+	if strings.HasPrefix(words, "a background on ") && strings.HasSuffix(words, ", whose box is not placed") {
+		return "an unplaced pseudo-element"
+	}
+	effect, _, _ := strings.Cut(words, " at ")
+	if strings.HasSuffix(effect, " in front of a picture") {
+		return "a picture"
+	}
 	for _, k := range noteKinds {
-		if strings.Contains(note, k.words) {
+		if strings.HasPrefix(effect, k.effect) {
 			return k.kind
 		}
 	}

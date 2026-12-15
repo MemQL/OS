@@ -318,8 +318,11 @@ func TestTheNotesNotMeasuredAreTalliedByKind(t *testing.T) {
 		"os/screens: a blurred inset box-shadow at div.f",
 		"os/screens: a background on ::before of div.g, whose box is not placed",
 		"os/screens: backdrop-filter saturate(2) at div.h",
+		// A place's class names say nothing of the note's kind.
+		"os/screens: a blurred inset box-shadow at div.mi-x-picture",
+		"os/screens: a background on ::after of div.mi-picture.mi-filter, whose box is not placed",
 	}
-	want := "not measured, by kind: a backdrop filter 1, a blend mode 1, a blurred inset shadow 1, a filter 2, a picture 2, an unplaced pseudo-element 1"
+	want := "not measured, by kind: a backdrop filter 1, a blend mode 1, a blurred inset shadow 2, a filter 2, a picture 2, an unplaced pseudo-element 2"
 	if got := notesTally(notes); got != want {
 		t.Errorf("notesTally:\n%s\nwant:\n%s", got, want)
 	}
@@ -345,6 +348,10 @@ func TestOnlyJudgedNotesPassAMeasurement(t *testing.T) {
 		{"an unlisted kind", "soft", []string{soft, "os/home: filter blur(2px) at div.c"}, 1},
 		{"a note of no known kind", "glass", []string{"os/home: something new at div.d"}, 1},
 		{"a look with none listed", "bold", []string{soft}, 1},
+		{"a judged shadow at a class holding picture", "soft", []string{"example/figures: a blurred inset box-shadow at div.mi-x-picture"}, 0},
+		{"a judged backdrop filter at a class holding picture", "glass", []string{"os/home: backdrop-filter saturate(1.6) at div.mi-picture"}, 0},
+		{"an unjudged filter at a class holding backdrop-filter", "glass", []string{"os/home: filter blur(2px) at div.mi-backdrop-filter"}, 1},
+		{"an unjudged blend mode at a class holding blurred inset box-shadow", "soft", []string{"os/home: mix-blend-mode multiply at div[data-x=\"a blurred inset box-shadow\"]"}, 1},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			got := unjudgedNotes(c.look, c.notes)
