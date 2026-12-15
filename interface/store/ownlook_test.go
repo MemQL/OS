@@ -515,6 +515,7 @@ func TestASaveThatLosesTwiceAnswersAConflict(t *testing.T) {
 	f := newFixture(t)
 	f.brands.docs[primaryAccount] = builtinDoc(t)
 	kits := []string{"lagoon", "onyx"}
+	retries, losses := LookRetries(), LookConflicts()
 	f.interleave(2, func() {
 		f.mustLook(viewer, opLookSet, self(map[string]any{"kit": kits[0]}))
 		kits = kits[1:]
@@ -527,6 +528,13 @@ func TestASaveThatLosesTwiceAnswersAConflict(t *testing.T) {
 	}
 	if l := f.mustLook(viewer, opLookRead, self(nil)); l.Kit != "onyx" || l.Mode != "" {
 		t.Errorf("after the conflict: %+v", l)
+	}
+	// The first loss was made again; the second was not, and is counted apart.
+	if n := LookRetries() - retries; n != 1 {
+		t.Errorf("%d saves counted as made again, want 1", n)
+	}
+	if n := LookConflicts() - losses; n != 1 {
+		t.Errorf("%d final losses counted, want 1", n)
 	}
 }
 

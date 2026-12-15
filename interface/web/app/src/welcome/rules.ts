@@ -368,7 +368,12 @@ function fresh(doc: WelcomeDoc, r: Rng, st: Read, n: number, avoid: readonly str
 
 const familyIndex = (doc: WelcomeDoc, look: string): number => families(doc).findIndex((f) => f.includes(look));
 
-/** A look of the same family as this one, not shown yet if there is one. */
+/**
+ * Picks a look from the family of `look`, to stay close to it, leaving out
+ * the ones in `avoid`. A look this visit has not shown yet comes first; when
+ * all of the family were shown, any of them is picked again. When the family
+ * has none left to pick, a look is drawn from the whole set instead.
+ */
 function near(doc: WelcomeDoc, r: Rng, st: Read, look: string, avoid: readonly string[]): string | undefined {
   const c = (families(doc)[familyIndex(doc, look)] ?? []).filter((x) => !avoid.includes(x));
   const u = c.filter((x) => !st.shown[x]);

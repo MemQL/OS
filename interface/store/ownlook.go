@@ -160,10 +160,11 @@ func (s *service) ownLook(ctx context.Context, op string, args map[string]any) (
 		if !s.lost(ctx, c, p.updatedAt, err) {
 			return ownLook{}, err
 		}
-		lookRetries.Add(1)
 		if attempt == 1 {
+			lookConflicts.Add(1)
 			return ownLook{}, errLookChanged()
 		}
+		lookRetries.Add(1)
 	}
 	answer := s.answerLook(ctx, account, p)
 	if err := failures.Err(); err != nil {
@@ -408,13 +409,22 @@ func (s *service) lost(ctx context.Context, c caller, readAt string, err error) 
 }
 
 // lookRetries counts the changes to a person's look that lost to another
-// write of the row and were made again, in this program.
+// write of the row and were made again, in this program. A change that lost
+// a second time is not made again: lookConflicts counts it.
 var lookRetries atomic.Int64
+
+// lookConflicts counts the changes to a person's look that lost twice and
+// answered the conflict instead of being made again, in this program.
+var lookConflicts atomic.Int64
 
 // LookRetries is how many changes to a person's look lost to another write
 // of the row and were made again, in this program: a live test reads it to
 // know that its race was run.
 func LookRetries() int64 { return lookRetries.Load() }
+
+// LookConflicts is how many changes to a person's look lost twice to other
+// writes of the row and answered the conflict, in this program.
+func LookConflicts() int64 { return lookConflicts.Load() }
 
 // errLookChanged is the answer when a change lost to another write twice:
 // a conflict the page can show, to try again.

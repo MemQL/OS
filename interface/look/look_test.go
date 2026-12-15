@@ -94,6 +94,8 @@ func TestLookCheckRefuses(t *testing.T) {
 		"sink 1":            func(l *look.Look) { l.Colour.Sink = 1 },
 		"wash 0":            func(l *look.Look) { l.Colour.Wash = 0 },
 		"wash 1":            func(l *look.Look) { l.Colour.Wash = 1 },
+		"line 4":            func(l *look.Look) { l.Shape.Line = 4 },
+		"line 0":            func(l *look.Look) { l.Shape.Line = 0 },
 	}
 	for name, change := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -103,6 +105,14 @@ func TestLookCheckRefuses(t *testing.T) {
 				t.Fatal("Check passed")
 			}
 		})
+	}
+	// A line of 1 and a line of 3 pixels are the thinnest and the thickest.
+	for _, w := range []int{1, 3} {
+		l := quiet(t)
+		l.Shape.Line = w
+		if err := l.Check(); err != nil {
+			t.Errorf("a line of %d: %v", w, err)
+		}
 	}
 	// A label of 40 characters is the longest a look may have.
 	l := quiet(t)

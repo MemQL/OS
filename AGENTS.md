@@ -18,7 +18,7 @@ copy.
 | `make test-web` | Runs the interface app's type check, then the WebAssembly acceptance tests, the interface app's browser tests and the sandbox's ticket page in headless Chromium. Needs Node for the type check. |
 | `make test-looks` | Draws every screen in every look, brand kit and mode in headless Chromium and measures contrast and fit. `LOOKS` and `KITS` name the looks and kits to measure, comma-separated; all by default. |
 | `make web-types` | Checks the interface app's TypeScript with the pinned compiler. Needs Node. |
-| `make interface-preview` | Opens the generated sign-in screens in every version, look and mode on this machine, against a stand-in for the sign-in node. `PREVIEW_FLAGS="-kit <file>"` adds a brand kit from a file. |
+| `make interface-preview` | Opens the gallery on this machine: the catalogue's screens and the example screens in every look, colour scheme, room, light and dark, at a phone's and a desk's width, and a live page against a stand-in for the sign-in node. `PREVIEW_FLAGS="-kit <file>"` adds a brand kit from a file. |
 | `make lint` | Lints the apps' DSL with today's linter. |
 | `make test-live` | Starts fresh PostgreSQL and exercises sign-in, the API, the build worker, public sites and the page people use headlessly. `LIVE_RUN` names the tests to run, as a pattern of `go test -run`; `LIVE_KEEP_LOGS=1` keeps the nodes' logs. |
 | `make deploy-cli` | Builds the headless operator program in `bin/os-deploy`; its help lists commands and environment inputs. |

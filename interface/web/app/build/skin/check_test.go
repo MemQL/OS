@@ -573,6 +573,7 @@ func TestRoundFiveRefuses(t *testing.T) {
 		{"onBrand in a list with main", 4, ".mi-title, [data-region=\"aside\"] .x { " + onBrand + " }"},
 		{"onBrand by a prefix", 4, "[data-region^=\"as\"] .x { " + onBrand + " }"},
 		{"onBrand by a nested sibling", 4, "[data-region=\"aside\"] { & ~ .x { " + onBrand + " } }"},
+		{"onBrand named in a string of another attribute", 4, "[title='[data-region=\"aside\"]'] .x { " + onBrand + " }"},
 		{"onBrand by a nested next", 4, "[data-region=\"aside\"] { & + .x { " + onBrand + " } }"},
 		// 2. A skin's own length where a cap applies.
 		{"an inset shadow of the skin's own", 7, ":scope { --sk-big: 4000px; } [data-region=\"aside\"] { box-shadow: inset 0 0 0 var(--sk-big) var(--mi-c-surface); }"},
@@ -605,6 +606,14 @@ func TestRoundFiveRefuses(t *testing.T) {
 		{"a surface under not main", 5, ":not([data-region=\"main\"]) { background: var(--mi-c-surface); }"},
 		{"a container of size", 7, ".mi-column { container-type: size; }"},
 		{"a container of size in the shorthand", 7, ".mi-column { container: mi / size; }"},
+		// Animation: a skin does not animate.
+		{"the animation shorthand", 7, ".mi-x { animation: fade 1s forwards; }"},
+		{"an animation longhand", 7, ".mi-x { animation-fill-mode: forwards; }"},
+		{"an animation name", 7, ".mi-x { animation-name: fade; }"},
+		{"an animation, prefixed", 7, ".mi-x { -webkit-animation: fade 1s; }"},
+		{"an animation longhand, prefixed", 7, ".mi-x { -webkit-animation-duration: 1s; }"},
+		{"keyframes", 1, "@keyframes fade { from { opacity: 0; } to { opacity: 1; } }"},
+		{"keyframes, prefixed", 1, "@-webkit-keyframes fade { from { opacity: 0; } }"},
 		// 9. A stroke compared in em.
 		{"a stroke of a tenth em", 7, ".mi-title { -webkit-text-stroke-width: 0.1em; }"},
 	} {
@@ -631,6 +640,7 @@ func TestRoundFivePasses(t *testing.T) {
 		"a caret of the palette":          ".a { caret-color: var(--mi-c-accent); } .b { caret-color: auto; } .c { caret-color: currentColor; }",
 		"contain content":                 ".mi-column { contain: content; }",
 		"a container of inline size":      ".mi-column { container-type: inline-size; } .mi-items { container-type: normal; container: mi / inline-size; }",
+		"a transition":                    ".mi-x { transition: color 150ms; } .mi-x:hover { color: var(--mi-c-text); }",
 		"a stroke of 0.08em and 2px":      ".a { -webkit-text-stroke-width: 0.08em; } .b { -webkit-text-stroke-width: 2px; }",
 	} {
 		passesBoth(t, name, scoped(css))
@@ -647,8 +657,15 @@ func TestTheReasonsSayWhatIsWrong(t *testing.T) {
 		{".a { color: var(--mi-c-surface); }", "rule 4", "write var(--mi-c-text)"},
 		{".a { border-color: #fff; }", "rule 3", "use a palette colour"},
 		{".a { border-color: red; }", "rule 3", "use a palette colour"},
-		{".a { -webkit-box-reflect: below; }", "rule 7", "write the unprefixed property"},
+		{".a { -webkit-box-reflect: below; }", "rule 7", "no unprefixed property; a skin may not set it at all"},
+		{".a { -apple-color-filter: none; }", "rule 7", "no unprefixed property; a skin may not set it at all"},
+		{".a { -moz-tab-size: 2; }", "rule 7", "write the unprefixed property tab-size"},
 		{".a { visibility: hidden; }", "rule 7", "leave it out"},
+		{".a { animation: fade 1s forwards; }", "rule 7", "a skin does not animate; a transition on hover or focus is enough"},
+		{".a { animation-name: fade; }", "rule 7", "a skin does not animate; a transition on hover or focus is enough"},
+		{".a { -webkit-animation-fill-mode: forwards; }", "rule 7", "a skin does not animate; a transition on hover or focus is enough"},
+		{"@keyframes fade { from { color: inherit; } to { color: inherit; } }", "rule 1", "a skin does not animate; a transition on hover or focus is enough"},
+		{"@-webkit-keyframes fade { from { color: inherit; } }", "rule 1", "a skin does not animate; a transition on hover or focus is enough"},
 		{".a { margin: 0 !important; }", "rule 7", "drop it"},
 		{".a::before { content: attr(title); }", "rule 8", "write the symbol as a string"},
 		{".a::before { content: counter(x); }", "rule 8", "write the symbol as a string"},

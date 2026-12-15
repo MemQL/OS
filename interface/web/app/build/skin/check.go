@@ -444,7 +444,10 @@ func (c *checker) block(from, to int, selector string, area, inside bool) {
 			case "supports":
 				allowed = supports.MatchString(prelude)
 			}
-			if !allowed {
+			switch {
+			case strings.HasSuffix(strings.ToLower(name), "keyframes"):
+				c.add(1, line, "@keyframes: "+noAnimation)
+			case !allowed:
 				c.add(1, line, "an at-rule that is not allowed: "+short(it.head)+atRules)
 			}
 			inner = selector
@@ -567,6 +570,21 @@ func twin(prop string) (name string, known bool) {
 	}
 	t := prop[len(p):]
 	return t, ruled[t] || refusedProp(t)
+}
+
+// noStandard are the properties that only a browser's prefix names: the
+// unprefixed name is no property.
+var noStandard = map[string]bool{"box-reflect": true}
+
+// unprefixed is the property a prefixed one is the browser's own form of:
+// the written name without its -webkit-, -moz-, -ms- or -o-. ok is false
+// when there is none: another prefix, or a property no standard has.
+func unprefixed(prop string) (name string, ok bool) {
+	p := prefix.FindString(prop)
+	if p == "" || noStandard[prop[len(p):]] {
+		return "", false
+	}
+	return prop[len(p):], true
 }
 
 // browserWords are the prefixed value words a skin may write, by property.
@@ -777,13 +795,33 @@ var positions = map[string]bool{"static": true, "relative": true}
 // may have: below it, a control is as good as hidden.
 const minOpacity = 0.3
 
+// noAnimation is what a skin is told of an animation: the measurement
+// switches animations off, so an element a skin brought in by one would be
+// measured as it starts, hidden.
+const noAnimation = "a skin does not animate; a transition on hover or focus is enough"
+
+// isAnimation says whether a property is the animation shorthand or one of
+// its longhands, prefixed or not.
+func isAnimation(prop string) bool {
+	t := strings.TrimPrefix(prop, prefix.FindString(prop))
+	return t == "animation" || strings.HasPrefix(t, "animation-")
+}
+
 // declaration checks one declaration, with the others of its block beside it.
 func (c *checker) declaration(d declaration, block []declaration) {
 	written := d.prop
 	add := func(rule int, why string) { c.add(rule, d.line, fmt.Sprintf("%s: %s (%s)", written, d.value, why)) }
+	if isAnimation(d.prop) {
+		add(7, noAnimation)
+		return
+	}
 	prop, known := twin(d.prop)
 	if !known {
-		add(7, "a browser's own property a skin may not set: write the unprefixed property")
+		if t, ok := unprefixed(d.prop); ok {
+			add(7, "a browser's own property a skin may not set: write the unprefixed property "+t)
+		} else {
+			add(7, "a browser's own property with no unprefixed property; a skin may not set it at all")
+		}
 	}
 	d.prop = prop
 	value := d.value
@@ -1247,15 +1285,29 @@ func oneInside(sel string) bool {
 
 // atTop is the selector with what is inside each parenthesis blanked, and
 // each attribute selector's operator and value kept: what stands at its top.
+// The characters that give a selector its shape ([ ] ( ) + ~) are replaced by
+// an underscore inside a string, so a string that spells another selector or
+// a combinator is only text: [title='[data-region="aside"]'] names no area.
 func atTop(sel string) string {
 	b := []byte(sel)
-	depth, bracket := 0, false
+	for i := 0; i < len(b); i++ {
+		if b[i] != '"' && b[i] != '\'' {
+			continue
+		}
+		end := stringEnd(sel, i)
+		if end < 0 {
+			break
+		}
+		for j := i + 1; j < end; j++ {
+			if strings.IndexByte("[]()+~", b[j]) >= 0 {
+				b[j] = '_'
+			}
+		}
+		i = end
+	}
+	depth := 0
 	for i := 0; i < len(b); i++ {
 		switch {
-		case b[i] == '[' && depth == 0:
-			bracket = true
-		case b[i] == ']' && depth == 0:
-			bracket = false
 		case b[i] == '(':
 			depth++
 			continue
@@ -1268,7 +1320,6 @@ func atTop(sel string) string {
 		if depth > 0 {
 			b[i] = ' '
 		}
-		_ = bracket
 	}
 	return string(b)
 }

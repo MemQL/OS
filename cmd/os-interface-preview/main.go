@@ -1,8 +1,9 @@
-// os-interface-preview opens the generated sign-in screens in every version,
-// look and mode on this machine, and a live page that signs in against a
-// stand-in for the sign-in node, which it starts beside the gallery. It
-// serves both until interrupted; the versions, sessions and passkeys it
-// makes live in memory and are gone when it stops.
+// os-interface-preview opens the gallery on this machine: the screens of the
+// catalogue and the example screens, in every look, colour scheme (kit), room,
+// light and dark, at a phone's and a desk's width. It also serves a live page
+// that signs in against a stand-in for the sign-in node, which it starts beside
+// the gallery. Both are served until interrupted; what the stand-in makes
+// lives in memory and is gone when it stops.
 package main
 
 import (

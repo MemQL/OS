@@ -102,6 +102,13 @@ var families = []string{"plain", "soft", "strong", "character"}
 // maxLabel is the most characters a look's label may have.
 const maxLabel = 40
 
+// minLine and maxLine bound a look's line width in pixels: the skin checker
+// counts a look's line as at most maxLine.
+const (
+	minLine = 1
+	maxLine = 3
+)
+
 // Families returns the families of looks, in order.
 func Families() []string { return slices.Clone(families) }
 
@@ -206,6 +213,9 @@ func (l Look) Check() error {
 	}
 	if m := l.BrandSizes.Mark["small"]; m < 16 {
 		return fmt.Errorf("the smallest mark is %d, below 16", m)
+	}
+	if w := l.Shape.Line; w < minLine || w > maxLine {
+		return fmt.Errorf("line width %d, not %d to %d", w, minLine, maxLine)
 	}
 	if len(l.Space) != 10 || l.Space[0] != 0 {
 		return errors.New("space needs ten steps, the first 0")
