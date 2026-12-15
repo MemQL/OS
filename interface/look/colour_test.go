@@ -83,20 +83,74 @@ func passingMode(r *rand.Rand, dark bool) look.Mode {
 	}
 }
 
+// darkness is how far a colour is from black, by luminance: its contrast
+// with black, which grows with its luminance.
+func darkness(c string) float64 { return look.Contrast(c, "#000000") }
+
 func TestDeriveKeepsEveryFloor(t *testing.T) {
 	r := rand.New(rand.NewPCG(1, 2))
-	for range 2000 {
+	var taken, replaced int
+	for i := range 2000 {
 		k := look.Kit{Light: passingMode(r, false), Dark: passingMode(r, true)}
 		if err := k.Check(); err != nil {
 			t.Fatalf("kit %+v: %v", k, err)
 		}
+		// Half the kits suggest an accent ink, which Derive takes or replaces.
+		if i%2 == 0 {
+			k.Light.AccentText, k.Dark.AccentText = randomColour(r), randomColour(r)
+		}
 		for _, l := range look.Looks() {
-			checkFloors(t, fmt.Sprintf("%s light %+v", l.ID, k.Light), look.Derive(l, k.Light, false))
-			checkFloors(t, fmt.Sprintf("%s dark %+v", l.ID, k.Dark), look.Derive(l, k.Dark, true))
+			for _, dark := range []bool{false, true} {
+				m, name := k.Light, "light"
+				if dark {
+					m, name = k.Dark, "dark"
+				}
+				where := fmt.Sprintf("%s %s %+v", l.ID, name, m)
+				p := look.Derive(l, m, dark)
+				checkFloors(t, where, p)
+				// In dark every channel moves toward black. In light the sunken
+				// moves toward the text channel by channel, which for a
+				// coloured kit may round a hair lighter, so only dark is held
+				// here; TestSunkenGoesIntoThePageInBothModes holds light.
+				if dark && darkness(p.Sunken) > darkness(p.Background) {
+					t.Errorf("%s: sunken %s is lighter than the background %s", where, p.Sunken, p.Background)
+				}
+				switch {
+				case m.AccentText == "":
+				case p.AccentText == m.AccentText:
+					taken++
+				default:
+					replaced++
+				}
+			}
 		}
 		if t.Failed() {
 			return
 		}
+	}
+	if taken == 0 || replaced == 0 {
+		t.Errorf("of the suggested inks, %d were taken and %d replaced; want some of each", taken, replaced)
+	}
+}
+
+func TestSunkenGoesIntoThePageInBothModes(t *testing.T) {
+	k := look.Neutral()
+	for _, l := range look.Looks() {
+		for _, dark := range []bool{false, true} {
+			m := k.Light
+			if dark {
+				m = k.Dark
+			}
+			p := look.Derive(l, m, dark)
+			if darkness(p.Sunken) >= darkness(p.Background) {
+				t.Errorf("%s dark=%v: sunken %s is not darker than the background %s", l.ID, dark, p.Sunken, p.Background)
+			}
+		}
+	}
+	// In dark the well goes toward black by the look's sink: the neutral
+	// dark background #171717 by 0.05 is #161616.
+	if got := look.Derive(quiet(t), k.Dark, true).Sunken; got != "#161616" {
+		t.Errorf("quiet dark sunken %s, want #161616", got)
 	}
 }
 
@@ -232,8 +286,9 @@ func TestAccentTextReplacesASuggestionThatBreaksAFloor(t *testing.T) {
 			m.AccentText = suggestion
 			for _, l := range look.Looks() {
 				p := look.Derive(l, m, false)
-				if p.AccentText == strings.ToUpper(suggestion) {
-					t.Errorf("%s: accentText is the suggestion %s", l.ID, suggestion)
+				// Replaced, the ink is the one worked out with no suggestion.
+				if worked := look.Derive(l, lime, false).AccentText; suggestion != "" && p.AccentText != worked {
+					t.Errorf("%s: accentText %s, want the worked-out %s", l.ID, p.AccentText, worked)
 				}
 				if p.AccentText == p.Accent {
 					t.Errorf("%s: accentText is the pale accent %s", l.ID, p.Accent)

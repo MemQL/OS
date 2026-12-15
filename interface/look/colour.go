@@ -30,10 +30,13 @@ type Palette struct {
 
 // Derive works out a palette from a kit's mode, which should pass Kit.Check.
 // The kit's own four colours keep their value, written in upper case. The
-// surfaces are the background, the surface, the sunken and the wash: the
-// surface and the sunken start from the background toward the kit's text by
-// the look's raise and sink, the wash toward the kit's accent by its wash,
-// and each is halved until the text on it holds 4.5. Each other derived
+// surfaces are the background, the surface, the sunken and the wash. The
+// surface starts from the background toward the kit's text by the look's
+// raise, and the wash toward the kit's accent by its wash, each halved until
+// the text on it holds 4.5. The sunken is a well, darker than the background
+// in both modes: in light it is worked out as the surface is, by the look's
+// sink; in dark it is the background moved toward black by the sink, on which
+// the text only gains contrast. Each other derived
 // colour starts where the look says and moves toward the kit's text until it
 // keeps its floor on all four surfaces: textQuiet, accentText, problem and
 // success at least 4.5; lineStrong, focus and accentEdge at least 3.
@@ -60,7 +63,12 @@ func Derive(l Look, m Mode, dark bool) Palette {
 		return mix(bg, toward, 0)
 	}
 	p.Surface = raise(text, l.Colour.Raise)
+	// The well goes into the page: toward the text in light, toward black in
+	// dark, where the text on it only gains contrast.
 	p.Sunken = raise(text, l.Colour.Sink)
+	if dark {
+		p.Sunken = mix(bg, "#000000", l.Colour.Sink)
+	}
 	p.Wash = raise(m.Accent, l.Colour.Wash)
 
 	surfaces := []string{bg, p.Surface, p.Sunken, p.Wash}

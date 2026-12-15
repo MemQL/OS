@@ -2860,7 +2860,7 @@
             "focus": "#707070",
             "problem": "#F97066",
             "success": "#47CD89",
-            "sunken": "#272727",
+            "sunken": "#151515",
             "wash": "#171717",
             "accentText": "#919191",
             "shade": "#000000"
@@ -2898,9 +2898,9 @@
             "focus": "#707070",
             "problem": "#F97066",
             "success": "#47CD89",
-            "sunken": "#222222",
+            "sunken": "#161616",
             "wash": "#171717",
-            "accentText": "#919191",
+            "accentText": "#868686",
             "shade": "#000000"
           }
         }
@@ -2944,7 +2944,7 @@
             "focus": "#D4D4D4",
             "problem": "#F97066",
             "success": "#47CD89",
-            "sunken": "#272727",
+            "sunken": "#151515",
             "wash": "#2A2A2A",
             "accentText": "#D4D4D4",
             "shade": "#000000"
@@ -2982,7 +2982,7 @@
             "focus": "#D4D4D4",
             "problem": "#F97066",
             "success": "#47CD89",
-            "sunken": "#222222",
+            "sunken": "#161616",
             "wash": "#2E2E2E",
             "accentText": "#D4D4D4",
             "shade": "#000000"
@@ -3027,7 +3027,7 @@
             "focus": "#D4D4D4",
             "problem": "#F97066",
             "success": "#47CD89",
-            "sunken": "#272727",
+            "sunken": "#151515",
             "wash": "#2A2A2A",
             "accentText": "#D4D4D4",
             "shade": "#000000"
@@ -3065,7 +3065,7 @@
             "focus": "#D4D4D4",
             "problem": "#F97066",
             "success": "#47CD89",
-            "sunken": "#222222",
+            "sunken": "#161616",
             "wash": "#2E2E2E",
             "accentText": "#D4D4D4",
             "shade": "#000000"
