@@ -104,6 +104,14 @@ func TestSharesRefusals(t *testing.T) {
 		"a value that is no number":    {raw: `{"total":1,"slices":[{"id":"a","label":"A","value":1e999}]}`, says: "1e999"},
 		"a total below the sum":        {change: func(s *Shares) { s.Total = 959 }, says: "below the sum"},
 		"a total before below the sum": {change: func(s *Shares) { s.Before = v(869) }, says: "below the sum"},
+		"slices that add up past the largest number": {
+			raw:  `{"total":1.7e308,"slices":[{"id":"a","label":"A","value":1.7e308},{"id":"b","label":"B","value":1.7e308}]}`,
+			says: "below the sum",
+		},
+		"values before that add up past the largest number": {
+			raw:  `{"total":2,"before":1.7e308,"slices":[{"id":"a","label":"A","value":1,"before":1.7e308},{"id":"b","label":"B","value":1,"before":1.7e308}]}`,
+			says: "below the sum",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			data := []byte(c.raw)

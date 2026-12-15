@@ -45,7 +45,7 @@ export function picture(width: number, height: number, className?: string): SVGS
 }
 
 /** A number for an attribute: two decimals at most. */
-function n(x: number): string {
+export function attr(x: number): string {
   return String(Math.round(x * 100) / 100);
 }
 
@@ -55,9 +55,9 @@ function n(x: number): string {
  * end of an edge, painted as the edge is when given its class.
  */
 export function arrowhead(x: number, y: number, angle: number, size: number, className?: string): SVGPolygonElement {
-  const back = (turn: number) => `${n(x - size * Math.cos(angle + turn))},${n(y - size * Math.sin(angle + turn))}`;
+  const back = (turn: number) => `${attr(x - size * Math.cos(angle + turn))},${attr(y - size * Math.sin(angle + turn))}`;
   return svg("polygon", {
-    points: `${n(x)},${n(y)} ${back(Math.PI / 6)} ${back(-Math.PI / 6)}`,
+    points: `${attr(x)},${attr(y)} ${back(Math.PI / 6)} ${back(-Math.PI / 6)}`,
     "data-mark": "edge",
     ...(className ? { class: className } : {}),
   });

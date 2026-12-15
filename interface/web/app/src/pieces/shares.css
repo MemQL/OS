@@ -5,7 +5,7 @@
  */
 @scope (.mi) to (:scope .mi) {
   .mi-shares,
-  .mi-shares-drawn,
+  .mi-shares-chart,
   .mi-shares-parts {
     display: flex;
     flex-direction: column;
@@ -14,12 +14,9 @@
   }
 
   /* A part is its fill alone: the gap between two is nothing, so whatever
-     is behind shows. Other is in lineStrong. */
+     is behind shows. Other is in lineStrong, and the marker of the share
+     before on a bar (both in pieces.css). */
   .mi-shares :is([data-mark="slice"], [data-mark="bar"]) { stroke: none; }
-  .mi-shares .mi-other { fill: var(--mi-c-lineStrong); }
-
-  /* The share before on a bar, and its swatch: a thin line in lineStrong. */
-  .mi-shares-mark { stroke: var(--mi-c-lineStrong); }
 
   /* The pie, the whole under it; the legend beside it from 480 pixels of the piece, under it below. */
   .mi-shares-pie {
@@ -45,19 +42,30 @@
   .mi-shares-bar,
   .mi-shares-strip { display: block; flex: none; }
 
+  /* The whole under the pie: as wide as the pie's column, which it does not
+     widen; on one line, its type stepping down to fit (--mi-fit, set by the
+     drawing) from the lead size to the body size, never under it. Only a
+     whole too long even then wraps, its unit under its number, whole. */
   .mi-shares-total {
     margin: 0;
-    max-inline-size: 100%;
+    align-self: stretch;
+    contain: inline-size;
     text-align: center;
+    white-space: nowrap;
+    font-size: clamp(var(--mi-size-body), var(--mi-fit, var(--mi-size-lead)), var(--mi-size-lead));
     font-weight: var(--mi-weight-strong);
     font-variant-numeric: tabular-nums;
     color: var(--mi-c-text);
   }
 
+  .mi-shares-total[data-wrap] { white-space: normal; }
+  .mi-shares-total[data-wrap] .mi-shares-total-unit { display: inline-block; }
+  .mi-shares-total-number { white-space: nowrap; }
+
   /* The legend: a row a part, the figures in columns while the legend is
      wide enough; else the share before under the part's name. */
-  .mi-shares-key {
-    container: mi-shares-key / inline-size;
+  .mi-shares-legend-box {
+    container: mi-shares-legend-box / inline-size;
     min-inline-size: 0;
   }
 
@@ -85,7 +93,7 @@
   .mi-shares-name { min-inline-size: 0; }
   .mi-shares-value,
   .mi-shares-share,
-  .mi-shares-n { white-space: nowrap; }
+  .mi-shares-end-number { white-space: nowrap; }
   .mi-shares-value,
   .mi-shares-share { text-align: end; }
   /* A share takes the room of four digits at least, so the values above and under it line up. */
@@ -93,7 +101,7 @@
   .mi-shares-was { color: var(--mi-c-textQuiet); }
   .mi-shares-entry .mi-shares-was { grid-column: 2 / -1; }
 
-  @container mi-shares-key (width >= 30rem) {
+  @container mi-shares-legend-box (width >= 30rem) {
     .mi-shares-legend:not(.mi-shares-flat):has(.mi-shares-was) { grid-template-columns: auto minmax(0, 1fr) auto auto auto; }
     .mi-shares-legend:not(.mi-shares-flat) .mi-shares-was { grid-column: auto; }
   }
@@ -103,7 +111,7 @@
      and from the swatch's edge in the narrowest. */
   .mi-shares-figures { display: contents; }
 
-  @container mi-shares-key (width < 15rem) {
+  @container mi-shares-legend-box (width < 15rem) {
     .mi-shares-legend:not(.mi-shares-flat),
     .mi-shares-flat .mi-shares-entry { grid-template-columns: auto minmax(0, 1fr); }
 
@@ -116,7 +124,7 @@
     }
   }
 
-  @container mi-shares-key (width < 10rem) {
+  @container mi-shares-legend-box (width < 10rem) {
     .mi-shares-figures,
     .mi-shares-entry .mi-shares-was { grid-column: 1 / -1; }
   }
@@ -180,5 +188,5 @@
     color: var(--mi-c-textQuiet);
   }
 
-  .mi-shares-parts > .mi-shares-key { margin-block-start: var(--mi-space-2); }
+  .mi-shares-parts > .mi-shares-legend-box { margin-block-start: var(--mi-space-2); }
 }

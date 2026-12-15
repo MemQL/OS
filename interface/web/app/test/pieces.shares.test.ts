@@ -2,7 +2,8 @@
 // a table, with at most eight parts and the share of the period before drawn
 // only when its data is there.
 import { test, ok, same } from "./harness";
-import { drawAt, exampleState, noSideways, parts, piecesSettled, targets, unstage, viewWith, type ExampleKind } from "./fixtures";
+import { drawAt, exampleState, noSideways, parts, piecesSettled, targets, unstage, viewWith, type ExampleKind, type LookId } from "./fixtures";
+import { PLACED } from "../src/pieces/fit";
 import type { View } from "../src/view";
 import type { FlowState } from "../src/state";
 
@@ -18,11 +19,11 @@ const kind = (): ExampleKind => {
 /** The sample's data, a fresh copy. */
 const sample = (): Shares => JSON.parse(JSON.stringify((kind().state as FlowState).pieces!.shares)) as Shares;
 
-/** The example in the way. */
-function sharesView(way: string): View {
+/** The example in the way, in the look. */
+function sharesView(way: string, look: LookId = "quiet"): View {
   const k = kind();
   const w = k.ways.find((x) => x.id === way)!;
-  return viewWith(w.arrangement, w.id, "quiet", "neutral", `example shares ${way}`, "normal", k.contents);
+  return viewWith(w.arrangement, w.id, look, "neutral", `example shares ${way}`, "normal", k.contents);
 }
 
 /** The state with the data given, or the sample's. */
@@ -31,9 +32,9 @@ function stateWith(data?: unknown): FlowState {
   return data === undefined ? s : { ...s, pieces: { shares: data } };
 }
 
-/** Draws the example in the way at the width, with the data, and returns its host and its piece. */
-function drawShares(way: string, width: number, data?: unknown) {
-  const drawn = drawAt(sharesView(way), stateWith(data), width);
+/** Draws the example in the way at the width, with the data, in the look, and returns its host and its piece. */
+function drawShares(way: string, width: number, data?: unknown, look?: LookId) {
+  const drawn = drawAt(sharesView(way, look), stateWith(data), width);
   const box = drawn.host.querySelector<HTMLElement>('.mi-piece[data-role="shares"]');
   ok(box, `${way}: no shares piece`);
   return { ...drawn, box };
@@ -415,7 +416,7 @@ test("shares: under its least width a picture gives way to the table alone", () 
       for (const width of [least - 20, least, 1280]) {
         const { box, host } = drawShares(way, width);
         const shown = box.querySelector(".mi-shares")!.clientWidth >= least;
-        same(box.querySelectorAll(".mi-shares-drawn svg").length > 0, shown, `${way} at ${width} (${box.clientWidth}): a picture`);
+        same(box.querySelectorAll(".mi-shares-chart svg").length > 0, shown, `${way} at ${width} (${box.clientWidth}): a picture`);
         same(box.querySelectorAll(".mi-alone table").length, shown ? 0 : 1, `${way} at ${width}: the table alone`);
         same(box.querySelectorAll("details.mi-plain table").length, shown ? 1 : 0, `${way} at ${width}: the table under the picture`);
         noSideways(`${way} at ${width}`, host, width);
@@ -513,7 +514,7 @@ test("shares: a legend keeps each part's value and share on one line, beside its
           const { box } = drawShares(way, width);
           const n = `${way} at ${width}${size ? ", text at 200%" : ""}`;
           // Under its least width the picture, and its legend, give way to the table.
-          if (!box.querySelector(".mi-shares-drawn svg")) continue;
+          if (!box.querySelector(".mi-shares-chart svg")) continue;
           drawn.push(n);
           const entries = [...box.querySelectorAll<HTMLElement>(".mi-shares-entry")];
           ok(entries.length === 8, `${n}: ${entries.length} entries`);
@@ -532,6 +533,144 @@ test("shares: a legend keeps each part's value and share on one line, beside its
     for (const n of ["pie at 320", "pie at 390, text at 200%", "parts at 390", "parts at 1280, text at 200%"]) ok(drawn.includes(n), `${n} has no picture: ${drawn}`);
   } finally {
     root.style.removeProperty("font-size");
+    unstage();
+  }
+});
+
+test("shares: bars leave the widest end its line and give the bars the rest of the width, in looks of different type", () => {
+  try {
+    for (const look of ["quiet", "swiss"] as const) {
+      const { box } = drawShares("bars", 1280, undefined, look);
+      const width = box.querySelector<HTMLElement>(".mi-shares-chart")!.getBoundingClientRect().width;
+      const rowsDrawn = [...box.querySelectorAll<HTMLElement>(".mi-shares-row")];
+      const ends = rowsDrawn.map((r) => {
+        const f = r.querySelector(".mi-shares-figure")!.getBoundingClientRect();
+        const w = r.querySelector(".mi-shares-was")!.getBoundingClientRect();
+        ok(w.top < f.bottom && f.top < w.bottom, `${look}, ${r.querySelector(".mi-shares-name")!.textContent}: the end is not on one line`);
+        return Math.max(w.right, f.right) - Math.min(w.left, f.left);
+      });
+      const gap = parseFloat(getComputedStyle(rowsDrawn[0]!.querySelector(".mi-shares-track")!).columnGap);
+      // The first bar is the longest of the sample: its value is the most on the scale.
+      const longest = rowsDrawn[0]!.querySelector<SVGGraphicsElement>('[data-mark="bar"]')!.getBoundingClientRect().width;
+      const room = width - Math.max(...ends) - gap;
+      ok(Math.abs(longest - room) <= 4, `${look}: the longest bar is ${longest} long in ${width}, the room ${room}`);
+    }
+  } finally {
+    unstage();
+  }
+});
+
+test("shares: the pie's whole is written on one line, its type stepping down to fit, never under the body size", () => {
+  const root = document.documentElement;
+  /** The size the look gives text of the name, in pixels, in the piece. */
+  const size = (box: HTMLElement, name: string) => {
+    const probe = document.createElement("span");
+    probe.style.setProperty("font-size", `var(--mi-size-${name})`);
+    box.querySelector(".mi-shares-whole")!.append(probe);
+    const px = parseFloat(getComputedStyle(probe).fontSize);
+    probe.remove();
+    return px;
+  };
+  /** The tops of the lines the element's words take. */
+  const lines = (e: Element) => {
+    const r = document.createRange();
+    r.selectNodeContents(e);
+    return new Set([...r.getClientRects()].filter((c) => c.width > 0).map((c) => Math.round(c.top))).size;
+  };
+  try {
+    const longest = sample();
+    longest.unit = "W".repeat(12);
+    longest.total = 98_765_432.1;
+    longest.slices[0]!.value = 12_345_678.91;
+    let drawn = 0;
+    for (const text of ["", "200%"]) {
+      if (text) root.style.setProperty("font-size", text);
+      for (const width of [320, 390, 1280]) {
+        for (const [name, data] of [["the sample", sample()], ["the longest", longest]] as const) {
+          const { box } = drawShares("pie", width, data);
+          const total = box.querySelector<HTMLElement>(".mi-shares-total");
+          // Under the pie's least width the table is drawn alone.
+          if (!total) continue;
+          drawn++;
+          const n = `${name} at ${width}${text ? ", text at 200%" : ""}`;
+          const number = total.querySelector(".mi-shares-total-number");
+          ok(number, `${n}: no number in the whole`);
+          if (!number) continue;
+          same(lines(number), 1, `${n}: the lines of the number`);
+          const px = parseFloat(getComputedStyle(total).fontSize);
+          const body = size(box, "body");
+          ok(px >= body - 0.01 && px <= size(box, "lead") + 0.01, `${n}: written at ${px}, the body ${body}`);
+          if (total.hasAttribute("data-wrap")) {
+            ok(Math.abs(px - body) < 0.01, `${n}: the whole wraps at ${px}, above the body size`);
+          } else {
+            same(lines(total), 1, `${n}: the lines of the whole`);
+            ok(total.scrollWidth <= total.clientWidth + 1, `${n}: the whole runs past its box, ${total.scrollWidth} > ${total.clientWidth}`);
+          }
+          if (name === "the sample" && !text && width >= 390) same(px, size(box, "lead"), `${n}: the whole is not at its full size`);
+        }
+      }
+    }
+    ok(drawn >= 8, `${drawn} pies drawn`);
+  } finally {
+    root.style.removeProperty("font-size");
+    unstage();
+  }
+});
+
+test("shares: what the whole before holds beyond its slices is other's share before, though other has nothing now", () => {
+  try {
+    const three = of([50, 30, 20], 100, [40, 30, 20], 100);
+    same(rows(drawShares("table", 1280, three).box), [["A", "50", "50%", "40%"], ["B", "30", "30%", "30%"], ["C", "20", "20%", "20%"], ["Other", "0", "0%", "10%"]], "three: the table");
+    const pie = drawShares("pie", 1280, three).box;
+    same(partMarks(pie, "pie").length, 3, "three: the wedges");
+    same(texts(pie, ".mi-shares-legend .mi-shares-name"), ["A", "B", "C", "Other"], "three: the legend");
+    same(texts(pie, ".mi-shares-legend .mi-shares-was").at(-1), "The week before: 10%", "three: other's share before");
+    const strip = drawShares("parts", 1280, three).box.querySelector<SVGSVGElement>("svg.mi-shares-strip-before")!;
+    const slices = [...strip.querySelectorAll<SVGRectElement>('rect[data-mark="slice"]')];
+    same(slices.length, 4, "three: the parts before");
+    const end = Number(slices.at(-1)!.getAttribute("x")) + Number(slices.at(-1)!.getAttribute("width"));
+    ok(Math.abs(end - Number(strip.getAttribute("width"))) < 0.5, `three: the bar before ends at ${end} of ${strip.getAttribute("width")}`);
+    // Eight slices that add up to the whole, with more in the whole before: the seven largest and other.
+    const eight = of([10, 20, 30, 40, 50, 60, 70, 80], 360, [10, 20, 30, 40, 50, 60, 70, 80], 400);
+    const table = rows(drawShares("table", 1280, eight).box);
+    same(table.map((r) => r[0]), ["B", "C", "D", "E", "F", "G", "H", "Other"], "eight: the parts");
+    same(table.at(-1), ["Other", "10", "3%", "13%"], "eight: other");
+  } finally {
+    unstage();
+  }
+});
+
+test("shares: a new width draws the picture anew and keeps the table, open as it was", () => {
+  try {
+    for (const way of PICTURES) {
+      const { host, box } = drawShares(way, 1280);
+      const details = box.querySelector<HTMLDetailsElement>("details.mi-plain")!;
+      details.open = true;
+      const table = details.querySelector("table");
+      const before = box.querySelector(".mi-shares-chart svg");
+      host.style.setProperty("inline-size", "700px");
+      box.querySelector(".mi-shares")!.dispatchEvent(new Event(PLACED));
+      ok(box.querySelector(".mi-shares-chart svg") !== before, `${way}: the picture is not drawn anew at the new width`);
+      ok(box.querySelector("details.mi-plain table") === table, `${way}: the table is built anew at a new width`);
+      ok(details.open, `${way}: the table closed`);
+    }
+  } finally {
+    unstage();
+  }
+});
+
+test("shares: its parts are named for what they are", () => {
+  try {
+    for (const way of PICTURES) {
+      const { box } = drawShares(way, 1280);
+      ok(box.querySelector(".mi-shares-chart svg"), `${way}: no chart`);
+      for (const old of ["mi-shares-drawn", "mi-shares-key", "mi-shares-n", "mi-shares-mark"]) same(box.querySelectorAll(`.${old}`).length, 0, `${way}: .${old}`);
+    }
+    ok(drawShares("pie", 1280).box.querySelector(".mi-shares-legend-box > ul.mi-shares-legend"), "the pie's legend in its box");
+    const bars = drawShares("bars", 1280).box;
+    same(bars.querySelectorAll(".mi-shares-figure .mi-shares-end-number").length, 16, "the numbers at the bars' ends");
+    same(bars.querySelectorAll('.mi-shares-row line.mi-marker[data-mark="ref"]').length, 8, "the markers of the share before");
+  } finally {
     unstage();
   }
 });

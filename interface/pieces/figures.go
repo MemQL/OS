@@ -114,7 +114,7 @@ func (p Period) check() error {
 	}
 	ids := map[string]bool{}
 	for _, c := range p.Counters {
-		if err := newID("counter", c.ID, ids); err != nil {
+		if err := newID("counter", c.ID, "period", ids); err != nil {
 			return err
 		}
 		what := "the counter " + c.ID
@@ -132,7 +132,7 @@ func (p Period) check() error {
 	}
 	ids = map[string]bool{}
 	for i, s := range p.Series {
-		if err := newID("series", s.ID, ids); err != nil {
+		if err := newID("series", s.ID, "period", ids); err != nil {
 			return err
 		}
 		what := "the series " + s.ID
@@ -154,19 +154,6 @@ func (p Period) check() error {
 			}
 		}
 	}
-	return nil
-}
-
-// newID holds an id of a counter or a series to the contents' form, and to
-// once among its kind in the period.
-func newID(kind, id string, seen map[string]bool) error {
-	if !isID(id) {
-		return fmt.Errorf("the %s id %q is not an id", kind, id)
-	}
-	if seen[id] {
-		return fmt.Errorf("the %s id %s is in the period twice", kind, id)
-	}
-	seen[id] = true
 	return nil
 }
 

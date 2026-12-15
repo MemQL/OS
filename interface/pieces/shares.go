@@ -1,7 +1,6 @@
 package pieces
 
 import (
-	"errors"
 	"fmt"
 	"math"
 )
@@ -59,13 +58,9 @@ func (s Shares) check() error {
 	ids := map[string]bool{}
 	sum, sumBefore := 0.0, 0.0
 	for _, sl := range s.Slices {
-		if !isID(sl.ID) {
-			return fmt.Errorf("the slice id %q is not an id", sl.ID)
+		if err := newID("slice", sl.ID, "data", ids); err != nil {
+			return err
 		}
-		if ids[sl.ID] {
-			return fmt.Errorf("the slice id %s is in the data twice", sl.ID)
-		}
-		ids[sl.ID] = true
 		what := "the slice " + sl.ID
 		if err := firstError(
 			chars(what+"'s label", sl.Label, 1, maxSliceLabel),
@@ -84,18 +79,6 @@ func (s Shares) check() error {
 	}
 	if s.Before != nil && short(*s.Before, sumBefore) {
 		return fmt.Errorf("the total before %v is below the sum of the slices' values before, %v", *s.Before, sumBefore)
-	}
-	return nil
-}
-
-// amount holds an amount, when there is one, to a finite number of at least
-// 0: a missing amount (nil) is allowed.
-func amount(what string, v *float64) error {
-	if err := value(what, v); err != nil {
-		return err
-	}
-	if v != nil && *v < 0 {
-		return errors.New(what + " is negative")
 	}
 	return nil
 }

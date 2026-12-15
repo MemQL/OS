@@ -11,10 +11,11 @@ import { plain } from "../src/draw/plain/plain";
 import { PIECES_WAIT_MS, pieces, type PieceLoads } from "../src/draw/plain/pieces";
 import { wearSkin } from "../src/draw/plain/skin";
 import type { DrawPiece, PieceInput } from "../src/pieces/types";
-import { arrowhead, el, picture, svg } from "../src/pieces/dom";
+import { arrowhead, attr, el, picture, svg } from "../src/pieces/dom";
 import { ticks } from "../src/pieces/scale";
 import { MISSING, change, number, share } from "../src/pieces/format";
 import { legend } from "../src/pieces/legend";
+import { isObject, isText } from "../src/pieces/read";
 import { readout } from "../src/pieces/readout";
 import { alone, empty, list, table, withPlain } from "../src/pieces/plainform";
 import { GIVE, PLACED, fit } from "../src/pieces/fit";
@@ -646,6 +647,34 @@ test("pieces: a legend has a swatch mark and a label for each series, the period
     same(css(marks[1]!).stroke, colour("lineStrong"), "the period before's stroke");
     same([css(marks[0]!).stroke, css(marks[0]!).fill], [colour("series1"), "none"], "a line's stroke and fill");
     same([css(marks[2]!).stroke, css(marks[2]!).fill], [colour("series2"), colour("series2")], "a box's stroke and fill");
+  } finally {
+    unstage();
+  }
+});
+
+test("pieces: data is read with shared checks: an object is neither an array nor null, a text has words, an attribute's number two decimals", () => {
+  same([{}, { a: 1 }, [], null, "x", 3, undefined].map((v) => isObject(v)), [true, true, false, false, false, false, false], "isObject");
+  same(["a", "", 3, null, undefined, {}].map((v) => isText(v)), [true, false, false, false, false, false], "isText");
+  same([attr(1.234), attr(-2.005), attr(3), attr(0.1 + 0.2)], ["1.23", "-2", "3", "0.3"], "attr");
+});
+
+test("pieces: a legend's marker of the period before is a thin upright line in lineStrong, and its other part a box in lineStrong", () => {
+  try {
+    const { host } = drawAt(wide(), stateAt("start"), 1280);
+    const box = pieceBox(host);
+    const l = legend([{ label: "This week", series: 1 }, { label: "The week before", marker: true }, { label: "Other", other: true }]);
+    box.append(l);
+    const marks = [...l.querySelectorAll<SVGElement>("[data-mark]")];
+    same(marks.map((m) => [m.tagName, m.getAttribute("data-mark"), m.getAttribute("class")]),
+      [["rect", "bar", "mi-series1"], ["line", "ref", "mi-marker"], ["rect", "bar", "mi-other"]], "the swatches");
+    const line = marks[1]!;
+    same(line.getAttribute("x1"), line.getAttribute("x2"), "the marker is not upright");
+    const probe = el("span");
+    probe.style.setProperty("color", "var(--mi-c-lineStrong)");
+    box.append(probe);
+    const lineStrong = getComputedStyle(probe).color;
+    same([getComputedStyle(line).stroke, getComputedStyle(line).strokeDasharray], [lineStrong, "none"], "the marker's stroke");
+    same([getComputedStyle(marks[2]!).fill, getComputedStyle(marks[2]!).stroke], [lineStrong, "none"], "other's box");
   } finally {
     unstage();
   }

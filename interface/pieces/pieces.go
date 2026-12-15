@@ -229,6 +229,19 @@ var idPattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
 // then up to 39 lower-case letters, digits or hyphens.
 func isID(s string) bool { return idPattern.MatchString(s) }
 
+// newID holds an id of a kind of thing to the contents' form, and to once
+// among the ids seen in where (the period, the data), and notes it as seen.
+func newID(kind, id, where string, seen map[string]bool) error {
+	if !isID(id) {
+		return fmt.Errorf("the %s id %q is not an id", kind, id)
+	}
+	if seen[id] {
+		return fmt.Errorf("the %s id %s is in the %s twice", kind, id, where)
+	}
+	seen[id] = true
+	return nil
+}
+
 // chars holds s to a length of min to max characters (not bytes), and names
 // what it is in the error.
 func chars(what, s string, min, max int) error {
@@ -254,6 +267,18 @@ func value(what string, v *float64) error {
 		return nil
 	}
 	return finite(what, *v)
+}
+
+// amount holds an amount, when there is one, to a finite number of at least
+// 0: a missing amount (nil) is allowed.
+func amount(what string, v *float64) error {
+	if err := value(what, v); err != nil {
+		return err
+	}
+	if v != nil && *v < 0 {
+		return errors.New(what + " is negative")
+	}
+	return nil
 }
 
 // firstError returns the first error that is not nil.

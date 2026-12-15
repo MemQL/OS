@@ -9,6 +9,7 @@ import { change, number } from "./format";
 import { SPARE, apart, labelLayer, place, ring, writeLabels } from "./labels";
 import { legend, type LegendEntry } from "./legend";
 import { alone, empty, table, withPlain, type Column } from "./plainform";
+import { isObject, isText } from "./read";
 import { readout, type Point as Spot, type Readout } from "./readout";
 import { ticks, type Scale } from "./scale";
 import type { DrawPiece, PieceInput } from "./types";
@@ -56,9 +57,6 @@ const LEAST = 280;
 /** The space between a plot and its labels, and the radius of a line's last dot, in pixels. */
 const GAP = 8;
 const DOT = 4;
-
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-const isText = (v: unknown): v is string => typeof v === "string" && v !== "";
 
 /** A value: a finite number, or null for a missing one (absent too). Undefined when it cannot be read. */
 function valueOf(v: unknown): Value | undefined {

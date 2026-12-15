@@ -109,7 +109,7 @@ func TestSharedCheckHelpersLiveInPiecesGo(t *testing.T) {
 			}
 		}
 	}
-	for _, name := range []string{"isID", "chars", "finite", "value", "firstError"} {
+	for _, name := range []string{"isID", "newID", "chars", "finite", "value", "amount", "firstError"} {
 		if where[name] != "pieces.go" {
 			t.Errorf("%s is declared in %q, want pieces.go", name, where[name])
 		}

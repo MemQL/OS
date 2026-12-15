@@ -251,6 +251,12 @@
   .mi-series7 { stroke: var(--mi-c-series7); fill: var(--mi-c-series7); }
   .mi-series8 { stroke: var(--mi-c-series8); fill: var(--mi-c-series8); }
 
+  /* Other, the rest of a whole: its fill alone, in lineStrong. */
+  .mi-other { fill: var(--mi-c-lineStrong); stroke: none; }
+
+  /* The period before marked across a bar: a thin upright line in lineStrong. */
+  .mi-marker { stroke: var(--mi-c-lineStrong); }
+
   /* A line is a stroke alone, two pixels, its joins round. */
   :is([data-mark="line"], [data-mark="ref"]) {
     fill: none;
