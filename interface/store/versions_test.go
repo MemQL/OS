@@ -110,7 +110,7 @@ func TestTheListAsTheWireSeesIt(t *testing.T) {
 		names = append(names, c.Name)
 	}
 	slices.Sort(names)
-	if want := []string{opSelect, opGenerate, opList, opVote}; !slices.Equal(names, want) {
+	if want := []string{opAppearanceRead, opAppearanceSet, opSelect, opGenerate, opList, opVote, opViewRead}; !slices.Equal(names, want) {
 		t.Fatalf("capabilities %v, want %v", names, want)
 	}
 	for _, c := range caps {

@@ -140,3 +140,27 @@ func TestAReadCutShortIsNotAnswered(t *testing.T) {
 		}
 	}
 }
+
+// The look and the view enter through the same guarded check: a membership
+// read cut short is returned as it is, never as a refusal, and nothing is
+// written.
+func TestAReadCutShortIsNotAnsweredForTheLookAndTheView(t *testing.T) {
+	blink := errors.New("a membership read failed")
+	for name, run := range map[string]func(f *fixture) (any, error){
+		"interfaceAppearanceRead": func(f *fixture) (any, error) { return f.appearance(owner, opAppearanceRead, self(nil)) },
+		"interfaceAppearanceSet": func(f *fixture) (any, error) {
+			return f.appearance(owner, opAppearanceSet, self(map[string]any{"look": "paper", "draw": "plain"}))
+		},
+		"interfaceViewRead": func(f *fixture) (any, error) { return f.s.viewRead(as(owner), signIn(nil)) },
+	} {
+		f := newFixture(t)
+		f.people.blink = blink
+		answer, err := run(f)
+		if !errors.Is(err, blink) || errors.Is(err, memql.ErrCapabilityNotHeld) {
+			t.Errorf("%s: answered %+v, error %v", name, answer, err)
+		}
+		if n := len(f.rows.seen()); n != 0 {
+			t.Errorf("%s: %d writes", name, n)
+		}
+	}
+}

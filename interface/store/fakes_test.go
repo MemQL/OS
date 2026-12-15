@@ -14,6 +14,8 @@ import (
 	"github.com/MemQL/Engine/app"
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
+
+	"github.com/MemQL/OS/interface/catalogue"
 )
 
 // The people of the tests. Every session claims the owner's role, so that
@@ -124,13 +126,14 @@ type memoryRows struct {
 }
 
 func newRows() *memoryRows {
-	return &memoryRows{rows: map[string]map[string]map[string]any{versionConcept: {}, voteConcept: {}, choiceConcept: {}}, page: 3}
+	return &memoryRows{rows: map[string]map[string]map[string]any{versionConcept: {}, voteConcept: {}, choiceConcept: {}, appearanceConcept: {}}, page: 3}
 }
 
 var mutationConcept = map[string]string{
-	saveVersion: versionConcept,
-	saveVote:    voteConcept,
-	saveChoice:  choiceConcept,
+	saveVersion:    versionConcept,
+	saveVote:       voteConcept,
+	saveChoice:     choiceConcept,
+	saveAppearance: appearanceConcept,
 }
 
 func (m *memoryRows) put(concept, id string, row map[string]any) {
@@ -232,7 +235,7 @@ func (m *memoryRows) read(ctx context.Context, query string, args map[string]any
 
 // Get is the instance's reader, over the same rows.
 func (m *memoryRows) Get(_ context.Context, concept, id string) (app.Row, bool, error) {
-	if concept != versionConcept && concept != choiceConcept {
+	if concept != versionConcept && concept != choiceConcept && concept != appearanceConcept {
 		return app.Row{}, false, fmt.Errorf("this reader does not read %s", concept)
 	}
 	row := m.get(concept, id)
@@ -243,18 +246,51 @@ func (m *memoryRows) Get(_ context.Context, concept, id string) (app.Row, bool, 
 	return app.Row{ID: id, Fields: row}, true, nil
 }
 
+// memoryBrands stands in for Branding: the document of each account's
+// chosen kit, or the answer it gives every account.
+type memoryBrands struct {
+	mu    sync.Mutex
+	docs  map[string]string // by full account id
+	ok    bool              // with no document of the account
+	err   error
+	asked []string
+}
+
+func (b *memoryBrands) PublicDefault(_ context.Context, account string) ([]byte, bool, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.asked = append(b.asked, account)
+	if b.err != nil {
+		return nil, false, b.err
+	}
+	if doc, ok := b.docs[account]; ok {
+		return []byte(doc), true, nil
+	}
+	if b.ok {
+		return []byte("{}"), true, nil
+	}
+	return nil, false, nil
+}
+
+// testBrandName is the fallback name of the tests' node.
+const testBrandName = "Example Organization"
+
 type fixture struct {
 	t      *testing.T
 	people *memoryPeople
 	rows   *memoryRows
+	brands *memoryBrands
 	s      *service
 }
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
-	f := &fixture{t: t, people: newPeople(), rows: newRows()}
+	f := &fixture{t: t, people: newPeople(), rows: newRows(), brands: &memoryBrands{docs: map[string]string{}}}
 	clock := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
-	f.s = &service{people: f.people, rows: f.rows, reader: f.rows, now: func() time.Time { return clock }}
+	f.s = &service{
+		people: f.people, rows: f.rows, reader: f.rows, now: func() time.Time { return clock },
+		screens: catalogue.Screen, brands: f.brands, brandName: testBrandName,
+	}
 	return f
 }
 

@@ -287,3 +287,70 @@ func TestPublicDefaultWithoutAReader(t *testing.T) {
 		t.Fatalf("with no file store: %s, %v, %v", doc, ok, err)
 	}
 }
+
+func TestPublicDefaultOfAKitWithALongName(t *testing.T) {
+	c, rows, files := newTestCatalog(t, testAccount)
+	name := strings.Repeat("Harbor ", 28) + "Harb" // 200 characters
+	if len([]rune(name)) != 200 {
+		t.Fatalf("the name is %d characters", len([]rune(name)))
+	}
+	c.choose(t, c.newKit(t, name))
+	doc, ok, err := publicService(rows, files).PublicDefault(context.Background(), testAccount)
+	if err != nil || !ok {
+		t.Fatalf("ok %v, err %v", ok, err)
+	}
+	var got struct{ Name string }
+	if err := json.Unmarshal(doc, &got); err != nil || got.Name != name {
+		t.Fatalf("the name came back as %q (%v)", got.Name, err)
+	}
+}
+
+func TestPublicDefaultOfAKitItsOwnChecksRefuse(t *testing.T) {
+	c, rows, files := newTestCatalog(t, testAccount)
+	k := c.newKit(t, "Harbor")
+	c.choose(t, k)
+	row := maps.Clone(rows.rows[kitConcept][k.ID])
+	light := maps.Clone(row["light"].(map[string]any))
+	light["accent"] = "blue"
+	row["light"] = light
+	rows.put(kitConcept, k.ID, row)
+	doc, ok, err := publicService(rows, files).PublicDefault(context.Background(), testAccount)
+	if err == nil || ok || doc != nil {
+		t.Fatalf("got %s, %v, %v", doc, ok, err)
+	}
+}
+
+func TestPublicDefaultOfADefaultRowWithAMalformedKitID(t *testing.T) {
+	c, rows, files := newTestCatalog(t, testAccount)
+	c.choose(t, c.newKit(t, "Harbor"))
+	for _, bad := range []string{"", kitConcept + ":", "v1:branding:brandKit:a:b", " padded"} {
+		rows.put(defaultConcept, defaultID(testAccount), map[string]any{"accountId": testAccount, "kitId": bad})
+		doc, ok, err := publicService(rows, files).PublicDefault(context.Background(), testAccount)
+		if err == nil || ok || doc != nil {
+			t.Errorf("kit id %q: got %s, %v, %v", bad, doc, ok, err)
+		}
+	}
+}
+
+// renamingReader answers a read of the default row with a row under another
+// id, as a reader that matched loosely would.
+type renamingReader struct{ rowsReader }
+
+func (r renamingReader) Get(ctx context.Context, concept, id string) (app.Row, bool, error) {
+	row, found, err := r.rowsReader.Get(ctx, concept, id)
+	if concept == defaultConcept && found {
+		row.ID = defaultConcept + ":other"
+	}
+	return row, found, err
+}
+
+func TestPublicDefaultOfADefaultRowUnderAnotherID(t *testing.T) {
+	c, rows, files := newTestCatalog(t, testAccount)
+	c.choose(t, c.newKit(t, "Harbor"))
+	s := publicService(rows, files)
+	s.reader = renamingReader{rowsReader{rows: rows}}
+	doc, ok, err := s.PublicDefault(context.Background(), testAccount)
+	if doc != nil || ok || err != nil {
+		t.Fatalf("got %s, %v, %v", doc, ok, err)
+	}
+}

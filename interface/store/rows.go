@@ -17,13 +17,16 @@ const (
 	saveVersion   = "saveInterfaceVersion"
 	saveVote      = "saveInterfaceVote"
 	saveChoice    = "saveInterfaceChoice"
+
+	saveAppearance = "saveInterfaceAppearance"
 )
 
 // writes says which concept each mutation writes.
 var writes = map[string]string{
-	saveVersion: versionConcept,
-	saveVote:    voteConcept,
-	saveChoice:  choiceConcept,
+	saveVersion:    versionConcept,
+	saveVote:       voteConcept,
+	saveChoice:     choiceConcept,
+	saveAppearance: appearanceConcept,
 }
 
 // rows is the engine as the store uses it: its queries, a page at a time,

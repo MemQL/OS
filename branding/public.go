@@ -59,8 +59,9 @@ func (s *service) PublicDefault(ctx context.Context, account string) (doc []byte
 	if s.reader == nil {
 		return nil, false, noReader
 	}
-	choice, found, err := s.reader.Get(ctx, defaultConcept, defaultID(account))
-	if err != nil || !found || text(choice.Fields, "accountId") != account {
+	choiceID := defaultID(account)
+	choice, found, err := s.reader.Get(ctx, defaultConcept, choiceID)
+	if err != nil || !found || choice.ID != choiceID || text(choice.Fields, "accountId") != account {
 		return nil, false, err
 	}
 	id, err := kitID(text(choice.Fields, "kitId"))

@@ -53,3 +53,21 @@ mutation interfaceChoice saveInterfaceChoice {
     stamp { id: args.recordId }
   }
 }
+
+@serverOnly
+@actor
+mutation interfaceAppearance saveInterfaceAppearance {
+  args {
+    recordId    string!
+    accountId   string!
+    look        string!
+    draw        string!
+    firstSetBy  string!
+    setBy       string!
+    setAt       string!
+  }
+  insert {
+    accept { accountId, look, draw, firstSetBy, setBy, setAt }
+    stamp { id: args.recordId }
+  }
+}

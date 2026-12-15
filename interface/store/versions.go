@@ -11,8 +11,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/MemQL/Engine/component/memql"
-
 	"github.com/MemQL/OS/interface/catalogue"
 	"github.com/MemQL/OS/interface/generate"
 	"github.com/MemQL/OS/interface/screen"
@@ -76,18 +74,13 @@ func (s *service) do(ctx context.Context, op string, args map[string]any) (listi
 	if err != nil {
 		return listing{}, err
 	}
-	entry, ok := catalogue.Screen(text(args, "screen"))
+	entry, ok := s.screens(text(args, "screen"))
 	if !ok {
 		return listing{}, invalid("a screen of the catalogue, such as identity/sign-in")
 	}
-	// Fresh reads, and a holder that hears each read the engine answered in
-	// part. A list drawn from part of the rows is wrong and stated with
+	// A list drawn from part of the rows is wrong and stated with
 	// confidence, so a noted failure is returned in place of any answer.
-	ctx, failures := s.people.OrganizationReadContext(memql.ContextWithFreshRead(ctx))
-	c, err := member(ctx, s.people, account)
-	if failed := failures.Err(); failed != nil {
-		return listing{}, failed
-	}
+	ctx, failures, c, err := s.enter(ctx, account)
 	if err != nil {
 		return listing{}, err
 	}

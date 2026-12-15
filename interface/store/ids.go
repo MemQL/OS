@@ -59,3 +59,8 @@ func fullUser(id string) string {
 	}
 	return userPrefix + id
 }
+
+// appearanceRowID names the one appearance of an account.
+func appearanceRowID(account string) string {
+	return rowID(appearanceConcept, "interfaceAppearance", account)
+}

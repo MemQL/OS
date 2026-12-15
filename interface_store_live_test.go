@@ -2,12 +2,14 @@
 
 package main
 
-// interface_store_live_test.go -- the interface's versions, votes and default,
-// on fresh sign-in and API nodes of their own, through the engine's Go SDK.
+// interface_store_live_test.go -- the interface's versions, votes, default,
+// look and the view of a screen, on fresh sign-in and API nodes of their own,
+// through the engine's Go SDK.
 
 import (
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -23,6 +25,7 @@ import (
 	"github.com/MemQL/Engine/component/secret"
 	"github.com/MemQL/Engine/sdk/go/client"
 
+	_ "github.com/MemQL/OS/branding"
 	_ "github.com/MemQL/OS/interface/store"
 )
 
@@ -62,13 +65,11 @@ func TestInterfaceStoreLive(t *testing.T) {
 	}
 	t.Log("the owner claimed the instance; developer, admin, user, viewer and outsider are enrolled; user and viewer are placed in acct-self")
 
-	op := func(who, name string, args map[string]any) (map[string]any, error) {
+	// run calls a builtin with exactly these arguments; op adds the account
+	// and the sign-in screen.
+	run := func(who, name string, args map[string]any) (map[string]any, error) {
 		t.Helper()
-		full := map[string]any{"accountId": "self", "screen": "identity/sign-in"}
-		for k, v := range args {
-			full[k] = v
-		}
-		res, err := people[who].queries.ExecuteNamed(ctx, name, call(t, "builtin "+name, full))
+		res, err := people[who].queries.ExecuteNamed(ctx, name, call(t, "builtin "+name, args))
 		if err != nil {
 			return nil, err
 		}
@@ -78,6 +79,14 @@ func TestInterfaceStoreLive(t *testing.T) {
 		}
 		return rows[0], nil
 	}
+	op := func(who, name string, args map[string]any) (map[string]any, error) {
+		t.Helper()
+		full := map[string]any{"accountId": "self", "screen": "identity/sign-in"}
+		for k, v := range args {
+			full[k] = v
+		}
+		return run(who, name, full)
+	}
 	ok := func(who, name string, args map[string]any) map[string]any {
 		t.Helper()
 		row, err := op(who, name, args)
@@ -86,9 +95,8 @@ func TestInterfaceStoreLive(t *testing.T) {
 		}
 		return row
 	}
-	refused := func(who, name string, args map[string]any) {
+	refusedRun := func(who, name string, err error) {
 		t.Helper()
-		_, err := op(who, name, args)
 		var reply *client.QueryError
 		if !errors.As(err, &reply) || reply.Code != "PermissionDenied" || reply.ProtocolCode != "capability_not_held" {
 			t.Fatalf("%s as %s: want PermissionDenied capability_not_held, got %v", name, who, err)
@@ -96,6 +104,11 @@ func TestInterfaceStoreLive(t *testing.T) {
 		if !engineReference.MatchString(reply.Reference) {
 			t.Errorf("%s as %s: reference %q", name, who, reply.Reference)
 		}
+	}
+	refused := func(who, name string, args map[string]any) {
+		t.Helper()
+		_, err := op(who, name, args)
+		refusedRun(who, name, err)
 	}
 	versions := func(row map[string]any) []map[string]any {
 		t.Helper()
@@ -236,6 +249,77 @@ func TestInterfaceStoreLive(t *testing.T) {
 	if n := len(rows("v1:interface:interfaceVote")); n != 5 {
 		t.Errorf("%d vote rows after the direct insert", n)
 	}
+
+	// The look, and the view of a screen.
+	self := map[string]any{"accountId": "self"}
+	mustRun := func(who, name string, args map[string]any) map[string]any {
+		t.Helper()
+		row, err := run(who, name, args)
+		if err != nil {
+			t.Fatalf("%s as %s: %v", name, who, err)
+		}
+		return row
+	}
+	object := func(row map[string]any, key string) map[string]any {
+		t.Helper()
+		m, _ := row[key].(map[string]any)
+		return m
+	}
+	appearance := mustRun("viewer", "interfaceAppearanceRead", self)
+	if appearance["look"] != "quiet" || appearance["draw"] != "plain" || appearance["mayManage"] != false || fmt.Sprint(appearance["looks"]) != "[quiet paper]" || fmt.Sprint(appearance["draws"]) != "[plain]" {
+		t.Errorf("the viewer's appearance: %v", appearance)
+	}
+	viewed = ok("viewer", "interfaceViewRead", nil)
+	light := object(object(viewed, "colours"), "light")
+	if viewed["version"] != b || object(viewed, "look")["id"] != "quiet" || viewed["draw"] != "plain" || object(viewed, "brand")["name"] != "Example Organization" ||
+		object(viewed, "brand")["mark"] != nil || light["background"] != "#FFFFFF" || light["text"] != "#171717" {
+		t.Errorf("the viewer's view: version %v look %v brand %v light %v", viewed["version"], object(viewed, "look")["id"], viewed["brand"], light)
+	}
+	t.Logf("the viewer reads the appearance (quiet, plain, mayManage false) and the view: the chosen starter, look quiet, brand %q with the neutral colours and no mark", object(viewed, "brand")["name"])
+	_, err = run("viewer", "interfaceAppearanceSet", map[string]any{"accountId": "self", "look": "paper", "draw": "plain"})
+	refusedRun("viewer", "interfaceAppearanceSet", err)
+	refused("outsider", "interfaceViewRead", nil)
+	t.Log("the viewer's set of the look and the outsider's read of a view are refused with PermissionDenied capability_not_held")
+
+	set := mustRun("owner", "interfaceAppearanceSet", map[string]any{"accountId": "self", "look": "paper", "draw": "plain"})
+	if set["look"] != "paper" || set["mayManage"] != true {
+		t.Errorf("the owner's set: %v", set)
+	}
+	if v := ok("owner", "interfaceViewRead", nil); object(v, "look")["id"] != "paper" || v["version"] != b {
+		t.Errorf("after the owner set paper the view is %v, version %v", object(v, "look")["id"], v["version"])
+	}
+	if v := ok("viewer", "interfaceViewRead", map[string]any{"look": "quiet"}); object(v, "look")["id"] != "quiet" {
+		t.Errorf("a view with the look quiet named is %v", object(v, "look")["id"])
+	}
+	if a := mustRun("viewer", "interfaceAppearanceRead", self); a["look"] != "paper" {
+		t.Errorf("a view with another look changed the stored look to %v", a["look"])
+	}
+	appearances := rows("v1:interface:interfaceAppearance")
+	if len(appearances) != 1 || !sameUser(fmt.Sprint(appearances[0]["firstSetBy"]), people["owner"].id) || appearances[0]["look"] != "paper" {
+		t.Errorf("the appearance rows: %v", appearances)
+	}
+	t.Log("the owner set paper: the view of identity/sign-in has the look paper; a view naming quiet is quiet and saves nothing; one appearance row, firstSetBy the owner")
+
+	// A brand kit made with Branding's own operations, chosen as the default.
+	starterKit := mustRun("owner", "brandKitResolve", self)
+	kit := mustRun("owner", "brandKitCreate", map[string]any{"accountId": "self", "name": "Harbor",
+		"light": map[string]any{"background": "#f7f9fc", "text": "#101828", "accent": "#1d4ed8", "onAccent": "#ffffff"},
+		"dark":  map[string]any{"background": "#0b1220", "text": "#e6eaf2", "accent": "#7aa2ff", "onAccent": "#0b1220"}})
+	symbol := []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><path d="M0 0h64v64H0z" fill="#1F6F4A"/></svg>`)
+	mustRun("owner", "brandAssetUpload", map[string]any{"accountId": "self", "kitId": kit["kitId"], "expectedRevision": kit["revision"],
+		"kind": "symbol", "mode": "any", "description": "Mark", "content": base64.StdEncoding.EncodeToString(symbol)})
+	mustRun("owner", "brandKitSelectDefault", map[string]any{"accountId": "self", "kitId": kit["kitId"], "expectedDefaultId": starterKit["kitId"]})
+	branded := ok("viewer", "interfaceViewRead", nil)
+	brand := object(branded, "brand")
+	mark, _ := brand["mark"].(string)
+	if brand["name"] != "Harbor" || !strings.HasPrefix(mark, "data:image/svg+xml;base64,") || mark != "data:image/svg+xml;base64,"+base64.StdEncoding.EncodeToString(symbol) {
+		t.Errorf("the brand after the owner chose a kit: name %v, mark %.40q", brand["name"], mark)
+	}
+	if light := object(object(branded, "colours"), "light"); light["background"] != "#F7F9FC" || light["accent"] != "#1D4ED8" {
+		t.Errorf("the kit's colours: %v", light)
+	}
+	t.Logf("the owner made the kit Harbor with an SVG symbol of mode any and chose it: the view's brand is %q, its mark %.30s…, its light background %v",
+		brand["name"], mark, object(object(branded, "colours"), "light")["background"])
 }
 
 // enrolAs enrols a person under an id of the test's choosing, so that two

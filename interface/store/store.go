@@ -1,7 +1,8 @@
 // Package store is the interface's own part of the node: the versions of its
-// screens made for an account, the votes on them and the version each
-// account shows, kept as records of the domain interface, and the operations
-// on them, run by the plug-in interfaceStore.
+// screens made for an account, the votes on them, the version each account
+// shows and the account's look, kept as records of the domain interface; the
+// operations on them, run by the plug-in interfaceStore; and the view of a
+// screen put together for a person or for a visitor before sign-in.
 package store
 
 import (
@@ -9,11 +10,14 @@ import (
 	"embed"
 	"encoding/json"
 	"errors"
+	"os"
 	"time"
 
 	memorynodes "github.com/MemQL/Engine/component/database/memory-nodes"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/Engine/dsl"
+
+	"github.com/MemQL/OS/interface/catalogue"
 )
 
 //go:embed *.memql memql.toml
@@ -29,6 +33,8 @@ const (
 	voteConcept    = "v1:interface:interfaceVote"
 	choiceConcept  = "v1:interface:interfaceChoice"
 
+	appearanceConcept = "v1:interface:interfaceAppearance"
+
 	resultConcept = "integration:" + PluginName + ":result"
 )
 
@@ -38,11 +44,15 @@ const (
 	opGenerate = "versionGenerate"
 	opVote     = "versionVote"
 	opSelect   = "defaultSelect"
+
+	opAppearanceRead = "appearanceRead"
+	opAppearanceSet  = "appearanceSet"
+	opViewRead       = "viewRead"
 )
 
 func init() {
 	dsl.RegisterTree("interface", tree)
-	for _, concept := range []string{versionConcept, voteConcept, choiceConcept} {
+	for _, concept := range []string{versionConcept, voteConcept, choiceConcept, appearanceConcept} {
 		memql.RegisterOrganizationOwned(concept, "app:interface")
 		memql.RegisterWriteGuard(concept, guardWrite)
 	}
@@ -51,35 +61,59 @@ func init() {
 		if !ok {
 			return nil, errors.New("the interface store requires the instance engine")
 		}
-		return &service{people: engine, rows: engineRows{engine}, now: time.Now}, nil
+		return &service{
+			people: engine, rows: engineRows{engine}, now: time.Now,
+			screens: catalogue.Screen, brandName: fallbackName(os.Getenv("MEMQL_IDENTITY_BRAND_NAME")),
+		}, nil
 	})
 }
 
-// service runs the operations. Its reader is set by the wiring.
+// service runs the operations. Its reader and its brands are set by the
+// wiring.
 type service struct {
-	people people
-	rows   rows
-	reader reader
-	now    func() time.Time
+	people  people
+	rows    rows
+	reader  reader
+	now     func() time.Time
+	screens func(name string) (catalogue.Entry, bool) // the catalogue
+	brands  brands                                    // Branding, or nil when the node has none
+	// brandName is the name a screen shows when the account's brand gives none.
+	brandName string
 }
 
 func (*service) IntegrationName() string { return PluginName }
 
 func (s *service) Capabilities() []memql.IntegrationCapability {
 	var caps []memql.IntegrationCapability
-	for _, op := range []string{opList, opGenerate, opVote, opSelect} {
+	add := func(op string, run func(context.Context, map[string]any) (id string, row any, err error)) {
 		caps = append(caps, memql.IntegrationCapability{Name: op, Handler: func(ctx context.Context, args map[string]any, _ int) ([]memorynodes.MemoryNode, error) {
-			l, err := s.do(ctx, op, args)
+			id, row, err := run(ctx, args)
 			if err != nil {
 				return nil, err
 			}
-			payload, err := json.Marshal(l)
+			payload, err := json.Marshal(row)
 			if err != nil {
 				return nil, err
 			}
-			return []memorynodes.MemoryNode{{ID: l.Screen, Concept: resultConcept, Type: memorynodes.NodeTypeObject, CreatedAt: s.now().UTC(), Payload: payload}}, nil
+			return []memorynodes.MemoryNode{{ID: id, Concept: resultConcept, Type: memorynodes.NodeTypeObject, CreatedAt: s.now().UTC(), Payload: payload}}, nil
 		}})
 	}
+	for _, op := range []string{opList, opGenerate, opVote, opSelect} {
+		add(op, func(ctx context.Context, args map[string]any) (string, any, error) {
+			l, err := s.do(ctx, op, args)
+			return l.Screen, l, err
+		})
+	}
+	for _, op := range []string{opAppearanceRead, opAppearanceSet} {
+		add(op, func(ctx context.Context, args map[string]any) (string, any, error) {
+			a, err := s.appearance(ctx, op, args)
+			return a.AccountID, a, err
+		})
+	}
+	add(opViewRead, func(ctx context.Context, args map[string]any) (string, any, error) {
+		v, err := s.viewRead(ctx, args)
+		return v.Screen, v, err
+	})
 	return caps
 }
 
