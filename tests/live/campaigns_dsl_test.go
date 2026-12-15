@@ -201,3 +201,18 @@ func TestCampaignsSignupContracts(t *testing.T) {
 		}
 	}
 }
+
+// A sign-up after an expired confirmation reads the person's runs as the
+// instance: across owners, so the query asks for the cluster owner, and is
+// the server's alone, so it needs internal origin as well.
+func TestCampaignsMembershipScanContract(t *testing.T) {
+	const header = "query journeyEnrollment recipientJourneyEnrollments"
+	annotations, body := appDecl(t, "campaigns", "queries", header)
+	if want := []string{"@actor", "@serverOnly"}; !slices.Equal(annotations, want) {
+		t.Errorf("%s is annotated %v, want %v", header, annotations, want)
+	}
+	want := `args { recipientId string! } filter row => actor.isClusterOwner == true && row.recipientId == args.recipientId sort "row.createdAt", "asc" paginate 100 shape journeyEnrollmentFull`
+	if got := strings.Join(body, " "); got != want {
+		t.Errorf("%s is %q, want %q", header, got, want)
+	}
+}

@@ -310,9 +310,11 @@ func (w *Worker) signupSettled(ctx context.Context, row map[string]any, signupID
 //
 //  1. no lock: the form's values; the binding, which names the audience; the
 //     answers that need no lock (an address that signed up already, or that
-//     its organization may not mail); the rows the mailbox holds; for a new
-//     mailbox, the audience's size against its ceiling; and the binding's
-//     audience and the caller's right to send;
+//     its organization may not mail), where a new post after a confirmation
+//     ran out starts the membership again (renewExpiredSignup, under locks of
+//     its own); the rows the mailbox holds; for a new mailbox, the audience's
+//     size against its ceiling; and the binding's audience and the caller's
+//     right to send;
 //  2. the locks, site then audience, the order every newsletter change takes
 //     them in;
 //  3. under them, for at most signupLockedPhase, only what must be exact when
@@ -356,6 +358,11 @@ func (w *Worker) handleSubscribe(ctx context.Context, args map[string]any, _ int
 	if settled, err := w.signupSettled(ctx, row, signupID, address); err != nil {
 		return nil, err
 	} else if settled {
+		// Here and not under the locks below: the renewal takes them itself,
+		// and under them would wait for its own keys.
+		if err := w.renewExpiredSignup(ctx, row, args, signupID, address); err != nil {
+			return nil, err
+		}
 		return accepted()
 	}
 	// A form never reopens a mailbox that opted out: any of its rows that did

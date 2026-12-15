@@ -481,3 +481,16 @@ query recipient audienceRosterForSend {
   paginate  500
   shape     recipientFull
 }
+
+/// The runs of one recipient, across owners, oldest first: whether a membership's confirmation ran
+/// out. actor.userId scoping would miss other owners' runs, so it asks for the cluster owner and
+/// internal origin both.
+@actor
+@serverOnly
+query journeyEnrollment recipientJourneyEnrollments {
+  args { recipientId string! }
+  filter row => actor.isClusterOwner == true && row.recipientId == args.recipientId
+  sort "row.createdAt", "asc"
+  paginate 100
+  shape journeyEnrollmentFull
+}

@@ -208,9 +208,10 @@ type signupStatement struct {
 
 // signupEngine is the engine behind a sign-up's Store, in memory. It answers
 // the reads a sign-up makes from the rows it holds -- each site and its
-// binding, the audiences and their members, the two do-not-mail lists -- and
-// keeps the rows the sign-up writes (consent grants, recipients, sign-ups),
-// which it then answers too. A test can answer a statement by prefix instead,
+// binding, the audiences and their members, the two do-not-mail lists, the
+// runs of each person's journeys -- and keeps the rows the sign-up writes
+// (consent grants, recipients, sign-ups, a membership started again), which it
+// then answers too. A test can answer a statement by prefix instead,
 // make the next one fail, hold the next one until released, or run a hook
 // after one succeeds. Each statement is recorded with the keys its gate held
 // then, the actor's user id, the account the call stated, and whether its
@@ -227,6 +228,7 @@ type signupEngine struct {
 	optOuts   map[string]map[string]any // the organizations' opt-outs, by suppression id
 	consents  map[string]map[string]any // by bare event id
 	signups   map[string]map[string]any // by bare sign-up id
+	enrolled  []map[string]any          // every journey run, as journeyEnrollmentFull, oldest first
 	answers   map[string]fakeAnswer
 	failures  map[string]error
 	blocks    map[string]*signupBlock
@@ -386,6 +388,26 @@ func (e *signupEngine) answerTo(s signupStatement) fakeAnswer {
 			}
 		}
 		return fakeAnswer{rows: []map[string]any{{"count": n}}}
+	case "query recipientById":
+		for _, m := range e.members {
+			if bare(str(m, "id")) == arg("recipientId") {
+				return one(m)
+			}
+		}
+	case "query recipientJourneyEnrollments":
+		var rows []map[string]any
+		for _, run := range e.enrolled {
+			if bare(str(run, "recipientId")) == arg("recipientId") {
+				rows = append(rows, maps.Clone(run))
+			}
+		}
+		return fakeAnswer{rows: rows}
+	case "mutation restartRecipientMembership":
+		for _, m := range e.members {
+			if bare(str(m, "id")) == arg("recipientId") {
+				m["subscriptionStatus"], m["joinedAt"], m["confirmedAt"] = str(s.args, "subscriptionStatus"), str(s.args, "joinedAt"), str(s.args, "confirmedAt")
+			}
+		}
 	case "mutation recordConsentGrant":
 		e.consents[arg("eventId")] = map[string]any{
 			"id": "v1:campaigns:consentEvent:" + arg("eventId"), "ownerUserId": s.user, "accountId": str(s.args, "accountId"),
