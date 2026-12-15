@@ -1,9 +1,10 @@
 // Views for the drawing tests, put together from the parts Go writes
 // (test/data/parts.json), and a stage to draw them on.
-import { parseView, type Arrangement, type Contents, type View } from "../src/view";
-import type { FlowState } from "../src/state";
+import { parseView, type Arrangement, type Collection, type Contents, type View } from "../src/view";
+import type { FlowState, Item } from "../src/state";
 import type { Drawing, Mode } from "../src/draw/way";
 import { plain } from "../src/draw/plain/plain";
+import { ok } from "./harness";
 import partsJSON from "./data/parts.json";
 
 export type LookId = "quiet" | "paper";
@@ -161,33 +162,107 @@ export function stateAt(step: string, notice?: string): FlowState {
   return { step, busy: false, held: false, values: {}, ...(notice ? { notice: { id: notice } } : {}) };
 }
 
-/** Each step of the view, with its first notice when it has any. */
+/**
+ * What a flow hands the drawing at the step: a value for each fact, three
+ * options for each choice that has none of its own, and three items for a
+ * collection.
+ */
+export function supplied(view: View, step: string): Pick<FlowState, "facts" | "options" | "items"> {
+  const s = view.contents.steps.find((x) => x.id === step);
+  if (!s) {
+    throw new Error(`the screen has no step ${step}`);
+  }
+  const out: Pick<FlowState, "facts" | "options" | "items"> = {};
+  if (s.facts?.length) {
+    out.facts = Object.fromEntries(s.facts.map((f) => [f.id, `The ${f.label.toLowerCase()}`]));
+  }
+  for (const f of s.fields ?? []) {
+    if (f.kind === "choice" && !f.options?.length) {
+      out.options = { ...out.options, [f.id]: [{ id: "first", label: "First" }, { id: "second", label: "Second" }, { id: "third", label: "Third" }] };
+    }
+  }
+  if (s.collection) {
+    out.items = itemsOf(s.collection, 3);
+  }
+  return out;
+}
+
+/**
+ * n items for the collection, v1 to vn: the first marked "Default" with a
+ * note, the second with its first toggle on, the third without its last
+ * action. label gives each item's label.
+ */
+export function itemsOf(c: Collection, n: number, label: (i: number) => string = (i) => `Version ${i + 1}`): Item[] {
+  const toggle = c.actions?.find((a) => a.toggle);
+  const last = c.actions?.[c.actions.length - 1];
+  return Array.from({ length: n }, (_, i) => ({
+    id: `v${i + 1}`,
+    label: label(i),
+    ...(i % 3 === 0 ? { marks: ["Default"], note: "Starter" } : {}),
+    ...(i % 3 === 1 && toggle ? { on: [toggle.id] } : {}),
+    ...(i % 3 === 2 && last ? { off: [last.id] } : {}),
+  }));
+}
+
+/** Each step of the view, with its first notice when it has any, and what a flow supplies for it. */
 export function stepsOf(view: View): FlowState[] {
-  return view.contents.steps.map((s) => stateAt(s.id, s.notices?.[0]?.id));
+  return view.contents.steps.map((s) => ({ ...stateAt(s.id, s.notices?.[0]?.id), ...supplied(view, s.id) }));
 }
 
 /** A view drawn the plain way on a stage of the width. */
 export interface Drawn {
   host: HTMLElement;
   drawing: Drawing;
-  /** Each call of act, in order. */
-  acts: { does: string; values: Record<string, string> }[];
+  /** Each call of act, in order, with the item when there is one. */
+  acts: { does: string; values: Record<string, string>; item?: string }[];
 }
 
 /** Draws the view at the state on a new stage of the width. */
 export function drawAt(view: View, state: FlowState, width: number, options?: { mode?: Mode; inert?: boolean }): Drawn {
   const host = stage(width);
   const acts: Drawn["acts"] = [];
-  const drawing = plain.mount(host, view, state, (does, values) => acts.push({ does, values }), options);
+  const drawing = plain.mount(host, view, state, (does, values, item) => {
+    acts.push(item === undefined ? { does, values } : { does, values, item });
+  }, options);
   return { host, drawing, acts };
 }
 
-/** The element of the role in the host, or null. */
-export function role(host: HTMLElement, name: string): HTMLElement | null {
-  return host.querySelector<HTMLElement>(`[data-role="${name}"]`);
+/**
+ * The elements of the selector that belong to the drawing in the host, and
+ * not to a preview drawn inside it.
+ */
+export function own<E extends Element = HTMLElement>(host: HTMLElement, selector: string): E[] {
+  return [...host.querySelectorAll<E>(selector)].filter((e) => e.closest(".mi") === host);
 }
 
-/** The action buttons of weight primary in the host. */
+/** The element of the role in the host, not in a preview inside it, or null. */
+export function role(host: HTMLElement, name: string): HTMLElement | null {
+  return own(host, `[data-role="${name}"]`)[0] ?? null;
+}
+
+/** The action buttons of weight primary in the host, not in a preview inside it. */
 export function primaries(host: HTMLElement): HTMLButtonElement[] {
-  return [...host.querySelectorAll<HTMLButtonElement>('button[data-weight="primary"]')];
+  return own<HTMLButtonElement>(host, 'button[data-weight="primary"]');
+}
+
+/**
+ * Fails unless every button and input of the drawing in the host is at least
+ * 44 by 44 pixels. A radio button's target is the label around it: a press
+ * anywhere on the label picks the option. A preview's controls are inert and
+ * are not targets.
+ */
+export function targets(name: string, host: HTMLElement): void {
+  for (const el of own(host, "button, input")) {
+    const radio = el instanceof HTMLInputElement && el.type === "radio";
+    const target = radio ? el.closest("label") : el;
+    ok(target, `${name}: the radio button ${el.getAttribute("value")} has no label around it`);
+    const r = target.getBoundingClientRect();
+    const what = el.dataset.action ?? el.dataset.itemAction ?? (el.id || el.getAttribute("value"));
+    ok(r.width >= 44 && r.height >= 44, `${name}: ${el.tagName} ${what} is ${r.width} by ${r.height}`);
+  }
+}
+
+/** Fails unless the host scrolls sideways no further than its width. */
+export function noSideways(name: string, host: HTMLElement, width: number): void {
+  ok(host.scrollWidth <= width, `${name}: scrollWidth ${host.scrollWidth}`);
 }

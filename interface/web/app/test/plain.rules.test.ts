@@ -1,6 +1,6 @@
 // The house rules, held by the plain way to draw for every version it draws.
 import { test, ok, same } from "./harness";
-import { SCREENS, contentsOf, drawAt, everyView, parts, primaries, stateAt, stepsOf, unstage, viewOf, viewWith } from "./fixtures";
+import { SCREENS, contentsOf, drawAt, everyView, noSideways, parts, primaries, stateAt, stepsOf, supplied, targets, unstage, viewOf, viewWith } from "./fixtures";
 import type { Arrangement, View } from "../src/view";
 import type { FlowState } from "../src/state";
 import sampleJSON from "./data/sample.json";
@@ -23,19 +23,6 @@ function overEvery(check: (name: string, host: HTMLElement, view: View, state: F
   }
 }
 
-/** Fails unless every button and input in the host is at least 44 by 44 pixels. */
-function targets(name: string, host: HTMLElement): void {
-  for (const el of host.querySelectorAll<HTMLElement>("button, input")) {
-    const r = el.getBoundingClientRect();
-    ok(r.width >= 44 && r.height >= 44, `${name}: ${el.tagName} ${el.dataset.action ?? el.id} is ${r.width} by ${r.height}`);
-  }
-}
-
-/** Fails unless the host scrolls sideways no further than its width. */
-function noSideways(name: string, host: HTMLElement, width: number): void {
-  ok(host.scrollWidth <= width, `${name}: scrollWidth ${host.scrollWidth}`);
-}
-
 /**
  * Fails if any role element clips what it holds. A pixel is allowed for
  * rounding: the browser rounds scrollHeight and clientHeight separately.
@@ -55,8 +42,20 @@ test("plain has at most one primary action per step", () => {
 
 test("plain labels every field", () => {
   overEvery((name, host, view, state) => {
-    const fields = view.contents.steps.find((s) => s.id === state.step)?.fields ?? [];
-    same(host.querySelectorAll("input").length, fields.length, `${name}: inputs`);
+    const all = view.contents.steps.find((s) => s.id === state.step)?.fields ?? [];
+    const fields = all.filter((f) => f.kind !== "choice");
+    same(host.querySelectorAll("input:not([type=radio])").length, fields.length, `${name}: text boxes`);
+    const choices = all.filter((f) => f.kind === "choice" && (f.options ?? state.options?.[f.id] ?? []).length > 0);
+    same(host.querySelectorAll("fieldset").length, choices.length, `${name}: choices`);
+    for (const f of choices) {
+      const options = f.options ?? state.options![f.id]!;
+      const radios = [...host.querySelectorAll<HTMLInputElement>(`input[type=radio][name="${CSS.escape(f.id)}"]`)];
+      same(radios.length, options.length, `${name}: radio buttons of ${f.id}`);
+      const set = radios[0]!.closest("fieldset")!;
+      same(set.querySelector("legend")?.textContent, f.label, `${name}: the legend of ${f.id}`);
+      ok(set.querySelector("legend")!.getBoundingClientRect().height > 0, `${name}: the legend of ${f.id} has no height`);
+      radios.forEach((r, i) => same(r.closest("label")?.textContent, options[i]!.label, `${name}: the label of ${f.id} ${r.value}`));
+    }
     for (const f of fields) {
       const input = host.querySelector<HTMLInputElement>(`input#${CSS.escape(f.id)}`);
       ok(input, `${name}: no input ${f.id}`);
@@ -223,6 +222,28 @@ test("plain keeps the house rules for 60 generated versions of each screen", () 
         noSideways(name, host, 320);
         targets(name, host);
         ok(primaries(host).length <= 1, `${name}: more than one primary action`);
+      });
+    }
+  } finally {
+    unstage();
+  }
+});
+
+test("plain keeps the house rules for 60 generated versions of each signed-in screen", () => {
+  try {
+    for (const screen of ["os/home", "os/screens", "os/sandbox"]) {
+      ok(SCREENS.includes(screen), `plain does not draw ${screen}`);
+      const list = sample[screen]!;
+      same(list.length, 60, `${screen}: versions`);
+      list.forEach((a, i) => {
+        const view = viewWith(a, `sample-${i}`, "quiet", "neutral", `${screen}, generated version ${i}`);
+        for (const s of view.contents.steps) {
+          const name = `${screen}, generated version ${i} at ${s.id}`;
+          const { host } = drawAt(view, { ...stateAt(s.id, s.notices?.[0]?.id), ...supplied(view, s.id) }, 320);
+          noSideways(name, host, 320);
+          targets(name, host);
+          ok(primaries(host).length <= 1, `${name}: more than one primary action`);
+        }
       });
     }
   } finally {

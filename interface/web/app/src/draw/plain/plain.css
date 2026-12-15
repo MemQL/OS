@@ -1,43 +1,32 @@
 /* The plain way to draw. Every colour and size comes from a custom property
    the code sets on the host: the look's values as --mi-<name>, the palettes
-   as --mi-l-<colour> and --mi-d-<colour>. Logical properties only. */
+   as --mi-l-<colour> and --mi-d-<colour>. Logical properties only.
 
-/* The colours in use, by mode. */
-.mi,
-.mi[data-mode="light"] {
-  color-scheme: light;
-  --mi-c-background: var(--mi-l-background);
-  --mi-c-surface: var(--mi-l-surface);
-  --mi-c-text: var(--mi-l-text);
-  --mi-c-textQuiet: var(--mi-l-textQuiet);
-  --mi-c-line: var(--mi-l-line);
-  --mi-c-lineStrong: var(--mi-l-lineStrong);
-  --mi-c-accent: var(--mi-l-accent);
-  --mi-c-accentEdge: var(--mi-l-accentEdge);
-  --mi-c-onAccent: var(--mi-l-onAccent);
-  --mi-c-focus: var(--mi-l-focus);
-  --mi-c-problem: var(--mi-l-problem);
-  --mi-c-success: var(--mi-l-success);
-}
+   Every rule is scoped to one drawing: its root is the host (:scope), and
+   it stops at a drawing inside it, such as an item's preview, which its own
+   rules draw. So a preview looks as its own version does, whatever the page
+   around it is. */
 
-.mi[data-mode="dark"] {
-  color-scheme: dark;
-  --mi-c-background: var(--mi-d-background);
-  --mi-c-surface: var(--mi-d-surface);
-  --mi-c-text: var(--mi-d-text);
-  --mi-c-textQuiet: var(--mi-d-textQuiet);
-  --mi-c-line: var(--mi-d-line);
-  --mi-c-lineStrong: var(--mi-d-lineStrong);
-  --mi-c-accent: var(--mi-d-accent);
-  --mi-c-accentEdge: var(--mi-d-accentEdge);
-  --mi-c-onAccent: var(--mi-d-onAccent);
-  --mi-c-focus: var(--mi-d-focus);
-  --mi-c-problem: var(--mi-d-problem);
-  --mi-c-success: var(--mi-d-success);
-}
+@scope (.mi) to (:scope .mi) {
+  /* The colours in use, by mode. */
+  :scope,
+  :scope[data-mode="light"] {
+    color-scheme: light;
+    --mi-c-background: var(--mi-l-background);
+    --mi-c-surface: var(--mi-l-surface);
+    --mi-c-text: var(--mi-l-text);
+    --mi-c-textQuiet: var(--mi-l-textQuiet);
+    --mi-c-line: var(--mi-l-line);
+    --mi-c-lineStrong: var(--mi-l-lineStrong);
+    --mi-c-accent: var(--mi-l-accent);
+    --mi-c-accentEdge: var(--mi-l-accentEdge);
+    --mi-c-onAccent: var(--mi-l-onAccent);
+    --mi-c-focus: var(--mi-l-focus);
+    --mi-c-problem: var(--mi-l-problem);
+    --mi-c-success: var(--mi-l-success);
+  }
 
-@media (prefers-color-scheme: dark) {
-  .mi[data-mode="auto"] {
+  :scope[data-mode="dark"] {
     color-scheme: dark;
     --mi-c-background: var(--mi-d-background);
     --mi-c-surface: var(--mi-d-surface);
@@ -52,438 +41,620 @@
     --mi-c-problem: var(--mi-d-problem);
     --mi-c-success: var(--mi-d-success);
   }
-}
 
-/* Motion: the look's two times, and none when the person asks for less. */
-.mi {
-  --mi-fast: var(--mi-look-fast);
-  --mi-base: var(--mi-look-base);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .mi {
-    --mi-fast: 0ms;
-    --mi-base: 0ms;
+  @media (prefers-color-scheme: dark) {
+    :scope[data-mode="auto"] {
+      color-scheme: dark;
+      --mi-c-background: var(--mi-d-background);
+      --mi-c-surface: var(--mi-d-surface);
+      --mi-c-text: var(--mi-d-text);
+      --mi-c-textQuiet: var(--mi-d-textQuiet);
+      --mi-c-line: var(--mi-d-line);
+      --mi-c-lineStrong: var(--mi-d-lineStrong);
+      --mi-c-accent: var(--mi-d-accent);
+      --mi-c-accentEdge: var(--mi-d-accentEdge);
+      --mi-c-onAccent: var(--mi-d-onAccent);
+      --mi-c-focus: var(--mi-d-focus);
+      --mi-c-problem: var(--mi-d-problem);
+      --mi-c-success: var(--mi-d-success);
+    }
   }
-}
 
-/* The options, as the sizes the rules below use. */
-.mi[data-density="compact"] { --mi-control: var(--mi-control-compact); --mi-gap: var(--mi-space-4); --mi-pad: var(--mi-space-5); }
-.mi[data-density="normal"] { --mi-control: var(--mi-control-normal); --mi-gap: var(--mi-space-5); --mi-pad: var(--mi-space-6); }
-.mi[data-density="roomy"] { --mi-control: var(--mi-control-roomy); --mi-gap: var(--mi-space-6); --mi-pad: var(--mi-space-7); }
+  /* Motion: the look's two times, and none when the person asks for less. */
+  :scope {
+    --mi-fast: var(--mi-look-fast);
+    --mi-base: var(--mi-look-base);
+  }
 
-.mi[data-width="narrow"] { --mi-width: 24rem; }
-.mi[data-width="medium"] { --mi-width: 32rem; }
-.mi[data-width="wide"] { --mi-width: 44rem; }
+  @media (prefers-reduced-motion: reduce) {
+    :scope {
+      --mi-fast: 0ms;
+      --mi-base: 0ms;
+    }
+  }
 
-.mi[data-brand-size="small"] { --mi-mark-size: var(--mi-mark-small); --mi-name-size: var(--mi-name-small); }
-.mi[data-brand-size="medium"] { --mi-mark-size: var(--mi-mark-medium); --mi-name-size: var(--mi-name-medium); }
-.mi[data-brand-size="large"] { --mi-mark-size: var(--mi-mark-large); --mi-name-size: var(--mi-name-large); }
+  /* The options, as the sizes the rules below use. */
+  :scope[data-density="compact"] { --mi-control: var(--mi-control-compact); --mi-gap: var(--mi-space-4); --mi-pad: var(--mi-space-5); }
+  :scope[data-density="normal"] { --mi-control: var(--mi-control-normal); --mi-gap: var(--mi-space-5); --mi-pad: var(--mi-space-6); }
+  :scope[data-density="roomy"] { --mi-control: var(--mi-control-roomy); --mi-gap: var(--mi-space-6); --mi-pad: var(--mi-space-7); }
 
-/* The host. It folds by its own width, not the window's. */
-.mi {
-  container: mi / inline-size;
-  display: grid;
-  box-sizing: border-box;
-  min-block-size: 100%;
-  --mi-edge: var(--mi-space-6);
-  --mi-inset: 0px;
-  background-color: var(--mi-c-background);
-  color: var(--mi-c-text);
-  font-family: var(--mi-font-text);
-  font-size: var(--mi-size-body);
-  font-weight: var(--mi-weight-regular);
-  line-height: var(--mi-leading-body);
-  letter-spacing: var(--mi-tracking-body);
-  overflow-wrap: anywhere;
-}
+  :scope[data-width="narrow"] { --mi-width: 24rem; }
+  :scope[data-width="medium"] { --mi-width: 32rem; }
+  :scope[data-width="wide"] { --mi-width: 44rem; }
 
-.mi *,
-.mi *::before,
-.mi *::after {
-  box-sizing: border-box;
-}
+  :scope[data-brand-size="small"] { --mi-mark-size: var(--mi-mark-small); --mi-name-size: var(--mi-name-small); }
+  :scope[data-brand-size="medium"] { --mi-mark-size: var(--mi-mark-medium); --mi-name-size: var(--mi-name-medium); }
+  :scope[data-brand-size="large"] { --mi-mark-size: var(--mi-mark-large); --mi-name-size: var(--mi-name-large); }
 
-.mi[data-surface="panel"] { --mi-inset: var(--mi-pad); }
+  /* The host. It folds by its own width, not the window's. */
+  :scope {
+    container: mi / inline-size;
+    display: grid;
+    box-sizing: border-box;
+    min-block-size: 100%;
+    --mi-edge: var(--mi-space-6);
+    --mi-inset: 0px;
+    background-color: var(--mi-c-background);
+    color: var(--mi-c-text);
+    font-family: var(--mi-font-text);
+    font-size: var(--mi-size-body);
+    font-weight: var(--mi-weight-regular);
+    line-height: var(--mi-leading-body);
+    letter-spacing: var(--mi-tracking-body);
+    overflow-wrap: anywhere;
+  }
 
-/* The frame and its regions. */
-.mi-frame {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr);
-  min-block-size: 100%;
-  min-inline-size: 0;
-}
+  :scope *,
+  :scope *::before,
+  :scope *::after {
+    box-sizing: border-box;
+  }
 
-.mi main {
-  display: grid;
-  place-items: center;
-  align-content: center;
-  min-inline-size: 0;
-  padding: var(--mi-edge);
-}
+  :scope[data-surface="panel"] { --mi-inset: var(--mi-pad); }
 
-/* split: the aside takes two fifths, on the side asideSide names. */
-.mi[data-frame="split"] .mi-frame { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
-.mi[data-frame="split"][data-aside-side="end"] .mi-frame { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
-.mi[data-frame="split"] [data-region="aside"] { grid-row: 1; grid-column: 1; }
-.mi[data-frame="split"] main { grid-row: 1; grid-column: 2; }
-.mi[data-frame="split"][data-aside-side="end"] [data-region="aside"] { grid-column: 2; }
-.mi[data-frame="split"][data-aside-side="end"] main { grid-column: 1; }
-
-.mi [data-region="aside"],
-.mi [data-region="backdrop"] {
-  background-color: var(--mi-c-accent);
-  color: var(--mi-c-onAccent);
-  min-inline-size: 0;
-}
-
-.mi [data-region="aside"] {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: var(--mi-edge);
-  border-inline-end: var(--mi-line) solid var(--mi-c-accentEdge);
-}
-
-.mi[data-aside-side="end"] [data-region="aside"] {
-  border-inline-end: none;
-  border-inline-start: var(--mi-line) solid var(--mi-c-accentEdge);
-}
-
-.mi [data-region="aside"] [data-role="brand"] {
-  justify-content: center;
-  text-align: center;
-}
-
-/* top: the bar across the top, the column centred below it. */
-.mi[data-frame="top"] .mi-frame { grid-template-rows: auto minmax(0, 1fr); }
-
-.mi [data-region="bar"] {
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  min-inline-size: 0;
-  padding-block: var(--mi-space-4);
-  padding-inline: var(--mi-edge);
-  background-color: var(--mi-c-background);
-  border-block-end: var(--mi-line) solid var(--mi-c-line);
-}
-
-.mi [data-region="bar"] [data-role="brand"] { flex: 1 1 auto; }
-
-/* full: the backdrop fills the host; the panel is centred on it, a brand in
-   the backdrop above it. */
-.mi[data-frame="full"] .mi-frame {
-  grid-template-columns:
-    minmax(var(--mi-edge), 1fr)
-    minmax(0, calc(var(--mi-width) + 2 * var(--mi-inset)))
-    minmax(var(--mi-edge), 1fr);
-  grid-template-rows: minmax(var(--mi-edge), 1fr) auto auto minmax(var(--mi-edge), 1fr);
-}
-
-.mi[data-frame="full"] [data-region="backdrop"] {
-  grid-row: 1 / -1;
-  grid-column: 1 / -1;
-  display: grid;
-  grid-template-rows: subgrid;
-  grid-template-columns: subgrid;
-}
-
-.mi[data-frame="full"] [data-region="backdrop"] > [data-role="brand"] {
-  grid-row: 2;
-  grid-column: 2;
-  justify-content: center;
-  text-align: center;
-  margin-block-end: var(--mi-gap);
-}
-
-.mi[data-frame="full"] main {
-  grid-row: 3;
-  grid-column: 2;
-  padding: 0;
-}
-
-/* The column: main's contents, capped by the width option, on the page or on a panel. */
-.mi-column {
-  display: flex;
-  flex-direction: column;
-  gap: var(--mi-gap);
-  inline-size: 100%;
-  min-inline-size: 0;
-  max-inline-size: calc(var(--mi-width) + 2 * var(--mi-inset));
-  padding: var(--mi-inset);
-}
-
-.mi[data-surface="panel"] .mi-column {
-  background-color: var(--mi-c-surface);
-  border: var(--mi-line) solid var(--mi-c-line);
-  border-radius: var(--mi-radius-panel);
-}
-
-.mi[data-frame="full"] .mi-column { border-color: var(--mi-c-accentEdge); }
-
-.mi[data-align="center"] .mi-column { text-align: center; }
-
-/* Below 720 pixels the aside and the backdrop become a band above main, and
-   a panel fills the width. Every start edge lines up with the column's. */
-@container mi (width < 720px) {
+  /* The frame and its regions. */
   .mi-frame {
-    --mi-edge: var(--mi-space-5);
-    --mi-start: max(var(--mi-edge), (100% - var(--mi-width)) / 2);
-  }
-
-  .mi[data-frame="split"] .mi-frame,
-  .mi[data-frame="split"][data-aside-side="end"] .mi-frame,
-  .mi[data-frame="full"] .mi-frame {
+    display: grid;
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    min-block-size: 100%;
+    min-inline-size: 0;
   }
 
-  .mi[data-frame][data-aside-side] [data-region="aside"],
-  .mi[data-frame][data-aside-side] [data-region="backdrop"] {
-    grid-row: 1;
-    grid-column: 1;
+  :scope main {
+    display: grid;
+    place-items: center;
+    align-content: center;
+    min-inline-size: 0;
+    padding: var(--mi-edge);
+  }
+
+  /* split: the aside takes two fifths, on the side asideSide names. */
+  :scope[data-frame="split"] .mi-frame { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+  :scope[data-frame="split"][data-aside-side="end"] .mi-frame { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+  :scope[data-frame="split"] [data-region="aside"] { grid-row: 1; grid-column: 1; }
+  :scope[data-frame="split"] main { grid-row: 1; grid-column: 2; }
+  :scope[data-frame="split"][data-aside-side="end"] [data-region="aside"] { grid-column: 2; }
+  :scope[data-frame="split"][data-aside-side="end"] main { grid-column: 1; }
+
+  :scope [data-region="aside"],
+  :scope [data-region="backdrop"] {
+    background-color: var(--mi-c-accent);
+    color: var(--mi-c-onAccent);
+    min-inline-size: 0;
+  }
+
+  :scope [data-region="aside"] {
     display: flex;
     flex-direction: column;
-    align-items: stretch;
-    padding-block: var(--mi-gap);
-    padding-inline: var(--mi-start);
-    border: none;
-    border-block-end: var(--mi-line) solid var(--mi-c-accentEdge);
+    align-items: center;
+    justify-content: center;
+    padding: var(--mi-edge);
+    border-inline-end: var(--mi-line) solid var(--mi-c-accentEdge);
   }
 
-  .mi[data-frame] [data-region="aside"]:empty,
-  .mi[data-frame] [data-region="backdrop"]:empty {
-    display: none;
+  :scope[data-aside-side="end"] [data-region="aside"] {
+    border-inline-end: none;
+    border-inline-start: var(--mi-line) solid var(--mi-c-accentEdge);
   }
 
-  .mi[data-frame] [data-region="aside"] [data-role="brand"],
-  .mi[data-frame] [data-region="backdrop"] > [data-role="brand"] {
-    justify-content: flex-start;
-    text-align: start;
-    margin: 0;
-  }
-
-  .mi[data-align="center"] [data-region="aside"] [data-role="brand"],
-  .mi[data-align="center"] [data-region="backdrop"] > [data-role="brand"] {
+  :scope [data-region="aside"] [data-role="brand"] {
     justify-content: center;
     text-align: center;
   }
 
-  .mi[data-frame="split"][data-aside-side] main,
-  .mi[data-frame="full"][data-aside-side] main {
+  /* top: the bar across the top, the column centred below it. */
+  :scope[data-frame="top"] .mi-frame { grid-template-rows: auto minmax(0, 1fr); }
+
+  :scope [data-region="bar"] {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    min-inline-size: 0;
+    padding-block: var(--mi-space-4);
+    padding-inline: var(--mi-edge);
+    background-color: var(--mi-c-background);
+    border-block-end: var(--mi-line) solid var(--mi-c-line);
+  }
+
+  :scope [data-region="bar"] [data-role="brand"] { flex: 1 1 auto; }
+
+  /* full: the backdrop fills the host; the panel is centred on it, a brand in
+     the backdrop above it. */
+  :scope[data-frame="full"] .mi-frame {
+    grid-template-columns:
+      minmax(var(--mi-edge), 1fr)
+      minmax(0, calc(var(--mi-width) + 2 * var(--mi-inset)))
+      minmax(var(--mi-edge), 1fr);
+    grid-template-rows: minmax(var(--mi-edge), 1fr) auto auto minmax(var(--mi-edge), 1fr);
+  }
+
+  :scope[data-frame="full"] [data-region="backdrop"] {
+    grid-row: 1 / -1;
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-rows: subgrid;
+    grid-template-columns: subgrid;
+  }
+
+  :scope[data-frame="full"] [data-region="backdrop"] > [data-role="brand"] {
     grid-row: 2;
-    grid-column: 1;
-  }
-
-  .mi[data-frame][data-aside-side] main { padding: var(--mi-edge); }
-
-  .mi [data-region="bar"] { padding-inline: var(--mi-start); }
-
-  /* A panel fills main, edge to edge: the band, the bar or the host's own
-     edges bound it, so it keeps no border or corner of its own. */
-  .mi[data-frame][data-aside-side][data-surface="panel"] main {
-    padding: 0;
-    place-items: stretch;
-    align-content: stretch;
-  }
-
-  .mi[data-surface="panel"] .mi-column {
+    grid-column: 2;
     justify-content: center;
-    max-inline-size: none;
-    padding-inline: var(--mi-start);
-    border: none;
-    border-radius: 0;
+    text-align: center;
+    margin-block-end: var(--mi-gap);
   }
+
+  :scope[data-frame="full"] main {
+    grid-row: 3;
+    grid-column: 2;
+    padding: 0;
+  }
+
+  /* The column: main's contents, capped by the width option, on the page or on a panel. */
+  .mi-column {
+    display: flex;
+    flex-direction: column;
+    gap: var(--mi-gap);
+    inline-size: 100%;
+    min-inline-size: 0;
+    max-inline-size: calc(var(--mi-width) + 2 * var(--mi-inset));
+    padding: var(--mi-inset);
+  }
+
+  :scope[data-surface="panel"] .mi-column {
+    background-color: var(--mi-c-surface);
+    border: var(--mi-line) solid var(--mi-c-line);
+    border-radius: var(--mi-radius-panel);
+  }
+
+  :scope[data-frame="full"] .mi-column { border-color: var(--mi-c-accentEdge); }
+
+  :scope[data-align="center"] .mi-column { text-align: center; }
+
+  /* Below 720 pixels the aside and the backdrop become a band above main, and
+     a panel fills the width. Every start edge lines up with the column's.
+     Some rules below name [data-frame] or [data-aside-side], which the host
+     always has, only to weigh as much as the wide rules they replace. */
+  @container mi (width < 720px) {
+    .mi-frame {
+      --mi-edge: var(--mi-space-5);
+      --mi-start: max(var(--mi-edge), (100% - var(--mi-width)) / 2);
+    }
+
+    :scope[data-frame="split"] .mi-frame,
+    :scope[data-frame="split"][data-aside-side="end"] .mi-frame,
+    :scope[data-frame="full"] .mi-frame {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: auto minmax(0, 1fr);
+    }
+
+    :scope[data-frame][data-aside-side] [data-region="aside"],
+    :scope[data-frame][data-aside-side] [data-region="backdrop"] {
+      grid-row: 1;
+      grid-column: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: stretch;
+      padding-block: var(--mi-gap);
+      padding-inline: var(--mi-start);
+      border: none;
+      border-block-end: var(--mi-line) solid var(--mi-c-accentEdge);
+    }
+
+    :scope[data-frame] [data-region="aside"]:empty,
+    :scope[data-frame] [data-region="backdrop"]:empty {
+      display: none;
+    }
+
+    :scope[data-frame] [data-region="aside"] [data-role="brand"],
+    :scope[data-frame] [data-region="backdrop"] > [data-role="brand"] {
+      justify-content: flex-start;
+      text-align: start;
+      margin: 0;
+    }
+
+    :scope[data-align="center"] [data-region="aside"] [data-role="brand"],
+    :scope[data-align="center"] [data-region="backdrop"] > [data-role="brand"] {
+      justify-content: center;
+      text-align: center;
+    }
+
+    :scope[data-frame="split"][data-aside-side] main,
+    :scope[data-frame="full"][data-aside-side] main {
+      grid-row: 2;
+      grid-column: 1;
+    }
+
+    :scope[data-frame][data-aside-side] main { padding: var(--mi-edge); }
+
+    :scope [data-region="bar"] { padding-inline: var(--mi-start); }
+
+    /* A panel fills main, edge to edge: the band, the bar or the host's own
+       edges bound it, so it keeps no border or corner of its own. */
+    :scope[data-frame][data-aside-side][data-surface="panel"] main {
+      padding: 0;
+      place-items: stretch;
+      align-content: stretch;
+    }
+
+    :scope[data-surface="panel"] .mi-column {
+      justify-content: center;
+      max-inline-size: none;
+      padding-inline: var(--mi-start);
+      border: none;
+      border-radius: 0;
+    }
+  }
+
+  /* The roles. */
+  :scope [data-role="brand"] {
+    display: flex;
+    align-items: center;
+    gap: var(--mi-space-3);
+    min-inline-size: 0;
+    font-family: var(--mi-font-display);
+    font-size: var(--mi-name-size);
+    font-weight: var(--mi-weight-strong);
+    line-height: var(--mi-leading-tight);
+  }
+
+  :scope[data-align="center"] [data-role="brand"] { justify-content: center; }
+
+  .mi-mark {
+    flex: none;
+    display: block;
+    block-size: var(--mi-mark-size);
+    inline-size: auto;
+    max-inline-size: 100%;
+  }
+
+  .mi-name {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+    min-inline-size: 0;
+  }
+
+  /* A tight leading lets a display face's letters reach past the line; the
+     padding holds them inside the title's box, and the margin gives the space back. */
+  :scope [data-role="title"] {
+    margin-block: -0.15em;
+    margin-inline: 0;
+    padding-block: 0.15em;
+    font-family: var(--mi-font-display);
+    font-size: var(--mi-size-title);
+    font-weight: var(--mi-weight-strong);
+    line-height: var(--mi-leading-tight);
+    letter-spacing: var(--mi-tracking-title);
+    color: var(--mi-c-text);
+  }
+
+  :scope [data-role="lead"] {
+    margin: 0;
+    font-size: var(--mi-size-lead);
+    color: var(--mi-c-textQuiet);
+  }
+
+  .mi-notice {
+    --mi-tone: var(--mi-c-textQuiet);
+    text-align: start;
+    color: var(--mi-c-text);
+    padding-block: var(--mi-space-1);
+    padding-inline: var(--mi-space-4) 0;
+    border-inline-start: 3px solid var(--mi-tone);
+  }
+
+  .mi-notice[data-tone="problem"] { --mi-tone: var(--mi-c-problem); }
+  .mi-notice[data-tone="success"] { --mi-tone: var(--mi-c-success); }
+
+  :scope[data-notices="banner"] .mi-notice {
+    padding: var(--mi-space-4);
+    background-color: var(--mi-c-surface);
+  }
+
+  /* On a panel, a banner takes the page's colour, so it still shows. */
+  :scope[data-surface="panel"][data-notices="banner"] .mi-notice { background-color: var(--mi-c-background); }
+
+  .mi-notice p { margin: 0; }
+
+  :scope [data-role="fields"] {
+    display: flex;
+    flex-direction: column;
+    gap: var(--mi-gap);
+    text-align: start;
+  }
+
+  .mi-field {
+    display: flex;
+    flex-direction: column;
+    gap: var(--mi-space-2);
+    min-inline-size: 0;
+  }
+
+  .mi-field label { font-weight: var(--mi-weight-strong); }
+
+  .mi-field input {
+    inline-size: 100%;
+    min-inline-size: 44px;
+    min-block-size: var(--mi-control);
+    margin: 0;
+    padding-block: var(--mi-space-2);
+    padding-inline: var(--mi-control-pad);
+    font: inherit;
+    letter-spacing: inherit;
+    color: var(--mi-c-text);
+    background-color: var(--mi-c-background);
+    border: var(--mi-line) solid var(--mi-c-lineStrong);
+    border-radius: var(--mi-radius-control);
+    transition-property: border-color;
+    transition-duration: var(--mi-fast);
+    transition-timing-function: var(--mi-curve);
+  }
+
+  .mi-field input:focus { border-color: var(--mi-c-focus); }
+
+  .mi-hint {
+    margin: 0;
+    font-size: var(--mi-size-small);
+    color: var(--mi-c-textQuiet);
+  }
+
+  :scope [data-role="actions"] {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--mi-space-3);
+  }
+
+  :scope[data-actions="start"] [data-role="actions"],
+  :scope[data-actions="end"] [data-role="actions"],
+  :scope[data-actions="center"] [data-role="actions"] {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+
+  :scope[data-actions="start"] [data-role="actions"] { justify-content: flex-start; }
+  :scope[data-actions="end"] [data-role="actions"] { justify-content: flex-end; }
+  :scope[data-actions="center"] [data-role="actions"] { justify-content: center; }
+
+  .mi-action {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-block-size: var(--mi-control);
+    min-inline-size: 44px;
+    max-inline-size: 100%;
+    margin: 0;
+    padding-block: var(--mi-space-2);
+    padding-inline: var(--mi-control-pad);
+    font: inherit;
+    font-weight: var(--mi-weight-strong);
+    line-height: var(--mi-leading-tight);
+    letter-spacing: inherit;
+    text-align: center;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+    border: var(--mi-line) solid transparent;
+    border-radius: var(--mi-radius-control);
+    transition-property: background-color, border-color, color;
+    transition-duration: var(--mi-fast);
+    transition-timing-function: var(--mi-curve);
+  }
+
+  .mi-action[data-weight="primary"] {
+    background-color: var(--mi-c-accent);
+    color: var(--mi-c-onAccent);
+    border-color: var(--mi-c-accentEdge);
+  }
+
+  .mi-action[data-weight="secondary"] {
+    background-color: var(--mi-c-background);
+    color: var(--mi-c-text);
+    border-color: var(--mi-c-lineStrong);
+  }
+
+  .mi-action[data-weight="quiet"] {
+    background-color: transparent;
+    color: var(--mi-c-text);
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+
+  .mi-action[aria-disabled="true"] { cursor: not-allowed; }
+
+  /* Facts: each label above its value. */
+  .mi-facts {
+    display: flex;
+    flex-direction: column;
+    gap: var(--mi-space-3);
+    margin: 0;
+    text-align: start;
+  }
+
+  .mi-fact { min-inline-size: 0; }
+
+  .mi-facts dt {
+    font-size: var(--mi-size-small);
+    color: var(--mi-c-textQuiet);
+  }
+
+  .mi-facts dd {
+    margin: 0;
+    font-weight: var(--mi-weight-strong);
+  }
+
+  /* A choice: its options in a row that wraps, each a target of 44 pixels. */
+  .mi-choice {
+    min-inline-size: 0;
+    margin: 0;
+    padding: 0;
+    border: none;
+  }
+
+  .mi-choice legend {
+    padding: 0;
+    margin-block-end: var(--mi-space-2);
+    font-weight: var(--mi-weight-strong);
+  }
+
+  .mi-options {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: var(--mi-space-4);
+  }
+
+  .mi-option {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--mi-space-2);
+    min-block-size: 44px;
+    min-inline-size: 44px;
+    max-inline-size: 100%;
+    cursor: pointer;
+  }
+
+  .mi-option input {
+    flex: none;
+    inline-size: 1.25rem;
+    block-size: 1.25rem;
+    margin: 0;
+    accent-color: var(--mi-c-accent);
+  }
+
+  .mi-option span { min-inline-size: 0; }
+
+  /* A collection: cards in one column below 480 pixels of the host's width,
+     then in as many columns of at least 220 pixels as fit. */
+  .mi-collection {
+    min-inline-size: 0;
+    text-align: start;
+  }
+
+  .mi-items {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--mi-gap);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  @container mi (width >= 480px) {
+    .mi-items { grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); }
+  }
+
+  .mi-empty {
+    margin: 0;
+    color: var(--mi-c-textQuiet);
+  }
+
+  .mi-item {
+    display: flex;
+    flex-direction: column;
+    gap: var(--mi-space-3);
+    min-inline-size: 0;
+    padding: var(--mi-space-4);
+    background-color: var(--mi-c-surface);
+    border: var(--mi-line) solid var(--mi-c-line);
+    border-radius: var(--mi-radius-panel);
+  }
+
+  .mi-item-label {
+    margin: 0;
+    font-size: var(--mi-size-body);
+    font-weight: var(--mi-weight-strong);
+    line-height: var(--mi-leading-tight);
+  }
+
+  .mi-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--mi-space-2);
+    margin: 0;
+    font-size: var(--mi-size-small);
+  }
+
+  .mi-tag {
+    min-inline-size: 0;
+    padding-inline: var(--mi-space-2);
+    border: var(--mi-line) solid var(--mi-c-lineStrong);
+    border-radius: var(--mi-radius-control);
+  }
+
+  .mi-note {
+    margin: 0;
+    font-size: var(--mi-size-small);
+    color: var(--mi-c-textQuiet);
+  }
+
+  .mi-item-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--mi-space-2);
+    margin-block-start: auto;
+  }
+
+  .mi-item-actions .mi-action[aria-pressed="true"] {
+    background-color: var(--mi-c-accent);
+    color: var(--mi-c-onAccent);
+    border-color: var(--mi-c-accentEdge);
+    text-decoration: none;
+  }
+
+  /* An item's preview: a box of 4 to 3 that the drawing in it fills, whole. */
+  .mi-preview {
+    position: relative;
+    container-type: inline-size;
+    aspect-ratio: 4 / 3;
+    overflow: hidden;
+    pointer-events: none;
+  }
+
+  /* Focus. */
+  :scope :focus-visible {
+    outline: 2px solid var(--mi-c-focus);
+    outline-offset: 2px;
+  }
+
+  /* The title takes focus when the step changes, to be read; it is not a control. */
+  :scope [data-role="title"]:focus-visible { outline: none; }
 }
 
-/* The roles. */
-.mi [data-role="brand"] {
-  display: flex;
-  align-items: center;
-  gap: var(--mi-space-3);
-  min-inline-size: 0;
-  font-family: var(--mi-font-display);
-  font-size: var(--mi-name-size);
-  font-weight: var(--mi-weight-strong);
-  line-height: var(--mi-leading-tight);
+/* The drawing in a preview is laid out at 1280 by 960 pixels, as a wide
+   window shows it, and scaled down to the width of its box: tan(atan2())
+   turns the ratio of two lengths into a number. */
+.mi-preview > .mi {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  inline-size: 1280px;
+  block-size: 960px;
+  min-block-size: 0;
+  transform-origin: 0 0;
+  transform: scale(tan(atan2(100cqi, 1280px)));
 }
-
-.mi[data-align="center"] [data-role="brand"] { justify-content: center; }
-
-.mi-mark {
-  flex: none;
-  display: block;
-  block-size: var(--mi-mark-size);
-  inline-size: auto;
-  max-inline-size: 100%;
-}
-
-.mi-name {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  overflow: hidden;
-  min-inline-size: 0;
-}
-
-/* A tight leading lets a display face's letters reach past the line; the
-   padding holds them inside the title's box, and the margin gives the space back. */
-.mi [data-role="title"] {
-  margin-block: -0.15em;
-  margin-inline: 0;
-  padding-block: 0.15em;
-  font-family: var(--mi-font-display);
-  font-size: var(--mi-size-title);
-  font-weight: var(--mi-weight-strong);
-  line-height: var(--mi-leading-tight);
-  letter-spacing: var(--mi-tracking-title);
-  color: var(--mi-c-text);
-}
-
-.mi [data-role="lead"] {
-  margin: 0;
-  font-size: var(--mi-size-lead);
-  color: var(--mi-c-textQuiet);
-}
-
-.mi-notice {
-  --mi-tone: var(--mi-c-textQuiet);
-  text-align: start;
-  color: var(--mi-c-text);
-  padding-block: var(--mi-space-1);
-  padding-inline: var(--mi-space-4) 0;
-  border-inline-start: 3px solid var(--mi-tone);
-}
-
-.mi-notice[data-tone="problem"] { --mi-tone: var(--mi-c-problem); }
-.mi-notice[data-tone="success"] { --mi-tone: var(--mi-c-success); }
-
-.mi[data-notices="banner"] .mi-notice {
-  padding: var(--mi-space-4);
-  background-color: var(--mi-c-surface);
-}
-
-/* On a panel, a banner takes the page's colour, so it still shows. */
-.mi[data-surface="panel"][data-notices="banner"] .mi-notice { background-color: var(--mi-c-background); }
-
-.mi-notice p { margin: 0; }
-
-.mi [data-role="fields"] {
-  display: flex;
-  flex-direction: column;
-  gap: var(--mi-gap);
-  text-align: start;
-}
-
-.mi-field {
-  display: flex;
-  flex-direction: column;
-  gap: var(--mi-space-2);
-  min-inline-size: 0;
-}
-
-.mi-field label { font-weight: var(--mi-weight-strong); }
-
-.mi-field input {
-  inline-size: 100%;
-  min-inline-size: 44px;
-  min-block-size: var(--mi-control);
-  margin: 0;
-  padding-block: var(--mi-space-2);
-  padding-inline: var(--mi-control-pad);
-  font: inherit;
-  letter-spacing: inherit;
-  color: var(--mi-c-text);
-  background-color: var(--mi-c-background);
-  border: var(--mi-line) solid var(--mi-c-lineStrong);
-  border-radius: var(--mi-radius-control);
-  transition-property: border-color;
-  transition-duration: var(--mi-fast);
-  transition-timing-function: var(--mi-curve);
-}
-
-.mi-field input:focus { border-color: var(--mi-c-focus); }
-
-.mi-hint {
-  margin: 0;
-  font-size: var(--mi-size-small);
-  color: var(--mi-c-textQuiet);
-}
-
-.mi [data-role="actions"] {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: var(--mi-space-3);
-}
-
-.mi[data-actions="start"] [data-role="actions"],
-.mi[data-actions="end"] [data-role="actions"],
-.mi[data-actions="center"] [data-role="actions"] {
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: center;
-}
-
-.mi[data-actions="start"] [data-role="actions"] { justify-content: flex-start; }
-.mi[data-actions="end"] [data-role="actions"] { justify-content: flex-end; }
-.mi[data-actions="center"] [data-role="actions"] { justify-content: center; }
-
-.mi-action {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-block-size: var(--mi-control);
-  min-inline-size: 44px;
-  max-inline-size: 100%;
-  margin: 0;
-  padding-block: var(--mi-space-2);
-  padding-inline: var(--mi-control-pad);
-  font: inherit;
-  font-weight: var(--mi-weight-strong);
-  line-height: var(--mi-leading-tight);
-  letter-spacing: inherit;
-  text-align: center;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  cursor: pointer;
-  border: var(--mi-line) solid transparent;
-  border-radius: var(--mi-radius-control);
-  transition-property: background-color, border-color, color;
-  transition-duration: var(--mi-fast);
-  transition-timing-function: var(--mi-curve);
-}
-
-.mi-action[data-weight="primary"] {
-  background-color: var(--mi-c-accent);
-  color: var(--mi-c-onAccent);
-  border-color: var(--mi-c-accentEdge);
-}
-
-.mi-action[data-weight="secondary"] {
-  background-color: var(--mi-c-background);
-  color: var(--mi-c-text);
-  border-color: var(--mi-c-lineStrong);
-}
-
-.mi-action[data-weight="quiet"] {
-  background-color: transparent;
-  color: var(--mi-c-text);
-  text-decoration: underline;
-  text-underline-offset: 0.2em;
-}
-
-.mi-action[aria-disabled="true"] { cursor: not-allowed; }
-
-/* Focus. */
-.mi :focus-visible {
-  outline: 2px solid var(--mi-c-focus);
-  outline-offset: 2px;
-}
-
-/* The title takes focus when the step changes, to be read; it is not a control. */
-.mi [data-role="title"]:focus-visible { outline: none; }

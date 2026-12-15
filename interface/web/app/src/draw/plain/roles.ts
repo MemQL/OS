@@ -1,10 +1,11 @@
 // Each role the plain way draws, as one element marked with data-role. A role
-// the step does not use gives null and is left out.
-import type { Action, Brand, Contents, Options, Step } from "../../view";
+// the step does not use gives null and is left out. The collection is drawn
+// by collection.ts, which keeps it from one state to the next.
+import type { Action, Brand, Contents, Field, Options, Step } from "../../view";
 import type { FlowState } from "../../state";
 
 /** The roles the plain way draws. */
-export const PLAIN_ROLES = ["brand", "title", "lead", "notices", "fields", "actions"] as const;
+export const PLAIN_ROLES = ["brand", "title", "lead", "notices", "fields", "actions", "facts", "collection"] as const;
 
 /** What drawing a role needs. */
 export interface RoleInput {
@@ -17,6 +18,8 @@ export interface RoleInput {
   idPrefix: string;
   /** Called when an action is pressed. */
   press: (action: Action) => void;
+  /** Called when the pick of a choice changes. */
+  pick: (field: Field) => void;
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] {
@@ -68,40 +71,87 @@ function notices({ step, state, contents }: RoleInput): HTMLElement | null {
   n.append(el("p", undefined, notice.text));
   const reference = state.notice?.reference;
   if (reference) {
-    n.append(el("p", "mi-reference", `${contents.words?.reference ?? "Reference"}: ${reference}`));
+    const word = contents.words?.reference;
+    n.append(el("p", "mi-reference", word ? `${word}: ${reference}` : reference));
   }
   box.append(n);
   return box;
 }
 
-/** Each field with its label and hint; its value is what the state holds. */
-function fields({ step, state, idPrefix }: RoleInput): HTMLElement | null {
-  if (!step.fields?.length) return null;
-  const box = marked("fields", el("div"));
-  for (const f of step.fields) {
-    const wrap = el("div", "mi-field");
-    const label = el("label", undefined, f.label);
-    label.htmlFor = idPrefix + f.id;
-    const input = el("input");
-    input.id = idPrefix + f.id;
-    input.name = f.id;
-    input.type = f.kind === "email" ? "email" : "text";
-    if (f.kind === "code") {
-      input.inputMode = "numeric";
-      input.autocomplete = "one-time-code";
-    }
-    if (f.autofill) input.setAttribute("autocomplete", f.autofill);
-    if (f.required) input.required = true;
-    input.value = state.values[f.id] ?? "";
-    wrap.append(label, input);
-    if (f.hint) {
-      const hint = el("p", "mi-hint", f.hint);
-      hint.id = `${idPrefix}${f.id}-hint`;
-      input.setAttribute("aria-describedby", hint.id);
-      wrap.append(hint);
-    }
-    box.append(wrap);
+/** The facts the state has a value for, each a label and its value, in the contents' order. */
+function facts({ step, state }: RoleInput): HTMLElement | null {
+  const shown = (step.facts ?? []).filter((f) => state.facts?.[f.id]);
+  if (!shown.length) return null;
+  const list = marked("facts", el("dl", "mi-facts"));
+  for (const f of shown) {
+    const row = el("div", "mi-fact");
+    row.append(el("dt", undefined, f.label), el("dd", undefined, state.facts![f.id]));
+    list.append(row);
   }
+  return list;
+}
+
+/** A text box with its label and hint. */
+function textField(f: Field, { state, idPrefix }: RoleInput): HTMLElement {
+  const wrap = el("div", "mi-field");
+  const label = el("label", undefined, f.label);
+  label.htmlFor = idPrefix + f.id;
+  const input = el("input");
+  input.id = idPrefix + f.id;
+  input.name = f.id;
+  input.type = f.kind === "email" ? "email" : "text";
+  if (f.kind === "code") {
+    input.inputMode = "numeric";
+    input.autocomplete = "one-time-code";
+  }
+  if (f.autofill) input.setAttribute("autocomplete", f.autofill);
+  if (f.required) input.required = true;
+  input.value = state.values[f.id] ?? "";
+  wrap.append(label, input);
+  if (f.hint) {
+    const hint = el("p", "mi-hint", f.hint);
+    hint.id = `${idPrefix}${f.id}-hint`;
+    input.setAttribute("aria-describedby", hint.id);
+    wrap.append(hint);
+  }
+  return wrap;
+}
+
+/**
+ * A choice: a group of radio buttons named by the field's label, one for
+ * each option, the field's own or else the state's. With no options it is
+ * not drawn. The radio buttons' name is the field's id, with the drawing's
+ * prefix, so the radio buttons of a preview make no group with the page's.
+ */
+function choiceField(f: Field, { state, idPrefix, pick }: RoleInput): HTMLElement | null {
+  const options = f.options?.length ? f.options : state.options?.[f.id] ?? [];
+  if (!options.length) return null;
+  const set = el("fieldset", "mi-choice");
+  set.append(el("legend", undefined, f.label));
+  const box = el("div", "mi-options");
+  for (const o of options) {
+    const label = el("label", "mi-option");
+    const input = el("input");
+    input.type = "radio";
+    input.name = idPrefix + f.id;
+    input.value = o.id;
+    input.checked = state.values[f.id] === o.id;
+    label.append(input, el("span", undefined, o.label));
+    box.append(label);
+  }
+  set.append(box);
+  set.addEventListener("change", () => pick(f));
+  return set;
+}
+
+/** Each field: a text box with its label and hint, or a choice. Its value is what the state holds. */
+function fields(input: RoleInput): HTMLElement | null {
+  const made = (input.step.fields ?? [])
+    .map((f) => (f.kind === "choice" ? choiceField(f, input) : textField(f, input)))
+    .filter((e): e is HTMLElement => e !== null);
+  if (!made.length) return null;
+  const box = marked("fields", el("div"));
+  box.append(...made);
   return box;
 }
 
@@ -128,9 +178,13 @@ const DRAW: Record<string, (input: RoleInput) => HTMLElement | null> = {
   notices,
   fields,
   actions,
+  facts,
 };
 
-/** The role's element, or null when the step does not use it or the plain way does not draw it. */
+/**
+ * The role's element, or null when the step does not use it or this file
+ * does not draw it (the collection).
+ */
 export function drawRole(role: string, input: RoleInput): HTMLElement | null {
   return DRAW[role]?.(input) ?? null;
 }

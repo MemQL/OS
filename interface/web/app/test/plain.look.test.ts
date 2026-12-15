@@ -1,6 +1,6 @@
 // The plain way to draw paints with the look and the colours of the mode.
 import { test, ok, same } from "./harness";
-import { drawAt, lookOf, primaries, role, stateAt, unstage, viewOf } from "./fixtures";
+import { drawAt, lookOf, primaries, role, stateAt, starterName, unstage, viewOf } from "./fixtures";
 import type { Palette } from "../src/view";
 
 /** A colour as "#RRGGBB", from a computed "rgb(r, g, b)". */
@@ -10,8 +10,13 @@ function hex(computed: string): string {
   return "#" + [m[1], m[2], m[3]].map((n) => Number(n).toString(16).padStart(2, "0").toUpperCase()).join("");
 }
 
-/** The index of the split-brand starter. */
-const SPLIT_BRAND = 2;
+/** The index of the starter of sign-in with the name, looked up by its name, not its place. */
+function starterNamed(name: string): number {
+  for (let i = 0; i < 8; i++) {
+    if (starterName("sign-in", i) === name) return i;
+  }
+  throw new Error(`sign-in has no starter named ${name}`);
+}
 
 test("plain applies the look", () => {
   try {
@@ -36,7 +41,7 @@ test("plain applies the look", () => {
 test("plain applies the colours of the mode", () => {
   try {
     for (const mode of ["light", "dark"] as const) {
-      const view = viewOf("sign-in", SPLIT_BRAND, "quiet", "marked");
+      const view = viewOf("sign-in", starterNamed("split-brand"), "quiet", "marked");
       same(view.arrangement.frame, "split", "frame of split-brand");
       const p: Palette = view.colours[mode];
       const { host } = drawAt(view, stateAt("start"), 1280, { mode });
@@ -66,6 +71,59 @@ test("plain shows focus", () => {
     same(s.outlineStyle, "solid", "outline style");
     same(s.outlineWidth, "2px", "outline width");
     same(hex(s.outlineColor), view.colours.light.focus, "outline colour");
+  } finally {
+    unstage();
+  }
+});
+
+test("plain follows the system's light or dark setting in mode auto", () => {
+  try {
+    const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+    const view = viewOf("sign-in", starterNamed("split-brand"), "quiet", "marked");
+    const p: Palette = view.colours[dark ? "dark" : "light"];
+    const { host } = drawAt(view, stateAt("start"), 1280, { mode: "auto" });
+    same(host.dataset.mode, "auto", "data-mode");
+    same(hex(getComputedStyle(host).backgroundColor), p.background, `auto, system ${dark ? "dark" : "light"}: host background`);
+    same(hex(getComputedStyle(primaries(host)[0]!).backgroundColor), p.accent, "auto: primary fill");
+    // The other setting, read from the style sheet: under prefers-color-scheme
+    // dark, mode auto takes each colour of the dark palette.
+    const rules: CSSStyleRule[] = [];
+    const walk = (list: CSSRuleList, inDark: boolean) => {
+      for (const r of list) {
+        if (r instanceof CSSMediaRule) walk(r.cssRules, inDark || r.conditionText.includes("prefers-color-scheme: dark"));
+        else if (r instanceof CSSStyleRule) {
+          if (inDark && r.selectorText.includes('[data-mode="auto"]')) rules.push(r);
+          walk(r.cssRules, inDark);
+        } else if (r instanceof CSSGroupingRule) walk(r.cssRules, inDark);
+      }
+    };
+    for (const sheet of document.styleSheets) walk(sheet.cssRules, false);
+    ok(rules.length > 0, "no rule for mode auto under prefers-color-scheme dark");
+    for (const name of Object.keys(p)) {
+      ok(rules.some((r) => r.style.getPropertyValue(`--mi-c-${name}`).trim() === `var(--mi-d-${name})`), `auto in dark does not take --mi-d-${name}`);
+    }
+  } finally {
+    unstage();
+  }
+});
+
+test("plain cuts a brand name after two lines", () => {
+  try {
+    const view = viewOf("sign-in", starterNamed("centered-plain"), "quiet", "hard");
+    view.arrangement.options.brand = "name";
+    view.brand.name = "Name ".repeat(40).trim();
+    for (const width of [320, 1280]) {
+      const { host } = drawAt(view, stateAt("start"), width);
+      const name = role(host, "brand")!.querySelector<HTMLElement>(".mi-name");
+      ok(name, "no name");
+      const line = parseFloat(getComputedStyle(name).lineHeight);
+      ok(line > 0, `line height ${getComputedStyle(name).lineHeight}`);
+      const height = name.getBoundingClientRect().height;
+      ok(height <= 2 * line + 1, `${width}: the name is ${height} pixels high, more than two lines of ${line}`);
+      ok(height >= 2 * line - 1, `${width}: the name is ${height} pixels high, less than two lines of ${line}`);
+      ok(name.scrollHeight > name.clientHeight, `${width}: the name was not cut`);
+      same(name.textContent, view.brand.name, `${width}: the name's text`);
+    }
   } finally {
     unstage();
   }

@@ -1,6 +1,6 @@
 // What the plain way to draw puts in the page: regions, roles and their order.
 import { test, ok, same } from "./harness";
-import { drawAt, everyView, parts, role, stateAt, stepsOf, unstage, viewOf } from "./fixtures";
+import { drawAt, everyView, own, parts, role, stateAt, stepsOf, supplied, unstage, viewOf } from "./fixtures";
 import type { View } from "../src/view";
 import type { FlowState } from "../src/state";
 import { plain } from "../src/draw/plain/plain";
@@ -19,9 +19,14 @@ function used(view: View, state: FlowState): { region: string; roles: string[] }
       case "notices":
         return !!state.notice && !!step.notices?.some((n) => n.id === state.notice?.id);
       case "fields":
-        return !!step.fields?.length;
+        // A choice with no options of its own and none from the state is not drawn.
+        return !!step.fields?.some((f) => f.kind !== "choice" || !!(f.options?.length || state.options?.[f.id]?.length));
       case "actions":
         return !!step.actions?.length;
+      case "facts":
+        return !!step.facts?.some((f) => !!state.facts?.[f.id]);
+      case "collection":
+        return !!step.collection;
     }
     return false;
   };
@@ -107,6 +112,11 @@ test("plain draws only the notice the state names", () => {
     const quoted = drawAt(view, { ...stateAt("problem", "server"), notice: { id: "server", reference: "AB12" } }, 1280);
     const lines = [...role(quoted.host, "notices")!.querySelectorAll("p")].map((p) => p.textContent);
     same(lines[1], "Reference: AB12", "the reference line");
+
+    const worded = viewOf("sign-in", 0, "quiet", "neutral");
+    worded.contents.words = { reference: "Ref." };
+    const reworded = drawAt(worded, { ...stateAt("problem", "server"), notice: { id: "server", reference: "AB12" } }, 1280);
+    same([...role(reworded.host, "notices")!.querySelectorAll("p")][1]!.textContent, "Ref.: AB12", "the reference line in the contents' word");
   } finally {
     unstage();
   }
@@ -167,5 +177,33 @@ test("two inert drawings on one page share no id", () => {
   } finally {
     for (const d of drawings) d.destroy();
     for (const h of hosts) h.remove();
+  }
+});
+
+test("plain draws every starter of the three signed-in screens as itself, in both looks", () => {
+  try {
+    for (const screen of ["os/home", "os/screens", "os/sandbox"]) {
+      for (let i = 0; i < 8; i++) {
+        for (const look of ["quiet", "paper"] as const) {
+          const view = viewOf(screen, i, look, "neutral");
+          const made = parts.versions[screen]![i]!;
+          same(view.arrangement, made.arrangement, `${screen} ${i} ${look}: the arrangement`);
+          for (const s of view.contents.steps) {
+            const state = { ...stateAt(s.id), ...supplied(view, s.id) };
+            const name = `${screen} ${made.origin.choices.name} ${look} at ${s.id}`;
+            const { host } = drawAt(view, state, 1280);
+            const want = used(view, state);
+            const roles = own(host, "[data-role]").map((e) => e.dataset.role);
+            same(roles, want.flatMap((w) => w.roles), `${name}: roles in the document`);
+            for (const { region, roles } of want) {
+              const el = host.querySelector(`[data-region="${region}"]`)!;
+              for (const r of roles) ok(el.contains(role(host, r)), `${name}: ${r} is not in ${region}`);
+            }
+          }
+        }
+      }
+    }
+  } finally {
+    unstage();
   }
 });

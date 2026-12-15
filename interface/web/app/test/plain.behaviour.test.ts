@@ -3,6 +3,7 @@ import { test, ok, same } from "./harness";
 import { drawAt, everyView, primaries, role, stateAt, unstage, viewOf } from "./fixtures";
 import { plain } from "../src/draw/plain/plain";
 import { parts } from "./fixtures";
+import { rolesOf } from "../src/view";
 
 test("plain reports a press once, with what was typed", () => {
   try {
@@ -115,15 +116,11 @@ test("plain says what it can draw", () => {
   same(plain.id, "plain", "id");
   ok(plain.canRun(), "canRun");
   for (const c of parts.screens) {
-    for (const s of c.steps) {
-      const roles = ["brand", "title", ...(s.lead ? ["lead"] : []), ...(s.notices?.length ? ["notices"] : []),
-        ...(s.fields?.length ? ["fields"] : []), ...(s.actions?.length ? ["actions"] : [])];
-      for (const r of roles) ok(plain.roles.includes(r), `plain does not draw ${r}`);
-    }
+    for (const r of rolesOf(c)) ok(plain.roles.includes(r), `plain does not draw ${r} of ${c.screen}`);
   }
   for (const list of Object.values(parts.versions)) {
     for (const m of list) ok(plain.frames.includes(m.arrangement.frame), `plain does not lay out ${m.arrangement.frame}`);
   }
-  same([...plain.roles], ["brand", "title", "lead", "notices", "fields", "actions"], "roles");
+  same([...plain.roles], ["brand", "title", "lead", "notices", "fields", "actions", "facts", "collection"], "roles");
   same([...plain.frames], ["center", "split", "top", "full"], "frames");
 });

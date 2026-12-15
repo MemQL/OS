@@ -1,6 +1,8 @@
 // The state of a screen's flow, as a way to draw is told it: the step, whether
 // the step is busy, the notice to show, whether the step's actions are held,
-// and what the person typed.
+// what the person typed, and what the flow hands the drawing to show: the
+// values of facts, the options of a choice and the items of a list.
+import type { View } from "./view";
 
 /** Where a screen's flow is. */
 export interface FlowState {
@@ -13,4 +15,25 @@ export interface FlowState {
   held: boolean;
   /** What the person typed, by field id. */
   values: Record<string, string>;
+  /** The values of facts, by fact id. A fact with no value is not drawn. */
+  facts?: Record<string, string>;
+  /** The options of a choice field that has none of its own, by field id. */
+  options?: Record<string, { id: string; label: string }[]>;
+  /** The items of the step's collection. */
+  items?: Item[];
+}
+
+/** One item of a step's collection, as the flow hands it to the drawing. */
+export interface Item {
+  id: string;
+  label: string;
+  note?: string;
+  /** Short words shown beside the label, such as "Default". */
+  marks?: string[];
+  /** A small, inert drawing of a screen. */
+  preview?: { view: View; state: FlowState; mode: "light" | "dark" };
+  /** Ids of the collection's toggle actions that are on for this item. */
+  on?: string[];
+  /** Ids of the collection's actions this item does not offer. */
+  off?: string[];
 }

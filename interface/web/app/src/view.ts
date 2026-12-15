@@ -282,7 +282,7 @@ function knownArrangement(a: unknown, c: Contents): Arrangement | undefined {
 }
 
 /** The roles the contents use: brand and title always, the rest when a step uses them. */
-function rolesOf(c: Contents): Role[] {
+export function rolesOf(c: Contents): Role[] {
   const used = new Set<Role>(["brand", "title"]);
   for (const s of c.steps) {
     if (s.lead) used.add("lead");

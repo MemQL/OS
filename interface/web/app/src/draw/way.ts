@@ -24,14 +24,14 @@ export interface WayToDraw {
   canRun(): boolean;
   /**
    * Draws the view at the state in the host. act is called once for each
-   * press of an action, with what it does and what was typed. inert draws a
-   * preview nobody can use.
+   * press of an action, with what it does and what was typed, and for an
+   * action of an item, the item's id. inert draws a preview nobody can use.
    */
   mount(
     host: HTMLElement,
     view: View,
     state: FlowState,
-    act: (does: string, values: Record<string, string>) => void,
+    act: (does: string, values: Record<string, string>, item?: string) => void,
     options?: { mode?: Mode; inert?: boolean },
   ): Drawing;
 }

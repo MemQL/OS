@@ -9,8 +9,11 @@ import { createGate, type Gate } from "./gate";
 
 export interface Flow {
   state(): FlowState;
-  /** Does what the action does, when it belongs to the current step; otherwise nothing. */
-  act(does: string, values?: Record<string, string>): Promise<void>;
+  /**
+   * Does what the action does, when it belongs to the current step; otherwise
+   * nothing. item is the id of the item whose action was pressed, if any.
+   */
+  act(does: string, values?: Record<string, string>, item?: string): Promise<void>;
   /** Calls seen with each new state, until the returned function is called. */
   watch(seen: (state: FlowState) => void): () => void;
   /** Back to the first step, ending anything running. */
@@ -28,7 +31,7 @@ export function show(
   flow: Flow,
   options?: { mode?: Mode; inert?: boolean },
 ): Drawing {
-  const drawing = way.mount(host, view, flow.state(), (does, values) => void flow.act(does, values), options);
+  const drawing = way.mount(host, view, flow.state(), (does, values, item) => void flow.act(does, values, item), options);
   const stop = flow.watch((state) => drawing.update(state));
   return {
     update: (state) => drawing.update(state),
@@ -67,7 +70,7 @@ export function makeFlow(
   clock: Clock,
   first: string,
   busy: readonly string[],
-  act: (core: Core, does: string, values: Record<string, string>) => Promise<void>,
+  act: (core: Core, does: string, values: Record<string, string>, item?: string) => Promise<void>,
 ): Flow {
   const watchers = new Set<(state: FlowState) => void>();
   let state: FlowState;
@@ -120,7 +123,7 @@ export function makeFlow(
 
   return {
     state: () => state,
-    act: (does, values = {}) => act(core, does, values),
+    act: (does, values = {}, item) => act(core, does, values, item),
     watch(seen) {
       watchers.add(seen);
       return () => watchers.delete(seen);

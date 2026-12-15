@@ -6,6 +6,7 @@ import "./plain.structure.test";
 import "./plain.rules.test";
 import "./plain.look.test";
 import "./plain.behaviour.test";
+import "./plain.lists.test";
 import "./gate.test";
 import "./signin.test";
 import "./addpasskey.test";
