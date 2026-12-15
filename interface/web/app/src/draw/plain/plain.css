@@ -124,19 +124,22 @@
 
   :scope[data-surface="panel"] { --mi-inset: var(--mi-pad); }
 
-  /* The frame and its regions. */
+  /* The frame and its regions. main's row is at least as tall as what main
+     holds, so a column taller than the screen makes the frame taller and the
+     screen scrolls; and main centres only safely, so a column taller than
+     its room starts at its top, never above it or under another region. */
   .mi-frame {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr);
+    grid-template-rows: minmax(auto, 1fr);
     min-block-size: 100%;
     min-inline-size: 0;
   }
 
   :scope main {
     display: grid;
-    place-items: center;
-    align-content: center;
+    place-items: safe center;
+    align-content: safe center;
     min-inline-size: 0;
     padding: var(--mi-edge);
   }
@@ -176,7 +179,7 @@
   }
 
   /* top: the bar across the top, the column centred below it. */
-  :scope[data-frame="top"] .mi-frame { grid-template-rows: auto minmax(0, 1fr); }
+  :scope[data-frame="top"] .mi-frame { grid-template-rows: auto minmax(auto, 1fr); }
 
   :scope [data-region="bar"] {
     display: flex;
@@ -258,7 +261,7 @@
     :scope[data-frame="split"][data-aside-side="end"] .mi-frame,
     :scope[data-frame="full"] .mi-frame {
       grid-template-columns: minmax(0, 1fr);
-      grid-template-rows: auto minmax(0, 1fr);
+      grid-template-rows: auto minmax(auto, 1fr);
     }
 
     :scope[data-frame][data-aside-side] [data-region="aside"],

@@ -276,3 +276,38 @@ test("plain draws every starter of the three signed-in screens as itself, in eve
     unstage();
   }
 });
+
+// A column taller than the room it has starts at its top, and the screen
+// scrolls: it is never centred so far that it goes above the host, or under
+// another region such as the brand's band.
+test("plain starts a column taller than its room at its top, under no other region, and the host scrolls to its last action", () => {
+  try {
+    for (let starter = 0; starter < parts.versions["os/screens"]!.length; starter++) {
+      const view = viewOf("os/screens", starter, "quiet", "neutral");
+      const name = `${view.arrangement.frame}, ${view.arrangement.options.surface} (${view.version.slice(0, 8)})`;
+      const { host } = drawAt(view, { ...stateAt("manage"), ...supplied(view, "manage") }, 320);
+      host.style.setProperty("block-size", "480px");
+      host.style.setProperty("overflow-y", "auto");
+      host.scrollTop = 0;
+      const box = host.getBoundingClientRect();
+      ok(host.scrollHeight > host.clientHeight, `${name}: the form is not taller than 480 pixels`);
+      const title = role(host, "title")!.getBoundingClientRect();
+      ok(title.top >= box.top - 0.5, `${name}: the title's top is ${box.top - title.top} pixels above the host`);
+      const main = own(host, "main")[0]!.getBoundingClientRect();
+      ok(title.top >= main.top - 0.5, `${name}: the title's top is above its column`);
+      for (const region of own(host, "[data-region]:not(main)")) {
+        const r = region.getBoundingClientRect();
+        if (r.width === 0 || r.height === 0) continue;
+        const under = title.top < r.bottom - 0.5 && title.bottom > r.top + 0.5 && title.left < r.right - 0.5 && title.right > r.left + 0.5;
+        ok(!under, `${name}: the title is under the ${region.dataset.region}`);
+      }
+      host.scrollTop = host.scrollHeight;
+      const buttons = own<HTMLElement>(host, "main button, main a");
+      const last = buttons[buttons.length - 1]!.getBoundingClientRect();
+      const now = host.getBoundingClientRect();
+      ok(last.bottom <= now.bottom + 0.5 && last.top >= now.top - 0.5, `${name}: the last action is not in view at the end of the scroll`);
+    }
+  } finally {
+    unstage();
+  }
+});

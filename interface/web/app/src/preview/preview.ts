@@ -467,9 +467,10 @@ try {
       sample: k.state,
     });
   }
-  choose(fromAddress());
-  // ?open=<name> opens that version alone, so an address can show one version.
+  // ?open=<name> opens that version alone, so an address can show one
+  // version. It is read before choose writes the address again.
   const open = new URLSearchParams(location.search).get("open");
+  choose(fromAddress());
   const made = screenOf(settle(fromAddress())).versions.find((m) => nameOf(m) === open);
   if (made) openAlone(made);
 } catch (e) {
