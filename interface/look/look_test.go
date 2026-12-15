@@ -25,8 +25,8 @@ func TestThreeLooksShip(t *testing.T) {
 			t.Errorf("look %s: %v", l.ID, err)
 		}
 	}
-	if !slices.Equal(ids, []string{"quiet", "tidy", "square", "grouped", "paper", "bold", "playful", "raised", "swiss", "terminal", "editorial", "blueprint", "sketch"}) {
-		t.Fatalf("looks %v, want [quiet tidy square grouped paper bold playful raised swiss terminal editorial blueprint sketch]", ids)
+	if !slices.Equal(ids, []string{"quiet", "tidy", "square", "grouped", "paper", "tonal", "soft", "glass", "bold", "playful", "raised", "swiss", "terminal", "editorial", "blueprint", "sketch"}) {
+		t.Fatalf("looks %v, want [quiet tidy square grouped paper tonal soft glass bold playful raised swiss terminal editorial blueprint sketch]", ids)
 	}
 	want := map[string]struct {
 		family string
@@ -34,10 +34,12 @@ func TestThreeLooksShip(t *testing.T) {
 		label  string
 		skin   bool
 	}{
-		"quiet": {"plain", 1, "Crisp and simple", false},
-		"tidy":  {"plain", 2, "Neat and light", true},
-		"paper": {"soft", 1, "Soft, with serif titles", false},
-
+		"quiet":   {"plain", 1, "Crisp and simple", false},
+		"tidy":    {"plain", 2, "Neat and light", true},
+		"paper":   {"soft", 1, "Soft, with serif titles", false},
+		"tonal":   {"soft", 2, "Rounded and tinted", true},
+		"soft":    {"soft", 3, "Soft and raised", true},
+		"glass":   {"soft", 4, "Frosted glass", true},
 		"square":  {"plain", 3, "Square and businesslike", true},
 		"grouped": {"plain", 4, "Grouped lists", true},
 		"bold":    {"strong", 1, "Bold outlines", true},

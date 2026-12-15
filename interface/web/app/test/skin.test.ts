@@ -102,7 +102,7 @@ test("wearSkin resolves when the skin fails to load", async () => {
 
 test("the host carries data-look while drawn, and destroy takes it off", () => {
   try {
-    for (const look of ["quiet", "tidy", "square", "grouped", "paper", "bold", "playful", "raised", "swiss", "terminal", "editorial", "blueprint", "sketch"] as const) {
+    for (const look of ["quiet", "tidy", "square", "grouped", "paper", "tonal", "soft", "glass", "bold", "playful", "raised", "swiss", "terminal", "editorial", "blueprint", "sketch"] as const) {
       const { host, drawing } = drawAt(viewOf("sign-in", 0, look, "neutral"), stateAt("start"), 1280);
       same(host.dataset.look, look, `${look}: data-look`);
       drawing.destroy();

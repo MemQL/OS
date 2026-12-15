@@ -1,0 +1,153 @@
+/* Tonal: rounded and tinted. Tints of the accent take the place of lines,
+   in three steps that deepen in both modes: the page a little, a panel or
+   the bar more, and fields, notices, facts, cards and second actions the
+   full tint. Actions are pills; a field's firm bottom edge is the line a
+   person finds it by. On a card, which is already the full tint, a second
+   action is drawn as an outline instead.
+
+   Selectors weigh as much as the plain.css rules they restyle and come
+   after them, so they win. Where plain.css changes a rule below 720 pixels,
+   so does this skin. */
+@scope (.mi[data-look="tonal"]) to (:scope .mi) {
+  :scope { background-color: color-mix(in srgb, var(--mi-c-wash) 30%, var(--mi-c-background)); }
+
+  /* A panel: a deeper tint with no line, lifted a little. */
+  :scope[data-surface="panel"] .mi-column {
+    background-color: color-mix(in srgb, var(--mi-c-wash) 60%, var(--mi-c-background));
+    border-color: transparent;
+    box-shadow: 0 1px 2px color-mix(in srgb, var(--mi-c-shade) 14%, transparent), 0 2px 6px 2px color-mix(in srgb, var(--mi-c-shade) 6%, transparent);
+  }
+
+  :scope[data-frame="full"] .mi-column {
+    border-color: transparent;
+    box-shadow: 0 4px 8px 3px color-mix(in srgb, var(--mi-c-shade) 14%, transparent), 0 1px 3px color-mix(in srgb, var(--mi-c-shade) 22%, transparent);
+  }
+
+  :scope [data-region="aside"] { border-inline-end: none; }
+  :scope[data-aside-side="end"] [data-region="aside"] { border-inline-start: none; }
+
+  :scope [data-region="bar"] {
+    background-color: color-mix(in srgb, var(--mi-c-wash) 60%, var(--mi-c-background));
+    border-block-end: none;
+  }
+
+  :scope [data-role="title"] { font-weight: var(--mi-weight-regular); }
+
+  /* A notice: the full tint, its tone a bar at the start. */
+  .mi-notice {
+    padding-block: var(--mi-space-3);
+    padding-inline: var(--mi-space-4);
+    background-color: var(--mi-c-wash);
+    border-inline-start-width: 4px;
+    border-radius: 16px;
+    border-start-start-radius: 4px;
+    border-end-start-radius: 4px;
+  }
+
+  :scope[data-notices="banner"] .mi-notice,
+  :scope[data-surface="panel"][data-notices="banner"] .mi-notice { background-color: var(--mi-c-wash); }
+
+  /* A field: the full tint, rounded at the top, its bottom edge firm; with
+     the focus the edge doubles in the focus colour. */
+  .mi-field label,
+  .mi-choice legend {
+    font-size: var(--mi-size-small);
+    color: var(--mi-c-accentText);
+  }
+
+  .mi-field input {
+    min-block-size: max(var(--mi-control), 52px);
+    padding-inline: var(--mi-space-4);
+    background-color: var(--mi-c-wash);
+    border-color: transparent;
+    border-block-end-color: var(--mi-c-lineStrong);
+    border-radius: 12px 12px 2px 2px;
+    transition-property: border-color, box-shadow;
+  }
+
+  .mi-field input:hover { border-block-end-color: var(--mi-c-text); }
+
+  .mi-field input:focus {
+    border-color: transparent;
+    border-block-end-color: var(--mi-c-focus);
+    box-shadow: inset 0 -2px 0 var(--mi-c-focus);
+  }
+
+  /* A radio: a ring that gets a tinted halo on hover. */
+  .mi-option input:hover { box-shadow: 0 0 0 0.5rem var(--mi-c-wash); }
+  .mi-option input:checked:hover { box-shadow: inset 0 0 0 0.3rem var(--mi-c-accent), 0 0 0 0.5rem var(--mi-c-wash); }
+
+  /* Actions: pills. The first filled, the second the tint, the quiet one
+     the accent's ink on nothing until hovered. */
+  .mi-action {
+    letter-spacing: 0.01em;
+    transition-property: background-color, border-color, color, box-shadow;
+  }
+
+  .mi-action[data-weight="primary"]:hover,
+  .mi-action[data-weight="secondary"]:hover { box-shadow: 0 1px 3px color-mix(in srgb, var(--mi-c-shade) 28%, transparent); }
+
+  .mi-action[data-weight="secondary"] {
+    background-color: var(--mi-c-wash);
+    border-color: transparent;
+  }
+
+  .mi-item .mi-action[data-weight="secondary"] {
+    background-color: transparent;
+    border-color: var(--mi-c-lineStrong);
+  }
+
+  .mi-action[data-weight="quiet"] {
+    color: var(--mi-c-accentText);
+    text-decoration: none;
+  }
+
+  .mi-action[data-weight="quiet"]:hover { background-color: color-mix(in srgb, var(--mi-c-wash) 60%, var(--mi-c-background)); }
+
+  .mi-action:active { box-shadow: none; }
+
+  /* Facts: a tinted box of their own. */
+  .mi-facts {
+    gap: var(--mi-space-4);
+    padding: var(--mi-space-5);
+    background-color: var(--mi-c-wash);
+    border-radius: 20px;
+  }
+
+  .mi-facts dd { font-weight: var(--mi-weight-regular); }
+
+  /* A list: cards of the full tint with no line. */
+  .mi-item {
+    background-color: var(--mi-c-wash);
+    border-color: transparent;
+    border-radius: 24px;
+  }
+
+  :scope[data-collection="tiles"] .mi-item { border-radius: 20px; }
+
+  :scope[data-collection="rows"] .mi-item {
+    padding-inline: var(--mi-space-4);
+    background-color: transparent;
+    border-radius: 16px;
+  }
+
+  .mi-tag {
+    padding-inline: var(--mi-space-3);
+    color: var(--mi-c-accentText);
+    border-color: var(--mi-c-accentEdge);
+    border-radius: 8px;
+    font-weight: var(--mi-weight-strong);
+  }
+
+  .mi-preview { border-radius: 16px; }
+
+  :scope :focus-visible { outline-offset: 3px; }
+
+  @container mi (width < 720px) {
+    :scope[data-surface="panel"] .mi-column,
+    :scope[data-frame="full"] .mi-column { box-shadow: none; }
+
+    :scope[data-frame][data-aside-side] [data-region="aside"],
+    :scope[data-frame][data-aside-side] [data-region="backdrop"] { border: none; }
+  }
+}

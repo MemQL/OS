@@ -1,0 +1,171 @@
+/* Glass: frosted sheets on a backdrop that fades between the page, the
+   accent's tint and the raised colour. A sheet is the raised colour made
+   translucent, blurred where the browser can, with a thin edge and a soft
+   shadow; where it cannot blur, the sheet is more opaque. The backdrop is
+   made of surfaces only, so text on it or on a sheet over it keeps its
+   contrast at every point.
+
+   Selectors weigh as much as the plain.css rules they restyle and come
+   after them, so they win. Where plain.css changes a rule below 720 pixels,
+   so does this skin. */
+@scope (.mi[data-look="glass"]) to (:scope .mi) {
+  :scope {
+    background-color: var(--mi-c-background);
+    background-image:
+      radial-gradient(70% 55% at 0% 0%, var(--mi-c-wash), transparent 75%),
+      radial-gradient(60% 50% at 100% 30%, color-mix(in srgb, var(--mi-c-wash) 80%, transparent), transparent 75%),
+      radial-gradient(70% 55% at 10% 85%, color-mix(in srgb, var(--mi-c-wash) 70%, transparent), transparent 75%),
+      linear-gradient(170deg, var(--mi-c-background), var(--mi-c-surface));
+  }
+
+  /* A sheet: the panel, the bar, a card and a notice. */
+  :scope[data-surface="panel"] .mi-column,
+  :scope [data-region="bar"],
+  .mi-item,
+  .mi-notice {
+    background-color: color-mix(in srgb, var(--mi-c-surface) 86%, transparent);
+    border: var(--mi-line) solid color-mix(in srgb, var(--mi-c-text) 14%, transparent);
+    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--mi-c-background) 70%, transparent), 0 24px 48px -24px color-mix(in srgb, var(--mi-c-shade) 45%, transparent);
+  }
+
+  @supports (backdrop-filter: blur(1px)) {
+    :scope[data-surface="panel"] .mi-column,
+    :scope [data-region="bar"] {
+      background-color: color-mix(in srgb, var(--mi-c-surface) 56%, transparent);
+      backdrop-filter: blur(24px) saturate(1.6);
+    }
+  }
+
+  :scope[data-frame="full"] .mi-column { border-color: color-mix(in srgb, var(--mi-c-text) 14%, transparent); }
+
+  /* The full frame keeps the backdrop of surfaces, so its brand is in the text's colour. */
+  :scope[data-frame="full"] [data-region="backdrop"] {
+    background-color: transparent;
+    color: var(--mi-c-text);
+  }
+
+  /* The aside: a floating pane of the accent. */
+  :scope [data-region="aside"] {
+    margin: var(--mi-space-4);
+    border: none;
+    border-radius: var(--mi-radius-panel);
+    box-shadow: 0 24px 48px -24px color-mix(in srgb, var(--mi-c-shade) 55%, transparent);
+  }
+
+  :scope[data-aside-side="end"] [data-region="aside"] { border: none; }
+
+  /* The bar: a floating rounded strip. */
+  :scope [data-region="bar"] {
+    margin: var(--mi-space-3) var(--mi-space-4);
+    padding-inline: var(--mi-space-5);
+    border-radius: 999px;
+  }
+
+  :scope [data-role="title"] { font-weight: 700; }
+
+  .mi-notice {
+    padding-block: var(--mi-space-3);
+    padding-inline: var(--mi-space-4);
+    border-inline-start: 4px solid var(--mi-tone);
+    border-radius: var(--mi-radius-control);
+    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--mi-c-background) 70%, transparent);
+  }
+
+  :scope[data-notices="banner"] .mi-notice,
+  :scope[data-surface="panel"][data-notices="banner"] .mi-notice { background-color: color-mix(in srgb, var(--mi-c-background) 80%, transparent); }
+
+  /* A field: clear glass with a hairline, its bottom edge firm. */
+  .mi-field input,
+  .mi-action[data-weight="secondary"] {
+    background-color: color-mix(in srgb, var(--mi-c-background) 62%, transparent);
+    border-color: color-mix(in srgb, var(--mi-c-text) 16%, transparent);
+    border-block-end-color: var(--mi-c-lineStrong);
+    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--mi-c-background) 60%, transparent);
+    transition-property: background-color, border-color, box-shadow;
+  }
+
+  .mi-field input:focus {
+    background-color: var(--mi-c-background);
+    border-color: var(--mi-c-focus);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--mi-c-focus) 25%, transparent);
+  }
+
+  .mi-option input { background-color: color-mix(in srgb, var(--mi-c-background) 62%, transparent); }
+
+  /* Actions: the first glows in its own colour, the second is glass. */
+  .mi-action { transition-property: background-color, border-color, color, box-shadow, transform; }
+
+  .mi-action[data-weight="primary"] {
+    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--mi-c-onAccent) 30%, transparent), 0 10px 22px -12px var(--mi-c-accent);
+  }
+
+  .mi-action[data-weight="primary"]:hover {
+    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--mi-c-onAccent) 30%, transparent), 0 14px 28px -12px var(--mi-c-accent);
+  }
+
+  .mi-action[data-weight="secondary"]:hover { background-color: var(--mi-c-background); }
+
+  .mi-action[data-weight="quiet"] {
+    color: var(--mi-c-accentText);
+    text-decoration: none;
+  }
+
+  .mi-action[data-weight="quiet"]:hover { background-color: color-mix(in srgb, var(--mi-c-background) 62%, transparent); }
+
+  .mi-action:active { transform: scale(0.98); }
+
+  .mi-facts { gap: var(--mi-space-4); }
+
+  .mi-facts dd { font-weight: var(--mi-weight-regular); }
+
+  /* A list: lifted glass cards; on a sheet they are clearer, not frosted again. */
+  .mi-item { border-radius: 20px; }
+
+  :scope[data-surface="panel"] .mi-item {
+    background-color: color-mix(in srgb, var(--mi-c-background) 70%, transparent);
+    box-shadow: 0 1px 3px color-mix(in srgb, var(--mi-c-shade) 16%, transparent);
+  }
+
+  :scope[data-collection="rows"] .mi-item {
+    background-color: transparent;
+    border-color: transparent;
+    border-block-end-color: color-mix(in srgb, var(--mi-c-text) 14%, transparent);
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .mi-tag {
+    padding-inline: var(--mi-space-3);
+    background-color: color-mix(in srgb, var(--mi-c-wash) 70%, transparent);
+    color: var(--mi-c-text);
+    border-color: transparent;
+    border-radius: 999px;
+  }
+
+  .mi-preview {
+    border-radius: 14px;
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--mi-c-text) 14%, transparent), 0 6px 16px -8px color-mix(in srgb, var(--mi-c-shade) 40%, transparent);
+  }
+
+  .mi-item-actions .mi-action[aria-pressed="true"] { border-color: var(--mi-c-accentEdge); }
+
+  @container mi (width < 720px) {
+    :scope[data-surface="panel"] .mi-column {
+      border: none;
+      box-shadow: none;
+    }
+
+    :scope[data-frame][data-aside-side] [data-region="aside"] {
+      margin: var(--mi-space-3);
+      padding-inline: calc(var(--mi-start) - var(--mi-space-3));
+      border: none;
+    }
+
+    :scope[data-frame][data-aside-side] [data-region="backdrop"] { border: none; }
+
+    :scope [data-region="bar"] {
+      margin: var(--mi-space-2);
+      padding-inline: calc(var(--mi-start) - var(--mi-space-2));
+    }
+  }
+}

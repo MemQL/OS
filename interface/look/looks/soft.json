@@ -1,0 +1,25 @@
+{
+  "format": 1, "id": "soft", "name": "Soft",
+  "family": "soft", "place": 3, "label": "Soft and raised", "skin": true,
+  "type": {
+    "text": "ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+    "display": "ui-rounded, ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+    "size": { "small": 14, "body": 16, "lead": 17, "title": 30 },
+    "weight": { "regular": 400, "strong": 600 },
+    "leading": { "tight": 1.15, "body": 1.55 },
+    "tracking": { "title": -0.02, "body": 0 }
+  },
+  "brandSizes": {
+    "mark": { "small": 24, "medium": 32, "large": 48 },
+    "name": { "small": 16, "medium": 19, "large": 25 }
+  },
+  "space": [0, 4, 8, 12, 16, 24, 32, 48, 64, 96],
+  "shape": { "control": 14, "panel": 28, "line": 1 },
+  "control": { "height": { "compact": 44, "normal": 50, "roomy": 58 }, "pad": 24 },
+  "motion": { "fast": 140, "base": 260, "curve": "cubic-bezier(0.25, 0.1, 0.25, 1)" },
+  "colour": {
+    "raise": 0.09, "sink": 0.15, "wash": 0.12, "line": 0.1, "lineStrong": 0.45, "quiet": 0.62,
+    "problem": { "light": "#B42318", "dark": "#F97066" },
+    "success": { "light": "#067647", "dark": "#47CD89" }
+  }
+}

@@ -1,0 +1,182 @@
+/* Soft: soft and raised. Everything is the page's own colour, the raised
+   colour, lifted or pressed by soft shadows: light from the top left (the
+   plain background), shade to the bottom right. Panels and buttons rise a
+   little; fields and radios are wells of the sunken colour, pressed in, and
+   tags are pressed in too. No hard
+   lines: a field is found by the firm upper rim of its well, a second
+   action by the firm lower rim of its key.
+
+   Selectors weigh as much as the plain.css rules they restyle and come
+   after them, so they win. Where plain.css changes a rule below 720 pixels,
+   so does this skin. */
+@scope (.mi[data-look="soft"]) to (:scope .mi) {
+  :scope { background-color: var(--mi-c-surface); }
+
+  /* A panel: raised from the page, in the page's colour. */
+  :scope[data-surface="panel"] .mi-column {
+    background-color: var(--mi-c-surface);
+    border-color: transparent;
+    box-shadow: 10px 10px 24px color-mix(in srgb, var(--mi-c-shade) 20%, transparent), -10px -10px 24px var(--mi-c-background);
+  }
+
+  :scope[data-frame="full"] .mi-column {
+    border-color: transparent;
+    box-shadow: 0 24px 48px -16px color-mix(in srgb, var(--mi-c-shade) 45%, transparent);
+  }
+
+  /* The aside: a raised slab on the page, not a band of the accent. */
+  :scope [data-region="aside"] {
+    margin: var(--mi-space-5);
+    background-color: var(--mi-c-surface);
+    color: var(--mi-c-text);
+    border: none;
+    border-radius: 32px;
+    box-shadow: 10px 10px 24px color-mix(in srgb, var(--mi-c-shade) 20%, transparent), -10px -10px 24px var(--mi-c-background);
+  }
+
+  :scope[data-aside-side="end"] [data-region="aside"] { border: none; }
+
+  :scope [data-region="bar"] {
+    background-color: var(--mi-c-surface);
+    border-block-end: none;
+    box-shadow: 0 6px 16px -6px color-mix(in srgb, var(--mi-c-shade) 22%, transparent);
+  }
+
+  :scope [data-role="title"] { font-weight: 700; }
+
+  /* A notice: a small raised tile, its tone a bar at the start. */
+  .mi-notice {
+    padding-block: var(--mi-space-3);
+    padding-inline: var(--mi-space-4);
+    background-color: var(--mi-c-surface);
+    border-radius: 14px;
+    border-start-start-radius: 4px;
+    border-end-start-radius: 4px;
+    box-shadow: 4px 4px 10px color-mix(in srgb, var(--mi-c-shade) 16%, transparent), -4px -4px 10px var(--mi-c-background);
+  }
+
+  :scope[data-notices="banner"] .mi-notice,
+  :scope[data-surface="panel"][data-notices="banner"] .mi-notice { background-color: var(--mi-c-surface); }
+
+  /* A field: a well pressed into the page, its upper rim firm. */
+  .mi-field input {
+    background-color: var(--mi-c-sunken);
+    border-color: transparent;
+    box-shadow: inset 0 2px 0 var(--mi-c-lineStrong), inset 4px 5px 9px color-mix(in srgb, var(--mi-c-shade) 18%, transparent), inset -4px -4px 9px var(--mi-c-background);
+    transition-property: box-shadow;
+  }
+
+  .mi-field input:focus {
+    border-color: transparent;
+    box-shadow: inset 0 2px 0 var(--mi-c-focus), inset 4px 5px 9px color-mix(in srgb, var(--mi-c-shade) 18%, transparent), inset -4px -4px 9px var(--mi-c-background), 0 0 0 1px var(--mi-c-focus);
+  }
+
+  /* A radio: a small well; picked, it fills with the accent. */
+  .mi-option input {
+    background-color: var(--mi-c-sunken);
+    box-shadow: inset 2px 2px 4px color-mix(in srgb, var(--mi-c-shade) 22%, transparent);
+  }
+
+  .mi-option input:checked { box-shadow: inset 0 0 0 0.3rem var(--mi-c-accent), 2px 2px 5px color-mix(in srgb, var(--mi-c-shade) 22%, transparent); }
+
+  /* Actions rise; pressed, they sink. */
+  .mi-action {
+    border-width: 0;
+    transition-property: background-color, color, box-shadow;
+  }
+
+  .mi-action[data-weight="primary"],
+  .mi-action[data-weight="secondary"] {
+    box-shadow: 5px 5px 12px color-mix(in srgb, var(--mi-c-shade) 22%, transparent), -5px -5px 12px var(--mi-c-background);
+  }
+
+  .mi-action[data-weight="primary"] {
+    border-width: var(--mi-line);
+    border-color: var(--mi-c-accentEdge);
+  }
+
+  .mi-action[data-weight="secondary"] {
+    background-color: var(--mi-c-surface);
+    box-shadow: inset 0 -2px 0 var(--mi-c-lineStrong), 5px 5px 12px color-mix(in srgb, var(--mi-c-shade) 22%, transparent), -5px -5px 12px var(--mi-c-background);
+  }
+
+  .mi-action[data-weight="primary"]:hover,
+  .mi-action[data-weight="secondary"]:hover {
+    box-shadow: 7px 7px 16px color-mix(in srgb, var(--mi-c-shade) 26%, transparent), -7px -7px 16px var(--mi-c-background);
+  }
+
+  .mi-action[data-weight="secondary"]:hover {
+    box-shadow: inset 0 -2px 0 var(--mi-c-lineStrong), 7px 7px 16px color-mix(in srgb, var(--mi-c-shade) 26%, transparent), -7px -7px 16px var(--mi-c-background);
+  }
+
+  .mi-action[data-weight="primary"]:active {
+    box-shadow: inset 3px 3px 7px color-mix(in srgb, var(--mi-c-shade) 35%, transparent);
+  }
+
+  .mi-action[data-weight="secondary"]:active {
+    box-shadow: inset 0 -2px 0 var(--mi-c-lineStrong), inset 3px 3px 7px color-mix(in srgb, var(--mi-c-shade) 20%, transparent), inset -3px -3px 7px var(--mi-c-background);
+  }
+
+  .mi-action[data-weight="quiet"] {
+    color: var(--mi-c-accentText);
+    text-decoration: none;
+  }
+
+  .mi-action[data-weight="quiet"]:hover {
+    box-shadow: inset 2px 2px 5px color-mix(in srgb, var(--mi-c-shade) 16%, transparent), inset -2px -2px 5px var(--mi-c-background);
+  }
+
+  /* Facts: in a shallow well. */
+  .mi-facts {
+    gap: var(--mi-space-4);
+    padding: var(--mi-space-5);
+    border-radius: 20px;
+    box-shadow: inset 4px 4px 10px color-mix(in srgb, var(--mi-c-shade) 14%, transparent), inset -4px -4px 10px var(--mi-c-background);
+  }
+
+  /* A list: raised cards; tags pressed in; the picked action sunk in the accent. */
+  .mi-item {
+    background-color: var(--mi-c-surface);
+    border-color: transparent;
+    border-radius: 22px;
+    box-shadow: 7px 7px 16px color-mix(in srgb, var(--mi-c-shade) 18%, transparent), -7px -7px 16px var(--mi-c-background);
+  }
+
+  :scope[data-collection="rows"] .mi-item {
+    background-color: transparent;
+    border-block-end-color: color-mix(in srgb, var(--mi-c-line) 60%, transparent);
+    box-shadow: 0 1px 0 var(--mi-c-background);
+  }
+
+  :scope[data-collection="rows"] .mi-item:last-child { box-shadow: none; }
+
+  .mi-tag {
+    padding-inline: var(--mi-space-3);
+    color: var(--mi-c-textQuiet);
+    border-color: transparent;
+    border-radius: 999px;
+    box-shadow: inset 2px 2px 4px color-mix(in srgb, var(--mi-c-shade) 16%, transparent), inset -2px -2px 4px var(--mi-c-background);
+  }
+
+  .mi-preview {
+    border-radius: 14px;
+    box-shadow: 4px 4px 10px color-mix(in srgb, var(--mi-c-shade) 18%, transparent), -4px -4px 10px var(--mi-c-background);
+  }
+
+  .mi-item-actions .mi-action[aria-pressed="true"] {
+    box-shadow: inset 3px 3px 7px color-mix(in srgb, var(--mi-c-shade) 35%, transparent);
+  }
+
+  :scope :focus-visible { outline-offset: 3px; }
+
+  @container mi (width < 720px) {
+    :scope[data-surface="panel"] .mi-column,
+    :scope[data-frame="full"] .mi-column { box-shadow: none; }
+
+    :scope[data-frame][data-aside-side] [data-region="aside"] {
+      margin: var(--mi-space-3);
+      padding-inline: calc(var(--mi-start) - var(--mi-space-3));
+      border: none;
+    }
+  }
+}

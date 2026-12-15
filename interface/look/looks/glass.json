@@ -1,0 +1,25 @@
+{
+  "format": 1, "id": "glass", "name": "Glass",
+  "family": "soft", "place": 4, "label": "Frosted glass", "skin": true,
+  "type": {
+    "text": "ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+    "display": "ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+    "size": { "small": 14, "body": 16, "lead": 18, "title": 34 },
+    "weight": { "regular": 400, "strong": 600 },
+    "leading": { "tight": 1.1, "body": 1.5 },
+    "tracking": { "title": -0.03, "body": -0.005 }
+  },
+  "brandSizes": {
+    "mark": { "small": 24, "medium": 32, "large": 48 },
+    "name": { "small": 16, "medium": 19, "large": 25 }
+  },
+  "space": [0, 4, 8, 12, 16, 24, 32, 48, 64, 96],
+  "shape": { "control": 12, "panel": 24, "line": 1 },
+  "control": { "height": { "compact": 44, "normal": 48, "roomy": 56 }, "pad": 20 },
+  "motion": { "fast": 160, "base": 320, "curve": "cubic-bezier(0.32, 0.72, 0, 1)" },
+  "colour": {
+    "raise": 0.05, "sink": 0.06, "wash": 0.3, "line": 0.12, "lineStrong": 0.45, "quiet": 0.6,
+    "problem": { "light": "#B42318", "dark": "#F97066" },
+    "success": { "light": "#067647", "dark": "#47CD89" }
+  }
+}
