@@ -74,7 +74,8 @@ type keptWelcome struct {
 var welcomeBuilds atomic.Int64
 
 // PublicWelcome is the welcome's document for the primary account: the kits
-// it offers, every look and the examples. It needs no session. It is kept
+// it offers, every look, the examples, and its own look, kit and room. It
+// needs no session. It is kept
 // beside the list of kits it was made from, for as long as that list is kept
 // and no longer: the answer of a failed read is never kept with a document.
 func (s *service) PublicWelcome(ctx context.Context) (document, error) {
@@ -83,25 +84,34 @@ func (s *service) PublicWelcome(ctx context.Context) (document, error) {
 	entry, ok := s.kits.byID[primaryAccount]
 	s.kits.mu.Unlock()
 	if !ok || entry.welcome == nil || !sameList(entry.list, kits) {
-		body, err := welcomeOf(kits)
+		body, err := s.welcomeOf(ctx, kits)
 		return document{json: body}, err
 	}
 	k := entry.welcome
-	k.once.Do(func() { k.json, k.err = welcomeOf(kits) })
+	k.once.Do(func() { k.json, k.err = s.welcomeOf(ctx, kits) })
 	if k.err != nil {
 		return document{}, k.err
 	}
 	return document{json: k.json, kept: k}, nil
 }
 
-// welcomeOf is the welcome's document for the kits, as JSON.
-func welcomeOf(kits []wornKit) ([]byte, error) {
+// welcomeOf is the welcome's document for the kits, as JSON, with the
+// primary account's look, kit and room: its look and room as they stand,
+// and its default kit. When its look cannot be read they are left out, and
+// the welcome draws as it did before it was given them. The document is
+// kept with the list of kits, so a change of the account's look reaches it
+// when the list is read again.
+func (s *service) welcomeOf(ctx context.Context, kits []wornKit) ([]byte, error) {
 	welcomeBuilds.Add(1)
 	offered := make([]view.OfferedKit, len(kits))
 	for i, k := range kits {
 		offered[i] = view.OfferedKit{ID: k.id, Brand: k.brand, Kit: k.kit}
 	}
-	return json.Marshal(welcomeParts().With(offered))
+	w := welcomeParts().With(offered)
+	if st, err := s.readAppearance(ctx, primaryAccount); err == nil && len(w.Kits) > 0 {
+		w.Account = &view.WelcomeAccount{Look: st.look, Kit: w.Kits[0].ID, Density: st.density}
+	}
+	return json.Marshal(w)
 }
 
 // sameList says whether two lists are one answer of kitsOf: the same kept

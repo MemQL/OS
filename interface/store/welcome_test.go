@@ -63,7 +63,9 @@ func TestWelcomeRoute(t *testing.T) {
 			t.Errorf("%s %q, want %q", key, got, want)
 		}
 	}
-	want, err := json.Marshal(view.NewWelcome(offeredOf(f), look.Looks(), examples.Kinds()))
+	whole := view.NewWelcome(offeredOf(f), look.Looks(), examples.Kinds())
+	whole.Account = &view.WelcomeAccount{Look: look.Looks()[0].ID, Kit: "evergreen", Density: "normal"}
+	want, err := json.Marshal(whole)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,6 +93,37 @@ func TestWelcomeRoute(t *testing.T) {
 	}
 	if a := ask(t, h, http.MethodGet, "/_interface/welcome/", nil); a.status != http.StatusNotFound {
 		t.Errorf("/_interface/welcome/: status %d", a.status)
+	}
+}
+
+// The welcome's document names the primary account's look, kit and room, as
+// a person with none of their own gets them: its look and room as they
+// stand, the default ones when it has chosen none, and its default kit.
+func TestTheWelcomeNamesTheAccountsLookKitAndRoom(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		row  map[string]any
+		want view.WelcomeAccount
+	}{
+		{"none chosen", nil, view.WelcomeAccount{Look: look.Looks()[0].ID, Kit: "evergreen", Density: "normal"}},
+		{"chosen", map[string]any{"accountId": primaryAccount, "look": "paper", "draw": "plain", "density": "roomy", "firstSetBy": owner, "setBy": owner},
+			view.WelcomeAccount{Look: "paper", Kit: "evergreen", Density: "roomy"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f, h := shellOf(t, webapp.Source())
+			f.brands.docs[primaryAccount] = builtinDoc(t)
+			if c.row != nil {
+				f.rows.put(appearanceConcept, appearanceRowID(primaryAccount), c.row)
+			}
+			a := ask(t, h, http.MethodGet, "/_interface/welcome", nil)
+			var w view.Welcome
+			if err := json.Unmarshal(a.body, &w); err != nil {
+				t.Fatal(err)
+			}
+			if w.Account == nil || *w.Account != c.want {
+				t.Errorf("the account's part %+v, want %+v", w.Account, c.want)
+			}
+		})
 	}
 }
 

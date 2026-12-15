@@ -20,6 +20,19 @@ export interface WelcomeDoc {
   kinds: WelcomeKind[];
   /** "plain" */
   draw: string;
+  /**
+   * The account's look, kit and room, as a person with none of their own
+   * gets them: what a visit draws a part it did not ask in. An older
+   * document lacks them.
+   */
+  account?: Applied;
+}
+
+/** A look, kit and room that apply: a person's, or an account's. */
+export interface Applied {
+  look: string;
+  kit: string;
+  density: string;
 }
 
 export interface WelcomeKit {

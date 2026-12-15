@@ -21,7 +21,7 @@ import { PAUSE_MS } from "../src/flow/gate";
 import { allPicks, browserEntry, changes, personLookOf, type EntryKeep } from "../src/ownlook";
 import * as welcome from "../src/welcome/main";
 import type { Outcome, WelcomeDeps } from "../src/welcome/main";
-import { beginLater, count, result, type Result as Picked } from "../src/welcome/rules";
+import { answer, begin, beginLater, count, next, result, type Result as Picked } from "../src/welcome/rules";
 import { parseWelcome } from "../src/welcome/parse";
 import { servedJSON } from "./welcome.stage";
 import type { Wear } from "../src/http/views";
@@ -285,6 +285,40 @@ test("Pick from examples: the result is saved before the welcome says so, changi
   } finally {
     page.stop();
     window.localStorage.removeItem(ENTRY_KEY);
+  }
+});
+
+test("Pick from examples: a result with no room step is drawn and counted in the person's own room, and its combination is the one Your look shows after the save", async () => {
+  const doc = parseWelcome(await servedJSON());
+  const look = fakeOwnLook({ own: { look: "paper", density: "roomy", mode: "dark" }, taste: TASTE, picks: SAVED_PICKS, kits: doc.kits.map((k) => ({ id: k.id, name: k.name })) });
+  const api = instanceApi(look);
+  const w = welcomeLoads();
+  const page = signedInAt("/look", api, w.port);
+  try {
+    await until("Pick from examples is offered", () => !!action(page.host, "examples"));
+    action(page.host, "examples")!.click();
+    await until("the welcome is started", () => w.started.length === 1);
+    const deps = w.started[0]!;
+    same(deps.signedIn?.applied, { look: "paper", kit: "evergreen", density: "roomy" }, "what applies now, handed to the welcome");
+    // The visit as the welcome deals it: a colour, a style and a layout, no room.
+    let v = begin(doc, deps.seed, deps.signedIn!.applied);
+    const named = new Set(LOOK_NAMES.map((l) => l.id));
+    for (const what of ["colour", "style", "layout"]) {
+      const s = next(v)!;
+      same(s.what, what, "the step");
+      const o = s.options.find((x) => x.kit !== "evergreen" && named.has(x.look) && x.look !== "paper") ?? s.options.find((x) => named.has(x.look))!;
+      v = answer(v, o.id);
+    }
+    const r = result(v);
+    ok(r.picks.every((p) => p.step !== "room"), "a room step was asked");
+    same(r.density, "roomy", "the result's room: the person's own, which the visit did not ask");
+    same(await deps.signedIn!.save(r), undefined, "the save's answer");
+    same([look.own().look, look.own().kit, look.own().density], [r.look, r.kit, "roomy"], "the look saved: the style and colour picked, the person's own room");
+    deps.done({ kind: "back" });
+    await until("Your look is drawn again with its combination", () => page.host.dataset.step === "look" && /^\d/.test(factValue(page.host, "Combination") ?? ""));
+    same(factValue(page.host, "Combination"), `${r.number.toLocaleString("en-US")} of ${count(doc).toLocaleString("en-US")}`, "Your look's combination: the result's");
+  } finally {
+    page.stop();
   }
 });
 

@@ -2,7 +2,7 @@
 // function of the document, a seed and the answers so far. A visit is plain
 // data; answering returns a new one with the next step dealt, so the same seed
 // and the same answers always give the same steps.
-import type { Density, Pick, Taste, WelcomeDoc, WelcomeKind, WelcomeWay } from "./types";
+import type { Applied, Density, Pick, Taste, WelcomeDoc, WelcomeKind, WelcomeWay } from "./types";
 
 /** What a step asks about; as a saved pick says it. */
 export type What = Pick["step"];
@@ -48,6 +48,8 @@ export interface Known {
 export interface Visit {
   readonly doc: WelcomeDoc;
   readonly known: Known | null;
+  /** A first visit's: the look, kit and room that apply to a part it does not pick (see result). */
+  readonly applied?: Applied;
   /** Every step dealt: answered, then at most one waiting. */
   readonly steps: readonly Step[];
   /** One for each answered step: the option's id, or null for no preference. */
@@ -583,11 +585,11 @@ function stopAfter(v: Visit, more: boolean): Reason | null {
   return null;
 }
 
-function start(doc: WelcomeDoc, seed: number, known: Known | null): Visit {
+function start(doc: WelcomeDoc, seed: number, known: Known | null, applied?: Applied): Visit {
   if (!doc.kits.length || !doc.looks.length || !doc.kinds.length) throw new Error("welcome: a document with nothing to show");
   const empty = doc.kinds.find((k) => !k.ways.length);
   if (empty) throw new Error(`welcome: the kind ${empty.id} has no ways`);
-  const v: Visit = { doc, known, steps: [], answers: [], offers: [], rng: seed >>> 0 };
+  const v: Visit = { doc, known, ...(applied ? { applied } : {}), steps: [], answers: [], offers: [], rng: seed >>> 0 };
   const r = { s: v.rng };
   const s = deal(v, r);
   return { ...v, steps: s ? [s] : [], rng: r.s };
@@ -595,9 +597,12 @@ function start(doc: WelcomeDoc, seed: number, known: Known | null): Visit {
 
 // ---------- the API ----------
 
-/** A first visit. */
-export function begin(doc: WelcomeDoc, seed: number): Visit {
-  return start(doc, seed, null);
+/**
+ * A first visit. applied is the look, kit and room the person has, when they
+ * are signed in; without it, the account's, as the document names them.
+ */
+export function begin(doc: WelcomeDoc, seed: number, applied?: Applied): Visit {
+  return start(doc, seed, null, applied ?? doc.account);
 }
 
 /** A later visit, a check-in: a few layouts, in the look already known. */
@@ -674,8 +679,28 @@ export function result(v: Visit): Result {
     const list = chosen("layout", "list");
     if (list) chips.push({ what: "layout", id: list.way, label: list.label, kind: "list" });
   }
-  const combo: Combination = { kit: st.kit, look: st.top, density: st.density, ways };
+  const combo: Combination = { ...applying(v, st), ways };
   return { ...combo, taste, picks, chips, number: numberOf(doc, combo) };
+}
+
+/**
+ * The kit, look and room a result is drawn and counted in: what the visit
+ * picked, and for a part it picked nothing for (not asked, or passed with
+ * No preference or None of these) the one that applies after the picks are
+ * saved, the visit's applied, when the document lists it. Without one, as
+ * before: the default kit, the look the picks lean to, the room normal. A
+ * check-in keeps what it knows.
+ */
+function applying(v: Visit, st: Read): { kit: string; look: string; density: Density } {
+  const { doc } = v;
+  const a = v.known ? undefined : v.applied;
+  const picked = (what: What) => v.answers.some((chosen, i) => chosen !== null && v.steps[i]!.what === what);
+  const density = DENSITIES.find((d) => d === a?.density);
+  return {
+    kit: a && !picked("colour") && doc.kits.some((k) => k.id === a.kit) ? a.kit : st.kit,
+    look: a && !picked("style") && doc.looks.some((l) => l.id === a.look) ? a.look : st.top,
+    density: density && !picked("room") ? density : st.density,
+  };
 }
 
 /** How many combinations there are: kits × looks × 3 amounts of room × the ways of each kind. */

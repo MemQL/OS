@@ -18,7 +18,9 @@ type OfferedKit struct {
 // Welcome is what a first visit picks a look from, before sign-in: the
 // brand's kits, every look, the colours of every kit in every look, and the
 // example screens. It holds nothing of an account but the brand's public
-// part. Its form is WelcomeDoc in the page's src/welcome/types.ts.
+// part and, when given, the look, kit and room a person with none of their
+// own gets, which the sign-in screen is drawn in already. Its form is
+// WelcomeDoc in the page's src/welcome/types.ts.
 type Welcome struct {
 	Format  int                           `json:"format"` // 1
 	Brand   string                        `json:"brand"`  // the name of the first kit
@@ -27,6 +29,17 @@ type Welcome struct {
 	Colours map[string]map[string]Colours `json:"colours"`
 	Kinds   []WelcomeKind                 `json:"kinds"` // in order
 	Draw    string                        `json:"draw"`  // "plain"
+	// Account is the account's look, kit and room: what a visit draws a
+	// part it did not ask in. Left out when they cannot be read.
+	Account *WelcomeAccount `json:"account,omitempty"`
+}
+
+// WelcomeAccount is the look, kit and room of an account, as a person with
+// none of their own wears them.
+type WelcomeAccount struct {
+	Look    string `json:"look"`
+	Kit     string `json:"kit"`
+	Density string `json:"density"`
 }
 
 // WelcomeKit is one kit the welcome offers, with its marks as a view's

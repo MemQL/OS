@@ -35,6 +35,7 @@ import "./welcome.views.test";
 import "./welcome.house.test";
 import "./welcome.start.test";
 import "./welcome.signedin.test";
+import "./welcome.applied.test";
 import "./preview.welcome.test";
 import "./aftersignin.test";
 import "./pickagain.test";

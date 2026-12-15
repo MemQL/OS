@@ -19,7 +19,7 @@ import { opening } from "./opening";
 import { outcomeView, type OutcomeView } from "./outcome";
 import { closerView, pickView, type CloserView, type PickView } from "./pick";
 import { LATER_PICKS, NEED, answer, begin, beginLater, next, offer, result, type Known, type Reason, type Result, type Step, type Visit } from "./rules";
-import type { WelcomeDoc, WelcomeKit } from "./types";
+import type { Applied, WelcomeDoc, WelcomeKit } from "./types";
 import { words } from "./words";
 
 export { parseWelcome } from "./parse";
@@ -46,11 +46,15 @@ export interface From {
 
 /**
  * What a signed-in page hands the welcome: how to save what the visit ends
- * with, and the words of the result's way back.
+ * with, the words of the result's way back, and the look, kit and room the
+ * person has, which a result is drawn and counted in where the visit picked
+ * none, as the save keeps them.
  */
 export interface SignedIn {
   /** The words of the way back, such as "Back to home". */
   back: string;
+  /** The person's look, kit and room as they apply now; without it, the account's the document names. */
+  applied?: Applied;
   /**
    * Saves the result. It gives nothing once saved, else the words of the
    * notice to show in the headline's place; it never rejects.
@@ -123,7 +127,7 @@ export function start(host: HTMLElement, deps: WelcomeDeps): { stop(): void } {
    * waits at step i, so going back loses nothing, and the same answer again
    * keeps the steps dealt after it.
    */
-  const trail: Visit[] = [deps.later ? beginLater(doc, deps.seed, deps.later) : begin(doc, deps.seed)];
+  const trail: Visit[] = [deps.later ? beginLater(doc, deps.seed, deps.later) : begin(doc, deps.seed, deps.signedIn?.applied)];
   /** The step shown, or shown last. */
   let at = 0;
   /** The option chosen on the step shown and not answered yet. */

@@ -126,7 +126,8 @@ func TestWelcomeOffersAKitOnce(t *testing.T) {
 // them in src/welcome/types.ts. Both the Go document and the TypeScript are
 // held to this list, so a rename on either side fails.
 var welcomeFields = map[string][]string{
-	"WelcomeDoc":   {"format", "brand", "kits", "looks", "colours", "kinds", "draw"},
+	"WelcomeDoc":   {"format", "brand", "kits", "looks", "colours", "kinds", "draw", "account"},
+	"Applied":      {"look", "kit", "density"},
 	"WelcomeKit":   {"id", "name", "label", "mark", "markDark"},
 	"WelcomeLook":  {"id", "name", "label", "family", "values"},
 	"WelcomeKind":  {"id", "name", "group", "contents", "state", "ways", "room"},
@@ -136,7 +137,7 @@ var welcomeFields = map[string][]string{
 
 // optional are the fields a document may leave out.
 var optional = map[string]bool{
-	"WelcomeKit.mark": true, "WelcomeKit.markDark": true, "WelcomeKind.room": true,
+	"WelcomeDoc.account": true, "WelcomeKit.mark": true, "WelcomeKit.markDark": true, "WelcomeKind.room": true,
 	"WelcomeState.values": true, "WelcomeState.facts": true, "WelcomeState.options": true, "WelcomeState.items": true,
 }
 
@@ -172,11 +173,14 @@ func holdsFields(t *testing.T, typ string, raw json.RawMessage) map[string]json.
 }
 
 func TestWelcomeHasThePageTypesFieldNames(t *testing.T) {
-	raw, err := json.Marshal(view.NewWelcome(twoKits(), threeLooks(), examples.Kinds()))
+	w := view.NewWelcome(twoKits(), threeLooks(), examples.Kinds())
+	w.Account = &view.WelcomeAccount{Look: w.Looks[0].ID, Kit: w.Kits[0].ID, Density: "normal"}
+	raw, err := json.Marshal(w)
 	if err != nil {
 		t.Fatal(err)
 	}
 	doc := holdsFields(t, "WelcomeDoc", raw)
+	holdsFields(t, "Applied", doc["account"])
 	var kits, looks, kinds []json.RawMessage
 	for field, into := range map[string]*[]json.RawMessage{"kits": &kits, "looks": &looks, "kinds": &kinds} {
 		if err := json.Unmarshal(doc[field], into); err != nil {

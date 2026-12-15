@@ -185,7 +185,8 @@ func TestEnrolGivesAnAddressWithACode(t *testing.T) {
 }
 
 // The live page reads the welcome's document as from an instance, with the
-// gallery's kits, each by its name.
+// gallery's kits, each by its name, and the look, kit and room of the
+// stand-in account, which has chosen none.
 func TestLiveServesTheWelcome(t *testing.T) {
 	s := serveLive(t, "c")
 	res, body := get(t, s.URL+"/_interface/welcome")
@@ -196,7 +197,9 @@ func TestLiveServesTheWelcome(t *testing.T) {
 	for _, k := range preview.SampleKits() {
 		kits = append(kits, view.OfferedKit{ID: k.Name, Brand: k.Brand, Kit: k.Kit})
 	}
-	want, err := json.Marshal(view.NewWelcome(kits, look.Looks(), examples.Kinds()))
+	whole := view.NewWelcome(kits, look.Looks(), examples.Kinds())
+	whole.Account = &view.WelcomeAccount{Look: look.Looks()[0].ID, Kit: kits[0].ID, Density: "normal"}
+	want, err := json.Marshal(whole)
 	if err != nil {
 		t.Fatal(err)
 	}

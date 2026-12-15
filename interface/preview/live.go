@@ -61,6 +61,11 @@ func LiveHandler(o Options, live LiveOptions, enrol func() string) http.Handler 
 		offered[i] = view.OfferedKit{ID: k.Name, Brand: k.Brand, Kit: k.Kit}
 	}
 	welcome := view.NewWelcome(offered, look.Looks(), examples.Kinds())
+	// The stand-in account has chosen no look: the instance names the first
+	// look, its default kit and the room normal, as for such an account.
+	if len(offered) > 0 {
+		welcome.Account = &view.WelcomeAccount{Look: look.Looks()[0].ID, Kit: offered[0].ID, Density: "normal"}
+	}
 	policy := build.Policy(live.StandIn)
 	page := webapp.Page() // the document an instance serves
 
