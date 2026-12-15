@@ -1,5 +1,5 @@
-// What a signed-in person sees: home, or the way into a sandbox when the page
-// was opened with a sandbox's link. Each screen is drawn from the view the
+// What a signed-in person sees: home, the Screens page on /screens, or the way
+// into a sandbox when the page was opened with a sandbox's link. Each screen is drawn from the view the
 // API reads for the person's account, or from the page's own when that read
 // fails. The access token is kept here, in memory only.
 import type { ApiPort, Clock, IdentityPort, Session } from "./ports";
@@ -9,6 +9,7 @@ import { VIEW_TIMEOUT_MS } from "./http/views";
 import { show, type Flow } from "./flow/flow";
 import { HOME_STEPS, accountIdOf, homeFlow } from "./flow/home";
 import { SANDBOX_STEPS, readSandboxLink, sandboxFlow } from "./flow/sandbox";
+import { SCREENS_STEPS, screensFlow } from "./flow/screens";
 import { LOADING_DELAY_MS, pageTitle, viewFor, type ShellPlace } from "./shell";
 
 /** What the signed-in part works with. */
@@ -27,8 +28,8 @@ export interface SignedInDeps {
 
 /**
  * Shows what the place's path shows to a signed-in person: the sandbox flow
- * on /sandbox when the place held a link at load, home on any other path
- * (on /screens too, until the Screens page exists). signOut is called once,
+ * on /sandbox when the place held a link at load, the Screens page on
+ * /screens, home on any other path. signOut is called once,
  * when the person asks or the session has ended. stop() takes the screen down
  * and makes anything still running change nothing.
  */
@@ -120,19 +121,41 @@ export function startSignedIn(
         open(to);
       });
     const sandbox = path === "/sandbox" && link !== null;
-    const screen = sandbox ? "os/sandbox" : "os/home";
-    const steps = sandbox ? SANDBOX_STEPS : HOME_STEPS;
+    const screens = path === "/screens";
+    const screen = sandbox ? "os/sandbox" : screens ? "os/screens" : "os/home";
+    const steps = sandbox ? SANDBOX_STEPS : screens ? SCREENS_STEPS : HOME_STEPS;
     const builtin = viewFor(deps.way, screen, steps);
+    const options = { clock: deps.clock, words: builtin.contents.words ?? {} };
+    /**
+     * A look saved: the page's view is read again and the screen drawn anew
+     * with the same flow, so what it shows stays, and the control that had
+     * the focus has it again.
+     */
+    const lookChanged = when(() => {
+      void viewOf(screen, steps).then((view) => {
+        if (!live(mine) || !now.drawing) return;
+        const active = document.activeElement;
+        const action = active instanceof HTMLElement && host.contains(active) ? active.dataset.action : undefined;
+        now.drawing.destroy();
+        now.drawing = undefined;
+        draw(view);
+        const again = [...host.querySelectorAll<HTMLElement>("[data-action]")].find((e) => e.dataset.action === action && e.closest(".mi") === host);
+        again?.focus();
+      });
+    });
+    const device = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
     const flow =
       sandbox && link !== null
         ? sandboxFlow(api, link, { leave: (address) => when(() => deps.leave(address))(), openHome: goTo("/"), signOut: when(out) }, { clock: deps.clock })
-        : homeFlow(api, { openScreens: goTo("/screens"), signOut: when(out) }, { clock: deps.clock, words: builtin.contents.words ?? {} });
+        : screens
+          ? screensFlow(api, device, { openHome: goTo("/"), signOut: when(out), lookChanged }, options)
+          : homeFlow(api, { openScreens: goTo("/screens"), signOut: when(out) }, options);
     const now = { flow } as { flow: Flow; drawing?: Drawing };
     shown = now;
-    const draw = (view: View) => {
+    function draw(view: View) {
       if (!live(mine) || now.drawing) return;
       now.drawing = show(deps.way, host, view, flow, { mode: "auto", title: pageTitle });
-    };
+    }
     const waited = deps.clock.after(LOADING_DELAY_MS, () => draw(builtin));
     void viewOf(screen, steps).then((view) => {
       waited();

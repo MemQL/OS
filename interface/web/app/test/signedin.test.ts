@@ -2,7 +2,7 @@
 // signed in with fake ports, then home or the way into a sandbox, each drawn
 // from the view the API reads or from the page's own.
 import { test, ok, same } from "./harness";
-import { SESSION, fakeApi, fakePorts, later, refused, rows, settled, unreachable, type ApiAnswer } from "./fakes";
+import { SESSION, fakeApi, fakePorts, fakeScreens, later, refused, rows, settled, unreachable, type ApiAnswer } from "./fakes";
 import { own, primaries, role, stage, unstage } from "./fixtures";
 import type { ApiOutcome, ApiPort, Result, Session } from "../src/ports";
 import { plain } from "../src/draw/plain/plain";
@@ -98,8 +98,18 @@ function pageAt(
 
 const factsText = (host: HTMLElement) => role(host, "facts")?.textContent ?? "";
 
+/**
+ * The answers of an instance's screens, where the view the page reads for its
+ * own screens (with no look) answers as given, and a preview's view (in a
+ * look) as the instance does.
+ */
+function screensAnswers(instance: ReturnType<typeof fakeScreens>, own: (args: Record<string, string | number>) => ApiOutcome): Record<string, ApiAnswer> {
+  const previews = instance.answers["interfaceViewRead"] as (args: Record<string, string | number>) => ApiOutcome;
+  return { ...instance.answers, interfaceViewRead: (args) => (args["look"] === undefined ? own(args) : previews(args)) };
+}
+
 test("signing in on / shows home", async () => {
-  const api = fakeApi({ currentUser: USER, myAccounts: ACCOUNTS, interfaceViewRead: { kind: "failed", reference: "" } });
+  const api = fakeApi({ ...screensAnswers(fakeScreens(), () => ({ kind: "failed", reference: "" })), currentUser: USER, myAccounts: ACCOUNTS });
   const page = pageAt("/", "", [NO_SESSION, { ok: true, value: SESSION }], () => api);
   try {
     await until("sign-in is drawn", () => page.host.dataset.step === "start");
@@ -113,7 +123,7 @@ test("signing in on / shows home", async () => {
 
     primaries(page.host)[0]!.click();
     await until("the address is /screens", () => page.address.pathname === "/screens");
-    await until("home is drawn again", () => page.host.dataset.step === "home");
+    await until("the Screens page is drawn", () => page.host.dataset.step === "manage");
 
     own<HTMLButtonElement>(page.host, '[data-action="sign-out"]')[0]!.click();
     await until("the signed-out screen is drawn", () => role(page.host, "title")?.textContent === "You're signed out");
@@ -229,6 +239,63 @@ test("a signed-in screen whose view is slow is drawn from the page's own after a
     for (let i = 0; i < 5; i++) await settled();
     same(document.title, "You're signed in · MemQL OS", "the title once the view is read");
     ok(!role(page.host, "brand")?.textContent?.includes("Example Brand"), "the brand changed");
+  } finally {
+    await page.stop();
+  }
+});
+
+test("signing in on /screens lands on the Screens page", async () => {
+  const api = fakeApi({ ...screensAnswers(fakeScreens(), () => ({ kind: "failed", reference: "" })), currentUser: USER, myAccounts: ACCOUNTS });
+  const page = pageAt("/screens", "", [NO_SESSION, { ok: true, value: SESSION }], () => api);
+  try {
+    await until("sign-in is drawn", () => page.host.dataset.step === "start");
+    primaries(page.host)[0]!.click();
+    await until("the Screens page is drawn", () => page.host.dataset.step === "manage");
+    same(page.address.pathname, "/screens", "the address");
+    same(document.title, "Screens · MemQL OS", "the title");
+    ok(api.calls.includes('builtin interfaceViewRead(accountId: "self", screen: "os/screens")'), `the page's view read: ${api.calls}`);
+    same(own(page.host, "li[data-item]").length, 3, "the versions drawn");
+
+    page.ports.clock.advance(PAUSE_MS);
+    own<HTMLButtonElement>(page.host, '[data-action="home"]')[0]!.click();
+    await until("home is drawn", () => page.host.dataset.step === "home");
+    same(page.address.pathname, "/", "the address after Home");
+  } finally {
+    await page.stop();
+  }
+});
+
+test("Use this look draws the Screens page again in the new look, where the person was", async () => {
+  const instance = fakeScreens();
+  const brand = () => (instance.look() === "paper" ? "Paper Brand" : "Quiet Brand");
+  const api = fakeApi({
+    ...screensAnswers(instance, () => viewNamed("os/screens", brand()) as ApiOutcome),
+    currentUser: USER,
+    myAccounts: ACCOUNTS,
+  });
+  const page = pageAt("/screens", "", [{ ok: true, value: SESSION }], () => api);
+  try {
+    await until("the Screens page is drawn", () => page.host.dataset.step === "manage");
+    ok(role(page.host, "brand")?.textContent?.includes("Quiet Brand"), "the brand before");
+    page.ports.clock.advance(PAUSE_MS);
+    own<HTMLInputElement>(page.host, 'input[name="look"][value="paper"]')[0]!.click();
+    await until("the look is read", () => api.calls.some((c) => c.includes('look: "paper"')));
+    await settled();
+    page.ports.clock.advance(PAUSE_MS);
+    const use = own<HTMLButtonElement>(page.host, '[data-action="use-look"]')[0]!;
+    use.focus();
+    use.click();
+    await until("the page is drawn in the new look", () => !!role(page.host, "brand")?.textContent?.includes("Paper Brand"));
+    same(instance.look(), "paper", "the look saved");
+    same(api.calls.filter((c) => c === 'builtin interfaceViewRead(accountId: "self", screen: "os/screens")').length, 2, "the page's view reads");
+    same(page.host.dataset.step, "manage", "the step");
+    same(role(page.host, "notices")?.textContent, "Saved.", "the notice");
+    same(own<HTMLInputElement>(page.host, 'input[name="look"]:checked')[0]?.value, "paper", "the look chosen");
+    same(own(page.host, "li[data-item]").length, 3, "the versions drawn");
+    const focused = document.activeElement as HTMLElement | null;
+    same(focused?.dataset.action, "use-look", "the control with the focus");
+    ok(focused && own(page.host, "[data-action]").includes(focused), "the focus is not on the page's own control");
+    same(document.title, "Screens · Paper Brand", "the title");
   } finally {
     await page.stop();
   }

@@ -21,6 +21,7 @@ import "./entry.test";
 import "./api.test";
 import "./home.test";
 import "./sandbox.test";
+import "./screens.test";
 import "./signedin.test";
 
 const results = await runAll();

@@ -4,6 +4,7 @@ import type { ApiOutcome, ApiPort, Challenge, Clock, PasskeyOutcome, Ports, Resu
 import type { FlowState } from "../src/state";
 import type { Flow } from "../src/flow/flow";
 import { render } from "../src/http/api";
+import builtinViews from "../src/builtin/views.json";
 
 /** What each port call answers; a call left out succeeds. */
 export interface Script {
@@ -137,8 +138,8 @@ export function rows(...list: Record<string, unknown>[]): ApiOutcome {
   return { kind: "rows", rows: list };
 }
 
-/** What a fake API answers an operation: an outcome, or a function that gives one when asked. */
-export type ApiAnswer = ApiOutcome | (() => ApiOutcome | Promise<ApiOutcome>);
+/** What a fake API answers an operation: an outcome, or a function of the call's arguments that gives one when asked. */
+export type ApiAnswer = ApiOutcome | ((args: Record<string, string | number>) => ApiOutcome | Promise<ApiOutcome>);
 
 /**
  * An API port that answers each operation by its name as the answers say; a
@@ -147,14 +148,14 @@ export type ApiAnswer = ApiOutcome | (() => ApiOutcome | Promise<ApiOutcome>);
  */
 export function fakeApi(answers: Record<string, ApiAnswer> = {}): ApiPort & { calls: string[] } {
   const calls: string[] = [];
-  const answer = (name: string, text: string): Promise<ApiOutcome> => {
+  const answer = (name: string, text: string, args: Record<string, string | number> = {}): Promise<ApiOutcome> => {
     calls.push(text);
     const a = Object.hasOwn(answers, name) ? answers[name]! : rows();
-    return Promise.resolve(typeof a === "function" ? a() : a);
+    return Promise.resolve(typeof a === "function" ? a(args) : a);
   };
   return {
     calls,
-    call: (name, args) => answer(name, render("builtin", name, args)),
+    call: (name, args) => answer(name, render("builtin", name, args), args),
     query: (name) => answer(name, render("query", name)),
   };
 }
@@ -168,4 +169,135 @@ export function watched(flow: Flow): { states: FlowState[]; steps: string[] } {
     if (steps[steps.length - 1] !== s.step) steps.push(s.step);
   });
   return { states, steps };
+}
+
+/** The screens of the catalogue, in its order, as a list of versions names them. */
+export const CATALOGUE: readonly { name: string; label: string }[] = [
+  { name: "identity/sign-in", label: "Sign in" },
+  { name: "identity/add-passkey", label: "Add a passkey" },
+  { name: "identity/signed-out", label: "Signed out" },
+  { name: "os/home", label: "Home" },
+  { name: "os/screens", label: "Screens" },
+  { name: "os/sandbox", label: "Sandbox" },
+];
+
+/** A version as a fake instance holds it, and as its list answers it. */
+export interface FakeVersion {
+  id: string;
+  arrangement: Record<string, unknown>;
+  made: "starter" | "rules";
+  name: string;
+  likes: number;
+  dislikes: number;
+  mine: string;
+}
+
+const VIEWS = builtinViews as Record<string, Record<string, unknown>>;
+const DENSITIES = ["compact", "normal", "roomy"];
+
+/**
+ * An instance's screens as the interface's operations keep them, for one
+ * person in the account self: each screen has its starters, then its
+ * generated versions, with the page's own arrangement in a density of its
+ * own; the first starter is the default until another is chosen. A vote,
+ * a default, a generate and a look are kept as the node keeps them, and a
+ * person who may not manage is refused as the node refuses them. answers
+ * holds the operations, for fakeApi; a view read is the page's own view of
+ * the screen in the look asked for, else the saved one.
+ */
+export function fakeScreens(o: { starters?: number; generated?: number; limit?: number; mayManage?: boolean } = {}) {
+  const limit = o.limit ?? 40;
+  const mayManage = o.mayManage ?? true;
+  const lists = new Map<string, { default: string; versions: FakeVersion[]; generated: number }>();
+  let look = "quiet";
+
+  const listOf = (screen: string) => {
+    let list = lists.get(screen);
+    if (list) return list;
+    const at = CATALOGUE.findIndex((s) => s.name === screen);
+    const base = VIEWS[screen]!["arrangement"] as Record<string, unknown>;
+    const made = (i: number, rules: boolean): FakeVersion => ({
+      id: `${at}${rules ? "f" : "0"}${i.toString(16).padStart(6, "0")}`.padEnd(64, "a"),
+      arrangement: { ...base, options: { ...(base["options"] as object), density: DENSITIES[i % 3] } },
+      made: rules ? "rules" : "starter",
+      name: rules ? "" : `starter-${i + 1}`,
+      likes: 0,
+      dislikes: 0,
+      mine: "",
+    });
+    const versions = Array.from({ length: o.starters ?? 3 }, (_, i) => made(i, false));
+    for (let i = 0; i < (o.generated ?? 0); i++) versions.push(made(i, true));
+    list = { default: versions[0]!.id, versions, generated: o.generated ?? 0 };
+    lists.set(screen, list);
+    return list;
+  };
+
+  const listing = (screen: string): ApiOutcome => {
+    const l = listOf(screen);
+    return rows({
+      accountId: "self",
+      screen,
+      label: CATALOGUE.find((s) => s.name === screen)!.label,
+      shape: "shape-1",
+      default: l.default,
+      chosen: l.default,
+      mayManage,
+      limit,
+      generated: l.generated,
+      versions: l.versions.map((v) => ({ ...v })),
+      screens: CATALOGUE.map((s) => ({ ...s })),
+    });
+  };
+  const denied: ApiOutcome = { kind: "refused", code: "PermissionDenied", reference: "ERR-DENIED" };
+  const appearance = () => rows({ accountId: "self", look, draw: "plain", looks: ["quiet", "paper"], draws: ["plain"], mayManage });
+  const screenOf = (args: Record<string, string | number>) => String(args["screen"]);
+
+  const answers: Record<string, ApiAnswer> = {
+    interfaceAppearanceRead: appearance,
+    interfaceAppearanceSet(args) {
+      if (!mayManage) return denied;
+      look = String(args["look"]);
+      return appearance();
+    },
+    interfaceVersionList: (args) => listing(screenOf(args)),
+    interfaceVersionVote(args) {
+      const v = listOf(screenOf(args)).versions.find((x) => x.id === args["versionId"]);
+      if (!v) return { kind: "refused", code: "InvalidArgument", reference: "ERR-VOTE" };
+      if (v.mine === "like") v.likes--;
+      if (v.mine === "dislike") v.dislikes--;
+      v.mine = args["value"] === "none" ? "" : String(args["value"]);
+      if (v.mine === "like") v.likes++;
+      if (v.mine === "dislike") v.dislikes++;
+      return listing(screenOf(args));
+    },
+    interfaceDefaultSelect(args) {
+      if (!mayManage) return denied;
+      listOf(screenOf(args)).default = String(args["versionId"]);
+      return listing(screenOf(args));
+    },
+    interfaceVersionGenerate(args) {
+      if (!mayManage) return denied;
+      const l = listOf(screenOf(args));
+      if (l.generated >= limit) return { kind: "refused", code: "InvalidArgument", reference: "ERR-FULL" };
+      const base = l.versions[0]!;
+      for (let i = 0; i < 2 && l.generated < limit; i++) {
+        const n = l.generated++;
+        l.versions.push({ ...base, id: `${screenOf(args).length % 10}e${n.toString(16).padStart(6, "0")}`.padEnd(64, "b"), made: "rules", name: "", likes: 0, dislikes: 0, mine: "" });
+      }
+      return listing(screenOf(args));
+    },
+    interfaceViewRead(args) {
+      const view = JSON.parse(JSON.stringify(VIEWS[screenOf(args)])) as Record<string, unknown>;
+      view["look"] = { ...(view["look"] as object), id: args["look"] ?? look };
+      return rows(view);
+    },
+  };
+
+  return {
+    answers,
+    /** The screen's versions as the instance holds them now; a test may change them. */
+    versions: (screen: string) => listOf(screen).versions,
+    /** The look saved for the account. */
+    look: () => look,
+  };
 }

@@ -43,7 +43,7 @@ export function accountIdOf(rows: Loose[]): string {
 }
 
 /** Home's facts from the rows of currentUser and myAccounts. A fact with no value is left out. */
-function factsOf(user: Loose[], mine: Loose[], words: Record<string, string>): Record<string, string> {
+export function factsOf(user: Loose[], mine: Loose[], words: Record<string, string>): Record<string, string> {
   const { accounts, session } = accountsIn(mine);
   const account = (session ? accounts.find((a) => a["accountId"] === session) : undefined) ?? accounts.find((a) => a["primary"] === true);
   const role = text(account?.["role"]);
