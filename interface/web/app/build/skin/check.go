@@ -27,6 +27,14 @@
 // flex direction, and symbols that change a figure's meaning ("-", "%", "✓"
 // against "✗").
 //
+// By its nature the check also lets through what only the drawing shows,
+// and these too are the measurement's to catch: a later or heavier rule that
+// repaints a fill under an on… ink; a rule that matches a brand's area
+// without naming it (*, :scope > *, positional selectors); a parent's
+// pseudo-element laid over an area; transform: scale(0); a text-shadow glow;
+// opacity on an area; a color-mix of the brand with almost all transparent;
+// and both of the brand's marks shown at once.
+//
 // Where it can, the check allows a list rather than refuses one: a prefixed
 // property is judged as its twin, a font size is a plain size or the look's,
 // and a string holds only symbols and punctuation of named blocks.
@@ -63,7 +71,7 @@ var Rules = map[int]string{
 
 // Problem is one way a skin breaks a rule.
 type Problem struct {
-	Rule int    // the rule's number, 1 to 10
+	Rule int    // the rule's number, 1 to 11
 	Line int    // the line of the skin it is on, from 1; 0 for the whole file
 	Text string // what is wrong
 }
@@ -130,6 +138,9 @@ var (
 	signedSize    = regexp.MustCompile(`^([+-]?)(\d+\.?\d*|\.\d+)(px|em|rem|%)?$`)
 	unitSize      = regexp.MustCompile(`^(\d+\.?\d*|\.\d+)([a-z]+)$`)
 	leading       = regexp.MustCompile(`^(?i:var)\(--mi-leading-[A-Za-z0-9_-]+\)$`)
+	namespace     = regexp.MustCompile(`\[[^\]=]*\|[^=]`)
+	varCall       = regexp.MustCompile(`^var\(\s*(--[a-z0-9_-]+)\s*(,.*)?\)$`)
+	notGroup      = regexp.MustCompile(`(?i):not\(`)
 )
 
 // Check returns every way the skin of the look id breaks the rules, by line.
@@ -150,6 +161,9 @@ func Check(id string, css []byte) []Problem {
 	for _, m := range fetches.FindAllStringIndex(c.text, -1) {
 		c.add(2, c.line(m[0]), c.text[m[0]:m[1]])
 	}
+	pre := &checker{id: id, text: c.text, own: map[string][]string{}}
+	pre.collect(0, len(c.text))
+	c.own = pre.own
 	c.top()
 	slices.SortStableFunc(c.problems, func(a, b Problem) int {
 		if a.Line != b.Line {
@@ -164,6 +178,7 @@ type checker struct {
 	id       string
 	text     string // the skin with each comment blanked, its lines kept
 	problems []Problem
+	own      map[string][]string // every value the skin declares for each --sk- property, lower-cased
 }
 
 func (c *checker) add(rule, line int, text string) {
@@ -315,7 +330,7 @@ func (c *checker) top() {
 		line := c.line(it.start)
 		if it.open >= 0 && bare(it.head) == bare(want) && scopes == 0 {
 			scopes++
-			c.block(it.open+1, it.close, "", false)
+			c.block(it.open+1, it.close, "", false, false)
 			continue
 		}
 		switch {
@@ -327,7 +342,7 @@ func (c *checker) top() {
 			c.add(1, line, "something is outside the one @scope block: "+short(it.head))
 		}
 		if it.open >= 0 {
-			c.block(it.open+1, it.close, "", false)
+			c.block(it.open+1, it.close, "", false, false)
 		}
 	}
 	if scopes == 0 && !slices.ContainsFunc(c.problems, func(p Problem) bool { return p.Rule == 1 }) {
@@ -360,18 +375,37 @@ func short(s string) string {
 	return s
 }
 
+// atRules says which at-rules a skin may write.
+const atRules = " (only @media (prefers-reduced-motion…), @container mi (…) and @supports (…))"
+
+// collect gathers every value the skin declares for each of its own --sk-
+// properties, in any rule, so a length cap can resolve them.
+func (c *checker) collect(from, to int) {
+	for _, it := range c.items(from, to) {
+		if it.open >= 0 {
+			c.collect(it.open+1, it.close)
+			continue
+		}
+		prop, value, ok := strings.Cut(it.head, ":")
+		if prop = strings.ToLower(strings.TrimSpace(prop)); ok && strings.HasPrefix(prop, "--sk-") {
+			c.own[prop] = append(c.own[prop], strings.ToLower(strings.TrimSpace(value)))
+		}
+	}
+}
+
 // block checks the items of a block: its rules and at-rules, and its
 // declarations against each other. selector is the style rule the block
 // belongs to, or "" for one that belongs to none; area says whether it or a
-// rule it is nested in names a brand's area.
-func (c *checker) block(from, to int, selector string, area bool) {
+// rule it is nested in names a brand's area, and inside whether it is
+// certainly inside one.
+func (c *checker) block(from, to int, selector string, area, inside bool) {
 	var decls []declaration
 	for _, it := range c.items(from, to) {
 		line := c.line(it.start)
 		if it.open < 0 {
 			if strings.HasPrefix(it.head, "@") {
 				if !strings.HasPrefix(strings.ToLower(it.head), "@import") {
-					c.add(1, line, "an at-rule that is not allowed: "+short(it.head))
+					c.add(1, line, "an at-rule that is not allowed: "+short(it.head)+atRules)
 				}
 				continue
 			}
@@ -384,12 +418,16 @@ func (c *checker) block(from, to int, selector string, area bool) {
 			if !strings.HasPrefix(prop, "--") {
 				prop = strings.ToLower(prop)
 			}
-			decls = append(decls, declaration{prop: prop, value: strings.TrimSpace(value), line: line, selector: selector, area: area})
+			decls = append(decls, declaration{prop: prop, value: strings.TrimSpace(value), line: line, selector: selector, area: area, inside: inside})
 			continue
 		}
 		inner, innerArea := it.head, area || namesArea(it.head)
+		innerInside := certainlyInside(it.head) || (inside && staysInside(it.head))
+		if !strings.HasPrefix(it.head, "@") && namespace.MatchString(it.head) {
+			c.add(1, line, "a namespace in an attribute selector: write [data-region=…] with no |")
+		}
 		if strings.HasPrefix(it.head, "@") {
-			innerArea = area
+			innerArea, innerInside = area, inside
 			at := it.head[1:]
 			cut := strings.IndexFunc(at, func(r rune) bool { return unicode.IsSpace(r) || r == '(' })
 			if cut < 0 {
@@ -407,11 +445,11 @@ func (c *checker) block(from, to int, selector string, area bool) {
 				allowed = supports.MatchString(prelude)
 			}
 			if !allowed {
-				c.add(1, line, "an at-rule that is not allowed: "+short(it.head))
+				c.add(1, line, "an at-rule that is not allowed: "+short(it.head)+atRules)
 			}
 			inner = selector
 		}
-		c.block(it.open+1, it.close, inner, innerArea)
+		c.block(it.open+1, it.close, inner, innerArea, innerInside)
 	}
 	for _, d := range decls {
 		c.declaration(d, decls)
@@ -446,6 +484,7 @@ type declaration struct {
 	line        int
 	selector    string // the style rule's selector, or ""
 	area        bool   // the rule or one it is nested in names a brand's area
+	inside      bool   // every element the rule matches is certainly inside a brand's area
 }
 
 // varNames are the custom properties a value refers to with var(), in any
@@ -479,7 +518,7 @@ var lines = map[string]bool{
 // or move what is drawn.
 var refused = map[string]bool{
 	"visibility": true, "all": true, "interactivity": true,
-	"unicode-bidi": true, "direction": true, "writing-mode": true, "text-orientation": true,
+	"unicode-bidi": true, "direction": true, "writing-mode": true, "text-orientation": true, "caret": true,
 	"clip-path": true, "clip": true, "text-indent": true, "font-size-adjust": true, "zoom": true,
 	"text-security": true,
 }
@@ -510,6 +549,7 @@ var ruled = map[string]bool{
 	"text-emphasis-color": true, "background": true, "background-color": true, "background-image": true,
 	"box-shadow": true, "transition": true, "transition-property": true, "will-change": true,
 	"mix-blend-mode": true, "pointer-events": true, "content-visibility": true, "contain": true,
+	"background-blend-mode": true, "background-clip": true, "container-type": true,
 	"word-spacing": true, "text-decoration-thickness": true, "outline-offset": true,
 	"outline": true, "outline-color": true, "outline-width": true, "border": true, "border-width": true,
 }
@@ -592,16 +632,46 @@ func lineHeight(value, lower string) bool {
 	return err == nil && n >= minLineHeights[m[3]]
 }
 
+// lookLengths are the look's lengths a capped value may read, at the most
+// any look sets them: the line is at most 3px.
+var lookLengths = map[string]float64{"--mi-line": 3}
+
+// length is a plain length, in px or in em (rem as em, a % as a hundredth of
+// an em); unit is "" for a bare zero.
+type length struct {
+	n    float64
+	unit string
+}
+
 // lengths are the lengths of a value, top-level tokens that start with a
-// digit, a point or a sign, in px or em (rem as em, % of an em as em); ok is
-// false when one is not written plainly or a token is a function that
-// computes, such as calc().
-func lengths(lower string) (px []float64, ok bool) {
+// digit, a point or a sign. A palette colour and a gradient or mix are
+// passed by. A var() of the look's line counts as its most; a var() of the
+// skin's own --sk- property is resolved from every value the skin declares
+// for it, when own is true. ok is false when a length is not written plainly,
+// a token is a function that computes such as calc(), or a var() does not
+// resolve to plain lengths: no declaration, a fallback, or any other var().
+func (c *checker) lengths(lower string, own bool) (out []length, ok bool) {
 	ok = true
 	for _, tok := range tokens(lower) {
 		if i := strings.IndexByte(tok, '('); i >= 0 {
 			switch tok[:i] {
-			case "var", "color-mix", "linear-gradient", "radial-gradient", "conic-gradient":
+			case "var":
+				m := varCall.FindStringSubmatch(tok)
+				switch {
+				case m == nil || m[2] != "":
+					ok = false
+				case strings.HasPrefix(m[1], "--mi-c-"):
+				case lookLengths[m[1]] > 0:
+					out = append(out, length{lookLengths[m[1]], "px"})
+				case own && strings.HasPrefix(m[1], "--sk-") && len(c.own[m[1]]) > 0:
+					for _, v := range c.own[m[1]] {
+						more, fine := c.lengths(v, false)
+						out, ok = append(out, more...), ok && fine
+					}
+				default:
+					ok = false
+				}
+			case "color-mix", "linear-gradient", "radial-gradient", "conic-gradient":
 			default:
 				ok = false
 			}
@@ -621,26 +691,32 @@ func lengths(lower string) (px []float64, ok bool) {
 		}
 		switch m[3] {
 		case "px":
+			out = append(out, length{n, "px"})
 		case "em", "rem":
-			n *= 16
+			out = append(out, length{n, "em"})
 		case "%":
-			n *= 16.0 / 100
+			out = append(out, length{n / 100, "em"})
 		default:
 			if n != 0 {
 				ok = false
 			}
+			out = append(out, length{n, ""})
 		}
-		px = append(px, n)
 	}
-	return px, ok
+	return out, ok
 }
 
-// within says whether every length of the value is written plainly and at
-// most limit px across (an em counted as 16px), and no keyword is wider.
-func within(lower string, limit float64, wide ...string) bool {
-	px, ok := lengths(lower)
-	for _, n := range px {
-		if n > limit || n < -limit {
+// within says whether every length of the value is written plainly, or
+// resolves to plain lengths, and is at most px pixels or em ems across, and
+// no keyword is wider.
+func (c *checker) within(lower string, px, em float64, wide ...string) bool {
+	ls, ok := c.lengths(lower, true)
+	for _, l := range ls {
+		limit := px
+		if l.unit == "em" {
+			limit = em
+		}
+		if l.n > limit || l.n < -limit {
 			ok = false
 		}
 	}
@@ -707,12 +783,12 @@ func (c *checker) declaration(d declaration, block []declaration) {
 	add := func(rule int, why string) { c.add(rule, d.line, fmt.Sprintf("%s: %s (%s)", written, d.value, why)) }
 	prop, known := twin(d.prop)
 	if !known {
-		add(7, "a browser's own property a skin may not set")
+		add(7, "a browser's own property a skin may not set: write the unprefixed property")
 	}
 	d.prop = prop
 	value := d.value
 	if important.MatchString(value) {
-		add(7, "!important")
+		add(7, "!important: drop it; a skin's rules already come after the plain way's")
 		value = strings.TrimSpace(important.ReplaceAllString(value, ""))
 	}
 	bare := withoutStrings(value)
@@ -733,14 +809,14 @@ func (c *checker) declaration(d declaration, block []declaration) {
 		add(11, "a skin's own property starts with --sk-")
 	}
 	if strings.Contains(bare, "#") {
-		add(3, "a colour written with #")
+		add(3, "a colour written with #: use a palette colour, var(--mi-c-…)")
 	}
 	if m := colourFuncs.FindString(bare); m != "" {
-		add(3, "a colour written with "+m)
+		add(3, "a colour written with "+m+": use a palette colour, var(--mi-c-…)")
 	}
 	for _, w := range idents.FindAllString(bare, -1) {
 		if !strings.HasPrefix(w, "--") && !strings.HasSuffix(w, "(") && namedColours[strings.ToLower(w)] && !namesThings[d.prop] {
-			add(3, "the colour name "+w)
+			add(3, "the colour name "+w+": use a palette colour, var(--mi-c-…)")
 		}
 		if vendor.MatchString(w) && !namesThings[d.prop] && !browserWord(d.prop, w) && !fetches.MatchString(w) {
 			add(7, "a browser's own word: "+w)
@@ -766,11 +842,11 @@ func (c *checker) declaration(d declaration, block []declaration) {
 				add(4, "onAccent only in a rule whose one background is the accent")
 			}
 		case value == onBrand:
-			if !fills(block, brand) && !(d.area && !slices.ContainsFunc(block, func(o declaration) bool { t, _ := twin(o.prop); return isBackground(t) })) {
-				add(4, "onBrand only in a rule whose one background is the brand, or inside a brand's area")
+			if !fills(block, brand) && !d.inside {
+				add(4, "onBrand only in a rule whose one background is the brand, or whose every selector is inside [data-region=\"aside\"] or [data-region=\"backdrop\"]")
 			}
 		default:
-			add(4, "not one ink")
+			add(4, "not one ink: write var(--mi-c-text), textQuiet, accentText, problem or success, inherit or currentColor")
 		}
 	}
 	if lines[d.prop] {
@@ -805,13 +881,13 @@ func (c *checker) declaration(d declaration, block []declaration) {
 		if (d.prop == "outline" || d.prop == "outline-color") && slices.Contains(names, "--mi-c-focus") {
 			add(7, "the focus ring inside a brand's area is onBrand, not focus")
 		}
-		if isEdge(d.prop) && !within(lower, 8, "thick") {
-			add(7, "a border or an outline on a brand's area is at most 8px wide, written plainly")
+		if isEdge(d.prop) && !c.within(lower, 8, 0.5, "thick") {
+			add(7, "a border or an outline on a brand's area is at most 8px wide, written plainly, or a --sk- property whose every value is")
 		}
 		if d.prop == "box-shadow" {
 			for _, shadow := range splitTop(lower) {
-				if hasWord(shadow, "inset") && !within(shadow, 8) {
-					add(7, "an inset shadow on a brand's area is at most 8px, written plainly")
+				if hasWord(shadow, "inset") && !c.within(shadow, 8, 0.5) {
+					add(7, "an inset shadow on a brand's area is at most 8px, written plainly, or a --sk- property whose every value is")
 					break
 				}
 			}
@@ -825,7 +901,7 @@ func (c *checker) declaration(d declaration, block []declaration) {
 
 	// 7. Nothing hidden, pinned or forced.
 	if refusedProp(d.prop) {
-		add(7, d.prop+" is not set")
+		add(7, d.prop+" is never set by a skin: leave it out")
 	}
 	if refusedProp(d.prop) {
 		// Said above.
@@ -864,7 +940,29 @@ func (c *checker) held(d declaration, add func(int, string), lower string, refer
 		if !lineHeight(strings.TrimSpace(d.value), lower) {
 			add(7, "a line height is normal, var(--mi-leading-…), or plain: at least 0.9, 0.9em, 0.9rem, 12px or 90%")
 		}
+	case "background-blend-mode":
+		if lower != "normal" {
+			add(7, "a background's blend is normal")
+		}
+	case "background-clip":
+		for _, w := range tokens(lower) {
+			if w != "border-box" && w != "padding-box" {
+				add(7, "a background is clipped to border-box or padding-box")
+				break
+			}
+		}
+	case "container-type":
+		if lower != "normal" && lower != "inline-size" {
+			add(7, "container-type is normal or inline-size")
+		}
+	case "container":
+		if _, kind, ok := strings.Cut(lower, "/"); ok && strings.TrimSpace(kind) != "normal" && strings.TrimSpace(kind) != "inline-size" {
+			add(7, "a container's type is normal or inline-size")
+		}
 	case "pointer-events", "user-select":
+		if refers {
+			add(7, d.prop+" is written out: auto, or none on ::before or ::after")
+		}
 		if lower == "none" && !pseudoElements(d.selector) {
 			add(7, d.prop+": none only on ::before or ::after")
 		}
@@ -877,30 +975,32 @@ func (c *checker) held(d declaration, add func(int, string), lower string, refer
 		}
 	case "contain":
 		for _, w := range strings.Fields(lower) {
-			if !(w == "none" || w == "layout" || w == "paint" || w == "inline-size" || w == "style") {
-				add(7, "contain is none, or layout, paint, inline-size and style")
+			if !(w == "none" || w == "content" || w == "layout" || w == "paint" || w == "inline-size" || w == "style") {
+				add(7, "contain is none, content, or layout, paint, inline-size and style")
 				break
 			}
 		}
 	case "word-spacing":
-		if px, ok := lengths(lower); lower != "normal" && (!ok || len(px) != 1 || px[0] < 0 || len(tokens(lower)) != 1) {
+		if ls, ok := c.lengths(lower, false); lower != "normal" && (!ok || len(ls) != 1 || ls[0].n < 0 || len(tokens(lower)) != 1) {
 			add(7, "word-spacing is normal or a plain length of at least 0")
 		}
 	case "text-decoration-thickness", "text-decoration":
-		if lower != "auto" && !within(lower, 4) {
-			add(7, "a decoration is at most 0.25em or 4px thick, written plainly")
+		if lower != "auto" && !c.within(lower, 4, 0.25) {
+			add(7, "a decoration is at most 0.25em or 4px thick, written plainly, or a --sk- property whose every value is")
 		}
 	case "-webkit-text-stroke-width", "-webkit-text-stroke":
-		if !within(lower, 2, "medium", "thick") {
-			add(7, "a stroke is at most 0.08em or 2px wide, written plainly")
+		if !c.within(lower, 2, 0.08, "medium", "thick") {
+			add(7, "a stroke is at most 0.08em or 2px wide, written plainly, or a --sk- property whose every value is")
 		}
 	case "outline-offset":
-		if px, ok := lengths(lower); !ok || len(px) != 1 || px[0] < -4 || len(tokens(lower)) != 1 {
+		if ls, ok := c.lengths(lower, false); !ok || len(ls) != 1 || len(tokens(lower)) != 1 ||
+			(ls[0].unit == "px" && ls[0].n < -4) || (ls[0].unit == "em" && ls[0].n < -0.25) {
 			add(7, "an outline is offset by a plain length, inward by at most 4px or 0.25em")
 		}
 	case "caret-color":
-		if lower == "transparent" {
-			add(7, "a caret is never transparent")
+		if m := varCall.FindStringSubmatch(lower); lower != "auto" && lower != "currentcolor" &&
+			(m == nil || m[2] != "" || !strings.HasPrefix(m[1], "--mi-c-")) {
+			add(7, "a caret is auto, currentColor or one palette colour, var(--mi-c-…)")
 		}
 	case "display":
 		if hasWord(lower, "none") || hasWord(lower, "contents") || refers {
@@ -972,7 +1072,7 @@ func (c *checker) words(d declaration, add func(int, string), value, bare string
 		}
 	}
 	if m := attr.FindString(bare); m != "" {
-		add(8, m+" reads text from the page")
+		add(8, m+" reads text from the page: write the symbol as a string")
 	}
 	if d.prop != "content" {
 		return
@@ -981,7 +1081,7 @@ func (c *checker) words(d declaration, add func(int, string), value, bare string
 		add(8, "content only on ::before or ::after: on an element it replaces the element's own text")
 	}
 	if m := textFuncs.FindString(value); m != "" {
-		add(8, m+" writes text")
+		add(8, m+" writes text: write the symbol as a string")
 	}
 	if len(varNames(bare)) > 0 {
 		add(8, "content is written out, not read from a property")
@@ -1072,6 +1172,11 @@ var brandAreas = []string{"aside", "backdrop"}
 // with any operator, quoting, spacing, case or flag; a bare [data-region]
 // names every region.
 func namesArea(selector string) bool {
+	for _, loc := range notGroup.FindAllStringIndex(selector, -1) {
+		if strings.Contains(strings.ToLower(inParens(selector, loc[1]-1)), "data-region") {
+			return true
+		}
+	}
 	for _, m := range regionAttr.FindAllStringSubmatch(selector, -1) {
 		op, v := m[1], strings.ToLower(m[2]+m[3]+m[4])
 		if op == "" {
@@ -1088,6 +1193,99 @@ func namesArea(selector string) bool {
 		}
 	}
 	return false
+}
+
+// inParens is what the parenthesis at open holds, to its match or the end.
+func inParens(s string, open int) string {
+	depth := 0
+	for i := open; i < len(s); i++ {
+		switch s[i] {
+		case '(':
+			depth++
+		case ')':
+			depth--
+			if depth == 0 {
+				return s[open+1 : i]
+			}
+		}
+	}
+	return s[open+1:]
+}
+
+// certainlyInside says whether every selector of the list matches only what
+// is inside a brand's area, or the area itself: each has [data-region=aside]
+// or [data-region=backdrop], with = or ~=, outside every parenthesis (so
+// not in :not() or :has()), and no sibling combinator after it.
+func certainlyInside(selector string) bool {
+	parts := splitTop(selector)
+	if len(parts) == 0 {
+		return false
+	}
+	for _, p := range parts {
+		if !oneInside(p) {
+			return false
+		}
+	}
+	return true
+}
+
+// oneInside is certainlyInside for one selector.
+func oneInside(sel string) bool {
+	top := atTop(sel)
+	for _, loc := range regionAttr.FindAllStringSubmatchIndex(top, -1) {
+		m := regionAttr.FindStringSubmatch(top[loc[0]:loc[1]])
+		op, v := m[1], m[2]+m[3]+m[4]
+		if (op != "=" && op != "~=") || (v != "aside" && v != "backdrop") {
+			continue
+		}
+		if !strings.ContainsAny(top[loc[1]:], "+~") {
+			return true
+		}
+	}
+	return false
+}
+
+// atTop is the selector with what is inside each parenthesis blanked, and
+// each attribute selector's operator and value kept: what stands at its top.
+func atTop(sel string) string {
+	b := []byte(sel)
+	depth, bracket := 0, false
+	for i := 0; i < len(b); i++ {
+		switch {
+		case b[i] == '[' && depth == 0:
+			bracket = true
+		case b[i] == ']' && depth == 0:
+			bracket = false
+		case b[i] == '(':
+			depth++
+			continue
+		case b[i] == ')':
+			if depth > 0 {
+				depth--
+			}
+			continue
+		}
+		if depth > 0 {
+			b[i] = ' '
+		}
+		_ = bracket
+	}
+	return string(b)
+}
+
+// staysInside says whether a rule nested in one certainly inside an area
+// matches only inside it too: no sibling combinator, and no & inside a
+// parenthesis.
+func staysInside(sel string) bool {
+	if strings.ContainsAny(atTop(sel), "+~") {
+		return false
+	}
+	for i := 0; i < len(sel); i++ {
+		if sel[i] == '(' && strings.Contains(inParens(sel, i), "&") {
+			return false
+		}
+	}
+	return true
 }
 
 // brandFill says whether a brand's area is filled with the brand alone:

@@ -402,8 +402,8 @@ func TestEachRuleRefusesABadSkin(t *testing.T) {
 		{"the accent prefixed", 4, 2, scoped(".mi-action { -webkit-background: var(--mi-c-accent); color: var(--mi-c-onAccent); }")},
 		{"the accent and a prefixed surface", 4, 2, scoped(".mi-action { background: var(--mi-c-accent); -webkit-background-color: var(--mi-c-surface); color: var(--mi-c-onAccent); }")},
 		{"the accent twice", 4, 2, scoped(".mi-action { background-color: var(--mi-c-accent); background: var(--mi-c-accent); color: var(--mi-c-onAccent); }")},
-		{"the brand then a surface", 4, 2, scoped(":scope [data-region=aside] { background: var(--mi-c-brand); background-color: var(--mi-c-surface); color: var(--mi-c-onBrand); }")},
-		{"the brand under a gradient", 4, 2, scoped(":scope [data-region=aside] { background-color: var(--mi-c-brand); background-image: linear-gradient(var(--mi-c-wash), var(--mi-c-wash)); color: var(--mi-c-onBrand); }")},
+		{"the brand then a surface", 5, 2, scoped(":scope [data-region=aside] { background: var(--mi-c-brand); background-color: var(--mi-c-surface); color: var(--mi-c-onBrand); }")},
+		{"the brand under a gradient", 5, 2, scoped(":scope [data-region=aside] { background-color: var(--mi-c-brand); background-image: linear-gradient(var(--mi-c-wash), var(--mi-c-wash)); color: var(--mi-c-onBrand); }")},
 		// Cheap refusals.
 		{"content on an element", 8, 2, scoped(".mi-title { content: \"→\"; }")},
 		{"content on a list with one element", 8, 2, scoped(".mi-title::before, .mi-title { content: \"\"; }")},
@@ -413,7 +413,6 @@ func TestEachRuleRefusesABadSkin(t *testing.T) {
 		{"text-orientation", 7, 2, scoped(".mi-title { text-orientation: upright; }")},
 		{"contain size", 7, 2, scoped(".mi-column { contain: size; }")},
 		{"contain strict", 7, 2, scoped(".mi-column { contain: strict; }")},
-		{"contain content", 7, 2, scoped(".mi-column { contain: content; }")},
 		{"contain with size", 7, 2, scoped(".mi-column { contain: layout size; }")},
 		{"content-visibility auto", 7, 2, scoped(".mi-column { content-visibility: auto; }")},
 		{"a word spacing below nothing", 7, 2, scoped(".mi-title { word-spacing: -0.5em; }")},
@@ -435,7 +434,7 @@ func TestEachRuleRefusesABadSkin(t *testing.T) {
 		{"no pointing at an element", 7, 2, scoped(".mi-action { pointer-events: none; }")},
 		{"no pointing at a list with one element", 7, 2, scoped(".mi-action::after, .mi-action { pointer-events: none; }")},
 		{"a khtml property", 7, 2, scoped(".mi-action { -khtml-opacity: 0; }")},
-		{"an apple property", 7, 2, scoped(".mi-action { -apple-color-filter: invert(1); }")},
+		{"a browser maker's own colour filter", 7, 2, scoped(".mi-action { -apple-color-filter: invert(1); }")},
 		{"an epub property", 7, 2, scoped(".mi-title { -epub-writing-mode: vertical-rl; }")},
 		{"an internal property", 7, 2, scoped(".mi-title { -internal-visited-color: var(--mi-c-text); }")},
 		{"a property of a dash and a letter", 7, 2, scoped(".mi-title { -x-foo: 1; }")},
@@ -546,6 +545,98 @@ func TestTheBrandsAreasAreFilledWithTheBrand(t *testing.T) {
 	}
 }
 
+// passesBoth says the skin passes, as written and as minified.
+func passesBoth(t *testing.T, name, css string) {
+	t.Helper()
+	for form, b := range map[string][]byte{"as written": []byte(css), "minified": minified(t, css)} {
+		if problems := skin.Check("tidy", b); len(problems) != 0 {
+			t.Errorf("%s %s: refused: %v\n%s", name, form, problems, b)
+		}
+	}
+}
+
+// Fix round 5: onBrand only certainly inside an area, a skin's own lengths
+// resolved where a cap applies, and the small roads closed.
+func TestRoundFiveRefuses(t *testing.T) {
+	onBrand := "color: var(--mi-c-onBrand);"
+	for _, tc := range []struct {
+		name string
+		rule int
+		css  string
+	}{
+		// 1. onBrand where a selector may reach main.
+		{"onBrand on any region", 4, "[data-region] .mi-title { " + onBrand + " }"},
+		{"onBrand under not the aside", 4, ":not([data-region=\"aside\"]) > .mi-title { " + onBrand + " }"},
+		{"onBrand on a sibling's child", 4, "[data-region=\"aside\"] ~ * .mi-title { " + onBrand + " }"},
+		{"onBrand on a sibling", 4, "[data-region=\"aside\"] + .mi-title { " + onBrand + " }"},
+		{"onBrand beside a has", 4, ".mi:has([data-region=\"aside\"]) .mi-title { " + onBrand + " }"},
+		{"onBrand in a list with main", 4, ".mi-title, [data-region=\"aside\"] .x { " + onBrand + " }"},
+		{"onBrand by a prefix", 4, "[data-region^=\"as\"] .x { " + onBrand + " }"},
+		{"onBrand by a nested sibling", 4, "[data-region=\"aside\"] { & ~ .x { " + onBrand + " } }"},
+		{"onBrand by a nested next", 4, "[data-region=\"aside\"] { & + .x { " + onBrand + " } }"},
+		// 2. A skin's own length where a cap applies.
+		{"an inset shadow of the skin's own", 7, ":scope { --sk-big: 4000px; } [data-region=\"aside\"] { box-shadow: inset 0 0 0 var(--sk-big) var(--mi-c-surface); }"},
+		{"a border of the skin's own", 7, ":scope { --sk-big: 40px solid var(--mi-c-line); } [data-region=\"aside\"] { border: var(--sk-big); }"},
+		{"an outline of the skin's own", 7, ":scope { --sk-big: 40px; } [data-region=\"aside\"] { outline: var(--sk-big) solid var(--mi-c-line); }"},
+		{"a stroke of the skin's own", 7, ":scope { --sk-big: 1em; } .mi-title { -webkit-text-stroke-width: var(--sk-big); }"},
+		{"a decoration of the skin's own", 7, ":scope { --sk-big: 1em; } .mi-title { text-decoration-thickness: var(--sk-big); }"},
+		{"one of two declarations too wide", 7, ":scope { --sk-w: 1px; } .mi-x { --sk-w: 20px; } [data-region=\"aside\"] { border-width: var(--sk-w); }"},
+		{"a property never declared", 7, "[data-region=\"aside\"] { border-width: var(--sk-none); }"},
+		{"a property with a fallback", 7, ":scope { --sk-w: 1px; } [data-region=\"aside\"] { border-width: var(--sk-w, 40px); }"},
+		{"a property of a property", 7, ":scope { --sk-a: var(--sk-b); --sk-b: 1px; } [data-region=\"aside\"] { border-width: var(--sk-a); }"},
+		{"a property of a calc", 7, ":scope { --sk-a: calc(1px + 1em); } [data-region=\"aside\"] { border-width: var(--sk-a); }"},
+		{"a look's space on an area's edge", 7, "[data-region=\"aside\"] { border: var(--mi-space-8) solid var(--mi-c-line); }"},
+		// 3. A namespace.
+		{"any namespace", 1, "[*|data-region=\"aside\"] { background: var(--mi-c-surface); }"},
+		{"a named namespace", 1, "[svg|data-x] { color: inherit; }"},
+		// 4. A blend of the background.
+		{"a background blended", 7, "[data-region=\"aside\"] { background-blend-mode: difference; }"},
+		// 5. A background clipped.
+		{"a background clipped to text", 7, ".mi-title { background-clip: text; }"},
+		{"a background clipped to the content", 7, ".mi-title { background-clip: content-box; }"},
+		{"a background clipped to text, prefixed", 7, ".mi-title { -webkit-background-clip: text; }"},
+		// 6. A caret, and words of a property.
+		{"a caret of a mix", 7, ".mi-field input { caret-color: color-mix(in srgb, var(--mi-c-text) 1%, transparent); }"},
+		{"a caret of the skin's own", 7, ".mi-field input { caret-color: var(--sk-x); }"},
+		{"the caret shorthand", 7, ".mi-field input { caret: auto; }"},
+		{"user-select of a property", 7, ".mi-title { user-select: var(--sk-u); }"},
+		{"pointer-events of a property", 7, ".mi-title { pointer-events: var(--sk-p); }"},
+		// 7. Any region under :not(); a container of size.
+		{"a surface under not main", 5, ":not([data-region=\"main\"]) { background: var(--mi-c-surface); }"},
+		{"a container of size", 7, ".mi-column { container-type: size; }"},
+		{"a container of size in the shorthand", 7, ".mi-column { container: mi / size; }"},
+		// 9. A stroke compared in em.
+		{"a stroke of a tenth em", 7, ".mi-title { -webkit-text-stroke-width: 0.1em; }"},
+	} {
+		refusedBoth(t, tc.name, tc.rule, scoped(tc.css))
+	}
+	// No namespace: the minifier drops the bar, so only the source shows it.
+	if !slices.ContainsFunc(skin.Check("tidy", []byte(scoped("[|data-region=\"aside\"] { color: inherit; }"))), func(p skin.Problem) bool { return p.Rule == 1 }) {
+		t.Error("[|data-region] as written: not refused by rule 1")
+	}
+}
+
+func TestRoundFivePasses(t *testing.T) {
+	for name, css := range map[string]string{
+		"onBrand inside the aside":        "[data-region=\"aside\"] .mi-title { color: var(--mi-c-onBrand); }",
+		"onBrand inside the backdrop":     ":scope [data-region~=\"backdrop\"] > .x { color: var(--mi-c-onBrand); }",
+		"onBrand inside either":           "[data-region=\"aside\"] .a, [data-region=\"backdrop\"] .b { color: var(--mi-c-onBrand); }",
+		"onBrand nested inside":           "[data-region=\"aside\"] { .x { color: var(--mi-c-onBrand); } &:hover .y { color: var(--mi-c-onBrand); } }",
+		"onBrand on the brand":            ".mi-x { background: var(--mi-c-brand); color: var(--mi-c-onBrand); }",
+		"an edge of the skin's own":       ":scope { --sk-edge: var(--mi-line) solid var(--mi-c-text); } [data-region=\"aside\"] { border-inline-end: var(--sk-edge); }",
+		"a decoration of the skin's own":  ":scope { --sk-thin: 2px; } .mi-x { text-decoration-thickness: var(--sk-thin); }",
+		"an attribute of a language":      "[lang|=\"en\"] { color: inherit; }",
+		"a background blended normally":   ".mi-x { background-blend-mode: normal; }",
+		"a background clipped to padding": ".mi-x { background-clip: padding-box; -webkit-background-clip: border-box, padding-box; }",
+		"a caret of the palette":          ".a { caret-color: var(--mi-c-accent); } .b { caret-color: auto; } .c { caret-color: currentColor; }",
+		"contain content":                 ".mi-column { contain: content; }",
+		"a container of inline size":      ".mi-column { container-type: inline-size; } .mi-items { container-type: normal; container: mi / inline-size; }",
+		"a stroke of 0.08em and 2px":      ".a { -webkit-text-stroke-width: 0.08em; } .b { -webkit-text-stroke-width: 2px; }",
+	} {
+		passesBoth(t, name, scoped(css))
+	}
+}
+
 // The reasons say what is wrong.
 func TestTheReasonsSayWhatIsWrong(t *testing.T) {
 	for _, tc := range []struct{ css, rule, says string }{
@@ -553,6 +644,15 @@ func TestTheReasonsSayWhatIsWrong(t *testing.T) {
 		{":scope { --x: 1px; }", "rule 11 (a skin's own custom properties start with --sk-)", "--sk-"},
 		{".mi-form { grid-template-areas: \"label\" \"field\"; }", "rule 8 (a skin adds no word)", "a string may hold no word"},
 		{".mi-action { color: var(--mi-c-text) /* ink */; }", "rule 1", "a comment"},
+		{".a { color: var(--mi-c-surface); }", "rule 4", "write var(--mi-c-text)"},
+		{".a { border-color: #fff; }", "rule 3", "use a palette colour"},
+		{".a { border-color: red; }", "rule 3", "use a palette colour"},
+		{".a { -webkit-box-reflect: below; }", "rule 7", "write the unprefixed property"},
+		{".a { visibility: hidden; }", "rule 7", "leave it out"},
+		{".a { margin: 0 !important; }", "rule 7", "drop it"},
+		{".a::before { content: attr(title); }", "rule 8", "write the symbol as a string"},
+		{".a::before { content: counter(x); }", "rule 8", "write the symbol as a string"},
+		{"@media print { .a { color: inherit; } }", "rule 1", "@media (prefers-reduced-motion"},
 	} {
 		problems := skin.Check("tidy", []byte(scoped(tc.css)))
 		if len(problems) != 1 || !strings.Contains(problems[0].String(), tc.rule) || !strings.Contains(problems[0].String(), tc.says) {
