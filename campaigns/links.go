@@ -169,14 +169,24 @@ type linkRequest struct {
 
 // linkRefusal is why no link can be built for a message, in a sentence for the
 // owner that says what to do, as templateFault is the template author's. A
-// caller holds the send with it; any other error from messageLinks is a
-// failure, the node's or the caller's own.
+// caller holds the send with it. A read the node could not make is a
+// linkReadFailure; any other error from messageLinks is the request's own.
 type linkRefusal string
 
 func (r linkRefusal) Error() string { return string(r) }
 
 // errNoLinkKey is the refusal when the node can read no link key.
 const errNoLinkKey = linkRefusal("No link key can be read on this node. Make one with os-deploy email-link-key, and see os-deploy email-status.")
+
+// linkReadFailure is a read messageLinks could not make, of the link key or of
+// the link host. It is the node's failure and decides nothing about the
+// message, which may get its links once the read succeeds. errors.Is and
+// errors.As reach the failure it carries.
+type linkReadFailure struct{ err error }
+
+func (f linkReadFailure) Error() string { return f.err.Error() }
+
+func (f linkReadFailure) Unwrap() error { return f.err }
 
 // messageLinks builds the links of one message, on the host the organization's
 // links open on and with the instance's current link key; the previous key only
@@ -185,8 +195,10 @@ const errNoLinkKey = linkRefusal("No link key can be read on this node. Make one
 // The owner, the recipient, the digest and the organization are required: a
 // request without one is the caller's mistake, refused with a plain error
 // before anything is read. A node with no link key, or an organization with no
-// host its links open on, gets a linkRefusal and no links; a read that fails
-// is the node's error, and is returned as it is.
+// host its links open on, gets a linkRefusal and no links. A read of the key
+// or of the host that fails is a linkReadFailure, which carries the failure
+// and decides nothing about the message. Any other error is the request's
+// own: a field it lacks, or a link minting refuses to make from it.
 //
 // Unsubscribe and Preferences are required: a message that cannot be given them
 // is not sent, and the error says why. View is not. It is a courtesy, and a
@@ -198,6 +210,7 @@ const errNoLinkKey = linkRefusal("No link key can be read on this node. Make one
 // Recipient, organization and template ids are carried bare, as the
 // unsubscribe token has always carried them; the owner is carried as given.
 func (w *Worker) messageLinks(ctx context.Context, req linkRequest) (MessageLinks, error) {
+	// Minting bares the organization too; the bare here serves the required check and the log.
 	recipientID, accountID, templateID := bare(req.RecipientID), bare(req.AccountID), bare(req.TemplateID)
 	for _, required := range []struct{ name, value string }{
 		{"owner", req.OwnerUserID}, {"recipient", recipientID}, {"email digest", req.EmailDigest}, {"organization", accountID},
@@ -209,14 +222,14 @@ func (w *Worker) messageLinks(ctx context.Context, req linkRequest) (MessageLink
 
 	keys, err := w.linkKeys(ctx)
 	if err != nil {
-		return MessageLinks{}, err
+		return MessageLinks{}, linkReadFailure{err}
 	}
 	if keys.Current == "" {
 		return MessageLinks{}, errNoLinkKey
 	}
 	host, refused, err := w.linkHost(ctx, req.AccountID)
 	if err != nil {
-		return MessageLinks{}, err
+		return MessageLinks{}, linkReadFailure{err}
 	}
 	if refused != "" {
 		return MessageLinks{}, linkRefusal(refused)

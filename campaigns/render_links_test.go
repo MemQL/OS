@@ -420,7 +420,7 @@ func TestOnlyAStandaloneURLCountsAsTheTextPartsOwnUnsubscribeLink(t *testing.T) 
 func TestALinkInThePreheaderAloneIsNeitherRefusedNorSent(t *testing.T) {
 	const preheader = "Leave whenever you like: {{unsubscribeUrl}}"
 	content := templateContent{Subject: "Hello", Preheader: preheader, TextBody: "Hello {{displayName}}.", HTMLBody: "<p>Hello {{displayName}}.</p>"}
-	if err := publishCheck(content, contentIssues(content, purposeMarketing)); err != nil {
+	if err := publishCheck(content, purposeMarketing, contentIssues(content, purposeMarketing)); err != nil {
 		t.Fatalf("publishing refused a link in the preheader: %v", err)
 	}
 
@@ -574,6 +574,42 @@ func TestMessageLinksCarryBareIdsAndWhatWasSent(t *testing.T) {
 	}
 }
 
+// TestMessageLinksCarryTheOwnerAsGiven: the owner goes into every token spelled
+// as the caller gives it, here canonical, as a row stores it, and is never
+// bared as the ids beside it are. The caller passes it as its rows store it,
+// so one person's links carry one spelling.
+func TestMessageLinksCarryTheOwnerAsGiven(t *testing.T) {
+	const owner = "v1:identity:user:owner-1"
+	lw, _ := linksTestWorker(t)
+	keys := linkKeys{Current: linkSecretA}.ring()
+	req := linkTestRequest()
+	req.OwnerUserID = owner
+	req.Confirm = true
+	links, err := lw.w.messageLinks(ownerCall(), req)
+	if err != nil {
+		t.Fatalf("messageLinks: %v", err)
+	}
+	const origin = "https://shop.example.test"
+
+	unsubscribe, err := ParseUnsubscribeToken(keys, tokenFromLinkURL(t, links.Unsubscribe, origin+UnsubscribePath))
+	if err != nil || unsubscribe.OwnerUserID != owner {
+		t.Errorf("the unsubscribe link carries the owner %q (%v), want %q", unsubscribe.OwnerUserID, err, owner)
+	}
+	for _, link := range []struct {
+		kind      LinkKind
+		url, path string
+	}{
+		{LinkPreferences, links.Preferences, PreferencesPath},
+		{LinkView, links.View, ViewPath},
+		{LinkConfirm, links.Confirm, ConfirmPath},
+	} {
+		payload, err := ParseLinkToken(keys, link.kind, tokenFromLinkURL(t, link.url, origin+link.path), linkTestNow)
+		if err != nil || payload.OwnerUserID != owner {
+			t.Errorf("the %s link carries the owner %q (%v), want %q", link.kind, payload.OwnerUserID, err, owner)
+		}
+	}
+}
+
 func TestMessageLinksMintAConfirmLinkOnlyWhenAsked(t *testing.T) {
 	lw, _ := linksTestWorker(t)
 	keys := linkKeys{Current: linkSecretA}.ring()
@@ -644,12 +680,14 @@ func TestAViewLinkThatCannotBeBuiltIsOmittedAndLogged(t *testing.T) {
 
 // TestMessageLinksNeedAHostAndAKey: with no key on the node, or no host the
 // organization's links open on, no link is built, and the owner is told why in
-// a sentence (a linkRefusal); a key the node fails to read is the node's error.
+// a sentence (a linkRefusal); a key the node fails to read is a
+// linkReadFailure, which reaches the failure it carries.
 func TestMessageLinksNeedAHostAndAKey(t *testing.T) {
+	unavailable := errors.New("storage unavailable at db-7")
 	for _, tc := range []struct {
 		name   string
 		mutate func(*linkHostWorld)
-		want   string // the linkRefusal's sentence, or "" for the node's error
+		want   string // the linkRefusal's sentence, or "" for a linkReadFailure
 	}{
 		{"no key", func(lw *linkHostWorld) { lw.w.secret = unreadableLinkKey }, errNoLinkKey.Error()},
 		{"no wiring", func(lw *linkHostWorld) { lw.w.secret = nil }, errNoLinkKey.Error()},
@@ -665,7 +703,7 @@ func TestMessageLinksNeedAHostAndAKey(t *testing.T) {
 			delete(lw.engine.answers, rendered(lw.t, "query emailLinksForAccount", map[string]any{"accountId": "self"}))
 		}, chooseLinkHostSentence},
 		{"a key the node fails to read", func(lw *linkHostWorld) {
-			lw.w.secret = func(context.Context, string) (string, error) { return "", errors.New("storage unavailable at db-7") }
+			lw.w.secret = func(context.Context, string) (string, error) { return "", unavailable }
 		}, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -679,13 +717,18 @@ func TestMessageLinksNeedAHostAndAKey(t *testing.T) {
 			if refused := errors.As(err, &refusal); refused != (tc.want != "") || refused && err.Error() != tc.want {
 				t.Errorf("err = %v (a linkRefusal %v), want %q", err, refused, tc.want)
 			}
+			var readFailure linkReadFailure
+			if failed := errors.As(err, &readFailure); failed != (tc.want == "") || failed && !errors.Is(err, unavailable) {
+				t.Errorf("err = %v (a linkReadFailure %v), want one that reaches %q only for a key the node fails to read", err, failed, unavailable)
+			}
 		})
 	}
 }
 
 // TestMessageLinksNeedTheOwnerRecipientDigestAndOrganization: a request that
 // lacks one of them is the caller's mistake, refused before anything is read,
-// and never a sentence for the owner.
+// the link key included, and neither a sentence for the owner nor a read
+// failure.
 func TestMessageLinksNeedTheOwnerRecipientDigestAndOrganization(t *testing.T) {
 	for name, mutate := range map[string]func(*linkRequest){
 		"no owner":             func(r *linkRequest) { r.OwnerUserID = "" },
@@ -697,6 +740,11 @@ func TestMessageLinksNeedTheOwnerRecipientDigestAndOrganization(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			lw, _ := linksTestWorker(t)
+			keyReads, readKey := 0, lw.w.secret
+			lw.w.secret = func(ctx context.Context, key string) (string, error) {
+				keyReads++
+				return readKey(ctx, key)
+			}
 			req := linkTestRequest()
 			mutate(&req)
 			links, err := lw.w.messageLinks(ownerCall(), req)
@@ -707,8 +755,15 @@ func TestMessageLinksNeedTheOwnerRecipientDigestAndOrganization(t *testing.T) {
 			if errors.As(err, &refusal) {
 				t.Errorf("the caller's mistake is a sentence for the owner: %v", err)
 			}
+			var readFailure linkReadFailure
+			if errors.As(err, &readFailure) {
+				t.Errorf("the caller's mistake is a read failure: %v", err)
+			}
 			if calls := callsWithPrefix(lw.engine.fakeEngine, ""); len(calls) != 0 {
 				t.Errorf("something was read before the request was checked: %v", calls)
+			}
+			if keyReads != 0 {
+				t.Errorf("the link key was read %d times before the request was checked", keyReads)
 			}
 		})
 	}

@@ -1717,9 +1717,13 @@ func TestClassifyChangesOnlyThePurpose(t *testing.T) {
 
 // TestPublishRefusesWhatTheSendWouldRefuse: a template a send would refuse is
 // refused when it is published, so a template that is ready is one that can go
-// out. Each is saved as a draft, and its publication writes nothing. The last
-// four are HTML a send could not put its unsubscribe footer in, judged as the
-// send judges it (render_placement_test.go).
+// out. Each is saved as a draft, and a refused publication writes nothing. Four
+// of them are marketing templates whose HTML a send could not put its
+// unsubscribe footer in, as the send judges it (render_placement_test.go). A
+// transactional template is sent to no list and given no footer, so its HTML
+// is not judged for one: the last four, the same HTML in transactional
+// templates, are published, whether the publication names the purpose or the
+// stored one judges it.
 func TestPublishRefusesWhatTheSendWouldRefuse(t *testing.T) {
 	big := readyContent()
 	big["htmlBody"] = `<p><a href="{{unsubscribeUrl}}">Unsubscribe</a></p>` + strings.Repeat("a", 2<<20+1)
@@ -1751,6 +1755,18 @@ func TestPublishRefusesWhatTheSendWouldRefuse(t *testing.T) {
 		{"HTML whose footer a client would not show", map[string]any{"subject": "Hello", "textBody": "Hello.",
 			"htmlBody": "<html><body><p>Hello.</p><svg><style><!--</style></svg></body></html>"}, "",
 			wantEndsOpen},
+		{"HTML that ends inside a comment, in a transactional template", map[string]any{"subject": "Hello", "textBody": "Hello.",
+			"htmlBody": "<p>Hello.</p><!-- draft"}, "transactional",
+			""},
+		{"HTML in frames, in a transactional template", map[string]any{"subject": "Hello", "textBody": "Hello.",
+			"htmlBody": `<frameset><frame src="a.html"></frameset>`}, "transactional",
+			""},
+		{"HTML that leaves an Outlook-only section open, in a transactional template", map[string]any{"subject": "Hello", "textBody": "Hello.",
+			"htmlBody": "<html><body><p>Hello.</p><![if !mso]><p>Not in Outlook.</p></body></html>"}, "transactional",
+			""},
+		{"HTML whose footer a client would not show, in a transactional template", map[string]any{"subject": "Hello", "textBody": "Hello.",
+			"htmlBody": "<html><body><p>Hello.</p><svg><style><!--</style></svg></body></html>"}, "transactional",
+			""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			sw := newSaveWorld(t)
@@ -1764,7 +1780,21 @@ func TestPublishRefusesWhatTheSendWouldRefuse(t *testing.T) {
 				t.Fatalf("the draft was not saved: %+v", saved)
 			}
 			before := len(sw.engine.writes())
-			_, err := sw.save(saveTemplateArgs(tc.content, purpose, revised(saved.Revision, "publish")))
+			nodes, err := sw.save(saveTemplateArgs(tc.content, purpose, revised(saved.Revision, "publish")))
+			if tc.want == "" {
+				if err != nil {
+					t.Fatalf("publishing error = %v, want the template published", err)
+				}
+				if stored := sw.engine.row("template", "t1"); stored["status"] != "ready" {
+					t.Errorf("the template is %v after its publication, want ready", stored["status"])
+				}
+				// A publication that names no purpose is judged by the stored one.
+				published := decodeSaved(t, nodes)
+				if _, err := sw.save(saveTemplateArgs(tc.content, revised(published.Revision, "publish"))); err != nil {
+					t.Errorf("publishing it again, naming no purpose: %v", err)
+				}
+				return
+			}
 			if err == nil || err.Error() != tc.want {
 				t.Fatalf("publishing error = %v, want %q", err, tc.want)
 			}

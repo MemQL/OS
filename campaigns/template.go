@@ -209,13 +209,18 @@ func (w *Worker) handleSaveTemplate(ctx context.Context, args map[string]any, _ 
 				req.storedPurpose = str(rows[0], "purpose")
 			}
 		}
-		judged := req.purpose
-		if judged == "" {
-			judged = req.storedPurpose
-		}
-		issues = contentIssues(req.content, judged)
+		issues = contentIssues(req.content, req.judgedPurpose())
 	}
 	return w.saveUnderLock(ctx, req, issues)
+}
+
+// judgedPurpose is the purpose a save's email is judged by: the one the call
+// names, else the one stored. Its issues and its publication are judged by it.
+func (r templateRequest) judgedPurpose() string {
+	if r.purpose != "" {
+		return r.purpose
+	}
+	return r.storedPurpose
 }
 
 // saveUnderLock is what decides a save, and all of it is short: the lock, the
@@ -321,7 +326,7 @@ func (w *Worker) changeTemplate(ctx context.Context, hold gateHold, req template
 		if req.action == "publish" {
 			// Publishing gates what goes out; a template already published is
 			// not judged again here.
-			if err := publishCheck(fields.content, issues); err != nil {
+			if err := publishCheck(fields.content, req.judgedPurpose(), issues); err != nil {
 				return nil, err
 			}
 		}
@@ -410,14 +415,16 @@ func (w *Worker) revisionAfter(prior time.Time) time.Time {
 	return memql.VersionTimeAfter(prior, now)
 }
 
-// publishCheck is what keeps content from going live: an issue (judged by the
-// purpose the template will have), then a recipient link where a send would
-// not put it, then a merge tag no send fills in, which would go out literally
-// to everyone, then HTML a send could not place its unsubscribe footer in
-// (a templateFault), judged by the send's own check on the HTML merged with
-// probeLinks. Each is refused when the template is published, so a send never
-// meets one in a template that is ready.
-func publishCheck(c templateContent, issues []Issue) error {
+// publishCheck is what keeps content from going live: an issue (judged by
+// purpose, the purpose the template will have), then a recipient link where a
+// send would not put it, then a merge tag no send fills in, which would go out
+// literally to everyone, then, in a marketing template, HTML a send could not
+// place its unsubscribe footer in (a templateFault), judged by the send's own
+// check on the HTML merged with probeLinks. A transactional template is sent to
+// no list and given no footer, so its HTML is not judged for one. Each is
+// refused when the template is published, so a send never meets one in a
+// template that is ready.
+func publishCheck(c templateContent, purpose string, issues []Issue) error {
 	if len(issues) > 0 {
 		return publishRefusal(issues)
 	}
@@ -427,7 +434,7 @@ func publishCheck(c templateContent, issues []Issue) error {
 	if unknown := UnknownMergeTags(c.Subject, c.Preheader, c.TextBody, c.HTMLBody); len(unknown) > 0 {
 		return unknownTagRefusal(unknown)
 	}
-	if strings.TrimSpace(c.HTMLBody) != "" {
+	if purposeOf(purpose) == purposeMarketing && strings.TrimSpace(c.HTMLBody) != "" {
 		_, merged := mergeReplacers(Recipient{}, c.Subject, "", probeLinks)
 		if _, err := completeHTML(merged.Replace(c.HTMLBody), RenderOptions{Links: probeLinks}); err != nil {
 			var fault templateFault

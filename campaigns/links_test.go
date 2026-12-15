@@ -330,7 +330,7 @@ func TestLinkURLBuildersRefuseABlankHost(t *testing.T) {
 // confirm link included, is under /_memql/email/ at its own page's path. An
 // organization with no link host, or one whose host no longer serves its site,
 // is told so in a sentence for the owner (a linkRefusal), and so is a node with
-// no key; a read that fails is the node's error, which is not one. The reads
+// no key; a read that fails is a linkReadFailure, which is not one. The reads
 // fail with self's links on the custom domain, the host that has each of them
 // read.
 func TestLinksUseTheAccountsHostUnderMemqlEmail(t *testing.T) {
@@ -402,8 +402,9 @@ func TestLinksUseTheAccountsHostUnderMemqlEmail(t *testing.T) {
 			fail(lw)
 			links, err := lw.w.messageLinks(ownerCall(), linkTestRequest())
 			var refusal linkRefusal
-			if err == nil || errors.As(err, &refusal) || links != (MessageLinks{}) {
-				t.Errorf("messageLinks answered %+v, %v; want the node's error and no links", links, err)
+			var readFailure linkReadFailure
+			if err == nil || errors.As(err, &refusal) || !errors.As(err, &readFailure) || links != (MessageLinks{}) {
+				t.Errorf("messageLinks answered %+v, %v; want a linkReadFailure and no links", links, err)
 			}
 		})
 	}
