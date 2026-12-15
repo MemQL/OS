@@ -297,8 +297,10 @@ export function startShell(host: HTMLElement, place: ShellPlace, ports: ShellPor
 
   /**
    * Signs in: the session on return, or the sign-in screen; or, at the page's
-   * start on / with no session and no entry, the welcome. While resume has
-   * not answered, nothing is drawn for a moment, then the step loading.
+   * start on / with no session and no entry, the welcome. Until one of them
+   * is shown, nothing is drawn for a moment, then the step loading: while
+   * resume has not answered, and while the welcome or the sign-in screen
+   * loads.
    */
   const signIn = async (mine: number, first: boolean) => {
     const viewing = viewOf("identity/sign-in", SIGN_IN_STEPS);
@@ -311,28 +313,27 @@ export function startShell(host: HTMLElement, place: ShellPlace, ports: ShellPor
     const waited = ports.clock.after(LOADING_DELAY_MS, () => {
       if (live(mine)) mount(loadingView(read), still({ step: "loading", busy: true, held: false, values: {} }));
     });
-    let session: Session | null;
     try {
-      session = await resume(ports.identity);
+      const session = await resume(ports.identity);
+      if (!live(mine)) return;
+      if (session) {
+        try {
+          enter(session, read);
+        } catch (e) {
+          reportError(e);
+        }
+        return;
+      }
+      if (first && ports.welcome && kept.state === "none") {
+        if (await welcomed(mine, ports.welcome, viewing)) return;
+        if (!live(mine)) return;
+      }
+      const view = await viewing;
+      if (!live(mine)) return;
+      signInOn(view);
     } finally {
       waited();
     }
-    if (!live(mine)) return;
-    if (session) {
-      try {
-        enter(session, read);
-      } catch (e) {
-        reportError(e);
-      }
-      return;
-    }
-    if (first && ports.welcome && kept.state === "none") {
-      if (await welcomed(mine, ports.welcome, viewing)) return;
-      if (!live(mine)) return;
-    }
-    const view = await viewing;
-    if (!live(mine)) return;
-    signInOn(view);
   };
 
   /** Shows what the path shows. It runs at once up to its first wait. */

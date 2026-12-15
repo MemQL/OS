@@ -81,6 +81,52 @@ test("welcome: every view stays usable at twice the text size", async () => {
   }
 });
 
+test("welcome: on a phone the options are one to a row, as wide as the phone, and the step's bar stays on screen", async () => {
+  // As wide as a phone held upright; the window's height is the test browser's.
+  const doc = await served();
+  const scroller = document.scrollingElement!;
+  const w = run(doc, { width: 390 });
+  try {
+    press(w.host, "Start");
+    await settled();
+    const options = [...w.host.querySelectorAll<HTMLElement>(".mw-option")];
+    same(options.length, doc.kits.length, "the colours");
+    same(new Set(options.map((o) => Math.round(o.getBoundingClientRect().top))).size, options.length, "options in a row");
+    options.forEach((o, i) => {
+      const width = o.querySelector(".mw-shot")!.getBoundingClientRect().width;
+      ok(width >= 300, `option ${i + 1}'s picture is ${width} pixels wide`);
+    });
+    ok(scroller.scrollHeight > innerHeight, `the step fits the window of ${innerHeight} pixels: nothing scrolls under the bar`);
+    for (const [where, top] of [["the top", 0], ["the middle", scroller.scrollHeight / 3], ["the end", scroller.scrollHeight]] as const) {
+      scroller.scrollTop = top;
+      for (const control of [button(w.host, "← Back"), w.host.querySelector(".mw-status"), button(w.host, "No preference"), button(w.host, "Next →")]) {
+        ok(control, `${where}: a control of the bar is missing`);
+        const r = control.getBoundingClientRect();
+        ok(r.top >= 0 && r.bottom <= innerHeight, `${where}: "${words(control)}" is at ${Math.round(r.top)} to ${Math.round(r.bottom)}, in a window of ${innerHeight}`);
+      }
+    }
+  } finally {
+    scroller.scrollTop = 0;
+    w.stop();
+  }
+  // A phone turned sideways: the header keeps to one row.
+  const wide = run(doc, { width: 844 });
+  try {
+    press(wide.host, "Start");
+    const middle = (el: Element | null) => {
+      ok(el, "a part of the header is missing");
+      const r = el.getBoundingClientRect();
+      return r.top + r.height / 2;
+    };
+    const brand = middle(wide.host.querySelector(".mw-brand"));
+    for (const part of [".mw-progress", ".mw-aside"]) {
+      ok(Math.abs(middle(wide.host.querySelector(part)) - brand) < 8, `at 844 pixels ${part} is not on the brand's row`);
+    }
+  } finally {
+    wide.stop();
+  }
+});
+
 test("welcome: a long brand name and long labels wrap", async () => {
   const doc = await served();
   const long = structuredClone(doc);

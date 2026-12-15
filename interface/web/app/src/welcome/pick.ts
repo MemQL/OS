@@ -3,7 +3,7 @@
 // under them. And one version looked at closer, large, with the others a
 // step away.
 import type { Option, Step } from "./rules";
-import type { Shots, Spec } from "./example";
+import { viewOf, type Shots, type Spec } from "./example";
 import type { WelcomeDoc } from "./types";
 import { LARGER, TICK, action, drawing, el, freshId, unseen } from "./dom";
 import { words } from "./words";
@@ -11,27 +11,47 @@ import { words } from "./words";
 const specOf = (step: Step, o: Option): Spec => ({ kind: step.kind, way: o.way, look: o.look, kit: o.kit, density: o.density });
 
 /**
- * How many versions sit side by side, by the width of the welcome: two; three
- * when there are three; with more than four, as many as make two rows where
- * the welcome is wide, and three or four where it is not.
+ * How many tiles sit side by side, by the width of the welcome: below 560
+ * pixels no more than narrow; from there two; three when there are three;
+ * with more than four, as many as make two rows where the welcome is wide,
+ * and three or four where it is not.
  */
-export function across(n: number): Record<"s" | "m" | "l" | "x", number> {
+export function across(n: number, narrow: number): Record<"s" | "m" | "l" | "x", number> {
   const few = n === 3 ? 3 : Math.min(n, 2);
   const two = Math.ceil(n / 2);
-  return { s: Math.min(n, 2), m: n > 4 ? 3 : few, l: n > 4 ? Math.min(two, 4) : few, x: n > 4 ? two : few };
+  return { s: Math.min(n, narrow), m: n > 4 ? 3 : few, l: n > 4 ? Math.min(two, 4) : few, x: n > 4 ? two : few };
 }
 
-/** Tells the stylesheet how many of n tiles go side by side, and in how many rows, at each width. */
-export function layOut(tiles: HTMLElement, n: number): void {
-  for (const [band, cols] of Object.entries(across(Math.max(1, n)))) {
+/**
+ * Tells the stylesheet how many of n tiles go side by side, and in how many
+ * rows, at each width; below 560 pixels, narrow side by side.
+ */
+export function layOut(tiles: HTMLElement, n: number, narrow: number): void {
+  for (const [band, cols] of Object.entries(across(Math.max(1, n), narrow))) {
     tiles.style.setProperty(`--mw-c${band}`, String(cols));
     tiles.style.setProperty(`--mw-r${band}`, String(Math.ceil(n / cols)));
   }
 }
 
+/**
+ * The step with only the options whose example the document can draw. Each
+ * one left out is reported: its picture would be another's, or none, under
+ * its name.
+ */
+function drawable(doc: WelcomeDoc, step: Step): Step {
+  const options = step.options.filter((option) => {
+    if (viewOf(doc, specOf(step, option))) return true;
+    reportError(new Error(`welcome: no example of ${step.kind} as ${option.way} in ${option.look} and ${option.kit}; the option ${option.id} is left out`));
+    return false;
+  });
+  return options.length === step.options.length ? step : { ...step, options };
+}
+
 /** A step, drawn. */
 export interface PickView {
   node: HTMLElement;
+  /** The step as shown: its options are the ones that can be drawn, in order. */
+  step: Step;
   /** The radio button of each option, in order. */
   radios: HTMLButtonElement[];
   /** The "Look closer" button of each option, in order. */
@@ -58,7 +78,8 @@ export function pickView(o: {
   /** Whether there is somewhere to go back to. */
   back: boolean;
 }): PickView {
-  const { doc, step, shots } = o;
+  const { doc, shots } = o;
+  const step = drawable(doc, o.step);
   const w = words.pick;
   const n = step.options.length;
   const style = step.what === "style";
@@ -99,7 +120,8 @@ export function pickView(o: {
   const group = el("div", "mw-tiles mw-options mw-room", ...tiles);
   group.setAttribute("role", "radiogroup");
   group.setAttribute("aria-labelledby", title.id);
-  layOut(group, n);
+  // On a phone a version is as wide as the phone, one to a row.
+  layOut(group, n, 1);
 
   const next = action("next", "primary", w.next);
   const status = el("p", "mw-status");
@@ -119,6 +141,7 @@ export function pickView(o: {
 
   return {
     node,
+    step,
     radios,
     closers,
     mark(chosen, reach) {
@@ -130,7 +153,6 @@ export function pickView(o: {
         closers[i]!.tabIndex = reached ? 0 : -1;
         radio.parentElement!.toggleAttribute("data-chosen", i === at);
       });
-      group.toggleAttribute("data-settled", at >= 0);
       next.disabled = at < 0;
       status.textContent = w.status(o.need - o.before - (at < 0 ? 0 : 1), o.need, past, o.later);
     },

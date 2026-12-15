@@ -298,8 +298,9 @@
     text-align: end;
   }
 
-  /* From 900 pixels the pick's number sits in the middle of the header. */
-  @container mw (min-width: 900px) {
+  /* Where the header holds all three in a row, 768 pixels at the usual text
+     size, the pick's number sits in its middle. */
+  @container mw (min-width: 48rem) {
     .mw-head {
       display: grid;
       grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
@@ -356,6 +357,7 @@
     box-shadow: 0 0 0 1px var(--mw-line), 0 1.375rem 1.875rem -1.25rem var(--mw-shadow);
   }
 
+  /* Its foot fades out, so a screen cut there reads as one that goes on. */
   .mw-shot > .mw-screen {
     position: absolute;
     inset-block-start: 0;
@@ -365,6 +367,7 @@
     overflow: hidden;
     transform-origin: 0 0;
     transform: scale(tan(atan2(100cqi, var(--mw-canvas, 960px))));
+    mask-image: linear-gradient(to bottom, #000 88%, transparent);
   }
 
   /* ---------- tiles: the versions of a step, and the result's screens ----------
@@ -405,6 +408,12 @@
 
   @container mw (min-width: 1100px) {
     .mw-tiles { --c: var(--mw-cx, 2); --r: var(--mw-rx, 1); }
+  }
+
+  /* Below 560 pixels a step's versions are as wide as the welcome, one to a
+     row, whatever the window's height: the page scrolls under the step's bar. */
+  @container mw (width < 560px) {
+    .mw-options { --tile: var(--w); }
   }
 
   /* A card's foot holds a target of 44 pixels: the tiles leave room for it. */
@@ -495,7 +504,6 @@
   .mw-picture .mw-shot {
     border-radius: calc(var(--mw-radius) - 1px) calc(var(--mw-radius) - 1px) 0 0;
     box-shadow: 0 1px 0 var(--mw-line);
-    transition: opacity var(--mi-base);
   }
 
   .mw-option:hover .mw-choose {
@@ -506,10 +514,6 @@
     box-shadow: inset 0 0 0 1px var(--mw-accent-edge), 0 0 0 2px var(--mw-accent-edge), 0 1.375rem 1.875rem -1.25rem var(--mw-shadow);
     color: var(--mw-text);
     font-weight: 600;
-  }
-
-  .mw-options[data-settled] .mw-option:not([data-chosen], :hover) .mw-shot {
-    opacity: 0.72;
   }
 
   /* The mark of the option chosen: a tick, in the corner of its picture. */
@@ -612,6 +616,40 @@
 
   .mw-pick [data-weight="primary"] {
     min-inline-size: 8.5rem;
+  }
+
+  /* On a phone, while the versions scroll, the step's bar stays at the foot
+     of the window, on the frame's colour, which the versions fade into as
+     they pass under it. Where the text is too large for the frame the bar
+     would fill the window, so there it stays in its place. */
+  @container mw (width < 560px) and (min-width: 17.5rem) {
+    .mw-pick {
+      padding-block-end: 0.625rem;
+    }
+
+    .mw-pick .mw-controls {
+      position: sticky;
+      inset-block-end: 0;
+      z-index: 3;
+      margin-block-start: -0.625rem;
+      padding-block: 0.625rem;
+      background-image: linear-gradient(to bottom, transparent, var(--mw-background) 0.625rem);
+    }
+
+    /* Back and what is left share a row, so the bar takes less of the window. */
+    .mw-pick .mw-under {
+      flex-wrap: nowrap;
+    }
+
+    .mw-pick .mw-status {
+      flex: 1 1 0;
+      min-inline-size: 0;
+    }
+
+    /* A version the keyboard reaches comes into view above the bar. */
+    .mw-pick .mw-option button {
+      scroll-margin-block-end: 11rem;
+    }
   }
 
   /* ---------- one option looked at closer ---------- */

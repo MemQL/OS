@@ -29,7 +29,7 @@ export interface Step {
   mode: Mode;
   /** In the order to show them. */
   options: Option[];
-  /** On a layout step, the way the earlier picks score highest for this kind, or null when none of them bore on it. */
+  /** On a layout step, the way the earlier picks score above the kind's others, or null when they leave no way ahead. */
   expected: string | null;
   /** True when the step had to show a kind again within the window, because owed work was left and nothing else could be dealt. */
   forced?: boolean;
@@ -303,24 +303,26 @@ function read(v: Visit): Read {
   return st;
 }
 
-/** The way of the kind with the highest sum of trait scores, the first on a tie; sure when any trait of the kind is scored. */
+/**
+ * The way of the kind with the highest sum of trait scores, the first on a
+ * tie. Sure only when that way scores above every other: a trait every way
+ * shares, or picks that leave two ways level, tell the picks nothing.
+ */
 function guess(k: WelcomeKind, st: Read): { way: string; sure: boolean } {
   let best = k.ways[0]!.id;
   let bs = -Infinity;
-  let sure = false;
+  let second = -Infinity;
   for (const w of k.ways) {
-    let s = 0;
-    for (const t of w.traits) {
-      const n = st.traits[t] ?? 0;
-      s += n;
-      if (n) sure = true;
-    }
+    const s = w.traits.reduce((n, t) => n + (st.traits[t] ?? 0), 0);
     if (s > bs + 1e-9) {
+      second = bs;
       bs = s;
       best = w.id;
+    } else if (s > second) {
+      second = s;
     }
   }
-  return { way: best, sure };
+  return { way: best, sure: k.ways.length > 1 && bs > second + 1e-9 };
 }
 
 /** The person's way for a kind: their own choice when they made one that still exists, otherwise the rules' guess. */
@@ -625,7 +627,7 @@ export function offer(v: Visit): Reason | null {
   return v.offers[v.offers.length - 1] ?? null;
 }
 
-/** Scores the visit's picks against a kind's ways: the best-scoring way, and if any pick bore on it. */
+/** Scores the visit's picks against a kind's ways: the best-scoring way, and whether the picks put it ahead of every other. */
 export function expectedWay(v: Visit, kind: string): { way: string; sure: boolean } {
   return guess(kindOf(v.doc, kind), read(v));
 }
@@ -691,11 +693,28 @@ export function numberOf(doc: WelcomeDoc, c: Combination): number {
   return n + 1;
 }
 
-/** The deck's card at an index, from 0: the kits in turn, the looks across families, every kind and way in turn. */
+/** How many values a part of a document holds, however deep. */
+function values(x: unknown): number {
+  if (x === null || x === undefined) return 0;
+  if (typeof x !== "object") return 1;
+  return Object.values(x).reduce((n: number, v) => n + values(v), 0);
+}
+
+/** How much a kind's example shows: the values of its sample and of the step of its contents the sample is at. */
+function fullness(k: WelcomeKind): number {
+  return values(k.state) + values(k.contents.steps.find((s) => s.id === k.state.step));
+}
+
+/**
+ * The deck's card at an index, from 0: the kits in turn, the looks across
+ * families, every kind and way in turn, the kind whose example shows most
+ * first, so the front card is never a screen with little on it.
+ */
 export function card(doc: WelcomeDoc, seed: number, index: number): Card {
   const shows: [WelcomeKind, WelcomeWay][] = [];
-  const most = Math.max(...doc.kinds.map((k) => k.ways.length));
-  for (let w = 0; w < most; w++) for (const k of doc.kinds) if (k.ways[w]) shows.push([k, k.ways[w]!]);
+  const kinds = [...doc.kinds].sort((a, b) => fullness(b) - fullness(a));
+  const most = Math.max(...kinds.map((k) => k.ways.length));
+  for (let w = 0; w < most; w++) for (const k of kinds) if (k.ways[w]) shows.push([k, k.ways[w]!]);
   const fams = families(doc);
   const looks: string[] = [];
   const deepest = Math.max(...fams.map((f) => f.length));

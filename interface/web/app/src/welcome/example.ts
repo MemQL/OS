@@ -20,8 +20,13 @@ export interface Spec {
 /** The longest a screen waits for its look's skin, in milliseconds. */
 export const SKIN_WAIT_MS = 3_000;
 
-/** The width a screen is laid out at before it is scaled down, in pixels: wider for a kind that shows a list. */
-const CANVAS = { plain: 960, list: 1200 };
+/**
+ * The width a screen is laid out at before it is scaled down, in pixels:
+ * wider for a kind that shows a list; narrower for a kind whose every way is
+ * narrow, so it fills its box, though no narrower than the plain way needs to
+ * keep a screen split in two side by side.
+ */
+const CANVAS = { narrow: 720, plain: 960, list: 1200 };
 
 /**
  * The view and the state of an example: the kind's contents, the way's
@@ -31,7 +36,7 @@ const CANVAS = { plain: 960, list: 1200 };
  */
 export function viewOf(doc: WelcomeDoc, spec: Spec): { view: View; state: FlowState; canvas: number } | null {
   const kind = doc.kinds.find((k) => k.id === spec.kind);
-  const way = kind?.ways.find((w) => w.id === spec.way) ?? kind?.ways[0];
+  const way = kind?.ways.find((w) => w.id === spec.way);
   const look = doc.looks.find((l) => l.id === spec.look);
   const kit = doc.kits.find((k) => k.id === spec.kit);
   const colours = look && kit ? doc.colours[look.id]?.[kit.id] : undefined;
@@ -53,7 +58,11 @@ export function viewOf(doc: WelcomeDoc, spec: Spec): { view: View; state: FlowSt
       draw: doc.draw,
     },
     state: { busy: false, held: false, values: {}, ...kind.state },
-    canvas: kind.contents.steps.some((s) => s.collection) ? CANVAS.list : CANVAS.plain,
+    canvas: kind.contents.steps.some((s) => s.collection)
+      ? CANVAS.list
+      : kind.ways.every((w) => w.arrangement.options.width === "narrow")
+        ? CANVAS.narrow
+        : CANVAS.plain,
   };
 }
 

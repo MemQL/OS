@@ -21,6 +21,7 @@ import {
 } from "../src/welcome/rules";
 import type { WelcomeDoc } from "../src/welcome/types";
 import { chance, familyOf, four, KITS, oneKind, oneKit, small, ten, twoKinds } from "./welcome.fixtures";
+import { served as instance } from "./welcome.stage";
 
 type Policy = (s: Step, v: Visit) => string | null;
 
@@ -217,7 +218,7 @@ test("welcome: colour and room are not scored; the last one picked is kept", () 
   same([none.kit, none.density], ["k1", "normal"], "no preference keeps the defaults");
 });
 
-test("welcome: the expected way has the highest trait score, the first on a tie, sure only when scored", () => {
+test("welcome: the expected way has the highest trait score, the first on a tie, sure only when it scores above every other", () => {
   const doc = four();
   const blank = begin(doc, 3);
   same(expectedWay(blank, "detail"), { way: "centred", sure: false }, "nothing picked");
@@ -226,6 +227,35 @@ test("welcome: the expected way has the highest trait score, the first on a tie,
   same(expectedWay(v, "list"), { way: "cards", sure: false }, "list: nothing bears on it");
   const r = result(v);
   same(r.ways, { signin: "split", form: "brand", detail: "brand", list: "cards" }, "the way of every kind");
+});
+
+test("welcome: a trait every way of a kind shares never makes the rules sure of its way", async () => {
+  // Every list way here is under a bar: a form picked under a bar scores
+  // frame=bar, which tells the list's ways nothing.
+  const doc = four();
+  const bar = handMade(doc, [layoutStep(1, doc, "form", ["panel", "bare", "bar"])], ["bar"]);
+  same(expectedWay(bar, "list"), { way: "cards", sure: false }, "list after a form under a bar");
+  same(expectedWay(bar, "detail"), { way: "bar", sure: true }, "detail after a form under a bar");
+  // In the instance's document every way of the sign-in, the form and the
+  // thing says collection=cards, as the list's Cards does: one pick of a
+  // list's layout scores it, and tells none of their ways apart.
+  const served = await instance();
+  for (const picked of ["cards", "tiles", "rows"]) {
+    const v = handMade(served, [layoutStep(1, served, "list", ["cards", "tiles", "rows"])], [picked]);
+    for (const kind of ["signin", "form", "detail"]) {
+      same(expectedWay(v, kind), { way: served.kinds.find((k) => k.id === kind)!.ways[0]!.id, sure: false }, `${kind} after the list as ${picked}`);
+    }
+  }
+  // Two ways that tie ahead of the rest: still not sure.
+  const tied = handMade(served, [layoutStep(1, served, "form", ["panel", "bare", "split", "bar"])], ["bar"]);
+  same(expectedWay(tied, "signin"), { way: "split", sure: false }, "sign-in after a form under a bar: split and backdrop tie");
+  const clear = handMade(served, [layoutStep(1, served, "form", ["panel", "bare", "split", "bar"])], ["split"]);
+  same(expectedWay(clear, "signin"), { way: "split", sure: true }, "sign-in after a form beside the brand");
+  same(expectedWay(clear, "detail"), { way: "split", sure: true }, "detail after a form beside the brand");
+  // A kind with one way has nothing to tell apart.
+  const one = ten();
+  const n = handMade(one, [layoutStep(1, one, "form", ["panel", "bare", "brand"])], ["brand"]);
+  same(expectedWay(n, "notice").sure, false, "a kind of one way");
 });
 
 // ---------- the steps that follow ----------

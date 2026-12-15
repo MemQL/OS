@@ -76,7 +76,8 @@ export function outcomeView(o: {
   });
   const screens = el("div", "mw-tiles mw-screens mw-room", ...figures);
   screens.dataset.n = String(figures.length);
-  layOut(screens, figures.length);
+  // On a phone one above two, which keeps the result short.
+  layOut(screens, figures.length, 2);
 
   const later = o.reason === "later";
   const more = !later && next(visit) !== null;

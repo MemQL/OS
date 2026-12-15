@@ -10,7 +10,7 @@ import { primaries, stage, unstage } from "./fixtures";
 import type { Result, Session } from "../src/ports";
 import { plain } from "../src/draw/plain/plain";
 import { httpViews, type Wear } from "../src/http/views";
-import { startShell, type ShellPlace, type ShellPorts } from "../src/shell";
+import { LOADING_DELAY_MS, startShell, type ShellPlace, type ShellPorts } from "../src/shell";
 import { ENTRY_KEY, TAB_KEY, WELCOME_WAIT_MS, browserWelcome, type WelcomePort } from "../src/firstvisit";
 import { DENSITIES } from "../src/view";
 import * as welcome from "../src/welcome/main";
@@ -279,7 +279,7 @@ test("welcome start: a load that takes longer than three seconds gives sign-in, 
     await idle();
     p.clock.advance(WELCOME_WAIT_MS - 1);
     await idle();
-    same(page.host.childElementCount, 0, "something was drawn before the three seconds were over");
+    same(page.host.dataset.step, "loading", "the step before the three seconds were over");
     p.clock.advance(1);
     await until("sign-in is drawn", () => page.host.dataset.step === "start");
     same(kept.writes, [], "entries written");
@@ -289,6 +289,42 @@ test("welcome start: a load that takes longer than three seconds gives sign-in, 
     same(page.host.dataset.step, "start", "the step after the late load");
     same(kept.writes, [], "entries written after the late load");
   } finally {
+    page.stop();
+  }
+});
+
+test("welcome start: while the welcome loads, the loading step shows after a second, as while resuming", async () => {
+  same(LOADING_DELAY_MS, 1000, "the delay");
+  const slow = later<unknown>();
+  const { port, kept } = fakeWelcome({ document: () => slow.call() });
+  const p = shellPorts(NO_SESSION, port);
+  const page = run(placeAt("/"), p.shell);
+  const seen: string[] = [];
+  const observer = new MutationObserver(() => {
+    const now = page.host.querySelector(".mw") ? "welcome" : (page.host.dataset.step ?? "blank");
+    if (seen.at(-1) !== now) seen.push(now);
+  });
+  observer.observe(page.host, { attributes: true, childList: true });
+  try {
+    await idle();
+    p.clock.advance(LOADING_DELAY_MS - 1);
+    await idle();
+    same(page.host.childElementCount, 0, "something was drawn before a second");
+    p.clock.advance(1);
+    await until("the loading step is drawn", () => page.host.dataset.step === "loading");
+    p.clock.advance(1000);
+    await idle();
+    same(page.host.dataset.step, "loading", "the step at two seconds");
+    slow.answer(await servedJSON());
+    await until("the opening is drawn", () => opened(page.host));
+    same([page.host.dataset.step, page.host.childElementCount], [undefined, 1], "what is left of the loading step under the welcome");
+    p.clock.advance(10_000);
+    await idle();
+    ok(opened(page.host), "the welcome was taken down");
+    same(seen, ["loading", "welcome"], "what the page showed, in order");
+    same(kept.writes, [], "entries written");
+  } finally {
+    observer.disconnect();
     page.stop();
   }
 });

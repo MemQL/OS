@@ -261,7 +261,7 @@ export function start(host: HTMLElement, deps: WelcomeDeps): { stop(): void } {
     chosen = trail[at + 1]?.answers[at] ?? null;
     reach = 0;
     const pick = pickView({ doc, step, shots, before: picksBefore(at), need, later, back: at > 0 || !later });
-    shown = { view: "pick", step, pick };
+    shown = { view: "pick", step: pick.step, pick };
     pick.mark(chosen, reach);
     put(pick.node, words.pick.progress(picksBefore(at) + 1, need, later), focus);
   };
@@ -500,9 +500,12 @@ export function start(host: HTMLElement, deps: WelcomeDeps): { stop(): void } {
     showResult(offer(tip()) ?? "end", later);
   } else {
     showStep(later);
-    const step = next(trail[at]!)!;
-    if (from.select !== undefined) choose(numbered(step, from.select).id);
-    if (view === "closer") openCloser(step.options.indexOf(numbered(step, from.option ?? 1)), false);
+    // The numbers are of the options shown.
+    if (shown?.view === "pick" && shown.step.options.length) {
+      const { step } = shown;
+      if (from.select !== undefined) choose(numbered(step, from.select).id);
+      if (view === "closer") openCloser(step.options.indexOf(numbered(step, from.option ?? 1)), false);
+    }
   }
 
   return {

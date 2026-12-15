@@ -10,6 +10,7 @@ import {
   type Mounted,
 } from "./welcome.stage";
 import { card, count } from "../src/welcome/rules";
+import { viewOf } from "../src/welcome/example";
 import type { WelcomeDoc } from "../src/welcome/types";
 
 const grouped = (n: number) => n.toLocaleString("en-US");
@@ -287,8 +288,8 @@ test("welcome: three passes in a row still end, simply", async () => {
     for (let i = 0; i < 40 && words(heading(w.host)) === "Pick the one you like best."; i++) {
       press(w.host, button(w.host, "None of these") ? "None of these" : "No preference");
     }
-    same(words(heading(w.host)), "We’ll start simple.", "the headline after passing everything");
-    same(said(w.host, ".mw-line"), "You can teach it more any time.", "the line after passing everything");
+    same(words(heading(w.host)), "A simple start.", "the headline after passing everything");
+    same(said(w.host, ".mw-line"), `You can teach ${doc.brand} more any time.`, "the line after passing everything");
     same(w.host.querySelectorAll(".mw-chips li").length, 0, "chips with nothing picked");
     press(w.host, "Continue");
     same(w.outcomes.map((o) => o.kind), ["finished"], "the end");
@@ -645,6 +646,31 @@ test("welcome: the result shows three screens, sign-in first, and says where eac
   }
 });
 
+test("welcome: the result says From your picks only under a kind whose ways the picks tell apart", async () => {
+  const doc = await served();
+  /** Each screen's kind and the words under it, on the result after these answers. */
+  const sources = (answers: number[]): Record<string, string> => {
+    const w = run(doc, { from: { answers, view: "result" } });
+    try {
+      return Object.fromEntries(
+        [...w.host.querySelectorAll(".mw-screens figcaption")].map((f) => {
+          const kind = doc.kinds.find((k) => words(f).startsWith(`${k.name}:`));
+          ok(kind, `no kind for the caption "${words(f)}"`);
+          return [kind.id, words(f.querySelector(".mw-source"))];
+        }),
+      );
+    } finally {
+      w.stop();
+    }
+  };
+  // The third step is the list's layout: it tells how a collection is shown,
+  // which every way of the sign-in, the thing and the form shows alike.
+  same(sources([3, 1, 1]), { signin: "In your style", detail: "In your style", form: "In your style" }, "after the list's layout");
+  // The fifth is the thing's: it tells the sign-in's ways apart, and not the
+  // form's panel from its bare way, which differ only in their surface.
+  same(sources([3, 1, 1, 1, 1]), { signin: "From your picks", detail: "Your pick", form: "In your style" }, "after the thing's layout");
+});
+
 test("welcome: I already have an account ends it from the opening and from a step", async () => {
   const doc = await served();
   const opening = run(doc);
@@ -696,7 +722,7 @@ test("welcome: a later visit is a check-in of three picks, with no opening", asy
     press(w.host, "Next →");
 
     same(words(heading(w.host)), "Updated.", "the headline");
-    same(said(w.host, ".mw-line"), "Your newer screens now follow these picks.", "the line");
+    same(said(w.host, ".mw-line"), "From now on, your screens follow these picks.", "the line");
     ok(!button(w.host, "Keep going"), "Keep going on a later visit");
     ok(!button(w.host, "Continue"), "Continue on a later visit");
     press(w.host, "Back to home");
@@ -752,4 +778,109 @@ test("welcome: it can begin at any step, as the developer gallery asks", async (
   } finally {
     early.stop();
   }
+});
+
+test("welcome: the deck's front card is a screen with much on it, not the sign-in", async () => {
+  const doc = await served();
+  // The list's sample holds the most: six projects, each with a note and marks.
+  const list = doc.kinds.find((k) => k.id === "list")!;
+  for (let seed = 1; seed <= 12; seed++) same(card(doc, seed, 0).kind, list.id, `seed ${seed}: the front card's kind`);
+  same(new Set([0, 1, 2, 3].map((i) => card(doc, 7, i).kind)).size, doc.kinds.length, "kinds in the first four cards");
+  const mounts: Mounted[] = [];
+  const w = run(doc, { way: listening(mounts) });
+  try {
+    await settled();
+    const front = w.host.querySelector<HTMLElement>('.mw-card[data-place="0"]');
+    ok(front, "no front card");
+    same(mounts.find((m) => front.contains(m.host))?.view.screen, list.contents.screen, "the front card's screen");
+  } finally {
+    w.stop();
+  }
+});
+
+test("welcome: a narrow screen is laid out narrower, every example fades at its foot, and a box has its size before its screen", async () => {
+  const doc = await served();
+  const narrow = (id: string) => doc.kinds.find((k) => k.id === id)!.ways.every((x) => x.traits.includes("width=narrow"));
+  same(["signin", "form", "detail", "list"].map(narrow), [true, true, false, false], "the kinds whose ways are narrow");
+  const mounts: Mounted[] = [];
+  const w = run(doc, { way: listening(mounts), wearSkin: () => new Promise<void>(() => {}), from: { answers: [3, 1, 1], view: "result" } });
+  try {
+    const boxes = [...w.host.querySelectorAll<HTMLElement>(".mw-screens .mw-shot")];
+    same(boxes.length, 3, "boxes on the result");
+    await settled();
+    same(mounts.length, 0, "screens drawn before their skin");
+    const before = boxes.map((b) => b.getBoundingClientRect());
+    for (const r of before) ok(r.width > 0 && Math.abs(r.height - (r.width * 10) / 16) < 1, `a box of ${r.width} by ${r.height} before its screen`);
+    w.clock.advance(3_000);
+    await settled();
+    same(mounts.length, 3, "screens drawn at three seconds");
+    same(boxes.map((b) => b.getBoundingClientRect().height), before.map((r) => r.height), "the boxes' heights once their screens are in");
+    for (const m of mounts) {
+      const kind = doc.kinds.find((k) => k.contents.screen === m.view.screen)!;
+      const box = m.host.closest<HTMLElement>(".mw-shot")!;
+      same(box.style.getPropertyValue("--mw-canvas"), narrow(kind.id) ? "720px" : "960px", `${kind.id}: the width it is laid out at`);
+      same(m.host.offsetWidth, narrow(kind.id) ? 720 : 960, `${kind.id}: the screen's width`);
+      ok(getComputedStyle(m.host).maskImage.includes("linear-gradient"), `${kind.id}: its foot does not fade: ${getComputedStyle(m.host).maskImage}`);
+    }
+  } finally {
+    w.stop();
+  }
+  const listed: Mounted[] = [];
+  const layouts = run(doc, { way: listening(listed), from: { answers: [3, 1], view: "pick" } });
+  try {
+    await settled();
+    ok(listed.length > 0 && listed.every((m) => m.view.screen === "example/list" && m.host.offsetWidth === 1200), "a list is not laid out at 1,200 pixels");
+  } finally {
+    layouts.stop();
+  }
+});
+
+test("welcome: choosing an option dims none of the others", async () => {
+  const doc = await served();
+  const w = run(doc);
+  try {
+    press(w.host, "Start");
+    choices(w.host)[1]!.click();
+    await settled();
+    const pictures = [...w.host.querySelectorAll<HTMLElement>(".mw-option .mw-shot")];
+    same(pictures.length, doc.kits.length, "pictures");
+    same(pictures.map((p) => getComputedStyle(p).opacity), pictures.map(() => "1"), "the pictures' opacity with one chosen");
+  } finally {
+    w.stop();
+  }
+});
+
+test("welcome: an option the document cannot draw is reported and left out, never drawn as another", async () => {
+  const doc = await served();
+  // The rules deal every kit on the colour step; this one has no colours in the first look.
+  const first = doc.looks[0]!.id;
+  const missing = doc.kits[3]!;
+  delete doc.colours[first]![missing.id];
+  const shown = doc.kits.filter((k) => k !== missing);
+  const errors: string[] = [];
+  const seen = (e: ErrorEvent) => {
+    errors.push(e.message);
+    e.preventDefault();
+  };
+  window.addEventListener("error", seen);
+  const mounts: Mounted[] = [];
+  const w = run(doc, { way: listening(mounts), from: { view: "pick" } });
+  try {
+    await settled();
+    same(ids(w.host), shown.map((k) => k.id), "the colours offered");
+    same(mounts.map((m) => m.view.brand.kit), shown.map((k) => k.id), "the screens drawn");
+    same(errors.length, 1, `errors reported: ${errors}`);
+    ok(errors[0]!.includes(missing.id), `the report does not name the kit: ${errors[0]}`);
+    same(said(w.host, ".mw-what"), "The same screen, in each colour.", "the line");
+    key(w.host.querySelector(".mw-options")!, "4");
+    same(chosen(w.host), shown[3]!.id, "the colour the key 4 chooses");
+    press(w.host, "Next →");
+    same(said(w.host, ".mw-count"), "Pick 2 of 3", "the step after");
+  } finally {
+    window.removeEventListener("error", seen);
+    w.stop();
+  }
+  // A way the document lacks has no example: never the kind's first way.
+  same(viewOf(doc, { kind: "list", way: "gone", look: first, kit: doc.kits[0]!.id, density: "normal" }), null, "the example of a way the document lacks");
+  ok(viewOf(doc, { kind: "list", way: "rows", look: first, kit: doc.kits[0]!.id, density: "normal" }), "the example of a way it has");
 });

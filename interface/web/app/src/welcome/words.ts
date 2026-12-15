@@ -114,9 +114,9 @@ export const words = {
         case "end":
           return ["All set.", `This is how ${brand} will draw your screens.`];
         case "few":
-          return ["We’ll start simple.", "You can teach it more any time."];
+          return ["A simple start.", `You can teach ${brand} more any time.`];
         case "later":
-          return ["Updated.", "Your newer screens now follow these picks."];
+          return ["Updated.", "From now on, your screens follow these picks."];
       }
     },
     picked: "Your pick",
