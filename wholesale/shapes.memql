@@ -1,0 +1,27 @@
+@description("An application, whole.")
+@row
+shape application applicationFull {
+  row.id
+  ownerUserId
+  storeId
+  siteId
+  companyName
+  applicantName
+  applicantEmail
+  accountId
+  source
+  submittedAt
+  row.createdAt
+}
+
+@description("A store's wholesale settings, whole.")
+@row
+shape wholesaleSettings wholesaleSettingsFull {
+  row.id
+  ownerUserId
+  storeId
+  siteId
+  accountId
+  applicationsOpen
+  row.createdAt
+}

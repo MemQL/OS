@@ -30,6 +30,14 @@
 # the embed list of dsl/embed.go, so the engine no longer holds that name.
 # The app here may hold all of it, part of it, or none of it yet.
 #
+# A line "packs/<dir> pack <name>" names a pack of today's engine whose domain
+# <name> goes with an app here. The linter links the engine's packs, so the
+# copy keeps the package and loses the rest: its directory becomes one file
+# that declares the same Domain and a Register that registers nothing. Kept
+# whole, the pack would hold the domain, and the second tier below would not
+# check the app's, with no note saying so. A pack the copy lacks, or one that
+# declares another domain, stops the build.
+#
 # The linter checks in two tiers. The second mounts the root on today's engine
 # and leaves out every domain whose name that engine already holds (platform,
 # identity, ...), ending with a note that names them. That note is shown, not
@@ -85,9 +93,23 @@ drop() {
 	rm -r "${checkout:?}/$file"
 }
 
+# stub <checkout> <dir> <name>: leaves a pack of the engine checkout a stub:
+# its package, its Domain and a Register that registers nothing, so what links
+# the pack still builds and the engine no longer holds its domain.
+stub() {
+	local checkout=$1 dir=$2 name=$3 pkg
+	pkg=${dir#packs/}
+	[[ $dir == packs/* && -n $pkg && $pkg != */* ]] || die "want 'packs/<dir> pack <name>', got '$dir pack $name'"
+	[[ -d $checkout/$dir ]] || die "$dir is not in the engine copy"
+	grep -qsxF "const Domain = \"$name\"" "$checkout/$dir"/*.go || die "$dir does not declare const Domain = \"$name\""
+	rm -r "${checkout:?}/$dir"
+	mkdir "$checkout/$dir"
+	printf 'package %s\n\nconst Domain = "%s"\n\nfunc Register(string) {}\n' "$pkg" "$name" >"$checkout/$dir/$pkg.go"
+}
+
 # delete <checkout> <moved>: removes each listed declaration from the engine
-# checkout, with the doc comments and annotations right above it, and each
-# listed domain whole.
+# checkout, with the doc comments and annotations right above it, each listed
+# domain whole, and leaves each listed pack a stub.
 delete() {
 	local checkout=$1 moved=$2 file kind name cut list
 	list=$(entries "$moved")
@@ -95,6 +117,10 @@ delete() {
 		[[ -n $file ]] || continue
 		if [[ $kind == domain ]]; then
 			drop "$checkout" "$file" "$name"
+			continue
+		fi
+		if [[ $kind == pack ]]; then
+			stub "$checkout" "$file" "$name"
 			continue
 		fi
 		[[ -f $checkout/$file ]] || die "$file is not in the engine copy"
@@ -111,12 +137,13 @@ delete() {
 }
 
 # declared_here <root> <moved>: every listed name is declared by an app here,
-# and no cut name is. A domain line names no declaration, so it is not checked.
+# and no cut name is. A domain or pack line names no declaration, so it is not
+# checked.
 declared_here() {
 	local root=$1 moved=$2 file kind name cut list here
 	list=$(entries "$moved")
 	while read -r file kind name cut; do
-		[[ -n $file && $kind != domain ]] || continue
+		[[ -n $file && $kind != domain && $kind != pack ]] || continue
 		here=yes
 		find "$root" -mindepth 1 -name '.*' -prune -o -name '*.memql' -print0 |
 			xargs -0 cat /dev/null |

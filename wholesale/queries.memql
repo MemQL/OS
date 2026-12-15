@@ -1,0 +1,36 @@
+@description("One application by its id.")
+@unbounded("application by id -- bounded to a single row (id is the row's own primary key)")
+@actor
+@cache(0)
+query application applicationById {
+  args {
+    applicationId  string!
+  }
+  filter  row => row.id == args.applicationId
+  shape   applicationFull
+}
+
+@description("A store's applications, the newest first, a page at a time.")
+@actor
+@cache(0)
+query application applicationsForStore {
+  args {
+    storeId  string!
+  }
+  filter    row => row.storeId == args.storeId
+  sort      "submittedAt", "desc", "row.createdAt", "desc"
+  paginate  51
+  shape     applicationFull
+}
+
+@description("A store's wholesale settings, by the store's bare id.")
+@unbounded("settings by id -- bounded to a single row (id is the row's own primary key)")
+@actor
+@cache(0)
+query wholesaleSettings wholesaleSettingsById {
+  args {
+    settingsId  string!
+  }
+  filter  row => row.id == args.settingsId
+  shape   wholesaleSettingsFull
+}

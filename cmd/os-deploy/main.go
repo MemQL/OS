@@ -44,6 +44,7 @@ const usage = `os-deploy COMMAND [OPTIONS]
   domain     --id ID
   domain-remove --id ID
   email-connection --endpoint https://RESOURCE.communication.azure.com
+  wholesale-settings --site ID --store ID --applications open|closed
 
 Set MEMQL_ENDPOINT to the API gRPC endpoint and MEMQL_ACCESS_TOKEN to a signed-in
 operator's token. Use TLS outside loopback. MEMQL_CA_FILE can name a private CA.
@@ -65,6 +66,9 @@ Domain-add binds a hostname of the client's own to a site's production version
 and prints the DNS records to publish; domain prints them again with where the
 binding is. The instance checks them every two minutes, then issues a
 certificate and serves the site at the hostname. Domain-remove takes it down.
+Wholesale-settings opens or closes a store's wholesale applications through the
+site its program belongs to, which must serve the store; a cluster operator
+runs it. It prints the store's settings as the instance holds them.
 `
 
 type specification struct{ required, optional string }
@@ -77,7 +81,7 @@ var commands = map[string]specification{
 	"sandbox": {"site", ""}, "track": {"package auto", ""}, "list": {"", ""},
 	"settings": {"site file", ""}, "shopper-forms": {"site state", ""}, "sandbox-settings": {"site file", ""},
 	"domain-add": {"site hostname", ""}, "domains": {"site", ""}, "domain": {"id", ""}, "domain-remove": {"id", ""},
-	"email-connection": {"endpoint", ""},
+	"email-connection": {"endpoint", ""}, "wholesale-settings": {"site store applications", ""},
 }
 
 // secretVariables names, for each command that carries a secret, the
@@ -133,6 +137,9 @@ func parseCommand(args []string) (command, error) {
 		return command{}, invalid
 	}
 	if c.name == "shopper-forms" && c.values["state"] != "on" && c.values["state"] != "off" {
+		return command{}, invalid
+	}
+	if c.name == "wholesale-settings" && c.values["applications"] != "open" && c.values["applications"] != "closed" {
 		return command{}, invalid
 	}
 	if c.name == "confirm" && (c.values["deployable"] == "") != (c.values["hostname"] == "") || c.name == "status" && c.values["deployable"] != "" && c.values["run"] == "" {
@@ -230,6 +237,9 @@ func (c command) perform(ctx context.Context, call deploycmd.Call, secret string
 		return deploycmd.DomainRemove(ctx, call, v["id"])
 	case "email-connection":
 		return deploycmd.EmailConnection(ctx, call, v["endpoint"], secret)
+	case "wholesale-settings":
+		return deploycmd.WholesaleSettings(ctx, call, deploycmd.WholesaleSettingsInput{
+			SiteID: v["site"], StoreID: v["store"], Open: v["applications"] == "open"})
 	default:
 		return deploycmd.Status(ctx, call, v["package"], v["run"], v["deployable"])
 	}

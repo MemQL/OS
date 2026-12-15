@@ -9,6 +9,7 @@ import (
 	_ "github.com/MemQL/OS/email"
 	_ "github.com/MemQL/OS/interface/store"
 	_ "github.com/MemQL/OS/pipelines"
+	_ "github.com/MemQL/OS/wholesale"
 )
 
 func main() { app.Main() }

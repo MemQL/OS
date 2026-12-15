@@ -1,0 +1,339 @@
+//go:build live
+
+package main
+
+// wholesale_intake_live_test.go -- the wholesale application form on a fresh
+// instance. A visitor's post on a live storefront, and on its sandbox, is
+// written as the site's owner once the store's applications are open, and
+// answered as the form's pages expect; every way around the form is refused
+// and writes nothing.
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/url"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/MemQL/Engine/component/database/dbtest"
+	"github.com/MemQL/Engine/component/filestore"
+	"github.com/MemQL/Engine/component/language/parser"
+	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/deployables/sites"
+	_ "github.com/MemQL/OS/wholesale"
+)
+
+func TestWholesaleIntakeLive(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	t.Setenv("MEMQL_DATABASE_DSN", dbtest.EmptyDatabase(t, "wholesale intake"))
+	t.Setenv("MEMQL_FILE_STORAGE_DIR", t.TempDir())
+	t.Setenv("MEMQL_DOMAIN", "example.test")
+	// The steps post to one site more often than the surface lets one client
+	// post in a minute by default.
+	t.Setenv("MEMQL_SHOPPER_FORM_RATE_PER_MINUTE", "100")
+	_, identity, _ := startSourceTestNode(t, ctx, "identity")
+	t.Setenv("MEMQL_IDENTITY_VERIFIER_BASE_URL", "http://"+identity)
+	apiNode, _, api := startSourceTestNode(t, ctx, "bff")
+	_, public, _ := startSourceTestNode(t, ctx, "sites")
+	owner := claimOwner(t, ctx, identity)
+	owner.connect(t, ctx, api)
+	developer := enrol(t, ctx, identity, owner, "developer")
+	developer.connect(t, ctx, api)
+	member := enrol(t, ctx, identity, owner, "user")
+	member.connect(t, ctx, api)
+	me := owner.mustRows(t, ctx, "currentUser", call(t, "query currentUser", nil))
+	if len(me) != 1 {
+		t.Fatalf("the owner reads itself as %v", me)
+	}
+	ownerID := "v1:identity:user:" + memql.BareShortId(fmt.Sprint(me[0]["id"]))
+	mutate := func(name string, args map[string]any) {
+		t.Helper()
+		owner.mustRows(t, ctx, name, call(t, "mutation "+name, args))
+	}
+
+	// A live storefront in self with a candidate for its sandbox, bound to the
+	// live store, its forms and reads on. Its sandbox previews a store of its
+	// own from step 5.
+	files, err := filestore.OpenDir(os.Getenv("MEMQL_FILE_STORAGE_DIR"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const siteID, host = "wholesale-shop", "wholesale-shop.example.test"
+	const liveStore, previewStore = "wholesale-live-store", "wholesale-preview-store"
+	sandbox := sites.SandboxPrefix + host
+	bundle := func(site, body string) string {
+		t.Helper()
+		ref, err := sites.UploadBundle(ctx, files, site, map[string][]byte{"index.html": []byte(body)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ref
+	}
+	mutate("createSite", map[string]any{"siteId": siteID, "hostname": host, "accountId": "self", "kind": "shopify_storefront",
+		"bundleRef": bundle(siteID, "live version"), "status": "live"})
+	mutate("setSiteCandidate", map[string]any{"siteId": siteID, "candidateRef": bundle(siteID, "candidate")})
+	mutate("createStore", map[string]any{"storeId": liveStore, "domain": liveStore + ".myshopify.com"})
+	mutate("createStore", map[string]any{"storeId": previewStore, "domain": previewStore + ".myshopify.com", "isDevelopment": true})
+	mutate("updateSiteStoreBinding", map[string]any{"siteId": siteID, "storeId": liveStore})
+	mutate("updateSiteShopperForms", map[string]any{"siteId": siteID, "shopperForms": true})
+
+	const form = "/_memql/forms/wholesale/application"
+	post := func(at string, values url.Values, cookies ...*http.Cookie) shopperAnswer {
+		t.Helper()
+		return askSite(t, ctx, public, at, http.MethodPost, form, values.Encode(),
+			map[string]string{"Content-Type": "application/x-www-form-urlencoded", "Origin": "https://" + at}, cookies...)
+	}
+	application := func(email string) url.Values {
+		return url.Values{"companyName": {"Example Co"}, "applicantName": {"Ada Example"}, "applicantEmail": {email}}
+	}
+	landsOn := func(step string, a shopperAnswer, location string) {
+		t.Helper()
+		if a.code != http.StatusSeeOther || a.header.Get("Location") != location {
+			t.Fatalf("step %s: the post answered %d to %q (%q), want 303 to %s", step, a.code, a.header.Get("Location"), a.body, location)
+		}
+	}
+	const thanks, closed = "/wholesale/thank-you", "/wholesale/problem?reason=applications_closed"
+	settings := func(person *livePerson, store string, open bool) error {
+		t.Helper()
+		_, err := person.queries.ExecuteNamed(ctx, "wholesaleSetSettings", call(t, "builtin wholesaleSetSettings",
+			map[string]any{"storeId": store, "siteId": siteID, "applicationsOpen": open}))
+		return err
+	}
+	openStore := func(store string, open bool) {
+		t.Helper()
+		if err := settings(owner, store, open); err != nil {
+			t.Fatalf("the owner's set-up of %s: %v", store, err)
+		}
+	}
+
+	// What the instance holds, read in the node, as the instance and fresh:
+	// the rows of a concept as stored, in the canonical form a client never
+	// sees.
+	instance, err := memql.ContextAsInstance(ctx, "system:wholesale-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	held := func(concept string) map[string]map[string]any {
+		t.Helper()
+		res, err := apiNode.Engine().Execute(memql.ContextWithFreshRead(instance), "concept=="+concept)
+		if err != nil {
+			t.Fatalf("read the %s rows: %v", concept, err)
+		}
+		rows := map[string]map[string]any{}
+		for _, row := range memql.MaterializeRows(res) {
+			id := fmt.Sprint(row["id"])
+			if !strings.HasPrefix(id, concept+":") || row["deleted"] == true {
+				continue
+			}
+			if payload, ok := row["payload"].(map[string]any); ok {
+				row = payload
+			}
+			rows[memql.BareShortId(id)] = row
+		}
+		return rows
+	}
+	applications := func() map[string]map[string]any {
+		t.Helper()
+		return held("v1:wholesale:application")
+	}
+	unchanged := func(step string, before map[string]map[string]any) {
+		t.Helper()
+		if after := applications(); len(after) != len(before) {
+			t.Fatalf("step %s: %d applications, want the %d there were: something was written", step, len(after), len(before))
+		}
+	}
+
+	// 1. The owner opens the live store's applications through its site. A
+	// post of the three fields from the site's own page lands on the thank-you
+	// page, written as the site's owner on borrowed authority: the owner reads
+	// it, and the instance holds it with the owner and the account canonical,
+	// the store and the site bare.
+	openStore(liveStore, true)
+	const first = "buyer@example.test"
+	if a := post(host, application(first)); a.code != http.StatusSeeOther || a.header.Get("Location") != thanks {
+		t.Fatalf("step 1: the first post answered %d to %q (%q): the site owner's borrowed authority did not write the "+
+			"application, and writing it as the instance (memql.ContextAsInstance) instead is the instance owner's decision",
+			a.code, a.header.Get("Location"), a.body)
+	}
+	read := owner.mustRows(t, ctx, "applicationsForStore", call(t, "query applicationsForStore", map[string]any{"storeId": liveStore}))
+	if len(read) != 1 || read[0]["companyName"] != "Example Co" || read[0]["applicantName"] != "Ada Example" ||
+		read[0]["applicantEmail"] != first || read[0]["source"] != "storefront" {
+		t.Fatalf("step 1: the owner reads %v, want the one application posted", read)
+	}
+	stored := applications()
+	if len(stored) != 1 {
+		t.Fatalf("step 1: the instance holds %d applications, want 1", len(stored))
+	}
+	for id, row := range stored {
+		if row["ownerUserId"] != ownerID || row["storeId"] != liveStore || row["siteId"] != siteID ||
+			row["accountId"] != "v1:accounts:account:self" || row["source"] != "storefront" {
+			t.Fatalf("step 1: application %s is held as %v", id, row)
+		}
+	}
+	t.Logf("step 1: the post is 303 to %s; the owner reads one application, held with ownerUserId %s, storeId %s, siteId %s, accountId v1:accounts:account:self",
+		thanks, ownerID, liveStore, siteID)
+
+	// 2. The same address again, in another case and with spaces, writes
+	// nothing and lands on the same page.
+	landsOn("2", post(host, application("  BUYER@example.TEST ")), thanks)
+	unchanged("2", stored)
+	t.Logf("step 2: the same address again is 303 to %s, and the instance still holds one application", thanks)
+
+	// 3. With the store closed, a new address and the first one are both
+	// refused by name, and nothing is written. This is the declared refusal
+	// through the real engine.
+	openStore(liveStore, false)
+	for _, email := range []string{"second@example.test", first} {
+		a := post(host, application(email))
+		if a.header.Get("Location") == "/wholesale/problem?reason=failed" {
+			t.Fatalf("step 3: a closed store answered failed: the refusal is lost in the error chain the shopper surface " +
+				"reads with errors.As, which is the surface's to fix")
+		}
+		landsOn("3", a, closed)
+	}
+	unchanged("3", stored)
+	openStore(liveStore, true)
+	t.Logf("step 3: closed, a new address and the first one are both 303 to %s, nothing written; reopened", closed)
+
+	// 4. A site of another account cannot reach the store: Deployables refuses
+	// to bind a site of client-b to the store of self, at creation and after,
+	// so a post on that site never reaches the builtin.
+	mutate("createClientAccount", map[string]any{"accountId": "client-b", "name": "Second account"})
+	const otherSite, otherHost = "wholesale-other", "wholesale-other.example.test"
+	created := map[string]any{"siteId": otherSite, "hostname": otherHost, "accountId": "client-b", "kind": "shopify_storefront",
+		"bundleRef": bundle(otherSite, "other"), "status": "live"}
+	bound := map[string]any{}
+	for k, v := range created {
+		bound[k] = v
+	}
+	bound["binding"] = map[string]any{"storeId": liveStore}
+	_, createdBound := owner.queries.ExecuteNamed(ctx, "createSite", call(t, "mutation createSite", bound))
+	if createdBound == nil {
+		t.Fatal("step 4: a site of client-b was created bound to the store of self")
+	}
+	mutate("createSite", created)
+	_, boundAfter := owner.queries.ExecuteNamed(ctx, "updateSiteStoreBinding", call(t, "mutation updateSiteStoreBinding",
+		map[string]any{"siteId": otherSite, "storeId": liveStore}))
+	if boundAfter == nil {
+		t.Fatal("step 4: a site of client-b was bound to the store of self")
+	}
+	mutate("updateSiteShopperForms", map[string]any{"siteId": otherSite, "shopperForms": true})
+	if a := post(otherHost, application("third@example.test")); a.code != http.StatusNotFound || a.header.Get("X-Memql-Shopper-Refusal") != "not_available" {
+		t.Fatalf("step 4: a post on the site of client-b answered %d (%q) %q, want 404 not_available", a.code, a.header.Get("X-Memql-Shopper-Refusal"), a.body)
+	}
+	unchanged("4", stored)
+	t.Logf("step 4: a site of client-b is refused the store of self, created bound (%v) and bound after (%v); its post is 404 not_available; nothing written",
+		createdBound, boundAfter)
+
+	// 5. The sandbox posts against the store it previews. While that store is
+	// not set up, the post is refused by name; once it is open, the post is
+	// written for the preview store.
+	mutate("updateSitePreviewBinding", map[string]any{"siteId": siteID, "storeId": previewStore})
+	pass := sandboxPass(t, ctx, public, sandbox, owner)
+	landsOn("5", post(sandbox, application("preview-closed@example.test"), pass...), closed)
+	unchanged("5", stored)
+	openStore(previewStore, true)
+	landsOn("5", post(sandbox, application("preview@example.test"), pass...), thanks)
+	previewed := applications()
+	if len(previewed) != len(stored)+1 {
+		t.Fatalf("step 5: %d applications after the sandbox's post, want %d", len(previewed), len(stored)+1)
+	}
+	for id, row := range previewed {
+		if _, before := stored[id]; !before && row["storeId"] != previewStore {
+			t.Fatalf("step 5: the sandbox's application is held for store %v, want %s", row["storeId"], previewStore)
+		}
+	}
+	stored = previewed
+	t.Logf("step 5: on the sandbox, before its store is set up the post is 303 to %s; once open it is 303 to %s, written for %s", closed, thanks, previewStore)
+
+	// 6. Every way around the form is refused and writes nothing: the builtin
+	// called by someone who is not the site's owner, the write mutation called
+	// by anyone, and a raw insert of either concept.
+	refused := func(person *livePerson, name, statement string) {
+		t.Helper()
+		_, err := person.queries.ExecuteNamed(ctx, name, statement)
+		if err == nil {
+			t.Fatalf("step 6: %s was not refused", statement)
+		}
+		t.Logf("step 6: %s is refused: %v", name, err)
+	}
+	direct := map[string]any{"storeId": liveStore, "siteId": siteID, "submissionId": "direct-1", "accountId": "self",
+		"companyName": "Example Co", "applicantName": "Ada Example", "applicantEmail": "direct@example.test"}
+	refused(developer, "wholesaleSubmitApplication", call(t, "builtin wholesaleSubmitApplication", direct))
+	row := map[string]any{"applicationId": "forged-1", "ownerUserId": ownerID, "storeId": liveStore, "siteId": siteID,
+		"companyName": "Example Co", "applicantName": "Ada Example", "applicantEmail": "forged@example.test", "accountId": "self",
+		"source": "storefront", "submittedAt": time.Now().UTC().Format(time.RFC3339)}
+	refused(owner, "createApplicationRow", call(t, "mutation createApplicationRow", row))
+	refused(developer, "createApplicationRow", call(t, "mutation createApplicationRow", row))
+	insert := func(concept, id string, fields map[string]any) string {
+		t.Helper()
+		payload, err := json.Marshal(fields)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return fmt.Sprintf("insert(%s, id=%s, payload=%s)", parser.QuoteString(concept), parser.QuoteString(id), payload)
+	}
+	refused(owner, "insert", insert("v1:wholesale:application", "forged-2", map[string]any{"ownerUserId": ownerID, "storeId": liveStore,
+		"companyName": "Example Co", "applicantName": "Ada Example", "applicantEmail": "forged@example.test", "accountId": "self"}))
+	refused(owner, "insert", insert("v1:wholesale:wholesaleSettings", "forged-store", map[string]any{"ownerUserId": ownerID,
+		"storeId": "forged-store", "accountId": "self", "applicationsOpen": true}))
+	unchanged("6", stored)
+	if _, ok := held("v1:wholesale:wholesaleSettings")["forged-store"]; ok {
+		t.Fatal("step 6: a raw insert wrote a settings row")
+	}
+	t.Logf("step 6: refused, nothing written: the developer's direct builtin call, the owner's and the developer's createApplicationRow, the owner's raw insert of each concept")
+
+	// 7. A store is set up by the cluster's operators: a signed-in user who is
+	// not one is refused, and the store stays open.
+	notOperator := settings(member, liveStore, false)
+	if notOperator == nil {
+		t.Fatal("step 7: a user who is not an operator set the store up")
+	}
+	if s := held("v1:wholesale:wholesaleSettings")[liveStore]; s == nil || s["applicationsOpen"] != true {
+		t.Fatalf("step 7: the live store's settings are %v, want open", s)
+	}
+	t.Logf("step 7: a user's wholesaleSetSettings is refused (%v), and the live store stays open", notOperator)
+
+	// 8. Two calls of the builtin by the site's owner at once, at one
+	// submission id with two addresses: both are answered, and one
+	// application is written at that id.
+	twin := &livePerson{token: owner.token}
+	twin.connect(t, ctx, api)
+	var wg sync.WaitGroup
+	errs := make([]error, 2)
+	for i, person := range []*livePerson{owner, twin} {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			args := map[string]any{"storeId": liveStore, "siteId": siteID, "submissionId": "race-1", "accountId": "self",
+				"companyName": "Example Co", "applicantName": "Ada Example", "applicantEmail": fmt.Sprintf("race-%d@example.test", i)}
+			_, errs[i] = person.queries.ExecuteNamed(ctx, "wholesaleSubmitApplication", call(t, "builtin wholesaleSubmitApplication", args))
+		}()
+	}
+	wg.Wait()
+	for i, err := range errs {
+		if err != nil {
+			t.Fatalf("step 8: call %d: %v", i, err)
+		}
+	}
+	raced := applications()
+	if _, ok := raced["race-1"]; !ok || len(raced) != len(stored)+1 {
+		t.Fatalf("step 8: %d applications, race-1 held %v; want one more, at race-1", len(raced), ok)
+	}
+	stored = raced
+	t.Logf("step 8: two calls at once at race-1 are both answered, and one application is held at race-1 (%v)", stored["race-1"]["applicantEmail"])
+
+	// 9. A name longer than the form's bound is the surface's own refusal, and
+	// nothing is written.
+	long := application("long@example.test")
+	long.Set("applicantName", strings.Repeat("n", 121))
+	landsOn("9", post(host, long), "/wholesale/problem?reason=invalid")
+	unchanged("9", stored)
+	t.Logf("step 9: an applicantName of 121 bytes is 303 to /wholesale/problem?reason=invalid, nothing written")
+}

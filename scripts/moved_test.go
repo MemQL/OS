@@ -8,9 +8,11 @@
 // hiding a real mistake, and these tests hold them: the delete step removes
 // exactly what a line names; a name the engine copy lacks stops the build; and
 // a name no app here declares fails the check. A domain line drops one of the
-// engine's domains whole, and stops the build when the copy lacks it. A
-// changed list builds a new linter, because the linter's file name carries the
-// list's hash.
+// engine's domains whole, and stops the build when the copy lacks it. A pack
+// line leaves one of the engine's packs a stub that registers nothing, and
+// stops the build when the copy lacks the pack or the pack names another
+// domain. A changed list builds a new linter, because the linter's file name
+// carries the list's hash.
 package scripts
 
 import (
@@ -63,6 +65,13 @@ query site siteGoneToo {
 
 const embed = "package dsl\n\n//go:embed memql.toml all:pipelines all:platform\nvar embedFS embed.FS\n"
 
+// pack is a pack of the engine as it declares its domain, and stub what a
+// pack line leaves of it.
+const (
+	pack = "package wholesalepack\n\n// Domain is the DSL namespace this pack owns.\nconst Domain = \"wholesale\"\n\nfunc Register(domain string) {}\n"
+	stub = "package wholesalepack\n\nconst Domain = \"wholesale\"\n\nfunc Register(string) {}\n"
+)
+
 const seeds = `// ---- app:x/deploy ----
 @description("owner: deploy")
 seed capability cap-owner-deploy { roleSlug: "owner"  verb: "execute"  resourceType: "app:x/deploy"  predefined: true }
@@ -76,7 +85,7 @@ func TestTheDeleteStepRemovesExactlyWhatIsListed(t *testing.T) {
 		moved string
 		fails string            // what the failure must say; "" means it must pass
 		want  map[string]string // the engine files after the step
-		gone  string            // a path the step must remove
+		gone  string            // the paths the step must remove, space-separated
 	}{
 		{"a declaration goes with its doc comment and annotations",
 			"dsl/platform/queries.memql query siteGone\n", "",
@@ -118,12 +127,26 @@ func TestTheDeleteStepRemovesExactlyWhatIsListed(t *testing.T) {
 		{"a fourth word that is not cut",
 			"dsl/platform/queries.memql query siteGone kept\n",
 			"line 1 of", nil, ""},
+		{"a pack is left a stub that registers nothing",
+			"packs/wholesalepack pack wholesale\n", "",
+			map[string]string{"packs/wholesalepack/wholesalepack.go": stub, "dsl/embed.go": embed},
+			"packs/wholesalepack/pack.go packs/wholesalepack/dsl"},
+		{"a pack the engine copy lacks",
+			"packs/nopack pack wholesale\n",
+			"packs/nopack is not in the engine copy", nil, ""},
+		{"a pack that names another domain",
+			"packs/wholesalepack pack reviews\n",
+			`packs/wholesalepack does not declare const Domain = "reviews"`, nil, ""},
+		{"a pack line whose path is not a pack",
+			"dsl/wholesale pack wholesale\n",
+			"want 'packs/<dir> pack <name>'", nil, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			engine, list := t.TempDir(), filepath.Join(t.TempDir(), "moved.txt")
 			writeTree(t, engine, map[string]string{"dsl/platform/queries.memql": queries, "dsl/rbac/seeds.memql": seeds,
-				"dsl/embed.go": embed, "dsl/pipelines/queries.memql": queries})
+				"dsl/embed.go": embed, "dsl/pipelines/queries.memql": queries,
+				"packs/wholesalepack/pack.go": pack, "packs/wholesalepack/dsl/concepts.memql": "concept application {\n  companyName string\n}\n"})
 			writeTree(t, filepath.Dir(list), map[string]string{"moved.txt": tc.moved})
 			out, err := exec.Command("bash", "lint.sh", "delete", engine, list).CombinedOutput()
 			switch {
@@ -143,9 +166,9 @@ func TestTheDeleteStepRemovesExactlyWhatIsListed(t *testing.T) {
 					t.Fatalf("%s after the step:\n%s\nwant:\n%s", name, got, want)
 				}
 			}
-			if tc.gone != "" {
-				if _, err := os.Stat(filepath.Join(engine, filepath.FromSlash(tc.gone))); !os.IsNotExist(err) {
-					t.Fatalf("%s is still in the engine copy after the step (%v)", tc.gone, err)
+			for _, gone := range strings.Fields(tc.gone) {
+				if _, err := os.Stat(filepath.Join(engine, filepath.FromSlash(gone))); !os.IsNotExist(err) {
+					t.Fatalf("%s is still in the engine copy after the step (%v)", gone, err)
 				}
 			}
 		})
@@ -178,6 +201,9 @@ func TestTheMovedListOnlyNamesWhatAnAppHereDeclares(t *testing.T) {
 		// A domain line names one of the engine's domains, not a declaration:
 		// it goes with an app here, which need not hold anything of it yet.
 		{"a domain line", "dsl/pipelines domain pipelines\n", ""},
+		// A pack line names one of the engine's packs, which is not a
+		// declaration either.
+		{"a pack line", "packs/wholesalepack pack wholesale\n", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

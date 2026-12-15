@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"io"
 	"os"
@@ -149,6 +150,56 @@ func TestShopperFormsCommandParses(t *testing.T) {
 		c, err := parseCommand([]string{"shopper-forms", "--site", "s", "--state", state})
 		if err != nil || c.values["state"] != state {
 			t.Errorf("%s: %v %v", state, c, err)
+		}
+	}
+}
+
+func TestWholesaleSettingsCommandParses(t *testing.T) {
+	for _, args := range [][]string{
+		{"wholesale-settings", "--site", "s", "--store", "st", "--applications", "maybe"},
+		{"wholesale-settings", "--site", "s", "--store", "st", "--applications", "OPEN"},
+		{"wholesale-settings", "--site", "s", "--applications", "open"},
+		{"wholesale-settings", "--store", "st", "--applications", "open"},
+		{"wholesale-settings", "--site", "s", "--store", "st"},
+	} {
+		if _, err := parseCommand(args); err == nil {
+			t.Errorf("%v: accepted", args)
+		}
+	}
+	for _, state := range []string{"open", "closed"} {
+		c, err := parseCommand([]string{"wholesale-settings", "--site", "s", "--store", "st", "--applications", state})
+		if err != nil || c.values["applications"] != state {
+			t.Fatalf("%s: %v %v", state, c, err)
+		}
+		var sent map[string]any
+		_, err = c.perform(t.Context(), func(_ context.Context, op string, args map[string]any) ([]map[string]any, error) {
+			switch op {
+			case "builtin wholesaleSetSettings":
+				sent = args
+				return []map[string]any{{"settingsId": "st"}}, nil
+			case "query wholesaleSettingsById":
+				return []map[string]any{{"id": "st", "storeId": "st", "siteId": "s", "accountId": "self", "applicationsOpen": state == "open"}}, nil
+			}
+			return nil, errors.New("unexpected " + op)
+		}, "")
+		if err != nil || sent["applicationsOpen"] != (state == "open") || sent["storeId"] != "st" || sent["siteId"] != "v1:deployables:site:s" {
+			t.Fatalf("%s: sent %v, %v", state, sent, err)
+		}
+	}
+}
+
+// TestEveryCommandIsInTheUsage: --help lists every command os-deploy runs,
+// each as the first word of an indented line.
+func TestEveryCommandIsInTheUsage(t *testing.T) {
+	listed := map[string]bool{}
+	for _, line := range strings.Split(usage, "\n") {
+		if words := strings.Fields(line); strings.HasPrefix(line, "  ") && len(words) > 0 {
+			listed[words[0]] = true
+		}
+	}
+	for name := range commands {
+		if !listed[name] {
+			t.Errorf("os-deploy %s is not in the usage", name)
 		}
 	}
 }

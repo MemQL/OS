@@ -1,0 +1,34 @@
+use accounts.concepts.{ account }
+
+// Only the app's own builtins write these rows: each concept is
+// @serverWritten, so the engine refuses any write of it without internal
+// origin, and the app's write guard admits only the one write a builtin
+// decided on.
+
+@description("A wholesale application to one store: the business that applies, the person who applies for it and the address to answer. It is written once, as the owner of the site it was posted on, at the id the shopper surface minted for the post.")
+@serverWritten
+@rowAuthz(owner="ownerUserId", clusterOwner, account="accountId")
+@belongsTo(account, stated)
+concept application {
+  ownerUserId     string!  @description("The owner of the site the application was posted on, whose authority the shopper surface borrows; canonical.")
+  storeId         string!  @description("The store applied to, stamped from the binding the post arrived through; bare.")
+  siteId          string   @description("The site the application was posted on; bare.")
+  companyName     string!  @description("The business that applies.")
+  applicantName   string!  @description("The person who applies for it.")
+  applicantEmail  string!  @description("The address the store answers at, unverified.")
+  accountId       string   @description("The account of the site the application was posted on; canonical.")
+  source          enum("storefront", "staff")  @description("How the application arrived: storefront for a post on the store's site.")
+  submittedAt     datetime @description("When the application arrived, by the server's clock.")
+}
+
+@description("A store's wholesale settings: whether it takes applications, and the site, owner and account its program belongs to. One row per store, at the store's bare id. Set by the cluster's operators.")
+@serverWritten
+@rowAuthz(owner="ownerUserId", clusterOwner, account="accountId")
+@belongsTo(account, stated)
+concept wholesaleSettings {
+  ownerUserId       string!  @description("The owner of the store's site: the merchant whose program it is; canonical.")
+  storeId           string!  @description("The store these settings govern; bare.")
+  siteId            string   @description("The site the store's program belongs to; bare.")
+  accountId         string   @description("The account of that site; canonical. A store takes applications only through a site of this account.")
+  applicationsOpen  bool!    @description("Whether the store takes applications. Absent settings take none.")
+}

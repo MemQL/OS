@@ -1,0 +1,13 @@
+// The capability rows of this app.
+
+// ---- app:wholesale -- read a store's applications and settings ----
+@description("owner: read wholesale applications and settings in an authorized account.")
+seed capability cap-owner-read-app-wholesale { roleSlug: "owner" verb: "read" resourceType: "app:wholesale" predefined: true }
+@description("developer: read wholesale applications and settings in an authorized account.")
+seed capability cap-developer-read-app-wholesale { roleSlug: "developer" verb: "read" resourceType: "app:wholesale" predefined: true }
+
+// ---- app:wholesale/manage -- set a store's wholesale program up ----
+@description("owner: open or close a store's wholesale applications.")
+seed capability cap-owner-execute-app-wholesale-manage { roleSlug: "owner" verb: "execute" resourceType: "app:wholesale/manage" predefined: true }
+@description("developer: open or close a store's wholesale applications.")
+seed capability cap-developer-execute-app-wholesale-manage { roleSlug: "developer" verb: "execute" resourceType: "app:wholesale/manage" predefined: true }

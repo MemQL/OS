@@ -1,0 +1,303 @@
+package wholesale
+
+// application.go -- the application form, and the builtin that takes a post
+// of it: the form's rules, the store gate, the id the application is written
+// at and one open application per address.
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/MemQL/Engine/component/auth"
+	memorynodes "github.com/MemQL/Engine/component/database/memory-nodes"
+	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/deployables/shopper"
+)
+
+const (
+	// RefusalApplicationsClosed is the form's one refusal by name: the store
+	// takes no application through this site now. It is answered alike for
+	// every reason, the switch off, the store not set up, a site the store
+	// does not admit, so a visitor cannot tell one from another.
+	RefusalApplicationsClosed = "applications_closed"
+	// SourceStorefront is how an application posted on the store's site
+	// arrived.
+	SourceStorefront = "storefront"
+	// OpenApplicationNotWrittenLine is the line a post from an address with an
+	// application on the store leaves for the store's people.
+	OpenApplicationNotWrittenLine = "wholesale: an application from an address with an open application on this store was not written"
+)
+
+// applicationForm is the form a visitor posts on the store's site. Its
+// construct is the submit builtin, which the shopper surface runs as the
+// site's owner with the post's three fields and its four stamps.
+func applicationForm() shopper.Form {
+	return shopper.Form{
+		App:       Domain,
+		Name:      "application",
+		Construct: "wholesaleSubmitApplication",
+		Kind:      shopper.KindBuiltin,
+		Fields: []shopper.Field{
+			{Name: "companyName", Required: true, MaxLength: 200, Description: "The business that applies."},
+			{Name: "applicantName", Required: true, MaxLength: 120, Description: "The person who applies for it."},
+			{Name: "applicantEmail", Required: true, MaxLength: 320, Format: shopper.FormatEmail,
+				Description: "The address the store answers at."},
+		},
+		RedirectOK:     "/wholesale/thank-you",
+		RedirectError:  "/wholesale/problem",
+		Refusals:       []string{RefusalApplicationsClosed},
+		AcceptsAccount: true,
+		Description:    "A wholesale application to the store the site serves.",
+	}
+}
+
+// errNotAccepting is the refusal of a post to a store that takes no
+// application through this site now. One value, so no reason can be told from
+// another; the shopper surface reads it as applications_closed.
+var errNotAccepting error = &notAccepting{}
+
+// notAccepting is errNotAccepting's type: its text is the app's, and it
+// unwraps to the named refusal the shopper surface forwards on ?reason=.
+type notAccepting struct{}
+
+func (*notAccepting) Error() string { return "wholesale: this store is not accepting applications" }
+
+// Unwrap is the refusal as the shopper surface reads it.
+func (*notAccepting) Unwrap() error {
+	return shopper.NewRefusal(RefusalApplicationsClosed, "the store is not accepting applications")
+}
+
+// submitApplication takes one post of the application form.
+//
+// A builtin rather than a mutation because what it checks is in other rows: a
+// mutation cannot read the store's settings, the site or the store's other
+// applications. The builtin decides, and the app's own mutation writes.
+func (p *Provider) submitApplication(ctx context.Context, args map[string]any, _ int) ([]memorynodes.MemoryNode, error) {
+	storeID := bareID(trimmed(args["storeId"]))
+	if storeID == "" {
+		return nil, errors.New("wholesale: storeId is required; it is stamped from the binding the submission arrived through")
+	}
+	company, name, email, err := applicationContactOf(args)
+	if err != nil {
+		return nil, err
+	}
+	// The gate is closed by default: a store whose settings are absent has
+	// not asked anybody for their business details.
+	settings, err := p.settingsRowAt(ctx, storeID)
+	if err != nil {
+		return nil, err
+	}
+	if open, _ := settings["applicationsOpen"].(bool); !open {
+		return nil, errNotAccepting
+	}
+	// The application is written at the id the shopper surface minted for
+	// the post, so whatever the store relates to it can name it.
+	applicationID := bareID(trimmed(args["submissionId"]))
+	if applicationID == "" {
+		return nil, errors.New("wholesale: submissionId is required; the shopper surface mints one per post, " +
+			"and the application is written at it")
+	}
+	owner := ""
+	if ac, ok := auth.AccessFromContext(ctx); ok && ac != nil {
+		owner = userRef(ac.UserId)
+	}
+	if owner == "" {
+		return nil, errors.New("wholesale: an application is written as the site owner, and this call carries no actor")
+	}
+	// The builtin carries no capability, so any signed-in caller reaches it.
+	// A store takes an application only as the shopper surface brings it, and
+	// every other call is refused as a closed store refuses it.
+	account := trimmed(args["accountId"])
+	siteID := bareID(trimmed(args["siteId"]))
+	if err := p.storefrontAdmits(ctx, siteID, storeID, account, owner); err != nil {
+		return nil, err
+	}
+	// Any caller who reaches the builtin can name the id, so it is
+	// established absent before the write, and the write is fenced on it.
+	taken, err := p.one(checks(ctx), "applicationById", map[string]any{"applicationId": applicationID})
+	if err != nil {
+		return nil, err
+	}
+	if taken != nil {
+		return p.existingSubmission(ctx, applicationID)
+	}
+	// One open application per address on a store. A post from an address
+	// with an application writes nothing and is answered as an accepted one,
+	// so nobody posting somebody else's address learns who has applied. The
+	// store's people see it in one line, which never names the address.
+	open, err := p.openApplicationOf(ctx, storeID, email)
+	if err != nil {
+		return nil, err
+	}
+	if open != "" {
+		p.log().Info(OpenApplicationNotWrittenLine, "component", "wholesale", "storeId", storeID, "openApplicationId", bareID(open))
+		return acceptedReceipt(applicationID, storeID, company)
+	}
+	fenced := memql.ContextWithRowVersionFence(ctx, applicationConcept, applicationID, time.Time{})
+	if err := p.write(fenced, "createApplicationRow", applicationConcept, applicationID, map[string]any{
+		"applicationId":  applicationID,
+		"ownerUserId":    owner,
+		"storeId":        storeID,
+		"siteId":         siteID,
+		"companyName":    company,
+		"applicantName":  name,
+		"applicantEmail": email,
+		"accountId":      accountRef(account),
+		"source":         SourceStorefront,
+		"submittedAt":    stamp(p.clock()),
+	}); err != nil {
+		// Another write landed at this id between the check and this one:
+		// the fence refuses the loser, or the guard does when the winner was
+		// committed before the loser's read. Either is answered as a taken id.
+		if lostTheRow(err) {
+			return p.existingSubmission(ctx, applicationID)
+		}
+		return nil, err
+	}
+	return acceptedReceipt(applicationID, storeID, company)
+}
+
+// lostTheRow reports whether a write of a new application failed because
+// another write took its id first. The engine may hand the guard's refusal
+// back as text, so the text is matched too.
+func lostTheRow(err error) bool {
+	return memql.IsRowVersionChanged(err) || errors.Is(err, errWrittenOnce) ||
+		strings.Contains(err.Error(), errWrittenOnce.Error())
+}
+
+// acceptedReceipt answers a post that was accepted: the id it was given, the
+// store and the company it sent. A post written and a post from an address
+// with an application, not written, are answered alike.
+func acceptedReceipt(applicationID, storeID, company string) ([]memorynodes.MemoryNode, error) {
+	return receipt("wholesale:application:accepted", map[string]any{
+		"applicationId": applicationID,
+		"storeId":       storeID,
+		"companyName":   company,
+	})
+}
+
+// existingSubmission answers a post at an id already taken. A repeat is the
+// same post again, so a caller who can read the application is answered its
+// id and nothing is written; a caller who cannot is told only that the id is
+// taken.
+func (p *Provider) existingSubmission(ctx context.Context, applicationID string) ([]memorynodes.MemoryNode, error) {
+	row, err := p.one(ctx, "applicationById", map[string]any{"applicationId": applicationID})
+	if err != nil || row == nil {
+		return nil, fmt.Errorf("wholesale: application id %q is already taken", applicationID)
+	}
+	return receipt("wholesale:application:accepted", map[string]any{
+		"applicationId": applicationID,
+		"storeId":       bareID(trimmed(row["storeId"])),
+		"existing":      true,
+	})
+}
+
+// applicationContactOf is an application's company, applicant and address,
+// each trimmed and held to the form's own rules: every one is required, none
+// is longer than the form admits, and the address is shaped like one. A
+// refusal names the field, never its value.
+func applicationContactOf(args map[string]any) (company, name, email string, err error) {
+	values := map[string]string{}
+	for _, f := range applicationForm().Fields {
+		v := trimmed(args[f.Name])
+		if v == "" && f.Required {
+			return "", "", "", errors.New("wholesale: companyName, applicantName and applicantEmail are the minimum an application needs to be one")
+		}
+		if len(v) > f.EffectiveMaxLength() {
+			return "", "", "", fmt.Errorf("wholesale: %s is at most %d bytes; this one is %d", f.Name, f.EffectiveMaxLength(), len(v))
+		}
+		if v != "" && !f.MatchesFormat(v) {
+			return "", "", "", fmt.Errorf("wholesale: %s is not %s", f.Name, formatNoun(f.Format))
+		}
+		values[f.Name] = v
+	}
+	return values["companyName"], values["applicantName"], values["applicantEmail"], nil
+}
+
+// formatNoun names what a value of a field's format is, for a refusal.
+func formatNoun(format string) string {
+	if format == shopper.FormatEmail {
+		return "an email address"
+	}
+	return "in the format " + format
+}
+
+// storefrontAdmits refuses a post, as a store that takes no application
+// refuses it, unless all of these hold:
+//
+//   - it names a site that serves the store;
+//   - the store's settings are tied to an account, and the site is of it;
+//   - the account it carries is that site's, and not empty, or a direct
+//     caller could write an application of no account into the store;
+//   - the caller is that site's owner, whose authority the shopper surface
+//     borrows.
+//
+// The site is read as the system: the judgement is of the site, not of who
+// can read it.
+func (p *Provider) storefrontAdmits(ctx context.Context, siteID, storeID, account, caller string) error {
+	if siteID == "" {
+		return errNotAccepting
+	}
+	site, err := p.one(checks(ctx), "siteById", map[string]any{"siteId": siteID})
+	if err != nil {
+		return err
+	}
+	if site == nil || !servesStore(site, storeID) {
+		return errNotAccepting
+	}
+	settings, err := p.settingsRowAt(ctx, storeID)
+	if err != nil {
+		return err
+	}
+	tied := bareID(trimmed(settings["accountId"]))
+	siteAccount := bareID(trimmed(site["accountId"]))
+	if tied == "" || siteAccount != tied {
+		return errNotAccepting
+	}
+	if bareID(account) == "" || bareID(account) != siteAccount || userRef(trimmed(site["ownerUserId"])) != userRef(caller) {
+		return errNotAccepting
+	}
+	return nil
+}
+
+// servesStore reports whether a site's serving or preview binding names the
+// store, in whichever form the binding holds its id.
+func servesStore(site map[string]any, bareStore string) bool {
+	if bareStore == "" {
+		return false
+	}
+	for _, key := range []string{"binding", "previewBinding"} {
+		b, _ := site[key].(map[string]any)
+		if strings.EqualFold(bareID(trimmed(b["storeId"])), bareStore) {
+			return true
+		}
+	}
+	return false
+}
+
+// sameAddress is the one rule of when two applications are of the same
+// address: compared trimmed and lower-cased. An empty address is no address
+// and matches nothing.
+func sameAddress(a, b string) bool {
+	x := strings.ToLower(strings.TrimSpace(a))
+	return x != "" && x == strings.ToLower(strings.TrimSpace(b))
+}
+
+// openApplicationOf is the id of an application of email's address on the
+// store, or "" when there is none. Every one of the store's applications is
+// read, as the system: an application the caller cannot read still counts.
+func (p *Provider) openApplicationOf(ctx context.Context, storeID, email string) (string, error) {
+	apps, err := p.allRows(checks(ctx), "applicationsForStore", map[string]any{"storeId": bareID(storeID)})
+	if err != nil {
+		return "", err
+	}
+	for _, app := range apps {
+		if s, _ := app["applicantEmail"].(string); sameAddress(s, email) {
+			return trimmed(app["id"]), nil
+		}
+	}
+	return "", nil
+}

@@ -1,0 +1,46 @@
+// The app's two writes. Only its builtins call them: each is @serverOnly, and
+// the app's write guard admits only the write a builtin decided on.
+
+@description("Write one application at the id its post was given. Run by wholesaleSubmitApplication alone, after it decided the store takes the application.")
+@serverOnly
+@actor
+mutation application createApplicationRow {
+  args {
+    applicationId   string!
+    ownerUserId     string!
+    storeId         string!
+    siteId          string
+    companyName     string!  @maxLength(200)
+    applicantName   string!  @maxLength(120)
+    applicantEmail  string!  @maxLength(320)
+    accountId       string
+    source          string   @enum("storefront", "staff")
+    submittedAt     datetime!
+  }
+  insert {
+    accept { ownerUserId, storeId, siteId, companyName, applicantName, applicantEmail, accountId, source, submittedAt }
+    stamp {
+      id: args.applicationId
+    }
+  }
+}
+
+@description("Write a store's one settings row, at the store's bare id. Run by wholesaleSetSettings alone; an existing row keeps its owner and its account.")
+@serverOnly
+@actor
+mutation wholesaleSettings setWholesaleSettingsRow {
+  args {
+    settingsId        string!
+    ownerUserId       string!
+    storeId           string!
+    siteId            string
+    accountId         string
+    applicationsOpen  bool!
+  }
+  insert {
+    accept { ownerUserId, storeId, siteId, accountId, applicationsOpen }
+    stamp {
+      id: args.settingsId
+    }
+  }
+}

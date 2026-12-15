@@ -1,0 +1,26 @@
+// The form's construct is an ordinary actor builtin, so it carries no
+// capability and no @serverOnly: the shopper surface runs it as the site's
+// owner, and any signed-in caller reaches it. Its handler is the gate.
+
+@executor("integration.wholesale.submitApplication")
+@args(profile="object")
+@description("Take one wholesale application for a store, posted on its site's wholesale form. Refused alike, as applications_closed, when the store's settings are absent or closed, or when the call does not come through a site that serves the store and is of the account the store's settings are tied to, carrying that account, from that site's owner. Nothing is then written. A post from an address that has an application on the store, compared trimmed and lower-cased, writes nothing and is answered as an accepted one. Returns {applicationId, storeId, companyName}; a submission id already written returns {applicationId, storeId, existing}.")
+builtin wholesaleSubmitApplication {
+  storeId         string!  @description("Stamped from the binding the post arrived through.")
+  siteId          string   @description("Stamped: the site the post arrived on.")
+  submissionId    string   @description("Stamped: the id minted for the post, which the application is written at.")
+  accountId       string   @description("Stamped: the account of the site the post arrived on.")
+  companyName     string!  @description("The business that applies.")
+  applicantName   string!  @description("The person who applies for it.")
+  applicantEmail  string!  @description("The address the store answers at.")
+}
+
+@executor("integration.wholesale.setWholesaleSettings")
+@args(profile="object")
+@requiresCapability("execute", "app:wholesale/manage")
+@description("Open or close a store's wholesale applications, through the site its program belongs to. The cluster's operators only. The site must serve the store, name an owner and belong to an account. A new settings row takes the site's owner and account; an existing one keeps its owner and its account, and a site of another owner or account is refused. Returns {settingsId, storeId, siteId, accountId, applicationsOpen}.")
+builtin wholesaleSetSettings {
+  storeId           string!  @description("The store, bare or canonical.")
+  siteId            string!  @description("The site the store's program belongs to. It must serve the store.")
+  applicationsOpen  bool!    @description("Whether the store takes applications.")
+}

@@ -179,3 +179,6 @@ dsl/platform/mutations.memql mutation updateSiteShopperForms
 
 # email: the sender's receipts
 dsl/email domain email
+
+# wholesale: the application intake
+packs/wholesalepack pack wholesale
