@@ -1,0 +1,142 @@
+// The page's entry: the code leaves the address before anything is read, and
+// the page starts when its settings cannot be read. Fake ports, the plain way
+// to draw, an address made by the test.
+import { test, ok, same } from "./harness";
+import { fakePorts, later, refused, settled } from "./fakes";
+import { primaries, stage, unstage } from "./fixtures";
+import type { Session } from "../src/ports";
+import { plain } from "../src/draw/plain/plain";
+import type { ShellPorts } from "../src/shell";
+import { startPage, type PageAddress, type Settings } from "../src/entry";
+
+/** An address at the path and hash, whose replace is listed in the log, as history would change it. */
+function addressAt(pathname: string, hash: string, log: string[]): PageAddress {
+  const address: PageAddress = {
+    pathname,
+    hash,
+    replace(path) {
+      log.push(`replace ${path}`);
+      address.pathname = path;
+      address.hash = "";
+    },
+  };
+  return address;
+}
+
+/** Fake ports whose views cannot be read and that have no session, with each registerBegin's authorization. */
+function entryPorts(log: string[]) {
+  const ports = fakePorts({ refresh: refused<Session>(401, "invalid_grant") });
+  const authorizations: string[] = [];
+  const { registerBegin } = ports.identity;
+  ports.identity.registerBegin = (authorization, label) => (authorizations.push(authorization), registerBegin(authorization, label));
+  const given: Settings[] = [];
+  const portsFor = (settings: Settings): ShellPorts => {
+    log.push("ports");
+    given.push(settings);
+    return {
+      ...ports,
+      views: { read: () => (log.push("views.read"), Promise.resolve({ ok: false, failure: { kind: "unreachable" } })) },
+      way: plain,
+    };
+  };
+  return { authorizations, given, portsFor };
+}
+
+async function until(what: string, holds: () => boolean, rounds = 200): Promise<void> {
+  for (let i = 0; i < rounds; i++) {
+    if (holds()) return;
+    await settled();
+  }
+  throw new Error(`never: ${what}`);
+}
+
+/** Counts the errors the page reports, keeping them out of the console, until stopped. */
+function reported(): { count(): number; stop(): void } {
+  let n = 0;
+  const seen = (e: ErrorEvent) => {
+    n++;
+    e.preventDefault();
+  };
+  window.addEventListener("error", seen);
+  return { count: () => n, stop: () => window.removeEventListener("error", seen) };
+}
+
+const never = () => new Promise<unknown>(() => {});
+
+test("entry: the code leaves the address before the settings are read", async () => {
+  const log: string[] = [];
+  const address = addressAt("/identity/enroll", "#code=a%2Bb", log);
+  const settings = later<unknown>();
+  const { authorizations, given, portsFor } = entryPorts(log);
+  const host = stage(1280);
+  log.push("start");
+  const starting = startPage(host, address, () => (log.push("settings"), settings.call()), portsFor, { signedIn: () => {} });
+  let page: { stop(): void } | undefined;
+  try {
+    same(address.hash, "", "the hash at once, before the settings answer");
+    same(log.slice(0, 2), ["start", "replace /identity/enroll"], "the first things done");
+    settings.answer({ identity: "http://node.test", api: "" });
+    page = await starting;
+    same(given, [{ identity: "http://node.test", api: "" }], "the settings the ports were made with");
+    await until("add-passkey's start is drawn", () => host.dataset.step === "start");
+    primaries(host)[0]!.click();
+    await until("the passkey is added", () => host.dataset.step === "done");
+    same(authorizations, ["Enrolment a+b"], "registerBegin's authorization");
+  } finally {
+    page?.stop();
+    unstage();
+  }
+});
+
+test("entry: a code on another path is left in the address", async () => {
+  const log: string[] = [];
+  const address = addressAt("/", "#code=abc", log);
+  const { portsFor } = entryPorts(log);
+  const host = stage(1280);
+  const page = await startPage(host, address, () => Promise.resolve({ identity: "", api: "" }), portsFor, { signedIn: () => {} });
+  try {
+    await until("sign-in is drawn", () => host.dataset.step === "start");
+    same(address.hash, "#code=abc", "the hash");
+    ok(!log.some((l) => l.startsWith("replace")), `the address was replaced: ${log}`);
+  } finally {
+    page.stop();
+    unstage();
+  }
+});
+
+test("entry: settings that never answer still give a drawn screen", async () => {
+  const errors = reported();
+  const log: string[] = [];
+  const { given, portsFor } = entryPorts(log);
+  const host = stage(1280);
+  let page: { stop(): void } | undefined;
+  try {
+    page = await startPage(host, addressAt("/", "", log), never, portsFor, { signedIn: () => {} }, 50);
+    same(given, [{ identity: "", api: "" }], "the fallback settings");
+    await until("sign-in is drawn", () => host.dataset.step === "start");
+    same(errors.count(), 1, "errors reported");
+  } finally {
+    errors.stop();
+    page?.stop();
+    unstage();
+  }
+});
+
+test("entry: settings that are not the settings fall back", async () => {
+  for (const answer of [[], { identity: 3, api: "" }, { identity: "x" }, null]) {
+    const errors = reported();
+    const log: string[] = [];
+    const { given, portsFor } = entryPorts(log);
+    const host = stage(1280);
+    let page: { stop(): void } | undefined;
+    try {
+      page = await startPage(host, addressAt("/", "", log), () => Promise.resolve(answer), portsFor, { signedIn: () => {} });
+      same(given, [{ identity: "", api: "" }], `the settings for ${JSON.stringify(answer)}`);
+      same(errors.count(), 1, `errors reported for ${JSON.stringify(answer)}`);
+    } finally {
+      errors.stop();
+      page?.stop();
+      unstage();
+    }
+  }
+});

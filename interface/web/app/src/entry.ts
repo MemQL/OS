@@ -1,0 +1,88 @@
+// What the page does when it loads, with the window's address, its history
+// and the settings read handed in, so a test can stand in for each. The code
+// of an enrolment link leaves the address before anything is read.
+import { startShell, type ShellEnds, type ShellPlace, type ShellPorts } from "./shell";
+
+/** What GET /_interface/settings.json answers: where the sign-in node and the API are. */
+export interface Settings {
+  identity: string;
+  api: string;
+}
+
+/** The window's address: its path, its hash, and replace, which changes it without loading. */
+export type PageAddress = ShellPlace;
+
+/** How long the settings read may take before the page starts without it, in milliseconds. */
+export const SETTINGS_TIMEOUT_MS = 5_000;
+
+/** The path whose hash carries a code. */
+const ENROLL = "/identity/enroll";
+
+/** Each address is the page's own when the settings cannot be read. */
+const FALLBACK: Settings = { identity: "", api: "" };
+
+/** The settings in the answer, or an error saying why it holds none. */
+function settingsIn(answer: unknown): Settings {
+  const read = answer as Partial<Settings> | null;
+  if (typeof read !== "object" || read === null || Array.isArray(read) || typeof read.identity !== "string" || typeof read.api !== "string") {
+    throw new Error("the page's settings are not {\"identity\", \"api\"}");
+  }
+  return { identity: read.identity, api: read.api };
+}
+
+/** The settings as read within the time, or the fallback, the error reported once. */
+async function readWithin(read: (signal: AbortSignal) => Promise<unknown>, timeoutMs: number): Promise<Settings> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(new Error(`the page's settings did not come within ${timeoutMs} ms`));
+    }, timeoutMs);
+  });
+  const reading = read(controller.signal);
+  reading.catch(() => {}); // a read that fails after the time is already reported as late
+  try {
+    return settingsIn(await Promise.race([reading, late]));
+  } catch (e) {
+    reportError(e);
+    return FALLBACK;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Starts the page in the host. On /identity/enroll it first takes the hash
+ * and replaces the address, before any wait; the hash is handed to the shell
+ * once, in memory, and then forgotten. Then it reads the settings, makes the
+ * ports from them, and starts the shell.
+ */
+export async function startPage(
+  host: HTMLElement,
+  address: PageAddress,
+  readSettings: (signal: AbortSignal) => Promise<unknown>,
+  portsFor: (settings: Settings) => ShellPorts,
+  ends: ShellEnds,
+  timeoutMs = SETTINGS_TIMEOUT_MS,
+): Promise<{ stop(): void }> {
+  let held: string | undefined;
+  if (address.pathname === ENROLL) {
+    held = address.hash;
+    address.replace(ENROLL);
+  }
+  const place: ShellPlace = {
+    get pathname() {
+      return address.pathname;
+    },
+    get hash() {
+      if (held === undefined) return address.hash;
+      const hash = held;
+      held = undefined;
+      return hash;
+    },
+    replace: (path) => address.replace(path),
+  };
+  const settings = await readWithin(readSettings, timeoutMs);
+  return startShell(host, place, portsFor(settings), ends);
+}
