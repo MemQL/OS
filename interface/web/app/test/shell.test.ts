@@ -1,0 +1,309 @@
+// The page's shell: which screen an address shows, the session on return,
+// signing in and out, the add-passkey link, and the views it draws when the
+// one it reads cannot be drawn. Fake ports, the plain way to draw, and a
+// place made by the test.
+import { test, ok, same } from "./harness";
+import { SESSION, fakePorts, refused, settled, unreachable, type Script } from "./fakes";
+import { contentsOf, primaries, role, stage, unstage } from "./fixtures";
+import type { Result, Session } from "../src/ports";
+import { plain } from "../src/draw/plain/plain";
+import { startShell, type ShellPlace, type ShellPorts } from "../src/shell";
+import golden from "./data/view.sign-in.json";
+
+/** A place at the path and hash; replace is listed in the calls it is given. */
+function placeAt(pathname: string, hash: string, calls: string[]): ShellPlace {
+  const place: ShellPlace = {
+    pathname,
+    hash,
+    replace(path) {
+      calls.push(`place.replace ${path}`);
+      place.pathname = path;
+      place.hash = "";
+    },
+  };
+  return place;
+}
+
+/**
+ * Fake ports with the views port and plain. The first refresh answers as
+ * first says, and every later one with a session. views answers each read.
+ */
+function shellPorts(
+  first: Result<Session>,
+  views: (screen: string) => Result<unknown> = () => unreachable(),
+  script: Partial<Script> = {},
+): ShellPorts & { calls: string[]; reads: string[] } {
+  const ports = fakePorts(script);
+  const reads: string[] = [];
+  let refreshes = 0;
+  ports.identity.refresh = () => {
+    ports.calls.push("identity.refresh");
+    return Promise.resolve(refreshes++ === 0 ? first : { ok: true, value: SESSION });
+  };
+  return {
+    ...ports,
+    reads,
+    views: {
+      read(screen) {
+        ports.calls.push("views.read");
+        reads.push(screen);
+        return Promise.resolve(views(screen));
+      },
+    },
+    way: plain,
+  };
+}
+
+const NO_SESSION = refused<Session>(401, "invalid_grant");
+
+/** The view with its arrangement changed by the edit, as Go would send it. */
+function goldenWith(edit: (a: Record<string, unknown>) => void): Result<unknown> {
+  const v = JSON.parse(JSON.stringify(golden)) as { arrangement: Record<string, unknown> };
+  edit(v.arrangement);
+  return { ok: true, value: v };
+}
+
+/** Waits until the condition holds, failing with what when it never does. */
+async function until(what: string, holds: () => boolean): Promise<void> {
+  for (let i = 0; i < 200; i++) {
+    if (holds()) return;
+    await settled();
+  }
+  throw new Error(`never: ${what}`);
+}
+
+/** Starts a shell on a new stage, and gives what its signedIn end received. */
+function run(place: ShellPlace, ports: ShellPorts) {
+  const host = stage(1280);
+  const ended: { session: Session; signOut: () => Promise<void> }[] = [];
+  const shell = startShell(host, place, ports, { signedIn: (session, signOut) => ended.push({ session, signOut }) });
+  return {
+    host,
+    ended,
+    stop() {
+      shell.stop();
+      unstage();
+    },
+  };
+}
+
+const title = (host: HTMLElement) => role(host, "title")?.textContent ?? "";
+
+/** Presses the step's primary action once it is drawn. */
+async function pressPrimary(host: HTMLElement): Promise<void> {
+  await until("a primary action is drawn", () => primaries(host).length > 0);
+  primaries(host)[0]!.click();
+}
+
+test("a returning person is not asked again", async () => {
+  const ports = shellPorts({ ok: true, value: SESSION });
+  const page = run(placeAt("/", "", ports.calls), ports);
+  try {
+    await until("signedIn is called", () => page.ended.length === 1);
+    same(page.ended[0]!.session, SESSION, "the session");
+    same(page.host.childElementCount, 0, "elements drawn");
+    ok(!ports.calls.some((c) => c.startsWith("passkey.")), `a passkey call: ${ports.calls}`);
+  } finally {
+    page.stop();
+  }
+});
+
+test("a new person signs in and reaches the end", async () => {
+  const ports = shellPorts(NO_SESSION);
+  const page = run(placeAt("/somewhere/else", "", ports.calls), ports);
+  try {
+    await until("sign-in's start is drawn", () => page.host.dataset.step === "start");
+    same(title(page.host), "Sign in", "the title");
+    same(ports.reads, ["identity/sign-in"], "views read");
+    await pressPrimary(page.host);
+    await until("signedIn is called", () => page.ended.length === 1);
+    same(page.ended[0]!.session, SESSION, "the session");
+    ok(ports.calls.includes("passkey.get"), "no passkey.get");
+  } finally {
+    page.stop();
+  }
+});
+
+test("signing out shows the signed-out screen", async () => {
+  const ports = shellPorts({ ok: true, value: SESSION });
+  const place = placeAt("/", "", ports.calls);
+  const page = run(place, ports);
+  try {
+    await until("signedIn is called", () => page.ended.length === 1);
+    await page.ended[0]!.signOut();
+    ok(ports.calls.includes("identity.logout"), `no logout: ${ports.calls}`);
+    same(place.pathname, "/signed-out", "the address");
+    await until("the signed-out screen is drawn", () => title(page.host) === "You're signed out");
+    // Its action goes back to what / shows: here, a session again.
+    await pressPrimary(page.host);
+    await until("signedIn is called again", () => page.ended.length === 2);
+    same(place.pathname, "/", "the address after the action");
+  } finally {
+    page.stop();
+  }
+});
+
+test("the code leaves the address at once", async () => {
+  const ports = shellPorts(NO_SESSION);
+  const authorizations: string[] = [];
+  const { registerBegin } = ports.identity;
+  ports.identity.registerBegin = (authorization, label) => (authorizations.push(authorization), registerBegin(authorization, label));
+  const place = placeAt("/identity/enroll", "#code=abc", ports.calls);
+  const page = run(place, ports);
+  try {
+    same(ports.calls[0], "place.replace /identity/enroll", "the first call");
+    same(place.hash, "", "the hash");
+    await until("add-passkey's start is drawn", () => page.host.dataset.step === "start");
+    same(title(page.host), "Add a passkey", "the title");
+    await pressPrimary(page.host);
+    await until("the passkey is added", () => page.host.dataset.step === "done");
+    same(authorizations, ["Enrolment abc"], "registerBegin's authorization");
+    // Its end shows what / shows: the sign-in screen, there being no session.
+    await pressPrimary(page.host);
+    await until("sign-in is drawn", () => title(page.host) === "Sign in");
+    same(place.pathname, "/", "the address after the end");
+  } finally {
+    page.stop();
+  }
+});
+
+test("a code with escaped characters is read back exactly", async () => {
+  const ports = shellPorts(NO_SESSION);
+  const authorizations: string[] = [];
+  const { registerBegin } = ports.identity;
+  ports.identity.registerBegin = (authorization, label) => (authorizations.push(authorization), registerBegin(authorization, label));
+  const page = run(placeAt("/identity/enroll", "#code=a%2Bb%2Fc%3D", ports.calls), ports);
+  try {
+    await pressPrimary(page.host);
+    await until("the passkey is added", () => page.host.dataset.step === "done");
+    same(authorizations, ["Enrolment a+b/c="], "registerBegin's authorization");
+  } finally {
+    page.stop();
+  }
+});
+
+test("a link with no code is refused", async () => {
+  for (const hash of ["", "#code=", "#other=abc"]) {
+    const ports = shellPorts(NO_SESSION);
+    const page = run(placeAt("/identity/enroll", hash, ports.calls), ports);
+    try {
+      await until(`the refusal is drawn for "${hash}"`, () => page.host.dataset.step === "refused");
+      same(title(page.host), "This link can't be used", "the title");
+      const notice = contentsOf("add-passkey").steps.find((s) => s.id === "refused")!.notices!.find((n) => n.id === "link-invalid")!;
+      same(role(page.host, "notices")?.textContent?.includes(notice.text), true, "the notice link-invalid");
+      ok(!ports.calls.some((c) => c.startsWith("identity.")), `a call to the sign-in node: ${ports.calls}`);
+    } finally {
+      page.stop();
+    }
+  }
+});
+
+test("the page keeps the session in memory only", async () => {
+  localStorage.clear();
+  sessionStorage.clear();
+  const check = (when: string) => {
+    same(localStorage.length, 0, `localStorage ${when}`);
+    same(sessionStorage.length, 0, `sessionStorage ${when}`);
+    ok(!document.cookie.includes(SESSION.accessToken), `the cookie holds the access token ${when}`);
+    ok(!document.cookie.includes("abc"), `the cookie holds the code ${when}`);
+  };
+  const signingIn = shellPorts(NO_SESSION);
+  const first = run(placeAt("/", "", signingIn.calls), signingIn);
+  try {
+    await pressPrimary(first.host);
+    await until("signedIn is called", () => first.ended.length === 1);
+    check("after signing in");
+  } finally {
+    first.stop();
+  }
+  const adding = shellPorts(NO_SESSION);
+  const second = run(placeAt("/identity/enroll", "#code=abc", adding.calls), adding);
+  try {
+    await pressPrimary(second.host);
+    await until("the passkey is added", () => second.host.dataset.step === "done");
+    check("after adding a passkey");
+  } finally {
+    second.stop();
+  }
+});
+
+test("the page draws the view it reads", async () => {
+  const ports = shellPorts(NO_SESSION, () => ({ ok: true, value: JSON.parse(JSON.stringify(golden)) }));
+  const page = run(placeAt("/", "", ports.calls), ports);
+  try {
+    await until("sign-in is drawn", () => page.host.dataset.step === "start");
+    same(page.host.dataset.frame, "split", "data-frame");
+  } finally {
+    page.stop();
+  }
+});
+
+test("the page draws its built-in screen when the view cannot be read", async () => {
+  const ports = shellPorts(NO_SESSION, () => unreachable());
+  const page = run(placeAt("/", "", ports.calls), ports);
+  try {
+    await until("sign-in is drawn", () => page.host.dataset.step === "start");
+    same(title(page.host), "Sign in", "the title");
+    same(page.host.dataset.frame, "center", "data-frame");
+    await pressPrimary(page.host);
+    await until("signedIn is called", () => page.ended.length === 1);
+  } finally {
+    page.stop();
+  }
+});
+
+test("the page draws its built-in screen when the view is not one it can read", async () => {
+  const ports = shellPorts(NO_SESSION, () => ({ ok: true, value: { format: 2 } }));
+  const page = run(placeAt("/", "", ports.calls), ports);
+  try {
+    await until("sign-in is drawn", () => page.host.dataset.step === "start");
+    same(title(page.host), "Sign in", "the title");
+    same(page.host.dataset.frame, "center", "data-frame");
+  } finally {
+    page.stop();
+  }
+});
+
+test("the page draws the built-in arrangement for a view from a newer instance", async () => {
+  const ports = shellPorts(NO_SESSION, () => goldenWith((a) => (a.frame = "spiral")));
+  const page = run(placeAt("/", "", ports.calls), ports);
+  try {
+    await until("sign-in is drawn", () => page.host.dataset.step === "start");
+    same(page.host.dataset.frame, "center", "data-frame");
+    same(title(page.host), "Sign in", "the title");
+  } finally {
+    page.stop();
+  }
+});
+
+test("the page falls back when the way to draw cannot draw the frame", async () => {
+  const ports = shellPorts(NO_SESSION, () =>
+    goldenWith((a) => {
+      const regions = a.regions as Record<string, unknown>;
+      a.frame = "rail";
+      a.regions = { rail: regions.aside, main: regions.main };
+    }),
+  );
+  const page = run(placeAt("/", "", ports.calls), ports);
+  try {
+    await until("sign-in is drawn", () => page.host.dataset.step === "start");
+    same(page.host.dataset.frame, "center", "data-frame");
+  } finally {
+    page.stop();
+  }
+});
+
+test("a page restored from the back-forward cache starts at the first step", async () => {
+  const ports = shellPorts(NO_SESSION, () => unreachable(), { get: "wait" });
+  const page = run(placeAt("/", "", ports.calls), ports);
+  try {
+    await pressPrimary(page.host);
+    await until("the prompt waits", () => page.host.dataset.step === "waiting");
+    window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+    same(page.host.dataset.step, "start", "data-step");
+    await settled();
+    same(page.host.dataset.step, "start", "data-step once the prompt is let go");
+  } finally {
+    page.stop();
+  }
+});

@@ -1,6 +1,8 @@
 // os-interface-preview opens the generated sign-in screens in every version,
-// look and mode on this machine. It serves the gallery until interrupted;
-// the versions it makes live in memory and are gone when it stops.
+// look and mode on this machine, and a live page that signs in against a
+// stand-in for the sign-in node, which it starts beside the gallery. It
+// serves both until interrupted; the versions, sessions and passkeys it
+// makes live in memory and are gone when it stops.
 package main
 
 import (
@@ -19,7 +21,12 @@ import (
 	"time"
 
 	"github.com/MemQL/OS/interface/preview"
+	"github.com/MemQL/OS/interface/standin"
 )
+
+// The passkey calls per hour the stand-in takes from one address: the sign-in
+// node's own default for sign-in.
+const standInLimit = 240
 
 // kitFiles is the -kit flag, which may repeat.
 type kitFiles []string
@@ -36,6 +43,7 @@ func main() {
 
 func run() error {
 	addr := flag.String("addr", "localhost:7430", "the address to serve on")
+	standInAddr := flag.String("standin", "localhost:7431", "the address to serve the stand-in for the sign-in node on")
 	seed := flag.Uint64("seed", 1, "the seed of the first call for more versions")
 	open := flag.Bool("open", true, "open the address in the default browser")
 	var files kitFiles
@@ -60,17 +68,27 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	// The address as given, with the port the listener took.
-	host, _, _ := net.SplitHostPort(*addr)
-	if host == "" {
-		host = "localhost"
+	standInLn, err := net.Listen("tcp", *standInAddr)
+	if err != nil {
+		ln.Close()
+		return err
 	}
-	url := "http://" + net.JoinHostPort(host, fmt.Sprint(ln.Addr().(*net.TCPAddr).Port)) + "/"
-	server := &http.Server{
-		Handler:           preview.Handler(preview.Options{Kits: kits, Seed: *seed}),
-		ReadHeaderTimeout: 10 * time.Second,
+	origin := originOf(*addr, ln)
+	standInOrigin := originOf(*standInAddr, standInLn)
+	stand := standin.New(standin.Options{AllowedOrigins: []string{origin}, RelyingParty: "localhost", Limit: standInLimit})
+	servers := []struct {
+		ln     net.Listener
+		server *http.Server
+	}{
+		{ln, &http.Server{
+			Handler: preview.LiveHandler(preview.Options{Kits: kits, Seed: *seed}, preview.LiveOptions{StandIn: standInOrigin},
+				func() string { return stand.IssueEnrolment("valid") }),
+			ReadHeaderTimeout: 10 * time.Second,
+		}},
+		{standInLn, &http.Server{Handler: stand, ReadHeaderTimeout: 10 * time.Second}},
 	}
-	fmt.Printf("Preview at %s\n", url)
+	url := origin + "/"
+	fmt.Printf("Preview at %s, the stand-in for the sign-in node at %s\n", url, standInOrigin)
 	if *open {
 		if err := openBrowser(url); err != nil {
 			fmt.Fprintln(os.Stderr, "os-interface-preview: open a browser at", url, "yourself:", err)
@@ -79,19 +97,33 @@ func run() error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	done := make(chan error, 1)
-	go func() { done <- server.Serve(ln) }()
+	done := make(chan error, len(servers))
+	for _, s := range servers {
+		go func() { done <- s.server.Serve(s.ln) }()
+	}
+	var served error
 	select {
-	case err := <-done:
-		return err
+	case served = <-done:
 	case <-ctx.Done():
 	}
 	shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := server.Shutdown(shutdown); err != nil && !errors.Is(err, context.DeadlineExceeded) {
-		return err
+	for _, s := range servers {
+		if err := s.server.Shutdown(shutdown); err != nil && !errors.Is(err, context.DeadlineExceeded) && served == nil {
+			served = err
+		}
 	}
-	return nil
+	return served
+}
+
+// originOf is the address as given, with the port the listener took, as a page
+// names it: "http://localhost:7430".
+func originOf(addr string, ln net.Listener) string {
+	host, _, _ := net.SplitHostPort(addr)
+	if host == "" {
+		host = "localhost"
+	}
+	return "http://" + net.JoinHostPort(host, fmt.Sprint(ln.Addr().(*net.TCPAddr).Port))
 }
 
 // openBrowser opens the address in the default browser.

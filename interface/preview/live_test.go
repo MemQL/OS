@@ -1,0 +1,169 @@
+package preview_test
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/MemQL/OS/interface/preview"
+	"github.com/MemQL/OS/interface/view"
+	"github.com/MemQL/OS/interface/web/app/build"
+)
+
+const standIn = "http://localhost:7431"
+
+// serveLive serves the gallery and the live page, with enrol giving the code.
+func serveLive(t *testing.T, code string) *httptest.Server {
+	t.Helper()
+	h := preview.LiveHandler(preview.Options{Kits: preview.SampleKits(), Seed: 1}, preview.LiveOptions{StandIn: standIn},
+		func() string { return code })
+	s := httptest.NewServer(h)
+	t.Cleanup(s.Close)
+	return s
+}
+
+func get(t *testing.T, url string) (*http.Response, []byte) {
+	t.Helper()
+	res, err := http.Get(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	body, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res, body
+}
+
+func post(t *testing.T, url, body string) (*http.Response, []byte) {
+	t.Helper()
+	res, err := http.Post(url, "application/json", strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	answer, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res, answer
+}
+
+func TestSettingsNameTheStandIn(t *testing.T) {
+	res, body := get(t, serveLive(t, "c").URL+"/_interface/settings.json")
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("status %d", res.StatusCode)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(body, &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got["identity"] != standIn || got["api"] != "" {
+		t.Fatalf("settings %s, want {\"identity\":%q,\"api\":\"\"}", body, standIn)
+	}
+}
+
+// readView gets the view of the screen from the live routes.
+func readView(t *testing.T, base, screen string) (int, view.View) {
+	t.Helper()
+	res, body := get(t, base+"/_interface/view?screen="+screen)
+	var v view.View
+	if res.StatusCode == http.StatusOK {
+		if err := json.Unmarshal(body, &v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return res.StatusCode, v
+}
+
+func TestViewFollowsTheChoice(t *testing.T) {
+	s := serveLive(t, "c")
+	base := s.URL
+	var versions []string
+	for _, sc := range getState(t, s).Screens {
+		if sc.Name == "identity/sign-in" {
+			for _, m := range sc.Versions {
+				versions = append(versions, m.ID)
+			}
+		}
+	}
+	if len(versions) < 3 {
+		t.Fatalf("sign-in has %d versions", len(versions))
+	}
+
+	status, v := readView(t, base, "identity/sign-in")
+	if status != http.StatusOK {
+		t.Fatalf("status %d", status)
+	}
+	if v.Version != versions[0] || v.Look.ID != "quiet" || v.Brand.Name != "Example" || v.Screen != "identity/sign-in" {
+		t.Fatalf("first view: version %s, look %s, brand %q; want %s, quiet, Example", v.Version, v.Look.ID, v.Brand.Name, versions[0])
+	}
+
+	choice := `{"screen":"identity/sign-in","version":"` + versions[2] + `","look":"paper","kit":"Harbor"}`
+	if res, body := post(t, base+"/_preview/choose", choice); res.StatusCode != http.StatusNoContent {
+		t.Fatalf("choose: status %d: %s", res.StatusCode, body)
+	}
+	_, v = readView(t, base, "identity/sign-in")
+	if v.Version != versions[2] || v.Look.ID != "paper" || v.Brand.Name != "Harbor" {
+		t.Fatalf("after the choice: version %s, look %s, brand %q; want %s, paper, Harbor", v.Version, v.Look.ID, v.Brand.Name, versions[2])
+	}
+
+	if status, _ := readView(t, base, "identity/none"); status != http.StatusNotFound {
+		t.Fatalf("identity/none: status %d, want 404", status)
+	}
+	for _, bad := range []string{
+		`{"screen":"identity/none","version":"` + versions[2] + `","look":"paper","kit":"Harbor"}`,
+		`{"screen":"identity/sign-in","version":"nothing","look":"paper","kit":"Harbor"}`,
+		`{"screen":"identity/sign-in","version":"` + versions[2] + `","look":"loud","kit":"Harbor"}`,
+		`{"screen":"identity/sign-in","version":"` + versions[2] + `","look":"paper","kit":"Nobody"}`,
+	} {
+		if res, _ := post(t, base+"/_preview/choose", bad); res.StatusCode < 400 {
+			t.Errorf("choose %s: status %d, want a refusal", bad, res.StatusCode)
+		}
+	}
+}
+
+func TestLivePagesCarryThePolicy(t *testing.T) {
+	base := serveLive(t, "c").URL
+	for _, path := range []string{"/live/", "/identity/enroll", "/signed-out"} {
+		res, body := get(t, base+path)
+		if res.StatusCode != http.StatusOK {
+			t.Errorf("%s: status %d", path, res.StatusCode)
+			continue
+		}
+		if got, want := res.Header.Get("Content-Security-Policy"), build.Policy(standIn); got != want {
+			t.Errorf("%s: policy %q, want %q", path, got, want)
+		}
+		if !strings.Contains(string(body), `<script type="module" src="/app.js">`) {
+			t.Errorf("%s does not load /app.js", path)
+		}
+	}
+	for _, path := range []string{"/app.js", "/app.css"} {
+		if res, body := get(t, base+path); res.StatusCode != http.StatusOK || len(body) == 0 {
+			t.Errorf("%s: status %d, %d bytes", path, res.StatusCode, len(body))
+		}
+	}
+}
+
+func TestEnrolGivesAnAddressWithACode(t *testing.T) {
+	// The code is escaped as a query escapes it, so the page reads it back exactly.
+	for code, written := range map[string]string{"Zm9vYmFy_-x": "Zm9vYmFy_-x", "a+b/c=": "a%2Bb%2Fc%3D"} {
+		res, body := post(t, serveLive(t, code).URL+"/_preview/enrol", "")
+		if res.StatusCode != http.StatusOK {
+			t.Fatalf("status %d", res.StatusCode)
+		}
+		var got struct {
+			Address string `json:"address"`
+		}
+		if err := json.Unmarshal(body, &got); err != nil {
+			t.Fatal(err)
+		}
+		if want := "/identity/enroll#code=" + written; got.Address != want {
+			t.Fatalf("address %q, want %q", got.Address, want)
+		}
+	}
+}

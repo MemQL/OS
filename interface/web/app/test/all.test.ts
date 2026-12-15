@@ -13,6 +13,8 @@ import "./session.test";
 import "./same-result.test";
 import "./http.identity.test";
 import "./http.passkey.test";
+import "./http.views.test";
+import "./shell.test";
 
 const results = await runAll();
 await fetch("/result", {

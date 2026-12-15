@@ -89,7 +89,19 @@ body { margin: 0; }
   overflow: hidden;
   border: 1px solid #8A8A8A;
   background: #FFFFFF;
-  cursor: zoom-in;
+  cursor: pointer;
+}
+
+.pv-frame:has(.pv-undrawn) { cursor: default; }
+
+.pv-undrawn {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  padding: 8px;
+  text-align: center;
 }
 
 .pv-frame .pv-host {

@@ -56,10 +56,13 @@ type state struct {
 
 // gallery holds the versions in memory; they are gone when the process stops.
 type gallery struct {
-	mu    sync.Mutex
-	state state
-	seed  uint64
-	calls uint64 // the calls for more versions answered so far
+	kits []NamedKit // the kits, in the order of state.Kits
+
+	mu     sync.Mutex
+	state  state
+	seed   uint64
+	calls  uint64 // the calls for more versions answered so far
+	chosen choice // what the live page shows, as last chosen in the gallery
 }
 
 // Handler serves the gallery page, its script and stylesheet, the state the
@@ -68,7 +71,13 @@ type gallery struct {
 // that fails is answered with status 500 and its error. Every kit must pass
 // the checks ReadKit makes; one that does not panics.
 func Handler(o Options) http.Handler {
-	g := &gallery{seed: o.Seed}
+	mux, _ := newGallery(o)
+	return mux
+}
+
+// newGallery makes the gallery and the routes Handler serves.
+func newGallery(o Options) (*http.ServeMux, *gallery) {
+	g := &gallery{seed: o.Seed, kits: o.Kits}
 	for _, c := range identity.Screens() {
 		g.state.Screens = append(g.state.Screens, screenState{Name: c.Screen, Contents: c, Versions: generate.Starters(c.Shape())})
 	}
@@ -84,28 +93,29 @@ func Handler(o Options) http.Handler {
 	}
 
 	bundle, bundleErr := build.Bundle("src/preview/preview.ts", false)
-	asset := func(kind string, body func() []byte) http.HandlerFunc {
-		return func(w http.ResponseWriter, _ *http.Request) {
-			if bundleErr != nil {
-				http.Error(w, bundleErr.Error(), http.StatusInternalServerError)
-				return
-			}
-			w.Header().Set("Content-Type", kind+"; charset=utf-8")
-			w.Write(body())
-		}
-	}
-
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Security-Policy", build.Policy())
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Write(page)
 	})
-	mux.HandleFunc("GET /preview.js", asset("text/javascript", func() []byte { return bundle.JS }))
-	mux.HandleFunc("GET /preview.css", asset("text/css", func() []byte { return bundle.CSS }))
+	mux.HandleFunc("GET /preview.js", asset("text/javascript", func() []byte { return bundle.JS }, bundleErr))
+	mux.HandleFunc("GET /preview.css", asset("text/css", func() []byte { return bundle.CSS }, bundleErr))
 	mux.HandleFunc("GET /_preview/state", g.serveState)
 	mux.HandleFunc("POST /_preview/more", g.serveMore)
-	return mux
+	return mux, g
+}
+
+// asset serves the body as the kind, or the bundle's error with status 500.
+func asset(kind string, body func() []byte, bundleErr error) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		if bundleErr != nil {
+			http.Error(w, bundleErr.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", kind+"; charset=utf-8")
+		w.Write(body())
+	}
 }
 
 func (g *gallery) serveState(w http.ResponseWriter, _ *http.Request) {

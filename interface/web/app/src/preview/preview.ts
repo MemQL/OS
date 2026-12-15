@@ -145,10 +145,13 @@ function drawControls(): void {
   const more = el("button", "pv-more", "Generate more");
   more.type = "button";
   more.addEventListener("click", () => void generateMore(more));
+  const enrol = el("button", "pv-more", "Add a passkey");
+  enrol.type = "button";
+  enrol.addEventListener("click", () => void addPasskey(enrol));
   const status = el("p", "pv-status");
   status.id = "status";
   status.setAttribute("role", "status");
-  parts.push(more, status);
+  parts.push(more, enrol, status);
   controls.replaceChildren(...parts);
 }
 
@@ -212,7 +215,7 @@ function nameOf(made: Made): string {
 
 /** Where the version came from. */
 function originOf(made: Made): string {
-  return made.origin.choices.source === "starter" ? "Starter" : `Made by ${made.origin.by} ${made.origin.generator}, seed ${made.origin.seed}`;
+  return made.origin.choices.source === "starter" ? "Starter" : `Made by ${made.origin.generator}, seed ${made.origin.seed}`;
 }
 
 /** Fits each cell's host to its column, keeping the whole screen in view. */
@@ -222,7 +225,7 @@ const fit = new ResizeObserver((entries) => {
     const frame = e.target as HTMLElement;
     const scale = frame.clientWidth / size.width;
     frame.style.setProperty("block-size", `${size.height * scale}px`);
-    const host = frame.firstElementChild as HTMLElement | null;
+    const host = frame.querySelector<HTMLElement>(".pv-host");
     host?.style.setProperty("transform", `scale(${scale})`);
   }
 });
@@ -243,16 +246,53 @@ function addCell(made: Made): void {
   cell.append(frame, caption);
   gallery.append(cell);
 
+  open.addEventListener("click", () => openAlone(made));
+  fit.observe(frame);
   const drawn = drawVersion(host, made, true);
   if (typeof drawn === "string") {
-    caption.append(el("span", "pv-note", drawn));
+    // The same frame as a drawn cell, with why it is empty inside.
+    frame.replaceChildren(el("p", "pv-note pv-undrawn", drawn));
     cells.push({ frame });
     return;
   }
   cells.push({ drawing: drawn, frame });
-  fit.observe(frame);
-  frame.addEventListener("click", () => openAlone(made));
-  open.addEventListener("click", () => openAlone(made));
+  frame.title = `Open ${nameOf(made)} live`;
+  frame.addEventListener("click", () => void openLive(made));
+  const live = el("button", "pv-name", "Open live");
+  live.type = "button";
+  live.addEventListener("click", () => void openLive(made));
+  caption.append(live);
+}
+
+/** Tells the preview what the live page shows, then opens it. */
+async function openLive(made: Made): Promise<void> {
+  const status = document.getElementById("status")!;
+  try {
+    const res = await fetch("/_preview/choose", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ screen: choices.screen, version: made.id, look: choices.look, kit: choices.kit }),
+    });
+    if (!res.ok) throw new Error(`status ${res.status}`);
+    location.assign("/live/");
+  } catch (e) {
+    status.textContent = `Could not open the live page: ${e instanceof Error ? e.message : String(e)}`;
+  }
+}
+
+/** Asks the preview for a link to add a passkey, and opens it. */
+async function addPasskey(button: HTMLButtonElement): Promise<void> {
+  const status = document.getElementById("status")!;
+  button.disabled = true;
+  try {
+    const res = await fetch("/_preview/enrol", { method: "POST" });
+    if (!res.ok) throw new Error(`status ${res.status}`);
+    const { address } = (await res.json()) as { address: string };
+    location.assign(address);
+  } catch (e) {
+    status.textContent = `Could not make a link to add a passkey: ${e instanceof Error ? e.message : String(e)}`;
+    button.disabled = false;
+  }
 }
 
 /** Draws one cell for each version of the chosen screen. */

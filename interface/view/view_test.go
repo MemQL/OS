@@ -21,6 +21,9 @@ var update = flag.Bool("update", false, "rewrite the files the browser tests rea
 // data is where the browser tests read the files these tests write.
 const data = "../web/app/test/data"
 
+// builtin is the file of views the page carries in itself.
+const builtin = "../web/app/src/builtin/views.json"
+
 // mark is an 8 by 8 filled square, as an SVG data: address.
 const mark = "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%208%208%22%3E%3Crect%20width%3D%228%22%20height%3D%228%22%2F%3E%3C%2Fsvg%3E"
 
@@ -255,18 +258,46 @@ func TestGoldenSample(t *testing.T) {
 	golden(t, "sample.json", sample)
 }
 
+// TestBuiltInViews writes the views the page draws when it cannot read one:
+// each of the three screens in the starter centered-plain, the look quiet and
+// the neutral kit, by screen name.
+func TestBuiltInViews(t *testing.T) {
+	views := map[string]view.View{}
+	for _, c := range identity.Screens() {
+		v, err := view.Assemble(c, starter(t, c, "centered-plain"), quiet(t), view.Brand{Name: "Example"}, look.Neutral(), "plain")
+		if err != nil {
+			t.Fatalf("%s: %v", c.Screen, err)
+		}
+		views[c.Screen] = v
+	}
+	for _, name := range []string{"identity/sign-in", "identity/add-passkey", "identity/signed-out"} {
+		if _, ok := views[name]; !ok {
+			t.Fatalf("no screen %s", name)
+		}
+	}
+	if len(views) != 3 {
+		t.Fatalf("%d screens, want 3", len(views))
+	}
+	goldenAt(t, builtin, views)
+}
+
 // golden holds the file under data equal to the value as JSON, indented by
 // two spaces; with -update it writes the file first.
 func golden(t *testing.T, name string, value any) {
+	t.Helper()
+	goldenAt(t, filepath.Join(data, name), value)
+}
+
+// goldenAt is golden for the file at the path.
+func goldenAt(t *testing.T, path string, value any) {
 	t.Helper()
 	want, err := json.MarshalIndent(value, "", "  ")
 	if err != nil {
 		t.Fatal(err)
 	}
 	want = append(want, '\n')
-	path := filepath.Join(data, name)
 	if *update {
-		if err := os.MkdirAll(data, 0o755); err != nil {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.WriteFile(path, want, 0o644); err != nil {
