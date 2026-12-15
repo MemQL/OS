@@ -11,8 +11,9 @@ import (
 
 // pinnedA is A's id. It changes only if the arrangement format, its set of
 // options or the shape hash of add-passkey changes, and then every saved id
-// changes with it.
-const pinnedA = "c316a7bbab66b9bcebfab51fa7c048b84a1426f49955c3a6bc39cb22cddb9e0f"
+// changes with it. It changed last, on purpose, when the six pieces' options
+// joined the set.
+const pinnedA = "cbecdce5b4d3624cdf4624ced28a5cb89fd33b6a7c455083f7adb6cb5f1f69ad"
 
 func TestIDIsStableAndDistinct(t *testing.T) {
 	a := baseA(t)

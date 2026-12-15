@@ -1,17 +1,20 @@
-// Package examples is the catalogue of example screens a first visit shows a
-// person to pick a look from: each kind of screen, kept as data, with its
-// contents, the sample values it is drawn with and the ways (layouts) it can
-// be shown in. An example is never served as a screen.
+// Package examples is the catalogue of example screens: each kind of screen,
+// kept as data, with its contents, the sample values it is drawn with and the
+// ways (layouts) it can be shown in. Every kind is drawn in the gallery and
+// measured; the kinds a first visit shows a person to pick a look from are
+// those of the welcome's list. An example is never served as a screen.
 package examples
 
 import (
 	"embed"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"slices"
 
 	"github.com/MemQL/OS/interface/generate"
 	"github.com/MemQL/OS/interface/identity"
+	"github.com/MemQL/OS/interface/pieces"
 	"github.com/MemQL/OS/interface/screen"
 )
 
@@ -39,11 +42,12 @@ type Way struct {
 // State is the part of a flow's state an example is drawn with. Its JSON
 // names are the page's own, so a page builds a flow's state from it directly.
 type State struct {
-	Step    string              `json:"step"`
-	Values  map[string]string   `json:"values,omitempty"`
-	Facts   map[string]string   `json:"facts,omitempty"`
-	Options map[string][]Option `json:"options,omitempty"`
-	Items   []Item              `json:"items,omitempty"`
+	Step    string                     `json:"step"`
+	Values  map[string]string          `json:"values,omitempty"`
+	Facts   map[string]string          `json:"facts,omitempty"`
+	Options map[string][]Option        `json:"options,omitempty"`
+	Items   []Item                     `json:"items,omitempty"`
+	Pieces  map[string]json.RawMessage `json:"pieces,omitempty"` // each piece's data, by role, as pieces.Check takes it
 }
 
 // Option is one option of a choice that has none of its own.
@@ -74,14 +78,35 @@ type way struct {
 	options            map[string]string
 }
 
-// kinds is built once. A mistake in the data stops the program at start.
-var kinds = build(drafts())
+// welcome lists the ids of the kinds the welcome offers, in the order it
+// offers them. A kind joins it in a task of its own, once the kind is drawn
+// and measured; until then it is in All alone.
+var welcome = []string{"signin", "form", "detail", "list"}
+
+// kinds is built once, and the welcome's list checked against it. A mistake
+// in the data stops the program at start.
+var kinds = offered(build(drafts()), welcome)
+
+// offered returns the kinds, after checking that each id of the list is one
+// of theirs, once. It panics otherwise.
+func offered(kinds []Kind, list []string) []Kind {
+	seen := map[string]bool{}
+	for _, id := range list {
+		if seen[id] || !slices.ContainsFunc(kinds, func(k Kind) bool { return k.ID == id }) {
+			panic(fmt.Sprintf("examples: the welcome's list names %q twice or as no kind", id))
+		}
+		seen[id] = true
+	}
+	return kinds
+}
 
 // build makes each draft's ways and checks the kinds. It panics on contents
-// that fail their check, a state at a step the contents lack, a starter the
-// shape cannot take, an option that is not one, a way that fails its check,
-// two ways of one kind that are the same arrangement, a room that is not one
-// of the kind's ways, and a repeated kind or way id.
+// that fail their check, a state at a step the contents lack, data for a
+// role that is no piece of the contents, a piece the contents use with no
+// data (so nothing draws empty), a piece's data that fails pieces.Check, a
+// starter the shape cannot take, an option that is not one, a way that fails
+// its check, two ways of one kind that are the same arrangement, a room that
+// is not one of the kind's ways, and a repeated kind or way id.
 func build(drafts []draft) []Kind {
 	var all []Kind
 	kindIDs := map[string]bool{}
@@ -101,6 +126,23 @@ func build(drafts []draft) []Kind {
 			fail("the state's step %q is not a step of %s", k.State.Step, k.Contents.Screen)
 		}
 		shape := k.Contents.Shape()
+		for _, role := range slices.Sorted(maps.Keys(k.State.Pieces)) {
+			if !slices.Contains(screen.PieceRoles, screen.Role(role)) || !shape.Has(screen.Role(role)) {
+				fail("the state has data for %s, which is no piece of the contents", role)
+			}
+		}
+		for _, role := range screen.PieceRoles {
+			if !shape.Has(role) {
+				continue
+			}
+			data, ok := k.State.Pieces[string(role)]
+			if !ok {
+				fail("the contents use %s and the state has no data for it, so it would draw empty", role)
+			}
+			if err := pieces.Check(string(role), data); err != nil {
+				fail("the data for %s: %v", role, err)
+			}
+		}
 		wayIDs := map[string]bool{}
 		arrangements := map[string]string{}
 		for _, w := range d.ways {
@@ -174,8 +216,9 @@ func contents(name string) screen.Contents {
 	return c
 }
 
-// Kinds returns every kind, in order, each call a fresh copy.
-func Kinds() []Kind {
+// All returns every kind, in order, each call a fresh copy. The gallery,
+// the measurement and the browser tests' sample data take these.
+func All() []Kind {
 	all := make([]Kind, len(kinds))
 	for i, k := range kinds {
 		all[i] = k.clone()
@@ -183,7 +226,30 @@ func Kinds() []Kind {
 	return all
 }
 
-// ByID returns the kind with the id.
+// Kinds returns the kinds the welcome offers: those of All whose id is in
+// the welcome's list, in that list's order, each call a fresh copy. The
+// welcome's document, the taste and the check-in take these.
+func Kinds() []Kind {
+	offered := inWelcome()
+	for i, k := range offered {
+		offered[i] = k.clone()
+	}
+	return offered
+}
+
+// inWelcome returns the kinds of the welcome's list, in its order, not
+// copied.
+func inWelcome() []Kind {
+	var offered []Kind
+	for _, id := range welcome {
+		if i := slices.IndexFunc(kinds, func(k Kind) bool { return k.ID == id }); i >= 0 {
+			offered = append(offered, kinds[i])
+		}
+	}
+	return offered
+}
+
+// ByID returns the kind with the id, among all of them.
 func ByID(id string) (Kind, bool) {
 	for _, k := range kinds {
 		if k.ID == id {
@@ -193,10 +259,12 @@ func ByID(id string) (Kind, bool) {
 	return Kind{}, false
 }
 
-// Known returns the way ids of each kind, by kind id.
+// Known returns the way ids of each kind the welcome offers, by kind id: the
+// ways a taste may name.
 func Known() map[string][]string {
-	known := make(map[string][]string, len(kinds))
-	for _, k := range kinds {
+	offered := inWelcome()
+	known := make(map[string][]string, len(offered))
+	for _, k := range offered {
 		ids := make([]string, len(k.Ways))
 		for i, w := range k.Ways {
 			ids[i] = w.ID
@@ -223,6 +291,13 @@ func (k Kind) clone() Kind {
 	s.Items = slices.Clone(s.Items)
 	for i := range s.Items {
 		s.Items[i].Marks = slices.Clone(s.Items[i].Marks)
+	}
+	if s.Pieces != nil {
+		data := make(map[string]json.RawMessage, len(s.Pieces))
+		for role, raw := range s.Pieces {
+			data[role] = slices.Clone(raw)
+		}
+		s.Pieces = data
 	}
 	k.Ways = slices.Clone(k.Ways)
 	for i := range k.Ways {

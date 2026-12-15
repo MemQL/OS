@@ -5,13 +5,23 @@
 const ROLE_LIST = [
   "brand", "title", "lead", "notices", "fields", "actions",
   "alternatives", "facts", "progress", "legal", "collection",
+  "figures", "shares", "calendar", "links", "process", "groups",
 ] as const;
 
 /** A part of a screen an arrangement places. */
 export type Role = (typeof ROLE_LIST)[number];
 
-/** The eleven roles, in order. */
+/** The seventeen roles, in order. */
 export const ROLES: readonly Role[] = ROLE_LIST;
+
+/**
+ * The roles of the pieces a step may have, in order: each drawn from data the
+ * flow hands it, each with an option of the arrangement of its own name.
+ */
+export const PIECE_ROLES = ["figures", "shares", "calendar", "links", "process", "groups"] as const satisfies readonly Role[];
+
+/** The role of a piece. */
+export type PieceRole = (typeof PIECE_ROLES)[number];
 
 /** Each frame's regions, in reading order. */
 const FRAMES = {
@@ -41,6 +51,12 @@ const OPTIONS = {
   progress: ["none", "dots", "bar", "steps"],
   asideSide: ["start", "end"],
   collection: ["cards", "tiles", "rows"],
+  figures: ["tiles", "hero", "grid", "table"],
+  shares: ["pie", "bars", "parts", "table"],
+  calendar: ["month", "week", "agenda", "line"],
+  links: ["web", "layers", "outline", "table"],
+  process: ["across", "down", "lanes", "steps"],
+  groups: ["board", "panes", "table"],
 } as const;
 
 /** The rooms a view may be drawn in, from the tightest. */
@@ -58,10 +74,11 @@ export type ViewMode = (typeof MODES)[number];
 /** The arrangement's choices, each one value from a closed list. */
 export type Options = { -readonly [K in keyof typeof OPTIONS]: (typeof OPTIONS)[K][number] };
 
-/** The order of roles in main, without notices. */
+/** The order of roles in main, without notices: the pieces after the facts, before the fields. */
 const MAIN_ORDER: readonly Role[] = [
-  "brand", "progress", "title", "lead", "facts", "fields",
-  "collection", "actions", "alternatives", "legal",
+  "brand", "progress", "title", "lead", "facts",
+  "figures", "shares", "calendar", "links", "process", "groups",
+  "fields", "collection", "actions", "alternatives", "legal",
 ];
 
 export interface Notice {
@@ -115,6 +132,21 @@ export interface Collection {
   actions?: Action[];
 }
 
+/**
+ * A part of a step drawn from data the flow hands it (FlowState.pieces): figures,
+ * shares, a calendar, links, a process or groups. The contents name it and say
+ * what it reads with no data.
+ */
+export interface Piece {
+  id: string;
+  /** Its heading. */
+  label: string;
+  /** What it reads with no data. */
+  empty: string;
+  /** Groups only: what the flow does when a person is moved. */
+  does?: string;
+}
+
 export interface Step {
   id: string;
   busy?: boolean;
@@ -125,6 +157,13 @@ export interface Step {
   fields?: Field[];
   actions?: Action[];
   collection?: Collection;
+  /** The step's pieces: at most one of each role. */
+  figures?: Piece;
+  shares?: Piece;
+  calendar?: Piece;
+  links?: Piece;
+  process?: Piece;
+  groups?: Piece;
 }
 
 /** What a screen says and offers, step by step. */
@@ -344,6 +383,7 @@ export function rolesOf(c: Contents): Role[] {
     if (s.actions?.length) used.add("actions");
     if (s.facts?.length) used.add("facts");
     if (s.collection) used.add("collection");
+    for (const role of PIECE_ROLES) if (s[role]) used.add(role);
   }
   return ROLES.filter((r) => used.has(r));
 }
@@ -352,8 +392,9 @@ export function rolesOf(c: Contents): Role[] {
  * The arrangement the page draws when it cannot draw the view's own: the
  * frame center, every role the contents use in main in reading order, notices
  * directly before the first of fields and actions (before the title when
- * there is neither), and the options of the starter centered-plain. The shape
- * is left empty: the page does not need it.
+ * there is neither), and the options of the starter centered-plain, each
+ * piece drawn its first way. The shape is left empty: the page does not need
+ * it.
  */
 export function fallbackArrangement(contents: Contents): Arrangement {
   const used = rolesOf(contents);
@@ -383,6 +424,12 @@ export function fallbackArrangement(contents: Contents): Arrangement {
       progress: "none",
       asideSide: "start",
       collection: "cards",
+      figures: "tiles",
+      shares: "pie",
+      calendar: "month",
+      links: "web",
+      process: "across",
+      groups: "board",
     },
   };
 }

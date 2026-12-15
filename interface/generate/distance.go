@@ -16,6 +16,7 @@ const (
 // optionWeights gives each option's weight in Distance.
 var optionWeights = map[string]int{
 	"surface": 2, "align": 2, "asideSide": 2, "brand": 2, "collection": 2,
+	"figures": 2, "shares": 2, "calendar": 2, "links": 2, "process": 2, "groups": 2,
 	"width": 1, "actions": 1, "alternatives": 1,
 	"notices": 1, "brandSize": 1, "progress": 1,
 }

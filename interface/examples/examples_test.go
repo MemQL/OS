@@ -56,6 +56,34 @@ func TestKindsInOrder(t *testing.T) {
 	}
 }
 
+// Today every kind is one the welcome offers: All and Kinds hold the same
+// four, in order, each call a fresh copy.
+func TestAllAndKindsHoldTheFourKinds(t *testing.T) {
+	var all, offered []string
+	for _, k := range examples.All() {
+		all = append(all, k.ID)
+	}
+	for _, k := range examples.Kinds() {
+		offered = append(offered, k.ID)
+	}
+	ids := []string{"signin", "form", "detail", "list"}
+	if !slices.Equal(all, ids) || !slices.Equal(offered, ids) {
+		t.Fatalf("All() = %v and Kinds() = %v, want %v for both", all, offered, ids)
+	}
+	for _, k := range examples.All() {
+		if got, ok := examples.ByID(k.ID); !ok || got.ID != k.ID || len(got.Ways) != len(k.Ways) {
+			t.Errorf("ByID(%q) = %q, %v", k.ID, got.ID, ok)
+		}
+	}
+	first := examples.All()
+	first[3].State.Items[0].Label = "changed"
+	first[3].Ways[0].Arrangement.Regions[screen.RegionMain][0] = "changed"
+	again := examples.All()
+	if again[3].State.Items[0].Label == "changed" || again[3].Ways[0].Arrangement.Regions[screen.RegionMain][0] == "changed" {
+		t.Fatal("a change to a kind All returned reached the catalogue")
+	}
+}
+
 func TestSignInIsTheInstancesOwn(t *testing.T) {
 	k, ok := examples.ByID("signin")
 	if !ok {
@@ -73,7 +101,7 @@ func TestSignInIsTheInstancesOwn(t *testing.T) {
 }
 
 func TestWaysPassTheirCheckAndDiffer(t *testing.T) {
-	for _, k := range examples.Kinds() {
+	for _, k := range examples.All() {
 		shape := k.Contents.Shape()
 		ids := map[string]string{}
 		for _, w := range k.Ways {
@@ -172,7 +200,7 @@ func frameDecides(f screen.Frame, option string) bool {
 func TestSampleCopyStaysTrue(t *testing.T) {
 	year := regexp.MustCompile(`\b(19|20)[0-9]{2}\b`)
 	var shown []string
-	for _, k := range examples.Kinds() {
+	for _, k := range examples.All() {
 		texts := slices.Collect(maps.Values(k.State.Values))
 		texts = append(texts, slices.Collect(maps.Values(k.State.Facts))...)
 		for _, options := range k.State.Options {
@@ -201,7 +229,7 @@ func TestSampleCopyStaysTrue(t *testing.T) {
 }
 
 func TestContentsAndStateAreComplete(t *testing.T) {
-	for _, k := range examples.Kinds() {
+	for _, k := range examples.All() {
 		if err := k.Contents.Check(); err != nil {
 			t.Errorf("%s: %v", k.ID, err)
 			continue
@@ -274,7 +302,7 @@ func TestSampleTextKeepsTheLimits(t *testing.T) {
 			t.Errorf("%s %q is not 1 to %d characters", what, s, n)
 		}
 	}
-	for _, k := range examples.Kinds() {
+	for _, k := range examples.All() {
 		for id, v := range k.State.Facts {
 			limit(k.ID+" fact "+id, v, 60)
 		}
@@ -338,12 +366,16 @@ func TestStateUsesTheFlowStateNames(t *testing.T) {
 	if got := keys(examples.Option{ID: "a", Label: "A"}); !slices.Equal(got, []string{"id", "label"}) {
 		t.Errorf("an option has %v", got)
 	}
+	pieces := examples.State{Step: "s", Pieces: map[string]json.RawMessage{"figures": json.RawMessage(`{"period":"week"}`)}}
+	if got := keys(pieces); !slices.Equal(got, []string{"pieces", "step"}) {
+		t.Errorf("a state with a piece's data has %v", got)
+	}
 }
 
 func TestEveryWayAssembles(t *testing.T) {
 	brand := view.Brand{Name: "Example"}
 	for _, l := range look.Looks() {
-		for _, k := range examples.Kinds() {
+		for _, k := range examples.All() {
 			for _, w := range k.Ways {
 				if _, err := view.Assemble(k.Contents, w.Arrangement, l, "normal", brand, look.Neutral(), "plain", ""); err != nil {
 					t.Errorf("%s %s in %s: %v", k.ID, w.ID, l.ID, err)

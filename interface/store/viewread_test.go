@@ -115,38 +115,50 @@ func TestViewCarriesTheAccountsRoom(t *testing.T) {
 	}
 }
 
-// A version stored before room left the arrangement holds density and no
-// collection: it no longer parses, so the view falls back to the first
-// starter, and the list leaves it out.
+// A version stored in a former form no longer reads or passes the checks:
+// one from before room left the arrangement holds density and no
+// collection; one from before the pieces were added lacks their six
+// options. The view falls back to the first starter, and the list leaves it
+// out.
 func TestAVersionStoredInTheFormerFormFallsBack(t *testing.T) {
-	f := newFixture(t)
 	shape := signInShape(t)
 	good := generate.More(shape, nil, nil, 5, 1)[0].Arrangement
 	data, _ := json.Marshal(good)
-	former := strings.Replace(string(data), `"collection":"cards"`, `"density":"normal"`, 1)
-	if former == string(data) {
-		t.Fatal("the case changes nothing")
+	// Each former form: room among the options, before collection took its
+	// place; and none of the six pieces' options, before they were added.
+	formers := map[string]string{
+		"room among the options": strings.Replace(string(data), `"collection":"cards"`, `"density":"normal"`, 1),
+		"without the pieces' options": strings.Replace(string(data),
+			`,"figures":"tiles","shares":"pie","calendar":"month","links":"web","process":"across","groups":"board"`, "", 1),
 	}
-	sum := sha256.Sum256([]byte(former))
-	id := hex.EncodeToString(sum[:])
-	f.rows.put(versionConcept, versionRowID(primaryAccount, shape.Screen, id), map[string]any{
-		"accountId": primaryAccount, "screen": shape.Screen, "shape": shape.Hash, "versionId": id,
-		"arrangement": former, "origin": `{"by":"rules","generator":"rules/1","seed":5,"choices":{"source":"space"}}`, "madeBy": owner,
-	})
-	f.rows.put(choiceConcept, choiceRowID(primaryAccount, shape.Screen), map[string]any{
-		"accountId": primaryAccount, "screen": shape.Screen, "versionId": id, "firstChosenBy": owner, "chosenBy": owner, "chosenAt": "2026-12-01T00:00:00Z",
-	})
-	first := generate.Starters(shape)[0].ID
-	if v := f.viewOf(nil); v.Version != first {
-		t.Errorf("the view shows %s, want the first starter %s", v.Version, first)
-	}
-	v, err := f.s.PublicView(context.Background(), shape.Screen)
-	if err != nil || v.Version != first {
-		t.Errorf("the view before sign-in shows %s: %v", v.Version, err)
-	}
-	l := f.must(viewer, opList, signIn(nil))
-	if slices.Contains(ids(l), id) || l.Default != first {
-		t.Errorf("the list holds %v, default %s", ids(l), l.Default)
+	for name, former := range formers {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			if former == string(data) {
+				t.Fatal("the case changes nothing")
+			}
+			sum := sha256.Sum256([]byte(former))
+			id := hex.EncodeToString(sum[:])
+			f.rows.put(versionConcept, versionRowID(primaryAccount, shape.Screen, id), map[string]any{
+				"accountId": primaryAccount, "screen": shape.Screen, "shape": shape.Hash, "versionId": id,
+				"arrangement": former, "origin": `{"by":"rules","generator":"rules/1","seed":5,"choices":{"source":"space"}}`, "madeBy": owner,
+			})
+			f.rows.put(choiceConcept, choiceRowID(primaryAccount, shape.Screen), map[string]any{
+				"accountId": primaryAccount, "screen": shape.Screen, "versionId": id, "firstChosenBy": owner, "chosenBy": owner, "chosenAt": "2026-12-01T00:00:00Z",
+			})
+			first := generate.Starters(shape)[0].ID
+			if v := f.viewOf(nil); v.Version != first {
+				t.Errorf("the view shows %s, want the first starter %s", v.Version, first)
+			}
+			v, err := f.s.PublicView(context.Background(), shape.Screen)
+			if err != nil || v.Version != first {
+				t.Errorf("the view before sign-in shows %s: %v", v.Version, err)
+			}
+			l := f.must(viewer, opList, signIn(nil))
+			if slices.Contains(ids(l), id) || l.Default != first {
+				t.Errorf("the list holds %v, default %s", ids(l), l.Default)
+			}
+		})
 	}
 }
 

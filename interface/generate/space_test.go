@@ -1,6 +1,7 @@
 package generate_test
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/MemQL/OS/interface/generate"
@@ -46,6 +47,66 @@ func TestSpaceOfAListHoldsEveryCollection(t *testing.T) {
 	for _, a := range generate.Space(shapeOf(t, "identity/sign-in")) {
 		if a.Options.Collection != "cards" {
 			t.Fatalf("sign-in, which has no list, has collection %q", a.Options.Collection)
+		}
+	}
+}
+
+// The space of a screen with a piece holds every value of the piece's
+// option, and of every other piece's option the first only.
+func TestSpaceOfAPieceHoldsEveryValueOfItsOption(t *testing.T) {
+	for name, shapes := range pieceShapes() {
+		for _, s := range shapes {
+			seen := map[string]map[string]int{}
+			for _, a := range generate.Space(s) {
+				for _, option := range pieceOptions {
+					v, _ := a.Options.Get(option)
+					if seen[option] == nil {
+						seen[option] = map[string]int{}
+					}
+					seen[option][v]++
+				}
+			}
+			for _, option := range pieceOptions {
+				want := []string{firstValue(t, option)}
+				if option == name {
+					want = optionValues(t, option)
+				}
+				var got []string
+				for _, v := range optionValues(t, option) {
+					if seen[option][v] > 0 {
+						got = append(got, v)
+					}
+				}
+				if !slices.Equal(got, want) || len(seen[option]) != len(want) {
+					t.Errorf("%v: %s takes %v, want %v", s.Roles, option, seen[option], want)
+				}
+			}
+		}
+	}
+	for _, a := range generate.Space(shapeOf(t, "identity/sign-in")) {
+		for _, option := range pieceOptions {
+			if v, _ := a.Options.Get(option); v != firstValue(t, option) {
+				t.Fatalf("sign-in, which has no piece, has %s %q", option, v)
+			}
+		}
+	}
+}
+
+// More offers a screen with a piece other values of the piece's option than
+// the starters' first.
+func TestMoreOffersEveryValueOfAPiece(t *testing.T) {
+	for name, shapes := range pieceShapes() {
+		s := shapes[0]
+		seen := map[string]bool{}
+		for _, m := range generate.More(s, arrangements(generate.Starters(s)), nil, 1, 24) {
+			v, _ := m.Arrangement.Options.Get(name)
+			seen[v] = true
+		}
+		for _, v := range optionValues(t, name)[1:] {
+			if !seen[v] {
+				t.Errorf("24 more versions of a screen with %s draw it only as %v", name, seen)
+				break
+			}
 		}
 	}
 }
@@ -126,6 +187,12 @@ func TestDistanceWeights(t *testing.T) {
 		{"asideSide", func(b *screen.Arrangement) { b.Options.AsideSide = "end" }, 2},
 		{"brand", func(b *screen.Arrangement) { b.Options.Brand = "mark" }, 2},
 		{"collection", func(b *screen.Arrangement) { b.Options.Collection = "rows" }, 2},
+		{"figures", func(b *screen.Arrangement) { b.Options.Figures = "hero" }, 2},
+		{"shares", func(b *screen.Arrangement) { b.Options.Shares = "bars" }, 2},
+		{"calendar", func(b *screen.Arrangement) { b.Options.Calendar = "week" }, 2},
+		{"links", func(b *screen.Arrangement) { b.Options.Links = "layers" }, 2},
+		{"process", func(b *screen.Arrangement) { b.Options.Process = "down" }, 2},
+		{"groups", func(b *screen.Arrangement) { b.Options.Groups = "panes" }, 2},
 		{"width", func(b *screen.Arrangement) { b.Options.Width = "wide" }, 1},
 		{"actions", func(b *screen.Arrangement) { b.Options.Actions = "center" }, 1},
 		{"alternatives", func(b *screen.Arrangement) { b.Options.Alternatives = "quiet" }, 1},

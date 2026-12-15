@@ -136,7 +136,7 @@ func TestStateHasEveryStarterForEveryScreen(t *testing.T) {
 
 func TestStateHasTheExamples(t *testing.T) {
 	got := getState(t, serve(t)).Examples
-	want := examples.Kinds()
+	want := examples.All()
 	if len(got) != len(want) {
 		t.Fatalf("%d kinds of example, want %d", len(got), len(want))
 	}

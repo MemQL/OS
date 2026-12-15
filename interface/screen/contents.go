@@ -36,6 +36,7 @@ const (
 	maxFacts         = 8
 	maxFactLabel     = 60
 	maxListLabel     = 80
+	maxPieceLabel    = 80
 	maxEmpty         = 240
 	minOptions       = 2
 	maxOptions       = 8
@@ -62,7 +63,7 @@ type Contents struct {
 	Steps        []Step            `json:"steps"`
 }
 
-// Step is one state of a screen.
+// Step is one state of a screen. It has at most one piece of each role.
 type Step struct {
 	ID         string      `json:"id"`
 	Busy       bool        `json:"busy,omitempty"`
@@ -73,6 +74,65 @@ type Step struct {
 	Fields     []Field     `json:"fields,omitempty"`
 	Actions    []Action    `json:"actions,omitempty"`
 	Collection *Collection `json:"collection,omitempty"`
+	Figures    *Piece      `json:"figures,omitempty"`  // counters and charts
+	Shares     *Piece      `json:"shares,omitempty"`   // shares of a whole
+	Calendar   *Piece      `json:"calendar,omitempty"` // events in time
+	Links      *Piece      `json:"links,omitempty"`    // things and how they connect
+	Process    *Piece      `json:"process,omitempty"`  // steps and what follows each
+	Groups     *Piece      `json:"groups,omitempty"`   // people in groups, moved by a person
+}
+
+// Piece is a part of a step drawn from data the flow hands it: figures,
+// shares, a calendar, links, a process or groups. The contents name it and
+// say what it reads with no data; the flow supplies the data.
+type Piece struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`          // its heading, at most 80 characters
+	Empty string `json:"empty"`          // with no data, at most 240
+	Does  string `json:"does,omitempty"` // groups only, and required there: what the flow does when a person is moved
+}
+
+// PieceWords gives, for each role of a piece, the words the contents must
+// hold when a step has that piece: its drawing writes no word of its own, as
+// a notice quotes its reference under the word reference.
+var PieceWords = map[Role][]string{
+	// table opens the table under a chart; when heads its column of times;
+	// before names the period before, its dashed line and its column; change
+	// heads the change against it; period labels the control for the
+	// period, whose choices are day (24 hours), week (7 days) and month (30
+	// days).
+	RoleFigures: {"table", "when", "before", "change", "period", "day", "week", "month"},
+	// part and share head the table's columns; other names what is folded
+	// into the last part.
+	RoleShares: {"table", "part", "share", "before", "other"},
+	// table opens the agenda under a picture; now marks the time; more
+	// counts what a full day leaves out ("3 more"); all-day marks an event
+	// of a whole day.
+	RoleCalendar: {"table", "now", "more", "all-day"},
+	RoleLinks:    {"table", "from", "to", "link"},
+	RoleProcess:  {"table", "step", "then"},
+	// none is the choice of no group; group and person head the table.
+	RoleGroups: {"none", "group", "person"},
+}
+
+// pieceAt returns where the step keeps its piece of the role, or nil for a
+// role that is not a piece's.
+func (s *Step) pieceAt(r Role) **Piece {
+	switch r {
+	case RoleFigures:
+		return &s.Figures
+	case RoleShares:
+		return &s.Shares
+	case RoleCalendar:
+		return &s.Calendar
+	case RoleLinks:
+		return &s.Links
+	case RoleProcess:
+		return &s.Process
+	case RoleGroups:
+		return &s.Groups
+	}
+	return nil
 }
 
 // Fact is a labelled value. The flow supplies the value.
@@ -146,6 +206,12 @@ func (c Contents) Clone() Contents {
 			list.Actions = slices.Clone(list.Actions)
 			s.Collection = &list
 		}
+		for _, r := range PieceRoles {
+			if p := s.pieceAt(r); *p != nil {
+				piece := **p
+				*p = &piece
+			}
+		}
 	}
 	return c
 }
@@ -209,6 +275,17 @@ func (c Contents) Check() error {
 		// no word of its own.
 		if len(s.Notices) > 0 && c.Words["reference"] == "" {
 			return fmt.Errorf("step %q has notices, so the contents need the word reference", s.ID)
+		}
+		// Nor does a piece's drawing: it writes the words of its role.
+		for _, r := range PieceRoles {
+			if *s.pieceAt(r) == nil {
+				continue
+			}
+			for _, w := range PieceWords[r] {
+				if c.Words[w] == "" {
+					return fmt.Errorf("step %q has %s, so the contents need the word %s", s.ID, r, w)
+				}
+			}
 		}
 	}
 	return nil
@@ -293,6 +370,48 @@ func (s Step) check() error {
 		if err := s.Collection.check(seen); err != nil {
 			return fmt.Errorf("collection %q: %w", s.Collection.ID, err)
 		}
+	}
+	// A piece's id is not a field's or another piece's of the step: a move
+	// is reported under it, beside the fields' values.
+	taken := map[string]string{}
+	for _, f := range s.Fields {
+		taken[f.ID] = "field " + f.ID
+	}
+	for _, r := range PieceRoles {
+		p := *s.pieceAt(r)
+		if p == nil {
+			continue
+		}
+		if err := p.check(r); err != nil {
+			return fmt.Errorf("%s %q: %w", r, p.ID, err)
+		}
+		if other, ok := taken[p.ID]; ok {
+			return fmt.Errorf("%s %q: the id is also %s's; a piece's id is its own in its step", r, p.ID, other)
+		}
+		taken[p.ID] = "the " + string(r) + " piece"
+	}
+	return nil
+}
+
+// check checks the piece of the role: its id, its label, what it reads with
+// no data, and does, which groups needs and no other piece has.
+func (p Piece) check(r Role) error {
+	if err := id("piece", p.ID, map[string]bool{}); err != nil {
+		return err
+	}
+	if err := text("label", p.Label, maxPieceLabel, true); err != nil {
+		return err
+	}
+	if err := text("empty text", p.Empty, maxEmpty, true); err != nil {
+		return err
+	}
+	switch {
+	case r != RoleGroups && p.Does != "":
+		return fmt.Errorf("does %q: only groups has does", p.Does)
+	case r == RoleGroups && p.Does == "":
+		return errors.New("groups has no does: what the flow does when a person is moved")
+	case r == RoleGroups && !doesPattern.MatchString(p.Does):
+		return fmt.Errorf("does %q is not a name such as movePerson", p.Does)
 	}
 	return nil
 }

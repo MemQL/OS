@@ -322,3 +322,228 @@ func TestCloneCopiesEveryList(t *testing.T) {
 		t.Fatalf("changing the clone changed the original:\n%s", out)
 	}
 }
+
+// piecesJSON is contents with a step that has a field and each of the six
+// pieces, and every word the pieces need, written as encoding/json writes
+// them back.
+const piecesJSON = `{"format":1,"screen":"test/pieces","words":{"all-day":"All day","before":"The period before","change":"Change","day":"24 hours","from":"From","group":"Group","link":"Link","month":"30 days","more":"more","none":"No group","now":"Now","other":"Other","part":"Part","period":"Period","person":"Person","share":"Share","step":"Step","table":"Show as a table","then":"Then","to":"To","week":"7 days","when":"When"},"steps":[` +
+	`{"id":"report","title":"Report",` +
+	`"fields":[{"id":"note","label":"Note","kind":"text","required":false}],` +
+	`"figures":{"id":"visits","label":"Visits","empty":"No visits yet."},` +
+	`"shares":{"id":"sources","label":"Where visits come from","empty":"No visits yet."},` +
+	`"calendar":{"id":"events","label":"Events","empty":"Nothing planned."},` +
+	`"links":{"id":"sites","label":"How the sites link","empty":"No links yet."},` +
+	`"process":{"id":"review","label":"How a page is reviewed","empty":"No steps yet."},` +
+	`"groups":{"id":"teams","label":"Teams","empty":"No people yet.","does":"movePerson"}}]}`
+
+func piecesContents(t *testing.T) screen.Contents {
+	t.Helper()
+	c, err := screen.ParseContents([]byte(piecesJSON))
+	if err != nil {
+		t.Fatalf("ParseContents: %v", err)
+	}
+	return c
+}
+
+// pieceOf returns the step's piece of the role, which a test may change.
+func pieceOf(s *screen.Step, role string) *screen.Piece {
+	return map[string]*screen.Piece{
+		"figures": s.Figures, "shares": s.Shares, "calendar": s.Calendar,
+		"links": s.Links, "process": s.Process, "groups": s.Groups,
+	}[role]
+}
+
+var pieceRoles = []string{"figures", "shares", "calendar", "links", "process", "groups"}
+
+func TestAStepsPiecesAreReadClonedAndUsed(t *testing.T) {
+	c := piecesContents(t)
+	if err := c.Check(); err != nil {
+		t.Fatalf("Check: %v", err)
+	}
+	s := &c.Steps[0]
+	for _, role := range pieceRoles {
+		if p := pieceOf(s, role); p == nil || p.ID == "" || p.Label == "" || p.Empty == "" {
+			t.Fatalf("the %s piece was not read whole: %+v", role, p)
+		}
+	}
+	if s.Groups.Does != "movePerson" {
+		t.Fatalf("the groups piece does %q", s.Groups.Does)
+	}
+	out, err := json.Marshal(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(out) != piecesJSON {
+		t.Fatalf("marshalled back as\n%s\nwant\n%s", out, piecesJSON)
+	}
+
+	want := []screen.Role{"brand", "title", "fields", "figures", "shares", "calendar", "links", "process", "groups"}
+	if got := c.Roles(); !slices.Equal(got, want) {
+		t.Fatalf("Roles() = %v, want %v", got, want)
+	}
+	for _, role := range pieceRoles {
+		d := piecesContents(t)
+		d.Steps = append(d.Steps, screen.Step{ID: "later", Title: "Later"})
+		switch role {
+		case "figures":
+			d.Steps[0].Figures = nil
+		case "shares":
+			d.Steps[0].Shares = nil
+		case "calendar":
+			d.Steps[0].Calendar = nil
+		case "links":
+			d.Steps[0].Links = nil
+		case "process":
+			d.Steps[0].Process = nil
+		case "groups":
+			d.Steps[0].Groups = nil
+		}
+		if slices.Contains(d.Roles(), screen.Role(role)) {
+			t.Errorf("%s is used with no step that has it", role)
+		}
+		if d.Shape().Hash == c.Shape().Hash {
+			t.Errorf("leaving out %s kept the shape's hash", role)
+		}
+	}
+
+	d := c.Clone()
+	for _, role := range pieceRoles {
+		p := pieceOf(&d.Steps[0], role)
+		p.ID, p.Label, p.Empty, p.Does = "changed", "changed", "changed", "changed"
+	}
+	if out, _ := json.Marshal(c); string(out) != piecesJSON {
+		t.Fatalf("changing the clone's pieces changed the original:\n%s", out)
+	}
+}
+
+func TestCheckRefusesBadPieces(t *testing.T) {
+	cases := []struct {
+		name   string
+		change func(*screen.Step)
+		phrase []string
+	}{
+		{"a piece with an empty label", func(s *screen.Step) { s.Figures.Label = "" }, []string{"figures", "label"}},
+		{"a piece with an empty text for no data", func(s *screen.Step) { s.Shares.Empty = "" }, []string{"shares", "empty"}},
+		{"a piece id that is not an id", func(s *screen.Step) { s.Calendar.ID = "Events" }, []string{"calendar", `"Events"`}},
+		{"an empty piece id", func(s *screen.Step) { s.Links.ID = "" }, []string{"links", "id"}},
+		{"a piece label of 81 characters", func(s *screen.Step) { s.Links.Label = strings.Repeat("é", 81) }, []string{"links", "80"}},
+		{"a piece's empty text of 241 characters", func(s *screen.Step) { s.Process.Empty = strings.Repeat("e", 241) }, []string{"process", "240"}},
+		{"does on a piece that is not groups", func(s *screen.Step) { s.Figures.Does = "pickPeriod" }, []string{"figures", "does", "groups"}},
+		{"does on a process", func(s *screen.Step) { s.Process.Does = "movePerson" }, []string{"process", "does"}},
+		{"a groups piece with no does", func(s *screen.Step) { s.Groups.Does = "" }, []string{"groups", "does"}},
+		{"a groups piece whose does is no name", func(s *screen.Step) { s.Groups.Does = "move person" }, []string{"groups", "does"}},
+		{"a piece id that is a field's id", func(s *screen.Step) { s.Figures.ID = "note" }, []string{"figures", `"note"`}},
+		{"two pieces with one id", func(s *screen.Step) { s.Shares.ID = "visits" }, []string{"shares", `"visits"`}},
+		{"the last piece with the first's id", func(s *screen.Step) { s.Groups.ID = "visits" }, []string{"groups", `"visits"`}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			c := piecesContents(t)
+			tc.change(&c.Steps[0])
+			err := c.Check()
+			if err == nil {
+				t.Fatal("accepted")
+			}
+			for _, phrase := range tc.phrase {
+				if !strings.Contains(err.Error(), phrase) {
+					t.Fatalf("error %q does not hold %q", err, phrase)
+				}
+			}
+		})
+	}
+	// A piece id may be that of a fact, a notice, an action or a list: a
+	// move is reported beside the fields' values only.
+	c := piecesContents(t)
+	c.Steps[0].Actions = []screen.Action{{ID: "visits", Label: "Open", Weight: "primary", Does: "open"}}
+	if err := c.Check(); err != nil {
+		t.Fatalf("a piece with an action's id: %v", err)
+	}
+}
+
+func TestThePiecesWords(t *testing.T) {
+	want := map[screen.Role][]string{
+		"figures":  {"table", "when", "before", "change", "period", "day", "week", "month"},
+		"shares":   {"table", "part", "share", "before", "other"},
+		"calendar": {"table", "now", "more", "all-day"},
+		"links":    {"table", "from", "to", "link"},
+		"process":  {"table", "step", "then"},
+		"groups":   {"none", "group", "person"},
+	}
+	if len(screen.PieceWords) != len(want) {
+		t.Fatalf("PieceWords has %d rows, want %d", len(screen.PieceWords), len(want))
+	}
+	for role, words := range want {
+		if got := screen.PieceWords[role]; !slices.Equal(got, words) {
+			t.Errorf("the words of %s are %v, want %v", role, got, words)
+		}
+	}
+}
+
+// onlyPiece is piecesJSON's contents with the piece of the role alone, and
+// the words of that role alone.
+func onlyPiece(t *testing.T, role string) screen.Contents {
+	t.Helper()
+	c := piecesContents(t)
+	s := &c.Steps[0]
+	keep := *pieceOf(s, role)
+	s.Figures, s.Shares, s.Calendar, s.Links, s.Process, s.Groups = nil, nil, nil, nil, nil, nil
+	switch role {
+	case "figures":
+		s.Figures = &keep
+	case "shares":
+		s.Shares = &keep
+	case "calendar":
+		s.Calendar = &keep
+	case "links":
+		s.Links = &keep
+	case "process":
+		s.Process = &keep
+	case "groups":
+		s.Groups = &keep
+	}
+	words := map[string]string{}
+	for _, w := range screen.PieceWords[screen.Role(role)] {
+		words[w] = c.Words[w]
+	}
+	c.Words = words
+	return c
+}
+
+// A step with a piece needs the piece's words, since its drawing writes no
+// word of its own: contents without one, or with one empty, are refused,
+// naming the first missing word.
+func TestAPieceNeedsItsWords(t *testing.T) {
+	for _, role := range pieceRoles {
+		words := screen.PieceWords[screen.Role(role)]
+		if err := onlyPiece(t, role).Check(); err != nil {
+			t.Fatalf("%s with its words: %v", role, err)
+		}
+		for _, word := range words {
+			c := onlyPiece(t, role)
+			delete(c.Words, word)
+			err := c.Check()
+			if err == nil || !strings.Contains(err.Error(), role) || !strings.Contains(err.Error(), "word "+word) {
+				t.Errorf("%s without the word %s: %v", role, word, err)
+			}
+			c = onlyPiece(t, role)
+			c.Words[word] = ""
+			if err := c.Check(); err == nil || !strings.Contains(err.Error(), word) {
+				t.Errorf("%s with the word %s empty: %v", role, word, err)
+			}
+		}
+		c := onlyPiece(t, role)
+		c.Words = nil
+		if err := c.Check(); err == nil || !strings.Contains(err.Error(), "word "+words[0]) {
+			t.Errorf("%s with no words: %v, want the first, %s, named", role, err, words[0])
+		}
+		c = onlyPiece(t, role)
+		c.Words["unused"] = "Unused"
+		if err := c.Check(); err != nil {
+			t.Errorf("%s with a word more: %v", role, err)
+		}
+	}
+	c := validContents()
+	if err := c.Check(); err != nil {
+		t.Fatalf("contents with no piece need no piece's words: %v", err)
+	}
+}

@@ -37,7 +37,8 @@ func baseA(t testing.TB) screen.Arrangement {
 			Align: "start", Surface: "panel", Width: "narrow",
 			Actions: "full", Alternatives: "divider", Notices: "inline",
 			Brand: "mark-and-name", BrandSize: "large", Progress: "none", AsideSide: "start",
-			Collection: "cards",
+			Collection: "cards", Figures: "tiles", Shares: "pie", Calendar: "month",
+			Links: "web", Process: "across", Groups: "board",
 		},
 	}
 }
@@ -96,7 +97,7 @@ func refusals(t testing.TB) []refusal {
 	main := func(roles ...screen.Role) func(*screen.Arrangement) {
 		return func(a *screen.Arrangement) { a.Regions["main"] = roles }
 	}
-	return []refusal{
+	cases := []refusal{
 		{"frame grid", baseA, func(a *screen.Arrangement) { a.Frame = "grid" }, 1},
 		{"format 2", baseA, func(a *screen.Arrangement) { a.Format = 2 }, 1},
 		{"collection huge", baseA, func(a *screen.Arrangement) { a.Options.Collection = "huge" }, 1},
@@ -138,6 +139,39 @@ func refusals(t testing.TB) []refusal {
 		{"collection tiles without a list", baseA, func(a *screen.Arrangement) { a.Options.Collection = "tiles" }, 4},
 		{"collection rows without a list", baseA, func(a *screen.Arrangement) { a.Options.Collection = "rows" }, 4},
 	}
+	// Each piece's option: a value it does not know and none at all are
+	// refused as unknown; any value but the first, for a screen without the
+	// piece, changes nothing and is not the normal form.
+	for _, name := range pieceOptions {
+		values := optionValues(t, name)
+		set := func(value string) func(*screen.Arrangement) {
+			return func(a *screen.Arrangement) { a.Options.Set(name, value) }
+		}
+		cases = append(cases,
+			refusal{name + " huge", baseA, set("huge"), 1},
+			refusal{"no " + name, baseA, set(""), 1},
+		)
+		for _, value := range values[1:] {
+			cases = append(cases, refusal{name + " " + value + " without the piece", baseA, set(value), 4})
+		}
+	}
+	return cases
+}
+
+// pieceOptions are the options of the six pieces, in the option table's
+// order: each is named as its role is.
+var pieceOptions = []string{"figures", "shares", "calendar", "links", "process", "groups"}
+
+// optionValues returns the values of the option of the name, in order.
+func optionValues(t testing.TB, name string) []string {
+	t.Helper()
+	for _, o := range screen.AllOptions {
+		if o.Name == name {
+			return o.Values
+		}
+	}
+	t.Fatalf("no option %s", name)
+	return nil
 }
 
 func TestCheckRefuses(t *testing.T) {
@@ -372,5 +406,179 @@ func TestMainOrders(t *testing.T) {
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("with notices: %v, want %v", got, want)
+	}
+}
+
+// pieceShape is a shape with the pieces and the roles a screen of pieces
+// may have beside them.
+func pieceShape(pieces ...screen.Role) screen.Shape {
+	roles := []screen.Role{"brand", "title"}
+	return screen.Shape{Screen: "a/b", Hash: "pieces", Roles: append(roles, pieces...)}
+}
+
+// centerOf is an arrangement of the shape in the frame center, every role
+// in main in the order given.
+func centerOf(t testing.TB, s screen.Shape, main ...screen.Role) screen.Arrangement {
+	o := baseD(t).Options
+	return screen.Arrangement{
+		Format: 1, Screen: s.Screen, Shape: s.Hash, Frame: "center",
+		Regions: map[screen.Region][]screen.Role{"main": main},
+		Options: o,
+	}
+}
+
+func TestThePiecesOptionsFollowCollection(t *testing.T) {
+	want := map[string][]string{
+		"figures":  {"tiles", "hero", "grid", "table"},
+		"shares":   {"pie", "bars", "parts", "table"},
+		"calendar": {"month", "week", "agenda", "line"},
+		"links":    {"web", "layers", "outline", "table"},
+		"process":  {"across", "down", "lanes", "steps"},
+		"groups":   {"board", "panes", "table"},
+	}
+	var names []string
+	for _, o := range screen.AllOptions {
+		names = append(names, o.Name)
+	}
+	at := slices.Index(names, "collection")
+	if at < 0 || !slices.Equal(names[at+1:], pieceOptions) {
+		t.Fatalf("options %v, want the six pieces' after collection: %v", names, pieceOptions)
+	}
+	for _, name := range pieceOptions {
+		if got := optionValues(t, name); !slices.Equal(got, want[name]) {
+			t.Errorf("option %s takes %v, want %v", name, got, want[name])
+		}
+	}
+}
+
+// Each piece's option takes every one of its values for a screen with the
+// piece, keeps it when normalised, refuses another; and for a screen
+// without the piece it is normalised to its first value.
+func TestEveryPieceTakesEachValueOfItsOption(t *testing.T) {
+	for _, name := range pieceOptions {
+		role := screen.Role(name)
+		s := pieceShape(role)
+		a := centerOf(t, s, "brand", "title", role)
+		values := optionValues(t, name)
+		for _, value := range values {
+			b := with(a, func(b *screen.Arrangement) { b.Options.Set(name, value) })
+			if err := screen.Check(b, s); err != nil {
+				t.Errorf("%s %s for a screen with it: %v", name, value, err)
+			}
+			if got, _ := screen.Normalize(b, s).Options.Get(name); got != value {
+				t.Errorf("Normalize changed %s %s to %s for a screen with it", name, value, got)
+			}
+			without := with(baseA(t), func(b *screen.Arrangement) { b.Options.Set(name, value) })
+			if got, _ := screen.Normalize(without, addPasskey(t)).Options.Get(name); got != values[0] {
+				t.Errorf("Normalize kept %s %s for a screen without it, want %s", name, got, values[0])
+			}
+		}
+		b := with(a, func(b *screen.Arrangement) { b.Options.Set(name, "spiral") })
+		var p *screen.Problem
+		if err := screen.Check(b, s); !errors.As(err, &p) || p.Rule != 1 {
+			t.Errorf("%s spiral: %v, want rule 1", name, err)
+		}
+	}
+}
+
+// A piece goes in main only: an aside, a bar, a rail or a backdrop that
+// holds one is refused under rule 2.
+func TestAPieceOutsideMainIsRefused(t *testing.T) {
+	for _, name := range pieceOptions {
+		role := screen.Role(name)
+		s := pieceShape(role, "progress")
+		base := centerOf(t, s, "brand", "progress", "title", role)
+		base.Options.Progress = "dots"
+		if err := screen.Check(base, s); err != nil {
+			t.Fatalf("%s in main: %v", name, err)
+		}
+		for frame, regions := range map[screen.Frame]map[screen.Region][]screen.Role{
+			"split": {"aside": {"brand", role}, "main": {"progress", "title"}},
+			"top":   {"bar": {"brand", role}, "main": {"progress", "title"}},
+			"rail":  {"rail": {"progress", role}, "main": {"brand", "title"}},
+			"full":  {"backdrop": {"brand", role}, "main": {"progress", "title"}},
+		} {
+			a := with(base, func(a *screen.Arrangement) {
+				a.Frame = frame
+				a.Regions = regions
+			})
+			var p *screen.Problem
+			err := screen.Check(screen.Normalize(a, s), s)
+			if !errors.As(err, &p) || p.Rule != 2 || !strings.Contains(p.Reason, name) {
+				t.Errorf("%s in the %s frame's side: %v, want rule 2 naming it", name, frame, err)
+			}
+		}
+	}
+}
+
+// The pieces read after facts and before fields, in the order figures,
+// shares, calendar, links, process, groups.
+func TestReadingOrderWithPieces(t *testing.T) {
+	all := []screen.Role{"brand", "title", "lead", "notices", "fields", "actions", "facts", "collection",
+		"figures", "shares", "calendar", "links", "process", "groups"}
+	s := screen.Shape{Screen: "a/b", Hash: "all", Roles: all}
+	got := sortedOrders(screen.MainOrders(s, all))
+	want := []string{
+		"brand notices title lead facts figures shares calendar links process groups fields actions collection",
+		"brand notices title lead facts figures shares calendar links process groups fields collection actions",
+		"brand title lead facts figures shares calendar links process groups notices fields actions collection",
+		"brand title lead facts figures shares calendar links process groups notices fields collection actions",
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("every role: %v, want %v", got, want)
+	}
+	if got, want := screen.MainOrder, []screen.Role{"brand", "progress", "title", "lead", "facts",
+		"figures", "shares", "calendar", "links", "process", "groups",
+		"fields", "collection", "actions", "alternatives", "legal"}; !slices.Equal(got, want) {
+		t.Fatalf("MainOrder = %v, want %v", got, want)
+	}
+
+	// With no fields, notices come before the actions, after the pieces.
+	s = screen.Shape{Screen: "a/b", Hash: "pieces", Roles: []screen.Role{"brand", "title", "notices", "actions", "figures", "groups"}}
+	got = sortedOrders(screen.MainOrders(s, []screen.Role{"title", "notices", "actions", "figures", "groups"}))
+	want = []string{"notices title figures groups actions", "title figures groups notices actions"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("pieces, notices and actions: %v, want %v", got, want)
+	}
+
+	s = pieceShape("figures", "shares")
+	for _, main := range [][]screen.Role{
+		{"brand", "title", "shares", "figures"},
+		{"brand", "figures", "title", "shares"},
+	} {
+		var p *screen.Problem
+		if err := screen.Check(centerOf(t, s, main...), s); !errors.As(err, &p) || p.Rule != 3 {
+			t.Errorf("main %v: %v, want rule 3", main, err)
+		}
+	}
+	if err := screen.Check(centerOf(t, s, "brand", "title", "figures", "shares"), s); err != nil {
+		t.Errorf("figures then shares: %v", err)
+	}
+	s = screen.Shape{Screen: "a/b", Hash: "pieces", Roles: []screen.Role{"brand", "title", "fields", "process"}}
+	var p *screen.Problem
+	if err := screen.Check(centerOf(t, s, "brand", "title", "fields", "process"), s); !errors.As(err, &p) || p.Rule != 3 {
+		t.Errorf("a piece after fields: %v, want rule 3", err)
+	}
+}
+
+// An arrangement saved before the pieces' options were added lacks them: it
+// still reads, and fails rule 1, so it is never drawn.
+func TestAnArrangementWithoutThePiecesOptionsIsRefused(t *testing.T) {
+	data, err := json.Marshal(baseA(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	six := `,"figures":"tiles","shares":"pie","calendar":"month","links":"web","process":"across","groups":"board"`
+	former := strings.Replace(string(data), six, "", 1)
+	if former == string(data) {
+		t.Fatalf("the arrangement does not hold the six options as %s: %s", six, data)
+	}
+	a, err := screen.ParseArrangement([]byte(former))
+	if err != nil {
+		t.Fatalf("an arrangement without the six options does not read: %v", err)
+	}
+	var p *screen.Problem
+	if err := screen.Check(a, addPasskey(t)); !errors.As(err, &p) || p.Rule != 1 || !strings.Contains(p.Reason, "figures") {
+		t.Fatalf("an arrangement without the six options: %v, want rule 1 naming figures", err)
 	}
 }

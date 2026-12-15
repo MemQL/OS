@@ -292,11 +292,11 @@ type parts struct {
 	Versions map[string][]generate.Made `json:"versions"`
 	Looks    []view.LookValues          `json:"looks"`
 	Kits     map[string]kitPart         `json:"kits"`
-	Examples []examples.Kind            `json:"examples"` // the example screens, each with its ways
+	Examples []examples.Kind            `json:"examples"` // every example screen, each with its ways
 }
 
 func TestGoldenParts(t *testing.T) {
-	p := parts{Screens: shipped(), Versions: map[string][]generate.Made{}, Kits: map[string]kitPart{}, Examples: examples.Kinds()}
+	p := parts{Screens: shipped(), Versions: map[string][]generate.Made{}, Kits: map[string]kitPart{}, Examples: examples.All()}
 	for _, c := range p.Screens {
 		made := generate.Starters(c.Shape())
 		if len(made) != 8 {

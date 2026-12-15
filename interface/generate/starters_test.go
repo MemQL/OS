@@ -156,6 +156,75 @@ func TestEveryStarterFitsEveryScreenOfTheCatalogue(t *testing.T) {
 			if c := m.Arrangement.Options.Collection; c != "cards" {
 				t.Errorf("%s %s: collection %q, want cards", s.Screen, m.Origin.Choices["name"], c)
 			}
+			for _, name := range pieceOptions {
+				if got, _ := m.Arrangement.Options.Get(name); got != firstValue(t, name) {
+					t.Errorf("%s %s: %s %q, want %s", s.Screen, m.Origin.Choices["name"], name, got, firstValue(t, name))
+				}
+			}
+		}
+	}
+}
+
+// pieceOptions are the options of the six pieces, each named as its role is.
+var pieceOptions = []string{"figures", "shares", "calendar", "links", "process", "groups"}
+
+// optionValues returns the values of the option of the name, in order.
+func optionValues(t testing.TB, name string) []string {
+	t.Helper()
+	for _, o := range screen.AllOptions {
+		if o.Name == name {
+			return o.Values
+		}
+	}
+	t.Fatalf("no option %s", name)
+	return nil
+}
+
+func firstValue(t testing.TB, name string) string {
+	t.Helper()
+	return optionValues(t, name)[0]
+}
+
+// pieceShapes are, for each piece, a shape with the piece alone and one with
+// the piece beside a list and the actions of a step.
+func pieceShapes() map[string][]screen.Shape {
+	out := map[string][]screen.Shape{}
+	for _, name := range pieceOptions {
+		role := screen.Role(name)
+		out[name] = []screen.Shape{
+			{Screen: "test/" + name, Hash: name, Roles: []screen.Role{screen.RoleBrand, screen.RoleTitle, role}},
+			{Screen: "test/" + name + "-list", Hash: name + "-list", Roles: []screen.Role{screen.RoleBrand, screen.RoleTitle,
+				screen.RoleActions, screen.RoleCollection, role}},
+		}
+	}
+	return out
+}
+
+// A screen with a piece has starters, each passing the checks, wide, with the
+// piece's option at its first value and every other piece's at its own.
+func TestStartersOfAScreenWithAPiece(t *testing.T) {
+	for name, shapes := range pieceShapes() {
+		for _, s := range shapes {
+			made := generate.Starters(s)
+			if len(made) < 6 {
+				t.Fatalf("%v: %d starters, want at least 6: %v", s.Roles, len(made), names(made))
+			}
+			checkMade(t, s, made)
+			for _, m := range made {
+				starter := m.Origin.Choices["name"]
+				if w := m.Arrangement.Options.Width; w != "wide" {
+					t.Errorf("%v %s: width %q, want wide", s.Roles, starter, w)
+				}
+				for _, other := range pieceOptions {
+					if got, _ := m.Arrangement.Options.Get(other); got != firstValue(t, other) {
+						t.Errorf("%v %s: %s %q, want %s", s.Roles, starter, other, got, firstValue(t, other))
+					}
+				}
+				main := m.Arrangement.Regions[screen.RegionMain]
+				if !slices.Contains(main, screen.Role(name)) {
+					t.Errorf("%v %s: main %v does not hold %s", s.Roles, starter, main, name)
+				}
+			}
 		}
 	}
 }
@@ -186,39 +255,39 @@ func TestStartersOfAListScreen(t *testing.T) {
 
 // TestStartersWithoutAListAreUnchanged holds the starters of the sign-in
 // screens to the ids they had before starters were made for a list. The ids
-// changed once since, on purpose, when density left the options and
-// collection joined them.
+// changed twice since, on purpose: when density left the options and
+// collection joined them, and when the six pieces' options joined them.
 func TestStartersWithoutAListAreUnchanged(t *testing.T) {
 	want := map[string][]string{
 		"identity/sign-in": {
-			"145651eeb46813c351e41946312a545b0eb78aa66a90294fb1e776294739e24b",
-			"03af6c5be503a3db9fbf1acf86d3e2c892ab0fbf876e677c59c3ca7b7e875e17",
-			"14e5bab4d207b39dbb5250b94d45ca7aa1e619e55785cf0c33914a3044c8577b",
-			"c344f033c6714bf0b5c96e3248479ef741c113efd40b860462e4d3c2309a2283",
-			"e5881ceac3323f0fed5396bc537296021f088e31f734d3efac479617fe676dec",
-			"2db4c023f8873ea95eedfec2b7d19a39b5c2d801756bc8ccd5799a69fa0cf723",
-			"977f66bcc9923e9dceedee83b0635a449b0f2607ff55853a81998894ded0a1c6",
-			"be90b010d24cd81c62dce3a37582604b7fc4ceced3b61117862f28462c6f4a7f",
+			"8830299f2147441a3b82a2a971b349d8499fe87a511180e9998eb48ae947a185",
+			"b4a51c2311d70b7499d6a8205ff3412a45b5e8f2c7082a946206d6ff0da6d876",
+			"1321f2100cb2140bdcd9c3c7f27820815b4a991c0417f6fd948f67cbc6b43f2e",
+			"cc496503c27aff69fc8b83e6928138caa82aa33135751ad9c1853c3d48b48326",
+			"33f28da06f8d98023dc39457b036b27cbb72a9e9b150cce177d9e86b37b078b1",
+			"94bb048e7b668da83da30c929a6b9e8f9e1c6740b23fba88055cdab35b63f21d",
+			"a8715cc1eaaf27d7285cd355a0326ef0223f9202cf8434a478d01eb43792982b",
+			"4fcd0f1bf61f71d4884e8f217b49dc67293bcaba4241c4e0edf52adb7888330e",
 		},
 		"identity/add-passkey": {
-			"767da10df5b2460ff7cb53cc8df4dc416779b6a63837d16b440b2f7bbd9c7407",
-			"e717f4c03cee36a3867117dcf90f04d8d7a5ee8aa4b424ac4a961d247f3bfa8d",
-			"a57243fdc693ee23ce6f14ab4f58cb06c3b469bad057973dda155b310aba5377",
-			"90c5b0ca3825122bb22d7889dbf91ef659668df160f9af1fddd248e212dcab05",
-			"c68a008377226e77f8481f910ebecc6b05671fa7fe12956540a757499d88f5df",
-			"a0b7f460e4ebc6a1629ce69334f7926c99485f569c6af889341601e0e983fffe",
-			"b1affc9bd429330c86d6c973844252445cd07fcc64f41c8352b12d26a57ca141",
-			"d979b0819b09e3f76d4327ca3f7e13eeb4e3fba1ad3a7af1f5dd184c55628bc3",
+			"a48b48529c5f3f0f649e3312ef9545180419ea9691c7759ef26153b52c7b92c1",
+			"e9aa9ab1b5a26aec0af3a021a011a4cfb4d03f9ad98eee88e86176d82e0f7999",
+			"eeb78c0fdbd7cf97e2832c94a6b60dcf350871bbd1aec4e671ad2a3cf5189562",
+			"7fc5c0456876e6d8b338c79b61d1e3ed0b1ecb4bb7c2c76cfa06fbaf9a1d8137",
+			"7576144427fc11c6791f6244ad3ae20295f65c02e2f7de8faa7bc16dc7883f24",
+			"6403e9dd2a15252f49fa5dc67f11d51ea883d6d8c65768a7e75277b6b6e2078e",
+			"ddca956c74cd20909459348b6842e01ec9749956658693b5744a297563861272",
+			"3140a82f8ebab2f22c005343490c98b1a2cdee0ca5724be9617f0375b3c83d17",
 		},
 		"identity/signed-out": {
-			"0dde24179fa47126daec66aeb8b163608a81d6e1a1fb70dc05808eb0b2c13ab8",
-			"eb8287fcde2f0d0ea99a4d47421276082cdcab61210d8db854f76123213a77ef",
-			"2bad94b0d9aefb19ff51a0aec86625943d730266f9db9afda58fa96c60829780",
-			"9652f4dc9a0c8cee6842237b673930c456760e1c2a1ad0e0b3c6c4e71c4e441a",
-			"f6b3362371d29c8f533c0363d7fa021cb3ec8d9704a129fc83a9886476b6245b",
-			"f656346d32f12961afe7729bba8c6647bc354e53940c89c2b7cc950f194a4d15",
-			"16d0fc9e52bcaaed990a51ef5f2e27ccd12717d9198b8e74a28db571f9ae0328",
-			"e68f62e02eb7509954a069ed0732493a282d619186520d92ab536ea4a34ee35d",
+			"1cd965aa0b47599ba07e6666fdadf668c7eb8310c593c5dc90bbaaf873aa1fd9",
+			"003f0480b1fdc5aa53dc451fd2d470c7e75999c4c29805ea1d93234869be5a5b",
+			"c24af83d0fc3daeb8c60c48f90b55b255c14bfc857209874ff5bf6ed26ef6eb8",
+			"e9ee28bf8f4017481224e2b592f7eb9d6e54411ebe6f86bf3dfad7e655d245ec",
+			"46f64d9639ba5e7c5e68e047ce94a0b039032aa6cd4fd098714b9286b4871ce8",
+			"edbf7dc066d47b206a53a16da811d050b7081ceb167410f80e16aeb66f29a98f",
+			"8ca2b1893aa18fecfb2300f1c90e8a9a668a4ee5928b30b309139406efe9a555",
+			"ec50cd5e8f0c1ca083f84a03d065711a3f2e296764b00b8d4a6cba086366f8f2",
 		},
 	}
 	for name, ids := range want {

@@ -84,7 +84,7 @@ func Handler(o Options) http.Handler {
 // newGallery makes the gallery and the routes Handler serves.
 func newGallery(o Options) (*http.ServeMux, *gallery) {
 	g := &gallery{seed: o.Seed, kits: o.Kits}
-	g.state.Examples = examples.Kinds()
+	g.state.Examples = examples.All()
 	for _, e := range catalogue.All() {
 		c := e.Contents
 		g.state.Screens = append(g.state.Screens, screenState{Name: c.Screen, Contents: c, Versions: generate.Starters(c.Shape())})

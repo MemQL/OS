@@ -1,5 +1,7 @@
 package screen
 
+import "slices"
+
 // Normalize returns the arrangement in normal form for the shape: each
 // option that changes nothing for it takes its fixed value, and every region
 // of the frame is listed, an empty one as an empty list. So two versions
@@ -46,6 +48,13 @@ func Normalize(a Arrangement, s Shape) Arrangement {
 	}
 	if !s.Has(RoleCollection) {
 		o.Collection = "cards"
+	}
+	// Each piece's option is named as its role is; without the role it
+	// takes its first value.
+	for _, option := range AllOptions {
+		if r := Role(option.Name); slices.Contains(PieceRoles, r) && !s.Has(r) {
+			*o.field(option.Name) = option.Values[0]
+		}
 	}
 	return a
 }

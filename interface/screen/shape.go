@@ -23,13 +23,26 @@ const (
 	RoleProgress     Role = "progress"
 	RoleLegal        Role = "legal"
 	RoleCollection   Role = "collection"
+
+	// The pieces: each drawn from data the flow hands it.
+	RoleFigures  Role = "figures"
+	RoleShares   Role = "shares"
+	RoleCalendar Role = "calendar"
+	RoleLinks    Role = "links"
+	RoleProcess  Role = "process"
+	RoleGroups   Role = "groups"
 )
 
 // AllRoles lists every role, in a fixed order.
 var AllRoles = []Role{
 	RoleBrand, RoleTitle, RoleLead, RoleNotices, RoleFields, RoleActions,
 	RoleAlternatives, RoleFacts, RoleProgress, RoleLegal, RoleCollection,
+	RoleFigures, RoleShares, RoleCalendar, RoleLinks, RoleProcess, RoleGroups,
 }
+
+// PieceRoles lists the roles of the pieces a step may have, in AllRoles
+// order. Each piece's option of the arrangement is named as its role is.
+var PieceRoles = []Role{RoleFigures, RoleShares, RoleCalendar, RoleLinks, RoleProcess, RoleGroups}
 
 // Roles lists the roles the contents use: brand and title always, the others
 // when any step uses them, in AllRoles order.
@@ -42,6 +55,9 @@ func (c Contents) Roles() []Role {
 		used[RoleActions] = used[RoleActions] || len(s.Actions) > 0
 		used[RoleFacts] = used[RoleFacts] || len(s.Facts) > 0
 		used[RoleCollection] = used[RoleCollection] || s.Collection != nil
+		for _, r := range PieceRoles {
+			used[r] = used[r] || *s.pieceAt(r) != nil
+		}
 	}
 	var roles []Role
 	for _, r := range AllRoles {

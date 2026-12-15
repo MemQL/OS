@@ -55,11 +55,11 @@ var screenSources = []struct {
 		}
 		return out
 	}},
-	// Every example a first visit is shown, in each of its ways, with its
-	// sample.
+	// Every example, in each of its ways, with its sample: those the welcome
+	// offers and those it does not offer yet.
 	{"examples", func() []measuredScreen {
 		var out []measuredScreen
-		for _, k := range examples.Kinds() {
+		for _, k := range examples.All() {
 			m := measuredScreen{name: "example/" + k.ID, contents: k.Contents, sample: &k.State}
 			for _, w := range k.Ways {
 				m.arrangements = append(m.arrangements, w.Arrangement)

@@ -1,5 +1,5 @@
 import { test, ok, same } from "./harness";
-import { fallbackArrangement, parseView, ROLES } from "../src/view";
+import { fallbackArrangement, parseView, PIECE_ROLES, ROLES, rolesOf, type Contents, type PieceRole } from "../src/view";
 import golden from "./data/view.sign-in.json";
 import builtin from "../src/builtin/views.json";
 
@@ -87,12 +87,95 @@ test("a view with no contents is refused", () => {
   ok(threw, "parseView did not throw");
 });
 
-test("the page knows the eleven roles", () => {
+test("the page knows the seventeen roles, the six pieces last", () => {
   same(
     ROLES,
-    ["brand", "title", "lead", "notices", "fields", "actions", "alternatives", "facts", "progress", "legal", "collection"],
+    ["brand", "title", "lead", "notices", "fields", "actions", "alternatives", "facts", "progress", "legal", "collection",
+      "figures", "shares", "calendar", "links", "process", "groups"],
     "roles",
   );
+  same(PIECE_ROLES, ["figures", "shares", "calendar", "links", "process", "groups"], "the pieces' roles");
+});
+
+/** Each piece's option and its values, the first the one for a screen without the piece. */
+const PIECE_OPTIONS: Record<PieceRole, string[]> = {
+  figures: ["tiles", "hero", "grid", "table"],
+  shares: ["pie", "bars", "parts", "table"],
+  calendar: ["month", "week", "agenda", "line"],
+  links: ["web", "layers", "outline", "table"],
+  process: ["across", "down", "lanes", "steps"],
+  groups: ["board", "panes", "table"],
+};
+
+/** The golden view with the piece of the role in its first step, placed last in main, its option the value. */
+function withPiece(role: PieceRole, value: string): any {
+  const raw = copy();
+  raw.contents.steps[0][role] = { id: `the-${role}`, label: "Numbers", empty: "Nothing yet.", ...(role === "groups" ? { does: "movePerson" } : {}) };
+  raw.arrangement.regions.main.push(role);
+  raw.arrangement.options[role] = value;
+  return raw;
+}
+
+test("a view whose contents use a piece parses, its arrangement kept, in each value of the piece's option", () => {
+  for (const role of PIECE_ROLES) {
+    for (const value of PIECE_OPTIONS[role]) {
+      const { view, fellBack } = parseView(withPiece(role, value));
+      ok(!fellBack, `${role} ${value} fell back`);
+      same(view.arrangement.options[role], value, `the option ${role}`);
+      ok(view.arrangement.regions.main?.includes(role), `${role} is not in main`);
+      same(view.contents.steps[0]?.[role]?.label, "Numbers", `the ${role} piece's label`);
+    }
+  }
+  const groups = parseView(withPiece("groups", "board")).view;
+  same(groups.contents.steps[0]?.groups?.does, "movePerson", "what a move in groups does");
+});
+
+test("an arrangement that lacks a piece's option, or takes another value, falls back", () => {
+  for (const role of PIECE_ROLES) {
+    const raw = copy();
+    delete raw.arrangement.options[role];
+    ok(parseView(raw).fellBack, `an arrangement without ${role} did not fall back`);
+    ok(parseView(withPiece(role, "spiral")).fellBack, `${role} spiral did not fall back`);
+  }
+  same(parseView(copy()).view.arrangement.options.figures, "tiles", "the golden view's figures");
+});
+
+test("a view that leaves out a piece its contents use falls back, and the built-in arrangement places it", () => {
+  for (const role of PIECE_ROLES) {
+    const raw = withPiece(role, PIECE_OPTIONS[role][0]!);
+    raw.arrangement.regions.main = raw.arrangement.regions.main.filter((r: string) => r !== role);
+    const { view, fellBack } = parseView(raw);
+    ok(fellBack, `${role}: did not fall back`);
+    ok(view.arrangement.regions.main?.includes(role), `${role}: the built-in arrangement does not place it`);
+  }
+});
+
+test("the roles of contents with pieces, and the built-in arrangement of them", () => {
+  const contents: Contents = {
+    format: 1,
+    screen: "test/pieces",
+    steps: [
+      { id: "one", title: "One", lead: "Lead.", fields: [{ id: "note", label: "Note", kind: "text", required: false }],
+        figures: { id: "a", label: "A", empty: "None." }, groups: { id: "b", label: "B", empty: "None.", does: "movePerson" } },
+      { id: "two", title: "Two", notices: [{ id: "n", tone: "info", text: "Note." }], actions: [{ id: "go", label: "Go", weight: "primary", does: "go" }],
+        shares: { id: "c", label: "C", empty: "None." }, calendar: { id: "d", label: "D", empty: "None." },
+        links: { id: "e", label: "E", empty: "None." }, process: { id: "f", label: "F", empty: "None." } },
+    ],
+  };
+  same(rolesOf(contents), ["brand", "title", "lead", "notices", "fields", "actions",
+    "figures", "shares", "calendar", "links", "process", "groups"], "the roles");
+  const a = fallbackArrangement(contents);
+  same(a.regions.main, ["brand", "title", "lead", "figures", "shares", "calendar", "links", "process", "groups",
+    "notices", "fields", "actions"], "main of the built-in arrangement");
+  for (const role of PIECE_ROLES) {
+    same(a.options[role], PIECE_OPTIONS[role][0], `the built-in ${role}`);
+  }
+  const none = rolesOf({ format: 1, screen: "test/none", steps: [{ id: "one", title: "One" }] });
+  same(none, ["brand", "title"], "the roles of contents with no piece");
+  for (const role of PIECE_ROLES) {
+    same(fallbackArrangement({ format: 1, screen: "test/none", steps: [{ id: "one", title: "One" }] }).options[role],
+      PIECE_OPTIONS[role][0], `the built-in ${role} with no piece`);
+  }
 });
 
 test("a view with facts, a collection and a choice parses", () => {

@@ -71,10 +71,13 @@ var RegionMust = map[Region]Role{
 var SideOrder = []Role{RoleBrand, RoleProgress, RoleLegal}
 
 // MainOrder is the order of roles inside main, without notices. MainOrders
-// gives the freedoms it allows.
+// gives the freedoms it allows. The pieces read after the facts and before
+// the fields, as a report does: what it is, then its figures, then what to
+// do. They go in main only.
 var MainOrder = []Role{
-	RoleBrand, RoleProgress, RoleTitle, RoleLead, RoleFacts, RoleFields,
-	RoleCollection, RoleActions, RoleAlternatives, RoleLegal,
+	RoleBrand, RoleProgress, RoleTitle, RoleLead, RoleFacts,
+	RoleFigures, RoleShares, RoleCalendar, RoleLinks, RoleProcess, RoleGroups,
+	RoleFields, RoleCollection, RoleActions, RoleAlternatives, RoleLegal,
 }
 
 // Option names one option of an arrangement and the values it may take, in a
@@ -84,7 +87,8 @@ type Option struct {
 	Values []string
 }
 
-// AllOptions lists every option, by its JSON name.
+// AllOptions lists every option, by its JSON name. The first value of an
+// option that serves one role is the one a shape without the role takes.
 var AllOptions = []Option{
 	{"align", []string{"start", "center"}},
 	{"surface", []string{"plain", "panel"}},
@@ -97,6 +101,12 @@ var AllOptions = []Option{
 	{"progress", []string{"none", "dots", "bar", "steps"}},
 	{"asideSide", []string{"start", "end"}},
 	{"collection", []string{"cards", "tiles", "rows"}},
+	{"figures", []string{"tiles", "hero", "grid", "table"}},   // counters then charts, one big number, small charts, a table
+	{"shares", []string{"pie", "bars", "parts", "table"}},     // parts: one bar in parts
+	{"calendar", []string{"month", "week", "agenda", "line"}}, // week: by the hour; line: a timeline
+	{"links", []string{"web", "layers", "outline", "table"}},  // layers: left to right
+	{"process", []string{"across", "down", "lanes", "steps"}}, // lanes: by who does it; steps: numbered
+	{"groups", []string{"board", "panes", "table"}},           // board: people dragged into groups; panes: ticked
 }
 
 // Arrangement says where each role of a screen sits and how it is drawn. It
@@ -124,6 +134,12 @@ type Options struct {
 	Progress     string `json:"progress"`
 	AsideSide    string `json:"asideSide"`
 	Collection   string `json:"collection"` // how a list's items are drawn
+	Figures      string `json:"figures"`    // how a step's figures are drawn; so for each piece, by its role
+	Shares       string `json:"shares"`
+	Calendar     string `json:"calendar"`
+	Links        string `json:"links"`
+	Process      string `json:"process"`
+	Groups       string `json:"groups"`
 }
 
 // field returns the option of the given JSON name, or nil.
@@ -151,6 +167,18 @@ func (o *Options) field(name string) *string {
 		return &o.AsideSide
 	case "collection":
 		return &o.Collection
+	case "figures":
+		return &o.Figures
+	case "shares":
+		return &o.Shares
+	case "calendar":
+		return &o.Calendar
+	case "links":
+		return &o.Links
+	case "process":
+		return &o.Process
+	case "groups":
+		return &o.Groups
 	}
 	return nil
 }

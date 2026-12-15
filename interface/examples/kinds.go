@@ -2,10 +2,12 @@ package examples
 
 import "maps"
 
-// drafts returns the four kinds, in order: their contents, sample values and
-// how each way is made. Each way begins from a starter and sets the options
-// its label names; every other option it sets is the same in all the kind's
-// ways, so the ways differ in what their labels say and not by accident.
+// drafts returns every kind, in order: their contents, sample values and
+// how each way is made. A new kind's draft goes at the end; it reaches the
+// welcome only when its id joins the welcome's list. Each way begins from a
+// starter and sets the options its label names; every other option it sets
+// is the same in all the kind's ways, so the ways differ in what their
+// labels say and not by accident.
 func drafts() []draft {
 	return []draft{
 		{
