@@ -16,8 +16,10 @@ package live
 // with os-deploy, as TestDeployCommandLive runs it: twice, the second run
 // changing nothing; the journey they hold is turned on only once its short
 // wait is allowed, and is not changed by a file while it is on; and the status
-// reads what the files made. Last, the owner alone makes the instance's link
-// key with os-deploy and rotates it, and the status names both keys.
+// reads what the files made. Then the owner alone makes the instance's link
+// key with os-deploy and rotates it, and the status names both keys. Last, the
+// owner chooses the host an organization's email links open on: only one that
+// serves its live site is taken, and the status says whether it still does.
 
 import (
 	"bytes"
@@ -39,11 +41,13 @@ import (
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/database/dbtest"
+	"github.com/MemQL/Engine/component/filestore"
 	"github.com/MemQL/Engine/component/language/parser"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/Engine/component/secret"
 	"github.com/MemQL/Engine/sdk/go/client"
 	"github.com/MemQL/OS/campaigns"
+	"github.com/MemQL/OS/deployables/sites"
 	"github.com/uptrace/bun/driver/pgdriver"
 )
 
@@ -849,6 +853,143 @@ func TestCampaignsLive(t *testing.T) {
 		if strings.Contains(printed.String(), key) || strings.Contains(fmt.Sprint(status), key) {
 			t.Error("os-deploy printed a link key")
 		}
+	}
+
+	// 16. A live site, links-shop at links-shop.example.test in self, is made,
+	// and www.links-shop.example bound to it, as custom_domain_live_test.go
+	// makes them. email-links refuses the site's sandbox host, and the binding
+	// while it waits for its DNS records, each with its sentence, and stores
+	// nothing: email-status shows no link host, and still the connect sentence
+	// first.
+	files, err := filestore.OpenDir(os.Getenv("MEMQL_FILE_STORAGE_DIR"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const linksSite = "links-shop"
+	bundle, err := sites.UploadBundle(ctx, files, linksSite, map[string][]byte{"index.html": []byte("links shop")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner.mustRows(t, ctx, "createSite", call(t, "mutation createSite", map[string]any{
+		"siteId": linksSite, "hostname": "links-shop.example.test", "accountId": "self", "kind": "static", "bundleRef": bundle, "status": "live",
+	}))
+	added := owner.mustRows(t, ctx, "customDomainAdd", call(t, "builtin customDomainAdd", map[string]any{"siteId": linksSite, "hostname": "www.links-shop.example"}))
+	if len(added) != 1 || added[0]["status"] != "pending_dns" || added[0]["domainId"] == nil {
+		t.Fatalf("customDomainAdd answered %v", added)
+	}
+	domainID := fmt.Sprint(added[0]["domainId"])
+	const (
+		sandboxSentence    = "test--links-shop.example.test is a site's private sandbox. Email links open on the site's production hostname or one of its live custom domains."
+		notServingSentence = "www.links-shop.example does not serve the site links-shop.example.test. Use the site's production hostname or one of its live custom domains."
+	)
+	emailLinks := func(hostname string) (map[string]any, string, error) {
+		t.Helper()
+		return osDeploy("email-links", "--account", "self", "--site", linksSite, "--hostname", hostname)
+	}
+	for host, sentence := range map[string]string{"test--links-shop.example.test": sandboxSentence, "www.links-shop.example": notServingSentence} {
+		if out, said, err := emailLinks(host); err == nil || said != sentence {
+			t.Errorf("email-links --hostname %s printed %v and %q, want the failure %q", host, out, said, sentence)
+		}
+	}
+	// readinessNow is the readiness email-status prints for self.
+	readinessNow := func() map[string]any {
+		t.Helper()
+		status, said, err := osDeploy("email-status", "--account", "self")
+		if err != nil {
+			t.Fatalf("email-status: %v: %s", err, said)
+		}
+		readiness, _ := status["readiness"].(map[string]any)
+		return readiness
+	}
+	linksOf := func(readiness map[string]any) map[string]any {
+		links, _ := readiness["links"].(map[string]any)
+		return links
+	}
+	noLinks := map[string]any{"hostname": "", "siteId": "", "serving": false}
+	if readiness := readinessNow(); !maps.Equal(linksOf(readiness), noLinks) || readiness["reason"] != connectSentence {
+		t.Errorf("after the refused hosts, email-status printed the readiness %v, want the links %v and still %q", readiness, noLinks, connectSentence)
+	}
+
+	// 17. The site's production hostname is taken, and the same again saves
+	// nothing. The row is stored with the account and the site canonical, by
+	// the owner, and the instance finds it by the account in either spelling;
+	// the owner's client does not read it.
+	for _, saved := range []bool{true, false} {
+		out, said, err := emailLinks("links-shop.example.test")
+		if want := map[string]any{"accountId": "self", "siteId": linksSite, "hostname": "links-shop.example.test", "saved": saved}; err != nil || !maps.Equal(out, want) {
+			t.Fatalf("email-links printed %v (%v %s), want %v", out, err, said, want)
+		}
+	}
+	linksReader, err := memql.ContextAsInstance(ctx, "system:campaigns:links")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, account := range []string{"self", "v1:accounts:account:self"} {
+		res, err := bff.Engine().Execute(auth.ContextWithInternalOrigin(memql.ContextWithFreshRead(linksReader)),
+			call(t, "query emailLinksForAccount", map[string]any{"accountId": account}))
+		if err != nil {
+			t.Fatalf("emailLinksForAccount, with the account %s: %v", account, err)
+		}
+		rows := memql.MaterializeRows(res)
+		if len(rows) != 1 || rows[0]["id"] != "v1:campaigns:emailLinks:self" || rows[0]["accountId"] != "v1:accounts:account:self" ||
+			rows[0]["siteId"] != "v1:deployables:site:"+linksSite || rows[0]["hostname"] != "links-shop.example.test" ||
+			memql.BareShortId(fmt.Sprint(rows[0]["ownerUserId"])) != memql.BareShortId(ownerID) {
+			t.Errorf("emailLinksForAccount, with the account %s, read %v, want self's link host on links-shop, canonical, by the owner", account, rows)
+		}
+	}
+	if rows, err := owner.queries.ExecuteNamed(ctx, "emailLinksForAccount", call(t, "query emailLinksForAccount", map[string]any{"accountId": "self"})); err == nil {
+		t.Errorf("the owner read the link host through the client: %v", rows.Rows())
+	}
+
+	// 18. Once the binding is verified and live, as the sweep marks it, it is
+	// taken, typed in any case and with a final dot, and stored canonical;
+	// email-status shows it serving, beside step 15's key. Once the binding is
+	// being removed it serves no more: email-status shows the host still
+	// chosen and not serving, and email-links refuses it with its sentence.
+	// The site's production hostname is then taken again, serving, for the
+	// steps that follow.
+	domains, err := memql.ContextAsInstance(ctx, "system:deployables:domains")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	for _, mark := range []struct {
+		mutation string
+		args     map[string]any
+	}{
+		{"markCustomDomainVerified", map[string]any{"domainId": domainID, "verifiedAt": now, "lastCheckedAt": now}},
+		{"markCustomDomainLive", map[string]any{"domainId": domainID, "issuedAt": now, "lastCheckedAt": now}},
+	} {
+		if _, err := bff.Engine().Execute(auth.ContextWithInternalOrigin(domains), call(t, "mutation "+mark.mutation, mark.args)); err != nil {
+			t.Fatalf("%s: %v", mark.mutation, err)
+		}
+	}
+	set, said, err := emailLinks("WWW.Links-Shop.Example.")
+	if want := map[string]any{"accountId": "self", "siteId": linksSite, "hostname": "www.links-shop.example", "saved": true}; err != nil || !maps.Equal(set, want) {
+		t.Fatalf("email-links with the live binding printed %v (%v %s), want %v", set, err, said, want)
+	}
+	serving := map[string]any{"hostname": "www.links-shop.example", "siteId": linksSite, "serving": true}
+	readiness = readinessNow()
+	if linkKey, _ := readiness["linkKey"].(map[string]any); !maps.Equal(linksOf(readiness), serving) || linkKey["fingerprint"] != rotated["fingerprint"] {
+		t.Errorf("with the live binding, email-status printed the readiness %v, want the links %v and step 15's key %v", readiness, serving, rotated["fingerprint"])
+	}
+	if removed := owner.mustRows(t, ctx, "removeCustomDomain", call(t, "mutation removeCustomDomain", map[string]any{"domainId": domainID})); len(removed) != 1 ||
+		removed[0]["status"] != "removing" {
+		t.Fatalf("removeCustomDomain answered %v", removed)
+	}
+	stopped := map[string]any{"hostname": "www.links-shop.example", "siteId": linksSite, "serving": false}
+	if readiness := readinessNow(); !maps.Equal(linksOf(readiness), stopped) || readiness["ready"] != false {
+		t.Errorf("with the binding being removed, email-status printed the readiness %v, want the links %v", readiness, stopped)
+	}
+	if out, said, err := emailLinks("www.links-shop.example"); err == nil || said != notServingSentence {
+		t.Errorf("email-links with the binding being removed printed %v and %q, want the failure %q", out, said, notServingSentence)
+	}
+	if out, said, err := emailLinks("links-shop.example.test"); err != nil || out["saved"] != true {
+		t.Fatalf("email-links back on the site's production hostname printed %v (%v %s), want it saved", out, err, said)
+	}
+	back := map[string]any{"hostname": "links-shop.example.test", "siteId": linksSite, "serving": true}
+	if readiness := readinessNow(); !maps.Equal(linksOf(readiness), back) {
+		t.Errorf("back on the site's production hostname, email-status printed the readiness %v, want the links %v", readiness, back)
 	}
 }
 

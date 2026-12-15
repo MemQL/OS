@@ -1,7 +1,7 @@
 // campaigns domain -- an organization's email as ordinary rows: who it mails,
 // what, from whom, and what became of each message.
 //
-// TWELVE CONCEPTS:
+// THIRTEEN CONCEPTS:
 //
 //   audience           WHO      a named set of addresses
 //   recipient          WHO      one address in an audience, with its subscription state
@@ -15,12 +15,13 @@
 //   singleSendReceipt  OUTCOME  a private receipt for one intended message, so a retry finds it
 //   consentEvent       RECORD   append-only grant, withdraw, bounce, complaint and suppress
 //   suppression        RECORD   the addresses an organization, or every organization, may not mail
+//   emailLinks         LINKS    the host an organization's email links open on
 //
 // ONLY THE APP WRITES A ROW. Every concept is @serverWritten, every mutation is
 // @serverOnly, and the write guard (campaigns/guard.go) refuses any write the
 // app's own Go did not make, a direct insert as well as a named mutation.
 //
-// ORGANIZATION OWNERSHIP. Ten concepts belong to an organization: each row
+// ORGANIZATION OWNERSHIP. Eleven concepts belong to an organization: each row
 // names its account, keeps it, and is read and written there with the app's
 // read (app:campaigns). Creation stamps the writer as ownerUserId; shared edits
 // keep the original owner. None of them asks a rank, so a site's newsletter
@@ -288,4 +289,21 @@ concept journeyEnrollment {
   @relationship(type="parent", field="journeyId", target=journey, direction="outgoing")
   @relationship(type="references", field="recipientId", target=recipient, direction="outgoing")
   @relationship(type="references", as="forAccount", field="accountId", target=account, direction="outgoing")
+}
+
+/// Where an organization's email links open: one of its live sites, on the site's production
+/// hostname or one of its live custom domains, never a site's test-- sandbox host. One row per
+/// organization, whose id is the organization's own. Each save replaces the site and the host, and
+/// the owner who saved it last holds it. The app checks the host again whenever it reads it.
+@serverWritten
+@rowAuthz(owner="ownerUserId", clusterOwner, account="accountId")
+@belongsTo(account, stated)
+concept emailLinks {
+  ownerUserId  string!  @description("The person who last set the link host; each save replaces it.")
+  accountId    string!  @description("The organization whose email links open here. Its bare id is the row's own.")
+  siteId       string!  @description("The organization's live site that answers the links.")
+  hostname     string!  @description("The host the links open on, in lower case with no final dot: the site's production hostname or one of its live custom domains.")
+  @relationship(type="parent", field="ownerUserId", target=user, direction="outgoing")
+  @relationship(type="references", as="forAccount", field="accountId", target=account, direction="outgoing")
+  @relationship(type="references", field="siteId", target=site, direction="outgoing")
 }

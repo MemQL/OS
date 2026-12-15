@@ -63,6 +63,7 @@ var rowClasses = map[string]rowClass{
 	"v1:campaigns:delivery":          visitorMade,
 	"v1:campaigns:singleSendReceipt": visitorMade,
 	"v1:campaigns:suppression":       instanceOnly,
+	emailLinksConcept:                ownerMade,
 }
 
 // organizationOwned is the concepts whose rows belong to an organization, read
@@ -79,6 +80,7 @@ var organizationOwned = []string{
 	"v1:campaigns:newsletterSignup",
 	"v1:campaigns:journey",
 	"v1:campaigns:journeyEnrollment",
+	emailLinksConcept,
 }
 
 // gateHold is an open write gate: the transaction holding a change's locks. The
@@ -104,6 +106,9 @@ type Worker struct {
 	// secret reads an instance secret's value as the instance: the wiring's
 	// Secrets.Resolve, for the link key's names. Nil until the node is wired.
 	secret func(ctx context.Context, name string) (string, error)
+	// holder answers which row holds a hostname in the instance's register,
+	// and false when none does (memql.Hostnames.Holder).
+	holder func(ctx context.Context, host string) (string, bool, error)
 }
 
 func init() {
@@ -142,6 +147,7 @@ func init() {
 			},
 			logger: p.Logger,
 			now:    time.Now,
+			holder: engine.Hostnames().Holder,
 		}, nil
 	})
 }
@@ -159,6 +165,7 @@ func (w *Worker) Capabilities() []memql.IntegrationCapability {
 		{Name: "retryEnrollments", Description: "Start an organization's failed email automation runs again", Handler: w.handleRetryEnrollments},
 		{Name: "sendingReadiness", Description: "Say whether an organization can send email now", Handler: w.handleSendingReadiness},
 		{Name: "linkKey", Description: "Make the instance's link key, or rotate it", Handler: w.handleLinkKey},
+		{Name: "setLinkHost", Description: "Set the host an organization's email links open on", Handler: w.handleSetLinkHost},
 	}
 }
 

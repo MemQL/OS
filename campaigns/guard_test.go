@@ -114,6 +114,12 @@ func TestOnlyCampaignsWritesItsRows(t *testing.T) {
 		Permit:    permit{mutation: "enrollJourneyRecipient", id: "e-1", account: "self"},
 		Permitted: true, Internal: true, Holds: holds(false),
 	}
+	links := guarded{
+		Concept: "v1:campaigns:emailLinks", Mutation: "setEmailLinks", ID: "v1:campaigns:emailLinks:self",
+		Row:       in(self, map[string]any{"siteId": "v1:deployables:site:site-1", "hostname": "shop.example.test"}),
+		Permit:    permit{mutation: "setEmailLinks", id: "self", account: "self"},
+		Permitted: true, Internal: true, Holds: holds(true),
+	}
 	with := func(g guarded, change func(*guarded)) guarded {
 		g.Row = maps.Clone(g.Row)
 		change(&g)
@@ -159,6 +165,9 @@ func TestOnlyCampaignsWritesItsRows(t *testing.T) {
 		{"a consent event naming a recipient", with(consent, func(g *guarded) { g.Row["recipientId"] = "r-1" }), "", []string{"recipientById r-1"}},
 		{"a consent event naming another account's recipient", with(consent, func(g *guarded) { g.Row["recipientId"] = "r-2" }), "recipientId must belong to the same organization", nil},
 		{"a consent event naming a recipient that cannot be read", with(consent, func(g *guarded) { g.Row["recipientId"] = "r-9" }), "recipientId is unavailable", nil},
+		{"a link host without the manage part", with(links, func(g *guarded) { g.Holds = holds(false) }), "denied", nil},
+		{"a link host on another account's site", with(links, func(g *guarded) { g.Row["siteId"] = "v1:deployables:site:site-2" }), "siteId must belong to the same organization", nil},
+		{"a link host", links, "", []string{"siteById site-1"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			reads := &referenceRows{rows: stored}

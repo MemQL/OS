@@ -15,7 +15,7 @@ import (
 
 func TestCampaignsRowContract(t *testing.T) {
 	for _, name := range []string{"audience", "recipient", "template", "senderIdentity", "consentEvent",
-		"delivery", "newsletterBinding", "newsletterSignup", "journey", "journeyEnrollment"} {
+		"delivery", "newsletterBinding", "newsletterSignup", "journey", "journeyEnrollment", "emailLinks"} {
 		annotations, fields := appDecl(t, "campaigns", "concepts", "concept "+name)
 		slices.Sort(annotations)
 		if want := []string{"@belongsTo(account, stated)", `@rowAuthz(owner="ownerUserId", clusterOwner, account="accountId")`, "@serverWritten"}; !slices.Equal(annotations, want) {
@@ -95,6 +95,16 @@ func TestCampaignsRowContract(t *testing.T) {
 			t.Errorf("another role holds the link key's part: %s", line)
 		}
 	}
+
+	// The link host is written and read by the app's own code alone.
+	for file, header := range map[string]string{
+		"mutations": "mutation emailLinks setEmailLinks",
+		"queries":   "query emailLinks emailLinksForAccount",
+	} {
+		if annotations, _ := appDecl(t, "campaigns", file, header); !slices.Contains(annotations, "@serverOnly") {
+			t.Errorf("%s is annotated %v, want @serverOnly among them", header, annotations)
+		}
+	}
 }
 
 // The owner's builtins run for who holds the campaigns manage part, the link
@@ -120,6 +130,8 @@ func TestCampaignsBuiltinContracts(t *testing.T) {
 			"journeyId string! enrollmentIds []string"},
 		{"campaignLinkKey", "linkKey", linkKey,
 			"rotate bool"},
+		{"campaignSetLinkHost", "setLinkHost", manage,
+			"accountId string! siteId string! hostname string!"},
 	} {
 		annotations, body := appDecl(t, "campaigns", "builtins", "builtin "+tc.name)
 		want := []string{"@sdk", `@executor("integration.campaigns.` + tc.capability + `")`, tc.requires}

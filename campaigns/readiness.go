@@ -6,7 +6,8 @@ package campaigns
 // trimmed to an organization and an optional sender: the campaign it also took,
 // the unsubscribe link it required and the capture it reported are not here.
 // The instance's link key, which the links of an email are signed with, is
-// asked of here as the connection is.
+// asked of here as the connection is, and so is the host the organization's
+// links open on, which takes the place of the unsubscribe link's origin.
 
 import (
 	"context"
@@ -90,9 +91,10 @@ func (w *Worker) linkKeyState(ctx context.Context) (state map[string]any, reason
 
 // handleSendingReadiness is campaignSendingReadiness. It needs the caller's
 // right to send in the organization. The reason is the first thing that keeps
-// the organization from sending: no connection, then the link key, then, when
-// a sender is named, what a send would refuse of it; ready is true when
-// nothing does.
+// the organization from sending: no connection, then the link key, then the
+// organization's link host, then, when a sender is named, what a send would
+// refuse of it; ready is true when nothing does. links names the host as
+// stored, its site, and whether the host still serves the site.
 // senderRefusal is the sentence an automation holding its sends shows of the
 // sender, "" when there is none, whatever the reason: a page flags the sender
 // with it without reading the reason.
@@ -116,6 +118,13 @@ func (w *Worker) handleSendingReadiness(ctx context.Context, args map[string]any
 	if reason == "" {
 		reason = keyReason
 	}
+	links, hostReason, err := w.linkHost(ctx, accountID)
+	if err != nil {
+		return nil, err
+	}
+	if reason == "" {
+		reason = hostReason
+	}
 	senderRefusal := ""
 	if senderID := bare(argString(args, "senderIdentityId")); senderID != "" {
 		if _, refused := w.resolveSendIdentityFor(ctx, accountID, senderID); refused.refused() {
@@ -135,5 +144,6 @@ func (w *Worker) handleSendingReadiness(ctx context.Context, args map[string]any
 		"accountId": accountID, "ready": reason == "", "reason": reason, "senderRefusal": senderRefusal,
 		"connection": map[string]any{"connected": connected, "fingerprint": fingerprint},
 		"linkKey":    linkKey,
+		"links":      map[string]any{"hostname": links.Hostname, "siteId": links.SiteID, "serving": hostReason == ""},
 	})
 }

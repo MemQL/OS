@@ -52,10 +52,11 @@ func TestCampaignsTreeLoads(t *testing.T) {
 	}
 }
 
-// TestEveryAccountRowIsGuarded: the twelve concepts the tree declares are the
-// twelve the guard knows, each already has its guard, and the ten that belong
-// to an organization are bound to the app; the private receipt and the
-// suppression list are not.
+// TestEveryAccountRowIsGuarded: the thirteen concepts the tree declares are
+// the thirteen the guard knows, each already has its guard, and the eleven
+// that belong to an organization are bound to the app; the private receipt and
+// the suppression list are not. The link host is an owner's row of its
+// organization.
 func TestEveryAccountRowIsGuarded(t *testing.T) {
 	data, err := tree.ReadFile("concepts.memql")
 	if err != nil {
@@ -76,8 +77,8 @@ func TestEveryAccountRowIsGuarded(t *testing.T) {
 	}
 	slices.Sort(declared)
 	known := slices.Sorted(maps.Keys(rowClasses))
-	if len(known) != 12 || !slices.Equal(declared, known) {
-		t.Fatalf("concepts.memql declares %v, and the guard knows the rows %v: want the same twelve", declared, known)
+	if len(known) != 13 || !slices.Equal(declared, known) {
+		t.Fatalf("concepts.memql declares %v, and the guard knows the rows %v: want the same thirteen", declared, known)
 	}
 
 	for _, name := range known {
@@ -91,8 +92,8 @@ func TestEveryAccountRowIsGuarded(t *testing.T) {
 		}()
 	}
 
-	if len(organizationOwned) != 10 {
-		t.Errorf("%d concepts are organization-owned, want ten: %v", len(organizationOwned), organizationOwned)
+	if len(organizationOwned) != 11 {
+		t.Errorf("%d concepts are organization-owned, want eleven: %v", len(organizationOwned), organizationOwned)
 	}
 	for _, name := range known {
 		if got, want := memql.HasOrganizationBoundary(name), slices.Contains(organizationOwned, name); got != want {
@@ -103,6 +104,10 @@ func TestEveryAccountRowIsGuarded(t *testing.T) {
 		if memql.HasOrganizationBoundary(name) {
 			t.Errorf("%s has an organization boundary, want none", name)
 		}
+	}
+	if class, guarded := rowClasses["v1:campaigns:emailLinks"]; !guarded || class != ownerMade || !slices.Contains(organizationOwned, "v1:campaigns:emailLinks") {
+		t.Errorf("the link host is guarded %v, of the class %v, organization-owned %v; want an owner's row of its organization",
+			guarded, class, slices.Contains(organizationOwned, "v1:campaigns:emailLinks"))
 	}
 }
 

@@ -190,3 +190,96 @@ func refusedAs(t *testing.T, err error, sentence string) {
 			errors.Is(err, memql.ErrInvalidArgument), errors.Is(err, memql.ErrCapabilityNotHeld))
 	}
 }
+
+// The link host fixture: site s1 in self, live, at shop.example.test, with
+// two custom domains, d1 at www.shop.example, live, and d2 at
+// old.shop.example, removing; site s2 in self, live, at other.example.test;
+// site s3 in client-b, live, at b-shop.example.test; and site s4 in self, a
+// draft, at draft.example.test. The register holds each of those hosts for its
+// row, and nowhere.example.test for none. It also holds two names that serve
+// nothing, as a claim can outlive its write: former.shop.example.test for s1,
+// which carries another hostname, and gone.shop.example for d9, a binding that
+// was never written.
+
+// linkHostSite is a site as siteById answers it.
+func linkHostSite(id, account, hostname, status string) map[string]any {
+	return map[string]any{
+		"id": "v1:deployables:site:" + id, "ownerUserId": "v1:identity:user:owner-1", "accountId": "v1:accounts:account:" + account,
+		"hostname": hostname, "kind": "static", "status": status,
+	}
+}
+
+// linkHostDomain is a custom domain of a site as customDomainById answers it.
+func linkHostDomain(id, site, account, hostname, status string) map[string]any {
+	return map[string]any{
+		"id": "v1:deployables:customDomain:" + id, "siteId": "v1:deployables:site:" + site, "accountId": "v1:accounts:account:" + account,
+		"hostname": hostname, "status": status,
+	}
+}
+
+// answerLinkHostRows makes e answer the read of each site and custom domain
+// given, by the whole statement: a site's by siteById, a custom domain's by
+// customDomainById, each with its full id, as the instance reads them.
+func answerLinkHostRows(t *testing.T, e *fakeEngine, rows ...map[string]any) {
+	t.Helper()
+	for _, row := range rows {
+		read := rendered(t, "query siteById", map[string]any{"siteId": str(row, "id")})
+		if strings.HasPrefix(str(row, "id"), "v1:deployables:customDomain:") {
+			read = rendered(t, "query customDomainById", map[string]any{"domainId": str(row, "id")})
+		}
+		e.answers[read] = fakeAnswer{rows: []map[string]any{maps.Clone(row)}}
+	}
+}
+
+// answerLinkHosts makes e answer the fixture's site and custom domain reads.
+func answerLinkHosts(t *testing.T, e *fakeEngine) {
+	t.Helper()
+	answerLinkHostRows(t, e,
+		linkHostSite("s1", "self", "shop.example.test", "live"),
+		linkHostDomain("d1", "s1", "self", "www.shop.example", "live"),
+		linkHostDomain("d2", "s1", "self", "old.shop.example", "removing"),
+		linkHostSite("s2", "self", "other.example.test", "live"),
+		linkHostSite("s3", "client-b", "b-shop.example.test", "live"),
+		linkHostSite("s4", "self", "draft.example.test", "draft"),
+	)
+}
+
+// linkHostRegister is the fixture's hostname register: each host, to the full
+// id of the row that holds it.
+func linkHostRegister() map[string]string {
+	return map[string]string{
+		"shop.example.test":        "v1:deployables:site:s1",
+		"www.shop.example":         "v1:deployables:customDomain:d1",
+		"old.shop.example":         "v1:deployables:customDomain:d2",
+		"other.example.test":       "v1:deployables:site:s2",
+		"b-shop.example.test":      "v1:deployables:site:s3",
+		"draft.example.test":       "v1:deployables:site:s4",
+		"former.shop.example.test": "v1:deployables:site:s1",
+		"gone.shop.example":        "v1:deployables:customDomain:d9",
+	}
+}
+
+// registerHolder answers who holds a host from register, as the instance's
+// register does (memql.Hostnames.Holder): false for a name nobody holds.
+func registerHolder(register map[string]string) func(context.Context, string) (string, bool, error) {
+	return func(_ context.Context, host string) (string, bool, error) {
+		holder, held := register[host]
+		return holder, held, nil
+	}
+}
+
+// emailLinksRow is an organization's link host as emailLinksForAccount answers
+// it: on the site, at the host.
+func emailLinksRow(account, site, hostname string) map[string]any {
+	return map[string]any{
+		"id": "v1:campaigns:emailLinks:" + account, "ownerUserId": "v1:identity:user:owner-1", "accountId": "v1:accounts:account:" + account,
+		"siteId": "v1:deployables:site:" + site, "hostname": hostname,
+	}
+}
+
+// answerEmailLinks makes e answer the read of an organization's link host with
+// its row: on the site, at the host.
+func answerEmailLinks(t *testing.T, e *fakeEngine, account, site, hostname string) {
+	t.Helper()
+	e.answers[rendered(t, "query emailLinksForAccount", map[string]any{"accountId": account})] = fakeAnswer{rows: []map[string]any{emailLinksRow(account, site, hostname)}}
+}

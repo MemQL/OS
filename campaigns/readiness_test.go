@@ -54,8 +54,10 @@ func connectedRows() map[string][]map[string]any {
 // readinessWorker is a worker whose engine answers senderIdentityById for the
 // senders given, and each of the connection's two secret reads with the rows
 // connection holds for its name. The instance has made its link key, of
-// fingerprint ...lnk1, with none before it, and the node reads it. Its caller
-// may send in self and client-b.
+// fingerprint ...lnk1, with none before it, and the node reads it. Each
+// organization's links open on a host that serves its site, on the link host
+// fixture (fakes_test.go): self's on s1's shop.example.test, client-b's on
+// s3's b-shop.example.test. Its caller may send in self and client-b.
 func readinessWorker(t *testing.T, connection map[string][]map[string]any, senders ...map[string]any) (*Worker, *fakeEngine) {
 	t.Helper()
 	w, engine := identityWorker(t, senders...)
@@ -64,6 +66,10 @@ func readinessWorker(t *testing.T, connection map[string][]map[string]any, sende
 	}
 	engine.answers[secretRead(linkKeySecret)] = fakeAnswer{rows: []map[string]any{secretRowOf("link-1", linkKeySecret, "...lnk1")}}
 	w.secret = readableLinkKey
+	answerLinkHosts(t, engine)
+	answerEmailLinks(t, engine, "self", "s1", "shop.example.test")
+	answerEmailLinks(t, engine, "client-b", "s3", "b-shop.example.test")
+	w.holder = registerHolder(linkHostRegister())
 	w.capable = func(_ context.Context, account, verb, resource string) bool {
 		return (account == "self" || account == "client-b") && verb == auth.VerbUpdate && resource == auth.ResourceData
 	}
@@ -392,5 +398,82 @@ func TestSendingReadinessNeedsTheLinkKey(t *testing.T) {
 	if nodes, err := w.handleSendingReadiness(ownerCall(), map[string]any{"accountId": "self"}, 0); err == nil ||
 		errors.Is(err, memql.ErrInvalidArgument) || errors.Is(err, memql.ErrCapabilityNotHeld) {
 		t.Errorf("a failed read of the key answered %v (%v), want the node's error", nodes, err)
+	}
+}
+
+// TestSendingReadinessNeedsTheLinkHost: an organization's links need the host
+// they open on, set and still serving one of its live sites. The answer names
+// the stored host, its site, bare, and whether the host serves it. With no
+// host the reason says to choose one, and the hostname is empty; a host that
+// stopped serving gives its sentence, which says to choose it again. The link
+// key's reason comes before the host's, and the host's before the sender's,
+// whose refusal is still said. The host, its site and its custom domain are
+// read fresh as the instance, and a read of them that fails is the node's
+// failure, not a reason.
+func TestSendingReadinessNeedsTheLinkHost(t *testing.T) {
+	const (
+		makeLinkKeySentence = "Make this instance's link key with os-deploy email-link-key."
+		turnedOff           = "The sender news@example.test is turned off. Turn it on to send this email."
+	)
+	selfLinks := rendered(t, "query emailLinksForAccount", map[string]any{"accountId": "self"})
+	noLinks := map[string]any{"hostname": "", "siteId": "", "serving": false}
+
+	w, engine := readinessWorker(t, connectedRows())
+	delete(engine.answers, selfLinks)
+	answer, _ := readinessOf(t, w, map[string]any{"accountId": "self"})
+	if answer["ready"] != false || answer["reason"] != chooseLinkHostSentence || !reflect.DeepEqual(answer["links"], noLinks) {
+		t.Errorf("with no link host, answered %v, want not ready, %q, and the links %v", answer, chooseLinkHostSentence, noLinks)
+	}
+
+	for _, tc := range []struct {
+		name, site, hostname, reason string
+	}{
+		{"its site's production hostname", "s1", "shop.example.test", ""},
+		{"a live custom domain of its site", "s1", "www.shop.example", ""},
+		{"a custom domain being removed", "s1", "old.shop.example", notServingSentence("old.shop.example", "shop.example.test") + chooseAgainSentence},
+		{"a site that is not live", "s4", "draft.example.test", "The site draft.example.test is not live, so its email links would not open." + chooseAgainSentence},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w, engine := readinessWorker(t, connectedRows())
+			answerEmailLinks(t, engine, "self", tc.site, tc.hostname)
+			for _, account := range []string{"self", "v1:accounts:account:self"} {
+				answer, _ := readinessOf(t, w, map[string]any{"accountId": account})
+				links := map[string]any{"hostname": tc.hostname, "siteId": tc.site, "serving": tc.reason == ""}
+				if answer["ready"] != (tc.reason == "") || answer["reason"] != tc.reason || !reflect.DeepEqual(answer["links"], links) {
+					t.Errorf("for %s, answered %v, want ready %v with the reason %q and the links %v", account, answer, tc.reason == "", tc.reason, links)
+				}
+			}
+			linkHostReadsAsTheInstance(t, engine)
+		})
+	}
+
+	// The link key's reason comes before the host's, and the host's before the
+	// sender's, whose refusal is still said.
+	w, engine = readinessWorker(t, connectedRows(), senderRow("off", "self", "news@example.test", "Example News", "disabled"))
+	engine.answers[secretRead(linkKeySecret)] = fakeAnswer{}
+	w.secret = unreadableLinkKey
+	delete(engine.answers, selfLinks)
+	answer, _ = readinessOf(t, w, map[string]any{"accountId": "self", "senderIdentityId": "off"})
+	if answer["reason"] != makeLinkKeySentence || answer["senderRefusal"] != turnedOff || !reflect.DeepEqual(answer["links"], noLinks) {
+		t.Errorf("with no link key, no link host and a sender turned off, answered %v", answer)
+	}
+	w, engine = readinessWorker(t, connectedRows(), senderRow("off", "self", "news@example.test", "Example News", "disabled"))
+	delete(engine.answers, selfLinks)
+	answer, _ = readinessOf(t, w, map[string]any{"accountId": "self", "senderIdentityId": "off"})
+	if answer["ready"] != false || answer["reason"] != chooseLinkHostSentence || answer["senderRefusal"] != turnedOff {
+		t.Errorf("with no link host and a sender turned off, answered %v", answer)
+	}
+
+	// A read of the host that fails is the node's failure, not a reason.
+	for name, read := range map[string]string{
+		"the link host": selfLinks,
+		"its site":      rendered(t, "query siteById", map[string]any{"siteId": "v1:deployables:site:s1"}),
+	} {
+		w, engine := readinessWorker(t, connectedRows())
+		engine.answers[read] = fakeAnswer{err: errors.New("storage unavailable at db-7")}
+		if nodes, err := w.handleSendingReadiness(ownerCall(), map[string]any{"accountId": "self"}, 0); err == nil ||
+			errors.Is(err, memql.ErrInvalidArgument) || errors.Is(err, memql.ErrCapabilityNotHeld) {
+			t.Errorf("a failed read of %s answered %v (%v), want the node's error", name, nodes, err)
+		}
 	}
 }

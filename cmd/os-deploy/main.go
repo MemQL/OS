@@ -54,6 +54,7 @@ const usage = `os-deploy COMMAND [OPTIONS]
   email-retry --journey ID [--enrollment ID]
   email-status --account ID
   email-link-key [--rotate]
+  email-links --account ID --site ID --hostname HOST
 
 Set MEMQL_ENDPOINT to the API gRPC endpoint and MEMQL_ACCESS_TOKEN to a signed-in
 operator's token. Use TLS outside loopback. MEMQL_CA_FILE can name a private CA.
@@ -102,6 +103,8 @@ Email-link-key makes the instance's link key inside the instance and prints
 only its fingerprint. --rotate keeps the current key as the previous one, so
 links already sent keep working, and drops the key before it. Only a signed-in
 instance owner may run it.
+Email-links sets the host an organization's email links open on: the site's
+production hostname or one of its live custom domains, never a test-- host.
 `
 
 type specification struct{ required, optional string }
@@ -118,6 +121,7 @@ var commands = map[string]specification{
 	"wholesale-applications": {"site store", "limit"}, "wholesale-application": {"id", "reveal"},
 	"email-apply": {"account dir", ""}, "email-journey": {"id state", ""}, "email-retry": {"journey", "enrollment"}, "email-status": {"account", ""},
 	"email-link-key": {"", ""},
+	"email-links":    {"account site hostname", ""},
 }
 
 // switches names, for each command that takes one, its switch: an option
@@ -325,6 +329,8 @@ func (c command) perform(ctx context.Context, call deploycmd.Call, secret string
 		return deploycmd.EmailStatus(ctx, call, v["account"])
 	case "email-link-key":
 		return deploycmd.EmailLinkKey(ctx, call, v["rotate"] != "")
+	case "email-links":
+		return deploycmd.EmailLinks(ctx, call, v["account"], v["site"], v["hostname"])
 	default:
 		return deploycmd.Status(ctx, call, v["package"], v["run"], v["deployable"])
 	}

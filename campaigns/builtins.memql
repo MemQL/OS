@@ -84,7 +84,7 @@ builtin campaignRetryEnrollments {
 @sdk
 @executor("integration.campaigns.sendingReadiness")
 @requiresCapability("read", "app:campaigns")
-@description("Say whether an organization can send email now, and with the sender senderIdentityId when one is named. Needs the right to send in the organization. Answers {accountId, ready, reason, senderRefusal, connection: {connected, fingerprint}, linkKey: {made, fingerprint, previous, readable}}: reason is the first thing that keeps it from sending, an instance with no email connection before its link key, and the link key before the sender's refusal, and empty when it is ready; senderRefusal is the sentence an automation shows while it holds its sends for the sender, empty when there is none; connected is whether the instance holds its email connection, and fingerprint the last characters of its access key; made is whether the instance holds its link key, fingerprint and previous are the last characters of the key and of the one before it, and readable is whether the node that answers reads the key. The answer holds no secret value. This never sends mail and writes nothing.")
+@description("Say whether an organization can send email now, and with the sender senderIdentityId when one is named. Needs the right to send in the organization. Answers {accountId, ready, reason, senderRefusal, connection: {connected, fingerprint}, linkKey: {made, fingerprint, previous, readable}, links: {hostname, siteId, serving}}: reason is the first thing that keeps it from sending, an instance with no email connection before its link key, the link key before the organization's link host, and the link host before the sender's refusal, and empty when it is ready; senderRefusal is the sentence an automation shows while it holds its sends for the sender, empty when there is none; connected is whether the instance holds its email connection, and fingerprint the last characters of its access key; made is whether the instance holds its link key, fingerprint and previous are the last characters of the key and of the one before it, and readable is whether the node that answers reads the key; hostname and siteId are the host the organization's email links open on and its site, empty when none was chosen, and serving is whether that host still serves the site. The answer holds no secret value. This never sends mail and writes nothing.")
 builtin campaignSendingReadiness {
   accountId         string!
   senderIdentityId  string
@@ -101,4 +101,19 @@ builtin campaignSendingReadiness {
 @description("Make the instance's link key, which the links of its emails are signed with, or rotate it. The key is 32 random bytes made inside the instance and sealed under its master key; it is never sent or answered. rotate keeps the current key as the previous one, so links already sent keep working, and drops the key before it. Only a signed-in instance owner may call it. Answers {reason, status, fingerprint, previous, dropped} when the key is made or rotated: reason is ok, status is made or rotated, and fingerprint, previous and dropped are the last characters of the new key, of the key kept and of the key dropped, empty when there is none. Answers {reason, message} when it is refused: link_key_exists, a key is held and rotate was not asked; link_key_missing, there is no key to rotate; secret_name_ambiguous, the instance holds one of the two names twice.")
 builtin campaignLinkKey {
   rotate  bool
+}
+
+// The host an organization's email links open on (linkhost.go): its live
+// site's production hostname or one of the site's live custom domains, never
+// a site's sandbox host. It is checked when it is set, and again whenever it
+// is read.
+
+@sdk
+@executor("integration.campaigns.setLinkHost")
+@requiresCapability("execute", "app:campaigns/manage")
+@description("Set the host an organization's email links open on: the production hostname of one of its live sites, siteId, or one of that site's live custom domains, never a site's test-- sandbox host. The host is stored in lower case, with no final dot. Needs the right to send and the campaigns manage part in the organization. Answers {reason, accountId, siteId, hostname, saved} when the host is taken: reason is ok, the ids are bare, hostname is the host as stored, and saved is whether anything was written, false when the organization already had that site and host. Answers {reason, message} when it is refused: not_a_hostname, the host is not a hostname; sandbox_host, it is a site's sandbox host; site_unavailable, the organization has no such site; site_not_live, the site is not live; host_not_serving, the host does not serve the site.")
+builtin campaignSetLinkHost {
+  accountId  string!
+  siteId     string!
+  hostname   string!
 }

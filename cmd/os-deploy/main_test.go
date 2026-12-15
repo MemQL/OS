@@ -480,3 +480,44 @@ func TestTheLinkKeyIsNeverTyped(t *testing.T) {
 		t.Error("the usage has no line for email-link-key")
 	}
 }
+
+// TestEmailLinksTakesTheAccountTheSiteAndTheHost: email-links needs the
+// account, the site and the host, each once and with a value, and takes no
+// switch; it sends the three to the instance as they were typed.
+func TestEmailLinksTakesTheAccountTheSiteAndTheHost(t *testing.T) {
+	c, err := parseCommand([]string{"email-links", "--account", "self", "--site", "s", "--hostname", "h"})
+	if err != nil || c.values["account"] != "self" || c.values["site"] != "s" || c.values["hostname"] != "h" {
+		t.Fatalf("email-links with its three options: %v %v", c, err)
+	}
+	var sent []map[string]any
+	_, err = c.perform(t.Context(), func(_ context.Context, op string, args map[string]any) ([]map[string]any, error) {
+		if op != "builtin campaignSetLinkHost" {
+			t.Errorf("email-links called %s", op)
+		}
+		sent = append(sent, args)
+		return []map[string]any{{"reason": "ok", "accountId": "self", "siteId": "s", "hostname": "h", "saved": true}}, nil
+	}, "")
+	if want := []map[string]any{{"accountId": "self", "siteId": "s", "hostname": "h"}}; err != nil || !reflect.DeepEqual(sent, want) {
+		t.Errorf("email-links sent %v (%v), want %v", sent, err, want)
+	}
+	for _, args := range [][]string{
+		{"email-links", "--account", "self", "--site", "s"},
+		{"email-links", "--account", "self", "--hostname", "h"},
+		{"email-links", "--site", "s", "--hostname", "h"},
+		{"email-links", "--account", "self", "--site", "s", "--hostname", "h", "--rotate"},
+		{"email-links", "--account", "self", "--site", "s", "--hostname", ""},
+		{"email-links", "--account", "self", "--site", "s", "--hostname", "h", "--hostname", "h"},
+		{"email-links", "--account", "self", "--site", "s", "--hostname", "h", "h"},
+	} {
+		if _, err := parseCommand(args); err == nil {
+			t.Errorf("%v: accepted", args)
+		}
+	}
+	if !strings.Contains(usage, "\n  email-links --account ID --site ID --hostname HOST\n") {
+		t.Error("the usage has no line for email-links")
+	}
+	const says = "Email-links sets the host an organization's email links open on: the site's production hostname or one of its live custom domains, never a test-- host."
+	if !strings.Contains(strings.Join(strings.Fields(usage), " "), says) {
+		t.Errorf("the usage does not say %q", says)
+	}
+}

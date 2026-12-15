@@ -352,7 +352,8 @@ const emailPage = 50
 // its journeys with their runs in each status. Under more it says which list
 // came back a full page, and so may be cut short; an audience, or a journey's
 // runs, says atLeast when a count of it is a lower bound, past the engine's
-// window.
+// window. Its readiness also names the organization's link host, and whether
+// the host still serves its site.
 func EmailStatus(ctx context.Context, c Call, account string) (map[string]any, error) {
 	account = bareIn(accountType, account)
 	if account == "" {
@@ -373,11 +374,17 @@ func EmailStatus(ctx context.Context, c Call, account string) (map[string]any, e
 	if !madeOK || !readableOK {
 		return nil, errors.New("the instance answered no link key in its readiness")
 	}
+	links, _ := ready["links"].(map[string]any)
+	serving, ok := links["serving"].(bool)
+	if !ok {
+		return nil, errors.New("the instance answered no link host in its readiness")
+	}
 	readiness := map[string]any{"accountId": bareOf(col(ready, "accountId")), "ready": ready["ready"] == true, "reason": col(ready, "reason"),
 		"senderRefusal": col(ready, "senderRefusal"),
 		"connection":    map[string]any{"connected": connected, "fingerprint": col(connection, "fingerprint")},
 		"linkKey": map[string]any{"made": made, "fingerprint": col(linkKey, "fingerprint"), "previous": col(linkKey, "previous"),
-			"readable": readable}}
+			"readable": readable},
+		"links": map[string]any{"hostname": col(links, "hostname"), "siteId": bareOf(col(links, "siteId")), "serving": serving}}
 	// count answers a count and whether it is a lower bound.
 	count := func(op string, args map[string]any) (int, bool, error) {
 		row, err := single(ctx, c, op, args)
@@ -470,4 +477,24 @@ func EmailLinkKey(ctx context.Context, c Call, rotate bool) (map[string]any, err
 		}
 	}
 	return out, nil
+}
+
+// EmailLinks sets the host an organization's email links open on, sending the
+// account, the site and the host as they were typed: the instance takes only
+// a host that serves the organization's live site. It prints the account and
+// the site bare, the host as the instance stored it, and whether anything was
+// saved. A refusal is the instance's sentence, or names its reason when the
+// instance gave none.
+func EmailLinks(ctx context.Context, c Call, account, site, hostname string) (map[string]any, error) {
+	row, err := single(ctx, c, "builtin campaignSetLinkHost", map[string]any{"accountId": account, "siteId": site, "hostname": hostname})
+	if err != nil {
+		return nil, err
+	}
+	if reason := col(row, "reason"); reason != "ok" {
+		if message := col(row, "message"); message != "" {
+			return nil, errors.New(message)
+		}
+		return nil, fmt.Errorf("the instance refused the link host: %s", reason)
+	}
+	return map[string]any{"accountId": col(row, "accountId"), "siteId": col(row, "siteId"), "hostname": col(row, "hostname"), "saved": row["saved"] == true}, nil
 }

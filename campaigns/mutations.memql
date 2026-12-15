@@ -633,3 +633,21 @@ mutation journeyEnrollment nudgeJourneyEnrollment {
  stamp { id: args.enrollmentId, createdAt: args.versionTime }
  }
 }
+
+/// The host an organization's email links open on, written after the caller checked that the host
+/// serves the organization's live site, under the organization's lock. The row's id is the
+/// organization's own, so a second save replaces the site and the host, and names who saved it.
+@actor
+@serverOnly
+mutation emailLinks setEmailLinks {
+  args {
+    emailLinksId  string!
+    accountId     string!
+    siteId        string!
+    hostname      string!
+  }
+  insert {
+    accept { accountId, siteId, hostname }
+    stamp { id: args.emailLinksId, ownerUserId: actor.userId }
+  }
+}

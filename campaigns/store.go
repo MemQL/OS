@@ -651,3 +651,19 @@ func (s *Store) writeLinkKey(ctx context.Context, row secretRow, name, addedBy s
 	})
 	return err
 }
+
+// EmailLinksFor reads the host an organization's email links open on, as the
+// instance, fresh: its one row, with bare ids, and false when it has none.
+// It says nothing of whether the host still serves the site (linkHost).
+func (s *Store) EmailLinksFor(ctx context.Context, accountID string) (EmailLinks, bool, error) {
+	instance, err := asInstance(ctx, "links")
+	if err != nil {
+		return EmailLinks{}, false, err
+	}
+	rows, err := s.serverRows(instance, "emailLinksForAccount", map[string]any{"accountId": bare(accountID)})
+	if err != nil || len(rows) == 0 {
+		return EmailLinks{}, false, err
+	}
+	r := rows[0]
+	return EmailLinks{ID: bare(str(r, "id")), AccountID: bare(str(r, "accountId")), SiteID: bare(str(r, "siteId")), Hostname: str(r, "hostname")}, true, nil
+}

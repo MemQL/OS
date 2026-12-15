@@ -135,6 +135,7 @@ func newEmailInstance(t *testing.T) *emailInstance {
 		"accountId": "self", "ready": false, "reason": "Connect this instance to ACS with os-deploy email-connection.", "senderRefusal": "",
 		"connection": map[string]any{"connected": false, "fingerprint": ""},
 		"linkKey":    map[string]any{"made": true, "fingerprint": "...lnk1", "previous": "...lnk0", "readable": true},
+		"links":      map[string]any{"hostname": "shop.example.test", "siteId": "s1", "serving": true},
 	}}
 }
 
@@ -906,7 +907,8 @@ func TestEmailStatusOnlyReads(t *testing.T) {
 		"accountId": "self",
 		"readiness": map[string]any{"accountId": "self", "ready": false, "reason": "Connect this instance to ACS with os-deploy email-connection.",
 			"senderRefusal": "", "connection": map[string]any{"connected": false, "fingerprint": ""},
-			"linkKey": map[string]any{"made": true, "fingerprint": "...lnk1", "previous": "...lnk0", "readable": true}},
+			"linkKey": map[string]any{"made": true, "fingerprint": "...lnk1", "previous": "...lnk0", "readable": true},
+			"links":   map[string]any{"hostname": "shop.example.test", "siteId": "s1", "serving": true}},
 		"more":      map[string]any{"audiences": false, "journeys": false},
 		"audiences": []any{map[string]any{"id": membersID, "name": "Members", "status": "active", "confirmation": "required", "recipients": 3, "subscribers": 1}},
 		"journeys": []any{map[string]any{"id": joinID, "name": "Join", "status": "draft", "lastError": held,
@@ -1251,6 +1253,83 @@ func TestEmailLinkKeyNeverCarriesAKey(t *testing.T) {
 	}
 	refused := func(context.Context, string, map[string]any) ([]map[string]any, error) { return nil, emailRefused }
 	if out, err := EmailLinkKey(t.Context(), refused, false); !errors.Is(err, emailRefused) || out != nil {
+		t.Errorf("a call the instance refused printed %v (%v), want its error", out, err)
+	}
+}
+
+// TestEmailStatusNeedsTheLinkHostInItsReadiness: a readiness answer without
+// its link host, or whose link host does not say whether it serves, is an
+// error, not a host that does not serve.
+func TestEmailStatusNeedsTheLinkHostInItsReadiness(t *testing.T) {
+	for name, links := range map[string]any{
+		"no link host":                      nil,
+		"a link host that is not an object": "shop.example.test",
+		"a link host that says nothing":     map[string]any{"hostname": "shop.example.test", "siteId": "s1"},
+		"a link host serving or not":        map[string]any{"hostname": "shop.example.test", "siteId": "s1", "serving": "yes"},
+	} {
+		instance := newEmailInstance(t)
+		delete(instance.readiness, "links")
+		if links != nil {
+			instance.readiness["links"] = links
+		}
+		if out, err := EmailStatus(t.Context(), instance.call, "self"); err == nil {
+			t.Errorf("%s: answered %v", name, out)
+		}
+	}
+}
+
+// TestEmailLinksSaysWhyAHostIsRefused: email-links sends the instance the
+// account, the site and the host as they were typed, in one call, and prints
+// the account, the site and the host the instance stored, and whether it
+// saved anything. A refusal is the instance's sentence, and a reason with no
+// sentence names the reason.
+func TestEmailLinksSaysWhyAHostIsRefused(t *testing.T) {
+	var calls []recorded
+	answering := func(row map[string]any) Call {
+		return func(_ context.Context, op string, args map[string]any) ([]map[string]any, error) {
+			calls = append(calls, recorded{op, maps.Clone(args)})
+			answer := map[string]any{"id": "campaignLinkHostSet", "concept": "integration:campaigns:campaignLinkHostSet", "createdAt": "2026-12-15T09:00:00Z"}
+			maps.Copy(answer, row)
+			return []map[string]any{emailJSON(answer).(map[string]any)}, nil
+		}
+	}
+	for _, tc := range []struct {
+		account, site, hostname string
+		row, want               map[string]any
+	}{
+		{"v1:accounts:account:self", "s1", "WWW.Shop.Example.",
+			map[string]any{"reason": "ok", "accountId": "self", "siteId": "s1", "hostname": "www.shop.example", "saved": true},
+			map[string]any{"accountId": "self", "siteId": "s1", "hostname": "www.shop.example", "saved": true}},
+		{"self", "v1:deployables:site:s1", "shop.example.test",
+			map[string]any{"reason": "ok", "accountId": "self", "siteId": "s1", "hostname": "shop.example.test", "saved": false},
+			map[string]any{"accountId": "self", "siteId": "s1", "hostname": "shop.example.test", "saved": false}},
+	} {
+		calls = nil
+		out, err := EmailLinks(t.Context(), answering(tc.row), tc.account, tc.site, tc.hostname)
+		if err != nil || !maps.Equal(out, tc.want) {
+			t.Errorf("%s on %s printed %v (%v), want %v", tc.hostname, tc.site, out, err, tc.want)
+		}
+		want := []recorded{{"builtin campaignSetLinkHost", map[string]any{"accountId": tc.account, "siteId": tc.site, "hostname": tc.hostname}}}
+		if !reflect.DeepEqual(calls, want) {
+			t.Errorf("%s on %s made the calls %v, want %v", tc.hostname, tc.site, calls, want)
+		}
+	}
+
+	const sandbox = "test--shop.example.test is a site's private sandbox. Email links open on the site's production hostname or one of its live custom domains."
+	for _, tc := range []struct {
+		row  map[string]any
+		want string
+	}{
+		{map[string]any{"reason": "sandbox_host", "message": sandbox}, sandbox},
+		{map[string]any{"reason": "a_reason_it_does_not_know"}, "the instance refused the link host: a_reason_it_does_not_know"},
+	} {
+		out, err := EmailLinks(t.Context(), answering(tc.row), "self", "s1", "test--shop.example.test")
+		if err == nil || err.Error() != tc.want || out != nil {
+			t.Errorf("the reason %v printed %v (%v), want the error %q", tc.row["reason"], out, err, tc.want)
+		}
+	}
+	refused := func(context.Context, string, map[string]any) ([]map[string]any, error) { return nil, emailRefused }
+	if out, err := EmailLinks(t.Context(), refused, "self", "s1", "shop.example.test"); !errors.Is(err, emailRefused) || out != nil {
 		t.Errorf("a call the instance refused printed %v (%v), want its error", out, err)
 	}
 }

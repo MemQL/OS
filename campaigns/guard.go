@@ -151,6 +151,9 @@ var references = map[string][]reference{
 		{field: "journeyId", query: "journeyById", arg: "journeyId"},
 		{field: "recipientId", query: "recipientById", arg: "recipientId"},
 	},
+	emailLinksConcept: {
+		{field: "siteId", query: "siteById", arg: "siteId"},
+	},
 }
 
 // checkReferences reads each row the written row names, as the writer: one it

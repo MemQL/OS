@@ -445,3 +445,16 @@ query journeyEnrollment waitingEnrollmentsForRecipient {
  paginate 100
  shape journeyEnrollmentFull
 }
+
+/// The host an organization's email links open on: its one row, whose id is the organization's own.
+/// The app reads it as the instance and checks it again.
+@unbounded("one row per account: its id is the account's")
+@actor
+@serverOnly
+query emailLinks emailLinksForAccount {
+  args {
+    accountId  string!
+  }
+  filter  row => (row.accountId == canonicalId(args.accountId, "account") || row.accountId == shortId(args.accountId))
+  shape   emailLinksFull
+}

@@ -226,3 +226,13 @@ shape recipient recipientEnrollmentRef {
  confirmedAt
  row.createdAt
 }
+
+/// Every field of an organization's link host, with the row's id.
+@row
+shape emailLinks emailLinksFull {
+  row.id
+  ownerUserId
+  accountId
+  siteId
+  hostname
+}
