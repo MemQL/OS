@@ -311,8 +311,9 @@ func TestLinkKeyIsMadeInTheInstance(t *testing.T) {
 // the current row. No key is read to do it: the copy opens to the same key.
 // The answer names the new key, the key kept and the key dropped. With no key
 // to rotate, or a name held twice, nothing is written, and a node that cannot
-// seal a key writes nothing either. A rotation cut between its two writes
-// leaves both names on one key, and the next one finishes it.
+// seal a key, or that lost its lock, writes nothing either. A rotation cut
+// between its two writes leaves both names on one key, and the next one
+// finishes it, dropping no key: the key it keeps is the one both names held.
 func TestRotationKeepsThePreviousKey(t *testing.T) {
 	k0, k1 := strings.Repeat("a", 39)+"Key0", strings.Repeat("b", 39)+"Key1"
 	noKeyRead := func(_ context.Context, name string) (string, error) {
@@ -416,6 +417,26 @@ func TestRotationKeepsThePreviousKey(t *testing.T) {
 		t.Errorf("a rotation on a node that cannot seal wrote %d times", len(writes))
 	}
 
+	// A lock lost before a write is the node's failure, not a refusal:
+	// nothing is written, whether the key is made or rotated.
+	for _, rotate := range []bool{false, true} {
+		w, table, gate := linkKeyWorker(t)
+		if rotate {
+			table.seal(t, "c1", linkKeySecret, k1)
+		}
+		gate.lost = true
+		reply, sent, err := linkKeyAs(t, w, ownerCall(), rotate)
+		if !errors.Is(err, memql.ErrWriteGateLost) || errors.Is(err, memql.ErrInvalidArgument) || errors.Is(err, memql.ErrCapabilityNotHeld) || reply != nil {
+			t.Errorf("rotate %v with the lock lost answered %s (%v), want the lost lock as the node's error", rotate, sent, err)
+		}
+		if writes := table.writes(); len(writes) != 0 {
+			t.Errorf("rotate %v with the lock lost wrote %d times", rotate, len(writes))
+		}
+		if _, held := gate.snapshot(); held != 0 {
+			t.Errorf("rotate %v with the lock lost still holds %d locks", rotate, held)
+		}
+	}
+
 	w, table, _ = linkKeyWorker(t)
 	table.seal(t, "c1", linkKeySecret, k1)
 	table.refuse = func(args map[string]any) error {
@@ -437,9 +458,9 @@ func TestRotationKeepsThePreviousKey(t *testing.T) {
 	}
 	reply, sent, err = linkKeyAs(t, w, ownerCall(), true)
 	keys, readErr := w.linkKeys(context.Background())
-	if err != nil || reply["status"] != "rotated" || reply["previous"] != secret.Fingerprint(k1) || reply["dropped"] != secret.Fingerprint(k1) ||
+	if err != nil || reply["status"] != "rotated" || reply["previous"] != secret.Fingerprint(k1) || reply["dropped"] != "" ||
 		readErr != nil || keys.Previous != k1 || keys.Current == k1 || reply["fingerprint"] != secret.Fingerprint(keys.Current) {
-		t.Errorf("the next rotation answered %s (%v), and the node reads a previous key of fingerprint %s (%v); want the cut rotation finished",
+		t.Errorf("the next rotation answered %s (%v), and the node reads a previous key of fingerprint %s (%v); want the cut rotation finished, with the key it keeps not dropped",
 			sent, err, secret.Fingerprint(keys.Previous), readErr)
 	}
 }

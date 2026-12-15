@@ -140,9 +140,11 @@ func (w *Worker) handleLinkKey(ctx context.Context, args map[string]any, _ int) 
 //
 // The answer is {reason: "ok", status, fingerprint, previous, dropped}:
 // status is made or rotated, fingerprint the new key's, previous the kept
-// key's and dropped the replaced previous key's, "" when there was none. A
-// refusal is an answer, {reason, message}, so its sentence reaches the owner;
-// a caller other than the owner, a lock somebody else holds and a failure are
+// key's and dropped the replaced previous key's, "" when there was none or
+// when the previous row held the current key's own seal, as a cut rotation
+// leaves it: that key is the one kept. A refusal is an answer, {reason,
+// message}, so its sentence reaches the owner; a caller other than the owner,
+// a lock somebody else holds, a lock lost before a write and a failure are
 // errors.
 func (w *Worker) makeLinkKey(ctx context.Context, rotate bool) (map[string]any, error) {
 	owner, err := linkKeyOwner(ctx)
@@ -184,7 +186,11 @@ func (w *Worker) makeLinkKey(ctx context.Context, rotate bool) (map[string]any, 
 		kept := secretRow{ID: rand.Text(), EncryptedValue: current[0].EncryptedValue, Fingerprint: current[0].Fingerprint}
 		if len(previous) == 1 {
 			kept.ID = previous[0].ID
-			reply["dropped"] = previous[0].Fingerprint
+			// A rotation cut between its writes left the current key's very
+			// seal in the previous row: that key is kept, not dropped.
+			if previous[0].EncryptedValue != current[0].EncryptedValue {
+				reply["dropped"] = previous[0].Fingerprint
+			}
 		}
 		if err := w.writeLinkKeyRow(ctx, hold, kept, previousLinkKeySecret, owner.UserId); err != nil {
 			return nil, err
