@@ -135,6 +135,18 @@ export function makeFlow(
   };
 }
 
+/**
+ * Calls an end the page gave the flow. A throw is reported to the page, not
+ * handed back, and the flow stays where it is.
+ */
+export function callEnd(end: () => void): void {
+  try {
+    end();
+  } catch (e) {
+    reportError(e);
+  }
+}
+
 /** The notice, with the refusal's reference when it has one. */
 export function noticeOf(id: string, failure?: Failure): FlowState["notice"] {
   return failure?.kind === "refused" && failure.reference ? { id, reference: failure.reference } : { id };

@@ -1,8 +1,8 @@
 // The sign-in flow, run against fake ports.
 import { test, ok, same } from "./harness";
-import { SESSION, fakePorts, refused, settled, unreachable, watched } from "./fakes";
+import { SESSION, fakePorts, later, refused, settled, unreachable, watched } from "./fakes";
 import { contentsOf } from "./fixtures";
-import type { Failure, Session } from "../src/ports";
+import type { Challenge, Failure, Result, Session } from "../src/ports";
 import type { Flow } from "../src/flow/flow";
 import { SIGN_IN_STEPS, signInFlow } from "../src/flow/signin";
 import { signInNotice } from "../src/flow/refusal";
@@ -165,4 +165,93 @@ test("a port that throws shows the server notice", async () => {
   await flow.act("passkeySignIn");
   same(flow.state().step, "problem", "the step");
   same(flow.state().notice, { id: "server" }, "the notice");
+});
+
+test("a late answer from before a reset leaves the new run alone", async () => {
+  const ports = fakePorts({ get: "wait" });
+  const begin = later<Result<Challenge>>();
+  const loginBegin = ports.identity.loginBegin;
+  let first = true;
+  ports.identity.loginBegin = () => {
+    if (!first) return loginBegin();
+    first = false;
+    ports.calls.push("identity.loginBegin");
+    return begin.call();
+  };
+  const { flow, sessions } = signIn(ports);
+  const old = flow.act("passkeySignIn");
+  await settled();
+  flow.reset();
+  await old;
+  same(flow.state(), { step: "start", busy: false, held: false, values: {} }, "the state after reset");
+  ports.clock.advance(500);
+  const again = flow.act("passkeySignIn");
+  await settled();
+  same(flow.state().step, "waiting", "the new run's step");
+  begin.answer({ ok: true, value: { challengeId: "login-old", publicKey: {} } });
+  await settled();
+  same(flow.state().step, "waiting", "the new run's step after the late answer");
+  ok(flow.state().busy, "the new run is not busy");
+  same(ports.calls.filter((c) => c === "passkey.get").length, 1, "calls of get");
+  flow.reset();
+  await again;
+  same(sessions, [], "sessions");
+});
+
+test("an answer past the prompt after a reset changes nothing", async () => {
+  const ports = fakePorts();
+  const finish = later<Result<{ redirectTo: string }>>();
+  ports.identity.loginFinish = () => (ports.calls.push("identity.loginFinish"), finish.call());
+  const { flow, sessions } = signIn(ports);
+  const running = flow.act("passkeySignIn");
+  await settled();
+  same(flow.state().step, "finishing", "the step while loginFinish has not answered");
+  flow.reset();
+  await running;
+  finish.answer({ ok: true, value: { redirectTo: "/" } });
+  await settled();
+  same(flow.state(), { step: "start", busy: false, held: false, values: {} }, "the state");
+  ok(!ports.calls.includes("identity.refresh"), "refresh was called");
+  same(sessions, [], "sessions");
+});
+
+test("a refusal after cancel returns to the first step", async () => {
+  const ports = fakePorts();
+  const begin = later<Result<Challenge>>();
+  ports.identity.loginBegin = () => (ports.calls.push("identity.loginBegin"), begin.call());
+  const { flow } = signIn(ports);
+  const running = flow.act("passkeySignIn");
+  await settled();
+  same(flow.state().step, "waiting", "the step while loginBegin has not answered");
+  await flow.act("cancel");
+  begin.answer(refused(401, "challenge_expired", "r-9"));
+  await running;
+  same(flow.state(), { step: "start", busy: false, held: false, values: {} }, "the state");
+  ok(!ports.calls.includes("passkey.get"), "get was called");
+});
+
+test("too many tries after cancel holds at the first step", async () => {
+  const ports = fakePorts();
+  const begin = later<Result<Challenge>>();
+  ports.identity.loginBegin = () => (ports.calls.push("identity.loginBegin"), begin.call());
+  const { flow } = signIn(ports);
+  const running = flow.act("passkeySignIn");
+  await settled();
+  await flow.act("cancel");
+  begin.answer(refused(429, "rate_limited", "r-10"));
+  await running;
+  same(flow.state(), { step: "start", busy: false, held: true, values: {} }, "the state");
+});
+
+test("a sign-in whose end throws stays where it is", async () => {
+  const ports = fakePorts();
+  const flow = signInFlow(ports, {
+    signedIn() {
+      throw new Error("a broken end");
+    },
+  });
+  let rejected: unknown;
+  await flow.act("passkeySignIn").catch((e: unknown) => (rejected = e));
+  same(rejected, undefined, "act rejected");
+  same(flow.state(), { step: "finishing", busy: true, held: false, values: {} }, "the state");
 });

@@ -1,9 +1,9 @@
 // The flow of adding a passkey with an enrolment link's code, run against
 // fake ports.
 import { test, ok, same } from "./harness";
-import { fakePorts, refused, settled, unreachable, watched, type Script } from "./fakes";
+import { fakePorts, later, refused, settled, unreachable, watched, type Script } from "./fakes";
 import { contentsOf } from "./fixtures";
-import type { Failure } from "../src/ports";
+import type { Challenge, Failure, Result } from "../src/ports";
 import type { Flow } from "../src/flow/flow";
 import { ADD_PASSKEY_STEPS, addPasskeyFlow } from "../src/flow/addpasskey";
 import { addPasskeyNotice } from "../src/flow/refusal";
@@ -65,7 +65,7 @@ test("a device that already holds a passkey is said so before any call", async (
   same(flow.state().values.label, "My Mac", "the name");
 });
 
-test("a browser error the page does not know shows the server notice", async () => {
+test("adding a passkey: a browser error the page does not know shows the server notice", async () => {
   const ports = fakePorts({ create: { kind: "failed" } });
   const { flow } = adding(ports);
   await flow.act("passkeyCreate", { label: "My Mac" });
@@ -117,7 +117,7 @@ test("the code never reaches the state", async () => {
   }
 });
 
-test("the flow and the screen name the same steps and notices", () => {
+test("adding a passkey: the flow and the screen name the same steps and notices", () => {
   const contents = contentsOf("add-passkey");
   same([...ADD_PASSKEY_STEPS], contents.steps.map((s) => s.id), "steps");
   const table: [Failure, { step: string; id: string }][] = [
@@ -152,4 +152,49 @@ test("the flow and the screen name the same steps and notices", () => {
     for (const id of returned) ok(shown.includes(id), `${step} has no notice ${id}`);
     for (const id of shown) ok(returned.has(id), `no failure gives the notice ${id} at ${step}`);
   }
+});
+
+test("adding a passkey: a refusal after cancel returns to the first step", async () => {
+  const ports = fakePorts();
+  const begin = later<Result<Challenge>>();
+  ports.identity.registerBegin = () => (ports.calls.push("identity.registerBegin"), begin.call());
+  const { flow } = adding(ports);
+  const running = flow.act("passkeyCreate", { label: "My Mac" });
+  await settled();
+  same(flow.state().step, "waiting", "the step while registerBegin has not answered");
+  await flow.act("cancel", {});
+  begin.answer(refused(410, "enrolment_expired", "r-9"));
+  await running;
+  same(flow.state(), { step: "start", busy: false, held: false, values: { label: "My Mac" } }, "the state");
+  ok(!ports.calls.includes("passkey.create"), "create was called");
+});
+
+test("adding a passkey: too many tries after cancel holds at the first step", async () => {
+  const ports = fakePorts();
+  const finish = later<Result<{ label: string }>>();
+  ports.identity.registerFinish = () => (ports.calls.push("identity.registerFinish"), finish.call());
+  const { flow } = adding(ports);
+  const running = flow.act("passkeyCreate", { label: "My Mac" });
+  await settled();
+  same(ports.calls[ports.calls.length - 1], "identity.registerFinish", "the last call");
+  same(flow.state().step, "waiting", "the step while registerFinish has not answered");
+  await flow.act("cancel", {});
+  finish.answer(refused(429, "rate_limited", "r-10"));
+  await running;
+  same(flow.state(), { step: "start", busy: false, held: true, values: { label: "My Mac" } }, "the state");
+});
+
+test("adding a passkey: an end that throws leaves the flow where it is", async () => {
+  const ports = fakePorts();
+  const flow = addPasskeyFlow(ports, "abc", {
+    goSignIn() {
+      throw new Error("a broken end");
+    },
+  });
+  await flow.act("passkeyCreate", { label: "My Mac" });
+  same(flow.state().step, "done", "the step before goSignIn");
+  let rejected: unknown;
+  await flow.act("goSignIn").catch((e: unknown) => (rejected = e));
+  same(rejected, undefined, "act rejected");
+  same(flow.state(), { step: "done", busy: false, held: false, values: { label: "My Mac" } }, "the state");
 });

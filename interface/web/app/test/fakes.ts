@@ -34,6 +34,18 @@ export function settled(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
+/**
+ * A call that answers only when the test says: call gives a promise, and
+ * answer resolves the promise of the latest call.
+ */
+export function later<T>(): { call(): Promise<T>; answer(value: T): void } {
+  let resolve: (value: T) => void = () => {};
+  return {
+    call: () => new Promise<T>((r) => (resolve = r)),
+    answer: (value) => resolve(value),
+  };
+}
+
 /** The sign-in node could not be reached. */
 export function unreachable<T>(): Result<T> {
   return { ok: false, failure: { kind: "unreachable" } };

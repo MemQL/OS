@@ -1,7 +1,7 @@
 // Adding a passkey with the code of an enrolment link: the sign-in node's
 // challenge, the browser's prompt to make a passkey, then the node keeps it.
-import type { Failure, Ports } from "../ports";
-import { makeFlow, noticeOf, type Core, type Flow } from "./flow";
+import type { Failure, Ports, Result } from "../ports";
+import { callEnd, makeFlow, noticeOf, type Core, type Flow } from "./flow";
 import { addPasskeyNotice } from "./refusal";
 
 /** The steps of identity/add-passkey, in order. */
@@ -21,6 +21,12 @@ export function addPasskeyFlow(ports: Ports, code: string, ends: { goSignIn(): v
     core.go(step, noticeOf(id, failure));
   };
 
+  /** Back to the first step after a cancel, holding first when the answer was too many tries. */
+  const back = (core: Core, answer: Result<unknown>) => {
+    if (!answer.ok && addPasskeyNotice(answer.failure).id === "busy") core.gate.hold();
+    core.go("start");
+  };
+
   return makeFlow(ports.clock, "start", ["waiting"], async (core, does, values) => {
     const at = core.state().step;
     if (does === "cancel") {
@@ -28,7 +34,7 @@ export function addPasskeyFlow(ports: Ports, code: string, ends: { goSignIn(): v
       return;
     }
     if (does === "goSignIn") {
-      if (at === "done") ends.goSignIn();
+      if (at === "done") callEnd(() => ends.goSignIn());
       return;
     }
     if (does !== "passkeyCreate" || (at !== "start" && at !== "problem")) return;
@@ -39,8 +45,8 @@ export function addPasskeyFlow(ports: Ports, code: string, ends: { goSignIn(): v
       core.go("waiting", undefined, typed);
       const begun = await identity.registerBegin(authorization, label);
       if (!live()) return;
+      if (signal.aborted) return back(core, begun);
       if (!begun.ok) return fail(core, begun.failure);
-      if (signal.aborted) return core.go("start");
       const made = await passkey.create(begun.value.publicKey, signal);
       if (!live()) return;
       if (made.kind === "cancelled" || signal.aborted) return core.go("start");
@@ -49,6 +55,8 @@ export function addPasskeyFlow(ports: Ports, code: string, ends: { goSignIn(): v
       if (made.kind !== "credential") return core.go("problem", { id: "server" });
       const kept = await identity.registerFinish(authorization, begun.value.challengeId, label, made.credential);
       if (!live()) return;
+      // A passkey the sign-in node kept is kept, cancel or not.
+      if (!kept.ok && signal.aborted) return back(core, kept);
       if (!kept.ok) return fail(core, kept.failure);
       core.gate.settle();
       core.go("done");
