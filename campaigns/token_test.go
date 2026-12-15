@@ -400,11 +400,12 @@ func TestTheTwoFamiliesDoNotOpenEachOthersTokens(t *testing.T) {
 }
 
 // TestParseRefusesShapesThatAreNotUnsubscribeTokens -- the parser looks at
-// the size, the parts, the version, the one spelling of the sealed segment and
-// its length before it looks at a key. So none of these opens, and each is a
-// bad token: even under a key id nobody holds, a string that is not a token is
-// never reported as an unknown key, and a short segment under a held key is
-// refused before it is cut into a nonce and the rest.
+// the size, the parts, the version, the shape of the key id, the one spelling
+// of the sealed segment and its length before it looks at a key. So none of
+// these opens, and each is a bad token: a key id of any other shape than the
+// one key ids have, or a string that is not a token under a key id nobody
+// holds, is never reported as an unknown key, and a short segment under a
+// held key is refused before it is cut into a nonce and the rest.
 func TestParseRefusesShapesThatAreNotUnsubscribeTokens(t *testing.T) {
 	keys := []string{testSecret}
 	good := mustMintUnsubscribe(t, testSecret, organizationOptOut())
@@ -413,6 +414,9 @@ func TestParseRefusesShapesThatAreNotUnsubscribeTokens(t *testing.T) {
 	nobodyID := UnsubscribeKeyID("a-secret-nobody-holds")
 	nobody := "u4." + nobodyID
 	zeros := func(n int) string { return base64.RawURLEncoding.EncodeToString(make([]byte, n)) }
+	if strings.ToUpper(parts[1]) == parts[1] {
+		t.Fatalf("precondition: the key id %q has no letter to write in capitals", parts[1])
+	}
 
 	cases := map[string]string{
 		"empty":                               "",
@@ -434,6 +438,13 @@ func TestParseRefusesShapesThatAreNotUnsubscribeTokens(t *testing.T) {
 		"a nonce and no tag":                  header + "." + zeros(12),
 		"one byte short of a nonce and a tag": header + "." + zeros(27),
 		"over the size limit":                 header + "." + strings.Repeat("A", 4096),
+
+		// The genuine sealed segment under a key id of the wrong shape.
+		"a key id one character short":              "u4." + parts[1][:len(parts[1])-1] + "." + parts[2],
+		"a key id one character long":               "u4." + parts[1] + "0." + parts[2],
+		"a key id in capitals":                      "u4." + strings.ToUpper(parts[1]) + "." + parts[2],
+		"a key id with a character that is not hex": "u4." + parts[1][:len(parts[1])-1] + "g." + parts[2],
+		"no key id": "u4.." + parts[2],
 
 		"another version, under a key nobody holds":     "u5." + nobodyID + "." + parts[2],
 		"no base64, under a key nobody holds":           nobody + ".!!!!",

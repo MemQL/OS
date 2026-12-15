@@ -169,6 +169,22 @@ func UnsubscribeKeyID(secret string) string {
 	return hex.EncodeToString(mac.Sum(nil)[:unsubscribeKeyIDBytes])
 }
 
+// wellFormedKeyID reports whether segment has the one shape a key id of n
+// bytes has as UnsubscribeKeyID and LinkKeyID write it: 2n lowercase hex
+// characters. Both parsers refuse any other shape before they look at a key,
+// so a key id that no key could have is a bad token, never an unknown key.
+func wellFormedKeyID(segment string, n int) bool {
+	if len(segment) != 2*n {
+		return false
+	}
+	for i := 0; i < len(segment); i++ {
+		if c := segment[i]; (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
 // UnsubscribePayload binds a sent message to its organization and mailbox
 // digest. Moving or deleting a recipient later cannot redirect that opt-out.
 // CampaignID keeps its place in the format, though nothing here sets it yet.
@@ -242,10 +258,10 @@ func unsubscribeSealer(secret string) (cipher.AEAD, error) {
 // keys is linkKeys.ring(): the current key, then the previous one. Blank
 // entries are ignored, and a ring with nothing else in it refuses every
 // token. What costs no key is checked first -- the size, the parts and the
-// version, the one spelling of the sealed segment and its length -- so a
-// string that is not a token is a bad token, never an unknown key, and
-// costs no key derivation. Then the key the token names opens it, and what
-// it opens to is held to the rules minting applies.
+// version, the shape of the key id, the one spelling of the sealed segment
+// and its length -- so a string that is not a token is a bad token, never an
+// unknown key, and costs no key derivation. Then the key the token names
+// opens it, and what it opens to is held to the rules minting applies.
 //
 // On any error the payload is the zero value.
 func ParseUnsubscribeToken(keys []string, token string) (UnsubscribePayload, error) {
@@ -268,6 +284,9 @@ func ParseUnsubscribeToken(keys []string, token string) (UnsubscribePayload, err
 	}
 	parts := strings.Split(strings.TrimSpace(token), ".")
 	if len(parts) != unsubscribeTokenParts || parts[0] != unsubscribeTokenVersion {
+		return empty, errBadToken
+	}
+	if !wellFormedKeyID(parts[1], unsubscribeKeyIDBytes) {
 		return empty, errBadToken
 	}
 	// Go's decoder ignores CR and LF anywhere in its input and does not

@@ -365,6 +365,12 @@ func ParseLinkToken(keys []string, kind LinkKind, token string, now time.Time) (
 	if len(parts) != linkTokenParts || parts[0] != linkTokenVersion {
 		return empty, errBadLinkToken
 	}
+	// The key id has the one shape LinkKeyID writes, the one linkKeyIDOf
+	// accepts. A key id no key could have is a bad token, refused before a key
+	// is looked at, and never an unknown key.
+	if !wellFormedKeyID(parts[1], linkKeyIDBytes) {
+		return empty, errBadLinkToken
+	}
 	sealed, err := base64.RawURLEncoding.DecodeString(parts[2])
 	if err != nil {
 		return empty, errBadLinkToken
@@ -464,7 +470,7 @@ func linkKeyIDOf(token string) string {
 	if len(parts) != linkTokenParts || parts[0] != linkTokenVersion {
 		return ""
 	}
-	if _, err := hex.DecodeString(parts[1]); err != nil || len(parts[1]) != linkKeyIDBytes*2 {
+	if !wellFormedKeyID(parts[1], linkKeyIDBytes) {
 		return ""
 	}
 	return parts[1]

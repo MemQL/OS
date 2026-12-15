@@ -463,6 +463,10 @@ func TestParseRefusesShapesThatAreNotLinkTokens(t *testing.T) {
 	if err != nil {
 		t.Fatalf("mint unsubscribe: %v", err)
 	}
+	if strings.ToUpper(parts[1]) == parts[1] {
+		t.Fatalf("precondition: the key id %q has no letter to write in capitals", parts[1])
+	}
+	withKeyID := func(id string) string { return strings.Join([]string{parts[0], id, parts[2]}, ".") }
 
 	cases := map[string]string{
 		"empty":                              "",
@@ -478,6 +482,14 @@ func TestParseRefusesShapesThatAreNotLinkTokens(t *testing.T) {
 		"a sealed segment that is no base64": strings.Join([]string{parts[0], parts[1], "!!!!"}, "."),
 		"a sealed segment of padding":        strings.Join([]string{parts[0], parts[1], parts[2] + "=="}, "."),
 		"an unsubscribe token":               unsub,
+
+		// The genuine sealed segment under a key id of the wrong shape: a bad
+		// token, refused before a key is looked at, and never an unknown key.
+		"a key id one character short":              withKeyID(parts[1][:len(parts[1])-1]),
+		"a key id one character long":               withKeyID(parts[1] + "0"),
+		"a key id in capitals":                      withKeyID(strings.ToUpper(parts[1])),
+		"a key id with a character that is not hex": withKeyID(parts[1][:len(parts[1])-1] + "g"),
+		"no key id": withKeyID(""),
 	}
 	for name, token := range cases {
 		got, err := ParseLinkToken(keys, LinkView, token, linkTestNow)
@@ -638,6 +650,7 @@ func TestAnUnknownLinkKeyIsReportedDistinctly(t *testing.T) {
 		"not a token":                  "not-a-token",
 		"empty":                        "",
 		"a key id that is not hex":     "l1.zzzzzzzz.a",
+		"a key id in capitals":         "l1." + strings.ToUpper(LinkKeyID(linkSecretA)) + ".a",
 		"a key id of the wrong length": "l1.deadbeef00.a",
 		"too few segments":             "l1." + LinkKeyID(linkSecretA),
 		"too many segments":            good + ".x",
