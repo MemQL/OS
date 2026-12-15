@@ -13,7 +13,7 @@ import (
 func namedKits(t *testing.T) map[string]Kit {
 	t.Helper()
 	mode := func(m builtin.Mode) Mode {
-		return Mode{Background: m.Background, Text: m.Text, Accent: m.Accent, OnAccent: m.OnAccent, AccentText: m.AccentText}
+		return Mode{Background: m.Background, Text: m.Text, Accent: m.Accent, OnAccent: m.OnAccent, AccentText: m.AccentText, Series: m.Series}
 	}
 	out := map[string]Kit{
 		"neutral": Neutral(),

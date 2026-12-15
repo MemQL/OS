@@ -4839,7 +4839,15 @@
             "accentText": "#404040",
             "shade": "#171717",
             "brand": "#404040",
-            "onBrand": "#FFFFFF"
+            "onBrand": "#FFFFFF",
+            "series1": "#404040",
+            "series2": "#21763C",
+            "series3": "#865900",
+            "series4": "#006E8C",
+            "series5": "#6E519D",
+            "series6": "#9C4438",
+            "series7": "#00736E",
+            "series8": "#3862A7"
           },
           "dark": {
             "background": "#171717",
@@ -4859,7 +4867,15 @@
             "accentText": "#D4D4D4",
             "shade": "#000000",
             "brand": "#535353",
-            "onBrand": "#F5F5F5"
+            "onBrand": "#F5F5F5",
+            "series1": "#D4D4D4",
+            "series2": "#83D494",
+            "series3": "#EBB25F",
+            "series4": "#58CEF8",
+            "series5": "#C9ACFF",
+            "series6": "#FFA191",
+            "series7": "#47D6CF",
+            "series8": "#98BFFF"
           }
         },
         "bold": {
@@ -4881,7 +4897,15 @@
             "accentText": "#404040",
             "shade": "#171717",
             "brand": "#404040",
-            "onBrand": "#FFFFFF"
+            "onBrand": "#FFFFFF",
+            "series1": "#404040",
+            "series2": "#21763C",
+            "series3": "#865900",
+            "series4": "#006E8C",
+            "series5": "#6E519D",
+            "series6": "#9C4438",
+            "series7": "#00736E",
+            "series8": "#3862A7"
           },
           "dark": {
             "background": "#171717",
@@ -4901,7 +4925,15 @@
             "accentText": "#D4D4D4",
             "shade": "#000000",
             "brand": "#535353",
-            "onBrand": "#F5F5F5"
+            "onBrand": "#F5F5F5",
+            "series1": "#D4D4D4",
+            "series2": "#83D494",
+            "series3": "#EBB25F",
+            "series4": "#58CEF8",
+            "series5": "#C9ACFF",
+            "series6": "#FFA191",
+            "series7": "#47D6CF",
+            "series8": "#98BFFF"
           }
         },
         "editorial": {
@@ -4923,7 +4955,15 @@
             "accentText": "#404040",
             "shade": "#171717",
             "brand": "#404040",
-            "onBrand": "#FFFFFF"
+            "onBrand": "#FFFFFF",
+            "series1": "#404040",
+            "series2": "#21763C",
+            "series3": "#865900",
+            "series4": "#006E8C",
+            "series5": "#6E519D",
+            "series6": "#9C4438",
+            "series7": "#00736E",
+            "series8": "#3862A7"
           },
           "dark": {
             "background": "#171717",
@@ -4943,7 +4983,15 @@
             "accentText": "#D4D4D4",
             "shade": "#000000",
             "brand": "#535353",
-            "onBrand": "#F5F5F5"
+            "onBrand": "#F5F5F5",
+            "series1": "#D4D4D4",
+            "series2": "#83D494",
+            "series3": "#EBB25F",
+            "series4": "#58CEF8",
+            "series5": "#C9ACFF",
+            "series6": "#FFA191",
+            "series7": "#47D6CF",
+            "series8": "#98BFFF"
           }
         },
         "glass": {
@@ -4965,7 +5013,15 @@
             "accentText": "#404040",
             "shade": "#171717",
             "brand": "#404040",
-            "onBrand": "#FFFFFF"
+            "onBrand": "#FFFFFF",
+            "series1": "#404040",
+            "series2": "#21763C",
+            "series3": "#865900",
+            "series4": "#006E8C",
+            "series5": "#6E519D",
+            "series6": "#9C4438",
+            "series7": "#00736E",
+            "series8": "#3862A7"
           },
           "dark": {
             "background": "#171717",
@@ -4985,7 +5041,15 @@
             "accentText": "#D4D4D4",
             "shade": "#000000",
             "brand": "#535353",
-            "onBrand": "#F5F5F5"
+            "onBrand": "#F5F5F5",
+            "series1": "#D4D4D4",
+            "series2": "#83D494",
+            "series3": "#EBB25F",
+            "series4": "#58CEF8",
+            "series5": "#C9ACFF",
+            "series6": "#FFA191",
+            "series7": "#47D6CF",
+            "series8": "#98BFFF"
           }
         },
         "grouped": {
@@ -5007,7 +5071,15 @@
             "accentText": "#404040",
             "shade": "#171717",
             "brand": "#404040",
-            "onBrand": "#FFFFFF"
+            "onBrand": "#FFFFFF",
+            "series1": "#404040",
+            "series2": "#21763C",
+            "series3": "#865900",
+            "series4": "#006E8C",
+            "series5": "#6E519D",
+            "series6": "#9C4438",
+            "series7": "#00736E",
+            "series8": "#3862A7"
           },
           "dark": {
             "background": "#171717",
@@ -5027,7 +5099,15 @@
             "accentText": "#D4D4D4",
             "shade": "#000000",
             "brand": "#535353",
-            "onBrand": "#F5F5F5"
+            "onBrand": "#F5F5F5",
+            "series1": "#D4D4D4",
+            "series2": "#83D494",
+            "series3": "#EBB25F",
+            "series4": "#58CEF8",
+            "series5": "#C9ACFF",
+            "series6": "#FFA191",
+            "series7": "#47D6CF",
+            "series8": "#98BFFF"
           }
         },
         "paper": {
@@ -5049,7 +5129,15 @@
             "accentText": "#404040",
             "shade": "#171717",
             "brand": "#404040",
-            "onBrand": "#FFFFFF"
+            "onBrand": "#FFFFFF",
+            "series1": "#404040",
+            "series2": "#21763C",
+            "series3": "#865900",
+            "series4": "#006E8C",
+            "series5": "#6E519D",
+            "series6": "#9C4438",
+            "series7": "#00736E",
+            "series8": "#3862A7"
           },
           "dark": {
             "background": "#171717",
@@ -5069,7 +5157,15 @@
             "accentText": "#D4D4D4",
             "shade": "#000000",
             "brand": "#535353",
-            "onBrand": "#F5F5F5"
+            "onBrand": "#F5F5F5",
+            "series1": "#D4D4D4",
+            "series2": "#83D494",
+            "series3": "#EBB25F",
+            "series4": "#58CEF8",
+            "series5": "#C9ACFF",
+            "series6": "#FFA191",
+            "series7": "#47D6CF",
+            "series8": "#98BFFF"
           }
         },
         "playful": {
@@ -5091,7 +5187,15 @@
             "accentText": "#404040",
             "shade": "#171717",
             "brand": "#404040",
-            "onBrand": "#FFFFFF"
+            "onBrand": "#FFFFFF",
+            "series1": "#404040",
+            "series2": "#21763C",
+            "series3": "#865900",
+            "series4": "#006E8C",
+            "series5": "#6E519D",
+            "series6": "#9C4438",
+            "series7": "#00736E",
+            "series8": "#3862A7"
           },
           "dark": {
             "background": "#171717",
@@ -5111,7 +5215,15 @@
             "accentText": "#D4D4D4",
             "shade": "#000000",
             "brand": "#535353",
-            "onBrand": "#F5F5F5"
+            "onBrand": "#F5F5F5",
+            "series1": "#D4D4D4",
+            "series2": "#83D494",
+            "series3": "#EBB25F",
+            "series4": "#58CEF8",
+            "series5": "#C9ACFF",
+            "series6": "#FFA191",
+            "series7": "#47D6CF",
+            "series8": "#98BFFF"
           }
         },
         "quiet": {
@@ -5133,7 +5245,15 @@
             "accentText": "#404040",
             "shade": "#171717",
             "brand": "#404040",
-            "onBrand": "#FFFFFF"
+            "onBrand": "#FFFFFF",
+            "series1": "#404040",
+            "series2": "#21763C",
+            "series3": "#865900",
+            "series4": "#006E8C",
+            "series5": "#6E519D",
+            "series6": "#9C4438",
+            "series7": "#00736E",
+            "series8": "#3862A7"
           },
           "dark": {
             "background": "#171717",
@@ -5153,7 +5273,15 @@
             "accentText": "#D4D4D4",
             "shade": "#000000",
             "brand": "#535353",
-            "onBrand": "#F5F5F5"
+            "onBrand": "#F5F5F5",
+            "series1": "#D4D4D4",
+            "series2": "#83D494",
+            "series3": "#EBB25F",
+            "series4": "#58CEF8",
+            "series5": "#C9ACFF",
+            "series6": "#FFA191",
+            "series7": "#47D6CF",
+            "series8": "#98BFFF"
           }
         },
         "raised": {
@@ -5175,7 +5303,15 @@
             "accentText": "#404040",
             "shade": "#171717",
             "brand": "#404040",
-            "onBrand": "#FFFFFF"
+            "onBrand": "#FFFFFF",
+            "series1": "#404040",
+            "series2": "#21763C",
+            "series3": "#865900",
+            "series4": "#006E8C",
+            "series5": "#6E519D",
+            "series6": "#9C4438",
+            "series7": "#00736E",
+            "series8": "#3862A7"
           },
           "dark": {
             "background": "#171717",
@@ -5195,7 +5331,15 @@
             "accentText": "#D4D4D4",
             "shade": "#000000",
             "brand": "#535353",
-            "onBrand": "#F5F5F5"
+            "onBrand": "#F5F5F5",
+            "series1": "#D4D4D4",
+            "series2": "#83D494",
+            "series3": "#EBB25F",
+            "series4": "#58CEF8",
+            "series5": "#C9ACFF",
+            "series6": "#FFA191",
+            "series7": "#47D6CF",
+            "series8": "#98BFFF"
           }
         },
         "sketch": {
@@ -5217,7 +5361,15 @@
             "accentText": "#404040",
             "shade": "#171717",
             "brand": "#404040",
-            "onBrand": "#FFFFFF"
+            "onBrand": "#FFFFFF",
+            "series1": "#404040",
+            "series2": "#21763C",
+            "series3": "#865900",
+            "series4": "#006E8C",
+            "series5": "#6E519D",
+            "series6": "#9C4438",
+            "series7": "#00736E",
+            "series8": "#3862A7"
           },
           "dark": {
             "background": "#171717",
@@ -5237,7 +5389,15 @@
             "accentText": "#D4D4D4",
             "shade": "#000000",
             "brand": "#535353",
-            "onBrand": "#F5F5F5"
+            "onBrand": "#F5F5F5",
+            "series1": "#D4D4D4",
+            "series2": "#83D494",
+            "series3": "#EBB25F",
+            "series4": "#58CEF8",
+            "series5": "#C9ACFF",
+            "series6": "#FFA191",
+            "series7": "#47D6CF",
+            "series8": "#98BFFF"
           }
         },
         "soft": {
@@ -5259,7 +5419,15 @@
             "accentText": "#404040",
             "shade": "#171717",
             "brand": "#404040",
-            "onBrand": "#FFFFFF"
+            "onBrand": "#FFFFFF",
+            "series1": "#404040",
+            "series2": "#21763C",
+            "series3": "#865900",
+            "series4": "#006E8C",
+            "series5": "#6E519D",
+            "series6": "#9C4438",
+            "series7": "#00736E",
+            "series8": "#3862A7"
           },
           "dark": {
             "background": "#171717",
@@ -5279,7 +5447,15 @@
             "accentText": "#D4D4D4",
             "shade": "#000000",
             "brand": "#535353",
-            "onBrand": "#F5F5F5"
+            "onBrand": "#F5F5F5",
+            "series1": "#D4D4D4",
+            "series2": "#83D494",
+            "series3": "#EBB25F",
+            "series4": "#58CEF8",
+            "series5": "#C9ACFF",
+            "series6": "#FFA191",
+            "series7": "#47D6CF",
+            "series8": "#98BFFF"
           }
         },
         "square": {
@@ -5301,7 +5477,15 @@
             "accentText": "#404040",
             "shade": "#171717",
             "brand": "#404040",
-            "onBrand": "#FFFFFF"
+            "onBrand": "#FFFFFF",
+            "series1": "#404040",
+            "series2": "#21763C",
+            "series3": "#865900",
+            "series4": "#006E8C",
+            "series5": "#6E519D",
+            "series6": "#9C4438",
+            "series7": "#00736E",
+            "series8": "#3862A7"
           },
           "dark": {
             "background": "#171717",
@@ -5321,7 +5505,15 @@
             "accentText": "#D4D4D4",
             "shade": "#000000",
             "brand": "#535353",
-            "onBrand": "#F5F5F5"
+            "onBrand": "#F5F5F5",
+            "series1": "#D4D4D4",
+            "series2": "#83D494",
+            "series3": "#EBB25F",
+            "series4": "#58CEF8",
+            "series5": "#C9ACFF",
+            "series6": "#FFA191",
+            "series7": "#47D6CF",
+            "series8": "#98BFFF"
           }
         },
         "swiss": {
@@ -5343,7 +5535,15 @@
             "accentText": "#404040",
             "shade": "#171717",
             "brand": "#404040",
-            "onBrand": "#FFFFFF"
+            "onBrand": "#FFFFFF",
+            "series1": "#404040",
+            "series2": "#21763C",
+            "series3": "#865900",
+            "series4": "#006E8C",
+            "series5": "#6E519D",
+            "series6": "#9C4438",
+            "series7": "#00736E",
+            "series8": "#3862A7"
           },
           "dark": {
             "background": "#171717",
@@ -5363,7 +5563,15 @@
             "accentText": "#D4D4D4",
             "shade": "#000000",
             "brand": "#535353",
-            "onBrand": "#F5F5F5"
+            "onBrand": "#F5F5F5",
+            "series1": "#D4D4D4",
+            "series2": "#83D494",
+            "series3": "#EBB25F",
+            "series4": "#58CEF8",
+            "series5": "#C9ACFF",
+            "series6": "#FFA191",
+            "series7": "#47D6CF",
+            "series8": "#98BFFF"
           }
         },
         "terminal": {
@@ -5385,7 +5593,15 @@
             "accentText": "#404040",
             "shade": "#171717",
             "brand": "#404040",
-            "onBrand": "#FFFFFF"
+            "onBrand": "#FFFFFF",
+            "series1": "#404040",
+            "series2": "#21763C",
+            "series3": "#865900",
+            "series4": "#006E8C",
+            "series5": "#6E519D",
+            "series6": "#9C4438",
+            "series7": "#00736E",
+            "series8": "#3862A7"
           },
           "dark": {
             "background": "#171717",
@@ -5405,7 +5621,15 @@
             "accentText": "#D4D4D4",
             "shade": "#000000",
             "brand": "#535353",
-            "onBrand": "#F5F5F5"
+            "onBrand": "#F5F5F5",
+            "series1": "#D4D4D4",
+            "series2": "#83D494",
+            "series3": "#EBB25F",
+            "series4": "#58CEF8",
+            "series5": "#C9ACFF",
+            "series6": "#FFA191",
+            "series7": "#47D6CF",
+            "series8": "#98BFFF"
           }
         },
         "tidy": {
@@ -5427,7 +5651,15 @@
             "accentText": "#404040",
             "shade": "#171717",
             "brand": "#404040",
-            "onBrand": "#FFFFFF"
+            "onBrand": "#FFFFFF",
+            "series1": "#404040",
+            "series2": "#21763C",
+            "series3": "#865900",
+            "series4": "#006E8C",
+            "series5": "#6E519D",
+            "series6": "#9C4438",
+            "series7": "#00736E",
+            "series8": "#3862A7"
           },
           "dark": {
             "background": "#171717",
@@ -5447,7 +5679,15 @@
             "accentText": "#D4D4D4",
             "shade": "#000000",
             "brand": "#535353",
-            "onBrand": "#F5F5F5"
+            "onBrand": "#F5F5F5",
+            "series1": "#D4D4D4",
+            "series2": "#83D494",
+            "series3": "#EBB25F",
+            "series4": "#58CEF8",
+            "series5": "#C9ACFF",
+            "series6": "#FFA191",
+            "series7": "#47D6CF",
+            "series8": "#98BFFF"
           }
         },
         "tonal": {
@@ -5469,7 +5709,15 @@
             "accentText": "#404040",
             "shade": "#171717",
             "brand": "#404040",
-            "onBrand": "#FFFFFF"
+            "onBrand": "#FFFFFF",
+            "series1": "#404040",
+            "series2": "#21763C",
+            "series3": "#865900",
+            "series4": "#006E8C",
+            "series5": "#6E519D",
+            "series6": "#9C4438",
+            "series7": "#00736E",
+            "series8": "#3862A7"
           },
           "dark": {
             "background": "#171717",
@@ -5489,7 +5737,15 @@
             "accentText": "#D4D4D4",
             "shade": "#000000",
             "brand": "#535353",
-            "onBrand": "#F5F5F5"
+            "onBrand": "#F5F5F5",
+            "series1": "#D4D4D4",
+            "series2": "#83D494",
+            "series3": "#EBB25F",
+            "series4": "#58CEF8",
+            "series5": "#C9ACFF",
+            "series6": "#FFA191",
+            "series7": "#47D6CF",
+            "series8": "#98BFFF"
           }
         }
       }
@@ -5518,7 +5774,15 @@
             "accentText": "#686868",
             "shade": "#171717",
             "brand": "#FFFFFF",
-            "onBrand": "#171717"
+            "onBrand": "#171717",
+            "series1": "#8B8B8B",
+            "series2": "#60986C",
+            "series3": "#AB8449",
+            "series4": "#4393B0",
+            "series5": "#9782BE",
+            "series6": "#BE7A6F",
+            "series7": "#389994",
+            "series8": "#718DB9"
           },
           "dark": {
             "background": "#171717",
@@ -5538,7 +5802,15 @@
             "accentText": "#868686",
             "shade": "#000000",
             "brand": "#171717",
-            "onBrand": "#F5F5F5"
+            "onBrand": "#F5F5F5",
+            "series1": "#6B6B6B",
+            "series2": "#257940",
+            "series3": "#8D620F",
+            "series4": "#0A7390",
+            "series5": "#765BA2",
+            "series6": "#A35247",
+            "series7": "#057671",
+            "series8": "#436BAC"
           }
         },
         "bold": {
@@ -5560,7 +5832,15 @@
             "accentText": "#686868",
             "shade": "#171717",
             "brand": "#FFFFFF",
-            "onBrand": "#171717"
+            "onBrand": "#171717",
+            "series1": "#8B8B8B",
+            "series2": "#5E946A",
+            "series3": "#AB8449",
+            "series4": "#4393B0",
+            "series5": "#947FB9",
+            "series6": "#B9786C",
+            "series7": "#389994",
+            "series8": "#6F89B5"
           },
           "dark": {
             "background": "#171717",
@@ -5580,7 +5860,15 @@
             "accentText": "#919191",
             "shade": "#000000",
             "brand": "#171717",
-            "onBrand": "#F5F5F5"
+            "onBrand": "#F5F5F5",
+            "series1": "#6B6B6B",
+            "series2": "#257940",
+            "series3": "#8D620F",
+            "series4": "#0A7390",
+            "series5": "#795EA4",
+            "series6": "#A5564B",
+            "series7": "#0A7873",
+            "series8": "#436BAC"
           }
         },
         "editorial": {
@@ -5602,7 +5890,15 @@
             "accentText": "#686868",
             "shade": "#171717",
             "brand": "#FFFFFF",
-            "onBrand": "#171717"
+            "onBrand": "#171717",
+            "series1": "#8B8B8B",
+            "series2": "#639B6F",
+            "series3": "#B0874B",
+            "series4": "#4597B5",
+            "series5": "#9782BE",
+            "series6": "#BE7A6F",
+            "series7": "#399D98",
+            "series8": "#7490BE"
           },
           "dark": {
             "background": "#171717",
@@ -5622,7 +5918,15 @@
             "accentText": "#868686",
             "shade": "#000000",
             "brand": "#171717",
-            "onBrand": "#F5F5F5"
+            "onBrand": "#F5F5F5",
+            "series1": "#676767",
+            "series2": "#21763C",
+            "series3": "#8A5F0A",
+            "series4": "#05718E",
+            "series5": "#765BA2",
+            "series6": "#A14F43",
+            "series7": "#00736E",
+            "series8": "#4068AA"
           }
         },
         "glass": {
@@ -5644,7 +5948,15 @@
             "accentText": "#686868",
             "shade": "#171717",
             "brand": "#FFFFFF",
-            "onBrand": "#171717"
+            "onBrand": "#171717",
+            "series1": "#8B8B8B",
+            "series2": "#5E946A",
+            "series3": "#AB8449",
+            "series4": "#4393B0",
+            "series5": "#947FB9",
+            "series6": "#B9786C",
+            "series7": "#389994",
+            "series8": "#6F89B5"
           },
           "dark": {
             "background": "#171717",
@@ -5664,7 +5976,15 @@
             "accentText": "#919191",
             "shade": "#000000",
             "brand": "#171717",
-            "onBrand": "#F5F5F5"
+            "onBrand": "#F5F5F5",
+            "series1": "#707070",
+            "series2": "#297B43",
+            "series3": "#8F6514",
+            "series4": "#0F7692",
+            "series5": "#7C61A6",
+            "series6": "#A5564B",
+            "series7": "#0F7B76",
+            "series8": "#476EAD"
           }
         },
         "grouped": {
@@ -5686,7 +6006,15 @@
             "accentText": "#5D5D5D",
             "shade": "#171717",
             "brand": "#FFFFFF",
-            "onBrand": "#171717"
+            "onBrand": "#171717",
+            "series1": "#787878",
+            "series2": "#568560",
+            "series3": "#967442",
+            "series4": "#3D819A",
+            "series5": "#8270A2",
+            "series6": "#A26A60",
+            "series7": "#338682",
+            "series8": "#647CA2"
           },
           "dark": {
             "background": "#171717",
@@ -5706,7 +6034,15 @@
             "accentText": "#A7A7A7",
             "shade": "#000000",
             "brand": "#171717",
-            "onBrand": "#F5F5F5"
+            "onBrand": "#F5F5F5",
+            "series1": "#868686",
+            "series2": "#509265",
+            "series3": "#A38240",
+            "series4": "#4091A7",
+            "series5": "#917CB4",
+            "series6": "#B5766D",
+            "series7": "#6988BB",
+            "series8": "#3B928E"
           }
         },
         "paper": {
@@ -5728,7 +6064,15 @@
             "accentText": "#686868",
             "shade": "#171717",
             "brand": "#FFFFFF",
-            "onBrand": "#171717"
+            "onBrand": "#171717",
+            "series1": "#868686",
+            "series2": "#5E946A",
+            "series3": "#A78048",
+            "series4": "#4393B0",
+            "series5": "#947FB9",
+            "series6": "#B9786C",
+            "series7": "#379590",
+            "series8": "#6F89B5"
           },
           "dark": {
             "background": "#171717",
@@ -5748,7 +6092,15 @@
             "accentText": "#919191",
             "shade": "#000000",
             "brand": "#171717",
-            "onBrand": "#F5F5F5"
+            "onBrand": "#F5F5F5",
+            "series1": "#707070",
+            "series2": "#297B43",
+            "series3": "#8F6514",
+            "series4": "#0F7692",
+            "series5": "#7C61A6",
+            "series6": "#A5564B",
+            "series7": "#0F7B76",
+            "series8": "#476EAD"
           }
         },
         "playful": {
@@ -5770,7 +6122,15 @@
             "accentText": "#686868",
             "shade": "#171717",
             "brand": "#FFFFFF",
-            "onBrand": "#171717"
+            "onBrand": "#171717",
+            "series1": "#8B8B8B",
+            "series2": "#60986C",
+            "series3": "#AB8449",
+            "series4": "#4393B0",
+            "series5": "#9782BE",
+            "series6": "#BE7A6F",
+            "series7": "#389994",
+            "series8": "#718DB9"
           },
           "dark": {
             "background": "#171717",
@@ -5790,7 +6150,15 @@
             "accentText": "#919191",
             "shade": "#000000",
             "brand": "#171717",
-            "onBrand": "#F5F5F5"
+            "onBrand": "#F5F5F5",
+            "series1": "#6B6B6B",
+            "series2": "#257940",
+            "series3": "#8D620F",
+            "series4": "#0A7390",
+            "series5": "#795EA4",
+            "series6": "#A5564B",
+            "series7": "#0A7873",
+            "series8": "#436BAC"
           }
         },
         "quiet": {
@@ -5812,7 +6180,15 @@
             "accentText": "#686868",
             "shade": "#171717",
             "brand": "#FFFFFF",
-            "onBrand": "#171717"
+            "onBrand": "#171717",
+            "series1": "#8B8B8B",
+            "series2": "#60986C",
+            "series3": "#AB8449",
+            "series4": "#4393B0",
+            "series5": "#9782BE",
+            "series6": "#BE7A6F",
+            "series7": "#389994",
+            "series8": "#718DB9"
           },
           "dark": {
             "background": "#171717",
@@ -5832,7 +6208,15 @@
             "accentText": "#868686",
             "shade": "#000000",
             "brand": "#171717",
-            "onBrand": "#F5F5F5"
+            "onBrand": "#F5F5F5",
+            "series1": "#6B6B6B",
+            "series2": "#257940",
+            "series3": "#8D620F",
+            "series4": "#0A7390",
+            "series5": "#765BA2",
+            "series6": "#A35247",
+            "series7": "#057671",
+            "series8": "#436BAC"
           }
         },
         "raised": {
@@ -5854,7 +6238,15 @@
             "accentText": "#686868",
             "shade": "#171717",
             "brand": "#FFFFFF",
-            "onBrand": "#171717"
+            "onBrand": "#171717",
+            "series1": "#8B8B8B",
+            "series2": "#5E946A",
+            "series3": "#AB8449",
+            "series4": "#4393B0",
+            "series5": "#947FB9",
+            "series6": "#B9786C",
+            "series7": "#389994",
+            "series8": "#6F89B5"
           },
           "dark": {
             "background": "#171717",
@@ -5874,7 +6266,15 @@
             "accentText": "#868686",
             "shade": "#000000",
             "brand": "#171717",
-            "onBrand": "#F5F5F5"
+            "onBrand": "#F5F5F5",
+            "series1": "#6B6B6B",
+            "series2": "#257940",
+            "series3": "#8D620F",
+            "series4": "#0A7390",
+            "series5": "#765BA2",
+            "series6": "#A35247",
+            "series7": "#057671",
+            "series8": "#436BAC"
           }
         },
         "sketch": {
@@ -5896,7 +6296,15 @@
             "accentText": "#686868",
             "shade": "#171717",
             "brand": "#FFFFFF",
-            "onBrand": "#171717"
+            "onBrand": "#171717",
+            "series1": "#8B8B8B",
+            "series2": "#60986C",
+            "series3": "#AB8449",
+            "series4": "#4393B0",
+            "series5": "#9782BE",
+            "series6": "#BE7A6F",
+            "series7": "#389994",
+            "series8": "#718DB9"
           },
           "dark": {
             "background": "#171717",
@@ -5916,7 +6324,15 @@
             "accentText": "#919191",
             "shade": "#000000",
             "brand": "#171717",
-            "onBrand": "#F5F5F5"
+            "onBrand": "#F5F5F5",
+            "series1": "#6B6B6B",
+            "series2": "#257940",
+            "series3": "#8D620F",
+            "series4": "#0A7390",
+            "series5": "#795EA4",
+            "series6": "#A5564B",
+            "series7": "#0A7873",
+            "series8": "#436BAC"
           }
         },
         "soft": {
@@ -5938,7 +6354,15 @@
             "accentText": "#5D5D5D",
             "shade": "#171717",
             "brand": "#FFFFFF",
-            "onBrand": "#171717"
+            "onBrand": "#171717",
+            "series1": "#7D7D7D",
+            "series2": "#5A8C65",
+            "series3": "#9F7A45",
+            "series4": "#3F88A3",
+            "series5": "#8976AB",
+            "series6": "#B07268",
+            "series7": "#358D89",
+            "series8": "#6A83AB"
           },
           "dark": {
             "background": "#171717",
@@ -5958,7 +6382,15 @@
             "accentText": "#919191",
             "shade": "#000000",
             "brand": "#171717",
-            "onBrand": "#F5F5F5"
+            "onBrand": "#F5F5F5",
+            "series1": "#707070",
+            "series2": "#297B43",
+            "series3": "#8F6514",
+            "series4": "#0F7692",
+            "series5": "#7C61A6",
+            "series6": "#A5564B",
+            "series7": "#0F7B76",
+            "series8": "#476EAD"
           }
         },
         "square": {
@@ -5980,7 +6412,15 @@
             "accentText": "#686868",
             "shade": "#171717",
             "brand": "#FFFFFF",
-            "onBrand": "#171717"
+            "onBrand": "#171717",
+            "series1": "#8B8B8B",
+            "series2": "#5E946A",
+            "series3": "#AB8449",
+            "series4": "#4393B0",
+            "series5": "#947FB9",
+            "series6": "#B9786C",
+            "series7": "#389994",
+            "series8": "#6F89B5"
           },
           "dark": {
             "background": "#171717",
@@ -6000,7 +6440,15 @@
             "accentText": "#919191",
             "shade": "#000000",
             "brand": "#171717",
-            "onBrand": "#F5F5F5"
+            "onBrand": "#F5F5F5",
+            "series1": "#6B6B6B",
+            "series2": "#257940",
+            "series3": "#8D620F",
+            "series4": "#0A7390",
+            "series5": "#795EA4",
+            "series6": "#A5564B",
+            "series7": "#0A7873",
+            "series8": "#436BAC"
           }
         },
         "swiss": {
@@ -6022,7 +6470,15 @@
             "accentText": "#686868",
             "shade": "#171717",
             "brand": "#FFFFFF",
-            "onBrand": "#171717"
+            "onBrand": "#171717",
+            "series1": "#8B8B8B",
+            "series2": "#639B6F",
+            "series3": "#B0874B",
+            "series4": "#4597B5",
+            "series5": "#9782BE",
+            "series6": "#BE7A6F",
+            "series7": "#399D98",
+            "series8": "#7490BE"
           },
           "dark": {
             "background": "#171717",
@@ -6042,7 +6498,15 @@
             "accentText": "#868686",
             "shade": "#000000",
             "brand": "#171717",
-            "onBrand": "#F5F5F5"
+            "onBrand": "#F5F5F5",
+            "series1": "#6B6B6B",
+            "series2": "#257940",
+            "series3": "#8D620F",
+            "series4": "#0A7390",
+            "series5": "#765BA2",
+            "series6": "#A35247",
+            "series7": "#057671",
+            "series8": "#436BAC"
           }
         },
         "terminal": {
@@ -6064,7 +6528,15 @@
             "accentText": "#686868",
             "shade": "#171717",
             "brand": "#FFFFFF",
-            "onBrand": "#171717"
+            "onBrand": "#171717",
+            "series1": "#8B8B8B",
+            "series2": "#60986C",
+            "series3": "#AB8449",
+            "series4": "#4393B0",
+            "series5": "#9782BE",
+            "series6": "#BE7A6F",
+            "series7": "#389994",
+            "series8": "#718DB9"
           },
           "dark": {
             "background": "#171717",
@@ -6084,7 +6556,15 @@
             "accentText": "#868686",
             "shade": "#000000",
             "brand": "#171717",
-            "onBrand": "#F5F5F5"
+            "onBrand": "#F5F5F5",
+            "series1": "#6B6B6B",
+            "series2": "#257940",
+            "series3": "#8D620F",
+            "series4": "#0A7390",
+            "series5": "#765BA2",
+            "series6": "#A35247",
+            "series7": "#057671",
+            "series8": "#436BAC"
           }
         },
         "tidy": {
@@ -6106,7 +6586,15 @@
             "accentText": "#686868",
             "shade": "#171717",
             "brand": "#FFFFFF",
-            "onBrand": "#171717"
+            "onBrand": "#171717",
+            "series1": "#8B8B8B",
+            "series2": "#60986C",
+            "series3": "#B0874B",
+            "series4": "#4597B5",
+            "series5": "#9782BE",
+            "series6": "#BE7A6F",
+            "series7": "#389994",
+            "series8": "#718DB9"
           },
           "dark": {
             "background": "#171717",
@@ -6126,7 +6614,15 @@
             "accentText": "#868686",
             "shade": "#000000",
             "brand": "#171717",
-            "onBrand": "#F5F5F5"
+            "onBrand": "#F5F5F5",
+            "series1": "#6B6B6B",
+            "series2": "#257940",
+            "series3": "#8D620F",
+            "series4": "#0A7390",
+            "series5": "#765BA2",
+            "series6": "#A35247",
+            "series7": "#057671",
+            "series8": "#436BAC"
           }
         },
         "tonal": {
@@ -6148,7 +6644,15 @@
             "accentText": "#686868",
             "shade": "#171717",
             "brand": "#FFFFFF",
-            "onBrand": "#171717"
+            "onBrand": "#171717",
+            "series1": "#8B8B8B",
+            "series2": "#60986C",
+            "series3": "#AB8449",
+            "series4": "#4393B0",
+            "series5": "#9782BE",
+            "series6": "#BE7A6F",
+            "series7": "#389994",
+            "series8": "#718DB9"
           },
           "dark": {
             "background": "#171717",
@@ -6168,7 +6672,15 @@
             "accentText": "#919191",
             "shade": "#000000",
             "brand": "#171717",
-            "onBrand": "#F5F5F5"
+            "onBrand": "#F5F5F5",
+            "series1": "#6B6B6B",
+            "series2": "#257940",
+            "series3": "#8D620F",
+            "series4": "#0A7390",
+            "series5": "#795EA4",
+            "series6": "#A5564B",
+            "series7": "#0A7873",
+            "series8": "#436BAC"
           }
         }
       }
@@ -6198,7 +6710,15 @@
             "accentText": "#404040",
             "shade": "#171717",
             "brand": "#404040",
-            "onBrand": "#FFFFFF"
+            "onBrand": "#FFFFFF",
+            "series1": "#404040",
+            "series2": "#21763C",
+            "series3": "#865900",
+            "series4": "#006E8C",
+            "series5": "#6E519D",
+            "series6": "#9C4438",
+            "series7": "#00736E",
+            "series8": "#3862A7"
           },
           "dark": {
             "background": "#171717",
@@ -6218,7 +6738,15 @@
             "accentText": "#D4D4D4",
             "shade": "#000000",
             "brand": "#535353",
-            "onBrand": "#F5F5F5"
+            "onBrand": "#F5F5F5",
+            "series1": "#D4D4D4",
+            "series2": "#83D494",
+            "series3": "#EBB25F",
+            "series4": "#58CEF8",
+            "series5": "#C9ACFF",
+            "series6": "#FFA191",
+            "series7": "#47D6CF",
+            "series8": "#98BFFF"
           }
         },
         "bold": {
@@ -6240,7 +6768,15 @@
             "accentText": "#404040",
             "shade": "#171717",
             "brand": "#404040",
-            "onBrand": "#FFFFFF"
+            "onBrand": "#FFFFFF",
+            "series1": "#404040",
+            "series2": "#21763C",
+            "series3": "#865900",
+            "series4": "#006E8C",
+            "series5": "#6E519D",
+            "series6": "#9C4438",
+            "series7": "#00736E",
+            "series8": "#3862A7"
           },
           "dark": {
             "background": "#171717",
@@ -6260,7 +6796,15 @@
             "accentText": "#D4D4D4",
             "shade": "#000000",
             "brand": "#535353",
-            "onBrand": "#F5F5F5"
+            "onBrand": "#F5F5F5",
+            "series1": "#D4D4D4",
+            "series2": "#83D494",
+            "series3": "#EBB25F",
+            "series4": "#58CEF8",
+            "series5": "#C9ACFF",
+            "series6": "#FFA191",
+            "series7": "#47D6CF",
+            "series8": "#98BFFF"
           }
         },
         "editorial": {
@@ -6282,7 +6826,15 @@
             "accentText": "#404040",
             "shade": "#171717",
             "brand": "#404040",
-            "onBrand": "#FFFFFF"
+            "onBrand": "#FFFFFF",
+            "series1": "#404040",
+            "series2": "#21763C",
+            "series3": "#865900",
+            "series4": "#006E8C",
+            "series5": "#6E519D",
+            "series6": "#9C4438",
+            "series7": "#00736E",
+            "series8": "#3862A7"
           },
           "dark": {
             "background": "#171717",
@@ -6302,7 +6854,15 @@
             "accentText": "#D4D4D4",
             "shade": "#000000",
             "brand": "#535353",
-            "onBrand": "#F5F5F5"
+            "onBrand": "#F5F5F5",
+            "series1": "#D4D4D4",
+            "series2": "#83D494",
+            "series3": "#EBB25F",
+            "series4": "#58CEF8",
+            "series5": "#C9ACFF",
+            "series6": "#FFA191",
+            "series7": "#47D6CF",
+            "series8": "#98BFFF"
           }
         },
         "glass": {
@@ -6324,7 +6884,15 @@
             "accentText": "#404040",
             "shade": "#171717",
             "brand": "#404040",
-            "onBrand": "#FFFFFF"
+            "onBrand": "#FFFFFF",
+            "series1": "#404040",
+            "series2": "#21763C",
+            "series3": "#865900",
+            "series4": "#006E8C",
+            "series5": "#6E519D",
+            "series6": "#9C4438",
+            "series7": "#00736E",
+            "series8": "#3862A7"
           },
           "dark": {
             "background": "#171717",
@@ -6344,7 +6912,15 @@
             "accentText": "#D4D4D4",
             "shade": "#000000",
             "brand": "#535353",
-            "onBrand": "#F5F5F5"
+            "onBrand": "#F5F5F5",
+            "series1": "#D4D4D4",
+            "series2": "#83D494",
+            "series3": "#EBB25F",
+            "series4": "#58CEF8",
+            "series5": "#C9ACFF",
+            "series6": "#FFA191",
+            "series7": "#47D6CF",
+            "series8": "#98BFFF"
           }
         },
         "grouped": {
@@ -6366,7 +6942,15 @@
             "accentText": "#404040",
             "shade": "#171717",
             "brand": "#404040",
-            "onBrand": "#FFFFFF"
+            "onBrand": "#FFFFFF",
+            "series1": "#404040",
+            "series2": "#21763C",
+            "series3": "#865900",
+            "series4": "#006E8C",
+            "series5": "#6E519D",
+            "series6": "#9C4438",
+            "series7": "#00736E",
+            "series8": "#3862A7"
           },
           "dark": {
             "background": "#171717",
@@ -6386,7 +6970,15 @@
             "accentText": "#D4D4D4",
             "shade": "#000000",
             "brand": "#535353",
-            "onBrand": "#F5F5F5"
+            "onBrand": "#F5F5F5",
+            "series1": "#D4D4D4",
+            "series2": "#83D494",
+            "series3": "#EBB25F",
+            "series4": "#58CEF8",
+            "series5": "#C9ACFF",
+            "series6": "#FFA191",
+            "series7": "#47D6CF",
+            "series8": "#98BFFF"
           }
         },
         "paper": {
@@ -6408,7 +7000,15 @@
             "accentText": "#404040",
             "shade": "#171717",
             "brand": "#404040",
-            "onBrand": "#FFFFFF"
+            "onBrand": "#FFFFFF",
+            "series1": "#404040",
+            "series2": "#21763C",
+            "series3": "#865900",
+            "series4": "#006E8C",
+            "series5": "#6E519D",
+            "series6": "#9C4438",
+            "series7": "#00736E",
+            "series8": "#3862A7"
           },
           "dark": {
             "background": "#171717",
@@ -6428,7 +7028,15 @@
             "accentText": "#D4D4D4",
             "shade": "#000000",
             "brand": "#535353",
-            "onBrand": "#F5F5F5"
+            "onBrand": "#F5F5F5",
+            "series1": "#D4D4D4",
+            "series2": "#83D494",
+            "series3": "#EBB25F",
+            "series4": "#58CEF8",
+            "series5": "#C9ACFF",
+            "series6": "#FFA191",
+            "series7": "#47D6CF",
+            "series8": "#98BFFF"
           }
         },
         "playful": {
@@ -6450,7 +7058,15 @@
             "accentText": "#404040",
             "shade": "#171717",
             "brand": "#404040",
-            "onBrand": "#FFFFFF"
+            "onBrand": "#FFFFFF",
+            "series1": "#404040",
+            "series2": "#21763C",
+            "series3": "#865900",
+            "series4": "#006E8C",
+            "series5": "#6E519D",
+            "series6": "#9C4438",
+            "series7": "#00736E",
+            "series8": "#3862A7"
           },
           "dark": {
             "background": "#171717",
@@ -6470,7 +7086,15 @@
             "accentText": "#D4D4D4",
             "shade": "#000000",
             "brand": "#535353",
-            "onBrand": "#F5F5F5"
+            "onBrand": "#F5F5F5",
+            "series1": "#D4D4D4",
+            "series2": "#83D494",
+            "series3": "#EBB25F",
+            "series4": "#58CEF8",
+            "series5": "#C9ACFF",
+            "series6": "#FFA191",
+            "series7": "#47D6CF",
+            "series8": "#98BFFF"
           }
         },
         "quiet": {
@@ -6492,7 +7116,15 @@
             "accentText": "#404040",
             "shade": "#171717",
             "brand": "#404040",
-            "onBrand": "#FFFFFF"
+            "onBrand": "#FFFFFF",
+            "series1": "#404040",
+            "series2": "#21763C",
+            "series3": "#865900",
+            "series4": "#006E8C",
+            "series5": "#6E519D",
+            "series6": "#9C4438",
+            "series7": "#00736E",
+            "series8": "#3862A7"
           },
           "dark": {
             "background": "#171717",
@@ -6512,7 +7144,15 @@
             "accentText": "#D4D4D4",
             "shade": "#000000",
             "brand": "#535353",
-            "onBrand": "#F5F5F5"
+            "onBrand": "#F5F5F5",
+            "series1": "#D4D4D4",
+            "series2": "#83D494",
+            "series3": "#EBB25F",
+            "series4": "#58CEF8",
+            "series5": "#C9ACFF",
+            "series6": "#FFA191",
+            "series7": "#47D6CF",
+            "series8": "#98BFFF"
           }
         },
         "raised": {
@@ -6534,7 +7174,15 @@
             "accentText": "#404040",
             "shade": "#171717",
             "brand": "#404040",
-            "onBrand": "#FFFFFF"
+            "onBrand": "#FFFFFF",
+            "series1": "#404040",
+            "series2": "#21763C",
+            "series3": "#865900",
+            "series4": "#006E8C",
+            "series5": "#6E519D",
+            "series6": "#9C4438",
+            "series7": "#00736E",
+            "series8": "#3862A7"
           },
           "dark": {
             "background": "#171717",
@@ -6554,7 +7202,15 @@
             "accentText": "#D4D4D4",
             "shade": "#000000",
             "brand": "#535353",
-            "onBrand": "#F5F5F5"
+            "onBrand": "#F5F5F5",
+            "series1": "#D4D4D4",
+            "series2": "#83D494",
+            "series3": "#EBB25F",
+            "series4": "#58CEF8",
+            "series5": "#C9ACFF",
+            "series6": "#FFA191",
+            "series7": "#47D6CF",
+            "series8": "#98BFFF"
           }
         },
         "sketch": {
@@ -6576,7 +7232,15 @@
             "accentText": "#404040",
             "shade": "#171717",
             "brand": "#404040",
-            "onBrand": "#FFFFFF"
+            "onBrand": "#FFFFFF",
+            "series1": "#404040",
+            "series2": "#21763C",
+            "series3": "#865900",
+            "series4": "#006E8C",
+            "series5": "#6E519D",
+            "series6": "#9C4438",
+            "series7": "#00736E",
+            "series8": "#3862A7"
           },
           "dark": {
             "background": "#171717",
@@ -6596,7 +7260,15 @@
             "accentText": "#D4D4D4",
             "shade": "#000000",
             "brand": "#535353",
-            "onBrand": "#F5F5F5"
+            "onBrand": "#F5F5F5",
+            "series1": "#D4D4D4",
+            "series2": "#83D494",
+            "series3": "#EBB25F",
+            "series4": "#58CEF8",
+            "series5": "#C9ACFF",
+            "series6": "#FFA191",
+            "series7": "#47D6CF",
+            "series8": "#98BFFF"
           }
         },
         "soft": {
@@ -6618,7 +7290,15 @@
             "accentText": "#404040",
             "shade": "#171717",
             "brand": "#404040",
-            "onBrand": "#FFFFFF"
+            "onBrand": "#FFFFFF",
+            "series1": "#404040",
+            "series2": "#21763C",
+            "series3": "#865900",
+            "series4": "#006E8C",
+            "series5": "#6E519D",
+            "series6": "#9C4438",
+            "series7": "#00736E",
+            "series8": "#3862A7"
           },
           "dark": {
             "background": "#171717",
@@ -6638,7 +7318,15 @@
             "accentText": "#D4D4D4",
             "shade": "#000000",
             "brand": "#535353",
-            "onBrand": "#F5F5F5"
+            "onBrand": "#F5F5F5",
+            "series1": "#D4D4D4",
+            "series2": "#83D494",
+            "series3": "#EBB25F",
+            "series4": "#58CEF8",
+            "series5": "#C9ACFF",
+            "series6": "#FFA191",
+            "series7": "#47D6CF",
+            "series8": "#98BFFF"
           }
         },
         "square": {
@@ -6660,7 +7348,15 @@
             "accentText": "#404040",
             "shade": "#171717",
             "brand": "#404040",
-            "onBrand": "#FFFFFF"
+            "onBrand": "#FFFFFF",
+            "series1": "#404040",
+            "series2": "#21763C",
+            "series3": "#865900",
+            "series4": "#006E8C",
+            "series5": "#6E519D",
+            "series6": "#9C4438",
+            "series7": "#00736E",
+            "series8": "#3862A7"
           },
           "dark": {
             "background": "#171717",
@@ -6680,7 +7376,15 @@
             "accentText": "#D4D4D4",
             "shade": "#000000",
             "brand": "#535353",
-            "onBrand": "#F5F5F5"
+            "onBrand": "#F5F5F5",
+            "series1": "#D4D4D4",
+            "series2": "#83D494",
+            "series3": "#EBB25F",
+            "series4": "#58CEF8",
+            "series5": "#C9ACFF",
+            "series6": "#FFA191",
+            "series7": "#47D6CF",
+            "series8": "#98BFFF"
           }
         },
         "swiss": {
@@ -6702,7 +7406,15 @@
             "accentText": "#404040",
             "shade": "#171717",
             "brand": "#404040",
-            "onBrand": "#FFFFFF"
+            "onBrand": "#FFFFFF",
+            "series1": "#404040",
+            "series2": "#21763C",
+            "series3": "#865900",
+            "series4": "#006E8C",
+            "series5": "#6E519D",
+            "series6": "#9C4438",
+            "series7": "#00736E",
+            "series8": "#3862A7"
           },
           "dark": {
             "background": "#171717",
@@ -6722,7 +7434,15 @@
             "accentText": "#D4D4D4",
             "shade": "#000000",
             "brand": "#535353",
-            "onBrand": "#F5F5F5"
+            "onBrand": "#F5F5F5",
+            "series1": "#D4D4D4",
+            "series2": "#83D494",
+            "series3": "#EBB25F",
+            "series4": "#58CEF8",
+            "series5": "#C9ACFF",
+            "series6": "#FFA191",
+            "series7": "#47D6CF",
+            "series8": "#98BFFF"
           }
         },
         "terminal": {
@@ -6744,7 +7464,15 @@
             "accentText": "#404040",
             "shade": "#171717",
             "brand": "#404040",
-            "onBrand": "#FFFFFF"
+            "onBrand": "#FFFFFF",
+            "series1": "#404040",
+            "series2": "#21763C",
+            "series3": "#865900",
+            "series4": "#006E8C",
+            "series5": "#6E519D",
+            "series6": "#9C4438",
+            "series7": "#00736E",
+            "series8": "#3862A7"
           },
           "dark": {
             "background": "#171717",
@@ -6764,7 +7492,15 @@
             "accentText": "#D4D4D4",
             "shade": "#000000",
             "brand": "#535353",
-            "onBrand": "#F5F5F5"
+            "onBrand": "#F5F5F5",
+            "series1": "#D4D4D4",
+            "series2": "#83D494",
+            "series3": "#EBB25F",
+            "series4": "#58CEF8",
+            "series5": "#C9ACFF",
+            "series6": "#FFA191",
+            "series7": "#47D6CF",
+            "series8": "#98BFFF"
           }
         },
         "tidy": {
@@ -6786,7 +7522,15 @@
             "accentText": "#404040",
             "shade": "#171717",
             "brand": "#404040",
-            "onBrand": "#FFFFFF"
+            "onBrand": "#FFFFFF",
+            "series1": "#404040",
+            "series2": "#21763C",
+            "series3": "#865900",
+            "series4": "#006E8C",
+            "series5": "#6E519D",
+            "series6": "#9C4438",
+            "series7": "#00736E",
+            "series8": "#3862A7"
           },
           "dark": {
             "background": "#171717",
@@ -6806,7 +7550,15 @@
             "accentText": "#D4D4D4",
             "shade": "#000000",
             "brand": "#535353",
-            "onBrand": "#F5F5F5"
+            "onBrand": "#F5F5F5",
+            "series1": "#D4D4D4",
+            "series2": "#83D494",
+            "series3": "#EBB25F",
+            "series4": "#58CEF8",
+            "series5": "#C9ACFF",
+            "series6": "#FFA191",
+            "series7": "#47D6CF",
+            "series8": "#98BFFF"
           }
         },
         "tonal": {
@@ -6828,7 +7580,15 @@
             "accentText": "#404040",
             "shade": "#171717",
             "brand": "#404040",
-            "onBrand": "#FFFFFF"
+            "onBrand": "#FFFFFF",
+            "series1": "#404040",
+            "series2": "#21763C",
+            "series3": "#865900",
+            "series4": "#006E8C",
+            "series5": "#6E519D",
+            "series6": "#9C4438",
+            "series7": "#00736E",
+            "series8": "#3862A7"
           },
           "dark": {
             "background": "#171717",
@@ -6848,7 +7608,15 @@
             "accentText": "#D4D4D4",
             "shade": "#000000",
             "brand": "#535353",
-            "onBrand": "#F5F5F5"
+            "onBrand": "#F5F5F5",
+            "series1": "#D4D4D4",
+            "series2": "#83D494",
+            "series3": "#EBB25F",
+            "series4": "#58CEF8",
+            "series5": "#C9ACFF",
+            "series6": "#FFA191",
+            "series7": "#47D6CF",
+            "series8": "#98BFFF"
           }
         }
       }
@@ -6877,7 +7645,15 @@
             "accentText": "#404040",
             "shade": "#171717",
             "brand": "#404040",
-            "onBrand": "#FFFFFF"
+            "onBrand": "#FFFFFF",
+            "series1": "#404040",
+            "series2": "#21763C",
+            "series3": "#865900",
+            "series4": "#006E8C",
+            "series5": "#6E519D",
+            "series6": "#9C4438",
+            "series7": "#00736E",
+            "series8": "#3862A7"
           },
           "dark": {
             "background": "#171717",
@@ -6897,7 +7673,15 @@
             "accentText": "#D4D4D4",
             "shade": "#000000",
             "brand": "#535353",
-            "onBrand": "#F5F5F5"
+            "onBrand": "#F5F5F5",
+            "series1": "#D4D4D4",
+            "series2": "#83D494",
+            "series3": "#EBB25F",
+            "series4": "#58CEF8",
+            "series5": "#C9ACFF",
+            "series6": "#FFA191",
+            "series7": "#47D6CF",
+            "series8": "#98BFFF"
           }
         },
         "bold": {
@@ -6919,7 +7703,15 @@
             "accentText": "#404040",
             "shade": "#171717",
             "brand": "#404040",
-            "onBrand": "#FFFFFF"
+            "onBrand": "#FFFFFF",
+            "series1": "#404040",
+            "series2": "#21763C",
+            "series3": "#865900",
+            "series4": "#006E8C",
+            "series5": "#6E519D",
+            "series6": "#9C4438",
+            "series7": "#00736E",
+            "series8": "#3862A7"
           },
           "dark": {
             "background": "#171717",
@@ -6939,7 +7731,15 @@
             "accentText": "#D4D4D4",
             "shade": "#000000",
             "brand": "#535353",
-            "onBrand": "#F5F5F5"
+            "onBrand": "#F5F5F5",
+            "series1": "#D4D4D4",
+            "series2": "#83D494",
+            "series3": "#EBB25F",
+            "series4": "#58CEF8",
+            "series5": "#C9ACFF",
+            "series6": "#FFA191",
+            "series7": "#47D6CF",
+            "series8": "#98BFFF"
           }
         },
         "editorial": {
@@ -6961,7 +7761,15 @@
             "accentText": "#404040",
             "shade": "#171717",
             "brand": "#404040",
-            "onBrand": "#FFFFFF"
+            "onBrand": "#FFFFFF",
+            "series1": "#404040",
+            "series2": "#21763C",
+            "series3": "#865900",
+            "series4": "#006E8C",
+            "series5": "#6E519D",
+            "series6": "#9C4438",
+            "series7": "#00736E",
+            "series8": "#3862A7"
           },
           "dark": {
             "background": "#171717",
@@ -6981,7 +7789,15 @@
             "accentText": "#D4D4D4",
             "shade": "#000000",
             "brand": "#535353",
-            "onBrand": "#F5F5F5"
+            "onBrand": "#F5F5F5",
+            "series1": "#D4D4D4",
+            "series2": "#83D494",
+            "series3": "#EBB25F",
+            "series4": "#58CEF8",
+            "series5": "#C9ACFF",
+            "series6": "#FFA191",
+            "series7": "#47D6CF",
+            "series8": "#98BFFF"
           }
         },
         "glass": {
@@ -7003,7 +7819,15 @@
             "accentText": "#404040",
             "shade": "#171717",
             "brand": "#404040",
-            "onBrand": "#FFFFFF"
+            "onBrand": "#FFFFFF",
+            "series1": "#404040",
+            "series2": "#21763C",
+            "series3": "#865900",
+            "series4": "#006E8C",
+            "series5": "#6E519D",
+            "series6": "#9C4438",
+            "series7": "#00736E",
+            "series8": "#3862A7"
           },
           "dark": {
             "background": "#171717",
@@ -7023,7 +7847,15 @@
             "accentText": "#D4D4D4",
             "shade": "#000000",
             "brand": "#535353",
-            "onBrand": "#F5F5F5"
+            "onBrand": "#F5F5F5",
+            "series1": "#D4D4D4",
+            "series2": "#83D494",
+            "series3": "#EBB25F",
+            "series4": "#58CEF8",
+            "series5": "#C9ACFF",
+            "series6": "#FFA191",
+            "series7": "#47D6CF",
+            "series8": "#98BFFF"
           }
         },
         "grouped": {
@@ -7045,7 +7877,15 @@
             "accentText": "#404040",
             "shade": "#171717",
             "brand": "#404040",
-            "onBrand": "#FFFFFF"
+            "onBrand": "#FFFFFF",
+            "series1": "#404040",
+            "series2": "#21763C",
+            "series3": "#865900",
+            "series4": "#006E8C",
+            "series5": "#6E519D",
+            "series6": "#9C4438",
+            "series7": "#00736E",
+            "series8": "#3862A7"
           },
           "dark": {
             "background": "#171717",
@@ -7065,7 +7905,15 @@
             "accentText": "#D4D4D4",
             "shade": "#000000",
             "brand": "#535353",
-            "onBrand": "#F5F5F5"
+            "onBrand": "#F5F5F5",
+            "series1": "#D4D4D4",
+            "series2": "#83D494",
+            "series3": "#EBB25F",
+            "series4": "#58CEF8",
+            "series5": "#C9ACFF",
+            "series6": "#FFA191",
+            "series7": "#47D6CF",
+            "series8": "#98BFFF"
           }
         },
         "paper": {
@@ -7087,7 +7935,15 @@
             "accentText": "#404040",
             "shade": "#171717",
             "brand": "#404040",
-            "onBrand": "#FFFFFF"
+            "onBrand": "#FFFFFF",
+            "series1": "#404040",
+            "series2": "#21763C",
+            "series3": "#865900",
+            "series4": "#006E8C",
+            "series5": "#6E519D",
+            "series6": "#9C4438",
+            "series7": "#00736E",
+            "series8": "#3862A7"
           },
           "dark": {
             "background": "#171717",
@@ -7107,7 +7963,15 @@
             "accentText": "#D4D4D4",
             "shade": "#000000",
             "brand": "#535353",
-            "onBrand": "#F5F5F5"
+            "onBrand": "#F5F5F5",
+            "series1": "#D4D4D4",
+            "series2": "#83D494",
+            "series3": "#EBB25F",
+            "series4": "#58CEF8",
+            "series5": "#C9ACFF",
+            "series6": "#FFA191",
+            "series7": "#47D6CF",
+            "series8": "#98BFFF"
           }
         },
         "playful": {
@@ -7129,7 +7993,15 @@
             "accentText": "#404040",
             "shade": "#171717",
             "brand": "#404040",
-            "onBrand": "#FFFFFF"
+            "onBrand": "#FFFFFF",
+            "series1": "#404040",
+            "series2": "#21763C",
+            "series3": "#865900",
+            "series4": "#006E8C",
+            "series5": "#6E519D",
+            "series6": "#9C4438",
+            "series7": "#00736E",
+            "series8": "#3862A7"
           },
           "dark": {
             "background": "#171717",
@@ -7149,7 +8021,15 @@
             "accentText": "#D4D4D4",
             "shade": "#000000",
             "brand": "#535353",
-            "onBrand": "#F5F5F5"
+            "onBrand": "#F5F5F5",
+            "series1": "#D4D4D4",
+            "series2": "#83D494",
+            "series3": "#EBB25F",
+            "series4": "#58CEF8",
+            "series5": "#C9ACFF",
+            "series6": "#FFA191",
+            "series7": "#47D6CF",
+            "series8": "#98BFFF"
           }
         },
         "quiet": {
@@ -7171,7 +8051,15 @@
             "accentText": "#404040",
             "shade": "#171717",
             "brand": "#404040",
-            "onBrand": "#FFFFFF"
+            "onBrand": "#FFFFFF",
+            "series1": "#404040",
+            "series2": "#21763C",
+            "series3": "#865900",
+            "series4": "#006E8C",
+            "series5": "#6E519D",
+            "series6": "#9C4438",
+            "series7": "#00736E",
+            "series8": "#3862A7"
           },
           "dark": {
             "background": "#171717",
@@ -7191,7 +8079,15 @@
             "accentText": "#D4D4D4",
             "shade": "#000000",
             "brand": "#535353",
-            "onBrand": "#F5F5F5"
+            "onBrand": "#F5F5F5",
+            "series1": "#D4D4D4",
+            "series2": "#83D494",
+            "series3": "#EBB25F",
+            "series4": "#58CEF8",
+            "series5": "#C9ACFF",
+            "series6": "#FFA191",
+            "series7": "#47D6CF",
+            "series8": "#98BFFF"
           }
         },
         "raised": {
@@ -7213,7 +8109,15 @@
             "accentText": "#404040",
             "shade": "#171717",
             "brand": "#404040",
-            "onBrand": "#FFFFFF"
+            "onBrand": "#FFFFFF",
+            "series1": "#404040",
+            "series2": "#21763C",
+            "series3": "#865900",
+            "series4": "#006E8C",
+            "series5": "#6E519D",
+            "series6": "#9C4438",
+            "series7": "#00736E",
+            "series8": "#3862A7"
           },
           "dark": {
             "background": "#171717",
@@ -7233,7 +8137,15 @@
             "accentText": "#D4D4D4",
             "shade": "#000000",
             "brand": "#535353",
-            "onBrand": "#F5F5F5"
+            "onBrand": "#F5F5F5",
+            "series1": "#D4D4D4",
+            "series2": "#83D494",
+            "series3": "#EBB25F",
+            "series4": "#58CEF8",
+            "series5": "#C9ACFF",
+            "series6": "#FFA191",
+            "series7": "#47D6CF",
+            "series8": "#98BFFF"
           }
         },
         "sketch": {
@@ -7255,7 +8167,15 @@
             "accentText": "#404040",
             "shade": "#171717",
             "brand": "#404040",
-            "onBrand": "#FFFFFF"
+            "onBrand": "#FFFFFF",
+            "series1": "#404040",
+            "series2": "#21763C",
+            "series3": "#865900",
+            "series4": "#006E8C",
+            "series5": "#6E519D",
+            "series6": "#9C4438",
+            "series7": "#00736E",
+            "series8": "#3862A7"
           },
           "dark": {
             "background": "#171717",
@@ -7275,7 +8195,15 @@
             "accentText": "#D4D4D4",
             "shade": "#000000",
             "brand": "#535353",
-            "onBrand": "#F5F5F5"
+            "onBrand": "#F5F5F5",
+            "series1": "#D4D4D4",
+            "series2": "#83D494",
+            "series3": "#EBB25F",
+            "series4": "#58CEF8",
+            "series5": "#C9ACFF",
+            "series6": "#FFA191",
+            "series7": "#47D6CF",
+            "series8": "#98BFFF"
           }
         },
         "soft": {
@@ -7297,7 +8225,15 @@
             "accentText": "#404040",
             "shade": "#171717",
             "brand": "#404040",
-            "onBrand": "#FFFFFF"
+            "onBrand": "#FFFFFF",
+            "series1": "#404040",
+            "series2": "#21763C",
+            "series3": "#865900",
+            "series4": "#006E8C",
+            "series5": "#6E519D",
+            "series6": "#9C4438",
+            "series7": "#00736E",
+            "series8": "#3862A7"
           },
           "dark": {
             "background": "#171717",
@@ -7317,7 +8253,15 @@
             "accentText": "#D4D4D4",
             "shade": "#000000",
             "brand": "#535353",
-            "onBrand": "#F5F5F5"
+            "onBrand": "#F5F5F5",
+            "series1": "#D4D4D4",
+            "series2": "#83D494",
+            "series3": "#EBB25F",
+            "series4": "#58CEF8",
+            "series5": "#C9ACFF",
+            "series6": "#FFA191",
+            "series7": "#47D6CF",
+            "series8": "#98BFFF"
           }
         },
         "square": {
@@ -7339,7 +8283,15 @@
             "accentText": "#404040",
             "shade": "#171717",
             "brand": "#404040",
-            "onBrand": "#FFFFFF"
+            "onBrand": "#FFFFFF",
+            "series1": "#404040",
+            "series2": "#21763C",
+            "series3": "#865900",
+            "series4": "#006E8C",
+            "series5": "#6E519D",
+            "series6": "#9C4438",
+            "series7": "#00736E",
+            "series8": "#3862A7"
           },
           "dark": {
             "background": "#171717",
@@ -7359,7 +8311,15 @@
             "accentText": "#D4D4D4",
             "shade": "#000000",
             "brand": "#535353",
-            "onBrand": "#F5F5F5"
+            "onBrand": "#F5F5F5",
+            "series1": "#D4D4D4",
+            "series2": "#83D494",
+            "series3": "#EBB25F",
+            "series4": "#58CEF8",
+            "series5": "#C9ACFF",
+            "series6": "#FFA191",
+            "series7": "#47D6CF",
+            "series8": "#98BFFF"
           }
         },
         "swiss": {
@@ -7381,7 +8341,15 @@
             "accentText": "#404040",
             "shade": "#171717",
             "brand": "#404040",
-            "onBrand": "#FFFFFF"
+            "onBrand": "#FFFFFF",
+            "series1": "#404040",
+            "series2": "#21763C",
+            "series3": "#865900",
+            "series4": "#006E8C",
+            "series5": "#6E519D",
+            "series6": "#9C4438",
+            "series7": "#00736E",
+            "series8": "#3862A7"
           },
           "dark": {
             "background": "#171717",
@@ -7401,7 +8369,15 @@
             "accentText": "#D4D4D4",
             "shade": "#000000",
             "brand": "#535353",
-            "onBrand": "#F5F5F5"
+            "onBrand": "#F5F5F5",
+            "series1": "#D4D4D4",
+            "series2": "#83D494",
+            "series3": "#EBB25F",
+            "series4": "#58CEF8",
+            "series5": "#C9ACFF",
+            "series6": "#FFA191",
+            "series7": "#47D6CF",
+            "series8": "#98BFFF"
           }
         },
         "terminal": {
@@ -7423,7 +8399,15 @@
             "accentText": "#404040",
             "shade": "#171717",
             "brand": "#404040",
-            "onBrand": "#FFFFFF"
+            "onBrand": "#FFFFFF",
+            "series1": "#404040",
+            "series2": "#21763C",
+            "series3": "#865900",
+            "series4": "#006E8C",
+            "series5": "#6E519D",
+            "series6": "#9C4438",
+            "series7": "#00736E",
+            "series8": "#3862A7"
           },
           "dark": {
             "background": "#171717",
@@ -7443,7 +8427,15 @@
             "accentText": "#D4D4D4",
             "shade": "#000000",
             "brand": "#535353",
-            "onBrand": "#F5F5F5"
+            "onBrand": "#F5F5F5",
+            "series1": "#D4D4D4",
+            "series2": "#83D494",
+            "series3": "#EBB25F",
+            "series4": "#58CEF8",
+            "series5": "#C9ACFF",
+            "series6": "#FFA191",
+            "series7": "#47D6CF",
+            "series8": "#98BFFF"
           }
         },
         "tidy": {
@@ -7465,7 +8457,15 @@
             "accentText": "#404040",
             "shade": "#171717",
             "brand": "#404040",
-            "onBrand": "#FFFFFF"
+            "onBrand": "#FFFFFF",
+            "series1": "#404040",
+            "series2": "#21763C",
+            "series3": "#865900",
+            "series4": "#006E8C",
+            "series5": "#6E519D",
+            "series6": "#9C4438",
+            "series7": "#00736E",
+            "series8": "#3862A7"
           },
           "dark": {
             "background": "#171717",
@@ -7485,7 +8485,15 @@
             "accentText": "#D4D4D4",
             "shade": "#000000",
             "brand": "#535353",
-            "onBrand": "#F5F5F5"
+            "onBrand": "#F5F5F5",
+            "series1": "#D4D4D4",
+            "series2": "#83D494",
+            "series3": "#EBB25F",
+            "series4": "#58CEF8",
+            "series5": "#C9ACFF",
+            "series6": "#FFA191",
+            "series7": "#47D6CF",
+            "series8": "#98BFFF"
           }
         },
         "tonal": {
@@ -7507,7 +8515,15 @@
             "accentText": "#404040",
             "shade": "#171717",
             "brand": "#404040",
-            "onBrand": "#FFFFFF"
+            "onBrand": "#FFFFFF",
+            "series1": "#404040",
+            "series2": "#21763C",
+            "series3": "#865900",
+            "series4": "#006E8C",
+            "series5": "#6E519D",
+            "series6": "#9C4438",
+            "series7": "#00736E",
+            "series8": "#3862A7"
           },
           "dark": {
             "background": "#171717",
@@ -7527,7 +8543,15 @@
             "accentText": "#D4D4D4",
             "shade": "#000000",
             "brand": "#535353",
-            "onBrand": "#F5F5F5"
+            "onBrand": "#F5F5F5",
+            "series1": "#D4D4D4",
+            "series2": "#83D494",
+            "series3": "#EBB25F",
+            "series4": "#58CEF8",
+            "series5": "#C9ACFF",
+            "series6": "#FFA191",
+            "series7": "#47D6CF",
+            "series8": "#98BFFF"
           }
         }
       }

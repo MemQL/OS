@@ -210,7 +210,8 @@ type found struct {
 	Where string `json:"where"`
 	What  string `json:"what"`
 	// Kind is the rule: contrast, edge, mark, brand, focus, glare, cannot,
-	// sideways, clipped, spill, target or small.
+	// sideways, clipped, spill, target, small, faint (a mark of a picture
+	// under its floor) or picture (text inside a picture).
 	Kind  string     `json:"kind"`
 	Glare glareCause `json:"glare"`
 }

@@ -212,7 +212,8 @@ export interface LookValues {
 export const PALETTE = [
   "background", "surface", "text", "textQuiet", "line", "lineStrong", "accent", "accentEdge",
   "onAccent", "focus", "problem", "success", "sunken", "wash", "accentText", "shade",
-  "brand", "onBrand",
+  "brand", "onBrand", "series1", "series2", "series3", "series4", "series5", "series6",
+  "series7", "series8",
 ] as const;
 
 /** Every colour a screen is painted with, in one mode: the eighteen of PALETTE, each "#RRGGBB". */

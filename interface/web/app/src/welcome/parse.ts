@@ -8,7 +8,8 @@ import type { WelcomeDoc } from "./types";
 const PALETTE = [
   "background", "surface", "text", "textQuiet", "line", "lineStrong", "accent", "accentEdge",
   "onAccent", "focus", "problem", "success", "sunken", "wash", "accentText", "shade",
-  "brand", "onBrand",
+  "brand", "onBrand", "series1", "series2", "series3", "series4", "series5", "series6",
+  "series7", "series8",
 ] as const;
 
 // The list names every colour of Palette and nothing else: a colour added to

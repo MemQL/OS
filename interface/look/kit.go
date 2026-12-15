@@ -11,7 +11,7 @@ type Mode struct {
 	Accent     string   `json:"accent"`
 	OnAccent   string   `json:"onAccent"`
 	AccentText string   `json:"accentText,omitempty"` // the accent as ink
-	Series     []string `json:"series,omitempty"`     // colours for a series; carried, not used yet
+	Series     []string `json:"series,omitempty"`     // suggested colours for series, taken when they keep the floor
 }
 
 // Kit is a brand kit's colours.

@@ -30,6 +30,14 @@
     --mi-c-shade: var(--mi-l-shade);
     --mi-c-brand: var(--mi-l-brand);
     --mi-c-onBrand: var(--mi-l-onBrand);
+    --mi-c-series1: var(--mi-l-series1);
+    --mi-c-series2: var(--mi-l-series2);
+    --mi-c-series3: var(--mi-l-series3);
+    --mi-c-series4: var(--mi-l-series4);
+    --mi-c-series5: var(--mi-l-series5);
+    --mi-c-series6: var(--mi-l-series6);
+    --mi-c-series7: var(--mi-l-series7);
+    --mi-c-series8: var(--mi-l-series8);
   }
 
   :scope[data-mode="dark"] {
@@ -52,6 +60,14 @@
     --mi-c-shade: var(--mi-d-shade);
     --mi-c-brand: var(--mi-d-brand);
     --mi-c-onBrand: var(--mi-d-onBrand);
+    --mi-c-series1: var(--mi-d-series1);
+    --mi-c-series2: var(--mi-d-series2);
+    --mi-c-series3: var(--mi-d-series3);
+    --mi-c-series4: var(--mi-d-series4);
+    --mi-c-series5: var(--mi-d-series5);
+    --mi-c-series6: var(--mi-d-series6);
+    --mi-c-series7: var(--mi-d-series7);
+    --mi-c-series8: var(--mi-d-series8);
   }
 
   @media (prefers-color-scheme: dark) {
@@ -75,6 +91,14 @@
       --mi-c-shade: var(--mi-d-shade);
       --mi-c-brand: var(--mi-d-brand);
       --mi-c-onBrand: var(--mi-d-onBrand);
+      --mi-c-series1: var(--mi-d-series1);
+      --mi-c-series2: var(--mi-d-series2);
+      --mi-c-series3: var(--mi-d-series3);
+      --mi-c-series4: var(--mi-d-series4);
+      --mi-c-series5: var(--mi-d-series5);
+      --mi-c-series6: var(--mi-d-series6);
+      --mi-c-series7: var(--mi-d-series7);
+      --mi-c-series8: var(--mi-d-series8);
     }
   }
 

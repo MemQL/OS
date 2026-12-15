@@ -6,11 +6,13 @@
 //   carries a mark that is not colour;
 // - each control's focus ring, at 3;
 // - in dark, no large area that glares;
-// - whether the drawing fits its host.
+// - whether the drawing fits its host;
+// - in a picture (an svg): each mark, at 3 against what is painted under the
+//   picture, and no text at all.
 // A colour or a case it cannot read fails the drawing ("cannot measure");
 // what it does not measure is said ("not measured").
-import { hex, luminance, type RGBA } from "./measure.colour";
-import { CannotMeasure, EDGE_STYLES, Painter, Picture, hitTestable, pagePoint, samplePoints, ways, weakest, type Builder, type Point } from "./measure.paint";
+import { faded, hex, luminance, type RGBA } from "./measure.colour";
+import { CannotMeasure, EDGE_STYLES, Painter, Picture, hitTestable, pagePoint, samplePoints, ways, weakest, type Builder, type Point, type Way } from "./measure.paint";
 
 /** A piece of text and how it reads against what is behind it. */
 export interface TextReading {
@@ -29,7 +31,7 @@ export interface TextReading {
 
 /** A problem found in a drawing. */
 export interface Finding {
-  kind: "contrast" | "edge" | "mark" | "brand" | "focus" | "glare" | "cannot" | "sideways" | "clipped" | "spill" | "target" | "small";
+  kind: "contrast" | "edge" | "mark" | "brand" | "focus" | "glare" | "cannot" | "sideways" | "clipped" | "spill" | "target" | "small" | "faint" | "picture";
   /** What is wrong and where, in words a person can act on. */
   message: string;
   /**
@@ -44,6 +46,8 @@ export interface Finding {
 const TEXT = 4.5;
 const LARGE_TEXT = 3;
 const EDGE = 3;
+/** The floor of a mark a picture draws: a line, a bar, a slice, a dot, an edge. */
+const MARK = 3;
 const TARGET = 44;
 const SMALLEST_TEXT = 12;
 const GLARE_AREA = 0.05;
@@ -188,7 +192,8 @@ interface Piece {
 function pieces(host: HTMLElement, p: Painter): Piece[] {
   const out: Piece[] = [];
   for (const { node, el } of texts(host)) {
-    if (disabled(el) || !seen(el)) continue;
+    // Text inside a picture is not read: it is a finding of its own (pictureFindings).
+    if (disabled(el) || !seen(el) || el.closest("svg")) continue;
     const s = p.style(el);
     const fill = s.getPropertyValue("-webkit-text-fill-color");
     const points = textRects(node).flatMap(samplePoints);
@@ -431,9 +436,73 @@ function underlineFault(p: Painter, el: HTMLElement): string | null {
 }
 
 /**
+ * The findings of the pictures in the host. A picture holds no text: any
+ * text inside an svg, a title too, is a finding, whatever its colour. Each
+ * mark (an element of an svg marked data-mark: a line, a bar, a slice, a dot,
+ * an edge, and the period before, "ref") holds 3 against what is painted
+ * under its picture. A colour that cannot be read fails loudly.
+ */
+function pictureFindings(host: HTMLElement, p: Painter): Finding[] {
+  const out: Finding[] = texts(host).filter(({ el }) => el.closest("svg")).map(({ node, el }) => ({
+    kind: "picture",
+    message: `text inside a picture: "${words(node.nodeValue ?? "")}" at ${describe(el, host)}`,
+  }));
+  for (const mark of host.querySelectorAll<SVGGraphicsElement>("svg [data-mark]")) {
+    // Each mark on its own, as each control: one that cannot be read leaves the others judged.
+    try {
+      const finding = markFinding(host, p, mark);
+      if (finding) out.push(finding);
+    } catch (e) {
+      if (e instanceof Picture) p.note(`picture ${describe(e.at, host)}`, `a mark in front of a picture at ${describe(e.at, host)}`);
+      else if (e instanceof CannotMeasure) out.push({ kind: "cannot", message: `${e.message} at ${describe(e.at, host)}` });
+      else throw e;
+    }
+  }
+  return out;
+}
+
+/**
+ * The finding of one mark, if it is faint: its stroke when it has one that is
+ * not none, else its fill, at its own opacity and in the groups it is in,
+ * against what is painted under its outermost svg, at the points of its box
+ * inside the svg's, the weakest taken.
+ */
+function markFinding(host: HTMLElement, p: Painter, mark: SVGGraphicsElement): Finding | null {
+  if (!mark.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return null;
+  const s = p.style(mark);
+  const width = parseFloat(s.strokeWidth);
+  const stroked = s.stroke !== "none" && width > 0;
+  if (!stroked && s.fill === "none") return null;
+  const own = parseFloat(stroked ? s.strokeOpacity : s.fillOpacity);
+  const colour = faded(p.colour(stroked ? s.stroke : s.fill, stroked ? "stroke" : "fill", mark), Number.isFinite(own) ? own : 1);
+  let svg = mark.closest("svg")!;
+  for (let up = svg.parentElement?.closest("svg"); up; up = up.parentElement?.closest("svg")) svg = up;
+  const frame = svg.getBoundingClientRect();
+  const r = mark.getBoundingClientRect();
+  const pad = stroked ? width / 2 : 0;
+  const left = Math.max(r.left - pad, frame.left);
+  const top = Math.max(r.top - pad, frame.top);
+  const right = Math.min(r.right + pad, frame.right);
+  const bottom = Math.min(r.bottom + pad, frame.bottom);
+  if (right <= left || bottom <= top) return null;
+  let worst: ({ ratio: number } & Way) | null = null;
+  for (const at of samplePoints(new DOMRect(left, top, right - left, bottom - top))) {
+    const b = under(p, svg, at);
+    if (!b) continue;
+    const split = b.length;
+    const w = weakest(b.enter(mark).colour(colour).ops, split, mark);
+    if (!worst || w.ratio < worst.ratio) worst = w;
+  }
+  if (!worst || worst.ratio >= MARK) return null;
+  const name = mark.getAttribute("data-mark") ? ` "${mark.getAttribute("data-mark")}"` : "";
+  return { kind: "faint", message: `mark${name} ${shown(worst.ratio)}, needs ${MARK} (${hex(worst.over)} on ${hex(worst.under)}) at ${describe(mark, host)}` };
+}
+
+/**
  * The contrast findings of the host: every piece of text under its floor,
- * every colour or case that could not be read, and every control not found by
- * its shape. texts is how many pieces of text were read.
+ * every colour or case that could not be read, every control not found by
+ * its shape, and in its pictures every mark under its floor and any text.
+ * texts is how many pieces of text were read.
  */
 export function contrastFindings(host: HTMLElement): { findings: Finding[]; notMeasured: string[]; texts: number } {
   const { readings, notMeasured, cannot, painter } = read(host);
@@ -441,7 +510,7 @@ export function contrastFindings(host: HTMLElement): { findings: Finding[]; notM
     .filter((r) => r.ratio < r.need)
     .map((r) => ({ kind: "contrast", message: `"${r.text}" ${shown(r.ratio)}, needs ${r.need} (${r.fg} on ${r.bg}) at ${r.at}` }));
   findings.push(...cannot);
-  hitTestable(host, () => findings.push(...shapeFindings(host, painter)));
+  hitTestable(host, () => findings.push(...shapeFindings(host, painter), ...pictureFindings(host, painter)));
   return { findings, notMeasured: [...new Set([...notMeasured, ...painter.notMeasured.values()])], texts: readings.length };
 }
 

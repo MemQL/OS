@@ -706,3 +706,25 @@ func TestCommentsAndStringsDoNotCount(t *testing.T) {
 		t.Fatalf("a comment or a string was read as CSS: %v", problems)
 	}
 }
+
+// TestASkinMayNotPaintWithAColourForSeries: the colours for series are for
+// the pieces' marks, which the pieces' own stylesheet paints; a skin restyles
+// what is around them. Each of the eight is refused, by rule 3, as no colour
+// of the palette a skin paints with, as a line, a fill or a property.
+func TestASkinMayNotPaintWithAColourForSeries(t *testing.T) {
+	for i := 1; i <= 8; i++ {
+		name := fmt.Sprintf("--mi-c-series%d", i)
+		for _, body := range []string{
+			".a { border-color: var(" + name + "); }",
+			".a { background-color: var(" + name + "); }",
+			":scope { --sk-edge: var(" + name + "); }",
+		} {
+			problems := skin.Check("tidy", []byte(scoped(body)))
+			if !slices.ContainsFunc(problems, func(p skin.Problem) bool {
+				return p.Rule == 3 && p.Line == 2 && strings.Contains(p.Text, "("+name+" is no colour of the palette)")
+			}) {
+				t.Errorf("%s: %v, want line 2: rule 3: %s is no colour of the palette", body, problems, name)
+			}
+		}
+	}
+}

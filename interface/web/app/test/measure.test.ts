@@ -746,3 +746,118 @@ test("measure: a real screen in full frame is read against its backdrop, not the
   ok(brand, "the brand's name is not read");
   same(brand.bg, brandColour, "the brand's name is read against");
 }));
+
+// Pictures: the marks a piece draws in SVG, and no text inside one
+
+const SVG = "http://www.w3.org/2000/svg";
+
+/** An SVG element of the tag in the parent, with the attributes. */
+function draw(parent: Element, tag: string, attributes: Record<string, string> = {}): SVGElement {
+  const e = document.createElementNS(SVG, tag) as SVGElement;
+  for (const [name, value] of Object.entries(attributes)) e.setAttribute(name, value);
+  parent.append(e);
+  return e;
+}
+
+/** A picture of 200 by 100 pixels in a panel of the background given, on a white host. */
+function picture(background: string): { h: HTMLElement; svg: SVGElement } {
+  const h = host();
+  const panel = put(h, "div", { background, padding: "16px" });
+  return { h, svg: draw(panel, "svg", { width: "200", height: "100", viewBox: "0 0 200 100" }) };
+}
+
+test("measure: a line in --mi-c-series1 on the surface holds, in each mode", staged(() => {
+  const view = viewOf("sign-in", 0, "quiet", "marked");
+  for (const mode of ["light", "dark"] as const) {
+    const p: Palette = view.colours[mode];
+    const { h, svg } = picture("var(--mi-c-surface)");
+    h.style.setProperty("--mi-c-surface", p.surface);
+    h.style.setProperty("--mi-c-series1", p.series1);
+    const line = draw(svg, "polyline", { points: "0,90 100,10 200,50", fill: "none", "stroke-width": "2", "data-mark": "line" });
+    line.style.setProperty("stroke", "var(--mi-c-series1)");
+    const { findings } = contrastFindings(h);
+    same(findings, [], `${mode}: a line in ${p.series1} on ${p.surface}`);
+    unstage();
+  }
+}));
+
+test("measure: a mark under 3 is faint, by its stroke, else by its fill; the period before too; and just over 3 holds", staged(() => {
+  for (const [colour, faint] of [["#969696", true], ["#949494", false]] as const) {
+    const { h, svg } = picture("#ffffff");
+    draw(svg, "line", { x1: "0", y1: "50", x2: "200", y2: "50", stroke: colour, "stroke-width": "2", "data-mark": "line" });
+    draw(svg, "rect", { x: "10", y: "60", width: "20", height: "40", fill: colour, "data-mark": "bar" });
+    draw(svg, "line", { x1: "0", y1: "20", x2: "200", y2: "20", stroke: colour, "stroke-width": "2", "stroke-dasharray": "4 4", "data-mark": "ref" });
+    // A rule drawn but not marked is no mark.
+    draw(svg, "line", { x1: "0", y1: "99", x2: "200", y2: "99", stroke: "#eeeeee", "stroke-width": "1" });
+    const messages = found(h, "faint");
+    if (faint) {
+      same(messages.length, 3, `marks in ${colour}: ${messages.join(" | ")}`);
+      for (const name of ["line", "bar", "ref"]) {
+        ok(messages.some((m) => m.startsWith(`mark "${name}" 2.95, needs 3 (${colour.toUpperCase()} on #FFFFFF)`)), `no finding for the ${name} in ${colour}: ${messages.join(" | ")}`);
+      }
+    } else {
+      same(messages, [], `marks in ${colour}`);
+    }
+    unstage();
+  }
+}));
+
+test("measure: a mark's translucent stroke over a gradient is judged where it is weakest", staged(() => {
+  // Black at 0.6 is #666666 on white (5.74) and #303030 on #777777 (2.94).
+  for (const [opacity, faint] of [["0.6", true], ["0.9", false]] as const) {
+    const { h, svg } = picture("linear-gradient(#ffffff, #777777)");
+    draw(svg, "path", { d: "M0 80 L200 20", stroke: "#000000", "stroke-opacity": opacity, "stroke-width": "3", fill: "none", "data-mark": "line" });
+    const messages = found(h, "faint");
+    if (faint) {
+      same(messages.length, 1, `a stroke at ${opacity}: ${messages.join(" | ")}`);
+      ok(messages[0]!.includes("(#303030 on #777777)"), `not judged at the gradient's dark end: ${messages[0]}`);
+    } else {
+      same(messages, [], `a stroke at ${opacity}`);
+    }
+    same(found(h, "cannot"), [], `a stroke at ${opacity}: nothing that cannot be read`);
+    unstage();
+  }
+  // A group's opacity fades its marks as it fades text.
+  const { h, svg } = picture("#ffffff");
+  const g = draw(svg, "g", { opacity: "0.3" });
+  draw(g, "circle", { cx: "50", cy: "50", r: "6", fill: "#000000", "data-mark": "dot" });
+  same(found(h, "faint").length, 1, "a black dot in a group at 0.3");
+}));
+
+test("measure: a mark whose colour cannot be read fails the drawing loudly", staged(() => {
+  const { h, svg } = picture("#ffffff");
+  const defs = draw(svg, "defs");
+  const gradient = draw(defs, "linearGradient", { id: "measure-paint" });
+  draw(gradient, "stop", { offset: "0", "stop-color": "#000000" });
+  draw(gradient, "stop", { offset: "1", "stop-color": "#ffffff" });
+  draw(svg, "rect", { x: "0", y: "0", width: "100", height: "50", fill: "url(#measure-paint)", "data-mark": "bar" });
+  const cannot = found(h, "cannot");
+  same(cannot.length, 1, `findings: ${cannot.join(" | ")}`);
+  ok(cannot[0]!.startsWith('cannot measure: the fill "url('), cannot[0]!);
+}));
+
+test("measure: text inside a picture is a finding, whatever its colour, and is not read as text", staged(() => {
+  const { h, svg } = picture("#ffffff");
+  const label = draw(svg, "text", { x: "10", y: "40", fill: "#000000" });
+  label.textContent = "Q3 sales";
+  const title = draw(svg, "title");
+  title.textContent = "Sales by quarter";
+  put(h, "p", {}, "Beside the picture");
+  same(found(h, "picture"), [
+    'text inside a picture: "Q3 sales" at text',
+    'text inside a picture: "Sales by quarter" at title',
+  ], "text in the svg");
+  same(readTexts(h).readings.map((r) => r.text), ["Beside the picture"], "the text read");
+}));
+
+test("measure: a drawing with no picture gives the findings it gave before", staged(() => {
+  const h = host();
+  put(h, "p", { color: "#999999" }, "Faint words");
+  put(h, "input", { border: "1px solid #dddddd", "background-color": "#ffffff", height: "44px" });
+  same(contrastFindings(h).findings.map((f) => f.kind), ["contrast", "edge"], "a faint text and a faint field");
+  unstage();
+  const view = viewOf("sign-in", 0, "quiet", "marked");
+  const { host: real } = drawAt(view, stateAt("start"), 1280, { mode: "light" });
+  ok(!real.querySelector("svg"), "the sign-in screen draws a picture");
+  same(contrastFindings(real).findings, [], "the sign-in screen in quiet");
+}));
