@@ -22,9 +22,15 @@ function screens(starter = 0): View {
   return viewOf("os/screens", starter, "quiet", "neutral");
 }
 
-/** The state of the Screens page at manage, with what a flow supplies and more. */
+/**
+ * The state of the Screens page at manage, with what a flow supplies and more.
+ * Its look has three options here, so these tests meet it as radio buttons;
+ * the measurement of looks draws it with all sixteen, as a person meets it.
+ */
 function manage(view: View, more: Partial<FlowState> = {}): FlowState {
-  return { ...stateAt("manage"), ...supplied(view, "manage"), ...more };
+  const given = supplied(view, "manage");
+  const look = [{ id: "first", label: "First" }, { id: "second", label: "Second" }, { id: "third", label: "Third" }];
+  return { ...stateAt("manage"), ...given, options: { ...given.options, look }, ...more };
 }
 
 /** The item's element. */
