@@ -80,13 +80,13 @@ func checkFloors(t *testing.T, where string, p look.Palette) {
 	}
 }
 
-// passingMode draws modes until one passes Kit.Check in the given place, the
-// other mode neutral. Few random kits pass whole, so each mode is drawn alone.
 // seriesOf is a palette's eight colours for series, in order.
 func seriesOf(p look.Palette) []string {
 	return []string{p.Series1, p.Series2, p.Series3, p.Series4, p.Series5, p.Series6, p.Series7, p.Series8}
 }
 
+// passingMode draws modes until one passes Kit.Check in the given place, the
+// other mode neutral. Few random kits pass whole, so each mode is drawn alone.
 func passingMode(r *rand.Rand, dark bool) look.Mode {
 	for {
 		k, m := look.Neutral(), randomMode(r)
@@ -448,16 +448,12 @@ func onTheWay(t *testing.T, a, b, c string) bool {
 func abs(x float64) float64 { return max(x, -x) }
 
 // TestSeriesStartFromTheAccentWhenTheKitSuggestsNone holds a kit with no
-// suggestions to eight colours whose first is the accent: as it is when it
-// keeps 3 to 1 on the four surfaces, else moved from it toward the text.
+// suggestions to eight colours whose first is the accent moved from it toward
+// the text, as it breaks 3 to 1 on the four surfaces. The accent kept as it
+// is, and one that waits near lineStrong, are held in series_test.go.
 func TestSeriesStartFromTheAccentWhenTheKitSuggestsNone(t *testing.T) {
 	for _, l := range look.Looks() {
-		p := look.Derive(l, look.Neutral().Light, false)
-		checkFloors(t, l.ID+" neutral", p)
-		if p.Series1 != "#404040" {
-			t.Errorf("%s neutral: series1 %s, want the accent #404040", l.ID, p.Series1)
-		}
-		p = look.Derive(l, lime, false)
+		p := look.Derive(l, lime, false)
 		checkFloors(t, l.ID+" lime", p)
 		if p.Series1 == lime.Accent || !onTheWay(t, lime.Accent, lime.Text, p.Series1) {
 			t.Errorf("%s lime: series1 %s, want the accent %s moved toward the text %s", l.ID, p.Series1, lime.Accent, lime.Text)

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -716,5 +717,66 @@ func TestAWelcomeThatFailsDoesNotStopThePage(t *testing.T) {
 	}
 	if a := ask(t, h, http.MethodGet, "/_interface/welcome", nil); a.status != http.StatusOK {
 		t.Errorf("the welcome's document: status %d", a.status)
+	}
+}
+
+// twelveKitsDoc is Branding's document for an account holding the most kits
+// it may offer, twelve: the seven built-in kits, then five more made from
+// them under ids of their own, each with its marks for light and dark.
+func twelveKitsDoc(t *testing.T) string {
+	t.Helper()
+	var doc struct {
+		Kits []map[string]any `json:"kits"`
+	}
+	if err := json.Unmarshal([]byte(builtinDoc(t)), &doc); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; len(doc.Kits) < 12; i++ {
+		extra := maps.Clone(doc.Kits[i])
+		extra["id"] = "more-" + strconv.Itoa(i+1)
+		extra["name"] = "More " + strconv.Itoa(i+1)
+		doc.Kits = append(doc.Kits, extra)
+	}
+	b, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// TestTheWelcomesDocumentStaysUnderItsCap caps the welcome's document as it
+// is served to an account holding twelve kits, the most it may offer: every
+// look's twenty-six colours in light and dark for each kit, the kits' marks,
+// the looks and the kinds. On 15 December 2026 it is 288,518 bytes raw and
+// 19,263 gzipped. The caps leave room for stage 3's six kinds, each at most
+// 16 KiB as JSON in the kinds' list (98,304 bytes raw, taken as 24,576
+// gzipped at a quarter), which makes 386,822 raw and 43,839 gzipped, and a
+// margin over that: 416 KiB raw (425,984, a margin of 39,162, about 10%)
+// and 48 KiB gzipped (49,152, a margin of 5,313, about 12%).
+func TestTheWelcomesDocumentStaysUnderItsCap(t *testing.T) {
+	const capRaw, capGzipped = 416 << 10, 48 << 10
+	f, h := shellOf(t, webapp.Source())
+	f.brands.docs[primaryAccount] = twelveKitsDoc(t)
+	raw := ask(t, h, http.MethodGet, "/_interface/welcome", nil)
+	if raw.status != http.StatusOK {
+		t.Fatalf("status %d %s", raw.status, raw.body)
+	}
+	var w view.Welcome
+	if err := json.Unmarshal(raw.body, &w); err != nil {
+		t.Fatal(err)
+	}
+	if len(w.Kits) != 12 {
+		t.Fatalf("the welcome offers %d kits, want the twelve the account holds", len(w.Kits))
+	}
+	zipped := ask(t, h, http.MethodGet, "/_interface/welcome", asksGzip)
+	if zipped.header.Get("Content-Encoding") != "gzip" || !bytes.Equal(gunzip(t, zipped.body), raw.body) {
+		t.Fatalf("the gzipped document is not the document, gzipped")
+	}
+	t.Logf("the welcome with twelve kits: %d bytes raw, %d gzipped", len(raw.body), len(zipped.body))
+	if len(raw.body) > capRaw {
+		t.Errorf("the welcome with twelve kits is %d bytes raw, over its cap of %d", len(raw.body), capRaw)
+	}
+	if len(zipped.body) > capGzipped {
+		t.Errorf("the welcome with twelve kits is %d bytes gzipped, over its cap of %d", len(zipped.body), capGzipped)
 	}
 }

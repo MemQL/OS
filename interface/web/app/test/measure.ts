@@ -7,8 +7,10 @@
 // - each control's focus ring, at 3;
 // - in dark, no large area that glares;
 // - whether the drawing fits its host;
-// - in a picture (an svg): each mark, at 3 against what is painted under the
-//   picture, and no text at all.
+// - in a picture (an svg): each mark, by the stronger of its stroke and its
+//   fill, at 3 against what is painted under it (what is under the svg, and
+//   the guides the svg paints under the mark); every shape that paints is a
+//   mark or a guide; no mark outside a picture; and no text at all.
 // A colour or a case it cannot read fails the drawing ("cannot measure");
 // what it does not measure is said ("not measured").
 import { faded, hex, luminance, type RGBA } from "./measure.colour";
@@ -435,18 +437,91 @@ function underlineFault(p: Painter, el: HTMLElement): string | null {
   return null;
 }
 
+/** The shapes an svg paints with. */
+const SHAPES = new Set(["path", "line", "polyline", "polygon", "rect", "circle", "ellipse", "use"]);
+/** The shapes a marker may be set on. */
+const MARKABLE = new Set(["path", "line", "polyline", "polygon"]);
+/** What holds shapes that are painted only where they are used, never where they are. */
+const TEMPLATES = new Set(["defs", "symbol", "clippath", "mask", "pattern", "marker"]);
+
+/** Whether the element is a shape an svg paints where it is: one of SHAPES, not held in defs, a symbol, a clip path, a mask, a pattern or a marker. */
+function isShape(e: Element): e is SVGGraphicsElement {
+  if (!(e instanceof SVGGraphicsElement) || !SHAPES.has(e.localName)) return false;
+  for (let x = e.parentElement; x; x = x.parentElement) {
+    if (TEMPLATES.has(x.localName.toLowerCase())) return false;
+  }
+  return true;
+}
+
+/**
+ * Whether a shape's fill paints anything: never on a line; on another shape
+ * only when its fill has an area (a path or a polyline drawn straight has
+ * none, whatever its computed fill); taken to on a use, whose shape is not
+ * read here.
+ */
+function fillPaints(e: SVGGraphicsElement): boolean {
+  if (e.localName === "line") return false;
+  if (!(e instanceof SVGGeometryElement)) return true;
+  const box = e.getBBox();
+  if (!(box.width > 0 && box.height > 0)) return false;
+  for (let i = 0; i < 5; i++) {
+    for (let j = 0; j < 5; j++) {
+      if (e.isPointInFill(new DOMPoint(box.x + ((i + 0.5) / 5) * box.width, box.y + ((j + 0.5) / 5) * box.height))) return true;
+    }
+  }
+  return false;
+}
+
+/** Whether a shape paints: a stroke that is not none with a width above 0, or a fill that is not none and has an area. */
+function paints(e: SVGGraphicsElement, s: CSSStyleDeclaration): boolean {
+  return (s.stroke !== "none" && parseFloat(s.strokeWidth) > 0) || (s.fill !== "none" && fillPaints(e));
+}
+
+/** An opacity as computed, 1 when it cannot be read. */
+function opacityOf(value: string): number {
+  const o = parseFloat(value);
+  return Number.isFinite(o) ? o : 1;
+}
+
 /**
  * The findings of the pictures in the host. A picture holds no text: any
- * text inside an svg, a title too, is a finding, whatever its colour. Each
- * mark (an element of an svg marked data-mark: a line, a bar, a slice, a dot,
- * an edge, and the period before, "ref") holds 3 against what is painted
- * under its picture. A colour that cannot be read fails loudly.
+ * text inside an svg, a title too, is a finding, whatever its colour.
+ *
+ * Every shape an svg paints (a path, line, polyline, polygon, rect, circle,
+ * ellipse or use whose stroke or fill is not none) carries one of two
+ * attributes, or it cannot be measured:
+ * - data-mark: a mark that shows data, a line, a bar, a slice, a dot, an
+ *   edge, and the period before ("ref"). It holds 3, by the stronger of its
+ *   stroke and its fill, against what is painted under it (markFinding).
+ * - data-guide: what a picture draws for its own frame, gridlines, axes,
+ *   ticks and backgrounds. A guide is held to no floor, but it is painted
+ *   under the marks that come after it.
+ * A mark outside an svg cannot be measured, nor can a shape with a marker
+ * (its arrowhead is painted but not read: a kind draws an arrowhead as a
+ * marked shape of its own). A colour that cannot be read fails loudly.
  */
 function pictureFindings(host: HTMLElement, p: Painter): Finding[] {
   const out: Finding[] = texts(host).filter(({ el }) => el.closest("svg")).map(({ node, el }) => ({
     kind: "picture",
     message: `text inside a picture: "${words(node.nodeValue ?? "")}" at ${describe(el, host)}`,
   }));
+  const cannot = (what: string, at: Element) => out.push({ kind: "cannot", message: `cannot measure: ${what} at ${describe(at, host)}` });
+  for (const mark of host.querySelectorAll("[data-mark]")) {
+    if (!mark.closest("svg")) cannot("a mark outside a picture", mark);
+  }
+  for (const shape of host.querySelectorAll("svg *")) {
+    if (!isShape(shape) || !shape.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+    const s = p.style(shape);
+    if (MARKABLE.has(shape.localName)) {
+      for (const which of ["marker-start", "marker-mid", "marker-end"]) {
+        const marker = s.getPropertyValue(which);
+        if (marker && marker !== "none") cannot(`the ${which} "${marker}" paints a marker, which is not read; draw it as a marked shape of its own`, shape);
+      }
+    }
+    if (!shape.hasAttribute("data-mark") && !shape.hasAttribute("data-guide") && paints(shape, s)) {
+      cannot("a shape in a picture that is neither a mark nor a guide", shape);
+    }
+  }
   for (const mark of host.querySelectorAll<SVGGraphicsElement>("svg [data-mark]")) {
     // Each mark on its own, as each control: one that cannot be read leaves the others judged.
     try {
@@ -461,41 +536,106 @@ function pictureFindings(host: HTMLElement, p: Painter): Finding[] {
   return out;
 }
 
+/** A part of a mark that paints: its stroke or its fill, in its colour at its own opacity, and how far it reaches past the mark's box. */
+interface Part {
+  name: "stroke" | "fill";
+  colour: RGBA;
+  pad: number;
+}
+
+/** The parts a mark paints: its stroke, when it is not none and has a width above 0, and its fill, when it is not none and has an area. */
+function partsOf(p: Painter, mark: SVGGraphicsElement): Part[] {
+  const s = p.style(mark);
+  const out: Part[] = [];
+  const width = parseFloat(s.strokeWidth);
+  if (s.stroke !== "none" && width > 0) {
+    out.push({ name: "stroke", colour: faded(p.colour(s.stroke, "stroke", mark), opacityOf(s.strokeOpacity)), pad: width / 2 });
+  }
+  if (s.fill !== "none" && fillPaints(mark)) {
+    out.push({ name: "fill", colour: faded(p.colour(s.fill, "fill", mark), opacityOf(s.fillOpacity)), pad: 0 });
+  }
+  return out;
+}
+
+/** Whether a comes before b in the document, and does not hold it. */
+function before(a: Element, b: Element): boolean {
+  const at = a.compareDocumentPosition(b);
+  return (at & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 && (at & Node.DOCUMENT_POSITION_CONTAINED_BY) === 0;
+}
+
+/** Whether the shape's fill covers the point of the viewport: by its geometry, or for a use by the hit test that found it there. */
+function fillsAt(shape: SVGGraphicsElement, x: number, y: number): boolean {
+  if (shape.localName === "line") return false;
+  if (!(shape instanceof SVGGeometryElement)) return true;
+  const m = shape.getScreenCTM();
+  return !m || shape.isPointInFill(new DOMPoint(x, y).matrixTransform(m.inverse()));
+}
+
 /**
- * The finding of one mark, if it is faint: its stroke when it has one that is
- * not none, else its fill, at its own opacity and in the groups it is in,
- * against what is painted under its outermost svg, at the points of its box
- * inside the svg's, the weakest taken.
+ * What is painted at the point under a mark: what is painted under its
+ * outermost svg (the svg's own background included), then, bottom first,
+ * each shape of the svg there that comes before the mark and is not itself a
+ * mark, by its fill at its fill-opacity, in every group it is in. A guide is
+ * such a shape. A mark under a mark is left out, so a dot on its own line is
+ * not judged against the line. A fill that cannot be read throws
+ * CannotMeasure.
+ */
+function underMark(p: Painter, svg: Element, mark: Element, at: Point): Builder | null {
+  const b = under(p, svg, at);
+  if (!b) return null;
+  // The stack again, now that the point is in view.
+  const stack = p.stackAt(at);
+  const x = at.x - scrollX;
+  const y = at.y - scrollY;
+  for (const shape of stack.reverse()) {
+    if (shape === svg || !svg.contains(shape) || !isShape(shape) || shape.hasAttribute("data-mark") || !before(shape, mark)) continue;
+    const s = p.style(shape);
+    if (s.fill === "none" || !fillsAt(shape, x, y)) continue;
+    b.enter(shape).colour(faded(p.colour(s.fill, "fill", shape), opacityOf(s.fillOpacity)));
+  }
+  return b;
+}
+
+/**
+ * The finding of one mark, if it is faint. Each part it paints, its stroke
+ * and its fill, at its own opacity and in the groups it is in, is judged at
+ * the points of its box inside the outermost svg's (a stroke's box reaches
+ * half its width further) against what is painted under the mark there, the
+ * weakest point taken. The mark holds by the stronger part, the one that
+ * identifies it (WCAG 1.4.11): a slice whose fill holds may be parted from
+ * the next by a stroke in the surface's colour. A finding names that part.
  */
 function markFinding(host: HTMLElement, p: Painter, mark: SVGGraphicsElement): Finding | null {
   if (!mark.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return null;
-  const s = p.style(mark);
-  const width = parseFloat(s.strokeWidth);
-  const stroked = s.stroke !== "none" && width > 0;
-  if (!stroked && s.fill === "none") return null;
-  const own = parseFloat(stroked ? s.strokeOpacity : s.fillOpacity);
-  const colour = faded(p.colour(stroked ? s.stroke : s.fill, stroked ? "stroke" : "fill", mark), Number.isFinite(own) ? own : 1);
+  const parts = partsOf(p, mark);
+  if (!parts.length) return null;
   let svg = mark.closest("svg")!;
   for (let up = svg.parentElement?.closest("svg"); up; up = up.parentElement?.closest("svg")) svg = up;
   const frame = svg.getBoundingClientRect();
   const r = mark.getBoundingClientRect();
-  const pad = stroked ? width / 2 : 0;
-  const left = Math.max(r.left - pad, frame.left);
-  const top = Math.max(r.top - pad, frame.top);
-  const right = Math.min(r.right + pad, frame.right);
-  const bottom = Math.min(r.bottom + pad, frame.bottom);
-  if (right <= left || bottom <= top) return null;
-  let worst: ({ ratio: number } & Way) | null = null;
-  for (const at of samplePoints(new DOMRect(left, top, right - left, bottom - top))) {
-    const b = under(p, svg, at);
-    if (!b) continue;
-    const split = b.length;
-    const w = weakest(b.enter(mark).colour(colour).ops, split, mark);
-    if (!worst || w.ratio < worst.ratio) worst = w;
+  let best: ({ ratio: number; part: Part } & Way) | null = null;
+  for (const part of parts) {
+    const left = Math.max(r.left - part.pad, frame.left);
+    const top = Math.max(r.top - part.pad, frame.top);
+    const right = Math.min(r.right + part.pad, frame.right);
+    const bottom = Math.min(r.bottom + part.pad, frame.bottom);
+    if (right <= left || bottom <= top) continue;
+    let worst: ({ ratio: number } & Way) | null = null;
+    for (const at of samplePoints(new DOMRect(left, top, right - left, bottom - top))) {
+      const b = underMark(p, svg, mark, at);
+      if (!b) continue;
+      const split = b.length;
+      const w = weakest(b.enter(mark).colour(part.colour).ops, split, mark);
+      if (!worst || w.ratio < worst.ratio) worst = w;
+    }
+    if (worst && (!best || worst.ratio > best.ratio)) best = { ...worst, part };
   }
-  if (!worst || worst.ratio >= MARK) return null;
+  if (!best || best.ratio >= MARK) return null;
   const name = mark.getAttribute("data-mark") ? ` "${mark.getAttribute("data-mark")}"` : "";
-  return { kind: "faint", message: `mark${name} ${shown(worst.ratio)}, needs ${MARK} (${hex(worst.over)} on ${hex(worst.under)}) at ${describe(mark, host)}` };
+  return {
+    kind: "faint",
+    message: `mark${name} ${shown(best.ratio)}, needs ${MARK} (${hex(best.over)} on ${hex(best.under)}) by its ${best.part.name} at ${describe(mark, host)}`,
+  };
 }
 
 /**

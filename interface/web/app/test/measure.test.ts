@@ -787,8 +787,8 @@ test("measure: a mark under 3 is faint, by its stroke, else by its fill; the per
     draw(svg, "line", { x1: "0", y1: "50", x2: "200", y2: "50", stroke: colour, "stroke-width": "2", "data-mark": "line" });
     draw(svg, "rect", { x: "10", y: "60", width: "20", height: "40", fill: colour, "data-mark": "bar" });
     draw(svg, "line", { x1: "0", y1: "20", x2: "200", y2: "20", stroke: colour, "stroke-width": "2", "stroke-dasharray": "4 4", "data-mark": "ref" });
-    // A rule drawn but not marked is no mark.
-    draw(svg, "line", { x1: "0", y1: "99", x2: "200", y2: "99", stroke: "#eeeeee", "stroke-width": "1" });
+    // A rule drawn as a guide is held to no floor.
+    draw(svg, "line", { x1: "0", y1: "99", x2: "200", y2: "99", stroke: "#eeeeee", "stroke-width": "1", "data-guide": "" });
     const messages = found(h, "faint");
     if (faint) {
       same(messages.length, 3, `marks in ${colour}: ${messages.join(" | ")}`);
@@ -848,6 +848,211 @@ test("measure: text inside a picture is a finding, whatever its colour, and is n
     'text inside a picture: "Sales by quarter" at title',
   ], "text in the svg");
   same(readTexts(h).readings.map((r) => r.text), ["Beside the picture"], "the text read");
+}));
+
+// What the svg paints under a mark
+
+test("measure: a shape the svg paints under a mark is what the mark is judged against, both ways", staged(() => {
+  // A dark line #333333 holds on the white page (12.63) and is 1.29 on a lane of #444444.
+  // A light line #DDDDDD fails on the white page (1.35) and holds on a band of #222222 (11.7).
+  const lane = (band: string, line: string) => {
+    const { h, svg } = picture("#ffffff");
+    draw(svg, "rect", { x: "0", y: "0", width: "200", height: "100", fill: band, "data-guide": "" });
+    draw(svg, "line", { x1: "10", y1: "50", x2: "190", y2: "50", stroke: line, "stroke-width": "2", "data-mark": "line" });
+    const got = { faint: found(h, "faint"), cannot: found(h, "cannot") };
+    unstage();
+    return got;
+  };
+  const dark = lane("#444444", "#333333");
+  same(dark.faint.length, 1, `a dark line on a dark lane: ${dark.faint.join(" | ")}`);
+  ok(dark.faint[0]!.startsWith('mark "line" 1.29, needs 3 (#333333 on #444444) by its stroke'), dark.faint[0]!);
+  same(dark.cannot, [], "a dark line on a dark lane: nothing that cannot be read");
+  same(lane("#222222", "#dddddd"), { faint: [], cannot: [] }, "a light line on a dark band");
+  // A gridline under a mark paints no fill, though a line's computed fill is black: #555555 holds on white (7.46).
+  {
+    const { h, svg } = picture("#ffffff");
+    for (const x of ["10", "100", "190"]) draw(svg, "line", { x1: x, y1: "0", x2: x, y2: "100", stroke: "#eeeeee", "stroke-width": "1", "data-guide": "" });
+    draw(svg, "line", { x1: "10", y1: "50", x2: "190", y2: "50", stroke: "#555555", "stroke-width": "2", "data-mark": "line" });
+    same(contrastFindings(h).findings, [], "a line across three gridlines");
+    unstage();
+  }
+  // The opacity of the band's group and its fill-opacity count: #232323 at 0.5 over white is #919191, on
+  // which #DDDDDD is 2.32; at 0.5 twice it is #C8C8C8.
+  for (const [group, fillOpacity, under] of [["0.5", "1", "#919191"], ["0.5", "0.5", "#C8C8C8"]] as const) {
+    const { h, svg } = picture("#ffffff");
+    const g = draw(svg, "g", { opacity: group });
+    draw(g, "rect", { x: "0", y: "0", width: "200", height: "100", fill: "#232323", "fill-opacity": fillOpacity, "data-guide": "" });
+    draw(svg, "line", { x1: "10", y1: "50", x2: "190", y2: "50", stroke: "#dddddd", "stroke-width": "2", "data-mark": "line" });
+    const faded = found(h, "faint");
+    same(faded.length, 1, `a light line on a band at ${group} and ${fillOpacity}: ${faded.join(" | ")}`);
+    ok(faded[0]!.includes(`(#DDDDDD on ${under})`), faded[0]!);
+    unstage();
+  }
+}));
+
+test("measure: a mark under a mark is left out: a dot on its own bar is judged against what is under the bar", staged(() => {
+  const dotOn = (under: Record<string, string>) => {
+    const { h, svg } = picture("#ffffff");
+    draw(svg, "rect", { x: "40", y: "20", width: "40", height: "80", fill: "#555555", ...under });
+    draw(svg, "circle", { cx: "60", cy: "20", r: "5", fill: "#555555", "data-mark": "dot" });
+    const got = found(h, "faint");
+    unstage();
+    return got;
+  };
+  same(dotOn({ "data-mark": "bar" }), [], "a dot on its own bar, both #555555 on white");
+  const onGuide = dotOn({ "data-guide": "" });
+  same(onGuide.length, 1, `a dot on a guide of its own colour: ${onGuide.join(" | ")}`);
+  ok(onGuide[0]!.startsWith('mark "dot" 1.00, needs 3 (#555555 on #555555) by its fill'), onGuide[0]!);
+}));
+
+test("measure: a shape under a mark painted with what cannot be read fails the drawing loudly", staged(() => {
+  const { h, svg } = picture("#ffffff");
+  const gradient = draw(draw(svg, "defs"), "linearGradient", { id: "measure-band" });
+  draw(gradient, "stop", { offset: "0", "stop-color": "#000000" });
+  draw(gradient, "stop", { offset: "1", "stop-color": "#ffffff" });
+  draw(svg, "rect", { x: "0", y: "0", width: "200", height: "100", fill: "url(#measure-band)", "data-guide": "" });
+  draw(svg, "line", { x1: "10", y1: "50", x2: "190", y2: "50", stroke: "#000000", "stroke-width": "2", "data-mark": "line" });
+  const cannot = found(h, "cannot");
+  same(cannot.length, 1, `findings: ${cannot.join(" | ")}`);
+  ok(cannot[0]!.startsWith('cannot measure: the fill "url(') && cannot[0]!.endsWith(" at rect"), cannot[0]!);
+}));
+
+// Nothing painted in a picture goes unmeasured
+
+test("measure: a mark outside a picture cannot be measured", staged(() => {
+  const h = host();
+  put(h, "div", { "background-color": "#555555", "inline-size": "20px", "block-size": "40px" }).dataset.mark = "bar";
+  same(found(h, "cannot"), ["cannot measure: a mark outside a picture at div"], "a bar drawn as a box of the page");
+  unstage();
+  const { h: drawn, svg } = picture("#ffffff");
+  draw(svg, "rect", { x: "0", y: "0", width: "20", height: "40", fill: "#555555", "data-mark": "bar" });
+  same(contrastFindings(drawn).findings, [], "the same bar drawn in a picture");
+}));
+
+test("measure: every shape a picture paints is a mark or a guide, else it cannot be measured", staged(() => {
+  const neither = (tag: string) => `cannot measure: a shape in a picture that is neither a mark nor a guide at ${tag}`;
+  const cannotOf = (tag: string, attributes: Record<string, string>) => {
+    const { h, svg } = picture("#ffffff");
+    draw(svg, tag, attributes);
+    const got = found(h, "cannot");
+    unstage();
+    return got;
+  };
+  const shapes: [string, Record<string, string>][] = [
+    ["path", { d: "M10 10 L190 90", stroke: "#000000" }],
+    ["line", { x1: "10", y1: "10", x2: "190", y2: "90", stroke: "#000000" }],
+    ["polyline", { points: "10,10 100,90 190,10", fill: "none", stroke: "#000000" }],
+    ["polygon", { points: "10,10 100,90 190,10" }],
+    ["rect", { x: "10", y: "10", width: "50", height: "50", fill: "#f4f4f4" }],
+    ["circle", { cx: "50", cy: "50", r: "20" }],
+    ["ellipse", { cx: "50", cy: "50", rx: "30", ry: "20" }],
+  ];
+  for (const [tag, attributes] of shapes) {
+    same(cannotOf(tag, attributes), [neither(tag)], `a ${tag} that paints, neither a mark nor a guide`);
+    same(cannotOf(tag, { ...attributes, "data-guide": "" }), [], `the ${tag} as a guide`);
+  }
+  same(cannotOf("rect", { x: "10", y: "10", width: "50", height: "50", fill: "none", stroke: "none" }), [], "a rect that paints nothing");
+  same(cannotOf("rect", { x: "10", y: "10", width: "50", height: "50", fill: "none", stroke: "#000000", "stroke-width": "0" }), [], "a rect with no fill and a stroke of no width");
+  // A use paints what it refers to; a shape in defs paints only through a use.
+  const { h, svg } = picture("#ffffff");
+  draw(draw(svg, "defs"), "circle", { id: "measure-dot", r: "4" });
+  draw(svg, "use", { href: "#measure-dot", x: "50", y: "50" });
+  same(found(h, "cannot"), [neither("use")], "a use, and the circle in defs it refers to");
+}));
+
+test("measure: a shape with a marker cannot be measured; an arrowhead drawn as a marked shape is", staged(() => {
+  const { h, svg } = picture("#ffffff");
+  const marker = draw(draw(svg, "defs"), "marker", { id: "measure-arrow", markerWidth: "6", markerHeight: "6", refX: "3", refY: "3", orient: "auto" });
+  draw(marker, "path", { d: "M0,0 L6,3 L0,6 z", fill: "#000000" });
+  draw(svg, "line", { x1: "10", y1: "50", x2: "180", y2: "50", stroke: "#000000", "stroke-width": "2", "marker-end": "url(#measure-arrow)", "data-mark": "edge" });
+  const cannot = found(h, "cannot");
+  same(cannot.length, 1, `findings: ${cannot.join(" | ")}`);
+  ok(cannot[0]!.startsWith('cannot measure: the marker-end "url(') && cannot[0]!.endsWith(" at line"), cannot[0]!);
+  unstage();
+  const { h: own, svg: drawn } = picture("#ffffff");
+  draw(drawn, "line", { x1: "10", y1: "50", x2: "180", y2: "50", stroke: "#000000", "stroke-width": "2", "data-mark": "edge" });
+  draw(drawn, "path", { d: "M180,44 L192,50 L180,56 z", fill: "#000000", "data-mark": "edge" });
+  same(contrastFindings(own).findings, [], "an arrowhead drawn as a marked shape of its own");
+}));
+
+// A mark is judged by the part that identifies it
+
+test("measure: a mark is judged by the stronger of its stroke and its fill, and a finding names it", staged(() => {
+  // #00AA00 on white is 3.11; #AAAAAA 2.32; #CCCCCC 1.60; #DDDDDD 1.35.
+  const slice = (fill: string, stroke: string, width = "1") => {
+    const { h, svg } = picture("#ffffff");
+    draw(svg, "path", { d: "M100,50 L100,0 A50,50 0 0 1 150,50 Z", fill, stroke, "stroke-width": width, "data-mark": "slice" });
+    const got = found(h, "faint");
+    unstage();
+    return got;
+  };
+  same(slice("#00aa00", "#ffffff"), [], "a slice that holds by its fill, parted from the next by a pixel of the surface's white");
+  same(slice("#ffffff", "#00aa00", "2"), [], "a slice that holds by its stroke, filled with the surface's white");
+  const byStroke = slice("#cccccc", "#aaaaaa", "2");
+  same(byStroke.length, 1, `stroke and fill both under 3: ${byStroke.join(" | ")}`);
+  ok(byStroke[0]!.startsWith('mark "slice" 2.32, needs 3 (#AAAAAA on #FFFFFF) by its stroke'), byStroke[0]!);
+  const byFill = slice("#aaaaaa", "#dddddd");
+  same(byFill.length, 1, `stroke and fill both under 3: ${byFill.join(" | ")}`);
+  ok(byFill[0]!.startsWith('mark "slice" 2.32, needs 3 (#AAAAAA on #FFFFFF) by its fill'), byFill[0]!);
+  // A line and a path drawn straight have no fill to hold by, whatever their computed fill.
+  const { h, svg } = picture("#ffffff");
+  draw(svg, "path", { d: "M0 80 L200 20", stroke: "#969696", "stroke-width": "2", "data-mark": "line" });
+  draw(svg, "line", { x1: "0", y1: "50", x2: "200", y2: "50", stroke: "#969696", "stroke-width": "2", "data-mark": "line" });
+  same(found(h, "faint").length, 2, "a straight path and a line in #969696, each with the default black fill");
+}));
+
+// More cases of what a mark is judged against
+
+test("measure: text in a foreignObject is text inside a picture, and is not read as text", staged(() => {
+  const { h, svg } = picture("#ffffff");
+  const words = document.createElement("p");
+  words.textContent = "Held in a foreign object";
+  draw(svg, "foreignObject", { x: "0", y: "0", width: "200", height: "50" }).append(words);
+  same(found(h, "picture"), ['text inside a picture: "Held in a foreign object" at p'], "text in a foreignObject");
+  same(readTexts(h).readings, [], "the text read");
+}));
+
+test("measure: a mark in currentColor is measured in the colour it takes", staged(() => {
+  for (const [colour, faint] of [["#969696", true], ["#949494", false]] as const) {
+    const { h, svg } = picture("#ffffff");
+    svg.style.setProperty("color", colour);
+    draw(svg, "line", { x1: "0", y1: "50", x2: "200", y2: "50", stroke: "currentColor", "stroke-width": "2", "data-mark": "line" });
+    const messages = found(h, "faint");
+    same(messages.length, faint ? 1 : 0, `a line in currentColor ${colour}: ${messages.join(" | ")}`);
+    if (faint) ok(messages[0]!.startsWith(`mark "line" 2.95, needs 3 (${colour} on #FFFFFF)`), messages[0]!);
+    same(found(h, "cannot"), [], `a line in currentColor ${colour}: nothing that cannot be read`);
+    unstage();
+  }
+}));
+
+test("measure: a mark on the svg's own background is judged against it", staged(() => {
+  const on = (line: string) => {
+    const { h, svg } = picture("#ffffff");
+    svg.style.setProperty("background-color", "#222222");
+    draw(svg, "line", { x1: "0", y1: "50", x2: "200", y2: "50", stroke: line, "stroke-width": "2", "data-mark": "line" });
+    const got = found(h, "faint");
+    unstage();
+    return got;
+  };
+  same(on("#dddddd"), [], "a light line on the svg's dark background");
+  const dark = on("#333333");
+  same(dark.length, 1, `a dark line on the svg's dark background: ${dark.join(" | ")}`);
+  ok(dark[0]!.includes("(#333333 on #222222)"), dark[0]!);
+}));
+
+test("measure: a translucent layer of the page under the svg is blended into what a mark is judged against", staged(() => {
+  // Black at half over white is #808080: #999999 on it is 1.38, black on it 5.32.
+  const on = (line: string) => {
+    const { h, svg } = picture("rgba(0, 0, 0, 0.5)");
+    draw(svg, "line", { x1: "0", y1: "50", x2: "200", y2: "50", stroke: line, "stroke-width": "2", "data-mark": "line" });
+    const got = found(h, "faint");
+    unstage();
+    return got;
+  };
+  const pale = on("#999999");
+  same(pale.length, 1, `a pale line on the blend: ${pale.join(" | ")}`);
+  ok(pale[0]!.includes("(#999999 on #808080)"), pale[0]!);
+  same(on("#000000"), [], "a black line on the blend");
 }));
 
 test("measure: a drawing with no picture gives the findings it gave before", staged(() => {

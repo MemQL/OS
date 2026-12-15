@@ -3,6 +3,7 @@ package look
 import (
 	"encoding/hex"
 	"math"
+	"slices"
 	"strings"
 )
 
@@ -57,11 +58,21 @@ const (
 	// seriesApart is the distance in Oklab under which two colours for series
 	// are too close to tell apart in a chart.
 	seriesApart = 0.05
-	// seriesBetween is the step, in degrees, past each of seriesTurns to a
-	// hue between the turns, tried when the turns leave fewer than eight
-	// colours apart.
-	seriesBetween = 15
 )
+
+// seriesBetween are the hues halfway between neighbouring turns, the accent's
+// own hue among them, tried when the turns leave fewer than eight colours
+// apart: an accent too near the text or lineStrong waits, and the seven
+// turns alone are seven. A hue a few degrees past a turn would be too close
+// to it.
+var seriesBetween = func() (out [len(seriesTurns) + 1]float64) {
+	hues := append([]float64{0, 360}, seriesTurns[:]...)
+	slices.Sort(hues)
+	for i := range out {
+		out[i] = (hues[i] + hues[i+1]) / 2
+	}
+	return out
+}()
 
 // Derive works out a palette from a kit's mode, which should pass Kit.Check.
 // The kit's own four colours keep their value, written in upper case. The
@@ -162,7 +173,7 @@ func Derive(l Look, m Mode, dark bool) Palette {
 		p.Shade = "#000000"
 		p.Brand, p.OnBrand = raise(m.Accent, brandTint), p.Text
 	}
-	s := series(m, func(c string) string { return fromStart(c, 0, 0.02, 3) })
+	s := series(m, func(c string) string { return fromStart(c, 0, 0.02, 3) }, p.Text, p.LineStrong)
 	p.Series1, p.Series2, p.Series3, p.Series4 = s[0], s[1], s[2], s[3]
 	p.Series5, p.Series6, p.Series7, p.Series8 = s[4], s[5], s[6], s[7]
 	return p
@@ -174,35 +185,45 @@ func Derive(l Look, m Mode, dark bool) Palette {
 // between seriesDarkest and seriesLightest and a chroma of at least
 // seriesChroma, lowered until the colour fits in sRGB. keep takes each to the
 // floor: a colour that holds it stays as it is, any other moves toward the
-// text until it does. The colours are the first eight kept, none repeated. A
-// colour closer than seriesApart to one taken waits: should fewer than eight
-// be left, the hues between the turns (each turn plus seriesBetween) are
-// tried, and then the colours that waited, in order. For a mode that fails Kit.Check they are not specified,
-// but there are eight.
-func series(m Mode, keep func(string) string) [8]string {
+// text until it does. The first suggestion is series1. Any other colour
+// closer than seriesApart to one taken, or to a colour of away (the text and
+// lineStrong), waits: should fewer than eight be left, the hues of
+// seriesBetween are tried, and then the colours that waited, in order,
+// skipping only one equal to a colour taken. For a mode that fails Kit.Check
+// they are not specified, but there are eight.
+func series(m Mode, keep func(string) string, away ...string) [8]string {
 	var taken, waiting []string
-	var labs [][3]float64
-	try := func(c string, near bool) {
+	var near [][3]float64
+	for _, c := range away {
+		if rgb, ok := parse(c); ok {
+			near = append(near, toOklab(rgb))
+		}
+	}
+	try := func(c string, mayWait bool) {
 		if len(taken) == 8 {
 			return
 		}
 		c = keep(c)
-		rgb, _ := parse(c)
-		lab := toOklab(rgb)
-		for i, t := range taken {
+		for _, t := range taken {
 			if t == c {
 				return
 			}
-			if near && distance(labs[i], lab) < seriesApart {
+		}
+		rgb, _ := parse(c)
+		lab := toOklab(rgb)
+		for _, n := range near {
+			if mayWait && distance(n, lab) < seriesApart {
 				waiting = append(waiting, c)
 				return
 			}
 		}
-		taken, labs = append(taken, c), append(labs, lab)
+		taken, near = append(taken, c), append(near, lab)
 	}
+	first := true
 	for _, c := range m.Series {
 		if _, ok := parse(c); ok {
-			try(c, true)
+			try(c, !first)
+			first = false
 		}
 	}
 	try(m.Accent, true)
@@ -212,8 +233,8 @@ func series(m Mode, keep func(string) string) [8]string {
 	for _, turn := range seriesTurns {
 		try(hexOf(fromOklch(L, C, h+turn)), true)
 	}
-	for _, turn := range seriesTurns {
-		try(hexOf(fromOklch(L, C, h+turn+seriesBetween)), true)
+	for _, turn := range seriesBetween {
+		try(hexOf(fromOklch(L, C, h+turn)), true)
 	}
 	for _, c := range waiting {
 		try(c, false)
