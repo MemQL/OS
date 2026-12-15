@@ -1,6 +1,6 @@
 // The plain way to draw paints with the look and the colours of the mode.
 import { test, ok, same } from "./harness";
-import { drawAt, lookOf, primaries, role, stateAt, starterName, unstage, viewOf } from "./fixtures";
+import { drawAt, everyView, lookOf, own, primaries, role, stateAt, starterName, stepsOf, unstage, viewOf } from "./fixtures";
 import type { Palette } from "../src/view";
 
 /** A colour as "#RRGGBB", from a computed "rgb(r, g, b)". */
@@ -8,6 +8,12 @@ function hex(computed: string): string {
   const m = /^rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(computed);
   ok(m, `not an rgb colour: ${computed}`);
   return "#" + [m[1], m[2], m[3]].map((n) => Number(n).toString(16).padStart(2, "0").toUpperCase()).join("");
+}
+
+/** A colour "#RRGGBB" as the browser writes it computed, "rgb(r, g, b)". */
+function rgb(colour: string): string {
+  const n = (i: number) => parseInt(colour.slice(i, i + 2), 16);
+  return `rgb(${n(1)}, ${n(3)}, ${n(5)})`;
 }
 
 /** The index of the starter of sign-in with the name, looked up by its name, not its place. */
@@ -124,6 +130,61 @@ test("plain cuts a brand name after two lines", () => {
       ok(name.scrollHeight > name.clientHeight, `${width}: the name was not cut`);
       same(name.textContent, view.brand.name, `${width}: the name's text`);
     }
+  } finally {
+    unstage();
+  }
+});
+
+test("plain draws a choice's radio buttons in the look's colours, in light and in dark", () => {
+  try {
+    let checked = 0;
+    for (const { name, view } of everyView()) {
+      for (const base of stepsOf(view)) {
+        const step = view.contents.steps.find((s) => s.id === base.step)!;
+        const choices = (step.fields ?? []).filter((f) => f.kind === "choice");
+        if (!choices.length) continue;
+        // The first option of each choice picked; the others not.
+        const values: Record<string, string> = {};
+        for (const f of choices) values[f.id] = (f.options ?? base.options?.[f.id] ?? [])[0]!.id;
+        for (const mode of ["light", "dark"] as const) {
+          const p: Palette = view.colours[mode];
+          const { host } = drawAt(view, { ...base, values }, 1280, { mode });
+          const radios = own<HTMLInputElement>(host, "input[type=radio]");
+          ok(radios.length > 0, `${name} at ${step.id}: no radio buttons`);
+          for (const r of radios) {
+            const s = getComputedStyle(r);
+            const n = `${name} at ${step.id}, ${mode}, ${r.name} ${r.value}`;
+            ok(parseFloat(s.borderTopWidth) >= 1, `${n}: no ring`);
+            if (r.checked) {
+              checked++;
+              same(hex(s.borderTopColor), p.accentEdge, `${n}: the ring when checked`);
+              ok(s.boxShadow.includes(rgb(p.accent)) || hex(s.backgroundColor) === p.accent, `${n}: the checked one does not show the accent: ${s.boxShadow} ${s.backgroundColor}`);
+            } else {
+              same(hex(s.borderTopColor), p.lineStrong, `${n}: the ring when not checked`);
+            }
+          }
+        }
+      }
+    }
+    ok(checked > 0, "no checked radio button was seen");
+  } finally {
+    unstage();
+  }
+});
+
+test("plain shows focus on a radio button as on its other controls", () => {
+  try {
+    const view = viewOf("os/screens", 0, "quiet", "neutral");
+    const state = stepsOf(view).find((s) => s.step === "manage")!;
+    const { host } = drawAt(view, state, 1280, { mode: "light" });
+    const radio = own<HTMLInputElement>(host, 'input[name="mode"]')[0]!;
+    radio.focus();
+    // Focus from a script counts as from the keyboard when no pointer was used.
+    ok(radio.matches(":focus-visible"), "the radio button's focus is not visible");
+    const s = getComputedStyle(radio);
+    same(s.outlineStyle, "solid", "outline style");
+    same(s.outlineWidth, "2px", "outline width");
+    same(hex(s.outlineColor), view.colours.light.focus, "outline colour");
   } finally {
     unstage();
   }

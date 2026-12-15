@@ -538,12 +538,32 @@
     cursor: pointer;
   }
 
+  /* A radio button drawn in the look's colours, not the browser's: a ring
+     of lineStrong, and when checked a ring of accentEdge filled with the
+     accent around a dot of onAccent. Focus shows as on every control. */
   .mi-option input {
     flex: none;
     inline-size: 1.25rem;
     block-size: 1.25rem;
     margin: 0;
-    accent-color: var(--mi-c-accent);
+    appearance: none;
+    background-color: transparent;
+    border: max(2px, var(--mi-line)) solid var(--mi-c-lineStrong);
+    border-radius: 50%;
+    transition-property: background-color, border-color, box-shadow;
+    transition-duration: var(--mi-fast);
+    transition-timing-function: var(--mi-curve);
+  }
+
+  .mi-option input:checked {
+    background-color: var(--mi-c-onAccent);
+    border-color: var(--mi-c-accentEdge);
+    box-shadow: inset 0 0 0 0.3rem var(--mi-c-accent);
+  }
+
+  /* With forced colours a shadow is not drawn: the browser's own radio button shows the pick. */
+  @media (forced-colors: active) {
+    .mi-option input { appearance: auto; }
   }
 
   .mi-option span { min-inline-size: 0; }
@@ -645,16 +665,19 @@
   :scope [data-role="title"]:focus-visible { outline: none; }
 }
 
-/* The drawing in a preview is laid out at 1280 by 960 pixels, as a wide
-   window shows it, and scaled down to the width of its box: tan(atan2())
-   turns the ratio of two lengths into a number. */
+/* The drawing in a preview is laid out 1280 pixels wide and at least 960
+   high, as a wide window shows it, and scaled down to the width of its box:
+   tan(atan2()) turns the ratio of two lengths into a number. A drawing
+   taller than 960 pixels is scaled down further by --mi-fit, which
+   collection.ts sets to 960 over its height, so it fits the box's height
+   too, keeping its proportions, centred across the box. */
 .mi-preview > .mi {
   position: absolute;
   inset-block-start: 0;
-  inset-inline-start: 0;
+  inset-inline-start: calc(100cqi * (1 - var(--mi-fit, 1)) / 2);
   inline-size: 1280px;
-  block-size: 960px;
-  min-block-size: 0;
+  block-size: auto;
+  min-block-size: 960px;
   transform-origin: 0 0;
-  transform: scale(tan(atan2(100cqi, 1280px)));
+  transform: scale(calc(tan(atan2(100cqi, 1280px)) * var(--mi-fit, 1)));
 }

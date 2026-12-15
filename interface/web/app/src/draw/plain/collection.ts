@@ -60,8 +60,22 @@ export function makeList(
   const ul = el("ul", "mi-items");
   const empty = el("p", "mi-empty", c.empty);
   const cards = new Map<string, Card>();
+  /**
+   * Sets each preview's --mi-fit when its drawing's height changes: 1 up to
+   * 960 pixels, the height plain.css lays a preview out at, and 960 over the
+   * height above, so the whole drawing fits its box.
+   */
+  const fit = new ResizeObserver((entries) => {
+    for (const { target } of entries) {
+      const height = (target as HTMLElement).offsetHeight;
+      const box = target.parentElement;
+      if (box && height > 0) box.style.setProperty("--mi-fit", String(Math.min(1, 960 / height)));
+    }
+  });
 
   const dropPreview = (card: Card) => {
+    const host = card.preview?.box.firstElementChild;
+    if (host) fit.unobserve(host);
     card.preview?.drawing.destroy();
     card.preview?.box.remove();
     delete card.preview;
@@ -75,6 +89,7 @@ export function makeList(
     box.append(host);
     card.li.prepend(box);
     card.preview = { box, drawing: preview(host, shown), shown };
+    fit.observe(host);
   };
 
   /** Draws the card's label, marks, note and actions, after its preview. */
@@ -147,6 +162,7 @@ export function makeList(
     update,
     destroy() {
       for (const card of cards.values()) dropPreview(card);
+      fit.disconnect();
       cards.clear();
       ul.replaceChildren();
     },

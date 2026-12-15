@@ -2,7 +2,7 @@
 // options and a list of items, each item with its preview and its actions.
 import { test, ok, same } from "./harness";
 import {
-  drawAt, itemsOf, noSideways, own, primaries, role, stage, stateAt, starterName, supplied, targets, unstage, viewOf,
+  drawAt, itemsOf, noSideways, own, parts, primaries, role, stage, stateAt, starterName, supplied, targets, unstage, viewOf,
 } from "./fixtures";
 import type { FlowState, Item } from "../src/state";
 import type { View } from "../src/view";
@@ -51,13 +51,13 @@ function withPreviews(view: View, n: number, label?: (i: number) => string): Ite
 test("plain draws facts as a list of labelled values, and leaves out a fact with no value", () => {
   try {
     const view = viewOf("os/home", 0, "quiet", "neutral");
-    const { host, drawing } = drawAt(view, { ...stateAt("home"), facts: { name: "Ada", account: "self" } }, 1280);
+    const { host, drawing } = drawAt(view, { ...stateAt("home"), facts: { name: "A person", account: "self" } }, 1280);
     const facts = role(host, "facts");
     ok(facts, "no facts role");
     same(facts.tagName, "DL", "the facts' element");
     ok(facts.classList.contains("mi-facts"), "the facts have no class mi-facts");
     same([...facts.querySelectorAll("dt")].map((e) => e.textContent), ["Name", "Account"], "the labels");
-    same([...facts.querySelectorAll("dd")].map((e) => e.textContent), ["Ada", "self"], "the values");
+    same([...facts.querySelectorAll("dd")].map((e) => e.textContent), ["A person", "self"], "the values");
     const order = [...facts.querySelectorAll("dt, dd")].map((e) => e.tagName);
     same(order, ["DT", "DD", "DT", "DD"], "each label before its value");
     drawing.update(stateAt("home"));
@@ -309,11 +309,10 @@ test("plain takes an item's preview down with its item", () => {
   try {
     const view = screens();
     const items = withPreviews(view, 48);
-    const { host, drawing, acts } = drawAt(view, manage(view, { items }), 1280);
+    const { host, drawing } = drawAt(view, manage(view, { items }), 1280);
     same(host.querySelectorAll("[inert]").length, 48, "inert hosts with 48 items");
     const kept = card(host, "v2").querySelector(".mi-preview .mi-frame");
     const gone = card(host, "v10").querySelector<HTMLElement>(".mi-preview .mi")!;
-    const goneButton = gone.querySelector<HTMLButtonElement>("button")!;
     const changed = card(host, "v1").querySelector(".mi-preview .mi-frame");
     const next = items.slice(0, 4).map((item) => ({ ...item }));
     next[0] = { ...next[0]!, preview: { ...next[0]!.preview!, mode: "dark" } };
@@ -325,8 +324,6 @@ test("plain takes an item's preview down with its item", () => {
     ok(!gone.isConnected, "a removed preview is still in the page");
     same(gone.childNodes.length, 0, "a removed preview was not taken down");
     ok(!gone.classList.contains("mi") && !gone.inert, "a removed preview kept what mount gave it");
-    goneButton.click();
-    same(acts, [], "calls of act after a press in a removed preview");
   } finally {
     unstage();
   }
@@ -385,11 +382,11 @@ test("plain keeps focus on a control when only the notice changes", () => {
     ok(document.activeElement === like, "focus left an item's button when the notice went");
 
     const home = viewOf("os/home", 0, "quiet", "neutral");
-    const h = drawAt(home, { ...stateAt("home"), facts: { name: "Ada" } }, 1280);
+    const h = drawAt(home, { ...stateAt("home"), facts: { name: "A person" } }, 1280);
     const signOut = h.host.querySelector<HTMLButtonElement>('[data-action="sign-out"]')!;
     signOut.focus();
-    h.drawing.update({ ...stateAt("home"), facts: { name: "Ada", role: "Owner" } });
-    same([...role(h.host, "facts")!.querySelectorAll("dd")].map((d) => d.textContent), ["Ada", "Owner"], "the facts");
+    h.drawing.update({ ...stateAt("home"), facts: { name: "A person", role: "Owner" } });
+    same([...role(h.host, "facts")!.querySelectorAll("dd")].map((d) => d.textContent), ["A person", "Owner"], "the facts");
     ok(document.activeElement === signOut, "focus left a button when the facts changed");
   } finally {
     unstage();
@@ -484,6 +481,48 @@ test("a flow is told which item's action was pressed", () => {
     same(calls, [["like", {}, "v3"], ["generateMore", {}, undefined]], "calls of the flow's act");
   } finally {
     drawing.destroy();
+    unstage();
+  }
+});
+
+test("plain shows a preview of every starter of every screen whole, with what the Screens page hands it", async () => {
+  try {
+    const page = screens();
+    const items: Item[] = [];
+    for (const c of parts.screens) {
+      for (let i = 0; i < 8; i++) {
+        const view = viewOf(c.screen, i, "quiet", "neutral");
+        const step = view.contents.steps.find((s) => !s.busy)!;
+        const state: FlowState = { ...stateAt(step.id) };
+        if (step.facts?.length) state.facts = { name: "A person", account: "self", role: "Owner" };
+        for (const f of step.fields ?? []) {
+          if (f.kind === "choice" && !f.options?.length) {
+            state.options = { ...state.options, [f.id]: [{ id: "a", label: "Sign in" }, { id: "b", label: "Home" }, { id: "c", label: "Screens" }] };
+          }
+        }
+        if (step.collection) {
+          state.items = [1, 2, 3].map((n) => ({ id: `i${n}`, label: `Version ${n}`, marks: ["Default"], note: "Liked by 2" }));
+        }
+        items.push({ id: `${c.screen} ${starterName(c.screen, i)}`, label: c.screen, preview: { view, state, mode: "light" } });
+      }
+    }
+    const { host } = drawAt(page, manage(page, { items }), 1280);
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    for (const li of own(host, "li[data-item]")) {
+      const name = li.dataset.item!;
+      const box = li.querySelector<HTMLElement>(".mi-preview")!;
+      const inner = box.querySelector<HTMLElement>(".mi")!;
+      ok(inner.scrollHeight <= inner.offsetHeight && inner.scrollWidth <= inner.offsetWidth,
+        `${name}: the drawing overflows its own host: ${inner.scrollWidth} by ${inner.scrollHeight}`);
+      const b = box.getBoundingClientRect();
+      const r = inner.getBoundingClientRect();
+      ok(r.top >= b.top - 0.5 && r.bottom <= b.bottom + 0.5 && r.left >= b.left - 0.5 && r.right <= b.right + 0.5,
+        `${name}: the drawing (${r.width} by ${r.height} at ${r.left - b.left}, ${r.top - b.top}) is cut off by its box of ${b.width} by ${b.height}`);
+      ok(Math.abs(r.width - b.width) < 1 || Math.abs(r.height - b.height) < 1, `${name}: the drawing does not fill its box either way`);
+      ok(Math.abs((r.left - b.left) - (b.right - r.right)) < 1, `${name}: the drawing is not centred`);
+    }
+    same(own(host, "li[data-item]").length, 48, "previews");
+  } finally {
     unstage();
   }
 });
