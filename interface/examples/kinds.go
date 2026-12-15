@@ -21,13 +21,13 @@ func drafts() []draft {
 				way{id: "split", label: "Split in two", starter: "split-brand",
 					options: map[string]string{"align": "start", "surface": "plain"}},
 				way{id: "backdrop", label: "On a backdrop", starter: "full-backdrop",
-					options: map[string]string{"align": "center"}},
+					options: map[string]string{"align": "start"}},
 			),
 		},
 		{
 			kind: Kind{ID: "form", Name: "A form", Group: "entry", Contents: contents("form"),
 				State: State{Step: "new", Values: map[string]string{
-					"name":       "Spring catalogue",
+					"name":       "Summer fair",
 					"contact":    "catalogue@example.com",
 					"visibility": "everyone",
 				}}},
@@ -49,10 +49,10 @@ func drafts() []draft {
 				State: State{Step: "project", Facts: map[string]string{
 					"status":  "On track",
 					"owner":   "Design team",
-					"started": "2 March 2026",
-					"due":     "24 April 2026",
-					"budget":  "62 percent",
-					"changed": "8 April 2026, by the print team",
+					"started": "2 March",
+					"due":     "24 April",
+					"budget":  "62%",
+					"changed": "8 April, by the print team",
 				}}},
 			ways: ways(map[string]string{
 				"surface": "plain", "width": "medium", "actions": "full", "notices": "inline", "brand": "mark-and-name", "brandSize": "medium",

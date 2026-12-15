@@ -5,6 +5,7 @@ import (
 	"maps"
 	"regexp"
 	"slices"
+	"strings"
 	"testing"
 	"unicode/utf8"
 
@@ -132,26 +133,70 @@ func TestWaysDifferInWhatTheirLabelsSay(t *testing.T) {
 				}
 			}
 		}
-		// Every option no label of the kind names is the same in all its ways.
-		named := map[string]bool{}
-		for _, p := range promised[k.ID] {
-			for name := range p.options {
-				named[name] = true
-			}
-		}
-		for _, o := range []string{"width", "actions", "notices", "brand", "alternatives", "collection", "align", "surface"} {
-			if named[o] {
-				continue
-			}
+		// Every option of the arrangement is the same in all the ways whose
+		// label does not name it, except where the way's frame decides it.
+		for _, o := range screen.AllOptions {
 			values := map[string][]string{}
 			for _, w := range k.Ways {
-				v, _ := w.Arrangement.Options.Get(o)
+				if _, named := promised[k.ID][w.ID].options[o.Name]; named || frameDecides(w.Arrangement.Frame, o.Name) {
+					continue
+				}
+				v, _ := w.Arrangement.Options.Get(o.Name)
 				values[v] = append(values[v], w.ID)
 			}
 			if len(values) > 1 {
-				t.Errorf("%s: option %s differs between ways no label tells apart: %v", k.ID, o, values)
+				t.Errorf("%s: option %s differs between ways whose labels do not name it: %v", k.ID, o.Name, values)
 			}
 		}
+	}
+}
+
+// frameDecides reports whether the frame itself fixes the option, as
+// screen.Normalize does: a backdrop is always on a panel, a brand in a bar or
+// on a backdrop has its own size, and only a split or a rail has a side.
+func frameDecides(f screen.Frame, option string) bool {
+	switch option {
+	case "surface":
+		return f == screen.FrameFull
+	case "brandSize":
+		return f == screen.FrameFull || f == screen.FrameTop
+	case "asideSide":
+		return f != screen.FrameSplit && f != screen.FrameRail
+	}
+	return false
+}
+
+// TestSampleCopyStaysTrue holds that no sample value carries a year, which
+// would make a date read as past, and that the form creates a project of its
+// own, not one the list or the detail already shows.
+func TestSampleCopyStaysTrue(t *testing.T) {
+	year := regexp.MustCompile(`\b(19|20)[0-9]{2}\b`)
+	var shown []string
+	for _, k := range examples.Kinds() {
+		texts := slices.Collect(maps.Values(k.State.Values))
+		texts = append(texts, slices.Collect(maps.Values(k.State.Facts))...)
+		for _, options := range k.State.Options {
+			for _, o := range options {
+				texts = append(texts, o.Label)
+			}
+		}
+		for _, item := range k.State.Items {
+			texts = append(texts, item.Label, item.Note)
+			texts = append(texts, item.Marks...)
+			shown = append(shown, item.Label)
+		}
+		for _, s := range texts {
+			if year.MatchString(s) {
+				t.Errorf("%s: %q names a year", k.ID, s)
+			}
+		}
+		if k.ID != "form" {
+			shown = append(shown, k.Contents.Steps[0].Title)
+		}
+	}
+	form, _ := examples.ByID("form")
+	if name := form.State.Values["name"]; name == "" || slices.Contains(shown, name) {
+		t.Errorf("the form's sample name %q is empty or a project another example shows", name)
 	}
 }
 
@@ -365,11 +410,16 @@ func TestKnownByIDAndCopies(t *testing.T) {
 }
 
 func TestExamplesAreNeverServed(t *testing.T) {
+	var served []string
 	for _, e := range catalogue.All() {
-		for _, k := range examples.Kinds() {
-			if k.ID != "signin" && e.Contents.Screen == k.Contents.Screen {
-				t.Errorf("the catalogue of screens serves %s", e.Contents.Screen)
-			}
+		served = append(served, e.Contents.Screen)
+	}
+	for _, c := range identity.Screens() {
+		served = append(served, c.Screen)
+	}
+	for _, name := range served {
+		if strings.HasPrefix(name, "example/") {
+			t.Errorf("%s is served", name)
 		}
 	}
 }

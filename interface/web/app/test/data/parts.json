@@ -3639,7 +3639,7 @@
               ]
             },
             "options": {
-              "align": "center",
+              "align": "start",
               "surface": "panel",
               "width": "narrow",
               "actions": "full",
@@ -3719,7 +3719,7 @@
         "step": "new",
         "values": {
           "contact": "catalogue@example.com",
-          "name": "Spring catalogue",
+          "name": "Summer fair",
           "visibility": "everyone"
         }
       },
@@ -3922,11 +3922,11 @@
       "state": {
         "step": "project",
         "facts": {
-          "budget": "62 percent",
-          "changed": "8 April 2026, by the print team",
-          "due": "24 April 2026",
+          "budget": "62%",
+          "changed": "8 April, by the print team",
+          "due": "24 April",
           "owner": "Design team",
-          "started": "2 March 2026",
+          "started": "2 March",
           "status": "On track"
         }
       },
