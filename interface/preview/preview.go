@@ -1,5 +1,5 @@
-// Package preview serves the gallery: every version of the generated sign-in
-// screens side by side, in each look, mode and brand kit, on one machine. It
+// Package preview serves the gallery: every version of the generated screens,
+// those before sign-in and those after, side by side, in each look, mode and brand kit, on one machine. It
 // is a development tool. The gallery's own controls are drawn by hand, not
 // from a description.
 package preview
@@ -9,11 +9,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
 	"slices"
+	"strings"
 	"sync"
 
+	"github.com/MemQL/OS/interface/catalogue"
 	"github.com/MemQL/OS/interface/generate"
-	"github.com/MemQL/OS/interface/identity"
 	"github.com/MemQL/OS/interface/look"
 	"github.com/MemQL/OS/interface/screen"
 	"github.com/MemQL/OS/interface/view"
@@ -65,8 +67,9 @@ type gallery struct {
 	chosen choice // what the live page shows, as last chosen in the gallery
 }
 
-// Handler serves the gallery page, its script and stylesheet, the state the
-// page reads, and more versions on request. Each screen's versions start as
+// Handler serves the gallery page, its script and stylesheet, each look's
+// skin at /skin/<id>.css, the state the page reads, and more versions on
+// request. Each screen's versions start as
 // its starters. The script is bundled when the handler is made; a bundle
 // that fails is answered with status 500 and its error. Every kit must pass
 // the checks ReadKit makes; one that does not panics.
@@ -78,7 +81,8 @@ func Handler(o Options) http.Handler {
 // newGallery makes the gallery and the routes Handler serves.
 func newGallery(o Options) (*http.ServeMux, *gallery) {
 	g := &gallery{seed: o.Seed, kits: o.Kits}
-	for _, c := range identity.Screens() {
+	for _, e := range catalogue.All() {
+		c := e.Contents
 		g.state.Screens = append(g.state.Screens, screenState{Name: c.Screen, Contents: c, Versions: generate.Starters(c.Shape())})
 	}
 	for _, l := range look.Looks() {
@@ -101,6 +105,25 @@ func newGallery(o Options) (*http.ServeMux, *gallery) {
 	})
 	mux.HandleFunc("GET /preview.js", asset("text/javascript", func() []byte { return bundle.JS }, bundleErr))
 	mux.HandleFunc("GET /preview.css", asset("text/css", func() []byte { return bundle.CSS }, bundleErr))
+	// A skin is read from the checkout at each request, so a change to it
+	// shows on the next load. One that cannot be built is not found: the look
+	// is drawn in its values alone, as on an instance.
+	mux.HandleFunc("GET /skin/{file}", func(w http.ResponseWriter, r *http.Request) {
+		id, ok := strings.CutSuffix(r.PathValue("file"), ".css")
+		l, found := look.ByID(id)
+		var css []byte
+		var err error
+		if ok && found && l.Skin {
+			css, err = build.Skin(os.DirFS(build.Dir()), id, true)
+		}
+		if css == nil || err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/css; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Write(css)
+	})
 	mux.HandleFunc("GET /_preview/state", g.serveState)
 	mux.HandleFunc("POST /_preview/more", g.serveMore)
 	return mux, g

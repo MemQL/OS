@@ -3,7 +3,7 @@
 // from the view the API reads or from the page's own.
 import { test, ok, same } from "./harness";
 import { SESSION, fakeApi, fakePorts, fakeScreens, later, refused, rows, settled, unreachable, type ApiAnswer } from "./fakes";
-import { own, primaries, role, stage, unstage } from "./fixtures";
+import { drawnWhenSkinSettles, lookOf, own, primaries, role, stage, unstage } from "./fixtures";
 import type { ApiOutcome, ApiPort, Result, Session } from "../src/ports";
 import { plain } from "../src/draw/plain/plain";
 import { PAUSE_MS } from "../src/flow/gate";
@@ -760,6 +760,53 @@ test("a look saved whose page cannot be read again leaves the drawing as it stan
     same(drawing.mounts.length, mounts, "the mounts");
     ok(document.activeElement === use, `the focus is on ${document.activeElement?.outerHTML.slice(0, 60)}`);
     same(role(page.host, "notices")?.textContent, "Saved.", "the notice");
+  } finally {
+    await page.stop();
+  }
+});
+
+/** The view of the screen as the API would answer it, in a look with a skin of the id the server does not have. */
+function viewInAbsentSkin(screen: string, id: string): ApiOutcome {
+  const answer = viewNamed(screen, "Skinned Brand") as { kind: "rows"; rows: Record<string, unknown>[] };
+  answer.rows[0]!["look"] = { ...lookOf("tidy"), id };
+  return answer;
+}
+
+test("a signed-in screen in a look with a skin is drawn once the skin has loaded or failed", async () => {
+  const api = fakeApi({ ...screensAnswers(fakeScreens(), () => viewInAbsentSkin("os/home", "absent-home")), currentUser: USER, myAccounts: ACCOUNTS });
+  let host: HTMLElement | undefined;
+  const drawn = drawnWhenSkinSettles("/skin/absent-home.css", () => host?.dataset.step === "home");
+  const page = pageAt("/", "", [{ ok: true, value: SESSION }], () => api);
+  host = page.host;
+  try {
+    same(await drawn, false, "home drawn before its skin had loaded or failed");
+    await until("home is drawn", () => page.host.dataset.step === "home");
+    same(page.host.dataset.look, "absent-home", "the look drawn");
+  } finally {
+    await page.stop();
+  }
+});
+
+test("Use this look draws the Screens page again once the new look's skin has loaded or failed", async () => {
+  const instance = fakeScreens();
+  const api = fakeApi({
+    ...screensAnswers(instance, () => (instance.look() === "paper" ? viewInAbsentSkin("os/screens", "absent-screens") : (viewNamed("os/screens", "Quiet Brand") as ApiOutcome))),
+    currentUser: USER,
+    myAccounts: ACCOUNTS,
+  });
+  const page = pageAt("/screens", "", [{ ok: true, value: SESSION }], () => api);
+  try {
+    await until("the Screens page is drawn", () => page.host.dataset.step === "manage");
+    page.ports.clock.advance(PAUSE_MS);
+    own<HTMLInputElement>(page.host, 'input[name="look"][value="paper"]')[0]!.click();
+    await until("the look is read", () => api.calls.some((c) => c.includes('look: "paper"')));
+    await settled();
+    page.ports.clock.advance(PAUSE_MS);
+    const drawn = drawnWhenSkinSettles("/skin/absent-screens.css", () => page.host.dataset.look === "absent-screens");
+    own<HTMLButtonElement>(page.host, '[data-action="use-look"]')[0]!.click();
+    same(await drawn, false, "the page drawn in the new look before its skin had loaded or failed");
+    await until("the page is drawn in the new look", () => page.host.dataset.look === "absent-screens");
+    same(page.host.dataset.step, "manage", "the step");
   } finally {
     await page.stop();
   }

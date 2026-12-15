@@ -2,6 +2,7 @@
 // whose results go to the harness that serves this page.
 import { runAll } from "./harness";
 import "./view.test";
+import "./skin.test";
 import "./plain.structure.test";
 import "./plain.rules.test";
 import "./plain.look.test";

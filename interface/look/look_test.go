@@ -17,7 +17,7 @@ func quiet(t *testing.T) look.Look {
 	return l
 }
 
-func TestTwoLooksShip(t *testing.T) {
+func TestThreeLooksShip(t *testing.T) {
 	var ids []string
 	for _, l := range look.Looks() {
 		ids = append(ids, l.ID)
@@ -25,22 +25,24 @@ func TestTwoLooksShip(t *testing.T) {
 			t.Errorf("look %s: %v", l.ID, err)
 		}
 	}
-	if !slices.Equal(ids, []string{"quiet", "paper"}) {
-		t.Fatalf("looks %v, want [quiet paper]", ids)
+	if !slices.Equal(ids, []string{"quiet", "tidy", "paper"}) {
+		t.Fatalf("looks %v, want [quiet tidy paper]", ids)
 	}
 	want := map[string]struct {
 		family string
 		place  int
 		label  string
+		skin   bool
 	}{
-		"quiet": {"plain", 1, "Crisp and simple"},
-		"paper": {"soft", 1, "Soft, with serif titles"},
+		"quiet": {"plain", 1, "Crisp and simple", false},
+		"tidy":  {"plain", 2, "Neat and light", true},
+		"paper": {"soft", 1, "Soft, with serif titles", false},
 	}
 	for _, l := range look.Looks() {
 		w := want[l.ID]
-		if l.Family != w.family || l.Place != w.place || l.Label != w.label || l.Skin {
-			t.Errorf("look %s: family %q, place %d, label %q, skin %v; want %q, %d, %q, false",
-				l.ID, l.Family, l.Place, l.Label, l.Skin, w.family, w.place, w.label)
+		if l.Name == "" || l.Family != w.family || l.Place != w.place || l.Label != w.label || l.Skin != w.skin {
+			t.Errorf("look %s: name %q, family %q, place %d, label %q, skin %v; want %q, %d, %q, %v",
+				l.ID, l.Name, l.Family, l.Place, l.Label, l.Skin, w.family, w.place, w.label, w.skin)
 		}
 	}
 	for _, id := range ids {

@@ -102,7 +102,7 @@ func getState(t *testing.T, s *httptest.Server) state {
 	return st
 }
 
-func TestStateHasEveryStarterForTheThreeScreens(t *testing.T) {
+func TestStateHasEveryStarterForEveryScreen(t *testing.T) {
 	st := getState(t, serve(t))
 	var names []string
 	for _, sc := range st.Screens {
@@ -114,17 +114,17 @@ func TestStateHasEveryStarterForTheThreeScreens(t *testing.T) {
 			t.Errorf("%s: no contents", sc.Name)
 		}
 	}
-	if want := []string{"identity/sign-in", "identity/add-passkey", "identity/signed-out"}; !slices.Equal(names, want) {
+	if want := []string{"identity/sign-in", "identity/add-passkey", "identity/signed-out", "os/home", "os/screens", "os/sandbox"}; !slices.Equal(names, want) {
 		t.Fatalf("screens %v, want %v", names, want)
 	}
-	if len(st.Looks) != 2 {
-		t.Fatalf("%d looks, want 2", len(st.Looks))
+	if len(st.Looks) != 3 {
+		t.Fatalf("%d looks, want 3", len(st.Looks))
 	}
 	if len(st.Kits) != 3 {
 		t.Fatalf("%d kits, want 3", len(st.Kits))
 	}
 	for _, k := range st.Kits {
-		for _, l := range []string{"quiet", "paper"} {
+		for _, l := range []string{"quiet", "tidy", "paper"} {
 			if c, ok := k.Colours[l]; !ok || c.Light.Background == "" || c.Dark.Background == "" {
 				t.Errorf("kit %s has no colours for %s", k.Name, l)
 			}
@@ -211,5 +211,34 @@ func TestPreviewBundleBuilds(t *testing.T) {
 	body, _ := io.ReadAll(res.Body)
 	if res.StatusCode != http.StatusOK || len(body) == 0 {
 		t.Fatalf("status %d, %d bytes", res.StatusCode, len(body))
+	}
+}
+
+// The gallery serves each look's skin where the page asks for it, so its
+// drawings wear their skins.
+func TestTheGalleryServesTheSkins(t *testing.T) {
+	s := serve(t)
+	want, err := build.Skin(os.DirFS(build.Dir()), "tidy", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := http.Get(s.URL + "/skin/tidy.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK || string(body) != string(want) || res.Header.Get("Content-Type") != "text/css; charset=utf-8" {
+		t.Fatalf("/skin/tidy.css: status %d, %q, %d bytes; want %d", res.StatusCode, res.Header.Get("Content-Type"), len(body), len(want))
+	}
+	for _, path := range []string{"/skin/quiet.css", "/skin/nope.css", "/skin/..%2Fapp.css", "/skin/a.b.css"} {
+		res, err := http.Get(s.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != http.StatusNotFound {
+			t.Errorf("%s: status %d, want 404", path, res.StatusCode)
+		}
 	}
 }

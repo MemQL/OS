@@ -12,10 +12,12 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
 
+	"github.com/MemQL/OS/interface/look"
 	"github.com/MemQL/OS/interface/standin"
 	"github.com/MemQL/OS/interface/web/app/build"
 )
@@ -34,7 +36,8 @@ type result struct {
 // Chromium under the page's own policy, and reports each as a subtest. Beside
 // the page it starts two stand-ins for the sign-in node, each on an address of
 // its own: one with no limit, which knows the passkey c1, and one that takes a
-// single passkey call an hour.
+// single passkey call an hour. It serves each look's skin where an instance
+// does.
 func TestApp(t *testing.T) {
 	ctx, stop := signal.NotifyContext(t.Context(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -68,6 +71,27 @@ func TestApp(t *testing.T) {
 	mux.HandleFunc("GET /test.css", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/css; charset=utf-8")
 		w.Write(bundle.CSS)
+	})
+	// Each look's skin, where an instance serves it.
+	skins := map[string][]byte{}
+	for _, l := range look.Looks() {
+		if l.Skin {
+			css, err := build.Skin(os.DirFS(build.Dir()), l.ID, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			skins[l.ID] = css
+		}
+	}
+	mux.HandleFunc("GET /skin/{file}", func(w http.ResponseWriter, r *http.Request) {
+		id, ok := strings.CutSuffix(r.PathValue("file"), ".css")
+		css, found := skins[id]
+		if !ok || !found {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/css; charset=utf-8")
+		w.Write(css)
 	})
 	mux.HandleFunc("POST /result", func(w http.ResponseWriter, r *http.Request) {
 		var got struct {

@@ -1,6 +1,6 @@
 // The plain way to draw paints with the look and the colours of the mode.
 import { test, ok, same } from "./harness";
-import { DENSITIES, drawAt, everyView, lookOf, own, primaries, role, stateAt, starterName, stepsOf, unstage, viewOf } from "./fixtures";
+import { DENSITIES, LOOKS, drawAt, everyView, lookOf, own, primaries, role, stateAt, starterName, stepsOf, unstage, viewOf } from "./fixtures";
 import type { Palette } from "../src/view";
 
 /** A colour as "#RRGGBB", from a computed "rgb(r, g, b)". */
@@ -26,7 +26,7 @@ function starterNamed(name: string): number {
 
 test("plain applies the look", () => {
   try {
-    for (const look of ["quiet", "paper"] as const) {
+    for (const look of LOOKS) {
       const values = lookOf(look);
       for (let i = 0; i < 8; i++) {
         for (const density of DENSITIES) {

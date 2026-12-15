@@ -13,6 +13,7 @@ import { HOME_STEPS, accountIdOf, homeFlow } from "./flow/home";
 import { SANDBOX_STEPS, readSandboxLink, sandboxFlow } from "./flow/sandbox";
 import { SCREENS_STEPS, screensFlow } from "./flow/screens";
 import { signOut as endSession } from "./flow/session";
+import { wearSkin } from "./draw/plain/skin";
 import { LOADING_DELAY_MS, pageTitle, still, viewFor, viewIn, type ShellPlace } from "./shell";
 
 /** What the signed-in part works with. */
@@ -150,7 +151,11 @@ export function startSignedIn(
     return account;
   };
 
-  /** The screen's view as the API reads it, or undefined when that read fails or gives no view this page can draw. */
+  /**
+   * The screen's view as the API reads it, once its look's skin has loaded,
+   * failed or been waited for long enough; or undefined when that read fails
+   * or gives no view this page can draw.
+   */
   const readView = async (screen: string, steps: readonly string[]): Promise<View | undefined> => {
     let json: unknown;
     try {
@@ -160,7 +165,9 @@ export function startSignedIn(
     } catch (e) {
       reportError(e);
     }
-    return viewIn(deps.way, screen, steps, json);
+    const view = viewIn(deps.way, screen, steps, json);
+    if (view?.look.skin) await wearSkin(view.look);
+    return view;
   };
 
   /**

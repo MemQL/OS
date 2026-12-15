@@ -311,10 +311,59 @@ func TestABundleThatFailsDoesNotStopThePage(t *testing.T) {
 	if a := ask(t, h, http.MethodGet, "/", nil); a.status != http.StatusOK || string(a.body) != string(webapp.Page()) {
 		t.Errorf("/: status %d", a.status)
 	}
+	// A tree with no skin serves none, and the page goes on without it.
+	if a := ask(t, h, http.MethodGet, "/skin/tidy.css", nil); a.status != http.StatusNotFound {
+		t.Errorf("/skin/tidy.css from a tree without it: status %d", a.status)
+	}
 	if a := ask(t, h, http.MethodGet, "/_interface/settings.json", nil); a.status != http.StatusOK {
 		t.Errorf("the settings: status %d", a.status)
 	}
 	if a := ask(t, h, http.MethodGet, "/_interface/view?screen=identity/sign-in", nil); a.status != http.StatusOK {
 		t.Errorf("the view: status %d", a.status)
+	}
+}
+
+func TestPageServesTheSkinOfALookThatHasOne(t *testing.T) {
+	_, h := shellOf(t, webapp.Source())
+	want, err := build.Skin(webapp.Source(), "tidy", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := ask(t, h, http.MethodGet, "/skin/tidy.css", nil)
+	if a.status != http.StatusOK || string(a.body) != string(want) {
+		t.Fatalf("/skin/tidy.css: status %d, %d bytes, want %d", a.status, len(a.body), len(want))
+	}
+	for key, value := range map[string]string{
+		"Content-Type": "text/css; charset=utf-8", "Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff",
+	} {
+		if got := a.header.Get(key); got != value {
+			t.Errorf("/skin/tidy.css: %s %q, want %q", key, got, value)
+		}
+	}
+	tag := a.header.Get("ETag")
+	if !strings.HasPrefix(tag, `"`) || len(tag) < 10 || tag == ask(t, h, http.MethodGet, "/app.css", nil).header.Get("ETag") {
+		t.Fatalf("/skin/tidy.css: ETag %q", tag)
+	}
+	if again := ask(t, h, http.MethodGet, "/skin/tidy.css", map[string]string{"If-None-Match": tag}); again.status != http.StatusNotModified ||
+		len(again.body) != 0 || again.header.Get("ETag") != tag {
+		t.Errorf("/skin/tidy.css with its tag: status %d, %d bytes, ETag %q", again.status, len(again.body), again.header.Get("ETag"))
+	}
+	if head := ask(t, h, http.MethodHead, "/skin/tidy.css", nil); head.status != http.StatusOK || len(head.body) != 0 {
+		t.Errorf("HEAD /skin/tidy.css: status %d, %d bytes", head.status, len(head.body))
+	}
+}
+
+func TestNoOtherSkinIsServed(t *testing.T) {
+	_, h := shellOf(t, webapp.Source())
+	for _, path := range []string{
+		"/skin/quiet.css", "/skin/paper.css", "/skin/nope.css", "/skin/", "/skin/tidy", "/skin/tidy.css/", "/skin/Tidy.css",
+		"/skin/tidy.css.map", "/skin/../app.css", "/skin/..%2fapp.css", "/skin/x/tidy.css", "/skin/tidy/../tidy.css",
+		"/skin/.tidy.css", "/skin/ti.dy.css", "/skin/%2e%2e/tidy.css", "/skins/tidy.css", "/skin.css",
+	} {
+		a := ask(t, h, http.MethodGet, path, nil)
+		if a.status != http.StatusNotFound {
+			t.Errorf("%s: status %d", path, a.status)
+		}
+		noStore(t, path, a)
 	}
 }

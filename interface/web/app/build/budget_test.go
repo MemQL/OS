@@ -39,3 +39,14 @@ func TestThePageFitsItsBudget(t *testing.T) {
 		t.Fatalf("app.js is %d bytes and app.css %d bytes after gzip: %d, over the budget of %d", js, css, js+css, budget)
 	}
 }
+
+// No skin is in the first load: a skin is its own stylesheet.
+func TestTheFirstLoadHoldsNoSkin(t *testing.T) {
+	out, err := build.Bundle("src/main.ts", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(out.CSS, []byte("data-look")) || bytes.Contains(out.JS, []byte("@scope")) {
+		t.Fatal("the first bundle holds a skin")
+	}
+}

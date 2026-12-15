@@ -1,6 +1,6 @@
 // What the plain way to draw puts in the page: regions, roles and their order.
 import { test, ok, same } from "./harness";
-import { COLLECTIONS, DENSITIES, drawAt, drawnAs, everyView, own, parts, role, stateAt, stepsOf, supplied, unstage, viewOf } from "./fixtures";
+import { COLLECTIONS, DENSITIES, LOOKS, drawAt, drawnAs, everyView, own, parts, role, stateAt, stepsOf, supplied, unstage, viewOf } from "./fixtures";
 import type { View } from "../src/view";
 import type { FlowState } from "../src/state";
 import { plain } from "../src/draw/plain/plain";
@@ -202,11 +202,11 @@ test("two inert drawings on one page share no id", () => {
   }
 });
 
-test("plain draws every starter of the three signed-in screens as itself, in both looks", () => {
+test("plain draws every starter of the three signed-in screens as itself, in every look", () => {
   try {
     for (const screen of ["os/home", "os/screens", "os/sandbox"]) {
       for (let i = 0; i < 8; i++) {
-        for (const look of ["quiet", "paper"] as const) {
+        for (const look of LOOKS) {
           const view = viewOf(screen, i, look, "neutral");
           const made = parts.versions[screen]![i]!;
           same(view.arrangement, made.arrangement, `${screen} ${i} ${look}: the arrangement`);

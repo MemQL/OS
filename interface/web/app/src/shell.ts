@@ -12,6 +12,7 @@ import { callEnd, makeFlow, show, type Flow } from "./flow/flow";
 import { SIGN_IN_STEPS, signInFlow } from "./flow/signin";
 import { ADD_PASSKEY_STEPS, addPasskeyFlow } from "./flow/addpasskey";
 import { resume } from "./flow/session";
+import { wearSkin } from "./draw/plain/skin";
 import builtinViews from "./builtin/views.json";
 
 /** Where the page is. replace changes the address without loading. */
@@ -114,7 +115,11 @@ export function startShell(host: HTMLElement, place: ShellPlace, ports: ShellPor
     shown = { flow, drawing: show(ports.way, host, view, flow, { mode: "auto", title: pageTitle }) };
   };
 
-  /** The screen's view as read, or the built-in one when the read fails or what it gives cannot be drawn. */
+  /**
+   * The screen's view as read, or the built-in one when the read fails or
+   * what it gives cannot be drawn; once its look's skin has loaded, failed or
+   * been waited for long enough, when it has one.
+   */
   const viewOf = async (screen: string, steps: readonly string[]): Promise<View> => {
     let json: unknown;
     try {
@@ -123,7 +128,9 @@ export function startShell(host: HTMLElement, place: ShellPlace, ports: ShellPor
     } catch {
       json = undefined;
     }
-    return viewFor(ports.way, screen, steps, json);
+    const view = viewFor(ports.way, screen, steps, json);
+    if (view.look.skin) await wearSkin(view.look);
+    return view;
   };
 
   /**

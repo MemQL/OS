@@ -1,7 +1,7 @@
 // The house rules, held by the plain way to draw for every version it draws.
 import { test, ok, same } from "./harness";
 import {
-  COLLECTIONS, DENSITIES, SCREENS, contentsOf, drawAt, drawnAs, everyRoomAndWay, everyView, itemsOf, noSideways, parts, primaries, stateAt,
+  COLLECTIONS, DENSITIES, LOOKS, SCREENS, contentsOf, drawAt, drawnAs, everyRoomAndWay, everyView, itemsOf, noSideways, parts, primaries, stateAt,
   stepsOf, supplied, targets, unstage, viewOf, viewWith,
 } from "./fixtures";
 import type { Arrangement, View } from "../src/view";
@@ -118,12 +118,14 @@ test("plain survives the longest words allowed", () => {
     const start = view.contents.steps[0]!;
     start.title = "W".repeat(80);
     start.actions![0]!.label = "W".repeat(40);
-    for (let i = 0; i < 8; i++) {
-      const v = viewOf("sign-in", i, "quiet", "neutral");
-      v.contents = view.contents;
-      const { host } = drawAt(v, stateAt("start"), 320);
-      noSideways(`starter ${i}`, host, 320);
-      nothingClipped(`starter ${i}`, host);
+    for (const look of LOOKS) {
+      for (let i = 0; i < 8; i++) {
+        const v = viewOf("sign-in", i, look, "neutral");
+        v.contents = view.contents;
+        const { host } = drawAt(v, stateAt("start"), 320);
+        noSideways(`${look} starter ${i}`, host, 320);
+        nothingClipped(`${look} starter ${i}`, host);
+      }
     }
   } finally {
     unstage();

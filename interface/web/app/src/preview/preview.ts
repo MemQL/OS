@@ -3,8 +3,8 @@
 // It is a development tool: its own controls are ordinary elements, styled by
 // preview.css, and are not drawn from a description.
 import "./preview.css";
-import { DENSITIES, parseView, type Arrangement, type Brand, type Contents, type Density, type LookValues, type Palette, type Step } from "../view";
-import type { FlowState } from "../state";
+import { DENSITIES, parseView, type Arrangement, type Brand, type Collection, type Contents, type Density, type LookValues, type Palette, type Step, type View } from "../view";
+import type { FlowState, Item } from "../state";
 import type { Drawing } from "../draw/way";
 import { plain } from "../draw/plain/plain";
 
@@ -171,10 +171,66 @@ function choose(next: Partial<Choices>): void {
   drawGallery();
 }
 
-/** The flow's state at the chosen step: busy as the step says, with the chosen notice. */
+/**
+ * The flow's state at the chosen step: busy as the step says, with the chosen
+ * notice, and what a flow would hand the drawing: a value for each fact,
+ * three options for a choice with none of its own, three items for a list.
+ */
 function flowState(c: Choices): FlowState {
   const step = stepOf(c);
-  return { step: step.id, busy: step.busy ?? false, held: false, values: {}, ...(c.notice ? { notice: { id: c.notice } } : {}) };
+  const state: FlowState = { step: step.id, busy: step.busy ?? false, held: false, values: {}, ...(c.notice ? { notice: { id: c.notice } } : {}) };
+  if (step.facts?.length) state.facts = Object.fromEntries(step.facts.map((f) => [f.id, `The ${f.label.toLowerCase()}`]));
+  for (const f of step.fields ?? []) {
+    if (f.kind === "choice" && !f.options?.length) {
+      state.options = { ...state.options, [f.id]: [{ id: "first", label: "First" }, { id: "second", label: "Second" }, { id: "third", label: "Third" }] };
+    }
+  }
+  if (step.collection) state.items = sampleItems(step.collection);
+  return state;
+}
+
+/**
+ * Three items for a list: each with a preview of a version of the first
+ * screen in the chosen look, kit and mode; the first marked "Default", the
+ * second with its first toggle on, the third without its last action.
+ */
+function sampleItems(c: Collection): Item[] {
+  const first = state.screens[0]!;
+  const toggle = c.actions?.find((a) => a.toggle);
+  const last = c.actions?.[c.actions.length - 1];
+  return first.versions.slice(0, 3).map((made, i): Item => {
+    const view = viewOf(first, made);
+    return {
+      id: made.id,
+      label: nameOf(made),
+      ...(typeof view === "string" ? {} : { preview: { view, state: { step: first.contents.steps[0]!.id, busy: false, held: false, values: {} }, mode: choices.mode } }),
+      ...(i === 0 ? { marks: ["Default"], note: "Starter" } : {}),
+      ...(i === 1 && toggle ? { on: [toggle.id] } : {}),
+      ...(i === 2 && last ? { off: [last.id] } : {}),
+    };
+  });
+}
+
+/** The version of the screen as a view in the chosen look and kit, or why it cannot be one. */
+function viewOf(screen: State["screens"][number], made: Made): View | string {
+  const kit = state.kits.find((k) => k.name === choices.kit)!;
+  try {
+    const { view, fellBack } = parseView({
+      format: 1,
+      screen: screen.name,
+      version: made.id,
+      contents: screen.contents,
+      arrangement: made.arrangement,
+      look: state.looks.find((l) => l.id === choices.look),
+      density: choices.room,
+      brand: kit.brand,
+      colours: kit.colours[choices.look],
+      draw: "plain",
+    });
+    return fellBack ? "Not drawn by plain" : view;
+  } catch {
+    return "Not drawn by plain";
+  }
 }
 
 /** Why plain cannot draw the version, or "" when it can. */
@@ -194,22 +250,9 @@ function cannotDraw(a: Arrangement): string {
 function drawVersion(host: HTMLElement, made: Made, inert: boolean): Drawing | string {
   const why = cannotDraw(made.arrangement);
   if (why) return why;
-  const screen = screenOf(choices);
-  const kit = state.kits.find((k) => k.name === choices.kit)!;
+  const view = viewOf(screenOf(choices), made);
+  if (typeof view === "string") return view;
   try {
-    const { view, fellBack } = parseView({
-      format: 1,
-      screen: screen.name,
-      version: made.id,
-      contents: screen.contents,
-      arrangement: made.arrangement,
-      look: state.looks.find((l) => l.id === choices.look),
-      density: choices.room,
-      brand: kit.brand,
-      colours: kit.colours[choices.look],
-      draw: "plain",
-    });
-    if (fellBack) return "Not drawn by plain";
     return plain.mount(host, view, flowState(choices), () => {}, { mode: choices.mode, inert });
   } catch {
     return "Not drawn by plain";

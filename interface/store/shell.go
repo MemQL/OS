@@ -17,6 +17,7 @@ import (
 	"github.com/MemQL/Engine/component/identity"
 	"github.com/MemQL/Engine/component/memql"
 
+	"github.com/MemQL/OS/interface/look"
 	"github.com/MemQL/OS/interface/view"
 	webapp "github.com/MemQL/OS/interface/web/app"
 	"github.com/MemQL/OS/interface/web/app/build"
@@ -86,6 +87,7 @@ type shell struct {
 	once    sync.Once
 	js, css asset
 	bundled bool
+	skins   map[string]asset // the skin of each look that has one, by the look's id
 }
 
 // newShell is the page's handler at the place given, with views the view of a
@@ -115,6 +117,8 @@ func (s *shell) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.write(w, r, http.StatusOK, s.page)
 	case path == "/app.js" || path == "/app.css":
 		s.serveCode(w, r, path)
+	case strings.HasPrefix(path, "/skin/") && strings.HasSuffix(path, ".css"):
+		s.serveSkin(w, r, strings.TrimSuffix(strings.TrimPrefix(path, "/skin/"), ".css"))
 	case path == "/_interface/settings.json":
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
@@ -152,6 +156,24 @@ func (s *shell) serveCode(w http.ResponseWriter, r *http.Request, path string) {
 	if path == "/app.css" {
 		a, contentType = s.css, "text/css; charset=utf-8"
 	}
+	s.serveAsset(w, r, a, contentType)
+}
+
+// serveSkin answers the skin of the look id, as the bundle is answered. A
+// look with no skin, or whose skin could not be built, has none: 404.
+func (s *shell) serveSkin(w http.ResponseWriter, r *http.Request, id string) {
+	s.once.Do(s.bundle)
+	a, ok := s.skins[id]
+	if !ok {
+		s.fail(w, http.StatusNotFound, "not found")
+		return
+	}
+	s.serveAsset(w, r, a, "text/css; charset=utf-8")
+}
+
+// serveAsset answers a file of the bundle with its tag: 304 when the
+// request names the tag.
+func (s *shell) serveAsset(w http.ResponseWriter, r *http.Request, a asset, contentType string) {
 	h := w.Header()
 	h.Set("ETag", a.tag)
 	h.Set("Cache-Control", "no-cache")
@@ -163,9 +185,22 @@ func (s *shell) serveCode(w http.ResponseWriter, r *http.Request, path string) {
 	s.write(w, r, http.StatusOK, a.body)
 }
 
-// bundle makes the page's code once. A failure is logged and the node goes
-// on: the code answers 500, everything else as before.
+// bundle makes the page's code once, and the skin of each look that has one.
+// A failure is logged and the node goes on: the code answers 500, a skin that
+// fails 404, everything else as before.
 func (s *shell) bundle() {
+	s.skins = map[string]asset{}
+	for _, l := range look.Looks() {
+		if !l.Skin {
+			continue
+		}
+		css, err := build.Skin(s.source, l.ID, true)
+		if err != nil {
+			s.log.Error("interface: a look's skin could not be built", "look", l.ID, "error", err)
+			continue
+		}
+		s.skins[l.ID] = assetOf(css)
+	}
 	out, err := build.BundleFrom(s.source, "src/main.ts", true)
 	if err != nil {
 		s.log.Error("interface: the page's code could not be built", "error", err)

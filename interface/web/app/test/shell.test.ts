@@ -4,7 +4,7 @@
 // place made by the test.
 import { test, ok, same } from "./harness";
 import { SESSION, fakePorts, later, refused, settled, unreachable, type FakeClock, type Script } from "./fakes";
-import { contentsOf, primaries, role, stage, unstage } from "./fixtures";
+import { contentsOf, drawnWhenSkinSettles, lookOf, primaries, role, stage, unstage } from "./fixtures";
 import type { Result, Session } from "../src/ports";
 import { plain } from "../src/draw/plain/plain";
 import { LOADING_DELAY_MS, startShell, type ShellPlace, type ShellPorts } from "../src/shell";
@@ -380,6 +380,24 @@ test("a slow resume that finds a session hands it over after Loading", async () 
     resumed.answer({ ok: true, value: SESSION });
     await until("signedIn is called", () => page.ended.length === 1);
     same(page.host.childElementCount, 0, "elements left drawn");
+  } finally {
+    page.stop();
+  }
+});
+
+test("the shell draws a screen in a look with a skin once the skin has loaded or failed", async () => {
+  // A look with a skin the server does not have: its link fails.
+  const v = JSON.parse(JSON.stringify(golden)) as Record<string, unknown>;
+  v["look"] = { ...lookOf("tidy"), id: "absent-shell" };
+  const ports = shellPorts(NO_SESSION, () => ({ ok: true, value: v }));
+  let host: HTMLElement | undefined;
+  const drawn = drawnWhenSkinSettles("/skin/absent-shell.css", () => !!host?.hasChildNodes());
+  const page = run(placeAt("/", "", []), ports);
+  host = page.host;
+  try {
+    same(await drawn, false, "the screen drawn before its skin had loaded or failed");
+    await until("sign-in is drawn", () => page.host.dataset.step === "start");
+    same(page.host.dataset.look, "absent-shell", "the look drawn");
   } finally {
     page.stop();
   }

@@ -7,7 +7,7 @@ import { plain } from "../src/draw/plain/plain";
 import { ok } from "./harness";
 import partsJSON from "./data/parts.json";
 
-export type LookId = "quiet" | "paper";
+export type LookId = "quiet" | "tidy" | "paper";
 export type KitId = "neutral" | "marked" | "hard";
 
 interface Made {
@@ -116,9 +116,14 @@ export function drawnAs(view: View, collection: Options["collection"]): View {
   return { ...view, arrangement: { ...view.arrangement, options: { ...view.arrangement.options, collection } } };
 }
 
+/** The looks the drawing tests walk: every look that ships. */
+export const LOOKS: readonly LookId[] = ["quiet", "tidy", "paper"];
+
 /**
- * Every starter of the screens plain can draw, in both looks with the neutral
- * kit, then sign-in's starters in quiet with the hard kit.
+ * Every starter of the screens plain can draw, in every look with the
+ * neutral kit, then sign-in's starters in quiet and in tidy with the hard
+ * kit. A look with a skin is drawn in it once the skin is worn
+ * (test/skin.test.ts wears it first).
  */
 export function everyView(): { name: string; view: View }[] {
   const out: { name: string; view: View }[] = [];
@@ -130,13 +135,14 @@ export function everyView(): { name: string; view: View }[] {
   };
   for (const screen of SCREENS) {
     for (let i = 0; i < 8; i++) {
-      for (const look of ["quiet", "paper"] as const) {
+      for (const look of LOOKS) {
         add(screen, i, look, "neutral");
       }
     }
   }
   for (let i = 0; i < 8; i++) {
     add("sign-in", i, "quiet", "hard");
+    add("sign-in", i, "tidy", "hard");
   }
   return out;
 }
@@ -299,4 +305,23 @@ export function targets(name: string, host: HTMLElement): void {
 /** Fails unless the host scrolls sideways no further than its width. */
 export function noSideways(name: string, host: HTMLElement, width: number): void {
   ok(host.scrollWidth <= width, `${name}: scrollWidth ${host.scrollWidth}`);
+}
+
+/**
+ * Resolves, once a stylesheet link to href has loaded or failed, with what
+ * drawn says at that moment: before any code waiting for the skin goes on.
+ * It listens as the event comes down to the link, before the link's own
+ * listeners hear it.
+ */
+export function drawnWhenSkinSettles(href: string, drawn: () => boolean): Promise<boolean> {
+  return new Promise((resolve) => {
+    const settle = (e: Event) => {
+      if (!(e.target instanceof HTMLLinkElement) || e.target.getAttribute("href") !== href) return;
+      document.removeEventListener("load", settle, true);
+      document.removeEventListener("error", settle, true);
+      resolve(drawn());
+    };
+    document.addEventListener("load", settle, true);
+    document.addEventListener("error", settle, true);
+  });
 }
