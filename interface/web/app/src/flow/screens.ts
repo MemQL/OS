@@ -8,6 +8,7 @@ import type { FlowState, Item } from "../state";
 import { parseView } from "../view";
 import { systemClock } from "../http/clock";
 import { callEnd, makeFlow, type Core, type Flow } from "./flow";
+import { PAUSE_MS } from "./gate";
 import { apiNotice } from "./refusal";
 import { accountIdOf, factsOf, type FlowOptions } from "./home";
 
@@ -67,17 +68,22 @@ function noticeOf(o: ApiOutcome, refused = "server", invalid = "server"): FlowSt
 /**
  * The Screens page's flow. It loads at once, and again on load from its
  * problem step. device is the mode the previews start in. One call runs at a
- * time: while it runs the state is busy, and a press or a pick does nothing.
- * A session that has ended calls ends.signOut; a look saved calls
- * ends.lookChanged.
+ * time: while it runs the state is busy, and a press of a version's action,
+ * Generate more or Use this look does nothing. The last pick of a screen or a
+ * look wins: it stays chosen while a call runs or the gate's pause lasts, and
+ * is read once a run may start; a pick of light or dark is applied at once.
+ * A session that has ended calls ends.signOut; Sign out calls it too and is
+ * busy until it answers, a notice it gives shown on the step. A look saved
+ * calls ends.lookChanged.
  */
 export function screensFlow(
   api: ApiPort,
   device: Mode,
-  ends: { openHome(): void; signOut(): void; lookChanged(): void },
+  ends: { openHome(): void; signOut(): unknown; lookChanged(): void },
   options: FlowOptions = {},
 ): Flow {
   const words = options.words ?? {};
+  const clock = options.clock ?? systemClock;
   const word = (id: string, or = id) => (Object.hasOwn(words, id) ? words[id]! : or);
 
   let account = "";
@@ -89,19 +95,35 @@ export function screensFlow(
   /** The view of the chosen screen in the chosen look, as read, and a count of the views read. */
   let view: Loose = {};
   let viewsRead = 0;
+  /** The choices the list and view held belong to. */
   let chosen: { screen: string; look: string; mode: Mode } = { screen: FIRST_SCREEN, look: "", mode: device };
+  /** The latest pick of a screen or a look, until it is read or given up. */
+  let latest: { screen: string; look: string } | undefined;
+  /** The list held may be older than the instance's: a change failed and its list was not read again. */
+  let stale = false;
   let calling = false;
   /** Each version's preview, by id, kept while the view, the mode and what a preview lists stay the same. */
   let previews = new Map<string, Preview>();
   let previewsFor = "";
-  /** The run going, or the last one. */
-  let going: Promise<void> = Promise.resolve();
+  /** Whether a run is going, which one, when the last started, and the wait for the pause to end, if any. */
+  let running = false;
+  let runs = 0;
+  let startedAt = -Infinity;
+  let retry: (() => void) | undefined;
 
-  const signOut = () => void callEnd(() => ends.signOut());
-  const values = (): Record<string, string> => ({ ...chosen });
+  /** Forgets the pick that waits, and any wait for it. */
+  const forget = () => {
+    latest = undefined;
+    retry?.();
+    retry = undefined;
+  };
+  const signOut = () => {
+    forget();
+    callEnd(() => ends.signOut());
+  };
+  const values = (): Record<string, string> => ({ ...chosen, ...latest });
   const listCall = (screen: string) => api.call("interfaceVersionList", { accountId: account, screen });
   const viewCall = (screen: string, look: string) => api.call("interfaceViewRead", { accountId: account, screen, look });
-  const run = (core: Core, work: Parameters<Core["run"]>[0]) => (going = core.run(work));
 
   /** Takes the view in the answer, when it is one this page can read. */
   const takeView = (o: ApiOutcome): boolean => {
@@ -188,14 +210,56 @@ export function screensFlow(
     core.go(l.mayManage ? "manage" : "browse", notice, values());
   };
 
-  /** Draws the step again as it is, with the choices held: a pick not applied is put back. */
+  /** Draws the step again as it is, with the choices held and the latest pick. */
   const again = (core: Core) => {
     const s = core.state();
     core.go(s.step, s.notice, values());
   };
 
+  /**
+   * Runs the work through the gate: whether it started, and its end. When it
+   * ends, the latest pick is read, if one waits.
+   */
+  const start = (core: Core, work: Parameters<Core["run"]>[0]): { ran: boolean; done: Promise<void> } => {
+    let ran = false;
+    let mine = 0;
+    const done = core
+      .run((r) => {
+        ran = true;
+        running = true;
+        mine = ++runs;
+        startedAt = clock.now();
+        return work(r);
+      })
+      .then(() => {
+        if (!ran) return;
+        if (mine === runs) running = false;
+        void readLatest(core);
+      });
+    return { ran, done };
+  };
+
+  /**
+   * Reads the latest pick when a run may start. While one runs, its end
+   * reads it; within the pause, the end of the pause does.
+   */
+  const readLatest = (core: Core): Promise<void> => {
+    retry?.();
+    retry = undefined;
+    const want = latest;
+    if (!want) return Promise.resolve();
+    if (want.screen === chosen.screen && want.look === chosen.look) {
+      latest = undefined;
+      again(core);
+      return Promise.resolve();
+    }
+    const started = start(core, (r) => readPick(core, want, r));
+    if (!started.ran && !running) retry = clock.after(Math.max(1, startedAt + PAUSE_MS - clock.now()), () => void readLatest(core));
+    return started.done;
+  };
+
   const load = (core: Core) =>
-    run(core, async ({ live }) => {
+    start(core, async ({ live }) => {
       core.go("loading");
       const [u, m] = await Promise.all([api.query("currentUser"), api.call("myAccounts")]);
       if (!live()) return;
@@ -208,24 +272,25 @@ export function screensFlow(
       const a = await api.call("interfaceAppearanceRead", { accountId: account });
       if (!live()) return;
       if (a.kind === "signedOut") return signOut();
-      if (!takeAppearance(a)) return core.go("problem", noticeOf(a));
+      if (!takeAppearance(a)) return core.go("problem", noticeOf(a, "refused"));
       chosen = { screen: FIRST_SCREEN, look: rowOf(a)!["look"] as string, mode: device };
       const [l, v] = await Promise.all([listCall(FIRST_SCREEN), viewCall(FIRST_SCREEN, chosen.look)]);
       if (!live()) return;
       if (l.kind === "signedOut" || v.kind === "signedOut") return signOut();
-      if (!takeList(l)) return core.go("problem", noticeOf(l));
-      if (!takeView(v)) return core.go("problem", noticeOf(v));
+      if (!takeList(l)) return core.go("problem", noticeOf(l, "refused"));
+      if (!takeView(v)) return core.go("problem", noticeOf(v, "refused"));
       chosen.screen = list!.screen;
       present(core);
-    });
+    }).done;
 
   /**
    * Sends a change and shows the answer, which take holds, with the notice
    * done. A failure shows its notice, then reads the list again, once, so
-   * that what the page shows is what the instance holds.
+   * that what the page shows is what the instance holds; when a pick waits,
+   * the pick's read is that read.
    */
   const change = (core: Core, send: () => Promise<ApiOutcome>, take: (o: ApiOutcome) => boolean, done?: string, invalid?: string, after?: () => void) =>
-    run(core, async ({ live }) => {
+    start(core, async ({ live }) => {
       const screen = chosen.screen;
       const current = () => live() && chosen.screen === screen;
       calling = true;
@@ -241,6 +306,11 @@ export function screensFlow(
           return;
         }
         const notice = noticeOf(answer, "refused", invalid);
+        if (latest) {
+          stale = true;
+          calling = false;
+          return present(core, notice);
+        }
         const fresh = await listCall(screen);
         if (!current()) return;
         if (fresh.kind === "signedOut") return signOut();
@@ -253,58 +323,72 @@ export function screensFlow(
           again(core);
         }
       }
-    });
+    }).done;
 
-  /** A pick of a choice: a new mode reads nothing; a new screen reads its list and view, a new look its view. */
-  const pick = async (core: Core, does: string, picked: Record<string, string>) => {
-    if (calling) return again(core);
+  /**
+   * Reads the list (when the screen is new, or the list held is stale) and
+   * the view for the pick, and shows them. An answer for a pick that is no
+   * longer the latest is dropped. A refusal shows problem; another failure
+   * goes back to the choices the list held belongs to, with its notice.
+   */
+  const readPick = async (core: Core, want: { screen: string; look: string }, { live }: { live(): boolean }) => {
+    calling = true;
+    again(core);
+    try {
+      const [l, v] = await Promise.all([
+        want.screen === chosen.screen && !stale ? undefined : listCall(want.screen),
+        viewCall(want.screen, want.look),
+      ]);
+      if (!live() || latest !== want) return;
+      latest = undefined;
+      if (l?.kind === "signedOut" || v.kind === "signedOut") return signOut();
+      calling = false;
+      const refusal = [l, v].find((o) => o?.kind === "refused" && o.code === "PermissionDenied");
+      if (refusal) return core.go("problem", noticeOf(refusal, "refused"));
+      const failed = l && !listOf(l) ? l : rowOf(v) ? undefined : v;
+      if (failed || !takeView(v)) return present(core, noticeOf(failed ?? v));
+      if (l) {
+        takeList(l);
+        stale = false;
+      }
+      chosen = { ...chosen, screen: want.screen, look: want.look };
+      present(core);
+    } finally {
+      if (live() && calling) {
+        calling = false;
+        again(core);
+      }
+    }
+  };
+
+  /**
+   * A pick of a choice: a new mode is applied at once and reads nothing; a
+   * new screen or look becomes the latest pick, read as soon as a run may
+   * start.
+   */
+  const pick = (core: Core, does: string, picked: Record<string, string>) => {
     if (does === "pickMode") {
       chosen = { ...chosen, mode: picked["mode"] === "dark" ? "dark" : "light" };
       return present(core, core.state().notice);
     }
-    const screen = (does === "pickScreen" ? picked["screen"] : undefined) ?? chosen.screen;
-    const look = (does === "pickLook" ? picked["look"] : undefined) ?? chosen.look;
-    if (screen === chosen.screen && look === chosen.look) return again(core);
-    let ran = false;
-    await run(core, async ({ live }) => {
-      ran = true;
-      const was = chosen;
-      chosen = { ...chosen, screen, look };
-      const current = () => live() && chosen.screen === screen && chosen.look === look;
-      calling = true;
-      again(core);
-      try {
-        const [l, v] = await Promise.all([screen === was.screen ? undefined : listCall(screen), viewCall(screen, look)]);
-        if (!current()) return;
-        if (l?.kind === "signedOut" || v.kind === "signedOut") return signOut();
-        const failed = l && !listOf(l) ? l : rowOf(v) ? undefined : v;
-        calling = false;
-        if (failed || !takeView(v)) {
-          chosen = was;
-          return present(core, noticeOf(failed ?? v));
-        }
-        if (l) takeList(l);
-        present(core);
-      } finally {
-        if (live() && calling) {
-          calling = false;
-          chosen = was;
-          again(core);
-        }
-      }
-    });
-    if (!ran) again(core);
+    const base = latest ?? chosen;
+    latest = {
+      screen: (does === "pickScreen" ? picked["screen"] : undefined) ?? base.screen,
+      look: (does === "pickLook" ? picked["look"] : undefined) ?? base.look,
+    };
+    again(core);
+    return readLatest(core);
   };
 
-  const flow = makeFlow(options.clock ?? systemClock, "loading", ["loading"], async (core, does, picked, id) => {
+  const flow = makeFlow(clock, "loading", ["loading"], async (core, does, picked, id) => {
     const at = core.state().step;
     if (does === "load" && (at === "loading" || at === "problem")) return load(core);
     if (at === "loading") return;
     if (does === "openHome") return void callEnd(() => ends.openHome());
-    if (does === "signOut") return signOut();
+    if (does === "signOut") return core.leave(() => ends.signOut(), at);
     if ((at !== "manage" && at !== "browse") || !list) return;
     if (does.startsWith("pick")) return pick(core, does, picked);
-    if (calling) return;
+    if (calling || latest) return;
     const manage = at === "manage";
     const screen = list.screen;
     const v = list.versions.find((x) => x.id === id);
@@ -326,8 +410,8 @@ export function screensFlow(
     }
   }, "load");
 
-  /** The state as drawn: busy too while a call runs. */
-  const busyOf = (s: FlowState): FlowState => (calling && !s.busy ? { ...s, busy: true } : s);
+  /** The state as drawn: busy too while a call runs or a pick waits. */
+  const busyOf = (s: FlowState): FlowState => ((calling || latest) && !s.busy ? { ...s, busy: true } : s);
 
   return {
     state: () => busyOf(flow.state()),
@@ -335,6 +419,8 @@ export function screensFlow(
     watch: (seen) => flow.watch((s) => seen(busyOf(s))),
     reset() {
       calling = false;
+      running = false;
+      forget();
       flow.reset();
     },
   };

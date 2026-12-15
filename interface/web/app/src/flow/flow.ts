@@ -36,7 +36,7 @@ export function show(
   host: HTMLElement,
   view: View,
   flow: Flow,
-  options?: { mode?: Mode; inert?: boolean; title?: (text: string) => void },
+  options?: { mode?: Mode; inert?: boolean; keepFocus?: boolean; title?: (text: string) => void },
 ): Drawing {
   const { title, ...drawn } = options ?? {};
   const drawing = way.mount(host, view, flow.state(), (does, values, item) => void flow.act(does, values, item), drawn);
@@ -85,6 +85,13 @@ export interface Core {
   run(work: (run: Run) => Promise<void>): Promise<void>;
   /** Aborts the signal of the run going, if any. */
   cancel(): void;
+  /**
+   * Signs out at the person's asking: the state is busy and every action
+   * does nothing until end answers. end gives a notice id when the session
+   * goes on; the flow then goes to the step at with that notice. A throw is
+   * reported and taken as the server's notice.
+   */
+  leave(end: () => unknown, at: string): Promise<void>;
   gate: Gate;
 }
 
@@ -118,11 +125,13 @@ export function makeFlow(
 
   /** What is shown, kept across steps. */
   let shown: Shown = {};
+  /** A sign-out the person asked for is waiting for its answer. */
+  let leaving = false;
 
   const go: Core["go"] = (step, notice, values) => {
     state = {
       step,
-      busy: busy.includes(step),
+      busy: busy.includes(step) || leaving,
       ...(notice ? { notice } : {}),
       held: gate.held(),
       values: values ?? state.values,
@@ -141,6 +150,22 @@ export function makeFlow(
     },
     gate,
     cancel: () => going?.controller.abort(),
+    async leave(end, at) {
+      if (leaving) return;
+      leaving = true;
+      state = { ...state, busy: true };
+      emit();
+      let notice: unknown;
+      try {
+        notice = await end();
+      } catch (e) {
+        reportError(e);
+        notice = "server";
+      }
+      leaving = false;
+      if (typeof notice === "string") go(at, { id: notice });
+      else go(state.step, state.notice);
+    },
     async run(work) {
       await gate.run(() => {
         const mine = generation;
@@ -161,7 +186,12 @@ export function makeFlow(
 
   const flow: Flow = {
     state: () => state,
-    act: (does, values = {}, item) => act(core, does, values, item),
+    act: async (does, values = {}, item) => {
+      // While a sign-out waits, nothing is done: the drawing is told the
+      // state again, so a choice picked meanwhile shows what the state holds.
+      if (leaving) return emit();
+      return act(core, does, values, item);
+    },
     watch(seen) {
       watchers.add(seen);
       return () => watchers.delete(seen);

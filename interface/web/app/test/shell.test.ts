@@ -75,7 +75,7 @@ async function until(what: string, holds: () => boolean): Promise<void> {
 /** Starts a shell on a new stage, and gives what its signedIn end received. */
 function run(place: ShellPlace, ports: ShellPorts) {
   const host = stage(1280);
-  const ended: { session: Session; signOut: () => Promise<void> }[] = [];
+  const ended: { session: Session; signOut: () => void }[] = [];
   const shell = startShell(host, place, ports, { signedIn: (session, signOut) => ended.push({ session, signOut }) });
   return {
     host,
@@ -124,16 +124,17 @@ test("a new person signs in and reaches the end", async () => {
   }
 });
 
-test("signing out shows the signed-out screen", async () => {
+test("the way out the shell hands over shows the signed-out screen", async () => {
   const ports = shellPorts({ ok: true, value: SESSION });
   const place = placeAt("/", "", ports.calls);
   const page = run(place, ports);
   try {
     await until("signedIn is called", () => page.ended.length === 1);
-    await page.ended[0]!.signOut();
-    ok(ports.calls.includes("identity.logout"), `no logout: ${ports.calls}`);
+    page.ended[0]!.signOut();
     same(place.pathname, "/signed-out", "the address");
     await until("the signed-out screen is drawn", () => title(page.host) === "You're signed out");
+    // The signed-in part asks the sign-in node; the shell only shows the screen.
+    ok(!ports.calls.includes("identity.logout"), `a logout from the shell: ${ports.calls}`);
     // Its action goes back to what / shows: here, a session again.
     await pressPrimary(page.host);
     await until("signedIn is called again", () => page.ended.length === 2);

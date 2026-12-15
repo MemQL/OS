@@ -1,5 +1,6 @@
 // The page's shell: it shows the screen the address names, keeps the session
-// in memory, and hands a signed-in person to the page with a way to sign out.
+// in memory, and hands a signed-in person to the page with the way to the
+// signed-out screen.
 // It writes nothing to the browser's storage or cookies. Every screen it draws
 // names its step and its brand in the page's title.
 import type { Ports, Session } from "./ports";
@@ -10,7 +11,7 @@ import type { ViewPort } from "./http/views";
 import { callEnd, makeFlow, show, type Flow } from "./flow/flow";
 import { SIGN_IN_STEPS, signInFlow } from "./flow/signin";
 import { ADD_PASSKEY_STEPS, addPasskeyFlow } from "./flow/addpasskey";
-import { resume, signOut } from "./flow/session";
+import { resume } from "./flow/session";
 import builtinViews from "./builtin/views.json";
 
 /** Where the page is. replace changes the address without loading. */
@@ -29,10 +30,11 @@ export interface ShellPorts extends Ports {
  * Where the shell hands over, with the place: the path the person came to,
  * and the hash it held at load, which it gives once; and the view it read
  * before sign-in, whose brand, look and colours the person saw last, when it
- * has read one. From signedIn on, the host is the page's.
+ * has read one. From signedIn on, the host is the page's, until signedOut,
+ * which shows the signed-out screen once the session has ended.
  */
 export interface ShellEnds {
-  signedIn(session: Session, signOut: () => Promise<void>, place: ShellPlace, seen?: View): void;
+  signedIn(session: Session, signedOut: () => void, place: ShellPlace, seen?: View): void;
 }
 
 /** How long resume may take before the shell shows that it is loading, in milliseconds. */
@@ -133,12 +135,11 @@ export function startShell(host: HTMLElement, place: ShellPlace, ports: ShellPor
     return like ? { ...home, brand: like.brand, look: like.look, colours: like.colours } : home;
   };
 
-  /** Ends the session, then shows the signed-out screen. */
-  const leave = async () => {
-    await signOut(ports.identity);
+  /** Shows the signed-out screen: the session has ended. */
+  const leave = () => {
     if (stopped) return;
     place.replace("/signed-out");
-    await open("/signed-out");
+    void open("/signed-out");
   };
 
   /** Hands the session to the page, whose the host is from then on. */

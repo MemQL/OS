@@ -27,7 +27,9 @@ func sandboxWayIn(status int, location string, body []byte, page string, named b
 	case http.StatusFound:
 		prefix := page + "/sandbox#"
 		if page == "" || !strings.HasPrefix(location, prefix+"site=") {
-			return nil, fmt.Errorf("sent to %.40q, not to the page %s/sandbox", location, page)
+			// Only what comes before the # is shown: what follows may be secret.
+			before, _, _ := strings.Cut(location, "#")
+			return nil, fmt.Errorf("sent to %q, not to the page %s/sandbox", before, page)
 		}
 		values, err := url.ParseQuery(strings.TrimPrefix(location, prefix))
 		if err != nil || len(values) != 3 || len(values["site"]) != 1 || len(values["host"]) != 1 || len(values["challenge"]) != 1 {
@@ -76,6 +78,7 @@ func TestSandboxWayInReadsBothAnswers(t *testing.T) {
 		"a 401 from a node that names its page": {http.StatusUnauthorized, "", body, true},
 		"a 401 with no values":                  {http.StatusUnauthorized, "", []byte(`{"message":"Sign in."}`), false},
 		"a 302 to another page":                 {http.StatusFound, "https://os.other.test/sandbox#site=" + site + "&host=" + host + "&challenge=" + challenge, nil, false},
+		"a 302 to a short address":              {http.StatusFound, "https://o.test/sandbox#site=" + site + "&host=" + host + "&challenge=" + challenge, nil, false},
 		"a 302 with the values out of order":    {http.StatusFound, page + "/sandbox#site=" + site + "&challenge=" + challenge + "&host=" + host, nil, true},
 		"a 302 with a fourth value":             {http.StatusFound, location + "&ticket=x", nil, true},
 		"a 200":                                 {http.StatusOK, "", nil, false},
@@ -84,6 +87,8 @@ func TestSandboxWayInReadsBothAnswers(t *testing.T) {
 			t.Errorf("%s: taken", name)
 		} else if strings.Contains(err.Error(), challenge) {
 			t.Errorf("%s: the refusal shows the challenge", name)
+		} else if strings.Contains(err.Error(), site[:7]) {
+			t.Errorf("%s: the refusal shows more than 6 characters of the site", name)
 		}
 	}
 }

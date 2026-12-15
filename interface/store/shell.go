@@ -53,7 +53,9 @@ func shellPlaceFor(nodeType, signIn, domain string) (p shellPlace, why string) {
 	if canonical, err := memql.CanonicalHostname(domain); err != nil || canonical != domain {
 		return shellPlace{}, "MEMQL_DOMAIN is not a domain, such as example.com"
 	}
-	return shellPlace{host: home.Host, signIn: signIn, api: "https://api." + domain}, ""
+	// The route's pattern takes a host name with no port: the mux matches the
+	// request's host without its port.
+	return shellPlace{host: home.Hostname(), signIn: signIn, api: "https://api." + domain}, ""
 }
 
 // The page's own addresses: each answers with its document, and the page
@@ -101,6 +103,8 @@ func newShell(p shellPlace, views func(context.Context, string) (view.View, erro
 }
 
 func (s *shell) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// Every answer is read as the type it names.
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	switch path := r.URL.Path; {
 	case pagePaths[path]:
 		h := w.Header()

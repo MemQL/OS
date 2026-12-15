@@ -120,3 +120,25 @@ func TestCatalogueGivesCopiesOfLists(t *testing.T) {
 		t.Error("a fact's label changed")
 	}
 }
+
+func TestScreensProblemSaysARefusal(t *testing.T) {
+	e, ok := Screen("os/screens")
+	if !ok {
+		t.Fatal("no screen os/screens")
+	}
+	for _, s := range e.Contents.Steps {
+		if s.ID != "problem" {
+			continue
+		}
+		for _, n := range s.Notices {
+			if n.ID == "refused" {
+				if n.Tone != "problem" || n.Text != "Your account can't see these screens." {
+					t.Fatalf("the notice refused is %q %q", n.Tone, n.Text)
+				}
+				return
+			}
+		}
+		t.Fatal("the step problem of os/screens has no notice refused")
+	}
+	t.Fatal("os/screens has no step problem")
+}

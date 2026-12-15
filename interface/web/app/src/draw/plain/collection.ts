@@ -57,6 +57,8 @@ export function makeList(
   const element = el("section", "mi-collection");
   element.dataset.role = "collection";
   element.setAttribute("aria-label", c.label);
+  // The focus comes here when the item whose control had it is gone.
+  element.tabIndex = -1;
   const ul = el("ul", "mi-items");
   const empty = el("p", "mi-empty", c.empty);
   const cards = new Map<string, Card>();

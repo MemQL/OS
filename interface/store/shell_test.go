@@ -58,6 +58,16 @@ func TestRouteOnlyOnTheSitesNode(t *testing.T) {
 	}
 }
 
+func TestThePageHostHasNoPort(t *testing.T) {
+	p, why := shellPlaceFor("sites", "https://identity.example.test:8443", "example.test")
+	if why != "" {
+		t.Fatalf("a sign-in address with a port: %s", why)
+	}
+	if p.host != "os.example.test" || p.signIn != "https://identity.example.test:8443" {
+		t.Errorf("a sign-in address with a port gives the place %+v", p)
+	}
+}
+
 // shellOf is the page's handler on the place of example.test, over the
 // fixture's store and the source tree given.
 func shellOf(t *testing.T, source fs.FS) (*fixture, http.Handler) {
@@ -264,6 +274,29 @@ func TestEverythingElseIsNotFound(t *testing.T) {
 			t.Errorf("%s: status %d", path, a.status)
 		}
 		noStore(t, path, a)
+	}
+}
+
+func TestEveryAnswerIsNotSniffed(t *testing.T) {
+	_, h := shellOf(t, webapp.Source())
+	tagged := ask(t, h, http.MethodGet, "/app.js", nil).header.Get("ETag")
+	for _, c := range []struct {
+		method, target string
+		header         map[string]string
+	}{
+		{http.MethodGet, "/", nil},
+		{http.MethodHead, "/screens", nil},
+		{http.MethodGet, "/app.js", nil},
+		{http.MethodGet, "/app.css", nil},
+		{http.MethodGet, "/app.js", map[string]string{"If-None-Match": tagged}},
+		{http.MethodGet, "/_interface/settings.json", nil},
+		{http.MethodGet, "/_interface/view?screen=identity/sign-in", nil},
+		{http.MethodGet, "/_interface/view?screen=nosuch", nil},
+		{http.MethodGet, "/nosuch", nil},
+	} {
+		if a := ask(t, h, c.method, c.target, c.header); a.header.Get("X-Content-Type-Options") != "nosniff" {
+			t.Errorf("%s %s (status %d): X-Content-Type-Options %q", c.method, c.target, a.status, a.header.Get("X-Content-Type-Options"))
+		}
 	}
 }
 

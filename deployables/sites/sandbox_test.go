@@ -228,7 +228,7 @@ func TestEnterPageNeedsNoPass(t *testing.T) {
 			t.Fatalf("%s: %d %q", target, rr.Code, rr.Header().Get("Content-Type"))
 		}
 		if rr.Header().Get("Cache-Control") != "no-store" || len(rr.Result().Cookies()) != 0 {
-			t.Fatalf("%s: cacheable or sets a cookie: %v", target, rr.Header())
+			t.Fatalf("%s: cacheable or sets a cookie: Cache-Control %q, %d cookies", target, rr.Header().Get("Cache-Control"), len(rr.Result().Cookies()))
 		}
 		for name, value := range map[string]string{
 			"Referrer-Policy": "no-referrer", "Cross-Origin-Resource-Policy": "same-origin", "X-Robots-Tag": "noindex, nofollow",
@@ -244,7 +244,7 @@ func TestEnterPageNeedsNoPass(t *testing.T) {
 		}
 		body := rr.Body.Bytes()
 		if target == "/_memql/sandbox/enter" {
-			for _, want := range []string{"<title>Opening the sandbox</title>", `<p id="state">Opening the sandbox.</p>`, `<script src="/_memql/sandbox/enter.js"></script>`} {
+			for _, want := range []string{"<title>Opening the sandbox</title>", `<p id="state" role="status">Opening the sandbox.</p>`, `<script src="/_memql/sandbox/enter.js"></script>`} {
 				if !strings.Contains(string(body), want) {
 					t.Fatalf("the page lacks %q", want)
 				}

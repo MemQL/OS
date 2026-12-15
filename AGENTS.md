@@ -15,7 +15,7 @@ copy.
 |---|---|
 | `make test` | Runs DSL lint, the generated client checks, the interface app's type check and the native Go suite. Needs Node for the type check. |
 | `make test-client` | Generates the Deployables Go client with the linter's tooling pin and tests its public calls headlessly. |
-| `make test-web` | Runs the WebAssembly acceptance tests, the interface app's browser tests and the sandbox's ticket page in headless Chromium. |
+| `make test-web` | Runs the interface app's type check, then the WebAssembly acceptance tests, the interface app's browser tests and the sandbox's ticket page in headless Chromium. Needs Node for the type check. |
 | `make web-types` | Checks the interface app's TypeScript with the pinned compiler. Needs Node. |
 | `make interface-preview` | Opens the generated sign-in screens in every version, look and mode on this machine, against a stand-in for the sign-in node. `PREVIEW_FLAGS="-kit <file>"` adds a brand kit from a file. |
 | `make lint` | Lints the apps' DSL with today's linter. |

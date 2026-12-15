@@ -12,6 +12,9 @@ import { setTokens } from "./tokens";
 /** The inert drawings mounted on the page so far. */
 let inertMounted = 0;
 
+/** The hosts a drawing a person can use has been mounted in: a later one there takes another's place. */
+const hosted = new WeakSet<HTMLElement>();
+
 /**
  * A selector that finds the control again once it is drawn anew: an action,
  * an item's action, a radio button or a text box. null for anything else.
@@ -44,14 +47,19 @@ function sameRecord(a: Record<string, string> = {}, b: Record<string, string> = 
  *
  * Within one step, a change of the notice, the facts, the options or the
  * items draws again only the role it changes, and focus stays on the control
- * that has it. An item's preview is drawn with this same way, inert.
+ * that has it; when that control is no longer drawn, focus goes to its item's
+ * first action still drawn, else to the list, and for a control of no item to
+ * the title. A radio button with the focus is the checked one of its group.
+ * A change of step, or a drawing that takes the place of another in the
+ * host, moves the focus to the title, unless keepFocus. An item's preview is
+ * drawn with this same way, inert.
  */
 function mount(
   host: HTMLElement,
   view: View,
   first: FlowState,
   act: (does: string, values: Record<string, string>, item?: string) => void,
-  options: { mode?: Mode; inert?: boolean } = {},
+  options: { mode?: Mode; inert?: boolean; keepFocus?: boolean } = {},
 ): Drawing {
   const a = view.arrangement;
   const { frame, elements } = makeRegions(a);
@@ -66,6 +74,8 @@ function mount(
     attributes.push(`data-${name.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase())}`);
   }
   if (options.inert) host.inert = true;
+  const replaces = !options.inert && hosted.has(host);
+  if (!options.inert) hosted.add(host);
   const idPrefix = options.inert ? `mi${++inertMounted}-` : "";
   host.replaceChildren(frame);
 
@@ -178,7 +188,9 @@ function mount(
     const before = drawn;
     const changed = before?.step !== next.step;
     const active = document.activeElement;
-    const key = active && host.contains(active) && active.closest(".mi") === host ? focusKey(active) : null;
+    const mine = active && host.contains(active) && active.closest(".mi") === host ? active : null;
+    const key = mine ? focusKey(mine) : null;
+    const item = mine?.closest<HTMLElement>("li[data-item]")?.dataset.item;
     state = next;
     if (!before || changed) {
       drawAll();
@@ -195,14 +207,23 @@ function mount(
     }
     drawn = next;
     mark();
+    const title = () => own<HTMLElement>('[data-role="title"]')[0];
     if (changed && before) {
-      own<HTMLElement>('[data-role="title"]')[0]?.focus();
-    } else if (key && !host.contains(document.activeElement)) {
-      own<HTMLElement>(key)[0]?.focus();
+      title()?.focus();
+    } else if (key && before && !host.contains(document.activeElement)) {
+      const q = item === undefined ? "" : `li[data-item="${CSS.escape(item)}"]`;
+      const again = own<HTMLElement>(key)[0] ?? (q ? own<HTMLElement>(`${q} [data-item-action]`)[0] : undefined);
+      const fallback = item === undefined ? title() : list?.element;
+      (again ?? fallback)?.focus();
+    }
+    const radio = document.activeElement;
+    if (radio instanceof HTMLInputElement && radio.type === "radio" && !radio.checked && radio.closest(".mi") === host) {
+      own<HTMLInputElement>(`input[name="${CSS.escape(radio.name)}"]:checked`)[0]?.focus();
     }
   };
 
   update(first);
+  if (replaces && !options.keepFocus) own<HTMLElement>('[data-role="title"]')[0]?.focus();
 
   return {
     update,

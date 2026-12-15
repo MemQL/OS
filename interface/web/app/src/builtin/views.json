@@ -1291,6 +1291,11 @@
           "title": "That didn't work",
           "notices": [
             {
+              "id": "refused",
+              "tone": "problem",
+              "text": "Your account can't see these screens."
+            },
+            {
               "id": "unreachable",
               "tone": "problem",
               "text": "Can't reach the instance. Check your connection, then try again."

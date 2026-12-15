@@ -54,12 +54,13 @@ export function readSandboxLink(hash: string, ownHost: string): SandboxLink | "i
 /**
  * The sandbox flow for the link. It asks for a ticket at once, unless the
  * link is not valid, and leaves with it. The address it leaves for is made
- * from the host of the link, never from what the API answered.
+ * from the host of the link, never from what the API answered. Sign out is
+ * busy until ends.signOut answers: a notice it gives is shown on problem.
  */
 export function sandboxFlow(
   api: ApiPort,
   link: SandboxLink | "invalid",
-  ends: { leave(address: string): void; openHome(): void; signOut(): void },
+  ends: { leave(address: string): void; openHome(): void; signOut(): unknown },
   options: FlowOptions = {},
 ): Flow {
   const open = (core: Core) => {
@@ -88,7 +89,7 @@ export function sandboxFlow(
       const at = core.state().step;
       if (does === "open" && at === "opening") return open(core);
       if (does === "openHome" && at === "problem") callEnd(() => ends.openHome());
-      if (does === "signOut" && at === "problem") callEnd(() => ends.signOut());
+      if (does === "signOut" && at === "problem") return core.leave(() => ends.signOut(), "problem");
     },
     "open",
   );

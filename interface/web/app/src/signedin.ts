@@ -4,7 +4,7 @@
 // the page's own in the brand last seen when that read fails or runs out of
 // time; while it waits, Loading is shown in that brand. The access token is
 // kept here, in memory only, while the person is signed in.
-import type { ApiPort, Clock, IdentityPort, Session } from "./ports";
+import type { ApiOutcome, ApiPort, Clock, IdentityPort, Result, Session } from "./ports";
 import type { View } from "./view";
 import type { Drawing, WayToDraw } from "./draw/way";
 import { VIEW_TIMEOUT_MS } from "./http/views";
@@ -12,14 +12,15 @@ import { show, type Flow } from "./flow/flow";
 import { HOME_STEPS, accountIdOf, homeFlow } from "./flow/home";
 import { SANDBOX_STEPS, readSandboxLink, sandboxFlow } from "./flow/sandbox";
 import { SCREENS_STEPS, screensFlow } from "./flow/screens";
+import { signOut as endSession } from "./flow/session";
 import { LOADING_DELAY_MS, pageTitle, still, viewFor, viewIn, type ShellPlace } from "./shell";
 
 /** What the signed-in part works with. */
 export interface SignedInDeps {
-  /** The sign-in node, whose refresh renews the session when the API says it has ended. */
+  /** The sign-in node: its refresh renews the session when the API says it has ended, its logout ends it. */
   identity: IdentityPort;
   /** The API as the person: the token of the moment, the way to renew it, and a time limit when one is given. */
-  api(token: () => string | undefined, renew: () => Promise<boolean>, timeoutMs?: number): ApiPort;
+  api(token: () => string | undefined, renew: () => Promise<Result<Session>>, timeoutMs?: number): ApiPort;
   way: WayToDraw;
   clock: Clock;
   /** The page's own host name: a sandbox's link must name a host of its domain. */
@@ -31,8 +32,9 @@ export interface SignedInDeps {
 /**
  * Shows what the place's path shows to a signed-in person: the sandbox flow
  * on /sandbox when the place held a link at load, the Screens page on
- * /screens, home on any other path. signOut is called once,
- * when the person asks or the session has ended. seen is the view the person
+ * /screens, home on any other path. signedOut shows the signed-out screen;
+ * it is called once, when the sign-in node has ended the session the person
+ * asked to end, or when the session has ended. seen is the view the person
  * saw last, if any: its brand, look and colours are kept until a screen's own
  * view is read. stop() takes the screen down, forgets the token and makes
  * anything still running change nothing.
@@ -41,26 +43,38 @@ export function startSignedIn(
   host: HTMLElement,
   place: ShellPlace,
   session: Session,
-  signOut: () => Promise<void>,
+  signedOut: () => void,
   deps: SignedInDeps,
   seen?: View,
 ): { stop(): void } {
   let token: string | undefined = session.accessToken;
-  const renew = async () => {
+  /** Once stopped, nothing asks the sign-in node to renew. */
+  const renew = async (): Promise<Result<Session>> => {
+    if (stopped) return { ok: false, failure: { kind: "unreachable" } };
     const renewed = await deps.identity.refresh();
-    if (stopped) return false;
+    if (stopped) return { ok: false, failure: { kind: "unreachable" } };
     if (renewed.ok) token = renewed.value.accessToken;
-    return renewed.ok;
+    return renewed;
   };
-  const api = deps.api(() => token, renew);
+  /** The API, where an answer that the session has ended ends it here at once. */
+  const ending = (port: ApiPort): ApiPort => {
+    const seenEnd = (o: ApiOutcome) => {
+      if (o.kind === "signedOut") ended();
+      return o;
+    };
+    return { call: (name, args) => port.call(name, args).then(seenEnd), query: (name) => port.query(name).then(seenEnd) };
+  };
+  const api = ending(deps.api(() => token, renew));
   /** The view of a screen is read within the time a view before sign-in is. */
-  const reader = deps.api(() => token, renew, VIEW_TIMEOUT_MS);
+  const reader = ending(deps.api(() => token, renew, VIEW_TIMEOUT_MS));
   // The link is read once, from the hash the page held at load.
   const link = place.pathname === "/sandbox" ? readSandboxLink(place.hash, deps.ownHost) : null;
 
   /** Counts the screens opened: work for an older one changes nothing. */
   let generation = 0;
   let stopped = false;
+  /** A screen's Sign out: the person's ask while the screen is the one open. */
+  const signOutOf = (mine: number) => () => (live(mine) ? leave() : undefined);
   /** The screen open: its flow, its Loading while it waits, and its drawing once drawn. */
   let shown: { flow: Flow; loading?: Drawing; drawing?: Drawing } | undefined;
   const live = (mine: number) => !stopped && mine === generation;
@@ -86,11 +100,45 @@ export function startSignedIn(
     clear();
   };
 
-  /** Signs out, once, whoever asks first. */
+  /** Takes the screen down and shows the signed-out screen, once. */
   const out = () => {
     if (stopped) return;
     stop();
-    signOut().catch(reportError);
+    try {
+      signedOut();
+    } catch (e) {
+      reportError(e);
+    }
+  };
+
+  /**
+   * The session has ended: the signed-out screen at once. The sign-in node
+   * is still asked to end it; a failure of that changes nothing.
+   */
+  const ended = () => {
+    if (stopped) return;
+    endSession(deps.identity).catch(reportError);
+    out();
+  };
+
+  /**
+   * The person asks to sign out. The signed-out screen comes once the
+   * sign-in node says the session is ended; otherwise the notice for why it
+   * is not, and the person stays signed in where they were.
+   */
+  const leave = async (): Promise<"unreachable" | "server" | undefined> => {
+    if (stopped) return undefined;
+    let answer: Result<null> | undefined;
+    try {
+      answer = await endSession(deps.identity);
+    } catch (e) {
+      reportError(e);
+    }
+    if (stopped) return undefined;
+    if (!answer) return "server";
+    if (!answer.ok) return answer.failure.kind === "unreachable" ? "unreachable" : "server";
+    out();
+    return undefined;
   };
 
   /** The account whose views are read: known once myAccounts has answered. */
@@ -98,7 +146,6 @@ export function startSignedIn(
   const accountOf = async (): Promise<string | undefined> => {
     if (account !== undefined) return account;
     const answer = await reader.call("myAccounts");
-    if (answer.kind === "signedOut") out();
     if (answer.kind === "rows") account = accountIdOf(answer.rows);
     return account;
   };
@@ -109,7 +156,6 @@ export function startSignedIn(
     try {
       const accountId = await accountOf();
       const answer = accountId === undefined ? undefined : await reader.call("interfaceViewRead", { accountId, screen });
-      if (answer?.kind === "signedOut") out();
       if (answer?.kind === "rows" && answer.rows.length === 1) json = answer.rows[0];
     } catch (e) {
       reportError(e);
@@ -141,19 +187,20 @@ export function startSignedIn(
     const builtin = viewFor(deps.way, screen, steps);
     const options = { clock: deps.clock, words: builtin.contents.words ?? {} };
     /**
-     * A look saved: the page's view is read again and the screen drawn anew
-     * with the same flow, so what it shows stays, and the control that had
-     * the focus has it again.
+     * A look saved: the page's view is read again and, when it can be drawn,
+     * the screen is drawn anew with it and the same flow, so what it shows
+     * stays, and a step's action that had the focus has it again. When the
+     * read fails or gives no view this page can draw, the drawing stays as it
+     * stands.
      */
     const lookChanged = when(() => {
       void readView(screen, steps).then((read) => {
-        const view = read ?? builtin;
-        if (!live(mine) || !now.drawing) return;
+        if (!read || !live(mine) || !now.drawing) return;
         const active = document.activeElement;
         const action = active instanceof HTMLElement && host.contains(active) ? active.dataset.action : undefined;
         now.drawing.destroy();
         now.drawing = undefined;
-        draw(view);
+        draw(read, true);
         const again = [...host.querySelectorAll<HTMLElement>("[data-action]")].find((e) => e.dataset.action === action && e.closest(".mi") === host);
         again?.focus();
       }).catch(reportError);
@@ -161,20 +208,20 @@ export function startSignedIn(
     const device = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
     const flow =
       sandbox && link !== null
-        ? sandboxFlow(api, link, { leave: (address) => when(() => deps.leave(address))(), openHome: goTo("/"), signOut: when(out) }, { clock: deps.clock })
+        ? sandboxFlow(api, link, { leave: (address) => when(() => deps.leave(address))(), openHome: goTo("/"), signOut: signOutOf(mine) }, { clock: deps.clock })
         : screens
-          ? screensFlow(api, device, { openHome: goTo("/"), signOut: when(out), lookChanged }, options)
-          : homeFlow(api, { openScreens: goTo("/screens"), signOut: when(out) }, options);
+          ? screensFlow(api, device, { openHome: goTo("/"), signOut: signOutOf(mine), lookChanged }, options)
+          : homeFlow(api, { openScreens: goTo("/screens"), signOut: signOutOf(mine) }, options);
     const now: { flow: Flow; loading?: Drawing; drawing?: Drawing } = { flow };
     shown = now;
-    /** Draws the screen with its flow, once; Loading is taken down first. */
-    function draw(view: View) {
+    /** Draws the screen with its flow, once; Loading is taken down first. keepFocus leaves the focus where it is. */
+    function draw(view: View, keepFocus = false) {
       if (!live(mine) || now.drawing) return;
       waited();
       ranOut();
       now.loading?.destroy();
       now.loading = undefined;
-      now.drawing = show(deps.way, host, view, flow, { mode: "auto", title: pageTitle });
+      now.drawing = show(deps.way, host, view, flow, { mode: "auto", keepFocus, title: pageTitle });
       seen = view;
     }
     // Loading is not the flow's drawing: it shows the screen's first step,

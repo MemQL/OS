@@ -26,12 +26,15 @@ export interface WayToDraw {
    * Draws the view at the state in the host. act is called once for each
    * press of an action, with what it does and what was typed, and for an
    * action of an item, the item's id. inert draws a preview nobody can use.
+   * A drawing that takes the place of another in the same host moves the
+   * focus to its title, unless keepFocus; the first drawing in a host does
+   * not move it.
    */
   mount(
     host: HTMLElement,
     view: View,
     state: FlowState,
     act: (does: string, values: Record<string, string>, item?: string) => void,
-    options?: { mode?: Mode; inert?: boolean },
+    options?: { mode?: Mode; inert?: boolean; keepFocus?: boolean },
   ): Drawing;
 }

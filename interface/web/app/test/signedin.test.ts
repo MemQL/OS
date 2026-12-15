@@ -466,7 +466,10 @@ test("a drawing or a sign-out that fails is reported, not left to reject", async
     const place = { pathname: "/", hash: "", replace: () => {} };
     const ended = fakeApi({ currentUser: { kind: "signedOut" }, myAccounts: { kind: "signedOut" } });
     const ports = fakePorts();
-    const inner = startSignedIn(host, place, SESSION, () => Promise.reject(new Error("the shell could not sign out")), {
+    ports.identity.logout = () => Promise.reject(new Error("the sign-in node's port broke"));
+    const inner = startSignedIn(host, place, SESSION, () => {
+      throw new Error("the shell could not show the signed-out screen");
+    }, {
       identity: ports.identity,
       api: () => ended,
       way: plain,
@@ -475,14 +478,289 @@ test("a drawing or a sign-out that fails is reported, not left to reject", async
       leave: () => {},
     });
     try {
-      await until("the sign-out's failure is reported", () => seen.errors() === 2);
+      await until("the sign-out's failures are reported", () => seen.errors() === 3);
       await new Promise((resolve) => setTimeout(resolve, 50));
-      same([seen.errors(), seen.rejections()], [2, 0], "errors and lone rejections after a sign-out fails");
+      same([seen.errors(), seen.rejections()], [3, 0], "errors and lone rejections after a sign-out fails");
     } finally {
       inner.stop();
       unstage();
     }
   } finally {
     seen.stop();
+  }
+});
+
+/** The words of the notice on the screen's step, as the page's own view has them. */
+function noticeText(screen: string, step: string, id: string): string {
+  const contents = (builtinViews as Record<string, { contents: { steps: { id: string; notices?: { id: string; text: string }[] }[] } }>)[screen]!.contents;
+  return contents.steps.find((s) => s.id === step)!.notices!.find((n) => n.id === id)!.text;
+}
+
+const noticeOn = (host: HTMLElement) => role(host, "notices")?.querySelector("p")?.textContent ?? "";
+const logouts = (page: { ports: { calls: string[] } }) => page.ports.calls.filter((c) => c === "identity.logout").length;
+const refreshes = (page: { ports: { calls: string[] } }) => page.ports.calls.filter((c) => c === "identity.refresh").length;
+
+/** The sign-in node's logout answers each call in turn, as listed. */
+function logoutAnswers(page: { ports: ReturnType<typeof fakePorts> }, ...answers: (Result<null> | Promise<Result<null>>)[]) {
+  page.ports.identity.logout = () => {
+    page.ports.calls.push("identity.logout");
+    return Promise.resolve(answers.shift() ?? { ok: true, value: null });
+  };
+}
+
+/**
+ * A fetch for the API that answers home's calls as an instance would, and
+ * 401 to a token refuses names; every token sent is listed in sent.
+ */
+function homeFetch(refuses: (token: string) => boolean, sent: string[]): typeof fetch {
+  return (_input, init) => {
+    const token = (new Headers(init?.headers).get("Authorization") ?? "").replace(/^Bearer /, "");
+    sent.push(token);
+    if (refuses(token)) return Promise.resolve(new Response(JSON.stringify({ code: "unauthenticated" }), { status: 401 }));
+    const query = (JSON.parse(String(init?.body)) as { query: string }).query;
+    const data =
+      query === "query currentUser"
+        ? [{ displayName: "Instance Owner", role: "owner" }]
+        : query === "builtin myAccounts"
+          ? [{ myAccounts: { payload: (ACCOUNTS as { rows: unknown[] }).rows[0] } }]
+          : undefined;
+    return Promise.resolve(new Response(JSON.stringify({ result: data ? { data } : {} }), { status: 200 }));
+  };
+}
+
+const API_BASE = "https://api.example.test";
+
+test("a sign-out the sign-in node confirms shows the signed-out screen once and leaves no token", async () => {
+  const tokens: (() => string | undefined)[] = [];
+  const api = fakeApi({ currentUser: USER, myAccounts: ACCOUNTS });
+  const page = pageAt("/", "", [{ ok: true, value: SESSION }], (token) => (tokens.push(token), api));
+  try {
+    await until("home is drawn", () => page.host.dataset.step === "home");
+    own<HTMLButtonElement>(page.host, '[data-action="sign-out"]')[0]!.click();
+    await until("the signed-out screen is drawn", () => role(page.host, "title")?.textContent === "You're signed out");
+    for (let i = 0; i < 10; i++) await settled();
+    same(logouts(page), 1, "logouts");
+    same(page.reads.filter((r) => r === "identity/signed-out").length, 1, "the signed-out screen's reads");
+    same(page.address.pathname, "/signed-out", "the address");
+    ok(tokens.every((t) => t() === undefined), "the page holds a token after signing out");
+  } finally {
+    await page.stop();
+  }
+});
+
+test("a sign-out the sign-in node cannot be reached for leaves the person on home, signed in", async () => {
+  const sent: string[] = [];
+  const page = pageAt("/", "", [{ ok: true, value: SESSION }], (token, renew) => httpApi(API_BASE, token, renew, { fetch: homeFetch(() => false, sent) }));
+  logoutAnswers(page, unreachable(), { ok: true, value: null });
+  try {
+    await until("home is drawn", () => page.host.dataset.step === "home");
+    own<HTMLButtonElement>(page.host, '[data-action="sign-out"]')[0]!.click();
+    await until("home's problem is drawn", () => page.host.dataset.step === "problem");
+    for (let i = 0; i < 10; i++) await settled();
+    same(noticeOn(page.host), noticeText("os/home", "problem", "unreachable"), "the notice");
+    same(role(page.host, "title")?.textContent, "That didn't work", "the screen");
+    same(page.address.pathname, "/", "the address");
+    same(page.log, [], "the address's changes");
+    same(logouts(page), 1, "logouts");
+
+    page.ports.clock.advance(PAUSE_MS);
+    const before = sent.length;
+    primaries(page.host)[0]!.click();
+    await until("home is drawn again", () => page.host.dataset.step === "home");
+    ok(sent.length > before, "no call was made after the failed sign-out");
+    ok(sent.slice(before).every((t) => t === SESSION.accessToken), "a call after the failed sign-out carried another token, or none");
+
+    own<HTMLButtonElement>(page.host, '[data-action="sign-out"]')[0]!.click();
+    await until("the signed-out screen is drawn", () => role(page.host, "title")?.textContent === "You're signed out");
+    same(logouts(page), 2, "logouts after the second press");
+    same(page.address.pathname, "/signed-out", "the address after the second press");
+  } finally {
+    await page.stop();
+  }
+});
+
+test("a sign-out the sign-in node cannot be reached for leaves the person on the Screens page with its list", async () => {
+  const tokens: (() => string | undefined)[] = [];
+  const api = fakeApi({ ...screensAnswers(fakeScreens(), () => ({ kind: "failed", reference: "" })), currentUser: USER, myAccounts: ACCOUNTS });
+  const page = pageAt("/screens", "", [{ ok: true, value: SESSION }], (token) => (tokens.push(token), api));
+  logoutAnswers(page, unreachable(), refused(503, "server"), { ok: true, value: null });
+  try {
+    await until("the Screens page is drawn", () => page.host.dataset.step === "manage");
+    for (const [press, notice] of [[1, "unreachable"], [2, "server"]] as [number, string][]) {
+      own<HTMLButtonElement>(page.host, '[data-action="sign-out"]')[0]!.click();
+      await until(`the notice after press ${press} is drawn`, () => noticeOn(page.host) === noticeText("os/screens", "manage", notice));
+      same(page.host.dataset.step, "manage", `the step after press ${press}`);
+      same(own(page.host, "li[data-item]").length, 3, `the versions drawn after press ${press}`);
+      same(page.address.pathname, "/screens", `the address after press ${press}`);
+      ok(tokens.every((t) => t() === SESSION.accessToken), `the token was not kept after press ${press}`);
+    }
+    own<HTMLButtonElement>(page.host, '[data-action="sign-out"]')[0]!.click();
+    await until("the signed-out screen is drawn", () => role(page.host, "title")?.textContent === "You're signed out");
+    same(logouts(page), 3, "logouts");
+  } finally {
+    await page.stop();
+  }
+});
+
+test("while the logout call is out the screen stays drawn and busy", async () => {
+  const answer = later<Result<null>>();
+  const api = fakeApi({ currentUser: USER, myAccounts: ACCOUNTS });
+  const page = pageAt("/", "", [{ ok: true, value: SESSION }], () => api);
+  logoutAnswers(page, answer.call());
+  try {
+    await until("home is drawn", () => page.host.dataset.step === "home");
+    own<HTMLButtonElement>(page.host, '[data-action="sign-out"]')[0]!.click();
+    for (let i = 0; i < 5; i++) await settled();
+    same(page.host.dataset.step, "home", "the step while the call is out");
+    same(role(page.host, "title")?.textContent, "You're signed in", "the title while the call is out");
+    same(own(page.host, "main")[0]?.getAttribute("aria-busy"), "true", "busy while the call is out");
+    own<HTMLButtonElement>(page.host, '[data-action="screens"]')[0]!.click();
+    own<HTMLButtonElement>(page.host, '[data-action="sign-out"]')[0]!.click();
+    for (let i = 0; i < 5; i++) await settled();
+    same(page.address.pathname, "/", "the address after a press while the call is out");
+    same(logouts(page), 1, "logouts while the call is out");
+    answer.answer({ ok: true, value: null });
+    await until("the signed-out screen is drawn", () => role(page.host, "title")?.textContent === "You're signed out");
+  } finally {
+    await page.stop();
+  }
+});
+
+test("a renewal that cannot be had leaves the person signed in, with the notice", async () => {
+  const cases: [string, Result<Session>, string][] = [
+    ["no answer", unreachable(), "unreachable"],
+    ["status 500", refused(500, "server"), "server"],
+    ["status 429", refused(429, "rate_limited"), "server"],
+  ];
+  for (const [what, trouble, notice] of cases) {
+    const sent: string[] = [];
+    let up = false;
+    const page = pageAt("/", "", [], (token, renew) => httpApi(API_BASE, token, renew, { fetch: homeFetch((t) => t === SESSION.accessToken, sent) }));
+    let first = true;
+    page.ports.identity.refresh = () => {
+      page.ports.calls.push("identity.refresh");
+      const answer: Result<Session> = first ? { ok: true, value: SESSION } : up ? { ok: true, value: { accessToken: "access-2", expiresIn: 900 } } : trouble;
+      first = false;
+      return Promise.resolve(answer);
+    };
+    try {
+      await until(`home's problem is drawn after ${what}`, () => page.host.dataset.step === "problem");
+      for (let i = 0; i < 10; i++) await settled();
+      same(noticeOn(page.host), noticeText("os/home", "problem", notice), `the notice after ${what}`);
+      same([page.address.pathname, logouts(page)], ["/", 0], `the address and logouts after ${what}`);
+      up = true;
+      page.ports.clock.advance(PAUSE_MS);
+      primaries(page.host)[0]!.click();
+      await until(`home is drawn once the node is back after ${what}`, () => page.host.dataset.step === "home");
+      ok(factsText(page.host).includes("Instance Owner"), `the facts after ${what}: ${factsText(page.host)}`);
+      ok(sent[sent.length - 1] === "access-2", `the last call after ${what} did not carry the renewed token`);
+    } finally {
+      await page.stop();
+    }
+  }
+});
+
+test("after the signed-in part has stopped a 401 asks for no renewal", async () => {
+  let refusing = false;
+  let port: ApiPort | undefined;
+  const page = pageAt("/", "", [{ ok: true, value: SESSION }], (token, renew) => (port = httpApi(API_BASE, token, renew, { fetch: homeFetch(() => refusing, []) })));
+  await until("home is drawn", () => page.host.dataset.step === "home");
+  await page.stop();
+  const before = refreshes(page);
+  refusing = true;
+  await port!.query("currentUser");
+  same(refreshes(page), before, "refreshes after the stop");
+});
+
+test("after sign-in each new screen's title takes the focus", async () => {
+  const api = fakeApi({ ...screensAnswers(fakeScreens(), () => ({ kind: "failed", reference: "" })), currentUser: USER, myAccounts: ACCOUNTS });
+  const page = pageAt("/", "", [NO_SESSION, { ok: true, value: SESSION }], () => api);
+  const title = () => role(page.host, "title");
+  try {
+    await until("sign-in is drawn", () => page.host.dataset.step === "start");
+    ok(document.activeElement !== title(), "the first drawing took the focus");
+    primaries(page.host)[0]!.click();
+    await until("home is drawn", () => page.host.dataset.step === "home");
+    ok(document.activeElement === title(), `after sign-in the focus is on ${document.activeElement?.outerHTML.slice(0, 60)}`);
+    primaries(page.host)[0]!.click();
+    await until("the Screens page is drawn", () => page.host.dataset.step === "manage");
+    ok(document.activeElement === title(), `on the Screens page the focus is on ${document.activeElement?.outerHTML.slice(0, 60)}`);
+    page.ports.clock.advance(PAUSE_MS);
+    own<HTMLButtonElement>(page.host, '[data-action="home"]')[0]!.click();
+    await until("home is drawn again", () => page.host.dataset.step === "home");
+    ok(document.activeElement === title(), `back on home the focus is on ${document.activeElement?.outerHTML.slice(0, 60)}`);
+    own<HTMLButtonElement>(page.host, '[data-action="sign-out"]')[0]!.click();
+    await until("the signed-out screen is drawn", () => title()?.textContent === "You're signed out");
+    ok(document.activeElement === title(), `on the signed-out screen the focus is on ${document.activeElement?.outerHTML.slice(0, 60)}`);
+  } finally {
+    await page.stop();
+  }
+});
+
+test("the first drawing after a load leaves the focus where the browser put it", async () => {
+  const outside = document.createElement("button");
+  document.body.append(outside);
+  try {
+    for (const [what, refreshes] of [["on return", [{ ok: true, value: SESSION }]], ["before sign-in", [NO_SESSION]]] as [string, Result<Session>[]][]) {
+      outside.focus();
+      const page = pageAt("/", "", refreshes, () => fakeApi({ currentUser: USER, myAccounts: ACCOUNTS }));
+      try {
+        await until(`a screen is drawn ${what}`, () => page.host.dataset.step === "home" || page.host.dataset.step === "start");
+        await settled();
+        ok(document.activeElement === outside, `${what} the focus is on ${document.activeElement?.outerHTML.slice(0, 60)}`);
+      } finally {
+        await page.stop();
+      }
+    }
+  } finally {
+    outside.remove();
+  }
+});
+
+test("Loading and the screen after it each take the focus after sign-in", async () => {
+  const slow = later<ApiOutcome>();
+  const { page } = await signedInWaiting({ interfaceViewRead: () => slow.call() });
+  try {
+    page.ports.clock.advance(LOADING_DELAY_MS);
+    await until("Loading is drawn", () => page.host.dataset.step === "loading");
+    ok(document.activeElement === role(page.host, "title"), `while loading the focus is on ${document.activeElement?.outerHTML.slice(0, 60)}`);
+    slow.answer(homeOnTop("Example Brand"));
+    await until("home is drawn", () => page.host.dataset.step === "home");
+    ok(document.activeElement === role(page.host, "title"), `on home the focus is on ${document.activeElement?.outerHTML.slice(0, 60)}`);
+  } finally {
+    await page.stop();
+  }
+});
+
+test("a look saved whose page cannot be read again leaves the drawing as it stands", async () => {
+  const instance = fakeScreens();
+  const ownReads: ApiOutcome[] = [viewNamed("os/screens", "Quiet Brand") as ApiOutcome, { kind: "failed", reference: "ERR-1" }];
+  const api = fakeApi({ ...screensAnswers(instance, () => ownReads.shift() ?? { kind: "unreachable" }), currentUser: USER, myAccounts: ACCOUNTS });
+  const drawing = counted();
+  const page = pageAt("/screens", "", [{ ok: true, value: SESSION }], () => api, { way: drawing.way });
+  try {
+    await until("the Screens page is drawn", () => page.host.dataset.step === "manage");
+    page.ports.clock.advance(PAUSE_MS);
+    own<HTMLInputElement>(page.host, 'input[name="look"][value="paper"]')[0]!.click();
+    await until("the look is read", () => api.calls.some((c) => c.includes('look: "paper"')));
+    await settled();
+    page.ports.clock.advance(PAUSE_MS);
+    const style = page.host.getAttribute("style");
+    const mounts = drawing.mounts.length;
+    const titled = document.title;
+    const use = own<HTMLButtonElement>(page.host, '[data-action="use-look"]')[0]!;
+    use.focus();
+    use.click();
+    await until("the page's view is read again", () => api.calls.filter((c) => c === 'builtin interfaceViewRead(accountId: "self", screen: "os/screens")').length === 2);
+    for (let i = 0; i < 10; i++) await settled();
+    same(instance.look(), "paper", "the look saved");
+    ok(role(page.host, "brand")?.textContent?.includes("Quiet Brand"), `the brand: ${role(page.host, "brand")?.textContent}`);
+    same(page.host.getAttribute("style"), style, "the colours");
+    same(document.title, titled, "the title");
+    same(drawing.mounts.length, mounts, "the mounts");
+    ok(document.activeElement === use, `the focus is on ${document.activeElement?.outerHTML.slice(0, 60)}`);
+    same(role(page.host, "notices")?.textContent, "Saved.", "the notice");
+  } finally {
+    await page.stop();
   }
 });

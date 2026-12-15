@@ -14,8 +14,10 @@ test("returning with no session asks to sign in", async () => {
   same(await resume(fakePorts({ refresh: unreachable() }).identity), null, "when unreachable");
 });
 
-test("signing out ends the session even when the call fails", async () => {
-  const ports = fakePorts({ logout: unreachable() });
-  await signOut(ports.identity);
-  same(ports.calls, ["identity.logout"], "calls");
+test("signing out gives the sign-in node's answer", async () => {
+  const ended = fakePorts();
+  same(await signOut(ended.identity), { ok: true, value: null }, "when the node ends the session");
+  same(ended.calls, ["identity.logout"], "calls");
+  same(await signOut(fakePorts({ logout: unreachable() }).identity), unreachable(), "when the node cannot be reached");
+  same(await signOut(fakePorts({ logout: refused(503, "server") }).identity), refused(503, "server"), "when the node could not end it");
 });

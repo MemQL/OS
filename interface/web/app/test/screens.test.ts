@@ -287,7 +287,7 @@ test("Use this look saves it and redraws the page in it", async () => {
   same(page.flow.state().values["look"], "paper", "the look chosen");
 });
 
-test("a second press while a call runs does nothing, and a choice changed meanwhile is not applied", async () => {
+test("a press of a button while a call runs does nothing", async () => {
   const instance = fakeScreens();
   const slow = later<ApiOutcome>();
   const page = screensWith(instance, { interfaceVersionVote: () => slow.call() });
@@ -300,20 +300,17 @@ test("a second press while a call runs does nothing, and a choice changed meanwh
   pause(page);
   const calls = page.api.calls.length;
   await page.flow.act("like", {}, second);
+  await page.flow.act("dislike", {}, second);
   await page.flow.act("makeDefault", {}, second);
   await page.flow.act("generateMore");
   await page.flow.act("useLook");
-  await page.flow.act("pickScreen", { screen: "os/home", look: "quiet", mode: "light" });
-  await page.flow.act("pickLook", { screen: "identity/sign-in", look: "paper", mode: "light" });
-  await page.flow.act("pickMode", { screen: "identity/sign-in", look: "quiet", mode: "dark" });
   same(page.api.calls.length, calls, "calls made while one runs");
-  same(page.flow.state().values, { screen: "identity/sign-in", look: "quiet", mode: "light" }, "the choices while one runs");
-  ok(items(page.flow).every((i) => i.preview?.mode === "light"), "the mode was applied while a call ran");
   slow.answer(await asInstance(instance, "interfaceVersionVote", { screen: "identity/sign-in", versionId: first!, value: "like" }));
   await voting;
   same(page.flow.state().busy, false, "busy after the vote");
   same(item(page.flow, first!).on, ["like"], "the vote's answer");
-  same(page.flow.state().values, { screen: "identity/sign-in", look: "quiet", mode: "light" }, "the choices after");
+  same(item(page.flow, second!).on ?? [], [], "the second version's votes");
+  same(sent(page.api.calls, "interfaceDefaultSelect").length + sent(page.api.calls, "interfaceVersionGenerate").length + sent(page.api.calls, "interfaceAppearanceSet").length, 0, "changes sent");
 });
 
 test("a refusal says You can't change this; another failure shows its reference", async () => {
@@ -401,7 +398,7 @@ test("the Screens page shows a problem when it cannot load, and loads again on T
 
   const refused = screensWith(fakeScreens(), { interfaceVersionList: { kind: "refused", code: "PermissionDenied", reference: "ERR-5" } });
   await settled();
-  same([refused.flow.state().step, refused.flow.state().notice], ["problem", { id: "server", reference: "ERR-5" }], "a person who is not a member");
+  same([refused.flow.state().step, refused.flow.state().notice], ["problem", { id: "refused", reference: "ERR-5" }], "a person who is not a member");
 });
 
 test("a session ended elsewhere signs out", async () => {
@@ -561,4 +558,337 @@ test("the Screens page loads again after a reset within the gate's pause", async
   await settled();
   same(page.flow.state().step, "manage", "the step after the reset");
   same(page.api.calls.filter((c) => c.startsWith("builtin interfaceAppearanceRead(")).length, 2, "appearance reads");
+});
+
+/** Lets every answer the fakes have given be taken up. */
+async function settle(times = 10): Promise<void> {
+  for (let i = 0; i < times; i++) await settled();
+}
+
+/** The Screens page on a fake instance, drawn the plain way on a new stage. */
+function drawnScreens(instance: ReturnType<typeof fakeScreens>, more: Record<string, ApiAnswer> = {}) {
+  const page = screensWith(instance, more);
+  const host = stage(1280);
+  const drawing = show(plain, host, SCREENS_VIEW, page.flow);
+  const radio = (name: string, value: string) => own<HTMLInputElement>(host, `input[name="${name}"][value="${value}"]`)[0]!;
+  /** Picks the option the way a person does: the radio takes the focus, then the click. */
+  const pick = (name: string, value: string) => {
+    const r = radio(name, value);
+    r.focus();
+    r.click();
+    return r;
+  };
+  const checked = (name: string) => own<HTMLInputElement>(host, `input[name="${name}"]:checked`)[0]?.value;
+  const button = (id: string, action: string) => own<HTMLButtonElement>(host, `li[data-item="${id}"] [data-item-action="${action}"]`)[0]!;
+  const busy = () => own(host, "main")[0]?.getAttribute("aria-busy") === "true";
+  const notice = () => own(host, '[data-role="notices"] p')[0]?.textContent ?? "";
+  return {
+    ...page,
+    host,
+    radio,
+    pick,
+    checked,
+    button,
+    busy,
+    notice,
+    stop() {
+      drawing.destroy();
+      unstage();
+    },
+  };
+}
+
+const listsOf = (calls: string[], screen: string) => calls.filter((c) => c === `builtin interfaceVersionList(accountId: "self", screen: "${screen}")`).length;
+const viewsOf = (calls: string[], screen: string) => calls.filter((c) => c.startsWith(`builtin interfaceViewRead(accountId: "self", screen: "${screen}"`)).length;
+
+/** The words of the notice on the step of os/screens. */
+function screensNotice(step: string, id: string): string {
+  return SCREENS_VIEW.contents.steps.find((s) => s.id === step)!.notices!.find((n) => n.id === id)!.text;
+}
+
+test("a pick made while a like is out stays checked and focused, and is read once the like answers", async () => {
+  const instance = fakeScreens();
+  const slow = later<ApiOutcome>();
+  const page = drawnScreens(instance, { interfaceVersionVote: () => slow.call() });
+  try {
+    await settle();
+    const first = items(page.flow)[0]!.id;
+    pause(page);
+    page.button(first, "like").click();
+    await settle();
+    const home = page.pick("screen", "os/home");
+    await settle();
+    ok(home.checked, "the radio picked is not checked while the like is out");
+    ok(document.activeElement === home, `the focus is on ${document.activeElement?.outerHTML.slice(0, 80)}`);
+    ok(page.busy(), "the page is not busy while the pick waits");
+    same(listsOf(page.api.calls, "os/home"), 0, "home's lists read while the like is out");
+    slow.answer(await asInstance(instance, "interfaceVersionVote", { screen: "identity/sign-in", versionId: first, value: "like" }));
+    await settle();
+    ok(home.checked && document.activeElement === home, "the pick after the like answered");
+    page.clock.advance(PAUSE_MS);
+    await settle();
+    same([listsOf(page.api.calls, "os/home"), viewsOf(page.api.calls, "os/home")], [1, 1], "home's list and view read");
+    same(items(page.flow).map((i) => i.id), instance.versions("os/home").map((v) => v.id), "the versions shown");
+    same(own(page.host, "li[data-item]").length, instance.versions("os/home").length, "the versions drawn");
+    same(page.checked("screen"), "os/home", "the screen checked");
+    ok(document.activeElement === page.radio("screen", "os/home"), "the focus after the read");
+    ok(!page.busy(), "busy after the read");
+  } finally {
+    page.stop();
+  }
+});
+
+test("three picks inside the pause read only the last", async () => {
+  const instance = fakeScreens();
+  const page = drawnScreens(instance);
+  try {
+    await settle();
+    const calls = page.api.calls.length;
+    for (const screen of ["os/home", "identity/add-passkey", "os/screens"]) {
+      page.pick("screen", screen);
+      await settle();
+    }
+    same(page.api.calls.length, calls, "calls inside the pause");
+    same(page.checked("screen"), "os/screens", "the screen checked inside the pause");
+    page.clock.advance(PAUSE_MS);
+    await settle();
+    same(
+      page.api.calls.slice(calls),
+      ['builtin interfaceVersionList(accountId: "self", screen: "os/screens")', 'builtin interfaceViewRead(accountId: "self", screen: "os/screens", look: "quiet")'],
+      "the calls after the pause",
+    );
+    same(items(page.flow).map((i) => i.id), instance.versions("os/screens").map((v) => v.id), "the versions shown");
+    same(page.flow.state().values["screen"], "os/screens", "the screen chosen");
+  } finally {
+    page.stop();
+  }
+});
+
+test("a pick whose read cannot reach the instance goes back, with the notice, and the checked radio has the focus", async () => {
+  const instance = fakeScreens();
+  const page = drawnScreens(instance, {
+    interfaceVersionList: (args) => (args["screen"] === "os/home" ? { kind: "unreachable" } : asInstance(instance, "interfaceVersionList", args as Record<string, string>)),
+  });
+  try {
+    await settle();
+    pause(page);
+    page.pick("screen", "os/home");
+    await settle();
+    same(page.flow.state().values["screen"], "identity/sign-in", "the screen chosen");
+    same(page.checked("screen"), "identity/sign-in", "the screen checked");
+    ok(document.activeElement === page.radio("screen", "identity/sign-in"), `the focus is on ${document.activeElement?.outerHTML.slice(0, 80)}`);
+    same(page.flow.state().notice, { id: "unreachable" }, "the notice");
+    same(page.notice(), screensNotice("manage", "unreachable"), "the notice drawn");
+    same(items(page.flow).map((i) => i.id), instance.versions("identity/sign-in").map((v) => v.id), "the versions shown");
+  } finally {
+    page.stop();
+  }
+});
+
+test("an answer for a pick no longer the latest changes nothing", async () => {
+  const instance = fakeScreens();
+  const slow = later<ApiOutcome>();
+  const page = drawnScreens(instance, {
+    interfaceVersionList: (args) => (args["screen"] === "os/home" ? slow.call() : asInstance(instance, "interfaceVersionList", args as Record<string, string>)),
+  });
+  try {
+    await settle();
+    pause(page);
+    page.pick("screen", "os/home");
+    await settle();
+    page.pick("screen", "identity/add-passkey");
+    await settle();
+    slow.answer(await asInstance(instance, "interfaceVersionList", { screen: "os/home" }));
+    await settle();
+    same(items(page.flow).map((i) => i.id), instance.versions("identity/sign-in").map((v) => v.id), "the versions once the abandoned pick answers");
+    same(page.checked("screen"), "identity/add-passkey", "the screen checked");
+    page.clock.advance(PAUSE_MS);
+    await settle();
+    same(items(page.flow).map((i) => i.id), instance.versions("identity/add-passkey").map((v) => v.id), "the versions of the latest pick");
+    same(listsOf(page.api.calls, "os/home"), 1, "home's lists read");
+    same(page.flow.state().values["screen"], "identity/add-passkey", "the screen chosen");
+  } finally {
+    page.stop();
+  }
+});
+
+test("a pick of the preview mode while a call runs is applied at once and reads nothing", async () => {
+  const instance = fakeScreens();
+  const slow = later<ApiOutcome>();
+  const page = drawnScreens(instance, { interfaceVersionVote: () => slow.call() });
+  try {
+    await settle();
+    const first = items(page.flow)[0]!.id;
+    pause(page);
+    page.button(first, "like").click();
+    await settle();
+    const calls = page.api.calls.length;
+    page.pick("mode", "dark");
+    await settle();
+    same(page.api.calls.length, calls, "calls for the mode");
+    same(page.flow.state().values["mode"], "dark", "the mode chosen");
+    ok(items(page.flow).every((i) => i.preview?.mode === "dark"), "a preview is not dark");
+    same(page.checked("mode"), "dark", "the mode checked");
+    slow.answer(await asInstance(instance, "interfaceVersionVote", { screen: "identity/sign-in", versionId: first, value: "like" }));
+    await settle();
+    ok(items(page.flow).every((i) => i.preview?.mode === "dark"), "a preview is not dark after the like");
+  } finally {
+    page.stop();
+  }
+});
+
+test("a reset while a pick waits makes no read for it", async () => {
+  const instance = fakeScreens();
+  const page = drawnScreens(instance);
+  try {
+    await settle();
+    page.pick("screen", "os/home");
+    await settle();
+    page.flow.reset();
+    await settle();
+    page.clock.advance(PAUSE_MS * 2);
+    await settle();
+    same([listsOf(page.api.calls, "os/home"), viewsOf(page.api.calls, "os/home")], [0, 0], "home's reads");
+    same(page.flow.state().values["screen"], "identity/sign-in", "the screen chosen");
+    same(page.checked("screen"), "identity/sign-in", "the screen checked");
+  } finally {
+    page.stop();
+  }
+});
+
+test("a change that fails while a pick waits shows its notice, then reads only the pick", async () => {
+  const instance = fakeScreens();
+  const slow = later<ApiOutcome>();
+  const page = drawnScreens(instance, { interfaceDefaultSelect: () => slow.call() });
+  try {
+    await settle();
+    const second = items(page.flow)[1]!.id;
+    pause(page);
+    page.button(second, "make-default").click();
+    await settle();
+    page.pick("screen", "os/home");
+    await settle();
+    slow.answer({ kind: "refused", code: "Internal", reference: "ERR-6" });
+    await settle();
+    same(page.flow.state().notice, { id: "server", reference: "ERR-6" }, "the change's notice");
+    same(page.checked("screen"), "os/home", "the screen checked");
+    page.clock.advance(PAUSE_MS);
+    await settle();
+    same(listsOf(page.api.calls, "identity/sign-in"), 1, "the sign-in screen's lists read");
+    same(listsOf(page.api.calls, "os/home"), 1, "home's lists read");
+    same(items(page.flow).map((i) => i.id), instance.versions("os/home").map((v) => v.id), "the versions shown");
+  } finally {
+    page.stop();
+  }
+});
+
+test("a person who is not in the account is told their account can't see these screens", async () => {
+  const denied: ApiOutcome = { kind: "refused", code: "PermissionDenied", reference: "ERR-7" };
+  for (const read of ["interfaceAppearanceRead", "interfaceVersionList", "interfaceViewRead"]) {
+    const page = drawnScreens(fakeScreens(), { [read]: denied });
+    try {
+      await settle();
+      same([page.flow.state().step, page.flow.state().notice], ["problem", { id: "refused", reference: "ERR-7" }], `the step when ${read} is refused`);
+      same(page.notice(), "Your account can't see these screens.", `the words when ${read} is refused`);
+    } finally {
+      page.stop();
+    }
+  }
+});
+
+test("a pick whose read is refused says the account can't see these screens", async () => {
+  const instance = fakeScreens();
+  const page = drawnScreens(instance, {
+    interfaceViewRead: (args) => (args["screen"] === "os/home" ? { kind: "refused", code: "PermissionDenied", reference: "ERR-8" } : asInstance(instance, "interfaceViewRead", args as Record<string, string>)),
+  });
+  try {
+    await settle();
+    pause(page);
+    page.pick("screen", "os/home");
+    await settle();
+    same(page.flow.state().step, "problem", "the step");
+    same(page.notice(), "Your account can't see these screens.", "the words");
+  } finally {
+    page.stop();
+  }
+});
+
+test("after Make default the card's Like button has the focus", async () => {
+  const page = drawnScreens(fakeScreens());
+  try {
+    await settle();
+    const second = items(page.flow)[1]!.id;
+    pause(page);
+    const button = page.button(second, "make-default");
+    button.focus();
+    button.click();
+    await settle();
+    same(item(page.flow, second).marks, ["Default"], "the mark");
+    ok(!page.button(second, "make-default"), "the button is still drawn");
+    ok(document.activeElement === page.button(second, "like"), `the focus is on ${document.activeElement?.outerHTML.slice(0, 80)}`);
+  } finally {
+    page.stop();
+  }
+});
+
+test("a person who may not manage likes a version as the instance keeps it", async () => {
+  const instance = fakeScreens({ mayManage: false });
+  const page = drawnScreens(instance);
+  try {
+    await settle();
+    const second = items(page.flow)[1]!.id;
+    pause(page);
+    page.button(second, "like").click();
+    await settle();
+    same(instance.versions("identity/sign-in")[1]!.mine, "like", "the like the instance keeps");
+    same(page.flow.state().step, "browse", "the step");
+    same(item(page.flow, second).note, "Likes 1 · Dislikes 0", "the counts");
+    same(page.button(second, "like").getAttribute("aria-pressed"), "true", "the like pressed");
+  } finally {
+    page.stop();
+  }
+});
+
+test("the Screens page works without the person's name and stops without their accounts", async () => {
+  const nameless = screensWith(fakeScreens(), { currentUser: { kind: "failed", reference: "ERR-9" } });
+  await settled();
+  same(nameless.flow.state().step, "manage", "the step without the name");
+  pause(nameless);
+  await nameless.flow.act("pickScreen", { screen: "os/home", look: "quiet", mode: "light" });
+  await settled();
+  same(items(nameless.flow)[0]!.preview?.state.facts, {}, "home's preview's facts");
+
+  const lost = screensWith(fakeScreens(), { myAccounts: { kind: "failed", reference: "ERR-10" } });
+  await settled();
+  same([lost.flow.state().step, lost.flow.state().notice], ["problem", { id: "server", reference: "ERR-10" }], "the step without the accounts");
+});
+
+test("a session ended elsewhere at a read signs out once", async () => {
+  const signedOut: ApiOutcome = { kind: "signedOut" };
+  for (const what of ["currentUser", "myAccounts"]) {
+    const page = screensWith(fakeScreens(), { [what]: signedOut });
+    await settle();
+    same(page.ended, ["signOut"], `the ends when ${what} says the session ended`);
+  }
+
+  const instance = fakeScreens();
+  const onPick = screensWith(instance, {
+    interfaceViewRead: (args) => (args["screen"] === "os/home" ? signedOut : asInstance(instance, "interfaceViewRead", args as Record<string, string>)),
+  });
+  await settle();
+  pause(onPick);
+  await onPick.flow.act("pickScreen", { screen: "os/home", look: "quiet", mode: "light" });
+  await settle();
+  same(onPick.ended, ["signOut"], "the ends at a pick's read");
+
+  const lists: (() => ApiOutcome | Promise<ApiOutcome>)[] = [() => asInstance(instance, "interfaceVersionList", { screen: "identity/sign-in" }), () => signedOut];
+  const afterChange = screensWith(fakeScreens(), {
+    interfaceDefaultSelect: { kind: "refused", code: "Internal", reference: "ERR-11" },
+    interfaceVersionList: () => lists.shift()!(),
+  });
+  await settle();
+  pause(afterChange);
+  await afterChange.flow.act("makeDefault", {}, items(afterChange.flow)[1]!.id);
+  await settle();
+  same(afterChange.ended, ["signOut"], "the ends at the read after a failed change");
 });

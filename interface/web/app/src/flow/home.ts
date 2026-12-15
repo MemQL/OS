@@ -55,9 +55,10 @@ export function factsOf(user: Loose[], mine: Loose[], words: Record<string, stri
 
 /**
  * The home flow. It loads at once, and again on load from its problem step;
- * a session that has ended calls ends.signOut.
+ * a session that has ended calls ends.signOut. Sign out calls it too, busy
+ * until it answers: a notice it gives is shown on the step problem.
  */
-export function homeFlow(api: ApiPort, ends: { openScreens(): void; signOut(): void }, options: FlowOptions = {}): Flow {
+export function homeFlow(api: ApiPort, ends: { openScreens(): void; signOut(): unknown }, options: FlowOptions = {}): Flow {
   const words = options.words ?? {};
 
   const load = (core: Core) =>
@@ -83,7 +84,7 @@ export function homeFlow(api: ApiPort, ends: { openScreens(): void; signOut(): v
       const at = core.state().step;
       if (does === "load" && (at === "loading" || at === "problem")) return load(core);
       if (does === "openScreens" && at === "home") callEnd(() => ends.openScreens());
-      if (does === "signOut" && (at === "home" || at === "problem")) callEnd(() => ends.signOut());
+      if (does === "signOut" && (at === "home" || at === "problem")) return core.leave(() => ends.signOut(), "problem");
     },
     "load",
   );

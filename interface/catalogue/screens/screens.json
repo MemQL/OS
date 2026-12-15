@@ -47,6 +47,7 @@
           { "id": "dislike", "label": "Dislike", "weight": "quiet", "does": "dislike", "toggle": true } ] } },
     { "id": "problem", "title": "That didn't work",
       "notices": [
+        { "id": "refused", "tone": "problem", "text": "Your account can't see these screens." },
         { "id": "unreachable", "tone": "problem", "text": "Can't reach the instance. Check your connection, then try again." },
         { "id": "server", "tone": "problem", "text": "Something went wrong on our side. Try again in a moment." } ],
       "actions": [

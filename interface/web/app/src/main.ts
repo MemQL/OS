@@ -46,8 +46,8 @@ startPage(
     way: plain,
   }),
   (settings) => ({
-    signedIn(session, signOut, place, seen) {
-      startSignedIn(host, place, session, signOut, {
+    signedIn(session, signedOut, place, seen) {
+      startSignedIn(host, place, session, signedOut, {
         // The same refresh as the shell's, under the same lock.
         identity: httpIdentity(settings.identity),
         api: (token, renew, timeoutMs) => httpApi(settings.api, token, renew, { timeoutMs }),

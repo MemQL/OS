@@ -41,8 +41,8 @@ const policy = "default-src 'self'; connect-src 'self'; img-src 'self' data: blo
 
 // exchange is the POST the page made with the ticket.
 type exchange struct {
-	origin, contentType string
-	body                []byte
+	origin, contentType, referer string
+	body                         []byte
 }
 
 // short is what a message may show of a secret.
@@ -51,6 +51,16 @@ func short(secret string) string {
 		return secret[:6] + "…"
 	}
 	return secret
+}
+
+// pastPath is what a message may show of an address: all of it up to the end
+// of its path, and at most 6 characters more.
+func pastPath(address string) string {
+	end := strings.IndexAny(address, "?#")
+	if end < 0 {
+		return address
+	}
+	return address[:end] + short(address[end:])
 }
 
 func TestTheEnterPageExchangesItsTicket(t *testing.T) {
@@ -94,7 +104,7 @@ func TestTheEnterPageExchangesItsTicket(t *testing.T) {
 	// browser is still on the page when it says so.
 	mux.HandleFunc("POST /_memql/sandbox/enter", func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(io.LimitReader(r.Body, 4096))
-		exchanges <- exchange{r.Header.Get("Origin"), r.Header.Get("Content-Type"), body}
+		exchanges <- exchange{r.Header.Get("Origin"), r.Header.Get("Content-Type"), r.Header.Get("Referer"), body}
 		select {
 		case place := <-places:
 			places <- place
@@ -138,6 +148,11 @@ func TestTheEnterPageExchangesItsTicket(t *testing.T) {
 	}
 	if sent.contentType != "application/json" {
 		t.Errorf("the POST's Content-Type is %q", sent.contentType)
+	}
+	// The page itself sends no referrer; the POST names the page, with no
+	// fragment, so the sites node can tell it came from its own page.
+	if want := server.URL + "/_memql/sandbox/enter"; sent.referer != want {
+		t.Errorf("the POST's Referer is %q, want the page's own address %q", pastPath(sent.referer), want)
 	}
 	var fields map[string]string
 	if err := json.Unmarshal(sent.body, &fields); err != nil || len(fields) != 1 || fields["ticket"] != ticket || string(sent.body) != `{"ticket":"`+ticket+`"}` {

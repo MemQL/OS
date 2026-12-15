@@ -61,8 +61,10 @@ func member(ctx context.Context, p people, account string) (caller, error) {
 
 // enter is the way into every operation of a person: fresh reads, a holder
 // that hears each read the engine answered only in part, and the membership
-// check. A read cut short is returned as it is, never as a refusal. The
-// operation checks the holder again before it writes and before it answers.
+// check. A read cut short is returned as it is, never as a refusal. An
+// operation that writes or lists checks the holder again before it writes and
+// before it answers. The read of a view does not: it builds the view without
+// the holder, and what it cannot read falls back, as a visitor's view does.
 func (s *service) enter(ctx context.Context, account string) (context.Context, *auth.ReadFailures, caller, error) {
 	ctx, failures := s.people.OrganizationReadContext(memql.ContextWithFreshRead(ctx))
 	c, err := member(ctx, s.people, account)

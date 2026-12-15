@@ -3,7 +3,7 @@
 // together from names and values that need no escaping; anything else is
 // refused before a request is made. The answers' shapes are those the API was
 // seen to give (research r6, section B4).
-import type { ApiOutcome, ApiPort } from "../ports";
+import type { ApiOutcome, ApiPort, Result } from "../ports";
 
 /** How long a call may take before it is unreachable, in milliseconds. */
 export const API_TIMEOUT_MS = 30_000;
@@ -83,14 +83,17 @@ function answered(body: unknown): ApiOutcome {
 }
 
 /**
- * The API at base. token gives the access token of the moment; renew
- * continues the session and says whether it did, after which token gives the
- * new one. A call that meets a 401 renews once and is sent once more.
+ * The API at base. token gives the access token of the moment; renew asks
+ * the sign-in node to continue the session and gives its answer, after which
+ * token gives the new one. A call that meets a 401 renews once and is sent
+ * once more. Only a renewal the node refuses with status 401 ends the
+ * session; one it could not be asked for is unreachable, and any other
+ * answer failed.
  */
 export function httpApi(
   base: string,
   token: () => string | undefined,
-  renew: () => Promise<boolean>,
+  renew: () => Promise<Result<unknown>>,
   options?: { fetch?: typeof fetch; timeoutMs?: number },
 ): ApiPort {
   const send = options?.fetch ?? ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, init));
@@ -133,13 +136,17 @@ export function httpApi(
   async function run(query: string): Promise<ApiOutcome> {
     const first = await once(query);
     if (first !== "renew") return first;
-    let renewed = false;
+    let renewed: Result<unknown>;
     try {
       renewed = await renew();
     } catch {
-      renewed = false;
+      return UNREACHABLE;
     }
-    if (!renewed) return SIGNED_OUT;
+    if (!renewed.ok) {
+      const f = renewed.failure;
+      if (f.kind === "unreachable") return UNREACHABLE;
+      return f.status === 401 ? SIGNED_OUT : { kind: "failed", reference: f.reference };
+    }
     const second = await once(query);
     return second === "renew" ? SIGNED_OUT : second;
   }

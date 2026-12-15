@@ -5,6 +5,7 @@
 import { test, ok, same } from "./harness";
 import { API_TIMEOUT_MS, httpApi, render } from "../src/http/api";
 import { httpIdentity } from "../src/http/identity";
+import type { Result, Session } from "../src/ports";
 
 const BASE = "https://api.example.test";
 
@@ -25,9 +26,15 @@ function answering(...answers: (Response | Error)[]) {
   return { fetch, sent };
 }
 
-/** A port with the token, a renew that fails, and the fetch. */
+/** The sign-in node's answers to a refresh: a session continued, and one it refuses with a status. */
+const RENEWED: Result<Session> = { ok: true, value: { accessToken: "new", expiresIn: 900 } };
+function refusedWith(status: number, reference = ""): Result<Session> {
+  return { ok: false, failure: { kind: "refused", status, code: status === 401 ? "invalid_grant" : "server", reference } };
+}
+
+/** A port with the token, a renew the sign-in node refuses, and the fetch. */
 function portWith(fetch: typeof globalThis.fetch, token = "token-1") {
-  return httpApi(BASE, () => token, () => Promise.resolve(false), { fetch });
+  return httpApi(BASE, () => token, () => Promise.resolve(refusedWith(401)), { fetch });
 }
 
 const NO_ROWS = { result: {} };
@@ -160,7 +167,7 @@ test("the API port renews once after a 401 and tries again", async () => {
   const port = httpApi(BASE, () => token, async () => {
     renewals++;
     token = "new";
-    return true;
+    return RENEWED;
   }, { fetch });
   same(await port.query("currentUser"), { kind: "rows", rows: [] }, "the outcome");
   same(renewals, 1, "renewals");
@@ -171,23 +178,31 @@ test("the API port renews once after a 401 and tries again", async () => {
 test("the API port reports a session that ended after a second 401", async () => {
   const twice = answering(json(401, { code: "session_revoked" }), json(401, { code: "session_revoked" }));
   let renewals = 0;
-  const port = httpApi(BASE, () => "t", async () => (renewals++, true), { fetch: twice.fetch });
+  const port = httpApi(BASE, () => "t", async () => (renewals++, RENEWED), { fetch: twice.fetch });
   same(await port.query("currentUser"), { kind: "signedOut" }, "after a second 401");
   same([renewals, twice.sent.length], [1, 2], "renewals and requests");
+});
 
-  const once = answering(json(401, { code: "session_revoked" }));
-  same(await portWith(once.fetch).query("currentUser"), { kind: "signedOut" }, "when renewing fails");
-  same(once.sent.length, 1, "requests when renewing fails");
-
-  const thrown = answering(json(401, { code: "session_revoked" }));
-  const throwing = httpApi(BASE, () => "t", () => Promise.reject(new Error("no")), { fetch: thrown.fetch });
-  same(await throwing.query("currentUser"), { kind: "signedOut" }, "when renewing throws");
+test("the API port ends the session only when the sign-in node refuses the renewal", async () => {
+  const cases: [string, () => Promise<Result<Session>>, unknown][] = [
+    ["a refusal with status 401", () => Promise.resolve(refusedWith(401)), { kind: "signedOut" }],
+    ["no answer", () => Promise.resolve({ ok: false, failure: { kind: "unreachable" } }), { kind: "unreachable" }],
+    ["a renewal that throws", () => Promise.reject(new Error("the lock failed")), { kind: "unreachable" }],
+    ["status 500", () => Promise.resolve(refusedWith(500, "ERR-500")), { kind: "failed", reference: "ERR-500" }],
+    ["status 429", () => Promise.resolve(refusedWith(429)), { kind: "failed", reference: "" }],
+    ["status 200 with no token", () => Promise.resolve(refusedWith(200)), { kind: "failed", reference: "" }],
+  ];
+  for (const [what, renew, outcome] of cases) {
+    const once = answering(json(401, { code: "unauthenticated" }));
+    same(await httpApi(BASE, () => "t", renew, { fetch: once.fetch }).query("currentUser"), outcome, `the outcome after ${what}`);
+    same(once.sent.length, 1, `requests after ${what}`);
+  }
 });
 
 test("the API port gives up after 30 seconds", async () => {
   same(API_TIMEOUT_MS, 30_000, "the time limit");
   const started = performance.now();
-  const port = httpApi(location.origin + "/_slow", () => "t", () => Promise.resolve(false), { timeoutMs: 50 });
+  const port = httpApi(location.origin + "/_slow", () => "t", () => Promise.resolve(refusedWith(401)), { timeoutMs: 50 });
   same(await port.query("currentUser"), { kind: "unreachable" }, "a call that never answers");
   ok(performance.now() - started < 1000, "took a second or more");
   const { fetch } = answering(new TypeError("Failed to fetch"));
@@ -237,7 +252,7 @@ test("two calls that both meet a 401 renew once each and both go on", async () =
       renewals++;
       const renewed = await httpIdentity(standin).refresh();
       if (renewed.ok) token = renewed.value.accessToken;
-      return renewed.ok;
+      return renewed;
     };
     return { port: httpApi(BASE, () => token, renew, { fetch: api }), renewals: () => renewals, token: () => token };
   };
