@@ -1,10 +1,16 @@
-// Measures a drawing as a browser paints it: the contrast of every piece of
-// text against what is behind it, the edges of the controls a person finds by
-// their shape, and whether the drawing fits its host. Everything is read from
-// the page with the DOM's own APIs: computed styles and boxes.
-
-/** A colour, each channel and the alpha from 0 to 1. */
-export type RGBA = readonly [number, number, number, number];
+// Measures a drawing as a browser paints it:
+// - the contrast of every piece of text against what is really painted
+//   behind it (measure.paint.ts), at 4.5, or 3 for large text;
+// - each control a person finds by its shape: its bottom edge, all four of
+//   its sides, or its fill holds 3 against what is behind it; a quiet action
+//   carries a mark that is not colour;
+// - each control's focus ring, at 3;
+// - in dark, no large area that glares;
+// - whether the drawing fits its host.
+// A colour or a case it cannot read fails the drawing ("cannot measure");
+// what it does not measure is said ("not measured").
+import { hex, luminance, type RGBA } from "./measure.colour";
+import { CannotMeasure, EDGE_STYLES, Painter, Picture, hitTestable, pagePoint, samplePoints, ways, weakest, type Builder, type Point } from "./measure.paint";
 
 /** A piece of text and how it reads against what is behind it. */
 export interface TextReading {
@@ -14,7 +20,7 @@ export interface TextReading {
   ratio: number;
   /** The floor: 4.5, or 3 for large text. */
   need: number;
-  /** The text's colour with every opacity applied, and the background, as #RRGGBB. */
+  /** The text's colour as painted, and what is behind it, as #RRGGBB. */
   fg: string;
   bg: string;
   /** Where the text is in the drawing. */
@@ -23,7 +29,7 @@ export interface TextReading {
 
 /** A problem found in a drawing. */
 export interface Finding {
-  kind: "contrast" | "edge" | "sideways" | "clipped" | "target" | "small";
+  kind: "contrast" | "edge" | "mark" | "focus" | "glare" | "cannot" | "sideways" | "clipped" | "spill" | "target" | "small";
   /** What is wrong and where, in words a person can act on. */
   message: string;
 }
@@ -34,65 +40,8 @@ const LARGE_TEXT = 3;
 const EDGE = 3;
 const TARGET = 44;
 const SMALLEST_TEXT = 12;
-
-const WHITE: RGBA = [1, 1, 1, 1];
-
-/**
- * Reads a colour as getComputedStyle gives it: rgb(), rgba(), color(srgb …),
- * #RRGGBB or transparent. null for anything else.
- */
-export function parseColour(css: string): RGBA | null {
-  const s = css.trim().toLowerCase();
-  if (s === "transparent") return [0, 0, 0, 0];
-  const h = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})?$/.exec(s);
-  if (h) {
-    const n = (x: string) => parseInt(x, 16) / 255;
-    return [n(h[1]!), n(h[2]!), n(h[3]!), h[4] ? n(h[4]) : 1];
-  }
-  const alpha = (a: string | undefined) => (a === undefined ? 1 : a.endsWith("%") ? parseFloat(a) / 100 : parseFloat(a));
-  const rgb = /^rgba?\(([^)]*)\)$/.exec(s);
-  if (rgb) {
-    const p = rgb[1]!.split(/[\s,/]+/).filter(Boolean);
-    if (p.length < 3) return null;
-    const c = (x: string) => (x.endsWith("%") ? parseFloat(x) / 100 : parseFloat(x) / 255);
-    const out: RGBA = [c(p[0]!), c(p[1]!), c(p[2]!), alpha(p[3])];
-    return out.every(Number.isFinite) ? out : null;
-  }
-  const srgb = /^color\(srgb\s+([^)]*)\)$/.exec(s);
-  if (srgb) {
-    const p = srgb[1]!.split(/[\s/]+/).filter(Boolean);
-    if (p.length < 3) return null;
-    const out: RGBA = [parseFloat(p[0]!), parseFloat(p[1]!), parseFloat(p[2]!), alpha(p[3])];
-    return out.every(Number.isFinite) ? out : null;
-  }
-  return null;
-}
-
-/** The colour on top painted over the one under it. */
-function over(top: RGBA, under: RGBA): RGBA {
-  const a = top[3] + under[3] * (1 - top[3]);
-  if (a === 0) return [0, 0, 0, 0];
-  const ch = (i: 0 | 1 | 2) => (top[i] * top[3] + under[i] * under[3] * (1 - top[3])) / a;
-  return [ch(0), ch(1), ch(2), a];
-}
-
-function luminance(c: RGBA): number {
-  const lin = (v: number) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
-  return 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2]);
-}
-
-/** The WCAG contrast ratio of two opaque colours, from 1 to 21. */
-export function contrast(a: RGBA, b: RGBA): number {
-  const la = luminance(a);
-  const lb = luminance(b);
-  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
-}
-
-/** The colour as #RRGGBB, its alpha left out. */
-export function hex(c: RGBA): string {
-  const byte = (v: number) => Math.round(Math.min(1, Math.max(0, v)) * 255).toString(16).toUpperCase().padStart(2, "0");
-  return `#${byte(c[0])}${byte(c[1])}${byte(c[2])}`;
-}
+const GLARE_AREA = 0.05;
+const GLARE_LUMINANCE = 0.2;
 
 /** The ratio cut, never rounded up, to two decimals: 4.499 reads 4.49, not 4.50. */
 function shown(ratio: number): string {
@@ -120,17 +69,18 @@ export function describe(el: Element, host: Element): string {
   const one = (e: Element) => {
     let s = e.tagName.toLowerCase();
     for (const c of e.classList) s += `.${c}`;
-    const role = e.getAttribute("data-role");
-    if (role) s += `[data-role="${role}"]`;
-    const weight = e.getAttribute("data-weight");
-    if (weight) s += `[data-weight="${weight}"]`;
+    for (const a of ["data-role", "data-region", "data-weight"]) {
+      const v = e.getAttribute(a);
+      if (v) s += `[${a}="${v}"]`;
+    }
     return s;
   };
+  if (el === host) return "the host";
   const parts = [one(el)];
   const classed = el.parentElement?.closest('[class*="mi-"]:not(.mi)') ?? null;
-  const role = el.parentElement?.closest("[data-role]") ?? null;
+  const role = el.parentElement?.closest("[data-role], [data-region]") ?? null;
   if (within(classed, host) && (!role || role.contains(classed))) parts.unshift(one(classed));
-  if (within(role, host)) parts.unshift(`[data-role="${role.getAttribute("data-role")}"]`);
+  if (within(role, host)) parts.unshift(one(role).replace(/^[a-z0-9]+/, ""));
   const preview = el.closest(".mi-preview");
   return parts.join(" ") + (within(preview, host) ? " in an item's preview" : "");
 }
@@ -140,7 +90,7 @@ function inPreview(el: Element, host: Element): boolean {
   return within(el.closest(".mi-preview"), host);
 }
 
-/** Whether a person can see the element: displayed, not hidden, not wholly transparent. */
+/** Whether a person can see the element: displayed, not hidden, not wholly transparent, larger than a pixel. */
 function seen(el: Element): boolean {
   if (!el.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return false;
   const r = el.getBoundingClientRect();
@@ -152,114 +102,20 @@ function disabled(el: Element): boolean {
   return el.closest(':disabled, [aria-disabled="true"]') !== null;
 }
 
-/**
- * Every colour of each gradient of a background image, or null when the
- * image is anything but gradients: a picture, which is not measured.
- */
-function gradientStops(image: string): RGBA[] | null {
-  if (!image.includes("gradient(") || /\b(url|image-set|image|element|cross-fade|paint)\(/.test(image) || image.includes("color-mix(")) {
-    return null;
-  }
-  const stops = (image.match(/rgba?\([^)]*\)|color\(srgb[^)]*\)|\btransparent\b|#[0-9a-f]{6,8}\b/gi) ?? []).map(parseColour);
-  if (!stops.length || stops.some((s) => s === null)) return null;
-  return stops as RGBA[];
+/** How much the element is drawn larger or smaller than laid out: 0.5 for scale(0.5). */
+function drawnScale(el: Element): number {
+  if (!(el instanceof HTMLElement) || el.offsetWidth === 0) return 1;
+  return el.getBoundingClientRect().width / el.offsetWidth;
 }
 
-/** What may be behind an element: each colour it may be, or the element that holds a picture. */
-type Behind = { colours: RGBA[] } | { picture: Element };
-
-/** The colours, without one that differs from another by less than a 255th in each channel. */
-function distinct(colours: RGBA[]): RGBA[] {
-  const seenKeys = new Set<string>();
-  return colours.filter((c) => {
-    const key = c.map((v) => Math.round(v * 255)).join(",");
-    if (seenKeys.has(key)) return false;
-    seenKeys.add(key);
-    return true;
-  });
-}
-
-/**
- * Works out, and keeps for the drawing, what is behind each element: from the
- * element up to the host, every background colour and every stop of every
- * background gradient, painted over one another, down to the host's
- * background, and white under a host that is not opaque.
- */
-function backdrop(host: Element): (e: Element) => Behind {
-  const known = new Map<Element, Behind>();
-  const of = (e: Element): Behind => {
-    const got = known.get(e);
-    if (got) return got;
-    const cs = getComputedStyle(e);
-    let stops: RGBA[] | null = null;
-    if (cs.backgroundImage !== "none") {
-      stops = gradientStops(cs.backgroundImage);
-      if (!stops) {
-        const b = { picture: e };
-        known.set(e, b);
-        return b;
-      }
-    }
-    const colour = parseColour(cs.backgroundColor) ?? [0, 0, 0, 0];
-    let under: RGBA[];
-    if (colour[3] >= 1) {
-      under = [colour];
-    } else {
-      const parent = e === host ? null : e.parentElement;
-      if (parent) {
-        const pb = of(parent);
-        if ("picture" in pb) {
-          known.set(e, pb);
-          return pb;
-        }
-        under = pb.colours;
-      } else {
-        under = [WHITE];
-      }
-      if (colour[3] > 0) under = under.map((u) => over(colour, u));
-    }
-    if (stops) {
-      const s = stops;
-      under = distinct(under.flatMap((u) => s.map((stop) => over(stop, u))));
-    }
-    const b = { colours: under };
-    known.set(e, b);
-    return b;
-  };
-  return of;
-}
-
-/** The opacity of the element and every ancestor up to the host, multiplied, kept for the drawing. */
-function opacities(host: Element): (e: Element) => number {
-  const known = new Map<Element, number>();
-  const of = (e: Element): number => {
-    const got = known.get(e);
-    if (got !== undefined) return got;
-    const own = parseFloat(getComputedStyle(e).opacity);
-    const parent = e === host ? null : e.parentElement;
-    const value = (Number.isFinite(own) ? own : 1) * (parent ? of(parent) : 1);
-    known.set(e, value);
-    return value;
-  };
-  return of;
-}
-
-/** The worst contrast of the colour over each of the backgrounds, with the background that gives it. */
-function worst(fg: RGBA, backgrounds: RGBA[]): { ratio: number; fg: RGBA; bg: RGBA } {
-  let out = { ratio: Infinity, fg, bg: WHITE };
-  for (const bg of backgrounds) {
-    const painted = over(fg, bg);
-    const ratio = contrast(painted, bg);
-    if (ratio < out.ratio) out = { ratio, fg: painted, bg };
-  }
-  return out;
+/** The size text is drawn at, in pixels, with every transform applied. */
+function drawnSize(el: Element, s: CSSStyleDeclaration): number {
+  return parseFloat(s.fontSize) * drawnScale(el);
 }
 
 /** The floor for text of the size and weight: 3 at 24 pixels, or 18.66 and bold; else 4.5. */
-function floorFor(cs: CSSStyleDeclaration): number {
-  const size = parseFloat(cs.fontSize);
-  const weight = parseInt(cs.fontWeight, 10);
-  return size >= 24 || (size >= 18.66 && weight >= 700) ? LARGE_TEXT : TEXT;
+function floorFor(size: number, s: CSSStyleDeclaration): number {
+  return size >= 24 || (size >= 18.66 && parseInt(s.fontWeight, 10) >= 700) ? LARGE_TEXT : TEXT;
 }
 
 /** The text nodes of the host that hold words, each with its element. */
@@ -268,194 +124,385 @@ function texts(host: HTMLElement): { node: Text; el: Element }[] {
   const walker = document.createTreeWalker(host, NodeFilter.SHOW_TEXT);
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {
     const el = n.parentElement;
-    if (el && n.nodeValue && n.nodeValue.trim()) out.push({ node: n as Text, el });
+    if (el && n.nodeValue && n.nodeValue.trim() && !(el instanceof HTMLOptionElement) && !(el instanceof HTMLScriptElement)) {
+      out.push({ node: n as Text, el });
+    }
   }
   return out;
+}
+
+/** The boxes a run of text is drawn in, at most the first and the last, in the page's coordinates. */
+function textRects(node: Text): DOMRect[] {
+  const range = document.createRange();
+  range.selectNodeContents(node);
+  const rects = [...range.getClientRects()].filter((r) => r.width > 0.5 && r.height > 0.5);
+  return rects.length <= 2 ? rects : [rects[0]!, rects[rects.length - 1]!];
 }
 
 /**
- * Reads every piece of text a person can see in the host, the words in each
- * text box, and the placeholder of each empty one, against what is behind it. Text
- * in a control that is disabled is left out. Text in front of a picture is
- * not measured: notMeasured says where, once for each element with the
- * picture.
+ * What is painted at the point under the element, it included: the elements
+ * of the stack from it down, bottom first. When the element is not in the
+ * stack (its text runs out of its box), from its nearest ancestor that is.
+ * null when nothing of it is there.
  */
-export function readTexts(host: HTMLElement): { readings: TextReading[]; notMeasured: string[] } {
-  const behind = backdrop(host);
-  const opacity = opacities(host);
-  const readings: TextReading[] = [];
-  const pictures = new Set<Element>();
-  const read = (el: Element, text: string, cs: CSSStyleDeclaration, colour: string) => {
-    const b = behind(el);
-    if ("picture" in b) {
-      pictures.add(b.picture);
-      return;
-    }
-    const fg = parseColour(colour);
-    if (!fg) return;
-    const faded: RGBA = [fg[0], fg[1], fg[2], fg[3] * opacity(el)];
-    const w = worst(faded, b.colours);
-    readings.push({ text, ratio: w.ratio, need: floorFor(cs), fg: hex(w.fg), bg: hex(w.bg), at: describe(el, host) });
-  };
+function under(p: Painter, el: Element, at: Point): Builder | null {
+  const stack = p.stackAt(at);
+  let i = stack.indexOf(el);
+  if (i < 0) i = stack.findIndex((s) => s.contains(el));
+  if (i < 0) return null;
+  const b = p.builder();
+  for (const e of stack.slice(i).reverse()) b.paint(e, at);
+  return b;
+}
+
+/** What is painted at the point behind the element: the stack below it, it and what is in it left out. */
+function behind(p: Painter, el: Element, at: Point): Builder | null {
+  const stack = p.stackAt(at);
+  const i = stack.indexOf(el);
+  const from = i >= 0 ? i + 1 : stack.findIndex((s) => s !== el && s.contains(el));
+  if (from < 0) return null;
+  const b = p.builder();
+  for (const e of stack.slice(from).reverse()) b.paint(e, at);
+  return b;
+}
+
+/** The words a piece of text reads, with its colour, its element and the points to read it at. */
+interface Piece {
+  text: string;
+  el: Element;
+  colour: string;
+  /** The style its size and weight come from. */
+  s: CSSStyleDeclaration;
+  points: Point[];
+  /** Where it is, when not where its element is. */
+  at?: string;
+}
+
+/** Every piece of text a person can see in the host: text, the words in text boxes and selects, placeholders and symbols in ::before and ::after. */
+function pieces(host: HTMLElement, p: Painter): Piece[] {
+  const out: Piece[] = [];
   for (const { node, el } of texts(host)) {
     if (disabled(el) || !seen(el)) continue;
-    const cs = getComputedStyle(el);
-    const fill = cs.getPropertyValue("-webkit-text-fill-color");
-    read(el, words(node.nodeValue ?? ""), cs, fill && parseColour(fill) ? fill : cs.color);
+    const s = p.style(el);
+    const fill = s.getPropertyValue("-webkit-text-fill-color");
+    const points = textRects(node).flatMap(samplePoints);
+    if (points.length) out.push({ text: words(node.nodeValue ?? ""), el, colour: fill || s.color, s, points });
   }
-  const boxes = 'input:not([type="radio"], [type="checkbox"], [type="hidden"], [type="button"], [type="submit"]), textarea';
-  for (const field of host.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(boxes)) {
+  const boxes = 'input:not([type="radio"], [type="checkbox"], [type="hidden"], [type="button"], [type="submit"]), textarea, select';
+  for (const field of host.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(boxes)) {
     if (disabled(field) || !seen(field)) continue;
-    if (field.value.trim()) {
-      read(field, words(field.value), getComputedStyle(field), getComputedStyle(field).color);
+    const r = field.getBoundingClientRect();
+    const points = [pagePoint(r, 0.5, 0.5), pagePoint(r, 0.1, 0.5, 4)];
+    if (field instanceof HTMLSelectElement) {
+      const chosen = field.selectedOptions[0]?.text ?? "";
+      if (chosen.trim()) out.push({ text: words(chosen), el: field, colour: p.style(field).color, s: p.style(field), points });
+    } else if (field.value.trim()) {
+      out.push({ text: words(field.value), el: field, colour: p.style(field).color, s: p.style(field), points });
     } else if (field.placeholder.trim()) {
-      const cs = getComputedStyle(field, "::placeholder");
-      read(field, `placeholder ${words(field.placeholder)}`, cs, cs.color);
+      const ps = p.style(field, "::placeholder");
+      out.push({ text: `placeholder ${words(field.placeholder)}`, el: field, colour: ps.color, s: ps, points });
     }
   }
-  return { readings, notMeasured: [...pictures].map((p) => `text in front of a picture at ${describe(p, host)}`) };
-}
-
-/** One shadow of a box-shadow, in pixels. */
-interface Shadow {
-  colour: RGBA;
-  x: number;
-  y: number;
-  blur: number;
-  spread: number;
-  inset: boolean;
-}
-
-/** The shadows of a computed box-shadow. */
-function shadows(value: string): Shadow[] {
-  if (!value || value === "none") return [];
-  const parts: string[] = [];
-  let depth = 0;
-  let start = 0;
-  for (let i = 0; i < value.length; i++) {
-    const c = value[i];
-    if (c === "(") depth++;
-    else if (c === ")") depth--;
-    else if (c === "," && depth === 0) {
-      parts.push(value.slice(start, i));
-      start = i + 1;
+  for (const el of host.querySelectorAll("*")) {
+    for (const which of ["::before", "::after"]) {
+      const ps = p.style(el, which);
+      const symbol = /^"(.*)"$/.exec(ps.content)?.[1];
+      if (!symbol?.trim() || ps.display === "none" || disabled(el) || !seen(el)) continue;
+      const r = el.getBoundingClientRect();
+      out.push({ text: words(symbol), el, colour: ps.color, s: ps, points: [pagePoint(r, 0.5, 0.5)], at: `${describe(el, host)}${which}` });
     }
-  }
-  parts.push(value.slice(start));
-  const out: Shadow[] = [];
-  for (const part of parts) {
-    const m = /rgba?\([^)]*\)|color\(srgb[^)]*\)/.exec(part);
-    const colour = m ? parseColour(m[0]) : null;
-    if (!colour) continue;
-    const rest = part.replace(m![0], " ");
-    const [x = 0, y = 0, blur = 0, spread = 0] = (rest.match(/-?[\d.]+px/g) ?? []).map(parseFloat);
-    out.push({ colour, x, y, blur, spread, inset: /\binset\b/.test(rest) });
   }
   return out;
 }
 
+/** What reading the host's text gave: each reading, what was not measured, and what could not be. */
+interface Read {
+  readings: TextReading[];
+  notMeasured: string[];
+  cannot: Finding[];
+}
+
+/** Reads every piece of text with a painter of its own, so nothing read of an earlier state is kept. */
+function read(host: HTMLElement): Read & { painter: Painter } {
+  return hitTestable(host, () => {
+    const p = new Painter(host, (e) => describe(e, host));
+    const readings: TextReading[] = [];
+    const cannot = new Map<string, Finding>();
+    for (const piece of pieces(host, p)) {
+      try {
+        const fg = p.colour(piece.colour, "text colour", piece.el);
+        let worst: { ratio: number; under: RGBA; over: RGBA } | null = null;
+        for (const at of piece.points) {
+          const b = under(p, piece.el, at);
+          if (!b) continue;
+          const split = b.enter(piece.el).length;
+          const w = weakest(b.colour(fg).ops, split, piece.el);
+          if (!worst || w.ratio < worst.ratio) worst = w;
+        }
+        if (!worst) continue;
+        const size = drawnSize(piece.el, piece.s);
+        readings.push({
+          text: piece.text, ratio: worst.ratio, need: floorFor(size, piece.s),
+          fg: hex(worst.over), bg: hex(worst.under), at: piece.at ?? describe(piece.el, host),
+        });
+      } catch (e) {
+        if (e instanceof Picture) p.note(`picture ${describe(e.at, host)}`, `text in front of a picture at ${describe(e.at, host)}`);
+        else if (e instanceof CannotMeasure) {
+          const message = `${e.message} at ${describe(e.at, host)}`;
+          cannot.set(message, { kind: "cannot", message });
+        } else throw e;
+      }
+    }
+    return { readings, notMeasured: [...p.notMeasured.values()], cannot: [...cannot.values()], painter: p };
+  });
+}
+
+/**
+ * Reads every piece of text a person can see in the host against what is
+ * painted behind it: text, the words in each text box and select, each empty
+ * box's placeholder, and symbols in ::before and ::after. Text in a control
+ * that is disabled is left out; text in an inert preview is read.
+ */
+export function readTexts(host: HTMLElement): Read {
+  const { readings, notMeasured, cannot } = read(host);
+  return { readings, notMeasured, cannot };
+}
+
 /** What a person calls the control: its kind and its words. */
-function controlName(el: HTMLElement): string {
+function controlName(el: Element): string {
   if (el instanceof HTMLInputElement && (el.type === "radio" || el.type === "checkbox")) {
     return `${el.type} "${words(el.closest("label")?.textContent ?? el.value)}"`;
   }
   if (el instanceof HTMLButtonElement) return `button "${words(el.textContent ?? "")}"`;
+  if (el instanceof HTMLAnchorElement) return `link "${words(el.textContent ?? "")}"`;
+  if (el instanceof HTMLSelectElement) return `select "${words(el.labels?.[0]?.textContent ?? el.selectedOptions[0]?.text ?? "")}"`;
   const field = el as HTMLInputElement;
   const label = field.labels?.[0]?.textContent ?? field.getAttribute("aria-label") ?? field.name;
   return `field "${words(label ?? "")}"`;
 }
 
-/**
- * The controls a person finds by their shape: every field, every radio
- * button and checkbox, and every button with no fill of its own that is not
- * quiet (a quiet action is found by its words, which are measured as text).
- */
-function shapedControls(host: HTMLElement): HTMLElement[] {
-  return [...host.querySelectorAll<HTMLElement>("input, textarea, select, button")].filter((el) => {
-    if (el instanceof HTMLInputElement && el.type === "hidden") return false;
-    if (disabled(el) || !seen(el)) return false;
-    if (!(el instanceof HTMLButtonElement)) return true;
-    const cs = getComputedStyle(el);
-    const fill = parseColour(cs.backgroundColor);
-    const unfilled = (!fill || fill[3] === 0) && cs.backgroundImage === "none";
-    return unfilled && el.dataset.weight !== "quiet";
-  });
+/** The controls of the host a person uses: not in a preview, not disabled, seen. */
+function controls(host: HTMLElement): HTMLElement[] {
+  return [...host.querySelectorAll<HTMLElement>('input:not([type="hidden"]), textarea, select, button, a[href]')]
+    .filter((el) => !inPreview(el, host) && !disabled(el) && seen(el));
+}
+
+/** Whether a control is a quiet action: an action drawn as words, or a link. */
+function quiet(el: Element): boolean {
+  return el instanceof HTMLAnchorElement || (el instanceof HTMLButtonElement && el.dataset.weight === "quiet");
+}
+
+type Side = "top" | "right" | "bottom" | "left";
+const SIDES: Side[] = ["top", "right", "bottom", "left"];
+
+/** An edge of a control: its colour, whether it is painted on the control's fill, and the sides it draws. */
+interface Edge {
+  colour: RGBA;
+  onFill: boolean;
+  sides: Side[];
+}
+
+/** The edges of a control: border sides, its outline, and box-shadows with no blur of a pixel or more. */
+function edgesOf(p: Painter, el: Element, s: CSSStyleDeclaration): Edge[] {
+  const out: Edge[] = [];
+  for (const side of SIDES) {
+    const width = parseFloat(s.getPropertyValue(`border-${side}-width`));
+    const style = s.getPropertyValue(`border-${side}-style`);
+    if (!(width > 0) || !EDGE_STYLES.has(style)) continue;
+    const c = p.colour(s.getPropertyValue(`border-${side}-color`), `border-${side}-color`, el);
+    if (c[3] > 0) out.push({ colour: c, onFill: true, sides: [side] });
+  }
+  if (EDGE_STYLES.has(s.outlineStyle) && parseFloat(s.outlineWidth) > 0) {
+    const c = p.colour(s.outlineColor, "outline-color", el);
+    if (c[3] > 0) out.push({ colour: c, onFill: false, sides: SIDES });
+  }
+  for (const sh of p.shadows(s.boxShadow, el)) {
+    if (sh.blur !== 0 || sh.colour[3] === 0) continue;
+    const sides = new Set<Side>();
+    if (sh.spread >= 1) SIDES.forEach((x) => sides.add(x));
+    const sign = sh.inset ? -1 : 1;
+    if (sign * sh.y >= 1) sides.add("bottom");
+    if (sign * sh.y <= -1) sides.add("top");
+    if (sign * sh.x >= 1) sides.add("right");
+    if (sign * sh.x <= -1) sides.add("left");
+    if (sides.size) out.push({ colour: sh.colour, onFill: sh.inset, sides: [...sides] });
+  }
+  return out;
+}
+
+/** How a control stands out from what is behind it: its fill, its bottom edge and the weakest of its four sides, with the colours of the weakest case. */
+interface Standing {
+  fill: number;
+  bottom: number;
+  four: number;
+  bg: RGBA;
+  fillColour: RGBA;
+}
+
+function standing(p: Painter, el: HTMLElement): Standing | null {
+  const at = pagePoint(el.getBoundingClientRect(), 0.5, 0.5);
+  const base = behind(p, el, at);
+  if (!base) return null;
+  const split = base.length;
+  /** The weakest way the control's fill, when asked, and then the colour, stand out from what is behind it. */
+  const top = (fill: boolean, colour?: RGBA) => {
+    const b = base.clone().enter(el);
+    if (fill) b.ops.push(...p.layers(el, at));
+    if (colour) b.colour(colour);
+    return weakest(b.ops, split, el);
+  };
+  const fill = top(true);
+  const best: Record<Side, number> = { top: 0, right: 0, bottom: 0, left: 0 };
+  for (const e of edgesOf(p, el, p.style(el))) {
+    const w = top(e.onFill, e.colour);
+    for (const side of e.sides) best[side] = Math.max(best[side], w.ratio);
+  }
+  return { fill: fill.ratio, bottom: best.bottom, four: Math.min(...SIDES.map((x) => best[x])), bg: fill.under, fillColour: fill.over };
 }
 
 /**
- * Measures each control a person finds by its shape against what is behind
- * it: at least one whole edge holds 3, or its own fill differs from what is
- * behind it by 3. An edge is a side of its border with a width and a visible
- * colour, its outline, or a box-shadow with no blur and a spread or offset of
- * a pixel or more. A finding names the strongest edge and the fill.
+ * Each control a person finds by its shape: its bottom edge, or all four of
+ * its sides, hold 3 against what is behind it, or its fill differs from what
+ * is behind it by 3. A quiet action that does not is found by a mark that is
+ * not colour: an underline a person can see.
  */
-function edgeFindings(host: HTMLElement, behind: (e: Element) => Behind): { findings: Finding[]; notMeasured: string[] } {
-  const findings: Finding[] = [];
-  const notMeasured: string[] = [];
-  for (const el of shapedControls(host)) {
-    const outside = el.parentElement && el !== host ? behind(el.parentElement) : { colours: [WHITE] };
-    if ("picture" in outside) {
-      notMeasured.push(`a control in front of a picture at ${describe(outside.picture, host)}`);
-      continue;
-    }
-    const cs = getComputedStyle(el);
-    const fill = parseColour(cs.backgroundColor) ?? [0, 0, 0, 0];
-    const edges: { colour: RGBA; onFill: boolean }[] = [];
-    for (const side of ["top", "right", "bottom", "left"]) {
-      const width = parseFloat(cs.getPropertyValue(`border-${side}-width`));
-      const style = cs.getPropertyValue(`border-${side}-style`);
-      const colour = parseColour(cs.getPropertyValue(`border-${side}-color`));
-      if (width > 0 && style !== "none" && style !== "hidden" && colour && colour[3] > 0) edges.push({ colour, onFill: true });
-    }
-    const outline = parseColour(cs.outlineColor);
-    if (cs.outlineStyle !== "none" && parseFloat(cs.outlineWidth) > 0 && outline && outline[3] > 0) edges.push({ colour: outline, onFill: false });
-    for (const s of shadows(cs.boxShadow)) {
-      if (s.blur === 0 && s.colour[3] > 0 && (s.spread >= 1 || Math.abs(s.x) >= 1 || Math.abs(s.y) >= 1)) {
-        edges.push({ colour: s.colour, onFill: s.inset });
-      }
-    }
-    let worstCase: { edge: number; edgeColour: RGBA | null; fill: number; bg: RGBA } | null = null;
-    for (const bg of outside.colours) {
-      const filled = over(fill, bg);
-      const fillRatio = contrast(filled, bg);
-      let edge = 0;
-      let edgeColour: RGBA | null = null;
-      for (const e of edges) {
-        const painted = over(e.colour, e.onFill ? filled : bg);
-        const r = contrast(painted, bg);
-        if (r > edge) {
-          edge = r;
-          edgeColour = painted;
-        }
-      }
-      if (fillRatio >= EDGE || edge >= EDGE) continue;
-      if (!worstCase || Math.max(edge, fillRatio) < Math.max(worstCase.edge, worstCase.fill)) {
-        worstCase = { edge, edgeColour, fill: fillRatio, bg };
-      }
-    }
-    if (worstCase) {
-      const edge = worstCase.edgeColour ? `strongest edge ${shown(worstCase.edge)} (${hex(worstCase.edgeColour)} on ${hex(worstCase.bg)})` : `no edge (on ${hex(worstCase.bg)})`;
-      findings.push({
-        kind: "edge",
-        message: `${controlName(el)} ${edge}, fill ${shown(worstCase.fill)}; needs an edge or a fill of ${EDGE} at ${describe(el, host)}`,
-      });
+function shapeFindings(host: HTMLElement, p: Painter): Finding[] {
+  const out: Finding[] = [];
+  for (const el of controls(host)) {
+    const st = standing(p, el);
+    if (!st || st.fill >= EDGE || st.bottom >= EDGE || st.four >= EDGE) continue;
+    const at = describe(el, host);
+    const how = `bottom edge ${st.bottom ? shown(st.bottom) : "none"}, weakest side ${st.four ? shown(st.four) : "none"}, fill ${shown(st.fill)} (${hex(st.fillColour)} on ${hex(st.bg)})`;
+    if (quiet(el)) {
+      const s = p.style(el);
+      const line = s.textDecorationLine.includes("underline");
+      const colour = p.colour(s.textDecorationColor, "text-decoration-color", el);
+      if (line && colour[3] > 0) continue;
+      out.push({ kind: "mark", message: `quiet action ${controlName(el)} has no mark but colour: ${line ? "its underline is transparent" : "no underline"}, ${how}; needs an underline, a bottom edge or a box at ${at}` });
+    } else {
+      out.push({ kind: "edge", message: `${controlName(el)} is not found by its shape: ${how}; needs a bottom edge, all four sides or a fill of ${EDGE} at ${at}` });
     }
   }
-  return { findings, notMeasured };
+  return out;
 }
 
 /**
- * The contrast findings of the host: every piece of text under its floor
- * (readTexts), and every control a person finds by its shape whose edges and
- * fill are all under 3 against what is behind it.
+ * The contrast findings of the host: every piece of text under its floor,
+ * every colour or case that could not be read, and every control not found by
+ * its shape. texts is how many pieces of text were read.
  */
-export function contrastFindings(host: HTMLElement): { findings: Finding[]; notMeasured: string[] } {
-  const { readings, notMeasured } = readTexts(host);
+export function contrastFindings(host: HTMLElement): { findings: Finding[]; notMeasured: string[]; texts: number } {
+  const { readings, notMeasured, cannot, painter } = read(host);
   const findings: Finding[] = readings
     .filter((r) => r.ratio < r.need)
     .map((r) => ({ kind: "contrast", message: `"${r.text}" ${shown(r.ratio)}, needs ${r.need} (${r.fg} on ${r.bg}) at ${r.at}` }));
-  const edges = edgeFindings(host, backdrop(host));
-  return { findings: [...findings, ...edges.findings], notMeasured: [...notMeasured, ...edges.notMeasured] };
+  findings.push(...cannot);
+  hitTestable(host, () => {
+    try {
+      findings.push(...shapeFindings(host, painter));
+    } catch (e) {
+      if (e instanceof Picture) painter.note(`picture ${describe(e.at, host)}`, `a control in front of a picture at ${describe(e.at, host)}`);
+      else if (e instanceof CannotMeasure) findings.push({ kind: "cannot", message: `${e.message} at ${describe(e.at, host)}` });
+      else throw e;
+    }
+  });
+  return { findings, notMeasured: [...new Set([...notMeasured, ...painter.notMeasured.values()])], texts: readings.length };
+}
+
+/**
+ * Focuses each control in turn, as the keyboard would (it must then match
+ * :focus-visible), and finds a ring that does not hold 3 against what is
+ * behind the control: its outline, or a box-shadow of a pixel or more. A
+ * control with no ring is a finding.
+ */
+export function focusFindings(host: HTMLElement): Finding[] {
+  const out: Finding[] = [];
+  const was = document.activeElement;
+  for (const el of controls(host)) {
+    el.focus({ focusVisible: true } as FocusOptions);
+    try {
+      const at = describe(el, host);
+      if (!el.matches(":focus-visible")) {
+        out.push({ kind: "cannot", message: `cannot measure: ${controlName(el)} does not show :focus-visible when focused at ${at}` });
+        continue;
+      }
+      hitTestable(host, () => {
+        const p = new Painter(host, (e) => describe(e, host));
+        const s = p.style(el);
+        const point = pagePoint(el.getBoundingClientRect(), 0.5, 0.5);
+        const rings: RGBA[] = [];
+        if (s.outlineStyle !== "none" && parseFloat(s.outlineWidth) >= 1) rings.push(p.colour(s.outlineColor, "outline-color", el));
+        for (const sh of p.shadows(s.boxShadow, el)) {
+          if (!sh.inset && sh.colour[3] > 0 && (sh.spread >= 1 || Math.abs(sh.x) >= 1 || Math.abs(sh.y) >= 1)) rings.push(sh.colour);
+        }
+        if (!rings.length) {
+          out.push({ kind: "focus", message: `${controlName(el)} has no focus ring: no outline and no box-shadow when focused; needs one of ${EDGE} at ${at}` });
+          return;
+        }
+        let best: { ratio: number; under: RGBA; over: RGBA } | null = null;
+        for (const ring of rings) {
+          const b = behind(p, el, point);
+          if (!b) return;
+          const split = b.length;
+          const w = weakest(b.enter(el).colour(ring).ops, split, el);
+          if (!best || w.ratio > best.ratio) best = w;
+        }
+        if (best && best.ratio < EDGE) {
+          out.push({ kind: "focus", message: `focus ring of ${controlName(el)} ${shown(best.ratio)}, needs ${EDGE} (${hex(best.over)} on ${hex(best.under)}) at ${at}` });
+        }
+      });
+    } catch (e) {
+      if (e instanceof CannotMeasure) out.push({ kind: "cannot", message: `${e.message} at ${describe(e.at, host)}` });
+      else if (!(e instanceof Picture)) throw e;
+    } finally {
+      el.blur();
+    }
+  }
+  if (was instanceof HTMLElement) was.focus({ preventScroll: true });
+  return out;
+}
+
+/**
+ * In dark: each element whose own background covers 5% or more of the host
+ * must be painted, after everything under it, at a luminance of 0.20 or
+ * less. The weakest way a gradient lies is taken: its brightest.
+ */
+export function glareFindings(host: HTMLElement): Finding[] {
+  return hitTestable(host, () => {
+    const out: Finding[] = [];
+    const p = new Painter(host, (e) => describe(e, host));
+    const hr = host.getBoundingClientRect();
+    const area = hr.width * hr.height;
+    if (area <= 0) return out;
+    for (const el of [host, ...host.querySelectorAll("*")]) {
+      const s = p.style(el);
+      const colour = p.colour(s.backgroundColor, "background-color", el);
+      if (colour[3] === 0 && (s.backgroundImage === "none" || !s.backgroundImage)) continue;
+      const r = el.getBoundingClientRect();
+      const w = Math.min(r.right, hr.right) - Math.max(r.left, hr.left);
+      const h = Math.min(r.bottom, hr.bottom) - Math.max(r.top, hr.top);
+      if (w <= 0 || h <= 0 || (w * h) / area < GLARE_AREA - 1e-9 || !seen(el)) continue;
+      const box = new DOMRect(Math.max(r.left, hr.left), Math.max(r.top, hr.top), w, h);
+      try {
+        const b = under(p, el, pagePoint(box, 0.5, 0.5));
+        if (!b) continue;
+        let brightest: RGBA | null = null;
+        for (const way of ways(b.ops, b.length, el)) {
+          if (!brightest || luminance(way.over) > luminance(brightest)) brightest = way.over;
+        }
+        if (brightest && luminance(brightest) > GLARE_LUMINANCE) {
+          out.push({
+            kind: "glare",
+            message: `glare: ${Math.round(((w * h) / area) * 100)}% of the screen is ${hex(brightest)} (luminance ${luminance(brightest).toFixed(3)}) in dark; needs ${GLARE_LUMINANCE.toFixed(2)} or less at ${describe(el, host)}`,
+          });
+        }
+      } catch (e) {
+        if (e instanceof CannotMeasure) out.push({ kind: "cannot", message: `${e.message} at ${describe(e.at, host)}` });
+        else if (!(e instanceof Picture)) throw e;
+      }
+    }
+    return out;
+  });
 }
 
 /** A size in pixels to a tenth. */
@@ -463,10 +510,7 @@ function px(n: number): string {
   return String(Math.round(n * 10) / 10);
 }
 
-/**
- * The elements that stick out of the host's sides and hold none that does:
- * where a sideways scroll comes from.
- */
+/** The elements that stick out of the host's sides and hold none that does: where a sideways scroll comes from. */
 function stickingOut(host: HTMLElement): Element[] {
   const box = host.getBoundingClientRect();
   const out = (e: Element) => {
@@ -477,15 +521,32 @@ function stickingOut(host: HTMLElement): Element[] {
   return all.filter((e) => !all.some((o) => o !== e && e.contains(o)));
 }
 
+/** Whether the element hides or clips what overflows it, along either axis. */
+function clips(s: CSSStyleDeclaration): { x: boolean; y: boolean } {
+  return { x: /hidden|clip/.test(s.overflowX), y: /hidden|clip/.test(s.overflowY) };
+}
+
+/** The boxes words must stay inside: controls, tags, notices, items, a panel, and any element that draws a box of its own (a border or a background). */
+function drawsBox(el: Element, s: CSSStyleDeclaration, host: HTMLElement): boolean {
+  if (el.matches("button, a[href], select, .mi-tag, .mi-notice, .mi-item")) return true;
+  if (el.matches(".mi-column") && host.dataset.surface === "panel") return true;
+  const bg = s.backgroundColor;
+  if (bg && !/^(transparent|rgba\(0, 0, 0, 0\))$/.test(bg)) return true;
+  return SIDES.some((side) => parseFloat(s.getPropertyValue(`border-${side}-width`)) > 0 && s.getPropertyValue(`border-${side}-style`) !== "none");
+}
+
 /**
  * The fit findings of the host, as drawn at its width:
  * - sideways: the host scrolls sideways;
  * - clipped: an element that holds text and hides or clips its overflow is
- *   larger inside than its box, unless it cuts its text on purpose with an
- *   ellipsis or a line clamp;
- * - target: a button, link, field, or the label of a radio button or
+ *   larger inside than its box, unless it cuts its own words on purpose with
+ *   an ellipsis, or with a line clamp;
+ * - spill: words run out of the box they are in (a control, a tag, a notice,
+ *   an item, a panel, or an element with a border or a background of its
+ *   own), by more than a pixel;
+ * - target: a button, link, field, select, or the label of a radio button or
  *   checkbox, is under 44 by 44 pixels;
- * - small: text under 12 pixels.
+ * - small: text drawn under 12 pixels, transforms included.
  * An item's preview is a picture of a screen, inert and scaled down: nothing
  * in it is held to fit.
  */
@@ -500,16 +561,17 @@ export function fitFindings(host: HTMLElement): Finding[] {
   }
   for (const el of host.querySelectorAll<HTMLElement>("*")) {
     if (inPreview(el, host)) continue;
-    const cs = getComputedStyle(el);
-    const clipsX = /hidden|clip/.test(cs.overflowX);
-    const clipsY = /hidden|clip/.test(cs.overflowY);
+    const s = getComputedStyle(el);
+    const c = clips(s);
     const control = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement;
-    if ((clipsX || clipsY) && !control && el.textContent?.trim() && seen(el)) {
-      const wide = clipsX && el.scrollWidth > el.clientWidth + 1;
-      const tall = clipsY && el.scrollHeight > el.clientHeight + 1;
-      const clamp = cs.getPropertyValue("-webkit-line-clamp");
-      const clamped = (clamp !== "" && clamp !== "none") || ((cs.getPropertyValue("line-clamp") || "none") !== "none");
-      const ellipsis = cs.textOverflow === "ellipsis";
+    if ((c.x || c.y) && !control && el.textContent?.trim() && seen(el)) {
+      const wide = c.x && el.scrollWidth > el.clientWidth + 1;
+      const tall = c.y && el.scrollHeight > el.clientHeight + 1;
+      const clamp = s.getPropertyValue("-webkit-line-clamp");
+      const clamped = (clamp !== "" && clamp !== "none") || ((s.getPropertyValue("line-clamp") || "none") !== "none");
+      const right = el.getBoundingClientRect().right;
+      const blockOut = [...el.children].some((child) => getComputedStyle(child).display !== "inline" && child.getBoundingClientRect().right > right + 1);
+      const ellipsis = s.textOverflow === "ellipsis" && !blockOut;
       if ((wide && !ellipsis && !clamped) || (tall && !clamped)) {
         out.push({
           kind: "clipped",
@@ -522,22 +584,42 @@ export function fitFindings(host: HTMLElement): Finding[] {
       const target = (choice ? el.closest("label") : null) ?? el;
       const r = target.getBoundingClientRect();
       if (r.width < TARGET - 0.05 || r.height < TARGET - 0.05) {
-        const name = choice || !(el instanceof HTMLButtonElement || el instanceof HTMLAnchorElement)
-          ? controlName(el)
-          : `"${words(el.textContent ?? "")}"`;
         out.push({
           kind: "target",
-          message: `target ${name} is ${px(r.width)} by ${px(r.height)} pixels, needs ${TARGET} by ${TARGET}, at ${describe(target, host)}`,
+          message: `target ${controlName(el)} is ${px(r.width)} by ${px(r.height)} pixels, needs ${TARGET} by ${TARGET}, at ${describe(target, host)}`,
         });
       }
     }
   }
   for (const { node, el } of texts(host)) {
     if (inPreview(el, host) || !seen(el)) continue;
-    const size = parseFloat(getComputedStyle(el).fontSize);
-    if (size < SMALLEST_TEXT) {
+    const s = getComputedStyle(el);
+    const size = drawnSize(el, s);
+    if (size < SMALLEST_TEXT - 0.05) {
       out.push({ kind: "small", message: `text of ${px(size)} pixels, needs ${SMALLEST_TEXT}: "${words(node.nodeValue ?? "")}" at ${describe(el, host)}` });
+    }
+    // The box the words are in, and whether anything on the way clips them.
+    let box: Element | null = null;
+    let clipped = false;
+    for (let x: Element | null = el; x && x !== host; x = x.parentElement) {
+      const xs = getComputedStyle(x);
+      const xc = clips(xs);
+      if (xc.x || xc.y) clipped = true;
+      if (drawsBox(x, xs, host)) {
+        box = x;
+        break;
+      }
+    }
+    if (!box || clipped) continue;
+    const b = box.getBoundingClientRect();
+    let past = 0;
+    for (const r of textRects(node)) {
+      past = Math.max(past, r.right - b.right, b.left - r.left, r.bottom - b.bottom, b.top - r.top);
+    }
+    if (past > 1) {
+      out.push({ kind: "spill", message: `text spills out of its box: "${words(node.nodeValue ?? "")}" runs ${px(past)} pixels past the edge of ${describe(box, host)}` });
     }
   }
   return out;
 }
+

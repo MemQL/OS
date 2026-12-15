@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -22,8 +21,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/MemQL/OS/branding/kits"
 	"github.com/MemQL/OS/interface/catalogue"
+	"github.com/MemQL/OS/interface/examples"
 	"github.com/MemQL/OS/interface/generate"
 	"github.com/MemQL/OS/interface/look"
 	"github.com/MemQL/OS/interface/screen"
@@ -31,21 +30,53 @@ import (
 	"github.com/MemQL/OS/interface/web/app/build"
 )
 
-// screenSources are where the screens to measure come from, in order. Every
-// screen of every source is drawn in each of its starter arrangements. To
+// measuredScreen is a screen the measurement draws: its name in a finding,
+// its contents, the arrangements to draw it in (its starters when there are
+// none), and the sample a gallery draws it with, if it has one.
+type measuredScreen struct {
+	name         string
+	contents     screen.Contents
+	arrangements []screen.Arrangement
+	sample       *examples.State
+}
+
+// screenSources are where the screens to measure come from, in order. To
 // measure more screens, add a source: a name and a function that returns
-// their contents.
+// them.
 var screenSources = []struct {
 	name    string
-	screens func() []screen.Contents
+	screens func() []measuredScreen
 }{
-	{"catalogue", func() []screen.Contents {
-		var out []screen.Contents
+	// Every screen of the catalogue, in each of its starter arrangements.
+	{"catalogue", func() []measuredScreen {
+		var out []measuredScreen
 		for _, e := range catalogue.All() {
-			out = append(out, e.Contents)
+			out = append(out, measuredScreen{name: e.Contents.Screen, contents: e.Contents})
 		}
 		return out
 	}},
+	// Every example a first visit is shown, in each of its ways, with its
+	// sample.
+	{"examples", func() []measuredScreen {
+		var out []measuredScreen
+		for _, k := range examples.Kinds() {
+			m := measuredScreen{name: "example/" + k.ID, contents: k.Contents, sample: &k.State}
+			for _, w := range k.Ways {
+				m.arrangements = append(m.arrangements, w.Arrangement)
+			}
+			out = append(out, m)
+		}
+		return out
+	}},
+}
+
+// screensToMeasure are the screens of every source, in order.
+func screensToMeasure() []measuredScreen {
+	var out []measuredScreen
+	for _, s := range screenSources {
+		out = append(out, s.screens()...)
+	}
+	return out
 }
 
 // widths are the widths a drawing is measured at, for contrast and for fit,
@@ -61,22 +92,12 @@ type measuredKit struct {
 	Kit   look.Kit
 }
 
-// lookMode is a kit's mode as look.Derive takes it, suggestions included, as
-// the product passes it on.
-func lookMode(m kits.Mode) look.Mode {
-	return look.Mode{Background: m.Background, Text: m.Text, Accent: m.Accent, OnAccent: m.OnAccent, AccentText: m.AccentText, Series: m.Series}
-}
-
-// builtinKits are the built-in kits of branding/kits, Evergreen first, each
-// with its name and its light mark.
+// builtinKits are the built-in kits as the product offers them, Evergreen
+// first, each with its name and its marks for light and for dark.
 func builtinKits() []measuredKit {
 	var out []measuredKit
-	for _, k := range kits.Builtin() {
-		out = append(out, measuredKit{
-			ID:    k.ID,
-			Brand: view.Brand{Name: k.Name, Mark: "data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString(k.MarkLight)},
-			Kit:   look.Kit{Light: lookMode(k.Light), Dark: lookMode(k.Dark)},
-		})
+	for _, k := range offeredKits() {
+		out = append(out, measuredKit{ID: k.ID, Brand: k.Brand, Kit: k.Kit})
 	}
 	return out
 }
@@ -120,7 +141,7 @@ func measuredKits() []measuredKit {
 // order of all; every item when the list is empty. A name that is not the id
 // of an item is an error naming the ids there are.
 func pick[T any](list string, all []T, id func(T) string, what string) ([]T, error) {
-	if strings.TrimSpace(list) == "" {
+	if list == "" {
 		return all, nil
 	}
 	named := map[string]bool{}
@@ -140,6 +161,9 @@ func pick[T any](list string, all []T, id func(T) string, what string) ([]T, err
 	}
 	for n := range named {
 		return nil, fmt.Errorf("no %s %q; the %ss are: %s", what, n, what, strings.Join(ids, ", "))
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("%q names no %s; the %ss are: %s", list, what, what, strings.Join(ids, ", "))
 	}
 	return out, nil
 }
@@ -172,6 +196,12 @@ type job struct {
 	// Previews are drawn small in the items of a list, one for each item in
 	// turn.
 	Previews []view.View `json:"previews"`
+	// Sample is the state a gallery draws the screen with at its step, if it
+	// has one.
+	Sample *examples.State `json:"sample,omitempty"`
+	// Focus says to measure the focus ring of each control, in the first
+	// view at the widest width.
+	Focus bool `json:"focus,omitempty"`
 }
 
 // found is a finding as the page reports it: where in the run, and what.
@@ -182,8 +212,10 @@ type found struct {
 
 // jobResult is what a page reports for a job.
 type jobResult struct {
-	ID          int      `json:"id"`
-	Drawings    int      `json:"drawings"`
+	ID       int `json:"id"`
+	Drawings int `json:"drawings"`
+	// Texts is how many pieces of text were read, for contrast.
+	Texts       int      `json:"texts"`
 	Findings    []found  `json:"findings"`
 	NotMeasured []string `json:"notMeasured"`
 	Error       string   `json:"error"`
@@ -195,10 +227,7 @@ type jobResult struct {
 // measuring fit in every room at every width.
 func (p plan) jobs(t *testing.T) []job {
 	t.Helper()
-	var screens []screen.Contents
-	for _, s := range screenSources {
-		screens = append(screens, s.screens()...)
-	}
+	screens := screensToMeasure()
 	if len(screens) == 0 {
 		t.Fatal("no screen to measure")
 	}
@@ -209,10 +238,12 @@ func (p plan) jobs(t *testing.T) []job {
 		}
 		return v
 	}
-	arrangements := func(c screen.Contents) []screen.Arrangement {
-		var out []screen.Arrangement
-		for _, m := range generate.Starters(c.Shape()) {
-			out = append(out, m.Arrangement)
+	arrangements := func(s measuredScreen) []screen.Arrangement {
+		out := s.arrangements
+		if out == nil {
+			for _, m := range generate.Starters(s.contents.Shape()) {
+				out = append(out, m.Arrangement)
+			}
 		}
 		if p.starters > 0 && len(out) > p.starters {
 			out = out[:p.starters]
@@ -225,7 +256,7 @@ func (p plan) jobs(t *testing.T) []job {
 		shown := arrangements(screens[0])
 		var out []view.View
 		for _, a := range shown[:min(3, len(shown))] {
-			out = append(out, assemble(screens[0], a, l, "normal", k))
+			out = append(out, assemble(screens[0].contents, a, l, "normal", k))
 		}
 		return out
 	}
@@ -237,20 +268,21 @@ func (p plan) jobs(t *testing.T) []job {
 	for _, l := range p.looks {
 		for _, k := range p.kits {
 			shown := previews(l, k)
-			for _, c := range screens {
-				j := job{Kind: "contrast", Look: l.ID, Kit: k.ID, Screen: c.Screen, Modes: []string{"light", "dark"}, Widths: widths, Previews: shown}
-				for _, a := range arrangements(c) {
-					j.Views = append(j.Views, assemble(c, a, l, "normal", k))
+			for i, s := range screens {
+				j := job{Kind: "contrast", Look: l.ID, Kit: k.ID, Screen: s.name, Modes: []string{"light", "dark"}, Widths: widths,
+					Previews: shown, Sample: s.sample, Focus: i == 0}
+				for _, a := range arrangements(s) {
+					j.Views = append(j.Views, assemble(s.contents, a, l, "normal", k))
 				}
 				add(j)
 			}
 		}
 		shown := previews(l, p.fitKit)
-		for _, c := range screens {
-			j := job{Kind: "fit", Look: l.ID, Kit: p.fitKit.ID, Screen: c.Screen, Modes: []string{"light"}, Widths: widths, Previews: shown}
-			for _, a := range arrangements(c) {
+		for _, s := range screens {
+			j := job{Kind: "fit", Look: l.ID, Kit: p.fitKit.ID, Screen: s.name, Modes: []string{"light"}, Widths: widths, Previews: shown, Sample: s.sample}
+			for _, a := range arrangements(s) {
 				for _, d := range p.densities {
-					j.Views = append(j.Views, assemble(c, a, l, d, p.fitKit))
+					j.Views = append(j.Views, assemble(s.contents, a, l, d, p.fitKit))
 				}
 			}
 			add(j)
@@ -359,7 +391,9 @@ func measure(t *testing.T, p plan, limit time.Duration) {
 	dir := t.TempDir()
 	for i := range pages {
 		var diagnostic bytes.Buffer
-		cmd := exec.CommandContext(ctx, browser, "--headless", "--no-first-run", "--disable-background-networking",
+		// A tall window keeps most of a drawing in view, so the hit test that
+		// finds what is behind a text seldom has to scroll.
+		cmd := exec.CommandContext(ctx, browser, "--headless", "--no-first-run", "--disable-background-networking", "--window-size=1400,4000",
 			"--disable-component-update", "--user-data-dir="+filepath.Join(dir, fmt.Sprintf("profile-%d", i)), server.URL)
 		cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
 		cmd.WaitDelay = 3 * time.Second
@@ -418,6 +452,9 @@ func measure(t *testing.T, p plan, limit time.Duration) {
 	}
 	t.Logf("%d drawings measured in %d looks and %d kits in %v, %d pages at once",
 		total, len(p.looks), len(p.kits), time.Since(started).Round(time.Second), pages)
+	for _, e := range emptiness(jobs, byID) {
+		t.Error(e)
+	}
 	for _, l := range p.looks {
 		rep := reports[l.ID]
 		t.Run(l.ID, func(t *testing.T) {
@@ -435,34 +472,69 @@ func measure(t *testing.T, p plan, limit time.Duration) {
 	}
 }
 
+// emptiness is what makes a run measure nothing it should: no drawing at
+// all, a look with no drawing, or a contrast job that read no text. A run
+// that says it passed must have looked.
+func emptiness(jobs []job, results map[int]jobResult) []string {
+	var out []string
+	total := 0
+	byLook := map[string]int{}
+	var looks []string
+	for _, j := range jobs {
+		if _, ok := byLook[j.Look]; !ok {
+			looks = append(looks, j.Look)
+			byLook[j.Look] = 0
+		}
+		r := results[j.ID]
+		total += r.Drawings
+		byLook[j.Look] += r.Drawings
+		if j.Kind == "contrast" && r.Drawings > 0 && r.Texts == 0 && r.Error == "" {
+			out = append(out, fmt.Sprintf("%s / %s / %s: no text was read in %d drawings", j.Look, j.Kit, j.Screen, r.Drawings))
+		}
+	}
+	if total == 0 {
+		return append([]string{"no drawing was measured"}, out...)
+	}
+	for _, l := range looks {
+		if byLook[l] == 0 {
+			out = append(out, l+": no drawing was measured")
+		}
+	}
+	return out
+}
+
+// shownPlaces is how many places a problem is printed at.
+const shownPlaces = 3
+
 // findingsText is a look's findings, for a person. The same problem is
 // usually found in many drawings (every arrangement, every step), so each
 // problem is printed once, as "where: what" at the first place it is found,
-// with how many more drawings have it. The lines are sorted, at most
-// maxShown, then a count of the problems left out.
+// then up to two more places, then how many more drawings have it. The lines
+// are sorted, at most maxShown problems, then a count of the problems left
+// out.
 func findingsText(all []found) string {
 	slices.SortFunc(all, func(a, b found) int {
 		return cmp.Or(strings.Compare(a.Where, b.Where), strings.Compare(a.What, b.What))
 	})
-	first := map[string]found{}
-	more := map[string]int{}
-	var problems []found
+	places := map[string][]string{}
+	var problems []string
 	for _, f := range all {
-		if _, ok := first[f.What]; ok {
-			more[f.What]++
-			continue
+		if _, ok := places[f.What]; !ok {
+			problems = append(problems, f.What)
 		}
-		first[f.What] = f
-		problems = append(problems, f)
+		places[f.What] = append(places[f.What], f.Where)
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "%d findings, %d problems. Each problem once, where it is first found, and how many more drawings have it:\n", len(all), len(problems))
-	for _, f := range problems[:min(maxShown, len(problems))] {
-		fmt.Fprintf(&b, "  %s: %s", f.Where, f.What)
-		if n := more[f.What]; n > 0 {
-			fmt.Fprintf(&b, " (and %d more)", n)
+	fmt.Fprintf(&b, "%d findings, %d problems. Each problem once, where it is first found, up to two more places, and how many more drawings have it:\n", len(all), len(problems))
+	for _, what := range problems[:min(maxShown, len(problems))] {
+		at := places[what]
+		fmt.Fprintf(&b, "  %s: %s\n", at[0], what)
+		for _, where := range at[1:min(shownPlaces, len(at))] {
+			fmt.Fprintf(&b, "      also at %s\n", where)
 		}
-		b.WriteString("\n")
+		if n := len(at) - shownPlaces; n > 0 {
+			fmt.Fprintf(&b, "      and in %d more\n", n)
+		}
 	}
 	if len(problems) > maxShown {
 		fmt.Fprintf(&b, "  … and %d more problems\n", len(problems)-maxShown)

@@ -1,8 +1,10 @@
 // The measuring functions of make test-looks, on small drawings made by hand
-// with known colours and sizes, and on a real screen made to fail.
+// with known colours and sizes, and on real screens made to fail. Each rule
+// has a drawing that must fail and one that must pass near its threshold.
 import { test, ok, same } from "./harness";
 import { drawAt, itemsOf, stage, stateAt, supplied, unstage, viewOf } from "./fixtures";
-import { contrastFindings, fitFindings, readTexts, type Finding } from "./measure";
+import { contrastFindings, fitFindings, focusFindings, glareFindings, readTexts, type Finding } from "./measure";
+import { parseColour } from "./measure.colour";
 import type { Palette } from "../src/view";
 
 /** An element of the tag in the parent, with the styles and, when given, the text. */
@@ -20,15 +22,30 @@ function put<K extends keyof HTMLElementTagNameMap>(
 }
 
 /** A host of the width on a white page, in a plain font at 16 pixels. */
-function host(width = 600): HTMLElement {
+function host(width = 600, background = "#ffffff", colour = "#000000"): HTMLElement {
   const h = stage(width);
-  h.style.setProperty("background-color", "#ffffff");
-  h.style.setProperty("color", "#000000");
+  h.style.setProperty("background-color", background);
+  h.style.setProperty("color", colour);
   h.style.setProperty("font", "16px/1.5 sans-serif");
   return h;
 }
 
-/** The reading of the text, which must have been read once. */
+/** Rules added to the page's own stylesheet for one test, for what an element's style cannot say: pseudo-elements and :focus-visible. */
+const added: CSSStyleSheet[] = [];
+function rules(...css: string[]): void {
+  const sheet = [...document.styleSheets].find((s) => s.href?.endsWith("/test.css"));
+  ok(sheet, "the page has no /test.css to add rules to");
+  for (const r of css) sheet.insertRule(r, sheet.cssRules.length);
+  for (let i = 0; i < css.length; i++) added.push(sheet);
+}
+function dropRules(): void {
+  while (added.length) {
+    const sheet = added.pop()!;
+    sheet.deleteRule(sheet.cssRules.length - 1);
+  }
+}
+
+/** The one reading of the text. */
 function reading(h: HTMLElement, text: string) {
   const found = readTexts(h).readings.filter((r) => r.text === text);
   same(found.length, 1, `readings of "${text}"`);
@@ -40,16 +57,70 @@ function ofKind(findings: Finding[], kind: Finding["kind"]): Finding[] {
   return findings.filter((f) => f.kind === kind);
 }
 
-/** Runs the test body and takes its stage down after it. */
+/** The contrast findings of the kind, as their messages. */
+function found(h: HTMLElement, kind: Finding["kind"]): string[] {
+  return ofKind(contrastFindings(h).findings, kind).map((f) => f.message);
+}
+
+/** Runs the test body and takes its stage and rules down after it. */
 function staged(body: () => void): () => void {
   return () => {
     try {
       body();
     } finally {
       unstage();
+      dropRules();
     }
   };
 }
+
+function near(actual: number, want: number, within: number, what: string): void {
+  ok(Math.abs(actual - want) <= within, `${what}: got ${actual.toFixed(3)}, want ${want} ± ${within}`);
+}
+
+// Colours
+
+test("measure: parseColour reads every form Chrome gives, into sRGB", () => {
+  const cases: [string, [number, number, number, number]][] = [
+    ["color(srgb 1 0 0 / 0.5)", [1, 0, 0, 0.5]],
+    ["rgb(255 0 0 / 50%)", [1, 0, 0, 0.5]],
+    ["rgba(0, 0, 255, 0.25)", [0, 0, 1, 0.25]],
+    ["rgb(100%, 0%, 0%)", [1, 0, 0, 1]],
+    ["#00FF0080", [0, 1, 0, 128 / 255]],
+    ["transparent", [0, 0, 0, 0]],
+    ["oklab(0.627955 0.224863 0.125846)", [1, 0, 0, 1]],
+    ["oklch(0.627955 0.257683 29.2339)", [1, 0, 0, 1]],
+    ["oklch(62.7955% 0.257683 29.2339deg / 0.5)", [1, 0, 0, 0.5]],
+    ["lab(54.2905 80.8049 69.891)", [1, 0, 0, 1]],
+    ["lch(54.2905 106.8390 40.853)", [1, 0, 0, 1]],
+    ["hsl(120 100% 25%)", [0, 128 / 255, 0, 1]],
+    ["hsla(240, 100%, 50%, 0.5)", [0, 0, 1, 0.5]],
+    ["hwb(0 0% 0%)", [1, 0, 0, 1]],
+    ["color(srgb-linear 0.214041 0.214041 0.214041)", [0.5, 0.5, 0.5, 1]],
+    ["color(display-p3 1 0 0)", [1, 0, 0, 1]],
+    ["color(xyz-d65 0.95047 1 1.08883)", [1, 1, 1, 1]],
+    ["oklab(none 0 0)", [0, 0, 0, 1]],
+  ];
+  for (const [css, want] of cases) {
+    const got = parseColour(css);
+    ok(got, `${css}: not read`);
+    for (let i = 0; i < 4; i++) near(got[i]!, want[i]!, 0.01, `${css}, channel ${i}`);
+  }
+  for (const bad of ["", "red-ish", "color(rec2100-pq 1 0 0)", "rgb(1 2)", "light-dark(#fff, #000)"]) {
+    same(parseColour(bad), null, `${bad} is read`);
+  }
+});
+
+test("measure: a mix the browser resolves to oklab or oklch is read as the browser paints it", staged(() => {
+  const h = host();
+  for (const space of ["oklab", "oklch", "lab", "hsl", "srgb-linear", "display-p3"]) {
+    const e = put(h, "div", { "background-color": `color-mix(in ${space}, #336699 40%, #ffcc00)` });
+    const css = getComputedStyle(e).backgroundColor;
+    ok(parseColour(css), `${space}: the computed colour ${css} is not read`);
+  }
+}));
+
+// Text against what is behind it
 
 test("measure: text of a known colour on a known background gives its ratio", staged(() => {
   const pairs: [string, string, number][] = [
@@ -65,7 +136,7 @@ test("measure: text of a known colour on a known background gives its ratio", st
     same(r.ratio.toFixed(2), want.toFixed(2), `${fg} on ${bg}`);
     same(r.need, 4.5, `${fg} on ${bg}: the floor`);
     same([r.fg, r.bg], [fg.toUpperCase(), bg.toUpperCase()], `${fg} on ${bg}: the colours`);
-    same(ofKind(contrastFindings(h).findings, "contrast").length, want < 4.5 ? 1 : 0, `${fg} on ${bg}: findings`);
+    same(found(h, "contrast").length, want < 4.5 ? 1 : 0, `${fg} on ${bg}: findings`);
   }
 }));
 
@@ -78,40 +149,108 @@ test("measure: a translucent layer is blended with what is under it", staged(() 
   same(r.ratio.toFixed(2), "5.28", "the ratio");
 }));
 
-test("measure: the stop of a gradient that gives the lowest contrast is taken", staged(() => {
+test("measure: the stop of a gradient that gives the lowest contrast is taken, and a gradient that holds passes", staged(() => {
   const h = host();
   const band = put(h, "div", { "background-image": "linear-gradient(#ffffff, #999999)" });
   put(band, "p", { color: "#555555" }, "On a gradient");
   const r = reading(h, "On a gradient");
   same(r.bg, "#999999", "the worst stop");
   same(r.ratio.toFixed(2), "2.62", "the ratio");
+  const fine = host();
+  put(put(fine, "div", { "background-image": "linear-gradient(#ffffff, #eeeeee)" }), "p", {}, "Holds");
+  same(found(fine, "contrast"), [], "findings on a gradient that holds");
 }));
 
-test("measure: the opacity of an ancestor is applied to the text", staged(() => {
+test("measure: t1, a group's opacity blends the panel and its text together over the page", staged(() => {
   const h = host();
-  const faded = put(h, "div", { opacity: "0.5" });
-  put(faded, "p", { color: "#000000" }, "Faded");
+  const panel = put(h, "div", { opacity: "0.5", "background-color": "#000000" });
+  put(panel, "p", { color: "#ffffff" }, "Group opacity");
+  const r = reading(h, "Group opacity");
+  near(r.ratio, 3.98, 0.03, "white on black at half opacity over white");
+  same(found(h, "contrast").length, 1, "findings");
+}));
+
+test("measure: the opacity of an ancestor with no background of its own fades the text", staged(() => {
+  const h = host();
+  put(put(h, "div", { opacity: "0.5" }), "p", { color: "#000000" }, "Faded");
   const r = reading(h, "Faded");
   same(r.fg, "#808080", "the text's colour");
   same(r.ratio.toFixed(2), "3.98", "the ratio");
-  same(ofKind(contrastFindings(h).findings, "contrast").length, 1, "findings");
 }));
 
-test("measure: large text and bold text need 3", staged(() => {
-  // #949494 on white is 3.03.
-  const cases: [string, string, number][] = [
-    ["24px", "400", 3],
-    ["18.66px", "700", 3],
-    ["23px", "400", 4.5],
-    ["18px", "700", 4.5],
+test("measure: t2, a background mixed in oklab is read, not taken as transparent", staged(() => {
+  const h = host();
+  put(put(h, "div", { "background-color": "color-mix(in oklab, #000 90%, #fff)" }), "p", { color: "#222222" }, "On oklab mix");
+  const r = reading(h, "On oklab mix");
+  ok(r.ratio < 1.5, `ratio ${r.ratio}`);
+  same(found(h, "contrast").length, 1, "findings");
+}));
+
+test("measure: t3, a background painted by ::before under the text counts", staged(() => {
+  rules(".m-pse { position: relative; isolation: isolate; }",
+    '.m-pse::before { content: ""; position: absolute; inset: 0; background: #111111; z-index: -1; }');
+  const h = host();
+  const box = put(h, "div");
+  box.className = "m-pse";
+  put(box, "p", { color: "#222222" }, "Over pseudo bg");
+  const r = reading(h, "Over pseudo bg");
+  ok(r.ratio < 1.5, `ratio ${r.ratio}, against ${r.bg}`);
+}));
+
+test("measure: q, a translucent panel over a backdrop that is its sibling is read against the backdrop", staged(() => {
+  const h = host(600, "#ffffff", "#222222");
+  const frame = put(h, "div", { display: "grid", "grid-template-rows": "20px auto 20px", "grid-template-columns": "20px 1fr 20px" });
+  put(frame, "div", { "grid-row": "1 / -1", "grid-column": "1 / -1", "background-color": "#1d3b2a" });
+  const main = put(frame, "main", { "grid-row": "2", "grid-column": "2" });
+  const col = put(main, "div", { "background-color": "color-mix(in srgb, #fff 30%, transparent)", padding: "10px" });
+  put(col, "p", {}, "Words on frosted glass");
+  const r = reading(h, "Words on frosted glass");
+  near(r.ratio, 3.25, 0.05, "the ratio against the backdrop");
+}));
+
+test("measure: t11, an inset shadow with no blur that fills the box is a background", staged(() => {
+  const h = host();
+  put(put(h, "div", { "box-shadow": "inset 0 0 0 200px #000000" }), "p", { color: "#222222" }, "Inset shadow fill");
+  ok(reading(h, "Inset shadow fill").ratio < 1.5, "the shadow is not under the text");
+}));
+
+test("measure: t12, the layers of a background are painted on each other", staged(() => {
+  const h = host();
+  const pattern = put(h, "div", {
+    background: "radial-gradient(color-mix(in srgb, #000 30%, transparent) 2px, transparent 2px) 0 0 / 8px 8px, linear-gradient(#777, #777)",
+    "background-color": "#ffffff",
+  });
+  put(pattern, "p", { color: "#000000" }, "On pattern");
+  near(reading(h, "On pattern").ratio, 2.74, 0.05, "black on a dot over grey");
+}));
+
+test("measure: t13, a gradient's stops in oklab are read", staged(() => {
+  const h = host();
+  put(put(h, "div", { "background-image": "linear-gradient(in oklab, color-mix(in oklab, #000 90%, #fff), #fff)" }), "p", { color: "#222222" }, "On oklab gradient");
+  ok(reading(h, "On oklab gradient").ratio < 1.5, "the dark stop is not taken");
+}));
+
+test("measure: large text and bold text need 3, and just under 3 fails", staged(() => {
+  // #949494 on white is 3.03; #959595 is 2.99.
+  const cases: [string, string, string, number, boolean][] = [
+    ["24px", "400", "#949494", 3, false],
+    ["18.66px", "700", "#949494", 3, false],
+    ["24px", "400", "#959595", 3, true],
+    ["23px", "400", "#949494", 4.5, true],
+    ["18px", "700", "#949494", 4.5, true],
   ];
-  for (const [size, weight, need] of cases) {
+  for (const [size, weight, colour, need, fails] of cases) {
     const h = host();
-    put(h, "p", { color: "#949494", "font-size": size, "font-weight": weight }, "Big words");
-    const r = reading(h, "Big words");
-    same(r.need, need, `${size} at ${weight}`);
-    same(ofKind(contrastFindings(h).findings, "contrast").length, need === 3 ? 0 : 1, `${size} at ${weight}: findings`);
+    put(h, "p", { color: colour, "font-size": size, "font-weight": weight }, "Big words");
+    same(reading(h, "Big words").need, need, `${size} at ${weight}`);
+    same(found(h, "contrast").length, fails ? 1 : 0, `${colour} at ${size}, ${weight}: findings`);
   }
+}));
+
+test("measure: gradient text with a transparent fill reads 1", staged(() => {
+  const h = host();
+  put(h, "p", { "background-image": "linear-gradient(#000, #333)", "background-clip": "text", color: "transparent" }, "Gradient words");
+  same(reading(h, "Gradient words").ratio.toFixed(2), "1.00", "the ratio");
 }));
 
 test("measure: text in a disabled control is exempt, and in one that is not is measured", staged(() => {
@@ -122,10 +261,9 @@ test("measure: text in a disabled control is exempt, and in one that is not is m
   const inner = put(h, "button", pale);
   inner.setAttribute("aria-disabled", "true");
   put(inner, "span", {}, "Held inside");
-  const findings = ofKind(contrastFindings(h).findings, "contrast");
-  same(findings.length, 0, `findings in disabled controls: ${findings.map((f) => f.message).join("; ")}`);
+  same(found(h, "contrast"), [], "findings in disabled controls");
   put(h, "button", pale, "On");
-  same(ofKind(contrastFindings(h).findings, "contrast").length, 1, "findings with a control that is on");
+  same(found(h, "contrast").length, 1, "findings with a control that is on");
 }));
 
 test("measure: the words in a field and its placeholder are read against the field", staged(() => {
@@ -134,45 +272,147 @@ test("measure: the words in a field and its placeholder are read against the fie
   typed.value = "Typed words";
   const empty = put(h, "input", { color: "#000000", "background-color": "#0000ff" });
   empty.placeholder = "Shown when empty";
-  const r = reading(h, "Typed words");
-  same(r.ratio.toFixed(2), "4.48", "the typed words");
-  const p = reading(h, "placeholder Shown when empty");
-  same(p.bg, "#0000FF", "the placeholder's background");
+  same(reading(h, "Typed words").ratio.toFixed(2), "4.48", "the typed words");
+  same(reading(h, "placeholder Shown when empty").bg, "#0000FF", "the placeholder's background");
 }));
 
-test("measure: an element with a picture behind its text is not measured, and said once", staged(() => {
+test("measure: t4, the words shown in a select are read in the select's colour", staged(() => {
+  const h = host();
+  const s = put(h, "select", { color: "#eeeeee", "background-color": "#ffffff", border: "2px solid #000000", height: "44px" });
+  put(s, "option", {}, "Chosen option words");
+  ok(found(h, "contrast").some((m) => m.includes('"Chosen option words"')), "no finding for the select's words");
+}));
+
+test("measure: an element with a picture behind its text is not measured, and said once; so is a control in front of one", staged(() => {
   const h = host();
   const pictured = put(h, "div", { "background-image": 'url("data:image/gif;base64,R0lGODlhAQABAAAAACw=")' });
   put(pictured, "p", { color: "#ffffff" }, "On a picture");
   put(pictured, "p", { color: "#ffffff" }, "Also on it");
+  put(pictured, "input", { border: "1px solid #eeeeee" });
   const { readings, notMeasured } = readTexts(h);
   same(readings.length, 0, "readings");
-  same(notMeasured.length, 1, `not measured: ${notMeasured.join("; ")}`);
+  const all = contrastFindings(h).notMeasured;
+  same(all.length, 1, `not measured: ${all.join("; ")}`);
+  ok(notMeasured.length === 1, "readTexts says it once");
 }));
 
-test("measure: a field's edges against what is behind it", staged(() => {
+test("measure: t10, a filter and a blend mode are said as not measured", staged(() => {
+  const h = host();
+  put(put(h, "div", { filter: "brightness(4)" }), "p", { color: "#333333", "background-color": "#222222" }, "Filtered");
+  put(put(h, "div", { "mix-blend-mode": "difference" }), "p", {}, "Blended");
+  const n = contrastFindings(h).notMeasured;
+  ok(n.some((x) => x.includes("filter")), `no filter in ${n.join("; ")}`);
+  ok(n.some((x) => x.includes("mix-blend-mode")), `no blend mode in ${n.join("; ")}`);
+}));
+
+test("measure: a colour that cannot be read fails the drawing loudly", staged(() => {
+  const h = host();
+  put(h, "p", { color: "color(rec2020 0.2 0.2 0.2)" }, "Odd colour");
+  const computed = getComputedStyle(h.querySelector("p")!).color;
+  same(parseColour(computed), null, `${computed} is read`);
+  ok(found(h, "cannot").some((m) => m.includes(computed) && m.includes("p")), `no "cannot measure" naming ${computed}`);
+  same(found(h, "contrast"), [], "a contrast finding made up for a colour not read");
+}));
+
+test("measure: a symbol in ::before is measured as text", staged(() => {
+  rules('.m-sym::before { content: "\\2192"; color: #eeeeee; }');
+  const h = host();
+  put(h, "p", {}, "Next").className = "m-sym";
+  ok(found(h, "contrast").some((m) => m.includes("::before")), "no finding for the pale arrow");
+}));
+
+// Controls found by their shape
+
+test("measure: a field is found by its bottom edge or by all four sides, and just under 3 fails", staged(() => {
   const field = (styles: Record<string, string>) => {
     const h = host();
     put(h, "input", { "background-color": "#ffffff", border: "none", "block-size": "44px", ...styles });
-    return ofKind(contrastFindings(h).findings, "edge").length;
+    return found(h, "edge").length;
   };
   same(field({ border: "1px solid #eeeeee" }), 1, "a hairline all round");
-  same(field({ border: "1px solid #eeeeee", "border-bottom": "1px solid #767676" }), 0, "a strong bottom edge");
+  same(field({ border: "1px solid #eeeeee", "border-bottom": "1px solid #949494" }), 0, "a bottom edge at 3.03");
+  same(field({ border: "1px solid #eeeeee", "border-bottom": "1px solid #959595" }), 1, "a bottom edge at 2.99");
+  same(field({ border: "1px solid #949494" }), 0, "all four sides at 3.03");
+  same(field({ border: "none", "border-left": "2px solid #000000" }), 1, "t5: one side that is not the bottom");
+  same(field({ border: "2px dotted #000000" }), 1, "a dotted edge");
+  same(field({ border: "2px dashed #000000" }), 0, "a dashed edge");
   same(field({ "background-color": "#f5f5f5" }), 1, "a fill that barely differs");
-  same(field({ "background-color": "#767676" }), 0, "a fill that differs by 3 or more");
-  same(field({ "box-shadow": "inset 0 -1px 0 #767676" }), 0, "an inset shadow of one pixel");
+  same(field({ "background-color": "#949494" }), 0, "a fill at 3.03");
+  same(field({ "background-color": "#959595" }), 1, "a fill at 2.99");
+  same(field({ "box-shadow": "inset 0 -1px 0 #767676" }), 0, "an inset shadow along the bottom");
   same(field({ "box-shadow": "0 0 4px #000000" }), 1, "a blurred shadow");
   same(field({ outline: "1px solid #767676" }), 0, "an outline");
+  same(field({ border: "1px solid #949494", opacity: "0.5" }), 1, "an edge that holds, faded by the field's opacity");
 }));
 
-test("measure: a radio button and a button with no fill are found by their edge; a quiet button by its words", staged(() => {
+test("measure: t6, t7, t14: a faint fill, a faint gradient fill and a dotted edge are findings", staged(() => {
+  const h = host();
+  put(h, "button", { "background-color": "#fafafa", border: "none", color: "#000000", height: "44px" }, "Faint fill");
+  put(h, "button", { background: "linear-gradient(#fff, #fafafa)", border: "none", color: "#000000", height: "44px" }, "Gradient fill");
+  put(h, "button", { background: "transparent", border: "2px dotted #000000", height: "44px", color: "#000000" }, "Dotted");
+  const edges = found(h, "edge");
+  for (const words of ["Faint fill", "Gradient fill", "Dotted"]) ok(edges.some((m) => m.includes(`"${words}"`)), `no finding for ${words}: ${edges.join("; ")}`);
+  const fine = host();
+  put(fine, "button", { "background-color": "#949494", border: "none", color: "#000000", height: "44px" }, "Firm fill");
+  same(found(fine, "edge"), [], "a fill at 3.03");
+}));
+
+test("measure: a radio button is found by its edge", staged(() => {
   const h = host();
   put(h, "input", { appearance: "none", border: "1px solid #eeeeee", "inline-size": "20px", "block-size": "20px" }).type = "radio";
-  put(h, "button", { "background-color": "transparent", border: "1px solid #eeeeee" }, "Edge too pale");
-  const quiet = put(h, "button", { "background-color": "transparent", border: "none" }, "A quiet action");
-  quiet.dataset.weight = "quiet";
-  same(ofKind(contrastFindings(h).findings, "edge").length, 2, "edge findings");
+  same(found(h, "edge").length, 1, "edge findings");
 }));
+
+test("measure: a quiet action needs a mark that is not colour: an underline, a bottom edge or a box", staged(() => {
+  const quiet = (styles: Record<string, string>) => {
+    const h = host();
+    const b = put(h, "button", { "background-color": "transparent", border: "none", color: "#000000", height: "44px", ...styles }, "Quiet");
+    b.dataset.weight = "quiet";
+    return [...found(h, "mark"), ...found(h, "edge")].length;
+  };
+  same(quiet({ "text-decoration": "none" }), 1, "words alone");
+  same(quiet({ "text-decoration": "underline" }), 0, "an underline");
+  same(quiet({ "text-decoration": "underline dotted" }), 0, "a dotted underline");
+  same(quiet({ "text-decoration": "underline", "text-decoration-color": "transparent" }), 1, "an underline nobody sees");
+  same(quiet({ "border-bottom": "2px solid #000000" }), 0, "a bottom edge");
+}));
+
+// Focus
+
+test("measure: a focused control's ring holds 3 against what is behind it", staged(() => {
+  rules(".m-ring:focus-visible { outline: 2px solid #949494; outline-offset: 2px; }",
+    ".m-faint:focus-visible { outline: 2px solid #959595; outline-offset: 2px; }",
+    ".m-none:focus-visible { outline: none; }",
+    ".m-shadow:focus-visible { outline: none; box-shadow: 0 0 0 3px #000000; }");
+  const ring = (cls: string) => {
+    const h = host();
+    put(h, "button", { border: "2px solid #000000", height: "44px", "background-color": "#ffffff" }, "Ring").className = cls;
+    return focusFindings(h).map((f) => f.message);
+  };
+  same(ring("m-ring"), [], "a ring at 3.03");
+  same(ring("m-faint").length, 1, "a ring at 2.99");
+  ok(ring("m-none").some((m) => m.includes("no focus ring")), "no ring is not found");
+  same(ring("m-shadow"), [], "a box-shadow ring");
+}));
+
+// A dark screen stays dark
+
+test("measure: in dark, a large area brighter than 0.20 is glare; just under is not, nor a small one", staged(() => {
+  const dark = (colour: string, height: number) => {
+    const h = host(400, "#111111", "#eeeeee");
+    h.style.setProperty("block-size", "400px");
+    put(h, "div", { "background-color": colour, "block-size": `${height}px` });
+    return glareFindings(h).map((f) => f.message);
+  };
+  same(dark("#7b7b7b", 40), [], "luminance 0.198 over 10%");
+  const glare = dark("#7c7c7c", 40);
+  same(glare.length, 1, "luminance 0.2016 over 10%");
+  ok(glare[0]!.startsWith("glare: 10% of the screen is #7C7C7C (luminance 0.20"), glare[0]!);
+  same(dark("#ffffff", 19), [], "white over 4.75%");
+  same(dark("#ffffff", 20).length, 1, "white over 5%");
+}));
+
+// Fit
 
 test("measure: a too-wide child scrolls the host sideways", staged(() => {
   const h = host(300);
@@ -180,10 +420,10 @@ test("measure: a too-wide child scrolls the host sideways", staged(() => {
   same(ofKind(fitFindings(h), "sideways").length, 1, "sideways findings");
   const fits = host(300);
   put(fits, "div", { "inline-size": "300px" }, "Fits");
-  same(fitFindings(fits).length, 0, "findings for a child that fits");
+  same(fitFindings(fits), [], "findings for a child that fits");
 }));
 
-test("measure: a clipped label is found, and an ellipsis is allowed", staged(() => {
+test("measure: a clipped label is found; an ellipsis on its own words and a line clamp are allowed", staged(() => {
   const box = { "inline-size": "60px", overflow: "hidden", "white-space": "nowrap" };
   const h = host();
   put(h, "p", box, "Averylongunbreakablelabel");
@@ -197,33 +437,59 @@ test("measure: a clipped label is found, and an ellipsis is allowed", staged(() 
   same(ofKind(fitFindings(clamped), "clipped").length, 0, "clipped findings with a line clamp");
 }));
 
-test("measure: a 40 pixel button is found, and a 44 pixel one is not", staged(() => {
+test("measure: t8, an ellipsis does not excuse a block inside that is clipped", staged(() => {
+  const h = host();
+  const ell = put(h, "div", { overflow: "hidden", "text-overflow": "ellipsis", width: "80px", "white-space": "nowrap" });
+  put(ell, "div", { display: "inline-block", width: "300px" }, "Hidden child block overflow text");
+  same(ofKind(fitFindings(h), "clipped").length, 1, "clipped findings");
+}));
+
+test("measure: t9, text that spills out of a box that is drawn is found; inside it, it is not", staged(() => {
+  const h = host();
+  put(h, "div", { width: "60px", "white-space": "nowrap", border: "1px solid #000000" }, "Spills over its box visibly and overlaps");
+  same(ofKind(fitFindings(h), "spill").length, 1, "spill findings for a bordered box");
+  const tag = host();
+  put(tag, "span", { display: "inline-block", width: "40px", "white-space": "nowrap" }, "A long tag").className = "mi-tag";
+  same(ofKind(fitFindings(tag), "spill").length, 1, "spill findings for a tag");
+  const inside = host();
+  put(inside, "div", { width: "300px", border: "1px solid #000000" }, "Fits inside");
+  same(fitFindings(inside), [], "findings inside");
+}));
+
+test("measure: a 40 pixel button is found, and a 44 pixel one is not; a select counts too", staged(() => {
   const h = host();
   put(h, "button", { "inline-size": "40px", "block-size": "40px", "font-size": "16px" }, "A");
   same(ofKind(fitFindings(h), "target").length, 1, "target findings at 40");
   const big = host();
   put(big, "button", { "inline-size": "44px", "block-size": "44px", "font-size": "16px" }, "A");
   same(ofKind(fitFindings(big), "target").length, 0, "target findings at 44");
+  const s = host();
+  put(put(s, "select", { "block-size": "30px" }), "option", {}, "One");
+  same(ofKind(fitFindings(s), "target").length, 1, "target findings for a 30 pixel select");
 }));
 
-test("measure: text of 11 pixels is found, and of 12 is not", staged(() => {
+test("measure: text of 11 pixels is found, and of 12 is not; t15, text scaled to half is measured as drawn", staged(() => {
   const h = host();
   put(h, "p", { "font-size": "11px" }, "Small print");
   same(ofKind(fitFindings(h), "small").length, 1, "small findings at 11");
   const twelve = host();
   put(twelve, "p", { "font-size": "12px" }, "Small print");
   same(ofKind(fitFindings(twelve), "small").length, 0, "small findings at 12");
+  const scaled = host();
+  put(scaled, "span", { display: "inline-block", transform: "scale(0.5)" }, "Scaled small");
+  same(ofKind(fitFindings(scaled), "small").length, 1, "small findings for 16 pixels scaled to half");
 }));
+
+// Real screens
 
 test("measure: a real screen with a palette whose text is nearly its background fails", staged(() => {
   const view = viewOf("sign-in", 0, "quiet", "neutral");
   const pale: Palette = { ...view.colours.light, text: "#F2F2F2", textQuiet: "#F2F2F2", background: "#FFFFFF", surface: "#FFFFFF" };
   const bad = { ...view, colours: { ...view.colours, light: pale } };
   const good = drawAt(view, stateAt("start"), 1280, { mode: "light" }).host;
-  same(contrastFindings(good).findings.map((f) => f.message), [], "findings with the real palette");
+  same(found(good, "contrast"), [], "findings with the real palette");
   const { host: h } = drawAt(bad, stateAt("start"), 1280, { mode: "light" });
-  const found = ofKind(contrastFindings(h).findings, "contrast");
-  ok(found.some((f) => f.message.includes(`"${view.contents.steps[0]!.title}"`)), `no finding for the title in ${found.map((f) => f.message).join("; ")}`);
+  ok(found(h, "contrast").some((m) => m.includes(`"${view.contents.steps[0]!.title}"`)), "no finding for the title");
 }));
 
 test("measure: text in an item's inert preview is measured as part of the screen", staged(() => {
@@ -234,18 +500,18 @@ test("measure: text in an item's inert preview is measured as part of the screen
   const step = screens.contents.steps.find((s) => s.collection)!;
   const items = itemsOf(step.collection!, 1).map((i) => ({ ...i, preview: { view: preview, state: stateAt("start"), mode: "light" as const } }));
   const { host: h } = drawAt(screens, { ...stateAt(step.id), ...supplied(screens, step.id), items }, 1280, { mode: "light" });
-  const found = ofKind(contrastFindings(h).findings, "contrast").filter((f) => f.message.endsWith("in an item's preview"));
-  ok(found.some((f) => f.message.includes(`"${signIn.contents.steps[0]!.title}"`)), `no finding for the preview's title in ${found.map((f) => f.message).join("; ")}`);
+  const inPreview = found(h, "contrast").filter((m) => m.endsWith("in an item's preview"));
+  ok(inPreview.some((m) => m.includes(`"${signIn.contents.steps[0]!.title}"`)), `no finding for the preview's title in ${inPreview.join("; ")}`);
 }));
 
-test("measure: a real screen at 200 pixels with a long unbreakable label in a clipping box fails", staged(() => {
-  const view = viewOf("sign-in", 0, "quiet", "neutral");
-  const { host: h } = drawAt(view, stateAt("start"), 200, { mode: "light" });
-  const title = h.querySelector<HTMLElement>('[data-role="title"]')!;
-  title.textContent = "Averyveryverylongunbreakablelabelthatcannotwrap";
-  for (const [name, value] of [["overflow", "hidden"], ["overflow-wrap", "normal"], ["word-break", "normal"], ["white-space", "nowrap"]]) {
-    title.style.setProperty(name!, value!);
-  }
-  const clipped = ofKind(fitFindings(h), "clipped");
-  ok(clipped.some((f) => f.message.includes("Averyvery")), `no clipped finding for the title in ${fitFindings(h).map((f) => f.message).join("; ")}`);
+test("measure: a real screen in full frame is read against its backdrop, not the host", staged(() => {
+  // Starter 6 of sign-in is the full frame with the brand on the backdrop.
+  const view = viewOf("sign-in", 6, "quiet", "neutral");
+  same(view.arrangement.frame, "full", "the starter's frame");
+  const accent = "#2B5DAA";
+  const coloured = { ...view, colours: { ...view.colours, light: { ...view.colours.light, accent, onAccent: "#FFFFFF" } } };
+  const { host: h } = drawAt(coloured, stateAt("start"), 1280, { mode: "light" });
+  const brand = readTexts(h).readings.find((r) => r.at.includes('[data-role="brand"]'));
+  ok(brand, "the brand's name is not read");
+  same(brand.bg, accent, "the brand's name is read against");
 }));

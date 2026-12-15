@@ -8,7 +8,7 @@ import type { Mode } from "../src/draw/way";
 import { plain } from "../src/draw/plain/plain";
 import { wearSkin } from "../src/draw/plain/skin";
 import { stage, stateAt, supplied, unstage } from "./fixtures";
-import { contrastFindings, fitFindings, type Finding } from "./measure";
+import { contrastFindings, fitFindings, focusFindings, glareFindings, type Finding } from "./measure";
 
 /** One job, as looks_test.go makes it. */
 interface Job {
@@ -21,6 +21,10 @@ interface Job {
   widths: number[];
   views: unknown[];
   previews: unknown[];
+  /** The state a gallery draws the screen with at its step, if it has one. */
+  sample?: Partial<FlowState> & { step: string };
+  /** Measure the focus ring of each control, in the first view at the widest width. */
+  focus?: boolean;
 }
 
 /** A finding: where in the run, and what. */
@@ -32,6 +36,8 @@ interface Found {
 interface Result {
   id: number;
   drawings: number;
+  /** How many pieces of text were read, for contrast. */
+  texts: number;
   findings: Found[];
   notMeasured: string[];
   error?: string;
@@ -45,20 +51,30 @@ function read(json: unknown): View {
 }
 
 /**
- * Every state the view's screen can be drawn at: each step as it opens, then
- * each step once with each of its notices showing, a problem's with a
- * reference. Each is given what a flow supplies, so nothing that can show
- * words is empty: a value for each fact and text box, options for a choice,
- * and three items for a list, each with a preview in the same mode.
+ * Every state the view's screen can be drawn at:
+ * - each step as first seen: its text boxes empty, no option chosen;
+ * - each step filled: a value in each text box, the first option chosen;
+ * - each step once with each of its notices showing, a problem's with a
+ *   reference;
+ * - the first step busy;
+ * - the sample a gallery draws the screen with, at its step.
+ * Each is given what a flow supplies, so nothing that can show words is
+ * empty: a value for each fact, options for a choice, and three items for a
+ * list, each with a preview in the same mode.
  */
-function statesOf(view: View, previews: View[], mode: Exclude<Mode, "auto">): { name: string; state: FlowState }[] {
+function statesOf(view: View, previews: View[], mode: Exclude<Mode, "auto">, sample?: Job["sample"]): { name: string; state: FlowState }[] {
   const out: { name: string; state: FlowState }[] = [];
-  const fill = (step: string, notice?: { id: string; reference?: string }): FlowState => {
+  const at = (step: string, filled: boolean, notice?: { id: string; reference?: string }): FlowState => {
     const s = view.contents.steps.find((x) => x.id === step)!;
     const given = supplied(view, step);
     const values: Record<string, string> = {};
-    for (const f of s.fields ?? []) {
-      if (f.kind !== "choice") values[f.id] = f.kind === "email" ? "someone@example.com" : f.kind === "code" ? "123456" : "Some words";
+    if (filled) {
+      for (const f of s.fields ?? []) {
+        if (f.kind === "choice") {
+          const first = f.options?.[0]?.id ?? given.options?.[f.id]?.[0]?.id;
+          if (first) values[f.id] = first;
+        } else values[f.id] = f.kind === "email" ? "someone@example.com" : f.kind === "code" ? "123456" : "Some words";
+      }
     }
     const items = given.items?.map((item, i) => {
       const shown = previews[i % Math.max(1, previews.length)];
@@ -68,12 +84,20 @@ function statesOf(view: View, previews: View[], mode: Exclude<Mode, "auto">): { 
     });
     return { ...stateAt(step), ...given, ...(items ? { items } : {}), values, ...(notice ? { notice } : {}) };
   };
-  for (const s of view.contents.steps) out.push({ name: `step ${s.id}`, state: fill(s.id) });
+  for (const s of view.contents.steps) {
+    out.push({ name: `step ${s.id}, as first seen`, state: at(s.id, false) });
+    out.push({ name: `step ${s.id}, filled`, state: at(s.id, true) });
+  }
   for (const s of view.contents.steps) {
     for (const n of s.notices ?? []) {
       const reference = n.tone === "problem" ? "A1B2C3D4" : undefined;
-      out.push({ name: `step ${s.id}, notice ${n.id}`, state: fill(s.id, reference ? { id: n.id, reference } : { id: n.id }) });
+      out.push({ name: `step ${s.id}, notice ${n.id}`, state: at(s.id, true, reference ? { id: n.id, reference } : { id: n.id }) });
     }
+  }
+  const first = view.contents.steps[0];
+  if (first) out.push({ name: `step ${first.id}, busy`, state: { ...at(first.id, true), busy: true } });
+  if (sample && view.contents.steps.some((s) => s.id === sample.step)) {
+    out.push({ name: `step ${sample.step}, sample`, state: { ...stateAt(sample.step), busy: false, held: false, values: {}, ...sample } });
   }
   return out;
 }
@@ -95,13 +119,15 @@ async function run(job: Job): Promise<Result> {
   const findings = new Map<string, Found>();
   const notMeasured = new Set<string>();
   let drawings = 0;
+  let texts = 0;
   const note = (where: string, fs: Finding[]) => {
     for (const f of fs) findings.set(`${where}\n${f.message}`, { where, what: f.message });
   };
+  const widest = Math.max(...job.widths);
   try {
-    for (const view of views) {
+    for (const [v, view] of views.entries()) {
       for (const mode of job.modes) {
-        for (const { name, state } of statesOf(view, previews, mode)) {
+        for (const { name, state } of statesOf(view, previews, mode, job.sample)) {
           for (const width of job.widths) {
             const host = stage(width);
             const drawing = plain.mount(host, view, state, () => {}, { mode });
@@ -109,8 +135,11 @@ async function run(job: Job): Promise<Result> {
             const where = [job.look, job.kit, mode, job.screen, view.version.slice(0, 8), name, ...room, `${width} pixels`].join(" / ");
             if (job.kind === "contrast") {
               const got = contrastFindings(host);
+              texts += got.texts;
               note(where, got.findings);
               for (const n of got.notMeasured) notMeasured.add(`${job.screen}: ${n}`);
+              if (mode === "dark") note(where, glareFindings(host));
+              if (job.focus && v === 0 && width === widest) note(where, focusFindings(host));
             } else {
               note(where, fitFindings(host));
             }
@@ -123,7 +152,7 @@ async function run(job: Job): Promise<Result> {
   } finally {
     unstage();
   }
-  return { id: job.id, drawings, findings: [...findings.values()], notMeasured: [...notMeasured] };
+  return { id: job.id, drawings, texts, findings: [...findings.values()], notMeasured: [...notMeasured] };
 }
 
 for (;;) {
@@ -134,7 +163,7 @@ for (;;) {
   try {
     result = await run(job);
   } catch (e) {
-    result = { id: job.id, drawings: 0, findings: [], notMeasured: [], error: e instanceof Error ? e.message : String(e) };
+    result = { id: job.id, drawings: 0, texts: 0, findings: [], notMeasured: [], error: e instanceof Error ? e.message : String(e) };
   }
   await fetch("/done", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(result) });
 }
