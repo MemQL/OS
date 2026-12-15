@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/MemQL/OS/interface/look"
 	webapp "github.com/MemQL/OS/interface/web/app"
@@ -61,5 +62,16 @@ func TestAgreeFindsEachWayTheyDiffer(t *testing.T) {
 	}
 	if got := skin.Agree(map[string]bool{"quiet": false, "tidy": true}, []string{"tidy"}); len(got) != 0 {
 		t.Errorf("looks and skins that agree: %q", got)
+	}
+}
+
+// A file in the skins' folder whose name is no look's id is not a skin that
+// can be served or checked: Skins reports it, so it escapes neither test.
+func TestASkinWhoseNameIsNoIDIsAnError(t *testing.T) {
+	for _, name := range []string{"Tidy.css", "tidy two.css", "-tidy.css", "ti_dy.css"} {
+		tree := fstest.MapFS{"src/draw/plain/skins/" + name: {Data: []byte("")}, "src/draw/plain/skins/tidy.css": {Data: []byte("")}}
+		if ids, err := build.Skins(tree); err == nil || !strings.Contains(err.Error(), name) {
+			t.Errorf("Skins with %s = %v, %v; want an error naming it", name, ids, err)
+		}
 	}
 }

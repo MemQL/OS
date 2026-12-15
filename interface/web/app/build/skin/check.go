@@ -2,6 +2,14 @@
 // every skin to them. A skin is one stylesheet that restyles what the plain
 // way draws; it adds no element, no word and no behaviour, and it paints only
 // with the look's palette and fonts.
+//
+// The check reads a stylesheet as far as the rules need, not as a browser
+// parses it, and it judges values one declaration at a time. It does not try
+// to catch what is drawn with allowed values: a huge inset shadow or a
+// gradient of surfaces painted over a box, a transform or size that shrinks
+// a control to nothing, text the colour of what is behind it through a
+// surface mix, or an element moved off its place with margins. Those are for
+// the layout and contrast tests in a browser, and for review.
 package skin
 
 import (
@@ -73,17 +81,18 @@ const (
 )
 
 var (
-	fetches     = regexp.MustCompile(`(?i)@import|\b(url|src|image|image-set|-webkit-image-set)\(`)
-	colourFuncs = regexp.MustCompile(`(?i)\b(rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|light-dark|device-cmyk)\(`)
-	idents      = regexp.MustCompile(`-?-?[A-Za-z_][A-Za-z0-9_-]*\(?`)
-	varRefs     = regexp.MustCompile(`var\(\s*(--[A-Za-z0-9_-]+)\s*[,)]`)
-	important   = regexp.MustCompile(`(?i)!\s*important`)
-	mixes       = regexp.MustCompile(`(?i)\b(color-mix|(repeating-)?(linear|radial|conic)-gradient)\(`)
-	textFuncs   = regexp.MustCompile(`(?i)\b(attr|counters?)\(`)
-	motion      = regexp.MustCompile(`^\(\s*prefers-reduced-motion\s*(:\s*(reduce|no-preference)\s*)?\)$`)
-	container   = regexp.MustCompile(`^mi\s*\(.*\)$`)
-	supports    = regexp.MustCompile(`^(not\s*)?\(.*\)$`)
-	space       = regexp.MustCompile(`\s+`)
+	fetches       = regexp.MustCompile(`(?i)@import|\b(url|src|image|image-set|-webkit-image-set)\(`)
+	colourFuncs   = regexp.MustCompile(`(?i)\b(rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|light-dark|device-cmyk)\(`)
+	idents        = regexp.MustCompile(`-?-?[A-Za-z_][A-Za-z0-9_-]*\(?`)
+	varRefs       = regexp.MustCompile(`(?i)\bvar\(\s*(--[A-Za-z0-9_-]+)\s*[,)]`)
+	important     = regexp.MustCompile(`(?i)!\s*important`)
+	mixes         = regexp.MustCompile(`(?i)\b(color-mix|(repeating-)?(linear|radial|conic)-gradient)\(`)
+	textFuncs     = regexp.MustCompile(`(?i)\b(attr|counters?)\(`)
+	motion        = regexp.MustCompile(`^\(\s*prefers-reduced-motion\s*(:\s*(reduce|no-preference)\s*)?\)$`)
+	opacityFilter = regexp.MustCompile(`opacity\(([^)]*)\)`)
+	pseudoElement = regexp.MustCompile(`(?i)(::[a-z-]+(\([^)]*\))?|:(before|after|first-line|first-letter))$`)
+	supports      = regexp.MustCompile(`^(not\s*)?\(.*\)$`)
+	space         = regexp.MustCompile(`\s+`)
 )
 
 // Check returns every way the skin of the look id breaks the rules, by line.
@@ -93,6 +102,12 @@ func Check(id string, css []byte) []Problem {
 	c := &checker{id: id}
 	if n := gzipped(css); n > MaxGzip {
 		c.add(10, 0, fmt.Sprintf("%d bytes after gzip", n))
+	}
+	c.text = string(css)
+	for i, ch := range c.text {
+		if ch == '\\' {
+			c.add(1, c.line(i), "a backslash: a skin needs no escape, and one could hide a comment or a rule")
+		}
 	}
 	c.text = c.strip(string(css))
 	for _, m := range fetches.FindAllStringIndex(c.text, -1) {
@@ -256,7 +271,7 @@ func (c *checker) top() {
 		line := c.line(it.start)
 		if it.open >= 0 && bare(it.head) == bare(want) && scopes == 0 {
 			scopes++
-			c.block(it.open+1, it.close)
+			c.block(it.open+1, it.close, "")
 			continue
 		}
 		switch {
@@ -268,7 +283,7 @@ func (c *checker) top() {
 			c.add(1, line, "something is outside the one @scope block: "+short(it.head))
 		}
 		if it.open >= 0 {
-			c.block(it.open+1, it.close)
+			c.block(it.open+1, it.close, "")
 		}
 	}
 	if scopes == 0 && !slices.ContainsFunc(c.problems, func(p Problem) bool { return p.Rule == 1 }) {
@@ -302,8 +317,9 @@ func short(s string) string {
 }
 
 // block checks the items of a block: its rules and at-rules, and its
-// declarations against each other.
-func (c *checker) block(from, to int) {
+// declarations against each other. selector is the style rule the block
+// belongs to, or "" for one that belongs to none.
+func (c *checker) block(from, to int, selector string) {
 	var decls []declaration
 	for _, it := range c.items(from, to) {
 		line := c.line(it.start)
@@ -323,9 +339,10 @@ func (c *checker) block(from, to int) {
 			if !strings.HasPrefix(prop, "--") {
 				prop = strings.ToLower(prop)
 			}
-			decls = append(decls, declaration{prop: prop, value: strings.TrimSpace(value), line: line})
+			decls = append(decls, declaration{prop: prop, value: strings.TrimSpace(value), line: line, selector: selector})
 			continue
 		}
+		inner := it.head
 		if strings.HasPrefix(it.head, "@") {
 			name, prelude, _ := strings.Cut(it.head[1:], " ")
 			prelude = normal(prelude)
@@ -334,25 +351,79 @@ func (c *checker) block(from, to int) {
 			case "media":
 				allowed = motion.MatchString(prelude)
 			case "container":
-				allowed = container.MatchString(prelude)
+				allowed = oneContainer(prelude)
 			case "supports":
 				allowed = supports.MatchString(prelude)
 			}
 			if !allowed {
 				c.add(1, line, "an at-rule that is not allowed: "+short(it.head))
 			}
+			inner = selector
 		}
-		c.block(it.open+1, it.close)
+		c.block(it.open+1, it.close, inner)
 	}
 	for _, d := range decls {
 		c.declaration(d, decls)
 	}
 }
 
+// oneContainer says whether a container query's prelude is one condition on
+// the container mi: "mi" and one parenthesized group, and nothing after it.
+func oneContainer(prelude string) bool {
+	rest, ok := strings.CutPrefix(prelude, "mi")
+	rest = strings.TrimSpace(rest)
+	if !ok || !strings.HasPrefix(rest, "(") || !strings.HasSuffix(rest, ")") || strings.Contains(rest, ",") {
+		return false
+	}
+	depth := 0
+	for i, ch := range rest {
+		switch ch {
+		case '(':
+			depth++
+		case ')':
+			depth--
+			if depth == 0 && i != len(rest)-1 {
+				return false
+			}
+		}
+	}
+	return depth == 0
+}
+
 type declaration struct {
 	prop, value string
 	line        int
+	selector    string // the style rule's selector, or ""
 }
+
+// varNames are the custom properties a value refers to with var(), in any
+// case and spacing, with or without a fallback.
+func varNames(value string) []string {
+	var out []string
+	for _, m := range varRefs.FindAllStringSubmatch(value, -1) {
+		out = append(out, m[1])
+	}
+	return out
+}
+
+// textInks are the properties that colour text or what is drawn with it, and
+// whether transparent is allowed for each: never for the text itself.
+var textInks = map[string]bool{
+	"color": false, "-webkit-text-fill-color": false,
+	"-webkit-text-stroke-color": true, "text-emphasis-color": true, "caret-color": true, "text-decoration-color": true,
+}
+
+// textShorthands set a colour of text among other things: every palette
+// colour they name is an ink.
+var textShorthands = map[string]bool{"text-decoration": true, "text-emphasis": true, "-webkit-text-stroke": true}
+
+// positions are the positions a skin may set; absolute only on a
+// pseudo-element.
+var positions = map[string]bool{"static": true, "relative": true}
+
+// minOpacity is the least opacity an element that is not a pseudo-element
+// may have: below it, a control is as good as hidden.
+const minOpacity = 0.4
 
 // declaration checks one declaration, with the others of its block beside it.
 func (c *checker) declaration(d declaration, block []declaration) {
@@ -363,6 +434,9 @@ func (c *checker) declaration(d declaration, block []declaration) {
 		value = strings.TrimSpace(important.ReplaceAllString(value, ""))
 	}
 	bare := withoutStrings(value)
+	lower := strings.ToLower(bare)
+	names := varNames(bare)
+	refers := len(names) > 0
 
 	// 3. No colour written out.
 	switch {
@@ -382,9 +456,7 @@ func (c *checker) declaration(d declaration, block []declaration) {
 			add(3, "the colour name "+w)
 		}
 	}
-	refs := varRefs.FindAllStringSubmatch(bare, -1)
-	for _, r := range refs {
-		name := r[1]
+	for _, name := range names {
 		switch {
 		case strings.HasPrefix(name, "--mi-l-"), strings.HasPrefix(name, "--mi-d-"):
 			add(3, name+" is one mode's colour; use --mi-c-")
@@ -393,10 +465,11 @@ func (c *checker) declaration(d declaration, block []declaration) {
 		}
 	}
 
-	// 4. color is one ink.
-	if d.prop == "color" {
+	// 4. Text is coloured with one ink.
+	if transparentOK, ok := textInks[d.prop]; ok {
 		switch {
 		case slices.Contains(inks, value), strings.EqualFold(value, "inherit"), strings.EqualFold(value, "currentColor"):
+		case transparentOK && strings.EqualFold(value, "transparent"):
 		case value == onAccent:
 			if !slices.ContainsFunc(block, func(o declaration) bool {
 				return (o.prop == "background" || o.prop == "background-color") && o.value == accent
@@ -407,44 +480,69 @@ func (c *checker) declaration(d declaration, block []declaration) {
 			add(4, "not one ink")
 		}
 	}
+	if textShorthands[d.prop] {
+		for _, name := range names {
+			if !slices.Contains(inks, "var("+name+")") {
+				add(4, name+" is not an ink")
+			}
+		}
+	}
 
 	// 5. A background is a surface.
 	if d.prop == "background" || d.prop == "background-color" || d.prop == "background-image" {
-		if !background(value, bare, refs) {
+		if !background(value, lower, names) {
 			add(5, "not one surface, the accent, transparent or none, nor a gradient or mix of surfaces")
 		}
 	}
 
 	// 6. The shade is only for shadows.
-	if strings.Contains(bare, shade) && d.prop != "box-shadow" && d.prop != "filter" {
+	if slices.Contains(names, "--mi-c-shade") && d.prop != "box-shadow" && d.prop != "filter" {
 		add(6, "the shade outside box-shadow and filter")
 	}
 
 	// 7. Nothing hidden, pinned or forced.
-	lower := strings.ToLower(bare)
 	switch d.prop {
-	case "visibility", "pointer-events":
+	case "visibility", "pointer-events", "content-visibility", "all":
 		add(7, d.prop+" is not set")
 	case "display":
-		if hasWord(lower, "none") {
-			add(7, "nothing is hidden")
+		if hasWord(lower, "none") || refers {
+			add(7, "nothing is hidden, and display is written out")
 		}
 	case "position":
-		if hasWord(lower, "fixed") || hasWord(lower, "sticky") {
-			add(7, "nothing is pinned")
+		switch {
+		case refers:
+			add(7, "position is written out")
+		case positions[lower]:
+		case lower == "absolute" && pseudoElements(d.selector):
+		default:
+			add(7, "position is static or relative, or absolute on a pseudo-element")
+		}
+	case "opacity":
+		if !pseudoElements(d.selector) && !(opacity(lower) >= minOpacity) {
+			add(7, fmt.Sprintf("an element that is not a pseudo-element has an opacity of at least %v, written out", minOpacity))
+		}
+	case "filter":
+		for _, m := range opacityFilter.FindAllStringSubmatch(lower, -1) {
+			if !pseudoElements(d.selector) && !(opacity(m[1]) >= minOpacity) {
+				add(7, fmt.Sprintf("an element that is not a pseudo-element is filtered to an opacity of at least %v, written out", minOpacity))
+			}
 		}
 	}
 
-	// 8. content adds no word.
+	// 8. No words added: no letter or digit in any string, and content is
+	// written out.
+	for _, s := range stringsIn(value) {
+		if strings.ContainsFunc(s, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }) {
+			add(8, "a letter or a digit in a string")
+			break
+		}
+	}
 	if d.prop == "content" {
 		if m := textFuncs.FindString(value); m != "" {
 			add(8, m+" writes text")
 		}
-		for _, s := range stringsIn(value) {
-			if strings.ContainsFunc(s, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }) {
-				add(8, "a letter or a digit")
-				break
-			}
+		if refers {
+			add(8, "content is written out, not read from a property")
 		}
 	}
 
@@ -457,20 +555,73 @@ func (c *checker) declaration(d declaration, block []declaration) {
 	}
 }
 
+// pseudoElements says whether every selector of the list ends in a
+// pseudo-element, such as ::before.
+func pseudoElements(selector string) bool {
+	parts := splitTop(selector)
+	if len(parts) == 0 {
+		return false
+	}
+	for _, p := range parts {
+		if !pseudoElement.MatchString(strings.TrimSpace(p)) {
+			return false
+		}
+	}
+	return true
+}
+
+// splitTop splits a selector list at the commas outside parentheses.
+func splitTop(s string) []string {
+	var out []string
+	depth, start := 0, 0
+	for i, ch := range s {
+		switch ch {
+		case '(':
+			depth++
+		case ')':
+			depth--
+		case ',':
+			if depth == 0 {
+				out = append(out, s[start:i])
+				start = i + 1
+			}
+		}
+	}
+	if strings.TrimSpace(s[start:]) != "" {
+		out = append(out, s[start:])
+	}
+	return out
+}
+
+// opacity is an opacity written as a number or a percentage, or -1 when it
+// is written another way.
+func opacity(v string) float64 {
+	v = strings.TrimSpace(v)
+	scale := 1.0
+	if p, ok := strings.CutSuffix(v, "%"); ok {
+		v, scale = p, 100
+	}
+	n, err := strconv.ParseFloat(v, 64)
+	if err != nil {
+		return -1
+	}
+	return n / scale
+}
+
 // background says whether a background's value is allowed: exactly one
 // surface, the accent, transparent or none; or gradients and mixes whose only
 // colours are surfaces and transparent.
-func background(value, bare string, refs [][]string) bool {
+func background(value, lower string, names []string) bool {
 	switch {
 	case slices.Contains(surfaces, value), value == accent:
 		return true
 	case strings.EqualFold(value, "transparent"), strings.EqualFold(value, "none"):
 		return true
-	case !mixes.MatchString(bare), hasWord(strings.ToLower(bare), "currentcolor"):
+	case !mixes.MatchString(lower), hasWord(lower, "currentcolor"):
 		return false
 	}
-	for _, r := range refs {
-		if !slices.Contains(surfaces, "var("+r[1]+")") {
+	for _, name := range names {
+		if !slices.Contains(surfaces, "var("+name+")") {
 			return false
 		}
 	}
@@ -503,7 +654,8 @@ func withoutStrings(v string) string {
 	return b.String()
 }
 
-// stringsIn are the strings of the value, each with its escapes read.
+// stringsIn are the strings of the value, as written: a skin has no
+// backslash, so a string holds no escape.
 func stringsIn(v string) []string {
 	var out []string
 	for i := 0; i < len(v); i++ {
@@ -514,39 +666,10 @@ func stringsIn(v string) []string {
 		if end < 0 {
 			break
 		}
-		out = append(out, unescape(v[i+1:end]))
+		out = append(out, v[i+1:end])
 		i = end
 	}
 	return out
-}
-
-// unescape reads a CSS string's escapes: a backslash and up to six hex
-// digits, with one white space after them, is that character; a backslash
-// and any other character is that character.
-func unescape(s string) string {
-	var b strings.Builder
-	for i := 0; i < len(s); i++ {
-		if s[i] != '\\' || i+1 >= len(s) {
-			b.WriteByte(s[i])
-			continue
-		}
-		j := i + 1
-		for j < len(s) && j < i+7 && strings.IndexByte("0123456789abcdefABCDEF", s[j]) >= 0 {
-			j++
-		}
-		if j == i+1 {
-			b.WriteByte(s[j])
-			i = j
-			continue
-		}
-		n, _ := strconv.ParseUint(s[i+1:j], 16, 32)
-		b.WriteRune(rune(n))
-		if j < len(s) && unicode.IsSpace(rune(s[j])) {
-			j++
-		}
-		i = j - 1
-	}
-	return b.String()
 }
 
 func gzipped(b []byte) int {

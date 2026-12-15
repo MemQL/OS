@@ -29,7 +29,9 @@ const good = `/* A comment before the block. */
   .mi-action[data-weight="quiet"] { color: var(--mi-c-accentText); background: transparent; }
   .mi-item::before { content: ""; background: none; color: currentColor; }
   .mi-item[aria-current="true"] { filter: drop-shadow(0 0 1px var(--mi-c-shade)); color: inherit; }
-  .mi-field input { font: inherit; display: block; position: relative; content: "\2014"; }
+  .mi-field input { font: inherit; display: block; position: relative; content: "—"; }
+  .mi-item::after { content: ""; position: absolute; opacity: 0.2; }
+  .mi-tag { opacity: 0.8; text-decoration-color: transparent; caret-color: var(--mi-c-text); -webkit-text-fill-color: currentColor; }
   @media (prefers-reduced-motion: reduce) { .mi-action { transition-duration: 0ms; } }
   @container mi (width < 720px) { .mi-column { border: none; } }
   @supports (backdrop-filter: blur(4px)) { .mi-column { backdrop-filter: blur(4px); } }
@@ -105,6 +107,36 @@ func TestEachRuleRefusesABadSkin(t *testing.T) {
 		{"a digit", 8, 2, scoped(".a::after { content: '1'; }")},
 		{"an attribute", 8, 2, scoped(".a::after { content: attr(data-step); }")},
 		{"a counter", 8, 2, scoped(".a::after { content: counter(item); }")},
+		// Fix round 1: what the first checker let through.
+		{"the shade with a space in var", 6, 2, scoped(".a { border-color: var( --mi-c-shade); }")},
+		{"the shade in upper-case VAR", 6, 2, scoped(".a { outline: 2px solid VAR(--mi-c-shade); }")},
+		{"the shade with a fallback", 6, 2, scoped(".a { border: 1px solid var(--mi-c-shade, transparent); }")},
+		{"the accent in an upper-case gradient", 5, 2, scoped(".a { background: linear-gradient(VAR(--mi-c-surface), VAR(--mi-c-accent)); }")},
+		{"display none through a property", 7, 3, scoped(":scope { --h: none; }\n.a { display: var(--h); }")},
+		{"position through a property", 7, 3, scoped(":scope { --p: fixed; }\n.a { position: var(--p); }")},
+		{"words in a property", 8, 2, scoped(":scope { --t: \"Buy now\"; }")},
+		{"content through a property", 8, 3, scoped(":scope { --t: \"\"; }\n.a::before { content: var(--t); }")},
+		{"words in quotes", 8, 2, scoped(".a { quotes: \"Buy now\" \"\"; }")},
+		{"words in a list marker", 8, 2, scoped(".a { display: list-item; list-style: \"Click \" inside; }")},
+		{"a backslash that hides a comment", 1, 2, scoped(".mi-action:not(:is(.z\\/*)) { display: inherit; } .q::before { content: \"*/\"; }")},
+		{"a backslash in a string", 1, 2, scoped(".a::before { content: \"\\2014\"; }")},
+		{"text filled with the accent", 4, 2, scoped(".a { -webkit-text-fill-color: var(--mi-c-accent); }")},
+		{"text filled with nothing", 4, 2, scoped(".a { -webkit-text-fill-color: transparent; }")},
+		{"a text stroke of a line", 4, 2, scoped(".a { -webkit-text-stroke-color: var(--mi-c-line); }")},
+		{"an emphasis of the accent", 4, 2, scoped(".a { text-emphasis-color: var(--mi-c-accent); }")},
+		{"a caret of a surface", 4, 2, scoped(".a { caret-color: var(--mi-c-surface); }")},
+		{"an underline of the accent", 4, 2, scoped(".a { text-decoration-color: var(--mi-c-accent); }")},
+		{"an underline of the accent in the shorthand", 4, 2, scoped(".a { text-decoration: underline var(--mi-c-accent); }")},
+		{"all", 7, 2, scoped(".a { all: unset; }")},
+		{"position -webkit-sticky", 7, 2, scoped(".a { position: -webkit-sticky; }")},
+		{"position absolute on an element", 7, 2, scoped(".mi-action { position: absolute; }")},
+		{"content-visibility", 7, 2, scoped(".a { content-visibility: hidden; }")},
+		{"a control nearly transparent", 7, 2, scoped(".mi-action { opacity: 0.1; }")},
+		{"a control transparent in percent", 7, 2, scoped(".mi-action::before, .mi-field input { opacity: 0%; }")},
+		{"a control of unknown opacity", 7, 2, scoped(".mi-action { opacity: var(--o); }")},
+		{"a control filtered transparent", 7, 2, scoped(".mi-action { filter: opacity(0); }")},
+		{"a second container", 1, 2, scoped("@container mi (width < 720px), other (width > 1px) { .a { color: inherit; } }")},
+		{"a container of two conditions", 1, 2, scoped("@container mi (width < 720px) or other (width > 1px) { .a { color: inherit; } }")},
 		// 9. The look's fonts only.
 		{"a font of its own", 9, 2, scoped(".a { font-family: Georgia, serif; }")},
 		{"a font in the shorthand", 9, 2, scoped(".a { font: 16px serif; }")},

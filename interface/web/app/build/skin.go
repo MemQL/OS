@@ -24,19 +24,25 @@ var skinID = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 func SkinPath(id string) string { return skinDir + "/" + id + ".css" }
 
 // Skins returns the ids of the looks whose skins the tree holds, in order:
-// one for each file src/draw/plain/skins/<id>.css.
+// one for each file src/draw/plain/skins/<id>.css. A stylesheet there whose
+// name is no look's id is an error, so no skin escapes the checks.
 func Skins(source fs.FS) ([]string, error) {
 	names, err := fs.Glob(source, skinDir+"/*.css")
 	if err != nil {
 		return nil, err
 	}
-	var ids []string
+	var ids, bad []string
 	for _, name := range names {
 		if id := strings.TrimSuffix(path.Base(name), ".css"); skinID.MatchString(id) {
 			ids = append(ids, id)
+		} else {
+			bad = append(bad, path.Base(name))
 		}
 	}
 	slices.Sort(ids)
+	if len(bad) > 0 {
+		return ids, fmt.Errorf("the skins' folder holds %s, whose name is no look's id: lower-case letters, digits and hyphens, a letter first", strings.Join(bad, ", "))
+	}
 	return ids, nil
 }
 
