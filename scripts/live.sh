@@ -5,8 +5,10 @@
 # started from the engine's database image (LIVE_DB_IMAGE) on a free local port
 # and removed at the end, as the engine's own tests start theirs.
 #
-# LIVE_RUN names the tests to run, as a pattern of go test -run; unset, every
-# live case runs.
+# LIVE_RUN names the tests to run, as a pattern of go test -run, in the root
+# package and in interface/standin; unset, every live case runs.
+#
+# LIVE_KEEP_LOGS, when set, keeps the nodes' logs and names their folder.
 #
 # Usage: scripts/live.sh   (through `make test-live`)
 set -euo pipefail
@@ -89,7 +91,9 @@ function main() {
     MEMQL_IDENTITY_SIGNING_KEY_B64="$(head -c 32 /dev/urandom | base64)"
     export MEMQL_IDENTITY_SIGNING_KEY_B64
 
-    start_node os-identity identity "$BASE"
+    # The page people use, at os.<domain>, calls the sign-in node from its own
+    # address.
+    MEMQL_IDENTITY_CORS_ALLOWED_ORIGINS="https://os.test" start_node os-identity identity "$BASE"
     export MEMQL_IDENTITY_VERIFIER_BASE_URL="http://127.0.0.1:$BASE"
     export MEMQL_IDENTITY_VERIFIER_EXPECTED_ISSUER="$ORIGIN" MEMQL_IDENTITY_VERIFIER_AUDIENCE=memql
     start_node os-bff bff "$((BASE + 3))"
@@ -100,10 +104,15 @@ function main() {
 
     # LIVE_RUN, when set, is the whole pattern of the tests run here, and the
     # build worker's test is left out.
-    local pattern="${LIVE_RUN:-^(TestSiteSettingsCasesLive|TestSourceDeliveryLive|TestSourcePolicyConcurrentEditLive|TestPackagePublicationLive|TestDeployCommandLive|TestCustomDomainLive|TestInterfaceStoreLive|TestInterfaceShellLive)$}"
+    local pattern="${LIVE_RUN:-^(TestSiteSettingsCasesLive|TestSourceDeliveryLive|TestSourcePolicyConcurrentEditLive|TestPackagePublicationLive|TestDeployCommandLive|TestCustomDomainLive|TestInterfaceStoreLive|TestInterfaceShellLive|TestStandInAgreesWithTheSignInNode)$}"
     [[ -n "${LIVE_RUN:-}" ]] || test_workbench_live
-    LIVE_SIGNIN_HTTP="127.0.0.1:$BASE" LIVE_API_HTTP="127.0.0.1:$((BASE + 3))" LIVE_API_STREAM="127.0.0.1:$((BASE + 4))" LIVE_API_LOG="$work/bff.log" \
-        "${GO:-go}" test -tags live -count=1 -v -run "$pattern" .
+    export LIVE_SIGNIN_HTTP="127.0.0.1:$BASE" LIVE_API_HTTP="127.0.0.1:$((BASE + 3))" LIVE_API_STREAM="127.0.0.1:$((BASE + 4))" LIVE_API_LOG="$work/bff.log"
+    # One package after the other: the stand-in's test asks the sign-in node
+    # the root package's tests claim.
+    local status=0
+    "${GO:-go}" test -tags live -count=1 -v -run "$pattern" . || status=$?
+    "${GO:-go}" test -tags live -count=1 -v -run "$pattern" ./interface/standin || status=$?
+    return "$status"
 }
 
 source scripts/workbench-live.sh

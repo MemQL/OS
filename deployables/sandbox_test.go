@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -22,6 +23,23 @@ import (
 )
 
 const sandboxHost = "test--sample.example.test"
+
+// secretLike is a sandbox secret, challenge or alias: 64 hex characters.
+var secretLike = regexp.MustCompile(`[0-9a-f]{64}`)
+
+// cut shortens every secret in a failure message to its first 6 characters.
+func cut(s string) string {
+	return secretLike.ReplaceAllStringFunc(s, func(v string) string { return v[:6] + "…" })
+}
+
+func TestCutShowsNoWholeSecret(t *testing.T) {
+	secret := sandboxSecret()
+	h := http.Header{"Set-Cookie": {browserCookie + "=" + secret + "; Path=/; Secure"}, "Location": {"https://os.example.test/sandbox#challenge=" + secret}}
+	got := cut(fmt.Sprint(h))
+	if strings.Contains(got, secret) || !strings.Contains(got, secret[:6]+"…") || !strings.Contains(got, "Path=/") {
+		t.Fatalf("cut shows %q", got)
+	}
+}
 
 func sandboxRow() app.Row {
 	return app.Row{ID: sites.SiteConcept + ":sample", Fields: map[string]any{
@@ -132,7 +150,7 @@ func TestSandboxAnonymousChallengeAndBrowserExchange(t *testing.T) {
 	rr := deny(request("GET", "/asset.js", ""))
 	var instruction struct{ Message, SiteId, Hostname, Challenge, SignIn string }
 	if err := json.Unmarshal(rr.Body.Bytes(), &instruction); err != nil || rr.Code != 401 || instruction.Message == "" || instruction.SignIn != gate.signIn || !validSandboxSecret(instruction.SiteId) || strings.Contains(rr.Body.String(), row.ID) || instruction.Hostname != sandboxHost {
-		t.Fatalf("missing challenge %d %s", rr.Code, rr.Body)
+		t.Fatalf("missing challenge %d %s", rr.Code, cut(rr.Body.String()))
 	}
 	cookies := rr.Result().Cookies()
 	if len(cookies) != 1 {
@@ -281,20 +299,20 @@ func TestGateSendsANavigationToThePage(t *testing.T) {
 		t.Fatal("a browser with no pass reached the candidate")
 	}
 	if rr.Code != http.StatusFound || rr.Body.Len() != 0 {
-		t.Fatalf("want 302 with an empty body, got %d %q", rr.Code, rr.Body)
+		t.Fatalf("want 302 with an empty body, got %d %q", rr.Code, cut(rr.Body.String()))
 	}
 	cookies := rr.Result().Cookies()
 	if len(cookies) != 1 || cookies[0].Name != browserCookie || !cookies[0].HttpOnly || !cookies[0].Secure || cookies[0].Path != "/" || cookies[0].Domain != "" || cookies[0].SameSite != http.SameSiteLaxMode || !cookies[0].Expires.IsZero() || !validSandboxSecret(cookies[0].Value) {
-		t.Fatalf("the browser cookie is not set as today: %v", rr.Header().Values("Set-Cookie"))
+		t.Fatalf("the browser cookie is not set as today: %s", cut(fmt.Sprint(rr.Header().Values("Set-Cookie"))))
 	}
 	target, _ := sandboxTargetFor(row)
 	challenge := target.browserChallenge(cookies[0].Value)
 	want := "https://os.example.test/sandbox#site=" + sandboxAlias(sandboxHost, challenge) + "&host=" + sandboxHost + "&challenge=" + challenge
 	if got := rr.Header().Get("Location"); got != want {
-		t.Fatalf("Location = %q, want %q", got, want)
+		t.Fatalf("Location = %q, want %q", cut(got), cut(want))
 	}
 	if rr.Header().Get("Cache-Control") != "private, no-store" || rr.Header().Get("Referrer-Policy") != "no-referrer" {
-		t.Fatalf("headers changed: %v", rr.Header())
+		t.Fatalf("headers changed: %s", cut(fmt.Sprint(rr.Header())))
 	}
 	if strings.Contains(rr.Header().Get("Location"), cookies[0].Value) {
 		t.Fatal("the browser secret is in the address")
@@ -304,7 +322,7 @@ func TestGateSendsANavigationToThePage(t *testing.T) {
 	again := httptest.NewRecorder()
 	gate.serve(again, browserNavigation(http.MethodGet, "/route", cookies[0]), row)
 	if again.Code != http.StatusFound || again.Header().Get("Location") != want || len(again.Result().Cookies()) != 0 {
-		t.Fatalf("a second navigation of the same browser: %d %q", again.Code, again.Header().Get("Location"))
+		t.Fatalf("a second navigation of the same browser: %d %q", again.Code, cut(again.Header().Get("Location")))
 	}
 }
 
@@ -340,7 +358,7 @@ func TestGateKeepsItsAnswerForAnythingElse(t *testing.T) {
 			t.Fatalf("%s: reached the candidate", name)
 		}
 		if rr.Code != http.StatusUnauthorized || rr.Header().Get("Location") != "" || rr.Header().Get("Content-Type") != "application/json" || len(rr.Result().Cookies()) != 1 {
-			t.Fatalf("%s: %d %v", name, rr.Code, rr.Header())
+			t.Fatalf("%s: %d %s", name, rr.Code, cut(fmt.Sprint(rr.Header())))
 		}
 		if r.Method == http.MethodHead {
 			if rr.Body.Len() != 0 {
@@ -350,7 +368,7 @@ func TestGateKeepsItsAnswerForAnythingElse(t *testing.T) {
 		}
 		var fields map[string]string
 		if err := json.Unmarshal(rr.Body.Bytes(), &fields); err != nil || len(fields) != 5 || fields["message"] == "" || fields["signIn"] != "https://identity.example.test/auth/webauthn/login/begin" || fields["hostname"] != sandboxHost || !validSandboxSecret(fields["siteId"]) || !validSandboxSecret(fields["challenge"]) {
-			t.Fatalf("%s: not today's five fields: %s", name, rr.Body)
+			t.Fatalf("%s: not today's five fields: %s", name, cut(rr.Body.String()))
 		}
 	}
 }
@@ -365,7 +383,7 @@ func TestGateWithNoPageAddress(t *testing.T) {
 		}
 		var fields map[string]string
 		if rr.Code != http.StatusUnauthorized || rr.Header().Get("Location") != "" || json.Unmarshal(rr.Body.Bytes(), &fields) != nil || len(fields) != 5 {
-			t.Fatalf("%q: %d %q", setting, rr.Code, rr.Body)
+			t.Fatalf("%q: %d %q", setting, rr.Code, cut(rr.Body.String()))
 		}
 	}
 }
@@ -380,6 +398,6 @@ func TestGateStillAdmitsAPass(t *testing.T) {
 	pass := &http.Cookie{Name: sessionCookie, Value: sandboxSecret()}
 	rr := httptest.NewRecorder()
 	if !gate.serve(rr, browserNavigation(http.MethodGet, "/", browser, pass), row) || rr.Code != http.StatusOK || rr.Header().Get("Location") != "" {
-		t.Fatalf("a navigation with a valid pass was not served: %d %v", rr.Code, rr.Header())
+		t.Fatalf("a navigation with a valid pass was not served: %d %s", rr.Code, cut(fmt.Sprint(rr.Header())))
 	}
 }

@@ -169,6 +169,10 @@ func TestInterfaceStoreLive(t *testing.T) {
 		}
 		ok(who, "interfaceVersionVote", args)
 	}
+	if row := ok("developer", "interfaceVersionList", nil); row["mayManage"] != true || row["default"] != b || row["chosen"] != b || len(versions(row)) != 14 {
+		t.Errorf("the developer's list: mayManage %v, default %v, chosen %v, %d versions", row["mayManage"], row["default"], row["chosen"], len(versions(row)))
+	}
+	t.Log("the developer's own list: mayManage true, the starter it chose is the default and the choice, 14 versions")
 	for _, who := range []string{"admin", "user", "viewer"} {
 		row := ok(who, "interfaceVersionList", map[string]any{"accountId": "v1:accounts:account:self"})
 		if row["mayManage"] != false || row["default"] != b {
@@ -183,7 +187,10 @@ func TestInterfaceStoreLive(t *testing.T) {
 	refused("outsider", "interfaceVersionVote", map[string]any{"versionId": a, "value": "like"})
 	refused("outsider", "interfaceDefaultSelect", map[string]any{"versionId": a})
 	refused("owner", "interfaceVersionList", map[string]any{"accountId": "nosuch"})
-	t.Log("the outsider is refused at all four with PermissionDenied; so is the owner with accountId nosuch")
+	refused("owner", "interfaceVersionGenerate", map[string]any{"accountId": "nosuch"})
+	refused("owner", "interfaceVersionVote", map[string]any{"accountId": "nosuch", "versionId": a, "value": "like"})
+	refused("owner", "interfaceDefaultSelect", map[string]any{"accountId": "nosuch", "versionId": a})
+	t.Log("the outsider is refused at all four with PermissionDenied; so is the owner at all four with accountId nosuch")
 
 	// After the votes: the counts and each person's own.
 	list := ok("owner", "interfaceVersionList", nil)
@@ -235,14 +242,14 @@ func TestInterfaceStoreLive(t *testing.T) {
 		parser.QuoteString("v1:interface:interfaceVote"), parser.QuoteString("v1:interface:interfaceVote:direct"),
 		`{"accountId":"v1:accounts:account:self","screen":"identity/sign-in","versionId":"`+a+`","voterId":"x","value":"like","votedAt":"2026-12-14T00:00:00Z"}`))
 	var reply *client.QueryError
-	if !errors.As(err, &reply) {
-		t.Errorf("the owner's direct insert of a vote: %v", err)
+	if !errors.As(err, &reply) || reply.Code != "Internal" || reply.ProtocolCode != "INVALID_ARGUMENT" {
+		t.Errorf("the owner's direct insert of a vote: want Internal INVALID_ARGUMENT, got %v", err)
 	} else {
 		t.Logf("the owner's direct insert of a vote is refused: %s %s", reply.Code, reply.ProtocolCode)
 	}
 	_, err = people["owner"].queries.ExecuteNamed(ctx, "storedInterfaceVotes", call(t, "query storedInterfaceVotes", map[string]any{"accountId": "v1:accounts:account:self", "screen": "identity/sign-in"}))
-	if !errors.As(err, &reply) {
-		t.Errorf("a client's call of a stored query: %v", err)
+	if !errors.As(err, &reply) || reply.Code != "Internal" {
+		t.Errorf("a client's call of a stored query: want Internal, got %v", err)
 	} else {
 		t.Logf("a client's call of a stored query is refused: %s %s", reply.Code, reply.ProtocolCode)
 	}

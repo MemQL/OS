@@ -422,6 +422,58 @@ func TestAnUnknownPasskeyIsRejected(t *testing.T) {
 	refusal(t, loginFinish(s, challenge, "c1"), http.StatusBadRequest, "challenge_not_found")
 }
 
+// A finish that names no ceremony or carries no credential is refused before
+// the ceremony is looked at, as the sign-in node does; the ceremony is still
+// there to finish.
+func TestAFinishWithAMissingPartKeepsItsCeremony(t *testing.T) {
+	s, _ := newServer(0)
+	s.AddCredential("c1")
+	challenge := loginBegin(t, s)
+	for _, body := range []string{
+		`{"challengeId": "` + challenge + `"}`,
+		`{"credential": {"id": "c1", "type": "public-key"}}`,
+		`{"challengeId": "", "credential": {"id": "c1", "type": "public-key"}}`,
+		`{"challengeId": "  ", "credential": {"id": "c1", "type": "public-key"}}`,
+	} {
+		refusal(t, do(s, req{path: "/auth/webauthn/login/finish", body: body}), http.StatusBadRequest, "bad_request")
+	}
+	status(t, loginFinish(s, challenge, "c1"), http.StatusOK)
+
+	code := s.IssueEnrolment("valid")
+	res := registerBegin(s, code)
+	status(t, res, http.StatusOK)
+	ceremony, _ := decode(t, res)["challengeId"].(string)
+	for _, body := range []string{
+		`{"challengeId": "` + ceremony + `", "label": "Laptop"}`,
+		`{"label": "Laptop", "credential": {"id": "k1", "type": "public-key"}}`,
+	} {
+		refusal(t, do(s, req{path: "/auth/webauthn/register/finish", authorization: "Enrolment " + code, body: body}),
+			http.StatusBadRequest, "bad_request")
+	}
+	status(t, do(s, req{path: "/auth/webauthn/register/finish", authorization: "Enrolment " + code,
+		body: `{"challengeId": "` + ceremony + `", "label": "Laptop", "credential": {"id": "k1", "type": "public-key"}}`}), http.StatusOK)
+}
+
+// A replaced refresh value is taken for 30 seconds; after that it is a
+// replay, and the session ends.
+func TestAReplacedRefreshValueEndsItsSessionAfterThirtySeconds(t *testing.T) {
+	s, c := newServer(0)
+	s.AddCredential("c1")
+	first := cookie(signIn(t, s), "memql_refresh").Value
+	res := refresh(s, first)
+	status(t, res, http.StatusOK)
+	current := cookie(res, "memql_refresh").Value
+
+	c.advance(31 * time.Second)
+	res = refresh(s, first)
+	invalidGrant(t, res)
+	cleared(t, res, "memql_refresh", "memql_session")
+	if s.Sessions() != 0 {
+		t.Fatalf("sessions %d, want 0 once a replaced value came back after 30 seconds", s.Sessions())
+	}
+	invalidGrant(t, refresh(s, current))
+}
+
 func TestBeginWithAnotherBody(t *testing.T) {
 	s, _ := newServer(0)
 	refusal(t, do(s, req{path: "/auth/webauthn/login/begin", body: `{}`}), http.StatusBadRequest, "client_required")

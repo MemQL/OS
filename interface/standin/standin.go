@@ -252,20 +252,15 @@ func (s *Server) loginBegin(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) loginFinish(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		ChallengeID string `json:"challengeId"`
-		Credential  struct {
-			ID string `json:"id"`
-		} `json:"credential"`
-	}
-	if !read(w, r, &body) {
+	var body finishBody
+	if !read(w, r, &body) || !body.complete(w) {
 		return
 	}
 	if !s.finish(body.ChallengeID, challenge{}) {
 		refuse(w, http.StatusBadRequest, "challenge_not_found")
 		return
 	}
-	if !s.known(body.Credential.ID) {
+	if !s.known(body.credentialID()) {
 		refuse(w, http.StatusUnauthorized, "assertion_rejected")
 		return
 	}
@@ -323,28 +318,23 @@ func (s *Server) registerFinish(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var body struct {
-		ChallengeID string `json:"challengeId"`
-		Label       string `json:"label"`
-		Credential  struct {
-			ID string `json:"id"`
-		} `json:"credential"`
-	}
-	if !read(w, r, &body) {
+	var body finishBody
+	if !read(w, r, &body) || !body.complete(w) {
 		return
 	}
 	if !s.finish(body.ChallengeID, challenge{register: true, code: code}) {
 		refuse(w, http.StatusBadRequest, "challenge_not_found")
 		return
 	}
-	if body.Credential.ID == "" {
+	id := body.credentialID()
+	if id == "" {
 		refuse(w, http.StatusBadRequest, "bad_request")
 		return
 	}
 	s.mu.Lock()
-	duplicate := slices.Contains(s.credentials, body.Credential.ID)
+	duplicate := slices.Contains(s.credentials, id)
 	if !duplicate {
-		s.credentials = append(s.credentials, body.Credential.ID)
+		s.credentials = append(s.credentials, id)
 		s.codes[code] = "used"
 	}
 	s.mu.Unlock()
@@ -356,11 +346,40 @@ func (s *Server) registerFinish(w http.ResponseWriter, r *http.Request) {
 		"success":        true,
 		"identityId":     random(),
 		"label":          body.Label,
-		"credentialId":   body.Credential.ID,
+		"credentialId":   id,
 		"backupEligible": true,
 		"backupState":    true,
 		"transports":     []string{"internal", "hybrid"},
 	})
+}
+
+// finishBody is what both finish routes take: the ceremony and the
+// credential the browser made, kept as it came.
+type finishBody struct {
+	ChallengeID string          `json:"challengeId"`
+	Label       string          `json:"label"`
+	Credential  json.RawMessage `json:"credential"`
+}
+
+// complete answers 400 bad_request when the ceremony or the credential is
+// missing, before any ceremony is spent, as the sign-in node does.
+func (b finishBody) complete(w http.ResponseWriter) bool {
+	if strings.TrimSpace(b.ChallengeID) == "" || len(b.Credential) == 0 {
+		refuse(w, http.StatusBadRequest, "bad_request")
+		return false
+	}
+	return true
+}
+
+// credentialID is the credential's id, or "" when it has none.
+func (b finishBody) credentialID() string {
+	var c struct {
+		ID string `json:"id"`
+	}
+	if json.Unmarshal(b.Credential, &c) != nil {
+		return ""
+	}
+	return c.ID
 }
 
 // enrolment reads the code of an Authorization: Enrolment header and answers

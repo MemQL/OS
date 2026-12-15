@@ -15,11 +15,11 @@ copy.
 |---|---|
 | `make test` | Runs DSL lint, the generated client checks, the interface app's type check and the native Go suite. Needs Node for the type check. |
 | `make test-client` | Generates the Deployables Go client with the linter's tooling pin and tests its public calls headlessly. |
-| `make test-web` | Runs the WebAssembly acceptance tests and the interface app's browser tests in headless Chromium. |
+| `make test-web` | Runs the WebAssembly acceptance tests, the interface app's browser tests and the sandbox's ticket page in headless Chromium. |
 | `make web-types` | Checks the interface app's TypeScript with the pinned compiler. Needs Node. |
 | `make interface-preview` | Opens the generated sign-in screens in every version, look and mode on this machine, against a stand-in for the sign-in node. `PREVIEW_FLAGS="-kit <file>"` adds a brand kit from a file. |
 | `make lint` | Lints the apps' DSL with today's linter. |
-| `make test-live` | Starts fresh PostgreSQL and exercises sign-in, the API, the build worker and public sites headlessly. |
+| `make test-live` | Starts fresh PostgreSQL and exercises sign-in, the API, the build worker, public sites and the page people use headlessly. `LIVE_RUN` names the tests to run, as a pattern of `go test -run`; `LIVE_KEEP_LOGS=1` keeps the nodes' logs. |
 | `make deploy-cli` | Builds the headless operator program in `bin/os-deploy`; its help lists commands and environment inputs. |
 | `make test-e7` | Runs the headless deployment proof on a disposable E7 installation. |
 | `make test-i1` | Publishes a site in each of two instances on one local cluster, checks database and owner isolation, and takes one instance down while the other serves. |

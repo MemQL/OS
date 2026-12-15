@@ -452,6 +452,7 @@ func mustJSON(t *testing.T, raw []byte, into any) {
 // WebAuthn creation and an assertion as a browser's authenticator would.
 type passkey struct {
 	origin       string
+	rp           string // the relying party's id, when it is not the origin's host
 	key          *ecdsa.PrivateKey
 	credentialID []byte
 	signCount    uint32
@@ -474,7 +475,11 @@ func newPasskey(t *testing.T, origin string) *passkey {
 const passkeyFlags = 0x01 | 0x04 | 0x08 | 0x10
 
 func (p *passkey) authenticatorData(flags byte, attested []byte) []byte {
-	rp := sha256.Sum256([]byte(strings.TrimPrefix(p.origin, "https://")))
+	id := p.rp
+	if id == "" {
+		id = strings.TrimPrefix(p.origin, "https://")
+	}
+	rp := sha256.Sum256([]byte(id))
 	data := append(rp[:], flags)
 	data = binary.BigEndian.AppendUint32(data, p.signCount)
 	return append(data, attested...)

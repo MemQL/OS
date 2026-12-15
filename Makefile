@@ -27,9 +27,9 @@ test: lint test-client web-types
 test-client:
 	@GO="$(GO)" bash scripts/build-tool.sh client "$(ENGINE_REPO)" "$(ENGINE_COMMIT)" "$(MOVED)" .cache deployables pipelines branding
 
-## Run the WebAssembly lifecycle tests and the interface app's browser tests in headless Chromium.
+## Run the WebAssembly lifecycle tests, the interface app's browser tests and the sandbox's ticket page in headless Chromium.
 test-web: web-types
-	BROWSER="$(BROWSER)" $(GO) test -count=1 -v ./interface/web/testdata/browser ./interface/web/app/testdata/browser
+	BROWSER="$(BROWSER)" $(GO) test -count=1 -v ./interface/web/testdata/browser ./interface/web/app/testdata/browser ./deployables/sites/testdata/browser
 
 # The TypeScript compiler, installed under .cache/ at the version the lock file pins.
 WEB_APP   := interface/web/app

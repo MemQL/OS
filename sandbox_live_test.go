@@ -7,9 +7,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
-	"net/url"
+	"os"
 	"strings"
 	"testing"
 
@@ -174,7 +175,17 @@ func checkSandbox(t *testing.T, ctx context.Context, public, host string, person
 	refused(do(enter, payload, browser))
 	require(do("/", nil, stranger, session), http.StatusUnauthorized)
 	cookies = append(cookies, session)
-	checkSandboxBrowserWay(t, ctx, public, host, fields["signIn"], person)
+	checkSandboxBrowserWay(t, ctx, public, host, fields["signIn"], func(args map[string]any) (string, error) {
+		result, err := person.queries.ExecuteNamed(ctx, name, call(t, "builtin "+name, args))
+		if err != nil {
+			return "", err
+		}
+		if len(result.Rows()) != 1 {
+			return "", fmt.Errorf("%d rows", len(result.Rows()))
+		}
+		ticket, _ := result.Rows()[0]["ticket"].(string)
+		return ticket, nil
+	})
 	return read
 }
 
@@ -188,14 +199,18 @@ func short(secret string) string {
 
 // checkSandboxBrowserWay walks the way a person's browser takes: a navigation
 // with no pass goes to the sign-in page, which hands the three values to
-// siteSandboxAuthorizeBrowser; the page on the sandbox's own address then
-// exchanges the ticket, and the site opens.
-func checkSandboxBrowserWay(t *testing.T, ctx context.Context, public, host, signIn string, person *livePerson) {
+// siteSandboxAuthorizeBrowser through authorize; the page on the sandbox's own
+// address then exchanges the ticket, and the site opens. It returns the site's
+// page.
+//
+// The gate finds the page from the node's own MEMQL_IDENTITY_BASE_URL. Nodes
+// this process starts read the setting it has; when it has none, the node may
+// have none either, and then answers the navigation with today's 401, whose
+// values the walk takes instead.
+func checkSandboxBrowserWay(t *testing.T, ctx context.Context, public, host, signIn string, authorize func(args map[string]any) (string, error)) []byte {
 	t.Helper()
 	page := strings.TrimSuffix(identity.ShellHomeURL("", strings.TrimSuffix(signIn, "/auth/webauthn/login/begin")), "/")
-	if page == "" {
-		t.Fatalf("no sign-in page for %q", signIn)
-	}
+	named := strings.TrimSpace(os.Getenv("MEMQL_IDENTITY_BASE_URL")) != ""
 	send := func(method, path string, payload []byte, navigate bool, cookies ...*http.Cookie) (*http.Response, []byte) {
 		t.Helper()
 		r, err := http.NewRequestWithContext(ctx, method, "http://"+public+path, bytes.NewReader(payload))
@@ -229,30 +244,34 @@ func checkSandboxBrowserWay(t *testing.T, ctx context.Context, public, host, sig
 
 	sent, body := send(http.MethodGet, "/", nil, true)
 	location := sent.Header.Get("Location")
-	prefix := page + "/sandbox#site="
-	if sent.StatusCode != http.StatusFound || len(body) != 0 || !strings.HasPrefix(location, prefix) || sent.Header.Get("Cache-Control") != "private, no-store" || sent.Header.Get("Referrer-Policy") != "no-referrer" {
-		t.Fatalf("%s: a navigation with no pass: %d %q", host, sent.StatusCode, page)
+	values, err := sandboxWayIn(sent.StatusCode, location, body, page, named)
+	if err != nil {
+		t.Fatalf("%s: %v", host, err)
+	}
+	if sent.Header.Get("Cache-Control") != "private, no-store" || sent.Header.Get("Referrer-Policy") != "no-referrer" {
+		t.Fatalf("%s: a navigation with no pass: Cache-Control %q, Referrer-Policy %q", host, sent.Header.Get("Cache-Control"), sent.Header.Get("Referrer-Policy"))
 	}
 	if len(sent.Cookies()) != 1 || sent.Cookies()[0].Name != "__Host-memql-sandbox-browser" || !sent.Cookies()[0].HttpOnly || !sent.Cookies()[0].Secure {
 		t.Fatal("the navigation did not set the browser cookie")
 	}
 	browser := sent.Cookies()[0]
-	values, err := url.ParseQuery(strings.TrimPrefix(location, page+"/sandbox#"))
-	if err != nil || len(values) != 3 || values.Get("host") != host || len(values.Get("site")) != 64 || len(values.Get("challenge")) != 64 || strings.Contains(location, browser.Value) {
-		t.Fatalf("%s: the sign-in page's address does not carry site, host and challenge", host)
+	if values.Get("host") != host || len(values.Get("site")) != 64 || len(values.Get("challenge")) != 64 || strings.Contains(location, browser.Value) {
+		t.Fatalf("%s: the values are not the sandbox's site, host and challenge", host)
 	}
-	if !strings.Contains(location, "#site="+values.Get("site")+"&host="+url.QueryEscape(host)+"&challenge=") {
-		t.Fatal("the values are not in the order site, host, challenge")
+	if sent.StatusCode == http.StatusFound {
+		if len(body) != 0 {
+			t.Fatalf("%s: the 302 has a body", host)
+		}
+		t.Logf("%s: a navigation with no pass is 302 to %s/sandbox#site=%s&host=%s&challenge=%s", host, page, short(values.Get("site")), host, short(values.Get("challenge")))
+	} else {
+		t.Logf("%s: the node names no sign-in page; a navigation with no pass is 401 with site %s and challenge %s", host, short(values.Get("site")), short(values.Get("challenge")))
 	}
-	t.Logf("%s: a navigation with no pass is 302 to %s/sandbox#site=%s&host=%s&challenge=%s", host, page, short(values.Get("site")), host, short(values.Get("challenge")))
 
 	const name = "siteSandboxAuthorizeBrowser"
-	args := map[string]any{"siteId": values.Get("site"), "hostname": values.Get("host"), "challenge": values.Get("challenge")}
-	result, err := person.queries.ExecuteNamed(ctx, name, call(t, "builtin "+name, args))
-	if err != nil || len(result.Rows()) != 1 {
+	ticket, err := authorize(map[string]any{"siteId": values.Get("site"), "hostname": values.Get("host"), "challenge": values.Get("challenge")})
+	if err != nil {
 		t.Fatalf("authorize the browser from the page's address: %v", err)
 	}
-	ticket, _ := result.Rows()[0]["ticket"].(string)
 	if len(ticket) != 64 {
 		t.Fatal("no ticket for the page's values")
 	}
@@ -277,11 +296,12 @@ func checkSandboxBrowserWay(t *testing.T, ctx context.Context, public, host, sig
 	pass := entered.Cookies()[0]
 	t.Logf("%s: the POST with the ticket is 204 and sets a pass %s", host, short(pass.Value))
 
-	opened, _ := send(http.MethodGet, "/", nil, true, browser, pass)
+	opened, site := send(http.MethodGet, "/", nil, true, browser, pass)
 	if opened.StatusCode != http.StatusOK {
 		t.Fatalf("%s: the site did not open with the pass: %d", host, opened.StatusCode)
 	}
 	t.Logf("%s: with the pass the site opens: GET / is 200", host)
+	return site
 }
 
 // Start a separate sign-in so a rejected request cannot be explained by
