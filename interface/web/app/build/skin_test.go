@@ -67,6 +67,34 @@ func TestEverySkinOfTheTreeComesOutWithinTheRules(t *testing.T) {
 	}
 }
 
+// What the minifier joins across a comment is a declaration the rules
+// refuse. Such a skin is refused as written, for the comment, and as served,
+// for what it becomes: either alone keeps it from being built.
+func TestASkinIsCheckedAsWrittenAndAsServed(t *testing.T) {
+	for _, line := range []string{
+		".mi-action { opa/**/city: 0; }",
+		".mi-action { dis/**/play: none; }",
+		".mi-action { display: no/**/ne; }",
+		".mi-action { visi/**/bility: hidden; }",
+		".mi-action { co/**/lor: var(--mi-c-surface); }",
+	} {
+		css := "@scope (.mi[data-look=\"tidy\"]) to (:scope .mi) {\n" + line + "\n}\n"
+		tree := fstest.MapFS{"src/draw/plain/skins/tidy.css": {Data: []byte(css)}}
+		if out, err := build.Skin(tree, "tidy", true); err == nil || !strings.Contains(err.Error(), "as written") {
+			t.Errorf("%s: built as %q, %v; want refused as written", line, out, err)
+		}
+		if out, err := build.Skin(tree, "tidy", false); err == nil {
+			t.Errorf("%s: the source given as %q, want refused", line, out)
+		}
+		t.Run(line, func(t *testing.T) {
+			build.SkipTheWrittenCheck(t)
+			if out, err := build.Skin(tree, "tidy", true); err == nil || !strings.Contains(err.Error(), "as served") {
+				t.Errorf("with only the served check: built as %q, %v; want refused as served", out, err)
+			}
+		})
+	}
+}
+
 func TestSkinsListsTheTree(t *testing.T) {
 	tree := fstest.MapFS{
 		"src/draw/plain/skins/tidy.css":   {Data: []byte(roomy)},

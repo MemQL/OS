@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	"github.com/evanw/esbuild/pkg/api"
+
+	"github.com/MemQL/OS/interface/web/app/build/skin"
 )
 
 // skinDir is where a look's skins are in the page's tree.
@@ -46,9 +48,16 @@ func Skins(source fs.FS) ([]string, error) {
 	return ids, nil
 }
 
+// checkWritten and checkServed check a skin as written and as it is served.
+// Both are the skin's rules; a test may switch off the first to show the
+// second refuses on its own.
+var checkWritten, checkServed = skin.Check, skin.Check
+
 // Skin returns the skin of the look id from the tree, minified when minify:
 // its one @scope block, as a stylesheet of its own. An id the tree holds no
-// skin for is an error.
+// skin for is an error, and so is a skin that breaks the rules as written or
+// as it would be served: what is served is what is checked, for the
+// minifier joins what a comment separates.
 func Skin(source fs.FS, id string, minify bool) ([]byte, error) {
 	if !skinID.MatchString(id) {
 		return nil, fmt.Errorf("no skin %q: not a look's id", id)
@@ -59,6 +68,9 @@ func Skin(source fs.FS, id string, minify bool) ([]byte, error) {
 	}
 	if err != nil {
 		return nil, fmt.Errorf("skin %s: %w", id, err)
+	}
+	if problems := checkWritten(id, css); len(problems) > 0 {
+		return nil, refused(id, "as written", problems)
 	}
 	if !minify {
 		return css, nil
@@ -78,5 +90,17 @@ func Skin(source fs.FS, id string, minify bool) ([]byte, error) {
 		}
 		return nil, fmt.Errorf("skin %s: %s", id, strings.Join(problems, "; "))
 	}
+	if problems := checkServed(id, result.Code); len(problems) > 0 {
+		return nil, refused(id, "as served", problems)
+	}
 	return result.Code, nil
+}
+
+// refused is the error of a skin that breaks the rules in the form named.
+func refused(id, form string, problems []skin.Problem) error {
+	said := make([]string, len(problems))
+	for i, p := range problems {
+		said[i] = p.String()
+	}
+	return fmt.Errorf("skin %s breaks the rules %s: %s", id, form, strings.Join(said, "; "))
 }

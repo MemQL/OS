@@ -326,6 +326,16 @@ func TestABundleThatFailsDoesNotStopThePage(t *testing.T) {
 	}
 }
 
+// A skin that breaks the rules, as written or as it would be served, is
+// not served: the look is drawn in its values alone.
+func TestASkinThatBreaksTheRulesIsNotServed(t *testing.T) {
+	css := "@scope (.mi[data-look=\"tidy\"]) to (:scope .mi) {\n.mi-action { opa/**/city: 0; }\n}\n"
+	_, h := shellOf(t, fstest.MapFS{"src/draw/plain/skins/tidy.css": {Data: []byte(css)}})
+	if a := ask(t, h, http.MethodGet, "/skin/tidy.css", nil); a.status != http.StatusNotFound {
+		t.Errorf("/skin/tidy.css that breaks the rules: status %d, %q", a.status, a.body)
+	}
+}
+
 func TestPageServesTheSkinOfALookThatHasOne(t *testing.T) {
 	_, h := shellOf(t, webapp.Source())
 	want, err := build.Skin(webapp.Source(), "tidy", true)

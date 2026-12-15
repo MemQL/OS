@@ -4,15 +4,28 @@
 // with the look's palette and fonts.
 //
 // The check reads a stylesheet as far as the rules need, not as a browser
-// parses it, and it judges values one declaration at a time. It does not try
-// to catch what is drawn with allowed values, which needs the layout:
-// compounded opacity (a faded box inside a faded box), a control shrunk by
-// scale, a transform, a zero width or height or a max-height, negative
-// letter-spacing, a pseudo-element laid over a control, a text-shadow used to
-// move text, a huge inset shadow or a gradient of surfaces painted over a
-// box, text the colour of what is behind it through a surface mix, or an
-// element moved off its place with margins. The measurement of looks
-// (make test-looks) and the pictures are what catch those, with review.
+// parses it, and it judges values one declaration at a time. A skin is
+// checked as written and again as it is served, minified, for the minifier
+// joins what a comment separates; and a comment may stand only between rules
+// or declarations.
+//
+// It does not try to catch what is drawn with allowed values, which needs
+// the layout. The measurement of looks (make test-looks) catches, by what is
+// really painted: compounded opacity (a faded box inside a faded box); a
+// control shrunk by scale, a transform, a zero width or height or a
+// max-height; negative letter-spacing; a pseudo-element laid over a control;
+// a text-shadow used to move text; a huge inset shadow or a gradient of
+// surfaces painted over a box; text the colour of what is behind it through
+// a surface mix; an element moved off its place with margins; a focus ring
+// removed (outline: none on focus) and a radio drawn with no edge, for it
+// measures the focus ring and every control's shape; sizes compounding
+// through nesting (.mi * { font-size: 0.5em }), by its smallest-text rule; a
+// line clamp of 1 on a notice, by its clipped-text rule; and a selector that
+// reaches a brand's area without naming it (.mi-frame > :first-child), by
+// text contrast on what is painted and its rule that a dark screen stays
+// dark. Review and the pictures catch reordering with order or a reversed
+// flex direction, and symbols that change a figure's meaning ("-", "%", "✓"
+// against "✗").
 //
 // Where it can, the check allows a list rather than refuses one: a prefixed
 // property is judged as its twin, a font size is a plain size or the look's,
@@ -42,9 +55,10 @@ var Rules = map[int]string{
 	5:  "a background is a surface",
 	6:  "the shade is only for shadows",
 	7:  "nothing hidden, pinned or forced",
-	8:  "content adds no word",
+	8:  "a skin adds no word",
 	9:  "only the look's fonts",
 	10: fmt.Sprintf("at most %d bytes after gzip", MaxGzip),
+	11: "a skin's own custom properties start with --sk-",
 }
 
 // Problem is one way a skin breaks a rule.
@@ -112,7 +126,10 @@ var (
 	pseudoElement = regexp.MustCompile(`(?i)::?(before|after)$`)
 	supports      = regexp.MustCompile(`^(not\s*)?\(.*\)$`)
 	space         = regexp.MustCompile(`\s+`)
-	brandArea     = regexp.MustCompile(`(?i)\[\s*data-region\s*=\s*["']?(aside|backdrop)["']?\s*\]$`)
+	regionAttr    = regexp.MustCompile(`(?i)\[\s*data-region\s*(?:([~|^$*]?=)\s*(?:"([^"]*)"|'([^']*)'|([^\s\]]+))\s*(?:[is]\s*)?)?\]`)
+	signedSize    = regexp.MustCompile(`^([+-]?)(\d+\.?\d*|\.\d+)(px|em|rem|%)?$`)
+	unitSize      = regexp.MustCompile(`^(\d+\.?\d*|\.\d+)([a-z]+)$`)
+	leading       = regexp.MustCompile(`^(?i:var)\(--mi-leading-[A-Za-z0-9_-]+\)$`)
 )
 
 // Check returns every way the skin of the look id breaks the rules, by line.
@@ -163,6 +180,13 @@ func (c *checker) strip(css string) string {
 	for i := 0; i < len(out); i++ {
 		switch {
 		case out[i] == '/' && i+1 < len(out) && out[i+1] == '*':
+			j := i - 1
+			for j >= 0 && unicode.IsSpace(rune(out[j])) {
+				j--
+			}
+			if j >= 0 && out[j] != ';' && out[j] != '{' && out[j] != '}' {
+				c.add(1, strings.Count(css[:i], "\n")+1, "a comment inside a declaration, a selector or a prelude: it may stand only between rules or declarations")
+			}
 			end := strings.Index(css[i+2:], "*/")
 			stop := len(out)
 			if end < 0 {
@@ -291,7 +315,7 @@ func (c *checker) top() {
 		line := c.line(it.start)
 		if it.open >= 0 && bare(it.head) == bare(want) && scopes == 0 {
 			scopes++
-			c.block(it.open+1, it.close, "")
+			c.block(it.open+1, it.close, "", false)
 			continue
 		}
 		switch {
@@ -303,7 +327,7 @@ func (c *checker) top() {
 			c.add(1, line, "something is outside the one @scope block: "+short(it.head))
 		}
 		if it.open >= 0 {
-			c.block(it.open+1, it.close, "")
+			c.block(it.open+1, it.close, "", false)
 		}
 	}
 	if scopes == 0 && !slices.ContainsFunc(c.problems, func(p Problem) bool { return p.Rule == 1 }) {
@@ -338,8 +362,9 @@ func short(s string) string {
 
 // block checks the items of a block: its rules and at-rules, and its
 // declarations against each other. selector is the style rule the block
-// belongs to, or "" for one that belongs to none.
-func (c *checker) block(from, to int, selector string) {
+// belongs to, or "" for one that belongs to none; area says whether it or a
+// rule it is nested in names a brand's area.
+func (c *checker) block(from, to int, selector string, area bool) {
 	var decls []declaration
 	for _, it := range c.items(from, to) {
 		line := c.line(it.start)
@@ -359,11 +384,12 @@ func (c *checker) block(from, to int, selector string) {
 			if !strings.HasPrefix(prop, "--") {
 				prop = strings.ToLower(prop)
 			}
-			decls = append(decls, declaration{prop: prop, value: strings.TrimSpace(value), line: line, selector: selector})
+			decls = append(decls, declaration{prop: prop, value: strings.TrimSpace(value), line: line, selector: selector, area: area})
 			continue
 		}
-		inner := it.head
+		inner, innerArea := it.head, area || namesArea(it.head)
 		if strings.HasPrefix(it.head, "@") {
+			innerArea = area
 			at := it.head[1:]
 			cut := strings.IndexFunc(at, func(r rune) bool { return unicode.IsSpace(r) || r == '(' })
 			if cut < 0 {
@@ -385,7 +411,7 @@ func (c *checker) block(from, to int, selector string) {
 			}
 			inner = selector
 		}
-		c.block(it.open+1, it.close, inner)
+		c.block(it.open+1, it.close, inner, innerArea)
 	}
 	for _, d := range decls {
 		c.declaration(d, decls)
@@ -419,6 +445,7 @@ type declaration struct {
 	prop, value string
 	line        int
 	selector    string // the style rule's selector, or ""
+	area        bool   // the rule or one it is nested in names a brand's area
 }
 
 // varNames are the custom properties a value refers to with var(), in any
@@ -451,7 +478,8 @@ var lines = map[string]bool{
 // refused are the properties a skin never sets: they hide, cut away, shrink
 // or move what is drawn.
 var refused = map[string]bool{
-	"visibility": true, "pointer-events": true, "content-visibility": true, "all": true,
+	"visibility": true, "all": true, "interactivity": true,
+	"unicode-bidi": true, "direction": true, "writing-mode": true, "text-orientation": true,
 	"clip-path": true, "clip": true, "text-indent": true, "font-size-adjust": true, "zoom": true,
 	"text-security": true,
 }
@@ -481,7 +509,9 @@ var ruled = map[string]bool{
 	"caret-color": true, "text-decoration": true, "text-decoration-color": true, "text-emphasis": true,
 	"text-emphasis-color": true, "background": true, "background-color": true, "background-image": true,
 	"box-shadow": true, "transition": true, "transition-property": true, "will-change": true,
-	"mix-blend-mode": true,
+	"mix-blend-mode": true, "pointer-events": true, "content-visibility": true, "contain": true,
+	"word-spacing": true, "text-decoration-thickness": true, "outline-offset": true,
+	"outline": true, "outline-color": true, "outline-width": true, "border": true, "border-width": true,
 }
 
 // twin is the property a written one is judged as: a prefixed property as
@@ -489,8 +519,11 @@ var ruled = map[string]bool{
 // prefixed property whose twin the check has no rule for.
 func twin(prop string) (name string, known bool) {
 	p := prefix.FindString(prop)
-	if p == "" || keptPrefixed[prop] {
+	if keptPrefixed[prop] || strings.HasPrefix(prop, "--") {
 		return prop, true
+	}
+	if p == "" {
+		return prop, !strings.HasPrefix(prop, "-")
 	}
 	t := prop[len(p):]
 	return t, ruled[t] || refusedProp(t)
@@ -541,21 +574,123 @@ func fontSize(value, lower string) bool {
 	return err == nil && n >= minFontSizes[m[2]]
 }
 
-// lineHeight says whether a line height is allowed: normal, a plain number
-// or size above zero, or one of the look's values.
+// minLineHeights are the least plain line height in each unit, "" for none.
+var minLineHeights = map[string]float64{"": 0.9, "em": 0.9, "rem": 0.9, "px": 12, "%": 90}
+
+// lineHeight says whether a line height is allowed: normal, exactly one of
+// the look's leadings, or a plain number or size of at least the least of
+// its unit.
 func lineHeight(value, lower string) bool {
-	if lower == "normal" || lookValue.MatchString(value) {
+	if lower == "normal" || leading.MatchString(value) {
 		return true
 	}
-	num := strings.TrimRight(lower, "pxrem%")
-	if num != lower && !plainSize.MatchString(lower) {
+	m := signedSize.FindStringSubmatch(lower)
+	if m == nil || m[1] != "" {
 		return false
 	}
-	if !plainNumber.MatchString(num) {
+	n, err := strconv.ParseFloat(m[2], 64)
+	return err == nil && n >= minLineHeights[m[3]]
+}
+
+// lengths are the lengths of a value, top-level tokens that start with a
+// digit, a point or a sign, in px or em (rem as em, % of an em as em); ok is
+// false when one is not written plainly or a token is a function that
+// computes, such as calc().
+func lengths(lower string) (px []float64, ok bool) {
+	ok = true
+	for _, tok := range tokens(lower) {
+		if i := strings.IndexByte(tok, '('); i >= 0 {
+			switch tok[:i] {
+			case "var", "color-mix", "linear-gradient", "radial-gradient", "conic-gradient":
+			default:
+				ok = false
+			}
+			continue
+		}
+		if tok == "" || !strings.ContainsRune("0123456789.+-", rune(tok[0])) {
+			continue
+		}
+		m := signedSize.FindStringSubmatch(tok)
+		if m == nil {
+			ok = false
+			continue
+		}
+		n, _ := strconv.ParseFloat(m[2], 64)
+		if m[1] == "-" {
+			n = -n
+		}
+		switch m[3] {
+		case "px":
+		case "em", "rem":
+			n *= 16
+		case "%":
+			n *= 16.0 / 100
+		default:
+			if n != 0 {
+				ok = false
+			}
+		}
+		px = append(px, n)
+	}
+	return px, ok
+}
+
+// within says whether every length of the value is written plainly and at
+// most limit px across (an em counted as 16px), and no keyword is wider.
+func within(lower string, limit float64, wide ...string) bool {
+	px, ok := lengths(lower)
+	for _, n := range px {
+		if n > limit || n < -limit {
+			ok = false
+		}
+	}
+	for _, w := range wide {
+		if hasWord(lower, w) {
+			ok = false
+		}
+	}
+	return ok
+}
+
+// tokens splits a value at the spaces, commas and slashes outside
+// parentheses.
+func tokens(v string) []string {
+	var out []string
+	depth, start := 0, 0
+	for i := 0; i < len(v); i++ {
+		switch ch := v[i]; {
+		case ch == '(':
+			depth++
+		case ch == ')':
+			depth--
+		case depth == 0 && (ch == ' ' || ch == ',' || ch == '/' || ch == '\t' || ch == '\n'):
+			if start < i {
+				out = append(out, v[start:i])
+			}
+			start = i + 1
+		}
+	}
+	if start < len(v) {
+		out = append(out, v[start:])
+	}
+	return out
+}
+
+// isBackground says whether a property fills a box.
+func isBackground(prop string) bool {
+	return prop == "background" || prop == "background-color" || prop == "background-image"
+}
+
+// isEdge says whether a property sets the width of a border or an outline.
+func isEdge(prop string) bool {
+	switch {
+	case prop == "outline", prop == "outline-width":
+		return true
+	case !strings.HasPrefix(prop, "border"), strings.Contains(prop, "radius"), strings.HasSuffix(prop, "-color"),
+		strings.HasSuffix(prop, "-style"), prop == "border-collapse", prop == "border-spacing":
 		return false
 	}
-	n, err := strconv.ParseFloat(num, 64)
-	return err == nil && n > 0
+	return true
 }
 
 // positions are the positions a skin may set; absolute only on a
@@ -593,9 +728,9 @@ func (c *checker) declaration(d declaration, block []declaration) {
 	case strings.HasPrefix(d.prop, "--mi-font-"):
 		add(9, "a look's font is not set anew")
 	case strings.HasPrefix(strings.ToLower(d.prop), "--mi-"):
-		add(7, "--mi- names are the look's; a skin's own start with --sk-")
+		add(11, "--mi- names are the look's; a skin's own start with --sk-")
 	case strings.HasPrefix(d.prop, "--") && !strings.HasPrefix(d.prop, "--sk-"):
-		add(7, "a skin's own property starts with --sk-")
+		add(11, "a skin's own property starts with --sk-")
 	}
 	if strings.Contains(bare, "#") {
 		add(3, "a colour written with #")
@@ -628,11 +763,11 @@ func (c *checker) declaration(d declaration, block []declaration) {
 		case (d.prop == "fill" || d.prop == "stroke") && strings.EqualFold(value, "none"):
 		case value == onAccent:
 			if !fills(block, accent) {
-				add(4, "onAccent only where the same rule sets the background to the accent")
+				add(4, "onAccent only in a rule whose one background is the accent")
 			}
 		case value == onBrand:
-			if !fills(block, brand) {
-				add(4, "onBrand only where the same rule sets the background to the brand")
+			if !fills(block, brand) && !(d.area && !slices.ContainsFunc(block, func(o declaration) bool { t, _ := twin(o.prop); return isBackground(t) })) {
+				add(4, "onBrand only in a rule whose one background is the brand, or inside a brand's area")
 			}
 		default:
 			add(4, "not one ink")
@@ -654,12 +789,32 @@ func (c *checker) declaration(d declaration, block []declaration) {
 	}
 
 	// 5. A background is a surface.
-	if d.prop == "background" || d.prop == "background-color" || d.prop == "background-image" {
+	switch {
+	case isBackground(d.prop) && d.area:
+		if !brandFill(value, lower, names) {
+			add(5, "a brand's area is filled with the brand's colour and nothing else")
+		}
+	case isBackground(d.prop):
 		if !background(value, lower, names) {
 			add(5, "not one surface, the accent, the brand, transparent or none, nor a gradient or mix of surfaces")
 		}
-		if value == accent && brandAreas(d.selector) {
-			add(5, "the brand's large area is filled with the brand, never the accent")
+	}
+
+	// 7. A brand's area keeps its ring and is not repainted by its edges.
+	if d.area {
+		if (d.prop == "outline" || d.prop == "outline-color") && slices.Contains(names, "--mi-c-focus") {
+			add(7, "the focus ring inside a brand's area is onBrand, not focus")
+		}
+		if isEdge(d.prop) && !within(lower, 8, "thick") {
+			add(7, "a border or an outline on a brand's area is at most 8px wide, written plainly")
+		}
+		if d.prop == "box-shadow" {
+			for _, shadow := range splitTop(lower) {
+				if hasWord(shadow, "inset") && !within(shadow, 8) {
+					add(7, "an inset shadow on a brand's area is at most 8px, written plainly")
+					break
+				}
+			}
 		}
 	}
 
@@ -706,8 +861,46 @@ func (c *checker) held(d declaration, add func(int, string), lower string, refer
 			add(7, "a blend is normal")
 		}
 	case "line-height":
-		if !lineHeight(d.value, lower) {
-			add(7, "a line height is normal, a plain number or size above zero, or the look's")
+		if !lineHeight(strings.TrimSpace(d.value), lower) {
+			add(7, "a line height is normal, var(--mi-leading-…), or plain: at least 0.9, 0.9em, 0.9rem, 12px or 90%")
+		}
+	case "pointer-events", "user-select":
+		if lower == "none" && !pseudoElements(d.selector) {
+			add(7, d.prop+": none only on ::before or ::after")
+		}
+		if d.prop == "pointer-events" && lower != "none" && lower != "auto" {
+			add(7, "pointer-events is auto, or none on ::before or ::after")
+		}
+	case "content-visibility":
+		if lower != "visible" {
+			add(7, "content-visibility is visible")
+		}
+	case "contain":
+		for _, w := range strings.Fields(lower) {
+			if !(w == "none" || w == "layout" || w == "paint" || w == "inline-size" || w == "style") {
+				add(7, "contain is none, or layout, paint, inline-size and style")
+				break
+			}
+		}
+	case "word-spacing":
+		if px, ok := lengths(lower); lower != "normal" && (!ok || len(px) != 1 || px[0] < 0 || len(tokens(lower)) != 1) {
+			add(7, "word-spacing is normal or a plain length of at least 0")
+		}
+	case "text-decoration-thickness", "text-decoration":
+		if lower != "auto" && !within(lower, 4) {
+			add(7, "a decoration is at most 0.25em or 4px thick, written plainly")
+		}
+	case "-webkit-text-stroke-width", "-webkit-text-stroke":
+		if !within(lower, 2, "medium", "thick") {
+			add(7, "a stroke is at most 0.08em or 2px wide, written plainly")
+		}
+	case "outline-offset":
+		if px, ok := lengths(lower); !ok || len(px) != 1 || px[0] < -4 || len(tokens(lower)) != 1 {
+			add(7, "an outline is offset by a plain length, inward by at most 4px or 0.25em")
+		}
+	case "caret-color":
+		if lower == "transparent" {
+			add(7, "a caret is never transparent")
 		}
 	case "display":
 		if hasWord(lower, "none") || hasWord(lower, "contents") || refers {
@@ -718,7 +911,9 @@ func (c *checker) held(d declaration, add func(int, string), lower string, refer
 			add(7, "z-index is auto or a plain whole number")
 		}
 	case "font-size":
-		if !fontSize(strings.TrimSpace(d.value), lower) {
+		if m := unitSize.FindStringSubmatch(lower); m != nil && minFontSizes[m[2]] == 0 {
+			add(7, "the unit "+m[2]+" is not one of px, em, rem and %")
+		} else if !fontSize(strings.TrimSpace(d.value), lower) {
 			add(7, "a font size is at least 8px, 0.5em, 0.5rem or 50%, written plainly, or var(--mi-size-…)")
 		}
 	case "list-style-type", "list-style":
@@ -772,7 +967,7 @@ func (c *checker) words(d declaration, add func(int, string), value, bare string
 			continue
 		}
 		if strings.ContainsFunc(s, func(r rune) bool { return !symbol(r) }) {
-			add(8, "a string holds only spaces, symbols and punctuation")
+			add(8, "a string may hold no word: only spaces, symbols and punctuation")
 			break
 		}
 	}
@@ -781,6 +976,9 @@ func (c *checker) words(d declaration, add func(int, string), value, bare string
 	}
 	if d.prop != "content" {
 		return
+	}
+	if !pseudoElements(d.selector) {
+		add(8, "content only on ::before or ::after: on an element it replaces the element's own text")
 	}
 	if m := textFuncs.FindString(value); m != "" {
 		add(8, m+" writes text")
@@ -853,22 +1051,60 @@ func slashes(v string) []string {
 	return append(out, v[start:])
 }
 
-// fills says whether the block sets the background to exactly the colour.
+// fills says whether the block has exactly one background, prefixed twins
+// counted, and it is exactly the colour, written unprefixed: a second one,
+// whatever it is, could paint over it, and a prefixed one may paint nothing.
 func fills(block []declaration, colour string) bool {
-	return slices.ContainsFunc(block, func(o declaration) bool {
-		return (o.prop == "background" || o.prop == "background-color") && o.value == colour
-	})
+	var found []declaration
+	for _, o := range block {
+		if t, _ := twin(o.prop); isBackground(t) {
+			found = append(found, o)
+		}
+	}
+	return len(found) == 1 && isBackground(found[0].prop) && strings.TrimSpace(found[0].value) == colour
 }
 
-// brandAreas says whether a selector of the list is the brand's large area:
-// the aside or the backdrop region.
-func brandAreas(selector string) bool {
-	for _, p := range splitTop(selector) {
-		if brandArea.MatchString(strings.TrimSpace(p)) {
+// brandAreas are the regions the brand fills.
+var brandAreas = []string{"aside", "backdrop"}
+
+// namesArea says whether a selector names a brand's area anywhere: an
+// attribute selector on data-region that could match aside or backdrop,
+// with any operator, quoting, spacing, case or flag; a bare [data-region]
+// names every region.
+func namesArea(selector string) bool {
+	for _, m := range regionAttr.FindAllStringSubmatch(selector, -1) {
+		op, v := m[1], strings.ToLower(m[2]+m[3]+m[4])
+		if op == "" {
 			return true
+		}
+		for _, a := range brandAreas {
+			switch {
+			case op == "^=" && v != "" && strings.HasPrefix(a, v),
+				op == "$=" && v != "" && strings.HasSuffix(a, v),
+				op == "*=" && v != "" && strings.Contains(a, v),
+				(op == "=" || op == "~=" || op == "|=") && v == a:
+				return true
+			}
 		}
 	}
 	return false
+}
+
+// brandFill says whether a brand's area is filled with the brand alone:
+// exactly the brand, or a gradient or mix of the brand and transparent.
+func brandFill(value, lower string, names []string) bool {
+	if value == brand {
+		return true
+	}
+	if !mixes.MatchString(lower) || hasWord(lower, "currentcolor") || len(names) == 0 {
+		return false
+	}
+	for _, name := range names {
+		if name != "--mi-c-brand" {
+			return false
+		}
+	}
+	return true
 }
 
 // pseudoElements says whether every selector of the list ends in ::before
