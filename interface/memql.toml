@@ -1,0 +1,6 @@
+# Read only by the linter, which takes the top-level folder interface/ as the
+# DSL domain of interface/store/. The node takes the domain from the store's
+# own registration. Keep it, and interface/store/namespace.pin, while the
+# store's DSL lives below the root.
+memql = "1.0"
+edition = "2026"

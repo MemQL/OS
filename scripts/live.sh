@@ -5,6 +5,9 @@
 # started from the engine's database image (LIVE_DB_IMAGE) on a free local port
 # and removed at the end, as the engine's own tests start theirs.
 #
+# LIVE_RUN names the tests to run, as a pattern of go test -run; unset, every
+# live case runs.
+#
 # Usage: scripts/live.sh   (through `make test-live`)
 set -euo pipefail
 
@@ -95,9 +98,12 @@ function main() {
     export LIVE_SITES_HTTP="127.0.0.1:$((BASE + 9))"
     printf 'Sign-in, API, workbench and sites nodes answer 200 at /readyz\n' >&2
 
-    test_workbench_live
+    # LIVE_RUN, when set, is the whole pattern of the tests run here, and the
+    # build worker's test is left out.
+    local pattern="${LIVE_RUN:-^(TestSiteSettingsCasesLive|TestSourceDeliveryLive|TestSourcePolicyConcurrentEditLive|TestPackagePublicationLive|TestDeployCommandLive|TestCustomDomainLive|TestInterfaceStoreLive)$}"
+    [[ -n "${LIVE_RUN:-}" ]] || test_workbench_live
     LIVE_SIGNIN_HTTP="127.0.0.1:$BASE" LIVE_API_STREAM="127.0.0.1:$((BASE + 4))" LIVE_API_LOG="$work/bff.log" \
-        "${GO:-go}" test -tags live -count=1 -v -run '^(TestSiteSettingsCasesLive|TestSourceDeliveryLive|TestSourcePolicyConcurrentEditLive|TestPackagePublicationLive|TestDeployCommandLive|TestCustomDomainLive)$' .
+        "${GO:-go}" test -tags live -count=1 -v -run "$pattern" .
 }
 
 source scripts/workbench-live.sh

@@ -1,0 +1,40 @@
+@sdk
+@executor("integration.interfaceStore.versionList")
+@requiresCapability("execute", "app:interface")
+@description("List the versions of one screen in one account: its starters, then its generated versions, with their votes, the caller's own vote and the version a visitor sees. Any member of the account may list.")
+builtin interfaceVersionList {
+  accountId  string!
+  screen     string!
+}
+
+@sdk
+@executor("integration.interfaceStore.versionGenerate")
+@requiresCapability("execute", "app:interface")
+@description("Make more versions of one screen in one account by rules, 4 unless count says from 1 to 8, up to 40 generated versions a screen. Only an owner or a developer of the account may generate.")
+builtin interfaceVersionGenerate {
+  accountId  string!
+  screen     string!
+  count      int
+}
+
+@sdk
+@executor("integration.interfaceStore.versionVote")
+@requiresCapability("execute", "app:interface")
+@description("Record the caller's like or dislike of one version of a screen, or none to take it back, with an optional reason of at most 1000 characters. Any member of the account may vote.")
+builtin interfaceVersionVote {
+  accountId  string!
+  screen     string!
+  versionId  string!
+  value      string!
+  reason     string
+}
+
+@sdk
+@executor("integration.interfaceStore.defaultSelect")
+@requiresCapability("execute", "app:interface")
+@description("Choose the version of a screen a visitor sees in one account. Only an owner or a developer of the account may choose.")
+builtin interfaceDefaultSelect {
+  accountId  string!
+  screen     string!
+  versionId  string!
+}

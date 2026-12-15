@@ -1,0 +1,23 @@
+@row
+shape interfaceVersion interfaceVersionFull {
+  row.id
+  accountId
+  screen
+  shape
+  versionId
+  arrangement
+  origin
+  madeBy
+}
+
+@row
+shape interfaceVote interfaceVoteFull {
+  row.id
+  accountId
+  screen
+  versionId
+  voterId
+  value
+  reason
+  votedAt
+}

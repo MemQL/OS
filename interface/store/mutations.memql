@@ -1,0 +1,55 @@
+@serverOnly
+@actor
+mutation interfaceVersion saveInterfaceVersion {
+  args {
+    recordId     string!
+    accountId    string!
+    screen       string!
+    shape        string!
+    versionId    string!
+    arrangement  string!
+    origin       string!
+    madeBy    string!
+  }
+  insert {
+    accept { accountId, screen, shape, versionId, arrangement, origin, madeBy }
+    stamp { id: args.recordId }
+  }
+}
+
+@serverOnly
+@actor
+mutation interfaceVote saveInterfaceVote {
+  args {
+    recordId   string!
+    accountId  string!
+    screen     string!
+    versionId  string!
+    voterId    string!
+    value      string!
+    reason     string
+    votedAt    string!
+  }
+  insert {
+    accept { accountId, screen, versionId, voterId, value, reason, votedAt }
+    stamp { id: args.recordId }
+  }
+}
+
+@serverOnly
+@actor
+mutation interfaceChoice saveInterfaceChoice {
+  args {
+    recordId       string!
+    accountId      string!
+    screen         string!
+    versionId      string!
+    firstChosenBy  string!
+    chosenBy       string!
+    chosenAt       string!
+  }
+  insert {
+    accept { accountId, screen, versionId, firstChosenBy, chosenBy, chosenAt }
+    stamp { id: args.recordId }
+  }
+}

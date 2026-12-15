@@ -1,0 +1,21 @@
+@description("owner: read the screens of an account it is in.")
+seed capability cap-owner-read-app-interface { roleSlug: "owner"  verb: "read"  resourceType: "app:interface"  predefined: true }
+@description("developer: read the screens of an account it is in.")
+seed capability cap-developer-read-app-interface { roleSlug: "developer"  verb: "read"  resourceType: "app:interface"  predefined: true }
+@description("admin: read the screens of an account it is in.")
+seed capability cap-admin-read-app-interface { roleSlug: "admin"  verb: "read"  resourceType: "app:interface"  predefined: true }
+@description("user: read the screens of an account it is in.")
+seed capability cap-user-read-app-interface { roleSlug: "user"  verb: "read"  resourceType: "app:interface"  predefined: true }
+@description("viewer: read the screens of an account it is in.")
+seed capability cap-viewer-read-app-interface { roleSlug: "viewer"  verb: "read"  resourceType: "app:interface"  predefined: true }
+
+@description("owner: call the operations on the screens of an account it is in.")
+seed capability cap-owner-execute-app-interface { roleSlug: "owner"  verb: "execute"  resourceType: "app:interface"  predefined: true }
+@description("developer: call the operations on the screens of an account it is in.")
+seed capability cap-developer-execute-app-interface { roleSlug: "developer"  verb: "execute"  resourceType: "app:interface"  predefined: true }
+@description("admin: call the operations on the screens of an account it is in.")
+seed capability cap-admin-execute-app-interface { roleSlug: "admin"  verb: "execute"  resourceType: "app:interface"  predefined: true }
+@description("user: call the operations on the screens of an account it is in.")
+seed capability cap-user-execute-app-interface { roleSlug: "user"  verb: "execute"  resourceType: "app:interface"  predefined: true }
+@description("viewer: call the operations on the screens of an account it is in.")
+seed capability cap-viewer-execute-app-interface { roleSlug: "viewer"  verb: "execute"  resourceType: "app:interface"  predefined: true }

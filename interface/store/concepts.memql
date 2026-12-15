@@ -1,0 +1,46 @@
+use accounts.concepts.{ account }
+
+/// A version of a screen made by rules for one account: the arrangement in
+/// its normal form, the shape it fits and how it was made. Written once.
+/// Any member of the account reads it; only the store's own Go writes it.
+@serverWritten
+@rowAuthz(owner="madeBy", clusterOwner, account="accountId")
+@belongsTo(account, stated)
+concept interfaceVersion {
+  accountId    string!
+  screen       string!
+  shape        string!
+  versionId    string!
+  arrangement  string!
+  origin       string!
+  madeBy       string!
+}
+
+/// One person's vote on one version of a screen in one account. A second
+/// vote by the same person on the same version replaces the first.
+@serverWritten
+@rowAuthz(owner="voterId", clusterOwner, account="accountId")
+@belongsTo(account, stated)
+concept interfaceVote {
+  accountId  string!
+  screen     string!
+  versionId  string!
+  voterId    string!
+  value      string!
+  reason     string
+  votedAt    string!
+}
+
+/// The version of a screen an account shows to a visitor. One per account
+/// and screen; it keeps its first chooser and its latest.
+@serverWritten
+@rowAuthz(owner="firstChosenBy", clusterOwner, account="accountId")
+@belongsTo(account, stated)
+concept interfaceChoice {
+  accountId      string!
+  screen         string!
+  versionId      string!
+  firstChosenBy  string!
+  chosenBy       string!
+  chosenAt       string!
+}

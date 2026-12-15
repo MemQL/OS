@@ -6,6 +6,7 @@ import (
 
 	_ "github.com/MemQL/OS/branding"
 	_ "github.com/MemQL/OS/deployables"
+	_ "github.com/MemQL/OS/interface/store"
 	_ "github.com/MemQL/OS/pipelines"
 )
 

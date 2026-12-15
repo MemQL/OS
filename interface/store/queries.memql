@@ -1,0 +1,30 @@
+/// The versions of one screen and shape in one account, oldest first.
+@serverOnly
+@actor
+@cache(0)
+query interfaceVersion storedInterfaceVersions {
+  args {
+    accountId  string!
+    screen     string!
+    shape      string!
+  }
+  filter    row => row.accountId == args.accountId && row.screen == args.screen && row.shape == args.shape
+  sort      "row.createdAt", "asc"
+  paginate  50
+  shape     interfaceVersionFull
+}
+
+/// The votes on the versions of one screen in one account.
+@serverOnly
+@actor
+@cache(0)
+query interfaceVote storedInterfaceVotes {
+  args {
+    accountId  string!
+    screen     string!
+  }
+  filter    row => row.accountId == args.accountId && row.screen == args.screen
+  sort      "row.createdAt", "asc"
+  paginate  50
+  shape     interfaceVoteFull
+}
