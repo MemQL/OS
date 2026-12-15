@@ -89,6 +89,18 @@ func DomainRemove(ctx context.Context, c Call, domainID string) (map[string]any,
 	return map[string]any{"domainId": id, "hostname": col(row, "hostname"), "status": col(row, "status")}, nil
 }
 
+// ShopperForms switches a site's forms and reads on or off.
+func ShopperForms(ctx context.Context, c Call, siteID string, on bool) (map[string]any, error) {
+	sid := normalizeID(siteType, siteID)
+	if sid == "" {
+		return nil, errors.New("expected a site ID")
+	}
+	if _, err := c(ctx, "mutation updateSiteShopperForms", map[string]any{"siteId": sid, "shopperForms": on}); err != nil {
+		return nil, err
+	}
+	return map[string]any{"siteId": sid, "shopperForms": on}, nil
+}
+
 // Settings replaces a site's settings whole: its production settings, or with
 // testing its sandbox's.
 func Settings(ctx context.Context, c Call, siteID string, settings map[string]string, testing bool) (map[string]any, error) {

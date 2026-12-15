@@ -106,3 +106,22 @@ func TestSettingsFileIsOneObjectOfStrings(t *testing.T) {
 		t.Error("a missing file was accepted")
 	}
 }
+
+func TestShopperFormsCommandParses(t *testing.T) {
+	for _, args := range [][]string{
+		{"shopper-forms", "--site", "s", "--state", "maybe"},
+		{"shopper-forms", "--site", "s"},
+		{"shopper-forms", "--state", "on"},
+		{"shopper-forms", "--site", "s", "--state", "ON"},
+	} {
+		if _, err := parseCommand(args); err == nil {
+			t.Errorf("%v: accepted", args)
+		}
+	}
+	for _, state := range []string{"on", "off"} {
+		c, err := parseCommand([]string{"shopper-forms", "--site", "s", "--state", state})
+		if err != nil || c.values["state"] != state {
+			t.Errorf("%s: %v %v", state, c, err)
+		}
+	}
+}

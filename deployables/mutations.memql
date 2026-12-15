@@ -459,6 +459,19 @@ mutation site updateSiteSettings {
   }
 }
 
+/// Switch a site's forms and reads on or off, so that "off" is a write and not only an omission.
+/// The same authority as updateSiteSettings: the publish part on an existing site.
+mutation site updateSiteShopperForms {
+  args {
+    siteId        string!
+    shopperForms  boolean!
+  }
+  update {
+    id:           args.siteId
+    shopperForms: args.shopperForms
+  }
+}
+
 /// Replace a site's settings per store whole, so removing a store's entry is possible.
 mutation site updateSiteStoreSettings {
   args {

@@ -38,6 +38,7 @@ const usage = `os-deploy COMMAND [OPTIONS]
   store      --site ID --domain SHOP.myshopify.com [--api-version VERSION]
   settings   --site ID --file SETTINGS.json
   sandbox-settings --site ID --file SETTINGS.json
+  shopper-forms --site ID --state on|off
   domain-add --site ID --hostname HOST
   domains    --site ID
   domain     --id ID
@@ -54,6 +55,8 @@ from analyze before confirming its deploymentId. Confirm stages the candidate.
 Publish selects that run's version and makes the named deployable live.
 Settings and sandbox-settings replace a site's production or sandbox settings
 with the JSON object of string values in the file.
+Shopper-forms switches on or off the forms and reads a site answers under
+/_memql/forms/ and /_memql/reads/ on its hosts.
 Domain-add binds a hostname of the client's own to a site's production version
 and prints the DNS records to publish; domain prints them again with where the
 binding is. The instance checks them every two minutes, then issues a
@@ -68,7 +71,7 @@ var commands = map[string]specification{
 	"publish": {"package run deployable", ""}, "status": {"package", "run deployable"},
 	"store": {"site domain", "api-version"}, "sandbox-store": {"site domain", "api-version"},
 	"sandbox": {"site", ""}, "track": {"package auto", ""}, "list": {"", ""},
-	"settings": {"site file", ""}, "sandbox-settings": {"site file", ""},
+	"settings": {"site file", ""}, "shopper-forms": {"site state", ""}, "sandbox-settings": {"site file", ""},
 	"domain-add": {"site hostname", ""}, "domains": {"site", ""}, "domain": {"id", ""}, "domain-remove": {"id", ""},
 }
 
@@ -112,6 +115,9 @@ func parseCommand(args []string) (command, error) {
 		}
 	}
 	if c.name == "track" && c.values["auto"] != "on" && c.values["auto"] != "off" {
+		return command{}, invalid
+	}
+	if c.name == "shopper-forms" && c.values["state"] != "on" && c.values["state"] != "off" {
 		return command{}, invalid
 	}
 	if c.name == "confirm" && (c.values["deployable"] == "") != (c.values["hostname"] == "") || c.name == "status" && c.values["deployable"] != "" && c.values["run"] == "" {
@@ -197,6 +203,8 @@ func (c command) perform(ctx context.Context, call deploycmd.Call, secret string
 			return nil, err
 		}
 		return deploycmd.Settings(ctx, call, v["site"], settings, c.name == "sandbox-settings")
+	case "shopper-forms":
+		return deploycmd.ShopperForms(ctx, call, v["site"], v["state"] == "on")
 	case "domain-add":
 		return deploycmd.DomainAdd(ctx, call, v["site"], v["hostname"])
 	case "domains":

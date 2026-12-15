@@ -173,3 +173,6 @@ dsl/rbac/seeds.memql seed cap-developer-execute-app-deployables-domains cut
 # out. It requires app:deployables/domains, whose rows moved here: cut so the
 # copy still loads.
 dsl/platform/mutations.memql mutation setCustomDomainFront cut
+
+# deployables: the switch for a site's forms and reads
+dsl/platform/mutations.memql mutation updateSiteShopperForms

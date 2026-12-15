@@ -39,6 +39,7 @@ var fieldParts = []struct {
 	{"kind", []string{"publish"}, false},
 	{"resolutionTail", []string{"publish"}, false},
 	{"settings", []string{"publish"}, false},
+	{"shopperForms", []string{"publish"}, false},
 	{"storeSettings", []string{"publish"}, false},
 	{"ownerUserId", []string{"publish"}, true},
 }

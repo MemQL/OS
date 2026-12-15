@@ -183,6 +183,27 @@ func TestCheckSiteWriteFieldParts(t *testing.T) {
 	}
 }
 
+// Switching a site's forms and reads on or off is the publish part's: it
+// changes what visitors can reach.
+func TestShopperFormsChangeAsksPublish(t *testing.T) {
+	prior := map[string]any{"accountId": self, "hostname": "shop.example.test", "kind": "spa", "status": "live", "bundleRef": "blob://sites/s1/v1/"}
+	row := map[string]any{"accountId": self, "hostname": "shop.example.test", "kind": "spa", "status": "live", "bundleRef": "blob://sites/s1/v1/", "shopperForms": true}
+	h := &holding{held: in(self, "deploy", "preview", "store")}
+	err := checkSiteWrite(prior, row, h.holds)
+	if err == nil || !errors.Is(err, memql.ErrCapabilityNotHeld) || !strings.Contains(err.Error(), "app:deployables/publish") {
+		t.Errorf("without publish: %v", err)
+	}
+	h = &holding{held: in(self, "publish")}
+	if err := checkSiteWrite(prior, row, h.holds); err != nil {
+		t.Errorf("with publish: %v", err)
+	}
+	off := map[string]any{"accountId": self, "hostname": "shop.example.test", "kind": "spa", "status": "live", "bundleRef": "blob://sites/s1/v1/", "shopperForms": false}
+	h = &holding{held: in(self, "deploy")}
+	if err := checkSiteWrite(row, off, h.holds); err == nil {
+		t.Error("switching off without publish was allowed")
+	}
+}
+
 // The site's guard and its organization are registered with the tree: the
 // engine refuses a second registration of either.
 func TestTheSiteIsRegisteredOnce(t *testing.T) {

@@ -157,3 +157,25 @@ func TestSettingsRefuseWhatTheSiteWouldRefuse(t *testing.T) {
 		}
 	}
 }
+
+func TestShopperFormsSwitchTheSitesFormsAndReads(t *testing.T) {
+	for _, on := range []bool{true, false} {
+		var seen []recorded
+		call := fakeCall(map[string][]map[string]any{
+			"mutation updateSiteShopperForms": {{"id": "v1:deployables:site:s1"}},
+		}, &seen)
+		out, err := ShopperForms(context.Background(), call, "s1", on)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(seen) == 0 || seen[0].op != "mutation updateSiteShopperForms" || !reflect.DeepEqual(seen[0].args, map[string]any{"siteId": "v1:deployables:site:s1", "shopperForms": on}) {
+			t.Fatalf("called %v", seen)
+		}
+		if !reflect.DeepEqual(out, map[string]any{"siteId": "v1:deployables:site:s1", "shopperForms": on}) {
+			t.Fatalf("got %v", out)
+		}
+	}
+	if _, err := ShopperForms(context.Background(), fakeCall(nil, new([]recorded)), "a/b", true); err == nil {
+		t.Fatal("accepted a malformed site ID")
+	}
+}
