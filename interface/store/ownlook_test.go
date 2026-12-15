@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -593,5 +594,68 @@ func TestTheLookListsTheKitsOffered(t *testing.T) {
 				t.Errorf("%s: set kit %s: %+v", tc.name, k.ID, l)
 			}
 		}
+	}
+}
+
+// between runs other once, after the guard passed the next write of a
+// preference and before it is stored: two writers that both read one row.
+func (f *fixture) between(other func()) {
+	busy, done := false, false
+	f.rows.betweenGuardAndStore = func(mutation string) {
+		if mutation != savePreference || busy || done {
+			return
+		}
+		busy, done = true, true
+		other()
+		busy = false
+	}
+}
+
+func TestTwoWritersThatReadOneRowBothKeepTheirField(t *testing.T) {
+	f := newFixture(t)
+	f.brands.docs[primaryAccount] = builtinDoc(t)
+	f.mustLook(viewer, opLookSet, self(map[string]any{"look": "paper"}))
+	retries := LookRetries()
+	f.between(func() { f.mustLook(viewer, opLookSet, self(map[string]any{"kit": "lagoon"})) })
+	f.mustLook(viewer, opLookSet, self(map[string]any{"mode": "dark"}))
+	f.rows.betweenGuardAndStore = nil
+	if l := f.mustLook(viewer, opLookRead, self(nil)); l.Look != "paper" || l.Kit != "lagoon" || l.Mode != "dark" {
+		t.Errorf("two writers of one row: %+v", l)
+	}
+	if n := LookRetries() - retries; n != 1 {
+		t.Errorf("%d retries counted, want 1", n)
+	}
+	// Each stored write of the row came once: the first set, the kit, then
+	// the mode after its retry.
+	var modes []string
+	for _, w := range f.rows.seen() {
+		if w.mutation == savePreference {
+			modes = append(modes, text(w.args, "kit")+"/"+text(w.args, "mode"))
+		}
+	}
+	if !slices.Equal(modes, []string{"/", "lagoon/", "lagoon/dark"}) {
+		t.Errorf("the writes stored: %v", modes)
+	}
+}
+
+func TestTwoFirstSavesAtOnce(t *testing.T) {
+	f := newFixture(t)
+	f.brands.docs[primaryAccount] = builtinDoc(t)
+	f.between(func() { f.mustLook(viewer, opLookSet, self(map[string]any{"kit": "lagoon"})) })
+	f.mustLook(viewer, opLookSnooze, self(nil))
+	f.rows.betweenGuardAndStore = nil
+	if l := f.mustLook(viewer, opLookRead, self(nil)); l.Kit != "lagoon" || l.SnoozedAt == "" {
+		t.Errorf("two first saves: %+v", l)
+	}
+}
+
+// A person's look is never written unfenced: the guard refuses it.
+func TestAnUnfencedWriteOfALookIsRefused(t *testing.T) {
+	f := newFixture(t)
+	err := write(as(viewer), f.rows, savePreference, map[string]any{
+		"recordId": preferenceRowID(primaryAccount, viewer), "accountId": primaryAccount, "personId": viewer, "mode": "dark", "updatedAt": "2026-12-14T12:00:00Z",
+	})
+	if !errors.Is(err, memql.ErrCapabilityNotHeld) || f.rows.count(preferenceConcept) != 0 {
+		t.Errorf("an unfenced write: %v", err)
 	}
 }

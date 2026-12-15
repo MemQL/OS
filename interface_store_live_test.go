@@ -7,15 +7,20 @@ package main
 // through the engine's Go SDK.
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -26,7 +31,7 @@ import (
 	"github.com/MemQL/Engine/sdk/go/client"
 
 	_ "github.com/MemQL/OS/branding"
-	_ "github.com/MemQL/OS/interface/store"
+	"github.com/MemQL/OS/interface/store"
 )
 
 func TestInterfaceStoreLive(t *testing.T) {
@@ -41,7 +46,7 @@ func TestInterfaceStoreLive(t *testing.T) {
 	t.Setenv(secret.EnvMasterKey, hex.EncodeToString(key))
 	_, identity, _ := startSourceTestNode(t, ctx, "identity")
 	t.Setenv("MEMQL_IDENTITY_VERIFIER_BASE_URL", "http://"+identity)
-	_, _, api := startSourceTestNode(t, ctx, "bff")
+	_, apiHTTP, api := startSourceTestNode(t, ctx, "bff")
 
 	// The owner claims the instance and enrols the others; the user and the
 	// viewer are placed in the account, the outsider is not.
@@ -404,11 +409,156 @@ func TestInterfaceStoreLive(t *testing.T) {
 		}
 	}
 	for _, who := range []string{"admin", "developer"} {
-		if got := rawAs(who, "v1:interface:interfacePreference"); len(got) != 0 {
-			t.Errorf("%s reads %d preference rows of others", who, len(got))
+		for _, concept := range []string{"v1:interface:interfacePreference", "v1:interface:interfaceOwnChoice"} {
+			if got := rawAs(who, concept); len(got) != 0 {
+				t.Errorf("%s reads %d rows of others of %s", who, len(got), concept)
+			}
 		}
 	}
-	t.Logf("through raw, user and viewer each read only their own preference and own choice rows; admin and developer read none; the account's owner reads %d preference rows", len(rows("v1:interface:interfacePreference")))
+	t.Logf("through raw, user and viewer each read only their own preference and own choice rows; admin and developer read none of either; the account's owner reads %d preference rows", len(rows("v1:interface:interfacePreference")))
+
+	// A refusal over HTTP, as the page reads it: the body of a set with a
+	// kit the account does not offer. The user signs in again first: placing
+	// them in the account revoked the tokens issued before, and the stream
+	// they opened then outlives its token, a new call over HTTP does not.
+	people["user"].signIn(t, ctx, identity, "user")
+	status, body := apiCall(t, ctx, apiHTTP, people["user"].token, call(t, "builtin interfaceLookSet", map[string]any{"accountId": "self", "kit": "nosuch"}))
+	if status != http.StatusOK || !strings.Contains(string(body), `"errors"`) {
+		t.Errorf("a refused set over HTTP: %d %s", status, body)
+	}
+	t.Logf("a refused interfaceLookSet over HTTP answers %d %s", status, maskedBody(body))
+
+	// Two sessions of one person save two fields at the same moment, 20
+	// times. After each round each field holds the value its call saved, or
+	// the call answered the conflict: never a silent loss.
+	twin := &livePerson{passkey: people["user"].passkey, handle: people["user"].handle}
+	twin.signIn(t, ctx, identity, "user")
+	modes, densities := []string{"dark", "light", "auto"}, []string{"compact", "normal", "roomy"}
+	before := mustRun("user", "interfaceLookRead", self)
+	mode, density := fmt.Sprint(before["mode"]), fmt.Sprint(before["density"])
+	retriesBefore := store.LookRetries()
+	conflicts, conflictBody, roundsCollided := 0, "", 0
+	for round := range 20 {
+		retriesRound := store.LookRetries()
+		wantMode, wantDensity := modes[round%3], densities[(round+1)%3]
+		type answer struct {
+			status int
+			body   []byte
+		}
+		start := make(chan struct{})
+		answers := make([]answer, 2)
+		var wg sync.WaitGroup
+		for i, c := range []struct{ token, call string }{
+			{people["user"].token, call(t, "builtin interfaceLookSet", map[string]any{"accountId": "self", "mode": wantMode})},
+			{twin.token, call(t, "builtin interfaceLookSet", map[string]any{"accountId": "self", "density": wantDensity})},
+		} {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				<-start
+				answers[i].status, answers[i].body = apiCall(t, ctx, apiHTTP, c.token, c.call)
+			}()
+		}
+		close(start)
+		wg.Wait()
+		for i, a := range answers {
+			if a.status != http.StatusOK {
+				t.Fatalf("round %d, call %d: status %d %s", round, i, a.status, a.body)
+			}
+			if strings.Contains(string(a.body), `"errors"`) {
+				if !strings.Contains(string(a.body), "VALIDATION_FAILED") {
+					t.Fatalf("round %d, call %d: refused with %s", round, i, maskedBody(a.body))
+				}
+				conflicts++
+				conflictBody = maskedBody(a.body)
+				continue
+			}
+			if i == 0 {
+				mode = wantMode
+			} else {
+				density = wantDensity
+			}
+		}
+		now := mustRun("user", "interfaceLookRead", self)
+		if now["mode"] != mode || now["density"] != density {
+			t.Fatalf("round %d: mode %v density %v, want %s and %s: a save was lost", round, now["mode"], now["density"], mode, density)
+		}
+		if store.LookRetries() > retriesRound {
+			roundsCollided++
+		}
+	}
+	collided := store.LookRetries() - retriesBefore
+	if collided == 0 {
+		t.Errorf("none of the 20 rounds collided: the race was not run")
+	}
+	t.Logf("20 rounds of two sessions saving mode and density at once: %d rounds collided, %d saves lost the race and were made again, %d answered the conflict; every field holds its latest saved value", roundsCollided, collided, conflicts)
+
+	// A crowd: each round both sessions set each of look, density and mode
+	// to one new value at once, six calls on one row. Some lose twice and
+	// answer the conflict; a field holds its new value when either of its
+	// calls answered, and its value before when both answered the conflict.
+	retriesCrowd, crowdConflicts := store.LookRetries(), 0
+	values := map[string][]string{"look": {"quiet", "tidy", "paper"}, "density": {"compact", "normal", "roomy"}, "mode": {"dark", "light", "auto"}}
+	held := map[string]string{"look": fmt.Sprint(before["look"]), "density": density, "mode": mode}
+	for round := range 10 {
+		type outcome struct {
+			field  string
+			status int
+			body   []byte
+		}
+		var calls []outcome
+		for _, field := range []string{"look", "density", "mode"} {
+			calls = append(calls, outcome{field: field}, outcome{field: field})
+		}
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		for i := range calls {
+			token := people["user"].token
+			if i%2 == 1 {
+				token = twin.token
+			}
+			want := values[calls[i].field][round%3]
+			q := call(t, "builtin interfaceLookSet", map[string]any{"accountId": "self", calls[i].field: want})
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				<-start
+				calls[i].status, calls[i].body = apiCall(t, ctx, apiHTTP, token, q)
+			}()
+		}
+		close(start)
+		wg.Wait()
+		answered := map[string]bool{}
+		for _, c := range calls {
+			if c.status != http.StatusOK {
+				t.Fatalf("crowd round %d, %s: status %d %s", round, c.field, c.status, c.body)
+			}
+			if strings.Contains(string(c.body), `"errors"`) {
+				if !strings.Contains(string(c.body), `"code":"VALIDATION_FAILED"`) {
+					t.Fatalf("crowd round %d, %s: refused with %s", round, c.field, maskedBody(c.body))
+				}
+				crowdConflicts++
+				conflictBody = maskedBody(c.body)
+				continue
+			}
+			answered[c.field] = true
+		}
+		now := mustRun("user", "interfaceLookRead", self)
+		for field := range values {
+			if answered[field] {
+				held[field] = values[field][round%3]
+			}
+			if fmt.Sprint(now[field]) != held[field] {
+				t.Fatalf("crowd round %d: %s is %v, want %s: a save was lost", round, field, now[field], held[field])
+			}
+		}
+	}
+	t.Logf("10 rounds of six calls at once on one person's look: %d saves lost the race and were made again, %d answered the conflict; every field holds its latest saved value", store.LookRetries()-retriesCrowd, crowdConflicts)
+	if conflictBody == "" {
+		t.Errorf("no call answered the conflict: its body was not seen")
+	} else {
+		t.Logf("a conflict over HTTP answers %s", conflictBody)
+	}
 }
 
 // enrolAs enrols a person under an id of the test's choosing, so that two
@@ -435,4 +585,32 @@ func enrolAs(t *testing.T, ctx context.Context, signIn string, owner *livePerson
 	}
 	p.signIn(t, ctx, signIn, strings.SplitN(id, "-", 2)[0])
 	return p
+}
+
+// apiCall sends one call to the API as the page does: POST /memql/query with
+// the access token, and answers the status and the body.
+func apiCall(t *testing.T, ctx context.Context, address, token, query string) (int, []byte) {
+	t.Helper()
+	payload, _ := json.Marshal(map[string]any{"query": query, "variables": map[string]any{}})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+address+"/memql/query", bytes.NewReader(payload))
+	if err != nil {
+		t.Error(err)
+		return 0, nil
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+token)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Error(err)
+		return 0, nil
+	}
+	defer res.Body.Close()
+	body, _ := io.ReadAll(res.Body)
+	return res.StatusCode, body
+}
+
+// maskedBody is an answer's body with its references and ids masked.
+func maskedBody(body []byte) string {
+	masked := regexp.MustCompile(`ERR-[0-9a-f]{32}`).ReplaceAllString(string(body), "ERR-<masked>")
+	return regexp.MustCompile(`"(errorId|error_id|requestId|traceId)":"[^"]*"`).ReplaceAllString(masked, `"$1":"<masked>"`)
 }

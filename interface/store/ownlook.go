@@ -6,6 +6,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/MemQL/Engine/component/memql"
@@ -85,7 +86,8 @@ type preference struct {
 	tasteJSON, picksJSON     string // the canonical forms saved, or empty
 	picks                    []taste.Pick
 	pickedAt, snoozedAt      string
-	updatedAt                string // as read, empty with no row: the stamp a write is made over
+	updatedAt                string    // as read, empty with no row: the stamp a write is made over
+	version                  time.Time // the newest version of the row as read, zero with no row: what a write is fenced on
 }
 
 func (p preference) has() bool {
@@ -125,7 +127,7 @@ func (s *service) ownLook(ctx context.Context, op string, args map[string]any) (
 	// change made once more; a second loss answers a conflict.
 	var p preference
 	for attempt := 0; ; attempt++ {
-		p, err = s.readPreference(ctx, account, c.user)
+		p, err = s.readPreferenceToWrite(ctx, account, c.user)
 		if err == nil {
 			err = failures.Err()
 		}
@@ -158,6 +160,7 @@ func (s *service) ownLook(ctx context.Context, op string, args map[string]any) (
 		if !s.lost(ctx, c, p.updatedAt, err) {
 			return ownLook{}, err
 		}
+		lookRetries.Add(1)
 		if attempt == 1 {
 			return ownLook{}, errLookChanged()
 		}
@@ -269,38 +272,59 @@ func (s *service) saveWelcome(ctx context.Context, account string, args map[stri
 // the instance. With no row, or a row of another account or person, the
 // person has none. On an error, none comes back with it.
 func (s *service) readPreference(ctx context.Context, account, user string) (preference, error) {
-	p := preference{taste: taste.Taste{V: 1}}
 	if s.reader == nil {
-		return p, errors.New("interface store: no reader on this node")
+		return preferenceOf(nil, account, user), errors.New("interface store: no reader on this node")
 	}
 	id := preferenceRowID(account, user)
 	row, found, err := s.reader.Get(ctx, preferenceConcept, id)
-	if err != nil || !found || row.ID != id || text(row.Fields, "accountId") != account || text(row.Fields, "personId") != user {
-		return p, err
+	if err != nil || !found || row.ID != id {
+		return preferenceOf(nil, account, user), err
+	}
+	return preferenceOf(row.Fields, account, user), nil
+}
+
+// readPreferenceToWrite is readPreference for a change: the row and the time
+// of its newest version in one read, so the write can be fenced on it.
+func (s *service) readPreferenceToWrite(ctx context.Context, account, user string) (preference, error) {
+	fields, version, found, err := s.rows.row(ctx, preferenceConcept, preferenceRowID(account, user))
+	if err != nil || !found {
+		return preferenceOf(nil, account, user), err
+	}
+	p := preferenceOf(fields, account, user)
+	p.version = version
+	return p, nil
+}
+
+// preferenceOf is the person's look as the stored fields hold it; none for
+// no fields, or fields of another account or person.
+func preferenceOf(fields map[string]any, account, user string) preference {
+	p := preference{taste: taste.Taste{V: 1}}
+	if fields == nil || text(fields, "accountId") != account || text(fields, "personId") != user {
+		return p
 	}
 	for _, key := range lookValues {
-		if v := text(row.Fields, key); taste.PlainID(v) {
+		if v := text(fields, key); taste.PlainID(v) {
 			*p.value(key) = v
 		}
 	}
-	p.updatedAt = text(row.Fields, "updatedAt")
-	if t, ok := storedTaste(text(row.Fields, "taste")); ok {
+	p.updatedAt = text(fields, "updatedAt")
+	if t, ok := storedTaste(text(fields, "taste")); ok {
 		p.taste, p.tasteJSON = t, string(t.JSON())
 	}
-	if picks, err := taste.ParsePicks([]byte(text(row.Fields, "picks"))); err == nil {
+	if picks, err := taste.ParsePicks([]byte(text(fields, "picks"))); err == nil {
 		p.picks, p.picksJSON = picks, string(taste.PicksJSON(picks))
 	}
 	for _, at := range []struct {
 		key string
 		to  *string
 	}{{"pickedAt", &p.pickedAt}, {"snoozedAt", &p.snoozedAt}} {
-		if v := text(row.Fields, at.key); v != "" {
+		if v := text(fields, at.key); v != "" {
 			if _, err := time.Parse(time.RFC3339, v); err == nil {
 				*at.to = v
 			}
 		}
 	}
-	return p, nil
+	return p
 }
 
 // storedTaste reads a saved taste, leaving out a look, a trait or a way the
@@ -343,15 +367,15 @@ func storedTaste(raw string) (taste.Taste, bool) {
 	return t, err == nil
 }
 
-// savePreference writes the person's own look, as the instance, over the
-// row it was read from, with a stamp later than that row's.
+// savePreference writes the person's own look, as the instance, fenced on
+// the row it was read from, with a stamp later than that row's.
 func (s *service) savePreference(ctx context.Context, c caller, p preference) error {
 	return writeOver(ctx, s.rows, savePreference, map[string]any{
 		"recordId": preferenceRowID(c.account, c.user), "accountId": c.account, "personId": c.user,
 		"look": p.look, "kit": p.kit, "density": p.density, "mode": p.mode,
 		"taste": p.tasteJSON, "picks": p.picksJSON, "pickedAt": p.pickedAt, "snoozedAt": p.snoozedAt,
 		"updatedAt": s.stampAfter(p.updatedAt),
-	}, p.updatedAt)
+	}, p.updatedAt, p.version)
 }
 
 // stampAfter is the clock's time, to the nanosecond, made later than the
@@ -366,14 +390,31 @@ func (s *service) stampAfter(before string) string {
 }
 
 // lost reports whether a write failed because another write of the row came
-// first: the guard said so, or the row's stamp is no longer the one read.
+// first: the engine's fence or the guard said so, or the row's stamp is no
+// longer the one read.
+//
+// It can also say so of a write that was in fact stored, when the write
+// committed and its reply was lost: the stamp read again is then the write's
+// own. The operation then makes its change once more, or answers the
+// conflict after a second such loss, though the change was kept. That is
+// harmless: every look operation sets values and adds none, so making a
+// change twice leaves what making it once does.
 func (s *service) lost(ctx context.Context, c caller, readAt string, err error) bool {
-	if errors.Is(err, errStale) {
+	if memql.IsRowVersionChanged(err) || errors.Is(err, errStale) {
 		return true
 	}
 	now, readErr := s.readPreference(ctx, c.account, c.user)
 	return readErr == nil && now.updatedAt != readAt
 }
+
+// lookRetries counts the changes to a person's look that lost to another
+// write of the row and were made again, in this program.
+var lookRetries atomic.Int64
+
+// LookRetries is how many changes to a person's look lost to another write
+// of the row and were made again, in this program: a live test reads it to
+// know that its race was run.
+func LookRetries() int64 { return lookRetries.Load() }
 
 // errLookChanged is the answer when a change lost to another write twice:
 // a conflict the page can show, to try again.

@@ -126,6 +126,15 @@ type memoryRows struct {
 	// beforeWrite, when set, runs at the start of each write, before the
 	// stored row is read: a test interleaves another operation there.
 	beforeWrite func(mutation string)
+	// betweenGuardAndStore, when set, runs after the guard passed a write
+	// and before it is stored, where the engine's plain write leaves a gap.
+	betweenGuardAndStore func(mutation string)
+	// versions is each row's version time, concept + " " + id: later on each
+	// write, as the engine's newest version is. A write fenced by its permit
+	// is refused, as the engine's row version fence refuses it, when the row's
+	// version is no longer the one read.
+	versions map[string]time.Time
+	tick     int
 }
 
 func newRows() *memoryRows {
@@ -146,8 +155,17 @@ var mutationConcept = map[string]string{
 func (m *memoryRows) put(concept, id string, row map[string]any) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.putLocked(concept, id, row)
+}
+
+func (m *memoryRows) putLocked(concept, id string, row map[string]any) {
 	stored := maps.Clone(row)
 	stored["id"] = id
+	if m.versions == nil {
+		m.versions = map[string]time.Time{}
+	}
+	m.tick++
+	m.versions[concept+" "+id] = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).Add(time.Duration(m.tick) * time.Microsecond)
 	if _, ok := m.rows[concept][id]; !ok {
 		m.order = append(m.order, concept+" "+id)
 	}
@@ -193,8 +211,18 @@ func (m *memoryRows) write(ctx context.Context, mutation string, args map[string
 	if err := checkWrite(ctx, attempt{concept: concept, id: id, mutation: mutation, row: row, prior: prior}, func(string, string, string) bool { return true }); err != nil {
 		return err
 	}
-	m.put(concept, id, row)
 	m.mu.Lock()
+	between := m.betweenGuardAndStore
+	m.mu.Unlock()
+	if between != nil {
+		between(mutation)
+	}
+	m.mu.Lock()
+	if p, _ := ctx.Value(permitKey{}).(permit); p.fenced && !m.versions[concept+" "+id].Equal(p.version) {
+		m.mu.Unlock()
+		return fmt.Errorf("interface store: %w", memql.ErrRowVersionChanged)
+	}
+	m.putLocked(concept, id, row)
 	m.writes = append(m.writes, writeSeen{mutation: mutation, id: id, actor: actorOf(ctx), internal: auth.OriginFromContext(ctx).IsInternal(), args: maps.Clone(args)})
 	m.mu.Unlock()
 	return nil
@@ -244,6 +272,19 @@ func (m *memoryRows) read(ctx context.Context, query string, args map[string]any
 		next = strconv.Itoa(to)
 	}
 	return all[from:to], next, nil
+}
+
+// row reads one row with its version, as the engine's rows do.
+func (m *memoryRows) row(_ context.Context, concept, id string) (map[string]any, time.Time, bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	stored, ok := m.rows[concept][id]
+	if !ok {
+		return nil, time.Time{}, false, nil
+	}
+	fields := maps.Clone(stored)
+	delete(fields, "id")
+	return fields, m.versions[concept+" "+id], true, nil
 }
 
 // Get is the instance's reader, over the same rows.

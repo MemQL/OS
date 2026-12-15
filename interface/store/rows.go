@@ -2,8 +2,10 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/MemQL/Engine/app"
 	"github.com/MemQL/Engine/component/auth"
@@ -35,10 +37,12 @@ var writes = map[string]string{
 }
 
 // rows is the engine as the store uses it: its queries, a page at a time,
-// and its mutations, by name.
+// its mutations, by name, and one row by its id with the time of its newest
+// version, as the instance.
 type rows interface {
 	read(ctx context.Context, query string, args map[string]any, cursor string) (page []map[string]any, next string, err error)
 	write(ctx context.Context, mutation string, args map[string]any) error
+	row(ctx context.Context, concept, id string) (fields map[string]any, version time.Time, found bool, err error)
 }
 
 // reader reads one row by its id as the instance.
@@ -69,6 +73,35 @@ func (e engineRows) read(ctx context.Context, query string, args map[string]any,
 		next = meta.Cursor
 	}
 	return memql.MaterializeRows(result.OutputPayload()), next, nil
+}
+
+// row reads one row by its id as the instance, fresh and never from a cache,
+// as the wiring's reader does, and keeps what that reader drops: the time
+// its newest version was written, which a row version fence compares.
+func (e engineRows) row(ctx context.Context, concept, id string) (map[string]any, time.Time, bool, error) {
+	instance, err := memql.ContextAsInstance(ctx, instanceActor)
+	if err != nil {
+		return nil, time.Time{}, false, err
+	}
+	literal, err := json.Marshal(id)
+	if err != nil {
+		return nil, time.Time{}, false, err
+	}
+	res, err := e.engine.Execute(memql.ContextWithFreshRead(instance), "concept=="+concept+" && row.id=="+string(literal))
+	if err != nil || res == nil || res.Bundle == nil {
+		return nil, time.Time{}, false, err
+	}
+	for _, n := range res.Bundle.Nodes {
+		if n.GetId() != id || n.GetCreatedAt() == nil {
+			continue
+		}
+		fields := map[string]any{}
+		if p := n.GetPayload(); p != nil {
+			fields = p.AsMap()
+		}
+		return fields, n.GetCreatedAt().AsTime(), true, nil
+	}
+	return nil, time.Time{}, false, nil
 }
 
 func (e engineRows) write(ctx context.Context, mutation string, args map[string]any) error {
@@ -111,6 +144,10 @@ type permit struct {
 	// readAt is the updatedAt of the row as the writer read it, empty for
 	// none: a person's look is written only over the row it was read from.
 	readAt string
+	// fenced and version: the write is fenced on the row's version as read,
+	// the zero time for no row (see writeOver).
+	fenced  bool
+	version time.Time
 }
 
 // errStale refuses a write of a person's look whose row changed since it was
@@ -126,17 +163,30 @@ const instanceActor = "system:app:interface"
 // origin and the permit the guard checks. args carry the row's id as
 // recordId and its account as accountId, in full.
 func write(ctx context.Context, r rows, mutation string, args map[string]any) error {
-	return writeOver(ctx, r, mutation, args, "")
-}
-
-// writeOver is write, over the row whose updatedAt was readAt.
-func writeOver(ctx context.Context, r rows, mutation string, args map[string]any, readAt string) error {
 	instance, err := memql.ContextAsInstance(ctx, instanceActor)
 	if err != nil {
 		return err
 	}
 	ctx = auth.ContextWithInternalOrigin(instance)
-	ctx = context.WithValue(ctx, permitKey{}, permit{account: text(args, "accountId"), mutation: mutation, id: text(args, "recordId"), readAt: readAt})
+	ctx = context.WithValue(ctx, permitKey{}, permit{account: text(args, "accountId"), mutation: mutation, id: text(args, "recordId")})
+	return r.write(ctx, mutation, args)
+}
+
+// writeOver is write in one atomic step with the read it was decided on: the
+// engine's row version fence holds the row while it checks that its newest
+// version is still the one read (version, from rows.row; the zero time when
+// there was no row) and stores the write, else refuses it with
+// memql.ErrRowVersionChanged. readAt is the updatedAt read, which the guard
+// checks as well.
+func writeOver(ctx context.Context, r rows, mutation string, args map[string]any, readAt string, version time.Time) error {
+	instance, err := memql.ContextAsInstance(ctx, instanceActor)
+	if err != nil {
+		return err
+	}
+	id := text(args, "recordId")
+	ctx = auth.ContextWithInternalOrigin(instance)
+	ctx = memql.ContextWithRowVersionFence(ctx, writes[mutation], id, version)
+	ctx = context.WithValue(ctx, permitKey{}, permit{account: text(args, "accountId"), mutation: mutation, id: id, readAt: readAt, fenced: true, version: version})
 	return r.write(ctx, mutation, args)
 }
 
@@ -153,7 +203,7 @@ func guardWrite(ctx context.Context, w *memql.GuardedWrite) error {
 // checkWrite admits only the write the permit names, with internal origin,
 // through the mutation of the row's concept, onto a row of the same account,
 // by a writer who may use the interface in that account. A version is
-// written once, and a person's look only over the row it was read from.
+// written once, and a person's look only fenced on the row it was read from.
 func checkWrite(ctx context.Context, w attempt, capable func(account, verb, resource string) bool) error {
 	p, ok := ctx.Value(permitKey{}).(permit)
 	account := text(w.row, "accountId")
@@ -166,6 +216,9 @@ func checkWrite(ctx context.Context, w attempt, capable func(account, verb, reso
 	}
 	if w.concept == versionConcept && w.prior != nil {
 		return invalid("a version is written once")
+	}
+	if w.concept == preferenceConcept && (!p.fenced || !memql.HasRowVersionFence(ctx, preferenceConcept, w.id)) {
+		return deniedMember
 	}
 	if w.concept == preferenceConcept && text(w.prior, "updatedAt") != p.readAt {
 		return errStale
