@@ -3,9 +3,11 @@
    translucent, blurred where the browser can, with a thin edge and a soft
    shadow; where it cannot blur, the sheet is more opaque. The page's
    backdrop is made of surfaces only, so text on it or on a sheet over it
-   keeps its contrast at every point. On the brand's backdrop the sheet is
-   nearly opaque, with the gradient of surfaces inside it, so the brand's
-   colour shows through only as far as the text keeps its contrast.
+   keeps its contrast at every point. On the brand's backdrop the sheet's
+   middle, where the text is, is opaque with the gradient of surfaces inside
+   it, and only its broad rim is glass the brand's colour shows through:
+   a kit may hold its text at exactly 4.5 to 1 on the page, and any of the
+   brand under the words would take that away.
 
    Selectors weigh as much as the plain.css rules they restyle and come
    after them, so they win. Where plain.css changes a rule below 720 pixels,
@@ -15,8 +17,7 @@
     background-color: var(--mi-c-background);
     background-image:
       radial-gradient(70% 55% at 0% 0%, var(--mi-c-wash), transparent 75%),
-      radial-gradient(60% 50% at 100% 30%, color-mix(in srgb, var(--mi-c-wash) 80%, transparent), transparent 75%),
-      radial-gradient(70% 55% at 10% 85%, color-mix(in srgb, var(--mi-c-wash) 70%, transparent), transparent 75%),
+      radial-gradient(60% 50% at 100% 70%, color-mix(in srgb, var(--mi-c-wash) 80%, transparent), transparent 75%),
       linear-gradient(170deg, var(--mi-c-background), var(--mi-c-surface));
   }
 
@@ -39,13 +40,15 @@
     }
   }
 
-  /* On the brand's backdrop: a nearly opaque sheet with the page's gradient inside it. */
+  /* On the brand's backdrop: an opaque middle with the page's gradient in
+     it, inside a broad rim of glass. */
   :scope[data-frame="full"] .mi-column {
-    background-color: color-mix(in srgb, var(--mi-c-surface) 90%, transparent);
-    background-image:
-      radial-gradient(80% 60% at 0% 0%, color-mix(in srgb, var(--mi-c-wash) 40%, transparent), transparent 75%),
-      radial-gradient(70% 60% at 100% 100%, color-mix(in srgb, var(--mi-c-background) 50%, transparent), transparent 75%);
-    border-color: color-mix(in srgb, var(--mi-c-text) 14%, transparent);
+    background-color: var(--mi-c-surface);
+    background-image: radial-gradient(80% 60% at 0% 0%, var(--mi-c-wash), transparent 75%);
+    background-clip: padding-box;
+    border: var(--mi-space-2) solid color-mix(in srgb, var(--mi-c-surface) 35%, transparent);
+    -webkit-backdrop-filter: blur(24px) saturate(1.6);
+    backdrop-filter: blur(24px) saturate(1.6);
   }
 
   /* The aside: a floating pane of the brand's colour. */
@@ -107,11 +110,11 @@
 
   .mi-action[data-weight="primary"] {
     border-color: color-mix(in srgb, var(--mi-c-accentEdge) 75%, var(--mi-c-text));
-    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--mi-c-onAccent) 30%, transparent), 0 10px 22px -12px color-mix(in srgb, var(--mi-c-accent) 35%, var(--mi-c-shade));
+    box-shadow: 0 10px 22px -12px color-mix(in srgb, var(--mi-c-accent) 35%, var(--mi-c-shade));
   }
 
   .mi-action[data-weight="primary"]:hover {
-    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--mi-c-onAccent) 30%, transparent), 0 14px 28px -12px color-mix(in srgb, var(--mi-c-accent) 35%, var(--mi-c-shade));
+    box-shadow: 0 14px 28px -12px color-mix(in srgb, var(--mi-c-accent) 35%, var(--mi-c-shade));
   }
 
   .mi-action[data-weight="secondary"]:hover { background-color: var(--mi-c-background); }
