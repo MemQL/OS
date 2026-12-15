@@ -122,3 +122,8 @@ export function chance(seed: number): () => number {
     return s / 4294967296;
   };
 }
+
+/** Two kinds of two groups, three kits; the list has room. */
+export const twoKinds = (): WelcomeDoc => doc(KITS, [FOUR[0]!, FOUR[3]!]);
+/** One kind, the list with room, three kits. */
+export const oneKind = (): WelcomeDoc => doc(KITS, [FOUR[3]!]);

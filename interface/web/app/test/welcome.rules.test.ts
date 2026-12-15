@@ -20,7 +20,7 @@ import {
   type Visit,
 } from "../src/welcome/rules";
 import type { WelcomeDoc } from "../src/welcome/types";
-import { chance, familyOf, four, KITS, oneKit, small, ten } from "./welcome.fixtures";
+import { chance, familyOf, four, KITS, oneKind, oneKit, small, ten, twoKinds } from "./welcome.fixtures";
 
 type Policy = (s: Step, v: Visit) => string | null;
 
@@ -51,8 +51,10 @@ function sorted(o: Record<string, number>): [string, number][] {
     .sort((a, b) => (a[0] < b[0] ? -1 : 1));
 }
 
+/** Where a step that was not forced shows a kind again within the window, if anywhere. */
 function windowHolds(v: Visit, size: number): string | null {
   for (let i = 0; i < v.steps.length; i++) {
+    if (v.steps[i]!.forced) continue;
     const before = v.steps.slice(Math.max(0, i - size), i).map((s) => s.kind);
     if (before.includes(v.steps[i]!.kind)) return `step ${i + 1} on ${v.steps[i]!.kind} after ${before.join(", ")}`;
   }
@@ -172,6 +174,20 @@ test("welcome: a passed-over trait loses a third for each way that has it", () =
   const doc = four();
   const t = result(handMade(doc, [layoutStep(1, doc, "form", ["bare", "brand", "bar"])], ["bare"])).taste;
   same(sorted(t.traits), [["frame=bar", -0.33], ["frame=center", 1], ["frame=split", -0.33]], "traits");
+  const two = result(handMade(doc, [layoutStep(1, doc, "signin", ["panel", "split", "backdrop"])], ["split"])).taste;
+  same(
+    sorted(two.traits),
+    [
+      ["align=center", -0.67],
+      ["align=start", 1],
+      ["frame=center", -0.33],
+      ["frame=full", -0.33],
+      ["frame=split", 1],
+      ["surface=panel", -0.67],
+      ["surface=plain", 1],
+    ],
+    "two passed-over ways sharing a trait",
+  );
 });
 
 test("welcome: colour and room are not scored; the last one picked is kept", () => {
@@ -234,6 +250,36 @@ test("welcome: a kind is not shown again within the window, four kinds and ten",
       const bad = windowHolds(v, size);
       ok(!bad, `seed ${seed}: ${bad}`);
     }
+  }
+});
+
+test("welcome: a visit ends below the limits only when no layout and no room step is owed", () => {
+  const docs: [string, () => WelcomeDoc, number][] = [
+    ["four kinds", four, 0.1],
+    ["ten kinds", ten, 0],
+    ["one kit", oneKit, 0.1],
+    ["two kinds", twoKinds, 1],
+    ["one kind", oneKind, 1],
+  ];
+  for (const [name, make, most] of docs) {
+    let forced = 0;
+    const runs = 500;
+    for (let seed = 1; seed <= runs; seed++) {
+      const v = play(begin(make(), seed), random(seed * 7 + 1));
+      const d = v.doc;
+      const bad = windowHolds(v, Math.max(1, Math.min(3, d.kinds.length - 2)));
+      ok(!bad, `${name}, seed ${seed}: ${bad}`);
+      v.steps.forEach((s, i) => {
+        if (i > 0 && d.kinds.length > 1) ok(s.kind !== v.steps[i - 1]!.kind, `${name}, seed ${seed}: ${s.kind} twice in a row`);
+      });
+      if (v.steps.some((s) => s.forced)) forced++;
+      same(offer(v), "end", `${name}, seed ${seed}: the last offer`);
+      if (picks(v) >= 15 || v.steps.length >= 22) continue;
+      const layouts = new Set(v.steps.filter((s) => s.what === "layout").map((s) => s.kind));
+      d.kinds.filter((k) => k.ways.length > 1).forEach((k) => ok(layouts.has(k.id), `${name}, seed ${seed}: ended with ${k.id}'s layout not asked`));
+      if (d.kinds.some((k) => k.room)) ok(v.steps.some((s) => s.what === "room"), `${name}, seed ${seed}: ended with the room not asked`);
+    }
+    ok(forced <= most * runs, `${name}: ${forced} of ${runs} visits needed the window to give way`);
   }
 });
 
@@ -412,4 +458,18 @@ test("welcome: a later visit asks layouts only, unasked kinds first, in the look
   const all = { ...known, asked: ten().kinds.map((k) => k.id) };
   const v = play(beginLater(ten(), 1, all), () => null);
   ok(v.steps.length >= 1 && v.steps.length <= LATER_STEPS, "with every kind asked, it still asks");
+});
+
+test("welcome: a document with a kind of no ways is refused", () => {
+  const d = four();
+  d.kinds[2]!.ways = [];
+  for (const start of [() => begin(d, 1), () => beginLater(d, 1, { kit: "k1", look: "a1", density: "normal", taste: { v: 1, looks: {}, traits: {}, ways: {} }, asked: [] })]) {
+    let message = "";
+    try {
+      start();
+    } catch (e) {
+      message = e instanceof Error ? e.message : String(e);
+    }
+    ok(message.includes("detail") && message.includes("no ways"), `the error: ${message}`);
+  }
 });

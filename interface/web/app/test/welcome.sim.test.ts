@@ -18,7 +18,7 @@ interface Person {
 
 const NOISE = 0.05;
 
-function answerAs(p: Person, s: Step, r: () => number): string | null {
+function answerAs(doc: WelcomeDoc, p: Person, s: Step, r: () => number): string | null {
   const any = () => s.options[Math.floor(r() * s.options.length)]!.id;
   if (r() < NOISE) return any();
   switch (s.what) {
@@ -44,8 +44,6 @@ function answerAs(p: Person, s: Step, r: () => number): string | null {
   }
 }
 
-let doc: WelcomeDoc = four();
-
 function windowOf(d: WelcomeDoc): number {
   return Math.max(1, Math.min(3, d.kinds.length - 2));
 }
@@ -69,7 +67,7 @@ function visit(d: WelcomeDoc, seed: number, p: Person, r: () => number, stopAt =
   for (; guard < 40; guard++) {
     const s = next(v);
     if (!s) break;
-    v = answer(v, answerAs(p, s, r));
+    v = answer(v, answerAs(d, p, s, r));
     if (stopAt && v.answers.filter((a) => a !== null).length >= stopAt) break;
   }
   if (guard >= 40) problems.push("did not end");
@@ -81,7 +79,7 @@ function visit(d: WelcomeDoc, seed: number, p: Person, r: () => number, stopAt =
   if (d.kits.length === 1 && colours.length) problems.push("a colour step with one kit");
   const size = windowOf(d);
   v.steps.forEach((s, i) => {
-    if (v.steps.slice(Math.max(0, i - size), i).some((b) => b.kind === s.kind)) problems.push(`${s.kind} again at step ${i + 1}`);
+    if (!s.forced && v.steps.slice(Math.max(0, i - size), i).some((b) => b.kind === s.kind)) problems.push(`${s.kind} again at step ${i + 1}`);
   });
   const res = result(v);
   const chosen = colours.length ? v.answers[0] : null;
@@ -96,7 +94,7 @@ function laterVisit(d: WelcomeDoc, seed: number, before: Visit, p: Person, r: ()
   for (let guard = 0; guard < 10; guard++) {
     const s = next(v);
     if (!s) break;
-    v = answer(v, answerAs(p, s, r));
+    v = answer(v, answerAs(d, p, s, r));
   }
   const problems: string[] = [];
   if (next(v)) problems.push("a later visit that did not end");
@@ -119,7 +117,7 @@ test("welcome: the simulation keeps every rule, and finds the family of looks", 
   let inFamily = 0;
   let visits = 0;
   for (const make of [four, ten, oneKit]) {
-    doc = make();
+    const doc = make();
     for (let n = 1; n <= 100; n++) {
       const r = chance(n * 7919 + doc.kinds.length);
       const p = person(doc, r);

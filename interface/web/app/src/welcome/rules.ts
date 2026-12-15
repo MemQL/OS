@@ -31,6 +31,8 @@ export interface Step {
   options: Option[];
   /** On a layout step, the way the picks so far point to, when they bear on this kind. */
   expected: string | null;
+  /** True when the step had to show a kind again within the window, because owed work was left and nothing else could be dealt. */
+  forced?: boolean;
 }
 
 /** What a later visit starts from. */
@@ -39,7 +41,7 @@ export interface Known {
   look: string;
   density: Density;
   taste: Taste;
-  /** The kinds asked about before. */
+  /** The kinds whose layout was asked before: every pick with step "layout", whether a way was chosen or passed. */
   asked: string[];
 }
 
@@ -321,7 +323,7 @@ function guess(k: WelcomeKind, st: Read): { way: string; sure: boolean } {
   return { way: best, sure };
 }
 
-/** The way a kind is drawn in: the one picked, or else the one expected. */
+/** The person's way for a kind: their own choice when they made one that still exists, otherwise the rules' guess. */
 function wayFor(k: WelcomeKind, st: Read): string {
   const picked = st.way[k.id];
   return picked && k.ways.some((w) => w.id === picked) ? picked : guess(k, st).way;
@@ -329,7 +331,11 @@ function wayFor(k: WelcomeKind, st: Read): string {
 
 // ---------- dealing ----------
 
-/** Looks not shown yet, one family at a time; when those run out, any not already in the deal. */
+/**
+ * Up to n looks for a deal, never one in `avoid`. Each round takes at most one
+ * look per family, so a deal spreads across families. Unseen looks come first,
+ * and `notFamily` sits out the first pass; then seen looks; then any look left.
+ */
 function fresh(doc: WelcomeDoc, r: Rng, st: Read, n: number, avoid: readonly string[], notFamily = -1): string[] {
   const fams = families(doc);
   const used = new Set(avoid);
@@ -369,12 +375,19 @@ function near(doc: WelcomeDoc, r: Rng, st: Read, look: string, avoid: readonly s
   return u.length ? one(r, u) : c.length ? one(r, c) : fresh(doc, r, st, 1, avoid)[0];
 }
 
-/** A kind for the next step: none of the last few, a new one before one shown, another group than the step before. */
-function nextKind(doc: WelcomeDoc, r: Rng, st: Read, pool: readonly string[]): string | null {
+/**
+ * Picks a kind from the pool, or null when every kind in it was shown within
+ * the window. Kinds in `keep` are passed over while another will do. Then it
+ * prefers, in turn: a kind this visit has not shown, and a group other than the
+ * last step's.
+ */
+function nextKind(doc: WelcomeDoc, r: Rng, st: Read, pool: readonly string[], keep: ReadonlySet<string> = new Set()): string | null {
   const recent = st.kinds.slice(-windowOf(doc));
   const last = st.kinds[st.kinds.length - 1];
   const group = last === undefined ? null : kindOf(doc, last).group;
-  const okay = pool.filter((k) => !recent.includes(k));
+  const open = pool.filter((k) => !recent.includes(k));
+  const spare = open.filter((k) => !keep.has(k));
+  const okay = spare.length ? spare : open;
   const isNew = (k: string) => !st.kinds.includes(k);
   const far = (k: string) => kindOf(doc, k).group !== group;
   const c = [okay.filter((k) => isNew(k) && far(k)), okay.filter(isNew), okay.filter(far), okay].find((a) => a.length);
@@ -389,6 +402,12 @@ function deal(v: Visit, r: Rng): Step | null {
   const roomKinds = doc.kinds.filter((k) => k.room !== undefined).map((k) => k.id);
   const allKinds = doc.kinds.map((k) => k.id);
   const left = layoutKinds.filter((k) => !st.asked.has(k));
+  const roomLeft = !st.roomAsked && roomKinds.length > 0;
+  // Planning so that owed work stays dealable: a style step uses a kind that
+  // owes nothing when one is open, and while the room is owed a layout step
+  // takes a kind with room first, as that kind must be shown twice more.
+  const keep = new Set([...left, ...(roomLeft ? roomKinds : [])]);
+  const roomFirst = roomLeft ? new Set(left.filter((k) => !roomKinds.includes(k))) : undefined;
   const opt = (id: string, label: string, o: Partial<Option>): Option => ({
     id,
     label,
@@ -450,7 +469,7 @@ function deal(v: Visit, r: Rng): Step | null {
   const prev = v.steps[v.steps.length - 1];
   const prevAnswer = v.answers[v.answers.length - 1];
   if (prev && prev.what === "style" && prevAnswer === null && st.unseen.length) {
-    const kind = nextKind(doc, r, st, allKinds);
+    const kind = nextKind(doc, r, st, allKinds, keep);
     if (kind) return styles("redeal", kind, fresh(doc, r, st, 4, prev.options.map((o) => o.look)));
   }
 
@@ -458,7 +477,7 @@ function deal(v: Visit, r: Rng): Step | null {
   const fam = familyIndex(doc, a);
   const rel = (families(doc)[fam] ?? []).filter((k) => k !== a && !st.shown[k]);
   const styleStep = (): Step | null => {
-    const kind = nextKind(doc, r, st, allKinds);
+    const kind = nextKind(doc, r, st, allKinds, keep);
     if (!kind) return null;
     if (!st.styleSteps) return styles("explore", kind, fresh(doc, r, st, 4, []));
     if (!st.settled) {
@@ -480,8 +499,7 @@ function deal(v: Visit, r: Rng): Step | null {
     return null;
   };
 
-  const roomStep = (): Step | null => {
-    const kind = nextKind(doc, r, st, roomKinds);
+  const roomStep = (kind: string | null): Step | null => {
     if (!kind) return null;
     const way = wayOf(kindOf(doc, kind), kindOf(doc, kind).room).id;
     return {
@@ -494,7 +512,6 @@ function deal(v: Visit, r: Rng): Step | null {
     };
   };
 
-  const roomLeft = !st.roomAsked && roomKinds.length > 0;
   const canStyle =
     !st.noStyle && (!st.settled || (!st.near && rel.length > 0) || (!st.wild && st.unseen.length > 0));
   let want: What | null =
@@ -518,14 +535,33 @@ function deal(v: Visit, r: Rng): Step | null {
           : null
         : w === "layout"
           ? left.length
-            ? layoutStep(nextKind(doc, r, st, left))
+            ? layoutStep(nextKind(doc, r, st, left, roomFirst))
             : null
           : roomLeft
-            ? roomStep()
+            ? roomStep(nextKind(doc, r, st, roomKinds))
             : null;
     if (s) return s;
   }
-  return null;
+
+  // Nothing fits the window, yet a layout or the room is still owed: the
+  // window gives way for one step. The owed step goes to the kind shown
+  // longest ago, never the kind of the step before while there is another.
+  const owed: [What, string][] = [...left.map((k): [What, string] => ["layout", k]), ...(roomLeft ? roomKinds.map((k): [What, string] => ["room", k]) : [])];
+  if (!owed.length) return null;
+  const last = st.kinds[st.kinds.length - 1];
+  const single = doc.kinds.length === 1;
+  const shownAt = (k: string) => st.kinds.lastIndexOf(k);
+  const byAge = <T>(a: T[], kind: (x: T) => string) => a.map((x, i) => [x, i] as const).sort((p, q) => shownAt(kind(p[0])) - shownAt(kind(q[0])) || p[1] - q[1]).map(([x]) => x);
+  const [due] = byAge(owed.filter(([, k]) => single || k !== last), ([, k]) => k);
+  if (due) {
+    const s = due[0] === "layout" ? layoutStep(due[1]) : roomStep(due[1]);
+    return s && { ...s, forced: true };
+  }
+  // The owed kind was the step before's: a style step on another kind comes
+  // between, the favourite against looks it has not been set against.
+  const [other] = byAge(allKinds.filter((k) => k !== last), (k) => k);
+  const s = styles("wild", other ?? null, [a, ...fresh(doc, r, st, 3, [a])]);
+  return s && { ...s, forced: true };
 }
 
 /** Whether to offer to stop after the answer just given, and why; each reason once. */
@@ -542,6 +578,8 @@ function stopAfter(v: Visit, more: boolean): Reason | null {
 
 function start(doc: WelcomeDoc, seed: number, known: Known | null): Visit {
   if (!doc.kits.length || !doc.looks.length || !doc.kinds.length) throw new Error("welcome: a document with nothing to show");
+  const empty = doc.kinds.find((k) => !k.ways.length);
+  if (empty) throw new Error(`welcome: the kind ${empty.id} has no ways`);
   const v: Visit = { doc, known, steps: [], answers: [], offers: [], rng: seed >>> 0 };
   const r = { s: v.rng };
   const s = deal(v, r);
