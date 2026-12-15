@@ -1,12 +1,13 @@
 /* Grouped: grouped lists. A tinted page with light, softly rounded groups on
    it, like a settings screen: fields, a choice's options and facts are rows
    in a group divided by hairlines, a choice has a small header above its
-   group, and the actions sit in a group of their own. On a panel the sheet
+   group, and two or more actions sit in a tray of their own. On a panel the sheet
    lies between the page and its groups.
 
    Three colours, the same order in light and in dark: the page is sunken;
    a group is seven tenths of the page's own colour and three of the
-   surface, lighter than sunken in both modes; a sheet is half of each.
+   surface, lighter than sunken in both modes; a sheet is seven tenths of
+   sunken and three of a group's colour.
 
    A skin's selectors weigh as much as plain.css's rules they restyle, and
    come after them, so they win. Where plain.css changes a rule below 720
@@ -23,7 +24,7 @@
   /* A panel: a sheet between the page and its groups, with large corners,
      a hairline ring and a soft shade. */
   :scope[data-surface="panel"] .mi-column {
-    background-color: color-mix(in srgb, var(--mi-c-sunken) 50%, color-mix(in srgb, var(--mi-c-background) 70%, var(--mi-c-surface)));
+    background-color: color-mix(in srgb, var(--mi-c-sunken) 70%, color-mix(in srgb, var(--mi-c-background) 70%, var(--mi-c-surface)));
     border-color: var(--mi-c-line);
     border-radius: calc(var(--mi-radius-panel) + 8px);
     box-shadow: 0 18px 44px -26px color-mix(in srgb, var(--mi-c-shade) 45%, transparent);
@@ -45,15 +46,20 @@
   .mi-facts,
   :scope[data-collection="rows"] .mi-items,
   .mi-item,
-  .mi-notice,
-  :scope [data-role="actions"] {
+  .mi-notice {
     background-color: color-mix(in srgb, var(--mi-c-background) 70%, var(--mi-c-surface));
     border-radius: var(--mi-radius-panel);
-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--mi-c-line) 70%, transparent);
+    box-shadow: 0 0 0 1px var(--mi-c-line);
   }
 
-  /* The actions: a group of their own, the buttons inside it. */
-  :scope [data-role="actions"] { padding: var(--mi-space-4); }
+  /* Two or more actions: a tray of their own, its corners round the
+     buttons' at the distance of its padding. One action stands alone. */
+  :scope [data-role="actions"]:has(> .mi-action + .mi-action) {
+    padding: var(--mi-space-3);
+    background-color: color-mix(in srgb, var(--mi-c-background) 70%, var(--mi-c-surface));
+    border-radius: calc(var(--mi-radius-control) + var(--mi-space-3));
+    box-shadow: 0 0 0 1px var(--mi-c-line);
+  }
 
   /* A field is a row: its label at the start, its box after it, its hint
      below. Fields that follow each other join in one group. */
@@ -258,8 +264,6 @@
     border: var(--mi-line) solid var(--mi-c-line);
     border-radius: var(--mi-radius-control);
   }
-
-  .mi-item-actions .mi-action[aria-pressed="true"] { border-color: transparent; }
 
   /* Narrow: the panel gives way, and its groups sit on the page. */
   @container mi (width < 720px) {
