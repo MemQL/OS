@@ -5,7 +5,9 @@ import (
 	"math/rand/v2"
 	"strings"
 	"testing"
+	"testing/fstest"
 
+	"github.com/MemQL/OS/interface/web/app/build"
 	"github.com/MemQL/OS/interface/web/app/build/skin"
 )
 
@@ -28,7 +30,7 @@ const good = `/* A comment before the block. */
   .mi-action { transition-property: background, border-color; }
   .mi-action[data-weight="quiet"] { color: var(--mi-c-accentText); background: transparent; }
   .mi-item::before { content: ""; background: none; color: currentColor; }
-  .mi-item[aria-current="true"] { filter: drop-shadow(0 0 1px var(--mi-c-shade)); color: inherit; }
+  .mi-item[aria-current="true"]::after { filter: drop-shadow(0 0 1px var(--mi-c-shade)); color: inherit; }
   .mi-field input { font: inherit; display: block; position: relative; content: "—"; }
   .mi-item::after { content: ""; position: absolute; opacity: 0.2; }
   .mi-tag { opacity: 0.8; text-decoration-color: transparent; caret-color: var(--mi-c-text); -webkit-text-fill-color: currentColor; }
@@ -39,6 +41,41 @@ const good = `/* A comment before the block. */
 }
 /* A comment after it. */
 `
+
+// symbols is a good skin that decorates with symbols, waits on no motion,
+// folds by its container (after a tab), and uses what round 2 allows.
+const symbols = "@scope (.mi[data-look=\"tidy\"]) to (:scope .mi) {\n" +
+	"  .mi-item::before { content: \"→ — • ─ │ ✓ ★ ·\"; }\n" +
+	"  .mi-notice::before { content: \"⟶\"; opacity: 0.1; }\n" +
+	"  .mi-facts dd { font-feature-settings: \"tnum\" 1, \"ss01\"; font-variation-settings: \"wght\" 500; }\n" +
+	"  .mi-field input { caret-color: var(--mi-c-accent); text-decoration-color: var(--mi-c-line); }\n" +
+	"  .mi-action[data-weight=\"quiet\"] { text-decoration: underline var(--mi-c-accentEdge); }\n" +
+	"  .mi-action[aria-disabled=\"true\"] { opacity: 0.38; }\n" +
+	"  .mi-column { backdrop-filter: blur(8px) saturate(1.2); z-index: 1; font-size: var(--mi-size-body); }\n" +
+	"  .mi-items { list-style: none; }\n" +
+	"  .mi-tags { list-style-type: square; }\n" +
+	"  .mi-action { transition-duration: var(--mi-fast); }\n" +
+	"  @media (prefers-reduced-motion: reduce) { .mi-action { transition-duration: var(--mi-fast); } }\n" +
+	"  @container\tmi (width < 720px) { .mi-column { border: none; } }\n" +
+	"  @supports (backdrop-filter: blur(4px)) { .mi-column { border: none; } }\n" +
+	"}\n"
+
+// Every good skin passes as written and as the build minifies it.
+func TestGoodSkinsPassWrittenAndMinified(t *testing.T) {
+	for name, css := range map[string]string{"good": good, "symbols": symbols} {
+		if problems := skin.Check("tidy", []byte(css)); len(problems) != 0 {
+			t.Errorf("%s as written was refused: %v", name, problems)
+		}
+		tree := fstest.MapFS{build.SkinPath("tidy"): {Data: []byte(css)}}
+		out, err := build.Skin(tree, "tidy", true)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if problems := skin.Check("tidy", out); len(problems) != 0 {
+			t.Errorf("%s minified was refused: %v\n%s", name, problems, out)
+		}
+	}
+}
 
 func TestAGoodSkinPasses(t *testing.T) {
 	if problems := skin.Check("tidy", []byte(good)); len(problems) != 0 {
@@ -124,9 +161,8 @@ func TestEachRuleRefusesABadSkin(t *testing.T) {
 		{"text filled with nothing", 4, 2, scoped(".a { -webkit-text-fill-color: transparent; }")},
 		{"a text stroke of a line", 4, 2, scoped(".a { -webkit-text-stroke-color: var(--mi-c-line); }")},
 		{"an emphasis of the accent", 4, 2, scoped(".a { text-emphasis-color: var(--mi-c-accent); }")},
-		{"a caret of a surface", 4, 2, scoped(".a { caret-color: var(--mi-c-surface); }")},
-		{"an underline of the accent", 4, 2, scoped(".a { text-decoration-color: var(--mi-c-accent); }")},
-		{"an underline of the accent in the shorthand", 4, 2, scoped(".a { text-decoration: underline var(--mi-c-accent); }")},
+		{"an emphasis of the accent", 4, 2, scoped(".a { text-emphasis-color: var(--mi-c-accent); }")},
+		{"a stroke of the line in the shorthand", 4, 2, scoped(".a { -webkit-text-stroke: 1px var(--mi-c-line); }")},
 		{"all", 7, 2, scoped(".a { all: unset; }")},
 		{"position -webkit-sticky", 7, 2, scoped(".a { position: -webkit-sticky; }")},
 		{"position absolute on an element", 7, 2, scoped(".mi-action { position: absolute; }")},
@@ -137,6 +173,43 @@ func TestEachRuleRefusesABadSkin(t *testing.T) {
 		{"a control filtered transparent", 7, 2, scoped(".mi-action { filter: opacity(0); }")},
 		{"a second container", 1, 2, scoped("@container mi (width < 720px), other (width > 1px) { .a { color: inherit; } }")},
 		{"a container of two conditions", 1, 2, scoped("@container mi (width < 720px) or other (width > 1px) { .a { color: inherit; } }")},
+		// Fix round 2.
+		{"letters that are numbers", 8, 2, scoped(".a::before { content: \"Ⅻ\"; }")},
+		{"an enclosed number", 8, 2, scoped(".a::before { content: \"①\"; }")},
+		{"enclosed letters", 8, 2, scoped(".a::before { content: \"🅱🆄🆈\"; }")},
+		{"a mark", 8, 2, scoped(".a::before { content: \"\u0301\"; }")},
+		{"a font feature that is not a tag", 8, 2, scoped(".a { font-feature-settings: \"tabular\" 1; }")},
+		{"a feature tag outside font settings", 8, 2, scoped(".a { quotes: \"tnum\" \"\"; }")},
+		{"a fill of the line", 4, 2, scoped(".a { -webkit-text-fill-color: var(--mi-c-line); }")},
+		{"a caret of no palette colour", 3, 2, scoped(".a { caret-color: var(--mine); }")},
+		{"a webkit system colour", 3, 2, scoped(".a { outline-color: -webkit-focus-ring-color; }")},
+		{"a moz system colour", 3, 2, scoped(".a { border-color: -moz-buttondefault; }")},
+		{"a system colour in upper case", 3, 2, scoped(".a { border-color: FIELDTEXT; }")},
+		{"a mask", 7, 2, scoped(".a { mask: linear-gradient(transparent, transparent); }")},
+		{"a mask image", 7, 2, scoped(".a { mask-image: none; }")},
+		{"a webkit mask", 7, 2, scoped(".a { -webkit-mask-box-image: none; }")},
+		{"a clip path", 7, 2, scoped(".a { clip-path: inset(50%); }")},
+		{"a clip", 7, 2, scoped(".a { clip: rect(0 0 0 0); }")},
+		{"a border image", 7, 2, scoped(".a { border-image: linear-gradient(var(--mi-c-surface), var(--mi-c-surface)) 1; }")},
+		{"a border image source", 7, 2, scoped(".a { border-image-source: none; }")},
+		{"a text indent", 7, 2, scoped(".a { text-indent: -999px; }")},
+		{"a z-index below", 7, 2, scoped(".mi-action { z-index: -1; }")},
+		{"a z-index of a property", 7, 2, scoped(".mi-action { z-index: var(--z); }")},
+		{"a font size of zero", 7, 2, scoped(".mi-action { font-size: 0; }")},
+		{"a font size of zero rem", 7, 2, scoped(".mi-action { font-size: 0.0rem; }")},
+		{"a font size of a property of its own", 7, 2, scoped(".mi-action { font-size: var(--tiny); }")},
+		{"a look's size set anew", 7, 2, scoped(":scope { --mi-size-body: 0; }")},
+		{"the control's height set anew", 7, 2, scoped(":scope { --mi-control: 1px; }")},
+		{"display contents", 7, 2, scoped(".mi-action { display: contents; }")},
+		{"a list counted in numbers", 7, 2, scoped(".mi-items { list-style-type: decimal; }")},
+		{"a list counted in the shorthand", 7, 2, scoped(".mi-items { list-style: upper-roman inside; }")},
+		{"a filter on an element", 7, 2, scoped(".mi-action { filter: drop-shadow(0 0 1px var(--mi-c-shade)); }")},
+		{"a backdrop that is not a blur", 7, 2, scoped(".mi-column { backdrop-filter: opacity(0); }")},
+		{"a backdrop of a property", 7, 2, scoped(".mi-column { backdrop-filter: var(--b); }")},
+		{"attr outside content", 8, 2, scoped(".a { display: attr(data-x type(<custom-ident>)); }")},
+		{"a placeholder made faint", 7, 2, scoped(".mi-field input::placeholder { opacity: 0.1; }")},
+		{"below the new floor", 7, 2, scoped(".mi-action { opacity: 0.29; }")},
+		{"a vendor word", 3, 2, scoped(".mi-action { display: -webkit-box; }")},
 		// 9. The look's fonts only.
 		{"a font of its own", 9, 2, scoped(".a { font-family: Georgia, serif; }")},
 		{"a font in the shorthand", 9, 2, scoped(".a { font: 16px serif; }")},

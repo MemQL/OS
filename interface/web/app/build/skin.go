@@ -68,6 +68,7 @@ func Skin(source fs.FS, id string, minify bool) ([]byte, error) {
 		Sourcefile:       SkinPath(id),
 		MinifyWhitespace: true,
 		MinifySyntax:     true,
+		Charset:          api.CharsetUTF8,
 		LogLevel:         api.LogLevelSilent,
 	})
 	if len(result.Errors) > 0 {

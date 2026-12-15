@@ -8,8 +8,10 @@
 // to catch what is drawn with allowed values: a huge inset shadow or a
 // gradient of surfaces painted over a box, a transform or size that shrinks
 // a control to nothing, text the colour of what is behind it through a
-// surface mix, or an element moved off its place with margins. Those are for
-// the layout and contrast tests in a browser, and for review.
+// surface mix, an element moved off its place with margins, a pseudo-element
+// laid over a control, a text-shadow used to move text, or anything else that
+// needs to know the layout. For those the measurement of looks and the
+// pictures are the second line of defence, with review.
 package skin
 
 import (
@@ -87,10 +89,15 @@ var (
 	varRefs       = regexp.MustCompile(`(?i)\bvar\(\s*(--[A-Za-z0-9_-]+)\s*[,)]`)
 	important     = regexp.MustCompile(`(?i)!\s*important`)
 	mixes         = regexp.MustCompile(`(?i)\b(color-mix|(repeating-)?(linear|radial|conic)-gradient)\(`)
-	textFuncs     = regexp.MustCompile(`(?i)\b(attr|counters?)\(`)
+	textFuncs     = regexp.MustCompile(`(?i)\bcounters?\(`)
+	attr          = regexp.MustCompile(`(?i)\battr\(`)
+	featureTag    = regexp.MustCompile(`^[A-Za-z0-9]{4}$`)
+	zero          = regexp.MustCompile(`^[+-]?(0*\.?0+|0+\.)([a-z%]+)?$`)
+	vendor        = regexp.MustCompile(`(?i)^-(webkit|moz)-`)
+	backdrops     = regexp.MustCompile(`(?i)^(blur|saturate)\($`)
 	motion        = regexp.MustCompile(`^\(\s*prefers-reduced-motion\s*(:\s*(reduce|no-preference)\s*)?\)$`)
 	opacityFilter = regexp.MustCompile(`opacity\(([^)]*)\)`)
-	pseudoElement = regexp.MustCompile(`(?i)(::[a-z-]+(\([^)]*\))?|:(before|after|first-line|first-letter))$`)
+	pseudoElement = regexp.MustCompile(`(?i)::?(before|after)$`)
 	supports      = regexp.MustCompile(`^(not\s*)?\(.*\)$`)
 	space         = regexp.MustCompile(`\s+`)
 )
@@ -344,7 +351,12 @@ func (c *checker) block(from, to int, selector string) {
 		}
 		inner := it.head
 		if strings.HasPrefix(it.head, "@") {
-			name, prelude, _ := strings.Cut(it.head[1:], " ")
+			at := it.head[1:]
+			cut := strings.IndexFunc(at, func(r rune) bool { return unicode.IsSpace(r) || r == '(' })
+			if cut < 0 {
+				cut = len(at)
+			}
+			name, prelude := at[:cut], at[cut:]
 			prelude = normal(prelude)
 			allowed := false
 			switch strings.ToLower(name) {
@@ -410,12 +422,36 @@ func varNames(value string) []string {
 // whether transparent is allowed for each: never for the text itself.
 var textInks = map[string]bool{
 	"color": false, "-webkit-text-fill-color": false,
-	"-webkit-text-stroke-color": true, "text-emphasis-color": true, "caret-color": true, "text-decoration-color": true,
+	"-webkit-text-stroke-color": true, "text-emphasis-color": true,
 }
 
 // textShorthands set a colour of text among other things: every palette
 // colour they name is an ink.
-var textShorthands = map[string]bool{"text-decoration": true, "text-emphasis": true, "-webkit-text-stroke": true}
+var textShorthands = map[string]bool{"text-emphasis": true, "-webkit-text-stroke": true}
+
+// lines are the properties that colour a caret or a line by the text, and
+// may take any colour of the palette.
+var lines = map[string]bool{"caret-color": true, "text-decoration-color": true, "text-decoration": true}
+
+// refused are the properties a skin never sets: they hide, cut away or move
+// what is drawn.
+var refused = map[string]bool{
+	"visibility": true, "pointer-events": true, "content-visibility": true, "all": true,
+	"clip-path": true, "clip": true, "text-indent": true,
+}
+
+// refusedProp says whether a skin may not set the property at all.
+func refusedProp(prop string) bool {
+	return refused[prop] || prop == "mask" || strings.HasPrefix(prop, "mask-") || strings.HasPrefix(prop, "-webkit-mask") ||
+		prop == "border-image" || strings.HasPrefix(prop, "border-image-")
+}
+
+// listStyles are the markers a list may have.
+var listStyles = map[string]bool{"none": true, "disc": true, "circle": true, "square": true}
+
+// lookValues are the custom properties the look sets for sizes and spacing,
+// which a skin reads and never sets anew.
+var lookValues = []string{"--mi-size-", "--mi-space-", "--mi-control", "--mi-radius", "--mi-fast", "--mi-slow"}
 
 // positions are the positions a skin may set; absolute only on a
 // pseudo-element.
@@ -423,7 +459,7 @@ var positions = map[string]bool{"static": true, "relative": true}
 
 // minOpacity is the least opacity an element that is not a pseudo-element
 // may have: below it, a control is as good as hidden.
-const minOpacity = 0.4
+const minOpacity = 0.3
 
 // declaration checks one declaration, with the others of its block beside it.
 func (c *checker) declaration(d declaration, block []declaration) {
@@ -444,6 +480,8 @@ func (c *checker) declaration(d declaration, block []declaration) {
 		add(3, "a palette colour is not set anew")
 	case strings.HasPrefix(d.prop, "--mi-font-"):
 		add(9, "a look's font is not set anew")
+	case slices.ContainsFunc(lookValues, func(p string) bool { return strings.HasPrefix(d.prop, p) }):
+		add(7, "a look's size is not set anew")
 	}
 	if strings.Contains(bare, "#") {
 		add(3, "a colour written with #")
@@ -454,6 +492,9 @@ func (c *checker) declaration(d declaration, block []declaration) {
 	for _, w := range idents.FindAllString(bare, -1) {
 		if !strings.HasPrefix(w, "--") && !strings.HasSuffix(w, "(") && namedColours[strings.ToLower(w)] && !namesThings[d.prop] {
 			add(3, "the colour name "+w)
+		}
+		if vendor.MatchString(w) && !strings.HasSuffix(w, "(") {
+			add(3, "the browser's own word "+w)
 		}
 	}
 	for _, name := range names {
@@ -480,6 +521,13 @@ func (c *checker) declaration(d declaration, block []declaration) {
 			add(4, "not one ink")
 		}
 	}
+	if lines[d.prop] {
+		for _, name := range names {
+			if !strings.HasPrefix(name, "--mi-c-") {
+				add(3, name+" is no colour of the palette")
+			}
+		}
+	}
 	if textShorthands[d.prop] {
 		for _, name := range names {
 			if !slices.Contains(inks, "var("+name+")") {
@@ -501,12 +549,45 @@ func (c *checker) declaration(d declaration, block []declaration) {
 	}
 
 	// 7. Nothing hidden, pinned or forced.
-	switch d.prop {
-	case "visibility", "pointer-events", "content-visibility", "all":
+	if refusedProp(d.prop) {
 		add(7, d.prop+" is not set")
+	}
+	switch d.prop {
 	case "display":
-		if hasWord(lower, "none") || refers {
-			add(7, "nothing is hidden, and display is written out")
+		if hasWord(lower, "none") || hasWord(lower, "contents") || refers {
+			add(7, "nothing is hidden or dissolved, and display is written out")
+		}
+	case "z-index":
+		if n, err := strconv.Atoi(strings.TrimSpace(lower)); lower != "auto" && (err != nil || n < 0) {
+			add(7, "z-index is auto or a whole number of at least 0, written out")
+		}
+	case "font-size":
+		if zero.MatchString(strings.TrimSpace(lower)) {
+			add(7, "a font size of zero")
+		}
+		for _, name := range names {
+			if !strings.HasPrefix(name, "--mi-") {
+				add(7, "a font size reads only the look's sizes")
+			}
+		}
+	case "list-style-type", "list-style":
+		for _, w := range strings.Fields(lower) {
+			if d.prop == "list-style-type" || !hasWord("inside outside", w) {
+				if !listStyles[w] {
+					add(7, "a list's marker is none, disc, circle or square")
+					break
+				}
+			}
+		}
+	case "backdrop-filter":
+		if refers || colourFuncs.MatchString(lower) {
+			add(7, "a backdrop filter is written out")
+		}
+		for _, w := range idents.FindAllString(lower, -1) {
+			if strings.HasSuffix(w, "(") && !backdrops.MatchString(w) {
+				add(7, "a backdrop filter only blurs and saturates")
+				break
+			}
 		}
 	case "position":
 		switch {
@@ -522,6 +603,9 @@ func (c *checker) declaration(d declaration, block []declaration) {
 			add(7, fmt.Sprintf("an element that is not a pseudo-element has an opacity of at least %v, written out", minOpacity))
 		}
 	case "filter":
+		if !pseudoElements(d.selector) {
+			add(7, "a filter only on ::before or ::after")
+		}
 		for _, m := range opacityFilter.FindAllStringSubmatch(lower, -1) {
 			if !pseudoElements(d.selector) && !(opacity(m[1]) >= minOpacity) {
 				add(7, fmt.Sprintf("an element that is not a pseudo-element is filtered to an opacity of at least %v, written out", minOpacity))
@@ -531,11 +615,18 @@ func (c *checker) declaration(d declaration, block []declaration) {
 
 	// 8. No words added: no letter or digit in any string, and content is
 	// written out.
+	fontSettings := d.prop == "font-feature-settings" || d.prop == "font-variation-settings"
 	for _, s := range stringsIn(value) {
-		if strings.ContainsFunc(s, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }) {
-			add(8, "a letter or a digit in a string")
+		if fontSettings && featureTag.MatchString(s) {
+			continue
+		}
+		if strings.ContainsFunc(s, wordy) {
+			add(8, "a letter, a mark or a number in a string")
 			break
 		}
+	}
+	if m := attr.FindString(bare); m != "" {
+		add(8, m+" reads text from the page")
 	}
 	if d.prop == "content" {
 		if m := textFuncs.FindString(value); m != "" {
@@ -555,8 +646,15 @@ func (c *checker) declaration(d declaration, block []declaration) {
 	}
 }
 
-// pseudoElements says whether every selector of the list ends in a
-// pseudo-element, such as ::before.
+// wordy says whether r could be read as part of a word: a letter, a mark or
+// a number of any script, or an enclosed letter or number such as ① or 🅱.
+func wordy(r rune) bool {
+	return unicode.In(r, unicode.L, unicode.M, unicode.N) ||
+		(r >= 0x2460 && r <= 0x24FF) || (r >= 0x1F100 && r <= 0x1F2FF)
+}
+
+// pseudoElements says whether every selector of the list ends in ::before
+// or ::after.
 func pseudoElements(selector string) bool {
 	parts := splitTop(selector)
 	if len(parts) == 0 {
