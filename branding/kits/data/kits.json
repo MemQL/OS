@@ -1,0 +1,205 @@
+[
+  {
+    "id": "evergreen",
+    "name": "MemQL",
+    "label": "Evergreen",
+    "light": {
+      "background": "#F6F8F5",
+      "text": "#10201B",
+      "accent": "#008060",
+      "onAccent": "#FFFFFF",
+      "accentText": "#008060",
+      "series": [
+        "#008060",
+        "#6A4CE2",
+        "#F47230"
+      ]
+    },
+    "dark": {
+      "background": "#0A1210",
+      "text": "#E7EFE9",
+      "accent": "#52DCAC",
+      "onAccent": "#04231C",
+      "accentText": "#52DCAC",
+      "series": [
+        "#16A895",
+        "#9887EF",
+        "#E76624"
+      ]
+    }
+  },
+  {
+    "id": "chartreuse",
+    "name": "MemQL",
+    "label": "Chartreuse",
+    "light": {
+      "background": "#F5F6F9",
+      "text": "#0E1118",
+      "accent": "#BDEB3F",
+      "onAccent": "#0B0F00",
+      "accentText": "#5B780C",
+      "series": [
+        "#5B780C",
+        "#6A4CE2",
+        "#EE7FAC"
+      ]
+    },
+    "dark": {
+      "background": "#08090D",
+      "text": "#E6E9F0",
+      "accent": "#BDEB3F",
+      "onAccent": "#0B0F00",
+      "accentText": "#BDEB3F",
+      "series": [
+        "#84A800",
+        "#9887EF",
+        "#E24D8B"
+      ]
+    }
+  },
+  {
+    "id": "lagoon",
+    "name": "MemQL",
+    "label": "Lagoon",
+    "light": {
+      "background": "#F4F7FA",
+      "text": "#081B24",
+      "accent": "#00729B",
+      "onAccent": "#FFFFFF",
+      "accentText": "#00729B",
+      "series": [
+        "#00729B",
+        "#6A4CE2",
+        "#008A17"
+      ]
+    },
+    "dark": {
+      "background": "#060D11",
+      "text": "#E4EDF2",
+      "accent": "#74D1FF",
+      "onAccent": "#001925",
+      "accentText": "#74D1FF",
+      "series": [
+        "#44A4D0",
+        "#E24D8B",
+        "#0AAC23"
+      ]
+    }
+  },
+  {
+    "id": "ultramarine",
+    "name": "MemQL",
+    "label": "Ultramarine",
+    "light": {
+      "background": "#F5F7FA",
+      "text": "#121826",
+      "accent": "#2A52D8",
+      "onAccent": "#FFFFFF",
+      "accentText": "#2A52D8",
+      "series": [
+        "#2A52D8",
+        "#F47230",
+        "#00B894"
+      ]
+    },
+    "dark": {
+      "background": "#090C12",
+      "text": "#E7EBF4",
+      "accent": "#A9C3FF",
+      "onAccent": "#0B152D",
+      "accentText": "#A9C3FF",
+      "series": [
+        "#338CED",
+        "#E76624",
+        "#00A888"
+      ]
+    }
+  },
+  {
+    "id": "amethyst",
+    "name": "MemQL",
+    "label": "Amethyst",
+    "light": {
+      "background": "#F7F6FA",
+      "text": "#1B1524",
+      "accent": "#803FC6",
+      "onAccent": "#FFFFFF",
+      "accentText": "#803FC6",
+      "series": [
+        "#803FC6",
+        "#F47230",
+        "#00B894"
+      ]
+    },
+    "dark": {
+      "background": "#0D0B11",
+      "text": "#ECE9F2",
+      "accent": "#D1B3FF",
+      "onAccent": "#1A1029",
+      "accentText": "#D1B3FF",
+      "series": [
+        "#A587D1",
+        "#E76624",
+        "#00A888"
+      ]
+    }
+  },
+  {
+    "id": "orchid",
+    "name": "MemQL",
+    "label": "Orchid",
+    "light": {
+      "background": "#F9F5F8",
+      "text": "#22131C",
+      "accent": "#AC2A87",
+      "onAccent": "#FFFFFF",
+      "accentText": "#AC2A87",
+      "series": [
+        "#AC2A87",
+        "#6A4CE2",
+        "#008A17"
+      ]
+    },
+    "dark": {
+      "background": "#100A0E",
+      "text": "#F1E8ED",
+      "accent": "#FEA2DC",
+      "onAccent": "#250C1C",
+      "accentText": "#FEA2DC",
+      "series": [
+        "#CE76AF",
+        "#E76624",
+        "#338CED"
+      ]
+    }
+  },
+  {
+    "id": "onyx",
+    "name": "MemQL",
+    "label": "Onyx",
+    "light": {
+      "background": "#F6F6F7",
+      "text": "#131416",
+      "accent": "#1E2024",
+      "onAccent": "#FFFFFF",
+      "accentText": "#1E2024",
+      "series": [
+        "#257DE0",
+        "#F47230",
+        "#00B894"
+      ]
+    },
+    "dark": {
+      "background": "#0C0D0E",
+      "text": "#EEEEEF",
+      "accent": "#F0F1F2",
+      "onAccent": "#131416",
+      "accentText": "#F0F1F2",
+      "series": [
+        "#338CED",
+        "#E76624",
+        "#00A888"
+      ]
+    }
+  }
+]
