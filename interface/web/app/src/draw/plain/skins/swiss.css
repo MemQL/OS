@@ -136,9 +136,10 @@
     letter-spacing: -0.01em;
   }
 
-  /* A list: no cards, a heavy rule above each item, its name large. */
+  /* A list: no cards, a heavy rule above each item, its name large; room
+     below it for the name's tight lines when nothing follows it. */
   .mi-item {
-    padding: var(--mi-space-3) 0 0;
+    padding: var(--mi-space-3) 0 var(--mi-space-2);
     background-color: transparent;
     border: none;
     border-block-start: 4px solid var(--mi-c-text);
@@ -152,18 +153,22 @@
   }
 
   .mi-tag {
-    padding-inline: 0;
+    position: relative;
+    padding-inline: 1em 0;
     border: none;
     border-radius: 0;
     font-weight: var(--mi-weight-strong);
   }
 
+  /* The tag's square, placed in the room its start leaves. */
   .mi-tag::before {
     content: "";
-    display: inline-block;
+    position: absolute;
+    inset-inline-start: 0;
+    inset-block-start: calc(50% - 0.3em);
     inline-size: 0.6em;
     block-size: 0.6em;
-    margin-inline-end: 0.4em;
+    box-sizing: border-box;
     background-color: var(--mi-c-accent);
     border: 1px solid var(--mi-c-text);
   }

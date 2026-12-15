@@ -1,8 +1,9 @@
-/* Raised: cards and shadows. A darker, sunken page; the panel, cards and
-   notices on the surface colour, lifted off it by layered soft shadows,
-   higher for what matters more; few lines. The surface is lighter than the
-   page in both modes, and a faint rim keeps a card's edge where a shadow
-   does not show, in dark. Fields are filled with a firm bottom edge;
+/* Raised: cards and shadows. The page a step below the background; the
+   panel, cards and notices on the background, lifted off it by layered
+   soft shadows, higher for what matters more; few lines. The sunken page is
+   darker than the background in both modes, so the same recipe is light in
+   light, and in dark a rim keeps a card's edge where a shadow does not
+   show. Fields are filled with a firm bottom edge;
    actions lift on hover and settle when pressed.
 
    A skin's selectors weigh as much as plain.css's rules they restyle, and
@@ -17,7 +18,7 @@
 
   /* A panel: a card raised high. */
   :scope[data-surface="panel"] .mi-column {
-    background-color: var(--mi-c-surface);
+    background-color: var(--mi-c-background);
     border: var(--sk-rim);
     box-shadow:
       0 3px 5px -1px color-mix(in srgb, var(--mi-c-shade) 20%, transparent),
@@ -35,11 +36,11 @@
   :scope [data-region="aside"],
   :scope[data-aside-side="end"] [data-region="aside"] { border: none; }
 
-  /* The bar: the brand's colour, raised over the page. */
+  /* The bar: a card across the top, raised over the page. */
   :scope [data-region="bar"] {
-    background-color: var(--mi-c-brand);
-    color: var(--mi-c-onBrand);
-    border-block-end: none;
+    background-color: var(--mi-c-background);
+    color: var(--mi-c-text);
+    border-block-end: var(--sk-rim);
     box-shadow:
       0 2px 4px -1px color-mix(in srgb, var(--mi-c-shade) 18%, transparent),
       0 4px 5px color-mix(in srgb, var(--mi-c-shade) 10%, transparent);
@@ -50,14 +51,14 @@
   /* A notice: a low card with a bar of its tone. */
   .mi-notice {
     padding: var(--mi-space-3) var(--mi-space-4);
-    background-color: var(--mi-c-surface);
+    background-color: var(--mi-c-background);
     border: var(--sk-rim);
     border-inline-start: 4px solid var(--mi-tone);
     border-radius: var(--mi-radius-control);
     box-shadow: 0 1px 3px color-mix(in srgb, var(--mi-c-shade) 22%, transparent);
   }
 
-  :scope[data-notices="banner"] .mi-notice { background-color: var(--mi-c-surface); }
+  :scope[data-notices="banner"] .mi-notice { background-color: var(--mi-c-background); }
 
   :scope[data-surface="panel"][data-notices="banner"] .mi-notice {
     background-color: var(--mi-c-sunken);
@@ -113,7 +114,7 @@
   }
 
   .mi-action[data-weight="secondary"] {
-    background-color: var(--mi-c-surface);
+    background-color: var(--mi-c-background);
     color: var(--mi-c-accentText);
     border-color: var(--mi-c-lineStrong);
     box-shadow: 0 1px 3px color-mix(in srgb, var(--mi-c-shade) 16%, transparent);
@@ -148,7 +149,7 @@
   /* A list: cards raised a little, with a rim that holds in dark; marks
      are filled chips. */
   .mi-item {
-    background-color: var(--mi-c-surface);
+    background-color: var(--mi-c-background);
     border: var(--sk-card-rim);
     box-shadow:
       0 2px 1px -1px color-mix(in srgb, var(--mi-c-shade) 18%, transparent),
@@ -180,7 +181,7 @@
   }
 
   :scope[data-collection="rows"] .mi-items {
-    background-color: var(--mi-c-surface);
+    background-color: var(--mi-c-background);
     border: var(--sk-card-rim);
     border-radius: var(--mi-radius-panel);
     box-shadow: 0 1px 3px color-mix(in srgb, var(--mi-c-shade) 18%, transparent);
