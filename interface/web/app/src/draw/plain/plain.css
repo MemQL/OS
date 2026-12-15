@@ -24,6 +24,10 @@
     --mi-c-focus: var(--mi-l-focus);
     --mi-c-problem: var(--mi-l-problem);
     --mi-c-success: var(--mi-l-success);
+    --mi-c-sunken: var(--mi-l-sunken);
+    --mi-c-wash: var(--mi-l-wash);
+    --mi-c-accentText: var(--mi-l-accentText);
+    --mi-c-shade: var(--mi-l-shade);
   }
 
   :scope[data-mode="dark"] {
@@ -40,6 +44,10 @@
     --mi-c-focus: var(--mi-d-focus);
     --mi-c-problem: var(--mi-d-problem);
     --mi-c-success: var(--mi-d-success);
+    --mi-c-sunken: var(--mi-d-sunken);
+    --mi-c-wash: var(--mi-d-wash);
+    --mi-c-accentText: var(--mi-d-accentText);
+    --mi-c-shade: var(--mi-d-shade);
   }
 
   @media (prefers-color-scheme: dark) {
@@ -57,6 +65,10 @@
       --mi-c-focus: var(--mi-d-focus);
       --mi-c-problem: var(--mi-d-problem);
       --mi-c-success: var(--mi-d-success);
+      --mi-c-sunken: var(--mi-d-sunken);
+      --mi-c-wash: var(--mi-d-wash);
+      --mi-c-accentText: var(--mi-d-accentText);
+      --mi-c-shade: var(--mi-d-shade);
     }
   }
 

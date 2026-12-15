@@ -2,6 +2,7 @@ package look_test
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/MemQL/OS/interface/look"
@@ -27,6 +28,21 @@ func TestTwoLooksShip(t *testing.T) {
 	if !slices.Equal(ids, []string{"quiet", "paper"}) {
 		t.Fatalf("looks %v, want [quiet paper]", ids)
 	}
+	want := map[string]struct {
+		family string
+		place  int
+		label  string
+	}{
+		"quiet": {"plain", 1, "Crisp and simple"},
+		"paper": {"soft", 1, "Soft, with serif titles"},
+	}
+	for _, l := range look.Looks() {
+		w := want[l.ID]
+		if l.Family != w.family || l.Place != w.place || l.Label != w.label || l.Skin {
+			t.Errorf("look %s: family %q, place %d, label %q, skin %v; want %q, %d, %q, false",
+				l.ID, l.Family, l.Place, l.Label, l.Skin, w.family, w.place, w.label)
+		}
+	}
 	for _, id := range ids {
 		if l, ok := look.ByID(id); !ok || l.ID != id {
 			t.Errorf("ByID(%q) = %q, %v", id, l.ID, ok)
@@ -34,6 +50,12 @@ func TestTwoLooksShip(t *testing.T) {
 	}
 	if _, ok := look.ByID("loud"); ok {
 		t.Error(`ByID("loud") found a look`)
+	}
+}
+
+func TestFamilies(t *testing.T) {
+	if got := look.Families(); !slices.Equal(got, []string{"plain", "soft", "strong", "character"}) {
+		t.Fatalf("Families() = %v", got)
 	}
 }
 
@@ -47,6 +69,15 @@ func TestLookCheckRefuses(t *testing.T) {
 		"raise 1.2":         func(l *look.Look) { l.Colour.Raise = 1.2 },
 		`problem.light red`: func(l *look.Look) { l.Colour.Problem.Light = "red" },
 		"mark.medium 20":    func(l *look.Look) { l.BrandSizes.Mark["medium"] = 20 },
+		`family "loud"`:     func(l *look.Look) { l.Family = "loud" },
+		"no family":         func(l *look.Look) { l.Family = "" },
+		"place 0":           func(l *look.Look) { l.Place = 0 },
+		"empty label":       func(l *look.Look) { l.Label = "" },
+		"label of 41":       func(l *look.Look) { l.Label = strings.Repeat("é", 41) },
+		"sink 0":            func(l *look.Look) { l.Colour.Sink = 0 },
+		"sink 1":            func(l *look.Look) { l.Colour.Sink = 1 },
+		"wash 0":            func(l *look.Look) { l.Colour.Wash = 0 },
+		"wash 1":            func(l *look.Look) { l.Colour.Wash = 1 },
 	}
 	for name, change := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -56,6 +87,12 @@ func TestLookCheckRefuses(t *testing.T) {
 				t.Fatal("Check passed")
 			}
 		})
+	}
+	// A label of 40 characters is the longest a look may have.
+	l := quiet(t)
+	l.Label = strings.Repeat("é", 40)
+	if err := l.Check(); err != nil {
+		t.Errorf("a label of 40: %v", err)
 	}
 	// Changing a copy leaves the shipped look as it was.
 	if err := quiet(t).Check(); err != nil {

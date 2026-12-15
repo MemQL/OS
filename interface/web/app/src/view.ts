@@ -136,9 +136,12 @@ export interface Arrangement {
 
 type Sizes = Record<"small" | "medium" | "large", number>;
 
-/** A look's values: type, brand sizes, space, shape, controls and motion. */
+/** A look's values: its name, family and whether it has a skin; type, brand sizes, space, shape, controls and motion. */
 export interface LookValues {
   id: string;
+  name: string;
+  family: string;
+  skin: boolean;
   type: {
     text: string;
     display: string;
@@ -154,21 +157,13 @@ export interface LookValues {
   motion: { fast: number; base: number; curve: string };
 }
 
-/** Every colour a screen is painted with, in one mode. */
-export interface Palette {
-  background: string;
-  surface: string;
-  text: string;
-  textQuiet: string;
-  line: string;
-  lineStrong: string;
-  accent: string;
-  accentEdge: string;
-  onAccent: string;
-  focus: string;
-  problem: string;
-  success: string;
-}
+const PALETTE = [
+  "background", "surface", "text", "textQuiet", "line", "lineStrong", "accent", "accentEdge",
+  "onAccent", "focus", "problem", "success", "sunken", "wash", "accentText", "shade",
+] as const;
+
+/** Every colour a screen is painted with, in one mode: the sixteen of PALETTE, each "#RRGGBB". */
+export type Palette = Record<(typeof PALETTE)[number], string>;
 
 export interface Brand {
   name: string;
@@ -200,8 +195,9 @@ function has<T extends object>(o: T, key: PropertyKey): key is keyof T {
 
 /**
  * Reads a view. It throws when the view or its contents are missing or not
- * format 1, or a field is of a kind this page does not know or is a choice
- * whose options are neither none nor 2 to 8. An arrangement with a frame, region, role or option this page
+ * format 1, a field is of a kind this page does not know or is a choice
+ * whose options are neither none nor 2 to 8, the look lacks its name, family
+ * or skin, or a palette lacks one of its sixteen colours. An arrangement with a frame, region, role or option this page
  * does not know is replaced by fallbackArrangement, and fellBack is set.
  */
 export function parseView(json: unknown): { view: View; fellBack: boolean } {
@@ -223,10 +219,23 @@ export function parseView(json: unknown): { view: View; fellBack: boolean } {
       }
     }
   }
+  const look = json.look;
+  if (!isObject(look) || typeof look.name !== "string" || typeof look.family !== "string" || typeof look.skin !== "boolean") {
+    throw new Error("the view's look has no name, family or skin");
+  }
+  const colours = json.colours;
+  if (!isObject(colours) || !wholePalette(colours.light) || !wholePalette(colours.dark)) {
+    throw new Error("the view's colours lack a palette or a colour of one");
+  }
   const c = contents as unknown as Contents;
   const known = knownArrangement(json.arrangement, c);
   const view = { ...json, contents: c, arrangement: known ?? fallbackArrangement(c) } as unknown as View;
   return { view, fellBack: known === undefined };
+}
+
+/** Whether the palette has each of the sixteen colours, as a string. */
+function wholePalette(p: unknown): boolean {
+  return isObject(p) && PALETTE.every((name) => typeof p[name] === "string");
 }
 
 /** Whether the field is of a known kind, and only a choice has options: none, or 2 to 8. */

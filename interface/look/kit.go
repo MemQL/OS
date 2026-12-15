@@ -2,12 +2,16 @@ package look
 
 import "fmt"
 
-// Mode is a brand kit's four colours for light or for dark, each "#RRGGBB".
+// Mode is a brand kit's four colours for light or for dark, each "#RRGGBB",
+// and what the kit suggests beyond them. Check judges the four only: Derive
+// uses a suggestion only when it keeps the floors.
 type Mode struct {
-	Background string `json:"background"`
-	Text       string `json:"text"`
-	Accent     string `json:"accent"`
-	OnAccent   string `json:"onAccent"`
+	Background string   `json:"background"`
+	Text       string   `json:"text"`
+	Accent     string   `json:"accent"`
+	OnAccent   string   `json:"onAccent"`
+	AccentText string   `json:"accentText,omitempty"` // the accent as ink
+	Series     []string `json:"series,omitempty"`     // colours for a series; carried, not used yet
 }
 
 // Kit is a brand kit's colours.

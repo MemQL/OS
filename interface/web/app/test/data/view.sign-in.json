@@ -121,6 +121,9 @@
   },
   "look": {
     "id": "quiet",
+    "name": "Quiet",
+    "family": "plain",
+    "skin": false,
     "type": {
       "text": "ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
       "display": "ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
@@ -194,15 +197,19 @@
       "background": "#FFFFFF",
       "surface": "#F8F8F8",
       "text": "#171717",
-      "textQuiet": "#6F6F6F",
+      "textQuiet": "#666666",
       "line": "#E3E3E3",
-      "lineStrong": "#8D8D8D",
+      "lineStrong": "#848484",
       "accent": "#404040",
       "accentEdge": "#404040",
       "onAccent": "#FFFFFF",
       "focus": "#404040",
       "problem": "#B42318",
-      "success": "#067647"
+      "success": "#067647",
+      "sunken": "#F3F3F3",
+      "wash": "#E8E8E8",
+      "accentText": "#404040",
+      "shade": "#171717"
     },
     "dark": {
       "background": "#171717",
@@ -216,7 +223,11 @@
       "onAccent": "#171717",
       "focus": "#D4D4D4",
       "problem": "#F97066",
-      "success": "#47CD89"
+      "success": "#47CD89",
+      "sunken": "#222222",
+      "wash": "#2E2E2E",
+      "accentText": "#D4D4D4",
+      "shade": "#000000"
     }
   },
   "draw": "plain"

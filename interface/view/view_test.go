@@ -174,6 +174,21 @@ func TestAssembleLeavesOutHowColoursAreWorkedOut(t *testing.T) {
 	walk("look", lookDoc)
 }
 
+func TestValuesCarryNameFamilyAndSkin(t *testing.T) {
+	for _, l := range look.Looks() {
+		l.Skin = true
+		v := view.Values(l)
+		if v.ID != l.ID || v.Name != l.Name || v.Family != l.Family || !v.Skin {
+			t.Errorf("Values(%s) = id %q, name %q, family %q, skin %v; want %q, %q, %q, true",
+				l.ID, v.ID, v.Name, v.Family, v.Skin, l.ID, l.Name, l.Family)
+		}
+	}
+	paper, _ := look.ByID("paper")
+	if v := view.Values(paper); v.Name != "Paper" || v.Family != "soft" || v.Skin {
+		t.Errorf("Values(paper) = name %q, family %q, skin %v", v.Name, v.Family, v.Skin)
+	}
+}
+
 func TestGoldenView(t *testing.T) {
 	signIn := contents(t, "sign-in")
 	v, err := view.Assemble(signIn, starter(t, signIn, "split-brand"), quiet(t), view.Brand{Name: "Example"}, look.Neutral(), "plain")

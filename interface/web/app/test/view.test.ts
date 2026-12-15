@@ -106,3 +106,51 @@ test("a view that leaves out its collection's role falls back", () => {
   raw.arrangement.regions.main = raw.arrangement.regions.main.filter((r: string) => r !== "collection");
   ok(parseView(raw).fellBack, "did not fall back");
 });
+
+/** Whether parseView throws on the view. */
+function refused(raw: unknown): boolean {
+  try {
+    parseView(raw);
+  } catch {
+    return true;
+  }
+  return false;
+}
+
+test("the golden view carries sixteen colours in each mode and the look's name, family and skin", () => {
+  const { view } = parseView(copy());
+  for (const mode of ["light", "dark"] as const) {
+    same(Object.keys(view.colours[mode]).length, 16, `${mode}: colours`);
+    for (const name of ["sunken", "wash", "accentText", "shade"] as const) {
+      ok(/^#[0-9A-F]{6}$/.test(view.colours[mode][name]), `${mode}: ${name} is ${view.colours[mode][name]}`);
+    }
+  }
+  same([view.look.name, view.look.family, view.look.skin], ["Quiet", "plain", false], "the look");
+});
+
+test("a palette that lacks one of the sixteen colours is refused", () => {
+  for (const mode of ["light", "dark"]) {
+    for (const name of ["sunken", "wash", "accentText", "shade", "background"]) {
+      const raw = copy();
+      delete raw.colours[mode][name];
+      ok(refused(raw), `parseView read a ${mode} palette without ${name}`);
+    }
+  }
+  const raw = copy();
+  raw.colours.dark.wash = 7;
+  ok(refused(raw), "parseView read a wash that is not a string");
+  const none = copy();
+  delete none.colours.light;
+  ok(refused(none), "parseView read a view without a light palette");
+});
+
+test("a look without its name, family or skin is refused", () => {
+  for (const key of ["name", "family", "skin"]) {
+    const raw = copy();
+    delete raw.look[key];
+    ok(refused(raw), `parseView read a look without ${key}`);
+  }
+  const raw = copy();
+  raw.look.skin = "no";
+  ok(refused(raw), "parseView read a skin that is not true or false");
+});

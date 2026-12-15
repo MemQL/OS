@@ -22,31 +22,55 @@ type Palette struct {
 	Focus      string `json:"focus"`
 	Problem    string `json:"problem"`
 	Success    string `json:"success"`
+	Sunken     string `json:"sunken"`
+	Wash       string `json:"wash"`
+	AccentText string `json:"accentText"`
+	Shade      string `json:"shade"`
 }
 
 // Derive works out a palette from a kit's mode, which should pass Kit.Check.
-// The kit's own four colours keep their value, written in upper case. Each
-// derived colour starts where the look says and moves toward the kit's text
-// until it keeps its floor: text on the surface at least 4.5; textQuiet,
-// problem and success at least 4.5 on the background and on the surface;
-// lineStrong, focus and accentEdge at least 3 on both. Every loop has a fixed
-// number of steps: the surface reaches the background, and each other colour
-// reaches the text, which keeps every floor. For a mode that fails Kit.Check
-// the colours are not specified, but Derive still returns.
+// The kit's own four colours keep their value, written in upper case. The
+// surfaces are the background, the surface, the sunken and the wash: the
+// surface and the sunken start from the background toward the kit's text by
+// the look's raise and sink, the wash toward the kit's accent by its wash,
+// and each is halved until the text on it holds 4.5. Each other derived
+// colour starts where the look says and moves toward the kit's text until it
+// keeps its floor on all four surfaces: textQuiet, accentText, problem and
+// success at least 4.5; lineStrong, focus and accentEdge at least 3.
+// accentText is the kit's suggestion when it is #RRGGBB and keeps its floor,
+// and otherwise starts from the accent. shade, for shadows, is the kit's text
+// in light and black in dark. Every loop has a fixed number of steps: a
+// surface reaches the background, and each other colour reaches the text,
+// which keeps every floor. For a mode that fails Kit.Check the colours are
+// not specified, but Derive still returns.
 func Derive(l Look, m Mode, dark bool) Palette {
 	bg, text := m.Background, m.Text
 	p := Palette{Background: upper(bg), Text: upper(text), Accent: upper(m.Accent), OnAccent: upper(m.OnAccent)}
 
-	// Halving 64 times takes any t in (0, 1) to the background.
-	p.Surface = mix(bg, text, 0)
-	for i, t := 0, l.Colour.Raise; i < 64; i, t = i+1, t/2 {
-		if c := mix(bg, text, t); Contrast(text, c) >= 4.5 {
-			p.Surface = c
-			break
+	// raise is the colour t of the way from the background toward a colour,
+	// halved until the text on it holds 4.5. Halving 64 times takes any t in
+	// (0, 1) to the background.
+	raise := func(toward string, t float64) string {
+		for range 64 {
+			if c := mix(bg, toward, t); Contrast(text, c) >= 4.5 {
+				return c
+			}
+			t /= 2
 		}
+		return mix(bg, toward, 0)
 	}
+	p.Surface = raise(text, l.Colour.Raise)
+	p.Sunken = raise(text, l.Colour.Sink)
+	p.Wash = raise(m.Accent, l.Colour.Wash)
+
+	surfaces := []string{bg, p.Surface, p.Sunken, p.Wash}
 	on := func(c string, floor float64) bool {
-		return Contrast(c, bg) >= floor && Contrast(c, p.Surface) >= floor
+		for _, s := range surfaces {
+			if Contrast(c, s) < floor {
+				return false
+			}
+		}
+		return true
 	}
 	// fromStart moves t from start by step toward the text until c keeps
 	// floor; its last step is the text itself.
@@ -76,6 +100,15 @@ func Derive(l Look, m Mode, dark bool) Palette {
 	p.AccentEdge = p.LineStrong
 	if on(m.Accent, 3) {
 		p.AccentEdge = upper(m.Accent)
+	}
+	if _, ok := parse(m.AccentText); ok && on(m.AccentText, 4.5) {
+		p.AccentText = upper(m.AccentText)
+	} else {
+		p.AccentText = fromStart(m.Accent, 0, 0.05, 4.5)
+	}
+	p.Shade = upper(text)
+	if dark {
+		p.Shade = "#000000"
 	}
 	return p
 }

@@ -6,10 +6,16 @@ package look
 
 import (
 	"bytes"
+	"cmp"
 	"embed"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
+	"path"
+	"slices"
+	"strings"
+	"unicode/utf8"
 )
 
 // Look is one way to paint every screen.
@@ -17,6 +23,10 @@ type Look struct {
 	Format     int        `json:"format"`
 	ID         string     `json:"id"`
 	Name       string     `json:"name"`
+	Family     string     `json:"family"` // one of Families()
+	Place      int        `json:"place"`  // 1 or more; orders the looks of a family
+	Label      string     `json:"label"`  // 1 to 40 characters, the line shown under the name
+	Skin       bool       `json:"skin"`   // whether the look has a skin stylesheet for the plain way
 	Type       Type       `json:"type"`
 	BrandSizes BrandSizes `json:"brandSizes"`
 	Space      []int      `json:"space"` // ten steps in pixels, ascending, the first 0
@@ -64,10 +74,12 @@ type Motion struct {
 }
 
 // Colour says how Derive works out a palette: how far from the background
-// toward the text each derived colour starts, and the colours for a problem
-// and a success in each mode.
+// toward the text each derived colour starts, how far toward the accent the
+// wash starts, and the colours for a problem and a success in each mode.
 type Colour struct {
 	Raise      float64  `json:"raise"`
+	Sink       float64  `json:"sink"`
+	Wash       float64  `json:"wash"`
 	Line       float64  `json:"line"`
 	LineStrong float64  `json:"lineStrong"`
 	Quiet      float64  `json:"quiet"`
@@ -84,20 +96,51 @@ type ModePair struct {
 //go:embed looks/*.json
 var files embed.FS
 
-// order is the order Looks returns the looks in.
-var order = []string{"quiet", "paper"}
+// families are the families of looks, in the order Looks returns them.
+var families = []string{"plain", "soft", "strong", "character"}
+
+// maxLabel is the most characters a look's label may have.
+const maxLabel = 40
+
+// Families returns the families of looks, in order.
+func Families() []string { return slices.Clone(families) }
 
 // A look that fails its check stops the program at start.
 func init() { Looks() }
 
-// Looks returns the looks that ship: quiet, then paper. Each call returns
-// fresh copies, so a caller may change one.
+// Looks returns the looks that ship, one for each file looks/<id>.json,
+// ordered by family, in the order of Families, then by place. Each call
+// returns fresh copies, so a caller may change one.
 func Looks() []Look {
-	looks := make([]Look, 0, len(order))
-	for _, id := range order {
-		looks = append(looks, load(id))
+	names, err := fs.Glob(files, "looks/*.json")
+	if err != nil {
+		panic(err)
+	}
+	looks := make([]Look, 0, len(names))
+	for _, name := range names {
+		looks = append(looks, load(strings.TrimSuffix(path.Base(name), ".json")))
+	}
+	if err := order(looks); err != nil {
+		panic(err)
 	}
 	return looks
+}
+
+// order sorts looks that pass their check by family, in the order of
+// Families, then by place. It reports two looks of one family at one place.
+func order(looks []Look) error {
+	slices.SortFunc(looks, func(a, b Look) int {
+		return cmp.Or(
+			cmp.Compare(slices.Index(families, a.Family), slices.Index(families, b.Family)),
+			cmp.Compare(a.Place, b.Place),
+		)
+	})
+	for i := 1; i < len(looks); i++ {
+		if a, b := looks[i-1], looks[i]; a.Family == b.Family && a.Place == b.Place {
+			return fmt.Errorf("looks %s and %s are both %s, place %d", a.ID, b.ID, a.Family, a.Place)
+		}
+	}
+	return nil
 }
 
 // ByID returns the look with this id.
@@ -135,6 +178,15 @@ func (l Look) Check() error {
 	if l.Format != 1 {
 		return fmt.Errorf("format %d, want 1", l.Format)
 	}
+	if !slices.Contains(families, l.Family) {
+		return fmt.Errorf("family %q is not one of %v", l.Family, families)
+	}
+	if l.Place < 1 {
+		return fmt.Errorf("place %d, below 1", l.Place)
+	}
+	if n := utf8.RuneCountInString(l.Label); n < 1 || n > maxLabel {
+		return fmt.Errorf("label is %d characters, not 1 to %d", n, maxLabel)
+	}
 	for _, density := range []string{"compact", "normal", "roomy"} {
 		if h, ok := l.Control.Height[density]; !ok || h < 44 {
 			return fmt.Errorf("control height %s is %d, below 44", density, h)
@@ -164,7 +216,7 @@ func (l Look) Check() error {
 		}
 	}
 	for name, t := range map[string]float64{
-		"raise": l.Colour.Raise, "line": l.Colour.Line, "lineStrong": l.Colour.LineStrong, "quiet": l.Colour.Quiet,
+		"raise": l.Colour.Raise, "sink": l.Colour.Sink, "wash": l.Colour.Wash, "line": l.Colour.Line, "lineStrong": l.Colour.LineStrong, "quiet": l.Colour.Quiet,
 	} {
 		if !(t > 0 && t < 1) {
 			return fmt.Errorf("colour %s is %v, not between 0 and 1", name, t)

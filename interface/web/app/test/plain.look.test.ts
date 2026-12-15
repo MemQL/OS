@@ -66,6 +66,23 @@ test("plain applies the colours of the mode", () => {
   }
 });
 
+test("plain sets the sunken, wash, accentText and shade of each mode on the host", () => {
+  try {
+    const view = viewOf("sign-in", 0, "quiet", "marked");
+    for (const mode of ["light", "dark"] as const) {
+      const p: Palette = view.colours[mode];
+      const { host } = drawAt(view, stateAt("start"), 1280, { mode });
+      for (const name of ["sunken", "wash", "accentText", "shade"] as const) {
+        same(host.style.getPropertyValue(`--mi-l-${name}`), view.colours.light[name], `${mode}: --mi-l-${name}`);
+        same(host.style.getPropertyValue(`--mi-d-${name}`), view.colours.dark[name], `${mode}: --mi-d-${name}`);
+        same(getComputedStyle(host).getPropertyValue(`--mi-c-${name}`).trim(), p[name], `${mode}: --mi-c-${name}`);
+      }
+    }
+  } finally {
+    unstage();
+  }
+});
+
 test("plain shows focus", () => {
   try {
     const view = viewOf("sign-in", 0, "quiet", "marked");

@@ -44,18 +44,22 @@ func checkFloors(t *testing.T, where string, p look.Palette) {
 			}
 		}
 	}
-	at("text", p.Text, 4.5, p.Surface)
-	at("textQuiet", p.TextQuiet, 4.5, p.Background, p.Surface)
-	at("problem", p.Problem, 4.5, p.Background, p.Surface)
-	at("success", p.Success, 4.5, p.Background, p.Surface)
-	at("lineStrong", p.LineStrong, 3, p.Background, p.Surface)
-	at("focus", p.Focus, 3, p.Background, p.Surface)
-	at("accentEdge", p.AccentEdge, 3, p.Background, p.Surface)
+	surfaces := []string{p.Background, p.Surface, p.Sunken, p.Wash}
+	for _, ink := range [][2]string{
+		{"text", p.Text}, {"textQuiet", p.TextQuiet}, {"accentText", p.AccentText},
+		{"problem", p.Problem}, {"success", p.Success},
+	} {
+		at(ink[0], ink[1], 4.5, surfaces...)
+	}
+	for _, line := range [][2]string{{"lineStrong", p.LineStrong}, {"focus", p.Focus}, {"accentEdge", p.AccentEdge}} {
+		at(line[0], line[1], 3, surfaces...)
+	}
 	at("onAccent", p.OnAccent, 4.5, p.Accent)
 	for name, c := range map[string]string{
 		"background": p.Background, "surface": p.Surface, "text": p.Text, "textQuiet": p.TextQuiet,
 		"line": p.Line, "lineStrong": p.LineStrong, "accent": p.Accent, "accentEdge": p.AccentEdge,
 		"onAccent": p.OnAccent, "focus": p.Focus, "problem": p.Problem, "success": p.Success,
+		"sunken": p.Sunken, "wash": p.Wash, "accentText": p.AccentText, "shade": p.Shade,
 	} {
 		if !hexColour.MatchString(c) {
 			t.Errorf("%s: %s %q is not #RRGGBB in upper case", where, name, c)
@@ -112,12 +116,15 @@ func TestDeriveKeepsTheKitsOwnColours(t *testing.T) {
 	}
 }
 
+// TestDeriveIsStable holds one palette still. textQuiet and lineStrong are
+// darker than before the wash, which their floors on it require.
 func TestDeriveIsStable(t *testing.T) {
 	got := look.Derive(quiet(t), look.Neutral().Light, false)
 	want := look.Palette{
-		Background: "#FFFFFF", Surface: "#F8F8F8", Text: "#171717", TextQuiet: "#6F6F6F",
-		Line: "#E3E3E3", LineStrong: "#8D8D8D", Accent: "#404040", AccentEdge: "#404040",
+		Background: "#FFFFFF", Surface: "#F8F8F8", Text: "#171717", TextQuiet: "#666666",
+		Line: "#E3E3E3", LineStrong: "#848484", Accent: "#404040", AccentEdge: "#404040",
 		OnAccent: "#FFFFFF", Focus: "#404040", Problem: "#B42318", Success: "#067647",
+		Sunken: "#F3F3F3", Wash: "#E8E8E8", AccentText: "#404040", Shade: "#171717",
 	}
 	if got != want {
 		t.Errorf("Derive(quiet, Neutral().Light) =\n%#v\nwant\n%#v", got, want)
@@ -131,7 +138,7 @@ func TestHardKits(t *testing.T) {
 		if p.AccentEdge == p.Accent {
 			t.Errorf("%s: accentEdge is the accent, %s, the same as the background", l.ID, p.Accent)
 		}
-		for _, bg := range []string{p.Background, p.Surface} {
+		for _, bg := range []string{p.Background, p.Surface, p.Sunken, p.Wash} {
 			if c := look.Contrast(p.AccentEdge, bg); c < 3 {
 				t.Errorf("%s: accentEdge %s on %s is %.3f", l.ID, p.AccentEdge, bg, c)
 			}
@@ -193,5 +200,76 @@ func TestDeriveWritesEveryColourInUpperCase(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// lime is a light mode whose accent is a pale lime, which no ink may be on a
+// light page.
+var lime = look.Mode{Background: "#FFFFFF", Text: "#171717", Accent: "#C6F432", OnAccent: "#171717"}
+
+func TestAccentTextTakesTheKitsSuggestionWhenItKeepsTheFloors(t *testing.T) {
+	m := lime
+	m.AccentText = "#3d5c00"
+	for _, l := range look.Looks() {
+		p := look.Derive(l, m, false)
+		if p.AccentText != "#3D5C00" {
+			t.Errorf("%s: accentText %s, want the suggestion #3D5C00", l.ID, p.AccentText)
+		}
+		checkFloors(t, l.ID, p)
+	}
+}
+
+func TestAccentTextReplacesASuggestionThatBreaksAFloor(t *testing.T) {
+	cases := map[string]string{
+		"a pale lime on a light page": "#D4FF4F",
+		"not #RRGGBB":                 "#3D5",
+		"a name":                      "olive",
+		"none":                        "",
+	}
+	for name, suggestion := range cases {
+		t.Run(name, func(t *testing.T) {
+			m := lime
+			m.AccentText = suggestion
+			for _, l := range look.Looks() {
+				p := look.Derive(l, m, false)
+				if p.AccentText == strings.ToUpper(suggestion) {
+					t.Errorf("%s: accentText is the suggestion %s", l.ID, suggestion)
+				}
+				if p.AccentText == p.Accent {
+					t.Errorf("%s: accentText is the pale accent %s", l.ID, p.Accent)
+				}
+				checkFloors(t, l.ID, p)
+			}
+		})
+	}
+	// Worked out, the accent ink is the accent moved toward the text: the
+	// accent itself when it already holds 4.5.
+	dark := look.Mode{Background: "#FFFFFF", Text: "#171717", Accent: "#0B5CAD", OnAccent: "#FFFFFF"}
+	if p := look.Derive(quiet(t), dark, false); p.AccentText != "#0B5CAD" {
+		t.Errorf("accentText %s, want the accent #0B5CAD", p.AccentText)
+	}
+}
+
+func TestShadeIsTheTextInLightAndBlackInDark(t *testing.T) {
+	k := look.Kit{
+		Light: look.Mode{Background: "#fafafa", Text: "#1a1a2e", Accent: "#0b5cad", OnAccent: "#ffffff"},
+		Dark:  look.Mode{Background: "#1a1a2e", Text: "#fafafa", Accent: "#9ecbff", OnAccent: "#0a0a0a"},
+	}
+	for _, l := range look.Looks() {
+		if got := look.Derive(l, k.Light, false).Shade; got != "#1A1A2E" {
+			t.Errorf("%s light: shade %s, want #1A1A2E", l.ID, got)
+		}
+		if got := look.Derive(l, k.Dark, true).Shade; got != "#000000" {
+			t.Errorf("%s dark: shade %s, want #000000", l.ID, got)
+		}
+	}
+}
+
+func TestKitSuggestionsLeaveTheCheckAlone(t *testing.T) {
+	k := look.Neutral()
+	k.Light.AccentText = "not a colour"
+	k.Light.Series = []string{"#123456", "nope"}
+	if err := k.Check(); err != nil {
+		t.Fatalf("Check judged a suggestion: %v", err)
 	}
 }

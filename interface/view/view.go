@@ -39,6 +39,9 @@ type Colours struct {
 // goes to a browser.
 type LookValues struct {
 	ID         string          `json:"id"`
+	Name       string          `json:"name"`
+	Family     string          `json:"family"`
+	Skin       bool            `json:"skin"`
 	Type       look.Type       `json:"type"`
 	BrandSizes look.BrandSizes `json:"brandSizes"`
 	Space      []int           `json:"space"`
@@ -65,6 +68,9 @@ type View struct {
 func Values(l look.Look) LookValues {
 	return LookValues{
 		ID:         l.ID,
+		Name:       l.Name,
+		Family:     l.Family,
+		Skin:       l.Skin,
 		Type:       l.Type,
 		BrandSizes: l.BrandSizes,
 		Space:      l.Space,
