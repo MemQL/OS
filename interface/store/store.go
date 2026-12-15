@@ -77,6 +77,7 @@ type service struct {
 	now     func() time.Time
 	screens func(name string) (catalogue.Entry, bool) // the catalogue
 	brands  brands                                    // Branding, or nil when the node has none
+	kits    kitCache                                  // each account's kits, as Branding last gave them
 	// brandName is the name a screen shows when the account's brand gives none.
 	brandName string
 }

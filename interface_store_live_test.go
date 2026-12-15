@@ -278,11 +278,12 @@ func TestInterfaceStoreLive(t *testing.T) {
 	}
 	viewed = ok("viewer", "interfaceViewRead", nil)
 	light := object(object(viewed, "colours"), "light")
-	if viewed["version"] != b || object(viewed, "look")["id"] != "quiet" || viewed["draw"] != "plain" || object(viewed, "brand")["name"] != "Example Organization" ||
-		object(viewed, "brand")["mark"] != nil || light["background"] != "#FFFFFF" || light["text"] != "#171717" {
-		t.Errorf("the viewer's view: version %v look %v brand %v light %v", viewed["version"], object(viewed, "look")["id"], viewed["brand"], light)
+	vb := object(viewed, "brand")
+	if viewed["version"] != b || object(viewed, "look")["id"] != "quiet" || viewed["draw"] != "plain" || vb["name"] != "MemQL" || vb["kit"] != "evergreen" ||
+		vb["mark"] == nil || vb["markDark"] == nil || light["background"] != "#F6F8F5" || light["text"] != "#10201B" {
+		t.Errorf("the viewer's view: version %v look %v brand %v %v light %v", viewed["version"], object(viewed, "look")["id"], vb["name"], vb["kit"], light)
 	}
-	t.Logf("the viewer reads the appearance (quiet, plain, normal, mayManage false) and the view: the chosen starter, look quiet, brand %q with the neutral colours and no mark", object(viewed, "brand")["name"])
+	t.Logf("the viewer reads the appearance (quiet, plain, normal, mayManage false) and the view: the chosen starter, look quiet, brand %q in the built-in kit %v with its colours and two marks", vb["name"], vb["kit"])
 	_, err = run("viewer", "interfaceAppearanceSet", map[string]any{"accountId": "self", "look": "paper", "draw": "plain"})
 	refusedRun("viewer", "interfaceAppearanceSet", err)
 	refused("outsider", "interfaceViewRead", nil)
@@ -316,7 +317,13 @@ func TestInterfaceStoreLive(t *testing.T) {
 	mustRun("owner", "brandAssetUpload", map[string]any{"accountId": "self", "kitId": kit["kitId"], "expectedRevision": kit["revision"],
 		"kind": "symbol", "mode": "any", "description": "Mark", "content": base64.StdEncoding.EncodeToString(symbol)})
 	mustRun("owner", "brandKitSelectDefault", map[string]any{"accountId": "self", "kitId": kit["kitId"], "expectedDefaultId": starterKit["kitId"]})
+	// The interface keeps an account's kits for up to ten seconds, so the
+	// choice shows within that time.
 	branded := ok("viewer", "interfaceViewRead", nil)
+	for deadline := time.Now().Add(15 * time.Second); object(branded, "brand")["name"] != "Harbor" && time.Now().Before(deadline); {
+		time.Sleep(250 * time.Millisecond)
+		branded = ok("viewer", "interfaceViewRead", nil)
+	}
 	brand := object(branded, "brand")
 	mark, _ := brand["mark"].(string)
 	if brand["name"] != "Harbor" || !strings.HasPrefix(mark, "data:image/svg+xml;base64,") || mark != "data:image/svg+xml;base64,"+base64.StdEncoding.EncodeToString(symbol) {

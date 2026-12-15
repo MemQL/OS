@@ -171,9 +171,17 @@ const PALETTE = [
 /** Every colour a screen is painted with, in one mode: the sixteen of PALETTE, each "#RRGGBB". */
 export type Palette = Record<(typeof PALETTE)[number], string>;
 
+/** Whom a screen belongs to: a name, and the kit worn with its label and its marks. */
 export interface Brand {
   name: string;
+  /** The id of the kit worn. */
+  kit?: string;
+  /** The kit's label, such as "Evergreen". */
+  label?: string;
+  /** The mark for light, or for both modes when there is no markDark. */
   mark?: string;
+  /** The mark for dark. */
+  markDark?: string;
 }
 
 /** One screen, ready to draw. */
@@ -241,8 +249,18 @@ export function parseView(json: unknown): { view: View; fellBack: boolean } {
   }
   const c = contents as unknown as Contents;
   const known = knownArrangement(json.arrangement, c);
-  const view = { ...json, contents: c, arrangement: known ?? fallbackArrangement(c) } as unknown as View;
+  const view = { ...json, brand: brandOf(json.brand), contents: c, arrangement: known ?? fallbackArrangement(c) } as unknown as View;
   return { view, fellBack: known === undefined };
+}
+
+/** The brand with its name and those of its kit, label and marks that are texts; the rest is left out. */
+function brandOf(b: unknown): unknown {
+  if (!isObject(b)) return b;
+  const brand: Loose = { name: b.name };
+  for (const key of ["kit", "label", "mark", "markDark"] as const) {
+    if (typeof b[key] === "string") brand[key] = b[key];
+  }
+  return brand;
 }
 
 /** Whether the palette has each of the sixteen colours, as a string. */

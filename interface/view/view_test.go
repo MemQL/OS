@@ -29,6 +29,10 @@ const builtin = "../web/app/src/builtin/views.json"
 // mark is an 8 by 8 filled square, as an SVG data: address.
 const mark = "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%208%208%22%3E%3Crect%20width%3D%228%22%20height%3D%228%22%2F%3E%3C%2Fsvg%3E"
 
+// darkMark is an 8 by 16 white rectangle, as an SVG data: address: a mark
+// for dark, of another width than mark, so a test can tell which is shown.
+const darkMark = "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2016%208%22%3E%3Crect%20width%3D%2216%22%20height%3D%228%22%20fill%3D%22%23fff%22%2F%3E%3C%2Fsvg%3E"
+
 func contents(t *testing.T, name string) screen.Contents {
 	t.Helper()
 	c, ok := identity.Screen("identity/" + name)
@@ -89,6 +93,22 @@ func TestAssembleRefusesWhatFailsACheck(t *testing.T) {
 			b := view.Brand{Name: strings.Repeat("M", 81)}
 			return view.Assemble(signIn, a, quiet(t), "normal", b, look.Neutral(), "plain")
 		},
+		"a dark mark on another address": func() (view.View, error) {
+			b := view.Brand{Name: "Example", Mark: mark, MarkDark: "https://example.com/logo.png"}
+			return view.Assemble(signIn, a, quiet(t), "normal", b, look.Neutral(), "plain")
+		},
+		"a dark mark on another address, written from the root": func() (view.View, error) {
+			b := view.Brand{Name: "Example", MarkDark: `/\example.com/logo.png`}
+			return view.Assemble(signIn, a, quiet(t), "normal", b, look.Neutral(), "plain")
+		},
+		"a kit id of 81 characters": func() (view.View, error) {
+			b := view.Brand{Name: "Example", Kit: strings.Repeat("k", 81)}
+			return view.Assemble(signIn, a, quiet(t), "normal", b, look.Neutral(), "plain")
+		},
+		"a kit label of 81 characters": func() (view.View, error) {
+			b := view.Brand{Name: "Example", Label: strings.Repeat("É", 81)}
+			return view.Assemble(signIn, a, quiet(t), "normal", b, look.Neutral(), "plain")
+		},
 		"an empty brand name": func() (view.View, error) {
 			return view.Assemble(signIn, a, quiet(t), "normal", view.Brand{}, look.Neutral(), "plain")
 		},
@@ -141,6 +161,9 @@ func TestAssembleRefusesWhatFailsACheck(t *testing.T) {
 		"a mark on the page's own origin":      {view.Brand{Name: "Example", Mark: "/brand/mark.png"}, look.Neutral()},
 		"a mark as a data: address":            {view.Brand{Name: "Example", Mark: mark}, look.Neutral()},
 		"a brand name of 80 characters":        {view.Brand{Name: strings.Repeat("M", 80)}, look.Neutral()},
+		"a mark for light and one for dark":    {view.Brand{Name: "Example", Mark: mark, MarkDark: darkMark}, look.Neutral()},
+		"a dark mark on the page's own origin": {view.Brand{Name: "Example", Mark: mark, MarkDark: "/brand/dark.png"}, look.Neutral()},
+		"a kit and a label of 80 characters":   {view.Brand{Name: "Example", Kit: strings.Repeat("k", 80), Label: strings.Repeat("É", 80)}, look.Neutral()},
 		"a brand name of 80 non-ASCII letters": {view.Brand{Name: strings.Repeat("É", 80)}, look.Neutral()},
 	}
 	for name, c := range accepted {
@@ -272,6 +295,7 @@ func TestGoldenParts(t *testing.T) {
 	}{
 		"neutral": {view.Brand{Name: "Example"}, look.Neutral()},
 		"marked":  {view.Brand{Name: "Example", Mark: mark}, look.Neutral()},
+		"duo":     {view.Brand{Name: "Example", Kit: "duo", Label: "Duo", Mark: mark, MarkDark: darkMark}, look.Neutral()},
 		"hard":    {view.Brand{Name: strings.Repeat("M", 80)}, hard},
 	}
 	signIn := p.Screens[0]

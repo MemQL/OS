@@ -197,3 +197,15 @@ test("a look without its name, family or skin is refused", () => {
   raw.look.skin = "no";
   ok(refused(raw), "parseView read a skin that is not true or false");
 });
+
+test("a brand carries its kit, its label and its marks for light and dark, each a text", () => {
+  const raw = copy();
+  raw.brand = { name: "Example", kit: "evergreen", label: "Evergreen", mark: "data:image/svg+xml,a", markDark: "data:image/svg+xml,b" };
+  same(parseView(raw).view.brand, { name: "Example", kit: "evergreen", label: "Evergreen", mark: "data:image/svg+xml,a", markDark: "data:image/svg+xml,b" }, "the brand");
+  const odd = copy();
+  odd.brand = { name: "Example", kit: 7, label: null, mark: "data:image/svg+xml,a", markDark: { href: "x" } };
+  same(parseView(odd).view.brand, { name: "Example", mark: "data:image/svg+xml,a" }, "a brand whose kit, label and dark mark are not texts");
+  const none = copy();
+  none.brand = { name: "Example" };
+  same(parseView(none).view.brand, { name: "Example" }, "a brand with a name alone");
+});

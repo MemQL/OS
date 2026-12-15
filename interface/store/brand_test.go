@@ -1,11 +1,16 @@
 package store
 
 import (
+	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
+	"time"
 
+	builtin "github.com/MemQL/OS/branding/kits"
 	"github.com/MemQL/OS/interface/look"
 	"github.com/MemQL/OS/interface/view"
 )
@@ -14,21 +19,78 @@ var (
 	harborLight = look.Mode{Background: "#f7f9fc", Text: "#101828", Accent: "#1d4ed8", OnAccent: "#ffffff"}
 	harborDark  = look.Mode{Background: "#0b1220", Text: "#e6eaf2", Accent: "#7aa2ff", OnAccent: "#0b1220"}
 	harborMark  = []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><path d="M0 0h1v1z"/></svg>`)
+	harborNight = []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><path fill="#fff" d="M0 0h1v1z"/></svg>`)
 )
 
 const harborColours = `"light":{"background":"#f7f9fc","text":"#101828","accent":"#1d4ed8","onAccent":"#ffffff"},` +
 	`"dark":{"background":"#0b1220","text":"#e6eaf2","accent":"#7aa2ff","onAccent":"#0b1220"}`
 
-// brandDoc is a document as Branding writes it.
-func brandDoc(name, mediaType string, mark []byte) string {
-	doc := `{"name":` + quote(name) + `,` + harborColours
-	if mediaType != "" {
-		doc += `,"mark":{"mediaType":"` + mediaType + `","data":"` + base64.StdEncoding.EncodeToString(mark) + `"}`
-	}
-	return doc + "}"
+// failingColours are colours whose light text is too close to its background.
+const failingColours = `"light":{"background":"#ffffff","text":"#fefefe","accent":"#1d4ed8","onAccent":"#ffffff"},` +
+	`"dark":{"background":"#0b1220","text":"#e6eaf2","accent":"#7aa2ff","onAccent":"#0b1220"}`
+
+// markJSON is a mark as Branding writes it.
+func markJSON(mediaType string, data []byte) string {
+	return `{"mediaType":"` + mediaType + `","data":"` + base64.StdEncoding.EncodeToString(data) + `"}`
 }
 
-func quote(s string) string { return `"` + strings.ReplaceAll(s, `"`, `\"`) + `"` }
+// kitJSON is a kit as Branding writes it, with the Harbor colours; extra
+// adds its marks, written as `,"mark":{…}`.
+func kitJSON(id, name, label, extra string) string {
+	return `{"id":` + quote(id) + `,"name":` + quote(name) + `,"label":` + quote(label) + `,` + harborColours + extra + `}`
+}
+
+// listDoc is Branding's document of the kits given.
+func listDoc(kits ...string) string { return `{"kits":[` + strings.Join(kits, ",") + `]}` }
+
+// brandDoc is a document of one kit, harbor, as Branding writes it, with
+// one mark for both modes when mediaType is given.
+func brandDoc(name, mediaType string, mark []byte) string {
+	extra := ""
+	if mediaType != "" {
+		extra = `,"mark":` + markJSON(mediaType, mark)
+	}
+	return listDoc(kitJSON("harbor", name, "Harbor", extra))
+}
+
+// builtinDoc is the document Branding answers with when no kit is chosen
+// anywhere: the seven built-in kits, each with its marks for light and dark.
+func builtinDoc(t *testing.T) string {
+	t.Helper()
+	type mark struct {
+		MediaType string `json:"mediaType"`
+		Data      []byte `json:"data"`
+	}
+	type kit struct {
+		ID        string       `json:"id"`
+		Name      string       `json:"name"`
+		Label     string       `json:"label"`
+		Light     builtin.Mode `json:"light"`
+		Dark      builtin.Mode `json:"dark"`
+		MarkLight mark         `json:"markLight"`
+		MarkDark  mark         `json:"markDark"`
+	}
+	var list []kit
+	for _, k := range builtin.Builtin() {
+		list = append(list, kit{k.ID, k.Name, k.Label, k.Light, k.Dark, mark{"image/svg+xml", k.MarkLight}, mark{"image/svg+xml", k.MarkDark}})
+	}
+	doc, err := json.Marshal(map[string]any{"kits": list})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(doc)
+}
+
+func quote(s string) string { b, _ := json.Marshal(s); return string(b) }
+
+func dataAddress(mediaType string, data []byte) string {
+	return "data:" + mediaType + ";base64," + base64.StdEncoding.EncodeToString(data)
+}
+
+// lookMode is a built-in kit's mode as the interface reads it.
+func lookMode(m builtin.Mode) look.Mode {
+	return look.Mode{Background: m.Background, Text: m.Text, Accent: m.Accent, OnAccent: m.OnAccent, AccentText: m.AccentText, Series: m.Series}
+}
 
 // viewOf is the view of the sign-in screen a viewer of the primary account
 // reads.
@@ -45,11 +107,89 @@ func neutralBrand(t *testing.T, v view.View, name string) {
 	t.Helper()
 	quiet, _ := look.ByID("quiet")
 	n := look.Neutral()
-	if v.Brand.Name != name || v.Brand.Mark != "" {
-		t.Errorf("brand %+v, want the name %q and no mark", v.Brand, name)
+	if v.Brand != (view.Brand{Name: name, Kit: "neutral"}) {
+		t.Errorf("brand %+v, want the name %q, the kit neutral and no mark", v.Brand, name)
 	}
 	if v.Colours.Light != look.Derive(quiet, n.Light, false) || v.Colours.Dark != look.Derive(quiet, n.Dark, true) {
 		t.Errorf("the colours are not the neutral ones: %+v", v.Colours)
+	}
+}
+
+// neutralList checks that the list is the neutral fallback alone.
+func neutralList(t *testing.T, list []wornKit) {
+	t.Helper()
+	if len(list) != 1 || list[0].id != "neutral" || list[0].brand != (view.Brand{Name: testBrandName, Kit: "neutral"}) || !reflect.DeepEqual(list[0].kit, look.Neutral()) {
+		t.Errorf("list %+v, want the neutral kit alone with the node's name", list)
+	}
+}
+
+func TestKitsOfTheBuiltIns(t *testing.T) {
+	f := newFixture(t)
+	f.brands.docs[primaryAccount] = builtinDoc(t)
+	list := f.s.kitsOf(context.Background(), primaryAccount)
+	want := builtin.Builtin()
+	if len(list) != 7 || len(want) != 7 {
+		t.Fatalf("%d kits, want 7 of %d", len(list), len(want))
+	}
+	for i, k := range want {
+		got := list[i]
+		if got.id != k.ID {
+			t.Errorf("kit %d is %s, want %s", i, got.id, k.ID)
+		}
+		b := view.Brand{Name: k.Name, Kit: k.ID, Label: k.Label, Mark: dataAddress("image/svg+xml", k.MarkLight), MarkDark: dataAddress("image/svg+xml", k.MarkDark)}
+		if got.brand != b {
+			t.Errorf("%s: brand %.200v", k.ID, got.brand)
+		}
+		if wantKit := (look.Kit{Light: lookMode(k.Light), Dark: lookMode(k.Dark)}); !reflect.DeepEqual(got.kit, wantKit) {
+			t.Errorf("%s: kit %+v, want %+v", k.ID, got.kit, wantKit)
+		}
+		if got.kit.Light.AccentText == "" || len(got.kit.Dark.Series) == 0 {
+			t.Errorf("%s: the kit's suggestions were not carried", k.ID)
+		}
+	}
+}
+
+func TestAViewBeforeSignInWearsTheFirstBuiltIn(t *testing.T) {
+	f := newFixture(t)
+	f.brands.docs[primaryAccount] = builtinDoc(t)
+	v, err := f.s.PublicView(context.Background(), "identity/sign-in")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := v.Brand
+	if b.Name != "MemQL" || b.Kit != "evergreen" || b.Label != "Evergreen" {
+		t.Errorf("brand %s, kit %s, label %s", b.Name, b.Kit, b.Label)
+	}
+	if !strings.HasPrefix(b.Mark, "data:image/svg+xml;base64,") || !strings.HasPrefix(b.MarkDark, "data:image/svg+xml;base64,") || b.Mark == b.MarkDark {
+		t.Errorf("marks %.60s and %.60s, want two SVG data addresses", b.Mark, b.MarkDark)
+	}
+	evergreen := builtin.Builtin()[0]
+	quiet, _ := look.ByID("quiet")
+	light, dark := lookMode(evergreen.Light), lookMode(evergreen.Dark)
+	if v.Colours.Light != look.Derive(quiet, light, false) || v.Colours.Dark != look.Derive(quiet, dark, true) {
+		t.Errorf("colours %+v are not worked out from Evergreen", v.Colours)
+	}
+	// The accent ink Evergreen suggests for dark keeps the floors and is
+	// used. (Its ink for light does not keep them under today's looks, so it
+	// is worked out.)
+	if v.Colours.Dark.AccentText != evergreen.Dark.AccentText {
+		t.Errorf("dark accent ink %s, want the suggested %s", v.Colours.Dark.AccentText, evergreen.Dark.AccentText)
+	}
+}
+
+func TestASuggestedAccentInkIsUsed(t *testing.T) {
+	f := newFixture(t)
+	f.brands.docs[primaryAccount] = listDoc(`{"id":"harbor","name":"Harbor","label":"Harbor",` +
+		`"light":{"background":"#f7f9fc","text":"#101828","accent":"#1d4ed8","onAccent":"#ffffff","accentText":"#101828","series":["#101828"]},` +
+		`"dark":{"background":"#0b1220","text":"#e6eaf2","accent":"#7aa2ff","onAccent":"#0b1220","accentText":"#e6eaf2"}}`)
+	_, k := f.s.brandOf(context.Background(), primaryAccount, "")
+	if k.Light.AccentText != "#101828" || !reflect.DeepEqual(k.Light.Series, []string{"#101828"}) || k.Dark.AccentText != "#e6eaf2" {
+		t.Errorf("the kit's suggestions were not carried: %+v", k)
+	}
+	quiet, _ := look.ByID("quiet")
+	worked := look.Derive(quiet, harborLight, false).AccentText
+	if v := f.viewOf(nil); v.Colours.Light.AccentText != "#101828" || v.Colours.Dark.AccentText != "#E6EAF2" || worked == "#101828" {
+		t.Errorf("accent ink %s and %s, want the suggested #101828 and #E6EAF2 (worked out: %s)", v.Colours.Light.AccentText, v.Colours.Dark.AccentText, worked)
 	}
 }
 
@@ -57,7 +197,7 @@ func TestViewCarriesTheBrand(t *testing.T) {
 	f := newFixture(t)
 	f.brands.docs[primaryAccount] = brandDoc("Harbor", "image/svg+xml", harborMark)
 	v := f.viewOf(nil)
-	if v.Brand.Name != "Harbor" || v.Brand.Mark != "data:image/svg+xml;base64,"+base64.StdEncoding.EncodeToString(harborMark) {
+	if v.Brand != (view.Brand{Name: "Harbor", Kit: "harbor", Label: "Harbor", Mark: dataAddress("image/svg+xml", harborMark)}) {
 		t.Errorf("brand %+v", v.Brand)
 	}
 	quiet, _ := look.ByID("quiet")
@@ -68,6 +208,7 @@ func TestViewCarriesTheBrand(t *testing.T) {
 		t.Errorf("Branding was asked for %v", f.brands.asked)
 	}
 	for _, mediaType := range []string{"image/png", "image/webp"} {
+		f := newFixture(t)
 		f.brands.docs[primaryAccount] = brandDoc("Harbor", mediaType, []byte{1, 2, 3})
 		if v := f.viewOf(nil); v.Brand.Mark != "data:"+mediaType+";base64,AQID" {
 			t.Errorf("%s: mark %q", mediaType, v.Brand.Mark)
@@ -75,64 +216,190 @@ func TestViewCarriesTheBrand(t *testing.T) {
 	}
 }
 
-func TestViewWithAHardBrand(t *testing.T) {
-	long := strings.Repeat("Harbor ", 28) + "Harb" // 200 characters
+func TestTheMarksOfAKit(t *testing.T) {
+	svg := func(data []byte) string { return markJSON("image/svg+xml", data) }
+	light, dark := dataAddress("image/svg+xml", harborMark), dataAddress("image/svg+xml", harborNight)
 	for _, tc := range []struct {
-		name     string
-		set      func(b *memoryBrands)
-		wantName string
-		neutral  bool // the neutral colours
-		wantMark bool
+		name           string
+		marks          string
+		mark, markDark string
 	}{
-		{"a name of 200 characters", func(b *memoryBrands) { b.docs[primaryAccount] = brandDoc(long, "", nil) }, string([]rune(long)[:80]), false, false},
-		{"a name of 200 characters, not ASCII", func(b *memoryBrands) { b.docs[primaryAccount] = brandDoc(strings.Repeat("é", 200), "", nil) }, strings.Repeat("é", 80), false, false},
-		{"a name with spaces around it", func(b *memoryBrands) { b.docs[primaryAccount] = brandDoc("  Harbor  ", "", nil) }, "Harbor", false, false},
-		{"a name of spaces", func(b *memoryBrands) { b.docs[primaryAccount] = brandDoc("   ", "", nil) }, testBrandName, false, false},
-		{"no name", func(b *memoryBrands) { b.docs[primaryAccount] = `{` + harborColours + `}` }, testBrandName, false, false},
-		{"colours that fail the check", func(b *memoryBrands) {
-			b.docs[primaryAccount] = `{"name":"Harbor","light":{"background":"#ffffff","text":"#fefefe","accent":"#1d4ed8","onAccent":"#ffffff"},"dark":{"background":"#0b1220","text":"#e6eaf2","accent":"#7aa2ff","onAccent":"#0b1220"}}`
-		}, "Harbor", true, false},
-		{"colours that are not colours", func(b *memoryBrands) { b.docs[primaryAccount] = `{"name":"Harbor","light":{"background":"white"}}` }, "Harbor", true, false},
-		{"a mark of media type text/html", func(b *memoryBrands) {
-			b.docs[primaryAccount] = brandDoc("Harbor", "text/html", []byte("<p>hello</p>"))
-		}, "Harbor", false, false},
-		{"a mark of media type image/svg", func(b *memoryBrands) { b.docs[primaryAccount] = brandDoc("Harbor", "image/svg", harborMark) }, "Harbor", false, false},
-		{"a mark with no data", func(b *memoryBrands) { b.docs[primaryAccount] = brandDoc("Harbor", "image/svg+xml", nil) }, "Harbor", false, false},
-		{"Branding returns an error", func(b *memoryBrands) { b.err = errors.New("storage unavailable: secret detail") }, testBrandName, true, false},
-		{"Branding has no choice", func(b *memoryBrands) {}, testBrandName, true, false},
-		{"a document that is not JSON", func(b *memoryBrands) { b.docs[primaryAccount] = "{not json" }, testBrandName, true, false},
-		{"a document that is not an object", func(b *memoryBrands) { b.docs[primaryAccount] = `["Harbor"]` }, testBrandName, true, false},
-		{"a name of 200 characters with a mark", func(b *memoryBrands) {
-			b.docs[primaryAccount] = brandDoc(long, "image/svg+xml", harborMark)
-		}, string([]rune(long)[:80]), false, true},
-		{"Branding answers an empty document", func(b *memoryBrands) { b.ok = true }, testBrandName, true, false},
-		{"a mark that is not base64", func(b *memoryBrands) {
-			b.docs[primaryAccount] = `{"name":"Harbor",` + harborColours + `,"mark":{"mediaType":"image/png","data":"%%%"}}`
-		}, testBrandName, true, false},
+		{"none", ``, "", ""},
+		{"one for both modes", `,"mark":` + svg(harborMark), light, ""},
+		{"one for light and one for dark", `,"markLight":` + svg(harborMark) + `,"markDark":` + svg(harborNight), light, dark},
+		{"one for light over one for both", `,"mark":` + svg(harborNight) + `,"markLight":` + svg(harborMark), light, ""},
+		{"one for both and one for dark", `,"mark":` + svg(harborMark) + `,"markDark":` + svg(harborNight), light, dark},
+		{"a dark one the same as the light one", `,"markLight":` + svg(harborMark) + `,"markDark":` + svg(harborMark), light, ""},
+		{"one for dark only", `,"markDark":` + svg(harborNight), "", dark},
+		{"a light one of type text/html", `,"mark":` + svg(harborMark) + `,"markLight":` + markJSON("text/html", []byte("<p>hello</p>")), light, ""},
+		{"a light one with no data", `,"mark":` + svg(harborMark) + `,"markLight":` + markJSON("image/svg+xml", nil), light, ""},
+		{"a dark one of type image/svg", `,"mark":` + svg(harborMark) + `,"markDark":` + markJSON("image/svg", harborNight), light, ""},
+		{"a dark one with no data", `,"mark":` + svg(harborMark) + `,"markDark":` + markJSON("image/png", nil), light, ""},
+		{"a mark that is null", `,"mark":null,"markDark":` + svg(harborNight), "", dark},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFixture(t)
-			tc.set(f.brands)
-			v := f.viewOf(nil)
-			if tc.neutral {
-				neutralBrand(t, v, tc.wantName)
-				return
-			}
-			if v.Brand.Name != tc.wantName || (v.Brand.Mark != "") != tc.wantMark {
-				t.Errorf("brand %+v, want the name %q", v.Brand, tc.wantName)
-			}
-			quiet, _ := look.ByID("quiet")
-			n := look.Neutral()
-			isNeutral := v.Colours.Light == look.Derive(quiet, n.Light, false)
-			if isNeutral {
-				t.Error("the kit's colours were not used")
+			f.brands.docs[primaryAccount] = listDoc(kitJSON("harbor", "Harbor", "Harbor", tc.marks))
+			b := f.viewOf(nil).Brand
+			if b.Mark != tc.mark || b.MarkDark != tc.markDark {
+				t.Errorf("mark %.60q, dark %.60q; want %.60q, %.60q", b.Mark, b.MarkDark, tc.mark, tc.markDark)
 			}
 		})
 	}
-	// No Branding on the node.
+}
+
+func TestKitsThatCannotBeWornAreLeftOut(t *testing.T) {
 	f := newFixture(t)
+	f.brands.docs[primaryAccount] = listDoc(
+		`{"id":"pale","name":"Pale","label":"Pale",`+failingColours+`}`,
+		`{"id":"words","name":"Words","label":"Words","light":{"background":"white"}}`,
+		kitJSON("a kit", "Spaced", "Spaced", ""),
+		kitJSON("", "Nameless", "Nameless", ""),
+		kitJSON(strings.Repeat("k", 81), "Long", "Long", ""),
+		kitJSON("ünï", "Accented", "Accented", ""),
+		`{"id":"badmark","name":"Bad","label":"Bad",`+harborColours+`,"mark":{"mediaType":"image/png","data":"%%%"}}`,
+		`["not a kit"]`,
+		kitJSON("v1:branding:brandKit:GQGUMBGUNE4NKGMIWAQTEDSMXA", "Harbor", "Harbor", ""),
+		kitJSON("beacon", "Harbor", "Beacon", ""),
+	)
+	list := f.s.kitsOf(context.Background(), primaryAccount)
+	var ids []string
+	for _, k := range list {
+		ids = append(ids, k.id)
+	}
+	if want := []string{"v1:branding:brandKit:GQGUMBGUNE4NKGMIWAQTEDSMXA", "beacon"}; !reflect.DeepEqual(ids, want) {
+		t.Errorf("kits %v, want %v", ids, want)
+	}
+	if v := f.viewOf(nil); v.Brand.Kit != "v1:branding:brandKit:GQGUMBGUNE4NKGMIWAQTEDSMXA" || v.Brand.Label != "Harbor" {
+		t.Errorf("the view wears %s (%s), want the first kit left", v.Brand.Kit, v.Brand.Label)
+	}
+}
+
+func TestNamesAndLabelsOfAKit(t *testing.T) {
+	long := strings.Repeat("Harbor ", 28) + "Harb" // 200 characters
+	for _, tc := range []struct {
+		name, label         string
+		wantName, wantLabel string
+	}{
+		{long, long, string([]rune(long)[:80]), string([]rune(long)[:80])},
+		{strings.Repeat("é", 200), strings.Repeat("é", 81), strings.Repeat("é", 80), strings.Repeat("é", 80)},
+		{"  Harbor  ", "  Beacon ", "Harbor", "Beacon"},
+		{"   ", "", testBrandName, ""},
+	} {
+		f := newFixture(t)
+		f.brands.docs[primaryAccount] = listDoc(kitJSON("harbor", tc.name, tc.label, `,"mark":`+markJSON("image/svg+xml", harborMark)))
+		b := f.viewOf(nil).Brand
+		if b.Name != tc.wantName || b.Label != tc.wantLabel || b.Mark == "" {
+			t.Errorf("%.20q, %.20q: name %q, label %q, mark %t", tc.name, tc.label, b.Name, b.Label, b.Mark != "")
+		}
+	}
+	// A kit with no name at all.
+	f := newFixture(t)
+	f.brands.docs[primaryAccount] = listDoc(`{"id":"harbor",` + harborColours + `}`)
+	if b := f.viewOf(nil).Brand; b.Name != testBrandName || b.Kit != "harbor" {
+		t.Errorf("brand %+v, want the node's name", b)
+	}
+}
+
+func TestTheNeutralFallback(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		set  func(f *fixture)
+	}{
+		{"Branding returns an error", func(f *fixture) { f.brands.err = errors.New("storage unavailable: secret detail") }},
+		{"no plug-in", func(f *fixture) { f.s.brands = nil }},
+		{"a document that is not JSON", func(f *fixture) { f.brands.docs[primaryAccount] = "{not json" }},
+		{"a document that is not an object", func(f *fixture) { f.brands.docs[primaryAccount] = `["Harbor"]` }},
+		{"a list that is not a list", func(f *fixture) { f.brands.docs[primaryAccount] = `{"kits":{"id":"harbor"}}` }},
+		{"an empty document", func(f *fixture) { f.brands.docs[primaryAccount] = `{}` }},
+		{"an empty list", func(f *fixture) { f.brands.docs[primaryAccount] = `{"kits":[]}` }},
+		{"no kit left", func(f *fixture) {
+			f.brands.docs[primaryAccount] = listDoc(`{"id":"pale","name":"Pale","label":"Pale",` + failingColours + `}`)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t)
+			tc.set(f)
+			neutralList(t, f.s.kitsOf(context.Background(), primaryAccount))
+			neutralBrand(t, f.viewOf(nil), testBrandName)
+		})
+	}
+}
+
+func TestBrandOf(t *testing.T) {
+	f := newFixture(t)
+	f.brands.docs[primaryAccount] = builtinDoc(t)
+	ctx := context.Background()
+	for id, want := range map[string]string{"lagoon": "lagoon", "onyx": "onyx", "": "evergreen", "nosuch": "evergreen", "neutral": "evergreen"} {
+		b, k := f.s.brandOf(ctx, primaryAccount, id)
+		if b.Kit != want {
+			t.Errorf("brandOf(%q) wears %s, want %s", id, b.Kit, want)
+			continue
+		}
+		for _, bk := range builtin.Builtin() {
+			if bk.ID == want && (b.Label != bk.Label || k.Light.Accent != bk.Light.Accent || k.Dark.Accent != bk.Dark.Accent) {
+				t.Errorf("brandOf(%q): label %s, accents %s %s", id, b.Label, k.Light.Accent, k.Dark.Accent)
+			}
+		}
+	}
+	// With the neutral fallback, its one kit whatever the id.
+	f = newFixture(t)
 	f.s.brands = nil
-	neutralBrand(t, f.viewOf(nil), testBrandName)
+	for _, id := range []string{"", "neutral", "evergreen"} {
+		if b, k := f.s.brandOf(ctx, primaryAccount, id); b.Kit != "neutral" || !reflect.DeepEqual(k, look.Neutral()) {
+			t.Errorf("brandOf(%q) with no Branding: %+v", id, b)
+		}
+	}
+}
+
+func TestTheListIsKeptTenSeconds(t *testing.T) {
+	f := newFixture(t)
+	f.brands.docs[primaryAccount] = brandDoc("Harbor", "", nil)
+	ctx := context.Background()
+	for range 5 {
+		f.s.kitsOf(ctx, primaryAccount)
+		f.s.PublicView(ctx, "identity/sign-in")
+	}
+	if len(f.brands.asked) != 1 {
+		t.Fatalf("Branding was asked %d times in a burst, want once", len(f.brands.asked))
+	}
+	f.brands.docs[primaryAccount] = brandDoc("Beacon", "", nil)
+	f.clock = f.clock.Add(10*time.Second - time.Nanosecond)
+	if b, _ := f.s.brandOf(ctx, primaryAccount, ""); b.Name != "Harbor" || len(f.brands.asked) != 1 {
+		t.Errorf("before ten seconds: %s, asked %d times", b.Name, len(f.brands.asked))
+	}
+	f.clock = f.clock.Add(time.Nanosecond)
+	if b, _ := f.s.brandOf(ctx, primaryAccount, ""); b.Name != "Beacon" || len(f.brands.asked) != 2 {
+		t.Errorf("after ten seconds: %s, asked %d times", b.Name, len(f.brands.asked))
+	}
+	// Each account has its own list.
+	f.brands.docs[otherAccount] = brandDoc("Other", "", nil)
+	if b, _ := f.s.brandOf(ctx, otherAccount, ""); b.Name != "Other" || len(f.brands.asked) != 3 {
+		t.Errorf("another account: %s, asked %d times", b.Name, len(f.brands.asked))
+	}
+	if b, _ := f.s.brandOf(ctx, primaryAccount, ""); b.Name != "Beacon" || len(f.brands.asked) != 3 {
+		t.Errorf("the primary account again: %s, asked %d times", b.Name, len(f.brands.asked))
+	}
+}
+
+func TestAFailedReadIsNotKept(t *testing.T) {
+	ctx := context.Background()
+	for name, fail := range map[string]func(f *fixture){
+		"an error":             func(f *fixture) { f.brands.err = errors.New("storage unavailable") },
+		"an unreadable answer": func(f *fixture) { f.brands.docs[primaryAccount] = "{not json" },
+		"no kit to wear":       func(f *fixture) { f.brands.docs[primaryAccount] = `{"kits":[]}` },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			fail(f)
+			neutralList(t, f.s.kitsOf(ctx, primaryAccount))
+			f.brands.err = nil
+			f.brands.docs[primaryAccount] = brandDoc("Harbor", "", nil)
+			if b, _ := f.s.brandOf(ctx, primaryAccount, ""); b.Name != "Harbor" || len(f.brands.asked) != 2 {
+				t.Errorf("after the failure: %s, asked %d times", b.Name, len(f.brands.asked))
+			}
+		})
+	}
 }
 
 func TestTheFallbackName(t *testing.T) {

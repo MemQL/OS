@@ -35,7 +35,7 @@ func freshView(t *testing.T, name string) view.View {
 	t.Helper()
 	e, _ := catalogue.Screen(name)
 	quiet, _ := look.ByID("quiet")
-	v, err := view.Assemble(e.Contents, generate.Starters(e.Contents.Shape())[0].Arrangement, quiet, "normal", view.Brand{Name: testBrandName}, look.Neutral(), "plain")
+	v, err := view.Assemble(e.Contents, generate.Starters(e.Contents.Shape())[0].Arrangement, quiet, "normal", view.Brand{Name: testBrandName, Kit: "neutral"}, look.Neutral(), "plain")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -333,7 +333,7 @@ func TestPublicViewNeedsNoSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(v.Brand, view.Brand{Name: testBrandName}) {
+	if !reflect.DeepEqual(v.Brand, view.Brand{Name: testBrandName, Kit: "neutral"}) {
 		t.Errorf("brand %+v", v.Brand)
 	}
 	f.people.broken = errors.New("the accounts cannot be read")

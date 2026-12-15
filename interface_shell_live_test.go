@@ -23,6 +23,7 @@ import (
 	"net/url"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -141,9 +142,9 @@ func TestInterfaceShellLive(t *testing.T) {
 		t.Errorf("the settings: status %d, %s", settings.status, settings.body)
 	}
 
-	// The view of the sign-in screen: the first starter, under the node's
-	// brand name. The script's other tests choose no version and no brand
-	// for the primary account.
+	// The view of the sign-in screen: the first starter, in the first of
+	// the built-in kits, with its mark for light and for dark. The script's
+	// other tests choose no version and no kit for the primary account.
 	a := askNode(t, ctx, sites, http.MethodGet, "/_interface/view?screen=identity/sign-in", nil)
 	if a.status != http.StatusOK || a.header.Get("Cache-Control") != "no-store" {
 		t.Fatalf("the view of identity/sign-in: status %d, %s", a.status, a.body)
@@ -152,7 +153,11 @@ func TestInterfaceShellLive(t *testing.T) {
 		Screen  string `json:"screen"`
 		Version string `json:"version"`
 		Brand   struct {
-			Name string `json:"name"`
+			Name     string `json:"name"`
+			Kit      string `json:"kit"`
+			Label    string `json:"label"`
+			Mark     string `json:"mark"`
+			MarkDark string `json:"markDark"`
 		} `json:"brand"`
 	}
 	if err := json.Unmarshal(a.body, &v); err != nil {
@@ -160,8 +165,13 @@ func TestInterfaceShellLive(t *testing.T) {
 	}
 	entry, _ := catalogue.Screen("identity/sign-in")
 	first := generate.Starters(entry.Contents.Shape())[0].ID
-	if v.Screen != "identity/sign-in" || v.Version != first || v.Brand.Name != "Example Organization" {
-		t.Errorf("the view: screen %q, version %q (want the first starter %q), brand %q", v.Screen, v.Version, first, v.Brand.Name)
+	if v.Screen != "identity/sign-in" || v.Version != first {
+		t.Errorf("the view: screen %q, version %q (want the first starter %q)", v.Screen, v.Version, first)
+	}
+	svg := "data:image/svg+xml;base64,"
+	if b := v.Brand; b.Name != "MemQL" || b.Kit != "evergreen" || b.Label != "Evergreen" ||
+		!strings.HasPrefix(b.Mark, svg) || !strings.HasPrefix(b.MarkDark, svg) || b.Mark == b.MarkDark {
+		t.Errorf("the view's brand: %q, kit %q, label %q, marks %.40q and %.40q; want MemQL in Evergreen with two SVG marks", b.Name, b.Kit, b.Label, b.Mark, b.MarkDark)
 	}
 	for path, status := range map[string]int{
 		"/_interface/view?screen=os/home": http.StatusNotFound,

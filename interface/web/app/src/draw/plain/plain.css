@@ -341,6 +341,22 @@
     max-inline-size: 100%;
   }
 
+  /* A mark for light and one for dark: the one of the mode in force shows. */
+  .mi-marks {
+    flex: none;
+    display: flex;
+    max-inline-size: 100%;
+  }
+
+  .mi-mark[data-for="dark"] { display: none; }
+  :scope[data-mode="dark"] .mi-mark[data-for="light"] { display: none; }
+  :scope[data-mode="dark"] .mi-mark[data-for="dark"] { display: block; }
+
+  @media (prefers-color-scheme: dark) {
+    :scope[data-mode="auto"] .mi-mark[data-for="light"] { display: none; }
+    :scope[data-mode="auto"] .mi-mark[data-for="dark"] { display: block; }
+  }
+
   .mi-name {
     display: -webkit-box;
     -webkit-box-orient: vertical;

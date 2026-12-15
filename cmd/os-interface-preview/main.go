@@ -7,6 +7,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"flag"
 	"fmt"
@@ -20,8 +21,11 @@ import (
 	"syscall"
 	"time"
 
+	builtin "github.com/MemQL/OS/branding/kits"
+	"github.com/MemQL/OS/interface/look"
 	"github.com/MemQL/OS/interface/preview"
 	"github.com/MemQL/OS/interface/standin"
+	"github.com/MemQL/OS/interface/view"
 )
 
 // The passkey calls per hour the stand-in takes from one address: the sign-in
@@ -47,21 +51,12 @@ func run() error {
 	seed := flag.Uint64("seed", 1, "the seed of the first call for more versions")
 	open := flag.Bool("open", true, "open the address in the default browser")
 	var files kitFiles
-	flag.Var(&files, "kit", "a brand kit file `{\"name\", \"mark\", \"light\", \"dark\"}`, added after the samples; may repeat")
+	flag.Var(&files, "kit", "a brand kit file `{\"name\", \"mark\", \"light\", \"dark\"}`, added after the built-in kits and the samples; may repeat")
 	flag.Parse()
 
-	kits := preview.SampleKits()
-	for _, f := range files {
-		k, err := preview.ReadKit(f)
-		if err != nil {
-			return err
-		}
-		for _, have := range kits {
-			if have.Name == k.Name {
-				return fmt.Errorf("kit %s: the name %q is taken", f, k.Name)
-			}
-		}
-		kits = append(kits, k)
+	kits, err := galleryKits(files)
+	if err != nil {
+		return err
 	}
 
 	ln, err := net.Listen("tcp", *addr)
@@ -114,6 +109,45 @@ func run() error {
 		}
 	}
 	return served
+}
+
+// galleryKits are the kits the gallery offers: the seven built-in kits, each
+// under its id; the sample kits; then those of the files, in order.
+func galleryKits(files []string) ([]preview.NamedKit, error) {
+	kits := append(builtinKits(), preview.SampleKits()...)
+	for _, f := range files {
+		k, err := preview.ReadKit(f)
+		if err != nil {
+			return nil, err
+		}
+		for _, have := range kits {
+			if have.Name == k.Name {
+				return nil, fmt.Errorf("kit %s: the name %q is taken", f, k.Name)
+			}
+		}
+		kits = append(kits, k)
+	}
+	return kits, nil
+}
+
+// builtinKits are Branding's seven built-in kits as the gallery offers them:
+// named by id, with their marks for light and for dark and their suggestions.
+func builtinKits() []preview.NamedKit {
+	mode := func(m builtin.Mode) look.Mode {
+		return look.Mode{Background: m.Background, Text: m.Text, Accent: m.Accent, OnAccent: m.OnAccent, AccentText: m.AccentText, Series: m.Series}
+	}
+	svg := func(data []byte) string {
+		return "data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString(data)
+	}
+	var out []preview.NamedKit
+	for _, k := range builtin.Builtin() {
+		out = append(out, preview.NamedKit{
+			Name:  k.ID,
+			Brand: view.Brand{Name: k.Name, Kit: k.ID, Label: k.Label, Mark: svg(k.MarkLight), MarkDark: svg(k.MarkDark)},
+			Kit:   look.Kit{Light: mode(k.Light), Dark: mode(k.Dark)},
+		})
+	}
+	return out
 }
 
 // originOf is the address as given, with the port the listener took, as a page

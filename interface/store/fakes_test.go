@@ -246,30 +246,26 @@ func (m *memoryRows) Get(_ context.Context, concept, id string) (app.Row, bool, 
 	return app.Row{ID: id, Fields: row}, true, nil
 }
 
-// memoryBrands stands in for Branding: the document of each account's
-// chosen kit, or the answer it gives every account.
+// memoryBrands stands in for Branding: the document of the kits each
+// account may wear. An account it has no document of gets one with no kit.
 type memoryBrands struct {
 	mu    sync.Mutex
 	docs  map[string]string // by full account id
-	ok    bool              // with no document of the account
 	err   error
 	asked []string
 }
 
-func (b *memoryBrands) PublicDefault(_ context.Context, account string) ([]byte, bool, error) {
+func (b *memoryBrands) PublicBrand(_ context.Context, account string) ([]byte, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.asked = append(b.asked, account)
 	if b.err != nil {
-		return nil, false, b.err
+		return nil, b.err
 	}
 	if doc, ok := b.docs[account]; ok {
-		return []byte(doc), true, nil
+		return []byte(doc), nil
 	}
-	if b.ok {
-		return []byte("{}"), true, nil
-	}
-	return nil, false, nil
+	return []byte(`{"kits":[]}`), nil
 }
 
 // testBrandName is the fallback name of the tests' node.
@@ -280,15 +276,16 @@ type fixture struct {
 	people *memoryPeople
 	rows   *memoryRows
 	brands *memoryBrands
+	clock  time.Time // the service's clock
 	s      *service
 }
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	f := &fixture{t: t, people: newPeople(), rows: newRows(), brands: &memoryBrands{docs: map[string]string{}}}
-	clock := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+	f.clock = time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
 	f.s = &service{
-		people: f.people, rows: f.rows, reader: f.rows, now: func() time.Time { return clock },
+		people: f.people, rows: f.rows, reader: f.rows, now: func() time.Time { return f.clock },
 		screens: catalogue.Screen, brands: f.brands, brandName: testBrandName,
 	}
 	return f

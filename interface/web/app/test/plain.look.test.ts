@@ -132,6 +132,51 @@ test("plain follows the system's light or dark setting in mode auto", () => {
   }
 });
 
+test("plain shows the mark of the mode in force", () => {
+  try {
+    const shown = (host: HTMLElement): string[] =>
+      [...role(host, "brand")!.querySelectorAll<HTMLImageElement>("img")]
+        .filter((i) => getComputedStyle(i).display !== "none")
+        .map((i) => i.dataset.for ?? "both");
+    for (const brand of ["mark", "mark-and-name"] as const) {
+      const view = viewOf("sign-in", 0, "quiet", "duo");
+      view.arrangement.options.brand = brand;
+      for (const mode of ["light", "dark"] as const) {
+        same(shown(drawAt(view, stateAt("start"), 1280, { mode }).host), [mode], `${brand}, ${mode}: the marks shown`);
+      }
+      const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+      same(shown(drawAt(view, stateAt("start"), 1280, { mode: "auto" }).host), [dark ? "dark" : "light"], `${brand}, auto with the system ${dark ? "dark" : "light"}: the marks shown`);
+    }
+    // The other system setting, read from the style sheet: under
+    // prefers-color-scheme dark, mode auto hides the light mark and shows the
+    // dark one; with no such setting, it shows the light one.
+    const rules: { rule: CSSStyleRule; inDark: boolean }[] = [];
+    const walk = (list: CSSRuleList, inDark: boolean) => {
+      for (const r of list) {
+        if (r instanceof CSSMediaRule) walk(r.cssRules, inDark || r.conditionText.includes("prefers-color-scheme: dark"));
+        else if (r instanceof CSSStyleRule) {
+          rules.push({ rule: r, inDark });
+          walk(r.cssRules, inDark);
+        } else if (r instanceof CSSGroupingRule) walk(r.cssRules, inDark);
+      }
+    };
+    for (const sheet of document.styleSheets) walk(sheet.cssRules, false);
+    const display = (inDark: boolean, selector: (s: string) => boolean): string[] =>
+      rules.filter((r) => r.inDark === inDark && selector(r.rule.selectorText)).map((r) => r.rule.style.getPropertyValue("display"));
+    const auto = (s: string) => s.includes('[data-mode="auto"]');
+    same(display(true, (s) => auto(s) && s.includes('[data-for="light"]')), ["none"], "auto in dark: the light mark");
+    same(display(true, (s) => auto(s) && s.includes('[data-for="dark"]')), ["block"], "auto in dark: the dark mark");
+    same(display(false, (s) => s.includes('[data-for="dark"]') && !s.includes("data-mode")), ["none"], "outside dark: the dark mark");
+    // One mark shows in every mode.
+    const one = viewOf("sign-in", 0, "quiet", "marked");
+    for (const mode of ["light", "dark", "auto"] as const) {
+      same(shown(drawAt(one, stateAt("start"), 1280, { mode }).host), ["both"], `one mark, ${mode}: shown`);
+    }
+  } finally {
+    unstage();
+  }
+});
+
 test("plain cuts a brand name after two lines", () => {
   try {
     const view = viewOf("sign-in", starterNamed("centered-plain"), "quiet", "hard");

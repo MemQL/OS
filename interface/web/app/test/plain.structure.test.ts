@@ -176,6 +176,53 @@ test("plain draws the mark, the name or both, as the option says", () => {
   }
 });
 
+test("plain draws a mark for light and one for dark, with one text alternative", () => {
+  try {
+    const withBrand = (brand: "mark" | "name" | "mark-and-name"): HTMLElement => {
+      const view = viewOf("sign-in", 0, "quiet", "duo");
+      view.arrangement.options.brand = brand;
+      const { host } = drawAt(view, stateAt("start"), 1280);
+      const el = role(host, "brand");
+      ok(el, "no brand");
+      return el;
+    };
+    const duo = parts.kits.duo.brand;
+    ok(!!duo.mark && !!duo.markDark && duo.mark !== duo.markDark, "the duo kit has no two marks");
+    /** The elements of the brand that carry a text alternative. */
+    const named = (b: HTMLElement): Element[] => [...b.querySelectorAll('img:not([alt=""]), [aria-label]')];
+
+    let b = withBrand("mark");
+    let imgs = [...b.querySelectorAll("img")];
+    same(imgs.map((i) => [i.dataset.for, i.getAttribute("src")]), [["light", duo.mark], ["dark", duo.markDark]], "mark: the two images");
+    same(named(b).length, 1, "mark: text alternatives");
+    same(named(b)[0]!.getAttribute("role"), "img", "mark: the marks are one image");
+    same(named(b)[0]!.getAttribute("aria-label"), "Example", "mark: the name as the marks' text alternative");
+    ok(imgs.every((i) => i.getAttribute("alt") === ""), "mark: an image has its own text alternative");
+    same(b.textContent, "", "mark: the name as text");
+
+    b = withBrand("mark-and-name");
+    imgs = [...b.querySelectorAll("img")];
+    same(imgs.length, 2, "mark-and-name: images");
+    same(named(b).length, 0, "mark-and-name: text alternatives");
+    ok(!b.querySelector("[role]"), "mark-and-name: the marks have a role");
+    same(b.textContent, "Example", "mark-and-name: the name as text");
+
+    b = withBrand("name");
+    same(b.querySelectorAll("img").length, 0, "name: images");
+    same(b.textContent, "Example", "name: the name as text");
+
+    // One mark: one image, as before, with no mode of its own.
+    const view = viewOf("sign-in", 0, "quiet", "marked");
+    view.arrangement.options.brand = "mark";
+    const one = role(drawAt(view, stateAt("start"), 1280).host, "brand")!;
+    same(one.querySelectorAll("img").length, 1, "one mark: images");
+    same(one.querySelector("img")!.dataset.for, undefined, "one mark: its mode");
+    same(named(one).length, 1, "one mark: text alternatives");
+  } finally {
+    unstage();
+  }
+});
+
 test("two inert drawings on one page share no id", () => {
   const root = document.getElementById("stage");
   ok(root, "the page has no #stage");

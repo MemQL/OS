@@ -8,7 +8,7 @@ import { ok } from "./harness";
 import partsJSON from "./data/parts.json";
 
 export type LookId = "quiet" | "tidy" | "paper";
-export type KitId = "neutral" | "marked" | "hard";
+export type KitId = "neutral" | "marked" | "hard" | "duo";
 
 interface Made {
   id: string;

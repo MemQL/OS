@@ -28,8 +28,11 @@ const maxBrandName = 80
 
 // Brand is what a screen shows of whom it belongs to.
 type Brand struct {
-	Name string `json:"name"`           // 1 to 80 characters
-	Mark string `json:"mark,omitempty"` // an address on the page's own origin (it starts with "/"), or a "data:image/" address
+	Name     string `json:"name"`               // 1 to 80 characters
+	Kit      string `json:"kit,omitempty"`      // the id of the kit worn
+	Label    string `json:"label,omitempty"`    // the kit's label, such as "Evergreen"
+	Mark     string `json:"mark,omitempty"`     // the mark for light, or for both when MarkDark is empty
+	MarkDark string `json:"markDark,omitempty"` // the mark for dark
 }
 
 // Colours are a look's palette for light and for dark, worked out from a kit.
@@ -128,21 +131,38 @@ func Assemble(c screen.Contents, a screen.Arrangement, l look.Look, density stri
 	}, nil
 }
 
-// check holds the brand to its limits. A mark must come from the page's own
-// origin: a path from its root, but not "//" or "/\", which a browser reads
-// as another host, or an image written into the address itself.
+// check holds the brand to its limits: a name of 1 to 80 characters, a kit
+// and a label of at most 80, and each mark from the page's own origin: a
+// path from its root, but not "//" or "/\", which a browser reads as another
+// host, or an image written into the address itself.
 func (b Brand) check() error {
 	if n := utf8.RuneCountInString(b.Name); n < 1 || n > maxBrandName {
 		return fmt.Errorf("name is %d characters, not 1 to %d", n, maxBrandName)
 	}
-	m := b.Mark
+	if n := utf8.RuneCountInString(b.Kit); n > maxBrandName {
+		return fmt.Errorf("kit is %d characters, more than %d", n, maxBrandName)
+	}
+	if n := utf8.RuneCountInString(b.Label); n > maxBrandName {
+		return fmt.Errorf("label is %d characters, more than %d", n, maxBrandName)
+	}
+	if err := checkMark(b.Mark); err != nil {
+		return fmt.Errorf("mark: %w", err)
+	}
+	if err := checkMark(b.MarkDark); err != nil {
+		return fmt.Errorf("dark mark: %w", err)
+	}
+	return nil
+}
+
+// checkMark holds a mark to the page's own origin. None is allowed.
+func checkMark(m string) error {
 	switch {
 	case m == "", strings.HasPrefix(m, "data:image/"):
 		return nil
 	case strings.HasPrefix(m, "//"), strings.HasPrefix(m, `/\`):
-		return errors.New("mark is on another host")
+		return errors.New("it is on another host")
 	case strings.HasPrefix(m, "/"):
 		return nil
 	}
-	return fmt.Errorf("mark %q is neither a path on the page's own origin nor a data:image/ address", m)
+	return fmt.Errorf("%q is neither a path on the page's own origin nor a data:image/ address", m)
 }

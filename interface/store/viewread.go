@@ -72,7 +72,7 @@ func (s *service) view(ctx context.Context, account string, entry catalogue.Entr
 	if err != nil {
 		return view.View{}, err
 	}
-	brand, kit := s.brandOf(ctx, account)
+	brand, kit := s.brandOf(ctx, account, "")
 	return view.Assemble(entry.Contents, shown, l, st.density, brand, kit, st.draw)
 }
 

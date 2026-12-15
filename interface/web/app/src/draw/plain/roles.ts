@@ -34,15 +34,36 @@ function marked<T extends HTMLElement>(role: string, e: T): T {
   return e;
 }
 
-/** The brand: its mark, its name or both, as the option says. Without a mark, the name. */
+/**
+ * The brand: its mark, its name or both, as the option says. Without a mark,
+ * the name. With a mark for dark too, both marks are drawn, each marked with
+ * its mode, and the style sheet shows the one of the mode in force. The marks
+ * are decoration beside the name; alone, they carry the name as their one
+ * text alternative.
+ */
 function brand({ brand, options }: RoleInput): HTMLElement {
   const box = marked("brand", el("div"));
   const show = brand.mark ? options.brand : "name";
   if (show !== "name") {
-    const img = el("img", "mi-mark");
-    img.src = brand.mark!;
-    img.alt = show === "mark" ? brand.name : "";
-    box.append(img);
+    const alt = show === "mark" ? brand.name : "";
+    const image = (src: string, mode?: "light" | "dark"): HTMLImageElement => {
+      const img = el("img", "mi-mark");
+      img.src = src;
+      img.alt = mode ? "" : alt;
+      if (mode) img.dataset.for = mode;
+      return img;
+    };
+    if (brand.markDark) {
+      const marks = el("span", "mi-marks");
+      if (alt) {
+        marks.setAttribute("role", "img");
+        marks.setAttribute("aria-label", alt);
+      }
+      marks.append(image(brand.mark!, "light"), image(brand.markDark, "dark"));
+      box.append(marks);
+    } else {
+      box.append(image(brand.mark!));
+    }
   }
   if (show !== "mark") {
     box.append(el("span", "mi-name", brand.name));
