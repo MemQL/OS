@@ -94,6 +94,15 @@ func TestParseRefuses(t *testing.T) {
 		{"a score above 50", `{"v":1,"looks":{"tonal":50.01}}`, known, "between -50 and 50"},
 		{"a score below -50", `{"v":1,"traits":{"frame=split":-51}}`, known, "between -50 and 50"},
 		{"a score that is not a number", `{"v":1,"looks":{"tonal":"1"}}`, known, "taste"},
+		{"a null score", `{"v":1,"looks":{"tonal":null}}`, known, "not a number"},
+		{"a null v", `{"v":null}`, known, "not a number"},
+		{"a field in another case", `{"v":1,"LOOKS":{"tonal":1}}`, known, `key "LOOKS"`},
+		{"V in capitals", `{"V":1}`, known, `key "V"`},
+		{"a repeated field", `{"v":1,"traits":{"frame=split":1},"traits":{"frame=top":1}}`, known, `key "traits" repeated`},
+		{"a repeated look", `{"v":1,"looks":{"tonal":1,"tonal":-1}}`, known, `key "tonal" repeated`},
+		{"a repeated trait", `{"v":1,"traits":{"frame=split":1,"frame=split":2}}`, known, `key "frame=split" repeated`},
+		{"a repeated kind", `{"v":1,"ways":{"list":"rows","list":"cards"}}`, known, `key "list" repeated`},
+		{"a null way", `{"v":1,"ways":{"list":null}}`, known, "not a string"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -105,6 +114,21 @@ func TestParseRefuses(t *testing.T) {
 				t.Fatalf("error %q lacks %q", err, c.want)
 			}
 		})
+	}
+}
+
+func TestTasteJSONIsCanonical(t *testing.T) {
+	got, err := taste.Parse([]byte(` {"ways":{"list":"rows"}, "v":1,"looks":null,
+		"traits":{"surface=plain":1.50,"frame=split":1e0}} `), known)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"v":1,"looks":{},"traits":{"frame=split":1,"surface=plain":1.5},"ways":{"list":"rows"}}`
+	if string(got.JSON()) != want {
+		t.Fatalf("JSON %s, want %s", got.JSON(), want)
+	}
+	if string((taste.Taste{V: 1}).JSON()) != `{"v":1,"looks":{},"traits":{},"ways":{}}` {
+		t.Fatalf("JSON of a taste with nil maps: %s", (taste.Taste{V: 1}).JSON())
 	}
 }
 

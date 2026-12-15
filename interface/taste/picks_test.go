@@ -71,6 +71,12 @@ func TestParsePicksRefuses(t *testing.T) {
 		{"an id of 81 characters", "[" + pick("list", "layout", []string{strings.Repeat("i", 81)}, "") + "]", "id"},
 		{"an id with a control character", "[" + pick("list", "layout", []string{"ro\nws"}, "") + "]", "id"},
 		{"an id with markup", "[" + pick("list", "layout", []string{"<b>"}, "") + "]", "id"},
+		{"chosen in another case", `[{"kind":"list","step":"layout","shown":["rows"],"Chosen":"rows"}]`, `key "Chosen"`},
+		{"kind in another case", `[{"Kind":"list","step":"layout","shown":["rows"]}]`, `key "Kind"`},
+		{"a repeated field", `[{"kind":"list","kind":"form","step":"layout","shown":["rows"]}]`, `key "kind" repeated`},
+		{"a null kind", `[{"kind":null,"step":"layout","shown":["rows"]}]`, "not a string"},
+		{"a null shown id", `[{"kind":"list","step":"layout","shown":[null]}]`, "not a string"},
+		{"a repeated shown id", "[" + pick("list", "layout", []string{"rows", "cards", "rows"}, "rows") + "]", `"rows" shown twice`},
 		{"chosen not shown", "[" + pick("list", "layout", []string{"rows", "cards"}, "table") + "]", `chosen "table"`},
 		{"a pick that is not an object", `[1]`, "picks"},
 	}
@@ -84,6 +90,33 @@ func TestParsePicksRefuses(t *testing.T) {
 				t.Fatalf("error %q lacks %q", err, c.want)
 			}
 		})
+	}
+}
+
+func TestPicksJSONIsCanonical(t *testing.T) {
+	got, err := taste.ParsePicks([]byte(` [ {"step":"style","kind":"list","shown":["a","b"]} ] `))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `[{"kind":"list","step":"style","shown":["a","b"],"chosen":null}]`
+	if string(taste.PicksJSON(got)) != want {
+		t.Fatalf("JSON %s, want %s", taste.PicksJSON(got), want)
+	}
+	if string(taste.PicksJSON(nil)) != `[]` {
+		t.Fatalf("JSON of no picks: %s", taste.PicksJSON(nil))
+	}
+}
+
+func TestPlainID(t *testing.T) {
+	for _, id := range []string{"a", "rows", "0f9c2d1e-7a51-4b8e", "a_b.c:d/e", strings.Repeat("i", 80)} {
+		if !taste.PlainID(id) {
+			t.Errorf("PlainID(%q) is false", id)
+		}
+	}
+	for _, id := range []string{"", strings.Repeat("i", 81), "a b", "<b>", "ro\nws", "é", "a\"b"} {
+		if taste.PlainID(id) {
+			t.Errorf("PlainID(%q) is true", id)
+		}
 	}
 }
 

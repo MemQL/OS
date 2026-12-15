@@ -46,7 +46,7 @@ func Parse(raw []byte, k Known) (Taste, error) {
 		return Taste{}, fmt.Errorf("taste: %d bytes, more than %d", len(raw), maxBytes)
 	}
 	var t Taste
-	if err := decodeStrict(raw, '{', "an object", &t); err != nil {
+	if err := decodeStrict(raw, '{', "an object", tasteForm, &t); err != nil {
 		return Taste{}, fmt.Errorf("taste: %w", err)
 	}
 	if t.V != 1 {
@@ -106,11 +106,14 @@ func score(what string, v float64) error {
 	return nil
 }
 
-// decodeStrict reads one JSON value that opens with the given byte, refusing
-// unknown fields and data after it.
-func decodeStrict(raw []byte, opens byte, what string, v any) error {
+// decodeStrict reads one JSON value that opens with the given byte and keeps
+// to the form f, refusing unknown fields and data after it.
+func decodeStrict(raw []byte, opens byte, what string, f *form, v any) error {
 	if trimmed := bytes.TrimLeft(raw, " \t\r\n"); len(trimmed) == 0 || trimmed[0] != opens {
 		return fmt.Errorf("not %s", what)
+	}
+	if err := checkForm(raw, f); err != nil {
+		return err
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
@@ -121,6 +124,24 @@ func decodeStrict(raw []byte, opens byte, what string, v any) error {
 		return errors.New("data after the value")
 	}
 	return nil
+}
+
+// JSON is the taste in the form the instance saves: its maps are never
+// null. It panics on a score that is not finite, which Parse never returns.
+func (t Taste) JSON() []byte {
+	for _, m := range []*map[string]float64{&t.Looks, &t.Traits} {
+		if *m == nil {
+			*m = map[string]float64{}
+		}
+	}
+	if t.Ways == nil {
+		t.Ways = map[string]string{}
+	}
+	data, err := json.Marshal(t)
+	if err != nil {
+		panic(err)
+	}
+	return data
 }
 
 // Empty reports whether the taste says nothing about layout: no trait and no
