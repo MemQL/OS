@@ -12,6 +12,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/MemQL/Engine/component/auth"
@@ -109,6 +112,9 @@ type Worker struct {
 	// holder answers which row holds a hostname in the instance's register,
 	// and false when none does (memql.Hostnames.Holder).
 	holder func(ctx context.Context, host string) (string, bool, error)
+	// maxAudience is the most people an audience takes through a site's
+	// form (maxAudienceFromEnv).
+	maxAudience int
 }
 
 func init() {
@@ -148,6 +154,8 @@ func init() {
 			logger: p.Logger,
 			now:    time.Now,
 			holder: engine.Hostnames().Holder,
+
+			maxAudience: maxAudienceFromEnv(),
 		}, nil
 	})
 }
@@ -167,6 +175,7 @@ func (w *Worker) Capabilities() []memql.IntegrationCapability {
 		{Name: "linkKey", Description: "Make the instance's link key, or rotate it", Handler: w.handleLinkKey},
 		{Name: "setLinkHost", Description: "Set the host an organization's email links open on", Handler: w.handleSetLinkHost},
 		{Name: "configureNewsletter", Description: "Bind a site's newsletter form to an audience of its organization", Handler: w.handleConfigureNewsletter},
+		{Name: "subscribe", Description: "Sign a person up to a site's newsletter through the site's form", Handler: w.handleSubscribe},
 	}
 }
 
@@ -230,4 +239,18 @@ func resultNode(kind string, payload map[string]any) ([]memorynodes.MemoryNode, 
 		CreatedAt: time.Now().UTC(),
 		Payload:   body,
 	}}, nil
+}
+
+// defaultMaxAudience is the most people an audience takes through a site's
+// form, unless the instance says otherwise. A list this large is more often a
+// mistake than an intent.
+const defaultMaxAudience = 250000
+
+// maxAudienceFromEnv is MEMQL_CAMPAIGNS_MAX_AUDIENCE when it is a positive
+// integer, and defaultMaxAudience otherwise.
+func maxAudienceFromEnv() int {
+	if n, err := strconv.Atoi(strings.TrimSpace(os.Getenv("MEMQL_CAMPAIGNS_MAX_AUDIENCE"))); err == nil && n > 0 {
+		return n
+	}
+	return defaultMaxAudience
 }

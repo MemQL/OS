@@ -695,3 +695,57 @@ func objectField(m map[string]any, key string) map[string]any {
 	}
 	return nil
 }
+
+// count runs a count query and answers its count, and whether that count is
+// only a floor: the engine says atLeast when the rows it counted reached its
+// read window. The read is fresh.
+func (s *Store) count(ctx context.Context, op string, args map[string]any) (n int, atLeast bool, err error) {
+	res, err := s.execute(memql.ContextWithFreshRead(ctx), "query "+op, args)
+	if err != nil {
+		return 0, false, err
+	}
+	for _, row := range memql.MaterializeRows(res) {
+		if _, ok := row["count"]; ok {
+			atLeast, _ = row["atLeast"].(bool)
+			return integer(row, "count"), atLeast, nil
+		}
+	}
+	return 0, false, fmt.Errorf("campaigns: query %s answered no count", op)
+}
+
+// RosterPage reads one page of an audience's people, oldest first, in every
+// subscription state, and the cursor of the next page, "" after the last.
+func (s *Store) RosterPage(ctx context.Context, audienceID, cursor string) ([]Recipient, string, error) {
+	rows, next, err := s.serverPage(ctx, "audienceRosterForSend", map[string]any{"audienceId": bare(audienceID)}, cursor)
+	if err != nil {
+		return nil, "", err
+	}
+	return recipientsFromRows(rows), next, nil
+}
+
+// RosterSize is how many people an audience holds, exactly: its count, and
+// where the count is only a floor, the length of a walk of the whole roster.
+// A floor would let an audience past its ceiling.
+func (s *Store) RosterSize(ctx context.Context, audienceID string) (int, error) {
+	n, atLeast, err := s.count(ctx, "audienceRosterSize", map[string]any{"audienceId": bare(audienceID)})
+	if err != nil || !atLeast {
+		return n, err
+	}
+	total, cursor := 0, ""
+	seen := map[string]bool{}
+	for {
+		page, next, err := s.RosterPage(ctx, audienceID, cursor)
+		if err != nil {
+			return 0, err
+		}
+		total += len(page)
+		if next == "" {
+			return total, nil
+		}
+		if seen[next] {
+			return 0, errors.New("campaigns: audience count pagination repeated a cursor")
+		}
+		seen[next] = true
+		cursor = next
+	}
+}

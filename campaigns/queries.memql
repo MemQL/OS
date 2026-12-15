@@ -458,3 +458,26 @@ query emailLinks emailLinksForAccount {
   filter  row => (row.accountId == canonicalId(args.accountId, "account") || row.accountId == shortId(args.accountId))
   shape   emailLinksFull
 }
+
+/// The consent event of one id: a sign-up asked again reads the grant it wrote, so the grant's date
+/// never moves.
+@actor
+query consentEvent newsletterConsentById {
+  args { eventId string! }
+  filter row => row.id == args.eventId
+  shape consentEventFull
+}
+
+/// One page of an audience's people, oldest first, in every subscription state: what an exact size
+/// walks once the audience's count reaches the engine's window.
+@actor
+query recipient audienceRosterForSend {
+  args {
+    audienceId  string!
+  }
+  filter    row => true
+                && row.audienceId == args.audienceId
+  sort      "row.createdAt", "asc"
+  paginate  500
+  shape     recipientFull
+}

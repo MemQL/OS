@@ -91,3 +91,29 @@ func EmailDomain(addr string) string {
 	}
 	return normalized[strings.LastIndex(normalized, "@")+1:]
 }
+
+// plausibleAddress reports whether a normalized address is shaped like one a
+// person can be mailed at: the check NormalizeEmail leaves out, because
+// NormalizeEmail is a stored format and stays minimal. One @ with something
+// before it; no space, comma, semicolon, angle bracket or quote; and a domain
+// with a dot that has a label on each side of it, so "a@localhost", which no
+// mail from outside its own machine reaches, is refused.
+//
+// Shape only: no lookup of the domain and no syntax library. A stricter
+// check refuses addresses that deliver, and whether an address exists is for
+// its bounces to say.
+func plausibleAddress(normalized string) bool {
+	at := strings.LastIndex(normalized, "@")
+	if at <= 0 || at == len(normalized)-1 {
+		return false
+	}
+	local, domain := normalized[:at], normalized[at+1:]
+	if strings.ContainsAny(normalized, " \t\r\n,;<>\"") || strings.Contains(local, "@") {
+		return false
+	}
+	dot := strings.LastIndex(domain, ".")
+	if dot <= 0 || dot == len(domain)-1 {
+		return false
+	}
+	return !strings.Contains(domain, "..") && !strings.HasPrefix(domain, ".")
+}

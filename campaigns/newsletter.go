@@ -2,8 +2,9 @@ package campaigns
 
 // newsletter.go -- a site's newsletter form: the binding of one site to the
 // audience its sign-ups join, with the consent sentence its form shows
-// (campaignConfigureNewsletter). A binding never touches the site's switch:
-// whether a site answers its forms at all is os-deploy shopper-forms'.
+// (campaignConfigureNewsletter), and the sign-up the form posts
+// (campaignSubscribe). A binding never touches the site's switch: whether a
+// site answers its forms at all is os-deploy shopper-forms'.
 
 import (
 	"context"
@@ -15,6 +16,7 @@ import (
 	"github.com/MemQL/Engine/component/auth"
 	memorynodes "github.com/MemQL/Engine/component/database/memory-nodes"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/deployables/shopper"
 )
 
 // newsletterLockPrefix begins the key of every newsletter lock.
@@ -196,4 +198,372 @@ func newsletterReceipt(row map[string]any) ([]memorynodes.MemoryNode, error) {
 		"revision":     templateTime(row["createdAt"]).UTC().Format(time.RFC3339Nano),
 		"enabled":      booleanOr(row, "enabled", false),
 	})
+}
+
+// The form a site's visitors post to sign up to its newsletter, as the
+// storefront posts it: an address, a name if they give one, the consent box,
+// and the revision of the binding the page was built from. The sites node
+// stamps the site, the store in force and a new submission, and runs the
+// sign-up as the site's owner in the site's organization.
+func init() {
+	shopper.RegisterForm(shopper.Form{
+		App: "campaigns", Name: "subscribe", Construct: "campaignSubscribe", Kind: shopper.KindBuiltin,
+		Description: "Sign up to the newsletter of the site's organization, with the person's consent.",
+		Fields: []shopper.Field{
+			{Name: "email", Required: true, MaxLength: 320, Description: "The address to sign up."},
+			{Name: "displayName", MaxLength: 120, Description: "The name to greet the person by, when they give one."},
+			{Name: "consent", Required: true, MaxLength: 3, Enum: []string{"yes"}, Description: "yes: the person agrees to receive the newsletter."},
+			{Name: "consentRevision", Required: true, MaxLength: 64, Description: "The revision of the binding the form was built from, as os-deploy newsletter printed it."},
+		},
+		RedirectOK: "/newsletter/thank-you", RedirectError: "/newsletter/problem",
+	})
+}
+
+// What a sign-up is told. None carries what was posted.
+var (
+	errSignupInput       = refusal("enter an email address and agree to receive the newsletter")
+	errSignupUnavailable = refusal("newsletter signups are unavailable for this deployable")
+	errSignupChanged     = refusal("the signup form changed; refresh it before subscribing")
+	errSignupUndecidable = refusal("this newsletter cannot take new subscriptions right now; please try again later")
+	errSignupFull        = refusal("this newsletter cannot accept more subscribers right now")
+	errSignupAudience    = refusal("the audience is no longer readable")
+	// errSignupUncoordinated is a node that cannot take the locks a sign-up
+	// writes under: the node's fault, not the person's.
+	errSignupUncoordinated = errors.New("signup coordination is unavailable")
+)
+
+// signupsBusy is what a person is told when a sign-up could not take the
+// site's and the audience's locks in time, or took them and ran out of its
+// time under them: nothing more was written, and posting again is safe.
+const signupsBusy = refusal("Too many signups at once. Try again in a moment.")
+
+// signupLockedPhase is the most a sign-up spends under its locks. The server
+// lets a gate's session sit idle in its transaction for minutes before it
+// ends it (database.DefaultGateIdleInTxTimeout), and this keeps every phase
+// far inside that, so the locks are not ended under a sign-up still at work.
+// Past it the phase's context ends, and every read under the locks with it;
+// no write starts, and the person is told signupsBusy. A variable only so a
+// test can shorten it.
+var signupLockedPhase = 30 * time.Second
+
+// newsletterSignupID is the id of one address's sign-up to one audience: an
+// address signs up to an audience once, through whichever site's form.
+func newsletterSignupID(audience, address string) string {
+	return sha256Hex("newsletter-signup\x00" + bare(audience) + "\x00" + NormalizeEmail(address))
+}
+
+// subscribeBinding reads the site's binding and the site, and holds them to
+// the post: sign-ups on, the site's switch on and the site not disabled, the
+// caller the site's owner, the binding in the site's organization, and the
+// store the post was stamped with the binding's and the site's own. Owners
+// compare bare: through the sites node the caller is the owner as the site row
+// holds it. Then the form must have been built from the binding's revision,
+// and the caller must be able to send in its organization. It answers the
+// binding, whose audience the sign-up is for. It runs before the locks, to
+// learn the audience, and again under them, where the binding must still be
+// the one the form was built from.
+func (w *Worker) subscribeBinding(ctx context.Context, args map[string]any, siteID string) (map[string]any, error) {
+	row, err := w.newsletterRow(ctx, "newsletterForSite", "siteId", siteID)
+	if err != nil {
+		return nil, err
+	}
+	site, err := w.newsletterRow(ctx, "siteById", "siteId", siteID)
+	if err != nil {
+		return nil, err
+	}
+	store := bare(str(row, "storeId"))
+	if row == nil || site == nil || !booleanOr(row, "enabled", false) || !booleanOr(site, "shopperForms", false) ||
+		str(site, "status") == "disabled" || bare(str(site, "ownerUserId")) != bare(callerUserID(ctx)) ||
+		!sameOrganization(str(row, "accountId"), str(site, "accountId")) ||
+		bare(argString(args, "storeId")) != store || bare(str(objectField(site, "binding"), "storeId")) != store {
+		return nil, errSignupUnavailable
+	}
+	if !templateTime(row["createdAt"]).Equal(templateTime(args["consentRevision"])) {
+		return nil, errSignupChanged
+	}
+	if err := w.requireSendAuthority(ctx, str(row, "accountId")); err != nil {
+		return nil, err
+	}
+	return row, nil
+}
+
+// signupSettled reports whether a sign-up has nothing left to write: the
+// address signed up to the audience already, or its organization may not mail
+// it (SuppressionForSend). A repeated sign-up clears neither.
+func (w *Worker) signupSettled(ctx context.Context, row map[string]any, signupID, address string) (bool, error) {
+	existing, err := w.newsletterRow(ctx, "newsletterSignupById", "signupId", signupID)
+	if err != nil || existing != nil {
+		return existing != nil, err
+	}
+	_, suppressed, err := w.store.SuppressionForSend(ctx, str(row, "accountId"), EmailDigest(address))
+	return suppressed, err
+}
+
+// handleSubscribe is campaignSubscribe, the sign-up a site's form posts: one
+// person, by their own choice, to the audience the site's binding names. The
+// sites node stamps the site, its store and the submission, and runs it as the
+// site's owner in the site's organization; what else the post says about where
+// it goes is never read.
+//
+// Its order is the design. A sign-up writes under two locks, the site's and
+// then the audience's, and everything slow happens before it takes them:
+//
+//  1. no lock: the form's values; the binding, which names the audience; the
+//     answers that need no lock (an address that signed up already, or that
+//     its organization may not mail); the rows the mailbox holds; for a new
+//     mailbox, the audience's size against its ceiling; and the binding's
+//     audience and the caller's right to send;
+//  2. the locks, site then audience, the order every newsletter change takes
+//     them in;
+//  3. under them, for at most signupLockedPhase, only what must be exact when
+//     the writes happen: the binding again, which must still be the one the
+//     form was built from; the settled answers again; for a new mailbox, its
+//     rows and the audience's size again, since sign-ups beside this one
+//     decided on the same rows; the audience; the consent already given; and
+//     then the writes.
+//
+// The writes are the consent, then the person, then the sign-up, each keyed
+// by the sign-up, so one asked again after a partial write finishes it and
+// never writes a second. Before each one the gate is asked whether the locks
+// are still held, and a write once started is waited for, past the phase's end
+// and past the person leaving, so it commits while they are held
+// (detachedWrite). A sign-up that cannot take the locks in time, whose locks
+// were ended, or that ran out of its time under them is told signupsBusy, and
+// starts no write after that.
+func (w *Worker) handleSubscribe(ctx context.Context, args map[string]any, _ int) ([]memorynodes.MemoryNode, error) {
+	ctx = memql.ContextWithFreshRead(ctx)
+	address := NormalizeEmail(argString(args, "email"))
+	name := strings.TrimSpace(argString(args, "displayName"))
+	if !plausibleAddress(address) || len(address) > 320 || len(name) > 120 || strings.IndexFunc(name, unicode.IsControl) >= 0 ||
+		argString(args, "consent") != "yes" {
+		return nil, errSignupInput
+	}
+	if w.hold == nil {
+		return nil, errSignupUncoordinated
+	}
+	siteID := bare(argString(args, "siteId"))
+	accepted := func() ([]memorynodes.MemoryNode, error) {
+		return resultNode("campaignSubscription", map[string]any{"accepted": true})
+	}
+
+	// 1. Before the locks.
+	row, err := w.subscribeBinding(ctx, args, siteID)
+	if err != nil {
+		return nil, err
+	}
+	audienceID := bare(str(row, "audienceId"))
+	signupID := newsletterSignupID(audienceID, address)
+	if settled, err := w.signupSettled(ctx, row, signupID, address); err != nil {
+		return nil, err
+	} else if settled {
+		return accepted()
+	}
+	// A form never reopens a mailbox that opted out: any of its rows that did
+	// refuses it. A mailbox whose rows fill the read cannot be ruled out, and
+	// is refused until it can be.
+	members, err := w.store.MailboxMembers(ctx, audienceID, address)
+	if errors.Is(err, ErrMailboxUndecidable) {
+		w.warnSignup("campaigns: a sign-up could not be checked against the audience's opt-outs, so it was not taken",
+			"audience", audienceID, "error", err)
+		return nil, errSignupUndecidable
+	}
+	if err != nil {
+		return nil, err
+	}
+	member, found, optedOut := mailboxVerdict(members)
+	if optedOut || found && member.SubscriptionStatus == "pending" {
+		return accepted()
+	}
+	// Only a new member can take the audience past its ceiling.
+	if !found {
+		size, err := w.store.RosterSize(ctx, audienceID)
+		if err != nil {
+			return nil, err
+		}
+		if size >= w.maxAudience {
+			return nil, errSignupFull
+		}
+	}
+	if err := w.newsletterPreflight(ctx, row); err != nil {
+		return nil, err
+	}
+
+	// 2. The locks, in one transaction, site then audience. They are taken on
+	// a context the request's end does not reach: a person who leaves while a
+	// write runs must not end the transaction that holds them. A request
+	// already over takes none.
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	hold, err := w.hold(context.WithoutCancel(ctx), newsletterLock("site", siteID), newsletterLock("audience", audienceID))
+	if errors.Is(err, memql.ErrWriteGateBusy) {
+		w.warnSignup("campaigns: a sign-up could not take the site's locks in time, so it was not taken",
+			"site", siteID, "audience", audienceID)
+		return nil, signupsBusy
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer hold.Release()
+
+	// 3. Under the locks, for at most signupLockedPhase. Past it the phase's
+	// context ends, every read under the locks with it, and no write starts.
+	locked, endPhase := context.WithTimeout(ctx, signupLockedPhase)
+	defer endPhase()
+	fail := func(err error) error {
+		if !signupContextEnded(ctx) && signupContextEnded(locked) {
+			w.warnSignup("campaigns: a sign-up ran past its time under the site's locks, so it was not taken",
+				"site", siteID, "audience", audienceID, "limit", signupLockedPhase.String())
+			return signupsBusy
+		}
+		return err
+	}
+	// write makes one write the locks protect: only once the gate says they
+	// are still held, for the server may have ended the gate's session without
+	// a word to its holder, and on a context neither the phase nor the person
+	// can end mid-write.
+	write := func(do func(context.Context) error) error {
+		if err := hold.Verify(locked); err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			w.warnSignup("campaigns: a sign-up's locks were gone, or its time under them was up, before it wrote, so it was not taken",
+				"site", siteID, "audience", audienceID, "error", err)
+			return signupsBusy
+		}
+		if err := detachedWrite(locked, do); err != nil {
+			return fail(err)
+		}
+		return nil
+	}
+	if row, err = w.subscribeBinding(locked, args, siteID); err != nil {
+		return nil, fail(err)
+	}
+	if bare(str(row, "audienceId")) != audienceID {
+		return nil, errSignupChanged
+	}
+	if settled, err := w.signupSettled(locked, row, signupID, address); err != nil {
+		return nil, fail(err)
+	} else if settled {
+		return accepted()
+	}
+	if !found {
+		// Two decisions made before the locks are made again under the
+		// audience's, since sign-ups beside this one made them on the same
+		// rows: that the mailbox is new, for another path may have added it
+		// since, and that the audience has room. Both before the consent is
+		// written, so a refused sign-up leaves nothing.
+		fresh, err := w.store.RecipientsInAudienceByDigest(locked, audienceID, EmailDigest(address))
+		if errors.Is(err, ErrMailboxUndecidable) {
+			return nil, signupsBusy
+		}
+		if err != nil {
+			return nil, fail(err)
+		}
+		if held := holdingMailbox(fresh, address); len(held) > 0 {
+			member, found, optedOut = mailboxVerdict(held)
+			if optedOut {
+				return accepted()
+			}
+		}
+		if !found {
+			size, err := w.store.RosterSize(locked, audienceID)
+			if err != nil {
+				return nil, fail(err)
+			}
+			if size >= w.maxAudience {
+				return nil, errSignupFull
+			}
+		}
+	}
+	audience, audienceFound, err := w.store.AudienceByID(locked, audienceID)
+	if err != nil {
+		return nil, fail(err)
+	}
+	if !audienceFound {
+		return nil, errSignupAudience
+	}
+	pending := audience.Confirmation == "required"
+	if found && (pending || member.SubscriptionStatus == "pending") {
+		return accepted()
+	}
+	// The consent lands first, by the address's digest, so no person is
+	// mailable without it. A grant already written for this sign-up is read
+	// and kept, so a retry never moves its date.
+	account := bare(str(row, "accountId"))
+	eventID := sha256Hex("newsletter-consent\x00" + signupID)
+	consent, err := w.newsletterRow(locked, "newsletterConsentById", "eventId", eventID)
+	if err != nil {
+		return nil, fail(err)
+	}
+	// One instant, to the second as a consent event keeps it, for the grant
+	// and the sign-up's requestedAt. The grant names no recipient: it is
+	// written before the person is.
+	requestedAt := w.nowUTC().Truncate(time.Second)
+	if consent == nil && !pending {
+		if err := write(func(ctx context.Context) error {
+			return w.store.RecordConsent(ctx, ConsentGrant, ConsentRecord{
+				EventID: eventID, EmailDigest: EmailDigest(address), Source: "signup", AccountID: account, OccurredAt: requestedAt,
+			})
+		}); err != nil {
+			return nil, err
+		}
+	} else if consent != nil {
+		requestedAt = templateTime(consent["occurredAt"])
+	}
+	recipientID := member.ID
+	if !found {
+		recipientID = sha256Hex("newsletter-recipient\x00" + signupID)
+		status := "subscribed"
+		if pending {
+			status = "pending"
+		}
+		if err := write(func(ctx context.Context) error {
+			return w.store.AddRecipient(ctx, recipientID, audienceID, address, name, "signup", account, status, nil)
+		}); err != nil {
+			return nil, err
+		}
+	}
+	values := map[string]any{
+		"status":          "none",
+		"signupId":        signupID,
+		"newsletterId":    bare(str(row, "id")),
+		"siteId":          siteID,
+		"storeId":         bare(str(row, "storeId")),
+		"accountId":       accountRef(account),
+		"audienceId":      audienceID,
+		"recipientId":     bare(recipientID),
+		"emailDigest":     EmailDigest(address),
+		"email":           address,
+		"displayName":     name,
+		"submissionId":    argString(args, "submissionId"),
+		"consentText":     str(row, "consentText"),
+		"consentRevision": templateTime(row["createdAt"]).UTC().Format(time.RFC3339Nano),
+		"requestedAt":     requestedAt.UTC().Format(time.RFC3339Nano),
+	}
+	if err := write(func(ctx context.Context) error {
+		return w.store.write(ctx, "recordNewsletterSignup", signupID, account, values)
+	}); err != nil {
+		return nil, err
+	}
+	return accepted()
+}
+
+// signupContextEnded reports whether ctx is over, by its deadline as well as
+// its end: a read can reach the deadline before the context's timer has run
+// to say so, and that is still the end of the phase.
+func signupContextEnded(ctx context.Context) bool {
+	if ctx.Err() != nil {
+		return true
+	}
+	deadline, ok := ctx.Deadline()
+	return ok && !time.Now().Before(deadline)
+}
+
+// warnSignup logs why a sign-up was not taken, for the node's reasons: never
+// with what the person posted.
+func (w *Worker) warnSignup(msg string, args ...any) {
+	if w.logger != nil {
+		w.logger.Warn(msg, args...)
+	}
 }

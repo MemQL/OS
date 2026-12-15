@@ -174,3 +174,30 @@ func TestCampaignsBuiltinContracts(t *testing.T) {
 		}
 	}
 }
+
+// A person's sign-up is the site's form's: the sites node runs its builtin as
+// the site's owner, so it names no SDK and no capability, and its handler
+// refuses anyone but the site's owner. The two reads it adds are the
+// caller's.
+func TestCampaignsSignupContracts(t *testing.T) {
+	annotations, body := appDecl(t, "campaigns", "builtins", "builtin campaignSubscribe")
+	if want := []string{`@executor("integration.campaigns.subscribe")`}; !slices.Equal(annotations, want) {
+		t.Errorf("campaignSubscribe is annotated %v, want %v", annotations, want)
+	}
+	if got, want := strings.Join(body, " "), "siteId string! storeId string! submissionId string! email string! displayName string consent string! consentRevision string!"; got != want {
+		t.Errorf("campaignSubscribe takes %q, want %q", got, want)
+	}
+	for _, tc := range []struct{ header, body string }{
+		{"query consentEvent newsletterConsentById", "args { eventId string! } filter row => row.id == args.eventId shape consentEventFull"},
+		{"query recipient audienceRosterForSend",
+			`args { audienceId string! } filter row => true && row.audienceId == args.audienceId sort "row.createdAt", "asc" paginate 500 shape recipientFull`},
+	} {
+		annotations, body := appDecl(t, "campaigns", "queries", tc.header)
+		if want := []string{"@actor"}; !slices.Equal(annotations, want) {
+			t.Errorf("%s is annotated %v, want %v", tc.header, annotations, want)
+		}
+		if got := strings.Join(body, " "); got != tc.body {
+			t.Errorf("%s is %q, want %q", tc.header, got, tc.body)
+		}
+	}
+}

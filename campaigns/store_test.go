@@ -234,3 +234,72 @@ func TestWritersNameTheirAccountCanonically(t *testing.T) {
 		}
 	}
 }
+
+// rosterCountEngine answers each statement with the next of its answers, in
+// order: a roster page's cursor rides on its context, not its statement, so
+// pages are told apart by when they are asked.
+type rosterCountEngine struct {
+	answers    []fakeAnswer
+	statements []string
+}
+
+func (e *rosterCountEngine) Execute(_ context.Context, statement string) (*memql.ExecuteResult, error) {
+	e.statements = append(e.statements, statement)
+	if len(e.answers) == 0 {
+		return nil, errors.New("no answer is left for " + statement)
+	}
+	answer := e.answers[0]
+	e.answers = e.answers[1:]
+	rows := make([]any, len(answer.rows))
+	for i, row := range answer.rows {
+		rows[i] = row
+	}
+	result := memql.NewResultWithOutput(rows)
+	if answer.hasMore || answer.cursor != "" {
+		result.Meta = &memql.ResultMeta{HasMore: answer.hasMore, Cursor: answer.cursor}
+	}
+	return result, nil
+}
+
+func TestRosterSizeIsExactPastTheCountWindow(t *testing.T) {
+	// page is a page of n people, with the cursor of the next, "" for the
+	// last.
+	page := func(n int, next string) fakeAnswer {
+		rows := make([]map[string]any, n)
+		for i := range rows {
+			rows[i] = recipientRow("roster", "self")
+		}
+		return fakeAnswer{rows: rows, hasMore: next != "", cursor: next}
+	}
+	count := func(n int, atLeast bool) fakeAnswer {
+		return fakeAnswer{rows: []map[string]any{{"count": n, "atLeast": atLeast}}}
+	}
+	const counted, walked = `query audienceRosterSize(audienceId: "aud-1")`, `query audienceRosterForSend(audienceId: "aud-1")`
+
+	t.Run("under the window", func(t *testing.T) {
+		e := &rosterCountEngine{answers: []fakeAnswer{count(3, false)}}
+		n, err := NewStore(e).RosterSize(context.Background(), "v1:campaigns:audience:aud-1")
+		if err != nil || n != 3 {
+			t.Fatalf("the size is %d, %v; want 3", n, err)
+		}
+		if len(e.statements) != 1 || e.statements[0] != counted {
+			t.Errorf("the size asked %v, want the count alone", e.statements)
+		}
+	})
+	t.Run("past it", func(t *testing.T) {
+		e := &rosterCountEngine{answers: []fakeAnswer{count(5000, true), page(500, "after-500"), page(500, "after-1000"), page(7, "")}}
+		n, err := NewStore(e).RosterSize(context.Background(), "aud-1")
+		if err != nil || n != 1007 {
+			t.Fatalf("the size is %d, %v; want 1007", n, err)
+		}
+		if want := []string{counted, walked, walked, walked}; strings.Join(e.statements, "\n") != strings.Join(want, "\n") {
+			t.Errorf("the size asked %v, want the count and three pages", e.statements)
+		}
+	})
+	t.Run("a cursor that repeats", func(t *testing.T) {
+		e := &rosterCountEngine{answers: []fakeAnswer{count(5000, true), page(500, "after-500"), page(500, "after-500")}}
+		if n, err := NewStore(e).RosterSize(context.Background(), "aud-1"); err == nil || !strings.Contains(err.Error(), "audience count pagination repeated a cursor") {
+			t.Fatalf("the size is %d, %v; want the walk refused for its repeated cursor", n, err)
+		}
+	})
+}
