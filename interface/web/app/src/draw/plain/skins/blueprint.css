@@ -1,6 +1,7 @@
 /* Blueprint: a fine grid on the page, panels and controls as thin outlines
    with no fill whose lines run on past their corners, dashed dividers, and
-   labels in spaced monospaced capitals. Precise and technical.
+   labels in spaced monospaced capitals. Precise and technical. The one
+   filled block is the primary action, inked in the accent.
 
    The grid joins two surfaces, so every ink holds on it at every point.
    A panel's lines are drawn under its contents, which stand a layer above
@@ -119,15 +120,15 @@
     transition-property: background-color, border-color, color, box-shadow;
   }
 
-  /* The primary: a heavy double outline, as a drawing marks what
-     matters; solid wash under the pointer. */
+  /* The primary: the one inked block of the drawing, square, with its
+     edge kept so it holds against the paper where the accent is pale. */
   .mi-action[data-weight="primary"] {
-    background-color: var(--mi-c-background);
-    color: var(--mi-c-accentText);
-    border: 3px double var(--mi-c-accentEdge);
+    background-color: var(--mi-c-accent);
+    color: var(--mi-c-onAccent);
+    border-color: var(--mi-c-accentEdge);
   }
 
-  .mi-action[data-weight="primary"]:hover { background-color: var(--mi-c-wash); }
+  .mi-action[data-weight="primary"]:hover { box-shadow: 3px 3px 0 var(--mi-c-lineStrong); }
 
   .mi-action[data-weight="secondary"] {
     background-color: var(--mi-c-background);
@@ -185,7 +186,13 @@
 
   .mi-preview { outline: var(--mi-line) solid var(--mi-c-line); }
 
-  .mi-item-actions .mi-action[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--mi-c-background); }
+  /* A pressed item toggle is marked, not inked, so it never outweighs the
+     step's primary: a wash under a heavy double edge. */
+  .mi-item-actions .mi-action[aria-pressed="true"] {
+    background-color: var(--mi-c-wash);
+    color: var(--mi-c-accentText);
+    border: 3px double var(--mi-c-accentEdge);
+  }
 
   :scope :focus-visible { outline-style: dashed; }
 
