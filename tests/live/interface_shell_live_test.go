@@ -118,9 +118,13 @@ func TestInterfaceShellLive(t *testing.T) {
 		t.Errorf("HEAD /: status %d, %d bytes", a.status, len(a.body))
 	}
 
-	// Its code, with a tag, and 304 when the tag matches.
+	// Its code, with a tag, and 304 when the tag matches: the page's own, and
+	// the pieces', which the page loads when a screen first has a piece.
 	size := 0
-	for path, contentType := range map[string]string{"/app.js": "text/javascript; charset=utf-8", "/app.css": "text/css; charset=utf-8"} {
+	for path, contentType := range map[string]string{
+		"/app.js": "text/javascript; charset=utf-8", "/app.css": "text/css; charset=utf-8",
+		"/pieces.js": "text/javascript; charset=utf-8", "/pieces.css": "text/css; charset=utf-8",
+	} {
 		a := askNode(t, ctx, sites, http.MethodGet, path, nil)
 		tag := a.header.Get("ETag")
 		if a.status != http.StatusOK || len(a.body) == 0 || tag == "" {
@@ -129,7 +133,9 @@ func TestInterfaceShellLive(t *testing.T) {
 		if a.header.Get("Content-Type") != contentType || a.header.Get("Cache-Control") != "no-cache" {
 			t.Errorf("GET %s: Content-Type %q, Cache-Control %q", path, a.header.Get("Content-Type"), a.header.Get("Cache-Control"))
 		}
-		size += gzippedSize(t, a.body)
+		if strings.HasPrefix(path, "/app.") {
+			size += gzippedSize(t, a.body)
+		}
 		again := askNode(t, ctx, sites, http.MethodGet, path, map[string]string{"If-None-Match": tag})
 		if again.status != http.StatusNotModified || len(again.body) != 0 {
 			t.Errorf("GET %s with its tag: status %d, %d bytes", path, again.status, len(again.body))
@@ -234,7 +240,8 @@ func TestInterfaceShellLive(t *testing.T) {
 	// The page's code and documents come gzipped when asked, from 1024
 	// bytes; a smaller one comes as it is. The expected encoding follows the
 	// plain body's length, so a file that grows past 1024 bytes stays right.
-	for _, path := range []string{"/app.js", "/app.css", "/welcome.js", "/welcome.css", "/_interface/welcome"} {
+	// A file of code gzipped carries the gzipped form's own tag.
+	for _, path := range []string{"/app.js", "/app.css", "/welcome.js", "/welcome.css", "/pieces.js", "/pieces.css", "/_interface/welcome"} {
 		plain := askNode(t, ctx, sites, http.MethodGet, path, map[string]string{"Accept-Encoding": "identity"})
 		encoding := ""
 		if len(plain.body) >= 1024 {
@@ -245,6 +252,15 @@ func TestInterfaceShellLive(t *testing.T) {
 			zipped.header.Get("Content-Length") != strconv.Itoa(len(zipped.body)) {
 			t.Errorf("GET %s (%d bytes) with gzip: status %d, Content-Encoding %q (want %q), Vary %q, Content-Length %q for %d bytes", path, len(plain.body), zipped.status,
 				zipped.header.Get("Content-Encoding"), encoding, zipped.header.Get("Vary"), zipped.header.Get("Content-Length"), len(zipped.body))
+		}
+		if strings.HasSuffix(path, ".js") || strings.HasSuffix(path, ".css") {
+			tag, want := plain.header.Get("ETag"), plain.header.Get("ETag")
+			if encoding == "gzip" {
+				want = strings.TrimSuffix(tag, `"`) + `-gzip"`
+			}
+			if tag == "" || zipped.header.Get("ETag") != want {
+				t.Errorf("GET %s with gzip: ETag %q, want %q (its tag plain is %q)", path, zipped.header.Get("ETag"), want, tag)
+			}
 		}
 	}
 
@@ -259,7 +275,7 @@ func TestInterfaceShellLive(t *testing.T) {
 	}
 
 	// The API node does not serve the page.
-	for _, path := range append(pagePaths, "/app.js", "/welcome.js", "/_interface/settings.json", "/_interface/view?screen=identity/sign-in", "/_interface/welcome") {
+	for _, path := range append(pagePaths, "/app.js", "/welcome.js", "/pieces.js", "/pieces.css", "/_interface/settings.json", "/_interface/view?screen=identity/sign-in", "/_interface/welcome") {
 		a := askNode(t, ctx, api, http.MethodGet, path, nil)
 		if a.status == http.StatusOK || bytes.Equal(a.body, page) || bytes.Equal(a.body, settings.body) {
 			t.Errorf("the API node answers GET %s with status %d, %.80q", path, a.status, a.body)
