@@ -33,6 +33,8 @@ var (
 	errNewsletterConsent   = refusal("write a short consent sentence for the signup form (10–1000 characters)")
 	errNewsletterMoved     = refusal("a newsletter cannot change organizations")
 	errNewsletterAudience  = refusal("choose an active audience in this organization")
+	errNewsletterTesting   = refusal("choose an active audience in this organization for the testing list")
+	errNewsletterApart     = refusal("choose a testing list other than the newsletter's audience")
 	errNewsletterChanged   = refusal("this newsletter changed; reload before saving")
 	errNewsletterLocked    = refusal("Someone else is changing this newsletter. Try again in a moment.")
 	// errNewsletterNoRevision is a stored binding whose revision reads as no
@@ -80,9 +82,12 @@ func (w *Worker) newsletterSite(ctx context.Context, siteID string) (map[string]
 
 // handleConfigureNewsletter is campaignConfigureNewsletter: it binds a site to
 // an active audience of the site's organization, with the consent sentence its
-// form shows, and turns its sign-ups on or off. A changed binding is saved at
-// the exact revision the caller read; the same binding again writes nothing
-// and keeps its revision, which the form sends as consentRevision.
+// form shows, and turns its sign-ups on or off. It names, when asked, the
+// testing list: another active audience of the organization, which sign-ups
+// on the site's testing address join instead (signupAudience). A call that
+// names none clears it. A changed binding is saved at the exact revision the
+// caller read; the same binding again writes nothing and keeps its revision,
+// which the form sends as consentRevision.
 func (w *Worker) handleConfigureNewsletter(ctx context.Context, args map[string]any, _ int) ([]memorynodes.MemoryNode, error) {
 	ctx = memql.ContextWithFreshRead(ctx)
 	siteID := bare(argString(args, "siteId"))
@@ -128,10 +133,17 @@ func (w *Worker) handleConfigureNewsletter(ctx context.Context, args map[string]
 		"enabled":      enabled,
 		"consentText":  strings.TrimSpace(argString(args, "consentText")),
 		"storeId":      bare(str(objectField(site, "binding"), "storeId")),
+		// Written even when empty: an insert onto the stored binding keeps any
+		// field it leaves out, and a call that names no testing list clears it.
+		"testingAudienceId": bare(argString(args, "testingAudienceId")),
 	}
 	consent := str(values, "consentText")
 	if len(consent) < minConsentBytes || len(consent) > maxConsentBytes || strings.IndexFunc(consent, unicode.IsControl) >= 0 {
 		return nil, errNewsletterConsent
+	}
+	testingID := str(values, "testingAudienceId")
+	if testingID != "" && testingID == str(values, "audienceId") {
+		return nil, errNewsletterApart
 	}
 	if prior != nil && !sameOrganization(str(prior, "accountId"), account) {
 		return nil, errNewsletterMoved
@@ -144,7 +156,14 @@ func (w *Worker) handleConfigureNewsletter(ctx context.Context, args map[string]
 	// binding whose audience was archived since can always be turned off.
 	sameAudience := prior != nil && bare(str(prior, "audienceId")) == str(values, "audienceId")
 	if enabled || !sameAudience {
-		if err := w.newsletterPreflight(ctx, values); err != nil {
+		if err := w.newsletterPreflight(ctx, str(values, "accountId"), str(values, "audienceId"), errNewsletterAudience); err != nil {
+			return nil, err
+		}
+	}
+	// The testing list is asked on the same terms, when the call names one.
+	sameTesting := prior != nil && bare(str(prior, "testingAudienceId")) == testingID
+	if testingID != "" && (enabled || !sameTesting) {
+		if err := w.newsletterPreflight(ctx, str(values, "accountId"), testingID, errNewsletterTesting); err != nil {
 			return nil, err
 		}
 	}
@@ -163,25 +182,25 @@ func (w *Worker) handleConfigureNewsletter(ctx context.Context, args map[string]
 	return newsletterReceipt(values)
 }
 
-// newsletterPreflight asks what a binding needs to take sign-ups: an active
-// audience in the binding's organization, and the caller's right to send
-// there.
-func (w *Worker) newsletterPreflight(ctx context.Context, row map[string]any) error {
-	audience, found, err := w.store.AudienceByID(ctx, str(row, "audienceId"))
+// newsletterPreflight asks what a binding of account needs to take sign-ups
+// into audienceID: an active audience in that organization, else refused, and
+// the caller's right to send there.
+func (w *Worker) newsletterPreflight(ctx context.Context, account, audienceID string, refused error) error {
+	audience, found, err := w.store.AudienceByID(ctx, audienceID)
 	if err != nil {
 		return err
 	}
-	if !found || !sameOrganization(str(row, "accountId"), audience.AccountID) || audience.Status == "archived" {
-		return errNewsletterAudience
+	if !found || !sameOrganization(account, audience.AccountID) || audience.Status == "archived" {
+		return refused
 	}
-	return w.requireSendAuthority(ctx, str(row, "accountId"))
+	return w.requireSendAuthority(ctx, account)
 }
 
 // sameNewsletter reports whether a stored binding already says what values
-// say: the same site, organization, audience and store, their ids compared
-// bare, sign-ups on or off alike, and the same sentence.
+// say: the same site, organization, audience, testing list and store, their
+// ids compared bare, sign-ups on or off alike, and the same sentence.
 func sameNewsletter(row, values map[string]any) bool {
-	for _, key := range []string{"siteId", "accountId", "audienceId", "storeId"} {
+	for _, key := range []string{"siteId", "accountId", "audienceId", "testingAudienceId", "storeId"} {
 		if bare(str(row, key)) != bare(str(values, key)) {
 			return false
 		}
@@ -190,21 +209,24 @@ func sameNewsletter(row, values map[string]any) bool {
 }
 
 // newsletterReceipt is the answer to a binding's save: the binding, its
-// revision (its row's createdAt) and whether it takes sign-ups.
+// revision (its row's createdAt), whether it takes sign-ups, and its testing
+// list, empty for none.
 func newsletterReceipt(row map[string]any) ([]memorynodes.MemoryNode, error) {
 	return resultNode("campaignNewsletterSaved", map[string]any{
-		"saved":        true,
-		"newsletterId": bare(str(row, "id")),
-		"revision":     templateTime(row["createdAt"]).UTC().Format(time.RFC3339Nano),
-		"enabled":      booleanOr(row, "enabled", false),
+		"saved":             true,
+		"newsletterId":      bare(str(row, "id")),
+		"revision":          templateTime(row["createdAt"]).UTC().Format(time.RFC3339Nano),
+		"enabled":           booleanOr(row, "enabled", false),
+		"testingAudienceId": bare(str(row, "testingAudienceId")),
 	})
 }
 
 // The form a site's visitors post to sign up to its newsletter, as the
 // storefront posts it: an address, a name if they give one, the consent box,
 // and the revision of the binding the page was built from. The sites node
-// stamps the site, the store in force and a new submission, and runs the
-// sign-up as the site's owner in the site's organization.
+// stamps the site, the store in force, a new submission and whether the post
+// came through the site's testing address, and runs the sign-up as the site's
+// owner in the site's organization.
 func init() {
 	shopper.RegisterForm(shopper.Form{
 		App: "campaigns", Name: "subscribe", Construct: "campaignSubscribe", Kind: shopper.KindBuiltin,
@@ -215,7 +237,8 @@ func init() {
 			{Name: "consent", Required: true, MaxLength: 3, Enum: []string{"yes"}, Description: "yes: the person agrees to receive the newsletter."},
 			{Name: "consentRevision", Required: true, MaxLength: 64, Description: "The revision of the binding the form was built from, as os-deploy newsletter printed it."},
 		},
-		RedirectOK: "/newsletter/thank-you", RedirectError: "/newsletter/problem",
+		AcceptsSandbox: true,
+		RedirectOK:     "/newsletter/thank-you", RedirectError: "/newsletter/problem",
 	})
 }
 
@@ -252,16 +275,30 @@ func newsletterSignupID(audience, address string) string {
 	return sha256Hex("newsletter-signup\x00" + bare(audience) + "\x00" + NormalizeEmail(address))
 }
 
+// signupAudience is the audience a post signs up to under binding: its
+// testing list for a post the sites node stamped as made on the site's testing
+// address, and its audience for any other. A sandbox post to a binding with no
+// testing list signs up to none, and subscribeBinding refuses it. Every check
+// that holds a binding read again to the audience a post decided on asks
+// through it, so a testing list is never compared with the audience.
+func signupAudience(binding, args map[string]any) string {
+	if args["sandbox"] == true {
+		return bare(str(binding, "testingAudienceId"))
+	}
+	return bare(str(binding, "audienceId"))
+}
+
 // subscribeBinding reads the site's binding and the site, and holds them to
-// the post: sign-ups on, the site's switch on and the site not disabled, the
-// caller the site's owner, the binding in the site's organization, and the
-// store the post was stamped with the binding's and the site's own. Owners
-// compare bare: through the sites node the caller is the owner as the site row
-// holds it. Then the form must have been built from the binding's revision,
-// and the caller must be able to send in its organization. It answers the
-// binding, whose audience the sign-up is for. It runs before the locks, to
-// learn the audience, and again under them, where the binding must still be
-// the one the form was built from.
+// the post: sign-ups on, an audience for the post to sign up to
+// (signupAudience), the site's switch on and the site not disabled, the caller
+// the site's owner, the binding in the site's organization, and the store the
+// post was stamped with the binding's and the site's own. Owners compare bare:
+// through the sites node the caller is the owner as the site row holds it.
+// Then the form must have been built from the binding's revision, and the
+// caller must be able to send in its organization. It answers the binding,
+// whose audience, or testing list, the sign-up is for. It runs before the
+// locks, to learn the audience, and again under them, where the binding must
+// still be the one the form was built from.
 func (w *Worker) subscribeBinding(ctx context.Context, args map[string]any, siteID string) (map[string]any, error) {
 	row, err := w.newsletterRow(ctx, "newsletterForSite", "siteId", siteID)
 	if err != nil {
@@ -272,7 +309,7 @@ func (w *Worker) subscribeBinding(ctx context.Context, args map[string]any, site
 		return nil, err
 	}
 	store := bare(str(row, "storeId"))
-	if row == nil || site == nil || !booleanOr(row, "enabled", false) || !booleanOr(site, "shopperForms", false) ||
+	if row == nil || site == nil || !booleanOr(row, "enabled", false) || signupAudience(row, args) == "" || !booleanOr(site, "shopperForms", false) ||
 		str(site, "status") == "disabled" || bare(str(site, "ownerUserId")) != bare(callerUserID(ctx)) ||
 		!sameOrganization(str(row, "accountId"), str(site, "accountId")) ||
 		bare(argString(args, "storeId")) != store || bare(str(objectField(site, "binding"), "storeId")) != store {
@@ -300,8 +337,10 @@ func (w *Worker) signupSettled(ctx context.Context, row map[string]any, signupID
 }
 
 // handleSubscribe is campaignSubscribe, the sign-up a site's form posts: one
-// person, by their own choice, to the audience the site's binding names. The
-// sites node stamps the site, its store and the submission, and runs it as the
+// person, by their own choice, to the audience the site's binding names, or,
+// posted on the site's testing address, to its testing list instead
+// (signupAudience). The sites node stamps the site, its store, the submission
+// and whether the post came through the testing address, and runs it as the
 // site's owner in the site's organization; what else the post says about where
 // it goes is never read.
 //
@@ -353,7 +392,7 @@ func (w *Worker) handleSubscribe(ctx context.Context, args map[string]any, _ int
 	if err != nil {
 		return nil, err
 	}
-	audienceID := bare(str(row, "audienceId"))
+	audienceID := signupAudience(row, args)
 	signupID := newsletterSignupID(audienceID, address)
 	if settled, err := w.signupSettled(ctx, row, signupID, address); err != nil {
 		return nil, err
@@ -392,7 +431,7 @@ func (w *Worker) handleSubscribe(ctx context.Context, args map[string]any, _ int
 			return nil, errSignupFull
 		}
 	}
-	if err := w.newsletterPreflight(ctx, row); err != nil {
+	if err := w.newsletterPreflight(ctx, str(row, "accountId"), audienceID, errNewsletterAudience); err != nil {
 		return nil, err
 	}
 
@@ -415,7 +454,7 @@ func (w *Worker) handleSubscribe(ctx context.Context, args map[string]any, _ int
 	if row, err = w.subscribeBinding(locked, args, siteID); err != nil {
 		return nil, fail(err)
 	}
-	if bare(str(row, "audienceId")) != audienceID {
+	if signupAudience(row, args) != audienceID {
 		return nil, errSignupChanged
 	}
 	if settled, err := w.signupSettled(locked, row, signupID, address); err != nil {

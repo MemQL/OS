@@ -501,11 +501,13 @@ func EmailLinks(ctx context.Context, c Call, account, site, hostname string) (ma
 
 // Newsletter binds a site's sign-up form to an audience of the site's
 // organization, with the consent sentence the form shows as it is given, and
-// turns its sign-ups on or off. It saves at the revision it reads first, so
-// the same binding again changes nothing; it leaves the site's switch to
-// ShopperForms. It answers the site, the binding, the revision the form sends
-// as consentRevision, and whether it takes sign-ups.
-func Newsletter(ctx context.Context, c Call, siteID, audienceID, consentText string, on bool) (map[string]any, error) {
+// turns its sign-ups on or off. testingAudienceID, when given, names the
+// audience sign-ups on the site's testing address join instead; left empty,
+// none is sent, and the binding has none. It saves at the revision it reads
+// first, so the same binding again changes nothing; it leaves the site's
+// switch to ShopperForms. It answers the site, the binding, the revision the
+// form sends as consentRevision, and whether it takes sign-ups.
+func Newsletter(ctx context.Context, c Call, siteID, audienceID, testingAudienceID, consentText string, on bool) (map[string]any, error) {
 	sid := normalizeID(siteType, siteID)
 	if sid == "" {
 		return nil, errors.New("expected a site ID")
@@ -514,11 +516,20 @@ func Newsletter(ctx context.Context, c Call, siteID, audienceID, consentText str
 	if aid == "" {
 		return nil, errors.New("expected an audience ID")
 	}
+	var tid string
+	if testingAudienceID != "" {
+		if tid = normalizeID("v1:campaigns:audience:", testingAudienceID); tid == "" {
+			return nil, errors.New("expected an audience ID")
+		}
+	}
 	rows, err := c(ctx, "query newsletterForSite", map[string]any{"siteId": sid})
 	if err != nil {
 		return nil, err
 	}
 	args := map[string]any{"siteId": sid, "audienceId": aid, "consentText": consentText, "enabled": on}
+	if tid != "" {
+		args["testingAudienceId"] = tid
+	}
 	if len(rows) > 0 && rows[0] != nil {
 		args["expectedRevision"] = col(rows[0], "createdAt")
 	}

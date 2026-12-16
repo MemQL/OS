@@ -860,6 +860,68 @@ func TestAFormCannotSupplyItsOwnAccountId(t *testing.T) {
 	}
 }
 
+// sandboxForm declares a form whose construct asks which host it was posted
+// on, beside the fixture's review form, which does not.
+func sandboxForm() {
+	RegisterForm(Form{
+		App: "letters", Name: "join", Construct: "lettersJoin", Kind: KindBuiltin,
+		Fields:         []Field{{Name: "email", Required: true, MaxLength: 254}},
+		AcceptsSandbox: true,
+		RedirectOK:     "/letters/thanks", RedirectError: "/letters/problem",
+	})
+}
+
+// onSandbox is readySite as its sandbox host finds it: the store in force is
+// the preview binding's.
+func onSandbox() Site {
+	site := readySite()
+	site.Sandbox, site.StoreID = true, "store-dev"
+	return site
+}
+
+// A form that asks is told which host it was posted on, as the argument
+// sandbox: true on the site's sandbox host, false on any other, so its
+// construct can keep what a test of the site writes apart from what the
+// site's visitors write. What the visitor posts under the name plays no part:
+// it is not a declared field, so it is dropped, and the stamp is written after
+// the declared fields.
+func TestTheHandlerTellsAFormThatAsksWhetherItWasPostedOnTheSandbox(t *testing.T) {
+	for _, tc := range []struct {
+		name, body, want string
+		site             Site
+	}{
+		{"the sandbox host", "email=a%40example.test", "sandbox: true", onSandbox()},
+		{"the live host", "email=a%40example.test", "sandbox: false", readySite()},
+		{"the live host, the visitor saying sandbox", "email=a%40example.test&sandbox=true", "sandbox: false", readySite()},
+		{"the sandbox host, the visitor saying not", "email=a%40example.test&sandbox=false", "sandbox: true", onSandbox()},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, exec := fixture(t)
+			sandboxForm()
+			assertRedirect(t, post(h, tc.site, "/_memql/forms/letters/join", tc.body), "/letters/thanks", "")
+			call := exec.only(t)
+			if strings.Count(call, "sandbox:") != 1 || !strings.Contains(call, tc.want) {
+				t.Fatalf("the form was handed %q, want %s and no other sandbox", call, tc.want)
+			}
+		})
+	}
+}
+
+// A form that does not ask is handed no sandbox argument on either host, even
+// when the visitor posts one.
+func TestAFormThatDoesNotAskForTheSandboxIsHandedNone(t *testing.T) {
+	for name, site := range map[string]Site{"the sandbox host": onSandbox(), "the live host": readySite()} {
+		t.Run(name, func(t *testing.T) {
+			h, exec := fixture(t)
+			sandboxForm()
+			post(h, site, reviewForm, goodReview+"&sandbox=true")
+			if call := exec.only(t); strings.Contains(call, "sandbox") {
+				t.Fatalf("a form that does not ask was handed a sandbox: %q", call)
+			}
+		})
+	}
+}
+
 // evidenceFixture declares one form that asks for evidence and one that does
 // not.
 func evidenceFixture(t *testing.T) (Handler, *recordingExecutor) {

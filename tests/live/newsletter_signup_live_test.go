@@ -8,7 +8,9 @@ package live
 // sends as consentRevision; the same binding again prints the same one. The
 // binding leaves the site's switch alone, and no client writes a binding or a
 // sign-up itself. With the switch on, the storefront's form, posted as the
-// client's page posts it through two sites nodes, signs a person up once.
+// client's page posts it through two sites nodes, signs a person up once. On
+// the site's testing address it signs them up to the binding's testing list,
+// and with none it writes nothing.
 
 import (
 	"bytes"
@@ -545,6 +547,71 @@ func TestNewsletterSignupLive(t *testing.T) {
 	if person := read("recipientById", "recipientId", hash("newsletter-recipient\x00"+opened)); len(person) != 1 || person[0]["subscriptionStatus"] != "subscribed" {
 		t.Fatalf("the person reads back %v, want subscribed", person)
 	}
+
+	// 16. Sign-ups on the site's testing address join a list of their own.
+	// Testing and production are one site on one store, so the preview
+	// binding names the live store, as the binding does. With a testing list
+	// named, a post with a pass at the testing address joins it and never the
+	// newsletter, and a post at the site's own address joins the newsletter
+	// and never the testing list. Run again without the testing list, the
+	// newsletter clears it at a new revision, and the testing address's post
+	// lands on the problem page with nothing written.
+	mutate("updateSitePreviewBinding", map[string]any{"siteId": siteID, "storeId": liveStore})
+	trial := audienceOf("self", "newsletter-testing", "required")
+	tested, said, err := osDeploy(owner, "newsletter", "--site", siteID, "--audience", audience, "--testing-audience", trial,
+		"--consent-file", consent, "--state", "on")
+	if err != nil || len(tested) != 4 || tested["enabled"] != true {
+		t.Fatalf("newsletter --testing-audience printed %v (%v %q), want {siteId, newsletterId, revision, enabled: true}", tested, err, said)
+	}
+	testRevision := fmt.Sprint(tested["revision"])
+	if rows := binding(); len(rows) != 1 || rows[0]["testingAudienceId"] != bare(trial) || bare(rows[0]["audienceId"]) != bare(audience) {
+		t.Fatalf("with a testing list, newsletterForSite answers %v, want the testing list %s, bare, beside the audience %s", rows, bare(trial), audience)
+	}
+	pass = sandboxPass(t, ctx, public, sandbox, owner)
+	trialPost := func(address, revision string) shopperAnswer {
+		t.Helper()
+		return askSite(t, ctx, public, sandbox, http.MethodPost, subscribe, signupForm(address, revision).Encode(), sandboxPost, pass...)
+	}
+	tryouts := func(address string) []client.Row {
+		t.Helper()
+		return read("newsletterSignupById", "signupId", signupOf(trial, address))
+	}
+	answered("a post at "+sandbox+" with a testing list", trialPost("trial@example.test", testRevision), "/newsletter/thank-you")
+	tried := tryouts("trial@example.test")
+	if len(tried) != 1 || bare(tried[0]["audienceId"]) != bare(trial) || bare(tried[0]["storeId"]) != liveStore || bare(tried[0]["siteId"]) != siteID {
+		t.Fatalf("the sign-up at %s reads back %v, want it in the testing list, for the live store", sandbox, tried)
+	}
+	tester := read("recipientById", "recipientId", hash("newsletter-recipient\x00"+signupOf(trial, "trial@example.test")))
+	if len(tester) != 1 || bare(tester[0]["audienceId"]) != bare(trial) || tester[0]["subscriptionStatus"] != "pending" {
+		t.Fatalf("the person signed up at %s reads back %v, want them pending in the testing list", sandbox, tester)
+	}
+	none("a post at "+sandbox+" with a testing list", "trial@example.test")
+	answered("a post at "+host+" with a testing list", signUp(public, signupForm("visitor@example.test", testRevision)), "/newsletter/thank-you")
+	if rows := signups("visitor@example.test"); len(rows) != 1 {
+		t.Fatalf("a post at %s with a testing list signed up %v, want one sign-up to the newsletter", host, rows)
+	}
+	if rows := tryouts("visitor@example.test"); len(rows) != 0 {
+		t.Fatalf("a post at %s joined the testing list: %v", host, rows)
+	}
+
+	cleared, said, err := bind(owner, audience)
+	if err != nil || cleared["revision"] == tested["revision"] {
+		t.Fatalf("newsletter without --testing-audience printed %v (%v %q), want a new revision", cleared, err, said)
+	}
+	if rows := binding(); len(rows) != 1 || rows[0]["testingAudienceId"] != nil && rows[0]["testingAudienceId"] != "" {
+		t.Fatalf("without a testing list, newsletterForSite answers %v, want none", rows)
+	}
+	for _, address := range []string{"trial@example.test", "trial-again@example.test"} {
+		answered("a post at "+sandbox+" with no testing list", trialPost(address, fmt.Sprint(cleared["revision"])), "/newsletter/problem?reason=failed")
+		none("a post at "+sandbox+" with no testing list", address)
+	}
+	if again := tryouts("trial@example.test"); len(again) != 1 || again[0]["submissionId"] != tried[0]["submissionId"] {
+		t.Fatalf("with no testing list, the sign-up at %s reads back %v, want the first one alone", sandbox, again)
+	}
+	if rows := tryouts("trial-again@example.test"); len(rows) != 0 {
+		t.Fatalf("with no testing list, a post at %s joined it: %v", sandbox, rows)
+	}
+	t.Logf("a post at %s joined the testing list and not the newsletter; with none, it wrote nothing", sandbox)
 	t.Logf("the form signed up a person once through two sites nodes; refused, opted-out, limited, locked and stale posts wrote nothing; the lock waited %s", waited)
 }
 

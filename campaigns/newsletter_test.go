@@ -34,6 +34,8 @@ const (
 	newsletterActiveAudience   = "choose an active audience in this organization"
 	newsletterChanged          = "this newsletter changed; reload before saving"
 	newsletterLocked           = "Someone else is changing this newsletter. Try again in a moment."
+	newsletterActiveTesting    = "choose an active audience in this organization for the testing list"
+	newsletterTestingApart     = "choose a testing list other than the newsletter's audience"
 
 	newsletterConsent = "Yes, email me news and offers. I can unsubscribe anytime."
 )
@@ -185,6 +187,8 @@ func TestConfigureNewsletterSavesTheBinding(t *testing.T) {
 	want := map[string]any{
 		"newsletterId": newsletterID("s1"), "accountId": "v1:accounts:account:self", "siteId": "s1", "storeId": "store-1",
 		"audienceId": "aud-1", "consentText": newsletterConsent, "enabled": true, "versionTime": now,
+		// A call with no testing list writes none, so a stored one is cleared.
+		"testingAudienceId": "",
 	}
 	if name != "configureNewsletter" || !reflect.DeepEqual(args, want) {
 		t.Errorf("wrote %s(%v), want configureNewsletter(%v)", name, args, want)
@@ -199,7 +203,7 @@ func TestConfigureNewsletterSavesTheBinding(t *testing.T) {
 	if keys, held := nw.gate.snapshot(); held != 0 || !slices.Equal(keys, []string{"campaign-newsletter:site:s1"}) {
 		t.Errorf("locks taken %v, %d still held", keys, held)
 	}
-	if got, want := newsletterSaved(t, nodes), map[string]any{"saved": true, "newsletterId": newsletterID("s1"), "revision": now, "enabled": true}; !reflect.DeepEqual(got, want) {
+	if got, want := newsletterSaved(t, nodes), map[string]any{"saved": true, "newsletterId": newsletterID("s1"), "revision": now, "enabled": true, "testingAudienceId": ""}; !reflect.DeepEqual(got, want) {
 		t.Errorf("receipt %v, want %v", got, want)
 	}
 
@@ -260,7 +264,7 @@ func TestConfigureNewsletterKeepsItsRevisionWhenNothingChanged(t *testing.T) {
 		if writes := nw.writes(); len(writes) != 0 {
 			t.Errorf("revision %v: an unchanged binding wrote %v", revision, writes)
 		}
-		if got, want := newsletterSaved(t, nodes), map[string]any{"saved": true, "newsletterId": newsletterID("s1"), "revision": stored, "enabled": true}; !reflect.DeepEqual(got, want) {
+		if got, want := newsletterSaved(t, nodes), map[string]any{"saved": true, "newsletterId": newsletterID("s1"), "revision": stored, "enabled": true, "testingAudienceId": ""}; !reflect.DeepEqual(got, want) {
 			t.Errorf("revision %v: receipt %v, want %v", revision, got, want)
 		}
 	}
@@ -333,6 +337,119 @@ func TestConfigureNewsletterKeepsItsRevisionWhenNothingChanged(t *testing.T) {
 			}
 		})
 	}
+}
+
+// testingList changes a call to name id as the binding's testing list.
+func testingList(id string) func(map[string]any) {
+	return func(a map[string]any) { a["testingAudienceId"] = id }
+}
+
+// The testing list, the audience sign-ups on the site's sandbox host join, is
+// saved bare beside the audience, compared bare, and answered in the receipt.
+// A call that omits it clears it, at a new revision.
+func TestConfigureNewsletterSavesItsTestingList(t *testing.T) {
+	stored := templateStored.Format(time.RFC3339Nano)
+	later := memql.VersionTimeAfter(templateStored, templateNow).Format(time.RFC3339Nano)
+	const aud2 = `query audienceById(audienceId: "aud-2")`
+	// saved answers the receipt of a call that wrote once, and what it wrote.
+	saved := func(t *testing.T, nw *newsletterWorld, call func(map[string]any)) (map[string]any, map[string]any) {
+		t.Helper()
+		nodes, err := nw.configure(newsletterArgs(call))
+		if err != nil {
+			t.Fatal(err)
+		}
+		writes := nw.writes()
+		if len(writes) != 1 {
+			t.Fatalf("writes = %v, want the binding's one", writes)
+		}
+		_, _, args := parseRenderedCall(writes[0].statement)
+		return newsletterSaved(t, nodes), args
+	}
+
+	t.Run("saved bare and answered", func(t *testing.T) {
+		nw := newNewsletterWorld(t)
+		nw.answer(aud2, audienceRow("aud-2", "self", map[string]any{"confirmation": "required"}))
+		receipt, wrote := saved(t, nw, testingList(" v1:campaigns:audience:aud-2 "))
+		if wrote["testingAudienceId"] != "aud-2" || wrote["audienceId"] != "aud-1" {
+			t.Errorf("wrote the audience %v and the testing list %v, want aud-1 and aud-2", wrote["audienceId"], wrote["testingAudienceId"])
+		}
+		if receipt["testingAudienceId"] != "aud-2" || receipt["revision"] != templateNow.Format(time.RFC3339Nano) {
+			t.Errorf("receipt %v, want the testing list aud-2 at %s", receipt, templateNow.Format(time.RFC3339Nano))
+		}
+		if asked := callsWithPrefix(nw.engine, aud2); len(asked) != 1 {
+			t.Errorf("the testing list was read %d times, want once", len(asked))
+		}
+	})
+
+	t.Run("the same list, bare or canonical, writes nothing", func(t *testing.T) {
+		for _, held := range []string{"aud-2", "v1:campaigns:audience:aud-2"} {
+			nw := newNewsletterWorld(t)
+			nw.answer(aud2, audienceRow("aud-2", "self", nil))
+			nw.setBinding(newsletterBindingRow(map[string]any{"testingAudienceId": held}))
+			nodes, err := nw.configure(newsletterArgs(testingList("aud-2")))
+			if err != nil {
+				t.Fatalf("stored %s: %v", held, err)
+			}
+			if writes := nw.writes(); len(writes) != 0 {
+				t.Errorf("stored %s: an unchanged binding wrote %v", held, writes)
+			}
+			if got := newsletterSaved(t, nodes); got["testingAudienceId"] != "aud-2" || got["revision"] != stored {
+				t.Errorf("stored %s: receipt %v, want the testing list aud-2 at the stored revision", held, got)
+			}
+		}
+	})
+
+	t.Run("another list is a change", func(t *testing.T) {
+		nw := newNewsletterWorld(t)
+		nw.answer(`query audienceById(audienceId: "aud-3")`, audienceRow("aud-3", "self", nil))
+		nw.setBinding(newsletterBindingRow(map[string]any{"testingAudienceId": "aud-2"}))
+		receipt, wrote := saved(t, nw, func(a map[string]any) { a["testingAudienceId"], a["expectedRevision"] = "aud-3", stored })
+		if wrote["testingAudienceId"] != "aud-3" || receipt["testingAudienceId"] != "aud-3" || receipt["revision"] != later {
+			t.Errorf("wrote %v, receipt %v, want the testing list aud-3 at %s", wrote, receipt, later)
+		}
+	})
+
+	t.Run("a call that omits it clears it", func(t *testing.T) {
+		nw := newNewsletterWorld(t)
+		nw.setBinding(newsletterBindingRow(map[string]any{"testingAudienceId": "aud-2"}))
+		receipt, wrote := saved(t, nw, func(a map[string]any) { a["expectedRevision"] = stored })
+		if v, ok := wrote["testingAudienceId"]; !ok || v != "" {
+			t.Errorf("wrote %v, want the testing list written empty", wrote)
+		}
+		if receipt["testingAudienceId"] != "" || receipt["revision"] != later {
+			t.Errorf("receipt %v, want no testing list at %s", receipt, later)
+		}
+		if asked := callsWithPrefix(nw.engine, aud2); len(asked) != 0 {
+			t.Errorf("clearing the testing list read it %d times", len(asked))
+		}
+	})
+
+	t.Run("a call that omits it, with none stored, writes nothing", func(t *testing.T) {
+		nw := newNewsletterWorld(t)
+		nw.setBinding(newsletterBindingRow(nil))
+		if _, err := nw.configure(newsletterArgs(nil)); err != nil {
+			t.Fatal(err)
+		}
+		if writes := nw.writes(); len(writes) != 0 {
+			t.Errorf("an unchanged binding wrote %v", writes)
+		}
+	})
+
+	// As the audience: a testing list archived since does not keep the form on.
+	t.Run("turning off asks nothing of an unchanged list", func(t *testing.T) {
+		nw := newNewsletterWorld(t)
+		nw.answer(aud2, audienceRow("aud-2", "self", map[string]any{"status": "archived"}))
+		nw.setBinding(newsletterBindingRow(map[string]any{"testingAudienceId": "aud-2"}))
+		receipt, wrote := saved(t, nw, func(a map[string]any) {
+			a["testingAudienceId"], a["enabled"], a["expectedRevision"] = "aud-2", false, stored
+		})
+		if wrote["enabled"] != false || wrote["testingAudienceId"] != "aud-2" || receipt["enabled"] != false {
+			t.Errorf("wrote %v, receipt %v, want it off with its testing list", wrote, receipt)
+		}
+		if asked := callsWithPrefix(nw.engine, aud2); len(asked) != 0 {
+			t.Errorf("turning off read the testing list %d times", len(asked))
+		}
+	})
 }
 
 // TestConfigureNewsletterAnUnreadableRevisionIsAFault: a stored binding whose
@@ -423,6 +540,19 @@ func TestConfigureNewsletterRefusals(t *testing.T) {
 		{name: "an archived audience", world: func(nw *newsletterWorld) {
 			nw.answer("query audienceById", audienceRow("aud-1", "self", map[string]any{"status": "archived"}))
 		}, sentence: newsletterActiveAudience, locked: true},
+
+		// The testing list is held to the audience's rules, and is another list.
+		{name: "a missing testing list", call: testingList("aud-2"), world: func(nw *newsletterWorld) {
+			nw.answer(`query audienceById(audienceId: "aud-2")`)
+		}, sentence: newsletterActiveTesting, locked: true},
+		{name: "a testing list in client-b", call: testingList("aud-2"), world: func(nw *newsletterWorld) {
+			nw.answer(`query audienceById(audienceId: "aud-2")`, audienceRow("aud-2", "client-b", nil))
+		}, sentence: newsletterActiveTesting, locked: true},
+		{name: "an archived testing list", call: testingList("aud-2"), world: func(nw *newsletterWorld) {
+			nw.answer(`query audienceById(audienceId: "aud-2")`, audienceRow("aud-2", "self", map[string]any{"status": "archived"}))
+		}, sentence: newsletterActiveTesting, locked: true},
+		{name: "the audience as its own testing list", call: testingList("aud-1"), sentence: newsletterTestingApart, locked: true},
+		{name: "the audience as its own testing list, by its canonical id", call: testingList("v1:campaigns:audience:aud-1"), sentence: newsletterTestingApart, locked: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			nw := newNewsletterWorld(t)
@@ -494,7 +624,7 @@ func TestNewsletterLeavesTheSiteSwitchAlone(t *testing.T) {
 		}
 	}
 	for _, receipt := range [][]memorynodes.MemoryNode{on, off} {
-		if keys := slices.Sorted(maps.Keys(newsletterSaved(t, receipt))); !slices.Equal(keys, []string{"enabled", "newsletterId", "revision", "saved"}) {
+		if keys := slices.Sorted(maps.Keys(newsletterSaved(t, receipt))); !slices.Equal(keys, []string{"enabled", "newsletterId", "revision", "saved", "testingAudienceId"}) {
 			t.Errorf("the receipt says %v", keys)
 		}
 	}

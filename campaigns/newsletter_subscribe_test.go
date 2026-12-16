@@ -43,6 +43,10 @@ func TestTheSignupFormIsTheStorefrontsForm(t *testing.T) {
 		t.Errorf("the form declares refusals %v, account %v, evidence %v, extra fields %v; want none of them",
 			form.Refusals, form.AcceptsAccount, form.Evidence, form.ExtraFields != nil)
 	}
+	// The host the post arrived on decides the list it joins (signupAudience).
+	if !form.AcceptsSandbox {
+		t.Error("the form does not ask whether it was posted on the site's sandbox host")
+	}
 	if strings.TrimSpace(form.Description) == "" {
 		t.Error("the form has no description")
 	}
@@ -376,6 +380,15 @@ func signupBindingCases() []signupCase {
 		{"no right to send", func(_ *signupEngine, w *Worker, _ map[string]any) {
 			w.capable = func(context.Context, string, string, string) bool { return false }
 		}, errNoSendAuthority.Error()},
+		// A post on the sandbox host joins the testing list: with none, it
+		// lands where a post to a binding that is off lands, and the list is
+		// held to the audience's checks.
+		{"a sandbox post to a binding with no testing list", func(_ *signupEngine, _ *Worker, args map[string]any) { args["sandbox"] = true }, unavailable},
+		{"a sandbox post to an archived testing list", func(e *signupEngine, _ *Worker, args map[string]any) {
+			withTestingList(e)
+			e.audiences[testingAud]["status"] = "archived"
+			args["sandbox"] = true
+		}, "choose an active audience in this organization"},
 	}
 }
 

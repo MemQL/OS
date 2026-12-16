@@ -121,19 +121,20 @@ builtin campaignSetLinkHost {
 @sdk
 @executor("integration.campaigns.configureNewsletter")
 @requiresCapability("execute", "app:campaigns/manage")
-@description("Bind a site's newsletter form to an active audience of the site's organization, with the consent sentence the form shows word for word (10 to 1000 bytes), and turn its sign-ups on or off. A changed binding needs expectedRevision, the createdAt newsletterForSite answers; the same binding again writes nothing and keeps its revision. Answers {saved, newsletterId, revision, enabled}: revision is what the form sends as consentRevision, and any change gives a new one. This leaves the site's forms switch alone: whether the site answers its forms at all is updateSiteShopperForms. Needs the right to send, the deployables read and the campaigns manage part in the site's organization.")
+@description("Bind a site's newsletter form to an active audience of the site's organization, with the consent sentence the form shows word for word (10 to 1000 bytes), and turn its sign-ups on or off. testingAudienceId names another active audience of the organization, which sign-ups on the site's testing address join instead; left out, the binding has none, and such a sign-up writes nothing. A changed binding needs expectedRevision, the createdAt newsletterForSite answers; the same binding again writes nothing and keeps its revision. Answers {saved, newsletterId, revision, enabled, testingAudienceId}: revision is what the form sends as consentRevision, and any change gives a new one. This leaves the site's forms switch alone: whether the site answers its forms at all is updateSiteShopperForms. Needs the right to send, the deployables read and the campaigns manage part in the site's organization.")
 builtin campaignConfigureNewsletter {
   siteId            string!
   audienceId        string!
   consentText       string!
   enabled           bool!
   expectedRevision  string
+  testingAudienceId string
 }
 
 // Not one of the owner's builtins: a site's form runs it, as the site's owner
 // (deployables/shopper), and its handler refuses anyone but the site's owner.
 @executor("integration.campaigns.subscribe")
-@description("Accept an affirmative opt-in through the declared storefront form. Site, store, owner and submission provenance come from the shopper forms surface; the audience comes only from the saved site binding. Answers {accepted}.")
+@description("Accept an affirmative opt-in through the declared storefront form. Site, store, owner, submission and testing-address provenance come from the shopper forms surface; the audience comes only from the saved site binding: on the site's testing address its testing list, and with none the sign-up writes nothing. Answers {accepted}.")
 builtin campaignSubscribe {
   siteId           string!
   storeId          string!
@@ -142,4 +143,5 @@ builtin campaignSubscribe {
   displayName      string
   consent          string!
   consentRevision  string!
+  sandbox          bool
 }

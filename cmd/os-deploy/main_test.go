@@ -578,3 +578,68 @@ func TestNewsletterReadsTheConsentFile(t *testing.T) {
 		}
 	}
 }
+
+// TestNewsletterTakesATestingAudience: newsletter takes --testing-audience, the
+// list sign-ups on the site's testing address join, and sends it, normalized,
+// only when it is given. An id that is not one is refused before any call.
+func TestNewsletterTakesATestingAudience(t *testing.T) {
+	if !strings.Contains(usage, "newsletter --site ID --audience ID --consent-file FILE --state on|off [--testing-audience ID]") {
+		t.Error("the usage does not show --testing-audience")
+	}
+	file := filepath.Join(t.TempDir(), "consent.txt")
+	if err := os.WriteFile(file, []byte("Yes, email me news and offers. I can unsubscribe anytime."), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	line := func(more ...string) []string {
+		return append([]string{"newsletter", "--site", "s1", "--audience", "aud-1", "--consent-file", file, "--state", "on"}, more...)
+	}
+	// sent performs c and answers the arguments of its save.
+	sent := func(t *testing.T, c command) (map[string]any, error) {
+		t.Helper()
+		var save map[string]any
+		_, err := c.perform(t.Context(), func(_ context.Context, op string, args map[string]any) ([]map[string]any, error) {
+			if op == "query newsletterForSite" {
+				return nil, nil
+			}
+			save = args
+			return []map[string]any{{"saved": true, "newsletterId": "n-1", "revision": "2026-12-15T09:00:00.000001Z", "enabled": true}}, nil
+		}, "")
+		return save, err
+	}
+
+	c, err := parseCommand(line("--testing-audience", "aud-t"))
+	if err != nil || c.values["testing-audience"] != "aud-t" {
+		t.Fatalf("newsletter --testing-audience: %v %v", c, err)
+	}
+	if save, err := sent(t, c); err != nil || save["testingAudienceId"] != "v1:campaigns:audience:aud-t" {
+		t.Errorf("--testing-audience aud-t: saved %v: %v", save, err)
+	}
+
+	c, err = parseCommand(line())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if save, err := sent(t, c); err != nil || save == nil {
+		t.Errorf("no --testing-audience: saved %v: %v", save, err)
+	} else if _, given := save["testingAudienceId"]; given {
+		t.Errorf("no --testing-audience sent %v", save)
+	}
+
+	for _, args := range [][]string{line("--testing-audience"), line("--testing-audience", " "), line("--testing-audience", "a", "--testing-audience", "b")} {
+		if _, err := parseCommand(args); err == nil {
+			t.Errorf("%v: accepted", args)
+		}
+	}
+	c, err = parseCommand(line("--testing-audience", "x:y"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	called := 0
+	_, err = c.perform(t.Context(), func(context.Context, string, map[string]any) ([]map[string]any, error) {
+		called++
+		return nil, errors.New("unexpected call")
+	}, "")
+	if err == nil || err.Error() != "expected an audience ID" || called != 0 {
+		t.Errorf("--testing-audience x:y: %v, after %d calls", err, called)
+	}
+}

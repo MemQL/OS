@@ -297,6 +297,22 @@ func TestAccountIdIsAReservedName(t *testing.T) {
 	}
 }
 
+// sandbox is stamped from the host the request arrived on, never posted. A
+// form that could declare it could let a visitor on the live host say they
+// were testing, or a test pass for a visitor.
+func TestSandboxIsAReservedName(t *testing.T) {
+	t.Cleanup(ResetForTest)
+	f := validForm()
+	f.Fields = []Field{{Name: "sandbox"}}
+	expectPanic(t, "stamped server-side: stamped from the host the request arrived on", func() { RegisterForm(f) })
+	r := validRead()
+	r.Fields = []Field{{Name: "sandbox"}}
+	expectPanic(t, "stamped server-side", func() { RegisterRead(r) })
+	if !IsReserved("sandbox") {
+		t.Fatal("sandbox is not among the reserved names")
+	}
+}
+
 // The evidence a form records is stamped, never posted: a form that could
 // declare clientAddress or userAgent would let a visitor write their own.
 func TestClientAddressAndUserAgentAreReservedNames(t *testing.T) {

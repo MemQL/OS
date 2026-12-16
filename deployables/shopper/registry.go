@@ -76,6 +76,7 @@ var reserved = map[string]string{
 	"storeId":       "stamped from the binding the request arrived through",
 	"siteId":        "stamped from the site the request arrived on",
 	"accountId":     "stamped from the account of the site the request arrived on, for a form that asks for it",
+	"sandbox":       "stamped from the host the request arrived on",
 	"ownerUserId":   "stamped from the site owner, whose authority the write borrows",
 	"id":            "the row id, derived server-side",
 	"concept":       "a row intrinsic",
@@ -244,6 +245,12 @@ type Form struct {
 	// declared fields. A form that does not ask is handed none, and since the
 	// name is reserved no posted field can stand in for it.
 	AcceptsAccount bool
+	// AcceptsSandbox asks the handler to hand the construct whether the form
+	// was posted on the site's sandbox host, as the argument sandbox, stamped
+	// after the declared fields: true there, false on any other host. A form
+	// that does not ask is handed none, and since the name is reserved no
+	// posted field can stand in for it.
+	AcceptsSandbox bool
 	// Evidence asks the handler to put what the request itself says about where
 	// it came from on the context the construct runs under (see Evidence), for
 	// a construct that records a person's assent. A form that does not ask is

@@ -133,7 +133,7 @@ func TestCampaignsBuiltinContracts(t *testing.T) {
 		{"campaignSetLinkHost", "setLinkHost", manage,
 			"accountId string! siteId string! hostname string!"},
 		{"campaignConfigureNewsletter", "configureNewsletter", manage,
-			"siteId string! audienceId string! consentText string! enabled bool! expectedRevision string"},
+			"siteId string! audienceId string! consentText string! enabled bool! expectedRevision string testingAudienceId string"},
 	} {
 		annotations, body := appDecl(t, "campaigns", "builtins", "builtin "+tc.name)
 		want := []string{"@sdk", `@executor("integration.campaigns.` + tc.capability + `")`, tc.requires}
@@ -184,7 +184,7 @@ func TestCampaignsSignupContracts(t *testing.T) {
 	if want := []string{`@executor("integration.campaigns.subscribe")`}; !slices.Equal(annotations, want) {
 		t.Errorf("campaignSubscribe is annotated %v, want %v", annotations, want)
 	}
-	if got, want := strings.Join(body, " "), "siteId string! storeId string! submissionId string! email string! displayName string consent string! consentRevision string!"; got != want {
+	if got, want := strings.Join(body, " "), "siteId string! storeId string! submissionId string! email string! displayName string consent string! consentRevision string! sandbox bool"; got != want {
 		t.Errorf("campaignSubscribe takes %q, want %q", got, want)
 	}
 	for _, tc := range []struct{ header, body string }{

@@ -17,8 +17,9 @@ import (
 // of now. The same post again, a post with no submission, a person no longer
 // pending and a membership that has not expired start nothing, and the post
 // is thanked as any repeat. It takes its own locks: the site's and the
-// audience's, as a sign-up does, then the person's and the mailbox's, as a
-// confirmation and a person's preferences do, so none of them is written over.
+// audience's (the one the post signs up to, signupAudience), as a sign-up
+// does, then the person's and the mailbox's, as a confirmation and a person's
+// preferences do, so none of them is written over.
 // Under them it asks again for the binding, the person, the mailbox, the
 // suppression lists and the membership, and writes only if all of them still
 // say so. It answers as a sign-up does: locks it could not take in time, or
@@ -40,7 +41,7 @@ func (w *Worker) renewExpiredSignup(ctx context.Context, binding, args map[strin
 	if err != nil || !found || recipient.SubscriptionStatus != "pending" {
 		return err
 	}
-	account, audienceID, siteID := str(binding, "accountId"), bare(str(binding, "audienceId")), bare(str(binding, "siteId"))
+	account, audienceID, siteID := str(binding, "accountId"), signupAudience(binding, args), bare(str(binding, "siteId"))
 	// membershipExpired asks expiredMembership, which answers signupsBusy only
 	// for a scan it could not finish. That one is named in the node's log, for
 	// the person's runs fill more pages than a scan reads, and trying again
@@ -75,7 +76,7 @@ func (w *Worker) renewExpiredSignup(ctx context.Context, binding, args map[strin
 	if err != nil {
 		return fail(err)
 	}
-	if bare(str(current, "audienceId")) != audienceID || !sameOrganization(str(current, "accountId"), account) {
+	if signupAudience(current, args) != audienceID || !sameOrganization(str(current, "accountId"), account) {
 		return errSignupChanged
 	}
 	recipient, found, err = w.store.RecipientByID(phase, recipientID)

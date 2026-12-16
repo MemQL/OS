@@ -463,12 +463,13 @@ mutation newsletterBinding configureNewsletter {
     siteId string!
     storeId string!
     audienceId string!
+    testingAudienceId string
     consentText string!
     enabled bool!
     versionTime datetime!
   }
   insert {
-    accept { accountId, siteId, storeId, audienceId, consentText, enabled }
+    accept { accountId, siteId, storeId, audienceId, testingAudienceId, consentText, enabled }
     stamp { id: args.newsletterId, ownerUserId: actor.userId, createdAt: args.versionTime }
   }
 }

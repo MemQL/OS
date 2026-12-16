@@ -273,11 +273,16 @@ func (h Handler) serveForm(w http.ResponseWriter, r *http.Request, site Site, fo
 	// refuses a declared field with one of them; this is the other half. One
 	// submission has one id, minted here. The account only for a form that asks
 	// for it; the account the construct acts in is on its context either way.
+	// Whether the post came through the site's sandbox host, likewise, only for
+	// a form that asks.
 	args["storeId"] = site.StoreID
 	args["siteId"] = site.ID
 	args["submissionId"] = id.NewShortId()
 	if form.AcceptsAccount {
 		args["accountId"] = site.AccountID
+	}
+	if form.AcceptsSandbox {
+		args["sandbox"] = site.Sandbox
 	}
 
 	// 9. Run, as the site's owner. Evidence only for a form that asked for it,

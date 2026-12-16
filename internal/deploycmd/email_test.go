@@ -1360,7 +1360,7 @@ func newsletterCalls(stored map[string]any, seen *[]recorded) Call {
 func TestNewsletterSendsTheBindingAndPrintsItsRevision(t *testing.T) {
 	const sentence = "Yes, email me news and offers. I can unsubscribe anytime."
 	var seen []recorded
-	out, err := Newsletter(t.Context(), newsletterCalls(nil, &seen), "s1", "aud-1", sentence, true)
+	out, err := Newsletter(t.Context(), newsletterCalls(nil, &seen), "s1", "aud-1", "", sentence, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1380,7 +1380,7 @@ func TestNewsletterSendsTheBindingAndPrintsItsRevision(t *testing.T) {
 	// A stored binding: its createdAt is the revision the save is made at.
 	seen = nil
 	stored := map[string]any{"id": "v1:campaigns:newsletterBinding:n-1", "siteId": "v1:deployables:site:s1", "createdAt": "2026-12-15T09:00:00.000001Z"}
-	out, err = Newsletter(t.Context(), newsletterCalls(stored, &seen), "v1:deployables:site:s1", "v1:campaigns:audience:aud-1", "  "+sentence+"\n", false)
+	out, err = Newsletter(t.Context(), newsletterCalls(stored, &seen), "v1:deployables:site:s1", "v1:campaigns:audience:aud-1", "", "  "+sentence+"\n", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1399,8 +1399,51 @@ func TestNewsletterSendsTheBindingAndPrintsItsRevision(t *testing.T) {
 		{"s1", "x:y", "expected an audience ID"},
 	} {
 		seen = nil
-		if _, err := Newsletter(t.Context(), newsletterCalls(nil, &seen), tc.site, tc.audience, sentence, true); err == nil || err.Error() != tc.refusal || len(seen) != 0 {
+		if _, err := Newsletter(t.Context(), newsletterCalls(nil, &seen), tc.site, tc.audience, "", sentence, true); err == nil || err.Error() != tc.refusal || len(seen) != 0 {
 			t.Errorf("--site %s --audience %s: %v after %d calls, want %q before any", tc.site, tc.audience, err, len(seen), tc.refusal)
+		}
+	}
+}
+
+// TestNewsletterSendsATestingListOnlyWhenGiven: --testing-audience names the
+// list sign-ups on the site's testing address join. It is normalized as
+// --audience is and sent as testingAudienceId; left out, none is sent, and the
+// instance clears the one it holds. An id that is not one is refused before
+// any call.
+func TestNewsletterSendsATestingListOnlyWhenGiven(t *testing.T) {
+	const sentence = "Yes, email me news and offers. I can unsubscribe anytime."
+	for _, list := range []string{"aud-t", "v1:campaigns:audience:aud-t"} {
+		var seen []recorded
+		out, err := Newsletter(t.Context(), newsletterCalls(nil, &seen), "s1", "aud-1", list, sentence, true)
+		if err != nil {
+			t.Fatalf("--testing-audience %s: %v", list, err)
+		}
+		if len(seen) != 2 || !reflect.DeepEqual(seen[1].args, map[string]any{
+			"siteId": "v1:deployables:site:s1", "audienceId": "v1:campaigns:audience:aud-1", "testingAudienceId": "v1:campaigns:audience:aud-t",
+			"consentText": sentence, "enabled": true,
+		}) {
+			t.Errorf("--testing-audience %s: calls %v, want the testing list sent", list, seen)
+		}
+		if want := map[string]any{"siteId": "s1", "newsletterId": "n-1", "revision": "2026-12-15T09:30:00.000002Z", "enabled": true}; !reflect.DeepEqual(out, want) {
+			t.Errorf("--testing-audience %s: printed %v, want %v", list, out, want)
+		}
+	}
+
+	var seen []recorded
+	if _, err := Newsletter(t.Context(), newsletterCalls(nil, &seen), "s1", "aud-1", "", sentence, true); err != nil {
+		t.Fatal(err)
+	}
+	if len(seen) != 2 {
+		t.Fatalf("calls %v, want the read and the save", seen)
+	}
+	if _, sent := seen[1].args["testingAudienceId"]; sent {
+		t.Errorf("no --testing-audience sent %v", seen[1].args)
+	}
+
+	for _, list := range []string{"x:y", "a/b", " aud-t", "v1:campaigns:audience:"} {
+		seen = nil
+		if _, err := Newsletter(t.Context(), newsletterCalls(nil, &seen), "s1", "aud-1", list, sentence, true); err == nil || err.Error() != "expected an audience ID" || len(seen) != 0 {
+			t.Errorf("--testing-audience %q: %v after %d calls, want %q before any", list, err, len(seen), "expected an audience ID")
 		}
 	}
 }

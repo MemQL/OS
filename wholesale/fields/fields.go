@@ -68,7 +68,7 @@ const travelsIn = "details"
 // stamped are the names the shopper surface stamps into a post, so a request
 // never supplies them. Twin: the keys of shopper's reserved (registry.go).
 var stamped = []string{
-	"storeId", "siteId", "accountId", "ownerUserId", "id", "concept", "createdAt", "createdBy",
+	"storeId", "siteId", "accountId", "sandbox", "ownerUserId", "id", "concept", "createdAt", "createdBy",
 	"submittedAt", "submissionId", "clientAddress", "userAgent",
 	"actor", "now", "partition", "config", "trace",
 }

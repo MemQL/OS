@@ -192,6 +192,62 @@ func TestASignupInterruptedDuringEnrollmentResumesOnAnotherReplica(t *testing.T)
 	}
 }
 
+// A write under the locks that fails is answered as whatever a sign-up meets
+// under them is (signupLocks.fail): past the sign-up's time there, while the
+// person is still at the form, as too many signups; within it, or once the
+// person has left, as the failure itself. Nothing is written after it.
+func TestAFailedSignupWriteIsTooManySignupsOnlyPastItsPhase(t *testing.T) {
+	failure := errors.New("the node could not answer")
+	for _, tc := range []struct {
+		name  string
+		phase time.Duration // the sign-up's time under its locks; zero keeps it
+		while func(leave context.CancelFunc)
+		busy  bool
+	}{
+		{"within its time", 0, func(context.CancelFunc) {}, false},
+		{"past its time, the person still there", 300 * time.Millisecond, func(context.CancelFunc) { time.Sleep(400 * time.Millisecond) }, true},
+		{"after the person left", 0, func(leave context.CancelFunc) { leave(); time.Sleep(50 * time.Millisecond) }, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.phase > 0 {
+				shortenSignupPhase(t, tc.phase)
+			}
+			g := &fakeGate{}
+			e := newSignupEngine(g)
+			// The first write, the grant, is held once started, and fails
+			// when it is let go.
+			entered, release := e.block("mutation recordConsentGrant")
+			defer release()
+			e.mu.Lock()
+			e.answers["mutation recordConsentGrant"] = fakeAnswer{err: failure}
+			e.mu.Unlock()
+			request, args := storefrontPost("failing@example.test")
+			ctx, leave := context.WithCancel(request)
+			defer leave()
+			done := signupInBackground(signupWorker(e, g), ctx, args)
+			signupEntered(t, entered, "its grant")
+			tc.while(leave)
+			release()
+			err := <-done
+			if tc.busy {
+				refusedAs(t, err, "Too many signups at once. Try again in a moment.")
+			} else if !errors.Is(err, failure) {
+				t.Errorf("the sign-up answered %v, want the failure itself", err)
+			}
+			var written []string
+			for _, s := range e.writes() {
+				written = append(written, s.name)
+			}
+			if !slices.Equal(written, []string{"recordConsentGrant"}) {
+				t.Errorf("the sign-up wrote %v, want the failed grant and nothing after it", written)
+			}
+			if held := g.held(); len(held) != 0 {
+				t.Errorf("after the sign-up, the gate holds %v", held)
+			}
+		})
+	}
+}
+
 func TestALockedWriteOutlastsTheServersStatementTimeout(t *testing.T) {
 	if lockedWriteLimit <= database.DefaultRequestStatementTimeout {
 		t.Errorf("a write under the locks is waited for %s, no longer than the server's statement timeout, %s: "+

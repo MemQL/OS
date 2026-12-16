@@ -210,6 +210,7 @@ concept newsletterBinding {
   siteId string! @description("The site whose form accepts sign-ups.")
   storeId string! @description("The live store the site is bound to, or empty for a site with none. A preview binding cannot enroll a live audience.")
   audienceId string! @description("The organization's audience a sign-up joins.")
+  testingAudienceId string @description("The organization's audience a sign-up on the site's testing address joins instead, its id kept bare. Empty for none: such a sign-up then writes nothing.")
   consentText string! @description("The consent sentence the form shows and each sign-up records.")
   enabled bool! @description("Whether the site accepts new sign-ups.")
   @relationship(type="parent", field="ownerUserId", target=user, direction="outgoing")

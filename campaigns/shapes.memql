@@ -147,6 +147,7 @@ shape newsletterBinding newsletterBindingFull {
   siteId
   storeId
   audienceId
+  testingAudienceId
   consentText
   enabled
   row.createdAt

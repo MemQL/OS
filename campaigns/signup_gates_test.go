@@ -5,6 +5,7 @@ package campaigns
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"sync"
@@ -257,6 +258,63 @@ func TestNothingSlowRunsWhileASignupHoldsItsLocks(t *testing.T) {
 			}
 		}
 	})
+}
+
+// A request that is over by the time its locks would be taken, the person gone
+// or its deadline past, takes none, and is answered with its own end. A
+// sign-up and a renewal take theirs alike (holdSignupLocks), each right after
+// its last read before them.
+func TestARequestAlreadyOverTakesNoLock(t *testing.T) {
+	const address = "over@example.test"
+	for _, tc := range []struct {
+		name    string
+		renewal bool   // a post that starts an expired membership again
+		last    string // the last read before the locks
+		want    error  // how the request ends
+	}{
+		{"a sign-up whose person left", false, "query audienceById", context.Canceled},
+		{"a renewal past its deadline", true, "query recipientJourneyEnrollments", context.DeadlineExceeded},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := &fakeGate{}
+			e := newSignupEngine(g)
+			if tc.renewal {
+				expiredSignupOf(e, address)
+			}
+			request, args := storefrontPost(address)
+			ctx, end := context.WithCancel(request)
+			if tc.want == context.DeadlineExceeded {
+				ctx, end = context.WithTimeout(request, 500*time.Millisecond)
+			}
+			defer end()
+			// The request ends once the last read before the locks is
+			// answered, and was alive while it was asked.
+			var once sync.Once
+			alive := false
+			e.after(tc.last, func(read context.Context, _ string) {
+				once.Do(func() {
+					alive = read.Err() == nil
+					if tc.want == context.Canceled {
+						end()
+					}
+					<-read.Done()
+				})
+			})
+			_, err := signupWorker(e, g).handleSubscribe(ctx, args, 0)
+			if !alive {
+				t.Fatalf("the request was over before %s, want it over only after", tc.last)
+			}
+			if !errors.Is(err, tc.want) {
+				t.Errorf("the post answered %v, want %v", err, tc.want)
+			}
+			if events := g.events(); len(events) != 0 {
+				t.Errorf("the gate was asked %v, want no lock", events)
+			}
+			if writes := e.writes(); len(writes) != 0 {
+				t.Errorf("the post wrote %s, want nothing", writes[0].name)
+			}
+		})
+	}
 }
 
 func TestAnUndecidableMailboxIsAnsweredAtOnce(t *testing.T) {
