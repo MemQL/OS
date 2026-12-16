@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/language/parser"
@@ -748,4 +749,104 @@ func (s *Store) RosterSize(ctx context.Context, audienceID string) (int, error) 
 		seen[next] = true
 		cursor = next
 	}
+}
+
+// Delivery is what became of one step's email to one person: a row of the
+// ledger, under the request the step sent it under. Status is sent, failed or
+// skipped; SkipReason says why it was skipped, and LastError what the sender
+// said of a failure.
+type Delivery struct {
+	RequestID, RecipientID, Email, AccountID       string
+	TemplateID, TemplateRevision, SenderIdentityID string
+	Status, SkipReason, LastError                  string
+	Attempts                                       int
+	SentAt                                         time.Time
+}
+
+// RecordDelivery writes one delivery row as the caller, whom the row keeps as
+// its writer: the owner the step sends for. Its id is the one the mutation
+// derives from the request and the person (singleDeliveryRowID), which is the
+// write's permit. The organization is written canonical, a field that is not
+// set is not written, and the sender's error is cut to lastErrorCap.
+func (s *Store) RecordDelivery(ctx context.Context, d Delivery) error {
+	args := map[string]any{
+		"requestId": d.RequestID, "recipientId": bare(d.RecipientID), "email": d.Email, "status": d.Status,
+		"attempts": d.Attempts, "accountId": accountRef(d.AccountID),
+	}
+	for key, value := range map[string]string{
+		"templateId": bare(d.TemplateID), "templateRevision": d.TemplateRevision, "senderIdentityId": bare(d.SenderIdentityID),
+		"skipReason": d.SkipReason, "lastError": truncateError(d.LastError),
+	} {
+		if value != "" {
+			args[key] = value
+		}
+	}
+	if !d.SentAt.IsZero() {
+		args["sentAt"] = d.SentAt.UTC().Format(time.RFC3339Nano)
+	}
+	return s.write(ctx, "recordCampaignDelivery", singleDeliveryRowID(d.RequestID, d.RecipientID), d.AccountID, args)
+}
+
+// lastErrorCap is the most bytes of a sender's error a delivery row keeps.
+const lastErrorCap = 4096
+
+// truncateError is a sender's error as a delivery row keeps it: each NUL
+// replaced, since a row's text cannot hold one and the write that fails would
+// be the one recording the failure, then cut to lastErrorCap, never inside a
+// character.
+func truncateError(msg string) string {
+	msg = strings.ReplaceAll(msg, "\x00", "\uFFFD")
+	if len(msg) <= lastErrorCap {
+		return msg
+	}
+	cut := lastErrorCap
+	for cut > 0 && !utf8.RuneStart(msg[cut]) {
+		cut--
+	}
+	return msg[:cut]
+}
+
+// AccountName is an organization's name, read as the instance, fresh: what
+// {{accountName}} says, and who the footer names when the sender has no name.
+// An organization that does not resolve answers "", so the tag renders empty
+// and the send goes on.
+func (s *Store) AccountName(ctx context.Context, accountID string) (string, error) {
+	if strings.TrimSpace(accountID) == "" {
+		return "", nil
+	}
+	instance, err := asInstance(ctx, "accounts")
+	if err != nil {
+		return "", err
+	}
+	rows, err := s.rows(instance, "clientAccountById", map[string]any{"accountId": accountRef(accountID)})
+	if err != nil || len(rows) == 0 {
+		return "", err
+	}
+	return str(rows[0], "name"), nil
+}
+
+// providerDelivery reads one delivery row by id as the instance's deliveries
+// work, fresh, whoever wrote it: the row a step's settle changes. nil when
+// there is none.
+func (s *Store) providerDelivery(ctx context.Context, id string) (map[string]any, error) {
+	instance, err := asInstance(ctx, "deliveries")
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.serverRows(instance, "providerDeliveryById", map[string]any{"deliveryId": id})
+	if err != nil || len(rows) == 0 {
+		return nil, err
+	}
+	return rows[0], nil
+}
+
+// settleDelivery writes the outcome of one delivery row as the instance's
+// deliveries work (settleDeferredSingleSend), with the row's id and
+// organization as the permit.
+func (s *Store) settleDelivery(ctx context.Context, id, account string, values map[string]any) error {
+	instance, err := asInstance(ctx, "deliveries")
+	if err != nil {
+		return err
+	}
+	return s.write(instance, "settleDeferredSingleSend", id, account, values)
 }

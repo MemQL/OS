@@ -75,7 +75,7 @@ builtin campaignSetJourneyState {
 @sdk
 @executor("integration.campaigns.retryEnrollments")
 @requiresCapability("execute", "app:campaigns/manage")
-@description("Retry the runs of one of an organization's email automations that failed. Each starts its step again, due now, with no attempt spent; an unsubscribed or suppressed person still leaves instead of being mailed. enrollmentIds names the runs; leave it empty to retry every failed run of the automation. A run that is not failed is left alone. Answers {retried}. Needs the right to send and the campaigns manage part in the organization.")
+@description("Retry the runs of one of an organization's email automations that failed. Each starts its step again, due now, with no attempt spent; an unsubscribed or suppressed person still leaves instead of being mailed. enrollmentIds names the runs; leave it empty to retry every failed run of the automation. A run that is not failed is left alone, and so is a failed run whose email may have gone: its step's attempt is in doubt, and nothing sends it again. Answers {retried, unconfirmed}: the runs started again, and the failed runs left because their email may have gone. Needs the right to send and the campaigns manage part in the organization.")
 builtin campaignRetryEnrollments {
   journeyId      string!
   enrollmentIds  []string

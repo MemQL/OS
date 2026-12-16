@@ -21,6 +21,7 @@ import (
 	memorynodes "github.com/MemQL/Engine/component/database/memory-nodes"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/Engine/dsl"
+	"github.com/MemQL/OS/email"
 
 	// A newsletter binding names a site: the tree that declares sites is
 	// registered with this one.
@@ -115,6 +116,27 @@ type Worker struct {
 	// maxAudience is the most people an audience takes through a site's
 	// form (maxAudienceFromEnv).
 	maxAudience int
+	// mail is the instance's email app, which a step's message is handed to
+	// (email.Service, given by the wiring). Nil until the node is wired.
+	mail mailer
+	// limiter is this node's pace for the email it sends (sendRateFromEnv).
+	limiter *rateLimiter
+	// sendTimeout bounds one hand-over of a message (sendTimeoutFromEnv).
+	sendTimeout time.Duration
+	// maxAttempts is how many attempts a journey's step makes
+	// (maxAttemptsFromEnv).
+	maxAttempts int
+}
+
+// mailer is what a step's send asks of the instance's email app
+// (email.Service): to reserve a message's receipt, to send the message, and
+// to say, sending nothing, what became of a message handed over before and
+// when it was accepted.
+type mailer interface {
+	email.Sender
+	email.Reserver
+	email.DeliveryOutcomes
+	email.AcceptanceTimes
 }
 
 func init() {
@@ -156,6 +178,9 @@ func init() {
 			holder: engine.Hostnames().Holder,
 
 			maxAudience: maxAudienceFromEnv(),
+			limiter:     newRateLimiter(sendRateFromEnv(), time.Now),
+			sendTimeout: sendTimeoutFromEnv(),
+			maxAttempts: maxAttemptsFromEnv(),
 		}, nil
 	})
 }
@@ -253,4 +278,42 @@ func maxAudienceFromEnv() int {
 		return n
 	}
 	return defaultMaxAudience
+}
+
+// The send settings' defaults: this node's sends a minute, a journey step's
+// attempts, and how long one hand-over of a message may take.
+const (
+	defaultSendRate    = 30
+	defaultMaxAttempts = 3
+	defaultSendTimeout = 30 * time.Second
+)
+
+// positiveFromEnv is the environment variable name when it is a positive
+// integer, and fallback otherwise.
+func positiveFromEnv(name string, fallback int) int {
+	if n, err := strconv.Atoi(strings.TrimSpace(os.Getenv(name))); err == nil && n > 0 {
+		return n
+	}
+	return fallback
+}
+
+// sendRateFromEnv is MEMQL_CAMPAIGNS_SEND_RATE_PER_MINUTE, the most email this
+// node sends a minute, else defaultSendRate.
+func sendRateFromEnv() int {
+	return positiveFromEnv("MEMQL_CAMPAIGNS_SEND_RATE_PER_MINUTE", defaultSendRate)
+}
+
+// maxAttemptsFromEnv is MEMQL_CAMPAIGNS_MAX_ATTEMPTS, the attempts a journey's
+// step makes before its run fails, else defaultMaxAttempts.
+func maxAttemptsFromEnv() int {
+	return positiveFromEnv("MEMQL_CAMPAIGNS_MAX_ATTEMPTS", defaultMaxAttempts)
+}
+
+// sendTimeoutFromEnv is MEMQL_CAMPAIGNS_SEND_TIMEOUT_SECONDS, how long one
+// hand-over of a message may take, else defaultSendTimeout.
+func sendTimeoutFromEnv() time.Duration {
+	if n := positiveFromEnv("MEMQL_CAMPAIGNS_SEND_TIMEOUT_SECONDS", 0); n > 0 {
+		return time.Duration(n) * time.Second
+	}
+	return defaultSendTimeout
 }

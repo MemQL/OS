@@ -16,6 +16,7 @@ import (
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/email"
 )
 
 // journey_retry_test.go -- an automation run that failed is started again by
@@ -61,9 +62,9 @@ func (sw *saveWorld) retry(ids ...any) (int, error) {
 	if err := json.Unmarshal(nodes[0].Payload, &out); err != nil {
 		sw.t.Fatal(err)
 	}
-	var retried int
-	if err := json.Unmarshal(out["retried"], &retried); err != nil || len(out) != 1 {
-		sw.t.Fatalf("the receipt is %s, want {retried}", nodes[0].Payload)
+	var retried, unconfirmed int
+	if err := errors.Join(json.Unmarshal(out["retried"], &retried), json.Unmarshal(out["unconfirmed"], &unconfirmed)); err != nil || len(out) != 2 {
+		sw.t.Fatalf("the receipt is %s, want {retried, unconfirmed}", nodes[0].Payload)
 	}
 	return retried, nil
 }
@@ -182,7 +183,8 @@ func TestRetryResetsOnlyFailedEnrollments(t *testing.T) {
 	// The run's locks are the drain's for it, in one hold, then the
 	// automation's to clear its error; none outlives the call, and none ends
 	// when its caller leaves.
-	want := [][]string{{"campaign-journey:journey:j1", "campaign-journey:recipient:r1", "campaign-journey:enrollment:e1"}, {"campaign-journey:journey:j1"}}
+	want := [][]string{{"campaign-journey:journey:j1", "campaign-journey:recipient:r1", "campaign-journey:enrollment:e1",
+		singleSendLock(singleSendReceiptID("owner-1", journeyRequestID("e1", "hello")))}, {"campaign-journey:journey:j1"}}
 	if len(holds) != len(want) || !slices.Equal(holds[0], want[0]) || !slices.Equal(holds[1], want[1]) {
 		t.Errorf("holds taken %v, want %v", holds, want)
 	}
@@ -341,7 +343,7 @@ func TestARetrysResetIsOneStepPhase(t *testing.T) {
 	sw := retryWorld(t)
 	var checked []context.Context
 	sw.gate.verifying = func(ctx context.Context, keys []string) {
-		if len(keys) == 3 {
+		if len(keys) == 4 {
 			checked = append(checked, ctx)
 		}
 	}
@@ -446,5 +448,262 @@ func TestRetryEnrollmentsRefusesWhatItCannotRetry(t *testing.T) {
 				t.Errorf("%d locks still held", held)
 			}
 		})
+	}
+}
+
+// The retry asks the step's receipt before it starts a run again, on the send
+// world of send_fakes_test.go: a run whose email went is settled as sent, one
+// the provider did not take goes again under the same receipt, and one whose
+// email may have gone is left failed and counted, never sent again.
+
+// sendRetryWorld is a send's world with the active journey j1 of self, whose
+// run e1 for the person r1 failed at its step hello after three attempts, as
+// retryWorld has it.
+func sendRetryWorld(t *testing.T) *sendWorld {
+	t.Helper()
+	sw := newSendWorld(t)
+	sw.e.setRow("journey", storedJourneyRow("j1", "self", "active", map[string]any{"lastError": runFailed}))
+	sw.e.setRow("journeyEnrollment", enrollmentRow("e1", "self", "j1", "r1", "failed", map[string]any{"lastError": runFailed, "attempts": 3}))
+	return sw
+}
+
+// retryJ1 runs campaignRetryEnrollments as the owner for every failed run of
+// the journey j1, and answers how many it started again and how many it left
+// because their email may have gone.
+func (sw *sendWorld) retryJ1() (retried, unconfirmed int, err error) {
+	sw.t.Helper()
+	nodes, err := sw.w.handleRetryEnrollments(ownerCall(), map[string]any{"journeyId": "j1"}, 0)
+	if err != nil {
+		return 0, 0, err
+	}
+	var out map[string]int
+	if len(nodes) != 1 || nodes[0].ID != "campaignRetryEnrollments" || json.Unmarshal(nodes[0].Payload, &out) != nil || len(out) != 2 {
+		sw.t.Fatalf("the retry answered %+v, want {retried, unconfirmed}", nodes)
+	}
+	return out["retried"], out["unconfirmed"], nil
+}
+
+func TestRetrySettlesAnAttemptTheProviderAccepted(t *testing.T) {
+	sw := sendRetryWorld(t)
+	sw.m.answer(postLost)
+	if _, err := sw.step(stepRequest, singleSend{}); err == nil {
+		t.Fatal("a send whose answer was lost reported success")
+	}
+	if row := sw.stepDelivery(stepRequest); row == nil || row["status"] != "failed" {
+		t.Fatalf("the lost send's delivery is %v, want failed", row)
+	}
+	accepted := signupNow.Add(-time.Minute)
+	sw.m.settle(singleSendIntent(stepReceiptID(stepRequest)), email.OutcomeAccepted, accepted)
+	posts := sw.m.postCount()
+
+	retried, unconfirmed, err := sw.retryJ1()
+	if err != nil || retried != 1 || unconfirmed != 0 {
+		t.Fatalf("the retry answered %d retried, %d unconfirmed (%v), want 1 and 0", retried, unconfirmed, err)
+	}
+	receipt := sw.stepReceipt(stepRequest)
+	if result, _ := receipt["result"].(map[string]any); receipt["status"] != receiptComplete || result["sent"] != true || result["recipientId"] != "r1" {
+		t.Errorf("the receipt is %v, want it complete with {sent: true}", receipt)
+	}
+	row := sw.stepDelivery(stepRequest)
+	if row["status"] != "sent" || row["lastError"] != "" || !templateTime(row["sentAt"]).Equal(accepted) || integer(row, "attempts") != 1 {
+		t.Errorf("the delivery is %v, want it settled sent at %v, the provider's time", row, accepted)
+	}
+	if run := sw.e.row("journeyEnrollment", "e1"); run["status"] != "active" || integer(run, "attempts") != 0 {
+		t.Errorf("the run is %v, want it started again", run)
+	}
+	if sw.m.postCount() != posts {
+		t.Error("the retry posted the email")
+	}
+	// The ledger is the instance's to settle, under the step's keys.
+	receiptKey := singleSendLock(stepReceiptID(stepRequest))
+	settled := sw.e.statements("mutation settleDeferredSingleSend")
+	if len(settled) != 1 || !settled[0].synthetic || settled[0].user != "system:campaigns:deliveries" || !settled[0].internal ||
+		!slices.Contains(settled[0].held, receiptKey) {
+		t.Errorf("the delivery was settled by %+v, want once, as the instance's deliveries, under %s", settled, receiptKey)
+	}
+	for _, read := range sw.e.statements("query providerDeliveryById") {
+		if !read.fresh || !read.synthetic {
+			t.Errorf("%.60s was read as %q, fresh %v", read.statement, read.user, read.fresh)
+		}
+	}
+}
+
+func TestRetryNeverTouchesACompleteReceipt(t *testing.T) {
+	sw := sendRetryWorld(t)
+	if _, err := sw.step(stepRequest, singleSend{}); err != nil {
+		t.Fatal(err)
+	}
+	before := sw.stepReceipt(stepRequest)
+	if before["status"] != receiptComplete {
+		t.Fatalf("the receipt is %v, want complete", before)
+	}
+	written, calls := len(sw.e.statements("mutation recordCampaignSingleSend")), len(sw.m.callsTo(""))
+
+	retried, unconfirmed, err := sw.retryJ1()
+	if err != nil || retried != 1 || unconfirmed != 0 {
+		t.Fatalf("the retry answered %d retried, %d unconfirmed (%v), want 1 and 0", retried, unconfirmed, err)
+	}
+	if after := sw.stepReceipt(stepRequest); !reflect.DeepEqual(after, before) {
+		t.Errorf("the complete receipt became %v", after)
+	}
+	if n := len(sw.e.statements("mutation recordCampaignSingleSend")); n != written {
+		t.Errorf("the retry wrote the receipt %d times", n-written)
+	}
+	if n := len(sw.m.callsTo("")); n != calls {
+		t.Errorf("the retry asked the sender %d times about an email that went", n-calls)
+	}
+	if run := sw.e.row("journeyEnrollment", "e1"); run["status"] != "active" {
+		t.Errorf("the run is %v, want it started again", run)
+	}
+}
+
+// An attempt the provider's record says it did not take is marked failed
+// under the same receipt, and its run goes again: the next attempt asks C1
+// under the same intent.
+func TestRetryMarksAnAttemptNotAcceptedFailed(t *testing.T) {
+	sw := sendRetryWorld(t)
+	sw.m.answer(postLost)
+	if _, err := sw.step(stepRequest, singleSend{}); err == nil {
+		t.Fatal("a send whose answer was lost reported success")
+	}
+	sw.m.settle(singleSendIntent(stepReceiptID(stepRequest)), email.OutcomeNotAccepted, time.Time{})
+	sends, reserves := len(sw.m.callsTo("Send")), len(sw.m.callsTo("Reserve"))
+
+	retried, unconfirmed, err := sw.retryJ1()
+	if err != nil || retried != 1 || unconfirmed != 0 {
+		t.Fatalf("the retry answered %d retried, %d unconfirmed (%v), want 1 and 0", retried, unconfirmed, err)
+	}
+	if receipt := sw.stepReceipt(stepRequest); receipt == nil || receipt["status"] != receiptFailed {
+		t.Errorf("the receipt is %v, want it failed", receipt)
+	}
+	sw.e.mu.Lock()
+	receipts := len(sw.e.rows["singleSendReceipt"])
+	sw.e.mu.Unlock()
+	if receipts != 1 {
+		t.Errorf("%d receipts, want the step's one", receipts)
+	}
+	if run := sw.e.row("journeyEnrollment", "e1"); run["status"] != "active" || integer(run, "attempts") != 0 {
+		t.Errorf("the run is %v, want it started again", run)
+	}
+	if len(sw.m.callsTo("Send")) != sends || len(sw.m.callsTo("Reserve")) != reserves {
+		t.Error("the retry handed the email over")
+	}
+}
+
+// A run whose receipt reads unknown, behind an attempt in doubt or a
+// failure held at a resource the connection left, may have had its email
+// accepted. The retry leaves it failed, unsent and as it was, and counts it.
+func TestRetryLeavesARunWhoseEmailMayHaveGone(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		arrange func(*sendWorld)
+		status  string
+	}{
+		{"an attempt in doubt", func(sw *sendWorld) { sw.m.answer(postLost) }, receiptAttempting},
+		{"a failure held where the connection left it", func(sw *sendWorld) { sw.m.answer(postRefused(503)) }, receiptFailed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sw := sendRetryWorld(t)
+			tc.arrange(sw)
+			if _, err := sw.step(stepRequest, singleSend{}); err == nil {
+				t.Fatal("the step's send reported success")
+			}
+			sw.m.move("resource-b")
+			if receipt := sw.stepReceipt(stepRequest); receipt["status"] != tc.status {
+				t.Fatalf("the receipt is %v, want %s", receipt, tc.status)
+			}
+			run, receipt, journey := sw.e.row("journeyEnrollment", "e1"), sw.stepReceipt(stepRequest), sw.e.row("journey", "j1")
+			writes, sends, reserves := len(sw.e.writes()), len(sw.m.callsTo("Send")), len(sw.m.callsTo("Reserve"))
+
+			retried, unconfirmed, err := sw.retryJ1()
+			if err != nil || retried != 0 || unconfirmed != 1 {
+				t.Fatalf("the retry answered %d retried, %d unconfirmed (%v), want 0 and 1", retried, unconfirmed, err)
+			}
+			if after := sw.e.row("journeyEnrollment", "e1"); !reflect.DeepEqual(after, run) {
+				t.Errorf("the run became %v, want it left failed", after)
+			}
+			if after := sw.stepReceipt(stepRequest); !reflect.DeepEqual(after, receipt) {
+				t.Errorf("the receipt became %v", after)
+			}
+			if after := sw.e.row("journey", "j1"); !reflect.DeepEqual(after, journey) {
+				t.Errorf("the automation became %v, want its error kept", after)
+			}
+			if n := len(sw.e.writes()); n != writes {
+				t.Errorf("the retry wrote %d rows", n-writes)
+			}
+			if len(sw.m.callsTo("Send")) != sends || len(sw.m.callsTo("Reserve")) != reserves {
+				t.Error("the retry handed the email over")
+			}
+			if asked := sw.m.callsTo("DeliveryOutcome"); len(asked) == 0 || asked[len(asked)-1].message.IntentID != singleSendIntent(stepReceiptID(stepRequest)) {
+				t.Errorf("the provider's record was asked %v, want it asked under the step's intent", asked)
+			}
+		})
+	}
+}
+
+// The retry takes the step's four keys, in one hold and in the step's order,
+// the receipt's last. One of them busy leaves the run failed, and the warning
+// names the automation and the run, not a person.
+func TestTheRetryTakesTheStepsKeys(t *testing.T) {
+	sw := sendRetryWorld(t)
+	if retried, _, err := sw.retryJ1(); err != nil || retried != 1 {
+		t.Fatalf("the retry answered %d (%v), want 1", retried, err)
+	}
+	keys := "campaign-journey:journey:j1 campaign-journey:recipient:r1 campaign-journey:enrollment:e1 " + singleSendLock(stepReceiptID(stepRequest))
+	if events := sw.g.events(); !slices.Contains(events, "take "+keys) {
+		t.Errorf("the gate saw %v, want the run's keys taken as %q", events, keys)
+	}
+
+	busy := sendRetryWorld(t)
+	var logged bytes.Buffer
+	busy.w.logger = slog.New(slog.NewTextHandler(&logged, nil))
+	busy.g.wait = 50 * time.Millisecond
+	other, err := busy.g.hold(context.Background(), singleSendLock(stepReceiptID(stepRequest)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Release()
+	run := busy.e.row("journeyEnrollment", "e1")
+	_, _, err = busy.retryJ1()
+	refusedAs(t, err, journeyLocked)
+	if after := busy.e.row("journeyEnrollment", "e1"); !reflect.DeepEqual(after, run) {
+		t.Errorf("the run became %v, want it left failed", after)
+	}
+	if writes := busy.e.writes(); len(writes) != 0 {
+		t.Errorf("writes = %v, want none", writes)
+	}
+	if text := logged.String(); !strings.Contains(text, "level=WARN") || !strings.Contains(text, "journey=j1") ||
+		!strings.Contains(text, "enrollment=e1") || strings.Contains(text, "recipient") {
+		t.Errorf("logged %q, want a warning that names the automation and the run, and no person", text)
+	}
+}
+
+// A failed run that names no owner is left as it is: borrowing nobody would
+// read and write the step's receipt as whoever called.
+func TestARetryLeavesARunWithNoOwner(t *testing.T) {
+	sw := sendRetryWorld(t)
+	var logged bytes.Buffer
+	sw.w.logger = slog.New(slog.NewTextHandler(&logged, nil))
+	sw.e.change("journeyEnrollment", "e1", func(row map[string]any) { row["ownerUserId"] = "" })
+	run := sw.e.row("journeyEnrollment", "e1")
+
+	retried, unconfirmed, err := sw.retryJ1()
+	if err != nil || retried != 0 || unconfirmed != 0 {
+		t.Fatalf("the retry answered %d retried, %d unconfirmed (%v), want neither", retried, unconfirmed, err)
+	}
+	if after := sw.e.row("journeyEnrollment", "e1"); !reflect.DeepEqual(after, run) {
+		t.Errorf("the run became %v", after)
+	}
+	if writes := sw.e.writes(); len(writes) != 0 {
+		t.Errorf("writes = %v, want none", writes)
+	}
+	if events := sw.g.events(); len(events) != 0 {
+		t.Errorf("the gate saw %v, want no key asked", events)
+	}
+	if reads := sw.e.statements("query campaignSingleSendById"); len(reads) != 0 {
+		t.Errorf("a receipt was read: %v", reads)
+	}
+	if text := logged.String(); !strings.Contains(text, "level=WARN") || !strings.Contains(text, "journey=j1") || !strings.Contains(text, "enrollment=e1") {
+		t.Errorf("logged %q, want a warning that names the automation and the run", text)
 	}
 }

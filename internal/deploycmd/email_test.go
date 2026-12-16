@@ -128,6 +128,9 @@ type emailInstance struct {
 	refuse    func(op string, args map[string]any) bool
 	// unsaved makes every save answer saved: false, whatever it wrote.
 	unsaved bool
+	// unconfirmed is how many failed runs a retry leaves, their email may
+	// have gone.
+	unconfirmed int
 }
 
 func newEmailInstance(t *testing.T) *emailInstance {
@@ -202,7 +205,7 @@ func (e *emailInstance) respond(op string, sent map[string]any) ([]map[string]an
 	case "builtin campaignSetJourneyState":
 		return e.setJourneyState(sent)
 	case "builtin campaignRetryEnrollments":
-		return e.answer("campaignRetryEnrollments", map[string]any{"retried": e.retried})
+		return e.answer("campaignRetryEnrollments", map[string]any{"retried": e.retried, "unconfirmed": e.unconfirmed})
 	case "builtin campaignSendingReadiness":
 		return e.answer("campaignSendingReadiness", e.readiness)
 	}
@@ -852,10 +855,11 @@ func TestJourneyOnRefusesShortWaits(t *testing.T) {
 }
 
 // TestEmailRetryRestartsTheNamedRuns: a retry names the journey, and the run
-// when one is given, and answers how many were started again.
+// when one is given, and answers how many were started again and how many it
+// left because their email may have gone.
 func TestEmailRetryRestartsTheNamedRuns(t *testing.T) {
 	instance := newEmailInstance(t)
-	instance.retried = 2
+	instance.retried, instance.unconfirmed = 2, 1
 	for _, tc := range []struct {
 		enrollment string
 		want       map[string]any
@@ -866,7 +870,7 @@ func TestEmailRetryRestartsTheNamedRuns(t *testing.T) {
 	} {
 		mark := len(instance.calls)
 		out, err := EmailRetry(t.Context(), instance.call, joinID, tc.enrollment)
-		if err != nil || !reflect.DeepEqual(out, map[string]any{"retried": 2}) {
+		if err != nil || !reflect.DeepEqual(out, map[string]any{"retried": 2, "unconfirmed": 1}) {
 			t.Errorf("%q: answered %v, %v", tc.enrollment, out, err)
 		}
 		if calls := instance.since(mark); len(calls) != 1 || !reflect.DeepEqual(calls[0], recorded{"builtin campaignRetryEnrollments", tc.want}) {

@@ -652,3 +652,24 @@ mutation emailLinks setEmailLinks {
     stamp { id: args.emailLinksId, ownerUserId: actor.userId }
   }
 }
+
+/// The outcome of one delivery row the sending code wrote failed for a send the provider's own
+/// record then said it accepted. It changes the outcome alone, never the writer or the organization,
+/// and is written by the instance, which reads the row fresh under the send's lock first.
+@actor
+@serverOnly
+mutation delivery settleDeferredSingleSend {
+  args {
+    deliveryId  string!
+    status      enum("sent", "failed", "skipped")!
+    lastError   string!
+    skipReason  string!
+    attempts    int!
+    sentAt      datetime
+    versionTime datetime!
+  }
+  update {
+    accept { status, lastError, skipReason, attempts, sentAt }
+    stamp { id: args.deliveryId, createdAt: args.versionTime }
+  }
+}

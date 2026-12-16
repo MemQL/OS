@@ -1,8 +1,8 @@
 package campaigns
 
 // journey.go -- the runs of an organization's email automations: how far one
-// scan of them reads, and the id of a person's run of one automation for one
-// membership.
+// scan of them reads, the id of a person's run of one automation for one
+// membership, and the request each step of a run sends its email under.
 
 import "time"
 
@@ -17,4 +17,14 @@ const journeyDuePages = 5
 // three gives the same id.
 func journeyEnrollmentID(journeyID, recipientID string, joinedAt time.Time) string {
 	return sha256Hex("campaign-journey-enrollment\x00" + bare(journeyID) + "\x00" + bare(recipientID) + "\x00" + joinedAt.UTC().Format(time.RFC3339Nano))
+}
+
+// journeyRequestPrefix opens every request id a journey's step sends under.
+const journeyRequestPrefix = "journey-"
+
+// journeyRequestID is the request a run's step sends its email under: the run
+// and the step, so each step of each run is one message, whatever becomes of
+// its attempts. The run's id is taken bare.
+func journeyRequestID(enrollmentID, stepID string) string {
+	return journeyRequestPrefix + bare(enrollmentID) + "-" + stepID
 }

@@ -408,6 +408,9 @@ func TestSwitchesTakeNoValue(t *testing.T) {
 	if !strings.Contains(usage, "never turns a journey on") {
 		t.Error("the usage does not say that email-apply never turns a journey on")
 	}
+	if !strings.Contains(strings.Join(strings.Fields(usage), " "), "A run whose email may have gone is not started again") {
+		t.Error("the usage does not say that email-retry leaves a run whose email may have gone")
+	}
 }
 
 // TestEmailApplyNamesAFolderItCannotRead: email-apply names a --dir that is

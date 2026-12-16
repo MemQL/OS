@@ -23,6 +23,7 @@ import (
 	memorynodes "github.com/MemQL/Engine/component/database/memory-nodes"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/Engine/component/secret"
+	"github.com/MemQL/OS/email"
 )
 
 // The link key's two secrets: the key links are signed with, and the key it
@@ -60,7 +61,8 @@ func init() { app.RegisterWiring("campaigns", wireCampaigns) }
 // wireCampaigns gives the node's plug-in the instance's link key: the secrets
 // named EMAIL_LINK_*, read as the instance, and no other. It runs on the API
 // node and on every app node, so each one that renders or checks a link reads
-// the same key.
+// the same key. It also gives the plug-in the instance's email app, which a
+// journey's step hands its message to.
 func wireCampaigns(w *app.Wiring) error {
 	worker, ok := w.Plugin("campaigns").(*Worker)
 	if !ok {
@@ -71,6 +73,11 @@ func wireCampaigns(w *app.Wiring) error {
 		return err
 	}
 	worker.secret = secrets.Resolve
+	mail, ok := w.Plugin("email").(*email.Service)
+	if !ok {
+		return errors.New("campaigns: email provider unavailable")
+	}
+	worker.mail = mail
 	return nil
 }
 

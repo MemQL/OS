@@ -494,3 +494,15 @@ query journeyEnrollment recipientJourneyEnrollments {
   paginate 100
   shape journeyEnrollmentFull
 }
+
+/// One delivery row, by id, as the sending code settles it: a step whose answer was lost and whose
+/// provider's record then said it accepted the email. The row keeps its writer and its organization, and
+/// is read after the writer may have lost membership, so the instance reads it.
+@actor
+@serverOnly
+@cache(0)
+query delivery providerDeliveryById {
+  args { deliveryId string! }
+  filter row => actor.isClusterOwner == true && row.id == args.deliveryId
+  shape rowMessageStatusRef
+}

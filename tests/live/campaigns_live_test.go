@@ -17,9 +17,12 @@ package live
 // changing nothing; the journey they hold is turned on only once its short
 // wait is allowed, and is not changed by a file while it is on; and the status
 // reads what the files made. Then the owner alone makes the instance's link
-// key with os-deploy and rotates it, and the status names both keys. Last, the
+// key with os-deploy and rotates it, and the status names both keys. Then the
 // owner chooses the host an organization's email links open on: only one that
 // serves its live site is taken, and the status says whether it still does.
+// Last, a step's delivery row is written as a send writes it, under the id its
+// request and its person derive, and read back by the instance; and a send
+// receipt is written and read by the sending code alone.
 
 import (
 	"bytes"
@@ -717,8 +720,8 @@ func TestCampaignsLive(t *testing.T) {
 		fmt.Sprint(joined["enrollments"]) != "map[active:0 completed:0 exited:0 failed:0 waiting:0]" {
 		t.Errorf("email-status printed the journey %v, want it on with no runs; it printed %v", joined, status["journeys"])
 	}
-	if retried, said, err := osDeploy("email-retry", "--journey", journeyID); err != nil || fmt.Sprint(retried) != "map[retried:0]" {
-		t.Errorf("email-retry printed %v %v %s, want {\"retried\": 0}", retried, err, said)
+	if retried, said, err := osDeploy("email-retry", "--journey", journeyID); err != nil || fmt.Sprint(retried) != "map[retried:0 unconfirmed:0]" {
+		t.Errorf("email-retry printed %v %v %s, want {\"retried\": 0, \"unconfirmed\": 0}", retried, err, said)
 	}
 
 	// 14. The link key is made inside the instance, by its owner alone. A
@@ -990,6 +993,64 @@ func TestCampaignsLive(t *testing.T) {
 	back := map[string]any{"hostname": "links-shop.example.test", "siteId": linksSite, "serving": true}
 	if readiness := readinessNow(); !maps.Equal(linksOf(readiness), back) {
 		t.Errorf("back on the site's production hostname, email-status printed the readiness %v, want the links %v", readiness, back)
+	}
+
+	// 19. A step's delivery row, written as a send writes it: on step 6's
+	// borrowed authority, rec-1 joins step 5's audience, and a sent row is
+	// recorded for the request newsletter-abcdefgh, rec-1, step 7's template
+	// and step 4's sender. The guard admits it only when the id the mutation's
+	// stamp derives from the request and the person is the one its permit
+	// names, so a stamp that spelled the person otherwise would be denied.
+	// The instance reads the row back by that id, with internal origin: in
+	// self, and the owner's.
+	const deliveryRequest, deliveryRowID = "newsletter-abcdefgh", "f050471c6208aae326b95e88789aaa908707842e0c548cab049d849479616bab"
+	if err := front.AddRecipient(borrowed, "rec-1", "live-letters", "rec-1@example.test", "", "manual", "self", "subscribed", nil); err != nil {
+		t.Fatalf("adding rec-1 on borrowed authority: %v", err)
+	}
+	sentTemplate, readable, err := worker.TemplateByID(ownerCtx, "live-welcome")
+	if err != nil || !readable {
+		t.Fatalf("step 7's template reads %+v %v %v", sentTemplate, readable, err)
+	}
+	if err := front.RecordDelivery(borrowed, campaigns.Delivery{
+		RequestID: deliveryRequest, RecipientID: "rec-1", Email: "rec-1@example.test", AccountID: "self",
+		TemplateID: "live-welcome", TemplateRevision: sentTemplate.Revision, SenderIdentityID: "live-news",
+		Status: "sent", Attempts: 1, SentAt: time.Now(),
+	}); err != nil {
+		t.Fatalf("recording a step's delivery on borrowed authority: %v", err)
+	}
+	deliveryReader, err := memql.ContextAsInstance(ctx, "system:campaigns:deliveries")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := bff.Engine().Execute(auth.ContextWithInternalOrigin(memql.ContextWithFreshRead(deliveryReader)),
+		call(t, "query providerDeliveryById", map[string]any{"deliveryId": deliveryRowID}))
+	if err != nil {
+		t.Fatalf("providerDeliveryById: %v", err)
+	}
+	if rows := memql.MaterializeRows(res); len(rows) != 1 || memql.BareShortId(fmt.Sprint(rows[0]["accountId"])) != "self" ||
+		memql.BareShortId(fmt.Sprint(rows[0]["ownerUserId"])) != memql.BareShortId(ownerID) || rows[0]["status"] != "sent" ||
+		rows[0]["requestId"] != deliveryRequest {
+		t.Errorf("providerDeliveryById read %v, want rec-1's sent row in self, the owner's", rows)
+	}
+
+	// 20. A send receipt is the sending code's alone: the owner's client
+	// cannot write one, nor can code on the API node with internal origin and
+	// no permit, and the owner's client cannot read one. Nothing is stored.
+	forgedReceipt := strings.Repeat("ab", 32)
+	forged := map[string]any{"receiptId": forgedReceipt, "accountId": "v1:accounts:account:self", "fingerprint": "forged",
+		"status": "complete", "result": map[string]any{"sent": true}, "versionTime": time.Now().UTC().Format(time.RFC3339Nano)}
+	if _, err := owner.queries.ExecuteNamed(ctx, "recordCampaignSingleSend", call(t, "mutation recordCampaignSingleSend", forged)); err == nil {
+		t.Error("the owner's client wrote a send receipt")
+	}
+	if _, err := bff.Engine().Execute(auth.ContextWithInternalOrigin(ownerCtx), call(t, "mutation recordCampaignSingleSend", forged)); err == nil ||
+		!strings.Contains(err.Error(), "write refused by the concept's guard") {
+		t.Errorf("code on the API node wrote a send receipt with internal origin and no permit: %v", err)
+	}
+	if rows, err := owner.queries.ExecuteNamed(ctx, "campaignSingleSendById", call(t, "query campaignSingleSendById", map[string]any{"receiptId": forgedReceipt})); err == nil {
+		t.Errorf("the owner's client read a send receipt: %v", rows.Rows())
+	}
+	if n := versions("v1:campaigns:singleSendReceipt:" + forgedReceipt); n != 0 {
+		t.Errorf("the refused send receipt is stored: %d versions", n)
 	}
 }
 

@@ -5,14 +5,17 @@ import (
 	"errors"
 	"time"
 
+	"github.com/MemQL/Engine/component/auth"
 	memorynodes "github.com/MemQL/Engine/component/database/memory-nodes"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/email"
 )
 
 // journey_retry.go -- a run that failed can be started again by the person who
 // runs the automation. Retry only puts the enrollment back where the drain
 // finds it: every exit rule still applies there, so an unsubscribed or
-// suppressed person leaves instead of being mailed.
+// suppressed person leaves instead of being mailed. A run whose email may have
+// gone is not started again: nothing may send it twice.
 
 // stepPhaseCeiling bounds the work one run's locks are held for: the retry's
 // reset of a run here, and a step of the drain.
@@ -20,7 +23,9 @@ const stepPhaseCeiling = 2 * time.Minute
 
 // handleRetryEnrollments starts failed runs of one automation again: back to
 // active, due now, with no attempt spent and no error. An empty enrollmentIds
-// means every failed run. Anything that is not failed is left alone.
+// means every failed run. Anything that is not failed is left alone, and so is
+// a failed run whose email may have gone, which the answer counts as
+// unconfirmed beside the runs it retried.
 func (w *Worker) handleRetryEnrollments(ctx context.Context, args map[string]any, _ int) ([]memorynodes.MemoryNode, error) {
 	ctx = memql.ContextWithFreshRead(ctx)
 	id := bare(argString(args, "journeyId"))
@@ -85,16 +90,19 @@ func (w *Worker) handleRetryEnrollments(ctx context.Context, args map[string]any
 		}
 		cursor = next
 	}
-	retried := 0
+	retried, unconfirmed := 0, 0
 	reasons := map[string]bool{}
 	for _, scanned := range failed {
-		ok, err := w.retryEnrollment(ctx, j, scanned)
+		reset, mayHaveGone, err := w.retryEnrollment(ctx, j, scanned)
 		if err != nil {
 			return nil, err
 		}
-		if ok {
+		switch {
+		case reset:
 			retried++
 			reasons[str(scanned, "lastError")] = true
+		case mayHaveGone:
+			unconfirmed++
 		}
 	}
 	if retried > 0 {
@@ -102,7 +110,7 @@ func (w *Worker) handleRetryEnrollments(ctx context.Context, args map[string]any
 			return nil, err
 		}
 	}
-	return resultNode("campaignRetryEnrollments", map[string]any{"retried": retried})
+	return resultNode("campaignRetryEnrollments", map[string]any{"retried": retried, "unconfirmed": unconfirmed})
 }
 
 // clearRetriedJourneyError clears the automation's error once a retry has
@@ -170,39 +178,56 @@ func retryEnrollmentIDs(raw any) (map[string]bool, error) {
 	return ids, nil
 }
 
-// retryEnrollment resets one failed enrollment under the locks the drain takes
-// for it, reading it again there: it may have been retried or advanced since the
-// scan. The locks are the drain's: the journey's, the person's and the run's, in
-// that order.
-func (w *Worker) retryEnrollment(ctx context.Context, j journeyRow, scanned map[string]any) (bool, error) {
+// retryEnrollment resets one failed enrollment under the locks a step of the
+// drain takes for it, in one hold and in the step's order: the journey's, the
+// person's, the run's and the receipt's of its step. It reads the run again
+// there, since it may have been retried or advanced since the scan, and asks
+// the step's receipt whether its email may have gone (retryReceipt). reset
+// says the run was started again; mayHaveGone that it was left failed because
+// its email may have gone.
+//
+// A run that names no owner is left as it is: its step's receipt is the
+// owner's, and borrowing nobody would read and write it as whoever called.
+func (w *Worker) retryEnrollment(ctx context.Context, j journeyRow, scanned map[string]any) (reset, mayHaveGone bool, err error) {
 	id := bare(str(scanned, "id"))
 	owner := bare(str(scanned, "ownerUserId"))
-	keys := []string{journeyLock(j.ID), "campaign-journey:recipient:" + bare(str(scanned, "recipientId")), "campaign-journey:enrollment:" + id}
+	if owner == "" {
+		if w.logger != nil {
+			w.logger.Warn("campaigns: a failed run names no owner; it is left failed", "journey", j.ID, "enrollment", id)
+		}
+		return false, false, nil
+	}
+	receiptID := singleSendReceiptID(owner, journeyRequestID(id, str(scanned, "stepId")))
+	keys := []string{journeyLock(j.ID), recipientLock(bare(str(scanned, "recipientId"))), "campaign-journey:enrollment:" + id, singleSendLock(receiptID)}
 	hold, err := w.hold(context.WithoutCancel(ctx), keys...)
 	if errors.Is(err, memql.ErrWriteGateBusy) {
 		if w.logger != nil {
-			w.logger.Warn("campaigns: a gate could not be taken", "gates", keys, "error", err)
+			w.logger.Warn("campaigns: a run's locks are busy; it is left failed", "journey", j.ID, "enrollment", id)
 		}
-		return false, errJourneyLocked
+		return false, false, errJourneyLocked
 	}
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	defer hold.Release()
 	phase, end := context.WithTimeout(ctx, stepPhaseCeiling)
 	defer end()
 	system, err := asInstance(phase, "journeys")
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	rows, err := w.store.serverRows(system, "journeyEnrollmentById", map[string]any{"enrollmentId": id})
 	if err != nil || len(rows) == 0 {
-		return false, err
+		return false, false, err
 	}
 	row := rows[0]
 	if str(row, "status") != "failed" || bare(str(row, "journeyId")) != j.ID || !sameOrganization(str(row, "accountId"), j.AccountID) ||
 		bare(str(row, "ownerUserId")) != owner || str(row, "stepId") != str(scanned, "stepId") {
-		return false, nil
+		return false, false, nil
+	}
+	allowed, err := w.retryReceipt(phase, j, row, owner, receiptID, hold)
+	if err != nil || !allowed {
+		return false, err == nil, err
 	}
 	now := w.nowUTC()
 	err = w.lockedWrite(system, hold, "advanceJourneyEnrollment", id, j.AccountID, map[string]any{
@@ -211,7 +236,54 @@ func (w *Worker) retryEnrollment(ctx context.Context, j journeyRow, scanned map[
 		"versionTime": memql.VersionTimeAfter(templateTime(row["createdAt"]), now).Format(time.RFC3339Nano),
 	})
 	if err != nil {
+		return false, false, err
+	}
+	return true, false, nil
+}
+
+// retryReceipt asks the receipt of a failed run's step what became of its
+// email, as the owner the step sent it for, who alone reads and writes it,
+// marked for the automation's account, and says whether the run may start
+// again. It is read fresh, under the step's locks, which hold.
+//
+//   - No receipt: the step sent nothing. A complete one: its email went, and
+//     the step replays it as sent; it is never touched. The run starts again.
+//   - Otherwise the provider's record decides. Accepted: an attempting
+//     receipt is completed and its delivery row settled as sent, and the run
+//     starts again, to replay it. Not accepted: an attempting receipt is
+//     marked failed, and the run starts again, to send it under the same
+//     intent. Neither changes the intent.
+//   - Unknown, or no record to ask: the email may have gone, and nothing may
+//     send it again. The run is left failed, and the receipt as it is.
+func (w *Worker) retryReceipt(phase context.Context, j journeyRow, run map[string]any, owner, receiptID string, hold gateHold) (bool, error) {
+	ctx := auth.ContextWithInternalOrigin(memql.ContextWithFreshRead(ownerActorContext(phase, owner, j.AccountID)))
+	rows, err := w.store.serverRows(ctx, "campaignSingleSendById", map[string]any{"receiptId": receiptID})
+	if err != nil {
 		return false, err
 	}
+	if len(rows) == 0 || str(rows[0], "status") == receiptComplete {
+		return true, nil
+	}
+	stored := rows[0]
+	receipt := &singleSendReceipt{
+		id: receiptID, fingerprint: str(stored, "fingerprint"), accountID: str(stored, "accountId"),
+		prior: templateTime(stored["createdAt"]), hold: hold,
+	}
+	outcome := w.priorOutcome(ctx, receipt)
+	if outcome != email.OutcomeAccepted && outcome != email.OutcomeNotAccepted {
+		return false, nil
+	}
+	if str(stored, "status") != receiptAttempting {
+		return true, nil
+	}
+	recipientID := bare(str(run, "recipientId"))
+	if outcome == email.OutcomeNotAccepted {
+		return true, w.saveReceiptHeld(ctx, receipt, receiptFailed, nil)
+	}
+	if err := w.saveReceiptHeld(ctx, receipt, receiptComplete, map[string]any{"sent": true, "skipped": false, "recipientId": recipientID}); err != nil {
+		return false, err
+	}
+	// The ledger says what the provider says, as a reconciled send's does.
+	w.settleAcceptedDelivery(ctx, receipt, journeyRequestID(bare(str(run, "id")), str(run, "stepId")), recipientID)
 	return true, nil
 }

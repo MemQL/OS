@@ -216,3 +216,28 @@ func TestCampaignsMembershipScanContract(t *testing.T) {
 		t.Errorf("%s is %q, want %q", header, got, want)
 	}
 }
+
+// A step's send settles its own ledger row: the instance reads the row by its
+// id, across owners and with internal origin, and writes the provider's verdict
+// on it, nothing else.
+func TestCampaignsSettleContract(t *testing.T) {
+	for _, tc := range []struct {
+		file, header string
+		annotations  []string
+		body         string
+	}{
+		{"queries", "query delivery providerDeliveryById", []string{"@actor", "@serverOnly", "@cache(0)"},
+			"args { deliveryId string! } filter row => actor.isClusterOwner == true && row.id == args.deliveryId shape rowMessageStatusRef"},
+		{"mutations", "mutation delivery settleDeferredSingleSend", []string{"@actor", "@serverOnly"},
+			`args { deliveryId string! status enum("sent", "failed", "skipped")! lastError string! skipReason string! attempts int! sentAt datetime versionTime datetime! } ` +
+				"update { accept { status, lastError, skipReason, attempts, sentAt } stamp { id: args.deliveryId, createdAt: args.versionTime } }"},
+	} {
+		annotations, body := appDecl(t, "campaigns", tc.file, tc.header)
+		if !slices.Equal(annotations, tc.annotations) {
+			t.Errorf("%s is annotated %v, want %v", tc.header, annotations, tc.annotations)
+		}
+		if got := strings.Join(body, " "); got != tc.body {
+			t.Errorf("%s is %q, want %q", tc.header, got, tc.body)
+		}
+	}
+}

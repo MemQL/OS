@@ -318,7 +318,9 @@ func EmailJourney(ctx context.Context, c Call, id, state string, shortWaits bool
 }
 
 // EmailRetry starts a journey's failed runs again: every one, or the one
-// named.
+// named. It answers how many runs it started again, and how many it left
+// failed because their email may have gone (unconfirmed), which nothing sends
+// again.
 func EmailRetry(ctx context.Context, c Call, journeyID, enrollmentID string) (map[string]any, error) {
 	journeyID = bareIn(journeyType, journeyID)
 	if journeyID == "" {
@@ -339,7 +341,11 @@ func EmailRetry(ctx context.Context, c Call, journeyID, enrollmentID string) (ma
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"retried": retried}, nil
+	unconfirmed, err := number(row, "unconfirmed")
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"retried": retried, "unconfirmed": unconfirmed}, nil
 }
 
 // emailPage is the most rows the audiences and journeys queries answer: a

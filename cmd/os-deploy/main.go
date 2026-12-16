@@ -98,7 +98,9 @@ of the same files changes nothing. Email-apply never turns a journey on, and
 stops before it writes anything when a file changes a journey that is on.
 Email-journey turns a journey on, pauses or archives it, by the id email-apply
 printed; a wait under one hour needs --short-waits. Email-retry starts the
-journey's failed runs again, or the one named. Email-status reads whether the
+journey's failed runs again, or the one named. A run whose email may have gone
+is not started again: it stays failed, and email-retry counts it as unconfirmed
+beside the runs it retried. Email-status reads whether the
 organization can send, its audiences and its journeys, and changes nothing.
 Email-link-key makes the instance's link key inside the instance and prints
 only its fingerprint. --rotate keeps the current key as the previous one, so
