@@ -5,7 +5,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"maps"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -119,5 +121,32 @@ func TestAnArrangementWithAPieceIsHashedWhole(t *testing.T) {
 	}
 	if got, want := bars.ID(), hashOf(whole); got != want || got == pinnedA {
 		t.Errorf("A with shares bars: ID = %s, want the hash of the whole %s, not A's", got, want)
+	}
+}
+
+// StoredJSON is what ID hashes and what a version keeps: an arrangement that
+// places no piece in its former form, byte for byte, and one that places a
+// piece whole. ParseArrangement reads either back as the same arrangement.
+func TestStoredJSONIsWhatIDHashes(t *testing.T) {
+	a := baseA(t)
+	if got, want := string(a.StoredJSON()), formerJSON(t, a); got != want {
+		t.Errorf("A is stored as\n%s\nwant its former form\n%s", got, want)
+	}
+	figures := centerOf(t, pieceShape("figures"), "brand", "title", "figures")
+	whole, err := json.Marshal(figures)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(figures.StoredJSON()); got != string(whole) {
+		t.Errorf("an arrangement with figures is stored as\n%s\nwant it whole\n%s", got, whole)
+	}
+	for name, x := range map[string]screen.Arrangement{"A": a, "figures": figures} {
+		if got := hashOf(x.StoredJSON()); got != x.ID() {
+			t.Errorf("%s: its stored JSON hashes to %s, its ID is %s", name, got, x.ID())
+		}
+		back, err := screen.ParseArrangement(x.StoredJSON())
+		if err != nil || back.Options != x.Options || !maps.EqualFunc(back.Regions, x.Regions, slices.Equal) || back.ID() != x.ID() {
+			t.Errorf("%s reads back as %+v (%v)", name, back, err)
+		}
 	}
 }

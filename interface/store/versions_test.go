@@ -4,8 +4,10 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -14,6 +16,7 @@ import (
 	"github.com/MemQL/Engine/component/memql"
 
 	"github.com/MemQL/OS/interface/catalogue"
+	"github.com/MemQL/OS/interface/examples"
 	"github.com/MemQL/OS/interface/generate"
 	"github.com/MemQL/OS/interface/screen"
 )
@@ -31,11 +34,10 @@ func signInShape(t *testing.T) screen.Shape {
 func store(t *testing.T, rows *memoryRows, account string, shape screen.Shape, made []generate.Made) {
 	t.Helper()
 	for _, m := range made {
-		a, _ := json.Marshal(m.Arrangement)
 		o, _ := json.Marshal(m.Origin)
 		rows.put(versionConcept, versionRowID(account, shape.Screen, m.ID), map[string]any{
 			"accountId": account, "screen": shape.Screen, "shape": shape.Hash, "versionId": m.ID,
-			"arrangement": string(a), "origin": string(o), "madeBy": owner,
+			"arrangement": string(m.Arrangement.StoredJSON()), "origin": string(o), "madeBy": owner,
 		})
 	}
 }
@@ -269,6 +271,98 @@ func TestGenerateLeavesOutWhatWasDisliked(t *testing.T) {
 	l := f.must(owner, opGenerate, signIn(nil))
 	if slices.Contains(ids(l), would[0].ID) {
 		t.Error("a disliked version was made again")
+	}
+}
+
+// storedAsRead checks a stored version: its arrangement reads, passes the
+// checks for the shape, and its id is the SHA-256 of the stored text and the
+// ID of what it reads as.
+func storedAsRead(t *testing.T, row map[string]any, shape screen.Shape) screen.Arrangement {
+	t.Helper()
+	text, id := text(row, "arrangement"), text(row, "versionId")
+	a, err := screen.ParseArrangement([]byte(text))
+	if err != nil {
+		t.Fatalf("version %s does not read: %v", id, err)
+	}
+	if err := screen.Check(a, shape); err != nil {
+		t.Errorf("version %s does not pass the checks: %v", id, err)
+	}
+	sum := sha256.Sum256([]byte(text))
+	if got := hex.EncodeToString(sum[:]); got != id || a.ID() != id {
+		t.Errorf("version %s: the stored text hashes to %s, and reads as %s", id, got, a.ID())
+	}
+	return a
+}
+
+// A version that places no piece is stored in its former form, without the
+// six pieces' options, as the release before the pieces stored it: "Make
+// more" on sign-in writes the very rows that release wrote, so a rollback to
+// it reads them.
+func TestAVersionThatPlacesNoPieceIsStoredAsBeforeThePieces(t *testing.T) {
+	f := newFixture(t)
+	f.must(owner, opGenerate, signIn(map[string]any{"count": 2}))
+	var want []savedRow
+	for _, r := range beforeThePieces(t) {
+		if r.Concept == versionConcept {
+			want = append(want, r)
+		}
+	}
+	if n := f.rows.count(versionConcept); n != len(want) {
+		t.Fatalf("%d versions stored, want %d", n, len(want))
+	}
+	for _, r := range want {
+		row := f.rows.get(versionConcept, r.ID)
+		delete(row, "id")
+		if !maps.Equal(row, r.Fields) {
+			t.Errorf("version row %s is\n%v\nwant, as stored before the pieces,\n%v", r.ID, row, r.Fields)
+		}
+		storedAsRead(t, row, signInShape(t))
+	}
+}
+
+// figuresScreen is the example screen with figures, as an account's screen.
+const figuresScreen = "example/figures"
+
+func withAScreenOfFigures(t *testing.T, f *fixture) screen.Shape {
+	t.Helper()
+	k, ok := examples.ByID("figures")
+	if !ok || k.Contents.Screen != figuresScreen {
+		t.Fatalf("no example %s", figuresScreen)
+	}
+	f.s.screens = func(name string) (catalogue.Entry, bool) {
+		if name == figuresScreen {
+			return catalogue.Entry{Label: "Figures", Contents: k.Contents}, true
+		}
+		return catalogue.Screen(name)
+	}
+	return k.Contents.Shape()
+}
+
+// A version that places a piece is stored whole, its six pieces' options
+// with the rest.
+func TestAVersionThatPlacesAPieceIsStoredWhole(t *testing.T) {
+	f := newFixture(t)
+	shape := withAScreenOfFigures(t, f)
+	if !shape.Has(screen.RoleFigures) {
+		t.Fatalf("%s has no figures", figuresScreen)
+	}
+	l := f.must(owner, opGenerate, map[string]any{"accountId": "self", "screen": figuresScreen, "count": 2})
+	if l.Generated != 2 {
+		t.Fatalf("%d versions made, want 2", l.Generated)
+	}
+	for _, v := range l.Versions {
+		if v.Made != "rules" {
+			continue
+		}
+		row := f.rows.get(versionConcept, versionRowID(primaryAccount, figuresScreen, v.ID))
+		a := storedAsRead(t, row, shape)
+		whole, err := json.Marshal(a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if text(row, "arrangement") != string(whole) || !strings.Contains(string(whole), `"figures":`) {
+			t.Errorf("version %s is stored as\n%s\nwant it whole\n%s", v.ID, text(row, "arrangement"), whole)
+		}
 	}
 }
 

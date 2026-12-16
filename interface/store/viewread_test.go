@@ -190,6 +190,28 @@ func TestAVersionStoredBeforeThePiecesReadsAndStaysChosen(t *testing.T) {
 	}
 }
 
+// savedRow is a row as testdata/before-the-pieces.json holds it.
+type savedRow struct {
+	Concept string         `json:"concept"`
+	ID      string         `json:"id"`
+	Fields  map[string]any `json:"fields"`
+}
+
+// beforeThePieces reads the rows of testdata/before-the-pieces.json, in the
+// order they were written.
+func beforeThePieces(t *testing.T) []savedRow {
+	t.Helper()
+	data, err := os.ReadFile("testdata/before-the-pieces.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rows []savedRow
+	if err := json.Unmarshal(data, &rows); err != nil {
+		t.Fatal(err)
+	}
+	return rows
+}
+
 // testdata/before-the-pieces.json holds rows of the sign-in screen as the
 // release before the pieces joined wrote them, through its own operations,
 // copied from its run: two versions made with "Make more", the account's
@@ -207,21 +229,9 @@ func TestWhatWasSavedBeforeThePiecesMeansTheSame(t *testing.T) {
 		topBar         = "e5881ceac3323f0fed5396bc537296021f088e31f734d3efac479617fe676dec"
 		topBarCentered = "2db4c023f8873ea95eedfec2b7d19a39b5c2d801756bc8ccd5799a69fa0cf723"
 	)
-	data, err := os.ReadFile("testdata/before-the-pieces.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var rows []struct {
-		Concept string         `json:"concept"`
-		ID      string         `json:"id"`
-		Fields  map[string]any `json:"fields"`
-	}
-	if err := json.Unmarshal(data, &rows); err != nil {
-		t.Fatal(err)
-	}
 	f := newFixture(t)
 	saved := map[string]string{} // each made version's arrangement, as saved
-	for _, r := range rows {
+	for _, r := range beforeThePieces(t) {
 		f.rows.put(r.Concept, r.ID, r.Fields)
 		if r.Concept == versionConcept {
 			saved[text(r.Fields, "versionId")] = text(r.Fields, "arrangement")

@@ -7,15 +7,23 @@ import (
 	"slices"
 )
 
-// ID names a version: the lower-case hex SHA-256 of the arrangement as JSON.
-// It names one version only when the arrangement is in normal form.
-//
-// An arrangement that places no piece, with each piece's option at its first
-// value, is hashed in its former form: as every arrangement was written
-// before the six pieces' options joined, without them. So a version saved
-// then keeps its id. Any other arrangement is hashed whole, so no two
-// arrangements share an id.
+// ID names a version: the lower-case hex SHA-256 of the arrangement as JSON,
+// as StoredJSON writes it. It names one version only when the arrangement is
+// in normal form.
 func (a Arrangement) ID() string {
+	sum := sha256.Sum256(a.StoredJSON())
+	return hex.EncodeToString(sum[:])
+}
+
+// StoredJSON is the arrangement as JSON as a version keeps it, and as its id
+// is hashed. An arrangement that places no piece, with each piece's option at
+// its first value, is written in its former form: as every arrangement was
+// written before the six pieces' options joined, without them. So a version
+// saved then keeps its id, and the release before the pieces reads every
+// version of a screen without a piece. Any other arrangement is written
+// whole, so no two arrangements share an id. ParseArrangement reads either
+// form back as the same arrangement.
+func (a Arrangement) StoredJSON() []byte {
 	var v any = a
 	if former, ok := formerFormOf(a); ok {
 		v = former
@@ -24,8 +32,7 @@ func (a Arrangement) ID() string {
 	if err != nil {
 		panic(err) // the types here always marshal
 	}
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:])
+	return data
 }
 
 // formerArrangement is an arrangement as it was written before the pieces

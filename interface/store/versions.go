@@ -343,10 +343,9 @@ func (s *service) generate(ctx context.Context, c caller, st *state, n int) erro
 		if err := screen.Check(m.Arrangement, st.shape); err != nil || m.Arrangement.ID() != m.ID {
 			return errors.New("interface store: the rules made a version that does not pass the checks")
 		}
-		arrangement, err := json.Marshal(m.Arrangement)
-		if err != nil {
-			return err
-		}
+		// Kept as the release before the pieces kept it, when it places
+		// none, so that release still reads it.
+		arrangement := m.Arrangement.StoredJSON()
 		origin, err := json.Marshal(m.Origin)
 		if err != nil {
 			return err
