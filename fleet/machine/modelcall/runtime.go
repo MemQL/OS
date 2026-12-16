@@ -76,8 +76,20 @@ type Usage struct {
 	InputTokens  int64
 	OutputTokens int64
 	Known        bool
+	// CachedInputTokens is how many of the input tokens the runtime says it
+	// did not have to read again, because an earlier call began the same way.
+	CachedInputTokens int64
 	// Model is the model that answered.
 	Model string
+}
+
+// Times are the runtime's own measures of a call. One it did not give is
+// zero: none is ever worked out here from a clock.
+type Times struct {
+	Total  time.Duration // the whole call, as the runtime saw it
+	Load   time.Duration // loading the model, when it was not loaded
+	Prompt time.Duration // reading the input
+	Output time.Duration // writing the answer
 }
 
 // Result is what is known about a call, also when it failed.
@@ -88,6 +100,11 @@ type Result struct {
 	RuntimeCompleted bool
 	FinishReason     string
 	Usage            Usage
+	Times            Times
+	// SchemaInPrompt means the runner would not hold the model to the
+	// schema, so the schema went into the prompt and the answer was checked
+	// here once it was whole.
+	SchemaInPrompt bool
 }
 
 // Emit receives one piece of the answer. Returning an error stops the call:

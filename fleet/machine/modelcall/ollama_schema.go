@@ -67,6 +67,7 @@ func (c *ollamaClient) chatSchemaInPrompt(ctx context.Context, req ChatRequest, 
 		reportRuntimeProgress(ctx)
 		return nil
 	})
+	out.SchemaInPrompt = true
 	if err != nil {
 		return out, err
 	}

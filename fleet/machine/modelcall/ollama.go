@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"runtime"
 	"strings"
+	"time"
 )
 
 // The client for Ollama's own API. A chat reply is JSON frames, one a line,
@@ -44,6 +45,13 @@ type ollamaChatChunk struct {
 	DoneReason      string `json:"done_reason"`
 	PromptEvalCount int64  `json:"prompt_eval_count"`
 	EvalCount       int64  `json:"eval_count"`
+	// The runtime's own times, in nanoseconds, and how much of the input it
+	// had already read for an earlier call.
+	PromptEvalCachedCount int64 `json:"prompt_eval_cached_count"`
+	TotalDuration         int64 `json:"total_duration"`
+	LoadDuration          int64 `json:"load_duration"`
+	PromptEvalDuration    int64 `json:"prompt_eval_duration"`
+	EvalDuration          int64 `json:"eval_duration"`
 }
 
 func (c *ollamaClient) Chat(ctx context.Context, req ChatRequest, emit Emit) (Result, error) {
@@ -126,10 +134,17 @@ func (c *ollamaClient) readChat(ctx context.Context, req ChatRequest, resp *http
 		if chunk.Done {
 			out.FinishReason = ollamaFinishReason(chunk.DoneReason)
 			out.Usage = Usage{
-				InputTokens:  chunk.PromptEvalCount,
-				OutputTokens: chunk.EvalCount,
-				Known:        chunk.PromptEvalCount > 0 || chunk.EvalCount > 0,
-				Model:        chunk.Model,
+				InputTokens:       chunk.PromptEvalCount,
+				OutputTokens:      chunk.EvalCount,
+				Known:             chunk.PromptEvalCount > 0 || chunk.EvalCount > 0,
+				CachedInputTokens: chunk.PromptEvalCachedCount,
+				Model:             chunk.Model,
+			}
+			out.Times = Times{
+				Total:  time.Duration(chunk.TotalDuration),
+				Load:   time.Duration(chunk.LoadDuration),
+				Prompt: time.Duration(chunk.PromptEvalDuration),
+				Output: time.Duration(chunk.EvalDuration),
 			}
 			if len(req.Schema) > 0 && !answered && thought > 0 {
 				// The whole length went on thinking. That is a failure of the
