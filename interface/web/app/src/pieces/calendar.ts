@@ -8,6 +8,7 @@ import { el, picture, svg } from "./dom";
 import { fit } from "./fit";
 import { labelLayer, place, ring, writeLabels } from "./labels";
 import { alone, empty, withPlain } from "./plainform";
+import { isObject, isText } from "./read";
 import type { DrawPiece, PieceInput } from "./types";
 
 /** Minutes in a day, and milliseconds in a day. */
@@ -61,19 +62,20 @@ function minutes(s: unknown, at: boolean): number {
 
 /** The calendar in the data, or null when it cannot be read. */
 function read(data: unknown): Cal | null {
-  const c = (data ?? 0) as Record<string, unknown>;
+  if (!isObject(data)) return null;
+  const c = data;
   const from = minutes(c.from, false) / DAY;
   const to = minutes(c.to, false) / DAY;
   // A now that is absent, null or empty is no now, as the check takes it.
   const now = c.now === undefined || c.now === null || c.now === "" ? null : minutes(c.now, true);
   if (!(to >= from) || Number.isNaN(now) || !Array.isArray(c.events)) return null;
   const events: Ev[] = [];
-  for (const raw of c.events as unknown[]) {
-    const e = (raw ?? 0) as Record<string, unknown>;
+  for (const e of c.events as unknown[]) {
+    if (!isObject(e)) return null;
     const allDay = e.allDay === true;
     const start = minutes(e.start, !allDay);
     const end = minutes(e.end, !allDay) + (allDay ? DAY : 0);
-    if (typeof e.title != "string" || !e.title || !(e.place == null || typeof e.place == "string") || !(end >= start)) return null;
+    if (!isText(e.title) || !(e.place == null || typeof e.place == "string") || !(end >= start)) return null;
     const first = Math.floor(start / DAY);
     const last = Math.floor((end > start ? end - 1 : start) / DAY);
     if (last >= from && first <= to) events.push({ title: e.title, place: typeof e.place == "string" ? e.place : "", allDay, start, end, first, last, bar: allDay || end - start >= DAY });

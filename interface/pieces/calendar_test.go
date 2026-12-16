@@ -83,7 +83,7 @@ func TestCalendarRefusals(t *testing.T) {
 			}
 		}, says: "61 events"},
 		"an id that is not an id":         {change: func(c *Calendar) { c.Events[0].ID = "Review" }, says: `"Review"`},
-		"an id used twice":                {change: func(c *Calendar) { c.Events[1].ID = "review" }, says: "twice"},
+		"an id used twice":                {change: func(c *Calendar) { c.Events[1].ID = "review" }, says: "the event id review is in the data twice"},
 		"a title too long":                {change: func(c *Calendar) { c.Events[0].Title = strings.Repeat("t", 61) }, says: "61 characters"},
 		"no title":                        {change: func(c *Calendar) { c.Events[0].Title = "" }, says: "0 characters"},
 		"a place too long":                {change: func(c *Calendar) { c.Events[0].Place = strings.Repeat("p", 61) }, says: "61 characters"},

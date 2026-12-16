@@ -7,6 +7,7 @@
 import "./groups.css";
 import { el, picture, svg } from "./dom";
 import { empty, table } from "./plainform";
+import { isObject, isText } from "./read";
 import type { DrawPiece, PieceInput } from "./types";
 
 interface Person {
@@ -30,9 +31,6 @@ interface Groups {
 
 /** The type a person is dragged as: this piece's own, so nothing else dragged is taken. */
 const DRAGGED = "application/x-mi-groups-person";
-
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-const isText = (v: unknown): v is string => typeof v === "string" && v !== "";
 
 /**
  * The groups, read defensively: null when they cannot be read. People and

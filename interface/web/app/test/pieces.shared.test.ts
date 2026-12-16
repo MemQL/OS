@@ -970,6 +970,29 @@ test("pieces: a table's cell may hold a part, put in the cell's value as it is; 
   same(blank!.querySelector(".mi-cell-value")?.childNodes.length, 0, "a cell given no words holds no text");
 });
 
+test("pieces: words for a screen reader alone, in a piece of any kind, and the groups table's caption are kept from sight, not from reading", () => {
+  try {
+    for (const width of [320, 1280]) {
+      const { host } = drawAt(wide(), stateAt("start"), width);
+      const box = pieceBox(host);
+      const said = el("p", "mi-spoken", "Writer, Editors. Designer, Viewers.");
+      const t = table([{ label: "Person" }, { label: "Group" }], [["Writer", "Editors"]], "The team");
+      t.classList.add("mi-groups-table");
+      box.append(said, alone(t));
+      for (const [what, e] of [["the words said", said], ["the groups table's caption", t.caption!]] as const) {
+        const r = e.getBoundingClientRect();
+        ok(r.width <= 1 && r.height <= 1, `${width}: ${what} are shown: ${r.width} by ${r.height}`);
+        const s = getComputedStyle(e);
+        same([s.position, s.overflow, s.clipPath, s.whiteSpace], ["absolute", "hidden", "inset(50%)", "nowrap"], `${width}: ${what}: out of the flow, clipped to nothing, on one line`);
+        ok(s.display !== "none" && s.visibility !== "hidden", `${width}: ${what} are hidden from a screen reader too`);
+      }
+      ok(host.scrollWidth <= width, `${width}: scrolls sideways, ${host.scrollWidth}`);
+    }
+  } finally {
+    unstage();
+  }
+});
+
 test("pieces: the plain form under a picture is closed, its summary a target of 44 pixels, opened by keyboard", () => {
   try {
     for (const width of [320, 1280]) {

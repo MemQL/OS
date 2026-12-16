@@ -80,16 +80,6 @@
     color: var(--mi-c-textQuiet);
   }
 
-  /* Words read aloud and not shown. */
-  .mi-calendar .mi-spoken {
-    position: absolute;
-    inline-size: 1px;
-    block-size: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-
   .mi-calendar ul {
     margin: 0;
     padding: 0;

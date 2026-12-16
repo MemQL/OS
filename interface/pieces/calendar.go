@@ -100,13 +100,9 @@ func (c Calendar) check() error {
 	}
 	ids := map[string]bool{}
 	for _, e := range c.Events {
-		if !isID(e.ID) {
-			return fmt.Errorf("the event id %q is not an id", e.ID)
+		if err := newID("event", e.ID, "data", ids); err != nil {
+			return err
 		}
-		if ids[e.ID] {
-			return fmt.Errorf("the event id %s is used twice", e.ID)
-		}
-		ids[e.ID] = true
 		what := "the event " + e.ID
 		if err := firstError(chars(what+"'s title", e.Title, 1, maxTitle), chars(what+"'s place", e.Place, 0, maxPlace)); err != nil {
 			return err

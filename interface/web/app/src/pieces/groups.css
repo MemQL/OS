@@ -227,18 +227,4 @@
   @container mi-piece (width < 480px) {
     .mi-groups-table td { inline-size: auto; }
   }
-
-  /* What a move said, and the table's caption under the piece's heading of
-     the same words: for a screen reader alone. */
-  .mi-spoken,
-  .mi-groups-table > caption {
-    position: absolute;
-    inline-size: 1px;
-    block-size: 1px;
-    margin: -1px;
-    padding: 0;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
 }

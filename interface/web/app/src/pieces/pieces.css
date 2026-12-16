@@ -162,6 +162,22 @@
     .mi-table tbody th .mi-cell-name { display: none; }
   }
 
+  /* Words for a screen reader alone, kept from sight: what a piece says
+     aloud (a move made, an event's time), and the groups table's caption,
+     whose words the piece's heading just above already shows. After the
+     table's rules, so the caption takes none of their room. */
+  .mi-spoken,
+  .mi-groups-table > caption {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
   /* A legend: a swatch and a label for each series. */
   .mi-legend {
     display: flex;
