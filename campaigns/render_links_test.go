@@ -671,9 +671,17 @@ func TestAViewLinkThatCannotBeBuiltIsOmittedAndLogged(t *testing.T) {
 		t.Errorf("the links that can be built were dropped with it: %+v", links)
 	}
 	got := logs.String()
-	for _, want := range []string{"level=ERROR", "view", "template=template-1", "recipient=recipient-1", "account=self"} {
+	for _, want := range []string{"level=ERROR", "view", "template=template-1", "account=self"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the failure was not logged with %q: %q", want, got)
+		}
+	}
+	// The recipient's id is a hash of their address that anyone holding the
+	// audience id can test a guess against, so the log names neither it nor
+	// the digest: the template and the organization locate the fault.
+	for _, never := range []string{"recipient-1", linkTestDigest} {
+		if strings.Contains(got, never) {
+			t.Errorf("the failure's log line names %q: %q", never, got)
 		}
 	}
 }

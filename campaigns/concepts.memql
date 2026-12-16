@@ -24,7 +24,8 @@
 // ORGANIZATION OWNERSHIP. Eleven concepts belong to an organization: each row
 // names its account, keeps it, and is read and written there with the app's
 // read (app:campaigns). Creation stamps the writer as ownerUserId; shared edits
-// keep the original owner. None of them asks a rank, so a site's newsletter
+// keep the original owner, except emailLinks, whose every save makes its writer
+// the owner (setEmailLinks). None of them asks a rank, so a site's newsletter
 // form reads and writes the ones it needs on the site owner's borrowed
 // authority. The receipt is its writer's alone, and the suppression list is the
 // instance's.
