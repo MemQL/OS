@@ -520,7 +520,10 @@ func (w *Worker) handleSubscribe(ctx context.Context, args map[string]any, _ int
 		// consent is written, so a refused sign-up leaves nothing.
 		fresh, err := w.store.RecipientsInAudienceByDigest(locked, audienceID, EmailDigest(address))
 		if errors.Is(err, ErrMailboxUndecidable) {
-			return nil, signupsBusy
+			// As at the first look: trying again at once meets the same rows.
+			w.warnSignup("campaigns: a sign-up could not be checked against the audience's opt-outs, so it was not taken",
+				"audience", audienceID, "error", err)
+			return nil, errSignupUndecidable
 		}
 		if err != nil {
 			return nil, fail(err)

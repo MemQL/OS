@@ -4,10 +4,13 @@ package campaigns
 // decides again under them, when sign-ups run side by side.
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -317,16 +320,61 @@ func TestARequestAlreadyOverTakesNoLock(t *testing.T) {
 	}
 }
 
+// A mailbox that fills the digest lookup cannot be ruled out of an opt-out.
+// Met at the post's first look, or at its look under the locks, it is
+// answered the same: the node's log names the audience and why, the person is
+// told the newsletter cannot take them now rather than to try again at once,
+// which would meet the same rows, and nothing is written.
 func TestAnUndecidableMailboxIsAnsweredAtOnce(t *testing.T) {
-	g := &fakeGate{}
-	e := newSignupEngine(g)
-	var rows []map[string]any
-	for i := range digestWindow {
-		rows = append(rows, signupMemberRow(fmt.Sprintf("r-%d", i), "aud-1", "crowded@example.test", "subscribed"))
+	crowded := func(e *signupEngine) {
+		var rows []map[string]any
+		for i := range digestWindow {
+			rows = append(rows, signupMemberRow(fmt.Sprintf("r-%d", i), "aud-1", "crowded@example.test", "subscribed"))
+		}
+		e.answer("query recipientInAudienceByDigest", rows...)
 	}
-	e.answer("query recipientInAudienceByDigest", rows...)
-	ctx, args := storefrontPost("crowded@example.test")
-	_, err := signupWorker(e, g).handleSubscribe(ctx, args, 0)
-	refusedAs(t, err, "this newsletter cannot take new subscriptions right now; please try again later")
-	signupTookNothing(t, e, g)
+	for _, tc := range []struct {
+		name  string
+		set   func(e *signupEngine)
+		locks bool // whether the post met it under the locks
+	}{
+		{"at its first look", crowded, false},
+		// The mailbox is new at the first look, and fills the lookup by the
+		// look under the locks.
+		{"under the locks", func(e *signupEngine) {
+			var once sync.Once
+			e.after("query recipientInAudienceByDigest", func(context.Context, string) { once.Do(func() { crowded(e) }) })
+		}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := &fakeGate{}
+			e := newSignupEngine(g)
+			tc.set(e)
+			var logged bytes.Buffer
+			w := signupWorker(e, g)
+			w.logger = slog.New(slog.NewTextHandler(&logged, nil))
+			ctx, args := storefrontPost("crowded@example.test")
+			_, err := w.handleSubscribe(ctx, args, 0)
+			refusedAs(t, err, "this newsletter cannot take new subscriptions right now; please try again later")
+			var warned []string
+			for line := range strings.Lines(logged.String()) {
+				if strings.Contains(line, "level=WARN") && strings.Contains(line, "audience=aud-1") &&
+					strings.Contains(line, "cannot rule out an earlier opt-out") {
+					warned = append(warned, line)
+				}
+			}
+			if len(warned) != 1 {
+				t.Errorf("the log holds %d warnings naming the audience and why, want 1: %q", len(warned), logged.String())
+			}
+			if writes := e.writes(); len(writes) != 0 {
+				t.Errorf("the post wrote %s, want nothing", writes[0].name)
+			}
+			if took := len(g.events()) > 0; took != tc.locks {
+				t.Errorf("the post asked the gate %v, want it met under the locks: %v", g.events(), tc.locks)
+			}
+			if held := g.held(); len(held) != 0 {
+				t.Errorf("after the post, the gate holds %v", held)
+			}
+		})
+	}
 }
