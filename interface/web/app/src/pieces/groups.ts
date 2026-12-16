@@ -6,7 +6,7 @@
 // and a live region says their name and their group's.
 import "./groups.css";
 import { el, picture, svg } from "./dom";
-import { empty } from "./plainform";
+import { empty, table } from "./plainform";
 import type { DrawPiece, PieceInput } from "./types";
 
 interface Person {
@@ -46,7 +46,8 @@ function read(data: unknown): Groups | null {
   const people: Person[] = [];
   for (const p of data.people) {
     if (!isObject(p) || !isText(p.id) || !isText(p.name) || ids.has(p.id)) return null;
-    if (p.detail !== undefined && typeof p.detail !== "string") return null;
+    // No detail: left out, or null, as the check reads it.
+    if (p.detail !== undefined && p.detail !== null && typeof p.detail !== "string") return null;
     ids.add(p.id);
     people.push({ id: p.id, name: p.name, detail: p.detail ?? "" });
   }
@@ -291,31 +292,14 @@ export const groups: DrawPiece = (input: PieceInput) => {
     return out;
   };
 
-  /** The table: a row a person, their name and detail, then their picker. */
-  const table = (d: Groups): HTMLElement => {
-    const t = el("table", "mi-table mi-groups-table");
-    const head = el("tr");
-    for (const word of [words.person ?? "", groupWord]) {
-      const th = el("th", undefined, word);
-      th.scope = "col";
-      head.append(th);
-    }
-    t.append(el("thead"), el("tbody"));
-    t.tHead!.append(head);
-    d.people.forEach((p, n) => {
-      const row = el("tr");
-      const who = el("th");
-      who.scope = "row";
-      const name = el("span", "mi-cell-value");
-      name.append(about(p));
-      who.append(el("span", "mi-cell-name", words.person ?? ""), name);
-      const cell = el("td");
-      const value = el("div", "mi-cell-value");
-      value.append(picker(p, n, false));
-      cell.append(el("span", "mi-cell-name", groupWord), value);
-      row.append(who, cell);
-      t.tBodies[0]!.append(row);
-    });
+  /**
+   * The table: the shared one, a row a person, their name and detail, then
+   * their picker. Its caption, the piece's label, names it for a screen
+   * reader; the piece's heading over it shows the same words.
+   */
+  const tableOf = (d: Groups): HTMLElement => {
+    const t = table([{ label: words.person ?? "" }, { label: groupWord }], d.people.map((p, n) => [about(p), picker(p, n, false)]), piece.label);
+    t.classList.add("mi-groups-table");
     return t;
   };
 
@@ -326,7 +310,7 @@ export const groups: DrawPiece = (input: PieceInput) => {
     const key = active && root.contains(active) ? keys.get(active) : undefined;
     controls = new Map();
     dragging = "";
-    const next = !data ? empty(piece.empty) : way === "panes" ? panes(data) : way === "table" ? table(data) : board(data);
+    const next = !data ? empty(piece.empty) : way === "panes" ? panes(data) : way === "table" ? tableOf(data) : board(data);
     shown.replaceWith(next);
     shown = next;
     if (key) controls.get(key)?.focus();

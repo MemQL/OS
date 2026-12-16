@@ -4,6 +4,8 @@
 import { test, ok, same } from "./harness";
 import { drawAt, exampleState, noSideways, parts, piecesSettled, targets, unstage, viewWith, type ExampleKind, type LookId } from "./fixtures";
 import { contrastFindings, fitFindings, focusFindings, glareFindings, markFindings } from "./measure";
+import { table } from "../src/pieces/plainform";
+import { wearSkin } from "../src/draw/plain/skin";
 import type { View } from "../src/view";
 import type { FlowState } from "../src/state";
 
@@ -52,9 +54,9 @@ function moved(data: Groups, person: string, to: string): Groups {
  * takes the last move reported, moves the person in the flow's data and
  * hands the drawing the new data, as a flow does.
  */
-function drawGroups(way: Way, width: number, data?: Groups, options: { inert?: boolean; state?: Partial<FlowState> } = {}) {
+function drawGroups(way: Way, width: number, data?: Groups, options: { inert?: boolean; state?: Partial<FlowState>; look?: LookId } = {}) {
   let now = data ?? sample();
-  const drawn = drawAt(groupsView(way), stateWith(now, options.state), width, { inert: options.inert });
+  const drawn = drawAt(groupsView(way, options.look), stateWith(now, options.state), width, { inert: options.inert });
   const box = drawn.host.querySelector<HTMLElement>('.mi-piece[data-role="groups"]');
   ok(box, `${way}: no groups piece`);
   const answer = () => {
@@ -556,6 +558,97 @@ test("groups: the board's boxes and the panes stand side by side from 560 pixels
       same(t.box.querySelectorAll("tbody tr").length, 8, `table at ${width}: a row a person`);
       noSideways(`table at ${width}`, t.host, width);
       targets(`table at ${width}`, t.host);
+    }
+  } finally {
+    unstage();
+  }
+});
+
+/** Whether the element's words are on one line: every box of its text at one height. */
+function oneLine(e: Element): boolean {
+  const range = document.createRange();
+  range.selectNodeContents(e);
+  const rects = [...range.getClientRects()].filter((r) => r.width > 0);
+  return rects.length > 0 && rects.every((r) => Math.abs(r.top - rects[0]!.top) < 1);
+}
+
+/** Sixty people in six groups of ten, each group's name as long as a name may be: unbroken, or in words. */
+function crowded(): Groups {
+  const names = ["W".repeat(40), "Photographers, designers and the printer", "Editors, writers and proofreaders of all"];
+  const people = Array.from({ length: 60 }, (_, i) => ({ id: `p${i}`, name: `Person ${i + 1}`, detail: "Joined in March" }));
+  const groups = Array.from({ length: 6 }, (_, g) => ({ id: `g${g}`, name: names[g % 3]!, members: people.slice(g * 10, g * 10 + 10).map((p) => p.id) }));
+  return { people, groups };
+}
+
+test("groups: a count of ten or more stays on one line beside the longest group names allowed, in swiss and editorial, at 320, 390 and 1280, at 100% and 200% text", async () => {
+  const root = document.documentElement;
+  const before = root.style.getPropertyValue("font-size");
+  try {
+    for (const look of ["swiss", "editorial"] as const) {
+      await wearSkin(groupsView("board", look).look);
+      for (const size of ["", "200%"]) {
+        if (size) root.style.setProperty("font-size", size);
+        for (const width of [320, 390, 1280]) {
+          const { host, box } = drawGroups("board", width, crowded(), { look });
+          const n = `${look} at ${width}${size ? ", text at 200%" : ""}`;
+          same(host.dataset.look, look, `${n}: the look`);
+          const headings = [...box.querySelectorAll<HTMLElement>(".mi-group-heading")].slice(1);
+          ok(headings.some((h) => !oneLine(h.querySelector(".mi-group-name")!)), `${n}: no group's name takes two lines`);
+          for (const h of headings) {
+            const count = h.querySelector<HTMLElement>(".mi-group-count")!;
+            same(count.textContent, "10", `${n}: a count`);
+            ok(oneLine(count), `${n}: the count of ${h.querySelector(".mi-group-name")!.textContent} breaks across lines`);
+            ok(count.scrollWidth <= count.clientWidth + 1, `${n}: the count overflows its box`);
+          }
+          noSideways(n, host, width);
+          unstage();
+        }
+      }
+      root.style.removeProperty("font-size");
+    }
+  } finally {
+    unstage();
+    if (before) root.style.setProperty("font-size", before);
+    else root.style.removeProperty("font-size");
+  }
+});
+
+test("groups: a detail of null is read as no detail, as the check reads it: the person is drawn with none, in each way", () => {
+  try {
+    const data = sample() as unknown as { people: { name: string; detail?: string | null }[] };
+    data.people.find((p) => p.name === "Photographer")!.detail = null;
+    for (const way of WAYS) {
+      const { box } = drawGroups(way, 1280, data as unknown as Groups);
+      same(box.querySelector(".mi-empty"), null, `${way}: the empty sentence`);
+      const who = [...box.querySelectorAll(".mi-person-text")].find((t) => t.querySelector(".mi-person-name")?.textContent === "Photographer");
+      ok(who, `${way}: no Photographer`);
+      same(who.querySelector(".mi-person-detail"), null, `${way}: Photographer's detail`);
+      same(box.querySelectorAll(".mi-person-detail").length, 7, `${way}: the others' details`);
+      unstage();
+    }
+  } finally {
+    unstage();
+  }
+});
+
+/** The tags and classes of the element and what is in it, down to a cell's value: what a table is built of, the words and the parts in its cells aside. */
+function skeleton(e: Element): string {
+  const inside = e.matches(".mi-cell-value") ? "" : [...e.children].map(skeleton).join("");
+  const scope = e.getAttribute("scope");
+  return `<${e.tagName.toLowerCase()}${e.className ? `.${e.className.split(" ").join(".")}` : ""}${scope ? `[${scope}]` : ""}>${inside}</>`;
+}
+
+test("groups: the table is the plain way's shared table, its caption the piece's label, there for a screen reader and not shown twice", () => {
+  try {
+    for (const width of [1280, 390]) {
+      const { box } = drawGroups("table", width);
+      const drawn = box.querySelector<HTMLTableElement>("table.mi-table")!;
+      same(drawn.caption?.textContent, piece().label, `${width}: the caption`);
+      const shared = table([{ label: "Person" }, { label: "Group" }], sample().people.map(() => ["", ""]), piece().label);
+      same([...drawn.children].map(skeleton), [...shared.children].map(skeleton), `${width}: the table's parts`);
+      const r = drawn.caption!.getBoundingClientRect();
+      ok(r.width <= 1 && r.height <= 1, `${width}: the caption is shown under the piece's heading of the same words: ${r.width} by ${r.height}`);
+      unstage();
     }
   } finally {
     unstage();

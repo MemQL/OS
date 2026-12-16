@@ -48,8 +48,11 @@
 
   .mi-group-name { min-inline-size: 0; }
 
+  /* A figure: on one line, never shrunk under its digits by a long name beside it. */
   .mi-group-count {
+    flex: none;
     margin-inline-start: auto;
+    white-space: nowrap;
     font-size: var(--mi-size-small);
     font-weight: var(--mi-weight-regular);
     font-variant-numeric: tabular-nums;
@@ -225,8 +228,10 @@
     .mi-groups-table td { inline-size: auto; }
   }
 
-  /* What a move said, for a screen reader alone. */
-  .mi-spoken {
+  /* What a move said, and the table's caption under the piece's heading of
+     the same words: for a screen reader alone. */
+  .mi-spoken,
+  .mi-groups-table > caption {
     position: absolute;
     inline-size: 1px;
     block-size: 1px;

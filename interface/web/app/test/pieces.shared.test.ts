@@ -956,6 +956,20 @@ test("pieces: a table at 1280 pixels, as blocks at 320, never scrolls sideways o
   }
 });
 
+test("pieces: a table's cell may hold a part, put in the cell's value as it is; a cell given words is built as before", () => {
+  const picker = el("select", "mi-select");
+  const who = el("span", "mi-person-text", "Writer");
+  const t = table([{ label: "Person" }, { label: "Group" }, { label: "Joined", numeric: true }], [[who, picker, "2025"], ["Proofreader", "", "2024"]], "The team");
+  same(t.caption?.textContent, "The team", "the caption");
+  const [head, cell, year] = [...t.tBodies[0]!.rows[0]!.cells];
+  ok(head!.querySelector(".mi-cell-value")?.firstChild === who, "the row's name: not the part itself, in the cell's value");
+  ok(cell!.querySelector(".mi-cell-value")?.firstChild === picker, "a cell: not the part itself, in the cell's value");
+  same([...cell!.children].map((c) => c.className), ["mi-cell-name", "mi-cell-value"], "a cell holding a part: its column's name, then its value");
+  same(year!.querySelector(".mi-cell-value")?.outerHTML, '<span class="mi-cell-value">2025</span>', "a cell given words");
+  const [, blank] = [...t.tBodies[0]!.rows[1]!.cells];
+  same(blank!.querySelector(".mi-cell-value")?.childNodes.length, 0, "a cell given no words holds no text");
+});
+
 test("pieces: the plain form under a picture is closed, its summary a target of 44 pixels, opened by keyboard", () => {
   try {
     for (const width of [320, 1280]) {

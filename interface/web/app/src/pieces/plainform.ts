@@ -12,9 +12,11 @@ export interface Column {
  * A table with its caption: a row of column names, then one row a row. Under
  * 480 pixels of the piece's width (pieces.css) it is drawn as one block a
  * row, each cell under its column's name, never as a scroller: each cell
- * holds its column's name for that, hidden while the table is a table.
+ * holds its column's name for that, hidden while the table is a table. A
+ * cell holds words, or a part (a control, a name with its detail) put in its
+ * value as it is.
  */
-export function table(columns: readonly Column[], rows: readonly (readonly string[])[], caption?: string): HTMLTableElement {
+export function table(columns: readonly Column[], rows: readonly (readonly (string | Node)[])[], caption?: string): HTMLTableElement {
   const t = el("table", "mi-table");
   if (caption) t.append(el("caption", undefined, caption));
   const head = el("tr");
@@ -31,7 +33,10 @@ export function table(columns: readonly Column[], rows: readonly (readonly strin
     columns.forEach((c, i) => {
       const cell = el(i === 0 ? "th" : "td", c.numeric ? "mi-number" : undefined);
       if (i === 0) cell.scope = "row";
-      cell.append(el("span", "mi-cell-name", c.label), el("span", "mi-cell-value", row[i] ?? ""));
+      const given = row[i] ?? "";
+      const value = el("span", "mi-cell-value", typeof given === "string" ? given : undefined);
+      if (typeof given !== "string") value.append(given);
+      cell.append(el("span", "mi-cell-name", c.label), value);
       tr.append(cell);
     });
     body.append(tr);
