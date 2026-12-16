@@ -6,12 +6,14 @@ import { test, ok, same } from "./harness";
 import { settled } from "./fakes";
 import { hex, parseColour } from "./measure.colour";
 import {
-  NUMBER_WORDS, button, choices, chosen, heading, key, knownIn, listening, pick, press, primaries, run, said, served, withKits, withLooks, words,
+  NUMBER_WORDS, button, choices, chosen, heading, key, knownIn, listening, pick, press, primaries, run, said, served, until, withKits, withLooks, words,
   type Mounted,
 } from "./welcome.stage";
-import { answer, begin, card, count, next, type Step } from "../src/welcome/rules";
+import { NEED, answer, begin, card, count, next, result, type Known, type Step } from "../src/welcome/rules";
 import { viewOf } from "../src/welcome/example";
-import type { WelcomeDoc } from "../src/welcome/types";
+import type { Applied, WelcomeDoc } from "../src/welcome/types";
+import type { WelcomeDeps } from "../src/welcome/main";
+import { wearSkin } from "../src/draw/plain/skin";
 import { piecesSettled } from "./fixtures";
 
 const grouped = (n: number) => n.toLocaleString("en-US");
@@ -801,7 +803,9 @@ test("welcome: the deck's front card is a screen with much on it, not the sign-i
     same(m?.view.screen, figures.contents.screen, "the front card's screen");
     await piecesSettled(front);
     ok(front.querySelector(".mi-piece:not([aria-busy]) .mi-figures .mi-chart"), "the front card's counters and charts are not drawn");
-    same(front.querySelector<HTMLElement>(".mw-shot")?.style.getPropertyValue("--mw-canvas"), "1200px", "the width the front card is laid out at");
+    // At the list's width, or wider as far as its piece needs to be shown whole.
+    const laid = parseFloat(front.querySelector<HTMLElement>(".mw-shot")?.style.getPropertyValue("--mw-canvas") ?? "");
+    ok(laid >= 1200, `the front card is laid out at ${laid} pixels, under the list's width`);
   } finally {
     w.stop();
   }
@@ -829,8 +833,11 @@ test("welcome: a narrow screen is laid out narrower, every example fades at its 
     for (const m of mounts) {
       const kind = doc.kinds.find((k) => k.contents.screen === m.view.screen)!;
       const box = m.host.closest<HTMLElement>(".mw-shot")!;
-      same(box.style.getPropertyValue("--mw-canvas"), `${canvas[kind.id]}px`, `${kind.id}: the width it is laid out at`);
-      same(m.host.offsetWidth, canvas[kind.id], `${kind.id}: the screen's width`);
+      const laid = parseFloat(box.style.getPropertyValue("--mw-canvas"));
+      // A screen with a piece starts at the list's width, and is laid out wider as far as its piece needs.
+      if (m.host.querySelector(".mi-piece")) ok(laid >= canvas[kind.id]!, `${kind.id}: laid out at ${laid} pixels, under ${canvas[kind.id]}`);
+      else same(laid, canvas[kind.id], `${kind.id}: the width it is laid out at`);
+      same(m.host.offsetWidth, laid, `${kind.id}: the screen's width`);
       ok(getComputedStyle(m.host).maskImage.includes("linear-gradient"), `${kind.id}: its foot does not fade: ${getComputedStyle(m.host).maskImage}`);
     }
   } finally {
@@ -917,7 +924,7 @@ function reach(doc: WelcomeDoc, kind: string, what: Step["what"]): { seed: numbe
 /** The screens drawn in the host whose pieces are all drawn: none waits for the bundle, none is busy. */
 const whole = (host: HTMLElement) => [...host.querySelectorAll<HTMLElement>(".mw-screen")].filter((s) => s.querySelector(".mi-piece") && !s.querySelector(".mi-piece[aria-busy]") && !s.matches("[data-pieces]"));
 
-test("welcome: a layout step shows counters and charts in their four ways, each drawn whole at the list's width", async () => {
+test("welcome: a layout step shows counters and charts in their four ways, each drawn whole, at the list's width or wider", async () => {
   const doc = await served();
   const figures = doc.kinds.find((k) => k.id === "figures")!;
   const to = reach(doc, "figures", "layout");
@@ -936,7 +943,7 @@ test("welcome: a layout step shows counters and charts in their four ways, each 
       ok(m, `the option ${id} holds no screen`);
       same(m.view.screen, figures.contents.screen, `${id}: the screen`);
       same(m.view.arrangement, figures.ways.find((x) => x.id === id)!.arrangement, `${id}: the way drawn`);
-      same(m.host.offsetWidth, 1200, `${id}: the width it is laid out at`);
+      ok(m.host.offsetWidth >= 1200, `${id}: laid out at ${m.host.offsetWidth} pixels, under the list's width`);
     });
     await piecesSettled(w.host);
     same(whole(w.host).length, 4, "screens whose counters and charts are drawn");
@@ -1054,4 +1061,130 @@ test("welcome: the result draws counters and charts, whole, beside the sign-in",
   } finally {
     w.stop();
   }
+});
+
+/** The looks every frame is checked in, one of each of three families: plain, soft and strong. */
+const FRAMED = ["quiet", "paper", "swiss"];
+
+/**
+ * Plays first visits of seeds from 1, picking the look at a style step that
+ * offers it and the first option at any other step, to the first step on
+ * counters and charts with an example in the look: the seed, the answers and
+ * that example's option, from 1; null when no seed of the first 300 comes
+ * there.
+ */
+function figuresIn(doc: WelcomeDoc, look: string, applied?: Applied): { seed: number; answers: number[]; option: number } | null {
+  for (let seed = 1; seed <= 300; seed++) {
+    let v = begin(doc, seed, applied);
+    const answers: number[] = [];
+    for (let s = next(v); s; s = next(v)) {
+      const at = s.options.findIndex((o) => o.look === look);
+      if (s.kind === "figures" && at >= 0) return { seed, answers, option: at + 1 };
+      const i = s.what === "style" && at >= 0 ? at : 0;
+      answers.push(i + 1);
+      v = answer(v, s.options[i]!.id);
+    }
+  }
+  return null;
+}
+
+/** As figuresIn, to the first answers after which the result is in the look; null when no seed of the first 300 comes there. */
+function resultIn(doc: WelcomeDoc, look: string): { seed: number; answers: number[] } | null {
+  for (let seed = 1; seed <= 300; seed++) {
+    let v = begin(doc, seed);
+    const answers: number[] = [];
+    for (let s = next(v); s; s = next(v)) {
+      const at = s.options.findIndex((o) => o.look === look);
+      const i = s.what === "style" && at >= 0 ? at : 0;
+      answers.push(i + 1);
+      v = answer(v, s.options[i]!.id);
+      if (answers.length >= NEED && result(v).look === look) return { seed, answers };
+    }
+  }
+  return null;
+}
+
+/**
+ * Each example in the frames the selector finds that has a piece: the look
+ * it is drawn in, the foot of its lowest piece, and how far down its frame
+ * shows it clear of the fade at the frame's foot, both in pixels from the
+ * frame's top.
+ */
+function feet(host: HTMLElement, selector: string): { look: string; foot: number; clear: number }[] {
+  return [...host.querySelectorAll<HTMLElement>(selector)].flatMap((frame) => {
+    const screen = frame.querySelector<HTMLElement>(":scope > .mw-screen");
+    const pieces = [...(screen?.querySelectorAll<HTMLElement>(".mi-piece") ?? [])];
+    if (!screen || !pieces.length) return [];
+    const box = frame.getBoundingClientRect();
+    const drawn = screen.getBoundingClientRect();
+    // Where the fade starts: the first stop of the screen's mask, as the stylesheet sets it.
+    const stop = Number(/(\d+(?:\.\d+)?)%/.exec(getComputedStyle(screen).maskImage)?.[1] ?? 100) / 100;
+    return [{
+      look: screen.dataset.look ?? "",
+      foot: Math.max(...pieces.map((p) => p.getBoundingClientRect().bottom)) - box.top,
+      clear: Math.min(drawn.top + drawn.height * stop, box.bottom) - box.top,
+    }];
+  });
+}
+
+/** Waits for the page to draw n times. */
+async function painted(n: number): Promise<void> {
+  for (let i = 0; i < n; i++) await new Promise((resolve) => requestAnimationFrame(resolve));
+}
+
+test("welcome: every frame shows a piece whole, its foot above the fade, in three looks, at 1280 and 390, light and dark", async () => {
+  const doc = await served();
+  const kit = doc.kits[1]!.id;
+  const skins = (id: string) => wearSkin(doc.looks.find((l) => l.id === id)!.values);
+  const missed: string[] = [];
+  let checked = 0;
+  for (const look of FRAMED) {
+    // The deck's cards take their looks in turn, so Another brings counters and charts in the look to the front.
+    let turns = 0;
+    while (turns < 400 && !(card(doc, 7, turns).kind === "figures" && card(doc, 7, turns).look === look)) turns++;
+    ok(turns < 400, `the deck never shows counters and charts in ${look} in front`);
+    const applied: Applied = { look, kit, density: "normal" };
+    const step = figuresIn(doc, look);
+    const mine = figuresIn(doc, look, applied);
+    const end = resultIn(doc, look);
+    ok(step && mine && end, `no visit comes to counters and charts in ${look}`);
+    const later: Known = { kit, look, density: "normal", taste: { v: 1, looks: {}, traits: {}, ways: {} }, asked: ["signin", "form", "detail", "list"] };
+    const signedIn = { back: "Back to Your look", applied, save: () => Promise.resolve(undefined) };
+    const frames: [string, Partial<WelcomeDeps>, string, number?][] = [
+      ["the deck", {}, '.mw-card[data-place="0"] .mw-shot', turns],
+      ["a pick card", { seed: step.seed, from: { answers: step.answers, view: "pick" } }, ".mw-option .mw-shot"],
+      ["Look closer", { seed: step.seed, from: { answers: step.answers, view: "closer", option: step.option } }, ".mw-large .mw-shot"],
+      ["the result", { seed: end.seed, from: { answers: end.answers, view: "result" } }, ".mw-screens .mw-shot"],
+      ["the check-in", { later }, ".mw-option .mw-shot"],
+      ["Pick from examples", { seed: mine.seed, signedIn, from: { answers: mine.answers, view: "pick" } }, ".mw-option .mw-shot"],
+    ];
+    for (const [frame, deps, selector, another = 0] of frames) {
+      for (const width of [1280, 390]) {
+        for (const mode of ["light", "dark"] as const) {
+          const w = run(doc, { ...deps, width, mode, wearSkin: skins });
+          try {
+            for (let i = 0; i < another; i++) {
+              press(w.host, "Another");
+              await settled();
+            }
+            await until(`${frame} in ${look}: its examples drawn`, () => {
+              const boxes = [...w.host.querySelectorAll(selector)];
+              return boxes.length > 0 && boxes.every((b) => b.querySelector(".mw-screen"));
+            });
+            await piecesSettled(w.host);
+            await painted(3);
+            const got = feet(w.host, selector);
+            ok(got.some((g) => g.look === look), `${frame} in ${look}, ${width}, ${mode}: no example with a piece in the look, only in ${got.map((g) => g.look).join(", ")}`);
+            for (const g of got) {
+              checked++;
+              if (g.foot > g.clear + 0.5) missed.push(`${frame} in ${g.look}, ${width}, ${mode}: the piece's foot at ${g.foot.toFixed(1)} px, the frame clear to ${g.clear.toFixed(1)} px`);
+            }
+          } finally {
+            w.stop();
+          }
+        }
+      }
+    }
+  }
+  ok(missed.length === 0, `${missed.length} of ${checked} pieces go under the fade or out of the frame:\n${missed.join("\n")}`);
 });

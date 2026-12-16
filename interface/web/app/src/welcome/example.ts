@@ -28,9 +28,20 @@ export const SKIN_WAIT_MS = 3_000;
  * wider for a kind that shows a list or a piece, so a chart is drawn at a
  * size it reads at; narrower for a kind whose every way is narrow, so it
  * fills its box, though no narrower than the plain way needs to keep a
- * screen split in two side by side.
+ * screen split in two side by side. A screen with a piece is then laid out
+ * wider still, as far as its piece needs to be shown whole (fit, below); a
+ * list keeps its width, and its fade.
  */
 const CANVAS = { narrow: 720, plain: 960, list: 1200 };
+
+/** A frame's height for its width: 10 by 16, as welcome.css shapes it. */
+const SHAPE = 0.625;
+/** The share of a frame's height above the fade at its foot: the first stop of the screen's mask in welcome.css. */
+const CLEAR = 0.88;
+/** The room kept under a piece's foot, above the fade, in the screen's own pixels. */
+const ROOM = 24;
+/** The widest a screen with a piece is laid out at, so a piece that grew with the width would not widen it for ever. */
+const WIDEST = 2 * CANVAS.list;
 
 /**
  * The roles of the pieces a step may have. This bundle imports nothing but
@@ -106,6 +117,41 @@ export interface Shots {
   wearAll(): void;
 }
 
+/**
+ * Lays a screen with a piece out wider, never narrower, until the foot of
+ * its lowest piece is above the fade at its frame's foot: the frame then
+ * shows the piece whole, and the screen's own background still fills the
+ * frame, as a wider window would show it. It looks again a frame after the
+ * screen or a piece changes size (put in the page, its skin worn, a chart
+ * drawn), and gives what stops it looking.
+ */
+function fit(box: HTMLElement, host: HTMLElement, from: number): () => void {
+  let width = from;
+  let frame = 0;
+  const look = () => {
+    frame = 0;
+    const drawn = host.getBoundingClientRect();
+    if (!drawn.width) return; // not in the page, or not shown
+    const scale = drawn.width / width;
+    let foot = 0;
+    for (const piece of host.querySelectorAll(".mi-piece")) foot = Math.max(foot, piece.getBoundingClientRect().bottom - drawn.top);
+    const need = Math.min(WIDEST, Math.ceil((foot / scale + ROOM) / (SHAPE * CLEAR)));
+    if (need <= width) return;
+    width = need;
+    box.style.setProperty("--mw-canvas", `${width}px`);
+  };
+  // A frame later, so a width set here is not a resize the observer is still telling of.
+  const watch = new ResizeObserver(() => {
+    frame ||= requestAnimationFrame(look);
+  });
+  watch.observe(host);
+  for (const el of host.querySelectorAll(":scope > *, .mi-piece")) watch.observe(el);
+  return () => {
+    watch.disconnect();
+    cancelAnimationFrame(frame);
+  };
+}
+
 export function shots(deps: {
   doc: WelcomeDoc;
   way: WayToDraw;
@@ -126,6 +172,8 @@ export function shots(deps: {
   let came = false;
   /** Each box that holds, or waits for, a screen. */
   const live = new Map<HTMLElement, Drawing | null>();
+  /** Each box whose screen has a piece, with what stops fitting it. */
+  const fitted = new Map<HTMLElement, () => void>();
 
   /** Resolves when what is asked comes, or SKIN_WAIT_MS after it was asked, whichever is first. */
   const waited = (ask: () => Promise<void>): Promise<void> =>
@@ -161,7 +209,8 @@ export function shots(deps: {
       box.setAttribute("aria-hidden", "true");
       const made = viewOf(doc, spec);
       if (!made) return box;
-      box.style.setProperty("--mw-canvas", `${canvas ?? made.canvas}px`);
+      const from = canvas ?? made.canvas;
+      box.style.setProperty("--mw-canvas", `${from}px`);
       live.set(box, null);
       const draw = () => {
         if (live.get(box) !== null) return; // dropped meanwhile, or drawn
@@ -169,6 +218,7 @@ export function shots(deps: {
         host.className = "mw-screen";
         box.append(host);
         live.set(box, deps.way.mount(host, made.view, made.state, () => {}, { mode: deps.mode, inert: true }));
+        if (made.piece) fitted.set(box, fit(box, host, from));
       };
       if (worn.has(spec.look) && (came || !made.piece)) draw();
       else void Promise.all([wear(spec.look), made.piece ? pieces() : undefined]).then(draw);
@@ -177,10 +227,14 @@ export function shots(deps: {
     drop(box) {
       live.get(box)?.destroy();
       live.delete(box);
+      fitted.get(box)?.();
+      fitted.delete(box);
     },
     clear() {
       for (const drawing of live.values()) drawing?.destroy();
       live.clear();
+      for (const stop of fitted.values()) stop();
+      fitted.clear();
     },
     wearAll() {
       for (const look of doc.looks) void wear(look.id);
