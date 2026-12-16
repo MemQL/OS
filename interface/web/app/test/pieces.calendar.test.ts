@@ -660,6 +660,80 @@ test("calendar: on the timeline, a title too long for its place stays on its bar
   }
 });
 
+test("calendar: on the timeline, a title near either end of the range takes the other side of the line for now when its own side has no room, and reads in full", () => {
+  try {
+    for (const [now, move, title] of [["2026-12-02T09:00", null, "Planning"], ["2026-12-30T12:00", ["2026-12-31T14:00", "2026-12-31T15:00"], "Wrap-up"]] as const) {
+      const data = sample();
+      data.now = now;
+      if (move) Object.assign(data.events.find((e) => e.title === title)!, { start: move[0], end: move[1] });
+      for (const width of [640, 1280]) {
+        const { box } = drawCalendar("line", width, data);
+        const line = box.querySelector('svg line[data-mark="line"]')!.getBoundingClientRect();
+        const titles = [...box.querySelectorAll<HTMLElement>(".mi-timeline-titles > *")];
+        for (const t of titles) {
+          const r = t.getBoundingClientRect();
+          ok(r.right <= line.left || r.left >= line.right, `now ${now} at ${width}: "${t.textContent}" lies on the line for now`);
+        }
+        const t = titles.find((x) => x.textContent === title);
+        ok(t, `now ${now} at ${width}: no title "${title}"`);
+        ok(t.scrollWidth <= t.clientWidth + 1, `now ${now} at ${width}: "${title}" is cut to ${t.clientWidth} of ${t.scrollWidth} pixels`);
+      }
+    }
+  } finally {
+    unstage();
+  }
+});
+
+test("calendar: the timeline draws one band for each weekend, a weekend cut by the range as much of it as is inside", () => {
+  try {
+    const bands = (data: Calendar, width: number) => {
+      const svg = drawCalendar("line", width, data).box.querySelector("svg")!;
+      const day = Number(svg.getAttribute("width")) / (Math.round((Date.parse(data.to) - Date.parse(data.from)) / 864e5) + 1);
+      return [...svg.querySelectorAll(".mi-weekend")].map((r) => Math.round(Number(r.getAttribute("width")) / day));
+    };
+    same(bands(sample(), 1280), [2, 2, 2, 2], "the four weekends of December");
+    const cut = { ...sample(), from: "2026-11-29", to: "2026-12-12", now: "2026-12-02T09:00" };
+    same(bands(cut, 1280), [1, 2, 1], "a Sunday at the start, a weekend, a Saturday at the end");
+  } finally {
+    unstage();
+  }
+});
+
+test("calendar: in a look that lays a fact out as a grid, the agenda's times keep to their column and the titles sit beside them, or under them at twice the text size", () => {
+  const root = document.documentElement;
+  try {
+    const data = sample();
+    data.events.push(event("night", "2026-12-14T22:00", "2026-12-15T02:00"));
+    for (const size of ["", "200%"]) {
+      if (size) root.style.setProperty("font-size", size);
+      for (const look of ["square", "blueprint"] as LookId[]) {
+        for (const width of size ? [390, 640] : [1280]) {
+          for (const way of ["agenda", "month"]) {
+            const { box } = drawCalendar(way, width, size ? data : sample(), look);
+            const n = `${look} ${way} at ${width}${size ? ", text at 200%" : ""}`;
+            const facts = [...box.querySelectorAll<HTMLElement>(".mi-agenda .mi-fact")];
+            ok(facts.length > 10, `${n}: no facts`);
+            for (const fact of facts) {
+              const dt = fact.querySelector("dt")!;
+              const dd = fact.querySelector("dd")!;
+              ok(dt.scrollWidth <= dt.clientWidth + 1, `${n}: the time "${dt.textContent}" is wider than its box: ${dt.scrollWidth} > ${dt.clientWidth}`);
+              const [a, b] = [dt.getBoundingClientRect(), dd.getBoundingClientRect()];
+              ok(b.top >= a.bottom - 1 || b.left >= a.right - 1, `${n}: "${dd.textContent}" lies over its time "${dt.textContent}"`);
+              if (!size) ok(b.left >= a.right - 1 && b.top < a.bottom && b.bottom > a.top, `${n}: "${dd.textContent}" is not beside its time`);
+            }
+            if (size && width === 640) {
+              same(new Set([...box.querySelectorAll(".mi-agenda-day")].map((d) => Math.round(d.getBoundingClientRect().left))).size, 1, `${n}: the agenda runs in two columns`);
+            }
+          }
+        }
+      }
+    }
+  } finally {
+    root.style.removeProperty("font-size");
+    unstage();
+  }
+});
+
 test("calendar: a month is drawn for each month the range touches", () => {
   try {
     const data: Calendar = {

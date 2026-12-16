@@ -405,8 +405,13 @@ function timeline(plot: HTMLElement, c: Cal, words: Record<string, string>, widt
   const step = [1, 2, 7, 14, 28].find((k) => k * day >= widest) ?? 28;
   const shown = all.filter((d) => (step < 7 ? (d - c.from) % step == 0 : dow(d) == 0 && ((d - monday(c.from)) / 7) % (step / 7) == 0));
   const labels = writeLabels(marks, shown.map(short));
-  // Guides first: the weekends, then a tick at each day written.
-  for (const d of all) if (dow(d) > 4) pic.append(svg("rect", { x: x(d * DAY), y: head, width: day, height: height - head - foot, "data-guide": "band", class: "mi-weekend" }));
+  // Guides first: a band for each weekend, as much of it as is in the
+  // range, then a tick at each day written.
+  for (const d of all) {
+    if (dow(d) < 5 || (dow(d) == 6 && d != c.from)) continue;
+    const days = Math.min(c.to, d + 6 - dow(d)) - d + 1;
+    pic.append(svg("rect", { x: x(d * DAY), y: head, width: days * day, height: height - head - foot, "data-guide": "band", class: "mi-weekend" }));
+  }
   shown.forEach((d, i) => {
     pic.append(svg("rect", { x: x(d * DAY), y: head / 2, width: 1, height: height - foot - head / 2, "data-guide": "tick", class: "mi-tick" }));
     place(labels[i]!, x(d * DAY) + 4, head / 2);
@@ -414,8 +419,9 @@ function timeline(plot: HTMLElement, c: Cal, words: Record<string, string>, widt
   labels.forEach((l, i) => (x(shown[i]! * DAY) + 4 + l.getBoundingClientRect().width > width ? l.remove() : 0));
   // Each event's bar, at least six pixels wide, its title above it, kept
   // inside the picture and on its bar's side of the line for now, cut short
-  // there. A bar across the line keeps its title before it, unless there is
-  // no room there for a few letters.
+  // there. A bar across the line keeps its title before it. A side with room
+  // for fewer than four letters gives the title to the other side, when that
+  // has more: near either end of the range.
   const n = c.now === null ? -width : x(c.now);
   const spans = writeLabels(titles, c.events.map((e) => e.title));
   const wide = spans.map((s) => s.getBoundingClientRect().width + 1);
@@ -426,7 +432,9 @@ function timeline(plot: HTMLElement, c: Cal, words: Record<string, string>, widt
     pic.append(svg("rect", { x: left, y: top + 1.4 * r, width: w, height: 0.5 * r, rx: 2, "data-mark": "bar", class: "mi-series1" }));
     let at = Math.max(0, Math.min(left, width - wide[i]!));
     if (c.now !== null && at < n + 4 && at + wide[i]! > n - 4) {
-      const late = left >= n || (left + w > n && n - 4 < 4 * r);
+      const [before, after] = [n - 4, width - n - 4];
+      let late = left >= n || (left + w > n && before < 4 * r);
+      if (late ? after < 4 * r && before > after : before < 4 * r && after > before) late = !late;
       at = late ? Math.max(n + 4, Math.min(left, width - wide[i]!)) : Math.max(0, Math.min(left, n - 4 - wide[i]!));
       const room = Math.floor(late ? width - at : n - 4 - at);
       if (wide[i]! > room) spans[i]!.style.setProperty("--mi-room", `${room}px`);

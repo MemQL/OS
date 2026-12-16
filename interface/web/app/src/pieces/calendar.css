@@ -40,8 +40,8 @@
     border-block-start: var(--mi-line) solid var(--mi-c-line);
   }
 
-  /* From 560 pixels of the piece, the days run down two columns. */
-  @container mi-piece (width >= 560px) {
+  /* From 35rem of the piece, the days run down two columns. */
+  @container mi-piece (width >= 35rem) {
     .mi-agenda {
       display: block;
       column-count: 2;
@@ -61,12 +61,17 @@
     font-variant-numeric: tabular-nums;
   }
 
-  /* A look with a column for a fact's name makes the times' column as wide
-     as the longest time (--mi-when, in characters, each with room for a
-     look's spacing of its letters), so a range over days keeps its dash
-     with its times. */
+  /* The times' column is as wide as the longest time (--mi-when, in
+     characters, each with room for a look's spacing of its letters), so a
+     range over days keeps its dash with its times. A look that lays a fact
+     out in a row (flex) takes it as the time's width. A look that lays it
+     out as a grid takes it as the first column's, and gives the title the
+     rest when that is at least as wide; when it is not, the title goes
+     under its time. */
+  .mi-calendar .mi-agenda { --mi-when-size: max(12ch, calc(var(--mi-when, 0) * (1ch + 0.1em))); }
   .mi-agenda dt { min-inline-size: 0; }
-  .mi-calendar .mi-agenda dt { flex-basis: min(max(12ch, calc(var(--mi-when, 0) * (1ch + 0.1em))), 100%); }
+  .mi-calendar .mi-agenda dt { flex-basis: min(var(--mi-when-size), 100%); }
+  .mi-calendar .mi-agenda .mi-fact { grid-template-columns: repeat(auto-fit, minmax(min(var(--mi-when-size), 100%), max-content)); }
 
   .mi-calendar .mi-place {
     display: block;
