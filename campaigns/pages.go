@@ -141,13 +141,13 @@ func pageNotFound(rw http.ResponseWriter, r *http.Request) {
 	http.NotFound(rw, r)
 }
 
-// pageStyle is the shell's style: the source's, with no brand.
+// pageStyle is the shell's style, the source's.
 const pageStyle = `body{font:16px/1.5 system-ui,sans-serif;margin:4rem auto;max-width:34rem;padding:0 1rem;overflow-wrap:anywhere}` +
 	`h1{font-size:1.6rem;line-height:1.25}button{font:inherit;padding:.6rem 1.1rem;cursor:pointer}button:focus-visible{outline:2px solid currentColor;outline-offset:3px}`
 
 // writePage writes a page: its headers, each in place of the site's, then the
-// shell around title and body, the source's with no logo and no colour. A HEAD
-// gets the headers alone, its length among them, so they are a GET's.
+// source's shell around title and body. A HEAD gets the headers alone, its
+// length among them, so they are a GET's.
 func writePage(rw http.ResponseWriter, r *http.Request, status int, title, body string) {
 	page := `<!doctype html><html lang="en"><head><meta charset="utf-8">` +
 		`<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>` + html.EscapeString(title) + `</title>` +
@@ -198,7 +198,7 @@ func (w *Worker) orgName(ctx context.Context, accountID string) string {
 
 // wayBack is the link to the member's preferences a page offers, on the host
 // the request came to and signed with the current key; "" when it cannot be
-// made, which is logged, and the page goes without it.
+// made, which is logged by its class, and the page goes without it.
 func (w *Worker) wayBack(ctx context.Context, site pageSite, p LinkPayload) string {
 	keys, err := w.linkKeys(ctx)
 	if err == nil && keys.Current == "" {
@@ -209,25 +209,32 @@ func (w *Worker) wayBack(ctx context.Context, site pageSite, p LinkPayload) stri
 		link, err = PreferencesURL(site.Host, keys.Current, p)
 	}
 	if err != nil {
-		w.logPage(slog.LevelWarn, "campaigns: an email page could not build the link to the member's preferences", "error", err)
+		w.logPage(slog.LevelWarn, "campaigns: an email page could not build the link to the member's preferences", "error", errorClass(err))
 		return ""
 	}
 	return link
 }
 
 // holdChoice takes the keys a POST decides under, in one hold and in C5's
-// order: the person's, then the mailbox's in the account (mailboxLock's key,
-// from the digest), unless there is no digest. Memberships that name one
-// mailbox share its opt-out, so every page's decision waits for its key too.
+// order: the person's, then the mailbox's in the account (mailboxDigestLock,
+// mailboxLock's key from the digest), unless there is no digest. Memberships
+// that name one mailbox share its opt-out, so every page's decision waits for
+// its key too. ctx is the POST's phase. A request already over takes none, as
+// a sign-up already over takes none (holdSignupLocks); the keys are taken on a
+// context the request's end does not cut, so a write once started finishes
+// before they are given back.
 func (w *Worker) holdChoice(ctx context.Context, recipientID, accountID, digest string) (gateHold, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if w.hold == nil {
 		return nil, errors.New("campaigns: write coordination is unavailable")
 	}
 	keys := []string{recipientLock(bare(recipientID))}
 	if digest != "" {
-		keys = append(keys, "campaign-email-mailbox:"+organizationSuppressionID(accountID, digest))
+		keys = append(keys, mailboxDigestLock(accountID, digest))
 	}
-	return w.hold(ctx, keys...)
+	return w.hold(context.WithoutCancel(ctx), keys...)
 }
 
 // pageGateEngine is the store a POST writes through. Before each write it asks
@@ -257,10 +264,14 @@ func (e pageGateEngine) Execute(ctx context.Context, query string) (*memql.Execu
 }
 
 // retryPage answers a page that could not finish: 503, to be tried again in
-// half a minute, in the page's own words, with the reason in the node's log.
-// It reads nothing more.
+// half a minute, in the page's own words. The node's log says what kind of
+// failure it was (errorClass), unless the request was over: nobody waits for
+// its answer, and a person who left failed nothing an operator can mend. It
+// reads nothing more.
 func (w *Worker) retryPage(rw http.ResponseWriter, r *http.Request, page, title, body string, err error) {
-	w.logPage(slog.LevelError, "campaigns: could not complete an email page request", "page", page, "error", err)
+	if r.Context().Err() == nil {
+		w.logPage(slog.LevelError, "campaigns: could not complete an email page request", "page", page, "error", errorClass(err))
+	}
 	rw.Header().Set("Retry-After", "30")
 	writePage(rw, r, http.StatusServiceUnavailable, title, body)
 }
@@ -274,7 +285,8 @@ func (w *Worker) warnUnknownKey(page, keyID string) {
 }
 
 // logPage logs a line about a page at level. No line names the person, their
-// address or digest, or anything the request carried.
+// address or digest, or anything the request carried, and an error is logged
+// by its class (errorClass), never by its text, which may name a row.
 func (w *Worker) logPage(level slog.Level, msg string, args ...any) {
 	if w.logger != nil {
 		w.logger.Log(context.Background(), level, msg, args...)

@@ -296,6 +296,12 @@ func mailboxLock(account, address string) string {
 	return "campaign-email-mailbox:" + organizationSuppressionID(account, EmailDigest(address))
 }
 
+// mailboxDigestLock is mailboxLock's key from the address's digest, for a
+// caller that holds the digest alone, as an email link's page does.
+func mailboxDigestLock(account, digest string) string {
+	return "campaign-email-mailbox:" + organizationSuppressionID(account, digest)
+}
+
 // signupAudience is the audience a post signs up to under binding: its
 // testing list for a post the sites node stamped as made on the site's testing
 // address, and its audience for any other. A sandbox post to a binding with no

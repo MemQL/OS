@@ -67,7 +67,8 @@ func unsubscribeConfirm(token, org string) string {
 // budget and answered as not valid; another account's token, the plain 404,
 // before any budget; the link's budget. Then a GET or HEAD shows the button,
 // and a POST decides under the keys and says it is done, with the way back to
-// the member's preferences. A page that failed reads no name.
+// the member's preferences. A page that failed reads no name, and a request
+// already over takes no keys.
 func (w *Worker) serveUnsubscribe(rw http.ResponseWriter, r *http.Request, site pageSite, limit pageLimit) {
 	const page = "unsubscribe"
 	token, parsed := pageToken(rw, r)
@@ -117,12 +118,10 @@ func (w *Worker) serveUnsubscribe(rw http.ResponseWriter, r *http.Request, site 
 }
 
 // unsubscribeHeld decides p's opt-out under the person's and the mailbox's
-// keys, through a store that asks before each write whether they are still
-// held, and gives the keys back before it returns. They are taken on a context
-// the request's end does not cut, so a write once started finishes before
-// they are given back.
+// keys (holdChoice), through a store that asks before each write whether they
+// are still held, and gives the keys back before it returns.
 func (w *Worker) unsubscribeHeld(phase context.Context, p UnsubscribePayload) error {
-	hold, err := w.holdChoice(context.WithoutCancel(phase), p.RecipientID, p.AccountID, p.EmailDigest)
+	hold, err := w.holdChoice(phase, p.RecipientID, p.AccountID, p.EmailDigest)
 	if err != nil {
 		return err
 	}
@@ -175,7 +174,7 @@ func (w *Worker) unsubscribeMailbox(ctx context.Context, s *Store, p Unsubscribe
 		})
 	}
 	if err != nil {
-		w.logPage(slog.LevelWarn, "campaigns: recorded an unsubscribe but not its consent event", "error", err)
+		w.logPage(slog.LevelWarn, "campaigns: recorded an unsubscribe but not its consent event", "error", errorClass(err))
 	}
 	if recipient.SubscriptionStatus == "unsubscribed" {
 		return nil

@@ -12,12 +12,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/MemQL/Engine/component/memql"
@@ -372,5 +374,102 @@ func TestNoPageLogsItsToken(t *testing.T) {
 	}
 	if warned == 0 {
 		t.Error("precondition: no unknown key was warned of")
+	}
+}
+
+// TestAPageLogsAnErrorsClassNotItsText -- the Engine names the rows a
+// statement met in its errors: a person's id, a withdraw's id, the id of an
+// organization's opt-out of a mailbox, which is a hash anyone holding the
+// address can make. The store keeps that text when it wraps them. A page's
+// log line says what kind of failure it met, and nothing the failure names.
+func TestAPageLogsAnErrorsClassNotItsText(t *testing.T) {
+	digest := pageDigest("r1")
+	suppressionID := organizationSuppressionID("self", digest)
+	eventID := withdrawID("r1", pageJoined)
+	failures := []struct {
+		name, statement, level string
+		err                    error
+	}{
+		{"the person's update", "mutation setRecipientSubscription", "ERROR",
+			fmt.Errorf("update(): no existing row for concept %q id %q (use insert() to create)", "recipient", "r1")},
+		{"the opt-out's write", "mutation recordOrganizationSuppression", "ERROR",
+			fmt.Errorf("read latest row for concept %q id %q: %w", "suppression", suppressionID, errors.New("storage unavailable"))},
+		{"the withdraw's write", "mutation recordConsentWithdraw", "WARN",
+			fmt.Errorf("read latest row for concept %q id %q: %w", "consentEvent", eventID, errors.New("storage unavailable"))},
+	}
+	for _, f := range failures {
+		w, e, _, logs := pageWorker(t)
+		e.failOnce(f.statement, f.err)
+		oneClick(t, w, unsubscribeToken(t, "r1", "self", linkSecretA), selfSite)
+		text := logs.String()
+		for _, named := range []string{"r1", suppressionID, eventID, digest, "person@example.test"} {
+			if strings.Contains(text, named) {
+				t.Errorf("%s failing: the log holds %q", f.name, named)
+			}
+		}
+		if records := recordsAt(t, logs, f.level); len(records) != 1 || records[0]["error"] != "failed" {
+			t.Errorf("%s failing: %s records %v, want one whose error is the class failed", f.name, f.level, records)
+		}
+	}
+
+	w, _, _, logs := pageWorker(t)
+	noLinkKey(w)
+	oneClick(t, w, unsubscribeToken(t, "r1", "self", linkSecretA), selfSite)
+	if records := recordsAt(t, logs, "ERROR"); len(records) != 1 || records[0]["error"] != "no_link_key" {
+		t.Errorf("with no link key: ERROR records %v, want one whose error is the class no_link_key", records)
+	}
+}
+
+// TestAWayBackThatCannotBeMadeIsLeftOut -- the link back to the member's
+// preferences is a courtesy. When it cannot be made, the page says it is done
+// without it, and warns of it by the class of what failed, whatever the
+// failure's text names: no token, no person and no mailbox.
+func TestAWayBackThatCannotBeMadeIsLeftOut(t *testing.T) {
+	w, e, _, logs := pageWorker(t)
+	token := unsubscribeToken(t, "r1", "self", linkSecretA)
+	digest := pageDigest("r1")
+	secret := w.secret
+	var unreadable atomic.Bool
+	w.secret = func(ctx context.Context, name string) (string, error) {
+		if unreadable.Load() {
+			return "", fmt.Errorf("the vault could not read %s for r1 at %s, person@example.test, %s", name, digest, token)
+		}
+		return secret(ctx, name)
+	}
+	e.after("mutation setRecipientSubscription", func(context.Context, string) { unreadable.Store(true) })
+
+	rr := oneClick(t, w, token, selfSite)
+	if rr.Code != http.StatusOK || rr.Body.String() != pageDocument("Unsubscribe from Shop", unsubscribeDoneCopy) {
+		t.Fatalf("status = %d\n%s\nwant 200 and the done page alone", rr.Code, rr.Body)
+	}
+	if strings.Contains(rr.Body.String(), "Changed your mind?") {
+		t.Error("the page offers a way back it could not make")
+	}
+	if len(e.writes()) != 3 {
+		t.Errorf("%d writes, want the opt-out, the withdraw and the person's", len(e.writes()))
+	}
+	warns := recordsAt(t, logs, "WARN")
+	if len(warns) != 1 || warns[0]["msg"] != "campaigns: an email page could not build the link to the member's preferences" || warns[0]["error"] != "failed" {
+		t.Errorf("WARN records %v, want one for the way back whose error is the class failed", warns)
+	}
+	text := logs.String()
+	for _, named := range []string{token, url.QueryEscape(token), "r1", digest, "person@example.test"} {
+		if strings.Contains(text, named) {
+			t.Errorf("the log holds %q", named)
+		}
+	}
+}
+
+// TestTheMailboxsLockIsOneForItsAddressAndItsDigest -- a page holds a
+// mailbox's digest, never its address, and takes the lock a sign-up takes
+// from the address (mailboxLock), in any spelling of the address and of the
+// account.
+func TestTheMailboxsLockIsOneForItsAddressAndItsDigest(t *testing.T) {
+	for _, account := range []string{"self", "v1:accounts:account:self"} {
+		for _, address := range []string{"person@example.test", " Person@Example.TEST "} {
+			if got, want := mailboxDigestLock(account, EmailDigest(address)), mailboxLock(account, address); got != want {
+				t.Errorf("%s, %q: the digest's lock is %q, the address's %q", account, address, got, want)
+			}
+		}
 	}
 }

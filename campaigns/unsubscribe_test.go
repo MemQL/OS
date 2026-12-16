@@ -641,3 +641,34 @@ func TestAStepsUnsubscribeLinkActsAsItsOwner(t *testing.T) {
 		t.Errorf("r1 is %q, want unsubscribed", status)
 	}
 }
+
+// TestARequestAlreadyOverTakesNoKeys -- nobody waits for the answer to a
+// request that is over, so it takes no key, as a sign-up already over takes
+// none (holdSignupLocks): it writes nothing and logs no failure, and its link
+// still works when the person comes back.
+func TestARequestAlreadyOverTakesNoKeys(t *testing.T) {
+	w, e, g, logs := pageWorker(t)
+	token := unsubscribeToken(t, "r1", "self", linkSecretA)
+	r := httptest.NewRequest(http.MethodPost, "https://"+selfSite.Host+UnsubscribePath+"?token="+url.QueryEscape(token), strings.NewReader(oneClickForm().Encode()))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	over, cancel := context.WithCancel(r.Context())
+	cancel()
+	rr := httptest.NewRecorder()
+	w.servePage(rr, r.WithContext(over), selfSite, &fakeLimit{rw: rr})
+
+	if events := g.events(); len(events) != 0 {
+		t.Errorf("a request already over went to the gate: %v", events)
+	}
+	if writes := e.writes(); len(writes) != 0 {
+		t.Errorf("a request already over wrote %d statements", len(writes))
+	}
+	if records := recordsAt(t, logs, "ERROR"); len(records) != 0 {
+		t.Errorf("a request already over logged %v", records)
+	}
+	if strings.Contains(rr.Body.String(), "<h1>Unsubscribed") {
+		t.Error("a request already over was told it was unsubscribed")
+	}
+	if rr := oneClick(t, w, token, selfSite); rr.Code != http.StatusOK || len(e.writes()) != 3 {
+		t.Errorf("the link used again: %d with %d writes, want 200 and 3", rr.Code, len(e.writes()))
+	}
+}
