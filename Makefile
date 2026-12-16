@@ -17,11 +17,15 @@ ENGINE_COMMIT := 2bbe71105fcd472ffeffde741a2c1da4d0428eb7
 MOVED  := scripts/moved.txt
 LINTER := .cache/memqllint-$(ENGINE_COMMIT)-$(shell git hash-object $(MOVED) | cut -c1-12)
 
-.PHONY: test test-client test-web test-looks test-live test-e7 test-i1 lint nodes deploy-cli web-types interface-preview
+.PHONY: test test-client test-web test-looks test-live test-e7 test-i1 lint nodes deploy-cli web-types interface-preview test-fleet
 
 ## Run the native Go suite, after the linter.
 test: lint test-client web-types
 	MEMQL_LINTER=$(CURDIR)/$(LINTER) $(GO) test -count=1 ./...
+
+## Run the tests of the Fleet machine program and of this repository's own rules. No model is called.
+test-fleet:
+	$(GO) test -count=1 $(FLEET_TEST_FLAGS) ./fleet/... ./tests/repo/...
 
 ## Run the generated Deployables client checks with the pinned test tools.
 test-client:
