@@ -5,7 +5,9 @@
 // sender.go, audience.go, journey_save.go, journey_retry.go) for a caller who
 // holds the campaigns manage part, and writes only through the app's own
 // mutations. Readiness (readiness.go) is for whoever may read the app, and
-// writes nothing. None of them sends mail.
+// writes nothing. None of them sends mail: in this file only a step of an
+// automation's run sends, through the operations at its end, which only the
+// step binds (journey.go, workflow.go).
 
 @sdk
 @executor("integration.campaigns.saveTemplate")
@@ -144,4 +146,39 @@ builtin campaignSubscribe {
   consent          string!
   consentRevision  string!
   sandbox          bool
+}
+
+// Not called by anyone either: the operations of one step of an automation's
+// run. Its template campaignJourneyStepWorkflow (automations.memql) chooses
+// among them, and the step binds each for its run alone (advanceEnrollment,
+// journey.go); a direct call of one is refused (workflow.go).
+@executor("integration.campaigns.campaignJourneyExit")
+@description("Only inside one step of an automation's run: the person leaves the run, for the reason given, such as unsubscribed, suppressed or not confirmed. Refused when called directly.")
+builtin campaignJourneyExit {
+  reason string!
+}
+
+@executor("integration.campaigns.campaignJourneyComplete")
+@description("Only inside one step of an automation's run: the run is complete, past its last step. Refused when called directly.")
+builtin campaignJourneyComplete {
+}
+
+@executor("integration.campaigns.campaignJourneyAdvance")
+@description("Only inside one step of an automation's run: the run moves on to its next step, due now, or is complete after its last. Refused when called directly.")
+builtin campaignJourneyAdvance {
+}
+
+@executor("integration.campaigns.campaignJourneyWait")
+@description("Only inside one step of an automation's run: the run moves on to its next step, due once the step's wait is over. Refused when called directly.")
+builtin campaignJourneyWait {
+}
+
+@executor("integration.campaigns.campaignJourneyAwaitConfirmation")
+@description("Only inside one step of an automation's run: the run waits for its person to confirm, for the days the step gives. Refused when called directly.")
+builtin campaignJourneyAwaitConfirmation {
+}
+
+@executor("integration.campaigns.campaignJourneySend")
+@description("Only inside one step of an automation's run: send the step's email to the run's person, once, under the step's receipt, and answer {advance, skipped}. Refused when called directly.")
+builtin campaignJourneySend {
 }

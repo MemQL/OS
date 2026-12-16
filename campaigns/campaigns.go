@@ -178,7 +178,7 @@ func (*Worker) IntegrationName() string { return "campaigns" }
 
 // Capabilities: the app's builtins (builtins.memql).
 func (w *Worker) Capabilities() []memql.IntegrationCapability {
-	return []memql.IntegrationCapability{
+	return append([]memql.IntegrationCapability{
 		{Name: "saveTemplate", Description: "Save, publish, archive or restore an organization's email template, or change its purpose", Handler: w.handleSaveTemplate},
 		{Name: "saveSender", Description: "Save one of an organization's sending identities", Handler: w.handleSaveSender},
 		{Name: "saveAudience", Description: "Save one of an organization's audiences", Handler: w.handleSaveAudience},
@@ -190,7 +190,7 @@ func (w *Worker) Capabilities() []memql.IntegrationCapability {
 		{Name: "setLinkHost", Description: "Set the host an organization's email links open on", Handler: w.handleSetLinkHost},
 		{Name: "configureNewsletter", Description: "Bind a site's newsletter form to an audience of its organization", Handler: w.handleConfigureNewsletter},
 		{Name: "subscribe", Description: "Sign a person up to a site's newsletter through the site's form", Handler: w.handleSubscribe},
-	}
+	}, scopedCapabilities()...)
 }
 
 // nowUTC is the worker's clock, in UTC.

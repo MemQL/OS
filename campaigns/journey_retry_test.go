@@ -843,3 +843,311 @@ func TestARetryLeavesARunWithNoOwner(t *testing.T) {
 		t.Errorf("logged %q, want a warning that names the automation and the run", text)
 	}
 }
+
+// What a step does with a retried run, on the step world of
+// journey_step_test.go: a retried run sends what its step would have sent,
+// once, and nothing to a person who has left. A run whose email the provider
+// accepted replays it as sent; a changed message goes only where the provider
+// took nothing.
+
+// retry runs campaignRetryEnrollments as the owner on j1's failed runs, the
+// ones named when any are, and answers how many it started again.
+func (st *stepWorld) retry(ids ...any) int {
+	st.t.Helper()
+	args := map[string]any{"journeyId": "j1"}
+	if ids != nil {
+		args["enrollmentIds"] = ids
+	}
+	nodes, err := st.w.handleRetryEnrollments(ownerCall(), args, 0)
+	if err != nil {
+		st.t.Fatal(err)
+	}
+	var out map[string]int
+	if len(nodes) != 1 || json.Unmarshal(nodes[0].Payload, &out) != nil {
+		st.t.Fatalf("the retry answered %+v", nodes)
+	}
+	return out["retried"]
+}
+
+// refusedThrice has the provider refuse welcome's email with status at three
+// steps an hour apart, which fails r1's run.
+func (st *stepWorld) refusedThrice(status int) {
+	st.t.Helper()
+	st.m.answer(postRefused(status), postRefused(status), postRefused(status))
+	for range 3 {
+		st.stepped()
+		st.clock.later(time.Hour)
+	}
+	if row := st.runRow(); str(row, "status") != "failed" || integer(row, "attempts") != 3 || st.m.postCount() != 3 {
+		st.t.Fatalf("after %d refusals the run is %v, want it failed", st.m.postCount(), row)
+	}
+	if receipt := st.receipt("welcome"); str(receipt, "status") != receiptFailed {
+		st.t.Fatalf("the refused step's receipt is %v, want failed", receipt)
+	}
+}
+
+func TestRetryEnrollmentsResetsFailedOnesAndTheySend(t *testing.T) {
+	st := newStepWorld(t)
+	st.refusedThrice(503)
+	if str(st.automation(), "lastError") == "" {
+		t.Fatal("the failed run left the automation silent")
+	}
+	// A run that is not failed is left alone: naming it retries nothing.
+	if got := st.retry("no-such-run"); got != 0 {
+		t.Fatalf("retried %d runs that were not named", got)
+	}
+	if got := st.retry(); got != 1 {
+		t.Fatalf("retried %d, want 1", got)
+	}
+	row := st.runRow()
+	if str(row, "status") != "active" || integer(row, "attempts") != 0 || str(row, "lastError") != "" || !templateTime(row["nextAt"]).Equal(st.clock.read()) {
+		t.Fatalf("the retried run is %v, want it active, due now, with no attempt or error", row)
+	}
+	st.stepped()
+	st.sentAndMovedOn(4)
+	if got := str(st.automation(), "lastError"); got != "" {
+		t.Fatalf("the automation still says %q", got)
+	}
+	for _, call := range st.m.callsTo("Send") {
+		if call.message.IntentID != st.intent("welcome") {
+			t.Errorf("a send went under %q, want the step's one intent", call.message.IntentID)
+		}
+	}
+	// Nothing is failed any more.
+	if got := st.retry(); got != 0 {
+		t.Fatalf("retried %d with nothing failed", got)
+	}
+	st.stepped()
+	if st.m.postCount() != 4 {
+		t.Fatal("a second retry sent again")
+	}
+}
+
+// A complete receipt is an email that went. A retried run replays it, and the
+// person is not mailed twice.
+func TestRetryEnrollmentsNeverResetsACompleteReceipt(t *testing.T) {
+	st := newStepWorld(t)
+	st.stepped()
+	st.sentAndMovedOn(1)
+	receipt := st.receipt("welcome")
+	st.e.change("journeyEnrollment", st.run, func(row map[string]any) {
+		row["status"], row["stepId"], row["stepIndex"], row["lastError"] = "failed", "welcome", 0, "forced"
+	})
+	if got := st.retry(); got != 1 {
+		t.Fatalf("retried %d, want 1", got)
+	}
+	if after := st.receipt("welcome"); !reflect.DeepEqual(after, receipt) {
+		t.Fatalf("the retry rewrote a complete receipt: %v, then %v", receipt, after)
+	}
+	st.stepped()
+	st.sentAndMovedOn(1)
+	if after := st.receipt("welcome"); !reflect.DeepEqual(after, receipt) {
+		t.Fatalf("the replay rewrote a complete receipt: %v, then %v", receipt, after)
+	}
+}
+
+func TestRetryEnrollmentsDoesNotSendToAnUnsubscribedPerson(t *testing.T) {
+	st := newStepWorld(t)
+	st.e.change("journeyEnrollment", st.run, func(row map[string]any) {
+		row["status"], row["attempts"], row["lastError"] = "failed", 3, "the provider failed the request"
+	})
+	st.e.change("recipient", "r1", func(row map[string]any) { row["subscriptionStatus"] = "unsubscribed" })
+	if got := st.retry(); got != 1 {
+		t.Fatalf("retried %d, want 1", got)
+	}
+	st.stepped()
+	if row := st.runRow(); str(row, "status") != "exited" || str(row, "exitReason") != "unsubscribed" {
+		t.Fatalf("a person who left is %v, want them exited", row)
+	}
+	if calls := st.m.callsTo(""); len(calls) != 0 {
+		t.Fatalf("the sender was called: %v", calls)
+	}
+}
+
+// A send the provider accepted after its run gave up on it is not sent again
+// by a retry: the provider's record completes the receipt, and the step
+// replays it as sent.
+func TestRetryEnrollmentsDoesNotResendWhatTheProviderAccepted(t *testing.T) {
+	st := newStepWorld(t)
+	st.m.answer(postLost)
+	st.stepped()
+	st.clock.later(journeyConfirmLimit)
+	st.stepped()
+	if row := st.runRow(); str(row, "status") != "failed" || str(row, "lastError") != unconfirmedSendReason {
+		t.Fatalf("the unconfirmed send left %v, want it failed", row)
+	}
+	st.m.settle(st.intent("welcome"), email.OutcomeAccepted, time.Time{})
+	if got := st.retry(); got != 1 {
+		t.Fatalf("retried %d, want 1", got)
+	}
+	if got := str(st.receipt("welcome"), "status"); got != receiptComplete {
+		t.Fatalf("the accepted attempt's receipt is %q, want complete", got)
+	}
+	// The ledger says what the provider says, as a reconciled send's does.
+	if row := st.delivery("welcome"); str(row, "status") != "sent" || str(row, "lastError") != "" || !templateTime(row["sentAt"]).Equal(st.clock.read()) {
+		t.Fatalf("the ledger says %v after the retry, want sent at %s", row, st.clock.read())
+	}
+	st.stepped()
+	st.sentAndMovedOn(1)
+}
+
+// TestRetryAfterTheStepsSenderChangedSendsTheNewMessageOnce: the provider
+// refused a step every time, so its run failed. The owner gives the step
+// another sender and retries the run, as the automation page says to. Nothing
+// was accepted under the refused attempts, so the changed message goes, once,
+// from the new sender, under the same intent, marked revised.
+func TestRetryAfterTheStepsSenderChangedSendsTheNewMessageOnce(t *testing.T) {
+	st := newStepWorld(t)
+	st.refusedThrice(400)
+	refused := st.receipt("welcome")
+	st.changeSender("other@shop.example.test")
+	if got := st.retry(); got != 1 {
+		t.Fatalf("retried %d, want 1", got)
+	}
+	st.stepped()
+	st.sentAndMovedOn(4)
+	sends := st.m.callsTo("Send")
+	last := sends[len(sends)-1]
+	if last.as.Address != "other@shop.example.test" || !last.message.Revised || last.message.IntentID != st.intent("welcome") {
+		t.Fatalf("the retry sent from %q (revised: %v) under %q, want the new sender's changed message under the step's intent",
+			last.as.Address, last.message.Revised, last.message.IntentID)
+	}
+	receipt := st.receipt("welcome")
+	if str(receipt, "status") != receiptComplete || str(receipt, "fingerprint") == str(refused, "fingerprint") {
+		t.Fatalf("the receipt is %v, want it complete for the changed message", receipt)
+	}
+	st.stepped()
+	if st.m.postCount() != 4 {
+		t.Fatal("the changed message was sent again")
+	}
+}
+
+// TestASendThatMayHaveGoneKeepsRefusingAChangedMessage: a step whose answer
+// was lost may have been accepted, so its receipt keeps saying an attempt
+// began. A changed step is refused under that receipt, and nothing is handed
+// over: only a definite refusal frees the request for another message.
+func TestASendThatMayHaveGoneKeepsRefusingAChangedMessage(t *testing.T) {
+	st := newStepWorld(t)
+	st.m.answer(postLost)
+	st.stepped()
+	if got := str(st.receipt("welcome"), "status"); got != receiptAttempting {
+		t.Fatalf("a lost answer left the receipt %q, want it attempting", got)
+	}
+	st.changeSender("other@shop.example.test")
+	st.clock.later(6 * time.Minute)
+	st.stepped()
+	row := st.runRow()
+	if st.m.postCount() != 1 || !strings.Contains(str(row, "lastError"), "already names a different message") {
+		t.Fatalf("a changed step under an attempting receipt: %d POSTs, run %v; want it refused, nothing handed over", st.m.postCount(), row)
+	}
+	if sends := st.m.callsTo("Send"); len(sends) != 1 {
+		t.Fatalf("the changed step was handed over: %v", sends)
+	}
+	if got := str(st.receipt("welcome"), "status"); got != receiptAttempting {
+		t.Fatalf("the refusal changed the receipt to %q", got)
+	}
+}
+
+// TestARevisedSendTakesNothingTwiceWhenTheProviderTookTheFirstAfterAll: a
+// step's first send did not seem to go -- its answer was lost and the
+// provider's record then said it did not accept it, or the provider answered
+// with a server error -- so its receipt fails and the step is due again, and
+// the owner gives it another sender. The changed message goes under the same
+// intent, and the provider, which took the first send after all, holds the
+// earlier submission: the person gets one email, the first. Until the
+// provider's record says what became of it, the receipt keeps saying an
+// attempt may have gone and the ledger keeps the first send's row, failed;
+// then both say sent: of the first message, from the first sender, when it
+// was taken.
+func TestARevisedSendTakesNothingTwiceWhenTheProviderTookTheFirstAfterAll(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		first mailAnswer
+		// settle brings the first send to a failed receipt, the step due again.
+		settle func(st *stepWorld)
+	}{
+		{"after the provider's record said it did not accept it", postLost, func(st *stepWorld) {
+			st.m.settle(st.intent("welcome"), email.OutcomeNotAccepted, time.Time{})
+			st.clock.later(6 * time.Minute)
+			st.stepped()
+		}},
+		{"after a server error", postRefused(503), func(*stepWorld) {}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			st := newStepWorld(t)
+			st.m.answer(tc.first, postHeldEarlier)
+			first := st.clock.read()
+			st.stepped()
+			tc.settle(st)
+			if row := st.runRow(); str(row, "status") != "active" || integer(row, "attempts") != 1 || str(st.receipt("welcome"), "status") != receiptFailed {
+				t.Fatalf("the first send left the step %v, want it due again with its receipt failed", row)
+			}
+			st.changeSender("other@shop.example.test")
+			st.clock.later(2 * time.Minute)
+			st.stepped()
+			if rec := st.m.record(st.intent("welcome")); st.m.postCount() != 2 || rec.outcome == email.OutcomeAccepted {
+				t.Fatalf("%d POSTs, the provider's record %v; want the changed message POSTed once and held as an earlier submission's", st.m.postCount(), rec.outcome)
+			}
+			if got := str(st.receipt("welcome"), "status"); got != receiptAttempting {
+				t.Fatalf("while the provider's outcome is unknown the receipt is %q, want it saying an attempt may have gone", got)
+			}
+			if row := st.delivery("welcome"); str(row, "status") != "failed" || str(row, "senderIdentityId") != "snd1" {
+				t.Fatalf("while the provider's outcome is unknown the ledger says %v, want the first send's row, failed", row)
+			}
+			if row := st.runRow(); str(row, "status") != "active" || str(row, "lastError") != uncertainSendReason {
+				t.Fatalf("while the provider's outcome is unknown the run is %v, want it held in doubt", row)
+			}
+			// The provider took the first send, and its record now says so.
+			st.m.settle(st.intent("welcome"), email.OutcomeAccepted, first)
+			st.clock.later(6 * time.Minute)
+			st.stepped()
+			sends := st.m.callsTo("Send")
+			if st.m.postCount() != 2 || len(sends) != 2 || sends[0].as.Address != "news@shop.example.test" || sends[0].message.Revised {
+				t.Fatalf("the provider was sent %+v, want the first send, then the changed one only", sends)
+			}
+			if row := st.runRow(); str(row, "stepId") != "rest" || str(st.receipt("welcome"), "status") != receiptComplete {
+				t.Fatalf("after the provider's answer the run is %v, want it moved on with its receipt complete", row)
+			}
+			if row := st.delivery("welcome"); str(row, "status") != "sent" || str(row, "senderIdentityId") != "snd1" || !templateTime(row["sentAt"]).Equal(first) {
+				t.Fatalf("the ledger says %v, want the first send, sent at %s", row, first)
+			}
+		})
+	}
+}
+
+// TestARetriedRunWhoseEmailWentAfterAllIsPostedOnce: a step's POST was answered
+// with a server error, which failed its run, and the provider took the email
+// after all. The owner's retry resets the run and writes no receipt. The step's
+// next send makes no second POST: its fresh render, with new link tokens, is
+// another message, which the provider refuses for an intent it accepted. The
+// step is in doubt for one pass, and then reconciles to sent: one POST in all.
+func TestARetriedRunWhoseEmailWentAfterAllIsPostedOnce(t *testing.T) {
+	st := newStepWorld(t)
+	st.w.maxAttempts = 1
+	st.m.answer(postRefused(503))
+	first := st.clock.read()
+	st.stepped()
+	receipt := st.receipt("welcome")
+	if row := st.runRow(); str(row, "status") != "failed" || str(receipt, "status") != receiptFailed {
+		t.Fatalf("the refused send left the run %v and its receipt %v, want both failed", row, receipt)
+	}
+	st.m.settle(st.intent("welcome"), email.OutcomeAccepted, first)
+	st.clock.later(time.Hour)
+	if got := st.retry(); got != 1 {
+		t.Fatalf("retried %d, want 1", got)
+	}
+	if after := st.receipt("welcome"); !reflect.DeepEqual(after, receipt) {
+		t.Fatalf("the retry wrote the receipt: %v, then %v", receipt, after)
+	}
+	st.stepped()
+	if row := st.runRow(); st.m.postCount() != 1 || str(row, "status") != "active" || str(row, "stepId") != "welcome" ||
+		integer(row, "attempts") != 0 || str(row, "lastError") != uncertainSendReason {
+		t.Fatalf("after the retry's send the run is %v after %d POSTs, want it in doubt, nothing POSTed again", row, st.m.postCount())
+	}
+	st.clock.later(journeyUncertainRetry)
+	st.stepped()
+	st.sentAndMovedOn(1)
+	if row := st.delivery("welcome"); str(row, "status") != "sent" || !templateTime(row["sentAt"]).Equal(first) {
+		t.Fatalf("the ledger says %v, want sent at %s, when the provider took it", row, first)
+	}
+}

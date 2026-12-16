@@ -305,7 +305,7 @@ func (e *sendEngine) read(s sendStatement) ([]map[string]any, error) {
 	case "suppressionByDigest":
 		return one(get("suppression", str(s.args, "emailDigest")), s.synthetic), nil
 	case "suppressionForOrganization":
-		return one(get("optOut", str(s.args, "suppressionId")), s.synthetic), nil
+		return one(get("suppression", str(s.args, "suppressionId")), s.synthetic), nil
 	case "siteById":
 		return one(get("site", arg("siteId")), true), nil
 	case "customDomainById":

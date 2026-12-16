@@ -116,6 +116,11 @@ func singleSendReceiptFor(owner string, args map[string]any, opts singleSend) (*
 // (retryReceipt), the run's owner with the automation's account; the person
 // who asked for the retry was judged first, by their own read of the
 // automation. A new caller is named here.
+//
+// A step of an automation's run (advanceEnrollment) borrows the run's owner, as
+// the run stores it, with the automation's account; the step has read the run
+// and the automation again first, as the instance, under the run's keys, and
+// the run's owner is the automation's.
 func ownerActorContext(ctx context.Context, owner, account string) context.Context {
 	if strings.TrimSpace(owner) == "" {
 		return ctx

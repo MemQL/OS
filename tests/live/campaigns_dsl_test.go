@@ -241,3 +241,49 @@ func TestCampaignsSettleContract(t *testing.T) {
 		}
 	}
 }
+
+// A journey's step chooses what to do through the template
+// campaignJourneyStepWorkflow, and does it through six operations only a
+// step's run binds: each is described and names its executor, with no SDK and
+// no capability, and the worker refuses a direct call of one. The template
+// takes the step's facts and nothing else.
+func TestCampaignsStepContract(t *testing.T) {
+	raw, err := os.ReadFile("campaigns/builtins.memql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(string(raw), "\n")
+	for _, tc := range []struct{ name, body string }{
+		{"campaignJourneyExit", "reason string!"},
+		{"campaignJourneyComplete", ""},
+		{"campaignJourneyAdvance", ""},
+		{"campaignJourneyWait", ""},
+		{"campaignJourneyAwaitConfirmation", ""},
+		{"campaignJourneySend", ""},
+	} {
+		_, body := appDecl(t, "campaigns", "builtins", "builtin "+tc.name)
+		if got := strings.Join(body, " "); got != tc.body {
+			t.Errorf("%s takes %q, want %q", tc.name, got, tc.body)
+		}
+		// Every annotation line, its description among them, sorted.
+		var annotations []string
+		at := slices.Index(lines, "builtin "+tc.name+" {")
+		for i := at - 1; i >= 0 && strings.HasPrefix(lines[i], "@"); i-- {
+			annotations = append(annotations, lines[i])
+		}
+		slices.Sort(annotations)
+		executor := `@executor("integration.campaigns.` + tc.name + `")`
+		if len(annotations) != 2 || !strings.HasPrefix(annotations[0], `@description("`) || len(annotations[0]) <= len(`@description("")`) ||
+			annotations[1] != executor {
+			t.Errorf("%s is annotated %v, want [@description(...), %s]", tc.name, annotations, executor)
+		}
+	}
+	annotations, body := appDecl(t, "campaigns", "automations", "automation campaignJourneyStepWorkflow")
+	if want := []string{"@template"}; !slices.Equal(annotations, want) {
+		t.Errorf("campaignJourneyStepWorkflow is annotated %v, want %v", annotations, want)
+	}
+	const args = "args { kind string! finished bool! exitReason string! subscription string! waiting bool! }"
+	if got := strings.Join(body, " "); !strings.HasPrefix(got, args+" ") {
+		t.Errorf("campaignJourneyStepWorkflow is %q, want it to take %q", got, args)
+	}
+}
