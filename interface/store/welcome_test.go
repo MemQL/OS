@@ -97,6 +97,38 @@ func TestWelcomeRoute(t *testing.T) {
 	}
 }
 
+// The welcome's document offers counters and charts after the list: its
+// contents, its sample data, and its four ways, each with its traits.
+func TestTheWelcomeListsFiguresWithItsTraits(t *testing.T) {
+	f, h := shellOf(t, webapp.Source())
+	f.brands.docs[primaryAccount] = builtinDoc(t)
+	var w view.Welcome
+	if err := json.Unmarshal(ask(t, h, http.MethodGet, "/_interface/welcome", nil).body, &w); err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, k := range w.Kinds {
+		ids = append(ids, k.ID)
+	}
+	if !slices.Equal(ids, []string{"signin", "form", "detail", "list", "figures"}) {
+		t.Fatalf("the welcome offers %v", ids)
+	}
+	k := w.Kinds[4]
+	if k.Name != "Counters and charts" || k.Group != "numbers" || k.Room != "" || k.Contents.Screen != "example/figures" || len(k.State.Pieces["figures"]) == 0 {
+		t.Errorf("figures in the welcome: %q, group %q, room %q, screen %q, %d bytes of data", k.Name, k.Group, k.Room, k.Contents.Screen, len(k.State.Pieces["figures"]))
+	}
+	var ways []string
+	for _, way := range k.Ways {
+		ways = append(ways, way.ID)
+		if !slices.Contains(way.Traits, "figures="+way.ID) {
+			t.Errorf("the way %s has the traits %q", way.ID, way.Traits)
+		}
+	}
+	if !slices.Equal(ways, []string{"tiles", "hero", "grid", "table"}) {
+		t.Errorf("figures' ways %v", ways)
+	}
+}
+
 // The welcome's document names the primary account's look, kit and room, as
 // a person with none of their own gets them: its look and room as they
 // stand, the default ones when it has chosen none, and its default kit.

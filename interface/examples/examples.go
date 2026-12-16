@@ -23,8 +23,8 @@ var files embed.FS
 
 // Kind is one kind of example screen.
 type Kind struct {
-	ID       string          `json:"id"`    // "signin", "form", "detail", "list"
-	Name     string          `json:"name"`  // "A sign-in", "A form", "One thing", "A list"
+	ID       string          `json:"id"`    // "signin", "form", "detail", "list", "figures"
+	Name     string          `json:"name"`  // "A sign-in", "A form", "One thing", "A list", "Counters and charts"
 	Group    string          `json:"group"` // kinds of one group look alike
 	Contents screen.Contents `json:"contents"`
 	State    State           `json:"state"` // sample data to draw it with
@@ -81,7 +81,7 @@ type way struct {
 // welcome lists the ids of the kinds the welcome offers, in the order it
 // offers them. A kind joins it in a task of its own, once the kind is drawn
 // and measured; until then it is in All alone.
-var welcome = []string{"signin", "form", "detail", "list"}
+var welcome = []string{"signin", "form", "detail", "list", "figures"}
 
 // kinds is built once, and the welcome's list checked against it. A mistake
 // in the data stops the program at start.

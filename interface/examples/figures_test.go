@@ -14,8 +14,9 @@ import (
 )
 
 // The figures kind: its name, group and screen, its ways in order with their
-// labels, in All and not in the welcome's kinds.
-func TestFiguresIsAKindOfAllButNotTheWelcomes(t *testing.T) {
+// labels, the last of All, and offered by the welcome after the list, its
+// four ways known to the taste.
+func TestFiguresIsAKindTheWelcomeOffers(t *testing.T) {
 	k, ok := ByID("figures")
 	if !ok {
 		t.Fatal("no kind figures")
@@ -35,13 +36,12 @@ func TestFiguresIsAKindOfAllButNotTheWelcomes(t *testing.T) {
 	if all[len(all)-1].ID != "figures" {
 		t.Errorf("figures is not the last kind of All: %s", all[len(all)-1].ID)
 	}
-	for _, k := range Kinds() {
-		if k.ID == "figures" {
-			t.Error("the welcome offers figures before its own task joins it")
-		}
+	offered := Kinds()
+	if i := slices.IndexFunc(offered, func(k Kind) bool { return k.ID == "figures" }); i < 1 || offered[i-1].ID != "list" {
+		t.Errorf("the welcome does not offer figures after the list: at %d", i)
 	}
-	if _, ok := Known()["figures"]; ok {
-		t.Error("the taste knows figures")
+	if got := Known()["figures"]; !slices.Equal(got, []string{"tiles", "hero", "grid", "table"}) {
+		t.Errorf("the taste knows figures' ways as %v", got)
 	}
 }
 

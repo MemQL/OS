@@ -5,10 +5,11 @@
 // a step of picking (and one of its versions looked at closer), the result.
 //
 // This is a bundle of its own. It imports nothing but types from the rest of
-// the page: the page hands it the way to draw, the skins and how a host is
-// dressed, and for a signed-in person how to save the result and the words
-// of the way back. It keeps nothing in the browser and reads nothing from the
-// network but skins, through wearSkin; the page is told how it ended, once.
+// the page: the page hands it the way to draw, the skins, the pieces' bundle
+// and how a host is dressed, and for a signed-in person how to save the
+// result and the words of the way back. It keeps nothing in the browser and
+// reads nothing from the network but skins and the pieces' bundle, through
+// wearSkin and pieces; the page is told how it ended, once.
 import "./welcome.css";
 import type { Mode, WayToDraw } from "../draw/way";
 import type { LookValues, Palette } from "../view";
@@ -70,6 +71,12 @@ export interface WelcomeDeps {
   way: WayToDraw;
   /** Wears the skin of the look with this id; it never rejects. */
   wearSkin(look: string): Promise<void>;
+  /**
+   * Asks for the pieces' bundle, which draws an example's piece (a chart),
+   * and resolves when it has come, or when the load gave up; it never
+   * rejects. The page hands it the plain way's own loader.
+   */
+  pieces(): Promise<void>;
   /** Sets a host's look properties and colours, as the plain way does for a screen. */
   dress(host: HTMLElement, look: LookValues, colours: Colours, mode: Mode): void;
   /** What the steps are dealt from: the same seed and the same answers give the same steps. */
@@ -120,7 +127,7 @@ export function start(host: HTMLElement, deps: WelcomeDeps): { stop(): void } {
     const timer = setTimeout(run, ms);
     return () => clearTimeout(timer);
   });
-  const shots = makeShots({ doc, way: deps.way, mode, wearSkin: (look) => deps.wearSkin(look), after });
+  const shots = makeShots({ doc, way: deps.way, mode, wearSkin: (look) => deps.wearSkin(look), pieces: () => deps.pieces(), after });
 
   /**
    * The visit as it stood before each answer: trail[i] has i answers and

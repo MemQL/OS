@@ -21,7 +21,7 @@ export async function servedJSON(): Promise<unknown> {
   return structuredClone(json);
 }
 
-/** The served document, read: seven kits, every look, the four kinds. */
+/** The served document, read: seven kits, every look, the five kinds. */
 export async function served(): Promise<WelcomeDoc> {
   return parseWelcome(await servedJSON());
 }
@@ -103,8 +103,9 @@ export interface Running {
 
 /**
  * Starts the welcome on a new stage of the width, 1280 unless given, with the
- * plain way, skins that are worn at once, seed 7, light mode, no motion and a
- * clock of the test's; anything in options takes the place of these.
+ * plain way, skins and a pieces' bundle that come at once, seed 7, light
+ * mode, no motion and a clock of the test's; anything in options takes the
+ * place of these.
  */
 export function run(doc: WelcomeDoc, options: Partial<WelcomeDeps> & { width?: number } = {}): Running {
   const { width = 1280, ...deps } = options;
@@ -121,6 +122,7 @@ export function run(doc: WelcomeDoc, options: Partial<WelcomeDeps> & { width?: n
       return Promise.resolve();
     },
     dress,
+    pieces: () => Promise.resolve(),
     seed: 7,
     mode: "light",
     reducedMotion: () => true,

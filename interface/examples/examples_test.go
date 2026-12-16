@@ -31,6 +31,8 @@ var want = []struct {
 		{"centred", "Centred"}, {"start", "Left-aligned"}, {"split", "Beside the brand"}, {"bar", "Under a bar"}}},
 	{"list", "A list", "things", "example/list", "rows", []wantWay{
 		{"cards", "Cards"}, {"tiles", "Small tiles"}, {"rows", "Rows"}}},
+	{"figures", "Counters and charts", "numbers", "example/figures", "", []wantWay{
+		{"tiles", "Counters, then a chart"}, {"hero", "One big number"}, {"grid", "Small charts"}, {"table", "A table"}}},
 }
 
 func TestKindsInOrder(t *testing.T) {
@@ -56,9 +58,10 @@ func TestKindsInOrder(t *testing.T) {
 	}
 }
 
-// All holds the four kinds first, in order, then any a later task adds;
-// Kinds holds exactly the four the welcome offers; each call a fresh copy.
-func TestAllAndKindsHoldTheFourKinds(t *testing.T) {
+// All holds the five kinds first, in order, then any a later task adds;
+// Kinds holds exactly the five the welcome offers, counters and charts after
+// the list; each call a fresh copy.
+func TestAllAndKindsHoldTheFiveKinds(t *testing.T) {
 	var all, offered []string
 	for _, k := range examples.All() {
 		all = append(all, k.ID)
@@ -66,7 +69,7 @@ func TestAllAndKindsHoldTheFourKinds(t *testing.T) {
 	for _, k := range examples.Kinds() {
 		offered = append(offered, k.ID)
 	}
-	ids := []string{"signin", "form", "detail", "list"}
+	ids := []string{"signin", "form", "detail", "list", "figures"}
 	if len(all) < len(ids) || !slices.Equal(all[:len(ids)], ids) || !slices.Equal(offered, ids) {
 		t.Fatalf("All() = %v and Kinds() = %v, want %v first in All() and exactly that in Kinds()", all, offered, ids)
 	}
@@ -147,6 +150,12 @@ func TestWaysDifferInWhatTheirLabelsSay(t *testing.T) {
 			"cards": {"", map[string]string{"collection": "cards"}},
 			"tiles": {"", map[string]string{"collection": "tiles"}},
 			"rows":  {"", map[string]string{"collection": "rows"}},
+		},
+		"figures": {
+			"tiles": {"", map[string]string{"figures": "tiles"}},
+			"hero":  {"", map[string]string{"figures": "hero"}},
+			"grid":  {"", map[string]string{"figures": "grid"}},
+			"table": {"", map[string]string{"figures": "table"}},
 		},
 	}
 	for _, k := range examples.Kinds() {
@@ -327,13 +336,17 @@ func TestSampleTextKeepsTheLimits(t *testing.T) {
 			}
 		}
 	}
+	// The cap on the welcome's kinds grows by 16 KiB as each kind joins it
+	// (plan 4.7): 48 KiB for the four first kinds, 64 KiB with counters and
+	// charts.
 	raw, err := json.Marshal(examples.Kinds())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(raw) >= 48*1024 {
-		t.Fatalf("the kinds are %d bytes as JSON, not under 48 KiB", len(raw))
+	if len(raw) >= 64*1024 {
+		t.Fatalf("the kinds are %d bytes as JSON, not under 64 KiB", len(raw))
 	}
+	t.Logf("the welcome's %d kinds are %d bytes as JSON", len(examples.Kinds()), len(raw))
 }
 
 func TestStateUsesTheFlowStateNames(t *testing.T) {

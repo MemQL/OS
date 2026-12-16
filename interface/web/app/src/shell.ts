@@ -16,6 +16,7 @@ import { ADD_PASSKEY_STEPS, addPasskeyFlow } from "./flow/addpasskey";
 import { resume } from "./flow/session";
 import { wearSkin } from "./draw/plain/skin";
 import { dress } from "./draw/plain/tokens";
+import { loadPieces } from "./draw/plain/pieces";
 import { doneEntry, loadWelcome, readEntry, skippedEntry, type Kept, type WelcomePort } from "./firstvisit";
 import builtinViews from "./builtin/views.json";
 
@@ -54,6 +55,13 @@ const BUILTIN = builtinViews as Record<string, unknown>;
 export function pageTitle(text: string): void {
   document.title = text;
 }
+
+/**
+ * What the welcome is handed to ask for the pieces' bundle: the plain way's
+ * own loader, settled either way. A load that failed is tried again by the
+ * screen that draws a piece.
+ */
+export const piecesCome = (): Promise<void> => loadPieces().then(() => {}, () => {});
 
 /** The view with an arrangement the way to draw can draw: its own, or the built-in one. */
 function drawable(way: WayToDraw, view: View): View {
@@ -286,6 +294,7 @@ export function startShell(host: HTMLElement, place: ShellPlace, ports: ShellPor
           return look ? wearSkin(look.values) : Promise.resolve();
         },
         dress,
+        pieces: piecesCome,
         seed: port.seed(),
         reducedMotion: () => port.reducedMotion(),
         after: (ms, run) => ports.clock.after(ms, run),

@@ -132,13 +132,14 @@ var welcomeFields = map[string][]string{
 	"WelcomeLook":  {"id", "name", "label", "family", "values"},
 	"WelcomeKind":  {"id", "name", "group", "contents", "state", "ways", "room"},
 	"WelcomeWay":   {"id", "label", "arrangement", "traits"},
-	"WelcomeState": {"step", "values", "facts", "options", "items"},
+	"WelcomeState": {"step", "values", "facts", "options", "items", "pieces"},
 }
 
 // optional are the fields a document may leave out.
 var optional = map[string]bool{
 	"WelcomeDoc.account": true, "WelcomeKit.mark": true, "WelcomeKit.markDark": true, "WelcomeKind.room": true,
 	"WelcomeState.values": true, "WelcomeState.facts": true, "WelcomeState.options": true, "WelcomeState.items": true,
+	"WelcomeState.pieces": true,
 }
 
 // keysOf are an object's keys, sorted.

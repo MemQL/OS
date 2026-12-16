@@ -304,9 +304,9 @@ func TestTheCard(t *testing.T) {
 	f.clock = start.Add(36 * 24 * time.Hour)
 	card("checkin", "36 days after picking, put off 31 days ago")
 
-	// Every kind asked.
+	// Every kind asked, counters and charts among them.
 	f = newFixture(t)
-	all := `[` + layoutPick("signin", true) + `,` + layoutPick("form", false) + `,` + layoutPick("detail", true) + `,` + layoutPick("list", false) + `]`
+	all := `[` + layoutPick("signin", true) + `,` + layoutPick("form", false) + `,` + layoutPick("detail", true) + `,` + layoutPick("list", false) + `,` + layoutPick("figures", true) + `]`
 	f.mustLook(viewer, opLookSaveWelcome, welcome(emptyTaste, all))
 	f.clock = start.Add(89 * 24 * time.Hour)
 	card("none", "every kind asked, 89 days later")
@@ -322,6 +322,46 @@ func TestTheCard(t *testing.T) {
 	card("none", "never picked, just put off")
 	f.clock = start.Add(31 * 24 * time.Hour)
 	card("checkin", "never picked, put off 31 days ago")
+}
+
+// A person whose picks asked the layout of every kind the welcome offered
+// before counters and charts joined it, and never theirs, is offered the
+// check-in once their last picks are 7 days old (design 11.2).
+func TestTheCardOffersFiguresToAPersonNeverAskedIt(t *testing.T) {
+	f := newFixture(t)
+	start := f.clock
+	before := `[` + layoutPick("signin", true) + `,` + layoutPick("form", false) + `,` + layoutPick("detail", true) + `,` + layoutPick("list", false) + `]`
+	f.mustLook(viewer, opLookSaveWelcome, welcome(emptyTaste, before))
+	for _, c := range []struct {
+		after time.Duration
+		want  string
+	}{
+		{0, "none"},
+		{7*24*time.Hour - time.Second, "none"},
+		{7 * 24 * time.Hour, "checkin"},
+		{8 * 24 * time.Hour, "checkin"},
+	} {
+		f.clock = start.Add(c.after)
+		if l := f.mustLook(viewer, opLookRead, self(nil)); l.Card != c.want {
+			t.Errorf("%v after picks that never asked figures: card %q, want %q", c.after, l.Card, c.want)
+		}
+	}
+}
+
+// A taste may name a way of counters and charts, and picks may hold its
+// layout step: both are saved in the instance's own form.
+func TestATasteMayNameAFiguresWay(t *testing.T) {
+	f := newFixture(t)
+	sent := `{"v":1,"ways":{"figures":"grid","list":"rows"},"traits":{"figures=grid":1,"figures=table":-0.33}}`
+	picks := `[{"kind":"figures","step":"layout","shown":["tiles","hero","grid","table"],"chosen":"grid"}]`
+	l := f.mustLook(viewer, opLookSaveWelcome, welcome(sent, picks))
+	wantTaste := `{"v":1,"looks":{},"traits":{"figures=grid":1,"figures=table":-0.33},"ways":{"figures":"grid","list":"rows"}}`
+	if string(l.Taste) != wantTaste || string(l.Picks) != picks {
+		t.Errorf("saved taste %s picks %s", l.Taste, l.Picks)
+	}
+	if _, err := taste.Parse([]byte(`{"v":1,"ways":{"figures":"pie"}}`), known()); err == nil {
+		t.Error("a taste naming a way figures does not have was taken")
+	}
 }
 
 func TestOnePersonCannotTouchAnothersLook(t *testing.T) {

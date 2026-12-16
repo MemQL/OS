@@ -313,6 +313,64 @@ test("welcome: a visit ends below the limits only when no layout and no room ste
   }
 });
 
+test("welcome: the instance's document, counters and charts in it, keeps every rule and numbers every combination once", async () => {
+  const doc = await instance();
+  same(doc.kinds.map((k) => k.id), ["signin", "form", "detail", "list", "figures"], "the kinds the instance offers");
+  same(doc.kinds.find((k) => k.id === "figures")!.group, "numbers", "the group of counters and charts");
+  same(doc.kinds.reduce((n, k) => n + k.ways.length, 0), 19, "the layouts: fifteen, and figures' four");
+  same(count(doc), doc.kits.length * doc.looks.length * 3 * 4 * 4 * 4 * 3 * 4, "the count: the four first kinds' combinations, times figures' four ways");
+  const size = Math.max(1, Math.min(3, doc.kinds.length - 2));
+  same(size, 3, "the window with five kinds");
+  /** Each number given, with the combination it was given for. */
+  const numbered = new Map<number, string>();
+  const own = (c: { kit: string; look: string; density: string; ways: Record<string, string> }, n: number, what: string) => {
+    ok(Number.isInteger(n) && n >= 1 && n <= count(doc), `${what}: number ${n} is not from 1 to ${count(doc)}`);
+    const key = JSON.stringify([c.kit, c.look, c.density, ...doc.kinds.map((k) => c.ways[k.id] ?? k.ways[0]!.id)]);
+    const before = numbered.get(n);
+    ok(before === undefined || before === key, `${what}: ${key} and ${before} share the number ${n}`);
+    numbered.set(n, key);
+  };
+  let forced = 0;
+  const runs = 500;
+  for (let seed = 1; seed <= runs; seed++) {
+    const v = play(begin(doc, seed), random(seed * 7 + 1));
+    const bad = windowHolds(v, size);
+    ok(!bad, `seed ${seed}: ${bad}`);
+    v.steps.forEach((s, i) => {
+      if (i > 0) ok(s.kind !== v.steps[i - 1]!.kind, `seed ${seed}: ${s.kind} twice in a row`);
+    });
+    if (v.steps.some((s) => s.forced)) forced++;
+    same(v.steps.flatMap((s, i) => (s.what === "colour" ? [i] : [])), [0], `seed ${seed}: the steps that ask the colour`);
+    same(offer(v), "end", `seed ${seed}: the last offer`);
+    if (picks(v) < 15 && v.steps.length < 22) {
+      const layouts = new Set(v.steps.filter((s) => s.what === "layout").map((s) => s.kind));
+      doc.kinds.filter((k) => k.ways.length > 1).forEach((k) => ok(layouts.has(k.id), `seed ${seed}: ended with ${k.id}'s layout not asked`));
+      ok(v.steps.some((s) => s.what === "room"), `seed ${seed}: ended with the room not asked`);
+    }
+    const r = result(v);
+    same(r.number, numberOf(doc, r), `seed ${seed}: the result's number`);
+    own(r, r.number, `seed ${seed}`);
+  }
+  // With five kinds the window is three, so two kinds are left to choose
+  // from at each step, the fewest of any number of kinds: the window gives
+  // way in about one visit in six (86 of these 500), most often for the
+  // list, which owes its layout and the room. With four kinds it is one in
+  // fifty.
+  ok(forced <= 0.2 * runs, `${forced} of ${runs} visits needed the window to give way`);
+  // Combinations no visit ended at: the first, the last, and many at random.
+  const densities = ["normal", "compact", "roomy"] as const;
+  const firstOne = { kit: doc.kits[0]!.id, look: doc.looks[0]!.id, density: densities[0]!, ways: Object.fromEntries(doc.kinds.map((k) => [k.id, k.ways[0]!.id])) };
+  same(numberOf(doc, firstOne), 1, "the first combination's number");
+  const lastOne = { kit: doc.kits.at(-1)!.id, look: doc.looks.at(-1)!.id, density: densities[2]!, ways: Object.fromEntries(doc.kinds.map((k) => [k.id, k.ways.at(-1)!.id])) };
+  same(numberOf(doc, lastOne), count(doc), "the last combination's number");
+  const r = chance(20261215);
+  const any = <T>(list: readonly T[]): T => list[Math.floor(r() * list.length)]!;
+  for (let i = 0; i < 20_000; i++) {
+    const c = { kit: any(doc.kits).id, look: any(doc.looks).id, density: any(densities), ways: Object.fromEntries(doc.kinds.map((k) => [k.id, any(k.ways).id])) };
+    own(c, numberOf(doc, c), `combination ${i}`);
+  }
+});
+
 test("welcome: a layout step uses only a kind with two ways or more, and asks it once", () => {
   for (let seed = 1; seed <= 30; seed++) {
     const v = play(begin(ten(), seed), random(seed));

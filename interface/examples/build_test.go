@@ -120,7 +120,8 @@ func TestKindsKeepToTheWelcomesList(t *testing.T) {
 		}
 		return out
 	}
-	if !slices.Equal(welcome, []string{"signin", "form", "detail", "list"}) {
+	five := []string{"signin", "form", "detail", "list", "figures"}
+	if !slices.Equal(welcome, five) {
 		t.Fatalf("the welcome offers %v", welcome)
 	}
 	savedKinds, savedWelcome := kinds, welcome
@@ -134,14 +135,14 @@ func TestKindsKeepToTheWelcomesList(t *testing.T) {
 	if got := ids(All()); !slices.Equal(got, append(slices.Clone(before), "extra")) {
 		t.Fatalf("All() = %v", got)
 	}
-	if got := ids(Kinds()); !slices.Equal(got, []string{"signin", "form", "detail", "list"}) {
-		t.Fatalf("Kinds() = %v, want the welcome's four", got)
+	if got := ids(Kinds()); !slices.Equal(got, five) {
+		t.Fatalf("Kinds() = %v, want the welcome's five", got)
 	}
 	if k, ok := ByID("extra"); !ok || k.ID != "extra" {
 		t.Fatal("ByID does not find a kind the welcome does not offer")
 	}
-	if _, ok := Known()["extra"]; ok || len(Known()) != 4 {
-		t.Fatalf("Known() = %v, want the welcome's four kinds", Known())
+	if _, ok := Known()["extra"]; ok || len(Known()) != len(five) {
+		t.Fatalf("Known() = %v, want the welcome's five kinds", Known())
 	}
 
 	welcome = []string{"list", "extra", "signin"}

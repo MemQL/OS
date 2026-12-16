@@ -27,7 +27,7 @@ import { wearSkin } from "./draw/plain/skin";
 import { dress } from "./draw/plain/tokens";
 import { loadWelcome, type Loaded, type WelcomePort } from "./firstvisit";
 import { combinationOf, knownOf, listedKit, personEntry, personLookOf, saveVisit, settleLook, takeMark, type EntryKeep, type PersonLook, type Settled } from "./ownlook";
-import { LOADING_DELAY_MS, pageTitle, still, viewFor, viewIn, type ShellPlace } from "./shell";
+import { LOADING_DELAY_MS, pageTitle, piecesCome, still, viewFor, viewIn, type ShellPlace } from "./shell";
 
 /** What the signed-in part works with. */
 export interface SignedInDeps {
@@ -230,6 +230,7 @@ export function startSignedIn(
           return look ? wearSkin(look.values) : Promise.resolve();
         },
         dress,
+        pieces: piecesCome,
         seed: port.seed(),
         reducedMotion: () => port.reducedMotion(),
         after: (ms, run) => deps.clock.after(ms, run),

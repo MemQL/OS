@@ -1,7 +1,7 @@
 // The welcome's document, as the instance serves it, and what a person's
 // picks add up to. This folder is a bundle of its own: it imports nothing but
 // types from the rest of the page.
-import type { Arrangement, Contents, LookValues, Palette } from "../view";
+import type { Arrangement, Contents, LookValues, Palette, PieceRole } from "../view";
 
 export type Density = "compact" | "normal" | "roomy";
 
@@ -52,7 +52,7 @@ export interface WelcomeLook {
 }
 
 export interface WelcomeKind {
-  /** "signin", "form", "detail", "list", … */
+  /** "signin", "form", "detail", "list", "figures", … */
   id: string;
   /** "A sign-in", "A form", … */
   name: string;
@@ -82,6 +82,8 @@ export interface WelcomeState {
   facts?: Record<string, string>;
   options?: Record<string, { id: string; label: string }[]>;
   items?: { id: string; label: string; note?: string; marks?: string[] }[];
+  /** Each piece's data, by role, as the flow hands it: what a chart and its table are drawn from. */
+  pieces?: Partial<Record<PieceRole, unknown>>;
 }
 
 /** What a person's picks add up to. The instance checks this form. */

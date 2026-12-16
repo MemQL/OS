@@ -12,6 +12,7 @@ import { browserWelcome, doneEntry, loadWelcome, skippedEntry } from "../firstvi
 import { plain } from "../draw/plain/plain";
 import { dress } from "../draw/plain/tokens";
 import { wearSkin } from "../draw/plain/skin";
+import { loadPieces } from "../draw/plain/pieces";
 import { systemClock } from "../http/clock";
 
 /** What the address asks for. */
@@ -143,6 +144,7 @@ export async function show(host: HTMLElement, search: string): Promise<{ stop():
       return look ? wearSkin(look.values) : Promise.resolve();
     },
     dress,
+    pieces: () => loadPieces().then(() => {}, () => {}),
     seed: a.seed,
     mode: a.mode,
     reducedMotion: () => port.reducedMotion(),

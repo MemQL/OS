@@ -9,9 +9,10 @@ import {
   NUMBER_WORDS, button, choices, chosen, heading, key, knownIn, listening, pick, press, primaries, run, said, served, withKits, withLooks, words,
   type Mounted,
 } from "./welcome.stage";
-import { card, count } from "../src/welcome/rules";
+import { answer, begin, card, count, next, type Step } from "../src/welcome/rules";
 import { viewOf } from "../src/welcome/example";
 import type { WelcomeDoc } from "../src/welcome/types";
+import { piecesSettled } from "./fixtures";
 
 const grouped = (n: number) => n.toLocaleString("en-US");
 const ways = (doc: WelcomeDoc) => doc.kinds.reduce((n, k) => n + k.ways.length, 0);
@@ -663,12 +664,15 @@ test("welcome: the result says From your picks only under a kind whose ways the 
       w.stop();
     }
   };
+  // The result shows the sign-in, a kind of each other group, and so counters
+  // and charts, the one kind of its group.
   // The third step is the list's layout: it tells how a collection is shown,
-  // which every way of the sign-in, the thing and the form shows alike.
-  same(sources([3, 1, 1]), { signin: "In your style", detail: "In your style", form: "In your style" }, "after the list's layout");
-  // The fifth is the thing's: it tells the sign-in's ways apart, and not the
-  // form's panel from its bare way, which differ only in their surface.
-  same(sources([3, 1, 1, 1, 1]), { signin: "From your picks", detail: "Your pick", form: "In your style" }, "after the thing's layout");
+  // which every way of the sign-in, the thing and the counters shows alike.
+  same(sources([3, 1, 1]), { signin: "In your style", detail: "In your style", figures: "In your style" }, "after the list's layout");
+  // The fifth is the form's: beside the brand, it tells the sign-in's ways
+  // and the thing's apart, and not the counters', which all sit under a bar
+  // and differ only in how the figures are drawn.
+  same(sources([3, 1, 1, 1, 2]), { signin: "From your picks", detail: "From your picks", figures: "In your style" }, "after the form's layout, beside the brand");
 });
 
 test("welcome: I already have an account ends it from the opening and from a step", async () => {
@@ -780,19 +784,24 @@ test("welcome: it can begin at any step, as the developer gallery asks", async (
   }
 });
 
-test("welcome: the deck's front card is a screen with much on it, not the sign-in", async () => {
+test("welcome: the deck's front card is a screen with much on it, not the sign-in: counters and charts, drawn whole", async () => {
   const doc = await served();
-  // The list's sample holds the most: six projects, each with a note and marks.
-  const list = doc.kinds.find((k) => k.id === "list")!;
-  for (let seed = 1; seed <= 12; seed++) same(card(doc, seed, 0).kind, list.id, `seed ${seed}: the front card's kind`);
-  same(new Set([0, 1, 2, 3].map((i) => card(doc, 7, i).kind)).size, doc.kinds.length, "kinds in the first four cards");
+  // Counters and charts' sample holds the most: three periods of counters
+  // and series. (Before they joined, the list's six projects did.)
+  const figures = doc.kinds.find((k) => k.id === "figures")!;
+  for (let seed = 1; seed <= 12; seed++) same(card(doc, seed, 0).kind, figures.id, `seed ${seed}: the front card's kind`);
+  same(new Set([0, 1, 2, 3].map((i) => card(doc, 7, i).kind)).size, 4, "kinds in the first four cards");
   const mounts: Mounted[] = [];
   const w = run(doc, { way: listening(mounts) });
   try {
     await settled();
     const front = w.host.querySelector<HTMLElement>('.mw-card[data-place="0"]');
     ok(front, "no front card");
-    same(mounts.find((m) => front.contains(m.host))?.view.screen, list.contents.screen, "the front card's screen");
+    const m = mounts.find((x) => front.contains(x.host));
+    same(m?.view.screen, figures.contents.screen, "the front card's screen");
+    await piecesSettled(front);
+    ok(front.querySelector(".mi-piece:not([aria-busy]) .mi-figures .mi-chart"), "the front card's counters and charts are not drawn");
+    same(front.querySelector<HTMLElement>(".mw-shot")?.style.getPropertyValue("--mw-canvas"), "1200px", "the width the front card is laid out at");
   } finally {
     w.stop();
   }
@@ -801,7 +810,9 @@ test("welcome: the deck's front card is a screen with much on it, not the sign-i
 test("welcome: a narrow screen is laid out narrower, every example fades at its foot, and a box has its size before its screen", async () => {
   const doc = await served();
   const narrow = (id: string) => doc.kinds.find((k) => k.id === id)!.ways.every((x) => x.traits.includes("width=narrow"));
-  same(["signin", "form", "detail", "list"].map(narrow), [true, true, false, false], "the kinds whose ways are narrow");
+  same(["signin", "form", "detail", "list", "figures"].map(narrow), [true, true, false, false, false], "the kinds whose ways are narrow");
+  // A list, or a piece such as a chart, is laid out at the list's width, so it is drawn at a size it reads at.
+  const canvas: Record<string, number> = { signin: 720, form: 720, detail: 960, list: 1200, figures: 1200 };
   const mounts: Mounted[] = [];
   const w = run(doc, { way: listening(mounts), wearSkin: () => new Promise<void>(() => {}), from: { answers: [3, 1, 1], view: "result" } });
   try {
@@ -818,8 +829,8 @@ test("welcome: a narrow screen is laid out narrower, every example fades at its 
     for (const m of mounts) {
       const kind = doc.kinds.find((k) => k.contents.screen === m.view.screen)!;
       const box = m.host.closest<HTMLElement>(".mw-shot")!;
-      same(box.style.getPropertyValue("--mw-canvas"), narrow(kind.id) ? "720px" : "960px", `${kind.id}: the width it is laid out at`);
-      same(m.host.offsetWidth, narrow(kind.id) ? 720 : 960, `${kind.id}: the screen's width`);
+      same(box.style.getPropertyValue("--mw-canvas"), `${canvas[kind.id]}px`, `${kind.id}: the width it is laid out at`);
+      same(m.host.offsetWidth, canvas[kind.id], `${kind.id}: the screen's width`);
       ok(getComputedStyle(m.host).maskImage.includes("linear-gradient"), `${kind.id}: its foot does not fade: ${getComputedStyle(m.host).maskImage}`);
     }
   } finally {
@@ -883,4 +894,164 @@ test("welcome: an option the document cannot draw is reported and left out, neve
   // A way the document lacks has no example: never the kind's first way.
   same(viewOf(doc, { kind: "list", way: "gone", look: first, kit: doc.kits[0]!.id, density: "normal" }), null, "the example of a way the document lacks");
   ok(viewOf(doc, { kind: "list", way: "rows", look: first, kit: doc.kits[0]!.id, density: "normal" }), "the example of a way it has");
+});
+
+/**
+ * A first visit that comes to a step of the kind asking what: the seed and
+ * the answers, each the first option, that bring it there; null when no seed
+ * of the first hundred does.
+ */
+function reach(doc: WelcomeDoc, kind: string, what: Step["what"]): { seed: number; answers: number[] } | null {
+  for (let seed = 7; seed < 107; seed++) {
+    let v = begin(doc, seed);
+    const answers: number[] = [];
+    for (let s = next(v); s; s = next(v)) {
+      if (s.kind === kind && s.what === what) return { seed, answers };
+      answers.push(1);
+      v = answer(v, s.options[0]!.id);
+    }
+  }
+  return null;
+}
+
+/** The screens drawn in the host whose pieces are all drawn: none waits for the bundle, none is busy. */
+const whole = (host: HTMLElement) => [...host.querySelectorAll<HTMLElement>(".mw-screen")].filter((s) => s.querySelector(".mi-piece") && !s.querySelector(".mi-piece[aria-busy]") && !s.matches("[data-pieces]"));
+
+test("welcome: a layout step shows counters and charts in their four ways, each drawn whole at the list's width", async () => {
+  const doc = await served();
+  const figures = doc.kinds.find((k) => k.id === "figures")!;
+  const to = reach(doc, "figures", "layout");
+  ok(to, "no first visit comes to the layout of counters and charts");
+  const mounts: Mounted[] = [];
+  const w = run(doc, { seed: to.seed, way: listening(mounts), from: { answers: to.answers, view: "pick" } });
+  try {
+    await settled();
+    same(said(w.host, ".mw-what"), `Your style so far, in ${NUMBER_WORDS[4]} layouts.`, "the line");
+    same([...ids(w.host)].sort(), figures.ways.map((x) => x.id).sort(), "the options: the four ways of counters and charts");
+    same(mounts.length, 4, "screens drawn");
+    const options = [...w.host.querySelectorAll<HTMLElement>(".mw-option")];
+    options.forEach((o, i) => {
+      const id = choices(w.host)[i]!.dataset.id;
+      const m = mounts.find((x) => o.contains(x.host));
+      ok(m, `the option ${id} holds no screen`);
+      same(m.view.screen, figures.contents.screen, `${id}: the screen`);
+      same(m.view.arrangement, figures.ways.find((x) => x.id === id)!.arrangement, `${id}: the way drawn`);
+      same(m.host.offsetWidth, 1200, `${id}: the width it is laid out at`);
+    });
+    await piecesSettled(w.host);
+    same(whole(w.host).length, 4, "screens whose counters and charts are drawn");
+  } finally {
+    w.stop();
+  }
+});
+
+test("welcome: a style step can show counters and charts, in four styles", async () => {
+  const doc = await served();
+  const to = reach(doc, "figures", "style");
+  ok(to, "no first visit comes to a style step on counters and charts");
+  const mounts: Mounted[] = [];
+  const w = run(doc, { seed: to.seed, way: listening(mounts), from: { answers: to.answers, view: "pick" } });
+  try {
+    await settled();
+    same(choices(w.host).length, 4, "styles offered");
+    same(mounts.map((m) => m.view.screen), mounts.map(() => "example/figures"), "the screens drawn");
+    same(new Set(mounts.map((m) => m.view.look.id)).size, 4, "looks drawn");
+    await piecesSettled(w.host);
+    same(whole(w.host).length, 4, "screens whose counters and charts are drawn");
+  } finally {
+    w.stop();
+  }
+});
+
+test("welcome: an example with a piece waits for the pieces' bundle as for its skin, three seconds at most, and nothing waits for ever", async () => {
+  const doc = await served();
+  const to = reach(doc, "figures", "layout");
+  ok(to, "no first visit comes to the layout of counters and charts");
+  // The bundle comes after a while.
+  let asked = 0;
+  let come = () => {};
+  const mounts: Mounted[] = [];
+  const w = run(doc, {
+    seed: to.seed,
+    way: listening(mounts),
+    pieces: () => {
+      asked++;
+      return new Promise<void>((resolve) => (come = resolve));
+    },
+    from: { answers: to.answers, view: "pick" },
+  });
+  try {
+    await settled();
+    same(asked, 1, "the pieces' bundle asked for with the skins, once");
+    same(choices(w.host).length, 4, "the step's options, before the bundle came");
+    same(w.host.querySelectorAll(".mw-option .mw-shot").length, 4, "the step's boxes, before the bundle came");
+    same(mounts.length, 0, "screens with a piece drawn before the bundle came");
+    w.clock.advance(2_000);
+    await settled();
+    same(mounts.length, 0, "screens with a piece drawn two seconds on, the bundle not come");
+    come();
+    await settled();
+    same(mounts.length, 4, "screens drawn once the bundle came");
+  } finally {
+    w.stop();
+  }
+  // The bundle never comes: at three seconds the screens are drawn anyway.
+  const late: Mounted[] = [];
+  const never = run(doc, { seed: to.seed, way: listening(late), pieces: () => new Promise<void>(() => {}), from: { answers: to.answers, view: "pick" } });
+  try {
+    await settled();
+    never.clock.advance(2_999);
+    await settled();
+    same(late.length, 0, "screens drawn before three seconds, with no bundle");
+    never.clock.advance(1);
+    await settled();
+    same(late.length, 4, "screens drawn at three seconds, bundle or no bundle");
+    await piecesSettled(never.host);
+    same(never.host.querySelectorAll(".mi-piece[aria-busy], [data-pieces]").length, 0, "a piece still waiting");
+  } finally {
+    never.stop();
+  }
+  // On a view of several kinds, those with no piece are drawn at once; the one with a piece waits.
+  const mixed: Mounted[] = [];
+  const result = run(doc, { way: listening(mixed), pieces: () => new Promise<void>(() => {}), from: { answers: [3, 1, 1], view: "result" } });
+  try {
+    await settled();
+    const shown = [...result.host.querySelectorAll(".mw-screens figcaption")].map((f) => doc.kinds.find((k) => words(f).startsWith(`${k.name}:`))?.id);
+    ok(shown.includes("figures"), `the result shows ${shown}`);
+    same(mixed.map((m) => m.view.screen).sort(), shown.filter((k) => k !== "figures").map((k) => `${k === "signin" ? "identity/sign-in" : `example/${k}`}`).sort(), "screens drawn at once");
+    result.clock.advance(3_000);
+    await settled();
+    same(mixed.length, 3, "screens drawn at three seconds");
+  } finally {
+    result.stop();
+  }
+  // A document with no piece never asks for the bundle.
+  let none = 0;
+  const plain = { ...doc, kinds: doc.kinds.filter((k) => k.id !== "figures") };
+  const bare = run(plain, { pieces: () => (none++, Promise.resolve()) });
+  try {
+    await settled();
+    same(none, 0, "the pieces' bundle asked for by a document with no piece");
+  } finally {
+    bare.stop();
+  }
+});
+
+test("welcome: the result draws counters and charts, whole, beside the sign-in", async () => {
+  const doc = await served();
+  const mounts: Mounted[] = [];
+  const w = run(doc, { way: listening(mounts), from: { answers: [3, 1, 1], view: "result" } });
+  try {
+    await settled();
+    const figure = [...w.host.querySelectorAll<HTMLElement>(".mw-screens figure")].find((f) => words(f.querySelector("figcaption")).startsWith("Counters and charts:"));
+    ok(figure, "the result shows no counters and charts");
+    const m = mounts.find((x) => figure.contains(x.host));
+    ok(m, "the result's counters and charts hold no screen");
+    same(m.view.screen, "example/figures", "the screen");
+    await piecesSettled(figure);
+    same(whole(figure).length, 1, "the result's counters and charts drawn whole");
+    ok(figure.querySelector(".mi-figures .mi-chart"), "no chart on the result");
+  } finally {
+    w.stop();
+  }
 });

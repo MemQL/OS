@@ -103,7 +103,7 @@ export interface ExampleKind {
   name: string;
   group: string;
   contents: Contents;
-  state: Pick<FlowState, "step"> & Partial<Pick<FlowState, "values" | "facts" | "options" | "items">>;
+  state: Pick<FlowState, "step"> & Partial<Pick<FlowState, "values" | "facts" | "options" | "items" | "pieces">>;
   ways: { id: string; label: string; arrangement: Arrangement }[];
   room?: string;
 }
