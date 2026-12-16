@@ -207,8 +207,9 @@ func (w *Worker) sendToRecipient(ctx context.Context, args map[string]any, recei
 	if !found {
 		// "No such person" and "not yours" are one answer, deliberately: the
 		// read decides it, and an error that said which would tell anybody who
-		// can send which people exist.
-		return nil, refusal(fmt.Sprintf("campaigns.sendToRecipient: recipient %q is not readable", recipientID))
+		// can send which people exist. Neither names the person: a step's
+		// error is logged, and a person's id may be a hash of their address.
+		return nil, refusal("campaigns.sendToRecipient: the recipient is not readable")
 	}
 	if opts.emailDigest != "" && EmailDigest(recipient.Email) != opts.emailDigest {
 		return nil, refusal("campaigns.sendToRecipient: the recipient address changed after signup; the original consent does not cover the new address")
@@ -236,7 +237,7 @@ func (w *Worker) sendToRecipient(ctx context.Context, args map[string]any, recei
 	// subscribed, and the lists are what still refuse it.
 	digest := EmailDigest(recipient.Email)
 	if digest == "" {
-		return nil, refusal(fmt.Sprintf("campaigns.sendToRecipient: recipient %q has no usable address", recipientID))
+		return nil, refusal("campaigns.sendToRecipient: the recipient has no usable address")
 	}
 	ledger := Delivery{
 		RequestID: argString(args, "requestId"), RecipientID: recipient.ID, Email: recipient.Email, AccountID: recipient.AccountID,

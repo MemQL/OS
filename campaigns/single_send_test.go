@@ -25,7 +25,8 @@ func replicaPair(t *testing.T) (*sendWorld, *Worker) {
 	return sw, sendWorker(t, sw.e, sw.g, sw.m)
 }
 
-// sendAs sends the step's email under request on w, as owner-1.
+// sendAs sends the step's email under request on w, on owner-1's authority as
+// a step borrows it (journeySendStep).
 func sendAs(t *testing.T, w *Worker, args map[string]any) (map[string]any, error) {
 	t.Helper()
 	nodes, err := journeySendStep(t, w, args, singleSend{})
@@ -352,7 +353,7 @@ func TestASendHeldAtAnotherResourceIsInDoubt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the next send: %v", err)
 	}
-	if got["uncertain"] != true || got["sent"] != false || got["reason"] != uncertainSendReason ||
+	if got["uncertain"] != true || got["sent"] != false || got["reason"] != uncertainSendReason || got["recorded"] != true ||
 		got["attemptedAt"] != templateTime(receipt["createdAt"]).UTC().Format(time.RFC3339Nano) {
 		t.Errorf("the next send answered %v, want it in doubt since the refused attempt", got)
 	}

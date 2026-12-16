@@ -756,6 +756,10 @@ func sendWorker(t *testing.T, e *sendEngine, g *fakeGate, m *fakeMailer) *Worker
 // under.
 const stepRequest = "journey-e1-hello"
 
+// stepOwner is owner-1 as the rows store it, canonical: the spelling a step
+// borrows, and so the one its receipt and its links keep.
+const stepOwner = "v1:identity:user:owner-1"
+
 // stepArgs is a step's send of t1 to r1 as snd1, under request.
 func stepArgs(request string) map[string]any {
 	return map[string]any{"templateId": "t1", "recipientId": "r1", "senderIdentityId": "snd1", "requestId": request}
@@ -763,7 +767,8 @@ func stepArgs(request string) map[string]any {
 
 // journeySendStep sends as a journey's step does: it builds the receipt for
 // owner-1, takes the receipt's lock (singleSendLock) through w.hold, and sends
-// under it on owner-1's authority, borrowed for self.
+// under it on owner-1's authority, borrowed for self exactly as the rows spell
+// the owner (stepOwner).
 func journeySendStep(t *testing.T, w *Worker, args map[string]any, opts singleSend) ([]memorynodes.MemoryNode, error) {
 	t.Helper()
 	receipt, err := singleSendReceiptFor("owner-1", args, opts)
@@ -776,7 +781,7 @@ func journeySendStep(t *testing.T, w *Worker, args map[string]any, opts singleSe
 	}
 	defer hold.Release()
 	receipt.hold = hold
-	return w.sendToRecipientHeld(ownerActorContext(context.Background(), "owner-1", "self"), args, receipt, opts)
+	return w.sendToRecipientHeld(ownerActorContext(context.Background(), stepOwner, "self"), args, receipt, opts)
 }
 
 // sendWorld is a send's world: the engine, its gate, the mailer and the

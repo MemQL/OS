@@ -56,7 +56,7 @@ func TestRecipientSendPersistsOrganizationOnDelivery(t *testing.T) {
 		t.Fatal("no delivery was written")
 	}
 	for _, s := range written {
-		if s.user != "owner-1" || s.synthetic {
+		if s.user != stepOwner || s.synthetic {
 			t.Errorf("the delivery was written as %q (instance %v), want the owner the send was made for", s.user, s.synthetic)
 		}
 		if s.args["accountId"] != "v1:accounts:account:self" {

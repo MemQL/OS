@@ -653,9 +653,9 @@ mutation emailLinks setEmailLinks {
   }
 }
 
-/// The outcome of one delivery row the sending code wrote failed for a send the provider's own
-/// record then said it accepted. It changes the outcome alone, never the writer or the organization,
-/// and is written by the instance, which reads the row fresh under the send's lock first.
+/// Settles one delivery row the sending code wrote as failed, for a send the provider's own record
+/// later said it accepted. It changes the outcome alone, never the writer or the organization, and is
+/// written by the instance, which reads the row fresh under the send's lock first.
 @actor
 @serverOnly
 mutation delivery settleDeferredSingleSend {

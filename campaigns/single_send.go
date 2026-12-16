@@ -106,10 +106,16 @@ func singleSendReceiptFor(owner string, args map[string]any, opts singleSend) (*
 // row's own account even after the owner has left it. A blank owner borrows
 // nobody: ctx comes back as it is.
 //
+// The owner is borrowed exactly as the row names it, never re-spelled: a
+// receipt is stamped with its writer's id as given and read by that exact id,
+// and the links carry it as given, so every borrower of one owner spells it
+// alike.
+//
 // It is the one function that borrows an owner. Its callers, and the row each
-// account is read off: the owner's retry of a failed run (retryEnrollment),
-// with the automation's account; the person who asked for the retry was judged
-// first, by their own read of the automation. A new caller is named here.
+// owner and account are read off: the owner's retry of a failed run
+// (retryReceipt), the run's owner with the automation's account; the person
+// who asked for the retry was judged first, by their own read of the
+// automation. A new caller is named here.
 func ownerActorContext(ctx context.Context, owner, account string) context.Context {
 	if strings.TrimSpace(owner) == "" {
 		return ctx
@@ -171,6 +177,12 @@ func (w *Worker) sendToRecipientHeld(ctx context.Context, args map[string]any, r
 	if err := json.Unmarshal(nodes[0].Payload, &result); err != nil {
 		return nil, err
 	}
+	// The one receipt write made without asking the hold (hold.Verify):
+	// complete is the receipt's last state, and the provider took the
+	// message. Whoever holds the lock now, should this send's have been lost,
+	// reconciles the attempt with the provider's record and writes complete
+	// too once it reads accepted, and nothing else meanwhile; written late,
+	// this write says the same.
 	persist, cancel := context.WithTimeout(context.WithoutCancel(ctx), completeReceiptLimit)
 	defer cancel()
 	if err := w.saveSingleSendReceipt(persist, receipt, receiptComplete, result); err != nil {

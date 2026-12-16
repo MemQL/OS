@@ -128,17 +128,6 @@ type Worker struct {
 	maxAttempts int
 }
 
-// mailer is what a step's send asks of the instance's email app
-// (email.Service): to reserve a message's receipt, to send the message, and
-// to say, sending nothing, what became of a message handed over before and
-// when it was accepted.
-type mailer interface {
-	email.Sender
-	email.Reserver
-	email.DeliveryOutcomes
-	email.AcceptanceTimes
-}
-
 func init() {
 	dsl.RegisterTree("campaigns", tree)
 	for _, concept := range organizationOwned {
@@ -316,4 +305,15 @@ func sendTimeoutFromEnv() time.Duration {
 		return time.Duration(n) * time.Second
 	}
 	return defaultSendTimeout
+}
+
+// mailer is what a step's send asks of the instance's email app
+// (email.Service): to reserve a message's receipt, to send the message, and
+// to say, sending nothing, what became of a message handed over before and
+// when it was accepted.
+type mailer interface {
+	email.Sender
+	email.Reserver
+	email.DeliveryOutcomes
+	email.AcceptanceTimes
 }

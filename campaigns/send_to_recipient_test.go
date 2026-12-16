@@ -55,7 +55,7 @@ func TestSendToRecipientMailsAndLedgersTheOutcome(t *testing.T) {
 	for field, want := range map[string]any{
 		"status": "sent", "email": "person@example.test", "requestId": stepRequest, "recipientId": "r1",
 		"templateId": "t1", "senderIdentityId": "snd1", "accountId": "v1:accounts:account:self",
-		"templateRevision": templateStored.Format(time.RFC3339Nano), "ownerUserId": "owner-1",
+		"templateRevision": templateStored.Format(time.RFC3339Nano), "ownerUserId": stepOwner,
 	} {
 		if row[field] != want {
 			t.Errorf("the delivery's %s is %v, want %v", field, row[field], want)
@@ -129,7 +129,7 @@ func TestASingleSendCarriesTheLinksButNoCampaign(t *testing.T) {
 		t.Fatalf("the preferences link does not verify: %v", err)
 	}
 	if preferences.RecipientID != "r1" || preferences.EmailDigest != digest || preferences.CampaignID != "" ||
-		preferences.OwnerUserID != "owner-1" || preferences.AccountID != "self" {
+		preferences.OwnerUserID != stepOwner || preferences.AccountID != "self" {
 		t.Errorf("preferences payload = %+v", preferences)
 	}
 	view, err := ParseLinkToken(keys, LinkView, linkInText(t, body, shopOrigin+ViewPath), signupNow)
@@ -143,7 +143,7 @@ func TestASingleSendCarriesTheLinksButNoCampaign(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the unsubscribe link does not verify: %v", err)
 	}
-	if unsubscribe.CampaignID != "" || unsubscribe.RecipientID != "r1" || unsubscribe.EmailDigest != digest || unsubscribe.OwnerUserID != "owner-1" {
+	if unsubscribe.CampaignID != "" || unsubscribe.RecipientID != "r1" || unsubscribe.EmailDigest != digest || unsubscribe.OwnerUserID != stepOwner {
 		t.Errorf("a step's opt-out is %+v", unsubscribe)
 	}
 }
@@ -330,6 +330,35 @@ func TestSendToRecipientRefusesAnUnresolvableRecipient(t *testing.T) {
 
 	if _, err := sw.stepWith(args, singleSend{}); err == nil {
 		t.Fatal("a recipient that does not exist was accepted")
+	}
+}
+
+// TestARefusalNamesNoPerson: a send refused for its person says so without the
+// person's id. The step's caller logs what a send answers, and a person's id
+// may be a hash of their address.
+func TestARefusalNamesNoPerson(t *testing.T) {
+	const person = "person-7f3a9c"
+	for name, arrange := range map[string]func(*sendWorld){
+		"a person who cannot be read": func(*sendWorld) {},
+		"a person with no usable address": func(sw *sendWorld) {
+			sw.e.setRow("recipient", sendRecipientRow(person, "self", "not-an-address", "subscribed"))
+		},
+	} {
+		sw := newSendWorld(t)
+		arrange(sw)
+		args := stepArgs(stepRequest)
+		args["recipientId"] = person
+
+		_, err := sw.stepWith(args, singleSend{})
+		if err == nil || !errors.Is(err, memql.ErrInvalidArgument) {
+			t.Fatalf("%s: err = %v, want a refusal", name, err)
+		}
+		if strings.Contains(err.Error(), person) {
+			t.Errorf("%s: the refusal %q names the person", name, err)
+		}
+		if calls := sw.m.callsTo(""); len(calls) != 0 {
+			t.Errorf("%s: the sender was called: %v", name, calls)
+		}
 	}
 }
 
@@ -591,6 +620,32 @@ func TestALinkRefusalHoldsTheSend(t *testing.T) {
 		}
 		if calls := sw.m.callsTo(""); len(calls) != 0 {
 			t.Errorf("the sender was called: %v", calls)
+		}
+	})
+	t.Run("a link that cannot be minted", func(t *testing.T) {
+		// A person whose id is longer than an unsubscribe link may carry: the
+		// links refuse it themselves, which neither holds the step nor
+		// leaves it undecided. It is the run's own error.
+		sw := newSendWorld(t)
+		long := strings.Repeat("r", maxUnsubscribeTokenBytes)
+		sw.e.setRow("recipient", sendRecipientRow(long, "self", "long@example.test", "subscribed"))
+		args := stepArgs(stepRequest)
+		args["recipientId"] = long
+
+		_, err := sw.stepWith(args, singleSend{})
+		if err == nil || !strings.HasPrefix(err.Error(), "campaigns.sendToRecipient: cannot mint the links for the message: ") {
+			t.Fatalf("err = %v, want the links' own error", err)
+		}
+		var held sendHeld
+		var doubt uncertainSend
+		if errors.As(err, &held) || isUndecided(err) || errors.As(err, &doubt) {
+			t.Errorf("a link that cannot be minted is held, undecided or in doubt: %v", err)
+		}
+		if calls := sw.m.callsTo(""); len(calls) != 0 {
+			t.Errorf("the sender was called: %v", calls)
+		}
+		if writes := sw.e.writes(); len(writes) != 0 {
+			t.Errorf("writes = %v, want none", writes)
 		}
 	})
 	t.Run("the link host unread", func(t *testing.T) {

@@ -590,6 +590,87 @@ func TestRetryMarksAnAttemptNotAcceptedFailed(t *testing.T) {
 	}
 }
 
+// A failed receipt whose attempt the provider's record settles, either way,
+// starts its run again with nothing written to it, and the step then sends
+// under the same receipt and intent. Not accepted, the provider took nothing:
+// one new POST goes under that intent. Accepted, the provider holds the email
+// under that intent and takes nothing more: the step's message is sealed anew
+// (its links carry fresh tokens), so the provider's side refuses it as another
+// message, with no POST, and the step is in doubt until its next attempt reads
+// the record and replays it as sent.
+func TestRetryStartsAFailedAttemptAgainUnderItsReceipt(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		outcome email.Outcome
+		posts   int // POSTs in all once the step has gone again
+	}{
+		{"not accepted", email.OutcomeNotAccepted, 2},
+		{"accepted", email.OutcomeAccepted, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sw := sendRetryWorld(t)
+			sw.m.answer(postRefused(503))
+			if _, err := sw.step(stepRequest, singleSend{}); err == nil {
+				t.Fatal("a refused send reported success")
+			}
+			intent, accepted := singleSendIntent(stepReceiptID(stepRequest)), signupNow.Add(-time.Minute)
+			if tc.outcome == email.OutcomeAccepted {
+				sw.m.settle(intent, email.OutcomeAccepted, accepted)
+			}
+			receipt := sw.stepReceipt(stepRequest)
+			if receipt["status"] != receiptFailed {
+				t.Fatalf("the receipt is %v, want failed", receipt)
+			}
+			written := len(sw.e.statements("mutation recordCampaignSingleSend"))
+
+			retried, unconfirmed, err := sw.retryJ1()
+			if err != nil || retried != 1 || unconfirmed != 0 {
+				t.Fatalf("the retry answered %d retried, %d unconfirmed (%v), want 1 and 0", retried, unconfirmed, err)
+			}
+			if n := len(sw.e.statements("mutation recordCampaignSingleSend")); n != written {
+				t.Errorf("the retry wrote the receipt %d times", n-written)
+			}
+			if after := sw.stepReceipt(stepRequest); !reflect.DeepEqual(after, receipt) {
+				t.Errorf("the receipt became %v", after)
+			}
+			if run := sw.e.row("journeyEnrollment", "e1"); run["status"] != "active" || integer(run, "attempts") != 0 {
+				t.Errorf("the run is %v, want it started again", run)
+			}
+
+			got, err := sw.step(stepRequest, singleSend{})
+			if tc.outcome == email.OutcomeAccepted {
+				var doubt uncertainSend
+				if !errors.As(err, &doubt) {
+					t.Fatalf("the step answered %v %v, want it in doubt", got, err)
+				}
+				got, err = sw.step(stepRequest, singleSend{})
+				if err != nil || got["sent"] != true || got["replayed"] != true {
+					t.Fatalf("the next attempt answered %v %v, want it replayed as sent", got, err)
+				}
+				if row := sw.stepDelivery(stepRequest); row["status"] != "sent" || !templateTime(row["sentAt"]).Equal(accepted) {
+					t.Errorf("the delivery is %v, want it sent at %v, the provider's time", row, accepted)
+				}
+			} else if err != nil || got["sent"] != true {
+				t.Fatalf("the step answered %v %v, want it sent", got, err)
+			}
+			if n := sw.m.postCount(); n != tc.posts {
+				t.Errorf("%d POSTs, want %d", n, tc.posts)
+			}
+			for _, call := range sw.m.callsTo("Send") {
+				if call.message.IntentID != intent {
+					t.Errorf("a send went under %q, want the step's intent %q", call.message.IntentID, intent)
+				}
+			}
+			sw.e.mu.Lock()
+			receipts := len(sw.e.rows["singleSendReceipt"])
+			sw.e.mu.Unlock()
+			if after := sw.stepReceipt(stepRequest); receipts != 1 || after["status"] != receiptComplete {
+				t.Errorf("%d receipts, the step's %v; want the step's one, complete", receipts, after)
+			}
+		})
+	}
+}
+
 // A run whose receipt reads unknown, behind an attempt in doubt or a
 // failure held at a resource the connection left, may have had its email
 // accepted. The retry leaves it failed, unsent and as it was, and counts it.
@@ -638,6 +719,61 @@ func TestRetryLeavesARunWhoseEmailMayHaveGone(t *testing.T) {
 				t.Errorf("the provider's record was asked %v, want it asked under the step's intent", asked)
 			}
 		})
+	}
+}
+
+// The step borrows the run's owner exactly as the rows store it, and its
+// receipt keeps that spelling: only an actor spelled alike reads it. The retry
+// borrows the same spelling off the run, so it finds the receipt of a step
+// whose email may have gone and leaves the run failed; an owner spelled any
+// other way would find no receipt and start the run again.
+func TestTheRetryReadsTheReceiptTheStepWrote(t *testing.T) {
+	sw := sendRetryWorld(t)
+	stored := str(sw.e.row("journeyEnrollment", "e1"), "ownerUserId")
+	if stored != stepOwner {
+		t.Fatalf("the run's owner is stored as %q, want %q", stored, stepOwner)
+	}
+	// The step's send under the stored owner, its answer lost: the receipt
+	// says an attempt began.
+	sw.m.answer(postLost)
+	args := stepArgs(stepRequest)
+	receipt, err := singleSendReceiptFor(stored, args, singleSend{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hold, err := sw.w.hold(context.Background(), singleSendLock(receipt.id))
+	if err != nil {
+		t.Fatal(err)
+	}
+	receipt.hold = hold
+	_, err = sw.w.sendToRecipientHeld(ownerActorContext(context.Background(), stored, "self"), args, receipt, singleSend{})
+	hold.Release()
+	if err == nil {
+		t.Fatal("a send whose answer was lost reported success")
+	}
+	written := sw.stepReceipt(stepRequest)
+	if written["status"] != receiptAttempting || written["ownerUserId"] != stored {
+		t.Fatalf("the receipt is %v, want it attempting and kept by %s", written, stored)
+	}
+	run, reads := sw.e.row("journeyEnrollment", "e1"), len(sw.e.statements("query campaignSingleSendById"))
+
+	retried, unconfirmed, err := sw.retryJ1()
+	if err != nil || retried != 0 || unconfirmed != 1 {
+		t.Fatalf("the retry answered %d retried, %d unconfirmed (%v), want 0 and 1", retried, unconfirmed, err)
+	}
+	if asked := sw.e.statements("query campaignSingleSendById")[reads:]; len(asked) != 1 || asked[0].user != stored {
+		t.Errorf("the retry read the receipt %d times, want once, as %s", len(asked), stored)
+	} else if asked[0].synthetic || !asked[0].fresh || !asked[0].internal {
+		t.Errorf("the retry read the receipt as %+v, want the owner, fresh, with internal origin", asked[0])
+	}
+	if after := sw.e.row("journeyEnrollment", "e1"); !reflect.DeepEqual(after, run) {
+		t.Errorf("the run became %v, want it left failed", after)
+	}
+	if after := sw.stepReceipt(stepRequest); !reflect.DeepEqual(after, written) {
+		t.Errorf("the receipt became %v", after)
+	}
+	if sw.m.postCount() != 1 {
+		t.Errorf("%d POSTs, want the step's one", sw.m.postCount())
 	}
 }
 

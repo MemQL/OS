@@ -3,6 +3,7 @@ package campaigns
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/MemQL/Engine/component/auth"
@@ -225,7 +226,7 @@ func (w *Worker) retryEnrollment(ctx context.Context, j journeyRow, scanned map[
 		bare(str(row, "ownerUserId")) != owner || str(row, "stepId") != str(scanned, "stepId") {
 		return false, false, nil
 	}
-	allowed, err := w.retryReceipt(phase, j, row, owner, receiptID, hold)
+	allowed, err := w.retryReceipt(phase, j, row, receiptID, hold)
 	if err != nil || !allowed {
 		return false, err == nil, err
 	}
@@ -246,6 +247,12 @@ func (w *Worker) retryEnrollment(ctx context.Context, j journeyRow, scanned map[
 // marked for the automation's account, and says whether the run may start
 // again. It is read fresh, under the step's locks, which hold.
 //
+// The owner is borrowed exactly as the run, read again under the locks, stores
+// it: a step borrows that spelling, and a receipt is read by its writer's exact
+// id, so an owner spelled any other way would find no receipt and start again
+// a run whose email may have gone. The bare form serves the comparisons and the
+// receipt's id alone.
+//
 //   - No receipt: the step sent nothing. A complete one: its email went, and
 //     the step replays it as sent; it is never touched. The run starts again.
 //   - Otherwise the provider's record decides. Accepted: an attempting
@@ -255,7 +262,8 @@ func (w *Worker) retryEnrollment(ctx context.Context, j journeyRow, scanned map[
 //     intent. Neither changes the intent.
 //   - Unknown, or no record to ask: the email may have gone, and nothing may
 //     send it again. The run is left failed, and the receipt as it is.
-func (w *Worker) retryReceipt(phase context.Context, j journeyRow, run map[string]any, owner, receiptID string, hold gateHold) (bool, error) {
+func (w *Worker) retryReceipt(phase context.Context, j journeyRow, run map[string]any, receiptID string, hold gateHold) (bool, error) {
+	owner := strings.TrimSpace(str(run, "ownerUserId"))
 	ctx := auth.ContextWithInternalOrigin(memql.ContextWithFreshRead(ownerActorContext(phase, owner, j.AccountID)))
 	rows, err := w.store.serverRows(ctx, "campaignSingleSendById", map[string]any{"receiptId": receiptID})
 	if err != nil {

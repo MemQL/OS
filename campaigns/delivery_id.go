@@ -40,19 +40,19 @@ func singleDeliveryRowID(requestID, recipientID string) string {
 }
 
 // canonicalIDFor mirrors the engine's canonicalId for the one shape this
-// package gives it: a blank id is none, an id tagged with the concept is kept,
-// and a bare one is tagged.
+// package gives it: a blank id is none, an id already tagged (it holds a
+// colon) is kept, and a bare one is tagged with the concept.
 //
 // The engine also refuses a concept it does not know and an id tagged with
 // another concept. This copy refuses nothing: its ids came off rows the engine
-// answered, and an id already tagged with something else is kept as given,
-// since tagging it again would make up an id.
+// answered, and an id tagged with something else is kept as given, since
+// tagging it again would make up an id.
 func canonicalIDFor(concept, value string) string {
 	value = strings.TrimSpace(value)
 	if value == "" {
 		return ""
 	}
-	if strings.HasPrefix(value, concept+":") || strings.ContainsRune(value, ':') {
+	if strings.ContainsRune(value, ':') {
 		return value
 	}
 	return concept + ":" + value
