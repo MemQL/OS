@@ -114,10 +114,25 @@ function disabled(el: Element): boolean {
   return el.closest(':disabled, [aria-disabled="true"]') !== null;
 }
 
-/** How much the element is drawn larger or smaller than laid out: 0.5 for scale(0.5). */
+/**
+ * How much the element is drawn larger or smaller than laid out: 0.5 for
+ * scale(0.5). Its box's width as drawn (its client rect) over its width as
+ * laid out (its used width, with padding and border unless the box is sized
+ * by its border), both unrounded: offsetWidth is rounded to a whole pixel,
+ * and a box 64.625 pixels wide, drawn as laid out, would read a scale of
+ * 0.994. Words inline have no width of their own, and no transform reaches
+ * them: they are drawn at the scale of the box they are in.
+ */
 function drawnScale(el: Element): number {
-  if (!(el instanceof HTMLElement) || el.offsetWidth === 0) return 1;
-  return el.getBoundingClientRect().width / el.offsetWidth;
+  for (let x: Element | null = el; x instanceof HTMLElement; x = x.parentElement) {
+    const s = getComputedStyle(x);
+    const width = parseFloat(s.width);
+    if (Number.isNaN(width)) continue;
+    const edges = ["paddingLeft", "paddingRight", "borderLeftWidth", "borderRightWidth"] as const;
+    const laid = s.boxSizing === "border-box" ? width : edges.reduce((sum, edge) => sum + (parseFloat(s[edge]) || 0), width);
+    return laid > 0 ? x.getBoundingClientRect().width / laid : 1;
+  }
+  return 1;
 }
 
 /** The size text is drawn at, in pixels, with every transform applied. */

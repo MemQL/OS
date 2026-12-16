@@ -710,6 +710,39 @@ test("measure: text of 11 pixels is found, and of 12 is not; t15, text scaled to
   same(ofKind(fitFindings(scaled), "small").length, 1, "small findings for 16 pixels scaled to half");
 }));
 
+test("measure: text at the floor in a box whose width falls between two pixels reads at the floor, as small text and as large", staged(() => {
+  // 64.625 pixels wide, laid out and drawn alike: a width rounded to 65 would read a scale of 0.994, and 12 pixels as 11.93.
+  const h = host();
+  put(h, "span", { display: "inline-block", "font-size": "12px", "inline-size": "64.625px" }, "Editors");
+  same(ofKind(fitFindings(h), "small").map((f) => f.message), [], "small findings for 12 pixels in a box 64.625 wide");
+  const padded = host();
+  put(padded, "span", { display: "inline-block", "font-size": "12px", "inline-size": "58.4px", "padding-inline": "3.3px", border: "1px solid" }, "Owners");
+  same(ofKind(fitFindings(padded), "small").map((f) => f.message), [], "small findings for 12 pixels in a padded box 66.4 wide");
+  const words = host();
+  put(put(words, "p", { margin: "0", "inline-size": "100.5px" }), "span", { "font-size": "12px" }, "Viewers");
+  same(ofKind(fitFindings(words), "small").map((f) => f.message), [], "small findings for 12 pixels inline in a box 100.5 wide");
+  const large = host();
+  put(large, "span", { display: "inline-block", "font-size": "24px", "inline-size": "100.625px" }, "Large");
+  same(reading(large, "Large").need, 3, "the floor for 24 pixels in a box 100.625 wide");
+}));
+
+test("measure: text in a real scale of 0.98 reads under the floor and is found, in a narrow box and inline too", staged(() => {
+  const scaled = host();
+  put(scaled, "span", { display: "inline-block", "font-size": "12px", "inline-size": "64.625px", transform: "scale(0.98)" }, "Editors");
+  same(ofKind(fitFindings(scaled), "small").length, 1, "small findings for 12 pixels scaled to 0.98");
+  // Drawn 0.4 of a pixel narrower than laid out: no allowance of a pixel may hide it.
+  const narrow = host();
+  put(narrow, "span", { display: "inline-block", "font-size": "12px", "inline-size": "20px", transform: "scale(0.98)" }, "On");
+  same(ofKind(fitFindings(narrow), "small").length, 1, "small findings for a box 20 pixels wide scaled to 0.98");
+  // No transform reaches words inline; the box they are in is scaled.
+  const words = host();
+  put(put(words, "p", { margin: "0", transform: "scale(0.98)", "transform-origin": "0 0" }), "span", { "font-size": "12px" }, "Viewers");
+  same(ofKind(fitFindings(words), "small").length, 1, "small findings for words inline in a box scaled to 0.98");
+  const large = host();
+  put(large, "span", { display: "inline-block", "font-size": "24px", transform: "scale(0.98)" }, "Large");
+  same(reading(large, "Large").need, 4.5, "the floor for 24 pixels scaled to 0.98");
+}));
+
 // Real screens
 
 test("measure: a real screen with a palette whose text is nearly its background fails", staged(() => {
