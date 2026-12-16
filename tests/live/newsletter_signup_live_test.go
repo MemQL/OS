@@ -67,48 +67,15 @@ func TestNewsletterSignupLive(t *testing.T) {
 		t.Helper()
 		owner.mustRows(t, ctx, name, call(t, "mutation "+name, args))
 	}
-	// osDeploy runs the command as person: the one JSON object it printed, or
-	// what it printed to say why it failed. It never prints a token.
-	osDeploy := func(person *livePerson, args ...string) (map[string]any, string, error) {
-		t.Helper()
-		cmd := exec.CommandContext(ctx, binary, args...)
-		cmd.Env = []string{"MEMQL_ENDPOINT=" + api, "MEMQL_ACCESS_TOKEN=" + person.token}
-		var stdout, stderr bytes.Buffer
-		cmd.Stdout, cmd.Stderr = &stdout, &stderr
-		err := cmd.Run()
-		for _, token := range []string{owner.token, developer.token} {
-			if strings.Contains(stdout.String(), token) || strings.Contains(stderr.String(), token) {
-				t.Fatalf("os-deploy %s printed a token", args[0])
-			}
-		}
-		if err != nil {
-			return nil, strings.TrimSpace(stderr.String()), err
-		}
-		var out map[string]any
-		if err := json.Unmarshal(stdout.Bytes(), &out); err != nil {
-			t.Fatalf("os-deploy %s printed %q: %v", args[0], stdout.String(), err)
-		}
-		return out, "", nil
-	}
 	bare := func(v any) string { return memql.BareShortId(fmt.Sprint(v)) }
 	// Every check of what a post wrote, or left alone, reads as the owner
-	// in the API node, fresh: a sites node's write evicts the API node's
-	// cached answers only by an asynchronous broadcast, so a read through
-	// the owner's client could pass on an answer from before the post.
+	// in the API node, fresh (newsletterLive.readFresh).
 	me := owner.mustRows(t, ctx, "currentUser", call(t, "query currentUser", nil))
 	if len(me) != 1 {
 		t.Fatalf("the owner reads itself as %v", me)
 	}
-	ownerID := fmt.Sprint(me[0]["id"])
-	ownerCtx := auth.ContextWithAccess(auth.ContextWithUserActor(ctx, ownerID), &auth.AccessContext{UserId: ownerID, Role: auth.RoleOwner})
-	readFresh := func(name string, args map[string]any) []client.Row {
-		t.Helper()
-		res, err := bff.Engine().Execute(memql.ContextWithFreshRead(ownerCtx), call(t, "query "+name, args))
-		if err != nil {
-			t.Fatalf("query %s: %v", name, err)
-		}
-		return memql.MaterializeRows(res)
-	}
+	nl := newsletterLive{binary: binary, api: api, node: bff, owner: owner, ownerID: fmt.Sprint(me[0]["id"]), people: []*livePerson{owner, developer}}
+	ownerCtx := nl.ownerContext(ctx)
 	// instant is a time a row read there holds: a row's own times come as
 	// time.Time, the times the app wrote as RFC 3339 text.
 	instant := func(v any) (time.Time, error) {
@@ -140,68 +107,34 @@ func TestNewsletterSignupLive(t *testing.T) {
 	mutate("createStore", map[string]any{"storeId": previewStore, "domain": previewStore + ".example.test", "isDevelopment": true})
 	mutate("updateSiteStoreBinding", map[string]any{"siteId": siteID, "storeId": liveStore})
 
-	// An organization's audience, from a folder that holds audiences.json
-	// alone. The id email-apply prints is the one newsletter takes.
-	audienceOf := func(account, slug, confirmation string) string {
-		t.Helper()
-		dir := t.TempDir()
-		declared, err := json.Marshal([]map[string]string{{"slug": slug, "name": "The " + slug + " list", "confirmation": confirmation}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, "audiences.json"), declared, 0o644); err != nil {
-			t.Fatal(err)
-		}
-		out, said, err := osDeploy(owner, "email-apply", "--account", account, "--dir", dir)
-		if err != nil {
-			t.Fatalf("email-apply --account %s: %v: %s", account, err, said)
-		}
-		items, _ := out["items"].([]any)
-		if len(items) != 1 {
-			t.Fatalf("email-apply --account %s printed %v, want one item", account, out)
-		}
-		item, _ := items[0].(map[string]any)
-		if item["kind"] != "audience" || item["slug"] != slug || item["result"] != "created" || fmt.Sprint(item["id"]) == "" {
-			t.Fatalf("email-apply --account %s printed %v, want the audience %s created", account, out, slug)
-		}
-		return fmt.Sprint(item["id"])
-	}
 	// Each organization's newsletter asks people to confirm.
-	audience := audienceOf("self", "newsletter", "required")
+	audience := nl.audienceOf(t, ctx, "self", "newsletter", "required")
 	owner.mustRows(t, ctx, "createClientAccount", call(t, "mutation createClientAccount", map[string]any{"accountId": "client-b", "name": "Second organization"}))
-	elsewhere := audienceOf("client-b", "newsletter", "required")
+	elsewhere := nl.audienceOf(t, ctx, "client-b", "newsletter", "required")
 
 	const sentence = "Yes, email me news and offers. I can unsubscribe anytime."
 	consent := filepath.Join(t.TempDir(), "consent.txt")
 	if err := os.WriteFile(consent, []byte("  "+sentence+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	bind := func(person *livePerson, audienceID string) (map[string]any, string, error) {
-		t.Helper()
-		return osDeploy(person, "newsletter", "--site", siteID, "--audience", audienceID, "--consent-file", consent, "--state", "on")
-	}
-	binding := func() []client.Row {
-		t.Helper()
-		return readFresh("newsletterForSite", map[string]any{"siteId": siteID})
-	}
 
 	// 2. Another organization's audience is refused, and so is a developer;
 	// neither leaves a binding. The command prints the instance's refusal and
 	// its reference.
 	const refusedByTheInstance = "the instance refused or could not complete the operation; reference ERR-"
-	if _, said, err := bind(owner, elsewhere); err == nil || !strings.HasPrefix(said, refusedByTheInstance) {
+	if _, said, err := nl.bind(t, ctx, owner, siteID, elsewhere, consent); err == nil || !strings.HasPrefix(said, refusedByTheInstance) {
 		t.Fatalf("newsletter with client-b's audience: %v %q, want the instance's refusal", err, said)
 	}
-	if _, said, err := bind(developer, audience); err == nil || !strings.HasPrefix(said, refusedByTheInstance) {
+	if _, said, err := nl.bind(t, ctx, developer, siteID, audience, consent); err == nil || !strings.HasPrefix(said, refusedByTheInstance) {
 		t.Fatalf("newsletter as a developer: %v %q, want the instance's refusal", err, said)
 	}
-	if rows := binding(); len(rows) != 0 {
+	if rows := nl.binding(t, ctx, siteID); len(rows) != 0 {
 		t.Fatalf("after both refusals, newsletterForSite answers %v", rows)
 	}
 
 	// 3. The owner binds the site. The binding holds the sentence, trimmed,
 	// and the live store, and the site's switch stays off.
-	saved, said, err := bind(owner, audience)
+	saved, said, err := nl.bind(t, ctx, owner, siteID, audience, consent)
 	if err != nil {
 		t.Fatalf("newsletter as the owner: %v: %s", err, said)
 	}
@@ -212,7 +145,7 @@ func TestNewsletterSignupLive(t *testing.T) {
 	}
 	held := func(what string) {
 		t.Helper()
-		rows := binding()
+		rows := nl.binding(t, ctx, siteID)
 		if len(rows) != 1 || rows[0]["consentText"] != sentence || bare(rows[0]["storeId"]) != liveStore || bare(rows[0]["audienceId"]) != audience ||
 			rows[0]["enabled"] != true || bare(rows[0]["id"]) != saved["newsletterId"] {
 			t.Fatalf("%s, newsletterForSite answers %v", what, rows)
@@ -239,7 +172,7 @@ func TestNewsletterSignupLive(t *testing.T) {
 		t.Fatalf("POST /_memql/forms/campaigns/subscribe = %d %v %q, want what POST /_memql/nothing answers: %d %v %q",
 			signup.code, signup.header, signup.body, other.code, other.header, other.body)
 	}
-	again, said, err := bind(owner, audience)
+	again, said, err := nl.bind(t, ctx, owner, siteID, audience, consent)
 	if err != nil || !reflect.DeepEqual(again, saved) {
 		t.Fatalf("newsletter again printed %v (%v %q), want %v", again, err, said, saved)
 	}
@@ -273,7 +206,7 @@ func TestNewsletterSignupLive(t *testing.T) {
 		"submissionId": "forged-submission", "consentText": sentence, "consentRevision": revision, "requestedAt": now,
 	})
 	held("after the client's writes")
-	if rows := readFresh("newsletterSignupById", map[string]any{"signupId": "forged-signup"}); len(rows) != 0 {
+	if rows := nl.readFresh(t, ctx, "newsletterSignupById", map[string]any{"signupId": "forged-signup"}); len(rows) != 0 {
 		t.Fatalf("the client's sign-up reads back: %v", rows)
 	}
 
@@ -293,7 +226,7 @@ func TestNewsletterSignupLive(t *testing.T) {
 	}
 	read := func(name, key, value string) []client.Row {
 		t.Helper()
-		return readFresh(name, map[string]any{key: value})
+		return nl.readFresh(t, ctx, name, map[string]any{key: value})
 	}
 	signups := func(address string) []client.Row {
 		t.Helper()
@@ -327,7 +260,7 @@ func TestNewsletterSignupLive(t *testing.T) {
 	// the sign-up is the binding's, in the binding's organization and store,
 	// written as the site's owner. The audience asks people to confirm, so
 	// the person waits for that, and no consent is recorded yet.
-	if out, said, err := osDeploy(owner, "shopper-forms", "--site", siteID, "--state", "on"); err != nil || out["shopperForms"] != true {
+	if out, said, err := nl.osDeploy(t, ctx, owner, "shopper-forms", "--site", siteID, "--state", "on"); err != nil || out["shopperForms"] != true {
 		t.Fatalf("shopper-forms on printed %v: %v %s", out, err, said)
 	}
 	forged := signupForm(" Subscriber@Example.test ", revision)
@@ -366,7 +299,7 @@ func TestNewsletterSignupLive(t *testing.T) {
 	}
 	mailbox := func(address string) []client.Row {
 		t.Helper()
-		return readFresh("recipientInAudienceByDigest", map[string]any{"audienceId": audience, "emailDigest": campaigns.EmailDigest(address)})
+		return nl.readFresh(t, ctx, "recipientInAudienceByDigest", map[string]any{"audienceId": audience, "emailDigest": campaigns.EmailDigest(address)})
 	}
 	if rows := mailbox("subscriber@example.test"); len(rows) != 1 {
 		t.Fatalf("after the sign-up again, the audience holds %d rows for the address, want one", len(rows))
@@ -499,7 +432,7 @@ func TestNewsletterSignupLive(t *testing.T) {
 	if err := os.WriteFile(consent, []byte("Yes, email me the newsletter. I can unsubscribe anytime.\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	changed, said, err := bind(owner, audience)
+	changed, said, err := nl.bind(t, ctx, owner, siteID, audience, consent)
 	if err != nil || changed["revision"] == revision {
 		t.Fatalf("newsletter with a changed sentence printed %v (%v %q), want a new revision", changed, err, said)
 	}
@@ -510,7 +443,7 @@ func TestNewsletterSignupLive(t *testing.T) {
 	if rows := signups("new-page@example.test"); len(rows) != 1 || rows[0]["consentText"] != "Yes, email me the newsletter. I can unsubscribe anytime." {
 		t.Fatalf("a page built from the new revision signed up %v, want one sign-up with the new sentence", rows)
 	}
-	off, said, err := osDeploy(owner, "newsletter", "--site", siteID, "--audience", audience, "--consent-file", consent, "--state", "off")
+	off, said, err := nl.osDeploy(t, ctx, owner, "newsletter", "--site", siteID, "--audience", audience, "--consent-file", consent, "--state", "off")
 	if err != nil || off["enabled"] != false {
 		t.Fatalf("newsletter --state off printed %v (%v %q)", off, err, said)
 	}
@@ -523,8 +456,8 @@ func TestNewsletterSignupLive(t *testing.T) {
 	// 15. Bound to an audience that asks no confirmation, a sign-up records
 	// the person's consent, which names no recipient and was given when the
 	// sign-up was requested, and subscribes the person at once.
-	open := audienceOf("self", "open", "none")
-	reopened, said, err := bind(owner, open)
+	open := nl.audienceOf(t, ctx, "self", "open", "none")
+	reopened, said, err := nl.bind(t, ctx, owner, siteID, open, consent)
 	if err != nil {
 		t.Fatalf("newsletter with an audience that asks no confirmation: %v: %s", err, said)
 	}
@@ -557,14 +490,14 @@ func TestNewsletterSignupLive(t *testing.T) {
 	// newsletter clears it at a new revision, and the testing address's post
 	// lands on the problem page with nothing written.
 	mutate("updateSitePreviewBinding", map[string]any{"siteId": siteID, "storeId": liveStore})
-	trial := audienceOf("self", "newsletter-testing", "required")
-	tested, said, err := osDeploy(owner, "newsletter", "--site", siteID, "--audience", audience, "--testing-audience", trial,
+	trial := nl.audienceOf(t, ctx, "self", "newsletter-testing", "required")
+	tested, said, err := nl.osDeploy(t, ctx, owner, "newsletter", "--site", siteID, "--audience", audience, "--testing-audience", trial,
 		"--consent-file", consent, "--state", "on")
 	if err != nil || len(tested) != 5 || tested["enabled"] != true || tested["testingAudienceId"] != bare(trial) {
 		t.Fatalf("newsletter --testing-audience printed %v (%v %q), want {siteId, newsletterId, revision, enabled: true, testingAudienceId: %s}", tested, err, said, bare(trial))
 	}
 	testRevision := fmt.Sprint(tested["revision"])
-	if rows := binding(); len(rows) != 1 || rows[0]["testingAudienceId"] != bare(trial) || bare(rows[0]["audienceId"]) != bare(audience) {
+	if rows := nl.binding(t, ctx, siteID); len(rows) != 1 || rows[0]["testingAudienceId"] != bare(trial) || bare(rows[0]["audienceId"]) != bare(audience) {
 		t.Fatalf("with a testing list, newsletterForSite answers %v, want the testing list %s, bare, beside the audience %s", rows, bare(trial), audience)
 	}
 	pass = sandboxPass(t, ctx, public, sandbox, owner)
@@ -594,11 +527,11 @@ func TestNewsletterSignupLive(t *testing.T) {
 		t.Fatalf("a post at %s joined the testing list: %v", host, rows)
 	}
 
-	cleared, said, err := bind(owner, audience)
+	cleared, said, err := nl.bind(t, ctx, owner, siteID, audience, consent)
 	if err != nil || cleared["revision"] == tested["revision"] || cleared["testingAudienceId"] != "" {
 		t.Fatalf("newsletter without --testing-audience printed %v (%v %q), want a new revision and no testing list", cleared, err, said)
 	}
-	if rows := binding(); len(rows) != 1 || rows[0]["testingAudienceId"] != nil && rows[0]["testingAudienceId"] != "" {
+	if rows := nl.binding(t, ctx, siteID); len(rows) != 1 || rows[0]["testingAudienceId"] != nil && rows[0]["testingAudienceId"] != "" {
 		t.Fatalf("without a testing list, newsletterForSite answers %v, want none", rows)
 	}
 	for _, address := range []string{"trial@example.test", "trial-again@example.test"} {
@@ -613,6 +546,102 @@ func TestNewsletterSignupLive(t *testing.T) {
 	}
 	t.Logf("a post at %s joined the testing list and not the newsletter; with none, it wrote nothing", sandbox)
 	t.Logf("the form signed up a person once through two sites nodes; refused, opted-out, limited, locked and stale posts wrote nothing; the lock waited %s", waited)
+}
+
+// newsletterLive is what the newsletter's live checks act through, kept
+// apart from TestNewsletterSignupLive so a live test that starts as it does
+// uses the same ones: the deployment command and the API node it calls, the
+// owner, and the people whose tokens nothing the command prints may hold.
+type newsletterLive struct {
+	binary  string        // the deployment command, built by make test-live
+	api     string        // the API node's gRPC address, which the command calls
+	node    *app.Node     // the API node, where a check reads
+	owner   *livePerson   // who declares the organizations' audiences
+	ownerID string        // the owner's user id, as currentUser answers it
+	people  []*livePerson // whose tokens nothing the command prints may hold
+}
+
+// osDeploy runs the command as person: the one JSON object it printed, or
+// what it printed to say why it failed. It never prints a token.
+func (n newsletterLive) osDeploy(t *testing.T, ctx context.Context, person *livePerson, args ...string) (map[string]any, string, error) {
+	t.Helper()
+	cmd := exec.CommandContext(ctx, n.binary, args...)
+	cmd.Env = []string{"MEMQL_ENDPOINT=" + n.api, "MEMQL_ACCESS_TOKEN=" + person.token}
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	err := cmd.Run()
+	for _, someone := range n.people {
+		if strings.Contains(stdout.String(), someone.token) || strings.Contains(stderr.String(), someone.token) {
+			t.Fatalf("os-deploy %s printed a token", args[0])
+		}
+	}
+	if err != nil {
+		return nil, strings.TrimSpace(stderr.String()), err
+	}
+	var out map[string]any
+	if err := json.Unmarshal(stdout.Bytes(), &out); err != nil {
+		t.Fatalf("os-deploy %s printed %q: %v", args[0], stdout.String(), err)
+	}
+	return out, "", nil
+}
+
+// ownerContext is ctx as the owner, as a check reads in the API node.
+func (n newsletterLive) ownerContext(ctx context.Context) context.Context {
+	return auth.ContextWithAccess(auth.ContextWithUserActor(ctx, n.ownerID), &auth.AccessContext{UserId: n.ownerID, Role: auth.RoleOwner})
+}
+
+// readFresh answers the query name as the owner reads it in the API node,
+// fresh: a sites node's write evicts the API node's cached answers only by an
+// asynchronous broadcast, so a read through the owner's client could pass on
+// an answer from before the post.
+func (n newsletterLive) readFresh(t *testing.T, ctx context.Context, name string, args map[string]any) []client.Row {
+	t.Helper()
+	res, err := n.node.Engine().Execute(memql.ContextWithFreshRead(n.ownerContext(ctx)), call(t, "query "+name, args))
+	if err != nil {
+		t.Fatalf("query %s: %v", name, err)
+	}
+	return memql.MaterializeRows(res)
+}
+
+// audienceOf declares an organization's audience, as the owner, from a folder
+// that holds audiences.json alone. It answers the id email-apply prints, the
+// one newsletter takes.
+func (n newsletterLive) audienceOf(t *testing.T, ctx context.Context, account, slug, confirmation string) string {
+	t.Helper()
+	dir := t.TempDir()
+	declared, err := json.Marshal([]map[string]string{{"slug": slug, "name": "The " + slug + " list", "confirmation": confirmation}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "audiences.json"), declared, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, said, err := n.osDeploy(t, ctx, n.owner, "email-apply", "--account", account, "--dir", dir)
+	if err != nil {
+		t.Fatalf("email-apply --account %s: %v: %s", account, err, said)
+	}
+	items, _ := out["items"].([]any)
+	if len(items) != 1 {
+		t.Fatalf("email-apply --account %s printed %v, want one item", account, out)
+	}
+	item, _ := items[0].(map[string]any)
+	if item["kind"] != "audience" || item["slug"] != slug || item["result"] != "created" || fmt.Sprint(item["id"]) == "" {
+		t.Fatalf("email-apply --account %s printed %v, want the audience %s created", account, out, slug)
+	}
+	return fmt.Sprint(item["id"])
+}
+
+// bind binds the site's newsletter form to the audience, as person, with the
+// consent sentence consentFile holds, and sign-ups on.
+func (n newsletterLive) bind(t *testing.T, ctx context.Context, person *livePerson, siteID, audienceID, consentFile string) (map[string]any, string, error) {
+	t.Helper()
+	return n.osDeploy(t, ctx, person, "newsletter", "--site", siteID, "--audience", audienceID, "--consent-file", consentFile, "--state", "on")
+}
+
+// binding is the site's newsletter binding, read fresh.
+func (n newsletterLive) binding(t *testing.T, ctx context.Context, siteID string) []client.Row {
+	t.Helper()
+	return n.readFresh(t, ctx, "newsletterForSite", map[string]any{"siteId": siteID})
 }
 
 // startNewsletterSitesNode starts one more sites node, as startSourceTestNode
