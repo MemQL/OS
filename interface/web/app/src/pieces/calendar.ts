@@ -6,15 +6,17 @@
 import "./calendar.css";
 import { el, picture, svg } from "./dom";
 import { fit } from "./fit";
-import { labelLayer, place, writeLabels } from "./labels";
+import { labelLayer, place, ring, writeLabels } from "./labels";
 import { alone, empty, withPlain } from "./plainform";
 import type { DrawPiece, PieceInput } from "./types";
 
 /** Minutes in a day, and milliseconds in a day. */
 const DAY = 1440;
 const MS = 864e5;
-/** The least width of each picture, in pixels: under it the agenda is drawn alone. */
+/** The least width of each picture, in pixels at a root font size of 16: under it the agenda is drawn alone. */
 const LEAST: Record<string, number> = { month: 560, week: 560, line: 480 };
+/** The most events a week draws side by side: when more are at once, the last place says how many more. */
+const SIDE = 3;
 /** The most events a timeline draws a row for: more draw the agenda. */
 const ROWS = 12;
 /** How long an event at a time looks in a week, at least, in minutes. */
@@ -33,7 +35,7 @@ interface Ev {
   /** Its first and last day; a moment's last day is its first. */
   first: number;
   last: number;
-  /** Drawn across its days, not at a time: all day, or over more than one day. */
+  /** Drawn across its days, not at its times: all day, or a day long or more. */
   bar: boolean;
 }
 
@@ -47,13 +49,14 @@ interface Cal {
 
 const FORM = /^(\d{4})-(\d\d)-(\d\d)(?:T(\d\d):(\d\d))?$/;
 
-/** The minutes from 1970 of a day, or of a time when at is true, in its form; NaN when it is not a real one. */
+/** The minutes from 1970 of a day, or of a time when at is true, in its form; NaN when it is not a real one. A year under 100 is read as written. */
 function minutes(s: unknown, at: boolean): number {
   const m = typeof s == "string" ? FORM.exec(s) : null;
   if (!m || !m[4] == at) return NaN;
   const [y, mo, d, h, mi] = m.slice(1).map((x) => Number(x ?? 0)) as [number, number, number, number, number];
-  const t = new Date(Date.UTC(y, mo - 1, d, h, mi));
-  return t.getUTCFullYear() == y && t.getUTCMonth() == mo - 1 && t.getUTCDate() == d && h < 24 && mi < 60 ? t.getTime() / 6e4 : NaN;
+  const t = new Date(0);
+  t.setUTCFullYear(y, mo - 1, d);
+  return t.getUTCFullYear() == y && t.getUTCMonth() == mo - 1 && t.getUTCDate() == d && h < 24 && mi < 60 ? t.getTime() / 6e4 + h * 60 + mi : NaN;
 }
 
 /** The calendar in the data, or null when it cannot be read. */
@@ -61,7 +64,8 @@ function read(data: unknown): Cal | null {
   const c = (data ?? 0) as Record<string, unknown>;
   const from = minutes(c.from, false) / DAY;
   const to = minutes(c.to, false) / DAY;
-  const now = c.now === undefined ? null : minutes(c.now, true);
+  // A now that is absent, null or empty is no now, as the check takes it.
+  const now = c.now === undefined || c.now === null || c.now === "" ? null : minutes(c.now, true);
   if (!(to >= from) || Number.isNaN(now) || !Array.isArray(c.events)) return null;
   const events: Ev[] = [];
   for (const raw of c.events as unknown[]) {
@@ -69,10 +73,10 @@ function read(data: unknown): Cal | null {
     const allDay = e.allDay === true;
     const start = minutes(e.start, !allDay);
     const end = minutes(e.end, !allDay) + (allDay ? DAY : 0);
-    if (typeof e.title != "string" || !e.title || !["string", "undefined"].includes(typeof e.place) || !(end >= start)) return null;
+    if (typeof e.title != "string" || !e.title || !(e.place == null || typeof e.place == "string") || !(end >= start)) return null;
     const first = Math.floor(start / DAY);
     const last = Math.floor((end > start ? end - 1 : start) / DAY);
-    if (last >= from && first <= to) events.push({ title: e.title, place: (e.place as string) ?? "", allDay, start, end, first, last, bar: allDay || last > first });
+    if (last >= from && first <= to) events.push({ title: e.title, place: typeof e.place == "string" ? e.place : "", allDay, start, end, first, last, bar: allDay || end - start >= DAY });
   }
   events.sort((a, b) => a.start - b.start || a.end - b.end);
   return { from, to, now: now !== null && now >= from * DAY && now < (to + 1) * DAY ? now : null, events };
@@ -102,12 +106,12 @@ const hm = (m: number) => {
 /** A time, kept on one line. */
 const time = (text: string) => el("span", "mi-time", text);
 
-/** When the event is: all day; its time; its time to its end; or, over days, each end's day and time. */
+/** When the event is: all day; its time; its time to its end; or, over days, each end's day and time, the dash kept with the first. */
 function when(e: Ev, words: Record<string, string>): (string | Node)[] {
   if (e.allDay) return [words["all-day"]!];
   if (e.end == e.start) return [time(hm(e.start))];
   if (e.last == e.first) return [time(`${hm(e.start)}–${hm(e.end)}`)];
-  return [time(`${short(e.first)} ${hm(e.start)}`), " – ", time(`${short(Math.floor(e.end / DAY))} ${hm(e.end)}`)];
+  return [time(`${short(e.first)} ${hm(e.start)} –`), " ", time(`${short(Math.floor(e.end / DAY))} ${hm(e.end)}`)];
 }
 
 /** Words read aloud and not shown: a bar's time, which its place across the days shows. */
@@ -127,10 +131,25 @@ function nowTag(words: Record<string, string>): HTMLElement {
 /** The events on the day, those across days first, then by start. */
 const on = (c: Cal, day: number) => c.events.filter((e) => e.first <= day && e.last >= day).sort((a, b) => +b.bar - +a.bar);
 
-/** An event as a chip: a bar's title with its time read aloud, or its start then its title. */
-function chip(e: Ev, words: Record<string, string>): HTMLLIElement {
+/**
+ * An event on a day, as a chip: an event within the day shows its start
+ * then its title; one over days has its time read aloud, and shows its
+ * start on its first day and its end on its last, unless it is all day.
+ */
+function chip(e: Ev, words: Record<string, string>, day: number): HTMLLIElement {
   const li = el("li", "mi-event");
-  li.append(e.bar ? spoken(when(e, words)) : time(hm(e.start)), " ", e.title);
+  if (e.first == e.last && !e.bar) {
+    li.append(time(hm(e.start)), " ", e.title);
+    return li;
+  }
+  li.append(spoken(when(e, words)), " ");
+  const ends = e.allDay ? "" : `${day == e.first ? hm(e.start) : ""}${day == e.last ? `–${hm(e.end)}` : ""}`;
+  if (ends) {
+    const t = time(ends);
+    t.setAttribute("aria-hidden", "true");
+    li.append(t, " ");
+  }
+  li.append(e.title);
   return li;
 }
 
@@ -138,11 +157,17 @@ function chip(e: Ev, words: Record<string, string>): HTMLLIElement {
 function agenda(c: Cal, words: Record<string, string>): HTMLElement {
   const box = el("div", "mi-agenda");
   const today = c.now === null ? null : Math.floor(c.now / DAY);
+  // The longest time, in characters: a look with a column for a fact's name makes it that wide.
+  let longest = 0;
   for (let d = c.from; d <= c.to; d++) {
     const events = on(c, d);
     if (!events.length && d !== today) continue;
     const day = el("div", "mi-agenda-day");
-    const h = el("h3", undefined, `${weekdayLong(d)} ${date(d)} ${monthLong(d)}`);
+    // The weekday and the date: a line breaks between them, never inside the date.
+    const name = el("span", undefined, `${weekdayLong(d)} `);
+    name.append(el("span", "mi-date", `${date(d)} ${monthLong(d)}`));
+    const h = el("h3");
+    h.append(name);
     if (d === today) h.append(" ", nowTag(words));
     day.append(h);
     if (events.length) {
@@ -151,6 +176,7 @@ function agenda(c: Cal, words: Record<string, string>): HTMLElement {
         const fact = el("div", "mi-fact");
         const dt = el("dt");
         dt.append(...when(e, words));
+        longest = Math.max(longest, dt.textContent!.length);
         const dd = el("dd", undefined, e.title);
         if (e.place) dd.append(" ", el("span", "mi-place", e.place));
         fact.append(dt, dd);
@@ -160,14 +186,22 @@ function agenda(c: Cal, words: Record<string, string>): HTMLElement {
     }
     box.append(day);
   }
+  box.style.setProperty("--mi-when", String(longest));
   return box;
 }
 
-/** The month of from: a table of its weeks from Monday, each day its number, two events and how many more. */
+/** The first day of the month of a day. */
+const monthOf = (day: number) => day - date(day) + 1;
+
+/** A table for each month the range touches. */
 function month(c: Cal, words: Record<string, string>): HTMLElement {
-  const d = new Date(c.from * MS);
-  const firstDay = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1) / MS;
-  const lastDay = Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0) / MS;
+  const box = el("div", "mi-months");
+  for (let first = monthOf(c.from); first <= c.to; first = monthOf(first + 32)) box.append(oneMonth(c, words, first, monthOf(first + 32) - 1));
+  return box;
+}
+
+/** A month, its first and last day: a table of its weeks from Monday, each day its number, two events and how many more. */
+function oneMonth(c: Cal, words: Record<string, string>, firstDay: number, lastDay: number): HTMLElement {
   const today = c.now === null ? null : Math.floor(c.now / DAY);
   const table = el("table", "mi-month");
   table.append(el("caption", undefined, monthLong(firstDay)));
@@ -185,7 +219,7 @@ function month(c: Cal, words: Record<string, string>): HTMLElement {
     top.append(el("span", "mi-date", day < firstDay || day > lastDay ? short(day) : String(date(day))));
     td.append(top);
     row.append(td);
-    if (day < c.from || day > c.to) {
+    if (day < c.from || day > c.to || day < firstDay || day > lastDay) {
       td.dataset.outside = "";
       continue;
     }
@@ -196,7 +230,7 @@ function month(c: Cal, words: Record<string, string>): HTMLElement {
     const events = on(c, day);
     if (!events.length) continue;
     const ul = el("ul");
-    ul.append(...events.slice(0, 2).map((e) => chip(e, words)));
+    ul.append(...events.slice(0, 2).map((e) => chip(e, words, day)));
     td.append(ul);
     if (events.length > 2) td.append(el("p", "mi-more", `${events.length - 2} ${words.more}`));
   }
@@ -208,7 +242,8 @@ function month(c: Cal, words: Record<string, string>): HTMLElement {
 /**
  * The week of now when now is in the range, else of from: a column for each
  * day, headed by its name and number, its bars in a band at the top, then
- * its events at their times, those at once side by side.
+ * its events at their times, those at once side by side, three at most. An
+ * event under a day long that crosses midnight is drawn in each day's hours.
  */
 function week(c: Cal, words: Record<string, string>): HTMLElement {
   const today = c.now === null ? null : Math.floor(c.now / DAY);
@@ -217,12 +252,17 @@ function week(c: Cal, words: Record<string, string>): HTMLElement {
   // The timed events of each day, and the hours they need.
   let lo = 24;
   let hi = 0;
-  const timed = c.events.filter((e) => !e.bar && inside(e.first)).map((e) => {
-    const s = e.start - e.first * DAY;
-    const v = Math.min(DAY, s + Math.max(e.end - e.start, SHORTEST));
-    lo = Math.min(lo, Math.floor(s / 60));
-    hi = Math.max(hi, Math.ceil(v / 60));
-    return { e, s, v, col: 0, cols: 1 };
+  const timed = c.events.filter((e) => !e.bar).flatMap((e) => {
+    const parts = [];
+    for (let day = e.first; day <= e.last; day++) {
+      if (!inside(day)) continue;
+      const s = Math.max(e.start, day * DAY) - day * DAY;
+      const v = Math.min(DAY, s + Math.max(Math.min(e.end, (day + 1) * DAY) - day * DAY - s, SHORTEST));
+      lo = Math.min(lo, Math.floor(s / 60));
+      hi = Math.max(hi, Math.ceil(v / 60));
+      parts.push({ e, day, s, v, col: 0, cols: 1 });
+    }
+    return parts;
   });
   const at = today !== null ? c.now! - today * DAY : null;
   if (at !== null) {
@@ -234,23 +274,28 @@ function week(c: Cal, words: Record<string, string>): HTMLElement {
     hi = Math.min(24, lo + 8);
     lo = hi - 8;
   }
-  // Events at once share their time in equal columns, each in the first free one.
-  timed.sort((a, b) => a.e.first - b.e.first || a.s - b.s);
+  // Events at once share their time in equal columns, each in the first
+  // free one; when they need more than three, the third says how many more.
+  timed.sort((a, b) => a.day - b.day || a.s - b.s);
   let group: typeof timed = [];
   let ends: number[] = [];
   let reach = 0;
+  const more: { day: number; s: number; v: number; n: number }[] = [];
   const close = () => {
-    for (const p of group) p.cols = ends.length;
+    const over = group.filter((p) => ends.length > SIDE && p.col >= SIDE - 1);
+    for (const p of group) p.cols = Math.min(ends.length, SIDE);
+    for (const p of over) p.col = SIDE;
+    if (over.length) more.push({ day: over[0]!.day, s: Math.min(...over.map((p) => p.s)), v: Math.max(...over.map((p) => p.v)), n: over.length });
     group = [];
     ends = [];
   };
   for (const p of timed) {
-    if (p.e.first * DAY + p.s >= reach) close();
-    const col = ends.findIndex((x) => x <= p.e.first * DAY + p.s);
+    if (p.day * DAY + p.s >= reach) close();
+    const col = ends.findIndex((x) => x <= p.day * DAY + p.s);
     p.col = col < 0 ? ends.length : col;
-    ends[p.col] = p.e.first * DAY + p.v;
+    ends[p.col] = p.day * DAY + p.v;
     group.push(p);
-    reach = Math.max(reach, p.e.first * DAY + p.v);
+    reach = Math.max(reach, p.day * DAY + p.v);
   }
   close();
   // Bars take the band's first row free on every day they cross.
@@ -293,13 +338,13 @@ function week(c: Cal, words: Record<string, string>): HTMLElement {
     }
     for (const b of bars) {
       if (b.a > day || b.z < day) continue;
-      const li = chip(b.e, words);
+      const li = chip(b.e, words, day);
       li.style.setProperty("--mi-at", String(b.row));
       ul.append(li);
     }
     for (const p of timed) {
-      if (p.e.first !== day) continue;
-      const li = chip(p.e, words);
+      if (p.day !== day || p.col >= p.cols) continue;
+      const li = chip(p.e, words, day);
       const size = (p.v - p.s) / 60;
       // Its words in a box of their own, as many lines as its time holds.
       const inner = el("span", "mi-words");
@@ -311,6 +356,15 @@ function week(c: Cal, words: Record<string, string>): HTMLElement {
       li.style.setProperty("--mi-col", String(p.col));
       li.style.setProperty("--mi-cols", String(p.cols));
       li.style.setProperty("--mi-lines", String(Math.max(1, Math.floor(size * HOUR - 0.4))));
+      ul.append(li);
+    }
+    for (const m of more) {
+      if (m.day !== day) continue;
+      const li = el("li", "mi-timed mi-more", `${m.n} ${words.more}`);
+      li.style.setProperty("--mi-top", offset(m.s));
+      li.style.setProperty("--mi-size", String((m.v - m.s) / 60));
+      li.style.setProperty("--mi-col", String(SIDE - 1));
+      li.style.setProperty("--mi-cols", String(SIDE));
       ul.append(li);
     }
     if (day === today) {
@@ -359,8 +413,9 @@ function timeline(plot: HTMLElement, c: Cal, words: Record<string, string>, widt
   });
   labels.forEach((l, i) => (x(shown[i]! * DAY) + 4 + l.getBoundingClientRect().width > width ? l.remove() : 0));
   // Each event's bar, at least six pixels wide, its title above it, kept
-  // inside the picture and off the line for now: after it if it fits, else
-  // before it.
+  // inside the picture and on its bar's side of the line for now, cut short
+  // there. A bar across the line keeps its title before it, unless there is
+  // no room there for a few letters.
   const n = c.now === null ? -width : x(c.now);
   const spans = writeLabels(titles, c.events.map((e) => e.title));
   const wide = spans.map((s) => s.getBoundingClientRect().width + 1);
@@ -370,7 +425,12 @@ function timeline(plot: HTMLElement, c: Cal, words: Record<string, string>, widt
     const left = Math.min(x(e.start), width - w);
     pic.append(svg("rect", { x: left, y: top + 1.4 * r, width: w, height: 0.5 * r, rx: 2, "data-mark": "bar", class: "mi-series1" }));
     let at = Math.max(0, Math.min(left, width - wide[i]!));
-    if (at < n + 4 && at + wide[i]! > n - 4) at = n + 4 + wide[i]! <= width ? n + 4 : n - 4 - wide[i]! >= 0 ? n - 4 - wide[i]! : at;
+    if (c.now !== null && at < n + 4 && at + wide[i]! > n - 4) {
+      const late = left >= n || (left + w > n && n - 4 < 4 * r);
+      at = late ? Math.max(n + 4, Math.min(left, width - wide[i]!)) : Math.max(0, Math.min(left, n - 4 - wide[i]!));
+      const room = Math.floor(late ? width - at : n - 4 - at);
+      if (wide[i]! > room) spans[i]!.style.setProperty("--mi-room", `${room}px`);
+    }
     place(spans[i]!, at, top + 0.7 * r);
   });
   if (c.now !== null) {
@@ -414,14 +474,19 @@ export const calendar: DrawPiece = (input: PieceInput) => {
     if (!details.contains(plain)) details.append(plain);
     if (root.firstChild !== shown) root.replaceChildren(shown);
     const at = option == "line" ? width : 0;
-    if (drawn[0] === data && drawn[1] === at) return;
-    drawn = [data, at];
-    const pic = option == "month" ? month(data, words) : option == "week" ? week(data, words) : el("div", "mi-plot mi-timeline");
-    shown.firstElementChild!.replaceWith(pic);
-    if (option == "line") timeline(pic, data, words, width);
+    if (drawn[0] !== data || drawn[1] !== at) {
+      drawn = [data, at];
+      const pic = option == "month" ? month(data, words) : option == "week" ? week(data, words) : el("div", "mi-plot mi-timeline");
+      shown.firstElementChild!.replaceWith(pic);
+      if (option == "line") timeline(pic, data, words, width);
+    }
+    // On every draw, a change of colour scheme too, the timeline reads the
+    // colour behind it: its labels' halo and its weekends are drawn in it.
+    if (option == "line") ring(shown.firstElementChild as HTMLElement);
   };
 
-  const fitted = fit(root, LEAST[option] ?? 560, (yes, w) => {
+  // The least width grows with the root's text, so the picture's words keep to their lines.
+  const fitted = fit(root, ((LEAST[option] ?? 560) * rem()) / 16, (yes, w) => {
     pictured = yes;
     width = w;
     render();

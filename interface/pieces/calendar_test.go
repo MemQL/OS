@@ -135,6 +135,23 @@ func TestAnEventTouchingTheRangeIsTaken(t *testing.T) {
 	}
 }
 
+// What the check takes and the drawing must draw too (its page test, "data
+// the check takes ... draws its events"): a now that is empty or null, a place
+// that is null, and a year before 100.
+func TestTheCheckTakesAnEmptyNowANullPlaceAndAnEarlyYear(t *testing.T) {
+	for name, raw := range map[string]string{
+		"an empty now":     `{"from":"2026-12-01","to":"2026-12-31","now":"","events":[{"id":"a","title":"A","start":"2026-12-14T10:00","end":"2026-12-14T11:00"}]}`,
+		"a now of null":    `{"from":"2026-12-01","to":"2026-12-31","now":null,"events":[{"id":"a","title":"A","start":"2026-12-14T10:00","end":"2026-12-14T11:00"}]}`,
+		"a place of null":  `{"from":"2026-12-01","to":"2026-12-31","events":[{"id":"a","title":"A","start":"2026-12-14T10:00","end":"2026-12-14T11:00","place":null}]}`,
+		"the year 0050":    `{"from":"0050-12-01","to":"0050-12-31","now":"0050-12-14T09:30","events":[{"id":"a","title":"A","start":"0050-12-14T10:00","end":"0050-12-14T11:00"}]}`,
+		"a range of years": `{"from":"0099-12-20","to":"0100-01-10","events":[{"id":"a","title":"A","start":"0100-01-05","end":"0100-01-05","allDay":true}]}`,
+	} {
+		if err := Check("calendar", []byte(raw)); err != nil {
+			t.Errorf("%s: refused: %v", name, err)
+		}
+	}
+}
+
 // The example's sample data, as the examples hand it to the drawing, passes.
 func TestTheCalendarSamplePasses(t *testing.T) {
 	data, err := os.ReadFile("../examples/samples/calendar.json")

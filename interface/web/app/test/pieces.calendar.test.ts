@@ -41,6 +41,67 @@ function drawCalendar(way: string, width: number, data?: unknown, look?: LookId,
   return { ...drawn, box };
 }
 
+/** How many lines an element's words take, or the part of them given: a box whose middle is below the line before starts a line. */
+function lines(e: Element, part?: string): number {
+  const r = document.createRange();
+  r.selectNodeContents(e);
+  if (part !== undefined) {
+    const texts: Text[] = [];
+    const walk = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
+    for (let t = walk.nextNode(); t; t = walk.nextNode()) texts.push(t as Text);
+    const from = texts.map((t) => t.data).join("").indexOf(part);
+    ok(from >= 0, `"${part}" is not in "${e.textContent}"`);
+    let at = 0;
+    let started = false;
+    for (const t of texts) {
+      if (!started && from < at + t.length) {
+        r.setStart(t, from - at);
+        started = true;
+      }
+      if (started && from + part.length <= at + t.length) {
+        r.setEnd(t, from + part.length - at);
+        break;
+      }
+      at += t.length;
+    }
+  }
+  let n = 0;
+  let bottom = -Infinity;
+  for (const x of [...r.getClientRects()].filter((x) => x.width > 0).sort((a, b) => a.top - b.top)) {
+    if (x.top + x.height / 2 > bottom) n++;
+    bottom = x.top + x.height / 2 > bottom ? x.bottom : Math.max(bottom, x.bottom);
+  }
+  return n;
+}
+
+/** A colour the page computes, as its sRGB bytes and alpha, read through a pixel of a canvas. */
+const ink = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+function bytes(colour: string): number[] {
+  ink.clearRect(0, 0, 1, 1);
+  ink.fillStyle = "rgba(0, 0, 0, 0)";
+  ink.fillStyle = colour;
+  ink.fillRect(0, 0, 1, 1);
+  return [...ink.getImageData(0, 0, 1, 1).data];
+}
+
+/** The colour painted behind an element: the backgrounds of its ancestors, each over those beyond it, down to the first opaque one, over white. */
+function behind(e: Element): number[] {
+  const layers: number[][] = [];
+  for (let a = e.parentElement; a; a = a.parentElement) {
+    const c = bytes(getComputedStyle(a).backgroundColor);
+    if (c[3]! > 0) layers.unshift(c);
+    if (c[3] === 255) break;
+  }
+  return layers.reduce((under, [r, g, b, a]) => [r!, g!, b!].map((v, i) => Math.round(under[i]! * (1 - a! / 255) + v * (a! / 255))), [255, 255, 255]);
+}
+
+/** The contrast of two sRGB colours. */
+function contrast(a: number[], b: number[]): number {
+  const lum = (c: number[]) => c.slice(0, 3).map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4)).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i]!, 0);
+  const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
+  return (x! + 0.05) / (y! + 0.05);
+}
+
 /** The words of each element of the selector, their spaces made one. */
 const texts = (root: ParentNode, selector: string) => [...root.querySelectorAll(selector)].map((e) => (e.textContent ?? "").replace(/\s+/g, " ").trim());
 
@@ -132,10 +193,36 @@ test("calendar: an event over several days shows on each day it touches, in the 
       rows.push(bar.style.getPropertyValue("--mi-at"));
     }
     same(new Set(rows).size, 1, `the book fair is in one row of the band: ${rows}`);
-    for (const day of ["Fri 11", "Sat 12"]) {
-      same(texts(column(week, day), ".mi-event:not(.mi-timed)"), ["11 Dec 22:00 – 12 Dec 02:00 Night"], `${day}: the night over two days`);
-    }
     same(texts(column(week, "Mon 7"), ".mi-event").length + texts(column(week, "Sun 13"), ".mi-event").length, 0, "the days the events do not touch");
+  } finally {
+    unstage();
+  }
+});
+
+test("calendar: in a week, a timed event under a day that crosses midnight is drawn in each day's hours; one of a day or more is in the band with its times", () => {
+  try {
+    const data = sample();
+    data.now = "2026-12-09T12:00";
+    data.events.push(event("night", "2026-12-11T22:00", "2026-12-12T02:00"));
+    data.events.push(event("trip", "2026-12-11T09:00", "2026-12-13T18:00"));
+    const week = drawCalendar("week", 1280, data).box;
+    const night = (day: string) => [...column(week, day).querySelectorAll<HTMLElement>(".mi-timed")].find((e) => e.textContent?.includes("Night"));
+    for (const [day, shows] of [["Fri 11", "22:00"], ["Sat 12", "–02:00"]] as const) {
+      const e = night(day);
+      ok(e, `${day}: the night is not in the day's hours`);
+      same(e.querySelector(".mi-spoken")?.textContent?.replace(/\s+/g, " "), "11 Dec 22:00 – 12 Dec 02:00", `${day}: the night's words do not say its time`);
+      same(e.querySelector(".mi-time[aria-hidden]")?.textContent, shows, `${day}: the night's time shown`);
+    }
+    same(texts(week, ".mi-event:not(.mi-timed)").filter((t) => t.includes("Night")).length, 0, "the night is in the band");
+    const hours = [...week.querySelectorAll<HTMLElement>(".mi-week-hours [data-hour]")].map((h) => Number(h.dataset.hour));
+    ok(hours.includes(0) && hours.includes(23), `the hours do not run through the night: ${hours}`);
+    const trip = (day: string) => [...column(week, day).querySelectorAll<HTMLElement>(".mi-event:not(.mi-timed)")].find((e) => e.textContent?.includes("Trip"));
+    for (const [day, shows] of [["Fri 11", "09:00"], ["Sat 12", undefined], ["Sun 13", "–18:00"]] as const) {
+      const e = trip(day);
+      ok(e, `${day}: the trip of more than a day is not in the band`);
+      same(e.querySelector(".mi-time[aria-hidden]")?.textContent, shows, `${day}: the trip's time shown`);
+      same(e.querySelector(".mi-spoken")?.textContent?.replace(/\s+/g, " "), "11 Dec 09:00 – 13 Dec 18:00", `${day}: the trip's words do not say its time`);
+    }
   } finally {
     unstage();
   }
@@ -507,6 +594,180 @@ test("calendar: data that cannot be read, or holds no event in its range, draws 
   }
 });
 
+test("calendar: data the check takes, with an empty now, a now of null or a place of null, draws its events", () => {
+  try {
+    const noNow = sample() as unknown as Record<string, unknown>;
+    noNow.now = "";
+    const nullNow = sample() as unknown as Record<string, unknown>;
+    nullNow.now = null;
+    const nullPlace = sample();
+    (nullPlace.events[0] as unknown as Record<string, unknown>).place = null;
+    for (const [name, data] of [["an empty now", noNow], ["a now of null", nullNow], ["a place of null", nullPlace]] as const) {
+      for (const way of WAYS) {
+        const { box } = drawCalendar(way, 1280, data);
+        same(box.querySelectorAll(".mi-empty").length, 0, `${way}, ${name}: the empty sentence`);
+        same(box.querySelectorAll(".mi-agenda .mi-fact").length, 14, `${way}, ${name}: the agenda's events`);
+      }
+    }
+  } finally {
+    unstage();
+  }
+});
+
+test("calendar: a year before 100 is read as written", () => {
+  try {
+    const data: Calendar = { from: "0050-12-01", to: "0050-12-31", now: "0050-12-14T09:30", events: [event("old", "0050-12-14T10:00", "0050-12-14T11:00")] };
+    const day = new Date(0);
+    day.setUTCFullYear(50, 11, 14);
+    const heading = `${new Intl.DateTimeFormat("en-GB", { weekday: "long", timeZone: "UTC" }).format(day)} 14 December`;
+    for (const way of WAYS) {
+      const { box } = drawCalendar(way, 1280, data);
+      same(box.querySelectorAll(".mi-empty").length, 0, `${way}: the year 0050 draws the empty sentence`);
+      same(texts(box, ".mi-agenda h3")[0], `${heading} Now`, `${way}: the agenda's day`);
+    }
+    const month = drawCalendar("month", 1280, data).box;
+    same(texts(month, "caption"), ["December"], "the month of the year 0050");
+    same(month.querySelector("td[aria-current] .mi-date")?.textContent, "14", "now in the month of the year 0050");
+    same(month.querySelectorAll<HTMLTableCellElement>("td[aria-current]")[0]?.cellIndex, (day.getUTCDay() + 6) % 7, "the 14th under its day's name");
+  } finally {
+    unstage();
+  }
+});
+
+test("calendar: on the timeline, a title too long for its place stays on its bar's side of the line for now, cut short there", () => {
+  try {
+    const data = sample();
+    for (const e of data.events) e.title = "W".repeat(60);
+    for (const width of [640, 1280]) {
+      const { box } = drawCalendar("line", width, data);
+      const svg = box.querySelector("svg")!;
+      const now = svg.querySelector('line[data-mark="line"]')!.getBoundingClientRect();
+      const bars = [...svg.querySelectorAll('[data-mark="bar"]')].map((b) => b.getBoundingClientRect());
+      const titles = [...box.querySelectorAll<HTMLElement>(".mi-timeline-titles > *")];
+      same(titles.length, bars.length, `${width}: a title for each bar`);
+      titles.forEach((t, i) => {
+        const r = t.getBoundingClientRect();
+        const bar = bars[i]!;
+        ok(r.right <= now.left || r.left >= now.right, `${width}: title ${i} lies on the line for now: ${r.left}–${r.right}, the line at ${now.left}`);
+        if (bar.left >= now.right) ok(r.left >= now.right, `${width}: title ${i} is before the line and its bar after it`);
+        if (bar.right <= now.left) ok(r.right <= now.left, `${width}: title ${i} is after the line and its bar before it`);
+        ok(r.width >= Math.min(40, now.left - 8), `${width}: title ${i} is cut to ${r.width} pixels`);
+        same(getComputedStyle(t).textOverflow, "ellipsis", `${width}: title ${i} is cut without an ellipsis`);
+      });
+    }
+  } finally {
+    unstage();
+  }
+});
+
+test("calendar: a month is drawn for each month the range touches", () => {
+  try {
+    const data: Calendar = {
+      from: "2026-12-20", to: "2027-01-10", now: "2027-01-05T09:00",
+      events: [event("party", "2026-12-31T20:00", "2026-12-31T23:00"), event("start", "2027-01-05T10:00", "2027-01-05T11:00")],
+    };
+    const { box } = drawCalendar("month", 1280, data);
+    same(texts(box, ".mi-month caption"), ["December", "January"], "a table for each month");
+    const [dec, jan] = [...box.querySelectorAll<HTMLTableElement>(".mi-month")];
+    const dayOf = (t: HTMLTableElement, d: string) => [...t.querySelectorAll<HTMLTableCellElement>("td")].find((td) => td.querySelector(".mi-date")?.textContent === d)!;
+    ok(dayOf(dec!, "31").textContent?.includes("Party"), "the 31st of December holds its event");
+    ok(dayOf(jan!, "5").textContent?.includes("Start"), "the 5th of January holds its event");
+    same(dayOf(jan!, "5").getAttribute("aria-current"), "date", "now in January");
+    ok(dayOf(dec!, "1 Jan").hasAttribute("data-outside") && !dayOf(dec!, "1 Jan").querySelector(".mi-event"), "a day of January in December's table holds nothing");
+    ok(dayOf(jan!, "31 Dec").hasAttribute("data-outside") && !dayOf(jan!, "31 Dec").querySelector(".mi-event"), "a day of December in January's table holds nothing");
+  } finally {
+    unstage();
+  }
+});
+
+test("calendar: in a week, at most three events stand side by side; more are counted", () => {
+  try {
+    const data = sample();
+    for (const i of [1, 2, 3, 4, 5]) data.events.push(event(`meet${i}`, "2026-12-15T10:00", "2026-12-15T11:00", { title: `Meeting ${i}` }));
+    const { box } = drawCalendar("week", 1280, data);
+    const tuesday = column(box, "Tue 15");
+    const items = [...tuesday.querySelectorAll<HTMLElement>("li")];
+    same(items.length, 3, "three things side by side");
+    same(texts(tuesday, ".mi-timed.mi-event"), ["10:00 Meeting 1", "10:00 Meeting 2"], "the first two events");
+    same(texts(tuesday, ".mi-more"), ["3 more"], "how many more");
+    const day = tuesday.getBoundingClientRect().width;
+    for (const li of items) ok(li.getBoundingClientRect().width >= day / 3 - 4, `a column of ${li.getBoundingClientRect().width} in a day of ${day}`);
+  } finally {
+    unstage();
+  }
+});
+
+for (const mode of ["light", "dark"] as const) test(`calendar: the timeline's labels are ringed in the colour behind the plot, in a look that boxes the piece, and again when the colour scheme changes, ${mode}`, () => {
+  const real = window.matchMedia;
+  const heard: (() => void)[] = [];
+  try {
+    window.matchMedia = ((media: string) => ({
+      matches: false,
+      media,
+      addEventListener: (_: string, f: () => void) => heard.push(f),
+      removeEventListener: (_: string, f: () => void) => heard.splice(heard.indexOf(f), 1),
+    })) as unknown as typeof window.matchMedia;
+    const drawn = drawAt(calendarView("line", "grouped"), stateWith(), 1280, { mode });
+    const box = drawn.host.querySelector<HTMLElement>('.mi-piece[data-role="calendar"]')!;
+    const labels = () => [...box.querySelectorAll<HTMLElement>(".mi-timeline .mi-labels > *")];
+    const halo = (l: HTMLElement) => bytes(getComputedStyle(l).textShadow.replace(/\)\s.*$/, ")"));
+    const alike = (a: number[], b: number[]) => a.slice(0, 3).every((v, i) => Math.abs(v - b[i]!) <= 2);
+    ok(labels().length > 12, "no labels");
+    for (const l of labels()) ok(alike(halo(l), behind(l)), `the halo of "${l.textContent}" is ${halo(l).slice(0, 3)}, behind it ${behind(l)}`);
+    box.style.setProperty("background-color", "rgb(40, 50, 60)");
+    for (const h of [...heard]) h();
+    for (const l of labels()) ok(alike(halo(l), [40, 50, 60]), `after the scheme changed, the halo of "${l.textContent}" is ${halo(l).slice(0, 3)}`);
+  } finally {
+    window.matchMedia = real;
+    unstage();
+  }
+});
+
+for (const mode of ["light", "dark"] as const) {
+  test(`calendar: the timeline's weekends and ticks show against the colour behind the plot, ${mode}`, () => {
+    try {
+      for (const look of ["grouped", "raised", "soft", "tidy", "quiet", "terminal"] as LookId[]) {
+        const drawn = drawAt(calendarView("line", look), stateWith(), 1280, { mode });
+        const box = drawn.host.querySelector<HTMLElement>('.mi-piece[data-role="calendar"]')!;
+        const svg = box.querySelector("svg")!;
+        const ground = behind(svg);
+        for (const guide of [svg.querySelector(".mi-weekend")!, svg.querySelector(".mi-tick")!]) {
+          const c = contrast(bytes(getComputedStyle(guide).fill), ground);
+          ok(c >= 1.1, `${look} ${mode}: the ${guide.getAttribute("class")} is ${c.toFixed(3)} against the colour behind the plot`);
+        }
+      }
+    } finally {
+      unstage();
+    }
+  });
+}
+
+test("calendar: in a look with a column for a fact's name, the agenda's times take the width of the longest, and a range keeps its dash with its times", () => {
+  try {
+    const data = sample();
+    data.events.push(event("night", "2026-12-14T22:00", "2026-12-15T02:00"));
+    for (const width of [1280, 320]) {
+      const { box } = drawCalendar("agenda", width, data, "terminal");
+      const dts = [...box.querySelectorAll<HTMLElement>(".mi-agenda dt")];
+      const night = dts.find((d) => d.textContent?.includes("22:00 –"))!;
+      ok(night, "no night in the agenda");
+      for (const t of night.querySelectorAll(".mi-time")) same(lines(t), 1, `${width}: "${t.textContent}" breaks`);
+      ok(night.querySelector(".mi-time")?.textContent?.endsWith("–"), `${width}: the dash is not with the first time`);
+      if (width === 1280) {
+        const style = getComputedStyle(night);
+        same(lines(night), 1, `the night's range takes more than a line (${style.flexBasis}, ${style.fontFamily.slice(0, 20)}, ${night.getBoundingClientRect().width} by ${night.getBoundingClientRect().height}, ${style.lineHeight})`);
+        same(new Set(dts.map((d) => Math.round(d.getBoundingClientRect().width))).size, 1, "the times are not one column");
+        for (const d of dts) {
+          const [t, title] = [d.getBoundingClientRect(), d.nextElementSibling!.getBoundingClientRect()];
+          ok(title.top >= t.bottom - 1 || title.left >= t.left + d.scrollWidth - 1, `"${d.textContent}" runs into its title`);
+        }
+      }
+    }
+  } finally {
+    unstage();
+  }
+});
+
 test("calendar: the month is a table with a heading for each day, the week a list for each day, and every event's words say its time", () => {
   try {
     const month = drawCalendar("month", 1280).box;
@@ -595,7 +856,7 @@ test("calendar: the longest words allowed fit at 320 and 1280 pixels, and at twi
     for (const size of ["", "200%"]) {
       if (size) root.style.setProperty("font-size", size);
       for (const way of WAYS) {
-        for (const width of [320, 1280]) {
+        for (const width of [320, 640, 1280]) {
           const { host, box } = drawCalendar(way, width, data, "quiet", contents);
           const n = `${way} at ${width}${size ? ", text at 200%" : ""}`;
           noSideways(n, host, width);
@@ -606,8 +867,55 @@ test("calendar: the longest words allowed fit at 320 and 1280 pixels, and at twi
           for (const t of box.querySelectorAll<HTMLElement>(".mi-time")) {
             ok(t.getClientRects().length === 1 || t.closest(".mi-timed"), `${n}: the time ${t.textContent} breaks across lines`);
           }
+          const now = box.querySelector('svg line[data-mark="line"]')?.getBoundingClientRect();
+          for (const t of box.querySelectorAll<HTMLElement>(".mi-timeline-titles > *")) {
+            const r = t.getBoundingClientRect();
+            ok(!now || r.right <= now.left || r.left >= now.right, `${n}: the title ${t.textContent?.slice(0, 12)}… lies on the line for now`);
+          }
+          for (const f of box.querySelectorAll<HTMLElement>(".mi-date, .mi-more, .mi-week-day h3")) {
+            same(lines(f), 1, `${n}: ${f.className || f.localName} "${f.textContent?.slice(0, 16)}" breaks across lines`);
+          }
         }
       }
+    }
+  } finally {
+    root.style.removeProperty("font-size");
+    unstage();
+  }
+});
+
+test("calendar: at twice the text size, a day's heading in the agenda breaks only between its weekday and its date", () => {
+  const root = document.documentElement;
+  try {
+    root.style.setProperty("font-size", "200%");
+    for (const width of [320, 640, 1280]) {
+      const { box } = drawCalendar("agenda", width);
+      const headings = [...box.querySelectorAll<HTMLElement>(".mi-agenda h3")];
+      ok(headings.length > 5, `${width}: no headings`);
+      for (const h of headings) {
+        const date = /\d+ [A-Z][a-z]+/.exec(h.textContent ?? "")![0];
+        same(lines(h, date), 1, `${width}: "${date}" in "${h.textContent}" breaks across lines`);
+      }
+    }
+  } finally {
+    root.style.removeProperty("font-size");
+    unstage();
+  }
+});
+
+test("calendar: at twice the text size the least widths are twice as wide, and a figure stays on one line at 640 pixels", () => {
+  const root = document.documentElement;
+  try {
+    root.style.setProperty("font-size", "200%");
+    for (const way of ["month", "week", "line"]) {
+      const { box } = drawCalendar(way, 640);
+      ok(box.querySelector(".mi-plain.mi-alone"), `${way} at 640, text at 200%: the picture is drawn in less than its least width`);
+      for (const f of box.querySelectorAll<HTMLElement>(".mi-date, .mi-time")) same(lines(f), 1, `${way}: "${f.textContent}" breaks across lines`);
+    }
+    for (const way of ["month", "week"]) {
+      const { box } = drawCalendar(way, 1280);
+      ok(!box.querySelector(".mi-alone"), `${way} at 1280, text at 200%: the picture is not drawn`);
+      for (const f of box.querySelectorAll<HTMLElement>(".mi-date, .mi-more, .mi-week-day h3")) same(lines(f), 1, `${way} at 1280: "${f.textContent}" breaks across lines`);
     }
   } finally {
     root.style.removeProperty("font-size");

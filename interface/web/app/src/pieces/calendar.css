@@ -61,8 +61,12 @@
     font-variant-numeric: tabular-nums;
   }
 
-  /* A time a little wider than a skin's column for it runs into the gap, so the titles line up. */
+  /* A look with a column for a fact's name makes the times' column as wide
+     as the longest time (--mi-when, in characters, each with room for a
+     look's spacing of its letters), so a range over days keeps its dash
+     with its times. */
   .mi-agenda dt { min-inline-size: 0; }
+  .mi-calendar .mi-agenda dt { flex-basis: min(max(12ch, calc(var(--mi-when, 0) * (1ch + 0.1em))), 100%); }
 
   .mi-calendar .mi-place {
     display: block;
@@ -111,6 +115,21 @@
 
   .mi-calendar .mi-event .mi-time,
   .mi-calendar .mi-more { color: var(--mi-c-textQuiet); }
+
+  /* A figure never breaks: a day's date, a count and a week's day stay on
+     one line; a count too long for its place is cut short. */
+  .mi-calendar :is(.mi-date, .mi-more, .mi-week h3) { white-space: nowrap; }
+
+  .mi-calendar .mi-more {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .mi-months {
+    display: flex;
+    flex-direction: column;
+    gap: var(--mi-space-5);
+  }
 
   /* The month: a week a row, from Monday; each day in range on the surface. */
   .mi-month {
@@ -288,14 +307,18 @@
     border-block-start: 2px solid var(--mi-c-accentEdge);
   }
 
-  /* The timeline: titles over the picture, cut short where they would leave it. */
+  /* The timeline: titles over the picture, cut short where they would
+     leave it or cross the line for now (--mi-room). */
   .mi-timeline .mi-labels > * {
-    max-inline-size: 100%;
+    max-inline-size: min(100%, var(--mi-room, 100%));
     overflow: hidden;
     text-overflow: ellipsis;
   }
 
+  /* The weekends and the ticks are the text's colour mixed into the colour
+     behind the plot, which ring (labels.ts) reads: they show on any ground. */
   .mi-timeline-days > * { color: var(--mi-c-textQuiet); }
-  .mi-timeline :is(.mi-weekend, .mi-tick) { fill: var(--mi-c-sunken); }
+  .mi-timeline .mi-weekend { fill: color-mix(in srgb, var(--mi-c-text) 10%, var(--mi-behind, var(--mi-c-background))); }
+  .mi-timeline .mi-tick { fill: color-mix(in srgb, var(--mi-c-text) 30%, var(--mi-behind, var(--mi-c-background))); }
   .mi-timeline .mi-now-line { stroke: var(--mi-c-accentEdge); }
 }
