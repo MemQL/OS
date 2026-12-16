@@ -62,8 +62,7 @@ func (w *Worker) renewExpiredSignup(ctx context.Context, binding, args map[strin
 		busy: "campaigns: a sign-up could not take the locks to start its membership again in time, so it was not taken",
 		lost: "campaigns: a sign-up's locks were gone, or its time under them was up, before it started its membership again, so it was not taken",
 		late: "campaigns: a sign-up ran past its time under the locks to start its membership again, so it was not taken",
-	}, newsletterLock("site", siteID), newsletterLock("audience", audienceID),
-		"campaign-journey:recipient:"+recipientID, "campaign-email-mailbox:"+organizationSuppressionID(account, EmailDigest(address)))
+	}, newsletterLock("site", siteID), newsletterLock("audience", audienceID), recipientLock(recipientID), mailboxLock(account, address))
 	if err != nil {
 		return err
 	}

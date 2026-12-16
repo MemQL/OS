@@ -28,6 +28,27 @@ func signupIDsOf(address string) (signup, consent, recipient string) {
 	return signup, sha256Hex("newsletter-consent\x00" + signup), sha256Hex("newsletter-recipient\x00" + signup)
 }
 
+// The id of a sign-up's person, and the keys of the person's lock and the
+// mailbox's, are each made in one place, and are the ones the app takes: the
+// person by the sign-up's id, the person's lock as a journey's run takes it,
+// and the mailbox's by the organization and the address's digest, in any
+// spelling of the address.
+func TestASignupsPersonAndItsLocksAreMadeInOnePlace(t *testing.T) {
+	signup, _, recipient := signupIDsOf("subscriber@example.test")
+	if got := newsletterRecipientID(signup); got != recipient {
+		t.Errorf("the sign-up's person is %s, want %s", got, recipient)
+	}
+	if got := recipientLock("r-1"); got != "campaign-journey:recipient:r-1" {
+		t.Errorf("the person's lock is %q, want campaign-journey:recipient:r-1", got)
+	}
+	want := "campaign-email-mailbox:" + organizationSuppressionID("self", EmailDigest("subscriber@example.test"))
+	for _, address := range []string{"subscriber@example.test", " Subscriber@Example.TEST "} {
+		if got := mailboxLock("self", address); got != want {
+			t.Errorf("the mailbox's lock for %q is %q, want %q", address, got, want)
+		}
+	}
+}
+
 func TestTheSignupFormIsTheStorefrontsForm(t *testing.T) {
 	form, ok := shopper.FormFor("campaigns", "subscribe")
 	if !ok {

@@ -279,6 +279,23 @@ func newsletterSignupID(audience, address string) string {
 	return sha256Hex("newsletter-signup\x00" + bare(audience) + "\x00" + NormalizeEmail(address))
 }
 
+// newsletterRecipientID is the id of the person a sign-up adds to its
+// audience, by the sign-up's id: a retry adds the same one.
+func newsletterRecipientID(signupID string) string {
+	return sha256Hex("newsletter-recipient\x00" + signupID)
+}
+
+// recipientLock is the key of a person's lock, by the person's bare id: the
+// one a journey's run of the person takes.
+func recipientLock(recipientID string) string { return "campaign-journey:recipient:" + recipientID }
+
+// mailboxLock is the key of a mailbox's lock in an organization: one key for
+// the address in any spelling, as its opt-out there has one row
+// (organizationSuppressionID).
+func mailboxLock(account, address string) string {
+	return "campaign-email-mailbox:" + organizationSuppressionID(account, EmailDigest(address))
+}
+
 // signupAudience is the audience a post signs up to under binding: its
 // testing list for a post the sites node stamped as made on the site's testing
 // address, and its audience for any other. A sandbox post to a binding with no
@@ -547,7 +564,7 @@ func (w *Worker) handleSubscribe(ctx context.Context, args map[string]any, _ int
 	}
 	recipientID := member.ID
 	if !found {
-		recipientID = sha256Hex("newsletter-recipient\x00" + signupID)
+		recipientID = newsletterRecipientID(signupID)
 		status := "subscribed"
 		if pending {
 			status = "pending"
