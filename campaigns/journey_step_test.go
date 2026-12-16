@@ -1241,6 +1241,45 @@ func TestTheStepReadsEveryReceiptAndRowFresh(t *testing.T) {
 	}
 }
 
+// TestARunWriteThatFailsAfterAnAcceptedSendIsReplayedNotResent: the provider
+// accepted a step's email, and the write that moves the run on failed. The step
+// answers that error and the run stays where it was, due; the receipt is as an
+// accepted send leaves it, complete. So the next pass replays the send from the
+// receipt, asking the sender nothing, and moves the run on.
+func TestARunWriteThatFailsAfterAnAcceptedSendIsReplayedNotResent(t *testing.T) {
+	st := newStepWorld(t)
+	before := st.runRow()
+	writeFailed := errors.New("the write failed")
+	st.e.failOnce("mutation advanceJourneyEnrollment", writeFailed)
+	if err := st.step(); !errors.Is(err, writeFailed) {
+		t.Fatalf("step = %v, want the run's failed write", err)
+	}
+	if st.m.postCount() != 1 || st.m.record(st.intent("welcome")).outcome != email.OutcomeAccepted {
+		t.Fatalf("%d POSTs, welcome %v at the provider; want one, accepted", st.m.postCount(), st.m.record(st.intent("welcome")).outcome)
+	}
+	if after := st.runRow(); !reflect.DeepEqual(after, before) {
+		t.Fatalf("the run is %v, then %v; want it as it was", before, after)
+	}
+	receipt := st.receipt("welcome")
+	if result, _ := receipt["result"].(map[string]any); str(receipt, "status") != receiptComplete || !reflect.DeepEqual(result, map[string]any{
+		"sent": true, "skipped": false, "recipientId": "r1", "sentAs": "news@shop.example.test",
+	}) {
+		t.Fatalf("the receipt is %v, want it complete with the accepted send's result", receipt)
+	}
+	if row := st.delivery("welcome"); str(row, "status") != "sent" {
+		t.Fatalf("the ledger says %v, want sent", row)
+	}
+	calls := len(st.m.callsTo(""))
+	st.stepped()
+	if n := len(st.m.callsTo("")); n != calls {
+		t.Fatalf("the next pass asked the sender %d more times, want none: it replays the receipt", n-calls)
+	}
+	st.sentAndMovedOn(1)
+	if again := st.receipt("welcome"); !reflect.DeepEqual(again, receipt) {
+		t.Fatalf("the replay rewrote the receipt: %v, then %v", receipt, again)
+	}
+}
+
 // TestAStepsReceiptIsTheKeyItLocks: whichever way the run spells its owner, the
 // receipt a step writes is the one whose key it holds, and every call to the
 // sender carries that receipt's intent. The owner is borrowed as the run spells

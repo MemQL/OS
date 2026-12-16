@@ -148,10 +148,11 @@ builtin campaignSubscribe {
   sandbox          bool
 }
 
-// Not called by anyone either: the operations of one step of an automation's
-// run. Its template campaignJourneyStepWorkflow (automations.memql) chooses
-// among them, and the step binds each for its run alone (advanceEnrollment,
-// journey.go); a direct call of one is refused (workflow.go).
+// Not one of the owner's builtins either: the operations of one step of an
+// automation's run. Its template campaignJourneyStepWorkflow
+// (automations.memql) chooses among them, and the step binds each for its run
+// alone (advanceEnrollment, journey.go); a direct call of one is refused
+// (workflow.go).
 @executor("integration.campaigns.campaignJourneyExit")
 @description("Only inside one step of an automation's run: the person leaves the run, for the reason given, such as unsubscribed, suppressed or not confirmed. Refused when called directly.")
 builtin campaignJourneyExit {
