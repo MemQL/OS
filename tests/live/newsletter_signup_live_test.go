@@ -207,8 +207,8 @@ func TestNewsletterSignupLive(t *testing.T) {
 	}
 	revision, _ := saved["revision"].(string)
 	stamped, err := time.Parse(time.RFC3339Nano, revision)
-	if err != nil || len(saved) != 4 || saved["siteId"] != siteID || saved["newsletterId"] == "" || saved["enabled"] != true {
-		t.Fatalf("newsletter printed %v, want {siteId, newsletterId, revision, enabled: true}", saved)
+	if err != nil || len(saved) != 5 || saved["siteId"] != siteID || saved["newsletterId"] == "" || saved["enabled"] != true || saved["testingAudienceId"] != "" {
+		t.Fatalf("newsletter printed %v, want {siteId, newsletterId, revision, enabled: true, testingAudienceId: \"\"}", saved)
 	}
 	held := func(what string) {
 		t.Helper()
@@ -560,8 +560,8 @@ func TestNewsletterSignupLive(t *testing.T) {
 	trial := audienceOf("self", "newsletter-testing", "required")
 	tested, said, err := osDeploy(owner, "newsletter", "--site", siteID, "--audience", audience, "--testing-audience", trial,
 		"--consent-file", consent, "--state", "on")
-	if err != nil || len(tested) != 4 || tested["enabled"] != true {
-		t.Fatalf("newsletter --testing-audience printed %v (%v %q), want {siteId, newsletterId, revision, enabled: true}", tested, err, said)
+	if err != nil || len(tested) != 5 || tested["enabled"] != true || tested["testingAudienceId"] != bare(trial) {
+		t.Fatalf("newsletter --testing-audience printed %v (%v %q), want {siteId, newsletterId, revision, enabled: true, testingAudienceId: %s}", tested, err, said, bare(trial))
 	}
 	testRevision := fmt.Sprint(tested["revision"])
 	if rows := binding(); len(rows) != 1 || rows[0]["testingAudienceId"] != bare(trial) || bare(rows[0]["audienceId"]) != bare(audience) {
@@ -595,8 +595,8 @@ func TestNewsletterSignupLive(t *testing.T) {
 	}
 
 	cleared, said, err := bind(owner, audience)
-	if err != nil || cleared["revision"] == tested["revision"] {
-		t.Fatalf("newsletter without --testing-audience printed %v (%v %q), want a new revision", cleared, err, said)
+	if err != nil || cleared["revision"] == tested["revision"] || cleared["testingAudienceId"] != "" {
+		t.Fatalf("newsletter without --testing-audience printed %v (%v %q), want a new revision and no testing list", cleared, err, said)
 	}
 	if rows := binding(); len(rows) != 1 || rows[0]["testingAudienceId"] != nil && rows[0]["testingAudienceId"] != "" {
 		t.Fatalf("without a testing list, newsletterForSite answers %v, want none", rows)

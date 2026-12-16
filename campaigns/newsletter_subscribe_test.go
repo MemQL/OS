@@ -382,13 +382,18 @@ func signupBindingCases() []signupCase {
 		}, errNoSendAuthority.Error()},
 		// A post on the sandbox host joins the testing list: with none, it
 		// lands where a post to a binding that is off lands, and the list is
-		// held to the audience's checks.
+		// held to the audience's checks, refused in its own words.
 		{"a sandbox post to a binding with no testing list", func(_ *signupEngine, _ *Worker, args map[string]any) { args["sandbox"] = true }, unavailable},
 		{"a sandbox post to an archived testing list", func(e *signupEngine, _ *Worker, args map[string]any) {
 			withTestingList(e)
 			e.audiences[testingAud]["status"] = "archived"
 			args["sandbox"] = true
-		}, "choose an active audience in this organization"},
+		}, "choose an active audience in this organization for the testing list"},
+		{"a sandbox post to a testing list of another organization", func(e *signupEngine, _ *Worker, args map[string]any) {
+			withTestingList(e)
+			e.audiences[testingAud]["accountId"] = "v1:accounts:account:client-b"
+			args["sandbox"] = true
+		}, "choose an active audience in this organization for the testing list"},
 	}
 }
 

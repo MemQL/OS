@@ -113,7 +113,8 @@ word for word. It prints the revision the form sends as consentRevision: the
 same binding again prints the same one, and any change prints a new one. It
 leaves the site's switch to shopper-forms. --testing-audience names another
 audience, by its id, that sign-ups on the site's testing address join instead;
-without it the binding has none, and those sign-ups write nothing.
+without it the binding has none, and those sign-ups write nothing. It prints
+the testing list too, empty when there is none.
 `
 
 type specification struct{ required, optional string }

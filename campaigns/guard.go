@@ -141,6 +141,7 @@ var references = map[string][]reference{
 	"v1:campaigns:newsletterBinding": {
 		{field: "siteId", query: "siteById", arg: "siteId"},
 		{field: "audienceId", query: "audienceById", arg: "audienceId"},
+		{field: "testingAudienceId", query: "audienceById", arg: "audienceId", optional: true},
 	},
 	"v1:campaigns:newsletterSignup": {
 		{field: "newsletterId", query: "newsletterForSite", arg: "siteId", by: "siteId"},

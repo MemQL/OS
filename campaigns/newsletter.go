@@ -253,6 +253,10 @@ var (
 	// errSignupUncoordinated is a node that cannot take the locks a sign-up
 	// writes under: the node's fault, not the person's.
 	errSignupUncoordinated = errors.New("signup coordination is unavailable")
+	// errSignupStamp is a post whose sandbox stamp is not a bool. The shopper
+	// surface stamps a bool, so anything else is the node's fault, and the
+	// post is refused rather than taken for one on the live host.
+	errSignupStamp = errors.New("the signup's sandbox stamp is not a bool")
 )
 
 // signupsBusy is what a person is told when a sign-up could not take the
@@ -373,6 +377,14 @@ func (w *Worker) signupSettled(ctx context.Context, row map[string]any, signupID
 // starts no write after that.
 func (w *Worker) handleSubscribe(ctx context.Context, args map[string]any, _ int) ([]memorynodes.MemoryNode, error) {
 	ctx = memql.ContextWithFreshRead(ctx)
+	// Where the post was made decides the list it joins, so a stamp that is
+	// not a bool is refused before anything is read, never taken for false.
+	// A post with none was not made on the testing address.
+	if stamp, stamped := args["sandbox"]; stamped {
+		if _, ok := stamp.(bool); !ok {
+			return nil, errSignupStamp
+		}
+	}
 	address := NormalizeEmail(argString(args, "email"))
 	name := strings.TrimSpace(argString(args, "displayName"))
 	if !plausibleAddress(address) || len(address) > 320 || len(name) > 120 || strings.IndexFunc(name, unicode.IsControl) >= 0 ||
@@ -431,7 +443,13 @@ func (w *Worker) handleSubscribe(ctx context.Context, args map[string]any, _ int
 			return nil, errSignupFull
 		}
 	}
-	if err := w.newsletterPreflight(ctx, str(row, "accountId"), audienceID, errNewsletterAudience); err != nil {
+	// The testing list is refused in its own words, so the node's log names
+	// the list the post was for.
+	refused := errNewsletterAudience
+	if args["sandbox"] == true {
+		refused = errNewsletterTesting
+	}
+	if err := w.newsletterPreflight(ctx, str(row, "accountId"), audienceID, refused); err != nil {
 		return nil, err
 	}
 

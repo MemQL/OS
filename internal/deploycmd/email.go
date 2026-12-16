@@ -506,7 +506,8 @@ func EmailLinks(ctx context.Context, c Call, account, site, hostname string) (ma
 // none is sent, and the binding has none. It saves at the revision it reads
 // first, so the same binding again changes nothing; it leaves the site's
 // switch to ShopperForms. It answers the site, the binding, the revision the
-// form sends as consentRevision, and whether it takes sign-ups.
+// form sends as consentRevision, whether it takes sign-ups, and the testing
+// list, empty for none.
 func Newsletter(ctx context.Context, c Call, siteID, audienceID, testingAudienceID, consentText string, on bool) (map[string]any, error) {
 	sid := normalizeID(siteType, siteID)
 	if sid == "" {
@@ -538,5 +539,5 @@ func Newsletter(ctx context.Context, c Call, siteID, audienceID, testingAudience
 		return nil, err
 	}
 	return map[string]any{"siteId": strings.TrimPrefix(sid, siteType), "newsletterId": col(receipt, "newsletterId"),
-		"revision": col(receipt, "revision"), "enabled": receipt["enabled"] == true}, nil
+		"revision": col(receipt, "revision"), "enabled": receipt["enabled"] == true, "testingAudienceId": col(receipt, "testingAudienceId")}, nil
 }

@@ -8,6 +8,7 @@ package campaigns
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"slices"
 	"strings"
@@ -131,6 +132,31 @@ func TestALivePostIgnoresTheTestingList(t *testing.T) {
 			if asked := gateAsks(g); !slices.Equal(asked, []string{"campaign-newsletter:site:s1 campaign-newsletter:audience:aud-1"}) {
 				t.Errorf("the gate was asked for %q, want the site's and the newsletter audience's keys", asked)
 			}
+		})
+	}
+}
+
+// The shopper surface stamps sandbox as a bool. A post stamped with anything
+// else is the surface's fault, and is refused before it reads anything rather
+// than taken for a post on the live host: a plain error, neither a refusal nor
+// a missing permission. A post with no stamp is a live one
+// (TestALivePostIgnoresTheTestingList).
+func TestASandboxStampThatIsNotABoolIsRefusedBeforeAnyRead(t *testing.T) {
+	for name, stamp := range map[string]any{`the text "true"`: "true", "the number 1": 1, "nil": nil} {
+		t.Run(name, func(t *testing.T) {
+			g := &fakeGate{}
+			e := newSignupEngine(g)
+			withTestingList(e)
+			ctx, args := storefrontPost("trial@example.test")
+			args["sandbox"] = stamp
+			_, err := signupWorker(e, g).handleSubscribe(ctx, args, 0)
+			if !errors.Is(err, errSignupStamp) || errors.Is(err, memql.ErrInvalidArgument) || errors.Is(err, memql.ErrCapabilityNotHeld) {
+				t.Errorf("the post answered %v, want the plain error %q", err, errSignupStamp)
+			}
+			if ran := e.statements(""); len(ran) != 0 {
+				t.Errorf("the post ran %d statements, first %s; want none", len(ran), ran[0].statement)
+			}
+			signupTookNothing(t, e, g)
 		})
 	}
 }

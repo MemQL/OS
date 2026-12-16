@@ -1336,7 +1336,8 @@ func TestEmailLinksSaysWhyAHostIsRefused(t *testing.T) {
 
 // newsletterCalls answers the newsletter command as an instance would: the
 // site's stored binding when there is one, and the builtin's receipt, enabled
-// as asked. It records each call.
+// as asked, with the testing list asked for, bare, or none. It records each
+// call.
 func newsletterCalls(stored map[string]any, seen *[]recorded) Call {
 	return func(_ context.Context, op string, args map[string]any) ([]map[string]any, error) {
 		*seen = append(*seen, recorded{op, maps.Clone(args)})
@@ -1347,7 +1348,9 @@ func newsletterCalls(stored map[string]any, seen *[]recorded) Call {
 			}
 			return []map[string]any{stored}, nil
 		case "builtin campaignConfigureNewsletter":
-			return []map[string]any{{"saved": true, "newsletterId": "n-1", "revision": "2026-12-15T09:30:00.000002Z", "enabled": args["enabled"]}}, nil
+			testing, _ := args["testingAudienceId"].(string)
+			return []map[string]any{{"saved": true, "newsletterId": "n-1", "revision": "2026-12-15T09:30:00.000002Z", "enabled": args["enabled"],
+				"testingAudienceId": strings.TrimPrefix(testing, "v1:campaigns:audience:")}}, nil
 		}
 		return nil, errors.New("unexpected " + op)
 	}
@@ -1373,7 +1376,7 @@ func TestNewsletterSendsTheBindingAndPrintsItsRevision(t *testing.T) {
 	if !reflect.DeepEqual(seen, want) {
 		t.Errorf("calls %v, want %v", seen, want)
 	}
-	if want := map[string]any{"siteId": "s1", "newsletterId": "n-1", "revision": "2026-12-15T09:30:00.000002Z", "enabled": true}; !reflect.DeepEqual(out, want) {
+	if want := map[string]any{"siteId": "s1", "newsletterId": "n-1", "revision": "2026-12-15T09:30:00.000002Z", "enabled": true, "testingAudienceId": ""}; !reflect.DeepEqual(out, want) {
 		t.Errorf("printed %v, want %v", out, want)
 	}
 
@@ -1424,7 +1427,8 @@ func TestNewsletterSendsATestingListOnlyWhenGiven(t *testing.T) {
 		}) {
 			t.Errorf("--testing-audience %s: calls %v, want the testing list sent", list, seen)
 		}
-		if want := map[string]any{"siteId": "s1", "newsletterId": "n-1", "revision": "2026-12-15T09:30:00.000002Z", "enabled": true}; !reflect.DeepEqual(out, want) {
+		want := map[string]any{"siteId": "s1", "newsletterId": "n-1", "revision": "2026-12-15T09:30:00.000002Z", "enabled": true, "testingAudienceId": "aud-t"}
+		if !reflect.DeepEqual(out, want) {
 			t.Errorf("--testing-audience %s: printed %v, want %v", list, out, want)
 		}
 	}
