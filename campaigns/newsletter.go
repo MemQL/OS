@@ -357,6 +357,16 @@ func (w *Worker) signupSettled(ctx context.Context, row map[string]any, signupID
 	return suppressed, err
 }
 
+// unfinishedSignup reports whether the rows a mailbox holds in the audience
+// are what a sign-up cut short after its person's write leaves: that person
+// alone, by the sign-up's own id (newsletterRecipientID), waiting to confirm.
+// Its caller has just read that the sign-up itself was never written. A
+// person waiting to confirm by another id, or beside another row of the
+// mailbox, is not one.
+func unfinishedSignup(members []Recipient, signupID string) bool {
+	return len(members) == 1 && members[0].ID == newsletterRecipientID(signupID) && members[0].SubscriptionStatus == "pending"
+}
+
 // handleSubscribe is campaignSubscribe, the sign-up a site's form posts: one
 // person, by their own choice, to the audience the site's binding names, or,
 // posted on the site's testing address, to its testing list instead
@@ -372,21 +382,23 @@ func (w *Worker) signupSettled(ctx context.Context, row map[string]any, signupID
 //     answers that need no lock (an address that signed up already, or that
 //     its organization may not mail), where a new post after a confirmation
 //     ran out starts the membership again (renewExpiredSignup, under locks of
-//     its own); the rows the mailbox holds; for a new mailbox, the audience's
-//     size against its ceiling; and the binding's audience and the caller's
-//     right to send;
+//     its own); the rows the mailbox holds, where one that opted out or waits
+//     to confirm is thanked, unless all it holds is a sign-up cut short
+//     (unfinishedSignup); for a new mailbox, the audience's size against its
+//     ceiling; and the binding's audience and the caller's right to send;
 //  2. the locks, site then audience, the order every newsletter change takes
 //     them in;
 //  3. under them, for at most signupLockedPhase, only what must be exact when
 //     the writes happen: the binding again, which must still be the one the
-//     form was built from; the settled answers again; for a new mailbox, its
-//     rows and the audience's size again, since sign-ups beside this one
-//     decided on the same rows; the audience; the consent already given; and
-//     then the writes.
+//     form was built from; the settled answers again; for a new mailbox, or a
+//     sign-up cut short, its rows again, and for a new one the audience's
+//     size, since sign-ups beside this one decided on the same rows; the
+//     audience; the consent already given; and then the writes.
 //
 // The writes are the consent, then the person, then the sign-up, each keyed
 // by the sign-up, so one asked again after a partial write finishes it and
-// never writes a second. Before each one the gate is asked whether the locks
+// never writes a second, as long as the audience asks people to confirm, or
+// not, as it did then. Before each one the gate is asked whether the locks
 // are still held, and a write once started is waited for, past the phase's end
 // and past the person leaving, so it commits while they are held
 // (detachedWrite). A sign-up that cannot take the locks in time, whose locks
@@ -446,8 +458,11 @@ func (w *Worker) handleSubscribe(ctx context.Context, args map[string]any, _ int
 		return nil, err
 	}
 	member, found, optedOut := mailboxVerdict(members)
+	// A sign-up cut short after its person's write is not thanked here: it
+	// goes on to its locks, which finish it.
+	unfinished := unfinishedSignup(members, signupID)
 	// Its pending half never decides (mailboxVerdict counts pending as opted out); kept as in the source.
-	if optedOut || found && member.SubscriptionStatus == "pending" {
+	if !unfinished && (optedOut || found && member.SubscriptionStatus == "pending") {
 		return accepted()
 	}
 	// Only a new member can take the audience past its ceiling.
@@ -497,12 +512,12 @@ func (w *Worker) handleSubscribe(ctx context.Context, args map[string]any, _ int
 	} else if settled {
 		return accepted()
 	}
-	if !found {
+	if !found || unfinished {
 		// Two decisions made before the locks are made again under the
 		// audience's, since sign-ups beside this one made them on the same
-		// rows: that the mailbox is new, for another path may have added it
-		// since, and that the audience has room. Both before the consent is
-		// written, so a refused sign-up leaves nothing.
+		// rows: what the mailbox holds, for another path may have added to it
+		// or changed it since, and that the audience has room. Both before the
+		// consent is written, so a refused sign-up leaves nothing.
 		fresh, err := w.store.RecipientsInAudienceByDigest(locked, audienceID, EmailDigest(address))
 		if errors.Is(err, ErrMailboxUndecidable) {
 			return nil, signupsBusy
@@ -510,11 +525,11 @@ func (w *Worker) handleSubscribe(ctx context.Context, args map[string]any, _ int
 		if err != nil {
 			return nil, fail(err)
 		}
-		if held := holdingMailbox(fresh, address); len(held) > 0 {
-			member, found, optedOut = mailboxVerdict(held)
-			if optedOut {
-				return accepted()
-			}
+		held := holdingMailbox(fresh, address)
+		member, found, optedOut = mailboxVerdict(held)
+		unfinished = unfinishedSignup(held, signupID)
+		if optedOut && !unfinished {
+			return accepted()
 		}
 		if !found {
 			size, err := w.store.RosterSize(locked, audienceID)
@@ -534,8 +549,15 @@ func (w *Worker) handleSubscribe(ctx context.Context, args map[string]any, _ int
 		return nil, errSignupAudience
 	}
 	pending := audience.Confirmation == "required"
+	// A sign-up cut short is finished, by its sign-up alone, only while the
+	// audience asks people to confirm, as it did when the person was written.
+	// Once it no longer does, the person is thanked as anyone waiting to
+	// confirm is, and nothing is written.
+	if unfinished && !pending {
+		return accepted()
+	}
 	// The member's pending half never decides (mailboxVerdict, as above); kept as in the source.
-	if found && (pending || member.SubscriptionStatus == "pending") {
+	if found && !unfinished && (pending || member.SubscriptionStatus == "pending") {
 		return accepted()
 	}
 	// The consent lands first, by the address's digest, so no person is

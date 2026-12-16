@@ -2,12 +2,15 @@ package campaigns
 
 // signup_write_phase_test.go -- a write under a sign-up's locks, once started,
 // is waited for, and commits while the locks are held: past the phase, past
-// the person leaving, and a sign-up cut short is finished by the next post.
+// the person leaving, and a sign-up cut short is finished by the next post,
+// as long as its audience asks people to confirm, or not, as it did.
 
 import (
 	"context"
 	"errors"
+	"reflect"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -189,6 +192,196 @@ func TestASignupInterruptedDuringEnrollmentResumesOnAnotherReplica(t *testing.T)
 	}
 	if more := e.writes()[writes:]; len(more) != 0 {
 		t.Errorf("the sign-up once more wrote %s", more[0].name)
+	}
+}
+
+// signupCutShort posts address to aud-1, which asks people to confirm, and
+// fails the sign-up's own write, as a node that cannot answer does: the post
+// fails, and leaves its person behind it. It answers the post, to be made
+// again.
+func signupCutShort(t *testing.T, e *signupEngine, g *fakeGate, address string) (context.Context, map[string]any) {
+	t.Helper()
+	e.audiences["aud-1"]["confirmation"] = "required"
+	e.failOnce("mutation recordNewsletterSignup", errors.New("the node could not answer"))
+	ctx, args := storefrontPost(address)
+	if _, err := signupWorker(e, g).handleSubscribe(ctx, args, 0); err == nil {
+		t.Fatal("the sign-up whose own write failed answered no error")
+	}
+	return ctx, args
+}
+
+// leftWaiting fails the test unless what address's sign-up to aud-1 left is
+// its person alone, by the sign-up's own id, waiting to confirm, with no
+// grant and no sign-up.
+func leftWaiting(t *testing.T, e *signupEngine, address string) {
+	t.Helper()
+	_, _, recipient := signupIDsOf(address)
+	if roster := e.roster(); len(roster) != 1 || bare(str(roster[0], "id")) != recipient || roster[0]["subscriptionStatus"] != "pending" {
+		t.Fatalf("the audience holds %v, want %s alone, waiting to confirm", roster, recipient)
+	}
+	if row := e.signupRow(address); row != nil {
+		t.Fatalf("the sign-up was written: %v", row)
+	}
+	if e.consentRow(address) != nil {
+		t.Fatal("a grant was written for an audience that asks people to confirm")
+	}
+}
+
+// In an audience that asks people to confirm, a sign-up cut short after its
+// person's write leaves that person waiting to confirm, and no sign-up. The
+// same post again, through another replica, finishes it: it writes the
+// sign-up alone, under its locks, naming that person, requested as of this
+// post, for no grant was given. Once more, nothing is left to write.
+func TestAWaitingSignupCutShortIsFinishedByTheSamePost(t *testing.T) {
+	const address = "straddle@example.test"
+	for _, tc := range []struct {
+		name string
+		cut  func(t *testing.T, e *signupEngine, g *fakeGate) (context.Context, map[string]any)
+	}{
+		{"its time under the locks ran out during its person's write", func(t *testing.T, e *signupEngine, g *fakeGate) (context.Context, map[string]any) {
+			shortenSignupPhase(t, 300*time.Millisecond)
+			e.audiences["aud-1"]["confirmation"] = "required"
+			entered, release := e.block("mutation addRecipient")
+			defer release()
+			// An audience with room for one: the person this sign-up adds
+			// fills it.
+			first := signupWorker(e, g)
+			first.maxAudience = 1
+			ctx, args := storefrontPost(address)
+			done := signupInBackground(first, ctx, args)
+			signupEntered(t, entered, "its person")
+			time.Sleep(400 * time.Millisecond)
+			release()
+			refusedAs(t, <-done, "Too many signups at once. Try again in a moment.")
+			return ctx, args
+		}},
+		{"its own write failed", func(t *testing.T, e *signupEngine, g *fakeGate) (context.Context, map[string]any) {
+			return signupCutShort(t, e, g, address)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := &fakeGate{}
+			e := newSignupEngine(g)
+			ctx, args := tc.cut(t, e, g)
+			leftWaiting(t, e, address)
+			_, _, recipient := signupIDsOf(address)
+
+			// The same post, through another replica, an hour on. The person
+			// is there, so the audience's ceiling, which they reached, is not
+			// counted.
+			again := signupWorker(e, g)
+			again.maxAudience = 1
+			again.now = func() time.Time { return signupNow.Add(time.Hour) }
+			before := len(e.writes())
+			nodes, err := again.handleSubscribe(ctx, args, 0)
+			if err != nil {
+				t.Fatalf("the same post again: %v", err)
+			}
+			if got := signupAnswer(t, nodes); !reflect.DeepEqual(got, map[string]any{"accepted": true}) {
+				t.Errorf("the same post again answered %v, want {accepted: true}", got)
+			}
+			var written []string
+			for _, s := range e.writes()[before:] {
+				written = append(written, s.name)
+			}
+			if !slices.Equal(written, []string{"recordNewsletterSignup"}) {
+				t.Fatalf("the same post again wrote %v, want the sign-up alone", written)
+			}
+			wrote := e.writes()[before]
+			if wrote.args["recipientId"] != recipient || wrote.args["requestedAt"] != "2026-12-15T11:00:00Z" || wrote.args["status"] != "none" ||
+				wrote.args["submissionId"] != args["submissionId"] {
+				t.Errorf("the sign-up is %v, want %s, requested at 2026-12-15T11:00:00Z with the status none, for the post's submission", wrote.args, recipient)
+			}
+			if !slices.Equal(wrote.held, signupKeys) {
+				t.Errorf("the sign-up was written while the gate held %v, want %v", wrote.held, signupKeys)
+			}
+
+			// And once more: nothing is left to write.
+			before = len(e.writes())
+			if _, err := signupWorker(e, g).handleSubscribe(ctx, args, 0); err != nil {
+				t.Fatalf("the same post once more: %v", err)
+			}
+			if more := e.writes()[before:]; len(more) != 0 {
+				t.Errorf("the same post once more wrote %s", more[0].name)
+			}
+		})
+	}
+}
+
+// Only a sign-up's own person, alone in the mailbox, waiting to confirm, with
+// no sign-up, is a sign-up cut short. Anything else the mailbox holds is
+// thanked with nothing written, as before, without the locks. So is a sign-up
+// cut short once the audience no longer asks people to confirm, once another
+// row of the mailbox appears beside its person, or once a sign-up beside the
+// post finished it while the post came to its locks: each learned under them.
+func TestOnlyASignupsOwnWaitingPersonIsFinished(t *testing.T) {
+	const address = "waiting@example.test"
+	for _, tc := range []struct {
+		name  string
+		set   func(t *testing.T, e *signupEngine, g *fakeGate) (context.Context, map[string]any)
+		locks bool // whether the post is answered under the locks
+	}{
+		{"a person of another id waiting to confirm", func(_ *testing.T, e *signupEngine, _ *fakeGate) (context.Context, map[string]any) {
+			e.audiences["aud-1"]["confirmation"] = "required"
+			e.member("r-1", address, "pending")
+			return storefrontPost(address)
+		}, false},
+		{"the sign-up's own person beside an unsubscribed row", func(t *testing.T, e *signupEngine, g *fakeGate) (context.Context, map[string]any) {
+			ctx, args := signupCutShort(t, e, g, address)
+			e.member("r-2", address, "unsubscribed")
+			return ctx, args
+		}, false},
+		{"the sign-up's own person, the audience no longer asking to confirm", func(t *testing.T, e *signupEngine, g *fakeGate) (context.Context, map[string]any) {
+			ctx, args := signupCutShort(t, e, g, address)
+			e.audiences["aud-1"]["confirmation"] = "none"
+			return ctx, args
+		}, true},
+		{"the sign-up's own person, an opted-out row added beside it meanwhile", func(t *testing.T, e *signupEngine, g *fakeGate) (context.Context, map[string]any) {
+			ctx, args := signupCutShort(t, e, g, address)
+			// Another path adds the address, unsubscribed, just after the
+			// post's first look at the mailbox: the look under the locks
+			// finds it.
+			var once sync.Once
+			e.after("query recipientInAudienceByDigest", func(context.Context, string) {
+				once.Do(func() { e.member("r-3", address, "unsubscribed") })
+			})
+			return ctx, args
+		}, true},
+		{"the sign-up's own person, finished beside the post", func(t *testing.T, e *signupEngine, g *fakeGate) (context.Context, map[string]any) {
+			ctx, args := signupCutShort(t, e, g, address)
+			// A sign-up beside this post writes the sign-up just after the
+			// post's first look at the mailbox.
+			signup, _, recipient := signupIDsOf(address)
+			var once sync.Once
+			e.after("query recipientInAudienceByDigest", func(context.Context, string) {
+				once.Do(func() {
+					e.mu.Lock()
+					defer e.mu.Unlock()
+					e.signups[signup] = map[string]any{"id": "v1:campaigns:newsletterSignup:" + signup, "recipientId": recipient, "submissionId": "beside"}
+				})
+			})
+			return ctx, args
+		}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := &fakeGate{}
+			e := newSignupEngine(g)
+			ctx, args := tc.set(t, e, g)
+			events, before := len(g.events()), len(e.writes())
+			nodes, err := signupWorker(e, g).handleSubscribe(ctx, args, 0)
+			if err != nil {
+				t.Fatalf("the post: %v", err)
+			}
+			if got := signupAnswer(t, nodes); !reflect.DeepEqual(got, map[string]any{"accepted": true}) {
+				t.Errorf("the post answered %v, want {accepted: true}", got)
+			}
+			if more := e.writes()[before:]; len(more) != 0 {
+				t.Errorf("the post wrote %s, want nothing", more[0].name)
+			}
+			if took := len(g.events()) > events; took != tc.locks {
+				t.Errorf("the post asked the gate %v, want it answered under the locks: %v", g.events()[events:], tc.locks)
+			}
+		})
 	}
 }
 
