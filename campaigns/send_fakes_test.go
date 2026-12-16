@@ -71,6 +71,12 @@ var sendWrites = map[string]struct {
 	"advanceJourneyEnrollment": {"journeyEnrollment", "enrollmentId", false},
 	"recordJourneyDrain":       {"journey", "journeyId", false},
 	"enrollJourneyRecipient":   {"journeyEnrollment", "enrollmentId", true},
+
+	// An unsubscribe page's: the account's opt-out of the mailbox, the
+	// consent withdraw, and the person's subscription.
+	"recordOrganizationSuppression": {"suppression", "suppressionId", true},
+	"recordConsentWithdraw":         {"consentEvent", "eventId", true},
+	"setRecipientSubscription":      {"recipient", "recipientId", false},
 }
 
 // sendServerOnly are the queries the engine answers only with internal
@@ -328,6 +334,12 @@ func (e *sendEngine) read(s sendStatement) ([]map[string]any, error) {
 		return one(get("customDomain", arg("domainId")), true), nil
 	case "emailLinksForAccount":
 		return one(get("emailLinks", arg("accountId")), true), nil
+	case "newsletterConsentById":
+		row := get("consentEvent", arg("eventId"))
+		return one(row, s.sees(row)), nil
+	case "audienceById":
+		row := get("audience", arg("audienceId"))
+		return one(row, s.sees(row)), nil
 	// The drain's scans, across owners: each answers the instance alone (the
 	// cluster owner), on one page, in the order of the rows' ids.
 	case "activeJourneys", "journeysToRetire":

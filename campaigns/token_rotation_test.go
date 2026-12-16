@@ -1,9 +1,15 @@
 package campaigns
 
 import (
+	"context"
 	"errors"
+	"maps"
+	"net/http"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/MemQL/Engine/component/memql"
 )
 
 // token_rotation_test.go -- rotating the link key.
@@ -183,5 +189,107 @@ func TestNoKeysConfiguredRefusesEveryToken(t *testing.T) {
 	}
 	if _, err := ParseUnsubscribeToken(nil, tok); err == nil {
 		t.Error("a token verified against an empty key ring")
+	}
+}
+
+// rotatedTo makes w read the link keys a rotation leaves: current as the key
+// links are signed with, previous as the key it replaced.
+func rotatedTo(w *Worker, current, previous string) {
+	w.secret = func(_ context.Context, name string) (string, error) {
+		switch name {
+		case linkKeySecret:
+			return current, nil
+		case previousLinkKeySecret:
+			return previous, nil
+		}
+		return "", memql.ErrVariableNotFound
+	}
+}
+
+// TestPreviousSecretUnsubscribesEndToEnd -- the link signed before the
+// rotation, through the page rather than the parser, because that is where a
+// person meets it: the opt-out happens, and the way back the page offers is
+// signed with the current key alone.
+func TestPreviousSecretUnsubscribesEndToEnd(t *testing.T) {
+	w, e, _, _ := pageWorker(t)
+	rotatedTo(w, linkSecretB, linkSecretA)
+	rr := oneClick(t, w, unsubscribeToken(t, "r1", "self", linkSecretA), selfSite)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", rr.Code, rr.Body)
+	}
+	var names []string
+	for _, s := range e.writes() {
+		names = append(names, s.name)
+	}
+	if want := []string{"recordOrganizationSuppression", "recordConsentWithdraw", "setRecipientSubscription"}; !slices.Equal(names, want) {
+		t.Errorf("a link from before the rotation wrote %v, want %v", names, want)
+	}
+	back := tokenFromLinkURL(t, wayBackIn(rr.Body.String()), "https://shop.example.test"+PreferencesPath)
+	if _, err := ParseLinkToken([]string{linkSecretB}, LinkPreferences, back, signupNow); err != nil {
+		t.Errorf("the way back does not open under the current key alone: %v", err)
+	}
+	if _, err := ParseLinkToken([]string{linkSecretA}, LinkPreferences, back, signupNow); !errors.Is(err, errUnknownLinkKey) {
+		t.Errorf("the way back under the previous key: err = %v, want errUnknownLinkKey", err)
+	}
+}
+
+// TestAnUnknownKeyIsTheInvalidPageAndOneWarning -- the page's half of
+// TestTokenNamingAnUnknownKeyIsRefusedNotCrashed. A link sealed by a key the
+// node does not hold is the invalid page, not a 500, and writes nothing; the
+// node warns once, naming the key's id and nothing of the link.
+func TestAnUnknownKeyIsTheInvalidPageAndOneWarning(t *testing.T) {
+	w, e, _, logs := pageWorker(t)
+	rotatedTo(w, linkSecretB, linkSecretA)
+	rr := oneClick(t, w, unsubscribeToken(t, "r1", "self", linkSecretC), selfSite)
+	if rr.Code != http.StatusBadRequest || rr.Body.String() != pageDocument("Unsubscribe", unsubscribeInvalidCopy) {
+		t.Fatalf("status = %d\n%s\nwant 400 and the invalid page", rr.Code, rr.Body)
+	}
+	if ran := e.statements(""); len(ran) != 0 {
+		t.Errorf("a token under an unknown key ran %d statements", len(ran))
+	}
+	records := logRecords(t, logs)
+	if len(records) != 1 {
+		t.Fatalf("logged %d records, want one warning: %s", len(records), logs)
+	}
+	record := records[0]
+	if record["level"] != "WARN" ||
+		record["msg"] != "campaigns: refused an email link signed by a key this node does not hold; os-deploy email-link-key --rotate keeps the previous key" ||
+		record["page"] != "unsubscribe" || record["keyId"] != UnsubscribeKeyID(linkSecretC) {
+		t.Errorf("the warning is %v, want the unknown key's, for the unsubscribe page, naming %s", record, UnsubscribeKeyID(linkSecretC))
+	}
+	if keys := slices.Sorted(maps.Keys(record)); !slices.Equal(keys, []string{"keyId", "level", "msg", "page", "time"}) {
+		t.Errorf("the warning carries %v, want the page and the key's id alone", keys)
+	}
+}
+
+// TestTheWarningNamesOnlyAKeyIDShapedLikeOne -- the key id goes into a log
+// line, so it is read only out of a u4 token's shape, and never echoes what a
+// sender chose; the readable formats before u4 name none.
+func TestTheWarningNamesOnlyAKeyIDShapedLikeOne(t *testing.T) {
+	token := unsubscribeToken(t, "r1", "self", linkSecretC)
+	if id := unsubscribeKeyIDOf(token); id != UnsubscribeKeyID(linkSecretC) {
+		t.Errorf("unsubscribeKeyIDOf = %q, want the id in the token, %q", id, UnsubscribeKeyID(linkSecretC))
+	}
+	if id := unsubscribeKeyIDOf(" " + token + " "); id != UnsubscribeKeyID(linkSecretC) {
+		t.Errorf("unsubscribeKeyIDOf of the token in spaces = %q, want %q", id, UnsubscribeKeyID(linkSecretC))
+	}
+	keyID := UnsubscribeKeyID(linkSecretA)
+	for name, junk := range map[string]string{
+		"not a token":                  "not-a-token",
+		"empty":                        "",
+		"a key id that is not hex":     "u4.zzzzzzzz.a",
+		"a key id in capitals":         "u4." + strings.ToUpper(keyID) + ".a",
+		"a key id of the wrong length": "u4.deadbeef00.a",
+		"too few segments":             "u4." + keyID,
+		"too many segments":            token + ".x",
+		"another version":              "u5." + strings.Join(splitLinkToken(t, token)[1:], "."),
+		"a page link":                  linkToken(t, LinkPreferences, LinkPayload{RecipientID: "r1", AccountID: "self"}, linkSecretC),
+		"a u2 token":                   signedByHand("u2", linkSecretC, testOwner, "r-1", testCampaign),
+		"the source's u3 token":        sourceU3,
+		"oversized":                    "u4." + keyID + "." + strings.Repeat("a", 5000),
+	} {
+		if id := unsubscribeKeyIDOf(junk); id != "" {
+			t.Errorf("unsubscribeKeyIDOf(%s) = %q, want empty", name, id)
+		}
 	}
 }

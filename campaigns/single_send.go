@@ -115,7 +115,9 @@ func singleSendReceiptFor(owner string, args map[string]any, opts singleSend) (*
 // owner and account are read off: the owner's retry of a failed run
 // (retryReceipt), the run's owner with the automation's account; the person
 // who asked for the retry was judged first, by their own read of the
-// automation. A new caller is named here.
+// automation. The unsubscribe page (unsubscribeMailbox), the owner and the
+// account its link's token seals; the token was opened first, and names the
+// site's account. A new caller is named here.
 //
 // A step of an automation's run (advanceEnrollment) borrows the run's owner, as
 // the run stores it, with the automation's account; the step has read the run

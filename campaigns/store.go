@@ -850,3 +850,11 @@ func (s *Store) settleDelivery(ctx context.Context, id, account string, values m
 	}
 	return s.write(instance, "settleDeferredSingleSend", id, account, values)
 }
+
+// consentExists reports whether the consent event of one id is stored, read
+// as the caller, fresh: a page writes a grant or a withdraw once, under an id
+// its decision derives, and a repeat finds it.
+func (s *Store) consentExists(ctx context.Context, eventID string) (bool, error) {
+	rows, err := s.rows(ctx, "newsletterConsentById", map[string]any{"eventId": eventID})
+	return len(rows) > 0, err
+}

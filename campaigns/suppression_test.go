@@ -3,7 +3,9 @@ package campaigns
 import (
 	"context"
 	"errors"
+	"net/http"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/MemQL/Engine/component/auth"
@@ -312,6 +314,88 @@ func TestUnsubscribeScopeCannotBeSwappedInTransit(t *testing.T) {
 	for token, want := range map[string]UnsubscribePayload{mine: organizationOptOut(), theirs: elsewhere} {
 		if got, err := ParseUnsubscribeToken(keys, token); err != nil || got != want {
 			t.Errorf("a genuine token: %+v, %v, want %+v", got, err, want)
+		}
+	}
+}
+
+// TestUnsubscribeBindsOrganizationAndMailboxEvenAfterRecipientChanges -- the
+// token seals the account and the mailbox the message went to, and the
+// opt-out is theirs whatever the person has become since: moved to another
+// account, given another address, deleted, or not readable now. Only a person
+// who still matches the token is withdrawn and unsubscribed, and a person
+// moved to another account while the page decides is not changed there: the
+// page's write states the token's account, which the guard holds to the
+// row's.
+func TestUnsubscribeBindsOrganizationAndMailboxEvenAfterRecipientChanges(t *testing.T) {
+	digest := pageDigest("r1")
+	for _, changed := range []string{"unchanged", "organization", "email", "deleted", "unreadable", "moved while deciding"} {
+		t.Run(changed, func(t *testing.T) {
+			w, e, _, _ := pageWorker(t)
+			toClientB := func(row map[string]any) { row["accountId"] = "v1:accounts:account:client-b" }
+			switch changed {
+			case "organization":
+				e.change("recipient", "r1", toClientB)
+			case "email":
+				e.change("recipient", "r1", func(row map[string]any) {
+					row["email"], row["emailDigest"] = "replacement@example.test", EmailDigest("replacement@example.test")
+				})
+			case "deleted":
+				e.removeRow("recipient", "r1")
+			case "unreadable":
+				e.failOnce("query recipientById", errors.New("storage unavailable"))
+			case "moved while deciding":
+				e.after("mutation recordConsentWithdraw", func(context.Context, string) { e.change("recipient", "r1", toClientB) })
+			}
+			rr := oneClick(t, w, unsubscribeToken(t, "r1", "self", linkSecretA), selfSite)
+
+			suppressions := e.statements("mutation recordOrganizationSuppression")
+			if len(suppressions) != 1 || str(suppressions[0].args, "suppressionId") != organizationSuppressionID("self", digest) ||
+				bare(str(suppressions[0].args, "accountId")) != "self" || str(suppressions[0].args, "emailDigest") != digest {
+				t.Fatalf("the opt-out lost the token's account and mailbox: %v", suppressions)
+			}
+			domain := ""
+			if changed == "unchanged" || changed == "moved while deciding" {
+				domain = "example.test"
+			}
+			if got := str(suppressions[0].args, "domain"); got != domain {
+				t.Errorf("domain = %q, want %q", got, domain)
+			}
+			withdraws, subscriptions := e.statements("mutation recordConsentWithdraw"), e.statements("mutation setRecipientSubscription")
+			switch changed {
+			case "unchanged":
+				if rr.Code != http.StatusOK || len(withdraws) != 1 || len(subscriptions) != 1 {
+					t.Errorf("%d, %d withdraws, %d subscription writes, want 200, 1 and 1", rr.Code, len(withdraws), len(subscriptions))
+				}
+			case "moved while deciding":
+				if rr.Code != http.StatusServiceUnavailable || len(subscriptions) != 1 || subscriptions[0].account != "self" {
+					t.Fatalf("%d with subscription writes %v, want 503 and one write stating self", rr.Code, subscriptions)
+				}
+				if row := e.row("recipient", "r1"); str(row, "subscriptionStatus") != "subscribed" || bare(str(row, "accountId")) != "client-b" {
+					t.Errorf("client-b's person is %v, want them left subscribed", row)
+				}
+			default:
+				if rr.Code != http.StatusOK || len(withdraws) != 0 || len(subscriptions) != 0 {
+					t.Errorf("%d, %d withdraws, %d subscription writes, want 200 and no change to the person", rr.Code, len(withdraws), len(subscriptions))
+				}
+			}
+		})
+	}
+}
+
+// TestFailedUnsubscribeDoesNotClaimSuccess -- an opt-out that could not be
+// read or recorded is never answered as done: the page asks to be tried
+// again, and nothing is written after the failure.
+func TestFailedUnsubscribeDoesNotClaimSuccess(t *testing.T) {
+	for _, failing := range []string{"query suppressionForOrganization", "mutation recordOrganizationSuppression"} {
+		w, e, _, _ := pageWorker(t)
+		e.failOnce(failing, errors.New("storage unavailable"))
+		rr := oneClick(t, w, unsubscribeToken(t, "r1", "self", linkSecretA), selfSite)
+		if rr.Code != http.StatusServiceUnavailable || rr.Header().Get("Retry-After") != "30" ||
+			rr.Body.String() != pageDocument("Unsubscribe", unsubscribeRetryCopy) || strings.Contains(rr.Body.String(), "<h1>Unsubscribed") {
+			t.Errorf("%s failing: %d, Retry-After %q\n%s\nwant 503, 30 and the retry page", failing, rr.Code, rr.Header().Get("Retry-After"), rr.Body)
+		}
+		if n := len(e.statements("mutation recordConsentWithdraw")) + len(e.statements("mutation setRecipientSubscription")); n != 0 {
+			t.Errorf("%s failing: %d writes after it", failing, n)
 		}
 	}
 }
