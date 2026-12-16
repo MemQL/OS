@@ -355,6 +355,10 @@ func signupInputCases() []signupCase {
 		{"an address with a less-than sign", address("a<b@example.test"), sentence},
 		{"an address with a greater-than sign", address("a>b@example.test"), sentence},
 		{"an address with a double quote", address(`"a"@example.test`), sentence},
+		// A control character inside an address that is plausible otherwise.
+		{"an address with a delete character", address("a\x7fb@example.test"), sentence},
+		{"an address with an escape character", address("a\x1bb@example.test"), sentence},
+		{"an address with a next-line character", address("a\u0085b@example.test"), sentence},
 		{"a domain with two dots in a row", address("a@example..test"), sentence},
 		{"a domain that starts with a dot", address("a@.example.test"), sentence},
 		{"a domain that ends with a dot", address("a@example.test."), sentence},

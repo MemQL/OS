@@ -416,8 +416,10 @@ func (w *Worker) handleSubscribe(ctx context.Context, args map[string]any, _ int
 	}
 	address := NormalizeEmail(argString(args, "email"))
 	name := strings.TrimSpace(argString(args, "displayName"))
-	if !plausibleAddress(address) || len(address) > 320 || len(name) > 120 || strings.IndexFunc(name, unicode.IsControl) >= 0 ||
-		argString(args, "consent") != "yes" {
+	// Neither the address nor the name may hold a control character, for
+	// both are kept and shown.
+	if !plausibleAddress(address) || len(address) > 320 || strings.IndexFunc(address, unicode.IsControl) >= 0 ||
+		len(name) > 120 || strings.IndexFunc(name, unicode.IsControl) >= 0 || argString(args, "consent") != "yes" {
 		return nil, errSignupInput
 	}
 	if w.hold == nil {
