@@ -11,9 +11,10 @@ package live
 // nobody is asked to confirm or welcomed again; a person already here keeps
 // their rows. Moving the same file again writes only what is missing, an
 // opt-out made there since among it. A person who confirmed there after the
-// automations here were turned on enters, at the move, the one a confirmation
-// starts. A record the move refuses is named by its number and the instance's
-// reference alone. No node's log and nothing os-deploy prints holds an
+// automations here were turned on, and whom the scan can no longer reach once
+// someone confirmed here, enters at the move the one a confirmation starts. A
+// record the move refuses is named by its number and the instance's reference
+// alone. No node's log and nothing os-deploy prints holds an
 // address. The instance's ACS resource is journeysACS.
 
 import (
@@ -684,16 +685,48 @@ func TestMovePeopleLive(t *testing.T) {
 		t.Errorf("doubted was sent %d POSTs, want none", n)
 	}
 
-	// (Ruling C9-F-6) confirmer, pending there when its automations were
-	// paused for the move and confirmed there after later was turned on here,
-	// moves on its own: subscribed, with its grant, its welcome run waiting at
-	// its confirmation, made due by it, and no run of later. The move enrolls it
-	// in later, counted among the runs, open: read back as the owner before any
-	// sweep, the run is at later's first step, triggered at confirmer's
-	// confirmation as stored. Sweeps send confirmer its welcome once, later-1
-	// once its first step's wait is over, and never ask it to confirm.
+	// (Rulings C9-F-6 and C9-F-6a) confirmer was pending there when its
+	// automations were paused for the move, and confirmed there after later was
+	// turned on here. More than two minutes after that, here, who signed up
+	// through the form in step 2, confirms through the link its confirmation
+	// carried, and a sweep enrolls it in later, triggered at its confirmation:
+	// later's scan now looks back from there less two minutes (C4's lag), past
+	// confirmer's confirmation, and can never reach confirmer.
+	const lookBackLag = 2 * time.Minute
 	confirmerJoin, confirmerConfirm := micro(time.Now().Add(-10*day)), micro(a.Add(3*time.Second))
 	confirmerGrant := second(parsed(confirmerConfirm))
+	time.Sleep(time.Until(parsed(confirmerConfirm).Add(lookBackLag + 10*time.Second)))
+	hereLink, err := campaigns.ConfirmURL(shopHost, liveLinkKey(t, ctx, bff, "EMAIL_LINK_KEY"), campaigns.LinkPayload{OwnerUserID: nl.ownerID,
+		RecipientID: recipientOf("here"), AccountID: "self", EmailDigest: campaigns.EmailDigest(address("here")), ExpiresAt: time.Now().Add(7 * day).Unix()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hereConfirm, _ := url.Parse(hereLink)
+	pressed := askSite(t, ctx, publicA, shopHost, http.MethodPost, hereConfirm.RequestURI(),
+		url.Values{"token": {hereConfirm.Query().Get("token")}, "action": {"confirm"}}.Encode(), map[string]string{"Content-Type": "application/x-www-form-urlencoded"})
+	if pressed.code != http.StatusOK {
+		t.Fatalf("here's confirm answered %d, want 200", pressed.code)
+	}
+	round("after here confirmed")
+	hereConfirmed := instant(one("recipientById", "recipientId", recipientOf("here"), "here")["confirmedAt"])
+	var hereLater map[string]any
+	for _, row := range runsOf("here") {
+		if bare(row["journeyId"]) == bare(later) {
+			hereLater = row
+		}
+	}
+	if hereLater == nil || !instant(hereLater["triggeredAt"]).Equal(hereConfirmed) || !hereConfirmed.After(parsed(confirmerConfirm).Add(lookBackLag)) {
+		t.Fatalf("here holds a run of later: %v, triggered at its confirmation: %v, past confirmer's by more than the lag: %v; want all three",
+			hereLater != nil, hereLater != nil && instant(hereLater["triggeredAt"]).Equal(hereConfirmed), hereConfirmed.After(parsed(confirmerConfirm).Add(lookBackLag)))
+	}
+
+	// confirmer then moves on its own: subscribed, with its grant, its welcome
+	// run waiting at its confirmation, made due by it, and no run of later. The
+	// move enrolls it in later, counted among the runs, open: read back as the
+	// owner before any sweep, the run is at later's first step, triggered at
+	// confirmer's confirmation as stored. Sweeps send confirmer its welcome once,
+	// later-1 once its first step's wait is over, and never ask it to confirm;
+	// here goes on in later too.
 	confirmerSignup := signedUp(confirmerJoin)
 	confirmerSignup["status"] = "pending"
 	confirmerWelcome := run("welcome", "waiting", "confirm", 0, confirmerJoin, "")
@@ -734,6 +767,9 @@ func TestMovePeopleLive(t *testing.T) {
 		acs.postsWithSubject(address("confirmer"), confirmSubject); ones != 1 || welcomes != 1 || asks != 0 {
 		t.Errorf("confirmer was sent later-1 %d times, its welcome %d and the confirmation %d; want later-1 and the welcome once each, and no confirmation",
 			ones, welcomes, asks)
+	}
+	if n := acs.postsWithSubject(address("here"), laterOne); n != 1 {
+		t.Errorf("here was sent later-1 %d times, want once", n)
 	}
 	noTemplateTwice("by the end")
 
@@ -799,5 +835,5 @@ func TestMovePeopleLive(t *testing.T) {
 			}
 		}
 	}
-	t.Logf("five people, one in doubt and a late confirmer moved as the owner who bound the newsletter, counted alone; late's due step went once, late; partway's went when due, once; nobody was asked to confirm again; the same move again wrote nothing, and an opt-out there moved onto the rows here; the late confirmer entered later at the move and was sent later-1 once; a record the move refused was named by its number and the instance's reference alone")
+	t.Logf("five people, one in doubt and a late confirmer moved as the owner who bound the newsletter, counted alone; late's due step went once, late; partway's went when due, once; nobody was asked to confirm again; the same move again wrote nothing, and an opt-out there moved onto the rows here; the late confirmer, whom the scan could no longer reach once here confirmed, entered later at the move and was sent later-1 once; a record the move refused was named by its number and the instance's reference alone")
 }
