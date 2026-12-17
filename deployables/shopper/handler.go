@@ -62,10 +62,12 @@ type Site struct {
 	StoreID     string // as the binding in force holds it
 	Enabled     bool   // the site's shopperForms
 	Sandbox     bool
+	Host        string // the canonical host the site was found for: its hostname, a live custom domain, or its sandbox host
 }
 
-// Handler serves the forms and reads apps declare, for one site at a time, and
-// runs each declared construct as the site's owner.
+// Handler serves the forms and reads apps declare, and the pages apps
+// register, for one site at a time, and runs each declared construct as the
+// site's owner.
 type Handler struct {
 	// Engine runs the declared constructs. Required.
 	Engine Executor
@@ -74,6 +76,9 @@ type Handler struct {
 	Limits *Limits
 	Logger *slog.Logger     // nil means slog.Default()
 	Now    func() time.Time // nil means time.Now
+	// Pages serves the registered page sets, by App, as BindPages binds them.
+	// Nil: every page path is the plain 404.
+	Pages map[string]PageServer
 }
 
 func (h Handler) logger() *slog.Logger {
@@ -129,11 +134,20 @@ func parseSurfacePath(p string) (app, name string, form, ok bool) {
 var formOrigins = http.NewCrossOriginProtection()
 
 // Serve answers one request for a surface path on site. Each refusal ends the
-// request, and every refusal comes before the construct runs.
+// request, and every refusal comes before the construct runs. A page path
+// goes to its own branch first (servePage), and none of the steps below
+// applies to it.
 func (h Handler) Serve(w http.ResponseWriter, r *http.Request, site Site) {
-	// 1. Route. The path is cleaned as the sites node cleans it to decide the
-	// request is the surface's.
-	app, name, isForm, ok := parseSurfacePath(path.Clean(r.URL.Path))
+	// The path is cleaned as the sites node cleans it to decide the request is
+	// the surface's.
+	route := path.Clean(r.URL.Path)
+	if set, ok := pageApp(route); ok {
+		h.servePage(w, r, site, set)
+		return
+	}
+
+	// 1. Route.
+	app, name, isForm, ok := parseSurfacePath(route)
 	if !ok {
 		notFound(w, r)
 		return
@@ -210,6 +224,33 @@ func (h Handler) Serve(w http.ResponseWriter, r *http.Request, site Site) {
 		return
 	}
 	h.serveRead(w, r, site, read)
+}
+
+// servePage is Serve's branch for a page of the set the path names. No server
+// bound for the set, or a sandbox host, is the plain 404, and a method other
+// than GET, HEAD and POST is 405. Otherwise the set's server is handed the
+// request as it arrived and the page's two budgets, of which the branch
+// spends nothing: the page spends once it has checked its token. The switch,
+// the owner, the store, the cross-origin check and the size cap play no part:
+// the token is a page's only authority, no cookie rides a page, a provider's
+// one-click comes from no page at all, and the page caps its own form.
+func (h Handler) servePage(w http.ResponseWriter, r *http.Request, site Site, set string) {
+	serve := h.Pages[set]
+	if serve == nil || site.Sandbox {
+		notFound(w, r)
+		return
+	}
+	switch r.Method {
+	case http.MethodGet, http.MethodHead, http.MethodPost:
+	default:
+		w.Header().Set("Allow", "GET, HEAD, POST")
+		w.Header().Set("Cache-Control", "no-store")
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	// The address the forms' and reads' limit counts, step 6.
+	client, _ := clientaddr.FromRequest(r)
+	serve(w, r, site, pageGuard{h: h, w: w, siteID: site.ID, client: client.Unmap()})
 }
 
 // serveForm takes a form post from its values to its answer, steps 7 to 10.

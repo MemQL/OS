@@ -155,6 +155,75 @@ func TestAtTheBoundANewAddressIsRefusedAndHeldOnesKeepTheirBudget(t *testing.T) 
 	}
 }
 
+// The pages' two budgets come from the environment: a positive integer, else
+// 120 for a site and address and 10 for a link.
+func TestThePageBudgetsComeFromTheEnvironment(t *testing.T) {
+	now := time.Now()
+	// allowed is how many times allow passes before it refuses, up to 1000.
+	allowed := func(allow func() bool) int {
+		n := 0
+		for n < 1000 && allow() {
+			n++
+		}
+		return n
+	}
+	check := func(name string, address, link int) {
+		t.Helper()
+		l := LimitsFromEnv()
+		if got := allowed(func() bool { return l.AllowPage("site", testClient, now) }); got != address {
+			t.Errorf("%s: an address passed %d times before its refusal, want %d", name, got, address)
+		}
+		if got := allowed(func() bool { return l.AllowPageToken("k", now) }); got != link {
+			t.Errorf("%s: a link passed %d times before its refusal, want %d", name, got, link)
+		}
+	}
+	check("unset", 120, 10)
+	for _, v := range []string{"0", "-3", "x"} {
+		t.Setenv("MEMQL_EMAIL_PAGE_RATE_PER_MINUTE", v)
+		t.Setenv("MEMQL_EMAIL_PAGE_TOKEN_RATE_PER_MINUTE", v)
+		check(v, 120, 10)
+	}
+	t.Setenv("MEMQL_EMAIL_PAGE_RATE_PER_MINUTE", "2")
+	t.Setenv("MEMQL_EMAIL_PAGE_TOKEN_RATE_PER_MINUTE", "2")
+	check("2", 2, 2)
+}
+
+// At its bound the link budget lets a new link pass, uncounted and not held,
+// where every address budget refuses a new address: only the instance mints a
+// link that verifies, and refusing one could refuse an unsubscribe. A held
+// link past its budget is still refused.
+func TestAtTheBoundANewLinkPasses(t *testing.T) {
+	l := NewLimits(10, 240)
+	now := time.Now()
+	l.pageTokens.maxSize, l.pages.maxSize = 2, 2
+	for i := 0; i < defaultPageTokenRate; i++ {
+		if !l.AllowPageToken("held", now) {
+			t.Fatalf("the link's request %d was refused inside its budget", i+1)
+		}
+	}
+	if !l.AllowPageToken("second", now) {
+		t.Fatal("a second link was refused below the bound")
+	}
+	for _, key := range []string{"third", "fourth", "third"} {
+		if !l.AllowPageToken(key, now) {
+			t.Fatalf("the new link %s was refused at the bound", key)
+		}
+	}
+	if _, held := l.pageTokens.entries["third"]; held || l.pageTokens.size() != 2 {
+		t.Fatalf("the bucket holds %d links, the third among them: %t; want the first two alone", l.pageTokens.size(), held)
+	}
+	if l.AllowPageToken("held", now) {
+		t.Fatal("a held link past its budget passed at the bound")
+	}
+	first, second := netip.MustParseAddr("203.0.113.1"), netip.MustParseAddr("203.0.113.2")
+	if !l.AllowPage("site", first, now) || !l.AllowPage("site", second, now) {
+		t.Fatal("an address was refused below the bound")
+	}
+	if l.AllowPage("site", netip.MustParseAddr("203.0.113.3"), now) {
+		t.Fatal("a third address passed at the bound")
+	}
+}
+
 func TestBothBudgetsForgetIdleKeys(t *testing.T) {
 	l := NewLimits(2, 2)
 	now := time.Now()

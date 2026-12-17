@@ -9,7 +9,10 @@ package campaigns
 // verified one from its link's. Only a POST changes anything, and it decides
 // under the person's and the mailbox's keys, through a store that asks before
 // each write whether they are still held. No page logs a URL, a query string,
-// a form value, a page, a token, a person's id or a mailbox's digest.
+// a form value, a page, a token, a person's id or a mailbox's digest. The
+// sites node serves the pages through the shopper surface: the app registers
+// the four under /_memql/email/, and the node binds them once (bindEmailPages)
+// and admits them on a site's production hosts alone.
 
 import (
 	"context"
@@ -24,8 +27,36 @@ import (
 	"strings"
 	"time"
 
+	"github.com/MemQL/Engine/app"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/deployables/shopper"
 )
+
+// The pages an email links to, as the shopper surface serves them. The sites
+// node binds them before the app's own wiring hands the worker its link key
+// (wireCampaigns); a page reads the key when it serves a request, after every
+// wiring has run, so the order does not matter.
+func init() {
+	shopper.RegisterPages(shopper.Pages{App: "email", Names: []string{"unsubscribe", "confirm", "preferences", "view"}, Bind: bindEmailPages})
+}
+
+// bindEmailPages is the email pages' server on the node w wires: its worker's.
+func bindEmailPages(w *app.Wiring) (shopper.PageServer, error) {
+	worker, ok := w.Plugin("campaigns").(*Worker)
+	if !ok {
+		return nil, errors.New("campaigns provider unavailable")
+	}
+	return worker.pageServer(), nil
+}
+
+// pageServer serves w's pages for the site the sites node found, as it found
+// it: its id, its account and the host the request came to, under the
+// surface's two budgets.
+func (w *Worker) pageServer() shopper.PageServer {
+	return func(rw http.ResponseWriter, r *http.Request, site shopper.Site, limit shopper.PageLimit) {
+		w.servePage(rw, r, pageSite{site.ID, site.AccountID, site.Host}, limit)
+	}
+}
 
 // pageSite is the site the sites node found for a request's host: its id, its
 // account and the host the request came to. Nothing in it is read from the
@@ -52,9 +83,9 @@ const pageCSP = "default-src 'none'; style-src 'unsafe-inline'; form-action 'sel
 // pageContact is the sentence a page that cannot help ends with.
 const pageContact = `<p>You can reply to the email this link came from.</p>`
 
-// pageLimit is a request's two budgets, as the shopper surface gives them.
-// Each answers false once it has written the 429, and the page then writes
-// nothing more.
+// pageLimit is a request's two budgets, as the shopper surface gives them
+// (shopper.PageLimit). Each answers false once it has written the 429, and
+// the page then writes nothing more.
 type pageLimit interface {
 	// Unverified spends one of the site and the address's budget: a request
 	// with no token or a bad one.

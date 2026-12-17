@@ -16,6 +16,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -109,6 +110,28 @@ func sourceAddress(t *testing.T) string {
 	}
 	return addr
 }
+
+// nodeLogs are the log files of the nodes each test started, by test.
+var nodeLogs = struct {
+	sync.Mutex
+	paths map[*testing.T][]string
+}{paths: map[*testing.T][]string{}}
+
+// recordNodeLog notes path as the log file of a node t started.
+func recordNodeLog(t *testing.T, path string) {
+	nodeLogs.Lock()
+	defer nodeLogs.Unlock()
+	nodeLogs.paths[t] = append(nodeLogs.paths[t], path)
+}
+
+// nodeLogPaths are the log files of the nodes t started, in the order it
+// started them.
+func nodeLogPaths(t *testing.T) []string {
+	nodeLogs.Lock()
+	defer nodeLogs.Unlock()
+	return slices.Clone(nodeLogs.paths[t])
+}
+
 func startSourceTestNode(t *testing.T, ctx context.Context, kind string) (*app.Node, string, string) {
 	t.Helper()
 	httpAddr, grpcAddr := sourceAddress(t), sourceAddress(t)
@@ -119,6 +142,7 @@ func startSourceTestNode(t *testing.T, ctx context.Context, kind string) (*app.N
 	if err != nil {
 		t.Fatal(err)
 	}
+	recordNodeLog(t, f.Name())
 	t.Cleanup(func() {
 		defer f.Close()
 		if t.Failed() {

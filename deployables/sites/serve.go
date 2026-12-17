@@ -33,10 +33,11 @@ type Handler struct {
 	AuthorizeSandbox func(http.ResponseWriter, *http.Request, app.Row) bool
 	// Shopper answers a request for one of a site's forms or reads, whatever
 	// its method, once the site is found and served at the request's host and,
-	// on its sandbox host, the visitor admitted. row is the site as found for
-	// that host: on a sandbox host, the sandbox's own view, whose binding is
-	// the preview binding. Without it those paths are refused as every other
-	// system path is.
+	// on its sandbox host, the visitor admitted; and a request for one of the
+	// pages apps register, the same way, on a production host alone. row is
+	// the site as found for that host: on a sandbox host, the sandbox's own
+	// view, whose binding is the preview binding. Without it those paths are
+	// refused as every other system path is.
 	Shopper func(w http.ResponseWriter, r *http.Request, row app.Row, sandbox bool)
 }
 
@@ -116,11 +117,13 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	route := path.Clean(r.URL.Path)
 	exchange := r.Method == http.MethodPost && r.URL.EscapedPath() == SandboxEnterPath
 	page := sandbox && enterFile(r) != nil
-	// A site's forms and reads are the system calls this node implements. The
-	// surface answers them, and decides their method, after the same checks as
-	// any other request.
+	// A site's forms and reads, and the pages apps register, are the system
+	// calls this node implements. The surface answers them, and decides their
+	// method, after the same checks as any other request. A page is never
+	// served on a sandbox host: there its path is refused as every other
+	// system path is, before the site is looked up or the visitor admitted.
 	_, shopperPath := shopper.IsSurfacePath(route)
-	surface := shopperPath && h.Shopper != nil
+	surface := (shopperPath || !sandbox && shopper.IsPagePath(route)) && h.Shopper != nil
 	if !exchange && !page && !surface && (route == SystemPath || strings.HasPrefix(route, SystemPath+"/")) {
 		w.Header().Set("Cache-Control", "no-store")
 		http.NotFound(w, r)

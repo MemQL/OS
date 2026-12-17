@@ -5,10 +5,13 @@ package campaigns
 // page reads. The sites are the rows the sites node finds for a request's
 // host. Tokens are minted as a step mints them, for owner-1 as the rows spell
 // the owner (stepOwner). A request goes to the page as a browser or a mail
-// client sends it, with a budget that records what the page spent.
+// client sends it, with a budget that records what the page spent, or through
+// the shopper surface a sites node serves the pages on (pageSurface), with
+// the budgets it keeps.
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"html"
 	"io"
@@ -20,6 +23,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/MemQL/OS/deployables/shopper"
 )
 
 // pageJoined is when r1 and p1 joined their audiences, an hour before the
@@ -208,7 +213,17 @@ func oneClickForm() url.Values { return url.Values{"List-Unsubscribe": {"One-Cli
 
 func sendPageRequest(t *testing.T, w *Worker, limit *fakeLimit, method, path, token string, form url.Values, site pageSite, header map[string]string) *httptest.ResponseRecorder {
 	t.Helper()
-	target := "https://" + site.Host + path
+	r := pageRequest(method, site.Host, path, token, form, header)
+	rr := httptest.NewRecorder()
+	limit.rw = rr
+	w.servePage(rr, r, site, limit)
+	return rr
+}
+
+// pageRequest is one request to the page at path on host, as askPage
+// describes it.
+func pageRequest(method, host, path, token string, form url.Values, header map[string]string) *http.Request {
+	target := "https://" + host + path
 	if token != "" {
 		target += "?token=" + url.QueryEscape(token)
 	}
@@ -227,10 +242,43 @@ func sendPageRequest(t *testing.T, w *Worker, limit *fakeLimit, method, path, to
 		}
 		r.Header.Set(name, value)
 	}
+	return r
+}
+
+// surfaceSite is self's s1 as the sites node hands it to the shopper surface
+// on shop.example.test, its forms switched off.
+var surfaceSite = shopper.Site{ID: selfSite.ID, AccountID: selfSite.AccountID, Host: selfSite.Host}
+
+// pageSurface is the shopper surface a sites node serves w's pages through:
+// the forms' and reads' budgets of NewLimits(10, 240), the pages' own at
+// their defaults, the worker's clock, so a test that moves w.now moves both,
+// and the email pages bound to w.
+func pageSurface(t *testing.T, w *Worker) shopper.Handler {
+	t.Helper()
+	return shopper.Handler{
+		Limits: shopper.NewLimits(10, 240),
+		Now:    func() time.Time { return w.now() },
+		Pages:  map[string]shopper.PageServer{"email": w.pageServer()},
+	}
+}
+
+// askSurface sends one request to the page at path through the surface h for
+// site, as askPage sends it, from the address remote, or from
+// 198.51.100.7:40000 when remote is "".
+func askSurface(t *testing.T, h shopper.Handler, site shopper.Site, method, path, token string, form url.Values, remote string) *httptest.ResponseRecorder {
+	t.Helper()
+	r := pageRequest(method, site.Host, path, token, form, nil)
+	r.RemoteAddr = cmp.Or(remote, "198.51.100.7:40000")
 	rr := httptest.NewRecorder()
-	limit.rw = rr
-	w.servePage(rr, r, site, limit)
+	h.Serve(rr, r, site)
 	return rr
+}
+
+// oneClickThrough POSTs a mail client's one-click unsubscribe through the
+// surface h for surfaceSite, from remote (askSurface).
+func oneClickThrough(t *testing.T, h shopper.Handler, token, remote string) *httptest.ResponseRecorder {
+	t.Helper()
+	return askSurface(t, h, surfaceSite, http.MethodPost, UnsubscribePath, token, oneClickForm(), remote)
 }
 
 // The unsubscribe page's copy, the source's, byte for byte.

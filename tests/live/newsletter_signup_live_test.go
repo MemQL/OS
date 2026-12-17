@@ -658,6 +658,7 @@ func startNewsletterSitesNode(t *testing.T, ctx context.Context, id string) (*ap
 	if err != nil {
 		t.Fatal(err)
 	}
+	recordNodeLog(t, f.Name())
 	t.Cleanup(func() {
 		defer f.Close()
 		if !t.Failed() {

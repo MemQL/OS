@@ -37,8 +37,13 @@ func wireSites(w *app.Wiring) error {
 	if err != nil {
 		return err
 	}
+	// The pages apps register are bound once, here.
+	pages, err := shopper.BindPages(w)
+	if err != nil {
+		return err
+	}
 	// A site's forms and reads run on this node's own engine.
-	surface := shopper.Handler{Engine: w.PluginContext().Engine, Limits: shopper.LimitsFromEnv(), Logger: w.Logger()}
+	surface := shopper.Handler{Engine: w.PluginContext().Engine, Limits: shopper.LimitsFromEnv(), Logger: w.Logger(), Pages: pages}
 	names := w.Hostnames()
 	h := sites.Handler{Files: files, Runtime: runtime.Serve, AuthorizeSandbox: gate, Shopper: shopperHook(surface.Serve), Lookup: func(ctx context.Context, host string) (app.Row, bool, error) {
 		id, ok, err := names.Holder(ctx, host)
@@ -58,10 +63,13 @@ func wireSites(w *app.Wiring) error {
 	return nil
 }
 
-// shopperHook hands a request for a site's forms or reads to serve, with the
-// request as it arrived and the site as the sites node found it for the
-// request's host. The store is the one the row's binding names, which on a
-// sandbox host is the preview binding. The switch is on only when it is true.
+// shopperHook hands a request for a site's forms, reads or pages to serve,
+// with the request as it arrived and the site as the sites node found it for
+// the request's host. The store is the one the row's binding names, which on
+// a sandbox host is the preview binding. The switch is on only when it is
+// true. The host is the row's hostname, which the node checked against the
+// request's: the site's own, a live custom domain (aliasRow) or its sandbox
+// host (sandboxRow).
 func shopperHook(serve func(http.ResponseWriter, *http.Request, shopper.Site)) func(http.ResponseWriter, *http.Request, app.Row, bool) {
 	return func(w http.ResponseWriter, r *http.Request, row app.Row, sandbox bool) {
 		binding, _ := row.Fields["binding"].(map[string]any)
@@ -72,6 +80,7 @@ func shopperHook(serve func(http.ResponseWriter, *http.Request, shopper.Site)) f
 			StoreID:     siteText(binding, "storeId"),
 			Enabled:     row.Fields["shopperForms"] == true,
 			Sandbox:     sandbox,
+			Host:        siteText(row.Fields, "hostname"),
 		})
 	}
 }

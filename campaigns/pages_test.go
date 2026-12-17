@@ -5,8 +5,9 @@ package campaigns
 // account or no mailbox is not valid; a node that reads no link key asks to be
 // tried again, and never calls a link bad; a page spends a budget only once it
 // has checked its token, a verified token from its link's budget and anything
-// else from its address's; and no page logs a token, a person's id or a
-// mailbox's digest.
+// else from its address's; no page logs a token, a person's id or a
+// mailbox's digest; and the sites node serves the pages through the shopper
+// surface, under the budgets it keeps.
 
 import (
 	"context"
@@ -25,6 +26,7 @@ import (
 	"time"
 
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/deployables/shopper"
 )
 
 // noAccountSite is a site that names no account.
@@ -915,5 +917,163 @@ func TestPagesNameAnOrganizationTheOwnerDidNotCreate(t *testing.T) {
 		if read.user != "system:campaigns:accounts" || !read.synthetic {
 			t.Errorf("the name was read as %q (synthetic %v), want the instance's system:campaigns:accounts", read.user, read.synthetic)
 		}
+	}
+}
+
+// TestTheRegisteredPagesAreTheLinksPaths -- the sites node admits the paths
+// the app registers, and they are the four a message's links name, and no
+// other under them.
+func TestTheRegisteredPagesAreTheLinksPaths(t *testing.T) {
+	for _, path := range []string{UnsubscribePath, ConfirmPath, PreferencesPath, ViewPath} {
+		if !shopper.IsPagePath(path) {
+			t.Errorf("%s is not a page the sites node admits", path)
+		}
+	}
+	if shopper.IsPagePath("/_memql/email/other") {
+		t.Error("/_memql/email/other is a page the sites node admits")
+	}
+}
+
+// TestTheBoundServerServesTheSiteAsFound -- the server a sites node binds
+// serves the site the node found for the request's host: r1's unsubscribe
+// page, and its way back on that host, whichever of the account's it is. On a
+// site of another account, the plain 404.
+func TestTheBoundServerServesTheSiteAsFound(t *testing.T) {
+	w, e, _, _ := pageWorker(t)
+	h := pageSurface(t, w)
+	token := unsubscribeToken(t, "r1", "self", linkSecretA)
+	if rr := askSurface(t, h, surfaceSite, http.MethodGet, UnsubscribePath, token, nil, ""); rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), "Unsubscribe me") {
+		t.Fatalf("GET: %d\n%s\nwant 200 and the button", rr.Code, rr.Body)
+	}
+	rr := oneClickThrough(t, h, token, "")
+	if rr.Code != http.StatusOK || len(e.writes()) != 3 {
+		t.Fatalf("POST: %d with %d writes, want 200 and 3", rr.Code, len(e.writes()))
+	}
+	back := tokenFromLinkURL(t, wayBackIn(rr.Body.String()), "https://shop.example.test"+PreferencesPath)
+	if _, err := ParseLinkToken([]string{linkSecretA}, LinkPreferences, back, signupNow); err != nil {
+		t.Errorf("the way back on shop.example.test does not open: %v", err)
+	}
+	more := shopper.Site{ID: moreSite.ID, AccountID: moreSite.AccountID, Host: moreSite.Host}
+	rr = askSurface(t, h, more, http.MethodPost, UnsubscribePath, token, oneClickForm(), "")
+	if rr.Code != http.StatusOK {
+		t.Fatalf("POST on more.example.test: %d, want 200", rr.Code)
+	}
+	tokenFromLinkURL(t, wayBackIn(rr.Body.String()), "https://more.example.test"+PreferencesPath)
+	other := surfaceSite
+	other.AccountID = clientBSite.AccountID
+	for _, method := range []string{http.MethodGet, http.MethodPost} {
+		var form url.Values
+		if method == http.MethodPost {
+			form = oneClickForm()
+		}
+		rr := askSurface(t, h, other, method, UnsubscribePath, token, form, "")
+		if rr.Code != http.StatusNotFound || rr.Body.String() != "404 page not found\n" || rr.Header().Get("Cache-Control") != "no-store" {
+			t.Errorf("%s on client-b's site: %d, Cache-Control %q, %q; want the plain no-store 404", method, rr.Code, rr.Header().Get("Cache-Control"), rr.Body)
+		}
+	}
+	if len(e.writes()) != 3 {
+		t.Errorf("client-b's site wrote %d more", len(e.writes())-3)
+	}
+}
+
+// TestAProvidersOneClickBurstIsNeverLimited -- a mail provider posts many
+// people's one-click unsubscribes from a few addresses. Each link verifies,
+// so none spends its address's budget: 200 from one address all unsubscribe.
+func TestAProvidersOneClickBurstIsNeverLimited(t *testing.T) {
+	w, e, _, _ := pageWorker(t)
+	h := pageSurface(t, w)
+	var tokens []string
+	for i := 1; i <= 200; i++ {
+		id := fmt.Sprintf("r%03d", i)
+		address := id + "@example.test"
+		row := sendRecipientRow(id, "self", address, "subscribed")
+		row["audienceId"] = "v1:campaigns:audience:a1"
+		row["joinedAt"] = pageJoined.Format(time.RFC3339Nano)
+		e.setRow("recipient", row)
+		tokens = append(tokens, mustMintUnsubscribe(t, linkSecretA, UnsubscribePayload{
+			OwnerUserID: stepOwner, RecipientID: id, AccountID: "self", EmailDigest: EmailDigest(address),
+		}))
+	}
+	for i, token := range tokens {
+		if rr := oneClickThrough(t, h, token, ""); rr.Code != http.StatusOK {
+			t.Fatalf("one-click %d of 200: %d %s, want 200", i+1, rr.Code, rr.Header().Get("X-Memql-Shopper-Refusal"))
+		}
+	}
+	written := map[string]int{}
+	for _, s := range e.writes() {
+		written[s.name]++
+	}
+	if want := map[string]int{"recordOrganizationSuppression": 200, "recordConsentWithdraw": 200, "setRecipientSubscription": 200}; !maps.Equal(written, want) {
+		t.Fatalf("the burst wrote %v, want %v", written, want)
+	}
+}
+
+// TestOneLinkPastItsOwnBudgetIs429 -- one link spends its own budget, 10 a
+// minute, from every address: the eleventh POST is the surface's 429, for
+// which nothing is read but the key ring and nothing is held or written.
+// Another link from that address still answers, and the link does again a
+// minute on.
+func TestOneLinkPastItsOwnBudgetIs429(t *testing.T) {
+	w, e, g, _ := pageWorker(t)
+	h := pageSurface(t, w)
+	token := unsubscribeToken(t, "r1", "self", linkSecretA)
+	from := func(i int) string { return fmt.Sprintf("198.51.100.%d:40000", i) }
+	for i := 1; i <= 10; i++ {
+		if rr := oneClickThrough(t, h, token, from(i)); rr.Code != http.StatusOK {
+			t.Fatalf("one-click %d from its own address: %d, want 200", i, rr.Code)
+		}
+	}
+	ran, held := len(e.statements("")), len(g.events())
+	rr := oneClickThrough(t, h, token, from(11))
+	if rr.Code != http.StatusTooManyRequests || rr.Header().Get("X-Memql-Shopper-Refusal") != "rate_limited" {
+		t.Fatalf("the eleventh one-click: %d with the refusal %q, want 429 rate_limited", rr.Code, rr.Header().Get("X-Memql-Shopper-Refusal"))
+	}
+	if len(e.statements("")) != ran || len(g.events()) != held {
+		t.Fatalf("the refused one-click ran %d statements and took keys %v", len(e.statements(""))-ran, g.events()[held:])
+	}
+	var names []string
+	for _, s := range e.writes() {
+		names = append(names, s.name)
+	}
+	if want := []string{"recordOrganizationSuppression", "recordConsentWithdraw", "setRecipientSubscription"}; !slices.Equal(names, want) {
+		t.Fatalf("the link wrote %v, want the first one-click's %v alone", names, want)
+	}
+	if rr := oneClickThrough(t, h, unsubscribeToken(t, "p1", "self", linkSecretA), from(11)); rr.Code != http.StatusOK {
+		t.Fatalf("p1's one-click from the eleventh address: %d, want 200", rr.Code)
+	}
+	w.now = func() time.Time { return signupNow.Add(time.Minute) }
+	if rr := oneClickThrough(t, h, token, from(11)); rr.Code != http.StatusOK {
+		t.Fatalf("r1's one-click a minute on: %d, want 200", rr.Code)
+	}
+}
+
+// TestBadTokensFromOneAddressAre429OnThe121st -- a link that does not verify
+// spends its address's budget, 120 a minute: the 121st from one address is
+// the surface's 429. A link that verifies from that address still answers, as
+// a bad one from another address does.
+func TestBadTokensFromOneAddressAre429OnThe121st(t *testing.T) {
+	w, e, _, _ := pageWorker(t)
+	h := pageSurface(t, w)
+	tampered := func() string {
+		token := unsubscribeToken(t, "r1", "self", linkSecretA)
+		return token[:len(token)-1]
+	}
+	for i := 1; i <= 121; i++ {
+		rr := oneClickThrough(t, h, tampered(), "")
+		if i <= 120 && (rr.Code != http.StatusBadRequest || rr.Body.String() != pageDocument("Unsubscribe", unsubscribeInvalidCopy)) {
+			t.Fatalf("tampered token %d: %d\n%s\nwant 400 and the invalid page", i, rr.Code, rr.Body)
+		}
+		if i == 121 && (rr.Code != http.StatusTooManyRequests || rr.Header().Get("X-Memql-Shopper-Refusal") != "rate_limited") {
+			t.Fatalf("tampered token 121: %d with the refusal %q, want 429 rate_limited", rr.Code, rr.Header().Get("X-Memql-Shopper-Refusal"))
+		}
+	}
+	if len(e.statements("")) != 0 {
+		t.Fatalf("tampered tokens ran %d statements", len(e.statements("")))
+	}
+	if rr := oneClickThrough(t, h, unsubscribeToken(t, "r1", "self", linkSecretA), ""); rr.Code != http.StatusOK || len(e.writes()) != 3 {
+		t.Fatalf("r1's one-click from that address: %d with %d writes, want 200 and 3", rr.Code, len(e.writes()))
+	}
+	if rr := oneClickThrough(t, h, tampered(), "198.51.100.99:40000"); rr.Code != http.StatusBadRequest {
+		t.Fatalf("a tampered token from another address: %d, want 400", rr.Code)
 	}
 }

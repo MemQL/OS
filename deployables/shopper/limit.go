@@ -20,31 +20,62 @@ const (
 	maxKeysPerBucket = 10000
 )
 
-// Limits holds the two budgets a visitor spends from: one for form posts and
-// one for reads, so a page that reads a lot never uses up the visitor's posts.
-// Each is keyed by site and client address, per replica: two replicas behind one
-// front door each allow the configured rate. A shared counter would cost a round
-// trip to the database on every public request, a worse trade for a control
-// whose job is to stop a flood rather than to meter exactly.
+// The pages' two budgets. A request whose token is missing or bad spends its
+// site and address's, 120 a minute by default. A request whose token verified
+// spends its link's instead, 10 a minute by default: one person using one
+// link in a minute sends a GET, a POST and perhaps a reload or two, and a mail
+// scanner's check and a provider's one-click with its retries add a few more,
+// so 10 holds all of that with room to spare, and keeps a client hammering
+// one link to 10 answers a minute, which bounds what one link can write.
+const (
+	pageRateEnv          = "MEMQL_EMAIL_PAGE_RATE_PER_MINUTE"
+	pageTokenRateEnv     = "MEMQL_EMAIL_PAGE_TOKEN_RATE_PER_MINUTE"
+	defaultPageRate      = 120
+	defaultPageTokenRate = 10
+)
+
+// Limits holds the budgets a visitor spends from: one for form posts and one
+// for reads, so a page that reads a lot never uses up the visitor's posts, and
+// the pages' two. Each is per replica: two replicas behind one front door each
+// allow the configured rate. A shared counter would cost a round trip to the
+// database on every public request, a worse trade for a control whose job is
+// to stop a flood rather than to meter exactly.
 type Limits struct {
-	forms, reads *bucket
+	// forms, reads and pages are keyed by site and client address.
+	forms, reads, pages *bucket
+	// pageTokens is keyed by link, on every site and from every address.
+	pageTokens *bucket
 }
 
 // NewLimits is the limits for formsPerMinute posts and readsPerMinute reads for
-// each site and client address. The burst of each is one minute's rate.
+// each site and client address, and the pages' budgets at their defaults. The
+// burst of each is one minute's rate.
 func NewLimits(formsPerMinute, readsPerMinute int) *Limits {
-	return &Limits{forms: newBucket(formsPerMinute), reads: newBucket(readsPerMinute)}
+	return newLimits(formsPerMinute, readsPerMinute, defaultPageRate, defaultPageTokenRate)
 }
 
 // LimitsFromEnv is the limits the environment sets:
-// MEMQL_SHOPPER_FORM_RATE_PER_MINUTE (default 10) and
-// MEMQL_SHOPPER_READ_RATE_PER_MINUTE (default 240). A missing, non-numeric or
-// non-positive value takes the default.
+// MEMQL_SHOPPER_FORM_RATE_PER_MINUTE (default 10),
+// MEMQL_SHOPPER_READ_RATE_PER_MINUTE (default 240),
+// MEMQL_EMAIL_PAGE_RATE_PER_MINUTE (default 120) and
+// MEMQL_EMAIL_PAGE_TOKEN_RATE_PER_MINUTE (default 10). A missing, non-numeric
+// or non-positive value takes the default.
 func LimitsFromEnv() *Limits {
-	return NewLimits(
+	return newLimits(
 		positiveInt(formRateEnv, defaultFormRate),
 		positiveInt(readRateEnv, defaultReadRate),
+		positiveInt(pageRateEnv, defaultPageRate),
+		positiveInt(pageTokenRateEnv, defaultPageTokenRate),
 	)
+}
+
+// newLimits is the limits at the four rates given. Only the links' budget lets
+// a new key pass at its bound.
+func newLimits(formsPerMinute, readsPerMinute, pagesPerMinute, pageTokensPerMinute int) *Limits {
+	l := &Limits{forms: newBucket(formsPerMinute), reads: newBucket(readsPerMinute),
+		pages: newBucket(pagesPerMinute), pageTokens: newBucket(pageTokensPerMinute)}
+	l.pageTokens.passAtBound = true
+	return l
 }
 
 // AllowForm spends one of the form budget of client at siteID, and reports
@@ -57,6 +88,20 @@ func (l *Limits) AllowForm(siteID string, client netip.Addr, now time.Time) bool
 // AllowRead is AllowForm for the read budget.
 func (l *Limits) AllowRead(siteID string, client netip.Addr, now time.Time) bool {
 	return l.reads.allow(limitKey(siteID, client), now)
+}
+
+// AllowPage is AllowForm for the page budget: a page request whose token is
+// missing or bad.
+func (l *Limits) AllowPage(siteID string, client netip.Addr, now time.Time) bool {
+	return l.pages.allow(limitKey(siteID, client), now)
+}
+
+// AllowPageToken spends one of key's budget, one link's on every site and
+// from every address, and reports whether there was one to spend: a page
+// request whose token verified. At the bucket's bound a new link passes
+// (bucket.passAtBound).
+func (l *Limits) AllowPageToken(key string, now time.Time) bool {
+	return l.pageTokens.allow(key, now)
 }
 
 func limitKey(siteID string, client netip.Addr) string {
@@ -104,6 +149,11 @@ func positiveInt(env string, fallback int) int {
 //     would hand a flood's own spent addresses a fresh burst. The price is that
 //     a person whose address first arrives during such a flood is refused too,
 //     on that replica, until the flood's keys refill.
+//   - The links' budget alone lets a new key pass at the bound instead,
+//     uncounted and not held (passAtBound): its keys are links, which only the
+//     instance mints, so they are not the sender's to choose as an address is,
+//     and refusing a new one could refuse a person's unsubscribe. Every held
+//     link keeps its budget, so a link past it is still refused.
 type bucket struct {
 	mu sync.Mutex
 	// keys holds each key's entry, most recently used at the front, and entries
@@ -112,6 +162,9 @@ type bucket struct {
 	entries map[string]*list.Element
 	perMin  int
 	maxSize int
+	// passAtBound lets a new key pass at the bound, where it is otherwise
+	// refused.
+	passAtBound bool
 }
 
 // bucketKey is one key's bucket: its tokens as of last, the instant it was last
@@ -151,7 +204,7 @@ func (b *bucket) allow(key string, now time.Time) bool {
 	}
 	b.forgetRefilled(now)
 	if len(b.entries) >= b.maxSize {
-		return false
+		return b.passAtBound
 	}
 	b.entries[key] = b.keys.PushFront(&bucketKey{key: key, tokens: float64(b.perMin) - 1, last: now})
 	return true

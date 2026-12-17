@@ -480,15 +480,15 @@ func TestSandboxFormNeedsAPass(t *testing.T) {
 	if binding := rows[0].Fields["binding"]; !reflect.DeepEqual(binding, site.Fields["previewBinding"]) {
 		t.Fatalf("the surface got the binding %v, want the preview binding %v", binding, site.Fields["previewBinding"])
 	}
-	want := shopper.Site{ID: site.ID, OwnerUserID: "v1:identity:user:owner", AccountID: "v1:accounts:account:self", StoreID: "preview", Enabled: true, Sandbox: true}
+	want := shopper.Site{ID: site.ID, OwnerUserID: "v1:identity:user:owner", AccountID: "v1:accounts:account:self", StoreID: "preview", Enabled: true, Sandbox: true, Host: sandboxHost}
 	if handed[0] != want {
 		t.Fatalf("the surface serves %+v, want %+v", handed[0], want)
 	}
 }
 
 // The site the surface serves is the row the sites node found: its owner, its
-// account, the store of the binding in force on the request's host, and its
-// switch, on only when it is true.
+// account, the store of the binding in force on the request's host, its
+// switch, on only when it is true, and the host it was found for.
 func TestTheSurfaceServesTheSiteTheNodeFound(t *testing.T) {
 	var handed []shopper.Site
 	hook := shopperHook(func(_ http.ResponseWriter, _ *http.Request, s shopper.Site) { handed = append(handed, s) })
@@ -505,6 +505,7 @@ func TestTheSurfaceServesTheSiteTheNodeFound(t *testing.T) {
 			shopper.Site{ID: "v1:deployables:site:s", OwnerUserID: "owner", StoreID: "live"}},
 		{map[string]any{"binding": "live", "shopperForms": false}, false, shopper.Site{ID: "v1:deployables:site:s"}},
 		{map[string]any{}, true, shopper.Site{ID: "v1:deployables:site:s", Sandbox: true}},
+		{map[string]any{"hostname": "sample.example.test"}, false, shopper.Site{ID: "v1:deployables:site:s", Host: "sample.example.test"}},
 	} {
 		handed = nil
 		hook(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "https://sample.example.test/_memql/reads/a/b", nil), app.Row{ID: "v1:deployables:site:s", Fields: tc.fields}, tc.sandbox)
