@@ -132,6 +132,21 @@ func partwayRecord(address string) map[string]any {
 	})
 }
 
+// lateConfirmerRecord is a person pending there when its automations were
+// paused for the move, who confirmed there at confirmed: subscribed, joined
+// ten days before the clock starts, with their pending sign-up, their grant at
+// confirmed, and their welcome run waiting at its confirmation, made due by
+// it. They hold no run of later.
+func lateConfirmerRecord(address string, confirmed time.Time) map[string]any {
+	joined := signupNow.Add(-10 * 24 * time.Hour)
+	return movedRecord(address, joined, func(r map[string]any) {
+		r["confirmedAt"] = moveStamp(confirmed)
+		r["signup"] = movedSignupRecord(joined, "pending")
+		r["consent"] = []any{map[string]any{"kind": "grant", "occurredAt": moveStamp(confirmed)}}
+		r["runs"] = []any{movedRunRecord("welcome", "confirm", 0, "waiting", joined, map[string]any{"nextAt": moveStamp(confirmed)})}
+	})
+}
+
 // moveIDs are the ids an address takes in a1: its sign-up's and its
 // person's, as the form computes them.
 func moveIDs(address string) (signup, recipient string) {
@@ -1010,8 +1025,10 @@ func TestNoWriteIsMadeAfterTheMovesPhase(t *testing.T) {
 // before the keys or under them, and any failure of a dry run come before any
 // write: nothing is written. A write that fails after one of this move keeps
 // what came before it, and nothing after it, whichever write that was: the
-// opt-out of a person who opted out there, the person, or, in a move run again
-// after a stop, the sign-up, a consent event, a run, or one row's opt-out.
+// opt-out of a person who opted out there, the person, a run a confirmation
+// starts after the person's write, or, in a move run again after a stop, the
+// sign-up, a consent event, a run after a run a confirmation starts, a run, or
+// one row's opt-out.
 func TestAStopSaysWhetherAnythingIsWritten(t *testing.T) {
 	const address = "stopping@example.test"
 	// statement matches the first statement that starts with prefix, run with
@@ -1070,6 +1087,14 @@ func TestAStopSaysWhetherAnythingIsWritten(t *testing.T) {
 			return stopped(mw, record, statement("mutation setRecipientSubscription", true))
 		}, writeOf("setRecipientSubscription", "recipientId", "hand-1"), false, true, "opt-out", written, true,
 			[]string{"setRecipientSubscription", "setRecipientSubscription"}},
+		{"a run a confirmation starts, after the person's write", func(*moveWorld) map[string]any {
+			return lateConfirmerRecord(address, signupNow.Add(-5*time.Minute))
+		}, statement("mutation enrollJourneyRecipient", true), false, true, "run", written, true,
+			[]string{"moveRecipient", "recordNewsletterSignup", "recordConsentGrant", "enrollJourneyRecipient"}},
+		{"a run after a run a confirmation starts, run again", func(mw *moveWorld) map[string]any {
+			return stopped(mw, lateConfirmerRecord(address, signupNow.Add(-5*time.Minute)), statement("mutation enrollJourneyRecipient", true))
+		}, statement("mutation moveJourneyEnrollment", true), false, true, "run", written, true,
+			[]string{"enrollJourneyRecipient", "moveJourneyEnrollment"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			mw := newMoveWorld(t)
@@ -1272,5 +1297,224 @@ func TestANewsletterChangedMeanwhileStopsTheMove(t *testing.T) {
 				t.Errorf("the move wrote %v", writes)
 			}
 		})
+	}
+}
+
+// A person who confirmed there once later was on here, and is moved after
+// someone confirmed on this instance's own form more than journeyEnrollLag
+// after them, is enrolled in later by the move: the scan looks back from that
+// confirmation less the lag, and never reaches them (ruling C9-F-6). The run is
+// the one C4's enrollment writes, under the id the scan computes, as later's
+// owner, with the move's keys held: at the first step, due now, triggered at
+// their confirmation as stored. It is counted in runs and open; a dry run
+// counts it and writes nothing, and moving again writes nothing more. Each of
+// its steps then goes once, and their welcome once, whether the automations
+// were on during the move or paused around it (ruling C9-F-1).
+func TestAMovedLateConfirmerStartsWhatTheirConfirmationStarts(t *testing.T) {
+	for name, paused := range map[string]bool{"automations on": false, "automations paused around the move": true} {
+		t.Run(name, func(t *testing.T) {
+			mw := newMoveWorld(t)
+			const formed, address = "formed@example.test", "late@example.test"
+			_, form := moveIDs(formed)
+			_, own := moveIDs(address)
+			// formed joins through the form here as the clock starts and confirms
+			// at confirmedHere; a pass enrolls them in later.
+			confirmedHere := signupNow.Add(10 * time.Minute)
+			mw.here(form, formed, "signup", "pending", signupNow)
+			mw.pass()
+			mw.clock.to(confirmedHere)
+			if err := mw.w.store.ConfirmRecipient(ownerActorContext(context.Background(), "owner-1", "self"), form, confirmedHere); err != nil {
+				t.Fatalf("formed's confirmation: %v", err)
+			}
+			mw.pass()
+			if run := mw.e.row("journeyEnrollment", journeyEnrollmentID("later", form, signupNow)); !templateTime(run["triggeredAt"]).Equal(confirmedHere) {
+				t.Fatalf("formed is in later as %v, want them triggered at %s", run, moveStamp(confirmedHere))
+			}
+			moveAt := confirmedHere.Add(10 * time.Minute)
+			mw.clock.to(moveAt)
+			state := func(status string) {
+				for _, id := range []string{"welcome", "later"} {
+					mw.e.change("journey", id, func(row map[string]any) { row["status"] = status })
+				}
+			}
+			if paused {
+				state("paused")
+			}
+			confirmed := confirmedHere.Add(-5 * time.Minute)
+			record := lateConfirmerRecord(address, confirmed)
+			want := moveCounts{Recipients: 1, Signups: 1, Consents: 1, Runs: 2, Open: 2}
+			n := len(mw.e.writes())
+			dry, err := mw.move(record, true)
+			if err != nil {
+				t.Fatalf("the dry run: %v", err)
+			}
+			answered(t, dry, "moved", want)
+			if wrote := mw.writesSince(n); len(wrote) != 0 {
+				t.Fatalf("the dry run wrote %v", wrote)
+			}
+			answered(t, mw.moved(record), "moved", want)
+
+			joined := templateTime(mw.e.row("recipient", own)["joinedAt"])
+			run := journeyEnrollmentID("later", own, joined)
+			var enrolled []sendStatement
+			for _, s := range mw.e.writes()[n:] {
+				if s.name == "enrollJourneyRecipient" {
+					enrolled = append(enrolled, s)
+				}
+			}
+			if len(enrolled) != 1 {
+				t.Fatalf("the move enrolled %d times, want once in later", len(enrolled))
+			}
+			if want := map[string]any{
+				"enrollmentId": run, "accountId": "v1:accounts:account:self", "journeyId": "later", "recipientId": own,
+				"emailDigest": EmailDigest(address), "stepId": "rest-1", "enrolledAt": moveStamp(moveAt), "triggeredAt": moveStamp(confirmed),
+			}; !maps.Equal(enrolled[0].args, want) {
+				t.Errorf("the move enrolled with %v, want %v", enrolled[0].args, want)
+			}
+			keys := slices.Sorted(slices.Values([]string{journeyLock("later"), journeyLock("welcome"), newsletterLock("site", "s1"),
+				newsletterLock("audience", "a1"), recipientLock(own), mailboxLock("self", address)}))
+			if e := enrolled[0]; e.user != stepOwner || e.account != "self" || e.synthetic || !slices.Equal(e.held, keys) {
+				t.Errorf("the enrollment was written as %q in %q (synthetic %v) holding %v, want as %q in self holding %v", e.user, e.account, e.synthetic, e.held, stepOwner, keys)
+			}
+			if row := mw.e.row("journeyEnrollment", run); integer(row, "stepIndex") != 0 || str(row, "status") != "active" || !templateTime(row["nextAt"]).Equal(moveAt) {
+				t.Errorf("later's run is %v, want it at its first step, due now", row)
+			}
+			n = len(mw.e.writes())
+			answered(t, mw.moved(record), "unchanged", moveCounts{})
+			if wrote := mw.writesSince(n); len(wrote) != 0 {
+				t.Errorf("moving again wrote %v", wrote)
+			}
+
+			if paused {
+				posts := mw.m.postCount()
+				mw.pass()
+				if got := mw.m.postCount(); got != posts {
+					t.Errorf("a pass while the automations are paused made %d POSTs", got-posts)
+				}
+				state("active")
+			}
+			for range 3 {
+				mw.clock.later(time.Minute)
+				mw.pass()
+			}
+			for range 3 {
+				mw.clock.later(25 * time.Hour)
+				mw.pass()
+			}
+			welcome := journeyEnrollmentID("welcome", own, joined)
+			if one, two, hello, ask := mw.posts(run, "later-1"), mw.posts(run, "later-2"), mw.posts(welcome, "hello"), mw.posts(welcome, "confirm"); one != 1 || two != 1 || hello != 1 || ask != 0 {
+				t.Errorf("later-1 went %d times, later-2 %d, hello %d and the confirmation %d; want each step once and no confirmation", one, two, hello, ask)
+			}
+			runs := 0
+			for _, row := range mw.e.allRows("journeyEnrollment") {
+				if bare(str(row, "recipientId")) == own {
+					runs++
+				}
+			}
+			if runs != 2 {
+				t.Errorf("the moved person holds %d runs, want their welcome and later alone", runs)
+			}
+		})
+	}
+}
+
+// The move enrolls nobody C4's scan would not: a person whose record holds a
+// run of later, completed or waiting; one who confirmed there before later was
+// turned on here; one pending and one unsubscribed, though each confirmed there
+// after it; and nobody in later archived, in later with no time it was turned
+// on, which the scan never runs, in later started by another audience's
+// confirmation, or in welcome, which a join starts. Each moves with the
+// record's runs alone.
+func TestTheMoveEnrollsNobodyTheScanWouldNot(t *testing.T) {
+	const address = "not-enrolled@example.test"
+	after := signupNow.Add(-5 * time.Minute)
+	later := func(change func(map[string]any)) func(*moveWorld) {
+		return func(mw *moveWorld) { mw.e.change("journey", "later", change) }
+	}
+	for _, tc := range []struct {
+		name      string
+		confirmed time.Time
+		change    func(map[string]any) // the record
+		world     func(*moveWorld)
+	}{
+		{"a run of later, completed", after, func(r map[string]any) {
+			r["runs"] = append(r["runs"].([]any), movedRunRecord("later", "", 4, "completed", after, map[string]any{"completedAt": moveStamp(signupNow.Add(-time.Minute))}))
+		}, nil},
+		{"a run of later, waiting", after, func(r map[string]any) {
+			r["runs"] = append(r["runs"].([]any), movedRunRecord("later", "rest-1", 0, "waiting", after, map[string]any{"nextAt": moveStamp(signupNow.Add(time.Hour))}))
+		}, nil},
+		{"confirmed before later was turned on", moveActivated.Add(-time.Minute), nil, nil},
+		{"pending", after, func(r map[string]any) { r["status"] = "pending" }, nil},
+		{"unsubscribed", after, func(r map[string]any) {
+			r["status"], r["unsubscribedAt"] = "unsubscribed", moveStamp(after.Add(time.Minute))
+		}, nil},
+		{"later archived", after, nil, later(func(row map[string]any) { row["status"] = "archived" })},
+		{"later with no time it was turned on", after, nil, later(func(row map[string]any) { delete(row, "activatedAt") })},
+		{"later started in another audience", after, nil, later(func(row map[string]any) {
+			row["trigger"] = map[string]any{"kind": "confirmed", "audienceId": "a2"}
+		})},
+		{"no run of welcome, which a join starts", after, func(r map[string]any) { r["runs"] = []any{} },
+			later(func(row map[string]any) { row["status"] = "archived" })},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mw := newMoveWorld(t)
+			if tc.world != nil {
+				tc.world(mw)
+			}
+			record := lateConfirmerRecord(address, tc.confirmed)
+			if tc.change != nil {
+				tc.change(record)
+			}
+			got := mw.moved(record)
+			if runs := len(record["runs"].([]any)); got["runs"] != float64(runs) {
+				t.Errorf("the move counted %v runs, want the record's %d", got["runs"], runs)
+			}
+			if enrolled := mw.e.statements("mutation enrollJourneyRecipient"); len(enrolled) != 0 {
+				t.Errorf("the move enrolled the person %d times, want never", len(enrolled))
+			}
+		})
+	}
+}
+
+// A page of the organization's automations that comes back full can hide one
+// a confirmation starts: the move stops at its automation before any key, and
+// nothing is written.
+func TestAFullPageOfAutomationsStopsTheMove(t *testing.T) {
+	mw := newMoveWorld(t)
+	for i := range journeysPage {
+		mw.e.setRow("journey", storedJourneyRow(fmt.Sprintf("auto-%02d", i), "self", "active", map[string]any{"activatedAt": moveStamp(moveActivated)}))
+	}
+	_, err := mw.move(partwayRecord("full@example.test"), false)
+	if err == nil || err.Error() != "campaigns: moving a person stopped at its automation; nothing is written" {
+		t.Fatalf("the move answered %v", err)
+	}
+	if asked := mw.g.events(); len(asked) != 0 {
+		t.Errorf("the gate was asked %v, want no key", asked)
+	}
+	if writes := mw.writesSince(0); len(writes) != 0 {
+		t.Errorf("the move wrote %v", writes)
+	}
+	if logged := mw.logs.String(); !strings.Contains(logged, `"msg":"campaigns: moving a person stopped","row":"automation","error":"failed","wrote":false}`) {
+		t.Errorf("the log says %s, want the stop at the automation, with nothing written", logged)
+	}
+}
+
+// An automation a confirmation starts, turned on between the decision and the
+// keys, stops the move, and nothing is written: the move holds no key of it.
+func TestAnAutomationTurnedOnMeanwhileStopsTheMove(t *testing.T) {
+	mw := newMoveWorld(t)
+	reads := 0
+	mw.e.after("query journeys", func(context.Context, string) {
+		if reads++; reads == 1 {
+			mw.e.setRow("journey", storedJourneyRow("again", "self", "active", map[string]any{
+				"trigger": map[string]any{"kind": "confirmed", "audienceId": "a1"}, "steps": []any{sendStep("again-1", "t1", "snd1")},
+				"activatedAt": moveStamp(signupNow),
+			}))
+		}
+	})
+	_, err := mw.move(partwayRecord("meanwhile@example.test"), false)
+	refusedAs(t, err, "This newsletter changed while the person was moved; run the move again.")
+	if writes := mw.writesSince(0); len(writes) != 0 {
+		t.Errorf("the move wrote %v", writes)
 	}
 }

@@ -242,11 +242,12 @@ func TestMailboxVerdict(t *testing.T) {
 }
 
 // TestTheReadWindowsMirrorTheirQueries: the Go constant and the `paginate` of
-// the query it mirrors are one number. digestWindow decides when a page is full.
+// the query it mirrors are one number. digestWindow and journeysPage decide
+// when a page is full.
 func TestTheReadWindowsMirrorTheirQueries(t *testing.T) {
 	queries := campaignsDSL(t, "queries.memql")
-	for name, want := range map[string]int{"recipientInAudienceByDigest": digestWindow} {
-		i := strings.Index(queries, "query recipient "+name+" {")
+	for name, want := range map[string]int{"recipient recipientInAudienceByDigest": digestWindow, "journey journeys": journeysPage} {
+		i := strings.Index(queries, "query "+name+" {")
 		if i < 0 {
 			t.Fatalf("query %s is not in queries.memql", name)
 		}

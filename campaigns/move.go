@@ -7,15 +7,19 @@ package campaigns
 // their runs of the newsletter's automations at the steps and due times they
 // had. The rows take the ids the form and the scan compute
 // (newsletterSignupID, newsletterRecipientID, journeyEnrollmentID), so the
-// form finds a moved sign-up and the scan a moved run where each looks.
+// form finds a moved sign-up and the scan a moved run where each looks. A
+// person who confirmed after an automation a confirmation starts was turned on
+// is enrolled in it besides, as C4's scan would have enrolled them: by the
+// time they move, its look-back can be past their confirmation.
 //
-// Everything is checked before any key. Under the keys C4 and C5 take (each
-// named automation's, the site's, the audience's, the person's and the
-// mailbox's) the newsletter and the automations are read again, the person is
-// decided again, fresh, and each row is written only once the hold says the
-// keys are still held. Nothing the move answers or logs names the address, its
-// digest or an id made from them: a refusal names a field of the record, and a
-// failure the kind of row it stopped at, logged with its class (errorClass).
+// Everything is checked before any key. Under the keys C4 and C5 take (the
+// automations' whose runs the move may write, the site's, the audience's, the
+// person's and the mailbox's) the newsletter and the automations are read
+// again, the person is decided again, fresh, and each row is written only once
+// the hold says the keys are still held. Nothing the move answers or logs
+// names the address, its digest or an id made from them: a refusal names a
+// field of the record, and a failure the kind of row it stopped at, logged
+// with its class (errorClass).
 
 import (
 	"bytes"
@@ -45,6 +49,12 @@ const movedInDoubtReason = "Moved from another instance while a send of this ste
 // a sign-up's: past it no write starts, so no hold lives long enough for the
 // engine to log its keys. A variable only so a test can shorten it.
 var movePhase = 30 * time.Second
+
+// journeysPage mirrors the paginate of the journeys query, through which a move
+// reads an organization's automations: a full page can hide one a confirmation
+// starts, so it stops the move, as a full window stops the read of a mailbox
+// (digestWindow). Held to the query by a test.
+const journeysPage = 50
 
 var (
 	errMoveOwner        = forbidden("moving people needs a signed-in instance owner")
@@ -298,8 +308,9 @@ func movedConsentID(recipientID, kind string, at time.Time) string {
 }
 
 // personMove is one person's move as it goes: the record, the newsletter it
-// moves into and the automations its runs name, as last read, the ids the
-// person takes there, and whether it has written a row yet.
+// moves into, the automations its runs name and those a confirmation starts,
+// as last read, the ids the person takes there, and whether it has written a
+// row yet.
 type personMove struct {
 	w                     *Worker
 	p                     movedPerson
@@ -307,7 +318,8 @@ type personMove struct {
 	address               string                    // the record's, normalized
 	binding               map[string]any            // newsletterForSite
 	account, audience     string                    // the binding's, bare
-	journeys              map[string]map[string]any // journeyById, by bare id
+	journeys              map[string]map[string]any // journeyFull, by bare id
+	confirmed             []journeyRow              // the automations a confirmation starts that take runs
 	signupID, recipientID string
 	wrote                 bool
 }
@@ -316,10 +328,12 @@ type personMove struct {
 // signed-in instance owner, as storefrontOwner asks, before anything is read;
 // the record must read; the site must have a newsletter, in whose
 // organization the caller may send and manage email; each run must be of an
-// automation of the newsletter that takes runs, an open one at its step. Then
-// the person is decided, fresh, and a dry run answers. The move takes its keys
-// in one hold, and within movePhase reads the newsletter and the automations
-// again, decides again and writes.
+// automation of the newsletter that takes runs, an open one at its step; and
+// the automations a confirmation starts are read. Then the person is decided,
+// fresh, and a dry run answers. The move takes its keys in one hold, and
+// within movePhase reads the newsletter and the automations again, stops if
+// the automations whose keys it holds are no longer those whose runs it may
+// write, decides again and writes.
 func (w *Worker) handleMovePerson(ctx context.Context, args map[string]any, _ int) ([]memorynodes.MemoryNode, error) {
 	if ac, ok := auth.AccessFromContext(ctx); !ok || ac == nil || !ac.IsClusterOwner() || ac.Synthetic || strings.TrimSpace(ac.UserId) == "" {
 		return nil, errMoveOwner
@@ -357,7 +371,8 @@ func (w *Worker) handleMovePerson(ctx context.Context, args map[string]any, _ in
 
 	// The keys, taken directly: a gate that cannot take one would log it, and
 	// two of them are made from the address.
-	hold, err := w.hold(context.WithoutCancel(ctx), m.keys()...)
+	keys := m.keys()
+	hold, err := w.hold(context.WithoutCancel(ctx), keys...)
 	if errors.Is(err, memql.ErrWriteGateBusy) {
 		return nil, errMovingBusy
 	}
@@ -378,6 +393,9 @@ func (w *Worker) handleMovePerson(ctx context.Context, args map[string]any, _ in
 	}
 	if err := m.readAutomations(phase); err != nil {
 		return nil, err
+	}
+	if !slices.Equal(keys, m.keys()) {
+		return nil, errMoveChanged
 	}
 	if d, err = m.decide(phase); err != nil {
 		return nil, err
@@ -443,7 +461,10 @@ func sameMoveNewsletter(decided, now map[string]any) bool {
 // names, and holds the run to it: an automation of the newsletter's
 // organization, started by its audience, with an owner to write its runs as,
 // that takes runs (draft, paused or active); and an open run at the step its
-// index names there.
+// index names there. Then, of the organization's automations, it keeps those a
+// confirmation in the audience starts that C4's scan runs once they are on:
+// turned on once, active or paused, with an owner and steps. A full page of
+// them stops the move (journeysPage).
 func (m *personMove) readAutomations(ctx context.Context) error {
 	m.journeys = map[string]map[string]any{}
 	for i, run := range m.p.Runs {
@@ -467,16 +488,39 @@ func (m *personMove) readAutomations(ctx context.Context) error {
 		}
 		m.journeys[id] = row
 	}
+	rows, err := m.w.store.rows(ctx, "journeys", map[string]any{"accountId": m.account})
+	if err == nil && len(rows) >= journeysPage {
+		err = errors.New("campaigns: the organization's automations fill a page")
+	}
+	if err != nil {
+		return m.moveFailed("automation", err)
+	}
+	m.confirmed = nil
+	for _, row := range rows {
+		j, err := journeyFromRow(row)
+		if err != nil {
+			return m.moveFailed("automation", err)
+		}
+		if j.Trigger.Kind != "confirmed" || bare(j.Trigger.AudienceID) != m.audience || (j.Status != "active" && j.Status != "paused") ||
+			j.ActivatedAt.IsZero() || j.OwnerUserID == "" || len(j.Steps) == 0 {
+			continue
+		}
+		m.journeys[j.ID] = row
+		m.confirmed = append(m.confirmed, j)
+	}
 	return nil
 }
 
-// keys are the move's keys in the order it takes them: each named
-// automation's, by bare id, then the site's, the audience's, the person's and
-// the mailbox's. C4's step takes an automation's before a person's, C5's
+// keys are the move's keys in the order it takes them: the automations' whose
+// runs it may write (each its record names and each a confirmation starts),
+// by bare id, then the site's, the audience's, the person's and the mailbox's.
+// C4's step and retry and C6's nudge take an automation's before a person's;
+// C4's enrollment and an owner's change of an automation, that one alone; C5's
 // sign-up the site's and the audience's, its renewal those, the person's and
-// the mailbox's, and C6's pages a person's before the mailbox's, so no order
-// among them cycles with this one. Holding the automations' keeps C4's
-// enrollment from running between the person's write and their runs'.
+// the mailbox's; and C6's pages a person's before the mailbox's. None of them
+// takes a second automation's, so no order among them cycles with this one.
+// Holding the automations' keeps C4's enrollment from running between the
+// person's write and their runs'.
 func (m *personMove) keys() []string {
 	var keys []string
 	for _, id := range slices.Sorted(maps.Keys(m.journeys)) {
@@ -504,6 +548,9 @@ type moveDecision struct {
 	signup   bool
 	consents []moveConsent
 	runs     []movedRun
+	// enroll are the automations a confirmation starts that the person enters
+	// at their first step, as C4's enrollment enters people.
+	enroll []journeyRow
 	// optOut are the rows here the record's opt-out moves onto, at optedOutAt,
 	// each left in optedOutAs.
 	optOut     []map[string]any
@@ -522,6 +569,14 @@ type moveDecision struct {
 //     unchanged. Their runs move only while the row's join time is the
 //     record's: a membership started again here is newer;
 //   - any other row, or a sign-up with no row: nothing, present.
+//
+// In the first two, the person also enters each automation a confirmation
+// starts, at its first step, as C4's scan would have entered them had its
+// look-back reached their confirmation: when the person as stored here (or,
+// moved now, as the record stores them) is subscribed, confirmed no earlier
+// than the automation was turned on, and holds no run of it under the id the
+// scan computes, neither moving nor here. That run is counted among the runs,
+// open.
 //
 // Besides, an opt-out the record made (its status left, or a suppression)
 // moves onto each row here that is subscribed or pending and joined before it,
@@ -670,6 +725,33 @@ func (m *personMove) decide(ctx context.Context) (moveDecision, error) {
 				d.counts.Open++
 			}
 		}
+		// The automations a confirmation starts are decided on the person as
+		// this instance stores them, never on the record over a row here: a
+		// confirmation there does not move onto it. Each was turned on
+		// (readAutomations), so a person never confirmed counts as confirmed
+		// before it.
+		status, confirmed := p.Status, parseTime(p.ConfirmedAt)
+		if d.own != nil {
+			status, confirmed = strOr(d.own, "subscriptionStatus", "subscribed"), templateTime(d.own["confirmedAt"])
+		}
+		for _, j := range m.confirmed {
+			if status != "subscribed" || confirmed.Before(j.ActivatedAt) ||
+				(sameMembership && slices.ContainsFunc(p.Runs, func(run movedRun) bool { return bare(run.JourneyID) == j.ID })) {
+				continue
+			}
+			if d.own != nil {
+				existing, err := w.store.serverRows(ctx, "journeyEnrollmentById", map[string]any{"enrollmentId": journeyEnrollmentID(j.ID, m.recipientID, joined)})
+				if err != nil {
+					return moveDecision{}, m.moveFailed("run", err)
+				}
+				if len(existing) > 0 {
+					continue
+				}
+			}
+			d.enroll = append(d.enroll, j)
+			d.counts.Runs++
+			d.counts.Open++
+		}
 	}
 	if len(d.optOut) > 0 {
 		d.counts.OptOuts = 1
@@ -713,9 +795,11 @@ func (m *personMove) decide(ctx context.Context) (moveDecision, error) {
 // unprotected; the person, as the newsletter's owner, then read back, fresh,
 // for the join time and digest the instance stored; the sign-up and the
 // consent events; the runs, as each automation's owner, under the ids the
-// scan computes from the stored join time; then the status of each row the
-// opt-out reaches, as the row's owner. At the first failure the move stops,
-// saying whether a write before it was made (m.wrote).
+// scan computes from the stored join time, first each a confirmation starts,
+// with C4's enrollment, at the confirmation the instance stored, then the
+// record's; then the status of each row the opt-out reaches, as the row's
+// owner. At the first failure the move stops, saying whether a write before it
+// was made (m.wrote).
 func (m *personMove) write(phase context.Context, hold gateHold, d moveDecision) error {
 	w, p := m.w, m.p
 	held := NewStore(pageGateEngine{Engine: w.store.engine, hold: hold})
@@ -778,6 +862,18 @@ func (m *personMove) write(phase context.Context, hold gateHold, d moveDecision)
 		m.wrote = true
 	}
 	joined := templateTime(person["joinedAt"])
+	for _, j := range d.enroll {
+		id := journeyEnrollmentID(j.ID, m.recipientID, joined)
+		journeyOwner := strings.TrimSpace(str(m.journeys[j.ID], "ownerUserId"))
+		if err := w.lockedWrite(ownerActorContext(phase, journeyOwner, m.account), hold, "enrollJourneyRecipient", id, m.account, map[string]any{
+			"enrollmentId": id, "accountId": accountRef(m.account), "journeyId": j.ID, "recipientId": m.recipientID,
+			"emailDigest": str(person, "emailDigest"), "stepId": j.Steps[0].ID, "enrolledAt": w.nowUTC().Format(time.RFC3339Nano),
+			"triggeredAt": templateTime(person["confirmedAt"]).UTC().Format(time.RFC3339Nano),
+		}); err != nil {
+			return m.moveFailed("run", err)
+		}
+		m.wrote = true
+	}
 	for _, run := range d.runs {
 		id := journeyEnrollmentID(run.JourneyID, m.recipientID, joined)
 		values := map[string]any{

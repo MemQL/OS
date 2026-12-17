@@ -334,6 +334,16 @@ func (e *sendEngine) read(s sendStatement) ([]map[string]any, error) {
 	case "journeyEnrollmentById":
 		// The filter is actor.isClusterOwner == true.
 		return one(get("journeyEnrollment", arg("enrollmentId")), s.synthetic || s.owner), nil
+	case "journeys":
+		// An organization's automations, as the caller reads them, in the order
+		// of their ids, one page.
+		var rows []map[string]any
+		for _, id := range slices.Sorted(maps.Keys(e.rows["journey"])) {
+			if row := get("journey", id); s.sees(row) && bare(str(row, "accountId")) == arg("accountId") && len(rows) < journeysPage {
+				rows = append(rows, maps.Clone(row))
+			}
+		}
+		return rows, nil
 	case "failedEnrollmentsForJourney":
 		var rows []map[string]any
 		for _, id := range slices.Sorted(maps.Keys(e.rows["journeyEnrollment"])) {
