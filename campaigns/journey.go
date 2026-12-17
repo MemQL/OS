@@ -9,6 +9,7 @@ package campaigns
 // (drainJourneys), which the schedule runs (handleJourneySweep).
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -465,6 +466,16 @@ var errScanRepeated = errors.New("automation scan repeated a cursor")
 // failed.
 type sweepCounts struct{ Retiring, Active, Failed int }
 
+// journeyPassLimit is how long one pass of the drain may run. A scheduled run
+// has no deadline of its own, and while a pass runs, @mode(single) skips the
+// schedule's next firings on its node, which keeps the lease while it lives: a
+// pass stuck on a read would stop every automation's sending until that node
+// restarted. Five minutes is C1's sweepPassLimit, and ten of the schedule's
+// periods. The pass's scans, retirements and enrollments end with it; after it
+// no step starts, and a step started before it runs on to its own
+// stepPhaseCeiling (runJourney). What a pass leaves waits for the next.
+const journeyPassLimit = 5 * time.Minute
+
 // handleJourneySweep is campaignJourneySweep: one pass of the drain, for the
 // schedule alone. A caller that is not the instance's own work with internal
 // origin is refused before anything is read: every organization's automations
@@ -494,7 +505,14 @@ func (w *Worker) handleJourneySweep(ctx context.Context, _ map[string]any, _ int
 // automations reads at most journeyDuePages pages. An automation that fails is
 // logged and counted; only a scan's own failure stops the pass, and is
 // answered.
+//
+// The pass runs on a context that ends after journeyPassLimit (w.passLimit,
+// when set). Its scans, retirements and enrollments stop with it, the template
+// starts no operation after it, and a pass whose time has run out answers that
+// error.
 func (w *Worker) drainJourneys(ctx context.Context) (sweepCounts, error) {
+	pass, cancel := context.WithTimeout(ctx, cmp.Or(w.passLimit, journeyPassLimit))
+	defer cancel()
 	var counts sweepCounts
 	scanned := map[string]map[string]any{}
 	read := func(op string, count *int) workflowhost.Operation {
@@ -530,12 +548,15 @@ func (w *Worker) drainJourneys(ctx context.Context) (sweepCounts, error) {
 			return nil, nil
 		}
 	}
-	_, err := workflowhost.Run(ctx, "campaignJourneyDrainWorkflow", nil, workflowhost.Options{Logger: w.logger, Operations: map[string]workflowhost.Operation{
+	_, err := workflowhost.Run(pass, "campaignJourneyDrainWorkflow", nil, workflowhost.Options{Logger: w.logger, Operations: map[string]workflowhost.Operation{
 		"campaignJourneysToRetire": read("journeysToRetire", &counts.Retiring),
 		"campaignActiveJourneys":   read("activeJourneys", &counts.Active),
 		"campaignRetireJourney":    operate("journeysToRetire", w.retireJourney),
 		"campaignRunJourney":       operate("activeJourneys", w.runJourney),
 	}})
+	if err == nil {
+		err = pass.Err()
+	}
 	return counts, err
 }
 
@@ -549,6 +570,12 @@ func (w *Worker) drainJourneys(ctx context.Context) (sweepCounts, error) {
 // once: the rate is the node's, so every later step would be refused too. A
 // pass reads at most journeyDuePages pages of due runs. runJourney answers an
 // error for its own reads and writes alone.
+//
+// Once the pass's time is up (journeyPassLimit), it is as at the send rate: no
+// step starts, the automation's other due runs wait for the next pass, and the
+// node says so once. A step that started is handed a context the pass's end
+// does not cancel, and runs on to its own stepPhaseCeiling: cut mid-send, its
+// email would be left in doubt.
 func (w *Worker) runJourney(ctx context.Context, scanned map[string]any) error {
 	id := bare(str(scanned, "id"))
 	if w.hold == nil {
@@ -564,7 +591,10 @@ func (w *Worker) runJourney(ctx context.Context, scanned map[string]any) error {
 		return err
 	}
 	err = w.scanPages(ctx, "dueEnrollmentsForJourney", map[string]any{"journeyId": id, "dueAt": w.nowUTC().Format(time.RFC3339Nano)}, journeyDuePages, func(row map[string]any) error {
-		err := w.advanceEnrollment(ctx, id, row)
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		err := w.advanceEnrollment(context.WithoutCancel(ctx), id, row)
 		if errors.Is(err, errCampaignRateLimited) {
 			return err
 		}
@@ -576,6 +606,12 @@ func (w *Worker) runJourney(ctx context.Context, scanned map[string]any) error {
 	if errors.Is(err, errCampaignRateLimited) {
 		if w.logger != nil {
 			w.logger.Info("campaigns: this node's send rate is spent; the automation's other due runs wait for the next pass", "journey", id)
+		}
+		return nil
+	}
+	if err != nil && ctx.Err() != nil {
+		if w.logger != nil {
+			w.logger.Warn("campaigns: this pass's time is up; the automation's other due runs wait for the next pass", "journey", id)
 		}
 		return nil
 	}
@@ -593,8 +629,14 @@ func (w *Worker) runJourney(ctx context.Context, scanned map[string]any) error {
 // and each one not enrolled yet is enrolled at the first step, due now, as the
 // owner: a run's id comes from the automation, the person and when their
 // membership began, so a person read twice, or by two nodes, is enrolled once.
-// The scan stops at its first failed write, so the next pass looks back no
-// further than a person whose run could not be written.
+// The scan stops at its first failed write, and the next pass looks back only
+// as far as the newest enrollment's trigger less journeyEnrollLag. The scan
+// reads the people in the order their rows were last written (row.createdAt),
+// not by trigger: after a backlog, a resumed automation for example, a pass can
+// enroll a person who joined later and then fail on one who joined earlier and
+// whose row was written since, and the next look-back can start after that
+// person, who is then never enrolled. The gap is known: it is the source's
+// behaviour, carried to the owner.
 func (w *Worker) enrollJourney(ctx context.Context, hold gateHold, id string) (bool, error) {
 	row, err := w.journeyByID(ctx, id)
 	if err != nil || row == nil {

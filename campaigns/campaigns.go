@@ -126,6 +126,9 @@ type Worker struct {
 	// maxAttempts is how many attempts a journey's step makes
 	// (maxAttemptsFromEnv).
 	maxAttempts int
+	// passLimit is how long one pass of the drain may run; zero is
+	// journeyPassLimit.
+	passLimit time.Duration
 }
 
 func init() {

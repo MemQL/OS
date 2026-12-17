@@ -691,3 +691,158 @@ func TestARateLimitedPassStopsAtTheFirstRefusal(t *testing.T) {
 		}
 	}
 }
+
+// heldMailer is the fake mailer whose Send waits for hold first, and is then
+// cut before its POST, as C1's is, when the context it was handed has ended.
+type heldMailer struct {
+	*fakeMailer
+	hold func()
+}
+
+func (h heldMailer) Send(ctx context.Context, msg email.Message, as email.SendAs) error {
+	h.hold()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return h.fakeMailer.Send(ctx, msg, as)
+}
+
+// holdTheFirstSendPastThePass makes the world's first Send wait until the pass
+// of the drain that made it has run out of time: until the context of that
+// pass's scan of due runs ends.
+func (st *stepWorld) holdTheFirstSendPastThePass() {
+	var once sync.Once
+	st.w.mail = heldMailer{fakeMailer: st.m, hold: func() {
+		once.Do(func() {
+			scans := st.e.statements("query dueEnrollmentsForJourney")
+			select {
+			case <-scans[len(scans)-1].ctx.Done():
+			case <-time.After(5 * time.Second):
+				st.t.Error("the pass's time never ran out")
+			}
+		})
+	}}
+}
+
+// A pass of the drain runs for its time limit at most (journeyPassLimit, a
+// second here). A scan that never answers ends with the pass, whichever scan
+// it is, and the pass answers the error of its time limit and writes nothing.
+// A step that started before the time ran out is not cut: its email goes, its
+// receipt is completed and its run moves on. No step starts after it: the
+// other due run is left as it was, its keys never asked for, and the node says
+// so once, naming the automation and no person; the next pass steps it.
+func TestAPassOfTheDrainEndsAtItsTimeLimit(t *testing.T) {
+	const limit = time.Second
+
+	t.Run("a scan that never answers", func(t *testing.T) {
+		for _, tc := range []struct {
+			name, scan string
+			archived   bool
+		}{
+			{name: "the automations that are on", scan: "query activeJourneys"},
+			{name: "the runs to retire", scan: "query openEnrollmentsForJourney", archived: true},
+			{name: "the people who joined", scan: "query audienceJoinersSince"},
+			{name: "the due runs", scan: "query dueEnrollmentsForJourney"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				st := newDrainWorld(t)
+				st.w.passLimit = limit
+				if tc.archived {
+					st.setStatus("archived")
+				}
+				asked, release := st.e.block(tc.scan)
+				defer release()
+				done := make(chan error, 1)
+				go func() {
+					_, err := st.pass(st.w)
+					done <- err
+				}()
+				select {
+				case <-asked:
+				case err := <-done:
+					t.Fatalf("the pass ended (%v) before it read %s", err, tc.scan)
+				}
+				select {
+				case err := <-done:
+					if !errors.Is(err, context.DeadlineExceeded) {
+						t.Errorf("the pass answered %v, want the error of its time limit", err)
+					}
+				case <-time.After(limit + 5*time.Second):
+					release()
+					<-done
+					t.Fatalf("the pass still waited for %s 5 s after its time ran out", tc.scan)
+				}
+				if writes := st.e.writes(); len(writes) != 0 {
+					t.Errorf("the pass wrote %v", writes)
+				}
+				if n := st.m.postCount(); n != 0 {
+					t.Errorf("%d POSTs, want none", n)
+				}
+			})
+		}
+	})
+
+	t.Run("a step that started runs on", func(t *testing.T) {
+		st := newDrainWorld(t)
+		st.w.passLimit = limit
+		st.holdTheFirstSendPastThePass()
+		if _, err := st.pass(st.w); !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("the pass answered %v, want the error of its time limit", err)
+		}
+		st.sentAndMovedOn(1)
+	})
+
+	t.Run("no step starts after it", func(t *testing.T) {
+		st := newDrainWorld(t)
+		// At Info and above: the Engine logs how it loads a template at Debug.
+		var logged bytes.Buffer
+		st.w.logger = slog.New(slog.NewTextHandler(&logged, nil))
+		st.w.passLimit = limit
+		runs := []string{st.run, st.enroll("r2", "r2@example.test", "subscribed")}
+		before := map[string]map[string]any{}
+		for _, run := range runs {
+			before[run] = st.e.row("journeyEnrollment", run)
+		}
+		st.holdTheFirstSendPastThePass()
+		if _, err := st.pass(st.w); !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("the pass answered %v, want the error of its time limit", err)
+		}
+		if n := st.m.postCount(); n != 1 {
+			t.Fatalf("%d POSTs in the pass, want the one of the step that started before its time ran out", n)
+		}
+		var left []string
+		for _, run := range runs {
+			if maps.Equal(st.e.row("journeyEnrollment", run), before[run]) {
+				left = append(left, run)
+			}
+		}
+		if len(left) != 1 {
+			t.Fatalf("the pass left %d of the two due runs as they were, want one", len(left))
+		}
+		for _, event := range st.g.events() {
+			if strings.Contains(event, "campaign-journey:enrollment:"+left[0]) {
+				t.Errorf("the pass asked for the keys of the run it left: %s", event)
+			}
+		}
+		lines := strings.Split(strings.TrimSpace(logged.String()), "\n")
+		if len(lines) != 1 || !strings.Contains(lines[0], "time is up") || !strings.Contains(lines[0], "journey=j1") {
+			t.Errorf("the node logged %q, want one line about the pass's time, naming j1", logged.String())
+		}
+		for _, person := range append([]string{"r1", "r2", "example.test", EmailDigest("person@example.test"), EmailDigest("r2@example.test")}, runs...) {
+			if strings.Contains(logged.String(), person) {
+				t.Errorf("the log names a person (%q): %s", person, logged.String())
+			}
+		}
+		st.w.passLimit = 0
+		st.passed()
+		if n := st.m.postCount(); n != 2 {
+			t.Errorf("after the next pass, %d POSTs, want one for each run", n)
+		}
+		if rec := st.m.record(singleSendIntent(singleSendReceiptID("owner-1", journeyRequestID(left[0], "welcome")))); rec.posts != 1 || rec.outcome != email.OutcomeAccepted {
+			t.Errorf("the next pass left the welcome of the run the first one left %+v at the provider, want it accepted, once", rec)
+		}
+		if row := st.e.row("journeyEnrollment", left[0]); str(row, "stepId") != "rest" {
+			t.Errorf("after the next pass, the run the first one left is %v, want it moved on to the wait", row)
+		}
+	})
+}
