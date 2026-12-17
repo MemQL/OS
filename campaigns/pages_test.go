@@ -866,17 +866,22 @@ func TestAViewWhoseLinksCannotBeBuiltIsUnavailable(t *testing.T) {
 		t.Errorf("with the key lost: ERROR records %v, want one for the view whose error is the class no_link_key", records)
 	}
 
-	// A current key that is only blanks seals nothing: the link, under the
-	// previous key, opens, and the links the page makes cannot be sealed.
-	w, _, _, logs = pageWorker(t)
-	rotatedTo(w, "  ", linkSecretA)
+	// A link host no link may be built on: here one in another spelling than
+	// hostnames are kept in, though its row, its site and the register all
+	// hold it so. No read failed and nothing refused, yet the links cannot be
+	// made.
+	w, e, _, logs = pageWorker(t)
+	const spelled = "Shop.Example.Test"
+	e.setRow("emailLinks", emailLinksRow("self", "s1", spelled))
+	e.change("site", "s1", func(row map[string]any) { row["hostname"] = spelled })
+	w.holder = registerHolder(map[string]string{spelled: "v1:deployables:site:s1"})
 	rr = askPage(t, w, http.MethodGet, ViewPath, viewLink(t, "r1"), nil, selfSite, nil)
 	if rr.Code != http.StatusNotFound || rr.Body.String() != pageDocument("Email unavailable", linkUnavailableCopy) {
-		t.Errorf("with a key that seals nothing: %d\n%s\nwant 404 and the unavailable page", rr.Code, rr.Body)
+		t.Errorf("with a link host no link is built on: %d\n%s\nwant 404 and the unavailable page", rr.Code, rr.Body)
 	}
 	if records := recordsAt(t, logs, "ERROR"); len(records) != 1 || records[0]["msg"] != "campaigns: the view page could not make the message's links" ||
 		records[0]["page"] != "view" || records[0]["error"] != "failed" {
-		t.Errorf("with a key that seals nothing: ERROR records %v, want one for the view whose error is the class failed", records)
+		t.Errorf("with a link host no link is built on: ERROR records %v, want one for the view whose error is the class failed", records)
 	}
 }
 

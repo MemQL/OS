@@ -88,7 +88,8 @@ type linkKeys struct{ Current, Previous string }
 // linkKeys reads the instance's link keys, each fresh, through the wiring. A
 // node not wired has none. A secret nobody stored, one the master key cannot
 // open and a name outside the app's are no key, as for the email connection
-// (email's unconnected); any other failure is the node's, and is returned.
+// (email's unconnected), and so is a value of blanks, which seals no link and
+// opens none (ring). Any other failure is the node's, and is returned.
 func (w *Worker) linkKeys(ctx context.Context) (linkKeys, error) {
 	if w.secret == nil {
 		return linkKeys{}, nil
@@ -102,7 +103,9 @@ func (w *Worker) linkKeys(ctx context.Context) (linkKeys, error) {
 		value, err := w.secret(ctx, key.name)
 		switch {
 		case err == nil:
-			*key.value = value
+			if strings.TrimSpace(value) != "" {
+				*key.value = value
+			}
 		case memql.IsVariableNotFound(err), memql.IsSecretUndecryptable(err), errors.Is(err, app.ErrSecretOutOfScope):
 		default:
 			return linkKeys{}, fmt.Errorf("campaigns: the secret %s: %w", key.name, err)

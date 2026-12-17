@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/http"
 	"regexp"
 	"slices"
 	"strings"
@@ -520,5 +521,41 @@ func TestLinkKeysComeFromTheInstanceSecrets(t *testing.T) {
 	w.secret = func(context.Context, string) (string, error) { return "", failure }
 	if keys, err := w.linkKeys(context.Background()); !errors.Is(err, failure) || keys != (linkKeys{}) {
 		t.Errorf("a read that failed answered %+v (%v), want its error", keys, err)
+	}
+}
+
+// TestABlankLinkKeyIsNoKey -- a link key of blanks seals nothing and opens
+// nothing, so a node that reads one reads no key, as a node whose key is empty
+// does: every page asks to be tried again before it spends either budget, and
+// never calls a good link bad; and a step's send is held with the sentence
+// that says how to make a key.
+func TestABlankLinkKeyIsNoKey(t *testing.T) {
+	for name, value := range map[string]string{"empty": "", "blank": " \t "} {
+		read := func(context.Context, string) (string, error) { return value, nil }
+		if keys, err := (&Worker{secret: read}).linkKeys(context.Background()); err != nil || keys != (linkKeys{}) {
+			t.Errorf("%s keys: the node reads %+v (%v), want no keys", name, keys, err)
+		}
+		pages := map[string]string{UnsubscribePath: unsubscribeToken(t, "r1", "self", linkSecretA)}
+		for _, path := range linkPaths {
+			pages[path] = pageLinkToken(t, path, "self", linkSecretA)
+		}
+		for path, token := range pages {
+			w, e, g, _ := pageWorker(t)
+			w.secret = read
+			limit := &fakeLimit{}
+			rr := sendPageRequest(t, w, limit, http.MethodGet, path, token, nil, selfSite, nil)
+			if rr.Code != http.StatusServiceUnavailable || rr.Header().Get("Retry-After") != "30" || limit.spent() {
+				t.Errorf("%s keys, %s: %d, Retry-After %q, spent %d unverified and %v verified; want 503, 30 and neither budget",
+					name, path, rr.Code, rr.Header().Get("Retry-After"), limit.unverified, limit.verified)
+			}
+			ranNothing(t, e, g, name+" keys, "+path)
+		}
+		sw := newSendWorld(t)
+		sw.w.secret = read
+		_, err := sw.step(stepRequest, singleSend{})
+		var held sendHeld
+		if !errors.As(err, &held) || err.Error() != errNoLinkKey.Error() {
+			t.Errorf("%s keys: the step answered %v, want the hold %q", name, err, errNoLinkKey)
+		}
 	}
 }
