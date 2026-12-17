@@ -481,8 +481,8 @@ func (v *linkVisit) nudgeThen(done func()) bool {
 // pending person inside their window gets a confirm link that dies with the
 // window, so reading an old email never lengthens it; anyone else gets their
 // preferences page in its place. Links that cannot be made because the node
-// could not read the key or the host ask to be tried again; any other reason
-// says the email is not available.
+// could not read the key or the host, or reads no key by then, ask to be
+// tried again; any other reason says the email is not available.
 func (v *linkVisit) view() {
 	revision := parseTime(v.p.TemplateRevision)
 	template, found, err := v.store.TemplateAtRevision(v.owner, v.p.TemplateID, revision)
@@ -514,7 +514,10 @@ func (v *linkVisit) view() {
 	var unread linkReadFailure
 	var refused linkRefusal
 	switch {
-	case errors.As(err, &unread):
+	// A node that reads no key by now cannot tell what the links would be,
+	// as one that reads none at the start cannot tell a good link from a bad
+	// one: it asks to be tried again, though errNoLinkKey is a refusal.
+	case errors.As(err, &unread), errors.Is(err, errNoLinkKey):
 		v.retry(err)
 		return
 	case errors.As(err, &refused):
@@ -611,15 +614,19 @@ func (w *Worker) nudgeWaitingEnrollments(ctx context.Context, recipientID string
 
 // nudgeEnrollment nudges one run the scan found, under the automation's, the
 // person's and the run's keys, held on a context the request's end does not
-// cut. It reads the run and the automation again there, as the instance, and
-// the person as the run's owner, borrowed exactly as the run stores it, in the
-// automation's account, fresh. A run that has moved on, an automation that
-// was archived, a run whose owner is not the automation's, a person no longer
-// subscribed or not the run's, an address a do-not-mail list stops, or a run
-// of an earlier membership is left as it is. A run still waiting is made due
-// now; one that gave up waiting goes on from the step after its confirmation,
-// or completes when that was its last step.
+// cut; a request already over takes none, as a choice already over takes none
+// (holdChoice). It reads the run and the automation again there, as the
+// instance, and the person as the run's owner, borrowed exactly as the run
+// stores it, in the automation's account, fresh. A run that has moved on, an
+// automation that was archived, a run whose owner is not the automation's, a
+// person no longer subscribed or not the run's, an address a do-not-mail list
+// stops, or a run of an earlier membership is left as it is. A run still
+// waiting is made due now; one that gave up waiting goes on from the step
+// after its confirmation, or completes when that was its last step.
 func (w *Worker) nudgeEnrollment(ctx context.Context, recipientID string, at time.Time, candidate map[string]any) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if w.hold == nil {
 		return errors.New("campaigns: write coordination is unavailable")
 	}

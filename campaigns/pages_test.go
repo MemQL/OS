@@ -822,8 +822,10 @@ func TestEveryPageOpensWithThePreviousKey(t *testing.T) {
 
 // TestAViewWhoseLinksCannotBeBuiltIsUnavailable -- a view shows the message
 // with its links. With no link host the links cannot be made, and the email
-// is not available; when the link host cannot be read, the page asks to be
-// tried again.
+// is not available; when the link host cannot be read, or the node no longer
+// reads its key by the time it makes the links, the page asks to be tried
+// again and never calls the email unavailable. Any other reason the links
+// cannot be made is unavailable too, and logged by its class.
 func TestAViewWhoseLinksCannotBeBuiltIsUnavailable(t *testing.T) {
 	w, e, _, logs := pageWorker(t)
 	e.removeRow("emailLinks", "self")
@@ -840,6 +842,56 @@ func TestAViewWhoseLinksCannotBeBuiltIsUnavailable(t *testing.T) {
 	rr = askPage(t, w, http.MethodGet, ViewPath, viewLink(t, "r1"), nil, selfSite, nil)
 	if rr.Code != http.StatusServiceUnavailable || rr.Header().Get("Retry-After") != "30" || rr.Body.String() != pageDocument("Please try again", linkRetryCopy) {
 		t.Errorf("with the link host unread: %d\n%s\nwant 503 and the retry page", rr.Code, rr.Body)
+	}
+
+	// The node loses its link key while the page decides: the page opened
+	// the link, and the read the links make finds no key.
+	w, e, _, logs = pageWorker(t)
+	secret := w.secret
+	var lost atomic.Bool
+	w.secret = func(ctx context.Context, name string) (string, error) {
+		if lost.Load() {
+			return "", memql.ErrVariableNotFound
+		}
+		return secret(ctx, name)
+	}
+	e.after("query templateAtRevision", func(context.Context, string) { lost.Store(true) })
+	rr = askPage(t, w, http.MethodGet, ViewPath, viewLink(t, "r1"), nil, selfSite, nil)
+	if rr.Code != http.StatusServiceUnavailable || rr.Header().Get("Retry-After") != "30" || rr.Body.String() != pageDocument("Please try again", linkRetryCopy) {
+		t.Errorf("with the key lost by the time the links are made: %d\n%s\nwant 503 and the retry page", rr.Code, rr.Body)
+	}
+	if records := recordsAt(t, logs, "ERROR"); len(records) != 1 || records[0]["page"] != "view" || records[0]["error"] != "no_link_key" {
+		t.Errorf("with the key lost: ERROR records %v, want one for the view whose error is the class no_link_key", records)
+	}
+
+	// A current key that is only blanks seals nothing: the link, under the
+	// previous key, opens, and the links the page makes cannot be sealed.
+	w, _, _, logs = pageWorker(t)
+	rotatedTo(w, "  ", linkSecretA)
+	rr = askPage(t, w, http.MethodGet, ViewPath, viewLink(t, "r1"), nil, selfSite, nil)
+	if rr.Code != http.StatusNotFound || rr.Body.String() != pageDocument("Email unavailable", linkUnavailableCopy) {
+		t.Errorf("with a key that seals nothing: %d\n%s\nwant 404 and the unavailable page", rr.Code, rr.Body)
+	}
+	if records := recordsAt(t, logs, "ERROR"); len(records) != 1 || records[0]["msg"] != "campaigns: the view page could not make the message's links" ||
+		records[0]["page"] != "view" || records[0]["error"] != "failed" {
+		t.Errorf("with a key that seals nothing: ERROR records %v, want one for the view whose error is the class failed", records)
+	}
+}
+
+// TestAViewWhoseMessageCannotRenderAsksToRetry -- the revision a view link
+// names is rendered as it was sent; a revision that no longer renders, here
+// one with a person's link in its subject, makes the page ask to be tried
+// again, logged by its class, as the source answered.
+func TestAViewWhoseMessageCannotRenderAsksToRetry(t *testing.T) {
+	w, e, _, logs := pageWorker(t)
+	e.change("template", "t1", func(row map[string]any) { row["subject"] = "News {{preferencesUrl}}" })
+	rr := askPage(t, w, http.MethodGet, ViewPath, viewLink(t, "r1"), nil, selfSite, nil)
+	if rr.Code != http.StatusServiceUnavailable || rr.Header().Get("Retry-After") != "30" || rr.Body.String() != pageDocument("Please try again", linkRetryCopy) {
+		t.Errorf("a revision that does not render: %d\n%s\nwant 503 and the retry page", rr.Code, rr.Body)
+	}
+	if records := recordsAt(t, logs, "ERROR"); len(records) != 1 || records[0]["msg"] != "campaigns: could not complete an email page request" ||
+		records[0]["page"] != "view" || records[0]["error"] != "failed" {
+		t.Errorf("ERROR records %v, want one for the view whose error is the class failed", records)
 	}
 }
 

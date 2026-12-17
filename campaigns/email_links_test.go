@@ -338,10 +338,15 @@ func TestAForgedPreferencesLinkChangesNothing(t *testing.T) {
 
 // TestEmailPagesRefuseAChangedMailboxOrOrganization -- a person who has moved
 // to another mailbox or another account since the link was sent is not who
-// it was sent to: each page says the link is not valid, and writes nothing.
+// it was sent to: each page says the link is not valid, and writes nothing,
+// a POST that would confirm the person or bring them back included. A person
+// moved to another account while a POST decides is refused by the write that
+// states the token's account: the page asks to be tried again, and the person
+// is left as they are in their new account.
 func TestEmailPagesRefuseAChangedMailboxOrOrganization(t *testing.T) {
+	changes := map[string]string{"email": "replacement@example.test", "accountId": "v1:accounts:account:client-b"}
 	for _, path := range []string{ConfirmPath, PreferencesPath, ViewPath} {
-		for field, value := range map[string]string{"email": "replacement@example.test", "accountId": "v1:accounts:account:client-b"} {
+		for field, value := range changes {
 			w, e, _, _ := pageWorker(t)
 			e.change("recipient", "p1", func(row map[string]any) { row[field] = value })
 			token := map[string]string{ConfirmPath: confirmLink(t, "p1"), PreferencesPath: preferencesLink(t, "p1"), ViewPath: viewLink(t, "p1")}[path]
@@ -350,6 +355,65 @@ func TestEmailPagesRefuseAChangedMailboxOrOrganization(t *testing.T) {
 			}
 			wroteNothing(t, e, path)
 		}
+	}
+
+	// unsubscribedWithOptOut is r1 unsubscribed, the account's opt-out
+	// standing: a person subscribing again lifts it.
+	unsubscribedWithOptOut := func(e *sendEngine) {
+		setPersonStatus(e, "r1", "unsubscribed")
+		e.setOrganizationOptOut("self", "person@example.test", "unsubscribed")
+	}
+	for field, value := range changes {
+		w, e, _, _ := pageWorker(t)
+		e.change("recipient", "p1", func(row map[string]any) { row[field] = value })
+		if rr := askLink(t, w, http.MethodPost, ConfirmPath, confirmLink(t, "p1"), ""); rr.Code != http.StatusBadRequest || rr.Body.String() != pageDocument("Link not valid", linkInvalidCopy) {
+			t.Errorf("confirming with another %s: %d\n%s\nwant 400 and the invalid page", field, rr.Code, rr.Body)
+		}
+		wroteNothing(t, e, "confirming with another "+field)
+
+		w, e, _, _ = pageWorker(t)
+		unsubscribedWithOptOut(e)
+		e.change("recipient", "r1", func(row map[string]any) { row[field] = value })
+		if rr := askLink(t, w, http.MethodPost, PreferencesPath, preferencesLink(t, "r1"), "subscribe"); rr.Code != http.StatusBadRequest || rr.Body.String() != pageDocument("Link not valid", linkInvalidCopy) {
+			t.Errorf("subscribing again with another %s: %d\n%s\nwant 400 and the invalid page", field, rr.Code, rr.Body)
+		}
+		wroteNothing(t, e, "subscribing again with another "+field)
+	}
+
+	// toClientB moves the person into an audience of client-b, whose owner is
+	// owner-1 too: every row the person's write names is then in client-b,
+	// and only the account the write states is not.
+	toClientB := func(e *sendEngine, recipientID string) func(context.Context, string) {
+		e.setRow("audience", audienceRow("b1", "client-b", nil))
+		return func(context.Context, string) {
+			e.change("recipient", recipientID, func(row map[string]any) {
+				row["accountId"], row["audienceId"] = "v1:accounts:account:client-b", "v1:campaigns:audience:b1"
+			})
+		}
+	}
+	// Moved once the grant is written: the confirmation states self.
+	w, e, _, _ := pageWorker(t)
+	e.after("mutation recordConsentGrant", toClientB(e, "p1"))
+	rr := askLink(t, w, http.MethodPost, ConfirmPath, confirmLink(t, "p1"), "")
+	confirms := e.statements("mutation confirmRecipientSubscription")
+	if rr.Code != http.StatusServiceUnavailable || len(confirms) != 1 || confirms[0].account != "self" {
+		t.Errorf("moved while confirming: %d with confirmations %v, want 503 and one stating self", rr.Code, confirms)
+	}
+	if row := e.row("recipient", "p1"); str(row, "subscriptionStatus") != "pending" || str(row, "confirmedAt") != "" {
+		t.Errorf("moved while confirming: client-b's person is %v, want them left pending", row)
+	}
+
+	// Moved once the opt-out is lifted: the new membership states self.
+	w, e, _, _ = pageWorker(t)
+	unsubscribedWithOptOut(e)
+	e.after("mutation liftOrganizationSuppression", toClientB(e, "r1"))
+	rr = askLink(t, w, http.MethodPost, PreferencesPath, preferencesLink(t, "r1"), "subscribe")
+	rejoins := e.statements("mutation restartRecipientMembership")
+	if rr.Code != http.StatusServiceUnavailable || len(rejoins) != 1 || rejoins[0].account != "self" {
+		t.Errorf("moved while subscribing again: %d with new memberships %v, want 503 and one stating self", rr.Code, rejoins)
+	}
+	if row := e.row("recipient", "r1"); str(row, "subscriptionStatus") != "unsubscribed" || !templateTime(row["joinedAt"]).Equal(pageJoined) {
+		t.Errorf("moved while subscribing again: client-b's person is %v, want them left unsubscribed in their membership", row)
 	}
 }
 
@@ -520,6 +584,31 @@ func TestTheNudgeLeavesARunItMayNotMove(t *testing.T) {
 		if moved := given(e, "mutation nudgeJourneyEnrollment") + given(e, "mutation advanceJourneyEnrollment"); moved != 0 {
 			t.Errorf("%s: the run was moved on: %v", name, writeNames(e))
 		}
+	}
+}
+
+// TestANudgeForARequestAlreadyOverTakesNoKeys -- a confirmation is recorded
+// and its keys given back before the person's runs are nudged. A request over
+// by then takes none of a run's keys, as a choice already over takes none
+// (holdChoice): the nudge refuses it, and moves nothing.
+func TestANudgeForARequestAlreadyOverTakesNoKeys(t *testing.T) {
+	w, e, g, _ := pageWorker(t)
+	request, leave := context.WithCancel(context.Background())
+	defer leave()
+	e.after("query waitingEnrollmentsForRecipient", func(context.Context, string) { leave() })
+	rr := postWith(request, w, confirmLink(t, "p1"))
+	if status := str(e.row("recipient", "p1"), "subscriptionStatus"); status != "subscribed" {
+		t.Fatalf("precondition: p1 is %s, want the confirmation recorded before the request ended", status)
+	}
+	nudge := journeyLock("j1") + " " + recipientLock("p1") + " campaign-journey:enrollment:" + pageRunID
+	if events := g.events(); slices.ContainsFunc(events, func(event string) bool { return strings.HasSuffix(event, nudge) }) {
+		t.Errorf("the nudge of a request already over took keys: %v", events)
+	}
+	if moved := given(e, "mutation nudgeJourneyEnrollment") + given(e, "mutation advanceJourneyEnrollment"); moved != 0 {
+		t.Errorf("a request already over moved the run: %v", writeNames(e))
+	}
+	if rr.Code != http.StatusServiceUnavailable {
+		t.Errorf("status = %d, want 503: the nudge was refused", rr.Code)
 	}
 }
 

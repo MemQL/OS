@@ -4,10 +4,12 @@ package campaigns
 // under the keys it was started under, though the visitor leaves or the
 // request's deadline passes while it runs: the keys are given back only once
 // it is done, and a retry of the same link finishes the choice without
-// writing it twice.
+// writing it twice. And where a late confirmation moves a run that gave up
+// waiting for it.
 
 import (
 	"context"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -182,5 +184,88 @@ func TestEmailLinkWritePhase(t *testing.T) {
 				t.Fatalf("the nudge changed the run's state: %v", run)
 			}
 		})
+	}
+}
+
+// TestALateConfirmationGoesOnFromItsConfirmStep -- a run that gave up waiting
+// for its person's confirmation goes on from the step after its confirm step
+// once they confirm, due now: completed, and when, if the confirm step was
+// its last; from the step now at its index if the confirm step was edited
+// away. A run that gave up at a step that is not a confirm, or that moved on
+// since the scan found it, is left as it is.
+func TestALateConfirmationGoesOnFromItsConfirmStep(t *testing.T) {
+	steps := func(ids ...string) []any {
+		var list []any
+		for _, id := range ids {
+			kind := "send"
+			if id == "confirm" {
+				kind = "confirm"
+			}
+			list = append(list, map[string]any{"id": id, "kind": kind, "templateId": "t1", "senderIdentityId": "snd1"})
+		}
+		return list
+	}
+	now := signupNow.Format(time.RFC3339Nano)
+	for name, c := range map[string]struct {
+		steps []any
+		run   map[string]any    // p1's run as stored, beside pageRunRow's fields
+		stale bool              // the scan answers the run as it was, waiting
+		want  map[string]string // the run's fields once p1 confirms; nil: left as it is
+		index int               // and its step's index
+	}{
+		"the confirm step is the last": {
+			steps: steps("confirm"),
+			run:   map[string]any{"status": "exited", "exitReason": "not confirmed", "stepId": "confirm", "stepIndex": 0},
+			want:  map[string]string{"status": "completed", "stepId": "", "completedAt": now, "nextAt": now, "exitReason": ""},
+			index: 1,
+		},
+		"the confirm step was edited away": {
+			steps: steps("intro", "welcome"),
+			run:   map[string]any{"status": "exited", "exitReason": "not confirmed", "stepId": "confirm", "stepIndex": 1},
+			want:  map[string]string{"status": "active", "stepId": "welcome", "completedAt": "", "nextAt": now, "exitReason": ""},
+			index: 1,
+		},
+		"a step that is not a confirm": {
+			steps: steps("confirm", "welcome"),
+			run:   map[string]any{"status": "exited", "exitReason": "not confirmed", "stepId": "welcome", "stepIndex": 1},
+		},
+		"a run that moved on since the scan": {
+			steps: steps("confirm", "welcome"),
+			run:   map[string]any{"status": "exited", "exitReason": "suppressed", "stepId": "confirm", "stepIndex": 0},
+			stale: true,
+		},
+	} {
+		w, e, _, _ := pageWorker(t)
+		e.change("journey", "j1", func(row map[string]any) { row["steps"] = c.steps })
+		e.change("journeyEnrollment", pageRunID, func(row map[string]any) { maps.Copy(row, c.run) })
+		if c.stale {
+			scanned := e.row("journeyEnrollment", pageRunID)
+			scanned["status"], scanned["exitReason"] = "waiting", ""
+			e.answerPages(func(s sendStatement) bool { return s.name == "waitingEnrollmentsForRecipient" }, fakeAnswer{rows: []map[string]any{scanned}})
+		}
+		if rr := askLink(t, w, http.MethodPost, ConfirmPath, confirmLink(t, "p1"), ""); rr.Code != http.StatusOK {
+			t.Fatalf("%s: status = %d %s", name, rr.Code, rr.Body)
+		}
+		if given(e, "query journeyEnrollmentById") != 1 {
+			t.Fatalf("%s: precondition: the nudge did not read the run again", name)
+		}
+		advances, run := e.statements("mutation advanceJourneyEnrollment"), e.row("journeyEnrollment", pageRunID)
+		if c.want == nil {
+			if moved := len(advances) + given(e, "mutation nudgeJourneyEnrollment"); moved != 0 {
+				t.Errorf("%s: the run was moved: %v", name, writeNames(e))
+			}
+			continue
+		}
+		if len(advances) != 1 {
+			t.Fatalf("%s: writes %v, want the run advanced once", name, writeNames(e))
+		}
+		for field, want := range c.want {
+			if got := str(run, field); got != want {
+				t.Errorf("%s: the run's %s is %q, want %q", name, field, got, want)
+			}
+		}
+		if got := integer(run, "stepIndex"); got != c.index {
+			t.Errorf("%s: the run's step index is %d, want %d", name, got, c.index)
+		}
 	}
 }
