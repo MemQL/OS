@@ -472,11 +472,11 @@ func (m *personMove) readAutomations(ctx context.Context) error {
 
 // keys are the move's keys in the order it takes them: each named
 // automation's, by bare id, then the site's, the audience's, the person's and
-// the mailbox's. C4's step takes an automation's before a person's, C5 the
-// site's, the audience's, the person's and the mailbox's, and C6's pages a
-// person's before the mailbox's, so no order among them cycles with this one.
-// Holding the automations' keeps C4's enrollment from running between the
-// person's write and their runs'.
+// the mailbox's. C4's step takes an automation's before a person's, C5's
+// sign-up the site's and the audience's, its renewal those, the person's and
+// the mailbox's, and C6's pages a person's before the mailbox's, so no order
+// among them cycles with this one. Holding the automations' keeps C4's
+// enrollment from running between the person's write and their runs'.
 func (m *personMove) keys() []string {
 	var keys []string
 	for _, id := range slices.Sorted(maps.Keys(m.journeys)) {
@@ -727,6 +727,11 @@ func (m *personMove) write(phase context.Context, hold gateHold, d moveDecision)
 		}
 		m.wrote = true
 	}
+	// The person is written before their sign-up, consent and runs. A move cut
+	// short after this write and before their runs leaves the person to C4's
+	// scan, which enrolls them afresh unless the newsletter's automations are
+	// paused: so moves are run with the automations paused, and a stopped move
+	// is run again before they are turned on.
 	person := d.own
 	if d.outcome == "moved" {
 		values := map[string]any{

@@ -1008,8 +1008,10 @@ func TestNoWriteIsMadeAfterTheMovesPhase(t *testing.T) {
 // A stop says whether the move wrote anything before it, and so does the
 // node's log, beside the row and the failure's class. A read that fails,
 // before the keys or under them, and any failure of a dry run come before any
-// write: nothing is written. A write that fails after the person's keeps what
-// came before it, and nothing after it.
+// write: nothing is written. A write that fails after one of this move keeps
+// what came before it, and nothing after it, whichever write that was: the
+// opt-out of a person who opted out there, the person, or, in a move run again
+// after a stop, the sign-up, a consent event, a run, or one row's opt-out.
 func TestAStopSaysWhetherAnythingIsWritten(t *testing.T) {
 	const address = "stopping@example.test"
 	// statement matches the first statement that starts with prefix, run with
@@ -1017,35 +1019,78 @@ func TestAStopSaysWhetherAnythingIsWritten(t *testing.T) {
 	statement := func(prefix string, held bool) func(sendStatement) bool {
 		return func(s sendStatement) bool { return strings.HasPrefix(s.statement, prefix) && (len(s.held) > 0) == held }
 	}
+	// writeOf matches the first write of name whose argument key is value.
+	writeOf := func(name, key, value string) func(sendStatement) bool {
+		return func(s sendStatement) bool { return s.name == name && str(s.args, key) == value }
+	}
+	// stopped moves record once, stopped at the first statement at matches,
+	// and answers it, to be moved again.
+	stopped := func(mw *moveWorld, record map[string]any, at func(sendStatement) bool) map[string]any {
+		mw.e.failWhen(at, errors.New("storage unavailable"))
+		if _, err := mw.move(record, false); err == nil {
+			mw.t.Fatal("the move before did not stop")
+		}
+		return record
+	}
+	// again is partway's move run again after it stopped at at.
+	again := func(at func(sendStatement) bool) func(*moveWorld) map[string]any {
+		return func(mw *moveWorld) map[string]any { return stopped(mw, partwayRecord(address), at) }
+	}
+	const written = "what came before it is written, nothing after it"
 	for _, tc := range []struct {
 		name         string
+		setup        func(*moveWorld) map[string]any // what came before, and the record moved; partway's alone when nil
 		fails        func(sendStatement) bool
 		dryRun, keys bool // keys: whether the keys were taken before the stop
 		row, says    string
 		wrote        bool
 		writes       []string
 	}{
-		{"a read before the keys", statement("query newsletterSignupById", false), false, false, "sign-up", "nothing is written", false, nil},
-		{"a read under the keys", statement("query newsletterSignupById", true), false, true, "sign-up", "nothing is written", false, nil},
-		{"a read of a dry run", statement("query recipientInAudienceByDigest", false), true, false, "mailbox", "nothing is written", false, nil},
-		{"a write after the person's", statement("mutation recordNewsletterSignup", true), false, true, "sign-up",
-			"what came before it is written, nothing after it", true, []string{"moveRecipient", "recordNewsletterSignup"}},
+		{"a read before the keys", nil, statement("query newsletterSignupById", false), false, false, "sign-up", "nothing is written", false, nil},
+		{"a read under the keys", nil, statement("query newsletterSignupById", true), false, true, "sign-up", "nothing is written", false, nil},
+		{"a read of a dry run", nil, statement("query recipientInAudienceByDigest", false), true, false, "mailbox", "nothing is written", false, nil},
+		{"a write after the person's", nil, statement("mutation recordNewsletterSignup", true), false, true, "sign-up", written, true,
+			[]string{"moveRecipient", "recordNewsletterSignup"}},
+		{"the person's write after their opt-out", func(*moveWorld) map[string]any {
+			return movedRecord(address, moveLongAgo, func(r map[string]any) {
+				r["status"], r["unsubscribedAt"] = "unsubscribed", moveStamp(moveLongAgo.Add(48*time.Hour))
+			})
+		}, statement("mutation moveRecipient", true), false, true, "recipient", written, true, []string{"recordOrganizationSuppression", "moveRecipient"}},
+		{"a write after the sign-up, run again", again(statement("mutation recordNewsletterSignup", true)),
+			statement("mutation recordConsentGrant", true), false, true, "consent", written, true, []string{"recordNewsletterSignup", "recordConsentGrant"}},
+		{"a run after a consent event, run again", again(statement("mutation recordConsentGrant", true)),
+			statement("mutation moveJourneyEnrollment", true), false, true, "run", written, true, []string{"recordConsentGrant", "moveJourneyEnrollment"}},
+		{"a run after a run, run again", again(statement("mutation moveJourneyEnrollment", true)),
+			writeOf("moveJourneyEnrollment", "journeyId", "later"), false, true, "run", written, true, []string{"moveJourneyEnrollment", "moveJourneyEnrollment"}},
+		{"a row's opt-out after another's, run again", func(mw *moveWorld) map[string]any {
+			record := partwayRecord(address)
+			mw.moved(record)
+			mw.here("hand-1", address, "manual", "subscribed", moveLongAgo.Add(time.Hour))
+			record["status"], record["unsubscribedAt"] = "unsubscribed", moveStamp(signupNow.Add(-time.Hour))
+			return stopped(mw, record, statement("mutation setRecipientSubscription", true))
+		}, writeOf("setRecipientSubscription", "recipientId", "hand-1"), false, true, "opt-out", written, true,
+			[]string{"setRecipientSubscription", "setRecipientSubscription"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			mw := newMoveWorld(t)
+			record := partwayRecord(address)
+			if tc.setup != nil {
+				record = tc.setup(mw)
+			}
+			events, writes, logs := len(mw.g.events()), len(mw.e.writes()), mw.logs.Len()
 			mw.e.failWhen(tc.fails, errors.New("storage unavailable"))
-			_, err := mw.move(partwayRecord(address), tc.dryRun)
+			_, err := mw.move(record, tc.dryRun)
 			if want := "campaigns: moving a person stopped at its " + tc.row + "; " + tc.says; err == nil || err.Error() != want {
 				t.Fatalf("the move answered %v, want %q", err, want)
 			}
-			if taken := slices.ContainsFunc(mw.g.events(), func(e string) bool { return strings.HasPrefix(e, "take ") }); taken != tc.keys {
+			if taken := slices.ContainsFunc(mw.g.events()[events:], func(e string) bool { return strings.HasPrefix(e, "take ") }); taken != tc.keys {
 				t.Errorf("the keys were taken: %t, want %t", taken, tc.keys)
 			}
-			if writes := mw.writesSince(0); !slices.Equal(writes, tc.writes) {
-				t.Errorf("the writes were %v, want %v", writes, tc.writes)
+			if wrote := mw.writesSince(writes); !slices.Equal(wrote, tc.writes) {
+				t.Errorf("the writes were %v, want %v", wrote, tc.writes)
 			}
 			want := fmt.Sprintf(`"msg":"campaigns: moving a person stopped","row":%q,"error":"failed","wrote":%t}`, tc.row, tc.wrote)
-			if logged := mw.logs.String(); !strings.Contains(logged, want) {
+			if logged := mw.logs.String()[logs:]; !strings.Contains(logged, want) {
 				t.Errorf("the log says %s, want %s", logged, want)
 			}
 		})
