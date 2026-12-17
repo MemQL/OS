@@ -10,8 +10,10 @@ package live
 // the move goes once, late; one not due yet goes when it falls due, once;
 // nobody is asked to confirm or welcomed again; a person already here keeps
 // their rows. Moving the same file again writes only what is missing, an
-// opt-out made there since among it. No node's log and nothing os-deploy
-// prints holds an address. The instance's ACS resource is journeysACS.
+// opt-out made there since among it. A record the move refuses is named by its
+// number and the instance's reference alone. No node's log and nothing
+// os-deploy prints holds an address. The instance's ACS resource is
+// journeysACS.
 
 import (
 	"bytes"
@@ -275,7 +277,7 @@ func TestMovePeopleLive(t *testing.T) {
 
 	// The people, by name: their addresses, and the ids the form and the scan
 	// derive for them in news.
-	names := []string{"partway", "late", "finished", "left", "here", "doubted"}
+	names := []string{"partway", "late", "finished", "left", "here", "doubted", "refused"}
 	address := func(name string) string { return name + "@example.test" }
 	signupOf := func(name string) string { return hash("newsletter-signup\x00" + bare(news) + "\x00" + address(name)) }
 	recipientOf := func(name string) string { return hash("newsletter-recipient\x00" + signupOf(name)) }
@@ -628,8 +630,8 @@ func TestMovePeopleLive(t *testing.T) {
 	// there a second ago, and here unsubscribed there 39 days ago: unchanged,
 	// here present, and one opt-out moved onto rows here. finished is
 	// unsubscribed, withdrawn and opted out of the organization; here keeps its
-	// own state, since it joined here after that opt-out. A sweep sends
-	// finished nothing.
+	// own state, and is not opted out of the organization, since it joined here
+	// after that opt-out. A sweep sends finished nothing.
 	finishedOptOut := second(time.Now().Add(-time.Second))
 	people[2], people[4] = finished("unsubscribed", finishedOptOut), here("unsubscribed", second(time.Now().Add(-39*day)))
 	writeFile(file, people)
@@ -644,6 +646,9 @@ func TestMovePeopleLive(t *testing.T) {
 	if reason := optedOut("finished"); reason != "unsubscribed" {
 		t.Errorf("SuppressionForSend finds finished %q, want unsubscribed", reason)
 	}
+	if reason := optedOut("here"); reason != "" {
+		t.Errorf("SuppressionForSend finds here %q, want nothing: here joined here after its opt-out there", reason)
+	}
 	if !reflect.DeepEqual(hereRows(), hereBefore) {
 		t.Errorf("here's person, sign-up or run changed in the move after finished left there")
 	}
@@ -656,10 +661,11 @@ func TestMovePeopleLive(t *testing.T) {
 	// its own: the run is counted in doubt, not open, and reads back failed
 	// with the reason the owner sees. A sweep sends doubted nothing.
 	doubtedJoin, doubtedConfirm := micro(time.Now().Add(-40*day)), micro(time.Now().Add(-40*day+10*time.Minute))
+	doubtedGrant := second(parsed(doubtedConfirm))
 	doubtedRun := run("later", "active", "send-later-1", 1, doubtedConfirm, micro(time.Now().Add(-time.Hour)))
 	doubtedRun["inDoubt"] = true
 	doubt := filepath.Join(t.TempDir(), "doubt.jsonl")
-	writeFile(doubt, []map[string]any{record("doubted", "subscribed", doubtedJoin, doubtedConfirm, "", nil, granted(second(parsed(doubtedConfirm))),
+	writeFile(doubt, []map[string]any{record("doubted", "subscribed", doubtedJoin, doubtedConfirm, "", nil, granted(doubtedGrant),
 		run("welcome", "completed", "", 2, doubtedJoin, doubtedConfirm), doubtedRun)})
 	moved("the move of a run in doubt", doubt, `{"completed":0,"differs":0,"dryRun":false,"inDoubt":1,"moved":1,"open":0,"optOuts":0,"people":1,"present":0,`+
 		`"rows":{"consents":1,"recipients":1,"runs":2,"signups":0,"suppressions":0},"unchanged":0}`)
@@ -678,30 +684,59 @@ func TestMovePeopleLive(t *testing.T) {
 	}
 	noTemplateTwice("by the end")
 
+	// (Ruling C9-F-3) refused, whose run names an automation news does not
+	// have, passes os-deploy's own checks and is refused by the move, in a file
+	// of its own: os-deploy names the record and the instance's reference
+	// alone. Step 10 reads the line that call left in the nodes' logs.
+	refusedFile := filepath.Join(t.TempDir(), "refused.jsonl")
+	writeFile(refusedFile, []map[string]any{record("refused", "subscribed", oldJoin, oldConfirm, "", nil, []any{},
+		run("gone", "completed", "", 2, oldJoin, oldConfirm))})
+	_, refusedWhy, err := osDeploy("email-move", "--account", "self", "--site", shop, "--file", refusedFile)
+	stated, refusedRef, _ := strings.Cut(refusedWhy, "; reference ")
+	if err == nil || stated != "record 1: the instance refused or could not complete the operation" || !engineReference.MatchString(refusedRef) {
+		t.Errorf("email-move of a record the move refuses: %v %q, want record 1 and the instance's reference alone", err, refusedWhy)
+	}
+
 	// 10. (Review Focus 3) No node's log, and nothing os-deploy printed in this
 	// test, holds an address of the people, as typed or as a form escapes it,
-	// its digest, or the person's id the test read.
+	// its digest, or an id the test makes from it: the person's, their
+	// sign-up's, their opt-out's (which their mailbox's key holds) and each
+	// moved consent event's. The logs read hold the refused call's line.
 	needles := map[string]string{}
 	for _, name := range names {
 		needles[address(name)] = name + "'s address"
 		needles[url.QueryEscape(address(name))] = name + "'s address, escaped"
 		needles[campaigns.EmailDigest(address(name))] = name + "'s digest"
 		needles[recipientOf(name)] = name + "'s id"
+		needles[signupOf(name)] = name + "'s sign-up id"
+		needles[optOutOf(name)] = name + "'s opt-out id"
+	}
+	for what, id := range map[string]string{
+		"partway's grant": consentOf("partway", "grant", grantP), "late's grant": consentOf("late", "grant", oldGrant),
+		"finished's grant": consentOf("finished", "grant", oldGrant), "left's withdrawal": consentOf("left", "withdraw", leftOptOut),
+		"finished's withdrawal": consentOf("finished", "withdraw", finishedOptOut), "doubted's grant": consentOf("doubted", "grant", doubtedGrant),
+	} {
+		needles[id] = what + "'s id"
 	}
 	logs := nodeLogPaths(t)
 	if len(logs) != 4 {
 		t.Fatalf("the test knows %d nodes' logs, want the sign-in, API and two sites nodes'", len(logs))
 	}
+	referenced := false
 	for _, path := range logs {
 		data, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)
 		}
+		referenced = referenced || bytes.Contains(data, []byte(refusedRef))
 		for needle, what := range needles {
 			if bytes.Contains(data, []byte(needle)) {
 				t.Errorf("%s holds %s", filepath.Base(path), what)
 			}
 		}
+	}
+	if !referenced {
+		t.Errorf("no node's log holds the refused call's line, under its reference %q", refusedRef)
 	}
 	for _, output := range printed {
 		for needle, what := range needles {
@@ -710,5 +745,5 @@ func TestMovePeopleLive(t *testing.T) {
 			}
 		}
 	}
-	t.Logf("five people and one in doubt moved as the owner who bound the newsletter, counted alone; late's due step went once, late; partway's went when due, once; nobody was asked to confirm again; the same move again wrote nothing, and an opt-out there moved onto the rows here")
+	t.Logf("five people and one in doubt moved as the owner who bound the newsletter, counted alone; late's due step went once, late; partway's went when due, once; nobody was asked to confirm again; the same move again wrote nothing, and an opt-out there moved onto the rows here; a record the move refused was named by its number and the instance's reference alone")
 }
