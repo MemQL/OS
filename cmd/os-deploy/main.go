@@ -56,6 +56,7 @@ const usage = `os-deploy COMMAND [OPTIONS]
   email-link-key [--rotate]
   email-links --account ID --site ID --hostname HOST
   newsletter --site ID --audience ID --consent-file FILE --state on|off [--testing-audience ID]
+  email-move --account ID --site ID --file PEOPLE.jsonl [--dry-run]
 
 Set MEMQL_ENDPOINT to the API gRPC endpoint and MEMQL_ACCESS_TOKEN to a signed-in
 operator's token. Use TLS outside loopback. MEMQL_CA_FILE can name a private CA.
@@ -117,6 +118,10 @@ leaves the site's switch to shopper-forms. --testing-audience names another
 audience, by its id, that sign-ups on the site's testing address join instead;
 without it the binding has none, and those sign-ups write nothing. It prints
 the testing list too, empty when there is none.
+Email-move moves the people of another instance's newsletter into a site's
+newsletter, one per line of the file, as that instance held them. The file
+must be readable by its owner alone. It prints counts only, and --dry-run
+writes nothing. Moving the same file again writes only what is missing.
 `
 
 type specification struct{ required, optional string }
@@ -135,11 +140,12 @@ var commands = map[string]specification{
 	"email-link-key": {"", ""},
 	"email-links":    {"account site hostname", ""},
 	"newsletter":     {"site audience consent-file state", "testing-audience"},
+	"email-move":     {"account site file", ""},
 }
 
 // switches names, for each command that takes one, its switch: an option
 // named alone, with no value, at most once.
-var switches = map[string]string{"email-journey": "short-waits", "email-link-key": "rotate"}
+var switches = map[string]string{"email-journey": "short-waits", "email-link-key": "rotate", "email-move": "dry-run"}
 
 // secretVariables names, for each command that carries a secret, the
 // environment variable it reads the secret from: a secret is never an
@@ -353,6 +359,12 @@ func (c command) perform(ctx context.Context, call deploycmd.Call, secret string
 			return nil, errors.New("cannot read the consent file")
 		}
 		return deploycmd.Newsletter(ctx, call, v["site"], v["audience"], v["testing-audience"], string(consent), v["state"] == "on")
+	case "email-move":
+		people, err := readPeople(v["file"])
+		if err != nil {
+			return nil, err
+		}
+		return deploycmd.EmailMove(ctx, call, v["account"], v["site"], people, v["dry-run"] != "")
 	default:
 		return deploycmd.Status(ctx, call, v["package"], v["run"], v["deployable"])
 	}
@@ -477,4 +489,21 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+}
+
+// readPeople reads an email-move file, which names people and their addresses:
+// only a regular file that its owner alone can read is taken.
+func readPeople(path string) ([]byte, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, errors.New("cannot read the people file")
+	}
+	if !info.Mode().IsRegular() || info.Mode().Perm()&0o077 != 0 {
+		return nil, errors.New("the people file must be a regular file readable by its owner alone (chmod 600)")
+	}
+	people, err := os.ReadFile(path)
+	if err != nil {
+		return nil, errors.New("cannot read the people file")
+	}
+	return people, nil
 }

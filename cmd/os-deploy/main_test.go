@@ -646,3 +646,107 @@ func TestNewsletterTakesATestingAudience(t *testing.T) {
 		t.Errorf("--testing-audience x:y: %v, after %d calls", err, called)
 	}
 }
+
+// TestEmailMoveTakesADryRunSwitch: email-move takes the account, the site and
+// the people file, each once, and --dry-run alone, at most once and never with
+// a value; the instance is sent the switch as it was parsed. The usage shows
+// the command line and says what the command does.
+func TestEmailMoveTakesADryRunSwitch(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "people.jsonl")
+	if err := os.WriteFile(file, []byte(`{"email": "mover@example.test", "status": "subscribed", "joinedAt": "2026-11-02T10:00:00.123456Z"}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	line := func(more ...string) []string {
+		return append([]string{"email-move", "--account", "self", "--site", "s1", "--file", file}, more...)
+	}
+	for _, dryRun := range []bool{false, true} {
+		args := line()
+		if dryRun {
+			args = line("--dry-run")
+		}
+		c, err := parseCommand(args)
+		if err != nil || c.values["account"] != "self" || c.values["site"] != "s1" || c.values["file"] != file || (c.values["dry-run"] != "") != dryRun {
+			t.Fatalf("%v: %v %v", args, c, err)
+		}
+		var sent []map[string]any
+		_, err = c.perform(t.Context(), func(_ context.Context, op string, args map[string]any) ([]map[string]any, error) {
+			if op != "builtin campaignMovePerson" {
+				t.Errorf("email-move called %s", op)
+			}
+			sent = append(sent, args)
+			return []map[string]any{{"outcome": "moved", "recipients": 1.0, "signups": 0.0, "consents": 0.0, "suppressions": 0.0, "runs": 0.0,
+				"open": 0.0, "inDoubt": 0.0, "optOuts": 0.0, "differs": 0.0}}, nil
+		}, "")
+		if err != nil || len(sent) != 1 || sent[0]["dryRun"] != dryRun {
+			t.Errorf("%v sent %v (%v), want one person, dryRun %v", args, sent, err, dryRun)
+		}
+	}
+	for _, args := range [][]string{
+		line("--dry-run=x"),
+		line("--dry-run="),
+		line("--dry-run", "--dry-run"),
+		line("--dry-run", "x"),
+		{"email-move", "--account", "self", "--site", "s1"},
+		{"email-move", "--account", "self", "--site", "s1", "--file"},
+		{"email-move", "--account", "self", "--file", file},
+		{"email-move", "--site", "s1", "--file", file},
+		line("--file", file),
+		{"email-apply", "--account", "self", "--dir", "email", "--dry-run"},
+	} {
+		if _, err := parseCommand(args); err == nil {
+			t.Errorf("%v: accepted", args)
+		}
+	}
+	if !strings.Contains(usage, "\n  email-move --account ID --site ID --file PEOPLE.jsonl [--dry-run]\n") {
+		t.Error("the usage has no line for email-move")
+	}
+	const says = "Email-move moves the people of another instance's newsletter into a site's newsletter, one per line of the file, as that instance held them. The file must be readable by its owner alone. It prints counts only, and --dry-run writes nothing. Moving the same file again writes only what is missing."
+	if !strings.Contains(strings.Join(strings.Fields(usage), " "), says) {
+		t.Errorf("the usage does not say %q", says)
+	}
+}
+
+// TestEmailMoveRefusesAFileOthersCanRead: a people file that another can read,
+// a folder, and a file that is not there are each refused before any call to
+// the instance.
+func TestEmailMoveRefusesAFileOthersCanRead(t *testing.T) {
+	dir := t.TempDir()
+	readable := func(name string, mode os.FileMode) string {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(`{"email": "mover@example.test"}`+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(path, mode); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	// A folder only its owner can open, so only being a folder refuses it.
+	folder := filepath.Join(dir, "people")
+	if err := os.Mkdir(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	const private = "the people file must be a regular file readable by its owner alone (chmod 600)"
+	for path, says := range map[string]string{
+		readable("everyone.jsonl", 0o644): private,
+		readable("group.jsonl", 0o640):    private,
+		folder:                            private,
+		filepath.Join(dir, "none.jsonl"):  "cannot read the people file",
+	} {
+		c, err := parseCommand([]string{"email-move", "--account", "self", "--site", "s1", "--file", path})
+		if err != nil {
+			t.Fatal(err)
+		}
+		called := 0
+		_, err = c.perform(t.Context(), func(context.Context, string, map[string]any) ([]map[string]any, error) {
+			called++
+			return nil, errors.New("unexpected call")
+		}, "")
+		if err == nil || err.Error() != says || called != 0 {
+			t.Errorf("--file %s: %v, after %d calls; want %q and no call", filepath.Base(path), err, called, says)
+		}
+	}
+}

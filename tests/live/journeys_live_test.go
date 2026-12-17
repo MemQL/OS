@@ -64,6 +64,7 @@ const (
 // keeps until released, and then drops its connection, the message taken; any
 // other it takes and answers 202. A GET for an operation a resource took
 // answers Succeeded, and one for any other id 504, as ACS did, never 404.
+// Each POST it counts is counted by recipient and subject too.
 type journeysACS struct {
 	keys map[string][]byte // each resource's key, by host
 	next http.RoundTripper
@@ -71,6 +72,7 @@ type journeysACS struct {
 	mu       sync.Mutex
 	byHost   map[string]int               // POSTs counted, by host
 	byTo     map[string]int               // POSTs counted, by recipient
+	subjects map[string]int               // POSTs counted, by recipient and subject
 	taken    map[string]map[string]string // the recipient of each operation taken, by host and Operation-Id
 	refusing map[string]bool              // the recipients refused
 	holding  map[string]*journeysACSHold  // the recipients whose next POST is held
@@ -82,7 +84,7 @@ type journeysACSHold struct{ taking, dropped chan struct{} }
 
 func newJourneysACS(next http.RoundTripper, keys map[string][]byte) *journeysACS {
 	return &journeysACS{keys: keys, next: next, byHost: map[string]int{}, byTo: map[string]int{}, taken: map[string]map[string]string{},
-		refusing: map[string]bool{}, holding: map[string]*journeysACSHold{}}
+		refusing: map[string]bool{}, holding: map[string]*journeysACSHold{}, subjects: map[string]int{}}
 }
 
 func (f *journeysACS) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -111,6 +113,7 @@ func (f *journeysACS) RoundTrip(r *http.Request) (*http.Response, error) {
 			Recipients struct {
 				To []struct{ Address string } `json:"to"`
 			} `json:"recipients"`
+			Content struct{ Subject string } `json:"content"`
 		}
 		_ = json.Unmarshal(body, &sent)
 		to := ""
@@ -120,6 +123,7 @@ func (f *journeysACS) RoundTrip(r *http.Request) (*http.Response, error) {
 		f.mu.Lock()
 		f.byHost[host]++
 		f.byTo[to]++
+		f.subjects[to+"\x00"+sent.Content.Subject]++
 		if f.refusing[to] {
 			f.mu.Unlock()
 			return fakeAnswer(r, http.StatusBadRequest, `{"error":{"code":"InvalidRecipient"}}`), nil
@@ -907,4 +911,12 @@ func TestJourneysLive(t *testing.T) {
 		t.Errorf("the owner's call of the sweep answered %v, want PermissionDenied capability_not_held", err)
 	}
 	t.Logf("two nodes drained at once and sent each step once; a leaver, a moved connection, a send in doubt, a pause, an archive and a renewal sent nothing twice; the schedule sent scheduled one confirmation")
+}
+
+// postsWithSubject is how many POSTs were sent to address with subject, at any
+// resource.
+func (f *journeysACS) postsWithSubject(address, subject string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.subjects[address+"\x00"+subject]
 }
