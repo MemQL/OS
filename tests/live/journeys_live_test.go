@@ -712,8 +712,10 @@ func TestJourneysLive(t *testing.T) {
 	// ends too, keeping the error it had: a run written without a field keeps
 	// it, which a run written back at its own step relies on. email-status
 	// counts stays's run completed and the three others exited. The completed
-	// runs are self's to read: a developer of self reads stays's, and a person
-	// placed in client-b's group alone reads none.
+	// runs are self's to read: a developer of self reads stays's. A person the
+	// cluster's owner places as a Developer of client-b alone, an account the
+	// owner owns and gives the campaigns app, reads client-b's audiences, so the
+	// campaigns read part is theirs there, and reads none of self's runs.
 	if archived := deploy("email-journey", "--id", welcome, "--state", "archived"); archived["status"] != "archived" {
 		t.Fatalf("email-journey archived printed %v", archived)
 	}
@@ -748,20 +750,38 @@ func TestJourneysLive(t *testing.T) {
 		t.Fatalf("a developer of self reads the completed runs %v, want stays's", completed)
 	}
 	owner.mustRows(t, ctx, "createClientAccount", call(t, "mutation createClientAccount", map[string]any{"accountId": "client-b", "name": "Second organization"}))
-	outsider := enrolAs(t, ctx, identity, owner, "user-b", "user")
-	outsider.connect(t, ctx, api)
-	// client-b's group is made by an automation once the account is.
+	partner := enrolAs(t, ctx, identity, owner, "partner-one", "user")
+	// partner-one, in no account until now, is placed by the cluster's owner as
+	// a Developer of client-b, which the owner owns. client-b's own group is
+	// made by an automation once the account is, and a place before it counts
+	// for nothing, so the placement is asked until it holds.
 	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(time.Second) {
-		_, err := owner.queries.ExecuteNamed(ctx, "groupMemberAdd", call(t, "builtin groupMemberAdd", map[string]any{"groupId": "acct-client-b", "userId": "user-b"}))
+		_, err := owner.queries.ExecuteNamed(ctx, "accountlessPlace", call(t, "builtin accountlessPlace", map[string]any{"userId": "partner-one", "accountId": "client-b", "role": "developer"}))
 		if err == nil {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("placing user-b in client-b's group: %v", err)
+			t.Fatalf("placing partner-one as a Developer of client-b: %v", err)
 		}
 	}
-	if rows := outsider.mustRows(t, ctx, "journeyEnrollmentsByStatus", call(t, "query journeyEnrollmentsByStatus", map[string]any{"journeyId": welcome, "status": "completed"})); len(rows) != 0 {
-		t.Fatalf("a person placed in client-b's group alone reads self's completed runs %v", rows)
+	// The owner gives client-b the campaigns app, at the account's revision:
+	// a client account holds no app until its list names it.
+	access := owner.mustRows(t, ctx, "accountAccess", call(t, "builtin accountAccess", map[string]any{"accountId": "client-b"}))
+	if len(access) != 1 {
+		t.Fatalf("accountAccess for client-b answered %v", access)
+	}
+	owner.mustRows(t, ctx, "accountAccessUpdate", call(t, "builtin accountAccessUpdate", map[string]any{
+		"accountId": "client-b", "operation": "apps", "apps": []string{"app:campaigns"}, "revision": access[0]["revision"],
+	}))
+	partners := nl.audienceOf(t, ctx, "client-b", "partners", "none")
+	// Signed in again, so the session reads what the placement made.
+	partner.signIn(t, ctx, identity, "partner")
+	partner.connect(t, ctx, api)
+	if rows := partner.mustRows(t, ctx, "journeyEnrollmentsByStatus", call(t, "query journeyEnrollmentsByStatus", map[string]any{"journeyId": welcome, "status": "completed"})); len(rows) != 0 {
+		t.Fatalf("a Developer of client-b alone reads self's completed runs %v, want none", rows)
+	}
+	if rows := partner.mustRows(t, ctx, "audiences", call(t, "query audiences", map[string]any{"accountId": "client-b"})); len(rows) != 1 || bare(rows[0]["id"]) != bare(partners) {
+		t.Fatalf("a Developer of client-b reads client-b's audiences %v, want %s: the campaigns read part is theirs there", rows, partners)
 	}
 
 	// 9. (A sign-up again after a failed confirmation.) A second storefront,
