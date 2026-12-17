@@ -336,10 +336,11 @@ func (e *sendEngine) read(s sendStatement) ([]map[string]any, error) {
 		return one(get("journeyEnrollment", arg("enrollmentId")), s.synthetic || s.owner), nil
 	case "journeys":
 		// An organization's automations, as the caller reads them, in the order
-		// of their ids, one page.
+		// of their ids, one page: a cluster owner reads every one, whoever saved
+		// it, as the journey concept's clusterOwner arm admits it.
 		var rows []map[string]any
 		for _, id := range slices.Sorted(maps.Keys(e.rows["journey"])) {
-			if row := get("journey", id); s.sees(row) && bare(str(row, "accountId")) == arg("accountId") && len(rows) < journeysPage {
+			if row := get("journey", id); row != nil && (s.owner || s.sees(row)) && bare(str(row, "accountId")) == arg("accountId") && len(rows) < journeysPage {
 				rows = append(rows, maps.Clone(row))
 			}
 		}
@@ -386,8 +387,14 @@ func (e *sendEngine) read(s sendStatement) ([]map[string]any, error) {
 			return str(row, "status") == "archived" && templateTime(row["retiredAt"]).IsZero()
 		}), nil
 	case "newestJourneyEnrollment":
+		// The filter is actor.isClusterOwner == true: the drain reads it as the
+		// instance, and a move as the instance owner who runs it.
 		var newest map[string]any
-		for _, row := range e.scan(s, "journeyEnrollment", func(row map[string]any) bool { return bare(str(row, "journeyId")) == arg("journeyId") }) {
+		for _, id := range slices.Sorted(maps.Keys(e.rows["journeyEnrollment"])) {
+			row := get("journeyEnrollment", id)
+			if (!s.synthetic && !s.owner) || row == nil || bare(str(row, "journeyId")) != arg("journeyId") {
+				continue
+			}
 			if newest == nil || templateTime(row["triggeredAt"]).After(templateTime(newest["triggeredAt"])) {
 				newest = row
 			}

@@ -8,9 +8,9 @@ package campaigns
 // had. The rows take the ids the form and the scan compute
 // (newsletterSignupID, newsletterRecipientID, journeyEnrollmentID), so the
 // form finds a moved sign-up and the scan a moved run where each looks. A
-// person who confirmed after an automation a confirmation starts was turned on
-// is enrolled in it besides, as C4's scan would have enrolled them: by the
-// time they move, its look-back can be past their confirmation.
+// person who confirmed after an automation a confirmation starts was turned
+// on, but before its scan now looks back from, is enrolled in it besides, as
+// the scan would have enrolled them: it can no longer reach them.
 //
 // Everything is checked before any key. Under the keys C4 and C5 take (the
 // automations' whose runs the move may write, the site's, the audience's, the
@@ -573,10 +573,12 @@ type moveDecision struct {
 // In the first two, the person also enters each automation a confirmation
 // starts, at its first step, as C4's scan would have entered them had its
 // look-back reached their confirmation: when the person as stored here (or,
-// moved now, as the record stores them) is subscribed, confirmed no earlier
-// than the automation was turned on, and holds no run of it under the id the
-// scan computes, neither moving nor here. That run is counted among the runs,
-// open.
+// moved now, as the record stores them) is subscribed and not opted out by
+// this move, confirmed no earlier than the automation was turned on and before
+// its scan now looks back from (enrollSince), so the scan can no longer reach
+// them, and holds no run of it under the id the scan computes, neither moving
+// nor here. That run is counted among the runs, open. A person the scan still
+// reaches is left to it.
 //
 // Besides, an opt-out the record made (its status left, or a suppression)
 // moves onto each row here that is subscribed or pending and joined before it,
@@ -729,14 +731,27 @@ func (m *personMove) decide(ctx context.Context) (moveDecision, error) {
 		// this instance stores them, never on the record over a row here: a
 		// confirmation there does not move onto it. Each was turned on
 		// (readAutomations), so a person never confirmed counts as confirmed
-		// before it.
+		// before it; a person this move opts out (ownReached) enters none.
 		status, confirmed := p.Status, parseTime(p.ConfirmedAt)
 		if d.own != nil {
 			status, confirmed = strOr(d.own, "subscriptionStatus", "subscribed"), templateTime(d.own["confirmedAt"])
 		}
 		for _, j := range m.confirmed {
-			if status != "subscribed" || confirmed.Before(j.ActivatedAt) ||
+			if status != "subscribed" || ownReached || confirmed.Before(j.ActivatedAt) ||
 				(sameMembership && slices.ContainsFunc(p.Runs, func(run movedRun) bool { return bare(run.JourneyID) == j.ID })) {
+				continue
+			}
+			// A person confirmed where the scan still looks is the scan's (C9-F-6a):
+			// a run triggered at their confirmation could become the automation's
+			// newest, and carry its look-back past someone who confirmed here
+			// before them and waits for a pass. A run triggered before the look-back
+			// never becomes the newest. The automation's key is held, so no
+			// enrollment moves the look-back meanwhile.
+			since, err := w.enrollSince(ctx, j)
+			if err != nil {
+				return moveDecision{}, m.moveFailed("run", err)
+			}
+			if !confirmed.Before(since) {
 				continue
 			}
 			if d.own != nil {

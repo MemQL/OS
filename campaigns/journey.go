@@ -671,15 +671,9 @@ func (w *Worker) enrollJourney(ctx context.Context, hold gateHold, id string) (b
 			"journeyId": id, "lastError": held.reason, "versionTime": memql.VersionTimeAfter(j.Revision, w.nowUTC()).Format(time.RFC3339Nano),
 		})
 	}
-	newest, err := w.store.serverRows(ctx, "newestJourneyEnrollment", map[string]any{"journeyId": id})
+	since, err := w.enrollSince(ctx, j)
 	if err != nil {
 		return false, err
-	}
-	since := j.ActivatedAt
-	if len(newest) > 0 {
-		if at := templateTime(newest[0]["triggeredAt"]).Add(-journeyEnrollLag); at.After(since) {
-			since = at
-		}
 	}
 	query, field := "audienceJoinersSince", "joinedAt"
 	if j.Trigger.Kind == "confirmed" {
@@ -709,6 +703,24 @@ func (w *Worker) enrollJourney(ctx context.Context, hold gateHold, id string) (b
 		})
 	})
 	return err == nil, err
+}
+
+// enrollSince is where the scan of the people who joined the automation j, or
+// confirmed, starts: its newest run's trigger less journeyEnrollLag, and never
+// before j was turned on. A person who joined, or confirmed, before it is no
+// longer read; a move enrolls that person itself (move.go).
+func (w *Worker) enrollSince(ctx context.Context, j journeyRow) (time.Time, error) {
+	newest, err := w.store.serverRows(ctx, "newestJourneyEnrollment", map[string]any{"journeyId": j.ID})
+	if err != nil {
+		return time.Time{}, err
+	}
+	since := j.ActivatedAt
+	if len(newest) > 0 {
+		if at := templateTime(newest[0]["triggeredAt"]).Add(-journeyEnrollLag); at.After(since) {
+			since = at
+		}
+	}
+	return since, nil
 }
 
 // retireJourney ends the runs of an archived automation, as its scan found it.
