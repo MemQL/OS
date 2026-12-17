@@ -293,7 +293,7 @@ func recipientLock(recipientID string) string { return "campaign-journey:recipie
 // the address in any spelling, as its opt-out there has one row
 // (organizationSuppressionID).
 func mailboxLock(account, address string) string {
-	return "campaign-email-mailbox:" + organizationSuppressionID(account, EmailDigest(address))
+	return mailboxDigestLock(account, EmailDigest(address))
 }
 
 // mailboxDigestLock is mailboxLock's key from the address's digest, for a
