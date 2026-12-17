@@ -34,6 +34,10 @@ var pageAddresses = map[string]string{"r1": "person@example.test", "p1": "joiner
 // one it does not hold.
 func pageDigest(recipientID string) string { return EmailDigest(pageAddresses[recipientID]) }
 
+// pageRunID is the id of p1's run of the automation j1, for the membership
+// that began at pageJoined.
+var pageRunID = journeyEnrollmentID("j1", "p1", pageJoined)
+
 // The sites a page is served for, as the sites node finds them for a
 // request's host: self's s1 on shop.example.test and s2 on more.example.test,
 // and client-b's b1 on b.example.test.
@@ -56,7 +60,9 @@ func pageRecipientRow(id, audience, status string) map[string]any {
 // mailer, whose log is JSON in the buffer it answers. Beside C4's rows: r1,
 // subscribed, joined at pageJoined in a1, which asks no confirmation; p1,
 // pending, joiner@example.test, joined then in a2, which requires it; and
-// client-b, named Other.
+// client-b, named Other. The automation j1 of self, owner-1's, active, mails
+// a2's joiners a confirmation (its step confirm) and then t1 (welcome); p1's
+// run of it (pageRunID) waits at confirm.
 func pageWorker(t *testing.T) (*Worker, *sendEngine, *fakeGate, *bytes.Buffer) {
 	t.Helper()
 	g := &fakeGate{}
@@ -66,10 +72,34 @@ func pageWorker(t *testing.T) (*Worker, *sendEngine, *fakeGate, *bytes.Buffer) {
 	e.setRow("audience", audienceRow("a2", "self", map[string]any{"confirmation": "required"}))
 	e.setRow("recipient", pageRecipientRow("r1", "a1", "subscribed"))
 	e.setRow("recipient", pageRecipientRow("p1", "a2", "pending"))
+	e.setRow("journey", pageJourneyRow("j1"))
+	e.setRow("journeyEnrollment", pageRunRow("j1", pageJoined, "waiting"))
 	w := sendWorker(t, e, g, nil)
 	logs := &bytes.Buffer{}
 	w.logger = slog.New(slog.NewJSONHandler(logs, nil))
 	return w, e, g, logs
+}
+
+// pageJourneyRow is the automation id of self, saved by owner-1 and on, that
+// mails a2's joiners a confirmation (its step confirm, waited for seven days)
+// and then t1 (welcome).
+func pageJourneyRow(id string) map[string]any {
+	return storedJourneyRow(id, "self", "active", map[string]any{
+		"trigger": map[string]any{"kind": "joined", "audienceId": "a2"},
+		"steps": []any{
+			map[string]any{"id": "confirm", "kind": "confirm", "templateId": "t1", "senderIdentityId": "snd1", "timeoutDays": 7},
+			map[string]any{"id": "welcome", "kind": "send", "templateId": "t1", "senderIdentityId": "snd1"},
+		},
+	})
+}
+
+// pageRunRow is p1's run of the automation journey for the membership that
+// began at joined, at its step confirm, in status, as the drain writes a run:
+// owner-1 as the automation stores the owner, the ids bare.
+func pageRunRow(journey string, joined time.Time, status string) map[string]any {
+	return enrollmentRow(journeyEnrollmentID(journey, "p1", joined), "self", journey, "p1", status, map[string]any{
+		"journeyId": journey, "recipientId": "p1", "emailDigest": pageDigest("p1"), "stepId": "confirm",
+	})
 }
 
 // setOrganizationOptOut stores account's opt-out of address for reason,

@@ -79,6 +79,12 @@ func (w *Worker) servePage(rw http.ResponseWriter, r *http.Request, site pageSit
 	switch path.Clean(r.URL.Path) {
 	case UnsubscribePath:
 		w.serveUnsubscribe(rw, r, site, limit)
+	case ConfirmPath:
+		w.serveLink(rw, r, site, LinkConfirm, limit)
+	case PreferencesPath:
+		w.serveLink(rw, r, site, LinkPreferences, limit)
+	case ViewPath:
+		w.serveLink(rw, r, site, LinkView, limit)
 	default:
 		pageNotFound(rw, r)
 	}
@@ -145,23 +151,28 @@ func pageNotFound(rw http.ResponseWriter, r *http.Request) {
 const pageStyle = `body{font:16px/1.5 system-ui,sans-serif;margin:4rem auto;max-width:34rem;padding:0 1rem;overflow-wrap:anywhere}` +
 	`h1{font-size:1.6rem;line-height:1.25}button{font:inherit;padding:.6rem 1.1rem;cursor:pointer}button:focus-visible{outline:2px solid currentColor;outline-offset:3px}`
 
-// writePage writes a page: its headers, each in place of the site's, then the
-// source's shell around title and body. A HEAD gets the headers alone, its
-// length among them, so they are a GET's.
+// writePage writes a page: the source's shell around title and body, under
+// the pages' policy (writeDocument).
 func writePage(rw http.ResponseWriter, r *http.Request, status int, title, body string) {
-	page := `<!doctype html><html lang="en"><head><meta charset="utf-8">` +
-		`<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>` + html.EscapeString(title) + `</title>` +
-		`<style>` + pageStyle + `</style></head><body><main>` + body + `</main></body></html>`
+	writeDocument(rw, r, status, pageCSP, `<!doctype html><html lang="en"><head><meta charset="utf-8">`+
+		`<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>`+html.EscapeString(title)+`</title>`+
+		`<style>`+pageStyle+`</style></head><body><main>`+body+`</main></body></html>`)
+}
+
+// writeDocument writes one document with a page's headers, each in place of
+// the site's, under the policy csp. A HEAD gets the headers alone, its length
+// among them, so they are a GET's.
+func writeDocument(rw http.ResponseWriter, r *http.Request, status int, csp, document string) {
 	h := rw.Header()
 	h.Set("Content-Type", "text/html; charset=utf-8")
-	h.Set("Content-Length", strconv.Itoa(len(page)))
+	h.Set("Content-Length", strconv.Itoa(len(document)))
 	h.Set("Cache-Control", "no-store")
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Referrer-Policy", "no-referrer")
-	h.Set("Content-Security-Policy", pageCSP)
+	h.Set("Content-Security-Policy", csp)
 	rw.WriteHeader(status)
 	if r.Method != http.MethodHead {
-		_, _ = rw.Write([]byte(page))
+		_, _ = rw.Write([]byte(document))
 	}
 }
 

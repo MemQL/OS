@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/language/parser"
@@ -396,6 +397,69 @@ func TestFailedUnsubscribeDoesNotClaimSuccess(t *testing.T) {
 		}
 		if n := len(e.statements("mutation recordConsentWithdraw")) + len(e.statements("mutation setRecipientSubscription")); n != 0 {
 			t.Errorf("%s failing: %d writes after it", failing, n)
+		}
+	}
+}
+
+// TestLiftingTouchesOnlyTheAccountsOwnOptOut -- subscribing again lifts the
+// account's own opt-out of the mailbox when it is an unsubscribe: one write,
+// as the instance's system:campaigns:suppression whoever asks, under the
+// permit of that row and account, versioned after the row it changes. A
+// bounce, a complaint or an operator's block is never lifted from here, a
+// lifted opt-out is not lifted again, and with none there is nothing to lift.
+func TestLiftingTouchesOnlyTheAccountsOwnOptOut(t *testing.T) {
+	borrowed := auth.ContextWithUserActor(auth.ContextWithClientOrigin(context.Background()), "v1:identity:user:owner-1")
+	borrowed = auth.ContextWithUnattendedAccount(auth.ContextWithCallAccount(borrowed, "self"), "self")
+	digest := EmailDigest("reader@example.test")
+	id := organizationSuppressionID("self", digest)
+	made := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	at := time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)
+	stored := func(reason, lifted string) map[string]any {
+		return map[string]any{
+			"id": "v1:campaigns:suppression:" + id, "accountId": "v1:accounts:account:self", "emailDigest": digest,
+			"reason": reason, "suppressedAt": made.Format(time.RFC3339Nano), "liftedAt": lifted, "createdAt": made.Format(time.RFC3339Nano),
+		}
+	}
+
+	e := &fakeEngine{answers: map[string]fakeAnswer{organizationRead(t, "self", digest): {rows: []map[string]any{stored("unsubscribed", "")}}}}
+	if err := NewStore(e).LiftOrganizationSuppression(borrowed, "self", digest, at); err != nil {
+		t.Fatal(err)
+	}
+	writes := callsWithPrefix(e, "mutation ")
+	if len(writes) != 1 {
+		t.Fatalf("%d writes, want the one lift", len(writes))
+	}
+	version := memql.VersionTimeAfter(made, at)
+	want := rendered(t, "mutation liftOrganizationSuppression", map[string]any{
+		"suppressionId": id, "accountId": "v1:accounts:account:self", "liftedAt": at.Format(time.RFC3339Nano), "versionTime": version.Format(time.RFC3339Nano),
+	})
+	if writes[0].statement != want {
+		t.Errorf("the lift is %q, want %q", writes[0].statement, want)
+	}
+	if !version.After(made) {
+		t.Errorf("the lift is versioned %s, not after the row's %s", version, made)
+	}
+	ac, ok := auth.AccessFromContext(writes[0].ctx)
+	if !ok || ac.UserId != "system:campaigns:suppression" || !ac.Synthetic || !auth.OriginFromContext(writes[0].ctx).IsInternal() {
+		t.Errorf("the lift ran as %+v, want the instance's system:campaigns:suppression with internal origin", ac)
+	}
+	if p, ok := writes[0].ctx.Value(permitKey{}).(permit); !ok || p != (permit{mutation: "liftOrganizationSuppression", id: id, account: "self"}) {
+		t.Errorf("the lift carried the permit %+v (%v)", p, ok)
+	}
+
+	for name, rows := range map[string][]map[string]any{
+		"a bounce":             {stored("hard_bounce", "")},
+		"a complaint":          {stored("complaint", "")},
+		"an operator's block":  {stored("manual", "")},
+		"a lifted unsubscribe": {stored("unsubscribed", made.Add(time.Hour).Format(time.RFC3339Nano))},
+		"no opt-out":           nil,
+	} {
+		e := &fakeEngine{answers: map[string]fakeAnswer{organizationRead(t, "self", digest): {rows: rows}}}
+		if err := NewStore(e).LiftOrganizationSuppression(borrowed, "self", digest, at); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		if writes := callsWithPrefix(e, "mutation "); len(writes) != 0 {
+			t.Errorf("%s was lifted: %q", name, writes[0].statement)
 		}
 	}
 }

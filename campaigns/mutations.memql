@@ -673,3 +673,23 @@ mutation delivery settleDeferredSingleSend {
     stamp { id: args.deliveryId, createdAt: args.versionTime }
   }
 }
+
+/// Lifts an organization's own opt-out of one address, for a person who asked from their preferences
+/// page to be subscribed again. It sets when the opt-out was lifted and never its reason: the caller
+/// lifts an unsubscribe alone, never a bounce, a complaint or an operator's block, and the shared list
+/// is never changed. It is written by the instance, which verified the person's link and read the row
+/// fresh under the person's and the mailbox's locks first.
+@actor
+@serverOnly
+mutation suppression liftOrganizationSuppression {
+  args {
+    suppressionId string!
+    accountId     string!
+    liftedAt      datetime!
+    versionTime   datetime!
+  }
+  update {
+    accept { accountId, liftedAt }
+    stamp { id: args.suppressionId, createdAt: args.versionTime }
+  }
+}

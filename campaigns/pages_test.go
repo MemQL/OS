@@ -18,9 +18,11 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/MemQL/Engine/component/memql"
 )
@@ -45,33 +47,73 @@ func noLinkKey(w *Worker) {
 	w.secret = func(context.Context, string) (string, error) { return "", memql.ErrVariableNotFound }
 }
 
+// pageLinkToken is r1's token for the link page at path, in account (none
+// when account is ""), sealed under key: a confirm link expires when a window
+// that opened at pageJoined closes, and a view link names t1 as it stood at
+// templateStored.
+func pageLinkToken(t *testing.T, path, account, key string) string {
+	t.Helper()
+	p := pagePayload("r1")
+	p.AccountID = account
+	switch path {
+	case ConfirmPath:
+		p.ExpiresAt = pageJoined.Add(confirmLinkLifetime).Unix()
+		return linkToken(t, LinkConfirm, p, key)
+	case PreferencesPath:
+		return linkToken(t, LinkPreferences, p, key)
+	case ViewPath:
+		p.TemplateID, p.TemplateRevision = "t1", templateStored.Format(time.RFC3339Nano)
+		return linkToken(t, LinkView, p, key)
+	}
+	t.Fatalf("no link page at %s", path)
+	return ""
+}
+
+// linkPaths are the paths of the pages a link token opens.
+var linkPaths = []string{ConfirmPath, PreferencesPath, ViewPath}
+
 // TestAnotherAccountsTokenIs404 -- a token answers only on a site of the
 // account it names. On another account's site, and on a site with no account,
 // it is the plain 404 of a path no site serves, whatever the method, and
 // nothing is read, held or written for it.
 func TestAnotherAccountsTokenIs404(t *testing.T) {
-	cases := []struct {
+	type tokenCase struct {
 		name  string
+		path  string
 		token string
 		site  pageSite
-	}{
-		{"client-b's token on self's site", unsubscribeToken(t, "r1", "client-b", linkSecretA), selfSite},
-		{"self's token on client-b's site", unsubscribeToken(t, "r1", "self", linkSecretA), clientBSite},
-		{"self's token on a site with no account", unsubscribeToken(t, "r1", "self", linkSecretA), noAccountSite},
+	}
+	cases := []tokenCase{
+		{"client-b's token on self's site", UnsubscribePath, unsubscribeToken(t, "r1", "client-b", linkSecretA), selfSite},
+		{"self's token on client-b's site", UnsubscribePath, unsubscribeToken(t, "r1", "self", linkSecretA), clientBSite},
+		{"self's token on a site with no account", UnsubscribePath, unsubscribeToken(t, "r1", "self", linkSecretA), noAccountSite},
+	}
+	expired := pagePayload("r1")
+	expired.AccountID, expired.ExpiresAt = "client-b", signupNow.Add(-time.Hour).Unix()
+	cases = append(cases, tokenCase{"client-b's expired confirm token on self's site", ConfirmPath, linkToken(t, LinkConfirm, expired, linkSecretA), selfSite})
+	for _, path := range linkPaths {
+		cases = append(cases,
+			tokenCase{"client-b's token on self's site", path, pageLinkToken(t, path, "client-b", linkSecretA), selfSite},
+			tokenCase{"self's token on client-b's site", path, pageLinkToken(t, path, "self", linkSecretA), clientBSite},
+			tokenCase{"self's token on a site with no account", path, pageLinkToken(t, path, "self", linkSecretA), noAccountSite},
+		)
 	}
 	for _, c := range cases {
 		for _, method := range []string{http.MethodGet, http.MethodHead, http.MethodPost} {
+			if c.path == ViewPath && method == http.MethodPost {
+				continue // the view takes no POST (TestViewEscapesTextAndRefusesPost)
+			}
 			w, e, g, _ := pageWorker(t)
 			var form url.Values
 			if method == http.MethodPost {
 				form = oneClickForm()
 			}
-			rr := askPage(t, w, method, UnsubscribePath, c.token, form, c.site, nil)
+			rr := askPage(t, w, method, c.path, c.token, form, c.site, nil)
 			if rr.Code != http.StatusNotFound || rr.Body.String() != "404 page not found\n" || rr.Header().Get("Cache-Control") != "no-store" {
-				t.Errorf("%s, %s: %d, Cache-Control %q, %q; want the plain no-store 404", c.name, method, rr.Code, rr.Header().Get("Cache-Control"), rr.Body)
+				t.Errorf("%s %s, %s: %d, Cache-Control %q, %q; want the plain no-store 404", c.path, c.name, method, rr.Code, rr.Header().Get("Cache-Control"), rr.Body)
 			}
 			if len(e.statements("")) != 0 || len(g.events()) != 0 {
-				t.Errorf("%s, %s: ran %d statements and took keys %v", c.name, method, len(e.statements("")), g.events())
+				t.Errorf("%s %s, %s: ran %d statements and took keys %v", c.path, c.name, method, len(e.statements("")), g.events())
 			}
 		}
 	}
@@ -117,6 +159,27 @@ func TestALinkWithoutAccountOrDigestIsNotValid(t *testing.T) {
 			}
 			if len(e.statements("")) != 0 || len(g.events()) != 0 {
 				t.Errorf("%s, %s: ran %d statements and took keys %v", name, method, len(e.statements("")), g.events())
+			}
+		}
+	}
+	// A page link always names its mailbox (C3's parser refuses one that does
+	// not); one that names no account is not valid either.
+	for _, path := range linkPaths {
+		for _, method := range []string{http.MethodGet, http.MethodHead, http.MethodPost} {
+			if path == ViewPath && method == http.MethodPost {
+				continue
+			}
+			w, e, g, _ := pageWorker(t)
+			rr := askPage(t, w, method, path, pageLinkToken(t, path, "", linkSecretA), nil, selfSite, nil)
+			want := pageDocument("Link not valid", linkInvalidCopy)
+			if method == http.MethodHead {
+				want = ""
+			}
+			if rr.Code != http.StatusBadRequest || rr.Body.String() != want {
+				t.Errorf("%s with no account, %s: %d\n%s\nwant 400 and the invalid page", path, method, rr.Code, rr.Body)
+			}
+			if len(e.statements("")) != 0 || len(g.events()) != 0 {
+				t.Errorf("%s with no account, %s: ran %d statements and took keys %v", path, method, len(e.statements("")), g.events())
 			}
 		}
 	}
@@ -296,6 +359,116 @@ func TestTheLimitComesAfterTheToken(t *testing.T) {
 			t.Errorf("%s refused: ran %d statements, took keys %v, logged %q", name, len(e.statements("")), g.events(), logs)
 		}
 	}
+
+	// The link pages, the same way, each by its own path.
+	for _, path := range linkPaths {
+		good := pageLinkToken(t, path, "self", linkSecretA)
+		payload, err := ParseLinkToken([]string{linkSecretA}, map[string]LinkKind{ConfirmPath: LinkConfirm, PreferencesPath: LinkPreferences, ViewPath: LinkView}[path], good, signupNow)
+		if err != nil {
+			t.Fatal(err)
+		}
+		key := pageTokenKey(path, payload)
+		if key == pageTokenKey(UnsubscribePath, payload) || strings.Contains(key, good) {
+			t.Errorf("%s: the link's budget key is %q, want one of its own path and payload", path, key)
+		}
+		for _, method := range []string{http.MethodGet, http.MethodHead} {
+			w, e, _, _ := pageWorker(t)
+			limit := &fakeLimit{}
+			rr := sendPageRequest(t, w, limit, method, path, good, nil, selfSite, nil)
+			if rr.Code != http.StatusOK || limit.unverified != 0 || !slices.Equal(limit.verified, []string{key}) || len(e.writes()) != 0 {
+				t.Errorf("%s %s: %d, %d unverified, verified %v, %d writes; want 200 and one of the link's budget", path, method, rr.Code, limit.unverified, limit.verified, len(e.writes()))
+			}
+		}
+		for name, bad := range map[string]string{
+			"no token":                "",
+			"a forged token":          "forged",
+			"a token with no account": pageLinkToken(t, path, "", linkSecretA),
+			"a token under a key the node never held": pageLinkToken(t, path, "self", linkSecretC),
+			"another page's token":                    unsubscribeToken(t, "r1", "self", linkSecretA),
+		} {
+			w, e, _, _ := pageWorker(t)
+			limit := &fakeLimit{}
+			rr := sendPageRequest(t, w, limit, http.MethodGet, path, bad, nil, selfSite, nil)
+			if rr.Code != http.StatusBadRequest || limit.unverified != 1 || len(limit.verified) != 0 || len(e.statements("")) != 0 {
+				t.Errorf("%s, %s: %d, %d unverified, verified %v, %d statements; want 400 and one of the address's budget alone", path, name, rr.Code, limit.unverified, limit.verified, len(e.statements("")))
+			}
+		}
+		w, e, g, logs := pageWorker(t)
+		limit := &fakeLimit{}
+		if rr := sendPageRequest(t, w, limit, http.MethodGet, path, pageLinkToken(t, path, "client-b", linkSecretA), nil, selfSite, nil); rr.Code != http.StatusNotFound || limit.spent() {
+			t.Errorf("%s, another account's token: %d, and spent %d unverified and %v verified; want the 404 and neither", path, rr.Code, limit.unverified, limit.verified)
+		}
+		limit = &fakeLimit{refuse: true}
+		if rr := sendPageRequest(t, w, limit, http.MethodGet, path, good, nil, selfSite, nil); rr.Code != http.StatusTooManyRequests || rr.Body.String() != "rate limited\n" {
+			t.Errorf("%s refused: %d %q, want the 429 alone", path, rr.Code, rr.Body)
+		}
+		if len(e.statements("")) != 0 || len(g.events()) != 0 || logs.Len() != 0 {
+			t.Errorf("%s: ran %d statements, took keys %v, logged %q", path, len(e.statements("")), g.events(), logs)
+		}
+	}
+
+	// An expired confirm link verified: of the site's account, it spends one
+	// of its link's budget before its 410; of another account, it is the
+	// plain 404 and spends nothing. A POST to the view, which takes none,
+	// spends nothing.
+	expired := pagePayload("r1")
+	expired.ExpiresAt = signupNow.Add(-time.Hour).Unix()
+	w, _, _, _ := pageWorker(t)
+	limit := &fakeLimit{}
+	if rr := sendPageRequest(t, w, limit, http.MethodGet, ConfirmPath, linkToken(t, LinkConfirm, expired, linkSecretA), nil, selfSite, nil); rr.Code != http.StatusGone ||
+		limit.unverified != 0 || !slices.Equal(limit.verified, []string{pageTokenKey(ConfirmPath, expired)}) {
+		t.Errorf("self's expired confirm link: %d, %d unverified, verified %v; want 410 after one of its link's budget", rr.Code, limit.unverified, limit.verified)
+	}
+	expired.AccountID = "client-b"
+	limit = &fakeLimit{}
+	if rr := sendPageRequest(t, w, limit, http.MethodGet, ConfirmPath, linkToken(t, LinkConfirm, expired, linkSecretA), nil, selfSite, nil); rr.Code != http.StatusNotFound || limit.spent() {
+		t.Errorf("client-b's expired confirm link: %d, and spent %d unverified and %v verified; want the 404 and neither", rr.Code, limit.unverified, limit.verified)
+	}
+	limit = &fakeLimit{}
+	if rr := sendPageRequest(t, w, limit, http.MethodPost, ViewPath, pageLinkToken(t, ViewPath, "self", linkSecretA), nil, selfSite, nil); rr.Code != http.StatusMethodNotAllowed || limit.spent() {
+		t.Errorf("a POST to the view: %d, and spent %d unverified and %v verified; want 405 and neither", rr.Code, limit.unverified, limit.verified)
+	}
+
+	// A preferences choice is read from the form once the token in the
+	// address has verified: a form that does not parse, or one over 16 KiB,
+	// is the invalid page after one of the link's budget, and an action the
+	// page does not have is the invalid page too. None holds a key or
+	// writes.
+	prefs := pageLinkToken(t, PreferencesPath, "self", linkSecretA)
+	prefsPayload, err := ParseLinkToken([]string{linkSecretA}, LinkPreferences, prefs, signupNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, post := range map[string]func(w *Worker, limit *fakeLimit) *httptest.ResponseRecorder{
+		"a form that does not parse": func(w *Worker, limit *fakeLimit) *httptest.ResponseRecorder {
+			r := httptest.NewRequest(http.MethodPost, "https://"+selfSite.Host+PreferencesPath+"?token="+url.QueryEscape(prefs), strings.NewReader("action=%zz"))
+			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			rr := httptest.NewRecorder()
+			limit.rw = rr
+			w.servePage(rr, r, selfSite, limit)
+			return rr
+		},
+		"a form over 16 KiB": func(w *Worker, limit *fakeLimit) *httptest.ResponseRecorder {
+			return sendPageRequest(t, w, limit, http.MethodPost, PreferencesPath, prefs, url.Values{"action": {"unsubscribe"}, "padding": {strings.Repeat("a", 17<<10)}}, selfSite, nil)
+		},
+		"an action the page does not have": func(w *Worker, limit *fakeLimit) *httptest.ResponseRecorder {
+			return sendPageRequest(t, w, limit, http.MethodPost, PreferencesPath, prefs, url.Values{"action": {"delete"}}, selfSite, nil)
+		},
+		"no action": func(w *Worker, limit *fakeLimit) *httptest.ResponseRecorder {
+			return sendPageRequest(t, w, limit, http.MethodPost, PreferencesPath, prefs, nil, selfSite, nil)
+		},
+	} {
+		w, e, g, _ := pageWorker(t)
+		limit := &fakeLimit{}
+		rr := post(w, limit)
+		if rr.Code != http.StatusBadRequest || rr.Body.String() != pageDocument("Link not valid", linkInvalidCopy) ||
+			limit.unverified != 0 || !slices.Equal(limit.verified, []string{pageTokenKey(PreferencesPath, prefsPayload)}) {
+			t.Errorf("%s: %d, %d unverified, verified %v\n%s\nwant 400 and the invalid page after one of the link's budget", name, rr.Code, limit.unverified, limit.verified, rr.Body)
+		}
+		if len(e.writes()) != 0 || len(g.events()) != 0 {
+			t.Errorf("%s: wrote %d and took keys %v", name, len(e.writes()), g.events())
+		}
+	}
 }
 
 // TestNoPageLogsItsToken -- a link is a capability, and an address and a
@@ -342,6 +515,36 @@ func TestNoPageLogsItsToken(t *testing.T) {
 	}
 	postRaw(t, w, &fakeLimit{}, selfSite, "token=%zz", "application/x-www-form-urlencoded")
 
+	// The link pages, the same way: the failures that log, a node with no
+	// key, and each token on each site with each method.
+	e.failOnce("query recipientById", errors.New("storage unavailable"))
+	askLink(t, w, http.MethodGet, PreferencesPath, preferencesLink(t, "p1"), "")
+	e.failOnce("mutation recordConsentGrant", errors.New("storage unavailable"))
+	askLink(t, w, http.MethodPost, ConfirmPath, confirmLink(t, "p1"), "")
+	e.failOnce("query templateAtRevision", errors.New("storage unavailable"))
+	askLink(t, w, http.MethodGet, ViewPath, viewLink(t, "p1"), "")
+	noLinkKey(w)
+	for _, path := range linkPaths {
+		askPage(t, w, http.MethodGet, path, pageLinkToken(t, path, "self", linkSecretA), nil, selfSite, nil)
+	}
+	w.secret = secret
+	linkTokens := []string{
+		confirmLink(t, "p1"), preferencesLink(t, "p1"), viewLink(t, "p1"),
+		pageLinkToken(t, ConfirmPath, "client-b", linkSecretA), pageLinkToken(t, PreferencesPath, "", linkSecretA),
+		pageLinkToken(t, ViewPath, "self", linkSecretC),
+	}
+	for _, token := range linkTokens {
+		for _, site := range []pageSite{selfSite, clientBSite, noAccountSite} {
+			for _, path := range linkPaths {
+				for _, method := range []string{http.MethodGet, http.MethodHead, http.MethodPost} {
+					askPage(t, w, method, path, token, nil, site, nil)
+				}
+				askPage(t, w, http.MethodPost, path, "", url.Values{"token": {token}, "action": {"unsubscribe"}}, site, nil)
+			}
+		}
+	}
+	tokens = append(tokens, linkTokens...)
+
 	text := logs.String()
 	if text == "" {
 		t.Fatal("precondition: nothing was logged")
@@ -357,7 +560,7 @@ func TestNoPageLogsItsToken(t *testing.T) {
 			}
 		}
 	}
-	for _, said := range []string{pageDigest("r1"), "r1", "person@example.test"} {
+	for _, said := range []string{pageDigest("r1"), "r1", "person@example.test", pageDigest("p1"), "p1", "joiner@example.test"} {
 		if strings.Contains(text, said) {
 			t.Errorf("the log holds %q", said)
 		}
@@ -470,6 +673,195 @@ func TestTheMailboxsLockIsOneForItsAddressAndItsDigest(t *testing.T) {
 			if got, want := mailboxDigestLock(account, EmailDigest(address)), mailboxLock(account, address); got != want {
 				t.Errorf("%s, %q: the digest's lock is %q, the address's %q", account, address, got, want)
 			}
+		}
+	}
+}
+
+// TestNoGetOrHeadWritesOnAnyPage -- a mail scanner opens every link it finds,
+// with GET and with HEAD, whatever state the person is in. Each page answers
+// as the state gives, and nothing is written and no key taken: only a
+// button's POST, or a provider's one-click, acts.
+func TestNoGetOrHeadWritesOnAnyPage(t *testing.T) {
+	states := []struct {
+		name, person string
+		arrange      func(w *Worker, e *sendEngine)
+		expired      bool // the person's confirm link has expired
+	}{
+		{"r1 subscribed", "r1", nil, false},
+		{"r1 unsubscribed, the account's opt-out standing", "r1", func(_ *Worker, e *sendEngine) {
+			setPersonStatus(e, "r1", "unsubscribed")
+			e.setOrganizationOptOut("self", "person@example.test", "unsubscribed")
+		}, false},
+		{"p1 inside its window", "p1", nil, false},
+		{"p1 31 days on", "p1", func(w *Worker, _ *sendEngine) {
+			w.now = func() time.Time { return pageJoined.Add(31 * 24 * time.Hour) }
+		}, true},
+		{"r1 behind a bounce", "r1", func(_ *Worker, e *sendEngine) { e.setShared(pageDigest("r1"), "hard_bounce") }, false},
+	}
+	for _, state := range states {
+		links := map[string]string{
+			UnsubscribePath: unsubscribeToken(t, state.person, "self", linkSecretA),
+			ConfirmPath:     confirmLink(t, state.person),
+			PreferencesPath: preferencesLink(t, state.person),
+			ViewPath:        viewLink(t, state.person),
+		}
+		for path, token := range links {
+			w, e, g, _ := pageWorker(t)
+			if state.arrange != nil {
+				state.arrange(w, e)
+			}
+			want := http.StatusOK
+			if path == ConfirmPath && state.expired {
+				want = http.StatusGone
+			}
+			get := askPage(t, w, http.MethodGet, path, token, nil, selfSite, nil)
+			head := askPage(t, w, http.MethodHead, path, token, nil, selfSite, nil)
+			if get.Code != want || head.Code != want || head.Body.Len() != 0 || head.Header().Get("Content-Length") != strconv.Itoa(get.Body.Len()) {
+				t.Errorf("%s, %s: GET %d, HEAD %d with %d bytes and Content-Length %q; want %d twice, and HEAD a GET's length with no body",
+					state.name, path, get.Code, head.Code, head.Body.Len(), head.Header().Get("Content-Length"), want)
+			}
+			if writes := writeNames(e); len(writes) != 0 || len(g.events()) != 0 {
+				t.Errorf("%s, %s: wrote %v and took keys %v", state.name, path, writes, g.events())
+			}
+		}
+	}
+}
+
+// TestEveryPageOpensWithThePreviousKey -- after a rotation a link signed
+// before it opens every page, and the links a page makes, its way back and a
+// view's links, are signed with the current key alone. A node that reads no
+// key asks to be tried again, spends no budget and never calls the link bad.
+func TestEveryPageOpensWithThePreviousKey(t *testing.T) {
+	pages := map[string]string{
+		UnsubscribePath: unsubscribeToken(t, "r1", "self", linkSecretA),
+		ConfirmPath:     confirmLink(t, "p1"),
+		PreferencesPath: preferencesLink(t, "r1"),
+		ViewPath:        viewLink(t, "p1"),
+	}
+	for path, token := range pages {
+		w, _, _, _ := pageWorker(t)
+		rotatedTo(w, linkSecretB, linkSecretA)
+		if rr := askPage(t, w, http.MethodGet, path, token, nil, selfSite, nil); rr.Code != http.StatusOK {
+			t.Errorf("%s under the previous key: %d %s", path, rr.Code, rr.Body)
+		}
+	}
+
+	opensUnderBAlone := func(t *testing.T, what string, kind LinkKind, token string) {
+		t.Helper()
+		if _, err := ParseLinkToken([]string{linkSecretB}, kind, token, signupNow); err != nil {
+			t.Errorf("%s does not open under the current key alone: %v", what, err)
+		}
+		if _, err := ParseLinkToken([]string{linkSecretA}, kind, token, signupNow); !errors.Is(err, errUnknownLinkKey) {
+			t.Errorf("%s under the previous key: err = %v, want errUnknownLinkKey", what, err)
+		}
+	}
+
+	// The preferences page's unsubscribe offers its way back.
+	w, _, _, _ := pageWorker(t)
+	rotatedTo(w, linkSecretB, linkSecretA)
+	rr := askLink(t, w, http.MethodPost, PreferencesPath, pages[PreferencesPath], "unsubscribe")
+	if rr.Code != http.StatusOK {
+		t.Fatalf("the unsubscribe from the preferences page: %d %s", rr.Code, rr.Body)
+	}
+	opensUnderBAlone(t, "the way back", LinkPreferences, tokenFromLinkURL(t, wayBackIn(rr.Body.String()), "https://shop.example.test"+PreferencesPath))
+
+	// A view of a pending person's confirmation shows working links.
+	w, e, _, _ := pageWorker(t)
+	rotatedTo(w, linkSecretB, linkSecretA)
+	e.change("template", "t1", func(row map[string]any) {
+		row["textBody"] = "Confirm: {{confirmUrl}}\r\nPreferences: {{preferencesUrl}}\r\nOnline: {{viewUrl}}\r\nLeave: {{unsubscribeUrl}}"
+	})
+	view := askPage(t, w, http.MethodGet, ViewPath, pages[ViewPath], nil, selfSite, nil)
+	if view.Code != http.StatusOK {
+		t.Fatalf("the view: %d %s", view.Code, view.Body)
+	}
+	body := view.Body.String()
+	opensUnderBAlone(t, "the view's confirm link", LinkConfirm, linkInText(t, body, "https://shop.example.test"+ConfirmPath))
+	opensUnderBAlone(t, "the view's preferences link", LinkPreferences, linkInText(t, body, "https://shop.example.test"+PreferencesPath))
+	opensUnderBAlone(t, "the view's own link", LinkView, linkInText(t, body, "https://shop.example.test"+ViewPath))
+	leave := linkInText(t, body, "https://shop.example.test"+UnsubscribePath)
+	if _, err := ParseUnsubscribeToken([]string{linkSecretB}, leave); err != nil {
+		t.Errorf("the view's unsubscribe link does not open under the current key alone: %v", err)
+	}
+	if _, err := ParseUnsubscribeToken([]string{linkSecretA}, leave); err == nil {
+		t.Error("the view's unsubscribe link opens under the previous key")
+	}
+
+	// A key the node never held: the invalid page, and one warning naming
+	// the page and the key's id.
+	for path, kind := range map[string]LinkKind{ConfirmPath: LinkConfirm, PreferencesPath: LinkPreferences, ViewPath: LinkView} {
+		w, e, g, logs := pageWorker(t)
+		rr := askPage(t, w, http.MethodGet, path, pageLinkToken(t, path, "self", linkSecretC), nil, selfSite, nil)
+		if rr.Code != http.StatusBadRequest || rr.Body.String() != pageDocument("Link not valid", linkInvalidCopy) {
+			t.Errorf("%s under a key never held: %d\n%s\nwant 400 and the invalid page", path, rr.Code, rr.Body)
+		}
+		warns := recordsAt(t, logs, "WARN")
+		if len(warns) != 1 || warns[0]["page"] != string(kind) || warns[0]["keyId"] != LinkKeyID(linkSecretC) {
+			t.Errorf("%s under a key never held: warned %v, want one warning for the page naming %s", path, warns, LinkKeyID(linkSecretC))
+		}
+		ranNothing(t, e, g, path+" under a key never held")
+	}
+
+	// No key read: the retry page, and neither budget spent.
+	for path, token := range pages {
+		if path == UnsubscribePath {
+			continue // TestAPageWithoutTheLinkKeyAsksToRetry
+		}
+		w, e, g, _ := pageWorker(t)
+		noLinkKey(w)
+		limit := &fakeLimit{}
+		rr := sendPageRequest(t, w, limit, http.MethodGet, path, token, nil, selfSite, nil)
+		if rr.Code != http.StatusServiceUnavailable || rr.Header().Get("Retry-After") != "30" ||
+			rr.Body.String() != pageDocument("Please try again", linkRetryCopy) || limit.spent() {
+			t.Errorf("%s with no key: %d, Retry-After %q, spent %v\n%s\nwant 503, 30, the retry page and nothing spent",
+				path, rr.Code, rr.Header().Get("Retry-After"), limit.spent(), rr.Body)
+		}
+		ranNothing(t, e, g, path+" with no key")
+	}
+}
+
+// TestAViewWhoseLinksCannotBeBuiltIsUnavailable -- a view shows the message
+// with its links. With no link host the links cannot be made, and the email
+// is not available; when the link host cannot be read, the page asks to be
+// tried again.
+func TestAViewWhoseLinksCannotBeBuiltIsUnavailable(t *testing.T) {
+	w, e, _, logs := pageWorker(t)
+	e.removeRow("emailLinks", "self")
+	rr := askPage(t, w, http.MethodGet, ViewPath, viewLink(t, "r1"), nil, selfSite, nil)
+	if rr.Code != http.StatusNotFound || rr.Body.String() != pageDocument("Email unavailable", linkUnavailableCopy) {
+		t.Errorf("with no link host: %d\n%s\nwant 404 and the unavailable page", rr.Code, rr.Body)
+	}
+	if text := logs.String(); strings.Contains(text, "r1") || strings.Contains(text, pageDigest("r1")) {
+		t.Errorf("the log names the person: %s", text)
+	}
+
+	w, e, _, _ = pageWorker(t)
+	e.failOnce("query emailLinksForAccount", errors.New("storage unavailable"))
+	rr = askPage(t, w, http.MethodGet, ViewPath, viewLink(t, "r1"), nil, selfSite, nil)
+	if rr.Code != http.StatusServiceUnavailable || rr.Header().Get("Retry-After") != "30" || rr.Body.String() != pageDocument("Please try again", linkRetryCopy) {
+		t.Errorf("with the link host unread: %d\n%s\nwant 503 and the retry page", rr.Code, rr.Body)
+	}
+}
+
+// TestPagesNameAnOrganizationTheOwnerDidNotCreate -- an organization is often
+// made by someone other than the owner of its automations, and the owner a
+// page borrows sees no account row it did not make. The page names the
+// organization its token names all the same: the name is read as the
+// instance's system:campaigns:accounts, never as the owner.
+func TestPagesNameAnOrganizationTheOwnerDidNotCreate(t *testing.T) {
+	w, e, _, _ := pageWorker(t)
+	rr := askLink(t, w, http.MethodGet, PreferencesPath, preferencesLink(t, "r1"), "")
+	body := rr.Body.String()
+	if rr.Code != http.StatusOK || !strings.Contains(body, "<title>Shop email preferences</title>") || !strings.Contains(body, "Unsubscribe from all Shop emails") {
+		t.Fatalf("the page does not name the organization: %d\n%s", rr.Code, body)
+	}
+	reads := e.statements("query clientAccountById")
+	if len(reads) == 0 {
+		t.Fatal("the organization's name was never read")
+	}
+	for _, read := range reads {
+		if read.user != "system:campaigns:accounts" || !read.synthetic {
+			t.Errorf("the name was read as %q (synthetic %v), want the instance's system:campaigns:accounts", read.user, read.synthetic)
 		}
 	}
 }

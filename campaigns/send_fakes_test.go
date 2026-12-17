@@ -77,6 +77,15 @@ var sendWrites = map[string]struct {
 	"recordOrganizationSuppression": {"suppression", "suppressionId", true},
 	"recordConsentWithdraw":         {"consentEvent", "eventId", true},
 	"setRecipientSubscription":      {"recipient", "recipientId", false},
+
+	// The link pages': the consent grant, the person's confirmation and new
+	// membership, the lift of the account's opt-out, and the nudge of a run
+	// waiting on a confirmation.
+	"recordConsentGrant":           {"consentEvent", "eventId", true},
+	"confirmRecipientSubscription": {"recipient", "recipientId", false},
+	"restartRecipientMembership":   {"recipient", "recipientId", false},
+	"liftOrganizationSuppression":  {"suppression", "suppressionId", false},
+	"nudgeJourneyEnrollment":       {"journeyEnrollment", "enrollmentId", false},
 }
 
 // sendServerOnly are the queries the engine answers only with internal
@@ -88,6 +97,8 @@ var sendServerOnly = map[string]bool{
 	// The drain's scans and reads.
 	"activeJourneys": true, "journeysToRetire": true, "newestJourneyEnrollment": true, "audienceJoinersSince": true,
 	"audienceConfirmationsSince": true, "dueEnrollmentsForJourney": true, "openEnrollmentsForJourney": true,
+	// The link pages' scan of a person's runs that wait on their confirmation.
+	"waitingEnrollmentsForRecipient": true,
 }
 
 // sendFailure fails the first statement match accepts.
@@ -119,6 +130,9 @@ type sendEngine struct {
 	// pages are pages a test scripts for the statements match accepts,
 	// answered in order before the rows are read (answerPages).
 	pages []sendPage
+	// revisions are the versions of each template a later one replaced
+	// (editTemplate), by bare id, oldest first.
+	revisions map[string][]map[string]any
 }
 
 // The rows of a send's world, as their queries answer them.
@@ -373,6 +387,18 @@ func (e *sendEngine) read(s sendStatement) ([]map[string]any, error) {
 			return bare(str(row, "journeyId")) == arg("journeyId") && (status == "active" || status == "waiting") &&
 				(s.name == "openEnrollmentsForJourney" || !templateTime(row["nextAt"]).After(templateTime(s.args["dueAt"])))
 		}), nil
+	// The link pages': a template as one revision left it, and a person's runs
+	// that wait on their confirmation or gave up waiting on it, across owners,
+	// by the person's id as the drain writes it, bare.
+	case "templateAtRevision":
+		row := e.templateAt(arg("templateId"), templateTime(s.args["revision"]))
+		return one(row, s.sees(row)), nil
+	case "waitingEnrollmentsForRecipient":
+		return e.scan(s, "journeyEnrollment", func(row map[string]any) bool {
+			status := str(row, "status")
+			return str(row, "recipientId") == str(s.args, "recipientId") &&
+				(status == "waiting" || status == "exited" && str(row, "exitReason") == "not confirmed")
+		}), nil
 	}
 	return nil, fmt.Errorf("the fake engine answers no %s %s", s.kind, s.name)
 }
@@ -439,6 +465,14 @@ func (e *sendEngine) keep(s sendStatement) error {
 		// The mutation's stamp: a run starts at its first step, due when it was
 		// enrolled.
 		maps.Copy(row, map[string]any{"stepIndex": 0, "nextAt": s.args["enrolledAt"], "status": "active", "attempts": 0, "exitReason": "", "lastError": "", "completedAt": ""})
+	}
+	// The stamps a page reads back: a confirmation's state, and when an opt-out
+	// was made, not lifted.
+	switch s.name {
+	case "confirmRecipientSubscription":
+		row["subscriptionStatus"] = "subscribed"
+	case "recordOrganizationSuppression":
+		row["suppressedAt"], row["liftedAt"] = time.Now().UTC().Format(time.RFC3339Nano), ""
 	}
 	row["id"] = "v1:campaigns:" + write.concept + ":" + id
 	writer := s
@@ -979,4 +1013,36 @@ func (e *sendEngine) scriptedPage(s sendStatement) (fakeAnswer, bool) {
 		return scripted.page, true
 	}
 	return fakeAnswer{}, false
+}
+
+// templateAt is the version of the template with the bare id that stood at
+// revision, as templateAtRevision's asOf answers: of the versions a later one
+// replaced (editTemplate) and the row as it is now, the latest made at or
+// before revision; nil when none was. Its caller holds e.mu.
+func (e *sendEngine) templateAt(id string, revision time.Time) map[string]any {
+	var at map[string]any
+	for _, version := range append(slices.Clone(e.revisions[id]), e.rows["template"][id]) {
+		made := templateTime(version["createdAt"])
+		if version != nil && !made.After(revision) && (at == nil || made.After(templateTime(at["createdAt"]))) {
+			at = version
+		}
+	}
+	return at
+}
+
+// editTemplate saves a new version of the template with the bare id, made at
+// made, with change applied to it, and keeps the version it replaces for
+// templateAtRevision.
+func (e *sendEngine) editTemplate(id string, made time.Time, change func(map[string]any)) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.revisions == nil {
+		e.revisions = map[string][]map[string]any{}
+	}
+	prior := e.rows["template"][id]
+	e.revisions[id] = append(e.revisions[id], maps.Clone(prior))
+	row := maps.Clone(prior)
+	change(row)
+	row["createdAt"] = made.UTC().Format(time.RFC3339Nano)
+	e.putRow("template", id, row)
 }

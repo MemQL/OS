@@ -129,6 +129,14 @@ func singleSendReceiptFor(owner string, args map[string]any, opts singleSend) (*
 // writes keep that writer, so the steps borrow the same spelling. The pass has
 // read the automation again first, as the instance, under its key, and runs
 // nothing for an automation that names no owner.
+//
+// The confirm, preferences and view pages (serveLink) borrow the owner and the
+// account their link's token seals, as the unsubscribe page does; the token
+// was opened first, and names the site's account. A confirmation's nudge of a
+// run that waits on it (nudgeEnrollment) borrows the run's owner, as the run
+// stores it, with the automation's account; it has read the run and the
+// automation again first, as the instance, under the run's keys, and the
+// run's owner is the automation's.
 func ownerActorContext(ctx context.Context, owner, account string) context.Context {
 	if strings.TrimSpace(owner) == "" {
 		return ctx

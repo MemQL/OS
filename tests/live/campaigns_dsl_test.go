@@ -345,3 +345,20 @@ func TestCampaignsDrainContract(t *testing.T) {
 		t.Errorf("sweepEmailJourneys runs %v, want %v", body, want)
 	}
 }
+
+// The preferences page lifts an organization's own opt-out through one
+// server-only mutation of the suppression row: it changes the organization and
+// when the opt-out was lifted, and nothing else, in a version after the row
+// it changes.
+func TestCampaignsLiftContract(t *testing.T) {
+	const header = "mutation suppression liftOrganizationSuppression"
+	annotations, body := appDecl(t, "campaigns", "mutations", header)
+	if want := []string{"@actor", "@serverOnly"}; !slices.Equal(annotations, want) {
+		t.Errorf("%s is annotated %v, want %v", header, annotations, want)
+	}
+	want := "args { suppressionId string! accountId string! liftedAt datetime! versionTime datetime! } " +
+		"update { accept { accountId, liftedAt } stamp { id: args.suppressionId, createdAt: args.versionTime } }"
+	if got := strings.Join(body, " "); got != want {
+		t.Errorf("%s is %q, want %q", header, got, want)
+	}
+}
