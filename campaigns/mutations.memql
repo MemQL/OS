@@ -693,3 +693,62 @@ mutation suppression liftOrganizationSuppression {
     stamp { id: args.suppressionId, createdAt: args.versionTime }
   }
 }
+
+/// A membership moved from another instance, written once as that instance held it: its status and
+/// times, the address's digest, and source import. Every field is written at creation only, so a
+/// second move changes nothing.
+@actor
+@serverOnly
+@createOnly("ownerUserId", "accountId", "audienceId", "email", "emailDigest", "subscriptionStatus", "joinedAt", "confirmedAt", "unsubscribedAt", "source")
+mutation recipient moveRecipient {
+  args {
+    recipientId         string!
+    audienceId          string!
+    accountId           string!
+    email               string!
+    subscriptionStatus  enum("subscribed", "pending", "unsubscribed", "bounced", "complained")!
+    joinedAt            datetime!
+    confirmedAt         datetime
+    unsubscribedAt      datetime
+  }
+  insert {
+    accept { audienceId, email, subscriptionStatus, joinedAt, confirmedAt, unsubscribedAt }
+    stamp {
+      id: args.recipientId
+      ownerUserId: actor.userId
+      accountId: args.accountId
+      source: "import"
+      emailDigest: hash(lower(trim(args.email)))
+    }
+  }
+}
+
+/// A run moved from another instance, written once at the step, due time and status that instance
+/// held. Every field is written at creation only. An exit reason, error or completion the run has
+/// none of is stamped empty, as an enrollment stamps them.
+@actor
+@serverOnly
+@createOnly("ownerUserId", "accountId", "journeyId", "recipientId", "emailDigest", "stepId", "stepIndex", "nextAt", "status", "exitReason", "enrolledAt", "triggeredAt", "completedAt", "lastError", "attempts")
+mutation journeyEnrollment moveJourneyEnrollment {
+ args {
+ enrollmentId string!
+ accountId string!
+ journeyId string!
+ recipientId string!
+ emailDigest string!
+ stepId string
+ stepIndex int!
+ nextAt datetime
+ status enum("active", "waiting", "completed", "exited", "failed")!
+ exitReason string
+ lastError string
+ attempts int!
+ enrolledAt datetime!
+ triggeredAt datetime!
+ completedAt datetime
+ }
+ insert {
+ accept { accountId, journeyId, recipientId, emailDigest, stepId, stepIndex, nextAt, status, attempts, enrolledAt, triggeredAt }
+ stamp { id: args.enrollmentId, ownerUserId: actor.userId, exitReason: args.exitReason ?? "", lastError: args.lastError ?? "", completedAt: args.completedAt ?? "" }
+ }
+}

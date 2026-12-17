@@ -8,6 +8,7 @@ package live
 
 import (
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -134,6 +135,7 @@ func TestCampaignsBuiltinContracts(t *testing.T) {
 			"accountId string! siteId string! hostname string!"},
 		{"campaignConfigureNewsletter", "configureNewsletter", manage,
 			"siteId string! audienceId string! consentText string! enabled bool! expectedRevision string testingAudienceId string"},
+		{"campaignMovePerson", "movePerson", manage, "siteId string! person object! dryRun bool"},
 	} {
 		annotations, body := appDecl(t, "campaigns", "builtins", "builtin "+tc.name)
 		want := []string{"@sdk", `@executor("integration.campaigns.` + tc.capability + `")`, tc.requires}
@@ -360,5 +362,57 @@ func TestCampaignsLiftContract(t *testing.T) {
 		"update { accept { accountId, liftedAt } stamp { id: args.suppressionId, createdAt: args.versionTime } }"
 	if got := strings.Join(body, " "); got != want {
 		t.Errorf("%s is %q, want %q", header, got, want)
+	}
+}
+
+// A person moved from another instance is written once, as that instance held
+// them: every field moveRecipient and moveJourneyEnrollment write is
+// @createOnly, so a second write over a row that is there changes nothing. The
+// moved person is marked as imported, and their address's digest is the one
+// addRecipient stamps, which EmailDigest is held to, so a step finds the
+// address unchanged.
+func TestMoveMutationsWriteOnce(t *testing.T) {
+	field := regexp.MustCompile(`([A-Za-z_][A-Za-z0-9_]*):`)
+	for _, header := range []string{"mutation recipient moveRecipient", "mutation journeyEnrollment moveJourneyEnrollment"} {
+		annotations, body := appDecl(t, "campaigns", "mutations", header)
+		var createOnly []string
+		for _, annotation := range annotations {
+			if list, ok := strings.CutPrefix(annotation, "@createOnly("); ok {
+				for name := range strings.SplitSeq(strings.TrimSuffix(list, ")"), ",") {
+					createOnly = append(createOnly, strings.Trim(strings.TrimSpace(name), `"`))
+				}
+			}
+		}
+		code := strings.Join(body, " ")
+		block := func(open string) string {
+			_, rest, found := strings.Cut(code, open+" {")
+			inner, _, closed := strings.Cut(rest, "}")
+			if !found || !closed {
+				t.Fatalf("%s has no %s block: %s", header, open, code)
+			}
+			return inner
+		}
+		var written []string
+		for name := range strings.SplitSeq(block("accept"), ",") {
+			written = append(written, strings.TrimSpace(name))
+		}
+		stamp := block("stamp")
+		for _, match := range field.FindAllStringSubmatch(stamp, -1) {
+			if match[1] != "id" {
+				written = append(written, match[1])
+			}
+		}
+		slices.Sort(createOnly)
+		slices.Sort(written)
+		if len(createOnly) == 0 || !slices.Equal(createOnly, written) {
+			t.Errorf("%s is @createOnly %v, want every field it writes: %v", header, createOnly, written)
+		}
+		if header == "mutation recipient moveRecipient" {
+			for _, want := range []string{`source: "import"`, "emailDigest: hash(lower(trim(args.email)))"} {
+				if !strings.Contains(stamp, want) {
+					t.Errorf("%s stamps %q, want %s among them", header, stamp, want)
+				}
+			}
+		}
 	}
 }

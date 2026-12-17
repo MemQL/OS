@@ -2,8 +2,10 @@ package campaigns
 
 // send_fakes_test.go -- the engine and the mailer behind one step's email, for
 // the tests of a send under its receipt (sendToRecipientHeld) and of the
-// owner's retry, which asks that receipt before it starts a run again; and
-// the scans and the enrollment a pass of the drain makes (drainJourneys).
+// owner's retry, which asks that receipt before it starts a run again; the
+// scans and the enrollment a pass of the drain makes (drainJourneys); and a
+// person moved from another instance (move.go) and a sign-up of the form
+// beside them.
 //
 // sendEngine keeps the rows a send reads and writes, by concept and bare id,
 // and answers every statement the send and the retry make from them; a write
@@ -45,6 +47,7 @@ type sendStatement struct {
 	internal   bool     // its origin was internal
 	user       string   // the actor's user id, as given
 	synthetic  bool     // the actor is the instance
+	owner      bool     // the actor is a cluster owner (the instance is one too)
 	account    string   // the account the call stated
 	permit     permit   // the app's permit, for a write
 	permitted  bool     // a permit was in the context
@@ -86,6 +89,12 @@ var sendWrites = map[string]struct {
 	"restartRecipientMembership":   {"recipient", "recipientId", false},
 	"liftOrganizationSuppression":  {"suppression", "suppressionId", false},
 	"nudgeJourneyEnrollment":       {"journeyEnrollment", "enrollmentId", false},
+
+	// A sign-up's row, and a person moved from another instance: the
+	// membership and the runs.
+	"recordNewsletterSignup": {"newsletterSignup", "signupId", true},
+	"moveRecipient":          {"recipient", "recipientId", true},
+	"moveJourneyEnrollment":  {"journeyEnrollment", "enrollmentId", true},
 }
 
 // sendServerOnly are the queries the engine answers only with internal
@@ -99,6 +108,8 @@ var sendServerOnly = map[string]bool{
 	"audienceConfirmationsSince": true, "dueEnrollmentsForJourney": true, "openEnrollmentsForJourney": true,
 	// The link pages' scan of a person's runs that wait on their confirmation.
 	"waitingEnrollmentsForRecipient": true,
+	// A sign-up's scan of a person's runs, whether their confirmation ran out.
+	"recipientJourneyEnrollments": true,
 }
 
 // sendFailure fails the first statement match accepts.
@@ -213,7 +224,7 @@ func (e *sendEngine) Execute(ctx context.Context, statement string) (*memql.Exec
 		fresh: memql.FreshReadFromContext(ctx), internal: auth.OriginFromContext(ctx).IsInternal(),
 	}
 	if ac, ok := auth.AccessFromContext(ctx); ok && ac != nil {
-		s.user, s.synthetic = ac.UserId, ac.Synthetic
+		s.user, s.synthetic, s.owner = ac.UserId, ac.Synthetic, ac.IsClusterOwner()
 	}
 	s.account, _ = auth.CallAccountFromContext(ctx)
 	s.permit, s.permitted = ctx.Value(permitKey{}).(permit)
@@ -321,7 +332,8 @@ func (e *sendEngine) read(s sendStatement) ([]map[string]any, error) {
 		row := get(concept, arg(key))
 		return one(row, s.sees(row)), nil
 	case "journeyEnrollmentById":
-		return one(get("journeyEnrollment", arg("enrollmentId")), s.synthetic), nil
+		// The filter is actor.isClusterOwner == true.
+		return one(get("journeyEnrollment", arg("enrollmentId")), s.synthetic || s.owner), nil
 	case "failedEnrollmentsForJourney":
 		var rows []map[string]any
 		for _, id := range slices.Sorted(maps.Keys(e.rows["journeyEnrollment"])) {
@@ -399,6 +411,30 @@ func (e *sendEngine) read(s sendStatement) ([]map[string]any, error) {
 			return str(row, "recipientId") == str(s.args, "recipientId") &&
 				(status == "waiting" || status == "exited" && str(row, "exitReason") == "not confirmed")
 		}), nil
+	// A site's newsletter, a sign-up and the rows of one mailbox in an
+	// audience, as a sign-up and a move read them; and a person's runs, across
+	// owners, as a sign-up asks whether their confirmation ran out.
+	case "newsletterForSite":
+		for _, id := range slices.Sorted(maps.Keys(e.rows["newsletterBinding"])) {
+			if row := get("newsletterBinding", id); bare(str(row, "siteId")) == arg("siteId") {
+				return one(row, s.sees(row)), nil
+			}
+		}
+		return nil, nil
+	case "newsletterSignupById":
+		row := get("newsletterSignup", arg("signupId"))
+		return one(row, s.sees(row)), nil
+	case "recipientInAudienceByDigest":
+		var rows []map[string]any
+		for _, id := range slices.Sorted(maps.Keys(e.rows["recipient"])) {
+			row := get("recipient", id)
+			if s.sees(row) && bare(str(row, "audienceId")) == arg("audienceId") && str(row, "emailDigest") == str(s.args, "emailDigest") && len(rows) < digestWindow {
+				rows = append(rows, maps.Clone(row))
+			}
+		}
+		return rows, nil
+	case "recipientJourneyEnrollments":
+		return e.scan(s, "journeyEnrollment", func(row map[string]any) bool { return bare(str(row, "recipientId")) == arg("recipientId") }), nil
 	}
 	return nil, fmt.Errorf("the fake engine answers no %s %s", s.kind, s.name)
 }
@@ -473,6 +509,18 @@ func (e *sendEngine) keep(s sendStatement) error {
 		row["subscriptionStatus"] = "subscribed"
 	case "recordOrganizationSuppression":
 		row["suppressedAt"], row["liftedAt"] = time.Now().UTC().Format(time.RFC3339Nano), ""
+	// A sign-up's outcome and a moved person's and run's stamps, as their
+	// mutations stamp them.
+	case "recordNewsletterSignup":
+		row["status"], row["lastError"] = strOr(s.args, "status", "pending"), ""
+	case "moveRecipient":
+		row["source"], row["emailDigest"] = "import", sha256Hex(strings.ToLower(strings.TrimSpace(str(s.args, "email"))))
+	case "moveJourneyEnrollment":
+		for _, field := range []string{"exitReason", "lastError", "completedAt"} {
+			if _, given := s.args[field]; !given {
+				row[field] = ""
+			}
+		}
 	}
 	row["id"] = "v1:campaigns:" + write.concept + ":" + id
 	writer := s

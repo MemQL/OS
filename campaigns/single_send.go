@@ -136,7 +136,17 @@ func singleSendReceiptFor(owner string, args map[string]any, opts singleSend) (*
 // run that waits on it (nudgeEnrollment) borrows the run's owner, as the run
 // stores it, with the automation's account; it has read the run and the
 // automation again first, as the instance, under the run's keys, and the
-// run's owner is the automation's. A new caller is named here.
+// run's owner is the automation's.
+//
+// The move of a person from another instance (handleMovePerson) borrows the
+// newsletter's owner, as its binding stores it, with the binding's account,
+// for the person, the sign-up and the consent events, as the form writes them;
+// each automation's owner, as the automation stores it, for its runs, as the
+// drain enrolls them; and a person's own owner, as their row stores it, for
+// the opt-out it moves onto that row. The caller was judged first, as a
+// signed-in instance owner who may send and manage email in that account, and
+// the binding and the automations were read again under the move's keys. A
+// new caller is named here.
 func ownerActorContext(ctx context.Context, owner, account string) context.Context {
 	if strings.TrimSpace(owner) == "" {
 		return ctx

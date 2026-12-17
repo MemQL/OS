@@ -219,3 +219,17 @@ builtin campaignRunJourney {
 @description("Run one pass over every organization's email automations: end the runs of each archived automation, then, for each automation that is on, enroll the people who joined or confirmed and take each due run one step, sending a step's email at most once, under its receipt. For the schedule alone: any other caller is refused before anything is read. Answers {retiring, active, failed}: the archived automations read to retire, the automations that are on taken, and how many of those failed.")
 builtin campaignJourneySweep {
 }
+
+// The move of one person of another instance's newsletter into a site's
+// newsletter (move.go), for a signed-in instance owner alone: its handler
+// refuses anyone else before anything is read. It answers counts, never an
+// address or an id.
+@sdk
+@executor("integration.campaigns.movePerson")
+@requiresCapability("execute", "app:campaigns/manage")
+@description("Cluster owners only. Move one person of another instance's newsletter into the newsletter of the site siteId, as that instance held them: the membership with its status and times, the sign-up with the consent sentence and revision they agreed to, their consent events, an opt-out, and their runs of the newsletter's automations at the steps and due times they had. Nothing is written for a mailbox the newsletter already holds, except an opt-out made there after its membership began; moving a person again writes only what is missing. dryRun answers the same and writes nothing. Answers {outcome, recipients, signups, consents, suppressions, runs, open, inDoubt, optOuts, differs}, never an address or an id. Needs the right to send and the campaigns manage part in the organization.")
+builtin campaignMovePerson {
+  siteId  string!
+  person  object!
+  dryRun  bool
+}
