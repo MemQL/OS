@@ -134,19 +134,22 @@ func (w *Worker) unsubscribeHeld(phase context.Context, p UnsubscribePayload) er
 //
 // The person is read as the token's owner, borrowed as the token carries it,
 // in the token's account (ownerActorContext), fresh, and matches when found
-// there at the token's mailbox; a read that fails is no match, as in the
-// source. Unless an unlifted opt-out of the mailbox stands, whatever its
-// reason, the account's opt-out is recorded, with the person's domain when
-// they match. It is the token's account and mailbox whatever the person has
-// become since the send: a person moved, readdressed or deleted still leaves
-// the mailbox opted out where the message came from. Only a person who matches
-// is changed: the withdraw, by source, unless its id is stored, where a failure
-// is a warning, since the opt-out and the person's state are what stop the
-// mail; then the person unsubscribed, unless they already are.
+// there at the token's mailbox. Unless an unlifted opt-out of the mailbox
+// stands, whatever its reason, the account's opt-out is recorded, with the
+// person's domain when they match. It is the token's account and mailbox
+// whatever the person has become since the send: a person moved, readdressed
+// or deleted still leaves the mailbox opted out where the message came from.
+// A read of the person that fails is not taken for no match: once the opt-out
+// is decided, the read's error is returned, so the page asks to be tried
+// again, and the retry finds the opt-out stored and writes only the withdraw
+// and the status. Only a person who matches is changed: the withdraw, by
+// source, unless its id is stored, where a failure is a warning, since the
+// opt-out and the person's state are what stop the mail; then the person
+// unsubscribed, unless they already are.
 func (w *Worker) unsubscribeMailbox(ctx context.Context, s *Store, p UnsubscribePayload, source string) error {
 	owner := ownerActorContext(ctx, p.OwnerUserID, p.AccountID)
-	recipient, found, err := s.RecipientByID(owner, p.RecipientID)
-	matches := err == nil && found && sameOrganization(p.AccountID, recipient.AccountID) && EmailDigest(recipient.Email) == p.EmailDigest
+	recipient, found, readErr := s.RecipientByID(owner, p.RecipientID)
+	matches := readErr == nil && found && sameOrganization(p.AccountID, recipient.AccountID) && EmailDigest(recipient.Email) == p.EmailDigest
 
 	stored, err := s.organizationSuppression(ctx, p.AccountID, p.EmailDigest)
 	if err != nil {
@@ -160,6 +163,9 @@ func (w *Worker) unsubscribeMailbox(ctx context.Context, s *Store, p Unsubscribe
 		if err := s.RecordOrganizationSuppression(ctx, p.AccountID, p.EmailDigest, "unsubscribed", domain, ""); err != nil {
 			return err
 		}
+	}
+	if readErr != nil {
+		return readErr
 	}
 	if !matches {
 		return nil

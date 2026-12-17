@@ -322,16 +322,19 @@ func TestUnsubscribeScopeCannotBeSwappedInTransit(t *testing.T) {
 // TestUnsubscribeBindsOrganizationAndMailboxEvenAfterRecipientChanges -- the
 // token seals the account and the mailbox the message went to, and the
 // opt-out is theirs whatever the person has become since: moved to another
-// account, given another address, deleted, or not readable now. Only a person
-// who still matches the token is withdrawn and unsubscribed, and a person
-// moved to another account while the page decides is not changed there: the
-// page's write states the token's account, which the guard holds to the
-// row's.
+// account, given another address or deleted, and whether or not they can be
+// read now. Only a person who still matches the token is withdrawn and
+// unsubscribed. One who cannot be read is not taken for one who does not
+// match: the page asks to be tried again, and the repeat, finding the opt-out
+// stored, withdraws and unsubscribes them. A person moved to another account
+// while the page decides is not changed there: the page's write states the
+// token's account, which the guard holds to the row's.
 func TestUnsubscribeBindsOrganizationAndMailboxEvenAfterRecipientChanges(t *testing.T) {
 	digest := pageDigest("r1")
+	token := unsubscribeToken(t, "r1", "self", linkSecretA)
 	for _, changed := range []string{"unchanged", "organization", "email", "deleted", "unreadable", "moved while deciding"} {
 		t.Run(changed, func(t *testing.T) {
-			w, e, _, _ := pageWorker(t)
+			w, e, _, logs := pageWorker(t)
 			toClientB := func(row map[string]any) { row["accountId"] = "v1:accounts:account:client-b" }
 			switch changed {
 			case "organization":
@@ -347,7 +350,7 @@ func TestUnsubscribeBindsOrganizationAndMailboxEvenAfterRecipientChanges(t *test
 			case "moved while deciding":
 				e.after("mutation recordConsentWithdraw", func(context.Context, string) { e.change("recipient", "r1", toClientB) })
 			}
-			rr := oneClick(t, w, unsubscribeToken(t, "r1", "self", linkSecretA), selfSite)
+			rr := oneClick(t, w, token, selfSite)
 
 			suppressions := e.statements("mutation recordOrganizationSuppression")
 			if len(suppressions) != 1 || str(suppressions[0].args, "suppressionId") != organizationSuppressionID("self", digest) ||
@@ -373,6 +376,29 @@ func TestUnsubscribeBindsOrganizationAndMailboxEvenAfterRecipientChanges(t *test
 				}
 				if row := e.row("recipient", "r1"); str(row, "subscriptionStatus") != "subscribed" || bare(str(row, "accountId")) != "client-b" {
 					t.Errorf("client-b's person is %v, want them left subscribed", row)
+				}
+			case "unreadable":
+				if rr.Code != http.StatusServiceUnavailable || rr.Header().Get("Retry-After") != "30" ||
+					rr.Body.String() != pageDocument("Unsubscribe", unsubscribeRetryCopy) || len(withdraws) != 0 || len(subscriptions) != 0 {
+					t.Fatalf("%d, Retry-After %q, %d withdraws, %d subscription writes\n%s\nwant 503, 30, the retry page and no change to the person yet",
+						rr.Code, rr.Header().Get("Retry-After"), len(withdraws), len(subscriptions), rr.Body)
+				}
+				if records := recordsAt(t, logs, "ERROR"); len(records) != 1 || records[0]["page"] != "unsubscribe" || records[0]["error"] != "failed" {
+					t.Errorf("logged %v at ERROR, want one record for the unsubscribe page whose error is the class failed", records)
+				}
+				before := len(e.writes())
+				if rr := oneClick(t, w, token, selfSite); rr.Code != http.StatusOK {
+					t.Fatalf("the repeat: %d\n%s", rr.Code, rr.Body)
+				}
+				var again []string
+				for _, s := range e.writes()[before:] {
+					again = append(again, s.name)
+				}
+				if want := []string{"recordConsentWithdraw", "setRecipientSubscription"}; !slices.Equal(again, want) {
+					t.Errorf("the repeat wrote %v, want %v", again, want)
+				}
+				if status := str(e.row("recipient", "r1"), "subscriptionStatus"); status != "unsubscribed" {
+					t.Errorf("r1 is %q after the repeat, want unsubscribed", status)
 				}
 			default:
 				if rr.Code != http.StatusOK || len(withdraws) != 0 || len(subscriptions) != 0 {
