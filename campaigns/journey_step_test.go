@@ -728,6 +728,28 @@ func TestOnlyConfigurationRefusalsHoldASend(t *testing.T) {
 	}
 }
 
+// TestAStepHeldForItsLinkHostSendsOnceTheHostIsChosen: until its organization
+// chooses where its email links open, a step waits as for any configuration
+// an owner fixes where it stands, however long that takes: nothing is POSTed,
+// no attempt is spent, it is due again in 15 minutes, and the run and the
+// automation say to choose the link host. Once the host is chosen and the hold
+// has passed, the step sends: one POST, ledgered as one attempt, and the run
+// moves on.
+func TestAStepHeldForItsLinkHostSendsOnceTheHostIsChosen(t *testing.T) {
+	st := newStepWorld(t)
+	st.e.removeRow("emailLinks", "self")
+	st.heldFiveTimes(chooseLinkHost)
+	if run, automation := str(st.runRow(), "lastError"), str(st.automation(), "lastError"); run != chooseLinkHost || automation != chooseLinkHost {
+		t.Fatalf("the run says %q and the automation %q, want both to say %q", run, automation, chooseLinkHost)
+	}
+	st.e.setRow("emailLinks", emailLinksRow("self", "s1", "shop.example.test"))
+	st.stepped()
+	st.sentAndMovedOn(1)
+	if row := st.delivery("welcome"); str(row, "status") != "sent" || integer(row, "attempts") != 1 {
+		t.Fatalf("welcome's delivery is %v, want it sent and counted as one attempt", row)
+	}
+}
+
 // TestJourneyPreflightFailuresStopWithoutSubmittingMail: a template can become
 // unsendable after its automation was turned on, and each step checks it again
 // before it is handed over. Unlike an unpublished template or a sender turned
