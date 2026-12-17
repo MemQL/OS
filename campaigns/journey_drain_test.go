@@ -264,6 +264,17 @@ func TestEachScanIsBoundedAPass(t *testing.T) {
 		if !strings.Contains(logged.String(), `msg="campaigns: an automation's pass failed" journey=j1 error=failed`) {
 			t.Errorf("the node logged %q, want j1's failure, by its class", logged.String())
 		}
+		// The class says only that j1 failed; its scan says why: it stopped
+		// at the page that named the cursor again.
+		j1Scans := 0
+		for _, s := range st.e.statements("query dueEnrollmentsForJourney") {
+			if scanOf("dueEnrollmentsForJourney", "j1")(s) {
+				j1Scans++
+			}
+		}
+		if j1Scans != 2 {
+			t.Errorf("j1's due runs were scanned %d times, want twice: the scan stops at the cursor it was given before", j1Scans)
+		}
 		if rec := st.m.record(singleSendIntent(singleSendReceiptID("owner-1", journeyRequestID(j2run, "welcome")))); rec.posts != 1 {
 			t.Errorf("j2's run was POSTed %d times, want once: the next automation still runs", rec.posts)
 		}
