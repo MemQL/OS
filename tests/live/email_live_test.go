@@ -590,7 +590,8 @@ func TestEmailLive(t *testing.T) {
 
 	// 5. (A mail scanner.) GET and HEAD of reader's confirm link answer the
 	// page and confirm nobody: reader still waits, with no consent recorded.
-	// The page's button, posted, confirms reader.
+	// The page's button, posted, confirms reader, and the same read of the
+	// consent events now finds the confirmation's grant.
 	for _, method := range []string{http.MethodGet, http.MethodHead} {
 		if got := ask(method, confirm, ""); got.code != http.StatusOK {
 			t.Fatalf("%s of reader's confirm link answered %d, want 200", method, got.code)
@@ -608,6 +609,10 @@ func TestEmailLive(t *testing.T) {
 	}
 	if r := person(newsletter, reader); r["subscriptionStatus"] != "subscribed" || empty(r["confirmedAt"]) {
 		t.Fatalf("once confirmed, reader reads back %v, want subscribed and confirmed", r)
+	}
+	if events := read("consentEventsBySubscriber", map[string]any{"emailDigest": digest}); len(events) != 1 || events[0]["kind"] != campaigns.ConsentGrant ||
+		events[0]["source"] != campaigns.ConsentSourceDoubleOptIn || bare(events[0]["recipientId"]) != readerID {
+		t.Fatalf("once confirmed, reader's consent events are %v, want one grant from the confirmation, naming reader", events)
 	}
 
 	// 6. Two passes post one more email to reader, the welcome, which names
@@ -696,7 +701,8 @@ func TestEmailLive(t *testing.T) {
 	// 9. (Subscribing again.) The welcome's preferences page, its button
 	// pressed to subscribe again: reader is told to check the inbox, waits to
 	// confirm in a membership begun later, and self's opt-out is lifted.
-	// Pressed twice more: the same page, and the membership keeps its start.
+	// Pressed twice more: the same page, and reader still waits to confirm in
+	// the membership as it began.
 	// Two passes post one new confirmation to reader, its link on the link
 	// host.
 	joined := instant(person(newsletter, reader)["joinedAt"])
@@ -726,8 +732,8 @@ func TestEmailLive(t *testing.T) {
 			t.Fatalf("subscribing again once more answered %d %s, want the same page", got.code, got.body)
 		}
 	}
-	if r := person(newsletter, reader); !instant(r["joinedAt"]).Equal(instant(rejoined["joinedAt"])) {
-		t.Fatalf("after pressing twice more, reader reads back %v, want the membership begun at %v", r, rejoined["joinedAt"])
+	if r := person(newsletter, reader); r["subscriptionStatus"] != "pending" || !instant(r["joinedAt"]).Equal(instant(rejoined["joinedAt"])) {
+		t.Fatalf("after pressing twice more, reader reads back %v, want them still pending in the membership begun at %v", r, rejoined["joinedAt"])
 	}
 	sweepTwice("after reader subscribed again")
 	mails = acs.sent(reader)
