@@ -370,10 +370,15 @@ func TestCampaignsLiftContract(t *testing.T) {
 // @createOnly, so a second write over a row that is there changes nothing. The
 // moved person is marked as imported, and their address's digest is the one
 // addRecipient stamps, which EmailDigest is held to, so a step finds the
-// address unchanged.
+// address unchanged. A moved run with no exit reason, error or completion has
+// each stamped empty, as an enrollment stamps them, so a read that filters on
+// them (waitingEnrollmentsForRecipient) reads it as it reads an enrolled run.
 func TestMoveMutationsWriteOnce(t *testing.T) {
 	field := regexp.MustCompile(`([A-Za-z_][A-Za-z0-9_]*):`)
-	for _, header := range []string{"mutation recipient moveRecipient", "mutation journeyEnrollment moveJourneyEnrollment"} {
+	for header, stamped := range map[string][]string{
+		"mutation recipient moveRecipient":                 {`source: "import"`, "emailDigest: hash(lower(trim(args.email)))"},
+		"mutation journeyEnrollment moveJourneyEnrollment": {`exitReason: args.exitReason ?? ""`, `lastError: args.lastError ?? ""`, `completedAt: args.completedAt ?? ""`},
+	} {
 		annotations, body := appDecl(t, "campaigns", "mutations", header)
 		var createOnly []string
 		for _, annotation := range annotations {
@@ -407,11 +412,9 @@ func TestMoveMutationsWriteOnce(t *testing.T) {
 		if len(createOnly) == 0 || !slices.Equal(createOnly, written) {
 			t.Errorf("%s is @createOnly %v, want every field it writes: %v", header, createOnly, written)
 		}
-		if header == "mutation recipient moveRecipient" {
-			for _, want := range []string{`source: "import"`, "emailDigest: hash(lower(trim(args.email)))"} {
-				if !strings.Contains(stamp, want) {
-					t.Errorf("%s stamps %q, want %s among them", header, stamp, want)
-				}
+		for _, want := range stamped {
+			if !strings.Contains(stamp, want) {
+				t.Errorf("%s stamps %q, want %s among them", header, stamp, want)
 			}
 		}
 	}

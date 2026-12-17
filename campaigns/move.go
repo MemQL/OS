@@ -298,8 +298,8 @@ func movedConsentID(recipientID, kind string, at time.Time) string {
 }
 
 // personMove is one person's move as it goes: the record, the newsletter it
-// moves into and the automations its runs name, as last read, and the ids the
-// person takes there.
+// moves into and the automations its runs name, as last read, the ids the
+// person takes there, and whether it has written a row yet.
 type personMove struct {
 	w                     *Worker
 	p                     movedPerson
@@ -309,6 +309,7 @@ type personMove struct {
 	account, audience     string                    // the binding's, bare
 	journeys              map[string]map[string]any // journeyById, by bare id
 	signupID, recipientID string
+	wrote                 bool
 }
 
 // handleMovePerson is campaignMovePerson. In order: the caller must be a
@@ -340,7 +341,7 @@ func (w *Worker) handleMovePerson(ctx context.Context, args map[string]any, _ in
 	}
 	for _, require := range []func(context.Context, string) error{w.requireOrganization, w.requireSendAuthority, w.requireManagePart} {
 		if err := require(ctx, m.account); err != nil {
-			return nil, w.moveFailed("organization", err)
+			return nil, m.moveFailed("organization", err)
 		}
 	}
 	if err := m.readAutomations(ctx); err != nil {
@@ -361,7 +362,7 @@ func (w *Worker) handleMovePerson(ctx context.Context, args map[string]any, _ in
 		return nil, errMovingBusy
 	}
 	if err != nil {
-		return nil, w.moveFailed("keys", err)
+		return nil, m.moveFailed("keys", err)
 	}
 	defer hold.Release()
 	phase, end := context.WithTimeout(ctx, movePhase)
@@ -389,16 +390,21 @@ func (w *Worker) handleMovePerson(ctx context.Context, args map[string]any, _ in
 
 // moveFailed answers err, met at the row of kind. The app's own refusals say
 // what the caller can do, and are answered as they are. Anything else stops
-// the move with a sentence that names the row alone, and the node's log names
-// that row and the failure's class: the failure's own text can carry the
+// the move with a sentence that names the row alone and says whether the move
+// wrote anything before it: a failed read, and any failure of a dry run, come
+// before any write. The node's log names that row, the failure's class and
+// whether the move wrote anything: the failure's own text can carry the
 // address, or a statement that does.
-func (w *Worker) moveFailed(kind string, err error) error {
+func (m *personMove) moveFailed(kind string, err error) error {
 	switch err.(type) {
 	case refusal, forbidden:
 		return err
 	}
-	if w.logger != nil {
-		w.logger.Warn("campaigns: moving a person stopped", "row", kind, "error", errorClass(err))
+	if m.w.logger != nil {
+		m.w.logger.Warn("campaigns: moving a person stopped", "row", kind, "error", errorClass(err), "wrote", m.wrote)
+	}
+	if !m.wrote {
+		return errors.New("campaigns: moving a person stopped at its " + kind + "; nothing is written")
 	}
 	return errors.New("campaigns: moving a person stopped at its " + kind + "; what came before it is written, nothing after it")
 }
@@ -410,7 +416,7 @@ func (w *Worker) moveFailed(kind string, err error) error {
 func (m *personMove) readNewsletter(ctx context.Context) error {
 	row, err := m.w.newsletterRow(ctx, "newsletterForSite", "siteId", m.site)
 	if err != nil {
-		return m.w.moveFailed("newsletter", err)
+		return m.moveFailed("newsletter", err)
 	}
 	m.binding, m.account, m.audience = row, bare(str(row, "accountId")), bare(str(row, "audienceId"))
 	if row == nil || m.account == "" || m.audience == "" || strings.TrimSpace(str(row, "ownerUserId")) == "" {
@@ -444,16 +450,16 @@ func (m *personMove) readAutomations(ctx context.Context) error {
 		id, path := bare(run.JourneyID), fmt.Sprintf("person.runs[%d]", i)
 		row, err := m.w.journeyByID(ctx, id)
 		if err != nil {
-			return m.w.moveFailed("automation", err)
+			return m.moveFailed("automation", err)
 		}
 		var j journeyRow
 		if row != nil {
 			if j, err = journeyFromRow(row); err != nil {
-				return m.w.moveFailed("automation", err)
+				return m.moveFailed("automation", err)
 			}
 		}
 		if row == nil || j.OwnerUserID == "" || !sameOrganization(j.AccountID, m.account) || bare(j.Trigger.AudienceID) != m.audience ||
-			j.Status != "draft" && j.Status != "paused" && j.Status != "active" {
+			(j.Status != "draft" && j.Status != "paused" && j.Status != "active") {
 			return refusal(path + ".journeyId names no automation of this newsletter that takes runs")
 		}
 		if openRun(run.Status) && (run.StepIndex >= len(j.Steps) || j.Steps[run.StepIndex].ID != run.StepID) {
@@ -527,19 +533,19 @@ func (m *personMove) decide(ctx context.Context) (moveDecision, error) {
 	w, p := m.w, m.p
 	members, err := w.store.MailboxMembers(ctx, m.audience, m.address)
 	if err != nil {
-		return moveDecision{}, w.moveFailed("mailbox", err)
+		return moveDecision{}, m.moveFailed("mailbox", err)
 	}
 	var rows []map[string]any
 	for _, member := range members {
 		read, err := w.store.rows(ctx, "recipientById", map[string]any{"recipientId": member.ID})
 		if err != nil {
-			return moveDecision{}, w.moveFailed("mailbox", err)
+			return moveDecision{}, m.moveFailed("mailbox", err)
 		}
 		rows = append(rows, read...)
 	}
 	signup, err := w.newsletterRow(ctx, "newsletterSignupById", "signupId", m.signupID)
 	if err != nil {
-		return moveDecision{}, w.moveFailed("sign-up", err)
+		return moveDecision{}, m.moveFailed("sign-up", err)
 	}
 	d := moveDecision{outcome: "present"}
 	for _, row := range rows {
@@ -567,13 +573,13 @@ func (m *personMove) decide(ctx context.Context) (moveDecision, error) {
 			d.optedOutAs = "unsubscribed"
 		}
 		if stored, err = w.store.organizationSuppression(ctx, m.account, EmailDigest(m.address)); err != nil {
-			return moveDecision{}, w.moveFailed("suppression", err)
+			return moveDecision{}, m.moveFailed("suppression", err)
 		}
 		for _, row := range rows {
 			status := strOr(row, "subscriptionStatus", "subscribed")
 			if (status == "subscribed" || status == "pending") && laterThan(d.optedOutAt, templateTime(row["joinedAt"])) {
 				d.optOut = append(d.optOut, row)
-				ownReached = ownReached || d.own != nil && bare(str(row, "id")) == m.recipientID
+				ownReached = ownReached || (d.own != nil && bare(str(row, "id")) == m.recipientID)
 			}
 		}
 	}
@@ -593,7 +599,7 @@ func (m *personMove) decide(ctx context.Context) (moveDecision, error) {
 		if d.outcome != "moved" {
 			exists, err := w.store.consentExists(ctx, id)
 			if err != nil {
-				return w.moveFailed("consent", err)
+				return m.moveFailed("consent", err)
 			}
 			if exists {
 				return nil
@@ -617,11 +623,11 @@ func (m *personMove) decide(ctx context.Context) (moveDecision, error) {
 		// the record. A row moved before gets those still missing, as after a
 		// move cut short, while the opt-out came after its membership began and
 		// is not one the opt-out of the rows here makes instead.
-		ownOptOut := optedOut && (d.own == nil || !ownReached && laterThan(d.optedOutAt, joined))
+		ownOptOut := optedOut && (d.own == nil || (!ownReached && laterThan(d.optedOutAt, joined)))
 		if d.own == nil {
 			d.counts.Recipients = 1
 		}
-		if ownOptOut && (d.own == nil && !unlifted || d.own != nil && stored == nil) {
+		if ownOptOut && ((d.own == nil && !unlifted) || (d.own != nil && stored == nil)) {
 			d.suppress = reason
 			d.counts.Suppressions++
 		}
@@ -649,7 +655,7 @@ func (m *personMove) decide(ctx context.Context) (moveDecision, error) {
 			if d.own != nil {
 				existing, err := w.store.serverRows(ctx, "journeyEnrollmentById", map[string]any{"enrollmentId": journeyEnrollmentID(run.JourneyID, m.recipientID, joined)})
 				if err != nil {
-					return moveDecision{}, w.moveFailed("run", err)
+					return moveDecision{}, m.moveFailed("run", err)
 				}
 				if len(existing) > 0 {
 					continue
@@ -708,7 +714,8 @@ func (m *personMove) decide(ctx context.Context) (moveDecision, error) {
 // for the join time and digest the instance stored; the sign-up and the
 // consent events; the runs, as each automation's owner, under the ids the
 // scan computes from the stored join time; then the status of each row the
-// opt-out reaches, as the row's owner. At the first failure the move stops.
+// opt-out reaches, as the row's owner. At the first failure the move stops,
+// saying whether a write before it was made (m.wrote).
 func (m *personMove) write(phase context.Context, hold gateHold, d moveDecision) error {
 	w, p := m.w, m.p
 	held := NewStore(pageGateEngine{Engine: w.store.engine, hold: hold})
@@ -716,8 +723,9 @@ func (m *personMove) write(phase context.Context, hold gateHold, d moveDecision)
 	digest := EmailDigest(m.address)
 	if d.suppress != "" {
 		if err := held.RecordOrganizationSuppression(phase, m.account, digest, d.suppress, EmailDomain(m.address), "moved"); err != nil {
-			return w.moveFailed("suppression", err)
+			return m.moveFailed("suppression", err)
 		}
+		m.wrote = true
 	}
 	person := d.own
 	if d.outcome == "moved" {
@@ -731,14 +739,15 @@ func (m *personMove) write(phase context.Context, hold gateHold, d moveDecision)
 			}
 		}
 		if err := held.write(owner, "moveRecipient", m.recipientID, m.account, values); err != nil {
-			return w.moveFailed("recipient", err)
+			return m.moveFailed("recipient", err)
 		}
+		m.wrote = true
 		rows, err := w.store.rows(phase, "recipientById", map[string]any{"recipientId": m.recipientID})
 		if err == nil && (len(rows) == 0 || str(rows[0], "emailDigest") == "" || templateTime(rows[0]["joinedAt"]).IsZero()) {
 			err = errors.New("campaigns: a moved person does not read back")
 		}
 		if err != nil {
-			return w.moveFailed("recipient", err)
+			return m.moveFailed("recipient", err)
 		}
 		person = rows[0]
 	}
@@ -750,16 +759,18 @@ func (m *personMove) write(phase context.Context, hold gateHold, d moveDecision)
 			"recipientId": m.recipientID, "emailDigest": digest, "email": p.Email, "submissionId": movedSubmission,
 			"consentText": s.ConsentText, "consentRevision": movedStamp(s.ConsentRevision), "requestedAt": movedStamp(s.RequestedAt),
 		}); err != nil {
-			return w.moveFailed("sign-up", err)
+			return m.moveFailed("sign-up", err)
 		}
+		m.wrote = true
 	}
 	for _, c := range d.consents {
 		if err := held.RecordConsent(ownerActorContext(phase, c.owner, m.account), c.kind, ConsentRecord{
 			EventID: movedConsentID(c.recipient, c.kind, c.at), EmailDigest: digest, Source: "import", RecipientID: c.recipient,
 			AccountID: m.account, OccurredAt: c.at,
 		}); err != nil {
-			return w.moveFailed("consent", err)
+			return m.moveFailed("consent", err)
 		}
+		m.wrote = true
 	}
 	joined := templateTime(person["joinedAt"])
 	for _, run := range d.runs {
@@ -779,14 +790,16 @@ func (m *personMove) write(phase context.Context, hold gateHold, d moveDecision)
 		}
 		journeyOwner := strings.TrimSpace(str(m.journeys[bare(run.JourneyID)], "ownerUserId"))
 		if err := w.lockedWrite(ownerActorContext(phase, journeyOwner, m.account), hold, "moveJourneyEnrollment", id, m.account, values); err != nil {
-			return w.moveFailed("run", err)
+			return m.moveFailed("run", err)
 		}
+		m.wrote = true
 	}
 	for _, row := range d.optOut {
 		rowOwner := ownerActorContext(phase, strings.TrimSpace(str(row, "ownerUserId")), m.account)
 		if err := held.SetRecipientSubscription(rowOwner, bare(str(row, "id")), d.optedOutAs, d.optedOutAt); err != nil {
-			return w.moveFailed("opt-out", err)
+			return m.moveFailed("opt-out", err)
 		}
+		m.wrote = true
 	}
 	return nil
 }

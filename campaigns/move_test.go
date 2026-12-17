@@ -17,6 +17,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"maps"
 	"reflect"
@@ -938,7 +939,8 @@ func TestABusyKeyWritesNothingAndLogsNoKey(t *testing.T) {
 
 // A write that fails stops the move there, and neither its answer nor the
 // node's log carries the failure's text, which can hold the address: the
-// answer names the row it stopped at, the log that row and the failure's class.
+// answer names the row it stopped at, the log that row and the failure's class,
+// and both say nothing is written, the person's being the move's first write.
 func TestAFailedWriteNamesNoAddress(t *testing.T) {
 	const address = "failing@example.test"
 	_, own := moveIDs(address)
@@ -953,7 +955,7 @@ func TestAFailedWriteNamesNoAddress(t *testing.T) {
 			mw := newMoveWorld(t)
 			mw.e.failOnce("mutation moveRecipient", failure)
 			_, err := mw.move(partwayRecord(address), false)
-			if err == nil || err.Error() != "campaigns: moving a person stopped at its recipient; what came before it is written, nothing after it" {
+			if err == nil || err.Error() != "campaigns: moving a person stopped at its recipient; nothing is written" {
 				t.Fatalf("the move answered %v", err)
 			}
 			var structured *memql.StructuredError
@@ -964,8 +966,8 @@ func TestAFailedWriteNamesNoAddress(t *testing.T) {
 				t.Errorf("the writes were %v, want the failed one alone", writes)
 			}
 			logged := mw.logs.String()
-			if !strings.Contains(logged, `"msg":"campaigns: moving a person stopped","row":"recipient","error":"failed"`) {
-				t.Errorf("the log says %s, want the stop by its row and class", logged)
+			if !strings.Contains(logged, `"msg":"campaigns: moving a person stopped","row":"recipient","error":"failed","wrote":false}`) {
+				t.Errorf("the log says %s, want the stop by its row and class, with nothing written", logged)
 			}
 			for _, secret := range []string{address, EmailDigest(address), own} {
 				if strings.Contains(err.Error(), secret) || strings.Contains(logged, secret) {
@@ -998,8 +1000,55 @@ func TestNoWriteIsMadeAfterTheMovesPhase(t *testing.T) {
 	if writes := mw.writesSince(0); !slices.Equal(writes, []string{"moveRecipient"}) {
 		t.Errorf("the writes were %v, want the person's alone", writes)
 	}
-	if logged := mw.logs.String(); !strings.Contains(logged, `"row":"sign-up","error":"ended"`) {
-		t.Errorf("the log says %s, want the stop at the sign-up as ended", logged)
+	if logged := mw.logs.String(); !strings.Contains(logged, `"row":"sign-up","error":"ended","wrote":true}`) {
+		t.Errorf("the log says %s, want the stop at the sign-up as ended, after a write", logged)
+	}
+}
+
+// A stop says whether the move wrote anything before it, and so does the
+// node's log, beside the row and the failure's class. A read that fails,
+// before the keys or under them, and any failure of a dry run come before any
+// write: nothing is written. A write that fails after the person's keeps what
+// came before it, and nothing after it.
+func TestAStopSaysWhetherAnythingIsWritten(t *testing.T) {
+	const address = "stopping@example.test"
+	// statement matches the first statement that starts with prefix, run with
+	// the move's keys held or not.
+	statement := func(prefix string, held bool) func(sendStatement) bool {
+		return func(s sendStatement) bool { return strings.HasPrefix(s.statement, prefix) && (len(s.held) > 0) == held }
+	}
+	for _, tc := range []struct {
+		name         string
+		fails        func(sendStatement) bool
+		dryRun, keys bool // keys: whether the keys were taken before the stop
+		row, says    string
+		wrote        bool
+		writes       []string
+	}{
+		{"a read before the keys", statement("query newsletterSignupById", false), false, false, "sign-up", "nothing is written", false, nil},
+		{"a read under the keys", statement("query newsletterSignupById", true), false, true, "sign-up", "nothing is written", false, nil},
+		{"a read of a dry run", statement("query recipientInAudienceByDigest", false), true, false, "mailbox", "nothing is written", false, nil},
+		{"a write after the person's", statement("mutation recordNewsletterSignup", true), false, true, "sign-up",
+			"what came before it is written, nothing after it", true, []string{"moveRecipient", "recordNewsletterSignup"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mw := newMoveWorld(t)
+			mw.e.failWhen(tc.fails, errors.New("storage unavailable"))
+			_, err := mw.move(partwayRecord(address), tc.dryRun)
+			if want := "campaigns: moving a person stopped at its " + tc.row + "; " + tc.says; err == nil || err.Error() != want {
+				t.Fatalf("the move answered %v, want %q", err, want)
+			}
+			if taken := slices.ContainsFunc(mw.g.events(), func(e string) bool { return strings.HasPrefix(e, "take ") }); taken != tc.keys {
+				t.Errorf("the keys were taken: %t, want %t", taken, tc.keys)
+			}
+			if writes := mw.writesSince(0); !slices.Equal(writes, tc.writes) {
+				t.Errorf("the writes were %v, want %v", writes, tc.writes)
+			}
+			want := fmt.Sprintf(`"msg":"campaigns: moving a person stopped","row":%q,"error":"failed","wrote":%t}`, tc.row, tc.wrote)
+			if logged := mw.logs.String(); !strings.Contains(logged, want) {
+				t.Errorf("the log says %s, want %s", logged, want)
+			}
+		})
 	}
 }
 
