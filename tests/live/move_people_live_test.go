@@ -10,10 +10,11 @@ package live
 // the move goes once, late; one not due yet goes when it falls due, once;
 // nobody is asked to confirm or welcomed again; a person already here keeps
 // their rows. Moving the same file again writes only what is missing, an
-// opt-out made there since among it. A record the move refuses is named by its
-// number and the instance's reference alone. No node's log and nothing
-// os-deploy prints holds an address. The instance's ACS resource is
-// journeysACS.
+// opt-out made there since among it. A person who confirmed there after the
+// automations here were turned on enters, at the move, the one a confirmation
+// starts. A record the move refuses is named by its number and the instance's
+// reference alone. No node's log and nothing os-deploy prints holds an
+// address. The instance's ACS resource is journeysACS.
 
 import (
 	"bytes"
@@ -277,7 +278,7 @@ func TestMovePeopleLive(t *testing.T) {
 
 	// The people, by name: their addresses, and the ids the form and the scan
 	// derive for them in news.
-	names := []string{"partway", "late", "finished", "left", "here", "doubted", "refused"}
+	names := []string{"partway", "late", "finished", "left", "here", "doubted", "refused", "confirmer"}
 	address := func(name string) string { return name + "@example.test" }
 	signupOf := func(name string) string { return hash("newsletter-signup\x00" + bare(news) + "\x00" + address(name)) }
 	recipientOf := func(name string) string { return hash("newsletter-recipient\x00" + signupOf(name)) }
@@ -682,6 +683,58 @@ func TestMovePeopleLive(t *testing.T) {
 	if n := acs.postsTo(address("doubted")); n != 0 {
 		t.Errorf("doubted was sent %d POSTs, want none", n)
 	}
+
+	// (Ruling C9-F-6) confirmer, pending there when its automations were
+	// paused for the move and confirmed there after later was turned on here,
+	// moves on its own: subscribed, with its grant, its welcome run waiting at
+	// its confirmation, made due by it, and no run of later. The move enrolls it
+	// in later, counted among the runs, open: read back as the owner before any
+	// sweep, the run is at later's first step, triggered at confirmer's
+	// confirmation as stored. Sweeps send confirmer its welcome once, later-1
+	// once its first step's wait is over, and never ask it to confirm.
+	confirmerJoin, confirmerConfirm := micro(time.Now().Add(-10*day)), micro(a.Add(3*time.Second))
+	confirmerGrant := second(parsed(confirmerConfirm))
+	confirmerSignup := signedUp(confirmerJoin)
+	confirmerSignup["status"] = "pending"
+	confirmerWelcome := run("welcome", "waiting", "confirm", 0, confirmerJoin, "")
+	confirmerWelcome["nextAt"] = confirmerConfirm
+	confirmerFile := filepath.Join(t.TempDir(), "confirmer.jsonl")
+	writeFile(confirmerFile, []map[string]any{record("confirmer", "subscribed", confirmerJoin, confirmerConfirm, "", confirmerSignup,
+		granted(confirmerGrant), confirmerWelcome)})
+	moved("the move of a late confirmer", confirmerFile, `{"completed":0,"differs":0,"dryRun":false,"inDoubt":0,"moved":1,"open":2,"optOuts":0,"people":1,"present":0,`+
+		`"rows":{"consents":1,"recipients":1,"runs":2,"signups":1,"suppressions":0},"unchanged":0}`)
+	confirmed := instant(one("recipientById", "recipientId", recipientOf("confirmer"), "confirmer")["confirmedAt"])
+	confirmerRun := runOf(later, "confirmer", confirmerJoin)
+	var enrolled map[string]any
+	for _, row := range nl.readFresh(t, ctx, "journeyEnrollmentsByStatus", map[string]any{"journeyId": later, "status": "active"}) {
+		if bare(row["id"]) == confirmerRun {
+			enrolled = row
+		}
+	}
+	if enrolled == nil {
+		t.Fatalf("confirmer holds no active run of later under the id the scan computes after its move")
+	}
+	if fmt.Sprint(enrolled["stepIndex"]) != "0" || enrolled["stepId"] != "wait-1" || !instant(enrolled["triggeredAt"]).Equal(confirmed) ||
+		!confirmed.Equal(parsed(confirmerConfirm)) {
+		t.Errorf("confirmer's later run reads step %v (%v) triggered at %v, its confirmation %v; want step 0 (wait-1), triggered at its confirmation %s",
+			enrolled["stepIndex"], enrolled["stepId"], enrolled["triggeredAt"], confirmed, confirmerConfirm)
+	}
+	round("after confirmer moved")
+	if n := acs.postsWithSubject(address("confirmer"), laterOne); n != 0 {
+		t.Errorf("confirmer was sent later-1 %d times before its first step's wait was over", n)
+	}
+	rows := serverRead("journeyEnrollmentById", map[string]any{"enrollmentId": confirmerRun})
+	if len(rows) != 1 || rows[0]["stepId"] != "send-later-1" {
+		t.Fatalf("confirmer's later run reads %d rows, or is not at later-1 after a sweep", len(rows))
+	}
+	time.Sleep(time.Until(instant(rows[0]["nextAt"])) + time.Second)
+	round("once confirmer's later-1 fell due")
+	round("after confirmer's later-1")
+	if ones, welcomes, asks := acs.postsWithSubject(address("confirmer"), laterOne), acs.postsWithSubject(address("confirmer"), welcomeSubject),
+		acs.postsWithSubject(address("confirmer"), confirmSubject); ones != 1 || welcomes != 1 || asks != 0 {
+		t.Errorf("confirmer was sent later-1 %d times, its welcome %d and the confirmation %d; want later-1 and the welcome once each, and no confirmation",
+			ones, welcomes, asks)
+	}
 	noTemplateTwice("by the end")
 
 	// (Ruling C9-F-3) refused, whose run names an automation news does not
@@ -715,6 +768,7 @@ func TestMovePeopleLive(t *testing.T) {
 		"partway's grant": consentOf("partway", "grant", grantP), "late's grant": consentOf("late", "grant", oldGrant),
 		"finished's grant": consentOf("finished", "grant", oldGrant), "left's withdrawal": consentOf("left", "withdraw", leftOptOut),
 		"finished's withdrawal": consentOf("finished", "withdraw", finishedOptOut), "doubted's grant": consentOf("doubted", "grant", doubtedGrant),
+		"confirmer's grant": consentOf("confirmer", "grant", confirmerGrant),
 	} {
 		needles[id] = what + "'s id"
 	}
@@ -745,5 +799,5 @@ func TestMovePeopleLive(t *testing.T) {
 			}
 		}
 	}
-	t.Logf("five people and one in doubt moved as the owner who bound the newsletter, counted alone; late's due step went once, late; partway's went when due, once; nobody was asked to confirm again; the same move again wrote nothing, and an opt-out there moved onto the rows here; a record the move refused was named by its number and the instance's reference alone")
+	t.Logf("five people, one in doubt and a late confirmer moved as the owner who bound the newsletter, counted alone; late's due step went once, late; partway's went when due, once; nobody was asked to confirm again; the same move again wrote nothing, and an opt-out there moved onto the rows here; the late confirmer entered later at the move and was sent later-1 once; a record the move refused was named by its number and the instance's reference alone")
 }
