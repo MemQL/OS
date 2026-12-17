@@ -2,7 +2,8 @@ package campaigns
 
 // send_fakes_test.go -- the engine and the mailer behind one step's email, for
 // the tests of a send under its receipt (sendToRecipientHeld) and of the
-// owner's retry, which asks that receipt before it starts a run again.
+// owner's retry, which asks that receipt before it starts a run again; and
+// the scans and the enrollment a pass of the drain makes (drainJourneys).
 //
 // sendEngine keeps the rows a send reads and writes, by concept and bare id,
 // and answers every statement the send and the retry make from them; a write
@@ -69,6 +70,7 @@ var sendWrites = map[string]struct {
 	"settleDeferredSingleSend": {"delivery", "deliveryId", false},
 	"advanceJourneyEnrollment": {"journeyEnrollment", "enrollmentId", false},
 	"recordJourneyDrain":       {"journey", "journeyId", false},
+	"enrollJourneyRecipient":   {"journeyEnrollment", "enrollmentId", true},
 }
 
 // sendServerOnly are the queries the engine answers only with internal
@@ -77,6 +79,9 @@ var sendServerOnly = map[string]bool{
 	"campaignSingleSendById": true, "providerDeliveryById": true, "journeyEnrollmentById": true,
 	"failedEnrollmentsForJourney": true, "suppressionByDigest": true, "suppressionForOrganization": true,
 	"emailLinksForAccount": true,
+	// The drain's scans and reads.
+	"activeJourneys": true, "journeysToRetire": true, "newestJourneyEnrollment": true, "audienceJoinersSince": true,
+	"audienceConfirmationsSince": true, "dueEnrollmentsForJourney": true, "openEnrollmentsForJourney": true,
 }
 
 // sendFailure fails the first statement match accepts.
@@ -105,6 +110,9 @@ type sendEngine struct {
 	blocks   map[string]*signupBlock
 	hooks    map[string][]func(context.Context, string)
 	ran      []sendStatement
+	// pages are pages a test scripts for the statements match accepts,
+	// answered in order before the rows are read (answerPages).
+	pages []sendPage
 }
 
 // The rows of a send's world, as their queries answer them.
@@ -226,8 +234,12 @@ func (e *sendEngine) Execute(ctx context.Context, statement string) (*memql.Exec
 	e.mu.Lock()
 	var rows []map[string]any
 	var err error
+	var page fakeAnswer
+	scripted := false
 	if kind == "mutation" {
 		err = e.keep(s)
+	} else if page, scripted = e.scriptedPage(s); scripted {
+		rows, err = page.rows, page.err
 	} else {
 		rows, err = e.read(s)
 	}
@@ -248,7 +260,11 @@ func (e *sendEngine) Execute(ctx context.Context, statement string) (*memql.Exec
 	for i, row := range rows {
 		out[i] = row
 	}
-	return memql.NewResultWithOutput(out), nil
+	result := memql.NewResultWithOutput(out)
+	if scripted && (page.hasMore || page.cursor != "") {
+		result.Meta = &memql.ResultMeta{HasMore: page.hasMore, Cursor: page.cursor}
+	}
+	return result, nil
 }
 
 // stored is the row of concept with the bare id as a read sees it: as it is
@@ -312,8 +328,53 @@ func (e *sendEngine) read(s sendStatement) ([]map[string]any, error) {
 		return one(get("customDomain", arg("domainId")), true), nil
 	case "emailLinksForAccount":
 		return one(get("emailLinks", arg("accountId")), true), nil
+	// The drain's scans, across owners: each answers the instance alone (the
+	// cluster owner), on one page, in the order of the rows' ids.
+	case "activeJourneys", "journeysToRetire":
+		return e.scan(s, "journey", func(row map[string]any) bool {
+			if s.name == "activeJourneys" {
+				return str(row, "status") == "active"
+			}
+			return str(row, "status") == "archived" && templateTime(row["retiredAt"]).IsZero()
+		}), nil
+	case "newestJourneyEnrollment":
+		var newest map[string]any
+		for _, row := range e.scan(s, "journeyEnrollment", func(row map[string]any) bool { return bare(str(row, "journeyId")) == arg("journeyId") }) {
+			if newest == nil || templateTime(row["triggeredAt"]).After(templateTime(newest["triggeredAt"])) {
+				newest = row
+			}
+		}
+		return one(newest, true), nil
+	case "audienceJoinersSince", "audienceConfirmationsSince":
+		field, since := "joinedAt", templateTime(s.args["since"])
+		if s.name == "audienceConfirmationsSince" {
+			field = "confirmedAt"
+		}
+		return e.scan(s, "recipient", func(row map[string]any) bool {
+			status, at := str(row, "subscriptionStatus"), templateTime(row[field])
+			return bare(str(row, "audienceId")) == arg("audienceId") && !at.IsZero() && !at.Before(since) &&
+				(status == "subscribed" || status == "pending" && field == "joinedAt")
+		}), nil
+	case "dueEnrollmentsForJourney", "openEnrollmentsForJourney":
+		return e.scan(s, "journeyEnrollment", func(row map[string]any) bool {
+			status := str(row, "status")
+			return bare(str(row, "journeyId")) == arg("journeyId") && (status == "active" || status == "waiting") &&
+				(s.name == "openEnrollmentsForJourney" || !templateTime(row["nextAt"]).After(templateTime(s.args["dueAt"])))
+		}), nil
 	}
 	return nil, fmt.Errorf("the fake engine answers no %s %s", s.kind, s.name)
+}
+
+// scan is the rows of concept that keep admits, as s reads them, in the order
+// of their ids: none unless s runs as the instance. Its caller holds e.mu.
+func (e *sendEngine) scan(s sendStatement, concept string, keep func(map[string]any) bool) []map[string]any {
+	var rows []map[string]any
+	for _, id := range slices.Sorted(maps.Keys(e.rows[concept])) {
+		if row := e.stored(concept, id, s.fresh); s.synthetic && row != nil && keep(row) {
+			rows = append(rows, maps.Clone(row))
+		}
+	}
+	return rows
 }
 
 // keep checks one write and keeps it, as the engine would: its arguments
@@ -361,6 +422,11 @@ func (e *sendEngine) keep(s sendStatement) error {
 		default:
 			row[name] = value
 		}
+	}
+	if s.name == "enrollJourneyRecipient" {
+		// The mutation's stamp: a run starts at its first step, due when it was
+		// enrolled.
+		maps.Copy(row, map[string]any{"stepIndex": 0, "nextAt": s.args["enrolledAt"], "status": "active", "attempts": 0, "exitReason": "", "lastError": "", "completedAt": ""})
 	}
 	row["id"] = "v1:campaigns:" + write.concept + ":" + id
 	writer := s
@@ -866,4 +932,39 @@ func linkInText(t *testing.T, text, prefix string) string {
 		raw = raw[:end]
 	}
 	return tokenFromLinkURL(t, raw, prefix)
+}
+
+// sendPage is a page a test scripts for the statements match accepts.
+type sendPage struct {
+	match func(sendStatement) bool
+	page  fakeAnswer
+}
+
+// answerPages scripts the pages the next statements match accepts are
+// answered with, in order: the first such statement gets the first page, the
+// next the second. Once they are used, the rows answer again. A page says
+// whether more follow and where they start, as the engine's does.
+func (e *sendEngine) answerPages(match func(sendStatement) bool, pages ...fakeAnswer) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, page := range pages {
+		e.pages = append(e.pages, sendPage{match: match, page: page})
+	}
+}
+
+// scriptedPage takes the first page scripted for s, false when none is. A
+// server-only query is answered only with internal origin, as read answers
+// it. Its caller holds e.mu.
+func (e *sendEngine) scriptedPage(s sendStatement) (fakeAnswer, bool) {
+	for i, scripted := range e.pages {
+		if !scripted.match(s) {
+			continue
+		}
+		e.pages = slices.Delete(e.pages, i, i+1)
+		if sendServerOnly[s.name] && !s.internal {
+			return fakeAnswer{err: fmt.Errorf("%w: %s is the server's alone", memql.ErrCapabilityNotHeld, s.name)}, true
+		}
+		return scripted.page, true
+	}
+	return fakeAnswer{}, false
 }

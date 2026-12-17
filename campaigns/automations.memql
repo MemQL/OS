@@ -33,3 +33,22 @@ automation campaignJourneyStepWorkflow {
     }
   }
 }
+
+/// One pass of the drain over every organization's email automations: retirement precedes the
+/// automations that are on, and one automation that fails does not stop another. The operations it
+/// calls are bound for the pass alone, and each names an automation by an id its own scan read.
+@template
+automation campaignJourneyDrainWorkflow {
+  retiring := builtin campaignJourneysToRetire()
+  for id in retiring { builtin campaignRetireJourney(id: id) on error continue }
+  active := builtin campaignActiveJourneys()
+  for id in active { builtin campaignRunJourney(id: id) on error continue }
+}
+
+/// Take every active journey's due steps: every 30 seconds on the workbench, from the node
+/// that holds the email-journeys lease, one pass at a time on that node.
+@trigger(schedule="*/30 * * * * *", node="workbench", lease="email-journeys")
+@mode(single)
+automation sweepEmailJourneys {
+  sweep := builtin campaignJourneySweep()
+}

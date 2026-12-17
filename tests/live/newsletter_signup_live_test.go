@@ -213,7 +213,7 @@ func TestNewsletterSignupLive(t *testing.T) {
 	// A second sites node, B, that takes one post a minute from one address
 	// for one site. Each node keeps its own count.
 	t.Setenv("MEMQL_SHOPPER_FORM_RATE_PER_MINUTE", "1")
-	publicB := startNewsletterSitesNode(t, ctx, "source-test-sites-b")
+	_, publicB := startNewsletterSitesNode(t, ctx, "source-test-sites-b")
 
 	// The sign-up's ids, by the formulas the app derives them with, and the
 	// rows the owner reads back.
@@ -646,8 +646,8 @@ func (n newsletterLive) binding(t *testing.T, ctx context.Context, siteID string
 
 // startNewsletterSitesNode starts one more sites node, as startSourceTestNode
 // starts the first, under the node id given: nodes in one process may not
-// share one. It answers the node's HTTP address.
-func startNewsletterSitesNode(t *testing.T, ctx context.Context, id string) string {
+// share one. It answers the node and its HTTP address.
+func startNewsletterSitesNode(t *testing.T, ctx context.Context, id string) (*app.Node, string) {
 	t.Helper()
 	httpAddr := sourceAddress(t)
 	for k, v := range map[string]string{"MEMQL_NODE_TYPE": "sites", "MEMQL_NODE_ID": id, "MEMQL_SERVER_ADDRESS": httpAddr,
@@ -689,5 +689,5 @@ func startNewsletterSitesNode(t *testing.T, ctx context.Context, id string) stri
 	if err := n.SeedsDone(ctx); err != nil {
 		t.Fatal(err)
 	}
-	return httpAddr
+	return n, httpAddr
 }

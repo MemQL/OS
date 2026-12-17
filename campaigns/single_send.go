@@ -121,6 +121,12 @@ func singleSendReceiptFor(owner string, args map[string]any, opts singleSend) (*
 // the run stores it, with the automation's account; the step has read the run
 // and the automation again first, as the instance, under the run's keys, and
 // the run's owner is the automation's.
+//
+// A pass of the drain (enrollJourney) borrows an automation's owner, as the
+// automation stores it, with its account, to enroll its new people: the runs it
+// writes keep that writer, so the steps borrow the same spelling. The pass has
+// read the automation again first, as the instance, under its key, and runs
+// nothing for an automation that names no owner.
 func ownerActorContext(ctx context.Context, owner, account string) context.Context {
 	if strings.TrimSpace(owner) == "" {
 		return ctx

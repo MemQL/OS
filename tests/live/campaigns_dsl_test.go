@@ -287,3 +287,61 @@ func TestCampaignsStepContract(t *testing.T) {
 		t.Errorf("campaignJourneyStepWorkflow is %q, want it to take %q", got, args)
 	}
 }
+
+// A pass of the drain runs through the template campaignJourneyDrainWorkflow
+// and four operations only a pass binds, each described and naming its
+// executor, with no SDK and no capability. The schedule runs a pass through
+// campaignJourneySweep, every 30 seconds on the workbench, from the node that
+// holds the lease email-journeys, one pass at a time on that node. The sweep
+// names no SDK and no capability either: its handler is the gate, and refuses
+// every caller but the schedule before anything is read.
+func TestCampaignsDrainContract(t *testing.T) {
+	raw, err := os.ReadFile("campaigns/builtins.memql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(string(raw), "\n")
+	for _, tc := range []struct{ name, capability, body string }{
+		{"campaignJourneysToRetire", "campaignJourneysToRetire", ""},
+		{"campaignActiveJourneys", "campaignActiveJourneys", ""},
+		{"campaignRetireJourney", "campaignRetireJourney", "id string!"},
+		{"campaignRunJourney", "campaignRunJourney", "id string!"},
+		{"campaignJourneySweep", "journeySweep", ""},
+	} {
+		_, body := appDecl(t, "campaigns", "builtins", "builtin "+tc.name)
+		if got := strings.Join(body, " "); got != tc.body {
+			t.Errorf("%s takes %q, want %q", tc.name, got, tc.body)
+		}
+		// Every annotation line, its description among them, sorted.
+		var annotations []string
+		at := slices.Index(lines, "builtin "+tc.name+" {")
+		for i := at - 1; i >= 0 && strings.HasPrefix(lines[i], "@"); i-- {
+			annotations = append(annotations, lines[i])
+		}
+		slices.Sort(annotations)
+		executor := `@executor("integration.campaigns.` + tc.capability + `")`
+		if len(annotations) != 2 || !strings.HasPrefix(annotations[0], `@description("`) || len(annotations[0]) <= len(`@description("")`) ||
+			annotations[1] != executor {
+			t.Errorf("%s is annotated %v, want [@description(...), %s]", tc.name, annotations, executor)
+		}
+	}
+	annotations, body := appDecl(t, "campaigns", "automations", "automation campaignJourneyDrainWorkflow")
+	if want := []string{"@template"}; !slices.Equal(annotations, want) {
+		t.Errorf("campaignJourneyDrainWorkflow is annotated %v, want %v", annotations, want)
+	}
+	if want := []string{
+		"retiring := builtin campaignJourneysToRetire()",
+		"for id in retiring { builtin campaignRetireJourney(id: id) on error continue }",
+		"active := builtin campaignActiveJourneys()",
+		"for id in active { builtin campaignRunJourney(id: id) on error continue }",
+	}; !slices.Equal(body, want) {
+		t.Errorf("campaignJourneyDrainWorkflow runs %v, want %v", body, want)
+	}
+	annotations, body = appDecl(t, "campaigns", "automations", "automation sweepEmailJourneys")
+	if want := []string{`@trigger(schedule="*/30 * * * * *", node="workbench", lease="email-journeys")`, "@mode(single)"}; !slices.Equal(annotations, want) {
+		t.Errorf("sweepEmailJourneys is annotated %v, want %v", annotations, want)
+	}
+	if want := []string{"sweep := builtin campaignJourneySweep()"}; !slices.Equal(body, want) {
+		t.Errorf("sweepEmailJourneys runs %v, want %v", body, want)
+	}
+}

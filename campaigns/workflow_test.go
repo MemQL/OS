@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/MemQL/Engine/component/automations/workflowhost"
@@ -100,10 +101,56 @@ func TestAppTemplateWorkflowRuns(t *testing.T) {
 		})
 	}
 
+	// A pass of the drain retires first and then runs the automations that are
+	// on, through the template campaignJourneyDrainWorkflow, and one operation
+	// that fails stops no other: the archived r2 is retired after r1 failed,
+	// and the active a2 is run after a1 failed.
+	drain, err := workflowhost.Load("campaignJourneyDrainWorkflow")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !drain.Template || !drain.IsEnabled() || drain.IsScheduled() || drain.IsEventTriggered() {
+		t.Errorf("campaignJourneyDrainWorkflow is template %v, enabled %v, scheduled %v, event-triggered %v; want an enabled template that nothing starts",
+			drain.Template, drain.IsEnabled(), drain.IsScheduled(), drain.IsEventTriggered())
+	}
+	var drained []string
+	operation := func(name string, answer any, failing string) workflowhost.Operation {
+		return func(_ context.Context, args map[string]any) (any, error) {
+			id, _ := args["id"].(string)
+			drained = append(drained, strings.TrimSpace(name+" "+id))
+			if id != "" && id == failing {
+				return nil, fmt.Errorf("%s failed", id)
+			}
+			return answer, nil
+		}
+	}
+	_, err = workflowhost.Run(context.Background(), "campaignJourneyDrainWorkflow", nil, workflowhost.Options{Operations: map[string]workflowhost.Operation{
+		"campaignJourneysToRetire": operation("ToRetire", []string{"r1", "r2"}, ""),
+		"campaignRetireJourney":    operation("RetireJourney", nil, "r1"),
+		"campaignActiveJourneys":   operation("ActiveJourneys", []string{"a1", "a2"}, ""),
+		"campaignRunJourney":       operation("RunJourney", nil, "a1"),
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"ToRetire", "RetireJourney r1", "RetireJourney r2", "ActiveJourneys", "RunJourney a1", "RunJourney a2"}; !slices.Equal(drained, want) {
+		t.Errorf("the drain ran %v, want %v", drained, want)
+	}
+	// The schedule that runs a pass: every 30 seconds, on the workbench, under
+	// the lease email-journeys, one pass at a time on its node.
+	sweep, err := workflowhost.Load("sweepEmailJourneys")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sweep.Schedule != "*/30 * * * * *" || sweep.ScheduleNode != "workbench" || sweep.ScheduleLease != "email-journeys" || sweep.Mode == nil || sweep.Mode.Kind != "single" {
+		t.Errorf("sweepEmailJourneys is scheduled %q on %q under the lease %q in the mode %+v; want */30 * * * * * on workbench under email-journeys, single",
+			sweep.Schedule, sweep.ScheduleNode, sweep.ScheduleLease, sweep.Mode)
+	}
+
 	// The engine sees each operation, and a direct call of one is refused: only
-	// a step's run binds it.
+	// a step's run, or a pass of the drain, binds it.
 	capabilities := (&Worker{}).Capabilities()
-	for _, name := range stepOperationNames {
+	for _, name := range append(slices.Clone(stepOperationNames), drainOperationNames...) {
 		i := slices.IndexFunc(capabilities, func(c memql.IntegrationCapability) bool { return c.Name == name })
 		if i < 0 {
 			t.Errorf("the worker declares no %s", name)
@@ -115,3 +162,7 @@ func TestAppTemplateWorkflowRuns(t *testing.T) {
 		}
 	}
 }
+
+// drainOperationNames are the four operations a pass of the drain binds, by
+// name.
+var drainOperationNames = []string{"campaignJourneysToRetire", "campaignActiveJourneys", "campaignRetireJourney", "campaignRunJourney"}

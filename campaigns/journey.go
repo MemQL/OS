@@ -2,19 +2,25 @@ package campaigns
 
 // journey.go -- the runs of an organization's email automations: how far one
 // scan of them reads, the id of a person's run of one automation for one
-// membership, and the request each step of a run sends its email under; and
-// one step of one run, taken under its keys (advanceEnrollment).
+// membership, and the request each step of a run sends its email under; one
+// step of one run, taken under its keys (advanceEnrollment); and the drain,
+// a pass over every automation that retires the archived ones, enrolls the
+// people who joined the others and takes each due run one step
+// (drainJourneys), which the schedule runs (handleJourneySweep).
 
 import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math/rand/v2"
 	"strings"
 	"time"
 
+	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/automations/workflowhost"
+	memorynodes "github.com/MemQL/Engine/component/database/memory-nodes"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/email"
 )
@@ -442,4 +448,304 @@ func (w *Worker) advanceEnrollment(ctx context.Context, journeyID string, scanne
 		"campaignJourneySend": func(context.Context, map[string]any) (any, error) { return send() },
 	}})
 	return err
+}
+
+// journeyEnrollLag is how far before the newest enrollment's trigger a scan of
+// the people who joined, or confirmed, looks back: a membership written a
+// little out of order is still read, and one read twice is enrolled once,
+// under its run's id.
+const journeyEnrollLag = 2 * time.Minute
+
+// errScanRepeated stops a scan whose engine named a cursor it had named
+// before: following it would read the same pages again and again.
+var errScanRepeated = errors.New("automation scan repeated a cursor")
+
+// sweepCounts is what one pass of the drain did: the archived automations it
+// read to retire, the automations that are on it took, and how many of those
+// failed.
+type sweepCounts struct{ Retiring, Active, Failed int }
+
+// handleJourneySweep is campaignJourneySweep: one pass of the drain, for the
+// schedule alone. A caller that is not the instance's own work with internal
+// origin is refused before anything is read: every organization's automations
+// are the pass's to step. The pass runs as the instance.
+func (w *Worker) handleJourneySweep(ctx context.Context, _ map[string]any, _ int) ([]memorynodes.MemoryNode, error) {
+	ac, ok := auth.AccessFromContext(ctx)
+	if !auth.OriginFromContext(ctx).IsInternal() || !ok || !ac.Synthetic {
+		return nil, fmt.Errorf("%w: running email journeys requires the schedule", memql.ErrCapabilityNotHeld)
+	}
+	instance, err := asInstance(ctx, "journeys")
+	if err != nil {
+		return nil, err
+	}
+	counts, err := w.drainJourneys(instance)
+	if err != nil {
+		return nil, err
+	}
+	return resultNode("campaignJourneySweep", map[string]any{"retiring": counts.Retiring, "active": counts.Active, "failed": counts.Failed})
+}
+
+// drainJourneys is one pass of the drain, on ctx, the instance's: through the
+// template campaignJourneyDrainWorkflow it retires each archived automation
+// its scan reads (retireJourney), then runs each automation that is on
+// (runJourney). The template chooses the order and goes on past an automation
+// that fails; the four operations it calls are bound for this pass alone, and
+// each names an automation by an id its own scan read. Each scan of
+// automations reads at most journeyDuePages pages. An automation that fails is
+// logged and counted; only a scan's own failure stops the pass, and is
+// answered.
+func (w *Worker) drainJourneys(ctx context.Context) (sweepCounts, error) {
+	var counts sweepCounts
+	scanned := map[string]map[string]any{}
+	read := func(op string, count *int) workflowhost.Operation {
+		return func(ctx context.Context, _ map[string]any) (any, error) {
+			ids := []string{}
+			err := w.scanPages(ctx, op, nil, journeyDuePages, func(row map[string]any) error {
+				key := op + ":" + bare(str(row, "id"))
+				scanned[key] = row
+				ids = append(ids, key)
+				return nil
+			})
+			if err != nil {
+				return nil, err
+			}
+			*count = len(ids)
+			return ids, nil
+		}
+	}
+	operate := func(op string, take func(context.Context, map[string]any) error) workflowhost.Operation {
+		return func(ctx context.Context, args map[string]any) (any, error) {
+			key := str(args, "id")
+			row, ok := scanned[key]
+			if !ok || !strings.HasPrefix(key, op+":") {
+				return nil, errors.New("automation outside this scan")
+			}
+			if err := take(ctx, row); err != nil {
+				counts.Failed++
+				if w.logger != nil {
+					w.logger.Warn("campaigns: an automation's pass failed", "journey", bare(str(row, "id")), "error", err)
+				}
+				return nil, err
+			}
+			return nil, nil
+		}
+	}
+	_, err := workflowhost.Run(ctx, "campaignJourneyDrainWorkflow", nil, workflowhost.Options{Logger: w.logger, Operations: map[string]workflowhost.Operation{
+		"campaignJourneysToRetire": read("journeysToRetire", &counts.Retiring),
+		"campaignActiveJourneys":   read("activeJourneys", &counts.Active),
+		"campaignRetireJourney":    operate("journeysToRetire", w.retireJourney),
+		"campaignRunJourney":       operate("activeJourneys", w.runJourney),
+	}})
+	return counts, err
+}
+
+// runJourney takes one pass of an automation that is on, as its scan found it:
+// it enrolls the people who joined its audience, or confirmed, since its
+// newest enrollment (enrollJourney), under the automation's key, and releases
+// the key; then it takes each due run one step (advanceEnrollment), which
+// takes its own keys and reads the run again. A run's failure is logged, and
+// the next run is taken. At the first run the node's send rate refuses, the
+// pass leaves the automation's other due runs for the next pass, and says so
+// once: the rate is the node's, so every later step would be refused too. A
+// pass reads at most journeyDuePages pages of due runs. runJourney answers an
+// error for its own reads and writes alone.
+func (w *Worker) runJourney(ctx context.Context, scanned map[string]any) error {
+	id := bare(str(scanned, "id"))
+	if w.hold == nil {
+		return errors.New("campaigns: write coordination is unavailable, so no automation is run")
+	}
+	hold, err := w.hold(context.WithoutCancel(ctx), journeyLock(id))
+	if err != nil {
+		return err
+	}
+	on, err := w.enrollJourney(ctx, hold, id)
+	hold.Release()
+	if err != nil || !on {
+		return err
+	}
+	err = w.scanPages(ctx, "dueEnrollmentsForJourney", map[string]any{"journeyId": id, "dueAt": w.nowUTC().Format(time.RFC3339Nano)}, journeyDuePages, func(row map[string]any) error {
+		err := w.advanceEnrollment(ctx, id, row)
+		if errors.Is(err, errCampaignRateLimited) {
+			return err
+		}
+		if err != nil && w.logger != nil {
+			w.logger.Warn("campaigns: a run's step failed; it waits for the next pass", "journey", id, "enrollment", bare(str(row, "id")), "error", err)
+		}
+		return nil
+	})
+	if errors.Is(err, errCampaignRateLimited) {
+		if w.logger != nil {
+			w.logger.Info("campaigns: this node's send rate is spent; the automation's other due runs wait for the next pass", "journey", id)
+		}
+		return nil
+	}
+	return err
+}
+
+// enrollJourney enrolls the new people of the automation id, under its key,
+// which hold holds, and reports whether the automation is on, so its due runs
+// are to be stepped. It reads the automation again under the key, fresh: one
+// no longer on, or with no steps, no owner or no time it was turned on, is
+// left alone. The organization's state is asked as the automation's owner;
+// while it is not active nobody is enrolled or mailed, and the automation says
+// why, once. The people are scanned to the end, from the newest enrollment's
+// trigger less journeyEnrollLag and never before the automation was turned on,
+// and each one not enrolled yet is enrolled at the first step, due now, as the
+// owner: a run's id comes from the automation, the person and when their
+// membership began, so a person read twice, or by two nodes, is enrolled once.
+// The scan stops at its first failed write, so the next pass looks back no
+// further than a person whose run could not be written.
+func (w *Worker) enrollJourney(ctx context.Context, hold gateHold, id string) (bool, error) {
+	row, err := w.journeyByID(ctx, id)
+	if err != nil || row == nil {
+		return false, err
+	}
+	j, err := journeyFromRow(row)
+	if err != nil {
+		return false, err
+	}
+	// An automation with no owner is never run: its runs are written as its
+	// owner, and borrowing nobody would write them as the instance.
+	if j.Status != "active" || len(j.Steps) == 0 || j.OwnerUserID == "" || j.ActivatedAt.IsZero() {
+		return false, nil
+	}
+	// The owner is borrowed exactly as the automation stores it: the runs keep
+	// that writer, and each step borrows a run's owner as the run spells it.
+	actor := memql.ContextWithFreshRead(ownerActorContext(ctx, strings.TrimSpace(str(row, "ownerUserId")), j.AccountID))
+	if err := w.requireJourneyOrganization(actor, j.AccountID); err != nil {
+		var held sendHeld
+		if !errors.As(err, &held) {
+			return false, err
+		}
+		// The people already in the automation wait where they are, spending
+		// nothing.
+		if j.LastError == held.reason {
+			return false, nil
+		}
+		return false, w.journeyWrite(ctx, hold, "recordJourneyDrain", j.AccountID, map[string]any{
+			"journeyId": id, "lastError": held.reason, "versionTime": memql.VersionTimeAfter(j.Revision, w.nowUTC()).Format(time.RFC3339Nano),
+		})
+	}
+	newest, err := w.store.serverRows(ctx, "newestJourneyEnrollment", map[string]any{"journeyId": id})
+	if err != nil {
+		return false, err
+	}
+	since := j.ActivatedAt
+	if len(newest) > 0 {
+		if at := templateTime(newest[0]["triggeredAt"]).Add(-journeyEnrollLag); at.After(since) {
+			since = at
+		}
+	}
+	query, field := "audienceJoinersSince", "joinedAt"
+	if j.Trigger.Kind == "confirmed" {
+		query, field = "audienceConfirmationsSince", "confirmedAt"
+	}
+	err = w.scanPages(ctx, query, map[string]any{"audienceId": j.Trigger.AudienceID, "since": since.UTC().Format(time.RFC3339Nano)}, 0, func(person map[string]any) error {
+		triggered := templateTime(person[field])
+		if !sameOrganization(j.AccountID, str(person, "accountId")) || triggered.IsZero() || triggered.Before(j.ActivatedAt) {
+			return nil
+		}
+		// Whose consent a run mails is never guessed: a person with no
+		// address digest is not enrolled.
+		digest := str(person, "emailDigest")
+		if digest == "" {
+			return nil
+		}
+		recipient := bare(str(person, "id"))
+		enrollment := journeyEnrollmentID(id, recipient, templateTime(person["joinedAt"]))
+		existing, err := w.store.serverRows(ctx, "journeyEnrollmentById", map[string]any{"enrollmentId": enrollment})
+		if err != nil || len(existing) > 0 {
+			return err
+		}
+		return w.lockedWrite(actor, hold, "enrollJourneyRecipient", enrollment, j.AccountID, map[string]any{
+			"enrollmentId": enrollment, "accountId": accountRef(j.AccountID), "journeyId": id, "recipientId": recipient,
+			"emailDigest": digest, "stepId": j.Steps[0].ID, "enrolledAt": w.nowUTC().Format(time.RFC3339Nano),
+			"triggeredAt": triggered.UTC().Format(time.RFC3339Nano),
+		})
+	})
+	return err == nil, err
+}
+
+// retireJourney ends the runs of an archived automation, as its scan found it.
+// Under the automation's key, the one every step takes, so no step sends while
+// its runs are ended, it reads the automation again, fresh, and leaves it
+// alone unless it is archived and not retired yet. Each open run (active or
+// waiting) is read again, fresh, and exits automation retired; once a read
+// finds none open, the automation is marked retired. A pass ends the runs of
+// at most journeyDuePages pages; the others wait for the next pass.
+func (w *Worker) retireJourney(ctx context.Context, scanned map[string]any) error {
+	id := bare(str(scanned, "id"))
+	if w.hold == nil {
+		return errors.New("campaigns: write coordination is unavailable, so no automation is retired")
+	}
+	hold, err := w.hold(context.WithoutCancel(ctx), journeyLock(id))
+	if err != nil {
+		return err
+	}
+	defer hold.Release()
+	row, err := w.journeyByID(ctx, id)
+	if err != nil || row == nil {
+		return err
+	}
+	if str(row, "status") != "archived" || !templateTime(row["retiredAt"]).IsZero() {
+		return nil
+	}
+	account := bare(str(row, "accountId"))
+	for range journeyDuePages {
+		open, _, err := w.store.serverPage(ctx, "openEnrollmentsForJourney", map[string]any{"journeyId": id}, "")
+		if err != nil {
+			return err
+		}
+		if len(open) == 0 {
+			return w.journeyWrite(ctx, hold, "recordJourneyDrain", account, map[string]any{
+				"journeyId": id, "retiredAt": w.nowUTC().Format(time.RFC3339Nano),
+				"versionTime": memql.VersionTimeAfter(templateTime(row["createdAt"]), w.nowUTC()).Format(time.RFC3339Nano),
+			})
+		}
+		for _, scannedRun := range open {
+			enrollment := bare(str(scannedRun, "id"))
+			runs, err := w.store.serverRows(ctx, "journeyEnrollmentById", map[string]any{"enrollmentId": enrollment})
+			if err != nil {
+				return err
+			}
+			if len(runs) == 0 || str(runs[0], "status") != "active" && str(runs[0], "status") != "waiting" {
+				continue
+			}
+			if err := w.lockedWrite(ctx, hold, "advanceJourneyEnrollment", enrollment, account, map[string]any{
+				"enrollmentId": enrollment, "stepIndex": integer(runs[0], "stepIndex"), "status": "exited", "exitReason": "automation retired",
+				"completedAt": w.nowUTC().Format(time.RFC3339Nano),
+				"versionTime": memql.VersionTimeAfter(templateTime(runs[0]["createdAt"]), w.nowUTC()).Format(time.RFC3339Nano),
+			}); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// scanPages reads the pages of the server-only query op, fresh and from the
+// first, as ctx's actor, and hands each row to each, for at most pages pages,
+// or to the end when pages is 0. It stops at the first error each answers. A
+// cursor the engine named before in the scan is errScanRepeated.
+func (w *Worker) scanPages(ctx context.Context, op string, args map[string]any, pages int, each func(map[string]any) error) error {
+	cursor, seen := "", map[string]bool{}
+	for page := 0; pages == 0 || page < pages; page++ {
+		rows, next, err := w.store.serverPage(ctx, op, args, cursor)
+		if err != nil {
+			return err
+		}
+		for _, row := range rows {
+			if err := each(row); err != nil {
+				return err
+			}
+		}
+		if next == "" {
+			return nil
+		}
+		if seen[next] {
+			return errScanRepeated
+		}
+		seen[next], cursor = true, next
+	}
+	return nil
 }

@@ -6,8 +6,9 @@
 // holds the campaigns manage part, and writes only through the app's own
 // mutations. Readiness (readiness.go) is for whoever may read the app, and
 // writes nothing. None of them sends mail: in this file only a step of an
-// automation's run sends, through the operations at its end, which only the
-// step binds (journey.go, workflow.go).
+// automation's run sends, through the step's operations below, which only the
+// step binds (journey.go, workflow.go); the schedule's sweep, last, runs the
+// steps.
 
 @sdk
 @executor("integration.campaigns.saveTemplate")
@@ -182,4 +183,39 @@ builtin campaignJourneyAwaitConfirmation {
 @executor("integration.campaigns.campaignJourneySend")
 @description("Only inside one step of an automation's run: send the step's email to the run's person, once, under the step's receipt, and answer {advance, skipped}. Refused when called directly.")
 builtin campaignJourneySend {
+}
+
+// Not one of the owner's builtins either: the operations of one pass of the
+// drain over every organization's automations. Its template
+// campaignJourneyDrainWorkflow (automations.memql) calls them, and the pass
+// binds each for itself alone (drainJourneys, journey.go); a direct call of
+// one is refused (workflow.go).
+@executor("integration.campaigns.campaignJourneysToRetire")
+@description("Only inside one pass of the email automations' drain: the archived automations whose runs are still to be ended, as ids for this pass. Refused when called directly.")
+builtin campaignJourneysToRetire {
+}
+
+@executor("integration.campaigns.campaignActiveJourneys")
+@description("Only inside one pass of the email automations' drain: the automations that are on, as ids for this pass. Refused when called directly.")
+builtin campaignActiveJourneys {
+}
+
+@executor("integration.campaigns.campaignRetireJourney")
+@description("Only inside one pass of the email automations' drain: end every open run of one archived automation the pass read, then mark the automation retired. Refused when called directly.")
+builtin campaignRetireJourney {
+  id string!
+}
+
+@executor("integration.campaigns.campaignRunJourney")
+@description("Only inside one pass of the email automations' drain: enroll the people who joined or confirmed in one automation the pass read, then take each of its due runs one step. Refused when called directly.")
+builtin campaignRunJourney {
+  id string!
+}
+
+// The schedule's sweep (sweepEmailJourneys, automations.memql) names no SDK
+// and no capability: its handler is the gate, and refuses every caller but the
+// schedule before anything is read.
+@executor("integration.campaigns.journeySweep")
+@description("Run one pass over every organization's email automations: end the runs of each archived automation, then, for each automation that is on, enroll the people who joined or confirmed and take each due run one step, sending a step's email at most once, under its receipt. For the schedule alone: any other caller is refused before anything is read. Answers {retiring, active, failed}: the archived automations read to retire, the automations that are on taken, and how many of those failed.")
+builtin campaignJourneySweep {
 }

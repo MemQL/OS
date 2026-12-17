@@ -190,6 +190,7 @@ func (w *Worker) Capabilities() []memql.IntegrationCapability {
 		{Name: "setLinkHost", Description: "Set the host an organization's email links open on", Handler: w.handleSetLinkHost},
 		{Name: "configureNewsletter", Description: "Bind a site's newsletter form to an audience of its organization", Handler: w.handleConfigureNewsletter},
 		{Name: "subscribe", Description: "Sign a person up to a site's newsletter through the site's form", Handler: w.handleSubscribe},
+		{Name: "journeySweep", Description: "Run one pass over every organization's email automations, for the schedule alone", Handler: w.handleJourneySweep},
 	}, scopedCapabilities()...)
 }
 
