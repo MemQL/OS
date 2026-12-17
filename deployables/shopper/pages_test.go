@@ -170,7 +170,8 @@ func TestIsPagePathIsExactlyARegisteredPage(t *testing.T) {
 
 // A mail provider posts RFC 8058's one-click from its own servers, often with
 // no Origin and no Sec-Fetch-Site, and a mail client from a page of its own:
-// the page is reached either way, with the body as it was sent. A form post
+// the page is reached either way, with the body as it was sent, whatever its
+// size, since the page caps its own form once it has its token. A form post
 // is still held to the cross-origin rule.
 func TestOneClickPostWithoutOriginPasses(t *testing.T) {
 	for name, header := range map[string]map[string]string{
@@ -192,6 +193,18 @@ func TestOneClickPostWithoutOriginPasses(t *testing.T) {
 			exec.assertNothingRan(t)
 		})
 	}
+	t.Run("a body one byte over the forms' cap", func(t *testing.T) {
+		t.Setenv(maxBodyBytesEnv, "")
+		var calls []pageCall
+		h, exec := pageFixture(t, pageSpy(&calls))
+		prefix := "List-Unsubscribe=One-Click&padding="
+		body := prefix + strings.Repeat("x", int(maxBodyBytes())+1-len(prefix))
+		rec := serve(h, readySite(), pageRequest(http.MethodPost, unsubscribePage, body))
+		if rec.Code != http.StatusOK || len(calls) != 1 || calls[0].body != body {
+			t.Fatalf("status %d after %d page calls; want the page reached once with all %d bytes", rec.Code, len(calls), len(body))
+		}
+		exec.assertNothingRan(t)
+	})
 	var calls []pageCall
 	h, exec := pageFixture(t, pageSpy(&calls))
 	crossSite := formRequest(reviewForm, strings.NewReader(goodReview))

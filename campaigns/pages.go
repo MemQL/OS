@@ -83,17 +83,10 @@ const pageCSP = "default-src 'none'; style-src 'unsafe-inline'; form-action 'sel
 // pageContact is the sentence a page that cannot help ends with.
 const pageContact = `<p>You can reply to the email this link came from.</p>`
 
-// pageLimit is a request's two budgets, as the shopper surface gives them
-// (shopper.PageLimit). Each answers false once it has written the 429, and
-// the page then writes nothing more.
-type pageLimit interface {
-	// Unverified spends one of the site and the address's budget: a request
-	// with no token or a bad one.
-	Unverified() bool
-	// Verified spends one of the link's budget, by key: a request whose token
-	// verified for the site's account.
-	Verified(key string) bool
-}
+// pageLimit is a request's two budgets, as the shopper surface gives them.
+// Each answers false once it has written the 429, and the page then writes
+// nothing more.
+type pageLimit = shopper.PageLimit
 
 // servePage answers one request to the page its path names, a GET, a HEAD or
 // a POST. Any other method is 405, and a path no page has is the plain 404;

@@ -538,9 +538,13 @@ func TestEmailPagesLive(t *testing.T) {
 		t.Fatalf("the nodes logged %d warnings of a key they do not hold, want one", warned)
 	}
 
-	// 9. (A busy key.) Another process holds reader's key. A one-click waits
-	// the Engine's six seconds for it and asks to be tried again in half a
-	// minute, with nothing written; once the key is given back, it answers.
+	// 9. (A busy key.) reader subscribes again, so a one-click has the
+	// opt-out, a withdraw and reader to write. Another process holds reader's
+	// key: a one-click waits the Engine's six seconds for it and asks to be
+	// tried again in half a minute, with nothing written. Once the key is
+	// given back, the one-click answers and writes each of the three once.
+	answered("subscribe again on A before the key is held", ask(publicA, linksHost, http.MethodPost, preferences, choose("subscribe"), posted),
+		http.StatusOK, "You're subscribed.")
 	gates, err := database.NewGatePool(os.Getenv("MEMQL_DATABASE_DSN"), 1)
 	if err != nil {
 		t.Fatal(err)
@@ -561,10 +565,13 @@ func TestEmailPagesLive(t *testing.T) {
 		t.Errorf("the one-click gave up on reader's key after %s, want the Engine's six seconds", waited)
 	}
 	if after := [3]int{versions(suppressionRow), versions(readerRow), consentVersions(reader)}; after != before {
-		t.Fatalf("the one-click while reader's key was held wrote: %v versions, want %v", after, before)
+		t.Fatalf("the one-click while reader's key was held wrote: the opt-out, reader and reader's consent have %v versions, want %v", after, before)
 	}
 	holder.Release()
 	answered("the one-click once reader's key is given back", oneClick(publicB), http.StatusOK, "<h1>Unsubscribed</h1>")
+	if after, want := [3]int{versions(suppressionRow), versions(readerRow), consentVersions(reader)}, [3]int{before[0] + 1, before[1] + 1, before[2] + 1}; after != want {
+		t.Fatalf("the one-click once reader's key was given back left the opt-out, reader and reader's consent with %v versions, want %v: one each", after, want)
+	}
 
 	// 10. (No token in a log.) No node's log holds a token of the links
 	// above, as sent or as escaped in a query.
