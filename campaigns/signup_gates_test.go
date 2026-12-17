@@ -359,7 +359,7 @@ func TestAnUndecidableMailboxIsAnsweredAtOnce(t *testing.T) {
 			var warned []string
 			for line := range strings.Lines(logged.String()) {
 				if strings.Contains(line, "level=WARN") && strings.Contains(line, "audience=aud-1") &&
-					strings.Contains(line, "cannot rule out an earlier opt-out") {
+					strings.Contains(line, "could not be checked against the audience's opt-outs") && strings.Contains(line, "error=failed") {
 					warned = append(warned, line)
 				}
 			}

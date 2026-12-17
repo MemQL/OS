@@ -261,8 +261,8 @@ func TestEachScanIsBoundedAPass(t *testing.T) {
 		if counts := st.passed(); counts != (sweepCounts{Active: 2, Failed: 1}) {
 			t.Errorf("the pass counted %+v, want both automations taken and j1 failed", counts)
 		}
-		if !strings.Contains(logged.String(), "automation scan repeated a cursor") || !strings.Contains(logged.String(), "journey=j1") {
-			t.Errorf("the node logged %q, want j1's repeated cursor", logged.String())
+		if !strings.Contains(logged.String(), `msg="campaigns: an automation's pass failed" journey=j1 error=failed`) {
+			t.Errorf("the node logged %q, want j1's failure, by its class", logged.String())
 		}
 		if rec := st.m.record(singleSendIntent(singleSendReceiptID("owner-1", journeyRequestID(j2run, "welcome")))); rec.posts != 1 {
 			t.Errorf("j2's run was POSTed %d times, want once: the next automation still runs", rec.posts)

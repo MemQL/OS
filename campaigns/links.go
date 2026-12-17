@@ -254,7 +254,7 @@ func (w *Worker) messageLinks(ctx context.Context, req linkRequest) (MessageLink
 	if links.View, err = ViewURL(host.Hostname, keys.Current, view); err != nil {
 		if w.logger != nil {
 			w.logger.Error("campaigns: no view-in-browser link could be built; the message goes without it",
-				"template", templateID, "account", accountID, "error", err)
+				"template", templateID, "account", accountID, "error", errorClass(err))
 		}
 		links.View = ""
 	}

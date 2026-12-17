@@ -516,7 +516,7 @@ func (w *Worker) takeGate(ctx context.Context, key string, busy error) (gateHold
 			return nil, err
 		}
 		if w.logger != nil {
-			w.logger.Warn("campaigns: a gate could not be taken", "gate", key, "error", err)
+			w.logger.Warn("campaigns: a gate could not be taken", "gate", key, "error", errorClass(err))
 		}
 		return nil, busy
 	}

@@ -459,7 +459,7 @@ func (w *Worker) handleSubscribe(ctx context.Context, args map[string]any, _ int
 	members, err := w.store.MailboxMembers(ctx, audienceID, address)
 	if errors.Is(err, ErrMailboxUndecidable) {
 		w.warnSignup("campaigns: a sign-up could not be checked against the audience's opt-outs, so it was not taken",
-			"audience", audienceID, "error", err)
+			"audience", audienceID, "error", errorClass(err))
 		return nil, errSignupUndecidable
 	}
 	if err != nil {
@@ -530,7 +530,7 @@ func (w *Worker) handleSubscribe(ctx context.Context, args map[string]any, _ int
 		if errors.Is(err, ErrMailboxUndecidable) {
 			// As at the first look: trying again at once meets the same rows.
 			w.warnSignup("campaigns: a sign-up could not be checked against the audience's opt-outs, so it was not taken",
-				"audience", audienceID, "error", err)
+				"audience", audienceID, "error", errorClass(err))
 			return nil, errSignupUndecidable
 		}
 		if err != nil {
@@ -645,7 +645,8 @@ func signupContextEnded(ctx context.Context) bool {
 }
 
 // warnSignup logs why a sign-up was not taken, for the node's reasons: never
-// with what the person posted.
+// with what the person posted. An error is logged by its class (errorClass),
+// never by its text, which may name a row.
 func (w *Worker) warnSignup(msg string, args ...any) {
 	if w.logger != nil {
 		w.logger.Warn(msg, args...)
@@ -718,7 +719,7 @@ func (l *signupLocks) write(do func(context.Context) error) error {
 		if l.request.Err() != nil {
 			return l.request.Err()
 		}
-		l.w.warnSignup(l.say.lost, "site", l.site, "audience", l.audience, "error", err)
+		l.w.warnSignup(l.say.lost, "site", l.site, "audience", l.audience, "error", errorClass(err))
 		return signupsBusy
 	}
 	if err := detachedWrite(l.phase, do); err != nil {

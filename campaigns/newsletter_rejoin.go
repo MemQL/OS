@@ -91,7 +91,7 @@ func (w *Worker) renewExpiredSignup(ctx context.Context, binding, args map[strin
 	members, err := w.store.MailboxMembers(phase, audienceID, address)
 	if errors.Is(err, ErrMailboxUndecidable) {
 		w.warnSignup("campaigns: a sign-up could not be checked against the audience's opt-outs, so its membership was not started again",
-			"audience", audienceID, "error", err)
+			"audience", audienceID, "error", errorClass(err))
 		return errSignupUndecidable
 	}
 	if err != nil {

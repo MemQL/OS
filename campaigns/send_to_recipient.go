@@ -260,7 +260,7 @@ func (w *Worker) sendToRecipient(ctx context.Context, args map[string]any, recei
 
 	accountName, err := w.store.AccountName(ctx, recipient.AccountID)
 	if err != nil {
-		w.logSend(slog.LevelDebug, "campaigns.sendToRecipient: the organization's name could not be read", "account", recipient.AccountID, "error", err)
+		w.logSend(slog.LevelDebug, "campaigns.sendToRecipient: the organization's name could not be read", "account", recipient.AccountID, "error", errorClass(err))
 	}
 	// The footer names the sender's display name, else the organization's.
 	// The campaign name is the template's subject, cut to the length the view
@@ -386,7 +386,7 @@ func (w *Worker) handOver(ctx context.Context, args map[string]any, receipt *sin
 			return nil, w.uncertain(ctx, receipt, err)
 		}
 		if markErr := w.saveReceiptHeld(ctx, receipt, receiptFailed, nil); markErr != nil {
-			w.logSend(slog.LevelWarn, "campaigns.sendToRecipient: a refused send could not be recorded as refused; the provider's record decides it", "receipt", receipt.id, "error", markErr)
+			w.logSend(slog.LevelWarn, "campaigns.sendToRecipient: a refused send could not be recorded as refused; the provider's record decides it", "receipt", receipt.id, "error", errorClass(markErr))
 			return nil, w.uncertain(ctx, receipt, err)
 		}
 		if errors.Is(sendErr, email.ErrNotConfigured) {
@@ -452,12 +452,12 @@ func (w *Worker) recordOutcome(ctx context.Context, receipt *singleSendReceipt, 
 	if receipt.hold != nil {
 		if err := receipt.hold.Verify(ctx); err != nil {
 			w.logSend(slog.LevelWarn, "campaigns.sendToRecipient: a send's outcome was not ledgered: its lock is not held",
-				"receipt", receipt.id, "template", d.TemplateID, "account", d.AccountID, "status", d.Status, "error", err)
+				"receipt", receipt.id, "template", d.TemplateID, "account", d.AccountID, "status", d.Status, "error", errorClass(err))
 			return
 		}
 	}
 	if err := detachedWrite(ctx, func(write context.Context) error { return w.store.RecordDelivery(write, d) }); err != nil {
 		w.logSend(slog.LevelWarn, "campaigns.sendToRecipient: could not record the delivery outcome",
-			"receipt", receipt.id, "template", d.TemplateID, "account", d.AccountID, "status", d.Status, "error", err)
+			"receipt", receipt.id, "template", d.TemplateID, "account", d.AccountID, "status", d.Status, "error", errorClass(err))
 	}
 }

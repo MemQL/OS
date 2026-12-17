@@ -425,7 +425,7 @@ func (w *Worker) advanceEnrollment(ctx context.Context, journeyID string, scanne
 			// The automation's email goes out: whatever it said was wrong is
 			// not.
 			if err := noteJourney(""); err != nil && w.logger != nil {
-				w.logger.Warn("campaigns: an automation's last error could not be cleared after a send", "journey", j.ID, "error", err)
+				w.logger.Warn("campaigns: an automation's last error could not be cleared after a send", "journey", j.ID, "error", errorClass(err))
 			}
 		}
 		return map[string]any{"advance": result["sent"] == true, "skipped": result["skipped"] == true}, nil
@@ -541,9 +541,12 @@ func (w *Worker) drainJourneys(ctx context.Context) (sweepCounts, error) {
 			if err := take(ctx, row); err != nil {
 				counts.Failed++
 				if w.logger != nil {
-					w.logger.Warn("campaigns: an automation's pass failed", "journey", bare(str(row, "id")), "error", err)
+					w.logger.Warn("campaigns: an automation's pass failed", "journey", bare(str(row, "id")), "error", errorClass(err))
 				}
-				return nil, err
+				// The template goes on past it (on error continue), and the
+				// Engine logs what it is handed through w.logger: the class
+				// alone, as the line above.
+				return nil, errors.New(errorClass(err))
 			}
 			return nil, nil
 		}
@@ -599,7 +602,7 @@ func (w *Worker) runJourney(ctx context.Context, scanned map[string]any) error {
 			return err
 		}
 		if err != nil && w.logger != nil {
-			w.logger.Warn("campaigns: a run's step failed; it waits for the next pass", "journey", id, "enrollment", bare(str(row, "id")), "error", err)
+			w.logger.Warn("campaigns: a run's step failed; it waits for the next pass", "journey", id, "enrollment", bare(str(row, "id")), "error", errorClass(err))
 		}
 		return nil
 	})

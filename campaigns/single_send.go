@@ -209,7 +209,7 @@ func (w *Worker) sendToRecipientHeld(ctx context.Context, args map[string]any, r
 	if err := w.saveSingleSendReceipt(persist, receipt, receiptComplete, result); err != nil {
 		// The provider accepted the message, and nothing can make it unsent;
 		// the attempting receipt keeps it from being handed over again.
-		w.logSend(slog.LevelError, "campaigns: an accepted send's receipt could not be completed", "receipt", receipt.id, "error", err)
+		w.logSend(slog.LevelError, "campaigns: an accepted send's receipt could not be completed", "receipt", receipt.id, "error", errorClass(err))
 	}
 	return nodes, nil
 }
@@ -242,7 +242,7 @@ func (w *Worker) reconcileAttempt(ctx context.Context, row map[string]any, recei
 		if err := w.saveReceiptHeld(ctx, receipt, receiptComplete, result); err != nil {
 			// The provider has the message whatever becomes of this write, and
 			// a receipt that still says an attempt began never hands it over.
-			w.logSend(slog.LevelWarn, "campaigns: an accepted send could not be recorded as complete", "receipt", receipt.id, "error", err)
+			w.logSend(slog.LevelWarn, "campaigns: an accepted send could not be recorded as complete", "receipt", receipt.id, "error", errorClass(err))
 		}
 		w.settleAcceptedDelivery(ctx, receipt, argString(args, "requestId"), recipientID)
 		result["replayed"] = true
@@ -279,7 +279,7 @@ func (w *Worker) priorOutcome(ctx context.Context, receipt *singleSendReceipt) e
 	}
 	outcome, err := w.mail.DeliveryOutcome(ctx, email.Message{IntentID: singleSendIntent(receipt.id)}, email.SendAs{AccountID: bare(receipt.accountID)})
 	if err != nil {
-		w.logSend(slog.LevelWarn, "campaigns: the provider's record of a send could not be read; it is asked again on the next attempt", "receipt", receipt.id, "error", err)
+		w.logSend(slog.LevelWarn, "campaigns: the provider's record of a send could not be read; it is asked again on the next attempt", "receipt", receipt.id, "error", errorClass(err))
 		return email.OutcomeUnknown
 	}
 	return outcome
@@ -293,7 +293,7 @@ func (w *Worker) priorAcceptedAt(ctx context.Context, receipt *singleSendReceipt
 	}
 	at, err := w.mail.AcceptedAt(ctx, email.Message{IntentID: singleSendIntent(receipt.id)}, email.SendAs{AccountID: bare(receipt.accountID)})
 	if err != nil {
-		w.logSend(slog.LevelWarn, "campaigns: the provider's record of when it accepted a send could not be read; the ledger dates it when the acceptance was learned", "receipt", receipt.id, "error", err)
+		w.logSend(slog.LevelWarn, "campaigns: the provider's record of when it accepted a send could not be read; the ledger dates it when the acceptance was learned", "receipt", receipt.id, "error", errorClass(err))
 		return time.Time{}
 	}
 	return at
@@ -315,7 +315,7 @@ func (w *Worker) settleAcceptedDelivery(ctx context.Context, receipt *singleSend
 	id := singleDeliveryRowID(requestID, recipientID)
 	row, err := w.store.providerDelivery(ctx, id)
 	if err != nil {
-		w.logSend(slog.LevelWarn, "campaigns: an accepted send's delivery row could not be read; it keeps what it says", "receipt", receipt.id, "error", err)
+		w.logSend(slog.LevelWarn, "campaigns: an accepted send's delivery row could not be read; it keeps what it says", "receipt", receipt.id, "error", errorClass(err))
 		return
 	}
 	if row == nil || str(row, "status") == "sent" {
@@ -338,14 +338,14 @@ func (w *Worker) settleAcceptedDelivery(ctx context.Context, receipt *singleSend
 	}
 	if receipt.hold != nil {
 		if err := receipt.hold.Verify(ctx); err != nil {
-			w.logSend(slog.LevelWarn, "campaigns: an accepted send's delivery row was not settled: the send's lock is not held", "receipt", receipt.id, "error", err)
+			w.logSend(slog.LevelWarn, "campaigns: an accepted send's delivery row was not settled: the send's lock is not held", "receipt", receipt.id, "error", errorClass(err))
 			return
 		}
 	}
 	if err := detachedWrite(ctx, func(write context.Context) error {
 		return w.store.settleDelivery(write, id, str(row, "accountId"), values)
 	}); err != nil {
-		w.logSend(slog.LevelWarn, "campaigns: an accepted send's delivery row could not be settled; it keeps what it says", "receipt", receipt.id, "error", err)
+		w.logSend(slog.LevelWarn, "campaigns: an accepted send's delivery row could not be settled; it keeps what it says", "receipt", receipt.id, "error", errorClass(err))
 	}
 }
 
@@ -373,7 +373,8 @@ func (w *Worker) saveSingleSendReceipt(ctx context.Context, receipt *singleSendR
 
 // logSend logs a line about a send at level. No line names the person or
 // their address: a send is named by its receipt, its template and its
-// organization.
+// organization. An error is logged by its class (errorClass), never by its
+// text, which may name a row.
 func (w *Worker) logSend(level slog.Level, msg string, args ...any) {
 	if w.logger != nil {
 		w.logger.Log(context.Background(), level, msg, args...)
