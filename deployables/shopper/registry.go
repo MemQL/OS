@@ -606,7 +606,8 @@ func validateRefusals(codes []string) error {
 }
 
 // Refusal is a refusal a construct may tell a visitor about by name. Code is
-// what the site's page keys its copy on; Message is for the log.
+// what the site's page keys its copy on. Message stays inside the construct:
+// the surface logs only Code and an error class, never Message.
 type Refusal struct {
 	Code    string
 	Message string

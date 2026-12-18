@@ -346,13 +346,18 @@ func (h Handler) serveForm(w http.ResponseWriter, r *http.Request, site Site, fo
 	_, err = h.Engine.Execute(ctx, call)
 
 	// 10. Answer. A refusal the form declared is told by name, so the site's
-	// page can say what happened; any other error is failed, and its text stays
-	// in the log.
+	// page can say what happened; any other error is failed. The log keeps the
+	// declared code, or "undeclared", and the error's class, never its text.
 	if err != nil {
+		code, declared := RefusalCode(err, form.Refusals)
+		if !declared {
+			code = "undeclared"
+		}
 		h.logger().Warn("shopper: a form's construct refused the post",
-			"component", "shopper", "app", form.App, "form", form.Name, "site", site.ID, "err", err)
+			"component", "shopper", "app", form.App, "form", form.Name, "site", site.ID,
+			"refusal", code, "error", constructErrorClass(err))
 		reason := reasonFailed
-		if code, declared := RefusalCode(err, form.Refusals); declared {
+		if declared {
 			reason = code
 		}
 		redirect(w, r, form.RedirectError, reason)
@@ -389,10 +394,16 @@ func (h Handler) serveRead(w http.ResponseWriter, r *http.Request, site Site, re
 
 	// 10. Answer. 422 for a refusal the read declared: the request was
 	// understood, and the answer is a reason the caller can act on, not a fault.
+	// As on a form, the log keeps only the refusal code and the error's class.
 	if err != nil {
+		code, declared := RefusalCode(err, read.Refusals)
+		if !declared {
+			code = "undeclared"
+		}
 		h.logger().Warn("shopper: a read's construct refused the read",
-			"component", "shopper", "app", read.App, "read", read.Name, "site", site.ID, "err", err)
-		if code, declared := RefusalCode(err, read.Refusals); declared {
+			"component", "shopper", "app", read.App, "read", read.Name, "site", site.ID,
+			"refusal", code, "error", constructErrorClass(err))
+		if declared {
 			answerRead(w, read, site, http.StatusUnprocessableEntity, errorBody(code))
 			return
 		}
