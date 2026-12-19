@@ -25,7 +25,7 @@ test: lint test-client web-types
 
 ## Run the tests of the Fleet machine program and of this repository's own rules. No model is called.
 test-fleet:
-	$(GO) test -count=1 $(FLEET_TEST_FLAGS) ./fleet/... ./cmd/os-fleet-measure/... ./tests/repo/...
+	$(GO) test -count=1 $(FLEET_TEST_FLAGS) ./fleet/... ./cmd/os-fleet-measure/... ./interface/store ./tests/repo/...
 
 fleet-measure:
 	@$(GO) run ./cmd/os-fleet-measure $(MEASURE_FLAGS)
