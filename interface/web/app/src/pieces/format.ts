@@ -1,3 +1,4 @@
+import { monetary } from "./currency";
 // Numbers as a person reads them, in English.
 
 /** What a missing value reads as. */
@@ -34,6 +35,7 @@ function withUnit(text: string, unit?: string): string {
  */
 export function number(v: number | null | undefined, unit?: string, exactly = false): string {
   if (!known(v)) return MISSING;
+  if (unit?.startsWith("currency:")) return monetary(v,unit,exactly);
   const text = exactly ? exact.format(Math.abs(v)) : digits(Math.abs(v));
   return withUnit(v < 0 && text !== "0" ? MINUS + text : text, unit);
 }

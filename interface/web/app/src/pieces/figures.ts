@@ -1,3 +1,4 @@
+import { moneyTick } from "./currency";
 // Figures: counters and small charts of one period, as tiles and a chart,
 // one big number, small charts, or a table. The change from the period
 // before, its dashed line and the choice of period are drawn only when the
@@ -129,7 +130,7 @@ function read(data: unknown): Figures | null {
 
 /** The change from the period before, as a whole percentage of it, and its tone; null when it cannot be told. */
 function changeOf(c: Counter): { text: string; tone: string } | null {
-  if (c.value === null || c.before === null || c.before === 0) return null;
+  if (c.value === null || c.before === null || c.before <= 0) return null;
   const by = Math.round(((c.value - c.before) / Math.abs(c.before)) * 100);
   const tone = by === 0 || !c.better ? "quiet" : (by > 0) === (c.better === "up") ? "success" : "problem";
   return { text: change(by, "%"), tone };
@@ -483,7 +484,7 @@ export const figures: DrawPiece = (input: PieceInput) => {
       const height = Math.max(c.small ? 96 : 168, Math.round(tall * rem()));
       const lineHeight = 1.5 * rem() * 0.875;
       c.scale = ticks(values, { count: Math.min(5, Math.max(3, 1 + Math.floor(height / (2 * lineHeight)))) });
-      writeLabels(c.ticks, c.scale.ticks.map((t) => number(t)));
+      writeLabels(c.ticks, c.scale.ticks.map((t) => moneyTick(t,drawn[0]?.unit ?? "") ?? number(t)));
       writeLabels(c.ends, drawn.flatMap((s) => {
         const last = lastKnown(s.points);
         return last < 0 ? [] : [number(s.points[last]!.value, s.unit)];

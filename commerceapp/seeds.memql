@@ -1,0 +1,4 @@
+@description("Read a bound store sales report in a permitted account.")
+seed capability cap-owner-execute-app-deployables-sales { roleSlug: "owner"  verb: "execute"  resourceType: "app:deployables/sales"  predefined: true }
+@description("Read a bound store sales report in a permitted account.")
+seed capability cap-developer-execute-app-deployables-sales { roleSlug: "developer"  verb: "execute"  resourceType: "app:deployables/sales"  predefined: true }

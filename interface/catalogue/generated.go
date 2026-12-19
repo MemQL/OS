@@ -12,6 +12,10 @@ import (
 // A read model names operations and their public projections. The same
 // description drives the browser. No row, grant or placement is embedded.
 type readModel struct {
+	Report struct {
+		Title, Operation                    string
+		Metrics, Ranks, Placements, Periods []screen.Fact
+	}
 	Editors []struct {
 		ID   string
 		Pair bool
@@ -55,7 +59,7 @@ func init() {
 		if err := c.Check(); err != nil {
 			panic(err)
 		}
-		if _, ok := Screen(c.Screen); ok || a.Inventory == "" || a.Details == "" || a.Statistics == "" || a.Resource == "" || a.Section == "" || a.Change == "" || len(a.Sections) == 0 {
+		if _, ok := Screen(c.Screen); ok || a.Report.Operation == "" || a.Inventory == "" || a.Details == "" || a.Statistics == "" || a.Resource == "" || a.Section == "" || a.Change == "" || len(a.Sections) == 0 {
 			panic("invalid app description")
 		}
 		signedIn[c.Screen] = c
@@ -90,7 +94,7 @@ func (a readModel) contents() screen.Contents {
 	section.Collection.Actions = append(section.Collection.Actions,
 		action("older", "Older builds", "secondary"), action("newest", "Newest builds", "quiet"))
 	return screen.Contents{Format: 1, Screen: a.Screen, Words: map[string]string{
-		"table": "Show data table", "when": "UTC", "period": "Period", "day": "24 hours", "week": "7 days", "month": "30 days",
+		"table": "Show data table", "when": "Time", "period": "Period", "day": "24 hours", "week": "7 days", "month": "30 days",
 		"quarter": "90 days", "twelve-months": "12 months", "before": "Previous period", "change": "Change", "reference": "Reference",
 	}, Steps: []screen.Step{
 		{ID: "loading", Title: "Loading", Busy: true},
@@ -100,7 +104,7 @@ func (a readModel) contents() screen.Contents {
 			Facts:      reportFacts,
 			Figures:    &screen.Piece{ID: "overview-history", Label: "Website statistics", Empty: "Select a measure to compare websites."},
 			Collection: &screen.Collection{ID: "records", Label: a.Plural, Empty: "No websites match this selection.", Actions: []screen.Action{action("inspect", "Open", "secondary"), action("traffic", "Statistics", "secondary")}}, Actions: []screen.Action{action("next", "Next", "secondary"), action("first", "First page", "secondary"), refresh, home}},
-		{ID: "details", Title: a.Record, Facts: a.Fields, Collection: &screen.Collection{ID: "sections", Label: "Explore", Empty: "No additional sections available.", Actions: []screen.Action{action("explore", "Open", "secondary")}}, Actions: []screen.Action{action("measure", a.Measure, "primary"), back, refresh, home}},
+		{ID: "details", Title: a.Record, Facts: a.Fields, Collection: &screen.Collection{ID: "sections", Label: "Explore", Empty: "No additional sections available.", Actions: []screen.Action{action("explore", "Open", "secondary")}}, Actions: []screen.Action{action("measure", a.Measure, "primary"), action("report", a.Report.Title, "secondary"), back, refresh, home}},
 		section,
 		{ID: "edit", Title: "Edit public settings", Facts: []screen.Fact{{ID: "hostname", Label: a.Record}, {ID: "change", Label: "Change"}, {ID: "effect", Label: "Effect"}}, Fields: []screen.Field{{ID: "mode", Kind: "choice", Label: "Operation", Does: "settingMode", Options: []screen.FieldOption{{ID: "set", Label: "Set value"}, {ID: "remove", Label: "Remove key"}}}, {ID: "field", Label: "Name", Kind: "text", Required: true, Validation: "settingName", Hint: "Start with a letter. Use letters, digits or underscores."}, {ID: "entry", Label: "Public value", Kind: "text", Required: true, Validation: "publicValue", Hint: "Up to 128 letters, digits, dots, dashes, underscores, colons or slashes."}}, Notices: []screen.Notice{{ID: "invalid", Tone: "problem", Text: "Use a different valid name for each change. Set a public value or choose Remove key."}}, Actions: []screen.Action{action("prepare", "Review", "primary"), action("cancel", "Cancel", "secondary")}},
 		{ID: "domain", Title: "Add domain", Facts: []screen.Fact{{ID: "hostname", Label: a.Record}, {ID: "effect", Label: "Effect"}}, Fields: []screen.Field{{ID: "entry", Label: "Hostname", Kind: "text", Required: true, Validation: "hostname", Hint: "Enter the complete hostname without a protocol or path."}}, Notices: []screen.Notice{{ID: "invalid", Tone: "problem", Text: "Check the domain name."}}, Actions: []screen.Action{action("prepare", "Review", "primary"), action("cancel", "Cancel", "secondary")}},
@@ -114,6 +118,16 @@ func (a readModel) contents() screen.Contents {
 			Figures:    &screen.Piece{ID: "history", Label: "Trend", Empty: "No visitor measurements available."},
 			Collection: &screen.Collection{ID: "rankings", Label: "Top results", Empty: "No breakdown for this period.", Actions: []screen.Action{action("drill", "View trend", "secondary"), action("pagesnext", "More pages", "secondary"), action("pagesfirst", "First page", "secondary")}},
 			Actions:    []screen.Action{action("health", "Request health", "primary"), action("record", "Back to details", "secondary"), refresh, home}},
+		{ID: "report", Title: a.Report.Title,
+			Facts: []screen.Fact{{ID: "store", Label: "Store"}, {ID: "placement", Label: "Destination"}, {ID: "zone", Label: "Store time and currency"}, {ID: "range", Label: "Period"}, {ID: "comparison", Label: "Previous period"}, {ID: "coverage", Label: "Coverage"}, {ID: "updated", Label: "Last reading (UTC)"}, {ID: "refresh", Label: "Automatic refresh"}},
+			Fields: []screen.Field{
+				{ID: "placement", Kind: "choice", Label: "Destination", Does: "reportPlacement", Options: options(a.Report.Placements)},
+				{ID: "interval", Kind: "choice", Label: "Period", Does: "reportPeriod", Options: options(a.Report.Periods)},
+				{ID: "metric", Kind: "choice", Label: "Metric", Does: "reportMetric", Options: options(a.Report.Metrics)},
+				{ID: "rank", Kind: "choice", Label: "Rank by", Does: "reportRank", Options: options(a.Report.Ranks)}},
+			Figures:    &screen.Piece{ID: "history", Label: "Trend", Empty: "Sales readings unavailable."},
+			Collection: &screen.Collection{ID: "leaders", Label: "Top products", Empty: "No product ranking available for this period."},
+			Actions:    []screen.Action{action("record", "Back to details", "primary"), refresh, home}},
 		{ID: "trend", Title: "Breakdown trend", Facts: []screen.Fact{{ID: "hostname", Label: a.Record}, {ID: "category", Label: "Breakdown"}, {ID: "result", Label: "Selection"}, {ID: "range", Label: "Period (UTC)"}, {ID: "comparison", Label: "Previous period"}, {ID: "coverage", Label: "Coverage"}}, Figures: &screen.Piece{ID: "trend-history", Label: "Trend", Empty: "No observations for this period."}, Actions: []screen.Action{action("breakdowns", "Back to visitor statistics", "primary"), home}},
 		{ID: "problem", Title: "Unable to load", Notices: []screen.Notice{{ID: "server", Tone: "problem", Text: "Check the current state before trying again."}, {ID: "unreachable", Tone: "problem", Text: "Check your connection."}, {ID: "refused", Tone: "problem", Text: "Access is unavailable in this account."}}, Actions: []screen.Action{action("load", "Try again", "primary"), home}},
 	}}

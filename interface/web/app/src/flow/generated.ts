@@ -7,26 +7,12 @@ import { makeFlow, type Flow } from "./flow";
 import { accountIdOf, type FlowOptions } from "./home";
 import type models from "../builtin/apps.json";
 
-import {overviewRows, periods, reportFacts, windowOf, type ReportPreference} from "./statistics";
+import {overviewRows, periods, rankValue, reportFacts, reportFigures as figures, windowOf, type ReportPreference} from "./statistics";
 
 type Model = (typeof models)[number];
-export const GENERATED_STEPS = ["loading", "inventory", "details", "section", "edit", "domain", "value", "review", "statistics", "audience", "trend", "problem"];
-type Page = "inventory" | "details" | "section" | "statistics";
+export const GENERATED_STEPS = ["loading", "inventory", "details", "section", "edit", "domain", "value", "review", "statistics", "audience", "report", "trend", "problem"];
+type Page = "inventory" | "details" | "section" | "statistics" | "report";
 const valid = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9_.-]{1,128}$/.test(v);
-
-function figures(summary: unknown, period: string, line = "") {
-  const windows = (summary as { windows?: unknown })?.windows;
-  if (!Array.isArray(windows) || !windows.length || windows.length > 5) return undefined;
-  return { period, rememberPeriod: true, periods: windows.map(w => {
-    const selected = line && Array.isArray(w.measures) && w.measures.find((s:{id?:string}) => s?.id === line);
-    const series = selected ? [selected] : w.measures;
-    const counters = Array.isArray(w.totals) ? [...w.totals] : [];
-    // A hero must describe the selected line even for multi-counter reports.
-    const active = series?.[0]?.id;
-    if (active) counters.sort((a,b)=>Number(b?.id===active)-Number(a?.id===active));
-    return {id:w.interval, counters, series};
-  }) };
-}
 
 export function generatedFlow(
   model: Model,
@@ -34,6 +20,8 @@ export function generatedFlow(
   ends: { ownHost?: string; leave?(address: string): void; openHome(): void; signOut(): unknown },
   options: FlowOptions & {reports?:ReportPreference} = {},
 ): Flow {
+  const report = model.report;
+  let placements:string[] = [], placement = "", reportMetric = report.metrics[0]!.id, rank = report.ranks[0]!.id;
   let anchor = "", more = "";
   const clock = options.clock ?? systemClock;
   let source = "live", livePeriod = "week";
@@ -136,6 +124,10 @@ export function generatedFlow(
       if (does === "home" && at !== "loading") { cancelRefresh(); return ends.openHome(); }
       const accountReport = at === "inventory" && overview !== "list";
       const audience = at === "audience";
+      if (at === "report" && does === "selectCounter") {
+        does = "reportMetric";
+        values = {metric:values.counter ?? ""};
+      }
       if (at === "inventory" && does === "filterSites" && ["all","measured"].includes(values.filter ?? "")) {
         filter=values.filter!;
         if (!accountReport && filter==="measured") {
@@ -283,6 +275,22 @@ export function generatedFlow(
       } else if (does === "inspect" && at === "inventory" && item && state.items?.some((x) => x.id === item)) {
         page = "details";
         target = item;
+      } else if (does === "report" && at === "details" && placements.length && !state.off?.includes("report")) {
+        placement = placements[0]!;
+        reportMetric = report.metrics[0]!.id;
+        rank = report.ranks[0]!.id;
+        page = "report";
+      } else if (at==="report" && does==="record") {
+        page="details";
+      } else if (at==="report") {
+        if (does==="reportPlacement" && values.placement && placements.includes(values.placement)) placement=values.placement;
+        else if (does==="reportMetric" && report.metrics.some(m=>m.id===values.metric)) reportMetric=values.metric!;
+        else if (does==="reportRank" && report.ranks.some(r=>r.id===values.rank)) rank=values.rank!;
+        else if (does==="reportPeriod" && report.periods.some(r=>r.id===values.interval)) {
+          period=values.interval!;
+          try { options.reports?.remember(period); } catch { /* Keep tab choice. */ }
+        } else if (does!=="reload") return;
+        page="report";
       } else if (does === "next" && at === "inventory" && next) {
         page = "inventory";
         cursor = next;
@@ -383,10 +391,46 @@ export function generatedFlow(
         links.clear();
         inputs = {};
         pending = revision = "";
-        const result = await api.call(model[page], page === "section" ? part : args);
+        const result = page==="report" ?
+          await api.call(report.operation,{...args,placement,period}) :
+          await api.call(model[page], page === "section" ? part : args);
         if (!live()) return;
         if (result.kind !== "rows" || result.rows.length !== 1) return fail(result.kind);
         const row = result.rows[0]!;
+        if (page==="report") {
+          if (row.id!==target || row.placement!==placement || typeof row.domain!=="string" || !placements.includes(placement)) return fail("refused");
+          const ready=row.state==="ready";
+          const windows=(row.summary as {windows?:unknown})?.windows;
+          const window=windowOf(windows,period);
+          const zone=typeof row.zone==="string" ? row.zone : "";
+          const facts:Record<string,string>={
+            store:(row.development===true?"Development store · Test activity · ":"")+row.domain,
+            placement:row.shared===true ? "Shared by production and sandbox" : report.placements.find(p=>p.id===placement)!.label,
+            coverage:typeof row.coverage==="string" ? row.coverage : "No verified readings.",
+          };
+          const off:string[]=[];
+          if (placements.length<2 || row.shared===true) off.push("field.placement");
+          const items:Item[]=[];
+          if (ready) {
+            if (!zone || !window || !Array.isArray(window.measures) || !window.measures.some((m:{id?:string})=>m?.id===reportMetric)) return fail("failed");
+            Object.assign(facts,reportFacts(windows,period,false,zone,reportMetric));
+            if (!facts.range) return fail("failed");
+            if (window.comparable===false) facts.comparison="Available history does not cover both periods.";
+            facts.zone=zone+" · "+String(row.currency ?? "");
+            facts.updated=String(row.updated ?? "");
+            const top=window.ranks?.[rank];
+            if (Array.isArray(top) && top.length<=100) {
+              for (const entry of top) {
+                if(typeof entry?.label!=="string"||!Number.isSafeInteger(entry.value)||typeof entry.unit!=="string")return fail("failed");
+                items.push({id:String(items.length+1),label:entry.label,note:rankValue(entry.value,entry.unit)});
+              }
+            }
+          } else off.push("field.metric","field.rank","field.interval","collection.leaders");
+          core.show({facts,items,off,pieces:ready ? {figures:figures(row.summary,period,reportMetric)} : {}});
+          core.go("report",undefined,{placement,interval:period,metric:reportMetric,rank});
+          schedule();
+          return;
+        }
         const reporting=page==="statistics" || (page==="inventory" && overview!=="list");
         if (reporting) {
           rankings=(row.summary as {windows?:unknown})?.windows;
@@ -415,6 +459,7 @@ export function generatedFlow(
           }
           const items: Item[] = [];
           if (page === "details") {
+            placements=report.placements.map(p=>p.id).filter(p=>Array.isArray(row.reportPlacements)&&row.reportPlacements.includes(p));
             for (const s of model.sections) if (Array.isArray(row.sections) && row.sections.includes(s.id)) items.push({ id: s.id, label: s.label });
           } else if (page === "section") {
             const spec = model.sections.find((s) => s.id === section);
@@ -471,6 +516,7 @@ export function generatedFlow(
           }
           const off = source === "history" ? ["field.dimension","collection.rankings","reload"] :
             reporting && row.historyAllowed !== true ? ["field.source"] : [];
+          if (page==="details" && !placements.length) off.push("report");
           if (row.healthAllowed === false) off.push("health");
           core.show({ facts, items, off, pieces: reporting ? {figures:figures(row.summary,period,line)} : {} });
         }

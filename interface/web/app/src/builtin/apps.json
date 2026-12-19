@@ -7,6 +7,86 @@
     "inventory": "deployableInventory",
     "details": "deployableDetails",
     "statistics": "deployableHealth",
+    "report": {
+      "title": "Store statistics",
+      "operation": "commerceStatistics",
+      "metrics": [
+        {
+          "id": "total",
+          "label": "Total sales"
+        },
+        {
+          "id": "net",
+          "label": "Net sales"
+        },
+        {
+          "id": "gross",
+          "label": "Gross sales"
+        },
+        {
+          "id": "discounts",
+          "label": "Discounts"
+        },
+        {
+          "id": "reversals",
+          "label": "Sales reversals"
+        },
+        {
+          "id": "average",
+          "label": "Average order value"
+        },
+        {
+          "id": "orders",
+          "label": "Orders"
+        },
+        {
+          "id": "units",
+          "label": "Net units sold"
+        }
+      ],
+      "ranks": [
+        {
+          "id": "products",
+          "label": "Products by net sales"
+        },
+        {
+          "id": "volume",
+          "label": "Products by net units"
+        }
+      ],
+      "placements": [
+        {
+          "id": "production",
+          "label": "Production"
+        },
+        {
+          "id": "sandbox",
+          "label": "Sandbox"
+        }
+      ],
+      "periods": [
+        {
+          "id": "day",
+          "label": "24 hours"
+        },
+        {
+          "id": "week",
+          "label": "7 days"
+        },
+        {
+          "id": "month",
+          "label": "30 days"
+        },
+        {
+          "id": "quarter",
+          "label": "90 days"
+        },
+        {
+          "id": "twelve-months",
+          "label": "12 months"
+        }
+      ]
+    },
     "section": "deployableSection",
     "change": "deployableChange",
     "editors": [

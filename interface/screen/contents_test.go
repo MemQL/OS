@@ -73,11 +73,11 @@ func TestContentsCheck(t *testing.T) {
 		{"an action with no does", func(c *screen.Contents) { c.Steps[0].Actions[0].Does = "" }, "does"},
 		{"a title of 81 characters", func(c *screen.Contents) { c.Steps[0].Title = strings.Repeat("é", 81) }, "80"},
 		{"a screen named SignIn", func(c *screen.Contents) { c.Screen = "SignIn" }, "screen"},
-		{"13 steps", func(c *screen.Contents) {
-			for i := range 11 {
+		{"17 steps", func(c *screen.Contents) {
+			for i := range 15 {
 				c.Steps = append(c.Steps, screen.Step{ID: "s" + string(rune('a'+i)), Title: "T"})
 			}
-		}, "12"},
+		}, "16"},
 		{"a step id with a capital", func(c *screen.Contents) { c.Steps[0].ID = "Start" }, "Start"},
 		{"an empty title", func(c *screen.Contents) { c.Steps[0].Title = "" }, "title"},
 		{"a notice of an unknown tone", func(c *screen.Contents) { c.Steps[1].Notices[0].Tone = "loud" }, "tone"},
@@ -578,5 +578,22 @@ func TestSubmitMustNameAStepAction(t *testing.T) {
 	c.Steps[0].Submit = "go"
 	if err := c.Check(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestReportPageBudget(t *testing.T) {
+	c := validContents()
+	for i := range 14 {
+		c.Steps = append(c.Steps, screen.Step{ID: "s" + string(rune('a'+i)), Title: "Report"})
+	}
+	for i := range 3 {
+		c.Steps[0].Actions = append(c.Steps[0].Actions, screen.Action{ID: "a" + string(rune('a'+i)), Label: "Read", Does: "read", Weight: "secondary"})
+	}
+	if err := c.Check(); err != nil {
+		t.Fatal(err)
+	}
+	c.Steps[0].Actions = append(c.Steps[0].Actions, screen.Action{ID: "extra", Label: "More", Does: "more", Weight: "secondary"})
+	if err := c.Check(); err == nil {
+		t.Fatal("six page actions accepted")
 	}
 }

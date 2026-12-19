@@ -372,3 +372,67 @@ test("review a grouped sandbox edit with explicit removal before a single write"
  await act("apply",{entry:"override"});
  same(writes,[{accountId:"self",siteId:"web",section:"settings",operation:"configureTest",revision:"one",edits:JSON.stringify([{field:"tone",entry:"warm"},{field:"old",remove:true}])}],"one reviewed sandbox operation");
 });
+
+import { reportFacts, reportFigures } from "../src/flow/statistics";
+import { number as display } from "../src/pieces/format";
+
+test("report definitions keep exact minor units, local dates and comparable windows",()=>{
+  same(display(123456,"currency:USD:2",true),"USD 1,234.56","exact amount");
+  same(display(-120,"currency:KWD:3",true),"−KWD 0.120","refund");
+  same(display(9876,"currency:JPY:0",true),"JPY 9,876","zero decimals");
+  same(display(null,"currency:USD:2"),"—","missing");
+  same(display(0,"currency:USD:2"),"USD 0.00","recorded zero");
+  same(display(1.1,"currency:USD:2"),"—","fraction of minor unit");
+  const w={ interval:"week",start:"2026-04-04T06:00:00Z",through:"2026-04-05T01:00:00Z",
+    previousStart:"2026-03-28T06:00:00Z",previousEnd:"2026-03-29T01:00:00Z", comparable:false,
+    measures:[{id:"count",points:[]},{id:"value",points:[{at:"4",value:99}],before:[{at:"28",value:1}]}],
+    totals:[{id:"count",value:0},{id:"value",value:99,before:1}]};
+  const f=reportFacts([w],"week",false,"America/Denver","value");
+  same(f.range?.includes("04 Apr 2026 at 19:00"),true,"local time");
+  same(f.range?.includes("1 of 1"),true,"selected measure coverage");
+  same(f.comparison?.includes("Mar"),false,"incomplete dates hidden");
+  same(reportFacts([w],"week",false,"bad/time").range,undefined,"no invented zone");
+  const p=reportFigures({windows:[w]},"week","value")!.periods[0]!;
+  same(p.counters[0].id,"value","hero");
+  same(p.series[0].before,undefined,"hidden chart");
+  same(p.counters[0].before,undefined,"hidden prior");
+  same(w.totals[1]!.before,1,"immutable");
+});
+
+test("generated store reports reauthorize, expose prior measures, select local periods and clear after revocation",async()=>{
+  const clock=fakePorts().clock;
+  let allowed=true;
+  const api=fakeApi({
+    myAccounts: rows({sessionAccountId:"self",accounts:[{accountId:"self"}]}),
+    deployableInventory:rows({records:[{id:"shop",label:"Example"}]}),
+    deployableDetails:rows({id:"shop",hostname:"shop.example",reportPlacements:["production","sandbox"]}),
+    commerceStatistics:args=>allowed ? rows({id:"shop",domain:"demo.example",development:true,placement:args.placement,
+      shared:false,zone:"America/Denver",currency:"USD",state:"ready",coverage:"Store-wide",updated:"2026-04-05T01:00:00Z",
+      summary:{windows:[{interval:args.period,start:"2026-03-30T06:00:00Z",through:"2026-04-05T01:00:00Z",
+        comparable:args.period!=="month",previousStart:"2026-03-23T06:00:00Z",previousEnd:"2026-03-29T01:00:00Z",
+        totals:[{id:"total",label:"Total",unit:"currency:USD:2",value:3434,before:1414}],
+        measures:[{id:"total",label:"Total",unit:"currency:USD:2",points:[{at:"Now",value:3434}],before:[{at:"Then",value:1414}]}],
+        ranks:{products:[{label:"Item",value:3434,unit:"currency:USD:2"}],volume:[{label:"Item",value:3,unit:""}]}}]}})
+      : {kind:"refused",code:"DENIED",reference:""},
+  });
+  const flow=generatedFlow(apps[0]!,api,{openHome(){},signOut(){}},{clock});
+  await settled();
+  clock.advance(PAUSE_MS);await flow.act("inspect",{},"shop");
+  clock.advance(PAUSE_MS);await flow.act("report");
+  same(flow.state().step,"report","generated report");
+  same(flow.state().facts?.store?.includes("Development"),true,"test label");
+  same(flow.state().facts?.comparison?.includes("America/Denver"),true,"store clock");
+  same(flow.state().items?.[0]?.note,"USD 34.34","ranking");
+  same(JSON.stringify(flow.state().pieces).includes("1414"),true,"prior");
+  clock.advance(PAUSE_MS);await flow.act("reportRank",{rank:"volume"});
+  same(flow.state().items?.[0]?.note,"3","units");
+  clock.advance(PAUSE_MS);await flow.act("reportPeriod",{interval:"month"});
+  same(api.calls.at(-1)?.includes("month"),true,"new period");
+  same(flow.state().facts?.comparison,"Available history does not cover both periods.","coverage limit");
+  same(JSON.stringify(flow.state().pieces).includes("1414"),false,"remove unsupported comparisons");
+  clock.advance(PAUSE_MS);await flow.act("reportPlacement",{placement:"sandbox"});
+  same(api.calls.at(-1)?.includes("sandbox"),true,"new destination");
+  allowed=false;clock.advance(PAUSE_MS);await flow.act("reload");
+  same(flow.state().step,"problem","revoked");
+  same(flow.state().pieces,{},"no figures");same(flow.state().items,[],"no products");
+});

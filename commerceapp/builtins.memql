@@ -1,0 +1,10 @@
+@executor("integration.commerce.statistics")
+@args(profile="object")
+@requiresCapability("execute", "app:deployables/sales")
+@description("Read store sales for an authorized website placement. Reports include currency, local time zone and data coverage.")
+builtin commerceStatistics {
+  accountId string! @description("Account to read.")
+  siteId string! @description("Website bound to the store.")
+  placement string! @description("Production or sandbox.")
+  period string! @description("One supported report period.")
+}

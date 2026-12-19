@@ -7,12 +7,13 @@ of the screens that use them. A command-line tool, a storefront and MemQL
 Interface can use the same operations. Access depends on the caller, the
 account and the permissions each operation requires.
 
-The [OS node](node/main.go) includes seven MemQL Headless Apps.
+The [OS node](node/main.go) includes eight MemQL Headless Apps.
 
 | App | What it does |
 | --- | --- |
 | [Branding](branding/) | Manages brand kits, versions, default selections, palettes and assets. |
 | [Campaigns](campaigns/) | Manages audiences, consent, suppressions, senders, templates, newsletters, automated journeys and email links. |
+| [Commerce](commerceapp/) | Reads authorized, store-wide sales reports from bounded aggregate snapshots. |
 | [Deployables](deployables/) | Builds and stages packages, publishes sites, controls private previews and manages store bindings and custom domains. |
 | [Email](email/) | Connects the email provider and tracks delivery operations through completion. |
 | [Fleet](fleet/) | Dispatches bounded inference requests to authorized machines when enabled. |
@@ -28,7 +29,7 @@ the provider's send operation.
 
 [MemQL Interface](interface/) provides screens. Its [backend](interface/store/)
 stores screen versions, votes, appearance and individual choices. It ships
-alongside the seven apps. A registered app can serve callers before it has
+alongside the eight apps. A registered app can serve callers before it has
 dedicated management screens.
 
 The Engine supplies shared services such as identity, accounts and access
