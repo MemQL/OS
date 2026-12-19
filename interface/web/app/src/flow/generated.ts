@@ -28,8 +28,9 @@ export function generatedFlow(
   let dimension = model.dimensions[0]!.id;
   let rankings: unknown = null;
   const trends = new Map<string, { at:string; value:number|null }[]>();
+  const comparisons = new Map<string, { at:string; value:number }[]>();
   const ranked = (): Item[] => {
-    trends.clear();
+    trends.clear(); comparisons.clear();
     if (!Array.isArray(rankings)) return [];
     const window = rankings.find((w) => w?.interval === period);
     const data = window?.ranks?.[dimension], points = window?.measures?.[0]?.points;
@@ -41,6 +42,13 @@ export function generatedFlow(
           Array.isArray(x.trend) && x.trend.length === points.length &&
           x.trend.every((n:unknown) => typeof n === "number" && Number.isSafeInteger(n) && n >= 0) &&
           x.trend.reduce((a:number,b:number) => a+b, 0) === x.count) {
+        const prior = window?.measures?.[0]?.before;
+        if (Array.isArray(prior) && prior.length === points.length &&
+            prior.every(p => typeof p?.at === "string" && Number.isFinite(p.value)) &&
+            Array.isArray(x.before) && x.before.length === points.length &&
+            x.before.every((n:unknown) => typeof n === "number" && Number.isSafeInteger(n) && n >= 0)) {
+          comparisons.set(id, prior.map((p,j) => ({ at:p.at, value:x.before[j] })));
+        }
         trends.set(id, points.map((p,j) => ({ at:p.at, value:x.trend[j] || (p.value == null ? null : 0) })));
       }
       return [{id,label:x.label,note:String(x.count),off:trends.has(id) ? [] : ["drill"]}];
@@ -72,8 +80,9 @@ export function generatedFlow(
         if (!row || !points) return;
         const category = model.dimensions.find(d => d.id === dimension)!.label;
         const range: Record<string,string> = {day:"24 hours", week:"7 days",month:"30 days",quarter:"90 days","twelve-months":"12 months"};
-        const series = [{id:dimension, label:row.label, points}];
-        const counters = [{id:dimension, label:category, value:Number(row.note)}];
+        const before = comparisons.get(item);
+        const series = [{id:dimension, label:row.label, points, before}];
+        const counters = [{id:dimension, label:category, value:Number(row.note), before:before?.reduce((n,p)=>n+p.value,0)}];
         core.show({items:[], facts:{...state.facts,category,result:row.label,range:range[period]!},pieces:{figures:{period,periods:[{id:period,counters,series}]}}});
         core.go("trend");
         return;
@@ -192,7 +201,7 @@ export function generatedFlow(
 
       await core.run(async ({ live }) => {
         rankings = null;
-        trends.clear();
+        trends.clear(); comparisons.clear();
         core.show({ facts: {}, items: [], pieces: {}, off: [] });
         core.go("loading");
         const fail = (kind: string) => {

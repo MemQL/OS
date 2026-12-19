@@ -83,3 +83,26 @@ func TestAudienceTailRemainsInTotals(t *testing.T) {
 		t.Fatal("dropped long tail")
 	}
 }
+
+func TestRankComparisonTracksLabelsAcrossPeriods(t *testing.T) {
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	var rows []View
+	for i := 48; i >= 0; i-- {
+		v := View{At: now.Add(-time.Duration(i) * time.Hour), Visitor: "a", Page: "/cart"}
+		if i >= 24 && i%2 == 0 {
+			v.Page = "/"
+		}
+		rows = append(rows, v)
+	}
+	data, err := AudienceReport(rows, now, "views")
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := data.Periods[0].Ranks["pages"][0]
+	if page.Label != "/cart" || len(page.Before) != 24 || page.Before[0] != 1 || page.Before[1] != 0 {
+		t.Fatalf("wrong prior path %+v", page)
+	}
+	if len(data.Periods[1].Ranks["pages"][0].Before) != 0 {
+		t.Fatal("partial period")
+	}
+}

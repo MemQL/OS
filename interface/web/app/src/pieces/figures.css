@@ -27,6 +27,14 @@
     list-style: none;
   }
 
+  /* A run of five totals fits in the standard panel without an orphan
+     in a second row. Use the regular grid for narrower panels. */
+  @container (min-width: 43rem) {
+    .mi-tiles:has(> :nth-child(5):last-child) {
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+    }
+  }
+
   .mi-tile,
   .mi-card {
     display: flex;

@@ -23,9 +23,10 @@ type View struct {
 	Visitor, Event, Page, Source, Device, Browser, OS string
 }
 type Rank struct {
-	Label string `json:"label"`
-	Count int    `json:"count"`
-	Trend []int  `json:"trend"`
+	Label  string `json:"label"`
+	Count  int    `json:"count"`
+	Trend  []int  `json:"trend"`
+	Before []int  `json:"before,omitempty"`
 }
 
 var opaque = regexp.MustCompile("^[a-f0-9]{32}$")
@@ -264,6 +265,19 @@ func AudienceReport(rows []View, now time.Time, metric string) (Summary, error) 
 				current.Counters[k].Before = prior.Counters[k].Value
 			}
 			current.Series[0].Before = prior.Series[0].Points
+			// Match by dimension and label. Rank positions move and an aggregate
+			// tail can represent a completely different set of paths next time.
+			for dim, list := range current.Ranks {
+				previous := make(map[string][]int, len(prior.Ranks[dim]))
+				for _, r := range prior.Ranks[dim] {
+					if r.Label != "Other pages" {
+						previous[r.Label] = r.Trend
+					}
+				}
+				for i := range list {
+					list[i].Before = previous[list[i].Label]
+				}
+			}
 		}
 	}
 	return result, nil

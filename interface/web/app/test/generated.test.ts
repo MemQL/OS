@@ -152,3 +152,15 @@ test("history follows only a server-provided anchor, then returns to the first p
  clock.advance(PAUSE_MS);await flow.act("older",{after:"forged"});clock.advance(PAUSE_MS);await flow.act("newest");
  same(anchors,["abc",""],"server anchor");
 });
+
+test("audience shows the previous period in a breakdown only for the same observed value",async()=>{
+ const clock=fakePorts().clock;
+ const window={interval:"day",totals:[],measures:[{points:[{at:"Today",value:4}],before:[{at:"Yesterday",value:3}]}],ranks:{pages:[{label:"/",count:4,trend:[4],before:[3]}]}};
+ const api=fakeApi({myAccounts:rows({sessionAccountId:"self",accounts:[{accountId:"self"}]}),deployableInventory:rows({records:[{id:"one",label:"Site"}]}),deployableDetails:rows({id:"one"}),deployableHealth:rows({id:"one",summary:{windows:[window]}})});
+ const flow=generatedFlow(apps[0]!,api,{openHome(){},signOut(){}},{clock});
+ await settled();clock.advance(PAUSE_MS);await flow.act("inspect",{},"one");clock.advance(PAUSE_MS);await flow.act("measure");clock.advance(PAUSE_MS);
+ await flow.act("audience"); await flow.act("drill",{},"1");
+ const chart=flow.state().pieces?.figures as {periods:{series:{before?:unknown}[];counters:{before?:number}[]}[]};
+ same(chart.periods[0]?.series[0]?.before,[{at:"Yesterday",value:3}],"aligned previous series");
+ same(chart.periods[0]?.counters[0]?.before,3,"previous total");
+});

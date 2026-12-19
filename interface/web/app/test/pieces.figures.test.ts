@@ -767,3 +767,13 @@ test("figures: the longest words allowed fit at 320 pixels, and at twice the tex
     unstage();
   }
 });
+
+test("figures: five short totals share a row in a full desktop collection",()=>{
+ try {
+   const data: Figures={periods:[{id:"day",counters:["Visitors","Visits","Page views","Views per visit","Bounce rate"].map((label,i)=>({id:"k"+i,label,value:17}))}]};
+   const {box}=drawFigures("tiles",1280,data);
+   const tiles=[...box.querySelectorAll<HTMLElement>(".mi-tile")];
+   same(tiles.length,5,"five counters");
+   ok(tiles.every(el=>el.offsetTop===tiles[0]!.offsetTop && el.scrollWidth<=el.clientWidth),"fit all five at "+box.clientWidth);
+ } finally { unstage(); }
+});
