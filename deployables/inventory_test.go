@@ -229,3 +229,36 @@ func TestGeneratedDiagnostics(t *testing.T) {
 		t.Fatal("comparison")
 	}
 }
+
+func TestStatisticsScope(t *testing.T) {
+	const account = "v1:accounts:account:self"
+	grant := false
+	reads := 0
+	r := inventoryReader{can: func(part string) bool { return grant && part == "app:deployables/health" },
+		read: func(ctx context.Context, name string, args map[string]any) ([]map[string]any, error) {
+			if name == "siteById" {
+				return []map[string]any{{"accountId": account, "id": "v1:deployables:site:web"}}, nil
+			}
+			return nil, nil
+		}, health: func(_ context.Context, _, _, _, _ string) (map[string]any, error) {
+			reads++
+			return map[string]any{"coverage": "ok"}, nil
+		}}
+	for _, granted := range []bool{false, true, false} {
+		grant = granted
+		for _, metric := range []string{"", "views", "visitors", "visits", "bounce", "depth", "requests", "errors", "missing", "latency", "bots", "bytes", "history-views", "history-requests", "history-history-views", "unknown"} {
+			readBefore := reads
+			out, err := r.one(context.Background(), account, "web", metric)
+			allowed := false
+			switch metric {
+			case "", "views", "visits", "visitors", "depth", "bounce":
+				allowed = true
+			case "requests", "errors", "missing", "latency", "bots", "bytes":
+				allowed = grant
+			}
+			if (err == nil) != allowed || allowed && (out["healthAllowed"] != grant || out["historyAllowed"] != false) || !allowed && reads != readBefore {
+				t.Fatal("incorrect report access", metric, grant)
+			}
+		}
+	}
+}

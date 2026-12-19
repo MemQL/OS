@@ -284,9 +284,9 @@ export function generatedFlow(
         if (!choosing) detail = "";
       } else if (does === "cancel" && (at === "review" || at === "edit" || at === "value" || at === "domain")) page = "section";
       else if (does === "apply" && at === "review" && pending && revision) page = "details";
-      else if ((does === "measure" && at === "details") || (does === "health" && audience)) {
+      else if ((does === "measure" && at === "details") || (does === "health" && audience && !state.off?.includes("health"))) {
         page = "statistics";
-        selected = healthMetric;
+        selected = state.off?.includes("health") ? visitorMetric : healthMetric;
       } else if (does === "audience" && at === "statistics") {
         page = "statistics";
         selected = visitorMetric;
@@ -447,6 +447,7 @@ export function generatedFlow(
           }
           const off = source === "history" ? ["field.dimension","collection.rankings","reload"] :
             reporting && row.historyAllowed !== true ? ["field.source"] : [];
+          if (row.healthAllowed === false) off.push("health");
           core.show({ facts, items, off, pieces: reporting ? {figures:figures(row.summary,period,line)} : {} });
         }
         scope = accountId;

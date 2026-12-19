@@ -333,3 +333,18 @@ test("progress follows only an active build and stops when the build finishes",a
  clock.advance(60000);await settled();
  same(api.calls.length,n+1,"terminal");
 });
+
+test("a restricted website opens visitor measures and cannot select request or archive data",async()=>{
+ const clock=fakePorts().clock
+ const api=fakeApi({myAccounts:rows({sessionAccountId:"self",accounts:[{accountId:"self"}]}),deployableInventory:rows({records:[{id:"one",label:"Site"}]}),deployableDetails:rows({id:"one",healthAllowed:false}),deployableHealth:rows({id:"one",healthAllowed:false,historyAllowed:false})})
+ const flow=generatedFlow(apps[0]!,api,{openHome(){},signOut(){}},{clock})
+ await settled();clock.advance(PAUSE_MS);await flow.act("inspect",{},"one");clock.advance(PAUSE_MS);await flow.act("measure")
+ same(flow.state().step,"audience","client statistics")
+ same(flow.state().off?.includes("health"),true,"no health control")
+ same(flow.state().off?.includes("field.source"),true,"no owner archive")
+ const calls=api.calls.length
+ for(const [a,args] of [["health",{}],["selectSource",{source:"history"}],["selectMetric",{metric:"requests"}]] as const){
+ clock.advance(PAUSE_MS);await flow.act(a,args)
+ }
+ same(api.calls.length,calls,"ignore forged selections")
+})

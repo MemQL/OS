@@ -51,3 +51,9 @@ seed capability cap-owner-execute-app-deployables-wholesale { roleSlug: "owner" 
 
 @description("View store reviews. Only a separately authorized merchant may moderate.")
 seed capability cap-owner-execute-app-deployables-reviews { roleSlug: "owner" verb: "execute" resourceType: "app:deployables/reviews" predefined: true }
+
+// Request health is independent of visitor reports.
+@description("owner: read request health for a website in the account.")
+seed capability cap-owner-execute-app-deployables-health { roleSlug: "owner"  verb: "execute"  resourceType: "app:deployables/health"  predefined: true }
+@description("developer: read request health for a website in the account.")
+seed capability cap-developer-execute-app-deployables-health { roleSlug: "developer"  verb: "execute"  resourceType: "app:deployables/health"  predefined: true }

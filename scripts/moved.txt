@@ -192,3 +192,5 @@ dsl/accounts/queries.memql query campaignsForAccount cut
 # fleet: read the machines in the current account
 dsl/rbac/seeds.memql seed cap-owner-read-app-fleet
 dsl/rbac/seeds.memql seed cap-developer-read-app-fleet
+dsl/rbac/seeds.memql seed cap-owner-execute-app-deployables-health
+dsl/rbac/seeds.memql seed cap-developer-execute-app-deployables-health

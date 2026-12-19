@@ -13,6 +13,7 @@ import (
 	memorynodes "github.com/MemQL/Engine/component/database/memory-nodes"
 	"github.com/MemQL/Engine/component/language/parser"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/deployables/health"
 	"github.com/MemQL/OS/deployables/sites"
 )
 
@@ -212,13 +213,23 @@ func (r inventoryReader) one(ctx context.Context, account, id, metric string) (m
 		return nil, err
 	}
 	full := siteText(s, "id")
-	out := map[string]any{"id": id, "hostname": siteText(s, "hostname")}
+	operator := r.can != nil && r.can(partPrefix+"health")
+	out := map[string]any{"id": id, "hostname": siteText(s, "hostname"), "healthAllowed": operator, "historyAllowed": r.owner}
 	if metric != "" {
-		historyAllowed := r.owner
-		if strings.HasPrefix(metric, "history-") && !historyAllowed {
+		key, archived := strings.CutPrefix(metric, "history-")
+		if archived && !r.owner {
 			return nil, inventoryDenied
 		}
-		out["historyAllowed"] = historyAllowed
+		if !health.AudienceMetric(key) {
+			switch key {
+			case "requests", "errors", "missing", "latency", "bytes", "bots":
+				if !operator {
+					return nil, inventoryDenied
+				}
+			default:
+				return nil, inventoryDenied
+			}
+		}
 		if r.health == nil {
 			return nil, errors.New("health reader unavailable")
 		}

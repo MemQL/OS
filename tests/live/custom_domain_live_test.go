@@ -350,14 +350,35 @@ func TestCustomDomainLive(t *testing.T) {
 	if details["domains"] != "" || details["settings"] != nil || details["hostname"] != "domains-shop.example.test" {
 		t.Fatal("wrong viewer projection")
 	}
-	if one(viewer, "builtin deployableHealth", scope)["summary"] == nil {
-		t.Fatal("member cannot read health")
+	viewerAudience := map[string]any{"accountId": "self", "siteId": siteID, "metric": "visitors"}
+	if r := one(viewer, "builtin deployableHealth", viewerAudience); r["coverage"] == nil || r["healthAllowed"] != false {
+		t.Fatal("viewer missing audience or exposed health")
+	}
+	if _, err := exec(viewer, "builtin deployableHealth", scope); err == nil {
+		t.Fatal("viewer saw operator data")
 	}
 	if _, err := exec(viewer, "builtin deployableHealth", archiveScope); err == nil {
 		t.Fatal("member missing health grant saw archive")
 	}
 	owner.mustRows(t, ctx, "groupMemberRemove", call(t, "builtin groupMemberRemove", member))
 	deny()
+	if _, err := exec(viewer, "builtin deployableHealth", viewerAudience); err == nil {
+		t.Fatal("revoked viewer still reads audience")
+	}
+	developerMember := map[string]any{"groupId": "acct-self", "userId": "developer-one"}
+	owner.mustRows(t, ctx, "groupMemberAdd", call(t, "builtin groupMemberAdd", developerMember))
+	developer.signIn(t, ctx, identity, "member")
+	developer.connect(t, ctx, api)
+	if result := one(developer, "builtin deployableHealth", scope); result["summary"] == nil || result["healthAllowed"] != true {
+		t.Fatal("authorized developer missing health")
+	}
+	if _, err := exec(developer, "builtin deployableHealth", archiveScope); err == nil {
+		t.Fatal("developer received owner archive")
+	}
+	owner.mustRows(t, ctx, "groupMemberRemove", call(t, "builtin groupMemberRemove", developerMember))
+	if _, err := exec(developer, "builtin deployableHealth", scope); err == nil {
+		t.Fatal("revoked developer retained health")
+	}
 
 	// Removal stops the answer at once; the sweep frees the hostname.
 	if removed := one(owner, "mutation removeCustomDomain", map[string]any{"domainId": domainID}); removed["status"] != "removing" {
