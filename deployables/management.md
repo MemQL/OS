@@ -6,6 +6,12 @@ The app description in `interface/web/app/src/builtin/apps.json` controls the na
 
 Build settings shows the latest analysis for the matching app. Configure builds in the source manifest. An authorized deployer with the preview grant can stage a confirmed single-app plan. Multi-app placement needs review outside this action. Only deployers receive diagnostics. New runs keep up to sixteen event codes in the existing history field. The worker classifies a bounded prefix of each line. Old text is also filtered before display. No event is proof of a successful deployment. Use the recorded result.
 
+## Store selection
+
+Under Store connections, review the current production and sandbox domains independently. A manager with the store grant and access to the account’s store rows can choose an existing destination by domain. A development store carries an explicit label. Review the destination and the affected placement before confirming. Only the selected placement changes. Reopen the section to check both after applying.
+
+The service reads up to 101 destinations without caching. A list over 100 disables changes instead of offering a partial set. A change to any option since review invalidates confirmation. The selector exposes a short key and a display label. It omits token references. Registration, credential updates and store-level settings are separate operations.
+
 ## Wholesale
 
 The application queue requires both app reads in the same account. Only the store's bound applications appear. The detail view excludes sealed fields and values. A merchant needs create on data and execute on `app:deployables/wholesale` to record an approval, rejection or subsequent revocation of an approval. Cluster operators cannot decide. Decisions are append-only and do not send email, create buyer accounts or grant store access.

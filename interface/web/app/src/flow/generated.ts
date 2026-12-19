@@ -104,6 +104,7 @@ export function generatedFlow(
     revision = "",
     pending = "";
   let inputs: Record<string, string> = {};
+  let destinations: {id:string;label:string}[] = [];
   type Edit = {field:string; entry:string} | {field:string; remove:true};
   let edits:Edit[] = [];
   let removing = false;
@@ -204,7 +205,7 @@ export function generatedFlow(
         if (at === "edit"
           ? textProblem("settingName", field) || edits.some(e=>e.field===field) || edits.length>=8 ||
             (!removing && textProblem("publicValue", entry)) || (removing && (entry || values.mode!=="remove"))
-          : textProblem(at === "domain" ? "hostname" : "storeId", entry)) {
+          : at === "domain" ? textProblem("hostname", entry) : !destinations.some(o=>o.id===entry)) {
           core.go(at, { id: "invalid" }, values);
           return;
         }
@@ -212,7 +213,7 @@ export function generatedFlow(
           edits.push(removing ? {field,remove:true} : {field,entry});
           inputs = edits.length===1 && !removing ? {field,entry} : {edits:JSON.stringify(edits)};
         } else inputs = {entry};
-        const input = edits.length ? edits.map(e=>"remove" in e ? "Remove " + e.field : e.field + " = " + e.entry).join(" · ") : entry;
+        const input = edits.length ? edits.map(e=>"remove" in e ? "Remove " + e.field : e.field + " = " + e.entry).join(" · ") : at==="value" ? destinations.find(o=>o.id===entry)!.label : entry;
         core.show({ facts: { ...state.facts, input },heldFields:[],off:edits.length && edits.length < 8 ? [] : ["another"] });
         core.go("review",undefined,{});
         return;
@@ -248,7 +249,9 @@ export function generatedFlow(
           edits = [];
           removing = false;
           const editor = model.editors.find((x) => x.id === pending);
-          core.show({ facts: { hostname: state.facts?.hostname ?? "", change: action.label, effect: action.note ?? "" }, items: [], off:["another"], heldFields:[] });
+          const choosingStore=editor && !editor.pair && editor.kind!=="domain";
+          if(choosingStore && !destinations.length) return;
+          core.show({ options:choosingStore ? {entry:destinations} : {}, facts: { hostname: state.facts?.hostname ?? "", change: action.label, effect: action.note ?? "" }, items: [], off:["another"], heldFields:[] });
           core.go(editor ? (editor.pair ? "edit" : editor.kind === "domain" ? "domain" : "value") : "review",undefined,editor?.pair ? {mode:"set",field:"",entry:""} : {});
           return;
         }
@@ -382,7 +385,8 @@ export function generatedFlow(
         trends.clear(); comparisons.clear();
         edits = [];
         removing = false;
-        core.show({ facts: {}, items: [], pieces: {}, off: [],heldFields:[] });
+        destinations=[];
+        core.show({ facts: {}, items: [], pieces: {}, options: {}, off: [],heldFields:[] });
         core.go("loading");
         const fail = (kind: string) => {
           id = next = after = scope = "";
@@ -506,6 +510,13 @@ export function generatedFlow(
             category = section;
             selection = detail;
             revision = row.revision;
+            const choices=row.choices ?? [];
+            if (!Array.isArray(choices) || choices.length>100) return fail("failed");
+            for (const option of choices) {
+              if (!valid(option?.id) || typeof option.label!=="string" || !option.label.trim() ||
+                  destinations.some(o=>o.id===option.id || o.label===option.label)) return fail("failed");
+              destinations.push({id:option.id,label:option.label});
+            }
             facts.category = detail ? spec.detail! : spec.label;
             for (const kind of ["facts", "records", "links"]) {
               const data = row[kind] ?? [];

@@ -180,3 +180,16 @@ query site sitesInAccount {
   paginate 51
   shape siteListing
 }
+
+/// Current, authorized destinations. An extra row signals an incomplete list.
+@actor
+@cache(0)
+query store storeChoices {
+  args {
+    accountId string!
+  }
+  filter   row => row.accountId == args.accountId && isNotDeleted(row)
+  sort     "domain", "asc"
+  paginate 101
+  shape    storeChoice
+}

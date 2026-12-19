@@ -1745,16 +1745,15 @@
             {
               "id": "invalid",
               "tone": "problem",
-              "text": "Use the short ID of an existing store."
+              "text": "Choose a store from the list."
             }
           ],
           "fields": [
             {
               "id": "entry",
-              "label": "Store ID",
-              "kind": "text",
-              "required": true,
-              "validation": "storeId"
+              "label": "Store",
+              "kind": "choice",
+              "required": true
             }
           ],
           "actions": [

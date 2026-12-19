@@ -125,3 +125,12 @@ shape site siteListing {
   status
   packageDeployableName
 }
+
+/// Display only what a store selection needs. Never include a secret name.
+@row
+shape store storeChoice {
+  row.id
+  accountId
+  domain
+  isDevelopment
+}

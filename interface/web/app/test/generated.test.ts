@@ -473,3 +473,27 @@ test("Generated sales details retain scope and revoke access to both views",asyn
  same(flow.state().step,"problem","revocation");
  same(flow.state().pieces,{},"cleared trend");same(flow.state().facts,{},"cleared details");
 });
+
+test("Store selection reviews an authorized domain and rejects typed or stale IDs",async()=>{
+ const clock=fakePorts().clock;
+ const api=fakeApi({
+  myAccounts:rows({sessionAccountId:"self",accounts:[{accountId:"self"}]}),
+  deployableInventory:rows({records:[{id:"one",label:"Site"}]}),
+  deployableDetails:rows({id:"one",sections:["stores"]}),
+  deployableSection:rows({id:"one",revision:"current",section:"stores",records:[{id:"bindTest",label:"Change sandbox store",note:"Sandbox only"}],choices:[{id:"one",label:"first.example"},{id:"two",label:"second.example"}]}),
+  deployableChange:rows({id:"one",applied:"bindTest"}),
+ });
+ const flow=generatedFlow(apps[0]!,api,{openHome(){},signOut(){}},{clock});
+ await settled();
+ const act=async(name:string,item?:string,values:Record<string,string>={})=>{clock.advance(PAUSE_MS);await flow.act(name,values,item)};
+ await act("inspect","one");await act("explore","stores");await act("choose","bindTest");
+ same(flow.state().options?.entry?.[1]?.label,"second.example","show authorized labels");
+ await act("prepare",undefined,{entry:"foreign"});same(flow.state().step,"value","reject arbitrary reference");
+ await act("prepare",undefined,{entry:"two"});
+ same(flow.state().step,"review","review first");
+ same(flow.state().facts?.input,"second.example","human-readable confirmation");
+ same(api.calls.some(x=>x.includes("deployableChange")),false,"uncommitted choice");
+ await act("apply");
+ same(api.calls.filter(x=>x.includes("deployableChange")&&x.includes("two")&&x.includes("bindTest")).length,1,"apply one reviewed sandbox change");
+ same(flow.state().options?.entry,undefined,"clear choices");
+});

@@ -361,6 +361,30 @@ func TestWholesaleIntakeLive(t *testing.T) {
 		{"settings", "configure", "theme", "light"}, {"settings", "configureTest", "theme", "dark"}, {"stores", "bindTest", "", previewStore},
 	} {
 		page := sections(input.section)
+		if input.section == "stores" {
+			options, ok := page["choices"].([]any)
+			if !ok || len(options) < 2 {
+				t.Fatal("missing authorized store choices")
+			}
+			seen := map[string]bool{}
+			for _, row := range options {
+				option := row.(map[string]any)
+				id := option["id"].(string)
+				label := id + ".myshopify.com"
+				if id == previewStore {
+					label += " · Development store"
+				}
+				if option["label"] == label {
+					seen[id] = true
+				}
+				if len(option) > 3 || option["storefrontTokenRef"] != nil {
+					t.Fatal("unexpected store projection")
+				}
+			}
+			if !seen[liveStore] || !seen[previewStore] {
+				t.Fatal("incomplete placement options")
+			}
+		}
 		req := map[string]any{"accountId": "self", "siteId": siteID, "section": input.section, "revision": page["revision"], "operation": input.operation, "entry": input.value}
 		if input.key != "" {
 			req["field"] = input.key

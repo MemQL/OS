@@ -9,6 +9,7 @@ import (
 	"os"
 	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -31,6 +32,7 @@ type operationPage struct {
 	Facts    []inventoryRecord `json:"facts"`
 	Records  []inventoryRecord `json:"records"`
 	Links    []inventoryRecord `json:"links"`
+	Choices  []inventoryRecord `json:"choices,omitempty"`
 	changes  map[string]operation
 	moderate func(context.Context, string) error
 }
@@ -101,7 +103,7 @@ func (v *operationPage) apply(ctx context.Context, args map[string]any, p *publi
 		}
 		cmd.fields["hostname"] = host
 	case "bind", "bindTest":
-		if field != "" || !inventoryID.MatchString(entry) {
+		if field != "" || !inventoryID.MatchString(entry) || !slices.ContainsFunc(v.Choices, func(o inventoryRecord) bool { return o.ID == entry }) {
 			return nil, memql.ErrInvalidArgument
 		}
 		cmd.fields["storeId"] = entry
@@ -294,14 +296,43 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 		if !can("store") {
 			return nil, inventoryDenied
 		}
+		if os.Getenv("MEMQL_GENERATED_CHANGES") == "on" && status != "archived" && siteText(s, "kind") == "shopify_storefront" {
+			// Store filters accept the short account key. Recheck the full
+			// account on every returned row before offering it.
+			key, err := memql.BareAccountID(account)
+			if err != nil {
+				return nil, inventoryDenied
+			}
+			rows, err := r.read(ctx, "storeChoices", map[string]any{"accountId": key})
+			if err != nil {
+				return nil, err
+			}
+			if len(rows) > 100 {
+				v.fact("Store changes", "More than 100 destinations. Changes are unavailable.")
+			} else {
+				ids, domains := map[string]bool{}, map[string]bool{}
+				for _, store := range rows {
+					id, ok := strings.CutPrefix(siteText(store, "id"), "v1:deployables:store:")
+					owner, err := memql.BareAccountID(siteText(store, "accountId"))
+					domain := siteText(store, "domain")
+					if !ok || !inventoryID.MatchString(id) || ids[id] || err != nil || "v1:accounts:account:"+owner != account || domain == "" || domains[strings.ToLower(domain)] {
+						return nil, inventoryDenied
+					}
+					ids[id], domains[strings.ToLower(domain)] = true, true
+					v.Choices = append(v.Choices, inventoryRecord{id, storeLabel(owner, id, store), ""})
+				}
+				raw, _ := json.Marshal(v.Choices)
+				revision = append(revision, string(raw))
+			}
+		}
 		for _, item := range []struct{ key, label string }{{"binding", "Production"}, {"previewBinding", "Sandbox"}} {
 			b, _ := s[item.key].(map[string]any)
-			if status != "archived" && siteText(s, "kind") == "shopify_storefront" {
+			if len(v.Choices) > 0 {
 				action, name := "bind", "mutation updateSiteStoreBinding"
 				if item.key == "previewBinding" {
 					action, name = "bindTest", "mutation updateSitePreviewBinding"
 				}
-				v.change(s, action, "Change "+strings.ToLower(item.label)+" store", "Enter an existing store ID. This changes the store used by "+strings.ToLower(item.label)+" immediately.", name, map[string]any{"siteId": full})
+				v.change(s, action, "Change "+strings.ToLower(item.label)+" store", "Choose an existing store. This changes the store used by "+strings.ToLower(item.label)+" immediately.", name, map[string]any{"siteId": full})
 			}
 			store := siteText(b, "storeId")
 			if store == "" {
@@ -319,7 +350,7 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 			if err != nil || !sameSiteID(siteText(rows[0], "id"), store) || "v1:accounts:account:"+owner != account {
 				return nil, inventoryDenied
 			}
-			v.fact(item.label, siteText(rows[0], "domain"))
+			v.fact(item.label, storeLabel(owner, memql.BareShortId(store), rows[0]))
 			v.fact(item.label+" API", siteText(rows[0], "apiVersion"))
 		}
 		prod, _ := s["binding"].(map[string]any)
@@ -544,4 +575,14 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 	raw, _ := json.Marshal(revision)
 	v.Revision = fmt.Sprintf("%x", sha256.Sum256(raw))
 	return v, nil
+}
+
+// The reporting pin identifies a development shop even on older store rows.
+// It changes only the label. It never confers access to sales.
+func storeLabel(account, id string, row map[string]any) string {
+	domain := siteText(row, "domain")
+	if domain != "" && (row["isDevelopment"] == true || os.Getenv("MEMQL_COMMERCE_DEVELOPMENT_STORE") == account+"/"+id+"/"+domain) {
+		return domain + " · Development store"
+	}
+	return domain
 }
