@@ -220,6 +220,7 @@ function selectField(f: Field, options: readonly { id: string; label: string }[]
 /** Each field: a text box with its label and hint, or a choice. Its value is what the state holds. */
 function fields(input: RoleInput): HTMLElement | null {
   const made = (input.step.fields ?? [])
+    .filter(f => !input.state.off?.includes("field." + f.id))
     .map((f) => (f.kind === "choice" ? choiceField(f, input) : textField(f, input)))
     .filter((e): e is HTMLElement => e !== null);
   if (!made.length) return null;

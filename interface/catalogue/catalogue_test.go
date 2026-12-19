@@ -310,7 +310,7 @@ func TestYourLookGivesTheSameNoticesOfPicks(t *testing.T) {
 func TestGeneratedAudience(t *testing.T) {
 	c, _ := Screen("deployables/sites")
 	for _, s := range c.Contents.Steps {
-		if s.ID == "audience" && s.Collection != nil && s.Figures != nil && len(s.Fields) == 2 {
+		if s.ID == "audience" && s.Collection != nil && s.Figures != nil && len(s.Fields) == 3 && s.Fields[2].ID == "source" {
 			return
 		}
 	}

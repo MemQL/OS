@@ -536,6 +536,23 @@
                 }
               ],
               "does": "selectMetric"
+            },
+            {
+              "id": "source",
+              "label": "Data source",
+              "kind": "choice",
+              "required": false,
+              "options": [
+                {
+                  "id": "live",
+                  "label": "Current"
+                },
+                {
+                  "id": "history",
+                  "label": "Legacy history"
+                }
+              ],
+              "does": "selectSource"
             }
           ],
           "actions": [
@@ -669,6 +686,23 @@
                 }
               ],
               "does": "selectDimension"
+            },
+            {
+              "id": "source",
+              "label": "Data source",
+              "kind": "choice",
+              "required": false,
+              "options": [
+                {
+                  "id": "live",
+                  "label": "Current"
+                },
+                {
+                  "id": "history",
+                  "label": "Legacy history"
+                }
+              ],
+              "does": "selectSource"
             }
           ],
           "actions": [
@@ -725,7 +759,7 @@
           "figures": {
             "id": "history",
             "label": "Trend",
-            "empty": "No consented measurements available."
+            "empty": "No visitor measurements available."
           }
         },
         {

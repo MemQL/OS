@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/MemQL/Engine/app"
 	"github.com/MemQL/Engine/core/id"
@@ -32,6 +33,12 @@ func wireHealth(w *app.Wiring, p *publisher, h *sites.Handler) error {
 			p.overview = store.ReadOverview
 		}
 		p.health = func(ctx context.Context, account, site, metric, after string) (map[string]any, error) {
+			if archived, ok := strings.CutPrefix(metric, "history-"); ok {
+				if after != "" {
+					return nil, errors.New("unexpected history continuation")
+				}
+				return store.ReadHistory(ctx, account, site, archived)
+			}
 			if health.AudienceMetric(metric) {
 				if os.Getenv("MEMQL_CONSENTED_AUDIENCE") != "on" {
 					return map[string]any{"coverage": "Visitor analytics are off. Request health is available."}, nil

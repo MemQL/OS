@@ -36,6 +36,7 @@ export function generatedFlow(
 ): Flow {
   let anchor = "", more = "";
   const clock = options.clock ?? systemClock;
+  let source = "live", livePeriod = "week";
   let period = "week", overview = "list", line = "", continuation = "";
   let healthMetric = model.metrics[0]!.id, visitorMetric = model.audience[0]!.id;
   let records: Item[] = [];
@@ -43,7 +44,7 @@ export function generatedFlow(
   let stopped = false, cancelRefresh = () => {};
   const schedule = () => {
     cancelRefresh();
-    if (stopped) return;
+    if (stopped || source === "history") return;
     cancelRefresh = clock.after(period==="day" ? 300000 : 900000,()=>{
       if (stopped) return;
       if (options.reports && !options.reports.visible()) return schedule();
@@ -157,8 +158,8 @@ export function generatedFlow(
       }
       if (does === "breakdowns" && at === "trend") {
         schedule();
-        core.show({items:ranked(),facts:{...state.facts,...reportFacts(rankings,period)},pieces:{figures:figures({windows:rankings},period)}});
-        core.go("audience",undefined,{metric,dimension});
+        core.show({items:ranked(),facts:{...state.facts,...reportFacts(rankings,period,source === "history")},pieces:{figures:figures({windows:rankings},period)}});
+        core.go("audience",undefined,{metric,dimension,source});
         return;
       }
       let requestedLine = "";
@@ -172,19 +173,19 @@ export function generatedFlow(
           values = {metric:at==="statistics" && ["p95","median"].includes(requestedLine) ? "latency" : requestedLine};
         }
       }
-      if (does === "selectDimension" && audience && model.dimensions.some(d => d.id === values.dimension)) {
+      if (does === "selectDimension" && source === "live" && audience && model.dimensions.some(d => d.id === values.dimension)) {
         dimension = values.dimension!;
         core.show({items:ranked()});
-        core.go(at,undefined,{metric,dimension});
+        core.go(at,undefined,{metric,dimension,source});
         return;
       }
       if (does === "selectPeriod" && (at === "statistics" || audience || accountReport)) {
         const current = state.pieces?.figures as { periods?: { id: string }[] } | undefined;
         if (values.period && periods.includes(values.period) && current?.periods?.some((p) => p.id === values.period)) {
           period = values.period;
-          try { options.reports?.remember(period); } catch { /* Tab-only preferences still work. */ }
+          try { if (source === "live") options.reports?.remember(period); } catch { /* Tab-only preferences still work. */ }
           schedule();
-          core.show({facts:{...state.facts,...reportFacts(rankings,period)},pieces:{figures:{...current,period}},
+          core.show({facts:{...state.facts,...reportFacts(rankings,period,source === "history")},pieces:{figures:{...current,period}},
             ...(audience ? {items:ranked()} : accountReport ? {items:overviewRows(records,rankings,period,overview,filter)} : {})});
         }
         return;
@@ -292,6 +293,14 @@ export function generatedFlow(
         ((does==="pagesnext" && pageNext) || (does==="pagesfirst" && pageStart))) {
         rankingCursor=does==="pagesnext"?pageNext:"";
         page="statistics";
+      } else if (does === "selectSource" && (audience || at === "statistics") &&
+                 !state.off?.includes("field.source") && (values.source === "live" || values.source === "history") && values.source !== source) {
+        page = "statistics";
+        source = values.source;
+        if (source === "history") {
+          livePeriod = period;
+          period = "week";
+        } else period = livePeriod;
       } else if (does === "reload" && audience) page = "statistics";
       else if (does === "record" && (at === "statistics" || audience)) page = "details";
       else if (does === "reload" && (at === "inventory" || at === "details" || at === "statistics" || at === "section")) page = at;
@@ -302,6 +311,10 @@ export function generatedFlow(
 
       await core.run(async ({ live }) => {
         cancelRefresh();
+        if (page !== "statistics" && source === "history") {
+          source = "live";
+          period = livePeriod;
+        }
         if (page==="statistics" && does==="reload") requestedLine=line;
         if (audience && (does==="reload" || does==="selectMetric") && pageStart) rankingCursor=continuation;
         continuation=rankingCursor;
@@ -330,7 +343,7 @@ export function generatedFlow(
         if (page === "inventory" && cursor) args.after = cursor;
         if (page === "inventory" && overview !== "list") args.metric = overview;
         if(page==="section" && !detail && anchor && model.sections.some(s=>s.id===section && s.detail)) args.after=anchor;
-        if (page === "statistics") args.metric = selected;
+        if (page === "statistics") args.metric = source === "history" ? "history-" + selected : selected;
         if(rankingCursor)args.after=rankingCursor;
         const part = { ...args, section, ...(detail ? { selection: detail } : {}) };
         if (does === "apply") {
@@ -363,7 +376,7 @@ export function generatedFlow(
           }
           next = valid(row.next) ? row.next : "";
           records=items;
-          const facts=reportFacts(rankings,period);
+          const facts=reportFacts(rankings,period,source === "history");
           for (const key of ["coverage","updated"]) if (reporting && typeof row[key]==="string") facts[key]=row[key];
           core.show({facts, items:reporting ? overviewRows(records,rankings,period,overview,filter) : items,
             pieces:reporting ? {figures:figures(row.summary,period)} : {},
@@ -429,16 +442,18 @@ export function generatedFlow(
           if (reporting) {
             if (model.metrics.some(m=>m.id===selected)) healthMetric=selected;
             line=selected==="latency" ? requestedLine==="median" ? "median" : "p95" : "";
-            Object.assign(facts,reportFacts(rankings,period));
+            Object.assign(facts,reportFacts(rankings,period,source === "history"));
           }
-          core.show({ facts, items, pieces: reporting ? {figures:figures(row.summary,period,line)} : {} });
+          const off = source === "history" ? ["field.dimension","collection.rankings","reload"] :
+            reporting && row.historyAllowed !== true ? ["field.source"] : [];
+          core.show({ facts, items, off, pieces: reporting ? {figures:figures(row.summary,period,line)} : {} });
         }
         scope = accountId;
         id = target;
         after = cursor;
         metric = selected;
-        if (page === "statistics" && model.audience.some(m => m.id === selected)) core.go("audience",undefined,{metric,dimension});
-        else core.go(page, undefined, page==="inventory" ? {overview,filter} : {metric});
+        if (page === "statistics" && model.audience.some(m => m.id === selected)) core.go("audience",undefined,{metric,dimension,source});
+        else core.go(page, undefined, page==="inventory" ? {overview,filter} : page==="statistics" ? {metric,source} : {metric});
         if (reporting) schedule();
       });
     },

@@ -290,6 +290,20 @@ func TestCustomDomainLive(t *testing.T) {
 		}
 		time.Sleep(time.Second)
 	}
+	archiveScope := map[string]any{"accountId": "self", "siteId": siteID, "metric": "history-requests"}
+	histSQL, err := os.ReadFile("deployables/health/history.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.ExecContext(ctx, string(histSQL)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.ExecContext(ctx, `INSERT INTO deployables_history SELECT 'v1:accounts:account:self',$1,current_date-i,64,0,0,123,0,array_fill(1::bigint,ARRAY[64]),NULL,NULL,NULL,NULL FROM generate_series(1,14) i`, siteID); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(fmt.Sprint(one(owner, "builtin deployableHealth", archiveScope)["summary"]), "previousStart") {
+		t.Fatal("missing owner history")
+	}
 	var count int
 	if err := db.QueryRowContext(ctx, "SELECT COALESCE(sum(requests),0) FROM deployables_request_health WHERE site_id=$1", siteID).Scan(&count); err != nil || count != 1 {
 		t.Fatalf("want exactly one public request, got %d (%v)", count, err)
@@ -311,6 +325,9 @@ func TestCustomDomainLive(t *testing.T) {
 		}
 		if _, err := exec(viewer, "builtin deployableSection", section); err == nil {
 			t.Fatal("outsider saw controls")
+		}
+		if _, err := exec(viewer, "builtin deployableHealth", archiveScope); err == nil {
+			t.Fatal("outsider saw history")
 		}
 		if _, err := exec(viewer, "builtin deployableHealth", scope); err == nil {
 			t.Fatal("outsider saw measurements")
@@ -335,6 +352,9 @@ func TestCustomDomainLive(t *testing.T) {
 	}
 	if one(viewer, "builtin deployableHealth", scope)["summary"] == nil {
 		t.Fatal("member cannot read health")
+	}
+	if _, err := exec(viewer, "builtin deployableHealth", archiveScope); err == nil {
+		t.Fatal("member missing health grant saw archive")
 	}
 	owner.mustRows(t, ctx, "groupMemberRemove", call(t, "builtin groupMemberRemove", member))
 	deny()

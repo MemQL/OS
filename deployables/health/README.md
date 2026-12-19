@@ -11,3 +11,22 @@ A visitor is counted once per browser identifier per UTC day. A new day or a gap
 Apply the idempotent `audience.sql` before upgrading a collector that already has the optional audience table. Country grouping is off by default. Only set `MEMQL_AUDIENCE_COUNTRY_PROXIES` to a comma-separated list of dedicated proxy CIDRs after verifying that those proxies always remove the incoming `X-MemQL-Visitor-Country` header and set a verified two-letter country code themselves. A forwarded address is never used as evidence. Unknown countries are omitted. The stored code is attributed to the first page seen for a daily visitor. No address is written.
 
 Run `make test`, `make test-web` and `make test-live LIVE_RUN=TestAudienceLive` using a disposable local test environment. Check authorization and daily deduplication before release. Never fill visitor gaps using request totals.
+
+## Finalized history
+
+The optional `history.sql` table is a separate account and website archive.
+An account owner can choose Legacy history on either per-site report when
+request reporting is enabled. The API accepts the usual metric prefixed by
+`history-`. No page cursor is accepted. The live collector never writes to it.
+
+Load only finalized, non-overlapping UTC days after checking the site mapping.
+Retain the 64 log-scale duration counts and leave all four audience values null
+on days before measurement. Check that each histogram sums to requests. Confirm
+both directions of the row comparison in one transaction. Do not import request
+logs, browser identifiers, URLs or store data.
+
+The last imported date anchors the 7, 30 and 90 day windows. Totals use
+observed days. A missing day in either period suppresses its comparison.
+Daily visitor counts can count a returning visitor on multiple days. Visits
+weight the period rates. The two response times use the combined original
+histogram. These estimates must stay separate from live opt-in measurements.

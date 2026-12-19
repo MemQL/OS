@@ -79,6 +79,7 @@ func (a readModel) contents() screen.Contents {
 	}
 	reportFacts := []screen.Fact{{ID: "range", Label: "Period (UTC)"}, {ID: "comparison", Label: "Previous period"}, {ID: "coverage", Label: "Coverage"}, {ID: "updated", Label: "Last reading (UTC)"}, {ID: "refresh", Label: "Automatic refresh"}}
 	siteFacts := append([]screen.Fact{{ID: "hostname", Label: a.Record}}, reportFacts...)
+	source := screen.Field{ID: "source", Kind: "choice", Label: "Data source", Does: "selectSource", Options: []screen.FieldOption{{ID: "live", Label: "Current"}, {ID: "history", Label: "Legacy history"}}}
 	var choices []screen.FieldOption
 	for _, m := range a.Metrics {
 		choices = append(choices, screen.FieldOption{ID: m.ID, Label: m.Label})
@@ -106,11 +107,11 @@ func (a readModel) contents() screen.Contents {
 		{ID: "value", Title: "Choose destination", Facts: []screen.Fact{{ID: "hostname", Label: a.Record}, {ID: "change", Label: "Change"}, {ID: "effect", Label: "Effect"}}, Fields: []screen.Field{{ID: "entry", Label: "Store ID", Kind: "text", Required: true, Validation: "storeId"}}, Notices: []screen.Notice{{ID: "invalid", Tone: "problem", Text: "Use the short ID of an existing store."}}, Actions: []screen.Action{action("prepare", "Review", "primary"), action("cancel", "Cancel", "secondary")}},
 		{ID: "review", Title: "Review change", Lead: "Confirm only after checking the website and the effect below.", Facts: []screen.Fact{{ID: "hostname", Label: a.Record}, {ID: "change", Label: "Change"}, {ID: "effect", Label: "Effect"}, {ID: "input", Label: "New value"}}, Actions: []screen.Action{action("apply", "Confirm change", "primary"), action("cancel", "Cancel", "secondary"), home}},
 		{ID: "statistics", Title: a.Measure, Facts: siteFacts,
-			Fields:  []screen.Field{{ID: "metric", Kind: "choice", Label: "Metric", Options: choices, Does: "selectMetric"}},
+			Fields:  []screen.Field{{ID: "metric", Kind: "choice", Label: "Metric", Options: choices, Does: "selectMetric"}, source},
 			Figures: &screen.Piece{ID: "history", Label: "History", Empty: "Measurements unavailable."}, Actions: []screen.Action{action("audience", "Visitor statistics", "primary"), action("record", "Back to details", "secondary"), refresh, home}},
 		{ID: "audience", Title: "Visitor statistics", Facts: siteFacts,
-			Fields:     []screen.Field{{ID: "metric", Kind: "choice", Label: "Metric", Options: options(a.Audience), Does: "selectMetric"}, {ID: "dimension", Kind: "choice", Label: "Breakdown", Options: options(a.Dimensions), Does: "selectDimension"}},
-			Figures:    &screen.Piece{ID: "history", Label: "Trend", Empty: "No consented measurements available."},
+			Fields:     []screen.Field{{ID: "metric", Kind: "choice", Label: "Metric", Options: options(a.Audience), Does: "selectMetric"}, {ID: "dimension", Kind: "choice", Label: "Breakdown", Options: options(a.Dimensions), Does: "selectDimension"}, source},
+			Figures:    &screen.Piece{ID: "history", Label: "Trend", Empty: "No visitor measurements available."},
 			Collection: &screen.Collection{ID: "rankings", Label: "Top results", Empty: "No breakdown for this period.", Actions: []screen.Action{action("drill", "View trend", "secondary"), action("pagesnext", "More pages", "secondary"), action("pagesfirst", "First page", "secondary")}},
 			Actions:    []screen.Action{action("health", "Request health", "primary"), action("record", "Back to details", "secondary"), refresh, home}},
 		{ID: "trend", Title: "Breakdown trend", Facts: []screen.Fact{{ID: "hostname", Label: a.Record}, {ID: "category", Label: "Breakdown"}, {ID: "result", Label: "Selection"}, {ID: "range", Label: "Period (UTC)"}, {ID: "comparison", Label: "Previous period"}, {ID: "coverage", Label: "Coverage"}}, Figures: &screen.Piece{ID: "trend-history", Label: "Trend", Empty: "No observations for this period."}, Actions: []screen.Action{action("breakdowns", "Back to visitor statistics", "primary"), home}},

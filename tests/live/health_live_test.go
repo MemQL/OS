@@ -217,3 +217,43 @@ func TestAudienceOverviewLive(t *testing.T) {
 		t.Fatal("missing scope")
 	}
 }
+
+func TestHistoryLive(t *testing.T) {
+	if os.Getenv("LIVE_SITES_HTTP") == "" {
+		t.Fatal("requires disposable nodes")
+	}
+	db := sql.OpenDB(pgdriver.NewConnector(pgdriver.WithDSN(os.Getenv("MEMQL_DATABASE_DSN"))))
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	schema, err := os.ReadFile("deployables/health/history.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if _, err = db.ExecContext(ctx, strings.Replace(string(schema), "CREATE TABLE IF NOT EXISTS", "CREATE TEMP TABLE", 1)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.ExecContext(ctx, `INSERT INTO deployables_history
+ SELECT 'a','one',current_date-i,64,0,0,123,0,array_fill(1::bigint,ARRAY[64]),4,5,6,2 FROM generate_series(1,14) i`); err != nil {
+		t.Fatal(err)
+	}
+	s := health.Store{DB: db}
+	for _, id := range []string{"requests", "visitors", "latency"} {
+		d, err := s.ReadHistory(ctx, "a", "one", id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if w := d["summary"].(health.Summary).Periods[0]; len(w.Series[0].Before) != 7 || id == "visitors" && *w.Counters[0].Value != 28 {
+			t.Fatal("archive series", id)
+		}
+		for _, scope := range [][2]string{{"a", "two"}, {"b", "one"}} {
+			d, err := s.ReadHistory(ctx, scope[0], scope[1], id)
+			if err != nil || d["summary"] != nil {
+				t.Fatal("wrong scope", err)
+			}
+		}
+	}
+	if _, err = db.ExecContext(ctx, "UPDATE deployables_history SET bounces=visits+1"); err == nil {
+		t.Fatal("impossible rates")
+	}
+}

@@ -286,3 +286,29 @@ test("overview filters never grant access and the period is the only saved repor
  visible=true;flow.dispose?.();clock.advance(900000);await settled();
  same(api.calls.length,n,"no refresh after disposal");
 });
+
+test("generated history keeps completed days apart from live data and resets on exit",async()=>{
+ const clock=fakePorts().clock;
+ const api=fakeApi({
+  myAccounts:rows({sessionAccountId:"self",accounts:[{accountId:"self"}]}),
+  deployableInventory:rows({records:[{id:"one",label:"Example"}]}),
+  deployableDetails:rows({id:"one"}),
+  deployableHealth:rows({id:"one",historyAllowed:true,summary:{windows:[{interval:"week",start:"2025-01-08T00:00:00Z",through:"2025-01-14T23:59:59Z",previousStart:"2025-01-01T00:00:00Z",previousEnd:"2025-01-07T23:59:59Z",totals:[],measures:[]}]}}),
+ });
+ const f=generatedFlow(apps[0]!,api,{openHome(){},signOut(){}},{clock});
+ await settled();
+ clock.advance(PAUSE_MS);await f.act("inspect",{},"one");
+ clock.advance(PAUSE_MS);await f.act("measure");
+ clock.advance(PAUSE_MS);await f.act("selectSource",{source:"history"});
+ same(api.calls.at(-1)?.includes('metric: "history-requests"'),true,"isolated request history");
+ same(f.state().facts?.range?.includes("progress"),false,"closed day");
+ same(f.state().facts?.comparison?.includes("01 Jan 2025"),true,"comparison");
+ const n=api.calls.length;clock.advance(1000000);await settled();
+ same(api.calls.length,n,"archive does not poll");
+ await f.act("audience");
+ same(api.calls.at(-1)?.includes('metric: "history-visitors"'),true,"visitor estimates");
+ same(f.state().off?.includes("field.dimension"),true,"no fictitious drilldown");
+ clock.advance(PAUSE_MS);await f.act("record");
+ clock.advance(PAUSE_MS);await f.act("measure");
+ same(api.calls.at(-1)?.includes('metric: "requests"'),true,"history did not leak");
+});

@@ -263,7 +263,7 @@ function mount(
     const step = stepOf(at);
     if (isPiece(role)) return makePiece(role, step);
     if (role === "collection") {
-      if (!step.collection) return null;
+      if (!step.collection || at.off?.includes("collection." + step.collection.id)) return null;
       list = makeList(step.collection, pressItem, (h, shown) =>
         plain.mount(h, shown.view, shown.state, () => {}, { mode: shown.mode, inert: true }));
       list.update(at.items ?? []);

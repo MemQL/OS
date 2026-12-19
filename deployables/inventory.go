@@ -21,6 +21,7 @@ type inventoryReader struct {
 	moderator    string
 	applications func(context.Context, string, string, string, string) ([]map[string]any, string, error)
 	history      func(context.Context, string, string) ([]map[string]any, string, error)
+	owner        bool
 	wholesale    bool
 	canCreate    bool
 	can          func(string) bool
@@ -64,10 +65,11 @@ func (p *publisher) inventoryCall(op string) func(context.Context, map[string]an
 		if err != nil {
 			return nil, err
 		}
-		member := false
+		member, owner := false, false
 		for _, m := range memberships {
 			if m.AccountID == account {
 				member = true
+				owner = m.Role == "owner"
 			}
 		}
 		account = "v1:accounts:account:" + account
@@ -77,7 +79,7 @@ func (p *publisher) inventoryCall(op string) func(context.Context, map[string]an
 		if err := failures.Err(); err != nil {
 			return nil, err
 		}
-		r := inventoryReader{applications: p.applicationPage, history: p.historyPage, read: func(ctx context.Context, name string, args map[string]any) ([]map[string]any, error) {
+		r := inventoryReader{owner: owner, applications: p.applicationPage, history: p.historyPage, read: func(ctx context.Context, name string, args map[string]any) ([]map[string]any, error) {
 			// A page is bounded by the named query. Never follow a cursor for a list.
 			q, err := parser.RenderCall("query "+name, args)
 			if err != nil {
@@ -212,6 +214,11 @@ func (r inventoryReader) one(ctx context.Context, account, id, metric string) (m
 	full := siteText(s, "id")
 	out := map[string]any{"id": id, "hostname": siteText(s, "hostname")}
 	if metric != "" {
+		historyAllowed := r.owner
+		if strings.HasPrefix(metric, "history-") && !historyAllowed {
+			return nil, inventoryDenied
+		}
+		out["historyAllowed"] = historyAllowed
 		if r.health == nil {
 			return nil, errors.New("health reader unavailable")
 		}

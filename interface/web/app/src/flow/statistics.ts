@@ -20,7 +20,7 @@ export function windowOf(windows: unknown, period: string) {
   return Array.isArray(windows) && windows.length <= 5 ? windows.find(w=>w?.interval===period) : undefined;
 }
 
-export function reportFacts(windows: unknown, period: string): Record<string,string> {
+export function reportFacts(windows: unknown, period: string, archived = false): Record<string,string> {
   const w = windowOf(windows,period);
   const from = instant(w?.start), to = instant(w?.through);
   if (!from || !to) return {};
@@ -29,9 +29,9 @@ export function reportFacts(windows: unknown, period: string): Record<string,str
   const sample = Array.isArray(observed) && observed.length ?
     " · " + observed.filter(p=>Number.isFinite(p?.value)).length + " of " + observed.length + " intervals observed" : "";
   return {
-    range: from + " – " + to + sample + ". Latest interval in progress.",
-    comparison: previous && end ? previous + " – " + end + " UTC" : "Waiting for observations across both periods.",
-    refresh: period === "day" ? "Every 5 minutes while visible" : "Every 15 minutes while visible",
+    range: from + " – " + to + sample + (archived ? ". Completed days." : ". Latest interval in progress."),
+    comparison: previous && end ? previous + " – " + end + " UTC" : archived ? "Two complete periods are unavailable for this measure." : "Waiting for observations across both periods.",
+    refresh: archived ? "Fixed history" : period === "day" ? "Every 5 minutes while visible" : "Every 15 minutes while visible",
   };
 }
 
