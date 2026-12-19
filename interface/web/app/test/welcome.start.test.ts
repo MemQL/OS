@@ -687,3 +687,112 @@ test("a signed-in mailbox can show a one-time code without replacing its own ses
     same(page.ended, [], "did not sign in");
   } finally { page.stop(); }
 });
+
+test("signed-out look changes are optional and start with the remembered sign-in style", async () => {
+  const previous = done({look:"tidy",kit:"lagoon",density:"compact",saved:true});
+  const { port, kept } = fakeWelcome({entry:previous});
+  const { shell, reads } = shellPorts(NO_SESSION,port);
+  const seen:string[] = [];
+  shell.identity.email = async op => {seen.push(op);return {ok:true,value:true};};
+  const page = run(placeAt("/deployables"), shell);
+  try {
+    await until("choices",()=>page.host.dataset.step==="methods");
+    ok(button(page.host,"Change the look"),"missing signed-out action");
+    press(page.host,"Email me a sign-in link");
+    const field = page.host.querySelector("input")!;
+    field.value = "draft@example.test";
+    field.dispatchEvent(new Event("input",{bubbles:true}));
+    press(page.host,"Change the look");
+    await until("choose again",()=>!!button(page.host,"Back to sign-in"));
+    ok(page.host.textContent?.includes("Sign-in on this browser only"),"scope of the choice");
+    press(page.host,"Back to sign-in");
+    await until("email",()=>page.host.dataset.step==="email");
+    same(page.host.querySelector("input")?.value,"draft@example.test","draft retained");
+    same(kept.writes,[],"no change on cancel");
+    press(page.host,"Change the look");
+    await until("try another",()=>!!button(page.host,"Edit look"));
+    press(page.host,"Edit look");
+    const dialog=document.querySelector("dialog.mw-editor")!;
+    const pick=(name:string)=>dialog.querySelector<HTMLSelectElement>('select[name="'+name+'"]')!;
+    same(pick("look").value,"tidy","existing style");
+    same(pick("kit").value,"lagoon","existing colors");
+    same(pick("density").value,"compact","existing spacing");
+    pick("density").value="roomy";
+    pick("density").dispatchEvent(new Event("change",{bubbles:true}));
+    press(dialog as HTMLElement,"Save changes");
+    await until("reopen email",()=>page.host.dataset.step==="email");
+    same(kept.writes.length,1,"one browser entry");
+    const entry=JSON.parse(kept.entry!);
+    same([entry.look,entry.kit,entry.density,entry.mode],["tidy","lagoon","roomy","dark"],"remembered edit");
+    ok(!kept.entry!.includes("draft@"),"no email saved");
+    same(kept.tab,null,"never mark for account save");
+    same(seen,["methods"],"no authentication calls");
+    same(reads.at(-1)?.[1]?.density,"roomy","redrawn email view");
+    same(page.ended,[],"no session");
+  } finally { page.stop(); }
+});
+
+test("a signed-out passkey user can return from the picker without overwriting an entry",async()=>{
+  const {port,kept}=fakeWelcome({entry:done()});
+  const {shell}=shellPorts(NO_SESSION,port);
+  const page=run(placeAt("/"),shell);
+  try{
+    await until("passkey",()=>page.host.dataset.step==="start");
+    ok(button(page.host,"Change the look"),"missing passkey action");
+    press(page.host,"Change the look");
+    await until("guide",()=>choices(page.host).length>0);
+    const tiles=page.host.querySelector<HTMLElement>(".mw-tiles")!;
+    same(getComputedStyle(tiles).display,"flex","picker uses its own wrapping layout, separate from the editor grid");
+    press(page.host,"Back to sign-in");
+    await until("restored",()=>page.host.dataset.step==="start");
+    same(kept.writes,[],"preserves selection");
+  }finally{page.stop();}
+});
+
+test("sign-in stays usable when the appearance guide is unavailable", async () => {
+  const {port,kept}=fakeWelcome({entry:done(),module:()=>Promise.reject(new Error("offline"))});
+  const {shell}=shellPorts(NO_SESSION,port);
+  shell.identity.email=async()=>({ok:true,value:true});
+  const page=run(placeAt("/"),shell);
+  try {
+    await until("methods",()=>page.host.dataset.step==="methods");
+    press(page.host,"Change the look");
+    await until("notice",()=>!!page.host.textContent?.includes("Couldn’t open appearance settings"));
+    press(page.host,"Email me a sign-in link");
+    same(page.host.dataset.step,"email","can sign in after a load error");
+    same(kept.writes,[],"no preference lost");
+  } finally {page.stop();}
+});
+
+test("sign-in hides the look action without a picker",async()=>{
+  const {shell}=shellPorts(NO_SESSION);
+  const page=run(placeAt("/deployables"),shell);
+  try {
+    await until("start",()=>page.host.dataset.step==="start");
+    ok(!button(page.host,"Change the look"),"no unavailable control");
+  }finally{page.stop();}
+});
+
+test("sign-in hands the latest visible style to the account loading screen",async()=>{
+  const {port}=fakeWelcome({entry:done({density:"compact",saved:true})});
+  const {shell}=shellPorts(NO_SESSION,port);
+  shell.views.read=async (_screen,wear)=>({ok:true,value:{...structuredClone(golden),density:wear?.density ?? "normal"}});
+  const host=stage(390);
+  let last:string|undefined;
+  const page=startShell(host,placeAt("/deployables"),shell,{signedIn:(_session,_out,_place,view)=>{last=view?.density;}});
+  try{
+    await until("passkey",()=>host.dataset.step==="start");
+    press(host,"Change the look");
+    await until("guide",()=>!!button(host,"Edit look"));
+    press(host,"Edit look");
+    const editor=document.querySelector<HTMLElement>("dialog.mw-editor")!;
+    const spacing=editor.querySelector<HTMLSelectElement>('select[name="density"]')!;
+    spacing.value="roomy";
+    spacing.dispatchEvent(new Event("change",{bubbles:true}));
+    press(editor,"Save changes");
+    await until("new spacing",()=>host.dataset.step==="start" && host.dataset.density==="roomy");
+    primaries(host)[0]!.click();
+    await until("signed in",()=>last!==undefined);
+    same(last,"roomy","latest visible density on session handoff");
+  }finally{page.stop();unstage();}
+});

@@ -253,9 +253,23 @@ export function startShell(host: HTMLElement, place: ShellPlace, ports: ShellPor
   let emailEnabled = false;
   let transfer = false, pending = false;
   const signInOn = async (fallback: View, mine: number) => {
-    const view = emailEnabled ? await viewOf("identity/email-sign-in", EMAIL_STEPS) : fallback;
+    const readSignIn = () => emailEnabled ? viewOf("identity/email-sign-in", EMAIL_STEPS) : viewOf("identity/sign-in", SIGN_IN_STEPS);
+    let view = emailEnabled ? await readSignIn() : fallback;
     if (!live(mine)) return;
-    const flow = signInFlow(ports, {
+    const port = ports.welcome;
+    const flow: Flow = signInFlow(ports, {
+      ...(port ? { changeLook: async (): Promise<boolean> => {
+        const opened = await welcomed(mine, port, Promise.resolve(view), async () => {
+          const next = await readSignIn();
+          if (!live(mine)) return;
+          // Use the same view during the account handoff that the person
+          // saw when they signed in, including an edit from this form.
+          view = next;
+          mount(view, flow);
+        });
+        if (!opened && live(mine) && !shown) mount(view, flow);
+        return opened;
+      }} : {}),
       signedIn(s) {
         try {
           enter(s, view);
@@ -267,7 +281,10 @@ export function startShell(host: HTMLElement, place: ShellPlace, ports: ShellPor
       },
     }, {enabled: emailEnabled, token: link, path: appPath, transfer, pending});
     link = undefined;
-    mount(view, flow);
+    const available = port ? view : { ...view, contents: { ...view.contents,
+      steps: view.contents.steps.map(step => ({...step, actions:step.actions?.filter(a => a.does !== "changeLook")})),
+    }};
+    mount(available, flow);
   };
 
   /**
@@ -278,7 +295,7 @@ export function startShell(host: HTMLElement, place: ShellPlace, ports: ShellPor
    * someone who already has an account. Nothing is written when the loads
    * fail or are late, so the next visit tries again.
    */
-  const welcomed = async (mine: number, port: WelcomePort, viewing: Promise<View>): Promise<boolean> => {
+  const welcomed = async (mine: number, port: WelcomePort, viewing: Promise<View>, resumeForm?: () => Promise<void>): Promise<boolean> => {
     const loaded = await loadWelcome(port, ports.clock);
     if (!loaded || !live(mine)) return false;
     const { doc } = loaded;
@@ -287,6 +304,10 @@ export function startShell(host: HTMLElement, place: ShellPlace, ports: ShellPor
     try {
       welcome = loaded.welcome.start(host, {
         doc,
+        ...(resumeForm ? {
+          revisit: kept.state === "done" ? { applied: kept, way: kept.way } : {},
+          mode: mode(),
+        } : {}),
         way: ports.way,
         wearSkin(id) {
           const look = doc.looks.find((l) => l.id === id);
@@ -301,6 +322,15 @@ export function startShell(host: HTMLElement, place: ShellPlace, ports: ShellPor
         done(outcome) {
           if (ended || !live(mine)) return;
           ended = true;
+          if (resumeForm) {
+            if (outcome.kind === "finished") {
+              const entry = doneEntry(outcome.result, ports.clock.now(), mode());
+              try { port.keep.write(entry); } catch { /* Still apply it in this tab. */ }
+              kept = readEntry(entry);
+            }
+            void resumeForm().catch(reportError);
+            return;
+          }
           const entry = outcome.kind === "finished" ? doneEntry(outcome.result, ports.clock.now()) : skippedEntry(ports.clock.now());
           try {
             // Put off, which only a later visit offers, leaves the browser as it was.

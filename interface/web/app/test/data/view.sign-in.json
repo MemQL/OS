@@ -14,12 +14,25 @@
         "id": "start",
         "title": "Sign in",
         "lead": "Use the passkey saved on this device.",
+        "notices": [
+          {
+            "id": "lookload",
+            "tone": "problem",
+            "text": "Couldn’t open appearance settings. Check your connection and try again."
+          }
+        ],
         "actions": [
           {
             "id": "passkey",
             "label": "Continue with a passkey",
             "weight": "primary",
             "does": "passkeySignIn"
+          },
+          {
+            "id": "changelook",
+            "label": "Change the look",
+            "weight": "quiet",
+            "does": "changeLook"
           }
         ]
       },

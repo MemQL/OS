@@ -88,7 +88,7 @@ func TestSignInSteps(t *testing.T) {
 	}
 	start := step(t, c, "start")
 	want := screen.Action{ID: "passkey", Label: "Continue with a passkey", Weight: "primary", Does: "passkeySignIn"}
-	if len(start.Actions) != 1 || start.Actions[0] != want {
+	if len(start.Actions) != 2 || start.Actions[0] != want {
 		t.Fatalf("start's actions = %+v", start.Actions)
 	}
 }
@@ -122,5 +122,25 @@ func TestEmailTransferIsGeneratedWithARequiredCode(t *testing.T) {
 	f := step(t, c, "await-code").Fields[0]
 	if !f.Required || f.Kind != "code" || f.Validation != "eightDigits" || step(t, c, "other-browser").Actions[0].Does != "generateCode" || step(t, c, "show-code").Facts[0].ID != "code" {
 		t.Fatal("missing code flow")
+	}
+}
+
+func TestSignedOutAppearanceAction(t *testing.T) {
+	for name, ids := range map[string][]string{"identity/sign-in": {"start"}, "identity/email-sign-in": {"methods", "email"}} {
+		c := get(t, name)
+		for _, s := range c.Steps {
+			found := false
+			for _, a := range s.Actions {
+				if a.Does == "changeLook" {
+					if a.Label != "Change the look" || a.Weight != "quiet" || found {
+						t.Fatalf("unexpected look action on %s", s.ID)
+					}
+					found = true
+				}
+			}
+			if found != slices.Contains(ids, s.ID) {
+				t.Errorf("appearance availability on %s/%s", name, s.ID)
+			}
+		}
 	}
 }

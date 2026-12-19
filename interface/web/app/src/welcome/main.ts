@@ -93,6 +93,8 @@ export interface WelcomeDeps {
    * way back. Without later, the first visit's steps; with it, a check-in.
    */
   signedIn?: SignedIn;
+  /** A return from sign-in. Only the invoking browser keeps the choice. */
+  revisit?: { applied?: Applied; way?: string };
   /** Absent by default. The editor calls this only after an explicit request. */
   suggest?: Suggest;
   validateRequest?: (value: string) => string;
@@ -127,7 +129,7 @@ export function start(host: HTMLElement, deps: WelcomeDeps): { stop(): void } {
   const later = deps.later !== undefined;
   const signedIn = deps.signedIn;
   /** A visit with no opening: a check-in, or any signed-in visit. */
-  const bare = later || signedIn !== undefined;
+  const bare = later || signedIn !== undefined || !!deps.revisit;
   const need = later ? LATER_PICKS : NEED;
   const after = deps.after ?? ((ms: number, run: () => void) => {
     const timer = setTimeout(run, ms);
@@ -140,7 +142,7 @@ export function start(host: HTMLElement, deps: WelcomeDeps): { stop(): void } {
    * waits at step i, so going back loses nothing, and the same answer again
    * keeps the steps dealt after it.
    */
-  const trail: Visit[] = [deps.later ? beginLater(doc, deps.seed, deps.later) : begin(doc, deps.seed, deps.signedIn?.applied)];
+  const trail: Visit[] = [deps.later ? beginLater(doc, deps.seed, deps.later) : begin(doc, deps.seed, signedIn?.applied ?? deps.revisit?.applied)];
   /** The step shown, or shown last. */
   let at = 0;
   /** The option chosen on the step shown and not answered yet. */
@@ -178,6 +180,9 @@ export function start(host: HTMLElement, deps: WelcomeDeps): { stop(): void } {
   progress.setAttribute("role", "status");
   const aside = el("div", "mw-aside");
   const frame = el("div", "mw", el("header", "mw-head", brand, progress, aside));
+  if (deps.revisit) {
+    frame.append(el("p", "mw-local-choice", "Sign-in on this browser only. Your account settings stay the same."));
+  }
   let main: HTMLElement | undefined;
   let worn = "";
 
@@ -213,6 +218,7 @@ export function start(host: HTMLElement, deps: WelcomeDeps): { stop(): void } {
       progress.replaceChildren();
       aside.replaceChildren(...(shown?.view === "opening" ? [action("known", "quiet", words.known)] : []));
       if (shown?.view==="opening") aside.append(edit);
+      if (shown?.view === "result" && deps.revisit) aside.append(action("notNow", "quiet", "Back to sign-in"));
       return;
     }
     const b = picksBefore(at);
@@ -225,9 +231,9 @@ export function start(host: HTMLElement, deps: WelcomeDeps): { stop(): void } {
     if (!count.isConnected || progress.childElementCount !== (past ? 3 : 2)) {
       progress.replaceChildren(count, pips, ...(past ? [el("span", "mw-optional", words.pick.optional)] : []));
     }
-    const out = later ? "notNow" : b < need ? (signedIn ? "notNow" : "known") : "";
+    const out = later || deps.revisit ? "notNow" : b < need ? (signedIn ? "notNow" : "known") : "";
     if ((aside.firstElementChild as HTMLElement | null)?.dataset.act !== out) {
-      aside.replaceChildren(...(out ? [action(out, "quiet", out === "known" ? words.known : words.notNow)] : []));
+      aside.replaceChildren(...(out ? [action(out, "quiet", deps.revisit ? "Back to sign-in" : out === "known" ? words.known : words.notNow)] : []));
     }
     if (shown.view==="pick") aside.append(edit); else edit.remove();
   };
@@ -455,7 +461,10 @@ export function start(host: HTMLElement, deps: WelcomeDeps): { stop(): void } {
         // Direct editing starts at the saved combination. Unconfirmed
         // answers on the guided path remain untouched if the editor closes.
         const base = signedIn?.current ? beginLater(doc, deps.seed, signedIn.current) : v;
-        editing=editor(doc, shots, result(base), async r=>{
+        const current = result(base);
+        const way = deps.revisit?.way;
+        if (way && doc.kinds.find(k=>k.id==="signin")?.ways.some(w=>w.id===way)) current.ways["signin"] = way;
+        editing=editor(doc, shots, current, async r=>{
           if(signedIn)return signedIn.save(r);
           end({kind:"finished",result:r});
           return undefined;

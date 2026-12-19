@@ -35,7 +35,7 @@ export function editor(
   const title = el("h1", "", "Edit look");
   const modal = el("dialog", "mw-editor");
   modal.setAttribute("aria-label", "Edit look");
-  const controls = el("div", "mw-options");
+  const controls = el("div", "mw-editor-fields");
   const picture = el("div", "mw-sample");
   const caption = el("p");
   const note = el("p");

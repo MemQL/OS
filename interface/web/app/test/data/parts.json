@@ -12,12 +12,25 @@
           "id": "start",
           "title": "Sign in",
           "lead": "Use the passkey saved on this device.",
+          "notices": [
+            {
+              "id": "lookload",
+              "tone": "problem",
+              "text": "Couldn’t open appearance settings. Check your connection and try again."
+            }
+          ],
           "actions": [
             {
               "id": "passkey",
               "label": "Continue with a passkey",
               "weight": "primary",
               "does": "passkeySignIn"
+            },
+            {
+              "id": "changelook",
+              "label": "Change the look",
+              "weight": "quiet",
+              "does": "changeLook"
             }
           ]
         },
@@ -294,6 +307,11 @@
               "id": "server",
               "tone": "problem",
               "text": "Something went wrong on our side. Try again in a moment."
+            },
+            {
+              "id": "lookload",
+              "tone": "problem",
+              "text": "Couldn’t open appearance settings. Check your connection and try again."
             }
           ],
           "actions": [
@@ -308,6 +326,12 @@
               "label": "Email me a sign-in link",
               "weight": "secondary",
               "does": "emailSignIn"
+            },
+            {
+              "id": "changelook",
+              "label": "Change the look",
+              "weight": "quiet",
+              "does": "changeLook"
             }
           ]
         },
@@ -315,6 +339,13 @@
           "id": "email",
           "title": "Sign in by email",
           "lead": "Use the email address on your account.",
+          "notices": [
+            {
+              "id": "lookload",
+              "tone": "problem",
+              "text": "Couldn’t open appearance settings. Check your connection and try again."
+            }
+          ],
           "fields": [
             {
               "id": "email",
@@ -336,6 +367,12 @@
               "label": "Back",
               "weight": "quiet",
               "does": "backEmail"
+            },
+            {
+              "id": "changelook",
+              "label": "Change the look",
+              "weight": "quiet",
+              "does": "changeLook"
             }
           ]
         },
@@ -10666,12 +10703,25 @@
             "id": "start",
             "title": "Sign in",
             "lead": "Use the passkey saved on this device.",
+            "notices": [
+              {
+                "id": "lookload",
+                "tone": "problem",
+                "text": "Couldn’t open appearance settings. Check your connection and try again."
+              }
+            ],
             "actions": [
               {
                 "id": "passkey",
                 "label": "Continue with a passkey",
                 "weight": "primary",
                 "does": "passkeySignIn"
+              },
+              {
+                "id": "changelook",
+                "label": "Change the look",
+                "weight": "quiet",
+                "does": "changeLook"
               }
             ]
           },

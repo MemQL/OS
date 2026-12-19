@@ -106,7 +106,7 @@ function stamp(ms: number): string {
  * system says until the person chooses a mode, and not yet saved to a person.
  * It names nobody: no name, address, token, code or identifier.
  */
-export function doneEntry(result: Picked, at: number): string {
+export function doneEntry(result: Picked, at: number, localMode?: Mode): string {
   const way = result.ways["signin"];
   return JSON.stringify({
     v: 1,
@@ -114,12 +114,14 @@ export function doneEntry(result: Picked, at: number): string {
     look: result.look,
     kit: result.kit,
     density: result.density,
-    mode: "auto",
+    mode: localMode ?? "auto",
     ...(way === undefined ? {} : { way }),
     taste: result.taste,
     picks: result.picks,
     at: stamp(at),
-    saved: false,
+    // An edit from sign-in belongs to this browser. Never queue it for
+    // an account write when someone signs in on a shared device.
+    saved: localMode !== undefined,
   });
 }
 

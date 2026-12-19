@@ -42,6 +42,12 @@
           "label": "Email me a sign-in link",
           "weight": "secondary",
           "does": "emailSignIn"
+        },
+        {
+          "id": "changelook",
+          "label": "Change the look",
+          "weight": "quiet",
+          "does": "changeLook"
         }
       ],
       "notices": [
@@ -69,6 +75,11 @@
           "id": "server",
           "tone": "problem",
           "text": "Something went wrong on our side. Try again in a moment."
+        },
+        {
+          "id": "lookload",
+          "tone": "problem",
+          "text": "Couldn’t open appearance settings. Check your connection and try again."
         }
       ]
     },
@@ -88,6 +99,12 @@
           "label": "Back",
           "weight": "quiet",
           "does": "backEmail"
+        },
+        {
+          "id": "changelook",
+          "label": "Change the look",
+          "weight": "quiet",
+          "does": "changeLook"
         }
       ],
       "fields": [
@@ -97,6 +114,13 @@
           "kind": "email",
           "required": true,
           "autofill": "email"
+        }
+      ],
+      "notices": [
+        {
+          "id": "lookload",
+          "tone": "problem",
+          "text": "Couldn’t open appearance settings. Check your connection and try again."
         }
       ]
     },

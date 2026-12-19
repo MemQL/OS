@@ -11,7 +11,7 @@ export const SIGN_IN_STEPS: readonly string[] = ["start", "waiting", "finishing"
 export const EMAIL_STEPS = ["waiting", "finishing", "methods", "email", "sent", "confirm", "email-problem", "sending", "await-code", "other-browser", "show-code", "code-ended"];
 
 /** The sign-in flow. It ends by handing the session to ends.signedIn. */
-export function signInFlow(ports: Ports, ends: { signedIn(session: Session): void }, options?: {enabled: boolean; token?: string; path?: string; transfer?: boolean; pending?: boolean}): Flow {
+export function signInFlow(ports: Ports, ends: { signedIn(session: Session): void; changeLook?(): Promise<boolean> }, options?: {enabled: boolean; token?: string; path?: string; transfer?: boolean; pending?: boolean}): Flow {
   const { identity, passkey } = ports;
 
   const mail = options?.enabled ? identity.email : undefined;
@@ -39,8 +39,24 @@ export function signInFlow(ports: Ports, ends: { signedIn(session: Session): voi
     core.show({facts:{}});
     core.go("code-ended", undefined, {});
   };
+  let choosing = false;
   const flow = makeFlow(ports.clock, initial, ["waiting", "finishing", "sending"], async (core, does, values) => {
     const at = core.state().step;
+    if (choosing) return;
+    if (does === "changeLook" && ends.changeLook && (at === first || (mail && at === "email"))) {
+      // Keep only an email draft in this flow. No sign-in fragment, code
+      // or field value is passed to the picker or the browser preference.
+      const draft: Record<string,string> = {};
+      if (at === "email" && values.email) draft.email = values.email;
+      core.go(at, undefined, draft);
+      choosing = true;
+      try {
+        if (!(await ends.changeLook())) core.go(at, {id:"lookload"}, draft);
+      } finally {
+        choosing = false;
+      }
+      return;
+    }
     if (mail) {
       if (does === "enterCode" && at === "sent" && transfer) return core.go("await-code", undefined, {});
       if (does === "backToLink" && at === "await-code") return core.go("sent", undefined, {});
