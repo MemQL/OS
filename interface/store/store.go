@@ -18,6 +18,7 @@ import (
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/Engine/dsl"
 
+	"github.com/MemQL/OS/discovery"
 	"github.com/MemQL/OS/interface/catalogue"
 )
 
@@ -73,7 +74,7 @@ func init() {
 			return nil, errors.New("the interface store requires the instance engine")
 		}
 		return &service{
-			people: engine, rows: engineRows{engine}, now: time.Now,
+			engine: engine, people: engine, rows: engineRows{engine}, now: time.Now,
 			screens: catalogue.Screen, brandName: fallbackName(os.Getenv("MEMQL_IDENTITY_BRAND_NAME")),
 		}, nil
 	})
@@ -82,6 +83,7 @@ func init() {
 // service runs the operations. Its reader and its brands are set by the
 // wiring.
 type service struct {
+	engine  *memql.MemQLEngine
 	fleet   completions
 	people  people
 	rows    rows
@@ -137,6 +139,12 @@ func (s *service) Capabilities() []memql.IntegrationCapability {
 		v, err := s.viewRead(ctx, args)
 		return v.Screen, v, err
 	})
+	for _, name := range []string{"myApps", "appForMe", "appDiscoveryGaps"} {
+		add(name, func(ctx context.Context, args map[string]any) (string, any, error) {
+			answer, err := discovery.Read(ctx, s.engine, name, args)
+			return name, answer, err
+		})
+	}
 	return caps
 }
 

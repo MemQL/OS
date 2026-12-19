@@ -103,28 +103,9 @@ func (p *provider) statistics(ctx context.Context, args map[string]any, _ int) (
 	if !slices.Contains(intervals, period) {
 		return nil, memql.ErrInvalidArgument
 	}
-	read := func(ctx context.Context, name string, args map[string]any) (map[string]any, error) {
-		query, err := parser.RenderCall("query "+name, args)
-		if err != nil {
-			return nil, deny
-		}
-		r, err := e.Execute(ctx, query)
-		if err != nil || r == nil {
-			return nil, deny
-		}
-		rows := memql.MaterializeRows(r.OutputPayload())
-		if len(rows) != 1 {
-			return nil, deny
-		}
-		return rows[0], nil
-	}
 	site, placement := field(args, "siteId"), field(args, "placement")
-	store, shared, err := resolve(ctx, read, account, site, placement)
+	store, shared, err := p.reportTarget(ctx, account, site, placement)
 	if err != nil || failures.Err() != nil {
-		return nil, deny
-	}
-	store, ok := reportStore(store)
-	if !ok {
 		return nil, deny
 	}
 	now := time.Now().UTC()
@@ -163,4 +144,36 @@ func reportStore(s Store) (Store, bool) {
 		s.Development = true
 	}
 	return s, true
+}
+
+// reportTarget checks the selected site, account, binding and store pin.
+// It never opens a collector snapshot or produces sales data.
+func (p *provider) reportTarget(ctx context.Context, account, site, placement string) (Store, bool, error) {
+	e := p.engine
+	deny := memql.ErrCapabilityNotHeld
+	read := func(ctx context.Context, name string, args map[string]any) (map[string]any, error) {
+		query, err := parser.RenderCall("query "+name, args)
+		if err != nil {
+			return nil, deny
+		}
+		r, err := e.Execute(ctx, query)
+		if err != nil || r == nil {
+			return nil, deny
+		}
+		rows := memql.MaterializeRows(r.OutputPayload())
+		if len(rows) != 1 {
+			return nil, deny
+		}
+		return rows[0], nil
+	}
+
+	store, shared, err := resolve(ctx, read, account, site, placement)
+	if err != nil {
+		return Store{}, false, deny
+	}
+	store, ok := reportStore(store)
+	if !ok {
+		return Store{}, false, deny
+	}
+	return store, shared, nil
 }

@@ -45,6 +45,19 @@ type inventoryPage struct {
 var inventoryID = regexp.MustCompile("^[a-zA-Z0-9_-]{1,128}$")
 var inventoryDenied = memql.ErrCapabilityNotHeld
 
+func (p *publisher) inventoryRead(ctx context.Context, name string, args map[string]any) ([]map[string]any, error) {
+	// A page is bounded by the named query. Never follow a cursor for a list.
+	q, err := parser.RenderCall("query "+name, args)
+	if err != nil {
+		return nil, err
+	}
+	result, err := p.engine.Execute(ctx, q)
+	if err != nil || result == nil {
+		return nil, err
+	}
+	return memql.MaterializeRows(result.OutputPayload()), nil
+}
+
 func (p *publisher) inventoryCall(op string) func(context.Context, map[string]any, int) ([]memorynodes.MemoryNode, error) {
 	return func(ctx context.Context, args map[string]any, _ int) ([]memorynodes.MemoryNode, error) {
 		e, ok := p.engine.(*memql.MemQLEngine)
@@ -81,18 +94,7 @@ func (p *publisher) inventoryCall(op string) func(context.Context, map[string]an
 		if err := failures.Err(); err != nil {
 			return nil, err
 		}
-		r := inventoryReader{owner: owner, applications: p.applicationPage, history: p.historyPage, read: func(ctx context.Context, name string, args map[string]any) ([]map[string]any, error) {
-			// A page is bounded by the named query. Never follow a cursor for a list.
-			q, err := parser.RenderCall("query "+name, args)
-			if err != nil {
-				return nil, err
-			}
-			result, err := p.engine.Execute(ctx, q)
-			if err != nil || result == nil {
-				return nil, err
-			}
-			return memql.MaterializeRows(result.OutputPayload()), nil
-		}, health: p.health, canCreate: p.capable(ctx, account, auth.VerbCreate, auth.ResourceData), wholesale: p.capable(ctx, account, "read", "app:wholesale"), preview: sandboxMember(memberships, account), can: func(resource string) bool {
+		r := inventoryReader{owner: owner, applications: p.applicationPage, history: p.historyPage, read: p.inventoryRead, health: p.health, canCreate: p.capable(ctx, account, auth.VerbCreate, auth.ResourceData), wholesale: p.capable(ctx, account, "read", "app:wholesale"), preview: sandboxMember(memberships, account), can: func(resource string) bool {
 			if resource == partPrefix+"sales" && !business.Allows(account, user) {
 				return false
 			}

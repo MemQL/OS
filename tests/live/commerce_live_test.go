@@ -21,6 +21,7 @@ import (
 func TestCommerceLive(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
+	t.Setenv("MEMQL_FLEET", "")
 	t.Setenv("MEMQL_DATABASE_DSN", dbtest.EmptyDatabase(t, "sales"))
 	t.Setenv("MEMQL_FILE_STORAGE_DIR", t.TempDir())
 	dir := t.TempDir()
@@ -31,6 +32,10 @@ func TestCommerceLive(t *testing.T) {
 	_, _, api := startSourceTestNode(t, ctx, "bff")
 	owner := claimOwner(t, ctx, identity)
 	owner.connect(t, ctx, api)
+	if strings.Contains(discoveryRead(t, ctx, owner, "myApps", nil), `"id":"fleet"`) {
+		t.Error("registered but disabled app offered")
+	}
+	discoveryDenied(t, ctx, owner, "appForMe", map[string]any{"app": "fleet"})
 	viewer := enrol(t, ctx, identity, owner, "viewer")
 	viewer.connect(t, ctx, api)
 	files, err := filestore.OpenDir(os.Getenv("MEMQL_FILE_STORAGE_DIR"))
@@ -45,6 +50,12 @@ func TestCommerceLive(t *testing.T) {
 	mut("createSite", map[string]any{"siteId": "shop", "hostname": "sales.example.test", "accountId": "self", "kind": "shopify_storefront", "bundleRef": ref, "status": "live"})
 	mut("createStore", map[string]any{"storeId": "alpha", "domain": "sample.myshopify.com", "isDevelopment": true})
 	mut("updateSiteStoreBinding", map[string]any{"siteId": "shop", "storeId": "alpha"})
+	for _, id := range []string{"shop", "missing"} {
+		result := discoveryRead(t, ctx, owner, "appForMe", map[string]any{"app": "deployables", "recordId": id})
+		if strings.Contains(result, "deployableDetails.read") != (id == "shop") {
+			t.Errorf("incorrect site discovery for %s", id)
+		}
+	}
 	args := map[string]any{"accountId": "self", "siteId": "shop", "period": "week", "placement": "production"}
 	const name = "commerceStatistics"
 	read := func() map[string]any {
@@ -64,6 +75,18 @@ func TestCommerceLive(t *testing.T) {
 	}
 	grant := fmt.Sprintf("%x", sha256.Sum256([]byte("self/"+strings.TrimPrefix(id, "v1:identity:user:"))))
 	t.Setenv("MEMQL_COMMERCE_READERS_SHA256", grant)
+	overview := discoveryRead(t, ctx, owner, "appForMe", map[string]any{"app": "commerce"})
+	if !strings.Contains(overview, `"placements":["production","sandbox"]`) || strings.Contains(overview, "commerceStatistics") {
+		t.Error("missing placement selector or premature report")
+	}
+	discoveryDenied(t, ctx, owner, "appForMe", map[string]any{"app": "commerce", "recordId": "shop", "placement": "invalid"})
+	discoverySales := func(placement string) bool {
+		t.Helper()
+		return strings.Contains(discoveryRead(t, ctx, owner, "appForMe", map[string]any{"app": "commerce", "recordId": "shop", "placement": placement}), "commerceStatistics")
+	}
+	if !discoverySales("production") || discoverySales("sandbox") {
+		t.Fatal("discovery ignored placement binding")
+	}
 	if r := read(); r["summary"] != nil || r["state"] != "unavailable" {
 		t.Fatal("fabricated sales")
 	}
@@ -108,14 +131,30 @@ func TestCommerceLive(t *testing.T) {
 	viewer.signIn(t, ctx, identity, "member")
 	viewer.connect(t, ctx, api)
 	checkPlacements(viewer, "null")
+	viewerSite := discoveryRead(t, ctx, viewer, "appForMe", map[string]any{"app": "deployables", "recordId": "shop"})
+	if !strings.Contains(viewerSite, "deployableDetails.read") {
+		t.Error("viewer can execute details but discovery omitted the read")
+	}
+	if strings.Contains(viewerSite, "commerceStatistics") {
+		t.Error("site read implied sales")
+	}
 	dev := enrol(t, ctx, identity, owner, "developer")
 	owner.mustRows(t, ctx, "groupMemberAdd", call(t, "builtin groupMemberAdd", map[string]any{"groupId": "acct-self", "userId": "developer-one"}))
 	dev.signIn(t, ctx, identity, "member")
 	dev.connect(t, ctx, api)
 	checkPlacements(dev, "null")
+	if !strings.Contains(discoveryRead(t, ctx, dev, "appDiscoveryGaps", nil), "unreviewed task") {
+		t.Error("developer report unavailable")
+	}
+	discoveryDenied(t, ctx, dev, "appForMe", map[string]any{"app": "commerce"})
+	discoveryDenied(t, ctx, viewer, "appForMe", map[string]any{"app": "commerce"})
+	if !discoverySales("sandbox") {
+		t.Fatal("new binding missing from discovery")
+	}
 	reject(dev)
 	t.Setenv("MEMQL_COMMERCE_READERS_SHA256", "")
 	checkPlacements(owner, "null")
+	discoveryDenied(t, ctx, owner, "appForMe", map[string]any{"app": "commerce", "recordId": "shop", "placement": "production"})
 	reject(owner)
 	t.Setenv("MEMQL_COMMERCE_READERS_SHA256", grant)
 	checkPlacements(owner, `["production","sandbox"]`)

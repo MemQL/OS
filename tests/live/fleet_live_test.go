@@ -232,6 +232,12 @@ func TestFleetLive(t *testing.T) {
 	if e := db.QueryRowContext(ctx, "SELECT count(*) FROM fleet_call WHERE payload LIKE '%fleet-synthetic-canary%' OR payload LIKE '%example%'").Scan(&rows); e != nil || rows != 0 {
 		t.Fatal("content retained")
 	}
+	canRename := func() bool {
+		return strings.Contains(discoveryRead(t, ctx, owner, "appForMe", map[string]any{"app": "fleet", "recordId": id}), "fleetRename.rename")
+	}
+	if !canRename() {
+		t.Error("missing own machine rename")
+	}
 	must("fleetRename", fm{"id": id, "name": "secondary"})
 	if !strings.Contains(fmt.Sprint(must("fleetMachines", nil)["machines"]), "secondary") {
 		t.Fatal("rename")
@@ -349,6 +355,9 @@ func TestFleetLive(t *testing.T) {
 		t.Fatal("offline machine")
 	}
 	must("fleetRevoke", fm{"id": id})
+	if canRename() {
+		t.Error("offered rename after revocation")
+	}
 	for _, route := range []string{"work", "bye", path + "alive", path + "answer"} {
 		if st, _ := post(other, "os.test", route, key, work); st == 200 {
 			t.Fatal("revocation")

@@ -1,0 +1,22 @@
+package email
+
+import (
+	"context"
+
+	"github.com/MemQL/OS/discovery"
+)
+
+func init() {
+	// Connection credentials require their own protected channel. Only the
+	// signed-in owner may see this administration area.
+	discovery.Register(discovery.App{
+		ID: "email", Domain: "email", Name: "Email", Provider: "email",
+		Purpose:  "Configure delivery using the protected connection settings.",
+		Resource: "app:email/connection", Verb: "execute", Dedicated: true,
+		Excluded: map[string]string{"emailSetConnection": "dedicated handler required", "emailOperationSweep": "automation only"},
+		Check: func(ctx context.Context, r discovery.Request) bool {
+			_, err := connectionOwner(ctx)
+			_, ok := r.Engine.DiscoverableFunction(ctx, "emailSetConnection")
+			return err == nil && ok && r.Session.Account.Primary
+		}})
+}
