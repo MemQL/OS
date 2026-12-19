@@ -72,6 +72,7 @@ type Step struct {
 	Facts      []Fact      `json:"facts,omitempty"` // at most 8
 	Notices    []Notice    `json:"notices,omitempty"`
 	Fields     []Field     `json:"fields,omitempty"`
+	Submit     string      `json:"submit,omitempty"` // step action id, defaults to the primary action
 	Actions    []Action    `json:"actions,omitempty"`
 	Collection *Collection `json:"collection,omitempty"`
 	Figures    *Piece      `json:"figures,omitempty"`  // counters and charts
@@ -160,14 +161,15 @@ type Notice struct {
 // Field is a text box, or a pick among options. Kind is text, email, code or
 // choice; only a choice has options or does.
 type Field struct {
-	ID       string        `json:"id"`
-	Label    string        `json:"label"`
-	Kind     string        `json:"kind"`
-	Required bool          `json:"required"`
-	Autofill string        `json:"autofill,omitempty"`
-	Hint     string        `json:"hint,omitempty"`
-	Options  []FieldOption `json:"options,omitempty"` // none, or 2 to 8; with none the flow supplies them
-	Does     string        `json:"does,omitempty"`    // what the flow does when the pick changes
+	ID         string        `json:"id"`
+	Label      string        `json:"label"`
+	Kind       string        `json:"kind"`
+	Required   bool          `json:"required"`
+	Validation string        `json:"validation,omitempty"` // optional named text constraint, never executable input
+	Autofill   string        `json:"autofill,omitempty"`
+	Hint       string        `json:"hint,omitempty"`
+	Options    []FieldOption `json:"options,omitempty"` // none, or 2 to 8; with none the flow supplies them
+	Does       string        `json:"does,omitempty"`    // what the flow does when the pick changes
 }
 
 // FieldOption is one option of a choice.
@@ -345,6 +347,16 @@ func (s Step) check() error {
 		if err := text("field "+f.ID+" hint", f.Hint, maxHint, false); err != nil {
 			return err
 		}
+		if f.Validation != "" {
+			if f.Kind != "text" {
+				return fmt.Errorf("validation on field %s requires a text field", f.ID)
+			}
+			switch f.Validation {
+			case "settingName", "publicValue", "hostname", "storeId":
+			default:
+				return fmt.Errorf("unknown validation rule for field %s", f.ID)
+			}
+		}
 		if err := f.checkChoice(); err != nil {
 			return err
 		}
@@ -362,6 +374,9 @@ func (s Step) check() error {
 		if a.Weight == "primary" {
 			primary++
 		}
+	}
+	if s.Submit != "" && (!seen[s.Submit] || len(s.Fields) == 0) {
+		return fmt.Errorf("submit must name an action on a step with fields")
 	}
 	if primary > 1 {
 		return errors.New("more than one primary action; a step has at most one primary action")

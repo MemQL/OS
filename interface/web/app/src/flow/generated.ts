@@ -1,4 +1,5 @@
 // Read one authorized page at a time. Keep no record cache across reads.
+import { textProblem } from "./forms";
 import type { ApiPort } from "../ports";
 import type { Item } from "../state";
 import { systemClock } from "../http/clock";
@@ -138,12 +139,9 @@ export function generatedFlow(
       }
       if (does === "prepare" && (at === "edit" || at === "value" || at === "domain") && pending) {
         const { entry = "", field = "" } = values;
-        if (
-          at === "edit"
-            ? !/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(field) || field.endsWith("Ref") || !/^[a-zA-Z0-9:/_.-]{1,128}$/.test(entry)
-            : at === "domain" ? entry.length>128 || !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(entry)
-            : !/^[a-zA-Z0-9_-]{1,128}$/.test(entry)
-        ) {
+        if (at === "edit"
+          ? textProblem("settingName", field) || textProblem("publicValue", entry)
+          : textProblem(at === "domain" ? "hostname" : "storeId", entry)) {
           core.go(at, { id: "invalid" }, values);
           return;
         }

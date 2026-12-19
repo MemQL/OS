@@ -1,6 +1,8 @@
 // How the plain way to draw answers a person and the flow.
 import { test, ok, same } from "./harness";
 import { drawAt, everyView, primaries, role, stateAt, unstage, viewOf } from "./fixtures";
+import { show } from "../src/flow/flow";
+import { stage, type Drawn } from "./fixtures";
 import { plain } from "../src/draw/plain/plain";
 import { parts } from "./fixtures";
 import { rolesOf } from "../src/view";
@@ -124,4 +126,132 @@ test("plain says what it can draw", () => {
   same([...plain.roles], ["brand", "title", "lead", "notices", "fields", "actions", "facts", "collection",
     "figures", "shares", "calendar", "links", "process", "groups"], "roles");
   same([...plain.frames], ["center", "split", "top", "full"], "frames");
+});
+
+// Mount with shared behavior for all form tests. Bare drawings only draw.
+function drawForm(view: ReturnType<typeof viewOf>, state: ReturnType<typeof stateAt>, width: number) {
+  const host = stage(width);
+  const acts: Drawn["acts"] = [];
+  const drawing = show(plain, host, view, {
+    state: () => state,
+    act: async (does, values = {}) => { acts.push({does, values}); },
+    watch: () => () => {}, reset() {},
+  });
+  return { host, acts, drawing };
+}
+
+test("required email stays on the form, linked to its own error, until valid", () => {
+  try {
+    const {host,acts}=drawForm(viewOf("email-sign-in",0,"quiet","neutral"),stateAt("email"),390);
+    const email=host.querySelector<HTMLInputElement>("#email")!;
+    const send=primaries(host)[0]!;
+    for (const value of ["","   ","person","person@@example.org","a".repeat(250)+"@example.org"]) {
+      email.value=value;
+      send.click();
+      same(acts.length,0,"invalid submission reached the flow");
+      same(email.getAttribute("aria-invalid"),"true","invalid mark");
+      ok(document.activeElement===email,"focus the email field");
+      const problem=host.querySelector('[role="alert"]');
+      ok(problem?.textContent?.includes(value.trim() ? "valid email" : "required"),"explain the field error");
+      ok(email.getAttribute("aria-describedby")?.split(" ").includes(problem!.id),"linked feedback");
+    }
+    host.querySelector<HTMLButtonElement>('[data-action="backemail"]')!.click();
+    same(acts.length,1,"back stays available");
+    email.value="user@example.org";
+    email.dispatchEvent(new Event("input",{bubbles:true}));
+    ok(!email.hasAttribute("aria-invalid")&&!host.querySelector('[role="alert"]'),"error cleared");
+    email.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true,cancelable:true}));
+    same(acts.at(-1),{does:"sendLink",values:{email:"user@example.org"}},"keyboard submit");
+  } finally { unstage(); }
+});
+
+test("field constraints apply to every drawing and retain the hint and siblings", () => {
+  try {
+    const view=structuredClone(viewOf("add-passkey",0,"tidy","neutral"));
+    const step=view.contents.steps[0]!;
+    step.fields=[
+      {id:"label",kind:"text",required:true,label:"Title",hint:"Use a short title."},
+      {id:"other",kind:"email",required:false,label:"Contact"}
+    ];
+    const {host,acts}=drawForm(view,stateAt("start"),390);
+    const title=host.querySelector<HTMLInputElement>("#label")!;
+    const other=host.querySelector<HTMLInputElement>("#other")!;
+    const hint=title.getAttribute("aria-describedby")!;
+    title.value="  "; other.value="unfinished";
+    primaries(host)[0]!.click();
+    same(acts.length,0,"invalid values");
+    same(host.querySelectorAll('[aria-invalid="true"]').length,2,"flag both");
+    ok(title.getAttribute("aria-describedby")?.includes(hint),"hint retained");
+    ok(document.activeElement===title,"first invalid");
+    title.value="First";
+    primaries(host)[0]!.click();
+    same(acts.length,0,"nonempty optional email must be valid");
+    ok(document.activeElement===other,"optional field focus");
+    same(other.value,"unfinished","preserve local draft");
+    same(title.getAttribute("aria-describedby"),hint,"original description");
+    other.value="";
+    primaries(host)[0]!.click();
+    same(acts.length,1,"empty optional value is valid");
+  } finally { unstage(); }
+});
+
+test("required choices need a selection and accept an explicit empty option", () => {
+  try {
+    for (const count of [2, 10]) {
+      const view = structuredClone(viewOf("add-passkey", 0, "quiet", "neutral"));
+      const options = Array.from({length:count}, (_,i)=>({id:i?String(i):"",label:i?String(i):"Use default"}));
+      view.contents.steps[0]!.fields = [{id:"option", label:"Option", required:true, kind:"choice", options}];
+      const {host,acts}=drawForm(view, {...stateAt("start"),values:{option:"missing"}}, 390);
+      primaries(host)[0]!.click();
+      same(acts.length,0,"missing choice");
+      const select=host.querySelector("select");
+      if (select) select.selectedIndex=0;
+      else host.querySelector<HTMLInputElement>("input")!.checked=true;
+      primaries(host)[0]!.click();
+      same(acts.length,1,"explicit selection");
+      unstage();
+    }
+  } finally { unstage(); }
+});
+
+test("named constraints on generated text fields give feedback before the action", () => {
+  try {
+    for (const [validation,bad,good] of [
+      ["hostname","https://example.com","shop.example.com"],
+      ["settingName","keyRef","brandColor"],
+      ["publicValue","not allowed","blue"],
+      ["storeId","not/an/id","test-store"]
+    ] as const) {
+      const view = structuredClone(viewOf("add-passkey", 0, "quiet", "neutral"));
+      view.contents.steps[0]!.fields = [{id:"label",label:"Value",kind:"text",required:true,validation}];
+      const {host,acts}=drawForm(view,stateAt("start"),390);
+      const input=host.querySelector<HTMLInputElement>("input")!;
+      input.value=bad;
+      primaries(host)[0]!.click();
+      same(acts.length,0,"invalid "+validation);
+      ok(host.querySelector('[role="alert"]')?.textContent,"missing message for "+validation);
+      input.value=good;
+      primaries(host)[0]!.click();
+      same(acts.length,1,"valid "+validation);
+      unstage();
+    }
+  } finally { unstage(); }
+});
+
+test("the form can declare a submit button independent of visual weight", () => {
+  try {
+    const view = structuredClone(viewOf("email-sign-in", 0, "quiet", "neutral"));
+    const step = view.contents.steps.find(s => s.id === "email")!;
+    step.submit = "sendlink";
+    for (const action of step.actions!) action.weight = action.id === "sendlink" ? "secondary" : "primary";
+    const {host,acts}=drawForm(view,stateAt("email"),390);
+    host.querySelector<HTMLButtonElement>('[data-action="sendlink"]')!.click();
+    same(acts.length,0,"secondary submit validates");
+    primaries(host)[0]!.click();
+    same(acts[0]?.does,"backEmail","primary navigation bypasses validation");
+    const email=host.querySelector<HTMLInputElement>("#email")!;
+    email.value="user@example.org";
+    email.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true,cancelable:true}));
+    same(acts.at(-1)?.does,"sendLink","Enter follows submit semantics");
+  } finally { unstage(); }
 });

@@ -5,6 +5,7 @@ import type { FlowState } from "../state";
 import type { Clock, Failure } from "../ports";
 import type { View } from "../view";
 import type { Drawing, Mode, WayToDraw } from "../draw/way";
+import { formProblems, submission } from "./forms";
 import { createGate, type Gate } from "./gate";
 
 export interface Flow {
@@ -39,7 +40,18 @@ export function show(
   options?: { mode?: Mode; inert?: boolean; keepFocus?: boolean; title?: (text: string) => void },
 ): Drawing {
   const { title, ...drawn } = options ?? {};
-  const drawing = way.mount(host, view, flow.state(), (does, values, item) => void flow.act(does, values, item), drawn);
+  const drawing: Drawing = way.mount(host, view, flow.state(), (does, values, item) => {
+    const current = flow.state();
+    const step = view.contents.steps.find(s => s.id === current.step);
+    if (item === undefined && step?.fields?.length && submission(step)?.does === does) {
+      const issues = formProblems(step.fields, values, current.options, current.heldFields);
+      if (issues.size) {
+        drawing.fieldErrors?.(issues);
+        return;
+      }
+    }
+    void flow.act(does, values, item);
+  }, drawn);
   let titled = "";
   const retitle = (state: FlowState) => {
     if (!title) return;

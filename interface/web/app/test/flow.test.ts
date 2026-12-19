@@ -76,3 +76,28 @@ test("a flow that starts with an action starts again after a reset, whatever its
   await settled();
   same(flow.state().step, "first", "the stopped run changes nothing");
 });
+
+test("the shared behavior checks a form before any drawing can send an action", async()=>{
+  const {show}=await import("../src/flow/flow");
+  const {viewOf,stateAt}=await import("./fixtures");
+  const view=viewOf("email-sign-in",0,"quiet","neutral");
+  const seen:string[]=[];
+  let dispatch!:(does:string, values:Record<string,string>)=>void;
+  const drawing=show({
+    id:"test", roles:[], frames:[], canRun:()=>true,
+    mount(_host,_view,_state,act){
+      dispatch=act;
+      return {update(){},destroy(){}};
+    }
+  },document.createElement("div"),view,{
+    state:()=>stateAt("email"),watch:()=>()=>{},reset(){},
+    act:async does=>{seen.push(does);}
+  });
+  dispatch("sendLink",{});
+  dispatch("sendLink",{email:"invalid"});
+  same(seen,[],"renderer cannot skip the shared check");
+  dispatch("backEmail",{});
+  dispatch("sendLink",{email:"user@example.org"});
+  same(seen,["backEmail","sendLink"],"navigation and valid submission");
+  drawing.destroy();
+});

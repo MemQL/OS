@@ -284,3 +284,16 @@ test("email sign-in requires an explicit choice, clears the address and confirms
  await Promise.all([g.act("completeEmail"),g.act("completeEmail")]);
  same(seen,["request","cancel","complete"],"one completion");same(sessions,[SESSION],"session");
 });
+
+test("invalid email input never starts a request or replaces the email step",async()=>{
+ const p=fakePorts(),seen:string[]=[];
+ const f=signInFlow({...p,identity:{...p.identity,email:async(op:string)=>{seen.push(op);return {ok:true as const,value:true}}}},{signedIn(){}},{enabled:true});
+ await f.act("emailSignIn");
+ for(const email of ["","  ","@","person@@example.org","email"]){
+   await f.act("sendLink",{email});
+   same(f.state().step,"email","field can be corrected");
+   same(seen,[],"no request");
+ }
+ await f.act("sendLink",{email:"user@example.org"});
+ same(seen,["request"],"no cooldown from input errors");
+});

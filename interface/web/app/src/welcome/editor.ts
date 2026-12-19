@@ -30,6 +30,7 @@ export function editor(
   back: string,
   done: () => void,
   suggest?: Suggest,
+  validateRequest?: (value: string) => string,
 ) {
   const title = el("h1", "", "Edit look");
   const modal = el("dialog", "mw-editor");
@@ -199,7 +200,7 @@ export function editor(
     preview();
     if (!doc.kits.some((k) => k.id === "graphite")) note.textContent = "Using your account colors with the Classic style.";
   });
-  if (suggest) {
+  if (suggest && validateRequest) {
     const more = button("Layout options", () => {
       const open = controls.toggleAttribute("data-expanded");
       more.setAttribute("aria-expanded", String(open));
@@ -210,18 +211,23 @@ export function editor(
     controls.insertBefore(more, kind.parentElement);
     for (const field of [kind, ...layouts]) field.parentElement!.classList.add("mw-layout-field");
   }
-  function assist(suggest: Suggest) {
+  function assist(suggest: Suggest, problem: (value: string) => string) {
     const input = el("input");
     input.placeholder = "Try “make the spacing roomy”";
     input.setAttribute("aria-label", "Describe a change to the look");
     input.autocomplete = "off";
     input.maxLength = 512;
+    input.required = true;
+    note.id = "mw-assist-status";
     const answer = el("div", "mw-tools");
     const ask = button("Suggest", async () => {
       invalidate();
       const request = input.value.trim();
-      if (!request || new TextEncoder().encode(request).length > 512) {
-        note.textContent = "Describe a small change in a few words.";
+      const error = problem(request);
+      if (error) {
+        input.setAttribute("aria-invalid", "true");
+        input.setAttribute("aria-describedby", "mw-assist-hint mw-assist-status");
+        note.textContent = error;
         input.focus();
         return;
       }
@@ -274,7 +280,14 @@ export function editor(
         input.focus();
       }));
     });
-    input.oninput = invalidate;
+    input.oninput = () => {
+      invalidate();
+      if (input.hasAttribute("aria-invalid") && !problem(input.value)) {
+        input.removeAttribute("aria-invalid");
+        input.setAttribute("aria-describedby", "mw-assist-hint");
+        note.textContent = "";
+      }
+    };
     input.onkeydown = (e) => {
       if (e.key === "Enter" && !e.isComposing) {
         e.preventDefault();
@@ -294,7 +307,7 @@ export function editor(
   modal.append(
     el("div", "mw-tools", title, doc.looks.some((l) => l.id === "classic") && preset),
     el("div", "mw-custom", controls, el("div", "", picture, el("div", "mw-preview-tools", caption, expand))),
-    ...(suggest ? [assist(suggest)] : []),
+    ...(suggest && validateRequest ? [assist(suggest, validateRequest)] : []),
     note,
     el("div", "mw-tools", reset, cancel, save),
   );

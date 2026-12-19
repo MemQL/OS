@@ -2,6 +2,7 @@
 // prompt, the node's check, then a session.
 import type { Failure, Ports, Result, Session } from "../ports";
 import { callEnd, makeFlow, noticeOf, type Core, type Flow } from "./flow";
+import { validEmail } from "./forms";
 import { signInNotice } from "./refusal";
 
 /** The steps of identity/sign-in, in order. */
@@ -35,10 +36,10 @@ export function signInFlow(ports: Ports, ends: { signedIn(session: Session): voi
       const op = does === "sendLink" && at === "email" ? "request" :
         does === "completeEmail" && at === "confirm" && token ? "complete" :
         does === "cancelEmail" && (at === "sent" || at === "confirm") ? "cancel" : undefined;
+      if (op === "request" && !validEmail(values.email?.trim() ?? "")) return;
       if (op) return core.run(async ({live}) => {
         const input = op === "complete" ? token : op === "request" ? values.email?.trim() : undefined;
         token = undefined;
-        if (op === "request" && (!input || !input.includes("@") || input.length > 254)) return core.go("email-problem",undefined,{});
         core.go(op === "complete" ? "finishing" : "sending",undefined,{});
         const result = await mail(op,input, op === "request" ? options?.path : undefined);
         if (!live()) return;

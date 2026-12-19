@@ -1,0 +1,69 @@
+import type { Field, Step } from "../view";
+
+/** A form may name its submit action independently of the button's styling. */
+export function submission(step: Step) {
+  if (!step.fields?.length) return undefined;
+  return step.actions?.find(a => step.submit ? a.id === step.submit : a.weight === "primary");
+}
+
+/** Check the address syntax locally without looking up the account. */
+export function validEmail(value: string): boolean {
+  if (!value || value.length > 254) return false;
+  const [local, domain, extra] = value.split("@");
+  if (!local || !domain || extra !== undefined || local.length > 64) return false;
+  if (local.startsWith(".") || local.endsWith(".") || local.includes("..")) return false;
+  return /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+$/i.test(local)
+    && domain.split(".").every(label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label));
+}
+
+/** These names are part of the screen contract. Never evaluate expressions from a view. */
+export function textProblem(rule: Field["validation"], value: string): string {
+  switch (rule) {
+    case "settingName":
+      return /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(value) && !value.endsWith("Ref") ? "" :
+        "Start with a letter and use up to 64 letters, numbers or underscores. Names ending in Ref are reserved.";
+    case "publicValue":
+      return /^[a-zA-Z0-9:/_.-]{1,128}$/.test(value) ? "" :
+        "Use up to 128 letters, numbers, dots, dashes, underscores, colons or slashes.";
+    case "hostname":
+      return value.length <= 128 && /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(value) ? "" :
+        "Enter a lowercase hostname, such as shop.example.com, without a path.";
+    case "storeId":
+      return /^[a-zA-Z0-9_-]{1,128}$/.test(value) ? "" :
+        "Use the store ID with up to 128 letters, numbers, dashes or underscores.";
+    case undefined:
+      return "";
+  }
+}
+
+/** A selected option may intentionally represent the empty value. */
+export function fieldProblem(field: Field, value: string | undefined): string {
+  if (field.kind === "choice") return field.required && value === undefined ? "Choose an option." : "";
+  const text = value?.trim() ?? "";
+  if (!text) return field.required ? field.label + " is required." : "";
+  if (field.kind === "email" && !validEmail(text)) return "Enter a valid email address, such as name@example.com.";
+  if (field.kind === "code" && !/^[0-9]+$/.test(text)) return "Enter the code using digits only.";
+  return textProblem(field.validation, value ?? "");
+}
+
+/** Validate the submitted fields of a step, in the order the person sees
+ * them. A picker with its own change action is an independent control. */
+export function formProblems(fields: readonly Field[], values: Record<string,string>,
+  options: Record<string, readonly {id:string}[]> = {}, held: readonly string[] = []): Map<string,string> {
+  const errors = new Map<string,string>();
+  for (const field of fields) {
+    if (field.does || held.includes(field.id)) continue;
+    const value = Object.hasOwn(values,field.id) ? values[field.id] : undefined;
+    const choices = field.options?.length ? field.options : options[field.id];
+    const message = field.kind === "choice" && value !== undefined && !choices?.some(o => o.id === value)
+      ? "Choose an available option." : fieldProblem(field, value);
+    if (message) errors.set(field.id, message);
+  }
+  return errors;
+}
+
+/** Passed to the separate welcome bundle by the page that hosts it. */
+export function suggestionProblem(value: string): string {
+  const required = fieldProblem({ id: "request", kind: "text", label: "A description", required: true }, value);
+  return required || (new TextEncoder().encode(value.trim()).length > 512 ? "Describe a small change in a few words." : "");
+}

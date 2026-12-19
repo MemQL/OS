@@ -1,3 +1,4 @@
+import { suggestionProblem } from "../src/flow/forms";
 // What the welcome's tests share: the document the test server serves and
 // copies of it of other sizes, a welcome started on the stage with stand-ins
 // for the skins, the clock and the end, and how a test finds and presses what
@@ -129,6 +130,7 @@ export function run(doc: WelcomeDoc, options: Partial<WelcomeDeps> & { width?: n
     after: (ms, run) => clock.after(ms, run),
     title: (text) => titles.push(text),
     done: (outcome) => outcomes.push(outcome),
+    validateRequest: suggestionProblem,
     ...deps,
   });
   return {

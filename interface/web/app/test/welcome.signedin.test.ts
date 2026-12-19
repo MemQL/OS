@@ -232,7 +232,13 @@ test("welcome: a suggestion takes a preview and an explicit save, with no custom
     await settled();
     press(w.host, "Edit look");
     const field = w.host.querySelector<HTMLSelectElement>("select[name=look]")!;
-    w.host.querySelector<HTMLInputElement>(".mw-ask input")!.value = "Classic";
+    const requestBox=w.host.querySelector<HTMLInputElement>(".mw-ask input")!;
+    press(w.host,"Suggest");
+    same(requestBox.getAttribute("aria-invalid"),"true","empty suggestion");
+    requestBox.value = "Classic";
+    requestBox.dispatchEvent(new Event("input",{bubbles:true}));
+    ok(!requestBox.hasAttribute("aria-invalid"),"corrected suggestion");
+
     press(w.host, "Suggest");
     await settled();
     same(field.value, known.look, "draft unchanged");

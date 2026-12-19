@@ -131,7 +131,10 @@ function textField(f: Field, { state, idPrefix }: RoleInput): HTMLElement {
   if (f.autofill) input.setAttribute("autocomplete", f.autofill);
   if (f.required) input.required = true;
   input.value = state.values[f.id] ?? "";
-  wrap.append(label, input);
+  const heading = el("div", "mi-field-heading");
+  const requirement = el("span", "mi-field-requirement", f.required ? "Required" : "Optional");
+  heading.append(label, requirement);
+  wrap.append(heading, input);
   if (f.hint) {
     const hint = el("p", "mi-hint", f.hint);
     hint.id = `${idPrefix}${f.id}-hint`;

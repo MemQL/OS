@@ -234,6 +234,7 @@
               "label": "Name",
               "kind": "text",
               "required": true,
+              "validation": "settingName",
               "hint": "Start with a letter. Use letters, digits or underscores."
             },
             {
@@ -241,6 +242,7 @@
               "label": "Public value",
               "kind": "text",
               "required": true,
+              "validation": "publicValue",
               "hint": "Up to 128 letters, digits, dots, dashes, underscores, colons or slashes."
             }
           ],
@@ -285,6 +287,7 @@
               "label": "Hostname",
               "kind": "text",
               "required": true,
+              "validation": "hostname",
               "hint": "Enter the complete hostname without a protocol or path."
             }
           ],
@@ -332,7 +335,8 @@
               "id": "entry",
               "label": "Store ID",
               "kind": "text",
-              "required": true
+              "required": true,
+              "validation": "storeId"
             }
           ],
           "actions": [

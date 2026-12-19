@@ -10,6 +10,8 @@ export type Mode = "auto" | "light" | "dark";
 export interface Drawing {
   /** Draws the screen at the state. */
   update(state: FlowState): void;
+  /** Present the form's validation messages without resetting the draft. */
+  fieldErrors?(issues: ReadonlyMap<string,string>): void;
   /** Empties the host and gives back what mount took from it. */
   destroy(): void;
 }

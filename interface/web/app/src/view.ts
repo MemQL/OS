@@ -96,11 +96,13 @@ export interface FieldOption {
   label: string;
 }
 
+const VALIDATION = ["settingName", "publicValue", "hostname", "storeId"] as const;
 export interface Field {
   id: string;
   label: string;
   kind: (typeof KINDS)[number];
   required: boolean;
+  validation?: (typeof VALIDATION)[number];
   autofill?: string;
   hint?: string;
   /** A choice's options: none, when the flow supplies them, or 2 to 8. */
@@ -155,6 +157,8 @@ export interface Step {
   facts?: Fact[];
   notices?: Notice[];
   fields?: Field[];
+  /** The action that submits these fields. Defaults to the primary action. */
+  submit?: string;
   actions?: Action[];
   collection?: Collection;
   /** The step's pieces: at most one of each role. */
@@ -287,6 +291,10 @@ export function parseView(json: unknown): { view: View; fellBack: boolean } {
   }
   for (const step of contents.steps as unknown[]) {
     const fields = isObject(step) ? step.fields : undefined;
+    if (isObject(step) && step.submit !== undefined && (
+      typeof step.submit !== "string" || !step.submit || !Array.isArray(fields) || !fields.length ||
+      !Array.isArray(step.actions) || !step.actions.some(a => isObject(a) && a.id === step.submit)
+    )) throw new Error("the view has an invalid submit action");
     for (const field of Array.isArray(fields) ? (fields as unknown[]) : []) {
       if (!isObject(field) || !readableField(field)) {
         throw new Error("the view's contents have a field this page cannot read");
@@ -325,6 +333,7 @@ function wholePalette(p: unknown): boolean {
 /** Whether the field is of a known kind, and only a choice has options: none, or 2 to 8. */
 function readableField(f: Loose): boolean {
   if (!(KINDS as readonly unknown[]).includes(f.kind)) return false;
+  if (f.validation !== undefined && (f.kind !== "text" || !(VALIDATION as readonly unknown[]).includes(f.validation))) return false;
   if (f.options === undefined) return true;
   return f.kind === "choice" && Array.isArray(f.options) && f.options.length >= 2 && f.options.length <= 8;
 }

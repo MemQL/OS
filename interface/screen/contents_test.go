@@ -547,3 +547,36 @@ func TestAPieceNeedsItsWords(t *testing.T) {
 		t.Fatalf("contents with no piece need no piece's words: %v", err)
 	}
 }
+
+func TestTextFieldValidationRules(t *testing.T) {
+	c := validContents()
+	f := &c.Steps[0].Fields[0]
+	f.Kind = "text"
+	for _, rule := range []string{"hostname", "settingName", "publicValue", "storeId"} {
+		f.Validation = rule
+		if err := c.Check(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.Validation = "customPattern"
+	if err := c.Check(); err == nil {
+		t.Fatal("unrecognized field rule accepted")
+	}
+	f.Kind = "email"
+	f.Validation = "hostname"
+	if err := c.Check(); err == nil {
+		t.Fatal("text constraint on an email")
+	}
+}
+
+func TestSubmitMustNameAStepAction(t *testing.T) {
+	c := validContents()
+	c.Steps[0].Submit = "missing"
+	if err := c.Check(); err == nil {
+		t.Fatal("nonexistent submit action")
+	}
+	c.Steps[0].Submit = "go"
+	if err := c.Check(); err != nil {
+		t.Fatal(err)
+	}
+}

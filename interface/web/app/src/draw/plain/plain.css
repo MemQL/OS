@@ -510,6 +510,27 @@
     min-inline-size: 0;
   }
 
+  .mi-field-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--mi-space-2);
+  }
+
+  .mi-field-requirement {
+    color: var(--mi-c-textQuiet);
+    font-size: var(--mi-size-small);
+  }
+
+  .mi-field-error {
+    color: var(--mi-c-problem);
+    font-size: var(--mi-size-small);
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .mi-field :is(input, select)[aria-invalid="true"] { border-color: var(--mi-c-problem); }
+
   .mi-field label { font-weight: var(--mi-weight-strong); }
 
   .mi-field :is(input, select) {

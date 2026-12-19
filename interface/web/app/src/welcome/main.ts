@@ -95,6 +95,7 @@ export interface WelcomeDeps {
   signedIn?: SignedIn;
   /** Absent by default. The editor calls this only after an explicit request. */
   suggest?: Suggest;
+  validateRequest?: (value: string) => string;
   /** Whether the person asks for less motion. */
   reducedMotion(): boolean;
   /** Called once, when the welcome ends. */
@@ -458,7 +459,7 @@ export function start(host: HTMLElement, deps: WelcomeDeps): { stop(): void } {
           if(signedIn)return signedIn.save(r);
           end({kind:"finished",result:r});
           return undefined;
-        },signedIn?.back ?? "Continue",()=>end({kind:"back"}),deps.suggest);
+        },signedIn?.back ?? "Continue",()=>end({kind:"back"}),deps.suggest, deps.validateRequest);
         editing.open(frame);
         break;
       }

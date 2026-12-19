@@ -11,6 +11,7 @@
 // which this part saves. The access token is kept here, in memory only, while
 // the person is signed in.
 import type { ApiOutcome, ApiPort, Clock, IdentityPort, Result, Session } from "./ports";
+import { suggestionProblem } from "./flow/forms";
 import type { View } from "./view";
 import type { Drawing, WayToDraw } from "./draw/way";
 import { appearanceSuggestion } from "./appearance";
@@ -242,7 +243,7 @@ export function startSignedIn(
         mode: from.effective.mode,
         ...(checkin ? { later: knownOf(from, kits) } : {}),
         signedIn,
-        ...(from.previewRevision ? { suggest: appearanceSuggestion(api, accountOf, from.previewRevision, () => live(mine) && !ended) } : {}),
+        ...(from.previewRevision ? { validateRequest: suggestionProblem, suggest: appearanceSuggestion(api, accountOf, from.previewRevision, () => live(mine) && !ended) } : {}),
         done(outcome) {
           if (ended || !live(mine)) return;
           ended = true;

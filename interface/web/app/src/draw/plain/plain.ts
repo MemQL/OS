@@ -1,6 +1,8 @@
 // The plain way to draw: a view as plain web elements, painted by plain.css
 // from the custom properties tokens.ts sets.
 import "./plain.css";
+import { submission } from "../../flow/forms";
+import { showFieldProblems } from "./validation";
 import { PIECE_ROLES, type Action, type Field, type Piece, type PieceRole, type Role, type Step, type View } from "../../view";
 import type { FlowState } from "../../state";
 import type { PieceDrawing, PieceInput } from "../../pieces/types";
@@ -149,12 +151,13 @@ function mount(
       if (input.type !== "radio") out[input.name] = input.value;
       else if (input.checked) out[input.name.slice(idPrefix.length)] = input.value;
     }
-    for (const select of stepOwn<HTMLSelectElement>("select")) out[select.name] = select.value;
+    for (const select of stepOwn<HTMLSelectElement>("select")) if (select.selectedIndex >= 0) out[select.name] = select.value;
     return out;
   };
 
   const press = (action: Action) => {
-    if (action.weight === "primary" && (state.held || state.busy)) return;
+    if (options.inert) return;
+    if ((state.held || state.busy) && (action.weight === "primary" || action.id === submission(stepOf(state))?.id)) return;
     act(action.does, values());
   };
 
@@ -309,7 +312,9 @@ function mount(
     host.dataset.step = state.step;
     if (state.busy) main.setAttribute("aria-busy", "true");
     else main.removeAttribute("aria-busy");
-    for (const b of stepOwn<HTMLButtonElement>('button[data-weight="primary"], button[data-item-action]')) {
+    const submit = submission(stepOf(state));
+    for (const b of stepOwn<HTMLButtonElement>('button[data-action], button[data-item-action]')) {
+      if (b.dataset.weight !== "primary" && !b.dataset.itemAction && b.dataset.action !== submit?.id) continue;
       if (state.held || state.busy) b.setAttribute("aria-disabled", "true");
       else b.removeAttribute("aria-disabled");
     }
@@ -385,12 +390,26 @@ function mount(
     }
   };
 
+  const enter = (e: KeyboardEvent) => {
+    if (e.key !== "Enter" || e.defaultPrevented || e.isComposing || e.repeat || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    if (!(e.target instanceof HTMLInputElement) || e.target.type === "radio" || !stepOwn<HTMLInputElement>(".mi-field input").includes(e.target)) return;
+    const submit = submission(stepOf(state));
+    const button = stepOwn<HTMLButtonElement>('button[data-action]').find(b => b.dataset.action === submit?.id);
+    if (!button) return;
+    e.preventDefault();
+    button.click();
+  };
+  if (!options.inert) host.addEventListener("keydown", enter);
   update(first);
   if (replaces && !options.keepFocus) own<HTMLElement>('[data-role="title"]')[0]?.focus();
 
   return {
     update,
+    fieldErrors(issues) {
+      showFieldProblems(stepOf(state).fields ?? [], stepOwn<HTMLInputElement | HTMLSelectElement>("input, select"), idPrefix, issues);
+    },
     destroy() {
+      host.removeEventListener("keydown", enter);
       list?.destroy();
       list = undefined;
       dropPieces();
