@@ -48,6 +48,8 @@ type Request struct {
 	Within             time.Duration
 }
 type Result struct {
+	Usage
+	Machine   Agent
 	Reference string
 	Ticket    string
 	Refused   Refusal
@@ -55,6 +57,7 @@ type Result struct {
 	JSON      json.RawMessage
 }
 type Work struct {
+	Model    string
 	Ticket   string
 	Attempt  int
 	Messages []Message
@@ -70,25 +73,29 @@ type call struct {
 	schema                            *jsonschema.Schema
 	machine                           Agent
 	attempt                           int
+	model                             string
+	assigned                          Size
+	acknowledged                      bool
 	result                            Result
 	collected                         bool
 }
 type Queue struct {
-	mu      sync.Mutex
-	primary string
-	now     func() time.Time
-	access  func(Actor) Access
-	agents  map[Agent]*machineState
-	next    uint64
-	calls   map[string]*call
-	order   []string
-	waiting map[Agent]chan struct{}
+	mu       sync.Mutex
+	primary  string
+	settings map[string]Settings
+	now      func() time.Time
+	access   func(Actor) Access
+	agents   map[Agent]*machineState
+	next     uint64
+	calls    map[string]*call
+	order    []string
+	waiting  map[Agent]chan struct{}
 }
 
 // New uses an injected clock and membership lookup. The lookup must not
 // re-enter the queue. Tickets identify rows, not access rights.
 func New(primary string, now func() time.Time, access func(Actor) Access) *Queue {
-	return &Queue{primary: primary, now: now, access: access, agents: map[Agent]*machineState{}, calls: map[string]*call{}, waiting: map[Agent]chan struct{}{}}
+	return &Queue{primary: primary, settings: map[string]Settings{}, now: now, access: access, agents: map[Agent]*machineState{}, calls: map[string]*call{}, waiting: map[Agent]chan struct{}{}}
 }
 
 // Purpose is retained on receipts. Accept short operation names only.
@@ -132,8 +139,12 @@ func (q *Queue) Ask(actor Actor, r Request) Result {
 	}
 	now := q.now()
 	q.sweep(now)
+	s := q.settingsFor(actor.Account)
+	if r.Within > seconds(s.MaxWithin) {
+		return Result{Refused: TooLarge}
+	}
 	if r.Within == 0 {
-		r.Within = 120 * time.Second
+		r.Within = seconds(s.AnswerWithin)
 	}
 	c := &call{actor: actor, req: r, schema: schema, created: now, deadline: now.Add(r.Within)}
 	found := false
@@ -144,6 +155,14 @@ func (q *Queue) Ask(actor Actor, r Request) Result {
 		}
 	}
 	if !found {
+		// Only disclose a context limit for a model the caller can use.
+		probe := *c
+		probe.req.Messages = nil
+		for id := range q.agents {
+			if q.eligible(&probe, id, now) {
+				return Result{Refused: TooLarge}
+			}
+		}
 		return Result{Refused: NoMachine}
 	}
 	active, person, hour := 0, 0, 0
@@ -161,7 +180,7 @@ func (q *Queue) Ask(actor Actor, r Request) Result {
 			}
 		}
 	}
-	if active >= 200 || person >= 5 || hour >= 60 {
+	if active >= s.PerAccount || person >= s.PerPerson || hour >= s.PerHour {
 		return Result{Refused: Busy}
 	}
 	q.next++
@@ -198,13 +217,18 @@ func (q *Queue) take(id Agent, now time.Time) (Work, bool) {
 		if !c.finished.IsZero() || c.machine.ID != "" || !q.eligible(c, id, now) {
 			continue
 		}
-		if m.owner != c.actor && now.Sub(c.created) < 3*time.Second && q.ownerOnline(c, now) {
+		if m.owner != c.actor && now.Sub(c.created) < seconds(q.settingsFor(id.Account).HeadStart) && q.ownerOnline(c, now) {
 			continue
 		}
+		model, size, _ := q.selectModel(m, c)
+		if q.smallerAvailable(c, size, now) {
+			continue
+		}
+		c.model, c.assigned = model, size
 		c.machine = id
 		c.attempt++
 		c.last = now
-		return Work{Ticket: c.ticket, Attempt: c.attempt, Messages: slices.Clone(c.req.Messages), Schema: slices.Clone(c.req.Schema), Size: m.size, Deadline: c.deadline}, true
+		return Work{Ticket: c.ticket, Attempt: c.attempt, Messages: slices.Clone(c.req.Messages), Schema: slices.Clone(c.req.Schema), Size: c.assigned, Model: c.model, Deadline: c.deadline}, true
 	}
 	return Work{}, false
 }
@@ -240,20 +264,7 @@ func (q *Queue) Alive(id Agent, ticket string, attempt int) bool {
 // Answer acknowledges a current attempt even when it produced bad data.
 // A failed model answer can never be collected as usable JSON.
 func (q *Queue) Answer(id Agent, ticket string, attempt int, data []byte) bool {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	now := q.now()
-	c := q.running(id, ticket, attempt, now)
-	if c == nil {
-		return false
-	}
-	if contract.Validate(c.schema, data) != nil {
-		c.finish(now, ModelFailed)
-	} else {
-		c.finish(now, "")
-		c.result.JSON = slices.Clone(data)
-	}
-	return true
+	return q.AnswerWith(id, ticket, attempt, data, "", Usage{})
 }
 func (q *Queue) Collect(actor Actor, ticket string) Result {
 	q.mu.Lock()
@@ -287,7 +298,7 @@ func (c *call) finish(now time.Time, why Refusal) {
 	c.req.Messages = nil
 	c.req.Schema = nil
 	c.schema = nil
-	c.result = Result{Ticket: c.ticket, Refused: why, Reference: c.req.Reference}
+	c.result = Result{Ticket: c.ticket, Refused: why, Reference: c.req.Reference, Machine: c.machine, Usage: Usage{Model: c.model}}
 	c.req.Reference = ""
 }
 func (c *call) clear()  { c.result.JSON = nil; c.result.Reference = ""; c.collected = true }
@@ -296,28 +307,31 @@ func (q *Queue) sweep(now time.Time) {
 	remaining := q.order[:0]
 	for _, ticket := range q.order {
 		c := q.calls[ticket]
+		s := q.settingsFor(c.actor.Account)
 		if c.finished.IsZero() {
 			switch {
 			case !now.Before(c.deadline):
 				c.finish(now, Expired)
-			case c.machine.ID != "" && (!q.eligible(c, c.machine, now) || now.Sub(c.last) >= 90*time.Second):
+			case c.machine.ID != "" && (!q.eligible(c, c.machine, now) || now.Sub(c.last) >= seconds(s.LostAfter)):
 				// Missing heartbeats override the longer idle presence window.
 				// A fresh work poll can advertise the machine again.
-				if now.Sub(c.last) >= 90*time.Second {
+				if now.Sub(c.last) >= seconds(s.LostAfter) {
 					q.agents[c.machine].seen = time.Time{}
 				}
-				if c.attempt >= 2 {
+				if c.attempt >= s.MaxAttempts {
 					c.finish(now, MachineLost)
 				} else {
 					c.machine = Agent{}
+					c.model = ""
+					c.assigned = 0
 					q.wake()
 				}
 			}
 		}
-		if !c.finished.IsZero() && now.Sub(c.created) >= time.Hour {
+		if !c.finished.IsZero() && now.Sub(c.created) >= seconds(s.ContentFor) {
 			c.clear()
 		}
-		if !c.finished.IsZero() && now.Sub(c.finished) >= 30*24*time.Hour {
+		if !c.finished.IsZero() && now.Sub(c.finished) >= seconds(s.ReceiptsFor) {
 			delete(q.calls, ticket)
 			continue
 		}

@@ -1,0 +1,32 @@
+-- Private, unversioned service rows. No DSL reader, history table or event
+-- contains a prompt or response. One account lock serializes all transitions.
+CREATE TABLE IF NOT EXISTS fleet_account (
+ account text PRIMARY KEY, revision integer NOT NULL DEFAULT 1,
+ next_ticket bigint NOT NULL DEFAULT 0, settings text NOT NULL DEFAULT '{}'
+);
+CREATE TABLE IF NOT EXISTS fleet_machine (
+ account text NOT NULL REFERENCES fleet_account, id text NOT NULL,
+ payload text NOT NULL, PRIMARY KEY(account,id)
+);
+CREATE TABLE IF NOT EXISTS fleet_presence (
+ account text NOT NULL, id text NOT NULL, seen timestamptz NOT NULL,
+ PRIMARY KEY(account,id), FOREIGN KEY(account,id) REFERENCES fleet_machine
+);
+CREATE TABLE IF NOT EXISTS fleet_call (
+ account text NOT NULL REFERENCES fleet_account, ticket bigint NOT NULL,
+ created timestamptz NOT NULL, finished timestamptz, collected boolean NOT NULL,
+ payload text NOT NULL, PRIMARY KEY(account,ticket)
+);
+CREATE INDEX IF NOT EXISTS fleet_recent ON fleet_call(account,created);
+CREATE TABLE IF NOT EXISTS fleet_device (
+ account text NOT NULL REFERENCES fleet_account, id text NOT NULL,
+ digest text UNIQUE, hardware text NOT NULL, revoked_at timestamptz, revoked_by text,
+ generation bigint NOT NULL DEFAULT 0, PRIMARY KEY(account,id)
+);
+CREATE TABLE IF NOT EXISTS fleet_invite (
+ lookup text PRIMARY KEY, digest text NOT NULL, account text NOT NULL REFERENCES fleet_account,
+ person text NOT NULL, expires timestamptz NOT NULL, failures integer NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS fleet_throttle (
+ source_hash text PRIMARY KEY, expires timestamptz NOT NULL, strikes integer NOT NULL
+);

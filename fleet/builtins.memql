@@ -1,0 +1,97 @@
+@executor("integration.fleet.machines")
+@args(profile="object")
+@requiresCapability("read", "app:fleet")
+@description("List the machines visible in the current account.")
+builtin fleetMachines {
+}
+
+@executor("integration.fleet.pair")
+@args(profile="object")
+@requiresCapability("execute", "app:fleet/machines")
+@description("Issue one short-lived code to the signed-in person.")
+builtin fleetPairCode {
+}
+
+@executor("integration.fleet.pause")
+@args(profile="object")
+@requiresCapability("execute", "app:fleet/machines")
+@description("Pause or resume a machine you own.")
+builtin fleetPause {
+  id string!
+  paused bool!
+}
+
+@executor("integration.fleet.revoke")
+@args(profile="object")
+@requiresCapability("execute", "app:fleet/machines")
+@description("Revoke a machine you own.")
+builtin fleetRevoke {
+  id string!
+}
+
+@executor("integration.fleet.manageRevoke")
+@args(profile="object")
+@requiresCapability("execute", "app:fleet/manage")
+@description("Revoke an account machine.")
+builtin fleetManageRevoke {
+  id string!
+}
+
+@executor("integration.fleet.share")
+@args(profile="object")
+@requiresCapability("execute", "app:fleet/lend")
+@description("Set the people or groups allowed to use this machine.")
+builtin fleetShare {
+  id string!
+  share object!
+}
+
+@executor("integration.fleet.private")
+@args(profile="object")
+@requiresCapability("execute", "app:fleet/machines")
+@description("Stop lending a machine you own.")
+builtin fleetPrivate {
+  id string!
+}
+
+@executor("integration.fleet.settings")
+@args(profile="object")
+@requiresCapability("execute", "app:fleet/manage")
+@description("Read or update model assignments and limits.")
+builtin fleetSettings {
+  models object
+  limits object
+}
+
+@executor("integration.fleet.ask")
+@args(profile="object")
+@requiresCapability("execute", "app:fleet/inference")
+@description("Queue a bounded structured completion and return immediately.")
+builtin fleetAsk {
+  request object!
+}
+
+@executor("integration.fleet.collect")
+@args(profile="object")
+@requiresCapability("execute", "app:fleet/inference")
+@description("Collect the result once.")
+builtin fleetAnswer {
+  ticket string!
+}
+
+@executor("integration.fleet.cancel")
+@args(profile="object")
+@requiresCapability("execute", "app:fleet/inference")
+@description("Cancel a pending completion.")
+builtin fleetCancel {
+  ticket string!
+}
+
+@executor("integration.fleet.rename")
+@args(profile="object")
+@requiresCapability("execute", "app:fleet/machines")
+@description("Change the label on a machine you own.")
+builtin fleetRename {
+  id string!
+  name string!
+}

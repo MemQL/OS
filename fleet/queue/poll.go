@@ -35,7 +35,8 @@ func (q *Queue) Bye(id Agent) bool {
 // Poll is the local stand-in for a held work request. There is no HTTP
 // listener. A caller can abandon a poll before the 25 second ceiling.
 func (q *Queue) Poll(ctx context.Context, id Agent) (Work, bool) {
-	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
+	settings := q.Settings(id.Account)
+	ctx, cancel := context.WithTimeout(ctx, seconds(settings.PollSeconds))
 	defer cancel()
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -65,14 +66,15 @@ func (q *Queue) Poll(ctx context.Context, id Agent) (Work, bool) {
 			return w, true
 		}
 		// A head start or a heartbeat timeout can expire without another write.
-		wait := 25 * time.Second
+		settings = q.settingsFor(id.Account)
+		wait := seconds(settings.PollSeconds)
 		for _, c := range q.calls {
 			if !c.finished.IsZero() || c.actor.Account != id.Account {
 				continue
 			}
-			next := c.created.Add(3 * time.Second)
+			next := c.created.Add(seconds(settings.HeadStart))
 			if c.machine.ID != "" {
-				next = c.last.Add(90 * time.Second)
+				next = c.last.Add(seconds(settings.LostAfter))
 			}
 			if next.After(now) {
 				wait = min(wait, next.Sub(now))

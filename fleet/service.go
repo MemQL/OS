@@ -1,5 +1,6 @@
-// Package fleet provides the local completion protocol for stand-in
-// machines. No handler, boot registration or route consumes it yet.
+// Package fleet provides structured completions through a caller-scoped
+// queue. The registered provider wraps each transition in a transaction.
+// Service is also used directly for local protocol tests.
 package fleet
 
 import (

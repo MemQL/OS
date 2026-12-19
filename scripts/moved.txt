@@ -186,3 +186,7 @@ packs/wholesalepack pack wholesale
 # campaigns: rows and owner commands
 dsl/campaigns domain campaigns
 dsl/accounts/queries.memql query campaignsForAccount cut
+
+# fleet: read the machines in the current account
+dsl/rbac/seeds.memql seed cap-owner-read-app-fleet
+dsl/rbac/seeds.memql seed cap-developer-read-app-fleet

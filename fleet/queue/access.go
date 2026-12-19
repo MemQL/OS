@@ -1,6 +1,6 @@
 // Package queue models the Fleet dispatch state machine with a single
-// in-memory write gate. No machine transport or persistent credentials.
-// Treat Actor and Agent as trusted identities from a stand-in authenticator.
+// in-memory write gate. The host restores and commits private state under
+// a database transaction and supplies the authenticated Actor or Agent.
 package queue
 
 import (
@@ -72,6 +72,8 @@ type Share struct {
 }
 type machineState struct {
 	owner           Actor
+	name            string
+	models          []Offer
 	size            Size
 	share           Share
 	paused, revoked bool
@@ -111,6 +113,11 @@ func (q *Queue) Pause(a Actor, id Agent, paused bool) bool {
 		return false
 	}
 	m.paused = paused
+	// A named worker must advertise again after a pause. Stand-ins paired
+	// with a fixed size have no advertisement channel.
+	if paused && m.name != "" {
+		m.seen = time.Time{}
+	}
 	q.sweep(q.now())
 	q.wake()
 	return true
@@ -132,7 +139,7 @@ func (q *Queue) Ping(id Agent) bool {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	m := q.agents[id]
-	if m == nil || m.revoked || !q.can(m.owner, Machines) {
+	if !q.enabled(m) {
 		return false
 	}
 	m.seen = q.now()
@@ -143,31 +150,11 @@ func (q *Queue) Ping(id Agent) bool {
 // share and cannot travel between accounts.
 func (q *Queue) eligible(c *call, id Agent, now time.Time) bool {
 	m := q.agents[id]
-	if m == nil || m.revoked || m.paused || now.Sub(m.seen) >= 2*time.Minute || m.size < c.req.Size || c.req.Exact && m.size != c.req.Size {
+	if id.Account != c.actor.Account || !q.online(m, now) || !q.can(c.actor, Inference) {
 		return false
 	}
-	if id.Account != c.actor.Account || !q.can(c.actor, Inference) || !q.can(m.owner, Machines) {
+	if _, _, ok := q.selectModel(m, c); !ok {
 		return false
 	}
-	if m.owner == c.actor {
-		return true
-	}
-	if !c.req.Any || !q.can(m.owner, Lend) {
-		return false
-	}
-	if m.share.Everyone {
-		return true
-	}
-	if c.actor.System {
-		return false
-	}
-	if slices.Contains(m.share.People, c.actor.Person) {
-		return true
-	}
-	for _, group := range q.access(c.actor).Groups {
-		if slices.Contains(m.share.Groups, group) {
-			return true
-		}
-	}
-	return false
+	return m.owner == c.actor || c.req.Any && q.authorizedShare(m, c.actor)
 }

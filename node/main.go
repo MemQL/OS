@@ -8,6 +8,7 @@ import (
 	_ "github.com/MemQL/OS/campaigns"
 	_ "github.com/MemQL/OS/deployables"
 	_ "github.com/MemQL/OS/email"
+	_ "github.com/MemQL/OS/fleet"
 	_ "github.com/MemQL/OS/interface/store"
 	_ "github.com/MemQL/OS/pipelines"
 	_ "github.com/MemQL/OS/wholesale"

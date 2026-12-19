@@ -1,0 +1,16 @@
+seed capability cap-owner-read-app-fleet { roleSlug: "owner" verb: "read" resourceType: "app:fleet" predefined: true }
+seed capability cap-developer-read-app-fleet { roleSlug: "developer" verb: "read" resourceType: "app:fleet" predefined: true }
+seed capability cap-admin-read-app-fleet { roleSlug: "admin" verb: "read" resourceType: "app:fleet" predefined: true }
+seed capability cap-user-read-app-fleet { roleSlug: "user" verb: "read" resourceType: "app:fleet" predefined: true }
+seed capability cap-owner-execute-app-fleet-machines { roleSlug: "owner" verb: "execute" resourceType: "app:fleet/machines" predefined: true }
+seed capability cap-developer-execute-app-fleet-machines { roleSlug: "developer" verb: "execute" resourceType: "app:fleet/machines" predefined: true }
+seed capability cap-admin-execute-app-fleet-machines { roleSlug: "admin" verb: "execute" resourceType: "app:fleet/machines" predefined: true }
+seed capability cap-user-execute-app-fleet-machines { roleSlug: "user" verb: "execute" resourceType: "app:fleet/machines" predefined: true }
+seed capability cap-owner-execute-app-fleet-lend { roleSlug: "owner" verb: "execute" resourceType: "app:fleet/lend" predefined: true }
+seed capability cap-developer-execute-app-fleet-lend { roleSlug: "developer" verb: "execute" resourceType: "app:fleet/lend" predefined: true }
+seed capability cap-owner-execute-app-fleet-inference { roleSlug: "owner" verb: "execute" resourceType: "app:fleet/inference" predefined: true }
+seed capability cap-developer-execute-app-fleet-inference { roleSlug: "developer" verb: "execute" resourceType: "app:fleet/inference" predefined: true }
+seed capability cap-admin-execute-app-fleet-inference { roleSlug: "admin" verb: "execute" resourceType: "app:fleet/inference" predefined: true }
+seed capability cap-user-execute-app-fleet-inference { roleSlug: "user" verb: "execute" resourceType: "app:fleet/inference" predefined: true }
+seed capability cap-viewer-execute-app-fleet-inference { roleSlug: "viewer" verb: "execute" resourceType: "app:fleet/inference" predefined: true }
+seed capability cap-owner-execute-app-fleet-manage { roleSlug: "owner" verb: "execute" resourceType: "app:fleet/manage" predefined: true }
