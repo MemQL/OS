@@ -1343,22 +1343,16 @@
               "does": "parent"
             },
             {
-              "id": "older",
-              "label": "Older builds",
-              "weight": "secondary",
-              "does": "older"
-            },
-            {
-              "id": "newest",
-              "label": "Newest builds",
-              "weight": "quiet",
-              "does": "newest"
-            },
-            {
               "id": "reload",
               "label": "Refresh",
               "weight": "secondary",
               "does": "reload"
+            },
+            {
+              "id": "home",
+              "label": "Home",
+              "weight": "quiet",
+              "does": "home"
             }
           ],
           "collection": {
@@ -1371,6 +1365,18 @@
                 "label": "Review",
                 "weight": "secondary",
                 "does": "choose"
+              },
+              {
+                "id": "older",
+                "label": "Older builds",
+                "weight": "secondary",
+                "does": "older"
+              },
+              {
+                "id": "newest",
+                "label": "Newest builds",
+                "weight": "quiet",
+                "does": "newest"
               }
             ]
           }

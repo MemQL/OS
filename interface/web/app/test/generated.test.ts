@@ -146,6 +146,7 @@ test("history follows only a server-provided anchor, then returns to the first p
  const api=fakeApi({myAccounts:rows({sessionAccountId:"self",accounts:[{accountId:"self"}]}),deployableInventory:rows({records:[{id:"one",label:"Site"}]}),deployableDetails:rows({id:"one",sections:["history"]}),deployableSection:rows({id:"one",section:"history",revision:"first",next:"abc",records:[{id:"abc",label:"Build",note:"Ready"}]})});
  const flow=generatedFlow(apps[0]!,api,{openHome(){},signOut(){}},{clock});
  await settled();clock.advance(PAUSE_MS);await flow.act("inspect",{},"one");clock.advance(PAUSE_MS);await flow.act("explore",{},"history");
+ same(flow.state().items?.at(-1)?.off,["choose","newest"],"only the offered page action");
  const call=api.call.bind(api);const anchors:string[]=[];
  api.call=async(op,args)=>{if(op==="deployableSection")anchors.push(String(args?.after??""));return call(op,args)};
  clock.advance(PAUSE_MS);await flow.act("older",{after:"forged"});clock.advance(PAUSE_MS);await flow.act("newest");

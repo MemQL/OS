@@ -316,3 +316,16 @@ func TestGeneratedAudience(t *testing.T) {
 	}
 	t.Fatal("no generated audience")
 }
+
+func TestSectionNavigation(t *testing.T) {
+	c, _ := Screen("deployables/sites")
+	for _, s := range c.Contents.Steps {
+		if s.ID == "section" {
+			if len(s.Actions) != 3 || s.Actions[0].ID != "parent" || s.Actions[1].ID != "reload" || s.Actions[2].ID != "home" {
+				t.Fatal("keep back, refresh and home on ordinary sections")
+			}
+			return
+		}
+	}
+	t.Fatal("missing section")
+}

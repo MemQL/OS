@@ -253,7 +253,6 @@ export function generatedFlow(
             const spec = model.sections.find((s) => s.id === section);
             if (!spec || row.section !== section || !valid(row.revision)) return fail("refused");
             more = !detail && section==="history" && valid(row.next) ? row.next : "";
-            core.show({off:[...(!more?["older"]:[]),...(!anchor||detail?["newest"]:[])]});
             category = section;
             selection = detail;
             revision = row.revision;
@@ -265,16 +264,23 @@ export function generatedFlow(
                 if (!valid(entry?.id) || typeof entry.label !== "string" || typeof entry.note !== "string") return fail("failed");
                 const { id: key, label, note } = entry;
                 if (kind === "facts") {
-                  items.push({ id: "fact." + key, label, note, off: ["choose"] });
+                  items.push({ id: "fact." + key, label, note, off: ["choose", "older", "newest"] });
                   continue;
                 }
                 if (items.some((x) => x.id === key)) return fail("failed");
                 const button = kind === "links" ? "Visit" : !detail && spec.detail ? "Inspect" : "Review";
-                const option = { id: key, label, note, says: { choose: button } };
+                const option = { id: key, label, note, off: ["older", "newest"], says: { choose: button } };
                 if (kind === "links") links.set(key, note);
                 else commands.set(key, option);
                 items.push(option);
               }
+            }
+            if (section === "history" && !detail && (more || anchor)) {
+              items.push({
+                id: ":pages",
+                label: "Build history",
+                off: ["choose", ...(!more ? ["older"] : []), ...(!anchor ? ["newest"] : [])],
+              });
             }
           }
           if (page === "statistics" && model.audience.some(m => m.id === selected)) {
