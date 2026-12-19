@@ -1,3 +1,10 @@
+@font-face {
+  font-family: InterVariable;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("/inter.woff2") format("woff2");
+}
+
 /* The plain way to draw. Every colour and size comes from a custom property
    the code sets on the host: the look's values as --mi-<name>, the palettes
    as --mi-l-<colour> and --mi-d-<colour>. Logical properties only.

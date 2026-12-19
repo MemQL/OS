@@ -21,6 +21,7 @@ import (
 	"github.com/MemQL/OS/interface/look"
 	"github.com/MemQL/OS/interface/screen"
 	"github.com/MemQL/OS/interface/view"
+	"github.com/MemQL/OS/interface/web/app"
 	"github.com/MemQL/OS/interface/web/app/build"
 )
 
@@ -112,6 +113,10 @@ func newGallery(o Options) (*http.ServeMux, *gallery) {
 	// A skin is read from the checkout at each request, so a change to it
 	// shows on the next load. One that cannot be built is not found: the look
 	// is drawn in its values alone, as on an instance.
+	mux.HandleFunc("GET /inter.woff2", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "font/woff2")
+		w.Write(webapp.Inter())
+	})
 	mux.HandleFunc("GET /skin/{file}", func(w http.ResponseWriter, r *http.Request) {
 		id, ok := strings.CutSuffix(r.PathValue("file"), ".css")
 		l, found := look.ByID(id)

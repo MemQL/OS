@@ -1,0 +1,14 @@
+/* Desktop surfaces follow the active brand, including a custom account kit. */
+@scope (.mi[data-look="classic"]) to (:scope .mi) {
+  :scope[data-surface="panel"] .mi-column {
+    background-color: var(--mi-c-surface);
+    border-color: var(--mi-c-line);
+    box-shadow: 0 12px 32px color-mix(in srgb, var(--mi-c-shade) 24%, transparent);
+  }
+
+  :scope [data-role="title"] { font-weight: var(--mi-weight-strong); }
+  :scope [data-role="lead"] { font-size: var(--mi-size-body); }
+  .mi-action { font-weight: var(--mi-weight-strong); }
+  .mi-item { border-color: var(--mi-c-line); }
+  .mi-facts dd { font-variant-numeric: tabular-nums; }
+}

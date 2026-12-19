@@ -10,7 +10,7 @@ var hex6 = regexp.MustCompile(`^#[0-9A-Fa-f]{6}$`)
 
 var urlRef = regexp.MustCompile(`url\([^)]*\)`)
 
-var wantIDs = []string{"evergreen", "chartreuse", "lagoon", "ultramarine", "amethyst", "orchid", "onyx"}
+var wantIDs = []string{"evergreen", "chartreuse", "lagoon", "ultramarine", "amethyst", "orchid", "onyx", "graphite"}
 
 func TestBuiltinOrderAndNames(t *testing.T) {
 	got := Builtin()

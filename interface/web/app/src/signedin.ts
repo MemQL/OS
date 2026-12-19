@@ -199,6 +199,7 @@ export function startSignedIn(
       open(back);
     };
     const signedIn: SignedIn = {
+      current: knownOf(from, kits),
       back: contents.words?.["back"] ?? "",
       // What applies to a part the visit does not ask, as saveVisit keeps it.
       applied: { look: from.effective.look, kit: listedKit(from, kits) ?? "", density: from.effective.density },

@@ -119,8 +119,8 @@ func TestStateHasEveryStarterForEveryScreen(t *testing.T) {
 	if want := []string{"identity/sign-in", "identity/add-passkey", "identity/signed-out", "identity/email-sign-in", "os/home", "os/screens", "os/sandbox", "os/look", "deployables/sites"}; !slices.Equal(names, want) {
 		t.Fatalf("screens %v, want %v", names, want)
 	}
-	if len(st.Looks) != 16 {
-		t.Fatalf("%d looks, want 16", len(st.Looks))
+	if len(st.Looks) != 17 {
+		t.Fatalf("%d looks, want 17", len(st.Looks))
 	}
 	if len(st.Kits) != 3 {
 		t.Fatalf("%d kits, want 3", len(st.Kits))

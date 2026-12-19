@@ -118,7 +118,7 @@ func apart(t *testing.T, a, b string) float64 {
 }
 
 // TestTheEightOfTheBuiltInKitsAreApart holds the rule that keeps the eight
-// apart: for each of the seven built-in kits, in every look and both modes,
+// apart: for each of the eight built-in kits, in every look and both modes,
 // every two of the eight are at least seriesApart apart in Oklab.
 func TestTheEightOfTheBuiltInKitsAreApart(t *testing.T) {
 	// 0.05 is the least distance the design holds the eight to; a smaller
@@ -127,8 +127,8 @@ func TestTheEightOfTheBuiltInKitsAreApart(t *testing.T) {
 		t.Fatalf("seriesApart %v, want at least 0.05", seriesApart)
 	}
 	kits := builtin.Builtin()
-	if len(kits) != 7 {
-		t.Fatalf("%d built-in kits, want 7", len(kits))
+	if len(kits) != 8 {
+		t.Fatalf("%d built-in kits, want 8", len(kits))
 	}
 	for _, k := range kits {
 		for _, l := range Looks() {

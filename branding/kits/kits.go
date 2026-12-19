@@ -1,4 +1,4 @@
-// Package kits holds the seven brand kits an instance wears when no account
+// Package kits holds the eight brand kits an instance wears when no account
 // has chosen one. It is data only: it imports nothing of Branding.
 package kits
 
@@ -71,7 +71,7 @@ func (k Kit) clone() Kit {
 	return k
 }
 
-// Builtin returns the seven kits, Evergreen first, each call a fresh copy.
+// Builtin returns the eight kits, Evergreen first, each call a fresh copy.
 func Builtin() []Kit {
 	out := make([]Kit, len(all))
 	for i, k := range all {

@@ -650,7 +650,10 @@ test("welcome: the result shows three screens, sign-in first, and says where eac
 });
 
 test("welcome: the result says From your picks only under a kind whose ways the picks tell apart", async () => {
-  const doc = await served();
+  // Keep the seeded answer sequence on the original deck so its fifth
+  // choice remains the same form layout as the catalogue grows.
+  const original = await served();
+  const doc = withLooks({...original, kits:original.kits.slice(0,7)},16);
   /** Each screen's kind and the words under it, on the result after these answers. */
   const sources = (answers: number[]): Record<string, string> => {
     const w = run(doc, { from: { answers, view: "result" } });

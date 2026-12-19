@@ -55,7 +55,7 @@ func brandDoc(name, mediaType string, mark []byte) string {
 }
 
 // builtinDoc is the document Branding answers with when no kit is chosen
-// anywhere: the seven built-in kits, each with its marks for light and dark.
+// anywhere: the eight built-in kits, each with its marks for light and dark.
 func builtinDoc(t *testing.T) string {
 	t.Helper()
 	type mark struct {
@@ -129,8 +129,8 @@ func TestKitsOfTheBuiltIns(t *testing.T) {
 	f.brands.docs[primaryAccount] = builtinDoc(t)
 	list := f.s.kitsOf(context.Background(), primaryAccount)
 	want := builtin.Builtin()
-	if len(list) != 7 || len(want) != 7 {
-		t.Fatalf("%d kits, want 7 of %d", len(list), len(want))
+	if len(list) != 8 || len(want) != 8 {
+		t.Fatalf("%d kits, want 8 of %d", len(list), len(want))
 	}
 	for i, k := range want {
 		got := list[i]

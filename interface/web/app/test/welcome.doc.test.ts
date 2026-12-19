@@ -14,7 +14,7 @@ test("welcome doc: the document the instance serves is read", async () => {
   const doc = parseWelcome(await served());
   same(doc.format, 1, "the format");
   same(doc.draw, "plain", "the way to draw");
-  same(doc.kits.length, 7, "the kits");
+  same(doc.kits.length, 8, "the kits");
   same(doc.kits[0]?.id, "evergreen", "the first kit");
   same(doc.brand, doc.kits[0]?.name, "the brand");
   ok(doc.looks.length > 0, "no look");
@@ -62,5 +62,5 @@ test("welcome doc: a document that lacks a part is refused", async () => {
 
 test("welcome doc: a field the page does not know is let through", async () => {
   const doc = parseWelcome(await changed((d) => (d.later = { more: true })));
-  same(doc.kits.length, 7, "the kits");
+  same(doc.kits.length, 8, "the kits");
 });

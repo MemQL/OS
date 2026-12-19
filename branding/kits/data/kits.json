@@ -201,5 +201,34 @@
         "#00A888"
       ]
     }
+  },
+  {
+    "id": "graphite",
+    "name": "MemQL",
+    "label": "Graphite",
+    "light": {
+      "background": "#F2F4EF",
+      "text": "#191D1A",
+      "accent": "#047D5A",
+      "onAccent": "#FFFFFF",
+      "accentText": "#047D5A",
+      "series": [
+        "#008060",
+        "#6A4CE2",
+        "#F47230"
+      ]
+    },
+    "dark": {
+      "background": "#07090A",
+      "text": "#E8E6DD",
+      "accent": "#5CCDA7",
+      "onAccent": "#07090A",
+      "accentText": "#5CCDA7",
+      "series": [
+        "#16A895",
+        "#9887EF",
+        "#E76624"
+      ]
+    }
   }
 ]

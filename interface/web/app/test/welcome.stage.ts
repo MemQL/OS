@@ -21,7 +21,7 @@ export async function servedJSON(): Promise<unknown> {
   return structuredClone(json);
 }
 
-/** The served document, read: seven kits, every look, the five kinds. */
+/** The served document, read: eight kits, every look, the five kinds. */
 export async function served(): Promise<WelcomeDoc> {
   return parseWelcome(await servedJSON());
 }
@@ -37,7 +37,7 @@ export function withKits(doc: WelcomeDoc, ids: readonly string[]): WelcomeDoc {
 
 /** The document with its looks repeated, under new ids and names in the same families, until there are n. */
 export function withLooks(doc: WelcomeDoc, n: number): WelcomeDoc {
-  const looks = [...doc.looks];
+  const looks = doc.looks.slice(0, n);
   const colours = { ...doc.colours };
   for (let i = 0; looks.length < n; i++) {
     const from = doc.looks[i % doc.looks.length]!;

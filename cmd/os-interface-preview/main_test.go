@@ -29,8 +29,8 @@ func TestTheGalleryOffersTheBuiltInKitsFirst(t *testing.T) {
 	}
 	want := builtin.Builtin()
 	samples := preview.SampleKits()
-	if len(kits) != len(want)+len(samples) || len(want) != 7 {
-		t.Fatalf("%d kits, want the 7 built-in ones and %d samples", len(kits), len(samples))
+	if len(kits) != len(want)+len(samples) || len(want) != 8 {
+		t.Fatalf("%d kits, want the 8 built-in ones and %d samples", len(kits), len(samples))
 	}
 	for i, b := range want {
 		k := kits[i]
@@ -70,7 +70,7 @@ func TestKitFilesComeAfter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if last := kits[len(kits)-1]; last.Name != "Beacon" || len(kits) != 7+len(preview.SampleKits())+1 {
+	if last := kits[len(kits)-1]; last.Name != "Beacon" || len(kits) != 8+len(preview.SampleKits())+1 {
 		t.Errorf("%d kits, the last %q; want Beacon after the built-in ones and the samples", len(kits), last.Name)
 	}
 	for _, taken := range []string{"Harbor", "evergreen"} {

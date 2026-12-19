@@ -102,8 +102,8 @@ func spoil(rows *memoryRows, id string) {
 func checkBuiltins(t *testing.T, got []answerKit) {
 	t.Helper()
 	want := builtin.Builtin()
-	if len(got) != 7 || got[0].ID != "evergreen" {
-		t.Fatalf("expected the seven built-in kits, Evergreen first: %v", idsOf(got))
+	if len(got) != 8 || got[0].ID != "evergreen" {
+		t.Fatalf("expected the eight built-in kits, Evergreen first: %v", idsOf(got))
 	}
 	for i, k := range got {
 		w := want[i]

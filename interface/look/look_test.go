@@ -25,7 +25,7 @@ func TestThreeLooksShip(t *testing.T) {
 			t.Errorf("look %s: %v", l.ID, err)
 		}
 	}
-	if !slices.Equal(ids, []string{"quiet", "tidy", "square", "grouped", "paper", "tonal", "soft", "glass", "bold", "playful", "raised", "swiss", "terminal", "editorial", "blueprint", "sketch"}) {
+	if !slices.Equal(ids, []string{"quiet", "tidy", "square", "grouped", "paper", "tonal", "soft", "glass", "bold", "playful", "raised", "swiss", "terminal", "editorial", "blueprint", "sketch", "classic"}) {
 		t.Fatalf("looks %v, want [quiet tidy square grouped paper tonal soft glass bold playful raised swiss terminal editorial blueprint sketch]", ids)
 	}
 	want := map[string]struct {
@@ -51,6 +51,7 @@ func TestThreeLooksShip(t *testing.T) {
 		"editorial": {"character", 2, "Like a magazine", true},
 		"blueprint": {"character", 3, "Like a drawing", true},
 		"sketch":    {"character", 4, "Hand-drawn", true},
+		"classic":   {"character", 5, "MemQL OS style", true},
 	}
 	for _, l := range look.Looks() {
 		w := want[l.ID]
@@ -124,4 +125,13 @@ func TestLookCheckRefuses(t *testing.T) {
 	if err := quiet(t).Check(); err != nil {
 		t.Fatalf("shipped quiet: %v", err)
 	}
+}
+
+func TestClassicLook(t *testing.T) {
+	for _, l := range look.Looks() {
+		if l.ID == "classic" && l.Type.Size["body"] == 16 && l.Shape.Panel == 16 && l.Shape.Control == 10 && strings.Contains(l.Type.Text, "Inter") {
+			return
+		}
+	}
+	t.Fatal("Classic style missing")
 }

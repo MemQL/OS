@@ -77,10 +77,10 @@ func TestWelcomeRoute(t *testing.T) {
 	if err := json.Unmarshal(a.body, &w); err != nil {
 		t.Fatal(err)
 	}
-	if len(w.Kits) != 7 || w.Kits[0].ID != "evergreen" || w.Brand != "MemQL" || len(w.Looks) != len(look.Looks()) {
+	if len(w.Kits) != 8 || w.Kits[0].ID != "evergreen" || w.Brand != "MemQL" || len(w.Looks) != len(look.Looks()) {
 		t.Errorf("%d kits, the first %+v, brand %q, %d looks", len(w.Kits), w.Kits[0], w.Brand, len(w.Looks))
 	}
-	t.Logf("the welcome with the seven built-in kits and %d looks: %d bytes, %d gzipped",
+	t.Logf("the welcome with the eight built-in kits and %d looks: %d bytes, %d gzipped",
 		len(w.Looks), len(a.body), len(ask(t, h, http.MethodGet, "/_interface/welcome", asksGzip).body))
 	if head := ask(t, h, http.MethodHead, "/_interface/welcome", nil); head.status != http.StatusOK || len(head.body) != 0 {
 		t.Errorf("HEAD: status %d, %d bytes", head.status, len(head.body))
@@ -518,7 +518,7 @@ func TestTheWelcomeIsKeptWithItsKits(t *testing.T) {
 		return ids
 	}
 	first := kitsIn()
-	if len(first) != 7 {
+	if len(first) != 8 {
 		t.Fatalf("kits %q", first)
 	}
 	f.brands.docs[primaryAccount] = brandDoc("Harbor", "", nil)
@@ -776,7 +776,7 @@ func TestAWelcomeThatFailsDoesNotStopThePage(t *testing.T) {
 }
 
 // twelveKitsDoc is Branding's document for an account holding the most kits
-// it may offer, twelve: the seven built-in kits, then five more with the
+// it may offer, twelve: the eight built-in kits, then five more with the
 // marks of the first five for light and dark, under ids and colours of their
 // own (moreKits), in hues the seven do not take: red, orange, gold, teal and
 // rose. Their series are worked out from their accents.

@@ -149,6 +149,10 @@ func (s *shell) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("Content-Security-Policy", s.policy)
 		s.write(w, r, http.StatusOK, s.page)
+	case path == "/inter.woff2":
+		w.Header().Set("Content-Type", "font/woff2")
+		w.Header().Set("Cache-Control", "public, max-age=86400")
+		s.write(w, r, http.StatusOK, webapp.Inter())
 	case s.codePath(path):
 		s.serveCode(w, r, path)
 	case strings.HasPrefix(path, "/skin/") && strings.HasSuffix(path, ".css"):

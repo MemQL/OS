@@ -73,6 +73,7 @@ func Options(minify bool, dir string) api.BuildOptions {
 		Target:            api.ES2022,
 		Platform:          api.PlatformBrowser,
 		AbsWorkingDir:     dir,
+		External:          []string{"/inter.woff2"},
 		Outfile:           "app.js",
 		MinifyWhitespace:  minify,
 		MinifyIdentifiers: minify,
@@ -118,6 +119,9 @@ func fromTree(source fs.FS) api.Plugin {
 	return api.Plugin{Name: "tree", Setup: func(b api.PluginBuild) {
 		b.OnResolve(api.OnResolveOptions{Filter: ".*"}, func(args api.OnResolveArgs) (api.OnResolveResult, error) {
 			want := args.Path
+			if args.Kind == api.ResolveCSSURLToken && want == "/inter.woff2" {
+				return api.OnResolveResult{Path: want, External: true}, nil
+			}
 			if args.Kind != api.ResolveEntryPoint {
 				if !strings.HasPrefix(want, "./") && !strings.HasPrefix(want, "../") {
 					return api.OnResolveResult{}, fmt.Errorf("%q is not a relative import of the tree", want)

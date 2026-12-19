@@ -15,6 +15,13 @@ var source embed.FS
 //go:embed page.html
 var page []byte
 
+// Inter is the Latin variable face used by the Classic look. See INTER-LICENSE.txt.
+//
+//go:embed inter.woff2
+var inter []byte
+
+func Inter() []byte { return slices.Clone(inter) }
+
 // Source returns the page's TypeScript and styles: the tree under src/, by
 // paths such as src/main.ts.
 func Source() fs.FS { return source }

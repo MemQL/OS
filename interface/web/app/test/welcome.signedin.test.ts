@@ -162,3 +162,57 @@ test("welcome signed in: a check-in says Updated., and which combination is the 
     l.stop();
   }
 });
+
+test("welcome: edit the current combination directly, preview, cancel or keep only the fields changed", async () => {
+  const doc = await served(), known = knownIn(doc), page = pageSave("Back to home");
+  const w = run(doc, {later: known, signedIn: page.signedIn});
+  try {
+    await settled();
+    const field = (name:string) => w.host.querySelector<HTMLSelectElement>(`select[name="${name}"]`)!;
+    press(w.host, "Edit look");
+    same(field("look").value,known.look,"present look");
+    same(field("kit").value,known.kit,"present palette");
+    same(field("look").options.length,doc.looks.length,"all looks at once");
+    press(w.host,"MemQL Classic");
+    same(field("look").value,"classic","classic look");
+    same(field("kit").value,"graphite","classic palette");
+    same(field("density").value,"compact","compact settings");
+    press(w.host,"Cancel");
+    same(page.results.length,0,"no change");
+    press(w.host,"Edit look");
+    same(field("look").value,known.look,"cancel reverts");
+    field("density").value="roomy";
+    field("density").dispatchEvent(new Event("change",{bubbles:true}));
+    press(w.host,"Save changes");
+    same(page.results.length,1,"one save");
+    same(page.results[0]?.picks.map(x=>x.step),["room"],"only spacing");
+    same(page.results[0]?.density,"roomy","new spacing");
+    same(page.results[0]?.kit,known.kit,"kept palette");
+    page.answer(); await settled();
+    ok(button(w.host,"Back to home"),"way back");
+  } finally { w.stop(); }
+});
+
+test("welcome: direct edits preserve a saved layout, respect custom colors and handle failed saves",async()=>{
+ const doc=await served();
+ doc.kits=doc.kits.slice(0,1);
+ const known=knownIn(doc);
+ known.taste.ways.signin=doc.kinds.find(k=>k.id==="signin")!.ways[1]!.id;
+ known.taste.looks[known.look]=2;
+ const page=pageSave("Back to home");
+ const w=run(doc,{signedIn:{...page.signedIn,current:known,applied:known}});
+ try {
+   await settled();press(w.host,"Edit look");
+   press(w.host,"MemQL Classic");press(w.host,"Save changes");
+   same(page.results[0]?.kit,doc.kits[0]?.id,"account palette");
+   same(page.results[0]?.taste,known.taste,"prior preferences");
+   page.answer("Not saved");
+   await settled();
+   same(said(w.host,".mw-editor [role=status]"),"Not saved","failure");
+   press(w.host,"Save changes");
+   same(page.results[0],page.results[1],"retry exactly once");
+   page.answer();await settled();
+   press(w.host,"Back to home");
+   same(w.outcomes,[{kind:"back"}],"back");
+ } finally{w.stop();}
+});

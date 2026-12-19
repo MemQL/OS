@@ -11,6 +11,7 @@
 // reads nothing from the network but skins and the pieces' bundle, through
 // wearSkin and pieces; the page is told how it ended, once.
 import "./welcome.css";
+import { editor } from "./editor";
 import type { Mode, WayToDraw } from "../draw/way";
 import type { LookValues, Palette } from "../view";
 import { deck as makeDeck, type Deck } from "./deck";
@@ -56,6 +57,8 @@ export interface SignedIn {
   back: string;
   /** The person's look, kit and room as they apply now; without it, the account's the document names. */
   applied?: Applied;
+  /** Existing layouts for a direct edit, even on a new guided visit. */
+  current?: Known;
   /**
    * Saves the result. It gives nothing once saved, else the words of the
    * notice to show in the headline's place; it never rejects.
@@ -200,10 +203,12 @@ export function start(host: HTMLElement, deps: WelcomeDeps): { stop(): void } {
   };
 
   /** The header for a step: which pick it is, the marks, and the way out. */
+  const edit = action("editLook","quiet","Edit look");
   const head = () => {
     if (!shown || shown.view === "opening" || shown.view === "result") {
       progress.replaceChildren();
       aside.replaceChildren(...(shown?.view === "opening" ? [action("known", "quiet", words.known)] : []));
+      if (shown?.view==="opening") aside.append(edit);
       return;
     }
     const b = picksBefore(at);
@@ -220,6 +225,7 @@ export function start(host: HTMLElement, deps: WelcomeDeps): { stop(): void } {
     if ((aside.firstElementChild as HTMLElement | null)?.dataset.act !== out) {
       aside.replaceChildren(...(out ? [action(out, "quiet", out === "known" ? words.known : words.notNow)] : []));
     }
+    if (shown.view==="pick") aside.append(edit); else edit.remove();
   };
 
   /**
@@ -439,6 +445,20 @@ export function start(host: HTMLElement, deps: WelcomeDeps): { stop(): void } {
   const act = (does: string, el: HTMLElement) => {
     if (ended || stopped) return;
     switch (does) {
+      case "editLook": {
+        if (shown?.view !== "pick" && shown?.view !== "opening") break;
+        const v=trail[at] ?? tip();
+        // Direct editing starts at the saved combination. Unconfirmed
+        // answers on the guided path remain untouched if the editor closes.
+        const base = signedIn?.current ? beginLater(doc, deps.seed, signedIn.current) : v;
+        const direct=editor(doc, shots, result(base), async r=>{
+          if(signedIn)return signedIn.save(r);
+          end({kind:"finished",result:r});
+          return undefined;
+        },signedIn?.back ?? "Continue",()=>end({kind:"back"}));
+        direct.open(frame);
+        break;
+      }
       case "start":
         // On where the person was: the first step not answered, or the last one.
         at = next(tip()) ? trail.length - 1 : Math.max(0, trail.length - 2);
@@ -516,7 +536,7 @@ export function start(host: HTMLElement, deps: WelcomeDeps): { stop(): void } {
   };
 
   const onKey = (e: KeyboardEvent) => {
-    if (ended || stopped || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (frame.querySelector("dialog[open]") || ended || stopped || e.ctrlKey || e.metaKey || e.altKey) return;
     const key = e.key;
     if (shown?.view === "closer") {
       if (key === "Escape") closeCloser(false);

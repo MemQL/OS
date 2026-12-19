@@ -142,10 +142,10 @@ test("the Screens page names each of the account's looks by its word, in the app
 });
 
 test("every look of the instance has a word on the Screens page's own view", () => {
-  for (const id of ["quiet", "tidy", "square", "grouped", "paper", "tonal", "soft", "glass", "bold", "playful", "raised", "swiss", "terminal", "editorial", "blueprint", "sketch"]) {
+  for (const id of ["quiet", "tidy", "square", "grouped", "paper", "tonal", "soft", "glass", "bold", "playful", "raised", "swiss", "terminal", "editorial", "blueprint", "sketch", "classic"]) {
     ok(LOOK_WORDS[`look-${id}`], `no word look-${id}`);
   }
-  same(Object.keys(LOOK_WORDS).length, 16, "the looks' words");
+  same(Object.keys(LOOK_WORDS).length, 17, "the looks' words");
 });
 
 test("the Screens page offers managing only to someone who may manage", async () => {
