@@ -714,6 +714,18 @@
     font-weight: var(--mi-weight-strong);
   }
 
+  .mi-fact .mi-code {
+    display: inline-block;
+    font: inherit;
+    font-size: clamp(1.55rem, 7vw, 2rem);
+    font-weight: var(--mi-weight-strong);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.09em;
+    line-height: 1.4;
+    -webkit-user-select: all;
+    user-select: all;
+  }
+
   /* A choice: its options in a row that wraps, each a target of 44 pixels. */
   .mi-choice {
     min-inline-size: 0;

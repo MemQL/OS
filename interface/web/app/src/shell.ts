@@ -251,6 +251,7 @@ export function startShell(host: HTMLElement, place: ShellPlace, ports: ShellPor
   const appPath = apps.find((app) => app.path === place.pathname)?.path;
   let link = place.pathname === "/" || appPath ? /^#signin=([a-zA-Z0-9_-]{43})$/.exec(place.hash)?.[1] : undefined;
   let emailEnabled = false;
+  let transfer = false, pending = false;
   const signInOn = async (fallback: View, mine: number) => {
     const view = emailEnabled ? await viewOf("identity/email-sign-in", EMAIL_STEPS) : fallback;
     if (!live(mine)) return;
@@ -264,7 +265,7 @@ export function startShell(host: HTMLElement, place: ShellPlace, ports: ShellPor
           throw e;
         }
       },
-    }, {enabled: emailEnabled, token: link, path: appPath});
+    }, {enabled: emailEnabled, token: link, path: appPath, transfer, pending});
     link = undefined;
     mount(view, flow);
   };
@@ -347,7 +348,20 @@ export function startShell(host: HTMLElement, place: ShellPlace, ports: ShellPor
       const session = await resume(ports.identity);
       if (!live(mine)) return;
       const shows = firstShown({ first, session: session !== null, entry: kept.state, welcome: ports.welcome !== undefined });
-      if (session && shows === "signedIn") {
+      const discover = async () => {
+        const discovered = await ports.identity.email?.("methods").catch(() => undefined);
+        const method = discovered?.ok && discovered.value;
+        emailEnabled = !!method;
+        transfer = typeof method === "object" && method.transfer;
+        pending = typeof method === "object" && method.pending;
+      };
+      // A mailbox may already be signed in. A different browser can show
+      // the code without replacing that browser's existing session.
+      if (link && session) {
+        await discover();
+        if (!live(mine)) return;
+      }
+      if (session && shows === "signedIn" && !(link && transfer && !pending)) {
         try {
           link = undefined;
           enter(session, read);
@@ -356,12 +370,11 @@ export function startShell(host: HTMLElement, place: ShellPlace, ports: ShellPor
         }
         return;
       }
-      if (ports.identity.email) {
-        const discovered = await ports.identity.email("methods").catch(() => undefined);
+      if (!session) {
+        await discover();
         if (!live(mine)) return;
-        emailEnabled = discovered?.ok === true && discovered.value;
       }
-      if (!link && shows === "welcome" && ports.welcome) {
+      if (!link && !pending && shows === "welcome" && ports.welcome) {
         if (await welcomed(mine, ports.welcome, viewing)) return;
         if (!live(mine)) return;
       }

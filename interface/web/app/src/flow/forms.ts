@@ -19,6 +19,8 @@ export function validEmail(value: string): boolean {
 /** These names are part of the screen contract. Never evaluate expressions from a view. */
 export function textProblem(rule: Field["validation"], value: string): string {
   switch (rule) {
+    case "eightDigits":
+      return /^[0-9]{8}$/.test(value.replace(/[\s-]/g, "")) ? "" : "Enter all 8 digits of the code.";
     case "settingName":
       return /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(value) && !value.endsWith("Ref") ? "" :
         "Start with a letter and use up to 64 letters, numbers or underscores. Names ending in Ref are reserved.";
@@ -42,7 +44,7 @@ export function fieldProblem(field: Field, value: string | undefined): string {
   const text = value?.trim() ?? "";
   if (!text) return field.required ? field.label + " is required." : "";
   if (field.kind === "email" && !validEmail(text)) return "Enter a valid email address, such as name@example.com.";
-  if (field.kind === "code" && !/^[0-9]+$/.test(text)) return "Enter the code using digits only.";
+  if (field.kind === "code" && field.validation !== "eightDigits" && !/^[0-9]+$/.test(text)) return "Enter the code using digits only.";
   return textProblem(field.validation, value ?? "");
 }
 

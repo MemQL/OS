@@ -127,10 +127,20 @@ export function httpIdentity(
   }
 
   return {
+    async generateEmailCode(token) {
+      const r = await post("/auth/email/generate", {token});
+      if (!r.ok) return r;
+      const code = text(r.value?.["code"]), seconds = r.value?.["seconds"];
+      if (!/^[0-9]{8}$/.test(code) || typeof seconds !== "number" || !Number.isInteger(seconds) || seconds < 1 || seconds > 300) return server(200);
+      return {ok:true, value:{code,seconds}};
+    },
     async email(op, input, path) {
-      const body = op === "request" ? {email: input, path} : op === "complete" ? {token: input} : {};
+      const body = op === "request" ? {email: input, path} : op === "complete" ? {token: input} : op === "redeem" ? {code:input} : {};
       const result = await post("/auth/email/" + op, body);
       if (!result.ok) return result;
+      if (op === "methods" && result.value?.["email"] === true && result.value["transfer"] === true) {
+        return {ok:true, value:{transfer:true, pending:result.value["pending"] === true}};
+      }
       return {ok: true, value: op === "methods" ? result.value?.["email"] === true : result.value === null};
     },
     timeoutMs,

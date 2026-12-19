@@ -109,7 +109,13 @@ function facts({ step, state }: RoleInput): HTMLElement | null {
   const list = marked("facts", el("dl", "mi-facts"));
   for (const f of shown) {
     const row = el("div", "mi-fact");
-    row.append(el("dt", undefined, f.label), el("dd", undefined, state.facts![f.id]));
+    const value = el("dd");
+    if (f.format === "code") {
+      const digits = el("code", "mi-code", state.facts![f.id]);
+      digits.dir = "ltr";
+      value.append(digits);
+    } else value.textContent = state.facts![f.id]!;
+    row.append(el("dt", undefined, f.label), value);
     list.append(row);
   }
   return list;

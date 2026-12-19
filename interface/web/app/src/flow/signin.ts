@@ -2,15 +2,16 @@
 // prompt, the node's check, then a session.
 import type { Failure, Ports, Result, Session } from "../ports";
 import { callEnd, makeFlow, noticeOf, type Core, type Flow } from "./flow";
+import { PAUSE_MS } from "./gate";
 import { validEmail } from "./forms";
 import { signInNotice } from "./refusal";
 
 /** The steps of identity/sign-in, in order. */
 export const SIGN_IN_STEPS: readonly string[] = ["start", "waiting", "finishing", "problem", "unsupported"];
-export const EMAIL_STEPS = [...SIGN_IN_STEPS, "methods", "email", "sent", "confirm", "email-problem", "sending"];
+export const EMAIL_STEPS = ["waiting", "finishing", "methods", "email", "sent", "confirm", "email-problem", "sending", "await-code", "other-browser", "show-code", "code-ended"];
 
 /** The sign-in flow. It ends by handing the session to ends.signedIn. */
-export function signInFlow(ports: Ports, ends: { signedIn(session: Session): void }, options?: {enabled: boolean;token?: string;path?: string}): Flow {
+export function signInFlow(ports: Ports, ends: { signedIn(session: Session): void }, options?: {enabled: boolean; token?: string; path?: string; transfer?: boolean; pending?: boolean}): Flow {
   const { identity, passkey } = ports;
 
   const mail = options?.enabled ? identity.email : undefined;
@@ -28,23 +29,80 @@ export function signInFlow(ports: Ports, ends: { signedIn(session: Session): voi
     core.go(first);
   };
 
-  return makeFlow(ports.clock, mail && token ? "confirm" : first, ["waiting", "finishing", "sending"], async (core, does, values) => {
+  const transfer = !!(mail && options?.transfer && identity.generateEmailCode);
+  const initial = mail && token ? (transfer && !options?.pending ? "other-browser" : "confirm")
+    : transfer && options?.pending ? "sent" : first;
+  let stopTimer = () => {};
+  const hide = (core: Core) => {
+    stopTimer();
+    token = undefined;
+    core.show({facts:{}});
+    core.go("code-ended", undefined, {});
+  };
+  const flow = makeFlow(ports.clock, initial, ["waiting", "finishing", "sending"], async (core, does, values) => {
     const at = core.state().step;
     if (mail) {
-      if (does === "emailSignIn" && ["methods","sent","email-problem"].includes(at)) return core.go("email",undefined,{});
-      if (does === "backEmail" && (at === "email" || at === "email-problem")) return core.go(first,undefined,{});
+      if (does === "enterCode" && at === "sent" && transfer) return core.go("await-code", undefined, {});
+      if (does === "backToLink" && at === "await-code") return core.go("sent", undefined, {});
+      if (does === "emailSignIn" && ["methods", "sent", "await-code", "email-problem"].includes(at)) {
+        token = undefined;
+        return core.go("email", undefined, {});
+      }
+      if (does === "backEmail" && ["email", "email-problem", "code-ended"].includes(at)) return core.go(first, undefined, {});
+      if (does === "dismissCode" && (at === "other-browser" || at === "show-code")) return hide(core);
+      if (does === "generateCode" && at === "other-browser" && transfer && token) {
+        return core.run(async ({live}) => {
+          if (!token) return;
+          const link = token;
+          token = undefined;
+          core.go("sending", undefined, {});
+          const result = await identity.generateEmailCode!(link);
+          if (!live()) return;
+          if (!result.ok) return core.go("email-problem");
+          const {code, seconds} = result.value;
+          // Keep the number still and selectable while it is being copied.
+          const expires = new Date(ports.clock.now() + seconds * 1000).toLocaleTimeString();
+          core.show({facts: {code: code.slice(0,4) + " " + code.slice(4), expires}});
+          stopTimer = ports.clock.after(seconds * 1000, () => hide(core));
+          core.go("show-code");
+        });
+      }
       const op = does === "sendLink" && at === "email" ? "request" :
         does === "completeEmail" && at === "confirm" && token ? "complete" :
-        does === "cancelEmail" && (at === "sent" || at === "confirm") ? "cancel" : undefined;
+        does === "redeemCode" && at === "await-code" && transfer ? "redeem" :
+        does === "cancelEmail" && ["sent","confirm","await-code"].includes(at) ? "cancel" : undefined;
       if (op === "request" && !validEmail(values.email?.trim() ?? "")) return;
+      const digits = values.code?.replace(/[\s-]/g, "") ?? "";
+      if (op === "redeem" && !/^[0-9]{8}$/.test(digits)) return;
       if (op) return core.run(async ({live}) => {
-        const input = op === "complete" ? token : op === "request" ? values.email?.trim() : undefined;
+        const input = op === "complete" ? token : op === "request" ? values.email?.trim() : op === "redeem" ? digits : undefined;
         token = undefined;
-        core.go(op === "complete" ? "finishing" : "sending",undefined,{});
-        const result = await mail(op,input, op === "request" ? options?.path : undefined);
+        core.go(op === "complete" || op === "redeem" ? "finishing" : "sending", undefined, {});
+        const started = ports.clock.now();
+        const result = await mail(op, input, op === "request" ? options?.path : undefined);
         if (!live()) return;
-        if (!result.ok || !result.value) return core.go("email-problem");
-        if (op !== "complete") return core.go(op === "request" ? "sent" : first);
+        if (!result.ok || !result.value) {
+          if (op === "redeem") {
+            // Once the retry field reappears even an immediate paste should
+            // work. Keep the normal minimum interval between submissions.
+            const left = started + PAUSE_MS - ports.clock.now();
+            if (left > 0) await new Promise<void>(resolve => ports.clock.after(left, resolve));
+            if (live()) core.go("await-code", {id: !result.ok && result.failure.kind === "unreachable" ? "unreachable" : "wrong"}, {});
+            return;
+          }
+          // A cookie may be for an unrelated request. Offer transfer only
+          // after confirmation fails, never spend the token automatically.
+          if (op === "complete" && transfer && !result.ok && result.failure.kind === "refused" && result.failure.status === 401) {
+            token = input;
+            return core.go("other-browser");
+          }
+          return core.go("email-problem");
+        }
+        if (op === "request") {
+          core.show({off: transfer ? [] : ["entercode"]});
+          return core.go("sent");
+        }
+        if (op === "cancel") return core.go(first);
         const session = await identity.refresh();
         if (!live()) return;
         if (!session.ok || !callEnd(() => ends.signedIn(session.value))) return core.go("email-problem");
@@ -79,4 +137,5 @@ export function signInFlow(ports: Ports, ends: { signedIn(session: Session): voi
       if (!callEnd(() => ends.signedIn(session.value))) core.go("problem", { id: "server" });
     });
   });
+  return { ...flow, reset() { stopTimer(); flow.reset(); } };
 }

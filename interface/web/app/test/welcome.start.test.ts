@@ -666,3 +666,24 @@ test("opening a sign-in email in a new tab uses the saved appearance before conf
     same(kept.writes, [], "no changes before confirmation");
   } finally { page.stop(); }
 });
+
+test("a signed-in mailbox can show a one-time code without replacing its own session", async () => {
+  const { shell } = shellPorts({ ok:true, value:SESSION });
+  const place = placeAt("/deployables");
+  place.hash = "#signin=" + "x".repeat(43);
+  const seen: string[] = [];
+  shell.identity.email = async op => {
+    seen.push(op);
+    return {ok:true, value:{transfer:true, pending:false}};
+  };
+  shell.identity.generateEmailCode = async () => ({ok:true, value:{code:"12345678",seconds:300}});
+  const page = run(place, shell);
+  try {
+    await until("different browser", () => page.host.dataset.step === "other-browser");
+    primaries(page.host)[0]!.click();
+    await until("digits", () => page.host.dataset.step === "show-code");
+    same(page.host.querySelector('dd code')?.textContent, "1234 5678", "grouped selectable code");
+    same(seen, ["methods"], "no login or cancellation");
+    same(page.ended, [], "did not sign in");
+  } finally { page.stop(); }
+});

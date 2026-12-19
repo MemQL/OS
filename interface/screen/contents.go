@@ -138,8 +138,9 @@ func (s *Step) pieceAt(r Role) **Piece {
 
 // Fact is a labelled value. The flow supplies the value.
 type Fact struct {
-	ID    string `json:"id"`
-	Label string `json:"label"` // at most 60 characters
+	Format string `json:"format,omitempty"` // "code" groups a short value for transcription.
+	ID     string `json:"id"`
+	Label  string `json:"label"` // at most 60 characters
 }
 
 // Collection is a list of items. The flow supplies the items; the contents
@@ -314,6 +315,9 @@ func (s Step) check() error {
 	}
 	seen := map[string]bool{}
 	for _, f := range s.Facts {
+		if f.Format != "" && f.Format != "code" {
+			return fmt.Errorf("unknown format for fact %s", f.ID)
+		}
 		if err := id("fact", f.ID, seen); err != nil {
 			return err
 		}
@@ -348,11 +352,15 @@ func (s Step) check() error {
 			return err
 		}
 		if f.Validation != "" {
-			if f.Kind != "text" {
-				return fmt.Errorf("validation on field %s requires a text field", f.ID)
-			}
 			switch f.Validation {
+			case "eightDigits":
+				if f.Kind != "code" {
+					return fmt.Errorf("validation on field %s requires a code field", f.ID)
+				}
 			case "settingName", "publicValue", "hostname", "storeId":
+				if f.Kind != "text" {
+					return fmt.Errorf("validation on field %s requires a text field", f.ID)
+				}
 			default:
 				return fmt.Errorf("unknown validation rule for field %s", f.ID)
 			}

@@ -51,7 +51,7 @@ func (s *Service) deliverSignIn(ctx context.Context, endpoint, from, to, link st
 	if err != nil || sender.cfg.Endpoint != endpoint {
 		return errLogin
 	}
-	help := fmt.Sprintf("Open this link in the browser where you requested it. It works once and expires in %d minutes.", (lifetime+time.Minute-1)/time.Minute)
+	help := fmt.Sprintf("Open this link to sign in. If it opens in a different browser, choose Generate code and enter it where you started. Never share the code. The link works once and expires in %d minutes.", (lifetime+time.Minute-1)/time.Minute)
 	const note = "If you did not request this email, ignore it."
 	body, err := json.Marshal(map[string]any{
 		"senderAddress": from,

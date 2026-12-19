@@ -1179,7 +1179,7 @@
   "identity/email-sign-in": {
     "format": 1,
     "screen": "identity/email-sign-in",
-    "version": "26908bb964fec16e6e31e18b72c4e7d72bf9121cfe40f5ef34daf42eded961a0",
+    "version": "1d1083b4e252fdf910f9cfdef18a4a80220d4bb5dd403fab040cc53f2e17b14b",
     "contents": {
       "format": 1,
       "screen": "identity/email-sign-in",
@@ -1188,19 +1188,6 @@
         "reference": "Reference"
       },
       "steps": [
-        {
-          "id": "start",
-          "title": "Sign in",
-          "lead": "Use the passkey saved on this device.",
-          "actions": [
-            {
-              "id": "passkey",
-              "label": "Continue with a passkey",
-              "weight": "primary",
-              "does": "passkeySignIn"
-            }
-          ]
-        },
         {
           "id": "waiting",
           "busy": true,
@@ -1222,8 +1209,9 @@
           "lead": "One moment."
         },
         {
-          "id": "problem",
-          "title": "That didn't work",
+          "id": "methods",
+          "title": "Sign in",
+          "lead": "Choose how to access your account.",
           "notices": [
             {
               "id": "rejected",
@@ -1251,24 +1239,6 @@
               "text": "Something went wrong on our side. Try again in a moment."
             }
           ],
-          "actions": [
-            {
-              "id": "retry",
-              "label": "Try again",
-              "weight": "primary",
-              "does": "passkeySignIn"
-            }
-          ]
-        },
-        {
-          "id": "unsupported",
-          "title": "This browser can't use a passkey here",
-          "lead": "Open this page in a current version of Safari or Chrome."
-        },
-        {
-          "id": "methods",
-          "title": "Sign in",
-          "lead": "Choose how to access your account.",
           "actions": [
             {
               "id": "passkeysignin",
@@ -1315,8 +1285,14 @@
         {
           "id": "sent",
           "title": "Check your email",
-          "lead": "If your account allows email sign-in, open the latest link in this browser within 10 minutes.",
+          "lead": "Open the latest email link in this browser to sign in directly. The link expires in 10 minutes.",
           "actions": [
+            {
+              "id": "entercode",
+              "label": "Enter a code from another browser",
+              "weight": "primary",
+              "does": "enterCode"
+            },
             {
               "id": "emailsignin",
               "label": "Request another link",
@@ -1353,7 +1329,7 @@
         {
           "id": "email-problem",
           "title": "Unable to sign in",
-          "lead": "Use the latest link in the browser that requested it, or request another link.",
+          "lead": "The link may have expired or already been used. Request a new link on the device where you want to sign in.",
           "actions": [
             {
               "id": "emailsignin",
@@ -1372,14 +1348,117 @@
         {
           "id": "sending",
           "busy": true,
-          "title": "Requesting a link"
+          "title": "One moment"
+        },
+        {
+          "id": "await-code",
+          "title": "Enter your sign-in code",
+          "lead": "Open the link in your email and choose Generate code. Enter the eight digits here to sign in on this device.",
+          "notices": [
+            {
+              "id": "wrong",
+              "tone": "problem",
+              "text": "Check the latest code and try again. After five incorrect attempts, request a new link."
+            },
+            {
+              "id": "unreachable",
+              "tone": "problem",
+              "text": "Couldn’t check the code. Check your connection and try again."
+            }
+          ],
+          "fields": [
+            {
+              "id": "code",
+              "label": "8-digit code",
+              "kind": "code",
+              "required": true,
+              "validation": "eightDigits",
+              "hint": "You can type or paste the code, including the space."
+            }
+          ],
+          "actions": [
+            {
+              "id": "redeemcode",
+              "label": "Sign in with code",
+              "weight": "primary",
+              "does": "redeemCode"
+            },
+            {
+              "id": "emailsignin",
+              "label": "Request a new link",
+              "weight": "secondary",
+              "does": "emailSignIn"
+            },
+            {
+              "id": "backtolink",
+              "label": "Back",
+              "weight": "quiet",
+              "does": "backToLink"
+            }
+          ]
+        },
+        {
+          "id": "other-browser",
+          "title": "Signing in on another device?",
+          "lead": "This link opened in a different browser. Generate a code, then type it in the browser where you asked to sign in. If you didn’t request this, close this page.",
+          "actions": [
+            {
+              "id": "generatecode",
+              "label": "Generate code",
+              "weight": "primary",
+              "does": "generateCode"
+            },
+            {
+              "id": "dismisscode",
+              "label": "Cancel",
+              "weight": "quiet",
+              "does": "dismissCode"
+            }
+          ]
+        },
+        {
+          "id": "show-code",
+          "title": "Enter this code where you started",
+          "lead": "Return to the browser that asked for the email. Enter these eight digits and choose Sign in with code. Never share this code with anyone.",
+          "facts": [
+            {
+              "format": "code",
+              "id": "code",
+              "label": "Your sign-in code"
+            },
+            {
+              "id": "expires",
+              "label": "Expires at"
+            }
+          ],
+          "actions": [
+            {
+              "id": "dismisscode",
+              "label": "Hide code",
+              "weight": "secondary",
+              "does": "dismissCode"
+            }
+          ]
+        },
+        {
+          "id": "code-ended",
+          "title": "You can close this tab",
+          "lead": "This browser didn’t sign in. If you still need a code, open the latest email again or request a new link where you started.",
+          "actions": [
+            {
+              "id": "backemail",
+              "label": "Back to sign-in",
+              "weight": "quiet",
+              "does": "backEmail"
+            }
+          ]
         }
       ]
     },
     "arrangement": {
       "format": 1,
       "screen": "identity/email-sign-in",
-      "shape": "828521d2a10d283d923892fab57935c09b6075ace7afd92b780d6fe67ae4d2ec",
+      "shape": "90a0b34104686031446f9969b12d417f8af42de463204e9ca49507b05723396d",
       "frame": "center",
       "regions": {
         "main": [
@@ -1387,6 +1466,7 @@
           "notices",
           "title",
           "lead",
+          "facts",
           "fields",
           "actions"
         ]

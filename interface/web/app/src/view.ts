@@ -96,7 +96,7 @@ export interface FieldOption {
   label: string;
 }
 
-const VALIDATION = ["settingName", "publicValue", "hostname", "storeId"] as const;
+const VALIDATION = ["settingName", "publicValue", "hostname", "storeId", "eightDigits"] as const;
 export interface Field {
   id: string;
   label: string;
@@ -122,6 +122,7 @@ export interface Action {
 
 /** A labelled value. The flow supplies the value. */
 export interface Fact {
+  format?: "code";
   id: string;
   label: string;
 }
@@ -333,7 +334,7 @@ function wholePalette(p: unknown): boolean {
 /** Whether the field is of a known kind, and only a choice has options: none, or 2 to 8. */
 function readableField(f: Loose): boolean {
   if (!(KINDS as readonly unknown[]).includes(f.kind)) return false;
-  if (f.validation !== undefined && (f.kind !== "text" || !(VALIDATION as readonly unknown[]).includes(f.validation))) return false;
+  if (f.validation !== undefined && (f.kind !== (f.validation === "eightDigits" ? "code" : "text") || !(VALIDATION as readonly unknown[]).includes(f.validation))) return false;
   if (f.options === undefined) return true;
   return f.kind === "choice" && Array.isArray(f.options) && f.options.length >= 2 && f.options.length <= 8;
 }

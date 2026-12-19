@@ -116,3 +116,11 @@ func TestEmailSignInHasExplicitConfirmation(t *testing.T) {
 		t.Fatal("missing email sign-in")
 	}
 }
+
+func TestEmailTransferIsGeneratedWithARequiredCode(t *testing.T) {
+	c := get(t, "identity/email-sign-in")
+	f := step(t, c, "await-code").Fields[0]
+	if !f.Required || f.Kind != "code" || f.Validation != "eightDigits" || step(t, c, "other-browser").Actions[0].Does != "generateCode" || step(t, c, "show-code").Facts[0].ID != "code" {
+		t.Fatal("missing code flow")
+	}
+}

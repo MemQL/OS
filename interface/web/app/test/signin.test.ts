@@ -297,3 +297,69 @@ test("invalid email input never starts a request or replaces the email step",asy
  await f.act("sendLink",{email:"user@example.org"});
  same(seen,["request"],"no cooldown from input errors");
 });
+
+test("only the requesting browser can enter a code, and the other one must explicitly generate it", async () => {
+  const p = fakePorts(), seen: string[] = [], sessions: Session[] = [];
+  const ports = { ...p, identity: { ...p.identity,
+    email: async (op: string, input?: string) => {
+      seen.push(op);
+      if (op === "redeem") same(input, "01234567", "leading zero and pasted spaces");
+      return { ok: true as const, value: true };
+    },
+    generateEmailCode: async () => {
+      seen.push("generate");
+      return { ok: true as const, value: { code: "01234567", seconds: 60 } };
+    },
+  }};
+  const ends = { signedIn: (s: Session) => sessions.push(s) };
+  const mail = signInFlow(ports, ends, { enabled: true, token: "x".repeat(43), transfer: true, pending: false });
+  same(mail.state().step, "other-browser", "a different browser");
+  same(seen, [], "opening does not spend the link");
+  await mail.act("generateCode");
+  same(mail.state().facts?.code, "0123 4567", "readable");
+  same(sessions, [], "no login here");
+  p.clock.advance(60001);
+  same(mail.state().facts?.code, undefined, "expired code hidden");
+  const request = signInFlow(ports, ends, { enabled: true, transfer: true, pending: true });
+  same(request.state().step, "sent", "pending after reopening");
+  await request.act("enterCode");
+  same(request.state().step, "await-code", "code form available");
+  for(const code of ["","123","0abc4567","123456789"]) await request.act("redeemCode", {code});
+  same(seen, ["generate"], "no invalid requests");
+  await request.act("redeemCode", {code:"0123 4567"});
+  same(seen, ["generate","redeem"], "redeemed once");
+  same(sessions, [SESSION], "requester signed in");
+});
+
+test("an immediate correction is accepted as soon as the code form reappears", async () => {
+  const p = fakePorts();
+  let attempts = 0, signedIn = false;
+  const f = signInFlow({ ...p, identity: { ...p.identity,
+    email: async () => ++attempts === 1 ? refused<boolean>(401, "invalid") : {ok:true as const, value:true},
+    generateEmailCode: async () => refused(401, "invalid"),
+  }}, {signedIn(){ signedIn = true; }}, {enabled:true, transfer:true, pending:true});
+  await f.act("enterCode");
+  const wrong = f.act("redeemCode", {code:"00000000"});
+  await settled();
+  same(f.state().step, "finishing", "stay busy until a new action is possible");
+  p.clock.advance(500);
+  await wrong;
+  same(f.state().step, "await-code", "retry available");
+  await f.act("redeemCode", {code:"00009999"});
+  same([attempts, signedIn], [2,true], "pasting the correction works at once");
+});
+
+test("a same-browser sign-in never asks for a required code", async () => {
+  const p = fakePorts();
+  const f = signInFlow({ ...p, identity: { ...p.identity,
+    email: async () => ({ok:true as const, value:true}),
+    generateEmailCode: async () => refused(401, "invalid"),
+  }}, {signedIn(){}}, {enabled:true, transfer:true});
+  await f.act("emailSignIn");
+  await f.act("sendLink", {email:"reader@example.test"});
+  same(f.state().step, "sent", "a code is an option");
+  await f.act("enterCode");
+  same(f.state().step, "await-code", "the browser that started can enter a code");
+  await f.act("backToLink");
+  same(f.state().step, "sent", "return without cancelling the link");
+});
