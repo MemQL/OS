@@ -194,3 +194,7 @@ dsl/rbac/seeds.memql seed cap-owner-read-app-fleet
 dsl/rbac/seeds.memql seed cap-developer-read-app-fleet
 dsl/rbac/seeds.memql seed cap-owner-execute-app-deployables-health
 dsl/rbac/seeds.memql seed cap-developer-execute-app-deployables-health
+dsl/rbac/seeds.memql seed cap-owner-execute-app-deployables-sales
+dsl/rbac/seeds.memql seed cap-developer-execute-app-deployables-sales
+# The legacy report references the sales grant now supplied by Commerce.
+dsl/shopify/overlay/builtins.memql builtin storeStatistics cut
