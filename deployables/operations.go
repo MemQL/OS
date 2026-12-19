@@ -22,6 +22,7 @@ import (
 // Only the display projection crosses the wire. The statement and all its
 // operands come from fresh authorized rows, including on confirmation.
 type operationPage struct {
+	Watch    bool              `json:"watch,omitempty"`
 	Next     string            `json:"next,omitempty"`
 	ID       string            `json:"id"`
 	Section  string            `json:"section"`
@@ -157,6 +158,11 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 		v.fact("Status", status)
 		v.fact("Production", current)
 		v.fact("Sandbox", staged)
+		if current != "" && staged != "" {
+			v.fact("Comparison", map[bool]string{true: "Same version in production and sandbox", false: "Different versions in production and sandbox"}[current == staged])
+		} else if staged == "" && r.preview && can("preview") {
+			v.fact("Sandbox", "No staged version. A new candidate is needed for private preview.")
+		}
 		if validateGeneratedHost(host, siteDomain()) == nil {
 			if current != "" && status == "live" {
 				v.Links = append(v.Links, inventoryRecord{"public", "Visit website", host})
@@ -202,6 +208,9 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 			}
 			sort.Strings(keys)
 			v.fact(item.label, strings.Join(keys, ", "))
+		}
+		if can("publish") && can("preview") {
+			v.compareSettings(s)
 		}
 		if can("publish") {
 			open := s["shopperForms"] == true
@@ -300,6 +309,11 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 			v.fact(item.label, siteText(rows[0], "domain"))
 			v.fact(item.label+" API", siteText(rows[0], "apiVersion"))
 		}
+		prod, _ := s["binding"].(map[string]any)
+		sandbox, _ := s["previewBinding"].(map[string]any)
+		if a, b := siteText(prod, "storeId"), siteText(sandbox, "storeId"); a != "" && b != "" {
+			v.fact("Comparison", map[bool]string{true: "Both placements use the same store. Check the store before testing a purchase.", false: "Production and sandbox use different stores."}[sameSiteID(a, b)])
+		}
 	case "domains":
 		manage := can("domains") && status != "archived"
 		if manage {
@@ -315,10 +329,13 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 				return nil, inventoryDenied
 			}
 			state := siteText(d, "status")
-			if reason := siteText(d, "failureReason"); reason != "" {
+			if reason := domainFailure(siteText(d, "failureReason")); reason != "" {
 				state += " · " + reason
 			}
 			v.fact(siteText(d, "hostname"), state)
+			if manage && len(v.Facts)+4+len(rows) <= 100 {
+				v.domainReport(ctx, d)
+			}
 			domain := siteText(d, "id")
 			revision = append(revision, domain, state, rowTime(d, "createdAt").UTC().Format(time.RFC3339Nano))
 			if manage && strings.HasPrefix(domain, CustomDomainConcept+":") && siteText(d, "status") != "removed" && siteText(d, "status") != "removing" {
@@ -372,6 +389,9 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 			v.fact("Branch", siteText(source, "repoRef"))
 			v.fact("Upstream", siteText(source, "latestKnownVersion"))
 			v.fact("Deployed", siteText(source, "deployedVersion"))
+			if u, d := siteText(source, "latestKnownVersion"), siteText(source, "deployedVersion"); u != "" && d != "" {
+				v.fact("Comparison", map[bool]string{true: "Deployed revision matches upstream", false: "Different revisions upstream and deployed"}[u == d])
+			}
 			auto := source["autoDeploy"] == true
 			v.fact("Automatic builds", map[bool]string{true: "On", false: "Off"}[auto])
 			if can("deploy") && status != "archived" {
@@ -440,6 +460,7 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 			v.fact("Finished", siteText(run, "finishedAt"))
 			v.fact("Trigger", map[bool]string{true: "Automatic", false: "Manual"}[run["automatic"] == true])
 			if can("deploy") {
+				v.buildProgress(run, source)
 				single := v.buildReport(s, run)
 				if single && state == "awaiting_confirm" && status != "archived" && commit != "" && can("preview") {
 					v.change(source, "build", "Build and stage", "Build revision "+commit+" and replace the private candidate. Production remains unchanged.", "builtin packageDeploy", map[string]any{"packageId": pkg, "deploymentId": run["id"], "confirm": true})
@@ -461,7 +482,7 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 				}
 
 				if surface, ok := run["builtOn"].(map[string]any); ok {
-					v.fact("Build environment", map[string]string{"prebuilt": "Prebuilt files", "workbench": "Isolated workbench", "local": "Local build"}[siteText(surface, "surface")])
+					v.fact("Build environment", map[string]string{"prebuilt": "Prebuilt files", "workbench": "Isolated workbench", "local": "Local build", "fleet": "Fleet machine"}[siteText(surface, "surface")])
 				}
 				if tail := siteText(run, "buildLogTail"); tail != "" {
 					v.buildEvents(tail)
@@ -485,6 +506,16 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 					continue
 				}
 				v.fact("Built version", old)
+				switch {
+				case old == current && old == staged:
+					v.fact("Placement", "Production and sandbox")
+				case old == current:
+					v.fact("Placement", "Production")
+				case old == staged:
+					v.fact("Placement", "Sandbox")
+				default:
+					v.fact("Placement", "Neither production nor sandbox")
+				}
 				if can("publish") && state == "succeeded" && old != current && old != staged && current != "" && status != "archived" {
 					v.change(s, "restore", "Restore this version", "Replace production "+current+" with "+old+". Site status stays unchanged.", "mutation updateSiteBundle", map[string]any{"siteId": full, "bundleRef": ref})
 				}

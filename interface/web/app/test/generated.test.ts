@@ -312,3 +312,24 @@ test("generated history keeps completed days apart from live data and resets on 
  clock.advance(PAUSE_MS);await f.act("measure");
  same(api.calls.at(-1)?.includes('metric: "requests"'),true,"history did not leak");
 });
+
+test("progress follows only an active build and stops when the build finishes",async()=>{
+ const clock=fakePorts().clock;
+ const api=fakeApi({myAccounts:rows({sessionAccountId:"self",accounts:[{accountId:"self"}]}),deployableInventory:rows({records:[{id:"web",label:"Site"}]}),deployableDetails:rows({id:"web",sections:["history"]}),deployableSection:rows({id:"web",section:"history",revision:"one",records:[{id:"run",label:"Build",note:"Building"}]})});
+ const f=generatedFlow(apps[0]!,api,{openHome(){},signOut(){}},{clock});
+ let active=true;
+ const call=api.call.bind(api);
+ api.call=async(op,args)=>op==="deployableSection"&&args?.selection==="run"?rows({id:"web",section:"history",revision:"two",watch:active,facts:[{id:"1",label:"Status",note:active?"Building":"Succeeded"}]}):call(op,args);
+ await settled();
+ for (const [action,id] of [["inspect","web"],["explore","history"],["choose","run"]] as const){
+ clock.advance(PAUSE_MS);await f.act(action,{},id);
+ }
+ same(f.state().items?.[0]?.note,"Building","initial");
+ const n=api.calls.length;
+ active=false;
+ clock.advance(15000);await settled();
+ same(f.state().items?.[0]?.note,"Succeeded","refreshed");
+ same(api.calls.length,n+1,"rechecked account");
+ clock.advance(60000);await settled();
+ same(api.calls.length,n+1,"terminal");
+});

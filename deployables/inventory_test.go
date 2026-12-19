@@ -164,3 +164,68 @@ func TestBuildDiagnostics(t *testing.T) {
 		}
 	}
 }
+
+func TestGeneratedDiagnostics(t *testing.T) {
+	t.Setenv("MEMQL_CUSTOM_DOMAIN_EDGE_HOST", "edge.example.test")
+	const a = "v1:accounts:account:self"
+	const full = "v1:deployables:site:web"
+	const pkg = "v1:deployables:package:source"
+	site := map[string]any{"id": full, "accountId": a, "packageId": pkg, "kind": "static", "bundleRef": "blob://sites/web/v1/", "candidateRef": "blob://sites/web/v2/", "settings": map[string]any{"color": "excluded", "extra": true}, "sandboxSettings": map[string]any{"color": "different"}}
+	domain := map[string]any{"id": "v1:deployables:customDomain:foo", "hostname": "www.example.test", "siteId": full, "accountId": a, "token": "excluded", "failureDetail": "excluded", "status": "verifying", "failureReason": "dns_not_pointing", "lastCheckedAt": "2025-04-01T00:00:00Z"}
+	run := map[string]any{"id": "v1:deployables:packageDeployment:run", "packageId": pkg, "accountId": a, "status": "building", "sourceVersion": "old", "buildLogTail": "excluded"}
+	r := inventoryReader{read: func(_ context.Context, name string, args map[string]any) ([]map[string]any, error) {
+		switch name {
+		case "siteById":
+			return []map[string]any{site}, nil
+		case "customDomainsForSite":
+			return []map[string]any{domain}, nil
+		case "packageById":
+			return []map[string]any{{"id": pkg, "accountId": a, "latestKnownVersion": "new", "deployedVersion": "old"}}, nil
+		case "packageDeploymentById", "packageDeployments":
+			return []map[string]any{run}, nil
+		}
+		return nil, inventoryDenied
+	}}
+	read := func(section string) string {
+		args := map[string]any{"siteId": "web", "section": section}
+		if section == "history" {
+			args["selection"] = "run"
+		}
+		v, err := r.section(context.Background(), a, args)
+		if err != nil {
+			t.Fatal(section, err)
+		}
+		data, _ := json.Marshal(v)
+		if strings.Contains(string(data), "excluded") {
+			t.Fatal("private details in diagnostics")
+		}
+		return string(data)
+	}
+	if strings.Contains(read("domains"), "edge.example.test") || strings.Contains(read("history"), "Upstream revision") {
+		t.Fatal("restricted diagnostic")
+	}
+	r.can = func(string) bool { return true }
+	for _, x := range []string{"_memql-verify.www.example.test", "CNAME", "edge.example.test", "01 Apr 2025", "Check the routing"} {
+		if !strings.Contains(read("domains"), x) {
+			t.Fatal(x)
+		}
+	}
+	domain["failureReason"] = "excluded"
+	read("domains")
+	domain["status"] = "live"
+	domain["issuedAt"] = "2025-04-02T10:00:00Z"
+	delete(domain, "failureReason")
+	if data := read("domains"); !strings.Contains(data, "02 Apr 2025") || strings.Contains(data, "CNAME") {
+		t.Fatal("live certificate history")
+	}
+	if data := read("history"); !strings.Contains(data, `"watch":true`) || !strings.Contains(data, "Upstream revision") || !strings.Contains(data, "Different") {
+		t.Fatal("build progress")
+	}
+	run["status"] = "awaiting_confirm"
+	if data := read("history"); strings.Contains(data, `"watch":true`) || !strings.Contains(data, "Review the saved") {
+		t.Fatal("pending confirmation")
+	}
+	if !strings.Contains(read("release"), "Different versions") || !strings.Contains(read("settings"), "1 production only") || !strings.Contains(read("source"), "Different revisions") {
+		t.Fatal("comparison")
+	}
+}

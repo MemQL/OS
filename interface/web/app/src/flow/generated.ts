@@ -42,12 +42,12 @@ export function generatedFlow(
   let records: Item[] = [];
   let filter = "all";
   let stopped = false, cancelRefresh = () => {};
-  const schedule = () => {
+  const schedule = (watch = false) => {
     cancelRefresh();
     if (stopped || source === "history") return;
-    cancelRefresh = clock.after(period==="day" ? 300000 : 900000,()=>{
+    cancelRefresh = clock.after(watch ? 15000 : period==="day" ? 300000 : 900000,()=>{
       if (stopped) return;
-      if (options.reports && !options.reports.visible()) return schedule();
+      if (options.reports && !options.reports.visible()) return schedule(watch);
       void flow.act("reload");
     });
   };
@@ -228,6 +228,7 @@ export function generatedFlow(
         if (!selection && model.sections.find((s) => s.id === category)?.detail) {
           detail = item;
         } else {
+          cancelRefresh();
           pending = item;
           inputs = {};
           const editor = model.editors.find((x) => x.id === pending);
@@ -455,6 +456,7 @@ export function generatedFlow(
         if (page === "statistics" && model.audience.some(m => m.id === selected)) core.go("audience",undefined,{metric,dimension,source});
         else core.go(page, undefined, page==="inventory" ? {overview,filter} : page==="statistics" ? {metric,source} : {metric});
         if (reporting) schedule();
+        else if (page === "section" && detail && row.watch === true && !pending) schedule(true);
       });
     },
     "load",
