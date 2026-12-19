@@ -81,6 +81,7 @@ func init() {
 // service runs the operations. Its reader and its brands are set by the
 // wiring.
 type service struct {
+	fleet   completions
 	people  people
 	rows    rows
 	reader  reader

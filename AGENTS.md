@@ -17,6 +17,8 @@ copy.
 | Command | What it does |
 |---|---|
 | `make test` | Runs DSL lint, the generated client checks, the interface app's type check and the native Go suite. Needs Node for the type check. |
+| `make fleet-measure` | Measure an installed local model. Set `MEASURE_FLAGS="-model name:4b"` for a run. Add `-wizard` or `-suggestion` to compare full settings with a single edit. Set `MEASURE_FLAGS="-write-cases"` to refresh the stand-in fixtures. |
+| `make test-fleet` | Runs the tests of the Fleet machine program in `fleet/machine` against stand-in runtimes, and the checks of this repository's own rules. Calls no model. |
 | `make test-client` | Generates the Deployables Go client with the linter's tooling pin and tests its public calls headlessly. |
 | `make test-web` | Runs the interface app's type check, then the WebAssembly acceptance tests, the interface app's browser tests and the sandbox's ticket page in headless Chromium. Needs Node for the type check. |
 | `make test-looks` | Draws every screen in every look, brand kit, room, mode and width in headless Chromium and measures text contrast, fit, control shapes, glare, the brand's mark and the focus ring. `LOOKS` and `KITS` name the looks and kits to measure, comma-separated; all by default. |
