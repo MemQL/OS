@@ -6,6 +6,12 @@ Build with `make commerce-cli`. Run `bin/os-commerce -account ACCOUNT -store STO
 
 The reader uses Admin GraphQL 2026-07 with read_orders, without customer contact fields. A successful refresh replaces all five windows atomically. Schedule repeated runs through the operator's existing scheduler, for example every 15 minutes. A failed pass keeps the previous timestamp. The API hides an overdue snapshot after 30 minutes. No changes to the remote shop or webhooks are made.
 
+## Scheduled reads
+
+For an installed app and store in the same Shopify organization, the scheduler can pass one private JSON object containing only `client_id` and `client_secret` to standard input and add `-client-credentials` to the command. The operator provides the shop domain from trusted configuration. Keep the secret manager and its pipe private to that job. Never supply these values as arguments, embed them in the image, mount them in the report directory or pass them to the browser or API. The collector makes one [client credentials exchange](https://shopify.dev/docs/apps/build/authentication-authorization/client-credentials-grant) per run, checks for exactly `read_orders` and uses that token for every order page in the run. This mode refuses interactive input. The default mode still accepts an existing read token.
+
+The app also needs [level 1 order data access](https://shopify.dev/docs/apps/launch/protected-customer-data). Leave individual protected contact fields unselected. Run a single writer for each account and store. Avoid overlapping jobs, alert on a failed run, and verify the latest timestamp through the API. The CLI exits after each run. No schedule is installed by the build.
+
 ## Coverage
 
 The bounded scan reads the last 59 days of updates within Shopify's default order history grant. Large, truncated, malformed or unknown results fail closed. Older order changes outside this grant can be missed. Only full current windows have totals and rankings. Only comparable prior windows have comparison values. No extrapolation, currency conversion, buyer identity or wholesale classification is performed. Development data includes tests. Live data excludes test orders. Sales are store-wide across channels. Ranking groups use product titles and show up to 100 rows.

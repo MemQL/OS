@@ -1,0 +1,64 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	commerce "github.com/MemQL/OS/commerceapp"
+)
+
+// exchange runs once per scheduled collection. Neither the app credentials
+// nor the resulting short-lived token belong in the report directory.
+func exchange(ctx context.Context, rt http.RoundTripper, host string, raw []byte) (string, error) {
+	binding := commerce.Binding{Domain: host}
+	if !binding.ValidDomain() {
+		return "", invalid
+	}
+	var credentials struct {
+		ID     string `json:"client_id"`
+		Secret string `json:"client_secret"`
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(&credentials) != nil || decoder.Decode(new(any)) != io.EOF ||
+		!credentialValue(credentials.ID) || !credentialValue(credentials.Secret) {
+		return "", invalid
+	}
+	form := url.Values{"grant_type": {"client_credentials"}, "client_id": {credentials.ID}, "client_secret": {credentials.Secret}}
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://"+host+"/admin/oauth/access_token", strings.NewReader(form.Encode()))
+	if err != nil {
+		return "", invalid
+	}
+	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	client := http.Client{Transport: rt, Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	response, err := client.Do(request)
+	if err != nil {
+		return "", invalid
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return "", invalid
+	}
+	body, err := io.ReadAll(io.LimitReader(response.Body, 16385))
+	defer clear(body)
+	var result struct {
+		Token    string `json:"access_token"`
+		Scope    string `json:"scope"`
+		Lifetime int    `json:"expires_in"`
+	}
+	if err != nil || len(body) > 16384 || json.Unmarshal(body, &result) != nil || !credentialValue(result.Token) ||
+		result.Scope != "read_orders" || result.Lifetime < 120 {
+		return "", invalid
+	}
+	return result.Token, nil
+}
+
+func credentialValue(s string) bool {
+	return s != "" && strings.IndexFunc(s, func(c rune) bool { return c < '!' || c > '~' }) == -1
+}

@@ -24,6 +24,9 @@ type Binding struct {
 	Development bool
 }
 
+// ValidDomain restricts requests carrying private credentials to shop hosts.
+func (b Binding) ValidDomain() bool { return shopHost.MatchString(b.Domain) }
+
 func decimals(code string) (int, error) {
 	if !currencyPattern.MatchString(code) {
 		return 0, incomplete
@@ -164,7 +167,7 @@ func (s source) query(ctx context.Context, query string, vars map[string]any, de
 // no contact details, no customer profiles and no write access. Nested
 // truncation, currency changes and unexpected entries invalidate the read.
 func Fetch(ctx context.Context, rt http.RoundTripper, b Binding, token string, now time.Time) (Dataset, error) {
-	if !shopHost.MatchString(b.Domain) || token == "" || strings.ContainsAny(token, "\r\n") {
+	if !b.ValidDomain() || token == "" || strings.ContainsAny(token, "\r\n") {
 		return Dataset{}, unavailable
 	}
 	ctx, cancel := context.WithTimeout(ctx, 75*time.Second)

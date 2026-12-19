@@ -25,7 +25,7 @@ var idPattern = regexp.MustCompile("^[a-zA-Z0-9_-]{1,128}$")
 var stale = errors.New("store snapshot overdue")
 
 func (k Store) file(dir string) (string, error) {
-	if !filepath.IsAbs(dir) || !idPattern.MatchString(k.Account) || !idPattern.MatchString(k.ID) || !shopHost.MatchString(k.Domain) {
+	if !filepath.IsAbs(dir) || !idPattern.MatchString(k.Account) || !idPattern.MatchString(k.ID) || !k.ValidDomain() {
 		return "", unavailable
 	}
 	return filepath.Join(dir, k.Account+"."+k.ID+".sales.json"), nil

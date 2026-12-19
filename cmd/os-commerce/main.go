@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"strings"
 	"time"
@@ -19,10 +20,15 @@ import (
 var invalid = errors.New("check private input and store configuration")
 
 func run(ctx context.Context, args []string, in io.Reader) error {
+	return collect(ctx, nil, args, in)
+}
+
+func collect(ctx context.Context, rt http.RoundTripper, args []string, in io.Reader) error {
 	var key commerce.Store
 	var dir string
 	flags := flag.NewFlagSet("commerce", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
+	clientPair := flags.Bool("client-credentials", false, "exchange an app credential pair from a private input pipe")
 	flags.StringVar(&key.Account, "account", "", "bare account")
 	flags.StringVar(&key.ID, "store", "", "bare store")
 	flags.StringVar(&key.Domain, "domain", "", "myshopify.com domain")
@@ -37,6 +43,9 @@ func run(ctx context.Context, args []string, in io.Reader) error {
 	}
 	var raw []byte
 	if f, ok := in.(*os.File); ok && term.IsTerminal(int(f.Fd())) {
+		if *clientPair {
+			return invalid
+		}
 		fmt.Fprint(os.Stderr, "Shopify Admin read token (hidden) > ")
 		raw, err = term.ReadPassword(int(f.Fd()))
 		fmt.Fprintln(os.Stderr)
@@ -47,7 +56,16 @@ func run(ctx context.Context, args []string, in io.Reader) error {
 	if err != nil || len(raw) > 4096 {
 		return invalid
 	}
-	data, err := commerce.Fetch(ctx, nil, key.Binding, strings.TrimSpace(string(raw)), time.Now())
+	var token string
+	if *clientPair {
+		token, err = exchange(ctx, rt, key.Domain, raw)
+		if err != nil {
+			return err
+		}
+	} else {
+		token = strings.TrimSpace(string(raw))
+	}
+	data, err := commerce.Fetch(ctx, rt, key.Binding, token, time.Now())
 	if err != nil {
 		return err
 	}
