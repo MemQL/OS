@@ -1,5 +1,5 @@
-github.com/MemQL/Engine v1.0.0-alpha.6.login.1 h1:mL35jr11mMYhJcjVTRc+uoR+pL8qfixWHizR8HL1uuA=
-github.com/MemQL/Engine v1.0.0-alpha.6.login.1/go.mod h1:52Ve6q0nJy7BlGTl7Mo1uGu6HE3sn+yOwYycVOoS82U=
+github.com/MemQL/Engine v1.0.0-alpha.6.login.2 h1:BePtKhPFG2apx977W9LADCXIgUs/kHgL/sMadT8c/0g=
+github.com/MemQL/Engine v1.0.0-alpha.6.login.2/go.mod h1:D+6MDbDPjMqaW36z1t3mAo/XwCT4AYVCXJKXpFvifqg=
 github.com/MemQL/Engine/component/auth v1.0.0-alpha.6 h1:xT9TtdzIbXZM2tsV4/TtGmuuxbPWBtndlRkDqaULnSA=
 github.com/MemQL/Engine/component/auth v1.0.0-alpha.6/go.mod h1:H5cBQbpl1Y6tBxW+qWP4uUM2D7uh96++Z0dgXCorSMM=
 github.com/MemQL/Engine/component/automations v1.0.0-alpha.6 h1:1rj1wLRlSJpkfx78846mers6C8SUwNQMnK0CeFYwmyE=
@@ -10,8 +10,8 @@ github.com/MemQL/Engine/component/bus/gen v1.0.0-alpha.6 h1:AAi+aubaS79gBUE0ujzu
 github.com/MemQL/Engine/component/bus/gen v1.0.0-alpha.6/go.mod h1:UzxIPYOkE0kkaEvPUYi9kx9nxA/LzUsfS1gMx/S/jGI=
 github.com/MemQL/Engine/component/config v1.0.0-alpha.6 h1:m0XUr+yp7oCC9cAnr7VLt/r8dhmnPih1XdsFDxTco/o=
 github.com/MemQL/Engine/component/config v1.0.0-alpha.6/go.mod h1:56SynwKlQbz0sa2LehavK3dJDPBljUJYcccAddKFM/c=
-github.com/MemQL/Engine/component/database v1.0.0-alpha.6 h1:R5Hz2xpcoOo2VUTUEB9CAcqq2HELGzyBRelEc+JaAW4=
-github.com/MemQL/Engine/component/database v1.0.0-alpha.6/go.mod h1:8s9g3vv26VnGMq53WND3X5Uxkmk1jGcuX9x0SA1A/iE=
+github.com/MemQL/Engine/component/database v1.0.0-alpha.6.login.2 h1:hzzZTUe4JVrfCdSEGWHBBqTX3Yu3Gm2MMSIsCM+4q3o=
+github.com/MemQL/Engine/component/database v1.0.0-alpha.6.login.2/go.mod h1:8s9g3vv26VnGMq53WND3X5Uxkmk1jGcuX9x0SA1A/iE=
 github.com/MemQL/Engine/component/events v1.0.0-alpha.6 h1:BBzAxCFNldT5mePypqmMSdqw9b2xHTlTP5XRx6VvHoA=
 github.com/MemQL/Engine/component/events v1.0.0-alpha.6/go.mod h1:j7lDSL6FIX4NapeCdh+JT4D1gUBsOYWJe6fWt1ZtDXg=
 github.com/MemQL/Engine/component/filestore v1.0.0-alpha.6 h1:7VuTqXRoFIFTL368l8G62JhXOH1i+d7rN948RkUExvg=
@@ -22,8 +22,8 @@ github.com/MemQL/Engine/component/grpc v1.0.0-alpha.6 h1:Zr/tV/SQ8pr/Fi3SgNmvcns
 github.com/MemQL/Engine/component/grpc v1.0.0-alpha.6/go.mod h1:qFiB+kpq8rlAJks+4ZOg5v0BJDQdxtHmBr+eh/EuUhA=
 github.com/MemQL/Engine/component/grpc/gen v1.0.0-alpha.6 h1:yh4thrsrmCk02Gh9FUYGSiqp523Z55cZ6ovMBpKq0cY=
 github.com/MemQL/Engine/component/grpc/gen v1.0.0-alpha.6/go.mod h1:5TLRZ2ukrM7aRnDPFJDdXy1qA2vXswNxu02S6MpGaWo=
-github.com/MemQL/Engine/component/identity v1.0.0-alpha.6.login.1 h1:3U2XHxAemlg/WhzRyv3ghNFMay3BzFMgR6aaThna1rw=
-github.com/MemQL/Engine/component/identity v1.0.0-alpha.6.login.1/go.mod h1:QYMbYHL4KoQ8vt5ixRd52pyYxAE4GmJuWvC+TOUAEhg=
+github.com/MemQL/Engine/component/identity v1.0.0-alpha.6.login.2 h1:SbaDZwFH1wjPvYdSNAOq0IL9B2zBqTRX/iDlIyvf8Sg=
+github.com/MemQL/Engine/component/identity v1.0.0-alpha.6.login.2/go.mod h1:Q4vxc0nHLV08OdStXswS1eZtOlnJ2Yv6+X9kfn+gx5I=
 github.com/MemQL/Engine/component/language v1.0.0-alpha.6 h1:a9xH5bb0jInIJQbt43Mr1JvALocqAst/gn0P2UhK8NE=
 github.com/MemQL/Engine/component/language v1.0.0-alpha.6/go.mod h1:DhOHRgYkEK96CyO/JPullH6pd+2WQrHUwJXGHxx2BW4=
 github.com/MemQL/Engine/component/language/annotations v1.0.0-alpha.6 h1:YTJ0/w3FYC4XW1D7RLKiOumV/mjTv7DpPKxfDhaVAkc=
