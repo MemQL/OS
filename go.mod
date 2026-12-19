@@ -28,6 +28,7 @@ require (
 	github.com/uptrace/bun/driver/pgdriver v1.3.0
 	golang.org/x/image v0.49.0
 	golang.org/x/net v0.65.0
+	golang.org/x/term v0.49.0
 	google.golang.org/grpc v1.86.0
 	gopkg.in/yaml.v3 v3.0.1
 )

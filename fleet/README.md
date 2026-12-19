@@ -26,6 +26,38 @@ The sharing object takes `people` and `groups` as lists of bare IDs and `everyon
 
 An application passes `fleetAsk` a `request` with `purpose`, `reference`, `messages`, `schema`, `size`, `machines` (own or any), optional `exact` and optional `answerWithin`. The result contains a ticket or a refusal. Use the same account and caller to retrieve a ticket through `fleetAnswer`. A waiting result can be polled. A finished result can be read once. Use `fleetCancel` to cancel outstanding work. The Go provider also implements deadline-bound Complete. Page rendering should never wait for inference.
 
+## Mac worker
+
+Build on Apple Silicon with the system development tools using `make fleet-client`.
+The worker requires macOS 13 or later and at least 16 GiB of memory. Keep
+the executable in a stable location if using login startup. Install Ollama
+separately. Use its loopback listener on port 11434, disable its cloud
+features and protect its logs. The worker never starts the runtime.
+
+1. Run `bin/memql-fleet setup https://os.example.org` to inspect local capacity and eligible models. This lists models without pairing. An empty selection allows nothing.
+2. Select exact installed GGUF tags with `--models`. For example, use `bin/memql-fleet setup --models qwen3.5:4b-q4_K_M https://os.example.org`. An optional `--download` offers the recommended model only, through the local runtime, with confirmation and a free-space check. No queued job can trigger a download.
+3. Setup asks each choice a structured question. After the checks pass, request an invitation with the signed-in `fleetPairCode` operation, check the displayed instance and enter the code at the hidden terminal prompt. Never put it in shell history. The machine name defaults to “Local worker”. Choose a label with `--name` to distinguish several machines.
+4. By default the worker starts in the foreground. Stop with Control-C and start later with `bin/memql-fleet run`. To start at each user login, include `--login` during setup. This creates a per-user LaunchAgent. Startup requires login and access to the local login Keychain.
+5. Run `bin/memql-fleet status` to check the local state. Use `pause` to stop work across restarts and `resume` to enable the loop. Pause or shutdown cancels the in-flight runtime request and attempts to mark the machine offline. A stopped foreground worker needs `run` after resume.
+6. Use `bin/memql-fleet remove` to stop the loop, remove the login job, attempt an offline notification and forget local pairing data. The empty lock file and downloaded models can remain. **Revoke the device on the instance** with `fleetRevoke` or `fleetManageRevoke` for server-side invalidation. Revoke an orphaned pairing if setup loses its reply or cannot save the key. Removing a local key while offline cannot notify the instance.
+
+The default directory is `~/Library/Application Support/MemQL/Fleet`. Each command accepts
+`--dir` for a dedicated private directory. Keep it out of shared storage. The
+settings record the HTTPS origin, device ID, local options, selected model
+tags and their tested digests. The default credential store is the login
+Keychain. The explicit development option `--file-key` stores a private
+0600 file. There is no automatic fallback. Keep these files private and
+use setup again after retiring a pairing to change the model set.
+
+Local power and memory checks apply before a poll and again on assignment.
+Use `--allow-battery` at setup only if desired. A changed digest, absent
+runtime or low memory prevents new work. The loop retries unreachability
+with a delay up to one minute. A refusal or required upgrade waits five
+minutes. Check machine pause, revocation and the owner's grants before
+pairing again. The worker uses a direct HTTPS origin, refuses redirects
+and has no inbound listener. Only content-free status strings are written
+by the loop. Protect the instance, runtime and proxy independently.
+
 ## Machine protocol, version 1
 
 Use TLS on the interface host. Send POST requests with JSON bodies under `/fleet/v1/`. Route the original host through the proxy with a timeout above 33 seconds and a 64 KiB body ceiling. Disable logging of authorization, bodies and replies. Only pair accepts an invitation. All other routes require the scoped machine credential in a bearer header. A machine key never opens the ordinary API. Storage retains only credential digests. Never place a code or credential in a URL.
@@ -50,4 +82,15 @@ For rollback, disable new callers first. Drain or cancel work and allow cleanup 
 
 ## Checks
 
-Use `make test`, `make test-fleet FLEET_TEST_FLAGS=-race` and `make test-live`. For just the two PostgreSQL and machine integration tests use `make test-live LIVE_RUN='^TestFleet'`. The live harness must use a disposable database. Keep external database overrides unset. These tests use simulated machines and local test identities. They do not pair a physical computer or require a model download.
+Use `make test`, `make test-fleet FLEET_TEST_FLAGS=-race` and `make test-live`. For the PostgreSQL and machine integration tests use `make test-live LIVE_RUN='^TestFleet'`. The live harness must use a disposable database. Keep external database overrides unset. These tests use simulated machines and local test identities. They do not pair a physical computer or require a model download.
+
+For a separately authorized development proof, start an isolated, cloud-disabled
+local runtime on loopback port 21434 with the recommended tag already present.
+Use `make test-live LIVE_RUN='^TestLocalMacInference$' LIVE_FLEET_LOCAL_MAC=approved`
+only with permission to pair this machine for the test. The test defaults to
+external power. A one-run `LIVE_FLEET_TEST_BATTERY=allow` can opt into battery
+use. It uses a temporary owner, a fresh database, a loopback TLS listener and
+an in-memory device key. It asks for the Classic preset twice across a worker
+restart, checks one-time collection, revokes the key and checks refusal.
+It never installs the login job or writes a Keychain item. Stop the temporary
+runtime after testing.
