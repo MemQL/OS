@@ -7,26 +7,12 @@ import { makeFlow, type Flow } from "./flow";
 import { accountIdOf, type FlowOptions } from "./home";
 import type models from "../builtin/apps.json";
 
-import {overviewRows, periods, reportFacts, windowOf, type ReportPreference} from "./statistics";
+import {overviewRows, periods, reportFacts, reportFigures as figures, windowOf, type ReportPreference} from "./statistics";
 
 type Model = (typeof models)[number];
 export const GENERATED_STEPS = ["loading", "inventory", "details", "section", "edit", "domain", "value", "review", "statistics", "audience", "trend", "problem"];
 type Page = "inventory" | "details" | "section" | "statistics";
 const valid = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9_.-]{1,128}$/.test(v);
-
-function figures(summary: unknown, period: string, line = "") {
-  const windows = (summary as { windows?: unknown })?.windows;
-  if (!Array.isArray(windows) || !windows.length || windows.length > 5) return undefined;
-  return { period, rememberPeriod: true, periods: windows.map(w => {
-    const selected = line && Array.isArray(w.measures) && w.measures.find((s:{id?:string}) => s?.id === line);
-    const series = selected ? [selected] : w.measures;
-    const counters = Array.isArray(w.totals) ? [...w.totals] : [];
-    // A hero must describe the selected line even for multi-counter reports.
-    const active = series?.[0]?.id;
-    if (active) counters.sort((a,b)=>Number(b?.id===active)-Number(a?.id===active));
-    return {id:w.interval, counters, series};
-  }) };
-}
 
 export function generatedFlow(
   model: Model,

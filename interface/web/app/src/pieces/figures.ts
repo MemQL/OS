@@ -129,7 +129,7 @@ function read(data: unknown): Figures | null {
 
 /** The change from the period before, as a whole percentage of it, and its tone; null when it cannot be told. */
 function changeOf(c: Counter): { text: string; tone: string } | null {
-  if (c.value === null || c.before === null || c.before === 0) return null;
+  if (c.value === null || c.before === null || c.before <= 0) return null;
   const by = Math.round(((c.value - c.before) / Math.abs(c.before)) * 100);
   const tone = by === 0 || !c.better ? "quiet" : (by > 0) === (c.better === "up") ? "success" : "problem";
   return { text: change(by, "%"), tone };

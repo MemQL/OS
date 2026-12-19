@@ -34,6 +34,18 @@ function withUnit(text: string, unit?: string): string {
  */
 export function number(v: number | null | undefined, unit?: string, exactly = false): string {
   if (!known(v)) return MISSING;
+  // A money series carries integer minor units throughout. Split digits
+  // before formatting so a large magnitude cannot round a cent away.
+  if (unit?.startsWith("currency:")) {
+    const match = /^currency:([A-Z]{3}):([0-6])$/.exec(unit);
+    if (!match || !Number.isSafeInteger(v)) return MISSING;
+    const scale = Number(match[2]);
+    const raw = Math.abs(v).toString().padStart(scale + 1,"0");
+    const whole = Number(raw.slice(0,raw.length-scale));
+    const amount = !exactly && whole >= 10000 ? compact.format(whole) :
+      grouped.format(whole) + (scale ? "." + raw.slice(-scale) : "");
+    return (v < 0 ? MINUS : "") + match[1] + " " + amount;
+  }
   const text = exactly ? exact.format(Math.abs(v)) : digits(Math.abs(v));
   return withUnit(v < 0 && text !== "0" ? MINUS + text : text, unit);
 }
