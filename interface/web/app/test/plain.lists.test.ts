@@ -662,3 +662,44 @@ test("plain shows a preview of every starter of every screen whole, with what th
     unstage();
   }
 });
+
+test("a short collection shrinks back to its viewport after a long list", () => {
+  const view = viewOf("deployables/sites", 0, "blueprint", "neutral");
+  const items: Item[] = [
+    { id: "a", label: "Applications", note: "Open", off: ["choose"] },
+    { id: "b", label: "Site forms", note: "On", off: ["choose"] },
+    { id: "c", label: "From this website in the latest 51 visible submissions", note: "1", off: ["choose"] },
+    { id: "d", label: "Close wholesale intake", note: "Changes intake for the bound production store. Existing submissions and declared fields are preserved." },
+  ];
+  const short = { ...stateAt("section"), items, facts: { hostname: "public-store.example.test", category: "Wholesale intake" } };
+  const long = { ...short, items: Array.from({length: 28}, (_, i) => ({ ...items[i % 4]!, id: String(i) })) };
+  const frame = document.createElement("div");
+  frame.style.cssText = "width:1512px;height:807px;overflow:auto";
+  const host = document.createElement("div");
+  frame.append(host);
+  document.getElementById("stage")!.append(frame);
+  const drawing = plain.mount(host, view, long, () => {}, { mode: "dark" });
+  try {
+    ok(frame.scrollHeight > frame.clientHeight, "long collection should scroll");
+    frame.scrollTop = 460;
+    drawing.update(stateAt("loading"));
+    void host.offsetHeight;
+    drawing.update(short);
+    same(frame.scrollHeight, frame.clientHeight, "no stale height");
+    const buttons = own(host, '[data-role="actions"] > button');
+    same(buttons.map(b => b.dataset.action), ["parent", "reload", "home"], "section navigation");
+    same(new Set(buttons.map(b => b.offsetTop)).size, 1, "wide navigation fits one row");
+    frame.style.width = "390px";
+    ok(frame.scrollWidth <= frame.clientWidth && frame.scrollHeight > frame.clientHeight, "phone scrolls vertically only");
+    same(new Set(buttons.map(b => b.offsetTop)).size, 3, "phone keeps stacked controls");
+    frame.style.width = "1512px";
+    same(frame.scrollHeight, frame.clientHeight, "fits again after resize");
+    drawing.update(long);
+    frame.scrollTop = frame.scrollHeight;
+    const last = own(host, "li[data-item]").at(-1)!;
+    ok(last.getBoundingClientRect().bottom <= frame.getBoundingClientRect().bottom + 1, "last card reachable");
+  } finally {
+    drawing.destroy();
+    frame.remove();
+  }
+});

@@ -162,7 +162,8 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(auto, 1fr);
-    min-block-size: 100%;
+    /* The host already fills its parent and stretches this grid item.
+       A percentage minimum here keeps the previous step's height in WebKit. */
     min-inline-size: 0;
   }
 
@@ -581,6 +582,22 @@
     flex-direction: row;
     flex-wrap: wrap;
     align-items: center;
+  }
+
+  /* A collection's secondary navigation shares the available width.
+     Keep full-size touch targets, and let long translations wrap. */
+  @container mi (width >= 720px) {
+    :scope[data-actions="full"] .mi-column:has(> [data-role="collection"])
+      > [data-role="actions"]:not(:has(> [data-weight="primary"])) {
+      flex-flow: row wrap;
+      align-items: center;
+    }
+
+    :scope[data-actions="full"] .mi-column:has(> [data-role="collection"])
+      > [data-role="actions"]:not(:has(> [data-weight="primary"])) > .mi-action {
+      flex: 1 1 8rem;
+      align-self: stretch;
+    }
   }
 
   /* Under actions that fill the width, a link is not stretched: it stands
