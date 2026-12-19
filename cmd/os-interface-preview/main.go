@@ -112,7 +112,7 @@ func run() error {
 	return served
 }
 
-// galleryKits are the kits the gallery offers: the seven built-in kits, each
+// galleryKits are the kits the gallery offers: the eight built-in kits, each
 // under its id; the sample kits; then those of the files, in order.
 func galleryKits(files []string) ([]preview.NamedKit, error) {
 	kits := append(builtinKits(), preview.SampleKits()...)
@@ -131,7 +131,7 @@ func galleryKits(files []string) ([]preview.NamedKit, error) {
 	return kits, nil
 }
 
-// builtinKits are Branding's seven built-in kits as the gallery offers them:
+// builtinKits are Branding's eight built-in kits as the gallery offers them:
 // named by id, with their marks for light and for dark and their suggestions.
 func builtinKits() []preview.NamedKit {
 	mode := func(m builtin.Mode) look.Mode {

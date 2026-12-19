@@ -150,4 +150,34 @@ func TestAudienceLive(t *testing.T) {
 			t.Fatal("scope")
 		}
 	}
+
+	// A continuation can reveal only the authorized site's next page.
+	if _, err := db.ExecContext(ctx, `INSERT INTO deployables_audience
+ (account_id,site_id,at,visitor,event,page,source,device,browser,os)
+ SELECT 'a','one',now(),'v',n::text,'/pages/p-'||n::text,'Direct','Mobile','Safari','iOS'
+ FROM generate_series(1,113) n`); err != nil {
+		t.Fatal(err)
+	}
+	d, err := s.ReadAudience(ctx, "a", "one", "views")
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := d["summary"].(health.Summary).Periods[0]
+	if first.NextPages == "" || first.PageTotal != 114 {
+		t.Fatal("no continuation")
+	}
+	d, err = s.ReadAudiencePage(ctx, "a", "one", "views", first.NextPages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tail := d["summary"].(health.Summary).Periods[0]
+	if tail.PageStart != 99 || len(tail.Ranks["pages"]) != 15 || tail.NextPages != "" {
+		t.Fatal("missing tail")
+	}
+	for _, scope := range [][2]string{{"b", "one"}, {"a", "other"}} {
+		d, err := s.ReadAudiencePage(ctx, scope[0], scope[1], "views", first.NextPages)
+		if err != nil || d["summary"] != nil {
+			t.Fatal("continuation crossed scope")
+		}
+	}
 }

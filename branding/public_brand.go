@@ -35,7 +35,7 @@ type wornKit struct {
 //
 // The account's own list comes first, when it has chosen a default that can
 // be shown. Else, for any other account, the primary account's list, by the
-// same rule. Else the seven built-in kits, Evergreen first.
+// same rule. Else the eight built-in kits, Evergreen first.
 func (s *service) PublicBrand(ctx context.Context, account string) (doc []byte, err error) {
 	account, err = accountID(account)
 	if err != nil {
@@ -133,7 +133,7 @@ func (c *catalog) worn(k kit, brand string) wornKit {
 	}
 }
 
-// builtinKits are the seven built-in kits, each with its mark for light and
+// builtinKits are the eight built-in kits, each with its mark for light and
 // for dark.
 func builtinKits() []wornKit {
 	var out []wornKit

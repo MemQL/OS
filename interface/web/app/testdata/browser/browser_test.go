@@ -224,7 +224,7 @@ func skins(t *testing.T) http.HandlerFunc {
 	}
 }
 
-// offeredKits are the seven built-in kits as an instance with no kit chosen
+// offeredKits are the eight built-in kits as an instance with no kit chosen
 // offers them, Evergreen first, each with its marks for light and dark.
 func offeredKits() []view.OfferedKit {
 	svg := func(b []byte) string { return "data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString(b) }

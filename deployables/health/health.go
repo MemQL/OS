@@ -19,10 +19,13 @@ type Summary struct {
 	Periods []Window `json:"windows"`
 }
 type Window struct {
-	Ranks    map[string][]Rank `json:"ranks,omitempty"`
-	ID       string            `json:"interval"`
-	Counters []Total           `json:"totals"`
-	Series   []Measurement     `json:"measures"`
+	PageStart int               `json:"pageStart,omitempty"`
+	PageTotal int               `json:"pageTotal,omitempty"`
+	NextPages string            `json:"nextPages,omitempty"`
+	Ranks     map[string][]Rank `json:"ranks,omitempty"`
+	ID        string            `json:"interval"`
+	Counters  []Total           `json:"totals"`
+	Series    []Measurement     `json:"measures"`
 }
 type Total struct {
 	ID     string   `json:"id"`

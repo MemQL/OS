@@ -1768,6 +1768,18 @@
                 "label": "View trend",
                 "weight": "secondary",
                 "does": "drill"
+              },
+              {
+                "id": "pagesnext",
+                "label": "More pages",
+                "weight": "secondary",
+                "does": "pagesnext"
+              },
+              {
+                "id": "pagesfirst",
+                "label": "First page",
+                "weight": "secondary",
+                "does": "pagesfirst"
               }
             ]
           },

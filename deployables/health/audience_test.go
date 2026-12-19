@@ -2,6 +2,7 @@ package health
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -104,5 +105,53 @@ func TestRankComparisonTracksLabelsAcrossPeriods(t *testing.T) {
 	}
 	if len(data.Periods[1].Ranks["pages"][0].Before) != 0 {
 		t.Fatal("partial period")
+	}
+}
+
+func TestEveryPublicPageIsReachableAndDriftRestarts(t *testing.T) {
+	now := time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
+	var rows []View
+	for i := 0; i < 224; i++ {
+		rows = append(rows, View{At: now, Visitor: "a", Page: fmt.Sprintf("/pages/a-%03d", i)})
+	}
+	seen := map[string]bool{}
+	after := ""
+	for _, want := range []int{0, 99, 198} {
+		report, err := audiencePage(rows, now, "views", after)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := report.Periods[0]
+		if w.PageStart != want || w.PageTotal != 224 || len(w.Ranks["pages"]) > 100 || report.Periods[1].PageStart != 0 || *w.Counters[2].Value != 224 {
+			t.Fatalf("wrong page %d", want)
+		}
+		for _, r := range w.Ranks["pages"] {
+			if r.Label == "Other pages" {
+				continue
+			}
+			if seen[r.Label] || len(r.Trend) != 24 || r.Count != 1 {
+				t.Fatalf("bad rank %+v", r)
+			}
+			seen[r.Label] = true
+		}
+		after = w.NextPages
+	}
+	if after != "" || len(seen) != 224 {
+		t.Fatalf("got %d", len(seen))
+	}
+	first, _ := AudienceReport(rows, now, "views")
+	cursor := first.Periods[0].NextPages
+	if cursor == "" {
+		t.Fatal("missing continuation")
+	}
+	rows = append(rows, rows[len(rows)-1])
+	changed, err := audiencePage(rows, now, "views", cursor)
+	if err != nil || changed.Periods[0].PageStart != 0 || changed.Periods[0].Ranks["pages"][0].Label != "/pages/a-223" {
+		t.Fatal("failed to refresh moved ranks")
+	}
+	for _, invalid := range []string{"day.-1.f", strings.Repeat("a", 150), "secret", "day.999999999999999999999999999.0000000000000000"} {
+		if _, err := audiencePage(rows, now, "views", invalid); err == nil {
+			t.Fatal("accepted invalid continuation")
+		}
 	}
 }

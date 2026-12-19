@@ -29,13 +29,16 @@ export function generatedFlow(
   let rankings: unknown = null;
   const trends = new Map<string, { at:string; value:number|null }[]>();
   const comparisons = new Map<string, { at:string; value:number }[]>();
+  let pageNext = "", pageStart = 0;
   const ranked = (): Item[] => {
+    pageNext = "";
+    pageStart = 0;
     trends.clear(); comparisons.clear();
     if (!Array.isArray(rankings)) return [];
     const window = rankings.find((w) => w?.interval === period);
     const data = window?.ranks?.[dimension], points = window?.measures?.[0]?.points;
     if (!Array.isArray(data) || data.length > 100) return [];
-    return data.flatMap((x,i) => {
+    const rows:Item[] = data.flatMap((x,i) => {
       if (typeof x?.label !== "string" || x.label.length > 100 || !Number.isSafeInteger(x.count) || x.count <= 0) return [];
       const id = String(i+1);
       if (Array.isArray(points) && points.length <= 90 && points.every(p => typeof p?.at === "string") &&
@@ -51,8 +54,29 @@ export function generatedFlow(
         }
         trends.set(id, points.map((p,j) => ({ at:p.at, value:x.trend[j] || (p.value == null ? null : 0) })));
       }
-      return [{id,label:x.label,note:String(x.count),off:trends.has(id) ? [] : ["drill"]}];
+      return [{id,label:x.label,note:String(x.count),off:["pagesnext","pagesfirst",...(trends.has(id) ? [] : ["drill"])]}];
     });
+    if (dimension==="pages" && Number.isSafeInteger(window.pageTotal) && window.pageTotal > 100 && window.pageTotal<=250000) {
+      const start=window.pageStart??0;
+      if(!Number.isSafeInteger(start) || start<0 || start>=window.pageTotal || start%99!==0)return [];
+      pageStart=start;
+      const next=window.nextPages;
+      if (valid(next) && next.startsWith(period+"."+(start+99)+".") && start+99<window.pageTotal)pageNext=next;
+      if (pageNext || pageStart) {
+        const summary=rows.at(-1);
+        if(summary?.label==="Other pages" && !pageStart){
+          // The aggregate stays a chart. Use its card for the first continuation.
+          const history=trends.get(summary.id);
+          if(history)trends.set(":ranks",history);
+          trends.delete(summary.id);
+          summary.id=":ranks";
+          summary.off=[...(!history?["drill"]:[]),"pagesfirst"];
+        }else if(rows.length<100){
+          rows.push({id:":ranks",label:"Page rankings",note:(pageStart+1)+"–"+(pageStart+rows.length)+" of "+window.pageTotal,off:["drill",...(!pageNext?["pagesnext"]:[]),...(!pageStart?["pagesfirst"]:[])]});
+        }
+      }
+    }
+    return rows;
   };
   let category = "",
     selection = "",
@@ -126,6 +150,7 @@ export function generatedFlow(
         core.go("review");
         return;
       }
+      let rankingCursor="";
       let page: Page;
       let section = category,
         detail = selection;
@@ -191,6 +216,10 @@ export function generatedFlow(
       } else if (does === "audience" && at === "statistics") {
         page = "statistics";
         selected = model.audience[0]!.id;
+      } else if (audience && dimension==="pages" && item===":ranks" && state.items?.some(x=>x.id===item) &&
+        ((does==="pagesnext" && pageNext) || (does==="pagesfirst" && pageStart))) {
+        rankingCursor=does==="pagesnext"?pageNext:"";
+        page="statistics";
       } else if (does === "reload" && audience) page = "statistics";
       else if (does === "record" && (at === "statistics" || audience)) page = "details";
       else if (does === "reload" && (at === "inventory" || at === "details" || at === "statistics" || at === "section")) page = at;
@@ -222,6 +251,7 @@ export function generatedFlow(
         if (page === "inventory" && cursor) args.after = cursor;
         if(page==="section" && !detail && anchor && section==="history") args.after=anchor;
         if (page === "statistics") args.metric = selected;
+        if(rankingCursor)args.after=rankingCursor;
         const part = { ...args, section, ...(detail ? { selection: detail } : {}) };
         if (does === "apply") {
           const operation = pending;
@@ -295,6 +325,7 @@ export function generatedFlow(
           if (page === "statistics" && model.audience.some(m => m.id === selected)) {
             rankings = (row.summary as {windows?:unknown})?.windows;
             items.push(...ranked());
+            if(rankingCursor && !pageStart)facts.coverage=(facts.coverage??"")+" Rankings changed. Showing the first page.";
           }
           core.show({ facts, items, pieces: page === "statistics" ? { figures: figures(row.summary, period) } : {} });
         }

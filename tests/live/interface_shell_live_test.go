@@ -183,12 +183,16 @@ func TestInterfaceShellLive(t *testing.T) {
 		!strings.HasPrefix(b.Mark, svg) || !strings.HasPrefix(b.MarkDark, svg) || b.Mark == b.MarkDark {
 		t.Errorf("the view's brand: %q, kit %q, label %q, marks %.40q and %.40q; want MemQL in Evergreen with two SVG marks", b.Name, b.Kit, b.Label, b.Mark, b.MarkDark)
 	}
-	// The welcome's document before sign-in on a fresh instance: the seven
+	// The welcome's document before sign-in on a fresh instance: the eight
 	// built-in kits, Evergreen first, and every look, with colours for each
 	// kit in each look.
 	welcome := askNode(t, ctx, sites, http.MethodGet, "/_interface/welcome", nil)
 	if welcome.status != http.StatusOK || welcome.header.Get("Cache-Control") != "no-store" || welcome.header.Get("Content-Type") != "application/json" {
 		t.Fatalf("the welcome: status %d, Cache-Control %q, Content-Type %q", welcome.status, welcome.header.Get("Cache-Control"), welcome.header.Get("Content-Type"))
+	}
+	font := askNode(t, ctx, sites, http.MethodGet, "/inter.woff2", nil)
+	if font.status != http.StatusOK || font.header.Get("Content-Type") != "font/woff2" || len(font.body) < 4 || string(font.body[:4]) != "wOF2" {
+		t.Errorf("Inter font status %d type %s bytes %d", font.status, font.header.Get("Content-Type"), len(font.body))
 	}
 	var doc view.Welcome
 	if err := json.Unmarshal(welcome.body, &doc); err != nil {
@@ -206,7 +210,7 @@ func TestInterfaceShellLive(t *testing.T) {
 	for _, l := range look.Looks() {
 		wantLooks = append(wantLooks, l.ID)
 	}
-	if len(kitIDs) != 7 || kitIDs[0] != "evergreen" || doc.Brand != "MemQL" || !slices.Equal(lookIDs, wantLooks) || len(doc.Kinds) == 0 {
+	if len(kitIDs) != 8 || kitIDs[7] != "graphite" || kitIDs[0] != "evergreen" || doc.Brand != "MemQL" || !slices.Equal(lookIDs, wantLooks) || len(doc.Kinds) == 0 {
 		t.Errorf("the welcome: brand %q, kits %q, looks %q (want %q), %d kinds", doc.Brand, kitIDs, lookIDs, wantLooks, len(doc.Kinds))
 	}
 	for _, l := range lookIDs {

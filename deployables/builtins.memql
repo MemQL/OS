@@ -170,11 +170,12 @@ builtin deployableDetails {
 @executor("integration.packages.health")
 @args(profile="object")
 @requiresCapability("read", "app:deployables")
-@description("Read one site's public request health in UTC.")
+@description("Read request health or consented visitor statistics for one website in UTC.")
 builtin deployableHealth {
   accountId string! @description("Account to read.")
   siteId string! @description("Website to read.")
-  metric string! @description("Request count, errors, missing pages, response time or bytes.")
+  metric string! @description("Request or visitor metric to chart.")
+  after string @description("Page continuation from the selected visitor period.")
 }
 
 @executor("integration.packages.section")

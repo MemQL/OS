@@ -164,3 +164,32 @@ test("audience shows the previous period in a breakdown only for the same observ
  same(chart.periods[0]?.series[0]?.before,[{at:"Yesterday",value:3}],"aligned previous series");
  same(chart.periods[0]?.counters[0]?.before,3,"previous total");
 });
+
+test("page rankings only follow an offered cursor and check the active account on every read",async()=>{
+ const clock=fakePorts().clock;
+ const api=fakeApi({myAccounts:rows({sessionAccountId:"self",accounts:[{accountId:"self"}]}),deployableInventory:rows({records:[{id:"one",label:"Site"}]}),deployableDetails:rows({id:"one"})});
+ const call=api.call.bind(api);
+ const seen:string[]=[];
+ const key="day.99.0123456789abcdef";
+ api.call=async(op,args)=>{
+  if(op!=="deployableHealth")return call(op,args);
+  const after=String(args?.after??"");
+  if(args?.metric==="visitors")seen.push(after);
+  return rows({id:"one",summary:{windows:[{interval:"day",totals:[],measures:[],pageStart:after?99:0,pageTotal:112,nextPages:after?"":key,ranks:{pages:[{label:after?"/cart":"Other pages",count:13}]}}]}});
+ };
+ const flow=generatedFlow(apps[0]!,api,{openHome(){},signOut(){}},{clock});
+ await settled();clock.advance(PAUSE_MS);await flow.act("inspect",{},"one");clock.advance(PAUSE_MS);await flow.act("measure");clock.advance(PAUSE_MS);
+ await flow.act("audience");clock.advance(PAUSE_MS);
+ await flow.act("pagesnext",{after:"forged"},"invalid");
+ same(seen,[""],"reject unoffered navigation");
+ await flow.act("pagesnext",{after:"forged"},":ranks");
+ same(seen,["",key],"only server anchor");
+ same(flow.state().items?.[0]?.label,"/cart","tail visible");
+ clock.advance(PAUSE_MS);
+ await flow.act("pagesfirst",{},":ranks");
+ same(seen,["",key,""],"first page");
+ clock.advance(PAUSE_MS);
+ api.call=async()=>({kind:"refused",code:"PermissionDenied",reference:""});
+ await flow.act("pagesnext",{},":ranks");
+ same(flow.state().items,[],"clear after revocation");
+});

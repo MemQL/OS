@@ -16,7 +16,7 @@ import (
 func wireHealth(w *app.Wiring, p *publisher, h *sites.Handler) error {
 	if os.Getenv("MEMQL_PUBLIC_REQUEST_HEALTH") != "on" {
 		if p != nil {
-			p.health = func(context.Context, string, string, string) (map[string]any, error) {
+			p.health = func(context.Context, string, string, string, string) (map[string]any, error) {
 				return map[string]any{"coverage": "Public request reporting is disabled."}, nil
 			}
 		}
@@ -28,12 +28,15 @@ func wireHealth(w *app.Wiring, p *publisher, h *sites.Handler) error {
 	}
 	store := health.Store{DB: open().DB, Writer: id.NewShortId()}
 	if p != nil {
-		p.health = func(ctx context.Context, account, site, metric string) (map[string]any, error) {
+		p.health = func(ctx context.Context, account, site, metric, after string) (map[string]any, error) {
 			if health.AudienceMetric(metric) {
 				if os.Getenv("MEMQL_CONSENTED_AUDIENCE") != "on" {
 					return map[string]any{"coverage": "Visitor analytics are off. Request health is available."}, nil
 				}
-				return store.ReadAudience(ctx, account, site, metric)
+				return store.ReadAudiencePage(ctx, account, site, metric, after)
+			}
+			if after != "" {
+				return nil, errors.New("unexpected page continuation")
 			}
 			return store.Read(ctx, account, site, metric)
 		}

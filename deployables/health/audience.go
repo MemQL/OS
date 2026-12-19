@@ -6,12 +6,14 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"math"
 	"net/http"
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -97,6 +99,33 @@ type observationBins map[string][]uint8
 
 func (m observationBins) add(label string, j int) { m[label] = append(m[label], uint8(j)) }
 func rank(m observationBins, n int) []Rank {
+	return rankPage(m, n, &Window{}, pageCursor{})
+}
+
+// A continuation never identifies an account, website or URL. Always
+// authorize and reconstruct the ranking. If its order changed, restart.
+type pageCursor struct {
+	period string
+	offset int
+	order  string
+}
+
+var pagePattern = regexp.MustCompile(`^(day|week|month|quarter|twelve-months)\.([1-9][0-9]{0,5})\.([0-9a-f]{16})$`)
+
+func parseCursor(s string) (pageCursor, error) {
+	if s == "" {
+		return pageCursor{}, nil
+	}
+	if m := pagePattern.FindStringSubmatch(s); m != nil {
+		n, err := strconv.Atoi(m[2])
+		if err == nil && n%99 == 0 && n < 250000 {
+			return pageCursor{m[1], n, m[3]}, nil
+		}
+	}
+	return pageCursor{}, errors.New("invalid page continuation")
+}
+
+func rankPage(m observationBins, n int, w *Window, c pageCursor) []Rank {
 	a := []Rank{}
 	for k, v := range m {
 		a = append(a, Rank{Label: k, Count: len(v)})
@@ -109,14 +138,32 @@ func rank(m observationBins, n int) []Rank {
 	})
 	// Only public paths can have more than 100 distinct values.
 	if len(a) > 100 {
-		rest := Rank{Label: "Other pages", Trend: make([]int, n)}
-		for _, entry := range a[99:] {
-			rest.Count += entry.Count
-			for _, j := range m[entry.Label] {
-				rest.Trend[j]++
-			}
+		h := sha256.New()
+		for _, r := range a {
+			h.Write([]byte(r.Label))
+			h.Write([]byte{0})
 		}
-		a = append(a[:99], rest)
+		order := hex.EncodeToString(h.Sum(nil)[:8])
+		w.PageTotal = len(a)
+		if c.period == w.ID && c.order == order && c.offset < len(a) {
+			w.PageStart = c.offset
+		}
+		stop := min(len(a), w.PageStart+99)
+		if stop < len(a) {
+			w.NextPages = fmt.Sprintf("%s.%d.%s", w.ID, stop, order)
+		}
+		if w.PageStart != 0 {
+			a = a[w.PageStart:stop]
+		} else {
+			rest := Rank{Label: "Other pages", Trend: make([]int, n)}
+			for _, entry := range a[99:] {
+				rest.Count += entry.Count
+				for _, j := range m[entry.Label] {
+					rest.Trend[j]++
+				}
+			}
+			a = append(a[:99], rest)
+		}
 	}
 	top := a
 	for i := range top {
@@ -134,9 +181,9 @@ func rank(m observationBins, n int) []Rank {
 // The rows arrive ordered by time. Count visitors once per UTC day.
 // Attribute a visit and its bounce to the bucket of the first page.
 func audienceReport(rows []View, now time.Time, metric string) Summary {
-	return audienceWindows(rows, now, metric, -1)
+	return audienceWindows(rows, now, metric, -1, pageCursor{}, nil)
 }
-func audienceWindows(rows []View, now time.Time, metric string, only int) Summary {
+func audienceWindows(rows []View, now time.Time, metric string, only int, cursor pageCursor, match []Rank) Summary {
 	now = now.UTC()
 	template, _ := report(nil, now, "requests")
 	index := slices.Index(audienceMetrics, metric)
@@ -197,7 +244,21 @@ func audienceWindows(rows []View, now time.Time, metric string, only int) Summar
 		}
 		window.Ranks = map[string][]Rank{}
 		for k, v := range ranks {
-			window.Ranks[k] = rank(v, n)
+			if k == "pages" && only < 0 {
+				window.Ranks[k] = rankPage(v, n, window, cursor)
+			} else if k == "pages" {
+				// For the comparison, fetch exactly the labels visible now, even
+				// if they were on a different page in the previous period.
+				selected := observationBins{}
+				for _, r := range match {
+					if obs := v[r.Label]; len(obs) > 0 {
+						selected[r.Label] = obs
+					}
+				}
+				window.Ranks[k] = rank(selected, n)
+			} else {
+				window.Ranks[k] = rank(v, n)
+			}
 		}
 		window.Counters = nil
 		series := Measurement{ID: metric, Label: labels[index]}
@@ -233,6 +294,14 @@ func audienceWindows(rows []View, now time.Time, metric string, only int) Summar
 // AudienceReport accepts chronologically ordered, scoped observations.
 // Show prior results only with evidence on both sides of every interval.
 func AudienceReport(rows []View, now time.Time, metric string) (Summary, error) {
+	return audiencePage(rows, now, metric, "")
+}
+
+func audiencePage(rows []View, now time.Time, metric, after string) (Summary, error) {
+	cursor, err := parseCursor(after)
+	if err != nil {
+		return Summary{}, err
+	}
 	if !AudienceMetric(metric) {
 		return Summary{}, errors.New("unknown audience metric")
 	}
@@ -240,7 +309,7 @@ func AudienceReport(rows []View, now time.Time, metric string) (Summary, error) 
 		return Summary{}, errors.New("unsorted observations")
 	}
 	now = now.UTC()
-	result := audienceReport(rows, now, metric)
+	result := audienceWindows(rows, now, metric, -1, cursor, nil)
 	for p, n := range []int{1, 7, 30, 90} {
 		end := now.Add(-24 * time.Hour)
 		if p > 0 {
@@ -249,8 +318,8 @@ func AudienceReport(rows []View, now time.Time, metric string) (Summary, error) 
 		if len(rows) == 0 || rows[0].At.After(end.AddDate(0, 0, -n)) {
 			continue
 		}
-		prior := audienceWindows(rows, end, metric, p).Periods[p]
 		current := &result.Periods[p]
+		prior := audienceWindows(rows, end, metric, p, pageCursor{}, current.Ranks["pages"]).Periods[p]
 		complete := true
 		for _, series := range []Measurement{current.Series[0], prior.Series[0]} {
 			for _, point := range series.Points {
@@ -283,6 +352,13 @@ func AudienceReport(rows []View, now time.Time, metric string) (Summary, error) 
 	return result, nil
 }
 func (s Store) ReadAudience(ctx context.Context, account, site, metric string) (map[string]any, error) {
+	return s.ReadAudiencePage(ctx, account, site, metric, "")
+}
+
+func (s Store) ReadAudiencePage(ctx context.Context, account, site, metric, after string) (map[string]any, error) {
+	if _, err := parseCursor(after); err != nil {
+		return nil, err
+	}
 	now := time.Now().UTC()
 	rows, err := s.DB.QueryContext(ctx, `SELECT at,visitor,page,source,device,browser,os FROM deployables_audience WHERE account_id=$1 AND site_id=$2 AND at >= $3 AND at <= $4 ORDER BY at,event LIMIT 250001`, account, site, now.AddDate(0, 0, -367), now)
 	if err != nil {
@@ -306,7 +382,7 @@ func (s Store) ReadAudience(ctx context.Context, account, site, metric string) (
 	if len(views) == 0 {
 		return map[string]any{"coverage": "No consented page views available."}, nil
 	}
-	report, err := AudienceReport(views, now, metric)
+	report, err := audiencePage(views, now, metric, after)
 	if err != nil {
 		return nil, err
 	}

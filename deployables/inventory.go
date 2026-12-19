@@ -20,7 +20,8 @@ type inventoryReader struct {
 	can       func(string) bool
 	preview   bool
 	read      func(context.Context, string, map[string]any) ([]map[string]any, error)
-	health    func(context.Context, string, string, string) (map[string]any, error)
+	after     string
+	health    func(context.Context, string, string, string, string) (map[string]any, error)
 }
 type inventoryRecord struct {
 	ID    string `json:"id"`
@@ -102,6 +103,7 @@ func (p *publisher) inventoryCall(op string) func(context.Context, map[string]an
 				}
 			}
 		case "health":
+			r.after = siteText(args, "after")
 			metric := siteText(args, "metric")
 			if metric == "" {
 				return nil, memql.ErrInvalidArgument
@@ -179,7 +181,7 @@ func (r inventoryReader) one(ctx context.Context, account, id, metric string) (m
 		if r.health == nil {
 			return nil, errors.New("health reader unavailable")
 		}
-		data, err := r.health(ctx, account, id, metric)
+		data, err := r.health(ctx, account, id, metric, r.after)
 		if err != nil {
 			return nil, err
 		}

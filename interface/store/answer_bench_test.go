@@ -10,7 +10,7 @@ import (
 )
 
 // benchShell is the page's handler over a fixture whose primary account
-// offers the seven built-in kits.
+// offers the eight built-in kits.
 func benchShell(b *testing.B) http.Handler {
 	b.Helper()
 	f := newFixture(&testing.T{})
