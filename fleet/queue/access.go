@@ -100,6 +100,7 @@ func (q *Queue) Share(a Actor, id Agent, share Share) bool {
 	}
 	m.share = Share{Everyone: share.Everyone, People: slices.Clone(share.People), Groups: slices.Clone(share.Groups)}
 	q.sweep(q.now())
+	q.wake()
 	return true
 }
 func (q *Queue) Pause(a Actor, id Agent, paused bool) bool {
@@ -111,6 +112,7 @@ func (q *Queue) Pause(a Actor, id Agent, paused bool) bool {
 	}
 	m.paused = paused
 	q.sweep(q.now())
+	q.wake()
 	return true
 }
 func (q *Queue) Revoke(a Actor, id Agent) bool {
@@ -123,6 +125,7 @@ func (q *Queue) Revoke(a Actor, id Agent) bool {
 	m.revoked = true
 	m.share = Share{}
 	q.sweep(q.now())
+	q.wake()
 	return true
 }
 func (q *Queue) Ping(id Agent) bool {
