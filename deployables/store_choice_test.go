@@ -13,13 +13,17 @@ func TestStoreChoicesRechecked(t *testing.T) {
 	rows := []map[string]any{
 		{"accountId": account, "id": "v1:deployables:store:base", "domain": "one.myshopify.com", "storefrontTokenRef": "hidden-ref"},
 		{"accountId": account, "id": "v1:deployables:store:next", "domain": "two.myshopify.com", "isDevelopment": true, "storefrontTokenRef": "hidden-ref"}}
+	bound := rows
 	calls := 0
 	r := inventoryReader{can: func(c string) bool { return c == partPrefix+"store" }, read: func(_ context.Context, name string, args map[string]any) ([]map[string]any, error) {
 		switch name {
 		case "siteById":
-			return []map[string]any{{"id": "v1:deployables:site:web", "accountId": account, "kind": "shopify_storefront", "status": "live", "hostname": "demo.example", "createdAt": "2026-11-21T00:00:00Z", "binding": map[string]any{"storeId": "base"}}}, nil
+			return []map[string]any{{"id": "v1:deployables:site:web", "accountId": account, "kind": "shopify_storefront", "status": "live", "hostname": "demo.example", "createdAt": "2026-11-21T00:00:00Z", "binding": map[string]any{"storeId": "base"}, "previewBinding": map[string]any{"storeId": "next"}}}, nil
 		case "storeById":
-			return rows[:1], nil
+			if args["storeId"] == "next" {
+				return bound[1:2], nil
+			}
+			return bound[:1], nil
 		case "storeChoices":
 			calls++
 			if args["accountId"] != "self" {
@@ -63,10 +67,28 @@ func TestStoreChoicesRechecked(t *testing.T) {
 	if _, err = next.apply(context.Background(), map[string]any{"operation": "bindTest", "entry": "next", "revision": v.Revision}, nil); err == nil {
 		t.Fatal("stale review")
 	}
-	rows[1]["domain"] = "one.myshopify.com"
-	if _, err = page(); err == nil {
-		t.Fatal("ambiguous store choice")
+	rows = append(rows, map[string]any{"accountId": account, "id": "v1:deployables:store:duplicate", "domain": "ONE.myshopify.com"})
+	ambiguous, err := page()
+	if err != nil || len(ambiguous.Choices) != 0 || len(ambiguous.Records) != 0 || len(ambiguous.changes) != 0 {
+		t.Fatal("ambiguous store section must remain read-only", err)
 	}
+	facts := map[string]string{}
+	for _, fact := range ambiguous.Facts {
+		facts[fact.Label] = fact.Note
+	}
+	if facts["Production"] != "one.myshopify.com" || facts["Sandbox"] != "changed.myshopify.com · Development store" || !strings.Contains(facts["Store changes"], "same domain") {
+		t.Fatal("missing bound stores or duplicate domain explanation")
+	}
+	for _, op := range []string{"bind", "bindTest"} {
+		if _, err := ambiguous.apply(context.Background(), map[string]any{"operation": op, "entry": "next", "revision": next.Revision}, nil); err == nil {
+			t.Fatal("ambiguous catalog accepted prior review")
+		}
+	}
+	rows = append(rows, map[string]any{"accountId": "other", "id": "v1:deployables:store:other", "domain": "other.myshopify.com"})
+	if _, err := page(); err == nil {
+		t.Fatal("duplicate domain masked cross-account row")
+	}
+	rows = rows[:2]
 	rows[1]["domain"] = "two.myshopify.com"
 	rows[1]["isDevelopment"] = false
 	live, err := page()
@@ -84,6 +106,7 @@ func TestStoreChoicesRechecked(t *testing.T) {
 	if _, err = page(); err == nil {
 		t.Fatal("cross-account option")
 	}
+	rows[1]["accountId"] = account
 	t.Setenv("MEMQL_GENERATED_CHANGES", "")
 	before := calls
 	if p, err := page(); err != nil || len(p.Choices) != 0 || len(p.Records) != 0 || calls != before {

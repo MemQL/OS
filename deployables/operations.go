@@ -314,12 +314,16 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 				for _, store := range rows {
 					id, ok := strings.CutPrefix(siteText(store, "id"), "v1:deployables:store:")
 					owner, err := memql.BareAccountID(siteText(store, "accountId"))
-					domain := siteText(store, "domain")
-					if !ok || !inventoryID.MatchString(id) || ids[id] || err != nil || "v1:accounts:account:"+owner != account || domain == "" || domains[strings.ToLower(domain)] {
+					domain := strings.ToLower(siteText(store, "domain"))
+					if !ok || !inventoryID.MatchString(id) || ids[id] || err != nil || "v1:accounts:account:"+owner != account || domain == "" {
 						return nil, inventoryDenied
 					}
-					ids[id], domains[strings.ToLower(domain)] = true, true
+					ids[id], domains[domain] = true, true
 					v.Choices = append(v.Choices, inventoryRecord{id, storeLabel(owner, id, store), ""})
+				}
+				if len(domains) != len(rows) {
+					v.Choices = nil
+					v.fact("Store changes", "Multiple stores share the same domain. Resolve the duplicate before changing stores.")
 				}
 				raw, _ := json.Marshal(v.Choices)
 				revision = append(revision, string(raw))
