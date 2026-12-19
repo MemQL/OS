@@ -81,3 +81,20 @@ func TestLatencyCeilingAndObservedZero(t *testing.T) {
 		t.Fatal("duration underestimated or observed zero missing")
 	}
 }
+
+func TestComparisonRequiresCoverage(t *testing.T) {
+	now := time.Date(2026, 12, 3, 2, 0, 0, 0, time.UTC)
+	hours := map[time.Time]Hour{}
+	for i := 0; i < 48; i++ {
+		hours[now.Add(-time.Duration(i)*time.Hour)] = Hour{Requests: 1}
+	}
+	f, _ := Report(hours, now, "requests")
+	if p := f.Periods[0]; p.Counters[0].Before == nil || *p.Counters[0].Before != 24 || len(p.Series[0].Before) != 24 {
+		t.Fatal("no comparison")
+	}
+	delete(hours, now.Add(-40*time.Hour))
+	f, _ = Report(hours, now, "requests")
+	if p := f.Periods[0]; p.Counters[0].Before != nil || p.Series[0].Before != nil {
+		t.Fatal("invented prior period")
+	}
+}

@@ -24,16 +24,18 @@ type Window struct {
 	Series   []Measurement `json:"measures"`
 }
 type Total struct {
-	ID    string   `json:"id"`
-	Label string   `json:"label"`
-	Value *float64 `json:"value"`
-	Unit  string   `json:"unit,omitempty"`
+	ID     string   `json:"id"`
+	Label  string   `json:"label"`
+	Before *float64 `json:"before,omitempty"`
+	Value  *float64 `json:"value"`
+	Unit   string   `json:"unit,omitempty"`
 }
 type Measurement struct {
 	ID     string   `json:"id"`
 	Label  string   `json:"label"`
 	Unit   string   `json:"unit,omitempty"`
 	Points []Bucket `json:"points"`
+	Before []Bucket `json:"before,omitempty"`
 }
 type Bucket struct {
 	At    string   `json:"at"`
@@ -108,6 +110,39 @@ func (h Hour) value(id string) *float64 {
 // Report keeps unknown buckets missing. The first of the thirteen monthly
 // buckets starts one year ago today. The current bucket is still open.
 func Report(hours map[time.Time]Hour, now time.Time, metric string) (Summary, error) {
+	f, err := report(hours, now, metric)
+	if err != nil {
+		return f, err
+	}
+	// Withhold an incomplete comparison. A missing observation does not
+	// establish that an hour had zero requests.
+	now = now.UTC()
+	for i, n := range []int{24, 7 * 24, 30 * 24, 90 * 24} {
+		end := now.Truncate(time.Hour)
+		previous := now.Add(-time.Duration(n) * time.Hour)
+		if i > 0 {
+			previous = now.Truncate(24 * time.Hour).Add(-time.Duration(n-24)*time.Hour - time.Hour)
+		}
+		length := []int{24, 7 * 24, 30 * 24, 90 * 24}[i]
+		complete := true
+		for at := previous.Truncate(time.Hour).Add(-time.Duration(length-1) * time.Hour); !at.After(end); at = at.Add(time.Hour) {
+			if hours[at].Requests == 0 {
+				complete = false
+				break
+			}
+		}
+		if !complete {
+			continue
+		}
+		before, _ := report(hours, previous, metric)
+		for j := range f.Periods[i].Counters {
+			f.Periods[i].Counters[j].Before = before.Periods[i].Counters[j].Value
+			f.Periods[i].Series[j].Before = before.Periods[i].Series[j].Points
+		}
+	}
+	return f, nil
+}
+func report(hours map[time.Time]Hour, now time.Time, metric string) (Summary, error) {
 	names := map[string]string{"requests": "Requests", "errors": "Server errors", "missing": "Not found", "bytes": "Bytes served", "median": "Median (upper bound)", "p95": "P95 (upper bound)"}
 	keys := []string{metric}
 	unit := ""
@@ -177,6 +212,7 @@ type Key struct {
 	At            time.Time
 }
 type Collector struct {
+	journal           *journal
 	mu                sync.Mutex
 	hours             map[Key]Hour
 	dirty             map[Key]bool
@@ -196,15 +232,20 @@ func (c *Collector) Observe(account, site string, status int, size int64, elapse
 	now := time.Now().UTC()
 	k := Key{account, site, now.Truncate(time.Hour)}
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	h, exists := c.hours[k]
 	if !exists && len(c.hours) >= 16384 {
+		c.mu.Unlock()
+		slog.Error("Request health capacity reached")
 		return
 	}
 	h.Add(status, size, elapsed)
 	h.Updated = now
 	c.hours[k] = h
 	c.dirty[k] = true
+	c.mu.Unlock()
+	if c.journal != nil {
+		c.persist(k, h)
+	}
 }
 func (c *Collector) flush(ctx context.Context, now time.Time) {
 	c.mu.Lock()
@@ -217,6 +258,9 @@ func (c *Collector) flush(ctx context.Context, now time.Time) {
 		}
 	}
 	c.mu.Unlock()
+	if c.journal != nil {
+		c.journal.replay(ctx)
+	}
 	for k, h := range pending {
 		if err := c.save(ctx, k, h); err != nil {
 			slog.Warn("Request health flush failed")
