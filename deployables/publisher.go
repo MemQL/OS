@@ -187,6 +187,15 @@ func (p *publisher) publish(ctx context.Context, run pipelines.Run) ([]map[strin
 			if err != nil {
 				return nil, err
 			}
+			if s.reviewed && s.plan.Testing.Binding != nil && s.plan.Testing.Binding.Store != "" {
+				// A separate reviewed store action owns binding changes. Recheck
+				// the provider lookup before the first build, including ambiguity.
+				current, _ := s.prior["previewBinding"].(map[string]any)
+				if note != "" || !sameSiteID(siteText(current, "storeId"), siteText(s.previewBinding, "storeId")) {
+					return nil, errors.New("review the sandbox store before staging")
+				}
+				s.previewBinding = nil
+			}
 			if note != "" {
 				s.note = note
 			}

@@ -509,13 +509,9 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 			v.fact("Trigger", map[bool]string{true: "Automatic", false: "Manual"}[run["automatic"] == true])
 			if can("deploy") {
 				v.buildProgress(run, source)
-				single := v.buildReport(s, run)
-				ready := state == "awaiting_confirm" && status != "archived" && commit != "" && can("preview")
-				if ready && !single && os.Getenv("MEMQL_GENERATED_CHANGES") == "on" {
+				v.buildReport(s, run)
+				if state == "awaiting_confirm" && status != "archived" && commit != "" && can("preview") && os.Getenv("MEMQL_GENERATED_CHANGES") == "on" {
 					revision = append(revision, r.placementReview(ctx, account, v, s, source, run)...)
-				}
-				if ready && single {
-					v.change(source, "build", "Build and stage", "Build revision "+commit+" and replace the private candidate. Production remains unchanged.", "builtin packageDeploy", map[string]any{"packageId": pkg, "deploymentId": run["id"], "confirm": true})
 				}
 			}
 			if start, finish := rowTime(run, "startedAt"), rowTime(run, "finishedAt"); !start.IsZero() && !finish.Before(start) {

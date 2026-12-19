@@ -36,7 +36,7 @@ func (v *operationPage) buildEvents(tail string) {
 
 // Show only the requested app's build plan. A multi-app run needs a separate
 // placement review before it can be confirmed, even if this app looks safe.
-func (v *operationPage) buildReport(site, run map[string]any) bool {
+func (v *operationPage) buildReport(site, run map[string]any) {
 	report, _ := run["report"].(map[string]any)
 	plans, _ := report["deployables"].([]any)
 	var plan map[string]any
@@ -45,14 +45,14 @@ func (v *operationPage) buildReport(site, run map[string]any) bool {
 		if siteText(d, "name") != "" && d["name"] == site["packageDeployableName"] && d["kind"] == site["kind"] {
 			if plan != nil {
 				v.fact("Build settings", "Ambiguous deployment plan")
-				return false
+				return
 			}
 			plan = d
 		}
 	}
 	if plan == nil {
 		v.fact("Build settings", "No matching plan in this analysis")
-		return false
+		return
 	}
 	v.fact("Build plan", map[bool]string{true: "Use prebuilt files", false: "Run package build"}[plan["prebuilt"] == true])
 	switch output := siteText(plan, "output"); output {
@@ -69,5 +69,4 @@ func (v *operationPage) buildReport(site, run map[string]any) bool {
 	if len(plans) > 1 {
 		v.fact("Placement", "Review all apps in the package before staging.")
 	}
-	return len(plans) == 1 && report["ok"] == true
 }
