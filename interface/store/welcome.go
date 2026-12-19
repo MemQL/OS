@@ -13,8 +13,8 @@ import (
 	"github.com/MemQL/OS/interface/view"
 )
 
-// signInScreen is the screen a way of the sign-in example applies to.
 const signInScreen = "identity/sign-in"
+const emailSignInScreen = "identity/email-sign-in"
 
 // wear is the look a browser asks screens before sign-in to wear: a look's
 // id, a kit's id, a room and a way of the sign-in example. An empty value is
@@ -124,7 +124,7 @@ func sameList(a, b []wornKit) bool {
 // held to its list: a look of the instance, a kit the primary account
 // offers, a room, a way of the sign-in example. A value not on its list is
 // left out, as if not given, so an old entry in a browser never breaks sign-in.
-// The way applies to the sign-in screen only, and only when it passes the
+// The way applies to either sign-in screen, and only when it passes the
 // screen's check. With nothing left, the view is PublicView's.
 func (s *service) PublicViewIn(ctx context.Context, name string, w wear) (view.View, error) {
 	entry, ok := s.screens(name)
@@ -142,7 +142,11 @@ func (s *service) PublicViewIn(ctx context.Context, name string, w wear) (view.V
 		return v, nil
 	}
 	a := v.Arrangement
-	if way, ok := wayOfSignIn(w.way); ok && screen.Check(way, entry.Contents.Shape()) == nil {
+	if name == emailSignInScreen && w.way != "" {
+		if way, ok := examples.EmailSignInWay(w.way, entry.Contents.Shape()); ok {
+			a = way
+		}
+	} else if way, ok := wayOfSignIn(w.way); ok && screen.Check(way, entry.Contents.Shape()) == nil {
 		a = way
 	}
 	density := v.Density
@@ -165,7 +169,7 @@ func onTheirLists(kits []wornKit, name string, w wear) wear {
 	if !slices.Contains(view.Densities, w.density) {
 		w.density = ""
 	}
-	if _, ok := wayOfSignIn(w.way); !ok || name != signInScreen {
+	if _, ok := wayOfSignIn(w.way); !ok || (name != signInScreen && name != emailSignInScreen) {
 		w.way = ""
 	}
 	return w

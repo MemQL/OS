@@ -16,18 +16,7 @@ func drafts() []draft {
 		{
 			kind: Kind{ID: "signin", Name: "A sign-in", Group: "entry", Contents: contents("signin"),
 				State: State{Step: "start"}},
-			ways: ways(map[string]string{
-				"width": "narrow", "actions": "full", "notices": "inline", "brand": "mark-and-name", "brandSize": "medium",
-			},
-				way{id: "panel", label: "In a panel, centred", starter: "centered-panel",
-					options: map[string]string{"align": "center", "surface": "panel"}},
-				way{id: "bare", label: "Bare, left-aligned", starter: "centered-panel",
-					options: map[string]string{"align": "start", "surface": "plain"}},
-				way{id: "split", label: "Split in two", starter: "split-brand",
-					options: map[string]string{"align": "start", "surface": "plain"}},
-				way{id: "backdrop", label: "On a backdrop", starter: "full-backdrop",
-					options: map[string]string{"align": "start"}},
-			),
+			ways: signInWays(),
 		},
 		{
 			kind: Kind{ID: "form", Name: "A form", Group: "entry", Contents: contents("form"),
@@ -109,4 +98,20 @@ func ways(common map[string]string, all ...way) []way {
 		all[i].options = options
 	}
 	return all
+}
+
+// Both sign-in screens use these starters with their own field roles.
+func signInWays() []way {
+	return ways(map[string]string{
+		"width": "narrow", "actions": "full", "notices": "inline", "brand": "mark-and-name", "brandSize": "medium",
+	},
+		way{id: "panel", label: "In a panel, centred", starter: "centered-panel",
+			options: map[string]string{"align": "center", "surface": "panel"}},
+		way{id: "bare", label: "Bare, left-aligned", starter: "centered-panel",
+			options: map[string]string{"align": "start", "surface": "plain"}},
+		way{id: "split", label: "Split in two", starter: "split-brand",
+			options: map[string]string{"align": "start", "surface": "plain"}},
+		way{id: "backdrop", label: "On a backdrop", starter: "full-backdrop",
+			options: map[string]string{"align": "start"}},
+	)
 }

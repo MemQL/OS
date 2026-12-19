@@ -162,7 +162,25 @@ export function startSignedIn(
   const loadExamples = async (): Promise<Loaded | null> => (deps.welcome ? loadWelcome(deps.welcome, deps.clock) : null);
 
   /** The kits the welcome's document lists, read as it is for the welcome; undefined when it cannot be read. */
-  const listedKits = async (): Promise<readonly string[] | undefined> => (deps.welcome ? kitsIn(await deps.welcome.document()) : undefined);
+  let publicKits: readonly string[] | undefined;
+  const listedKits = async () => publicKits ??= deps.welcome ? kitsIn(await deps.welcome.document()) : undefined;
+
+  // A direct edit returns the effective personal choice. Account edits
+  // require a fresh read, since personal overrides still take precedence.
+  let edits = 0;
+  const remember = async (choice?: PersonLook) => {
+    if (stopped || !deps.keep) return;
+    const edit = ++edits;
+    if (!choice) {
+      const accountId = await accountOf();
+      if (!accountId || stopped || edit !== edits) return;
+      choice = personLookOf(await reader.call("interfaceLookRead", { accountId }));
+    }
+    const kits = publicKits ?? await listedKits();
+    if (!choice || stopped || edit !== edits) return;
+    person = choice;
+    if (kits) keepLook(choice, kits);
+  };
 
   /** Puts home's card off. A failure is reported, and changes nothing else. */
   const snooze = async () => {
@@ -213,6 +231,7 @@ export function startSignedIn(
           if (saved.kind === "signedOut") return undefined;
           if (saved.kind === "saved") {
             if (live(mine)) {
+              edits++;
               person = saved.person;
               keepLook(saved.person, kits);
             }
@@ -407,12 +426,18 @@ export function startSignedIn(
       sandbox && link !== null
         ? sandboxFlow(api, link, { leave: (address) => when(() => deps.leave(address))(), openHome: goTo("/"), signOut: signOutOf(mine) }, { clock: deps.clock })
         : screens
-          ? screensFlow(api, device, { openHome: goTo("/"), signOut: signOutOf(mine), lookChanged }, options)
+          ? screensFlow(api, device, { openHome: goTo("/"), signOut: signOutOf(mine), lookChanged() {
+              void remember().catch(reportError);
+              lookChanged();
+            } }, options)
           : look
             ? lookFlow(
                 api,
                 lookNames,
-                { openHome: goTo("/"), signOut: signOutOf(mine), lookChanged, ...(deps.welcome ? { pickFromExamples: pickFrom("/look") } : {}) },
+                { openHome: goTo("/"), signOut: signOutOf(mine), lookChanged(_field, choice) {
+                  void remember(choice).catch(reportError);
+                  lookChanged();
+                }, ...(deps.welcome ? { pickFromExamples: pickFrom("/look") } : {}) },
                 { ...options, ...(deps.welcome ? { examples } : {}) },
               )
             : homeFlow(
@@ -457,7 +482,7 @@ export function startSignedIn(
     const keep: EntryKeep | undefined = own && { read: () => own.read(), write: (text) => own.write(text), marked: () => marked, unmark: () => {} };
     try {
       const accountId = await accountOf();
-      if (accountId !== undefined) return await settleLook(api, accountId, keep, () => deps.clock.now(), listedKits, () => !stopped);
+      if (accountId !== undefined) return await settleLook(api, accountId, keep, () => deps.clock.now(), listedKits, () => !stopped && edits === 0);
       if (keep && !stopped) reportError(new Error("after sign-in: the person's account could not be read"));
     } catch (e) {
       reportError(e);
@@ -500,7 +525,7 @@ export function startSignedIn(
     if (live(mine)) open(place.pathname);
     if (first !== "late") return;
     const settled = await settling;
-    if (stopped || !settled) return;
+    if (stopped || !settled || edits) return;
     if (settled.saved) {
       person = settled.person ?? person;
       lookSaved();

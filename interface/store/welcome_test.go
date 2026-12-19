@@ -20,6 +20,7 @@ import (
 	"github.com/MemQL/OS/interface/catalogue"
 	"github.com/MemQL/OS/interface/examples"
 	"github.com/MemQL/OS/interface/look"
+	"github.com/MemQL/OS/interface/screen"
 	"github.com/MemQL/OS/interface/view"
 	webapp "github.com/MemQL/OS/interface/web/app"
 	"github.com/MemQL/OS/interface/web/app/build"
@@ -873,5 +874,18 @@ func TestTheWelcomesDocumentStaysUnderItsCap(t *testing.T) {
 	}
 	if len(zipped.body) > capGzipped {
 		t.Errorf("the welcome with twelve kits is %d bytes gzipped, over its cap of %d", len(zipped.body), capGzipped)
+	}
+}
+
+func TestEmailSignInUsesTheSelectedSignInLayoutWithItsField(t *testing.T) {
+	f, h := shellOf(t, webapp.Source())
+	f.brands.docs[primaryAccount] = builtinDoc(t)
+	signin, _ := examples.ByID("signin")
+	for _, w := range signin.Ways {
+		got := decodeView(t, ask(t, h, http.MethodGet, "/_interface/view?screen=identity/email-sign-in&look=tidy&kit=lagoon&way="+w.ID, nil).body)
+		a := got.Arrangement
+		if a.Frame != w.Arrangement.Frame || a.Options != w.Arrangement.Options || !slices.Contains(a.Regions[screen.RegionMain], screen.RoleFields) || screen.Check(a, got.Contents.Shape()) != nil || got.Brand.Kit != "lagoon" || got.Look.ID != "tidy" {
+			t.Errorf("email sign-in did not retain the %s layout with the email field", w.ID)
+		}
 	}
 }

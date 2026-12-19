@@ -623,3 +623,46 @@ test("views: a view is asked for in the look, kit, room and way given, and with 
     "the queries",
   );
 });
+
+test("sign-out and both sign-in methods use the latest saved browser look even without a page reload", async () => {
+  const { port, kept } = fakeWelcome({ entry: done({saved:true}) });
+  const { shell, reads } = shellPorts({ok:true,value:SESSION}, port);
+  let active = true;
+  shell.identity.refresh = async () => active ? {ok:true,value:SESSION} : NO_SESSION;
+  shell.identity.email = async () => ({ok:true,value:true});
+  const host = stage(390);
+  let leave: (() => void) | undefined;
+  const page = startShell(host,placeAt("/deployables"),shell,{signedIn:(_,out)=>{leave=out;}});
+  try {
+    await until("session started",()=>!!leave);
+    active = false;
+    const choice = {look:"tidy",kit:"lagoon",density:"compact"};
+    kept.entry = done({...choice,mode:"light",saved:true});
+    leave!();
+    await until("signed out",()=>host.dataset.step==="start");
+    same(reads.at(-1),["identity/signed-out",choice],"sign-out follows the session");
+    same(host.dataset.mode,"light","the saved mode");
+    kept.entry = done({...choice,mode:"dark",kit:"orchid",saved:true});
+    primaries(host)[0]!.click();
+    await until("email method offered",()=>host.dataset.step==="methods");
+    same(reads.at(-2),["identity/sign-in",{...choice,kit:"orchid",way:"split"}],"another tab's change before sign-in");
+    same(reads.at(-1),["identity/email-sign-in",{...choice,kit:"orchid",way:"split"}],"email method");
+    same(host.dataset.mode,"dark","latest mode");
+  } finally { page.stop(); unstage(); }
+});
+
+test("opening a sign-in email in a new tab uses the saved appearance before confirmation", async () => {
+  const choice = { look: "tidy", kit: "lagoon", density: "normal", way: "split" };
+  const { port, kept } = fakeWelcome({ entry: done({ ...choice, mode: "light", saved: true }) });
+  const { shell, reads } = shellPorts(NO_SESSION, port);
+  shell.identity.email = async () => ({ ok: true, value: true });
+  const place = placeAt("/deployables");
+  place.hash = "#signin=" + "x".repeat(43);
+  const page = run(place, shell);
+  try {
+    await until("confirmation", () => !!page.host.textContent?.includes("Finish signing in"));
+    same(reads.at(-1), ["identity/email-sign-in", choice], "email confirmation");
+    same(page.host.dataset.mode, "light", "remembered colour mode");
+    same(kept.writes, [], "no changes before confirmation");
+  } finally { page.stop(); }
+});

@@ -143,18 +143,9 @@ export function startShell(host: HTMLElement, place: ShellPlace, ports: ShellPor
   /** The welcome, while it has the host. */
   let welcome: { stop(): void } | undefined;
 
-  /**
-   * What the browser keeps of the welcome, read once at the start. Without
-   * the welcome's port, or when the storage cannot be read, it is as skipped.
-   */
+  // A session or another tab can update the browser's choice while the
+  // shell is idle. Read it on each entry, never while someone is typing.
   let kept: Kept = { state: "skipped" };
-  if (ports.welcome) {
-    try {
-      kept = readEntry(ports.welcome.keep.read());
-    } catch {
-      // A browser that lets nothing be read is never shown the welcome.
-    }
-  }
   /** The welcome opens the page only: a screen reached later, by signing out or from a link, is never it. */
   let opening = true;
 
@@ -174,7 +165,7 @@ export function startShell(host: HTMLElement, place: ShellPlace, ports: ShellPor
   const wearFor = (screen: string): Wear | undefined => {
     if (kept.state !== "done") return undefined;
     const wear: Wear = { look: kept.look, kit: kept.kit, density: kept.density };
-    if (screen === "identity/sign-in" && kept.way !== undefined) wear.way = kept.way;
+    if ((screen === "identity/sign-in" || screen === "identity/email-sign-in") && kept.way !== undefined) wear.way = kept.way;
     return wear;
   };
 
@@ -385,6 +376,13 @@ export function startShell(host: HTMLElement, place: ShellPlace, ports: ShellPor
   /** Shows what the path shows. It runs at once up to its first wait. */
   const open = async (path: string) => {
     const mine = ++generation;
+    if (ports.welcome) {
+      try {
+        kept = readEntry(ports.welcome.keep.read());
+      } catch {
+        kept = { state: "skipped" };
+      }
+    }
     const first = opening && path === "/";
     opening = false;
     try {

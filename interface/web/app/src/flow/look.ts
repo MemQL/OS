@@ -109,7 +109,7 @@ function kitsOf(r: Loose): Option[] {
 export function lookFlow(
   api: ApiPort,
   names: () => Promise<LookName[] | undefined>,
-  ends: { openHome(): void; signOut(): unknown; lookChanged(field: string): void; pickFromExamples?(person: PersonLook): void },
+  ends: { openHome(): void; signOut(): unknown; lookChanged(field: string, confirmed?: PersonLook): void; pickFromExamples?(person: PersonLook): void },
   options: FlowOptions & { examples?: () => Promise<Examples | null> } = {},
 ): Flow {
   const words = options.words ?? {};
@@ -243,7 +243,7 @@ export function lookFlow(
   };
 
   /** Saves the pick of the field, holding it until the instance answers. */
-  const save = async (core: Core, field: string, value: string) => {
+  const save = async (core: Core, field: keyof PersonLook["own"], value: string) => {
     const mine = generation;
     held = [...held, field];
     startedAt = { ...startedAt, [field]: ++starts };
@@ -263,9 +263,18 @@ export function lookFlow(
     // been saved since, and this answer would hold its older value.
     const now = known(row, valuesOf(row))[field] ?? "";
     saved = { ...saved, [field]: now };
-    person = personLookOf(answer) ?? person;
+    const confirmed = personLookOf(answer);
+    // Keep the same field-by-field rule for the browser and the editor.
+    // A late answer for colour must not undo a newer change of style.
+    if (confirmed) {
+      person = person ? {
+        ...confirmed,
+        own: { ...person.own, [field]: confirmed.own[field] },
+        effective: { ...person.effective, [field]: confirmed.effective[field] },
+      } : confirmed;
+    }
     present(core, { ...shown, [field]: now }, undefined, row);
-    callEnd(() => ends.lookChanged(field));
+    callEnd(() => ends.lookChanged(field, confirmed && person));
   };
 
   /**

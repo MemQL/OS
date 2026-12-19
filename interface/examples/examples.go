@@ -321,3 +321,17 @@ func (k Kind) clone() Kind {
 	}
 	return k
 }
+
+// EmailSignInWay generates the selected layout against the email form's
+// own shape. Reusing the passkey arrangement would drop the email field.
+func EmailSignInWay(id string, shape screen.Shape) (screen.Arrangement, bool) {
+	if shape.Screen == "identity/email-sign-in" && shape.Has(screen.RoleFields) {
+		for _, w := range signInWays() {
+			if w.id == id {
+				a, err := w.arrangement(shape)
+				return a, err == nil
+			}
+		}
+	}
+	return screen.Arrangement{}, false
+}

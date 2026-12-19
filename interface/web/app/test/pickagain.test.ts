@@ -659,3 +659,54 @@ test("a signed-in look editor asks only on demand, cancels a held suggestion and
     }
   }
 });
+
+test("Your look keeps each confirmed direct change for the next sign-in, including after leaving the editor", async () => {
+  const look = fakeOwnLook({ kits: [{ id: "evergreen", name: "Evergreen" }, { id: "lagoon", name: "Lagoon" }] });
+  const w = welcomeLoads();
+  let entry: string | null = null;
+  const keep: EntryKeep = { read: () => entry, write: text => { entry = text; }, marked: () => false, unmark() {} };
+  const api = instanceApi(look);
+  const page = signedInAt("/look", api, w.port, keep);
+  try {
+    await until("look ready", () => page.host.dataset.step === "look");
+    for (const [field, value] of [["look","tidy"],["kit","lagoon"],["density","roomy"],["mode","dark"],["density",""]] as const) {
+      own<HTMLInputElement>(page.host, 'input[name="' + field + '"][value="' + value + '"]')[0]!.click();
+      await until("choice saved", () => look.own()[field] === value);
+      await settled();
+      const local = JSON.parse(keep.read() ?? "{}");
+      same([local[field],local.saved], [value || "normal",true], "saved " + field);
+    }
+    action(page.host, "home")!.click();
+    await until("back home", () => page.place.pathname === "/");
+    const { look: style, kit, density, mode } = JSON.parse(keep.read() ?? "{}");
+    same([style,kit,density,mode], ["tidy","lagoon","normal","dark"], "complete effective choice");
+    same(saves(api.calls), [], "no second save through the welcome");
+  } finally { page.stop(); }
+});
+
+test("a delayed colour reply cannot replace the newer style for sign-in", async () => {
+  const look = fakeOwnLook({ kits: [{ id: "evergreen", name: "Evergreen" }, { id: "lagoon", name: "Lagoon" }] });
+  const held = gate();
+  let entry: string | null = null;
+  const keep: EntryKeep = { read: () => entry, write: text => { entry = text; }, marked: () => false, unmark() {} };
+  const set = look.answers["interfaceLookSet"];
+  if (typeof set !== "function") throw new Error("missing look editor");
+  const api = instanceApi(look, {
+    async interfaceLookSet(args) {
+      const answer = await set(args);
+      if (args["kit"]) await held.opened;
+      return answer;
+    },
+  });
+  const page = signedInAt("/look", api, welcomeLoads().port, keep);
+  try {
+    await until("look ready", () => page.host.dataset.step === "look");
+    own<HTMLInputElement>(page.host, 'input[name="kit"][value="lagoon"]')[0]!.click();
+    await until("colour accepted", () => look.own().kit === "lagoon");
+    own<HTMLInputElement>(page.host, 'input[name="look"][value="tidy"]')[0]!.click();
+    await until("style saved", () => JSON.parse(keep.read() ?? "{}").look === "tidy");
+    held.open();
+    await until("colour saved", () => JSON.parse(keep.read() ?? "{}").kit === "lagoon");
+    same(JSON.parse(keep.read() ?? "{}").look, "tidy", "retains both picks");
+  } finally { held.open(); page.stop(); }
+});
