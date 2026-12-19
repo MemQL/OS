@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"reflect"
 	"strings"
+	"time"
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
@@ -21,7 +22,7 @@ type siteStage struct {
 	siteID, hostname, account, ref string
 	prior, binding, previewBinding map[string]any
 	note                           string
-	skip                           bool
+	skip, reviewed                 bool
 }
 
 func sameSiteID(a, b string) bool {
@@ -57,7 +58,7 @@ func prepareStages(pkg, defaultAccount, domain string, automatic bool, plans []p
 				if _, ok := v.(bool); !ok {
 					return nil, errors.New("placement skip must be boolean")
 				}
-			case "hostname", "accountId":
+			case "hostname", "accountId", "reviewedSite":
 				if s, ok := v.(string); !ok || s == "" {
 					return nil, fmt.Errorf("invalid placement %s", k)
 				}
@@ -71,6 +72,12 @@ func prepareStages(pkg, defaultAccount, domain string, automatic bool, plans []p
 		}
 		s := siteStage{plan: plan, prior: byName[plan.Name], account: defaultAccount}
 		s.skip, _ = placement["skip"].(bool)
+		if expected, ok := placement["reviewedSite"].(string); ok {
+			if s.skip || s.prior == nil || reviewedSite(s.prior) != expected {
+				return nil, errors.New("reviewed destination changed")
+			}
+			s.reviewed = true
+		}
 		if s.skip {
 			stages = append(stages, s)
 			continue
@@ -177,4 +184,15 @@ func checkPackageStage(ctx context.Context, w *memql.GuardedWrite) error {
 		return err
 	}
 	return checkPackageOrigin(ctx, w.Mutation, w.Prior, w.Row())
+}
+
+// Generated staging is limited to existing destinations. If one disappears,
+// do not fall through to initial site creation with the manifest defaults.
+func reviewedSite(site map[string]any) string {
+	at := rowTime(site, "createdAt")
+	id := siteText(site, "id")
+	if id == "" || at.IsZero() {
+		return ""
+	}
+	return id + "@" + at.UTC().Format(time.RFC3339Nano)
 }

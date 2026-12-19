@@ -142,3 +142,25 @@ func TestSamePackageNameCannotAcquireAnotherSiteOnRetry(t *testing.T) {
 		t.Fatal("different packages share a site")
 	}
 }
+
+func TestReviewedCandidateRequiresTheSameSite(t *testing.T) {
+	const stamp = "2026-12-18T23:00:00Z"
+	const id = "v1:deployables:site:shop"
+	row := map[string]any{"packageId": "pkg", "packageDeployableName": "shop", "kind": "static", "hostname": "shop.example.test", "accountId": "self", "id": id, "createdAt": stamp}
+	plans := []packages.DeployableReport{{Kind: "static", Name: "shop"}}
+	placement := map[string]any{"shop": map[string]any{"hostname": "shop.example.test", "target": "candidate", "accountId": "self", "reviewedSite": id + "@" + stamp}}
+	check := func(want bool, rows ...map[string]any) {
+		t.Helper()
+		_, err := prepareStages("pkg", "self", "example.test", false, plans, placement, rows, func(string, string) bool { return true })
+		if (err == nil) != want {
+			t.Fatalf("wanted accepted=%v, got %v", want, err)
+		}
+	}
+	check(true, row)
+	check(false)
+	row["id"] = id + "2"
+	check(false, row)
+	row["id"] = id
+	row["createdAt"] = "2026-12-18T23:00:01Z"
+	check(false, row)
+}

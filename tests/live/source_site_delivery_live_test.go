@@ -309,4 +309,37 @@ func TestPackagePublicationLive(t *testing.T) {
 			}
 		}
 	})
+	t.Run("stage only after separate sandbox store review", func(t *testing.T) {
+		const project = "shop-preview"
+		const domain = "sample-preview.myshopify.com"
+		const manifest = "formatVersion: 1\nname: retail\ndeployables:\n  - name: retail\n    path: web\n    kind: shopify_storefront\n    deployment: {slug: retail}\n"
+		one("mutation createStore", map[string]any{"storeId": "sample-preview", "domain": domain, "isDevelopment": true})
+		fixture.advance(t, strings.Repeat("f", 40), map[string]string{"memql-package.yaml": manifest, "web/dist/index.html": "first"})
+		one("mutation createPackage", map[string]any{"packageId": project, "accountId": "self", "name": "retail", "sourceKind": "repo", "repoUrl": fixture.repoURL, "repoRef": "main", "credentialId": credential["credentialId"], "autoDeploy": false})
+		initial := one("builtin packageDeploy", map[string]any{"packageId": project})
+		one("builtin packageDeploy", map[string]any{"packageId": project, "deploymentId": initial["deploymentId"], "confirm": true})
+		current := func() map[string]any { return one("query sitesForPackage", map[string]any{"packageId": project}) }
+		before := current()
+		nextManifest := manifest + "    testing:\n      binding: {store: " + domain + "}\n"
+		fixture.advance(t, strings.Repeat("1", 40), map[string]string{"memql-package.yaml": nextManifest, "web/dist/index.html": "second"})
+		parked := one("builtin packageDeploy", map[string]any{"packageId": project})
+		review := map[string]any{"accountId": "self", "siteId": bare(before["id"]), "section": "history", "selection": bare(parked["deploymentId"])}
+		blocked := one("builtin deployableSection", review)
+		if !strings.Contains(fmt.Sprint(blocked["facts"]), "Store connections") || strings.Contains(fmt.Sprint(blocked["records"]), "Build and stage") || current()["candidateRef"] != before["candidateRef"] {
+			t.Fatal("unreviewed sandbox store was not withheld")
+		}
+		one("mutation updateSitePreviewBinding", map[string]any{"siteId": before["id"], "storeId": "sample-preview"})
+		allowed := one("builtin deployableSection", review)
+		if !strings.Contains(fmt.Sprint(allowed["records"]), "Store bindings stay unchanged") {
+			t.Fatal("no staging option after explicit store selection")
+		}
+		review["revision"] = allowed["revision"]
+		review["operation"] = "build"
+		one("builtin deployableChange", review)
+		after := current()
+		binding, _ := after["previewBinding"].(map[string]any)
+		if after["bundleRef"] != before["bundleRef"] || after["candidateRef"] == before["candidateRef"] || bare(binding["storeId"]) != "sample-preview" {
+			t.Fatal("stage changed more than the candidate")
+		}
+	})
 }

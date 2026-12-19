@@ -3,9 +3,10 @@ package deployables
 import (
 	"context"
 	"encoding/json"
-	"github.com/MemQL/Engine/component/language/parser"
 	"strings"
 	"testing"
+
+	"github.com/MemQL/Engine/component/language/parser"
 )
 
 func TestGeneratedPackagePlacements(t *testing.T) {
@@ -67,7 +68,7 @@ func TestGeneratedPackagePlacements(t *testing.T) {
 	}
 	for _, name := range []string{"web", "docs"} {
 		p := places[name].(map[string]any)
-		if p["hostname"] != name+".apps.example" || p["target"] != "candidate" || p["accountId"] != account || len(p) != 3 {
+		if p["hostname"] != name+".apps.example" || p["target"] != "candidate" || p["accountId"] != account || p["reviewedSite"] != "v1:deployables:site:"+name+"@"+when || len(p) != 4 {
 			t.Fatal("unbounded placement")
 		}
 	}
@@ -117,5 +118,75 @@ func TestGeneratedPackagePlacements(t *testing.T) {
 	denied()
 	if reads != before {
 		t.Fatal("ungranted placement inventory read")
+	}
+}
+
+func TestGeneratedStageDoesNotChangeStores(t *testing.T) {
+	t.Setenv("MEMQL_GENERATED_CHANGES", "on")
+	t.Setenv("MEMQL_DOMAIN", "apps.example")
+	const acct = "v1:accounts:account:self"
+	const pkg = "v1:deployables:package:sample"
+	const when = "2026-10-08T16:00:00Z"
+	site := map[string]any{"id": "v1:deployables:site:shop", "packageId": pkg, "accountId": acct, "kind": "shopify_storefront", "packageDeployableName": "shop", "createdAt": when, "hostname": "shop.apps.example", "status": "live", "previewBinding": map[string]any{"storeId": "current"}}
+	docs := map[string]any{"id": "v1:deployables:site:docs", "packageId": pkg, "accountId": acct, "kind": "static", "packageDeployableName": "docs", "createdAt": when, "hostname": "docs.apps.example", "status": "live"}
+	binding := map[string]any{"store": "new.myshopify.com"}
+	store := map[string]any{"accountId": acct, "id": "v1:deployables:store:current", "domain": "current.myshopify.com", "storefrontTokenRef": "excluded"}
+	plan := map[string]any{"name": "shop", "kind": "shopify_storefront", "testing": map[string]any{"binding": binding}}
+	var items []any
+	granted := true
+	r := inventoryReader{can: func(c string) bool {
+		return c == partPrefix+"preview" || c == partPrefix+"deploy" || granted && c == partPrefix+"store"
+	}, read: func(_ context.Context, name string, args map[string]any) ([]map[string]any, error) {
+		switch name {
+		case "siteById":
+			return []map[string]any{site}, nil
+		case "packageById":
+			return []map[string]any{{"id": pkg, "accountId": acct, "createdAt": when}}, nil
+		case "packageDeploymentById":
+			return []map[string]any{{"id": "v1:deployables:packageDeployment:next", "accountId": acct, "packageId": pkg, "createdAt": when, "status": "awaiting_confirm", "sourceVersion": "abc", "report": map[string]any{"ok": true, "deployables": items}}}, nil
+		case "sitesForPackage":
+			return []map[string]any{site, docs}, nil
+		case "storeById":
+			if !granted || args["storeId"] != "current" {
+				t.Fatal("unexpected store lookup")
+			}
+			return []map[string]any{store}, nil
+		}
+		t.Fatal("unexpected read", name)
+		return nil, nil
+	}}
+	check := func(allow bool) {
+		t.Helper()
+		v, err := r.section(context.Background(), acct, map[string]any{"siteId": "shop", "section": "history", "selection": "next"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, ok := v.changes["build"]
+		if ok != allow {
+			t.Fatalf("wrong build action for %d sites, wanted %v", len(items), allow)
+		}
+		data, _ := json.Marshal(v)
+		if strings.Contains(string(data), "excluded") || strings.Contains(string(data), "new.myshopify.com") || (!allow && !strings.Contains(string(data), "Store connections")) {
+			t.Fatal("unsafe or missing store guidance")
+		}
+	}
+	for _, many := range []bool{false, true} {
+		items = []any{plan}
+		if many {
+			items = append(items, map[string]any{"kind": "static", "name": "docs"})
+		}
+		binding["store"] = "new.myshopify.com"
+		check(false)
+		binding["store"] = store["domain"]
+		check(true)
+		store["accountId"] = "other"
+		check(false)
+		store["accountId"] = acct
+		granted = false
+		check(false)
+		granted = true
+		delete(site, "previewBinding")
+		check(false)
+		site["previewBinding"] = map[string]any{"storeId": "current"}
 	}
 }
