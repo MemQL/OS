@@ -37,6 +37,8 @@ export const OWNER_SETTINGS = [
   "disable",
   "invite",
   "bound",
+  "transfer-organization",
+  "transfer-instance",
   "pending",
   "waiting",
   "problem",
@@ -88,7 +90,8 @@ export function ownershipFlow(clock: Clock, call: Call, passkey: PasskeyPort, in
       if (action === "technical" || action === "business") {
         scope = action === "technical" ? "instance" : "organization";
         core.show({ facts: { scope: role(scope), recipient: current.recipient ?? "" } });
-        return core.go(current.managed && current.choose ? "bound" : "invite", undefined, {});
+        const step = current.choose ? (current.managed ? "bound" : "invite") : "transfer-" + scope;
+        return core.go(step, undefined, {});
       }
       if (!["read", "claim", "defer", "enable", "confirm", "snooze", "send", "cancel"].includes(action)) return;
       await core.run(async ({ signal, live }) => {

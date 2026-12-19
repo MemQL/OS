@@ -256,8 +256,8 @@
     },
     {
       "id": "invite",
-      "title": "Invite a successor",
-      "lead": "Confirm with your passkey. Your invitation expires in 24 hours. Ownership stays as it is until the recipient accepts.",
+      "title": "Invite the Organization Owner",
+      "lead": "You’ll stay the Instance Owner. Confirm with your passkey to send the invitation. It expires in 24 hours.",
       "actions": [
         {
           "id": "send",
@@ -290,8 +290,8 @@
     },
     {
       "id": "bound",
-      "title": "Invite your client",
-      "lead": "Confirm with your passkey to send the one-use invitation. It expires in 24 hours.",
+      "title": "Invite the Organization Owner",
+      "lead": "You’ll stay the Instance Owner. Confirm with your passkey to send the invitation. It expires in 24 hours.",
       "actions": [
         {
           "id": "send",
@@ -314,6 +314,74 @@
         {
           "id": "recipient",
           "label": "Invited person"
+        }
+      ]
+    },
+    {
+      "id": "transfer-organization",
+      "title": "Transfer the Organization Owner role",
+      "lead": "You keep this role until the recipient accepts. Confirm with your passkey to send the invitation. It expires in 24 hours.",
+      "actions": [
+        {
+          "id": "send",
+          "label": "Confirm and send",
+          "does": "send",
+          "weight": "primary"
+        },
+        {
+          "id": "read",
+          "label": "Cancel",
+          "does": "read",
+          "weight": "quiet"
+        }
+      ],
+      "facts": [
+        {
+          "id": "scope",
+          "label": "Role"
+        }
+      ],
+      "fields": [
+        {
+          "id": "email",
+          "label": "Email address",
+          "kind": "email",
+          "required": true,
+          "autofill": "email"
+        }
+      ]
+    },
+    {
+      "id": "transfer-instance",
+      "title": "Transfer the Instance Owner role",
+      "lead": "You keep this role until the recipient accepts. Confirm with your passkey to send the invitation. It expires in 24 hours.",
+      "actions": [
+        {
+          "id": "send",
+          "label": "Confirm and send",
+          "does": "send",
+          "weight": "primary"
+        },
+        {
+          "id": "read",
+          "label": "Cancel",
+          "does": "read",
+          "weight": "quiet"
+        }
+      ],
+      "facts": [
+        {
+          "id": "scope",
+          "label": "Role"
+        }
+      ],
+      "fields": [
+        {
+          "id": "email",
+          "label": "Email address",
+          "kind": "email",
+          "required": true,
+          "autofill": "email"
         }
       ]
     },

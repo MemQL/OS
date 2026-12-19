@@ -60,3 +60,27 @@ test("a handoff link must be explicitly accepted and verified", async () => {
   same(ops, ["review", "accept", "accept"], "review, challenge, verification");
   same(JSON.stringify(flow.state()).includes("sensitive"), false, "no proof in rendered state");
 });
+
+test("initial organization invitations are distinct from transfers", async () => {
+  for (const [current, action, step] of [
+    [{ instance: true, choose: true }, "business", "invite"],
+    [{ instance: true, choose: true, deferred: true }, "business", "invite"],
+    [{ instance: true, choose: true, managed: true }, "business", "bound"],
+    [{ instance: true, organization: true }, "business", "transfer-organization"],
+    [{ organization: true }, "business", "transfer-organization"],
+    [{ instance: true, organization: true }, "technical", "transfer-instance"],
+    [{ instance: true }, "technical", "transfer-instance"],
+  ] as const) {
+    const p = fakePorts();
+    const requests: unknown[] = [];
+    const flow = ownershipFlow(p.clock, async (body) => {
+      requests.push(body);
+      return current;
+    }, p.passkey, current, () => {});
+    await settled();
+    p.clock.advance(600);
+    await flow.act(action);
+    same(flow.state().step, step, "invitation form");
+    same(requests, [], "opening the form does not send an invitation");
+  }
+});
