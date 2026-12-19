@@ -111,3 +111,23 @@ func TestBotHealthPreservesUnknownHistory(t *testing.T) {
 		t.Fatal("invented bot history")
 	}
 }
+
+func TestAnnualComparisonAndMissingLatency(t *testing.T) {
+	now := time.Date(2024, 2, 29, 14, 0, 0, 0, time.UTC)
+	hours := map[time.Time]Hour{}
+	var h Hour
+	h.Add(200, 30, time.Millisecond)
+	for at := now.AddDate(-2, 0, -3); !at.After(now); at = at.Add(time.Hour) {
+		hours[at] = h
+	}
+	s, _ := Report(hours, now, "requests")
+	w := s.Periods[4]
+	if len(w.Series[0].Before) != 13 || w.Series[0].Before[12].At != "Feb 2023" || w.Counters[0].Before == nil {
+		t.Fatal("missing annual comparison")
+	}
+	hours[now.Add(-33*time.Hour)] = Hour{Requests: 2}
+	s, _ = Report(hours, now, "latency")
+	if s.Periods[0].Series[0].Before != nil {
+		t.Fatal("incomplete latency history compared")
+	}
+}

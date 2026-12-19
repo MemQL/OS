@@ -80,6 +80,14 @@ func (h *Hour) Merge(other Hour) {
 	}
 }
 
+func (h Hour) hasDurations() bool {
+	var count int64
+	for _, n := range h.Durations {
+		count += n
+	}
+	return count == h.Requests
+}
+
 func (h Hour) value(id string) *float64 {
 	if h.Requests == 0 {
 		return nil
@@ -100,6 +108,9 @@ func (h Hour) value(id string) *float64 {
 	case "bytes":
 		n = h.Bytes
 	case "p95", "median":
+		if !h.hasDurations() {
+			return nil
+		}
 		target := (h.Requests*95 + 99) / 100
 		if id == "median" {
 			target = (h.Requests + 1) / 2
@@ -119,6 +130,27 @@ func (h Hour) value(id string) *float64 {
 	return &v
 }
 
+// Start at a UTC bucket boundary. A rolling year has two partial end
+// months. Clamp February 29 rather than letting it roll into March.
+func windowStart(now time.Time, id string) time.Time {
+	now = now.UTC()
+	switch id {
+	case "day":
+		return now.Truncate(time.Hour).Add(-23 * time.Hour)
+	case "twelve-months":
+		last := time.Date(now.Year()-1, now.Month()+1, 0, 0, 0, 0, 0, time.UTC).Day()
+		return time.Date(now.Year()-1, now.Month(), min(now.Day(), last), 0, 0, 0, 0, time.UTC)
+	}
+	days := map[string]int{"week": 7, "month": 30, "quarter": 90}[id]
+	return now.Truncate(24*time.Hour).AddDate(0, 0, 1-days)
+}
+
+// Compare disjoint periods. Only the minimum timestamp changes, never
+// retention or the number of rows a read may materialize.
+func comparisonStart(now time.Time) time.Time {
+	return windowStart(windowStart(now, "twelve-months").Add(-time.Nanosecond), "twelve-months")
+}
+
 // Report keeps unknown buckets missing. The first of the thirteen monthly
 // buckets starts one year ago today. The current bucket is still open.
 func Report(hours map[time.Time]Hour, now time.Time, metric string) (Summary, error) {
@@ -129,16 +161,12 @@ func Report(hours map[time.Time]Hour, now time.Time, metric string) (Summary, er
 	// Withhold an incomplete comparison. A missing observation does not
 	// establish that an hour had zero requests.
 	now = now.UTC()
-	for i, n := range []int{24, 7 * 24, 30 * 24, 90 * 24} {
-		end := now.Truncate(time.Hour)
-		previous := now.Add(-time.Duration(n) * time.Hour)
-		if i > 0 {
-			previous = now.Truncate(24 * time.Hour).Add(-time.Duration(n-24)*time.Hour - time.Hour)
-		}
-		length := []int{24, 7 * 24, 30 * 24, 90 * 24}[i]
+	for i, window := range f.Periods {
+		previous := windowStart(now, window.ID).Add(-time.Nanosecond)
 		complete := true
-		for at := previous.Truncate(time.Hour).Add(-time.Duration(length-1) * time.Hour); !at.After(end); at = at.Add(time.Hour) {
-			if hours[at].Requests == 0 || (metric == "bots" && hours[at].Classified != hours[at].Requests) {
+		for at := windowStart(previous, window.ID); !at.After(now); at = at.Add(time.Hour) {
+			h := hours[at]
+			if h.Requests == 0 || (metric == "bots" && h.Classified != h.Requests) || (metric == "latency" && !h.hasDurations()) {
 				complete = false
 				break
 			}
@@ -173,14 +201,7 @@ func report(hours map[time.Time]Hour, now time.Time, metric string) (Summary, er
 		period := Window{ID: p.id}
 		buckets := make([]Hour, p.n)
 		labels := make([]string, p.n)
-		today := now.Truncate(24 * time.Hour)
-		start := today.AddDate(0, 0, 1-p.n)
-		if p.id == "day" {
-			start = now.Truncate(time.Hour).Add(-23 * time.Hour)
-		}
-		if p.n == 13 {
-			start = time.Date(now.Year()-1, now.Month(), min(now.Day(), time.Date(now.Year()-1, now.Month()+1, 0, 0, 0, 0, 0, time.UTC).Day()), 0, 0, 0, 0, time.UTC)
-		}
+		start := windowStart(now, p.id)
 		var total Hour
 		for i := range labels {
 			labels[i] = start.AddDate(0, 0, i).Format("02 Jan")

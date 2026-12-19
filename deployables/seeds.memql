@@ -43,3 +43,11 @@ seed capability cap-developer-execute-app-deployables-store { roleSlug: "develop
 // owner only, so a role that could start a binding could not see or remove it.
 @description("owner: bind or remove a custom domain for a deployable.")
 seed capability cap-owner-execute-app-deployables-domains { roleSlug: "owner"  verb: "execute"  resourceType: "app:deployables/domains"  predefined: true }
+
+// Register this part for explicit grants to merchants. Cluster operators
+// themselves cannot decide, even when their role carries the capability.
+@description("The merchant decision part, subject to the independent person and account checks.")
+seed capability cap-owner-execute-app-deployables-wholesale { roleSlug: "owner" verb: "execute" resourceType: "app:deployables/wholesale" predefined: true }
+
+@description("View store reviews. Only a separately authorized merchant may moderate.")
+seed capability cap-owner-execute-app-deployables-reviews { roleSlug: "owner" verb: "execute" resourceType: "app:deployables/reviews" predefined: true }

@@ -390,7 +390,7 @@ func (h Handler) serveRead(w http.ResponseWriter, r *http.Request, site Site, re
 		answerRead(w, read, site, http.StatusInternalServerError, errorBody(reasonFailed))
 		return
 	}
-	result, err := h.Engine.Execute(ownerContext(r.Context(), site), call)
+	result, err := h.Engine.Execute(context.WithValue(ownerContext(r.Context(), site), readSiteKey{}, site), call)
 
 	// 10. Answer. 422 for a refusal the read declared: the request was
 	// understood, and the answer is a reason the caller can act on, not a fault.

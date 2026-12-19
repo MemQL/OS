@@ -23,14 +23,15 @@ import (
 )
 
 type publisher struct {
-	health  func(context.Context, string, string, string, string) (map[string]any, error)
-	build   build.BuildFunc
-	engine  memql.IntegrationEngineAccess
-	sources *pipelines.Sources
-	files   sites.ImmutableFiles
-	names   memql.Hostnames
-	gateDB  func() *sql.DB
-	capable func(context.Context, string, string, string) bool
+	reviewDB func() *sql.DB
+	health   func(context.Context, string, string, string, string) (map[string]any, error)
+	build    build.BuildFunc
+	engine   memql.IntegrationEngineAccess
+	sources  *pipelines.Sources
+	files    sites.ImmutableFiles
+	names    memql.Hostnames
+	gateDB   func() *sql.DB
+	capable  func(context.Context, string, string, string) bool
 }
 
 func init() {
@@ -39,7 +40,12 @@ func init() {
 		if !ok {
 			return nil, errors.New("deployables requires the instance engine")
 		}
-		return &publisher{engine: e, capable: e.OrganizationCapable, gateDB: p.GateDB}, nil
+		return &publisher{reviewDB: func() *sql.DB {
+			if p.BunDB == nil || p.BunDB() == nil {
+				return nil
+			}
+			return p.BunDB().DB
+		}, engine: e, capable: e.OrganizationCapable, gateDB: p.GateDB}, nil
 	})
 	app.RegisterWiring("deployables-publisher", func(w *app.Wiring) error {
 		p, ok := w.Plugin("packages").(*publisher)
@@ -68,7 +74,7 @@ func init() {
 
 func (*publisher) IntegrationName() string { return "packages" }
 func (p *publisher) Capabilities() []memql.IntegrationCapability {
-	return []memql.IntegrationCapability{{Name: "section", Handler: p.inventoryCall("section")}, {Name: "change", Handler: p.inventoryCall("change")}, {Name: "inventory", Handler: p.inventoryCall("inventory")}, {Name: "details", Handler: p.inventoryCall("details")}, {Name: "health", Handler: p.inventoryCall("health")}, {Name: "deploy", Handler: p.deploy}, {Name: "publishSiteVersion", Handler: p.publishVersionCall}, {Name: "reconcileDeployedVersion", Handler: p.reconcileCall}}
+	return []memql.IntegrationCapability{{Name: "publishedReviews", Handler: p.publishedReviews}, {Name: "section", Handler: p.inventoryCall("section")}, {Name: "change", Handler: p.inventoryCall("change")}, {Name: "inventory", Handler: p.inventoryCall("inventory")}, {Name: "details", Handler: p.inventoryCall("details")}, {Name: "health", Handler: p.inventoryCall("health")}, {Name: "deploy", Handler: p.deploy}, {Name: "publishSiteVersion", Handler: p.publishVersionCall}, {Name: "reconcileDeployedVersion", Handler: p.reconcileCall}}
 }
 func (p *publisher) deploy(ctx context.Context, args map[string]any, _ int) ([]memorynodes.MemoryNode, error) {
 	out, err := p.sources.Deploy(ctx, args, p.publish)
@@ -192,10 +198,12 @@ func (p *publisher) publish(ctx context.Context, run pipelines.Run) ([]map[strin
 		if s.skip {
 			continue
 		}
+		packages.Note(ctx, "build")
 		files, err := p.build(ctx, run.DeploymentID, run.Snapshot.Tree, s.plan)
 		if err != nil {
 			return nil, err
 		}
+		packages.Note(ctx, "built")
 		for _, asset := range s.plan.Assets {
 			data, err := p.sources.ReadReleaseAsset(ctx, run.PackageID, asset)
 			if err != nil {
@@ -209,6 +217,7 @@ func (p *publisher) publish(ctx context.Context, run pipelines.Run) ([]map[strin
 		if err != nil {
 			return nil, err
 		}
+		packages.Note(ctx, "uploaded")
 	}
 	rows, err := p.rows(ctx, "packageById", byPkg)
 	if err != nil {
@@ -234,6 +243,7 @@ func (p *publisher) publish(ctx context.Context, run pipelines.Run) ([]map[strin
 		if err = p.stage(ctx, run.PackageID, s); err != nil {
 			return out, err
 		}
+		packages.Note(ctx, "staged")
 		result["siteId"], result["hostname"], result["candidateRef"] = s.siteID, s.hostname, s.ref
 		result["version"] = path.Base(strings.TrimSuffix(s.ref, "/"))
 		if s.prior == nil {

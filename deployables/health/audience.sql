@@ -6,3 +6,4 @@ CREATE TABLE IF NOT EXISTS deployables_audience (
  PRIMARY KEY (account_id,site_id,event)
 );
 CREATE INDEX IF NOT EXISTS deployables_audience_time ON deployables_audience(account_id,site_id,at);
+ALTER TABLE deployables_audience ADD COLUMN IF NOT EXISTS country text NOT NULL DEFAULT '' CHECK (country = '' OR country ~ '^[A-Z]{2}$');

@@ -83,6 +83,8 @@ export function generatedFlow(
     revision = "",
     pending = "";
   let inputs: Record<string, string> = {};
+  const groups = new Map<string, Item[]>();
+  let choosing = false;
   const commands = new Map<string, Item>();
   const links = new Map<string, string>();
   let id = "",
@@ -155,6 +157,13 @@ export function generatedFlow(
       let section = category,
         detail = selection;
       if (does === "choose" && at === "section" && item && state.items?.some((x) => x.id === item)) {
+        const group = groups.get(item);
+        if (group) {
+          choosing = true;
+          core.show({items:group, facts:{...state.facts, category:"Choose a reason"}});
+          core.go("section");
+          return;
+        }
         const destination = links.get(item);
         if (destination) {
           const domain = ends.ownHost?.split(".").slice(1).join(".");
@@ -201,13 +210,13 @@ export function generatedFlow(
         anchor = more = "";
         section = item;
         detail = "";
-      } else if (at === "section" && !selection && category==="history" && ((does==="older" && more) || (does==="newest" && anchor))) {
+      } else if (at === "section" && !selection && model.sections.some(s=>s.id===category && s.detail) && ((does==="older" && more) || (does==="newest" && anchor))) {
         anchor=does==="older" ? more : "";
         page="section";
       } else if (does === "choose" && at === "section" && detail !== selection) page = "section";
       else if (does === "parent" && at === "section") {
         page = detail ? "section" : "details";
-        detail = "";
+        if (!choosing) detail = "";
       } else if (does === "cancel" && (at === "review" || at === "edit" || at === "value" || at === "domain")) page = "section";
       else if (does === "apply" && at === "review" && pending && revision) page = "details";
       else if ((does === "measure" && at === "details") || (does === "health" && audience)) {
@@ -229,6 +238,8 @@ export function generatedFlow(
       } else return;
 
       await core.run(async ({ live }) => {
+        choosing = false;
+        groups.clear();
         rankings = null;
         trends.clear(); comparisons.clear();
         core.show({ facts: {}, items: [], pieces: {}, off: [] });
@@ -249,7 +260,7 @@ export function generatedFlow(
         const args: Record<string, string> = { accountId };
         if (page !== "inventory") args.siteId = target;
         if (page === "inventory" && cursor) args.after = cursor;
-        if(page==="section" && !detail && anchor && section==="history") args.after=anchor;
+        if(page==="section" && !detail && anchor && model.sections.some(s=>s.id===section && s.detail)) args.after=anchor;
         if (page === "statistics") args.metric = selected;
         if(rankingCursor)args.after=rankingCursor;
         const part = { ...args, section, ...(detail ? { selection: detail } : {}) };
@@ -291,7 +302,7 @@ export function generatedFlow(
           } else if (page === "section") {
             const spec = model.sections.find((s) => s.id === section);
             if (!spec || row.section !== section || !valid(row.revision)) return fail("refused");
-            more = !detail && section==="history" && valid(row.next) ? row.next : "";
+            more = !detail && spec.detail && valid(row.next) ? row.next : "";
             category = section;
             selection = detail;
             revision = row.revision;
@@ -306,18 +317,27 @@ export function generatedFlow(
                   items.push({ id: "fact." + key, label, note, off: ["choose", "older", "newest"] });
                   continue;
                 }
-                if (items.some((x) => x.id === key)) return fail("failed");
+                if (items.some((x) => x.id === key) || commands.has(key)) return fail("failed");
                 const button = kind === "links" ? "Visit" : !detail && spec.detail ? "Inspect" : "Review";
                 const option = { id: key, label, note, off: ["older", "newest"], says: { choose: button } };
                 if (kind === "links") links.set(key, note);
                 else commands.set(key, option);
-                items.push(option);
+                const group = detail && kind === "records" && spec.groups?.find(g => key.startsWith(g.id + "."));
+                if (group) {
+                  const id = ":group." + group.id;
+                  if (!groups.has(id)) {
+                    groups.set(id, []);
+                    items.push({...option, id, label:group.label, note:"Choose a reason before confirming.", says:{choose:"Choose"}});
+                  }
+                  groups.get(id)!.push(option);
+                } else items.push(option);
               }
             }
-            if (section === "history" && !detail && (more || anchor)) {
+            if (spec.detail && !detail && (more || anchor)) {
               items.push({
                 id: ":pages",
-                label: "Build history",
+                label: spec.label,
+                says: spec.oldestFirst ? { older: "Newer", newest: "Oldest" } : { older: "Older", newest: "Newest" },
                 off: ["choose", ...(!more ? ["older"] : []), ...(!anchor ? ["newest"] : [])],
               });
             }

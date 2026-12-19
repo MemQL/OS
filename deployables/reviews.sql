@@ -1,0 +1,40 @@
+-- Optional product reviews. A missing policy never enables public display.
+CREATE TABLE IF NOT EXISTS deployables_review_policy (
+ account_id text NOT NULL, site_id text NOT NULL, store_id text NOT NULL,
+ display boolean NOT NULL DEFAULT false, approver text NOT NULL DEFAULT '',
+ PRIMARY KEY(account_id,site_id,store_id)
+);
+CREATE TABLE IF NOT EXISTS deployables_reviews (
+ account_id text NOT NULL, site_id text NOT NULL, store_id text NOT NULL,
+ review_id text NOT NULL CHECK(review_id ~ '^[A-Za-z0-9_-]{1,128}$'),
+ product varchar(160) NOT NULL, author varchar(120) NOT NULL DEFAULT '',
+ title varchar(240) NOT NULL DEFAULT '', body varchar(12000) NOT NULL,
+ rating smallint CHECK(rating BETWEEN 1 AND 5),
+ submitted timestamptz NOT NULL DEFAULT now(),
+ revision integer NOT NULL DEFAULT 1 CHECK(revision>0),
+ version integer NOT NULL DEFAULT 0 CHECK(version>=0),
+ state text NOT NULL DEFAULT 'waiting' CHECK(state IN ('waiting','published','declined','removed')),
+ PRIMARY KEY(account_id,site_id,store_id,review_id)
+);
+CREATE INDEX IF NOT EXISTS deployables_reviews_list ON deployables_reviews(account_id,site_id,store_id,submitted,review_id);
+CREATE INDEX IF NOT EXISTS deployables_reviews_product ON deployables_reviews(account_id,site_id,store_id,product,state);
+CREATE TABLE IF NOT EXISTS deployables_review_decisions (
+ sequence_id bigint GENERATED ALWAYS AS IDENTITY UNIQUE,
+ account_id text NOT NULL, site_id text NOT NULL, store_id text NOT NULL, review_id text NOT NULL,
+ revision integer NOT NULL, version integer NOT NULL, actor text NOT NULL, action text NOT NULL, reason text NOT NULL,
+ at timestamptz NOT NULL DEFAULT now(),
+ PRIMARY KEY(account_id,site_id,store_id,review_id,version),
+ FOREIGN KEY(account_id,site_id,store_id,review_id) REFERENCES deployables_reviews(account_id,site_id,store_id,review_id)
+);
+
+-- An edit must return to moderation. Old approval cannot cover the new text.
+CREATE OR REPLACE FUNCTION deployables_review_edit() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+ IF (OLD.account_id,OLD.site_id,OLD.store_id,OLD.review_id) IS DISTINCT FROM (NEW.account_id,NEW.site_id,NEW.store_id,NEW.review_id)
+ THEN RAISE EXCEPTION 'review scope is immutable'; END IF;
+ IF (OLD.product,OLD.author,OLD.title,OLD.body,OLD.rating) IS DISTINCT FROM (NEW.product,NEW.author,NEW.title,NEW.body,NEW.rating)
+ THEN NEW.state:='waiting'; NEW.revision:=OLD.revision+1; NEW.version:=OLD.version+1; END IF;
+ RETURN NEW;
+END;
+$$;
+CREATE OR REPLACE TRIGGER deployables_review_recheck BEFORE UPDATE ON deployables_reviews FOR EACH ROW EXECUTE FUNCTION deployables_review_edit();

@@ -10,9 +10,11 @@ package live
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"net/http"
 	"net/url"
@@ -31,6 +33,7 @@ import (
 	"github.com/MemQL/OS/deployables/sites"
 	_ "github.com/MemQL/OS/wholesale"
 	"github.com/MemQL/OS/wholesale/fields"
+	"github.com/uptrace/bun/driver/pgdriver"
 )
 
 func TestWholesaleIntakeLive(t *testing.T) {
@@ -42,6 +45,7 @@ func TestWholesaleIntakeLive(t *testing.T) {
 	// The steps post to one site more often than the surface lets one client
 	// post in a minute by default.
 	t.Setenv("MEMQL_SHOPPER_FORM_RATE_PER_MINUTE", "100")
+	t.Setenv("MEMQL_PRODUCT_REVIEWS", "on")
 	_, identity, _ := startSourceTestNode(t, ctx, "identity")
 	t.Setenv("MEMQL_IDENTITY_VERIFIER_BASE_URL", "http://"+identity)
 	apiNode, _, api := startSourceTestNode(t, ctx, "bff")
@@ -193,6 +197,158 @@ func TestWholesaleIntakeLive(t *testing.T) {
 		t.Fatal("writes enabled by default")
 	}
 	t.Setenv("MEMQL_GENERATED_CHANGES", "on")
+	// Only a granted merchant may decide, and the first decision is final
+	// except for a subsequent revocation of approval.
+	review := map[string]any{"accountId": "self", "siteId": siteID, "section": "applications"}
+	queue := sections("applications")["records"].([]any)
+	if len(queue) != 1 || strings.Contains(fmt.Sprint(queue), first) {
+		t.Fatal("unsafe review queue")
+	}
+	review["selection"] = queue[0].(map[string]any)["id"]
+	if records := generated("deployableSection", review)["records"].([]any); len(records) != 0 {
+		t.Fatal("cluster operator offered a decision")
+	}
+	person := func(op string, a map[string]any) map[string]any {
+		rows := member.mustRows(t, ctx, op, call(t, "builtin "+op, a))
+		if len(rows) != 1 {
+			t.Fatal("missing review")
+		}
+		return rows[0]
+	}
+	if _, e := member.queries.ExecuteNamed(ctx, "deployableSection", call(t, "builtin deployableSection", review)); e == nil {
+		t.Fatal("ungranted reader")
+	}
+	db := sql.OpenDB(pgdriver.NewConnector(pgdriver.WithDSN(os.Getenv("MEMQL_DATABASE_DSN"))))
+	defer db.Close()
+	schema, err := os.ReadFile("deployables/reviews.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if _, err = db.ExecContext(ctx, string(schema)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err = db.ExecContext(ctx, `INSERT INTO deployables_reviews(account_id,site_id,store_id,review_id,product,author,body,rating)
+ VALUES ('v1:accounts:account:self','wholesale-shop','wholesale-live-store','one','sample','Reader','Example feedback',4),
+ ('v1:accounts:account:self','wholesale-shop','another','two','sample','Other','Private feedback',1)`); err != nil {
+		t.Fatal(err)
+	}
+	item := map[string]any{"accountId": "self", "siteId": siteID, "section": "reviews", "selection": "one"}
+	if _, e := member.queries.ExecuteNamed(ctx, "deployableSection", call(t, "builtin deployableSection", item)); e == nil {
+		t.Fatal("ungranted review")
+	}
+	if rr := sections("reviews")["records"].([]any); len(rr) != 1 || strings.Contains(fmt.Sprint(rr), "feedback") {
+		t.Fatal("review list scope")
+	}
+	if panel := generated("deployableSection", item); len(panel["records"].([]any)) != 0 {
+		t.Fatal("operator can moderate")
+	}
+	for _, part := range []struct{ verb, resource string }{{"read", "app:wholesale"}, {"execute", "app:deployables/reviews"}, {"update", "data"}, {"read", "data"}, {"execute", "app:deployables/wholesale"}, {"create", "data"}} {
+		g := generated("grantSet", map[string]any{"subjectKind": "user", "subjectId": "user-one", "verb": part.verb, "resourceType": part.resource, "effect": "allow"})
+		if g["ok"] != true {
+			t.Fatal("review grant unavailable", part.resource)
+		}
+	}
+	membership := map[string]any{"groupId": "acct-self", "userId": "user-one"}
+	owner.mustRows(t, ctx, "groupMemberAdd", call(t, "builtin groupMemberAdd", membership))
+	member.signIn(t, ctx, identity, "merchant")
+	member.connect(t, ctx, api)
+	published := func(want bool) {
+		req, _ := http.NewRequestWithContext(ctx, "GET", "http://"+public+"/_memql/reads/reviews/published?productHandle=sample&limit=200", nil)
+		req.Host = host
+		resp, e := http.DefaultClient.Do(req)
+		if e != nil {
+			t.Fatal(e)
+		}
+		defer resp.Body.Close()
+		data, e := io.ReadAll(resp.Body)
+		if e != nil || resp.StatusCode != 200 || strings.Contains(string(data), "Private feedback") || strings.Contains(string(data), "actor") || strings.Contains(string(data), "Example feedback") != want {
+			t.Fatal("review publication", resp.StatusCode, want)
+		}
+	}
+	published(false)
+	mod := func(action string) {
+		panel := person("deployableSection", item)
+		if !strings.Contains(fmt.Sprint(panel["facts"]), "Example feedback") {
+			t.Fatal("review text missing")
+		}
+		req := maps.Clone(item)
+		req["revision"] = panel["revision"]
+		req["operation"] = action
+		if person("deployableChange", req)["applied"] != action {
+			t.Fatal("decision not applied")
+		}
+		if _, e := member.queries.ExecuteNamed(ctx, "deployableChange", call(t, "builtin deployableChange", req)); e == nil {
+			t.Fatal("replay")
+		}
+	}
+	mod("escalate")
+	mod("publishReview")
+	published(false)
+	if panel := person("deployableSection", item); strings.Contains(fmt.Sprint(panel["records"]), "removeReview") {
+		t.Fatal("unnamed approver")
+	}
+	if len(sections("waitingReviews")["records"].([]any)) != 0 || len(sections("publishedReviews")["records"].([]any)) != 1 {
+		t.Fatal("review state filtering")
+	}
+	if rr := sections("reviewLog")["records"].([]any); len(rr) != 2 || !strings.Contains(fmt.Sprint(rr), "Publish review") {
+		t.Fatal("missing audit log")
+	} else {
+		audit := maps.Clone(item)
+		audit["section"] = "reviewLog"
+		audit["selection"] = rr[1].(map[string]any)["id"]
+		page := person("deployableSection", audit)
+		if !strings.Contains(fmt.Sprint(page["facts"]), "Flag for attention") || len(page["records"].([]any)) > 0 {
+			t.Fatal("decision detail")
+		}
+	}
+	if _, err = db.ExecContext(ctx, `INSERT INTO deployables_review_policy(account_id,site_id,store_id,display,approver) VALUES ('v1:accounts:account:self','wholesale-shop','wholesale-live-store',true,'user-one')`); err != nil {
+		t.Fatal(err)
+	}
+	published(true)
+	mod("removeReview.reviewer_request")
+	published(false)
+	mod("publishReview")
+	published(true)
+	if _, err = db.ExecContext(ctx, `UPDATE deployables_reviews SET title='Edited' WHERE review_id='one'`); err != nil {
+		t.Fatal(err)
+	}
+	published(false)
+	mod("declineReview.spam_or_advertising")
+	published(false)
+	if _, err := owner.queries.ExecuteNamed(ctx, "publishedProductReviews", call(t, "builtin publishedProductReviews", map[string]any{"siteId": siteID, "storeId": liveStore, "productHandle": "sample"})); err == nil {
+		t.Fatal("direct shopper read")
+	}
+	if panel := person("deployableSection", item); !strings.Contains(fmt.Sprint(panel["facts"]), "declined") {
+		t.Fatal("missing decision")
+	}
+	decide := func(action string) {
+		page := person("deployableSection", review)
+		if !strings.Contains(fmt.Sprint(page["records"]), action) {
+			t.Fatal("decision unavailable", action)
+		}
+		req := map[string]any{"accountId": "self", "siteId": siteID, "section": "applications", "selection": review["selection"], "operation": action, "revision": page["revision"]}
+		if person("deployableChange", req)["applied"] != action {
+			t.Fatal("decision failed")
+		}
+		if _, e := member.queries.ExecuteNamed(ctx, "deployableChange", call(t, "builtin deployableChange", req)); e == nil {
+			t.Fatal("stale decision repeated")
+		}
+	}
+	decide("approve")
+	decide("revoke")
+	if page := person("deployableSection", review); len(page["records"].([]any)) != 0 || !strings.Contains(fmt.Sprint(page["facts"]), "Revoked") {
+		t.Fatal("missing terminal decision")
+	}
+
+	owner.mustRows(t, ctx, "groupMemberRemove", call(t, "builtin groupMemberRemove", membership))
+	if _, e := member.queries.ExecuteNamed(ctx, "deployableSection", call(t, "builtin deployableSection", item)); e == nil {
+		t.Fatal("revoked moderator")
+	}
+	if _, e := member.queries.ExecuteNamed(ctx, "deployableSection", call(t, "builtin deployableSection", review)); e == nil {
+		t.Fatal("revoked merchant")
+	}
 	for _, section := range []string{"wholesale", "settings"} {
 		for _, operation := range []string{"close", "open"} {
 			page := sections(section)

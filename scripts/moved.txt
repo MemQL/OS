@@ -163,6 +163,8 @@ dsl/platform/builtins.memql builtin customDomainDNSGuidance
 dsl/platform/builtins.memql builtin customDomainReconcile
 dsl/platform/automations.memql automation reconcileCustomDomains
 dsl/rbac/seeds.memql seed cap-owner-execute-app-deployables-domains
+dsl/rbac/seeds.memql seed cap-owner-execute-app-deployables-wholesale
+dsl/rbac/seeds.memql seed cap-owner-execute-app-deployables-reviews
 
 # Today's engine also grants the domains part to developers, whose bindings it
 # writes as a system actor. Here a binding is written as its caller, and only

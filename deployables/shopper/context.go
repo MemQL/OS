@@ -26,3 +26,12 @@ func EvidenceFrom(ctx context.Context) (Evidence, bool) {
 	ev, ok := ctx.Value(evidenceKey{}).(Evidence)
 	return ev, ok
 }
+
+type readSiteKey struct{}
+
+// ReadSite identifies the binding selected by the sites node. Direct
+// calls, including a call with coincidentally matching arguments, lack it.
+func ReadSite(ctx context.Context) (Site, bool) {
+	s, ok := ctx.Value(readSiteKey{}).(Site)
+	return s, ok
+}

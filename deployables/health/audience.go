@@ -21,6 +21,7 @@ import (
 // Visitor is a daily random browser value. Event is a single page load.
 // Only a site- and date-scoped digest of either is persisted.
 type View struct {
+	Country                                           string    `json:"-"`
 	At                                                time.Time `json:"-"`
 	Visitor, Event, Page, Source, Device, Browser, OS string
 }
@@ -62,7 +63,7 @@ func (s Store) CollectAudience(w http.ResponseWriter, r *http.Request, account, 
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 	defer cancel()
-	_, err := s.DB.ExecContext(ctx, `INSERT INTO deployables_audience(account_id,site_id,at,visitor,event,page,source,device,browser,os) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT DO NOTHING`, account, site, at.Truncate(time.Second), digest("visitor", v.Visitor), digest("event", v.Event), v.Page, v.Source, v.Device, v.Browser, v.OS)
+	_, err := s.DB.ExecContext(ctx, `INSERT INTO deployables_audience(account_id,site_id,at,visitor,event,page,source,device,browser,os,country) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT DO NOTHING`, account, site, at.Truncate(time.Second), digest("visitor", v.Visitor), digest("event", v.Event), v.Page, v.Source, v.Device, v.Browser, v.OS, s.country(r))
 	if err != nil {
 		http.Error(w, "unavailable", 503)
 		return
@@ -194,20 +195,14 @@ func audienceWindows(rows []View, now time.Time, metric string, only int, cursor
 		window := &template.Periods[p]
 		times := window.Series[0].Points
 		n := len(times)
-		start := now.Truncate(24*time.Hour).AddDate(0, 0, 1-n)
-		if p == 0 {
-			start = now.Truncate(time.Hour).Add(-23 * time.Hour)
-		}
-		if p == 4 {
-			start = time.Date(now.Year()-1, now.Month(), min(now.Day(), time.Date(now.Year()-1, now.Month()+1, 0, 0, 0, 0, 0, time.UTC).Day()), 0, 0, 0, 0, time.UTC)
-		}
+		start := windowStart(now, window.ID)
 		bins := make([]counts, n)
 		type seen struct {
 			last         time.Time
 			first, pages int
 		}
 		sessions := map[string]seen{}
-		ranks := map[string]observationBins{"pages": {}, "sources": {}, "devices": {}, "browsers": {}, "systems": {}}
+		ranks := map[string]observationBins{"pages": {}, "sources": {}, "devices": {}, "browsers": {}, "systems": {}, "countries": {}}
 		for _, v := range rows {
 			at := v.At.UTC()
 			if at.Before(start) || at.After(now) {
@@ -224,6 +219,9 @@ func audienceWindows(rows []View, now time.Time, metric string, only int, cursor
 			prev := sessions[key]
 			if prev.last.IsZero() {
 				bins[j].visitors++
+				if v.Country != "" {
+					ranks["countries"].add(v.Country, j)
+				}
 				ranks["devices"].add(v.Device, j)
 				ranks["browsers"].add(v.Browser, j)
 				ranks["systems"].add(v.OS, j)
@@ -257,7 +255,14 @@ func audienceWindows(rows []View, now time.Time, metric string, only int, cursor
 				}
 				window.Ranks[k] = rank(selected, n)
 			} else {
-				window.Ranks[k] = rank(v, n)
+				if k == "countries" && len(v) > 100 {
+					// Keep country codes independent of the page cursor.
+					list := rankPage(v, n, &Window{}, pageCursor{})
+					list[len(list)-1].Label = "Other countries"
+					window.Ranks[k] = list
+				} else {
+					window.Ranks[k] = rank(v, n)
+				}
 			}
 		}
 		window.Counters = nil
@@ -310,12 +315,9 @@ func audiencePage(rows []View, now time.Time, metric, after string) (Summary, er
 	}
 	now = now.UTC()
 	result := audienceWindows(rows, now, metric, -1, cursor, nil)
-	for p, n := range []int{1, 7, 30, 90} {
-		end := now.Add(-24 * time.Hour)
-		if p > 0 {
-			end = now.Truncate(24*time.Hour).AddDate(0, 0, 1-n).Add(-time.Nanosecond)
-		}
-		if len(rows) == 0 || rows[0].At.After(end.AddDate(0, 0, -n)) {
+	for p, w := range result.Periods {
+		end := windowStart(now, w.ID).Add(-time.Nanosecond)
+		if len(rows) == 0 || rows[0].At.After(end) {
 			continue
 		}
 		current := &result.Periods[p]
@@ -339,7 +341,7 @@ func audiencePage(rows []View, now time.Time, metric, after string) (Summary, er
 			for dim, list := range current.Ranks {
 				previous := make(map[string][]int, len(prior.Ranks[dim]))
 				for _, r := range prior.Ranks[dim] {
-					if r.Label != "Other pages" {
+					if r.Label != "Other pages" && r.Label != "Other countries" {
 						previous[r.Label] = r.Trend
 					}
 				}
@@ -360,7 +362,7 @@ func (s Store) ReadAudiencePage(ctx context.Context, account, site, metric, afte
 		return nil, err
 	}
 	now := time.Now().UTC()
-	rows, err := s.DB.QueryContext(ctx, `SELECT at,visitor,page,source,device,browser,os FROM deployables_audience WHERE account_id=$1 AND site_id=$2 AND at >= $3 AND at <= $4 ORDER BY at,event LIMIT 250001`, account, site, now.AddDate(0, 0, -367), now)
+	rows, err := s.DB.QueryContext(ctx, `SELECT at,visitor,page,source,device,browser,os,country FROM deployables_audience WHERE account_id=$1 AND site_id=$2 AND at >= $3 AND at <= $4 ORDER BY at,event LIMIT 250001`, account, site, comparisonStart(now), now)
 	if err != nil {
 		return nil, err
 	}
@@ -368,7 +370,7 @@ func (s Store) ReadAudiencePage(ctx context.Context, account, site, metric, afte
 	var views []View
 	for rows.Next() {
 		var v View
-		if err = rows.Scan(&v.At, &v.Visitor, &v.Page, &v.Source, &v.Device, &v.Browser, &v.OS); err != nil {
+		if err = rows.Scan(&v.At, &v.Visitor, &v.Page, &v.Source, &v.Device, &v.Browser, &v.OS, &v.Country); err != nil {
 			return nil, err
 		}
 		if len(views) == 250000 {
@@ -386,5 +388,5 @@ func (s Store) ReadAudiencePage(ctx context.Context, account, site, metric, afte
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"summary": report, "updated": views[len(views)-1].At.UTC().Format(time.RFC3339), "coverage": "Consented page views only. Visitors count once per UTC day. A gap over 30 minutes starts a new visit. Blank periods have no observations."}, nil
+	return map[string]any{"summary": report, "updated": views[len(views)-1].At.UTC().Format(time.RFC3339), "coverage": "Consented page views only. Visitors count once per UTC day. A gap over 30 minutes starts a new visit. Blank periods have no observations. Countries include only verified edge observations."}, nil
 }

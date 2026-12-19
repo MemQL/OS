@@ -134,13 +134,26 @@ func TestBuildDiagnostics(t *testing.T) {
 			return []map[string]any{{"id": "v1:deployables:site:web", "accountId": account, "packageId": pkg, "packageDeployableName": "web", "kind": "static"}}, nil
 		case "packageById":
 			return []map[string]any{{"id": pkg, "accountId": account}}, nil
-		case "packageDeploymentById":
+		case "packageDeploymentById", "packageDeployments":
 			return []map[string]any{run}, nil
 		}
 		return nil, inventoryDenied
 	}}
 	for _, grant := range []bool{false, true} {
 		r.can = func(s string) bool { return grant && s == partPrefix+"deploy" }
+		latest, err := r.section(context.Background(), account, map[string]any{"siteId": "web", "section": "buildSettings"})
+		if !grant && err == nil {
+			t.Fatal("ungranted latest plan")
+		}
+		if grant {
+			if err != nil {
+				t.Fatal(err)
+			}
+			raw, _ := json.Marshal(latest)
+			if strings.Contains(string(raw), "excluded") || !strings.Contains(string(raw), "dist") || len(latest.Records) > 0 {
+				t.Fatal("expected read-only current plan")
+			}
+		}
 		v, err := r.section(context.Background(), account, map[string]any{"siteId": "web", "section": "history", "selection": "run"})
 		if err != nil {
 			t.Fatal(err)

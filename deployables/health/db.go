@@ -5,14 +5,16 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"net/netip"
 	"time"
 )
 
 // Independent writers never overwrite each other. Retrying after an unknown
 // commit result is safe, including after a later snapshot has landed.
 type Store struct {
-	DB     *sql.DB
-	Writer string
+	countryPeers []netip.Prefix
+	DB           *sql.DB
+	Writer       string
 }
 
 func (s Store) Save(ctx context.Context, k Key, h Hour) error {
@@ -31,7 +33,7 @@ func (s Store) Save(ctx context.Context, k Key, h Hour) error {
 func (s Store) Read(ctx context.Context, account, site, metric string) (map[string]any, error) {
 	now := time.Now().UTC()
 	rows, err := s.DB.QueryContext(ctx, `SELECT bucket,snapshot,writer FROM deployables_request_health
- WHERE account_id=$1 AND site_id=$2 AND bucket >= $3 AND bucket <= $4 ORDER BY bucket LIMIT 100001`, account, site, now.AddDate(0, 0, -367), now)
+ WHERE account_id=$1 AND site_id=$2 AND bucket >= $3 AND bucket <= $4 ORDER BY bucket LIMIT 100001`, account, site, comparisonStart(now), now)
 	if err != nil {
 		return nil, err
 	}

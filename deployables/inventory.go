@@ -2,7 +2,9 @@ package deployables
 
 import (
 	"context"
+	"database/sql"
 	"errors"
+	"os"
 	"path"
 	"regexp"
 	"strings"
@@ -15,13 +17,17 @@ import (
 )
 
 type inventoryReader struct {
-	history   func(context.Context, string, string) ([]map[string]any, string, error)
-	wholesale bool
-	can       func(string) bool
-	preview   bool
-	read      func(context.Context, string, map[string]any) ([]map[string]any, error)
-	after     string
-	health    func(context.Context, string, string, string, string) (map[string]any, error)
+	reviews      *sql.DB
+	moderator    string
+	applications func(context.Context, string, string, string, string) ([]map[string]any, string, error)
+	history      func(context.Context, string, string) ([]map[string]any, string, error)
+	wholesale    bool
+	canCreate    bool
+	can          func(string) bool
+	preview      bool
+	read         func(context.Context, string, map[string]any) ([]map[string]any, error)
+	after        string
+	health       func(context.Context, string, string, string, string) (map[string]any, error)
 }
 type inventoryRecord struct {
 	ID    string `json:"id"`
@@ -71,7 +77,7 @@ func (p *publisher) inventoryCall(op string) func(context.Context, map[string]an
 		if err := failures.Err(); err != nil {
 			return nil, err
 		}
-		r := inventoryReader{history: p.historyPage, read: func(ctx context.Context, name string, args map[string]any) ([]map[string]any, error) {
+		r := inventoryReader{applications: p.applicationPage, history: p.historyPage, read: func(ctx context.Context, name string, args map[string]any) ([]map[string]any, error) {
 			// A page is bounded by the named query. Never follow a cursor for a list.
 			q, err := parser.RenderCall("query "+name, args)
 			if err != nil {
@@ -82,7 +88,13 @@ func (p *publisher) inventoryCall(op string) func(context.Context, map[string]an
 				return nil, err
 			}
 			return memql.MaterializeRows(result.OutputPayload()), nil
-		}, health: p.health, wholesale: p.capable(ctx, account, "read", "app:wholesale"), preview: sandboxMember(memberships, account), can: func(resource string) bool { return p.capable(ctx, account, "execute", resource) }}
+		}, health: p.health, canCreate: p.capable(ctx, account, auth.VerbCreate, auth.ResourceData), wholesale: p.capable(ctx, account, "read", "app:wholesale"), preview: sandboxMember(memberships, account), can: func(resource string) bool { return p.capable(ctx, account, "execute", resource) }}
+		if os.Getenv("MEMQL_PRODUCT_REVIEWS") == "on" && p.reviewDB != nil && r.can(partPrefix+"reviews") && p.capable(ctx, account, "read", "data") {
+			r.reviews = p.reviewDB()
+			if ac, ok := auth.AccessFromContext(ctx); ok && ac != nil && !auth.IsClusterOperator(ac.Role) && p.capable(ctx, account, "update", "data") {
+				r.moderator = memql.BareShortId(user)
+			}
+		}
 		var data any
 		switch op {
 		case "inventory":
@@ -191,8 +203,11 @@ func (r inventoryReader) one(ctx context.Context, account, id, metric string) (m
 		return out, nil
 	}
 	sections := []string{"release"}
+	if _, ok := reviewStore(s); ok && r.reviews != nil {
+		sections = append(sections, "waitingReviews", "publishedReviews", "reviews", "reviewLog")
+	}
 	if b, _ := s["binding"].(map[string]any); r.wholesale && siteText(b, "storeId") != "" {
-		sections = append(sections, "wholesale")
+		sections = append(sections, "wholesale", "applications")
 	}
 	if r.can != nil && r.can(partPrefix+"store") {
 		sections = append(sections, "stores")
@@ -232,6 +247,9 @@ func (r inventoryReader) one(ctx context.Context, account, id, metric string) (m
 		}
 		if len(source) == 1 && siteText(source[0], "id") == pkg && siteText(source[0], "accountId") == account {
 			sections = append(sections, "source", "history")
+			if r.can != nil && r.can(partPrefix+"deploy") {
+				sections = append(sections, "buildSettings")
+			}
 			out["source"] = siteText(source[0], "repoRef")
 			runs, err := r.read(ctx, "packageDeployments", map[string]any{"packageId": pkg})
 			if err != nil {
@@ -249,10 +267,28 @@ func (r inventoryReader) one(ctx context.Context, account, id, metric string) (m
 // Find an authorized anchor again on every page. No engine cursor or
 // unfiltered run data is accepted from the browser. Stop on drift.
 func (p *publisher) historyPage(ctx context.Context, pkg, after string) ([]map[string]any, string, error) {
+	return p.readPage(ctx, "packageDeployments", map[string]any{"packageId": pkg}, "v1:deployables:packageDeployment:", after, func(row map[string]any) (bool, error) {
+		if siteText(row, "packageId") != pkg {
+			return false, inventoryDenied
+		}
+		return true, nil
+	})
+}
+
+func (p *publisher) applicationPage(ctx context.Context, account, site, store, after string) ([]map[string]any, string, error) {
+	return p.readPage(ctx, "applicationsForStore", map[string]any{"storeId": store}, "v1:wholesale:application:", after, func(row map[string]any) (bool, error) {
+		if siteText(row, "storeId") != store || siteText(row, "accountId") != account {
+			return false, inventoryDenied
+		}
+		return siteText(row, "siteId") == site, nil
+	})
+}
+
+func (p *publisher) readPage(ctx context.Context, name string, args map[string]any, prefix, after string, accept func(map[string]any) (bool, error)) ([]map[string]any, string, error) {
 	if after != "" && !inventoryID.MatchString(after) {
 		return nil, "", inventoryDenied
 	}
-	q, err := parser.RenderCall("query packageDeployments", map[string]any{"packageId": pkg})
+	q, err := parser.RenderCall("query "+name, args)
 	if err != nil {
 		return nil, "", err
 	}
@@ -268,15 +304,19 @@ func (p *publisher) historyPage(ctx context.Context, pkg, after string) ([]map[s
 			return nil, "", inventoryDenied
 		}
 		for _, row := range memql.MaterializeRows(result.OutputPayload()) {
-			if siteText(row, "packageId") != pkg {
+			ok, err := accept(row)
+			if err != nil || !strings.HasPrefix(siteText(row, "id"), prefix) {
 				return nil, "", inventoryDenied
 			}
+			if !ok {
+				continue
+			}
 			if !found {
-				found = siteText(row, "id") == "v1:deployables:packageDeployment:"+after
+				found = siteText(row, "id") == prefix+after
 				continue
 			}
 			if len(rows) == 50 {
-				return rows, strings.TrimPrefix(siteText(rows[49], "id"), "v1:deployables:packageDeployment:"), nil
+				return rows, strings.TrimPrefix(siteText(rows[49], "id"), prefix), nil
 			}
 			rows = append(rows, row)
 		}

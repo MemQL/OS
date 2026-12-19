@@ -547,6 +547,10 @@
                   "label": "Browsers by visitors"
                 },
                 {
+                  "id": "countries",
+                  "label": "Countries by visitors"
+                },
+                {
                   "id": "systems",
                   "label": "Operating systems by visitors"
                 }

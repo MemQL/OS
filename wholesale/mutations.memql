@@ -48,3 +48,24 @@ mutation wholesaleSettings setWholesaleSettingsRow {
     }
   }
 }
+
+@description("Append one fencing-checked decision at its position in the application log.")
+@serverOnly
+@actor
+mutation applicationDecision appendApplicationDecision {
+  args {
+    decisionId string!
+    ownerUserId string!
+    accountId string!
+    applicationId string!
+    storeId string!
+    siteId string!
+    transition string! @enum("approve", "reject", "revoke")
+    decidedBy string!
+    decidedAt datetime!
+  }
+  insert {
+    accept { ownerUserId, accountId, applicationId, storeId, siteId, transition, decidedBy, decidedAt }
+    stamp { id: args.decisionId }
+  }
+}

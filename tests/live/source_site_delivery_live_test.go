@@ -153,6 +153,11 @@ func TestPackagePublicationLive(t *testing.T) {
 	if len(history) != 2 || history[0]["sourceVersion"] != b || history[0]["automatic"] != true || history[0]["status"] != "succeeded" || history[1]["sourceVersion"] != a {
 		t.Fatalf("unexpected two-version history: %d rows", len(history))
 	}
+	for _, h := range history {
+		if !strings.HasSuffix(fmt.Sprint(h["buildLogTail"]), "build\nbuilt\nuploaded\nstaged") {
+			t.Fatal("missing deploy sequence")
+		}
+	}
 	t.Setenv("MEMQL_GENERATED_CHANGES", "on")
 	bare := func(v any) string { return memql.BareShortId(fmt.Sprint(v)) }
 	change := func(section, selection, operation string) {

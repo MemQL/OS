@@ -155,3 +155,19 @@ func TestEveryPublicPageIsReachableAndDriftRestarts(t *testing.T) {
 		}
 	}
 }
+
+func TestComparableYearAndEarlierDailyTraffic(t *testing.T) {
+	now := time.Date(2026, 12, 19, 19, 30, 0, 0, time.UTC)
+	var rows []View
+	for at := now.AddDate(-2, 0, -3); !at.After(now); at = at.AddDate(0, 0, 1) {
+		rows = append(rows, View{At: at, Visitor: "one", Page: "/"})
+	}
+	data, err := AudienceReport(rows, now, "visits")
+	if err != nil || len(data.Periods[4].Series[0].Before) != 13 || len(data.Periods[4].Ranks["pages"][0].Before) != 13 {
+		t.Fatal("missing comparable year")
+	}
+	data, err = AudienceReport(rows[len(rows)-14:], now, "visits")
+	if err != nil || len(data.Periods[1].Series[0].Before) != 7 {
+		t.Fatal("14 observed dates must allow two 7-day windows")
+	}
+}

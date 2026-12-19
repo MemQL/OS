@@ -52,6 +52,9 @@ func wireHealth(w *app.Wiring, p *publisher, h *sites.Handler) error {
 		return err
 	}
 	if os.Getenv("MEMQL_CONSENTED_AUDIENCE") == "on" {
+		if err := store.TrustCountryProxies(os.Getenv("MEMQL_AUDIENCE_COUNTRY_PROXIES")); err != nil {
+			return err
+		}
 		h.Audience = store.CollectAudience
 	}
 	h.Observe = collector.ObserveClassified

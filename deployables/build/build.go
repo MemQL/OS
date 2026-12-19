@@ -159,6 +159,11 @@ func forward(ctx context.Context, addr, token, deploymentID string, source fs.FS
 		return nil, fmt.Errorf("%w: %w", ErrNoWorker, err)
 	}
 	defer resp.Body.Close()
+	if raw := resp.Header.Get("X-MemQL-Build-Events"); len(raw) <= 512 {
+		for _, code := range strings.Split(raw, ",") {
+			packages.Note(ctx, code)
+		}
+	}
 	if resp.StatusCode != http.StatusOK {
 		var envelope struct {
 			Ref string `json:"error_id"`

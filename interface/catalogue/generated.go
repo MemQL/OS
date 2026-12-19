@@ -17,8 +17,12 @@ type readModel struct {
 		Pair bool
 		Kind string
 	}
-	Section, Change                                                                        string
-	Sections                                                                               []struct{ ID, Label, Detail string }
+	Section, Change string
+	Sections        []struct {
+		ID, Label, Detail string
+		OldestFirst       bool
+		Groups            []screen.Fact
+	}
 	Screen, Path, Label, Resource, Inventory, Details, Statistics, Record, Plural, Measure string
 	Fields, Metrics, Audience, Dimensions                                                  []screen.Fact
 }

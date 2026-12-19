@@ -73,7 +73,11 @@ func runIsolated(ctx context.Context, tree fs.FS, dep packages.DeployableReport)
 	cmd.Stdin = archive
 	// Build output can contain credentials or fill disk; keep it out of node
 	// logs. The exit status and the deployment identify a failed action.
-	cmd.Stderr = io.Discard
+	if trace := packages.TraceFor(ctx); trace != nil {
+		cmd.Stderr = trace
+	} else {
+		cmd.Stderr = io.Discard
+	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return nil, err

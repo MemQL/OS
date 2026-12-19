@@ -47,3 +47,15 @@ query wholesaleSettings wholesaleSettingsById {
   filter  row => row.id == args.settingsId
   shape   wholesaleSettingsFull
 }
+
+@description("Read one authorized position in the application decision log.")
+@unbounded("one decision by primary key")
+@actor
+@cache(0)
+query applicationDecision applicationDecisionById {
+  args {
+    decisionId string!
+  }
+  filter row => row.id == args.decisionId
+  shape applicationDecisionFull
+}

@@ -35,3 +35,17 @@ shape wholesaleSettings wholesaleSettingsFull {
   applicationFields
   row.createdAt
 }
+
+@description("One recorded merchant decision.")
+@row
+shape applicationDecision applicationDecisionFull {
+  row.id
+  accountId
+  storeId
+  siteId
+  applicationId
+  transition
+  decidedBy
+  decidedAt
+  row.createdAt
+}

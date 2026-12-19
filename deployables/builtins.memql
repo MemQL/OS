@@ -204,3 +204,14 @@ builtin deployableChange {
   field string
   entry string
 }
+
+@executor("integration.packages.publishedReviews")
+@args(profile="object")
+@requiresCapability("read", "app:deployables")
+@description("A live shopper read for the bound site's published product reviews. Requires a shopper context and enabled display.")
+builtin publishedProductReviews {
+  siteId string! @description("The site resolved by the sites node.")
+  storeId string! @description("The store stamped by the sites node.")
+  productHandle string! @description("The product handle.")
+  limit string @description("Maximum records, from 1 through 200.")
+}

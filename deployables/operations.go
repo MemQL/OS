@@ -31,6 +31,7 @@ type operationPage struct {
 	Records  []inventoryRecord `json:"records"`
 	Links    []inventoryRecord `json:"links"`
 	changes  map[string]operation
+	moderate func(context.Context, string) error
 }
 type operation struct {
 	name, concept, id string
@@ -95,6 +96,12 @@ func (v *operationPage) apply(ctx context.Context, args map[string]any, p *publi
 			return nil, memql.ErrInvalidArgument
 		}
 	}
+	if v.moderate != nil {
+		if err := v.moderate(ctx, op); err != nil {
+			return nil, err
+		}
+		return map[string]any{"id": v.ID, "applied": op}, nil
+	}
 	q, err := parser.RenderCall(cmd.name, cmd.fields)
 	if err != nil {
 		return nil, err
@@ -138,10 +145,11 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 	current, staged := version(siteText(s, "bundleRef")), version(siteText(s, "candidateRef"))
 	status := siteText(s, "status")
 	revision := []string{full, section, selection, rowTime(s, "createdAt").UTC().Format(time.RFC3339Nano)}
-	if after := siteText(args, "after"); after != "" && (section != "history" || selection != "") {
+	queue := section == "history" || section == "applications" || section == "reviews" || section == "reviewLog" || section == "publishedReviews" || section == "waitingReviews"
+	if after := siteText(args, "after"); after != "" && (!queue || selection != "") {
 		return nil, inventoryDenied
 	}
-	if selection != "" && section != "history" {
+	if selection != "" && !queue {
 		return nil, inventoryDenied
 	}
 	switch section {
@@ -202,6 +210,21 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 				v.change(s, map[bool]string{true: "close", false: "open"}[open], map[bool]string{true: "Disable forms and reads", false: "Enable forms and reads"}[open], "Affects all registered shopper endpoints on the website and its sandbox.", "mutation updateSiteShopperForms", map[string]any{"siteId": full, "shopperForms": !open})
 			}
 		}
+	case "reviews", "reviewLog", "waitingReviews", "publishedReviews":
+		rev, err := r.productReviews(ctx, v, account, s, selection, siteText(args, "after"))
+		if err != nil {
+			return nil, err
+		}
+		revision = append(revision, rev...)
+	case "applications":
+		if !r.wholesale {
+			return nil, inventoryDenied
+		}
+		rev, err := r.applicationReview(ctx, v, account, s, selection, siteText(args, "after"))
+		if err != nil {
+			return nil, err
+		}
+		revision = append(revision, rev...)
 	case "wholesale":
 		if !r.wholesale {
 			return nil, inventoryDenied
@@ -306,7 +329,7 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 				v.change(d, "remove."+key, "Remove "+siteText(d, "hostname"), "Stop serving this domain immediately. Its route and certificate will be removed.", "mutation removeCustomDomain", map[string]any{"domainId": domain})
 			}
 		}
-	case "source", "history":
+	case "source", "history", "buildSettings":
 		pkg := siteText(s, "packageId")
 		if pkg == "" {
 			return nil, inventoryDenied
@@ -320,6 +343,29 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 		}
 		source := rows[0]
 		revision = append(revision, pkg, rowTime(source, "createdAt").UTC().Format(time.RFC3339Nano))
+		if section == "buildSettings" {
+			if !can("deploy") {
+				return nil, inventoryDenied
+			}
+			runs, err := r.read(ctx, "packageDeployments", map[string]any{"packageId": pkg})
+			if err != nil {
+				return nil, err
+			}
+			if len(runs) == 0 {
+				v.fact("Build settings", "No analysis yet")
+				break
+			}
+			run := runs[0]
+			if run["packageId"] != pkg || run["accountId"] != account {
+				return nil, inventoryDenied
+			}
+			revision = append(revision, siteText(run, "id"), rowTime(run, "createdAt").UTC().Format(time.RFC3339Nano))
+			v.fact("Latest attempt", siteText(run, "status"))
+			v.fact("Source revision", siteText(run, "sourceVersion"))
+			v.buildReport(s, run)
+			v.fact("Change settings", "Edit the package manifest in the source repository, then analyze that revision.")
+			break
+		}
 		if section == "source" {
 			v.fact("Package", siteText(source, "name"))
 			v.fact("Source", siteText(source, "sourceKind"))
@@ -393,46 +439,32 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 			v.fact("Started", siteText(run, "startedAt"))
 			v.fact("Finished", siteText(run, "finishedAt"))
 			v.fact("Trigger", map[bool]string{true: "Automatic", false: "Manual"}[run["automatic"] == true])
-			report, _ := run["report"].(map[string]any)
-			plans, _ := report["deployables"].([]any)
-			if len(plans) == 1 {
-				plan, _ := plans[0].(map[string]any)
-				if siteText(plan, "name") == siteText(s, "packageDeployableName") && siteText(plan, "kind") == siteText(s, "kind") {
-					// buildPlan can include a whole shell command. Only describe
-					// known settings and never forward a diagnostic or raw command.
-					if can("deploy") {
-						v.fact("Build plan", map[bool]string{true: "Use prebuilt files", false: "Run package build"}[plan["prebuilt"] == true])
-						switch output := siteText(plan, "output"); output {
-						case "dist", "public", "out", "build":
-							v.fact("Output", output)
-						case "":
-						default:
-							v.fact("Output", "Custom directory")
-						}
-						v.fact("Routes", map[string]string{"fallback": "Application fallback", "not_found": "Return 404"}[siteText(plan, "resolutionTail")])
-					}
-					if state == "awaiting_confirm" && can("deploy") && status != "archived" && report["ok"] == true && commit != "" {
-						v.change(source, "build", "Build and stage", "Build revision "+commit+" and replace the private candidate. Production remains unchanged.", "builtin packageDeploy", map[string]any{"packageId": pkg, "deploymentId": run["id"], "confirm": true})
-					}
+			if can("deploy") {
+				single := v.buildReport(s, run)
+				if single && state == "awaiting_confirm" && status != "archived" && commit != "" && can("preview") {
+					v.change(source, "build", "Build and stage", "Build revision "+commit+" and replace the private candidate. Production remains unchanged.", "builtin packageDeploy", map[string]any{"packageId": pkg, "deploymentId": run["id"], "confirm": true})
 				}
 			}
 			if start, finish := rowTime(run, "startedAt"), rowTime(run, "finishedAt"); !start.IsZero() && !finish.Before(start) {
 				v.fact("Elapsed", finish.Sub(start).Round(time.Millisecond).String())
 			}
 			if can("deploy") {
+				report, _ := run["report"].(map[string]any)
 				diagnostic, _ := run["error"].(map[string]any)
 				if state == "failed" && siteText(diagnostic, "code") == "deployment_failed" {
 					v.fact("Failed phase", map[string]string{"source": "Fetch and inspect source", "analysis": "Save analysis", "confirm": "Confirm and check permissions", "publish": "Build and stage", "record": "Record result"}[siteText(diagnostic, "scope")])
-				}
-				if ok, present := report["ok"].(bool); present {
-					v.fact("Analysis", map[bool]string{true: "Passed", false: "Needs attention"}[ok])
 				}
 				problems, _ := report["problems"].([]any)
 				for _, problem := range problems[:min(len(problems), 10)] {
 					detail, _ := problem.(map[string]any)
 					v.fact("Build check", map[string]string{"package_manifest_missing": "Missing package manifest", "package_manifest_invalid": "Invalid manifest", "deployable_path_missing": "Missing deployable path", "deployable_kind_unknown": "Unknown deployable type", "source_too_large": "Source too large"}[siteText(detail, "code")])
 				}
+
+				if surface, ok := run["builtOn"].(map[string]any); ok {
+					v.fact("Build environment", map[string]string{"prebuilt": "Prebuilt files", "workbench": "Isolated workbench", "local": "Local build"}[siteText(surface, "surface")])
+				}
 				if tail := siteText(run, "buildLogTail"); tail != "" {
+					v.buildEvents(tail)
 					v.fact("Build output", fmt.Sprintf("%d lines recorded", strings.Count(strings.TrimRight(tail, "\n"), "\n")+1))
 				} else {
 					v.fact("Build output", "No stored output")

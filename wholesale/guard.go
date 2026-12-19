@@ -10,6 +10,7 @@ import (
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/wholesale/decisions"
 	"github.com/MemQL/OS/wholesale/fields"
 )
 
@@ -45,7 +46,7 @@ func guardWrite(ctx context.Context, w *memql.GuardedWrite) error {
 		return denied
 	}
 	switch w.Concept {
-	case applicationConcept:
+	case applicationConcept, decisions.Concept:
 		if w.Prior != nil {
 			return errWrittenOnce
 		}

@@ -20,6 +20,7 @@ import (
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/Engine/dsl"
 	"github.com/MemQL/OS/deployables/shopper"
+	"github.com/MemQL/OS/wholesale/decisions"
 )
 
 //go:embed *.memql memql.toml
@@ -49,7 +50,7 @@ type Provider struct {
 
 func init() {
 	dsl.RegisterTree(Domain, tree)
-	for _, concept := range []string{applicationConcept, settingsConcept} {
+	for _, concept := range []string{applicationConcept, settingsConcept, decisions.Concept} {
 		memql.RegisterOrganizationOwned(concept, "app:wholesale")
 		memql.RegisterWriteGuard(concept, guardWrite)
 	}
@@ -67,6 +68,7 @@ func (*Provider) IntegrationName() string { return Domain }
 
 func (p *Provider) Capabilities() []memql.IntegrationCapability {
 	return []memql.IntegrationCapability{
+		{Name: "recordApplicationDecision", Handler: p.recordDecision},
 		{Name: "submitApplication", Handler: p.submitApplication},
 		{Name: "setWholesaleSettings", Handler: p.setSettings},
 		{Name: "revealApplicationField", Handler: p.revealApplicationField},

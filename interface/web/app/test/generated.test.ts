@@ -193,3 +193,42 @@ test("page rankings only follow an offered cursor and check the active account o
  await flow.act("pagesnext",{},":ranks");
  same(flow.state().items,[],"clear after revocation");
 });
+
+test("a generated review queue pages and binds a decision to the inspected record",async()=>{
+ const clock=fakePorts().clock;
+ const api=fakeApi({myAccounts:rows({sessionAccountId:"self",accounts:[{accountId:"self"}]}),deployableInventory:rows({records:[{id:"web",label:"Site"}]}),deployableDetails:rows({id:"web",sections:["applications"]}),deployableSection:rows({id:"web",section:"applications",revision:"v1",next:"lead",records:[{id:"lead",label:"Submission",note:"Pending"}]})});
+ const flow=generatedFlow(apps[0]!,api,{openHome(){},signOut(){}},{clock});
+ await settled();
+ async function act(name:string,item?:string){clock.advance(PAUSE_MS);await flow.act(name,{},item)}
+ await act("inspect","web");await act("explore","applications");await act("older",":pages");
+ same(api.calls.at(-1)?.includes('after: "lead"'),true,"queue paging");
+ const previous=api.call;
+ api.call=async(name,args)=>name==="deployableSection" && args?.selection==="lead"?rows({id:"web",section:"applications",revision:"v2",records:[{id:"reject",label:"Reject",note:"Final"}]}):previous(name,args);
+ await act("choose","lead");await act("choose","reject");
+ same(flow.state().step,"review","requires confirmation");
+ await act("apply");
+ same(api.calls.some(call=>call.includes('selection: "lead", operation: "reject", revision: "v2"')),true,"bound decision");
+});
+
+test("generated action groups require an offered reason before confirmation",async()=>{
+ const clock=fakePorts().clock;
+ const api=fakeApi({myAccounts:rows({sessionAccountId:"self",accounts:[{accountId:"self"}]}),deployableInventory:rows({records:[{id:"web",label:"Site"}]}),deployableDetails:rows({id:"web",sections:["reviews"]}),deployableSection:rows({id:"web",section:"reviews",revision:"v1",records:[{id:"one",label:"Sample",note:"Waiting"}]})});
+ const flow=generatedFlow(apps[0]!,api,{openHome(){},signOut(){}},{clock});
+ await settled();
+ async function act(name:string,item?:string){clock.advance(PAUSE_MS);await flow.act(name,{},item)}
+ await act("inspect","web");await act("explore","reviews");
+ const previous=api.call;
+ api.call=async(name,args)=>name==="deployableSection" && args?.selection==="one"?rows({id:"web",section:"reviews",revision:"v2",records:[{id:"declineReview.profanity",label:"Decline · profanity",note:"Record only"},{id:"publishReview",label:"Publish",note:"Publish"}]}):previous(name,args);
+ await act("choose","one");
+ same(flow.state().items?.map(i=>i.id),[":group.declineReview","publishReview"],"group by declaration");
+ await act("choose",":group.declineReview");
+ await act("choose","publishReview");
+ same(flow.state().step,"section","hidden action unavailable");
+ await act("parent");
+ same(flow.state().items?.[0]?.id,":group.declineReview","return to same detail");
+ await act("choose",":group.declineReview");
+ await act("choose","declineReview.profanity");
+ same(flow.state().step,"review","confirm the reason");
+ await act("apply");
+ same(api.calls.some(call=>call.includes('selection: "one", operation: "declineReview.profanity", revision: "v2"')),true,"scoped decision");
+});

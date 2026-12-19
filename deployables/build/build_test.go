@@ -141,11 +141,16 @@ func TestPrebuiltOnlyReadsDirectoriesInTheSubmittedTree(t *testing.T) {
 func TestWorkerRefusalReferenceReachesTheDeployment(t *testing.T) {
 	source, plan := fixture(t, false)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-MemQL-Build-Events", "private,compile,unknown")
 		w.WriteHeader(http.StatusUnprocessableEntity)
 		_, _ = io.WriteString(w, `{"error_id":"ERR-abcdabcdabcdabcdabcdabcdabcdabcd","message":"private worker detail"}`)
 	}))
 	defer srv.Close()
-	_, err := forward(t.Context(), srv.URL, "sample", "run", source, plan)
+	ctx, trace := packages.WithTrace(t.Context())
+	_, err := forward(ctx, srv.URL, "sample", "run", source, plan)
+	if trace.Text() != "compile" {
+		t.Fatal("worker messages not filtered")
+	}
 	if err == nil || !strings.Contains(err.Error(), "ERR-abcdabcdabcdabcdabcdabcdabcdabcd") || strings.Contains(err.Error(), "private worker detail") {
 		t.Fatalf("wrong build refusal: %v", err)
 	}

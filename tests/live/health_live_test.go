@@ -126,9 +126,14 @@ func TestAudienceLive(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := health.Store{DB: db}
+	if err := s.TrustCountryProxies("192.0.2.1/32"); err != nil {
+		t.Fatal(err)
+	}
 	for _, origin := range []string{"https://unrelated.test", "https://shop.test", "https://shop.test"} {
 		w := httptest.NewRecorder()
 		req := httptest.NewRequest("POST", "https://shop.test/_memql/audience", strings.NewReader(`{"visitor":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","event":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","page":"/","source":"Direct","device":"Desktop","browser":"Chrome","os":"Other"}`))
+		req.RemoteAddr = "192.0.2.1:443"
+		req.Header.Set("X-MemQL-Visitor-Country", "CA")
 		req.Header.Set("Origin", origin)
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Sec-Fetch-Site", "same-origin")
@@ -143,6 +148,9 @@ func TestAudienceLive(t *testing.T) {
 	}
 	if n := data["summary"].(health.Summary).Periods[0].Counters[2].Value; n == nil || *n != 1 {
 		t.Fatal("duplicate event")
+	}
+	if ranks := data["summary"].(health.Summary).Periods[0].Ranks["countries"]; len(ranks) != 1 || ranks[0].Label != "CA" || ranks[0].Count != 1 {
+		t.Fatal("missing trusted country")
 	}
 	for _, scope := range [][2]string{{"b", "one"}, {"a", "other"}} {
 		d, err := s.ReadAudience(ctx, scope[0], scope[1], "views")

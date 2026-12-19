@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/MemQL/Engine/component/identity"
@@ -77,7 +78,11 @@ func (w *worker) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 	_ = http.NewResponseController(rw).SetWriteDeadline(deadline.Add(time.Minute))
 	body := http.MaxBytesReader(rw, r.Body, maxWireBytes)
 	defer body.Close()
+	ctx, trace := packages.WithTrace(ctx)
 	files, err := w.build(ctx, body, deployable)
+	if events := trace.Text(); events != "" {
+		rw.Header().Set("X-MemQL-Build-Events", strings.ReplaceAll(events, "\n", ","))
+	}
 	if err != nil {
 		identity.WriteHTTPError(rw, r, w.logger, http.StatusUnprocessableEntity, "build_failed", err.Error(), "deployment", deploymentID)
 		return

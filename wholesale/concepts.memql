@@ -36,3 +36,18 @@ concept wholesaleSettings {
   applicationsOpen  bool!    @description("Whether the store takes applications. Absent settings take none.")
   applicationFields  []object  @description("The fields the store's application declares beyond its own, in the form os-deploy reads them in: name, required, maxLength, enum, numeric, minimum, maximum, format and sealed.")
 }
+
+@description("A merchant decision on an application. The server appends each decision to a distinct position.")
+@serverWritten
+@rowAuthz(owner="ownerUserId", clusterOwner, account="accountId")
+@belongsTo(account, stated)
+concept applicationDecision {
+  ownerUserId string!
+  accountId string!
+  applicationId string!
+  storeId string!
+  siteId string!
+  transition enum("approve", "reject", "revoke")!
+  decidedBy string!
+  decidedAt datetime!
+}

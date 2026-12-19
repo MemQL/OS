@@ -225,7 +225,8 @@ func (s *Sources) run(ctx context.Context, row map[string]any, did string, confi
 			return nil, err
 		}
 	}
-	// Record only the phase. Errors, commands and raw output may contain credentials.
+	ctx, trace := packages.WithTrace(ctx)
+	// Record only known event codes and the failure phase. Errors, commands and raw output may contain credentials.
 	phase := "source"
 	// Once opened or claimed, every failure closes the run. A caller closing the
 	// connection does not cancel the cleanup of an already-claimed row.
@@ -233,7 +234,9 @@ func (s *Sources) run(ctx context.Context, row map[string]any, did string, confi
 		if err != nil {
 			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 			defer cancel()
-			e := s.write(auth.ContextWithInternalOrigin(cleanup), "closePackageDeployment", failedRun(did, outcomes, phase))
+			failure := failedRun(did, outcomes, phase)
+			failure["buildLogTail"] = trace.Text()
+			e := s.write(auth.ContextWithInternalOrigin(cleanup), "closePackageDeployment", failure)
 			err = errors.Join(err, e)
 		}
 	}()
@@ -251,6 +254,7 @@ func (s *Sources) run(ctx context.Context, row map[string]any, did string, confi
 			return nil, err
 		}
 		defer snapshot.Close()
+		packages.Note(ctx, "source")
 		phase = "analysis"
 		checked, err := sourceFence(auth.ContextWithInternalOrigin(ctx), row)
 		if err != nil {
@@ -278,6 +282,7 @@ func (s *Sources) run(ctx context.Context, row map[string]any, did string, confi
 			return nil, err
 		}
 	}
+	packages.Note(ctx, "analysis")
 	phase = "confirm"
 	if isAuto {
 		confirm = CanAutoConfirm(previous, snapshot.Report)
@@ -312,6 +317,7 @@ func (s *Sources) run(ctx context.Context, row map[string]any, did string, confi
 	if err = s.write(auth.ContextWithInternalOrigin(publishCtx), "advancePackageDeployment", map[string]any{"deploymentId": did, "status": "building"}); err != nil {
 		return nil, err
 	}
+	packages.Note(ctx, "confirm")
 	phase = "publish"
 	outcomes, err = publish(publishCtx, Run{PackageID: pid, DeploymentID: did, OwnerID: value(row, "ownerUserId"), AccountID: value(row, "accountId"), Snapshot: snapshot, Placements: placements, Automatic: isAuto})
 	if err != nil {
@@ -321,7 +327,7 @@ func (s *Sources) run(ctx context.Context, row map[string]any, did string, confi
 	if outcomes == nil {
 		outcomes = []map[string]any{}
 	}
-	if err = s.write(auth.ContextWithInternalOrigin(publishCtx), "closePackageDeployment", map[string]any{"deploymentId": did, "status": "succeeded", "finishedAt": now(), "deployables": outcomes}); err != nil {
+	if err = s.write(auth.ContextWithInternalOrigin(publishCtx), "closePackageDeployment", map[string]any{"deploymentId": did, "status": "succeeded", "finishedAt": now(), "deployables": outcomes, "buildLogTail": trace.Text()}); err != nil {
 		return nil, err
 	}
 	result["status"] = "succeeded"
