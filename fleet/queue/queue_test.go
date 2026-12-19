@@ -370,3 +370,29 @@ func (q *Queue) HasReceipt(ticket string) bool {
 	c := q.calls[ticket]
 	return c != nil && !c.finished.IsZero()
 }
+
+func TestReferenceIsPrivateAndPurgedOnCollection(t *testing.T) {
+	q, _, _ := setup()
+	m := machine("worker")
+	q.Pair(alice, m, Small)
+	r := sample()
+	r.Reference = "private:receipt"
+	ticket := q.Ask(alice, r).Ticket
+	work, _ := q.Take(m)
+	body, _ := json.Marshal(work)
+	if strings.Contains(string(body), r.Reference) {
+		t.Fatal("reference sent to worker")
+	}
+	if !q.Answer(m, ticket, work.Attempt, []byte(answer)) {
+		t.Fatal("no answer")
+	}
+	if q.Collect(bob, ticket).Reference != "" {
+		t.Fatal("another person's reference")
+	}
+	if q.Collect(alice, ticket).Reference != r.Reference {
+		t.Fatal("missing reference")
+	}
+	if q.calls[ticket].req.Reference != "" || q.calls[ticket].result.Reference != "" {
+		t.Fatal("receipt retains reference")
+	}
+}

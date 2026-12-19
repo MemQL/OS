@@ -44,7 +44,10 @@ func envelope(body []byte, r *request) bool {
 	if json.Unmarshal(body, &fields) != nil {
 		return false
 	}
-	for name := range fields {
+	for name, value := range fields {
+		if string(value) == "null" {
+			return false
+		}
 		switch name {
 		case "purpose", "reference", "messages", "schema", "size", "machines", "answerWithin", "exact":
 		default:
@@ -82,10 +85,11 @@ func (s *Service) ask(ctx context.Context, body []byte) queue.Result {
 }
 
 type response struct {
-	State   string          `json:"state,omitempty"`
-	Ticket  string          `json:"ticket,omitempty"`
-	Refused queue.Refusal   `json:"refused,omitempty"`
-	JSON    json.RawMessage `json:"json,omitempty"`
+	State     string          `json:"state,omitempty"`
+	Ticket    string          `json:"ticket,omitempty"`
+	Refused   queue.Refusal   `json:"refused,omitempty"`
+	Reference string          `json:"reference,omitempty"`
+	JSON      json.RawMessage `json:"json,omitempty"`
 }
 
 func (s *Service) Ask(ctx context.Context, body []byte) ([]byte, error) {
@@ -102,9 +106,9 @@ func encode(r queue.Result) ([]byte, error) {
 	case r.Refused == queue.NotAllowed:
 		return json.Marshal(response{Refused: r.Refused})
 	case r.Refused != "":
-		return json.Marshal(response{State: "failed", Refused: r.Refused})
+		return json.Marshal(response{State: "failed", Reference: r.Reference, Refused: r.Refused})
 	default:
-		return json.Marshal(response{State: "done", JSON: r.JSON})
+		return json.Marshal(response{State: "done", Reference: r.Reference, JSON: r.JSON})
 	}
 }
 func (s *Service) Collect(ctx context.Context, ticket string) ([]byte, error) {

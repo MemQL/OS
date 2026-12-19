@@ -61,7 +61,7 @@ func TestServiceScopeAndRefusals(t *testing.T) {
 	if !ok || !q.Answer(m, job.Ticket, job.Attempt, []byte(`{"edit":"keep"}`)) {
 		t.Fatal("answer")
 	}
-	if got, _ := s.Collect(ctx, out.Ticket); string(got) != `{"state":"done","json":{"edit":"keep"}}` {
+	if got, _ := s.Collect(ctx, out.Ticket); string(got) != `{"state":"done","reference":"example:collections","json":{"edit":"keep"}}` {
 		t.Fatal(string(got))
 	}
 	if got, _ := s.Collect(ctx, out.Ticket); string(got) != `{"refused":"not_allowed"}` {
@@ -101,7 +101,7 @@ func TestWaitingFormIsBoundedAndStops(t *testing.T) {
 	}()
 	b, err := s.Complete(timeout, []byte(example))
 	wg.Wait()
-	if err != nil || string(b) != `{"state":"done","json":{"edit":"change"}}` {
+	if err != nil || string(b) != `{"state":"done","reference":"example:collections","json":{"edit":"change"}}` {
 		t.Fatal(string(b), err)
 	}
 }
@@ -116,6 +116,21 @@ func TestEnvelopeDoesNotAcceptCaseVariantsOrDuplicateKeys(t *testing.T) {
 	} {
 		if result, err := s.Ask(ctx, invalid); err != nil || string(result) != `{"refused":"bad_schema"}` {
 			t.Errorf("accepted alternate key spellings %s", result)
+		}
+	}
+}
+
+func TestServiceRejectsNullsAndUnsafeReceiptText(t *testing.T) {
+	s, q, ctx, m := instance()
+	q.Pair(ctx.Value(key{}).(queue.Actor), m, queue.Small)
+	for _, invalid := range [][]byte{
+		bytes.Replace([]byte(example), []byte(`"answerWithin":120`), []byte(`"answerWithin":null`), 1),
+		bytes.Replace([]byte(example), []byte(`"answerWithin":120`), []byte(`"exact":null`), 1),
+		bytes.Replace([]byte(example), []byte(`"interface.arrange"`), []byte(`"private prompt\ntext"`), 1),
+		bytes.Replace([]byte(example), []byte(`"example:collections"`), []byte(`"   "`), 1),
+	} {
+		if got, err := s.Ask(ctx, invalid); err != nil || string(got) != `{"refused":"bad_schema"}` {
+			t.Errorf("accepted invalid envelope %s", got)
 		}
 	}
 }

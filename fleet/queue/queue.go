@@ -2,6 +2,7 @@ package queue
 
 import (
 	"encoding/json"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -47,10 +48,11 @@ type Request struct {
 	Within             time.Duration
 }
 type Result struct {
-	Ticket  string
-	Refused Refusal
-	Waiting bool
-	JSON    json.RawMessage
+	Reference string
+	Ticket    string
+	Refused   Refusal
+	Waiting   bool
+	JSON      json.RawMessage
 }
 type Work struct {
 	Ticket   string
@@ -80,18 +82,23 @@ type Queue struct {
 	next    uint64
 	calls   map[string]*call
 	order   []string
+	waiting map[Agent]chan struct{}
 }
 
 // New uses an injected clock and membership lookup. The lookup must not
 // re-enter the queue. Tickets identify rows, not access rights.
 func New(primary string, now func() time.Time, access func(Actor) Access) *Queue {
-	return &Queue{primary: primary, now: now, access: access, agents: map[Agent]*machineState{}, calls: map[string]*call{}}
+	return &Queue{primary: primary, now: now, access: access, agents: map[Agent]*machineState{}, calls: map[string]*call{}, waiting: map[Agent]chan struct{}{}}
 }
+
+// Purpose is retained on receipts. Accept short operation names only.
+var purposeID = regexp.MustCompile("^[a-zA-Z0-9_.:-]{1,80}$")
+
 func check(r Request) (*jsonschema.Schema, Refusal) {
 	if len(r.Schema) > contract.MaxSchemaBytes || len(r.Purpose) > 80 || len(r.Reference) > 200 || r.Within > 10*time.Minute {
 		return nil, TooLarge
 	}
-	if r.Within < 0 || r.Purpose == "" || r.Reference == "" || r.Size < Small || r.Size > Large || len(r.Messages) == 0 {
+	if r.Within < 0 || !purposeID.MatchString(r.Purpose) || strings.TrimSpace(r.Reference) == "" || r.Size < Small || r.Size > Large || len(r.Messages) == 0 {
 		return nil, BadSchema
 	}
 	total := 0
@@ -163,6 +170,7 @@ func (q *Queue) Ask(actor Actor, r Request) Result {
 	c.req.Schema = slices.Clone(r.Schema)
 	q.calls[c.ticket] = c
 	q.order = append(q.order, c.ticket)
+	q.wake()
 	return Result{Ticket: c.ticket, Waiting: true}
 }
 
@@ -171,6 +179,10 @@ func (q *Queue) Take(id Agent) (Work, bool) {
 	defer q.mu.Unlock()
 	now := q.now()
 	q.sweep(now)
+	return q.take(id, now)
+}
+
+func (q *Queue) take(id Agent, now time.Time) (Work, bool) {
 	m := q.agents[id]
 	if m == nil || m.paused || m.revoked || !q.can(m.owner, Machines) {
 		return Work{}, false
@@ -275,10 +287,10 @@ func (c *call) finish(now time.Time, why Refusal) {
 	c.req.Messages = nil
 	c.req.Schema = nil
 	c.schema = nil
+	c.result = Result{Ticket: c.ticket, Refused: why, Reference: c.req.Reference}
 	c.req.Reference = ""
-	c.result = Result{Ticket: c.ticket, Refused: why}
 }
-func (c *call) clear()  { c.result.JSON = nil; c.collected = true }
+func (c *call) clear()  { c.result.JSON = nil; c.result.Reference = ""; c.collected = true }
 func (q *Queue) Sweep() { q.mu.Lock(); defer q.mu.Unlock(); q.sweep(q.now()) }
 func (q *Queue) sweep(now time.Time) {
 	remaining := q.order[:0]
@@ -298,6 +310,7 @@ func (q *Queue) sweep(now time.Time) {
 					c.finish(now, MachineLost)
 				} else {
 					c.machine = Agent{}
+					q.wake()
 				}
 			}
 		}
