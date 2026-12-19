@@ -33,3 +33,87 @@ test("generated app rechecks scope and clears records on refusal", async () => {
   same(flow.state().pieces, {}, "revocation dropped figures");
   same(flow.state().items, [], "revocation dropped records");
 });
+
+test("generated sections bind confirmations to the reviewed action and never retry a write", async () => {
+  const clock = fakePorts().clock;
+  const api = fakeApi({
+    myAccounts: rows({ sessionAccountId: "self", accounts: [{ accountId: "self" }] }),
+    deployableInventory: rows({ records: [{ id: "one", label: "Store" }] }),
+    deployableDetails: rows({ id: "one", hostname: "shop.example", sections: ["release", "undeclared"] }),
+    deployableSection: rows({
+      id: "one",
+      section: "release",
+      revision: "r1",
+      records: [{ id: "pause", label: "Take offline", note: "Visitors will lose access." }],
+    }),
+    deployableChange: rows({ id: "one", applied: "pause" }),
+  });
+  const flow = generatedFlow(apps[0]!, api, { openHome() {}, signOut() {} }, { clock });
+  await settled();
+  async function act(action: string, item?: string) {
+    clock.advance(PAUSE_MS);
+    await flow.act(action, {}, item);
+  }
+  await act("inspect", "one");
+  same(
+    flow.state().items?.map((x) => x.id),
+    ["release"],
+    "only authorized described sections",
+  );
+  await act("explore", "release");
+  await act("choose", "other");
+  same(flow.state().step, "section", "ignore invented operation");
+  await act("choose", "pause");
+  same(flow.state().step, "review", "confirmation required");
+  await act("cancel");
+  same(flow.state().step, "section", "no write on cancel");
+  await act("choose", "pause");
+  await act("apply");
+  await act("apply");
+  same(flow.state().step, "details", "reread after change");
+  const writes = api.calls.filter((x) => x.startsWith("builtin deployableChange("));
+  same(writes.length, 1, "once");
+  same(
+    writes[0],
+    'builtin deployableChange(accountId: "self", siteId: "one", section: "release", operation: "pause", revision: "r1")',
+    "reviewed revision",
+  );
+});
+
+test("generated editor carries only reviewed public settings", async () => {
+  const clock = fakePorts().clock;
+  const api = fakeApi({
+    myAccounts: rows({ sessionAccountId: "self", accounts: [{ accountId: "self" }] }),
+    deployableInventory: rows({ records: [{ id: "one", label: "Store" }] }),
+    deployableDetails: rows({ id: "one", sections: ["settings"] }),
+    deployableSection: rows({
+      id: "one",
+      section: "settings",
+      revision: "r1",
+      records: [{ id: "configure", label: "Set public value", note: "Published immediately" }],
+    }),
+    deployableChange: rows({ id: "one", applied: "configure" }),
+  });
+  const flow = generatedFlow(apps[0]!, api, { openHome() {}, signOut() {} }, { clock });
+  await settled();
+  async function act(action: string, item?: string, values: Record<string, string> = {}) {
+    clock.advance(PAUSE_MS);
+    await flow.act(action, values, item);
+  }
+  await act("inspect", "one");
+  await act("explore", "settings");
+  await act("choose", "configure");
+  same(flow.state().step, "edit", "edit first");
+  await act("prepare", undefined, { field: "bad key", entry: "bad value" });
+  same(flow.state().step, "edit", "invalid value");
+  await act("prepare", undefined, { field: "theme", entry: "dark" });
+  same(flow.state().step, "review", "review before writing");
+  await act("apply", undefined, { entry: "other" });
+  same(
+    api.calls.filter((x) => x.startsWith("builtin deployableChange(")),
+    [
+      'builtin deployableChange(accountId: "self", siteId: "one", section: "settings", operation: "configure", revision: "r1", field: "theme", entry: "dark")',
+    ],
+    "bound inputs",
+  );
+});

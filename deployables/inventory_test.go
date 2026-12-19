@@ -51,3 +51,27 @@ func TestReadOnlyInventory(t *testing.T) {
 		t.Fatal("other account statistics")
 	}
 }
+
+func TestStoreViewRequiresSameAccountAndNoSecretReferences(t *testing.T) {
+	const account = "v1:accounts:account:self"
+	owner := "self"
+	r := inventoryReader{can: func(s string) bool { return s == partPrefix+"store" }, read: func(_ context.Context, name string, args map[string]any) ([]map[string]any, error) {
+		if name == "siteById" {
+			return []map[string]any{{"id": "v1:deployables:site:web", "accountId": account, "binding": map[string]any{"storeId": "store"}}}, nil
+		}
+		return []map[string]any{{"id": "v1:deployables:store:store", "accountId": owner, "domain": "store.example", "storefrontTokenRef": "excluded"}}, nil
+	}}
+	args := map[string]any{"section": "stores", "siteId": "web"}
+	v, err := r.section(context.Background(), account, args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ := json.Marshal(v)
+	if strings.Contains(string(data), "excluded") || !strings.Contains(string(data), "store.example") {
+		t.Fatal("wrong projection")
+	}
+	owner = "other"
+	if _, err := r.section(context.Background(), account, args); err == nil {
+		t.Fatal("other account")
+	}
+}

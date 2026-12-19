@@ -1,0 +1,408 @@
+package deployables
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"os"
+	"path"
+	"regexp"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/MemQL/Engine/component/auth"
+	"github.com/MemQL/Engine/component/language/parser"
+	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/deployables/sites"
+)
+
+// Only the display projection crosses the wire. The statement and all its
+// operands come from fresh authorized rows, including on confirmation.
+type operationPage struct {
+	ID       string            `json:"id"`
+	Section  string            `json:"section"`
+	Host     string            `json:"hostname"`
+	Revision string            `json:"revision"`
+	Facts    []inventoryRecord `json:"facts"`
+	Records  []inventoryRecord `json:"records"`
+	Links    []inventoryRecord `json:"links"`
+	changes  map[string]operation
+}
+type operation struct {
+	name, concept, id string
+	at                time.Time
+	fields            map[string]any
+}
+
+func (v *operationPage) fact(label, value string) {
+	if value != "" {
+		v.Facts = append(v.Facts, inventoryRecord{fmt.Sprint(len(v.Facts)), label, value})
+	}
+}
+func (v *operationPage) change(row map[string]any, id, label, note, name string, fields map[string]any) {
+	at := rowTime(row, "createdAt")
+	if at.IsZero() || os.Getenv("MEMQL_GENERATED_CHANGES") != "on" {
+		return
+	}
+	full := siteText(row, "id")
+	concept, _, ok := strings.Cut(full, ":")
+	if !ok || concept != "v1" {
+		return
+	}
+	v.changes[id] = operation{name, full[:strings.LastIndex(full, ":")], full, at, fields}
+	v.Records = append(v.Records, inventoryRecord{id, label, note})
+}
+
+var publicSetting = regexp.MustCompile("^[a-zA-Z][a-zA-Z0-9_]{0,63}$")
+var publicValue = regexp.MustCompile("^[a-zA-Z0-9:/_.-]{1,128}$")
+
+func (v *operationPage) apply(ctx context.Context, args map[string]any, p *publisher) (map[string]any, error) {
+	op := siteText(args, "operation")
+	cmd, ok := v.changes[op]
+	if !ok || v.Revision == "" || v.Revision != siteText(args, "revision") {
+		return nil, inventoryDenied
+	}
+	field, entry := siteText(args, "field"), siteText(args, "entry")
+	switch op {
+	case "configure", "configureTest":
+		if !publicSetting.MatchString(field) || strings.HasSuffix(field, "Ref") || !publicValue.MatchString(entry) {
+			return nil, memql.ErrInvalidArgument
+		}
+		settings, _ := cmd.fields["settings"].(map[string]any)
+		next := maps.Clone(settings)
+		if next == nil {
+			next = map[string]any{}
+		}
+		next[field] = entry
+		cmd.fields["settings"] = next
+	case "bind", "bindTest":
+		if field != "" || !inventoryID.MatchString(entry) {
+			return nil, memql.ErrInvalidArgument
+		}
+		cmd.fields["storeId"] = entry
+	default:
+		if field != "" || entry != "" {
+			return nil, memql.ErrInvalidArgument
+		}
+	}
+	q, err := parser.RenderCall(cmd.name, cmd.fields)
+	if err != nil {
+		return nil, err
+	}
+	// The deployment pipeline locks the package, claims a parked run once
+	// and renews its source fence after each of its own package writes.
+	if cmd.name != "builtin packageDeploy" {
+		ctx = memql.ContextWithRowVersionFence(ctx, cmd.concept, cmd.id, cmd.at)
+	}
+	result, err := p.engine.Execute(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	if cmd.name == "builtin packageDeploy" {
+		if result == nil {
+			return nil, memql.ErrInvalidArgument
+		}
+		rows := memql.MaterializeRows(result.OutputPayload())
+		if len(rows) != 1 || siteText(rows[0], "status") != map[string]string{"analyze": "awaiting_confirm", "build": "succeeded"}[op] {
+			return nil, memql.ErrInvalidArgument
+		}
+	}
+	return map[string]any{"id": v.ID, "applied": op}, nil
+}
+
+func (r inventoryReader) section(ctx context.Context, account string, args map[string]any) (*operationPage, error) {
+	id, section, selection := siteText(args, "siteId"), siteText(args, "section"), siteText(args, "selection")
+	s, err := r.site(ctx, account, id)
+	if err != nil {
+		return nil, err
+	}
+	full, host := siteText(s, "id"), siteText(s, "hostname")
+	v := &operationPage{ID: id, Host: host, Section: section, Records: []inventoryRecord{}, Facts: []inventoryRecord{}, Links: []inventoryRecord{}, changes: map[string]operation{}}
+	can := func(part string) bool { return r.can != nil && r.can(partPrefix+part) }
+	version := func(ref string) string {
+		if prefix, ok := sites.BundlePrefix(full, ref); ok {
+			return path.Base(prefix)
+		}
+		return ""
+	}
+	current, staged := version(siteText(s, "bundleRef")), version(siteText(s, "candidateRef"))
+	status := siteText(s, "status")
+	revision := []string{full, section, selection, rowTime(s, "createdAt").UTC().Format(time.RFC3339Nano)}
+	if selection != "" && section != "history" {
+		return nil, inventoryDenied
+	}
+	switch section {
+	case "release":
+		v.fact("Status", status)
+		v.fact("Production", current)
+		v.fact("Sandbox", staged)
+		if validateGeneratedHost(host, siteDomain()) == nil {
+			if current != "" && status == "live" {
+				v.Links = append(v.Links, inventoryRecord{"public", "Visit website", host})
+			}
+			if staged != "" && r.preview && can("preview") && status != "archived" {
+				v.Links = append(v.Links, inventoryRecord{"sandbox", "Open private sandbox", sites.SandboxHost(host)})
+			}
+		}
+		if can("publish") && status != "archived" {
+			if status == "live" {
+				v.change(s, "pause", "Take offline", "Visitors will lose access to this website.", "mutation updateSiteStatus", map[string]any{"siteId": full, "status": "disabled"})
+			} else if current != "" && (status == "disabled" || status == "draft") {
+				v.change(s, "resume", "Go live", "Serve version "+current+" to visitors.", "mutation updateSiteStatus", map[string]any{"siteId": full, "status": "live"})
+			}
+			if staged != "" && staged != current && siteText(s, "packageId") != "" && siteText(s, "packageDeployableName") != "" {
+				v.change(s, "promote", "Publish staged version", "Replace production with "+staged+" and clear the staged version. Site status stays unchanged.", "builtin packagePublishSiteVersion", map[string]any{"siteId": full, "deployable": s["packageDeployableName"], "packageId": s["packageId"], "candidateRef": s["candidateRef"], "action": "promote"})
+			}
+		}
+	case "settings":
+		if !can("preview") && !can("publish") {
+			return nil, inventoryDenied
+		}
+		for _, item := range []struct{ part, key, label string }{{"publish", "settings", "Production keys"}, {"preview", "sandboxSettings", "Sandbox keys"}} {
+			if !can(item.part) {
+				continue
+			}
+			m, ok := s[item.key].(map[string]any)
+			if !ok && s[item.key] != nil {
+				return nil, inventoryDenied
+			}
+			if status != "archived" {
+				action, name := "configure", "mutation updateSiteSettings"
+				if item.part == "preview" {
+					action, name = "configureTest", "mutation updateSiteSandboxSettings"
+				}
+				v.change(s, action, "Set "+strings.ToLower(strings.TrimSuffix(item.label, " keys"))+" value", "Add or replace one public runtime setting. Never enter a secret.", name, map[string]any{"siteId": full, "settings": m})
+			}
+			keys := []string{}
+			for k := range m {
+				if inventoryID.MatchString(k) {
+					keys = append(keys, k)
+				}
+			}
+			sort.Strings(keys)
+			v.fact(item.label, strings.Join(keys, ", "))
+		}
+		if can("publish") {
+			open := s["shopperForms"] == true
+			v.fact("Shopper forms and reads", map[bool]string{true: "On", false: "Off"}[open])
+			if status != "archived" {
+				v.change(s, map[bool]string{true: "close", false: "open"}[open], map[bool]string{true: "Disable forms and reads", false: "Enable forms and reads"}[open], "Affects all registered shopper endpoints on the website and its sandbox.", "mutation updateSiteShopperForms", map[string]any{"siteId": full, "shopperForms": !open})
+			}
+		}
+	case "wholesale":
+		if !r.wholesale {
+			return nil, inventoryDenied
+		}
+		binding, _ := s["binding"].(map[string]any)
+		store := memql.BareShortId(siteText(binding, "storeId"))
+		if store == "" {
+			return nil, inventoryDenied
+		}
+		settings, err := r.read(ctx, "wholesaleSettingsById", map[string]any{"settingsId": store})
+		if err != nil {
+			return nil, err
+		}
+		if len(settings) == 0 {
+			v.fact("Applications", "No visible program")
+			break
+		}
+		program := settings[0]
+		belongs := func(row map[string]any) bool {
+			return siteText(row, "siteId") == id && siteText(row, "storeId") == store && siteText(row, "accountId") == account
+		}
+		if len(settings) != 1 || !belongs(program) {
+			return nil, inventoryDenied
+		}
+		open := program["applicationsOpen"] == true
+		revision = append(revision, store, rowTime(program, "createdAt").UTC().Format(time.RFC3339Nano))
+		v.fact("Applications", map[bool]string{true: "Open", false: "Closed"}[open])
+		v.fact("Site forms", map[bool]string{true: "On", false: "Off"}[s["shopperForms"] == true])
+		apps, err := r.read(ctx, "applicationsForStore", map[string]any{"storeId": store})
+		if err != nil {
+			return nil, err
+		}
+		count := 0
+		for _, app := range apps {
+			if belongs(app) {
+				count++
+			}
+		}
+		v.fact("From this website in the latest 51 visible submissions", fmt.Sprint(count))
+		caller, ok := auth.AccessFromContext(ctx)
+		if ok && caller != nil && auth.IsClusterOperator(caller.Role) && r.can != nil && r.can("app:wholesale/manage") && status != "archived" {
+			v.change(program, map[bool]string{true: "close", false: "open"}[open], map[bool]string{true: "Close wholesale intake", false: "Open wholesale intake"}[open], "Changes intake for the bound production store. Existing submissions and declared fields are preserved.", "builtin wholesaleSetSettings", map[string]any{"storeId": store, "siteId": id, "applicationsOpen": !open})
+		}
+	case "stores":
+		if !can("store") {
+			return nil, inventoryDenied
+		}
+		for _, item := range []struct{ key, label string }{{"binding", "Production"}, {"previewBinding", "Sandbox"}} {
+			b, _ := s[item.key].(map[string]any)
+			if status != "archived" && siteText(s, "kind") == "shopify_storefront" {
+				action, name := "bind", "mutation updateSiteStoreBinding"
+				if item.key == "previewBinding" {
+					action, name = "bindTest", "mutation updateSitePreviewBinding"
+				}
+				v.change(s, action, "Change "+strings.ToLower(item.label)+" store", "Enter an existing store ID. This changes the store used by "+strings.ToLower(item.label)+" immediately.", name, map[string]any{"siteId": full})
+			}
+			store := siteText(b, "storeId")
+			if store == "" {
+				v.fact(item.label, "Unbound")
+				continue
+			}
+			rows, err := r.read(ctx, "storeById", map[string]any{"storeId": store})
+			if err != nil {
+				return nil, err
+			}
+			if len(rows) != 1 {
+				return nil, inventoryDenied
+			}
+			owner, err := memql.BareAccountID(siteText(rows[0], "accountId"))
+			if err != nil || !sameSiteID(siteText(rows[0], "id"), store) || "v1:accounts:account:"+owner != account {
+				return nil, inventoryDenied
+			}
+			v.fact(item.label, siteText(rows[0], "domain"))
+			v.fact(item.label+" API", siteText(rows[0], "apiVersion"))
+		}
+	case "domains":
+		rows, err := r.read(ctx, "customDomainsForSite", map[string]any{"siteId": full})
+		if err != nil {
+			return nil, err
+		}
+		for _, d := range rows {
+			owner, err := memql.BareAccountID(siteText(d, "accountId"))
+			if err != nil || "v1:accounts:account:"+owner != account || siteText(d, "siteId") != full {
+				return nil, inventoryDenied
+			}
+			state := siteText(d, "status")
+			if reason := siteText(d, "failureReason"); reason != "" {
+				state += " · " + reason
+			}
+			v.fact(siteText(d, "hostname"), state)
+		}
+	case "source", "history":
+		pkg := siteText(s, "packageId")
+		if pkg == "" {
+			return nil, inventoryDenied
+		}
+		rows, err := r.read(ctx, "packageById", map[string]any{"packageId": pkg})
+		if err != nil {
+			return nil, err
+		}
+		if len(rows) != 1 || siteText(rows[0], "id") != pkg || siteText(rows[0], "accountId") != account {
+			return nil, inventoryDenied
+		}
+		source := rows[0]
+		revision = append(revision, pkg, rowTime(source, "createdAt").UTC().Format(time.RFC3339Nano))
+		if section == "source" {
+			v.fact("Package", siteText(source, "name"))
+			v.fact("Source", siteText(source, "sourceKind"))
+			v.fact("Branch", siteText(source, "repoRef"))
+			v.fact("Upstream", siteText(source, "latestKnownVersion"))
+			v.fact("Deployed", siteText(source, "deployedVersion"))
+			auto := source["autoDeploy"] == true
+			v.fact("Automatic builds", map[bool]string{true: "On", false: "Off"}[auto])
+			if can("deploy") && status != "archived" {
+				runs, err := r.read(ctx, "packageDeployments", map[string]any{"packageId": pkg})
+				if err != nil {
+					return nil, err
+				}
+				available := true
+				if len(runs) > 0 {
+					if siteText(runs[0], "accountId") != account || siteText(runs[0], "packageId") != pkg {
+						return nil, inventoryDenied
+					}
+					revision = append(revision, siteText(runs[0], "id"), siteText(runs[0], "status"))
+					switch siteText(runs[0], "status") {
+					case "succeeded", "failed", "abandoned":
+					default:
+						available = false
+					}
+				}
+				if available {
+					v.change(source, "analyze", "Analyze latest source", "Fetch the latest revision for the package and wait for confirmation in Versions and builds.", "builtin packageDeploy", map[string]any{"packageId": pkg})
+				}
+			}
+			caller, ok := auth.AccessFromContext(ctx)
+			if ok && (caller.IsClusterOwner() || sameSourceOwner(caller.UserId, siteText(source, "ownerUserId"))) && r.can != nil && r.can("app:pipelines/repositories") {
+				v.change(source, "automation", map[bool]string{true: "Stop automatic builds", false: "Enable automatic builds"}[auto], "This changes the update policy for the entire package.", "builtin packageSetAutoDeploy", map[string]any{"packageId": pkg, "autoDeploy": !auto})
+			}
+			break
+		}
+		runs, err := r.read(ctx, "packageDeployments", map[string]any{"packageId": pkg})
+		if err != nil {
+			return nil, err
+		}
+		found := false
+		for _, run := range runs {
+			if siteText(run, "accountId") != account || siteText(run, "packageId") != pkg {
+				return nil, inventoryDenied
+			}
+			key := strings.TrimPrefix(siteText(run, "id"), "v1:deployables:packageDeployment:")
+			if !inventoryID.MatchString(key) {
+				return nil, inventoryDenied
+			}
+			state, commit := siteText(run, "status"), siteText(run, "sourceVersion")
+			if selection == "" {
+				v.Records = append(v.Records, inventoryRecord{key, state, commit + " · " + siteText(run, "startedAt")})
+				continue
+			}
+			if selection != key {
+				continue
+			}
+			found = true
+			revision = append(revision, key, rowTime(run, "createdAt").UTC().Format(time.RFC3339Nano))
+			v.fact("Result", state)
+			v.fact("Source revision", commit)
+			v.fact("Started", siteText(run, "startedAt"))
+			v.fact("Finished", siteText(run, "finishedAt"))
+			v.fact("Trigger", map[bool]string{true: "Automatic", false: "Manual"}[run["automatic"] == true])
+			report, _ := run["report"].(map[string]any)
+			plans, _ := report["deployables"].([]any)
+			if len(plans) == 1 {
+				plan, _ := plans[0].(map[string]any)
+				if siteText(plan, "name") == siteText(s, "packageDeployableName") && siteText(plan, "kind") == siteText(s, "kind") {
+					v.fact("Build plan", siteText(plan, "buildPlan"))
+					v.fact("Output", siteText(plan, "output"))
+					if state == "awaiting_confirm" && can("deploy") && status != "archived" && report["ok"] == true && commit != "" {
+						v.change(source, "build", "Build and stage", "Build revision "+commit+" and replace the private candidate. Production remains unchanged.", "builtin packageDeploy", map[string]any{"packageId": pkg, "deploymentId": run["id"], "confirm": true})
+					}
+				}
+			}
+			if run["buildLogTail"] != nil && siteText(run, "buildLogTail") != "" {
+				v.fact("Build log", "Available to the build operator")
+			}
+			outcomes, _ := run["deployables"].([]any)
+			for _, o := range outcomes {
+				item, _ := o.(map[string]any)
+				if !sameSiteID(full, siteText(item, "siteId")) {
+					continue
+				}
+				ref := siteText(item, "bundleRef")
+				if ref == "" {
+					ref = siteText(item, "candidateRef")
+				}
+				old := version(ref)
+				if old == "" {
+					continue
+				}
+				v.fact("Built version", old)
+				if can("publish") && state == "succeeded" && old != current && old != staged && current != "" && status != "archived" {
+					v.change(s, "restore", "Restore this version", "Replace production "+current+" with "+old+". Site status stays unchanged.", "mutation updateSiteBundle", map[string]any{"siteId": full, "bundleRef": ref})
+				}
+				break
+			}
+		}
+		if selection != "" && !found {
+			return nil, inventoryDenied
+		}
+	default:
+		return nil, inventoryDenied
+	}
+	raw, _ := json.Marshal(revision)
+	v.Revision = fmt.Sprintf("%x", sha256.Sum256(raw))
+	return v, nil
+}

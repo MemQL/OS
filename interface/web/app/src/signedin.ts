@@ -399,7 +399,7 @@ export function startSignedIn(
       when(() => {
         if (loaded) pickAgain(loaded, p, back, back === "/" && p.card === "checkin");
       })();
-    const flow = app ? generatedFlow(app, api, { openHome: goTo("/"), signOut: signOutOf(mine) }, options) :
+    const flow = app ? generatedFlow(app, api, { ownHost:deps.ownHost, leave:(address)=>when(()=>deps.leave(address))(), openHome: goTo("/"), signOut: signOutOf(mine) }, options) :
       sandbox && link !== null
         ? sandboxFlow(api, link, { leave: (address) => when(() => deps.leave(address))(), openHome: goTo("/"), signOut: signOutOf(mine) }, { clock: deps.clock })
         : screens

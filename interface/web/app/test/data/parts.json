@@ -1111,6 +1111,211 @@
               "weight": "quiet",
               "does": "home"
             }
+          ],
+          "collection": {
+            "id": "sections",
+            "label": "Explore",
+            "empty": "No additional sections available.",
+            "actions": [
+              {
+                "id": "explore",
+                "label": "Open",
+                "weight": "secondary",
+                "does": "explore"
+              }
+            ]
+          }
+        },
+        {
+          "id": "section",
+          "title": "Website",
+          "facts": [
+            {
+              "id": "hostname",
+              "label": "Website"
+            },
+            {
+              "id": "category",
+              "label": "Section"
+            }
+          ],
+          "actions": [
+            {
+              "id": "parent",
+              "label": "Back",
+              "weight": "secondary",
+              "does": "parent"
+            },
+            {
+              "id": "reload",
+              "label": "Refresh",
+              "weight": "secondary",
+              "does": "reload"
+            },
+            {
+              "id": "home",
+              "label": "Home",
+              "weight": "quiet",
+              "does": "home"
+            }
+          ],
+          "collection": {
+            "id": "entries",
+            "label": "Details and actions",
+            "empty": "No entries available.",
+            "actions": [
+              {
+                "id": "choose",
+                "label": "Review",
+                "weight": "secondary",
+                "does": "choose"
+              }
+            ]
+          }
+        },
+        {
+          "id": "edit",
+          "title": "Public setting",
+          "facts": [
+            {
+              "id": "hostname",
+              "label": "Website"
+            },
+            {
+              "id": "change",
+              "label": "Change"
+            },
+            {
+              "id": "effect",
+              "label": "Effect"
+            }
+          ],
+          "notices": [
+            {
+              "id": "invalid",
+              "tone": "problem",
+              "text": "Check the setting name and public value."
+            }
+          ],
+          "fields": [
+            {
+              "id": "field",
+              "label": "Name",
+              "kind": "text",
+              "required": true,
+              "hint": "Start with a letter. Use letters, digits or underscores."
+            },
+            {
+              "id": "entry",
+              "label": "Public value",
+              "kind": "text",
+              "required": true,
+              "hint": "Up to 128 letters, digits, dots, dashes, underscores, colons or slashes."
+            }
+          ],
+          "actions": [
+            {
+              "id": "prepare",
+              "label": "Review",
+              "weight": "primary",
+              "does": "prepare"
+            },
+            {
+              "id": "cancel",
+              "label": "Cancel",
+              "weight": "secondary",
+              "does": "cancel"
+            }
+          ]
+        },
+        {
+          "id": "value",
+          "title": "Choose destination",
+          "facts": [
+            {
+              "id": "hostname",
+              "label": "Website"
+            },
+            {
+              "id": "change",
+              "label": "Change"
+            },
+            {
+              "id": "effect",
+              "label": "Effect"
+            }
+          ],
+          "notices": [
+            {
+              "id": "invalid",
+              "tone": "problem",
+              "text": "Use the short ID of an existing store."
+            }
+          ],
+          "fields": [
+            {
+              "id": "entry",
+              "label": "Store ID",
+              "kind": "text",
+              "required": true
+            }
+          ],
+          "actions": [
+            {
+              "id": "prepare",
+              "label": "Review",
+              "weight": "primary",
+              "does": "prepare"
+            },
+            {
+              "id": "cancel",
+              "label": "Cancel",
+              "weight": "secondary",
+              "does": "cancel"
+            }
+          ]
+        },
+        {
+          "id": "review",
+          "title": "Review change",
+          "lead": "Confirm only after checking the website and the effect below.",
+          "facts": [
+            {
+              "id": "hostname",
+              "label": "Website"
+            },
+            {
+              "id": "change",
+              "label": "Change"
+            },
+            {
+              "id": "effect",
+              "label": "Effect"
+            },
+            {
+              "id": "input",
+              "label": "New value"
+            }
+          ],
+          "actions": [
+            {
+              "id": "apply",
+              "label": "Confirm change",
+              "weight": "primary",
+              "does": "apply"
+            },
+            {
+              "id": "cancel",
+              "label": "Cancel",
+              "weight": "secondary",
+              "does": "cancel"
+            },
+            {
+              "id": "home",
+              "label": "Home",
+              "weight": "quiet",
+              "does": "home"
+            }
           ]
         },
         {
@@ -1200,7 +1405,7 @@
             {
               "id": "server",
               "tone": "problem",
-              "text": "The data could not be read."
+              "text": "Check the current state before trying again."
             },
             {
               "id": "unreachable",
@@ -1234,16 +1439,17 @@
   "versions": {
     "deployables/sites": [
       {
-        "id": "f9867017dcd503feb5a6d3f30dd0c3e10722a4709c74171804c6d16caf9e740c",
+        "id": "ea1e9de3835fc93b3fbfc0dcc1fb9ae20448d4e47a0b7ad446b8634606a41e71",
         "arrangement": {
           "format": 1,
           "screen": "deployables/sites",
-          "shape": "a3f3da4db61cc5eb27da2cb2219db379be46050f6f197c4485216711a2e21fcb",
+          "shape": "ae13aaad0b0d833ed79481e0917a25afe5bdba5fa0a63be31f300928b0e87a87",
           "frame": "center",
           "regions": {
             "main": [
               "brand",
               "title",
+              "lead",
               "facts",
               "figures",
               "notices",
@@ -1283,17 +1489,18 @@
         }
       },
       {
-        "id": "b97659761fbf058f11cab601e6d9054c7a3e66e152790b4790a0cb38d4a2c559",
+        "id": "261b6badbd6e9987076474dd75b6ff95951e524fda978c2f063b74315f6c2699",
         "arrangement": {
           "format": 1,
           "screen": "deployables/sites",
-          "shape": "a3f3da4db61cc5eb27da2cb2219db379be46050f6f197c4485216711a2e21fcb",
+          "shape": "ae13aaad0b0d833ed79481e0917a25afe5bdba5fa0a63be31f300928b0e87a87",
           "frame": "center",
           "regions": {
             "main": [
               "brand",
               "notices",
               "title",
+              "lead",
               "facts",
               "figures",
               "fields",
@@ -1332,11 +1539,11 @@
         }
       },
       {
-        "id": "5008366ceb31ec512eb6c0130d659f2fc4bdf66825f98c7d2d7e346d1de7d0d3",
+        "id": "3844b09847bab4af75a825be55b51248986c61be199c862a8bab8189e803342b",
         "arrangement": {
           "format": 1,
           "screen": "deployables/sites",
-          "shape": "a3f3da4db61cc5eb27da2cb2219db379be46050f6f197c4485216711a2e21fcb",
+          "shape": "ae13aaad0b0d833ed79481e0917a25afe5bdba5fa0a63be31f300928b0e87a87",
           "frame": "split",
           "regions": {
             "aside": [
@@ -1344,6 +1551,7 @@
             ],
             "main": [
               "title",
+              "lead",
               "facts",
               "figures",
               "notices",
@@ -1383,11 +1591,11 @@
         }
       },
       {
-        "id": "c688420e6ecedbdf9e451acd80f1a66b71e8cb1d4bbc42367d4d3ef1a3bb18f0",
+        "id": "c02f12a83327db3ff494fe2201c8d3e5d53a10e576423e75645a1a2b9cf1e7ea",
         "arrangement": {
           "format": 1,
           "screen": "deployables/sites",
-          "shape": "a3f3da4db61cc5eb27da2cb2219db379be46050f6f197c4485216711a2e21fcb",
+          "shape": "ae13aaad0b0d833ed79481e0917a25afe5bdba5fa0a63be31f300928b0e87a87",
           "frame": "split",
           "regions": {
             "aside": [
@@ -1395,6 +1603,7 @@
             ],
             "main": [
               "title",
+              "lead",
               "facts",
               "figures",
               "notices",
@@ -1434,11 +1643,11 @@
         }
       },
       {
-        "id": "dbb79eb004cb58cd958d65ed076d7c65d5eb3798bd23a9b206ee1a29ebb0a5f7",
+        "id": "771212ce4ce85f8fb06caeeb595fbaf779cddc64d96defd432ced333b611dd7b",
         "arrangement": {
           "format": 1,
           "screen": "deployables/sites",
-          "shape": "a3f3da4db61cc5eb27da2cb2219db379be46050f6f197c4485216711a2e21fcb",
+          "shape": "ae13aaad0b0d833ed79481e0917a25afe5bdba5fa0a63be31f300928b0e87a87",
           "frame": "top",
           "regions": {
             "bar": [
@@ -1446,6 +1655,7 @@
             ],
             "main": [
               "title",
+              "lead",
               "facts",
               "figures",
               "notices",
@@ -1485,11 +1695,11 @@
         }
       },
       {
-        "id": "b9a54d50ae3d11e752d26b8892eab682c7caff3e1c423dc944951bb0f8fff7eb",
+        "id": "6b3a9132a85ce5908aca4451fd22ca3030253c643b4417b42fc0cbce916d97b0",
         "arrangement": {
           "format": 1,
           "screen": "deployables/sites",
-          "shape": "a3f3da4db61cc5eb27da2cb2219db379be46050f6f197c4485216711a2e21fcb",
+          "shape": "ae13aaad0b0d833ed79481e0917a25afe5bdba5fa0a63be31f300928b0e87a87",
           "frame": "top",
           "regions": {
             "bar": [
@@ -1498,6 +1708,7 @@
             "main": [
               "notices",
               "title",
+              "lead",
               "facts",
               "figures",
               "fields",
@@ -1536,11 +1747,11 @@
         }
       },
       {
-        "id": "02ef179cc4e15b328eea67bf5c70bbe8495557c02c211e5ffa1903362db01a83",
+        "id": "3eb3a58f30d6bba40d0548cbffc2e702435ae2fdacc6e5585eb4b2a348ab8dfe",
         "arrangement": {
           "format": 1,
           "screen": "deployables/sites",
-          "shape": "a3f3da4db61cc5eb27da2cb2219db379be46050f6f197c4485216711a2e21fcb",
+          "shape": "ae13aaad0b0d833ed79481e0917a25afe5bdba5fa0a63be31f300928b0e87a87",
           "frame": "full",
           "regions": {
             "backdrop": [
@@ -1548,6 +1759,7 @@
             ],
             "main": [
               "title",
+              "lead",
               "facts",
               "figures",
               "notices",
@@ -1587,17 +1799,18 @@
         }
       },
       {
-        "id": "2f9dfb35b75f0abc558943bd82bf140ffa59910b5136326a42602e21d085df8e",
+        "id": "51fe743a9413f613d60c33e3fdedf3d4abcde7bc7939b81b3a30129fd149ed29",
         "arrangement": {
           "format": 1,
           "screen": "deployables/sites",
-          "shape": "a3f3da4db61cc5eb27da2cb2219db379be46050f6f197c4485216711a2e21fcb",
+          "shape": "ae13aaad0b0d833ed79481e0917a25afe5bdba5fa0a63be31f300928b0e87a87",
           "frame": "full",
           "regions": {
             "backdrop": [],
             "main": [
               "brand",
               "title",
+              "lead",
               "facts",
               "figures",
               "notices",

@@ -255,6 +255,29 @@ func TestCustomDomainLive(t *testing.T) {
 	if one(owner, "builtin deployableDetails", scope)["domains"] != "www.shop.example" {
 		t.Fatal("missing domain")
 	}
+	section := map[string]any{"accountId": "self", "siteId": siteID, "section": "release"}
+	t.Setenv("MEMQL_GENERATED_CHANGES", "on")
+	controls := one(owner, "builtin deployableSection", section)
+	if !strings.Contains(fmt.Sprint(controls["records"]), "pause") {
+		t.Fatal("missing authorized action")
+	}
+	change := map[string]any{"accountId": "self", "siteId": siteID, "section": "release", "revision": controls["revision"], "operation": "pause"}
+	if _, err := exec(owner, "builtin deployableChange", map[string]any{"accountId": "self", "siteId": siteID, "section": "release", "revision": "stale", "operation": "pause"}); err == nil {
+		t.Fatal("stale change accepted")
+	}
+	if one(owner, "builtin deployableChange", change)["applied"] != "pause" {
+		t.Fatal("pause failed")
+	}
+	if _, err := exec(owner, "builtin deployableChange", change); err == nil {
+		t.Fatal("replayed change")
+	}
+	change["revision"] = one(owner, "builtin deployableSection", section)["revision"]
+	change["operation"] = "resume"
+	if one(owner, "builtin deployableChange", change)["applied"] != "resume" {
+		t.Fatal("resume failed")
+	}
+	change["operation"] = "pause"
+	change["revision"] = one(owner, "builtin deployableSection", section)["revision"]
 	scope["metric"] = "requests"
 	deadline := time.Now().Add(35 * time.Second)
 	for {
@@ -283,6 +306,9 @@ func TestCustomDomainLive(t *testing.T) {
 		if _, err := exec(viewer, "builtin deployableInventory", inventory); err == nil {
 			t.Fatal("outsider saw inventory")
 		}
+		if _, err := exec(viewer, "builtin deployableSection", section); err == nil {
+			t.Fatal("outsider saw controls")
+		}
 		if _, err := exec(viewer, "builtin deployableHealth", scope); err == nil {
 			t.Fatal("outsider saw measurements")
 		}
@@ -293,6 +319,9 @@ func TestCustomDomainLive(t *testing.T) {
 	viewer.connect(t, ctx, api)
 	if records := fmt.Sprint(one(viewer, "builtin deployableInventory", inventory)["records"]); !strings.Contains(records, siteID) {
 		t.Fatal("inventory lacks standalone site")
+	}
+	if _, err := exec(viewer, "builtin deployableChange", change); err == nil {
+		t.Fatal("viewer changed live status")
 	}
 	details := one(viewer, "builtin deployableDetails", map[string]any{"accountId": "self", "siteId": siteID})
 	if details["domains"] != "" || details["settings"] != nil || details["hostname"] != "domains-shop.example.test" {

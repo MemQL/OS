@@ -7,6 +7,23 @@
     "inventory": "deployableInventory",
     "details": "deployableDetails",
     "statistics": "deployableHealth",
+    "section": "deployableSection",
+    "change": "deployableChange",
+    "editors": [
+      { "id": "configure", "pair": true },
+      { "id": "configureTest", "pair": true },
+      { "id": "bind", "pair": false },
+      { "id": "bindTest", "pair": false }
+    ],
+    "sections": [
+      { "id": "release", "label": "Production and sandbox" },
+      { "id": "history", "label": "Versions and builds", "detail": "Build attempt" },
+      { "id": "source", "label": "Source and automation" },
+      { "id": "domains", "label": "Domains and verification" },
+      { "id": "stores", "label": "Store connections" },
+      { "id": "wholesale", "label": "Wholesale intake" },
+      { "id": "settings", "label": "Application settings" }
+    ],
     "record": "Website",
     "plural": "Websites",
     "measure": "Website statistics",

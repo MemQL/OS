@@ -15,8 +15,11 @@ import (
 )
 
 type inventoryReader struct {
-	read   func(context.Context, string, map[string]any) ([]map[string]any, error)
-	health func(context.Context, string, string, string) (map[string]any, error)
+	wholesale bool
+	can       func(string) bool
+	preview   bool
+	read      func(context.Context, string, map[string]any) ([]map[string]any, error)
+	health    func(context.Context, string, string, string) (map[string]any, error)
 }
 type inventoryRecord struct {
 	ID    string `json:"id"`
@@ -77,13 +80,26 @@ func (p *publisher) inventoryCall(op string) func(context.Context, map[string]an
 				return nil, err
 			}
 			return memql.MaterializeRows(result.OutputPayload()), nil
-		}, health: p.health}
+		}, health: p.health, wholesale: p.capable(ctx, account, "read", "app:wholesale"), preview: sandboxMember(memberships, account), can: func(resource string) bool { return p.capable(ctx, account, "execute", resource) }}
 		var data any
 		switch op {
 		case "inventory":
 			data, err = r.list(ctx, account, siteText(args, "after"))
 		case "details":
 			data, err = r.one(ctx, account, siteText(args, "siteId"), "")
+		case "section", "change":
+			var page *operationPage
+			page, err = r.section(ctx, account, args)
+			if err == nil {
+				if op == "section" {
+					data = page
+				} else {
+					if err := failures.Err(); err != nil {
+						return nil, err
+					}
+					data, err = page.apply(ctx, args, p)
+				}
+			}
 		case "health":
 			metric := siteText(args, "metric")
 			if metric == "" {
@@ -137,7 +153,7 @@ func (r inventoryReader) list(ctx context.Context, account, after string) (inven
 	return out, nil
 }
 
-func (r inventoryReader) one(ctx context.Context, account, id, metric string) (map[string]any, error) {
+func (r inventoryReader) site(ctx context.Context, account, id string) (map[string]any, error) {
 	if !inventoryID.MatchString(id) {
 		return nil, inventoryDenied
 	}
@@ -149,7 +165,14 @@ func (r inventoryReader) one(ctx context.Context, account, id, metric string) (m
 	if len(rows) != 1 || siteText(rows[0], "id") != full || siteText(rows[0], "accountId") != account {
 		return nil, inventoryDenied
 	}
-	s := rows[0]
+	return rows[0], nil
+}
+func (r inventoryReader) one(ctx context.Context, account, id, metric string) (map[string]any, error) {
+	s, err := r.site(ctx, account, id)
+	if err != nil {
+		return nil, err
+	}
+	full := siteText(s, "id")
 	out := map[string]any{"id": id, "hostname": siteText(s, "hostname")}
 	if metric != "" {
 		if r.health == nil {
@@ -163,6 +186,16 @@ func (r inventoryReader) one(ctx context.Context, account, id, metric string) (m
 			out[key] = data[key]
 		}
 		return out, nil
+	}
+	sections := []string{"release"}
+	if b, _ := s["binding"].(map[string]any); r.wholesale && siteText(b, "storeId") != "" {
+		sections = append(sections, "wholesale")
+	}
+	if r.can != nil && r.can(partPrefix+"store") {
+		sections = append(sections, "stores")
+	}
+	if r.can != nil && (r.can(partPrefix+"publish") || r.can(partPrefix+"preview")) {
+		sections = append(sections, "settings")
 	}
 	for _, k := range []string{"status", "kind"} {
 		out[k] = siteText(s, k)
@@ -178,6 +211,9 @@ func (r inventoryReader) one(ctx context.Context, account, id, metric string) (m
 	if err != nil {
 		return nil, err
 	}
+	if len(domains) > 0 {
+		sections = append(sections, "domains")
+	}
 	var hosts []string
 	for _, d := range domains {
 		owner, err := memql.BareAccountID(siteText(d, "accountId"))
@@ -192,6 +228,7 @@ func (r inventoryReader) one(ctx context.Context, account, id, metric string) (m
 			return nil, err
 		}
 		if len(source) == 1 && siteText(source[0], "id") == pkg && siteText(source[0], "accountId") == account {
+			sections = append(sections, "source", "history")
 			out["source"] = siteText(source[0], "repoRef")
 			runs, err := r.read(ctx, "packageDeployments", map[string]any{"packageId": pkg})
 			if err != nil {
@@ -202,5 +239,6 @@ func (r inventoryReader) one(ctx context.Context, account, id, metric string) (m
 			}
 		}
 	}
+	out["sections"] = sections
 	return out, nil
 }

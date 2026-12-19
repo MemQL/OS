@@ -2,7 +2,7 @@
   "deployables/sites": {
     "format": 1,
     "screen": "deployables/sites",
-    "version": "b97659761fbf058f11cab601e6d9054c7a3e66e152790b4790a0cb38d4a2c559",
+    "version": "261b6badbd6e9987076474dd75b6ff95951e524fda978c2f063b74315f6c2699",
     "contents": {
       "format": 1,
       "screen": "deployables/sites",
@@ -130,6 +130,211 @@
               "weight": "quiet",
               "does": "home"
             }
+          ],
+          "collection": {
+            "id": "sections",
+            "label": "Explore",
+            "empty": "No additional sections available.",
+            "actions": [
+              {
+                "id": "explore",
+                "label": "Open",
+                "weight": "secondary",
+                "does": "explore"
+              }
+            ]
+          }
+        },
+        {
+          "id": "section",
+          "title": "Website",
+          "facts": [
+            {
+              "id": "hostname",
+              "label": "Website"
+            },
+            {
+              "id": "category",
+              "label": "Section"
+            }
+          ],
+          "actions": [
+            {
+              "id": "parent",
+              "label": "Back",
+              "weight": "secondary",
+              "does": "parent"
+            },
+            {
+              "id": "reload",
+              "label": "Refresh",
+              "weight": "secondary",
+              "does": "reload"
+            },
+            {
+              "id": "home",
+              "label": "Home",
+              "weight": "quiet",
+              "does": "home"
+            }
+          ],
+          "collection": {
+            "id": "entries",
+            "label": "Details and actions",
+            "empty": "No entries available.",
+            "actions": [
+              {
+                "id": "choose",
+                "label": "Review",
+                "weight": "secondary",
+                "does": "choose"
+              }
+            ]
+          }
+        },
+        {
+          "id": "edit",
+          "title": "Public setting",
+          "facts": [
+            {
+              "id": "hostname",
+              "label": "Website"
+            },
+            {
+              "id": "change",
+              "label": "Change"
+            },
+            {
+              "id": "effect",
+              "label": "Effect"
+            }
+          ],
+          "notices": [
+            {
+              "id": "invalid",
+              "tone": "problem",
+              "text": "Check the setting name and public value."
+            }
+          ],
+          "fields": [
+            {
+              "id": "field",
+              "label": "Name",
+              "kind": "text",
+              "required": true,
+              "hint": "Start with a letter. Use letters, digits or underscores."
+            },
+            {
+              "id": "entry",
+              "label": "Public value",
+              "kind": "text",
+              "required": true,
+              "hint": "Up to 128 letters, digits, dots, dashes, underscores, colons or slashes."
+            }
+          ],
+          "actions": [
+            {
+              "id": "prepare",
+              "label": "Review",
+              "weight": "primary",
+              "does": "prepare"
+            },
+            {
+              "id": "cancel",
+              "label": "Cancel",
+              "weight": "secondary",
+              "does": "cancel"
+            }
+          ]
+        },
+        {
+          "id": "value",
+          "title": "Choose destination",
+          "facts": [
+            {
+              "id": "hostname",
+              "label": "Website"
+            },
+            {
+              "id": "change",
+              "label": "Change"
+            },
+            {
+              "id": "effect",
+              "label": "Effect"
+            }
+          ],
+          "notices": [
+            {
+              "id": "invalid",
+              "tone": "problem",
+              "text": "Use the short ID of an existing store."
+            }
+          ],
+          "fields": [
+            {
+              "id": "entry",
+              "label": "Store ID",
+              "kind": "text",
+              "required": true
+            }
+          ],
+          "actions": [
+            {
+              "id": "prepare",
+              "label": "Review",
+              "weight": "primary",
+              "does": "prepare"
+            },
+            {
+              "id": "cancel",
+              "label": "Cancel",
+              "weight": "secondary",
+              "does": "cancel"
+            }
+          ]
+        },
+        {
+          "id": "review",
+          "title": "Review change",
+          "lead": "Confirm only after checking the website and the effect below.",
+          "facts": [
+            {
+              "id": "hostname",
+              "label": "Website"
+            },
+            {
+              "id": "change",
+              "label": "Change"
+            },
+            {
+              "id": "effect",
+              "label": "Effect"
+            },
+            {
+              "id": "input",
+              "label": "New value"
+            }
+          ],
+          "actions": [
+            {
+              "id": "apply",
+              "label": "Confirm change",
+              "weight": "primary",
+              "does": "apply"
+            },
+            {
+              "id": "cancel",
+              "label": "Cancel",
+              "weight": "secondary",
+              "does": "cancel"
+            },
+            {
+              "id": "home",
+              "label": "Home",
+              "weight": "quiet",
+              "does": "home"
+            }
           ]
         },
         {
@@ -219,7 +424,7 @@
             {
               "id": "server",
               "tone": "problem",
-              "text": "The data could not be read."
+              "text": "Check the current state before trying again."
             },
             {
               "id": "unreachable",
@@ -252,13 +457,14 @@
     "arrangement": {
       "format": 1,
       "screen": "deployables/sites",
-      "shape": "a3f3da4db61cc5eb27da2cb2219db379be46050f6f197c4485216711a2e21fcb",
+      "shape": "ae13aaad0b0d833ed79481e0917a25afe5bdba5fa0a63be31f300928b0e87a87",
       "frame": "center",
       "regions": {
         "main": [
           "brand",
           "notices",
           "title",
+          "lead",
           "facts",
           "figures",
           "fields",

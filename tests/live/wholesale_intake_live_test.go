@@ -171,6 +171,52 @@ func TestWholesaleIntakeLive(t *testing.T) {
 		read[0]["applicantEmail"] != first || read[0]["source"] != "storefront" {
 		t.Fatalf("step 1: the owner reads %v, want the one application posted", read)
 	}
+	generated := func(name string, args map[string]any) map[string]any {
+		t.Helper()
+		rows := owner.mustRows(t, ctx, name, call(t, "builtin "+name, args))
+		if len(rows) != 1 {
+			t.Fatal("missing generated result")
+		}
+		return rows[0]
+	}
+	sections := func(section string) map[string]any {
+		return generated("deployableSection", map[string]any{"accountId": "self", "siteId": siteID, "section": section})
+	}
+	if rows := fmt.Sprint(sections("stores")["facts"]); !strings.Contains(rows, liveStore+".myshopify.com") {
+		t.Fatal("unavailable store")
+	}
+	check := sections("wholesale")
+	if strings.Contains(fmt.Sprint(check), first) || strings.Contains(fmt.Sprint(check), "Example Co") || !strings.Contains(fmt.Sprint(check["facts"]), "Open") {
+		t.Fatal("unexpected application projection")
+	}
+	if len(check["records"].([]any)) != 0 {
+		t.Fatal("writes enabled by default")
+	}
+	t.Setenv("MEMQL_GENERATED_CHANGES", "on")
+	for _, section := range []string{"wholesale", "settings"} {
+		for _, operation := range []string{"close", "open"} {
+			page := sections(section)
+			if generated("deployableChange", map[string]any{"accountId": "self", "siteId": siteID, "section": section, "revision": page["revision"], "operation": operation})["applied"] != operation {
+				t.Fatal("toggle failed")
+			}
+		}
+	}
+	for _, input := range []struct{ section, operation, key, value string }{
+		{"settings", "configure", "theme", "light"}, {"settings", "configureTest", "theme", "dark"}, {"stores", "bindTest", "", previewStore},
+	} {
+		page := sections(input.section)
+		req := map[string]any{"accountId": "self", "siteId": siteID, "section": input.section, "revision": page["revision"], "operation": input.operation, "entry": input.value}
+		if input.key != "" {
+			req["field"] = input.key
+		}
+		generated("deployableChange", req)
+	}
+	placed := owner.mustRows(t, ctx, "siteById", call(t, "query siteById", map[string]any{"siteId": siteID}))[0]
+	if placed["settings"].(map[string]any)["theme"] != "light" || placed["sandboxSettings"].(map[string]any)["theme"] != "dark" || placed["previewBinding"].(map[string]any)["storeId"] != previewStore || placed["binding"].(map[string]any)["storeId"] != liveStore {
+		t.Fatal("destinations crossed")
+	}
+	mutate("updateSitePreviewBinding", map[string]any{"siteId": siteID})
+	t.Setenv("MEMQL_GENERATED_CHANGES", "")
 	stored := applications()
 	if len(stored) != 1 {
 		t.Fatalf("step 1: the instance holds %d applications, want 1", len(stored))

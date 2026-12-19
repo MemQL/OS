@@ -176,3 +176,29 @@ builtin deployableHealth {
   siteId string! @description("Website to read.")
   metric string! @description("Request count, errors, missing pages, response time or bytes.")
 }
+
+@executor("integration.packages.section")
+@args(profile="object")
+@requiresCapability("read", "app:deployables")
+@description("Read one permitted website section and the actions available at this revision.")
+builtin deployableSection {
+  accountId string!
+  siteId string!
+  section string!
+  selection string
+}
+
+@executor("integration.packages.change")
+@args(profile="object")
+@requiresCapability("read", "app:deployables")
+@description("Apply a reviewed site action under the caller's own action grant and row version.")
+builtin deployableChange {
+  accountId string!
+  siteId string!
+  section string!
+  selection string
+  operation string!
+  revision string!
+  field string
+  entry string
+}

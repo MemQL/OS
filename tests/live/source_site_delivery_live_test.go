@@ -153,11 +153,68 @@ func TestPackagePublicationLive(t *testing.T) {
 	if len(history) != 2 || history[0]["sourceVersion"] != b || history[0]["automatic"] != true || history[0]["status"] != "succeeded" || history[1]["sourceVersion"] != a {
 		t.Fatalf("unexpected two-version history: %d rows", len(history))
 	}
-	promote(refB)
+	t.Setenv("MEMQL_GENERATED_CHANGES", "on")
+	bare := func(v any) string { return memql.BareShortId(fmt.Sprint(v)) }
+	change := func(section, selection, operation string) {
+		t.Helper()
+		args := map[string]any{"accountId": "self", "siteId": bare(siteID), "section": section}
+		if selection != "" {
+			args["selection"] = selection
+		}
+		view := one("builtin deployableSection", args)
+		if !strings.Contains(fmt.Sprint(view["records"]), operation) {
+			t.Fatalf("missing action %s on %s", operation, section)
+		}
+		args["operation"] = operation
+		args["revision"] = view["revision"]
+		if one("builtin deployableChange", args)["applied"] != operation {
+			t.Fatal("wrong operation")
+		}
+	}
+	change("release", "", "promote")
 	served("/", http.StatusOK, "revision b")
 	waitVersion(b)
 	served("/release/sample.txt", http.StatusOK, sampleReleaseAsset)
 
+	change("source", "", "automation")
+	if one("query packageById", map[string]any{"packageId": pid})["autoDeploy"] != false {
+		t.Fatal("automation still on")
+	}
+	change("history", bare(history[1]["id"]), "restore")
+	served("/", http.StatusOK, "revision a")
+	waitVersion(a)
+	c := advance("c")
+	change("source", "", "analyze")
+	latest := func(state string) string {
+		t.Helper()
+		for limit := time.Now().Add(25 * time.Second); time.Now().Before(limit); {
+			res, err := owner.queries.ExecuteNamed(ctx, "packageDeployments", call(t, "query packageDeployments", map[string]any{"packageId": pid}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(res.Rows()) > 0 {
+				latest := res.Rows()[0]
+				if latest["sourceVersion"] == c && latest["status"] == state {
+					return bare(latest["id"])
+				}
+				if latest["status"] == "failed" {
+					t.Fatal("build failed")
+				}
+			}
+			time.Sleep(150 * time.Millisecond)
+		}
+		t.Fatalf("never reached %s", state)
+		return ""
+	}
+	parked := latest("awaiting_confirm")
+	change("history", parked, "build")
+	if latest("succeeded") != parked {
+		t.Fatal("wrong run")
+	}
+	if site()["candidateRef"] == "" {
+		t.Fatal("missing staged revision")
+	}
+	served("/", http.StatusOK, "revision a")
 	t.Run("ambiguous storefront binding", func(t *testing.T) {
 		const domain = "repeated.myshopify.com"
 		for _, id := range []string{"store-first", "store-second"} {
