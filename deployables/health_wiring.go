@@ -28,7 +28,15 @@ func wireHealth(w *app.Wiring, p *publisher, h *sites.Handler) error {
 	}
 	store := health.Store{DB: open().DB, Writer: id.NewShortId()}
 	if p != nil {
-		p.health = store.Read
+		p.health = func(ctx context.Context, account, site, metric string) (map[string]any, error) {
+			if health.AudienceMetric(metric) {
+				if os.Getenv("MEMQL_CONSENTED_AUDIENCE") != "on" {
+					return map[string]any{"coverage": "Visitor analytics are off. Request health is available."}, nil
+				}
+				return store.ReadAudience(ctx, account, site, metric)
+			}
+			return store.Read(ctx, account, site, metric)
+		}
 		return nil
 	}
 	dir := os.Getenv("MEMQL_FILE_STORAGE_DIR")
@@ -40,6 +48,9 @@ func wireHealth(w *app.Wiring, p *publisher, h *sites.Handler) error {
 	if err != nil {
 		return err
 	}
-	h.Observe = collector.Observe
+	if os.Getenv("MEMQL_CONSENTED_AUDIENCE") == "on" {
+		h.Audience = store.CollectAudience
+	}
+	h.Observe = collector.ObserveClassified
 	return w.AddComponent(collector)
 }

@@ -15,6 +15,7 @@ import (
 )
 
 type inventoryReader struct {
+	history   func(context.Context, string, string) ([]map[string]any, string, error)
 	wholesale bool
 	can       func(string) bool
 	preview   bool
@@ -69,7 +70,7 @@ func (p *publisher) inventoryCall(op string) func(context.Context, map[string]an
 		if err := failures.Err(); err != nil {
 			return nil, err
 		}
-		r := inventoryReader{read: func(ctx context.Context, name string, args map[string]any) ([]map[string]any, error) {
+		r := inventoryReader{history: p.historyPage, read: func(ctx context.Context, name string, args map[string]any) ([]map[string]any, error) {
 			// A page is bounded by the named query. Never follow a cursor for a list.
 			q, err := parser.RenderCall("query "+name, args)
 			if err != nil {
@@ -211,7 +212,7 @@ func (r inventoryReader) one(ctx context.Context, account, id, metric string) (m
 	if err != nil {
 		return nil, err
 	}
-	if len(domains) > 0 {
+	if len(domains) > 0 || r.can != nil && r.can(partPrefix+"domains") {
 		sections = append(sections, "domains")
 	}
 	var hosts []string
@@ -241,4 +242,53 @@ func (r inventoryReader) one(ctx context.Context, account, id, metric string) (m
 	}
 	out["sections"] = sections
 	return out, nil
+}
+
+// Find an authorized anchor again on every page. No engine cursor or
+// unfiltered run data is accepted from the browser. Stop on drift.
+func (p *publisher) historyPage(ctx context.Context, pkg, after string) ([]map[string]any, string, error) {
+	if after != "" && !inventoryID.MatchString(after) {
+		return nil, "", inventoryDenied
+	}
+	q, err := parser.RenderCall("query packageDeployments", map[string]any{"packageId": pkg})
+	if err != nil {
+		return nil, "", err
+	}
+	rows := []map[string]any{}
+	found := after == ""
+	seen := map[string]bool{}
+	for {
+		result, err := p.engine.Execute(ctx, q)
+		if err != nil {
+			return nil, "", err
+		}
+		if result == nil {
+			return nil, "", inventoryDenied
+		}
+		for _, row := range memql.MaterializeRows(result.OutputPayload()) {
+			if siteText(row, "packageId") != pkg {
+				return nil, "", inventoryDenied
+			}
+			if !found {
+				found = siteText(row, "id") == "v1:deployables:packageDeployment:"+after
+				continue
+			}
+			if len(rows) == 50 {
+				return rows, strings.TrimPrefix(siteText(rows[49], "id"), "v1:deployables:packageDeployment:"), nil
+			}
+			rows = append(rows, row)
+		}
+		meta := result.GetMeta()
+		if meta == nil || meta.Cursor == "" {
+			if !found {
+				return nil, "", inventoryDenied
+			}
+			return rows, "", nil
+		}
+		if seen[meta.Cursor] || len(seen) >= 200 {
+			return nil, "", inventoryDenied
+		}
+		seen[meta.Cursor] = true
+		ctx = memql.ContextWithCursor(ctx, meta.Cursor)
+	}
 }

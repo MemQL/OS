@@ -116,7 +116,7 @@ func TestStateHasEveryStarterForEveryScreen(t *testing.T) {
 			t.Errorf("%s: no contents", sc.Name)
 		}
 	}
-	if want := []string{"identity/sign-in", "identity/add-passkey", "identity/signed-out", "os/home", "os/screens", "os/sandbox", "os/look", "deployables/sites"}; !slices.Equal(names, want) {
+	if want := []string{"identity/sign-in", "identity/add-passkey", "identity/signed-out", "identity/email-sign-in", "os/home", "os/screens", "os/sandbox", "os/look", "deployables/sites"}; !slices.Equal(names, want) {
 		t.Fatalf("screens %v, want %v", names, want)
 	}
 	if len(st.Looks) != 16 {

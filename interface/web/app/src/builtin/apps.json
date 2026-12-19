@@ -12,6 +12,7 @@
     "editors": [
       { "id": "configure", "pair": true },
       { "id": "configureTest", "pair": true },
+      { "id": "addDomain", "pair": false, "kind": "domain" },
       { "id": "bind", "pair": false },
       { "id": "bindTest", "pair": false }
     ],
@@ -37,12 +38,27 @@
       { "id": "latest", "label": "Latest build" },
       { "id": "source", "label": "Branch" }
     ],
+    "audience": [
+      { "id": "visitors", "label": "Visitors" },
+      { "id": "visits", "label": "Visits" },
+      { "id": "views", "label": "Page views" },
+      { "id": "depth", "label": "Views per visit" },
+      { "id": "bounce", "label": "Bounce rate" }
+    ],
+    "dimensions": [
+      { "id": "pages", "label": "Pages by views" },
+      { "id": "sources", "label": "Sources by visits" },
+      { "id": "devices", "label": "Devices by visitors" },
+      { "id": "browsers", "label": "Browsers by visitors" },
+      { "id": "systems", "label": "Operating systems by visitors" }
+    ],
     "metrics": [
       { "id": "requests", "label": "Requests" },
       { "id": "errors", "label": "Server errors" },
       { "id": "missing", "label": "Not found" },
       { "id": "latency", "label": "Response time" },
-      { "id": "bytes", "label": "Bytes served" }
+      { "id": "bytes", "label": "Bytes served" },
+      { "id": "bots", "label": "Likely bot requests" }
     ]
   }
 ]

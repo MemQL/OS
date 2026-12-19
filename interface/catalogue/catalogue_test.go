@@ -14,6 +14,7 @@ func TestCatalogueListsTheScreens(t *testing.T) {
 		{"identity/sign-in", "Sign in"},
 		{"identity/add-passkey", "Add a passkey"},
 		{"identity/signed-out", "Signed out"},
+		{"identity/email-sign-in", "Email sign-in"},
 		{"os/home", "Home"},
 		{"os/screens", "Screens"},
 		{"os/sandbox", "Sandbox"},
@@ -32,7 +33,7 @@ func TestCatalogueListsTheScreens(t *testing.T) {
 		if err := e.Contents.Check(); err != nil {
 			t.Errorf("%s: %v", w.name, err)
 		}
-		if before := i < 3; e.Contents.BeforeSignIn != before {
+		if before := i < 4; e.Contents.BeforeSignIn != before {
 			t.Errorf("%s: beforeSignIn %t, want %t", w.name, e.Contents.BeforeSignIn, before)
 		}
 		got, ok := Screen(w.name)
@@ -304,4 +305,14 @@ func TestYourLookGivesTheSameNoticesOfPicks(t *testing.T) {
 	if got := e.Contents.Words["back"]; got != "Back to Your look" {
 		t.Errorf("Your look's word back is %q, want the way back from the welcome to Your look", got)
 	}
+}
+
+func TestGeneratedAudience(t *testing.T) {
+	c, _ := Screen("deployables/sites")
+	for _, s := range c.Contents.Steps {
+		if s.ID == "audience" && s.Collection != nil && s.Figures != nil && len(s.Fields) == 2 {
+			return
+		}
+	}
+	t.Fatal("no generated audience")
 }

@@ -19,9 +19,10 @@ type Summary struct {
 	Periods []Window `json:"windows"`
 }
 type Window struct {
-	ID       string        `json:"interval"`
-	Counters []Total       `json:"totals"`
-	Series   []Measurement `json:"measures"`
+	Ranks    map[string][]Rank `json:"ranks,omitempty"`
+	ID       string            `json:"interval"`
+	Counters []Total           `json:"totals"`
+	Series   []Measurement     `json:"measures"`
 }
 type Total struct {
 	ID     string   `json:"id"`
@@ -42,6 +43,7 @@ type Bucket struct {
 	Value *float64 `json:"value"`
 }
 type Hour struct {
+	Classified, Bots                 int64
 	Requests, Errors, Missing, Bytes int64
 	Durations                        [32]int64
 	Updated                          time.Time
@@ -62,6 +64,8 @@ func (h *Hour) Add(status int, size int64, elapsed time.Duration) {
 
 func (h *Hour) Merge(other Hour) {
 	h.Requests += other.Requests
+	h.Classified += other.Classified
+	h.Bots += other.Bots
 	h.Errors += other.Errors
 	h.Missing += other.Missing
 	h.Bytes += other.Bytes
@@ -79,6 +83,11 @@ func (h Hour) value(id string) *float64 {
 	}
 	var n int64
 	switch id {
+	case "bots":
+		if h.Classified != h.Requests {
+			return nil
+		}
+		n = h.Bots
 	case "requests":
 		n = h.Requests
 	case "errors":
@@ -126,7 +135,7 @@ func Report(hours map[time.Time]Hour, now time.Time, metric string) (Summary, er
 		length := []int{24, 7 * 24, 30 * 24, 90 * 24}[i]
 		complete := true
 		for at := previous.Truncate(time.Hour).Add(-time.Duration(length-1) * time.Hour); !at.After(end); at = at.Add(time.Hour) {
-			if hours[at].Requests == 0 {
+			if hours[at].Requests == 0 || (metric == "bots" && hours[at].Classified != hours[at].Requests) {
 				complete = false
 				break
 			}
@@ -143,7 +152,7 @@ func Report(hours map[time.Time]Hour, now time.Time, metric string) (Summary, er
 	return f, nil
 }
 func report(hours map[time.Time]Hour, now time.Time, metric string) (Summary, error) {
-	names := map[string]string{"requests": "Requests", "errors": "Server errors", "missing": "Not found", "bytes": "Bytes served", "median": "Median (upper bound)", "p95": "P95 (upper bound)"}
+	names := map[string]string{"requests": "Requests", "bots": "Likely bot requests", "errors": "Server errors", "missing": "Not found", "bytes": "Bytes served", "median": "Median (upper bound)", "p95": "P95 (upper bound)"}
 	keys := []string{metric}
 	unit := ""
 	if metric == "latency" {
@@ -226,6 +235,14 @@ func New(save func(context.Context, Key, Hour) error) *Collector {
 	return &Collector{hours: map[Key]Hour{}, dirty: map[Key]bool{}, save: save, ready: make(chan struct{}), stop: make(chan struct{}), done: make(chan struct{})}
 }
 func (c *Collector) Observe(account, site string, status int, size int64, elapsed time.Duration) {
+	c.observe(account, site, status, size, elapsed, false, false)
+}
+
+func (c *Collector) ObserveClassified(account, site string, status int, size int64, elapsed time.Duration, bot bool) {
+	c.observe(account, site, status, size, elapsed, true, bot)
+}
+
+func (c *Collector) observe(account, site string, status int, size int64, elapsed time.Duration, classified, bot bool) {
 	if account == "" || site == "" {
 		return
 	}
@@ -239,6 +256,12 @@ func (c *Collector) Observe(account, site string, status int, size int64, elapse
 		return
 	}
 	h.Add(status, size, elapsed)
+	if classified {
+		h.Classified++
+		if bot {
+			h.Bots++
+		}
+	}
 	h.Updated = now
 	c.hours[k] = h
 	c.dirty[k] = true

@@ -5,6 +5,7 @@ package live
 import (
 	"context"
 	"database/sql"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
@@ -106,5 +107,47 @@ func TestRequestHealthCutoverLive(t *testing.T) {
 	f := result["summary"].(health.Summary)
 	if n := f.Periods[0].Counters[0].Value; n == nil || *n != 4 {
 		t.Fatal("ingress history overlaps live writers")
+	}
+}
+
+func TestAudienceLive(t *testing.T) {
+	if os.Getenv("LIVE_SITES_HTTP") == "" {
+		t.Fatal("requires disposable nodes")
+	}
+	db := sql.OpenDB(pgdriver.NewConnector(pgdriver.WithDSN(os.Getenv("MEMQL_DATABASE_DSN"))))
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	schema, err := os.ReadFile("deployables/health/audience.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if _, err := db.ExecContext(ctx, strings.Replace(string(schema), "CREATE TABLE IF NOT EXISTS", "CREATE TEMP TABLE", 1)); err != nil {
+		t.Fatal(err)
+	}
+	s := health.Store{DB: db}
+	for _, origin := range []string{"https://unrelated.test", "https://shop.test", "https://shop.test"} {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest("POST", "https://shop.test/_memql/audience", strings.NewReader(`{"visitor":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","event":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","page":"/","source":"Direct","device":"Desktop","browser":"Chrome","os":"Other"}`))
+		req.Header.Set("Origin", origin)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Sec-Fetch-Site", "same-origin")
+		s.CollectAudience(w, req, "a", "one")
+		if origin == "https://shop.test" && w.Code != 204 || origin != "https://shop.test" && w.Code != 404 {
+			t.Fatal("origin or write", w.Code)
+		}
+	}
+	data, err := s.ReadAudience(ctx, "a", "one", "visits")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := data["summary"].(health.Summary).Periods[0].Counters[2].Value; n == nil || *n != 1 {
+		t.Fatal("duplicate event")
+	}
+	for _, scope := range [][2]string{{"b", "one"}, {"a", "other"}} {
+		d, err := s.ReadAudience(ctx, scope[0], scope[1], "views")
+		if err != nil || d["summary"] != nil {
+			t.Fatal("scope")
+		}
 	}
 }

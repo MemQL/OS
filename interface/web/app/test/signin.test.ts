@@ -267,3 +267,20 @@ test("a page that fails after sign-in shows the server notice and is not left wa
     window.removeEventListener("error", listen);
   }
 });
+
+test("email sign-in requires an explicit choice, clears the address and confirms once",async()=>{
+ const p=fakePorts(),seen:string[]=[];
+ const ports={...p,identity:{...p.identity,email:async(op:string)=>{seen.push(op);return {ok:true as const,value:true}}}};
+ const sessions:Session[]=[];
+ const ends={signedIn:(s:Session)=>sessions.push(s)};
+ const f=signInFlow(ports,ends,{enabled:true});
+ same(f.state().step,"methods","available");
+ await f.act("emailSignIn"); await f.act("sendLink",{email:"user@example.org"});
+ same(f.state().step,"sent","pending"); same(f.state().values,{},"no retained address");
+ p.clock.advance(500);await f.act("cancelEmail");same(f.state().step,"methods","cancelled");
+ const g=signInFlow(ports,ends,{enabled:true,token:"x".repeat(43)});
+ same(g.state().step,"confirm","no automatic redemption");
+ same(seen,["request","cancel"],"no implicit post");
+ await Promise.all([g.act("completeEmail"),g.act("completeEmail")]);
+ same(seen,["request","cancel","complete"],"one completion");same(sessions,[SESSION],"session");
+});

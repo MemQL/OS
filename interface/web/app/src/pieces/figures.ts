@@ -305,10 +305,20 @@ export const figures: DrawPiece = (input: PieceInput) => {
   };
 
   /** A counter's tile: its label, figure and change. */
-  const makeTile = (): [HTMLElement, Shown] => {
+  const makeTile = (counter: string, selected?: string): [HTMLElement, Shown] => {
     const tile = el("li", "mi-tile");
     const shown = { figure: el("span", "mi-figure"), change: el("span", "mi-tile-change") };
-    tile.append(el("span", "mi-tile-label"), shown.figure, shown.change);
+    const label = el("span", "mi-tile-label");
+    if (selected) {
+      const button = el("button", "mi-counter-button");
+      button.type = "button";
+      button.setAttribute("aria-pressed", String(selected === counter));
+      button.addEventListener("click", () => {
+        if (selected !== counter) input.act("selectCounter", { counter });
+      });
+      button.append(label, shown.figure, shown.change);
+      tile.append(button);
+    } else tile.append(label, shown.figure, shown.change);
     return [tile, shown];
   };
 
@@ -331,8 +341,10 @@ export const figures: DrawPiece = (input: PieceInput) => {
     const tiles = (list: number[]) => {
       if (!list.length) return;
       const ul = el("ul", "mi-tiles");
-      for (const _ of list) {
-        const [tile, s] = makeTile();
+      const active = period.series.length === 1 ? period.series[0]?.id : undefined;
+      const selectable = !input.inert && data?.rememberPeriod && counters.length > 1 && counters.some((c) => c.id === active);
+      for (const index of list) {
+        const [tile, s] = makeTile(counters[index]!.id, selectable ? active : undefined);
         ul.append(tile);
         shown.push(s);
       }
@@ -603,7 +615,7 @@ export const figures: DrawPiece = (input: PieceInput) => {
     }
     if (pictureOn === null) return;
     const onAxis = oneAxis(period.series);
-    const key = [pictureOn, period.counters.map((c) => c.id).join(" "), period.series.map((s) => s.id).join(" "), onAxis.join(" ")].join("|");
+    const key = [pictureOn, data?.rememberPeriod, period.counters.map((c) => c.id).join(" "), period.series.map((s) => s.id).join(" "), onAxis.join(" ")].join("|");
     // What a person had in what is built again: the focus on a chart's plot
     // or on the tables' summary, and the tables open.
     let had: { chart: number; summary: boolean; open: boolean } | null = null;

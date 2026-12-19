@@ -1,0 +1,300 @@
+package health
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"math"
+	"net/http"
+	"regexp"
+	"slices"
+	"sort"
+	"strings"
+	"time"
+)
+
+// Visitor is a daily random browser value. Event is a single page load.
+// Only a site- and date-scoped digest of either is persisted.
+type View struct {
+	At                                                time.Time `json:"-"`
+	Visitor, Event, Page, Source, Device, Browser, OS string
+}
+type Rank struct {
+	Label string `json:"label"`
+	Count int    `json:"count"`
+	Trend []int  `json:"trend"`
+}
+
+var opaque = regexp.MustCompile("^[a-f0-9]{32}$")
+var publicPage = regexp.MustCompile("^/((pages|products|collections|policies)/[a-z0-9-]{1,70}|newsletter/thank-you|cart)?$")
+
+func (a View) valid() bool {
+	return opaque.MatchString(a.Visitor) && opaque.MatchString(a.Event) && publicPage.MatchString(a.Page) &&
+		slices.Contains([]string{"Direct", "Internal", "Google", "Bing", "Facebook", "Instagram", "Linktree", "TikTok", "Other"}, a.Source) &&
+		slices.Contains([]string{"Mobile", "Tablet", "Desktop"}, a.Device) &&
+		slices.Contains([]string{"Edge", "Firefox", "Chrome", "Safari", "Other"}, a.Browser) &&
+		slices.Contains([]string{"Android", "iOS", "macOS", "Windows", "Linux", "Other"}, a.OS)
+}
+
+func (s Store) CollectAudience(w http.ResponseWriter, r *http.Request, account, site string) {
+	w.Header().Set("Cache-Control", "no-store")
+	if r.Method != "POST" || account == "" || site == "" || r.URL.RawQuery != "" || r.Header.Get("Origin") != "https://"+r.Host || r.Header.Get("Sec-Fetch-Site") != "same-origin" || r.Header.Get("Content-Type") != "application/json" || r.Header.Get("Sec-GPC") == "1" || r.Header.Get("DNT") == "1" || r.Header.Get("Cookie") != "" || r.Referer() != "" {
+		http.NotFound(w, r)
+		return
+	}
+	var v View
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 768))
+	d.DisallowUnknownFields()
+	if d.Decode(&v) != nil || d.Decode(new(any)) != io.EOF || !v.valid() {
+		http.Error(w, "invalid", 400)
+		return
+	}
+	at := time.Now().UTC()
+	digest := func(name, value string) string {
+		h := sha256.Sum256([]byte(strings.Join([]string{account, site, at.Format(time.DateOnly), name, value}, "\x00")))
+		return hex.EncodeToString(h[:])
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	defer cancel()
+	_, err := s.DB.ExecContext(ctx, `INSERT INTO deployables_audience(account_id,site_id,at,visitor,event,page,source,device,browser,os) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT DO NOTHING`, account, site, at.Truncate(time.Second), digest("visitor", v.Visitor), digest("event", v.Event), v.Page, v.Source, v.Device, v.Browser, v.OS)
+	if err != nil {
+		http.Error(w, "unavailable", 503)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+var audienceMetrics = []string{"visitors", "visits", "views", "depth", "bounce"}
+var labels = []string{"Visitors", "Visits", "Page views", "Views per visit", "Bounce rate"}
+
+func AudienceMetric(metric string) bool { return slices.Contains(audienceMetrics, metric) }
+
+type counts struct{ visitors, visits, views, bounces int }
+
+func (c counts) values() []float64 {
+	if c.views > 0 && c.visits == 0 {
+		return []float64{float64(c.visitors), 0, float64(c.views), 0, 0}
+	}
+	if c.views == 0 {
+		return nil
+	}
+	return []float64{float64(c.visitors), float64(c.visits), float64(c.views), math.Round(10*float64(c.views)/float64(c.visits)) / 10, math.Round(1000*float64(c.bounces)/float64(c.visits)) / 10}
+}
+func (c *counts) merge(b counts) {
+	c.visitors += b.visitors
+	c.visits += b.visits
+	c.views += b.views
+	c.bounces += b.bounces
+}
+
+// Store one bucket index per observation while counting. Allocate dense
+// histories only for the top rows. The longest window has 90 buckets.
+type observationBins map[string][]uint8
+
+func (m observationBins) add(label string, j int) { m[label] = append(m[label], uint8(j)) }
+func rank(m observationBins, n int) []Rank {
+	a := []Rank{}
+	for k, v := range m {
+		a = append(a, Rank{Label: k, Count: len(v)})
+	}
+	sort.Slice(a, func(i, j int) bool {
+		if a[i].Count != a[j].Count {
+			return a[i].Count > a[j].Count
+		}
+		return a[i].Label < a[j].Label
+	})
+	// Only public paths can have more than 100 distinct values.
+	if len(a) > 100 {
+		rest := Rank{Label: "Other pages", Trend: make([]int, n)}
+		for _, entry := range a[99:] {
+			rest.Count += entry.Count
+			for _, j := range m[entry.Label] {
+				rest.Trend[j]++
+			}
+		}
+		a = append(a[:99], rest)
+	}
+	top := a
+	for i := range top {
+		if top[i].Trend != nil {
+			continue
+		}
+		top[i].Trend = make([]int, n)
+		for _, j := range m[top[i].Label] {
+			top[i].Trend[j]++
+		}
+	}
+	return top
+}
+
+// The rows arrive ordered by time. Count visitors once per UTC day.
+// Attribute a visit and its bounce to the bucket of the first page.
+func audienceReport(rows []View, now time.Time, metric string) Summary {
+	return audienceWindows(rows, now, metric, -1)
+}
+func audienceWindows(rows []View, now time.Time, metric string, only int) Summary {
+	now = now.UTC()
+	template, _ := report(nil, now, "requests")
+	index := slices.Index(audienceMetrics, metric)
+	for p := range template.Periods {
+		if only >= 0 && only != p {
+			continue
+		}
+		window := &template.Periods[p]
+		times := window.Series[0].Points
+		n := len(times)
+		start := now.Truncate(24*time.Hour).AddDate(0, 0, 1-n)
+		if p == 0 {
+			start = now.Truncate(time.Hour).Add(-23 * time.Hour)
+		}
+		if p == 4 {
+			start = time.Date(now.Year()-1, now.Month(), min(now.Day(), time.Date(now.Year()-1, now.Month()+1, 0, 0, 0, 0, 0, time.UTC).Day()), 0, 0, 0, 0, time.UTC)
+		}
+		bins := make([]counts, n)
+		type seen struct {
+			last         time.Time
+			first, pages int
+		}
+		sessions := map[string]seen{}
+		ranks := map[string]observationBins{"pages": {}, "sources": {}, "devices": {}, "browsers": {}, "systems": {}}
+		for _, v := range rows {
+			at := v.At.UTC()
+			if at.Before(start) || at.After(now) {
+				continue
+			}
+			j := int(at.Sub(start) / (24 * time.Hour))
+			if p == 0 {
+				j = int(at.Sub(start) / time.Hour)
+			}
+			if p == 4 {
+				j = (at.Year()-start.Year())*12 + int(at.Month()-start.Month())
+			}
+			key := at.Format(time.DateOnly) + v.Visitor
+			prev := sessions[key]
+			if prev.last.IsZero() {
+				bins[j].visitors++
+				ranks["devices"].add(v.Device, j)
+				ranks["browsers"].add(v.Browser, j)
+				ranks["systems"].add(v.OS, j)
+			}
+			if prev.last.IsZero() || at.Sub(prev.last) > 30*time.Minute {
+				prev = seen{first: j}
+				bins[j].visits++
+				bins[j].bounces++
+				ranks["sources"].add(v.Source, j)
+			} else if prev.pages == 1 {
+				bins[prev.first].bounces--
+			}
+			prev.last = at
+			prev.pages++
+			sessions[key] = prev
+			bins[j].views++
+			ranks["pages"].add(v.Page, j)
+		}
+		window.Ranks = map[string][]Rank{}
+		for k, v := range ranks {
+			window.Ranks[k] = rank(v, n)
+		}
+		window.Counters = nil
+		series := Measurement{ID: metric, Label: labels[index]}
+		if metric == "bounce" {
+			series.Unit = "%"
+		}
+		var total counts
+		for j, c := range bins {
+			total.merge(c)
+			vals := c.values()
+			// Sparse hourly data may include only the continuation of a visit.
+			if c.views != 0 && (index < 3 || c.visits > 0) {
+				times[j].Value = &vals[index]
+			}
+		}
+		series.Points = times
+		window.Series = []Measurement{series}
+		vals := total.values()
+		for i, id := range audienceMetrics {
+			t := Total{ID: id, Label: labels[i]}
+			if len(vals) > 0 {
+				t.Value = &vals[i]
+			}
+			if id == "bounce" {
+				t.Unit = "%"
+			}
+			window.Counters = append(window.Counters, t)
+		}
+	}
+	return template
+}
+
+// AudienceReport accepts chronologically ordered, scoped observations.
+// Show prior results only with evidence on both sides of every interval.
+func AudienceReport(rows []View, now time.Time, metric string) (Summary, error) {
+	if !AudienceMetric(metric) {
+		return Summary{}, errors.New("unknown audience metric")
+	}
+	if !sort.SliceIsSorted(rows, func(i, j int) bool { return rows[i].At.Before(rows[j].At) }) {
+		return Summary{}, errors.New("unsorted observations")
+	}
+	now = now.UTC()
+	result := audienceReport(rows, now, metric)
+	for p, n := range []int{1, 7, 30, 90} {
+		end := now.Add(-24 * time.Hour)
+		if p > 0 {
+			end = now.Truncate(24*time.Hour).AddDate(0, 0, 1-n).Add(-time.Nanosecond)
+		}
+		if len(rows) == 0 || rows[0].At.After(end.AddDate(0, 0, -n)) {
+			continue
+		}
+		prior := audienceWindows(rows, end, metric, p).Periods[p]
+		current := &result.Periods[p]
+		complete := true
+		for _, series := range []Measurement{current.Series[0], prior.Series[0]} {
+			for _, point := range series.Points {
+				if point.Value == nil {
+					complete = false
+					break
+				}
+			}
+		}
+		if complete {
+			for k := range current.Counters {
+				current.Counters[k].Before = prior.Counters[k].Value
+			}
+			current.Series[0].Before = prior.Series[0].Points
+		}
+	}
+	return result, nil
+}
+func (s Store) ReadAudience(ctx context.Context, account, site, metric string) (map[string]any, error) {
+	now := time.Now().UTC()
+	rows, err := s.DB.QueryContext(ctx, `SELECT at,visitor,page,source,device,browser,os FROM deployables_audience WHERE account_id=$1 AND site_id=$2 AND at >= $3 AND at <= $4 ORDER BY at,event LIMIT 250001`, account, site, now.AddDate(0, 0, -367), now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var views []View
+	for rows.Next() {
+		var v View
+		if err = rows.Scan(&v.At, &v.Visitor, &v.Page, &v.Source, &v.Device, &v.Browser, &v.OS); err != nil {
+			return nil, err
+		}
+		if len(views) == 250000 {
+			return nil, errors.New("audience exceeds read limit")
+		}
+		views = append(views, v)
+	}
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(views) == 0 {
+		return map[string]any{"coverage": "No consented page views available."}, nil
+	}
+	report, err := AudienceReport(views, now, metric)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"summary": report, "updated": views[len(views)-1].At.UTC().Format(time.RFC3339), "coverage": "Consented page views only. Visitors count once per UTC day. A gap over 30 minutes starts a new visit. Blank periods have no observations."}, nil
+}

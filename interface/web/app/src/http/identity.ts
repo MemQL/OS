@@ -63,13 +63,14 @@ export function httpIdentity(
     if (body !== undefined) headers["Content-Type"] = "application/json";
     if (authorization !== undefined) headers["Authorization"] = authorization;
     const controller = new AbortController();
-    const timer = signal ? undefined : setTimeout(() => controller.abort(), timeoutMs);
+    const timer = signal ? undefined : setTimeout(() => controller.abort(), path === "/auth/email/methods" ? Math.min(timeoutMs, 2000) : timeoutMs);
     const ending = signal ?? controller.signal;
     try {
       let response: Response;
       try {
         response = await fetch(base + path, {
           method: "POST",
+          redirect: "error",
           credentials: "include",
           headers,
           body: body === undefined ? undefined : JSON.stringify(body),
@@ -126,6 +127,12 @@ export function httpIdentity(
   }
 
   return {
+    async email(op, input, path) {
+      const body = op === "request" ? {email: input, path} : op === "complete" ? {token: input} : {};
+      const result = await post("/auth/email/" + op, body);
+      if (!result.ok) return result;
+      return {ok: true, value: op === "methods" ? result.value?.["email"] === true : result.value === null};
+    },
     timeoutMs,
     loginBegin: () => begin("/auth/webauthn/login/begin", "requestOptions", { firstParty: true }),
     async loginFinish(challengeId, credential) {

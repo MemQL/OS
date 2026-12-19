@@ -35,6 +35,7 @@ export interface Challenge {
 
 /** The sign-in node's calls. */
 export interface IdentityPort {
+  email?(op: "methods" | "request" | "complete" | "cancel", input?: string, path?: string): Promise<Result<boolean>>;
   loginBegin(): Promise<Result<Challenge>>;
   loginFinish(challengeId: string, credential: unknown): Promise<Result<{ redirectTo: string }>>;
   registerBegin(authorization: string, label: string): Promise<Result<Challenge>>;

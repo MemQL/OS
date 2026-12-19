@@ -136,8 +136,8 @@ func planFromRow(row map[string]any) *packages.Report {
 	}
 	return &r
 }
-func failedRun(did string, staged []map[string]any) map[string]any {
-	args := map[string]any{"deploymentId": did, "status": "failed", "finishedAt": now(), "error": map[string]any{"code": "deployment_failed"}}
+func failedRun(did string, staged []map[string]any, phase string) map[string]any {
+	args := map[string]any{"deploymentId": did, "status": "failed", "finishedAt": now(), "error": map[string]any{"code": "deployment_failed", "scope": phase}}
 	if len(staged) > 0 {
 		args["deployables"] = staged
 	}
@@ -225,13 +225,15 @@ func (s *Sources) run(ctx context.Context, row map[string]any, did string, confi
 			return nil, err
 		}
 	}
+	// Record only the phase. Errors, commands and raw output may contain credentials.
+	phase := "source"
 	// Once opened or claimed, every failure closes the run. A caller closing the
 	// connection does not cancel the cleanup of an already-claimed row.
 	defer func() {
 		if err != nil {
 			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 			defer cancel()
-			e := s.write(auth.ContextWithInternalOrigin(cleanup), "closePackageDeployment", failedRun(did, outcomes))
+			e := s.write(auth.ContextWithInternalOrigin(cleanup), "closePackageDeployment", failedRun(did, outcomes, phase))
 			err = errors.Join(err, e)
 		}
 	}()
@@ -249,6 +251,7 @@ func (s *Sources) run(ctx context.Context, row map[string]any, did string, confi
 			return nil, err
 		}
 		defer snapshot.Close()
+		phase = "analysis"
 		checked, err := sourceFence(auth.ContextWithInternalOrigin(ctx), row)
 		if err != nil {
 			return nil, err
@@ -275,6 +278,7 @@ func (s *Sources) run(ctx context.Context, row map[string]any, did string, confi
 			return nil, err
 		}
 	}
+	phase = "confirm"
 	if isAuto {
 		confirm = CanAutoConfirm(previous, snapshot.Report)
 	}
@@ -308,10 +312,12 @@ func (s *Sources) run(ctx context.Context, row map[string]any, did string, confi
 	if err = s.write(auth.ContextWithInternalOrigin(publishCtx), "advancePackageDeployment", map[string]any{"deploymentId": did, "status": "building"}); err != nil {
 		return nil, err
 	}
+	phase = "publish"
 	outcomes, err = publish(publishCtx, Run{PackageID: pid, DeploymentID: did, OwnerID: value(row, "ownerUserId"), AccountID: value(row, "accountId"), Snapshot: snapshot, Placements: placements, Automatic: isAuto})
 	if err != nil {
 		return nil, err
 	}
+	phase = "record"
 	if outcomes == nil {
 		outcomes = []map[string]any{}
 	}

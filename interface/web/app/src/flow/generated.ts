@@ -7,7 +7,7 @@ import { accountIdOf, type FlowOptions } from "./home";
 import type models from "../builtin/apps.json";
 
 type Model = (typeof models)[number];
-export const GENERATED_STEPS = ["loading", "inventory", "details", "section", "edit", "value", "review", "statistics", "problem"];
+export const GENERATED_STEPS = ["loading", "inventory", "details", "section", "edit", "domain", "value", "review", "statistics", "audience", "trend", "problem"];
 type Page = "inventory" | "details" | "section" | "statistics";
 const valid = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9_.-]{1,128}$/.test(v);
 
@@ -23,7 +23,29 @@ export function generatedFlow(
   ends: { ownHost?: string; leave?(address: string): void; openHome(): void; signOut(): unknown },
   options: FlowOptions = {},
 ): Flow {
+  let anchor = "", more = "";
   let period = "day";
+  let dimension = model.dimensions[0]!.id;
+  let rankings: unknown = null;
+  const trends = new Map<string, { at:string; value:number|null }[]>();
+  const ranked = (): Item[] => {
+    trends.clear();
+    if (!Array.isArray(rankings)) return [];
+    const window = rankings.find((w) => w?.interval === period);
+    const data = window?.ranks?.[dimension], points = window?.measures?.[0]?.points;
+    if (!Array.isArray(data) || data.length > 100) return [];
+    return data.flatMap((x,i) => {
+      if (typeof x?.label !== "string" || x.label.length > 100 || !Number.isSafeInteger(x.count) || x.count <= 0) return [];
+      const id = String(i+1);
+      if (Array.isArray(points) && points.length <= 90 && points.every(p => typeof p?.at === "string") &&
+          Array.isArray(x.trend) && x.trend.length === points.length &&
+          x.trend.every((n:unknown) => typeof n === "number" && Number.isSafeInteger(n) && n >= 0) &&
+          x.trend.reduce((a:number,b:number) => a+b, 0) === x.count) {
+        trends.set(id, points.map((p,j) => ({ at:p.at, value:x.trend[j] || (p.value == null ? null : 0) })));
+      }
+      return [{id,label:x.label,note:String(x.count),off:trends.has(id) ? [] : ["drill"]}];
+    });
+  };
   let category = "",
     selection = "",
     revision = "",
@@ -44,19 +66,47 @@ export function generatedFlow(
       const state = core.state();
       const at = state.step;
       if (does === "home" && at !== "loading") return ends.openHome();
-      if (does === "selectPeriod" && at === "statistics") {
+      const audience = at === "audience";
+      if (does === "drill" && audience && item) {
+        const row = state.items?.find(x => x.id === item), points = trends.get(item);
+        if (!row || !points) return;
+        const category = model.dimensions.find(d => d.id === dimension)!.label;
+        const range: Record<string,string> = {day:"24 hours", week:"7 days",month:"30 days",quarter:"90 days","twelve-months":"12 months"};
+        const series = [{id:dimension, label:row.label, points}];
+        const counters = [{id:dimension, label:category, value:Number(row.note)}];
+        core.show({items:[], facts:{...state.facts,category,result:row.label,range:range[period]!},pieces:{figures:{period,periods:[{id:period,counters,series}]}}});
+        core.go("trend");
+        return;
+      }
+      if (does === "breakdowns" && at === "trend") {
+        core.show({items:ranked(),pieces:{figures:figures({windows:rankings},period)}});
+        core.go("audience",undefined,{metric,dimension});
+        return;
+      }
+      if (does === "selectCounter" && audience && values.counter) {
+        does = "selectMetric";
+        values = {metric:values.counter};
+      }
+      if (does === "selectDimension" && audience && model.dimensions.some(d => d.id === values.dimension)) {
+        dimension = values.dimension!;
+        core.show({items:ranked()});
+        core.go(at,undefined,{metric,dimension});
+        return;
+      }
+      if (does === "selectPeriod" && (at === "statistics" || audience)) {
         const current = state.pieces?.figures as { periods?: { id: string }[] } | undefined;
         if (values.period && current?.periods?.some((p) => p.id === values.period)) {
           period = values.period;
-          core.show({ pieces: { figures: { ...current, period } } });
+          core.show({ pieces: { figures: { ...current, period } }, ...(audience ? {items:ranked()} : {}) });
         }
         return;
       }
-      if (does === "prepare" && (at === "edit" || at === "value") && pending) {
+      if (does === "prepare" && (at === "edit" || at === "value" || at === "domain") && pending) {
         const { entry = "", field = "" } = values;
         if (
           at === "edit"
             ? !/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(field) || field.endsWith("Ref") || !/^[a-zA-Z0-9:/_.-]{1,128}$/.test(entry)
+            : at === "domain" ? entry.length>128 || !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(entry)
             : !/^[a-zA-Z0-9_-]{1,128}$/.test(entry)
         ) {
           core.go(at, { id: "invalid" }, values);
@@ -88,7 +138,7 @@ export function generatedFlow(
           inputs = {};
           const editor = model.editors.find((x) => x.id === pending);
           core.show({ facts: { hostname: state.facts?.hostname ?? "", change: action.label, effect: action.note ?? "" }, items: [] });
-          core.go(editor ? (editor.pair ? "edit" : "value") : "review");
+          core.go(editor ? (editor.pair ? "edit" : editor.kind === "domain" ? "domain" : "value") : "review");
           return;
         }
       }
@@ -114,23 +164,35 @@ export function generatedFlow(
         target = "";
       } else if (does === "explore" && at === "details" && item && state.items?.some((x) => x.id === item)) {
         page = "section";
+        anchor = more = "";
         section = item;
         detail = "";
+      } else if (at === "section" && !selection && category==="history" && ((does==="older" && more) || (does==="newest" && anchor))) {
+        anchor=does==="older" ? more : "";
+        page="section";
       } else if (does === "choose" && at === "section" && detail !== selection) page = "section";
       else if (does === "parent" && at === "section") {
         page = detail ? "section" : "details";
         detail = "";
-      } else if (does === "cancel" && (at === "review" || at === "edit" || at === "value")) page = "section";
+      } else if (does === "cancel" && (at === "review" || at === "edit" || at === "value" || at === "domain")) page = "section";
       else if (does === "apply" && at === "review" && pending && revision) page = "details";
-      else if (does === "measure" && at === "details") page = "statistics";
-      else if (does === "record" && at === "statistics") page = "details";
+      else if ((does === "measure" && at === "details") || (does === "health" && audience)) {
+        page = "statistics";
+        selected = model.metrics[0]!.id;
+      } else if (does === "audience" && at === "statistics") {
+        page = "statistics";
+        selected = model.audience[0]!.id;
+      } else if (does === "reload" && audience) page = "statistics";
+      else if (does === "record" && (at === "statistics" || audience)) page = "details";
       else if (does === "reload" && (at === "inventory" || at === "details" || at === "statistics" || at === "section")) page = at;
-      else if (does === "selectMetric" && at === "statistics" && model.metrics.some((m) => m.id === values.metric)) {
+      else if (does === "selectMetric" && (at === "statistics" || audience) && (audience ? model.audience : model.metrics).some((m) => m.id === values.metric)) {
         page = "statistics";
         selected = values.metric!;
       } else return;
 
       await core.run(async ({ live }) => {
+        rankings = null;
+        trends.clear();
         core.show({ facts: {}, items: [], pieces: {}, off: [] });
         core.go("loading");
         const fail = (kind: string) => {
@@ -149,6 +211,7 @@ export function generatedFlow(
         const args: Record<string, string> = { accountId };
         if (page !== "inventory") args.siteId = target;
         if (page === "inventory" && cursor) args.after = cursor;
+        if(page==="section" && !detail && anchor && section==="history") args.after=anchor;
         if (page === "statistics") args.metric = selected;
         const part = { ...args, section, ...(detail ? { selection: detail } : {}) };
         if (does === "apply") {
@@ -189,6 +252,8 @@ export function generatedFlow(
           } else if (page === "section") {
             const spec = model.sections.find((s) => s.id === section);
             if (!spec || row.section !== section || !valid(row.revision)) return fail("refused");
+            more = !detail && section==="history" && valid(row.next) ? row.next : "";
+            core.show({off:[...(!more?["older"]:[]),...(!anchor||detail?["newest"]:[])]});
             category = section;
             selection = detail;
             revision = row.revision;
@@ -212,13 +277,18 @@ export function generatedFlow(
               }
             }
           }
+          if (page === "statistics" && model.audience.some(m => m.id === selected)) {
+            rankings = (row.summary as {windows?:unknown})?.windows;
+            items.push(...ranked());
+          }
           core.show({ facts, items, pieces: page === "statistics" ? { figures: figures(row.summary, period) } : {} });
         }
         scope = accountId;
         id = target;
         after = cursor;
         metric = selected;
-        core.go(page, undefined, { metric });
+        if (page === "statistics" && model.audience.some(m => m.id === selected)) core.go("audience",undefined,{metric,dimension});
+        else core.go(page, undefined, { metric });
       });
     },
     "load",

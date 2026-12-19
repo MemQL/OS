@@ -39,6 +39,26 @@
     border-radius: var(--mi-radius-panel);
   }
 
+  .mi-tile:has(.mi-counter-button) { padding: 0; }
+  .mi-counter-button {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--mi-space-1);
+    padding: var(--mi-space-4);
+    border: 0;
+    border-radius: inherit;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+  }
+  .mi-counter-button[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--mi-c-text); }
+  .mi-counter-button:hover { background: var(--mi-c-sunken); }
+  .mi-counter-button:focus-visible { outline: 2px solid var(--mi-c-text); outline-offset: 3px; }
+
   .mi-tile-label,
   .mi-hero-label,
   .mi-chart-label {

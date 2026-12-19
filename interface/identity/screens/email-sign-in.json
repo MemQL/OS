@@ -1,0 +1,29 @@
+{
+  "format": 1,
+  "screen": "identity/email-sign-in",
+  "beforeSignIn": true,
+  "words": { "reference": "Reference" },
+  "steps": [
+    { "id": "start", "title": "Sign in", "lead": "Use the passkey saved on this device.",
+      "actions": [ { "id": "passkey", "label": "Continue with a passkey", "weight": "primary", "does": "passkeySignIn" } ] },
+    { "id": "waiting", "busy": true, "title": "Waiting for your passkey", "lead": "Your browser is asking you to confirm.",
+      "actions": [ { "id": "cancel", "label": "Cancel", "weight": "quiet", "does": "cancel" } ] },
+    { "id": "finishing", "busy": true, "title": "Signing you in", "lead": "One moment." },
+    { "id": "problem", "title": "That didn't work",
+      "notices": [
+        { "id": "rejected", "tone": "problem", "text": "That passkey wasn't accepted. Try again, or use another passkey." },
+        { "id": "expired", "tone": "problem", "text": "That took too long. Try again." },
+        { "id": "busy", "tone": "problem", "text": "Too many tries. Wait a little, then try again." },
+        { "id": "unreachable", "tone": "problem", "text": "Can't reach the sign-in service. Check your connection, then try again." },
+        { "id": "server", "tone": "problem", "text": "Something went wrong on our side. Try again in a moment." }
+      ],
+      "actions": [ { "id": "retry", "label": "Try again", "weight": "primary", "does": "passkeySignIn" } ] },
+    { "id": "unsupported", "title": "This browser can't use a passkey here", "lead": "Open this page in a current version of Safari or Chrome." },
+    {"id": "methods", "title": "Sign in", "lead": "Choose how to access your account.", "actions": [{"id": "passkeysignin", "label": "Continue with a passkey", "weight": "primary", "does": "passkeySignIn"}, {"id": "emailsignin", "label": "Email me a sign-in link", "weight": "secondary", "does": "emailSignIn"}]},
+    {"id": "email", "title": "Sign in by email", "lead": "Use the email address on your account.", "actions": [{"id": "sendlink", "label": "Send sign-in link", "weight": "primary", "does": "sendLink"}, {"id": "backemail", "label": "Back", "weight": "quiet", "does": "backEmail"}], "fields": [{"id": "email", "label": "Email address", "kind": "email", "required": true, "autofill": "email"}]},
+    {"id": "sent", "title": "Check your email", "lead": "If your account allows email sign-in, open the latest link in this browser within 10 minutes.", "actions": [{"id": "emailsignin", "label": "Request another link", "weight": "secondary", "does": "emailSignIn"}, {"id": "cancelemail", "label": "Cancel", "weight": "quiet", "does": "cancelEmail"}]},
+    {"id": "confirm", "title": "Finish signing in", "lead": "Continue only if you requested this link in this browser.", "actions": [{"id": "completeemail", "label": "Sign in", "weight": "primary", "does": "completeEmail"}, {"id": "cancelemail", "label": "Cancel", "weight": "quiet", "does": "cancelEmail"}]},
+    {"id": "email-problem", "title": "Unable to sign in", "lead": "Use the latest link in the browser that requested it, or request another link.", "actions": [{"id": "emailsignin", "label": "Email me a sign-in link", "weight": "secondary", "does": "emailSignIn"}, {"id": "backemail", "label": "Back", "weight": "quiet", "does": "backEmail"}]},
+    {"id": "sending", "title": "Requesting a link", "busy": true}
+  ]
+}

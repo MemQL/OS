@@ -83,5 +83,8 @@ func (s Store) Read(ctx context.Context, account, site, metric string) (map[stri
 	if now.Sub(latest) > time.Hour {
 		coverage = "Last request over an hour ago. Collection may be delayed."
 	}
+	if metric == "bots" {
+		coverage += " Based on declared user agents. Intervals and totals containing unclassified traffic are blank."
+	}
 	return map[string]any{"coverage": coverage, "summary": f, "updated": latest.Format(time.RFC3339)}, nil
 }

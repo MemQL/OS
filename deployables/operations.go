@@ -22,6 +22,7 @@ import (
 // Only the display projection crosses the wire. The statement and all its
 // operands come from fresh authorized rows, including on confirmation.
 type operationPage struct {
+	Next     string            `json:"next,omitempty"`
 	ID       string            `json:"id"`
 	Section  string            `json:"section"`
 	Host     string            `json:"hostname"`
@@ -78,6 +79,12 @@ func (v *operationPage) apply(ctx context.Context, args map[string]any, p *publi
 		}
 		next[field] = entry
 		cmd.fields["settings"] = next
+	case "addDomain":
+		host, err := memql.CanonicalHostname(entry)
+		if field != "" || err != nil || host != entry || validateCustomHost(host, siteDomain()) != nil {
+			return nil, memql.ErrInvalidArgument
+		}
+		cmd.fields["hostname"] = host
 	case "bind", "bindTest":
 		if field != "" || !inventoryID.MatchString(entry) {
 			return nil, memql.ErrInvalidArgument
@@ -94,7 +101,7 @@ func (v *operationPage) apply(ctx context.Context, args map[string]any, p *publi
 	}
 	// The deployment pipeline locks the package, claims a parked run once
 	// and renews its source fence after each of its own package writes.
-	if cmd.name != "builtin packageDeploy" {
+	if cmd.name != "builtin packageDeploy" && cmd.name != "builtin customDomainAdd" {
 		ctx = memql.ContextWithRowVersionFence(ctx, cmd.concept, cmd.id, cmd.at)
 	}
 	result, err := p.engine.Execute(ctx, q)
@@ -131,6 +138,9 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 	current, staged := version(siteText(s, "bundleRef")), version(siteText(s, "candidateRef"))
 	status := siteText(s, "status")
 	revision := []string{full, section, selection, rowTime(s, "createdAt").UTC().Format(time.RFC3339Nano)}
+	if after := siteText(args, "after"); after != "" && (section != "history" || selection != "") {
+		return nil, inventoryDenied
+	}
 	if selection != "" && section != "history" {
 		return nil, inventoryDenied
 	}
@@ -268,6 +278,10 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 			v.fact(item.label+" API", siteText(rows[0], "apiVersion"))
 		}
 	case "domains":
+		manage := can("domains") && status != "archived"
+		if manage {
+			v.change(s, "addDomain", "Add domain", "Reserve a new hostname for this website. DNS verification remains required.", "builtin customDomainAdd", map[string]any{"siteId": full})
+		}
 		rows, err := r.read(ctx, "customDomainsForSite", map[string]any{"siteId": full})
 		if err != nil {
 			return nil, err
@@ -282,6 +296,15 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 				state += " · " + reason
 			}
 			v.fact(siteText(d, "hostname"), state)
+			domain := siteText(d, "id")
+			revision = append(revision, domain, state, rowTime(d, "createdAt").UTC().Format(time.RFC3339Nano))
+			if manage && strings.HasPrefix(domain, CustomDomainConcept+":") && siteText(d, "status") != "removed" && siteText(d, "status") != "removing" {
+				key := strings.TrimPrefix(domain, CustomDomainConcept+":")
+				if !inventoryID.MatchString(key) {
+					return nil, inventoryDenied
+				}
+				v.change(d, "remove."+key, "Remove "+siteText(d, "hostname"), "Stop serving this domain immediately. Its route and certificate will be removed.", "mutation removeCustomDomain", map[string]any{"domainId": domain})
+			}
 		}
 	case "source", "history":
 		pkg := siteText(s, "packageId")
@@ -317,7 +340,7 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 					}
 					revision = append(revision, siteText(runs[0], "id"), siteText(runs[0], "status"))
 					switch siteText(runs[0], "status") {
-					case "succeeded", "failed", "abandoned":
+					case "succeeded", "failed", "abandoned", "refused", "cancelled":
 					default:
 						available = false
 					}
@@ -332,7 +355,17 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 			}
 			break
 		}
-		runs, err := r.read(ctx, "packageDeployments", map[string]any{"packageId": pkg})
+		var runs []map[string]any
+		if selection != "" {
+			if !inventoryID.MatchString(selection) {
+				return nil, inventoryDenied
+			}
+			runs, err = r.read(ctx, "packageDeploymentById", map[string]any{"deploymentId": "v1:deployables:packageDeployment:" + selection})
+		} else if r.history != nil {
+			runs, v.Next, err = r.history(ctx, pkg, siteText(args, "after"))
+		} else {
+			runs, err = r.read(ctx, "packageDeployments", map[string]any{"packageId": pkg})
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -365,15 +398,45 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 			if len(plans) == 1 {
 				plan, _ := plans[0].(map[string]any)
 				if siteText(plan, "name") == siteText(s, "packageDeployableName") && siteText(plan, "kind") == siteText(s, "kind") {
-					v.fact("Build plan", siteText(plan, "buildPlan"))
-					v.fact("Output", siteText(plan, "output"))
+					// buildPlan can include a whole shell command. Only describe
+					// known settings and never forward a diagnostic or raw command.
+					if can("deploy") {
+						v.fact("Build plan", map[bool]string{true: "Use prebuilt files", false: "Run package build"}[plan["prebuilt"] == true])
+						switch output := siteText(plan, "output"); output {
+						case "dist", "public", "out", "build":
+							v.fact("Output", output)
+						case "":
+						default:
+							v.fact("Output", "Custom directory")
+						}
+						v.fact("Routes", map[string]string{"fallback": "Application fallback", "not_found": "Return 404"}[siteText(plan, "resolutionTail")])
+					}
 					if state == "awaiting_confirm" && can("deploy") && status != "archived" && report["ok"] == true && commit != "" {
 						v.change(source, "build", "Build and stage", "Build revision "+commit+" and replace the private candidate. Production remains unchanged.", "builtin packageDeploy", map[string]any{"packageId": pkg, "deploymentId": run["id"], "confirm": true})
 					}
 				}
 			}
-			if run["buildLogTail"] != nil && siteText(run, "buildLogTail") != "" {
-				v.fact("Build log", "Available to the build operator")
+			if start, finish := rowTime(run, "startedAt"), rowTime(run, "finishedAt"); !start.IsZero() && !finish.Before(start) {
+				v.fact("Elapsed", finish.Sub(start).Round(time.Millisecond).String())
+			}
+			if can("deploy") {
+				diagnostic, _ := run["error"].(map[string]any)
+				if state == "failed" && siteText(diagnostic, "code") == "deployment_failed" {
+					v.fact("Failed phase", map[string]string{"source": "Fetch and inspect source", "analysis": "Save analysis", "confirm": "Confirm and check permissions", "publish": "Build and stage", "record": "Record result"}[siteText(diagnostic, "scope")])
+				}
+				if ok, present := report["ok"].(bool); present {
+					v.fact("Analysis", map[bool]string{true: "Passed", false: "Needs attention"}[ok])
+				}
+				problems, _ := report["problems"].([]any)
+				for _, problem := range problems[:min(len(problems), 10)] {
+					detail, _ := problem.(map[string]any)
+					v.fact("Build check", map[string]string{"package_manifest_missing": "Missing package manifest", "package_manifest_invalid": "Invalid manifest", "deployable_path_missing": "Missing deployable path", "deployable_kind_unknown": "Unknown deployable type", "source_too_large": "Source too large"}[siteText(detail, "code")])
+				}
+				if tail := siteText(run, "buildLogTail"); tail != "" {
+					v.fact("Build output", fmt.Sprintf("%d lines recorded", strings.Count(strings.TrimRight(tail, "\n"), "\n")+1))
+				} else {
+					v.fact("Build output", "No stored output")
+				}
 			}
 			outcomes, _ := run["deployables"].([]any)
 			for _, o := range outcomes {

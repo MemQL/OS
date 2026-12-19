@@ -18,9 +18,16 @@ import (
 	"github.com/MemQL/OS/deployables/shopper"
 )
 
+// Use only self-declared automation indicators. Never retain the header.
+func declaredBot(agent string) bool {
+	lower := strings.ToLower(agent)
+	return strings.Contains(lower, "bot") || strings.Contains(lower, "spider") || strings.Contains(lower, "crawler") || strings.Contains(lower, "headlesschrome")
+}
+
 type Handler struct {
-	Observe func(string, string, int, int64, time.Duration)
-	Lookup  func(context.Context, string) (app.Row, bool, error)
+	Audience func(http.ResponseWriter, *http.Request, string, string)
+	Observe  func(string, string, int, int64, time.Duration, bool)
+	Lookup   func(context.Context, string) (app.Row, bool, error)
 	// Alias finds the site a live custom domain serves, for a host that no
 	// site holds. It is asked for production only: a sandbox never answers at
 	// a custom domain.
@@ -125,7 +132,8 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// system path is, before the site is looked up or the visitor admitted.
 	_, shopperPath := shopper.IsSurfacePath(route)
 	surface := (shopperPath || !sandbox && shopper.IsPagePath(route)) && h.Shopper != nil
-	if !exchange && !page && !surface && (route == SystemPath || strings.HasPrefix(route, SystemPath+"/")) {
+	audience := !sandbox && h.Audience != nil && r.Method == "POST" && r.URL.EscapedPath() == SystemPath+"/audience"
+	if !audience && !exchange && !page && !surface && (route == SystemPath || strings.HasPrefix(route, SystemPath+"/")) {
 		w.Header().Set("Cache-Control", "no-store")
 		http.NotFound(w, r)
 		return
@@ -136,7 +144,7 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 	}
 	enter := sandbox && exchange
-	if !enter && !surface && r.Method != http.MethodGet && r.Method != http.MethodHead {
+	if !audience && !enter && !surface && r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD")
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
@@ -167,7 +175,7 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if counter.status == 0 {
 				counter.status = http.StatusOK
 			}
-			h.Observe(account, siteSegment(row.ID), counter.status, counter.size, time.Since(start))
+			h.Observe(account, siteSegment(row.ID), counter.status, counter.size, time.Since(start), declaredBot(r.UserAgent()))
 		}()
 	}
 	if row.Fields["status"] == "disabled" {
@@ -176,6 +184,16 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if row.Fields["status"] != "live" && !(sandbox && row.Fields["status"] == "draft") {
 		http.NotFound(w, r)
+		return
+	}
+	if audience {
+		settings, _ := row.Fields["settings"].(map[string]any)
+		if !alias || settings["consentBanner"] != "on" || settings["audienceAnalytics"] != "on" {
+			http.NotFound(w, r)
+			return
+		}
+		account, _ := row.Fields["accountId"].(string)
+		h.Audience(w, r, account, siteSegment(row.ID))
 		return
 	}
 	if page {

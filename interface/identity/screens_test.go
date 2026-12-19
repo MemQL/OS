@@ -23,7 +23,7 @@ func TestScreensAreValid(t *testing.T) {
 			t.Errorf("Screen(%q) did not find it", c.Screen)
 		}
 	}
-	want := []string{"identity/sign-in", "identity/add-passkey", "identity/signed-out"}
+	want := []string{"identity/sign-in", "identity/add-passkey", "identity/signed-out", "identity/email-sign-in"}
 	if !slices.Equal(names, want) {
 		t.Fatalf("screens = %v, want %v", names, want)
 	}
@@ -107,5 +107,12 @@ func TestAddPasskeySteps(t *testing.T) {
 	}
 	if got := noticeIDs(step(t, c, "refused")); !slices.Equal(got, []string{"link-expired", "link-used", "link-invalid"}) {
 		t.Fatalf("refused's notices = %v", got)
+	}
+}
+
+func TestEmailSignInHasExplicitConfirmation(t *testing.T) {
+	c := get(t, "identity/email-sign-in")
+	if step(t, c, "email").Fields[0].Kind != "email" || step(t, c, "confirm").Actions[0].Does != "completeEmail" {
+		t.Fatal("missing email sign-in")
 	}
 }

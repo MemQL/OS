@@ -69,7 +69,7 @@ export async function startPage(
 ): Promise<{ stop(): void }> {
   let held: string | undefined;
   const path = address.pathname;
-  if (HELD.includes(path)) {
+  if (HELD.includes(path) || address.hash.startsWith("#signin=")) {
     held = address.hash;
     address.replace(path);
   }

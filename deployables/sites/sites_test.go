@@ -63,3 +63,27 @@ func TestPublicHostnameTracksOnlyThePromotedVersion(t *testing.T) {
 	site.Fields["bundleRef"] = "blob://sites/other/version/"
 	get("sample.example.test", "/", 404, "")
 }
+
+func TestAudienceOnlyOnEnabledLiveAliases(t *testing.T) {
+	site := app.Row{ID: "v1:deployables:site:one", Fields: map[string]any{"status": "live", "hostname": "main.test", "accountId": "a"}}
+	h := Handler{Lookup: func(_ context.Context, host string) (app.Row, bool, error) { return site, host == "main.test", nil }, Alias: func(_ context.Context, host string) (app.Row, bool, error) { return site, host == "public.test", nil }, Audience: func(w http.ResponseWriter, r *http.Request, account, id string) {
+		if account != "a" || id != "one" {
+			t.Fatal("scope")
+		}
+		w.WriteHeader(204)
+	}}
+	probe := func(host string, status int) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("POST", "https://"+host+"/_memql/audience", nil))
+		if w.Code != status {
+			t.Fatalf("%s %d", host, w.Code)
+		}
+	}
+	probe("public.test", 404)
+	site.Fields["settings"] = map[string]any{"consentBanner": "on", "audienceAnalytics": "on"}
+	probe("main.test", 404)
+	probe("test--main.test", 404)
+	probe("unbound.test", 404)
+	probe("public.test", 204)
+}

@@ -79,7 +79,10 @@ func TestDeploymentDenialUsesTheTypedPublicRefusal(t *testing.T) {
 
 func TestFailedRunRetainsAlreadyStagedSites(t *testing.T) {
 	staged := []map[string]any{{"name": "first", "candidateRef": "ref-first"}}
-	args := failedRun("example", staged)
+	args := failedRun("example", staged, "publish")
+	if args["error"].(map[string]any)["scope"] != "publish" {
+		t.Fatal("missing failed phase")
+	}
 	if !reflect.DeepEqual(args["deployables"], staged) {
 		t.Fatal("lost a committed site outcome")
 	}

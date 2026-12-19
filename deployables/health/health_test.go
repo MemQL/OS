@@ -98,3 +98,16 @@ func TestComparisonRequiresCoverage(t *testing.T) {
 		t.Fatal("invented prior period")
 	}
 }
+
+func TestBotHealthPreservesUnknownHistory(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Hour)
+	old := Hour{Requests: 3}
+	current := Hour{Requests: 5, Classified: 5, Bots: 2}
+	if old.value("bots") != nil || current.value("bots") == nil || *current.value("bots") != 2 {
+		t.Fatal("classification coverage")
+	}
+	f, err := Report(map[time.Time]Hour{now: current, now.Add(-time.Hour): old}, now, "bots")
+	if err != nil || f.Periods[0].Counters[0].Value != nil || f.Periods[0].Series[0].Points[22].Value != nil || *f.Periods[0].Series[0].Points[23].Value != 2 {
+		t.Fatal("invented bot history")
+	}
+}

@@ -1,0 +1,11 @@
+# Website measurements
+
+Public request health counts traffic through live aliases, including assets, probes and errors. The optional bot view counts self-declared bot, crawler, spider and headless browser markers. Only counters persist. Any interval containing older unclassified data stays blank. Install `schema.sql` before enabling `MEMQL_PUBLIC_REQUEST_HEALTH=on`. The API reads the hourly records and the sites node writes them. Use persistent file storage for interrupted writes.
+
+The optional audience report uses a separate table and requires an explicit opt-in integration. Leave it off until the collection policy, retention and storage limits have been agreed. Install `audience.sql` separately and verify the schema before enabling `MEMQL_CONSENTED_AUDIENCE=on` on sites and API alongside request health. Only a live custom domain with both public settings `consentBanner` and `audienceAnalytics` set to `on` accepts page views. Disable collection by removing the audience setting and disabling the sites switch. Existing rows remain.
+
+After consent the client sends a same-origin JSON POST to `/_memql/audience` without credentials or a referrer. The server checks the origin, size, allowed fields, routes and dimensions. It saves site-specific daily digests of random visitor and event values, event time, public page path and coarse categories. Client observations are untrusted. Limit request volume at ingress and keep bodies out of logs.
+
+A visitor is counted once per browser identifier per UTC day. A new day or a gap greater than 30 minutes starts a visit. A bounce is a single-view visit. A visit crossing a bucket belongs to its starting bucket. Counts begin at the observation window, so visits already in progress can appear new. The top 100 pages use views, sources use visits and device categories use daily visitors. Missing observations stay blank. Prior-period curves require populated buckets on both sides. Current buckets can be partial. There is no prior-year series. Reads fail above 250,000 events in 367 days and there is no automatic purge.
+
+Run `make test`, `make test-web` and `make test-live LIVE_RUN=TestAudienceLive` using a disposable local test environment. Check authorization and daily deduplication before release. Never fill visitor gaps using request totals.

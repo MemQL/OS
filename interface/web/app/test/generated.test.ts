@@ -117,3 +117,37 @@ test("generated editor carries only reviewed public settings", async () => {
     "bound inputs",
   );
 });
+
+test("audience period drives rankings, refuses invented categories and clears after revocation",async()=>{
+ const clock=fakePorts().clock;
+ const window=(interval:string,count:number)=>({interval,totals:[],measures:[{points:[{at:"Now",value:count}]}],ranks:{pages:[{label:"/",count,trend:[count]}],devices:[{label:"Tablet",count:1}]}});
+ const api=fakeApi({myAccounts:rows({sessionAccountId:"self",accounts:[{accountId:"self"}]}),deployableInventory:rows({records:[{id:"one",label:"Site"}]}),deployableDetails:rows({id:"one"}),deployableHealth:rows({id:"one",summary:{windows:[window("day",3),window("week",8)]}})});
+ const flow=generatedFlow(apps[0]!,api,{openHome(){},signOut(){}},{clock});
+ await settled();clock.advance(PAUSE_MS);await flow.act("inspect",{},"one");clock.advance(PAUSE_MS);await flow.act("measure");clock.advance(PAUSE_MS);
+ await flow.act("audience");
+ same(flow.state().step,"audience","open");
+ same(flow.state().items?.[0]?.note,"3","daily views");
+ await flow.act("selectPeriod",{period:"week"});
+ same(flow.state().items?.[0]?.note,"8","weekly views");
+ await flow.act("drill",{},"999");same(flow.state().step,"audience","ignore forged row");
+ await flow.act("drill",{},"1");same(flow.state().step,"trend","open trend");
+ same(flow.state().facts?.result,"/","selected page");
+ await flow.act("breakdowns");same(flow.state().items?.[0]?.note,"8","keep the period");
+ await flow.act("selectDimension",{dimension:"devices"});
+ same(flow.state().items?.[0]?.label,"Tablet","devices");
+ await flow.act("selectDimension",{dimension:"secret"});
+ same(flow.state().items?.[0]?.label,"Tablet","unknown ignored");
+ api.call=async()=>({kind:"refused",code:"PermissionDenied",reference:""});
+ clock.advance(PAUSE_MS);await flow.act("reload");same(flow.state().items,[],"clear");
+});
+
+test("history follows only a server-provided anchor, then returns to the first page",async()=>{
+ const clock=fakePorts().clock;
+ const api=fakeApi({myAccounts:rows({sessionAccountId:"self",accounts:[{accountId:"self"}]}),deployableInventory:rows({records:[{id:"one",label:"Site"}]}),deployableDetails:rows({id:"one",sections:["history"]}),deployableSection:rows({id:"one",section:"history",revision:"first",next:"abc",records:[{id:"abc",label:"Build",note:"Ready"}]})});
+ const flow=generatedFlow(apps[0]!,api,{openHome(){},signOut(){}},{clock});
+ await settled();clock.advance(PAUSE_MS);await flow.act("inspect",{},"one");clock.advance(PAUSE_MS);await flow.act("explore",{},"history");
+ const call=api.call.bind(api);const anchors:string[]=[];
+ api.call=async(op,args)=>{if(op==="deployableSection")anchors.push(String(args?.after??""));return call(op,args)};
+ clock.advance(PAUSE_MS);await flow.act("older",{after:"forged"});clock.advance(PAUSE_MS);await flow.act("newest");
+ same(anchors,["abc",""],"server anchor");
+});

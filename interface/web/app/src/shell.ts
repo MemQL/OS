@@ -1,3 +1,4 @@
+import apps from "./builtin/apps.json";
 // The page's shell: it shows the screen the address names, keeps the session
 // in memory, and hands a signed-in person to the page with the way to the
 // signed-out screen. A first visit to / with no session opens with the
@@ -11,7 +12,7 @@ import { fallbackArrangement, parseView, type View } from "./view";
 import type { Drawing, Mode, WayToDraw } from "./draw/way";
 import type { ViewPort, Wear } from "./http/views";
 import { callEnd, makeFlow, show, type Flow } from "./flow/flow";
-import { SIGN_IN_STEPS, signInFlow } from "./flow/signin";
+import { EMAIL_STEPS, SIGN_IN_STEPS, signInFlow } from "./flow/signin";
 import { ADD_PASSKEY_STEPS, addPasskeyFlow } from "./flow/addpasskey";
 import { resume } from "./flow/session";
 import { wearSkin } from "./draw/plain/skin";
@@ -256,7 +257,12 @@ export function startShell(host: HTMLElement, place: ShellPlace, ports: ShellPor
   };
 
   /** Shows the sign-in screen, drawn as the view says. */
-  const signInOn = (view: View) => {
+  const appPath = apps.find((app) => app.path === place.pathname)?.path;
+  let link = place.pathname === "/" || appPath ? /^#signin=([a-zA-Z0-9_-]{43})$/.exec(place.hash)?.[1] : undefined;
+  let emailEnabled = false;
+  const signInOn = async (fallback: View, mine: number) => {
+    const view = emailEnabled ? await viewOf("identity/email-sign-in", EMAIL_STEPS) : fallback;
+    if (!live(mine)) return;
     const flow = signInFlow(ports, {
       signedIn(s) {
         try {
@@ -267,7 +273,8 @@ export function startShell(host: HTMLElement, place: ShellPlace, ports: ShellPor
           throw e;
         }
       },
-    });
+    }, {enabled: emailEnabled, token: link, path: appPath});
+    link = undefined;
     mount(view, flow);
   };
 
@@ -315,7 +322,7 @@ export function startShell(host: HTMLElement, place: ShellPlace, ports: ShellPor
           // The welcome stays, no longer answering, until sign-in can be drawn.
           next
             .then((view) => {
-              if (live(mine)) signInOn(view);
+              if (live(mine)) return signInOn(view,mine);
             })
             .catch(reportError);
         },
@@ -351,19 +358,25 @@ export function startShell(host: HTMLElement, place: ShellPlace, ports: ShellPor
       const shows = firstShown({ first, session: session !== null, entry: kept.state, welcome: ports.welcome !== undefined });
       if (session && shows === "signedIn") {
         try {
+          link = undefined;
           enter(session, read);
         } catch (e) {
           reportError(e);
         }
         return;
       }
-      if (shows === "welcome" && ports.welcome) {
+      if (ports.identity.email) {
+        const discovered = await ports.identity.email("methods").catch(() => undefined);
+        if (!live(mine)) return;
+        emailEnabled = discovered?.ok === true && discovered.value;
+      }
+      if (!link && shows === "welcome" && ports.welcome) {
         if (await welcomed(mine, ports.welcome, viewing)) return;
         if (!live(mine)) return;
       }
       const view = await viewing;
       if (!live(mine)) return;
-      signInOn(view);
+      await signInOn(view,mine);
     } finally {
       waited();
     }

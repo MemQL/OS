@@ -134,7 +134,7 @@ func TestHealthIsForPublicAliasesOnly(t *testing.T) {
 		Alias: func(context.Context, string) (app.Row, bool, error) {
 			return app.Row{ID: SiteConcept + ":sample", Fields: map[string]any{"status": "disabled", "accountId": "v1:accounts:account:self"}}, true, nil
 		},
-		Observe: func(account, site string, status int, size int64, _ time.Duration) {
+		Observe: func(account, site string, status int, size int64, _ time.Duration, _ bool) {
 			n++
 			if status != 503 || size == 0 || site != "sample" || account != "v1:accounts:account:self" {
 				t.Fatalf("unexpected observation %q %q %d %d", site, account, status, size)
@@ -146,5 +146,16 @@ func TestHealthIsForPublicAliasesOnly(t *testing.T) {
 	}
 	if n != 1 {
 		t.Fatalf("%d requests", n)
+	}
+}
+
+func TestDeclaredAutomation(t *testing.T) {
+	for _, agent := range []string{"ExampleBot/2", "preview Spider", "Crawler", "headlesschrome/124"} {
+		if !declaredBot(agent) {
+			t.Fatal("missed automation")
+		}
+	}
+	if declaredBot("Mozilla/5.0 Safari/123") || declaredBot("") {
+		t.Fatal("unidentified user agent classified as bot")
 	}
 }

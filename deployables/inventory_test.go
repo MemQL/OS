@@ -75,3 +75,79 @@ func TestStoreViewRequiresSameAccountAndNoSecretReferences(t *testing.T) {
 		t.Fatal("other account")
 	}
 }
+
+func TestDomainActionsAndHistoryPages(t *testing.T) {
+	const a = "v1:accounts:account:self"
+	const site = "v1:deployables:site:one"
+	const pkg = "v1:deployables:package:example"
+	const stamp = "2026-11-21T00:00:00Z"
+	t.Setenv("MEMQL_GENERATED_CHANGES", "on")
+	row := map[string]any{"accountId": a, "id": site, "packageId": pkg, "createdAt": stamp, "status": "live"}
+	d := map[string]any{"accountId": a, "id": "v1:deployables:customDomain:abc", "siteId": site, "hostname": "public.example.test", "status": "live", "createdAt": stamp}
+	r := inventoryReader{read: func(ctx context.Context, name string, args map[string]any) ([]map[string]any, error) {
+		switch name {
+		case "siteById":
+			return []map[string]any{row}, nil
+		case "packageById":
+			return []map[string]any{{"accountId": a, "id": pkg, "createdAt": stamp}}, nil
+		case "customDomainsForSite":
+			return []map[string]any{d}, nil
+		}
+		return nil, inventoryDenied
+	}}
+	args := map[string]any{"siteId": "one", "section": "domains"}
+	ctx := context.Background()
+	v, err := r.section(ctx, a, args)
+	if err != nil || len(v.Records) != 0 {
+		t.Fatal("unexpected grant")
+	}
+	r.can = func(s string) bool { return s == partPrefix+"domains" }
+	v, err = r.section(ctx, a, args)
+	if err != nil || len(v.Records) != 2 {
+		t.Fatal("missing domain actions")
+	}
+	d["accountId"] = "other"
+	if _, err = r.section(ctx, a, args); err == nil {
+		t.Fatal("other domain")
+	}
+	args["section"] = "history"
+	args["after"] = "last"
+	r.history = func(ctx context.Context, id, after string) ([]map[string]any, string, error) {
+		if after != "last" || id != pkg {
+			t.Fatal("cursor")
+		}
+		return []map[string]any{{"accountId": a, "id": "v1:deployables:packageDeployment:older", "packageId": id}}, "older", nil
+	}
+	v, err = r.section(ctx, a, args)
+	if err != nil || v.Next != "older" || len(v.Records) != 1 {
+		t.Fatal("missing page")
+	}
+}
+
+func TestBuildDiagnostics(t *testing.T) {
+	const account = "v1:accounts:account:demo"
+	const pkg = "v1:deployables:package:project"
+	run := map[string]any{"id": "v1:deployables:packageDeployment:run", "packageId": pkg, "accountId": account, "status": "failed", "error": map[string]any{"code": "deployment_failed", "scope": "publish", "message": "excluded"}, "buildLogTail": "excluded\nexcluded", "startedAt": "2026-01-01T00:00:00Z", "finishedAt": "2026-01-01T00:00:25Z", "report": map[string]any{"ok": true, "deployables": []any{map[string]any{"name": "web", "kind": "static", "command": "excluded", "buildPlan": "excluded", "output": "dist"}}}}
+	r := inventoryReader{read: func(_ context.Context, name string, args map[string]any) ([]map[string]any, error) {
+		switch name {
+		case "siteById":
+			return []map[string]any{{"id": "v1:deployables:site:web", "accountId": account, "packageId": pkg, "packageDeployableName": "web", "kind": "static"}}, nil
+		case "packageById":
+			return []map[string]any{{"id": pkg, "accountId": account}}, nil
+		case "packageDeploymentById":
+			return []map[string]any{run}, nil
+		}
+		return nil, inventoryDenied
+	}}
+	for _, grant := range []bool{false, true} {
+		r.can = func(s string) bool { return grant && s == partPrefix+"deploy" }
+		v, err := r.section(context.Background(), account, map[string]any{"siteId": "web", "section": "history", "selection": "run"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, _ := json.Marshal(v)
+		if strings.Contains(string(data), "excluded") || !strings.Contains(string(data), "25s") || strings.Contains(string(data), "2 lines") != grant || strings.Contains(string(data), "Build and stage") != grant {
+			t.Fatal("wrong diagnostics or unsafe build output")
+		}
+	}
+}

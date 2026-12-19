@@ -239,6 +239,202 @@
     },
     {
       "format": 1,
+      "screen": "identity/email-sign-in",
+      "beforeSignIn": true,
+      "words": {
+        "reference": "Reference"
+      },
+      "steps": [
+        {
+          "id": "start",
+          "title": "Sign in",
+          "lead": "Use the passkey saved on this device.",
+          "actions": [
+            {
+              "id": "passkey",
+              "label": "Continue with a passkey",
+              "weight": "primary",
+              "does": "passkeySignIn"
+            }
+          ]
+        },
+        {
+          "id": "waiting",
+          "busy": true,
+          "title": "Waiting for your passkey",
+          "lead": "Your browser is asking you to confirm.",
+          "actions": [
+            {
+              "id": "cancel",
+              "label": "Cancel",
+              "weight": "quiet",
+              "does": "cancel"
+            }
+          ]
+        },
+        {
+          "id": "finishing",
+          "busy": true,
+          "title": "Signing you in",
+          "lead": "One moment."
+        },
+        {
+          "id": "problem",
+          "title": "That didn't work",
+          "notices": [
+            {
+              "id": "rejected",
+              "tone": "problem",
+              "text": "That passkey wasn't accepted. Try again, or use another passkey."
+            },
+            {
+              "id": "expired",
+              "tone": "problem",
+              "text": "That took too long. Try again."
+            },
+            {
+              "id": "busy",
+              "tone": "problem",
+              "text": "Too many tries. Wait a little, then try again."
+            },
+            {
+              "id": "unreachable",
+              "tone": "problem",
+              "text": "Can't reach the sign-in service. Check your connection, then try again."
+            },
+            {
+              "id": "server",
+              "tone": "problem",
+              "text": "Something went wrong on our side. Try again in a moment."
+            }
+          ],
+          "actions": [
+            {
+              "id": "retry",
+              "label": "Try again",
+              "weight": "primary",
+              "does": "passkeySignIn"
+            }
+          ]
+        },
+        {
+          "id": "unsupported",
+          "title": "This browser can't use a passkey here",
+          "lead": "Open this page in a current version of Safari or Chrome."
+        },
+        {
+          "id": "methods",
+          "title": "Sign in",
+          "lead": "Choose how to access your account.",
+          "actions": [
+            {
+              "id": "passkeysignin",
+              "label": "Continue with a passkey",
+              "weight": "primary",
+              "does": "passkeySignIn"
+            },
+            {
+              "id": "emailsignin",
+              "label": "Email me a sign-in link",
+              "weight": "secondary",
+              "does": "emailSignIn"
+            }
+          ]
+        },
+        {
+          "id": "email",
+          "title": "Sign in by email",
+          "lead": "Use the email address on your account.",
+          "fields": [
+            {
+              "id": "email",
+              "label": "Email address",
+              "kind": "email",
+              "required": true,
+              "autofill": "email"
+            }
+          ],
+          "actions": [
+            {
+              "id": "sendlink",
+              "label": "Send sign-in link",
+              "weight": "primary",
+              "does": "sendLink"
+            },
+            {
+              "id": "backemail",
+              "label": "Back",
+              "weight": "quiet",
+              "does": "backEmail"
+            }
+          ]
+        },
+        {
+          "id": "sent",
+          "title": "Check your email",
+          "lead": "If your account allows email sign-in, open the latest link in this browser within 10 minutes.",
+          "actions": [
+            {
+              "id": "emailsignin",
+              "label": "Request another link",
+              "weight": "secondary",
+              "does": "emailSignIn"
+            },
+            {
+              "id": "cancelemail",
+              "label": "Cancel",
+              "weight": "quiet",
+              "does": "cancelEmail"
+            }
+          ]
+        },
+        {
+          "id": "confirm",
+          "title": "Finish signing in",
+          "lead": "Continue only if you requested this link in this browser.",
+          "actions": [
+            {
+              "id": "completeemail",
+              "label": "Sign in",
+              "weight": "primary",
+              "does": "completeEmail"
+            },
+            {
+              "id": "cancelemail",
+              "label": "Cancel",
+              "weight": "quiet",
+              "does": "cancelEmail"
+            }
+          ]
+        },
+        {
+          "id": "email-problem",
+          "title": "Unable to sign in",
+          "lead": "Use the latest link in the browser that requested it, or request another link.",
+          "actions": [
+            {
+              "id": "emailsignin",
+              "label": "Email me a sign-in link",
+              "weight": "secondary",
+              "does": "emailSignIn"
+            },
+            {
+              "id": "backemail",
+              "label": "Back",
+              "weight": "quiet",
+              "does": "backEmail"
+            }
+          ]
+        },
+        {
+          "id": "sending",
+          "busy": true,
+          "title": "Requesting a link"
+        }
+      ]
+    },
+    {
+      "format": 1,
       "screen": "os/home",
       "words": {
         "back": "Back to home",
@@ -1147,16 +1343,22 @@
               "does": "parent"
             },
             {
+              "id": "older",
+              "label": "Older builds",
+              "weight": "secondary",
+              "does": "older"
+            },
+            {
+              "id": "newest",
+              "label": "Newest builds",
+              "weight": "quiet",
+              "does": "newest"
+            },
+            {
               "id": "reload",
               "label": "Refresh",
               "weight": "secondary",
               "does": "reload"
-            },
-            {
-              "id": "home",
-              "label": "Home",
-              "weight": "quiet",
-              "does": "home"
             }
           ],
           "collection": {
@@ -1211,6 +1413,50 @@
               "kind": "text",
               "required": true,
               "hint": "Up to 128 letters, digits, dots, dashes, underscores, colons or slashes."
+            }
+          ],
+          "actions": [
+            {
+              "id": "prepare",
+              "label": "Review",
+              "weight": "primary",
+              "does": "prepare"
+            },
+            {
+              "id": "cancel",
+              "label": "Cancel",
+              "weight": "secondary",
+              "does": "cancel"
+            }
+          ]
+        },
+        {
+          "id": "domain",
+          "title": "Add domain",
+          "facts": [
+            {
+              "id": "hostname",
+              "label": "Website"
+            },
+            {
+              "id": "effect",
+              "label": "Effect"
+            }
+          ],
+          "notices": [
+            {
+              "id": "invalid",
+              "tone": "problem",
+              "text": "Check the domain name."
+            }
+          ],
+          "fields": [
+            {
+              "id": "entry",
+              "label": "Hostname",
+              "kind": "text",
+              "required": true,
+              "hint": "Enter the complete hostname without a protocol or path."
             }
           ],
           "actions": [
@@ -1361,6 +1607,10 @@
                 {
                   "id": "bytes",
                   "label": "Bytes served"
+                },
+                {
+                  "id": "bots",
+                  "label": "Likely bot requests"
                 }
               ],
               "does": "selectMetric"
@@ -1368,16 +1618,16 @@
           ],
           "actions": [
             {
+              "id": "audience",
+              "label": "Visitor statistics",
+              "weight": "primary",
+              "does": "audience"
+            },
+            {
               "id": "record",
               "label": "Back to details",
               "weight": "secondary",
               "does": "record"
-            },
-            {
-              "id": "list",
-              "label": "Websites",
-              "weight": "secondary",
-              "does": "list"
             },
             {
               "id": "reload",
@@ -1396,6 +1646,173 @@
             "id": "history",
             "label": "History",
             "empty": "Measurements unavailable."
+          }
+        },
+        {
+          "id": "audience",
+          "title": "Visitor statistics",
+          "facts": [
+            {
+              "id": "hostname",
+              "label": "Website"
+            },
+            {
+              "id": "coverage",
+              "label": "Coverage"
+            },
+            {
+              "id": "updated",
+              "label": "Last reading (UTC)"
+            }
+          ],
+          "fields": [
+            {
+              "id": "metric",
+              "label": "Metric",
+              "kind": "choice",
+              "required": false,
+              "options": [
+                {
+                  "id": "visitors",
+                  "label": "Visitors"
+                },
+                {
+                  "id": "visits",
+                  "label": "Visits"
+                },
+                {
+                  "id": "views",
+                  "label": "Page views"
+                },
+                {
+                  "id": "depth",
+                  "label": "Views per visit"
+                },
+                {
+                  "id": "bounce",
+                  "label": "Bounce rate"
+                }
+              ],
+              "does": "selectMetric"
+            },
+            {
+              "id": "dimension",
+              "label": "Breakdown",
+              "kind": "choice",
+              "required": false,
+              "options": [
+                {
+                  "id": "pages",
+                  "label": "Pages by views"
+                },
+                {
+                  "id": "sources",
+                  "label": "Sources by visits"
+                },
+                {
+                  "id": "devices",
+                  "label": "Devices by visitors"
+                },
+                {
+                  "id": "browsers",
+                  "label": "Browsers by visitors"
+                },
+                {
+                  "id": "systems",
+                  "label": "Operating systems by visitors"
+                }
+              ],
+              "does": "selectDimension"
+            }
+          ],
+          "actions": [
+            {
+              "id": "health",
+              "label": "Request health",
+              "weight": "primary",
+              "does": "health"
+            },
+            {
+              "id": "record",
+              "label": "Back to details",
+              "weight": "secondary",
+              "does": "record"
+            },
+            {
+              "id": "reload",
+              "label": "Refresh",
+              "weight": "secondary",
+              "does": "reload"
+            },
+            {
+              "id": "home",
+              "label": "Home",
+              "weight": "quiet",
+              "does": "home"
+            }
+          ],
+          "collection": {
+            "id": "rankings",
+            "label": "Top results",
+            "empty": "No breakdown for this period.",
+            "actions": [
+              {
+                "id": "drill",
+                "label": "View trend",
+                "weight": "secondary",
+                "does": "drill"
+              }
+            ]
+          },
+          "figures": {
+            "id": "history",
+            "label": "Trend",
+            "empty": "No consented measurements available."
+          }
+        },
+        {
+          "id": "trend",
+          "title": "Breakdown trend",
+          "facts": [
+            {
+              "id": "hostname",
+              "label": "Website"
+            },
+            {
+              "id": "category",
+              "label": "Breakdown"
+            },
+            {
+              "id": "result",
+              "label": "Selection"
+            },
+            {
+              "id": "range",
+              "label": "Period"
+            },
+            {
+              "id": "coverage",
+              "label": "Coverage"
+            }
+          ],
+          "actions": [
+            {
+              "id": "breakdowns",
+              "label": "Back to visitor statistics",
+              "weight": "primary",
+              "does": "breakdowns"
+            },
+            {
+              "id": "home",
+              "label": "Home",
+              "weight": "quiet",
+              "does": "home"
+            }
+          ],
+          "figures": {
+            "id": "trend-history",
+            "label": "Trend",
+            "empty": "No observations for this period."
           }
         },
         {
@@ -2196,6 +2613,395 @@
           "format": 1,
           "screen": "identity/add-passkey",
           "shape": "d8e1deb6c026c6cc7281f33b014066e14b263dd3e29aa22314332ea407ebffa0",
+          "frame": "full",
+          "regions": {
+            "backdrop": [],
+            "main": [
+              "brand",
+              "title",
+              "lead",
+              "notices",
+              "fields",
+              "actions"
+            ]
+          },
+          "options": {
+            "align": "start",
+            "surface": "panel",
+            "width": "narrow",
+            "actions": "full",
+            "alternatives": "divider",
+            "notices": "inline",
+            "brand": "mark-and-name",
+            "brandSize": "medium",
+            "progress": "none",
+            "asideSide": "start",
+            "collection": "cards",
+            "figures": "tiles",
+            "shares": "pie",
+            "calendar": "month",
+            "links": "web",
+            "process": "across",
+            "groups": "board"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "full-panel-brand",
+            "source": "starter"
+          }
+        }
+      }
+    ],
+    "identity/email-sign-in": [
+      {
+        "id": "8312f7e4687c982d7c610e95b26cf1868ef31e834a02c4bce14c42de46b5a6fa",
+        "arrangement": {
+          "format": 1,
+          "screen": "identity/email-sign-in",
+          "shape": "828521d2a10d283d923892fab57935c09b6075ace7afd92b780d6fe67ae4d2ec",
+          "frame": "center",
+          "regions": {
+            "main": [
+              "brand",
+              "title",
+              "lead",
+              "notices",
+              "fields",
+              "actions"
+            ]
+          },
+          "options": {
+            "align": "center",
+            "surface": "panel",
+            "width": "narrow",
+            "actions": "full",
+            "alternatives": "divider",
+            "notices": "inline",
+            "brand": "mark-and-name",
+            "brandSize": "medium",
+            "progress": "none",
+            "asideSide": "start",
+            "collection": "cards",
+            "figures": "tiles",
+            "shares": "pie",
+            "calendar": "month",
+            "links": "web",
+            "process": "across",
+            "groups": "board"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "centered-panel",
+            "source": "starter"
+          }
+        }
+      },
+      {
+        "id": "26908bb964fec16e6e31e18b72c4e7d72bf9121cfe40f5ef34daf42eded961a0",
+        "arrangement": {
+          "format": 1,
+          "screen": "identity/email-sign-in",
+          "shape": "828521d2a10d283d923892fab57935c09b6075ace7afd92b780d6fe67ae4d2ec",
+          "frame": "center",
+          "regions": {
+            "main": [
+              "brand",
+              "notices",
+              "title",
+              "lead",
+              "fields",
+              "actions"
+            ]
+          },
+          "options": {
+            "align": "start",
+            "surface": "plain",
+            "width": "narrow",
+            "actions": "full",
+            "alternatives": "divider",
+            "notices": "inline",
+            "brand": "mark-and-name",
+            "brandSize": "small",
+            "progress": "none",
+            "asideSide": "start",
+            "collection": "cards",
+            "figures": "tiles",
+            "shares": "pie",
+            "calendar": "month",
+            "links": "web",
+            "process": "across",
+            "groups": "board"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "centered-plain",
+            "source": "starter"
+          }
+        }
+      },
+      {
+        "id": "034ec5acabf75e975c4462b3ca1c1b96a2b47ded8f4abad8042fbf7571ce1a5e",
+        "arrangement": {
+          "format": 1,
+          "screen": "identity/email-sign-in",
+          "shape": "828521d2a10d283d923892fab57935c09b6075ace7afd92b780d6fe67ae4d2ec",
+          "frame": "split",
+          "regions": {
+            "aside": [
+              "brand"
+            ],
+            "main": [
+              "title",
+              "lead",
+              "notices",
+              "fields",
+              "actions"
+            ]
+          },
+          "options": {
+            "align": "start",
+            "surface": "plain",
+            "width": "narrow",
+            "actions": "full",
+            "alternatives": "divider",
+            "notices": "inline",
+            "brand": "mark-and-name",
+            "brandSize": "large",
+            "progress": "none",
+            "asideSide": "start",
+            "collection": "cards",
+            "figures": "tiles",
+            "shares": "pie",
+            "calendar": "month",
+            "links": "web",
+            "process": "across",
+            "groups": "board"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "split-brand",
+            "source": "starter"
+          }
+        }
+      },
+      {
+        "id": "5216292992222bf42f3a53718227420458f5b9e404a353d1ce66f9c22bbf1992",
+        "arrangement": {
+          "format": 1,
+          "screen": "identity/email-sign-in",
+          "shape": "828521d2a10d283d923892fab57935c09b6075ace7afd92b780d6fe67ae4d2ec",
+          "frame": "split",
+          "regions": {
+            "aside": [
+              "brand"
+            ],
+            "main": [
+              "title",
+              "lead",
+              "notices",
+              "fields",
+              "actions"
+            ]
+          },
+          "options": {
+            "align": "start",
+            "surface": "panel",
+            "width": "narrow",
+            "actions": "start",
+            "alternatives": "divider",
+            "notices": "inline",
+            "brand": "mark",
+            "brandSize": "large",
+            "progress": "none",
+            "asideSide": "end",
+            "collection": "cards",
+            "figures": "tiles",
+            "shares": "pie",
+            "calendar": "month",
+            "links": "web",
+            "process": "across",
+            "groups": "board"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "split-brand-end",
+            "source": "starter"
+          }
+        }
+      },
+      {
+        "id": "a3ee8b897dc73c381c4c35f618de9f421d7d47958e249482e96e4f85edae5f8a",
+        "arrangement": {
+          "format": 1,
+          "screen": "identity/email-sign-in",
+          "shape": "828521d2a10d283d923892fab57935c09b6075ace7afd92b780d6fe67ae4d2ec",
+          "frame": "top",
+          "regions": {
+            "bar": [
+              "brand"
+            ],
+            "main": [
+              "title",
+              "lead",
+              "notices",
+              "fields",
+              "actions"
+            ]
+          },
+          "options": {
+            "align": "start",
+            "surface": "plain",
+            "width": "medium",
+            "actions": "start",
+            "alternatives": "divider",
+            "notices": "inline",
+            "brand": "mark-and-name",
+            "brandSize": "small",
+            "progress": "none",
+            "asideSide": "start",
+            "collection": "cards",
+            "figures": "tiles",
+            "shares": "pie",
+            "calendar": "month",
+            "links": "web",
+            "process": "across",
+            "groups": "board"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "top-bar",
+            "source": "starter"
+          }
+        }
+      },
+      {
+        "id": "a18c06c9b2827e6bcfb0be3b4245eaf3bfc28efd01bce1b1c530b97110978b62",
+        "arrangement": {
+          "format": 1,
+          "screen": "identity/email-sign-in",
+          "shape": "828521d2a10d283d923892fab57935c09b6075ace7afd92b780d6fe67ae4d2ec",
+          "frame": "top",
+          "regions": {
+            "bar": [
+              "brand"
+            ],
+            "main": [
+              "notices",
+              "title",
+              "lead",
+              "fields",
+              "actions"
+            ]
+          },
+          "options": {
+            "align": "center",
+            "surface": "panel",
+            "width": "narrow",
+            "actions": "full",
+            "alternatives": "divider",
+            "notices": "banner",
+            "brand": "name",
+            "brandSize": "small",
+            "progress": "none",
+            "asideSide": "start",
+            "collection": "cards",
+            "figures": "tiles",
+            "shares": "pie",
+            "calendar": "month",
+            "links": "web",
+            "process": "across",
+            "groups": "board"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "top-bar-centered",
+            "source": "starter"
+          }
+        }
+      },
+      {
+        "id": "9b613006e1f7711b0a2d9dceb02046557a6e9beab58c4ecc5308f5883c75d933",
+        "arrangement": {
+          "format": 1,
+          "screen": "identity/email-sign-in",
+          "shape": "828521d2a10d283d923892fab57935c09b6075ace7afd92b780d6fe67ae4d2ec",
+          "frame": "full",
+          "regions": {
+            "backdrop": [
+              "brand"
+            ],
+            "main": [
+              "title",
+              "lead",
+              "notices",
+              "fields",
+              "actions"
+            ]
+          },
+          "options": {
+            "align": "center",
+            "surface": "panel",
+            "width": "narrow",
+            "actions": "full",
+            "alternatives": "divider",
+            "notices": "inline",
+            "brand": "mark",
+            "brandSize": "large",
+            "progress": "none",
+            "asideSide": "start",
+            "collection": "cards",
+            "figures": "tiles",
+            "shares": "pie",
+            "calendar": "month",
+            "links": "web",
+            "process": "across",
+            "groups": "board"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "full-backdrop",
+            "source": "starter"
+          }
+        }
+      },
+      {
+        "id": "997d2574e8229765ea39807a5f2c43b8cea4d784bb1f218c13645e2e918e8333",
+        "arrangement": {
+          "format": 1,
+          "screen": "identity/email-sign-in",
+          "shape": "828521d2a10d283d923892fab57935c09b6075ace7afd92b780d6fe67ae4d2ec",
           "frame": "full",
           "regions": {
             "backdrop": [],

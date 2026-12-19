@@ -26,6 +26,7 @@ var labels = []struct{ screen, label string }{
 	{"identity/sign-in", "Sign in"},
 	{"identity/add-passkey", "Add a passkey"},
 	{"identity/signed-out", "Signed out"},
+	{"identity/email-sign-in", "Email sign-in"},
 	{"os/home", "Home"},
 	{"os/screens", "Screens"},
 	{"os/sandbox", "Sandbox"},

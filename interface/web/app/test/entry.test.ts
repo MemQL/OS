@@ -197,3 +197,66 @@ test("entry: a settings read that throws at once still gives a drawn screen", as
     unstage();
   }
 });
+
+test("email sign-in removes the fragment before settings, awaits a click and resumes the session", async () => {
+  const log: string[]=[];
+  const token="x".repeat(43);
+  const address=addressAt("/deployables","#signin="+token,log);
+  const {portsFor}=entryPorts(log,[refused(401,"invalid_grant"),{ok:true,value:SESSION}]);
+  const host=stage(1280);
+  let signed=false, spent=0;
+  const page=await startPage(host,address,async()=>{
+    same(address.hash,"","no fragment at settings");
+    return {identity:"",api:""};
+  },(cfg)=>{
+    const p=portsFor(cfg);
+    p.identity.email=async(op,input)=>{
+      if(op==="complete"){same(input,token,"completion");spent++}
+      return {ok:true,value:true};
+    };
+    return p;
+  },{signedIn(_s,_out,place){same(place.pathname,"/deployables","return to the app");signed=true}});
+  try{
+    await until("confirmation",()=>!!host.textContent?.includes("Finish signing in"));
+    same(spent,0,"never redeem from a page load");
+    ok(!host.innerHTML.includes(token),"secret displayed");
+    primaries(host)[0]!.click();
+    await until("session",()=>signed);
+    same(spent,1,"once");
+  }finally{page.stop();unstage()}
+});
+
+test("a signed-out app can request a link from the generated form and preserve its route", async () => {
+  const log: string[] = [];
+  const { portsFor } = entryPorts(log);
+  const host = stage(1280);
+  let sent = false;
+  const page = await startPage(host, addressAt("/deployables", "", log), async () => ({ identity: "", api: "" }), cfg => {
+    const p = portsFor(cfg);
+    p.identity.email = async (op, input, path) => {
+      if (op === "request") {
+        same(input, "operator@example.org", "mailbox");
+        same(path, "/deployables", "registered app path");
+        sent = true;
+      }
+      return { ok: true, value: true };
+    };
+    return p;
+  }, { signedIn() { throw new Error("no redemption"); } });
+  try {
+    await until("method selection", () => host.dataset.step === "methods");
+    const buttons = Array.from(host.querySelectorAll("button"));
+    ok(buttons.some(b => b.textContent?.includes("Continue with a passkey")), "existing factor");
+    buttons.find(b => b.textContent?.includes("Email me a sign-in link"))!.click();
+    await until("address field", () => host.dataset.step === "email");
+    const box = host.querySelector<HTMLInputElement>('input[type="email"]')!;
+    box.value = "operator@example.org";
+    box.dispatchEvent(new Event("input", { bubbles:true }));
+    primaries(host)[0]!.click();
+    await until("neutral result", () => host.dataset.step === "sent");
+    ok(sent && !host.textContent?.includes("operator@example.org"), "neutral answer");
+  } finally {
+    page.stop();
+    unstage();
+  }
+});

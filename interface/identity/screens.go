@@ -15,7 +15,7 @@ import (
 var files embed.FS
 
 // order is the order Screens returns them in, by file name.
-var order = []string{"sign-in", "add-passkey", "signed-out"}
+var order = []string{"sign-in", "add-passkey", "signed-out", "email-sign-in"}
 
 // screens is read once. A file that does not parse or check is a build
 // mistake, so it stops the program at start.
