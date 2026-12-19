@@ -3,6 +3,7 @@
 // Your look and to sign out. When the person's look says a card is due, and
 // the welcome's examples have loaded, home offers it instead: an invitation
 // to pick a look for the first time, or to a check-in.
+import type { Ownership } from "./ownership";
 import type { ApiOutcome, ApiPort, Clock } from "../ports";
 import type { PersonLook } from "../ownlook";
 import type { Examples } from "./look";
@@ -85,12 +86,20 @@ export function factsOf(user: Loose[], mine: Loose[], words: Record<string, stri
  */
 export function homeFlow(
   api: ApiPort,
-  ends: { openApp?(): void; openScreens(): void; openLook(): void; signOut(): unknown; startPicking?(person: PersonLook): void },
+  ends: { ownership?(v:Ownership):void; readOwnership?():Promise<Ownership|undefined>; openApp?(): void; openScreens(): void; openLook(): void; signOut(): unknown; startPicking?(person: PersonLook): void },
   options: FlowOptions & { examples?: () => Promise<Examples | null> } = {},
 ): Flow {
   const words = options.words ?? {};
   let accountId = "";
   let appAllowed = false;
+  let owners:Ownership|undefined;
+  const hidden=()=>[...(appAllowed?[]:["deployables"]),...(owners?[]:["ownership"])];
+  const readOwners=async()=>{
+    if(!ends.readOwnership)return;
+    let cancel=()=>{};
+    const timeout=new Promise<undefined>(done=>{cancel=(options.clock??systemClock).after(VIEW_TIMEOUT_MS,()=>done(undefined))});
+    try{return await Promise.race([ends.readOwnership(),timeout]);}catch{return;}finally{cancel();}
+  };
   /** The person's look, when home offers its card. */
   let person: PersonLook | undefined;
 
@@ -119,7 +128,7 @@ export function homeFlow(
     core.run(async ({ live }) => {
       core.go("loading");
       person = undefined;
-      const [user, mine] = await Promise.all([api.query("currentUser"), api.call("myAccounts")]);
+      const [user, mine, owner] = await Promise.all([api.query("currentUser"), api.call("myAccounts"),readOwners()]);
       if (!live()) return;
       if (user.kind === "signedOut" || mine.kind === "signedOut") {
         callEnd(() => ends.signOut());
@@ -127,19 +136,25 @@ export function homeFlow(
       }
       if (user.kind !== "rows") return core.go("problem", apiNotice(user));
       if (mine.kind !== "rows") return core.go("problem", apiNotice(mine));
+      owners=owner;
+      const offer = owner && (owner.reminder || (owner.choose && !owner.deferred && !owner.pending));
       // An unavailable app never delays the rest of home or moves focus.
       appAllowed = false;
       if (ends.openApp) {
         void api.call(apps[0]!.inventory, {accountId:accountIdOf(mine.rows)}).then((app) => {
           if (!live() || app.kind !== "rows" || app.rows.length !== 1 || !Array.isArray(app.rows[0]?.records)) return;
           appAllowed = true;
-          if (core.state().step !== "loading") core.show({off:[]});
+          if (core.state().step !== "loading") core.show({off:hidden()});
         }).catch(() => {});
       }
-      const card = await cardDue(mine.rows);
+      const card = offer ? undefined : await cardDue(mine.rows);
       if (!live()) return;
-      core.show({ facts: factsOf(user.rows, mine.rows, words), ...(ends.openApp ? {off:appAllowed ? [] : ["deployables"]} : {}) });
+      const facts=factsOf(user.rows,mine.rows,words);
+      if (owner) facts.role = words[owner.instance?(owner.organization?"role-both":"role-instance-owner"):"role-organization-owner"]||facts.role||"";
+      core.show({ facts, off:hidden() });
       core.go(card ?? "home");
+      // A failed load of the ownership module always leaves Home usable.
+      if(offer && owner && ends.ownership) callEnd(()=>ends.ownership!(owner));
     });
 
   /** Not now: the card is put off and goes. */
@@ -161,6 +176,7 @@ export function homeFlow(
       const at = core.state().step;
       const home = at === "home" || CARDS.includes(at);
       if (does === "load" && (at === "loading" || at === "problem")) return load(core);
+      if (does==="openOwnership" && home && owners && ends.ownership) callEnd(()=>ends.ownership!(owners!));
       if (does === "openApp" && at === "home" && appAllowed && ends.openApp) callEnd(ends.openApp);
       if (does === "openScreens" && home) callEnd(() => ends.openScreens());
       if (does === "openLook" && home) callEnd(() => ends.openLook());

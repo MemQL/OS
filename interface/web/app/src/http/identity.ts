@@ -129,6 +129,10 @@ export function httpIdentity(
   return {
     ...(options?.firstOwner
       ? {
+          ownership: async (body: Record<string,unknown>, token?:string) => {
+            const result=await post("/auth/ownership",body,token?"Bearer "+token:undefined);
+            return result.ok && result.value ? result.value : undefined;
+          },
           firstOwner: async (op: string, body: Record<string, string> = {}) => {
             const r = await post("/setup/first/" + op, body);
             if (r.ok) return text(r.value?.["state"]) || "error";

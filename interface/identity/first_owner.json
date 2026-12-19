@@ -32,7 +32,7 @@
     },
     {
       "id": "details",
-      "title": "Who will own this instance?",
+      "title": "Who will run this instance?",
       "lead": "Use an inbox you control. You’ll need to open the link in this browser.",
       "actions": [
         {
@@ -118,7 +118,7 @@
     {
       "id": "verified",
       "title": "Create your first passkey",
-      "lead": "Your email is verified. Approve the prompt on your device to become the first owner.",
+      "lead": "Your email is verified. Approve the prompt on your device to become the Instance Owner.",
       "actions": [
         {
           "id": "action0",
@@ -193,8 +193,8 @@
     },
     {
       "id": "done",
-      "title": "You own this instance",
-      "lead": "Your first passkey is saved. Sign in, then set up recovery and add another passkey.",
+      "title": "You’re the Instance Owner",
+      "lead": "Your first passkey is saved. Sign in to choose an Organization Owner.",
       "actions": [
         {
           "id": "action0",

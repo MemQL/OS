@@ -1,7 +1,7 @@
 {
   "format": 1,
   "screen": "os/home",
-  "words": { "reference": "Reference", "role-owner": "Owner", "role-developer": "Developer", "role-admin": "Admin", "role-user": "Member", "role-viewer": "Viewer", "back": "Back to home" },
+  "words": { "reference": "Reference", "role-owner": "Owner", "role-instance-owner": "Instance Owner", "role-organization-owner": "Organization Owner", "role-both": "Instance Owner and Organization Owner", "role-developer": "Developer", "role-admin": "Admin", "role-user": "Member", "role-viewer": "Viewer", "back": "Back to home" },
   "steps": [
     { "id": "loading", "busy": true, "title": "Loading", "lead": "One moment." },
     { "id": "home", "title": "You're signed in",
@@ -9,6 +9,7 @@
       "actions": [
         { "id": "screens", "label": "Screens", "weight": "primary", "does": "openScreens" },
         { "id": "look", "label": "Your look", "weight": "secondary", "does": "openLook" },
+        { "id": "ownership", "label": "Settings · Ownership", "weight": "secondary", "does": "openOwnership" },
         { "id": "sign-out", "label": "Sign out", "weight": "quiet", "does": "signOut" } ] },
     { "id": "first", "title": "Start with a look you like.",
       "lead": "Three picks, about a minute. Your screens follow them.",
@@ -21,6 +22,7 @@
         { "id": "start", "label": "Start", "weight": "primary", "does": "startPicking" },
         { "id": "not-now", "label": "Not now", "weight": "secondary", "does": "notNow" },
         { "id": "look", "label": "Your look", "weight": "secondary", "does": "openLook" },
+        { "id": "ownership", "label": "Settings · Ownership", "weight": "secondary", "does": "openOwnership" },
         { "id": "sign-out", "label": "Sign out", "weight": "quiet", "does": "signOut" } ] },
     { "id": "checkin", "title": "A quick check-in.",
       "lead": "Three picks keep your screens fitted to you.",
@@ -33,6 +35,7 @@
         { "id": "start", "label": "Start", "weight": "primary", "does": "startPicking" },
         { "id": "not-now", "label": "Not now", "weight": "secondary", "does": "notNow" },
         { "id": "look", "label": "Your look", "weight": "secondary", "does": "openLook" },
+        { "id": "ownership", "label": "Settings · Ownership", "weight": "secondary", "does": "openOwnership" },
         { "id": "sign-out", "label": "Sign out", "weight": "quiet", "does": "signOut" } ] },
     { "id": "problem", "title": "That didn't work",
       "notices": [

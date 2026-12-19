@@ -141,7 +141,7 @@ func sandboxMember(accounts []memql.PersonAccount, account string) bool {
 	}
 	for _, a := range accounts {
 		if a.AccountID == bare {
-			return a.Role == "owner" || a.Role == "developer"
+			return a.Role == "owner" || a.Role == "instance-owner" || a.Role == "developer"
 		}
 	}
 	return false

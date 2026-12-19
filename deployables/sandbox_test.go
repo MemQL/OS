@@ -58,7 +58,7 @@ func TestSandboxNeedsThePersonAndTheirCurrentAccountRole(t *testing.T) {
 		account, role string
 		allowed       bool
 	}{
-		{"self", "owner", true}, {"self", "developer", true}, {"self", "admin", false}, {"self", "user", false}, {"self", "viewer", false},
+		{"self", "instance-owner", true}, {"self", "organization-owner", false}, {"self", "owner", true}, {"self", "developer", true}, {"self", "admin", false}, {"self", "user", false}, {"self", "viewer", false},
 		{"other", "owner", false}, {"other", "developer", false}, {"self", "", false},
 	} {
 		accounts := []memql.PersonAccount{{AccountID: tc.account, Role: tc.role}}

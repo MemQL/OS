@@ -37,6 +37,7 @@ export interface Challenge {
 export type SetupCall = (op: "status" | "exchange" | "send" | "verify" | "resume", body?: Record<string, string>) => Promise<string>;
 export interface IdentityPort {
   firstOwner?: SetupCall;
+  ownership?(body:Record<string,unknown>,token?:string):Promise<import("./flow/ownership").Reply|undefined>;
   email?(op: "methods" | "request" | "complete" | "cancel" | "redeem", input?: string, path?: string): Promise<Result<boolean | { transfer: true; pending: boolean }>>;
   generateEmailCode?(token: string): Promise<Result<{code: string; seconds: number}>>;
   loginBegin(): Promise<Result<Challenge>>;

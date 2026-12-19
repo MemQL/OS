@@ -71,7 +71,7 @@ func (p *publisher) inventoryCall(op string) func(context.Context, map[string]an
 		for _, m := range memberships {
 			if m.AccountID == account {
 				member = true
-				owner = m.Role == "owner"
+				owner = m.Role == "owner" || m.Role == "organization-owner"
 			}
 		}
 		account = "v1:accounts:account:" + account

@@ -29,3 +29,23 @@ func TestFirstOwnerPage(t *testing.T) {
 		}
 	}
 }
+
+func TestGeneratedOwnershipScreens(t *testing.T) {
+	for _, mode := range []string{"", "invitation"} {
+		t.Setenv("MEMQL_IDENTITY_FIRST_OWNER", mode)
+		_, h := shellOf(t, nil)
+		for screen, before := range map[string]bool{"identity/ownership": false, "identity/accept-owner": true} {
+			response := ask(t, h, "GET", "/_interface/view?screen="+screen, nil)
+			if mode == "" {
+				if response.status == 200 {
+					t.Fatalf("%s enabled without invitations", screen)
+				}
+				continue
+			}
+			var v view.View
+			if response.status != 200 || json.Unmarshal(response.body, &v) != nil || v.Screen != screen || v.Contents.BeforeSignIn != before || v.Look.ID != "quiet" || v.Brand.Name != "MemQL" {
+				t.Fatalf("missing generated screen %s", screen)
+			}
+		}
+	}
+}

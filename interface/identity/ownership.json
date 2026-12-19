@@ -1,0 +1,383 @@
+{
+  "format": 1,
+  "screen": "identity/ownership",
+  "beforeSignIn": false,
+  "words": {
+    "reference": "Reference"
+  },
+  "steps": [
+    {
+      "id": "choose",
+      "title": "Who owns the organization?",
+      "lead": "You’re the Instance Owner. You can take both roles for your own organization or invite someone else.",
+      "actions": [
+        {
+          "id": "claim",
+          "label": "I own this organization too",
+          "does": "claim",
+          "weight": "primary"
+        },
+        {
+          "id": "business",
+          "label": "Invite the Organization Owner",
+          "does": "business",
+          "weight": "quiet"
+        },
+        {
+          "id": "defer",
+          "label": "Decide later",
+          "does": "defer",
+          "weight": "quiet"
+        }
+      ]
+    },
+    {
+      "id": "managed",
+      "title": "Invite the Organization Owner",
+      "lead": "This installation is for a client. You can continue the technical setup while they verify their email and register a passkey.",
+      "actions": [
+        {
+          "id": "business",
+          "label": "Invite the Organization Owner",
+          "does": "business",
+          "weight": "primary"
+        },
+        {
+          "id": "defer",
+          "label": "Decide later",
+          "does": "defer",
+          "weight": "quiet"
+        }
+      ],
+      "facts": [
+        {
+          "id": "recipient",
+          "label": "Designated recipient"
+        }
+      ]
+    },
+    {
+      "id": "reminder",
+      "title": "You hold both owner roles",
+      "lead": "For added security, we recommend choosing someone else as Organization Owner. You can keep both roles and continue working.",
+      "actions": [
+        {
+          "id": "read",
+          "label": "Review ownership",
+          "does": "read",
+          "weight": "primary"
+        },
+        {
+          "id": "snooze",
+          "label": "Remind me in 30 days",
+          "does": "snooze",
+          "weight": "quiet"
+        },
+        {
+          "id": "home",
+          "label": "Continue to workspace",
+          "does": "home",
+          "weight": "quiet"
+        }
+      ]
+    },
+    {
+      "id": "both",
+      "title": "Ownership",
+      "lead": "You can transfer either role independently.",
+      "actions": [
+        {
+          "id": "business",
+          "label": "Change Organization Owner",
+          "does": "business",
+          "weight": "primary"
+        },
+        {
+          "id": "technical",
+          "label": "Change Instance Owner",
+          "does": "technical",
+          "weight": "quiet"
+        },
+        {
+          "id": "enable",
+          "label": "Show reminder now",
+          "does": "enable",
+          "weight": "quiet"
+        },
+        {
+          "id": "disable",
+          "label": "Turn off reminders",
+          "does": "disable",
+          "weight": "quiet"
+        },
+        {
+          "id": "home",
+          "label": "Continue to workspace",
+          "does": "home",
+          "weight": "quiet"
+        }
+      ],
+      "facts": [
+        {
+          "id": "instance",
+          "label": "Instance Owner"
+        },
+        {
+          "id": "organization",
+          "label": "Organization Owner"
+        },
+        {
+          "id": "reminders",
+          "label": "Ownership reminders"
+        }
+      ]
+    },
+    {
+      "id": "off",
+      "title": "Ownership",
+      "lead": "Reminders are off. You can change either assignment at any time.",
+      "actions": [
+        {
+          "id": "business",
+          "label": "Change Organization Owner",
+          "does": "business",
+          "weight": "primary"
+        },
+        {
+          "id": "technical",
+          "label": "Change Instance Owner",
+          "does": "technical",
+          "weight": "quiet"
+        },
+        {
+          "id": "enable",
+          "label": "Turn on reminders",
+          "does": "enable",
+          "weight": "quiet"
+        },
+        {
+          "id": "home",
+          "label": "Continue to workspace",
+          "does": "home",
+          "weight": "quiet"
+        }
+      ],
+      "facts": [
+        {
+          "id": "instance",
+          "label": "Instance Owner"
+        },
+        {
+          "id": "organization",
+          "label": "Organization Owner"
+        },
+        {
+          "id": "reminders",
+          "label": "Ownership reminders"
+        }
+      ]
+    },
+    {
+      "id": "instance",
+      "title": "Ownership",
+      "lead": "You manage the instance. The Organization Owner controls business access.",
+      "actions": [
+        {
+          "id": "technical",
+          "label": "Change Instance Owner",
+          "does": "technical",
+          "weight": "primary"
+        },
+        {
+          "id": "home",
+          "label": "Continue to workspace",
+          "does": "home",
+          "weight": "quiet"
+        }
+      ],
+      "facts": [
+        {
+          "id": "instance",
+          "label": "Instance Owner"
+        },
+        {
+          "id": "organization",
+          "label": "Organization Owner"
+        }
+      ]
+    },
+    {
+      "id": "organization",
+      "title": "Ownership",
+      "lead": "You manage business access. The Instance Owner runs the installation.",
+      "actions": [
+        {
+          "id": "business",
+          "label": "Change Organization Owner",
+          "does": "business",
+          "weight": "primary"
+        },
+        {
+          "id": "home",
+          "label": "Continue to workspace",
+          "does": "home",
+          "weight": "quiet"
+        }
+      ],
+      "facts": [
+        {
+          "id": "instance",
+          "label": "Instance Owner"
+        },
+        {
+          "id": "organization",
+          "label": "Organization Owner"
+        }
+      ]
+    },
+    {
+      "id": "disable",
+      "title": "Turn off ownership reminders?",
+      "lead": "You can turn them back on in Settings · Ownership. Other security notifications will continue.",
+      "actions": [
+        {
+          "id": "confirm",
+          "label": "Turn off reminders",
+          "does": "confirm",
+          "weight": "primary"
+        },
+        {
+          "id": "read",
+          "label": "Cancel",
+          "does": "read",
+          "weight": "quiet"
+        }
+      ]
+    },
+    {
+      "id": "invite",
+      "title": "Invite a successor",
+      "lead": "Confirm with your passkey. Your invitation expires in 24 hours. Ownership stays as it is until the recipient accepts.",
+      "actions": [
+        {
+          "id": "send",
+          "label": "Confirm and send",
+          "does": "send",
+          "weight": "primary"
+        },
+        {
+          "id": "read",
+          "label": "Cancel",
+          "does": "read",
+          "weight": "quiet"
+        }
+      ],
+      "facts": [
+        {
+          "id": "scope",
+          "label": "Role"
+        }
+      ],
+      "fields": [
+        {
+          "id": "email",
+          "label": "Email address",
+          "kind": "email",
+          "required": true,
+          "autofill": "email"
+        }
+      ]
+    },
+    {
+      "id": "bound",
+      "title": "Invite your client",
+      "lead": "Confirm with your passkey to send the one-use invitation. It expires in 24 hours.",
+      "actions": [
+        {
+          "id": "send",
+          "label": "Confirm and send",
+          "does": "send",
+          "weight": "primary"
+        },
+        {
+          "id": "read",
+          "label": "Cancel",
+          "does": "read",
+          "weight": "quiet"
+        }
+      ],
+      "facts": [
+        {
+          "id": "scope",
+          "label": "Role"
+        },
+        {
+          "id": "recipient",
+          "label": "Invited person"
+        }
+      ]
+    },
+    {
+      "id": "pending",
+      "title": "Invitation pending",
+      "lead": "The recipient must verify their email and accept using a passkey. You can cancel before they accept.",
+      "actions": [
+        {
+          "id": "home",
+          "label": "Continue to workspace",
+          "does": "home",
+          "weight": "primary"
+        },
+        {
+          "id": "cancel",
+          "label": "Cancel invitation",
+          "does": "cancel",
+          "weight": "quiet"
+        }
+      ],
+      "facts": [
+        {
+          "id": "instance",
+          "label": "Instance Owner"
+        },
+        {
+          "id": "organization",
+          "label": "Organization Owner"
+        },
+        {
+          "id": "scope",
+          "label": "Role"
+        },
+        {
+          "id": "recipient",
+          "label": "Invited person"
+        }
+      ]
+    },
+    {
+      "id": "waiting",
+      "title": "Confirm with your passkey",
+      "lead": "Follow the prompt on your device.",
+      "busy": true
+    },
+    {
+      "id": "problem",
+      "title": "Review ownership",
+      "lead": "Check the current assignments and try again. If you just sent an invitation, wait a minute before sending again.",
+      "actions": [
+        {
+          "id": "read",
+          "label": "Review ownership",
+          "does": "read",
+          "weight": "primary"
+        },
+        {
+          "id": "home",
+          "label": "Continue to workspace",
+          "does": "home",
+          "weight": "quiet"
+        }
+      ]
+    }
+  ]
+}
