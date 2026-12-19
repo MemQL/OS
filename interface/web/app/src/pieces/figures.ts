@@ -43,12 +43,13 @@ interface Period {
 }
 
 interface Figures {
+  rememberPeriod: boolean;
   first: string;
   periods: Period[];
 }
 
 /** The periods, in the order a flow lists them. */
-const PERIODS = ["day", "week", "month"];
+const PERIODS = ["day", "week", "month", "quarter", "twelve-months"];
 
 /** The least width of a picture: under it the tables are drawn alone. */
 const LEAST = 280;
@@ -123,7 +124,7 @@ function read(data: unknown): Figures | null {
   }
   if (!periods.length) return null;
   const first = periods.some((p) => p.id === data.period) ? (data.period as string) : periods[0]!.id;
-  return { first, periods };
+  return { first, periods, rememberPeriod: data.rememberPeriod === true };
 }
 
 /** The change from the period before, as a whole percentage of it, and its tone; null when it cannot be told. */
@@ -240,6 +241,7 @@ export const figures: DrawPiece = (input: PieceInput) => {
     if (!t.checked || !data?.periods.some((p) => p.id === t.value)) return;
     chosen = t.value;
     render();
+    if (!input.inert && data.rememberPeriod) input.act("selectPeriod", {period:chosen});
   };
 
   /** The choice of period: drawn for two periods or more, kept while they stay the same. */

@@ -115,3 +115,13 @@ shape customDomain customDomainFull {
   removedAt
   row.createdAt
 }
+
+/// The safe columns of a website inventory.
+@row
+shape site siteListing {
+  row.id
+  accountId
+  hostname
+  status
+  packageDeployableName
+}

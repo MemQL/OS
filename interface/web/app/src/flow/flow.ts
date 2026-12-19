@@ -69,7 +69,7 @@ export interface Run {
 }
 
 /** What a flow hands the drawing to show. */
-export type Shown = Pick<FlowState, "facts" | "options" | "items" | "heldFields" | "off">;
+export type Shown = Pick<FlowState, "facts" | "options" | "items" | "pieces" | "heldFields" | "off">;
 
 /** What a flow's own steps work with. */
 export interface Core {

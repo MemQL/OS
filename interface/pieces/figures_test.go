@@ -194,3 +194,26 @@ func TestTheFiguresSamplePasses(t *testing.T) {
 		t.Fatalf("the sample: %v", err)
 	}
 }
+
+func TestFiguresLongHistory(t *testing.T) {
+	f := goodFigures()
+	for _, p := range []struct {
+		id string
+		n  int
+	}{{"month", 30}, {"quarter", 90}, {"twelve-months", 13}} {
+		next := goodFigures().Periods[1]
+		next.ID = p.id
+		for i := range next.Series {
+			next.Series[i].Points = points(p.n, 1)
+			next.Series[i].Before = nil
+		}
+		f.Periods = append(f.Periods, next)
+	}
+	if err := Check("figures", asJSON(t, f)); err != nil {
+		t.Fatal(err)
+	}
+	f.Periods[3].Series[0].Points = points(91, 1)
+	if Check("figures", asJSON(t, f)) == nil {
+		t.Fatal("accepted oversized quarter")
+	}
+}

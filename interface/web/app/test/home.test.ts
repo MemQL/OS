@@ -32,7 +32,7 @@ test("home shows the person's name, account and role", async () => {
   const home = homeWith({ currentUser: USER, myAccounts: accounts(two, "other") });
   same(home.flow.state().step, "loading", "the first step");
   await settled();
-  same(home.api.calls, ["query currentUser", "builtin myAccounts"], "the calls");
+  same(home.api.calls, ["query currentUser()", "builtin myAccounts()"], "the calls");
   same(home.flow.state().step, "home", "the step");
   same(home.flow.state().facts, { name: "Instance Owner", account: "Second Account", role: "Viewer" }, "the session's account");
 
@@ -97,7 +97,7 @@ test("home loads again after a reset while its first load is still running", asy
   home.flow.reset();
   await settled();
   same(home.flow.state().step, "home", "the step after the reset");
-  same(home.api.calls.filter((c) => c === "query currentUser").length, 2, "loads");
+  same(home.api.calls.filter((c) => c === "query currentUser()").length, 2, "loads");
   first.answer({ kind: "unreachable" });
   await settled();
   same([home.flow.state().step, home.flow.state().notice], ["home", undefined], "after the stopped load answers");
@@ -112,7 +112,7 @@ test("home loads again after a reset within the gate's pause", async () => {
   home.flow.reset();
   await settled();
   same(home.flow.state().step, "home", "the step after the reset");
-  same(home.api.calls.filter((c) => c === "query currentUser").length, 2, "loads");
+  same(home.api.calls.filter((c) => c === "query currentUser()").length, 2, "loads");
 });
 
 test("home's Your look opens Your look", async () => {

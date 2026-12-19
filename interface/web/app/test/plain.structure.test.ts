@@ -25,6 +25,8 @@ function used(view: View, state: FlowState): { region: string; roles: string[] }
         return !!step.actions?.length;
       case "facts":
         return !!step.facts?.some((f) => !!state.facts?.[f.id]);
+      case "figures":
+        return !!step.figures;
       case "collection":
         return !!step.collection;
     }

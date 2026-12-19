@@ -1,0 +1,266 @@
+// Package health counts public requests. It accepts no request headers,
+// addresses, paths, query parameters, identifiers of people or browser data.
+package health
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"math/bits"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/MemQL/Engine/core/common"
+)
+
+// A time window is data only. Consumers choose how to present it.
+type Summary struct {
+	Periods []Window `json:"windows"`
+}
+type Window struct {
+	ID       string        `json:"interval"`
+	Counters []Total       `json:"totals"`
+	Series   []Measurement `json:"measures"`
+}
+type Total struct {
+	ID    string   `json:"id"`
+	Label string   `json:"label"`
+	Value *float64 `json:"value"`
+	Unit  string   `json:"unit,omitempty"`
+}
+type Measurement struct {
+	ID     string   `json:"id"`
+	Label  string   `json:"label"`
+	Unit   string   `json:"unit,omitempty"`
+	Points []Bucket `json:"points"`
+}
+type Bucket struct {
+	At    string   `json:"at"`
+	Value *float64 `json:"value"`
+}
+type Hour struct {
+	Requests, Errors, Missing, Bytes int64
+	Durations                        [32]int64
+	Updated                          time.Time
+}
+
+func (h *Hour) Add(status int, size int64, elapsed time.Duration) {
+	h.Requests++
+	if status >= 500 {
+		h.Errors++
+	}
+	if status == 404 {
+		h.Missing++
+	}
+	h.Bytes += size
+	ms := max(int64(1), (max(time.Duration(1), elapsed)-1).Milliseconds()+1)
+	h.Durations[min(31, bits.Len64(uint64(ms-1)))]++
+}
+
+func (h *Hour) Merge(other Hour) {
+	h.Requests += other.Requests
+	h.Errors += other.Errors
+	h.Missing += other.Missing
+	h.Bytes += other.Bytes
+	for i, n := range other.Durations {
+		h.Durations[i] += n
+	}
+	if other.Updated.After(h.Updated) {
+		h.Updated = other.Updated
+	}
+}
+
+func (h Hour) value(id string) *float64 {
+	if h.Requests == 0 {
+		return nil
+	}
+	var n int64
+	switch id {
+	case "requests":
+		n = h.Requests
+	case "errors":
+		n = h.Errors
+	case "missing":
+		n = h.Missing
+	case "bytes":
+		n = h.Bytes
+	case "p95", "median":
+		target := (h.Requests*95 + 99) / 100
+		if id == "median" {
+			target = (h.Requests + 1) / 2
+		}
+		for i, c := range h.Durations {
+			target -= c
+			if target <= 0 {
+				n = 1 << i
+				break
+			}
+		}
+		if n == 0 {
+			return nil
+		}
+	}
+	v := float64(n)
+	return &v
+}
+
+// Report keeps unknown buckets missing. The first of the thirteen monthly
+// buckets starts one year ago today. The current bucket is still open.
+func Report(hours map[time.Time]Hour, now time.Time, metric string) (Summary, error) {
+	names := map[string]string{"requests": "Requests", "errors": "Server errors", "missing": "Not found", "bytes": "Bytes served", "median": "Median (upper bound)", "p95": "P95 (upper bound)"}
+	keys := []string{metric}
+	unit := ""
+	if metric == "latency" {
+		keys = []string{"median", "p95"}
+		unit = "ms"
+	} else if names[metric] == "" || metric == "median" || metric == "p95" {
+		return Summary{}, errors.New("unknown measure")
+	}
+	now = now.UTC()
+	f := Summary{}
+	for _, p := range []struct {
+		id string
+		n  int
+	}{{"day", 24}, {"week", 7}, {"month", 30}, {"quarter", 90}, {"twelve-months", 13}} {
+		period := Window{ID: p.id}
+		buckets := make([]Hour, p.n)
+		labels := make([]string, p.n)
+		today := now.Truncate(24 * time.Hour)
+		start := today.AddDate(0, 0, 1-p.n)
+		if p.id == "day" {
+			start = now.Truncate(time.Hour).Add(-23 * time.Hour)
+		}
+		if p.n == 13 {
+			start = time.Date(now.Year()-1, now.Month(), min(now.Day(), time.Date(now.Year()-1, now.Month()+1, 0, 0, 0, 0, 0, time.UTC).Day()), 0, 0, 0, 0, time.UTC)
+		}
+		var total Hour
+		for i := range labels {
+			labels[i] = start.AddDate(0, 0, i).Format("02 Jan")
+			if p.id == "day" {
+				labels[i] = start.Add(time.Duration(i) * time.Hour).Format("15:04")
+			}
+			if p.n == 13 {
+				labels[i] = time.Date(start.Year(), start.Month()+time.Month(i), 1, 0, 0, 0, 0, time.UTC).Format("Jan 2006")
+			}
+		}
+		for at, h := range hours {
+			at = at.UTC()
+			if at.Before(start) || at.After(now) {
+				continue
+			}
+			i := int(at.Sub(start) / (24 * time.Hour))
+			if p.id == "day" {
+				i = int(at.Sub(start) / time.Hour)
+			}
+			if p.n == 13 {
+				i = 12*(at.Year()-start.Year()) + int(at.Month()-start.Month())
+			}
+			buckets[i].Merge(h)
+			total.Merge(h)
+		}
+		for _, k := range keys {
+			period.Counters = append(period.Counters, Total{ID: k, Label: names[k], Value: total.value(k), Unit: unit})
+			s := Measurement{ID: k, Label: names[k], Unit: unit}
+			for i, b := range buckets {
+				s.Points = append(s.Points, Bucket{At: labels[i], Value: b.value(k)})
+			}
+			period.Series = append(period.Series, s)
+		}
+		f.Periods = append(f.Periods, period)
+	}
+	return f, nil
+}
+
+type Key struct {
+	Account, Site string
+	At            time.Time
+}
+type Collector struct {
+	mu                sync.Mutex
+	hours             map[Key]Hour
+	dirty             map[Key]bool
+	save              func(context.Context, Key, Hour) error
+	ready, stop, done chan struct{}
+	running           atomic.Bool
+	once              sync.Once
+}
+
+func New(save func(context.Context, Key, Hour) error) *Collector {
+	return &Collector{hours: map[Key]Hour{}, dirty: map[Key]bool{}, save: save, ready: make(chan struct{}), stop: make(chan struct{}), done: make(chan struct{})}
+}
+func (c *Collector) Observe(account, site string, status int, size int64, elapsed time.Duration) {
+	if account == "" || site == "" {
+		return
+	}
+	now := time.Now().UTC()
+	k := Key{account, site, now.Truncate(time.Hour)}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	h, exists := c.hours[k]
+	if !exists && len(c.hours) >= 16384 {
+		return
+	}
+	h.Add(status, size, elapsed)
+	h.Updated = now
+	c.hours[k] = h
+	c.dirty[k] = true
+}
+func (c *Collector) flush(ctx context.Context, now time.Time) {
+	c.mu.Lock()
+	pending := map[Key]Hour{}
+	for k, h := range c.hours {
+		if c.dirty[k] {
+			pending[k] = h
+		} else if k.At.Before(now.Truncate(time.Hour)) {
+			delete(c.hours, k)
+		}
+	}
+	c.mu.Unlock()
+	for k, h := range pending {
+		if err := c.save(ctx, k, h); err != nil {
+			slog.Warn("Request health flush failed")
+			return
+		}
+		c.mu.Lock()
+		if c.hours[k].Requests == h.Requests {
+			delete(c.dirty, k)
+		}
+		c.mu.Unlock()
+	}
+}
+func (c *Collector) Start(context.Context) {
+	c.running.Store(true)
+	close(c.ready)
+	go func() {
+		t := time.NewTicker(15 * time.Second)
+		defer t.Stop()
+		defer close(c.done)
+		defer c.running.Store(false)
+		for {
+			last := false
+			select {
+			case <-t.C:
+			case <-c.stop:
+				last = true
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			c.flush(ctx, time.Now().UTC())
+			cancel()
+			if last {
+				return
+			}
+		}
+	}()
+}
+func (c *Collector) Stop(ctx context.Context) {
+	c.once.Do(func() { close(c.stop) })
+	select {
+	case <-ctx.Done():
+	case <-c.done:
+	}
+}
+func (c *Collector) Ready() <-chan struct{}              { return c.ready }
+func (c *Collector) IsRunning() bool                     { return c.running.Load() }
+func (c *Collector) ComponentName() common.ComponentName { return "public-request-health" }
+func (c *Collector) Order() int                          { return 80 }

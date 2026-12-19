@@ -58,6 +58,30 @@ func verifyLiveSiteVersions(t *testing.T, ctx context.Context, p *livePerson, id
 	a := put("version A")
 	mut("createSite", map[string]any{"siteId": id, "hostname": host, "accountId": "self", "kind": "static", "bundleRef": a, "status": "live"})
 	get(host, 200, "version A")
+	for _, name := range []string{"deployableInventory", "deployableDetails", "deployableHealth"} {
+		args := map[string]any{"accountId": "self"}
+		if name != "deployableInventory" {
+			args["siteId"] = id
+		}
+		if name == "deployableHealth" {
+			args["metric"] = "requests"
+		}
+		rows := p.mustRows(t, ctx, name, call(t, "builtin "+name, args))
+		if len(rows) != 1 {
+			t.Fatalf("%s: expected one result", name)
+		}
+		if name == "deployableInventory" {
+			if rows[0]["records"] == nil {
+				t.Fatal("missing inventory")
+			}
+		} else if rows[0]["hostname"] != host || rows[0]["id"] != id || rows[0]["settings"] != nil {
+			t.Fatalf("unexpected %s projection", name)
+		}
+		args["accountId"] = "other"
+		if _, err := p.queries.ExecuteNamed(ctx, name, call(t, "builtin "+name, args)); err == nil {
+			t.Fatalf("%s leaked another account", name)
+		}
+	}
 	_, err = p.queries.ExecuteNamed(ctx, "createSite", call(t, "mutation createSite", map[string]any{
 		"siteId": id + "-other", "hostname": host, "accountId": "self", "kind": "static", "bundleRef": "",
 	}))

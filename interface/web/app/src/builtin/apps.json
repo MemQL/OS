@@ -1,0 +1,31 @@
+[
+  {
+    "screen": "deployables/sites",
+    "path": "/deployables",
+    "label": "Deployables",
+    "resource": "app:deployables",
+    "inventory": "deployableInventory",
+    "details": "deployableDetails",
+    "statistics": "deployableHealth",
+    "record": "Website",
+    "plural": "Websites",
+    "measure": "Website statistics",
+    "fields": [
+      { "id": "hostname", "label": "Address" },
+      { "id": "kind", "label": "Type" },
+      { "id": "status", "label": "Status" },
+      { "id": "production", "label": "Production version" },
+      { "id": "sandbox", "label": "Sandbox version" },
+      { "id": "domains", "label": "Public domains" },
+      { "id": "latest", "label": "Latest build" },
+      { "id": "source", "label": "Branch" }
+    ],
+    "metrics": [
+      { "id": "requests", "label": "Requests" },
+      { "id": "errors", "label": "Server errors" },
+      { "id": "missing", "label": "Not found" },
+      { "id": "latency", "label": "Response time" },
+      { "id": "bytes", "label": "Bytes served" }
+    ]
+  }
+]

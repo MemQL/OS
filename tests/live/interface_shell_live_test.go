@@ -94,7 +94,7 @@ func TestInterfaceShellLive(t *testing.T) {
 		t.Fatal("LIVE_SITES_HTTP and LIVE_API_HTTP name the script's sites and API nodes; run this through make test-live")
 	}
 	page := webapp.Page()
-	pagePaths := []string{"/", "/identity/enroll", "/signed-out", "/screens", "/sandbox"}
+	pagePaths := []string{"/", "/identity/enroll", "/signed-out", "/screens", "/sandbox", "/deployables"}
 
 	// The page, on each of its addresses.
 	policy := build.Policy("https://identity.test", "https://api.example.test")

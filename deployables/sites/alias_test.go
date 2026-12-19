@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/MemQL/Engine/app"
 	"github.com/MemQL/Engine/component/filestore"
@@ -123,5 +124,27 @@ func TestCustomDomainLookupFailureIsUnavailable(t *testing.T) {
 	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "https://www.example.com/", nil))
 	if w.Code != http.StatusServiceUnavailable {
 		t.Fatalf("got %d, want 503", w.Code)
+	}
+}
+
+func TestHealthIsForPublicAliasesOnly(t *testing.T) {
+	n := 0
+	h := Handler{
+		Lookup: func(context.Context, string) (app.Row, bool, error) { return app.Row{}, false, nil },
+		Alias: func(context.Context, string) (app.Row, bool, error) {
+			return app.Row{ID: SiteConcept + ":sample", Fields: map[string]any{"status": "disabled", "accountId": "v1:accounts:account:self"}}, true, nil
+		},
+		Observe: func(account, site string, status int, size int64, _ time.Duration) {
+			n++
+			if status != 503 || size == 0 || site != "sample" || account != "v1:accounts:account:self" {
+				t.Fatalf("unexpected observation %q %q %d %d", site, account, status, size)
+			}
+		},
+	}
+	for _, host := range []string{"shop.example.test", "test--shop.example.test"} {
+		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "https://"+host+"/?private", nil))
+	}
+	if n != 1 {
+		t.Fatalf("%d requests", n)
 	}
 }

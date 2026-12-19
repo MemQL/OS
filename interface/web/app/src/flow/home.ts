@@ -10,6 +10,7 @@ import { personLookOf } from "../ownlook";
 import { systemClock } from "../http/clock";
 import { VIEW_TIMEOUT_MS } from "../http/views";
 import { callEnd, makeFlow, type Core, type Flow } from "./flow";
+import apps from "../builtin/apps.json";
 import { apiNotice } from "./refusal";
 
 /** The steps of os/home, in order: a view is drawn only when it has each, the cards' among them. */
@@ -84,11 +85,12 @@ export function factsOf(user: Loose[], mine: Loose[], words: Record<string, stri
  */
 export function homeFlow(
   api: ApiPort,
-  ends: { openScreens(): void; openLook(): void; signOut(): unknown; startPicking?(person: PersonLook): void },
+  ends: { openApp?(): void; openScreens(): void; openLook(): void; signOut(): unknown; startPicking?(person: PersonLook): void },
   options: FlowOptions & { examples?: () => Promise<Examples | null> } = {},
 ): Flow {
   const words = options.words ?? {};
   let accountId = "";
+  let appAllowed = false;
   /** The person's look, when home offers its card. */
   let person: PersonLook | undefined;
 
@@ -125,9 +127,18 @@ export function homeFlow(
       }
       if (user.kind !== "rows") return core.go("problem", apiNotice(user));
       if (mine.kind !== "rows") return core.go("problem", apiNotice(mine));
+      // An unavailable app never delays the rest of home or moves focus.
+      appAllowed = false;
+      if (ends.openApp) {
+        void api.call(apps[0]!.inventory, {accountId:accountIdOf(mine.rows)}).then((app) => {
+          if (!live() || app.kind !== "rows" || app.rows.length !== 1 || !Array.isArray(app.rows[0]?.records)) return;
+          appAllowed = true;
+          if (core.state().step !== "loading") core.show({off:[]});
+        }).catch(() => {});
+      }
       const card = await cardDue(mine.rows);
       if (!live()) return;
-      core.show({ facts: factsOf(user.rows, mine.rows, words) });
+      core.show({ facts: factsOf(user.rows, mine.rows, words), ...(ends.openApp ? {off:appAllowed ? [] : ["deployables"]} : {}) });
       core.go(card ?? "home");
     });
 
@@ -150,6 +161,7 @@ export function homeFlow(
       const at = core.state().step;
       const home = at === "home" || CARDS.includes(at);
       if (does === "load" && (at === "loading" || at === "problem")) return load(core);
+      if (does === "openApp" && at === "home" && appAllowed && ends.openApp) callEnd(ends.openApp);
       if (does === "openScreens" && home) callEnd(() => ends.openScreens());
       if (does === "openLook" && home) callEnd(() => ends.openLook());
       if (does === "startPicking" && CARDS.includes(at) && person && ends.startPicking) {

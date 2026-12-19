@@ -19,7 +19,8 @@ import (
 )
 
 type Handler struct {
-	Lookup func(context.Context, string) (app.Row, bool, error)
+	Observe func(string, string, int, int64, time.Duration)
+	Lookup  func(context.Context, string) (app.Row, bool, error)
 	// Alias finds the site a live custom domain serves, for a host that no
 	// site holds. It is asked for production only: a sandbox never answers at
 	// a custom domain.
@@ -140,10 +141,13 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
 	}
+	start := time.Now()
+	alias := false
 	row, found, err := h.Lookup(r.Context(), lookup)
 	if err == nil && !found && !sandbox && h.Alias != nil {
 		row, found, err = h.Alias(r.Context(), lookup)
 		if found {
+			alias = true
 			row = aliasRow(row, lookup)
 		}
 	}
@@ -154,6 +158,17 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !found || row.Fields["hostname"] != lookup || row.Fields["deleted"] == true {
 		http.NotFound(w, r)
 		return
+	}
+	if alias && h.Observe != nil {
+		counter := &counted{ResponseWriter: w}
+		w = counter
+		account, _ := row.Fields["accountId"].(string)
+		defer func() {
+			if counter.status == 0 {
+				counter.status = http.StatusOK
+			}
+			h.Observe(account, siteSegment(row.ID), counter.status, counter.size, time.Since(start))
+		}()
 	}
 	if row.Fields["status"] == "disabled" {
 		Unavailable(w, r, "site disabled")

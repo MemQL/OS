@@ -55,6 +55,9 @@ func wireSites(w *app.Wiring) error {
 	}, Alias: func(ctx context.Context, host string) (app.Row, bool, error) {
 		return aliasSite(ctx, names.Holder, reader.Get, host)
 	}}
+	if err := wireHealth(w, nil, &h); err != nil {
+		return err
+	}
 	for _, pattern := range []string{"GET /", "POST " + sites.SystemPath, "POST " + sites.SystemPath + "/"} {
 		if err := w.Handle(app.Route{Pattern: pattern, Surface: app.Public, Handler: h}); err != nil {
 			return err

@@ -44,6 +44,7 @@ func TestCustomDomainLive(t *testing.T) {
 	t.Setenv("MEMQL_DATABASE_DSN", dbtest.EmptyDatabase(t, "custom domains"))
 	t.Setenv("MEMQL_FILE_STORAGE_DIR", t.TempDir())
 	t.Setenv("MEMQL_DOMAIN", "example.test")
+	t.Setenv("MEMQL_PUBLIC_REQUEST_HEALTH", "on")
 	_, identity, _ := startSourceTestNode(t, ctx, "identity")
 	t.Setenv("MEMQL_IDENTITY_VERIFIER_BASE_URL", "http://"+identity)
 	apiNode, _, api := startSourceTestNode(t, ctx, "bff")
@@ -194,6 +195,13 @@ func TestCustomDomainLive(t *testing.T) {
 	// Every write stores a new version of the row; count them where they are.
 	db := sql.OpenDB(pgdriver.NewConnector(pgdriver.WithDSN(os.Getenv("MEMQL_DATABASE_DSN"))))
 	defer db.Close()
+	schema, err := os.ReadFile("deployables/health/schema.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.ExecContext(ctx, string(schema)); err != nil {
+		t.Fatal(err)
+	}
 	versions := func() int {
 		t.Helper()
 		var n int
@@ -240,6 +248,61 @@ func TestCustomDomainLive(t *testing.T) {
 	if pass := sweep(); fmt.Sprint(pass["checked"]) != "0" {
 		t.Fatalf("a live binding was walked again: %v", pass)
 	}
+
+	// The request, its alias and the reporting key must agree. The previous
+	// default host, unbound host and sandbox reads must contribute nothing.
+	scope := map[string]any{"accountId": "self", "siteId": siteID}
+	if one(owner, "builtin deployableDetails", scope)["domains"] != "www.shop.example" {
+		t.Fatal("missing domain")
+	}
+	scope["metric"] = "requests"
+	deadline := time.Now().Add(35 * time.Second)
+	for {
+		answer := one(owner, "builtin deployableHealth", scope)
+		if answer["summary"] != nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no measurements after flush: %v", answer["coverage"])
+		}
+		time.Sleep(time.Second)
+	}
+	var count int
+	if err := db.QueryRowContext(ctx, "SELECT COALESCE(sum(requests),0) FROM deployables_request_health WHERE site_id=$1", siteID).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("want exactly one public request, got %d (%v)", count, err)
+	}
+
+	// A viewer signs in to the newly granted account. Revocation takes
+	// effect on that same session for direct reads and the inventory.
+	viewer := enrol(t, ctx, identity, owner, "viewer")
+	viewer.connect(t, ctx, api)
+	member := map[string]any{"groupId": "acct-self", "userId": "viewer-one"}
+	inventory := map[string]any{"accountId": "self"}
+	deny := func() {
+		t.Helper()
+		if _, err := exec(viewer, "builtin deployableInventory", inventory); err == nil {
+			t.Fatal("outsider saw inventory")
+		}
+		if _, err := exec(viewer, "builtin deployableHealth", scope); err == nil {
+			t.Fatal("outsider saw measurements")
+		}
+	}
+	deny()
+	owner.mustRows(t, ctx, "groupMemberAdd", call(t, "builtin groupMemberAdd", member))
+	viewer.signIn(t, ctx, identity, "member")
+	viewer.connect(t, ctx, api)
+	if records := fmt.Sprint(one(viewer, "builtin deployableInventory", inventory)["records"]); !strings.Contains(records, siteID) {
+		t.Fatal("inventory lacks standalone site")
+	}
+	details := one(viewer, "builtin deployableDetails", map[string]any{"accountId": "self", "siteId": siteID})
+	if details["domains"] != "" || details["settings"] != nil || details["hostname"] != "domains-shop.example.test" {
+		t.Fatal("wrong viewer projection")
+	}
+	if one(viewer, "builtin deployableHealth", scope)["summary"] == nil {
+		t.Fatal("member cannot read health")
+	}
+	owner.mustRows(t, ctx, "groupMemberRemove", call(t, "builtin groupMemberRemove", member))
+	deny()
 
 	// Removal stops the answer at once; the sweep frees the hostname.
 	if removed := one(owner, "mutation removeCustomDomain", map[string]any{"domainId": domainID}); removed["status"] != "removing" {

@@ -275,6 +275,12 @@
           ],
           "actions": [
             {
+              "id": "deployables",
+              "label": "Deployables",
+              "weight": "secondary",
+              "does": "openApp"
+            },
+            {
               "id": "screens",
               "label": "Screens",
               "weight": "primary",
@@ -977,9 +983,660 @@
           ]
         }
       ]
+    },
+    {
+      "format": 1,
+      "screen": "deployables/sites",
+      "words": {
+        "before": "Previous period",
+        "change": "Change",
+        "day": "24 hours",
+        "month": "30 days",
+        "period": "Period",
+        "quarter": "90 days",
+        "reference": "Reference",
+        "table": "Show data table",
+        "twelve-months": "12 months",
+        "week": "7 days",
+        "when": "UTC"
+      },
+      "steps": [
+        {
+          "id": "loading",
+          "busy": true,
+          "title": "Loading"
+        },
+        {
+          "id": "inventory",
+          "title": "Deployables",
+          "actions": [
+            {
+              "id": "next",
+              "label": "Next",
+              "weight": "secondary",
+              "does": "next"
+            },
+            {
+              "id": "first",
+              "label": "First page",
+              "weight": "secondary",
+              "does": "first"
+            },
+            {
+              "id": "reload",
+              "label": "Refresh",
+              "weight": "secondary",
+              "does": "reload"
+            },
+            {
+              "id": "home",
+              "label": "Home",
+              "weight": "quiet",
+              "does": "home"
+            }
+          ],
+          "collection": {
+            "id": "records",
+            "label": "Websites",
+            "empty": "Nothing available in this account.",
+            "actions": [
+              {
+                "id": "inspect",
+                "label": "Open",
+                "weight": "secondary",
+                "does": "inspect"
+              }
+            ]
+          }
+        },
+        {
+          "id": "details",
+          "title": "Website",
+          "facts": [
+            {
+              "id": "hostname",
+              "label": "Address"
+            },
+            {
+              "id": "kind",
+              "label": "Type"
+            },
+            {
+              "id": "status",
+              "label": "Status"
+            },
+            {
+              "id": "production",
+              "label": "Production version"
+            },
+            {
+              "id": "sandbox",
+              "label": "Sandbox version"
+            },
+            {
+              "id": "domains",
+              "label": "Public domains"
+            },
+            {
+              "id": "latest",
+              "label": "Latest build"
+            },
+            {
+              "id": "source",
+              "label": "Branch"
+            }
+          ],
+          "actions": [
+            {
+              "id": "measure",
+              "label": "Website statistics",
+              "weight": "primary",
+              "does": "measure"
+            },
+            {
+              "id": "list",
+              "label": "Websites",
+              "weight": "secondary",
+              "does": "list"
+            },
+            {
+              "id": "reload",
+              "label": "Refresh",
+              "weight": "secondary",
+              "does": "reload"
+            },
+            {
+              "id": "home",
+              "label": "Home",
+              "weight": "quiet",
+              "does": "home"
+            }
+          ]
+        },
+        {
+          "id": "statistics",
+          "title": "Website statistics",
+          "facts": [
+            {
+              "id": "hostname",
+              "label": "Website"
+            },
+            {
+              "id": "coverage",
+              "label": "Coverage"
+            },
+            {
+              "id": "updated",
+              "label": "Last reading (UTC)"
+            }
+          ],
+          "fields": [
+            {
+              "id": "metric",
+              "label": "Metric",
+              "kind": "choice",
+              "required": false,
+              "options": [
+                {
+                  "id": "requests",
+                  "label": "Requests"
+                },
+                {
+                  "id": "errors",
+                  "label": "Server errors"
+                },
+                {
+                  "id": "missing",
+                  "label": "Not found"
+                },
+                {
+                  "id": "latency",
+                  "label": "Response time"
+                },
+                {
+                  "id": "bytes",
+                  "label": "Bytes served"
+                }
+              ],
+              "does": "selectMetric"
+            }
+          ],
+          "actions": [
+            {
+              "id": "record",
+              "label": "Back to details",
+              "weight": "secondary",
+              "does": "record"
+            },
+            {
+              "id": "list",
+              "label": "Websites",
+              "weight": "secondary",
+              "does": "list"
+            },
+            {
+              "id": "reload",
+              "label": "Refresh",
+              "weight": "secondary",
+              "does": "reload"
+            },
+            {
+              "id": "home",
+              "label": "Home",
+              "weight": "quiet",
+              "does": "home"
+            }
+          ],
+          "figures": {
+            "id": "history",
+            "label": "History",
+            "empty": "Measurements unavailable."
+          }
+        },
+        {
+          "id": "problem",
+          "title": "Unable to load",
+          "notices": [
+            {
+              "id": "server",
+              "tone": "problem",
+              "text": "The data could not be read."
+            },
+            {
+              "id": "unreachable",
+              "tone": "problem",
+              "text": "Check your connection."
+            },
+            {
+              "id": "refused",
+              "tone": "problem",
+              "text": "Access is unavailable in this account."
+            }
+          ],
+          "actions": [
+            {
+              "id": "load",
+              "label": "Try again",
+              "weight": "primary",
+              "does": "load"
+            },
+            {
+              "id": "home",
+              "label": "Home",
+              "weight": "quiet",
+              "does": "home"
+            }
+          ]
+        }
+      ]
     }
   ],
   "versions": {
+    "deployables/sites": [
+      {
+        "id": "f9867017dcd503feb5a6d3f30dd0c3e10722a4709c74171804c6d16caf9e740c",
+        "arrangement": {
+          "format": 1,
+          "screen": "deployables/sites",
+          "shape": "a3f3da4db61cc5eb27da2cb2219db379be46050f6f197c4485216711a2e21fcb",
+          "frame": "center",
+          "regions": {
+            "main": [
+              "brand",
+              "title",
+              "facts",
+              "figures",
+              "notices",
+              "fields",
+              "actions",
+              "collection"
+            ]
+          },
+          "options": {
+            "align": "center",
+            "surface": "panel",
+            "width": "wide",
+            "actions": "full",
+            "alternatives": "divider",
+            "notices": "inline",
+            "brand": "mark-and-name",
+            "brandSize": "medium",
+            "progress": "none",
+            "asideSide": "start",
+            "collection": "cards",
+            "figures": "tiles",
+            "shares": "pie",
+            "calendar": "month",
+            "links": "web",
+            "process": "across",
+            "groups": "board"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "centered-panel",
+            "source": "starter"
+          }
+        }
+      },
+      {
+        "id": "b97659761fbf058f11cab601e6d9054c7a3e66e152790b4790a0cb38d4a2c559",
+        "arrangement": {
+          "format": 1,
+          "screen": "deployables/sites",
+          "shape": "a3f3da4db61cc5eb27da2cb2219db379be46050f6f197c4485216711a2e21fcb",
+          "frame": "center",
+          "regions": {
+            "main": [
+              "brand",
+              "notices",
+              "title",
+              "facts",
+              "figures",
+              "fields",
+              "actions",
+              "collection"
+            ]
+          },
+          "options": {
+            "align": "start",
+            "surface": "plain",
+            "width": "wide",
+            "actions": "full",
+            "alternatives": "divider",
+            "notices": "inline",
+            "brand": "mark-and-name",
+            "brandSize": "small",
+            "progress": "none",
+            "asideSide": "start",
+            "collection": "cards",
+            "figures": "tiles",
+            "shares": "pie",
+            "calendar": "month",
+            "links": "web",
+            "process": "across",
+            "groups": "board"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "centered-plain",
+            "source": "starter"
+          }
+        }
+      },
+      {
+        "id": "5008366ceb31ec512eb6c0130d659f2fc4bdf66825f98c7d2d7e346d1de7d0d3",
+        "arrangement": {
+          "format": 1,
+          "screen": "deployables/sites",
+          "shape": "a3f3da4db61cc5eb27da2cb2219db379be46050f6f197c4485216711a2e21fcb",
+          "frame": "split",
+          "regions": {
+            "aside": [
+              "brand"
+            ],
+            "main": [
+              "title",
+              "facts",
+              "figures",
+              "notices",
+              "fields",
+              "actions",
+              "collection"
+            ]
+          },
+          "options": {
+            "align": "start",
+            "surface": "plain",
+            "width": "wide",
+            "actions": "full",
+            "alternatives": "divider",
+            "notices": "inline",
+            "brand": "mark-and-name",
+            "brandSize": "large",
+            "progress": "none",
+            "asideSide": "start",
+            "collection": "cards",
+            "figures": "tiles",
+            "shares": "pie",
+            "calendar": "month",
+            "links": "web",
+            "process": "across",
+            "groups": "board"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "split-brand",
+            "source": "starter"
+          }
+        }
+      },
+      {
+        "id": "c688420e6ecedbdf9e451acd80f1a66b71e8cb1d4bbc42367d4d3ef1a3bb18f0",
+        "arrangement": {
+          "format": 1,
+          "screen": "deployables/sites",
+          "shape": "a3f3da4db61cc5eb27da2cb2219db379be46050f6f197c4485216711a2e21fcb",
+          "frame": "split",
+          "regions": {
+            "aside": [
+              "brand"
+            ],
+            "main": [
+              "title",
+              "facts",
+              "figures",
+              "notices",
+              "fields",
+              "actions",
+              "collection"
+            ]
+          },
+          "options": {
+            "align": "start",
+            "surface": "panel",
+            "width": "wide",
+            "actions": "start",
+            "alternatives": "divider",
+            "notices": "inline",
+            "brand": "mark",
+            "brandSize": "large",
+            "progress": "none",
+            "asideSide": "end",
+            "collection": "cards",
+            "figures": "tiles",
+            "shares": "pie",
+            "calendar": "month",
+            "links": "web",
+            "process": "across",
+            "groups": "board"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "split-brand-end",
+            "source": "starter"
+          }
+        }
+      },
+      {
+        "id": "dbb79eb004cb58cd958d65ed076d7c65d5eb3798bd23a9b206ee1a29ebb0a5f7",
+        "arrangement": {
+          "format": 1,
+          "screen": "deployables/sites",
+          "shape": "a3f3da4db61cc5eb27da2cb2219db379be46050f6f197c4485216711a2e21fcb",
+          "frame": "top",
+          "regions": {
+            "bar": [
+              "brand"
+            ],
+            "main": [
+              "title",
+              "facts",
+              "figures",
+              "notices",
+              "fields",
+              "actions",
+              "collection"
+            ]
+          },
+          "options": {
+            "align": "start",
+            "surface": "plain",
+            "width": "wide",
+            "actions": "start",
+            "alternatives": "divider",
+            "notices": "inline",
+            "brand": "mark-and-name",
+            "brandSize": "small",
+            "progress": "none",
+            "asideSide": "start",
+            "collection": "cards",
+            "figures": "tiles",
+            "shares": "pie",
+            "calendar": "month",
+            "links": "web",
+            "process": "across",
+            "groups": "board"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "top-bar",
+            "source": "starter"
+          }
+        }
+      },
+      {
+        "id": "b9a54d50ae3d11e752d26b8892eab682c7caff3e1c423dc944951bb0f8fff7eb",
+        "arrangement": {
+          "format": 1,
+          "screen": "deployables/sites",
+          "shape": "a3f3da4db61cc5eb27da2cb2219db379be46050f6f197c4485216711a2e21fcb",
+          "frame": "top",
+          "regions": {
+            "bar": [
+              "brand"
+            ],
+            "main": [
+              "notices",
+              "title",
+              "facts",
+              "figures",
+              "fields",
+              "actions",
+              "collection"
+            ]
+          },
+          "options": {
+            "align": "center",
+            "surface": "panel",
+            "width": "wide",
+            "actions": "full",
+            "alternatives": "divider",
+            "notices": "banner",
+            "brand": "name",
+            "brandSize": "small",
+            "progress": "none",
+            "asideSide": "start",
+            "collection": "cards",
+            "figures": "tiles",
+            "shares": "pie",
+            "calendar": "month",
+            "links": "web",
+            "process": "across",
+            "groups": "board"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "top-bar-centered",
+            "source": "starter"
+          }
+        }
+      },
+      {
+        "id": "02ef179cc4e15b328eea67bf5c70bbe8495557c02c211e5ffa1903362db01a83",
+        "arrangement": {
+          "format": 1,
+          "screen": "deployables/sites",
+          "shape": "a3f3da4db61cc5eb27da2cb2219db379be46050f6f197c4485216711a2e21fcb",
+          "frame": "full",
+          "regions": {
+            "backdrop": [
+              "brand"
+            ],
+            "main": [
+              "title",
+              "facts",
+              "figures",
+              "notices",
+              "fields",
+              "actions",
+              "collection"
+            ]
+          },
+          "options": {
+            "align": "center",
+            "surface": "panel",
+            "width": "wide",
+            "actions": "full",
+            "alternatives": "divider",
+            "notices": "inline",
+            "brand": "mark",
+            "brandSize": "large",
+            "progress": "none",
+            "asideSide": "start",
+            "collection": "cards",
+            "figures": "tiles",
+            "shares": "pie",
+            "calendar": "month",
+            "links": "web",
+            "process": "across",
+            "groups": "board"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "full-backdrop",
+            "source": "starter"
+          }
+        }
+      },
+      {
+        "id": "2f9dfb35b75f0abc558943bd82bf140ffa59910b5136326a42602e21d085df8e",
+        "arrangement": {
+          "format": 1,
+          "screen": "deployables/sites",
+          "shape": "a3f3da4db61cc5eb27da2cb2219db379be46050f6f197c4485216711a2e21fcb",
+          "frame": "full",
+          "regions": {
+            "backdrop": [],
+            "main": [
+              "brand",
+              "title",
+              "facts",
+              "figures",
+              "notices",
+              "fields",
+              "actions",
+              "collection"
+            ]
+          },
+          "options": {
+            "align": "start",
+            "surface": "panel",
+            "width": "wide",
+            "actions": "full",
+            "alternatives": "divider",
+            "notices": "inline",
+            "brand": "mark-and-name",
+            "brandSize": "medium",
+            "progress": "none",
+            "asideSide": "start",
+            "collection": "cards",
+            "figures": "tiles",
+            "shares": "pie",
+            "calendar": "month",
+            "links": "web",
+            "process": "across",
+            "groups": "board"
+          }
+        },
+        "origin": {
+          "by": "rules",
+          "generator": "rules/1",
+          "seed": 0,
+          "choices": {
+            "name": "full-panel-brand",
+            "source": "starter"
+          }
+        }
+      }
+    ],
     "identity/add-passkey": [
       {
         "id": "767da10df5b2460ff7cb53cc8df4dc416779b6a63837d16b440b2f7bbd9c7407",

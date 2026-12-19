@@ -66,7 +66,7 @@ function argument(key: string, value: unknown): string {
 export function render(kind: "builtin" | "query", name: string, args?: Record<string, string | number>): string {
   if (!NAME.test(name)) throw new Error("an operation's name the API port would have to escape");
   const parts = Object.entries(args ?? {}).map(([key, value]) => argument(key, value));
-  return parts.length ? `${kind} ${name}(${parts.join(", ")})` : `${kind} ${name}`;
+  return `${kind} ${name}(${parts.join(", ")})`;
 }
 
 /**

@@ -82,8 +82,8 @@ test("the Screens page lists a screen's versions with their previews, marks and 
   same(
     page.api.calls,
     [
-      "query currentUser",
-      "builtin myAccounts",
+      "query currentUser()",
+      "builtin myAccounts()",
       'builtin interfaceAppearanceRead(accountId: "self")',
       FIRST,
       'builtin interfaceViewRead(accountId: "self", screen: "identity/sign-in", look: "quiet")',

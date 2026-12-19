@@ -51,7 +51,7 @@ test("the API port sends a bearer token and no credentials", async () => {
   const headers = new Headers(init?.headers);
   same(headers.get("Authorization"), "Bearer token-1", "Authorization");
   same(headers.get("Content-Type"), "application/json", "Content-Type");
-  same(JSON.parse(String(init?.body)), { query: "query currentUser", variables: {} }, "the body");
+  same(JSON.parse(String(init?.body)), { query: "query currentUser()", variables: {} }, "the body");
 });
 
 test("the API port renders a call with its arguments, and one with none", async () => {
@@ -60,9 +60,9 @@ test("the API port renders a call with its arguments, and one with none", async 
     'builtin interfaceVersionList(accountId: "self", screen: "identity/sign-in")',
     "with arguments",
   );
-  same(render("builtin", "myAccounts"), "builtin myAccounts", "with none");
-  same(render("builtin", "myAccounts", {}), "builtin myAccounts", "with an empty set");
-  same(render("query", "currentUser"), "query currentUser", "a query");
+  same(render("builtin", "myAccounts"), "builtin myAccounts()", "with none");
+  same(render("builtin", "myAccounts", {}), "builtin myAccounts()", "with an empty set");
+  same(render("query", "currentUser"), "query currentUser()", "a query");
   for (const key of ["look", "kit", "density", "mode"]) {
     same(render("builtin", "interfaceLookSet", { accountId: "self", [key]: "" }), `builtin interfaceLookSet(accountId: "self", ${key}: "")`, `an empty ${key}, which clears it`);
   }
@@ -251,7 +251,7 @@ test("the API port renews once after a 401 and tries again", async () => {
   same(await port.query("currentUser"), { kind: "rows", rows: [] }, "the outcome");
   same(renewals, 1, "renewals");
   same(sent.map((s) => new Headers(s.init?.headers).get("Authorization")), ["Bearer old", "Bearer new"], "the tokens sent");
-  same(sent.map((s) => JSON.parse(String(s.init?.body)).query), ["query currentUser", "query currentUser"], "the calls sent");
+  same(sent.map((s) => JSON.parse(String(s.init?.body)).query), ["query currentUser()", "query currentUser()"], "the calls sent");
 });
 
 test("the API port reports a session that ended after a second 401", async () => {

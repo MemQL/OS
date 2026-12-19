@@ -545,9 +545,9 @@ function homeFetch(refuses: (token: string) => boolean, sent: string[]): typeof 
     if (refuses(token)) return Promise.resolve(new Response(JSON.stringify({ code: "unauthenticated" }), { status: 401 }));
     const query = (JSON.parse(String(init?.body)) as { query: string }).query;
     const data =
-      query === "query currentUser"
+      query === "query currentUser()"
         ? [{ displayName: "Instance Owner", role: "owner" }]
-        : query === "builtin myAccounts"
+        : query === "builtin myAccounts()"
           ? [{ myAccounts: { payload: (ACCOUNTS as { rows: unknown[] }).rows[0] } }]
           : undefined;
     return Promise.resolve(new Response(JSON.stringify({ result: data ? { data } : {} }), { status: 200 }));
@@ -1056,4 +1056,31 @@ test("of two reads after two saves on Your look, only the later one draws, which
   } finally {
     await page.stop();
   }
+});
+
+test("home lists an authorized generated app and opens the selected website", async () => {
+  const api = fakeApi({currentUser:USER, myAccounts:ACCOUNTS,
+    deployableInventory:rows({records:[{id:"first",label:"Storefront"}]}),
+    deployableDetails:rows({id:"first",hostname:"shop.example.test",status:"live"})});
+  const page = pageAt("/", "", [{ok:true,value:SESSION}], () => api);
+  try {
+    await until("home", () => page.host.dataset.step === "home");
+    own<HTMLButtonElement>(page.host,'[data-action="deployables"]')[0]!.click();
+    await until("inventory", () => page.host.dataset.step === "inventory");
+    same(page.address.pathname,"/deployables","path");
+    page.ports.clock.advance(PAUSE_MS);
+    own<HTMLButtonElement>(page.host,'[data-item-action="inspect"]')[0]!.click();
+    await until("details", () => page.host.dataset.step === "details");
+    ok(factsText(page.host).includes("shop.example.test"),"authorized record missing");
+  } finally { await page.stop(); }
+});
+
+test("home hides a generated app if its read is denied", async () => {
+  const api = fakeApi({currentUser:USER, myAccounts:ACCOUNTS,
+    deployableInventory:{kind:"refused",code:"PermissionDenied",reference:""}});
+  const page = pageAt("/", "", [{ok:true,value:SESSION}], () => api);
+  try {
+    await until("home", () => page.host.dataset.step === "home");
+    same(own(page.host,'[data-action="deployables"]').length,0,"unavailable app");
+  } finally { await page.stop(); }
 });

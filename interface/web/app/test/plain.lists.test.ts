@@ -657,7 +657,7 @@ test("plain shows a preview of every starter of every screen whole, with what th
       ok(Math.abs(r.width - b.width) < 1 || Math.abs(r.height - b.height) < 1, `${name}: the drawing does not fill its box either way`);
       ok(Math.abs((r.left - b.left) - (b.right - r.right)) < 1, `${name}: the drawing is not centred`);
     }
-    same(own(host, "li[data-item]").length, 56, "previews");
+    same(own(host, "li[data-item]").length, 64, "previews");
   } finally {
     unstage();
   }

@@ -148,3 +148,31 @@ builtin customDomainDNSGuidance {
 @description("Run one custom-domain pass. For each binding that is not live or removed: check the TXT ownership token and that the hostname points here and move it to issuing when both pass; apply its certificate and then its route and move it to live when the certificate is Ready; or delete them for a removing binding, free its hostname and move it to removed. Writes back what it saw with a typed failureReason when that is not what the binding already says, and otherwise only once its lastCheckedAt is an hour old. One binding's failure never stops the others. Returns {checked, verified, issued, removed, failed}.")
 builtin customDomainReconcile {
 }
+
+@executor("integration.packages.inventory")
+@args(profile="object")
+@requiresCapability("read", "app:deployables")
+@description("List up to fifty websites in the selected account and a continuation hostname.")
+builtin deployableInventory {
+  accountId string! @description("Account to read.")
+  after string @description("Last hostname of the preceding page.")
+}
+
+@executor("integration.packages.details")
+@args(profile="object")
+@requiresCapability("read", "app:deployables")
+@description("Read one site's public placement, source branch and version summary.")
+builtin deployableDetails {
+  accountId string! @description("Account to read.")
+  siteId string! @description("Website to read.")
+}
+
+@executor("integration.packages.health")
+@args(profile="object")
+@requiresCapability("read", "app:deployables")
+@description("Read one site's public request health in UTC.")
+builtin deployableHealth {
+  accountId string! @description("Account to read.")
+  siteId string! @description("Website to read.")
+  metric string! @description("Request count, errors, missing pages, response time or bytes.")
+}

@@ -17,6 +17,8 @@ import type { SignedIn } from "./welcome/main";
 import type { Result as Picked } from "./welcome/rules";
 import { VIEW_TIMEOUT_MS } from "./http/views";
 import { show, type Flow } from "./flow/flow";
+import apps from "./builtin/apps.json";
+import { generatedFlow, GENERATED_STEPS } from "./flow/generated";
 import { HOME_STEPS, accountIdOf, homeFlow } from "./flow/home";
 import { SANDBOX_STEPS, readSandboxLink, sandboxFlow } from "./flow/sandbox";
 import { SCREENS_STEPS, screensFlow } from "./flow/screens";
@@ -322,12 +324,13 @@ export function startSignedIn(
 
   /** The screen a path shows, and its steps. */
   const screenOf = (path: string) => {
+    const app = apps.find((a) => a.path === path);
     const sandbox = path === "/sandbox" && link !== null;
     const screens = path === "/screens";
     const look = path === "/look";
-    const screen = sandbox ? "os/sandbox" : screens ? "os/screens" : look ? "os/look" : "os/home";
-    const steps = sandbox ? SANDBOX_STEPS : screens ? SCREENS_STEPS : look ? LOOK_STEPS : HOME_STEPS;
-    return { sandbox, screens, look, screen, steps };
+    const screen = app ? app.screen : sandbox ? "os/sandbox" : screens ? "os/screens" : look ? "os/look" : "os/home";
+    const steps = app ? GENERATED_STEPS : sandbox ? SANDBOX_STEPS : screens ? SCREENS_STEPS : look ? LOOK_STEPS : HOME_STEPS;
+    return { app, sandbox, screens, look, screen, steps };
   };
 
   /** Shows Loading of the screen, in the brand, look and light or dark last seen; nothing on it can be pressed. */
@@ -357,7 +360,7 @@ export function startSignedIn(
         place.replace(to);
         open(to);
       });
-    const { sandbox, screens, look, screen, steps } = screenOf(path);
+    const { app, sandbox, screens, look, screen, steps } = screenOf(path);
     const builtin = viewFor(deps.way, screen, steps);
     const options = { clock: deps.clock, words: builtin.contents.words ?? {} };
     /** Counts the reads of a look saved: only the latest draws. */
@@ -396,7 +399,7 @@ export function startSignedIn(
       when(() => {
         if (loaded) pickAgain(loaded, p, back, back === "/" && p.card === "checkin");
       })();
-    const flow =
+    const flow = app ? generatedFlow(app, api, { openHome: goTo("/"), signOut: signOutOf(mine) }, options) :
       sandbox && link !== null
         ? sandboxFlow(api, link, { leave: (address) => when(() => deps.leave(address))(), openHome: goTo("/"), signOut: signOutOf(mine) }, { clock: deps.clock })
         : screens
@@ -410,7 +413,7 @@ export function startSignedIn(
               )
             : homeFlow(
                 api,
-                { openScreens: goTo("/screens"), openLook: goTo("/look"), signOut: signOutOf(mine), ...(deps.welcome ? { startPicking: pickFrom("/") } : {}) },
+                { openApp: goTo(apps[0]!.path), openScreens: goTo("/screens"), openLook: goTo("/look"), signOut: signOutOf(mine), ...(deps.welcome ? { startPicking: pickFrom("/") } : {}) },
                 { ...options, ...(deps.welcome ? { examples } : {}) },
               );
     const now: { flow: Flow; loading?: Drawing; drawing?: Drawing; screen?: string; lookChanged?: () => void } = { flow, screen, lookChanged };

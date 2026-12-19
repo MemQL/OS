@@ -23,6 +23,7 @@ import (
 )
 
 type publisher struct {
+	health  func(context.Context, string, string, string) (map[string]any, error)
 	build   build.BuildFunc
 	engine  memql.IntegrationEngineAccess
 	sources *pipelines.Sources
@@ -61,13 +62,13 @@ func init() {
 		s.SetPublisher(p.publish)
 		s.SetResolutionCheck(p.resolvedStore)
 		s.SetReconciler(p.reconcile)
-		return nil
+		return wireHealth(w, p, nil)
 	})
 }
 
 func (*publisher) IntegrationName() string { return "packages" }
 func (p *publisher) Capabilities() []memql.IntegrationCapability {
-	return []memql.IntegrationCapability{{Name: "deploy", Handler: p.deploy}, {Name: "publishSiteVersion", Handler: p.publishVersionCall}, {Name: "reconcileDeployedVersion", Handler: p.reconcileCall}}
+	return []memql.IntegrationCapability{{Name: "inventory", Handler: p.inventoryCall("inventory")}, {Name: "details", Handler: p.inventoryCall("details")}, {Name: "health", Handler: p.inventoryCall("health")}, {Name: "deploy", Handler: p.deploy}, {Name: "publishSiteVersion", Handler: p.publishVersionCall}, {Name: "reconcileDeployedVersion", Handler: p.reconcileCall}}
 }
 func (p *publisher) deploy(ctx context.Context, args map[string]any, _ int) ([]memorynodes.MemoryNode, error) {
 	out, err := p.sources.Deploy(ctx, args, p.publish)

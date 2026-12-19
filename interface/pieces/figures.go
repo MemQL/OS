@@ -9,11 +9,10 @@ import (
 // the flow offers.
 type Figures struct {
 	Period  string   `json:"period,omitempty"` // the period shown first; the first listed when empty
-	Periods []Period `json:"periods"`          // 1 to 3
+	Periods []Period `json:"periods"`          // 1 to 5
 }
 
-// Period is the figures of one period: "day" (24 hours), "week" (7 days) or
-// "month" (30 days).
+// Period holds 24 hourly, 7, 30 or 90 daily, or up to 13 monthly buckets.
 type Period struct {
 	ID       string    `json:"id"`
 	Counters []Counter `json:"counters,omitempty"` // at most 8
@@ -35,7 +34,7 @@ type Series struct {
 	ID     string  `json:"id"`
 	Label  string  `json:"label"` // 1 to 40 characters
 	Unit   string  `json:"unit,omitempty"`
-	Points []Point `json:"points"`           // 2 to 60
+	Points []Point `json:"points"`           // 2 to 90
 	Before []Point `json:"before,omitempty"` // the period before: none, or as many points as Points
 }
 
@@ -47,14 +46,14 @@ type Point struct {
 
 // periodIDs are the periods a figures piece may offer, in the order they are
 // listed.
-var periodIDs = []string{"day", "week", "month"}
+var periodIDs = []string{"day", "week", "month", "quarter", "twelve-months"}
 
 // The limits on figures.
 const (
 	maxCounters  = 8
 	maxSeries    = 4
 	minPoints    = 2
-	maxPoints    = 60
+	usualPoints  = 60
 	maxFigure    = 40 // a counter's or a series' label
 	maxUnit      = 12
 	maxTimeLabel = 16
@@ -70,7 +69,7 @@ func checkFigures(data []byte) error {
 	return f.check()
 }
 
-// check holds the figures to their limits: one to three periods, each of a
+// check holds the figures to their limits: one to five periods, each of a
 // known id, once, in the order day, week, month, the one shown first among
 // them; every period of the same counters and series, by id, in the same
 // order, so a switch of period changes the figures and not the screen's
@@ -84,11 +83,11 @@ func (f Figures) check() error {
 		at := slices.Index(periodIDs, p.ID)
 		switch {
 		case at < 0:
-			return fmt.Errorf("period %d: the id %q is none of day, week and month", i+1, p.ID)
+			return fmt.Errorf("period %d: the id %q is unknown", i+1, p.ID)
 		case at == last:
 			return fmt.Errorf("the period %s is listed twice", p.ID)
 		case at < last:
-			return fmt.Errorf("the period %s is out of order: day, week, month", p.ID)
+			return fmt.Errorf("%d periods: the period %s is out of order: day, week, month, quarter, twelve-months", len(f.Periods), p.ID)
 		}
 		last = at
 		if err := p.check(); err != nil {
@@ -138,6 +137,12 @@ func (p Period) check() error {
 		what := "the series " + s.ID
 		if err := firstError(chars(what+"'s label", s.Label, 1, maxFigure), chars(what+"'s unit", s.Unit, 0, maxUnit)); err != nil {
 			return err
+		}
+		maxPoints := usualPoints
+		if p.ID == "quarter" {
+			maxPoints = 90
+		} else if p.ID == "twelve-months" {
+			maxPoints = 13
 		}
 		if n := len(s.Points); n < minPoints || n > maxPoints {
 			return fmt.Errorf("%s has %d points, want %d to %d", what, n, minPoints, maxPoints)

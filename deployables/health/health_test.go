@@ -1,0 +1,83 @@
+package health
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/MemQL/OS/interface/pieces"
+)
+
+func TestRollup(t *testing.T) {
+	at := time.Date(2026, 11, 7, 15, 30, 0, 0, time.UTC)
+	var h Hour
+	h.Add(200, 42, 5*time.Millisecond)
+	h.Add(404, 4, time.Millisecond)
+	h.Add(503, 1, 100*time.Millisecond)
+	if h.Requests != 3 || h.Errors != 1 || h.Missing != 1 || h.Bytes != 47 {
+		t.Fatal(h)
+	}
+	for _, key := range []string{"requests", "errors", "latency", "bytes", "missing"} {
+		f, err := Report(map[time.Time]Hour{at.Truncate(time.Hour): h}, at, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var periods []pieces.Period
+		for _, w := range f.Periods {
+			b, _ := json.Marshal(map[string]any{"id": w.ID, "counters": w.Counters, "series": w.Series})
+			var period pieces.Period
+			if err := json.Unmarshal(b, &period); err != nil {
+				t.Fatal(err)
+			}
+			periods = append(periods, period)
+		}
+		data, err := json.Marshal(pieces.Figures{Periods: periods})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = pieces.Check("figures", data); err != nil {
+			t.Fatal(err)
+		}
+		for i, n := range []int{24, 7, 30, 90, 13} {
+			series := f.Periods[i].Series[0]
+			if len(series.Points) != n || series.Points[0].Value != nil || series.Points[n-1].Value == nil {
+				t.Fatalf("gaps or points for %s", key)
+			}
+		}
+	}
+	if _, err := Report(nil, at, "sales"); err == nil {
+		t.Fatal("sales")
+	}
+}
+func TestRetrySavesCumulativeSnapshot(t *testing.T) {
+	now := time.Now().UTC()
+	var attempts []int64
+	c := New(func(ctx context.Context, k Key, h Hour) error {
+		attempts = append(attempts, h.Requests)
+		if len(attempts) == 1 {
+			return errors.New("offline")
+		}
+		return nil
+	})
+	c.Observe("a", "s", 200, 1, 0)
+	c.flush(context.Background(), now)
+	c.Observe("a", "s", 200, 2, 0)
+	c.flush(context.Background(), now)
+	c.flush(context.Background(), now)
+	if len(attempts) != 2 || attempts[0] != 1 || attempts[1] != 2 {
+		t.Fatal(attempts)
+	}
+}
+
+func TestLatencyCeilingAndObservedZero(t *testing.T) {
+	var h Hour
+	if h.value("errors") != nil {
+		t.Fatal("missing hour read as zero")
+	}
+	h.Add(200, 1, time.Millisecond+time.Microsecond)
+	if *h.value("median") != 2 || *h.value("errors") != 0 {
+		t.Fatal("duration underestimated or observed zero missing")
+	}
+}

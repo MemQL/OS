@@ -335,8 +335,8 @@ func TestGoldenParts(t *testing.T) {
 		}
 		p.Kits[name] = part
 	}
-	if len(p.Screens) != 7 || p.Screens[0].Screen != "identity/sign-in" {
-		t.Fatalf("parts.json would hold %d screens, the first %s; want seven, sign-in first", len(p.Screens), p.Screens[0].Screen)
+	if len(p.Screens) != 8 || p.Screens[0].Screen != "identity/sign-in" {
+		t.Fatalf("parts.json would hold %d screens, the first %s; want eight, sign-in first", len(p.Screens), p.Screens[0].Screen)
 	}
 	var kinds []string
 	for _, k := range p.Examples {
@@ -350,7 +350,7 @@ func TestGoldenParts(t *testing.T) {
 }
 
 // TestGoldenSample writes the versions the browser tests hold to the house
-// rules: for each of the seven screens, 60 versions made by rules far from its
+// rules: for each of the eight screens, 60 versions made by rules far from its
 // starters.
 func TestGoldenSample(t *testing.T) {
 	sample := map[string][]screen.Arrangement{}
@@ -368,14 +368,14 @@ func TestGoldenSample(t *testing.T) {
 			sample[c.Screen] = append(sample[c.Screen], m.Arrangement)
 		}
 	}
-	if len(sample) != 7 {
-		t.Fatalf("%d screens, want 7", len(sample))
+	if len(sample) != 8 {
+		t.Fatalf("%d screens, want 8", len(sample))
 	}
 	golden(t, "sample.json", sample)
 }
 
 // TestBuiltInViews writes the views the page draws when it cannot read one:
-// each of the seven screens in the starter centered-plain, the look quiet, the
+// each of the eight screens in the starter centered-plain, the look quiet, the
 // room normal and the neutral kit, by screen name. A visitor of any instance
 // may see them, so their name is the one true anywhere: MemQL OS, the store's
 // own fallback.
@@ -388,13 +388,13 @@ func TestBuiltInViews(t *testing.T) {
 		}
 		views[c.Screen] = v
 	}
-	for _, name := range []string{"identity/sign-in", "identity/add-passkey", "identity/signed-out", "os/home", "os/screens", "os/sandbox", "os/look"} {
+	for _, name := range []string{"identity/sign-in", "identity/add-passkey", "identity/signed-out", "os/home", "os/screens", "os/sandbox", "os/look", "deployables/sites"} {
 		if _, ok := views[name]; !ok {
 			t.Fatalf("no screen %s", name)
 		}
 	}
-	if len(views) != 7 {
-		t.Fatalf("%d screens, want 7", len(views))
+	if len(views) != 8 {
+		t.Fatalf("%d screens, want 8", len(views))
 	}
 	goldenAt(t, builtin, views)
 }

@@ -18,6 +18,7 @@ func TestCatalogueListsTheScreens(t *testing.T) {
 		{"os/screens", "Screens"},
 		{"os/sandbox", "Sandbox"},
 		{"os/look", "Your look"},
+		{"deployables/sites", "Deployables"},
 	}
 	all := All()
 	if len(all) != len(want) {

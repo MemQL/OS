@@ -165,3 +165,18 @@ query customDomain customDomainsToReconcile {
   filter  row => row.status in ["pending_dns", "verifying", "issuing", "removing"]
   shape   customDomainFull
 }
+
+/// Websites in a selected organization, including sites without a tracked repository.
+/// The host is unique and is the next page's exclusive lower bound.
+@actor
+@cache(0)
+query site sitesInAccount {
+  args {
+    accountId string!
+    after string!
+  }
+  filter row => row.accountId == args.accountId && row.hostname > args.after && isNotDeleted(row)
+  sort "hostname", "asc"
+  paginate 51
+  shape siteListing
+}

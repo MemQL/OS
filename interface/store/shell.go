@@ -63,7 +63,7 @@ func shellPlaceFor(nodeType, signIn, domain string) (p shellPlace, why string) {
 
 // The page's own addresses: each answers with its document, and the page
 // draws the screen the address names.
-var pagePaths = map[string]bool{"/": true, "/identity/enroll": true, "/signed-out": true, "/screens": true, "/sandbox": true, "/look": true}
+var pagePaths = map[string]bool{"/": true, "/identity/enroll": true, "/signed-out": true, "/screens": true, "/sandbox": true, "/look": true, "/deployables": true}
 
 // asset is a file of the bundle as the page loads it, as it is and, from
 // smallest bytes, gzipped, each form with its own tag.

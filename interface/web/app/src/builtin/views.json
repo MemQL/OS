@@ -1,4 +1,425 @@
 {
+  "deployables/sites": {
+    "format": 1,
+    "screen": "deployables/sites",
+    "version": "b97659761fbf058f11cab601e6d9054c7a3e66e152790b4790a0cb38d4a2c559",
+    "contents": {
+      "format": 1,
+      "screen": "deployables/sites",
+      "words": {
+        "before": "Previous period",
+        "change": "Change",
+        "day": "24 hours",
+        "month": "30 days",
+        "period": "Period",
+        "quarter": "90 days",
+        "reference": "Reference",
+        "table": "Show data table",
+        "twelve-months": "12 months",
+        "week": "7 days",
+        "when": "UTC"
+      },
+      "steps": [
+        {
+          "id": "loading",
+          "busy": true,
+          "title": "Loading"
+        },
+        {
+          "id": "inventory",
+          "title": "Deployables",
+          "actions": [
+            {
+              "id": "next",
+              "label": "Next",
+              "weight": "secondary",
+              "does": "next"
+            },
+            {
+              "id": "first",
+              "label": "First page",
+              "weight": "secondary",
+              "does": "first"
+            },
+            {
+              "id": "reload",
+              "label": "Refresh",
+              "weight": "secondary",
+              "does": "reload"
+            },
+            {
+              "id": "home",
+              "label": "Home",
+              "weight": "quiet",
+              "does": "home"
+            }
+          ],
+          "collection": {
+            "id": "records",
+            "label": "Websites",
+            "empty": "Nothing available in this account.",
+            "actions": [
+              {
+                "id": "inspect",
+                "label": "Open",
+                "weight": "secondary",
+                "does": "inspect"
+              }
+            ]
+          }
+        },
+        {
+          "id": "details",
+          "title": "Website",
+          "facts": [
+            {
+              "id": "hostname",
+              "label": "Address"
+            },
+            {
+              "id": "kind",
+              "label": "Type"
+            },
+            {
+              "id": "status",
+              "label": "Status"
+            },
+            {
+              "id": "production",
+              "label": "Production version"
+            },
+            {
+              "id": "sandbox",
+              "label": "Sandbox version"
+            },
+            {
+              "id": "domains",
+              "label": "Public domains"
+            },
+            {
+              "id": "latest",
+              "label": "Latest build"
+            },
+            {
+              "id": "source",
+              "label": "Branch"
+            }
+          ],
+          "actions": [
+            {
+              "id": "measure",
+              "label": "Website statistics",
+              "weight": "primary",
+              "does": "measure"
+            },
+            {
+              "id": "list",
+              "label": "Websites",
+              "weight": "secondary",
+              "does": "list"
+            },
+            {
+              "id": "reload",
+              "label": "Refresh",
+              "weight": "secondary",
+              "does": "reload"
+            },
+            {
+              "id": "home",
+              "label": "Home",
+              "weight": "quiet",
+              "does": "home"
+            }
+          ]
+        },
+        {
+          "id": "statistics",
+          "title": "Website statistics",
+          "facts": [
+            {
+              "id": "hostname",
+              "label": "Website"
+            },
+            {
+              "id": "coverage",
+              "label": "Coverage"
+            },
+            {
+              "id": "updated",
+              "label": "Last reading (UTC)"
+            }
+          ],
+          "fields": [
+            {
+              "id": "metric",
+              "label": "Metric",
+              "kind": "choice",
+              "required": false,
+              "options": [
+                {
+                  "id": "requests",
+                  "label": "Requests"
+                },
+                {
+                  "id": "errors",
+                  "label": "Server errors"
+                },
+                {
+                  "id": "missing",
+                  "label": "Not found"
+                },
+                {
+                  "id": "latency",
+                  "label": "Response time"
+                },
+                {
+                  "id": "bytes",
+                  "label": "Bytes served"
+                }
+              ],
+              "does": "selectMetric"
+            }
+          ],
+          "actions": [
+            {
+              "id": "record",
+              "label": "Back to details",
+              "weight": "secondary",
+              "does": "record"
+            },
+            {
+              "id": "list",
+              "label": "Websites",
+              "weight": "secondary",
+              "does": "list"
+            },
+            {
+              "id": "reload",
+              "label": "Refresh",
+              "weight": "secondary",
+              "does": "reload"
+            },
+            {
+              "id": "home",
+              "label": "Home",
+              "weight": "quiet",
+              "does": "home"
+            }
+          ],
+          "figures": {
+            "id": "history",
+            "label": "History",
+            "empty": "Measurements unavailable."
+          }
+        },
+        {
+          "id": "problem",
+          "title": "Unable to load",
+          "notices": [
+            {
+              "id": "server",
+              "tone": "problem",
+              "text": "The data could not be read."
+            },
+            {
+              "id": "unreachable",
+              "tone": "problem",
+              "text": "Check your connection."
+            },
+            {
+              "id": "refused",
+              "tone": "problem",
+              "text": "Access is unavailable in this account."
+            }
+          ],
+          "actions": [
+            {
+              "id": "load",
+              "label": "Try again",
+              "weight": "primary",
+              "does": "load"
+            },
+            {
+              "id": "home",
+              "label": "Home",
+              "weight": "quiet",
+              "does": "home"
+            }
+          ]
+        }
+      ]
+    },
+    "arrangement": {
+      "format": 1,
+      "screen": "deployables/sites",
+      "shape": "a3f3da4db61cc5eb27da2cb2219db379be46050f6f197c4485216711a2e21fcb",
+      "frame": "center",
+      "regions": {
+        "main": [
+          "brand",
+          "notices",
+          "title",
+          "facts",
+          "figures",
+          "fields",
+          "actions",
+          "collection"
+        ]
+      },
+      "options": {
+        "align": "start",
+        "surface": "plain",
+        "width": "wide",
+        "actions": "full",
+        "alternatives": "divider",
+        "notices": "inline",
+        "brand": "mark-and-name",
+        "brandSize": "small",
+        "progress": "none",
+        "asideSide": "start",
+        "collection": "cards",
+        "figures": "tiles",
+        "shares": "pie",
+        "calendar": "month",
+        "links": "web",
+        "process": "across",
+        "groups": "board"
+      }
+    },
+    "look": {
+      "id": "quiet",
+      "name": "Quiet",
+      "family": "plain",
+      "skin": false,
+      "type": {
+        "text": "ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+        "display": "ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+        "size": {
+          "body": 16,
+          "lead": 18,
+          "small": 14,
+          "title": 30
+        },
+        "weight": {
+          "regular": 400,
+          "strong": 600
+        },
+        "leading": {
+          "body": 1.5,
+          "tight": 1.15
+        },
+        "tracking": {
+          "body": 0,
+          "title": -0.02
+        }
+      },
+      "brandSizes": {
+        "mark": {
+          "large": 48,
+          "medium": 32,
+          "small": 24
+        },
+        "name": {
+          "large": 24,
+          "medium": 18,
+          "small": 16
+        }
+      },
+      "space": [
+        0,
+        4,
+        8,
+        12,
+        16,
+        24,
+        32,
+        48,
+        64,
+        96
+      ],
+      "shape": {
+        "control": 8,
+        "panel": 12,
+        "line": 1
+      },
+      "control": {
+        "height": {
+          "compact": 44,
+          "normal": 48,
+          "roomy": 56
+        },
+        "pad": 20
+      },
+      "motion": {
+        "fast": 120,
+        "base": 200,
+        "curve": "cubic-bezier(0.2, 0, 0, 1)"
+      }
+    },
+    "density": "normal",
+    "brand": {
+      "name": "MemQL OS"
+    },
+    "colours": {
+      "light": {
+        "background": "#FFFFFF",
+        "surface": "#F8F8F8",
+        "text": "#171717",
+        "textQuiet": "#666666",
+        "line": "#E3E3E3",
+        "lineStrong": "#848484",
+        "accent": "#404040",
+        "accentEdge": "#404040",
+        "onAccent": "#FFFFFF",
+        "focus": "#404040",
+        "problem": "#B42318",
+        "success": "#067647",
+        "sunken": "#F3F3F3",
+        "wash": "#E8E8E8",
+        "accentText": "#404040",
+        "shade": "#171717",
+        "brand": "#404040",
+        "onBrand": "#FFFFFF",
+        "series1": "#404040",
+        "series2": "#21763C",
+        "series3": "#865900",
+        "series4": "#006E8C",
+        "series5": "#6E519D",
+        "series6": "#9C4438",
+        "series7": "#00736E",
+        "series8": "#3862A7"
+      },
+      "dark": {
+        "background": "#171717",
+        "surface": "#1E1E1E",
+        "text": "#F5F5F5",
+        "textQuiet": "#A1A1A1",
+        "line": "#323232",
+        "lineStrong": "#7B7B7B",
+        "accent": "#D4D4D4",
+        "accentEdge": "#D4D4D4",
+        "onAccent": "#171717",
+        "focus": "#D4D4D4",
+        "problem": "#F97066",
+        "success": "#47CD89",
+        "sunken": "#161616",
+        "wash": "#2E2E2E",
+        "accentText": "#D4D4D4",
+        "shade": "#000000",
+        "brand": "#535353",
+        "onBrand": "#F5F5F5",
+        "series1": "#D4D4D4",
+        "series2": "#83D494",
+        "series3": "#EBB25F",
+        "series4": "#58CEF8",
+        "series5": "#C9ACFF",
+        "series6": "#FFA191",
+        "series7": "#47D6CF",
+        "series8": "#98BFFF"
+      }
+    },
+    "draw": "plain"
+  },
   "identity/add-passkey": {
     "format": 1,
     "screen": "identity/add-passkey",
@@ -793,6 +1214,12 @@
             }
           ],
           "actions": [
+            {
+              "id": "deployables",
+              "label": "Deployables",
+              "weight": "secondary",
+              "does": "openApp"
+            },
             {
               "id": "screens",
               "label": "Screens",
