@@ -11,7 +11,7 @@
 // reads nothing from the network but skins and the pieces' bundle, through
 // wearSkin and pieces; the page is told how it ended, once.
 import "./welcome.css";
-import { editor } from "./editor";
+import { editor, type Suggest } from "./editor";
 import type { Mode, WayToDraw } from "../draw/way";
 import type { LookValues, Palette } from "../view";
 import { deck as makeDeck, type Deck } from "./deck";
@@ -93,6 +93,8 @@ export interface WelcomeDeps {
    * way back. Without later, the first visit's steps; with it, a check-in.
    */
   signedIn?: SignedIn;
+  /** Absent by default. The editor calls this only after an explicit request. */
+  suggest?: Suggest;
   /** Whether the person asks for less motion. */
   reducedMotion(): boolean;
   /** Called once, when the welcome ends. */
@@ -146,6 +148,7 @@ export function start(host: HTMLElement, deps: WelcomeDeps): { stop(): void } {
   let reach = 0;
   let ended = false;
   let stopped = false;
+  let editing: ReturnType<typeof editor> | undefined;
 
   type Shown =
     | { view: "opening" }
@@ -451,12 +454,12 @@ export function start(host: HTMLElement, deps: WelcomeDeps): { stop(): void } {
         // Direct editing starts at the saved combination. Unconfirmed
         // answers on the guided path remain untouched if the editor closes.
         const base = signedIn?.current ? beginLater(doc, deps.seed, signedIn.current) : v;
-        const direct=editor(doc, shots, result(base), async r=>{
+        editing=editor(doc, shots, result(base), async r=>{
           if(signedIn)return signedIn.save(r);
           end({kind:"finished",result:r});
           return undefined;
-        },signedIn?.back ?? "Continue",()=>end({kind:"back"}));
-        direct.open(frame);
+        },signedIn?.back ?? "Continue",()=>end({kind:"back"}),deps.suggest);
+        editing.open(frame);
         break;
       }
       case "start":
@@ -623,6 +626,7 @@ export function start(host: HTMLElement, deps: WelcomeDeps): { stop(): void } {
       watcher.disconnect();
       cancelAnimationFrame(measuring);
       cards?.pause();
+      editing?.drop();
       shots.clear();
       frame.remove();
     },

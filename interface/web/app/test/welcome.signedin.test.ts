@@ -216,3 +216,69 @@ test("welcome: direct edits preserve a saved layout, respect custom colors and h
    same(w.outcomes,[{kind:"back"}],"back");
  } finally{w.stop();}
 });
+
+test("welcome: a suggestion takes a preview and an explicit save, with no customer data in the request", async () => {
+  const doc = await served(), known = knownIn(doc), page = pageSave("Back");
+  const w = run(doc, {
+    later: known, signedIn: page.signedIn,
+    suggest: async input => {
+      same(Object.keys(input).sort(), ["current", "kits", "looks", "request"], "only appearance and request");
+      same(Object.keys(input.current).sort(), ["density", "kit", "look"], "no saved history");
+      same(input.request, "Classic", "explicit request");
+      return {look: "classic", kit: "graphite", density: "compact"};
+    },
+  });
+  try {
+    await settled();
+    press(w.host, "Edit look");
+    const field = w.host.querySelector<HTMLSelectElement>("select[name=look]")!;
+    w.host.querySelector<HTMLInputElement>(".mw-ask input")!.value = "Classic";
+    press(w.host, "Suggest");
+    await settled();
+    same(field.value, known.look, "draft unchanged");
+    press(w.host, "Use suggestion");
+    same(field.value, "classic", "draft updated");
+    same(page.results.length, 0, "no save without explicit action");
+    press(w.host, "Save changes");
+    same(page.results.length, 1, "one save");
+    page.answer();
+    await settled();
+  } finally { w.stop(); }
+});
+
+test("welcome: unavailable, malformed, stale or interrupted answers leave the manual editor working", async () => {
+  const doc = await served(), known = knownIn(doc);
+  for (const mode of ["off", "missing", "extra", "late", "cancel", "refused", "stop"]) {
+    let send: (answer: unknown) => void = () => {};
+    let aborted = false;
+    const w = run(doc, {later: known, suggest: mode === "off" ? undefined : async (_, signal) => {
+      signal.onabort = () => { aborted = true; };
+      if (mode === "refused") throw Error("offline");
+      return new Promise(resolve => {send = resolve;});
+    }});
+    try {
+      await settled();
+      press(w.host, "Edit look");
+      if (mode === "off") {
+        ok(!button(w.host, "Suggest"), "off by default");
+        continue;
+      }
+      const input = w.host.querySelector<HTMLInputElement>(".mw-ask input")!;
+      input.value = "Classic";
+      const field = w.host.querySelector<HTMLSelectElement>("select[name=look]")!;
+      press(w.host, "Suggest");
+      if (mode === "late") {
+        field.value = "square";
+        field.dispatchEvent(new Event("change", {bubbles:true}));
+      }
+      if (mode === "cancel") press(w.host, "Cancel");
+      if (mode === "stop") w.stop();
+      if (["late", "cancel", "stop"].includes(mode)) ok(aborted, mode);
+      send({look: "classic", kit: mode === "missing" ? "unknown" : "graphite", density: "compact", ...(mode === "extra" && {route:"other"})});
+      await settled();
+      ok(!button(w.host, "Use suggestion"), mode);
+      same(field.value, mode === "late" ? "square" : known.look, mode);
+      if (!["stop","cancel"].includes(mode)) press(w.host, "MemQL Classic");
+    } finally { if (mode !== "stop") w.stop(); }
+  }
+});

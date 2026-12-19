@@ -3,6 +3,24 @@ import type { Shots } from "./example";
 import { count, numberOf, type Result } from "./rules";
 import type { WelcomeDoc, Density, Pick } from "./types";
 
+type Choice = { look: string; kit: string; density: Density };
+type Question = { current: Choice; looks: string[]; kits: string[]; request: string };
+export type Suggest = (input: Question, signal: AbortSignal) => Promise<unknown>;
+
+// The host returns a selection from the offered catalogue, never UI or
+// an operation. Recheck it here even when the provider already checked it.
+function checked(q: Question, value: unknown): Choice | undefined {
+  if (!value || typeof value !== "object" || Object.keys(value).sort().join() !== "density,kit,look") return;
+  const {look, kit, density} = value as Partial<Choice>;
+  if (!look || !q.looks.includes(look) || !kit || !q.kits.includes(kit)) return;
+  if (density !== "normal" && density !== "roomy" && density !== "compact") return;
+  const old = q.current;
+  const changes = Number(old.look !== look) + Number(old.kit !== kit) + Number(old.density !== density);
+  const preset = look === "classic" && kit === (q.kits.includes("graphite") ? "graphite" : old.kit) && density === "compact";
+  if (!changes || (changes !== 1 && !preset)) return;
+  return {look, kit, density};
+}
+
 // Work on a copy. Never send preview choices through the settings API.
 export function editor(
   doc: WelcomeDoc,
@@ -11,6 +29,7 @@ export function editor(
   apply: (result: Result) => Promise<string | undefined>,
   back: string,
   done: () => void,
+  suggest?: Suggest,
 ) {
   const title = el("h1", "", "Edit look");
   const modal = el("dialog", "mw-editor");
@@ -57,7 +76,13 @@ export function editor(
   const base = doc.kinds[0]!.id;
   let box: HTMLElement | undefined;
   let pending = false;
+  let cancelSuggestion: (() => void) | undefined;
+  function invalidate() {
+    cancelSuggestion?.();
+    cancelSuggestion = undefined;
+  }
   function drop() {
+    invalidate();
     if (box) shots.drop(box);
     box = undefined;
     modal.close();
@@ -104,8 +129,9 @@ export function editor(
     async () => {
       if (pending) return;
       const r = current();
+      invalidate();
       pending = true;
-      const fields = modal.querySelectorAll<HTMLButtonElement | HTMLSelectElement>("button,select");
+      const fields = modal.querySelectorAll<HTMLButtonElement | HTMLSelectElement | HTMLInputElement>("button,select,input");
       fields.forEach((f) => {
         f.disabled = true;
       });
@@ -144,6 +170,7 @@ export function editor(
     true,
   );
   function preview() {
+    invalidate();
     const r = current();
     const index = kind.selectedIndex;
     layouts.forEach((field, i) => {
@@ -168,6 +195,78 @@ export function editor(
     preview();
     if (!doc.kits.some((k) => k.id === "graphite")) note.textContent = "Using your account colors with the Classic style.";
   });
+  function assist(suggest: Suggest) {
+    const input = el("input");
+    input.placeholder = "Try “make the spacing roomy”";
+    input.setAttribute("aria-label", "Describe a change to the look");
+    input.autocomplete = "off";
+    input.maxLength = 512;
+    const answer = el("div", "mw-tools");
+    const ask = button("Suggest", async () => {
+      invalidate();
+      const request = input.value.trim();
+      if (!request || new TextEncoder().encode(request).length > 512) {
+        note.textContent = "Describe a small change in a few words.";
+        input.focus();
+        return;
+      }
+      const selection = () => ({
+        current: {look: look.value, kit: kit.value, density: density.value as Density},
+        looks: doc.looks.map(row => row.id),
+        kits: doc.kits.map(row => row.id),
+        request,
+      });
+      const snapshot = JSON.stringify(selection());
+      const live = () => modal.isConnected && !pending && snapshot === JSON.stringify(selection());
+      const work = new AbortController();
+      const unavailable = () => {
+        invalidate();
+        note.textContent = "No suggestion available. You can still edit the look.";
+      };
+      const timer = setTimeout(unavailable, 30_000);
+      cancelSuggestion = () => {
+        clearTimeout(timer);
+        work.abort();
+        answer.replaceChildren();
+        note.textContent = "";
+      };
+      note.textContent = "Preparing a suggestion…";
+      let data: unknown;
+      try {
+        data = await suggest(selection(), work.signal);
+      } catch {
+        data = undefined;
+      }
+      clearTimeout(timer);
+      if (work.signal.aborted) return;
+      if (!live()) return invalidate();
+      const choice = checked(selection(), data);
+      if (!choice) return unavailable();
+      const style = doc.looks.find(row => row.id === choice.look)!;
+      const colors = doc.kits.find(row => row.id === choice.kit)!;
+      note.textContent = "Suggested · " + [style.name, colors.label, choice.density].join(" / ");
+      answer.append(button("Use suggestion", () => {
+        if (!live() || work.signal.aborted) return invalidate();
+        look.value = choice.look;
+        kit.value = choice.kit;
+        density.value = choice.density;
+        preview();
+        note.textContent = "Preview only. Save changes to keep it.";
+        save.focus();
+      }), button("Dismiss", () => {
+        invalidate();
+        input.focus();
+      }));
+    });
+    input.oninput = invalidate;
+    input.onkeydown = (e) => {
+      if (e.key === "Enter" && !e.isComposing) {
+        e.preventDefault();
+        ask.click();
+      }
+    };
+    return el("div", "mw-ask", input, ask, answer);
+  }
   controls.onchange = preview;
   modal.oncancel = (e) => {
     e.preventDefault();
@@ -176,6 +275,7 @@ export function editor(
   modal.append(
     el("div", "mw-tools", title, doc.looks.some((l) => l.id === "classic") && preset),
     el("div", "mw-custom", controls, el("div", "", picture, el("div", "mw-preview-tools", caption, expand))),
+    ...(suggest ? [assist(suggest)] : []),
     note,
     el("div", "mw-tools", reset, cancel, save),
   );
