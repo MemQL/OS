@@ -2,12 +2,13 @@ package measure
 
 import (
 	"context"
-	"encoding/json"
+
 	"fmt"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/MemQL/OS/fleet/machine/contract"
 	"github.com/MemQL/OS/fleet/machine/modelcall"
 	"github.com/santhosh-tekuri/jsonschema/v5"
 )
@@ -45,7 +46,7 @@ func (r Runner) Run(ctx context.Context, cases []Case, o Options) (Report, error
 		if schemas[c.ID] != nil {
 			return out, fmt.Errorf("duplicate id %s", c.ID)
 		}
-		schema, err := compile(c.Request.Schema)
+		schema, err := contract.Compile(c.Request.Schema)
 		if err != nil {
 			return out, err
 		}
@@ -114,7 +115,7 @@ func (r Runner) call(ctx context.Context, c Case, schema *jsonschema.Schema, o O
 	var buf strings.Builder
 	start := time.Now()
 	result, err := r.Client.Chat(ctx, req, func(piece string) error {
-		if buf.Len()+len(piece) > 16*1024 {
+		if buf.Len()+len(piece) > contract.MaxAnswerBytes {
 			return fmt.Errorf("answer too long")
 		}
 		if buf.Len() == 0 {
@@ -150,13 +151,7 @@ func (r Runner) call(ctx context.Context, c Case, schema *jsonschema.Schema, o O
 		return call
 	}
 	call.Answer = buf.String()
-	var value any
-	if err = uniqueJSON([]byte(call.Answer)); err == nil {
-		err = json.Unmarshal([]byte(call.Answer), &value)
-	}
-	if err == nil {
-		err = schema.Validate(value)
-	}
+	err = contract.Validate(schema, []byte(call.Answer))
 	if err != nil {
 		call.SchemaProblem = err.Error()
 		return call

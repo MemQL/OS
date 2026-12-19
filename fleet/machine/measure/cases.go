@@ -6,12 +6,11 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"math"
 	"path"
 	"regexp"
 	"strings"
 
-	"github.com/santhosh-tekuri/jsonschema/v5"
+	"github.com/MemQL/OS/fleet/machine/contract"
 )
 
 var id = regexp.MustCompile("^[a-z][a-z0-9-]*$")
@@ -33,7 +32,7 @@ func LoadCases(files fs.FS, dir string) ([]Case, error) {
 		if err != nil {
 			return nil, err
 		}
-		if err := uniqueJSON(raw); err != nil {
+		if err := contract.UniqueJSON(raw); err != nil {
 			return nil, fmt.Errorf("%s: %w", name, err)
 		}
 		d := json.NewDecoder(bytes.NewReader(raw))
@@ -95,148 +94,5 @@ func (c Case) check() error {
 	return CheckSchema(r.Schema)
 }
 
-// CheckSchema refuses unknown keywords before the schema compiler sees them.
-// In particular a schema cannot instruct the compiler to fetch a reference.
-func CheckSchema(raw []byte) error {
-	if len(raw) > MaxSchemaBytes {
-		return fmt.Errorf("schema exceeds %d", MaxSchemaBytes)
-	}
-	if err := uniqueJSON(raw); err != nil {
-		return err
-	}
-	var v map[string]any
-	if err := json.Unmarshal(raw, &v); err != nil {
-		return fmt.Errorf("JSON object: %w", err)
-	}
-	if err := checkNode(v, "root", 1); err != nil {
-		return err
-	}
-	_, err := compile(raw)
-	return err
-}
-func compile(raw []byte) (*jsonschema.Schema, error) {
-	c := jsonschema.NewCompiler()
-	if err := c.AddResource("response.json", bytes.NewReader(raw)); err != nil {
-		return nil, err
-	}
-	return c.Compile("response.json")
-}
-func checkNode(m map[string]any, p string, n int) error {
-	fail := func(s string) error { return fmt.Errorf("%s: %s", p, s) }
-	if n > MaxSchemaLevels {
-		return fail("schema exceeds 8 levels")
-	}
-	t, _ := m["type"].(string)
-	for k := range m {
-		if k == "type" || t == "object" && (k == "required" || k == "properties" || k == "additionalProperties") || t == "array" && (k == "maxItems" || k == "items") || (t == "integer" || t == "number" || t == "string") && k == "enum" {
-			continue
-		}
-		return fail("unsupported keyword " + k)
-	}
-	if n == 1 && t != "object" {
-		return fail("expected object type")
-	}
-	switch t {
-	case "object":
-		if m["additionalProperties"] != false {
-			return fail("additionalProperties must be false")
-		}
-		props, ok := m["properties"].(map[string]any)
-		if !ok {
-			return fail("missing properties")
-		}
-		req, ok := m["required"].([]any)
-		if !ok {
-			return fail("missing required")
-		}
-		seen := map[string]bool{}
-		for _, x := range req {
-			k, ok := x.(string)
-			if !ok || props[k] == nil {
-				return fail("unknown required property " + k)
-			}
-			if seen[k] {
-				return fail(k + " required twice")
-			}
-			seen[k] = true
-		}
-		for k, x := range props {
-			if !seen[k] {
-				return fail(k + " must be required")
-			}
-			sub, _ := x.(map[string]any)
-			if err := checkNode(sub, p+"."+k, n+1); err != nil {
-				return err
-			}
-		}
-	case "array":
-		if limit, ok := m["maxItems"].(float64); !ok || limit < 0 || limit != math.Trunc(limit) {
-			return fail("invalid maxItems")
-		}
-		sub, ok := m["items"].(map[string]any)
-		if !ok {
-			return fail("missing items")
-		}
-		return checkNode(sub, p+"[]", n+1)
-	case "string", "integer", "number", "boolean":
-		if values, present := m["enum"]; present {
-			a, ok := values.([]any)
-			if !ok || len(a) == 0 {
-				return fail("empty enum")
-			}
-			for _, v := range a {
-				_, text := v.(string)
-				number, num := v.(float64)
-				if t == "string" && !text || t != "string" && !num || t == "integer" && number != math.Trunc(number) {
-					return fail("wrong enum type")
-				}
-			}
-		}
-	default:
-		return fail("unsupported type " + t)
-	}
-	return nil
-}
-
-// uniqueJSON rejects repeated names before decoding into maps and structs.
-// A later field must never silently replace the one an earlier check saw.
-func uniqueJSON(data []byte) error {
-	d := json.NewDecoder(bytes.NewReader(data))
-	d.UseNumber()
-	var read func() error
-	read = func() error {
-		t, err := d.Token()
-		if err != nil {
-			return err
-		}
-		if t != json.Delim('{') && t != json.Delim('[') {
-			return nil
-		}
-		keys := map[string]bool{}
-		for d.More() {
-			if t == json.Delim('{') {
-				k, err := d.Token()
-				if err != nil {
-					return err
-				}
-				name, ok := k.(string)
-				if !ok || keys[name] {
-					return fmt.Errorf("invalid or repeated JSON key %q", k)
-				}
-				keys[name] = true
-			}
-			if err := read(); err != nil {
-				return err
-			}
-		}
-		_, err = d.Token()
-		return err
-	}
-	if err := read(); err != nil {
-		return fmt.Errorf("invalid JSON: %w", err)
-	}
-	if _, err := d.Token(); err != io.EOF {
-		return fmt.Errorf("data after JSON value")
-	}
-	return nil
-}
+// CheckSchema rejects schemas outside the shared language.
+func CheckSchema(raw []byte) error { _, err := contract.Compile(raw); return err }

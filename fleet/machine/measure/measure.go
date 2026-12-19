@@ -13,7 +13,11 @@
 // does what a good one would, beyond passing.
 package measure
 
-import "encoding/json"
+import (
+	"encoding/json"
+
+	"github.com/MemQL/OS/fleet/machine/contract"
+)
 
 // Format is the version of case files and reports this package reads and
 // writes.
@@ -21,9 +25,9 @@ const Format = 1
 
 // The limits of a call, as the instance holds them.
 const (
-	MaxMessagesBytes = 32 * 1024
-	MaxSchemaBytes   = 16 * 1024
-	MaxSchemaLevels  = 8
+	MaxMessagesBytes = contract.MaxMessagesBytes
+	MaxSchemaBytes   = contract.MaxSchemaBytes
+	MaxSchemaLevels  = contract.MaxSchemaLevels
 )
 
 // Case is one question, as a file holds it.
