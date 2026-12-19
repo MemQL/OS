@@ -117,3 +117,14 @@ pipeline-cli:
 ## Verify isolated Jobs and persisted outcomes on a fresh local cluster.
 test-p3: pipeline-cli
 	@GO="$(GO)" bash scripts/test-p3.sh
+
+.PHONY: cockpit cockpit-test
+cockpit:
+	@mkdir -p bin
+	MACOSX_DEPLOYMENT_TARGET=13.0 CGO_CFLAGS="-O2 -mmacosx-version-min=13.0" $(GO) build -trimpath -buildmode=c-archive -o bin/CockpitCore.a ./cmd/memql-fleet
+	bash cockpit/build.sh
+
+cockpit-test: cockpit
+	swiftc cockpit/Mark.swift cockpit/tests/AppIconTests.swift -o bin/cockpit-icon-test
+	bin/cockpit-icon-test --resource="$(CURDIR)/cockpit/mark.svg"
+	bin/MemQL\ Cockpit.app/Contents/MacOS/MemQLCockpit --check-menu
