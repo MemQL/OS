@@ -13,12 +13,13 @@ func TestStoreChoicesRechecked(t *testing.T) {
 	rows := []map[string]any{
 		{"accountId": account, "id": "v1:deployables:store:base", "domain": "one.myshopify.com", "storefrontTokenRef": "hidden-ref"},
 		{"accountId": account, "id": "v1:deployables:store:next", "domain": "two.myshopify.com", "isDevelopment": true, "storefrontTokenRef": "hidden-ref"}}
+	pkg := ""
 	bound := rows
 	calls := 0
 	r := inventoryReader{can: func(c string) bool { return c == partPrefix+"store" }, read: func(_ context.Context, name string, args map[string]any) ([]map[string]any, error) {
 		switch name {
 		case "siteById":
-			return []map[string]any{{"id": "v1:deployables:site:web", "accountId": account, "kind": "shopify_storefront", "status": "live", "hostname": "demo.example", "createdAt": "2026-11-21T00:00:00Z", "binding": map[string]any{"storeId": "base"}, "previewBinding": map[string]any{"storeId": "next"}}}, nil
+			return []map[string]any{{"id": "v1:deployables:site:web", "accountId": account, "kind": "shopify_storefront", "packageId": pkg, "status": "live", "hostname": "demo.example", "createdAt": "2026-11-21T00:00:00Z", "binding": map[string]any{"storeId": "base"}, "previewBinding": map[string]any{"storeId": "next"}}}, nil
 		case "storeById":
 			if args["storeId"] == "next" {
 				return bound[1:2], nil
@@ -41,6 +42,16 @@ func TestStoreChoicesRechecked(t *testing.T) {
 	if err != nil || len(v.Choices) != 2 || v.Choices[1].Label != "two.myshopify.com · Development store" || v.Choices[1].ID != "next" {
 		t.Fatal("bad options", err)
 	}
+	warning := "Automatic builds can restore"
+	if len(v.Records) != 2 || strings.Contains(v.Records[1].Note, warning) {
+		t.Fatal("unexpected package warning")
+	}
+	pkg = "v1:deployables:package:example"
+	packaged, err := page()
+	if err != nil || len(packaged.Records) != 2 || packaged.Records[1].ID != "bindTest" || !strings.Contains(packaged.Records[1].Note, warning) || strings.Contains(packaged.Records[0].Note, warning) {
+		t.Fatal("missing or misplaced package warning")
+	}
+	pkg = ""
 	for _, pin := range []string{"self/base/one.myshopify.com", "other/base/one.myshopify.com", "self/next/one.myshopify.com", "self/base/different.myshopify.com"} {
 		t.Setenv("MEMQL_COMMERCE_DEVELOPMENT_STORE", pin)
 		p, err := page()

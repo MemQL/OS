@@ -333,10 +333,14 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 			b, _ := s[item.key].(map[string]any)
 			if len(v.Choices) > 0 {
 				action, name := "bind", "mutation updateSiteStoreBinding"
+				note := "Choose an existing store. This changes the store used by " + strings.ToLower(item.label) + " immediately."
 				if item.key == "previewBinding" {
 					action, name = "bindTest", "mutation updateSitePreviewBinding"
+					if siteText(s, "packageId") != "" {
+						note += " Automatic builds can restore the testing store named in the package manifest. Check it before changing this connection."
+					}
 				}
-				v.change(s, action, "Change "+strings.ToLower(item.label)+" store", "Choose an existing store. This changes the store used by "+strings.ToLower(item.label)+" immediately.", name, map[string]any{"siteId": full})
+				v.change(s, action, "Change "+strings.ToLower(item.label)+" store", note, name, map[string]any{"siteId": full})
 			}
 			store := siteText(b, "storeId")
 			if store == "" {
