@@ -4,13 +4,15 @@ package live
 
 import (
 	"context"
+	"encoding/json"
+	"os"
+	"testing"
+	"time"
+
 	"github.com/MemQL/Engine/component/database/dbtest"
 	"github.com/MemQL/Engine/component/filestore"
 	commerce "github.com/MemQL/OS/commerceapp"
 	"github.com/MemQL/OS/deployables/sites"
-	"os"
-	"testing"
-	"time"
 )
 
 func TestCommerceLive(t *testing.T) {
@@ -73,4 +75,44 @@ func TestCommerceLive(t *testing.T) {
 	args["accountId"] = "self"
 	args["siteId"] = "other"
 	reject(owner)
+	args["siteId"] = "shop"
+	mut("updateSitePreviewBinding", map[string]any{"siteId": "shop", "storeId": "alpha"})
+	checkPlacements := func(person *livePerson, expected string) {
+		t.Helper()
+		const op = "deployableDetails"
+		rows := person.mustRows(t, ctx, op, call(t, "builtin "+op, map[string]any{"siteId": "shop", "accountId": "self"}))
+		if len(rows) != 1 {
+			t.Fatal("no site details")
+		}
+		got, err := json.Marshal(rows[0]["reportPlacements"])
+		if err != nil || string(got) != expected {
+			t.Fatal("unexpected store report entry points", string(got))
+		}
+	}
+	checkPlacements(owner, `["production","sandbox"]`)
+	// Existing site viewers can open details, but cannot request sales.
+	owner.mustRows(t, ctx, "groupMemberAdd", call(t, "builtin groupMemberAdd", map[string]any{"groupId": "acct-self", "userId": "viewer-one"}))
+	viewer.signIn(t, ctx, identity, "member")
+	viewer.connect(t, ctx, api)
+	checkPlacements(viewer, "null")
+	for _, placement := range []string{"production", "sandbox"} {
+		args["placement"] = placement
+		for _, period := range []string{"day", "week", "month", "quarter", "twelve-months"} {
+			args["period"] = period
+			r := read()
+			if r["state"] != "ready" || r["shared"] != true || r["placement"] != placement {
+				t.Fatal("shared store missing", period)
+			}
+			reject(viewer)
+		}
+	}
+	mut("createStore", map[string]any{"storeId": "beta", "domain": "another.myshopify.com", "isDevelopment": true})
+	mut("updateSitePreviewBinding", map[string]any{"siteId": "shop", "storeId": "beta"})
+	if r := read(); r["state"] != "unavailable" || r["summary"] != nil || r["shared"] != false {
+		t.Fatal("previous store readings exposed after rebinding")
+	}
+	args["placement"] = "production"
+	if r := read(); r["state"] != "ready" || r["shared"] != false {
+		t.Fatal("production binding changed")
+	}
 }

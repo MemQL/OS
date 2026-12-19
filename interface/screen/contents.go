@@ -22,10 +22,11 @@ const Format = 1
 // The limits on contents.
 const (
 	maxContentsBytes = 32 * 1024
-	maxSteps         = 12
+	maxSteps         = 16
 	maxNotices       = 8
 	maxFields        = 6
 	maxActions       = 4
+	maxPageActions   = 5
 	maxTitle         = 80
 	maxLead          = 240
 	maxActionLabel   = 40
@@ -307,8 +308,8 @@ func (s Step) check() error {
 	if len(s.Fields) > maxFields {
 		return fmt.Errorf("%d fields, more than %d", len(s.Fields), maxFields)
 	}
-	if len(s.Actions) > maxActions {
-		return fmt.Errorf("%d actions, more than %d", len(s.Actions), maxActions)
+	if len(s.Actions) > maxPageActions {
+		return fmt.Errorf("%d actions, more than %d", len(s.Actions), maxPageActions)
 	}
 	if len(s.Facts) > maxFacts {
 		return fmt.Errorf("%d facts, more than %d", len(s.Facts), maxFacts)

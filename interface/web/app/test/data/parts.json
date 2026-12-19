@@ -1335,7 +1335,7 @@
         "table": "Show data table",
         "twelve-months": "12 months",
         "week": "7 days",
-        "when": "UTC"
+        "when": "Time"
       },
       "steps": [
         {
@@ -1506,6 +1506,12 @@
               "label": "Website statistics",
               "weight": "primary",
               "does": "measure"
+            },
+            {
+              "id": "report",
+              "label": "Store statistics",
+              "weight": "secondary",
+              "does": "report"
             },
             {
               "id": "list",
@@ -2101,6 +2107,180 @@
             "id": "history",
             "label": "Trend",
             "empty": "No visitor measurements available."
+          }
+        },
+        {
+          "id": "report",
+          "title": "Store statistics",
+          "facts": [
+            {
+              "id": "store",
+              "label": "Store"
+            },
+            {
+              "id": "placement",
+              "label": "Destination"
+            },
+            {
+              "id": "zone",
+              "label": "Store time and currency"
+            },
+            {
+              "id": "range",
+              "label": "Period"
+            },
+            {
+              "id": "comparison",
+              "label": "Previous period"
+            },
+            {
+              "id": "coverage",
+              "label": "Coverage"
+            },
+            {
+              "id": "updated",
+              "label": "Last reading (UTC)"
+            },
+            {
+              "id": "refresh",
+              "label": "Automatic refresh"
+            }
+          ],
+          "fields": [
+            {
+              "id": "placement",
+              "label": "Destination",
+              "kind": "choice",
+              "required": false,
+              "options": [
+                {
+                  "id": "production",
+                  "label": "Production"
+                },
+                {
+                  "id": "sandbox",
+                  "label": "Sandbox"
+                }
+              ],
+              "does": "reportPlacement"
+            },
+            {
+              "id": "interval",
+              "label": "Period",
+              "kind": "choice",
+              "required": false,
+              "options": [
+                {
+                  "id": "day",
+                  "label": "24 hours"
+                },
+                {
+                  "id": "week",
+                  "label": "7 days"
+                },
+                {
+                  "id": "month",
+                  "label": "30 days"
+                },
+                {
+                  "id": "quarter",
+                  "label": "90 days"
+                },
+                {
+                  "id": "twelve-months",
+                  "label": "12 months"
+                }
+              ],
+              "does": "reportPeriod"
+            },
+            {
+              "id": "metric",
+              "label": "Metric",
+              "kind": "choice",
+              "required": false,
+              "options": [
+                {
+                  "id": "total",
+                  "label": "Total sales"
+                },
+                {
+                  "id": "net",
+                  "label": "Net sales"
+                },
+                {
+                  "id": "gross",
+                  "label": "Gross sales"
+                },
+                {
+                  "id": "discounts",
+                  "label": "Discounts"
+                },
+                {
+                  "id": "reversals",
+                  "label": "Sales reversals"
+                },
+                {
+                  "id": "average",
+                  "label": "Average order value"
+                },
+                {
+                  "id": "orders",
+                  "label": "Orders"
+                },
+                {
+                  "id": "units",
+                  "label": "Net units sold"
+                }
+              ],
+              "does": "reportMetric"
+            },
+            {
+              "id": "rank",
+              "label": "Rank by",
+              "kind": "choice",
+              "required": false,
+              "options": [
+                {
+                  "id": "products",
+                  "label": "Products by net sales"
+                },
+                {
+                  "id": "volume",
+                  "label": "Products by net units"
+                }
+              ],
+              "does": "reportRank"
+            }
+          ],
+          "actions": [
+            {
+              "id": "record",
+              "label": "Back to details",
+              "weight": "primary",
+              "does": "record"
+            },
+            {
+              "id": "reload",
+              "label": "Refresh",
+              "weight": "secondary",
+              "does": "reload"
+            },
+            {
+              "id": "home",
+              "label": "Home",
+              "weight": "quiet",
+              "does": "home"
+            }
+          ],
+          "collection": {
+            "id": "leaders",
+            "label": "Top products",
+            "empty": "No product ranking available for this period."
+          },
+          "figures": {
+            "id": "history",
+            "label": "Trend",
+            "empty": "Sales readings unavailable."
           }
         },
         {

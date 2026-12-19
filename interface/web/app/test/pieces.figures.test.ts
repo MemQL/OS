@@ -789,3 +789,17 @@ test("a comparison names the previous date in the keyboard readout and table and
  same(drawFigures("tiles",1280,wrong).box.querySelectorAll("svg .mi-before").length,0,"misaligned history");
  }finally{unstage();}
 });
+
+test("figures: currency axes show the same monetary scale as the endpoint and table",()=>{
+  try{
+    const data=small(p=>{
+      const s=p.series![0]!;
+      s.unit="currency:USD:2";
+      s.points=[{at:"Mon",value:10000},{at:"Tue",value:20000},{at:"Wed",value:30000}];
+      delete s.before;
+    });
+    const {box}=drawFigures("tiles",375,data);
+    const labels=texts(box,".mi-chart-ticks span");
+    ok(labels.includes("200") && labels.every(t=>!t.includes("K")), "currency axis in dollars "+labels.join(","));
+  } finally {unstage()}
+});

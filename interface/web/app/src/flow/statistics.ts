@@ -75,3 +75,16 @@ export function reportFigures(summary: unknown, period: string, line = "") {
     return {id:w.interval, counters, series};
   }) };
 }
+
+// Ranked items belong to the base list. They render even when a chart
+// bundle is not loaded. Format the whole units as integers for precision.
+export function rankValue(value:number,unit:string) {
+  if (!Number.isSafeInteger(value)) return "—";
+  if (!unit) return value.toLocaleString("en");
+  const match=/^currency:([A-Z]{3}):([0-6])$/.exec(unit);
+  if (!match) return "—";
+  const places=Number(match[2]), divisor=10**places;
+  const whole=Math.trunc(Math.abs(value)/divisor).toLocaleString("en");
+  const fraction=places ? "." + String(Math.abs(value)%divisor).padStart(places,"0") : "";
+  return (value<0 ? "−":"")+match[1]+" "+whole+fraction;
+}

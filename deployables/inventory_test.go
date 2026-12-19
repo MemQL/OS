@@ -262,3 +262,33 @@ func TestStatisticsScope(t *testing.T) {
 		}
 	}
 }
+
+func TestStoreReportsRequireSalesAndBinding(t *testing.T) {
+	const acct = "v1:accounts:account:self"
+	s := map[string]any{"id": "v1:deployables:site:web", "kind": "shopify_storefront", "accountId": acct, "binding": map[string]any{"storeId": "one"}}
+	granted := false
+	r := inventoryReader{can: func(resource string) bool { return granted && resource == partPrefix+"sales" }, read: func(ctx context.Context, name string, args map[string]any) ([]map[string]any, error) {
+		if name == "siteById" {
+			return []map[string]any{s}, nil
+		}
+		return nil, nil
+	}}
+	check := func(count int) {
+		t.Helper()
+		out, err := r.one(context.Background(), acct, "web", "")
+		places, _ := out["reportPlacements"].([]string)
+		if err != nil || len(places) != count {
+			t.Fatalf("placements %v want %d, error %v", places, count, err)
+		}
+	}
+	check(0)
+	granted = true
+	check(1)
+	s["previewBinding"] = map[string]any{"storeId": "two"}
+	check(2)
+	granted = false
+	check(0)
+	granted = true
+	s["kind"] = "static"
+	check(0)
+}

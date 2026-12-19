@@ -242,6 +242,17 @@ func (r inventoryReader) one(ctx context.Context, account, id, metric string) (m
 		}
 		return out, nil
 	}
+	if r.can != nil && r.can(partPrefix+"sales") && siteText(s, "kind") == "shopify_storefront" && siteText(s, "status") != "archived" {
+		var placements []string
+		for _, p := range []struct{ field, name string }{{"binding", "production"}, {"previewBinding", "sandbox"}} {
+			if b, ok := s[p.field].(map[string]any); ok && siteText(b, "storeId") != "" {
+				placements = append(placements, p.name)
+			}
+		}
+		if len(placements) > 0 {
+			out["reportPlacements"] = placements
+		}
+	}
 	sections := []string{"release"}
 	if _, ok := reviewStore(s); ok && r.reviews != nil {
 		sections = append(sections, "waitingReviews", "publishedReviews", "reviews", "reviewLog")
