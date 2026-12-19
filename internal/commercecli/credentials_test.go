@@ -117,3 +117,22 @@ func TestRefreshFromPrivatePipe(t *testing.T) {
 		t.Fatal("a failure replaced good data")
 	}
 }
+
+func TestExactReferenceScope(t *testing.T) {
+	for _, tc := range []struct {
+		scope                string
+		enabled, want, grant bool
+	}{
+		{"read_orders", false, false, true}, {"read_orders", true, false, true},
+		{"read_orders,read_customers,read_products", false, false, false},
+		{"read_products,read_orders,read_customers", true, true, true},
+		{"read_orders,read_customers", true, false, false},
+		{"read_orders,read_products,read_customers,write_orders", true, false, false},
+		{"read_orders,read_orders,read_customers", true, false, false},
+	} {
+		details, ok := referenceScope(tc.scope, tc.enabled)
+		if details != tc.want || ok != tc.grant {
+			t.Error("permission mismatch", tc.scope)
+		}
+	}
+}

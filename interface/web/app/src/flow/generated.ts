@@ -7,10 +7,10 @@ import { makeFlow, type Flow } from "./flow";
 import { accountIdOf, type FlowOptions } from "./home";
 import type models from "../builtin/apps.json";
 
-import {overviewRows, periods, rankValue, reportFacts, reportFigures as figures, windowOf, type ReportPreference} from "./statistics";
+import {buyerFacts, overviewRows, periods, rankValue, reportFacts, reportFigures as figures, windowOf, type ReportPreference} from "./statistics";
 
 type Model = (typeof models)[number];
-export const GENERATED_STEPS = ["loading", "inventory", "details", "section", "edit", "domain", "value", "review", "statistics", "audience", "report", "trend", "problem"];
+export const GENERATED_STEPS = ["loading", "inventory", "details", "section", "edit", "domain", "value", "review", "statistics", "audience", "report", "reportdetail", "reportbuyers", "trend", "problem"];
 type Page = "inventory" | "details" | "section" | "statistics" | "report";
 const valid = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9_.-]{1,128}$/.test(v);
 
@@ -21,6 +21,8 @@ export function generatedFlow(
   options: FlowOptions & {reports?:ReportPreference} = {},
 ): Flow {
   const report = model.report;
+  let product="", storeMetric="", buyers=false;
+  const productKeys=new Map<string,string>();
   let placements:string[] = [], placement = "", reportMetric = report.metrics[0]!.id, rank = report.ranks[0]!.id;
   let anchor = "", more = "";
   const clock = options.clock ?? systemClock;
@@ -124,7 +126,7 @@ export function generatedFlow(
       if (does === "home" && at !== "loading") { cancelRefresh(); return ends.openHome(); }
       const accountReport = at === "inventory" && overview !== "list";
       const audience = at === "audience";
-      if (at === "report" && does === "selectCounter") {
+      if ((at === "report" || at === "reportdetail") && does === "selectCounter") {
         does = "reportMetric";
         values = {metric:values.counter ?? ""};
       }
@@ -276,10 +278,33 @@ export function generatedFlow(
         page = "details";
         target = item;
       } else if (does === "report" && at === "details" && placements.length && !state.off?.includes("report")) {
+        product="";buyers=false;
         placement = placements[0]!;
         reportMetric = report.metrics[0]!.id;
         rank = report.ranks[0]!.id;
         page = "report";
+      } else if(at==="report" && does==="reportbuyers") {
+        buyers=true;
+        page="report";
+      } else if(at==="reportbuyers"){
+        if(does==="reportback")buyers=false;
+        else if(does==="reportPeriod" && report.periods.some(r=>r.id===values.interval)){
+          period=values.interval!;
+          try{options.reports?.remember(period);}catch{ /* Optional preference. */ }
+        }else if(does!=="reload")return;
+        page="report";
+      } else if(at==="report" && does==="reportdetail") {
+        const key=item && productKeys.get(item);
+        if(!key || !state.items?.some(row=>row.id===item)) return;
+        product=key;
+        storeMetric=reportMetric;
+        reportMetric=report.detailMetrics.includes(storeMetric)?storeMetric:report.detailMetrics[0]!;
+        page="report";
+      } else if(at==="reportdetail"){
+        if(does==="reportback"){product="";reportMetric=storeMetric;}
+        else if(does==="reportMetric" && values.metric && report.detailMetrics.includes(values.metric)) reportMetric=values.metric;
+        else if(does!=="reload")return;
+        page="report";
       } else if (at==="report" && does==="record") {
         page="details";
       } else if (at==="report") {
@@ -352,6 +377,7 @@ export function generatedFlow(
         records=[];
         choosing = false;
         groups.clear();
+        productKeys.clear();
         rankings = null;
         trends.clear(); comparisons.clear();
         edits = [];
@@ -392,7 +418,7 @@ export function generatedFlow(
         inputs = {};
         pending = revision = "";
         const result = page==="report" ?
-          await api.call(report.operation,{...args,placement,period}) :
+          await api.call(report.operation,{...args,placement,period,...(product?{product}:{})}) :
           await api.call(model[page], page === "section" ? part : args);
         if (!live()) return;
         if (result.kind !== "rows" || result.rows.length !== 1) return fail(result.kind);
@@ -418,16 +444,28 @@ export function generatedFlow(
             if (window.comparable===false) facts.comparison="Available history does not cover both periods.";
             facts.zone=zone+" · "+String(row.currency ?? "");
             facts.updated=String(row.updated ?? "");
-            const top=window.ranks?.[rank];
+            if(product){
+              if(typeof window.product!=="string"||!window.product)return fail("failed");
+              facts.selection=window.product;
+            } else {
+              if(window.product)return fail("failed");
+              if(buyers)Object.assign(facts,buyerFacts(window,zone));
+              if(!buyers&&typeof row.grouping==="string")facts.coverage+=" Products grouped by "+row.grouping.toLowerCase()+".";
+              if(!buyers&&window.complete===false&&window.recorded)facts.coverage+=" Rankings reflect recorded dates only.";
+            }
+            const top=product||buyers?undefined:(window.complete===false?window.recorded:window.ranks)?.[rank];
             if (Array.isArray(top) && top.length<=100) {
               for (const entry of top) {
                 if(typeof entry?.label!=="string"||!Number.isSafeInteger(entry.value)||typeof entry.unit!=="string")return fail("failed");
-                items.push({id:String(items.length+1),label:entry.label,note:rankValue(entry.value,entry.unit)});
+                const id=String(items.length+1);
+                const enabled=typeof entry.key==="string" && /^[a-f0-9]{32}$/.test(entry.key);
+                if(enabled)productKeys.set(id,entry.key);
+                items.push({id,label:entry.label,note:rankValue(entry.value,entry.unit),...(!enabled?{off:["reportdetail"]}:{})});
               }
             }
           } else off.push("field.metric","field.rank","field.interval","collection.leaders");
-          core.show({facts,items,off,pieces:ready ? {figures:figures(row.summary,period,reportMetric)} : {}});
-          core.go("report",undefined,{placement,interval:period,metric:reportMetric,rank});
+          core.show({facts,items,off,pieces:ready&&!buyers ? {figures:figures(row.summary,period,reportMetric)} : {}});
+          core.go(product?"reportdetail":buyers?"reportbuyers":"report",undefined,{placement,interval:period,metric:reportMetric,rank});
           schedule();
           return;
         }

@@ -131,12 +131,27 @@ func (p *provider) statistics(ctx context.Context, args map[string]any, _ int) (
 	data := map[string]any{"id": site, "placement": placement, "development": store.Development, "shared": shared, "domain": store.Domain, "state": "unavailable", "coverage": "No verified sales reading is available."}
 	s, err := Read(os.Getenv("MEMQL_COMMERCE_DIR"), store, period, now)
 	if err == nil {
-		w := s.Windows[period]
+		key := field(args, "product")
+		if raw, present := args["product"]; present && (key == "" || raw != key) {
+			return nil, memql.ErrInvalidArgument
+		}
+		w, err := s.Windows[period].Select(key)
+		if err != nil {
+			return nil, memql.ErrInvalidArgument
+		}
 		data["state"] = "ready"
 		data["updated"] = stamp(s.AsOf)
 		data["zone"] = s.Zone
 		data["currency"] = s.Currency
 		data["coverage"] = "Store-wide sales across channels."
+		if key != "" {
+			data["coverage"] = "Product activity across channels."
+		}
+		if w.Buyers == nil && key == "" {
+			data["grouping"] = "Order titles"
+		} else if key == "" {
+			data["grouping"] = "Product references or order titles when unavailable"
+		}
 		if !w.Complete {
 			data["coverage"] = "Partial history from " + stamp(s.Since) + ". Missing days and incomplete totals are blank."
 		}

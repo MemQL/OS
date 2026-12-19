@@ -13,7 +13,8 @@ import (
 // description drives the browser. No row, grant or placement is embedded.
 type readModel struct {
 	Report struct {
-		Title, Operation                    string
+		Title, Operation, Detail            string
+		DetailMetrics                       []string
 		Metrics, Ranks, Placements, Periods []screen.Fact
 	}
 	Editors []struct {
@@ -93,6 +94,14 @@ func (a readModel) contents() screen.Contents {
 	section.Actions = []screen.Action{backToParent, refresh, home}
 	section.Collection.Actions = append(section.Collection.Actions,
 		action("older", "Older builds", "secondary"), action("newest", "Newest builds", "quiet"))
+	var details []screen.Fact
+	for _, id := range a.Report.DetailMetrics {
+		for _, m := range a.Report.Metrics {
+			if id == m.ID {
+				details = append(details, m)
+			}
+		}
+	}
 	return screen.Contents{Format: 1, Screen: a.Screen, Words: map[string]string{
 		"table": "Show data table", "when": "Time", "period": "Period", "day": "24 hours", "week": "7 days", "month": "30 days",
 		"quarter": "90 days", "twelve-months": "12 months", "before": "Previous period", "change": "Change", "reference": "Reference",
@@ -126,8 +135,17 @@ func (a readModel) contents() screen.Contents {
 				{ID: "metric", Kind: "choice", Label: "Metric", Does: "reportMetric", Options: options(a.Report.Metrics)},
 				{ID: "rank", Kind: "choice", Label: "Rank by", Does: "reportRank", Options: options(a.Report.Ranks)}},
 			Figures:    &screen.Piece{ID: "history", Label: "Trend", Empty: "Sales readings unavailable."},
-			Collection: &screen.Collection{ID: "leaders", Label: "Top products", Empty: "No product ranking available for this period."},
-			Actions:    []screen.Action{action("record", "Back to details", "primary"), refresh, home}},
+			Collection: &screen.Collection{ID: "leaders", Label: "Top products", Empty: "No product ranking available for this period.", Actions: []screen.Action{action("reportdetail", "View product", "secondary")}},
+			Actions:    []screen.Action{action("reportbuyers", "Buyer breakdown", "secondary"), action("record", "Back to details", "primary"), refresh, home}},
+		{ID: "reportbuyers", Title: "Buyer breakdown",
+			Facts:   []screen.Fact{{ID: "store", Label: "Store"}, {ID: "range", Label: "Period"}, {ID: "comparison", Label: "Previous period"}, {ID: "buyerhistory", Label: "Buyer history"}, {ID: "newbuyers", Label: "New buyers"}, {ID: "returningbuyers", Label: "Returning buyers"}, {ID: "guestorders", Label: "Orders without a customer"}, {ID: "coverage", Label: "Coverage"}},
+			Fields:  []screen.Field{{ID: "interval", Kind: "choice", Label: "Period", Does: "reportPeriod", Options: options(a.Report.Periods)}},
+			Actions: []screen.Action{action("reportback", "Back to store statistics", "primary"), refresh, home}},
+		{ID: "reportdetail", Title: a.Report.Detail,
+			Facts:   []screen.Fact{{ID: "selection", Label: "Product"}, {ID: "store", Label: "Store"}, {ID: "placement", Label: "Destination"}, {ID: "zone", Label: "Store time and currency"}, {ID: "range", Label: "Period"}, {ID: "comparison", Label: "Previous period"}, {ID: "coverage", Label: "Coverage"}, {ID: "updated", Label: "Last reading (UTC)"}},
+			Fields:  []screen.Field{{ID: "metric", Kind: "choice", Label: "Metric", Does: "reportMetric", Options: options(details)}},
+			Figures: &screen.Piece{ID: "producttrend", Label: "Product trend", Empty: "Product readings unavailable."},
+			Actions: []screen.Action{action("reportback", "Back to store statistics", "primary"), refresh, home}},
 		{ID: "trend", Title: "Breakdown trend", Facts: []screen.Fact{{ID: "hostname", Label: a.Record}, {ID: "category", Label: "Breakdown"}, {ID: "result", Label: "Selection"}, {ID: "range", Label: "Period (UTC)"}, {ID: "comparison", Label: "Previous period"}, {ID: "coverage", Label: "Coverage"}}, Figures: &screen.Piece{ID: "trend-history", Label: "Trend", Empty: "No observations for this period."}, Actions: []screen.Action{action("breakdowns", "Back to visitor statistics", "primary"), home}},
 		{ID: "problem", Title: "Unable to load", Notices: []screen.Notice{{ID: "server", Tone: "problem", Text: "Check the current state before trying again."}, {ID: "unreachable", Tone: "problem", Text: "Check your connection."}, {ID: "refused", Tone: "problem", Text: "Access is unavailable in this account."}}, Actions: []screen.Action{action("load", "Try again", "primary"), home}},
 	}}

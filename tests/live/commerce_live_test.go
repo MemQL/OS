@@ -68,7 +68,7 @@ func TestCommerceLive(t *testing.T) {
 		t.Fatal("fabricated sales")
 	}
 	now := time.Now().UTC()
-	if err := commerce.Publish(dir, commerce.Store{Account: "self", ID: "alpha", Binding: commerce.Binding{Domain: "sample.myshopify.com", Development: true}}, commerce.Dataset{Currency: "USD", Zone: "America/Denver", Since: now.AddDate(0, 0, -55), AsOf: now, Events: []commerce.Event{{At: now.Add(-time.Hour), Order: true, Total: 1535, Gross: 1535, Units: 1, Product: "Fixture"}}}); err != nil {
+	if err := commerce.Publish(dir, commerce.Store{Account: "self", ID: "alpha", Binding: commerce.Binding{Domain: "sample.myshopify.com", Development: true}}, commerce.Dataset{References: true, Currency: "USD", Zone: "America/Denver", Since: now.AddDate(0, 0, -55), AsOf: now, Events: []commerce.Event{{At: now.Add(-time.Hour), Order: true, Total: 1535, Gross: 1535, Units: 1, Product: "Fixture", Buyer: "fixture-private", ProductID: "catalogue-private"}}}); err != nil {
 		t.Fatal(err)
 	}
 	if r := read(); r["state"] != "ready" || r["summary"] == nil || r["development"] != true {
@@ -112,6 +112,31 @@ func TestCommerceLive(t *testing.T) {
 	owner.mustRows(t, ctx, "groupMemberAdd", call(t, "builtin groupMemberAdd", map[string]any{"groupId": "acct-self", "userId": "developer-one"}))
 	dev.signIn(t, ctx, identity, "member")
 	dev.connect(t, ctx, api)
+	current := func() map[string]any {
+		result := read()
+		encoded, err := json.Marshal(result)
+		if err != nil || strings.Contains(string(encoded), "fixture-private") || strings.Contains(string(encoded), "catalogue-private") {
+			t.Fatal("private references reached API")
+		}
+		return result["summary"].(map[string]any)["windows"].([]any)[0].(map[string]any)
+	}
+	w := current()
+	if w["products"] != nil || w["buyers"] == nil {
+		t.Fatal("missing buyer summary or leaked private index")
+	}
+	key := w["ranks"].(map[string]any)["products"].([]any)[0].(map[string]any)["key"]
+	args["product"] = key
+	if detail := current(); detail["product"] != "Fixture" || detail["buyers"] != nil || detail["products"] != nil {
+		t.Fatal("wrong product projection")
+	}
+	reject(viewer)
+	reject(dev)
+	t.Setenv("MEMQL_COMMERCE_READERS_SHA256", "")
+	reject(owner)
+	t.Setenv("MEMQL_COMMERCE_READERS_SHA256", grant)
+	args["product"] = "other"
+	reject(owner)
+	delete(args, "product")
 	checkPlacements(dev, "null")
 	reject(dev)
 	t.Setenv("MEMQL_COMMERCE_READERS_SHA256", "")

@@ -936,6 +936,12 @@
           ],
           "actions": [
             {
+              "id": "reportbuyers",
+              "label": "Buyer breakdown",
+              "weight": "secondary",
+              "does": "reportbuyers"
+            },
+            {
               "id": "record",
               "label": "Back to details",
               "weight": "primary",
@@ -957,12 +963,203 @@
           "collection": {
             "id": "leaders",
             "label": "Top products",
-            "empty": "No product ranking available for this period."
+            "empty": "No product ranking available for this period.",
+            "actions": [
+              {
+                "id": "reportdetail",
+                "label": "View product",
+                "weight": "secondary",
+                "does": "reportdetail"
+              }
+            ]
           },
           "figures": {
             "id": "history",
             "label": "Trend",
             "empty": "Sales readings unavailable."
+          }
+        },
+        {
+          "id": "reportbuyers",
+          "title": "Buyer breakdown",
+          "facts": [
+            {
+              "id": "store",
+              "label": "Store"
+            },
+            {
+              "id": "range",
+              "label": "Period"
+            },
+            {
+              "id": "comparison",
+              "label": "Previous period"
+            },
+            {
+              "id": "buyerhistory",
+              "label": "Buyer history"
+            },
+            {
+              "id": "newbuyers",
+              "label": "New buyers"
+            },
+            {
+              "id": "returningbuyers",
+              "label": "Returning buyers"
+            },
+            {
+              "id": "guestorders",
+              "label": "Orders without a customer"
+            },
+            {
+              "id": "coverage",
+              "label": "Coverage"
+            }
+          ],
+          "fields": [
+            {
+              "id": "interval",
+              "label": "Period",
+              "kind": "choice",
+              "required": false,
+              "options": [
+                {
+                  "id": "day",
+                  "label": "24 hours"
+                },
+                {
+                  "id": "week",
+                  "label": "7 days"
+                },
+                {
+                  "id": "month",
+                  "label": "30 days"
+                },
+                {
+                  "id": "quarter",
+                  "label": "90 days"
+                },
+                {
+                  "id": "twelve-months",
+                  "label": "12 months"
+                }
+              ],
+              "does": "reportPeriod"
+            }
+          ],
+          "actions": [
+            {
+              "id": "reportback",
+              "label": "Back to store statistics",
+              "weight": "primary",
+              "does": "reportback"
+            },
+            {
+              "id": "reload",
+              "label": "Refresh",
+              "weight": "secondary",
+              "does": "reload"
+            },
+            {
+              "id": "home",
+              "label": "Home",
+              "weight": "quiet",
+              "does": "home"
+            }
+          ]
+        },
+        {
+          "id": "reportdetail",
+          "title": "Product performance",
+          "facts": [
+            {
+              "id": "selection",
+              "label": "Product"
+            },
+            {
+              "id": "store",
+              "label": "Store"
+            },
+            {
+              "id": "placement",
+              "label": "Destination"
+            },
+            {
+              "id": "zone",
+              "label": "Store time and currency"
+            },
+            {
+              "id": "range",
+              "label": "Period"
+            },
+            {
+              "id": "comparison",
+              "label": "Previous period"
+            },
+            {
+              "id": "coverage",
+              "label": "Coverage"
+            },
+            {
+              "id": "updated",
+              "label": "Last reading (UTC)"
+            }
+          ],
+          "fields": [
+            {
+              "id": "metric",
+              "label": "Metric",
+              "kind": "choice",
+              "required": false,
+              "options": [
+                {
+                  "id": "net",
+                  "label": "Net sales"
+                },
+                {
+                  "id": "gross",
+                  "label": "Gross sales"
+                },
+                {
+                  "id": "discounts",
+                  "label": "Discounts"
+                },
+                {
+                  "id": "reversals",
+                  "label": "Sales reversals"
+                },
+                {
+                  "id": "units",
+                  "label": "Net units sold"
+                }
+              ],
+              "does": "reportMetric"
+            }
+          ],
+          "actions": [
+            {
+              "id": "reportback",
+              "label": "Back to store statistics",
+              "weight": "primary",
+              "does": "reportback"
+            },
+            {
+              "id": "reload",
+              "label": "Refresh",
+              "weight": "secondary",
+              "does": "reload"
+            },
+            {
+              "id": "home",
+              "label": "Home",
+              "weight": "quiet",
+              "does": "home"
+            }
+          ],
+          "figures": {
+            "id": "producttrend",
+            "label": "Product trend",
+            "empty": "Product readings unavailable."
           }
         },
         {

@@ -6,5 +6,6 @@ builtin commerceStatistics {
   accountId string! @description("Account to read.")
   siteId string! @description("Website bound to the store.")
   placement string! @description("Production or sandbox.")
+  product string @description("Optional key from this report’s product ranking.")
   period string! @description("One supported report period.")
 }

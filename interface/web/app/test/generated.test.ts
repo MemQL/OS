@@ -436,3 +436,40 @@ test("generated store reports reauthorize, expose prior measures, select local p
   same(flow.state().step,"problem","revoked");
   same(flow.state().pieces,{},"no figures");same(flow.state().items,[],"no products");
 });
+
+test("Generated sales details retain scope and revoke access to both views",async()=>{
+ const clock=fakePorts().clock;
+ let allowed=true;
+ const key="a".repeat(32);
+ const api=fakeApi({
+  myAccounts:rows({sessionAccountId:"self",accounts:[{accountId:"self"}]}),
+  deployableInventory:rows({records:[{id:"shop",label:"Shop"}]}),
+  deployableDetails:rows({id:"shop",hostname:"shop",reportPlacements:["production"]}),
+  commerceStatistics:args=>allowed?rows({id:"shop",domain:"demo.example",development:true,placement:args.placement,
+    shared:true,zone:"America/Denver",currency:"USD",state:"ready",coverage:"Measured",updated:"2026-04-05T01:00:00Z",
+    summary:{windows:[{interval:args.period,start:"2026-03-30T06:00:00Z",through:"2026-04-05T01:00:00Z",complete:true,comparable:false,
+    totals:[],measures:[{id:args.product?"net":"total",label:"Net sales",unit:"currency:USD:2",points:[{at:"Now",value:1200}]}],
+    ...(args.product?{product:"Mug"}:{buyers:{new:2,returning:1,unassigned:3},buyerSince:"2026-02-05T00:00:00Z",
+    ranks:{products:[{key,label:"Mug",value:1200,unit:"currency:USD:2"}]}})}]}})
+    :{kind:"refused",code:"DENIED",reference:""},
+ });
+ const flow=generatedFlow(apps[0]!,api,{openHome(){},signOut(){}},{clock});
+ await settled();
+ const act=async(name:string,item?:string)=>{clock.advance(PAUSE_MS);await flow.act(name,{},item)};
+ await act("inspect","shop");await act("report");
+ await act("reportbuyers");same(flow.state().step,"reportbuyers","generated buyer view");
+ same(flow.state().facts?.newbuyers,"2","distinct new buyers");
+ same(flow.state().facts?.guestorders,"3","unassigned orders");
+ await act("reportback");
+ const before=api.calls.length;
+ await act("reportdetail","forged");same(api.calls.length,before,"only issued selection");
+ await act("reportdetail",flow.state().items?.[0]?.id);
+ same(flow.state().step,"reportdetail","generated product view");
+ same(api.calls.at(-1)?.includes(key),true,"validated key");
+ same(flow.state().facts?.selection,"Mug","selection");
+ same(flow.state().facts?.newbuyers,undefined,"no store counts in product");
+ await act("reportback");same(flow.state().step,"report","return to store");
+ await act("reportdetail",flow.state().items?.[0]?.id);allowed=false;await act("reload");
+ same(flow.state().step,"problem","revocation");
+ same(flow.state().pieces,{},"cleared trend");same(flow.state().facts,{},"cleared details");
+});

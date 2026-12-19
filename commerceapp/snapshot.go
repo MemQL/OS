@@ -53,7 +53,14 @@ func Publish(dir string, k Store, d Dataset) error {
 		return err
 	}
 	defer os.Remove(f.Name())
-	if err = json.NewEncoder(f).Encode(s); err == nil {
+	encoded, err := json.Marshal(s)
+	if err == nil && len(encoded) > 4<<20 {
+		err = incomplete
+	}
+	if err == nil {
+		_, err = f.Write(encoded)
+	}
+	if err == nil {
 		err = f.Sync()
 	}
 	closeErr := f.Close()
@@ -73,8 +80,8 @@ func Read(dir string, k Store, period string, now time.Time) (snapshot, error) {
 		return empty, unavailable
 	}
 	defer f.Close()
-	raw, err := io.ReadAll(io.LimitReader(f, 4<<20))
-	if err != nil || json.Unmarshal(raw, &s) != nil || s.Store != k || s.Windows[period].Interval != period || period == "" {
+	raw, err := io.ReadAll(io.LimitReader(f, 4<<20+1))
+	if err != nil || len(raw) > 4<<20 || json.Unmarshal(raw, &s) != nil || s.Store != k || s.Windows[period].Interval != period || period == "" {
 		return empty, unavailable
 	}
 	if s.AsOf.After(now) || now.Sub(s.AsOf) > 30*time.Minute {

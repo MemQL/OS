@@ -88,3 +88,22 @@ export function rankValue(value:number,unit:string) {
   const fraction=places ? "." + String(Math.abs(value)%divisor).padStart(places,"0") : "";
   return (value<0 ? "−":"")+match[1]+" "+whole+fraction;
 }
+
+// People are distinct within each period. Orders without an assigned buyer
+// remain a separate order count and cannot be summed into the buyer count.
+export function buyerFacts(w: Record<string, unknown>, zone: string): Record<string,string> {
+  const read = (o:unknown) => {
+    if (!o || typeof o!=="object") return;
+    const r=o as Record<string,number>;
+    return ["new","returning","unassigned"].every(k=>Number.isSafeInteger(r[k]) && r[k]!>=0) ? r : undefined;
+  };
+  const now=read(w.buyers), prev=w.comparable===true ? read(w.previousBuyers) : undefined;
+  const since=typeof w.buyerSince==="string"?Date.parse(w.buyerSince):NaN;
+  const formatter=formatIn(zone);
+  if (!now || !Number.isFinite(since) || !formatter) return {buyerhistory:"Buyer classification unavailable for this connection."};
+  const count=(id:string)=>String(now[id])+(prev?" · Previous "+prev[id]:"");
+  return {
+    buyerhistory:(w.complete===false?"Recorded dates only. ":"")+"New means first seen in the selected period. History starts "+formatter.format(new Date(since))+".",
+    newbuyers:count("new"), returningbuyers:count("returning"),guestorders:count("unassigned"),
+  };
+}

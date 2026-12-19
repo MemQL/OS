@@ -13,6 +13,7 @@ var incomplete = errors.New("incomplete store data")
 // Event is the provider-neutral monetary change on the day it occurred.
 // Amounts are integer minor units. Reversal and discount are deductions.
 type Event struct {
+	Buyer, ProductID                        string `json:"-"`
 	At                                      time.Time
 	Order                                   bool
 	Total, Gross, Discount, Reversal, Units int64
@@ -20,6 +21,7 @@ type Event struct {
 }
 
 type Dataset struct {
+	References     bool
 	Currency, Zone string
 	Since, AsOf    time.Time
 	Events         []Event
@@ -43,21 +45,28 @@ type Counter struct {
 	Before *int64 `json:"before,omitempty"`
 }
 type Rank struct {
+	Key   string `json:"key,omitempty"`
 	Label string `json:"label"`
 	Value int64  `json:"value"`
 	Unit  string `json:"unit"`
 }
 type Window struct {
-	Interval      string            `json:"interval"`
-	Start         string            `json:"start"`
-	Through       string            `json:"through"`
-	PreviousStart string            `json:"previousStart,omitempty"`
-	PreviousEnd   string            `json:"previousEnd,omitempty"`
-	Comparable    bool              `json:"comparable"`
-	Complete      bool              `json:"complete"`
-	Totals        []Counter         `json:"totals"`
-	Measures      []Measure         `json:"measures"`
-	Ranks         map[string][]Rank `json:"ranks"`
+	Buyers         *Buyers            `json:"buyers,omitempty"`
+	PreviousBuyers *Buyers            `json:"previousBuyers,omitempty"`
+	BuyerSince     string             `json:"buyerSince,omitempty"`
+	Products       map[string]Product `json:"products,omitempty"`
+	Product        string             `json:"product,omitempty"`
+	Recorded       map[string][]Rank  `json:"recorded,omitempty"`
+	Interval       string             `json:"interval"`
+	Start          string             `json:"start"`
+	Through        string             `json:"through"`
+	PreviousStart  string             `json:"previousStart,omitempty"`
+	PreviousEnd    string             `json:"previousEnd,omitempty"`
+	Comparable     bool               `json:"comparable"`
+	Complete       bool               `json:"complete"`
+	Totals         []Counter          `json:"totals"`
+	Measures       []Measure          `json:"measures"`
+	Ranks          map[string][]Rank  `json:"ranks"`
 }
 
 type numbers [8]int64
@@ -181,7 +190,7 @@ func (d Dataset) Window(period string) (Window, error) {
 	money := fmt.Sprintf("currency:%s:%d", d.Currency, scale)
 	sums := make([]numbers, len(buckets))
 	var totals [2]numbers
-	products := map[string]numbers{}
+	a := summarize(d)
 	for _, e := range d.Events {
 		j := sort.Search(len(buckets), func(i int) bool { return buckets[i].end.After(e.At) })
 		if j == len(buckets) || e.At.Before(buckets[j].start) || e.At.Before(d.Since) {
@@ -190,12 +199,8 @@ func (d Dataset) Window(period string) (Window, error) {
 		if sums[j].add(e) != nil || totals[j/n].add(e) != nil {
 			return Window{}, incomplete
 		}
-		if j >= n && e.Product != "" {
-			v := products[e.Product]
-			if v.add(e) != nil {
-				return Window{}, incomplete
-			}
-			products[e.Product] = v
+		if a.add(e, j, n) != nil {
+			return Window{}, incomplete
 		}
 	}
 	for i, f := range fields {
@@ -225,28 +230,6 @@ func (d Dataset) Window(period string) (Window, error) {
 		w.Totals = append(w.Totals, c)
 		w.Measures = append(w.Measures, m)
 	}
-	w.Ranks = map[string][]Rank{}
-	if w.Complete {
-		for k, i := range map[string]int{"products": 1, "volume": 7} {
-			unit := money
-			if i == 7 {
-				unit = ""
-			}
-			list := []Rank{}
-			for title, v := range products {
-				list = append(list, Rank{title, v[i], unit})
-			}
-			sort.Slice(list, func(i, j int) bool {
-				if list[i].Value == list[j].Value {
-					return list[i].Label < list[j].Label
-				}
-				return list[i].Value > list[j].Value
-			})
-			if len(list) > 100 {
-				list = list[:100]
-			}
-			w.Ranks[k] = list
-		}
-	}
+	a.finish(&w, d, buckets, money)
 	return w, nil
 }
