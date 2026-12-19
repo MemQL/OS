@@ -796,3 +796,22 @@ test("sign-in hands the latest visible style to the account loading screen",asyn
     same(last,"roomy","latest visible density on session handoff");
   }finally{page.stop();unstage();}
 });
+
+test("an active mailbox with an unrelated pending cookie still offers the incoming link", async () => {
+  const {shell} = shellPorts({ok:true,value:SESSION});
+  const place = placeAt("/deployables");
+  place.hash = "#signin=" + "z".repeat(43);
+  const seen:string[] = [];
+  shell.identity.email = async op => {seen.push(op);return {ok:true,value:{transfer:true,pending:true}};};
+  shell.identity.generateEmailCode = async () => ({ok:true,value:{code:"01234567",seconds:90}});
+  const page = run(place,shell);
+  try {
+    await until("other browser",()=>!!button(page.host,"Generate code"));
+    press(page.host,"Generate code");
+    await until("copy",()=>!!button(page.host,"Copy code"));
+    press(page.host,"Copy code");
+    await until("manual copy",()=>!!page.host.textContent?.includes("Select the digits"));
+    same(seen,["methods"],"no session changes");
+    same(page.ended,[],"no redirect");
+  } finally { page.stop(); }
+});

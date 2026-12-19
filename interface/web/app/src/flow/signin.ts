@@ -33,6 +33,7 @@ export function signInFlow(ports: Ports, ends: { signedIn(session: Session): voi
   const initial = mail && token ? (transfer && !options?.pending ? "other-browser" : "confirm")
     : transfer && options?.pending ? "sent" : first;
   let stopTimer = () => {};
+  let expiresAt = 0;
   const hide = (core: Core) => {
     stopTimer();
     token = undefined;
@@ -65,6 +66,21 @@ export function signInFlow(ports: Ports, ends: { signedIn(session: Session): voi
         return core.go("email", undefined, {});
       }
       if (does === "backEmail" && ["email", "email-problem", "code-ended"].includes(at)) return core.go(first, undefined, {});
+      if (does === "useAnotherBrowser" && at === "confirm" && transfer && token) return core.go("other-browser");
+      if (does === "copyCode" && at === "show-code") {
+        const digits = core.state().facts?.code?.replace(/ /g, "");
+        if (!digits || !/^[0-9]{8}$/.test(digits) || ports.clock.now() >= expiresAt) return hide(core);
+        let copied = false;
+        try {
+          if (ports.copyText) {
+            await ports.copyText(digits);
+            copied = true;
+          }
+        } catch { /* A browser may refuse clipboard access. */ }
+        if (core.state().step !== "show-code") return;
+        if (ports.clock.now() >= expiresAt) return hide(core);
+        return core.go("show-code", {id: copied ? "copied" : "manual"});
+      }
       if (does === "dismissCode" && (at === "other-browser" || at === "show-code")) return hide(core);
       if (does === "generateCode" && at === "other-browser" && transfer && token) {
         return core.run(async ({live}) => {
@@ -77,7 +93,8 @@ export function signInFlow(ports: Ports, ends: { signedIn(session: Session): voi
           if (!result.ok) return core.go("email-problem");
           const {code, seconds} = result.value;
           // Keep the number still and selectable while it is being copied.
-          const expires = new Date(ports.clock.now() + seconds * 1000).toLocaleTimeString();
+          expiresAt = ports.clock.now() + seconds * 1000;
+          const expires = new Date(expiresAt).toLocaleTimeString();
           core.show({facts: {code: code.slice(0,4) + " " + code.slice(4), expires}});
           stopTimer = ports.clock.after(seconds * 1000, () => hide(core));
           core.go("show-code");

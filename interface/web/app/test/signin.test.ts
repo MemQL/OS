@@ -363,3 +363,24 @@ test("a same-browser sign-in never asks for a required code", async () => {
   await f.act("backToLink");
   same(f.state().step, "sent", "return without cancelling the link");
 });
+
+test("a pending cookie can belong to a different link, copy is explicit and expires",async()=>{
+  const p=fakePorts(), writes:string[]=[];
+  const ports={...p,copyText:async(value:string)=>{writes.push(value);},identity:{...p.identity,
+    email:async()=>({ok:true as const,value:true}),
+    generateEmailCode:async()=>({ok:true as const,value:{code:"00781234",seconds:10}}),
+  }};
+  const f=signInFlow(ports,{signedIn(){}},{enabled:true,transfer:true,pending:true,token:"x".repeat(43)});
+  same(f.state().step,"confirm","direct confirmation is available");
+  await f.act("useAnotherBrowser");
+  same(f.state().step,"other-browser","can switch before submitting");
+  await f.act("generateCode");
+  same(writes,[],"no automatic clipboard write");
+  await f.act("copyCode");
+  same(writes,["00781234"],"digits with leading zeroes");
+  same(f.state().notice?.id,"copied","copy confirmation");
+  p.clock.advance(10001);
+  await f.act("copyCode");
+  same(writes.length,1,"no expired copy");
+  same(f.state().facts?.code,undefined,"cleared");
+});

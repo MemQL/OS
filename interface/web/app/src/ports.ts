@@ -103,6 +103,7 @@ export interface ApiPort {
 }
 
 export interface Ports {
+  copyText?(text: string): Promise<void>;
   identity: IdentityPort;
   passkey: PasskeyPort;
   clock: Clock;

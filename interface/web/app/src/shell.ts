@@ -281,8 +281,9 @@ export function startShell(host: HTMLElement, place: ShellPlace, ports: ShellPor
       },
     }, {enabled: emailEnabled, token: link, path: appPath, transfer, pending});
     link = undefined;
-    const available = port ? view : { ...view, contents: { ...view.contents,
-      steps: view.contents.steps.map(step => ({...step, actions:step.actions?.filter(a => a.does !== "changeLook")})),
+    const available = port && transfer ? view : { ...view, contents: { ...view.contents,
+      steps: view.contents.steps.map(step => ({...step, actions:step.actions?.filter(a =>
+        (port || a.does !== "changeLook") && (transfer || a.does !== "useAnotherBrowser"))})),
     }};
     mount(available, flow);
   };
@@ -379,7 +380,11 @@ export function startShell(host: HTMLElement, place: ShellPlace, ports: ShellPor
       if (!live(mine)) return;
       const shows = firstShown({ first, session: session !== null, entry: kept.state, welcome: ports.welcome !== undefined });
       const discover = async () => {
-        const discovered = await ports.identity.email?.("methods").catch(() => undefined);
+        const methods = () => ports.identity.email?.("methods").catch(() => undefined);
+        let discovered = await methods();
+        // The address has already been cleaned. A slow first request on
+        // mobile should not silently drop a single-use email link.
+        if (link && live(mine) && !discovered?.ok) discovered = await methods();
         const method = discovered?.ok && discovered.value;
         emailEnabled = !!method;
         transfer = typeof method === "object" && method.transfer;
@@ -391,7 +396,10 @@ export function startShell(host: HTMLElement, place: ShellPlace, ports: ShellPor
         await discover();
         if (!live(mine)) return;
       }
-      if (session && shows === "signedIn" && !(link && transfer && !pending)) {
+      // A pending cookie on a signed-in mailbox may belong to another
+      // request. Never discard the incoming link or replace this session.
+      if (session && link && transfer) pending = false;
+      if (session && shows === "signedIn" && !(link && transfer)) {
         try {
           link = undefined;
           enter(session, read);

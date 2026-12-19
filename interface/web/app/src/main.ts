@@ -48,6 +48,13 @@ async function readSettings(signal: AbortSignal): Promise<unknown> {
   return response.json();
 }
 
+// A mail client can reuse an open tab. A fragment-only navigation
+// otherwise skips startup, leaving the link visible and unhandled.
+// Re-enter through the same early fragment removal as a fresh tab.
+window.addEventListener("hashchange", () => {
+  if (/^#signin=[a-zA-Z0-9_-]{43}$/.test(location.hash)) location.reload();
+});
+
 startPage(
   host,
   address,
@@ -55,6 +62,7 @@ startPage(
   ({ identity }) => ({
     identity: httpIdentity(identity),
     passkey: browserPasskey(),
+    copyText: text => navigator.clipboard.writeText(text),
     clock: systemClock,
     views: httpViews(""),
     way: plain,

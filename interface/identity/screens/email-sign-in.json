@@ -127,7 +127,7 @@
     {
       "id": "sent",
       "title": "Check your email",
-      "lead": "Open the latest email link in this browser to sign in directly. The link expires in 10 minutes.",
+      "lead": "Open the newest link within 10 minutes. In this browser, choose Sign in. In another browser, choose Generate code on the page that opens, then come back here. The email itself has no code.",
       "actions": [
         {
           "id": "entercode",
@@ -159,6 +159,12 @@
           "label": "Sign in",
           "weight": "primary",
           "does": "completeEmail"
+        },
+        {
+          "id": "anotherbrowser",
+          "label": "I started in another browser",
+          "weight": "secondary",
+          "does": "useAnotherBrowser"
         },
         {
           "id": "cancelemail",
@@ -242,7 +248,7 @@
     {
       "id": "other-browser",
       "title": "Signing in on another device?",
-      "lead": "This link opened in a different browser. Generate a code, then type it in the browser where you asked to sign in. If you didn’t request this, close this page.",
+      "lead": "Only continue if you asked to sign in. Generate a code for the browser where you started. It works for up to 5 minutes and expires with the link. This browser stays as it is.",
       "actions": [
         {
           "id": "generatecode",
@@ -261,7 +267,7 @@
     {
       "id": "show-code",
       "title": "Enter this code where you started",
-      "lead": "Return to the browser that asked for the email. Enter these eight digits and choose Sign in with code. Never share this code with anyone.",
+      "lead": "Where you requested the email, choose Enter a code from another browser. Paste these digits and choose Sign in with code. Never share them.",
       "facts": [
         {
           "id": "code",
@@ -275,10 +281,28 @@
       ],
       "actions": [
         {
+          "id": "copycode",
+          "label": "Copy code",
+          "weight": "primary",
+          "does": "copyCode"
+        },
+        {
           "id": "dismisscode",
           "label": "Hide code",
           "weight": "secondary",
           "does": "dismissCode"
+        }
+      ],
+      "notices": [
+        {
+          "id": "copied",
+          "tone": "success",
+          "text": "Code copied. Paste it where you started."
+        },
+        {
+          "id": "manual",
+          "tone": "info",
+          "text": "Select the digits to copy them, or type them where you started."
         }
       ]
     },
