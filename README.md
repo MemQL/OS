@@ -1,0 +1,36 @@
+# MemQL OS
+
+## MemQL Headless Apps
+
+A **MemQL Headless App** defines data, operations and rules independently
+of the screens that use them. A command-line tool, a storefront and MemQL
+Interface can use the same operations. Access depends on the caller, the
+account and the permissions each operation requires.
+
+The [OS node](node/main.go) includes six MemQL Headless Apps.
+
+| App | What it does |
+| --- | --- |
+| [Branding](branding/) | Manages brand kits, versions, default selections, palettes and assets. |
+| [Campaigns](campaigns/) | Manages audiences, consent, suppressions, senders, templates, newsletters, automated journeys and email links. |
+| [Deployables](deployables/) | Builds and stages packages, publishes sites, controls private previews and manages store bindings and custom domains. |
+| [Email](email/) | Connects the email provider and tracks delivery operations through completion. |
+| [Pipelines](pipelines/) | Registers package sources, manages repository access and checks upstream revisions for changes. |
+| [Wholesale](wholesale/) | Configures application forms, accepts submissions and controls access to sealed fields. |
+
+For example, Pipelines checks for a new revision. Deployables stages the
+result for preview and publishes a selected version. When a visitor joins
+a newsletter, Campaigns records consent and runs the journey. Email tracks
+the provider's send operation.
+
+## MemQL Interface and the Engine
+
+[MemQL Interface](interface/) provides screens. Its [backend](interface/store/)
+stores screen versions, votes, appearance and individual choices. It ships
+alongside the six apps. A registered app can serve callers before it has
+dedicated management screens.
+
+The Engine supplies shared services such as identity, accounts and access
+control. The [node entry point](node/main.go) shows which packages an OS
+build includes. Check an instance's deployed version, permissions and
+configuration to determine what a particular account can use.

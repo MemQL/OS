@@ -4,8 +4,11 @@ How to work in this repository. Read it before you change anything.
 
 ## What this is
 
-The apps of MemQL. An app is its concepts, its mutations, its queries and the
-Go code behind them, and it knows no screen. The apps build on the engine,
+This repository contains [MemQL Headless Apps](README.md) and MemQL Interface.
+A MemQL Headless App defines its concepts, queries, mutations, rules and Go
+implementation independently of screens. Use “MemQL Headless Apps” for the
+collection and “MemQL Headless App” for one. Keep the existing domain names
+and capability identifiers. The apps build on the engine,
 `github.com/MemQL/Engine`, taken as a Go module at a pinned version, never as a
 copy.
 
