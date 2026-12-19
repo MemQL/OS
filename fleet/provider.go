@@ -384,3 +384,7 @@ func (p *provider) Complete(ctx context.Context, b []byte) ([]byte, error) {
 		}
 	}
 }
+
+func (p *provider) Resolve(ctx context.Context, ticket, purpose, reference string, cancel bool) ([]byte, error) {
+	return p.call(ctx, func(s *Service) ([]byte, error) { return s.Resolve(ctx, ticket, purpose, reference, cancel) }, cancel)
+}

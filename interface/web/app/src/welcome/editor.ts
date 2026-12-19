@@ -76,6 +76,7 @@ export function editor(
   const base = doc.kinds[0]!.id;
   let box: HTMLElement | undefined;
   let pending = false;
+  let assisted = false;
   let cancelSuggestion: (() => void) | undefined;
   function invalidate() {
     cancelSuggestion?.();
@@ -90,6 +91,7 @@ export function editor(
   }
   const cancel = button("Cancel", drop);
   const reset = button("Reset", () => {
+    assisted = false;
     look.value = original.look;
     kit.value = original.kit;
     density.value = original.density;
@@ -101,6 +103,7 @@ export function editor(
   function current() {
     const r: Result = {
       ...original,
+      ...(assisted ? { assisted: true } : {}),
       look: look.value,
       kit: kit.value,
       density: density.value as Density,
@@ -189,12 +192,24 @@ export function editor(
     if (full) picture.scrollIntoView({ block: "nearest" });
   });
   const preset = button("MemQL Classic", () => {
+    assisted = false;
     look.value = "classic";
     if (doc.kits.some((k) => k.id === "graphite")) kit.value = "graphite";
     density.value = "compact";
     preview();
     if (!doc.kits.some((k) => k.id === "graphite")) note.textContent = "Using your account colors with the Classic style.";
   });
+  if (suggest) {
+    const more = button("Layout options", () => {
+      const open = controls.toggleAttribute("data-expanded");
+      more.setAttribute("aria-expanded", String(open));
+      more.textContent = open ? "Hide options" : "Layout options";
+    });
+    more.className = "mw-layout-options";
+    more.setAttribute("aria-expanded", "false");
+    controls.insertBefore(more, kind.parentElement);
+    for (const field of [kind, ...layouts]) field.parentElement!.classList.add("mw-layout-field");
+  }
   function assist(suggest: Suggest) {
     const input = el("input");
     input.placeholder = "Try “make the spacing roomy”";
@@ -247,13 +262,14 @@ export function editor(
       note.textContent = "Suggested · " + [style.name, colors.label, choice.density].join(" / ");
       answer.append(button("Use suggestion", () => {
         if (!live() || work.signal.aborted) return invalidate();
+        assisted = true;
         look.value = choice.look;
         kit.value = choice.kit;
         density.value = choice.density;
         preview();
         note.textContent = "Preview only. Save changes to keep it.";
         save.focus();
-      }), button("Dismiss", () => {
+      }, true), button("Dismiss", () => {
         invalidate();
         input.focus();
       }));
@@ -265,7 +281,10 @@ export function editor(
         ask.click();
       }
     };
-    return el("div", "mw-ask", input, ask, answer);
+    const hint = el("small", "", "Uses your paired Fleet machine. Leave out private details.");
+    hint.id = "mw-assist-hint";
+    input.setAttribute("aria-describedby", hint.id);
+    return el("div", "mw-ask", input, ask, answer, hint);
   }
   controls.onchange = preview;
   modal.oncancel = (e) => {

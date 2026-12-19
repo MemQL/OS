@@ -78,6 +78,8 @@ export interface Combination {
 }
 
 export interface Result extends Combination {
+  /** Only a preview accepted in this editor needs the save revision. */
+  assisted?: boolean;
   taste: Taste;
   /** This visit's picks, one per answered step. */
   picks: Pick[];

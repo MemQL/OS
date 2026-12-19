@@ -32,6 +32,7 @@ func TestFleetLive(t *testing.T) {
 	t.Setenv("MEMQL_DATABASE_DSN", dsn)
 	t.Setenv("MEMQL_FILE_STORAGE_DIR", t.TempDir())
 	t.Setenv("MEMQL_FLEET", "on")
+	t.Setenv("MEMQL_FLEET_PREVIEW", "")
 	_, identity, _ := startSourceTestNode(t, ctx, "identity")
 	t.Setenv("MEMQL_IDENTITY_VERIFIER_BASE_URL", "http://"+identity)
 	apiNode, _, api := startSourceTestNode(t, ctx, "bff")
@@ -83,6 +84,9 @@ func TestFleetLive(t *testing.T) {
 		return res.StatusCode, v
 	}
 	ask := fm{"request": fm{"purpose": "ui.edit", "reference": "example", "machines": "any", "size": "small", "messages": []any{fm{"role": "user", "text": "fleet-synthetic-canary"}}, "schema": fm{"type": "object", "properties": fm{"edit": fm{"type": "string", "enum": []any{"keep"}}}, "required": []any{"edit"}, "additionalProperties": false}}}
+	if _, exists := must("interfaceLookRead", fm{"accountId": "self"})["previewRevision"]; exists {
+		t.Fatal("preview on by default")
+	}
 	if must("fleetAsk", ask)["refused"] != "no_machine" {
 		t.Fatal("expected immediate no_machine")
 	}

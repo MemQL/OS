@@ -3,11 +3,16 @@ package store
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"regexp"
 	"slices"
 	"strings"
+	"time"
+	"unicode/utf8"
 
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/interface/suggest"
@@ -18,9 +23,7 @@ import (
 // plug-in call on the path that draws the initial screen.
 type completions interface {
 	Ask(context.Context, []byte) ([]byte, error)
-	Collect(context.Context, string) ([]byte, error)
-	Cancel(context.Context, string) error
-	Complete(context.Context, []byte) ([]byte, error)
+	Resolve(context.Context, string, string, string, bool) ([]byte, error)
 }
 
 func (s *service) bindFleet(lookup func(string) memql.IntegrationProvider, enabled bool) {
@@ -96,7 +99,7 @@ func (o editOptions) resolve(data []byte) (proposedEdit, bool) {
 	return next, ok
 }
 
-// askEdit is exercised only by local stand-ins. It sends no account or
+// askEdit sends the machine no account or
 // revision identifiers. No suggested edit can invoke a persistence method.
 func (s *service) askEdit(ctx context.Context, o editOptions, text string) *pendingEdit {
 	if s.fleet == nil || !o.valid() || strings.TrimSpace(text) == "" || len(text) > 512 {
@@ -104,7 +107,7 @@ func (s *service) askEdit(ctx context.Context, o editOptions, text string) *pend
 	}
 	prompt, body, schema := suggest.Question(o.input(text), view.Densities)
 	req, _ := json.Marshal(map[string]any{
-		"purpose": "interface.preview", "reference": "look/edit", "size": "small", "machines": "own", "answerWithin": 30,
+		"purpose": "interface.preview", "reference": fingerprint(o), "size": "small", "machines": "own", "answerWithin": 30,
 		"messages": []map[string]string{{"role": "system", "text": prompt}, {"role": "user", "text": string(body)}},
 		"schema":   schema,
 	})
@@ -128,7 +131,7 @@ func (p *pendingEdit) poll(ctx context.Context, current editOptions) (proposedEd
 		p.cancel(ctx)
 		return proposedEdit{}, fallback
 	}
-	data, err := p.plugin.Collect(ctx, p.ticket)
+	data, err := p.plugin.Resolve(ctx, p.ticket, "interface.preview", fingerprint(p.before), false)
 	var reply struct {
 		State, Refused string
 		JSON           json.RawMessage
@@ -148,7 +151,92 @@ func (p *pendingEdit) poll(ctx context.Context, current editOptions) (proposedEd
 }
 func (p *pendingEdit) cancel(ctx context.Context) {
 	if p != nil && p.ticket != "" {
-		_ = p.plugin.Cancel(ctx, p.ticket)
+		_, _ = p.plugin.Resolve(ctx, p.ticket, "interface.preview", fingerprint(p.before), true)
 		p.ticket = ""
 	}
+}
+
+// The reference stays on the instance. It binds a ticket to a particular
+// draft and catalogue without requiring sticky routing or a local job map.
+func fingerprint(values ...any) string {
+	data, _ := json.Marshal(values)
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+func (s *service) canPreview(ctx context.Context, account string) bool {
+	if s.fleet == nil {
+		return false
+	}
+	p, ok := s.people.(interface{ CallAccount(context.Context) string })
+	if !ok {
+		return false
+	}
+	current, err := fullAccount(p.CallAccount(ctx))
+	return err == nil && current == account && s.people.OrganizationCapable(ctx, account, "execute", "app:fleet/inference")
+}
+
+type previewResult struct {
+	State  string        `json:"state"`
+	Ticket string        `json:"ticket,omitempty"`
+	Choice *proposedEdit `json:"choice,omitempty"`
+}
+
+var previewHandle = regexp.MustCompile(`^([1-9][0-9]{0,19})\.([a-f0-9]{64})$`)
+
+func (s *service) preview(ctx context.Context, args map[string]any) (previewResult, error) {
+	off := previewResult{State: "unavailable"}
+	ctx, stop := context.WithTimeout(ctx, 4*time.Second)
+	defer stop()
+	row, err := s.ownLook(ctx, opLookRead, args)
+	if err != nil {
+		return off, err
+	}
+	if row.PreviewRevision == "" {
+		return off, nil
+	}
+	o := editOptions{Revision: row.PreviewRevision, Look: text(args, "look"), Kit: text(args, "kit"), Density: text(args, "density"), Looks: lookIDs()}
+	for _, k := range row.Kits {
+		o.Kits = append(o.Kits, k.ID)
+	}
+	fresh := o.valid() && text(args, "revision") == o.Revision
+	action := text(args, "action")
+	switch action {
+	case "ask":
+		raw := text(args, "instruction")
+		if !fresh || len(raw) > 683 || text(args, "ticket") != "" {
+			return off, nil
+		}
+		b, err := base64.RawURLEncoding.Strict().DecodeString(raw)
+		if err != nil || !utf8.Valid(b) {
+			return off, nil
+		}
+		p := s.askEdit(ctx, o, strings.TrimSpace(string(b)))
+		if p == nil {
+			return off, nil
+		}
+		return previewResult{State: "waiting", Ticket: p.ticket + "." + fingerprint(o)}, nil
+	case "poll", "cancel":
+		handle := previewHandle.FindStringSubmatch(text(args, "ticket"))
+		if handle == nil || text(args, "instruction") != "" {
+			return off, nil
+		}
+		if action == "cancel" || !fresh || fingerprint(o) != handle[2] {
+			_, _ = s.fleet.Resolve(ctx, handle[1], "interface.preview", handle[2], true)
+			return off, nil
+		}
+		p := pendingEdit{s.fleet, handle[1], o}
+		result, status := p.poll(ctx, o)
+		switch status {
+		case pending:
+			return previewResult{State: "waiting"}, nil
+		case suggested:
+			return previewResult{State: "suggested", Choice: &result}, nil
+		}
+	}
+	return off, nil
+}
+
+func (o ownLook) revision(account, stamp string) string {
+	return fingerprint(account, stamp, o.Effective, o.Kits, lookIDs())
 }

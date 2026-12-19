@@ -339,3 +339,18 @@ func (q *Queue) sweep(now time.Time) {
 	}
 	q.order = remaining
 }
+
+// Matches checks caller and operation scope before a ticket can be
+// collected or cancelled by another app. A ticket is never reassigned.
+func (q *Queue) Matches(a Actor, ticket, purpose, reference string) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	c := q.calls[ticket]
+	if c == nil || c.collected || a != c.actor || c.req.Purpose != purpose || reference == "" || !q.can(a, Inference) {
+		return false
+	}
+	if c.finished.IsZero() {
+		return c.req.Reference == reference
+	}
+	return c.result.Reference == reference
+}

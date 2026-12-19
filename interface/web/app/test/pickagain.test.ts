@@ -617,3 +617,45 @@ test("the page's order: each cell of the table", async () => {
     }
   }
 });
+
+test("a signed-in look editor asks only on demand, cancels a held suggestion and keeps the manual path", async () => {
+  for (const enabled of [false, true]) {
+    const look = fakeOwnLook();
+    const base = look.answers["interfaceLookRead"] as (args: Record<string, string | number>) => ApiOutcome;
+    const states: string[] = [];
+    const api = instanceApi(look, {
+      interfaceLookRead(args) {
+        const value = base(args);
+        if (enabled && value.kind === "rows") return rows({ ...value.rows[0], previewRevision: "f".repeat(64) });
+        return value;
+      },
+      interfaceLookPreview(args) {
+        states.push(String(args["action"]));
+        return rows({ state: "waiting", ticket: "27." + "b".repeat(64) });
+      },
+    });
+    const w = welcomeLoads(),
+      page = signedInAt("/look", api, w.port);
+    try {
+      await until("pick from examples", () => !!action(page.host, "examples"));
+      action(page.host, "examples")!.click();
+      await until("opened", () => w.started.length === 1);
+      const assist = w.started[0]!.suggest;
+      same(!!assist, enabled, "opt-in");
+      same(states, [], "no call to draw the page");
+      if (!assist) continue;
+      const abort = new AbortController();
+      const result = assist(
+        { current: { look: "tidy", kit: "evergreen", density: "normal" }, looks: ["tidy"], kits: ["evergreen"], request: "Use “Classic”" },
+        abort.signal,
+      );
+      await until("request", () => states.length > 0);
+      abort.abort();
+      await result;
+      await until("cancel", () => states.includes("cancel"));
+      same(saves(api.calls), [], "no saves");
+    } finally {
+      page.stop();
+    }
+  }
+});

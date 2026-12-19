@@ -47,18 +47,19 @@ var lookValues = []string{"look", "kit", "density", "mode"}
 // ownLook is the answer of the look's operations: the caller's own look in
 // the account as it now stands.
 type ownLook struct {
-	Has       bool            `json:"has"`
-	Look      string          `json:"look"`
-	Kit       string          `json:"kit"`
-	Density   string          `json:"density"`
-	Mode      string          `json:"mode"`
-	Effective lookEffective   `json:"effective"`
-	Taste     json.RawMessage `json:"taste"`
-	Picks     json.RawMessage `json:"picks"`
-	PickedAt  string          `json:"pickedAt"`
-	SnoozedAt string          `json:"snoozedAt"`
-	Card      string          `json:"card"`
-	Kits      []lookKit       `json:"kits"` // the kits the account offers, the default first
+	PreviewRevision string          `json:"previewRevision,omitempty"`
+	Has             bool            `json:"has"`
+	Look            string          `json:"look"`
+	Kit             string          `json:"kit"`
+	Density         string          `json:"density"`
+	Mode            string          `json:"mode"`
+	Effective       lookEffective   `json:"effective"`
+	Taste           json.RawMessage `json:"taste"`
+	Picks           json.RawMessage `json:"picks"`
+	PickedAt        string          `json:"pickedAt"`
+	SnoozedAt       string          `json:"snoozedAt"`
+	Card            string          `json:"card"`
+	Kits            []lookKit       `json:"kits"` // the kits the account offers, the default first
 }
 
 // lookKit is one kit the account offers, named as the welcome names it: by
@@ -141,6 +142,16 @@ func (s *service) ownLook(ctx context.Context, op string, args map[string]any) (
 		case opLookSet:
 			write, err = s.setLook(ctx, account, args, &p)
 		case opLookSaveWelcome:
+			// Check on each fenced retry, including a write racing this one.
+			if revision := text(args, "previewRevision"); revision != "" {
+				current := s.answerLook(ctx, account, p)
+				if !s.canPreview(ctx, account) || revision != current.revision(account, p.updatedAt) {
+					return ownLook{}, errLookChanged()
+				}
+				if err := failures.Err(); err != nil {
+					return ownLook{}, err
+				}
+			}
 			err = s.saveWelcome(ctx, account, args, &p)
 		case opLookSnooze:
 			p.snoozedAt = s.stamp()
@@ -153,7 +164,7 @@ func (s *service) ownLook(ctx context.Context, op string, args map[string]any) (
 		if !write {
 			break
 		}
-		err = s.savePreference(ctx, c, p)
+		err = s.savePreference(ctx, c, &p)
 		if err == nil {
 			break
 		}
@@ -167,6 +178,9 @@ func (s *service) ownLook(ctx context.Context, op string, args map[string]any) (
 		lookRetries.Add(1)
 	}
 	answer := s.answerLook(ctx, account, p)
+	if s.canPreview(ctx, account) {
+		answer.PreviewRevision = answer.revision(account, p.updatedAt)
+	}
 	if err := failures.Err(); err != nil {
 		return ownLook{}, err
 	}
@@ -373,13 +387,18 @@ func storedTaste(raw string) (taste.Taste, bool) {
 
 // savePreference writes the person's own look, as the instance, fenced on
 // the row it was read from, with a stamp later than that row's.
-func (s *service) savePreference(ctx context.Context, c caller, p preference) error {
-	return writeOver(ctx, s.rows, savePreference, map[string]any{
+func (s *service) savePreference(ctx context.Context, c caller, p *preference) error {
+	stamp := s.stampAfter(p.updatedAt)
+	err := writeOver(ctx, s.rows, savePreference, map[string]any{
 		"recordId": preferenceRowID(c.account, c.user), "accountId": c.account, "personId": c.user,
 		"look": p.look, "kit": p.kit, "density": p.density, "mode": p.mode,
 		"taste": p.tasteJSON, "picks": p.picksJSON, "pickedAt": p.pickedAt, "snoozedAt": p.snoozedAt,
-		"updatedAt": s.stampAfter(p.updatedAt),
+		"updatedAt": stamp,
 	}, p.updatedAt, p.version)
+	if err == nil {
+		p.updatedAt = stamp
+	}
+	return err
 }
 
 // stampAfter is the clock's time, to the nanosecond, made later than the

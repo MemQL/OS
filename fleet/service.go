@@ -159,3 +159,23 @@ func (s *Service) Complete(ctx context.Context, body []byte) ([]byte, error) {
 		}
 	}
 }
+
+// Resolve handles a ticket passed back through another app. Refuse a
+// mismatched operation or preview revision without consuming the result.
+func (s *Service) Resolve(ctx context.Context, ticket, purpose, reference string, cancel bool) ([]byte, error) {
+	if ctx.Err() != nil || !s.q.Matches(s.actor(ctx), ticket, purpose, reference) {
+		return nil, errors.New("call unavailable")
+	}
+	if cancel {
+		// An edit may be abandoned just as the answer arrives. Clear a
+		// finished result as well as a pending request, returning no data.
+		actor := s.actor(ctx)
+		s.q.Cancel(actor, ticket)
+		discarded := s.q.Collect(actor, ticket)
+		if discarded.Waiting || discarded.Refused == queue.NotAllowed {
+			return nil, errors.New("call unavailable")
+		}
+		return nil, nil
+	}
+	return s.Collect(ctx, ticket)
+}

@@ -13,6 +13,7 @@
 import type { ApiOutcome, ApiPort, Clock, IdentityPort, Result, Session } from "./ports";
 import type { View } from "./view";
 import type { Drawing, WayToDraw } from "./draw/way";
+import { appearanceSuggestion } from "./appearance";
 import type { SignedIn } from "./welcome/main";
 import type { Result as Picked } from "./welcome/rules";
 import { VIEW_TIMEOUT_MS } from "./http/views";
@@ -241,6 +242,7 @@ export function startSignedIn(
         mode: from.effective.mode,
         ...(checkin ? { later: knownOf(from, kits) } : {}),
         signedIn,
+        ...(from.previewRevision ? { suggest: appearanceSuggestion(api, accountOf, from.previewRevision, () => live(mine) && !ended) } : {}),
         done(outcome) {
           if (ended || !live(mine)) return;
           ended = true;

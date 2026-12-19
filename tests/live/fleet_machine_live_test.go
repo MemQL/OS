@@ -4,6 +4,7 @@ package live
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -48,7 +49,7 @@ func TestFleetMachineLive(t *testing.T) {
 		}
 	}))
 	defer runtime.Close()
-	runMachine(t, runtime.URL, false, func() (host.Info, error) {
+	runMachine(t, runtime.URL, false, true, func() (host.Info, error) {
 		return host.Info{Chip: "Apple M2", System: "macOS 14.1", MemoryGB: 16, FreeBytes: 11 << 30, DiskBytes: 20 << 30}, nil
 	})
 }
@@ -59,18 +60,19 @@ func TestLocalMacInference(t *testing.T) {
 	if os.Getenv("LIVE_FLEET_LOCAL_MAC") != "approved" {
 		t.Skip("explicit local Mac approval required")
 	}
-	runMachine(t, "http://127.0.0.1:21434", os.Getenv("LIVE_FLEET_TEST_BATTERY") == "allow", host.Inspect)
+	runMachine(t, "http://127.0.0.1:21434", os.Getenv("LIVE_FLEET_TEST_BATTERY") == "allow", false, host.Inspect)
 }
 
-func runMachine(t *testing.T, runtime string, battery bool, inspect func() (host.Info, error)) {
+func runMachine(t *testing.T, runtime string, battery, simulateDelay bool, inspect func() (host.Info, error)) {
 	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Minute)
 	defer cancel()
 	t.Setenv("MEMQL_DATABASE_DSN", dbtest.EmptyDatabase(t, "Fleet client"))
 	t.Setenv("MEMQL_FILE_STORAGE_DIR", t.TempDir())
 	t.Setenv("MEMQL_FLEET", "on")
+	t.Setenv("MEMQL_FLEET_PREVIEW", "on")
 	_, identity, _ := startSourceTestNode(t, ctx, "identity")
 	t.Setenv("MEMQL_IDENTITY_VERIFIER_BASE_URL", "http://"+identity)
-	_, _, api := startSourceTestNode(t, ctx, "bff")
+	_, apiHTTP, api := startSourceTestNode(t, ctx, "bff")
 	_, sites, _ := startSourceTestNode(t, ctx, "sites")
 	owner := claimOwner(t, ctx, identity)
 	owner.connect(t, ctx, api)
@@ -101,6 +103,25 @@ func runMachine(t *testing.T, runtime string, battery bool, inspect func() (host
 	}
 	until("startup grants", 15*time.Second, func() bool { _, ok := op("fleetSettings", nil); return ok })
 	must("fleetSettings", fm{"models": fm{"small": []any{machine.Recommended}}})
+	self := fm{"accountId": "self"}
+	must("interfaceLookSet", fm{"accountId": "self", "look": "tidy", "kit": "evergreen", "density": "roomy"})
+	preview := func(action, ticket string) fm {
+		revision, _ := must("interfaceLookRead", self)["previewRevision"].(string)
+		if len(revision) != 64 {
+			t.Fatal("preview not offered")
+		}
+		args := fm{"accountId": "self", "action": action, "revision": revision, "look": "tidy", "kit": "evergreen", "density": "roomy"}
+		if action == "ask" {
+			args["instruction"] = base64.RawURLEncoding.EncodeToString([]byte("Apply the MemQL Classic preset."))
+		} else {
+			args["ticket"] = ticket
+		}
+		return must("interfaceLookPreview", args)
+	}
+	if preview("ask", "")["state"] != "unavailable" {
+		t.Fatal("missing offline fallback")
+	}
+	appearanceBrowser(t, ctx, sites, apiHTTP, owner.token, "offline")
 	target, _ := url.Parse("http://" + sites)
 	proxy := &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) {
 		r.SetURL(target)
@@ -167,6 +188,36 @@ func runMachine(t *testing.T, runtime string, battery bool, inspect func() (host
 			if must("fleetAnswer", fm{"ticket": ticket})["refused"] != "not_allowed" {
 				t.Fatal("double collection")
 			}
+			if round == 1 {
+				handle, _ := preview("ask", "")["ticket"].(string)
+				if handle == "" {
+					t.Fatal("preview not queued")
+				}
+				until("preview", 32*time.Second, func() bool {
+					row := preview("poll", handle)
+					if row["state"] == "waiting" {
+						return false
+					}
+					if row["state"] != "suggested" || !strings.Contains(fmt.Sprint(row["choice"]), "classic") {
+						t.Fatal("preview unavailable")
+					}
+					return true
+				})
+				if preview("poll", handle)["state"] != "unavailable" || must("interfaceLookRead", self)["look"] != "tidy" {
+					t.Fatal("preview consumed twice or auto-saved")
+				}
+			} else {
+				if simulateDelay {
+					appearanceBrowser(t, ctx, sites, apiHTTP, owner.token, "slow")
+				}
+				appearanceBrowser(t, ctx, sites, apiHTTP, owner.token, "online")
+				if os.Getenv("LIVE_FLEET_UI") == "on" {
+					row := must("interfaceLookRead", self)
+					if row["look"] != "classic" || row["kit"] != "graphite" || row["density"] != "compact" {
+						t.Fatal("wrong saved appearance")
+					}
+				}
+			}
 			t.Logf("round %d returned Classic / Graphite / compact exactly once", round)
 		}()
 		if must("fleetAsk", ask)["refused"] != "no_machine" {
@@ -177,6 +228,20 @@ func runMachine(t *testing.T, runtime string, battery bool, inspect func() (host
 	revoked = true
 	if !errors.Is(c.Bye(ctx, key), machine.ErrRefused) {
 		t.Fatal("key still valid")
+	}
+	if preview("ask", "")["state"] != "unavailable" {
+		t.Fatal("revoked machine still available")
+	}
+	for _, path := range nodeLogPaths(t) {
+		logs, e := os.ReadFile(path)
+		if e != nil {
+			t.Fatal("cannot inspect node test log")
+		}
+		for _, pattern := range []string{key, input.Request, base64.RawURLEncoding.EncodeToString([]byte(input.Request))} {
+			if strings.Contains(string(logs), pattern) {
+				t.Fatal("sensitive preview material reached node log")
+			}
+		}
 	}
 	t.Log("offline, restart and key revocation passed")
 }

@@ -44,6 +44,7 @@ export function browserEntry(): EntryKeep {
 
 /** A person's look as the instance answers it (interfaceLookRead and the operations that save it). */
 export interface PersonLook {
+  previewRevision?: string;
   /** Whether the person has a look of their own. */
   has: boolean;
   /** The person's own values: "" is "as the account". */
@@ -106,6 +107,7 @@ export function personLookOf(o: ApiOutcome): PersonLook | undefined {
   if (!look || !kit || !(DENSITIES as readonly unknown[]).includes(density) || !MODES.includes(mode)) return undefined;
   const kits = Array.isArray(r["kits"]) ? r["kits"].map((k: unknown) => (isObject(k) ? text(k["id"]) : "")).filter((id) => id !== "") : [];
   return {
+    ...(typeof r["previewRevision"] === "string" && /^[a-f0-9]{64}$/.test(r["previewRevision"]) ? { previewRevision: r["previewRevision"] } : {}),
     has: r["has"] === true,
     own: { look: text(r["look"]), kit: text(r["kit"]), density: text(r["density"]), mode: text(r["mode"]) },
     effective: { look, kit, density: density as Density, mode: mode as Mode, signInWay: text(e["signInWay"]) },
@@ -220,6 +222,7 @@ export function allPicks(saved: readonly Pick[], fresh: readonly Pick[]): Pick[]
 
 /** A save's arguments: the four values, the taste and the picks, as JSON texts. */
 interface Values {
+  previewRevision?: string;
   look: string;
   kit: string;
   density: string;
@@ -250,6 +253,7 @@ async function saveOnce(api: ApiPort, accountId: string, v: Values): Promise<Sav
       mode: v.mode,
       taste: JSON.stringify(v.taste),
       picks: JSON.stringify(v.picks),
+      ...(v.previewRevision ? { previewRevision: v.previewRevision } : {}),
     });
   } catch {
     return { kind: "refused", reason: "the picks cannot be sent" };
@@ -426,6 +430,7 @@ export type VisitSaved =
 
 /** What a visit of the welcome ended with: its look, kit and room, its taste, and this visit's picks. */
 export interface VisitResult {
+  assisted?: boolean;
   look: string;
   kit: string;
   density: string;
@@ -447,11 +452,12 @@ export async function saveVisit(api: ApiPort, accountId: string, person: PersonL
   for (let race = 0; ; race++) {
     // The look when the visit started holds none of its picks; one read again may.
     const before = race === 0 ? base.picks : base.picks.filter((p) => !mine.has(JSON.stringify(p)));
-    const values: Values = { ...changes(base, r, r.picks), taste: r.taste, picks: allPicks(before, r.picks) };
+    const values: Values = { ...(r.assisted && person.previewRevision ? { previewRevision: person.previewRevision } : {}), ...changes(base, r, r.picks), taste: r.taste, picks: allPicks(before, r.picks) };
     const saved = await saveOnce(api, accountId, values);
     if (saved.kind === "saved" || saved.kind === "signedOut") return saved;
     if (saved.kind === "refused") return { kind: "unsaved", notice: "unsaved", reason: `the picks were refused (${saved.reason}${saved.reference ? `, reference ${saved.reference}` : ""})` };
     if (saved.kind === "failed") return { kind: "unsaved", notice: saved.reason === "unreachable" ? "unreachable" : "server", reason: saved.reason };
+    if (r.assisted) return { kind: "unsaved", notice: "changed", reason: "the saved look changed during the preview" };
     if (race > 0) return { kind: "unsaved", notice: "changed", reason: "the picks lost to another tab twice" };
     const again = await api.call("interfaceLookRead", { accountId });
     if (again.kind === "signedOut") return again;

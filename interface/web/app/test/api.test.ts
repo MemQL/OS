@@ -343,3 +343,25 @@ test("two calls that both meet a 401 renew once each and both go on", async () =
   ok(a.token() !== stale && b.token() !== stale && a.token() !== "" && b.token() !== "", "a tab kept the old token");
   ok((await httpIdentity(standin).refresh()).ok, "the session after both");
 });
+
+test("only the appearance instruction accepts a bounded long UTF-8 encoding", () => {
+  const instruction = "m".repeat(683);
+  same(
+    render("builtin", "interfaceLookPreview", { instruction }),
+    `builtin interfaceLookPreview(instruction: "${instruction}")`,
+    "largest instruction",
+  );
+  for (const [name, value] of [
+    ["interfaceLookPreview", instruction + "a"],
+    ["interfaceLookPreview", 'x")'],
+    ["interfaceLookSet", instruction],
+  ] as const) {
+    let refused = false;
+    try {
+      render("builtin", name, { instruction: value });
+    } catch {
+      refused = true;
+    }
+    ok(refused, "unbounded or misplaced instruction accepted");
+  }
+});

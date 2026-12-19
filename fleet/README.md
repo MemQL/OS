@@ -94,3 +94,38 @@ an in-memory device key. It asks for the Classic preset twice across a worker
 restart, checks one-time collection, revokes the key and checks refusal.
 It never installs the login job or writes a Keychain item. Stop the temporary
 runtime after testing.
+
+## Optional appearance suggestions
+
+Leave the interface switch unset by default. To test suggestions on an
+isolated instance with Fleet already configured, set
+`MEMQL_FLEET_PREVIEW=on` on the API node. The caller needs interface
+access and the active account's inference grant. Only the caller's own
+machines are eligible. Unset the preview switch to disable the entry point
+without changing saved looks. Drain or cancel outstanding calls before
+disabling the Fleet service.
+
+Open **Your look → Pick from examples → Edit look**. On narrow screens
+**Layout options** reveals the screen and layout selectors. Enter a short
+change and use **Suggest**. Opening the screen never starts inference.
+The application sends the selected appearance, available IDs and the
+explicit request to the worker. Keep requests free of private information.
+The instruction is encoded for transport through the query grammar. It can
+be read by the instance. Disable logging of requests and replies.
+
+The interface calls `interfaceLookPreview` to ask, poll and cancel. It
+checks the active account, catalogue and saved revision. Fleet checks the
+caller, ticket, purpose and reference. An accepted result is one edit from
+the catalogue. No model-generated markup or operation is executed. A
+manual change cancels a pending request. With no answer after 30 seconds,
+the editor stays usable. **Use suggestion** changes the draft. **Save
+changes** is a separate action and refuses a stale assisted draft.
+
+For a browser proof with a simulated model, set `BROWSER` to a headless
+Chromium executable and run
+`make test-live LIVE_FLEET_UI=on LIVE_RUN='^TestFleetMachineLive$'`.
+This uses disposable local services and checks offline, delayed and
+successful suggestions. The test proxy supplies a disposable signed-in
+session to the API. The browser receives no real credentials. Add
+`LIVE_FLEET_UI=on` to the separately authorized local Mac test for the
+same offline and successful paths with the selected local model.

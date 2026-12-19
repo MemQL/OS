@@ -65,7 +65,13 @@ function argument(key: string, value: unknown): string {
  */
 export function render(kind: "builtin" | "query", name: string, args?: Record<string, string | number>): string {
   if (!NAME.test(name)) throw new Error("an operation's name the API port would have to escape");
-  const parts = Object.entries(args ?? {}).map(([key, value]) => argument(key, value));
+  const parts = Object.entries(args ?? {}).map(([key, value]) => {
+    if (kind === "builtin" && name === "interfaceLookPreview" && key === "instruction") {
+      if (typeof value !== "string" || !/^[A-Za-z0-9_-]{1,683}$/.test(value)) throw new Error("invalid appearance instruction");
+      return `instruction: "${value}"`;
+    }
+    return argument(key, value);
+  });
   return `${kind} ${name}(${parts.join(", ")})`;
 }
 

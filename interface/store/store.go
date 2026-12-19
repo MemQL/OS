@@ -52,6 +52,7 @@ const (
 	opAppearanceSet  = "appearanceSet"
 	opViewRead       = "viewRead"
 
+	opLookPreview     = "lookPreview"
 	opLookRead        = "lookRead"
 	opLookSet         = "lookSet"
 	opLookSaveWelcome = "lookSaveWelcome"
@@ -128,6 +129,10 @@ func (s *service) Capabilities() []memql.IntegrationCapability {
 			return text(args, "accountId"), l, err
 		})
 	}
+	add(opLookPreview, func(ctx context.Context, args map[string]any) (string, any, error) {
+		row, err := s.preview(ctx, args)
+		return text(args, "accountId"), row, err
+	})
 	add(opViewRead, func(ctx context.Context, args map[string]any) (string, any, error) {
 		v, err := s.viewRead(ctx, args)
 		return v.Screen, v, err

@@ -100,6 +100,7 @@ builtin interfaceLookSaveWelcome {
   mode       string!
   taste      string!
   picks      string!
+  previewRevision string
 }
 
 @sdk
@@ -127,4 +128,18 @@ builtin interfaceOwnChoiceSet {
 builtin interfaceOwnChoiceClear {
   accountId  string!
   screen     string!
+}
+
+@executor("integration.interfaceStore.lookPreview")
+@requiresCapability("execute", "app:interface")
+@description("Ask, poll or cancel an optional suggestion for the caller's unsaved appearance. No preference is written.")
+builtin interfaceLookPreview {
+  accountId string!
+  action string!
+  revision string!
+  look string!
+  kit string!
+  density string!
+  instruction string
+  ticket string
 }
