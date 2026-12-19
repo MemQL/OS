@@ -1,0 +1,234 @@
+{
+  "format": 1,
+  "screen": "identity/first-owner",
+  "beforeSignIn": true,
+  "words": {
+    "reference": "Reference"
+  },
+  "steps": [
+    {
+      "id": "locked",
+      "title": "Waiting for an owner",
+      "lead": "Only the person with the private setup invitation can begin. Once setup is complete, reload this page to sign in."
+    },
+    {
+      "id": "invite",
+      "title": "Set up your instance",
+      "lead": "Check the address before continuing. This invitation can be used only once.",
+      "actions": [
+        {
+          "id": "action0",
+          "does": "exchange",
+          "weight": "primary",
+          "label": "Continue"
+        }
+      ],
+      "facts": [
+        {
+          "id": "instance",
+          "label": "Instance"
+        }
+      ]
+    },
+    {
+      "id": "details",
+      "title": "Who will own this instance?",
+      "lead": "Use an inbox you control. You’ll need to open the link in this browser.",
+      "actions": [
+        {
+          "id": "action0",
+          "does": "send",
+          "weight": "primary",
+          "label": "Send verification link"
+        }
+      ],
+      "fields": [
+        {
+          "id": "first",
+          "label": "First name",
+          "kind": "text",
+          "required": true,
+          "autofill": "given-name"
+        },
+        {
+          "id": "last",
+          "label": "Last name",
+          "kind": "text",
+          "required": true,
+          "autofill": "family-name"
+        },
+        {
+          "id": "email",
+          "label": "Email address",
+          "kind": "email",
+          "required": true,
+          "autofill": "email"
+        }
+      ],
+      "notices": [
+        {
+          "id": "check",
+          "tone": "problem",
+          "text": "Check your details and try again."
+        },
+        {
+          "id": "retry",
+          "tone": "problem",
+          "text": "We couldn’t deliver that link. Wait 30 seconds before trying again."
+        },
+        {
+          "id": "busy",
+          "tone": "problem",
+          "text": "Too many requests. Wait a moment, then try again."
+        }
+      ]
+    },
+    {
+      "id": "sent",
+      "title": "Check your email",
+      "lead": "Open the latest link in this browser within 10 minutes. If you need another link, wait 30 seconds before requesting it.",
+      "actions": [
+        {
+          "id": "action0",
+          "does": "edit",
+          "weight": "primary",
+          "label": "Change email or resend"
+        }
+      ]
+    },
+    {
+      "id": "verify",
+      "title": "Verify your email",
+      "lead": "Confirm that you requested ownership of this instance. If you didn’t, close this page.",
+      "actions": [
+        {
+          "id": "action0",
+          "does": "verify",
+          "weight": "primary",
+          "label": "Verify email"
+        }
+      ],
+      "facts": [
+        {
+          "id": "instance",
+          "label": "Instance"
+        }
+      ]
+    },
+    {
+      "id": "verified",
+      "title": "Create your first passkey",
+      "lead": "Your email is verified. Approve the prompt on your device to become the first owner.",
+      "actions": [
+        {
+          "id": "action0",
+          "does": "create",
+          "weight": "primary",
+          "label": "Create passkey"
+        },
+        {
+          "id": "action1",
+          "does": "reload",
+          "weight": "quiet",
+          "label": "Check status"
+        }
+      ],
+      "facts": [
+        {
+          "id": "instance",
+          "label": "Instance"
+        }
+      ],
+      "notices": [
+        {
+          "id": "retry",
+          "tone": "problem",
+          "text": "You can try again while your setup session is valid. If you already approved the prompt, check the setup status."
+        },
+        {
+          "id": "unsupported",
+          "tone": "problem",
+          "text": "This browser can’t create a passkey. Ask the installer for a new invitation to use in a browser with passkey support."
+        }
+      ]
+    },
+    {
+      "id": "waiting",
+      "title": "Approve the passkey",
+      "lead": "Follow the prompt on your device. You can cancel and try again.",
+      "actions": [
+        {
+          "id": "action0",
+          "does": "cancel",
+          "label": "Cancel",
+          "weight": "quiet"
+        }
+      ]
+    },
+    {
+      "id": "finishing",
+      "title": "Finish setting up",
+      "lead": "Your device has confirmed the passkey. Finish saving the workspace before signing in.",
+      "actions": [
+        {
+          "id": "action0",
+          "does": "resume",
+          "weight": "primary",
+          "label": "Finish setup"
+        }
+      ]
+    },
+    {
+      "id": "expired",
+      "title": "This link can’t be used",
+      "lead": "Use the latest link in the browser where you started. If the session expired, ask the installer for a new invitation.",
+      "actions": [
+        {
+          "id": "action0",
+          "does": "reload",
+          "weight": "primary",
+          "label": "Check status"
+        }
+      ]
+    },
+    {
+      "id": "done",
+      "title": "You own this instance",
+      "lead": "Your first passkey is saved. Sign in, then set up recovery and add another passkey.",
+      "actions": [
+        {
+          "id": "action0",
+          "does": "signin",
+          "weight": "primary",
+          "label": "Sign in"
+        }
+      ]
+    },
+    {
+      "id": "claimed",
+      "title": "This instance has an owner",
+      "lead": "Setup is closed. Sign in with your existing passkey or contact the owner for access.",
+      "actions": [
+        {
+          "id": "action0",
+          "does": "signin",
+          "weight": "primary",
+          "label": "Sign in"
+        }
+      ]
+    },
+    {
+      "id": "error",
+      "title": "Setup unavailable",
+      "lead": "Check your connection and try again. If this continues, contact the installer.",
+      "actions": [
+        {
+          "id": "action0",
+          "does": "reload",
+          "weight": "primary",
+          "label": "Check status"
+        }
+      ]
+    }
+  ]
+}

@@ -1,3 +1,4 @@
+import { firstOwnerFlow, OWNER_STEPS } from "./flow/firstowner";
 import apps from "./builtin/apps.json";
 // The page's shell: it shows the screen the address names, keeps the session
 // in memory, and hands a signed-in person to the page with the way to the
@@ -437,6 +438,34 @@ export function startShell(host: HTMLElement, place: ShellPlace, ports: ShellPor
     const first = opening && path === "/";
     opening = false;
     try {
+      const setup = ports.identity.firstOwner;
+      if (setup) {
+        const special = path === "/identity/setup";
+        const link = special ? new URLSearchParams(place.hash.slice(1)) : new URLSearchParams();
+        const state = await setup("status");
+        if (!live(mine)) return;
+        if (state !== "claimed" || special) {
+          const screen = "identity/first-owner";
+          const read = await ports.views.read(screen);
+          if (!live(mine)) return;
+          const view = viewIn(ports.way, screen, OWNER_STEPS, read.ok ? read.value : undefined);
+          if (!view) {
+            host.textContent = "Setup unavailable. Reload this page to try again.";
+            return;
+          }
+          const invite = link.get("invite") ?? "",
+            proof = link.get("verify") ?? "";
+          let first = ["locked", "details", "sent", "verified", "finishing", "expired", "claimed"].includes(state)
+            ? state
+            : "error";
+          if (first === "locked" && invite) first = "invite";
+          if (proof && !["claimed", "finishing", "verified", "error"].includes(first))
+            first = first === "sent" ? "verify" : "expired";
+          opening = false;
+          mount(view, firstOwnerFlow(ports, setup, first, first === "invite" ? invite : proof, home));
+          return;
+        }
+      }
       await (Object.hasOwn(ROUTES, path) ? ROUTES[path]!(mine) : signIn(mine, first));
     } catch (e) {
       reportError(e);

@@ -13,6 +13,7 @@ import "./gate.test";
 import "./flow.test";
 import "./signin.test";
 import "./addpasskey.test";
+import "./firstowner.test";
 import "./session.test";
 import "./same-result.test";
 import "./http.identity.test";

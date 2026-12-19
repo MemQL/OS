@@ -6,6 +6,7 @@ import { startShell, type ShellEnds, type ShellPlace, type ShellPorts } from "./
 
 /** What GET /_interface/settings.json answers: where the sign-in node and the API are. */
 export interface Settings {
+  firstOwner?: boolean;
   identity: string;
   api: string;
 }
@@ -17,7 +18,7 @@ export type PageAddress = ShellPlace;
 export const SETTINGS_TIMEOUT_MS = 5_000;
 
 /** The paths whose hash carries what must leave the address at once: an enrolment code, a sandbox's link. */
-const HELD = ["/identity/enroll", "/sandbox"];
+const HELD = ["/identity/setup", "/identity/enroll", "/sandbox"];
 
 /** Each address is the page's own when the settings cannot be read. */
 const FALLBACK: Settings = { identity: "", api: "" };
@@ -28,7 +29,7 @@ function settingsIn(answer: unknown): Settings {
   if (typeof read !== "object" || read === null || Array.isArray(read) || typeof read.identity !== "string" || typeof read.api !== "string") {
     throw new Error("the page's settings are not {\"identity\", \"api\"}");
   }
-  return { identity: read.identity, api: read.api };
+  return { ...(read.firstOwner === true ? { firstOwner: true } : {}), identity: read.identity, api: read.api };
 }
 
 /** The settings as read within the time, or the fallback, the error reported once. */
@@ -54,7 +55,7 @@ async function readWithin(read: (signal: AbortSignal) => Promise<unknown>, timeo
 }
 
 /**
- * Starts the page in the host. On /identity/enroll and /sandbox it first
+ * Starts the page in the host. On setup, enrolment and sandbox pages it first
  * takes the hash and replaces the address, before any wait; the hash is
  * handed on once, in memory, and then forgotten. Then it reads the settings,
  * makes the ports and the ends from them, and starts the shell.
@@ -86,5 +87,9 @@ export async function startPage(
     replace: (path) => address.replace(path),
   };
   const settings = await readWithin(readSettings, timeoutMs);
+  if (path === "/identity/setup" && !settings.firstOwner) {
+    host.textContent = "Setup unavailable. Reopen your link to try again.";
+    return { stop() {} };
+  }
   return startShell(host, place, portsFor(settings), typeof ends === "function" ? ends(settings) : ends);
 }
