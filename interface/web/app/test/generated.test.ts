@@ -497,3 +497,29 @@ test("Store selection reviews an authorized domain and rejects typed or stale ID
  same(api.calls.filter(x=>x.includes("deployableChange")&&x.includes("two")&&x.includes("bindTest")).length,1,"apply one reviewed sandbox change");
  same(flow.state().options?.entry,undefined,"clear choices");
 });
+
+test("A package review lists all private destinations and only confirms the reviewed run",async()=>{
+ const clock=fakePorts().clock;
+ const note="Stage revision e on docs.example and help.example. Production stays unchanged.";
+ const api=fakeApi({
+   myAccounts:rows({sessionAccountId:"self",accounts:[{accountId:"self"}]}),
+   deployableInventory:rows({records:[{id:"docs",label:"Docs"}]}),
+   deployableDetails:rows({id:"docs",sections:["history"]}),
+   deployableSection:rows({id:"docs",section:"history",revision:"list",records:[{id:"run",label:"Build",note:"Ready"}]}),
+   deployableChange:rows({id:"docs",applied:"build"}),
+ });
+ const call=api.call.bind(api);
+ api.call=async(op,args)=>op==="deployableSection"&&args?.selection==="run"?rows({id:"docs",section:"history",revision:"fresh",records:[{id:"build",label:"Build and stage all candidates",note}]}):call(op,args);
+ const f=generatedFlow(apps[0]!,api,{openHome(){},signOut(){}},{clock});
+ await settled();
+ for(const [action,id] of [["inspect","docs"],["explore","history"],["choose","run"],["choose","build"]] as const){
+   clock.advance(PAUSE_MS);await f.act(action,{},id);
+ }
+ same(f.state().step,"review","requires confirmation");
+ same(f.state().facts?.effect,note,"complete scope");
+ same(api.calls.some(c=>c.includes("deployableChange")),false,"no changes yet");
+ clock.advance(PAUSE_MS);await f.act("apply",{entry:"other"});
+ const calls=api.calls.filter(c=>c.includes("deployableChange"));
+ same(calls.length,1,"one submission");
+ same(["fresh","build","run"].every(v=>calls[0]!.includes(v))&&!calls[0]!.includes("other"),true,"only the issued review");
+});

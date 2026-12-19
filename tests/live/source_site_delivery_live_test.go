@@ -261,4 +261,52 @@ func TestPackagePublicationLive(t *testing.T) {
 			t.Fatal("storefront was not an unbound draft candidate")
 		}
 	})
+	t.Run("generated package placement review", func(t *testing.T) {
+		const doc = "formatVersion: 1\nname: pair\ndeployables:\n  - name: docs\n    path: docs\n    kind: static\n    deployment: {slug: docs}\n  - name: help\n    path: help\n    kind: static\n    deployment: {slug: help}\n"
+		const project = "paired-source"
+		advance := func(c string) {
+			fixture.advance(t, strings.Repeat(c, 40), map[string]string{"memql-package.yaml": doc, "docs/dist/index.html": "Docs " + c, "help/dist/index.html": "Help " + c})
+		}
+		advance("d")
+		one("mutation createPackage", map[string]any{"packageId": project, "accountId": "self", "name": "pair", "sourceKind": "repo", "repoUrl": fixture.repoURL, "repoRef": "main", "credentialId": credential["credentialId"], "autoDeploy": false})
+		run := one("builtin packageDeploy", map[string]any{"packageId": project})
+		one("builtin packageDeploy", map[string]any{"packageId": project, "deploymentId": run["deploymentId"], "confirm": true})
+		current := func() []map[string]any {
+			return owner.mustRows(t, ctx, "sitesForPackage", call(t, "query sitesForPackage", map[string]any{"packageId": project}))
+		}
+		initial := current()
+		if len(initial) != 2 {
+			t.Fatal("missing setup sites")
+		}
+		for _, s := range initial {
+			if s["candidateRef"] == nil || s["candidateRef"] == "" {
+				t.Fatal("missing initial private candidate")
+			}
+			one("mutation promoteSiteCandidate", map[string]any{"siteId": s["id"], "candidateRef": s["candidateRef"]})
+		}
+		before := current()
+		advance("e")
+		next := one("builtin packageDeploy", map[string]any{"packageId": project})
+		args := map[string]any{"accountId": "self", "siteId": bare(before[0]["id"]), "section": "history", "selection": bare(next["deploymentId"])}
+		v := one("builtin deployableSection", args)
+		for _, label := range []string{"Build and stage all candidates", "docs.example.test", "help.example.test"} {
+			if !strings.Contains(fmt.Sprint(v["records"]), label) {
+				t.Fatal("missing complete placement review")
+			}
+		}
+		args["operation"] = "build"
+		args["revision"] = v["revision"]
+		if one("builtin deployableChange", args)["applied"] != "build" {
+			t.Fatal("not staged")
+		}
+		after := current()
+		if len(after) != len(before) {
+			t.Fatal("unexpected site creation")
+		}
+		for i, s := range after {
+			if s["id"] != before[i]["id"] || s["bundleRef"] != before[i]["bundleRef"] || s["status"] != before[i]["status"] || s["candidateRef"] == nil || s["candidateRef"] == "" || s["candidateRef"] == s["bundleRef"] {
+				t.Fatal("unexpected placement change")
+			}
+		}
+	})
 }

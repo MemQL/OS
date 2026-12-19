@@ -506,7 +506,11 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 			if can("deploy") {
 				v.buildProgress(run, source)
 				single := v.buildReport(s, run)
-				if single && state == "awaiting_confirm" && status != "archived" && commit != "" && can("preview") {
+				ready := state == "awaiting_confirm" && status != "archived" && commit != "" && can("preview")
+				if ready && !single && os.Getenv("MEMQL_GENERATED_CHANGES") == "on" {
+					revision = append(revision, r.placementReview(ctx, account, v, s, source, run)...)
+				}
+				if ready && single {
 					v.change(source, "build", "Build and stage", "Build revision "+commit+" and replace the private candidate. Production remains unchanged.", "builtin packageDeploy", map[string]any{"packageId": pkg, "deploymentId": run["id"], "confirm": true})
 				}
 			}
