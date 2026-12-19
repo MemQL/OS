@@ -19,14 +19,29 @@ type Summary struct {
 	Periods []Window `json:"windows"`
 }
 type Window struct {
-	PageStart int               `json:"pageStart,omitempty"`
-	PageTotal int               `json:"pageTotal,omitempty"`
-	NextPages string            `json:"nextPages,omitempty"`
-	Ranks     map[string][]Rank `json:"ranks,omitempty"`
-	ID        string            `json:"interval"`
-	Counters  []Total           `json:"totals"`
-	Series    []Measurement     `json:"measures"`
+	Start         string            `json:"start"`
+	Through       string            `json:"through"`
+	PreviousStart string            `json:"previousStart,omitempty"`
+	PreviousEnd   string            `json:"previousEnd,omitempty"`
+	VisitorPages  *WindowPage       `json:"visitorPages,omitempty"`
+	PageStart     int               `json:"pageStart,omitempty"`
+	PageTotal     int               `json:"pageTotal,omitempty"`
+	NextPages     string            `json:"nextPages,omitempty"`
+	Ranks         map[string][]Rank `json:"ranks,omitempty"`
+	ID            string            `json:"interval"`
+	Counters      []Total           `json:"totals"`
+	Series        []Measurement     `json:"measures"`
 }
+type WindowPage struct {
+	PageStart int    `json:"pageStart,omitempty"`
+	PageTotal int    `json:"pageTotal,omitempty"`
+	NextPages string `json:"nextPages,omitempty"`
+}
+
+func (w *Window) previous(prior Window) {
+	w.PreviousStart, w.PreviousEnd = prior.Start, prior.Through
+}
+
 type Total struct {
 	ID     string   `json:"id"`
 	Label  string   `json:"label"`
@@ -163,21 +178,40 @@ func Report(hours map[time.Time]Hour, now time.Time, metric string) (Summary, er
 	now = now.UTC()
 	for i, window := range f.Periods {
 		previous := windowStart(now, window.ID).Add(-time.Nanosecond)
-		complete := true
+		complete, classified, timed := true, true, true
 		for at := windowStart(previous, window.ID); !at.After(now); at = at.Add(time.Hour) {
 			h := hours[at]
-			if h.Requests == 0 || (metric == "bots" && h.Classified != h.Requests) || (metric == "latency" && !h.hasDurations()) {
+			if h.Requests == 0 {
 				complete = false
 				break
 			}
+			classified = classified && h.Classified == h.Requests
+			timed = timed && h.hasDurations()
 		}
 		if !complete {
 			continue
 		}
+		comparable := func(id string) bool {
+			switch id {
+			case "bots":
+				return classified
+			case "median", "p95":
+				return timed
+			}
+			return true
+		}
 		before, _ := report(hours, previous, metric)
-		for j := range f.Periods[i].Counters {
-			f.Periods[i].Counters[j].Before = before.Periods[i].Counters[j].Value
-			f.Periods[i].Series[j].Before = before.Periods[i].Series[j].Points
+		current, prior := &f.Periods[i], before.Periods[i]
+		for j, c := range current.Counters {
+			if comparable(c.ID) {
+				current.Counters[j].Before = prior.Counters[j].Value
+			}
+		}
+		for j, measure := range current.Series {
+			if comparable(measure.ID) {
+				current.Series[j].Before = prior.Series[j].Points
+				current.previous(prior)
+			}
 		}
 	}
 	return f, nil
@@ -202,6 +236,8 @@ func report(hours map[time.Time]Hour, now time.Time, metric string) (Summary, er
 		buckets := make([]Hour, p.n)
 		labels := make([]string, p.n)
 		start := windowStart(now, p.id)
+		period.Start = start.Format(time.RFC3339)
+		period.Through = now.Format(time.RFC3339)
 		var total Hour
 		for i := range labels {
 			labels[i] = start.AddDate(0, 0, i).Format("02 Jan")
@@ -234,6 +270,18 @@ func report(hours map[time.Time]Hour, now time.Time, metric string) (Summary, er
 				s.Points = append(s.Points, Bucket{At: labels[i], Value: b.value(k)})
 			}
 			period.Series = append(period.Series, s)
+		}
+		// Calculate every tile from this same snapshot. Only the requested
+		// series goes over the wire. Keep the selected counters first.
+		for _, k := range []string{"requests", "errors", "missing", "p95", "median", "bytes", "bots"} {
+			if k == metric || metric == "latency" && (k == "median" || k == "p95") {
+				continue
+			}
+			counter := Total{ID: k, Label: names[k], Value: total.value(k)}
+			if k == "median" || k == "p95" {
+				counter.Unit = "ms"
+			}
+			period.Counters = append(period.Counters, counter)
 		}
 		f.Periods = append(f.Periods, period)
 	}

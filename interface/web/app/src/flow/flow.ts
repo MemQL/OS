@@ -9,6 +9,8 @@ import { formProblems, submission } from "./forms";
 import { createGate, type Gate } from "./gate";
 
 export interface Flow {
+  /** Release timers when the owning page leaves this flow. */
+  dispose?():void;
   state(): FlowState;
   /**
    * Does what the action does, when it belongs to the current step; otherwise

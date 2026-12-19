@@ -98,7 +98,29 @@ func (p *publisher) inventoryCall(op string) func(context.Context, map[string]an
 		var data any
 		switch op {
 		case "inventory":
-			data, err = r.list(ctx, account, siteText(args, "after"))
+			var page inventoryPage
+			page, err = r.list(ctx, account, siteText(args, "after"))
+			data = page
+			if metric := siteText(args, "metric"); metric != "" && err == nil {
+				if metric != "visitors" && metric != "visits" && metric != "views" {
+					return nil, memql.ErrInvalidArgument
+				}
+				out := map[string]any{"records": page.Records, "next": page.Next, "coverage": "Visitor analytics unavailable."}
+				if p.overview != nil && len(page.Records) > 0 {
+					ids := make([]string, len(page.Records))
+					for i, site := range page.Records {
+						ids[i] = site.ID
+					}
+					overview, readErr := p.overview(ctx, account, ids, metric)
+					if readErr != nil {
+						return nil, readErr
+					}
+					for _, k := range []string{"coverage", "updated", "summary"} {
+						out[k] = overview[k]
+					}
+				}
+				data = out
+			}
 		case "details":
 			data, err = r.one(ctx, account, siteText(args, "siteId"), "")
 		case "section", "change":

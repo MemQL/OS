@@ -24,6 +24,7 @@ import (
 
 type publisher struct {
 	reviewDB func() *sql.DB
+	overview func(context.Context, string, []string, string) (map[string]any, error)
 	health   func(context.Context, string, string, string, string) (map[string]any, error)
 	build    build.BuildFunc
 	engine   memql.IntegrationEngineAccess

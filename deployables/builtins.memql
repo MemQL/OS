@@ -156,6 +156,7 @@ builtin customDomainReconcile {
 builtin deployableInventory {
   accountId string! @description("Account to read.")
   after string @description("Last hostname of the preceding page.")
+  metric string @description("Optional consented visitor, visit or view overview for this page.")
 }
 
 @executor("integration.packages.details")

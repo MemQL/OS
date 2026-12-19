@@ -777,3 +777,15 @@ test("figures: five short totals share a row in a full desktop collection",()=>{
    ok(tiles.every(el=>el.offsetTop===tiles[0]!.offsetTop && el.scrollWidth<=el.clientWidth),"fit all five at "+box.clientWidth);
  } finally { unstage(); }
 });
+
+test("a comparison names the previous date in the keyboard readout and table and refuses unequal series",()=>{
+ try{
+ const data=small(p=>{p.series![0]!.before![0]!.at="12 Dec";});
+ const {box}=drawFigures("tiles",1280,data);
+ plots(box)[0]!.focus();
+ ok(box.querySelector(".mi-readout")!.textContent!.includes("12 Dec"),"comparison date missing");
+ ok(box.querySelectorAll("table")[1]!.textContent!.includes("12 Dec"),"table date missing");
+ const wrong=small(p=>{p.series![0]!.before!.pop();});
+ same(drawFigures("tiles",1280,wrong).box.querySelectorAll("svg .mi-before").length,0,"misaligned history");
+ }finally{unstage();}
+});

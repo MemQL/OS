@@ -126,6 +126,8 @@ test("audience period drives rankings, refuses invented categories and clears af
  await settled();clock.advance(PAUSE_MS);await flow.act("inspect",{},"one");clock.advance(PAUSE_MS);await flow.act("measure");clock.advance(PAUSE_MS);
  await flow.act("audience");
  same(flow.state().step,"audience","open");
+ same(flow.state().items?.[0]?.note,"8","seven days by default");
+ await flow.act("selectPeriod",{period:"day"});
  same(flow.state().items?.[0]?.note,"3","daily views");
  await flow.act("selectPeriod",{period:"week"});
  same(flow.state().items?.[0]?.note,"8","weekly views");
@@ -231,4 +233,56 @@ test("generated action groups require an offered reason before confirmation",asy
  same(flow.state().step,"review","confirm the reason");
  await act("apply");
  same(api.calls.some(call=>call.includes('selection: "one", operation: "declineReview.profanity", revision: "v2"')),true,"scoped decision");
+});
+
+test("generated statistics keep the selected comparison, automatically refresh and stop on exit",async()=>{
+ const clock=fakePorts().clock;
+ const window=(interval:string)=>({interval,totals:[{id:"errors",label:"Errors",value:1,before:0}],measures:[{id:"errors",label:"Errors",points:[{at:"Fri",value:1}],before:[{at:"Thu",value:0}]}],start:"2026-12-12T00:00:00Z",through:"2026-12-18T11:23:00Z",previousStart:"2026-12-05T00:00:00Z",previousEnd:"2026-12-11T23:59:59Z"});
+ const api=fakeApi({myAccounts:rows({sessionAccountId:"self",accounts:[{accountId:"self"}]}),deployableInventory:rows({records:[{id:"one",label:"Site"}]}),deployableDetails:rows({id:"one"}),deployableHealth:rows({id:"one",summary:{windows:[window("day"),window("week")]}})});
+ const flow=generatedFlow(apps[0]!,api,{openHome(){},signOut(){}},{clock});
+ await settled();
+ clock.advance(PAUSE_MS);await flow.act("inspect",{},"one");
+ clock.advance(PAUSE_MS);await flow.act("measure");
+ same((flow.state().pieces?.figures as {period:string}).period,"week","default to seven days");
+ same(flow.state().facts?.comparison?.includes("05 Dec 2026"),true,"shows the previous dates");
+ clock.advance(PAUSE_MS);await flow.act("selectCounter",{counter:"errors"});
+ same(flow.state().values.metric,"errors","health tile drives the measure");
+ await flow.act("selectPeriod",{period:"day"});
+ const calls=api.calls.length;
+ clock.advance(299999);await settled();same(api.calls.length,calls,"not yet");
+ clock.advance(1);await settled();same(api.calls.length,calls+2,"scope plus one refresh");
+ same(flow.state().values.metric,"errors","retains selection");
+ clock.advance(PAUSE_MS);await flow.act("record");
+ const stopped=api.calls.length;clock.advance(910000);await settled();
+ same(api.calls.length,stopped,"no background reads on details");
+});
+
+test("the account overview shows only declared sites and keeps missing data separate from zero",async()=>{
+ const clock=fakePorts().clock;
+ const api=fakeApi({myAccounts:rows({sessionAccountId:"self",accounts:[{accountId:"self"}]}),deployableInventory:rows({records:[{id:"one",label:"Site"},{id:"two",label:"Second"}],summary:{windows:[{interval:"week",totals:[{id:"visitors",value:2}],measures:[],ranks:{sites:[{label:"other",count:90},{label:"one",count:2}]}}]}})});
+ const flow=generatedFlow(apps[0]!,api,{openHome(){},signOut(){}},{clock});
+ await settled();clock.advance(PAUSE_MS);
+ await flow.act("selectOverview",{overview:"visitors"});
+ same(flow.state().items?.map(r=>[r.label,r.note]),[["Site","2 visitors"],["Second","No observations"]],"restricted ranking");
+ same((flow.state().pieces?.figures as {period:string}).period,"week","account chart");
+});
+
+test("overview filters never grant access and the period is the only saved report preference",async()=>{
+ const clock=fakePorts().clock, saved:string[]=[];
+ let visible=false;
+ const api=fakeApi({myAccounts:rows({sessionAccountId:"self",accounts:[{accountId:"self"}]}),deployableInventory:rows({records:[{id:"one",label:"Site"},{id:"two",label:"Second"}],summary:{windows:[{interval:"week",totals:[],measures:[],ranks:{sites:[{label:"one",count:2}]}},{interval:"day",totals:[],measures:[],ranks:{sites:[]}}]}})});
+ const flow=generatedFlow(apps[0]!,api,{openHome(){},signOut(){}},{clock,reports:{period:()=>"day",remember:v=>saved.push(v),visible:()=>visible}});
+ await settled();clock.advance(PAUSE_MS);
+ await flow.act("selectOverview",{overview:"visitors"});
+ same((flow.state().pieces?.figures as {period:string}).period,"day","restored preference");
+ await flow.act("selectPeriod",{period:"week"});
+ await flow.act("filterSites",{filter:"measured"});
+ same(flow.state().items?.map(v=>v.id),["one"],"only observed sites");
+ same(saved,["week"],"no site or metric stored");
+ const n=api.calls.length;
+ clock.advance(900000);await settled();
+ await flow.act("traffic",{},"two");
+ same(api.calls.length,n,"neither hidden refresh nor forged drill-down");
+ visible=true;flow.dispose?.();clock.advance(900000);await settled();
+ same(api.calls.length,n,"no refresh after disposal");
 });

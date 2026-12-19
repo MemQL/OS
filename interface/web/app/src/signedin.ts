@@ -111,6 +111,7 @@ export function startSignedIn(
   const clear = () => {
     picking?.stop();
     picking = undefined;
+    shown?.flow.dispose?.();
     shown?.loading?.destroy();
     shown?.drawing?.destroy();
     shown = undefined;
@@ -422,7 +423,13 @@ export function startSignedIn(
       when(() => {
         if (loaded) pickAgain(loaded, p, back, back === "/" && p.card === "checkin");
       })();
-    const flow = app ? generatedFlow(app, api, { ownHost:deps.ownHost, leave:(address)=>when(()=>deps.leave(address))(), openHome: goTo("/"), signOut: signOutOf(mine) }, options) :
+    const flow = app ? generatedFlow(app, api, { ownHost:deps.ownHost, leave:(address)=>when(()=>deps.leave(address))(), openHome: goTo("/"), signOut: signOutOf(mine) }, {
+      ...options, reports:{
+        period:()=>localStorage.getItem("memql.interface.period."+app.screen),
+        remember:value=>localStorage.setItem("memql.interface.period."+app.screen,value),
+        visible:()=>!document.hidden,
+      },
+    }) :
       sandbox && link !== null
         ? sandboxFlow(api, link, { leave: (address) => when(() => deps.leave(address))(), openHome: goTo("/"), signOut: signOutOf(mine) }, { clock: deps.clock })
         : screens

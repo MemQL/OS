@@ -24,7 +24,7 @@ type readModel struct {
 		Groups            []screen.Fact
 	}
 	Screen, Path, Label, Resource, Inventory, Details, Statistics, Record, Plural, Measure string
-	Fields, Metrics, Audience, Dimensions                                                  []screen.Fact
+	Fields, Metrics, Audience, Overview, Dimensions                                        []screen.Fact
 }
 
 func init() {
@@ -77,6 +77,8 @@ func (a readModel) contents() screen.Contents {
 		}
 		return opts
 	}
+	reportFacts := []screen.Fact{{ID: "range", Label: "Period (UTC)"}, {ID: "comparison", Label: "Previous period"}, {ID: "coverage", Label: "Coverage"}, {ID: "updated", Label: "Last reading (UTC)"}, {ID: "refresh", Label: "Automatic refresh"}}
+	siteFacts := append([]screen.Fact{{ID: "hostname", Label: a.Record}}, reportFacts...)
 	var choices []screen.FieldOption
 	for _, m := range a.Metrics {
 		choices = append(choices, screen.FieldOption{ID: m.ID, Label: m.Label})
@@ -91,22 +93,27 @@ func (a readModel) contents() screen.Contents {
 		"quarter": "90 days", "twelve-months": "12 months", "before": "Previous period", "change": "Change", "reference": "Reference",
 	}, Steps: []screen.Step{
 		{ID: "loading", Title: "Loading", Busy: true},
-		{ID: "inventory", Title: a.Label, Collection: &screen.Collection{ID: "records", Label: a.Plural, Empty: "Nothing available in this account.", Actions: []screen.Action{action("inspect", "Open", "secondary")}}, Actions: []screen.Action{action("next", "Next", "secondary"), action("first", "First page", "secondary"), refresh, home}},
+		{ID: "inventory", Title: a.Label,
+			Fields: []screen.Field{{ID: "overview", Kind: "choice", Label: "Measure", Options: options(a.Overview), Does: "selectOverview"},
+				{ID: "filter", Kind: "choice", Label: "Website list", Options: []screen.FieldOption{{ID: "all", Label: "All websites"}, {ID: "measured", Label: "With observations"}}, Does: "filterSites"}},
+			Facts:      reportFacts,
+			Figures:    &screen.Piece{ID: "overview-history", Label: "Website statistics", Empty: "Select a measure to compare websites."},
+			Collection: &screen.Collection{ID: "records", Label: a.Plural, Empty: "No websites match this selection.", Actions: []screen.Action{action("inspect", "Open", "secondary"), action("traffic", "Statistics", "secondary")}}, Actions: []screen.Action{action("next", "Next", "secondary"), action("first", "First page", "secondary"), refresh, home}},
 		{ID: "details", Title: a.Record, Facts: a.Fields, Collection: &screen.Collection{ID: "sections", Label: "Explore", Empty: "No additional sections available.", Actions: []screen.Action{action("explore", "Open", "secondary")}}, Actions: []screen.Action{action("measure", a.Measure, "primary"), back, refresh, home}},
 		section,
 		{ID: "edit", Title: "Public setting", Facts: []screen.Fact{{ID: "hostname", Label: a.Record}, {ID: "change", Label: "Change"}, {ID: "effect", Label: "Effect"}}, Fields: []screen.Field{{ID: "field", Label: "Name", Kind: "text", Required: true, Validation: "settingName", Hint: "Start with a letter. Use letters, digits or underscores."}, {ID: "entry", Label: "Public value", Kind: "text", Required: true, Validation: "publicValue", Hint: "Up to 128 letters, digits, dots, dashes, underscores, colons or slashes."}}, Notices: []screen.Notice{{ID: "invalid", Tone: "problem", Text: "Check the setting name and public value."}}, Actions: []screen.Action{action("prepare", "Review", "primary"), action("cancel", "Cancel", "secondary")}},
 		{ID: "domain", Title: "Add domain", Facts: []screen.Fact{{ID: "hostname", Label: a.Record}, {ID: "effect", Label: "Effect"}}, Fields: []screen.Field{{ID: "entry", Label: "Hostname", Kind: "text", Required: true, Validation: "hostname", Hint: "Enter the complete hostname without a protocol or path."}}, Notices: []screen.Notice{{ID: "invalid", Tone: "problem", Text: "Check the domain name."}}, Actions: []screen.Action{action("prepare", "Review", "primary"), action("cancel", "Cancel", "secondary")}},
 		{ID: "value", Title: "Choose destination", Facts: []screen.Fact{{ID: "hostname", Label: a.Record}, {ID: "change", Label: "Change"}, {ID: "effect", Label: "Effect"}}, Fields: []screen.Field{{ID: "entry", Label: "Store ID", Kind: "text", Required: true, Validation: "storeId"}}, Notices: []screen.Notice{{ID: "invalid", Tone: "problem", Text: "Use the short ID of an existing store."}}, Actions: []screen.Action{action("prepare", "Review", "primary"), action("cancel", "Cancel", "secondary")}},
 		{ID: "review", Title: "Review change", Lead: "Confirm only after checking the website and the effect below.", Facts: []screen.Fact{{ID: "hostname", Label: a.Record}, {ID: "change", Label: "Change"}, {ID: "effect", Label: "Effect"}, {ID: "input", Label: "New value"}}, Actions: []screen.Action{action("apply", "Confirm change", "primary"), action("cancel", "Cancel", "secondary"), home}},
-		{ID: "statistics", Title: a.Measure, Facts: []screen.Fact{{ID: "hostname", Label: a.Record}, {ID: "coverage", Label: "Coverage"}, {ID: "updated", Label: "Last reading (UTC)"}},
+		{ID: "statistics", Title: a.Measure, Facts: siteFacts,
 			Fields:  []screen.Field{{ID: "metric", Kind: "choice", Label: "Metric", Options: choices, Does: "selectMetric"}},
 			Figures: &screen.Piece{ID: "history", Label: "History", Empty: "Measurements unavailable."}, Actions: []screen.Action{action("audience", "Visitor statistics", "primary"), action("record", "Back to details", "secondary"), refresh, home}},
-		{ID: "audience", Title: "Visitor statistics", Facts: []screen.Fact{{ID: "hostname", Label: a.Record}, {ID: "coverage", Label: "Coverage"}, {ID: "updated", Label: "Last reading (UTC)"}},
+		{ID: "audience", Title: "Visitor statistics", Facts: siteFacts,
 			Fields:     []screen.Field{{ID: "metric", Kind: "choice", Label: "Metric", Options: options(a.Audience), Does: "selectMetric"}, {ID: "dimension", Kind: "choice", Label: "Breakdown", Options: options(a.Dimensions), Does: "selectDimension"}},
 			Figures:    &screen.Piece{ID: "history", Label: "Trend", Empty: "No consented measurements available."},
 			Collection: &screen.Collection{ID: "rankings", Label: "Top results", Empty: "No breakdown for this period.", Actions: []screen.Action{action("drill", "View trend", "secondary"), action("pagesnext", "More pages", "secondary"), action("pagesfirst", "First page", "secondary")}},
 			Actions:    []screen.Action{action("health", "Request health", "primary"), action("record", "Back to details", "secondary"), refresh, home}},
-		{ID: "trend", Title: "Breakdown trend", Facts: []screen.Fact{{ID: "hostname", Label: a.Record}, {ID: "category", Label: "Breakdown"}, {ID: "result", Label: "Selection"}, {ID: "range", Label: "Period"}, {ID: "coverage", Label: "Coverage"}}, Figures: &screen.Piece{ID: "trend-history", Label: "Trend", Empty: "No observations for this period."}, Actions: []screen.Action{action("breakdowns", "Back to visitor statistics", "primary"), home}},
+		{ID: "trend", Title: "Breakdown trend", Facts: []screen.Fact{{ID: "hostname", Label: a.Record}, {ID: "category", Label: "Breakdown"}, {ID: "result", Label: "Selection"}, {ID: "range", Label: "Period (UTC)"}, {ID: "comparison", Label: "Previous period"}, {ID: "coverage", Label: "Coverage"}}, Figures: &screen.Piece{ID: "trend-history", Label: "Trend", Empty: "No observations for this period."}, Actions: []screen.Action{action("breakdowns", "Back to visitor statistics", "primary"), home}},
 		{ID: "problem", Title: "Unable to load", Notices: []screen.Notice{{ID: "server", Tone: "problem", Text: "Check the current state before trying again."}, {ID: "unreachable", Tone: "problem", Text: "Check your connection."}, {ID: "refused", Tone: "problem", Text: "Access is unavailable in this account."}}, Actions: []screen.Action{action("load", "Try again", "primary"), home}},
 	}}
 }

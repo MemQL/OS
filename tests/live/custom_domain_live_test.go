@@ -306,6 +306,9 @@ func TestCustomDomainLive(t *testing.T) {
 		if _, err := exec(viewer, "builtin deployableInventory", inventory); err == nil {
 			t.Fatal("outsider saw inventory")
 		}
+		if _, err := exec(viewer, "builtin deployableInventory", map[string]any{"accountId": "self", "metric": "visitors"}); err == nil {
+			t.Fatal("outsider saw overview")
+		}
 		if _, err := exec(viewer, "builtin deployableSection", section); err == nil {
 			t.Fatal("outsider saw controls")
 		}
@@ -319,6 +322,9 @@ func TestCustomDomainLive(t *testing.T) {
 	viewer.connect(t, ctx, api)
 	if records := fmt.Sprint(one(viewer, "builtin deployableInventory", inventory)["records"]); !strings.Contains(records, siteID) {
 		t.Fatal("inventory lacks standalone site")
+	}
+	if one(viewer, "builtin deployableInventory", map[string]any{"accountId": "self", "metric": "visitors"})["coverage"] == nil {
+		t.Fatal("no overview coverage")
 	}
 	if _, err := exec(viewer, "builtin deployableChange", change); err == nil {
 		t.Fatal("viewer changed live status")

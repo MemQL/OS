@@ -28,6 +28,9 @@ func wireHealth(w *app.Wiring, p *publisher, h *sites.Handler) error {
 	}
 	store := health.Store{DB: open().DB, Writer: id.NewShortId()}
 	if p != nil {
+		if os.Getenv("MEMQL_CONSENTED_AUDIENCE") == "on" {
+			p.overview = store.ReadOverview
+		}
 		p.health = func(ctx context.Context, account, site, metric, after string) (map[string]any, error) {
 			if health.AudienceMetric(metric) {
 				if os.Getenv("MEMQL_CONSENTED_AUDIENCE") != "on" {

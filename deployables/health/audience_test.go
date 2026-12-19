@@ -171,3 +171,47 @@ func TestComparableYearAndEarlierDailyTraffic(t *testing.T) {
 		t.Fatal("14 observed dates must allow two 7-day windows")
 	}
 }
+
+func TestVisitorRanksDoNotConfuseViewsOrVisitsWithPeople(t *testing.T) {
+	now := time.Date(2026, 12, 19, 12, 12, 0, 0, time.UTC)
+	var rows []View
+	for i := 0; i < 3; i++ {
+		rows = append(rows, View{At: now.Add(time.Duration(i-3) * time.Hour), Page: "/cart", Visitor: "returning", Source: "Direct"})
+	}
+	for _, who := range []string{"one", "two"} {
+		rows = append(rows, View{At: now, Page: "/", Visitor: who, Source: "Google"})
+	}
+	data, err := AudienceReport(rows, now, "visitors")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := data.Periods[0].Ranks
+	for dim, label := range map[string]string{"page-visitors": "/", "source-visitors": "Google"} {
+		if len(d[dim]) != 2 || d[dim][0].Label != label || d[dim][0].Count != 2 || d[dim][1].Count != 1 || d[dim][1].Trend[20] != 1 {
+			t.Fatal(dim)
+		}
+	}
+	if d["pages"][0].Count != 3 || d["sources"][0].Count != 3 {
+		t.Fatal("lost existing units")
+	}
+}
+
+func TestVisitorPageContinuationIsIndependent(t *testing.T) {
+	now := time.Date(2026, 12, 19, 11, 0, 0, 0, time.UTC)
+	var rows []View
+	for i := 0; i < 120; i++ {
+		rows = append(rows, View{At: now, Visitor: "one", Page: fmt.Sprintf("/products/p%03d", i)})
+	}
+	s, err := audiencePage(rows, now, "visitors", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := s.Periods[0].VisitorPages
+	if page == nil || page.NextPages == "" {
+		t.Fatal("no continuation")
+	}
+	s, err = audiencePage(rows, now, "visitors", page.NextPages)
+	if err != nil || s.Periods[0].PageStart != 0 || s.Periods[0].VisitorPages.PageStart != 99 || len(s.Periods[0].Ranks["page-visitors"]) != 21 {
+		t.Fatal("wrong cursor scope")
+	}
+}

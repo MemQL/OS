@@ -1346,6 +1346,72 @@
         {
           "id": "inventory",
           "title": "Deployables",
+          "facts": [
+            {
+              "id": "range",
+              "label": "Period (UTC)"
+            },
+            {
+              "id": "comparison",
+              "label": "Previous period"
+            },
+            {
+              "id": "coverage",
+              "label": "Coverage"
+            },
+            {
+              "id": "updated",
+              "label": "Last reading (UTC)"
+            },
+            {
+              "id": "refresh",
+              "label": "Automatic refresh"
+            }
+          ],
+          "fields": [
+            {
+              "id": "overview",
+              "label": "Measure",
+              "kind": "choice",
+              "required": false,
+              "options": [
+                {
+                  "id": "list",
+                  "label": "Directory"
+                },
+                {
+                  "id": "visitors",
+                  "label": "Visitors"
+                },
+                {
+                  "id": "visits",
+                  "label": "Visits"
+                },
+                {
+                  "id": "views",
+                  "label": "Page views"
+                }
+              ],
+              "does": "selectOverview"
+            },
+            {
+              "id": "filter",
+              "label": "Website list",
+              "kind": "choice",
+              "required": false,
+              "options": [
+                {
+                  "id": "all",
+                  "label": "All websites"
+                },
+                {
+                  "id": "measured",
+                  "label": "With observations"
+                }
+              ],
+              "does": "filterSites"
+            }
+          ],
           "actions": [
             {
               "id": "next",
@@ -1375,15 +1441,26 @@
           "collection": {
             "id": "records",
             "label": "Websites",
-            "empty": "Nothing available in this account.",
+            "empty": "No websites match this selection.",
             "actions": [
               {
                 "id": "inspect",
                 "label": "Open",
                 "weight": "secondary",
                 "does": "inspect"
+              },
+              {
+                "id": "traffic",
+                "label": "Statistics",
+                "weight": "secondary",
+                "does": "traffic"
               }
             ]
+          },
+          "figures": {
+            "id": "overview-history",
+            "label": "Website statistics",
+            "empty": "Select a measure to compare websites."
           }
         },
         {
@@ -1724,12 +1801,24 @@
               "label": "Website"
             },
             {
+              "id": "range",
+              "label": "Period (UTC)"
+            },
+            {
+              "id": "comparison",
+              "label": "Previous period"
+            },
+            {
               "id": "coverage",
               "label": "Coverage"
             },
             {
               "id": "updated",
               "label": "Last reading (UTC)"
+            },
+            {
+              "id": "refresh",
+              "label": "Automatic refresh"
             }
           ],
           "fields": [
@@ -1808,12 +1897,24 @@
               "label": "Website"
             },
             {
+              "id": "range",
+              "label": "Period (UTC)"
+            },
+            {
+              "id": "comparison",
+              "label": "Previous period"
+            },
+            {
               "id": "coverage",
               "label": "Coverage"
             },
             {
               "id": "updated",
               "label": "Last reading (UTC)"
+            },
+            {
+              "id": "refresh",
+              "label": "Automatic refresh"
             }
           ],
           "fields": [
@@ -1859,6 +1960,14 @@
                 {
                   "id": "sources",
                   "label": "Sources by visits"
+                },
+                {
+                  "id": "page-visitors",
+                  "label": "Pages by visitors"
+                },
+                {
+                  "id": "source-visitors",
+                  "label": "Sources by visitors"
                 },
                 {
                   "id": "devices",
@@ -1955,7 +2064,11 @@
             },
             {
               "id": "range",
-              "label": "Period"
+              "label": "Period (UTC)"
+            },
+            {
+              "id": "comparison",
+              "label": "Previous period"
             },
             {
               "id": "coverage",

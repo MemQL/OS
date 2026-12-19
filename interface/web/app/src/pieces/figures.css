@@ -15,6 +15,17 @@
     min-inline-size: 0;
   }
 
+  /* Keep context above charts concise at a desk and readable on a phone. */
+  :scope:has(.mi-figures) .mi-facts[data-role="facts"] {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+    gap: var(--mi-space-3) var(--mi-space-5);
+  }
+  :scope:has(.mi-figures) .mi-facts[data-role="facts"] dd {
+    font-size: var(--mi-size-small);
+    font-weight: normal;
+    overflow-wrap: anywhere;
+  }
   .mi-figures-drawn { gap: var(--mi-space-5); }
 
   /* Tiles: as many columns of at least 10rem as fit. */
@@ -35,6 +46,12 @@
     }
   }
 
+  @container (min-width: 38rem) {
+    .mi-tiles:has(> :nth-child(7):last-child) {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  }
+
   .mi-tile,
   .mi-card {
     display: flex;
@@ -45,6 +62,14 @@
     background-color: var(--mi-c-surface);
     border: var(--mi-line) solid var(--mi-c-line);
     border-radius: var(--mi-radius-panel);
+  }
+
+  .mi-prior-total {
+    display: block;
+    font-size: .85em;
+    font-weight: normal;
+    overflow-wrap: anywhere;
+    margin-block-start: var(--mi-space-1);
   }
 
   .mi-tile:has(.mi-counter-button) { padding: 0; }

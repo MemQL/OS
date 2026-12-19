@@ -61,9 +61,17 @@
       { "id": "depth", "label": "Views per visit" },
       { "id": "bounce", "label": "Bounce rate" }
     ],
+    "overview": [
+      { "id": "list", "label": "Directory" },
+      { "id": "visitors", "label": "Visitors" },
+      { "id": "visits", "label": "Visits" },
+      { "id": "views", "label": "Page views" }
+    ],
     "dimensions": [
       { "id": "pages", "label": "Pages by views" },
       { "id": "sources", "label": "Sources by visits" },
+      { "id": "page-visitors", "label": "Pages by visitors" },
+      { "id": "source-visitors", "label": "Sources by visitors" },
       { "id": "devices", "label": "Devices by visitors" },
       { "id": "browsers", "label": "Browsers by visitors" },
       { "id": "countries", "label": "Countries by visitors" },

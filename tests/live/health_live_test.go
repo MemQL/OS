@@ -189,3 +189,31 @@ func TestAudienceLive(t *testing.T) {
 		}
 	}
 }
+
+func TestAudienceOverviewLive(t *testing.T) {
+	if os.Getenv("LIVE_SITES_HTTP") == "" {
+		t.Fatal("requires isolated nodes")
+	}
+	db := sql.OpenDB(pgdriver.NewConnector(pgdriver.WithDSN(os.Getenv("MEMQL_DATABASE_DSN"))))
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	ctx := context.Background()
+	if _, err := db.ExecContext(ctx, "CREATE TEMP TABLE deployables_audience(account_id text, site_id text, at timestamptz, visitor text, event text, page text, source text, device text, browser text, os text, country text)"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO deployables_audience SELECT a,s,now(), 'same','one','/','Direct','Mobile','Safari','iOS','' FROM (values ('a','first'),('a','second'),('a','hidden'),('b','first')) AS sites(a,s)`); err != nil {
+		t.Fatal(err)
+	}
+	store := health.Store{DB: db}
+	data, err := store.ReadOverview(ctx, "a", []string{"first", "second"}, "visitors")
+	if err != nil {
+		t.Fatal(err)
+	}
+	day := data["summary"].(health.Summary).Periods[0]
+	if len(day.Counters) != 3 || *day.Counters[0].Value != 2 || len(day.Ranks["sites"]) != 2 || len(day.Ranks["pages"]) != 0 {
+		t.Fatal("scope or counters")
+	}
+	if _, err = store.ReadOverview(ctx, "a", nil, "visitors"); err == nil {
+		t.Fatal("missing scope")
+	}
+}

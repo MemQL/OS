@@ -108,7 +108,7 @@ function readSeries(v: unknown): Series | null {
   const points = each(v.points, readPoint);
   const before = v.before === undefined ? [] : each(v.before, readPoint);
   if (unit === undefined || !points || !points.length || !before) return null;
-  return { id: v.id, label: v.label, unit, points, before: before.length ? before : null };
+  return { id: v.id, label: v.label, unit, points, before: before.length === points.length && hasValue(before) ? before : null };
 }
 
 /** The figures, read defensively: null when they cannot be read. */
@@ -431,7 +431,10 @@ export const figures: DrawPiece = (input: PieceInput) => {
         for (const s of period.series) {
           const at = (p: Point[]) => (p[i] ? number(p[i]!.value, s.unit, true) : "");
           row.push(at(s.points));
-          if (s.before) row.push(at(s.before));
+          if (s.before) {
+            const label = s.before[i]?.at;
+            row.push(label && label !== s.points[i]?.at ? label + " · " + at(s.before) : at(s.before));
+          }
         }
         rows.push(row);
       }
@@ -449,6 +452,10 @@ export const figures: DrawPiece = (input: PieceInput) => {
       const c = labels[i]!;
       s.figure.textContent = number(c.value, c.unit);
       s.change.replaceChildren(...changeElement(c));
+      if (data?.rememberPeriod && c.before !== null) {
+        const previous = el("span", "mi-prior-total", word("before") + " " + number(c.before,c.unit));
+        s.change.append(previous);
+      }
       const label = s.figure.previousElementSibling ?? s.figure.closest(".mi-fact")?.querySelector("dt");
       if (label) label.textContent = c.label;
     });
@@ -468,7 +475,7 @@ export const figures: DrawPiece = (input: PieceInput) => {
         c.figure.replaceChildren(number(last < 0 ? null : s.points[last]!.value, s.unit));
         if (last >= 0) c.figure.append(el("span", "mi-figure-at", ` · ${s.points[last]!.at}`));
       }
-      const entries: LegendEntry[] = drawn.length > 1 ? drawn.map((s, k) => ({ label: s.label, series: (c.series[k]! % 8) + 1, line: true })) : [];
+      const entries: LegendEntry[] = drawn.length > 1 || (data?.rememberPeriod && drawn.some(s => hasValue(s.before))) ? drawn.map((s, k) => ({ label: s.label, series: (c.series[k]! % 8) + 1, line: true })) : [];
       if (drawn.some((s) => hasValue(s.before))) entries.push({ label: word("before"), before: true });
       c.legend.replaceChildren(...(entries.length ? [legend(entries)] : []));
       const values = drawn.flatMap((s) => [...s.points, ...(s.before ?? [])].map((p) => p.value));
@@ -596,7 +603,10 @@ export const figures: DrawPiece = (input: PieceInput) => {
             const series = c.drawn[s]!;
             const p = series.points[i]!;
             const said = `${p.at} · ${series.label} ${number(p.value, series.unit, true)}`;
-            return series.before ? `${said} · ${word("before")} ${number(series.before[i]?.value ?? null, series.unit, true)}` : said;
+            const prior = series.before?.[i];
+            if (!prior) return said;
+            const date = prior.at && prior.at !== p.at ? prior.at + " · " : "";
+            return `${said} · ${word("before")} ${date}${number(prior.value, series.unit, true)}`;
           },
         });
         c.plot.before(c.readout.element);
@@ -659,7 +669,7 @@ export const figures: DrawPiece = (input: PieceInput) => {
     element: root,
     update(next) {
       data = read(next);
-      if (data && !data.periods.some((p) => p.id === chosen)) chosen = data.first;
+      if (data && (data.rememberPeriod || !data.periods.some((p) => p.id === chosen))) chosen = data.first;
       render();
     },
     destroy() {

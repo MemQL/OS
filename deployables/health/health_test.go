@@ -131,3 +131,41 @@ func TestAnnualComparisonAndMissingLatency(t *testing.T) {
 		t.Fatal("incomplete latency history compared")
 	}
 }
+
+func TestDashboardObservations(t *testing.T) {
+	now := time.Date(2026, 12, 20, 11, 33, 0, 0, time.UTC)
+	hours := map[time.Time]Hour{}
+	for i := 0; i < 48; i++ {
+		var h Hour
+		h.Add(200, 2, 5*time.Millisecond)
+		if i != 31 {
+			h.Classified = 1
+		}
+		hours[now.Truncate(time.Hour).Add(-time.Duration(i)*time.Hour)] = h
+	}
+	f, err := Report(hours, now, "requests")
+	if err != nil {
+		t.Fatal(err)
+	}
+	day := f.Periods[0]
+	if len(day.Counters) != 7 || len(day.Series) != 1 {
+		t.Fatal("want all tiles and only requested line")
+	}
+	want := map[string]float64{"requests": 24, "errors": 0, "missing": 0, "median": 8, "p95": 8, "bytes": 48, "bots": 0}
+	for _, c := range day.Counters {
+		v, ok := want[c.ID]
+		if !ok || c.Value == nil || *c.Value != v || (c.ID == "bots") != (c.Before == nil) {
+			t.Fatal(c.ID)
+		}
+		delete(want, c.ID)
+	}
+	raw, _ := json.Marshal(day)
+	var window struct{ Start, Through, PreviousStart, PreviousEnd string }
+	json.Unmarshal(raw, &window)
+	if window.Start != "2026-12-19T12:00:00Z" || window.Through != "2026-12-20T11:33:00Z" || window.PreviousStart != "2026-12-18T12:00:00Z" || window.PreviousEnd != "2026-12-19T11:59:59Z" {
+		t.Fatal(window)
+	}
+	if f.Periods[1].Counters[0].Before != nil {
+		t.Fatal("partial week compared")
+	}
+}
