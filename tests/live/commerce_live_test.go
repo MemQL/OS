@@ -4,8 +4,11 @@ package live
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -51,6 +54,16 @@ func TestCommerceLive(t *testing.T) {
 		}
 		return rows[0]
 	}
+	if _, err := owner.queries.ExecuteNamed(ctx, name, call(t, "builtin "+name, args)); err == nil {
+		t.Fatal("implicit owner sales")
+	}
+	me := owner.mustRows(t, ctx, "currentUser", call(t, "query currentUser", nil))
+	id, _ := me[0]["id"].(string)
+	if id == "" {
+		t.Fatal("missing signed-in id")
+	}
+	grant := fmt.Sprintf("%x", sha256.Sum256([]byte("self/"+strings.TrimPrefix(id, "v1:identity:user:"))))
+	t.Setenv("MEMQL_COMMERCE_READERS_SHA256", grant)
 	if r := read(); r["summary"] != nil || r["state"] != "unavailable" {
 		t.Fatal("fabricated sales")
 	}
@@ -95,6 +108,17 @@ func TestCommerceLive(t *testing.T) {
 	viewer.signIn(t, ctx, identity, "member")
 	viewer.connect(t, ctx, api)
 	checkPlacements(viewer, "null")
+	dev := enrol(t, ctx, identity, owner, "developer")
+	owner.mustRows(t, ctx, "groupMemberAdd", call(t, "builtin groupMemberAdd", map[string]any{"groupId": "acct-self", "userId": "developer-one"}))
+	dev.signIn(t, ctx, identity, "member")
+	dev.connect(t, ctx, api)
+	checkPlacements(dev, "null")
+	reject(dev)
+	t.Setenv("MEMQL_COMMERCE_READERS_SHA256", "")
+	checkPlacements(owner, "null")
+	reject(owner)
+	t.Setenv("MEMQL_COMMERCE_READERS_SHA256", grant)
+	checkPlacements(owner, `["production","sandbox"]`)
 	for _, placement := range []string{"production", "sandbox"} {
 		args["placement"] = placement
 		for _, period := range []string{"day", "week", "month", "quarter", "twelve-months"} {

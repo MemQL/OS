@@ -51,3 +51,17 @@ func TestSnapshotIsolation(t *testing.T) {
 		t.Fatal("foreign account")
 	}
 }
+
+func TestDevelopmentReportingPin(t *testing.T) {
+	key := Store{Account: "self", ID: "demo", Binding: Binding{Domain: "sample.myshopify.com"}}
+	t.Setenv("MEMQL_COMMERCE_DEVELOPMENT_STORE", "self/demo/sample.myshopify.com")
+	got, ok := reportStore(key)
+	if !ok || !got.Development || key.Development {
+		t.Fatal("report classification")
+	}
+	for _, k := range []Store{{"other", "demo", key.Binding}, {"self", "other", key.Binding}, {"self", "demo", Binding{Domain: "other.myshopify.com"}}} {
+		if _, ok := reportStore(k); ok {
+			t.Fatal("report pin crossed store")
+		}
+	}
+}

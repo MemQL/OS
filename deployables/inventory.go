@@ -13,6 +13,7 @@ import (
 	memorynodes "github.com/MemQL/Engine/component/database/memory-nodes"
 	"github.com/MemQL/Engine/component/language/parser"
 	"github.com/MemQL/Engine/component/memql"
+	business "github.com/MemQL/OS/commerceapp/access"
 	"github.com/MemQL/OS/deployables/health"
 	"github.com/MemQL/OS/deployables/sites"
 )
@@ -91,7 +92,12 @@ func (p *publisher) inventoryCall(op string) func(context.Context, map[string]an
 				return nil, err
 			}
 			return memql.MaterializeRows(result.OutputPayload()), nil
-		}, health: p.health, canCreate: p.capable(ctx, account, auth.VerbCreate, auth.ResourceData), wholesale: p.capable(ctx, account, "read", "app:wholesale"), preview: sandboxMember(memberships, account), can: func(resource string) bool { return p.capable(ctx, account, "execute", resource) }}
+		}, health: p.health, canCreate: p.capable(ctx, account, auth.VerbCreate, auth.ResourceData), wholesale: p.capable(ctx, account, "read", "app:wholesale"), preview: sandboxMember(memberships, account), can: func(resource string) bool {
+			if resource == partPrefix+"sales" && !business.Allows(account, user) {
+				return false
+			}
+			return p.capable(ctx, account, "execute", resource)
+		}}
 		if os.Getenv("MEMQL_PRODUCT_REVIEWS") == "on" && p.reviewDB != nil && r.can(partPrefix+"reviews") && p.capable(ctx, account, "read", "data") {
 			r.reviews = p.reviewDB()
 			if ac, ok := auth.AccessFromContext(ctx); ok && ac != nil && !auth.IsClusterOperator(ac.Role) && p.capable(ctx, account, "update", "data") {

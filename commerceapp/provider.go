@@ -13,6 +13,7 @@ import (
 	"github.com/MemQL/Engine/component/language/parser"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/Engine/dsl"
+	"github.com/MemQL/OS/commerceapp/access"
 )
 
 //go:embed *.memql memql.toml
@@ -95,7 +96,7 @@ func (p *provider) statistics(ctx context.Context, args map[string]any, _ int) (
 		}
 	}
 	full := "v1:accounts:account:" + account
-	if !member || !e.MayAccessAccountContent(ctx, full) || !e.OrganizationCapable(ctx, full, "read", "app:deployables") || !e.OrganizationCapable(ctx, full, "execute", "app:deployables/sales") || failures.Err() != nil {
+	if !member || !access.Allows(account, person) || !e.MayAccessAccountContent(ctx, full) || !e.OrganizationCapable(ctx, full, "read", "app:deployables") || !e.OrganizationCapable(ctx, full, "execute", "app:deployables/sales") || failures.Err() != nil {
 		return nil, deny
 	}
 	period := field(args, "period")
@@ -122,6 +123,10 @@ func (p *provider) statistics(ctx context.Context, args map[string]any, _ int) (
 	if err != nil || failures.Err() != nil {
 		return nil, deny
 	}
+	store, ok := reportStore(store)
+	if !ok {
+		return nil, deny
+	}
 	now := time.Now().UTC()
 	data := map[string]any{"id": site, "placement": placement, "development": store.Development, "shared": shared, "domain": store.Domain, "state": "unavailable", "coverage": "No verified sales reading is available."}
 	s, err := Read(os.Getenv("MEMQL_COMMERCE_DIR"), store, period, now)
@@ -145,4 +150,17 @@ func (p *provider) statistics(ctx context.Context, args map[string]any, _ int) (
 		return nil, err
 	}
 	return []memorynodes.MemoryNode{{ID: "commerce:" + site, Concept: "integration:commerce:result", Type: memorynodes.NodeTypeObject, Payload: raw, CreatedAt: now}}, nil
+}
+
+// A development-only reporting pin is independent of the older storefront
+// flag. Both the collector and the published snapshot require a development
+// shop. Changing any binding component invalidates the pin.
+func reportStore(s Store) (Store, bool) {
+	if pin := os.Getenv("MEMQL_COMMERCE_DEVELOPMENT_STORE"); pin != "" {
+		if pin != s.Account+"/"+s.ID+"/"+s.Domain || !s.ValidDomain() {
+			return Store{}, false
+		}
+		s.Development = true
+	}
+	return s, true
 }
