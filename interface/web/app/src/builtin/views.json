@@ -283,7 +283,7 @@
         },
         {
           "id": "edit",
-          "title": "Public setting",
+          "title": "Edit public settings",
           "facts": [
             {
               "id": "hostname",
@@ -302,10 +302,27 @@
             {
               "id": "invalid",
               "tone": "problem",
-              "text": "Check the setting name and public value."
+              "text": "Use a different valid name for each change. Set a public value or choose Remove key."
             }
           ],
           "fields": [
+            {
+              "id": "mode",
+              "label": "Operation",
+              "kind": "choice",
+              "required": false,
+              "options": [
+                {
+                  "id": "set",
+                  "label": "Set value"
+                },
+                {
+                  "id": "remove",
+                  "label": "Remove key"
+                }
+              ],
+              "does": "settingMode"
+            },
             {
               "id": "field",
               "label": "Name",
@@ -450,7 +467,7 @@
             },
             {
               "id": "input",
-              "label": "New value"
+              "label": "Proposed changes"
             }
           ],
           "actions": [
@@ -459,6 +476,12 @@
               "label": "Confirm change",
               "weight": "primary",
               "does": "apply"
+            },
+            {
+              "id": "another",
+              "label": "Add another setting",
+              "weight": "secondary",
+              "does": "another"
             },
             {
               "id": "cancel",

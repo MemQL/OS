@@ -348,3 +348,27 @@ test("a restricted website opens visitor measures and cannot select request or a
  }
  same(api.calls.length,calls,"ignore forged selections")
 })
+
+test("review a grouped sandbox edit with explicit removal before a single write",async()=>{
+ const clock=fakePorts().clock;
+ const api=fakeApi({myAccounts:rows({sessionAccountId:"self",accounts:[{accountId:"self"}]}),deployableInventory:rows({records:[{id:"web",label:"Site"}]}),deployableDetails:rows({id:"web",sections:["settings"]}),deployableSection:rows({id:"web",section:"settings",revision:"one",records:[{id:"configureTest",label:"Edit sandbox",note:"Sandbox only"}]}),deployableChange:rows({id:"web",applied:"configureTest"})});
+ const flow=generatedFlow(apps[0]!,api,{openHome(){},signOut(){}},{clock});
+ const writes:unknown[]=[];
+ const call=api.call.bind(api);
+ api.call=async(op,args)=>{if(op==="deployableChange")writes.push(args);return call(op,args)};
+ const act=async(op:string,values:Record<string,string>={},item?:string)=>{clock.advance(PAUSE_MS);await flow.act(op,values,item)};
+ await settled();await act("inspect",{},"web");await act("explore",{},"settings");await act("choose",{},"configureTest");
+ await act("prepare",{field:"tone",entry:"warm"});
+ await act("another");
+ same(flow.state().step,"edit","add another");
+ await act("prepare",{field:"tone",entry:"cold"});
+ same(flow.state().step,"edit","reject duplicate");
+ await act("settingMode",{mode:"remove",field:"old"});
+ same(flow.state().heldFields,["entry"],"value excluded");
+ await act("prepare",{field:"old",mode:"remove"});
+ same(flow.state().step,"review","review removal");
+ same(flow.state().facts?.input,"tone = warm · Remove old","every change visible");
+ same(writes.length,0,"no early write");
+ await act("apply",{entry:"override"});
+ same(writes,[{accountId:"self",siteId:"web",section:"settings",operation:"configureTest",revision:"one",edits:JSON.stringify([{field:"tone",entry:"warm"},{field:"old",remove:true}])}],"one reviewed sandbox operation");
+});

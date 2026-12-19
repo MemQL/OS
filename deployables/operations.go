@@ -69,8 +69,21 @@ func (v *operationPage) apply(ctx context.Context, args map[string]any, p *publi
 		return nil, inventoryDenied
 	}
 	field, entry := siteText(args, "field"), siteText(args, "entry")
+	edits := siteText(args, "edits")
+	if edits != "" && (field != "" || entry != "" || (op != "configure" && op != "configureTest")) {
+		return nil, memql.ErrInvalidArgument
+	}
 	switch op {
 	case "configure", "configureTest":
+		if edits != "" {
+			settings, _ := cmd.fields["settings"].(map[string]any)
+			next, err := applySettingEdits(settings, edits)
+			if err != nil {
+				return nil, err
+			}
+			cmd.fields["settings"] = next
+			break
+		}
 		if !publicSetting.MatchString(field) || strings.HasSuffix(field, "Ref") || !publicValue.MatchString(entry) {
 			return nil, memql.ErrInvalidArgument
 		}
@@ -198,7 +211,7 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 				if item.part == "preview" {
 					action, name = "configureTest", "mutation updateSiteSandboxSettings"
 				}
-				v.change(s, action, "Set "+strings.ToLower(strings.TrimSuffix(item.label, " keys"))+" value", "Add or replace one public runtime setting. Never enter a secret.", name, map[string]any{"siteId": full, "settings": m})
+				v.change(s, action, "Edit "+strings.ToLower(strings.TrimSuffix(item.label, " keys"))+" settings", "Review up to eight public changes together. Never enter a secret.", name, map[string]any{"siteId": full, "settings": m})
 			}
 			keys := []string{}
 			for k := range m {

@@ -360,6 +360,27 @@ func TestCustomDomainLive(t *testing.T) {
 	if _, err := exec(viewer, "builtin deployableHealth", archiveScope); err == nil {
 		t.Fatal("member missing health grant saw archive")
 	}
+	// The generated form submits a single reviewed patch for one placement.
+	settingsScope := map[string]any{"accountId": "self", "siteId": siteID, "section": "settings"}
+	edit := map[string]any{"accountId": "self", "siteId": siteID, "section": "settings", "operation": "configureTest", "revision": one(owner, "builtin deployableSection", settingsScope)["revision"], "edits": `[{"field":"theme","entry":"blue"},{"field":"layout","entry":"large"}]`}
+	if _, err := exec(viewer, "builtin deployableChange", edit); err == nil {
+		t.Fatal("viewer edited settings")
+	}
+	if one(owner, "builtin deployableChange", edit)["applied"] != "configureTest" {
+		t.Fatal("grouped edit")
+	}
+	if _, err := exec(owner, "builtin deployableChange", edit); err == nil {
+		t.Fatal("accepted stale settings revision")
+	}
+	edit["revision"] = one(owner, "builtin deployableSection", settingsScope)["revision"]
+	edit["edits"] = `[{"field":"layout","remove":true},{"field":"theme","entry":"green"}]`
+	if one(owner, "builtin deployableChange", edit)["applied"] != "configureTest" {
+		t.Fatal("sandbox edit")
+	}
+	facts := fmt.Sprint(one(owner, "builtin deployableSection", settingsScope)["facts"])
+	if !strings.Contains(facts, "theme") || strings.Contains(facts, "layout") || !strings.Contains(facts, "0 production only, 1 sandbox only") {
+		t.Fatal("placement isolation")
+	}
 	owner.mustRows(t, ctx, "groupMemberRemove", call(t, "builtin groupMemberRemove", member))
 	deny()
 	if _, err := exec(viewer, "builtin deployableHealth", viewerAudience); err == nil {

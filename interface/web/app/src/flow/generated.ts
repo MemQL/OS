@@ -114,6 +114,9 @@ export function generatedFlow(
     revision = "",
     pending = "";
   let inputs: Record<string, string> = {};
+  type Edit = {field:string; entry:string} | {field:string; remove:true};
+  let edits:Edit[] = [];
+  let removing = false;
   const groups = new Map<string, Item[]>();
   let choosing = false;
   const commands = new Map<string, Item>();
@@ -190,17 +193,34 @@ export function generatedFlow(
         }
         return;
       }
+      if (at === "edit" && does === "settingMode" && (values.mode === "set" || values.mode === "remove")) {
+        removing = values.mode === "remove";
+        core.show({off:removing ? ["field.entry"] : [],heldFields:removing ? ["entry"] : []});
+        core.go("edit",undefined,{mode:values.mode,field:values.field??"",entry:""});
+        return;
+      }
+      if (at === "review" && does === "another" && pending && edits.length && edits.length < 8) {
+        removing = false;
+        core.show({off:[],heldFields:[]});
+        core.go("edit",undefined,{mode:"set",field:"",entry:""});
+        return;
+      }
       if (does === "prepare" && (at === "edit" || at === "value" || at === "domain") && pending) {
         const { entry = "", field = "" } = values;
         if (at === "edit"
-          ? textProblem("settingName", field) || textProblem("publicValue", entry)
+          ? textProblem("settingName", field) || edits.some(e=>e.field===field) || edits.length>=8 ||
+            (!removing && textProblem("publicValue", entry)) || (removing && (entry || values.mode!=="remove"))
           : textProblem(at === "domain" ? "hostname" : "storeId", entry)) {
           core.go(at, { id: "invalid" }, values);
           return;
         }
-        inputs = at === "edit" ? { field, entry } : { entry };
-        core.show({ facts: { ...state.facts, input: at === "edit" ? field + " = " + entry : entry } });
-        core.go("review");
+        if (at === "edit") {
+          edits.push(removing ? {field,remove:true} : {field,entry});
+          inputs = edits.length===1 && !removing ? {field,entry} : {edits:JSON.stringify(edits)};
+        } else inputs = {entry};
+        const input = edits.length ? edits.map(e=>"remove" in e ? "Remove " + e.field : e.field + " = " + e.entry).join(" · ") : entry;
+        core.show({ facts: { ...state.facts, input },heldFields:[],off:edits.length && edits.length < 8 ? [] : ["another"] });
+        core.go("review",undefined,{});
         return;
       }
       let rankingCursor="";
@@ -231,9 +251,11 @@ export function generatedFlow(
           cancelRefresh();
           pending = item;
           inputs = {};
+          edits = [];
+          removing = false;
           const editor = model.editors.find((x) => x.id === pending);
-          core.show({ facts: { hostname: state.facts?.hostname ?? "", change: action.label, effect: action.note ?? "" }, items: [] });
-          core.go(editor ? (editor.pair ? "edit" : editor.kind === "domain" ? "domain" : "value") : "review");
+          core.show({ facts: { hostname: state.facts?.hostname ?? "", change: action.label, effect: action.note ?? "" }, items: [], off:["another"], heldFields:[] });
+          core.go(editor ? (editor.pair ? "edit" : editor.kind === "domain" ? "domain" : "value") : "review",undefined,editor?.pair ? {mode:"set",field:"",entry:""} : {});
           return;
         }
       }
@@ -324,7 +346,9 @@ export function generatedFlow(
         groups.clear();
         rankings = null;
         trends.clear(); comparisons.clear();
-        core.show({ facts: {}, items: [], pieces: {}, off: [] });
+        edits = [];
+        removing = false;
+        core.show({ facts: {}, items: [], pieces: {}, off: [],heldFields:[] });
         core.go("loading");
         const fail = (kind: string) => {
           id = next = after = scope = "";

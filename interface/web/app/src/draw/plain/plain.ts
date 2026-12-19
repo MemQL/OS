@@ -356,7 +356,8 @@ function mount(
       }
       if (!sameRecord(before.facts, next.facts)) redraw("facts", next);
       if ((before.off ?? []).join("\n") !== (next.off ?? []).join("\n")) redraw("actions", next);
-      if (JSON.stringify(before.options ?? {}) !== JSON.stringify(next.options ?? {})) {
+      const visibleFields = (s: FlowState) => (s.off ?? []).filter(id=>id.startsWith("field.")).join(" ");
+      if (visibleFields(before) !== visibleFields(next) || JSON.stringify(before.options ?? {}) !== JSON.stringify(next.options ?? {})) {
         // What was typed and not yet in the state stays in the fields.
         redraw("fields", { ...next, values: { ...values(), ...next.values } });
       }

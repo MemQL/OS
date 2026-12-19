@@ -37,3 +37,16 @@ func TestRuntimeSettingsAreValidatedOnEveryChangedField(t *testing.T) {
 		}
 	}
 }
+
+func TestGroupedPublicSettings(t *testing.T) {
+	current := map[string]any{"first": "old", "second": "two", "keep": "three"}
+	for _, bad := range []string{"", "null", "[]", `[{"field":"first","entry":"safe"},{"field":"first","remove":true}]`, `[{"field":"second","entry":"foo","remove":true}]`, `[{"field":"second"}]`, `[{"field":"missing","remove":true}]`, `[{"field":"xRef","entry":"val"}]`, `[{"field":"x","entry":"foo bar"}]`, `[{"field":"first","scope":"bad","remove":true}]`, `[{"field":"first","remove":true}]{}`, strings.Repeat("x", 5000)} {
+		if _, err := applySettingEdits(current, bad); err == nil {
+			t.Fatal("invalid patch")
+		}
+	}
+	got, err := applySettingEdits(current, `[{"field":"first","entry":"new"},{"field":"second","remove":true},{"field":"newKey","entry":"dark"}]`)
+	if err != nil || len(got) != 3 || got["first"] != "new" || got["newKey"] != "dark" || got["keep"] != "three" || current["first"] != "old" || current["second"] != "two" {
+		t.Fatal("invalid merge or changed input", err)
+	}
+}
