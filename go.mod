@@ -5,14 +5,14 @@ go 1.26.8
 toolchain go1.27.5
 
 require (
-	github.com/MemQL/Engine v1.0.0-alpha.6
+	github.com/MemQL/Engine v1.0.0-alpha.6.login.1
 	github.com/MemQL/Engine/component/auth v1.0.0-alpha.6
 	github.com/MemQL/Engine/component/automations v1.0.0-alpha.6
 	github.com/MemQL/Engine/component/config v1.0.0-alpha.6
 	github.com/MemQL/Engine/component/database v1.0.0-alpha.6
 	github.com/MemQL/Engine/component/filestore v1.0.0-alpha.6
 	github.com/MemQL/Engine/component/grpc/gen v1.0.0-alpha.6
-	github.com/MemQL/Engine/component/identity v1.0.0-alpha.6
+	github.com/MemQL/Engine/component/identity v1.0.0-alpha.6.login.1
 	github.com/MemQL/Engine/component/language v1.0.0-alpha.6
 	github.com/MemQL/Engine/component/memql v1.0.0-alpha.6
 	github.com/MemQL/Engine/component/node v1.0.0-alpha.6
