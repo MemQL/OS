@@ -536,12 +536,74 @@ type moveConsent struct {
 	at                     time.Time
 }
 
+type confirmationWait struct {
+	run     map[string]any
+	journey journeyRow
+}
+
+func sameMoveInstant(a, b time.Time) bool {
+	return !laterThan(a, b) && !laterThan(b, a)
+}
+
+// A late confirmation belongs only to the exact pending import, including
+// the original sign-up and consent terms. Check the event time, not the
+// replay time. A retry after the status write may still owe a waiting step.
+func (m *personMove) lateConfirmation(ctx context.Context, own, signup map[string]any) (bool, error) {
+	p, s := m.p, m.p.Signup
+	joined, confirmed := parseTime(p.JoinedAt), parseTime(p.ConfirmedAt)
+	digest := EmailDigest(m.address)
+	if own == nil || signup == nil || s == nil || p.Status != "subscribed" || p.UnsubscribedAt != "" || p.Suppression != nil ||
+		!confirmed.After(joined) || !confirmed.Before(joined.Add(confirmLinkLifetime)) || confirmed.After(m.w.nowUTC()) ||
+		!templateTime(own["unsubscribedAt"]).IsZero() || str(own, "emailDigest") != digest {
+		return false, nil
+	}
+	if bare(str(signup, "newsletterId")) != bare(str(m.binding, "id")) || bare(str(signup, "storeId")) != bare(str(m.binding, "storeId")) ||
+		(s.Status != "none" && s.Status != "pending") || str(signup, "status") != s.Status || str(signup, "submissionId") != movedSubmission ||
+		bare(str(signup, "recipientId")) != m.recipientID || str(signup, "emailDigest") != digest ||
+		bare(str(signup, "audienceId")) != m.audience || bare(str(signup, "siteId")) != m.site ||
+		!sameOrganization(str(signup, "accountId"), m.account) || str(signup, "consentText") != s.ConsentText ||
+		!sameMoveInstant(templateTime(signup["requestedAt"]), parseTime(s.RequestedAt)) ||
+		!sameMoveInstant(templateTime(signup["consentRevision"]), parseTime(s.ConsentRevision)) {
+		return false, nil
+	}
+	existing := templateTime(own["confirmedAt"])
+	switch str(own, "subscriptionStatus") {
+	case "pending":
+		if !existing.IsZero() {
+			return false, nil
+		}
+	case "subscribed":
+		if !sameMoveInstant(existing, confirmed) {
+			return false, nil
+		}
+	default:
+		return false, nil
+	}
+	granted := false
+	for _, c := range p.Consent {
+		at := parseTime(c.OccurredAt)
+		if c.Kind == ConsentWithdraw && !at.Before(joined) {
+			return false, nil
+		}
+		if c.Kind == ConsentGrant && !at.Before(joined) && !at.After(confirmed) {
+			granted = true
+		}
+	}
+	if !granted {
+		return false, nil
+	}
+	_, blocked, err := m.w.store.SuppressionForSend(ctx, m.account, digest)
+	return !blocked, err
+}
+
 // moveDecision is what a move writes, and what it answers.
 type moveDecision struct {
 	outcome string
 	counts  moveCounts
 	// own is the person's own row here, moved before; nil when it is not here.
-	own map[string]any
+	own       map[string]any
+	confirmAt time.Time
+	resume    []confirmationWait
 	// suppress is the reason of the organization's opt-out the move writes,
 	// "" for none.
 	suppress string
@@ -567,7 +629,8 @@ type moveDecision struct {
 //   - the person's own row, moved before (their id, source import), whatever
 //     else is here: what of the record is still missing, completed, else
 //     unchanged. Their runs move only while the row's join time is the
-//     record's: a membership started again here is newer;
+//     record's: a membership started again here is newer. An exact pending
+//     import may receive a later confirmation with its grant (lateConfirmation);
 //   - any other row, or a sign-up with no row: nothing, present.
 //
 // In the first two, the person also enters each automation a confirmation
@@ -704,7 +767,17 @@ func (m *personMove) decide(ctx context.Context) (moveDecision, error) {
 		}
 		// The runs are the membership's the record describes: a row whose
 		// membership started again here keeps the runs of its own.
-		sameMembership := !laterThan(joined, recordJoined) && !laterThan(recordJoined, joined)
+		sameMembership := sameMoveInstant(joined, recordJoined)
+		reconcile := false
+		if sameMembership && len(members) == 1 && !optedOut {
+			reconcile, err = m.lateConfirmation(ctx, d.own, signup)
+			if err != nil {
+				return moveDecision{}, m.moveFailed("suppression", err)
+			}
+			if reconcile && str(d.own, "subscriptionStatus") == "pending" {
+				d.confirmAt = parseTime(p.ConfirmedAt)
+			}
+		}
 		for _, run := range p.Runs {
 			if !sameMembership {
 				break
@@ -715,6 +788,22 @@ func (m *personMove) decide(ctx context.Context) (moveDecision, error) {
 					return moveDecision{}, m.moveFailed("run", err)
 				}
 				if len(existing) > 0 {
+					if reconcile && run.Status == "waiting" && !run.InDoubt {
+						current := existing[0]
+						j, err := journeyFromRow(m.journeys[bare(run.JourneyID)])
+						if err != nil {
+							return moveDecision{}, m.moveFailed("automation", err)
+						}
+						waiting := str(current, "status") == "waiting" && laterThan(templateTime(current["nextAt"]), parseTime(p.ConfirmedAt))
+						expired := str(current, "status") == "exited" && str(current, "exitReason") == "not confirmed"
+						if (waiting || expired) && bare(str(current, "id")) == journeyEnrollmentID(j.ID, m.recipientID, joined) &&
+							j.Steps[run.StepIndex].Kind == "confirm" && str(current, "stepId") == run.StepID &&
+							bare(str(current, "ownerUserId")) == j.OwnerUserID && sameOrganization(str(current, "accountId"), m.account) &&
+							bare(str(current, "journeyId")) == j.ID && bare(str(current, "recipientId")) == m.recipientID &&
+							str(current, "emailDigest") == EmailDigest(m.address) {
+							d.resume = append(d.resume, confirmationWait{current, j})
+						}
+					}
 					continue
 				}
 			}
@@ -727,14 +816,13 @@ func (m *personMove) decide(ctx context.Context) (moveDecision, error) {
 				d.counts.Open++
 			}
 		}
-		// The automations a confirmation starts are decided on the person as
-		// this instance stores them, never on the record over a row here: a
-		// confirmation there does not move onto it. Each was turned on
-		// (readAutomations), so a person never confirmed counts as confirmed
-		// before it; a person this move opts out (ownReached) enters none.
+		// Use the stored membership except for a verified late confirmation.
 		status, confirmed := p.Status, parseTime(p.ConfirmedAt)
 		if d.own != nil {
 			status, confirmed = strOr(d.own, "subscriptionStatus", "subscribed"), templateTime(d.own["confirmedAt"])
+		}
+		if !d.confirmAt.IsZero() {
+			status, confirmed = "subscribed", d.confirmAt
 		}
 		for _, j := range m.confirmed {
 			if status != "subscribed" || ownReached || confirmed.Before(j.ActivatedAt) ||
@@ -785,7 +873,7 @@ func (m *personMove) decide(ctx context.Context) (moveDecision, error) {
 			}
 		}
 	}
-	if d.outcome == "unchanged" && d.counts.Signups+d.counts.Consents+d.counts.Suppressions+d.counts.Runs > 0 {
+	if d.outcome == "unchanged" && (!d.confirmAt.IsZero() || len(d.resume)+d.counts.Signups+d.counts.Consents+d.counts.Suppressions+d.counts.Runs > 0) {
 		d.outcome = "completed"
 	}
 	// A status that differs counts only when the record's newest time is later
@@ -796,7 +884,7 @@ func (m *personMove) decide(ctx context.Context) (moveDecision, error) {
 		if ownReached {
 			status, newest = d.optedOutAs, latest(newest, d.optedOutAt)
 		}
-		if status != p.Status && laterThan(latest(parseTime(p.JoinedAt), parseTime(p.ConfirmedAt), parseTime(p.UnsubscribedAt)), newest) {
+		if d.confirmAt.IsZero() && status != p.Status && laterThan(latest(parseTime(p.JoinedAt), parseTime(p.ConfirmedAt), parseTime(p.UnsubscribedAt)), newest) {
 			d.counts.Differs = 1
 		}
 	}
@@ -876,6 +964,24 @@ func (m *personMove) write(phase context.Context, hold gateHold, d moveDecision)
 		}
 		m.wrote = true
 	}
+	confirmed := templateTime(person["confirmedAt"])
+	if !d.confirmAt.IsZero() {
+		if err := held.ConfirmRecipient(owner, m.recipientID, d.confirmAt); err != nil {
+			return m.moveFailed("recipient", err)
+		}
+		m.wrote = true
+		confirmed = d.confirmAt
+	}
+	for _, wait := range d.resume {
+		system, err := asInstance(phase, "journeys")
+		if err != nil {
+			return m.moveFailed("run", err)
+		}
+		if err := w.resumeConfirmation(system, hold, wait.run, wait.journey, confirmed); err != nil {
+			return m.moveFailed("run", err)
+		}
+		m.wrote = true
+	}
 	joined := templateTime(person["joinedAt"])
 	for _, j := range d.enroll {
 		id := journeyEnrollmentID(j.ID, m.recipientID, joined)
@@ -883,7 +989,7 @@ func (m *personMove) write(phase context.Context, hold gateHold, d moveDecision)
 		if err := w.lockedWrite(ownerActorContext(phase, journeyOwner, m.account), hold, "enrollJourneyRecipient", id, m.account, map[string]any{
 			"enrollmentId": id, "accountId": accountRef(m.account), "journeyId": j.ID, "recipientId": m.recipientID,
 			"emailDigest": str(person, "emailDigest"), "stepId": j.Steps[0].ID, "enrolledAt": w.nowUTC().Format(time.RFC3339Nano),
-			"triggeredAt": templateTime(person["confirmedAt"]).UTC().Format(time.RFC3339Nano),
+			"triggeredAt": confirmed.UTC().Format(time.RFC3339Nano),
 		}); err != nil {
 			return m.moveFailed("run", err)
 		}

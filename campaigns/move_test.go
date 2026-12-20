@@ -1700,9 +1700,8 @@ func TestAPassWhileTheMoveHoldsItsKeysEnrollsNobody(t *testing.T) {
 	}
 }
 
-// A confirmation there does not move onto a row here still pending: the move
-// decides on the row as stored here, never on the record, so the record's
-// confirmation, though later's scan no longer reaches it, starts nothing.
+// Without the original sign-up and a grant, a status alone cannot
+// confirm an existing pending row or start an automation.
 func TestAConfirmationThereStartsNothingForARowHereStillPending(t *testing.T) {
 	mw := newMoveWorld(t)
 	mw.formConfirmed("formed@example.test", signupNow)
@@ -1719,7 +1718,7 @@ func TestAConfirmationThereStartsNothingForARowHereStillPending(t *testing.T) {
 
 // An unexpired confirmation can be carried as a waiting run. A repeat form
 // post while it waits is a duplicate. If the person then confirms at the
-// source, replaying the export must surface the conflict before any mail.
+// source, replaying the export must recognize that confirmation exactly once.
 func TestMovingAWaitingMembershipBeforeALateSourceConfirmation(t *testing.T) {
 	mw := newMoveWorld(t)
 	const address = "waiting@example.test"
@@ -1756,9 +1755,102 @@ func TestMovingAWaitingMembershipBeforeALateSourceConfirmation(t *testing.T) {
 	record["consent"] = []any{map[string]any{"kind": "grant", "occurredAt": moveStamp(confirmed)}}
 	record["runs"] = []any{movedRunRecord("welcome", "confirm", 0, "waiting", joined,
 		map[string]any{"nextAt": moveStamp(confirmed)})}
-	// The new consent event is recorded once. It cannot by itself change
-	// an existing recipient's status, so both replies must flag the difference.
-	answered(t, mw.moved(record), "completed", moveCounts{Consents: 1, Differs: 1})
-	answered(t, mw.moved(record), "unchanged", moveCounts{Differs: 1})
-	checkWaiting()
+	answered(t, mw.moved(record), "completed", moveCounts{Consents: 1})
+	answered(t, mw.moved(record), "unchanged", moveCounts{})
+	person := mw.e.row("recipient", own)
+	if str(person, "subscriptionStatus") != "subscribed" || !templateTime(person["confirmedAt"]).Equal(confirmed) {
+		t.Fatal("missing source confirmation or wrong time")
+	}
+	if next := mw.e.row("journeyEnrollment", run); str(next, "status") != "waiting" || !templateTime(next["nextAt"]).Equal(confirmed) || mw.m.postCount() != 0 {
+		t.Fatal("the existing wait should be due without any send")
+	}
+}
+
+// A wait lasts seven days. The link can still be used after that wait, and
+// the next transfer can arrive even later.
+func TestReplayOfAnImportedConfirmation(t *testing.T) {
+	const address = "replay@example.test"
+	_, recipient := moveIDs(address)
+	for _, tc := range []string{"expired wait", "interrupted wait", "interrupted status", "no grant", "withdrawn", "suppressed", "renewed", "wrong terms", "expired link", "future", "local unsubscribe"} {
+		t.Run(tc, func(t *testing.T) {
+			mw := newMoveWorld(t)
+			joined := signupNow.Add(-40 * 24 * time.Hour)
+			confirmed := joined.Add(10 * 24 * time.Hour)
+			if tc == "future" {
+				joined = signupNow.Add(-10 * 24 * time.Hour)
+				confirmed = signupNow.Add(time.Minute)
+			}
+			run := journeyEnrollmentID("welcome", recipient, joined)
+			r := movedRecord(address, joined, func(p map[string]any) {
+				p["status"], p["confirmedAt"] = "pending", ""
+				p["signup"] = movedSignupRecord(joined.Add(-time.Second), "none")
+				p["runs"] = []any{movedRunRecord("welcome", "confirm", 0, "waiting", joined, map[string]any{"nextAt": moveStamp(joined.Add(7 * 24 * time.Hour))})}
+			})
+			mw.moved(r)
+			mw.pass()
+			if str(mw.e.row("journeyEnrollment", run), "exitReason") != "not confirmed" {
+				t.Fatal("wait should have elapsed")
+			}
+			if tc == "expired link" {
+				confirmed = joined.Add(confirmLinkLifetime)
+			}
+			r["status"], r["confirmedAt"] = "subscribed", moveStamp(confirmed)
+			grant := map[string]any{"kind": "grant", "occurredAt": moveStamp(confirmed.Add(-time.Second))}
+			r["consent"] = []any{grant}
+			want := "pending"
+			switch tc {
+			case "no grant":
+				r["consent"] = []any{}
+			case "withdrawn":
+				r["consent"] = []any{grant, map[string]any{"kind": "withdraw", "occurredAt": moveStamp(confirmed.Add(time.Second))}}
+			case "suppressed":
+				mw.e.setOrganizationOptOut("self", address, "manual")
+			case "wrong terms":
+				r["signup"].(map[string]any)["consentText"] = "A different pledge."
+			case "renewed", "local unsubscribe":
+				row := mw.e.row("recipient", recipient)
+				if tc == "renewed" {
+					row["joinedAt"] = moveStamp(signupNow.Add(-time.Hour))
+				} else {
+					want = "unsubscribed"
+					row["subscriptionStatus"] = want
+					row["unsubscribedAt"] = moveStamp(signupNow.Add(-time.Hour))
+				}
+				mw.e.setRow("recipient", row)
+			case "expired wait", "interrupted wait", "interrupted status":
+				want = "subscribed"
+				dry, err := mw.move(r, true)
+				if err != nil || dry["outcome"] != "completed" || str(mw.e.row("recipient", recipient), "subscriptionStatus") != "pending" {
+					t.Fatal("dry run must plan without confirming")
+				}
+				if tc != "expired wait" {
+					mutation := "advanceJourneyEnrollment"
+					if tc == "interrupted status" {
+						mutation = "confirmRecipientSubscription"
+					}
+					mw.e.failOnce("mutation "+mutation, errors.New("interrupted"))
+					if _, err := mw.move(r, false); err == nil {
+						t.Fatal("expected interruption")
+					}
+				}
+			}
+			mw.moved(r)
+			if got := str(mw.e.row("recipient", recipient), "subscriptionStatus"); got != want {
+				t.Fatalf("got %s, want %s", got, want)
+			}
+			row := mw.e.row("journeyEnrollment", run)
+			if want == "subscribed" {
+				if str(row, "status") != "active" || str(row, "stepId") != "hello" {
+					t.Fatal("must continue after confirmation")
+				}
+			} else if str(row, "status") != "exited" {
+				t.Fatal("must leave wait alone")
+			}
+			before := len(mw.e.writes())
+			mw.moved(r)
+			if len(mw.e.writes()) != before || mw.m.postCount() != 0 {
+				t.Fatal("repeat wrote again or move attempted delivery")
+			}
+		})
+	}
 }

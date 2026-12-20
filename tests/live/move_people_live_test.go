@@ -720,7 +720,7 @@ func TestMovePeopleLive(t *testing.T) {
 			hereLater != nil, hereLater != nil && instant(hereLater["triggeredAt"]).Equal(hereConfirmed), hereConfirmed.After(parsed(confirmerConfirm).Add(lookBackLag)))
 	}
 
-	// confirmer then moves on its own: subscribed, with its grant, its welcome
+	// confirmer first moves pending. A later export carries a grant and a welcome
 	// run waiting at its confirmation, made due by it, and no run of later. The
 	// move enrolls it in later, counted among the runs, open: read back as the
 	// owner before any sweep, the run is at later's first step, triggered at
@@ -730,12 +730,24 @@ func TestMovePeopleLive(t *testing.T) {
 	confirmerSignup := signedUp(confirmerJoin)
 	confirmerSignup["status"] = "pending"
 	confirmerWelcome := run("welcome", "waiting", "confirm", 0, confirmerJoin, "")
-	confirmerWelcome["nextAt"] = confirmerConfirm
 	confirmerFile := filepath.Join(t.TempDir(), "confirmer.jsonl")
+	confirmerWelcome["nextAt"] = micro(time.Now().Add(day))
+	writeFile(confirmerFile, []map[string]any{record("confirmer", "pending", confirmerJoin, "", "", confirmerSignup, []any{}, confirmerWelcome)})
+	moved("before confirmation", confirmerFile, `{"completed":0,"differs":0,"dryRun":false,"inDoubt":0,"moved":1,"open":1,"optOuts":0,"people":1,"present":0,`+
+		`"rows":{"consents":0,"recipients":1,"runs":1,"signups":1,"suppressions":0},"unchanged":0}`)
+	unchanged := `{"completed":0,"differs":0,"dryRun":false,"inDoubt":0,"moved":0,"open":0,"optOuts":0,"people":1,"present":0,` +
+		`"rows":{"consents":0,"recipients":0,"runs":0,"signups":0,"suppressions":0},"unchanged":1}`
+	moved("repeat before confirmation", confirmerFile, unchanged)
+	if one("recipientById", "recipientId", recipientOf("confirmer"), "confirmer")["subscriptionStatus"] != "pending" ||
+		acs.postsWithSubject(address("confirmer"), confirmSubject) != 0 || acs.postsWithSubject(address("confirmer"), welcomeSubject) != 0 {
+		t.Fatal("the pending import must neither confirm nor send")
+	}
+	confirmerWelcome["nextAt"] = confirmerConfirm
 	writeFile(confirmerFile, []map[string]any{record("confirmer", "subscribed", confirmerJoin, confirmerConfirm, "", confirmerSignup,
 		granted(confirmerGrant), confirmerWelcome)})
-	moved("the move of a late confirmer", confirmerFile, `{"completed":0,"differs":0,"dryRun":false,"inDoubt":0,"moved":1,"open":2,"optOuts":0,"people":1,"present":0,`+
-		`"rows":{"consents":1,"recipients":1,"runs":2,"signups":1,"suppressions":0},"unchanged":0}`)
+	moved("the move of a late confirmer", confirmerFile, `{"completed":1,"differs":0,"dryRun":false,"inDoubt":0,"moved":0,"open":1,"optOuts":0,"people":1,"present":0,`+
+		`"rows":{"consents":1,"recipients":0,"runs":1,"signups":0,"suppressions":0},"unchanged":0}`)
+	moved("repeat after confirmation", confirmerFile, unchanged)
 	confirmed := instant(one("recipientById", "recipientId", recipientOf("confirmer"), "confirmer")["confirmedAt"])
 	confirmerRun := runOf(later, "confirmer", confirmerJoin)
 	var enrolled map[string]any
