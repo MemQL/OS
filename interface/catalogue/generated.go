@@ -33,6 +33,7 @@ type readModel struct {
 			Argument string
 		}
 	}
+	Downloads                   []struct{ Section, Operation, File, Format string }
 	Section, Change, SearchHint string
 	Sections                    []struct {
 		ID, Label, Detail, RelatedSection  string

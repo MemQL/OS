@@ -520,6 +520,12 @@ func TestWholesaleIntakeLive(t *testing.T) {
 		t.Fatal("missing terminal decision")
 	}
 
+	t.Run("review privacy", func(t *testing.T) {
+		checkReviewPrivacy(t, ctx, db, siteID, person, generated, func(args map[string]any) bool {
+			_, e := member.queries.ExecuteNamed(ctx, "deployableChange", call(t, "builtin deployableChange", args))
+			return e != nil
+		})
+	})
 	owner.mustRows(t, ctx, "groupMemberRemove", call(t, "builtin groupMemberRemove", membership))
 	if _, e := member.queries.ExecuteNamed(ctx, "deployableSection", call(t, "builtin deployableSection", item)); e == nil {
 		t.Fatal("revoked moderator")
