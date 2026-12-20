@@ -1,4 +1,4 @@
-use pipelines.shapes.{ sourceCredentialSealed }
+use pipelines.shapes.{ sourceCredentialSealed, sourceRegistrationChoice }
 
 /// The one read that returns ciphertext, and @serverOnly for that reason: it exists so a fetch and
 /// the poll can unseal a credential under the package owner's actor, into a local that dies with
@@ -19,4 +19,16 @@ query sourceCredential sourceCredentialSealedById {
   }
   filter  row => row.id == args.credentialId && row.ownerUserId == actor.userId
   shape   sourceCredentialSealed
+}
+
+/// A bounded choice of active connections for the signed-in person.
+/// Even a cluster operator can select only their own connections.
+@serverOnly
+@actor
+@cache(0)
+query sourceCredential sourceRegistrationConnections {
+  filter    row => row.ownerUserId == actor.userId && row.host == "github.com" && row.status == "active"
+  sort      "label", "asc"
+  paginate  50
+  shape     sourceRegistrationChoice
 }
