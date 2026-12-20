@@ -444,6 +444,11 @@ export function startSignedIn(
         period:()=>localStorage.getItem("memql.interface.period."+app.screen),
         remember:value=>localStorage.setItem("memql.interface.period."+app.screen,value),
         visible:()=>!document.hidden,
+        whenVisible(wake) {
+          const show = () => { if (!document.hidden) wake(); };
+          document.addEventListener("visibilitychange", show);
+          return () => document.removeEventListener("visibilitychange", show);
+        },
       },
     }) :
       sandbox && link !== null

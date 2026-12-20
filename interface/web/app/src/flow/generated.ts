@@ -36,7 +36,14 @@ export function generatedFlow(
     if (stopped || source === "history") return;
     cancelRefresh = clock.after(watch ? 15000 : period==="day" ? 300000 : 900000,()=>{
       if (stopped) return;
-      if (options.reports && !options.reports.visible()) return schedule(watch);
+      if (options.reports && !options.reports.visible()) {
+        if (!options.reports.whenVisible) return schedule(watch);
+        cancelRefresh = options.reports.whenVisible(() => {
+          cancelRefresh();
+          if (!stopped) void flow.act("reload");
+        });
+        return;
+      }
       void flow.act("reload");
     });
   };
@@ -131,6 +138,11 @@ export function generatedFlow(
     ["loading"],
     async (core, does, values, item) => {
       const state = core.state();
+      // A rank number can identify a different source after a fresh read.
+      // Reopen only an unambiguous match on the same period and page.
+      const refreshTrend = state.step==="trend" && does==="reload";
+      const previousPeriod = period, previousPage = pageStart;
+      if (refreshTrend) does="breakdowns";
       const backToOverview = state.step==="trend" && does==="breakdowns" && !id;
       const at = backToOverview ? "inventory" : state.step;
       if (backToOverview) does="reload";
@@ -155,18 +167,23 @@ export function generatedFlow(
           return core.go(at,undefined,{overview,filter});
         }
       }
-      if (does === "drill" && (audience || (accountReport && breakdown())) && item) {
-        const row = state.items?.find(x => x.id === item), points = trends.get(item);
+      const showTrend = (row: Item | undefined) => {
+        const facts = core.state().facts;
+        const points = row && trends.get(row.id);
         if (!row || !points) return;
         const kind = audience ? dimension : filter;
         const category = model.dimensions.find(d => d.id === kind)!.label;
         const range: Record<string,string> = {day:"24 hours", week:"7 days",month:"30 days",quarter:"90 days","twelve-months":"12 months"};
-        const before = comparisons.get(item);
-        cancelRefresh();
+        const before = comparisons.get(row.id);
         const series = [{id:kind, label:row.label, points, before}];
         const counters = [{id:kind, label:category, value:Number(row.note), before:before?.reduce((n,p)=>n+p.value,0)}];
-        core.show({items:[], facts:{...state.facts,category,result:row.label,range:state.facts?.range ?? range[period]!,comparison:before ? state.facts?.comparison ?? "" : "No comparable prior observations for this selection."},pieces:{figures:{period,periods:[{id:period,counters,series}]}}});
+        core.show({items:[], facts:{...facts,category,result:row.label,range:facts?.range ?? range[period]!,comparison:before ? facts?.comparison ?? "" : "No comparable prior observations for this selection."},pieces:{figures:{period,periods:[{id:period,counters,series}]}}});
         core.go("trend");
+        schedule();
+        return true;
+      };
+      if (does === "drill" && (audience || (accountReport && breakdown())) && item) {
+        showTrend(state.items?.find(x=>x.id===item));
         return;
       }
       let requestedLine = "";
@@ -626,6 +643,10 @@ export function generatedFlow(
         id = target;
         after = cursor;
         metric = selected;
+        if (refreshTrend && period===previousPeriod && pageStart===previousPage && !stopped) {
+          const matches=core.state().items?.filter(x=>x.label===state.facts?.result);
+          if (matches?.length===1 && showTrend(matches[0])) return;
+        }
         if (page === "statistics" && model.audience.some(m => m.id === selected)) core.go("audience",undefined,{metric,dimension,source});
         else if (page === "section") core.go(page, undefined, !detail && search ? {search} : {});
         else core.go(page, undefined, page==="inventory" ? {overview,filter} : page==="statistics" ? {metric,source} : {metric});

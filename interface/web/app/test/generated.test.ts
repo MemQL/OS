@@ -777,3 +777,112 @@ test("search follows the authorized list and stays out of detail reads and write
  same(flow.state().step,"problem","revoked");
  same(flow.state().values.search,undefined,"do not retain search on failure");
 });
+
+test("a visible account trend refreshes its source by label and falls back on ambiguity", async () => {
+  const clock = fakePorts().clock;
+  let visible = false, reads = 0;
+  const rank = (label: string, count: number) => ({ label, count, trend: [count] });
+  let leaders = [rank("Direct", 3)];
+  const api = fakeApi({
+    myAccounts: rows({sessionAccountId:"self", accounts:[{accountId:"self"}]}),
+    deployableInventory: () => {
+      reads++;
+      return rows({records: [], summary:{windows:[{
+        interval:"week", totals:[], measures:[{points:[{at:"Today",value:20}]}],
+        ranks:{"source-visitors":leaders},
+      }]}});
+    },
+  });
+  const f = generatedFlow(apps[0]!,api,{openHome(){},signOut(){}},{clock,
+    reports:{period:()=>null,remember(){},visible:()=>visible}});
+  await settled();
+  clock.advance(PAUSE_MS);
+  await f.act("selectOverview",{overview:"visitors"});
+  await f.act("filterSites",{filter:"source-visitors"});
+  await f.act("drill",{},"1");
+  same(f.state().step,"trend","opened");
+  const n=reads;
+  leaders=[rank("Search",9),rank("Direct",4)];
+  clock.advance(900000); await settled();
+  same(reads,n,"hidden trend stays idle");
+  visible=true;
+  clock.advance(900000); await settled();
+  same(reads,n+1,"visible trend rechecks the report");
+  same(f.state().step,"trend","stay on trend");
+  same(f.state().facts?.result,"Direct","keep source across changed ranks");
+  const figure=f.state().pieces?.figures as {periods:{counters:{value:number}[]}[]};
+  same(figure.periods[0]?.counters[0]?.value,4,"follow new source count");
+  leaders=[rank("Direct",10),rank("Direct",4)];
+  clock.advance(900000);await settled();
+  same(f.state().step,"inventory","ambiguous rows fall back to authorized list");
+  same(f.state().facts?.result,undefined,"old selection removed");
+  f.dispose?.();
+});
+
+test("a visible website trend rechecks the same page and clears on revocation without a click", async () => {
+  const clock=fakePorts().clock;
+  const cursor="week.99.0123456789abcdef";
+  let revoked=false;
+  const seen:unknown[]=[];
+  const api=fakeApi({
+    myAccounts:rows({sessionAccountId:"self",accounts:[{accountId:"self"}]}),
+    deployableInventory:rows({records:[{id:"web",label:"Example"}]}),
+    deployableHealth:a=>{
+      seen.push(a.after);
+      if (revoked) return {kind:"refused",code:"PermissionDenied",reference:""};
+      const tail=a.after===cursor;
+      return rows({id:"web",healthAllowed:false,summary:{windows:[{
+        interval:"week",totals:[],pageTotal:101,pageStart:tail?99:0,nextPages:tail?"":cursor,
+        measures:[{points:[{at:"Today",value:4}]}],
+        ranks:{pages:[{label:tail?"/second":"/first",count:4,trend:[4]}]},
+      }]}});
+    },
+  });
+  const f=generatedFlow(apps[0]!,api,{openHome(){},signOut(){}},{clock});
+  await settled();
+  for (const [action,item] of [["traffic","web"],["pagesnext",":ranks"],["drill","1"]] as const) {
+    clock.advance(PAUSE_MS); await f.act(action,{},item);
+  }
+  same(f.state().facts?.result,"/second","opened page two");
+  clock.advance(900000);await settled();
+  same(seen,[undefined,cursor,cursor],"preserve the authorized page cursor");
+  same(f.state().step,"trend","retain the authorized chart");
+  revoked=true;
+  clock.advance(900000);await settled();
+  same(f.state().step,"problem","automatic refusal");
+  same(f.state().facts,{},"clear selected label");
+  same(f.state().pieces,{},"clear selected chart");
+  const n=seen.length;
+  clock.advance(900000);await settled();
+  same(seen.length,n,"no retries on denial");
+});
+
+test("an overdue report rechecks immediately on return and drops its pending listener when closed", async () => {
+  const clock = fakePorts().clock;
+  let visible = false;
+  const waiting = new Set<()=>void>();
+  const reports = {
+    period:()=>"day", remember(){}, visible:()=>visible,
+    whenVisible(wake:()=>void) {waiting.add(wake);return ()=>{waiting.delete(wake)}},
+  };
+  const api=fakeApi({
+    myAccounts:rows({sessionAccountId:"self",accounts:[{accountId:"self"}]}),
+    deployableInventory:rows({records:[],summary:{windows:[{interval:"day",totals:[],measures:[]}]}}),
+  });
+  const f=generatedFlow(apps[0]!,api,{openHome(){},signOut(){}},{clock,reports});
+  await settled();clock.advance(PAUSE_MS);
+  await f.act("selectOverview",{overview:"visitors"});
+  const n=api.calls.length;
+  clock.advance(300000);await settled();
+  same(api.calls.length,n,"no background reads");
+  same(waiting.size,1,"wait only once for visibility");
+  visible=true;
+  for(const wake of [...waiting])wake();
+  await settled();
+  same(api.calls.length,n+2,"scope and report on return");
+  same(waiting.size,0,"listener released");
+  visible=false;clock.advance(300000);await settled();
+  same(waiting.size,1,"second cycle");
+  f.dispose?.();
+  same(waiting.size,0,"closing cancels the pending read");
+});
