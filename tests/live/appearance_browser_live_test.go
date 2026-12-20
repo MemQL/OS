@@ -29,7 +29,12 @@ func appearanceBrowser(t *testing.T, ctx context.Context, sites, api, token stri
 	if os.Getenv("LIVE_FLEET_UI") != "on" {
 		return
 	}
-	bundle, err := build.Bundle("test/appearance.live.ts", false)
+	interfaceBrowser(t, ctx, sites, api, token, mode, "test/appearance.live.ts")
+}
+
+func interfaceBrowser(t *testing.T, ctx context.Context, sites, api, token, mode, entry string) {
+	t.Helper()
+	bundle, err := build.Bundle(entry, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,16 +119,16 @@ func appearanceBrowser(t *testing.T, ctx context.Context, sites, api, token stri
 	select {
 	case result := <-done:
 		if result != "pass" {
-			if !slices.Contains([]string{"open", "examples", "editor", "suggest", "pending", "fallback", "proposal", "selection", "save"}, result) {
+			if !slices.Contains([]string{"open", "examples", "editor", "suggest", "pending", "fallback", "proposal", "selection", "save", "Campaigns", "Audience", "Create", "edit", "review", "record", "Review", "Confirm", "Edit", "Back", "Cancel", "List audiences", "Updated sample"}, result) {
 				result = "unknown"
 			}
-			t.Fatal("appearance proof stopped at", result)
+			t.Fatal("browser proof stopped at", result)
 		}
 	case <-ctx.Done():
-		t.Fatal("appearance proof timed out")
+		t.Fatal("browser proof timed out")
 	}
 	if mode == "slow" && (!held.Load() || !cancelled.Load()) {
 		t.Fatal("did not cancel delayed preview")
 	}
-	t.Logf("browser appearance flow passed (%s)", mode)
+	t.Logf("browser flow passed (%s)", mode)
 }

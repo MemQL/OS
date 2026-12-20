@@ -103,6 +103,7 @@ export interface Field {
   kind: (typeof KINDS)[number];
   required: boolean;
   validation?: (typeof VALIDATION)[number];
+  multiline?: boolean;
   autofill?: string;
   hint?: string;
   /** A choice's options: none, when the flow supplies them, or 2 to 8. */

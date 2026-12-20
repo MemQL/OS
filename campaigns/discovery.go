@@ -16,10 +16,20 @@ func init() {
 		Outputs: []string{"audienceId", "status", "saved"},
 		Affects: []string{"audiences", "audienceById"},
 		Inputs:  audienceInputs(discovery.Generated),
-		Check:   audienceWrite,
+		Check:   audienceWrite, Confirm: true,
+		Variants: func(context.Context, discovery.Request) []discovery.Variant {
+			return []discovery.Variant{{Fixed: map[string]any{"expectedVersion": "new"}}}
+		},
 	}
 	edit := save
 	edit.Intent = "edit"
+	edit.Variants = func(_ context.Context, r discovery.Request) []discovery.Variant {
+		row, ok := r.Facts.(Audience)
+		if !ok {
+			return nil
+		}
+		return []discovery.Variant{{Fixed: map[string]any{"expectedVersion": audienceVersion(row)}}}
+	}
 	edit.Effect = "Update the selected audience. Archiving keeps its history."
 	edit.RequiresRecord = true
 	edit.Inputs = audienceInputs(discovery.Record)
@@ -98,7 +108,7 @@ func init() {
 		}})
 }
 func audienceInputs(id string) map[string]string {
-	return map[string]string{"accountId": discovery.Account, "audienceId": id, "name": discovery.Person, "description": discovery.Person, "confirmation": discovery.Person, "status": discovery.Person}
+	return map[string]string{"expectedVersion": discovery.Fixed, "accountId": discovery.Account, "audienceId": id, "name": discovery.Person, "description": discovery.Person, "confirmation": discovery.Person, "status": discovery.Person}
 }
 func audienceWrite(ctx context.Context, r discovery.Request) bool {
 	w, ok := r.Engine.IntegrationByName("campaigns").(*Worker)
@@ -133,7 +143,7 @@ func inspectCampaign(ctx context.Context, r discovery.Request) any {
 	case "audience":
 		row, found, err := w.store.AudienceByID(ctx, id)
 		if err == nil && found && row.ID == id && sameOrganization(row.AccountID, account) {
-			return true
+			return row
 		}
 	case "sender":
 		row, found, err := w.store.SenderIdentityByID(ctx, id)

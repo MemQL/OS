@@ -245,7 +245,11 @@ func TestFleetLive(t *testing.T) {
 	if !canRename() {
 		t.Error("missing own machine rename")
 	}
-	must("fleetRename", fm{"id": id, "name": "secondary"})
+	version := formVersion(t, ctx, owner, fm{"app": "fleet", "recordId": id}, "fleetRename.rename")
+	must("fleetRename", fm{"id": id, "name": "secondary", "expectedVersion": version})
+	if row, err := op(owner, "fleetRename", fm{"id": id, "name": "stale", "expectedVersion": version}); err == nil && row["ok"] == true {
+		t.Fatal("stale rename accepted")
+	}
 	if !strings.Contains(fmt.Sprint(must("fleetMachines", nil)["machines"]), "secondary") {
 		t.Fatal("rename")
 	}

@@ -22,7 +22,7 @@ import { show, type Flow } from "./flow/flow";
 import apps from "./builtin/apps.json";
 import { GENERATED_STEPS, generatedLoader, generatedRuntime, type LoadGenerated } from "./flow/load-generated";
 import type { Ownership } from "./flow/ownership";
-import { homeNavigation, type Trail } from "./flow/navigation";
+import { homeNavigation, type Trail, type LoadActions } from "./flow/navigation";
 import { HOME_STEPS, accountIdOf, homeFlow } from "./flow/home";
 import { SANDBOX_STEPS, readSandboxLink, sandboxFlow } from "./flow/sandbox";
 import { SCREENS_STEPS, screensFlow } from "./flow/screens";
@@ -57,6 +57,7 @@ export interface SignedInDeps {
   welcome?: WelcomePort;
   /** The generated app module, loaded on demand from this same origin. */
   loadGenerated?: LoadGenerated;
+  loadActions?: LoadActions;
 }
 
 /**
@@ -530,7 +531,7 @@ export function startSignedIn(
       now.drawing = screen === "os/home" ? homeNavigation(deps.way,host,view,flow,reader,options,
         resume=>{if(live(mine)){account=undefined;open("/",resume);}},
         new Map(apps.map(a => [a.screen.split("/")[0]!, { inventory: a.inventory, open: goTo(a.path) }])),
-        saved=>{returning=saved},trail) :
+        saved=>{returning=saved},trail,deps.loadActions) :
         show(deps.way, host, view, flow, options);
       seen = view;
     }

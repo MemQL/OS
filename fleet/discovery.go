@@ -47,8 +47,15 @@ func init() {
 				Channel: "builtin", Operation: "fleetRename",
 				Subject: "machine", Intent: "rename",
 				Effect: "Rename the selected machine.", Shape: "one", RequiresRecord: true,
-				Check:   ownsMachine,
-				Inputs:  map[string]string{"id": discovery.Record, "name": discovery.Person},
+				Check: ownsMachine, Confirm: true,
+				Variants: func(_ context.Context, r discovery.Request) []discovery.Variant {
+					m, ok := r.Facts.(machineChoices)
+					if !ok || !m.own {
+						return nil
+					}
+					return []discovery.Variant{{Fixed: map[string]any{"expectedVersion": m.labelVersion}}}
+				},
+				Inputs:  map[string]string{"id": discovery.Record, "name": discovery.Person, "expectedVersion": discovery.Fixed},
 				Outputs: []string{"ok"},
 				Affects: []string{"fleetMachines"},
 			},
@@ -78,10 +85,13 @@ func inspectMachine(ctx context.Context, r discovery.Request) any {
 	if machine.Agent != (queue.Agent{Account: a.Account, ID: r.Target.ID}) || machine.Revoked {
 		return nil
 	}
-	return machineChoices{own: machine.Owner == a && access.Allows(queue.Machines), manage: access.Allows(queue.Manage), paused: machine.Paused, shared: machine.Share.Everyone || len(machine.Share.People)+len(machine.Share.Groups) > 0}
+	return machineChoices{labelVersion: queue.LabelVersion(machine.Name), own: machine.Owner == a && access.Allows(queue.Machines), manage: access.Allows(queue.Manage), paused: machine.Paused, shared: machine.Share.Everyone || len(machine.Share.People)+len(machine.Share.Groups) > 0}
 }
 
-type machineChoices struct{ own, manage, paused, shared bool }
+type machineChoices struct {
+	labelVersion                string
+	own, manage, paused, shared bool
+}
 
 func ownsMachine(_ context.Context, r discovery.Request) bool {
 	m, _ := r.Facts.(machineChoices)

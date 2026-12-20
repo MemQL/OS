@@ -1,6 +1,8 @@
 package queue
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"math"
 	"regexp"
 	"slices"
@@ -226,10 +228,22 @@ func (q *Queue) smallerAvailable(c *call, candidate Size, now time.Time) bool {
 // Rename changes only the operator label. The machine cannot replace it
 // while advertising a new model list.
 func (q *Queue) Rename(a Actor, id Agent, name string) bool {
+	return q.RenameReviewed(a, id, name, "")
+}
+
+// LabelVersion changes when the editable machine label changes.
+func LabelVersion(name string) string {
+	sum := sha256.Sum256([]byte(name))
+	return hex.EncodeToString(sum[:])
+}
+
+// RenameReviewed checks the label in the same critical section as the write.
+// An empty expectation preserves callers that do not use a review.
+func (q *Queue) RenameReviewed(a Actor, id Agent, name, expected string) bool {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	m := q.agents[id]
-	if m == nil || m.owner != a || m.revoked || !validName(name) || !q.can(a, Machines) {
+	if m == nil || m.owner != a || m.revoked || !validName(name) || !q.can(a, Machines) || expected != "" && LabelVersion(m.name) != expected {
 		return false
 	}
 	m.name = name

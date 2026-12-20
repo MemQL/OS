@@ -70,6 +70,17 @@ export function render(kind: "builtin" | "query", name: string, args?: Record<st
       if (typeof value !== "string" || !/^[A-Za-z0-9_-]{1,683}$/.test(value)) throw new Error("invalid appearance instruction");
       return `instruction: "${value}"`;
     }
+    // Only the two reviewed editors can carry human text. The operation,
+    // operand names and all other parameters retain the ordinary constraints.
+    const audience = name === "campaignSaveAudience";
+    if (kind === "builtin" && ((audience && key === "description") ||
+        ((audience || name === "fleetRename") && key === "name"))) {
+      const note = key === "description";
+      if (typeof value !== "string" || (!note && (!value.trim() || /\p{Cc}/u.test(value))) ||
+          [...value].length > (note ? 1000 : 200) ||
+          (!audience && new TextEncoder().encode(value).length > 120)) throw new Error("invalid form text");
+      return key + ": " + JSON.stringify(value);
+    }
     return argument(key, value);
   });
   return `${kind} ${name}(${parts.join(", ")})`;
@@ -171,7 +182,7 @@ export function httpApi(
     }
   }
 
-  async function run(query: string): Promise<ApiOutcome> {
+  async function run(query: string, onceOnly = false): Promise<ApiOutcome> {
     const first = await once(query);
     if (first !== "renew") return first;
     let renewed: Result<unknown>;
@@ -185,12 +196,15 @@ export function httpApi(
       if (f.kind === "unreachable") return UNREACHABLE;
       return f.status === 401 ? SIGNED_OUT : { kind: "failed", reference: f.reference };
     }
+    // Reauthorize reviewed changes in the form after a refresh. Never
+    // submit the reviewed operands under a different session automatically.
+    if (onceOnly) return { kind: "refused", code: "SessionChanged", reference: "" };
     const second = await once(query);
     return second === "renew" ? SIGNED_OUT : second;
   }
 
   return {
-    call: async (name, args) => run(render("builtin", name, args)),
+    call: async (name, args) => run(render("builtin", name, args), name === "campaignSaveAudience" || name === "fleetRename"),
     query: async (name, args) => run(render("query", name, args)),
   };
 }

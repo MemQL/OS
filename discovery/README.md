@@ -100,13 +100,42 @@ The signed-in Interface adds the directory to Home when drawing it. Saved
 Home versions keep their existing identities. App pages group the offered
 tasks by subject. A selected record adds only its own choices. Changes with
 consequences and protected workflows get separate destinations. The shared
-pages show effects and titles. A dedicated handler owns any subsequent action,
-including its authorization, inputs and confirmation.
+pages show effects and titles. Only a reviewed form or a dedicated handler can
+submit a change. Each provider authorizes its own operation.
 
 An unfamiliar app can use the same hierarchy without a new screen. To enable
 a record picker, review the provider, operation, channel, current-account
 arguments, output fields, identifier and cursor in
-`interface/web/app/src/flow/destinations.ts`. No operation is executed on the
+`interface/web/app/src/flow/actions.ts`. No operation is executed on the
 strength of a task description. The browser history entry contains only a
 random visit key and a position. Return state stays in memory and is discarded
 on exit or scope change.
+
+## Reviewed forms
+
+The on-demand actions module builds the menu and opens a shared editor for
+matched tasks. The first contracts are audience creation and editing in
+Campaigns and machine renaming in Fleet. Other actions retain their existing
+detail or dedicated flow. A discovery response cannot supply executable code.
+
+The task, channel, shape, source of each argument, kind of record, choices and
+receipt are checked in `interface/web/app/src/flow/contracts.ts`. Add a reviewed
+projection, initial values and receipt check there for another ordinary edit.
+Use a dedicated handler for secrets, credentials, acceptance or structured
+inputs. The shared `editor.ts` owns field validation, review, confirmation,
+recovery, comparison and return behavior. The selected record and active
+account supply their own IDs. Only approved editable fields are captured.
+
+Back keeps the draft while this signed-in directory is active. Cancel discards
+it. Leaving the directory, signing out, restoring a cached document or
+changing scope clears the draft. Reviewed writes use one explicit submission.
+A lost response can be checked with a read. A conflict offers a fresh copy
+or a new review of the person's changed fields over the current values.
+On success the directory visits the affected record and announces the result.
+
+The new forms always include `expectedVersion`. The providers compare it under
+the same lock as the write. `new` is create-only. An edit uses a fingerprint of
+the selected audience or machine label. The argument stays optional for
+existing callers. A matching fingerprint never grants permission. The
+audience save still uses the existing sequence of domain mutations, so a
+failure after one mutation can require a fresh comparison.

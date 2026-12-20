@@ -5,9 +5,18 @@ import type { ApiPort } from "../ports";
 import type { FlowState, Item } from "../state";
 import { fallbackArrangement, type Action, type Step, type View } from "../view";
 import { show, type Flow } from "./flow";
-import { describe, destination, directory, records, type Choice, type Page, type Target } from "./destinations";
+import { describe, directory, type Choice, type Page, type Target } from "./destinations";
+
+import { formProblems } from "./forms";
+import type { Draft, EditorHost } from "./editor";
+
+type Actions = typeof import("./actions");
+export type LoadActions = (address: string) => Promise<Actions>;
+const load: LoadActions = (address) => import(address);
 
 interface Entry {
+  review?: string;
+  message?: string;
   target?: Target;
   focus?: string;
   filter?: string;
@@ -79,8 +88,29 @@ export function homeNavigation(
   launch: ReadonlyMap<string, { inventory: string; open: () => void }>,
   remember: (trail: Trail) => void,
   trail?: Trail,
+  loadActions: LoadActions = load,
 ): Drawing {
   let drawing: Drawing | undefined;
+  let capture: (() => void) | undefined;
+  const drafts = new Map<string, Draft>();
+  let module: Actions | undefined;
+  let attempts = 0;
+  async function actions() {
+    const url = attempts ? "/actions.js?retry=" + attempts : "/actions.js";
+    let timer = 0;
+    try {
+      const deadline = new Promise<never>((_, reject) => {
+        timer = window.setTimeout(reject, 10000);
+      });
+      module = await Promise.race([loadActions(url), deadline]);
+      return module;
+    } catch (e) {
+      attempts++;
+      throw e;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
   let generation = 0,
     stopped = false,
     scope = trail?.scope ?? "";
@@ -113,9 +143,9 @@ export function homeNavigation(
     here.scroll = host.scrollTop;
   }
 
-  function enter(target: Target, key: string) {
+  function enter(target: Target, key: string, review?: string) {
     if (waiting || stopped) return;
-    save(key);
+    if (!review) save(key);
     if (!token) {
       token = crypto.randomUUID();
       history.replaceState({ visit: token, at: 0 }, "");
@@ -123,16 +153,16 @@ export function homeNavigation(
       window.addEventListener("popstate", pop);
     }
     history.pushState({ visit: token, at: index + 1 }, "");
-    entries.splice(++index, entries.length, { target });
+    entries.splice(++index, entries.length, { target, review });
     void read();
   }
 
-  function back() {
+  function back(count = 1) {
     if (waiting || !index) return;
     waiting = true;
     // Suppress double activation until the browser confirms the traversal.
     for (const b of host.querySelectorAll("button")) b.disabled = true;
-    history.back();
+    history.go(-count);
   }
 
   function pop(event: PopStateEvent) {
@@ -203,6 +233,11 @@ export function homeNavigation(
     if (page.step === "problem") actions.push(button("retry", "Try again", "primary"));
     if (page.launch && launch.has(page.launch))
       actions.push(button("launch", page.launchLabel ?? "Open " + page.title, "primary"));
+    const message = page.step === "record" ? entry.message : undefined;
+    if (message) {
+      step.notices = [{ id: "saved", tone: "success", text: message }];
+      entry.message = undefined;
+    }
     const contents = { screen: "os/apps", format: 1, steps: [step] };
     const arrangement = fallbackArrangement(contents);
     arrangement.options.width = "medium";
@@ -216,6 +251,7 @@ export function homeNavigation(
     const screen = { ...view, screen: contents.screen, contents, arrangement };
     const state: FlowState = {
       step: step.id,
+      notice: message ? { id: "saved" } : undefined,
       held: false,
       busy: false,
       values: { filter: entry.filter ?? "" },
@@ -225,7 +261,15 @@ export function homeNavigation(
         label: c.label,
         note: c.note,
         marks: c.mark ? [c.mark] : undefined,
-        says: { open: c.target.task ? "Details" : c.target.list && !c.target.record ? "Browse" : "Open" },
+        says: {
+          open: c.editor
+            ? "Open form"
+            : c.target.task
+              ? "Details"
+              : c.target.list && !c.target.record
+                ? "Browse"
+                : "Open",
+        },
       })),
     };
     drawing?.destroy();
@@ -274,7 +318,68 @@ export function homeNavigation(
     if (page.step !== "loading") restore(entry, choices);
   }
 
+  // Bind a checked form to the same view, browser trail and return target
+  // as its originating list. Values never go into Entry or history.state.
+  function editor(entry: Entry, mine: number, offer: EditorHost["offer"]): EditorHost {
+    const target = entry.target!;
+    return {
+      api,
+      offer,
+      target,
+      drafts,
+      review: entry.review,
+      validate: formProblems,
+      live: () => live(mine) && !waiting,
+      authorized: async () => {
+        const now = await directory(api);
+        return now.scope === scope && now.apps.some((a) => a.id === target.app);
+      },
+      describe: (record) => describe(api, target.app, scope, record),
+      reset: () => reset(),
+      next: (key) => enter(target, "", key),
+      back: () => back(),
+      reload: () => {
+        if (entry.review) back();
+        else void read();
+      },
+      exit: (record, message) => {
+        if (!live(mine) || waiting) return;
+        const editIndex = index - (entry.review ? 1 : 0);
+        const at = editIndex - (record && !target.record ? 0 : 1);
+        if (record) entries[at] = { target: record, message };
+        // Forward can no longer lead to an old review or a discarded draft.
+        entries.length = at + 1;
+        if (index === at) void read();
+        else back(index - at);
+      },
+      draw: (step, values, facts, act, leave) => {
+        const contents = { screen: "os/apps", format: 1, steps: [step] };
+        const arrangement = fallbackArrangement(contents);
+        arrangement.options.width = "medium";
+        arrangement.options.actions = "start";
+        drawing?.destroy();
+        const state = { step: step.id, busy: step.id === "saving", held: false, values, facts };
+        const current = way.mount(
+          host,
+          { ...view, screen: contents.screen, contents, arrangement },
+          state,
+          (id, values) => {
+            if (live(mine) && !waiting && drawing === current) act(id, values);
+          },
+          { mode: view.mode },
+        );
+        drawing = current;
+        capture = leave ? () => leave(current.values?.() ?? values) : undefined;
+        options.title(step.title + " · " + view.brand.name);
+        restore({});
+        return current;
+      },
+    };
+  }
+
   async function read() {
+    capture?.();
+    capture = undefined;
     const mine = ++generation;
     const entry = entries[index]!;
     const target = entry.target;
@@ -307,6 +412,8 @@ export function homeNavigation(
     // answer must not repaint after Back, a newer selection or sign-out.
     render({ step: "loading", title: "Loading", path: "Home / Apps" }, entry, mine);
     try {
+      const { destination, records, edit } = module ?? (await actions());
+      if (!live(mine)) return;
       const app = await describe(api, target.app, scope);
       if (!live(mine)) return;
       if (!app) return reset();
@@ -359,6 +466,7 @@ export function homeNavigation(
         if (!live(mine)) return;
         if (now.scope !== scope || !now.apps.some((a) => a.id === app.id)) return reset();
         if (page?.launch && !now.apps.some((a) => a.id === page.launch)) page.launch = undefined;
+        if (page?.step === "task" && (await edit(editor(entry, mine, selected ?? app)))) return;
         render(page ?? problem, entry, mine);
       }
     } catch {
@@ -392,6 +500,8 @@ export function homeNavigation(
     update: (s) => drawing?.update(s),
     destroy() {
       stopped = true;
+      capture = undefined;
+      drafts.clear();
       if (token) {
         window.removeEventListener("popstate", pop);
         history.scrollRestoration = priorScroll;

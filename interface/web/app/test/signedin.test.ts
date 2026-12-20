@@ -1560,3 +1560,486 @@ test("MI3 selects only the reviewed record fields for other campaign, branding a
     }
   }
 });
+
+const fieldInput = (name: string, source = "input", required = true, extra: object = {}) => ({
+  name,
+  source,
+  required,
+  type: "string",
+  ...extra,
+});
+const versionInput = (value: string) => fieldInput("expectedVersion", "fixed", false, { value });
+const audienceList = {
+  ...listTask,
+  id: "audiences.list",
+  operation: "audiences",
+  subject: "audience",
+  effect: "List audiences.",
+};
+const audienceRead = { ...audienceList, id: "audienceById.read", operation: "audienceById", intent: "read" };
+function audienceTask(version: string) {
+  const create = version === "new",
+    intent = create ? "create" : "edit";
+  return {
+    id: "campaignSaveAudience." + intent,
+    subject: "audience",
+    operation: "campaignSaveAudience",
+    channel: "builtin",
+    shape: "one",
+    intent,
+    effect: "Save audience settings.",
+    confirm: true,
+    outputs: ["audienceId", "status", "saved"],
+    inputs: [
+      versionInput(version),
+      fieldInput("audienceId", create ? "generated" : "record"),
+      fieldInput("accountId", "account"),
+      fieldInput("name"),
+      fieldInput("description", "input", false),
+      fieldInput("confirmation", "input", false, { choices: ["none", "required"] }),
+      fieldInput("status", "input", false, { choices: ["active", "archived"] }),
+    ],
+  };
+}
+function formSite(options: { save?: ApiAnswer; change?: (task: ReturnType<typeof audienceTask>) => object } = {}) {
+  const data = { name: "Summer", description: "A note", status: "active", confirmation: "required", id: "chosen" };
+  let version = stamp,
+    scope = stamp;
+  const saved: Record<string, string | number>[] = [];
+  const task = (v: string) => options.change?.(audienceTask(v)) ?? audienceTask(v);
+  const page = navigatorAt({
+    myApps: () => catalogue([campaigns], scope),
+    appForMe: (args) =>
+      described(
+        campaigns,
+        [audienceList, task("new"), ...(args.recordId ? [audienceRead, task(version)] : [])],
+        [],
+        scope,
+      ),
+    audiences: () => rows({ ...data }),
+    audienceById: () => rows({ ...data }),
+    campaignSaveAudience: (args) => {
+      saved.push({ ...args });
+      if (options.save) return typeof options.save === "function" ? options.save(args) : options.save;
+      Object.assign(data, { ...args, id: args.audienceId });
+      version = "d".repeat(64);
+      return rows({ audienceId: args.audienceId, status: args.status, saved: true });
+    },
+  });
+  const enter = async (edit = false) => {
+    await page.press("Campaigns");
+    await page.press("Audience");
+    if (edit) {
+      await page.press("List audiences");
+      await page.press(data.name);
+    }
+    await page.press(edit ? "Edit" : "Create");
+  };
+  const field = (name: string) =>
+    page.host.querySelector<HTMLInputElement | HTMLTextAreaElement>('[name="' + name + '"]')!;
+  return {
+    ...page,
+    saved,
+    data,
+    enter,
+    field,
+    stale() {
+      version = "c".repeat(64);
+    },
+    switch() {
+      scope = "b".repeat(64);
+    },
+  };
+}
+
+test("MI3 new form validates locally, keeps safe drafts across both Back controls and discards on Cancel", async () => {
+  const p = formSite();
+  try {
+    await p.enter();
+    await p.at("edit");
+    same(p.host.querySelectorAll(".mi-field,.mi-choice").length, 4, "only person fields");
+    const name = p.field("name");
+    await p.press("Review");
+    same(document.activeElement, name, "first invalid control");
+    same(name.getAttribute("aria-invalid"), "true", "inline validation");
+    name.value = "a".repeat(201);
+    await p.press("Review");
+    same(p.host.dataset.step, "edit", "length limit");
+    name.value = "Local readers";
+    p.field("description").value = "First\nSecond";
+    history.back();
+    await p.at("actions");
+    await p.press("Create");
+    await p.at("edit");
+    same(p.field("name").value, "Local readers", "browser back lost draft");
+    await p.press("Review");
+    await p.at("review");
+    ok(p.host.textContent?.includes("Local readers"), "missing summary");
+    ok(!/Local readers|First|campaign|draft/.test(JSON.stringify(history.state) + location.href), "draft in history");
+    await p.press("Back");
+    await p.at("edit");
+    same(p.field("description").value, "First\nSecond", "lost notes");
+    await p.press("Review");
+    await p.at("review");
+    await p.press("Cancel");
+    await p.at("actions");
+    await p.press("Create");
+    await p.at("edit");
+    same(p.field("name").value, "", "cancelled draft restored");
+    same(p.saved.length, 0, "unconfirmed write");
+  } finally {
+    await p.stop();
+  }
+});
+
+test("MI3 edit preloads current fields, reviews consequences and returns to the fresh selected record", async () => {
+  const p = formSite();
+  try {
+    await p.enter(true);
+    await p.at("edit");
+    same(p.field("name").value, "Summer", "prefill");
+    p.field("name").value = 'Café "evening"';
+    p.field("description").value = "";
+    p.host.querySelector<HTMLInputElement>('input[value="archived"]')!.click();
+    await p.press("Review");
+    await p.at("review");
+    ok(
+      p.host.textContent?.includes("Summer") &&
+        p.host.textContent?.includes("Archived") &&
+        p.host.textContent?.includes("Clear"),
+      "missing effects",
+    );
+    same(p.saved.length, 0, "review wrote data");
+    await p.press("Confirm");
+    await p.at("record");
+    same(p.saved.length, 1, "one save");
+    const args = p.saved[0]!;
+    same(args.expectedVersion, stamp, "wrong precondition");
+    same(args.accountId, "self", "wrong account");
+    same(args.audienceId, "chosen", "lost target");
+    same(args.confirmation, "required", "changed untouched value");
+    same(args.description, "", "clear description");
+    ok(p.host.textContent?.includes('Café "evening"'), "record title not refreshed");
+    ok(p.host.querySelector('[role="status"]')?.textContent?.includes("saved"), "success not announced");
+    await p.press("Back");
+    await p.at("records");
+    ok(p.find('Café "evening"'), "list stale");
+    history.forward();
+    await p.at("record");
+    history.forward();
+    await settled();
+    same(p.saved.length, 1, "replayed write");
+  } finally {
+    await p.stop();
+  }
+});
+
+test("MI3 create generates one identifier, ignores repeat confirmation and routes to that record", async () => {
+  const wait = later<ApiOutcome>();
+  const p = formSite({ save: () => wait.call() });
+  try {
+    await p.enter();
+    await p.at("edit");
+    p.field("name").value = "New audience";
+    await p.press("Review");
+    await p.at("review");
+    const confirm = p.find("Confirm")!;
+    confirm.click();
+    confirm.click();
+    await until("save", () => p.saved.length === 1);
+    const args = p.saved[0]!;
+    same(args.expectedVersion, "new", "creation marker");
+    ok(!!args.audienceId, "generated ID");
+    wait.answer(rows({ audienceId: args.audienceId, status: "active", saved: true }));
+    await p.at("record");
+    same(p.saved.length, 1, "duplicate submission");
+    ok(
+      p.api.calls.some((c) => c.includes("appForMe") && c.includes(String(args.audienceId))),
+      "no scoped return",
+    );
+    await p.press("Back");
+    await p.at("actions");
+  } finally {
+    await p.stop();
+  }
+});
+
+test("MI3 recovery preserves fields, requires a fresh review and never replays uncertain writes", async () => {
+  let count = 0;
+  const p = formSite({
+    save: () =>
+      ++count === 1
+        ? { kind: "refused", code: "InvalidArgument", reference: "", protocol: "VALIDATION_FAILED" }
+        : { kind: "unreachable" },
+  });
+  try {
+    await p.enter(true);
+    await p.at("edit");
+    p.field("name").value = "Draft";
+    await p.press("Review");
+    await p.press("Confirm");
+    await p.at("recovery");
+    await p.press("Back");
+    await p.at("edit");
+    same(p.field("name").value, "Draft", "lost refused value");
+    p.field("name").value = "Revised";
+    await p.press("Review");
+    await p.press("Confirm");
+    await p.at("recovery");
+    same(p.saved.length, 2, "no implicit retry");
+    ok(!p.find("Confirm"), "unsafe retry");
+    p.data.name = "Revised";
+    p.stale();
+    await p.press("Check result");
+    await p.at("record");
+    same(p.saved.length, 2, "replayed after checking");
+  } finally {
+    await p.stop();
+  }
+});
+
+test("MI3 checks the version and scope again on Confirm and invalidates obsolete reviews", async () => {
+  const p = formSite();
+  try {
+    await p.enter(true);
+    await p.at("edit");
+    p.field("name").value = "Older";
+    await p.press("Review");
+    await p.at("review");
+    p.data.name = "Newer";
+    p.stale();
+    await p.press("Confirm");
+    await p.at("conflict");
+    same(p.saved.length, 0, "stale overwrite");
+    ok(p.host.textContent?.includes("Older"), "conflict lost draft");
+    await p.press("Reload current");
+    await p.at("edit");
+    same(p.field("name").value, "Newer", "reload stale");
+    p.field("name").value = "Revised";
+    await p.press("Review");
+    await p.at("review");
+    p.switch();
+    await p.press("Confirm");
+    await p.at("home");
+    same(p.saved.length, 0, "changed scope wrote");
+    await p.enter();
+    await p.at("edit");
+    same(p.field("name").value, "", "draft crossed account");
+  } finally {
+    await p.stop();
+  }
+});
+
+test("MI3 will not render unknown operands, extra fields or an altered task as an editor", async () => {
+  for (const change of [
+    (t: ReturnType<typeof audienceTask>) => ({ ...t, inputs: [...t.inputs, fieldInput("secret")] }),
+    (t: ReturnType<typeof audienceTask>) => ({
+      ...t,
+      inputs: t.inputs.map((f) => (f.name === "accountId" ? fieldInput("accountId") : f)),
+    }),
+    (t: ReturnType<typeof audienceTask>) => ({ ...t, operation: "packageRegisterSource" }),
+    (t: ReturnType<typeof audienceTask>) => ({ ...t, confirm: false }),
+  ]) {
+    const p = formSite({ change });
+    try {
+      await p.enter();
+      await p.at("task");
+      ok(!p.find("Review"), "unexpected editor");
+      same(p.saved.length, 0, "unapproved operation");
+    } finally {
+      await p.stop();
+    }
+  }
+});
+
+test("MI3 Fleet rename uses the same form lifecycle with byte limits and no account input", async () => {
+  const fleet = summary("fleet", "Fleet");
+  const list = {
+    ...listTask,
+    subject: "machine",
+    id: "fleetMachines.list",
+    operation: "fleetMachines",
+    channel: "builtin",
+    effect: "List machines.",
+  };
+  const rename = {
+    id: "fleetRename.rename",
+    subject: "machine",
+    intent: "rename",
+    shape: "one",
+    operation: "fleetRename",
+    channel: "builtin",
+    confirm: true,
+    effect: "Rename the selected machine.",
+    inputs: [versionInput(stamp), fieldInput("id", "record"), fieldInput("name")],
+    outputs: ["ok"],
+  };
+  let sent: Record<string, string | number> | undefined;
+  const p = navigatorAt({
+    myApps: catalogue([fleet]),
+    appForMe: (args) => described(fleet, args.recordId ? [list, rename] : [list]),
+    fleetMachines: () =>
+      rows({ machines: [{ agent: { ID: "mine" }, name: sent?.name ?? "Current label", owner: "hidden" }] }),
+    fleetRename: (args) => {
+      sent = args;
+      return rows({ ok: true });
+    },
+  });
+  try {
+    await p.press("Fleet");
+    await p.press("Machine");
+    await p.press("List machines");
+    await p.press("Current label");
+    await p.press("Rename");
+    await p.at("edit");
+    const input = p.host.querySelector<HTMLInputElement>('[name="name"]')!;
+    same(input.value, "Current label", "fleet prefill");
+    input.value = "é".repeat(61);
+    await p.press("Review");
+    same(input.getAttribute("aria-invalid"), "true", "UTF-8 limit");
+    input.value = "Lab computer";
+    await p.press("Review");
+    await p.press("Confirm");
+    await p.at("record");
+    same(sent?.id, "mine", "machine ID");
+    same(sent?.expectedVersion, stamp, "version");
+    ok(!sent?.accountId, "unexpected explicit account");
+    ok(p.host.textContent?.includes("Lab computer") && !p.host.textContent?.includes("hidden"), "wrong projection");
+  } finally {
+    await p.stop();
+  }
+});
+
+test("MI3 form keeps unfinished input exactly as typed until review and supports keyboard submission", async () => {
+  const p = formSite();
+  try {
+    await p.enter();
+    await p.at("edit");
+    const name = p.field("name");
+    name.value = "In progress ";
+    p.field("description").value = "One\n";
+    await p.press("Back");
+    await p.at("actions");
+    await p.press("Create");
+    await p.at("edit");
+    same(p.field("name").value, "In progress ", "trailing space lost");
+    same(p.field("description").value, "One\n", "line break lost");
+    p.field("name").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    await p.at("review");
+    same(p.saved.length, 0, "keyboard bypassed review");
+    history.back();
+    await p.at("edit");
+    p.field("name").value = "Changed";
+    history.forward();
+    await until("old review invalid", () => p.host.dataset.step === "recovery" || p.host.dataset.step === "edit");
+    ok(!p.find("Confirm"), "stale confirmation enabled");
+  } finally {
+    await p.stop();
+  }
+});
+
+test("MI3 stale form can compare and keep edits without overwriting other changed fields", async () => {
+  const p = formSite();
+  try {
+    await p.enter(true);
+    await p.at("edit");
+    p.field("name").value = "My label";
+    await p.press("Review");
+    await p.at("review");
+    p.data.name = "Server label";
+    p.data.description = "Another edit";
+    p.stale();
+    await p.press("Confirm");
+    await p.at("conflict");
+    ok(p.host.textContent?.includes("Server label") && p.host.textContent.includes("My label"), "missing comparison");
+    await p.press("Keep my edits");
+    await p.at("edit");
+    same(p.field("name").value, "My label", "lost draft");
+    same(p.field("description").value, "Another edit", "clobbered server change");
+    same(p.saved.length, 0, "rebasing wrote data");
+    await p.press("Review");
+    await p.press("Confirm");
+    await p.at("record");
+    same(p.saved[0]?.expectedVersion, "c".repeat(64), "wrong reviewed version");
+    same(p.saved[0]?.description, "Another edit", "lost concurrent edit");
+  } finally {
+    await p.stop();
+  }
+});
+
+test("MI3 leaving during a save does not redirect a later page or enable duplicate submission", async () => {
+  const pending = later<ApiOutcome>();
+  const p = formSite({ save: () => pending.call() });
+  try {
+    await p.enter(true);
+    await p.at("edit");
+    p.field("name").value = "Sent label";
+    await p.press("Review");
+    await p.press("Confirm");
+    await until("in flight", () => p.saved.length === 1);
+    history.go(-2);
+    await p.at("record");
+    p.data.name = "Sent label";
+    p.stale();
+    pending.answer(rows({ audienceId: "chosen", status: "active", saved: true }));
+    await settled();
+    same(p.host.dataset.step, "record", "late redirect");
+    await p.press("Edit");
+    await p.at("recovery");
+    ok(!p.find("Confirm"), "submission still armed");
+    await p.press("Check result");
+    await p.at("record");
+    same(p.saved.length, 1, "replayed save");
+    ok(p.host.textContent?.includes("Sent label"), "lost verified result");
+  } finally {
+    await p.stop();
+  }
+});
+
+test("MI3 a mismatched receipt cannot redirect to another record or trigger a second create", async () => {
+  const p = formSite({ save: rows({ saved: true, status: "active", audienceId: "wrong" }) });
+  try {
+    await p.enter();
+    await p.at("edit");
+    p.field("name").value = "First";
+    await p.press("Review");
+    await p.press("Confirm");
+    await p.at("recovery");
+    ok(!p.api.calls.some((c) => c.includes("wrong")), "used foreign receipt");
+    await p.press("Check result");
+    await p.at("recovery");
+    same(p.saved.length, 1, "retried create");
+    await p.press("Back");
+    await p.at("edit");
+    same(p.field("name").value, "First", "missing draft");
+    await p.press("Review");
+    await p.at("review");
+    await p.press("Confirm");
+    await p.at("recovery");
+    same(p.saved[1]?.audienceId, p.saved[0]?.audienceId, "retry generated duplicate ID");
+  } finally {
+    await p.stop();
+  }
+});
+
+test("MI3 late refusal after an access change cannot expose the previous draft", async () => {
+  const pending = later<ApiOutcome>();
+  const p = formSite({ save: () => pending.call() });
+  try {
+    await p.enter();
+    await p.at("edit");
+    p.field("name").value = "Previous draft";
+    await p.press("Review");
+    await p.press("Confirm");
+    await until("sent", () => p.saved.length === 1);
+    p.switch();
+    pending.answer({ kind: "refused", code: "InvalidArgument", reference: "" });
+    await p.at("home");
+    ok(!p.host.textContent?.includes("Previous draft"), "previous content shown");
+    await p.enter();
+    await p.at("edit");
+    same(p.field("name").value, "", "draft survived permission change");
+  } finally {
+    await p.stop();
+  }
+});

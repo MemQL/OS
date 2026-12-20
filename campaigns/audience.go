@@ -2,6 +2,9 @@ package campaigns
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -35,6 +38,14 @@ var (
 	errAudienceOrgMoved     = refusal("an audience cannot move between organizations; create another instead")
 	errAudienceLocked       = refusal("Someone else is saving this audience. Try again in a moment.")
 )
+
+// Compare the state of the editable fields under the audience gate. The
+// version is an optimistic concurrency check, never a grant.
+func audienceVersion(a Audience) string {
+	data, _ := json.Marshal(a)
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
 
 // handleSaveAudience implements integration.campaigns.saveAudience.
 func (w *Worker) handleSaveAudience(ctx context.Context, args map[string]any, _ int) ([]memorynodes.MemoryNode, error) {
@@ -74,6 +85,15 @@ func (w *Worker) handleSaveAudience(ctx context.Context, args map[string]any, _ 
 	stored, found, err := w.store.AudienceByID(ctx, id)
 	if err != nil {
 		return nil, err
+	}
+	if _, guarded := args["expectedVersion"]; guarded {
+		current := "new"
+		if found {
+			current = audienceVersion(stored)
+		}
+		if current != argString(args, "expectedVersion") {
+			return nil, refusal("The audience changed. Review the current audience and try again.")
+		}
 	}
 	write := func(mutation string, values map[string]any) error {
 		return w.lockedWrite(ctx, hold, mutation, id, account, values)

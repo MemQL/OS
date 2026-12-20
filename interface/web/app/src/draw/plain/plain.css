@@ -529,11 +529,12 @@
     overflow-wrap: anywhere;
   }
 
-  .mi-field :is(input, select)[aria-invalid="true"] { border-color: var(--mi-c-problem); }
+  .mi-field :is(input, select, textarea)[aria-invalid="true"] { border-color: var(--mi-c-problem); }
 
+  .mi-field textarea { resize: vertical; }
   .mi-field label { font-weight: var(--mi-weight-strong); }
 
-  .mi-field :is(input, select) {
+  .mi-field :is(input, select, textarea) {
     inline-size: 100%;
     min-inline-size: 44px;
     min-block-size: var(--mi-control);
@@ -551,7 +552,7 @@
     transition-timing-function: var(--mi-curve);
   }
 
-  .mi-field :is(input, select):focus { border-color: var(--mi-c-focus); }
+  .mi-field :is(input, select, textarea):focus { border-color: var(--mi-c-focus); }
 
   /* A long choice is a select in the field's own box, which the field rules
      above (and a look's) draw. What differs: no arrow of the browser's, an

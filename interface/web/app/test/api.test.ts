@@ -365,3 +365,38 @@ test("only the appearance instruction accepts a bounded long UTF-8 encoding", ()
     ok(refused, "unbounded or misplaced instruction accepted");
   }
 });
+
+test("MI3 form text uses a literal only for reviewed operands and a 401 cannot replay a submission", async () => {
+  const text = 'Letters "with quotes" · new';
+  same(
+    render("builtin", "campaignSaveAudience", { name: text, description: "One\nTwo" }),
+    "builtin campaignSaveAudience(name: " + JSON.stringify(text) + ', description: "One\\nTwo")',
+    "typed text",
+  );
+  for (const [kind, name, field] of [
+    ["query", "campaignSaveAudience", "name"],
+    ["builtin", "other", "description"],
+    ["builtin", "fleetRename", "id"],
+    ["builtin", "fleetRename", "description"],
+  ] as const) {
+    let rejected = false;
+    try {
+      render(kind, name, { [field]: text });
+    } catch {
+      rejected = true;
+    }
+    ok(rejected, "unexpected human text channel");
+  }
+  for (const name of ["campaignSaveAudience", "fleetRename"]) {
+    const { fetch, sent } = answering(json(401, {}), json(200, NO_ROWS));
+    const port = httpApi(
+      BASE,
+      () => "first",
+      async () => RENEWED,
+      { fetch },
+    );
+    const reply = await port.call(name, { name: text });
+    ok(reply.kind === "refused" && reply.code === "SessionChanged", "a fresh review is required");
+    same(sent.length, 1, "replayed change");
+  }
+});

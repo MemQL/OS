@@ -15,7 +15,7 @@ const budget = 51200
 
 // caps are the most each bundle may weigh after gzip, its script and its
 // stylesheet together, by the bundle's name.
-var caps = map[string]int{"app": budget, "welcome": 30720, "pieces": 46080, "ownership": 5120, "generated": 12288}
+var caps = map[string]int{"app": budget, "welcome": 30720, "pieces": 46080, "ownership": 5120, "generated": 12288, "actions": 12288}
 
 func gzipped(t *testing.T, b []byte) int {
 	t.Helper()
@@ -73,6 +73,7 @@ func TestThePageAndOnDemandBundles(t *testing.T) {
 		{Name: "pieces", Entry: "src/pieces/main.ts"},
 		{Name: "ownership", Entry: "src/flow/ownership.ts"},
 		{Name: "generated", Entry: "src/flow/generated.ts"},
+		{Name: "actions", Entry: "src/flow/actions.ts"},
 	}
 	if got := build.Bundles(); !slices.Equal(got, want) {
 		t.Fatalf("the bundles are %+v, want %+v", got, want)
@@ -103,6 +104,20 @@ func TestGeneratedCodeIsOnlyInItsOwnBundle(t *testing.T) {
 	for _, f := range inputs(t, entry) {
 		if slices.Contains(initial, f) {
 			t.Errorf("both the page and generated apps carry %s", f)
+		}
+	}
+}
+
+func TestActionsAreLoadedSeparately(t *testing.T) {
+	const entry = "src/flow/actions.ts"
+	script, err := build.Bundle(entry, true)
+	if err != nil || len(script.JS) == 0 || len(script.CSS) != 0 {
+		t.Fatalf("actions script: %v", err)
+	}
+	initial := inputs(t, "src/main.ts")
+	for _, f := range inputs(t, entry) {
+		if slices.Contains(initial, f) {
+			t.Errorf("duplicate in actions and page: %s", f)
 		}
 	}
 }

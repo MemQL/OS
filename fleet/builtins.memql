@@ -94,4 +94,6 @@ builtin fleetCancel {
 builtin fleetRename {
   id string!
   name string!
+  /// The machine label version seen when the change was reviewed.
+  expectedVersion string
 }

@@ -122,7 +122,7 @@ func TestCampaignsBuiltinContracts(t *testing.T) {
 		{"campaignSaveSender", "saveSender", manage,
 			`senderIdentityId string! accountId string! address string! fromName string! replyTo string status enum("active", "disabled") notes string`},
 		{"campaignSaveAudience", "saveAudience", manage,
-			`audienceId string! accountId string! name string! description string confirmation enum("none", "required") status enum("active", "archived")`},
+			`audienceId string! accountId string! name string! description string confirmation enum("none", "required") status enum("active", "archived") expectedVersion string`},
 		{"campaignSaveJourney", "saveJourney", manage,
 			"journeyId string! accountId string! name string! description string trigger object! steps []object! expectedRevision string"},
 		{"campaignSetJourneyState", "setJourneyState", manage,

@@ -195,7 +195,7 @@ func publicSettings(s queue.Settings) map[string]any {
 }
 
 func (p *provider) run(ctx context.Context, name string, args map[string]any) ([]memorynodes.MemoryNode, error) {
-	allowed := map[string][]string{"rename": {"id", "name"}, "pause": {"id", "paused"}, "revoke": {"id"}, "manageRevoke": {"id"}, "private": {"id"}, "share": {"id", "share"}, "ask": {"request"}, "settings": {"models", "limits"}, "collect": {"ticket"}, "cancel": {"ticket"}}
+	allowed := map[string][]string{"rename": {"id", "name", "expectedVersion"}, "pause": {"id", "paused"}, "revoke": {"id"}, "manageRevoke": {"id"}, "private": {"id"}, "share": {"id", "share"}, "ask": {"request"}, "settings": {"models", "limits"}, "collect": {"ticket"}, "cancel": {"ticket"}}
 	for k := range args {
 		if !slices.Contains(allowed[name], k) {
 			return nil, memql.ErrInvalidArgument
@@ -224,7 +224,10 @@ func (p *provider) run(ctx context.Context, name string, args map[string]any) ([
 			result = map[string]any{"code": code}
 			return e
 		case "rename":
-			ok = q.Rename(a, id, value("name"))
+			if _, provided := args["expectedVersion"]; provided && value("expectedVersion") == "" {
+				return memql.ErrInvalidArgument
+			}
+			ok = q.RenameReviewed(a, id, value("name"), value("expectedVersion"))
 		case "pause":
 			paused, valid := args["paused"].(bool)
 			ok = valid && q.Pause(a, id, paused)
