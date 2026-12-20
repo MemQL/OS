@@ -21,6 +21,7 @@ import (
 
 type inventoryReader struct {
 	pipelineReader bool
+	notifications  func(context.Context, pipelines.SourceTracking) (pipelines.NotificationReview, error)
 	hosted         func(context.Context, pipelines.SourceTracking, map[string]any) (pipelines.HostedReview, error)
 	reviews        *sql.DB
 	moderator      string
@@ -105,6 +106,7 @@ func (p *publisher) inventoryCall(op string) func(context.Context, map[string]an
 		}}
 		if p.sources != nil {
 			r.hosted = p.sources.ReviewHosted
+			r.notifications = p.sources.ReviewNotifications
 		}
 		if os.Getenv("MEMQL_PRODUCT_REVIEWS") == "on" && p.reviewDB != nil && r.can(partPrefix+"reviews") && p.capable(ctx, account, "read", "data") {
 			r.reviews = p.reviewDB()

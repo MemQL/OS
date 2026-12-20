@@ -23,6 +23,7 @@ import (
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/Engine/component/secret"
 	"github.com/MemQL/OS/deployables/packages"
+	"github.com/MemQL/OS/email"
 )
 
 const credentialConcept = "v1:pipelines:sourceCredential"
@@ -34,6 +35,7 @@ type Sources struct {
 	capable     func(context.Context, string, string, string) bool
 	gateDB      func() *sql.DB
 	hostedDB    func() *sql.DB
+	mailer      email.Sender
 	client      *http.Client
 	logger      *slog.Logger
 	reader      *app.Storage
@@ -63,6 +65,7 @@ func init() {
 			return errors.New("pipelines provider unavailable")
 		}
 		var err error
+		s.mailer, _ = w.Plugin("email").(email.Sender)
 		if s.reader, err = w.Storage("packages/snapshots/"); err != nil {
 			return err
 		}

@@ -149,12 +149,18 @@ func (t HostedTarget) currentSite(site map[string]any, id string, at time.Time) 
 // Queue writes do not pass through Engine mutation fences. Re-read content
 // access, membership, permissions and both bindings after archive preparation.
 func (s *Sources) recheckHosted(ctx context.Context, review HostedReview, person, siteID string, at time.Time) error {
+	if os.Getenv(hostedImage) != review.target.Image {
+		return memql.ErrCapabilityNotHeld
+	}
+	return s.recheckTracking(ctx, review.source, review.target, person, siteID, at)
+}
+
+func (s *Sources) recheckTracking(ctx context.Context, expected SourceTracking, target HostedTarget, person, siteID string, at time.Time) error {
 	engine, ok := s.engine.(*memql.MemQLEngine)
-	if !ok || os.Getenv(hostedImage) != review.target.Image || os.Getenv("MEMQL_GENERATED_CHANGES") != "on" {
+	if !ok || os.Getenv("MEMQL_GENERATED_CHANGES") != "on" {
 		return memql.ErrCapabilityNotHeld
 	}
 	ctx, failures := engine.OrganizationReadContext(memql.ContextWithFreshRead(ctx))
-	target := review.target
 	accounts, err := engine.PersonAccounts(ctx, person)
 	if err != nil {
 		return err
@@ -173,7 +179,7 @@ func (s *Sources) recheckHosted(ctx context.Context, review HostedReview, person
 	if err != nil {
 		return err
 	}
-	if source, ok := ReviewSourceTracking(row, person); !ok || source != review.source {
+	if source, ok := ReviewSourceTracking(row, person); !ok || source != expected {
 		return memql.ErrRowVersionChanged
 	}
 	if err = s.trackingAccess(ctx, row); err != nil {

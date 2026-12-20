@@ -57,6 +57,13 @@ func (r inventoryReader) sourceTracking(ctx context.Context, v *operationPage, s
 	} else {
 		v.fact("Manifest pipeline", "No package analysis yet.")
 	}
+	if !archived && r.notifications != nil {
+		inbox, err := r.notifications(ctx, review)
+		if err != nil || inbox.Fence != "" {
+			v.pipelineNotifications(site, inbox, err)
+			rev = append(rev, inbox.Fence)
+		}
+	}
 	dest := review.Repository() + " (" + branch + ")"
 	action := func(name, label, note string) {
 		if review.Allows(name, busy || hostedBusy) {
@@ -180,6 +187,9 @@ func applyTracking(ctx context.Context, p *publisher, cmd operation, op string) 
 		return inventoryDenied
 	}
 	checked := memql.ContextWithRowVersionFence(ctx, cmd.concept, cmd.id, cmd.at)
+	if inbox, ok := cmd.fields["notifications"].(pipelines.NotificationReview); ok {
+		return p.sources.ChangeNotifications(checked, inbox, op, cmd.id, cmd.at)
+	}
 	if op == "runPipeline" || op == "rerunPipeline" || op == "cancelPipeline" {
 		review, ok := cmd.fields["hosted"].(pipelines.HostedReview)
 		if !ok || review.Fence == "" || !review.Status.Allows(op) {

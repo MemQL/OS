@@ -286,6 +286,9 @@ func TestPackagePublicationLive(t *testing.T) {
 				}
 			}
 		})
+		t.Run("hosted notifications", func(t *testing.T) {
+			hostedInboxReview(t, auth.ContextWithInternalOrigin(actor), worker.Engine().IntegrationByName("pipelines").(*pipelines.Sources), queue, func() map[string]any { return one("builtin deployableSection", review) }, change)
+		})
 		head := advance("9")
 		change("tracking", "", "checkSource")
 		if current()["latestKnownVersion"] != head {
