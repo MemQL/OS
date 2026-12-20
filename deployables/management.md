@@ -149,3 +149,15 @@ The request record binds one opaque paid-line digest to its account, website, st
 Keep search terms private. The generated interface holds them only in memory and sends them in the body of the authorized `deployableSection` list read. The optional argument is named `searchKey` because the Engine redacts values logged under argument names containing `key`. A secret annotation would also change discovery for the entire operation. Never log raw request bodies or SQL parameter values. Details and decisions use their own scoped identifiers and revisions. They receive no search argument.
 
 Run the disposable tests with `make test`, `make test-web` and `make test-live`. The storefront fixture in `TestWholesaleIntakeLive` exercises both queues, a restricted session, revocation and public display.
+
+### Prepare merchant work and verify its outcome
+
+In **Wholesale intake**, publish the current documents and choose whether signed evidence is required. In the selected application, verify the external signed agreement first and enter its case reference. Keep names, contact details and signed files out of this field. Recheck after any document revision. An attestation records a staff check of existing evidence. The website does not collect a signature.
+
+The generated actions prepare access changes and notices for staff. They stay held until a provider is connected. Withdraw a stale instruction or suppress the notice when appropriate. Verify access before preparing an approval notice and verify removal before preparing a revocation notice. A failure requires review before a retry. When a provider outcome is uncertain, reconcile the existing receipt before making another attempt.
+
+### Protect review records
+
+The named removal approver also needs current review and publication rights. The platform operator can leave both functions disabled. With `MEMQL_REVIEW_EXPORT=on`, **Review settings and readiness** offers a confirmed JSON download of the bound store's reviews, decisions, policies and request dates. Keep the file private. A snapshot over 4 MiB is refused. Delivery data and credential digests stay out of the file.
+
+With `MEMQL_REVIEW_ERASE=on`, verify the writer's request first. Select the individual record in **All product reviews**, review the consequences and confirm only the intended record. Erasure withdraws it permanently, clears the name, title, text and rating, and closes its buyer link. The decision history and a duplicate-prevention record remain. Erasing a record does not change previously downloaded files or backups. Both switches default to off.
