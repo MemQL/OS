@@ -35,3 +35,23 @@ func ReadSite(ctx context.Context) (Site, bool) {
 	s, ok := ctx.Value(readSiteKey{}).(Site)
 	return s, ok
 }
+
+type inputKey struct{ construct string }
+type input struct {
+	site   Site
+	fields map[string]any
+}
+
+// PrivateInput is validated shopper input reserved for one construct.
+// Keep link material and personal text out of rendered calls and argument logs.
+func PrivateInput(ctx context.Context, construct string) (Site, map[string]any, bool) {
+	v, ok := ctx.Value(inputKey{construct}).(input)
+	return v.site, v.fields, ok
+}
+
+func privateInput(ctx context.Context, site Site, construct string, fields map[string]any, private bool) (context.Context, map[string]any) {
+	if !private {
+		return ctx, fields
+	}
+	return context.WithValue(ctx, inputKey{construct}, input{site, fields}), make(map[string]any)
+}

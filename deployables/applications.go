@@ -168,10 +168,19 @@ func (r inventoryReader) applicationReview(ctx context.Context, v *operationPage
 		v.fact(merchantEvents[event].recorded, dates[i])
 	}
 	if merchant {
+		position := decisions.Key(selection, len(events))
+		policy, programRevision, err := r.wholesaleProgram(ctx, v, s, program[0], app, selection, state.Decision, position)
+		if err != nil {
+			return nil, err
+		}
+		rev = append(rev, programRevision)
 		for _, action := range state.Actions {
+			if action == "approve" && policy.Waiting() {
+				continue
+			}
 			event := merchantEvents[action]
 			note := siteText(app, "companyName") + " · " + event.note + " No store access or email changes."
-			v.change(app, action, event.label, note, "builtin wholesaleRecordDecision", map[string]any{"applicationId": selection, "transition": action, "expectedPosition": decisions.Key(selection, len(events))})
+			v.change(app, action, event.label, note, "builtin wholesaleRecordDecision", map[string]any{"applicationId": selection, "transition": action, "expectedPosition": position, "programRevision": programRevision})
 		}
 	}
 	return rev, nil

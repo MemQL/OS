@@ -225,8 +225,8 @@ The six other pickers use 103-row response fixtures per width.
 ## Generated websites and store reports
 
 The signed-in directory can open the installed website interface. Commerce
-and Wholesale use the same website picker. The initial bundle projects only
-the path, screen and inventory name from the installed catalogue. The app
+and Wholesale use the same website picker. The initial bundle projects launch routes
+and the field and section rules the HTTP request validator needs. The app
 module reads the full model after launch and requires all three to match.
 A route identifies a screen. It grants no authority.
 
@@ -240,6 +240,11 @@ tests together when adding a workflow.
   values stay out of discovery. Review and apply require fresh checks.
 * Review search stays private. Merchant stages belong to the application
   list only. Decisions reference the selected row and current position.
+  The merchant program requires its current revision. The confirmed
+  provider form owns the exact redacted version, document and evidence
+  fields. Unknown, required, secret or unredacted replacements remove
+  the discovery binding. Review links remain storefront-only. Review
+  follow-up, moderation and display changes retain distinct checks.
 * Tracking advertises only operations the signed-in source owner can review.
   Queue, notification and repository state stay with the provider. A
   confirmation rechecks the section revision and underlying authorization.

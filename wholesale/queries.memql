@@ -88,3 +88,15 @@ query application applicationsForStages {
   paginate 1001
   shape applicationStageRow
 }
+
+@description("Recent versions of one verified merchant stream. Contact and sealed application fields are never read.")
+@actor
+@serverOnly
+@cache(0)
+query wholesaleProgramEvent wholesaleProgramEvents {
+  args { streamId string! }
+  filter row => row.streamId == args.streamId
+  sort "position", "desc"
+  paginate 4
+  shape wholesaleProgramRecord
+}

@@ -46,6 +46,7 @@ func TestWholesaleIntakeLive(t *testing.T) {
 	// post in a minute by default.
 	t.Setenv("MEMQL_SHOPPER_FORM_RATE_PER_MINUTE", "100")
 	t.Setenv("MEMQL_PRODUCT_REVIEWS", "on")
+	t.Setenv("MEMQL_REVIEW_LINKS", "on")
 	_, identity, _ := startSourceTestNode(t, ctx, "identity")
 	t.Setenv("MEMQL_IDENTITY_VERIFIER_BASE_URL", "http://"+identity)
 	apiNode, _, api := startSourceTestNode(t, ctx, "bff")
@@ -207,7 +208,11 @@ func TestWholesaleIntakeLive(t *testing.T) {
 	}
 	review["selection"] = queue[0].(map[string]any)["id"]
 	discoveryTarget := func(a map[string]any) map[string]any {
-		return map[string]any{"app": "deployables", "recordId": siteID, "section": a["section"], "selection": a["selection"]}
+		target := map[string]any{"app": "deployables", "recordId": siteID, "section": a["section"]}
+		if id, ok := a["selection"]; ok {
+			target["selection"] = id
+		}
+		return target
 	}
 	available := func(p *livePerson, a map[string]any) string {
 		t.Helper()
@@ -444,6 +449,12 @@ func TestWholesaleIntakeLive(t *testing.T) {
 	if len(filtered("publishedReviews", "indigo", nil)["records"].([]any)) != 0 {
 		t.Fatal("wrong publication queue")
 	}
+	checkReviewManagement(t, ctx, db, siteID, member, person, sections, func(op string, args map[string]any) bool {
+		_, err := member.queries.ExecuteNamed(ctx, op, call(t, "builtin "+op, args))
+		return err != nil
+	})
+
+	t.Run("buyer review link", func(t *testing.T) { checkReviewLinks(t, ctx, db, public, host, person) })
 	decide := func(action string) {
 		page := person("deployableSection", review)
 		got := available(member, review)
@@ -541,6 +552,26 @@ func TestWholesaleIntakeLive(t *testing.T) {
 		t.Fatal("missing terminal decision")
 	}
 
+	// An approver also needs current publishing authority. Losing the
+	// grant after a review invalidates the existing confirmation.
+	displayScope := fm{"accountId": "self", "siteId": siteID, "section": "reviewSettings"}
+	canHide := func() bool { return strings.Contains(available(member, displayScope), "deployableChange.hideReviews") }
+	if canHide() || strings.Contains(available(owner, displayScope), "deployableChange.hideReviews") {
+		t.Fatal("unapproved review controls")
+	}
+	publish := generated("grantSet", fm{"subjectKind": "user", "subjectId": "user-one", "verb": "execute", "resourceType": "app:deployables/publish", "effect": "allow"})
+	if publish["ok"] != true {
+		t.Fatal("publish grant refused")
+	}
+	current := person("deployableSection", displayScope)
+	checkProjection(t, ctx, member, displayScope, current["revision"], "hideReviews")
+	if generated("grantRevoke", fm{"grantId": publish["grantId"]})["ok"] != true || canHide() {
+		t.Fatal("stale review display authority")
+	}
+	displayScope["operation"], displayScope["revision"] = "hideReviews", current["revision"]
+	if _, e := member.queries.ExecuteNamed(ctx, "deployableChange", call(t, "builtin deployableChange", displayScope)); e == nil {
+		t.Fatal("revoked display change")
+	}
 	owner.mustRows(t, ctx, "groupMemberRemove", call(t, "builtin groupMemberRemove", membership))
 	discoveryDenied(t, ctx, member, "appForMe", discoveryTarget(review))
 	if _, e := member.queries.ExecuteNamed(ctx, "deployableSection", call(t, "builtin deployableSection", item)); e == nil {
@@ -944,4 +975,11 @@ func TestWholesaleIntakeLive(t *testing.T) {
 	unchanged("12", stored)
 	t.Logf("step 12: on the sandbox, segment=C and an undeclared sealed field are 303 to %s with details {segment: C} and nothing sealed; on the live host segment=C is 303 to /wholesale/problem?reason=invalid, nothing written",
 		thanks)
+
+	t.Setenv("MEMQL_GENERATED_CHANGES", "on")
+	owner.mustRows(t, ctx, "groupMemberAdd", call(t, "builtin groupMemberAdd", membership))
+	member.signIn(t, ctx, identity, "merchant")
+	member.connect(t, ctx, api)
+	exerciseWholesaleProgram(t, ctx, member, siteID, fieldsID, person, generated)
+	owner.mustRows(t, ctx, "groupMemberRemove", call(t, "builtin groupMemberRemove", membership))
 }

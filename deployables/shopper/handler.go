@@ -170,7 +170,7 @@ func (h Handler) Serve(w http.ResponseWriter, r *http.Request, site Site) {
 	// refused rather than run under some other actor. A site with no store in
 	// force is refused too, on every host: a row written with no store is one
 	// no storefront read can ever scope to.
-	if !site.Enabled {
+	if !site.Enabled || form.Enabled != nil && !form.Enabled() || read.Enabled != nil && !read.Enabled() {
 		notFound(w, r)
 		return
 	}
@@ -316,6 +316,7 @@ func (h Handler) serveForm(w http.ResponseWriter, r *http.Request, site Site, fo
 	// for it; the account the construct acts in is on its context either way.
 	// Whether the post came through the site's sandbox host, likewise, only for
 	// a form that asks.
+	ctx, args := privateInput(ownerContext(r.Context(), site), site, form.Construct, args, form.ContextOnly)
 	args["storeId"] = site.StoreID
 	args["siteId"] = site.ID
 	args["submissionId"] = id.NewShortId()
@@ -336,7 +337,6 @@ func (h Handler) serveForm(w http.ResponseWriter, r *http.Request, site Site, fo
 		redirect(w, r, form.RedirectError, reasonFailed)
 		return
 	}
-	ctx := ownerContext(r.Context(), site)
 	if form.Evidence {
 		ctx = ContextWithEvidence(ctx, Evidence{
 			ClientAddress: evidenceAddress(client),
@@ -376,6 +376,7 @@ func (h Handler) serveRead(w http.ResponseWriter, r *http.Request, site Site, re
 	}
 
 	// 8. Stamps, after the declared fields, as on a form.
+	ctx, args := privateInput(ownerContext(r.Context(), site), site, read.Construct, args, read.ContextOnly)
 	args["storeId"] = site.StoreID
 	args["siteId"] = site.ID
 
@@ -390,7 +391,7 @@ func (h Handler) serveRead(w http.ResponseWriter, r *http.Request, site Site, re
 		answerRead(w, read, site, http.StatusInternalServerError, errorBody(reasonFailed))
 		return
 	}
-	result, err := h.Engine.Execute(context.WithValue(ownerContext(r.Context(), site), readSiteKey{}, site), call)
+	result, err := h.Engine.Execute(context.WithValue(ctx, readSiteKey{}, site), call)
 
 	// 10. Answer. 422 for a refusal the read declared: the request was
 	// understood, and the answer is a reason the caller can act on, not a fault.

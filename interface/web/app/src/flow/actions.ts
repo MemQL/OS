@@ -2,7 +2,7 @@ import type { Action, Step } from "../view";
 // Only reviewed record adapters read data. The editor has its own exact
 // input and output contracts. Neither path evaluates a supplied operation.
 import type { ApiPort } from "../ports";
-import type { Choice, Description, Page, Target, Task } from "./destinations";
+import type { Choice, Description, Page, RecordRef, Target, Task } from "./destinations";
 import { DataManager } from "./data";
 export { DataManager };
 export { ownerSettings } from "./owner-settings";
@@ -447,4 +447,74 @@ export function collection(
     },
   }));
   return { choices, matched, start, items };
+}
+
+export function listProblem(problem: Page, reason?: string): Page {
+  if (!reason) return problem;
+  if (reason === "denied") return {
+    step: "forbidden",
+    title: "Access has changed",
+    path: problem.path,
+    lead: "This list is no longer available to you. Go back to see what you can open.",
+  };
+  return {
+    ...problem,
+    title: reason === "offline" ? "You’re offline" : "Unable to refresh this list",
+    lead: "This list will retry automatically when the connection is available.",
+  };
+}
+
+// A dependent app can offer its website picker only while the directory
+// and the current website inventory contract both authorize that route.
+export async function addLaunch(
+  page: Page,
+  app: Description,
+  apps: readonly { id: string }[],
+  routes: ReadonlyMap<string, { inventory: string }>,
+  read: (id: string) => Promise<Description | undefined>,
+) {
+  const needsSite = app.id === "wholesale" || app.id === "commerce";
+  const id = needsSite ? "deployables" : app.id;
+  const route = routes.get(id);
+  if (!route || !apps.some(a => a.id === id)) return true;
+  const source = needsSite ? await read(id) : app;
+  if (!source) return false;
+  if (source.tasks.some(t => t.operation === route.inventory && t.intent === "list" && t.channel === "builtin")) {
+    page.launch = id;
+    if (needsSite) {
+      page.launchLabel = "Choose website";
+      page.lead = app.purpose + " Choose a website to see the options you can use.";
+    }
+  }
+  return true;
+}
+
+export async function describe(
+  { answer, distinct, summary }: typeof import("./destinations").checks,
+  api: ApiPort,
+  app: string,
+  scope: string,
+  record?: RecordRef,
+  signal?: AbortSignal,
+): Promise<Description | undefined> {
+  const result = await api.call("appForMe", { app, ...record }, signal);
+  if (result.kind === "unreachable") throw new DOMException("Connection interrupted", "NetworkError");
+  if (result.kind === "refused") return;
+  const { scope: now, row } = answer(result);
+  if (scope !== now) return;
+  const a = row.app as Description;
+  const workflows = a?.workflows ?? [];
+  if (
+    !summary(a) ||
+    a.id !== app ||
+    !Array.isArray(a.tasks) ||
+    !Array.isArray(workflows) ||
+    !a.tasks.every((t) => t && [t.id, t.subject, t.effect, t.intent, t.operation, t.channel].every(text)) ||
+    !workflows.every((w) => w && text(w.id) && w.id.startsWith(app + ".") && text(w.title)) ||
+    !distinct(a.tasks) ||
+    !distinct(workflows)
+  )
+    throw new Error();
+  // Never keep input defaults, proofs, fixed operands or the raw response in history.
+  return { ...a, workflows, revision: row.revision as string };
 }

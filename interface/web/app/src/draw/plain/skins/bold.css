@@ -61,15 +61,15 @@
   .mi-field label,
   .mi-choice legend { font-weight: var(--mi-weight-strong); }
 
-  .mi-field :is(input, select) {
+  .mi-field :is(input, textarea, select) {
     background-color: var(--mi-c-background);
     border: var(--sk-edge);
     transition-property: box-shadow, transform;
   }
 
-  .mi-field :is(input, select):hover { box-shadow: 2px 2px 0 var(--mi-c-shade); }
+  .mi-field :is(input, textarea, select):hover { box-shadow: 2px 2px 0 var(--mi-c-shade); }
 
-  .mi-field :is(input, select):focus {
+  .mi-field :is(input, textarea, select):focus {
     border-color: var(--mi-c-text);
     box-shadow: 4px 4px 0 var(--mi-c-shade);
     transform: translate(-2px, -2px);

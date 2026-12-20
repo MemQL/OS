@@ -1,7 +1,7 @@
 import { fieldProblem } from "../../flow/forms";
 import type { Field } from "../../view";
 
-type Control = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
+type Control = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
 
 function feedback(box: HTMLElement, controls: Control[], id: string, message: string) {
   let error = box.querySelector<HTMLElement>(".mi-field-error");

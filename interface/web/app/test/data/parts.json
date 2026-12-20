@@ -1852,12 +1852,20 @@
           ]
         },
         {
-          "id": "domain",
-          "title": "Add domain",
+          "id": "form",
+          "title": "Enter details",
           "facts": [
             {
               "id": "hostname",
               "label": "Website"
+            },
+            {
+              "id": "subject",
+              "label": "Selected record"
+            },
+            {
+              "id": "change",
+              "label": "Change"
             },
             {
               "id": "effect",
@@ -1868,7 +1876,7 @@
             {
               "id": "invalid",
               "tone": "problem",
-              "text": "Check the domain name."
+              "text": "Check the highlighted fields."
             }
           ],
           "fields": [
@@ -1878,7 +1886,35 @@
               "kind": "text",
               "required": true,
               "validation": "hostname",
+              "autofill": "off",
               "hint": "Enter the complete hostname without a protocol or path."
+            },
+            {
+              "id": "version",
+              "label": "Version label",
+              "kind": "text",
+              "required": true,
+              "validation": "versionLabel",
+              "autofill": "off",
+              "hint": "Up to 60 characters, such as 2026.2 (December). To replace a document, change both the label and the text."
+            },
+            {
+              "id": "body",
+              "label": "Document text",
+              "kind": "multiline",
+              "required": true,
+              "validation": "document",
+              "autofill": "off",
+              "hint": "Plain text up to 4,096 UTF-8 bytes. Leave out contact details and secrets."
+            },
+            {
+              "id": "reference",
+              "label": "Evidence reference",
+              "kind": "text",
+              "required": true,
+              "validation": "evidenceRef",
+              "autofill": "off",
+              "hint": "Use a case reference up to 64 characters. Leave out contact details and secrets."
             }
           ],
           "actions": [
@@ -1990,7 +2026,7 @@
             },
             {
               "id": "revise",
-              "label": "Edit repository",
+              "label": "Edit details",
               "weight": "secondary",
               "does": "revise"
             },

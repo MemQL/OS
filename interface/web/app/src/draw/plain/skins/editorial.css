@@ -70,7 +70,7 @@
   /* A field: words in the serif on a ruled line. */
   .mi-field { gap: var(--mi-space-1); }
 
-  .mi-field :is(input, select) {
+  .mi-field :is(input, textarea, select) {
     padding-inline-start: 0;
     background-color: transparent;
     border-width: 0 0 2px;
@@ -80,7 +80,7 @@
     transition-property: border-color, box-shadow;
   }
 
-  .mi-field :is(input, select):focus {
+  .mi-field :is(input, textarea, select):focus {
     border-color: var(--mi-c-focus);
     box-shadow: 0 1px 0 var(--mi-c-focus);
   }

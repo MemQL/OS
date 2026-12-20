@@ -92,29 +92,48 @@ func (r inventoryReader) productReviews(ctx context.Context, v *operationPage, a
 	if id != "" && !inventoryID.MatchString(id) {
 		return nil, inventoryDenied
 	}
-	var approver string
+	var approver, policyVersion string
 	var display bool
-	err = db.QueryRowContext(ctx, "SELECT display,approver FROM deployables_review_policy WHERE "+reviewScope, account, v.ID, store).Scan(&display, &approver)
+	err = db.QueryRowContext(ctx, "SELECT display,approver,xmin::text FROM deployables_review_policy WHERE "+reviewScope, account, v.ID, store).Scan(&display, &approver, &policyVersion)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
 	v.fact("Public display", map[bool]string{true: "Enabled for published reviews", false: "Off"}[display])
-	rev := []string{store, approver, strconv.FormatBool(display)}
+	rev := []string{store, approver, strconv.FormatBool(display), policyVersion}
+	if v.Section == "reviewSettings" {
+		if id != "" || after != "" || search != "" {
+			return nil, inventoryDenied
+		}
+		current, err := r.reviewSettings(ctx, v, site, filter, display, approver, policyVersion)
+		return append(rev, current...), err
+	}
+	if v.Section == "reviewFollowup" && id == "" {
+		return rev, reviewFollowups(ctx, db, v, filter, after)
+	}
 	if v.Section == "reviewLog" {
 		return append(rev, id), reviewDecisions(ctx, db, v, filter, id, after)
 	}
 	if id == "" {
 		return rev, reviewQueue(ctx, db, v, filter, after)
 	}
-	var product, title, body, author, state string
+	var product, title, body, author, state, task string
 	var rating sql.NullInt64
 	var version, revision int
 	var posted time.Time
-	err = db.QueryRowContext(ctx, "SELECT product,title,body,author,state,rating,revision,version,submitted FROM deployables_reviews WHERE "+reviewScope+"AND review_id=$4", account, v.ID, store, id).Scan(&product, &title, &body, &author, &state, &rating, &revision, &version, &posted)
+	var verified bool
+	err = db.QueryRowContext(ctx, "SELECT r.product,r.title,r.body,r.author,r.state,r.rating,r.revision,r.version,r.submitted,COALESCE(task.action,''),EXISTS(SELECT 1 FROM deployables_review_requests q WHERE (q.account_id,q.site_id,q.store_id,q.review_id,q.product)=(r.account_id,r.site_id,r.store_id,r.review_id,r.product) AND q.verified AND q.submitted_at IS NOT NULL)"+followupFrom+"AND r.review_id=$4", account, v.ID, store, id).Scan(&product, &title, &body, &author, &state, &rating, &revision, &version, &posted, &task, &verified)
 	if err != nil {
 		return nil, inventoryDenied
 	}
-	rev = append(rev, id, strconv.Itoa(version), strconv.Itoa(revision), state)
+	open := task == "escalate" || task == "askToFix"
+	if v.Section == "reviewFollowup" && !open {
+		return nil, inventoryDenied
+	}
+	rev = append(rev, id, strconv.Itoa(version), strconv.Itoa(revision), state, task, strconv.FormatBool(verified))
+	v.fact("Verified buyer", map[bool]string{true: "Verified purchase request submitted", false: "No verified purchase evidence for this review"}[verified])
+	if open {
+		v.fact("Open follow-up", actionLabel(task)+". Review the decision history before resolving.")
+	}
 	v.fact("Status", state)
 	v.fact("Revision", strconv.Itoa(revision))
 	v.fact("Product", product)
@@ -148,19 +167,25 @@ func (r inventoryReader) productReviews(ctx context.Context, v *operationPage, a
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	if r.moderator == "" {
+	if r.moderator == "" || r.recheckReview == nil {
 		return rev, nil
 	}
 	choices := map[string]reviewAction{}
-	for _, c := range reviewChoices(state, approver == r.moderator) {
+	for _, c := range reviewManagementChoices(state, approver == r.moderator, open) {
 		key, label := c.action, actionLabel(c.action)
 		if c.reason != "" {
 			key += "." + c.reason
 			label += " · " + strings.ReplaceAll(c.reason, "_", " ")
 		}
 		note := "Record this decision. No email will be sent."
-		if c.action == "publishReview" && display {
-			note = "This review will be visible on the public product page."
+		if c.action == "publishReview" {
+			note = "Record approval. Public display is off for this storefront. No email will be sent."
+			if display {
+				note = "Approve this review for public display when the website and shopper reads are enabled."
+			}
+		}
+		if c.action == "resolveFollowup" {
+			note = "Resolve the open flags and correction requests for this revision. Visibility stays unchanged. No email will be sent."
 		}
 		if c.action == "removeReview" {
 			note = "Withdraw the published review and keep its decision history."
@@ -185,15 +210,19 @@ func (r inventoryReader) productReviews(ctx context.Context, v *operationPage, a
 		if !ok {
 			return inventoryDenied
 		}
+		if err := r.recheckReview(ctx, site, store, false); err != nil {
+			return err
+		}
 		// Commit a single version and the decision that explains it together.
 		// Recheck the named approver and display policy in the same statement.
 		result, err := db.ExecContext(ctx, `WITH changed AS (
  UPDATE deployables_reviews SET state=$7,version=version+1 WHERE `+reviewScope+` AND review_id=$4 AND version=$5 AND revision=$6
  AND COALESCE((SELECT display FROM deployables_review_policy WHERE `+reviewScope+`),false)=$11
+ AND COALESCE((SELECT xmin::text FROM deployables_review_policy WHERE `+reviewScope+`),'')=$12
  AND ($9<>'removeReview' OR EXISTS(SELECT 1 FROM deployables_review_policy WHERE `+reviewScope+` AND approver=$8))
  RETURNING account_id,site_id,store_id,review_id,version,revision)
  INSERT INTO deployables_review_decisions(account_id,site_id,store_id,review_id,version,revision,actor,action,reason)
- SELECT account_id,site_id,store_id,review_id,version,revision,$8,$9,$10 FROM changed`, account, v.ID, store, id, version, revision, c.next, r.moderator, c.action, c.reason, display)
+ SELECT account_id,site_id,store_id,review_id,version,revision,$8,$9,$10 FROM changed`, account, v.ID, store, id, version, revision, c.next, r.moderator, c.action, c.reason, display, policyVersion)
 		if err != nil {
 			return err
 		}
@@ -205,7 +234,7 @@ func (r inventoryReader) productReviews(ctx context.Context, v *operationPage, a
 	return rev, nil
 }
 
-var reviewActionLabels = map[string]string{"publishReview": "Publish review", "declineReview": "Decline", "askToFix": "Record requested correction", "escalate": "Flag for attention", "removeReview": "Remove review"}
+var reviewActionLabels = map[string]string{"publishReview": "Publish review", "declineReview": "Decline", "askToFix": "Record requested correction", "escalate": "Flag for attention", "removeReview": "Remove review", "resolveFollowup": "Resolve follow-up"}
 
 func actionLabel(a string) string { return reviewActionLabels[a] }
 
@@ -234,7 +263,9 @@ func (p *publisher) publishedReviews(ctx context.Context, args map[string]any, _
 	if err != nil {
 		return nil, inventoryDenied
 	}
-	rows, err := p.reviewDB().QueryContext(ctx, `SELECT author,title,body,rating,submitted,count(*) OVER(),count(rating) OVER(),avg(rating) OVER(),
+	rows, err := p.reviewDB().QueryContext(ctx, `SELECT author,title,body,rating,submitted,
+ EXISTS(SELECT 1 FROM deployables_review_requests q WHERE q.account_id=deployables_reviews.account_id AND q.site_id=deployables_reviews.site_id AND q.store_id=deployables_reviews.store_id AND q.product=deployables_reviews.product AND q.review_id=deployables_reviews.review_id AND q.verified AND q.submitted_at IS NOT NULL),
+ count(*) OVER(),count(rating) OVER(),avg(rating) OVER(),
  count(*) FILTER(WHERE rating=1) OVER(),count(*) FILTER(WHERE rating=2) OVER(),count(*) FILTER(WHERE rating=3) OVER(),count(*) FILTER(WHERE rating=4) OVER(),count(*) FILTER(WHERE rating=5) OVER()
  FROM deployables_reviews JOIN deployables_review_policy USING(account_id,site_id,store_id)
  WHERE `+reviewScope+` AND display AND state='published' AND product=$4 ORDER BY submitted DESC,review_id DESC LIMIT $5`, "v1:accounts:account:"+acct, memql.BareShortId(site.ID), memql.BareShortId(site.StoreID), siteText(args, "productHandle"), limit)
@@ -245,16 +276,20 @@ func (p *publisher) publishedReviews(ctx context.Context, args map[string]any, _
 	for rows.Next() {
 		var author, title, body string
 		var at time.Time
+		var verified bool
 		var n, rated int
 		var avg sql.NullFloat64
 		var rating sql.NullInt64
 		var stars [5]int
-		if err := rows.Scan(&author, &title, &body, &rating, &at, &n, &rated, &avg, &stars[0], &stars[1], &stars[2], &stars[3], &stars[4]); err != nil {
+		if err := rows.Scan(&author, &title, &body, &rating, &at, &verified, &n, &rated, &avg, &stars[0], &stars[1], &stars[2], &stars[3], &stars[4]); err != nil {
 			return nil, err
 		}
 		entry := map[string]any{"authorName": author, "title": title, "body": body, "createdAt": at.UTC().Format(time.RFC3339)}
 		if rating.Valid {
 			entry["rating"] = rating.Int64
+		}
+		if verified {
+			entry["verifiedBuyer"] = true
 		}
 		reviews = append(reviews, entry)
 		if avg.Valid && len(reviews) == 1 {

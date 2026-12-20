@@ -55,7 +55,7 @@ func init() {
 			{Channel: "builtin", Operation: "deployableSection", Endpoint: siteEndpoint("section"), OmitRedacted: "searchKey", Subject: "website section", Intent: "read", Shape: "page", RequiresRecord: true,
 				Inputs:  map[string]string{"accountId": discovery.Account, "siteId": discovery.Record, "section": discovery.Person, "selection": discovery.Previous, "after": discovery.Cursor, "stage": discovery.Person},
 				Outputs: []string{"facts", "links", "records", "next", "revision"}, Variants: sectionOptions},
-			{Channel: "builtin", Operation: "deployableChange", Endpoint: siteEndpoint("change"), Subject: "website change", Intent: "apply", Effect: "Confirm the reviewed change.", Shape: "one", RequiresRecord: true, Confirm: true,
+			{Channel: "builtin", Operation: "deployableChange", PrivateFields: []string{"versionKey", "documentKey", "evidenceKey"}, Endpoint: siteEndpoint("change"), Subject: "website change", Intent: "apply", Effect: "Confirm the reviewed change.", Shape: "one", RequiresRecord: true, Confirm: true,
 				Inputs:  map[string]string{"accountId": discovery.Account, "siteId": discovery.Record, "section": discovery.Fixed, "selection": discovery.Fixed, "operation": discovery.Fixed, "revision": discovery.Fixed, "field": discovery.Person, "entry": discovery.Person, "edits": discovery.Previous},
 				Outputs: []string{"id", "applied"}, Affects: []string{"deployableInventory", "deployableDetails", "deployableSection"}, Variants: changeOptions},
 		}})
@@ -185,7 +185,14 @@ func changeOptions(ctx context.Context, r discovery.Request) []discovery.Variant
 			if !ok || (kind != "builtin" && kind != "mutation") {
 				continue
 			}
-			if _, allowed := r.Engine.DiscoverableFunction(ctx, op); !allowed {
+			fn, allowed := r.Engine.DiscoverableFunction(ctx, op)
+			if cmd.name == programBuiltin {
+				ep := discovery.Endpoint{Method: "updateProgram", Verb: "execute", Resource: "app:deployables/wholesale"}
+				if !ep.Matches("wholesale", fn) {
+					continue
+				}
+			}
+			if !allowed {
 				continue
 			}
 		}
@@ -194,6 +201,16 @@ func changeOptions(ctx context.Context, r discovery.Request) []discovery.Variant
 			action = "removeDomain"
 		}
 		effect := changeEffects[action]
+		if cmd.name == programBuiltin {
+			// The planner's static effect is public. Its composed record note
+			// can contain an applicant name or policy version and stays private.
+			for _, op := range merchantOperations {
+				if op.id == key {
+					effect = op.note
+					break
+				}
+			}
+		}
 		if base, _, found := strings.Cut(key, "."); found && (base == "declineReview" || base == "askToFix" || base == "removeReview") {
 			effect = changeEffects[base]
 		}
@@ -227,7 +244,21 @@ func changeOptions(ctx context.Context, r discovery.Request) []discovery.Variant
 // Only the section planner constructs commands. Its private operands and
 // callbacks never become inputs. Confirmations re-plan the same revision.
 func reviewedSectionAction(page *operationPage, selection, key string, cmd operation) bool {
+	if cmd.name == programBuiltin {
+		if cmd.fields["operation"] != key || cmd.fields["siteId"] != page.ID || siteText(cmd.fields, "programRevision") == "" {
+			return false
+		}
+		switch key {
+		case "publishTerms", "publishMapPolicy", "publishPriceSheet", "requireTerms", "waiveTerms", "enableFollowUp", "disableFollowUp":
+			return page.Section == "wholesale" && selection == "" && cmd.fields["applicationId"] == nil
+		case "recordTerms", "recordFollowUp", "followUpFailed":
+			return (page.Section == "applications" || page.Section == "accessPending" || page.Section == "accessFailed") && selection != "" && cmd.fields["applicationId"] == selection
+		}
+		return false
+	}
 	switch key {
+	case "hideReviews":
+		return page.Section == "reviewSettings" && selection == "" && cmd.name == "" && page.moderate != nil
 	case "runPipeline", "rerunPipeline", "rerunFailedPipeline", "cancelPipeline":
 		review, ok := cmd.fields["hosted"].(pipelines.HostedReview)
 		return page.Section == "tracking" && selection == "" && cmd.name == "" && ok && review.Fence != "" && review.Status.Allows(key)
@@ -259,13 +290,18 @@ func reviewedSectionAction(page *operationPage, selection, key string, cmd opera
 	}
 	base, _, _ := strings.Cut(key, ".")
 	switch base {
-	case "publishReview", "removeReview", "declineReview", "askToFix", "escalate":
-		return page.moderate != nil
+	case "publishReview", "removeReview", "declineReview", "askToFix", "escalate", "resolveFollowup":
+		switch page.Section {
+		case "reviews", "waitingReviews", "publishedReviews", "reviewFollowup", "declinedReviews", "removedReviews":
+			return selection != "" && page.moderate != nil
+		}
 	}
 	return false
 }
 
 var changeEffects = map[string]string{
+	"hideReviews":         "Stop displaying published reviews for this storefront and retain their history.",
+	"resolveFollowup":     "Resolve the current follow-up without changing publication status.",
 	"runPipeline":         "Queue a run of the reviewed pipeline without publishing.",
 	"rerunPipeline":       "Queue every step of this pipeline again.",
 	"rerunFailedPipeline": "Resume from the failed step after cleanup.",

@@ -380,3 +380,27 @@ func TestGeneratedRepositoryForm(t *testing.T) {
 		t.Fatal("missing generated registration")
 	}
 }
+
+func TestGeneratedActionForms(t *testing.T) {
+	c, _ := Screen("deployables/sites")
+	for _, step := range c.Contents.Steps {
+		if step.ID != "form" {
+			continue
+		}
+		if len(step.Actions) != 2 || step.Actions[0].Does != "prepare" || step.Actions[1].Does != "cancel" {
+			t.Fatal("form requires a review and cancel path")
+		}
+		want := map[string]string{"entry": "hostname", "version": "versionLabel", "body": "document", "reference": "evidenceRef"}
+		for _, f := range step.Fields {
+			if !f.Required || f.Validation == "" || want[f.ID] != f.Validation || f.Autofill != "off" || (f.ID == "body") != (f.Kind == "multiline") {
+				t.Fatalf("unexpected field %+v", f)
+			}
+			delete(want, f.ID)
+		}
+		if len(want) > 0 {
+			t.Fatal("missing fields", want)
+		}
+		return
+	}
+	t.Fatal("missing declared action form")
+}

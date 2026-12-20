@@ -87,6 +87,9 @@ type Binding struct {
 	// OmitRedacted names one optional private filter handled only by the
 	// provider's own list view. Never describe it, even as a previous result.
 	OmitRedacted string
+	// PrivateFields is the exact set of redacted arguments handled only by
+	// the confirmed provider form. Never publish them as discovery operands.
+	PrivateFields []string
 	// Adapter names the exact provider method for structured operands.
 	// If supplied, the task is never sent through the generic builtin channel.
 	Adapter                                            string
@@ -245,7 +248,16 @@ func compile(a App, b Binding, f *memql.Function) (Task, string) {
 	}
 	seen := map[string]bool{}
 	omitted := false
+	private := map[string]bool{}
 	for _, field := range fields {
+		if field != nil && slices.Contains(b.PrivateFields, field.Name) {
+			_, bound := b.Inputs[field.Name]
+			if private[field.Name] || bound || field.Name == "" || field.Name == b.OptionalPrevious || field.Name == b.OmitRedacted || !b.Confirm || b.Endpoint == nil || !field.Optional || !field.Redact || field.Secret || field.Type != "string" || field.Items != nil || len(field.Nested) != 0 {
+				return Task{}, "invalid protected field"
+			}
+			private[field.Name] = true
+			continue
+		}
 		if field != nil && b.OmitRedacted != "" && field.Name == b.OmitRedacted {
 			_, bound := b.Inputs[field.Name]
 			if omitted || bound || field.Name == b.OptionalPrevious || channel != "builtin" || f.RequiresCapability.Verb != "read" || !field.Redact || !field.Optional || field.Secret || field.Type != "string" || field.Items != nil || len(field.Nested) != 0 {
@@ -281,6 +293,9 @@ func compile(a App, b Binding, f *memql.Function) (Task, string) {
 			Required: !field.Optional, Choices: field.Enum,
 			Description: field.Description, Format: field.Format, Minimum: field.Minimum, Maximum: field.Maximum,
 			MaxLength: field.MaxLength, Pattern: field.Pattern})
+	}
+	if len(private) != len(b.PrivateFields) {
+		return Task{}, "protected fields changed"
 	}
 	if seen[b.OptionalPrevious] {
 		delete(seen, b.OptionalPrevious)

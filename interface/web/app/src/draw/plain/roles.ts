@@ -126,16 +126,16 @@ function textField(f: Field, { state, idPrefix }: RoleInput): HTMLElement {
   const wrap = el("div", "mi-field");
   const label = el("label", undefined, f.label);
   label.htmlFor = idPrefix + f.id;
-  const input = f.multiline ? el("textarea") : el("input");
+  const input = f.multiline || f.kind === "multiline" ? el("textarea") : el("input");
   input.id = idPrefix + f.id;
   input.name = f.id;
-  if (input instanceof HTMLTextAreaElement) input.rows = 4;
-  else input.type = f.kind === "email" ? "email" : "text";
+  if (input instanceof HTMLInputElement) input.type = f.kind === "email" ? "email" : "text";
+  else input.rows = 7;
   if (f.kind === "code") {
     input.inputMode = "numeric";
     input.autocomplete = "one-time-code";
   }
-  if (f.validation === "search") {
+  if (["search", "versionLabel", "document", "evidenceRef"].includes(f.validation ?? "")) {
     input.spellcheck = false;
     input.setAttribute("autocorrect", "off");
   }

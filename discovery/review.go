@@ -70,6 +70,7 @@ var routes = func() map[string]route {
 	add("deployables", "operator", "site provisioning and source registration", restricted, "createPackage createSite")
 	add("deployables", "deployment service", "hostname resolution and repository polling", backing, "siteByHostname packagesTrackingRepos")
 	add("deployables", "preview member", "private sandbox exchange", protected, "sitePreviewOpen revokeSitePreviewGrant siteSandboxAuthorizeBrowser")
+	add("deployables", "buyer with a private link", "storefront draft and reviewed submission", "storefront only", "reviewsDraftFromLink reviewsSubmitFromLink")
 	add("deployables", "public visitor", "published reviews for a bound product", "storefront only", "publishedProductReviews")
 	add("deployables", "reconciler", "domain or build reconciliation", "automation only", "customDomainReconcile packageReconcileDeployedVersion")
 
@@ -104,6 +105,7 @@ var routes = func() map[string]route {
 	add("pipelines", "scheduler", "upstream checks", "automation only", "packagePollUpstream")
 	add("wholesale", "intake operator", "store intake and sealed form editor", protected, "wholesaleSetSettings")
 	project("wholesale", "authorized merchant", "application detail and decision history", "deployableSection", "applicationById applicationDecisionById")
+	project("wholesale", "authorized merchant", "versioned policy or staff evidence through the reviewed form", "deployableChange", "wholesaleUpdateProgram")
 	project("wholesale", "authorized merchant", "one permitted transition on the selected application", "deployableChange", "wholesaleRecordDecision")
 	add("wholesale", "authorized reviewer", "audited single-field disclosure", protected, "wholesaleRevealApplicationField")
 	add("campaigns", "instance owner", "protected link signing key management", protected, "campaignLinkKey")

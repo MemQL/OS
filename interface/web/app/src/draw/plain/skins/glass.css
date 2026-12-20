@@ -82,7 +82,7 @@
   :scope[data-surface="panel"][data-notices="banner"] .mi-notice { background-color: color-mix(in srgb, var(--mi-c-background) 80%, transparent); }
 
   /* A field: clear glass with a hairline, its bottom edge firm. */
-  .mi-field :is(input, select),
+  .mi-field :is(input, textarea, select),
   .mi-action[data-weight="secondary"] {
     background-color: color-mix(in srgb, var(--mi-c-background) 62%, transparent);
     border-color: color-mix(in srgb, var(--mi-c-text) 16%, transparent);
@@ -91,7 +91,7 @@
     transition-property: background-color, border-color, box-shadow;
   }
 
-  .mi-field :is(input, select):focus {
+  .mi-field :is(input, textarea, select):focus {
     background-color: var(--mi-c-background);
     border-color: var(--mi-c-focus);
     box-shadow: 0 0 0 3px color-mix(in srgb, var(--mi-c-focus) 25%, transparent);

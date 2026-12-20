@@ -17,3 +17,20 @@ func TestEvidenceRidesTheContext(t *testing.T) {
 		t.Fatalf("the context carries %+v (%v), want %+v", got, ok, ev)
 	}
 }
+
+func TestPrivateInputDoesNotEnterStatement(t *testing.T) {
+	fields := map[string]any{"body": "sensitive", "requestToken": "private"}
+	site := Site{ID: "shop", StoreID: "store"}
+	ctx, args := privateInput(t.Context(), site, "submit", fields, true)
+	args["siteId"] = site.ID
+	if len(args) != 1 {
+		t.Fatal("private input reached engine arguments")
+	}
+	if _, _, ok := PrivateInput(ctx, "read"); ok {
+		t.Fatal("wrong construct")
+	}
+	bound, v, ok := PrivateInput(ctx, "submit")
+	if !ok || bound.ID != "shop" || v["body"] != "sensitive" || len(v) != 2 {
+		t.Fatal("private input not scoped")
+	}
+}

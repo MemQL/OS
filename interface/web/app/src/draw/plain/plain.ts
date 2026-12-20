@@ -34,6 +34,7 @@ function focusKey(e: Element): string | null {
   if (e instanceof HTMLInputElement) {
     return e.type === "radio" ? `input[name=${q(e.name)}][value=${q(e.value)}]` : `input[name=${q(e.name)}]`;
   }
+  if (e instanceof HTMLTextAreaElement) return `textarea[name=${q(e.name)}]`;
   if (e instanceof HTMLSelectElement) return `select[name=${q(e.name)}]`;
   return null;
 }
@@ -148,8 +149,8 @@ function mount(
   const values = (): Record<string, string> => {
     const out: Record<string, string> = {};
     for (const input of stepOwn<HTMLInputElement | HTMLTextAreaElement>("input, textarea")) {
-      if (input.type !== "radio") out[input.name] = input.value;
-      else if (input instanceof HTMLInputElement && input.checked) out[input.name.slice(idPrefix.length)] = input.value;
+      if (!(input instanceof HTMLInputElement) || input.type !== "radio") out[input.name] = input.value;
+      else if (input.checked) out[input.name.slice(idPrefix.length)] = input.value;
     }
     for (const select of stepOwn<HTMLSelectElement>("select")) if (select.selectedIndex >= 0) out[select.name] = select.value;
     return out;
@@ -408,7 +409,7 @@ function mount(
     update,
     values,
     fieldErrors(issues) {
-      showFieldProblems(stepOf(state).fields ?? [], stepOwn<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>("input, select, textarea"), idPrefix, issues);
+      showFieldProblems(stepOf(state).fields ?? [], stepOwn<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>("input, textarea, select"), idPrefix, issues);
     },
     destroy() {
       host.removeEventListener("keydown", enter);

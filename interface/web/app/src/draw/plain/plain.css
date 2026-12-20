@@ -529,12 +529,14 @@
     overflow-wrap: anywhere;
   }
 
-  .mi-field :is(input, select, textarea)[aria-invalid="true"] { border-color: var(--mi-c-problem); }
+  .mi-field :is(input, textarea, select)[aria-invalid="true"] { border-color: var(--mi-c-problem); }
+
+  .mi-field textarea { resize: vertical; }
 
   .mi-field textarea { resize: vertical; }
   .mi-field label { font-weight: var(--mi-weight-strong); }
 
-  .mi-field :is(input, select, textarea) {
+  .mi-field :is(input, textarea, select) {
     inline-size: 100%;
     min-inline-size: 44px;
     min-block-size: var(--mi-control);
@@ -552,7 +554,7 @@
     transition-timing-function: var(--mi-curve);
   }
 
-  .mi-field :is(input, select, textarea):focus { border-color: var(--mi-c-focus); }
+  .mi-field :is(input, textarea, select):focus { border-color: var(--mi-c-focus); }
 
   /* A long choice is a select in the field's own box, which the field rules
      above (and a look's) draw. What differs: no arrow of the browser's, an
@@ -709,6 +711,8 @@
     font-size: var(--mi-size-small);
     color: var(--mi-c-textQuiet);
   }
+
+  .mi-facts dd, .mi-note { white-space: pre-wrap; overflow-wrap: anywhere; }
 
   .mi-facts dd {
     margin: 0;
@@ -890,7 +894,8 @@
     padding: var(--mi-space-3);
   }
 
-  :scope[data-collection="tiles"] .mi-note {
+  /* Compact previews can be opened. A read-only fact must show its full text. */
+  :scope[data-collection="tiles"] .mi-item:has(> .mi-item-actions) > .mi-note {
     display: -webkit-box;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;

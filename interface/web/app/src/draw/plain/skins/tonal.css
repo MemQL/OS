@@ -56,7 +56,7 @@
     color: var(--mi-c-accentText);
   }
 
-  .mi-field :is(input, select) {
+  .mi-field :is(input, textarea, select) {
     min-block-size: max(var(--mi-control), 52px);
     padding-inline: var(--mi-space-4);
     background-color: var(--mi-c-wash);
@@ -66,9 +66,9 @@
     transition-property: border-color, box-shadow;
   }
 
-  .mi-field :is(input, select):hover { border-block-end-color: var(--mi-c-text); }
+  .mi-field :is(input, textarea, select):hover { border-block-end-color: var(--mi-c-text); }
 
-  .mi-field :is(input, select):focus {
+  .mi-field :is(input, textarea, select):focus {
     border-color: transparent;
     border-block-end-color: var(--mi-c-focus);
     box-shadow: inset 0 -2px 0 var(--mi-c-focus);

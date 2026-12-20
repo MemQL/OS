@@ -1,3 +1,4 @@
+import type { RequestForm } from "memql:routes";
 import { repositoryURL } from "../repository";
 import { searchText } from "../search";
 import type { Field, Step } from "../view";
@@ -21,6 +22,17 @@ export function validEmail(value: string): boolean {
 /** These names are part of the screen contract. Never evaluate expressions from a view. */
 export function textProblem(rule: Field["validation"], value: string): string {
   switch (rule) {
+    case "versionLabel":
+      return /^[A-Za-z0-9][A-Za-z0-9 ._()-]{0,59}$/.test(value) && !value.endsWith(" ") ? "" :
+        "Start with a letter or digit. Use up to 60 letters, numbers, spaces, dots, underscores, parentheses or dashes. Remove trailing spaces.";
+    case "evidenceRef":
+      return /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(value) ? "" :
+        "Start with a letter or digit. Use up to 64 letters, digits, dots, underscores or dashes.";
+    case "document":
+      if (!value || value.trim() !== value) return "Remove spaces and blank lines from the start and end.";
+      if (/(?!\n)[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\uFFFD]/u.test(value))
+        return "Use plain text and line breaks without tabs, control characters or replacement symbols.";
+      return new TextEncoder().encode(value).length <= 4096 ? "" : "Shorten the text to 4,096 UTF-8 bytes or fewer.";
     case "packageId":
       return /^[A-Za-z0-9_-]{1,64}$/.test(value) ? "" : "Use up to 64 letters, numbers, dashes or underscores.";
     case "repoUrl":
@@ -74,6 +86,19 @@ export function formProblems(fields: readonly Field[], values: Record<string,str
     if (message) errors.set(field.id, message);
   }
   return errors;
+}
+
+/** Only fields declared for this action may cross the review boundary.
+ * Validate exact values again when rendering the API request. */
+export function actionValues(form: RequestForm,
+  values: Record<string, string | number>, wire = false): Record<string, string> | undefined {
+  const result: Record<string, string> = {};
+  for (const field of form.fields) {
+    const value = values[wire ? field.argument : field.id];
+    if (typeof value !== "string" || fieldProblem(field as Field, value)) return;
+    result[field.argument] = value;
+  }
+  return result;
 }
 
 /** Passed to the separate welcome bundle by the page that hosts it. */

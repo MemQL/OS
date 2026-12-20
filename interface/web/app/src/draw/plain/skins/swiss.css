@@ -71,7 +71,7 @@
     letter-spacing: 0.02em;
   }
 
-  .mi-field :is(input, select) {
+  .mi-field :is(input, textarea, select) {
     padding-inline-start: 0;
     font-size: var(--mi-size-lead);
     letter-spacing: -0.01em;
@@ -82,7 +82,7 @@
     transition-property: border-color, box-shadow;
   }
 
-  .mi-field :is(input, select):focus {
+  .mi-field :is(input, textarea, select):focus {
     border-block-end-color: var(--mi-c-focus);
     box-shadow: inset 0 -2px 0 var(--mi-c-focus);
   }

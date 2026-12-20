@@ -113,7 +113,7 @@ func bundle(entry string, o api.BuildOptions) (Output, error) {
 	return out, nil
 }
 
-// Project just the launch routes from the same catalogue in disk and
+// Project launch routes and the request validator from the same catalogue in disk and
 // embedded builds. No independently maintained route manifest or network
 // request is needed. Authorization is checked live, never by this list.
 func routes(source fs.FS) api.Plugin {
@@ -130,14 +130,45 @@ func routes(source fs.FS) api.Plugin {
 				Path      string `json:"path"`
 				Screen    string `json:"screen"`
 				Inventory string `json:"inventory"`
+				Change    string `json:"change"`
+				Sections  []struct {
+					ID     string `json:"id"`
+					Detail string `json:"detail,omitempty"`
+				} `json:"sections"`
+				Forms []struct {
+					Sections   []string `json:"sections"`
+					Operations []string `json:"operations"`
+					Fields     []struct {
+						ID         string `json:"id"`
+						Argument   string `json:"argument"`
+						Label      string `json:"label"`
+						Kind       string `json:"kind"`
+						Required   bool   `json:"required"`
+						Validation string `json:"validation"`
+					} `json:"fields"`
+				} `json:"forms"`
 			}
 			if err := json.Unmarshal(raw, &apps); err != nil {
 				return api.OnLoadResult{}, err
 			}
-			for _, a := range apps {
+			for i, a := range apps {
 				if a.Screen == "" || a.Inventory == "" || a.Path == "" {
 					return api.OnLoadResult{}, errors.New("incomplete app route")
 				}
+				// Only section IDs used by form validators are needed at startup.
+				used := map[string]bool{}
+				for _, form := range a.Forms {
+					for _, section := range form.Sections {
+						used[section] = true
+					}
+				}
+				remaining := a.Sections[:0]
+				for _, section := range a.Sections {
+					if used[section.ID] {
+						remaining = append(remaining, section)
+					}
+				}
+				apps[i].Sections = remaining
 			}
 			encoded, err := json.Marshal(apps)
 			data := string(encoded)

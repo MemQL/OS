@@ -74,6 +74,9 @@ func (v *operationPage) apply(ctx context.Context, args map[string]any, p *publi
 	if !ok || v.Revision == "" || v.Revision != siteText(args, "revision") {
 		return nil, inventoryDenied
 	}
+	if err := cmd.programInput(op, args); err != nil {
+		return nil, err
+	}
 	field, entry := siteText(args, "field"), siteText(args, "entry")
 	edits := siteText(args, "edits")
 	if edits != "" && (field != "" || entry != "" || (op != "configure" && op != "configureTest")) {
@@ -192,7 +195,7 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 	current, staged := version(siteText(s, "bundleRef")), version(siteText(s, "candidateRef"))
 	status := siteText(s, "status")
 	revision := []string{full, section, selection, rowTime(s, "createdAt").UTC().Format(time.RFC3339Nano)}
-	queue := section == "history" || section == "applications" || section == "accessPending" || section == "accessFailed" || section == "reviews" || section == "reviewLog" || section == "publishedReviews" || section == "waitingReviews"
+	queue := section == "history" || section == "applications" || section == "accessPending" || section == "accessFailed" || section == "reviews" || section == "reviewLog" || section == "publishedReviews" || section == "waitingReviews" || section == "declinedReviews" || section == "removedReviews" || section == "reviewFollowup"
 	if after := siteText(args, "after"); after != "" && (!queue || selection != "") {
 		return nil, inventoryDenied
 	}
@@ -263,7 +266,7 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 				v.change(s, map[bool]string{true: "close", false: "open"}[open], map[bool]string{true: "Disable forms and reads", false: "Enable forms and reads"}[open], "Affects all registered shopper endpoints on the website and its sandbox.", "mutation updateSiteShopperForms", map[string]any{"siteId": full, "shopperForms": !open})
 			}
 		}
-	case "reviews", "reviewLog", "waitingReviews", "publishedReviews":
+	case "reviews", "reviewLog", "waitingReviews", "publishedReviews", "declinedReviews", "removedReviews", "reviewFollowup", "reviewSettings":
 		rev, err := r.productReviews(ctx, v, account, s, selection, siteText(args, "after"), search)
 		if err != nil {
 			return nil, err
@@ -317,6 +320,13 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 			}
 		}
 		v.fact("From this website in the latest 51 visible submissions", fmt.Sprint(count))
+		if r.merchant(ctx, s) {
+			_, rev, err := r.wholesaleProgram(ctx, v, s, program, nil, "", "", "")
+			if err != nil {
+				return nil, err
+			}
+			revision = append(revision, rev)
+		}
 		caller, ok := auth.AccessFromContext(ctx)
 		if ok && caller != nil && auth.IsClusterOperator(caller.Role) && r.can != nil && r.can("app:wholesale/manage") && status != "archived" {
 			v.change(program, map[bool]string{true: "close", false: "open"}[open], map[bool]string{true: "Close wholesale intake", false: "Open wholesale intake"}[open], "Changes intake for the bound production store. Existing submissions and declared fields are preserved.", "builtin wholesaleSetSettings", map[string]any{"storeId": store, "siteId": id, "applicationsOpen": !open})

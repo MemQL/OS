@@ -161,3 +161,43 @@ func TestReviewedBuiltinUsesInstalledDescriptionAndExactAuthority(t *testing.T) 
 		}
 	}
 }
+
+func TestReviewedPrivateFieldsFailClosed(t *testing.T) {
+	a, b, f := declaredForm()
+	b.Form = nil
+	b.Endpoint = &Endpoint{Method: "save", Resource: "app:demo/edit", Verb: "execute"}
+	b.PrivateFields = []string{"firstKey", "secondKey"}
+	x := &memql.FunctionArgsField{Name: "firstKey", Type: "string", Redact: true, Optional: true}
+	y := &memql.FunctionArgsField{Name: "secondKey", Type: "string", Redact: true, Optional: true}
+	fields := f.BuiltinArgs.Fields
+	check := func(expect bool, private ...*memql.FunctionArgsField) {
+		t.Helper()
+		f.BuiltinArgs.Fields = append(fields, private...)
+		task, why := compileInstalled(a, b, f, nil)
+		if expect != (why == "") {
+			t.Fatal("unexpected handling of protected arguments", why)
+		}
+		for _, field := range task.Inputs {
+			if strings.HasSuffix(field.Name, "Key") {
+				t.Fatal("private field exposed")
+			}
+		}
+	}
+	check(true, x, y)
+	check(false, x)
+	check(false, x, x)
+	y.Redact = false
+	check(false, x, y)
+	y.Redact = true
+	y.Optional = false
+	check(false, x, y)
+	y.Optional = true
+	y.Secret = true
+	check(false, x, y)
+	y.Secret = false
+	b.Confirm = false
+	check(false, x, y)
+	b.Confirm = true
+	b.Inputs[y.Name] = Person
+	check(false, x, y)
+}

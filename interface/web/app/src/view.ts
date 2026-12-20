@@ -88,7 +88,7 @@ export interface Notice {
 }
 
 /** The kinds of field. A choice is one pick among options. */
-const KINDS = ["text", "email", "code", "choice"] as const;
+const KINDS = ["text", "email", "code", "choice", "multiline"] as const;
 
 /** One option of a choice. */
 export interface FieldOption {
@@ -96,7 +96,7 @@ export interface FieldOption {
   label: string;
 }
 
-const VALIDATION = ["settingName", "publicValue", "hostname", "storeId", "eightDigits", "search", "packageId", "repoUrl", "repoRef"] as const;
+const VALIDATION = ["document", "versionLabel", "evidenceRef", "settingName", "publicValue", "hostname", "storeId", "eightDigits", "search", "packageId", "repoUrl", "repoRef"] as const;
 export interface Field {
   id: string;
   label: string;
@@ -337,7 +337,7 @@ function wholePalette(p: unknown): boolean {
 /** Whether the field is of a known kind, and only a choice has options: none, or 2 to 8. */
 function readableField(f: Loose): boolean {
   if (!(KINDS as readonly unknown[]).includes(f.kind)) return false;
-  if (f.validation !== undefined && (f.kind !== (f.validation === "eightDigits" ? "code" : "text") || !(VALIDATION as readonly unknown[]).includes(f.validation))) return false;
+  if (f.validation !== undefined && (f.kind !== (f.validation === "eightDigits" ? "code" : f.validation === "document" ? "multiline" : "text") || !(VALIDATION as readonly unknown[]).includes(f.validation))) return false;
   if (f.options === undefined) return true;
   return f.kind === "choice" && Array.isArray(f.options) && f.options.length >= 2 && f.options.length <= 8;
 }

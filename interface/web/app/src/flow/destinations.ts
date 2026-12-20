@@ -100,31 +100,5 @@ export async function directory(api: ApiPort, signal?: AbortSignal) {
   return { scope, apps };
 }
 
-export async function describe(
-  api: ApiPort,
-  app: string,
-  scope: string,
-  record?: RecordRef,
-  signal?: AbortSignal,
-): Promise<Description | undefined> {
-  const result = await api.call("appForMe", { app, ...record }, signal);
-  if (result.kind === "unreachable") throw new DOMException("Connection interrupted", "NetworkError");
-  if (result.kind === "refused") return;
-  const { scope: now, row } = answer(result);
-  if (scope !== now) return;
-  const a = row.app as Description;
-  const workflows = a?.workflows ?? [];
-  if (
-    !summary(a) ||
-    a.id !== app ||
-    !Array.isArray(a.tasks) ||
-    !Array.isArray(workflows) ||
-    !a.tasks.every((t) => t && [t.id, t.subject, t.effect, t.intent, t.operation, t.channel].every(text)) ||
-    !workflows.every((w) => w && text(w.id) && w.id.startsWith(app + ".") && text(w.title)) ||
-    !distinct(a.tasks) ||
-    !distinct(workflows)
-  )
-    throw new Error();
-  // Never keep input defaults, proofs, fixed operands or the raw response in history.
-  return { ...a, workflows, revision: row.revision as string };
-}
+// Shared wire checks are passed to the on-demand actions module.
+export const checks = { answer, distinct, summary };

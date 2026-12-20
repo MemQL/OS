@@ -940,20 +940,24 @@ const sectionActions: Record<string, string[]> = {
   buildSettings: [],
   domains: ["addDomain", "remove.sample"],
   stores: ["bind", "bindTest"],
-  waitingReviews: ["publishReview", "declineReview.unrelated", "askToFix.profanity", "escalate"],
-  publishedReviews: ["removeReview.reviewer_request", "escalate"],
-  reviews: ["publishReview", "declineReview.unrelated", "askToFix.profanity", "removeReview.profanity", "escalate"],
+  waitingReviews: ["resolveFollowup", "publishReview", "declineReview.unrelated", "askToFix.profanity", "escalate"],
+  publishedReviews: ["resolveFollowup", "removeReview.reviewer_request", "escalate"],
+  reviews: ["resolveFollowup", "publishReview", "declineReview.unrelated", "askToFix.profanity", "removeReview.profanity", "escalate"],
   reviewLog: [],
-  applications: ["approve", "reject", "revoke", "grantVerified", "grantFailed", "grantRetry", "removalVerified", "removalFailed", "removalRetry"],
-  accessPending: ["grantVerified", "grantFailed", "removalVerified", "removalFailed"],
-  accessFailed: ["grantRetry", "removalRetry"],
-  wholesale: ["open", "close"],
+  reviewSettings: ["hideReviews"],
+  reviewFollowup: ["publishReview", "declineReview.unrelated", "askToFix.profanity", "removeReview.profanity", "escalate", "resolveFollowup"],
+  declinedReviews: ["publishReview","escalate","resolveFollowup"],
+  removedReviews: ["publishReview","escalate","resolveFollowup"],
+  applications: ["recordTerms", "recordFollowUp", "followUpFailed", "approve", "reject", "revoke", "grantVerified", "grantFailed", "grantRetry", "removalVerified", "removalFailed", "removalRetry"],
+  accessPending: ["recordFollowUp", "followUpFailed", "grantVerified", "grantFailed", "removalVerified", "removalFailed"],
+  accessFailed: ["recordFollowUp", "followUpFailed", "grantRetry", "removalRetry"],
+  wholesale: ["open", "close", "publishTerms", "publishMapPolicy", "publishPriceSheet", "requireTerms", "waiveTerms", "enableFollowUp", "disableFollowUp"],
   settings: ["open", "close", "configure", "configureTest"],
 };
 
 test("MI5 every generated section and step has a reviewed route", () => {
   same(apps[0]!.sections.map(s => s.id).sort(), Object.keys(sectionActions).sort(), "audit new sections");
-  same(GENERATED_STEPS, ["loading", "inventory", "repository", "details", "section", "edit", "domain", "value",
+  same(GENERATED_STEPS, ["loading", "inventory", "repository", "details", "section", "edit", "form", "value",
     "review", "statistics", "audience", "report", "reportdetail", "reportbuyers", "trend", "problem"], "audit new steps");
 });
 for (const spec of apps[0]!.sections) {
@@ -992,10 +996,14 @@ for (const spec of apps[0]!.sections) {
         if (group) await act("choose", ":group." + group.id);
         await act("choose", operation);
         const editor = apps[0]!.editors.find(e => e.id === operation);
-        if (editor) {
-          same(flow.state().step, editor.pair ? "edit" : editor.kind === "domain" ? "domain" : "value", "typed editor");
-          await act("prepare", undefined, editor.pair ? {field:"theme", entry:"blue"} :
-            {entry: editor.kind === "domain" ? "web.example.test" : "chosen"});
+        const form = apps[0]!.forms.find(f => f.operations.includes(operation));
+        if (form) {
+          same(flow.state().step, "form", "declared inputs");
+          const values:Record<string,string> = {version:"Policy 1",body:"Sample terms",reference:"case-1",entry:"web.example.test"};
+          await act("prepare", undefined, Object.fromEntries(form.fields.map(f => [f.id,values[f.id]!])));
+        } else if (editor) {
+          same(flow.state().step, editor.pair ? "edit" : "value", "typed editor");
+          await act("prepare", undefined, editor.pair ? {field:"theme", entry:"blue"} : {entry:"chosen"});
         }
         same(flow.state().step, "review", "review before change");
         same(writes().length, 0, "no earlier write");

@@ -5,7 +5,7 @@ import type { ApiPort } from "../ports";
 import type { FlowState, Item } from "../state";
 import { fallbackArrangement, type Action, type Step, type View } from "../view";
 import { show, type Flow } from "./flow";
-import { describe, directory, type Choice, type Page, type Target } from "./destinations";
+import { checks, directory, type Choice, type Page, type Target } from "./destinations";
 
 import { formProblems } from "./forms";
 import type { OwnerPort } from "./owner-settings";
@@ -337,7 +337,7 @@ export function homeNavigation(
         const now = await directory(api);
         return now.scope === scope && now.apps.some((a) => a.id === target.app);
       },
-      describe: (record) => describe(api, target.app, scope, record),
+      describe: (record) => module!.describe(checks, api, target.app, scope, record),
       reset: () => reset(),
       next: (key) => enter(target, "", key),
       back: () => back(),
@@ -430,13 +430,13 @@ export function homeNavigation(
       180,
     );
     try {
-      const { destination, observeRecords, preserve, DataManager, edit, ownerSettings } = module ?? (await actions());
+      const { describe, destination, addLaunch, listProblem, observeRecords, preserve, DataManager, edit, ownerSettings } = module ?? (await actions());
       if (!live(mine)) return;
       data ??= new DataManager(scope);
-      const app = await describe(api, target.app, scope, undefined, signal);
+      const app = await describe(checks, api, target.app, scope, undefined, signal);
       if (!live(mine)) return;
       if (!app) return reset();
-      const selected = target.record ? await describe(api, target.app, scope, target.record, signal) : undefined;
+      const selected = target.record ? await describe(checks, api, target.app, scope, target.record, signal) : undefined;
       if (!live(mine)) return;
       if (target.record && !selected) return reset();
       if (target.ownership && app.id === "identity") {
@@ -456,36 +456,14 @@ export function homeNavigation(
       if (target.list && !target.record) {
         let keys: string[] | undefined;
         observeRecords(api, data, app, target, entry, size, !local, {
-          describe: (signal) => describe(api, target.app, scope, undefined, signal),
+          describe: (signal) => describe(checks, api, target.app, scope, undefined, signal),
           denied: () => {
             if (live(mine)) reset();
           },
           status: (id) => notify?.(id),
           failed: (reason) => {
-            if (reason === "denied") {
-              drafts.clear();
-              render(
-                {
-                  step: "forbidden",
-                  title: "Access has changed",
-                  path: problem.path,
-                  lead: "This list is no longer available to you. Go back to see what you can open.",
-                },
-                entry,
-                mine,
-              );
-            } else
-              render(
-                reason
-                  ? {
-                      ...problem,
-                      title: reason === "offline" ? "You’re offline" : "Unable to refresh this list",
-                      lead: "This list will retry automatically when the connection is available.",
-                    }
-                  : problem,
-                entry,
-                mine,
-              );
+            if (reason === "denied") drafts.clear();
+            render(listProblem(problem, reason), entry, mine);
           },
           show(choices, next) {
             if (!live(mine) || waiting) return;
@@ -510,25 +488,9 @@ export function homeNavigation(
       } else {
         const page = destination(app, target, selected);
         if (page?.step === "app") {
-          const needsSite = app.id === "wholesale" || app.id === "commerce";
-          const id = needsSite ? "deployables" : app.id;
-          const route = launch.get(id);
-          if (route && apps.some((a) => a.id === id)) {
-            const source = needsSite ? await describe(api, id, scope, undefined, signal) : app;
-            if (!live(mine)) return;
-            if (!source) return reset();
-            if (
-              source.tasks.some(
-                (t) => t.operation === route.inventory && t.intent === "list" && t.channel === "builtin",
-              )
-            ) {
-              page.launch = id;
-              if (needsSite) {
-                page.launchLabel = "Choose website";
-                page.lead = app.purpose + " Choose a website to see the options you can use.";
-              }
-            }
-          }
+          const available = await addLaunch(page, app, apps, launch, id => describe(checks, api, id, scope, undefined, signal));
+          if (!live(mine)) return;
+          if (!available) return reset();
         }
         // A grant may have changed while the earlier response was in flight.
         const now = await directory(api, signal);

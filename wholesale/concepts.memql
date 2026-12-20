@@ -51,3 +51,27 @@ concept applicationDecision {
   decidedBy string!
   decidedAt datetime!
 }
+
+@description("A versioned merchant document, decision rule or manual follow-up record for one bound store. Only the wholesale app can append an event.")
+@serverWritten
+@rowAuthz(owner="ownerUserId", clusterOwner, account="accountId")
+@belongsTo(account, stated)
+concept wholesaleProgramEvent {
+  ownerUserId string!
+  accountId string!
+  siteId string!
+  storeId string!
+  applicationId string
+  streamId string!
+  position string!
+  operation string!
+  recordedBy string!
+  recordedAt datetime!
+  versionKey string
+  documentKey string
+  digest string
+  evidenceKey string
+  basis string
+  termsHash string
+  mapHash string
+}
