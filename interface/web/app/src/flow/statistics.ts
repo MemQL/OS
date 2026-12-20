@@ -21,6 +21,20 @@ export function windowOf(windows: unknown, period: string) {
   return Array.isArray(windows) && windows.length <= 5 ? windows.find(w=>w?.interval===period) : undefined;
 }
 
+// A daily point can include only one measured hour. Preserve the
+// resolution used by the report to decide if a comparison is available.
+function coverageNotice(value: unknown): string | undefined {
+  if (!value || typeof value!=="object") return;
+  const {unit,observed,possible,previous,priorPossible}=value as Record<string,unknown>;
+  const title=unit==="hour"?"Hours":unit==="day"?"Days":unit==="month"?"Months":"";
+  const valid=(count:unknown,limit:unknown)=>typeof count==="number" && typeof limit==="number" &&
+    Number.isSafeInteger(count) && Number.isSafeInteger(limit) && limit>0 && limit<=24*367 && count>=0 && count<=limit;
+  if (!title || !valid(observed,possible) || !valid(previous,priorPossible) ||
+      (observed===possible && previous===priorPossible)) return;
+  return title+" with measurements · "+observed+" of "+possible+" this period, "+
+    previous+" of "+priorPossible+" last period. Comparison needs both periods complete.";
+}
+
 export function reportFacts(windows: unknown, period: string, archived = false, zone = "UTC", metric = ""): Record<string,string> {
   const w = windowOf(windows,period);
   const date = formatIn(zone);
@@ -32,11 +46,12 @@ export function reportFacts(windows: unknown, period: string, archived = false, 
   const previous = instant(w.previousStart), end = instant(w.previousEnd);
   const observed = (metric && Array.isArray(w.measures) ?
     w.measures.find((m:{id?:string}) => m?.id === metric) : w.measures?.[0])?.points;
-  const sample = Array.isArray(observed) && observed.length ?
+  const notice = archived ? undefined : coverageNotice(w.sampling);
+  const sample = !notice && Array.isArray(observed) && observed.length ?
     " · " + observed.filter((p:{value?:number})=>Number.isFinite(p?.value)).length + " of " + observed.length + " intervals observed" : "";
   return {
     range: from + " – " + to + sample + (archived ? ". Completed days." : ". Latest interval in progress."),
-    comparison: w.comparable !== false && previous && end ? previous + " – " + end + " " + zone : archived ? "Two complete periods are unavailable for this measure." : "Waiting for observations across both periods.",
+    comparison: w.comparable !== false && previous && end ? previous + " – " + end + " " + zone : archived ? "Two complete periods are unavailable for this measure." : notice ?? "Waiting for observations across both periods.",
     refresh: archived ? "Fixed history" : period === "day" ? "Every 5 minutes while visible" : "Every 15 minutes while visible",
   };
 }

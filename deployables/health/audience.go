@@ -356,6 +356,16 @@ func AudienceReport(rows []View, now time.Time, metric string) (Summary, error) 
 	return audiencePage(rows, now, metric, "")
 }
 
+func observedIntervals(points []Bucket) int {
+	observed := 0
+	for _, p := range points {
+		if p.Value != nil {
+			observed++
+		}
+	}
+	return observed
+}
+
 func audiencePage(rows []View, now time.Time, metric, after string) (Summary, error) {
 	cursor, err := parseCursor(after)
 	if err != nil {
@@ -371,21 +381,24 @@ func audiencePage(rows []View, now time.Time, metric, after string) (Summary, er
 	result := audienceWindows(rows, now, metric, -1, cursor, nil)
 	for p, w := range result.Periods {
 		end := windowStart(now, w.ID).Add(-time.Nanosecond)
+		current := &result.Periods[p]
+		points := current.Series[0].Points
+		sample := Sampling{Unit: "day", Possible: len(points), PriorPossible: len(points), Observed: observedIntervals(points)}
+		switch w.ID {
+		case "day":
+			sample.Unit = "hour"
+		case "twelve-months":
+			sample.Unit = "month"
+		}
 		if len(rows) == 0 || rows[0].At.After(end) {
+			current.Sampling = &sample
 			continue
 		}
-		current := &result.Periods[p]
 		prior := audienceWindows(rows, end, metric, p, pageCursor{}, current.Ranks).Periods[p]
-		complete := true
-		for _, series := range []Measurement{current.Series[0], prior.Series[0]} {
-			for _, point := range series.Points {
-				if point.Value == nil {
-					complete = false
-					break
-				}
-			}
-		}
-		if complete {
+		sample.Previous = observedIntervals(prior.Series[0].Points)
+		if !sample.complete() {
+			current.Sampling = &sample
+		} else {
 			current.previous(prior)
 			for k := range current.Counters {
 				current.Counters[k].Before = prior.Counters[k].Value

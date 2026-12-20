@@ -417,6 +417,16 @@ test("review a grouped sandbox edit with explicit removal before a single write"
 });
 
 import { reportFacts, reportFigures } from "../src/flow/statistics";
+
+test("an incomplete comparison explains both observed periods without inventing a baseline",()=>{
+ const sampling={unit:"hour",observed:19,possible:24,previous:3,priorPossible:24};
+ const w={interval:"day",start:"2026-12-18T15:00:00Z",through:"2026-12-19T14:45:00Z",sampling};
+ const facts=(s:typeof sampling,archive=false)=>reportFacts([{...w,sampling:s}],"day",archive).comparison;
+ same(facts(sampling),"Hours with measurements · 19 of 24 this period, 3 of 24 last period. Comparison needs both periods complete.","coverage");
+ for(const invalid of [{...sampling,observed:25},{...sampling,unit:"other"},{...sampling,previous:-1},{...sampling,possible:0}])
+   same(facts(invalid),"Waiting for observations across both periods.","ignore malformed evidence");
+ same(facts(sampling,true),"Two complete periods are unavailable for this measure.","fixed history stays separate");
+});
 import { number as display } from "../src/pieces/format";
 
 test("report definitions keep exact minor units, local dates and comparable windows",()=>{
