@@ -567,3 +567,41 @@ test("a visitor trend rechecks its ranking page and removes the comparison on lo
   same(flow.state().pieces, {}, "no prior chart");
   same(flow.state().items, [], "no prior ranking");
 });
+
+test("generated recovery confirms only the reviewed analysis and never stages", async () => {
+  const clock = fakePorts().clock;
+  const api = fakeApi({
+    myAccounts: rows({ sessionAccountId: "self", accounts: [{ accountId: "self" }] }),
+    deployableInventory: rows({ records: [{ id: "web", label: "Site" }] }),
+    deployableDetails: rows({ id: "web", sections: ["history"] }),
+    deployableSection: rows({ id: "web", section: "history", revision: "list", records: [{ id: "parked", label: "Analysis", note: "Waiting" }] }),
+    deployableChange: rows({ id: "web", applied: "discardAnalysis" }),
+  });
+  const flow = generatedFlow(apps[0]!, api, { openHome() {}, signOut() {} }, { clock });
+  await settled();
+  async function act(action: string, item?: string) {
+    clock.advance(PAUSE_MS);
+    await flow.act(action, {}, item);
+  }
+  await act("inspect", "web");
+  await act("explore", "history");
+  const call = api.call;
+  const note = "Discard revision A after checking B. No build or publication.";
+  api.call = async (name, args) => name === "deployableSection" && args?.selection === "parked"
+    ? rows({ id: "web", section: "history", revision: "reviewed", records: [{ id: "discardAnalysis", label: "Discard stale analysis", note }] })
+    : call(name, args);
+  await act("choose", "parked");
+  await act("choose", "build");
+  same(flow.state().step, "section", "cannot invent a build action");
+  await act("choose", "discardAnalysis");
+  same(flow.state().step, "review", "requires explicit confirmation");
+  same(flow.state().facts?.effect, note, "review describes both revisions");
+  await act("cancel");
+  same(api.calls.some((x) => x.startsWith("builtin deployableChange(")), false, "leaving review changes nothing");
+  await act("choose", "discardAnalysis");
+  await act("apply");
+  await act("apply");
+  same(api.calls.filter((x) => x.startsWith("builtin deployableChange(")), [
+    'builtin deployableChange(accountId: "self", siteId: "web", section: "history", selection: "parked", operation: "discardAnalysis", revision: "reviewed")',
+  ], "only the inspected attempt can change");
+});

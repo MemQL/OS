@@ -18,6 +18,7 @@ import (
 	"github.com/MemQL/Engine/component/language/parser"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/deployables/sites"
+	"github.com/MemQL/OS/pipelines"
 )
 
 // Only the display projection crosses the wire. The statement and all its
@@ -111,6 +112,17 @@ func (v *operationPage) apply(ctx context.Context, args map[string]any, p *publi
 		if field != "" || entry != "" {
 			return nil, memql.ErrInvalidArgument
 		}
+	}
+	if op == "discardAnalysis" {
+		review, ok := cmd.fields["review"].(pipelines.StaleAnalysis)
+		if !ok || p == nil || p.sources == nil {
+			return nil, inventoryDenied
+		}
+		checked := memql.ContextWithRowVersionFence(ctx, cmd.concept, cmd.id, cmd.at)
+		if err := p.sources.DiscardAnalysis(checked, review); err != nil {
+			return nil, err
+		}
+		return map[string]any{"id": v.ID, "applied": op}, nil
 	}
 	if v.moderate != nil {
 		if err := v.moderate(ctx, op); err != nil {
@@ -452,19 +464,26 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 					return nil, err
 				}
 				available := true
+				label, note := "Analyze latest source", "Fetch the latest revision for the package and wait for confirmation in Versions and builds."
 				if len(runs) > 0 {
 					if siteText(runs[0], "accountId") != account || siteText(runs[0], "packageId") != pkg {
 						return nil, inventoryDenied
 					}
 					revision = append(revision, siteText(runs[0], "id"), siteText(runs[0], "status"))
 					switch siteText(runs[0], "status") {
-					case "succeeded", "failed", "abandoned", "refused", "cancelled":
+					case "succeeded":
+					case "failed", "abandoned", "refused", "cancelled":
+						label = "Retry analysis from latest source"
+						note = "Fetch the latest revision in a new attempt. Keep the previous attempt in history. Review the result in Versions and builds before staging."
+					case "awaiting_confirm":
+						available = false
+						v.fact("Waiting for review", "Open Versions and builds and inspect revision "+siteText(runs[0], "sourceVersion")+". A pending analysis can hold up automatic builds.")
 					default:
 						available = false
 					}
 				}
 				if available {
-					v.change(source, "analyze", "Analyze latest source", "Fetch the latest revision for the package and wait for confirmation in Versions and builds.", "builtin packageDeploy", map[string]any{"packageId": pkg})
+					v.change(source, "analyze", label, note, "builtin packageDeploy", map[string]any{"packageId": pkg})
 				}
 			}
 			caller, ok := auth.AccessFromContext(ctx)
@@ -512,10 +531,19 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 			v.fact("Finished", siteText(run, "finishedAt"))
 			v.fact("Trigger", map[bool]string{true: "Automatic", false: "Manual"}[run["automatic"] == true])
 			if can("deploy") {
-				v.buildProgress(run, source)
 				v.buildReport(s, run)
-				if state == "awaiting_confirm" && status != "archived" && commit != "" && can("preview") && os.Getenv("MEMQL_GENERATED_CHANGES") == "on" {
-					revision = append(revision, r.placementReview(ctx, account, v, s, source, run)...)
+				if review, stale := pipelines.ReviewStaleAnalysis(source, run); stale {
+					v.fact("Latest observed revision", review.Upstream)
+					v.fact("Next step", "This analysis differs from the last source check. Discarding it requires a fresh check of the branch.")
+					if status != "archived" && r.can("app:pipelines/repositories") {
+						revision = append(revision, review.Revision, review.Upstream, fmt.Sprint(review.AutomaticBuilds))
+						v.discardAction(s, review)
+					}
+				} else {
+					v.buildProgress(run, source)
+					if state == "awaiting_confirm" && status != "archived" && commit != "" && can("preview") && os.Getenv("MEMQL_GENERATED_CHANGES") == "on" {
+						revision = append(revision, r.placementReview(ctx, account, v, s, source, run)...)
+					}
 				}
 			}
 			if start, finish := rowTime(run, "startedAt"), rowTime(run, "finishedAt"); !start.IsZero() && !finish.Before(start) {
@@ -593,4 +621,14 @@ func storeLabel(account, id string, row map[string]any) string {
 		return domain + " · Development store"
 	}
 	return domain
+}
+
+func (v *operationPage) discardAction(site map[string]any, review pipelines.StaleAnalysis) {
+	msg := "Cancel the pending analysis of " + review.Revision + " for this package only if the branch still points to " + review.Upstream + ". The report stays in history. No build, store change or publication runs now."
+	if review.AutomaticBuilds {
+		msg += " The next automatic check may stage a new candidate."
+	} else {
+		msg += " Start a new analysis in Source and automation."
+	}
+	v.change(site, "discardAnalysis", "Discard stale analysis", msg, "", map[string]any{"review": review})
 }

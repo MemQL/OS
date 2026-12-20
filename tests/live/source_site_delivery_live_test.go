@@ -220,6 +220,81 @@ func TestPackagePublicationLive(t *testing.T) {
 		t.Fatal("missing staged revision")
 	}
 	served("/", http.StatusOK, "revision a")
+	t.Run("discard just the stale analysis and resume scheduled checks", func(t *testing.T) {
+		original := manifest
+		defer func() { manifest = original }()
+		before := site()
+		manifest = strings.Replace(manifest, "sh build.sh", "sh ./build.sh", 1)
+		change("source", "", "automation")
+		pollAgain := func() {
+			t.Helper()
+			result, err := worker.Engine().Execute(auth.ContextWithInternalOrigin(actor), "builtin packagePollUpstream()")
+			if err != nil {
+				t.Fatal(err)
+			}
+			data := memql.MaterializeRows(result.OutputPayload())
+			if len(data) != 1 || fmt.Sprint(data[0]["failed"]) != "0" {
+				t.Fatal("poll failed")
+			}
+		}
+		firstRun := func() map[string]any {
+			t.Helper()
+			rows, err := owner.queries.ExecuteNamed(ctx, "packageDeployments", call(t, "query packageDeployments", map[string]any{"packageId": pid}))
+			if err != nil || len(rows.Rows()) == 0 {
+				t.Fatal("missing run")
+			}
+			return rows.Rows()[0]
+		}
+		old := advance("6")
+		pollAgain()
+		pending := firstRun()
+		if pending["status"] != "awaiting_confirm" || pending["sourceVersion"] != old {
+			t.Fatal("changed plan did not park")
+		}
+		args := map[string]any{"accountId": "self", "siteId": bare(siteID), "section": "history", "selection": bare(pending["id"])}
+		section := func() map[string]any { return one("builtin deployableSection", args) }
+		if strings.Contains(fmt.Sprint(section()["records"]), "discardAnalysis") {
+			t.Fatal("current revision is discardable")
+		}
+		next := advance("7")
+		pollAgain()
+		review := section()
+		if !strings.Contains(fmt.Sprint(review["records"]), "discardAnalysis") || strings.Contains(fmt.Sprint(review["records"]), "Build and stage") {
+			t.Fatal("expected a recovery action only")
+		}
+		args["operation"] = "discardAnalysis"
+		args["revision"] = review["revision"]
+		refused := func() {
+			t.Helper()
+			if _, err := owner.queries.ExecuteNamed(ctx, "deployableChange", call(t, "builtin deployableChange", args)); err == nil {
+				t.Fatal("stale or replayed discard accepted")
+			}
+		}
+		advance("8")
+		refused()
+		if firstRun()["status"] != "awaiting_confirm" {
+			t.Fatal("failed confirmation consumed analysis")
+		}
+		advance("7")
+		if one("builtin deployableChange", args)["applied"] != "discardAnalysis" {
+			t.Fatal("wrong change")
+		}
+		refused()
+		finished := firstRun()
+		if finished["id"] != pending["id"] || finished["status"] != "cancelled" || finished["snapshotArtifactId"] != pending["snapshotArtifactId"] || finished["sourceVersion"] != old {
+			t.Fatal("discard must retain the exact old analysis")
+		}
+		after := site()
+		if before["candidateRef"] != after["candidateRef"] || before["bundleRef"] != after["bundleRef"] {
+			t.Fatal("discard changed a placement")
+		}
+		served("/", http.StatusOK, "revision a")
+		pollAgain()
+		if run := firstRun(); run["sourceVersion"] != next || run["status"] != "awaiting_confirm" || run["automatic"] != true {
+			t.Fatal("scheduled analysis still blocked")
+		}
+		change("source", "", "automation")
+	})
 	t.Run("ambiguous storefront binding", func(t *testing.T) {
 		const domain = "repeated.myshopify.com"
 		for _, id := range []string{"store-first", "store-second"} {
