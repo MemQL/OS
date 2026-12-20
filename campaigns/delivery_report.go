@@ -27,7 +27,7 @@ const hardBounceNote = "The email provider reported that the mailbox bounced, or
 
 // errDeliveryReportMismatch is a delivery row that is not about the report's
 // organization or address.
-var errDeliveryReportMismatch = errors.New("campaigns: the delivery row is not the one the delivery report is about")
+var errDeliveryReportMismatch = fmt.Errorf("campaigns: the delivery row is not the one the delivery report is about: %w", email.ErrReportUnmatched)
 
 // hardDeliveryReport says whether a provider's status says the mailbox takes
 // no mail: a bounce, or the provider's own suppression of it.

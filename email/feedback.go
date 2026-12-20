@@ -14,6 +14,7 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -40,8 +41,9 @@ const (
 	azureValidationEvent = "Microsoft.EventGrid.SubscriptionValidationEvent"
 	// feedbackBodyLimit is the largest batch taken; Event Grid's own is 1 MB.
 	feedbackBodyLimit = 1 << 20
-	// feedbackBatchLimit is the most events a batch may hold.
-	feedbackBatchLimit = 100
+	// feedbackBatchLimit is the most events a batch may hold: Event Grid's own
+	// largest batch.
+	feedbackBatchLimit = 5000
 	// feedbackRetryAfter is the Retry-After of a report to be sent again.
 	feedbackRetryAfter = "15"
 	// feedbackRequestLimit bounds the work of one batch, below the 30 s Event
@@ -58,10 +60,46 @@ const (
 // applied again when Event Grid sends it again.
 var ErrDeliveryNotRecorded = errors.New("email: the delivery the report is about is not recorded yet")
 
+// ErrReportUnmatched is what a report that can never be applied answers: no
+// send receipt holds its message, or what it names is another organization's
+// or address's. The report is set aside: answered 204, and not sent again.
+var ErrReportUnmatched = errors.New("email: the delivery report matches nothing it could be applied to")
+
 var (
-	errReceiptUnavailable = errors.New("email: the send receipt the report names is not available")
-	errReportMismatch     = errors.New("email: the delivery report does not match its send receipt")
+	errReceiptUnavailable = errors.New("email: the send receipts cannot be searched by message")
+	errReceiverUnreadable = errors.New("email: the configured receiver cannot be read")
+	errReceiptMissing     = fmt.Errorf("email: no send receipt holds the report's message: %w", ErrReportUnmatched)
+	errReceiptAmbiguous   = fmt.Errorf("email: more than one send receipt holds the report's message: %w", ErrReportUnmatched)
+	errReportMismatch     = fmt.Errorf("email: the delivery report does not match its send receipt: %w", ErrReportUnmatched)
 )
+
+// The causes of an event or a report set aside, as the log names them.
+const (
+	asideInvalidEvent = iota
+	asideForeignEvent
+	asideReceiptMissing
+	asideReceiptAmbiguous
+	asideReceiptMismatch
+	asideDeliveryMismatch
+)
+
+var asideCauses = [...]string{"invalid_event", "foreign_event", "receipt_missing", "receipt_ambiguous", "receipt_mismatch", "delivery_mismatch"}
+
+// unmatchedCause is the cause of a report that can never be applied, and
+// false for one that may be applied when it is sent again.
+func unmatchedCause(err error) (int, bool) {
+	switch {
+	case errors.Is(err, errReceiptMissing):
+		return asideReceiptMissing, true
+	case errors.Is(err, errReceiptAmbiguous):
+		return asideReceiptAmbiguous, true
+	case errors.Is(err, errReportMismatch):
+		return asideReceiptMismatch, true
+	case errors.Is(err, ErrReportUnmatched):
+		return asideDeliveryMismatch, true
+	}
+	return 0, false
+}
 
 // DeliveryReport is one authenticated delivery report, matched with the
 // receipt of the send it is about, as its outcomes apply it: the account the
@@ -106,21 +144,29 @@ type feedbackReceiver struct {
 
 // receiver reads the configured receiver, fresh: a receiver replaced or
 // cleared on another node applies to the next report here. found is false for
-// none, for one that does not open, and for a cleared one; err is a read that
-// failed otherwise.
+// none and for a cleared one. err is a receiver this node cannot read or open:
+// a read that failed, one sealed under another master key or outside the
+// secrets the email app may read, or a value that is no receiver. That is the
+// node's fault, not the sender's, and is answered 503, never 401.
 func (s *Service) receiver(ctx context.Context) (receiver feedbackReceiver, found bool, err error) {
 	if s.secret == nil {
 		return receiver, false, nil
 	}
 	value, err := s.secret(memql.ContextWithFreshRead(ctx), FeedbackSecret)
 	switch {
-	case unconnected(err):
+	case memql.IsVariableNotFound(err):
 		return receiver, false, nil
 	case err != nil:
 		return receiver, false, err
 	}
-	if json.Unmarshal([]byte(value), &receiver) != nil || receiver.AccountID == "" || receiver.Secret == "" || receiver.Subscription == "" || receiver.Topic == "" {
-		return feedbackReceiver{}, false, nil
+	if json.Unmarshal([]byte(value), &receiver) != nil {
+		return feedbackReceiver{}, false, errReceiverUnreadable
+	}
+	switch {
+	case receiver == (feedbackReceiver{}):
+		return receiver, false, nil
+	case receiver.AccountID == "" || receiver.Secret == "" || receiver.Subscription == "" || receiver.Topic == "":
+		return feedbackReceiver{}, false, errReceiverUnreadable
 	}
 	return receiver, true, nil
 }
@@ -179,10 +225,18 @@ func sameAzureResource(a, b string) bool {
 // account; and aeg-subscription-name with the configured subscription, in any
 // case. Each, and aeg-event-type, must come once. A refusal is 401, logged
 // once a minute for each reason on a node and with nothing beside its reason.
-// Then the batch: 1 to 100 events of the configured resource, at most 1 MiB. A
-// lone SubscriptionValidation event is answered with its code. A Notification
-// is a batch of delivery reports, each applied in turn (applyDeliveryReport):
-// 204 once all are recorded, 503 with Retry-After: 15 when one is not.
+// A receiver the node cannot read or open is the node's fault: 503, with
+// Retry-After: 15, so Event Grid sends the batch again once it is mended.
+// Then the batch: 1 to 5,000 events, Event Grid's largest, at most 1 MiB. A
+// lone SubscriptionValidation event of the configured resource is answered
+// with its code. A Notification is a batch of delivery reports, each taken on
+// its own, as Event Grid answers for a batch as a whole: an event that is not
+// a delivery report of the configured resource, or a report that can never be
+// applied (ErrReportUnmatched), is set aside, logged with a word for its
+// cause once a minute for each cause on a node, and never sent again; the
+// others are applied in turn (applyDeliveryReport). The answer is 204 once
+// each is recorded or set aside, and 503 with Retry-After: 15 when one is not:
+// the batch sent again applies what it already applied as a no-op.
 func (s *Service) FeedbackHandler(outcomes FeedbackOutcomes) http.Handler {
 	const (
 		invalidHeaders = iota
@@ -193,6 +247,19 @@ func (s *Service) FeedbackHandler(outcomes FeedbackOutcomes) http.Handler {
 		wrongSubscription
 	)
 	reasons := [...]string{"invalid_headers", "invalid_account", "invalid_bearer_scheme", "receiver_unconfigured", "credential_mismatch", "subscription_mismatch"}
+	// An event or a report set aside is logged in the same way, at most once
+	// a minute for each cause on a node, with nothing beside its cause.
+	var nextAside [len(asideCauses)]atomic.Int64
+	aside := func(cause int) {
+		if s.logger == nil {
+			return
+		}
+		now := time.Now().Unix()
+		next := nextAside[cause].Load()
+		if now >= next && nextAside[cause].CompareAndSwap(next, now+60) {
+			s.logger.Info("email feedback set aside", "cause", asideCauses[cause])
+		}
+	}
 	// A public receiver must not let refused requests flood the log: each
 	// reason is logged at most once a minute on this node, and no value of
 	// the request or of the receiver, nor any length, goes with it.
@@ -272,16 +339,14 @@ func (s *Service) FeedbackHandler(outcomes FeedbackOutcomes) http.Handler {
 			http.Error(w, "invalid email feedback", http.StatusBadRequest)
 			return
 		}
-		for _, event := range events {
-			if event.ID == "" || len(event.ID) > 256 || !sameAzureResource(event.Topic, receiver.Topic) {
-				http.Error(w, "invalid email feedback source", http.StatusBadRequest)
-				return
-			}
-		}
 		eventType := r.Header.Get("Aeg-Event-Type")
 		if len(events) == 1 && events[0].EventType == azureValidationEvent {
 			var validation struct {
 				Code string `json:"validationCode"`
+			}
+			if event := events[0]; event.ID == "" || len(event.ID) > 256 || !sameAzureResource(event.Topic, receiver.Topic) {
+				http.Error(w, "invalid email feedback source", http.StatusBadRequest)
+				return
 			}
 			if eventType != "SubscriptionValidation" || json.Unmarshal(events[0].Data, &validation) != nil || validation.Code == "" || len(validation.Code) > 512 {
 				http.Error(w, "invalid subscription validation", http.StatusBadRequest)
@@ -295,26 +360,40 @@ func (s *Service) FeedbackHandler(outcomes FeedbackOutcomes) http.Handler {
 			http.Error(w, "invalid email feedback event", http.StatusBadRequest)
 			return
 		}
-		reports := make([]azureDeliveryData, len(events))
-		for i, event := range events {
-			report := &reports[i]
-			if event.EventType != azureDeliveryEvent || json.Unmarshal(event.Data, report) != nil || !azureUUID.MatchString(report.MessageID) ||
+		retry := false
+		for _, event := range events {
+			var report azureDeliveryData
+			switch {
+			case event.ID == "" || len(event.ID) > 256:
+				aside(asideInvalidEvent)
+				continue
+			case !sameAzureResource(event.Topic, receiver.Topic):
+				aside(asideForeignEvent)
+				continue
+			case event.EventType != azureDeliveryEvent || json.Unmarshal(event.Data, &report) != nil || !azureUUID.MatchString(report.MessageID) ||
 				azureDeliveryStatus(report.Status) == "" || azureMailboxDigest(report.Recipient) == "" || azureMailboxDigest(report.Sender) == "" ||
-				report.AttemptTime.IsZero() || report.AttemptTime.After(s.clock().Add(10*time.Minute)) {
-				http.Error(w, "invalid email delivery report", http.StatusBadRequest)
-				return
+				report.AttemptTime.IsZero() || report.AttemptTime.After(s.clock().Add(10*time.Minute)):
+				aside(asideInvalidEvent)
+				continue
 			}
+			err := s.applyDeliveryReport(ctx, receiver, outcomes, report)
+			if err == nil {
+				continue
+			}
+			if cause, never := unmatchedCause(err); never {
+				aside(cause)
+				continue
+			}
+			// The cause alone: never the report, an address or a secret.
+			if s.logger != nil {
+				s.logger.Warn("email feedback will be retried", "cause", feedbackCause(err))
+			}
+			retry = true
 		}
-		for _, report := range reports {
-			if err := s.applyDeliveryReport(ctx, receiver, outcomes, report); err != nil {
-				// The cause alone: never the report, an address or a secret.
-				if s.logger != nil {
-					s.logger.Warn("email feedback will be retried", "cause", feedbackCause(err))
-				}
-				w.Header().Set("Retry-After", feedbackRetryAfter)
-				http.Error(w, "email feedback could not be recorded; retry", http.StatusServiceUnavailable)
-				return
-			}
+		if retry {
+			w.Header().Set("Retry-After", feedbackRetryAfter)
+			http.Error(w, "email feedback could not be recorded; retry", http.StatusServiceUnavailable)
+			return
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
@@ -326,8 +405,6 @@ func feedbackCause(err error) string {
 	switch {
 	case errors.Is(err, errReceiptUnavailable):
 		return "receipt_unavailable"
-	case errors.Is(err, errReportMismatch):
-		return "receipt_mismatch"
 	case errors.Is(err, ErrDeliveryNotRecorded):
 		return "delivery_not_recorded"
 	case memql.IsWriteGateBusy(err):
@@ -356,7 +433,10 @@ type receiptsByMessage interface {
 // status of highest rank at its latest attempt, is applied to the outcomes
 // before the receipt is written. A report the receipt already holds, or older
 // than the latest of its status, changes nothing. The receipt's send status is
-// left to the sweep.
+// left to the sweep. A report no receipt holds, more than one hold, or its
+// receipt does not match, answers ErrReportUnmatched: a receipt is written
+// before its message is posted, so none will match it later, and the receiver
+// sets it aside, as it does a report outcomes can never apply.
 func (s *Service) applyDeliveryReport(ctx context.Context, receiver feedbackReceiver, outcomes FeedbackOutcomes, data azureDeliveryData) error {
 	store, ok := s.receipts.(receiptsByMessage)
 	if !ok {
@@ -366,8 +446,11 @@ func (s *Service) applyDeliveryReport(ctx context.Context, receiver feedbackRece
 	if err != nil {
 		return err
 	}
-	if len(keys) != 1 {
-		return errReceiptUnavailable
+	switch {
+	case len(keys) == 0:
+		return errReceiptMissing
+	case len(keys) > 1:
+		return errReceiptAmbiguous
 	}
 	key := keys[0]
 	initial, _, found, err := store.read(ctx, key)
@@ -375,7 +458,7 @@ func (s *Service) applyDeliveryReport(ctx context.Context, receiver feedbackRece
 		return err
 	}
 	if !found {
-		return errReceiptUnavailable
+		return errReceiptMissing
 	}
 	report := DeliveryReport{
 		AccountID: receiver.AccountID, DeliveryID: initial.DeliveryID, Intent: initial.Intent,

@@ -191,7 +191,8 @@ func TestABounceWithoutItsRowSuppressesAndWaits(t *testing.T) {
 
 // TestADeliveryReportMustMatchItsRow: a row of another organization, or about
 // another address, is not the report's: nothing is written to it, and the
-// report waits.
+// answer is email.ErrReportUnmatched, as no later report can match the row
+// either, so the receiver sets the report aside rather than have it sent again.
 func TestADeliveryReportMustMatchItsRow(t *testing.T) {
 	for name, change := range map[string]func(map[string]any){
 		"another organization": func(row map[string]any) { row["accountId"] = "v1:accounts:account:client-b" },
@@ -201,8 +202,8 @@ func TestADeliveryReportMustMatchItsRow(t *testing.T) {
 		row := reportedDeliveryRow()
 		change(row)
 		rw.e.setRow("delivery", row)
-		if err := rw.w.ApplyDelivery(context.Background(), report("delivered", signupNow)); err == nil {
-			t.Errorf("a row of %s took the report", name)
+		if err := rw.w.ApplyDelivery(context.Background(), report("delivered", signupNow)); !errors.Is(err, email.ErrReportUnmatched) {
+			t.Errorf("a row of %s answered %v, want email.ErrReportUnmatched", name, err)
 		}
 		if got := rw.writes(); len(got) != 0 {
 			t.Errorf("a row of %s was written %v", name, got)

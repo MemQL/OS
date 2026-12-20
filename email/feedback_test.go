@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/MemQL/Engine/app"
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
 )
@@ -377,7 +378,6 @@ func TestFeedbackRefusesWhatItCannotAuthenticate(t *testing.T) {
 		"a receiver of another account": func(_ http.Header, f *feedbackFixture) {
 			f.receiver = sealedReceiver("client-b", feedbackBearer, feedbackSubscription, feedbackTopic)
 		},
-		"a receiver that is not one": func(_ http.Header, f *feedbackFixture) { f.receiver = "not a receiver" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newFeedbackFixture(t)
@@ -447,9 +447,8 @@ func TestFeedbackRefusesBeforeReadingTheBody(t *testing.T) {
 }
 
 // TestFeedbackRefusesMalformedBatches: an authenticated batch over 1 MiB is
-// 413; one that is not a JSON array of 1 to 100 events, or holds an event with
-// no id, an id over 256 bytes or another resource's topic, is 400. None of
-// them applies anything. 100 events are taken.
+// 413; one that is not a JSON array of 1 to 5,000 events, Event Grid's largest
+// batch, is 400. None of them applies anything. 100 events are taken.
 func TestFeedbackRefusesMalformedBatches(t *testing.T) {
 	many := func(n int) string {
 		events := make([]map[string]any, n)
@@ -458,25 +457,15 @@ func TestFeedbackRefusesMalformedBatches(t *testing.T) {
 		}
 		return batch(t, events...)
 	}
-	with := func(change func(map[string]any)) string {
-		event := deliveryEvent("Delivered", feedbackNow)
-		change(event)
-		return batch(t, event)
-	}
 	for name, c := range map[string]struct {
 		body string
 		code int
 	}{
-		"over 1 MiB":            {"[" + strings.Repeat(" ", 1<<20) + "]", http.StatusRequestEntityTooLarge},
-		"not JSON":              {"[", http.StatusBadRequest},
-		"an object":             {`{}`, http.StatusBadRequest},
-		"no events":             {`[]`, http.StatusBadRequest},
-		"101 events":            {many(101), http.StatusBadRequest},
-		"an event with no id":   {with(func(e map[string]any) { e["id"] = "" }), http.StatusBadRequest},
-		"an id over 256 bytes":  {with(func(e map[string]any) { e["id"] = strings.Repeat("e", 257) }), http.StatusBadRequest},
-		"another resource":      {with(func(e map[string]any) { e["topic"] = feedbackTopic + "-other" }), http.StatusBadRequest},
-		"no topic":              {with(func(e map[string]any) { delete(e, "topic") }), http.StatusBadRequest},
-		"a topic badly encoded": {with(func(e map[string]any) { e["topic"] = feedbackTopic + "%zz" }), http.StatusBadRequest},
+		"over 1 MiB":   {"[" + strings.Repeat(" ", 1<<20) + "]", http.StatusRequestEntityTooLarge},
+		"not JSON":     {"[", http.StatusBadRequest},
+		"an object":    {`{}`, http.StatusBadRequest},
+		"no events":    {`[]`, http.StatusBadRequest},
+		"5,001 events": {"[" + strings.Repeat("{},", 5000) + "{}]", http.StatusBadRequest},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newFeedbackFixture(t)
@@ -489,6 +478,39 @@ func TestFeedbackRefusesMalformedBatches(t *testing.T) {
 	f := newFeedbackFixture(t)
 	if answer := f.post(t, notification(), many(100)); answer.Code != http.StatusNoContent {
 		t.Errorf("100 events answered %d %q, want 204", answer.Code, answer.Body.String())
+	}
+}
+
+// TestFeedbackSetsAsideEventsItCannotTake: in an authenticated batch, an
+// event with no id, an id over 256 bytes, or a topic that is not the
+// configured resource's is not one the receiver takes. It is set aside:
+// answered 204, so Event Grid neither sends it again nor counts a failed
+// delivery, with nothing applied, and its cause logged once a minute.
+func TestFeedbackSetsAsideEventsItCannotTake(t *testing.T) {
+	for name, c := range map[string]struct {
+		change func(map[string]any)
+		cause  string
+	}{
+		"an event with no id":   {func(e map[string]any) { e["id"] = "" }, "invalid_event"},
+		"an id over 256 bytes":  {func(e map[string]any) { e["id"] = strings.Repeat("e", 257) }, "invalid_event"},
+		"another resource":      {func(e map[string]any) { e["topic"] = feedbackTopic + "-other" }, "foreign_event"},
+		"no topic":              {func(e map[string]any) { delete(e, "topic") }, "foreign_event"},
+		"a topic badly encoded": {func(e map[string]any) { e["topic"] = feedbackTopic + "%zz" }, "foreign_event"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFeedbackFixture(t)
+			event := deliveryEvent("Bounced", feedbackNow)
+			c.change(event)
+			for range 2 {
+				if answer := f.post(t, notification(), batch(t, event)); answer.Code != http.StatusNoContent {
+					t.Errorf("answered %d %q, want 204", answer.Code, answer.Body.String())
+				}
+			}
+			f.untouched(t, name)
+			if logs := f.logs.String(); strings.Count(logs, `"cause":"`+c.cause+`"`) != 1 {
+				t.Errorf("logged %q, want the cause %s once", logs, c.cause)
+			}
+		})
 	}
 }
 
@@ -541,8 +563,8 @@ func TestFeedbackTakesNotificationsAlone(t *testing.T) {
 
 // TestFeedbackClassifiesProviderStatuses: the seven statuses ACS reports are
 // the receiver's; any other, a report not about delivery, or one whose
-// message id, addresses or time it cannot take, is refused with 400 and
-// applied nowhere.
+// message id, addresses or time it cannot take, is set aside: answered 204,
+// applied nowhere, and logged as an invalid event.
 func TestFeedbackClassifiesProviderStatuses(t *testing.T) {
 	for provider, want := range map[string]string{
 		"Delivered": "delivered", "Suppressed": "suppressed", "Bounced": "bounced", "Quarantined": "quarantined",
@@ -575,10 +597,13 @@ func TestFeedbackClassifiesProviderStatuses(t *testing.T) {
 			event := deliveryEvent("Bounced", feedbackNow)
 			data, _ := event["data"].(map[string]any)
 			change(event, data)
-			if answer := f.post(t, notification(), batch(t, event)); answer.Code != http.StatusBadRequest {
-				t.Errorf("answered %d %q, want 400", answer.Code, answer.Body.String())
+			if answer := f.post(t, notification(), batch(t, event)); answer.Code != http.StatusNoContent {
+				t.Errorf("answered %d %q, want 204", answer.Code, answer.Body.String())
 			}
 			f.untouched(t, name)
+			if logs := f.logs.String(); !strings.Contains(logs, `"cause":"invalid_event"`) {
+				t.Errorf("logged %q, want the cause invalid_event", logs)
+			}
 		})
 	}
 }
@@ -631,40 +656,44 @@ func TestFeedbackWarnsOncePerReasonAndNamesNothing(t *testing.T) {
 	}
 }
 
-// TestFeedbackRetriesAReportItCannotMatch: a report is applied only to the one
-// receipt of the configured account that holds its message id, and only while
-// that receipt names the report's recipient and sender. No receipt, two, one
-// of another account, one about another mailbox or a lookup that fails is
-// answered 503 with Retry-After: 15, so Event Grid sends the report again, and
-// nothing is applied or written.
-func TestFeedbackRetriesAReportItCannotMatch(t *testing.T) {
-	for name, change := range map[string]func(*feedbackFixture){
-		"no receipt":   func(f *feedbackFixture) { delete(f.store.rows, feedbackKey) },
-		"two receipts": func(f *feedbackFixture) { f.store.rows["receipt-2"] = feedbackSend() },
-		"another account's receipt": func(f *feedbackFixture) {
+// TestFeedbackSetsAsideAReportItCanNeverMatch: a report is applied only to the
+// one receipt of the configured account that holds its message id, and only
+// while that receipt names the report's recipient and sender. A receipt is
+// written before its message is posted, so a report that matches none now
+// never will: a sign-in's, another organization's, one sent before the
+// receiver. Such a report is set aside: answered 204, so Event Grid neither
+// sends it again nor slows its deliveries, with nothing applied or written,
+// and its cause logged with nothing beside it.
+func TestFeedbackSetsAsideAReportItCanNeverMatch(t *testing.T) {
+	for name, c := range map[string]struct {
+		change func(*feedbackFixture)
+		cause  string
+	}{
+		"no receipt":   {func(f *feedbackFixture) { delete(f.store.rows, feedbackKey) }, "receipt_missing"},
+		"two receipts": {func(f *feedbackFixture) { f.store.rows["receipt-2"] = feedbackSend() }, "receipt_ambiguous"},
+		"another account's receipt": {func(f *feedbackFixture) {
 			op := feedbackSend()
 			op.AccountID = "client-b"
 			f.store.rows[feedbackKey] = op
-		},
-		"another recipient": func(f *feedbackFixture) {
+		}, "receipt_missing"},
+		"another recipient": {func(f *feedbackFixture) {
 			op := feedbackSend()
 			op.RecipientDigest = azureMailboxDigest("other@example.test")
 			f.store.rows[feedbackKey] = op
-		},
-		"another sender": func(f *feedbackFixture) {
+		}, "receipt_mismatch"},
+		"another sender": {func(f *feedbackFixture) {
 			op := feedbackSend()
 			op.SenderDigest = azureMailboxDigest("other@example.test")
 			f.store.rows[feedbackKey] = op
-		},
-		"a lookup that fails": func(f *feedbackFixture) { f.store.failFind = errors.New("could not read Azure send receipts") },
+		}, "receipt_mismatch"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newFeedbackFixture(t)
-			change(f)
+			c.change(f)
 			before := f.store.receipt(feedbackKey)
 			answer := f.post(t, notification(), batch(t, deliveryEvent("Bounced", feedbackNow)))
-			if answer.Code != http.StatusServiceUnavailable || answer.Header().Get("Retry-After") != "15" {
-				t.Errorf("answered %d with Retry-After %q, want 503 and 15", answer.Code, answer.Header().Get("Retry-After"))
+			if answer.Code != http.StatusNoContent || answer.Header().Get("Retry-After") != "" {
+				t.Errorf("answered %d with Retry-After %q, want 204 and none", answer.Code, answer.Header().Get("Retry-After"))
 			}
 			if applied, writes := f.outcomes.count(), f.store.writes; applied != 0 || writes != 0 {
 				t.Errorf("%d reports were applied and %d receipts written, want none", applied, writes)
@@ -672,8 +701,105 @@ func TestFeedbackRetriesAReportItCannotMatch(t *testing.T) {
 			if after := f.store.receipt(feedbackKey); after.DeliveryStatus != before.DeliveryStatus || len(after.DeliveryEvents) != 0 {
 				t.Errorf("the receipt says %q %v, want it as it was", after.DeliveryStatus, after.DeliveryEvents)
 			}
+			if logs := f.logs.String(); !strings.Contains(logs, `"cause":"`+c.cause+`"`) ||
+				strings.Contains(logs, feedbackRecipient) || strings.Contains(logs, feedbackBearer) || strings.Contains(logs, feedbackMessage) {
+				t.Errorf("logged %q, want the cause %s and no address, secret or message", logs, c.cause)
+			}
 		})
 	}
+}
+
+// TestFeedbackRetriesWhenItCannotSearchReceipts: a search for the receipts
+// that fails may succeed later: the report is answered 503 with Retry-After:
+// 15, and nothing is applied or written.
+func TestFeedbackRetriesWhenItCannotSearchReceipts(t *testing.T) {
+	f := newFeedbackFixture(t)
+	f.store.failFind = errors.New("could not read Azure send receipts")
+	answer := f.post(t, notification(), batch(t, deliveryEvent("Bounced", feedbackNow)))
+	if answer.Code != http.StatusServiceUnavailable || answer.Header().Get("Retry-After") != "15" {
+		t.Errorf("answered %d with Retry-After %q, want 503 and 15", answer.Code, answer.Header().Get("Retry-After"))
+	}
+	f.untouched(t, "a search that fails")
+}
+
+// TestFeedbackSetsAsideADeliveryItCanNeverMatch: outcomes that answer
+// ErrReportUnmatched, as a delivery row of another organization or address
+// does, can never apply the report: it is answered 204, the receipt is not
+// written, and the cause is logged.
+func TestFeedbackSetsAsideADeliveryItCanNeverMatch(t *testing.T) {
+	f := newFeedbackFixture(t)
+	f.outcomes.fail = []error{fmt.Errorf("campaigns: the delivery row is another's: %w", ErrReportUnmatched)}
+	answer := f.post(t, notification(), batch(t, deliveryEvent("Bounced", feedbackNow)))
+	if answer.Code != http.StatusNoContent || answer.Header().Get("Retry-After") != "" {
+		t.Fatalf("answered %d with Retry-After %q, want 204 and none", answer.Code, answer.Header().Get("Retry-After"))
+	}
+	if got := f.store.receipt(feedbackKey); got.DeliveryStatus != "" || f.store.writes != 0 {
+		t.Errorf("the receipt says %q after %d writes, want it unwritten", got.DeliveryStatus, f.store.writes)
+	}
+	if logs := f.logs.String(); !strings.Contains(logs, `"cause":"delivery_mismatch"`) || strings.Contains(logs, feedbackRecipient) {
+		t.Errorf("logged %q, want the cause delivery_mismatch and no address", logs)
+	}
+}
+
+// TestFeedbackAppliesEachReportOfABatchOnItsOwn: Event Grid answers for a
+// batch as a whole, so one report decides nothing for the others. A report
+// set aside, or an event that is not one, leaves the rest to be applied; one
+// to be retried leaves them applied too, and the batch is answered 503, sent
+// again whole, and what was applied is not applied twice. A batch may hold
+// more than 100 events, as Event Grid's may.
+func TestFeedbackAppliesEachReportOfABatchOnItsOwn(t *testing.T) {
+	orphan := deliveryEvent("Delivered", feedbackNow.Add(-time.Minute))
+	orphan["id"] = "event-orphan"
+	orphan["data"].(map[string]any)["messageId"] = "11111111-2222-4333-8444-555555555555"
+	unknown := deliveryEvent("Delivered", feedbackNow.Add(-time.Minute))
+	unknown["id"] = "event-unknown"
+	unknown["data"].(map[string]any)["status"] = "SomeNewStatus"
+	foreign := deliveryEvent("Delivered", feedbackNow.Add(-time.Minute))
+	foreign["id"] = "event-foreign"
+	foreign["topic"] = feedbackTopic + "-other"
+	for name, first := range map[string]map[string]any{
+		"a report no receipt holds": orphan, "a status ACS does not report": unknown, "another resource's event": foreign,
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFeedbackFixture(t)
+			answer := f.post(t, notification(), batch(t, first, deliveryEvent("Bounced", feedbackNow)))
+			if answer.Code != http.StatusNoContent {
+				t.Errorf("answered %d %q, want 204", answer.Code, answer.Body.String())
+			}
+			if got := f.store.receipt(feedbackKey); got.DeliveryStatus != "bounced" || f.outcomes.count() != 1 {
+				t.Errorf("the receipt says %q after %d applies, want bounced after 1", got.DeliveryStatus, f.outcomes.count())
+			}
+		})
+	}
+	t.Run("a report to retry", func(t *testing.T) {
+		f := newFeedbackFixture(t)
+		f.outcomes.fail = []error{errors.New("the outcomes cannot be written now")}
+		body := batch(t, deliveryEvent("Delivered", feedbackNow.Add(-time.Minute)), deliveryEvent("Bounced", feedbackNow))
+		if answer := f.post(t, notification(), body); answer.Code != http.StatusServiceUnavailable || answer.Header().Get("Retry-After") != "15" {
+			t.Fatalf("answered %d with Retry-After %q, want 503 and 15", answer.Code, answer.Header().Get("Retry-After"))
+		}
+		if got := f.store.receipt(feedbackKey); got.DeliveryStatus != "bounced" {
+			t.Fatalf("the receipt says %q, want the bounce behind the failed report applied", got.DeliveryStatus)
+		}
+		if answer := f.post(t, notification(), body); answer.Code != http.StatusNoContent {
+			t.Fatalf("the batch sent again answered %d, want 204", answer.Code)
+		}
+		got := f.store.receipt(feedbackKey)
+		if got.DeliveryStatus != "bounced" || !got.DeliveryEvents["delivered"].Equal(feedbackNow.Add(-time.Minute)) || f.outcomes.count() != 2 {
+			t.Errorf("the receipt says %q %v after %d applies, want bounced, the delivery recorded and the bounce applied once",
+				got.DeliveryStatus, got.DeliveryEvents, f.outcomes.count())
+		}
+	})
+	t.Run("150 events", func(t *testing.T) {
+		f := newFeedbackFixture(t)
+		events := make([]map[string]any, 150)
+		for i := range events {
+			events[i] = deliveryEvent("Delivered", feedbackNow.Add(-time.Duration(150-i)*time.Second))
+		}
+		if answer := f.post(t, notification(), batch(t, events...)); answer.Code != http.StatusNoContent {
+			t.Errorf("150 events answered %d %q, want 204", answer.Code, answer.Body.String())
+		}
+	})
 }
 
 // TestFeedbackRecordsTheRankedOutcome: the receipt keeps each status's latest
@@ -888,4 +1014,36 @@ func TestFeedbackRetriesWhenItsReceiverCannotBeRead(t *testing.T) {
 		t.Errorf("answered %d with Retry-After %q, want 503 and 15", answer.Code, answer.Header().Get("Retry-After"))
 	}
 	f.untouched(t, "a receiver that cannot be read")
+}
+
+// TestFeedbackRetriesWhenItsReceiverCannotBeOpened: a receiver this node
+// cannot open -- sealed under another master key, outside the secrets the
+// email app may read, or not a receiver at all -- is the node's fault, not the
+// sender's: the report is answered 503 with Retry-After: 15, so Event Grid
+// sends it again once the node is mended, never 401, which it drops.
+func TestFeedbackRetriesWhenItsReceiverCannotBeOpened(t *testing.T) {
+	for name, change := range map[string]func(*feedbackFixture){
+		"sealed under another key": func(f *feedbackFixture) {
+			f.service.secret = func(context.Context, string) (string, error) {
+				return "", fmt.Errorf("resolve: %w", memql.ErrSecretUndecryptable)
+			}
+		},
+		"outside the app's secrets": func(f *feedbackFixture) {
+			f.service.secret = func(context.Context, string) (string, error) {
+				return "", fmt.Errorf("app email: %w", app.ErrSecretOutOfScope)
+			}
+		},
+		"not a receiver":  func(f *feedbackFixture) { f.receiver = "not a receiver" },
+		"half a receiver": func(f *feedbackFixture) { f.receiver = `{"accountId":"` + feedbackAccount + `"}` },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFeedbackFixture(t)
+			change(f)
+			answer := f.post(t, notification(), batch(t, deliveryEvent("Bounced", feedbackNow)))
+			if answer.Code != http.StatusServiceUnavailable || answer.Header().Get("Retry-After") != "15" {
+				t.Errorf("answered %d with Retry-After %q, want 503 and 15", answer.Code, answer.Header().Get("Retry-After"))
+			}
+			f.untouched(t, name)
+		})
+	}
 }
