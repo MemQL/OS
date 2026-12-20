@@ -25,6 +25,22 @@ func reviewStore(s map[string]any) (string, bool) {
 	return store, s["kind"] == "shopify_storefront" && s["status"] != "archived" && inventoryID.MatchString(store)
 }
 
+// Apply the same criteria to all ratings, including critical reviews.
+var reviewReason = map[string]string{
+	"spam_or_advertising":    "Promotes a different business, repeats advertising or posts promotional links.",
+	"profanity":              "Uses offensive language in context. A word fragment or mild frustration alone does not qualify.",
+	"harassing_or_obscene":   "Targets a person with threats or abuse, or contains obscene material.",
+	"discriminatory":         "Attacks a person or group on the basis of identity.",
+	"personal_information":   "Exposes personal information such as a private address or phone number.",
+	"defamatory":             "Makes an unsupported factual accusation that harms a reputation. Distinguish opinion from fact.",
+	"false_or_dangerous":     "Contains a demonstrably false claim or dangerous instructions.",
+	"believed_fake":          "Specific evidence suggests the writer did not have the experience described.",
+	"unrelated":              "Does not concern the product, purchase or service. Criticism and low ratings alone do not qualify.",
+	"confidential":           "Discloses restricted information that should remain private.",
+	"undisclosed_connection": "There is evidence of a material relationship that the writer did not disclose.",
+	"reviewer_request":       "The writer has asked to withdraw this review. Verify the request first.",
+}
+
 type reviewAction struct{ action, reason, next string }
 
 func reviewChoices(state string, approver bool) []reviewAction {
@@ -53,10 +69,24 @@ const reviewScope = " account_id=$1 AND site_id=$2 AND store_id=$3 "
 
 func (r inventoryReader) productReviews(ctx context.Context, v *operationPage, account string, site map[string]any, id, after string) ([]string, error) {
 	store, ok := reviewStore(site)
-	if !ok || r.reviews == nil || r.can == nil || !r.can(partPrefix+"reviews") || id != "" && !inventoryID.MatchString(id) || after != "" && !inventoryID.MatchString(after) {
+	if !ok || r.reviews == nil || r.can == nil || !r.can(partPrefix+"reviews") || after != "" && !inventoryID.MatchString(after) {
 		return nil, inventoryDenied
 	}
 	db := r.reviews
+	// A store can change after the log opens. Resolve the decision again
+	// within the current binding rather than following a bare review ID.
+	if source, linked := strings.CutPrefix(id, "decision."); linked {
+		n, err := strconv.ParseInt(source, 10, 64)
+		if v.Section != "reviews" || err != nil || n < 1 || strconv.FormatInt(n, 10) != source {
+			return nil, inventoryDenied
+		}
+		if err := db.QueryRowContext(ctx, "SELECT review_id FROM deployables_review_decisions WHERE "+reviewScope+" AND sequence_id=$4", account, v.ID, store, n).Scan(&id); err != nil {
+			return nil, inventoryDenied
+		}
+	}
+	if id != "" && !inventoryID.MatchString(id) {
+		return nil, inventoryDenied
+	}
 	var approver string
 	var display bool
 	err := db.QueryRowContext(ctx, "SELECT display,approver FROM deployables_review_policy WHERE "+reviewScope, account, v.ID, store).Scan(&display, &approver)
@@ -65,71 +95,11 @@ func (r inventoryReader) productReviews(ctx context.Context, v *operationPage, a
 	}
 	v.fact("Public display", map[bool]string{true: "Enabled for published reviews", false: "Off"}[display])
 	rev := []string{store, approver, strconv.FormatBool(display)}
-	log := v.Section == "reviewLog"
-	if id == "" {
-		query := "SELECT review_id,product,state,submitted FROM deployables_reviews WHERE " + reviewScope +
-			` AND ($4='' OR (submitted,review_id)<(SELECT submitted,review_id FROM deployables_reviews WHERE ` + reviewScope + ` AND review_id=$4)) ORDER BY submitted DESC,review_id DESC LIMIT 26`
-		switch v.Section {
-		case "waitingReviews":
-			query = "SELECT review_id,product,state,submitted FROM deployables_reviews WHERE " + reviewScope +
-				` AND state='waiting' AND ($4='' OR (submitted,review_id)>(SELECT submitted,review_id FROM deployables_reviews WHERE ` + reviewScope + ` AND review_id=$4)) ORDER BY submitted,review_id LIMIT 26`
-		case "publishedReviews":
-			query = "SELECT review_id,product,state,submitted FROM deployables_reviews WHERE " + reviewScope +
-				` AND state='published' AND ($4='' OR (submitted,review_id)<(SELECT submitted,review_id FROM deployables_reviews WHERE ` + reviewScope + ` AND review_id=$4)) ORDER BY submitted DESC,review_id DESC LIMIT 26`
-		case "reviewLog":
-			if after != "" {
-				if _, err := strconv.ParseInt(after, 10, 64); err != nil {
-					return nil, inventoryDenied
-				}
-			}
-			query = `SELECT sequence_id::text,action,reason,at FROM deployables_review_decisions WHERE ` + reviewScope + `
-   AND ($4='' OR sequence_id<NULLIF($4,'')::bigint) ORDER BY sequence_id DESC LIMIT 26`
-		}
-		rows, err := db.QueryContext(ctx, query, account, v.ID, store, after)
-		if err != nil {
-			return nil, err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var key, label, detail string
-			var at time.Time
-			if err := rows.Scan(&key, &label, &detail, &at); err != nil {
-				return nil, err
-			}
-			if len(v.Records) == 25 {
-				v.Next = v.Records[24].ID
-				break
-			}
-			if log {
-				label = actionLabel(label)
-				detail = strings.ReplaceAll(detail, "_", " ")
-			}
-			v.Records = append(v.Records, inventoryRecord{key, label, at.UTC().Format(time.RFC3339) + " · " + detail})
-		}
-		if len(v.Records) == 0 {
-			v.fact("Results", "No matching reviews")
-		}
-		return rev, rows.Err()
+	if v.Section == "reviewLog" {
+		return append(rev, id), reviewDecisions(ctx, db, v, account, store, id, after)
 	}
-	if log {
-		seq, err := strconv.ParseInt(id, 10, 64)
-		if err != nil || seq < 1 {
-			return nil, inventoryDenied
-		}
-		var action, reason, actor, key string
-		var edition int
-		var at time.Time
-		err = db.QueryRowContext(ctx, "SELECT review_id,action,reason,actor,revision,at FROM deployables_review_decisions WHERE "+reviewScope+" AND sequence_id=$4", account, v.ID, store, seq).Scan(&key, &action, &reason, &actor, &edition, &at)
-		if err != nil {
-			return nil, inventoryDenied
-		}
-		v.fact("Review", key)
-		v.fact("Revision", strconv.Itoa(edition))
-		v.fact("Decision", actionLabel(action))
-		v.fact("Reason", strings.ReplaceAll(reason, "_", " "))
-		v.fact("Moderator", actor)
-		v.fact("Recorded", at.UTC().Format(time.RFC3339))
-		return append(rev, id), nil
+	if id == "" {
+		return rev, reviewQueue(ctx, db, v, account, store, after)
 	}
 	var product, title, body, author, state string
 	var rating sql.NullInt64
@@ -139,8 +109,9 @@ func (r inventoryReader) productReviews(ctx context.Context, v *operationPage, a
 	if err != nil {
 		return nil, inventoryDenied
 	}
-	rev = append(rev, strconv.Itoa(version), strconv.Itoa(revision), state)
+	rev = append(rev, id, strconv.Itoa(version), strconv.Itoa(revision), state)
 	v.fact("Status", state)
+	v.fact("Revision", strconv.Itoa(revision))
 	v.fact("Product", product)
 	v.fact("Submitted", posted.UTC().Format(time.RFC3339))
 	v.fact("Display name", author)
@@ -189,8 +160,20 @@ func (r inventoryReader) productReviews(ctx context.Context, v *operationPage, a
 		if c.action == "removeReview" {
 			note = "Withdraw the published review and keep its decision history."
 		}
+		if c.action == "askToFix" {
+			note = "Record the requested correction. The review stays waiting and no email is sent."
+		}
+		if c.action == "escalate" {
+			note = "Flag for follow-up. This does not change visibility or send email."
+		}
+		if meaning := reviewReason[c.reason]; meaning != "" {
+			note = meaning + " " + note
+		}
 		v.change(site, key, label, note, "", nil)
 		choices[key] = c
+	}
+	if len(v.Records) != 0 {
+		v.Subject = fmt.Sprintf("%s · revision %d\n%s\n%s", product, revision, title, body)
 	}
 	v.moderate = func(ctx context.Context, key string) error {
 		c, ok := choices[key]

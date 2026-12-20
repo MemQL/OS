@@ -557,3 +557,39 @@ test("generated buyer access shows a staff check, cancels and confirms against t
  await act("explore","accessPending");
  same(flow.state().items,[],"completed application leaves pending queue");
 });
+
+test("a decision reopens the current record with fresh scope and keeps text through review",async()=>{
+ const clock=fakePorts().clock;
+ const api=fakeApi({
+  myAccounts:rows({sessionAccountId:"self",accounts:[{accountId:"self"}]}),
+  deployableInventory:rows({records:[{id:"web",label:"Site"}]}),
+  deployableDetails:rows({id:"web",sections:["reviewLog","reviews"]}),
+  deployableSection:args=>{
+   if(args.section==="reviewLog")return args.selection
+    ?rows({id:"web",section:"reviewLog",revision:"audit",related:{id:"7",label:"Current review",note:"Revision 2"}})
+    :rows({id:"web",section:"reviewLog",revision:"log",records:[{id:"7",label:"Prior decision",note:"Revision 1"}]});
+   return rows({id:"web",section:"reviews",revision:"fresh",subject:"Current words",records:[{id:"declineReview.unrelated",label:"Decline",note:"Off topic"}]});
+  },
+  deployableChange:rows({id:"web",applied:"declineReview.unrelated"}),
+ });
+ const flow=generatedFlow(apps[0]!,api,{openHome(){},signOut(){}},{clock});
+ await settled();
+ async function act(name:string,item?:string){clock.advance(PAUSE_MS);await flow.act(name,{},item)}
+ await act("inspect","web");await act("explore","reviewLog");await act("choose","7");
+ same(flow.state().items?.[0]?.id,":related","reopen available");
+ await act("choose","7");
+ same(flow.state().step,"section","no command for the raw target");
+ await act("choose",":related");
+ same(api.calls.at(-1)?.includes('section: "reviews", selection: "7"'),true,"fresh target read even for same key");
+ await act("parent");
+ same(flow.state().items?.[0]?.id,":related","back to decision");
+ await act("choose",":related");await act("choose",":group.declineReview");
+ same(flow.state().items?.[0]?.note,"Current words","words retained with reasons");
+ await act("choose","declineReview.unrelated");
+ same(flow.state().facts?.subject,"Current words","words retained for confirmation");
+ same(flow.state().facts?.effect,"Off topic","reason separate");
+ same(api.calls.some(c=>c.includes("deployableChange")),false,"read only so far");
+ await act("apply");
+ same(api.calls.filter(c=>c.includes('section: "reviews", selection: "7", operation: "declineReview.unrelated", revision: "fresh"')).length,1,"review bound to fresh revision");
+ same(api.calls.some(c=>c.includes("Current words")),false,"no review text in request");
+});
