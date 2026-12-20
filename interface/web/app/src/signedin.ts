@@ -11,18 +11,18 @@
 // which this part saves. The access token is kept here, in memory only, while
 // the person is signed in.
 import type { ApiOutcome, ApiPort, Clock, IdentityPort, Result, Session } from "./ports";
-import { suggestionProblem } from "./flow/forms";
-import type { View } from "./view";
+import { formProblems,suggestionProblem } from "./flow/forms";
+import {fallbackArrangement, type View} from "./view";
 import type { Drawing, WayToDraw } from "./draw/way";
 import { appearanceSuggestion } from "./appearance";
 import type { SignedIn } from "./welcome/main";
 import type { Result as Picked } from "./welcome/rules";
 import { VIEW_TIMEOUT_MS } from "./http/views";
-import { show, type Flow } from "./flow/flow";
+import { makeFlow,show, type Flow } from "./flow/flow";
 import apps from "memql:routes";
 import { GENERATED_STEPS, generatedLoader, generatedRuntime, type LoadGenerated } from "./flow/load-generated";
 import type { OwnerPort } from "./flow/owner-settings";
-import { homeNavigation, type Trail, type LoadActions } from "./flow/navigation";
+import type { Trail, LoadActions } from "./flow/navigation";
 import { HOME_STEPS, accountIdOf, homeFlow } from "./flow/home";
 import { SANDBOX_STEPS, readSandboxLink, sandboxFlow } from "./flow/sandbox";
 import { SCREENS_STEPS, screensFlow } from "./flow/screens";
@@ -58,6 +58,7 @@ export interface SignedInDeps {
   /** The generated app module, loaded on demand from this same origin. */
   loadGenerated?: LoadGenerated;
   loadActions?: LoadActions;
+  loadWorkspace?:(address:string)=>Promise<typeof import("./flow/navigation")>;
 }
 
 /**
@@ -79,6 +80,18 @@ export function startSignedIn(
   deps: SignedInDeps,
   seen?: View,
 ): { stop(): void } {
+  let workspace:typeof import("./flow/navigation")|undefined;
+  let attempts=0;
+  const getWorkspace=async()=>{
+    const path="/workspace.js"+(attempts?"?retry="+attempts:"");
+    attempts++;
+    try{
+      const module=await (deps.loadWorkspace?.(path)??(attempts===1?import("./flow/navigation"):import(path)));
+      if(typeof module?.Visit==="function"&&typeof module?.homeNavigation==="function")return module as typeof import("./flow/navigation");
+    }catch{}
+    return undefined;
+  };
+  let visit:import("./flow/preferences").Visit|undefined;
   let token: string | undefined = session.accessToken;
   /** Once stopped, nothing asks the sign-in node to renew. */
   const renew = async (): Promise<Result<Session>> => {
@@ -136,7 +149,8 @@ export function startSignedIn(
   /** The view in the brand, look and colours the person saw last, in the light or dark they saw last. */
   const asSeen = (view: View): View => {
     const mode = lastMode();
-    const like = seen ? { ...view, brand: seen.brand, look: seen.look, colours: seen.colours } : view;
+    const density=seen?.density??person?.effective.density??view.density;
+    const like = seen ? { ...view, density, brand: seen.brand, look: seen.look, colours: seen.colours } : {...view,density};
     return mode ? { ...like, mode } : like;
   };
   /**
@@ -158,6 +172,7 @@ export function startSignedIn(
   } : undefined;
   let resumeHome = false;
   const hide = (e: PageTransitionEvent) => {
+    visit?.reset();
     if (!e.persisted) return;
     returning = undefined;
     if (shown?.screen === "os/home") {
@@ -187,6 +202,7 @@ export function startSignedIn(
 
   const stop = () => {
     stopped = true;
+    visit?.reset();
     token = undefined;
     generation++;
     window.removeEventListener("pageshow", restored);
@@ -438,10 +454,33 @@ export function startSignedIn(
       });
     const { app, sandbox, screens, look, screen, steps } = screenOf(path);
     const builtin = viewFor(deps.way, screen, steps);
+    // A failed optional module must not silently hide the directory or
+    // ownership settings. The built-in recovery step still allows sign-out.
+    if(screen==="os/home"&&!workspace){
+      const flow=makeFlow(deps.clock,"problem",["loading"],async(core,does)=>{
+        if(does==="signOut")return core.leave(signOutOf(mine),"problem");
+        if(does!=="load")return;
+        await core.run(async run=>{
+          core.go("loading");
+          let cancel=()=>{};
+          const late=new Promise<undefined>(finish=>{cancel=deps.clock.after(VIEW_TIMEOUT_MS,()=>finish(undefined))});
+          const ready=await Promise.race([late,getWorkspace()]).finally(cancel);
+          if(!live(mine)||!run.live())return;
+          if(!ready)return core.go("problem",{id:"unreachable"});
+          workspace=ready;
+          visit=new ready.Visit();
+          open("/");
+        });
+      });
+      const view=asSeen(builtin);
+      shown={flow,screen,drawing:show(deps.way,host,view,flow,{mode:view.mode,title:pageTitle})};
+      return;
+    }
     if (app && !generated) {
       // The built-in loading and problem steps also work when the network
       // is down. Starting the app afresh reads the current account and view.
-      const flow = loadApp(module => {
+      const flow = loadApp(async module => {
+        await visit?.prepare(reader,()=>live(mine));
         if (!live(mine)) return;
         generated = module;
         open(path);
@@ -490,16 +529,7 @@ export function startSignedIn(
     // A browser return to a nested page must not activate Home's prompts.
     const flow = trail?.index ? still({ step: "loading", busy: true, held: false, values: {} }) :
       app && generated ? generated.generatedFlow(generatedRuntime, app, api, { ownHost:deps.ownHost, leave:(address)=>when(()=>deps.leave(address))(), openHome: goTo("/"), signOut: signOutOf(mine) }, {
-      ...options, reports:{
-        period:()=>localStorage.getItem("memql.interface.period."+app.screen),
-        remember:value=>localStorage.setItem("memql.interface.period."+app.screen,value),
-        visible:()=>!document.hidden,
-        whenVisible(wake) {
-          const show = () => { if (!document.hidden) wake(); };
-          document.addEventListener("visibilitychange", show);
-          return () => document.removeEventListener("visibilitychange", show);
-        },
-      },
+      ...options, reports:visit?.reports(app.screen),pilot:visit?.pilot,
     }) :
       sandbox && link !== null
         ? sandboxFlow(api, link, { leave: (address) => when(() => deps.leave(address))(), openHome: goTo("/"), signOut: signOutOf(mine) }, { clock: deps.clock })
@@ -520,7 +550,7 @@ export function startSignedIn(
               )
             : homeFlow(
                 api,
-                { ...(owners ? {
+                { profile:value=>{if(live(mine))visit?.profile(value)}, ...(owners && workspace ? {
                   readOwnership:async()=>{
                     const first=landing;
                     landing=false;
@@ -543,13 +573,17 @@ export function startSignedIn(
       now.loading?.destroy();
       now.loading = undefined;
       const options = { mode: view.mode ?? "auto", keepFocus, title: pageTitle };
-      now.drawing = screen === "os/home" ? homeNavigation(deps.way,host,view,flow,reader,options,
+      now.drawing = screen === "os/home" && workspace && visit ? workspace.homeNavigation({show,fallbackArrangement,formProblems,visit},deps.way,host,view,flow,reader,options,
         resume => {
           if (!live(mine)) return;
           account = undefined;
           // A reset may follow an account switch or a revoked grant. Drop the
           // previous scope even if the next view falls back to the built-in one.
-          if (!resume) seen = person = returning = undefined;
+          if (!resume) {
+            visit?.reset();
+            edits++;
+            seen = person = returning = undefined;
+          }
           open("/", resume);
         },
         new Map(apps.map(a => [a.screen.split("/")[0]!, { inventory: a.inventory, open: goTo(a.path) }] as const))
@@ -617,9 +651,14 @@ export function startSignedIn(
       if (live(mine) && !shown) shown = { flow: still({ step: steps[0]!, busy: true, held: false, values: {} }), loading: loadingOf(screen, steps) };
     });
     const settling = settle();
+    const loading = getWorkspace();
     let limit = () => {};
     const late = new Promise<"late">((resolve) => (limit = deps.clock.after(VIEW_TIMEOUT_MS, () => resolve("late"))));
-    const first = await Promise.race([settling, late]);
+    const [first, module] = await Promise.all([Promise.race([settling, late]),Promise.race([loading,late])]);
+    if(live(mine)&&module&&module!=="late"){
+      workspace=module;
+      visit=new module.Visit();
+    }
     limit();
     waiting();
     if (first !== "late") person = first?.person ?? person;

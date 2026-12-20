@@ -51,11 +51,29 @@ async function verify() {
     leave: () => {},
   });
   try {
+    const measurement = async () => {
+      await press("Usage measurement");
+      await at("measurement");
+      layout();
+    };
+    const appearance = () => {
+      phase = "appearance";
+      if (
+        host.dataset.density !== (innerWidth === 390 ? "compact" : "roomy") ||
+        host.dataset.mode !== (innerWidth === 390 ? "dark" : "light")
+      )
+        throw Error();
+    };
+    await measurement();
+    appearance();
+    await press("Turn on for this visit");
+    await press("Back");
     await press("Pipelines");
     await press("Repository");
     await press("List the linked platform repositories");
     await at("details");
     layout();
+    appearance();
     if (!["Engine", "OS", "Project"].every((n) => host.textContent?.includes(n))) throw Error();
     for (let i = 0; i < 3; i++) await press("Back");
     await press("Email");
@@ -99,8 +117,9 @@ async function verify() {
     await press("Preferences");
     await press("Edit");
     await at("edit");
-    value("language", "en");
-    value("timezone", "Etc/UTC");
+    appearance();
+    value("language", innerWidth === 390 ? "es" : "de");
+    value("timezone", innerWidth === 390 ? "America/Denver" : "Europe/Berlin");
     host.querySelector<HTMLInputElement>('input[name="notifications"][value="no"]')!.click();
     await press("Review");
     await at("review");
@@ -110,6 +129,18 @@ async function verify() {
     await press("Back");
     await at("actions");
     await press("Back");
+    await press("Back");
+    await measurement();
+    appearance();
+    phase = "counts";
+    const totals = [...host.querySelectorAll("dt,dd")].map((e) => e.textContent).join(" ");
+    if (!totals.includes("Completed 1")) throw Error();
+    phase = "task label";
+    if (!totals.includes("Personal preferences")) throw Error();
+    // The independent brand header may carry a public kit label.
+    phase = "private values";
+    if (/profile|Denver|Berlin|sample|Pipeline|Email/i.test(totals)) throw Error();
+    await press("Turn off and erase");
     await press("Back");
     await press("Branding");
     await press("Brand kit");
@@ -134,6 +165,9 @@ async function verify() {
     await at("home");
     layout();
     if (host.textContent?.includes("Pending change")) throw Error();
+    await measurement();
+    await press("Turn on for this visit");
+    await press("Back");
     await press("Identity");
     await at("app");
     await press("Next");
@@ -172,6 +206,8 @@ async function verify() {
     phase = "permission";
     const apps = await port.call("myApps");
     if (apps.kind !== "rows" || JSON.stringify(apps.rows).includes('"id":"email"')) throw Error();
+    await measurement();
+    if (!host.textContent?.includes("Turn on for this visit")) throw Error();
     phase = "pass";
   } finally {
     page.stop();

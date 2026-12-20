@@ -1,4 +1,4 @@
-import { moneyTick } from "./currency";
+
 // Figures: counters and small charts of one period, as tiles and a chart,
 // one big number, small charts, or a table. The change from the period
 // before, its dashed line and the choice of period are drawn only when the
@@ -6,7 +6,7 @@ import { moneyTick } from "./currency";
 import "./figures.css";
 import { el, picture, svg } from "./dom";
 import { fit } from "./fit";
-import { change, number } from "./format";
+import { numbers } from "./format";
 import { SPARE, apart, labelLayer, place, ring, writeLabels } from "./labels";
 import { legend, type LegendEntry } from "./legend";
 import { alone, empty, table, withPlain, type Column } from "./plainform";
@@ -44,6 +44,7 @@ interface Period {
 }
 
 interface Figures {
+  language:string;
   rememberPeriod: boolean;
   first: string;
   periods: Period[];
@@ -125,11 +126,15 @@ function read(data: unknown): Figures | null {
   }
   if (!periods.length) return null;
   const first = periods.some((p) => p.id === data.period) ? (data.period as string) : periods[0]!.id;
-  return { first, periods, rememberPeriod: data.rememberPeriod === true };
+  let language="en";
+  if(typeof data.language==="string"&&data.language.length<=64) {
+    try{language=Intl.NumberFormat.supportedLocalesOf(data.language)[0]??language}catch{}
+  }
+  return { language,first, periods, rememberPeriod: data.rememberPeriod === true };
 }
 
 /** The change from the period before, as a whole percentage of it, and its tone; null when it cannot be told. */
-function changeOf(c: Counter): { text: string; tone: string } | null {
+function changeOf(c: Counter,change:ReturnType<typeof numbers>["change"]): { text: string; tone: string } | null {
   if (c.value === null || c.before === null || c.before <= 0) return null;
   const by = Math.round(((c.value - c.before) / Math.abs(c.before)) * 100);
   const tone = by === 0 || !c.better ? "quiet" : (by > 0) === (c.better === "up") ? "success" : "problem";
@@ -137,8 +142,8 @@ function changeOf(c: Counter): { text: string; tone: string } | null {
 }
 
 /** The change as an element, or nothing when there is none. */
-function changeElement(c: Counter): HTMLElement[] {
-  const got = changeOf(c);
+function changeElement(c: Counter,change:ReturnType<typeof numbers>["change"]): HTMLElement[] {
+  const got = changeOf(c,change);
   if (!got) return [];
   const e = el("span", "mi-change", got.text);
   e.dataset.tone = got.tone;
@@ -221,6 +226,7 @@ export const figures: DrawPiece = (input: PieceInput) => {
   const body = el("div", "mi-figures-body");
   root.append(body);
   let data = read(input.data);
+  let {number,change,moneyTick}=numbers(data?.language);
   let chosen = data?.first ?? "";
   let control: HTMLFieldSetElement | null = null;
   /** Whether the picture is drawn: null until fit tells. */
@@ -415,7 +421,7 @@ export const figures: DrawPiece = (input: PieceInput) => {
       if (before) columns.push({ label: word("before"), numeric: true }, { label: word("change"), numeric: true });
       out.push(table(columns, period.counters.map((c) => {
         const row = [c.label, number(c.value, c.unit, true)];
-        if (before) row.push(c.before === null ? "" : number(c.before, c.unit, true), changeOf(c)?.text ?? "");
+        if (before) row.push(c.before === null ? "" : number(c.before, c.unit, true), changeOf(c,change)?.text ?? "");
         return row;
       })));
     }
@@ -452,7 +458,7 @@ export const figures: DrawPiece = (input: PieceInput) => {
     built.shown.forEach((s, i) => {
       const c = labels[i]!;
       s.figure.textContent = number(c.value, c.unit);
-      s.change.replaceChildren(...changeElement(c));
+      s.change.replaceChildren(...changeElement(c,change));
       if (data?.rememberPeriod && c.before !== null) {
         const previous = el("span", "mi-prior-total", word("before") + " " + number(c.before,c.unit));
         s.change.append(previous);
@@ -669,7 +675,9 @@ export const figures: DrawPiece = (input: PieceInput) => {
   return {
     element: root,
     update(next) {
+      const priorLanguage=data?.language;
       data = read(next);
+      if(priorLanguage!==data?.language)({number,change,moneyTick}=numbers(data?.language));
       if (data && (data.rememberPeriod || !data.periods.some((p) => p.id === chosen))) chosen = data.first;
       render();
     },

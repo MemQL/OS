@@ -87,7 +87,7 @@ export function factsOf(user: Loose[], mine: Loose[], words: Record<string, stri
  */
 export function homeFlow(
   api: ApiPort,
-  ends: { ownership?(v:Ownership):void; readOwnership?():Promise<Ownership|undefined>; openApp?(): void; openScreens(): void; openLook(): void; signOut(): unknown; startPicking?(person: PersonLook): void },
+  ends: { profile?(settings:unknown):void; ownership?(v:Ownership):void; readOwnership?():Promise<Ownership|undefined>; openApp?(): void; openScreens(): void; openLook(): void; signOut(): unknown; startPicking?(person: PersonLook): void },
   options: FlowOptions & { examples?: () => Promise<Examples | null> } = {},
 ): Flow {
   const words = options.words ?? {};
@@ -137,6 +137,7 @@ export function homeFlow(
       }
       if (user.kind !== "rows") return core.go("problem", apiNotice(user));
       if (mine.kind !== "rows") return core.go("problem", apiNotice(mine));
+      ends.profile?.(user.rows[0]?.preferences);
       const owner=accountIdOf(mine.rows)==="self"?state:undefined;
       owners=owner;
       const offer = owner && (owner.reminder || (owner.choose && !owner.deferred && !owner.pending));

@@ -803,3 +803,23 @@ test("figures: currency axes show the same monetary scale as the endpoint and ta
     ok(labels.includes("200") && labels.every(t=>!t.includes("K")), "currency axis in dollars "+labels.join(","));
   } finally {unstage()}
 });
+
+for (const width of [390, 1160])
+  test("MI6 numeric choices apply to counters, exact figures and previous values at " + width, () => {
+    try {
+      const data = small((p) => {
+        p.counters![1] = { id: "sales", label: "Total", unit: "currency:EUR:2", value: 123456, before: 101111 };
+      });
+      const view = drawFigures("table", width, { ...data, language: "de-DE" });
+      const cells = texts(view.box, ".mi-cell-value");
+      ok(
+        cells.includes("1.100") && cells.includes("EUR 1.234,56") && cells.includes("EUR 1.011,11"),
+        "localized counters",
+      );
+      const other = drawFigures("table", width, { ...data, language: "not a locale" });
+      ok(texts(other.box, ".mi-cell-value").includes("EUR 1,234.56"), "safe fallback");
+      ok(texts(view.box, ".mi-cell-value").includes("1.100"), "isolated formatting");
+    } finally {
+      unstage();
+    }
+  });

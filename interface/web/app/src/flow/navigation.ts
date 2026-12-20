@@ -3,11 +3,12 @@
 import type { WayToDraw, Drawing } from "../draw/way";
 import type { ApiPort } from "../ports";
 import type { FlowState, Item } from "../state";
-import { fallbackArrangement, type Action, type Step, type View } from "../view";
-import { show, type Flow } from "./flow";
+import type { Action, Step, View } from "../view";
+import type { Flow } from "./flow";
 import { checks, directory, type Choice, type Page, type Target } from "./destinations";
 
-import { formProblems } from "./forms";
+export { Visit } from "./preferences";
+import type { Visit } from "./preferences";
 import type { OwnerPort } from "./owner-settings";
 import type { Draft, EditorHost } from "./editor";
 
@@ -51,6 +52,7 @@ function withDirectory(view: View): View {
       step.id === "home"
         ? {
             ...step,
+            actions: [...(step.actions ?? []), button("measure", "Usage measurement", "quiet")],
             collection: {
               id: "apps",
               label: "Your apps",
@@ -79,6 +81,17 @@ function withDirectory(view: View): View {
 }
 
 export function homeNavigation(
+  {
+    show,
+    fallbackArrangement,
+    formProblems,
+    visit,
+  }: {
+    show: typeof import("./flow").show;
+    fallbackArrangement: typeof import("../view").fallbackArrangement;
+    formProblems: typeof import("./forms").formProblems;
+    visit: Visit;
+  },
   way: WayToDraw,
   host: HTMLElement,
   view: View,
@@ -92,6 +105,7 @@ export function homeNavigation(
   loadActions: LoadActions = load,
   owner?: OwnerPort,
 ): Drawing {
+  const pilot = visit.pilot;
   let drawing: Drawing | undefined;
   let capture: (() => void) | undefined;
   const drafts = new Map<string, Draft>();
@@ -186,12 +200,19 @@ export function homeNavigation(
     const state = event.state;
     waiting = false;
     if (state?.visit !== token || !Number.isInteger(state.at) || !entries[state.at]) return reset();
+    if (state.at < index) pilot.back();
+    if (entries[state.at]?.target?.task !== entries[index]?.target?.task) pilot.leave();
     index = state.at;
     void read();
   }
 
+  // Do not offer measurement until this visit has a verified access scope.
+  function extend(s: FlowState): FlowState {
+    if (s.step !== "home") return s;
+    return { ...s, items: apps, off: scope ? s.off : [...(s.off ?? []), "measure"] };
+  }
+
   function mountHome() {
-    const extend = (s: FlowState): FlowState => (s.step === "home" ? { ...s, items: apps } : s);
     drawing = show(
       way,
       host,
@@ -202,6 +223,10 @@ export function homeNavigation(
         watch: (seen) => home.watch((state) => seen(extend(state))),
         act: async (does, values, id) => {
           if (stopped || index) return;
+          if (does === "measure" && home.state().step === "home") {
+            if (scope) enter({ app: "interface", measurement: true }, "measure");
+            return;
+          }
           if (does !== "explore") return home.act(does, values, id);
           if (home.state().step !== "home" || !id || !apps.some((a) => a.id === id)) return;
           if (id === ":retry") return read();
@@ -211,6 +236,22 @@ export function homeNavigation(
       { ...options, mode: view.mode },
     );
     mounted = true;
+  }
+
+  // Keep the person's safe visual options. The regions belong to this
+  // particular step, never reuse Home's content or its role ordering.
+  function arrangementFor(contents: View["contents"]) {
+    const layout = fallbackArrangement(contents);
+    const options = { ...view.arrangement.options };
+    // A narrow sign-in style provides too little space for a record list.
+    if (options.width === "narrow") {
+      options.width = "medium";
+      if (options.actions === "full") {
+        options.actions = "start";
+        options.collection = "rows";
+      }
+    }
+    return { ...layout, options };
   }
 
   function render(page: Page, entry: Entry, mine: number, next?: string) {
@@ -227,6 +268,28 @@ export function homeNavigation(
     const { choices, matched, start, items } = page.choices
       ? module!.collection(page, step, entry, size, button, next)
       : { choices: undefined, matched: undefined, start: 0, items: undefined };
+    const measuring = page.step === "measurement";
+    const counts: Record<string, string> = { path: page.path };
+    if (measuring) {
+      const on = pilot.enabled();
+      step.lead = on
+        ? "On for this visit. Turning it off erases these totals. They also disappear after 30 minutes, on reload, sign-out or an access change."
+        : "Off. Count starts, completions, cancellations, validation issues, recoveries, repeated Back and approximate duration for selected tasks. Counts stay in memory in this tab for up to 30 minutes. No form values, names or links are recorded. Nothing is sent.";
+      actions.push(
+        on ? button("disable", "Turn off and erase") : button("enable", "Turn on for this visit", "primary"),
+      );
+      const summary = pilot.summary();
+      if (on && summary.length) actions.push(button("clear", "Clear counts", "quiet"));
+      if (on && !summary.length) counts.path = "No measured tasks yet";
+      summary.forEach(({ label, value }, i) => {
+        const id = "count" + i;
+        step.facts!.push({ id, label });
+        counts[id] = value;
+      });
+      pilot.onExpire = () => {
+        if (live(mine)) render(page, entry, mine);
+      };
+    }
     if (page.step === "records") step.notices = data!.notices;
     if (page.step === "problem") actions.push(button("retry", "Try again", "primary"));
     if (page.launch && launch.has(page.launch))
@@ -237,15 +300,13 @@ export function homeNavigation(
       entry.message = undefined;
     }
     const contents = { screen: "os/apps", format: 1, steps: [step] };
-    const arrangement = fallbackArrangement(contents);
-    arrangement.options.width = "medium";
-    arrangement.options.actions = "start";
+    const arrangement = arrangementFor(contents);
     const roles = arrangement.regions.main!;
     if (roles.includes("collection")) {
       roles.splice(roles.indexOf("actions"), 1);
       roles.splice(roles.indexOf("collection"), 0, "actions");
     }
-    arrangement.options.collection = "rows";
+
     const screen = { ...view, screen: contents.screen, contents, arrangement };
     const state: FlowState = {
       step: step.id,
@@ -253,7 +314,7 @@ export function homeNavigation(
       held: false,
       busy: false,
       values: { filter: entry.filter ?? "" },
-      facts: { path: page.path },
+      facts: counts,
       items,
     };
     drawing?.destroy();
@@ -265,6 +326,14 @@ export function homeNavigation(
       (does, values, id) => {
         if (!live(mine) || waiting) return;
         if (does === "back") return back();
+        if (measuring) {
+          if (does === "disable") pilot.disable();
+          else if (does === "clear") pilot.clear();
+          else if (does === "enable" && !pilot.enabled()) pilot.enable();
+          else return;
+          render(page, entry, mine);
+          return;
+        }
         if (does === "retry") return void read();
         if (does === "refresh") return data?.refresh(true);
         if (page.step === "records" && data?.offline) return;
@@ -323,8 +392,11 @@ export function homeNavigation(
   // as its originating list. Values never go into Entry or history.state.
   function editor(entry: Entry, mine: number, offer: EditorHost["offer"]): EditorHost {
     const target = entry.target!;
+    const task = offer.tasks.find((t) => t.id === target.task);
+    const key = task && task.id === task.operation + "." + task.intent ? offer.id + "." + task.id : "";
     return {
       api,
+      visit,
       offer,
       target,
       drafts,
@@ -347,6 +419,7 @@ export function homeNavigation(
       },
       exit: (record, message) => {
         if (!live(mine) || waiting) return;
+        if (message) pilot.finish();
         const editIndex = index - (entry.review ? 1 : 0);
         const at = editIndex - (record && !target.record ? 0 : 1);
         if (record) entries[at] = { target: record, message };
@@ -357,10 +430,12 @@ export function homeNavigation(
       },
       draw: (step, values, facts, act, leave) => {
         clearTimeout(slow);
+        if (step.id === "edit" || step.id === "review") pilot.begin(key);
+        if (step.id === "review") pilot.ready();
+        if (step.id === "problem" || step.id === "recovery" || step.id === "conflict") pilot.problem();
+        if (step.id === "saved") pilot.finish();
         const contents = { screen: "os/apps", format: 1, steps: [step] };
-        const arrangement = fallbackArrangement(contents);
-        arrangement.options.width = "medium";
-        arrangement.options.actions = "start";
+        const arrangement = arrangementFor(contents);
         drawing?.destroy();
         const state = { step: step.id, busy: step.id === "saving", held: false, values, facts };
         const current = way.mount(
@@ -368,7 +443,10 @@ export function homeNavigation(
           { ...view, screen: contents.screen, contents, arrangement },
           state,
           (id, values) => {
-            if (live(mine) && !waiting && drawing === current) act(id, values);
+            if (live(mine) && !waiting && drawing === current) {
+              if (id === "cancel") pilot.cancel();
+              act(id, values);
+            }
           },
           { mode: view.mode },
         );
@@ -376,7 +454,17 @@ export function homeNavigation(
         capture = leave ? () => leave(current.values?.() ?? values) : undefined;
         options.title(step.title + " · " + view.brand.name);
         restore({});
-        return current;
+        return {
+          ...current,
+          fieldErrors(issues: ReadonlyMap<string, string>) {
+            if (!live(mine) || drawing !== current) return;
+            if (issues.size && pilot.enabled()) {
+              const fields = current.values?.() ?? {};
+              pilot.invalid(step.fields?.some((f) => f.required && issues.has(f.id) && !fields[f.id]?.trim()) ?? false);
+            }
+            current.fieldErrors?.(issues);
+          },
+        };
       },
     };
   }
@@ -393,6 +481,8 @@ export function homeNavigation(
     const mine = ++generation;
     const entry = entries[index]!;
     const target = entry.target;
+    pilot.onExpire = undefined;
+    if (!target?.task) pilot.leave();
     if (!target?.ownership) drafts.delete("identity/ownership");
     const problem: Page = {
       step: "problem",
@@ -407,15 +497,18 @@ export function homeNavigation(
         if (!live(mine)) return;
         if (scope && answer.scope !== scope) return reset();
         scope = answer.scope;
+        visit.bind(scope);
         apps = answer.apps.map((a) => ({ id: a.id, label: a.name, note: a.purpose }));
       } catch {
         if (!live(mine)) return;
+        scope = "";
+        visit.reset();
         apps = [{ id: ":retry", label: "Apps could not load", says: { explore: "Try again" } }];
       }
       if (!mounted) {
         drawing?.destroy();
         mountHome();
-      } else if (home.state().step === "home") drawing!.update({ ...home.state(), items: apps });
+      } else if (home.state().step === "home") drawing!.update(extend(home.state()));
       if (token) restore(entry);
       ownership();
       return;
@@ -430,13 +523,32 @@ export function homeNavigation(
       180,
     );
     try {
-      const { describe, destination, addLaunch, listProblem, observeRecords, preserve, DataManager, edit, ownerSettings } = module ?? (await actions());
+      if (target.measurement) {
+        const current = await directory(api, signal);
+        if (!live(mine)) return;
+        if (current.scope !== scope) return reset();
+        render({ step: "measurement", title: "Usage measurement", path: "Only this visit" }, entry, mine);
+        return;
+      }
+      const {
+        describe,
+        destination,
+        addLaunch,
+        listProblem,
+        observeRecords,
+        preserve,
+        DataManager,
+        edit,
+        ownerSettings,
+      } = module ?? (await actions());
       if (!live(mine)) return;
       data ??= new DataManager(scope);
       const app = await describe(checks, api, target.app, scope, undefined, signal);
       if (!live(mine)) return;
       if (!app) return reset();
-      const selected = target.record ? await describe(checks, api, target.app, scope, target.record, signal) : undefined;
+      const selected = target.record
+        ? await describe(checks, api, target.app, scope, target.record, signal)
+        : undefined;
       if (!live(mine)) return;
       if (target.record && !selected) return reset();
       if (target.ownership && app.id === "identity") {
@@ -488,7 +600,9 @@ export function homeNavigation(
       } else {
         const page = destination(app, target, selected);
         if (page?.step === "app") {
-          const available = await addLaunch(page, app, apps, launch, id => describe(checks, api, id, scope, undefined, signal));
+          const available = await addLaunch(page, app, apps, launch, (id) =>
+            describe(checks, api, id, scope, undefined, signal),
+          );
           if (!live(mine)) return;
           if (!available) return reset();
         }
@@ -497,7 +611,7 @@ export function homeNavigation(
         if (!live(mine)) return;
         if (now.scope !== scope || !now.apps.some((a) => a.id === app.id)) return reset();
         if (page?.launch && !now.apps.some((a) => a.id === page.launch)) page.launch = undefined;
-        if (page && target.task && (await edit(editor(entry, mine, selected ?? app),page,signal))) return;
+        if (page && target.task && (await edit(editor(entry, mine, selected ?? app), page, signal))) return;
         render(page ?? problem, entry, mine);
       }
     } catch {
@@ -531,6 +645,8 @@ export function homeNavigation(
     update: (s) => drawing?.update(s),
     destroy() {
       stopped = true;
+      pilot.onExpire = undefined;
+      pilot.leave();
       capture = undefined;
       clearTimeout(slow);
       destinationRead.abort();

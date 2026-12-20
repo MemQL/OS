@@ -292,3 +292,41 @@ LIVE_RUN='^Test(AppDiscovery|Directory|DiscoverySwitch|DiscoveryActions|Wholesal
 The discovery test checks the inventory against installed operations.
 The directory test uses two viewport sizes and a real local session.
 Review provider tests separately for the workflows that leave the directory.
+
+## Personal display choices
+
+The signed-in workspace applies the active view's brand, mode, density and
+safe layout options to generated steps. Each step keeps its own regions.
+A narrow sign-in layout can widen for lists and records. Setup before
+sign-in retains its trusted defaults.
+
+Identity owns the saved language, time zone and notification choice.
+The browser uses supported locale and zone values for numbers and typed
+timestamps. It preserves source units, comparison eligibility, bucket
+labels and precision. A display change cannot move the reporting window.
+Keep the original values for charts, actions and refresh. Only the last
+valid period per screen is remembered in tab storage under the current
+opaque navigation scope. Blocked storage falls back to the current visit.
+
+## Optional usage measurement
+
+Open **Home → Usage measurement** after the scope check succeeds. The
+default is off. **Turn on for this visit** enables in-memory counts for
+up to 30 minutes. **Clear counts** keeps the current opt-in. **Turn off
+and erase**, page exit, reload, sign-out and a detected change of access
+scope clear counts and end the opt-in. Notification choices never imply
+consent.
+
+Version 1 covers audience creation and editing, machine rename, default
+brand kit and archive, personal preferences, website settings and public
+release review. The closed list lives in `flow/measurement.ts`. A new DSL
+operation cannot enroll itself. Keep private setup, ownership, credentials,
+site access, sales and unreviewed tasks out of this pilot.
+
+A summary counts starts, verified completions, cancellations, missing and
+invalid submissions, recovery after a problem and repeated Back within a
+task. Completion times are grouped under 10 seconds, from 10 to under 60,
+or a minute and above. No event log, profile values, task arguments, record
+identifiers, URLs or exact durations go into the totals. No measurement
+is persisted, exported, used for authorization or used to rearrange work.
+Review this boundary separately before any sharing or model integration.

@@ -1,5 +1,6 @@
 // Per-visit projections. A description can remove a destination. It cannot
 // supply a new call, change the binding of an argument, or add a result field.
+import {formats} from "./formats";
 import type { ApiOutcome } from "../ports";
 import type { Action, Field } from "../view";
 import type { EditorHost } from "./editor";
@@ -91,11 +92,11 @@ const kitArgs = accountArg + " kitId/record";
 function title(name: string) {
   return name.charAt(0).toUpperCase() + name.slice(1).replace(/[A-Z]/g, (c) => " " + c.toLowerCase());
 }
-function project(row: Row, names: string): Pair[] {
+function project(h:EditorHost,row: Row, names: string): Pair[] {
   return names.split(" ").flatMap((k) => {
     if (k === "id" || k === "kitId" || k === "revision") return [];
     const value = k === "avatar" ? (row.avatar ? "Set" : "None") : text(row[k]);
-    return value ? [[title(k), value] as Pair] : [];
+    return value ? [[title(k), h.visit?.display(k,value)??value] as Pair] : [];
   });
 }
 
@@ -294,7 +295,7 @@ export async function openTask(h: EditorHost, page: Page, signal: AbortSignal): 
               if (!object(file) || !text(name)) throw Error();
               return [name, typeof file.size === "number" ? file.size + " bytes" : "Unavailable"];
             });
-        } else pairs = project(result, readiness ? "ready reason" : "name isDefault offered");
+        } else pairs = project(h,result, readiness ? "ready reason" : "name isDefault offered");
       } else {
         const answer = await api.query(op, detail && id ? { [detail[1]]: id } : undefined, signal, history.at(-1));
         if (answer.kind === "refused") return reset();
@@ -304,10 +305,10 @@ export async function openTask(h: EditorHost, page: Page, signal: AbortSignal): 
         if (detail || op === "currentUser") {
           const row = one(answer);
           if (detail && detail[2].startsWith("id ") && text(row.id).split(":").pop() !== id) throw Error();
-          pairs = project(row, personal ?? detail![2]);
+          pairs = project(h,row, personal ?? detail![2]);
         } else {
           pairs = answer.rows.map((r, i) => {
-            const fields = project(r, personal!);
+            const fields = project(h,r, personal!);
             return [
               fields.shift()?.[1] || "Entry " + (i + 1),
               fields.map(([k, v]) => k + " · " + v).join(" · ") || "—",
@@ -380,9 +381,9 @@ function validateField(k: string, v: string) {
     case "notifications":
       return v === "yes" || v === "no";
     case "language":
-      return !v || (/^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(v) && v.length <= 128);
+      return !v || !!formats({language:v}).language;
     case "timezone":
-      return !v || (/^[A-Za-z][A-Za-z0-9_+-]*(\/[A-Za-z0-9_+-]+){0,2}$/.test(v) && v.length <= 128);
+      return !v || !!formats({timezone:v}).timezone;
     default:
       return false;
   }
@@ -568,6 +569,7 @@ async function personalEditor(h: EditorHost, t: Task, signal: AbortSignal, g: Gu
       )
         return g.failed(true);
       if (!(await g.permitted())) return g.reset();
+      if (prefs) h.visit?.profile(result);
       h.draw(
         { id: "saved", title: "Changes saved", lead: "Your personal settings have been updated.", actions: [back] },
         {},

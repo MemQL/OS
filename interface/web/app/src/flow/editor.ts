@@ -19,6 +19,7 @@ export interface Draft {
 }
 
 export interface EditorHost {
+  visit?:import("./preferences").Visit;
   api: ApiPort;
   target: Target;
   offer: Description;

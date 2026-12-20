@@ -8,7 +8,7 @@ import { connections, proposal, type Registration } from "./registration";
 import type { Route } from "memql:routes";
 import models from "../builtin/apps.json";
 
-import {buyerFacts, overviewRows, periods, previousRank, rankValue, reportFacts, reportFigures as figures, windowOf, type ReportPreference} from "./statistics";
+import {buyerFacts, displaySeries, overviewRows, periods, previousRank, rankValue, reportFacts, reportFigures as figures, windowOf, type ReportPreference} from "./statistics";
 
 type Model = (typeof models)[number];
 type Page = "inventory" | "details" | "section" | "statistics" | "report";
@@ -19,7 +19,7 @@ export function generatedFlow(
   route: Route,
   api: ApiPort,
   ends: { ownHost?: string; leave?(address: string): void; openHome(): void; signOut(): unknown },
-  options: FlowOptions & {reports?:ReportPreference} = {},
+  options: FlowOptions & {reports?:ReportPreference;pilot?:import("./measurement").Pilot} = {},
 ): Flow {
   const match = models.find(m => m.path === route.path && m.screen === route.screen && m.inventory === route.inventory);
   // A stale module must never run a different app on the same path.
@@ -27,7 +27,9 @@ export function generatedFlow(
     if (action === "home" || action === "load") ends.openHome();
   });
   const model: Model = match;
+  const pilot=options.pilot;
   const report = model.report;
+  const format=options.reports?.format, language=format?.language;
   let registration: Registration | undefined;
   let product="", storeMetric="", buyers=false;
   const productKeys=new Map<string,string>();
@@ -83,8 +85,8 @@ export function generatedFlow(
       const earlier=comparisons.get(id)?.reduce((n,p)=>n+p.value,0);
       const unit=kind==="pages" ? "views" : kind==="sources" ? "visits" : "visitors";
       const marks=[x.count===1 ? unit.slice(0,-1) : unit];
-      if (earlier !== undefined) marks.push("Previously "+earlier.toLocaleString("en"));
-      return [{id,label:x.label,note:String(x.count),marks,off:["pagesnext","pagesfirst",...(trends.has(id) ? [] : ["drill"])]}];
+      if (earlier !== undefined) marks.push("Previously "+earlier.toLocaleString(language??"en"));
+      return [{id,label:x.label,note:language?x.count.toLocaleString(language):String(x.count),marks,off:["pagesnext","pagesfirst",...(trends.has(id) ? [] : ["drill"])]}];
     });
     const paging=kind==="page-visitors" ? window.visitorPages : window;
     if ((kind==="pages" || kind==="page-visitors") && Number.isSafeInteger(paging?.pageTotal) && paging.pageTotal > 100 && paging.pageTotal<=250000) {
@@ -116,7 +118,7 @@ export function generatedFlow(
       // their text matches. Never route a breakdown to a site action.
       return ranked(filter).map(r=>({...r,off:[...r.off??[],"inspect","traffic"]}));
     }
-    const sites=overview==="list" ? records : overviewRows(records,rankings,period,overview,filter);
+    const sites=overview==="list" ? records : overviewRows(records,rankings,period,overview,filter,language);
     return sites.map(r=>({...r,off:["drill"]}));
   };
   let category = "",
@@ -185,9 +187,12 @@ export function generatedFlow(
         const category = model.dimensions.find(d => d.id === kind)!.label;
         const range: Record<string,string> = {day:"24 hours", week:"7 days",month:"30 days",quarter:"90 days","twelve-months":"12 months"};
         const before = comparisons.get(row.id);
-        const series = [{id:kind, label:row.label, points, before}];
-        const counters = [{id:kind, label:category, value:Number(row.note), before:before?.reduce((n,p)=>n+p.value,0)}];
-        core.show({items:[], facts:{...facts,category,result:row.label,range:facts?.range ?? range[period]!,comparison:before ? facts?.comparison ?? "" : "No comparable prior observations for this selection."},pieces:{figures:{period,periods:[{id:period,counters,series}]}}});
+        const series = displaySeries([{id:kind, label:row.label, points, before}],format);
+        // ranked already checked the sum against the source count. Never
+        // turn the localized row label back into a number.
+        const value = points.reduce((sum, point) => sum + (point.value ?? 0), 0);
+        const counters = [{id:kind, label:category, value, before:before?.reduce((n,p)=>n+p.value,0)}];
+        core.show({items:[], facts:{...facts,category,result:row.label,range:facts?.range ?? range[period]!,comparison:before ? facts?.comparison ?? "" : "No comparable prior observations for this selection."},pieces:{figures:{...(language?{language}:{}),period,periods:[{id:period,counters,series}]}}});
         core.go("trend");
         schedule();
         return true;
@@ -219,7 +224,7 @@ export function generatedFlow(
           period = values.period;
           try { if (source === "live") options.reports?.remember(period); } catch { /* Tab-only preferences still work. */ }
           schedule();
-          core.show({facts:{...state.facts,...reportFacts(rankings,period,source === "history")},pieces:{figures:{...current,period}},
+          core.show({facts:{...state.facts,...reportFacts(rankings,period,source === "history","UTC","",format)},pieces:{figures:{...current,period}},
             ...(audience ? {items:ranked()} : accountReport ? {items:inventoryRows()} : {})});
         }
         return;
@@ -243,6 +248,8 @@ export function generatedFlow(
         core.go("form", undefined, draft);
       };
       const active = formFor(pending);
+      if(does==="cancel" && pending)pilot?.cancel();
+      if(does==="revise"&&at==="review")pilot?.back();
       if (active && at === "review" && does === "revise") return showForm(active);
       if (active && at === "form" && does === "prepare") {
         const checked = actionValues(active, values);
@@ -258,6 +265,7 @@ export function generatedFlow(
           ? textProblem("settingName", field) || edits.some(e=>e.field===field) || edits.length>=8 ||
             (!removing && textProblem("publicValue", entry)) || (removing && (entry || values.mode!=="remove"))
           : !destinations.some(o=>o.id===entry)) {
+          pilot?.invalid(!field||(!removing&&!entry));
           core.go(at, { id: "invalid" }, values);
           return;
         }
@@ -265,6 +273,7 @@ export function generatedFlow(
           edits.push(removing ? {field,remove:true} : {field,entry});
           inputs = edits.length===1 && !removing ? {field,entry} : {edits:JSON.stringify(edits)};
         } else inputs = {entry};
+        pilot?.ready();
         const input = edits.length ? edits.map(e=>"remove" in e ? "Remove " + e.field : e.field + " = " + e.entry).join(" · ") : destinations.find(o=>o.id===entry)!.label;
         core.show({ facts: { ...state.facts, input },heldFields:[],off:edits.length && edits.length < 8 ? ["revise"] : ["another","revise"] });
         core.go("review",undefined,{});
@@ -307,6 +316,12 @@ export function generatedFlow(
           const choosingStore = editor && !editor.pair;
           if (choosingStore && !destinations.length) return;
           cancelRefresh();
+          // A closed list of public tasks, independent of the provider label.
+          // Do not pass selected identifiers, store choices, private operations
+          // or form data into the pilot.
+          if(category==="release"&&["promote","pause","resume"].includes(item))pilot?.begin("website.release");
+          else if(category==="settings"&&["open","close","configure","configureTest"].includes(item))pilot?.begin("website.settings");
+          else pilot?.leave();
           pending = item;
           inputs = {};
           edits = [];
@@ -490,6 +505,7 @@ export function generatedFlow(
         core.show({ facts: {}, items: [], pieces: {}, options: {}, off: [],heldFields:[] });
         core.go("loading",undefined,{});
         const fail = (kind: string) => {
+          if(kind==="refused"||kind==="signedOut")pilot?.disable();else pilot?.leave();
           inputs = {};
           pending = revision = "";
           stage = search = anchor = more = "";
@@ -577,6 +593,7 @@ export function generatedFlow(
           if (!live()) return;
           if (change.kind !== "rows" || change.rows.length !== 1 || change.rows[0]?.id !== target || change.rows[0]?.applied !== operation)
             return fail(change.kind);
+          pilot?.finish();
           if (code) {
             inputs = {}; revision = ""; commands.clear(); links.clear();
             selection = ""; anchor = more = "";
@@ -611,7 +628,7 @@ export function generatedFlow(
           const items:Item[]=[];
           if (ready) {
             if (!zone || !window || !Array.isArray(window.measures) || !window.measures.some((m:{id?:string})=>m?.id===reportMetric)) return fail("failed");
-            Object.assign(facts,reportFacts(windows,period,false,zone,reportMetric));
+            Object.assign(facts,reportFacts(windows,period,false,zone,reportMetric,format));
             if (!facts.range) return fail("failed");
             if (window.comparable===false) facts.comparison="Available history does not cover both periods.";
             facts.zone=zone+" · "+String(row.currency ?? "");
@@ -621,7 +638,7 @@ export function generatedFlow(
               facts.selection=window.product;
             } else {
               if(window.product)return fail("failed");
-              if(buyers)Object.assign(facts,buyerFacts(window,zone));
+              if(buyers)Object.assign(facts,buyerFacts(window,zone,format));
               if(!buyers&&typeof row.grouping==="string")facts.coverage+=" Products grouped by "+row.grouping.toLowerCase()+".";
               if(!buyers&&window.complete===false&&window.recorded)facts.coverage+=" Rankings reflect recorded dates only.";
             }
@@ -632,11 +649,11 @@ export function generatedFlow(
                 const id=String(items.length+1);
                 const enabled=typeof entry.key==="string" && /^[a-f0-9]{32}$/.test(entry.key);
                 if(enabled)productKeys.set(id,entry.key);
-                items.push({id,label:entry.label,note:rankValue(entry.value,entry.unit),...(!enabled?{off:["reportdetail"]}:{})});
+                items.push({id,label:entry.label,note:rankValue(entry.value,entry.unit,language),...(!enabled?{off:["reportdetail"]}:{})});
               }
             }
           } else off.push("field.metric","field.rank","field.interval","collection.leaders");
-          core.show({facts,items,off,pieces:ready&&!buyers ? {figures:figures(row.summary,period,reportMetric)} : {}});
+          core.show({facts,items,off,pieces:ready&&!buyers ? {figures:figures(row.summary,period,reportMetric,format,zone)} : {}});
           core.go(product?"reportdetail":buyers?"reportbuyers":"report",undefined,{placement,interval:period,metric:reportMetric,rank});
           schedule();
           return;
@@ -655,10 +672,10 @@ export function generatedFlow(
           }
           next = valid(row.next) ? row.next : "";
           records=items;
-          const facts=reportFacts(rankings,period,source === "history");
+          const facts=reportFacts(rankings,period,source === "history","UTC","",format);
           for (const key of ["coverage","updated"]) if (reporting && typeof row[key]==="string") facts[key]=row[key];
           core.show({facts, items:inventoryRows(),
-            pieces:reporting ? {figures:figures(row.summary,period)} : {},
+            pieces:reporting ? {figures:figures(row.summary,period,"",format)} : {},
             off: [...(row.canRegister === true ? [] : ["register"]), ...(!next ? ["next"] : []), ...(!cursor ? ["first"] : [])] });
         } else {
           if (row.id !== target) return fail("refused");
@@ -747,7 +764,7 @@ export function generatedFlow(
           if (reporting) {
             if (model.metrics.some(m=>m.id===selected)) healthMetric=selected;
             line=selected==="latency" ? requestedLine==="median" ? "median" : "p95" : "";
-            Object.assign(facts,reportFacts(rankings,period,source === "history"));
+            Object.assign(facts,reportFacts(rankings,period,source === "history","UTC","",format));
           }
           const off = source === "history" ? ["field.dimension","collection.rankings","reload"] :
             reporting && row.historyAllowed !== true ? ["field.source"] : [];
@@ -758,7 +775,7 @@ export function generatedFlow(
           }
           if (page==="details" && !placements.length) off.push("report");
           if (row.healthAllowed === false) off.push("health");
-          core.show({ facts, items, off, pieces: reporting ? {figures:figures(row.summary,period,line)} : {} });
+          core.show({ facts, items, off, pieces: reporting ? {figures:figures(row.summary,period,line,format)} : {} });
         }
         scope = accountId;
         id = target;
@@ -777,5 +794,5 @@ export function generatedFlow(
     },
     "load",
   );
-  return {...flow, dispose(){ stopped=true; inputs={}; cancelRefresh(); }};
+  return {...flow,invalid(missing:boolean){pilot?.invalid(missing)},dispose(){ pilot?.leave();stopped=true; inputs={}; cancelRefresh(); }};
 }

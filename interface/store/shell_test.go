@@ -161,6 +161,14 @@ func TestPageServesItsCodeWithATag(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	workspace, err := build.BundleFrom(webapp.Source(), "src/flow/navigation.ts", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	statistics, err := build.BundleFrom(webapp.Source(), "src/flow/statistics.ts", true)
+	if err != nil {
+		t.Fatal(err)
+	}
 	directory, err := build.BundleFrom(webapp.Source(), "src/flow/directory.ts", true)
 	if err != nil {
 		t.Fatal(err)
@@ -177,6 +185,8 @@ func TestPageServesItsCodeWithATag(t *testing.T) {
 		contentType string
 		body        []byte
 	}{
+		"/workspace.js":         {"text/javascript; charset=utf-8", workspace.JS},
+		"/statistics.js":        {"text/javascript; charset=utf-8", statistics.JS},
 		"/directory.js":         {"text/javascript; charset=utf-8", directory.JS},
 		"/directory.js?retry=1": {"text/javascript; charset=utf-8", directory.JS},
 		"/actions.js":           {"text/javascript; charset=utf-8", actions.JS},
@@ -288,7 +298,7 @@ func TestPublicViewRoute(t *testing.T) {
 
 func TestEverythingElseIsNotFound(t *testing.T) {
 	_, h := shellOf(t, webapp.Source())
-	for _, path := range []string{"/x", "/identity", "/identity/enroll/", "/screens/", "/index.html", "/app.js.map", "/generated.css", "/actions.css", "/directory.css", "/main.ts",
+	for _, path := range []string{"/x", "/identity", "/identity/enroll/", "/screens/", "/index.html", "/app.js.map", "/generated.css", "/actions.css", "/directory.css", "/statistics.css", "/workspace.css", "/main.ts",
 		"/src/main.ts", "/_interface/", "/_interface/settings", "/_interface/view/", "/_interface/settings.json/"} {
 		a := ask(t, h, http.MethodGet, path, nil)
 		if a.status != http.StatusNotFound {

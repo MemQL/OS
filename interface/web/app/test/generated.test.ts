@@ -1,3 +1,4 @@
+import {Pilot} from "../src/flow/measurement";
 import { test, same } from "./harness";
 import { fakeApi, fakePorts, rows, settled } from "./fakes";
 import * as generated from "../src/flow/generated";
@@ -929,8 +930,13 @@ test("an overdue report rechecks immediately on return and drops its pending lis
 // Each case is one independent offer. Mutually exclusive transitions are
 // never presented together. Live tests supply the actual provider policies.
 const sectionActions: Record<string, string[]> = {
-  release: ["pause", "resume", "promote"],
-  history: ["build", "restore", "discardAnalysis", "cancelAnalysis"],
+  placements: [],
+  sourceConnection: ["checkConnection","setConnection.1"],
+  siteAccess: ["issueAccess","rotateAccess","issueGuest","revokeAccess","accessExpiry"],
+  reviewWork: ["publishReview","removeReview.profanity","declineReview.unrelated","askToFix.unrelated","escalate","resolveFollowup"],
+  wholesaleWork: ["approve","reject","revoke","grantVerified","grantFailed","grantRetry","removalVerified","removalFailed","removalRetry","recordTerms","recordFollowUp","followUpFailed"],
+  release: ["pause", "resume", "promote","recoverSandbox"],
+  history: ["build", "restore", "recoverBuild", "discardAnalysis", "cancelAnalysis"],
   source: ["automation", "analyze"],
   tracking: [
     "checkSource", "archiveSource", "restoreSource", "runPipeline", "rerunPipeline",
@@ -977,7 +983,9 @@ for (const spec of apps[0]!.sections) {
         }),
         deployableChange: rows({ id: "web", applied: operation }),
       });
-      const flow = generatedFlow(apps[0]!, api, { openHome() {}, signOut() {} }, { clock });
+      const pilot = new Pilot();
+      pilot.enable();
+      const flow = generatedFlow(apps[0]!, api, { openHome() {}, signOut() {} }, { clock,pilot });
       const act = async (name: string, item?: string, values: Record<string, string> = {}) => {
         clock.advance(PAUSE_MS);
         await flow.act(name, values, item);
@@ -988,6 +996,15 @@ for (const spec of apps[0]!.sections) {
       await act("explore", "not-offered");
       same(flow.state().step, "details", "reject an invented section");
       await act("explore", section);
+      if(section===apps[0]!.placement.section){
+        // A website cannot offer an account placement, even with an invented section.
+        // The real account path is exercised by placement.test.ts.
+        same(flow.state().step,"details","no placement through a website");
+        same(api.calls.some(c=>c.includes("deployablePlacement")||c.includes("deployableChange")),false,"no placement dispatch");
+        same(pilot.summary(),[],"placement excluded");pilot.disable();
+        flow.dispose?.();
+        return;
+      }
       if (spec.detail) await act("choose", "row");
       await act("choose", "not-offered");
       same(flow.state().step, "section", "reject an invented operation");
@@ -999,7 +1016,7 @@ for (const spec of apps[0]!.sections) {
         const form = apps[0]!.forms.find(f => f.operations.includes(operation));
         if (form) {
           same(flow.state().step, "form", "declared inputs");
-          const values:Record<string,string> = {version:"Policy 1",body:"Sample terms",reference:"case-1",entry:"web.example.test"};
+          const values:Record<string,string> = {version:"Policy 1","pass-minutes":"90","pass-subject":"",body:"Sample terms",reference:"case-1",entry:"web.example.test"};
           await act("prepare", undefined, Object.fromEntries(form.fields.map(f => [f.id,values[f.id]!])));
         } else if (editor) {
           same(flow.state().step, editor.pair ? "edit" : "value", "typed editor");
@@ -1008,7 +1025,9 @@ for (const spec of apps[0]!.sections) {
         same(flow.state().step, "review", "review before change");
         same(writes().length, 0, "no earlier write");
         await act("apply");
-        same(flow.state().step, "details", "return to website");
+        const issued=section==="siteAccess"&&["issueAccess","rotateAccess"].includes(operation);
+        same(flow.state().step, issued?"section":"details", "return to website or show one-time result");
+        if(issued)same(flow.state().items?.[0]?.id,"fact.code","private receipt");
         const changes = writes();
         same(changes.length, 1, "one change");
         const request = changes[0]!;
@@ -1020,6 +1039,10 @@ for (const spec of apps[0]!.sections) {
         await act("apply");
         same(writes().length, 0, "read only");
       }
+      if((section==="settings"||section==="release")&&operation&&operation!=="recoverSandbox"){
+        same(pilot.summary()[0]?.value.includes("Completed 1"),true,"checked result counted");
+      }else same(pilot.summary(),[],"private or unreviewed tasks are excluded");
+      pilot.disable();
       flow.dispose?.();
     });
   }
@@ -1038,4 +1061,45 @@ test("MI5 a stale route cannot dispatch a different inventory operation", async 
     same(exited, true, "back to the directory");
     same(api.calls, [], "no account or record call");
   }
+});
+
+test("MI6 ranked trends keep exact counts and localize the current and previous series", async () => {
+  const clock = fakePorts().clock;
+  const source = {label: "Direct", count: 12345, trend: [12345], before: [12000]};
+  const points = [{at: "2026-02-08T00:00:00Z", value: 12345}];
+  const before = [{at: "2026-02-01T00:00:00Z", value: 12000}];
+  const week = {
+    interval: "week", comparable: true, totals: [{id: "views", value: 12345}],
+    measures: [{id: "views", label: "Page views", points, before}],
+    ranks: {"source-visitors": [source]},
+  };
+  const api = fakeApi({
+    myAccounts: rows({sessionAccountId: "self", accounts: [{accountId: "self"}]}),
+    deployableInventory: rows({records: [{id: "1", label: "Website"}], summary: {windows: [week]}}),
+  });
+  const format = {language: "de-DE", timezone: "America/Denver"};
+  const reports = {format, visible: () => true, period: () => null, remember() {}};
+  const f = generatedFlow(apps[0]!, api, {openHome() {}, signOut() {}}, {clock, reports});
+  await settled();
+  clock.advance(PAUSE_MS);
+  await f.act("selectOverview", {overview: "views"});
+  await f.act("filterSites", {filter: "source-visitors"});
+  same(f.state().items?.[0]?.note, "12.345", "localized rank");
+  const chart = () => f.state().pieces?.figures as {
+    language: string;
+    periods: {counters: {value: number}[]; series: {points: {at: string}[]; before: {at: string}[]}[]}[];
+  };
+  const overview = chart().periods[0]!.series[0]!;
+  await f.act("drill", {}, "1");
+  same(f.state().step, "trend", "drill into the rank");
+  const current = chart().periods[0]!;
+  same(current.counters[0]?.value, 12345, "never parse a localized label as the value");
+  same(chart().language, "de-DE", "trend keeps locale");
+  for (const series of [overview, current.series[0]!]) {
+    for (const point of [series.points[0]!, series.before[0]!]) {
+      same(point.at.includes("17:00"), true, "display time on both sides of comparison");
+    }
+  }
+  same(points[0]!.at, "2026-02-08T00:00:00Z", "original observations intact");
+  f.dispose?.();
 });

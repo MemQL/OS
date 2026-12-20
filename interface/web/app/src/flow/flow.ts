@@ -9,6 +9,7 @@ import { formProblems, submission } from "./forms";
 import { createGate, type Gate } from "./gate";
 
 export interface Flow {
+  invalid?(missing:boolean):void;
   /** Release timers when the owning page leaves this flow. */
   dispose?():void;
   state(): FlowState;
@@ -48,6 +49,7 @@ export function show(
     if (item === undefined && step?.fields?.length && submission(step)?.does === does) {
       const issues = formProblems(step.fields, values, current.options, current.heldFields);
       if (issues.size) {
+        flow.invalid?.(step.fields.some(f=>f.required&&issues.has(f.id)&&!values?.[f.id]?.trim()));
         drawing.fieldErrors?.(issues);
         return;
       }

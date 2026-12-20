@@ -63,7 +63,7 @@ function pageAt(
   hash: string,
   refreshes: Result<Session>[],
   api: SignedInDeps["api"],
-  o: { ownership?: SignedInDeps["identity"]["ownership"]; before?: (screen: string) => Result<unknown>; way?: WayToDraw; lookNames?: SignedInDeps["lookNames"]; loadGenerated?: SignedInDeps["loadGenerated"] } = {},
+  o: { ownership?: SignedInDeps["identity"]["ownership"]; before?: (screen: string) => Result<unknown>; way?: WayToDraw; lookNames?: SignedInDeps["lookNames"]; loadGenerated?: SignedInDeps["loadGenerated"]; loadWorkspace?:SignedInDeps["loadWorkspace"] } = {},
 ) {
   const log: string[] = [];
   const address = addressAt(pathname, hash, log);
@@ -86,6 +86,7 @@ function pageAt(
     clock: ports.clock,
     ownHost: OWN,
     loadGenerated: o.loadGenerated,
+    loadWorkspace:o.loadWorkspace,
     leave: (a) => left.push(a),
     lookNames: o.lookNames ?? (() => Promise.resolve(LOOK_NAMES.map((l) => ({ ...l })))),
   };
@@ -2483,6 +2484,7 @@ test("MI5 apps personal edits reject unknown fields and never retry a change aft
   for (const bad of [
     { ...original, userId: "other" },
     { ...original, notifications: "true" },
+    { ...original, timezone: "Mars/Olympus" },
     { ...original, language: 'en")' },
   ]) {
     let caught = false;
@@ -2530,5 +2532,320 @@ test("MI5 apps Home cannot label an unlisted active account as the primary owner
     );
     same(facts.account, "chosen", "show the verified session selection when the name is missing");
     ok(facts.role !== "owner", "primary role retained after switch");
+  }
+});
+
+// The directory uses the same personal preferences as the signed-in screens.
+for (const width of [390, 1160]) {
+  test("MI6 signed-in density, colour and local time reach directory details at " + width, async () => {
+    const identity = summary("identity", "Identity");
+    const keys = appOffer("passkeysForSelf", "passkeys", "read", "label active createdAt", [], "query", "many");
+    const home = JSON.parse(JSON.stringify(builtinViews["os/home"]));
+    home.density = "compact";
+    home.mode = "dark";
+    Object.assign(home.arrangement.options, { surface: "panel", actions: "end", brand: "name", collection: "tiles" });
+    const page = navigatorAt({
+      currentUser: rows({ displayName: "Example", preferences: { language: "de-DE", timezone: "America/Denver" } }),
+      interfaceViewRead: rows(home),
+      myApps: catalogue([identity]),
+      appForMe: described(identity, [keys]),
+      passkeysForSelf: rows({ label: "Browser", active: true, createdAt: "2026-06-04T01:30:00Z" }),
+    });
+    try {
+      page.host.style.width = width + "px";
+      await page.press("Identity");
+      await page.press("Passkeys");
+      await page.press("View passkeys");
+      await page.at("details");
+      same(page.host.dataset.density, "compact", "personal density");
+      same(page.host.dataset.mode, "dark", "personal mode");
+      same(page.host.dataset.surface, "panel", "panel style");
+      same(page.host.dataset.actions, "end", "action alignment");
+      same(page.host.dataset.brand, "name", "brand style");
+      ok(
+        page.host.textContent?.includes("19:30") && page.host.textContent.includes("America/Denver"),
+        "apply timezone, including DST",
+      );
+      ok(!page.host.textContent?.includes("01:30:00Z"), "raw timestamp");
+    } finally {
+      await page.stop();
+    }
+  });
+}
+
+test("MI6 signed-in screen fallback keeps the last density and mode", async () => {
+  const app = summary("interface", "Interface");
+  const look = appOffer("interfaceLookRead", "preferences", "read", "look kit density mode snoozedAt", [
+    { name: "accountId", source: "account", type: "string", required: true },
+  ]);
+  const home = JSON.parse(JSON.stringify(builtinViews["os/home"]));
+  home.density = "roomy";
+  home.mode = "dark";
+  const page = navigatorAt({
+    myApps: catalogue([app]),
+    appForMe: described(app, [look]),
+    interfaceViewRead: (a) => (a.screen === "os/home" ? rows(home) : rows()),
+  });
+  try {
+    await page.at("home");
+    await page.press("Your look");
+    await until(
+      "look",
+      () =>
+        page.address.pathname === "/look" &&
+        !!page.host.dataset.step &&
+        page.host.dataset.step !== "loading" &&
+        page.host.dataset.step !== "home",
+    );
+    same(page.host.dataset.mode, "dark", "fallback mode");
+    same(page.host.dataset.density, "roomy", "fallback density");
+  } finally {
+    await page.stop();
+  }
+});
+
+import { Visit, formats } from "../src/flow/preferences";
+import { reportFacts, rankValue } from "../src/flow/statistics";
+
+test("MI6 formatting ignores unsupported inputs independently, keeps cents and labels report time", () => {
+  const prefs = formats({ language: "de-DE", timezone: "America/Denver", notifications: false, secret: "unused" });
+  same(Object.keys(prefs).sort(), ["language", "timezone"], "only presentation settings");
+  same(formats({ language: "garbage!", timezone: "Mars/Olympus" }), {}, "ignore invalid settings");
+  same(formats({ language: "de", timezone: "Mars/Olympus" }), { language: "de" }, "independent fallbacks");
+  same(rankValue(123456, "currency:EUR:2", prefs.language), "EUR 1.234,56", "exact cents");
+  const facts = reportFacts(
+    [{ interval: "day", start: "2026-06-04T01:30:00Z", through: "2026-06-04T02:30:00Z" }],
+    "day",
+    false,
+    "Europe/Berlin",
+    "",
+    prefs,
+  );
+  ok(
+    facts.range?.includes("19:30") && facts.range.includes("America/Denver") && facts.range.includes("Europe/Berlin"),
+    "display and reporting time zones",
+  );
+  same(reportFacts([], "day", false, "UTC", "", prefs), {}, "missing observations");
+});
+test("MI6 report choices are scoped and untrusted data does not become a period", () => {
+  const scope = "a".repeat(64),
+    other = "b".repeat(64);
+  const visit = new Visit();
+  const one = visit.reports("sites");
+  one.remember("day");
+  same(one.period(), null, "ignore the unscoped selection");
+  visit.bind(scope);
+  const report = visit.reports("sites");
+  report.remember("month");
+  report.remember("private-value");
+  same(report.period(), "month", "closed choices");
+  same(visit.reports("other").period(), null, "screen isolation");
+  visit.bind(other);
+  same(visit.reports("sites").period(), null, "session isolation");
+  report.remember("year");
+  same(visit.reports("sites").period(), null, "no stale write");
+  visit.reset();
+  same(report.period(), null, "closed lease");
+});
+
+for (const width of [390, 1160])
+  test("MI6 private opt-in, validation, Back, completion and erase at " + width, async () => {
+    const p = formSite();
+    try {
+      p.host.style.width = width + "px";
+      const measure = async () => {
+        await p.press("Usage measurement");
+        await p.at("measurement");
+      };
+      const leave = async () => {
+        await p.press("Back");
+        await p.at("home");
+      };
+      await measure();
+      ok(p.find("Turn on for this visit"), "default off");
+      await p.press("Turn on for this visit");
+      await until("on", () => !!p.find("Turn off and erase"));
+      ok(!p.host.textContent?.includes("Audience · Create"), "no historical data");
+      await leave();
+      await p.enter();
+      await p.at("edit");
+      await p.press("Review");
+      p.field("name").value = "Private fixture name";
+      await p.press("Review");
+      await p.at("review");
+      await p.press("Back");
+      await p.at("edit");
+      await p.press("Review");
+      await p.at("review");
+      history.back();
+      await p.at("edit");
+      await p.press("Cancel");
+      await p.at("actions");
+      await p.press("Create");
+      await p.at("edit");
+      p.field("name").value = "Second fixture name";
+      await p.press("Review");
+      await p.at("review");
+      await p.press("Confirm");
+      await p.at("record");
+      for (let i = 0; i < 7 && p.host.dataset.step !== "home"; i++) {
+        const n = history.state.at;
+        await p.press("Back");
+        await until("return", () => (history.state.at !== n && !!p.find("Back")) || p.host.dataset.step === "home");
+      }
+      await measure();
+      const shown = p.host.textContent!;
+      for (const part of ["Started 2", "Completed 1", "Cancelled 1", "Missing 1", "Recovered 1", "Repeated Back 1"])
+        ok(shown.includes(part), part);
+      ok(
+        !/fixture name|chosen|@|Summer|private-value/.test(shown + JSON.stringify(history.state)),
+        "sensitive content in counters",
+      );
+      ok(p.host.scrollWidth <= p.host.clientWidth + 1, "phone width");
+      await p.press("Turn off and erase");
+      await until("off", () => !!p.find("Turn on for this visit"));
+      await p.press("Turn on for this visit");
+      await until("reopened", () => !!p.find("Turn off and erase"));
+      ok(!p.host.textContent?.includes("Started 2"), "prior counts remain");
+    } finally {
+      await p.stop();
+    }
+  });
+
+import { Pilot } from "../src/flow/measurement";
+test("MI6 opt-in has fixed dimensions, rejects sensitive workflows and expires", () => {
+  let time = 0;
+  const pilot = new Pilot(() => time);
+  const begin = () => pilot.begin("fleet.fleetRename.rename");
+  begin();
+  pilot.finish();
+  same(pilot.summary(), [], "off");
+  pilot.enable();
+  for (const key of [
+    "__proto__",
+    "passDigestKey",
+    "person@sample.test",
+    "identity.ownership",
+    "commerceapp.commerceStatistics",
+    "deployables.siteAccess",
+    "fleet.fleetRename.rename.user",
+  ]) {
+    pilot.begin(key);
+    pilot.finish();
+  }
+  same(pilot.summary(), [], "closed task list");
+  for (const delay of [3000, 28000, 121000]) {
+    begin();
+    begin();
+    pilot.invalid(false);
+    pilot.ready();
+    time += delay;
+    pilot.finish();
+    pilot.finish();
+  }
+  const stats = JSON.stringify(pilot.summary());
+  for (const count of [
+    "Started 3",
+    "Completed 3",
+    "Invalid 3",
+    "Recovered 3",
+    "Under 10 s 1",
+    "10–59 s 1",
+    "1 min or more 1",
+  ])
+    ok(stats.includes(count), count);
+  ok(!stats.includes("121000"), "coarse duration only");
+  time += 1800001;
+  begin();
+  same(pilot.summary(), [], "expired");
+  ok(!pilot.enabled(), "expires without another interaction");
+  pilot.enable();
+  begin();
+  pilot.disable();
+  pilot.finish();
+  same(pilot.summary(), [], "discard interrupted outcome");
+});
+test("MI6 scope changes erase observations and require a new decision", () => {
+  const visit = new Visit();
+  visit.bind("a".repeat(64));
+  visit.pilot.enable();
+  visit.pilot.begin("fleet.fleetRename.rename");
+  visit.bind("b".repeat(64));
+  visit.pilot.finish();
+  same(visit.pilot.summary(), [], "cross-account data");
+  ok(!visit.pilot.enabled(), "consent leaked");
+  visit.reset();
+});
+test("MI6 signed-in workspace failure offers retry before opening app choices", async () => {
+  const calls: string[] = [];
+  const api = fakeApi({ currentUser: USER, myAccounts: ACCOUNTS, myApps: catalogue([campaigns]) });
+  const page = pageAt("/", "", [{ ok: true, value: SESSION }], () => api, {
+    loadWorkspace: async (path) => {
+      calls.push(path);
+      if (calls.length === 1) throw Error();
+      return import("../src/flow/navigation");
+    },
+  });
+  try {
+    await until("workspace unavailable", () => page.host.dataset.step === "problem");
+    page.ports.clock.advance(PAUSE_MS);
+    page.host.querySelector<HTMLButtonElement>('[data-action="retry"]')!.click();
+    await until("workspace retry", () => page.host.textContent?.includes("Campaigns") === true);
+    same(calls, ["/workspace.js", "/workspace.js?retry=1"], "fresh URL");
+  } finally {
+    await page.stop();
+  }
+});
+
+test("MI6 usage controls require a verified scope and reset when access changes", async () => {
+  let scope = "";
+  const page = navigatorAt({ myApps: () => catalogue([], scope) });
+  try {
+    await until("directory unavailable", () => !!page.find("Try again"));
+    ok(!page.find("Usage measurement"), "offered without a scope");
+    scope = stamp;
+    await page.press("Try again");
+    await page.press("Usage measurement");
+    await page.press("Turn on for this visit");
+    await until("enabled", () => !!page.find("Turn off and erase"));
+    scope = "b".repeat(64);
+    await page.press("Back");
+    await page.at("home");
+    await page.press("Usage measurement");
+    await page.at("measurement");
+    ok(page.find("Turn on for this visit"), "carried consent to another scope");
+  } finally {
+    await page.stop();
+  }
+});
+
+test("MI6 denied tab storage keeps period choices usable and measurement entirely in memory", () => {
+  const { getItem, setItem } = Storage.prototype;
+  let attempts = 0;
+  const visit = new Visit();
+  try {
+    Storage.prototype.getItem = Storage.prototype.setItem = () => {
+      attempts++;
+      throw new DOMException("Storage blocked", "SecurityError");
+    };
+    visit.bind("a".repeat(64));
+    const prefs = visit.reports("sites");
+    same(prefs.period(), null, "safe default");
+    prefs.remember("week");
+    same(visit.reports("sites").period(), "week", "visit fallback");
+    same(attempts, 2, "storage blocked on read and write");
+    visit.pilot.enable();
+    visit.pilot.begin("fleet.fleetRename.rename");
+    visit.pilot.finish();
+    same(visit.pilot.summary().length, 1, "in memory");
+    visit.pilot.clear();
+    same(visit.pilot.summary(), [], "counts erased");
+    ok(visit.pilot.enabled(), "clear should keep the current opt-in");
+    visit.reset();
+    same(attempts, 2, "no storage touches from measurement");
+  } finally {
+    Storage.prototype.getItem = getItem;
+    Storage.prototype.setItem = setItem;
+    visit.reset();
   }
 });

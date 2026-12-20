@@ -45,6 +45,11 @@ func TestDirectoryLive(t *testing.T) {
 	one("brandKitSelectDefault", fm{"accountId": "second", "kitId": second["kitId"], "expectedDefaultId": starter["kitId"]})
 	_, sites, _ := startSourceTestNode(t, ctx, "sites")
 	for _, mode := range []string{"phone", "desktop"} {
+		density, modeName := "compact", "dark"
+		if mode == "desktop" {
+			density, modeName = "roomy", "light"
+		}
+		one("interfaceLookSet", fm{"accountId": "self", "mode": modeName, "density": density})
 		prior := one("brandKitResolve", fm{"accountId": "self"})
 		create := func(name string) fm {
 			return one("brandKitCreate", fm{"accountId": "self", "name": name, "light": light, "dark": dark})

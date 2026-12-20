@@ -35,6 +35,8 @@ var bundles = []Named{
 	{Name: "generated", Entry: "src/flow/generated.ts"},
 	{Name: "actions", Entry: "src/flow/actions.ts"},
 	{Name: "directory", Entry: "src/flow/directory.ts"},
+	{Name: "workspace", Entry: "src/flow/navigation.ts"},
+	{Name: "statistics", Entry: "src/flow/statistics.ts"},
 }
 
 // Bundles returns the page's bundles, the first one first.
@@ -64,7 +66,7 @@ func Bundle(entry string, minify bool) (Output, error) {
 // without its extension .ts.
 func BundleFrom(source fs.FS, entry string, minify bool) (Output, error) {
 	o := Options(minify, "/")
-	o.Plugins = []api.Plugin{routes(source), fromTree(source)}
+	o.Plugins = []api.Plugin{lateModules(), routes(source), fromTree(source)}
 	return bundle(entry, o)
 }
 
@@ -74,7 +76,7 @@ func BundleFrom(source fs.FS, entry string, minify bool) (Output, error) {
 func Options(minify bool, dir string) api.BuildOptions {
 	return api.BuildOptions{
 		Bundle:            true,
-		Plugins:           []api.Plugin{routes(os.DirFS(dir))},
+		Plugins:           []api.Plugin{lateModules(), routes(os.DirFS(dir))},
 		Write:             false,
 		Format:            api.FormatESModule,
 		Target:            api.ES2022,
@@ -87,6 +89,28 @@ func Options(minify bool, dir string) api.BuildOptions {
 		MinifySyntax:      minify,
 		LogLevel:          api.LogLevelSilent,
 	}
+}
+
+// Keep the signed-in workspace and report code out of the initial page.
+// Use the same module boundaries for disk, embedded and dependency checks.
+func lateModules() api.Plugin {
+	return api.Plugin{Name: "late-modules", Setup: func(b api.PluginBuild) {
+		if len(b.InitialOptions.EntryPoints) != 1 {
+			return
+		}
+		entry := b.InitialOptions.EntryPoints[0]
+		external := func(filter, url string) {
+			b.OnResolve(api.OnResolveOptions{Filter: filter}, func(api.OnResolveArgs) (api.OnResolveResult, error) {
+				return api.OnResolveResult{Path: url, External: true}, nil
+			})
+		}
+		if entry == "src/main.ts" || strings.HasSuffix(entry, ".live.ts") {
+			external("^[.]/flow/navigation$", "/workspace.js")
+		}
+		if entry == "src/flow/generated.ts" {
+			external("^[.]/statistics$", "/statistics.js")
+		}
+	}}
 }
 
 func bundle(entry string, o api.BuildOptions) (Output, error) {

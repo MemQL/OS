@@ -46,6 +46,7 @@ export interface RecordRef {
   recordType: string;
 }
 export interface Target {
+  measurement?:boolean;
   ownership?: boolean;
   reminder?: boolean;
   app: string;

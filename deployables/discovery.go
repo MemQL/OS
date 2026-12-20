@@ -200,6 +200,9 @@ func changeOptions(ctx context.Context, r discovery.Request) []discovery.Variant
 		if strings.HasPrefix(key, "remove.") {
 			action = "removeDomain"
 		}
+		if strings.HasPrefix(key, "setConnection.") {
+			action = "setConnection"
+		}
 		effect := changeEffects[action]
 		if cmd.name == programBuiltin {
 			// The planner's static effect is public. Its composed record note
@@ -252,11 +255,24 @@ func reviewedSectionAction(page *operationPage, selection, key string, cmd opera
 		case "publishTerms", "publishMapPolicy", "publishPriceSheet", "requireTerms", "waiveTerms", "enableFollowUp", "disableFollowUp":
 			return page.Section == "wholesale" && selection == "" && cmd.fields["applicationId"] == nil
 		case "recordTerms", "recordFollowUp", "followUpFailed":
-			return (page.Section == "applications" || page.Section == "accessPending" || page.Section == "accessFailed") && selection != "" && cmd.fields["applicationId"] == selection
+			return (page.Section == "applications" || page.Section == "wholesaleWork" || page.Section == "accessPending" || page.Section == "accessFailed") && selection != "" && cmd.fields["applicationId"] == selection
 		}
 		return false
 	}
+	// Only the provider's current, caller-scoped review can supply this
+	// index. Keep the label and the underlying credential private.
+	if index, set := strings.CutPrefix(key, "setConnection."); set || key == "checkConnection" {
+		c, ok := cmd.fields["connection"].(pipelines.ConnectionReview)
+		n, err := strconv.Atoi(index)
+		return page.Section == "sourceConnection" && selection == "" && cmd.name == "" && ok && c.Current() != set &&
+			(!set || err == nil && n >= 0 && n <= 50 && strconv.Itoa(n) == index)
+	}
 	switch key {
+	case "recoverSandbox", "recoverBuild":
+		return ((key == "recoverBuild" && selection != "" && page.Section == "history") ||
+			(key == "recoverSandbox" && selection == "" && page.Section == "release")) &&
+			cmd.name == "mutation setSiteCandidate" && siteText(cmd.fields, "candidateRef") != "" &&
+			siteText(cmd.fields, "siteId") == cmd.id
 	case "hideReviews":
 		return page.Section == "reviewSettings" && selection == "" && cmd.name == "" && page.moderate != nil
 	case "runPipeline", "rerunPipeline", "rerunFailedPipeline", "cancelPipeline":
@@ -275,7 +291,7 @@ func reviewedSectionAction(page *operationPage, selection, key string, cmd opera
 	case "discardAnalysis":
 		return page.Section == "history" && selection != "" && cmd.name == "" && cmd.fields["review"] != nil
 	case "grantVerified", "grantFailed", "grantRetry", "removalVerified", "removalFailed", "removalRetry":
-		if page.Section != "applications" && page.Section != "accessPending" && page.Section != "accessFailed" {
+		if page.Section != "applications" && page.Section != "wholesaleWork" && page.Section != "accessPending" && page.Section != "accessFailed" {
 			return false
 		}
 		position, _ := cmd.fields["expectedPosition"].(string)
@@ -292,7 +308,7 @@ func reviewedSectionAction(page *operationPage, selection, key string, cmd opera
 	switch base {
 	case "publishReview", "removeReview", "declineReview", "askToFix", "escalate", "resolveFollowup":
 		switch page.Section {
-		case "reviews", "waitingReviews", "publishedReviews", "reviewFollowup", "declinedReviews", "removedReviews":
+		case "reviewWork", "reviews", "waitingReviews", "publishedReviews", "reviewFollowup", "declinedReviews", "removedReviews":
 			return selection != "" && page.moderate != nil
 		}
 	}
@@ -300,6 +316,10 @@ func reviewedSectionAction(page *operationPage, selection, key string, cmd opera
 }
 
 var changeEffects = map[string]string{
+	"recoverSandbox":      "Restore the sandbox from production without publishing.",
+	"recoverBuild":        "Stage the selected build privately without publishing.",
+	"checkConnection":     "Verify the current connection without changing the deployment.",
+	"setConnection":       "Verify the selected connection before switching the package and its websites.",
 	"hideReviews":         "Stop displaying published reviews for this storefront and retain their history.",
 	"resolveFollowup":     "Resolve the current follow-up without changing publication status.",
 	"runPipeline":         "Queue a run of the reviewed pipeline without publishing.",
