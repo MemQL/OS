@@ -1,0 +1,108 @@
+// Run the real signed-in renderer and HTTP port against disposable nodes.
+// Only the loopback test proxy has the per-test API session.
+import "../src/page.css";
+import { startSignedIn } from "../src/signedin";
+import { httpApi } from "../src/http/api";
+import { PAUSE_MS } from "../src/flow/gate";
+import { systemClock } from "../src/http/clock";
+import { plain } from "../src/draw/plain/plain";
+import { fakePorts, SESSION } from "./fakes";
+
+const host = document.getElementById("app")!;
+const port = httpApi(
+  "",
+  () => undefined,
+  async () => ({ ok: false, failure: { kind: "unreachable" } }),
+);
+let phase = "open";
+
+async function wait(label: string, read: () => boolean) {
+  phase = label;
+  const end = performance.now() + 8000;
+  while (!read()) {
+    if (performance.now() > end) throw Error();
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+}
+async function press(name: string) {
+  const button = () =>
+    [...host.querySelectorAll("button")].find(
+      (b) => !b.disabled && (b.getAttribute("aria-label")?.endsWith(": " + name) || b.textContent === name),
+    );
+  await wait(name, () => !!button());
+  await new Promise((resolve) => setTimeout(resolve, PAUSE_MS + 25));
+  button()!.click();
+}
+const at = (step: string) => wait(step, () => host.dataset.step === step);
+function layout() {
+  const phone = new URLSearchParams(location.search).get("frame") === "phone";
+  if (innerWidth !== (phone ? 390 : 1160) || innerHeight !== 844 || document.documentElement.scrollWidth > innerWidth) {
+    phase = "layout";
+    throw Error();
+  }
+}
+async function verify() {
+  const page = startSignedIn(host, { pathname: "/", hash: "", replace: () => {} }, SESSION, () => {}, {
+    api: () => port,
+    way: plain,
+    clock: systemClock,
+    ownHost: location.hostname,
+    identity: fakePorts().identity,
+    leave: () => {},
+  });
+  try {
+    await press("Fleet");
+    await press("Compare layouts");
+    await press("Explore the app");
+    await wait("guide ready", () => !!host.textContent?.includes("Suggested order"));
+    layout();
+    if (!host.textContent?.includes("Fleet suggests this order")) throw Error();
+    await press("Use for this visit");
+    await at("app");
+    if (!host.querySelector("li[data-item]")?.textContent?.includes("Machine")) throw Error();
+    await press("Back");
+    await press("Identity");
+    await at("app");
+    layout();
+    const style = () => [host.dataset.mode, host.dataset.density, host.dataset.look].join("/");
+    const before = style();
+    const labels = () => [...host.querySelectorAll("li[data-item]")].map((el) => el.textContent);
+    const base = labels();
+    if (!base.some((s) => s?.includes("Profile")) || base.some((s) => s?.includes("Preferences"))) throw Error();
+    await press("Compare layouts");
+    await press("Check settings");
+    await wait("guide ready", () => !!host.textContent?.includes("Suggested order"));
+    layout();
+    if (!host.textContent?.includes("Preferences") || style() !== before) throw Error();
+    await press("Use for this visit");
+    await at("app");
+    layout();
+    phase = "suggestion";
+    const after = labels();
+    if (
+      style() !== before ||
+      !after.some((s) => s?.includes("Preferences")) ||
+      base.some((v, i) => !v?.includes("Profile") && v !== after[i])
+    )
+      throw Error();
+    await press("Preferences");
+    await at("actions");
+    await press("Edit");
+    await at("edit");
+    layout();
+    await press("Cancel");
+    await at("actions");
+    await press("Back");
+    await at("app");
+    await press("Restore original order");
+    await wait("restore", () => JSON.stringify(labels()) === JSON.stringify(base));
+    layout();
+    if (style() !== before || /preferences|subject|ticket|goal/i.test(JSON.stringify(history.state))) throw Error();
+    phase = "pass";
+  } finally {
+    page.stop();
+  }
+}
+void verify()
+  .catch(() => {})
+  .then(() => fetch("/proof", { method: "POST", body: phase }));

@@ -86,6 +86,7 @@ type service struct {
 	feeds   map[string]*changeFeed
 	engine  *memql.MemQLEngine
 	fleet   completions
+	guides  bool
 	people  people
 	rows    rows
 	reader  reader
@@ -141,9 +142,15 @@ func (s *service) Capabilities() []memql.IntegrationCapability {
 		return v.Screen, v, err
 	})
 	add("interfaceChanges", s.changes)
+	add("interfaceGuide", s.guidePreview)
 	for _, name := range []string{"myApps", "appForMe", "appDiscoveryGaps"} {
 		add(name, func(ctx context.Context, args map[string]any) (string, any, error) {
 			answer, err := discovery.Read(ctx, s.engine, name, args)
+			if err == nil && name == "appForMe" && len(args) == 1 {
+				if offer := s.offer(ctx, answer); offer != nil {
+					return name, guidedAnswer{answer, offer}, nil
+				}
+			}
 			return name, answer, err
 		})
 	}

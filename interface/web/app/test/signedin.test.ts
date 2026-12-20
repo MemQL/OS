@@ -1225,7 +1225,7 @@ test("a delayed generated app never reads records after its session stops", asyn
   same(api.calls.some(c => c.includes("deployableInventory")), false, "stopped before module loaded");
 });
 
-const stamp = "a".repeat(64);
+export const stamp = "a".repeat(64);
 const summary = (id: string, name: string) => ({ id, name, purpose: "Explore " + name + ".", resource: "app:" + id });
 const campaigns = summary("campaigns", "Campaigns");
 const listTask = {

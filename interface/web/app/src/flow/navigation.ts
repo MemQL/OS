@@ -5,6 +5,7 @@ import type { ApiPort } from "../ports";
 import type { FlowState, Item } from "../state";
 import type { Action, Step, View } from "../view";
 import type { Flow } from "./flow";
+import { arrange, compare } from "./guide";
 import { checks, directory, type Choice, type Page, type Target } from "./destinations";
 
 export { Visit } from "./preferences";
@@ -270,6 +271,15 @@ export function homeNavigation(
       : { choices: undefined, matched: undefined, start: 0, items: undefined };
     const measuring = page.step === "measurement";
     const counts: Record<string, string> = { path: page.path };
+    if (page.panel) {
+      for (const [id, label] of page.panel.controls)
+        actions.push(button(id, label, id === "accept" ? "primary" : "secondary"));
+      page.panel.facts?.forEach(([label, value], i) => {
+        const id = "order" + i;
+        step.facts!.push({ id, label });
+        counts[id] = value;
+      });
+    }
     if (measuring) {
       const on = pilot.enabled();
       step.lead = on
@@ -326,6 +336,7 @@ export function homeNavigation(
       (does, values, id) => {
         if (!live(mine) || waiting) return;
         if (does === "back") return back();
+        if (page.panel?.controls.some(([key]) => key === does)) return page.panel.choose(does);
         if (measuring) {
           if (does === "disable") pilot.disable();
           else if (does === "clear") pilot.clear();
@@ -611,6 +622,45 @@ export function homeNavigation(
         if (!live(mine)) return;
         if (now.scope !== scope || !now.apps.some((a) => a.id === app.id)) return reset();
         if (page?.launch && !now.apps.some((a) => a.id === page.launch)) page.launch = undefined;
+        if (page?.step === "app") {
+          const offer = arrange(page, app, visit.layouts, {
+            compare: () => enter({ app: app.id, compare: true }, "compare"),
+            restore: () => {
+              entry.offset = 0;
+              void read();
+            },
+          });
+          if (target.compare) {
+            if (!offer || !page.choices) return back();
+            return compare(
+              api,
+              app,
+              page.choices,
+              offer,
+              signal,
+              (screen) => {
+                if (live(mine) && !waiting) render(screen, entry, mine);
+              },
+              () => {
+                if (live(mine)) back();
+              },
+              async () => {
+                const current = await describe(checks, api, app.id, scope, undefined, signal);
+                if (!live(mine) || waiting) return false;
+                if (
+                  !current ||
+                  current.revision !== app.revision ||
+                  JSON.stringify(current.guide) !== JSON.stringify(offer)
+                ) {
+                  reset();
+                  return false;
+                }
+                return true;
+              },
+              visit.layouts,
+            );
+          }
+        }
         if (page && target.task && (await edit(editor(entry, mine, selected ?? app), page, signal))) return;
         render(page ?? problem, entry, mine);
       }

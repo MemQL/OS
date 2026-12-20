@@ -35,6 +35,7 @@ func wire(w *app.Wiring) error {
 		return err
 	}
 	s.bindFleet(w.Plugin, os.Getenv("MEMQL_FLEET") == "on" && os.Getenv("MEMQL_FLEET_PREVIEW") == "on")
+	s.guides = os.Getenv("MEMQL_FLEET_GUIDE") == "on"
 	if b, ok := w.Plugin(brandingPlugin).(brands); ok {
 		s.brands = b
 	}

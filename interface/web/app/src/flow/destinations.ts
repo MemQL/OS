@@ -35,6 +35,7 @@ interface Workflow {
   title: string;
 }
 export interface Description extends App {
+  guide?: unknown;
   ownerRevision?: string;
   ownerRoles?: { subject: string; label: string }[];
   revision: string;
@@ -46,6 +47,7 @@ export interface RecordRef {
   recordType: string;
 }
 export interface Target {
+  compare?: boolean;
   measurement?:boolean;
   ownership?: boolean;
   reminder?: boolean;
@@ -67,6 +69,7 @@ export interface Choice {
   target: Target;
 }
 export interface Page {
+  panel?: import("./guide").Panel;
   step: string;
   title: string;
   path: string;

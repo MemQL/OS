@@ -543,5 +543,5 @@ export async function describe(
   )
     throw new Error();
   // Never keep input defaults, proofs, fixed operands or the raw response in history.
-  return { ...a, workflows, revision: row.revision as string };
+  return { ...a, workflows, revision: row.revision as string, guide: row.guide };
 }

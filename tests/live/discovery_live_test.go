@@ -59,6 +59,9 @@ func TestAppDiscoveryLive(t *testing.T) {
 	owner.connect(t, ctx, api)
 	viewer := enrol(t, ctx, identity, owner, "viewer")
 	viewer.connect(t, ctx, api)
+	if strings.Contains(discoveryRead(t, ctx, owner, "appForMe", fm{"app": "identity"}), `"guide":`) {
+		t.Fatal("an unconfigured guide was offered")
+	}
 	apps := discoveryRead(t, ctx, owner, "myApps", nil)
 	for _, id := range []string{"campaigns", "deployables", "fleet", "identity", "branding", "interface", "pipelines", "wholesale", "email"} {
 		if !strings.Contains(apps, `"id":"`+id+`"`) {

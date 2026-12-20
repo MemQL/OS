@@ -330,3 +330,54 @@ or a minute and above. No event log, profile values, task arguments, record
 identifiers, URLs or exact durations go into the totals. No measurement
 is persisted, exported, used for authorization or used to rearrange work.
 Review this boundary separately before any sharing or model integration.
+
+## Optional starting groups
+
+A signed-in person can open **Compare layouts** on an eligible app, choose
+a goal and compare its current group order with a proposal. **Use for this
+visit** moves one existing group to the first eligible position. **Keep
+current layout**, Back and **Restore original order** keep the original
+paths available. Only the current visit remembers an accepted choice. The
+browser rechecks the offer when returning. Existing filters, task handlers,
+confirmation steps, role checks and appearance settings retain their owners.
+
+The API node needs `MEMQL_FLEET=on`, `MEMQL_FLEET_PREVIEW=on` and
+`MEMQL_FLEET_GUIDE=on`. These are off by default. The active person needs
+the app's discovery access, Interface read and execute, and Fleet inference.
+An app-level `appForMe` answer can carry a small optional guide. Record
+reads and the initial page do not request model work.
+
+* Interface derives the eligible groups from the authorized tasks. The
+  initial vocabulary covers Campaigns, Fleet, Branding, Identity and
+  Interface. Unreviewed groups, owner settings and protected workflows
+  stay pinned. No suggestion adds a task or supplies executable arguments.
+* A single match uses a local rule and a fresh access check. Multiple
+  matches allow an explicit `interfaceGuide` request to the person's own
+  Fleet machine. Only a fixed goal, candidate codes, approved group names
+  and verb categories reach the model. Neither task prose, field values,
+  records, identities nor measurement totals enter the question.
+* The model chooses one code from a closed schema. A stable sort separates
+  prompt order from visible order. An opaque revision covers the session,
+  account, available work, personal appearance revision and candidate sets.
+  Each poll rechecks access. Unavailable, stale or invalid responses leave
+  the current order intact. Back cancels the request. The deadline is 30
+  seconds. The normal Fleet queue and receipt rules still apply.
+
+Run `make test` and `make test-web`. With a disposable database and a
+Chromium executable in `BROWSER`, the following covers the signed-in
+comparison with a simulated worker on phone and desktop.
+
+```sh
+LIVE_RUN='^Test(FleetMachine|Fleet|AppDiscovery|DiscoverySwitch|DiscoveryActions)Live$' make test-live
+```
+
+For an optional synthetic model comparison, first run a cloud-disabled
+local runtime on loopback port 21434 with the recommended model installed.
+The test uses an in-memory queue, never a physical device pairing. It
+reports group positions, token counts and local inference times for two
+passes. The task targets are fixed before inference. Menu position alone
+cannot establish that a person completes a task faster.
+
+```sh
+MEMQL_GUIDE_MEASURE=local make test-fleet FLEET_TEST_FLAGS='-v -run ^TestLocalGuideComparison'
+```

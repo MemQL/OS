@@ -30,6 +30,7 @@ export function instant(value: string, f: Formats) {
 const validPeriod = (v: string | null): v is string =>
   !!v && ["day", "week", "month", "quarter", "twelve-months"].includes(v);
 export class Visit {
+  readonly layouts = new Map<string, { revision: string; subject: string }>();
   readonly pilot = new Pilot();
   private scope = "";
   private revision = 0;
@@ -48,6 +49,7 @@ export class Visit {
     this.revision++;
     this.scope = "";
     this.periods.clear();
+    this.layouts.clear();
     this.format = {};
   }
   // A direct URL may have bypassed the Home reads. Ignore late responses

@@ -40,6 +40,12 @@ func TestFleetMachineLive(t *testing.T) {
 				return
 			}
 			data := `{"ready":"yes"}`
+			if len(req.Messages) == 2 && strings.Contains(req.Messages[0].Content, "starting group") {
+				if strings.Contains(req.Messages[1].Content, "ownership") || strings.Contains(req.Messages[1].Content, "primaryEmail") || strings.Contains(req.Messages[1].Content, "evergreen") {
+					t.Error("private model input")
+				}
+				data = `{"edit":"g1"}`
+			}
 			if len(req.Messages) == 2 && strings.Contains(req.Messages[1].Content, "Classic") {
 				data = `{"edit":"preset-classic"}`
 			}
@@ -70,6 +76,9 @@ func runMachine(t *testing.T, runtime string, battery, simulateDelay bool, inspe
 	t.Setenv("MEMQL_FILE_STORAGE_DIR", t.TempDir())
 	t.Setenv("MEMQL_FLEET", "on")
 	t.Setenv("MEMQL_FLEET_PREVIEW", "on")
+	if simulateDelay {
+		t.Setenv("MEMQL_FLEET_GUIDE", "on")
+	}
 	_, identity, _ := startSourceTestNode(t, ctx, "identity")
 	t.Setenv("MEMQL_IDENTITY_VERIFIER_BASE_URL", "http://"+identity)
 	_, apiHTTP, api := startSourceTestNode(t, ctx, "bff")
@@ -121,6 +130,20 @@ func runMachine(t *testing.T, runtime string, battery, simulateDelay bool, inspe
 	}
 	if preview("ask", "")["state"] != "unavailable" {
 		t.Fatal("missing offline fallback")
+	}
+	if simulateDelay {
+		a := must("appForMe", fm{"app": "fleet"})
+		guide, ok := a["guide"].(map[string]any)
+		if !ok {
+			t.Fatal("no guide offer")
+		}
+		guideArgs := fm{"app": "fleet", "action": "ask", "goal": "explore", "revision": guide["revision"]}
+		if must("interfaceGuide", guideArgs)["state"] != "unavailable" {
+			t.Fatal("offline guide")
+		}
+		if _, ok := op("interfaceGuide", fm{"app": "fleet", "action": "ask", "goal": "explore", "revision": guide["revision"], "instruction": "extra"}); ok {
+			t.Fatal("extra prompt input")
+		}
 	}
 	appearanceBrowser(t, ctx, sites, apiHTTP, owner.token, "offline")
 	target, _ := url.Parse("http://" + sites)
@@ -188,6 +211,60 @@ func runMachine(t *testing.T, runtime string, battery, simulateDelay bool, inspe
 			})
 			if must("fleetAnswer", fm{"ticket": ticket})["refused"] != "not_allowed" {
 				t.Fatal("double collection")
+			}
+			if round == 1 && simulateDelay {
+				request := func(action, ticket string) fm {
+					result := must("appForMe", fm{"app": "fleet"})
+					guide, ok := result["guide"].(map[string]any)
+					if !ok {
+						t.Fatal("guide missing")
+					}
+					args := fm{"app": "fleet", "action": action, "goal": "explore", "revision": guide["revision"]}
+					if ticket != "" {
+						args["ticket"] = ticket
+					}
+					return must("interfaceGuide", args)
+				}
+				ticket, _ := request("ask", "")["ticket"].(string)
+				if ticket == "" {
+					t.Fatal("guide not queued")
+				}
+				until("group order", 32*time.Second, func() bool {
+					r := request("poll", ticket)
+					if r["state"] == "waiting" {
+						return false
+					}
+					if r["state"] != "suggested" || r["subject"] != "machine" {
+						t.Fatal("invalid suggestion", r["state"])
+					}
+					return true
+				})
+				if request("poll", ticket)["state"] != "unavailable" {
+					t.Fatal("replay")
+				}
+				// Changing the saved look in another tab invalidates a pending comparison.
+				original := must("appForMe", fm{"app": "fleet"})["guide"].(map[string]any)
+				stale, _ := request("ask", "")["ticket"].(string)
+				if stale == "" {
+					t.Fatal("stale test was not queued")
+				}
+				setDensity := func(density string) {
+					must("interfaceLookSet", fm{"accountId": "self", "look": "tidy", "kit": "evergreen", "density": density})
+				}
+				setDensity("compact")
+				stalePoll := fm{"app": "fleet", "action": "poll", "goal": "explore", "revision": original["revision"], "ticket": stale}
+				if must("interfaceGuide", stalePoll)["state"] != "unavailable" || must("interfaceLookRead", self)["density"] != "compact" {
+					t.Fatal("stale guide crossed personal revision")
+				}
+				setDensity("roomy")
+				if os.Getenv("BROWSER") != "" {
+					for _, mode := range []string{"phone", "desktop"} {
+						exerciseBrowser(t, ctx, sites, apiHTTP, owner.token, mode, "test/guide.live.ts", func() {}, false)
+					}
+				}
+				if must("interfaceLookRead", self)["density"] != "roomy" {
+					t.Fatal("automatic preference edit")
+				}
 			}
 			if round == 1 {
 				handle, _ := preview("ask", "")["ticket"].(string)

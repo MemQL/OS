@@ -49,6 +49,9 @@ import "./pieces.shared.test";
 import "./pieces.figures.test";
 
 import "./data.test";
+// Separate the heavy history suites with the renderer cases. A burst of
+// pushState and go requests can exhaust the browser's navigation budget.
+import "./guide.test";
 
 const results = await runAll();
 await fetch("/result", {
