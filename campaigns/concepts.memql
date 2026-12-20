@@ -192,6 +192,8 @@ concept delivery {
   senderIdentityId  string   @description("v1:campaigns:senderIdentity.id the message went out as.")
   templateRevision  datetime  @description("The revision (createdAt) of the template that was sent.")
   operationId       string   @description("The ACS operation id the message was posted under.")
+  providerStatus    enum("expanded", "failed", "quarantined", "filtered-spam", "delivered", "bounced", "suppressed")  @description("What the provider's delivery reports last settled of the message: the status of highest rank at its latest attempt, ranked expanded, then failed, quarantined and filtered-spam, then delivered, then bounced and suppressed. Empty until a report is recorded. It never changes status.")
+  providerAt        datetime  @description("When the provider made the attempt providerStatus reports. Empty with it.")
 
   @relationship(type="parent", field="ownerUserId", target=user, direction="outgoing")
   @relationship(type="references", field="recipientId", target=recipient, direction="outgoing")

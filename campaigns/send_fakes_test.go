@@ -71,6 +71,7 @@ var sendWrites = map[string]struct {
 	"recordCampaignSingleSend": {"singleSendReceipt", "receiptId", true},
 	"recordCampaignDelivery":   {"delivery", "", true},
 	"settleDeferredSingleSend": {"delivery", "deliveryId", false},
+	"recordProviderDelivery":   {"delivery", "deliveryId", false},
 	"advanceJourneyEnrollment": {"journeyEnrollment", "enrollmentId", false},
 	"recordJourneyDrain":       {"journey", "journeyId", false},
 	"enrollJourneyRecipient":   {"journeyEnrollment", "enrollmentId", true},
@@ -100,7 +101,7 @@ var sendWrites = map[string]struct {
 // sendServerOnly are the queries the engine answers only with internal
 // origin (@serverOnly).
 var sendServerOnly = map[string]bool{
-	"campaignSingleSendById": true, "providerDeliveryById": true, "journeyEnrollmentById": true,
+	"campaignSingleSendById": true, "providerDeliveryById": true, "reportedDeliveryById": true, "journeyEnrollmentById": true,
 	"failedEnrollmentsForJourney": true, "suppressionByDigest": true, "suppressionForOrganization": true,
 	"emailLinksForAccount": true,
 	// The drain's scans and reads.
@@ -359,7 +360,7 @@ func (e *sendEngine) read(s sendStatement) ([]map[string]any, error) {
 		// alone reads it, spelled as it wrote it.
 		row := get("singleSendReceipt", arg("receiptId"))
 		return one(row, row != nil && str(row, "ownerUserId") == s.user), nil
-	case "providerDeliveryById":
+	case "providerDeliveryById", "reportedDeliveryById":
 		return one(get("delivery", arg("deliveryId")), s.synthetic), nil
 	case "suppressionByDigest":
 		return one(get("suppression", str(s.args, "emailDigest")), s.synthetic), nil

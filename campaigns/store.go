@@ -840,6 +840,21 @@ func (s *Store) providerDelivery(ctx context.Context, id string) (map[string]any
 	return rows[0], nil
 }
 
+// reportedDeliveryByID reads one delivery row by id as the instance's
+// deliveries work, fresh, whoever wrote it: the row a provider's delivery
+// report records its outcome on. nil when there is none.
+func (s *Store) reportedDeliveryByID(ctx context.Context, id string) (map[string]any, error) {
+	instance, err := asInstance(ctx, "deliveries")
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.serverRows(instance, "reportedDeliveryById", map[string]any{"deliveryId": id})
+	if err != nil || len(rows) == 0 {
+		return nil, err
+	}
+	return rows[0], nil
+}
+
 // settleDelivery writes the outcome of one delivery row as the instance's
 // deliveries work (settleDeferredSingleSend), with the row's id and
 // organization as the permit.
@@ -849,6 +864,17 @@ func (s *Store) settleDelivery(ctx context.Context, id, account string, values m
 		return err
 	}
 	return s.write(instance, "settleDeferredSingleSend", id, account, values)
+}
+
+// recordProviderDelivery writes what the provider's delivery reports settled
+// of one delivery row as the instance's deliveries work
+// (recordProviderDelivery), with the row's id and organization as the permit.
+func (s *Store) recordProviderDelivery(ctx context.Context, id, account string, values map[string]any) error {
+	instance, err := asInstance(ctx, "deliveries")
+	if err != nil {
+		return err
+	}
+	return s.write(instance, "recordProviderDelivery", id, account, values)
 }
 
 // consentExists reports whether the consent event of one id is stored, read

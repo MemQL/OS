@@ -47,6 +47,8 @@ const usage = `os-deploy COMMAND [OPTIONS]
   domain     --id ID
   domain-remove --id ID
   email-connection --endpoint https://RESOURCE.communication.azure.com
+  email-feedback --account ID --subscription NAME --topic RESOURCE_ID
+  email-feedback-clear
   wholesale-settings --site ID --store ID --applications open|closed [--fields FILE]
   wholesale-applications --site ID --store ID [--limit N]
   wholesale-application --id ID [--reveal FIELD]
@@ -64,11 +66,24 @@ operator's token. Use TLS outside loopback. MEMQL_CA_FILE can name a private CA.
 Credential-revoke takes the ID that credential printed. A revoked credential
 is refused by every later fetch and poll, and it cannot be turned back on.
 Use MEMQL_REPO_TOKEN for credential, MEMQL_STOREFRONT_TOKEN for store and
-sandbox-store, and MEMQL_ACS_ACCESS_KEY for email-connection.
-Both store operations and email-connection require a signed-in instance owner.
+sandbox-store, MEMQL_ACS_ACCESS_KEY for email-connection, and
+MEMQL_ACS_FEEDBACK_SECRET for email-feedback.
+Both store operations and the email-connection and email-feedback commands
+require a signed-in instance owner.
 Sandbox-store only uses the staged testing binding. Sandbox returns the gated address.
 Email-connection sends no mail: it checks the key with one request to the
 resource, then seals the endpoint and the key in the instance.
+Email-feedback sets the receiver of the delivery reports Azure Event Grid
+posts for the resource to POST https://os.DOMAIN/email/events/azure: the
+organization whose send receipts the reports are matched in, the event
+subscription's name and the resource's id as its topic, sealed in the instance
+with the secret the subscription sends as Authorization: Bearer. It asks
+nothing of Azure and prints only the secret's fingerprint. The subscription
+must send the event type Microsoft.Communication.EmailDeliveryReportReceived
+in the Event Grid schema, with the static delivery attributes Authorization:
+Bearer SECRET, marked secret, and X-Memql-Email-Account: ID. Running it again
+replaces the receiver; email-feedback-clear clears it, and every report is
+refused from then on.
 
 Each command prints one JSON result. Review the exact revision and deployables
 from analyze before confirming its deploymentId. Confirm stages the candidate.
@@ -138,6 +153,7 @@ var commands = map[string]specification{
 	"settings": {"site file", ""}, "shopper-forms": {"site state", ""}, "sandbox-settings": {"site file", ""},
 	"domain-add": {"site hostname", ""}, "domains": {"site", ""}, "domain": {"id", ""}, "domain-remove": {"id", ""},
 	"email-connection": {"endpoint", ""}, "wholesale-settings": {"site store applications", "fields"},
+	"email-feedback": {"account subscription topic", ""}, "email-feedback-clear": {"", ""},
 	"wholesale-applications": {"site store", "limit"}, "wholesale-application": {"id", "reveal"},
 	"email-apply": {"account dir", ""}, "email-journey": {"id state", ""}, "email-retry": {"journey", "enrollment"}, "email-status": {"account", ""},
 	"email-link-key": {"", ""},
@@ -158,6 +174,7 @@ var secretVariables = map[string]string{
 	"store":            "MEMQL_STOREFRONT_TOKEN",
 	"sandbox-store":    "MEMQL_STOREFRONT_TOKEN",
 	"email-connection": "MEMQL_ACS_ACCESS_KEY",
+	"email-feedback":   "MEMQL_ACS_FEEDBACK_SECRET",
 }
 
 type command struct {
@@ -323,6 +340,10 @@ func (c command) perform(ctx context.Context, call deploycmd.Call, secret string
 		return deploycmd.DomainRemove(ctx, call, v["id"])
 	case "email-connection":
 		return deploycmd.EmailConnection(ctx, call, v["endpoint"], secret)
+	case "email-feedback":
+		return deploycmd.EmailFeedback(ctx, call, v["account"], v["subscription"], v["topic"], secret)
+	case "email-feedback-clear":
+		return deploycmd.EmailFeedbackClear(ctx, call)
 	case "wholesale-settings":
 		in := deploycmd.WholesaleSettingsInput{SiteID: v["site"], StoreID: v["store"], Open: v["applications"] == "open"}
 		if v["fields"] != "" {

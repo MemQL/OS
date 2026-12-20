@@ -520,3 +520,16 @@ query delivery providerDeliveryById {
   filter row => actor.isClusterOwner == true && row.id == args.deliveryId
   shape rowMessageStatusRef
 }
+
+/// One delivery row, by id, as a delivery report the provider sent about its message finds it: the
+/// organization and the address it was sent to, which the report must match, and what the provider
+/// last reported of it. The row keeps its writer and its organization, and the report comes from no
+/// person, so the instance reads it.
+@actor
+@serverOnly
+@cache(0)
+query delivery reportedDeliveryById {
+  args { deliveryId string! }
+  filter row => actor.isClusterOwner == true && row.id == args.deliveryId
+  shape rowReportedDelivery
+}

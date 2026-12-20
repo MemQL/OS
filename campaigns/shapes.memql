@@ -138,6 +138,17 @@ shape delivery rowMessageStatusRef {
  row.createdAt
 }
 
+/// A delivery row as a provider's delivery report reads it: the organization and the address it was
+/// sent to, and what the provider last reported of it.
+@row
+shape delivery rowReportedDelivery {
+ accountId
+ email
+ providerStatus
+ providerAt
+ row.createdAt
+}
+
 /// Every field of a site's newsletter configuration.
 @row
 shape newsletterBinding newsletterBindingFull {

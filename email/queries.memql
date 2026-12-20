@@ -25,3 +25,21 @@ query sendOperation emailPendingSendOperations {
   paginate 50
   shape emailSendOperationStored
 }
+
+/// The receipts of one account that hold a provider's message id: the receipt
+/// a delivery report names, which the receiver takes only when it is the one.
+/// The instance alone reads it; actor.userId cannot represent a receipt every
+/// node shares.
+@actor
+@serverOnly
+@cache(0)
+query sendOperation emailSendOperationByProviderId {
+  args {
+    accountId string!
+    providerMessageId string!
+  }
+  filter row => actor.isClusterOwner == true && row.accountId == args.accountId && row.providerMessageId == args.providerMessageId
+  sort "row.createdAt", "asc"
+  paginate 2
+  shape emailSendOperationStored
+}

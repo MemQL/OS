@@ -772,3 +772,53 @@ func TestEmailMoveRefusesAFileOthersCanRead(t *testing.T) {
 		}
 	}
 }
+
+// TestEmailFeedbackReadsTheSecretFromTheEnvironment: the receiver's secret is
+// never an argument. A command line that names one, or misses the account,
+// subscription or topic, is refused without repeating it, and with no
+// MEMQL_ACS_FEEDBACK_SECRET the command stops before it dials. Clearing takes
+// no option and no secret. Both are in the usage.
+func TestEmailFeedbackReadsTheSecretFromTheEnvironment(t *testing.T) {
+	const topic = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/test/providers/Microsoft.Communication/CommunicationServices/test"
+	for _, args := range [][]string{
+		{"email-feedback", "--account", "self", "--subscription", "s", "--topic", topic, "--secret", "sentinel"},
+		{"email-feedback", "--account", "self", "--subscription", "s"},
+		{"email-feedback", "--account", "self", "--topic", topic},
+		{"email-feedback", "--subscription", "s", "--topic", topic},
+		{"email-feedback-clear", "--account", "sentinel"},
+		{"email-feedback-clear", "sentinel"},
+	} {
+		if _, err := parseCommand(args); err == nil || strings.Contains(err.Error(), "sentinel") {
+			t.Errorf("%v: %v, want a usage error that does not repeat them", args, err)
+		}
+	}
+	c, err := parseCommand([]string{"email-feedback", "--account", "self", "--subscription", "s", "--topic", topic})
+	if err != nil || c.values["account"] != "self" || c.values["subscription"] != "s" || c.values["topic"] != topic {
+		t.Errorf("email-feedback parsed as %+v (%v)", c, err)
+	}
+	if _, err := parseCommand([]string{"email-feedback-clear"}); err != nil {
+		t.Errorf("email-feedback-clear: %v", err)
+	}
+	t.Setenv("MEMQL_ENDPOINT", "127.0.0.1:1")
+	t.Setenv("MEMQL_ACCESS_TOKEN", "fixture-operator-token")
+	t.Setenv("MEMQL_CA_FILE", "")
+	t.Setenv("MEMQL_ACS_FEEDBACK_SECRET", "")
+	if err := os.Unsetenv("MEMQL_ACS_FEEDBACK_SECRET"); err != nil {
+		t.Fatal(err)
+	}
+	err = run(t.Context(), []string{"email-feedback", "--account", "self", "--subscription", "s", "--topic", topic}, io.Discard)
+	if err == nil || err.Error() != "set MEMQL_ACS_FEEDBACK_SECRET for this operation" {
+		t.Errorf("with no secret in the environment the command answered %v, want set MEMQL_ACS_FEEDBACK_SECRET for this operation", err)
+	}
+	if _, needs := secretVariables["email-feedback-clear"]; needs {
+		t.Error("clearing reads a secret")
+	}
+	for _, line := range []string{
+		"email-feedback --account ID --subscription NAME --topic RESOURCE_ID",
+		"email-feedback-clear",
+	} {
+		if !strings.Contains(usage, "\n  "+line+"\n") {
+			t.Errorf("the usage has no line %q", line)
+		}
+	}
+}
