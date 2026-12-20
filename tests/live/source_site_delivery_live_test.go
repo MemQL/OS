@@ -222,6 +222,21 @@ func TestPackagePublicationLive(t *testing.T) {
 		if got := site(); got["candidateRef"] != refA || got["bundleRef"] != refB || got["status"] != "live" {
 			t.Fatal("old build did not remain private")
 		}
+		// The sandbox candidate must go through a publish review. Restoring
+		// from history cannot bypass that review by pointing to the same build.
+		selected := one("builtin deployableSection", map[string]any{"accountId": "self", "siteId": bare(siteID), "section": "history", "selection": bare(analysis["deploymentId"])})
+		for _, record := range selected["records"].([]any) {
+			if record.(map[string]any)["id"] == "restore" {
+				t.Fatal("rollback bypasses staged candidate review")
+			}
+		}
+		if !strings.Contains(fmt.Sprint(releasePage()["records"]), "Publish staged version") {
+			t.Fatal("missing publish review after recovery")
+		}
+		change("release", "", "recoverSandbox")
+		if got := site(); got["candidateRef"] != refB || got["bundleRef"] != refB {
+			t.Fatal("recovery did not reset the sandbox independently")
+		}
 		served("/", http.StatusOK, "revision b")
 	})
 	change("source", "", "automation")
