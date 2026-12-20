@@ -175,7 +175,7 @@
         {
           "id": "repository",
           "title": "Add repository",
-          "lead": "Use the repository address without credentials. For a private repository, select a saved connection.",
+          "lead": "Use the repository address without credentials. For private access, choose a saved GitHub connection. To add one, use os-deploy credential with your approved private setup, then reopen this form.",
           "facts": [
             {
               "id": "account",

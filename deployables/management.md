@@ -15,6 +15,17 @@ Open **Deployables** in the destination account and choose **Add repository**. T
 
 A new package starts with automatic builds off. Registration creates no website, starts no build and publishes nothing. Choose placement and deployment separately.
 
+## Check or recover a repository connection
+
+Open **Repository connection** as the package owner. You need account membership and content access, read access to Deployables, Pipelines and data, and the deploy and repositories grants. Switching connections also requires update access to data. Only your own active GitHub connections appear. An unavailable connection may have been revoked or may fall outside the first 50 saved choices.
+
+1. Choose **Check current connection** to verify the tracked branch or tag and record the latest revision. Reading the page alone makes no provider request.
+2. For a private repository, choose a saved connection. If a replacement is needed, use the existing private setup with `os-deploy credential --label NAME` as the same person on this instance. Supply secrets through the tool’s protected environment. Reopen the page and review the new choice. Never enter a token in a repository address or a label.
+3. For a public repository, you may choose **Use public access without a saved connection**. The system checks anonymous access before removing the package reference. Protected platform repositories require a saved connection with current provider write access.
+4. Confirm the change and reopen the page to check the current connection. A failed provider check leaves the prior connection in place. A changed choice or source requires a fresh review.
+
+The new connection applies to every website from this package. Verification leaves deployments and settings in place. Automatic builds retain their existing policy and may resume on the next scheduled check. Reconnecting an archived source leaves tracking paused. Finish active builds and hosted jobs before switching. The owner may recover a connection while an intact manual analysis awaits their confirmation. Recovery leaves that analysis pending and keeps all saved credentials intact.
+
 ## Pipelines and repository tracking
 
 Open **Pipelines and repository tracking** as the current repository owner with the Pipelines read grant and the repositories and deploy grants. The section identifies the existing repository and tracked ref. The latest package attempt supplies the saved manifest. A package failure shows its known phase and points to **Versions and builds**. A separate operator runner executes pipeline jobs.

@@ -83,3 +83,36 @@ test("hosted pipeline actions require the current tracking review in the same ac
     ], "one exact confirmation, no automatic retry or cross-account write");
   }
 });
+
+test("connection recovery uses the generated section review without accepting credentials", async () => {
+  const clock = fakePorts().clock;
+  const effect = "Verify the repository before switching all websites to Backup.";
+  const api = fakeApi({
+    myAccounts: rows({ sessionAccountId: "self", accounts: [{ accountId: "self" }] }),
+    deployableInventory: rows({ records: [{ id: "web", label: "Site" }] }),
+    deployableDetails: rows({ id: "web", sections: ["sourceConnection"] }),
+    deployableSection: rows({
+      id: "web", section: "sourceConnection", revision: "original",
+      facts: [{ id: "0", label: "Current connection", note: "Unavailable" }],
+      records: [{ id: "setConnection.2", label: "Use Backup", note: effect }],
+    }),
+    deployableChange: rows({ id: "web", applied: "setConnection.2" }),
+  });
+  const flow = generatedFlow(generatedRuntime, apps[0]!, api, { openHome() {}, signOut() {} }, { clock });
+  await settled();
+  async function act(action: string, item?: string) {
+    clock.advance(PAUSE_MS);
+    await flow.act(action, { connection: "unreviewed" }, item);
+  }
+  await act("inspect", "web");
+  await act("explore", "sourceConnection");
+  await act("choose", "setConnection.1");
+  same(flow.state().step, "section", "unknown choices are ignored");
+  await act("choose", "setConnection.2");
+  same(flow.state().step, "review", "recovery needs review");
+  same(flow.state().facts?.effect, effect, "shows scope");
+  await act("apply");
+  same(api.calls.filter((x) => x.startsWith("builtin deployableChange(")), [
+    'builtin deployableChange(accountId: "self", siteId: "web", section: "sourceConnection", operation: "setConnection.2", revision: "original")',
+  ], "only the reviewed position and revision go back");
+});

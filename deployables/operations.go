@@ -136,6 +136,12 @@ func (v *operationPage) apply(ctx context.Context, args map[string]any, p *publi
 		}
 		return map[string]any{"id": v.ID, "applied": op}, nil
 	}
+	if _, ok := cmd.fields["connection"].(pipelines.ConnectionReview); ok {
+		if err := applyConnection(ctx, p, cmd); err != nil {
+			return nil, err
+		}
+		return map[string]any{"id": v.ID, "applied": op}, nil
+	}
 	if v.Section == "tracking" {
 		if err := applyTracking(ctx, p, cmd, op); err != nil {
 			return nil, err
@@ -437,7 +443,7 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 				v.change(d, "remove."+key, "Remove "+siteText(d, "hostname"), "Stop serving this domain immediately. Its route and certificate will be removed.", "mutation removeCustomDomain", map[string]any{"domainId": domain})
 			}
 		}
-	case "source", "history", "buildSettings", "tracking":
+	case "source", "history", "buildSettings", "tracking", "sourceConnection":
 		pkg := siteText(s, "packageId")
 		if pkg == "" {
 			return nil, inventoryDenied
@@ -451,6 +457,14 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 		}
 		source := rows[0]
 		revision = append(revision, pkg, rowTime(source, "createdAt").UTC().Format(time.RFC3339Nano))
+		if section == "sourceConnection" {
+			rev, err := populateConnection(ctx, &r, v, source, s)
+			if err != nil {
+				return nil, err
+			}
+			revision = append(revision, rev...)
+			break
+		}
 		if section == "tracking" {
 			rev, err := r.sourceTracking(ctx, v, s, source)
 			if err != nil {

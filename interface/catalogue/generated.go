@@ -156,7 +156,7 @@ func (a readModel) contents() screen.Contents {
 			Facts:      reportFacts,
 			Figures:    &screen.Piece{ID: "overview-history", Label: "Website statistics", Empty: "Select a measure to compare websites."},
 			Collection: &screen.Collection{ID: "records", Label: "Results", Empty: "No results for this selection.", Actions: []screen.Action{action("inspect", "Open", "secondary"), action("traffic", "Statistics", "secondary"), action("drill", "View trend", "secondary")}}, Actions: []screen.Action{action("register", a.Registration.Title, "secondary"), action("next", "Next", "secondary"), action("first", "First page", "secondary"), refresh, home}},
-		{ID: "repository", Title: a.Registration.Title, Lead: "Use the repository address without credentials. For a private repository, select a saved connection.",
+		{ID: "repository", Title: a.Registration.Title, Lead: "Use the repository address without credentials. For private access, choose a saved GitHub connection. To add one, use os-deploy credential with your approved private setup, then reopen this form.",
 			Facts: []screen.Fact{{ID: "account", Label: "Account"}},
 			Fields: []screen.Field{
 				{ID: "package", Label: "Package ID", Kind: "text", Required: true, Validation: "packageId", Autofill: "off", Hint: "Use up to 64 letters, numbers, dashes or underscores."},

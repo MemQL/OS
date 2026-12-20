@@ -134,6 +134,7 @@
       { "id": "release", "label": "Production and sandbox" },
       { "id": "history", "label": "Versions and builds", "detail": "Build attempt" },
       { "id": "source", "label": "Source and automation" },
+      { "id": "sourceConnection", "label": "Repository connection" },
       { "id": "tracking", "label": "Pipelines and repository tracking" },
       { "id": "buildSettings", "label": "Build settings" },
       { "id": "domains", "label": "Domains and verification" },
