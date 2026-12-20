@@ -76,7 +76,7 @@ func init() {
 	},
 		ID: "interface", RecordType: "screen", ValidRecord: func(id string) bool { _, ok := catalogue.Screen(id); return ok }, Inspect: inspectScreen, Domain: "interface", Provider: PluginName, Name: "Interface", Purpose: "Manage appearance and screen choices.", Resource: "app:interface",
 		Check:    func(ctx context.Context, r discovery.Request) bool { return interfaceAccess(ctx, r, false) },
-		Excluded: map[string]string{"myApps": "discovery infrastructure", "appForMe": "discovery infrastructure", "appDiscoveryGaps": "discovery infrastructure"}, Tasks: tasks})
+		Excluded: map[string]string{"interfaceChanges": "discovery infrastructure", "myApps": "discovery infrastructure", "appForMe": "discovery infrastructure", "appDiscoveryGaps": "discovery infrastructure"}, Tasks: tasks})
 }
 
 func screenOptions(context.Context, discovery.Request) []discovery.Variant {

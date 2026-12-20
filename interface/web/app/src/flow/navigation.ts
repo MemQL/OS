@@ -94,6 +94,10 @@ export function homeNavigation(
   let capture: (() => void) | undefined;
   const drafts = new Map<string, Draft>();
   let module: Actions | undefined;
+  let data: import("./data").DataManager | undefined;
+  let notify: ((id?: string) => void) | undefined;
+  let slow: number | undefined;
+  let destinationRead = new AbortController();
   let attempts = 0;
   async function actions() {
     const url = attempts ? "/actions.js?retry=" + attempts : "/actions.js";
@@ -199,6 +203,7 @@ export function homeNavigation(
 
   function render(page: Page, entry: Entry, mine: number, next?: string) {
     if (!live(mine)) return;
+    if (page.step !== "loading") clearTimeout(slow);
     const list = page.choices;
     const query = entry.filter?.trim().toLocaleLowerCase();
     const matched = list?.filter((c) => !query || c.label.toLocaleLowerCase().includes(query));
@@ -229,6 +234,10 @@ export function homeNavigation(
       }
       if (start || entry.cursors?.length) actions.push(button("previous", "Previous"));
       if (start + size < matched.length || next) actions.push(button("next", "Next"));
+    }
+    if (page.step === "records") {
+      step.notices = data!.notices;
+      actions.push(button("refresh", "Refresh"));
     }
     if (page.step === "problem") actions.push(button("retry", "Try again", "primary"));
     if (page.launch && launch.has(page.launch))
@@ -282,6 +291,8 @@ export function homeNavigation(
         if (!live(mine) || waiting) return;
         if (does === "back") return back();
         if (does === "retry") return void read();
+        if (does === "refresh") return data?.refresh(true);
+        if (page.step === "records" && data?.offline) return;
         if (does === "launch" && page.launch) {
           const go = launch.get(page.launch)?.open;
           if (!go) return;
@@ -310,12 +321,24 @@ export function homeNavigation(
         } else return;
         entry.focus = undefined;
         entry.top = entry.scroll = 0;
-        void read();
+        void read(true);
       },
       { mode: view.mode },
     );
+    if (page.step === "records")
+      notify = (id) => {
+        if (live(mine))
+          drawing?.update({
+            ...state,
+            values: drawing.values?.() ?? state.values,
+            notice: id ? { id } : undefined,
+            off: id === "offline" ? ["refresh", "filter", "next", "previous"] : undefined,
+            items: id === "offline" ? state.items?.map((row) => ({ ...row, off: ["open"] })) : state.items,
+          });
+      };
     options.title((page.step === "record" ? "Selected record" : step.title) + " · " + view.brand.name);
     if (page.step !== "loading") restore(entry, choices);
+    return choices?.map((c) => c.key) ?? [];
   }
 
   // Bind a checked form to the same view, browser trail and return target
@@ -329,6 +352,8 @@ export function homeNavigation(
       drafts,
       review: entry.review,
       validate: formProblems,
+      offline: () => data!.offline,
+      invalidate: () => data!.invalidate(target.app),
       live: () => live(mine) && !waiting,
       authorized: async () => {
         const now = await directory(api);
@@ -353,6 +378,7 @@ export function homeNavigation(
         else back(index - at);
       },
       draw: (step, values, facts, act, leave) => {
+        clearTimeout(slow);
         const contents = { screen: "os/apps", format: 1, steps: [step] };
         const arrangement = fallbackArrangement(contents);
         arrangement.options.width = "medium";
@@ -377,7 +403,13 @@ export function homeNavigation(
     };
   }
 
-  async function read() {
+  async function read(local = false) {
+    clearTimeout(slow);
+    destinationRead.abort();
+    destinationRead = new AbortController();
+    const { signal } = destinationRead;
+    data?.leave(local);
+    notify = undefined;
     capture?.();
     capture = undefined;
     const mine = ++generation;
@@ -392,7 +424,7 @@ export function homeNavigation(
     if (!target) {
       if (trail?.index) return reset({ token, entries, index: 0, scope });
       try {
-        const answer = await directory(api);
+        const answer = await directory(api, signal);
         if (!live(mine)) return;
         if (scope && answer.scope !== scope) return reset();
         scope = answer.scope;
@@ -410,34 +442,77 @@ export function homeNavigation(
     }
     // Remove the previous drawing before awaiting authorization. A slow
     // answer must not repaint after Back, a newer selection or sign-out.
-    render({ step: "loading", title: "Loading", path: "Home / Apps" }, entry, mine);
+    drawing?.destroy();
+    drawing = undefined;
+    mounted = false;
+    slow = window.setTimeout(
+      () => render({ step: "loading", title: "Loading", path: "Home / Apps" }, entry, mine),
+      180,
+    );
     try {
-      const { destination, records, edit } = module ?? (await actions());
+      const { destination, observeRecords, preserve, DataManager, edit } = module ?? (await actions());
       if (!live(mine)) return;
-      const app = await describe(api, target.app, scope);
+      data ??= new DataManager(scope);
+      const app = await describe(api, target.app, scope, undefined, signal);
       if (!live(mine)) return;
       if (!app) return reset();
-      const selected = target.record ? await describe(api, target.app, scope, target.record) : undefined;
+      const selected = target.record ? await describe(api, target.app, scope, target.record, signal) : undefined;
       if (!live(mine)) return;
       if (target.record && !selected) return reset();
       if (target.list && !target.record) {
-        const result = await records(api, app, target, entry.cursors?.at(-1));
-        if (!live(mine)) return;
-        const checked = await describe(api, target.app, scope);
-        if (!live(mine)) return;
-        if (!checked || !checked.tasks.some((t) => t.id === target.list)) return reset();
-        if (result.next && entry.cursors?.includes(result.next)) throw new Error();
-        render(
-          {
-            step: "records",
-            title: "Select " + (/^[aeiou]/i.test(target.subject!) ? "an " : "a ") + target.subject,
-            path: "Home / " + app.name,
-            choices: result.choices,
+        let keys: string[] | undefined;
+        observeRecords(api, data, app, target, entry.cursors?.at(-1), !local, {
+          describe: (signal) => describe(api, target.app, scope, undefined, signal),
+          denied: () => {
+            if (live(mine)) reset();
           },
-          entry,
-          mine,
-          result.next,
-        );
+          status: (id) => notify?.(id),
+          failed: (reason) => {
+            if (reason === "denied") {
+              drafts.clear();
+              render(
+                {
+                  step: "forbidden",
+                  title: "Access has changed",
+                  path: problem.path,
+                  lead: "This list is no longer available to you. Go back to see what you can open.",
+                },
+                entry,
+                mine,
+              );
+            } else
+              render(
+                reason
+                  ? {
+                      ...problem,
+                      title: reason === "offline" ? "You’re offline" : "Unable to refresh this list",
+                      lead: "This list will retry automatically when the connection is available.",
+                    }
+                  : problem,
+                entry,
+                mine,
+              );
+          },
+          show(choices, next) {
+            if (!live(mine) || waiting) return;
+            if (next && entry.cursors?.includes(next)) throw Error();
+            const draw = () =>
+              (keys =
+                render(
+                  {
+                    step: "records",
+                    title: "Select " + (/^[aeiou]/i.test(target.subject!) ? "an " : "a ") + target.subject,
+                    path: "Home / " + app.name,
+                    choices,
+                  },
+                  entry,
+                  mine,
+                  next,
+                ) ?? []);
+            if (keys) preserve(host, keys, draw);
+            else draw();
+          },
+        });
       } else {
         const page = destination(app, target, selected);
         if (page?.step === "app") {
@@ -445,7 +520,7 @@ export function homeNavigation(
           const id = needsSite ? "deployables" : app.id;
           const route = launch.get(id);
           if (route && apps.some((a) => a.id === id)) {
-            const source = needsSite ? await describe(api, id, scope) : app;
+            const source = needsSite ? await describe(api, id, scope, undefined, signal) : app;
             if (!live(mine)) return;
             if (!source) return reset();
             if (
@@ -462,7 +537,7 @@ export function homeNavigation(
           }
         }
         // A grant may have changed while the earlier response was in flight.
-        const now = await directory(api);
+        const now = await directory(api, signal);
         if (!live(mine)) return;
         if (now.scope !== scope || !now.apps.some((a) => a.id === app.id)) return reset();
         if (page?.launch && !now.apps.some((a) => a.id === page.launch)) page.launch = undefined;
@@ -482,7 +557,7 @@ export function homeNavigation(
     // Refresh available launch destinations before returning from a
     // separate screen. Never rely on a saved permission or old label.
     const mine = ++generation;
-    void directory(api)
+    void directory(api, destinationRead.signal)
       .then((now) => {
         if (!live(mine)) return;
         if (now.scope !== scope) return reset();
@@ -501,6 +576,9 @@ export function homeNavigation(
     destroy() {
       stopped = true;
       capture = undefined;
+      clearTimeout(slow);
+      destinationRead.abort();
+      data?.close();
       drafts.clear();
       if (token) {
         window.removeEventListener("popstate", pop);

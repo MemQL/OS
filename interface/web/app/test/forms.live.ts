@@ -69,6 +69,18 @@ async function verify() {
     if (!host.textContent?.includes("Updated sample")) throw Error();
     await press("Back");
     await press("List audiences");
+    await at("records");
+    phase = "second writer";
+    const saved = await port.call("campaignSaveAudience", {
+      accountId: "self",
+      audienceId: "external",
+      name: "External update",
+      confirmation: "required",
+      status: "active",
+      expectedVersion: "new",
+    });
+    if (saved.kind !== "rows") throw Error();
+    await wait("live list update", () => !!host.textContent?.includes("External update"));
     await press("Updated sample");
     await press("Edit");
     await at("edit");

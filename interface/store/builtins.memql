@@ -168,3 +168,13 @@ builtin appForMe {
 @executor("integration.interfaceStore.appDiscoveryGaps")
 @requiresCapability("execute", "app:interface")
 builtin appDiscoveryGaps { }
+
+/// Wait for a change to a reviewed list in this session. Returns an opaque revision only.
+@sdk
+@executor("integration.interfaceStore.interfaceChanges")
+@requiresCapability("read", "app:interface")
+builtin interfaceChanges {
+  scope string! @description("The current session and access scope from myApps.")
+  operation string! @description("The reviewed list currently being viewed.")
+  after string @description("Previous revision. Omit to get an initial revision immediately.")
+}

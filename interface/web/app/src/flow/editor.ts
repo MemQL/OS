@@ -26,6 +26,8 @@ export interface EditorHost {
   review?: string;
   validate: typeof formProblems;
   live(): boolean;
+  offline(): boolean;
+  invalidate(): void;
   authorized(): Promise<boolean>;
   describe(record?: RecordRef): Promise<Description | undefined>;
   draw(
@@ -188,9 +190,12 @@ export async function edit(host: EditorHost): Promise<boolean> {
       {
         id: "recovery",
         title: unknown ? "Check whether your changes were saved" : "Review your changes",
-        lead: unknown
-          ? "The result could not be verified. Check the record before trying again. Your change will not be sent again automatically."
-          : "The change could not be saved. Go back to check your entries and review them again.",
+        lead:
+          host.offline() && !unknown
+            ? "You’re offline. Go back when reconnected and review your changes again. Nothing was sent."
+            : unknown
+              ? "The result could not be verified. Check the record before trying again. Your change will not be sent again automatically."
+              : "The change could not be saved. Go back to check your entries and review them again.",
         facts: show ? labels : [],
         actions: unknown ? [back, button("check", "Check result", "primary"), cancel] : [back, cancel],
       },
@@ -210,6 +215,7 @@ export async function edit(host: EditorHost): Promise<boolean> {
   async function perform(check: boolean) {
     if (busy || draft.pending || !current()) return;
     if (!check && (!host.review || draft.review !== host.review || issues(draft.values).size)) return;
+    if (host.offline()) return recovery(check, false);
     busy = true;
     saving(check ? "Checking the record" : "Checking your access");
     let sent = false;
@@ -240,11 +246,14 @@ export async function edit(host: EditorHost): Promise<boolean> {
       if (!fresh) return host.reset();
       if (fresh.effect !== c.effect || JSON.stringify(fresh.fields) !== JSON.stringify(fields)) return host.reset();
       if (fresh.version !== draft.version) return await conflict(now);
+      if (host.offline()) return recovery(false, false);
       draft.review = undefined;
       draft.pending = true;
       sent = true;
       saving("Saving changes");
-      const result = await fresh.save(api, accountId, id, draft.values);
+      // Even a lost reply may have committed. Invalidate before any
+      // redirect, including when the caller left during this request.
+      const result = await fresh.save(api, accountId, id, draft.values).finally(host.invalidate);
       if (!current()) return;
       if (result.kind === "rows" && result.rows.length === 1 && fresh.accepted(result.rows[0]!, id, draft.values))
         return finish();

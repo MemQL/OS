@@ -149,12 +149,15 @@ export function httpApi(
   const timeoutMs = options?.timeoutMs ?? API_TIMEOUT_MS;
 
   /** Sends the call once: its outcome, or "renew" on a 401. */
-  async function once(query: string): Promise<ApiOutcome | "renew"> {
+  async function once(query: string, signal?: AbortSignal, limit = timeoutMs): Promise<ApiOutcome | "renew"> {
     const headers: Record<string, string> = { "Content-Type": "application/json" };
     const bearer = token();
     if (bearer) headers["Authorization"] = `Bearer ${bearer}`;
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    if (signal?.aborted) return UNREACHABLE;
+    const abort = () => controller.abort();
+    signal?.addEventListener("abort", abort);
+    const timer = setTimeout(abort, limit);
     try {
       let response: Response;
       try {
@@ -179,11 +182,13 @@ export function httpApi(
       return answered(body);
     } finally {
       clearTimeout(timer);
+      signal?.removeEventListener("abort", abort);
     }
   }
 
-  async function run(query: string, onceOnly = false): Promise<ApiOutcome> {
-    const first = await once(query);
+  async function run(query: string, onceOnly = false, signal?: AbortSignal): Promise<ApiOutcome> {
+    const first = await once(query, signal);
+    if (signal?.aborted) return UNREACHABLE;
     if (first !== "renew") return first;
     let renewed: Result<unknown>;
     try {
@@ -191,6 +196,7 @@ export function httpApi(
     } catch {
       return UNREACHABLE;
     }
+    if (signal?.aborted) return UNREACHABLE;
     if (!renewed.ok) {
       const f = renewed.failure;
       if (f.kind === "unreachable") return UNREACHABLE;
@@ -199,12 +205,24 @@ export function httpApi(
     // Reauthorize reviewed changes in the form after a refresh. Never
     // submit the reviewed operands under a different session automatically.
     if (onceOnly) return { kind: "refused", code: "SessionChanged", reference: "" };
-    const second = await once(query);
+    const second = await once(query, signal);
+    if (signal?.aborted) return UNREACHABLE;
     return second === "renew" ? SIGNED_OUT : second;
   }
 
   return {
-    call: async (name, args) => run(render("builtin", name, args), name === "campaignSaveAudience" || name === "fleetRename"),
-    query: async (name, args) => run(render("query", name, args)),
+    // Long waits never initiate session renewal. A failed wait causes
+    // the observing screen to reauthorize via its ordinary reads.
+    changes: async (operation, scope, after, signal) => {
+      const response = await once(
+        render("builtin", "interfaceChanges", { scope, operation, ...(after ? { after } : {}) }),
+        signal,
+        after ? 16000 : 3500,
+      );
+      return response === "renew" ? UNREACHABLE : response;
+    },
+    call: async (name, args, signal) =>
+      run(render("builtin", name, args), name === "campaignSaveAudience" || name === "fleetRename", signal),
+    query: async (name, args, signal) => run(render("query", name, args), false, signal),
   };
 }

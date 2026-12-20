@@ -44,6 +44,8 @@ import "./pickagain.test";
 import "./pieces.shared.test";
 import "./pieces.figures.test";
 
+import "./data.test";
+
 const results = await runAll();
 await fetch("/result", {
   method: "POST",

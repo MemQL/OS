@@ -99,10 +99,12 @@ export type ApiOutcome =
 
 /** The instance's API, as the signed-in person. */
 export interface ApiPort {
+  /** Optional cancellable wait for a reviewed projection revision. */
+  changes?(operation: string, scope: string, after: string, signal: AbortSignal): Promise<ApiOutcome>;
   /** Runs `builtin <name>(<args>)`. */
-  call(name: string, args?: Record<string, string | number>): Promise<ApiOutcome>;
+  call(name: string, args?: Record<string, string | number>, signal?: AbortSignal): Promise<ApiOutcome>;
   /** Runs `query <name>`. */
-  query(name: string, args?: Record<string, string | number>): Promise<ApiOutcome>;
+  query(name: string, args?: Record<string, string | number>, signal?: AbortSignal): Promise<ApiOutcome>;
 }
 
 export interface Ports {

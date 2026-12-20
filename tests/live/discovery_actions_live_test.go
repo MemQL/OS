@@ -151,8 +151,15 @@ func TestDiscoveryActionsLive(t *testing.T) {
 	}
 	scope := func() string { return navigationScope(t, discoveryRead(t, ctx, developer, "myApps", nil)) }
 	prior := scope()
+	watch := fm{"operation": "templatesForAccount", "scope": prior}
+	const changes = "interfaceChanges"
+	if navigationScope(t, discoveryRead(t, ctx, developer, changes, watch)) != prior {
+		t.Fatal("wrong feed scope")
+	}
 	undo := grant("app:fleet/manage")
 	allowed := scope()
+	discoveryDenied(t, ctx, developer, changes, watch)
+	discoveryDenied(t, ctx, owner, changes, watch)
 	if prior == allowed {
 		t.Error("grant did not invalidate navigation")
 	}
@@ -222,7 +229,10 @@ func TestDiscoveryActionsLive(t *testing.T) {
 	if _, err := owner.queries.ExecuteNamed(ctx, op, call(t, "builtin "+op, bad)); err == nil {
 		t.Error("unpublishable template accepted")
 	}
+	watch["scope"] = scope()
+	discoveryRead(t, ctx, developer, changes, watch)
 	owner.mustRows(t, ctx, "groupMemberRemove", call(t, "builtin groupMemberRemove", fm{"groupId": "acct-self", "userId": "developer-one"}))
+	discoveryDenied(t, ctx, developer, changes, watch)
 	discoveryDenied(t, ctx, developer, "appForMe", selected)
 	discoveryDenied(t, ctx, developer, "appForMe", fleet)
 }

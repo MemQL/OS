@@ -139,3 +139,33 @@ the selected audience or machine label. The argument stays optional for
 existing callers. A matching fingerprint never grants permission. The
 audience save still uses the existing sequence of domain mutations, so a
 failure after one mutation can require a fresh comparison.
+
+## Observing a list
+
+The signed-in directory creates one in-memory data manager per visit.
+Only the seven reviewed record pickers in `flow/actions.ts` can reuse data.
+They retain only the projected choices and next cursor. The key includes the
+verified scope, app, current offer revision, operation, channel, projection
+version and ordered request arguments. A local filter and local page use
+the same projection. Server filters and cursors must go in the arguments.
+Identical reads share pending work. Keep at most 16 pages and reuse a
+completed read for at most 15 seconds. Recheck access around every read.
+Back, Refresh, reconnect and foregrounding force a new read.
+
+The `interfaceChanges` builtin accepts the current scope, one reviewed
+list operation and an optional previous revision. It derives the account
+from the caller. For the first page of audiences, templates, journeys and
+sender identities, it compares only the visible projection and returns a
+scoped revision. With a matching revision it waits up to ten seconds. An
+Engine change wakes observers to recheck the caller and compare again.
+A hidden change alone cannot complete the wait. The deadline reconciles
+missed changes. Never use a revision to authorize a call.
+
+A visible directory list has one observer. Branding, Deployables and Fleet
+use a 30-second refresh while visible. Hidden tabs release pending work.
+Resume by checking access and reading again. A temporary network failure
+marks the current list stale and retries reads with increasing delays
+up to 30 seconds. A refusal removes the list. Offline changes are never
+queued. An attempted submission invalidates that app's projections even
+if the response is lost. Dedicated workflows keep their own authorization,
+sensitive data and refresh behavior.

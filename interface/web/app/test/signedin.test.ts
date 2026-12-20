@@ -2043,3 +2043,6 @@ test("MI3 late refusal after an access change cannot expose the previous draft",
     await p.stop();
   }
 });
+
+// Fixtures for the shared data lifecycle tests.
+export { navigatorAt, catalogue, campaigns, described, listTask, until, formSite };

@@ -34,6 +34,7 @@ interface Workflow {
   title: string;
 }
 export interface Description extends App {
+  revision: string;
   tasks: Task[];
   workflows: Workflow[];
 }
@@ -87,8 +88,8 @@ function answer(result: ApiOutcome) {
   return { scope: row.scope, row };
 }
 
-export async function directory(api: ApiPort) {
-  const { scope, row } = answer(await api.call("myApps"));
+export async function directory(api: ApiPort, signal?: AbortSignal) {
+  const { scope, row } = answer(await api.call("myApps", undefined, signal));
   const apps = (row.apps === undefined ? [] : row.apps) as App[];
   if (!Array.isArray(apps) || !apps.every(summary) || !distinct(apps)) throw new Error();
   return { scope, apps };
@@ -99,8 +100,12 @@ export async function describe(
   app: string,
   scope: string,
   record?: RecordRef,
+  signal?: AbortSignal,
 ): Promise<Description | undefined> {
-  const { scope: now, row } = answer(await api.call("appForMe", { app, ...record }));
+  const result = await api.call("appForMe", { app, ...record }, signal);
+  if (result.kind === "unreachable") throw new DOMException("Connection interrupted", "NetworkError");
+  if (result.kind === "refused") return;
+  const { scope: now, row } = answer(result);
   if (scope !== now) return;
   const a = row.app as Description;
   const workflows = a?.workflows ?? [];
@@ -116,5 +121,5 @@ export async function describe(
   )
     throw new Error();
   // Never keep input defaults, proofs, fixed operands or the raw response in history.
-  return { ...a, workflows };
+  return { ...a, workflows, revision: row.revision as string };
 }

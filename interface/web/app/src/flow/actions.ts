@@ -2,6 +2,8 @@
 // input and output contracts. Neither path evaluates a supplied operation.
 import type { ApiPort } from "../ports";
 import type { Choice, Description, Page, Target, Task } from "./destinations";
+import { DataManager } from "./data";
+export { DataManager };
 export { edit } from "./editor";
 import { contract } from "./contracts";
 type Row = Record<string, unknown>;
@@ -16,10 +18,11 @@ interface Picker {
   kind: string;
   channel: "query" | "builtin";
   label: string;
+  observe?: boolean;
   container?: string;
   key?: string;
 }
-const campaign = (kind: string, label = "name"): Picker => ({ kind, channel: "query", label });
+const campaign = (kind: string, label = "name"): Picker => ({ kind, channel: "query", label, observe: true });
 const lists = new Map<string, Picker>([
   ["campaigns.audiences", campaign("audience")],
   ["campaigns.templatesForAccount", campaign("template")],
@@ -35,46 +38,79 @@ function picker(app: string, t: Task) {
   return t.intent === "list" && known?.channel === t.channel ? known : undefined;
 }
 
-export async function records(api: ApiPort, app: Description, target: Target, after?: string) {
+function observedOperation(app: Description, target: Target) {
+  const t = app.tasks.find((t) => t.id === target.list && t.subject === target.subject);
+  const adapter = t && picker(app.id, t);
+  if (!adapter || !t) throw Error();
+  return adapter.observe ? t.operation : undefined;
+}
+
+async function records(
+  api: ApiPort,
+  app: Description,
+  target: Target,
+  data: DataManager,
+  fresh: boolean,
+  signal: AbortSignal,
+  after?: string,
+) {
   const task = app.tasks.find((t) => t.id === target.list && t.subject === target.subject);
   const spec = task && picker(app.id, task);
   if (!task || !spec) throw new Error();
   const args: Record<string, string> = {};
   if (spec.kind !== "machine") {
-    const accounts = await api.call("myAccounts");
+    const accounts = await api.call("myAccounts", undefined, signal);
+    if (signal.aborted || accounts.kind === "unreachable")
+      throw new DOMException("Connection interrupted", "NetworkError");
     if (accounts.kind !== "rows" || !accounts.rows.length) throw new Error();
     const current = accounts.rows[0]?.sessionAccountId;
     if (!valid(current)) throw new Error();
     args.accountId = current;
   }
   if (after && spec.kind === "website") args.after = after;
-  const result = await api[spec.channel === "builtin" ? "call" : "query"](task.operation, args);
-  if (result.kind !== "rows") throw new Error();
-  const head = result.rows[0];
-  const rows = (spec.container ? head?.[spec.container] : result.rows) as Row[];
-  if (!Array.isArray(rows)) throw new Error();
-  const seen = new Set<string>();
-  const choices: Choice[] = [];
-  for (const row of rows) {
-    const agent = spec.kind === "machine" ? (row.agent as Row | undefined) : undefined;
-    const raw = row[spec.key ?? "id"] ?? agent?.ID ?? agent?.id;
-    const id = typeof raw === "string" ? raw.replace(/^v\d+:[a-z0-9/]+:[A-Za-z0-9_]+:/, "") : undefined;
-    if (!id || !/^[\w.-]{1,128}$/.test(id) || seen.has(id)) throw new Error();
-    seen.add(id);
-    const label = row[spec.label];
-    choices.push({
-      key: id,
-      label: text(label) ? label : "Unnamed " + spec.kind,
-      note: text(row.status) ? row.status : undefined,
-      target: {
-        ...target,
-        recordLabel: text(label) ? label : undefined,
-        record: { recordId: id, recordType: spec.kind },
-      },
-    });
-  }
-  const next = spec.kind === "website" && text(head?.next) ? head.next : undefined;
-  return { choices, next };
+  if (signal.aborted) throw new DOMException("Connection interrupted", "NetworkError");
+  return data.read(
+    {
+      app: app.id,
+      operation: task.operation,
+      channel: task.channel,
+      revision: app.revision,
+      projection: "choices/v1/" + task.id + "/" + spec.kind,
+      args,
+    },
+    async (current) => {
+      const result = await api[spec.channel === "builtin" ? "call" : "query"](task.operation, args, current);
+      if (result.kind === "unreachable") throw new DOMException("Connection interrupted", "NetworkError");
+      if (result.kind === "refused") throw new DOMException("Access denied", "NotAllowedError");
+      if (result.kind !== "rows") throw new Error();
+      const head = result.rows[0];
+      const rows = (spec.container ? head?.[spec.container] : result.rows) as Row[];
+      if (!Array.isArray(rows)) throw new Error();
+      const seen = new Set<string>();
+      const choices: Choice[] = [];
+      for (const row of rows) {
+        const agent = spec.kind === "machine" ? (row.agent as Row | undefined) : undefined;
+        const raw = row[spec.key ?? "id"] ?? agent?.ID ?? agent?.id;
+        const id = typeof raw === "string" ? raw.replace(/^v\d+:[a-z0-9/]+:[A-Za-z0-9_]+:/, "") : undefined;
+        if (!id || !/^[\w.-]{1,128}$/.test(id) || seen.has(id)) throw new Error();
+        seen.add(id);
+        const label = row[spec.label];
+        choices.push({
+          key: id,
+          label: text(label) ? label : "Unnamed " + spec.kind,
+          note: text(row.status) ? row.status : undefined,
+          target: {
+            ...target,
+            recordLabel: text(label) ? label : undefined,
+            record: { recordId: id, recordType: spec.kind },
+          },
+        });
+      }
+      const next = spec.kind === "website" && text(head?.next) ? head.next : undefined;
+      return { choices, next };
+    },
+    fresh,
+  );
 }
 
 function consequence(t: Task) {
@@ -210,4 +246,87 @@ export function destination(a: Description, target: Target, selected?: Descripti
     path: sensitive ? context : record ? path + " / " + topic : path,
     choices,
   };
+}
+
+// Run the same access checks before and after each projection, even for
+// cache hits. Only a connectivity failure may retain the current drawing.
+export function observeRecords(
+  api: ApiPort,
+  data: DataManager,
+  app: Description,
+  target: Target,
+  after: string | undefined,
+  fresh: boolean,
+  view: {
+    describe: (signal: AbortSignal) => Promise<Description | undefined>;
+    show: (choices: Choice[], next?: string) => void;
+    status: (id?: string) => void;
+    denied: () => void;
+    failed: (reason?: string) => void;
+  },
+) {
+  const operation = observedOperation(app, target);
+  let last = "";
+  data.observe(
+    {
+      api,
+      app: app.id,
+      operation,
+      status(id) {
+        if (!last && (id === "stale" || id === "offline")) view.failed(id);
+        else view.status(id);
+      },
+      async load(force, signal) {
+        try {
+          const current = await view.describe(signal);
+          if (signal.aborted) return;
+          if (!current || observedOperation(current, target) !== operation) return view.denied();
+          const result = await records(api, current, target, data, force, signal, after);
+          if (signal.aborted) return;
+          const checked = await view.describe(signal);
+          if (signal.aborted) return;
+          if (!checked || checked.revision !== current.revision || observedOperation(checked, target) !== operation)
+            return view.denied();
+          const snapshot = JSON.stringify(result);
+          if (last === snapshot) return;
+          view.show(result.choices, result.next);
+          last = snapshot;
+        } catch (error) {
+          if (signal.aborted) return;
+          if (error instanceof DOMException && error.name === "NetworkError") throw error;
+          data.leave();
+          data.invalidate(app.id);
+          view.failed(error instanceof DOMException && error.name === "NotAllowedError" ? "denied" : undefined);
+        }
+      },
+    },
+    fresh,
+  );
+}
+
+// Keep unsubmitted input and focus during a background update. Match
+// record buttons by stable identity even if a different row moved into place.
+export function preserve(host: HTMLElement, keys: string[], redraw: () => string[]) {
+  const field = host.querySelector<HTMLInputElement>('input[name="filter"]');
+  const focus = document.activeElement;
+  const item = focus?.closest<HTMLElement>("li[data-item]");
+  const key = item ? keys[Number(item.dataset.item)] : undefined;
+  const action = focus?.closest("button")?.textContent;
+  const scroll = host.scrollTop,
+    top = window.scrollY;
+  const next = redraw();
+  const replacement = host.querySelector<HTMLInputElement>('input[name="filter"]');
+  if (field && replacement) {
+    replacement.value = field.value;
+    replacement.setSelectionRange(field.selectionStart, field.selectionEnd);
+  }
+  if (focus === field) replacement?.focus({ preventScroll: true });
+  else if (key)
+    host.querySelector<HTMLElement>('li[data-item="' + next.indexOf(key) + '"] button')?.focus({ preventScroll: true });
+  else if (action)
+    Array.from(host.querySelectorAll("button"))
+      .find((b) => b.textContent === action && !b.closest("li"))
+      ?.focus({ preventScroll: true });
+  host.scrollTop = scroll;
+  window.scrollTo(0, top);
 }

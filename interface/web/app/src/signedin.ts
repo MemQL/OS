@@ -94,7 +94,11 @@ export function startSignedIn(
       if (o.kind === "signedOut") ended();
       return o;
     };
-    return { call: (name, args) => port.call(name, args).then(seenEnd), query: (name, args) => port.query(name, args).then(seenEnd) };
+    return {
+      changes: port.changes?.bind(port),
+      call: (name, args, signal) => port.call(name, args, signal).then(seenEnd),
+      query: (name, args, signal) => port.query(name, args, signal).then(seenEnd),
+    };
   };
   const api = ending(deps.api(() => token, renew));
   const loadApp = generatedLoader(deps.clock, deps.loadGenerated);

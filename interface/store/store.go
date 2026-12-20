@@ -83,6 +83,7 @@ func init() {
 // service runs the operations. Its reader and its brands are set by the
 // wiring.
 type service struct {
+	feeds   map[string]*changeFeed
 	engine  *memql.MemQLEngine
 	fleet   completions
 	people  people
@@ -139,6 +140,7 @@ func (s *service) Capabilities() []memql.IntegrationCapability {
 		v, err := s.viewRead(ctx, args)
 		return v.Screen, v, err
 	})
+	add("interfaceChanges", s.changes)
 	for _, name := range []string{"myApps", "appForMe", "appDiscoveryGaps"} {
 		add(name, func(ctx context.Context, args map[string]any) (string, any, error) {
 			answer, err := discovery.Read(ctx, s.engine, name, args)
