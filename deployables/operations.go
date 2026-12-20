@@ -118,6 +118,12 @@ func (v *operationPage) apply(ctx context.Context, args map[string]any, p *publi
 		}
 		return map[string]any{"id": v.ID, "applied": op}, nil
 	}
+	if v.Section == "tracking" {
+		if err := applyTracking(ctx, p, cmd, op); err != nil {
+			return nil, err
+		}
+		return map[string]any{"id": v.ID, "applied": op}, nil
+	}
 	q, err := parser.RenderCall(cmd.name, cmd.fields)
 	if err != nil {
 		return nil, err
@@ -398,7 +404,7 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 				v.change(d, "remove."+key, "Remove "+siteText(d, "hostname"), "Stop serving this domain immediately. Its route and certificate will be removed.", "mutation removeCustomDomain", map[string]any{"domainId": domain})
 			}
 		}
-	case "source", "history", "buildSettings":
+	case "source", "history", "buildSettings", "tracking":
 		pkg := siteText(s, "packageId")
 		if pkg == "" {
 			return nil, inventoryDenied
@@ -412,6 +418,24 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 		}
 		source := rows[0]
 		revision = append(revision, pkg, rowTime(source, "createdAt").UTC().Format(time.RFC3339Nano))
+		if section == "tracking" {
+			rev, err := r.sourceTracking(ctx, v, s, source)
+			if err != nil {
+				return nil, err
+			}
+			revision = append(revision, rev...)
+			break
+		}
+		if section == "source" && source["status"] == "archived" {
+			v.fact("Source", "Archived. Restore the repository in Pipelines and repository tracking before starting a deployment.")
+			if source["autoDeploy"] == true {
+				caller, ok := auth.AccessFromContext(ctx)
+				if ok && sameSourceOwner(caller.UserId, siteText(source, "ownerUserId")) && r.can != nil && r.can("app:pipelines/repositories") {
+					v.change(source, "automation", "Stop automatic builds", "Keep automatic builds off when this source is restored.", "builtin packageSetAutoDeploy", map[string]any{"packageId": pkg, "autoDeploy": false})
+				}
+			}
+			break
+		}
 		if section == "buildSettings" {
 			if !can("deploy") {
 				return nil, inventoryDenied

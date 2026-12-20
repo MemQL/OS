@@ -185,6 +185,42 @@ func TestPackagePublicationLive(t *testing.T) {
 	if one("query packageById", map[string]any{"packageId": pid})["autoDeploy"] != false {
 		t.Fatal("automation still on")
 	}
+	t.Run("verify archive and restore the package source", func(t *testing.T) {
+		before := site()
+		current := func() map[string]any { return one("query packageById", map[string]any{"packageId": pid}) }
+		review := map[string]any{"accountId": "self", "siteId": bare(siteID), "section": "tracking"}
+		if !strings.Contains(fmt.Sprint(one("builtin deployableSection", review)["records"]), "archiveSource") {
+			t.Fatal("no source lifecycle review")
+		}
+		head := advance("9")
+		change("tracking", "", "checkSource")
+		if current()["latestKnownVersion"] != head {
+			t.Fatal("source check did not record the current revision")
+		}
+		change("tracking", "", "archiveSource")
+		if current()["status"] != "archived" || current()["autoDeploy"] != false {
+			t.Fatal("source still tracked")
+		}
+		if _, err := owner.queries.ExecuteNamed(ctx, "packageDeploy", call(t, "builtin packageDeploy", map[string]any{"packageId": pid})); err == nil {
+			t.Fatal("archived source accepted a deployment")
+		}
+		advance("0")
+		if _, err := worker.Engine().Execute(auth.ContextWithInternalOrigin(actor), "builtin packagePollUpstream()"); err != nil {
+			t.Fatal(err)
+		}
+		if current()["latestKnownVersion"] != head {
+			t.Fatal("archived source still polled")
+		}
+		change("tracking", "", "restoreSource")
+		if current()["status"] != "active" || current()["autoDeploy"] != false {
+			t.Fatal("restore changed build policy or left source archived")
+		}
+		after := site()
+		if before["candidateRef"] != after["candidateRef"] || before["bundleRef"] != after["bundleRef"] {
+			t.Fatal("source controls changed a placement")
+		}
+		served("/", http.StatusOK, "revision b")
+	})
 	change("history", bare(history[1]["id"]), "restore")
 	served("/", http.StatusOK, "revision a")
 	waitVersion(a)
