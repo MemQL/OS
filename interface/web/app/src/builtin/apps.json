@@ -5,6 +5,13 @@
     "label": "Deployables",
     "resource": "app:deployables",
     "inventory": "deployableInventory",
+    "registration": {
+      "operation": "deployableSource",
+      "title": "Add repository",
+      "public": "Public repository",
+      "defaultBranch": "Default branch",
+      "effect": "New sources start with automatic builds off. Registration does not build or publish a website."
+    },
     "details": "deployableDetails",
     "statistics": "deployableHealth",
     "report": {

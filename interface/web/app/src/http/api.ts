@@ -4,6 +4,7 @@
 // and a section's literal search are quoted as JSON strings. Anything else
 // is refused before a request is made. The answers' shapes are those the API was
 // seen to give (research r6, section B4).
+import { repositoryURL } from "../repository";
 import { searchText, searchCursor } from "../search";
 import { PROTOCOL_CODES, type ApiOutcome, type ApiPort, type ProtocolCode, type Result } from "../ports";
 
@@ -67,6 +68,10 @@ function argument(key: string, value: unknown): string {
 export function render(kind: "builtin" | "query", name: string, args?: Record<string, string | number>): string {
   if (!NAME.test(name)) throw new Error("an operation's name the API port would have to escape");
   const parts = Object.entries(args ?? {}).map(([key, value]) => {
+    if (key === "repoUrl") {
+      if (kind !== "builtin" || name !== "deployableSource" || !repositoryURL(value)) throw new Error("invalid repository URL");
+      return `repoUrl: "${value}"`;
+    }
     const section = kind === "builtin" && name === "deployableSection";
     if (key === "searchKey") {
       if (!section || !searchText(value) || !value.trim()) throw new Error("invalid list search");

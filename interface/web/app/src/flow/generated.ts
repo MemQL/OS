@@ -4,6 +4,7 @@ import type { ApiPort } from "../ports";
 import type { Item } from "../state";
 import type { Flow } from "./flow";
 import type { FlowOptions } from "./home";
+import { connections, proposal, type Registration } from "./registration";
 import type models from "../builtin/apps.json";
 
 import {buyerFacts, overviewRows, periods, previousRank, rankValue, reportFacts, reportFigures as figures, windowOf, type ReportPreference} from "./statistics";
@@ -20,6 +21,7 @@ export function generatedFlow(
   options: FlowOptions & {reports?:ReportPreference} = {},
 ): Flow {
   const report = model.report;
+  let registration: Registration | undefined;
   let product="", storeMetric="", buyers=false;
   const productKeys=new Map<string,string>();
   let placements:string[] = [], placement = "", reportMetric = report.metrics[0]!.id, rank = report.ranks[0]!.id;
@@ -240,7 +242,7 @@ export function generatedFlow(
           inputs = edits.length===1 && !removing ? {field,entry} : {edits:JSON.stringify(edits)};
         } else inputs = {entry};
         const input = edits.length ? edits.map(e=>"remove" in e ? "Remove " + e.field : e.field + " = " + e.entry).join(" · ") : at==="value" ? destinations.find(o=>o.id===entry)!.label : entry;
-        core.show({ facts: { ...state.facts, input },heldFields:[],off:edits.length && edits.length < 8 ? [] : ["another"] });
+        core.show({ facts: { ...state.facts, input },heldFields:[],off:edits.length && edits.length < 8 ? ["revise"] : ["another","revise"] });
         core.go("review",undefined,{});
         return;
       }
@@ -283,7 +285,7 @@ export function generatedFlow(
           const editor = model.editors.find((x) => x.id === pending);
           const choosingStore=editor && !editor.pair && editor.kind!=="domain";
           if(choosingStore && !destinations.length) return;
-          core.show({ options:choosingStore ? {entry:destinations} : {}, facts: { hostname: state.facts?.hostname ?? "", ...(subject ? {subject} : {}), change: action.label, effect: action.note ?? "" }, items: [], off:["another"], heldFields:[] });
+          core.show({ options:choosingStore ? {entry:destinations} : {}, facts: { hostname: state.facts?.hostname ?? "", ...(subject ? {subject} : {}), change: action.label, effect: action.note ?? "" }, items: [], off:["another","revise"], heldFields:[] });
           core.go(editor ? (editor.pair ? "edit" : editor.kind === "domain" ? "domain" : "value") : "review",undefined,editor?.pair ? {mode:"set",field:"",entry:""} : {});
           return;
         }
@@ -291,7 +293,16 @@ export function generatedFlow(
       let target = id,
         cursor = after,
         selected = metric;
-      if (does === "load" && (at === "loading" || at === "problem")) {
+      // Account-level registration uses the inventory scope, even when
+      // there is no website. It is never a website change operation.
+      const registering = (at === "inventory" && does === "register" && !state.off?.includes("register")) ||
+        (at === "repository" && (does === "prepare" || does === "cancel")) ||
+        (at === "review" && registration && ["revise","apply","cancel"].includes(does));
+      const draft = at === "repository" && does === "prepare" ? proposal(state, values, textProblem) : registration;
+      if (registering) {
+        if (does === "prepare" && !draft) return core.go(at, {id:"invalid"});
+        page = "inventory";
+      } else if (does === "load" && (at === "loading" || at === "problem")) {
         page = "inventory";
         target = cursor = "";
         overview = "list";
@@ -418,6 +429,7 @@ export function generatedFlow(
       } else return;
 
       await core.run(async ({ live }) => {
+        registration = undefined;
         cancelRefresh();
         if (page !== "statistics" && source === "history") {
           source = "live";
@@ -459,6 +471,43 @@ export function generatedFlow(
         if (mine.kind !== "rows" || mine.rows.length !== 1) return fail(mine.kind);
         const accountId = accountIdOf(mine.rows);
         if (!valid(accountId) || (does !== "load" && accountId !== scope)) return fail("refused");
+        if (registering && does !== "cancel") {
+          if (stopped) return;
+          const accounts = mine.rows[0]?.accounts;
+          if (!Array.isArray(accounts) || !accounts.some(a => a?.accountId === accountId)) return fail("refused");
+          const { operation, public: publicLabel, title, effect, defaultBranch } = model.registration;
+          const asking = does === "register" || does === "revise";
+          const request: Record<string, string> = { accountId };
+          if (!asking) {
+            if (!draft) return fail("refused");
+            Object.assign(request, draft.args);
+            if (does === "apply") request.revision = draft.revision;
+          }
+          const answer = await api.call(operation, request);
+          if (!live() || stopped) return;
+          if (answer.kind !== "rows" || answer.rows.length !== 1) return fail(answer.kind);
+          const reply = answer.rows[0]!;
+          if (asking) {
+            const connection = connections(reply.connections, publicLabel);
+            const fields = draft?.args;
+            if (!connection || (draft && !connection.some(c => c.id === (fields?.connection ?? "") && c.label === draft.label)))
+              return fail("refused");
+            core.show({ options: { connection }, facts: { account: accountId } });
+            return core.go("repository", undefined, { package: fields?.packageId ?? "", url: fields?.repoUrl ?? "",
+              branch: fields?.repoRef ?? "", connection: fields?.connection ?? "" });
+          }
+          if (!draft || reply.packageId !== draft.args.packageId) return fail("refused");
+          if (does === "prepare") {
+            const { packageId, repoUrl, repoRef } = draft.args;
+            if (reply.repoUrl !== repoUrl || reply.repoRef !== (repoRef ?? "") || reply.connectionLabel !== draft.label ||
+                typeof reply.revision !== "string" || !/^[a-f0-9]{64}$/.test(reply.revision)) return fail("refused");
+            registration = { ...draft, revision: reply.revision };
+            core.show({ facts: { account: accountId, repository: repoUrl + " · " + (repoRef || defaultBranch),
+              connection: draft.label, change: title + " · " + packageId, effect }, off: ["another"] });
+            return core.go("review", undefined, {});
+          }
+          if (reply.status !== "active") return fail("failed");
+        }
         const args: Record<string, string> = { accountId };
         if (page !== "inventory") args.siteId = target;
         if (page === "inventory" && cursor) args.after = cursor;
@@ -469,7 +518,7 @@ export function generatedFlow(
         if (page === "statistics") args.metric = source === "history" ? "history-" + selected : selected;
         if(rankingCursor)args.after=rankingCursor;
         const part = { ...args, section, ...(detail ? { selection: detail } : {}) };
-        if (does === "apply") {
+        if (does === "apply" && !registering) {
           const operation = pending;
           pending = "";
           const change = await api.call(model.change, { ...part, operation, revision, ...inputs });
@@ -551,7 +600,7 @@ export function generatedFlow(
           for (const key of ["coverage","updated"]) if (reporting && typeof row[key]==="string") facts[key]=row[key];
           core.show({facts, items:inventoryRows(),
             pieces:reporting ? {figures:figures(row.summary,period)} : {},
-            off: [...(!next ? ["next"] : []), ...(!cursor ? ["first"] : [])] });
+            off: [...(row.canRegister === true ? [] : ["register"]), ...(!next ? ["next"] : []), ...(!cursor ? ["first"] : [])] });
         } else {
           if (row.id !== target) return fail("refused");
           const facts: Record<string, string> = {};
@@ -661,7 +710,7 @@ export function generatedFlow(
         }
         if (page === "statistics" && model.audience.some(m => m.id === selected)) core.go("audience",undefined,{metric,dimension,source});
         else if (page === "section") core.go(page, undefined, detail ? {} : stage ? {stage} : search ? {search} : {});
-        else core.go(page, undefined, page==="inventory" ? {overview,filter} : page==="statistics" ? {metric,source} : {metric});
+        else core.go(page, registering && does === "apply" ? {id:"registered"} : undefined, page==="inventory" ? {overview,filter} : page==="statistics" ? {metric,source} : {metric});
         if (reporting) schedule();
         else if (page === "section" && detail && row.watch === true && !pending) schedule(true);
       });

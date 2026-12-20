@@ -341,3 +341,42 @@ func TestSectionNavigation(t *testing.T) {
 	}
 	t.Fatal("missing section")
 }
+
+func TestGeneratedRepositoryForm(t *testing.T) {
+	c, _ := Screen("deployables/sites")
+	entry, form, review := false, false, false
+	for _, s := range c.Contents.Steps {
+		switch s.ID {
+		case "inventory":
+			for _, a := range s.Actions {
+				if a.ID == "register" && a.Does == "register" {
+					entry = true
+				}
+			}
+		case "repository":
+			if len(s.Fields) != 4 || len(s.Actions) != 2 || s.Actions[0].Does != "prepare" || s.Actions[0].Weight != "primary" || s.Actions[1].Does != "cancel" {
+				t.Fatal("expected review and cancel")
+			}
+			for i, rule := range []string{"packageId", "repoUrl", "repoRef"} {
+				f := s.Fields[i]
+				if f.Validation != rule || f.Kind != "text" || f.Required != (i < 2) || f.Autofill != "off" {
+					t.Fatalf("missing %s validation", rule)
+				}
+			}
+			f := s.Fields[3]
+			if f.Kind != "choice" || f.ID != "connection" || len(f.Options) != 0 {
+				t.Fatal("only supplied connections")
+			}
+			form = true
+		case "review":
+			for _, a := range s.Actions {
+				if a.Does == "apply" {
+					review = true
+				}
+			}
+		}
+	}
+	if !entry || !form || !review {
+		t.Fatal("missing generated registration")
+	}
+}
