@@ -32,6 +32,7 @@ const usage = `os-deploy COMMAND [OPTIONS]
   sandbox-store --site ID --domain SHOP.myshopify.com [--api-version VERSION]
   track      --package ID --auto on|off
   credential --label LABEL
+  credential-revoke --id ID
   register   --package ID --account ID --repo URL [--ref REF] [--credential ID]
   analyze    --package ID
   confirm    --package ID --run ID [--deployable NAME --hostname HOST]
@@ -60,6 +61,8 @@ const usage = `os-deploy COMMAND [OPTIONS]
 
 Set MEMQL_ENDPOINT to the API gRPC endpoint and MEMQL_ACCESS_TOKEN to a signed-in
 operator's token. Use TLS outside loopback. MEMQL_CA_FILE can name a private CA.
+Credential-revoke takes the ID that credential printed. A revoked credential
+is refused by every later fetch and poll, and it cannot be turned back on.
 Use MEMQL_REPO_TOKEN for credential, MEMQL_STOREFRONT_TOKEN for store and
 sandbox-store, and MEMQL_ACS_ACCESS_KEY for email-connection.
 Both store operations and email-connection require a signed-in instance owner.
@@ -127,7 +130,7 @@ writes nothing. Moving the same file again writes only what is missing.
 type specification struct{ required, optional string }
 
 var commands = map[string]specification{
-	"credential": {"label", ""}, "register": {"package account repo", "ref credential"},
+	"credential": {"label", ""}, "credential-revoke": {"id", ""}, "register": {"package account repo", "ref credential"},
 	"analyze": {"package", ""}, "confirm": {"package run", "deployable hostname"},
 	"publish": {"package run deployable", ""}, "status": {"package", "run deployable"},
 	"store": {"site domain", "api-version"}, "sandbox-store": {"site domain", "api-version"},
@@ -286,6 +289,8 @@ func (c command) perform(ctx context.Context, call deploycmd.Call, secret string
 		return deploycmd.SandboxStore(ctx, call, v["site"], v["domain"], v["api-version"], secret)
 	case "credential":
 		return deploycmd.Credential(ctx, call, v["label"], secret)
+	case "credential-revoke":
+		return deploycmd.CredentialRevoke(ctx, call, v["id"])
 	case "register":
 		return deploycmd.Register(ctx, call, v["package"], v["account"], v["repo"], v["ref"], v["credential"])
 	case "analyze":

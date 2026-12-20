@@ -261,7 +261,7 @@ func TestAppDiscoveryLive(t *testing.T) {
 		"email":     "email.connection",
 		"campaigns": "campaigns.journeyEditor campaigns.linkKeys campaigns.newsletter campaigns.migration !campaigns.templateHistory !campaigns.retry !campaigns.enrollments",
 		"branding":  "branding.createKit !branding.assets !branding.editKit !branding.downloads",
-		"fleet":     "fleet.pair fleet.inference !fleet.share",
+		"fleet":     "fleet.pair !fleet.inference !fleet.share",
 		"pipelines": "pipelines.credentials pipelines.registration",
 		"interface": "interface.welcome !interface.preview",
 	} {

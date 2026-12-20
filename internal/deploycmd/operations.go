@@ -71,6 +71,26 @@ func Credential(ctx context.Context, c Call, label, token string) (map[string]an
 	return map[string]any{"credentialId": row["credentialId"]}, nil
 }
 
+const credentialType = "v1:pipelines:sourceCredential:"
+
+// CredentialRevoke revokes one of the caller's own source credentials by the
+// id that Credential printed. Revocation is one-way: every later fetch and
+// poll with the credential is refused, and the row stays.
+func CredentialRevoke(ctx context.Context, c Call, id string) (map[string]any, error) {
+	id = normalizeID(credentialType, id)
+	if id == "" {
+		return nil, errors.New("expected a source credential ID")
+	}
+	row, err := single(ctx, c, "builtin sourceCredentialRevoke", map[string]any{"credentialId": id})
+	if err != nil {
+		return nil, err
+	}
+	if normalizeID(credentialType, col(row, "credentialId")) != id || col(row, "status") != "revoked" {
+		return nil, errors.New("the instance did not confirm revoking this credential")
+	}
+	return map[string]any{"credentialId": id, "status": "revoked"}, nil
+}
+
 var repoPart = regexp.MustCompile(`^[a-zA-Z0-9._-]+$`)
 
 // Source registration accepts the public repository URL. Authentication is the

@@ -38,12 +38,13 @@ var routes = func() map[string]route {
 	add("campaigns", "journey manager", "selected failed enrollments", restricted, "campaignRetryEnrollments")
 	add("campaigns", "journey manager", "validated trigger and step editor", protected, "campaignSaveJourney")
 	add("campaigns", "delivery worker", "authorized send roster", backing, "audienceRosterForSend")
-	add("campaigns", "consent reviewer", "subscriber-specific consent history", protected, "consentEventsBySubscriber consentStatus newsletterConsentById")
+	add("campaigns", "consent reviewer", "subscriber-specific consent history", protected, "consentEventsBySubscriber consentStatus")
+	add("campaigns", "subscription handler", "consent lookup by the ID a sign-up, link page or migration derives", protected, "newsletterConsentById")
 	add("campaigns", "newsletter manager", "site-bound newsletter settings", restricted, "newsletterForSite")
 	add("campaigns", "subscription handler", "verified signup or recipient lookup", protected, "newsletterSignupById recipientById recipientInAudienceByDigest")
 	project("campaigns", "sender reader", "senders in the current organization", "senderIdentitiesForAccount", "senderIdentities")
 	project("campaigns", "template reader", "template summaries in the current organization", "templatesForAccount", "templates")
-	add("campaigns", "template reader", "account-filtered template summaries and revision picker", restricted, "templateAtRevision")
+	add("campaigns", "subscription handler", "the template revision a verified view link names; no revision picker exists yet", restricted, "templateAtRevision")
 	add("campaigns", "journey manager", "protected enrollment roster", restricted, "journeyEnrollmentsByStatus")
 
 	project("deployables", "site reader", "active account inventory", "deployableInventory", "sitesInAccount")
@@ -68,14 +69,16 @@ var routes = func() map[string]route {
 	add("deployables", "store manager", "store provisioning and credential binding", protected, "shopifySandboxStoreEnsure shopifyStorefrontStoreEnsure createStore updateStore shopifySandboxTokenSet shopifyStorefrontTokenSet")
 	add("deployables", "placement manager", "account-scoped placement and private recovery review", protected, "deployablePlacement")
 	add("deployables", "repository manager", "account source review with caller-scoped connections", protected, "deployableSource")
-	add("deployables", "operator", "site provisioning and source registration", restricted, "createPackage createSite")
+	add("deployables", "operator", "source registration", restricted, "createPackage")
+	add("deployables", "signed-in API caller", "direct site creation; placement stages sites with stagePackageSite", restricted, "createSite")
 	add("deployables", "deployment service", "hostname resolution and repository polling", backing, "siteByHostname packagesTrackingRepos")
-	add("deployables", "preview member", "private sandbox exchange", protected, "sitePreviewOpen revokeSitePreviewGrant siteSandboxAuthorizeBrowser")
+	add("deployables", "preview member", "private sandbox exchange", protected, "sitePreviewOpen siteSandboxAuthorizeBrowser")
+	add("deployables", "preview grant holder", "ending a sandbox grant early by direct API call; grants expire and nothing here calls it", restricted, "revokeSitePreviewGrant")
 	add("deployables", "buyer with a private link", "storefront draft and reviewed submission", "storefront only", "reviewsDraftFromLink reviewsSubmitFromLink")
 	add("deployables", "public visitor", "published reviews for a bound product", "storefront only", "publishedProductReviews")
 	add("deployables", "reconciler", "domain or build reconciliation", "automation only", "customDomainReconcile packageReconcileDeployedVersion")
 
-	add("fleet", "inference caller", "ticket lifecycle with private request and result", protected, "fleetAsk fleetAnswer fleetCancel")
+	add("fleet", "application", "SDK ticket lifecycle with private request and result", backing, "fleetAsk fleetAnswer fleetCancel")
 	add("fleet", "machine owner", "one-use device pairing", protected, "fleetPairCode")
 	add("fleet", "machine owner with lending grant", "verified sharing recipients", protected, "fleetShare")
 
@@ -144,7 +147,7 @@ func gap(domain, op, reason string) Gap {
 var contextual = map[string]string{
 	"campaigns/consentEventsBySubscriber":       "subscriber.consentHistory",
 	"campaigns/consentStatus":                   "subscriber.consentHistory",
-	"campaigns/newsletterConsentById":           "subscriber.consentHistory",
+	"campaigns/newsletterConsentById":           "subscriber.consentRecord",
 	"campaigns/newsletterSignupById":            "subscriber.verifiedSignup",
 	"campaigns/recipientById":                   "subscriber.verifiedRecipient",
 	"campaigns/recipientInAudienceByDigest":     "subscriber.verifiedRecipient",
@@ -155,7 +158,7 @@ var contextual = map[string]string{
 	"deployables/createSite":                    "provisioning.createSite",
 	"deployables/createStore":                   "provisioning.createStore",
 	"deployables/updateStore":                   "provisioning.storeCredentials",
-	"deployables/revokeSitePreviewGrant":        "preview.redeem",
+	"deployables/revokeSitePreviewGrant":        "preview.grantEnd",
 	"deployables/siteSandboxAuthorizeBrowser":   "preview.browserExchange",
 	"identity/accountTokenById":                 "ownedAccount.tokens",
 	"identity/accountTokensForAccount":          "ownedAccount.tokens",

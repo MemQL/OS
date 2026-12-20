@@ -11,7 +11,6 @@ import (
 func init() {
 	discovery.Register(discovery.App{Protected: []discovery.Protected{
 		{ID: "pair", Title: "Pair a machine with a one-use code", Operations: "fleetPairCode", Check: fleetArea(queue.Machines)},
-		{ID: "inference", Title: "Manage private requests and results", Operations: "fleetAsk fleetAnswer fleetCancel", Check: fleetArea(queue.Inference)},
 		{ID: "share", Title: "Choose who may use this machine", Operations: "fleetShare", Check: func(ctx context.Context, r discovery.Request) bool {
 			return ownsMachine(ctx, r) && fleetArea(queue.Lend)(ctx, r)
 		}},

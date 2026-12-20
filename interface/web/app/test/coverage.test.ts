@@ -532,3 +532,50 @@ for (const [what, reply] of [
     ok(!p.exited(), "reported done");
     same(p.last().step.title, "Check the current result", "heading");
   });
+
+// A protected workflow's text names only what exists: a page of this
+// interface or an os-deploy command. Otherwise it says plainly that this
+// interface cannot do it yet.
+const handoffCases: [string, string[]][] = [
+  ["identity.sessions", ["cannot end your other sessions yet", "Sign out ends this one"]],
+  ["identity.passkeys", ["cannot add, rename or remove a passkey yet"]],
+  ["identity.badges", ["cannot issue or revoke a badge yet"]],
+  ["identity.personalTokens", ["cannot issue or revoke personal tokens yet"]],
+  ["identity.activity", ["cannot show your sign-in activity yet"]],
+  ["identity.avatar", ["cannot upload a profile photo yet"]],
+  ["identity.privacy", ["cannot request a data export or schedule account deletion yet"]],
+  ["identity.admission", ["cannot review access requests yet"]],
+  ["identity.invitations", ["cannot review pending invitations yet"]],
+  ["identity.directory", ["cannot review or change people's details yet"]],
+  ["identity.audit", ["cannot show the security audit log yet"]],
+  ["identity.revocation", ["cannot review or revoke another person's sessions or tokens yet"]],
+  ["identity.groups", ["cannot review or change group membership yet"]],
+  ["identity.accounts", ["cannot create, change or archive accounts yet"]],
+  ["identity.configuration", ["cannot review or change instance settings or client registrations yet"]],
+  ["identity.machines", ["cannot review, issue or revoke machine credentials yet"]],
+  ["branding.createKit", ["cannot create a brand kit yet"]],
+  ["branding.editKit", ["cannot edit a brand kit or its palette yet"]],
+  ["branding.assets", ["cannot upload or remove brand assets yet"]],
+  ["branding.downloads", ["cannot download the files yet"]],
+  ["pipelines.credentials", ["os-deploy credential ", "os-deploy credential-revoke"]],
+  ["campaigns.retry", ["os-deploy email-retry", "os-deploy email-status"]],
+  ["campaigns.journeyEditor", ["os-deploy email-apply"]],
+  ["campaigns.enrollments", ["cannot list a journey's individual runs yet", "os-deploy email-status"]],
+  ["campaigns.templateHistory", ["cannot show a saved template revision yet"]],
+  ["deployables.registration", ["Repositories"]],
+  ["deployables.domainGuidance", ["os-deploy domain "]],
+  ["deployables.storeOverrides", ["cannot change per-store settings yet"]],
+  ["fleet.share", ["cannot choose who may use this machine yet"]],
+];
+for (const [id, says] of handoffCases)
+  test("MI6 coverage the " + id + " workflow says only what exists", async () => {
+    const page: Page = { step: "workflow", title: "Private action", path: "Home / Apps" };
+    const p = direct({ app: id.split(".")[0]!, task: id }, page, () => ({
+      tasks: [],
+      workflows: [{ id, title: "Private action" }],
+    }));
+    await p.open();
+    for (const s of says) ok(!!page.lead?.includes(s), id + " does not say: " + s);
+    ok(!/handler|ceremony|administration|editor\b/i.test(page.lead ?? ""), id + " names something that does not exist");
+    same(p.api.calls.length, 0, "a workflow text made a call");
+  });

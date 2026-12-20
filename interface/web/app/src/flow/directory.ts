@@ -886,67 +886,46 @@ async function personalEditor(h: EditorHost, t: Task, signal: AbortSignal, g: Gu
 const handoffs = new Map<string, string>([
   [
     "identity.sessions",
-    "Use Identity session management to end a session. View your current sessions or session history in Identity.",
+    "This interface cannot end your other sessions yet. Sign out ends this one. View your current sessions or session history in Identity.",
   ],
   [
     "identity.passkeys",
-    "Use the Identity passkey ceremony to add, rename or remove a passkey. View your registered passkeys in Identity.",
+    "This interface cannot add, rename or remove a passkey yet. View your registered passkeys in Identity.",
   ],
-  [
-    "identity.badges",
-    "Use the Identity badge ceremony to issue or revoke a badge. The badge list shows labels and status.",
-  ],
+  ["identity.badges", "This interface cannot issue or revoke a badge yet. The badge list shows labels and status."],
   [
     "identity.personalTokens",
-    "Issue and revoke personal tokens through Identity. Personal tokens lists labels and usage without showing token values.",
+    "This interface cannot issue or revoke personal tokens yet. Personal tokens lists labels and usage without showing token values.",
   ],
-  [
-    "identity.activity",
-    "Use the signed-in activity handler for your own history. The Sessions page lists current sign-ins.",
-  ],
+  ["identity.activity", "This interface cannot show your sign-in activity yet. Sessions lists your current sign-ins."],
   [
     "identity.avatar",
-    "Upload and crop the image through the protected Identity photo handler. Remove an existing photo under Profile photo.",
+    "This interface cannot upload a profile photo yet. Remove an existing photo under Profile photo.",
   ],
-  [
-    "identity.privacy",
-    "Request a data export or review account deletion through the private Identity account handler.",
-  ],
-  [
-    "identity.admission",
-    "Use Identity access administration to review pending requests. Each decision requires a fresh operator check.",
-  ],
-  ["identity.invitations", "Use Identity invitation administration to check recipients and pending invitations."],
-  ["identity.directory", "Use Identity directory administration to review people and change their details."],
-  [
-    "identity.audit",
-    "Use the protected audit log in Identity to review security activity. No audit entries are copied here.",
-  ],
-  ["identity.revocation", "Use Identity session administration to review revocation for another person."],
-  ["identity.groups", "Use Identity group administration to review account memberships before changing them."],
+  ["identity.privacy", "This interface cannot request a data export or schedule account deletion yet."],
+  ["identity.admission", "This interface cannot review access requests yet."],
+  ["identity.invitations", "This interface cannot review pending invitations yet."],
+  ["identity.directory", "This interface cannot review or change people's details yet."],
+  ["identity.audit", "This interface cannot show the security audit log yet. No audit entries are copied here."],
+  ["identity.revocation", "This interface cannot review or revoke another person's sessions or tokens yet."],
+  ["identity.groups", "This interface cannot review or change group membership yet."],
   [
     "identity.accounts",
-    "Use the administrative account handler in Identity. To change the account you are working in, go to Account.",
+    "This interface cannot create, change or archive accounts yet. To change the account you are working in, go to Account.",
   ],
-  ["identity.configuration", "Use the owner's configuration handler for instance settings and client registrations."],
-  ["identity.machines", "Use the protected machine identity handler to review, issue or revoke machine credentials."],
-  ["branding.createKit", "Use the brand kit editor to supply the name and both light and dark palettes."],
-  ["branding.editKit", "Use the brand kit editor to update the selected kit and its palette at the current revision."],
-  [
-    "branding.assets",
-    "Use the protected brand asset handler for the selected kit. Review the current revision before uploading or removing a file.",
-  ],
-  [
-    "branding.downloads",
-    "Review available outputs for this kit. Use the protected download handler for the file itself.",
-  ],
+  ["identity.configuration", "This interface cannot review or change instance settings or client registrations yet."],
+  ["identity.machines", "This interface cannot review, issue or revoke machine credentials yet."],
+  ["branding.createKit", "This interface cannot create a brand kit yet."],
+  ["branding.editKit", "This interface cannot edit a brand kit or its palette yet."],
+  ["branding.assets", "This interface cannot upload or remove brand assets yet."],
+  ["branding.downloads", "Review available outputs for this kit. This interface cannot download the files yet."],
   [
     "email.connection",
     "Use os-deploy email-connection as the Instance Owner. Supply the key through the operator tool’s protected environment. Never paste it into this page.",
   ],
   [
     "pipelines.credentials",
-    "Use os-deploy credential to save a personal connection. The source credential handler can revoke it. Registration shows only your own saved connections.",
+    "Use os-deploy credential to save a personal connection, and os-deploy credential-revoke with the ID it printed to revoke it. Registration shows only your own saved connections.",
   ],
   [
     "pipelines.registration",
@@ -958,13 +937,40 @@ const handoffs = new Map<string, string>([
     "Use os-deploy wholesale-application to request a single protected field. This creates an audit record.",
   ],
   ["campaigns.linkKeys", "Use os-deploy email-link-key for protected key management."],
-  ["campaigns.retry", "Use os-deploy email-retry after reviewing the failed enrollments."],
+  [
+    "campaigns.retry",
+    "Use os-deploy email-retry to start a journey's failed runs again. os-deploy email-status shows how many have failed.",
+  ],
   ["campaigns.newsletter", "Use os-deploy newsletter and email-links to configure the website, consent and link host."],
   ["campaigns.migration", "Use os-deploy email-move with a private input file and review the dry run before import."],
+  [
+    "campaigns.journeyEditor",
+    "Use os-deploy email-apply to save a journey's trigger and steps from its file. It never turns a journey on.",
+  ],
+  [
+    "campaigns.enrollments",
+    "This interface cannot list a journey's individual runs yet. Count all its runs from the journey's actions, or see counts by state with os-deploy email-status.",
+  ],
+  ["campaigns.templateHistory", "This interface cannot show a saved template revision yet."],
   ["deployables.preview", "Use os-deploy sandbox for a private preview of this website."],
+  [
+    "deployables.registration",
+    "Open the Deployables page and choose Repositories to add one. Registration does not build or publish a website.",
+  ],
+  [
+    "deployables.domainGuidance",
+    "For a domain awaiting DNS, the Domains section shows the ownership record's name and the routing targets. Use os-deploy domain with the domain's ID for the ownership value to publish.",
+  ],
   [
     "deployables.storeSetup",
     "Use os-deploy store or sandbox-store as the Instance Owner. Supply credentials only through the protected operator environment.",
   ],
-  ["deployables.storeOverrides", "Use os-deploy settings or sandbox-settings for the selected website."],
+  [
+    "deployables.storeOverrides",
+    "This interface cannot change per-store settings yet, and no command does either. os-deploy settings and sandbox-settings replace the website's own production or sandbox settings.",
+  ],
+  [
+    "fleet.share",
+    "This interface cannot choose who may use this machine yet. If it is shared, you can end sharing under Changes with consequences.",
+  ],
 ]);

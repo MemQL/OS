@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -92,6 +93,8 @@ func TestDomainAndSettingsCommandsParse(t *testing.T) {
 		{"domain-add", "--hostname", "www.example.com"},
 		{"domain"},
 		{"domain-remove"},
+		{"credential-revoke"},
+		{"credential-revoke", "--label", "old"},
 		{"domains"},
 		{"settings", "--site", "s1"},
 		{"sandbox-settings", "--file", "settings.json"},
@@ -105,6 +108,7 @@ func TestDomainAndSettingsCommandsParse(t *testing.T) {
 		{"domains", "--site", "s1"},
 		{"domain", "--id", "d1"},
 		{"domain-remove", "--id", "d1"},
+		{"credential-revoke", "--id", "c1"},
 		{"settings", "--site", "s1", "--file", "settings.json"},
 		{"sandbox-settings", "--site", "s1", "--file", "settings.json"},
 	} {
@@ -355,6 +359,24 @@ func TestEveryCommandIsInTheUsage(t *testing.T) {
 // never given a value; no other command takes it. email-journey takes the
 // state on, paused or archived, and the other email commands their own
 // options.
+// The interface tells a person which os-deploy command does what its own
+// page cannot. Every command it names must exist.
+func TestEveryCommandTheInterfaceNamesExists(t *testing.T) {
+	src, err := os.ReadFile(filepath.Join("..", "..", "interface", "web", "app", "src", "flow", "directory.ts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	named := regexp.MustCompile(`os-deploy ([a-z][a-z-]*)`).FindAllStringSubmatch(string(src), -1)
+	if len(named) == 0 {
+		t.Fatal("the interface names no command")
+	}
+	for _, m := range named {
+		if _, ok := commands[m[1]]; !ok {
+			t.Errorf("the interface names os-deploy %s, which does not exist", m[1])
+		}
+	}
+}
+
 func TestSwitchesTakeNoValue(t *testing.T) {
 	c, err := parseCommand([]string{"email-journey", "--id", "j", "--state", "on", "--short-waits"})
 	if err != nil || c.values["id"] != "j" || c.values["state"] != "on" || c.values["short-waits"] == "" {

@@ -189,7 +189,7 @@ export function destination(a: Description, target: Target, selected?: Descripti
           step: "workflow",
           title: w.title,
           path: path + " / " + title,
-          lead: "This action is available through its own secure workflow. You can review its purpose here.",
+          lead: "This action is not done on this page. You can review its purpose here.",
         }
       );
     }
