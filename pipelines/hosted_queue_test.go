@@ -105,21 +105,21 @@ func TestHostedQueueActions(t *testing.T) {
 		want   string
 	}{
 		{HostedStatus{}, "runPipeline"},
-		{HostedStatus{1, 1, "queued", 0}, "cancelPipeline"},
-		{HostedStatus{1, 2, "running", 2}, "cancelPipeline"},
-		{HostedStatus{1, 3, "cancelling", 2}, ""},
-		{HostedStatus{1, 4, "cancelled", 2}, "rerunPipeline"},
-		{HostedStatus{2, 7, "failed", 1}, "rerunPipeline"},
-		{HostedStatus{3, 8, "succeeded", 2}, "rerunPipeline"},
-		{HostedStatus{3, 9, "cleanup", 0}, ""},
-		{HostedStatus{3, 10, "unknown", 0}, ""},
-		{HostedStatus{1, 0, "", 0}, ""},
-		{HostedStatus{0, 1, "queued", 0}, ""},
-		{HostedStatus{1, 0, "queued", 0}, ""},
-		{HostedStatus{1, 1, "queued", 1}, ""},
-		{HostedStatus{1, 1, "running", -1}, ""},
-		{HostedStatus{1, 1, "failed", 65}, ""},
-		{HostedStatus{1, 1, "succeeded", 0}, ""},
+		{HostedStatus{Attempt: 1, Version: 1, State: "queued", Completed: 0}, "cancelPipeline"},
+		{HostedStatus{Attempt: 1, Version: 2, State: "running", Completed: 2}, "cancelPipeline"},
+		{HostedStatus{Attempt: 1, Version: 3, State: "cancelling", Completed: 2}, ""},
+		{HostedStatus{Attempt: 1, Version: 4, State: "cancelled", Completed: 2}, "rerunPipeline"},
+		{HostedStatus{Attempt: 2, Version: 7, State: "failed", Completed: 1}, "rerunPipeline"},
+		{HostedStatus{Attempt: 3, Version: 8, State: "succeeded", Completed: 2}, "rerunPipeline"},
+		{HostedStatus{Attempt: 3, Version: 9, State: "cleanup", Completed: 0}, ""},
+		{HostedStatus{Attempt: 3, Version: 10, State: "unknown", Completed: 0}, ""},
+		{HostedStatus{Attempt: 1, Version: 0, State: "", Completed: 0}, ""},
+		{HostedStatus{Attempt: 0, Version: 1, State: "queued", Completed: 0}, ""},
+		{HostedStatus{Attempt: 1, Version: 0, State: "queued", Completed: 0}, ""},
+		{HostedStatus{Attempt: 1, Version: 1, State: "queued", Completed: 1}, ""},
+		{HostedStatus{Attempt: 1, Version: 1, State: "running", Completed: -1}, ""},
+		{HostedStatus{Attempt: 1, Version: 1, State: "failed", Completed: 65}, ""},
+		{HostedStatus{Attempt: 1, Version: 1, State: "succeeded", Completed: 0}, ""},
 	}
 	for _, tc := range tests {
 		for _, action := range []string{"runPipeline", "rerunPipeline", "cancelPipeline", "cancel", "claim", "cleanup"} {
@@ -205,5 +205,33 @@ func TestHostedQueueScopedLookup(t *testing.T) {
 	}
 	if blocker.calls != 3 {
 		t.Fatal("valid query was refused before database access")
+	}
+}
+
+func TestHostedFailedStepEligibility(t *testing.T) {
+	failed := HostedStatus{Attempt: 2, Version: 44, State: "failed", Completed: 1, FailedStep: 2}
+	if !failed.ValidFor(3) || !failed.Allows("rerunFailedPipeline") || !failed.Allows("rerunPipeline") {
+		t.Fatal("verified second step failure needs both rerun choices")
+	}
+	for _, bad := range []HostedStatus{
+		{Attempt: 2, Version: 44, State: "failed", Completed: 1},
+		{Attempt: 2, Version: 44, State: "failed", FailedStep: 1},
+		{Attempt: 2, Version: 44, State: "failed", Completed: 1, FailedStep: 3},
+		{Attempt: 2, Version: 44, State: "failed", Completed: 1, FailedStep: 2, Reused: 2},
+		{Attempt: 2, Version: 44, State: "cancelled", Completed: 1, FailedStep: 2},
+		{Attempt: 2, Version: 44, State: "cleanup", Completed: 1, FailedStep: 2},
+	} {
+		if bad.Allows("rerunFailedPipeline") {
+			t.Fatalf("allowed unverified partial rerun %+v", bad)
+		}
+	}
+	if failed.ValidFor(1) {
+		t.Fatal("failed step outside declaration")
+	}
+	if (HostedStatus{Attempt: 1, Version: 1, State: "queued", Reused: 1}).ValidFor(2) {
+		t.Fatal("initial run skipped a step")
+	}
+	if (HostedStatus{Attempt: 2, Version: 1, State: "queued", Reused: 2}).ValidFor(2) {
+		t.Fatal("queued attempt skipped all steps")
 	}
 }

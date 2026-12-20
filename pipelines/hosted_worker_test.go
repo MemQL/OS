@@ -52,6 +52,7 @@ func (q *workerQueue) Claim(ctx context.Context, t HostedTarget, s HostedStatus)
 		return HostedStatus{}, workerFault
 	}
 	q.status.State = "running"
+	q.status.Completed = s.Reused
 	q.status.Version++
 	if q.mode == "badClaim" {
 		q.status.Attempt++
@@ -264,6 +265,115 @@ func TestHostedWorkerLifecycle(t *testing.T) {
 			}
 			if err := runner.runHosted(ctx, q, q.target, expected, archive, noCluster(t), time.Millisecond); err == nil {
 				t.Fatal("reclaimed attempt")
+			}
+		})
+	}
+}
+
+func (q *workerQueue) ReportStepFailure(ctx context.Context, t HostedTarget, s HostedStatus) (HostedStatus, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.target != t || s != q.status || s.State != "running" || ctx.Err() != nil {
+		return HostedStatus{}, workerFault
+	}
+	q.status.State = "failed"
+	q.status.FailedStep = s.Completed + 1
+	q.status.Version++
+	q.reports = append(q.reports, fmt.Sprintf("failed:%d", s.Completed))
+	return q.status, nil
+}
+
+func TestHostedFailedStepWorker(t *testing.T) {
+	archive := runnerArchive(t, pipelineBlock+"        - name: tail\n          run: test -s package.txt\n")
+	for _, mode := range []string{"failure", "transport", "target", "deadline", "ambiguous", "cleanup", "reused", "stale"} {
+		t.Run(mode, func(t *testing.T) {
+			runner := testRunner(t)
+			q := workerFixture(archive)
+			q.target.Steps = 3
+			if mode == "reused" {
+				q.status.Reused = 1
+			}
+			expected := q.status
+			if mode == "stale" {
+				expected.Reused = 1
+			}
+			var jobs []string
+			var id string
+			control := func(ctx context.Context, data []byte, args ...string) ([]byte, error) {
+				switch args[0] + " " + args[1] {
+				case "get networkpolicies":
+					return []byte(denyPolicy), nil
+				case "create -f":
+					var obj struct {
+						Kind     string
+						Metadata struct {
+							Name   string
+							Labels map[string]string
+						}
+					}
+					if err := json.Unmarshal(data, &obj); err != nil {
+						t.Fatal(err)
+					}
+					if obj.Kind == "Secret" {
+						return []byte("source-uid"), nil
+					}
+					id = obj.Metadata.Labels["memql.io/pipeline-run"]
+					jobs = append(jobs, strings.TrimPrefix(obj.Metadata.Name, id+"-"))
+					return []byte("job-uid"), nil
+				case "get job":
+					condition := `{"type":"Complete","status":"True"}`
+					if strings.HasSuffix(args[2], "-01") && mode != "reused" {
+						switch mode {
+						case "transport":
+							return nil, workerFault
+						case "target":
+							condition = `{"type":"FailureTarget","status":"True"}`
+						case "deadline":
+							condition = `{"type":"Failed","status":"True","reason":"DeadlineExceeded"}`
+						case "ambiguous":
+							condition += `,{"type":"Failed","status":"True"}`
+						default:
+							condition = `{"type":"Failed","status":"True","reason":"BackoffLimitExceeded"}`
+						}
+					}
+					return []byte(`{"metadata":{"uid":"job-uid"},"status":{"conditions":[` + condition + `]}}`), nil
+				case "get jobs,secrets":
+					if mode == "cleanup" {
+						return nil, workerFault
+					}
+					return nil, nil
+				default:
+					if args[0] != "delete" {
+						t.Fatal("unexpected control", args[0])
+					}
+					return nil, nil
+				}
+			}
+			err := runner.runHosted(t.Context(), q, q.target, expected, archive, control, time.Millisecond)
+			if mode == "stale" {
+				if err == nil || len(jobs) != 0 || q.status.State != "queued" {
+					t.Fatal("forged prefix reached worker")
+				}
+				return
+			}
+			if mode == "reused" {
+				if err != nil || !slices.Equal(jobs, []string{"01", "02"}) || q.status.Completed != 3 || q.status.State != "succeeded" {
+					t.Fatalf("wrong suffix %+v %v %v", q.status, jobs, err)
+				}
+				run := loadRun(t, runner, id)
+				if run.Steps[0].Status != "reused" || run.Steps[0].Job != "" || run.Steps[0].UID != "" || run.Steps[1].Status != "succeeded" || run.Steps[2].Status != "succeeded" {
+					t.Fatal("incorrect record for reused steps")
+				}
+				return
+			}
+			if err == nil || !slices.Equal(jobs, []string{"00", "01"}) || q.status.Completed != 1 {
+				t.Fatalf("wrong failure %+v %v", q.status, jobs)
+			}
+			if q.status.Allows("rerunFailedPipeline") != (mode == "failure") || (q.status.FailedStep == 2) != (mode == "failure") {
+				t.Fatalf("untrustworthy failed step %+v", q.status)
+			}
+			if mode == "cleanup" && q.status.State != "cleanup" {
+				t.Fatal("lost cleanup requirement")
 			}
 		})
 	}

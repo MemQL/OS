@@ -215,6 +215,10 @@ func buildJob(run *PipelineRun, step stepPlan, index int, inputs []resource) res
 	}
 }
 
+// Only this exact error signals an observed terminal workload failure.
+// Wrapping it with a record or cleanup failure makes a retry ineligible.
+var workloadFailed = fmt.Errorf("%w: workload failed", runFailed)
+
 func waitJob(ctx context.Context, control kubeCall, step StepResult, limit time.Duration) error {
 	wait, cancel := context.WithTimeout(ctx, limit+time.Minute)
 	defer cancel()
@@ -223,7 +227,7 @@ func waitJob(ctx context.Context, control kubeCall, step StepResult, limit time.
 		var job struct {
 			Metadata struct{ UID string }
 			Status   struct {
-				Conditions []struct{ Type, Status string }
+				Conditions []struct{ Type, Status, Reason string }
 			}
 		}
 		if err != nil || json.Unmarshal(raw, &job) != nil || job.Metadata.UID != step.UID {
@@ -234,17 +238,28 @@ func waitJob(ctx context.Context, control kubeCall, step StepResult, limit time.
 		if err := requireIsolation(wait, control); err != nil {
 			return err
 		}
-		complete := false
+		complete, failed, target := false, false, false
 		for _, c := range job.Status.Conditions {
 			if c.Status != "True" {
 				continue
 			}
 			switch c.Type {
-			case "Failed", "FailureTarget":
-				return runFailed
+			case "Failed":
+				if c.Reason != "" && c.Reason != "BackoffLimitExceeded" {
+					return runFailed
+				}
+				failed = true
+			case "FailureTarget":
+				target = true
 			case "Complete":
 				complete = true
 			}
+		}
+		if failed && !complete {
+			return workloadFailed
+		}
+		if failed || target {
+			return runFailed
 		}
 		if complete {
 			return nil
