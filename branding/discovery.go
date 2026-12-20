@@ -8,7 +8,13 @@ import (
 )
 
 func init() {
-	discovery.Register(discovery.App{
+	discovery.Register(discovery.App{Protected: []discovery.Protected{
+		{ID: "createKit", Title: "Create a brand kit", Operations: "brandKitCreate", Check: mayCreateKit},
+		{ID: "editKit", Title: "Edit the selected brand kit", Operations: "brandKitUpdate brandKitSetPalette", Check: mayEditKit},
+		{ID: "assets", Title: "Manage brand assets", Operations: "brandAssetUpload brandAssetDelete", Check: mayEditKit},
+		{ID: "downloads", Title: "Open protected assets and outputs", Operations: "brandAssetRead brandOutputRead", Check: mayReadKit},
+	},
+
 		ID: "branding", Domain: "branding", Provider: "branding", Name: "Branding",
 		Purpose:  "Inspect brand kits and their available outputs.",
 		Resource: "app:branding", RecordType: "kit", Inspect: inspectKit,
@@ -97,4 +103,17 @@ func changeKit(selectDefault bool) func(context.Context, discovery.Request) []di
 		}
 		return []discovery.Variant{{Fixed: fixed}}
 	}
+}
+
+func mayCreateKit(ctx context.Context, r discovery.Request) bool {
+	s, ok := r.Engine.IntegrationByName("branding").(*service)
+	if !ok {
+		return false
+	}
+	_, err := s.authorize(ctx, r.Session.Person, accountPrefix+r.Session.Account.AccountID, true)
+	return err == nil
+}
+func mayReadKit(_ context.Context, r discovery.Request) bool { _, ok := r.Facts.(kitFacts); return ok }
+func mayEditKit(ctx context.Context, r discovery.Request) bool {
+	return mayReadKit(ctx, r) && mayCreateKit(ctx, r)
 }

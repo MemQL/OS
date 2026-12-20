@@ -19,6 +19,7 @@ import (
 )
 
 type inventoryReader struct {
+	planning     bool // Discovery needs eligibility and revisions only.
 	reviews      *sql.DB
 	moderator    string
 	applications func(context.Context, string, string, string, string) ([]map[string]any, string, error)

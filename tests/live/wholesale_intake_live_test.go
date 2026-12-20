@@ -164,6 +164,7 @@ func TestWholesaleIntakeLive(t *testing.T) {
 	// it, and the instance holds it with the owner and the account canonical,
 	// the store and the site bare.
 	openStore(liveStore, true)
+	checkWorkflows(t, ctx, owner, fm{"app": "wholesale", "recordId": memql.BareShortId(liveStore)}, "wholesale.intake", "!wholesale.reveal")
 	const first = "buyer@example.test"
 	if a := post(host, application(first)); a.code != http.StatusSeeOther || a.header.Get("Location") != thanks {
 		t.Fatalf("step 1: the first post answered %d to %q (%q): the site owner's borrowed authority did not write the "+
@@ -650,6 +651,14 @@ func TestWholesaleIntakeLive(t *testing.T) {
 	}
 	if _, ok := ownRead[0]["sealedDetails"]; ok {
 		t.Fatal("step 10: the owner's read of the application carries its ciphertext")
+	}
+	protectedApp := fm{"app": "wholesale", "recordType": "application", "recordId": memql.BareShortId(fieldsID)}
+	ownOffer := discoveryRead(t, ctx, owner, "appForMe", protectedApp)
+	if !strings.Contains(ownOffer, "wholesale.reveal") || strings.Contains(ownOffer, taxID) || strings.Contains(ownOffer, "taxId") || strings.Contains(ownOffer, "sealedFingerprints") || strings.Contains(ownOffer, "wholesaleRevealApplicationField") {
+		t.Error("audited field review missing or disclosed field material")
+	}
+	if strings.Contains(discoveryRead(t, ctx, developer, "myApps", nil), `"id":"wholesale"`) && strings.Contains(discoveryRead(t, ctx, developer, "appForMe", protectedApp), "wholesale.reveal") {
+		t.Error("developer inherited reveal offer")
 	}
 	revealed := owner.mustRows(t, ctx, "wholesaleRevealApplicationField", call(t, "builtin wholesaleRevealApplicationField",
 		map[string]any{"applicationId": fieldsID, "field": "taxId"}))

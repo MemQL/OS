@@ -167,6 +167,7 @@ func TestPackagePublicationLive(t *testing.T) {
 			args["selection"] = selection
 		}
 		view := one("builtin deployableSection", args)
+		checkProjection(t, ctx, owner, args, view["revision"], operation)
 		if !strings.Contains(fmt.Sprint(view["records"]), operation) {
 			t.Fatalf("missing action %s on %s", operation, section)
 		}

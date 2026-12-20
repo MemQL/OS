@@ -76,6 +76,7 @@ func runMachine(t *testing.T, runtime string, battery, simulateDelay bool, inspe
 	_, sites, _ := startSourceTestNode(t, ctx, "sites")
 	owner := claimOwner(t, ctx, identity)
 	owner.connect(t, ctx, api)
+	checkWorkflows(t, ctx, owner, fm{"app": "interface"}, "interface.preview")
 	op := func(name string, args fm) (fm, bool) {
 		result, err := owner.queries.ExecuteNamed(ctx, name, call(t, "builtin "+name, args))
 		if err != nil || len(result.Rows()) != 1 {

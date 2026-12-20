@@ -9,23 +9,20 @@ import (
 )
 
 func init() {
-	discovery.Register(discovery.App{
+	discovery.Register(discovery.App{Protected: []discovery.Protected{
+		{ID: "pair", Title: "Pair a machine with a one-use code", Operations: "fleetPairCode", Check: fleetArea(queue.Machines)},
+		{ID: "inference", Title: "Manage private requests and results", Operations: "fleetAsk fleetAnswer fleetCancel", Check: fleetArea(queue.Inference)},
+		{ID: "share", Title: "Choose who may use this machine", Operations: "fleetShare", Check: func(ctx context.Context, r discovery.Request) bool {
+			return ownsMachine(ctx, r) && fleetArea(queue.Lend)(ctx, r)
+		}},
+	},
+
 		RecordType: "machine", Inspect: inspectMachine,
 		ID: "fleet", Domain: "fleet", Provider: "fleet", Name: "Fleet",
 		Purpose:  "Inspect machines and manage your own.",
 		Resource: "app:fleet",
-		Check: func(ctx context.Context, r discovery.Request) bool {
-			p, ok := r.Engine.IntegrationByName("fleet").(*provider)
-			if !ok || p.db == nil {
-				return false
-			}
-			a, err := p.actor(ctx)
-			if err != nil || a.Account != r.Session.Account.AccountID || a.Person != r.Session.Person {
-				return false
-			}
-			access, err := p.resolve(ctx, a)
-			return err == nil && access.Allows(queue.Read)
-		}, Tasks: []discovery.Binding{
+		Check:    fleetArea(queue.Read), Tasks: []discovery.Binding{
+			settingsTask("read"), settingsTask("models"), settingsTask("limits"),
 			{Channel: "builtin", Operation: "fleetPause", Subject: "machine", Intent: "pause", Effect: "Stop assigning work to this machine.", Shape: "one", RequiresRecord: true,
 				Inputs: map[string]string{"id": discovery.Record, "paused": discovery.Fixed}, Outputs: []string{"ok"}, Affects: []string{"fleetMachines"}, Variants: pauseChoice},
 			{Channel: "builtin", Operation: "fleetPrivate", Subject: "machine", Intent: "private", Effect: "End sharing for this machine.", Shape: "one", RequiresRecord: true, Confirm: true,
@@ -101,4 +98,41 @@ func pauseChoice(_ context.Context, r discovery.Request) []discovery.Variant {
 		v.Effect = "Allow this machine to receive work again."
 	}
 	return []discovery.Variant{v}
+}
+
+// Checking authority must not open a queue session. That would initialize
+// state and sweep jobs even when the caller only asked for the catalogue.
+func settingsTask(intent string) discovery.Binding {
+	effect := map[string]string{"read": "Review model assignments and limits.", "models": "Replace model assignments for all sizes. Keep the current limits.", "limits": "Change queue limits without changing model assignments."}[intent]
+	return discovery.Binding{Channel: "builtin", Adapter: "settings", Operation: "fleetSettings", Subject: "fleet settings", Intent: intent, Effect: effect, Shape: "one",
+		Inputs: map[string]string{"models": discovery.Adapter, "limits": discovery.Adapter}, Outputs: []string{"settings"}, Confirm: intent != "read",
+		Variants: func(ctx context.Context, r discovery.Request) []discovery.Variant {
+			if !fleetArea(queue.Manage)(ctx, r) {
+				return nil
+			}
+			switch intent {
+			case "read":
+				return []discovery.Variant{{Omit: []string{"models", "limits"}}}
+			case "models":
+				return []discovery.Variant{{Omit: []string{"limits"}, Require: []string{"models"}}}
+			case "limits":
+				return []discovery.Variant{{Omit: []string{"models"}, Require: []string{"limits"}}}
+			}
+			return nil
+		}}
+}
+
+func fleetArea(area queue.Area) discovery.Check {
+	return func(ctx context.Context, r discovery.Request) bool {
+		p, ok := r.Engine.IntegrationByName("fleet").(*provider)
+		if !ok || p.db == nil {
+			return false
+		}
+		a, err := p.actor(ctx)
+		if err != nil || a.Account != r.Session.Account.AccountID || a.Person != r.Session.Person {
+			return false
+		}
+		access, err := p.resolve(ctx, a)
+		return err == nil && access.Allows(area)
+	}
 }

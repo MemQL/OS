@@ -106,6 +106,20 @@ query template templates {
   shape     templateSummary
 }
 
+/// List the selected organization's template summaries without message bodies.
+@actor
+query template templatesForAccount {
+  args {
+    accountId string!
+    status string
+  }
+  filter row => (row.accountId == canonicalId(args.accountId, "account") || row.accountId == shortId(args.accountId))
+             && (args.status == nil || row.status == args.status)
+  sort "row.createdAt", "desc"
+  paginate 50
+  shape templateSummary
+}
+
 /// One template by id.
 @actor
 query template templateById {

@@ -9,7 +9,13 @@ import (
 func init() {
 	// Connection credentials require their own protected channel. Only the
 	// signed-in owner may see this administration area.
-	discovery.Register(discovery.App{
+	discovery.Register(discovery.App{Protected: []discovery.Protected{
+		{ID: "connection", Title: "Manage the delivery connection", Operations: "emailSetConnection", Check: func(ctx context.Context, r discovery.Request) bool {
+			_, err := connectionOwner(ctx)
+			return err == nil && r.Session.Account.Primary
+		}},
+	},
+
 		ID: "email", Domain: "email", Name: "Email", Provider: "email",
 		Purpose:  "Configure delivery using the protected connection settings.",
 		Resource: "app:email/connection", Verb: "execute", Dedicated: true,

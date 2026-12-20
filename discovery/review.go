@@ -2,7 +2,7 @@ package discovery
 
 import "strings"
 
-type route struct{ audience, via, reason string }
+type route struct{ audience, via, reason, through string }
 
 // Reviewed exclusions document how an operation is reached. The table does
 // not grant access. A new declaration cannot inherit a rule from its spelling.
@@ -14,14 +14,21 @@ var routes = func() map[string]route {
 			if _, exists := result[key]; exists {
 				panic("duplicate discovery review: " + key)
 			}
-			result[key] = route{audience, via, reason}
+			result[key] = route{audience: audience, via: via, reason: reason}
 		}
 	}
 	const protected = "dedicated handler required"
 	const backing = "backing operation"
 	const restricted = "restricted workflow"
-	const multiple = "action-specific review required"
-	const projected = "authorized projection"
+	project := func(domain, audience, via, through, names string) {
+		add(domain, audience, via, "authorized projection", names)
+		for _, op := range strings.Fields(names) {
+			key := domain + "/" + op
+			r := result[key]
+			r.through = through
+			result[key] = r
+		}
+	}
 	add("branding", "brand manager", "kit editor", protected, "brandKitCreate brandKitUpdate brandKitSetPalette")
 	add("branding", "brand manager", "validated asset upload and deletion", protected, "brandAssetUpload brandAssetDelete")
 	add("branding", "kit reader", "revision-bound chunk reader", protected, "brandAssetRead brandOutputRead")
@@ -30,22 +37,35 @@ var routes = func() map[string]route {
 	add("campaigns", "instance owner", "individual migration with dry run", protected, "campaignMovePerson")
 	add("campaigns", "journey manager", "selected failed enrollments", restricted, "campaignRetryEnrollments")
 	add("campaigns", "journey manager", "validated trigger and step editor", protected, "campaignSaveJourney")
-	add("campaigns", "template manager", "revision-checked draft, publication and archive", multiple, "campaignSaveTemplate")
 	add("campaigns", "delivery worker", "authorized send roster", backing, "audienceRosterForSend")
 	add("campaigns", "consent reviewer", "subscriber-specific consent history", protected, "consentEventsBySubscriber consentStatus newsletterConsentById")
 	add("campaigns", "newsletter manager", "site-bound newsletter settings", restricted, "newsletterForSite")
 	add("campaigns", "subscription handler", "verified signup or recipient lookup", protected, "newsletterSignupById recipientById recipientInAudienceByDigest")
-	add("campaigns", "sender reader", "senderIdentitiesForAccount", projected, "senderIdentities")
-	add("campaigns", "template reader", "account-filtered template summaries and revision picker", restricted, "templates templateAtRevision templateById")
+	project("campaigns", "sender reader", "senders in the current organization", "senderIdentitiesForAccount", "senderIdentities")
+	project("campaigns", "template reader", "template summaries in the current organization", "templatesForAccount", "templates")
+	add("campaigns", "template reader", "account-filtered template summaries and revision picker", restricted, "templateAtRevision")
 	add("campaigns", "journey manager", "protected enrollment roster", restricted, "journeyEnrollmentsByStatus")
 
-	add("deployables", "domain manager", "domains section", projected, "customDomainAdd customDomainDNSGuidance removeCustomDomain customDomainById customDomainsForSite")
-	add("deployables", "release manager", "release, build settings and history sections", projected, "packageDeploy packagePublishSiteVersion packageSetAutoDeploy promoteSiteCandidate setPackageAutoDeploy setSiteCandidate updateSiteBundle updateSiteStatus")
-	add("deployables", "settings manager", "settings section with revision and public key checks", projected, "updateSiteSandboxSettings updateSiteSettings updateSiteShopperForms")
-	add("deployables", "store manager", "store selection with separate placement grants", projected, "bindSitePreviewStoreIfUnbound bindSiteStoreIfUnbound updateSitePreviewBinding updateSiteStoreBinding updateSiteStoreSettings storeChoices")
-	add("deployables", "store manager", "store provisioning and credential binding", protected, "shopifySandboxStoreEnsure shopifyStorefrontStoreEnsure createStore updateStore")
-	add("deployables", "site reader", "inventory and selected website sections", projected, "siteById sitesInAccount sitesForPackage sitesBoundToStore packageById packageDeploymentById packageDeployments")
-	add("deployables", "store reader", "filtered store selector", projected, "storeByDomain storeById")
+	project("deployables", "site reader", "active account inventory", "deployableInventory", "sitesInAccount")
+	project("deployables", "site reader", "selected site and its package", "deployableDetails", "siteById packageById")
+	project("deployables", "site reader", "source and history in the selected package", "deployableSection", "packageDeploymentById packageDeployments")
+	project("deployables", "site reader", "domain status for the selected site", "deployableSection", "customDomainsForSite")
+	project("deployables", "store manager", "bound stores with matching account", "deployableSection", "storeById")
+	project("deployables", "domain manager", "domains: add or remove the selected binding", "deployableChange", "customDomainAdd removeCustomDomain")
+	project("deployables", "release manager", "release: promote, pause or resume", "deployableChange", "packagePublishSiteVersion updateSiteStatus")
+	project("deployables", "release manager", "source analysis, build confirmation and version restoration", "deployableChange", "packageDeploy updateSiteBundle")
+	project("deployables", "source owner", "source automation with repository permission", "deployableChange", "packageSetAutoDeploy")
+	project("deployables", "settings manager", "settings with separate production and sandbox checks", "deployableChange", "updateSiteSandboxSettings updateSiteSettings updateSiteShopperForms")
+	project("deployables", "store manager", "production and sandbox store selection", "deployableChange", "updateSitePreviewBinding updateSiteStoreBinding")
+	project("deployables", "store manager", "filtered store selector", "deployableSection", "storeChoices")
+	add("deployables", "domain manager", "protected domain verification instructions", protected, "customDomainDNSGuidance")
+	add("deployables", "domain service", "verified host and site lookup", backing, "customDomainById")
+	add("deployables", "publication service", "publish or stage a package through the publisher", backing, "promoteSiteCandidate setSiteCandidate sitesForPackage")
+	add("deployables", "source service", "package auto-deploy policy write", backing, "setPackageAutoDeploy")
+	add("deployables", "store service", "store resolution and existing binding checks", backing, "sitesBoundToStore storeByDomain")
+	add("deployables", "store operator", "first binding during production or sandbox setup", protected, "bindSitePreviewStoreIfUnbound bindSiteStoreIfUnbound")
+	add("deployables", "store operator", "replace the full set of per-store overrides", protected, "updateSiteStoreSettings")
+	add("deployables", "store manager", "store provisioning and credential binding", protected, "shopifySandboxStoreEnsure shopifyStorefrontStoreEnsure createStore updateStore shopifySandboxTokenSet shopifyStorefrontTokenSet")
 	add("deployables", "operator", "site provisioning and source registration", restricted, "createPackage createSite")
 	add("deployables", "deployment service", "hostname resolution and repository polling", backing, "siteByHostname packagesTrackingRepos")
 	add("deployables", "preview member", "private sandbox exchange", protected, "sitePreviewOpen revokeSitePreviewGrant siteSandboxAuthorizeBrowser")
@@ -55,7 +75,6 @@ var routes = func() map[string]route {
 	add("fleet", "inference caller", "ticket lifecycle with private request and result", protected, "fleetAsk fleetAnswer fleetCancel")
 	add("fleet", "machine owner", "one-use device pairing", protected, "fleetPairCode")
 	add("fleet", "machine owner with lending grant", "verified sharing recipients", protected, "fleetShare")
-	add("fleet", "fleet manager", "model assignments and limits", multiple, "fleetSettings")
 
 	add("identity", "account operator", "account administration and group lifecycle", restricted, "accounts accountById createAccount archiveAccount updateAccount groupArchiveForAccount groupEnsureForAccount configureSelfAccount")
 	add("identity", "account token issuer", "scoped token management", protected, "accountTokenById accountTokensForAccount createAccountTokenIdentity revokeAccountTokenIdentity")
@@ -83,7 +102,12 @@ var routes = func() map[string]route {
 	add("pipelines", "credential service", "sourceCredentialRevoke", backing, "revokeSourceCredential")
 	add("pipelines", "scheduler", "upstream checks", "automation only", "packagePollUpstream")
 	add("wholesale", "intake operator", "store intake and sealed form editor", protected, "wholesaleSetSettings")
-	add("wholesale", "authorized merchant", "applications section and decision history", projected, "applicationById applicationDecisionById wholesaleRecordDecision")
+	project("wholesale", "authorized merchant", "application detail and decision history", "deployableSection", "applicationById applicationDecisionById")
+	project("wholesale", "authorized merchant", "one permitted transition on the selected application", "deployableChange", "wholesaleRecordDecision")
+	add("wholesale", "authorized reviewer", "audited single-field disclosure", protected, "wholesaleRevealApplicationField")
+	add("campaigns", "instance owner", "protected link signing key management", protected, "campaignLinkKey")
+	add("pipelines", "repository manager", "personal source credentials", protected, "sourceCredentialCreate")
+	add("email", "instance owner", "protected mail connection", protected, "emailSetConnection")
 	return result
 }()
 
@@ -102,12 +126,47 @@ func gap(domain, op, reason string) Gap {
 	case "automation only":
 		g.Audience = "worker"
 		g.Via = "automation"
-	case "dedicated handler required":
-		g.Audience = "authorized operator"
-		g.Via = "protected settings"
+
 	}
 	if r, ok := routes[domain+"/"+op]; ok && (reason == "unreviewed task" || reason == "no declared app capability" || reason == "dedicated handler required") {
-		g.Audience, g.Via, g.Reason = r.audience, r.via, r.reason
+		g.Boundary = contextual[domain+"/"+op]
+		g.Audience, g.Via, g.Reason, g.Through = r.audience, r.via, r.reason, r.through
 	}
 	return g
+}
+
+// Contextual operations require proof from another flow. Never advertise
+// them as free-standing actions, including to the installation owner.
+var contextual = map[string]string{
+	"campaigns/consentEventsBySubscriber":       "subscriber.consentHistory",
+	"campaigns/consentStatus":                   "subscriber.consentHistory",
+	"campaigns/newsletterConsentById":           "subscriber.consentHistory",
+	"campaigns/newsletterSignupById":            "subscriber.verifiedSignup",
+	"campaigns/recipientById":                   "subscriber.verifiedRecipient",
+	"campaigns/recipientInAudienceByDigest":     "subscriber.verifiedRecipient",
+	"deployables/bindSitePreviewStoreIfUnbound": "provisioning.sandboxBinding",
+	"deployables/bindSiteStoreIfUnbound":        "provisioning.productionBinding",
+	"deployables/createPackage":                 "provisioning.registerSource",
+	"deployables/createSite":                    "provisioning.createSite",
+	"deployables/createStore":                   "provisioning.createStore",
+	"deployables/updateStore":                   "provisioning.storeCredentials",
+	"deployables/revokeSitePreviewGrant":        "preview.redeem",
+	"deployables/siteSandboxAuthorizeBrowser":   "preview.browserExchange",
+	"identity/accountTokenById":                 "ownedAccount.tokens",
+	"identity/accountTokensForAccount":          "ownedAccount.tokens",
+	"identity/createAccountTokenIdentity":       "ownedAccount.issueToken",
+	"identity/revokeAccountTokenIdentity":       "ownedAccount.revokeToken",
+	"identity/approveDeviceCode":                "device.confirmation",
+	"identity/denyDeviceCode":                   "device.confirmation",
+	"identity/configureSelfAccount":             "installer.claim",
+	"identity/createAccessRequest":              "public.requestAccess",
+	"identity/groupArchiveForAccount":           "account.lifecycle",
+	"identity/groupEnsureForAccount":            "account.lifecycle",
+	"identity/groupCreate":                      "groups.create",
+	"identity/groupArchive":                     "groups.manage",
+	"identity/groupUpdate":                      "groups.manage",
+	"identity/groupMemberAdd":                   "groups.members",
+	"identity/groupMemberRemove":                "groups.members",
+	"identity/groupPeople":                      "groups.members",
+	"identity/transferRowOwnership":             "directory.transfer",
 }

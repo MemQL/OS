@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/OS/discovery"
 )
 
@@ -25,7 +26,16 @@ func init() {
 	edit.Check = func(ctx context.Context, r discovery.Request) bool {
 		return audienceWrite(ctx, r) && selectedAudience(ctx, r)
 	}
-	discovery.Register(discovery.App{RecordType: "audience", RecordTypes: []string{"audience", "sender", "journey"}, Inspect: inspectCampaign, ID: "campaigns", Domain: "campaigns", Provider: "campaigns", Resource: "app:campaigns",
+	discovery.Register(discovery.App{Protected: []discovery.Protected{
+		{ID: "linkKeys", Title: "Manage email link keys", Operations: "campaignLinkKey", Check: linkAdministration},
+		{ID: "journeyEditor", Title: "Edit automation triggers and steps", Operations: "campaignSaveJourney", Check: editAutomation},
+		{ID: "enrollments", Title: "Review enrollment history", Operations: "journeyEnrollmentsByStatus", Check: selectedJourney},
+		{ID: "retry", Title: "Review failed enrollments", Operations: "campaignRetryEnrollments", Check: inspectFailures},
+		{ID: "templateHistory", Title: "Review a saved template revision", Operations: "templateAtRevision", Check: selectedTemplate},
+		{ID: "newsletter", Title: "Configure a newsletter and link host", Operations: "campaignConfigureNewsletter campaignSetLinkHost newsletterForSite", Check: audienceWrite},
+		{ID: "migration", Title: "Review an individual newsletter migration", Operations: "campaignMovePerson", Check: personMigration},
+	},
+		RecordType: "audience", RecordTypes: []string{"audience", "sender", "journey", "template"}, Inspect: inspectCampaign, ID: "campaigns", Domain: "campaigns", Provider: "campaigns", Resource: "app:campaigns",
 		Excluded: map[string]string{
 			"campaignSubscribe":   "storefront only",
 			"campaignJourneyExit": "automation only", "campaignJourneyComplete": "automation only",
@@ -36,6 +46,9 @@ func init() {
 			"campaignJourneySweep": "automation only",
 			"campaignLinkKey":      "dedicated handler required",
 		}, Name: "Campaigns", Purpose: "Manage audiences and email journeys.", Tasks: []discovery.Binding{
+			{Operation: "templatesForAccount", Channel: "query", Subject: "template", Intent: "list", Effect: "List templates in this organization.", Shape: "page", Inputs: map[string]string{"accountId": discovery.Account, "status": discovery.Person}, Outputs: []string{"id", "name", "status", "purpose", "createdAt"}},
+			{Operation: "templateById", Channel: "query", Subject: "template", Intent: "read", Effect: "Review the selected template and revision.", Shape: "one", RecordType: "template", RequiresRecord: true, Check: campaignRecord, Inputs: map[string]string{"templateId": discovery.Record}, Outputs: []string{"id", "name", "status", "purpose", "createdAt"}},
+			templateTask("create"), templateTask("save"), templateTask("publish"), templateTask("archive"), templateTask("restore"), templateTask("classify"),
 			{
 				Channel: "query", Operation: "audiences",
 				Subject: "audience", Intent: "list",
@@ -102,6 +115,21 @@ func inspectCampaign(ctx context.Context, r discovery.Request) any {
 	}
 	id, account := r.Target.ID, r.Session.Account.AccountID
 	switch r.Target.Kind {
+	case "template":
+		if _, ok := r.Engine.DiscoverableFunction(ctx, "templateById"); !ok {
+			return nil
+		}
+		row, found, err := w.store.TemplateByID(ctx, id)
+		if err != nil || !found || row.ID != id || !sameOrganization(row.AccountID, account) {
+			return nil
+		}
+		if templateTime(row.Revision).IsZero() {
+			return nil
+		}
+		switch row.Status {
+		case "draft", "ready", "archived":
+			return row
+		}
 	case "audience":
 		row, found, err := w.store.AudienceByID(ctx, id)
 		if err == nil && found && row.ID == id && sameOrganization(row.AccountID, account) {
@@ -165,4 +193,116 @@ func journeyChoices(ctx context.Context, r discovery.Request) []discovery.Varian
 		choices = append(choices, discovery.Variant{Intent: action, Effect: effect, Fixed: map[string]any{"action": action, "expectedRevision": j.Revision.UTC().Format(time.RFC3339Nano)}})
 	}
 	return choices
+}
+
+// The editor supplies the whole content object. For publication it must
+// supply the saved bytes, never a regenerated message or an unsaved draft.
+// The handler ignores the required wire placeholders for non-content actions.
+func templateTask(intent string) discovery.Binding {
+	effect := map[string]string{
+		"create":   "Save a new draft without sending mail.",
+		"save":     "Save changes and return the template to draft.",
+		"publish":  "Publish exactly the reviewed revision. No email is sent.",
+		"archive":  "Archive the template without deleting its history.",
+		"restore":  "Restore the archived template as a draft.",
+		"classify": "Change the purpose. An active template returns to draft.",
+	}[intent]
+	id, name := discovery.Record, discovery.Previous
+	if intent == "create" {
+		id = discovery.Generated
+	}
+	if intent == "create" || intent == "save" {
+		name = discovery.Person
+	}
+	inputs := map[string]string{"templateId": id, "accountId": discovery.Account, "name": name, "content": discovery.Adapter, "expectedRevision": discovery.Fixed, "action": discovery.Fixed, "purpose": discovery.Fixed}
+	if intent == "create" {
+		inputs["purpose"] = discovery.Person
+	}
+	return discovery.Binding{
+		Channel: "builtin", Adapter: "saveTemplate", Operation: "campaignSaveTemplate", Subject: "template", Intent: intent, Effect: effect, Shape: "one",
+		RecordType: "template", RequiresRecord: intent != "create", Confirm: intent != "create", Inputs: inputs,
+		Outputs: []string{"templateId", "revision", "status", "saved", "issues"}, Affects: []string{"templatesForAccount", "templateById", "journeyById"},
+		Variants: func(ctx context.Context, r discovery.Request) []discovery.Variant {
+			w, ok := r.Engine.IntegrationByName("campaigns").(*Worker)
+			account := r.Session.Account.AccountID
+			if !ok || w.hold == nil || w.requireManagePart(ctx, account) != nil || w.requireOrganization(ctx, account) != nil {
+				return nil
+			}
+			if intent == "create" {
+				if r.Target.ID != "" || !w.capable(ctx, account, auth.VerbCreate, auth.ResourceData) {
+					return nil
+				}
+				return []discovery.Variant{{Fixed: map[string]any{"action": "save"}, Omit: []string{"expectedRevision"}, Choices: map[string][]any{"purpose": {purposeMarketing, purposeTransactional}}}}
+			}
+			row, ok := r.Facts.(Template)
+			if !ok || !w.capable(ctx, account, auth.VerbUpdate, auth.ResourceData) {
+				return nil
+			}
+			v := discovery.Variant{Fixed: map[string]any{"action": intent, "expectedRevision": row.Revision}, Omit: []string{"purpose"}}
+			switch intent {
+			case "save", "archive":
+				if row.Status == "archived" {
+					return nil
+				}
+			case "restore":
+				if row.Status != "archived" {
+					return nil
+				}
+			case "classify":
+				v.Omit = nil
+				purpose := purposeTransactional
+				if row.Transactional() {
+					purpose = purposeMarketing
+				}
+				v.Fixed["purpose"] = purpose
+				v.Effect = "Change the purpose to " + purpose + ". An archived template stays archived. Otherwise it returns to draft."
+			case "publish":
+				if row.Status != "draft" {
+					return nil
+				}
+				content := templateContent{Subject: row.Subject, Preheader: row.Preheader, TextBody: row.TextBody, HTMLBody: row.HTMLBody}
+				if publishCheck(content, row.Purpose, contentIssues(content, row.Purpose)) != nil {
+					return nil
+				}
+			default:
+				return nil
+			}
+			return []discovery.Variant{v}
+		},
+	}
+}
+
+func linkAdministration(ctx context.Context, r discovery.Request) bool {
+	_, err := linkKeyOwner(ctx)
+	return err == nil && r.Session.Account.Primary
+}
+func personMigration(ctx context.Context, r discovery.Request) bool {
+	_, err := linkKeyOwner(ctx)
+	return err == nil && audienceWrite(ctx, r)
+}
+func selectedTemplate(_ context.Context, r discovery.Request) bool {
+	_, ok := r.Facts.(Template)
+	return ok
+}
+func selectedJourney(_ context.Context, r discovery.Request) bool {
+	_, ok := r.Facts.(journeyRow)
+	return ok
+}
+func editAutomation(ctx context.Context, r discovery.Request) bool {
+	if r.Target.ID != "" {
+		j, ok := r.Facts.(journeyRow)
+		if !ok || j.Status != "draft" && j.Status != "paused" {
+			return false
+		}
+	}
+	w, ok := r.Engine.IntegrationByName("campaigns").(*Worker)
+	return ok && w.hold != nil && w.requireManagePart(ctx, r.Session.Account.AccountID) == nil && w.requireJourneyOrganization(ctx, r.Session.Account.AccountID) == nil
+}
+func inspectFailures(ctx context.Context, r discovery.Request) bool {
+	j, ok := r.Facts.(journeyRow)
+	if !ok || j.Status == "archived" {
+		return false
+	}
+	w, ok := r.Engine.IntegrationByName("campaigns").(*Worker)
+	return ok && w.hold != nil && w.requireManagePart(ctx, j.AccountID) == nil && w.requireJourneyOrganization(ctx, j.AccountID) == nil
 }

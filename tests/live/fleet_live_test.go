@@ -157,6 +157,7 @@ func TestFleetLive(t *testing.T) {
 	if key == "" || id == "" {
 		t.Fatal("no machine")
 	}
+	checkWorkflows(t, ctx, owner, fm{"app": "fleet", "recordId": id}, "fleet.share")
 	if tryPair(code) != 401 {
 		t.Fatal("reused code")
 	}

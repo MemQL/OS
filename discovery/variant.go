@@ -16,6 +16,10 @@ func narrow(t Task, v Variant) (Task, bool) {
 	used := 0
 	for _, field := range t.Inputs {
 		key := field.Name
+		if slices.Contains(v.Require, key) {
+			field.Required = true
+			used++
+		}
 		if slices.Contains(v.Omit, key) {
 			if field.Required {
 				return Task{}, false
@@ -49,7 +53,7 @@ func narrow(t Task, v Variant) (Task, bool) {
 		fields = append(fields, field)
 	}
 	t.Inputs = fields
-	return t, used == len(v.Omit)+len(v.Fixed)+len(v.Choices)
+	return t, used == len(v.Omit)+len(v.Fixed)+len(v.Choices)+len(v.Require)
 }
 func allows(f Input, v any) bool {
 	switch x := v.(type) {

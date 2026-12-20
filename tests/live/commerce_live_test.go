@@ -133,6 +133,15 @@ func TestCommerceLive(t *testing.T) {
 		}
 	}
 	checkPlacements(owner, `["production","sandbox"]`)
+	stores := fm{"siteId": "shop", "accountId": "self", "section": "stores"}
+	storeView := owner.mustRows(t, ctx, "deployableSection", call(t, "builtin deployableSection", stores))[0]
+	checkProjection(t, ctx, owner, stores, storeView["revision"], "bind", "bindTest")
+	checkWorkflows(t, ctx, owner, fm{"app": "deployables", "recordId": "shop"}, "deployables.storeSetup", "deployables.storeOverrides", "!deployables.preview")
+	t.Setenv("MEMQL_GENERATED_CHANGES", "off")
+	if strings.Contains(discoveryRead(t, ctx, owner, "appForMe", fm{"app": "deployables", "recordId": "shop", "section": "stores"}), "deployableChange.") {
+		t.Fatal("disabled changes offered")
+	}
+	t.Setenv("MEMQL_GENERATED_CHANGES", "on")
 	// Existing site viewers can open details, but cannot request sales.
 	owner.mustRows(t, ctx, "groupMemberAdd", call(t, "builtin groupMemberAdd", map[string]any{"groupId": "acct-self", "userId": "viewer-one"}))
 	viewer.signIn(t, ctx, identity, "member")

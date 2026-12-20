@@ -258,6 +258,11 @@ func TestCustomDomainLive(t *testing.T) {
 	section := map[string]any{"accountId": "self", "siteId": siteID, "section": "release"}
 	t.Setenv("MEMQL_GENERATED_CHANGES", "on")
 	controls := one(owner, "builtin deployableSection", section)
+	checkProjection(t, ctx, owner, section, controls["revision"], "pause")
+	domainsScope := fm{"siteId": siteID, "accountId": "self", "section": "domains"}
+	domainView := one(owner, "builtin deployableSection", domainsScope)
+	checkProjection(t, ctx, owner, domainsScope, domainView["revision"], "addDomain", "remove."+memql.BareShortId(domainID))
+	checkWorkflows(t, ctx, owner, fm{"app": "deployables", "recordId": siteID, "section": "domains"}, "deployables.domainGuidance", "deployables.preview")
 	if !strings.Contains(fmt.Sprint(controls["records"]), "pause") {
 		t.Fatal("missing authorized action")
 	}
@@ -363,6 +368,23 @@ func TestCustomDomainLive(t *testing.T) {
 	// The generated form submits a single reviewed patch for one placement.
 	settingsScope := map[string]any{"accountId": "self", "siteId": siteID, "section": "settings"}
 	edit := map[string]any{"accountId": "self", "siteId": siteID, "section": "settings", "operation": "configureTest", "revision": one(owner, "builtin deployableSection", settingsScope)["revision"], "edits": `[{"field":"theme","entry":"blue"},{"field":"layout","entry":"large"}]`}
+	checkProjection(t, ctx, owner, settingsScope, edit["revision"], "configure", "configureTest", "open")
+	if strings.Contains(discoveryRead(t, ctx, viewer, "appForMe", fm{"app": "deployables", "recordId": siteID, "section": "settings"}), "deployableChange.") {
+		t.Fatal("unavailable settings offered")
+	}
+	batch := discovered(t, ctx, owner, fm{"app": "deployables", "recordId": siteID, "section": "settings"})["deployableChange.configureTestBatch"]
+	validBatch := false
+	for _, f := range batch.Inputs {
+		if f.Name == "field" || f.Name == "entry" {
+			t.Error("conflicting settings controls")
+		}
+		if f.Name == "edits" && f.Required && f.Source == "previous" {
+			validBatch = true
+		}
+	}
+	if !validBatch || !batch.Confirm {
+		t.Error("missing batch of reviewed settings")
+	}
 	if _, err := exec(viewer, "builtin deployableChange", edit); err == nil {
 		t.Fatal("viewer edited settings")
 	}

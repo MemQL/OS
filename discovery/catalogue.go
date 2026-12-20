@@ -18,6 +18,9 @@ import (
 )
 
 const (
+	// Adapter operands are handled exclusively by a reviewed provider.
+	// They can never become generic form inputs.
+	Adapter   = "adapter"
 	Account   = "account"
 	Person    = "input"
 	Record    = "record"
@@ -43,9 +46,10 @@ type Variant struct {
 	Intent, Effect string
 	Fixed          map[string]any
 	Choices        map[string][]any
-	Omit           []string
+	Omit, Require  []string
 }
 type App struct {
+	Protected                                     []Protected
 	ValidRecord                                   func(string) bool
 	RecordTypes                                   []string
 	Sections                                      bool
@@ -63,7 +67,13 @@ type App struct {
 type Binding struct {
 	// OptionalPrevious names a verified optional string from an earlier
 	// result that only some installed versions of the contract accept.
-	OptionalPrevious                                   string
+	OptionalPrevious string
+	// OmitRedacted names one optional private filter handled only by the
+	// provider's own list view. Never describe it, even as a previous result.
+	OmitRedacted string
+	// Adapter names the exact provider method for structured operands.
+	// If supplied, the task is never sent through the generic builtin channel.
+	Adapter                                            string
 	RecordType                                         string
 	Variants                                           func(context.Context, Request) []Variant
 	Operation, Channel, Subject, Intent, Effect, Shape string
@@ -79,6 +89,7 @@ type Binding struct {
 var apps = map[string]App{}
 
 func Register(a App) {
+	validateProtected(a)
 	if a.ID == "" || a.Domain == "" || a.Resource == "" || apps[a.ID].ID != "" {
 		panic("invalid or duplicate app registration")
 	}
@@ -100,6 +111,7 @@ type Input struct {
 	Pattern     string   `json:"pattern,omitempty"`
 }
 type Task struct {
+	Adapter   string   `json:"adapter,omitempty"`
 	ID        string   `json:"id"`
 	Subject   string   `json:"subject"`
 	Intent    string   `json:"intent"`
@@ -119,7 +131,8 @@ type Summary struct {
 	Resource string `json:"resource"`
 }
 type Description struct {
-	RecordTypes []string `json:"recordTypes,omitempty"`
+	Workflows   []Workflow `json:"workflows,omitempty"`
+	RecordTypes []string   `json:"recordTypes,omitempty"`
 	Summary
 	RecordType string   `json:"recordType,omitempty"`
 	Placements []string `json:"placements,omitempty"`
@@ -135,6 +148,8 @@ type Answer struct {
 	Gaps     []Gap        `json:"gaps,omitempty"`
 }
 type Gap struct {
+	Through   string `json:"through,omitempty"`
+	Boundary  string `json:"boundary,omitempty"`
 	Audience  string `json:"audience"`
 	Via       string `json:"via"`
 	Domain    string `json:"domain"`
@@ -185,9 +200,25 @@ func compile(a App, b Binding, f *memql.Function) (Task, string) {
 		Outputs: b.Outputs, Confirm: b.Confirm,
 		Affects: b.Affects,
 	}
+	if b.Adapter != "" {
+		if channel != "builtin" || !identifier.MatchString(b.Adapter) || f.Executor != "integration."+a.Provider+"."+b.Adapter {
+			return Task{}, "unverified adapter"
+		}
+		task.Channel = Adapter
+		task.Adapter = a.ID + "." + b.Adapter
+	}
 	seen := map[string]bool{}
+	omitted := false
 	for _, field := range fields {
-		if field == nil || field.Name == "" || field.Type == "" || field.Secret || field.Redact || field.Items != nil || len(field.Nested) > 0 || field.Type == "object" || field.Type == "array" || field.Type == "any" {
+		if field != nil && b.OmitRedacted != "" && field.Name == b.OmitRedacted {
+			_, bound := b.Inputs[field.Name]
+			if omitted || bound || field.Name == b.OptionalPrevious || channel != "builtin" || f.RequiresCapability.Verb != "read" || !field.Redact || !field.Optional || field.Secret || field.Type != "string" || field.Items != nil || len(field.Nested) != 0 {
+				return Task{}, "invalid private filter"
+			}
+			omitted = true
+			continue
+		}
+		if field == nil || field.Name == "" || field.Type == "" || field.Secret || field.Redact || field.Items != nil || len(field.Nested) > 0 || field.Type == "array" || field.Type == "any" {
 			return Task{}, "dedicated handler required"
 		}
 		source := b.Inputs[field.Name]
@@ -197,8 +228,11 @@ func compile(a App, b Binding, f *memql.Function) (Task, string) {
 			}
 			source = Previous
 		}
+		if field.Type == "object" && (source != Adapter || b.Adapter == "") || source == Adapter && (field.Type != "object" || b.Adapter == "") {
+			return Task{}, "dedicated handler required"
+		}
 		switch source {
-		case Account, Person, Record, Cursor, Generated, Placement, Fixed, Previous:
+		case Account, Person, Record, Cursor, Generated, Placement, Fixed, Previous, Adapter:
 		default:
 			return Task{}, "missing binding for " + field.Name
 		}
@@ -372,6 +406,7 @@ func Read(ctx context.Context, e *memql.MemQLEngine, op string, args map[string]
 					d.Tasks = append(d.Tasks, ownershipTask(offer))
 				}
 			}
+			d.Workflows = workflows(ctx, a, r)
 			answer.App = d
 		}
 		sort.Slice(answer.Apps, func(i, j int) bool { return answer.Apps[i].ID < answer.Apps[j].ID })
@@ -453,5 +488,16 @@ func report(e *memql.MemQLEngine) ([]Gap, []string) {
 		return gaps[i].Domain < gaps[j].Domain
 	})
 	sort.Strings(reviewed)
+	for i, g := range gaps {
+		if g.Through != "" && (!known[g.Through] || rejected[g.Through]) {
+			gaps[i].Reason = "missing projection"
+			gaps[i].Via = "review required"
+		}
+		for _, entry := range domains[g.Domain].Protected {
+			if slices.Contains(strings.Fields(entry.Operations), g.Operation) {
+				gaps[i].Boundary = domains[g.Domain].ID + "." + entry.ID
+			}
+		}
+	}
 	return gaps, reviewed
 }

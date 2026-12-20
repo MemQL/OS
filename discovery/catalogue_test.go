@@ -112,3 +112,87 @@ func TestVariantsOnlyNarrow(t *testing.T) {
 		}
 	}
 }
+
+// The protected channel handles only the reviewed opaque top-level object.
+// Changing the executor, shape or confidentiality must close the route.
+func TestStructuredOperandsStayInTheReviewedAdapter(t *testing.T) {
+	a := App{Domain: "demo", Provider: "worker", ID: "example"}
+	b := Binding{Operation: "change", Subject: "example", Intent: "edit", Effect: "Edit preferences.", Channel: "builtin", Adapter: "replace", Shape: "one", Inputs: map[string]string{"values": Adapter}, Outputs: []string{"ok"}}
+	arg := &memql.FunctionArgsField{Name: "values", Type: "object", Optional: true}
+	f := &memql.Function{Name: b.Operation, Origin: "unified:demo/builtins.memql:change", Enabled: true, Type: memql.FunctionTypeBuiltin, Executor: "integration.worker.replace", RequiresCapability: memql.CapabilityRequirement{Verb: "execute", Resource: "app:demo"}, BuiltinArgs: &memql.BuiltinArgContract{Fields: []*memql.FunctionArgsField{arg}}}
+	task, why := compile(a, b, f)
+	if why != "" || task.Channel != Adapter || task.Adapter != "example.replace" || len(task.Inputs) != 1 || task.Inputs[0].Source != Adapter {
+		t.Fatal("missing adapter", why)
+	}
+	fixed, ok := narrow(task, Variant{Require: []string{"values"}})
+	if !ok || !fixed.Inputs[0].Required || task.Inputs[0].Required {
+		t.Fatal("failed to narrow one alternative")
+	}
+	for _, v := range []Variant{{Require: []string{"unknown"}}, {Require: []string{"values"}, Omit: []string{"values"}}, {Fixed: map[string]any{"values": "raw"}}} {
+		if _, ok := narrow(task, v); ok {
+			t.Fatal("unsafe variant")
+		}
+	}
+	bad := func() {
+		t.Helper()
+		if _, reason := compile(a, b, f); reason == "" {
+			t.Fatal("accepted a changed contract")
+		}
+	}
+	b.Inputs["values"] = Person
+	bad()
+	b.Inputs["values"] = Adapter
+	b.Adapter = ""
+	bad()
+	b.Adapter = "other"
+	bad()
+	b.Adapter = "replace"
+	arg.Type = "string"
+	bad()
+	arg.Type = "object"
+	arg.Secret = true
+	bad()
+	arg.Secret = false
+	arg.Redact = true
+	bad()
+	arg.Redact = false
+	arg.Nested = []*memql.FunctionArgsField{{Name: "private", Secret: true}}
+	bad()
+	arg.Nested = nil
+	f.Executor = "integration.worker.replace.more"
+	bad()
+}
+
+func TestPrivateOptionalFilterNeverBecomesAnInput(t *testing.T) {
+	a := App{Domain: "demo", Provider: "demo"}
+	b := Binding{Operation: "list", Channel: "builtin", Subject: "item", Intent: "list", Effect: "View items.", Shape: "many", Outputs: []string{"items"}, OmitRedacted: "searchKey"}
+	field := &memql.FunctionArgsField{Name: "searchKey", Type: "string", Optional: true, Redact: true}
+	f := &memql.Function{Name: b.Operation, Origin: "unified:demo/builtins.memql:list", Enabled: true, Type: memql.FunctionTypeBuiltin, Executor: "integration.demo.list", RequiresCapability: memql.CapabilityRequirement{Verb: "read", Resource: "app:demo"}, BuiltinArgs: &memql.BuiltinArgContract{}}
+	check := func(want bool) {
+		t.Helper()
+		task, why := compile(a, b, f)
+		if (why == "") != want || len(task.Inputs) != 0 {
+			t.Fatal("unexpected private filter contract", why)
+		}
+	}
+	check(true)
+	f.BuiltinArgs.Fields = []*memql.FunctionArgsField{field}
+	check(true)
+	field.Optional = false
+	check(false)
+	field.Optional = true
+	field.Secret = true
+	check(false)
+	field.Secret = false
+	field.Redact = false
+	check(false)
+	field.Redact = true
+	field.Name = "otherKey"
+	check(false)
+	field.Name = "searchKey"
+	b.Inputs = map[string]string{"searchKey": Person}
+	check(false)
+	b.Inputs = nil
+	f.BuiltinArgs.Fields = append(f.BuiltinArgs.Fields, field)
+	check(false)
+}

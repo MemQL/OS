@@ -42,6 +42,28 @@ A previous input comes from an authorized earlier result such as the list of
 accounts. Neither source is a free-text field. Discard the previous selection,
 choices, revisions and pending requests when switching accounts.
 
+## Structured actions and protected workflows
+
+Use the `adapter` channel only with the registered provider method. An object
+marked `adapter` must come from that dedicated editor. Never offer a JSON
+input or construct a generic call from it. A client without the adapter
+must leave the task unavailable. Fixed action, selection and revision values
+come from the current offer. A required operand may vary by action.
+
+Campaigns lists templates in the current account. Create and save share a
+handler. Publish checks the stored draft, archive and restore depend on its
+state, and classify offers the other purpose. Fleet separates reading settings
+from editing models or limits. A single settings change accepts just its own
+object. Re-read the selection after every change and discard revoked offers.
+
+A `workflows` entry contains only an ID and title for a protected handler.
+Resolve it against the client's known handlers. Never turn it into an
+operation name. Check credentials, subjects, ownership, record state and
+confirmation again in the handler. Context-specific requests such as
+installation, subscriber links and device confirmation stay outside the
+signed-in catalogue. Section changes use the server's current plan. Discovery
+never performs a DNS check, reveals a protected field or submits a decision.
+
 ## Reviewing coverage
 
 The developer report counts distinct registered operations in linked domains.
@@ -49,6 +71,8 @@ The developer report counts distinct registered operations in linked domains.
 assert that the current user can execute them. Session and ownership offers
 are separate projections. In `gaps`, audience and workflow describe the
 intended route, never a permission grant or proof of a working screen.
+The `through` field identifies a compiled projection and `boundary` identifies
+a protected workflow or the separate context required for an operation.
 For example, a sales report still requires independent business authorization.
 
 When adding an operation, test allowed and denied paths against the handler.

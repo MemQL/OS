@@ -3,11 +3,30 @@ package discovery
 import (
 	"context"
 
+	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
 )
 
 func init() {
-	Register(App{ID: "identity", Domain: "identity", Name: "Identity", Purpose: "Manage personal settings and ownership.", Resource: "app:interface",
+	Register(App{Protected: []Protected{
+		{ID: "sessions", Title: "Manage my signed-in sessions", Operations: "revokeAuthSession", Check: personal},
+		{ID: "passkeys", Title: "Manage my passkeys", Operations: "createPasskeyIdentity renamePasskeyIdentity revokePasskeyIdentity", Check: personal},
+		{ID: "badges", Title: "Manage my badges", Operations: "createBadgeIdentity revokeBadgeIdentity", Check: personal},
+		{ID: "personalTokens", Title: "Manage my personal access tokens", Operations: "createPATIdentity revokePATIdentity", Check: personal},
+		{ID: "activity", Title: "Review my sign-in activity", Operations: "authActivityForSelf", Check: personal},
+		{ID: "avatar", Title: "Upload my profile photo", Operations: "setMyAvatar", Check: personal},
+		{ID: "privacy", Title: "Manage my data and account deletion", Operations: "bumpUserDataExport scheduleAccountDeletion cancelScheduledDeletion", Check: personal},
+		{ID: "admission", Title: "Review access requests", Operations: "accessRequestById pendingAccessRequests", Check: instanceGate(auth.AtLeastAdmin)},
+		{ID: "invitations", Title: "Manage invitations", Operations: "invitationById pendingUserInvitations", Check: instanceGate(auth.CanAdmitPeople)},
+		{ID: "directory", Title: "Manage people", Operations: "createUser searchUsers setUserDisplayName userById userCount userDisplayById", Check: instanceGate(auth.AtLeastAdmin)},
+		{ID: "audit", Title: "Review security activity", Operations: "auditEventsBrowse auditEventsByActor auditEventsByTarget recentAuditEvents recentAuthActivity sessionsForSubjectAdmin", Check: instanceGate(auth.AtLeastAdmin)},
+		{ID: "revocation", Title: "Review sessions and token revocation", Operations: "bumpUserRevocationEpoch patIdentitiesForUser patIdentityById", Check: instanceGate(auth.AtLeastAdmin)},
+		{ID: "groups", Title: "Review group membership", Operations: "groupsAll groupsBrowse groupById groupsForUser groupsForAccount membersOfGroup", Check: instanceGate(auth.CanManageGroup)},
+		{ID: "accounts", Title: "Manage accounts", Operations: "accountById accounts archiveAccount createAccount updateAccount", Check: instanceGate(auth.AtLeastAdmin)},
+		{ID: "configuration", Title: "Review instance configuration", Operations: "clusterSettingsCurrent updateClusterSettings createOAuthClient setAuthoredAutomationsEnabled", Check: instanceGate(auth.IsOwner)},
+		{ID: "machines", Title: "Review machine credentials", Operations: "nodeTokenIdentitiesAdmin createNodeTokenIdentity revokeNodeTokenIdentity", Check: instanceGate(auth.AtLeastAdmin)},
+	},
+		ID: "identity", Domain: "identity", Name: "Identity", Purpose: "Manage personal settings and ownership.", Resource: "app:interface",
 		Tasks: append(personalTasks(), Binding{
 			Channel: "mutation", Operation: "updateMyPreferences",
 			Subject: "preferences", Intent: "edit",
@@ -102,4 +121,26 @@ func personalTasks() []Binding {
 		Binding{Channel: "mutation", Operation: "updateMyName", Subject: "profile", Intent: "edit", Effect: "Change your own name and display name.", Shape: "one",
 			Inputs: map[string]string{"firstName": Person, "lastName": Person, "displayName": Person}, Outputs: []string{"firstName", "lastName", "displayName"}, Affects: []string{"currentUser"}},
 		Binding{Channel: "mutation", Operation: "clearMyAvatar", Subject: "profile photo", Intent: "remove", Effect: "Remove your profile photo.", Shape: "one", Confirm: true, Outputs: []string{"avatar"}, Affects: []string{"currentUser"}})
+}
+
+// Only opens the handler. No identity mutation or credential material is
+// part of the catalogue. Subject and last-method checks remain mandatory.
+func personal(ctx context.Context, r Request) bool {
+	person, err := auth.RequirePersonSession(ctx)
+	return err == nil && memql.BareShortId(person) == r.Session.Person
+}
+func instanceGate(permits func(auth.UserContext) bool) Check {
+	return func(ctx context.Context, r Request) bool {
+		return personal(ctx, r) && r.Session.Account.Primary && permits(auth.UserContext{ID: r.Session.Person, Role: r.Session.Role})
+	}
+}
+
+// These exact mutations are dependencies of personal ceremonies, not
+// callable tasks. A newly registered credential operation cannot inherit
+// that route from its name or from membership in the same workflow.
+var identityCeremonies = map[string]string{
+	"revokeAuthSession":     "sessions",
+	"createPasskeyIdentity": "passkeys", "renamePasskeyIdentity": "passkeys", "revokePasskeyIdentity": "passkeys",
+	"createBadgeIdentity": "badges", "revokeBadgeIdentity": "badges",
+	"createPATIdentity": "personalTokens", "revokePATIdentity": "personalTokens",
 }

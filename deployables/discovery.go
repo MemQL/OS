@@ -4,14 +4,23 @@ import (
 	"context"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
+	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/deployables/sites"
 	"github.com/MemQL/OS/discovery"
 )
 
 func init() {
-	discovery.Register(discovery.App{
+	discovery.Register(discovery.App{Protected: []discovery.Protected{
+		{ID: "domainGuidance", Title: "Review verification instructions for a domain", Operations: "customDomainDNSGuidance", Check: domainGuidanceAllowed},
+		{ID: "storeSetup", Title: "Configure storefront credentials", Operations: "shopifySandboxStoreEnsure shopifyStorefrontStoreEnsure shopifySandboxTokenSet shopifyStorefrontTokenSet", Check: storeSetupAllowed},
+		{ID: "storeOverrides", Title: "Manage per-store settings", Operations: "updateSiteStoreSettings", Check: storeOverridesAllowed},
+		{ID: "preview", Title: "Open the private sandbox", Operations: "sitePreviewOpen", Check: sandboxAllowed},
+	},
+
 		RecordType: "website",
 		ID:         "deployables", Domain: "deployables", Provider: "packages",
 		Resource: "app:deployables",
@@ -37,7 +46,7 @@ func init() {
 			{Channel: "builtin", Operation: "deployableHealth", Subject: "website reports", Intent: "read", Effect: "Read the selected website report for an authorized period.", Shape: "one", RequiresRecord: true,
 				Inputs:  map[string]string{"accountId": discovery.Account, "siteId": discovery.Record, "metric": discovery.Person, "after": discovery.Cursor},
 				Outputs: []string{"summary", "coverage", "updated"}, Variants: reportOptions},
-			{Channel: "builtin", Operation: "deployableSection", Subject: "website section", Intent: "read", Effect: "Inspect the selected section and available changes.", Shape: "page", RequiresRecord: true,
+			{Channel: "builtin", Operation: "deployableSection", OmitRedacted: "searchKey", Subject: "website section", Intent: "read", Effect: "Inspect the selected section and available changes.", Shape: "page", RequiresRecord: true,
 				Inputs:  map[string]string{"accountId": discovery.Account, "siteId": discovery.Record, "section": discovery.Person, "selection": discovery.Previous, "after": discovery.Cursor},
 				Outputs: []string{"facts", "links", "records", "next", "revision"}, Variants: sectionOptions},
 			{Channel: "builtin", Operation: "deployableChange", Subject: "website change", Intent: "apply", Effect: "Confirm the reviewed change.", Shape: "one", RequiresRecord: true, Confirm: true,
@@ -47,9 +56,10 @@ func init() {
 }
 
 type websiteFacts struct {
-	sections        []string
-	operator, owner bool
-	page            *operationPage
+	sections            []string
+	storefront, sandbox bool
+	operator, owner     bool
+	page                *operationPage
 }
 
 func inspectWebsite(ctx context.Context, req discovery.Request) any {
@@ -69,6 +79,8 @@ func inspectWebsite(ctx context.Context, req discovery.Request) any {
 	}
 	sections, _ := data["sections"].([]string)
 	facts := websiteFacts{sections: sections, operator: data["healthAllowed"] == true, owner: data["historyAllowed"] == true}
+	facts.storefront = data["status"] != "archived" && data["kind"] == "shopify_storefront"
+	facts.sandbox = reader.preview && sites.SandboxHost(siteText(data, "hostname")) != "" && (data["status"] == "draft" || data["status"] == "live") && data["sandbox"] != "Unavailable" && data["sandbox"] != "" && data["sandbox"] != nil
 	if req.Target.Section != "" {
 		if !slices.Contains(sections, req.Target.Section) {
 			return nil
@@ -76,6 +88,7 @@ func inspectWebsite(ctx context.Context, req discovery.Request) any {
 		if _, ok := req.Engine.DiscoverableFunction(ctx, "deployableSection"); !ok {
 			return nil
 		}
+		reader.planning = true
 		page, err := reader.section(ctx, full, map[string]any{"siteId": req.Target.ID, "section": req.Target.Section, "selection": req.Target.Selection})
 		if err != nil {
 			return nil
@@ -119,7 +132,7 @@ func sectionOptions(_ context.Context, r discovery.Request) []discovery.Variant 
 
 // Ask the same read-only section planner used on confirmation. Never send
 // its raw records, labels, statement, moderator callback or private operands.
-func changeOptions(_ context.Context, r discovery.Request) []discovery.Variant {
+func changeOptions(ctx context.Context, r discovery.Request) []discovery.Variant {
 	f, ok := r.Facts.(websiteFacts)
 	if !ok || f.page == nil || f.page.Revision == "" {
 		return nil
@@ -131,6 +144,21 @@ func changeOptions(_ context.Context, r discovery.Request) []discovery.Variant {
 	sort.Strings(keys)
 	var out []discovery.Variant
 	for _, key := range keys {
+		// The section decides which state transitions are possible. Also
+		// check the specific operation's grant before advertising a change.
+		cmd := f.page.changes[key]
+		if f.page.Section != r.Target.Section || !reviewedSectionAction(f.page, r.Target.Selection, key, cmd) {
+			continue
+		}
+		if cmd.name != "" {
+			kind, op, ok := strings.Cut(cmd.name, " ")
+			if !ok || (kind != "builtin" && kind != "mutation") {
+				continue
+			}
+			if _, allowed := r.Engine.DiscoverableFunction(ctx, op); !allowed {
+				continue
+			}
+		}
 		action := key
 		if strings.HasPrefix(key, "remove.") {
 			action = "removeDomain"
@@ -143,7 +171,7 @@ func changeOptions(_ context.Context, r discovery.Request) []discovery.Variant {
 			continue
 		}
 		fixed := map[string]any{"section": r.Target.Section, "operation": key, "revision": f.page.Revision}
-		omit := []string{"edits"}
+		var omit, required []string
 		if r.Target.Selection != "" {
 			fixed["selection"] = r.Target.Selection
 		} else {
@@ -151,18 +179,69 @@ func changeOptions(_ context.Context, r discovery.Request) []discovery.Variant {
 		}
 		switch action {
 		case "configure", "configureTest":
+			// A reviewed batch and an individual public setting are mutually
+			// exclusive at execution. Both use the current section revision.
+			out = append(out, discovery.Variant{Intent: key + "Batch", Effect: "Apply the reviewed public setting changes together.", Fixed: fixed, Omit: append(slices.Clone(omit), "field", "entry"), Require: []string{"edits"}})
+			required = []string{"field", "entry"}
 		case "addDomain", "bind", "bindTest":
+			required = []string{"entry"}
 			omit = append(omit, "field")
 		default:
 			omit = append(omit, "field", "entry")
 		}
-		out = append(out, discovery.Variant{Intent: key, Effect: effect, Fixed: fixed, Omit: omit})
+		out = append(out, discovery.Variant{Intent: key, Effect: effect, Fixed: fixed, Omit: append(omit, "edits"), Require: required})
 	}
 	return out
 }
 
+// Only the section planner constructs commands. Its private operands and
+// callbacks never become inputs. Confirmations re-plan the same revision.
+func reviewedSectionAction(page *operationPage, selection, key string, cmd operation) bool {
+	switch key {
+	case "checkSource", "archiveSource", "restoreSource":
+		return page.Section == "tracking" && cmd.name == "" && cmd.fields["tracking"] != nil
+	case "cancelAnalysis":
+		// The planner checks repository ownership, requester, deployment
+		// privileges and automation. Require its current manual review too.
+		review, ok := cmd.fields["review"].(interface{ Current() bool })
+		return page.Section == "history" && selection != "" && cmd.name == "" && ok && review.Current()
+	case "discardAnalysis":
+		return page.Section == "history" && selection != "" && cmd.name == "" && cmd.fields["review"] != nil
+	case "grantVerified", "grantFailed", "grantRetry", "removalVerified", "removalFailed", "removalRetry":
+		if page.Section != "applications" && page.Section != "accessPending" && page.Section != "accessFailed" {
+			return false
+		}
+		position, _ := cmd.fields["expectedPosition"].(string)
+		index, ok := strings.CutPrefix(position, selection+"-")
+		n, err := strconv.Atoi(index)
+		return selection != "" && cmd.name == "builtin wholesaleRecordDecision" &&
+			cmd.fields["applicationId"] == selection && cmd.fields["transition"] == key &&
+			ok && err == nil && n > 0 && strconv.Itoa(n) == index
+	}
+	if cmd.name != "" {
+		return true // Caller checks the underlying grant and exact effect.
+	}
+	base, _, _ := strings.Cut(key, ".")
+	switch base {
+	case "publishReview", "removeReview", "declineReview", "askToFix", "escalate":
+		return page.moderate != nil
+	}
+	return false
+}
+
 var changeEffects = map[string]string{
-	"pause": "Take this website offline.", "resume": "Make this website public.", "promote": "Publish the staged version.",
+	"cancelAnalysis":  "Cancel your selected manual analysis after rechecking the branch.",
+	"checkSource":     "Check the upstream revision without starting a build.",
+	"archiveSource":   "Stop checks and new deployments for this package.",
+	"restoreSource":   "Resume source checks with automatic builds off.",
+	"discardAnalysis": "Discard the selected stale analysis after rechecking its branch.",
+	"grantVerified":   "Record that access was verified in the store.",
+	"grantFailed":     "Record an unsuccessful attempt to enable access.",
+	"grantRetry":      "Reopen the access check without changing the store.",
+	"removalVerified": "Record that access is absent in the store.",
+	"removalFailed":   "Record an unsuccessful attempt to remove access.",
+	"removalRetry":    "Reopen the removal check without changing the store.",
+	"pause":           "Take this website offline.", "resume": "Make this website public.", "promote": "Publish the staged version.",
 	"configure": "Change a public production setting.", "configureTest": "Change a public sandbox setting.",
 	"open": "Enable intake for this section.", "close": "Disable intake for this section.",
 	"addDomain": "Reserve a domain for this website.", "removeDomain": "Stop serving the selected domain.",
@@ -170,4 +249,26 @@ var changeEffects = map[string]string{
 	"automation": "Toggle automatic builds.", "analyze": "Fetch and analyze the latest source.", "build": "Build and stage the selected version.", "restore": "Replace production with this version.",
 	"approve": "Approve the selected application.", "reject": "Reject the selected application.", "revoke": "Revoke this approval.",
 	"publishReview": "Publish the selected review.", "removeReview": "Withdraw the published review.", "declineReview": "Decline the review for this reason.", "askToFix": "Request a correction for this reason.", "escalate": "Escalate the review.",
+}
+
+func storeOverridesAllowed(ctx context.Context, r discovery.Request) bool {
+	f, ok := r.Facts.(websiteFacts)
+	return ok && f.storefront && r.Engine.OrganizationCapable(ctx, r.Session.Account.AccountID, "execute", partPrefix+"publish") && r.Engine.OrganizationCapable(ctx, r.Session.Account.AccountID, "update", "data")
+}
+func storeSetupAllowed(ctx context.Context, r discovery.Request) bool {
+	ac, ok := auth.AccessFromContext(ctx)
+	f, selected := r.Facts.(websiteFacts)
+	return ok && ac != nil && !ac.Synthetic && ac.IsClusterOwner() && selected && f.storefront && slices.Contains(f.sections, "stores")
+}
+func domainGuidanceAllowed(_ context.Context, r discovery.Request) bool {
+	f, ok := r.Facts.(websiteFacts)
+	return ok && r.Target.Section == "domains" && f.page != nil && len(f.page.Facts) > 0
+}
+func sandboxAllowed(ctx context.Context, r discovery.Request) bool {
+	f, ok := r.Facts.(websiteFacts)
+	if !ok || !f.sandbox {
+		return false
+	}
+	_, ok = sandboxPerson(ctx)
+	return ok
 }

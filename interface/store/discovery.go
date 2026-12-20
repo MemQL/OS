@@ -66,7 +66,15 @@ func init() {
 		}
 		tasks = append(tasks, task)
 	}
-	discovery.Register(discovery.App{ID: "interface", RecordType: "screen", ValidRecord: func(id string) bool { _, ok := catalogue.Screen(id); return ok }, Inspect: inspectScreen, Domain: "interface", Provider: PluginName, Name: "Interface", Purpose: "Manage appearance and screen choices.", Resource: "app:interface",
+	discovery.Register(discovery.App{Protected: []discovery.Protected{
+		{ID: "welcome", Title: "Review welcome preferences", Operations: "interfaceLookSaveWelcome", Check: func(ctx context.Context, r discovery.Request) bool { return interfaceAccess(ctx, r, false) }},
+		{ID: "preview", Title: "Review an appearance suggestion", Operations: "interfaceLookPreview", Check: func(ctx context.Context, r discovery.Request) bool {
+			s, ok := r.Engine.IntegrationByName(PluginName).(*service)
+			account, err := fullAccount(r.Session.Account.AccountID)
+			return ok && err == nil && s.canPreview(ctx, account)
+		}},
+	},
+		ID: "interface", RecordType: "screen", ValidRecord: func(id string) bool { _, ok := catalogue.Screen(id); return ok }, Inspect: inspectScreen, Domain: "interface", Provider: PluginName, Name: "Interface", Purpose: "Manage appearance and screen choices.", Resource: "app:interface",
 		Check:    func(ctx context.Context, r discovery.Request) bool { return interfaceAccess(ctx, r, false) },
 		Excluded: map[string]string{"myApps": "discovery infrastructure", "appForMe": "discovery infrastructure", "appDiscoveryGaps": "discovery infrastructure"}, Tasks: tasks})
 }
