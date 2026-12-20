@@ -360,6 +360,71 @@ func TestWholesaleIntakeLive(t *testing.T) {
 	if panel := person("deployableSection", item); !strings.Contains(fmt.Sprint(panel["facts"]), "declined") {
 		t.Fatal("missing decision")
 	}
+	// More than a page of matches, plus unrelated later rows. Search
+	// happens in the scoped source before totals, ordering and paging.
+	if _, err = db.ExecContext(ctx, `INSERT INTO deployables_reviews(account_id,site_id,store_id,review_id,product,title,author,body,rating)
+ SELECT 'v1:accounts:account:self','wholesale-shop','wholesale-live-store','sample-'||i,'indigo',
+ CASE WHEN i<=27 THEN 'Ocean %_ pack' ELSE 'Unrelated' END,'NameOnly','BodyOnly',4 FROM generate_series(1,55) i`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.ExecContext(ctx, `INSERT INTO deployables_review_decisions(account_id,site_id,store_id,review_id,version,revision,actor,action,reason)
+ SELECT account_id,site_id,store_id,review_id,1,1,'ActorOnly','escalate','' FROM deployables_reviews WHERE product='indigo'`); err != nil {
+		t.Fatal(err)
+	}
+	filtered := func(section, search string, after any) map[string]any {
+		a := map[string]any{"accountId": "self", "siteId": siteID, "section": section, "searchKey": search}
+		if after != nil {
+			a["after"] = after
+		}
+		return person("deployableSection", a)
+	}
+	for _, invalid := range []map[string]any{
+		{"section": "reviews", "searchKey": strings.Repeat("x", 81)},
+		{"section": "reviews", "selection": "sample-1", "searchKey": "indigo"},
+		{"section": "applications", "searchKey": "indigo"},
+	} {
+		invalid["accountId"], invalid["siteId"] = "self", siteID
+		if _, err := member.queries.ExecuteNamed(ctx, "deployableSection", call(t, "builtin deployableSection", invalid)); err == nil {
+			t.Fatal("invalid search allowed")
+		}
+	}
+	for _, section := range []string{"reviews", "waitingReviews", "reviewLog"} {
+		found := filtered(section, "oCeAn %_", nil)
+		first := found["records"].([]any)
+		cursor, _ := found["next"].(string)
+		if len(first) != 25 || cursor == "" || !strings.Contains(fmt.Sprint(found["facts"]), "27 ") || strings.Contains(fmt.Sprint(found), "Only") || strings.Contains(fmt.Sprint(found), "oCeAn") {
+			t.Fatal("scoped literal search", section)
+		}
+		tail := filtered(section, "oCeAn %_", cursor)
+		if len(tail["records"].([]any)) != 2 || tail["next"] != nil {
+			t.Fatal("search pagination")
+		}
+		seen := map[string]bool{}
+		for _, r := range append(first, tail["records"].([]any)...) {
+			id, _ := r.(map[string]any)["id"].(string)
+			if id == "" || seen[id] {
+				t.Fatal("missing or repeated match")
+			}
+			seen[id] = true
+		}
+		drift := map[string]any{"accountId": "self", "siteId": siteID, "section": section, "searchKey": "indigo", "after": cursor}
+		if _, err := member.queries.ExecuteNamed(ctx, "deployableSection", call(t, "builtin deployableSection", drift)); err == nil {
+			t.Fatal("cursor reused for another filter")
+		}
+		for _, phrase := range []string{"Only", "%__", "Private feedback"} {
+			if len(filtered(section, phrase, nil)["records"].([]any)) != 0 {
+				t.Fatal("private field or wildcard match")
+			}
+		}
+	}
+	for _, phrase := range []string{"spam or advertising", "Decline", "eDited", "Flag for attention", "INDIGO"} {
+		if len(filtered("reviewLog", phrase, nil)["records"].([]any)) == 0 {
+			t.Fatal("decision filter")
+		}
+	}
+	if len(filtered("publishedReviews", "indigo", nil)["records"].([]any)) != 0 {
+		t.Fatal("wrong publication queue")
+	}
 	decide := func(action string) {
 		page := person("deployableSection", review)
 		if !strings.Contains(fmt.Sprint(page["records"]), action) {

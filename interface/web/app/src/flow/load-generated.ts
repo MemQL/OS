@@ -5,9 +5,10 @@ import { systemClock } from "../http/clock";
 import { VIEW_TIMEOUT_MS } from "../http/views";
 import { makeFlow, type Flow } from "./flow";
 import { textProblem } from "./forms";
+import { searchCursor } from "../search";
 import { accountIdOf } from "./home";
 
-export const generatedRuntime = { makeFlow, textProblem, accountIdOf, systemClock };
+export const generatedRuntime = { makeFlow, textProblem, searchCursor, accountIdOf, systemClock };
 export const GENERATED_STEPS = ["loading", "inventory", "details", "section", "edit", "domain", "value", "review", "statistics", "audience", "report", "reportdetail", "reportbuyers", "trend", "problem"];
 
 type Module = typeof import("./generated");

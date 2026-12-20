@@ -22,10 +22,10 @@ type readModel struct {
 		Pair bool
 		Kind string
 	}
-	Section, Change string
-	Sections        []struct {
+	Section, Change, SearchHint string
+	Sections                    []struct {
 		ID, Label, Detail, RelatedSection string
-		OldestFirst                       bool
+		OldestFirst, Search               bool
 		Groups                            []screen.Fact
 	}
 	Screen, Path, Label, Resource, Inventory, Details, Statistics, Record, Plural, Measure string
@@ -98,6 +98,13 @@ func (a readModel) contents() screen.Contents {
 	section := screen.Step{ID: "section", Title: a.Record, Facts: []screen.Fact{{ID: "hostname", Label: a.Record}, {ID: "category", Label: "Section"}}, Collection: &screen.Collection{ID: "entries", Label: "Details and actions", Empty: "No entries available.", Actions: []screen.Action{action("choose", "Review", "secondary")}}}
 	backToParent := action("parent", "Back", "secondary")
 	section.Actions = []screen.Action{backToParent, refresh, home}
+	for _, part := range a.Sections {
+		if part.Search {
+			section.Fields = []screen.Field{{ID: "search", Kind: "text", Label: "Search", Validation: "search", Autofill: "off", Hint: a.SearchHint}}
+			section.Actions = append([]screen.Action{action("search", "Search", "primary"), action("clear", "Clear search", "secondary")}, section.Actions...)
+			break
+		}
+	}
 	section.Collection.Actions = append(section.Collection.Actions,
 		action("older", "Older builds", "secondary"), action("newest", "Newest builds", "quiet"))
 	var details []screen.Fact

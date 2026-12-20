@@ -165,6 +165,10 @@ func (v *operationPage) apply(ctx context.Context, args map[string]any, p *publi
 
 func (r inventoryReader) section(ctx context.Context, account string, args map[string]any) (*operationPage, error) {
 	id, section, selection := siteText(args, "siteId"), siteText(args, "section"), siteText(args, "selection")
+	search, err := reviewSearch(section, selection, args["searchKey"])
+	if err != nil {
+		return nil, err
+	}
 	s, err := r.site(ctx, account, id)
 	if err != nil {
 		return nil, err
@@ -255,7 +259,7 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 			}
 		}
 	case "reviews", "reviewLog", "waitingReviews", "publishedReviews":
-		rev, err := r.productReviews(ctx, v, account, s, selection, siteText(args, "after"))
+		rev, err := r.productReviews(ctx, v, account, s, selection, siteText(args, "after"), search)
 		if err != nil {
 			return nil, err
 		}

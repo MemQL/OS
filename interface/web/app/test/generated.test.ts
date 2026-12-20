@@ -731,3 +731,49 @@ test("a decision reopens the current record with fresh scope and keeps text thro
  same(api.calls.filter(c=>c.includes('section: "reviews", selection: "7", operation: "declineReview.unrelated", revision: "fresh"')).length,1,"review bound to fresh revision");
  same(api.calls.some(c=>c.includes("Current words")),false,"no review text in request");
 });
+
+test("search follows the authorized list and stays out of detail reads and writes",async()=>{
+ const clock=fakePorts().clock;
+ const cursor="f."+"1".repeat(64)+"."+"z".repeat(128);
+ const term='A "Title" %_ café';
+ const sent: Record<string,string|number>[]=[];
+ let denied=false;
+ const api=fakeApi({
+  myAccounts:rows({sessionAccountId:"self",accounts:[{accountId:"self"}]}),
+  deployableInventory:rows({records:[{id:"web",label:"Site"}]}),
+  deployableDetails:rows({id:"web",sections:["reviewLog","reviews","history"]}),
+  deployableSection:a=>{
+   sent.push(a);
+   if(denied)return {kind:"refused",code:"PermissionDenied",reference:""};
+   const base={id:"web",section:a.section,revision:"rev"};
+   if(!a.selection)return rows({...base,next:a.searchKey&&!a.after?cursor:"",records:[{id:"7",label:"Decision",note:""}]});
+   if(a.section==="reviewLog")return rows({...base,related:{id:"decision.7",label:"Current review",note:""}})
+   return rows({...base,records:[{id:"publishReview",label:"Publish",note:"Current text"}]});
+  },
+  deployableChange:a=>{sent.push(a);return rows({id:"web",applied:"publishReview"})},
+ });
+ const flow=generatedFlow(apps[0]!,api,{openHome(){},signOut(){}},{clock});
+ await settled();
+ async function act(name:string,item?:string,search=""){clock.advance(PAUSE_MS);await flow.act(name,{search},item)}
+ await act("inspect","web");await act("explore","history");
+ same(flow.state().off?.includes("field.search"),true,"hidden elsewhere");
+ await act("search",undefined,"other");same(sent.length,1,"unoffered action");
+ await act("parent");await act("explore","reviewLog");
+ same(flow.state().off?.includes("field.search"),false,"available on queue");
+ await act("search",undefined,"x".repeat(81));same(sent.length,2,"overlong");
+ await act("search",undefined," "+term+" ");same(sent.at(-1)?.searchKey,term,"trim search");
+ await act("older",":pages","unsubmitted");same(sent.at(-1)?.after,cursor,"long continuation");same(sent.at(-1)?.searchKey,term,"applied term");
+ await act("choose","7");same(flow.state().values.search,undefined,"no detail input");same(sent.at(-1)?.searchKey,undefined,"no search on decision");
+ await act("choose",":related");same(sent.at(-1)?.searchKey,undefined,"no search on review");
+ await act("parent");await act("parent");
+ same(sent.at(-1)?.after,cursor,"restored anchor");same(flow.state().values.search,term,"return to same query");
+ await act("search",undefined,"indigo");same(sent.at(-1)?.after,undefined,"changed search resets paging");
+ await act("clear");same(sent.at(-1)?.searchKey,undefined,"unfiltered read");
+ await act("search",undefined,term);await act("choose","7");await act("choose",":related");
+ await act("choose","publishReview");await act("apply");
+ same(sent.at(-1),{accountId:"self",siteId:"web",section:"reviews",selection:"decision.7",operation:"publishReview",revision:"rev"},"exact reviewed action");
+ await act("explore","reviews");same(sent.at(-1)?.searchKey,undefined,"new list starts clean");
+ await act("search",undefined,term);denied=true;await act("reload");
+ same(flow.state().step,"problem","revoked");
+ same(flow.state().values.search,undefined,"do not retain search on failure");
+});

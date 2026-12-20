@@ -67,10 +67,15 @@ func reviewChoices(state string, approver bool) []reviewAction {
 
 const reviewScope = " account_id=$1 AND site_id=$2 AND store_id=$3 "
 
-func (r inventoryReader) productReviews(ctx context.Context, v *operationPage, account string, site map[string]any, id, after string) ([]string, error) {
+func (r inventoryReader) productReviews(ctx context.Context, v *operationPage, account string, site map[string]any, id, after, search string) ([]string, error) {
 	store, ok := reviewStore(site)
-	if !ok || r.reviews == nil || r.can == nil || !r.can(partPrefix+"reviews") || after != "" && !inventoryID.MatchString(after) {
+	if !ok || r.reviews == nil || r.can == nil || !r.can(partPrefix+"reviews") {
 		return nil, inventoryDenied
+	}
+	filter := reviewFilter{account, v.ID, store, v.Section, search}
+	after, err := filter.resume(after)
+	if err != nil {
+		return nil, err
 	}
 	db := r.reviews
 	// A store can change after the log opens. Resolve the decision again
@@ -89,17 +94,17 @@ func (r inventoryReader) productReviews(ctx context.Context, v *operationPage, a
 	}
 	var approver string
 	var display bool
-	err := db.QueryRowContext(ctx, "SELECT display,approver FROM deployables_review_policy WHERE "+reviewScope, account, v.ID, store).Scan(&display, &approver)
+	err = db.QueryRowContext(ctx, "SELECT display,approver FROM deployables_review_policy WHERE "+reviewScope, account, v.ID, store).Scan(&display, &approver)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
 	v.fact("Public display", map[bool]string{true: "Enabled for published reviews", false: "Off"}[display])
 	rev := []string{store, approver, strconv.FormatBool(display)}
 	if v.Section == "reviewLog" {
-		return append(rev, id), reviewDecisions(ctx, db, v, account, store, id, after)
+		return append(rev, id), reviewDecisions(ctx, db, v, filter, id, after)
 	}
 	if id == "" {
-		return rev, reviewQueue(ctx, db, v, account, store, after)
+		return rev, reviewQueue(ctx, db, v, filter, after)
 	}
 	var product, title, body, author, state string
 	var rating sql.NullInt64
@@ -200,9 +205,9 @@ func (r inventoryReader) productReviews(ctx context.Context, v *operationPage, a
 	return rev, nil
 }
 
-func actionLabel(a string) string {
-	return map[string]string{"publishReview": "Publish review", "declineReview": "Decline", "askToFix": "Record requested correction", "escalate": "Flag for attention", "removeReview": "Remove review"}[a]
-}
+var reviewActionLabels = map[string]string{"publishReview": "Publish review", "declineReview": "Decline", "askToFix": "Record requested correction", "escalate": "Flag for attention", "removeReview": "Remove review"}
+
+func actionLabel(a string) string { return reviewActionLabels[a] }
 
 func (p *publisher) publishedReviews(ctx context.Context, args map[string]any, _ int) ([]memorynodes.MemoryNode, error) {
 	site, ok := shopper.ReadSite(ctx)
