@@ -448,8 +448,23 @@ func TestWholesaleIntakeLive(t *testing.T) {
 	if _, err := owner.queries.ExecuteNamed(ctx, "deployableSection", call(t, "builtin deployableSection", map[string]any{"accountId": "self", "siteId": siteID, "section": "accessPending"})); err == nil {
 		t.Fatal("operator received merchant access queue")
 	}
+	checkStage := func(stage string, n int) {
+		a := map[string]any{"accountId": "self", "siteId": siteID, "section": "applications", "stage": stage}
+		if _, err := owner.queries.ExecuteNamed(ctx, "deployableSection", call(t, "builtin deployableSection", a)); err == nil {
+			t.Fatal("operator received merchant filter")
+		}
+		page := person("deployableSection", a)
+		rows := page["records"].([]any)
+		if page["stage"] != stage || len(rows) != n || n == 1 && rows[0].(map[string]any)["id"] != review["selection"] || strings.Contains(fmt.Sprint(page), first) {
+			t.Fatal("wrong stage projection", stage)
+		}
+	}
+	checkStage("ready", 1)
+	checkStage("rejected", 0)
 	accessQueue("accessPending", 0)
 	decide("approve")
+	checkStage("approved", 1)
+	checkStage("ready", 0)
 	accessQueue("accessPending", 1)
 	if _, err := member.queries.ExecuteNamed(ctx, "wholesaleRecordDecision", call(t, "builtin wholesaleRecordDecision", map[string]any{"applicationId": review["selection"], "transition": "grantVerified"})); err == nil {
 		t.Fatal("unreviewed fulfillment")
@@ -469,6 +484,8 @@ func TestWholesaleIntakeLive(t *testing.T) {
 		t.Fatal("approval and access are separate")
 	}
 	decide("revoke")
+	checkStage("approved", 0)
+	checkStage("revoked", 1)
 	accessQueue("accessPending", 1)
 	decide("removalFailed")
 	accessQueue("accessFailed", 1)

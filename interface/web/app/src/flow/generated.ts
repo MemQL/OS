@@ -23,7 +23,7 @@ export function generatedFlow(
   let product="", storeMetric="", buyers=false;
   const productKeys=new Map<string,string>();
   let placements:string[] = [], placement = "", reportMetric = report.metrics[0]!.id, rank = report.ranks[0]!.id;
-  let anchor = "", more = "", search = "";
+  let anchor = "", more = "", search = "", stage = "";
   const clock = options.clock ?? systemClock;
   let source = "live", livePeriod = "week";
   let period = "week", overview = "list", line = "", continuation = "";
@@ -345,9 +345,14 @@ export function generatedFlow(
         target = "";
       } else if (does === "explore" && at === "details" && item && state.items?.some((x) => x.id === item)) {
         page = "section";
-        search = anchor = more = "";
+        stage = search = anchor = more = "";
         section = item;
         detail = "";
+      } else if (at === "section" && !selection && does === "selectStage" && stage &&
+          model.sections.find(s=>s.id===category)?.stages?.some(s=>s.id===values.stage)) {
+        stage = values.stage!;
+        anchor = more = "";
+        page = "section";
       } else if (at === "section" && !selection && (does === "search" || does === "clear")
           && model.sections.some(s=>s.id===category && s.search)) {
         const term = does === "search" ? values.search ?? "" : "";
@@ -410,7 +415,7 @@ export function generatedFlow(
         related = undefined;
         subject = "";
         if (page !== "section") {
-          search = "";
+          stage = search = "";
           availableSections.clear();
           returnTo = undefined;
         }
@@ -423,7 +428,7 @@ export function generatedFlow(
         core.show({ facts: {}, items: [], pieces: {}, options: {}, off: [],heldFields:[] });
         core.go("loading",undefined,{});
         const fail = (kind: string) => {
-          search = anchor = more = "";
+          stage = search = anchor = more = "";
           returnTo = undefined;
           id = next = after = scope = "";
           if (kind === "signedOut") {
@@ -442,6 +447,7 @@ export function generatedFlow(
         if (page === "inventory" && cursor) args.after = cursor;
         if (page === "inventory" && overview !== "list") args.metric = overview;
         if (page === "section" && !detail && search) args.searchKey = search;
+        if (page === "section" && !detail && stage && stage !== "all") args.stage = stage;
         if(page==="section" && !detail && anchor && model.sections.some(s=>s.id===section && s.detail)) args.after=anchor;
         if (page === "statistics") args.metric = source === "history" ? "history-" + selected : selected;
         if(rankingCursor)args.after=rankingCursor;
@@ -546,6 +552,11 @@ export function generatedFlow(
           } else if (page === "section") {
             const spec = model.sections.find((s) => s.id === section);
             if (!spec || row.section !== section || !valid(row.revision)) return fail("refused");
+            const selectedStage = spec.stages?.find(s=>s.id===row.stage);
+            if (!detail) {
+              if (row.stage !== undefined && !selectedStage || stage && stage !== "all" && row.stage !== stage) return fail("refused");
+              stage = selectedStage?.id ?? "";
+            }
             more = !detail && spec.detail && typeof row.next === "string" && (search ? searchCursor(row.next) : valid(row.next)) ? row.next : "";
             category = section;
             selection = detail;
@@ -597,7 +608,7 @@ export function generatedFlow(
               items.push({
                 id: ":pages",
                 label: spec.label,
-                says: spec.oldestFirst ? { older: "Newer", newest: "Oldest" } : { older: "Older", newest: "Newest" },
+                says: spec.oldestFirst || selectedStage?.oldestFirst ? { older: "Newer", newest: "Oldest" } : { older: "Older", newest: "Newest" },
                 off: ["choose", ...(!more ? ["older"] : []), ...(!anchor ? ["newest"] : [])],
               });
             }
@@ -615,6 +626,7 @@ export function generatedFlow(
           const off = source === "history" ? ["field.dimension","collection.rankings","reload"] :
             reporting && row.historyAllowed !== true ? ["field.source"] : [];
           if (page === "section") {
+            if (detail || !stage) off.push("field.stage");
             if (detail || !model.sections.some(s=>s.id===section && s.search)) off.push("field.search","search","clear");
             else if (!search) off.push("clear");
           }
@@ -627,7 +639,7 @@ export function generatedFlow(
         after = cursor;
         metric = selected;
         if (page === "statistics" && model.audience.some(m => m.id === selected)) core.go("audience",undefined,{metric,dimension,source});
-        else if (page === "section") core.go(page, undefined, !detail && search ? {search} : {});
+        else if (page === "section") core.go(page, undefined, detail ? {} : stage ? {stage} : search ? {search} : {});
         else core.go(page, undefined, page==="inventory" ? {overview,filter} : page==="statistics" ? {metric,source} : {metric});
         if (reporting) schedule();
         else if (page === "section" && detail && row.watch === true && !pending) schedule(true);

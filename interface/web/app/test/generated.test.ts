@@ -777,3 +777,42 @@ test("search follows the authorized list and stays out of detail reads and write
  same(flow.state().step,"problem","revoked");
  same(flow.state().values.search,undefined,"do not retain search on failure");
 });
+
+test("merchant stages preserve the selected page and leave detail and decision calls unchanged", async () => {
+ const clock = fakePorts().clock;
+ const sent: Record<string,string|number>[] = [];
+ let granted = true;
+ const api = fakeApi({
+  myAccounts:rows({sessionAccountId:"self",accounts:[{accountId:"self"}]}),
+  deployableInventory:rows({records:[{id:"web",label:"Site"}]}),
+  deployableDetails:rows({id:"web",sections:["applications","history"]}),
+  deployableSection:a=>{
+   sent.push(a);
+   const base={id:"web",section:a.section,revision:"rev"};
+   if(a.selection)return rows({...base,records:[{id:"approve",label:"Approve application",note:"Record decision"}]});
+   const stage=granted && a.section==="applications" ? a.stage??"all" : undefined;
+   return rows({...base,stage,next:stage==="ready"&&!a.after?"cursor":"",records:[{id:"lead",label:"Application",note:""}]});
+  },
+  deployableChange:a=>{sent.push(a);return rows({id:"web",applied:"approve"})},
+ });
+ const flow=generatedFlow(apps[0]!,api,{openHome(){},signOut(){}},{clock});
+ await settled();
+ async function act(name:string,item?:string,stage=""){clock.advance(PAUSE_MS);await flow.act(name,{stage},item)}
+ await act("inspect","web");await act("explore","history");
+ same(flow.state().off?.includes("field.stage"),true,"hidden on other lists");
+ await act("parent");await act("explore","applications");
+ same(flow.state().values.stage,"all","ordinary first read");
+ await act("selectStage",undefined,"invented");same(sent.length,2,"unknown stage");
+ await act("selectStage",undefined,"ready");same(sent.at(-1)?.stage,"ready","authorized stage");
+ same(flow.state().items?.at(-1)?.says?.older,"Newer","oldest first");
+ await act("older",":pages");same(sent.at(-1)?.after,"cursor","next page");
+ await act("choose","lead");same(sent.at(-1)?.stage,undefined,"detail");
+ same(flow.state().off?.includes("field.stage"),true,"no control on detail");
+ await act("parent");same(sent.at(-1)?.after,"cursor","restored page");same(sent.at(-1)?.stage,"ready","restored stage");
+ await act("selectStage",undefined,"approved");same(sent.at(-1)?.after,undefined,"reset anchor");
+ await act("selectStage",undefined,"all");same(sent.at(-1)?.stage,undefined,"no stage on unfiltered read");
+ await act("selectStage",undefined,"ready");await act("choose","lead");await act("choose","approve");await act("apply");
+ same(sent.at(-1),{accountId:"self",siteId:"web",section:"applications",selection:"lead",operation:"approve",revision:"rev"},"scoped write");
+ granted=false;await act("explore","applications");same(flow.state().off?.includes("field.stage"),true,"hidden without grant");
+ const calls=sent.length;await act("selectStage",undefined,"ready");same(sent.length,calls,"unoffered stage");
+});

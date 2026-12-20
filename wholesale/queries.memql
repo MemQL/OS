@@ -72,3 +72,19 @@ query applicationDecision applicationDecisionsByIds {
   filter row => row.id in args.decisionIds
   shape applicationDecisionFull
 }
+
+@description("Newest submissions for one authorized merchant queue. One extra row signals older history.")
+@actor
+@serverOnly
+@cache(0)
+query application applicationsForStages {
+  args {
+    accountId string!
+    siteId string!
+    storeId string!
+  }
+  filter row => row.accountId == args.accountId && row.siteId == args.siteId && row.storeId == args.storeId
+  sort "submittedAt", "desc", "row.createdAt", "desc", "row.id", "desc"
+  paginate 1001
+  shape applicationStageRow
+}
