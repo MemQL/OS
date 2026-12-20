@@ -1,0 +1,182 @@
+// Run the real signed-in renderer and HTTP port against disposable nodes.
+// Only the loopback test proxy has the per-test API session.
+import "../src/page.css";
+import { startSignedIn } from "../src/signedin";
+import { httpApi } from "../src/http/api";
+import { PAUSE_MS } from "../src/flow/gate";
+import { systemClock } from "../src/http/clock";
+import { plain } from "../src/draw/plain/plain";
+import { fakePorts, SESSION } from "./fakes";
+
+const host = document.getElementById("app")!;
+const port = httpApi(
+  "",
+  () => undefined,
+  async () => ({ ok: false, failure: { kind: "unreachable" } }),
+);
+let phase = "open";
+
+async function wait(label: string, read: () => boolean) {
+  phase = label;
+  const end = performance.now() + 8000;
+  while (!read()) {
+    if (performance.now() > end) throw Error();
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+}
+async function press(name: string) {
+  const button = () =>
+    [...host.querySelectorAll("button")].find(
+      (b) => !b.disabled && (b.getAttribute("aria-label")?.endsWith(": " + name) || b.textContent === name),
+    );
+  await wait(name, () => !!button());
+  await new Promise((resolve) => setTimeout(resolve, PAUSE_MS + 25));
+  button()!.click();
+}
+const at = (step: string) => wait(step, () => host.dataset.step === step);
+function layout() {
+  const phone = new URLSearchParams(location.search).get("frame") === "phone";
+  if (innerWidth !== (phone ? 390 : 1160) || innerHeight !== 844 || document.documentElement.scrollWidth > innerWidth) {
+    phase = "layout";
+    throw Error();
+  }
+}
+async function verify() {
+  const page = startSignedIn(host, { pathname: "/", hash: "", replace: () => {} }, SESSION, () => {}, {
+    api: () => port,
+    way: plain,
+    clock: systemClock,
+    ownHost: location.hostname,
+    identity: fakePorts().identity,
+    leave: () => {},
+  });
+  try {
+    await press("Pipelines");
+    await press("Repository");
+    await press("List the linked platform repositories");
+    await at("details");
+    layout();
+    if (!["Engine", "OS", "Project"].every((n) => host.textContent?.includes(n))) throw Error();
+    for (let i = 0; i < 3; i++) await press("Back");
+    await press("Email");
+    await press("Protected workflows");
+    await press("Manage the delivery connection");
+    await at("workflow");
+    layout();
+    if (!host.textContent?.includes("email-connection") || host.querySelector("input")) throw Error();
+    for (let i = 0; i < 3; i++) await press("Back");
+    await press("Identity");
+    await press("Profile");
+    await press("View profile");
+    await at("details");
+    layout();
+    await press("Back");
+    await press("Edit");
+    await at("edit");
+    layout();
+    const value = (name: string, v: string) => {
+      const input = host.querySelector<HTMLInputElement>('[name="' + name + '"]');
+      if (!input) throw Error();
+      input.value = v;
+    };
+    const sample = innerWidth === 390 ? "Updated profile" : "Changed profile";
+    value("firstName", "Sample");
+    value("displayName", sample);
+    await press("Review");
+    await at("review");
+    layout();
+    await press("Confirm");
+    await at("saved");
+    await press("Back");
+    await at("actions");
+    await press("View profile");
+    await at("details");
+    if (!host.textContent?.includes(sample) || JSON.stringify(history.state).includes(sample)) throw Error();
+    await press("Back");
+    await press("Back");
+    await at("app");
+    await press("Next");
+    await press("Preferences");
+    await press("Edit");
+    await at("edit");
+    value("language", "en");
+    value("timezone", "Etc/UTC");
+    host.querySelector<HTMLInputElement>('input[name="notifications"][value="no"]')!.click();
+    await press("Review");
+    await at("review");
+    layout();
+    await press("Confirm");
+    await at("saved");
+    await press("Back");
+    await at("actions");
+    await press("Back");
+    await press("Back");
+    await press("Branding");
+    await press("Brand kit");
+    await press("List active kits and the account default");
+    await press("Review sample");
+    await press("View brand kit");
+    await at("details");
+    layout();
+    await press("Back");
+    await press("Default");
+    await at("review");
+    layout();
+    await press("Confirm");
+    await at("record");
+    if (JSON.stringify(history.state).includes("Review sample")) throw Error();
+    await press("Back");
+    await press("Pending change");
+    await press("Default");
+    await at("review");
+    if (!(await fetch("/revoke", { method: "POST" })).ok) throw Error();
+    await press("Confirm");
+    await at("home");
+    layout();
+    if (host.textContent?.includes("Pending change")) throw Error();
+    await press("Identity");
+    await at("app");
+    await press("Next");
+    await press("Account");
+    await press("Switch");
+    await at("edit");
+    const other = host.querySelector<HTMLInputElement>('input[name="accountId"][value="second"]');
+    if (!other) throw Error();
+    other.click();
+    await press("Review");
+    await at("review");
+    layout();
+    await press("Confirm");
+    await at("home");
+    phase = "scope";
+    const membership = await port.call("myAccounts");
+    if (membership.kind !== "rows" || membership.rows[0]?.sessionAccountId !== "second") throw Error();
+    const members = membership.rows[0].accounts as { name: string; accountId: string }[];
+    const member = members.find((a) => a.accountId === "second");
+    const label = member?.name || "second";
+    phase = "selection";
+    if (!member) throw Error();
+    await wait("resume", () => [...host.querySelectorAll("dd")].some((e) => e.textContent === label));
+    phase = "stale";
+    if (host.textContent?.includes("Review sample") || !host.textContent?.includes("Second look")) throw Error();
+    phase = "permission";
+    if (host.textContent?.includes("Manage the delivery connection")) throw Error();
+    // Check the newly scoped profile. Membership alone does not guarantee
+    // that every currentUser field from the primary account is visible.
+    phase = "save result";
+    const person = await port.query("currentUser");
+    if (person.kind !== "rows") throw Error();
+    const shown = person.rows[0]?.displayName;
+    if (typeof shown === "string" && shown && !host.textContent?.includes(shown)) throw Error();
+    if (!shown && host.textContent?.includes(sample)) throw Error();
+    phase = "permission";
+    const apps = await port.call("myApps");
+    if (apps.kind !== "rows" || JSON.stringify(apps.rows).includes('"id":"email"')) throw Error();
+    phase = "pass";
+  } finally {
+    page.stop();
+  }
+}
+void verify()
+  .catch(() => {})
+  .then(() => fetch("/proof", { method: "POST", body: phase }));

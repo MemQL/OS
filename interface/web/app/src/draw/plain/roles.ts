@@ -121,6 +121,14 @@ function facts({ step, state }: RoleInput): HTMLElement | null {
   return list;
 }
 
+function guidance(box: HTMLElement, control: HTMLElement, field: Field, prefix: string) {
+  if (!field.hint) return;
+  const hint = el("p", "mi-hint", field.hint);
+  hint.id = prefix + field.id + "-hint";
+  control.setAttribute("aria-describedby", hint.id);
+  box.append(hint);
+}
+
 /** A text box with its label and hint. */
 function textField(f: Field, { state, idPrefix }: RoleInput): HTMLElement {
   const wrap = el("div", "mi-field");
@@ -146,12 +154,7 @@ function textField(f: Field, { state, idPrefix }: RoleInput): HTMLElement {
   const requirement = el("span", "mi-field-requirement", f.required ? "Required" : "Optional");
   heading.append(label, requirement);
   wrap.append(heading, input);
-  if (f.hint) {
-    const hint = el("p", "mi-hint", f.hint);
-    hint.id = `${idPrefix}${f.id}-hint`;
-    input.setAttribute("aria-describedby", hint.id);
-    wrap.append(hint);
-  }
+  guidance(wrap, input, f, idPrefix);
   return wrap;
 }
 
@@ -184,6 +187,7 @@ function choiceField(f: Field, input: RoleInput): HTMLElement | null {
     box.append(label);
   }
   set.append(box);
+  guidance(set, set, f, idPrefix);
   set.addEventListener("change", () => pick(f));
   return set;
 }
@@ -213,12 +217,7 @@ function selectField(f: Field, options: readonly { id: string; label: string }[]
   if (!options.some((o) => o.id === select.value)) select.selectedIndex = -1;
   select.addEventListener("change", () => pick(f));
   wrap.append(label, select);
-  if (f.hint) {
-    const hint = el("p", "mi-hint", f.hint);
-    hint.id = `${idPrefix}${f.id}-hint`;
-    select.setAttribute("aria-describedby", hint.id);
-    wrap.append(hint);
-  }
+  guidance(wrap, select, f, idPrefix);
   return wrap;
 }
 

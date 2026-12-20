@@ -30,7 +30,7 @@ func workflows(ctx context.Context, a App, r Request) []Workflow {
 		eligible := true
 		for _, name := range strings.Fields(w.Operations) {
 			f, ok := r.Engine.Functions().Lookup(name)
-			if !ok || !f.Enabled || f.ServerOnly || !strings.HasPrefix(f.Origin, "unified:"+a.Domain+"/") {
+			if !ok || !checkedHandler(a, name, f) || !f.Enabled || f.ServerOnly || !strings.HasPrefix(f.Origin, "unified:"+a.Domain+"/") {
 				eligible = false
 				break
 			}

@@ -2107,3 +2107,428 @@ test("MI3 late refusal after an access change cannot expose the previous draft",
 
 // Fixtures for the shared data lifecycle tests.
 export { navigatorAt, catalogue, campaigns, described, listTask, until, formSite };
+
+test("MI5 apps compact choices present the declaration guidance", async () => {
+  const p = formSite({
+    change: (t) => ({
+      ...t,
+      inputs: t.inputs.map((f) =>
+        f.name === "confirmation" ? { ...f, description: "Confirm the address first." } : f,
+      ),
+    }),
+  });
+  try {
+    await p.enter();
+    await p.at("edit");
+    const set = p.host.querySelector('input[name="confirmation"]')?.closest("fieldset");
+    const hint = set?.querySelector(".mi-hint");
+    ok(
+      hint?.textContent === "Confirm the address first." &&
+        hint.id &&
+        set?.getAttribute("aria-describedby") === hint.id,
+      "missing choice guidance",
+    );
+  } finally {
+    await p.stop();
+  }
+});
+
+const appOffer = (
+  operation: string,
+  subject: string,
+  intent: string,
+  outputs: string,
+  inputs: object[] = [],
+  channel = "builtin",
+  shape = "one",
+) => ({
+  id: operation + "." + intent,
+  operation,
+  subject,
+  intent,
+  channel,
+  shape,
+  inputs,
+  outputs: outputs.split(" "),
+  effect: "Review this selection.",
+});
+const platform = summary("pipelines", "Pipelines");
+const repositories = appOffer("listPlatformRepositories", "repository", "list", "repositories", [], "builtin", "many");
+for (const width of [390, 1160]) {
+  test("MI5 apps permitted repositories show only safe platform details at " + width, async () => {
+    const page = navigatorAt({
+      myApps: catalogue([platform]),
+      appForMe: described(platform, [repositories]),
+      listPlatformRepositories: rows({
+        repositories: [{ name: "Engine", version: "v1", repoUrl: "private-url", secret: "hidden" }],
+      }),
+    });
+    try {
+      page.host.style.width = width + "px";
+      await page.press("Pipelines");
+      await page.press("Repository");
+      await page.press("Review this selection");
+      await until(
+        "platform details",
+        () => page.host.textContent!.includes("Engine") && page.host.textContent!.includes("v1"),
+      );
+      ok(
+        !/private-url|hidden/.test(page.host.textContent!) && page.host.scrollWidth <= page.host.clientWidth,
+        "unreviewed data or overflow",
+      );
+      await page.press("Back");
+      await page.at("actions");
+      same(page.api.calls.filter((c) => c.includes("listPlatformRepositories")).length, 1, "one explicit read");
+    } finally {
+      await page.stop();
+    }
+  });
+  test("MI5 apps personal sign-in records, independent page and revocation at " + width, async () => {
+    const app = summary("identity", "Identity");
+    const keys = appOffer("passkeysForSelf", "passkeys", "read", "label active createdAt", [], "query", "many");
+    let removed = false;
+    const page = navigatorAt({
+      myApps: catalogue([app]),
+      appForMe: () => described(app, removed ? [] : [keys]),
+      passkeysForSelf: rows(
+        ...Array.from({ length: 10 }, (_, i) => ({
+          label: "Personal key " + i,
+          active: true,
+          credentialId: "private-material",
+        })),
+      ),
+    });
+    try {
+      page.host.style.width = width + "px";
+      await page.press("Identity");
+      await page.press("Passkeys");
+      await page.press("View passkeys");
+      await until("projected page", () => !!page.find("Next"));
+      ok(
+        page.host.textContent?.includes("Personal key 0") && !page.host.textContent?.includes("private-material"),
+        "unexpected projection",
+      );
+      ok(!JSON.stringify(history.state).includes("Personal key"), "history retained result");
+      await page.press("Next");
+      await until("next", () => page.host.textContent!.includes("Personal key 9"));
+      removed = true;
+      await page.press("Refresh");
+      await page.at("home");
+      ok(!page.host.textContent?.includes("Personal key"), "stale list");
+    } finally {
+      await page.stop();
+    }
+  });
+}
+test("MI5 apps changed projections never execute a discovered name", async () => {
+  for (const spec of [
+    { ...repositories, channel: "query" },
+    { ...repositories, outputs: ["repositories", "secret"] },
+    { ...repositories, inputs: [fieldInput("owner")] },
+    { ...repositories, operation: "sourceCredentialCreate" },
+  ]) {
+    const page = navigatorAt({ myApps: catalogue([platform]), appForMe: described(platform, [spec]) });
+    try {
+      await page.press("Pipelines");
+      await page.press("Repository");
+      await page.press("Review this selection");
+      await page.at("task");
+      ok(!page.api.calls.some((c) => c.includes(spec.operation)), "unknown operation dispatched");
+    } finally {
+      await page.stop();
+    }
+  }
+});
+
+test("MI5 apps Interface routes into the existing personal look screen", async () => {
+  const app = summary("interface", "Interface");
+  const look = appOffer("interfaceLookRead", "preferences", "read", "look kit density mode snoozedAt", [
+    fieldInput("accountId", "account"),
+  ]);
+  const page = navigatorAt({ myApps: catalogue([app]), appForMe: described(app, [look]) });
+  try {
+    await page.press("Interface");
+    await page.press("Preferences");
+    await page.press("View preferences");
+    await page.press("Open Your look");
+    await until("look page", () => page.address.pathname === "/look");
+  } finally {
+    await page.stop();
+  }
+});
+
+test("MI5 apps Email directs the owner to the protected setup without credentials", async () => {
+  const app = summary("email", "Email");
+  const page = navigatorAt({
+    myApps: catalogue([app]),
+    appForMe: described(app, [], [{ id: "email.connection", title: "Connect delivery" }]),
+  });
+  try {
+    await page.press("Email");
+    await page.press("Protected workflows");
+    await page.press("Connect delivery");
+    await page.at("workflow");
+    ok(page.host.textContent!.includes("email-connection"), "missing protected route");
+    ok(
+      !page.host.querySelector("input") && !page.api.calls.some((c) => c.includes("emailSetConnection")),
+      "credential collection",
+    );
+  } finally {
+    await page.stop();
+  }
+});
+
+const kitApp = summary("branding", "Branding");
+const accountField = fieldInput("accountId", "account");
+const kitList = {
+  ...appOffer("brandKitList", "brand kit", "list", "kitId name", [accountField], "builtin", "many"),
+  effect: "List active kits.",
+};
+const chooseKit = {
+  ...appOffer("brandKitSelectDefault", "brand kit", "default", "kitId isDefault", [
+    accountField,
+    fieldInput("kitId", "record"),
+    fieldInput("expectedDefaultId", "fixed", true, { value: "starter" }),
+  ]),
+  confirm: true,
+};
+for (const lost of [false, true])
+  test("MI5 apps kit confirmation binds the current default and checks the pending grant " + lost, async () => {
+    let permit = true,
+      written = false;
+    const page = navigatorAt({
+      myApps: catalogue([kitApp]),
+      appForMe: (args) => described(kitApp, [kitList, ...(args.recordId && permit ? [chooseKit] : [])]),
+      brandKitList: rows({ kitId: "good", name: "Ocean" }),
+      brandKitResolve: rows({ kitId: "good", name: "Ocean", revision: stamp, isDefault: false }),
+      brandKitSelectDefault: (args) => {
+        same(args, { accountId: "self", kitId: "good", expectedDefaultId: "starter" }, "scoped change");
+        written = true;
+        permit = false;
+        return rows({ kitId: "good", isDefault: true });
+      },
+    });
+    try {
+      await page.press("Branding");
+      await page.press("Brand kit");
+      await page.press("List active kits");
+      await page.press("Ocean");
+      await page.press("Default");
+      await until("confirm", () => !!page.find("Confirm"));
+      ok(!written, "write before confirmation");
+      if (lost) permit = false;
+      await page.press("Confirm");
+      await page.at(lost ? "home" : "record");
+      same(written, !lost, "grant changed");
+      same(
+        page.api.calls.filter((c) => c.includes("brandKitSelectDefault")).length,
+        lost ? 0 : 1,
+        "unexpected write count",
+      );
+    } finally {
+      await page.stop();
+    }
+  });
+
+const identityApp = summary("identity", "Identity");
+const accountChange = {
+  ...appOffer(
+    "accountSwitch",
+    "account",
+    "switch",
+    "accountId setBy",
+    [fieldInput("accountId", "previous")],
+    "session",
+  ),
+  id: "accounts.switch",
+};
+for (const revoked of [false, true])
+  test("MI5 apps account change rechecks current membership " + revoked, async () => {
+    let available = true;
+    const page = navigatorAt({
+      myApps: catalogue([identityApp]),
+      appForMe: described(identityApp, [accountChange]),
+      myAccounts: () =>
+        rows({
+          sessionAccountId: "self",
+          accounts: [
+            { accountId: "self", name: "First" },
+            ...(available ? [{ accountId: "second", name: "Second" }] : []),
+          ],
+        }),
+      accountSwitch: rows({ accountId: "second", setBy: "chosen" }),
+    });
+    try {
+      await page.press("Identity");
+      await page.press("Account");
+      await page.press("Switch");
+      await page.at("edit");
+      const option = page.host.querySelector<HTMLInputElement>('input[name="accountId"]');
+      ok(option && option.value === "second", "only an existing membership");
+      option.click();
+      await page.press("Review");
+      await page.at("review");
+      ok(!JSON.stringify(history.state).includes("second"), "private selection");
+      if (revoked) available = false;
+      await page.press("Confirm");
+      await page.at("home");
+      same(
+        page.api.calls.filter((c) => c.includes("accountSwitch")),
+        revoked ? [] : ['builtin accountSwitch(accountId: "second")'],
+        "membership recheck",
+      );
+    } finally {
+      await page.stop();
+    }
+  });
+
+test("MI5 apps name changes use only the authenticated self route", async () => {
+  const task = appOffer(
+    "updateMyName",
+    "profile",
+    "edit",
+    "firstName lastName displayName",
+    [fieldInput("firstName"), fieldInput("lastName", "input", false), fieldInput("displayName")],
+    "mutation",
+  );
+  const user = appOffer(
+    "currentUser",
+    "profile",
+    "read",
+    "displayName firstName lastName primaryEmail avatar",
+    [],
+    "query",
+  );
+  const page = navigatorAt({
+    myApps: catalogue([identityApp]),
+    appForMe: described(identityApp, [task, user]),
+    currentUser: rows({ firstName: "First", lastName: "Initial", displayName: "Before", unrelated: "untouched" }),
+  });
+  try {
+    await page.press("Identity");
+    await page.press("Profile");
+    await page.press("Edit");
+    await page.at("edit");
+    const input = page.host.querySelector<HTMLInputElement>('[name="displayName"]');
+    ok(input && input.value === "Before", "current values");
+    input.value = "After";
+    await page.press("Review");
+    await page.at("review");
+    ok(
+      !page.host.textContent?.includes("untouched") && !JSON.stringify(history.state).includes("After"),
+      "unrelated field or history",
+    );
+    await page.press("Back");
+    await page.at("edit");
+    same(page.host.querySelector<HTMLInputElement>('[name="displayName"]')?.value, "After", "draft");
+    await page.press("Cancel");
+    await page.at("actions");
+    ok(!page.api.calls.some((c) => c.includes("updateMyName")), "cancel wrote");
+  } finally {
+    await page.stop();
+  }
+});
+
+test("MI5 apps the protected handoffs stay out of general calls", async () => {
+  for (const [id, route, expected] of [
+    ["identity", "passkeys", "passkey"],
+    ["identity", "audit", "audit"],
+    ["branding", "assets", "asset"],
+    ["pipelines", "credentials", "credential"],
+    ["email", "connection", "email-connection"],
+    ["wholesale", "reveal", "wholesale-application"],
+    ["wholesale", "intake", "wholesale-settings"],
+  ] as const) {
+    const app = summary(id, "Workspace");
+    const page = navigatorAt({
+      myApps: catalogue([app]),
+      appForMe: described(app, [], [{ id: id + "." + route, title: "Private action" }]),
+    });
+    try {
+      await page.press("Workspace");
+      await page.press("Protected workflows");
+      await page.press("Private action");
+      await page.at("workflow");
+      ok(page.host.textContent!.toLowerCase().includes(expected), "missing route for " + id + "." + route);
+      ok(!page.host.querySelector("input,textarea,select"), "no private input");
+      ok(
+        page.api.calls.every((c) => !c.includes("Private action") && !c.includes(id + "." + route)),
+        "workflow became an operation",
+      );
+    } finally {
+      await page.stop();
+    }
+  }
+});
+
+test("MI5 apps personal edits reject unknown fields and never retry a change after renewal", async () => {
+  let calls = 0;
+  const api = httpApi(
+    "",
+    () => undefined,
+    async () => ({ ok: true, value: {} }),
+    {
+      fetch: async (_, init) => {
+        calls++;
+        same(
+          JSON.parse(String(init?.body)).query,
+          'mutation updateMyPreferences(language: "en", notifications: false, timezone: "Etc/UTC")',
+          "typed operands",
+        );
+        return new Response("", { status: 401 });
+      },
+    },
+  );
+  const original = { language: "en", notifications: "no", timezone: "Etc/UTC" };
+  for (const bad of [
+    { ...original, userId: "other" },
+    { ...original, notifications: "true" },
+    { ...original, language: 'en")' },
+  ]) {
+    let caught = false;
+    try {
+      await api.changeSelf!("updateMyPreferences", bad);
+    } catch {
+      caught = true;
+    }
+    ok(caught, "unreviewed profile field");
+  }
+  same(calls, 0, "no invalid submission");
+  same((await api.changeSelf!("updateMyPreferences", original)).kind, "refused", "reauthorization");
+  same(calls, 1, "submitted once");
+});
+
+test("MI5 apps stale branding list rows cannot cross accounts", async () => {
+  const page = navigatorAt({
+    myApps: catalogue([kitApp]),
+    appForMe: described(kitApp, [kitList]),
+    brandKitList: rows({ accountId: "other", kitId: "not-yours", name: "Private kit" }),
+  });
+  try {
+    await page.press("Branding");
+    await page.press("Brand kit");
+    await page.press("List active kits");
+    await until("private rows excluded", () => ["problem", "records"].includes(page.host.dataset.step ?? ""));
+    ok(!page.host.textContent!.includes("Private kit"), "disclosed another account's kit");
+  } finally {
+    await page.stop();
+  }
+});
+
+test("MI5 apps Home cannot label an unlisted active account as the primary owner", async () => {
+  const { factsOf } = await import("../src/flow/home");
+  for (const other of [[], [{ accountId: "chosen", name: "", role: "viewer" }]]) {
+    const facts = factsOf(
+      [],
+      [
+        {
+          sessionAccountId: "chosen",
+          accounts: [{ primary: true, name: "Primary", accountId: "self", role: "owner" }, ...other],
+        },
+      ],
+      {},
+    );
+    same(facts.account, "chosen", "show the verified session selection when the name is missing");
+    ok(facts.role !== "owner", "primary role retained after switch");
+  }
+});

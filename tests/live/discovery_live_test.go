@@ -186,11 +186,38 @@ func TestAppDiscoveryLive(t *testing.T) {
 			t.Error("incomplete gap")
 		}
 	}
+	// These domains all have a reviewed browser destination, dedicated
+	// handler or a documented exclusion. Fail explicitly when another
+	// operation becomes a direct offer without a reviewed destination.
+	directoryOps := map[string]string{
+		"branding":  "brandKitList brandKitResolve brandOutputList brandKitSelectDefault brandKitDelete",
+		"identity":  "currentUser passkeysForSelf authSessionsForSelf authSessionsForSelfIncludingRevoked signInIdentitiesForSelf badgesForSelf patIdentitiesForSelf updateMyName updateMyPreferences clearMyAvatar",
+		"interface": "interfaceLookRead interfaceLookSet interfaceLookSnooze interfaceAppearanceRead interfaceAppearanceSet interfaceVersionList interfaceVersionGenerate interfaceVersionVote interfaceOwnChoiceSet interfaceOwnChoiceClear interfaceDefaultSelect",
+		"wholesale": "applicationsForStore wholesaleSettingsById",
+		"pipelines": "listPlatformRepositories",
+		"email":     "",
+	}
+	direct := map[string]string{}
+	for d, names := range directoryOps {
+		for _, name := range strings.Fields(names) {
+			direct[name] = d
+		}
+	}
+	offered := map[string]bool{}
+	for _, name := range inventory.Reviewed {
+		offered[name] = true
+	}
 	registered := 0
 	for _, fn := range node.Engine().Functions().Snapshot() {
 		domain, _, _ := strings.Cut(strings.TrimPrefix(fn.Origin, "unified:"), "/")
 		switch domain {
 		case "branding", "campaigns", "commerceapp", "deployables", "identity", "fleet", "interface", "pipelines", "wholesale", "email":
+			if _, checked := directoryOps[domain]; checked && offered[fn.Name] {
+				if direct[fn.Name] != domain {
+					t.Errorf("unreviewed browser destination for %s", fn.Name)
+				}
+				delete(direct, fn.Name)
+			}
 			domainCounts[domain]++
 			registered++
 			if !covered[fn.Name] {
@@ -198,6 +225,9 @@ func TestAppDiscoveryLive(t *testing.T) {
 			}
 			delete(covered, fn.Name)
 		}
+	}
+	if len(direct) != 0 {
+		t.Errorf("missing signed-in bindings %v", direct)
 	}
 	if len(covered) != 0 || len(inventory.Reviewed)+len(inventory.Gaps) != registered || registered < 420 {
 		t.Errorf("stale operation references %v", covered)
@@ -236,6 +266,20 @@ func TestAppDiscoveryLive(t *testing.T) {
 	}
 	checkWorkflows(t, ctx, viewer, fm{"app": "identity"}, strings.Fields("identity.sessions identity.passkeys identity.badges identity.personalTokens identity.activity !identity.admission !identity.invitations !identity.directory !identity.audit !identity.revocation !identity.groups !identity.accounts !identity.configuration !identity.machines")...)
 	seen := discoveryRead(t, ctx, viewer, "myApps", nil)
+	if strings.Contains(seen, `"id":"email"`) {
+		t.Error("connection settings visible to viewer")
+	}
+	discoveryDenied(t, ctx, viewer, "appForMe", fm{"app": "email"})
+	if strings.Contains(seen, `"id":"pipelines"`) {
+		checkWorkflows(t, ctx, viewer, fm{"app": "pipelines"}, "!pipelines.credentials", "!pipelines.registration")
+	} else {
+		discoveryDenied(t, ctx, viewer, "appForMe", fm{"app": "pipelines"})
+	}
+	if strings.Contains(seen, `"id":"branding"`) {
+		checkWorkflows(t, ctx, viewer, fm{"app": "branding"}, "!branding.createKit")
+	} else {
+		discoveryDenied(t, ctx, viewer, "appForMe", fm{"app": "branding"})
+	}
 	discoveryDenied(t, ctx, viewer, "appForMe", target)
 	viewerScreen := discoveryRead(t, ctx, viewer, "appForMe", screen)
 	if strings.Contains(viewerScreen, "interfaceDefaultSelect") || strings.Contains(viewerScreen, "interfaceVersionGenerate") || !strings.Contains(viewerScreen, "interfaceOwnChoiceSet") {

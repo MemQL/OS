@@ -69,9 +69,16 @@ type App struct {
 // method under the same provider cannot inherit a reviewed presentation.
 type Endpoint struct{ Method, Verb, Resource string }
 
-func (ep Endpoint) Matches(provider string, f *memql.Function) bool {
+func (ep Endpoint) matchesAuthority(provider string, f *memql.Function) bool {
 	if f == nil || !f.IsBuiltin() || !f.Enabled || f.ServerOnly || ep.Method == "" || ep.Verb == "" || ep.Resource == "" ||
 		f.Executor != "integration."+provider+"."+ep.Method || f.RequiresCapability.Verb != ep.Verb || f.RequiresCapability.Resource != ep.Resource {
+		return false
+	}
+	return true
+}
+
+func (ep Endpoint) Matches(provider string, f *memql.Function) bool {
+	if !ep.matchesAuthority(provider, f) {
 		return false
 	}
 	args := f.BuiltinArgs
@@ -194,6 +201,9 @@ func compile(a App, b Binding, f *memql.Function) (Task, string) {
 	}
 	if !f.Enabled || f.ServerOnly {
 		return Task{}, "internal or disabled"
+	}
+	if !checkedHandler(a, b.Operation, f) {
+		return Task{}, "reviewed handler changed"
 	}
 	if b.Endpoint != nil {
 		if b.Form != nil || b.Channel != "builtin" || !b.Endpoint.Matches(a.Provider, f) {

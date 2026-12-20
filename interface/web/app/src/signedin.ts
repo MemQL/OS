@@ -96,6 +96,7 @@ export function startSignedIn(
     };
     return {
       changes: port.changes?.bind(port),
+      changeSelf: port.changeSelf && ((op,values,signal)=>port.changeSelf!(op,values,signal).then(seenEnd)),
       call: (name, args, signal) => port.call(name, args, signal).then(seenEnd),
       query: (name, args, signal, cursor) => port.query(name, args, signal, cursor).then(seenEnd),
     };
@@ -543,8 +544,16 @@ export function startSignedIn(
       now.loading = undefined;
       const options = { mode: view.mode ?? "auto", keepFocus, title: pageTitle };
       now.drawing = screen === "os/home" ? homeNavigation(deps.way,host,view,flow,reader,options,
-        resume=>{if(live(mine)){account=undefined;open("/",resume);}},
-        new Map(apps.map(a => [a.screen.split("/")[0]!, { inventory: a.inventory, open: goTo(a.path) }])),
+        resume => {
+          if (!live(mine)) return;
+          account = undefined;
+          // A reset may follow an account switch or a revoked grant. Drop the
+          // previous scope even if the next view falls back to the built-in one.
+          if (!resume) seen = person = returning = undefined;
+          open("/", resume);
+        },
+        new Map(apps.map(a => [a.screen.split("/")[0]!, { inventory: a.inventory, open: goTo(a.path) }] as const))
+          .set("/look",{inventory:"",open:goTo("/look")}).set("/screens",{inventory:"",open:goTo("/screens")}),
         saved=>{returning=saved},trail,deps.loadActions,owners) :
         show(deps.way, host, view, flow, options);
       seen = view;

@@ -266,6 +266,11 @@ export function httpApi(
   }
 
   return {
+    changeSelf:async(op,values,signal)=>{
+      const path="/directory.js";
+      const module:typeof import("../flow/directory")=await import(path);
+      return run(module.personalQuery(op,values),true,signal);
+    },
     // Long waits never initiate session renewal. A failed wait causes
     // the observing screen to reauthorize via its ordinary reads.
     changes: async (operation, scope, after, signal, page) => {
@@ -282,7 +287,7 @@ export function httpApi(
       return response === "renew" ? UNREACHABLE : response;
     },
     call: async (name, args, signal) =>
-      run(render("builtin", name, args), name === "campaignSaveAudience" || name === "fleetRename", signal),
+      run(render("builtin", name, args), ["campaignSaveAudience","fleetRename","accountSwitch","brandKitSelectDefault","brandKitDelete"].includes(name), signal),
     query: async (name, args, signal, cursor) => run(render("query", name, args), false, signal, cursor),
   };
 }

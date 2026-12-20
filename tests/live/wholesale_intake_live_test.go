@@ -712,6 +712,22 @@ func TestWholesaleIntakeLive(t *testing.T) {
 		}
 	}
 	stored = previewed
+	// A store can keep its records after its site moves. Stop offering
+	// tasks against a detached store while keeping its history intact.
+	previewTarget := fm{"app": "wholesale", "recordType": "store", "recordId": memql.BareShortId(previewStore)}
+	verifyBound := func(bound bool) {
+		offer := discoveryRead(t, ctx, owner, "appForMe", previewTarget)
+		for _, op := range []string{"applicationsForStore", "wholesaleSettingsById", "wholesale.intake"} {
+			if strings.Contains(offer, op) != bound {
+				t.Errorf("%s did not follow the current store binding (%v)", op, bound)
+			}
+		}
+	}
+	verifyBound(true)
+	mutate("updateSitePreviewBinding", fm{"siteId": siteID})
+	verifyBound(false)
+	mutate("updateSitePreviewBinding", fm{"siteId": siteID, "storeId": previewStore})
+	verifyBound(true)
 	t.Logf("step 5: on the sandbox, before its store is set up the post is 303 to %s; once open it is 303 to %s, written for %s", closed, thanks, previewStore)
 
 	// 6. Every way around the form is refused and writes nothing: the builtin

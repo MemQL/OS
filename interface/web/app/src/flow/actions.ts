@@ -6,7 +6,22 @@ import type { Choice, Description, Page, RecordRef, Target, Task } from "./desti
 import { DataManager } from "./data";
 export { DataManager };
 export { ownerSettings } from "./owner-settings";
-export { edit } from "./editor";
+import { edit as form, type EditorHost } from "./editor";
+type Directory = typeof import("./directory");
+const loadDirectory = (path: string): Promise<Directory> => import(path);
+let retries = 0;
+export async function edit(host: EditorHost, page: Page, signal: AbortSignal) {
+  if (page.step === "task" && await form(host)) return true;
+  if (!host.live()) return true;
+  let module: Directory;
+  try {
+    module = await loadDirectory("/directory.js" + (retries ? "?retry=" + retries : ""));
+  } catch (error) {
+    retries++;
+    throw error;
+  }
+  return !host.live() || module.openTask(host,page,signal);
+}
 import { contract } from "./contracts";
 type Row = Record<string, unknown>;
 const valid = (s: unknown): s is string => typeof s === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(s);
@@ -89,11 +104,22 @@ async function records(
       if (result.kind === "refused") throw new DOMException("Access denied", "NotAllowedError");
       if (result.kind !== "rows") throw new Error();
       const head = result.rows[0];
-      const rows = (spec.container ? head?.[spec.container] : result.rows) as Row[];
+      let rows = (spec.container ? head?.[spec.container] : result.rows) as Row[];
       if (!Array.isArray(rows)) throw new Error();
+      // A multi-kit builtin can return one keyed node set, whereas the
+      // HTTP reader already unwraps a single kit. Verify every keyed node.
+      if (spec.kind === "kit" && rows.length === 1 && head && !head.kitId) {
+        rows = Object.entries(head).map(([key, node]) => {
+          const r = (node as Row)?.payload as Row;
+          if (!valid(r?.kitId) || key !== "v1:branding:brandKit:" + r.kitId || (r.accountId && r.accountId !== args.accountId)) throw Error();
+          return r;
+        });
+        if (!rows.length) throw Error();
+      }
       const seen = new Set<string>();
       const choices: Choice[] = [];
       for (const row of rows) {
+        if (spec.kind === "kit" && row.accountId !== undefined && row.accountId !== args.accountId) throw Error();
         const agent = spec.kind === "machine" ? (row.agent as Row | undefined) : undefined;
         const raw = row[spec.key ?? "id"] ?? agent?.ID ?? agent?.id;
         const id = typeof raw === "string" ? raw.replace(/^v\d+:[a-z0-9/]+:[A-Za-z0-9_]+:/, "") : undefined;
@@ -473,16 +499,17 @@ export async function addLaunch(
   routes: ReadonlyMap<string, { inventory: string }>,
   read: (id: string) => Promise<Description | undefined>,
 ) {
-  const needsSite = app.id === "wholesale" || app.id === "commerce";
+  const needsSite = app.id === "wholesale" || app.id === "commerce" || (app.id === "pipelines" && app.workflows.some(w=>w.id==="pipelines.registration"));
   const id = needsSite ? "deployables" : app.id;
   const route = routes.get(id);
   if (!route || !apps.some(a => a.id === id)) return true;
   const source = needsSite ? await read(id) : app;
   if (!source) return false;
+  if (app.id === "pipelines" && !source.workflows.some(w=>w.id==="deployables.registration")) return true;
   if (source.tasks.some(t => t.operation === route.inventory && t.intent === "list" && t.channel === "builtin")) {
     page.launch = id;
     if (needsSite) {
-      page.launchLabel = "Choose website";
+      page.launchLabel = app.id === "pipelines" ? "Open website sources" : "Choose website";
       page.lead = app.purpose + " Choose a website to see the options you can use.";
     }
   }

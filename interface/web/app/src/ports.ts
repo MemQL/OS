@@ -99,6 +99,7 @@ export type ApiOutcome =
 
 /** The instance's API, as the signed-in person. */
 export interface ApiPort {
+  changeSelf?(op: import("./flow/directory").SelfChange, values: Record<string,string>, signal?:AbortSignal): Promise<ApiOutcome>;
   /** Optional cancellable wait for a reviewed projection revision. */
   changes?(operation: string, scope: string, after: string, signal: AbortSignal, page?: string): Promise<ApiOutcome>;
   /** Runs `builtin <name>(<args>)`. */

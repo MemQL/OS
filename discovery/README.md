@@ -57,8 +57,8 @@ intents share a builtin.
 Install the changed declarations and read the offer again. Embedded domains
 need a node rebuild and restart. The current browser knows the reviewed
 call signatures, field labels, defaults, receipts and return routes.
-It draws hints for text inputs and selects. Compact radio groups show the
-choices but omit their guidance. Check each new operation against its
+It draws hints for text inputs, selects and compact radio groups.
+Check each new operation against its
 provider before extending the set of executable tasks.
 
 ## Record-specific actions
@@ -258,3 +258,37 @@ tests together when adding a workflow.
 The generated browser matrix exercises the installed sections against
 independent offers. Local live tests exercise the real planners, API and
 selected browser journeys. Keep separate evidence for the two levels.
+
+## App directory and existing tools
+
+A direct binding means discovery can describe a reviewed task. Some tasks
+open an existing screen, others describe a protected tool. A registered
+operation alone is never a reason to draw a form. When adding an app,
+check the handler, capability, argument profile and exact browser projection.
+Keep personal and selected-record changes separate.
+
+* Identity uses the current person for profile changes and shows a fresh
+  membership list for account switching. Drop the old view, history and
+  drafts when switching. Use Identity for ownership and credential flows.
+* Branding resolves the selected kit against the active account. Recheck
+  the default and revision before changing it. Asset bytes stay outside
+  list and detail views.
+* Interface links to Your look and Screens. Pipelines lists the platform
+  repositories. Website registration and queue controls must still go
+  through their section checks. Email setup uses its protected operator
+  tool. Never collect a delivery credential in a general form.
+* Wholesale requires the currently visible account, site and bound store
+  even if older settings are retained. An intake change must also satisfy
+  the configuration and ownership checks. Keep decision and disclosure
+  controls in their dedicated handlers.
+
+Run `make test` and `make test-web`. With `BROWSER` set to the local Chromium
+executable and disposable services available, run the focused integration cases with
+
+```sh
+LIVE_RUN='^Test(AppDiscovery|Directory|DiscoverySwitch|DiscoveryActions|WholesaleIntake|Commerce)Live$' make test-live
+```
+
+The discovery test checks the inventory against installed operations.
+The directory test uses two viewport sizes and a real local session.
+Review provider tests separately for the workflows that leave the directory.

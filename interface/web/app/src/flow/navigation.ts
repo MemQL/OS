@@ -497,7 +497,7 @@ export function homeNavigation(
         if (!live(mine)) return;
         if (now.scope !== scope || !now.apps.some((a) => a.id === app.id)) return reset();
         if (page?.launch && !now.apps.some((a) => a.id === page.launch)) page.launch = undefined;
-        if (page?.step === "task" && (await edit(editor(entry, mine, selected ?? app)))) return;
+        if (page && target.task && (await edit(editor(entry, mine, selected ?? app),page,signal))) return;
         render(page ?? problem, entry, mine);
       }
     } catch {

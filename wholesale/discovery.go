@@ -3,7 +3,6 @@ package wholesale
 import (
 	"context"
 
-	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/discovery"
 )
 
@@ -13,7 +12,7 @@ func init() {
 		{ID: "intake", Title: "Configure intake for the selected store", Operations: "wholesaleSetSettings", Check: mayEditIntake},
 	},
 
-		RecordType: "store", RecordTypes: []string{"store", "application"},
+		Inspect: inspectStore, RecordType: "store", RecordTypes: []string{"store", "application"},
 		ID: "wholesale", Domain: "wholesale", Name: "Wholesale", Provider: "wholesale",
 		Purpose:  "Review applications for a selected store.",
 		Resource: "app:wholesale",
@@ -38,31 +37,39 @@ func init() {
 			},
 		}})
 }
-func selectedStore(ctx context.Context, r discovery.Request) bool {
+
+// Retained settings and applications can outlive a site binding. Review
+// both reads and the intake offer against the same current site as the caller.
+type storeFacts struct{ sameOwner bool }
+
+func inspectStore(ctx context.Context, r discovery.Request) any {
+	if r.Target.Kind != "store" || r.Target.ID == "" {
+		return nil
+	}
 	p, ok := r.Engine.IntegrationByName("wholesale").(*Provider)
 	if !ok {
-		return false
+		return nil
 	}
 	row, err := p.settingsRowAt(ctx, r.Target.ID)
-	if err != nil || row == nil {
-		return false
+	if err != nil || row == nil || bareID(trimmed(row["accountId"])) != r.Session.Account.AccountID || bareID(trimmed(row["storeId"])) != r.Target.ID {
+		return nil
 	}
-	account, _ := row["accountId"].(string)
-	store, _ := row["storeId"].(string)
-	return memql.BareShortId(account) == r.Session.Account.AccountID && bareID(store) == r.Target.ID
+	site, err := p.siteServingStore(ctx, trimmed(row["siteId"]), r.Target.ID)
+	if err != nil || site == nil || bareID(trimmed(site["accountId"])) != r.Session.Account.AccountID {
+		return nil
+	}
+	owner := trimmed(site["ownerUserId"])
+	return storeFacts{sameOwner: owner != "" && userRef(owner) == userRef(trimmed(row["ownerUserId"]))}
+}
+
+func selectedStore(_ context.Context, r discovery.Request) bool {
+	_, ok := r.Facts.(storeFacts)
+	return ok
 }
 
 func mayEditIntake(ctx context.Context, r discovery.Request) bool {
-	if r.Target.Kind != "store" || r.Target.ID == "" || mayConfigureStores(ctx) != nil || !selectedStore(ctx, r) {
-		return false
-	}
-	p := r.Engine.IntegrationByName("wholesale").(*Provider)
-	row, err := p.settingsRowAt(ctx, r.Target.ID)
-	if err != nil || row == nil {
-		return false
-	}
-	site, err := p.siteServingStore(ctx, trimmed(row["siteId"]), r.Target.ID)
-	return err == nil && site != nil && bareID(trimmed(site["accountId"])) == r.Session.Account.AccountID && trimmed(site["ownerUserId"]) != "" && userRef(trimmed(site["ownerUserId"])) == userRef(trimmed(row["ownerUserId"]))
+	f, ok := r.Facts.(storeFacts)
+	return ok && f.sameOwner && mayConfigureStores(ctx) == nil
 }
 
 // Read only the ordinary application as the caller. Never ask for a sealed

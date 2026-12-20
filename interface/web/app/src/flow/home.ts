@@ -61,10 +61,11 @@ export function accountIdOf(rows: Loose[]): string {
 /** Home's facts from the rows of currentUser and myAccounts. A fact with no value is left out. */
 export function factsOf(user: Loose[], mine: Loose[], words: Record<string, string>): Record<string, string> {
   const { accounts, session } = accountsIn(mine);
-  const account = (session ? accounts.find((a) => a["accountId"] === session) : undefined) ?? accounts.find((a) => a["primary"] === true);
+  // Never borrow the primary name or authority for a different session.
+  const account = accounts.find(a => session ? a.accountId === session : a.primary === true);
   const role = text(account?.["role"]);
   const word = role && Object.hasOwn(words, `role-${role}`) ? words[`role-${role}`]! : role;
-  const facts: Record<string, string> = { name: text(user[0]?.["displayName"]), account: text(account?.["name"]), role: word };
+  const facts: Record<string, string> = { name: text(user[0]?.["displayName"]), account: text(account?.["name"]) || session, role: word };
   for (const id of Object.keys(facts)) if (!facts[id]) delete facts[id];
   return facts;
 }

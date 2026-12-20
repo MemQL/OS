@@ -201,3 +201,43 @@ func TestReviewedPrivateFieldsFailClosed(t *testing.T) {
 	b.Inputs[y.Name] = Person
 	check(false, x, y)
 }
+
+func TestReviewedAppHandlersStayBound(t *testing.T) {
+	for _, example := range []struct{ domain, provider, operation, method, verb, resource string }{
+		{"pipelines", "pipelines", "listPlatformRepositories", "listPlatformRepositories", "read", "app:pipelines"},
+		{"branding", "branding", "brandKitSelectDefault", "selectDefault", "execute", "app:branding/manage"},
+		{"interface", "interfaceStore", "interfaceAppearanceRead", "appearanceRead", "execute", "app:interface"},
+	} {
+		a, b, f := declaredForm()
+		b.Form = nil
+		a.Domain, a.Provider = example.domain, example.provider
+		if a.Domain == "pipelines" {
+			f.BuiltinArgs = &memql.BuiltinArgContract{Profile: memql.BuiltinArgProfileNone}
+			b.Inputs = nil
+		}
+		b.Operation, f.Name = example.operation, example.operation
+		f.Origin = "unified:" + a.Domain + "/builtins.memql:" + b.Operation
+		f.Executor = "integration." + a.Provider + "." + example.method
+		f.RequiresCapability = memql.CapabilityRequirement{Verb: example.verb, Resource: example.resource}
+		if a.Domain == "pipelines" {
+			zero := f.BuiltinArgs
+			f.BuiltinArgs = &memql.BuiltinArgContract{Profile: memql.BuiltinArgProfileObject, AdditionalProperties: new(bool)}
+			if _, why := compile(a, b, f); why == "" {
+				t.Fatal("an object is not a zero-argument operation")
+			}
+			f.BuiltinArgs = zero
+		}
+		if _, why := compile(a, b, f); why != "" {
+			t.Fatalf("valid %s: %s", b.Operation, why)
+		}
+		f.Executor += "Other"
+		if _, why := compile(a, b, f); why == "" {
+			t.Errorf("substituted handler for %s", b.Operation)
+		}
+		f.Executor = strings.TrimSuffix(f.Executor, "Other")
+		f.RequiresCapability.Resource = "app:other"
+		if _, why := compile(a, b, f); why == "" {
+			t.Errorf("changed authority for %s", b.Operation)
+		}
+	}
+}

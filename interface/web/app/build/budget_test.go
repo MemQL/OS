@@ -15,7 +15,7 @@ const budget = 51200
 
 // caps are the most each bundle may weigh after gzip, its script and its
 // stylesheet together, by the bundle's name.
-var caps = map[string]int{"app": budget, "welcome": 30720, "pieces": 46080, "ownership": 5120, "generated": 12288, "actions": 12288}
+var caps = map[string]int{"app": budget, "welcome": 30720, "pieces": 46080, "ownership": 5120, "generated": 12288, "actions": 12288, "directory": 12288}
 
 func gzipped(t *testing.T, b []byte) int {
 	t.Helper()
@@ -74,6 +74,7 @@ func TestThePageAndOnDemandBundles(t *testing.T) {
 		{Name: "ownership", Entry: "src/flow/ownership.ts"},
 		{Name: "generated", Entry: "src/flow/generated.ts"},
 		{Name: "actions", Entry: "src/flow/actions.ts"},
+		{Name: "directory", Entry: "src/flow/directory.ts"},
 	}
 	if got := build.Bundles(); !slices.Equal(got, want) {
 		t.Fatalf("the bundles are %+v, want %+v", got, want)
@@ -128,5 +129,21 @@ func TestOnlyGeneratedAppsCarryFullModels(t *testing.T) {
 	const model = "src/builtin/apps.json"
 	if slices.Contains(inputs(t, "src/main.ts"), model) || !slices.Contains(inputs(t, "src/flow/generated.ts"), model) {
 		t.Fatal("expected the detailed catalogue only in the generated module")
+	}
+}
+
+func TestDirectoryToolsAreOnlyInTheLateBundle(t *testing.T) {
+	const entry = "src/flow/directory.ts"
+	out, err := build.Bundle(entry, true)
+	if err != nil || len(out.JS) == 0 || len(out.CSS) != 0 {
+		t.Fatalf("want directory tools without a stylesheet, got %d, %d, %v", len(out.JS), len(out.CSS), err)
+	}
+	for _, initial := range []string{"src/main.ts", "src/flow/actions.ts", "src/flow/generated.ts"} {
+		deps := inputs(t, initial)
+		for _, file := range inputs(t, entry) {
+			if slices.Contains(deps, file) {
+				t.Errorf("%s also carries directory dependency %s", initial, file)
+			}
+		}
 	}
 }
