@@ -7,6 +7,8 @@ export interface ReportPreference {
   period(): string | null;
   remember(period: string): void;
   visible(): boolean;
+  /** Subscribe only after a refresh falls due while the tab is hidden. */
+  whenVisible?(wake: () => void): () => void;
 }
 
 function formatIn(zone: string) {
