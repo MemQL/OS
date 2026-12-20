@@ -43,7 +43,7 @@ func wholesaleTask(state decisions.Status, policy program.Review) (int, string) 
 
 type evidenceBatch map[string][]map[string]any
 
-// Read at most two evidence streams per application. A long stream cannot
+// Read at most three evidence streams per application. A long stream cannot
 // hide another application's contact record. Split a truncated result until
 // each batch is complete or only one stream remains, newest entries first.
 func (r inventoryReader) evidence(ctx context.Context, streams []string, batch evidenceBatch) error {
@@ -92,12 +92,12 @@ func (r inventoryReader) wholesaleWork(ctx context.Context, v *operationPage, si
 		}
 	}
 
-	// The four program streams are shared by all applications for this read.
+	// The five program streams are shared by all applications for this read.
 	shared := evidenceBatch{}
 	tasks := map[string]string{}
 	var priority [9][]inventoryRecord
 	now := time.Now()
-	for batch := range slices.Chunk(ids, 50) {
+	for batch := range slices.Chunk(ids, 32) {
 		positions := map[string]int{}
 		states, err := decisions.Page(batch, v.ID, scope.Store, scope.Account, func(keys []string) ([]map[string]any, error) {
 			events, err := r.read(ctx, "applicationDecisionsByIds", map[string]any{"decisionIds": keys})
@@ -111,9 +111,7 @@ func (r inventoryReader) wholesaleWork(ctx context.Context, v *operationPage, si
 		}
 		var streams []string
 		for _, id := range batch {
-			if states[id].Queue == "" {
-				streams = append(streams, scope.EvidenceStreams(id)...)
-			}
+			streams = append(streams, scope.EvidenceStreams(id)...)
 		}
 		evidence := evidenceBatch{}
 		if err := r.evidence(ctx, streams, evidence); err != nil {
@@ -135,19 +133,20 @@ func (r inventoryReader) wholesaleWork(ctx context.Context, v *operationPage, si
 		for i, id := range batch {
 			state := states[id]
 			position := decisions.Key(id, positions[id])
-			var policy program.Review
-			if state.Queue == "" {
-				policy, err = program.Read(scope, id, state.Decision, position, read)
-				if err != nil {
-					return err
-				}
+			policy, err := program.Read(scope, id, state.Decision, position, read)
+			if err != nil {
+				return err
 			}
+			policy.Access = state
 			rank, task := wholesaleTask(state, policy)
 			if task == "" {
 				continue
 			}
-			tasks[id] = position + "." + task
+			tasks[id] = position + "." + policy.Work.ID + "." + task
 			note := task + " · " + state.Decision
+			if _, prepared := policy.Prepared(); prepared {
+				note += " · Prepared and held"
+			}
 			if at := rowTime(rows[i], "submittedAt"); !at.IsZero() && !at.After(now) {
 				note += " · Applied " + waitingTime(now.Sub(at)) + " ago"
 			}
