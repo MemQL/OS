@@ -358,7 +358,7 @@ func (s Step) check() error {
 				if f.Kind != "code" {
 					return fmt.Errorf("validation on field %s requires a code field", f.ID)
 				}
-			case "settingName", "publicValue", "hostname", "storeId":
+			case "settingName", "publicValue", "hostname", "storeId", "search":
 				if f.Kind != "text" {
 					return fmt.Errorf("validation on field %s requires a text field", f.ID)
 				}

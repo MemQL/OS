@@ -321,6 +321,14 @@ func TestSectionNavigation(t *testing.T) {
 	c, _ := Screen("deployables/sites")
 	for _, s := range c.Contents.Steps {
 		if s.ID == "section" {
+			if len(s.Fields) != 1 || s.Fields[0].ID != "search" || s.Fields[0].Required || s.Fields[0].Validation != "search" || s.Fields[0].Autofill != "off" {
+				t.Fatal("missing optional search field")
+			}
+			if len(s.Actions) != 5 || s.Actions[0].ID != "search" || s.Actions[1].ID != "clear" {
+				t.Fatal("keep search and clear together on searchable lists")
+			}
+			// The flow hides the first two actions and the field on ordinary sections.
+			s.Actions = s.Actions[2:]
 			if len(s.Actions) != 3 || s.Actions[0].ID != "parent" || s.Actions[1].ID != "reload" || s.Actions[2].ID != "home" {
 				t.Fatal("keep back, refresh and home on ordinary sections")
 			}

@@ -1573,7 +1573,30 @@
               "label": "Section"
             }
           ],
+          "fields": [
+            {
+              "id": "search",
+              "label": "Search",
+              "kind": "text",
+              "required": false,
+              "validation": "search",
+              "autofill": "off",
+              "hint": "Search by title or product. In the decision log, try an action or reason too. Up to 80 characters."
+            }
+          ],
           "actions": [
+            {
+              "id": "search",
+              "label": "Search",
+              "weight": "primary",
+              "does": "search"
+            },
+            {
+              "id": "clear",
+              "label": "Clear search",
+              "weight": "secondary",
+              "does": "clear"
+            },
             {
               "id": "parent",
               "label": "Back",

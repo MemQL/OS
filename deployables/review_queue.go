@@ -11,11 +11,11 @@ import (
 
 // Every queue and related review uses the same account, website and store.
 // Do not project the review body, writer or moderator into list rows.
-func reviewQueue(ctx context.Context, db *sql.DB, v *operationPage, account, store, after string) error {
+func reviewQueue(ctx context.Context, db *sql.DB, v *operationPage, filter reviewFilter, after string) error {
 	var total, waiting, published, declined, removed int
 	err := db.QueryRowContext(ctx, `SELECT count(*), count(*) FILTER (WHERE state='waiting'),
  count(*) FILTER (WHERE state='published'), count(*) FILTER (WHERE state='declined'),
- count(*) FILTER (WHERE state='removed') FROM deployables_reviews WHERE `+reviewScope, account, v.ID, store).Scan(&total, &waiting, &published, &declined, &removed)
+ count(*) FILTER (WHERE state='removed') FROM deployables_reviews WHERE `+reviewScope+reviewMatch, filter.account, v.ID, filter.store, filter.term).Scan(&total, &waiting, &published, &declined, &removed)
 	if err != nil {
 		return err
 	}
@@ -28,10 +28,10 @@ func reviewQueue(ctx context.Context, db *sql.DB, v *operationPage, account, sto
 		state = "published"
 	}
 	// The only SQL fragments interpolated here are the two order constants.
-	query := "SELECT review_id,product,title,state,rating,submitted FROM deployables_reviews WHERE " + reviewScope +
-		` AND ($4='' OR state=$4) AND ($5='' OR (submitted,review_id)` + comparison +
-		`(SELECT submitted,review_id FROM deployables_reviews WHERE ` + reviewScope + ` AND review_id=$5)) ORDER BY submitted ` + order + ",review_id " + order + " LIMIT 26"
-	rows, err := db.QueryContext(ctx, query, account, v.ID, store, state, after)
+	query := "SELECT review_id,product,title,state,rating,submitted FROM deployables_reviews WHERE " + reviewScope + reviewMatch +
+		` AND ($5='' OR state=$5) AND ($6='' OR (submitted,review_id)` + comparison +
+		`(SELECT submitted,review_id FROM deployables_reviews WHERE ` + reviewScope + ` AND review_id=$6)) ORDER BY submitted ` + order + ",review_id " + order + " LIMIT 26"
+	rows, err := db.QueryContext(ctx, query, filter.account, v.ID, filter.store, filter.term, state, after)
 	if err != nil {
 		return err
 	}
@@ -39,7 +39,7 @@ func reviewQueue(ctx context.Context, db *sql.DB, v *operationPage, account, sto
 	now := time.Now()
 	for rows.Next() {
 		if len(v.Records) == 25 {
-			v.Next = v.Records[24].ID
+			v.Next = filter.cursor(v.Records[24].ID)
 			break
 		}
 		var key, product, title, state string
@@ -94,7 +94,7 @@ func reviewListRow(id, product, title, state string, rating sql.NullInt64, submi
 const decisionScope = ` FROM deployables_review_decisions d
  JOIN deployables_reviews r USING (account_id,site_id,store_id,review_id) WHERE ` + reviewScope
 
-func reviewDecisions(ctx context.Context, db *sql.DB, v *operationPage, account, store, id, after string) error {
+func reviewDecisions(ctx context.Context, db *sql.DB, v *operationPage, filter reviewFilter, id, after string) error {
 	if id != "" {
 		seq, err := strconv.ParseInt(id, 10, 64)
 		if err != nil || seq < 1 {
@@ -103,7 +103,7 @@ func reviewDecisions(ctx context.Context, db *sql.DB, v *operationPage, account,
 		var action, reason, actor, key, product, state string
 		var edition, current int
 		var at time.Time
-		err = db.QueryRowContext(ctx, `SELECT review_id,d.action,d.reason,d.actor,d.revision,d.at,r.product,r.state,r.revision`+decisionScope+` AND sequence_id=$4`, account, v.ID, store, seq).Scan(&key, &action, &reason, &actor, &edition, &at, &product, &state, &current)
+		err = db.QueryRowContext(ctx, `SELECT review_id,d.action,d.reason,d.actor,d.revision,d.at,r.product,r.state,r.revision`+decisionScope+` AND sequence_id=$4`, filter.account, v.ID, filter.store, seq).Scan(&key, &action, &reason, &actor, &edition, &at, &product, &state, &current)
 		if err != nil || !inventoryID.MatchString(key) {
 			return inventoryDenied
 		}
@@ -125,7 +125,8 @@ func reviewDecisions(ctx context.Context, db *sql.DB, v *operationPage, account,
 		}
 	}
 	var total int
-	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM deployables_review_decisions WHERE "+reviewScope, account, v.ID, store).Scan(&total); err != nil {
+	actions := filter.actions()
+	if err := db.QueryRowContext(ctx, "SELECT count(*)"+decisionScope+decisionMatch, filter.account, v.ID, filter.store, filter.term, actions).Scan(&total); err != nil {
 		return err
 	}
 	count := fmt.Sprintf("%d decisions", total)
@@ -133,15 +134,15 @@ func reviewDecisions(ctx context.Context, db *sql.DB, v *operationPage, account,
 		count = "1 decision"
 	}
 	v.fact("Decision log", count)
-	rows, err := db.QueryContext(ctx, `SELECT d.sequence_id::text,d.action,d.reason,d.at,d.revision,r.product`+decisionScope+
-		` AND ($4='' OR d.sequence_id<NULLIF($4,'')::bigint) ORDER BY d.sequence_id DESC LIMIT 26`, account, v.ID, store, after)
+	rows, err := db.QueryContext(ctx, `SELECT d.sequence_id::text,d.action,d.reason,d.at,d.revision,r.product`+decisionScope+decisionMatch+
+		` AND ($6='' OR d.sequence_id<NULLIF($6,'')::bigint) ORDER BY d.sequence_id DESC LIMIT 26`, filter.account, v.ID, filter.store, filter.term, actions, after)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		if len(v.Records) == 25 {
-			v.Next = v.Records[24].ID
+			v.Next = filter.cursor(v.Records[24].ID)
 			break
 		}
 		var key, action, reason, product string

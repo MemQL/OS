@@ -13,7 +13,7 @@ type Page = "inventory" | "details" | "section" | "statistics" | "report";
 const valid = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9_.-]{1,128}$/.test(v);
 
 export function generatedFlow(
-  { makeFlow, textProblem, accountIdOf, systemClock }: typeof generatedRuntime,
+  { makeFlow, textProblem, searchCursor, accountIdOf, systemClock }: typeof generatedRuntime,
   model: Model,
   api: ApiPort,
   ends: { ownHost?: string; leave?(address: string): void; openHome(): void; signOut(): unknown },
@@ -23,7 +23,7 @@ export function generatedFlow(
   let product="", storeMetric="", buyers=false;
   const productKeys=new Map<string,string>();
   let placements:string[] = [], placement = "", reportMetric = report.metrics[0]!.id, rank = report.ranks[0]!.id;
-  let anchor = "", more = "";
+  let anchor = "", more = "", search = "";
   const clock = options.clock ?? systemClock;
   let source = "live", livePeriod = "week";
   let period = "week", overview = "list", line = "", continuation = "";
@@ -345,9 +345,16 @@ export function generatedFlow(
         target = "";
       } else if (does === "explore" && at === "details" && item && state.items?.some((x) => x.id === item)) {
         page = "section";
-        anchor = more = "";
+        search = anchor = more = "";
         section = item;
         detail = "";
+      } else if (at === "section" && !selection && (does === "search" || does === "clear")
+          && model.sections.some(s=>s.id===category && s.search)) {
+        const term = does === "search" ? values.search ?? "" : "";
+        if (textProblem("search",term)) return;
+        search = term.trim();
+        anchor = more = "";
+        page = "section";
       } else if (at === "section" && !selection && model.sections.some(s=>s.id===category && s.detail) && ((does==="older" && more) || (does==="newest" && anchor))) {
         anchor=does==="older" ? more : "";
         page="section";
@@ -403,6 +410,7 @@ export function generatedFlow(
         related = undefined;
         subject = "";
         if (page !== "section") {
+          search = "";
           availableSections.clear();
           returnTo = undefined;
         }
@@ -413,8 +421,10 @@ export function generatedFlow(
         removing = false;
         destinations=[];
         core.show({ facts: {}, items: [], pieces: {}, options: {}, off: [],heldFields:[] });
-        core.go("loading");
+        core.go("loading",undefined,{});
         const fail = (kind: string) => {
+          search = anchor = more = "";
+          returnTo = undefined;
           id = next = after = scope = "";
           if (kind === "signedOut") {
             void ends.signOut();
@@ -431,6 +441,7 @@ export function generatedFlow(
         if (page !== "inventory") args.siteId = target;
         if (page === "inventory" && cursor) args.after = cursor;
         if (page === "inventory" && overview !== "list") args.metric = overview;
+        if (page === "section" && !detail && search) args.searchKey = search;
         if(page==="section" && !detail && anchor && model.sections.some(s=>s.id===section && s.detail)) args.after=anchor;
         if (page === "statistics") args.metric = source === "history" ? "history-" + selected : selected;
         if(rankingCursor)args.after=rankingCursor;
@@ -535,7 +546,7 @@ export function generatedFlow(
           } else if (page === "section") {
             const spec = model.sections.find((s) => s.id === section);
             if (!spec || row.section !== section || !valid(row.revision)) return fail("refused");
-            more = !detail && spec.detail && valid(row.next) ? row.next : "";
+            more = !detail && spec.detail && typeof row.next === "string" && (search ? searchCursor(row.next) : valid(row.next)) ? row.next : "";
             category = section;
             selection = detail;
             revision = row.revision;
@@ -603,6 +614,10 @@ export function generatedFlow(
           }
           const off = source === "history" ? ["field.dimension","collection.rankings","reload"] :
             reporting && row.historyAllowed !== true ? ["field.source"] : [];
+          if (page === "section") {
+            if (detail || !model.sections.some(s=>s.id===section && s.search)) off.push("field.search","search","clear");
+            else if (!search) off.push("clear");
+          }
           if (page==="details" && !placements.length) off.push("report");
           if (row.healthAllowed === false) off.push("health");
           core.show({ facts, items, off, pieces: reporting ? {figures:figures(row.summary,period,line)} : {} });
@@ -612,6 +627,7 @@ export function generatedFlow(
         after = cursor;
         metric = selected;
         if (page === "statistics" && model.audience.some(m => m.id === selected)) core.go("audience",undefined,{metric,dimension,source});
+        else if (page === "section") core.go(page, undefined, !detail && search ? {search} : {});
         else core.go(page, undefined, page==="inventory" ? {overview,filter} : page==="statistics" ? {metric,source} : {metric});
         if (reporting) schedule();
         else if (page === "section" && detail && row.watch === true && !pending) schedule(true);

@@ -90,6 +90,7 @@
       ]
     },
     "section": "deployableSection",
+    "searchHint": "Search by title or product. In the decision log, try an action or reason too. Up to 80 characters.",
     "change": "deployableChange",
     "editors": [
       { "id": "configure", "pair": true },
@@ -106,20 +107,20 @@
       { "id": "buildSettings", "label": "Build settings" },
       { "id": "domains", "label": "Domains and verification" },
       { "id": "stores", "label": "Store connections" },
-      { "id": "waitingReviews", "label": "Waiting for review", "detail": "Review and decisions", "oldestFirst": true,
+      { "id": "waitingReviews", "search": true, "label": "Waiting for review", "detail": "Review and decisions", "oldestFirst": true,
         "groups": [
           { "id": "declineReview", "label": "Decline review" },
           { "id": "askToFix", "label": "Record requested correction" }
         ] },
-      { "id": "publishedReviews", "label": "Published reviews", "detail": "Review and decisions",
+      { "id": "publishedReviews", "search": true, "label": "Published reviews", "detail": "Review and decisions",
         "groups": [{ "id": "removeReview", "label": "Remove review" }] },
-      { "id": "reviews", "label": "All product reviews", "detail": "Review and decisions",
+      { "id": "reviews", "search": true, "label": "All product reviews", "detail": "Review and decisions",
         "groups": [
           { "id": "declineReview", "label": "Decline review" },
           { "id": "askToFix", "label": "Record requested correction" },
           { "id": "removeReview", "label": "Remove review" }
         ] },
-      { "id": "reviewLog", "label": "Review decision log", "detail": "Decision record", "relatedSection": "reviews" },
+      { "id": "reviewLog", "search": true, "label": "Review decision log", "detail": "Decision record", "relatedSection": "reviews" },
       { "id": "applications", "label": "Wholesale applications", "detail": "Application review" },
       { "id": "accessPending", "label": "Pending buyer access checks", "detail": "Application review" },
       { "id": "accessFailed", "label": "Failed buyer access checks", "detail": "Application review" },
