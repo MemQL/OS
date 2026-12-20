@@ -22,6 +22,7 @@ func TestCommerceLive(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	t.Setenv("MEMQL_FLEET", "")
+	t.Setenv("MEMQL_GENERATED_CHANGES", "on")
 	t.Setenv("MEMQL_DATABASE_DSN", dbtest.EmptyDatabase(t, "sales"))
 	t.Setenv("MEMQL_FILE_STORAGE_DIR", t.TempDir())
 	dir := t.TempDir()
@@ -56,6 +57,12 @@ func TestCommerceLive(t *testing.T) {
 			t.Errorf("incorrect site discovery for %s", id)
 		}
 	}
+	section := map[string]any{"app": "deployables", "recordId": "shop", "section": "release"}
+	release := discoveryRead(t, ctx, owner, "appForMe", section)
+	if !strings.Contains(release, "deployableChange.pause") || strings.Contains(release, "deployableChange.resume") || !strings.Contains(release, "revision") {
+		t.Error("missing fenced release alternatives")
+	}
+	discoveryDenied(t, ctx, owner, "appForMe", map[string]any{"app": "deployables", "section": "release"})
 	args := map[string]any{"accountId": "self", "siteId": "shop", "period": "week", "placement": "production"}
 	const name = "commerceStatistics"
 	read := func() map[string]any {
@@ -132,6 +139,12 @@ func TestCommerceLive(t *testing.T) {
 	viewer.connect(t, ctx, api)
 	checkPlacements(viewer, "null")
 	viewerSite := discoveryRead(t, ctx, viewer, "appForMe", map[string]any{"app": "deployables", "recordId": "shop"})
+	if !strings.Contains(viewerSite, "deployableHealth") || !strings.Contains(viewerSite, "visitors") || strings.Contains(viewerSite, `"requests"`) || strings.Contains(viewerSite, "history-") {
+		t.Error("viewer reporting options incorrect")
+	}
+	if !strings.Contains(viewerSite, "deployableSection") || strings.Contains(viewerSite, "deployableChange") {
+		t.Error("invalid viewer sections")
+	}
 	if !strings.Contains(viewerSite, "deployableDetails.read") {
 		t.Error("viewer can execute details but discovery omitted the read")
 	}
@@ -143,7 +156,7 @@ func TestCommerceLive(t *testing.T) {
 	dev.signIn(t, ctx, identity, "member")
 	dev.connect(t, ctx, api)
 	checkPlacements(dev, "null")
-	if !strings.Contains(discoveryRead(t, ctx, dev, "appDiscoveryGaps", nil), "unreviewed task") {
+	if !strings.Contains(discoveryRead(t, ctx, dev, "appDiscoveryGaps", nil), "discovery infrastructure") {
 		t.Error("developer report unavailable")
 	}
 	discoveryDenied(t, ctx, dev, "appForMe", map[string]any{"app": "commerce"})

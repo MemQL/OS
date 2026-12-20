@@ -21,7 +21,7 @@ func init() {
 			return ok
 		}, Tasks: []discovery.Binding{
 			{
-				Channel: "builtin", Operation: "commerceStatistics",
+				Channel: "builtin", Operation: "commerceStatistics", OptionalPrevious: "product",
 				Subject: "store", Intent: "report",
 				Effect: "Read sales for the selected website placement.", Shape: "one",
 				Inputs:  map[string]string{"accountId": discovery.Account, "siteId": discovery.Record, "placement": discovery.Placement, "period": discovery.Person},

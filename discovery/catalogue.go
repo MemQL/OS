@@ -22,18 +22,34 @@ const (
 	Person    = "input"
 	Record    = "record"
 	Generated = "generated"
+	Fixed     = "fixed"
+	Previous  = "previous"
 	Cursor    = "cursor"
 	Placement = "placement"
 )
 
-type Target struct{ ID, Placement string }
+type Target struct{ ID, Kind, Placement, Section, Selection string }
 type Request struct {
 	Engine  *memql.MemQLEngine
 	Session memql.DiscoverySession
 	Target  Target
+	Facts   any // provider-private, valid only for this request
 }
 type Check func(context.Context, Request) bool
+
+// A variant narrows a reviewed contract. Only the provider can supply fixed
+// operands. Values derived from a previous call stay out of generic forms.
+type Variant struct {
+	Intent, Effect string
+	Fixed          map[string]any
+	Choices        map[string][]any
+	Omit           []string
+}
 type App struct {
+	ValidRecord                                   func(string) bool
+	RecordTypes                                   []string
+	Sections                                      bool
+	Inspect                                       func(context.Context, Request) any
 	ID, Domain, Name, Purpose, Resource, Provider string
 	RecordType                                    string
 	Placements                                    []string
@@ -45,6 +61,11 @@ type App struct {
 	Tasks    []Binding
 }
 type Binding struct {
+	// OptionalPrevious names a verified optional string from an earlier
+	// result that only some installed versions of the contract accept.
+	OptionalPrevious                                   string
+	RecordType                                         string
+	Variants                                           func(context.Context, Request) []Variant
 	Operation, Channel, Subject, Intent, Effect, Shape string
 	Inputs                                             map[string]string
 	Outputs                                            []string
@@ -65,6 +86,7 @@ func Register(a App) {
 }
 
 type Input struct {
+	Value       any      `json:"value,omitempty"`
 	Name        string   `json:"name"`
 	Source      string   `json:"source"`
 	Type        string   `json:"type"`
@@ -97,6 +119,7 @@ type Summary struct {
 	Resource string `json:"resource"`
 }
 type Description struct {
+	RecordTypes []string `json:"recordTypes,omitempty"`
 	Summary
 	RecordType string   `json:"recordType,omitempty"`
 	Placements []string `json:"placements,omitempty"`
@@ -104,6 +127,7 @@ type Description struct {
 	Tasks      []Task   `json:"tasks"`
 }
 type Answer struct {
+	Reviewed []string     `json:"reviewed,omitempty"`
 	Version  int          `json:"version"`
 	Revision string       `json:"revision"`
 	Apps     []Summary    `json:"apps,omitempty"`
@@ -111,6 +135,8 @@ type Answer struct {
 	Gaps     []Gap        `json:"gaps,omitempty"`
 }
 type Gap struct {
+	Audience  string `json:"audience"`
+	Via       string `json:"via"`
 	Domain    string `json:"domain"`
 	Operation string `json:"operation"`
 	Reason    string `json:"reason"`
@@ -126,7 +152,7 @@ func compile(a App, b Binding, f *memql.Function) (Task, string) {
 	if b.Subject == "" || b.Intent == "" || b.Effect == "" || b.Shape == "" || len(b.Outputs) == 0 {
 		return Task{}, "incomplete task"
 	}
-	if b.RequiresRecord && (a.RecordType == "" || b.Check == nil) {
+	if b.RequiresRecord && (a.RecordType == "" || b.Check == nil && b.Variants == nil) {
 		return Task{}, "missing record policy"
 	}
 	var fields []*memql.FunctionArgsField
@@ -165,8 +191,14 @@ func compile(a App, b Binding, f *memql.Function) (Task, string) {
 			return Task{}, "dedicated handler required"
 		}
 		source := b.Inputs[field.Name]
+		if field.Name == b.OptionalPrevious {
+			if source != "" || !field.Optional || field.Type != "string" {
+				return Task{}, "invalid previous result binding"
+			}
+			source = Previous
+		}
 		switch source {
-		case Account, Person, Record, Cursor, Generated, Placement:
+		case Account, Person, Record, Cursor, Generated, Placement, Fixed, Previous:
 		default:
 			return Task{}, "missing binding for " + field.Name
 		}
@@ -179,6 +211,9 @@ func compile(a App, b Binding, f *memql.Function) (Task, string) {
 			Required: !field.Optional, Choices: field.Enum,
 			Description: field.Description, Format: field.Format, Minimum: field.Minimum, Maximum: field.Maximum,
 			MaxLength: field.MaxLength, Pattern: field.Pattern})
+	}
+	if seen[b.OptionalPrevious] {
+		delete(seen, b.OptionalPrevious)
 	}
 	if len(seen) != len(b.Inputs) {
 		return Task{}, "stale binding"
@@ -193,7 +228,7 @@ func selectTarget(op string, args map[string]any) (string, Target, error) {
 	var target Target
 	for k, v := range args {
 		text, ok := v.(string)
-		if op != "appForMe" || !ok || !identifier.MatchString(text) {
+		if op != "appForMe" || !ok || !identifier.MatchString(text) && !(k == "recordId" && len(text) > 0 && len(text) <= 128) {
 			return "", Target{}, memql.ErrInvalidArgument
 		}
 		switch k {
@@ -201,13 +236,19 @@ func selectTarget(op string, args map[string]any) (string, Target, error) {
 			id = text
 		case "recordId":
 			target.ID = text
+		case "section":
+			target.Section = text
+		case "selection":
+			target.Selection = text
+		case "recordType":
+			target.Kind = text
 		case "placement":
 			target.Placement = text
 		default:
 			return "", Target{}, memql.ErrInvalidArgument
 		}
 	}
-	if op == "appForMe" && id == "" || target.Placement != "" && target.ID == "" {
+	if op == "appForMe" && id == "" || (target.Placement != "" || target.Kind != "" || target.Section != "") && target.ID == "" || target.Selection != "" && target.Section == "" {
 		return "", Target{}, memql.ErrInvalidArgument
 	}
 	return id, target, nil
@@ -236,7 +277,7 @@ func Read(ctx context.Context, e *memql.MemQLEngine, op string, args map[string]
 		if !s.Account.Primary || (s.Role != auth.RoleDeveloper && s.Role != auth.RoleOwner) || !e.OrganizationCapable(ctx, "", auth.VerbCreate, "construct") {
 			return denied, memql.ErrCapabilityNotHeld
 		}
-		answer.Gaps = report(e)
+		answer.Gaps, answer.Reviewed = report(e)
 	case "myApps", "appForMe":
 		account := s.Account.AccountID
 		content := e.MayAccessAccountContent(ctx, account)
@@ -247,7 +288,7 @@ func Read(ctx context.Context, e *memql.MemQLEngine, op string, args map[string]
 			if a.Provider != "" && e.IntegrationByName(a.Provider) == nil {
 				continue
 			}
-			if a.ID != "identity" && !content {
+			if a.ID != "identity" && a.ID != "interface" && !content {
 				continue
 			}
 			verb := a.Verb
@@ -265,12 +306,36 @@ func Read(ctx context.Context, e *memql.MemQLEngine, op string, args map[string]
 				answer.Apps = append(answer.Apps, summary)
 				continue
 			}
-			if target.ID != "" && a.RecordType == "" || target.Placement != "" && !slices.Contains(a.Placements, target.Placement) {
+			if target.ID != "" {
+				valid := a.ValidRecord
+				if valid == nil {
+					valid = identifier.MatchString
+				}
+				if a.RecordType == "" || !valid(target.ID) {
+					return denied, memql.ErrInvalidArgument
+				}
+			}
+			if target.Placement != "" && !slices.Contains(a.Placements, target.Placement) {
 				return denied, memql.ErrInvalidArgument
 			}
-			d := &Description{Summary: summary, RecordType: a.RecordType, Placements: a.Placements, Dedicated: a.Dedicated, Tasks: []Task{}}
+			if target.Section != "" && !a.Sections {
+				return denied, memql.ErrInvalidArgument
+			}
+			if target.Kind == "" {
+				r.Target.Kind = a.RecordType
+			} else if target.Kind != a.RecordType && !slices.Contains(a.RecordTypes, target.Kind) {
+				return denied, memql.ErrInvalidArgument
+			}
+			if a.Inspect != nil && target.ID != "" {
+				r.Facts = a.Inspect(ctx, r)
+			}
+			d := &Description{RecordTypes: a.RecordTypes, Summary: summary, RecordType: a.RecordType, Placements: a.Placements, Dedicated: a.Dedicated, Tasks: []Task{}}
 			for _, b := range a.Tasks {
-				if b.RequiresRecord && target.ID == "" {
+				kind := b.RecordType
+				if kind == "" {
+					kind = a.RecordType
+				}
+				if b.RequiresRecord && (target.ID == "" || kind != r.Target.Kind) {
 					continue
 				}
 				f, ok := e.DiscoverableFunction(ctx, b.Operation)
@@ -281,7 +346,22 @@ func Read(ctx context.Context, e *memql.MemQLEngine, op string, args map[string]
 				if why != "" || b.Check != nil && !b.Check(ctx, r) {
 					continue
 				}
-				d.Tasks = append(d.Tasks, task)
+				variants := []Variant{{}}
+				if b.Variants != nil {
+					variants = b.Variants(ctx, r)
+				}
+				for _, v := range variants {
+					if narrowed, ok := narrow(task, v); ok {
+						d.Tasks = append(d.Tasks, narrowed)
+					}
+				}
+			}
+			if a.ID == "identity" {
+				accountTasks, err := sessionTasks(ctx, r)
+				if err != nil {
+					return denied, err
+				}
+				d.Tasks = append(d.Tasks, accountTasks...)
 			}
 			if a.ID == "identity" && s.Account.Primary {
 				offers, err := e.OwnershipOffers(ctx)
@@ -317,24 +397,33 @@ func Read(ctx context.Context, e *memql.MemQLEngine, op string, args map[string]
 	return answer, nil
 }
 
-func report(e *memql.MemQLEngine) []Gap {
+func report(e *memql.MemQLEngine) ([]Gap, []string) {
+	var reviewed []string
 	var gaps []Gap
 	known := map[string]bool{}
+	rejected := map[string]bool{}
 	domains := map[string]App{}
 	for _, a := range apps {
 		domains[a.Domain] = a
 		for _, b := range a.Tasks {
 			known[b.Operation] = true
 			f, _ := e.Functions().Lookup(b.Operation)
-			if _, reason := compile(a, b, f); reason != "" {
-				gaps = append(gaps, Gap{a.Domain, b.Operation, reason})
+			if _, reason := compile(a, b, f); reason != "" && !rejected[b.Operation] {
+				rejected[b.Operation] = true
+				gaps = append(gaps, gap(a.Domain, b.Operation, reason))
 			}
 		}
 	}
 	for _, f := range e.Functions().Snapshot() {
 		domain, _, _ := strings.Cut(strings.TrimPrefix(f.Origin, "unified:"), "/")
 		a, linked := domains[domain]
-		if !linked || known[f.Name] {
+		if known[f.Name] {
+			if !rejected[f.Name] {
+				reviewed = append(reviewed, f.Name)
+			}
+			continue
+		}
+		if !linked {
 			continue
 		}
 		why := "unreviewed task"
@@ -355,7 +444,7 @@ func report(e *memql.MemQLEngine) []Gap {
 				}
 			}
 		}
-		gaps = append(gaps, Gap{domain, f.Name, why})
+		gaps = append(gaps, gap(domain, f.Name, why))
 	}
 	sort.Slice(gaps, func(i, j int) bool {
 		if gaps[i].Domain == gaps[j].Domain {
@@ -363,5 +452,6 @@ func report(e *memql.MemQLEngine) []Gap {
 		}
 		return gaps[i].Domain < gaps[j].Domain
 	})
-	return gaps
+	sort.Strings(reviewed)
+	return gaps, reviewed
 }

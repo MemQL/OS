@@ -205,6 +205,20 @@ func TestWholesaleIntakeLive(t *testing.T) {
 		t.Fatal("unsafe review queue")
 	}
 	review["selection"] = queue[0].(map[string]any)["id"]
+	discoveryTarget := func(a map[string]any) map[string]any {
+		return map[string]any{"app": "deployables", "recordId": siteID, "section": a["section"], "selection": a["selection"]}
+	}
+	available := func(p *livePerson, a map[string]any) string {
+		t.Helper()
+		raw := discoveryRead(t, ctx, p, "appForMe", discoveryTarget(a))
+		if strings.Contains(raw, "Example feedback") || strings.Contains(raw, "Private feedback") || strings.Contains(raw, first) {
+			t.Fatal("record values in discovery")
+		}
+		return raw
+	}
+	if strings.Contains(available(owner, review), "deployableChange.") {
+		t.Error("cluster operator inherited merchant decision")
+	}
 	if records := generated("deployableSection", review)["records"].([]any); len(records) != 0 {
 		t.Fatal("cluster operator offered a decision")
 	}
@@ -270,6 +284,10 @@ func TestWholesaleIntakeLive(t *testing.T) {
 	published(false)
 	mod := func(action string) {
 		panel := person("deployableSection", item)
+		got := available(member, item)
+		if !strings.Contains(got, "deployableChange."+action) || !strings.Contains(got, fmt.Sprint(panel["revision"])) {
+			t.Errorf("missing review action %s", action)
+		}
 		if !strings.Contains(fmt.Sprint(panel["facts"]), "Example feedback") {
 			t.Fatal("review text missing")
 		}
@@ -325,6 +343,10 @@ func TestWholesaleIntakeLive(t *testing.T) {
 	}
 	decide := func(action string) {
 		page := person("deployableSection", review)
+		got := available(member, review)
+		if !strings.Contains(got, "deployableChange."+action) || !strings.Contains(got, fmt.Sprint(page["revision"])) {
+			t.Errorf("missing decision %s", action)
+		}
 		if !strings.Contains(fmt.Sprint(page["records"]), action) {
 			t.Fatal("decision unavailable", action)
 		}
@@ -338,11 +360,15 @@ func TestWholesaleIntakeLive(t *testing.T) {
 	}
 	decide("approve")
 	decide("revoke")
+	if strings.Contains(available(member, review), "deployableChange.") {
+		t.Error("decision offered on terminal state")
+	}
 	if page := person("deployableSection", review); len(page["records"].([]any)) != 0 || !strings.Contains(fmt.Sprint(page["facts"]), "Revoked") {
 		t.Fatal("missing terminal decision")
 	}
 
 	owner.mustRows(t, ctx, "groupMemberRemove", call(t, "builtin groupMemberRemove", membership))
+	discoveryDenied(t, ctx, member, "appForMe", discoveryTarget(review))
 	if _, e := member.queries.ExecuteNamed(ctx, "deployableSection", call(t, "builtin deployableSection", item)); e == nil {
 		t.Fatal("revoked moderator")
 	}

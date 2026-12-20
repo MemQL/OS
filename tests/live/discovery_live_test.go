@@ -86,7 +86,7 @@ func TestAppDiscoveryLive(t *testing.T) {
 	}
 	owner.mustRows(t, ctx, "campaignSaveAudience", call(t, "builtin campaignSaveAudience", map[string]any{"accountId": "self", "audienceId": "letters", "name": "Letters"}))
 	after := discoveryRead(t, ctx, owner, "appForMe", target)
-	if !strings.Contains(after, "campaignSaveAudience.edit") || !strings.Contains(after, "audienceById.read") {
+	if !strings.Contains(after, "audienceSubscriberCount") || !strings.Contains(after, "campaignSaveAudience.edit") || !strings.Contains(after, "audienceById.read") {
 		t.Errorf("missing selected audience tasks")
 	}
 	discoveryDenied(t, ctx, owner, "appForMe", map[string]any{"app": "identity", "recordId": "other"})
@@ -98,12 +98,33 @@ func TestAppDiscoveryLive(t *testing.T) {
 	if !strings.Contains(email, `"dedicated":true`) || strings.Contains(email, "accessKey") || strings.Contains(email, "emailSetConnection") {
 		t.Error("unexpected connection settings disclosure")
 	}
+	for app, ops := range map[string][]string{
+		"identity":  {"currentUser", "updateMyName", "passkeysForSelf", "authSessionsForSelf", "myAccounts"},
+		"interface": {"interfaceAppearanceSet", "interfaceLookSet", "interfaceLookSnooze", "interfaceVersionList"},
+		"campaigns": {"campaignSendingReadiness", "campaignSaveSender", "journeys"},
+		"branding":  {"brandKitResolve", "brandOutputList"},
+	} {
+		got := discoveryRead(t, ctx, owner, "appForMe", map[string]any{"app": app})
+		for _, op := range ops {
+			if !strings.Contains(got, op) {
+				t.Errorf("missing %s in %s", op, app)
+			}
+		}
+	}
+	screen := map[string]any{"app": "interface", "recordId": "identity/sign-in"}
+	view := discoveryRead(t, ctx, owner, "appForMe", screen)
+	if !strings.Contains(view, "interfaceVersionGenerate") || !strings.Contains(view, "interfaceDefaultSelect") || strings.Contains(view, "interfaceOwnChoiceClear") || !strings.Contains(view, `"value":"identity/sign-in"`) {
+		t.Error("incorrect options for the selected screen")
+	}
+	discoveryDenied(t, ctx, owner, "appForMe", map[string]any{"app": "interface", "recordId": "unknown/screen"})
+	discoveryDenied(t, ctx, owner, "appForMe", map[string]any{"app": "deployables", "recordId": "identity/sign-in"})
 	gaps := discoveryRead(t, ctx, owner, "appDiscoveryGaps", nil)
-	if !strings.Contains(gaps, "dedicated") || !strings.Contains(gaps, "unreviewed") {
-		t.Fatal("missing exclusions")
+	if !strings.Contains(gaps, "dedicated") || strings.Contains(gaps, "unreviewed") {
+		t.Error("every operation needs a binding or an explicit exclusion")
 	}
 	var inventory struct {
-		Gaps []struct{ Domain, Operation, Reason string }
+		Gaps     []struct{ Domain, Operation, Reason, Audience, Via string }
+		Reviewed []string
 	}
 	if err := json.Unmarshal([]byte(gaps), &inventory); err != nil {
 		t.Fatal(err)
@@ -112,12 +133,27 @@ func TestAppDiscoveryLive(t *testing.T) {
 	// Count every registration in these domains once. The two intentions
 	// behind campaignSaveAudience refer to the same registered operation.
 	covered := map[string]bool{}
-	for _, op := range strings.Fields("brandKitList audienceById audiences campaignSaveAudience journeys senderIdentitiesForAccount commerceStatistics deployableDetails deployableInventory updateMyPreferences fleetMachines fleetRename interfaceLookRead listPlatformRepositories applicationsForStore wholesaleSettingsById") {
+	domainCounts := map[string]int{}
+	for _, op := range inventory.Reviewed {
+		if covered[op] {
+			t.Errorf("duplicate review for %s", op)
+		}
 		covered[op] = true
 	}
-	domainCounts := map[string]int{}
+	for _, op := range strings.Fields("brandKitList audienceById audiences campaignSaveAudience journeys senderIdentitiesForAccount commerceStatistics deployableDetails deployableInventory updateMyPreferences fleetMachines fleetRename interfaceLookRead listPlatformRepositories applicationsForStore wholesaleSettingsById") {
+		if !covered[op] {
+			t.Errorf("initial binding lost for %s", op)
+		}
+	}
+	t.Logf("Reviewed operations %d %v", len(inventory.Reviewed), inventory.Reviewed)
 	for _, gap := range inventory.Gaps {
 		counts[gap.Reason]++
+		if gap.Reason == "unreviewed task" || gap.Via == "review required" {
+			t.Errorf("unclassified %s", gap.Operation)
+		}
+		if gap.Audience == "" || gap.Via == "" {
+			t.Errorf("missing audience or route for %s", gap.Operation)
+		}
 		if covered[gap.Operation] {
 			t.Errorf("duplicate or rejected binding for %s", gap.Operation)
 		}
@@ -126,18 +162,20 @@ func TestAppDiscoveryLive(t *testing.T) {
 			t.Error("incomplete gap")
 		}
 	}
+	registered := 0
 	for _, fn := range node.Engine().Functions().Snapshot() {
 		domain, _, _ := strings.Cut(strings.TrimPrefix(fn.Origin, "unified:"), "/")
 		switch domain {
 		case "branding", "campaigns", "commerceapp", "deployables", "identity", "fleet", "interface", "pipelines", "wholesale", "email":
 			domainCounts[domain]++
+			registered++
 			if !covered[fn.Name] {
 				t.Errorf("unaccounted operation %s", fn.Name)
 			}
 			delete(covered, fn.Name)
 		}
 	}
-	if len(covered) != 0 {
+	if len(covered) != 0 || len(inventory.Reviewed)+len(inventory.Gaps) != registered || registered < 420 {
 		t.Errorf("stale operation references %v", covered)
 	}
 	t.Logf("Inventory by domain %v", domainCounts)
@@ -163,7 +201,17 @@ func TestAppDiscoveryLive(t *testing.T) {
 	discoveryDenied(t, ctx, viewer, "appDiscoveryGaps", nil)
 	seen := discoveryRead(t, ctx, viewer, "myApps", nil)
 	discoveryDenied(t, ctx, viewer, "appForMe", target)
+	viewerScreen := discoveryRead(t, ctx, viewer, "appForMe", screen)
+	if strings.Contains(viewerScreen, "interfaceDefaultSelect") || strings.Contains(viewerScreen, "interfaceVersionGenerate") || !strings.Contains(viewerScreen, "interfaceOwnChoiceSet") {
+		t.Error("screen settings crossed roles")
+	}
 	identityTasks := discoveryRead(t, ctx, viewer, "appForMe", map[string]any{"app": "identity"})
+	if !strings.Contains(identityTasks, "currentUser") || strings.Contains(identityTasks, "userById") || strings.Contains(identityTasks, "authSessionByTokenHash") || strings.Contains(identityTasks, "accountSwitch") {
+		t.Error("viewer personal access or protected operations")
+	}
+	if strings.Contains(discoveryRead(t, ctx, viewer, "appForMe", map[string]any{"app": "interface"}), "interfaceAppearanceSet") {
+		t.Error("viewer offered manager settings")
+	}
 	if strings.Contains(identityTasks, `"operation":"ownership"`) {
 		t.Fatal("viewer inherited owner controls")
 	}
@@ -181,7 +229,7 @@ func TestAppDiscoveryLive(t *testing.T) {
 	owner.signIn(t, ctx, identity, "split")
 	owner.connect(t, ctx, api)
 	tech := discoveryRead(t, ctx, owner, "myApps", nil)
-	if strings.Contains(tech, "campaigns") || strings.Contains(tech, "commerce") {
+	if !strings.Contains(tech, `"id":"interface"`) || strings.Contains(tech, "campaigns") || strings.Contains(tech, "commerce") {
 		t.Error("technical ownership crossed into business data")
 	}
 	identityArgs := map[string]any{"app": "identity"}
@@ -202,5 +250,76 @@ func TestAppDiscoveryLive(t *testing.T) {
 	dual := discoveryRead(t, ctx, owner, "appForMe", identityArgs)
 	if strings.Contains(dual, `"intent":"assign"`) || !strings.Contains(dual, "ownership.organization.transfer") || !strings.Contains(dual, "ownership.instance.transfer") || !strings.Contains(dual, `"intent":"snooze"`) {
 		t.Error("claims did not replace setup choices with both roles' settings")
+	}
+}
+
+func TestDiscoverySwitchLive(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	t.Setenv("MEMQL_DATABASE_DSN", dbtest.EmptyDatabase(t, "switch"))
+	t.Setenv("MEMQL_FILE_STORAGE_DIR", t.TempDir())
+	t.Setenv("MEMQL_DOMAIN", "example.test")
+	_, identity, _ := startSourceTestNode(t, ctx, "identity")
+	t.Setenv("MEMQL_IDENTITY_VERIFIER_BASE_URL", "http://"+identity)
+	_, _, api := startSourceTestNode(t, ctx, "bff")
+	owner := claimOwner(t, ctx, identity)
+	owner.connect(t, ctx, api)
+	who := map[string]any{"app": "identity"}
+	if strings.Contains(discoveryRead(t, ctx, owner, "appForMe", who), "accountSwitch") {
+		t.Error("no other account")
+	}
+	owner.mustRows(t, ctx, "createClientAccount", call(t, "mutation createClientAccount", map[string]any{"accountId": "second", "name": "Second"}))
+	target := map[string]any{"app": "campaigns", "recordId": "letters"}
+	owner.mustRows(t, ctx, "campaignSaveAudience", call(t, "builtin campaignSaveAudience", map[string]any{"accountId": "self", "audienceId": "letters", "name": "Letters"}))
+	light := map[string]any{"background": "#ffffff", "text": "#111111", "accent": "#004488", "onAccent": "#ffffff"}
+	dark := map[string]any{"background": "#111111", "text": "#ffffff", "accent": "#bbddff", "onAccent": "#111111"}
+	created := owner.mustRows(t, ctx, "brandKitCreate", call(t, "builtin brandKitCreate", map[string]any{"accountId": "self", "name": "Ocean", "light": light, "dark": dark}))[0]
+	kit := map[string]any{"app": "branding", "recordId": memql.BareShortId(created["kitId"].(string))}
+	starter := owner.mustRows(t, ctx, "brandKitResolve", call(t, "builtin brandKitResolve", map[string]any{"accountId": "self"}))[0]
+	defaultKit := discoveryRead(t, ctx, owner, "appForMe", map[string]any{"app": "branding", "recordId": memql.BareShortId(starter["kitId"].(string))})
+	if strings.Contains(defaultKit, "brandKitDelete") || strings.Contains(defaultKit, "brandKitSelectDefault") {
+		t.Error("default kit offered for removal or redundant selection")
+	}
+	choices := discoveryRead(t, ctx, owner, "appForMe", kit)
+	if !strings.Contains(choices, "brandKitSelectDefault") || !strings.Contains(choices, "brandKitDelete") || !strings.Contains(choices, created["revision"].(string)) {
+		t.Error("missing brand controls or stale kit revision")
+	}
+	before := discoveryRead(t, ctx, owner, "myApps", nil)
+	if !strings.Contains(discoveryRead(t, ctx, owner, "appForMe", who), "accountSwitch") {
+		t.Error("missing switch for member of two accounts")
+	}
+	if !strings.Contains(discoveryRead(t, ctx, owner, "appForMe", target), "campaignSaveAudience.edit") {
+		t.Error("primary record unavailable")
+	}
+	switchTo := func(account string) {
+		t.Helper()
+		owner.mustRows(t, ctx, "accountSwitch", call(t, "builtin accountSwitch", map[string]any{"accountId": account}))
+		owner.connect(t, ctx, api)
+		rows := owner.mustRows(t, ctx, "myAccounts", call(t, "builtin myAccounts", nil))
+		if rows[0]["sessionAccountId"] != account {
+			t.Fatalf("session did not switch to %s", account)
+		}
+	}
+	switchTo("second")
+	if strings.Contains(discoveryRead(t, ctx, owner, "myApps", nil), `"id":"branding"`) && strings.Contains(discoveryRead(t, ctx, owner, "appForMe", kit), "brandKitDelete") {
+		t.Error("cross-account brand controls")
+	}
+	if before == discoveryRead(t, ctx, owner, "myApps", nil) {
+		t.Error("account change reused catalogue")
+	}
+	discoveryDenied(t, ctx, owner, "appDiscoveryGaps", nil)
+	if strings.Contains(discoveryRead(t, ctx, owner, "appForMe", who), `"operation":"ownership"`) {
+		t.Error("primary ownership leaked")
+	}
+	if strings.Contains(discoveryRead(t, ctx, owner, "myApps", nil), `"id":"campaigns"`) {
+		if strings.Contains(discoveryRead(t, ctx, owner, "appForMe", target), "campaignSaveAudience.edit") {
+			t.Error("edit leaked across account switch")
+		}
+	} else {
+		discoveryDenied(t, ctx, owner, "appForMe", target)
+	}
+	switchTo("self")
+	if !strings.Contains(discoveryRead(t, ctx, owner, "appForMe", target), "campaignSaveAudience.edit") {
+		t.Error("primary record not recovered")
 	}
 }

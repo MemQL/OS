@@ -156,7 +156,10 @@ builtin myApps { }
 @requiresCapability("read", "app:interface")
 builtin appForMe {
   app string! @description("An app returned by myApps.")
-  recordId string @description("The selected record's bare identifier.")
+  recordType string @description("Type of record selected in an app with several subjects.")
+  section string @description("One of the sections available for the selected record.")
+  selection string @description("Identifier of a row in that section.")
+  recordId string @description("The selected record's bare identifier or a registered Interface screen name.")
   placement string @description("The selected website placement.")
 }
 

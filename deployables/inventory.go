@@ -94,18 +94,7 @@ func (p *publisher) inventoryCall(op string) func(context.Context, map[string]an
 		if err := failures.Err(); err != nil {
 			return nil, err
 		}
-		r := inventoryReader{owner: owner, applications: p.applicationPage, history: p.historyPage, read: p.inventoryRead, health: p.health, canCreate: p.capable(ctx, account, auth.VerbCreate, auth.ResourceData), wholesale: p.capable(ctx, account, "read", "app:wholesale"), preview: sandboxMember(memberships, account), can: func(resource string) bool {
-			if resource == partPrefix+"sales" && !business.Allows(account, user) {
-				return false
-			}
-			return p.capable(ctx, account, "execute", resource)
-		}}
-		if os.Getenv("MEMQL_PRODUCT_REVIEWS") == "on" && p.reviewDB != nil && r.can(partPrefix+"reviews") && p.capable(ctx, account, "read", "data") {
-			r.reviews = p.reviewDB()
-			if ac, ok := auth.AccessFromContext(ctx); ok && ac != nil && !auth.IsClusterOperator(ac.Role) && p.capable(ctx, account, "update", "data") {
-				r.moderator = memql.BareShortId(user)
-			}
-		}
+		r := p.inventoryFor(ctx, account, user, owner, memberships)
 		var data any
 		switch op {
 		case "inventory":
@@ -392,4 +381,23 @@ func (p *publisher) readPage(ctx context.Context, name string, args map[string]a
 		seen[meta.Cursor] = true
 		ctx = memql.ContextWithCursor(ctx, meta.Cursor)
 	}
+}
+
+// Share the execution policy with the record inspection path. Constructing
+// the reader neither advances a cursor nor applies a pending change.
+func (p *publisher) inventoryFor(ctx context.Context, account, user string, owner bool, memberships []memql.PersonAccount) inventoryReader {
+	r := inventoryReader{owner: owner, applications: p.applicationPage, history: p.historyPage, read: p.inventoryRead, health: p.health, canCreate: p.capable(ctx, account, auth.VerbCreate, auth.ResourceData), wholesale: p.capable(ctx, account, "read", "app:wholesale"), preview: sandboxMember(memberships, account), can: func(resource string) bool {
+		if resource == partPrefix+"sales" && !business.Allows(account, user) {
+			return false
+		}
+		return p.capable(ctx, account, "execute", resource)
+	}}
+	if os.Getenv("MEMQL_PRODUCT_REVIEWS") == "on" && p.reviewDB != nil && r.can(partPrefix+"reviews") && p.capable(ctx, account, "read", "data") {
+		r.reviews = p.reviewDB()
+		if ac, ok := auth.AccessFromContext(ctx); ok && ac != nil && !auth.IsClusterOperator(ac.Role) && p.capable(ctx, account, "update", "data") {
+			r.moderator = memql.BareShortId(user)
+		}
+	}
+
+	return r
 }

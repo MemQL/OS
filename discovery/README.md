@@ -7,8 +7,8 @@ an Engine with DSL field metadata, scoped discovery and ownership offers.
 | Builtin | Selection | Result |
 | --- | --- | --- |
 | `myApps` | None | Available registered apps in the active account, sorted by ID |
-| `appForMe` | `app`, optionally a bare `recordId` and a supported `placement` | Current tasks, safe field names and input contracts. A record type identifies the selector for more tasks. A dedicated area needs its protected handler. |
-| `appDiscoveryGaps` | None | Excluded operations and reasons for primary-account developers or owners with construct creation authority and Interface execution access |
+| `appForMe` | `app`, optionally a bare `recordId` with the supported `recordType`, `placement`, `section` and `selection` | Current tasks, safe field names and input contracts. A record type identifies the selector for more tasks. A dedicated area needs its protected handler. |
+| `appDiscoveryGaps` | None | Bound operation names plus exclusions, intended audiences and related workflows for primary-account developers or owners with construct creation authority and Interface execution access |
 
 The server derives the subject and account from the verified session. A
 version names the wire format. A revision identifies a scoped answer.
@@ -32,10 +32,35 @@ addresses, proofs and passkeys are never part of a task description.
 Credential fields, nested inputs and redacted arguments require review
 outside the generic form path.
 
+## Record-specific actions
+
+Send a record selector only for a task that supports it. A selection belongs
+to a section of the selected record. Providers inspect the current authorized
+record before offering actions. A single operation can yield distinct actions
+such as pause and resume. A fixed input comes from that reviewed alternative.
+A previous input comes from an authorized earlier result such as the list of
+accounts. Neither source is a free-text field. Discard the previous selection,
+choices, revisions and pending requests when switching accounts.
+
+## Reviewing coverage
+
+The developer report counts distinct registered operations in linked domains.
+`reviewed` lists bindings that compile against the installed DSL. It does not
+assert that the current user can execute them. Session and ownership offers
+are separate projections. In `gaps`, audience and workflow describe the
+intended route, never a permission grant or proof of a working screen.
+For example, a sales report still requires independent business authorization.
+
+When adding an operation, test allowed and denied paths against the handler.
+If a generic task is unsuitable, record the exact domain and operation in
+`review.go` with its audience, workflow and reason. Preserve dedicated flows
+for secrets and identity ceremonies. An unknown operation stays hidden and
+fails the live inventory check until reviewed.
+
 ## Testing
 
-Run `make test` with the matching Engine. The live discovery, Commerce and
-Fleet cases use disposable databases and require the live test environment.
+Run `make test` with the matching Engine. The live discovery, account switch, Commerce, Fleet, Campaigns,
+Wholesale intake and Interface store cases use disposable databases and require the live test environment.
 They check registration coverage, membership, changes to ownership, enabled
 providers, selected records, store placement and revocation. The local
 development pair uses an explicit Go workspace until the Engine pin advances.

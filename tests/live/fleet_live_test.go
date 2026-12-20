@@ -235,6 +235,12 @@ func TestFleetLive(t *testing.T) {
 	canRename := func() bool {
 		return strings.Contains(discoveryRead(t, ctx, owner, "appForMe", map[string]any{"app": "fleet", "recordId": id}), "fleetRename.rename")
 	}
+	machineTasks := func() string {
+		return discoveryRead(t, ctx, owner, "appForMe", map[string]any{"app": "fleet", "recordId": id})
+	}
+	if !strings.Contains(machineTasks(), "fleetPause.pause") || strings.Contains(machineTasks(), "fleetPause.resume") || !strings.Contains(machineTasks(), "fleetRevoke") {
+		t.Error("incorrect machine controls")
+	}
 	if !canRename() {
 		t.Error("missing own machine rename")
 	}
@@ -317,6 +323,9 @@ func TestFleetLive(t *testing.T) {
 	}
 	must("fleetPrivate", fm{"id": id})
 	must("fleetPause", fm{"id": id, "paused": true})
+	if strings.Contains(machineTasks(), "fleetPause.pause") || !strings.Contains(machineTasks(), "fleetPause.resume") {
+		t.Error("stale machine state")
+	}
 	if st, _ := post(sites, "os.test", "work", key, work); st != 401 {
 		t.Fatal("paused")
 	}
@@ -355,7 +364,7 @@ func TestFleetLive(t *testing.T) {
 		t.Fatal("offline machine")
 	}
 	must("fleetRevoke", fm{"id": id})
-	if canRename() {
+	if canRename() || strings.Contains(machineTasks(), "fleetRevoke") {
 		t.Error("offered rename after revocation")
 	}
 	for _, route := range []string{"work", "bye", path + "alive", path + "answer"} {

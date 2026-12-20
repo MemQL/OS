@@ -47,6 +47,21 @@ func TestBindingsFailClosed(t *testing.T) {
 	b.Channel = "query"
 	bad()
 	b.Channel = "builtin"
+	b.OptionalPrevious = "product"
+	f.BuiltinArgs.Fields = append(f.BuiltinArgs.Fields, &memql.FunctionArgsField{Name: "product", Type: "string", Optional: true})
+	compiled, why := compile(a, b, f)
+	if why != "" || compiled.Inputs[2].Source != Previous {
+		t.Fatal("missing optional result")
+	}
+	f.BuiltinArgs.Fields[2].Optional = false
+	bad()
+	f.BuiltinArgs.Fields[2].Optional = true
+	f.BuiltinArgs.Fields[2].Secret = true
+	bad()
+	f.BuiltinArgs.Fields = f.BuiltinArgs.Fields[:2]
+	if _, why := compile(a, b, f); why != "" {
+		t.Fatal("previous contract rejected")
+	}
 	f.ServerOnly = true
 	bad()
 	f.ServerOnly = false
@@ -77,5 +92,23 @@ func TestOwnershipContractsStayDistinct(t *testing.T) {
 	raw, _ := json.Marshal([]Task{assign, bound, transfer})
 	if strings.Contains(string(raw), "@") || strings.Contains(string(raw), "Digest") {
 		t.Fatal("private state leaked")
+	}
+}
+
+func TestVariantsOnlyNarrow(t *testing.T) {
+	task := Task{Operation: "change", Inputs: []Input{
+		{Name: "id", Source: Record, Type: "string", Required: true},
+		{Name: "mode", Source: Fixed, Type: "string", Required: true, Choices: []any{"run", "stop"}},
+		{Name: "after", Source: Cursor, Type: "string"},
+	}}
+	allowed := Variant{Intent: "start", Fixed: map[string]any{"mode": "run"}, Omit: []string{"after"}}
+	ok, valid := narrow(task, allowed)
+	if !valid || len(ok.Inputs) != 2 || ok.Inputs[1].Value != "run" || ok.ID != "change.start" {
+		t.Fatal("fixed intent unavailable")
+	}
+	for _, bad := range []Variant{{}, {Fixed: map[string]any{"mode": "other"}}, {Fixed: allowed.Fixed, Omit: []string{"id"}}, {Fixed: map[string]any{"id": "another", "mode": "run"}}, {Fixed: allowed.Fixed, Choices: map[string][]any{"id": {"other"}}}} {
+		if _, valid := narrow(task, bad); valid {
+			t.Fatal("changed input authority")
+		}
 	}
 }
