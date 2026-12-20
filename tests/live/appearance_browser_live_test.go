@@ -34,6 +34,11 @@ func appearanceBrowser(t *testing.T, ctx context.Context, sites, api, token stri
 
 func interfaceBrowser(t *testing.T, ctx context.Context, sites, api, token, mode, entry string) {
 	t.Helper()
+	runInterfaceBrowser(t, ctx, sites, api, token, mode, entry, nil)
+}
+
+func runInterfaceBrowser(t *testing.T, ctx context.Context, sites, api, token, mode, entry string, revoke func()) {
+	t.Helper()
 	bundle, err := build.Bundle(entry, false)
 	if err != nil {
 		t.Fatal(err)
@@ -55,9 +60,37 @@ func interfaceBrowser(t *testing.T, ctx context.Context, sites, api, token, mode
 	}}
 	done := make(chan string, 1)
 	mux := http.NewServeMux()
+	withdraw := make(chan chan struct{})
+	var lostRead, lostSave atomic.Bool
+	if revoke != nil {
+		mux.HandleFunc("POST /revoke", func(w http.ResponseWriter, r *http.Request) {
+			ready := make(chan struct{})
+			select {
+			case withdraw <- ready:
+			case <-r.Context().Done():
+				return
+			case <-t.Context().Done():
+				return
+			}
+			select {
+			case <-ready:
+				w.WriteHeader(204)
+			case <-r.Context().Done():
+			case <-t.Context().Done():
+			}
+		})
+	}
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
-		io.WriteString(w, `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/proof.css"><div id="app"></div><script type="module" src="/proof.js"></script>`)
+		if revoke != nil && !r.URL.Query().Has("frame") {
+			size := "1160"
+			if mode == "phone" {
+				size = "390"
+			}
+			io.WriteString(w, `<!doctype html><style>body{margin:0}iframe{border:0}</style><iframe width="`+size+`" height="844" src="/?frame=`+mode+`"></iframe>`)
+			return
+		}
+		io.WriteString(w, `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/proof.css"><div id="app"></div><script type="module" src="/proof.js"></script>`)
 	})
 	mux.HandleFunc("GET /proof.js", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/javascript")
@@ -68,7 +101,7 @@ func interfaceBrowser(t *testing.T, ctx context.Context, sites, api, token, mode
 		w.Write(bundle.CSS)
 	})
 	mux.HandleFunc("POST /proof", func(w http.ResponseWriter, r *http.Request) {
-		data, _ := io.ReadAll(io.LimitReader(r.Body, 32))
+		data, _ := io.ReadAll(io.LimitReader(r.Body, 64))
 		select {
 		case done <- string(data):
 		default:
@@ -77,6 +110,20 @@ func interfaceBrowser(t *testing.T, ctx context.Context, sites, api, token, mode
 	})
 	var held, cancelled atomic.Bool
 	mux.HandleFunc("POST /memql/query", func(w http.ResponseWriter, r *http.Request) {
+		if fault := r.Header.Get("X-Test-Interrupt"); revoke != nil && fault != "" {
+			r.Header.Del("X-Test-Interrupt")
+			switch fault {
+			case "read":
+				lostRead.Store(true)
+			case "response":
+				// Complete the write upstream, then break the client connection
+				// before any response bytes reach the browser.
+				reply := httptest.NewRecorder()
+				proxy.ServeHTTP(reply, r)
+				lostSave.Store(reply.Code == http.StatusOK)
+			}
+			panic(http.ErrAbortHandler)
+		}
 		if mode == "slow" {
 			data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 64<<10))
 			if err != nil {
@@ -116,16 +163,28 @@ func interfaceBrowser(t *testing.T, ctx context.Context, sites, api, token, mode
 		t.Fatal("cannot start browser")
 	}
 	defer func() { stop(); _ = cmd.Wait() }()
-	select {
-	case result := <-done:
-		if result != "pass" {
-			if !slices.Contains([]string{"open", "examples", "editor", "suggest", "pending", "fallback", "proposal", "selection", "save", "Campaigns", "Audience", "Create", "edit", "review", "record", "Review", "Confirm", "Edit", "Back", "Cancel", "List audiences", "Updated sample"}, result) {
-				result = "unknown"
+	for {
+		select {
+		case ready := <-withdraw:
+			if revoke != nil {
+				revoke()
 			}
-			t.Fatal("browser proof stopped at", result)
+			close(ready)
+			continue
+		case result := <-done:
+			if result != "pass" {
+				if !slices.Contains([]string{"layout", "first", "forward", "duplicates", "last", "reverse", "selected", "history", "search", "offline", "resume", "stale", "recovery", "keyboard", "discard", "permission", "after revoke", "save result", "retry", "event", "fourth", "scope", "page order", "load", "late", "open", "examples", "editor", "suggest", "pending", "fallback", "proposal", "selection", "save", "Campaigns", "Audience", "Create", "edit", "review", "record", "Review", "Confirm", "Edit", "Back", "Cancel", "List audiences", "Updated sample"}, result) {
+					result = "unknown"
+				}
+				t.Fatal("browser proof stopped at", result)
+			}
+		case <-ctx.Done():
+			t.Fatal("browser proof timed out")
 		}
-	case <-ctx.Done():
-		t.Fatal("browser proof timed out")
+		break
+	}
+	if revoke != nil && (!lostRead.Load() || !lostSave.Load()) {
+		t.Fatal("connection cuts not exercised")
 	}
 	if mode == "slow" && (!held.Load() || !cancelled.Load()) {
 		t.Fatal("did not cancel delayed preview")

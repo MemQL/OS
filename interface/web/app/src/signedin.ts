@@ -97,7 +97,7 @@ export function startSignedIn(
     return {
       changes: port.changes?.bind(port),
       call: (name, args, signal) => port.call(name, args, signal).then(seenEnd),
-      query: (name, args, signal) => port.query(name, args, signal).then(seenEnd),
+      query: (name, args, signal, cursor) => port.query(name, args, signal, cursor).then(seenEnd),
     };
   };
   const api = ending(deps.api(() => token, renew));

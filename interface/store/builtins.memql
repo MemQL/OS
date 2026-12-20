@@ -176,5 +176,6 @@ builtin appDiscoveryGaps { }
 builtin interfaceChanges {
   scope string! @description("The current session and access scope from myApps.")
   operation string! @description("The reviewed list currently being viewed.")
+  page string @description("Opaque query continuation for the visible page. Omit on the first page.")
   after string @description("Previous revision. Omit to get an initial revision immediately.")
 }

@@ -84,7 +84,7 @@ export type ProtocolCode = (typeof PROTOCOL_CODES)[number];
 
 /** What the instance's API answered a call. */
 export type ApiOutcome =
-  | { kind: "rows"; rows: Record<string, unknown>[] }
+  | { kind: "rows"; rows: Record<string, unknown>[]; cursor?: string }
   /**
    * The operation said no: InvalidArgument, PermissionDenied, Internal; with
    * the protocol code the answer gives, when it is one of PROTOCOL_CODES.
@@ -100,11 +100,11 @@ export type ApiOutcome =
 /** The instance's API, as the signed-in person. */
 export interface ApiPort {
   /** Optional cancellable wait for a reviewed projection revision. */
-  changes?(operation: string, scope: string, after: string, signal: AbortSignal): Promise<ApiOutcome>;
+  changes?(operation: string, scope: string, after: string, signal: AbortSignal, page?: string): Promise<ApiOutcome>;
   /** Runs `builtin <name>(<args>)`. */
   call(name: string, args?: Record<string, string | number>, signal?: AbortSignal): Promise<ApiOutcome>;
   /** Runs `query <name>`. */
-  query(name: string, args?: Record<string, string | number>, signal?: AbortSignal): Promise<ApiOutcome>;
+  query(name: string, args?: Record<string, string | number>, signal?: AbortSignal, cursor?: string): Promise<ApiOutcome>;
 }
 
 export interface Ports {

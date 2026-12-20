@@ -356,3 +356,41 @@ test("MI3 data drops a previously shown list on a denied refresh", async () => {
     await page.stop();
   }
 });
+
+test("MI3 cursor shows continuous row positions and can reach the exact last screen", async () => {
+  const app = { id: "deployables", name: "Sites", purpose: "Manage sites." };
+  const list = {
+    ...listTask,
+    id: "inventory.list",
+    operation: "deployableInventory",
+    channel: "builtin",
+    subject: "website",
+    effect: "List websites.",
+  };
+  const fixtures = Array.from({ length: 19 }, (_, i) => ({ id: "site" + i, label: "Website " + i }));
+  const page = navigatorAt({
+    myApps: catalogue([app]),
+    appForMe: described(app, [list]),
+    deployableInventory: (args) =>
+      args.after ? rows({ records: fixtures.slice(10) }) : rows({ records: fixtures.slice(0, 10), next: "second" }),
+  });
+  try {
+    await page.press("Sites");
+    await page.press("Website");
+    await page.press("List websites");
+    await page.at("records");
+    for (const [action, range] of [
+      ["Next", "9–10"],
+      ["Next", "11–18"],
+      ["Next", "19–19 of 19"],
+      ["Previous", "11–18"],
+      ["Previous", "9–10"],
+    ] as const) {
+      await page.press(action);
+      await page.at("records");
+      ok(page.host.textContent?.includes(range), "lost position " + range);
+    }
+  } finally {
+    await page.stop();
+  }
+});

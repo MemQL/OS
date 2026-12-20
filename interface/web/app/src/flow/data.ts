@@ -22,6 +22,7 @@ type Entry = {
 type Observer = {
   app: string;
   operation?: string;
+  page?: string;
   api: ApiPort;
   load(fresh: boolean, signal: AbortSignal): Promise<void>;
   status(id?: string): void;
@@ -168,7 +169,7 @@ export class DataManager {
       if (!signal.aborted) this.timer = window.setTimeout(() => void tick(load, false), delay);
     };
     const changes = async (after: string) => {
-      const result = await view.api.changes!(view.operation!, this.scope, after, signal);
+      const result = await view.api.changes!(view.operation!, this.scope, after, signal, view.page);
       const row = result.kind === "rows" && result.rows.length === 1 ? result.rows[0] : undefined;
       if (row?.scope !== this.scope || typeof row.revision !== "string" || !/^[a-f0-9]{64}$/.test(row.revision))
         throw Error();

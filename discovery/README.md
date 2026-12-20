@@ -147,25 +147,48 @@ Only the seven reviewed record pickers in `flow/actions.ts` can reuse data.
 They retain only the projected choices and next cursor. The key includes the
 verified scope, app, current offer revision, operation, channel, projection
 version and ordered request arguments. A local filter and local page use
-the same projection. Server filters and cursors must go in the arguments.
+the same projection. Server filters and cursors are part of the read key.
+A query sends its cursor in the top-level HTTP envelope and reads it from
+`result.meta.cursor`. Deployables inventory uses the reviewed `after`
+argument and `next` field. Other builtin operations have no generic cursor.
 Identical reads share pending work. Keep at most 16 pages and reuse a
 completed read for at most 15 seconds. Recheck access around every read.
 Back, Refresh, reconnect and foregrounding force a new read.
 
 The `interfaceChanges` builtin accepts the current scope, one reviewed
-list operation and an optional previous revision. It derives the account
-from the caller. For the first page of audiences, templates, journeys and
+list operation, an optional current page cursor and an optional previous
+revision. It derives the account from the caller. On the observed page
+of audiences, templates, journeys and
 sender identities, it compares only the visible projection and returns a
 scoped revision. With a matching revision it waits up to ten seconds. An
 Engine change wakes observers to recheck the caller and compare again.
 A hidden change alone cannot complete the wait. The deadline reconciles
 missed changes. Never use a revision to authorize a call.
 
-A visible directory list has one observer. Branding, Deployables and Fleet
-use a 30-second refresh while visible. Hidden tabs release pending work.
+A visible directory list has one observer. Branding, Deployables, Fleet
+and filters spanning provider pages refresh every 30 seconds while
+visible. Hidden tabs release pending work.
 Resume by checking access and reading again. A temporary network failure
 marks the current list stale and retries reads with increasing delays
-up to 30 seconds. A refusal removes the list. Offline changes are never
+up to 30 seconds. An authorization refusal removes the list, including
+a rejected session when renewal cannot be reached. Offline changes are never
 queued. An attempted submission invalidates that app's projections even
 if the response is lost. Dedicated workflows keep their own authorization,
 sensitive data and refresh behavior.
+
+## Traversing large lists
+
+The browser shows up to eight items at once. Row numbers continue across
+server batches. At a boundary, look ahead to the next matching batch before
+offering Next. This avoids a blank page after a full final batch. Previous
+returns to the last slice of the preceding batch. A changed filter starts
+at the beginning. Filtered lookups may read multiple batches. Stop on
+a repeated or invalid continuation and never keep a cursor in history.
+
+Run `make test`, `make test-web` and `make test-live` with the paired
+Engine and a Chromium executable in `BROWSER`. The live test
+`TestInterfaceAcceptanceLive` runs the signed-in renderer in 390 by 844
+and 1160 by 844 CSS pixel frames. It creates a disposable instance per
+width, exercises 150 audience rows plus an additional write, drops
+connections, revokes a grant and removes membership during a read.
+The six other pickers use 103-row response fixtures per width.

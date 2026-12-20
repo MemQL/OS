@@ -400,3 +400,50 @@ test("MI3 form text uses a literal only for reviewed operands and a 401 cannot r
     same(sent.length, 1, "replayed change");
   }
 });
+
+test("MI3 cursor round trips as transport state and never enters a call", async () => {
+  const cursor = "A-_1".repeat(61);
+  const requests: Record<string, unknown>[] = [];
+  const port = httpApi(
+    BASE,
+    () => undefined,
+    async () => RENEWED,
+    {
+      fetch: async (_, options) => {
+        requests.push(JSON.parse(String(options?.body)));
+        return json(200, { result: { data: [{ id: "row" }], meta: { cursor, hasMore: true, serverId: "discard" } } });
+      },
+    },
+  );
+  const first = await port.query("audiences");
+  same(first, { kind: "rows", rows: [{ id: "row" }], cursor }, "keep only continuation");
+  await port.query("audiences", {}, undefined, cursor);
+  same(requests[1], { query: "query audiences()", variables: {}, cursor }, "cursor on envelope");
+  for (const meta of [{ hasMore: true }, { cursor: "!bad" }, { cursor: "a".repeat(4097) }]) {
+    const bad = httpApi(
+      BASE,
+      () => undefined,
+      async () => RENEWED,
+      { fetch: async () => json(200, { result: { data: [], meta } }) },
+    );
+    same((await bad.query("audiences")).kind, "failed", "incomplete or invalid continuation");
+  }
+});
+
+test("MI3 cursor scoped read fails closed on a 401 followed by an unavailable renewal", async () => {
+  for (const renew of [
+    async () => ({ ok: false as const, failure: { kind: "unreachable" as const } }),
+    async () => {
+      throw Error();
+    },
+  ]) {
+    const { fetch, sent } = answering(json(401, {}));
+    const api = httpApi(BASE, () => undefined, renew, { fetch });
+    const answer = await api.call("appForMe", { app: "campaigns" }, new AbortController().signal);
+    ok(
+      answer.kind === "refused" && answer.code === "Unauthenticated",
+      "authorization loss must not look like connectivity loss",
+    );
+    same(sent.length, 1, "no retry");
+  }
+});

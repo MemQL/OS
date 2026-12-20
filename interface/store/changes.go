@@ -14,7 +14,7 @@ import (
 	"github.com/MemQL/OS/interface/events"
 )
 
-// Only first-page, unfiltered lists with a reviewed projection can be
+// Only unfiltered provider pages with a reviewed projection can be
 // observed. A change is a wake-up hint, never proof of visibility.
 var observedLists = map[string]string{
 	"audiences":                  "v1:campaigns:audience",
@@ -96,12 +96,16 @@ type watermark struct {
 
 func (s *service) changes(ctx context.Context, args map[string]any) (string, any, error) {
 	scope, op, after := text(args, "scope"), text(args, "operation"), text(args, "after")
+	page := text(args, "page")
+	if len(page) > 4096 {
+		return "", nil, memql.ErrInvalidArgument
+	}
 	f := s.feeds[op]
 	if s.engine == nil || f == nil || len(scope) != 64 || (after != "" && len(after) != 64) {
 		return "", nil, memql.ErrCapabilityNotHeld
 	}
 	revision, err := f.wait(ctx, after, 10*time.Second, func() (string, error) {
-		return s.listRevision(memql.ContextWithFreshRead(ctx), scope, op)
+		return s.listRevision(memql.ContextWithFreshRead(ctx), scope, op, page)
 	})
 	if err != nil {
 		return "", nil, err
@@ -109,7 +113,7 @@ func (s *service) changes(ctx context.Context, args map[string]any) (string, any
 	return "interfaceChanges", watermark{scope, revision}, nil
 }
 
-func (s *service) listRevision(ctx context.Context, scope, op string) (string, error) {
+func (s *service) listRevision(ctx context.Context, scope, op, page string) (string, error) {
 	answer, err := discovery.Read(ctx, s.engine, "appForMe", map[string]any{"app": "campaigns"})
 	if err != nil || answer.Scope != scope || answer.App == nil {
 		return "", memql.ErrCapabilityNotHeld
@@ -123,7 +127,7 @@ func (s *service) listRevision(ctx context.Context, scope, op string) (string, e
 			return "", err
 		}
 		// Same actor and account as the actual list. Never read as the instance.
-		rows, _, err := s.rows.read(ctx, op, map[string]any{"accountId": session.Account.AccountID}, "")
+		rows, _, err := s.rows.read(ctx, op, map[string]any{"accountId": session.Account.AccountID}, page)
 		if err != nil {
 			return "", err
 		}
@@ -133,7 +137,7 @@ func (s *service) listRevision(ctx context.Context, scope, op string) (string, e
 		}
 		h := sha256.New()
 		encode := json.NewEncoder(h)
-		if err := encode.Encode([]string{scope, answer.Revision, op}); err != nil {
+		if err := encode.Encode([]string{scope, answer.Revision, op, page}); err != nil {
 			return "", err
 		}
 		for _, row := range rows {

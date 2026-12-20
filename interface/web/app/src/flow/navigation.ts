@@ -21,7 +21,7 @@ interface Entry {
   focus?: string;
   filter?: string;
   offset?: number;
-  cursors?: string[];
+  cursors?: { cursor: string; before: number }[];
   top?: number;
   scroll?: number;
 }
@@ -208,6 +208,7 @@ export function homeNavigation(
     const query = entry.filter?.trim().toLocaleLowerCase();
     const matched = list?.filter((c) => !query || c.label.toLocaleLowerCase().includes(query));
     const start = Math.min(entry.offset ?? 0, Math.max(0, Math.floor(((matched?.length ?? 0) - 1) / size) * size));
+    if (page.step === "records") entry.offset = start;
     const choices = matched?.slice(start, start + size);
     const actions: Action[] = [button("back", "Back")];
     const step: Step = {
@@ -218,8 +219,16 @@ export function homeNavigation(
       actions,
     };
     if (choices && matched) {
-      const paged = matched.length > size;
-      const range = paged ? " · " + (start + 1) + "–" + (start + choices.length) + " of " + matched.length : "";
+      const before = entry.cursors?.at(-1)?.before ?? 0;
+      const paged = matched.length > size || !!next || !!entry.cursors?.length;
+      const range =
+        paged && choices.length
+          ? " · " +
+            (before + start + 1) +
+            "–" +
+            (before + start + choices.length) +
+            (next ? "" : " of " + (before + matched.length))
+          : "";
       step.collection = {
         id: "options",
         label: (page.step === "records" ? "Records" : "Options") + range,
@@ -311,13 +320,16 @@ export function homeNavigation(
         if (!matched) return;
         if (does === "filter") {
           entry.filter = (values.filter ?? "").trim().slice(0, 128);
+          entry.cursors = undefined;
           entry.offset = 0;
         } else if (does === "next" && start + size < matched.length) entry.offset = start + size;
         else if (does === "previous" && start) entry.offset = start - size;
         else if ((does === "next" && next) || (does === "previous" && entry.cursors?.length)) {
-          if (does === "next" && next) (entry.cursors ??= []).push(next);
+          if (does === "next" && next)
+            (entry.cursors ??= []).push({ cursor: next, before: (entry.cursors.at(-1)?.before ?? 0) + matched.length });
           else entry.cursors?.pop();
-          entry.offset = 0;
+          // Reverse traversal lands on the last slice of the previous batch.
+          entry.offset = does === "previous" ? Number.MAX_SAFE_INTEGER : 0;
         } else return;
         entry.focus = undefined;
         entry.top = entry.scroll = 0;
@@ -461,7 +473,7 @@ export function homeNavigation(
       if (target.record && !selected) return reset();
       if (target.list && !target.record) {
         let keys: string[] | undefined;
-        observeRecords(api, data, app, target, entry.cursors?.at(-1), !local, {
+        observeRecords(api, data, app, target, entry, size, !local, {
           describe: (signal) => describe(api, target.app, scope, undefined, signal),
           denied: () => {
             if (live(mine)) reset();
@@ -495,7 +507,7 @@ export function homeNavigation(
           },
           show(choices, next) {
             if (!live(mine) || waiting) return;
-            if (next && entry.cursors?.includes(next)) throw Error();
+            if (next && entry.cursors?.some((c) => c.cursor === next)) throw Error();
             const draw = () =>
               (keys =
                 render(

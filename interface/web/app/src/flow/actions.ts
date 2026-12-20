@@ -76,10 +76,13 @@ async function records(
       channel: task.channel,
       revision: app.revision,
       projection: "choices/v1/" + task.id + "/" + spec.kind,
-      args,
+      args: after && spec.channel === "query" ? { ...args, cursor: after } : args,
     },
     async (current) => {
-      const result = await api[spec.channel === "builtin" ? "call" : "query"](task.operation, args, current);
+      const result =
+        spec.channel === "builtin"
+          ? await api.call(task.operation, args, current)
+          : await api.query(task.operation, args, current, after);
       if (result.kind === "unreachable") throw new DOMException("Connection interrupted", "NetworkError");
       if (result.kind === "refused") throw new DOMException("Access denied", "NotAllowedError");
       if (result.kind !== "rows") throw new Error();
@@ -106,7 +109,8 @@ async function records(
           },
         });
       }
-      const next = spec.kind === "website" && text(head?.next) ? head.next : undefined;
+      const next =
+        spec.kind === "website" && text(head?.next) ? head.next : spec.channel === "query" ? result.cursor : undefined;
       return { choices, next };
     },
     fresh,
@@ -248,6 +252,35 @@ export function destination(a: Description, target: Target, selected?: Descripti
   };
 }
 
+// The provider can return a continuation on its last full page.
+// Skip empty batches while searching and look ahead at a boundary before
+// offering Next. Keep only the current batch and the next matching position.
+async function matchingPage(
+  load: (cursor?: string) => Promise<{ choices: Choice[]; next?: string }>,
+  seen: readonly string[],
+  filter: string,
+  offset: number,
+  size: number,
+) {
+  const visited = new Set(seen);
+  const query = filter.trim().toLocaleLowerCase();
+  let cursor = seen.at(-1);
+  let current: Choice[] | undefined;
+  for (;;) {
+    const page = await load(cursor);
+    const matches = query ? page.choices.filter((c) => c.label.toLocaleLowerCase().includes(query)) : page.choices;
+    if (matches.length) {
+      if (current) return { choices: current, next: cursor };
+      current = page.choices;
+      if (offset + size < matches.length) return { choices: current, next: page.next };
+    }
+    if (!page.next) return { choices: current ?? [] };
+    if (visited.has(page.next)) throw Error("Repeated continuation");
+    visited.add(page.next);
+    cursor = page.next;
+  }
+}
+
 // Run the same access checks before and after each projection, even for
 // cache hits. Only a connectivity failure may retain the current drawing.
 export function observeRecords(
@@ -255,7 +288,8 @@ export function observeRecords(
   data: DataManager,
   app: Description,
   target: Target,
-  after: string | undefined,
+  position: { cursors?: { cursor: string }[]; filter?: string; offset?: number },
+  size: number,
   fresh: boolean,
   view: {
     describe: (signal: AbortSignal) => Promise<Description | undefined>;
@@ -271,7 +305,10 @@ export function observeRecords(
     {
       api,
       app: app.id,
-      operation,
+      // Filtering can span multiple server pages. Reconcile the whole
+      // filtered window on the visible timer instead of watching a single page.
+      operation: position.filter ? undefined : operation,
+      page: position.cursors?.at(-1)?.cursor,
       status(id) {
         if (!last && (id === "stale" || id === "offline")) view.failed(id);
         else view.status(id);
@@ -281,7 +318,13 @@ export function observeRecords(
           const current = await view.describe(signal);
           if (signal.aborted) return;
           if (!current || observedOperation(current, target) !== operation) return view.denied();
-          const result = await records(api, current, target, data, force, signal, after);
+          const result = await matchingPage(
+            (cursor) => records(api, current, target, data, force, signal, cursor),
+            position.cursors?.map((c) => c.cursor) ?? [],
+            position.filter ?? "",
+            position.offset ?? 0,
+            size,
+          );
           if (signal.aborted) return;
           const checked = await view.describe(signal);
           if (signal.aborted) return;

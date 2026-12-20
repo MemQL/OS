@@ -9,6 +9,8 @@ import { PROTOCOL_CODES, type ApiOutcome, type ApiPort, type ProtocolCode, type 
 /** How long a call may take before it is unreachable, in milliseconds. */
 export const API_TIMEOUT_MS = 30_000;
 
+// Continuations travel separately from operands and are never displayed.
+const validCursor = (s: unknown): s is string => typeof s === "string" && /^[A-Za-z0-9_-]{1,4096}$/.test(s);
 /** An operation's name, or an argument's. */
 const NAME = /^[a-zA-Z][a-zA-Z0-9]{0,63}$/;
 /** The longest text value a call may carry. */
@@ -66,6 +68,7 @@ function argument(key: string, value: unknown): string {
 export function render(kind: "builtin" | "query", name: string, args?: Record<string, string | number>): string {
   if (!NAME.test(name)) throw new Error("an operation's name the API port would have to escape");
   const parts = Object.entries(args ?? {}).map(([key, value]) => {
+    if (kind === "builtin" && name === "interfaceChanges" && key === "page" && validCursor(value)) return 'page: "' + value + '"';
     if (kind === "builtin" && name === "interfaceLookPreview" && key === "instruction") {
       if (typeof value !== "string" || !/^[A-Za-z0-9_-]{1,683}$/.test(value)) throw new Error("invalid appearance instruction");
       return `instruction: "${value}"`;
@@ -127,7 +130,14 @@ function answered(body: unknown): ApiOutcome {
     const protocol = protocolOf(metadata);
     return protocol ? { ...refusal, protocol } : refusal;
   }
-  const rows = rowsOf(body["result"]);
+  const result = body["result"];
+  const rows = rowsOf(result);
+  const meta = isObject(result) && isObject(result.meta) ? result.meta : undefined;
+  if (meta && (meta.hasMore || meta.cursor !== undefined)) {
+    const cursor = meta.cursor;
+    if (!rows || !validCursor(cursor)) return { kind: "failed", reference: "" };
+    return { kind: "rows", rows, cursor };
+  }
   return rows ? { kind: "rows", rows } : { kind: "failed", reference: "" };
 }
 
@@ -149,7 +159,12 @@ export function httpApi(
   const timeoutMs = options?.timeoutMs ?? API_TIMEOUT_MS;
 
   /** Sends the call once: its outcome, or "renew" on a 401. */
-  async function once(query: string, signal?: AbortSignal, limit = timeoutMs): Promise<ApiOutcome | "renew"> {
+  async function once(
+    query: string,
+    signal?: AbortSignal,
+    limit = timeoutMs,
+    cursor?: string,
+  ): Promise<ApiOutcome | "renew"> {
     const headers: Record<string, string> = { "Content-Type": "application/json" };
     const bearer = token();
     if (bearer) headers["Authorization"] = `Bearer ${bearer}`;
@@ -165,7 +180,7 @@ export function httpApi(
           method: "POST",
           credentials: "omit",
           headers,
-          body: JSON.stringify({ query, variables: {} }),
+          body: JSON.stringify({ query, variables: {}, cursor }),
           signal: controller.signal,
         });
       } catch {
@@ -186,26 +201,30 @@ export function httpApi(
     }
   }
 
-  async function run(query: string, onceOnly = false, signal?: AbortSignal): Promise<ApiOutcome> {
-    const first = await once(query, signal);
+  async function run(query: string, onceOnly = false, signal?: AbortSignal, cursor?: string): Promise<ApiOutcome> {
+    if (cursor !== undefined && !validCursor(cursor)) throw new Error("Invalid continuation");
+    const first = await once(query, signal, timeoutMs, cursor);
     if (signal?.aborted) return UNREACHABLE;
     if (first !== "renew") return first;
+    // A 401 is an explicit loss of authorization. A scoped read must
+    // retire the displayed projection even when renewal is offline.
+    const unavailable: ApiOutcome = signal ? { kind: "refused", code: "Unauthenticated", reference: "" } : UNREACHABLE;
     let renewed: Result<unknown>;
     try {
       renewed = await renew();
     } catch {
-      return UNREACHABLE;
+      return signal?.aborted ? UNREACHABLE : unavailable;
     }
     if (signal?.aborted) return UNREACHABLE;
     if (!renewed.ok) {
       const f = renewed.failure;
-      if (f.kind === "unreachable") return UNREACHABLE;
+      if (f.kind === "unreachable") return unavailable;
       return f.status === 401 ? SIGNED_OUT : { kind: "failed", reference: f.reference };
     }
     // Reauthorize reviewed changes in the form after a refresh. Never
     // submit the reviewed operands under a different session automatically.
     if (onceOnly) return { kind: "refused", code: "SessionChanged", reference: "" };
-    const second = await once(query, signal);
+    const second = await once(query, signal, timeoutMs, cursor);
     if (signal?.aborted) return UNREACHABLE;
     return second === "renew" ? SIGNED_OUT : second;
   }
@@ -213,9 +232,14 @@ export function httpApi(
   return {
     // Long waits never initiate session renewal. A failed wait causes
     // the observing screen to reauthorize via its ordinary reads.
-    changes: async (operation, scope, after, signal) => {
+    changes: async (operation, scope, after, signal, page) => {
       const response = await once(
-        render("builtin", "interfaceChanges", { scope, operation, ...(after ? { after } : {}) }),
+        render("builtin", "interfaceChanges", {
+          scope,
+          operation,
+          ...(after ? { after } : {}),
+          ...(page ? { page } : {}),
+        }),
         signal,
         after ? 16000 : 3500,
       );
@@ -223,6 +247,6 @@ export function httpApi(
     },
     call: async (name, args, signal) =>
       run(render("builtin", name, args), name === "campaignSaveAudience" || name === "fleetRename", signal),
-    query: async (name, args, signal) => run(render("query", name, args), false, signal),
+    query: async (name, args, signal, cursor) => run(render("query", name, args), false, signal, cursor),
   };
 }
