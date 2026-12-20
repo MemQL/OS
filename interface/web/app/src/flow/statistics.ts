@@ -41,18 +41,34 @@ export function reportFacts(windows: unknown, period: string, archived = false, 
   };
 }
 
-export function overviewRows(records: Item[], windows:unknown, period:string, metric:string, filter:string) {
-  const sites = windowOf(windows,period)?.ranks?.sites;
-  const counts = new Map<string,number>();
+// Comparisons belong to the same label, with a complete interval on
+// both sides. Missing observations are never a zero-valued baseline.
+export function previousRank(w: ReturnType<typeof windowOf>, row: {before?:unknown}) {
+  const measure=w?.measures?.[0], points=measure?.points, prior=measure?.before;
+  const before=row.before;
+  if (w?.comparable===false || !Array.isArray(points) || !points.length || points.length>90 ||
+      !Array.isArray(prior) || prior.length!==points.length ||
+      ![points,prior].every(values=>values.every(p=>typeof p?.at==="string" && Number.isFinite(p.value))) ||
+      !Array.isArray(before) || before.length!==points.length ||
+      !before.every(n=>Number.isSafeInteger(n) && n>=0)) return;
+  return prior.map((p,j)=>({at:p.at as string,value:before[j] as number}));
+}
+
+export function overviewRows(records: Item[], windows:unknown, period:string, metric:string, filter:string): Item[] {
+  const w=windowOf(windows,period), sites=w?.ranks?.sites;
+  const counts = new Map<string,{count:number;previous?:number}>();
   if (Array.isArray(sites) && sites.length <= 50) {
     for (const site of sites) {
-      if (Number.isSafeInteger(site?.count) && site.count>0) counts.set(site.label,site.count);
+      if (Number.isSafeInteger(site?.count) && site.count>0) counts.set(site.label,{
+        count:site.count,previous:previousRank(w,site)?.reduce((sum,p)=>sum+p.value,0),
+      });
     }
   }
   const unit = metric==="views" ? "page views" : metric;
-  return records.filter(item=>filter==="all" || counts.has(item.id)).sort((a,b)=>(counts.get(b.id)??0)-(counts.get(a.id)??0)).map(item=>{
-    const n = counts.get(item.id);
-    return {...item,note:n ? n.toLocaleString("en")+" "+(n===1 ? unit.slice(0,-1) : unit) : "No observations"};
+  return records.filter(item=>filter==="all" || counts.has(item.id)).sort((a,b)=>(counts.get(b.id)?.count??0)-(counts.get(a.id)?.count??0)).map(item=>{
+    const {count:n,previous}=counts.get(item.id)??{};
+    return {...item,note:n ? n.toLocaleString("en")+" "+(n===1 ? unit.slice(0,-1) : unit) : "No observations",
+      marks:previous===undefined ? [] : ["Previously "+previous.toLocaleString("en")]};
   });
 }
 
