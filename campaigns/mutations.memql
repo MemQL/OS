@@ -674,6 +674,25 @@ mutation delivery settleDeferredSingleSend {
   }
 }
 
+/// Records what the provider's delivery reports settled of one delivery row: the status and the time
+/// of the attempt. It changes those alone, never the outcome of the send, the writer or the
+/// organization, and is written by the instance, which matched the report with the send's receipt
+/// and read the row fresh under the send's lock and the receipt's first.
+@actor
+@serverOnly
+mutation delivery recordProviderDelivery {
+  args {
+    deliveryId      string!
+    providerStatus  enum("expanded", "failed", "quarantined", "filtered-spam", "delivered", "bounced", "suppressed")!
+    providerAt      datetime!
+    versionTime     datetime!
+  }
+  update {
+    accept { providerStatus, providerAt }
+    stamp { id: args.deliveryId, createdAt: args.versionTime }
+  }
+}
+
 /// Lifts an organization's own opt-out of one address, for a person who asked from their preferences
 /// page to be subscribed again. It sets when the opt-out was lifted and never its reason: the caller
 /// lifts an unsubscribe alone, never a bounce, a complaint or an operator's block, and the shared list

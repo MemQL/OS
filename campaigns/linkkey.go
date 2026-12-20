@@ -16,6 +16,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/MemQL/Engine/app"
@@ -78,6 +79,18 @@ func wireCampaigns(w *app.Wiring) error {
 		return errors.New("campaigns: email provider unavailable")
 	}
 	worker.mail = mail
+	// The delivery reports of the instance's ACS resource, which the email
+	// app matches with their receipts and this app's outcomes record.
+	routes, why := deliveryReportRoutes(w.NodeType(), os.Getenv("MEMQL_IDENTITY_BASE_URL"), mail.FeedbackHandler(worker))
+	if why != "" {
+		w.Logger().Warn("campaigns: this node does not receive the email provider's delivery reports", "reason", why)
+		return nil
+	}
+	for _, route := range routes {
+		if err := w.Handle(route); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

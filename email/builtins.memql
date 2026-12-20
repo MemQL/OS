@@ -16,3 +16,25 @@ builtin emailSetConnection {
   endpoint   string!  @description("The resource's endpoint, https://<name>.communication.azure.com.")
   accessKey  string!  @secret @description("One of the resource's access keys, as Azure shows it. Read once, sealed, and discarded; never stored or echoed in the clear.")
 }
+
+/// Set the receiver of the delivery reports Azure Event Grid posts for the instance's resource: seal
+/// the account they are matched in, the secret Event Grid sends, its subscription's name and the
+/// resource's id as one instance secret. Nothing is asked of Azure.
+@sdk
+@executor("integration.email.setFeedbackReceiver")
+@requiresCapability("execute", "app:email/connection")
+@description("Cluster owners only. Set the receiver of the delivery reports Azure Event Grid posts to /email/events/azure for the instance's Azure Communication Services resource, in place of the one it has. The account is the bare id of the organization whose send receipts the reports are matched in; the secret is what the subscription sends as Authorization: Bearer, 32 to 256 of the characters A-Z, a-z, 0-9 and . _ ~ + / = -; the subscription is the event subscription's name; the topic is the resource's id, /subscriptions/.../resourceGroups/.../providers/Microsoft.Communication/CommunicationServices/NAME. All four are sealed together as the instance secret EMAIL_ACS_FEEDBACK, which the receiver reads at each report, so the change applies without a restart. Nothing is asked of Azure. Returns {reason, accountId, subscription, topic, fingerprint}; reason is 'ok', account_invalid, secret_invalid, subscription_invalid, topic_invalid or secret_name_ambiguous (more than one instance secret holds the name). Only 'ok' carries the receiver as stored, without its secret, and the secret's fingerprint; a refusal stores nothing.")
+builtin emailSetFeedbackReceiver {
+  accountId     string!  @description("The bare id of the organization whose send receipts the reports are matched in; the subscription sends it as X-Memql-Email-Account.")
+  secret        string!  @secret @description("What the subscription sends as Authorization: Bearer. Read once, sealed, and discarded; never stored or echoed in the clear.")
+  subscription  string!  @description("The event subscription's name, which Event Grid sends as aeg-subscription-name.")
+  topic         string!  @description("The resource's id, the topic of its events.")
+}
+
+/// Clear the delivery report receiver: every report is refused from then on.
+@sdk
+@executor("integration.email.clearFeedbackReceiver")
+@requiresCapability("execute", "app:email/connection")
+@description("Cluster owners only. Clear the receiver of the delivery reports Azure Event Grid posts for the instance's resource: an empty receiver is sealed, inactive, over the instance secret EMAIL_ACS_FEEDBACK, and every report is refused from then on, with 401. With no receiver set, nothing is written. Returns {reason, cleared}; reason is 'ok' or secret_name_ambiguous (more than one instance secret holds the name, and nothing is written).")
+builtin emailClearFeedbackReceiver {
+}

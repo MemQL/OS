@@ -244,6 +244,35 @@ func TestCampaignsSettleContract(t *testing.T) {
 	}
 }
 
+// A provider's delivery report records its outcome on the row of the message
+// it reports: the instance reads the row by its id, across owners and with
+// internal origin, its organization, address and last recorded outcome alone,
+// and writes the provider's status and the attempt's time on it, nothing
+// else. The settle's read of the row is not changed by it.
+func TestCampaignsDeliveryReportContract(t *testing.T) {
+	for _, tc := range []struct {
+		file, header string
+		annotations  []string
+		body         string
+	}{
+		{"queries", "query delivery reportedDeliveryById", []string{"@actor", "@serverOnly", "@cache(0)"},
+			"args { deliveryId string! } filter row => actor.isClusterOwner == true && row.id == args.deliveryId shape rowReportedDelivery"},
+		{"shapes", "shape delivery rowReportedDelivery", []string{"@row"},
+			"accountId email providerStatus providerAt row.createdAt"},
+		{"mutations", "mutation delivery recordProviderDelivery", []string{"@actor", "@serverOnly"},
+			`args { deliveryId string! providerStatus enum("expanded", "failed", "quarantined", "filtered-spam", "delivered", "bounced", "suppressed")! providerAt datetime! versionTime datetime! } ` +
+				"update { accept { providerStatus, providerAt } stamp { id: args.deliveryId, createdAt: args.versionTime } }"},
+	} {
+		annotations, body := appDecl(t, "campaigns", tc.file, tc.header)
+		if !slices.Equal(annotations, tc.annotations) {
+			t.Errorf("%s is annotated %v, want %v", tc.header, annotations, tc.annotations)
+		}
+		if got := strings.Join(body, " "); got != tc.body {
+			t.Errorf("%s is %q, want %q", tc.header, got, tc.body)
+		}
+	}
+}
+
 // A journey's step chooses what to do through the template
 // campaignJourneyStepWorkflow, and does it through six operations only a
 // step's run binds: each is described and names its executor, with no SDK and

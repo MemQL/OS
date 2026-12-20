@@ -32,7 +32,10 @@ type acsOperation struct {
 	// before refusals had a class. A new submission clears it, but a later change
 	// of status can leave it in place, so it is read only together with a refused
 	// status (acsTookNothing).
-	Refusal string `json:",omitempty"`
+	Refusal        string               `json:",omitempty"`
+	DeliveryStatus string               `json:",omitempty"`
+	DeliveryAt     time.Time            `json:",omitzero"`
+	DeliveryEvents map[string]time.Time `json:",omitempty"`
 	// Untaken is the proof that EVERY POST made under the receipt's current
 	// Operation-Id provably took nothing. Minting an id sets it (nothing has been
 	// posted under it); a client refusal or a throttle keeps it; any other outcome

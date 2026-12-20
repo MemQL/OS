@@ -86,6 +86,28 @@ func (s *storedACSOperations) pending(ctx context.Context, dueBefore time.Time) 
 	return keys, nil
 }
 
+// byMessage finds the receipts of an account that hold a provider's message id
+// through emailSendOperationByProviderId, fresh, as the instance at internal
+// origin: the receipts a delivery report names, by the bare ids they are keyed,
+// locked and read by. One is the report's; more say nothing of which.
+func (s *storedACSOperations) byMessage(ctx context.Context, account, messageID string) ([]string, error) {
+	instance, err := memql.ContextAsInstance(ctx, receiptsActor)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.call(memql.ContextWithFreshRead(auth.ContextWithInternalOrigin(instance)), "query emailSendOperationByProviderId",
+		map[string]any{"accountId": account, "providerMessageId": messageID})
+	if err != nil {
+		s.warn("the email send receipts of a delivery report could not be read", "", err.Error())
+		return nil, fmt.Errorf("could not read Azure send receipts")
+	}
+	keys := make([]string, 0, len(rows))
+	for _, row := range rows {
+		keys = append(keys, memql.BareShortId(fmt.Sprint(row["id"])))
+	}
+	return keys, nil
+}
+
 // write seals a receipt and writes it as a new version of its row, later than
 // prior.
 func (s *storedACSOperations) write(ctx context.Context, key string, operation acsOperation, prior time.Time) (time.Time, error) {

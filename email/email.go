@@ -97,6 +97,8 @@ func (s *Service) Capabilities() []memql.IntegrationCapability {
 	return []memql.IntegrationCapability{
 		{Name: "operationSweep", Handler: s.operationSweep},
 		{Name: "setConnection", Handler: s.connect},
+		{Name: "setFeedbackReceiver", Handler: s.setReceiver},
+		{Name: "clearFeedbackReceiver", Handler: s.clearReceiver},
 	}
 }
 
