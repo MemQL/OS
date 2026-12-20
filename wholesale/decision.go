@@ -93,6 +93,7 @@ func (p *Provider) currentMerchant(ctx context.Context, args map[string]any, dec
 	if err != nil || failures.Err() != nil {
 		return nil, denied
 	}
+	review.Access = decisions.Assess(events)
 	actor := userRef(person)
 	if rev, supplied := args["programRevision"]; (!decision || supplied) && rev != review.Revision(actor, siteAt, settingsAt, appAt) {
 		return nil, denied

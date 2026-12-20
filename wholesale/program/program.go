@@ -12,6 +12,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/MemQL/OS/wholesale/decisions"
 )
 
 const Concept = "v1:wholesale:wholesaleProgramEvent"
@@ -23,9 +25,10 @@ type Event struct {
 }
 type Review struct {
 	Scope
-	Application, Decision, Position                 string
-	Terms, Map, Price, Rule, Follow, Check, Contact Event
-	History                                         []Event
+	Application, Decision, Position                       string
+	Terms, Map, Price, Rule, Follow, Check, Contact, Work Event
+	Access                                                decisions.Status
+	History                                               []Event
 }
 
 var (
@@ -66,9 +69,10 @@ func ValidInput(op, version, text, reference string) bool {
 		return strings.IndexFunc(text, func(r rune) bool {
 			return r != '\n' && (r == utf8.RuneError || unicode.IsOneOf([]*unicode.RangeTable{unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp}, r))
 		}) < 0
-	case "recordTerms", "recordFollowUp", "followUpFailed":
+	case "recordTerms", "recordSignedTerms", "recordFollowUp", "followUpFailed":
 		return version == "" && text == "" && ref.MatchString(reference)
-	case "requireTerms", "waiveTerms", "enableFollowUp", "disableFollowUp":
+	case "requireTerms", "requireSignedTerms", "waiveTerms", "enableFollowUp", "disableFollowUp", "suppressNotice",
+		"prepareGrant", "prepareRemoval", "prepareTermsNotice", "prepareApprovalNotice", "prepareRejectionNotice", "prepareRevocationNotice", "withdrawTask":
 		return version == "" && text == "" && reference == ""
 	}
 	return false
@@ -76,7 +80,10 @@ func ValidInput(op, version, text, reference string) bool {
 
 func (v Review) Basis(action string) string {
 	documents := hash(v.Terms.ID, v.Terms.Digest, v.Map.ID, v.Map.Digest)
-	if action == "recordTerms" {
+	if topic(action) == "work" {
+		return v.taskBasis(action)
+	}
+	if topic(action) == "verification" {
 		return documents
 	}
 	if v.Decision != "Submitted" {
@@ -86,8 +93,15 @@ func (v Review) Basis(action string) string {
 }
 
 func (v Review) Waiting() bool {
-	return v.Decision == "Submitted" && v.Rule.Action == "requireTerms" &&
-		(v.Check.Action != "recordTerms" || v.Check.Basis != v.Basis("recordTerms"))
+	if v.Decision != "Submitted" || !v.Required() {
+		return false
+	}
+	verified := v.Check.Action == "recordSignedTerms" || v.Rule.Action == "requireTerms" && v.Check.Action == "recordTerms"
+	return !verified || v.Check.Basis != v.Basis("recordTerms")
+}
+
+func (v Review) Required() bool {
+	return v.Rule.Action == "requireTerms" || v.Rule.Action == "requireSignedTerms"
 }
 
 func (v Review) Allows(action string) bool {
@@ -95,10 +109,10 @@ func (v Review) Allows(action string) bool {
 		switch action {
 		case "publishTerms", "publishMapPolicy", "publishPriceSheet":
 			return true
-		case "requireTerms":
-			return v.Rule.Action != "requireTerms" && v.Terms.ID != "" && v.Map.ID != ""
+		case "requireTerms", "requireSignedTerms":
+			return v.Rule.Action != action && v.Terms.ID != "" && v.Map.ID != ""
 		case "waiveTerms":
-			return v.Rule.Action == "requireTerms"
+			return v.Required()
 		case "enableFollowUp":
 			return v.Follow.Action != "enableFollowUp"
 		case "disableFollowUp":
@@ -108,10 +122,22 @@ func (v Review) Allows(action string) bool {
 	}
 	switch action {
 	case "recordTerms":
+		return v.Waiting() && v.Rule.Action == "requireTerms"
+	case "recordSignedTerms":
 		return v.Waiting()
+	case "withdrawTask":
+		_, ok := v.Prepared()
+		return ok
+	case "prepareGrant", "prepareRemoval", "prepareTermsNotice", "prepareApprovalNotice", "prepareRejectionNotice", "prepareRevocationNotice":
+		return v.nextTask() == action && (v.Work.Action != action || v.Work.Basis != v.taskBasis(action))
+	case "suppressNotice":
+		switch v.nextTask() {
+		case "prepareTermsNotice", "prepareApprovalNotice", "prepareRejectionNotice", "prepareRevocationNotice":
+			return true
+		}
 	case "recordFollowUp", "followUpFailed":
 		return v.Follow.Action == "enableFollowUp" && (v.Waiting() || v.Decision != "Submitted") &&
-			(v.Contact.Action != "recordFollowUp" || v.Contact.Basis != v.Basis(action))
+			(v.Contact.Basis != v.Basis(action) || v.Contact.Action != "recordFollowUp" && v.Contact.Action != "suppressNotice")
 	}
 	return false
 }
@@ -124,14 +150,16 @@ func topic(action string) string {
 		return "map"
 	case "publishPriceSheet":
 		return "price"
-	case "requireTerms", "waiveTerms":
+	case "requireTerms", "requireSignedTerms", "waiveTerms":
 		return "rule"
 	case "enableFollowUp", "disableFollowUp":
 		return "follow"
-	case "recordTerms":
+	case "recordTerms", "recordSignedTerms":
 		return "verification"
-	case "recordFollowUp", "followUpFailed":
+	case "recordFollowUp", "followUpFailed", "suppressNotice":
 		return "contact"
+	case "prepareGrant", "prepareRemoval", "prepareTermsNotice", "prepareApprovalNotice", "prepareRejectionNotice", "prepareRevocationNotice", "withdrawTask":
+		return "work"
 	}
 	return ""
 }
@@ -139,7 +167,7 @@ func topic(action string) string {
 func (v *Review) streams() map[string]*Event {
 	streams := map[string]*Event{"terms": &v.Terms, "map": &v.Map, "price": &v.Price, "rule": &v.Rule, "follow": &v.Follow}
 	if v.Application != "" {
-		delete(streams, "price")
+		streams["work"] = &v.Work
 		streams["verification"] = &v.Check
 		streams["contact"] = &v.Contact
 	}
@@ -148,19 +176,20 @@ func (v *Review) streams() map[string]*Event {
 
 func (v Review) scope(kind string) (string, string) {
 	app := ""
-	if kind == "verification" || kind == "contact" {
+	if kind == "verification" || kind == "contact" || kind == "work" {
 		app = v.Application
 	}
 	return hash("wholesale", v.Account, v.Site, v.Store, app, kind), app
 }
 
-// EvidenceStreams names the two application-specific streams for a bounded
+// EvidenceStreams names the three application-specific streams for a bounded
 // merchant batch. Read still validates every event against its exact scope.
 func (s Scope) EvidenceStreams(application string) []string {
 	v := Review{Scope: s, Application: application}
 	check, _ := v.scope("verification")
 	contact, _ := v.scope("contact")
-	return []string{check, contact}
+	work, _ := v.scope("work")
+	return []string{check, contact, work}
 }
 
 func key(stream string, n int) string { return fmt.Sprintf("%s-%09d", stream, n) }
@@ -178,7 +207,7 @@ func (v Review) Next() []string {
 func (v Review) Revision(actor string, siteAt, settingsAt, applicationAt time.Time) string {
 	return hash(v.Account, v.Site, v.Store, v.Owner, actor, v.Application, v.Decision, v.Position,
 		siteAt.UTC().Format(time.RFC3339Nano), settingsAt.UTC().Format(time.RFC3339Nano), applicationAt.UTC().Format(time.RFC3339Nano),
-		v.Terms.ID, v.Map.ID, v.Price.ID, v.Rule.ID, v.Follow.ID, v.Check.ID, v.Contact.ID)
+		v.Terms.ID, v.Map.ID, v.Price.ID, v.Rule.ID, v.Follow.ID, v.Check.ID, v.Contact.ID, v.Work.ID)
 }
 
 func (v Review) Append(action, version, text, reference, actor string, at time.Time) (map[string]any, error) {
@@ -186,6 +215,10 @@ func (v Review) Append(action, version, text, reference, actor string, at time.T
 		return nil, invalid
 	}
 	kind := topic(action)
+	// Use the same timestamp precision when reading back the attestation.
+	if action == "recordSignedTerms" {
+		at = at.UTC().Truncate(time.Microsecond)
+	}
 	stream, app := v.scope(kind)
 	current := v.streams()[kind]
 	n := current.Number + 1
@@ -195,8 +228,14 @@ func (v Review) Append(action, version, text, reference, actor string, at time.T
 		"recordedBy": actor, "recordedAt": at.UTC().Format(time.RFC3339Nano),
 	}
 	if app != "" {
-		row["applicationId"], row["evidenceKey"], row["basis"] = app, reference, v.Basis(action)
-		if action == "recordTerms" {
+		row["applicationId"], row["basis"] = app, v.Basis(action)
+		if reference != "" {
+			row["evidenceKey"] = reference
+		}
+		if action == "recordSignedTerms" {
+			row["digest"] = v.attestation(Event{ID: Concept + ":" + key(stream, n), Basis: v.Basis(action), Reference: reference, By: actor, At: at.UTC().Format(time.RFC3339Nano), TermsHash: v.Terms.Digest, MapHash: v.Map.Digest})
+		}
+		if kind == "verification" {
 			row["termsHash"], row["mapHash"] = v.Terms.Digest, v.Map.Digest
 		}
 	}
@@ -220,7 +259,7 @@ func Read(scope Scope, application, decision, position string, read func(string)
 	}
 	v := Review{Scope: scope, Application: application, Decision: decision, Position: position}
 	streams := v.streams()
-	for _, kind := range []string{"terms", "map", "price", "rule", "follow", "verification", "contact"} {
+	for _, kind := range []string{"terms", "map", "price", "rule", "follow", "verification", "contact", "work"} {
 		dst := streams[kind]
 		if dst == nil {
 			continue
@@ -247,6 +286,9 @@ func Read(scope Scope, application, decision, position string, read func(string)
 				(kind == "verification" && (!digest.MatchString(e.TermsHash) || !digest.MatchString(e.MapHash))) {
 				return Review{}, invalid
 			}
+			if e.Action == "recordSignedTerms" && (e.Digest != v.attestation(e) || e.Basis == "") {
+				return Review{}, invalid
+			}
 			e.Number = n
 			if i == 0 {
 				*dst = e
@@ -255,10 +297,10 @@ func Read(scope Scope, application, decision, position string, read func(string)
 			}
 		}
 	}
-	if v.Rule.Action == "requireTerms" && (v.Terms.ID == "" || v.Map.ID == "") {
+	if v.Required() && (v.Terms.ID == "" || v.Map.ID == "") {
 		return Review{}, invalid
 	}
-	if v.Check.Action == "recordTerms" && v.Check.Basis == v.Basis("recordTerms") && (v.Check.TermsHash != v.Terms.Digest || v.Check.MapHash != v.Map.Digest) {
+	if topic(v.Check.Action) == "verification" && v.Check.Basis == v.Basis("recordTerms") && (v.Check.TermsHash != v.Terms.Digest || v.Check.MapHash != v.Map.Digest) {
 		return Review{}, invalid
 	}
 	return v, nil

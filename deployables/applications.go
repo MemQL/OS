@@ -176,6 +176,8 @@ func (r inventoryReader) applicationReview(ctx context.Context, v *operationPage
 		if err != nil {
 			return nil, err
 		}
+		policy.Access = state
+		v.wholesaleTasks(app, policy, programRevision)
 		if v.Section == "wholesaleWork" {
 			_, task := wholesaleTask(state, policy)
 			if task == "" {
