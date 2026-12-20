@@ -16,10 +16,12 @@ import (
 	business "github.com/MemQL/OS/commerceapp/access"
 	"github.com/MemQL/OS/deployables/health"
 	"github.com/MemQL/OS/deployables/sites"
+	"github.com/MemQL/OS/pipelines"
 )
 
 type inventoryReader struct {
 	pipelineReader bool
+	hosted         func(context.Context, pipelines.SourceTracking, map[string]any) (pipelines.HostedReview, error)
 	reviews        *sql.DB
 	moderator      string
 	applications   func(context.Context, string, string, string, string) ([]map[string]any, string, error)
@@ -101,6 +103,9 @@ func (p *publisher) inventoryCall(op string) func(context.Context, map[string]an
 			}
 			return p.capable(ctx, account, "execute", resource)
 		}}
+		if p.sources != nil {
+			r.hosted = p.sources.ReviewHosted
+		}
 		if os.Getenv("MEMQL_PRODUCT_REVIEWS") == "on" && p.reviewDB != nil && r.can(partPrefix+"reviews") && p.capable(ctx, account, "read", "data") {
 			r.reviews = p.reviewDB()
 			if ac, ok := auth.AccessFromContext(ctx); ok && ac != nil && !auth.IsClusterOperator(ac.Role) && p.capable(ctx, account, "update", "data") {
