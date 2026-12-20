@@ -10,6 +10,7 @@ import (
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/wholesale/decisions"
 )
 
 // The guard admits a write only at internal origin and under the permit of a
@@ -30,6 +31,7 @@ func TestTheGuardAdmitsOnlyThePermittedWrite(t *testing.T) {
 		}
 		return w
 	}
+	decisionPermit := permitted("appendApplicationDecision", decisions.Concept, "sub-1-2")
 	appPermit := permitted("createApplicationRow", applicationConcept, "sub-1")
 	setPermit := permitted("setWholesaleSettingsRow", settingsConcept, theStore)
 	for _, c := range []struct {
@@ -49,6 +51,9 @@ func TestTheGuardAdmitsOnlyThePermittedWrite(t *testing.T) {
 		{"a permit naming no row", permitted("createApplicationRow", applicationConcept, ""), application("", nil), memql.ErrCapabilityNotHeld},
 		{"a raw insert", appPermit, &memql.GuardedWrite{Concept: applicationConcept, ID: "sub-1"}, memql.ErrCapabilityNotHeld},
 		{"an application written again", appPermit, application("sub-1", map[string]any{"storeId": theStore}), errWrittenOnce},
+		{"a direct decision insert", auth.ContextWithInternalOrigin(context.Background()), &memql.GuardedWrite{Concept: decisions.Concept, ID: "sub-1-2", Mutation: "appendApplicationDecision"}, memql.ErrCapabilityNotHeld},
+		{"a permitted outcome", decisionPermit, &memql.GuardedWrite{Concept: decisions.Concept, ID: "sub-1-2", Mutation: "appendApplicationDecision"}, nil},
+		{"an outcome overwritten", decisionPermit, &memql.GuardedWrite{Concept: decisions.Concept, ID: "sub-1-2", Mutation: "appendApplicationDecision", Prior: map[string]any{"transition": "grantFailed"}}, errWrittenOnce},
 		{"a new settings row", setPermit, settings("-", theAccount), nil},
 		{"a settings row in its account", setPermit, settings("self", theAccount), nil},
 		{"a settings row tied for the first time", setPermit, settings("", theAccount), nil},

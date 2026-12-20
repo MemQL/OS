@@ -39,8 +39,9 @@ builtin wholesaleRevealApplicationField {
 @executor("integration.wholesale.recordApplicationDecision")
 @args(profile="object")
 @requiresCapability("execute", "app:deployables/wholesale")
-@description("Record a merchant decision without sending messages or granting store access. The server checks the application and acting person again.")
+@description("Record a merchant decision or externally checked buyer access result without sending messages or granting store access. The server checks the application and acting person again.")
 builtin wholesaleRecordDecision {
   applicationId string!
   transition string!
+  expectedPosition string @description("The reviewed next position in the application log. Required for buyer access outcomes and retries.")
 }

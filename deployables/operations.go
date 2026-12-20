@@ -161,7 +161,7 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 	current, staged := version(siteText(s, "bundleRef")), version(siteText(s, "candidateRef"))
 	status := siteText(s, "status")
 	revision := []string{full, section, selection, rowTime(s, "createdAt").UTC().Format(time.RFC3339Nano)}
-	queue := section == "history" || section == "applications" || section == "reviews" || section == "reviewLog" || section == "publishedReviews" || section == "waitingReviews"
+	queue := section == "history" || section == "applications" || section == "accessPending" || section == "accessFailed" || section == "reviews" || section == "reviewLog" || section == "publishedReviews" || section == "waitingReviews"
 	if after := siteText(args, "after"); after != "" && (!queue || selection != "") {
 		return nil, inventoryDenied
 	}
@@ -240,7 +240,7 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 			return nil, err
 		}
 		revision = append(revision, rev...)
-	case "applications":
+	case "applications", "accessPending", "accessFailed":
 		if !r.wholesale {
 			return nil, inventoryDenied
 		}

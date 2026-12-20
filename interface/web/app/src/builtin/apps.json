@@ -120,6 +120,8 @@
         ] },
       { "id": "reviewLog", "label": "Review decision log", "detail": "Decision record" },
       { "id": "applications", "label": "Wholesale applications", "detail": "Application review" },
+      { "id": "accessPending", "label": "Pending buyer access checks", "detail": "Application review" },
+      { "id": "accessFailed", "label": "Failed buyer access checks", "detail": "Application review" },
       { "id": "wholesale", "label": "Wholesale intake" },
       { "id": "settings", "label": "Application settings" }
     ],

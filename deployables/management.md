@@ -18,6 +18,19 @@ The service reads up to 101 destinations without caching. A list over 100 or rep
 
 The application queue requires both app reads in the same account. Only the store's bound applications appear. The detail view excludes sealed fields and values. A merchant needs create on data and execute on `app:deployables/wholesale` to record an approval, rejection or subsequent revocation of an approval. Cluster operators cannot decide. Decisions are append-only and do not send email, create buyer accounts or grant store access.
 
+### Check buyer access after the decision
+
+In **Wholesale applications**, inspect one application and review the proposed decision. Approval opens a pending check. Revocation opens a removal check even if nobody recorded the initial setup. Existing approvals and revocations follow the same rule. Rejection is final.
+
+1. Open **Pending buyer access checks**. Verify the business and buyer independently. The application email is unverified. In the bound production store, perform any authorized setup or removal and check the resulting access there.
+2. On the application, choose **Record verified access** or **Record verified absence** as appropriate. Review the website, business and statement before confirming. Cancel leaves the log untouched.
+3. If the external change failed, record the failed setup or removal. Check **Failed buyer access checks** for follow-up. Reopen the check to return it to pending, retry separately at the store, then record what you verified. If the store already shows the expected access, record that result directly. Treat a failed removal as potentially active access.
+4. Inspect **Wholesale applications** again to see the decision, buyer access status and timestamps. These are staff reports. The app never provisions a buyer, contacts the store, runs a retry or sends an email. It stores no additional buyer identifiers.
+
+Both check lists require the same merchant access as decisions. They filter each page of up to 50 applications separately. A page with no matches can still have older applications. The application detail shows the decision history and most recent log entries. The complete append-only log keeps the acting person and server time. After a stale review, reopen the application and recheck the store.
+
+The server accepts only the next valid transition for the bound account, site, store and application. New access outcomes require the expected log position. Concurrent changes compete for the same position. With `MEMQL_GENERATED_CHANGES` off, the lists remain readable by authorized merchants and new entries are disabled. Keep the updated reader when pausing changes so it understands recorded outcomes.
+
 ## Optional product reviews
 
 The feature defaults to off. Apply `deployables/reviews.sql` to an approved database before setting `MEMQL_PRODUCT_REVIEWS=on` on the API and sites nodes. Verify the schema twice in a disposable environment first. Leave it off until an approved source exists for incoming reviews. The schema stores review text, a display name and the decision history. It has no invitation sender, buyer verification, image handling, erasure service or import job.

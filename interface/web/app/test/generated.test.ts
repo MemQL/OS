@@ -523,3 +523,37 @@ test("A package review lists all private destinations and only confirms the revi
  same(calls.length,1,"one submission");
  same(["fresh","build","run"].every(v=>calls[0]!.includes(v))&&!calls[0]!.includes("other"),true,"only the issued review");
 });
+
+test("generated buyer access shows a staff check, cancels and confirms against the same application",async()=>{
+ const clock=fakePorts().clock;
+ const note="I verified access in the store. No store access or email changes.";
+ let verified=false;
+ const api=fakeApi({
+  myAccounts:rows({sessionAccountId:"self",accounts:[{accountId:"self"}]}),
+  deployableInventory:rows({records:[{id:"web",label:"Site"}]}),
+  deployableDetails:rows({id:"web",sections:["accessPending","accessFailed"]}),
+  deployableSection:args=>args.selection==="lead"
+   ?rows({id:"web",section:"accessPending",revision:"v2",facts:[{id:"0",label:"Buyer access",note:"Pending verification"}],records:[{id:"grantVerified",label:"Record verified access",note}]})
+   :rows({id:"web",section:"accessPending",revision:"v1",records:verified?[]:[{id:"lead",label:"Sample",note:"Check access"}]}),
+  deployableChange:()=>{verified=true;return rows({id:"web",applied:"grantVerified"})},
+ });
+ const flow=generatedFlow(apps[0]!,api,{openHome(){},signOut(){}},{clock});
+ await settled();
+ async function act(name:string,item?:string){clock.advance(PAUSE_MS);await flow.act(name,{},item)}
+ await act("inspect","web");
+ same(flow.state().items?.map(x=>x.id),["accessPending","accessFailed"],"authorized queues");
+ await act("explore","accessPending");await act("choose","lead");
+ await act("choose","removalVerified");
+ same(flow.state().step,"section","unoffered change ignored");
+ await act("choose","grantVerified");
+ same(flow.state().step,"review","requires confirmation");
+ same(flow.state().facts?.effect,note,"purpose of the staff check");
+ await act("cancel");
+ same(api.calls.some(call=>call.includes("deployableChange")),false,"cancel is read-only");
+ await act("choose","grantVerified");
+ await act("apply");
+ same(api.calls.filter(call=>call.includes('section: "accessPending", selection: "lead", operation: "grantVerified", revision: "v2"')).length,1,"one reviewed result");
+ same(flow.state().step,"details","confirmed outcome");
+ await act("explore","accessPending");
+ same(flow.state().items,[],"completed application leaves pending queue");
+});

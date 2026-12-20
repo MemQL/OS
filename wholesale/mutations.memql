@@ -60,7 +60,7 @@ mutation applicationDecision appendApplicationDecision {
     applicationId string!
     storeId string!
     siteId string!
-    transition string! @enum("approve", "reject", "revoke")
+    transition string! @enum("approve", "reject", "revoke", "grantVerified", "grantFailed", "grantRetry", "removalVerified", "removalFailed", "removalRetry")
     decidedBy string!
     decidedAt datetime!
   }
