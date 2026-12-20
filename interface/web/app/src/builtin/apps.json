@@ -102,9 +102,33 @@
     "editors": [
       { "id": "configure", "pair": true },
       { "id": "configureTest", "pair": true },
-      { "id": "addDomain", "pair": false, "kind": "domain" },
       { "id": "bind", "pair": false },
       { "id": "bindTest", "pair": false }
+    ],
+    "forms": [
+      {
+        "sections": ["domains"], "operations": ["addDomain"],
+        "fields": [
+          { "id": "entry", "argument": "entry", "label": "Hostname", "kind": "text", "required": true, "validation": "hostname", "autofill": "off",
+            "hint": "Enter the complete hostname without a protocol or path." }
+        ]
+      },
+      {
+        "sections": ["wholesale"], "operations": ["publishTerms", "publishMapPolicy", "publishPriceSheet"],
+        "fields": [
+          { "id": "version", "argument": "versionKey", "label": "Version label", "kind": "text", "required": true, "validation": "versionLabel", "autofill": "off",
+            "hint": "Up to 60 characters, such as 2026.2 (December). To replace a document, change both the label and the text." },
+          { "id": "body", "argument": "documentKey", "label": "Document text", "kind": "multiline", "required": true, "validation": "document", "autofill": "off",
+            "hint": "Plain text up to 4,096 UTF-8 bytes. Leave out contact details and secrets." }
+        ]
+      },
+      {
+        "sections": ["applications", "accessPending", "accessFailed"], "operations": ["recordTerms", "recordFollowUp", "followUpFailed"],
+        "fields": [
+          { "id": "reference", "argument": "evidenceKey", "label": "Evidence reference", "kind": "text", "required": true, "validation": "evidenceRef", "autofill": "off",
+            "hint": "Use a case reference up to 64 characters. Leave out contact details and secrets." }
+        ]
+      }
     ],
     "sections": [
       { "id": "release", "label": "Production and sandbox" },
@@ -128,6 +152,15 @@
           { "id": "removeReview", "label": "Remove review" }
         ] },
       { "id": "reviewLog", "search": true, "label": "Review decision log", "detail": "Decision record", "relatedSection": "reviews" },
+      { "id": "reviewSettings", "label": "Review settings and readiness" },
+      { "id": "reviewFollowup", "search": true, "label": "Review follow-up", "detail": "Review and decisions", "oldestFirst": true,
+        "groups": [
+          { "id": "declineReview", "label": "Decline review" },
+          { "id": "askToFix", "label": "Record requested correction" },
+          { "id": "removeReview", "label": "Remove review" }
+        ] },
+      { "id": "declinedReviews", "search": true, "label": "Declined reviews", "detail": "Review and decisions" },
+      { "id": "removedReviews", "search": true, "label": "Removed reviews", "detail": "Review and decisions" },
       { "id": "applications", "label": "Wholesale applications", "detail": "Application review",
         "stages": [
           { "id": "all", "label": "All applications" },

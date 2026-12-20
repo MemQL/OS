@@ -576,7 +576,7 @@ function focusAgain(host: HTMLElement): () => void {
   const own = (selector: string) => [...host.querySelectorAll<HTMLElement>(selector)].filter((e) => e.closest(".mi") === host);
   const action = active.dataset.action;
   if (action) return () => own("[data-action]").find((e) => e.dataset.action === action)?.focus();
-  if (active instanceof HTMLSelectElement || active instanceof HTMLInputElement) {
+  if (active instanceof HTMLSelectElement || active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) {
     const name = CSS.escape(active.name);
     return () => (own(`input[name="${name}"]:checked`)[0] ?? own(`[name="${name}"]`)[0])?.focus();
   }

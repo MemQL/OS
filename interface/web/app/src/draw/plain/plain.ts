@@ -34,6 +34,7 @@ function focusKey(e: Element): string | null {
   if (e instanceof HTMLInputElement) {
     return e.type === "radio" ? `input[name=${q(e.name)}][value=${q(e.value)}]` : `input[name=${q(e.name)}]`;
   }
+  if (e instanceof HTMLTextAreaElement) return `textarea[name=${q(e.name)}]`;
   if (e instanceof HTMLSelectElement) return `select[name=${q(e.name)}]`;
   return null;
 }
@@ -147,8 +148,8 @@ function mount(
   /** What the person typed in the step's fields, and each choice's pick, by field id. */
   const values = (): Record<string, string> => {
     const out: Record<string, string> = {};
-    for (const input of stepOwn<HTMLInputElement>("input")) {
-      if (input.type !== "radio") out[input.name] = input.value;
+    for (const input of stepOwn<HTMLInputElement | HTMLTextAreaElement>("input, textarea")) {
+      if (!(input instanceof HTMLInputElement) || input.type !== "radio") out[input.name] = input.value;
       else if (input.checked) out[input.name.slice(idPrefix.length)] = input.value;
     }
     for (const select of stepOwn<HTMLSelectElement>("select")) if (select.selectedIndex >= 0) out[select.name] = select.value;
@@ -318,8 +319,8 @@ function mount(
       if (state.held || state.busy) b.setAttribute("aria-disabled", "true");
       else b.removeAttribute("aria-disabled");
     }
-    for (const input of stepOwn<HTMLInputElement>("input")) {
-      if (input.type === "radio") {
+    for (const input of stepOwn<HTMLInputElement | HTMLTextAreaElement>("input, textarea")) {
+      if (input instanceof HTMLInputElement && input.type === "radio") {
         const name = input.name.slice(idPrefix.length);
         const v = state.values[name];
         if (v !== undefined) input.checked = v === input.value;
@@ -407,7 +408,7 @@ function mount(
   return {
     update,
     fieldErrors(issues) {
-      showFieldProblems(stepOf(state).fields ?? [], stepOwn<HTMLInputElement | HTMLSelectElement>("input, select"), idPrefix, issues);
+      showFieldProblems(stepOf(state).fields ?? [], stepOwn<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>("input, textarea, select"), idPrefix, issues);
     },
     destroy() {
       host.removeEventListener("keydown", enter);

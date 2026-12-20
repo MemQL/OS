@@ -1,7 +1,7 @@
 import { fieldProblem } from "../../flow/forms";
 import type { Field } from "../../view";
 
-type Control = HTMLInputElement | HTMLSelectElement;
+type Control = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
 
 function feedback(box: HTMLElement, controls: Control[], id: string, message: string) {
   let error = box.querySelector<HTMLElement>(".mi-field-error");
@@ -42,7 +42,7 @@ export function showFieldProblems(fields: readonly Field[], controls: Control[],
     if (message) {
       first ??= control;
       box.oninput = box.onchange = () => {
-        const selected = group.find(c => c instanceof HTMLSelectElement ? c.selectedIndex >= 0 : c.type !== "radio" || c.checked);
+        const selected = group.find(c => c instanceof HTMLSelectElement ? c.selectedIndex >= 0 : !(c instanceof HTMLInputElement) || c.type !== "radio" || c.checked);
         const current = fieldProblem(field, selected?.value);
         feedback(box, group, id, current);
         if (!current) box.oninput = box.onchange = null;
