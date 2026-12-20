@@ -588,6 +588,11 @@ func TestPackagePublicationLive(t *testing.T) {
 		if !strings.Contains(fmt.Sprint(first["choices"]), "already-listed.myshopify.com") || !strings.Contains(fmt.Sprint(first["records"]), "registerTestStore") || !strings.Contains(fmt.Sprint(first["records"]), domain) || strings.Contains(fmt.Sprint(first), "unused-example") {
 			t.Fatal("missing testing declaration or unexpected production disclosure")
 		}
+		stores := fm{"accountId": "self", "siteId": bare(before["id"]), "section": "stores"}
+		checkProjection(t, ctx, owner, stores, first["revision"], "registerTestStore")
+		if strings.Contains(discoveryRead(t, ctx, owner, "appForMe", fm{"app": "deployables", "recordId": stores["siteId"], "section": "stores"}), domain) {
+			t.Fatal("sandbox domain in discovery")
+		}
 		args := map[string]any{"accountId": "self", "siteId": bare(before["id"]), "section": "stores", "operation": "registerTestStore", "revision": first["revision"]}
 		if one("builtin deployableChange", args)["applied"] != "registerTestStore" {
 			t.Fatal("registration refused")

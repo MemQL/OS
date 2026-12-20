@@ -589,7 +589,17 @@ func TestWholesaleIntakeLive(t *testing.T) {
 		t.Fatal("revoked display change")
 	}
 	t.Run("review privacy", func(t *testing.T) {
-		checkReviewPrivacy(t, ctx, db, siteID, person, generated, func(args map[string]any) bool {
+		// Discovery describes export and erasure exactly where the planner offers them.
+		described := func(op string, args map[string]any) map[string]any {
+			v := person(op, args)
+			for _, key := range []string{"exportReviews", "eraseReviewer"} {
+				if op == "deployableSection" && strings.Contains(fmt.Sprint(v["records"]), key) {
+					checkProjection(t, ctx, member, args, v["revision"], key)
+				}
+			}
+			return v
+		}
+		checkReviewPrivacy(t, ctx, db, siteID, described, generated, func(args map[string]any) bool {
 			_, e := member.queries.ExecuteNamed(ctx, "deployableChange", call(t, "builtin deployableChange", args))
 			return e != nil
 		})

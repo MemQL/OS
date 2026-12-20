@@ -252,9 +252,10 @@ func reviewedSectionAction(page *operationPage, selection, key string, cmd opera
 			return false
 		}
 		switch key {
-		case "publishTerms", "publishMapPolicy", "publishPriceSheet", "requireTerms", "waiveTerms", "enableFollowUp", "disableFollowUp":
+		case "publishTerms", "publishMapPolicy", "publishPriceSheet", "requireTerms", "requireSignedTerms", "waiveTerms", "enableFollowUp", "disableFollowUp":
 			return page.Section == "wholesale" && selection == "" && cmd.fields["applicationId"] == nil
-		case "recordTerms", "recordFollowUp", "followUpFailed":
+		case "recordTerms", "recordSignedTerms", "recordFollowUp", "followUpFailed", "suppressNotice", "withdrawTask",
+			"prepareGrant", "prepareRemoval", "prepareTermsNotice", "prepareApprovalNotice", "prepareRejectionNotice", "prepareRevocationNotice":
 			return (page.Section == "applications" || page.Section == "wholesaleWork" || page.Section == "accessPending" || page.Section == "accessFailed") && selection != "" && cmd.fields["applicationId"] == selection
 		}
 		return false
@@ -275,6 +276,15 @@ func reviewedSectionAction(page *operationPage, selection, key string, cmd opera
 			siteText(cmd.fields, "siteId") == cmd.id
 	case "hideReviews":
 		return page.Section == "reviewSettings" && selection == "" && cmd.name == "" && page.moderate != nil
+	case "exportReviews":
+		// The planner offers export and erasure only to the named approver
+		// with the operator's opt-in. Describe them nowhere else.
+		return page.Section == "reviewSettings" && selection == "" && cmd.name == "" && page.moderate != nil
+	case "eraseReviewer":
+		return page.Section == "reviews" && selection != "" && cmd.name == "" && page.moderate != nil
+	case "registerTestStore":
+		return page.Section == "stores" && selection == "" && cmd.name == "builtin shopifySandboxStoreEnsure" &&
+			memql.BareShortId(siteText(cmd.fields, "siteId")) == memql.BareShortId(page.ID) && siteText(cmd.fields, "candidateRef") != ""
 	case "runPipeline", "rerunPipeline", "rerunFailedPipeline", "cancelPipeline":
 		review, ok := cmd.fields["hosted"].(pipelines.HostedReview)
 		return page.Section == "tracking" && selection == "" && cmd.name == "" && ok && review.Fence != "" && review.Status.Allows(key)
@@ -353,7 +363,21 @@ var changeEffects = map[string]string{
 	"automation": "Toggle automatic builds.", "analyze": "Fetch and analyze the latest source.", "build": "Build and stage the selected version.", "restore": "Replace production with this version.",
 	"approve": "Approve the selected application.", "reject": "Reject the selected application.", "revoke": "Revoke this approval.",
 	"publishReview": "Publish the selected review.", "removeReview": "Withdraw the published review.", "declineReview": "Decline the review for this reason.", "askToFix": "Request a correction for this reason.", "escalate": "Escalate the review.",
+
+	// The planner's static wording for held wholesale work. Its composed
+	// note adds the applicant and document versions and stays private.
+	"prepareGrant": heldInstruction, "prepareRemoval": heldInstruction, "prepareTermsNotice": heldInstruction,
+	"prepareApprovalNotice": heldInstruction, "prepareRejectionNotice": heldInstruction, "prepareRevocationNotice": heldInstruction,
+	"withdrawTask":   "Cancel the held instruction. Store access and previously recorded outcomes stay unchanged.",
+	"suppressNotice": "Close follow-up for this stage without contacting the applicant. This leaves general marketing preferences unchanged.",
+
+	// Static wording only. The registration note names the sandbox domain.
+	"exportReviews":     "Save the reviews of the current store, with author names, decisions, display settings and request dates, as private JSON. Keep the file secure.",
+	"eraseReviewer":     "After verifying a request from its writer, permanently withdraw the review and remove its name, title, text and rating. The decision log remains. This cannot be undone.",
+	"registerTestStore": "Register the sandbox store from the staged testing declaration. This creates only a store record and leaves both bindings unchanged.",
 }
+
+const heldInstruction = "Record an instruction for staff. This stays held and changes no store access or messages."
 
 func storeOverridesAllowed(ctx context.Context, r discovery.Request) bool {
 	f, ok := r.Facts.(websiteFacts)
