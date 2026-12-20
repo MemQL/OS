@@ -255,3 +255,28 @@ test("the form can declare a submit button independent of visual weight", () => 
     same(acts.at(-1)?.does,"sendLink","Enter follows submit semantics");
   } finally { unstage(); }
 });
+
+test("generated mobile repository entry validates all fields and accepts a blank default branch",()=>{
+  try {
+    const state=stateAt("repository");
+    state.options={connection:[{id:"",label:"Public repository"},{id:"saved",label:"Existing connection"}]};
+    state.values={connection:""};
+    const {host,acts}=drawForm(viewOf("deployables/sites",0,"quiet","neutral"),state,320);
+    const submit=primaries(host)[0]!;
+    submit.click();
+    same(host.querySelectorAll('[aria-invalid="true"]').length,2,"only package and URL required");
+    const input=(key:string)=>host.querySelector<HTMLInputElement>("#"+key)!;
+    input("package").value="invalid id";
+    input("url").value="https://name@github.com/example/repo";
+    input("branch").value="release/../main";
+    submit.click();
+    same(host.querySelectorAll('[aria-invalid="true"]').length,3,"inline feedback for every field");
+    same(acts.length,0,"blocked unsafe values");
+    input("package").value="app";
+    input("url").value="https://github.com/example/repo";
+    input("branch").value="";
+    submit.click();
+    same(acts,[{does:"prepare",values:{package:"app",url:"https://github.com/example/repo",branch:"",connection:""}}],"review only");
+    ok(host.scrollWidth<=host.clientWidth+1,"fits small screens");
+  } finally {unstage();}
+});

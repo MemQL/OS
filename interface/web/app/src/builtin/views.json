@@ -50,6 +50,13 @@
               "label": "Automatic refresh"
             }
           ],
+          "notices": [
+            {
+              "id": "registered",
+              "tone": "success",
+              "text": "Repository registered. New sources start with automatic builds off. Nothing was published."
+            }
+          ],
           "fields": [
             {
               "id": "overview",
@@ -103,6 +110,12 @@
             }
           ],
           "actions": [
+            {
+              "id": "register",
+              "label": "Add repository",
+              "weight": "secondary",
+              "does": "register"
+            },
             {
               "id": "next",
               "label": "Next",
@@ -158,6 +171,73 @@
             "label": "Website statistics",
             "empty": "Select a measure to compare websites."
           }
+        },
+        {
+          "id": "repository",
+          "title": "Add repository",
+          "lead": "Use the repository address without credentials. For a private repository, select a saved connection.",
+          "facts": [
+            {
+              "id": "account",
+              "label": "Account"
+            }
+          ],
+          "notices": [
+            {
+              "id": "invalid",
+              "tone": "problem",
+              "text": "Check the repository details and choose an available connection."
+            }
+          ],
+          "fields": [
+            {
+              "id": "package",
+              "label": "Package ID",
+              "kind": "text",
+              "required": true,
+              "validation": "packageId",
+              "autofill": "off",
+              "hint": "Use up to 64 letters, numbers, dashes or underscores."
+            },
+            {
+              "id": "url",
+              "label": "GitHub repository URL",
+              "kind": "text",
+              "required": true,
+              "validation": "repoUrl",
+              "autofill": "off",
+              "hint": "Use https://github.com/owner/repository without .git or a trailing slash."
+            },
+            {
+              "id": "branch",
+              "label": "Branch or tag",
+              "kind": "text",
+              "required": false,
+              "validation": "repoRef",
+              "autofill": "off",
+              "hint": "Leave blank to track the default branch."
+            },
+            {
+              "id": "connection",
+              "label": "Connection",
+              "kind": "choice",
+              "required": true
+            }
+          ],
+          "actions": [
+            {
+              "id": "prepare",
+              "label": "Review repository",
+              "weight": "primary",
+              "does": "prepare"
+            },
+            {
+              "id": "cancel",
+              "label": "Cancel",
+              "weight": "secondary",
+              "does": "cancel"
+            }
+          ]
         },
         {
           "id": "details",
@@ -522,11 +602,23 @@
         {
           "id": "review",
           "title": "Review change",
-          "lead": "Confirm only after checking the website and the effect below.",
+          "lead": "Check the details and the effect before confirming.",
           "facts": [
             {
               "id": "hostname",
               "label": "Website"
+            },
+            {
+              "id": "account",
+              "label": "Account"
+            },
+            {
+              "id": "repository",
+              "label": "Repository and branch"
+            },
+            {
+              "id": "connection",
+              "label": "Connection"
             },
             {
               "id": "subject",
@@ -551,6 +643,12 @@
               "label": "Confirm change",
               "weight": "primary",
               "does": "apply"
+            },
+            {
+              "id": "revise",
+              "label": "Edit repository",
+              "weight": "secondary",
+              "does": "revise"
             },
             {
               "id": "another",

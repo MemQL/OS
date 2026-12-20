@@ -1,3 +1,4 @@
+import { repositoryURL } from "../repository";
 import { searchText } from "../search";
 import type { Field, Step } from "../view";
 
@@ -20,6 +21,13 @@ export function validEmail(value: string): boolean {
 /** These names are part of the screen contract. Never evaluate expressions from a view. */
 export function textProblem(rule: Field["validation"], value: string): string {
   switch (rule) {
+    case "packageId":
+      return /^[A-Za-z0-9_-]{1,64}$/.test(value) ? "" : "Use up to 64 letters, numbers, dashes or underscores.";
+    case "repoUrl":
+      return repositoryURL(value) ? "" : "Use https://github.com/owner/repository without credentials, extra paths or .git.";
+    case "repoRef":
+      return /^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$/.test(value) && !/\.\.|\/[/\.]|[./]$|\.lock(?:\/|$)/i.test(value) ? "" :
+        "Enter a branch or tag of up to 100 characters, or leave it blank for the default branch.";
     case "search":
       return searchText(value) ? "" : "Use up to 80 characters on one line without control characters.";
     case "eightDigits":
