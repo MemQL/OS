@@ -823,3 +823,17 @@ mutation customDomain markCustomDomainRemoved {
     }
   }
 }
+
+/// The package owner can archive an idle repository or restore it after
+/// rechecking the original registration. The writer holds the package gate.
+@serverOnly
+mutation package setTrackedSourceStatus {
+  args {
+    packageId  string!
+    status     enum("active", "archived")!
+  }
+  update {
+    id:      args.packageId
+    status:  args.status
+  }
+}

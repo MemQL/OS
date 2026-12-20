@@ -19,18 +19,19 @@ import (
 )
 
 type inventoryReader struct {
-	reviews      *sql.DB
-	moderator    string
-	applications func(context.Context, string, string, string, string) ([]map[string]any, string, error)
-	history      func(context.Context, string, string) ([]map[string]any, string, error)
-	owner        bool
-	wholesale    bool
-	canCreate    bool
-	can          func(string) bool
-	preview      bool
-	read         func(context.Context, string, map[string]any) ([]map[string]any, error)
-	after        string
-	health       func(context.Context, string, string, string, string) (map[string]any, error)
+	pipelineReader bool
+	reviews        *sql.DB
+	moderator      string
+	applications   func(context.Context, string, string, string, string) ([]map[string]any, string, error)
+	history        func(context.Context, string, string) ([]map[string]any, string, error)
+	owner          bool
+	wholesale      bool
+	canCreate      bool
+	can            func(string) bool
+	preview        bool
+	read           func(context.Context, string, map[string]any) ([]map[string]any, error)
+	after          string
+	health         func(context.Context, string, string, string, string) (map[string]any, error)
 }
 type inventoryRecord struct {
 	ID    string `json:"id"`
@@ -81,7 +82,7 @@ func (p *publisher) inventoryCall(op string) func(context.Context, map[string]an
 		if err := failures.Err(); err != nil {
 			return nil, err
 		}
-		r := inventoryReader{owner: owner, applications: p.applicationPage, history: p.historyPage, read: func(ctx context.Context, name string, args map[string]any) ([]map[string]any, error) {
+		r := inventoryReader{pipelineReader: p.capable(ctx, account, "read", "app:pipelines"), owner: owner, applications: p.applicationPage, history: p.historyPage, read: func(ctx context.Context, name string, args map[string]any) ([]map[string]any, error) {
 			// A page is bounded by the named query. Never follow a cursor for a list.
 			q, err := parser.RenderCall("query "+name, args)
 			if err != nil {
@@ -307,6 +308,9 @@ func (r inventoryReader) one(ctx context.Context, account, id, metric string) (m
 		}
 		if len(source) == 1 && siteText(source[0], "id") == pkg && siteText(source[0], "accountId") == account {
 			sections = append(sections, "source", "history")
+			if _, ok := r.trackingReview(ctx, s, source[0]); ok {
+				sections = append(sections, "tracking")
+			}
 			if r.can != nil && r.can(partPrefix+"deploy") {
 				sections = append(sections, "buildSettings")
 			}
