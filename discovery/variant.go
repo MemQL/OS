@@ -1,6 +1,21 @@
 package discovery
 
-import "slices"
+import (
+	"context"
+	"slices"
+)
+
+// Options restricts an input to the ordered values the handler supports.
+// narrow also checks them against the installed field contract.
+func Options(field string, values []string) func(context.Context, Request) []Variant {
+	return func(context.Context, Request) []Variant {
+		choices := make([]any, len(values))
+		for i, v := range values {
+			choices[i] = v
+		}
+		return []Variant{{Choices: map[string][]any{field: choices}}}
+	}
+}
 
 // Narrow can remove optional inputs and bind an exact operand or restrict the
 // declared options. Neither a missing required field nor a widened choice is safe.

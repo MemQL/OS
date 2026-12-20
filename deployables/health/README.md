@@ -12,6 +12,20 @@ Apply the idempotent `audience.sql` before upgrading a collector that already ha
 
 Run `make test`, `make test-web` and `make test-live LIVE_RUN=TestAudienceLive` using a disposable local test environment. Check authorization and daily deduplication before release. Never fill visitor gaps using request totals.
 
+## When a comparison is unavailable
+
+A chart can have an observation in every day and still lack some hours.
+For request health, the sampling counts use hours in each UTC period up to
+the current reading. A bot measurement requires full classification for
+that hour. Latency requires timing for every request. Audience sampling
+counts the chart intervals containing observations for the selected metric.
+A rolling year can span parts of thirteen calendar months.
+
+When either period lacks measurements, the generated view shows the observed
+and possible interval counts for each period. A gap does not establish zero
+traffic. These counts say nothing about visitors who declined measurement.
+The previous line still requires the complete coverage checks for its metric.
+
 ## Finalized history
 
 The optional `history.sql` table is a separate account and website archive.

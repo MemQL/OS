@@ -256,6 +256,10 @@ func TestWholesaleIntakeLive(t *testing.T) {
 	if rr := sections("reviews")["records"].([]any); len(rr) != 1 || strings.Contains(fmt.Sprint(rr), "feedback") {
 		t.Fatal("review list scope")
 	}
+	waiting := sections("waitingReviews")
+	if rows, facts := fmt.Sprint(waiting["records"]), fmt.Sprint(waiting["facts"]); !strings.Contains(rows, "4 of 5") || !strings.Contains(rows, "Waiting") || strings.Contains(rows, "Reader") || strings.Contains(rows, "feedback") || !strings.Contains(facts, "1 waiting") || !strings.Contains(facts, "1 total") {
+		t.Fatal("queue counts or scoped projection")
+	}
 	if panel := generated("deployableSection", item); len(panel["records"].([]any)) != 0 {
 		t.Fatal("operator can moderate")
 	}
@@ -289,6 +293,9 @@ func TestWholesaleIntakeLive(t *testing.T) {
 		if !strings.Contains(got, "deployableChange."+action) || !strings.Contains(got, fmt.Sprint(panel["revision"])) {
 			t.Errorf("missing review action %s", action)
 		}
+		if !strings.Contains(fmt.Sprint(panel["subject"]), "Example feedback") || strings.Contains(fmt.Sprint(panel["subject"]), "Reader") {
+			t.Fatal("confirmation context")
+		}
 		if !strings.Contains(fmt.Sprint(panel["facts"]), "Example feedback") {
 			t.Fatal("review text missing")
 		}
@@ -311,13 +318,20 @@ func TestWholesaleIntakeLive(t *testing.T) {
 	if len(sections("waitingReviews")["records"].([]any)) != 0 || len(sections("publishedReviews")["records"].([]any)) != 1 {
 		t.Fatal("review state filtering")
 	}
+	audit := maps.Clone(item)
+	audit["section"] = "reviewLog"
 	if rr := sections("reviewLog")["records"].([]any); len(rr) != 2 || !strings.Contains(fmt.Sprint(rr), "Publish review") {
 		t.Fatal("missing audit log")
 	} else {
-		audit := maps.Clone(item)
-		audit["section"] = "reviewLog"
 		audit["selection"] = rr[1].(map[string]any)["id"]
 		page := person("deployableSection", audit)
+		if strings.Contains(fmt.Sprint(rr), "Reader") || strings.Contains(fmt.Sprint(rr), "feedback") || !strings.Contains(fmt.Sprint(rr), "sample") || !strings.Contains(fmt.Sprint(sections("reviewLog")["facts"]), "2 decisions") {
+			t.Fatal("decision queue context")
+		}
+		related := page["related"].(map[string]any)
+		if related["id"] != "decision."+fmt.Sprint(audit["selection"]) || !strings.Contains(fmt.Sprint(related["note"]), "published") {
+			t.Fatal("decision did not resolve scoped review")
+		}
 		if !strings.Contains(fmt.Sprint(page["facts"]), "Flag for attention") || len(page["records"].([]any)) > 0 {
 			t.Fatal("decision detail")
 		}
@@ -334,6 +348,29 @@ func TestWholesaleIntakeLive(t *testing.T) {
 		t.Fatal(err)
 	}
 	published(false)
+	edited := person("deployableSection", audit)
+	if !strings.Contains(fmt.Sprint(edited["facts"]), "revision 1") || !strings.Contains(fmt.Sprint(edited["related"]), "revision 2") || !strings.Contains(fmt.Sprint(edited["related"]), "waiting") {
+		t.Fatal("prior decision and edited review were confused")
+	}
+	if rows := fmt.Sprint(sections("waitingReviews")["records"]); !strings.Contains(rows, "Edited") || strings.Contains(rows, "Reader") {
+		t.Fatal("current title")
+	}
+	linked := maps.Clone(item)
+	linked["selection"] = edited["related"].(map[string]any)["id"]
+	if p := person("deployableSection", linked); !strings.Contains(fmt.Sprint(p["subject"]), "Edited") || !strings.Contains(fmt.Sprint(p["subject"]), "revision 2") {
+		t.Fatal("fresh linked review")
+	}
+	outside := maps.Clone(linked)
+	var foreign int64
+	err = db.QueryRowContext(ctx, `INSERT INTO deployables_review_decisions(account_id,site_id,store_id,review_id,version,revision,actor,action,reason)
+ VALUES ('v1:accounts:account:self','wholesale-shop','another','two',1,1,'user-one','escalate','') RETURNING sequence_id`).Scan(&foreign)
+	if err != nil {
+		t.Fatal(err)
+	}
+	outside["selection"] = fmt.Sprintf("decision.%d", foreign)
+	if _, err := member.queries.ExecuteNamed(ctx, "deployableSection", call(t, "builtin deployableSection", outside)); err == nil {
+		t.Fatal("cross-store decision link")
+	}
 	mod("declineReview.spam_or_advertising")
 	published(false)
 	if _, err := owner.queries.ExecuteNamed(ctx, "publishedProductReviews", call(t, "builtin publishedProductReviews", map[string]any{"siteId": siteID, "storeId": liveStore, "productHandle": "sample"})); err == nil {
@@ -341,6 +378,71 @@ func TestWholesaleIntakeLive(t *testing.T) {
 	}
 	if panel := person("deployableSection", item); !strings.Contains(fmt.Sprint(panel["facts"]), "declined") {
 		t.Fatal("missing decision")
+	}
+	// More than a page of matches, plus unrelated later rows. Search
+	// happens in the scoped source before totals, ordering and paging.
+	if _, err = db.ExecContext(ctx, `INSERT INTO deployables_reviews(account_id,site_id,store_id,review_id,product,title,author,body,rating)
+ SELECT 'v1:accounts:account:self','wholesale-shop','wholesale-live-store','sample-'||i,'indigo',
+ CASE WHEN i<=27 THEN 'Ocean %_ pack' ELSE 'Unrelated' END,'NameOnly','BodyOnly',4 FROM generate_series(1,55) i`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.ExecContext(ctx, `INSERT INTO deployables_review_decisions(account_id,site_id,store_id,review_id,version,revision,actor,action,reason)
+ SELECT account_id,site_id,store_id,review_id,1,1,'ActorOnly','escalate','' FROM deployables_reviews WHERE product='indigo'`); err != nil {
+		t.Fatal(err)
+	}
+	filtered := func(section, search string, after any) map[string]any {
+		a := map[string]any{"accountId": "self", "siteId": siteID, "section": section, "searchKey": search}
+		if after != nil {
+			a["after"] = after
+		}
+		return person("deployableSection", a)
+	}
+	for _, invalid := range []map[string]any{
+		{"section": "reviews", "searchKey": strings.Repeat("x", 81)},
+		{"section": "reviews", "selection": "sample-1", "searchKey": "indigo"},
+		{"section": "applications", "searchKey": "indigo"},
+	} {
+		invalid["accountId"], invalid["siteId"] = "self", siteID
+		if _, err := member.queries.ExecuteNamed(ctx, "deployableSection", call(t, "builtin deployableSection", invalid)); err == nil {
+			t.Fatal("invalid search allowed")
+		}
+	}
+	for _, section := range []string{"reviews", "waitingReviews", "reviewLog"} {
+		found := filtered(section, "oCeAn %_", nil)
+		first := found["records"].([]any)
+		cursor, _ := found["next"].(string)
+		if len(first) != 25 || cursor == "" || !strings.Contains(fmt.Sprint(found["facts"]), "27 ") || strings.Contains(fmt.Sprint(found), "Only") || strings.Contains(fmt.Sprint(found), "oCeAn") {
+			t.Fatal("scoped literal search", section)
+		}
+		tail := filtered(section, "oCeAn %_", cursor)
+		if len(tail["records"].([]any)) != 2 || tail["next"] != nil {
+			t.Fatal("search pagination")
+		}
+		seen := map[string]bool{}
+		for _, r := range append(first, tail["records"].([]any)...) {
+			id, _ := r.(map[string]any)["id"].(string)
+			if id == "" || seen[id] {
+				t.Fatal("missing or repeated match")
+			}
+			seen[id] = true
+		}
+		drift := map[string]any{"accountId": "self", "siteId": siteID, "section": section, "searchKey": "indigo", "after": cursor}
+		if _, err := member.queries.ExecuteNamed(ctx, "deployableSection", call(t, "builtin deployableSection", drift)); err == nil {
+			t.Fatal("cursor reused for another filter")
+		}
+		for _, phrase := range []string{"Only", "%__", "Private feedback"} {
+			if len(filtered(section, phrase, nil)["records"].([]any)) != 0 {
+				t.Fatal("private field or wildcard match")
+			}
+		}
+	}
+	for _, phrase := range []string{"spam or advertising", "Decline", "eDited", "Flag for attention", "INDIGO"} {
+		if len(filtered("reviewLog", phrase, nil)["records"].([]any)) == 0 {
+			t.Fatal("decision filter")
+		}
+	}
+	if len(filtered("publishedReviews", "indigo", nil)["records"].([]any)) != 0 {
+		t.Fatal("wrong publication queue")
 	}
 	decide := func(action string) {
 		page := person("deployableSection", review)
@@ -351,7 +453,7 @@ func TestWholesaleIntakeLive(t *testing.T) {
 		if !strings.Contains(fmt.Sprint(page["records"]), action) {
 			t.Fatal("decision unavailable", action)
 		}
-		req := map[string]any{"accountId": "self", "siteId": siteID, "section": "applications", "selection": review["selection"], "operation": action, "revision": page["revision"]}
+		req := map[string]any{"accountId": "self", "siteId": siteID, "section": review["section"], "selection": review["selection"], "operation": action, "revision": page["revision"]}
 		if person("deployableChange", req)["applied"] != action {
 			t.Fatal("decision failed")
 		}
@@ -359,8 +461,79 @@ func TestWholesaleIntakeLive(t *testing.T) {
 			t.Fatal("stale decision repeated")
 		}
 	}
+	accessQueue := func(section string, size int) {
+		queue := person("deployableSection", map[string]any{"accountId": "self", "siteId": siteID, "section": section})
+		records := queue["records"].([]any)
+		if len(records) != size || strings.Contains(fmt.Sprint(records), first) || size == 1 && records[0].(map[string]any)["id"] != review["selection"] {
+			t.Fatal("wrong buyer access queue", section)
+		}
+	}
+	if _, err := owner.queries.ExecuteNamed(ctx, "deployableSection", call(t, "builtin deployableSection", map[string]any{"accountId": "self", "siteId": siteID, "section": "accessPending"})); err == nil {
+		t.Fatal("operator received merchant access queue")
+	}
+	for _, who := range []*livePerson{member, owner} {
+		target := fm{"app": "deployables", "recordId": siteID, "section": "applications"}
+		raw := discoveryRead(t, ctx, who, "appForMe", target)
+		if strings.Contains(raw, "searchKey") || strings.Contains(raw, first) || strings.Contains(raw, `"name":"stage"`) != (who == member) {
+			t.Error("private filter or unscoped merchant stages")
+		}
+		if who == member {
+			for _, state := range []string{"ready", "approved", "rejected", "revoked"} {
+				if !strings.Contains(raw, "\""+state+"\"") {
+					t.Error("missing merchant filter", state)
+				}
+			}
+			target["selection"] = review["selection"]
+			if strings.Contains(discoveryRead(t, ctx, who, "appForMe", target), `"name":"stage"`) {
+				t.Error("stage filter on detail")
+			}
+		}
+	}
+	checkStage := func(stage string, n int) {
+		a := map[string]any{"accountId": "self", "siteId": siteID, "section": "applications", "stage": stage}
+		if _, err := owner.queries.ExecuteNamed(ctx, "deployableSection", call(t, "builtin deployableSection", a)); err == nil {
+			t.Fatal("operator received merchant filter")
+		}
+		page := person("deployableSection", a)
+		rows := page["records"].([]any)
+		if page["stage"] != stage || len(rows) != n || n == 1 && rows[0].(map[string]any)["id"] != review["selection"] || strings.Contains(fmt.Sprint(page), first) {
+			t.Fatal("wrong stage projection", stage)
+		}
+	}
+	checkStage("ready", 1)
+	checkStage("rejected", 0)
+	accessQueue("accessPending", 0)
 	decide("approve")
+	checkStage("approved", 1)
+	checkStage("ready", 0)
+	accessQueue("accessPending", 1)
+	if _, err := member.queries.ExecuteNamed(ctx, "wholesaleRecordDecision", call(t, "builtin wholesaleRecordDecision", map[string]any{"applicationId": review["selection"], "transition": "grantVerified"})); err == nil {
+		t.Fatal("unreviewed fulfillment")
+	}
+	review["section"] = "accessPending"
+	decide("grantFailed")
+	accessQueue("accessPending", 0)
+	accessQueue("accessFailed", 1)
+	review["section"] = "accessFailed"
+	decide("grantRetry")
+	accessQueue("accessPending", 1)
+	review["section"] = "accessPending"
+	decide("grantVerified")
+	accessQueue("accessPending", 0)
+	review["section"] = "applications"
+	if page := person("deployableSection", review); !strings.Contains(fmt.Sprint(page["facts"]), "Approved") || !strings.Contains(fmt.Sprint(page["facts"]), "Access verified") {
+		t.Fatal("approval and access are separate")
+	}
 	decide("revoke")
+	checkStage("approved", 0)
+	checkStage("revoked", 1)
+	accessQueue("accessPending", 1)
+	decide("removalFailed")
+	accessQueue("accessFailed", 1)
+	decide("removalRetry")
+	decide("removalVerified")
+	accessQueue("accessPending", 0)
+	accessQueue("accessFailed", 0)
 	if strings.Contains(available(member, review), "deployableChange.") {
 		t.Error("decision offered on terminal state")
 	}
@@ -388,6 +561,30 @@ func TestWholesaleIntakeLive(t *testing.T) {
 		{"settings", "configure", "theme", "light"}, {"settings", "configureTest", "theme", "dark"}, {"stores", "bindTest", "", previewStore},
 	} {
 		page := sections(input.section)
+		if input.section == "stores" {
+			options, ok := page["choices"].([]any)
+			if !ok || len(options) < 2 {
+				t.Fatal("missing authorized store choices")
+			}
+			seen := map[string]bool{}
+			for _, row := range options {
+				option := row.(map[string]any)
+				id := option["id"].(string)
+				label := id + ".myshopify.com"
+				if id == previewStore {
+					label += " · Development store"
+				}
+				if option["label"] == label {
+					seen[id] = true
+				}
+				if len(option) > 3 || option["storefrontTokenRef"] != nil {
+					t.Fatal("unexpected store projection")
+				}
+			}
+			if !seen[liveStore] || !seen[previewStore] {
+				t.Fatal("incomplete placement options")
+			}
+		}
 		req := map[string]any{"accountId": "self", "siteId": siteID, "section": input.section, "revision": page["revision"], "operation": input.operation, "entry": input.value}
 		if input.key != "" {
 			req["field"] = input.key

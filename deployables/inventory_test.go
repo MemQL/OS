@@ -283,6 +283,10 @@ func TestStoreReportsRequireSalesAndBinding(t *testing.T) {
 	}
 	check(0)
 	granted = true
+	check(0) // No reporting provider.
+	r.canReport = func(_ context.Context, account, site, placement string) bool {
+		return account == acct && site == "web" && (placement == "production" || placement == "sandbox")
+	}
 	check(1)
 	s["previewBinding"] = map[string]any{"storeId": "two"}
 	check(2)

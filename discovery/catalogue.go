@@ -64,8 +64,23 @@ type App struct {
 	Check    Check
 	Tasks    []Binding
 }
+
+// Endpoint pins a dedicated handler to its declared authority. A new
+// method under the same provider cannot inherit a reviewed presentation.
+type Endpoint struct{ Method, Verb, Resource string }
+
+func (ep Endpoint) Matches(provider string, f *memql.Function) bool {
+	if f == nil || !f.IsBuiltin() || !f.Enabled || f.ServerOnly || ep.Method == "" || ep.Verb == "" || ep.Resource == "" ||
+		f.Executor != "integration."+provider+"."+ep.Method || f.RequiresCapability.Verb != ep.Verb || f.RequiresCapability.Resource != ep.Resource {
+		return false
+	}
+	args := f.BuiltinArgs
+	return args != nil && args.Profile == memql.BuiltinArgProfileObject && args.StringKey == "" && args.AdditionalProperties != nil && !*args.AdditionalProperties
+}
+
 type Binding struct {
-	Form *Form
+	Endpoint *Endpoint
+	Form     *Form
 	// OptionalPrevious names a verified optional string from an earlier
 	// result that only some installed versions of the contract accept.
 	OptionalPrevious string
@@ -176,6 +191,14 @@ func compile(a App, b Binding, f *memql.Function) (Task, string) {
 	}
 	if !f.Enabled || f.ServerOnly {
 		return Task{}, "internal or disabled"
+	}
+	if b.Endpoint != nil {
+		if b.Form != nil || b.Channel != "builtin" || !b.Endpoint.Matches(a.Provider, f) {
+			return Task{}, "reviewed handler changed"
+		}
+		if b.Effect == "" {
+			b.Effect = strings.TrimSpace(f.Description)
+		}
 	}
 	if b.Subject == "" || b.Intent == "" || b.Effect == "" || b.Shape == "" || len(b.Outputs) == 0 {
 		return Task{}, "incomplete task"

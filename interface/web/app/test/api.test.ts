@@ -447,3 +447,23 @@ test("MI3 cursor scoped read fails closed on a 401 followed by an unavailable re
     same(sent.length, 1, "no retry");
   }
 });
+
+test("section searches use quoted text and scoped long continuations only on the list read",()=>{
+ const filter='A "Title" %_ café';
+ const cursor="f."+"a".repeat(64)+"."+"x".repeat(128);
+ same(render("builtin","deployableSection",{searchKey:filter,after:cursor}),
+  'builtin deployableSection(searchKey: '+JSON.stringify(filter)+', after: "'+cursor+'")',"literal quoted term");
+ for(const [name,args] of [
+  ["deployableSection",{searchKey:"x".repeat(81)}],
+  ["deployableSection",{searchKey:"line\nbreak"}],
+  ["deployableSection",{searchKey:"allowed",after:cursor+"x"}],
+  ["deployableSection",{after:cursor}],
+  ["deployableChange",{searchKey:filter}],
+  ["deployableChange",{searchKey:"indigo"}],
+  ["deployableSection",{searchKey:"line\u2028break"}],
+ ] as const){
+  let refused=false;
+  try{render("builtin",name,args)}catch(e){refused=true;ok(!String(e).includes(filter),"term omitted from error")}
+  ok(refused,"unsafe transport");
+ }
+});

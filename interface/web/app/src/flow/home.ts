@@ -11,7 +11,7 @@ import { personLookOf } from "../ownlook";
 import { systemClock } from "../http/clock";
 import { VIEW_TIMEOUT_MS } from "../http/views";
 import { callEnd, makeFlow, type Core, type Flow } from "./flow";
-import apps from "../builtin/apps.json";
+import apps from "memql:routes";
 import { apiNotice } from "./refusal";
 
 /** The steps of os/home, in order: a view is drawn only when it has each, the cards' among them. */

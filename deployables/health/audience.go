@@ -206,7 +206,7 @@ func audienceWindows(rows []View, now time.Time, metric string, only int, cursor
 		}
 		sessions := map[string]seen{}
 		type keyAndLabel struct{ key, label string }
-		seenPages := map[keyAndLabel]bool{}
+		seenPages := map[keyAndLabel]int{}
 		seenSources := map[keyAndLabel]bool{}
 		ranks := map[string]observationBins{"sites": {}, "page-visitors": {}, "source-visitors": {}, "pages": {}, "sources": {}, "devices": {}, "browsers": {}, "systems": {}, "countries": {}}
 		for _, v := range rows {
@@ -226,8 +226,8 @@ func audienceWindows(rows []View, now time.Time, metric string, only int, cursor
 				if metric == "views" || metric == "visitors" && sessions[key].last.IsZero() || metric == "visits" && (sessions[key].last.IsZero() || at.Sub(sessions[key].last) > 30*time.Minute) {
 					ranks["sites"].add(v.site, j)
 				}
-			} else if page := (keyAndLabel{key, v.Page}); !seenPages[page] {
-				seenPages[page] = true
+			} else if page := (keyAndLabel{key, v.Page}); seenPages[page] == 0 {
+				seenPages[page] = j + 1 // one-based first interval
 				ranks["page-visitors"].add(v.Page, j)
 			}
 			prev := sessions[key]
@@ -272,6 +272,27 @@ func audienceWindows(rows []View, now time.Time, metric string, only int, cursor
 				if k == "pages" {
 					window.PageStart, window.PageTotal, window.NextPages = page.PageStart, page.PageTotal, page.NextPages
 				} else if page.PageTotal > 0 {
+					if page.PageStart == 0 {
+						// The tail covers many paths. Count a daily visitor once,
+						// in the first interval they opened any of those paths.
+						list := window.Ranks[k]
+						shown := make(map[string]bool, len(list)-1)
+						for _, r := range list[:len(list)-1] {
+							shown[r.Label] = true
+						}
+						first := map[string]int{}
+						for page, interval := range seenPages {
+							if !shown[page.label] && (first[page.key] == 0 || interval < first[page.key]) {
+								first[page.key] = interval
+							}
+						}
+						tail := &list[len(list)-1]
+						tail.Count = len(first)
+						clear(tail.Trend)
+						for _, interval := range first {
+							tail.Trend[interval-1]++
+						}
+					}
 					if page.NextPages != "" {
 						page.NextPages = "visitors." + page.NextPages
 					}
@@ -335,6 +356,16 @@ func AudienceReport(rows []View, now time.Time, metric string) (Summary, error) 
 	return audiencePage(rows, now, metric, "")
 }
 
+func observedIntervals(points []Bucket) int {
+	observed := 0
+	for _, p := range points {
+		if p.Value != nil {
+			observed++
+		}
+	}
+	return observed
+}
+
 func audiencePage(rows []View, now time.Time, metric, after string) (Summary, error) {
 	cursor, err := parseCursor(after)
 	if err != nil {
@@ -350,21 +381,24 @@ func audiencePage(rows []View, now time.Time, metric, after string) (Summary, er
 	result := audienceWindows(rows, now, metric, -1, cursor, nil)
 	for p, w := range result.Periods {
 		end := windowStart(now, w.ID).Add(-time.Nanosecond)
+		current := &result.Periods[p]
+		points := current.Series[0].Points
+		sample := Sampling{Unit: "day", Possible: len(points), PriorPossible: len(points), Observed: observedIntervals(points)}
+		switch w.ID {
+		case "day":
+			sample.Unit = "hour"
+		case "twelve-months":
+			sample.Unit = "month"
+		}
 		if len(rows) == 0 || rows[0].At.After(end) {
+			current.Sampling = &sample
 			continue
 		}
-		current := &result.Periods[p]
 		prior := audienceWindows(rows, end, metric, p, pageCursor{}, current.Ranks).Periods[p]
-		complete := true
-		for _, series := range []Measurement{current.Series[0], prior.Series[0]} {
-			for _, point := range series.Points {
-				if point.Value == nil {
-					complete = false
-					break
-				}
-			}
-		}
-		if complete {
+		sample.Previous = observedIntervals(prior.Series[0].Points)
+		if !sample.complete() {
+			current.Sampling = &sample
+		} else {
 			current.previous(prior)
 			for k := range current.Counters {
 				current.Counters[k].Before = prior.Counters[k].Value
@@ -453,7 +487,7 @@ func (s Store) readViews(ctx context.Context, account string, sites []string, me
 				}
 			}
 		}
-		return map[string]any{"summary": report, "coverage": "Consented visits across the websites on this page. Each website counts daily visitors separately.", "updated": views[len(views)-1].At.UTC().Format(time.RFC3339)}, nil
+		return map[string]any{"summary": report, "coverage": "Consented visits across the websites on this page. Each website counts daily visitors separately. Sources count visitors per source. Countries include only verified edge observations.", "updated": views[len(views)-1].At.UTC().Format(time.RFC3339)}, nil
 	}
 	return map[string]any{"summary": report, "updated": views[len(views)-1].At.UTC().Format(time.RFC3339), "coverage": "Consented page views only. Visitors count once per UTC day. A gap over 30 minutes starts a new visit. Blank periods have no observations. Countries include only verified edge observations."}, nil
 }

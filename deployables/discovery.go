@@ -11,10 +11,16 @@ import (
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/deployables/sites"
 	"github.com/MemQL/OS/discovery"
+	"github.com/MemQL/OS/pipelines"
 )
+
+func siteEndpoint(method string) *discovery.Endpoint {
+	return &discovery.Endpoint{Method: method, Verb: "read", Resource: "app:deployables"}
+}
 
 func init() {
 	discovery.Register(discovery.App{Protected: []discovery.Protected{
+		{ID: "registration", Title: "Add a repository to this account", Operations: "deployableSource", Check: registrationAllowed},
 		{ID: "domainGuidance", Title: "Review verification instructions for a domain", Operations: "customDomainDNSGuidance", Check: domainGuidanceAllowed},
 		{ID: "storeSetup", Title: "Configure storefront credentials", Operations: "shopifySandboxStoreEnsure shopifyStorefrontStoreEnsure shopifySandboxTokenSet shopifyStorefrontTokenSet", Check: storeSetupAllowed},
 		{ID: "storeOverrides", Title: "Manage per-store settings", Operations: "updateSiteStoreSettings", Check: storeOverridesAllowed},
@@ -29,33 +35,48 @@ func init() {
 		Tasks: []discovery.Binding{
 
 			{
-				Channel: "builtin", Operation: "deployableInventory",
+				Channel: "builtin", Operation: "deployableInventory", Endpoint: siteEndpoint("inventory"),
 				Subject: "website", Intent: "list",
-				Effect: "List websites visible in the current account.", Shape: "page",
+				Shape:   "page",
 				Inputs:  map[string]string{"accountId": discovery.Account, "after": discovery.Cursor, "metric": discovery.Person},
-				Outputs: []string{"records", "next"},
+				Outputs: []string{"records", "next", "canRegister"}, Variants: discovery.Options("metric", overviewMetrics),
 			},
 			{
-				Channel: "builtin", Operation: "deployableDetails",
+				Channel: "builtin", Operation: "deployableDetails", Endpoint: siteEndpoint("details"),
 				Subject: "website", Intent: "read",
-				Effect: "Read the selected website's placement and version.", Shape: "one", RequiresRecord: true,
+				Shape: "one", RequiresRecord: true,
 				Inputs:  map[string]string{"accountId": discovery.Account, "siteId": discovery.Record},
-				Outputs: []string{"id", "hostname", "sections", "status", "kind", "production", "sandbox", "domains"},
+				Outputs: []string{"id", "hostname", "sections", "status", "kind", "production", "sandbox", "domains", "healthAllowed", "historyAllowed", "reportPlacements", "latest", "source"},
 				Check:   siteAvailable,
 			},
-			{Channel: "builtin", Operation: "deployableHealth", Subject: "website reports", Intent: "read", Effect: "Read the selected website report for an authorized period.", Shape: "one", RequiresRecord: true,
+			{Channel: "builtin", Operation: "deployableHealth", Endpoint: siteEndpoint("health"), Subject: "website reports", Intent: "read", Shape: "one", RequiresRecord: true,
 				Inputs:  map[string]string{"accountId": discovery.Account, "siteId": discovery.Record, "metric": discovery.Person, "after": discovery.Cursor},
 				Outputs: []string{"summary", "coverage", "updated"}, Variants: reportOptions},
-			{Channel: "builtin", Operation: "deployableSection", OmitRedacted: "searchKey", Subject: "website section", Intent: "read", Effect: "Inspect the selected section and available changes.", Shape: "page", RequiresRecord: true,
-				Inputs:  map[string]string{"accountId": discovery.Account, "siteId": discovery.Record, "section": discovery.Person, "selection": discovery.Previous, "after": discovery.Cursor},
+			{Channel: "builtin", Operation: "deployableSection", Endpoint: siteEndpoint("section"), OmitRedacted: "searchKey", Subject: "website section", Intent: "read", Shape: "page", RequiresRecord: true,
+				Inputs:  map[string]string{"accountId": discovery.Account, "siteId": discovery.Record, "section": discovery.Person, "selection": discovery.Previous, "after": discovery.Cursor, "stage": discovery.Person},
 				Outputs: []string{"facts", "links", "records", "next", "revision"}, Variants: sectionOptions},
-			{Channel: "builtin", Operation: "deployableChange", Subject: "website change", Intent: "apply", Effect: "Confirm the reviewed change.", Shape: "one", RequiresRecord: true, Confirm: true,
+			{Channel: "builtin", Operation: "deployableChange", Endpoint: siteEndpoint("change"), Subject: "website change", Intent: "apply", Effect: "Confirm the reviewed change.", Shape: "one", RequiresRecord: true, Confirm: true,
 				Inputs:  map[string]string{"accountId": discovery.Account, "siteId": discovery.Record, "section": discovery.Fixed, "selection": discovery.Fixed, "operation": discovery.Fixed, "revision": discovery.Fixed, "field": discovery.Person, "entry": discovery.Person, "edits": discovery.Previous},
 				Outputs: []string{"id", "applied"}, Affects: []string{"deployableInventory", "deployableDetails", "deployableSection"}, Variants: changeOptions},
 		}})
 }
 
+func registrationAllowed(ctx context.Context, req discovery.Request) bool {
+	f, _ := req.Engine.Functions().Lookup("deployableSource")
+	if !siteEndpoint("source").Matches("packages", f) {
+		return false
+	}
+	p, ok := req.Engine.IntegrationByName("packages").(*publisher)
+	if !ok || req.Target.ID != "" || p.sources == nil {
+		return false
+	}
+	a := req.Session.Account
+	reader := p.inventoryFor(ctx, "v1:accounts:account:"+a.AccountID, req.Session.Person, false, []memql.PersonAccount{a})
+	return reader.canRegister()
+}
+
 type websiteFacts struct {
+	merchant            bool
 	sections            []string
 	storefront, sandbox bool
 	operator, owner     bool
@@ -94,6 +115,7 @@ func inspectWebsite(ctx context.Context, req discovery.Request) any {
 			return nil
 		}
 		facts.page = page
+		facts.merchant = reader.merchant(ctx, data)
 	}
 	return facts
 }
@@ -127,7 +149,15 @@ func sectionOptions(_ context.Context, r discovery.Request) []discovery.Variant 
 	for _, section := range f.sections {
 		options = append(options, section)
 	}
-	return []discovery.Variant{{Choices: map[string][]any{"section": options}}}
+	// Stage belongs only to a merchant's application list. It cannot be
+	// combined with a detail selection or used to search another section.
+	v := discovery.Variant{Choices: map[string][]any{"section": options}, Omit: []string{"stage"}}
+	if f.merchant && r.Target.Section == "applications" && r.Target.Selection == "" {
+		v.Omit = []string{"selection"}
+		v.Choices["section"] = []any{"applications"}
+		v.Choices["stage"] = []any{"ready", "approved", "rejected", "revoked"}
+	}
+	return []discovery.Variant{v}
 }
 
 // Ask the same read-only section planner used on confirmation. Never send
@@ -198,6 +228,12 @@ func changeOptions(ctx context.Context, r discovery.Request) []discovery.Variant
 // callbacks never become inputs. Confirmations re-plan the same revision.
 func reviewedSectionAction(page *operationPage, selection, key string, cmd operation) bool {
 	switch key {
+	case "runPipeline", "rerunPipeline", "rerunFailedPipeline", "cancelPipeline":
+		review, ok := cmd.fields["hosted"].(pipelines.HostedReview)
+		return page.Section == "tracking" && selection == "" && cmd.name == "" && ok && review.Fence != "" && review.Status.Allows(key)
+	case "notifyRead", "notifyAll", "notifyIssues", "notifyOff", "notifyEmail", "notifyStopEmail", "notifyDiscord", "notifyStopDiscord":
+		review, ok := cmd.fields["notifications"].(pipelines.NotificationReview)
+		return page.Section == "tracking" && selection == "" && cmd.name == "" && ok && review.Allows(key)
 	case "checkSource", "archiveSource", "restoreSource":
 		return page.Section == "tracking" && cmd.name == "" && cmd.fields["tracking"] != nil
 	case "cancelAnalysis":
@@ -230,18 +266,30 @@ func reviewedSectionAction(page *operationPage, selection, key string, cmd opera
 }
 
 var changeEffects = map[string]string{
-	"cancelAnalysis":  "Cancel your selected manual analysis after rechecking the branch.",
-	"checkSource":     "Check the upstream revision without starting a build.",
-	"archiveSource":   "Stop checks and new deployments for this package.",
-	"restoreSource":   "Resume source checks with automatic builds off.",
-	"discardAnalysis": "Discard the selected stale analysis after rechecking its branch.",
-	"grantVerified":   "Record that access was verified in the store.",
-	"grantFailed":     "Record an unsuccessful attempt to enable access.",
-	"grantRetry":      "Reopen the access check without changing the store.",
-	"removalVerified": "Record that access is absent in the store.",
-	"removalFailed":   "Record an unsuccessful attempt to remove access.",
-	"removalRetry":    "Reopen the removal check without changing the store.",
-	"pause":           "Take this website offline.", "resume": "Make this website public.", "promote": "Publish the staged version.",
+	"runPipeline":         "Queue a run of the reviewed pipeline without publishing.",
+	"rerunPipeline":       "Queue every step of this pipeline again.",
+	"rerunFailedPipeline": "Resume from the failed step after cleanup.",
+	"cancelPipeline":      "Request cancellation of this attempt and wait for cleanup.",
+	"notifyRead":          "Mark the displayed pipeline notices as read.",
+	"notifyAll":           "Receive all pipeline outcomes.",
+	"notifyIssues":        "Receive only failures and pending cleanup.",
+	"notifyOff":           "Turn off new pipeline notices and external delivery.",
+	"notifyEmail":         "Enable delivery to the approved email destination.",
+	"notifyStopEmail":     "Stop pipeline emails.",
+	"notifyDiscord":       "Enable delivery to the approved Discord destination.",
+	"notifyStopDiscord":   "Stop pipeline delivery to Discord.",
+	"cancelAnalysis":      "Cancel your selected manual analysis after rechecking the branch.",
+	"checkSource":         "Check the upstream revision without starting a build.",
+	"archiveSource":       "Stop checks and new deployments for this package.",
+	"restoreSource":       "Resume source checks with automatic builds off.",
+	"discardAnalysis":     "Discard the selected stale analysis after rechecking its branch.",
+	"grantVerified":       "Record that access was verified in the store.",
+	"grantFailed":         "Record an unsuccessful attempt to enable access.",
+	"grantRetry":          "Reopen the access check without changing the store.",
+	"removalVerified":     "Record that access is absent in the store.",
+	"removalFailed":       "Record an unsuccessful attempt to remove access.",
+	"removalRetry":        "Reopen the removal check without changing the store.",
+	"pause":               "Take this website offline.", "resume": "Make this website public.", "promote": "Publish the staged version.",
 	"configure": "Change a public production setting.", "configureTest": "Change a public sandbox setting.",
 	"open": "Enable intake for this section.", "close": "Disable intake for this section.",
 	"addDomain": "Reserve a domain for this website.", "removeDomain": "Stop serving the selected domain.",

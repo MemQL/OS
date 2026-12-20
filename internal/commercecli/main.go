@@ -57,15 +57,23 @@ func collect(ctx context.Context, rt http.RoundTripper, args []string, in io.Rea
 		return invalid
 	}
 	var token string
+	var references *bool
+	if *clientPair && key.Development && os.Getenv("MEMQL_COMMERCE_REFERENCES") == "on" {
+		references = new(bool)
+	}
 	if *clientPair {
-		token, err = exchange(ctx, rt, key.Domain, raw)
+		token, err = exchangeForRead(ctx, rt, key.Domain, raw, references)
 		if err != nil {
 			return err
 		}
 	} else {
 		token = strings.TrimSpace(string(raw))
 	}
-	data, err := commerce.Fetch(ctx, rt, key.Binding, token, time.Now())
+	fetch := commerce.Fetch
+	if references != nil && *references {
+		fetch = commerce.FetchDetailed
+	}
+	data, err := fetch(ctx, rt, key.Binding, token, time.Now())
 	if err != nil {
 		return err
 	}

@@ -7,6 +7,8 @@ export interface ReportPreference {
   period(): string | null;
   remember(period: string): void;
   visible(): boolean;
+  /** Subscribe only after a refresh falls due while the tab is hidden. */
+  whenVisible?(wake: () => void): () => void;
 }
 
 function formatIn(zone: string) {
@@ -21,6 +23,20 @@ export function windowOf(windows: unknown, period: string) {
   return Array.isArray(windows) && windows.length <= 5 ? windows.find(w=>w?.interval===period) : undefined;
 }
 
+// A daily point can include only one measured hour. Preserve the
+// resolution used by the report to decide if a comparison is available.
+function coverageNotice(value: unknown): string | undefined {
+  if (!value || typeof value!=="object") return;
+  const {unit,observed,possible,previous,priorPossible}=value as Record<string,unknown>;
+  const title=unit==="hour"?"Hours":unit==="day"?"Days":unit==="month"?"Months":"";
+  const valid=(count:unknown,limit:unknown)=>typeof count==="number" && typeof limit==="number" &&
+    Number.isSafeInteger(count) && Number.isSafeInteger(limit) && limit>0 && limit<=24*367 && count>=0 && count<=limit;
+  if (!title || !valid(observed,possible) || !valid(previous,priorPossible) ||
+      (observed===possible && previous===priorPossible)) return;
+  return title+" with measurements · "+observed+" of "+possible+" this period, "+
+    previous+" of "+priorPossible+" last period. Comparison needs both periods complete.";
+}
+
 export function reportFacts(windows: unknown, period: string, archived = false, zone = "UTC", metric = ""): Record<string,string> {
   const w = windowOf(windows,period);
   const date = formatIn(zone);
@@ -32,27 +48,44 @@ export function reportFacts(windows: unknown, period: string, archived = false, 
   const previous = instant(w.previousStart), end = instant(w.previousEnd);
   const observed = (metric && Array.isArray(w.measures) ?
     w.measures.find((m:{id?:string}) => m?.id === metric) : w.measures?.[0])?.points;
-  const sample = Array.isArray(observed) && observed.length ?
+  const notice = archived ? undefined : coverageNotice(w.sampling);
+  const sample = !notice && Array.isArray(observed) && observed.length ?
     " · " + observed.filter((p:{value?:number})=>Number.isFinite(p?.value)).length + " of " + observed.length + " intervals observed" : "";
   return {
     range: from + " – " + to + sample + (archived ? ". Completed days." : ". Latest interval in progress."),
-    comparison: w.comparable !== false && previous && end ? previous + " – " + end + " " + zone : archived ? "Two complete periods are unavailable for this measure." : "Waiting for observations across both periods.",
+    comparison: w.comparable !== false && previous && end ? previous + " – " + end + " " + zone : archived ? "Two complete periods are unavailable for this measure." : notice ?? "Waiting for observations across both periods.",
     refresh: archived ? "Fixed history" : period === "day" ? "Every 5 minutes while visible" : "Every 15 minutes while visible",
   };
 }
 
-export function overviewRows(records: Item[], windows:unknown, period:string, metric:string, filter:string) {
-  const sites = windowOf(windows,period)?.ranks?.sites;
-  const counts = new Map<string,number>();
+// Comparisons belong to the same label, with a complete interval on
+// both sides. Missing observations are never a zero-valued baseline.
+export function previousRank(w: ReturnType<typeof windowOf>, row: {before?:unknown}) {
+  const measure=w?.measures?.[0], points=measure?.points, prior=measure?.before;
+  const before=row.before;
+  if (w?.comparable===false || !Array.isArray(points) || !points.length || points.length>90 ||
+      !Array.isArray(prior) || prior.length!==points.length ||
+      ![points,prior].every(values=>values.every(p=>typeof p?.at==="string" && Number.isFinite(p.value))) ||
+      !Array.isArray(before) || before.length!==points.length ||
+      !before.every(n=>Number.isSafeInteger(n) && n>=0)) return;
+  return prior.map((p,j)=>({at:p.at as string,value:before[j] as number}));
+}
+
+export function overviewRows(records: Item[], windows:unknown, period:string, metric:string, filter:string): Item[] {
+  const w=windowOf(windows,period), sites=w?.ranks?.sites;
+  const counts = new Map<string,{count:number;previous?:number}>();
   if (Array.isArray(sites) && sites.length <= 50) {
     for (const site of sites) {
-      if (Number.isSafeInteger(site?.count) && site.count>0) counts.set(site.label,site.count);
+      if (Number.isSafeInteger(site?.count) && site.count>0) counts.set(site.label,{
+        count:site.count,previous:previousRank(w,site)?.reduce((sum,p)=>sum+p.value,0),
+      });
     }
   }
   const unit = metric==="views" ? "page views" : metric;
-  return records.filter(item=>filter==="all" || counts.has(item.id)).sort((a,b)=>(counts.get(b.id)??0)-(counts.get(a.id)??0)).map(item=>{
-    const n = counts.get(item.id);
-    return {...item,note:n ? n.toLocaleString("en")+" "+(n===1 ? unit.slice(0,-1) : unit) : "No observations"};
+  return records.filter(item=>filter==="all" || counts.has(item.id)).sort((a,b)=>(counts.get(b.id)?.count??0)-(counts.get(a.id)?.count??0)).map(item=>{
+    const {count:n,previous}=counts.get(item.id)??{};
+    return {...item,note:n ? n.toLocaleString("en")+" "+(n===1 ? unit.slice(0,-1) : unit) : "No observations",
+      marks:previous===undefined ? [] : ["Previously "+previous.toLocaleString("en")]};
   });
 }
 
@@ -87,4 +120,23 @@ export function rankValue(value:number,unit:string) {
   const whole=Math.trunc(Math.abs(value)/divisor).toLocaleString("en");
   const fraction=places ? "." + String(Math.abs(value)%divisor).padStart(places,"0") : "";
   return (value<0 ? "−":"")+match[1]+" "+whole+fraction;
+}
+
+// People are distinct within each period. Orders without an assigned buyer
+// remain a separate order count and cannot be summed into the buyer count.
+export function buyerFacts(w: Record<string, unknown>, zone: string): Record<string,string> {
+  const read = (o:unknown) => {
+    if (!o || typeof o!=="object") return;
+    const r=o as Record<string,number>;
+    return ["new","returning","unassigned"].every(k=>Number.isSafeInteger(r[k]) && r[k]!>=0) ? r : undefined;
+  };
+  const now=read(w.buyers), prev=w.comparable===true ? read(w.previousBuyers) : undefined;
+  const since=typeof w.buyerSince==="string"?Date.parse(w.buyerSince):NaN;
+  const formatter=formatIn(zone);
+  if (!now || !Number.isFinite(since) || !formatter) return {buyerhistory:"Buyer classification unavailable for this connection."};
+  const count=(id:string)=>String(now[id])+(prev?" · Previous "+prev[id]:"");
+  return {
+    buyerhistory:(w.complete===false?"Recorded dates only. ":"")+"New means first seen in the selected period. History starts "+formatter.format(new Date(since))+".",
+    newbuyers:count("new"), returningbuyers:count("returning"),guestorders:count("unassigned"),
+  };
 }

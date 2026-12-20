@@ -1389,6 +1389,13 @@
               "label": "Automatic refresh"
             }
           ],
+          "notices": [
+            {
+              "id": "registered",
+              "tone": "success",
+              "text": "Repository registered. New sources start with automatic builds off. Nothing was published."
+            }
+          ],
           "fields": [
             {
               "id": "overview",
@@ -1417,7 +1424,7 @@
             },
             {
               "id": "filter",
-              "label": "Website list",
+              "label": "Show",
               "kind": "choice",
               "required": false,
               "options": [
@@ -1428,12 +1435,26 @@
                 {
                   "id": "measured",
                   "label": "With observations"
+                },
+                {
+                  "id": "source-visitors",
+                  "label": "Sources by visitors"
+                },
+                {
+                  "id": "countries",
+                  "label": "Countries by visitors"
                 }
               ],
               "does": "filterSites"
             }
           ],
           "actions": [
+            {
+              "id": "register",
+              "label": "Add repository",
+              "weight": "secondary",
+              "does": "register"
+            },
             {
               "id": "next",
               "label": "Next",
@@ -1461,8 +1482,8 @@
           ],
           "collection": {
             "id": "records",
-            "label": "Websites",
-            "empty": "No websites match this selection.",
+            "label": "Results",
+            "empty": "No results for this selection.",
             "actions": [
               {
                 "id": "inspect",
@@ -1475,6 +1496,12 @@
                 "label": "Statistics",
                 "weight": "secondary",
                 "does": "traffic"
+              },
+              {
+                "id": "drill",
+                "label": "View trend",
+                "weight": "secondary",
+                "does": "drill"
               }
             ]
           },
@@ -1482,6 +1509,78 @@
             "id": "overview-history",
             "label": "Website statistics",
             "empty": "Select a measure to compare websites."
+          }
+        },
+        {
+          "id": "repository",
+          "title": "Add repository",
+          "lead": "Use the repository address without credentials. For a private repository, select a saved connection.",
+          "facts": [
+            {
+              "id": "account",
+              "label": "Account"
+            }
+          ],
+          "notices": [
+            {
+              "id": "invalid",
+              "tone": "problem",
+              "text": "Check the repository details and choose an available connection."
+            }
+          ],
+          "fields": [
+            {
+              "id": "package",
+              "label": "Package ID",
+              "kind": "text",
+              "required": true,
+              "validation": "packageId",
+              "autofill": "off",
+              "hint": "Use up to 64 letters, numbers, dashes or underscores."
+            },
+            {
+              "id": "url",
+              "label": "GitHub repository URL",
+              "kind": "text",
+              "required": true,
+              "validation": "repoUrl",
+              "autofill": "off",
+              "hint": "Use https://github.com/owner/repository without .git or a trailing slash."
+            },
+            {
+              "id": "branch",
+              "label": "Branch or tag",
+              "kind": "text",
+              "required": false,
+              "validation": "repoRef",
+              "autofill": "off",
+              "hint": "Leave blank to track the default branch."
+            },
+            {
+              "id": "connection",
+              "label": "Connection",
+              "kind": "choice",
+              "required": true
+            }
+          ],
+          "actions": [
+            {
+              "id": "prepare",
+              "label": "Review repository",
+              "weight": "primary",
+              "does": "prepare"
+            },
+            {
+              "id": "cancel",
+              "label": "Cancel",
+              "weight": "secondary",
+              "does": "cancel"
+            }
+          ],
+          "collection": {
+            "id": "registrations",
+            "label": "Your recent sources",
+            "empty": "No active repositories registered here."
           }
         },
         {
@@ -1580,7 +1679,59 @@
               "label": "Section"
             }
           ],
+          "fields": [
+            {
+              "id": "search",
+              "label": "Search",
+              "kind": "text",
+              "required": false,
+              "validation": "search",
+              "autofill": "off",
+              "hint": "Search by title or product. In the decision log, try an action or reason too. Up to 80 characters."
+            },
+            {
+              "id": "stage",
+              "label": "Stage",
+              "kind": "choice",
+              "required": false,
+              "options": [
+                {
+                  "id": "all",
+                  "label": "All applications"
+                },
+                {
+                  "id": "ready",
+                  "label": "Ready for review"
+                },
+                {
+                  "id": "approved",
+                  "label": "Approved"
+                },
+                {
+                  "id": "rejected",
+                  "label": "Rejected"
+                },
+                {
+                  "id": "revoked",
+                  "label": "Revoked"
+                }
+              ],
+              "does": "selectStage"
+            }
+          ],
           "actions": [
+            {
+              "id": "search",
+              "label": "Search",
+              "weight": "primary",
+              "does": "search"
+            },
+            {
+              "id": "clear",
+              "label": "Clear search",
+              "weight": "secondary",
+              "does": "clear"
+            },
             {
               "id": "parent",
               "label": "Back",
@@ -1766,16 +1917,15 @@
             {
               "id": "invalid",
               "tone": "problem",
-              "text": "Use the short ID of an existing store."
+              "text": "Choose a store from the list."
             }
           ],
           "fields": [
             {
               "id": "entry",
-              "label": "Store ID",
-              "kind": "text",
-              "required": true,
-              "validation": "storeId"
+              "label": "Store",
+              "kind": "choice",
+              "required": true
             }
           ],
           "actions": [
@@ -1796,11 +1946,27 @@
         {
           "id": "review",
           "title": "Review change",
-          "lead": "Confirm only after checking the website and the effect below.",
+          "lead": "Check the details and the effect before confirming.",
           "facts": [
             {
               "id": "hostname",
               "label": "Website"
+            },
+            {
+              "id": "account",
+              "label": "Account"
+            },
+            {
+              "id": "repository",
+              "label": "Repository and branch"
+            },
+            {
+              "id": "connection",
+              "label": "Connection"
+            },
+            {
+              "id": "subject",
+              "label": "Selected record"
             },
             {
               "id": "change",
@@ -1821,6 +1987,12 @@
               "label": "Confirm change",
               "weight": "primary",
               "does": "apply"
+            },
+            {
+              "id": "revise",
+              "label": "Edit repository",
+              "weight": "secondary",
+              "does": "revise"
             },
             {
               "id": "another",
@@ -2275,6 +2447,12 @@
           ],
           "actions": [
             {
+              "id": "reportbuyers",
+              "label": "Buyer breakdown",
+              "weight": "secondary",
+              "does": "reportbuyers"
+            },
+            {
               "id": "record",
               "label": "Back to details",
               "weight": "primary",
@@ -2296,12 +2474,203 @@
           "collection": {
             "id": "leaders",
             "label": "Top products",
-            "empty": "No product ranking available for this period."
+            "empty": "No product ranking available for this period.",
+            "actions": [
+              {
+                "id": "reportdetail",
+                "label": "View product",
+                "weight": "secondary",
+                "does": "reportdetail"
+              }
+            ]
           },
           "figures": {
             "id": "history",
             "label": "Trend",
             "empty": "Sales readings unavailable."
+          }
+        },
+        {
+          "id": "reportbuyers",
+          "title": "Buyer breakdown",
+          "facts": [
+            {
+              "id": "store",
+              "label": "Store"
+            },
+            {
+              "id": "range",
+              "label": "Period"
+            },
+            {
+              "id": "comparison",
+              "label": "Previous period"
+            },
+            {
+              "id": "buyerhistory",
+              "label": "Buyer history"
+            },
+            {
+              "id": "newbuyers",
+              "label": "New buyers"
+            },
+            {
+              "id": "returningbuyers",
+              "label": "Returning buyers"
+            },
+            {
+              "id": "guestorders",
+              "label": "Orders without a customer"
+            },
+            {
+              "id": "coverage",
+              "label": "Coverage"
+            }
+          ],
+          "fields": [
+            {
+              "id": "interval",
+              "label": "Period",
+              "kind": "choice",
+              "required": false,
+              "options": [
+                {
+                  "id": "day",
+                  "label": "24 hours"
+                },
+                {
+                  "id": "week",
+                  "label": "7 days"
+                },
+                {
+                  "id": "month",
+                  "label": "30 days"
+                },
+                {
+                  "id": "quarter",
+                  "label": "90 days"
+                },
+                {
+                  "id": "twelve-months",
+                  "label": "12 months"
+                }
+              ],
+              "does": "reportPeriod"
+            }
+          ],
+          "actions": [
+            {
+              "id": "reportback",
+              "label": "Back to store statistics",
+              "weight": "primary",
+              "does": "reportback"
+            },
+            {
+              "id": "reload",
+              "label": "Refresh",
+              "weight": "secondary",
+              "does": "reload"
+            },
+            {
+              "id": "home",
+              "label": "Home",
+              "weight": "quiet",
+              "does": "home"
+            }
+          ]
+        },
+        {
+          "id": "reportdetail",
+          "title": "Product performance",
+          "facts": [
+            {
+              "id": "selection",
+              "label": "Product"
+            },
+            {
+              "id": "store",
+              "label": "Store"
+            },
+            {
+              "id": "placement",
+              "label": "Destination"
+            },
+            {
+              "id": "zone",
+              "label": "Store time and currency"
+            },
+            {
+              "id": "range",
+              "label": "Period"
+            },
+            {
+              "id": "comparison",
+              "label": "Previous period"
+            },
+            {
+              "id": "coverage",
+              "label": "Coverage"
+            },
+            {
+              "id": "updated",
+              "label": "Last reading (UTC)"
+            }
+          ],
+          "fields": [
+            {
+              "id": "metric",
+              "label": "Metric",
+              "kind": "choice",
+              "required": false,
+              "options": [
+                {
+                  "id": "net",
+                  "label": "Net sales"
+                },
+                {
+                  "id": "gross",
+                  "label": "Gross sales"
+                },
+                {
+                  "id": "discounts",
+                  "label": "Discounts"
+                },
+                {
+                  "id": "reversals",
+                  "label": "Sales reversals"
+                },
+                {
+                  "id": "units",
+                  "label": "Net units sold"
+                }
+              ],
+              "does": "reportMetric"
+            }
+          ],
+          "actions": [
+            {
+              "id": "reportback",
+              "label": "Back to store statistics",
+              "weight": "primary",
+              "does": "reportback"
+            },
+            {
+              "id": "reload",
+              "label": "Refresh",
+              "weight": "secondary",
+              "does": "reload"
+            },
+            {
+              "id": "home",
+              "label": "Home",
+              "weight": "quiet",
+              "does": "home"
+            }
+          ],
+          "figures": {
+            "id": "producttrend",
+            "label": "Product trend",
+            "empty": "Product readings unavailable."
           }
         },
         {
@@ -2336,7 +2705,7 @@
           "actions": [
             {
               "id": "breakdowns",
-              "label": "Back to visitor statistics",
+              "label": "Back to statistics",
               "weight": "primary",
               "does": "breakdowns"
             },

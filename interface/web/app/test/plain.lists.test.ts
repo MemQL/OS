@@ -671,7 +671,8 @@ test("a short collection shrinks back to its viewport after a long list", () => 
     { id: "c", label: "From this website in the latest 51 visible submissions", note: "1", off: ["choose", "older", "newest"] },
     { id: "d", label: "Close wholesale intake", note: "Changes intake for the bound production store. Existing submissions and declared fields are preserved.", off: ["older", "newest"] },
   ];
-  const short = { ...stateAt("section"), items, facts: { hostname: "public-store.example.test", category: "Wholesale intake" } };
+  // Wholesale intake has neither application stages nor review search.
+  const short = { ...stateAt("section"), items, off: ["field.stage","field.search","search","clear"], facts: { hostname: "public-store.example.test", category: "Wholesale intake" } };
   const long = { ...short, items: Array.from({length: 28}, (_, i) => ({ ...items[i % 4]!, id: String(i) })) };
   const frame = document.createElement("div");
   frame.style.cssText = "width:1512px;height:807px;overflow:auto";
@@ -701,5 +702,44 @@ test("a short collection shrinks back to its viewport after a long list", () => 
   } finally {
     drawing.destroy();
     frame.remove();
+  }
+});
+
+test("a searchable section draws its optional search without spelling or autofill", () => {
+  try {
+    const view = viewOf("deployables/sites", 0, "blueprint", "neutral");
+    const { host } = drawAt(view, { ...stateAt("section"), off:["field.stage"], values: { search: "Blue" } }, 390);
+    const input = host.querySelector<HTMLInputElement>('input[name="search"]');
+    ok(input, "missing list search");
+    same(input.value, "Blue", "applied search");
+    same(input.autocomplete, "off", "autocomplete");
+    same(input.spellcheck, false, "spellcheck");
+    same(input.getAttribute("autocorrect"), "off", "autocorrect");
+    same(input.required, false, "optional");
+    ok(host.querySelector('[data-action="search"]') && host.querySelector('[data-action="clear"]'), "missing actions");
+    ok(host.scrollWidth <= host.clientWidth, "mobile fit");
+  } finally {
+    unstage();
+  }
+});
+
+test("the generated application stage selector is usable at phone width and on a desk", () => {
+  const view = viewOf("deployables/sites", 0, "blueprint", "neutral");
+  for (const width of [375, 1280]) {
+    try {
+      const { host, acts } = drawAt(view, {
+        ...stateAt("section"), off:["field.search","search","clear"], values:{stage:"all"},
+        facts:{hostname:"store.example.test",category:"Wholesale applications"},
+      }, width);
+      const options = own<HTMLInputElement>(host, 'input[type="radio"]');
+      same(options.map(o=>o.value), ["all","ready","approved","rejected","revoked"], "stages");
+      same(options[0]!.checked, true, "selected stage");
+      same(host.querySelector('input[name="search"]'), null, "no free-text search");
+      ok(host.scrollWidth <= host.clientWidth, "stage selector fits");
+      options[1]!.click();
+      same(acts.map(a=>[a.does,a.values.stage]), [["selectStage","ready"]], "one read on choice");
+    } finally {
+      unstage();
+    }
   }
 });

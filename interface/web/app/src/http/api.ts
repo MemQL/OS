@@ -1,9 +1,11 @@
 // The instance's API over HTTP, as the signed-in person: one POST of a call's
 // text with the access token, never the browser's cookies. The text is put
-// together from names and values that need no escaping, but for a welcome's
-// taste and picks, which are JSON texts written as JSON string literals;
-// anything else is refused before a request is made. The answers' shapes are those the API was
+// together from restricted names and values. A welcome's taste and picks
+// and a section's literal search are quoted as JSON strings. Anything else
+// is refused before a request is made. The answers' shapes are those the API was
 // seen to give (research r6, section B4).
+import { repositoryURL } from "../repository";
+import { searchText, searchCursor } from "../search";
 import { PROTOCOL_CODES, type ApiOutcome, type ApiPort, type ProtocolCode, type Result } from "../ports";
 
 /** How long a call may take before it is unreachable, in milliseconds. */
@@ -69,6 +71,16 @@ export function render(kind: "builtin" | "query", name: string, args?: Record<st
   if (!NAME.test(name)) throw new Error("an operation's name the API port would have to escape");
   const parts = Object.entries(args ?? {}).map(([key, value]) => {
     if (kind === "builtin" && name === "interfaceChanges" && key === "page" && validCursor(value)) return 'page: "' + value + '"';
+    if (key === "repoUrl") {
+      if (kind !== "builtin" || name !== "deployableSource" || !repositoryURL(value)) throw new Error("invalid repository URL");
+      return `repoUrl: "${value}"`;
+    }
+    const section = kind === "builtin" && name === "deployableSection";
+    if (key === "searchKey") {
+      if (!section || !searchText(value) || !value.trim()) throw new Error("invalid list search");
+      return `searchKey: ${JSON.stringify(value)}`;
+    }
+    if (section && key === "after" && args?.searchKey && searchCursor(value)) return `after: "${value}"`;
     if (kind === "builtin" && name === "interfaceLookPreview" && key === "instruction") {
       if (typeof value !== "string" || !/^[A-Za-z0-9_-]{1,683}$/.test(value)) throw new Error("invalid appearance instruction");
       return `instruction: "${value}"`;

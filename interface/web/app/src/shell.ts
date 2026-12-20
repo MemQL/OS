@@ -4,7 +4,7 @@ export function loadOwnership(): Promise<typeof import("./flow/ownership")> {
   return import(url);
 }
 
-import apps from "./builtin/apps.json";
+import apps from "memql:routes";
 // The page's shell: it shows the screen the address names, keeps the session
 // in memory, and hands a signed-in person to the page with the way to the
 // signed-out screen. A first visit to / with no session opens with the

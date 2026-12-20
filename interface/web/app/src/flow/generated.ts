@@ -4,24 +4,35 @@ import type { ApiPort } from "../ports";
 import type { Item } from "../state";
 import type { Flow } from "./flow";
 import type { FlowOptions } from "./home";
-import type models from "../builtin/apps.json";
+import { connections, proposal, type Registration } from "./registration";
+import type { Route } from "memql:routes";
+import models from "../builtin/apps.json";
 
-import {overviewRows, periods, rankValue, reportFacts, reportFigures as figures, windowOf, type ReportPreference} from "./statistics";
+import {buyerFacts, overviewRows, periods, previousRank, rankValue, reportFacts, reportFigures as figures, windowOf, type ReportPreference} from "./statistics";
 
 type Model = (typeof models)[number];
 type Page = "inventory" | "details" | "section" | "statistics" | "report";
 const valid = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9_.-]{1,128}$/.test(v);
 
 export function generatedFlow(
-  { makeFlow, textProblem, accountIdOf, systemClock }: typeof generatedRuntime,
-  model: Model,
+  { makeFlow, textProblem, searchCursor, accountIdOf, systemClock }: typeof generatedRuntime,
+  route: Route,
   api: ApiPort,
   ends: { ownHost?: string; leave?(address: string): void; openHome(): void; signOut(): unknown },
   options: FlowOptions & {reports?:ReportPreference} = {},
 ): Flow {
+  const match = models.find(m => m.path === route.path && m.screen === route.screen && m.inventory === route.inventory);
+  // A stale module must never run a different app on the same path.
+  if (!match) return makeFlow(options.clock ?? systemClock, "problem", ["problem"], async (_, action) => {
+    if (action === "home" || action === "load") ends.openHome();
+  });
+  const model: Model = match;
   const report = model.report;
+  let registration: Registration | undefined;
+  let product="", storeMetric="", buyers=false;
+  const productKeys=new Map<string,string>();
   let placements:string[] = [], placement = "", reportMetric = report.metrics[0]!.id, rank = report.ranks[0]!.id;
-  let anchor = "", more = "";
+  let anchor = "", more = "", search = "", stage = "";
   const clock = options.clock ?? systemClock;
   let source = "live", livePeriod = "week";
   let period = "week", overview = "list", line = "", continuation = "";
@@ -34,7 +45,14 @@ export function generatedFlow(
     if (stopped || source === "history") return;
     cancelRefresh = clock.after(watch ? 15000 : period==="day" ? 300000 : 900000,()=>{
       if (stopped) return;
-      if (options.reports && !options.reports.visible()) return schedule(watch);
+      if (options.reports && !options.reports.visible()) {
+        if (!options.reports.whenVisible) return schedule(watch);
+        cancelRefresh = options.reports.whenVisible(() => {
+          cancelRefresh();
+          if (!stopped) void flow.act("reload");
+        });
+        return;
+      }
       void flow.act("reload");
     });
   };
@@ -43,13 +61,13 @@ export function generatedFlow(
   const trends = new Map<string, { at:string; value:number|null }[]>();
   const comparisons = new Map<string, { at:string; value:number }[]>();
   let pageNext = "", pageStart = 0;
-  const ranked = (): Item[] => {
+  const ranked = (kind=dimension): Item[] => {
     pageNext = "";
     pageStart = 0;
     trends.clear(); comparisons.clear();
     if (!Array.isArray(rankings)) return [];
     const window = windowOf(rankings,period);
-    const data = window?.ranks?.[dimension], points = window?.measures?.[0]?.points;
+    const data = window?.ranks?.[kind], points = window?.measures?.[0]?.points;
     if (!Array.isArray(data) || data.length > 100) return [];
     const rows:Item[] = data.flatMap((x,i) => {
       if (typeof x?.label !== "string" || x.label.length > 100 || !Number.isSafeInteger(x.count) || x.count <= 0) return [];
@@ -58,28 +76,23 @@ export function generatedFlow(
           Array.isArray(x.trend) && x.trend.length === points.length &&
           x.trend.every((n:unknown) => typeof n === "number" && Number.isSafeInteger(n) && n >= 0) &&
           x.trend.reduce((a:number,b:number) => a+b, 0) === x.count) {
-        const prior = window?.measures?.[0]?.before;
-        if (Array.isArray(prior) && prior.length === points.length &&
-            prior.every(p => typeof p?.at === "string" && Number.isFinite(p.value)) &&
-            Array.isArray(x.before) && x.before.length === points.length &&
-            x.before.every((n:unknown) => typeof n === "number" && Number.isSafeInteger(n) && n >= 0)) {
-          comparisons.set(id, prior.map((p,j) => ({ at:p.at, value:x.before[j] })));
-        }
+        const prior = previousRank(window,x);
+        if (prior) comparisons.set(id,prior);
         trends.set(id, points.map((p,j) => ({ at:p.at, value:x.trend[j] || (p.value == null ? null : 0) })));
       }
       const earlier=comparisons.get(id)?.reduce((n,p)=>n+p.value,0);
-      const unit=dimension==="pages" ? "views" : dimension==="sources" ? "visits" : "visitors";
+      const unit=kind==="pages" ? "views" : kind==="sources" ? "visits" : "visitors";
       const marks=[x.count===1 ? unit.slice(0,-1) : unit];
       if (earlier !== undefined) marks.push("Previously "+earlier.toLocaleString("en"));
       return [{id,label:x.label,note:String(x.count),marks,off:["pagesnext","pagesfirst",...(trends.has(id) ? [] : ["drill"])]}];
     });
-    const paging=dimension==="page-visitors" ? window.visitorPages : window;
-    if ((dimension==="pages" || dimension==="page-visitors") && Number.isSafeInteger(paging?.pageTotal) && paging.pageTotal > 100 && paging.pageTotal<=250000) {
+    const paging=kind==="page-visitors" ? window.visitorPages : window;
+    if ((kind==="pages" || kind==="page-visitors") && Number.isSafeInteger(paging?.pageTotal) && paging.pageTotal > 100 && paging.pageTotal<=250000) {
       const start=paging.pageStart??0;
       if(!Number.isSafeInteger(start) || start<0 || start>=paging.pageTotal || start%99!==0)return [];
       pageStart=start;
       const next=paging.nextPages;
-      if (valid(next) && next.startsWith((dimension==="page-visitors"?"visitors.":"")+period+"."+(start+99)+".") && start+99<paging.pageTotal)pageNext=next;
+      if (valid(next) && next.startsWith((kind==="page-visitors"?"visitors.":"")+period+"."+(start+99)+".") && start+99<paging.pageTotal)pageNext=next;
       if (pageNext || pageStart) {
         const summary=rows.at(-1);
         if(summary?.label==="Other pages" && !pageStart){
@@ -96,16 +109,31 @@ export function generatedFlow(
     }
     return rows;
   };
+  const breakdown = () => filter==="source-visitors" || filter==="countries";
+  const inventoryRows = (): Item[] => {
+    if (breakdown()) {
+      // Rank indices and site IDs occupy separate namespaces, even if
+      // their text matches. Never route a breakdown to a site action.
+      return ranked(filter).map(r=>({...r,off:[...r.off??[],"inspect","traffic"]}));
+    }
+    const sites=overview==="list" ? records : overviewRows(records,rankings,period,overview,filter);
+    return sites.map(r=>({...r,off:["drill"]}));
+  };
   let category = "",
     selection = "",
     revision = "",
     pending = "";
   let inputs: Record<string, string> = {};
+  let destinations: {id:string;label:string}[] = [];
   type Edit = {field:string; entry:string} | {field:string; remove:true};
   let edits:Edit[] = [];
   let removing = false;
   const groups = new Map<string, Item[]>();
   let choosing = false;
+  const availableSections = new Set<string>();
+  let related: { section: string; selection: string } | undefined;
+  let returnTo: { section: string; selection: string; anchor: string } | undefined;
+  let subject = "";
   const commands = new Map<string, Item>();
   const links = new Map<string, string>();
   let id = "",
@@ -119,41 +147,52 @@ export function generatedFlow(
     ["loading"],
     async (core, does, values, item) => {
       const state = core.state();
-      const at = state.step;
+      // A rank number can identify a different source after a fresh read.
+      // Reopen only an unambiguous match on the same period and page.
+      const refreshTrend = state.step==="trend" && does==="reload";
+      const previousPeriod = period, previousPage = pageStart;
+      if (refreshTrend) does="breakdowns";
+      const backToOverview = state.step==="trend" && does==="breakdowns" && !id;
+      const at = backToOverview ? "inventory" : state.step;
+      if (backToOverview) does="reload";
       if (does === "home" && at !== "loading") { cancelRefresh(); return ends.openHome(); }
       const accountReport = at === "inventory" && overview !== "list";
-      const audience = at === "audience";
-      if (at === "report" && does === "selectCounter") {
+      // A trend can stay open across account or grant changes. Return via
+      // the same scoped read as Refresh, retaining only the offered cursor.
+      const returning = at === "trend" && does === "breakdowns";
+      const audience = at === "audience" || returning;
+      if (returning) does = "reload";
+      if ((at === "report" || at === "reportdetail") && does === "selectCounter") {
         does = "reportMetric";
         values = {metric:values.counter ?? ""};
       }
-      if (at === "inventory" && does === "filterSites" && ["all","measured"].includes(values.filter ?? "")) {
+      if (at === "inventory" && does === "filterSites" && ["all","measured","source-visitors","countries"].includes(values.filter ?? "")) {
         filter=values.filter!;
-        if (!accountReport && filter==="measured") {
+        if (!accountReport && filter!=="all") {
           does="selectOverview";
           values={overview:model.audience[0]!.id};
         } else {
-          core.show({items:accountReport ? overviewRows(records,rankings,period,overview,filter) : records});
+          core.show({items:inventoryRows()});
           return core.go(at,undefined,{overview,filter});
         }
       }
-      if (does === "drill" && audience && item) {
-        const row = state.items?.find(x => x.id === item), points = trends.get(item);
+      const showTrend = (row: Item | undefined) => {
+        const facts = core.state().facts;
+        const points = row && trends.get(row.id);
         if (!row || !points) return;
-        const category = model.dimensions.find(d => d.id === dimension)!.label;
+        const kind = audience ? dimension : filter;
+        const category = model.dimensions.find(d => d.id === kind)!.label;
         const range: Record<string,string> = {day:"24 hours", week:"7 days",month:"30 days",quarter:"90 days","twelve-months":"12 months"};
-        const before = comparisons.get(item);
-        cancelRefresh();
-        const series = [{id:dimension, label:row.label, points, before}];
-        const counters = [{id:dimension, label:category, value:Number(row.note), before:before?.reduce((n,p)=>n+p.value,0)}];
-        core.show({items:[], facts:{...state.facts,category,result:row.label,range:state.facts?.range ?? range[period]!,comparison:before ? state.facts?.comparison ?? "" : "No comparable prior observations for this selection."},pieces:{figures:{period,periods:[{id:period,counters,series}]}}});
+        const before = comparisons.get(row.id);
+        const series = [{id:kind, label:row.label, points, before}];
+        const counters = [{id:kind, label:category, value:Number(row.note), before:before?.reduce((n,p)=>n+p.value,0)}];
+        core.show({items:[], facts:{...facts,category,result:row.label,range:facts?.range ?? range[period]!,comparison:before ? facts?.comparison ?? "" : "No comparable prior observations for this selection."},pieces:{figures:{period,periods:[{id:period,counters,series}]}}});
         core.go("trend");
-        return;
-      }
-      if (does === "breakdowns" && at === "trend") {
         schedule();
-        core.show({items:ranked(),facts:{...state.facts,...reportFacts(rankings,period,source === "history")},pieces:{figures:figures({windows:rankings},period)}});
-        core.go("audience",undefined,{metric,dimension,source});
+        return true;
+      };
+      if (does === "drill" && (audience || (accountReport && breakdown())) && item) {
+        showTrend(state.items?.find(x=>x.id===item));
         return;
       }
       let requestedLine = "";
@@ -180,7 +219,7 @@ export function generatedFlow(
           try { if (source === "live") options.reports?.remember(period); } catch { /* Tab-only preferences still work. */ }
           schedule();
           core.show({facts:{...state.facts,...reportFacts(rankings,period,source === "history")},pieces:{figures:{...current,period}},
-            ...(audience ? {items:ranked()} : accountReport ? {items:overviewRows(records,rankings,period,overview,filter)} : {})});
+            ...(audience ? {items:ranked()} : accountReport ? {items:inventoryRows()} : {})});
         }
         return;
       }
@@ -201,7 +240,7 @@ export function generatedFlow(
         if (at === "edit"
           ? textProblem("settingName", field) || edits.some(e=>e.field===field) || edits.length>=8 ||
             (!removing && textProblem("publicValue", entry)) || (removing && (entry || values.mode!=="remove"))
-          : textProblem(at === "domain" ? "hostname" : "storeId", entry)) {
+          : at === "domain" ? textProblem("hostname", entry) : !destinations.some(o=>o.id===entry)) {
           core.go(at, { id: "invalid" }, values);
           return;
         }
@@ -209,8 +248,8 @@ export function generatedFlow(
           edits.push(removing ? {field,remove:true} : {field,entry});
           inputs = edits.length===1 && !removing ? {field,entry} : {edits:JSON.stringify(edits)};
         } else inputs = {entry};
-        const input = edits.length ? edits.map(e=>"remove" in e ? "Remove " + e.field : e.field + " = " + e.entry).join(" · ") : entry;
-        core.show({ facts: { ...state.facts, input },heldFields:[],off:edits.length && edits.length < 8 ? [] : ["another"] });
+        const input = edits.length ? edits.map(e=>"remove" in e ? "Remove " + e.field : e.field + " = " + e.entry).join(" · ") : at==="value" ? destinations.find(o=>o.id===entry)!.label : entry;
+        core.show({ facts: { ...state.facts, input },heldFields:[],off:edits.length && edits.length < 8 ? ["revise"] : ["another","revise"] });
         core.go("review",undefined,{});
         return;
       }
@@ -218,11 +257,17 @@ export function generatedFlow(
       let page: Page;
       let section = category,
         detail = selection;
-      if (does === "choose" && at === "section" && item && state.items?.some((x) => x.id === item)) {
+      if (does === "choose" && at === "section" && item === ":related" && related && state.items?.some(x=>x.id===item)) {
+        returnTo = {section:category, selection, anchor};
+        section = related.section;
+        detail = related.selection;
+        anchor = "";
+      } else if (does === "choose" && at === "section" && item && state.items?.some((x) => x.id === item)) {
         const group = groups.get(item);
         if (group) {
           choosing = true;
-          core.show({items:group, facts:{...state.facts, category:"Choose a reason"}});
+          const items = subject ? [{id:":subject",label:"Selected record",note:subject,off:["choose","older","newest"]},...group] : group;
+          core.show({items, facts:{...state.facts, category:"Choose a reason"}});
           core.go("section");
           return;
         }
@@ -245,7 +290,9 @@ export function generatedFlow(
           edits = [];
           removing = false;
           const editor = model.editors.find((x) => x.id === pending);
-          core.show({ facts: { hostname: state.facts?.hostname ?? "", change: action.label, effect: action.note ?? "" }, items: [], off:["another"], heldFields:[] });
+          const choosingStore=editor && !editor.pair && editor.kind!=="domain";
+          if(choosingStore && !destinations.length) return;
+          core.show({ options:choosingStore ? {entry:destinations} : {}, facts: { hostname: state.facts?.hostname ?? "", ...(subject ? {subject} : {}), change: action.label, effect: action.note ?? "" }, items: [], off:["another","revise"], heldFields:[] });
           core.go(editor ? (editor.pair ? "edit" : editor.kind === "domain" ? "domain" : "value") : "review",undefined,editor?.pair ? {mode:"set",field:"",entry:""} : {});
           return;
         }
@@ -253,7 +300,16 @@ export function generatedFlow(
       let target = id,
         cursor = after,
         selected = metric;
-      if (does === "load" && (at === "loading" || at === "problem")) {
+      // Account-level registration uses the inventory scope, even when
+      // there is no website. It is never a website change operation.
+      const registering = (at === "inventory" && does === "register" && !state.off?.includes("register")) ||
+        (at === "repository" && (does === "prepare" || does === "cancel")) ||
+        (at === "review" && registration && ["revise","apply","cancel"].includes(does));
+      const draft = at === "repository" && does === "prepare" ? proposal(state, values, textProblem) : registration;
+      if (registering) {
+        if (does === "prepare" && !draft) return core.go(at, {id:"invalid"});
+        page = "inventory";
+      } else if (does === "load" && (at === "loading" || at === "problem")) {
         page = "inventory";
         target = cursor = "";
         overview = "list";
@@ -267,18 +323,41 @@ export function generatedFlow(
         overview=values.overview!;
         if (overview==="list") filter="all";
         page="inventory";
-      } else if (does === "traffic" && at==="inventory" && item && state.items?.some(x=>x.id===item)) {
+      } else if (does === "traffic" && at==="inventory" && !breakdown() && item && state.items?.some(x=>x.id===item)) {
         page="statistics";
         selected=overview==="list" ? visitorMetric : overview;
         target=item;
-      } else if (does === "inspect" && at === "inventory" && item && state.items?.some((x) => x.id === item)) {
+      } else if (does === "inspect" && at === "inventory" && !breakdown() && item && state.items?.some((x) => x.id === item)) {
         page = "details";
         target = item;
       } else if (does === "report" && at === "details" && placements.length && !state.off?.includes("report")) {
+        product="";buyers=false;
         placement = placements[0]!;
         reportMetric = report.metrics[0]!.id;
         rank = report.ranks[0]!.id;
         page = "report";
+      } else if(at==="report" && does==="reportbuyers") {
+        buyers=true;
+        page="report";
+      } else if(at==="reportbuyers"){
+        if(does==="reportback")buyers=false;
+        else if(does==="reportPeriod" && report.periods.some(r=>r.id===values.interval)){
+          period=values.interval!;
+          try{options.reports?.remember(period);}catch{ /* Optional preference. */ }
+        }else if(does!=="reload")return;
+        page="report";
+      } else if(at==="report" && does==="reportdetail") {
+        const key=item && productKeys.get(item);
+        if(!key || !state.items?.some(row=>row.id===item)) return;
+        product=key;
+        storeMetric=reportMetric;
+        reportMetric=report.detailMetrics.includes(storeMetric)?storeMetric:report.detailMetrics[0]!;
+        page="report";
+      } else if(at==="reportdetail"){
+        if(does==="reportback"){product="";reportMetric=storeMetric;}
+        else if(does==="reportMetric" && values.metric && report.detailMetrics.includes(values.metric)) reportMetric=values.metric;
+        else if(does!=="reload")return;
+        page="report";
       } else if (at==="report" && does==="record") {
         page="details";
       } else if (at==="report") {
@@ -301,16 +380,33 @@ export function generatedFlow(
         target = "";
       } else if (does === "explore" && at === "details" && item && state.items?.some((x) => x.id === item)) {
         page = "section";
-        anchor = more = "";
+        stage = search = anchor = more = "";
         section = item;
         detail = "";
+      } else if (at === "section" && !selection && does === "selectStage" && stage &&
+          model.sections.find(s=>s.id===category)?.stages?.some(s=>s.id===values.stage)) {
+        stage = values.stage!;
+        anchor = more = "";
+        page = "section";
+      } else if (at === "section" && !selection && (does === "search" || does === "clear")
+          && model.sections.some(s=>s.id===category && s.search)) {
+        const term = does === "search" ? values.search ?? "" : "";
+        if (textProblem("search",term)) return;
+        search = term.trim();
+        anchor = more = "";
+        page = "section";
       } else if (at === "section" && !selection && model.sections.some(s=>s.id===category && s.detail) && ((does==="older" && more) || (does==="newest" && anchor))) {
         anchor=does==="older" ? more : "";
         page="section";
-      } else if (does === "choose" && at === "section" && detail !== selection) page = "section";
+      } else if (does === "choose" && at === "section" && (detail !== selection || section !== category)) page = "section";
       else if (does === "parent" && at === "section") {
         page = detail ? "section" : "details";
-        if (!choosing) detail = "";
+        if (!choosing && returnTo) {
+          section = returnTo.section;
+          detail = returnTo.selection;
+          anchor = returnTo.anchor;
+          returnTo = undefined;
+        } else if (!choosing) detail = "";
       } else if (does === "cancel" && (at === "review" || at === "edit" || at === "value" || at === "domain")) page = "section";
       else if (does === "apply" && at === "review" && pending && revision) page = "details";
       else if ((does === "measure" && at === "details") || (does === "health" && audience && !state.off?.includes("health"))) {
@@ -340,6 +436,7 @@ export function generatedFlow(
       } else return;
 
       await core.run(async ({ live }) => {
+        registration = undefined;
         cancelRefresh();
         if (page !== "statistics" && source === "history") {
           source = "live";
@@ -351,13 +448,24 @@ export function generatedFlow(
         records=[];
         choosing = false;
         groups.clear();
+        related = undefined;
+        subject = "";
+        if (page !== "section") {
+          stage = search = "";
+          availableSections.clear();
+          returnTo = undefined;
+        }
+        productKeys.clear();
         rankings = null;
         trends.clear(); comparisons.clear();
         edits = [];
         removing = false;
-        core.show({ facts: {}, items: [], pieces: {}, off: [],heldFields:[] });
-        core.go("loading");
+        destinations=[];
+        core.show({ facts: {}, items: [], pieces: {}, options: {}, off: [],heldFields:[] });
+        core.go("loading",undefined,{});
         const fail = (kind: string) => {
+          stage = search = anchor = more = "";
+          returnTo = undefined;
           id = next = after = scope = "";
           if (kind === "signedOut") {
             void ends.signOut();
@@ -370,15 +478,58 @@ export function generatedFlow(
         if (mine.kind !== "rows" || mine.rows.length !== 1) return fail(mine.kind);
         const accountId = accountIdOf(mine.rows);
         if (!valid(accountId) || (does !== "load" && accountId !== scope)) return fail("refused");
+        if (registering && does !== "cancel") {
+          if (stopped) return;
+          const accounts = mine.rows[0]?.accounts;
+          if (!Array.isArray(accounts) || !accounts.some(a => a?.accountId === accountId)) return fail("refused");
+          const { operation, public: publicLabel, title, effect, defaultBranch } = model.registration;
+          const asking = does === "register" || does === "revise";
+          const request: Record<string, string> = { accountId };
+          if (!asking) {
+            if (!draft) return fail("refused");
+            Object.assign(request, draft.args);
+            if (does === "apply") request.revision = draft.revision;
+          }
+          const answer = await api.call(operation, request);
+          if (!live() || stopped) return;
+          if (answer.kind !== "rows" || answer.rows.length !== 1) return fail(answer.kind);
+          const reply = answer.rows[0]!;
+          if (asking) {
+            const connection = connections(reply.connections, publicLabel);
+            const fields = draft?.args;
+            if (!connection || (draft && !connection.some(c => c.id === (fields?.connection ?? "") && c.label === draft.label)))
+              return fail("refused");
+            const recent = reply.recent ?? [];
+            if (!Array.isArray(recent) || recent.length > 5 || recent.some(r => !valid(r?.id) || typeof r.automatic !== "boolean"))
+              return fail("refused");
+            core.show({ options: { connection }, facts: { account: accountId },
+              items: recent.map(r => ({id: r.id, label: r.id, note: r.automatic ? "Automatic builds on" : "Automatic builds off"})) });
+            return core.go("repository", undefined, { package: fields?.packageId ?? "", url: fields?.repoUrl ?? "",
+              branch: fields?.repoRef ?? "", connection: fields?.connection ?? "" });
+          }
+          if (!draft || reply.packageId !== draft.args.packageId) return fail("refused");
+          if (does === "prepare") {
+            const { packageId, repoUrl, repoRef } = draft.args;
+            if (reply.repoUrl !== repoUrl || reply.repoRef !== (repoRef ?? "") || reply.connectionLabel !== draft.label ||
+                typeof reply.revision !== "string" || !/^[a-f0-9]{64}$/.test(reply.revision)) return fail("refused");
+            registration = { ...draft, revision: reply.revision };
+            core.show({ facts: { account: accountId, repository: repoUrl + " · " + (repoRef || defaultBranch),
+              connection: draft.label, change: title + " · " + packageId, effect }, off: ["another"] });
+            return core.go("review", undefined, {});
+          }
+          if (reply.status !== "active") return fail("failed");
+        }
         const args: Record<string, string> = { accountId };
         if (page !== "inventory") args.siteId = target;
         if (page === "inventory" && cursor) args.after = cursor;
         if (page === "inventory" && overview !== "list") args.metric = overview;
+        if (page === "section" && !detail && search) args.searchKey = search;
+        if (page === "section" && !detail && stage && stage !== "all") args.stage = stage;
         if(page==="section" && !detail && anchor && model.sections.some(s=>s.id===section && s.detail)) args.after=anchor;
         if (page === "statistics") args.metric = source === "history" ? "history-" + selected : selected;
         if(rankingCursor)args.after=rankingCursor;
         const part = { ...args, section, ...(detail ? { selection: detail } : {}) };
-        if (does === "apply") {
+        if (does === "apply" && !registering) {
           const operation = pending;
           pending = "";
           const change = await api.call(model.change, { ...part, operation, revision, ...inputs });
@@ -391,7 +542,7 @@ export function generatedFlow(
         inputs = {};
         pending = revision = "";
         const result = page==="report" ?
-          await api.call(report.operation,{...args,placement,period}) :
+          await api.call(report.operation,{...args,placement,period,...(product?{product}:{})}) :
           await api.call(model[page], page === "section" ? part : args);
         if (!live()) return;
         if (result.kind !== "rows" || result.rows.length !== 1) return fail(result.kind);
@@ -417,16 +568,28 @@ export function generatedFlow(
             if (window.comparable===false) facts.comparison="Available history does not cover both periods.";
             facts.zone=zone+" · "+String(row.currency ?? "");
             facts.updated=String(row.updated ?? "");
-            const top=window.ranks?.[rank];
+            if(product){
+              if(typeof window.product!=="string"||!window.product)return fail("failed");
+              facts.selection=window.product;
+            } else {
+              if(window.product)return fail("failed");
+              if(buyers)Object.assign(facts,buyerFacts(window,zone));
+              if(!buyers&&typeof row.grouping==="string")facts.coverage+=" Products grouped by "+row.grouping.toLowerCase()+".";
+              if(!buyers&&window.complete===false&&window.recorded)facts.coverage+=" Rankings reflect recorded dates only.";
+            }
+            const top=product||buyers?undefined:(window.complete===false?window.recorded:window.ranks)?.[rank];
             if (Array.isArray(top) && top.length<=100) {
               for (const entry of top) {
                 if(typeof entry?.label!=="string"||!Number.isSafeInteger(entry.value)||typeof entry.unit!=="string")return fail("failed");
-                items.push({id:String(items.length+1),label:entry.label,note:rankValue(entry.value,entry.unit)});
+                const id=String(items.length+1);
+                const enabled=typeof entry.key==="string" && /^[a-f0-9]{32}$/.test(entry.key);
+                if(enabled)productKeys.set(id,entry.key);
+                items.push({id,label:entry.label,note:rankValue(entry.value,entry.unit),...(!enabled?{off:["reportdetail"]}:{})});
               }
             }
           } else off.push("field.metric","field.rank","field.interval","collection.leaders");
-          core.show({facts,items,off,pieces:ready ? {figures:figures(row.summary,period,reportMetric)} : {}});
-          core.go("report",undefined,{placement,interval:period,metric:reportMetric,rank});
+          core.show({facts,items,off,pieces:ready&&!buyers ? {figures:figures(row.summary,period,reportMetric)} : {}});
+          core.go(product?"reportdetail":buyers?"reportbuyers":"report",undefined,{placement,interval:period,metric:reportMetric,rank});
           schedule();
           return;
         }
@@ -446,9 +609,9 @@ export function generatedFlow(
           records=items;
           const facts=reportFacts(rankings,period,source === "history");
           for (const key of ["coverage","updated"]) if (reporting && typeof row[key]==="string") facts[key]=row[key];
-          core.show({facts, items:reporting ? overviewRows(records,rankings,period,overview,filter) : items,
+          core.show({facts, items:inventoryRows(),
             pieces:reporting ? {figures:figures(row.summary,period)} : {},
-            off: [...(!next ? ["next"] : []), ...(!cursor ? ["first"] : [])] });
+            off: [...(row.canRegister === true ? [] : ["register"]), ...(!next ? ["next"] : []), ...(!cursor ? ["first"] : [])] });
         } else {
           if (row.id !== target) return fail("refused");
           const facts: Record<string, string> = {};
@@ -459,14 +622,29 @@ export function generatedFlow(
           const items: Item[] = [];
           if (page === "details") {
             placements=report.placements.map(p=>p.id).filter(p=>Array.isArray(row.reportPlacements)&&row.reportPlacements.includes(p));
-            for (const s of model.sections) if (Array.isArray(row.sections) && row.sections.includes(s.id)) items.push({ id: s.id, label: s.label });
+            for (const s of model.sections) if (Array.isArray(row.sections) && row.sections.includes(s.id)) {
+              availableSections.add(s.id);
+              items.push({ id: s.id, label: s.label });
+            }
           } else if (page === "section") {
             const spec = model.sections.find((s) => s.id === section);
             if (!spec || row.section !== section || !valid(row.revision)) return fail("refused");
-            more = !detail && spec.detail && valid(row.next) ? row.next : "";
+            const selectedStage = spec.stages?.find(s=>s.id===row.stage);
+            if (!detail) {
+              if (row.stage !== undefined && !selectedStage || stage && stage !== "all" && row.stage !== stage) return fail("refused");
+              stage = selectedStage?.id ?? "";
+            }
+            more = !detail && spec.detail && typeof row.next === "string" && (search ? searchCursor(row.next) : valid(row.next)) ? row.next : "";
             category = section;
             selection = detail;
             revision = row.revision;
+            const choices=row.choices ?? [];
+            if (!Array.isArray(choices) || choices.length>100) return fail("failed");
+            for (const option of choices) {
+              if (!valid(option?.id) || typeof option.label!=="string" || !option.label.trim() ||
+                  destinations.some(o=>o.id===option.id || o.label===option.label)) return fail("failed");
+              destinations.push({id:option.id,label:option.label});
+            }
             facts.category = detail ? spec.detail! : spec.label;
             for (const kind of ["facts", "records", "links"]) {
               const data = row[kind] ?? [];
@@ -494,11 +672,20 @@ export function generatedFlow(
                 } else items.push(option);
               }
             }
+            if (detail && typeof row.subject === "string") subject = row.subject;
+            // Only a declared destination offered on the same record can
+            // receive the key. Reopen it through the usual authorized read.
+            if (detail && row.related && spec.relatedSection && availableSections.has(spec.relatedSection)) {
+              const record = row.related as Partial<Item>;
+              if (!valid(record.id) || typeof record.label !== "string" || typeof record.note !== "string") return fail("failed");
+              related = {section:spec.relatedSection, selection:record.id};
+              items.push({id:":related",label:record.label,note:record.note,off:["older","newest"],says:{choose:"Open"}});
+            }
             if (spec.detail && !detail && (more || anchor)) {
               items.push({
                 id: ":pages",
                 label: spec.label,
-                says: spec.oldestFirst ? { older: "Newer", newest: "Oldest" } : { older: "Older", newest: "Newest" },
+                says: spec.oldestFirst || selectedStage?.oldestFirst ? { older: "Newer", newest: "Oldest" } : { older: "Older", newest: "Newest" },
                 off: ["choose", ...(!more ? ["older"] : []), ...(!anchor ? ["newest"] : [])],
               });
             }
@@ -515,6 +702,11 @@ export function generatedFlow(
           }
           const off = source === "history" ? ["field.dimension","collection.rankings","reload"] :
             reporting && row.historyAllowed !== true ? ["field.source"] : [];
+          if (page === "section") {
+            if (detail || !stage) off.push("field.stage");
+            if (detail || !model.sections.some(s=>s.id===section && s.search)) off.push("field.search","search","clear");
+            else if (!search) off.push("clear");
+          }
           if (page==="details" && !placements.length) off.push("report");
           if (row.healthAllowed === false) off.push("health");
           core.show({ facts, items, off, pieces: reporting ? {figures:figures(row.summary,period,line)} : {} });
@@ -523,8 +715,13 @@ export function generatedFlow(
         id = target;
         after = cursor;
         metric = selected;
+        if (refreshTrend && period===previousPeriod && pageStart===previousPage && !stopped) {
+          const matches=core.state().items?.filter(x=>x.label===state.facts?.result);
+          if (matches?.length===1 && showTrend(matches[0])) return;
+        }
         if (page === "statistics" && model.audience.some(m => m.id === selected)) core.go("audience",undefined,{metric,dimension,source});
-        else core.go(page, undefined, page==="inventory" ? {overview,filter} : page==="statistics" ? {metric,source} : {metric});
+        else if (page === "section") core.go(page, undefined, detail ? {} : stage ? {stage} : search ? {search} : {});
+        else core.go(page, registering && does === "apply" ? {id:"registered"} : undefined, page==="inventory" ? {overview,filter} : page==="statistics" ? {metric,source} : {metric});
         if (reporting) schedule();
         else if (page === "section" && detail && row.watch === true && !pending) schedule(true);
       });

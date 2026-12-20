@@ -19,7 +19,7 @@ import type { SignedIn } from "./welcome/main";
 import type { Result as Picked } from "./welcome/rules";
 import { VIEW_TIMEOUT_MS } from "./http/views";
 import { show, type Flow } from "./flow/flow";
-import apps from "./builtin/apps.json";
+import apps from "memql:routes";
 import { GENERATED_STEPS, generatedLoader, generatedRuntime, type LoadGenerated } from "./flow/load-generated";
 import type { OwnerPort } from "./flow/owner-settings";
 import { homeNavigation, type Trail, type LoadActions } from "./flow/navigation";
@@ -493,6 +493,11 @@ export function startSignedIn(
         period:()=>localStorage.getItem("memql.interface.period."+app.screen),
         remember:value=>localStorage.setItem("memql.interface.period."+app.screen,value),
         visible:()=>!document.hidden,
+        whenVisible(wake) {
+          const show = () => { if (!document.hidden) wake(); };
+          document.addEventListener("visibilitychange", show);
+          return () => document.removeEventListener("visibilitychange", show);
+        },
       },
     }) :
       sandbox && link !== null

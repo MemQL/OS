@@ -121,3 +121,12 @@ func TestActionsAreLoadedSeparately(t *testing.T) {
 		}
 	}
 }
+
+// The directory only needs routes. Including unbounded workflow metadata
+// in the shell would make every signed-out visit pay for installed apps.
+func TestOnlyGeneratedAppsCarryFullModels(t *testing.T) {
+	const model = "src/builtin/apps.json"
+	if slices.Contains(inputs(t, "src/main.ts"), model) || !slices.Contains(inputs(t, "src/flow/generated.ts"), model) {
+		t.Fatal("expected the detailed catalogue only in the generated module")
+	}
+}

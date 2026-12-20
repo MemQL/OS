@@ -34,10 +34,15 @@ func appearanceBrowser(t *testing.T, ctx context.Context, sites, api, token stri
 
 func interfaceBrowser(t *testing.T, ctx context.Context, sites, api, token, mode, entry string) {
 	t.Helper()
-	runInterfaceBrowser(t, ctx, sites, api, token, mode, entry, nil)
+	exerciseBrowser(t, ctx, sites, api, token, mode, entry, nil, false)
 }
 
 func runInterfaceBrowser(t *testing.T, ctx context.Context, sites, api, token, mode, entry string, revoke func()) {
+	t.Helper()
+	exerciseBrowser(t, ctx, sites, api, token, mode, entry, revoke, true)
+}
+
+func exerciseBrowser(t *testing.T, ctx context.Context, sites, api, token, mode, entry string, revoke func(), requireInterruptions bool) {
 	t.Helper()
 	bundle, err := build.Bundle(entry, false)
 	if err != nil {
@@ -173,7 +178,7 @@ func runInterfaceBrowser(t *testing.T, ctx context.Context, sites, api, token, m
 			continue
 		case result := <-done:
 			if result != "pass" {
-				if !slices.Contains([]string{"layout", "first", "forward", "duplicates", "last", "reverse", "selected", "history", "search", "offline", "resume", "stale", "recovery", "keyboard", "discard", "permission", "after revoke", "save result", "retry", "event", "fourth", "scope", "page order", "load", "late", "open", "examples", "editor", "suggest", "pending", "fallback", "proposal", "selection", "save", "Campaigns", "Audience", "Create", "edit", "review", "record", "Review", "Confirm", "Edit", "Back", "Cancel", "List audiences", "Updated sample"}, result) {
+				if !slices.Contains([]string{"Commerce", "Choose website", "inventory", "details", "Store statistics", "report", "Buyer breakdown", "reportbuyers", "Back to store statistics", "View product", "reportdetail", "Refresh", "problem", "Home", "Deployables", "layout", "first", "forward", "duplicates", "last", "reverse", "selected", "history", "search", "offline", "resume", "stale", "recovery", "keyboard", "discard", "permission", "after revoke", "save result", "retry", "event", "fourth", "scope", "page order", "load", "late", "open", "examples", "editor", "suggest", "pending", "fallback", "proposal", "selection", "save", "Campaigns", "Audience", "Create", "edit", "review", "record", "Review", "Confirm", "Edit", "Back", "Cancel", "List audiences", "Updated sample"}, result) {
 					result = "unknown"
 				}
 				t.Fatal("browser proof stopped at", result)
@@ -183,7 +188,7 @@ func runInterfaceBrowser(t *testing.T, ctx context.Context, sites, api, token, m
 		}
 		break
 	}
-	if revoke != nil && (!lostRead.Load() || !lostSave.Load()) {
+	if requireInterruptions && (!lostRead.Load() || !lostSave.Load()) {
 		t.Fatal("connection cuts not exercised")
 	}
 	if mode == "slow" && (!held.Load() || !cancelled.Load()) {

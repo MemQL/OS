@@ -20,11 +20,16 @@ import (
 // an isolated cluster context, a preloaded image and a private record directory.
 type Runner struct {
 	Kubeconfig, Context, Namespace, Image, Records string
+	automatic                                      *dispatchedRun
 }
 
 // PipelineRun is the durable result of one attempt, including the exact source
 // bytes and worker image by digest. It never stores command text or Job logs.
 type PipelineRun struct {
+	// Only the private record links an attempt to its cluster objects.
+	Deployment     string `json:"deployment,omitempty"`
+	Attempt        int64  `json:"attempt,omitempty"`
+	uncertainInput bool
 	ID             string       `json:"id"`
 	Source         string       `json:"source"`
 	Image          string       `json:"image"`
@@ -37,11 +42,12 @@ type PipelineRun struct {
 }
 
 type StepResult struct {
-	Stage  string `json:"stage"`
-	Name   string `json:"name"`
-	Status string `json:"status"`
-	Job    string `json:"job,omitempty"`
-	UID    string `json:"uid,omitempty"`
+	Stage        string `json:"stage"`
+	Name         string `json:"name"`
+	Status       string `json:"status"`
+	Job          string `json:"job,omitempty"`
+	UID          string `json:"uid,omitempty"`
+	InputPending bool   `json:"inputPending,omitempty"`
 }
 
 var (
@@ -67,6 +73,7 @@ func compileSteps(m *packages.Manifest, image string) ([]stepPlan, error) {
 		return nil, ErrNoPipeline
 	}
 	var spec struct {
+		Inputs []string
 		Image  string
 		Stages []struct {
 			Name  string
@@ -125,40 +132,78 @@ func (r Runner) Run(ctx context.Context, archive []byte) (*PipelineRun, error) {
 }
 
 func (r Runner) execute(ctx context.Context, archive []byte, control kubeCall) (*PipelineRun, error) {
-	records, err := openRecords(r.Records)
-	if err != nil {
-		return nil, errors.New("expected a private record directory owned by this operator")
-	}
-	defer records.close()
-	if !filepath.IsAbs(r.Kubeconfig) || r.Context == "" || !jobImage.MatchString(r.Image) ||
-		!jobNamespace.MatchString(r.Namespace) || r.Namespace == "default" ||
-		r.Namespace == "argocd" || strings.HasPrefix(r.Namespace, "kube-") {
-		return nil, errors.New("expected dedicated job namespace, pinned image, cluster context and absolute config and record paths")
+	return r.executeTracked(ctx, archive, control, nil, "", 0, 0)
+}
+
+// Check the qualified plan before cluster access, then publish progress
+// only after the corresponding local completion record is durable.
+type progressCheck func(total, completed int) error
+
+func (r Runner) executeTracked(ctx context.Context, archive []byte, control kubeCall, check progressCheck, deployment string, attempt int64, reused int) (*PipelineRun, error) {
+	if !r.isolatedTarget() {
+		return nil, invalidPipeline
 	}
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
 	source := fmt.Sprintf("sha256:%x", sha256.Sum256(archive))
+	run := &PipelineRun{Deployment: deployment, Attempt: attempt,
+		ID: "run-" + strings.ToLower(rand.Text()), Source: source, Image: r.Image, Namespace: r.Namespace,
+		Status: "running", Started: time.Now().UTC(),
+	}
+	var records *runRecords
+	if r.automatic != nil {
+		// Save a marker before archive qualification or any cluster access.
+		// Only the dispatcher can supply a locked record directory and
+		// namespace-bound control instead of a local kubectl configuration.
+		records, run.ID = r.automatic.records, r.automatic.id
+		marker := *run
+		marker.Steps = make([]StepResult, r.automatic.steps)
+		for i := range marker.Steps {
+			marker.Steps[i].Status = "pending"
+		}
+		if err := records.save(&marker); err != nil {
+			return nil, err
+		}
+	} else {
+		if !filepath.IsAbs(r.Kubeconfig) || r.Context == "" {
+			return nil, errors.New("expected explicit cluster context and absolute config path")
+		}
+		var err error
+		records, err = openRecords(r.Records)
+		if err != nil {
+			return nil, errors.New("expected a private record directory owned by this operator")
+		}
+		defer records.close()
+	}
 	plan, bundle, err := preparePipeline(archive, source, r.Image)
 	if err != nil {
 		return nil, err
+	}
+	if reused < 0 || reused >= len(plan) || (reused > 0 && (attempt < 2 || check == nil || deployment == "")) {
+		return nil, invalidPipeline
+	}
+	if check != nil {
+		if err := check(len(plan), reused); err != nil {
+			return nil, err
+		}
 	}
 	if err := requireIsolation(ctx, control); err != nil {
 		return nil, err
 	}
 
-	run := &PipelineRun{
-		ID: "run-" + strings.ToLower(rand.Text()), Source: source, Image: r.Image, Namespace: r.Namespace,
-		Status: "running", Started: time.Now().UTC(),
-	}
-	for _, step := range plan {
-		run.Steps = append(run.Steps, StepResult{Stage: step.stage, Name: step.name, Status: "pending"})
+	for i, step := range plan {
+		status := "pending"
+		if i < reused {
+			status = "reused"
+		}
+		run.Steps = append(run.Steps, StepResult{Stage: step.stage, Name: step.name, Status: status})
 	}
 	if err := records.save(run); err != nil {
 		return nil, err
 	}
 
-	err = dispatch(ctx, control, records, run, plan, bundle)
+	err = dispatch(ctx, control, records, run, plan, bundle, check)
 	cleanup, stop := context.WithTimeout(context.Background(), time.Minute)
 	defer stop()
 	cleanupErr := cleanupJobs(cleanup, control, run)
@@ -192,8 +237,13 @@ func (r Runner) execute(ctx context.Context, archive []byte, control kubeCall) (
 	return run, err
 }
 
-func dispatch(ctx context.Context, control kubeCall, records *runRecords, run *PipelineRun, plan []stepPlan, bundle []byte) error {
+func dispatch(ctx context.Context, control kubeCall, records *runRecords, run *PipelineRun, plan []stepPlan, bundle []byte, check progressCheck) error {
 	for i, step := range plan {
+		// Steps never share a workspace. A reused result contributes no
+		// files, command, or Job to this attempt.
+		if run.Steps[i].Status == "reused" {
+			continue
+		}
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -217,10 +267,15 @@ func dispatch(ctx context.Context, control kubeCall, records *runRecords, run *P
 			return err
 		}
 		result.UID = uid
+		result.InputPending = true
 		if err := records.save(run); err != nil {
 			return err
 		}
 		if err := uploadSource(ctx, control, run, i, step.command, bundle); err != nil {
+			return err
+		}
+		result.InputPending = false
+		if err := records.save(run); err != nil {
 			return err
 		}
 		if err := waitJob(ctx, control, *result, step.limit); err != nil {
@@ -229,6 +284,11 @@ func dispatch(ctx context.Context, control kubeCall, records *runRecords, run *P
 		result.Status = "succeeded"
 		if err := records.save(run); err != nil {
 			return err
+		}
+		if check != nil {
+			if err := check(len(plan), i+1); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

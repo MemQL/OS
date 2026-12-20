@@ -135,6 +135,10 @@ function textField(f: Field, { state, idPrefix }: RoleInput): HTMLElement {
     input.inputMode = "numeric";
     input.autocomplete = "one-time-code";
   }
+  if (f.validation === "search") {
+    input.spellcheck = false;
+    input.setAttribute("autocorrect", "off");
+  }
   if (f.autofill) input.setAttribute("autocomplete", f.autofill);
   if (f.required) input.required = true;
   input.value = state.values[f.id] ?? "";

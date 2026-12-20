@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/database/dbtest"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/pipelines"
 )
 
 // The repository is the sole upstream fixture. The credential, runs, build
@@ -25,10 +27,24 @@ func TestPackagePublicationLive(t *testing.T) {
 	t.Setenv("MEMQL_DATABASE_DSN", dbtest.EmptyDatabase(t, "source through serving"))
 	t.Setenv("MEMQL_FILE_STORAGE_DIR", t.TempDir())
 	t.Setenv("MEMQL_DOMAIN", "example.test")
+	queue := hostedTestQueue(t)
 	fixture := sourceFixture(t)
 	const hostname = "delivery.example.test"
 	manifest := "formatVersion: 1\nname: sample\ndeployables:\n  - name: web\n    path: web\n    kind: static\n    deployment: {slug: delivery}\n    build: {command: sh build.sh, output: dist}\n"
 	manifest += fmt.Sprintf("    assets:\n      - path: release/sample.txt\n        source: https://github.com/example/sample/releases/download/v1/sample.txt\n        sha256: %x\n        size: %d\n", sha256.Sum256([]byte(sampleReleaseAsset)), len(sampleReleaseAsset))
+	manifest += `pipeline:
+  stages:
+    - name: hidden-first
+      steps:
+        - name: hidden-check
+          run: echo hidden-output
+          timeout: 2m
+    - name: hidden-next
+      needs: [hidden-first]
+      steps:
+        - name: hidden-verify
+          run: echo hidden-command
+`
 	advance := func(c string) string {
 		t.Helper()
 		version := strings.Repeat(c, 40)
@@ -177,7 +193,23 @@ func TestPackagePublicationLive(t *testing.T) {
 			t.Fatal("wrong operation")
 		}
 	}
+	releasePage := func() map[string]any {
+		return one("builtin deployableSection", map[string]any{"accountId": "self", "siteId": bare(siteID), "section": "release"})
+	}
+	review := releasePage()
+	for _, text := range []string{hostname, "immediately", "sandbox", "Versions and builds"} {
+		if !strings.Contains(fmt.Sprint(review["records"]), text) {
+			t.Fatal("missing approval detail", text)
+		}
+	}
+	if site()["bundleRef"] != refA || site()["candidateRef"] != refB {
+		t.Fatal("review changed the placements")
+	}
 	change("release", "", "promote")
+	if strings.Contains(fmt.Sprint(releasePage()["records"]), "Publish staged version") {
+		t.Fatal("promotion offered after the candidate was cleared")
+	}
+
 	served("/", http.StatusOK, "revision b")
 	waitVersion(b)
 	served("/release/sample.txt", http.StatusOK, sampleReleaseAsset)
@@ -186,6 +218,107 @@ func TestPackagePublicationLive(t *testing.T) {
 	if one("query packageById", map[string]any{"packageId": pid})["autoDeploy"] != false {
 		t.Fatal("automation still on")
 	}
+	t.Run("verify archive and restore the package source", func(t *testing.T) {
+		before := site()
+		current := func() map[string]any { return one("query packageById", map[string]any{"packageId": pid}) }
+		review := map[string]any{"accountId": "self", "siteId": bare(siteID), "section": "tracking"}
+		tracking := one("builtin deployableSection", review)
+		for _, text := range []string{"2 stages and 2 steps", "Stage 1", "Step 1 timeout 2m", "Stage 2", "Requires stage 1", "Job results", b} {
+			if !strings.Contains(fmt.Sprint(tracking["facts"]), text) {
+				t.Fatal("missing saved declaration detail", text)
+			}
+		}
+		if strings.Contains(fmt.Sprint(tracking), "hidden-") {
+			t.Fatal("repository content exposed by tracking")
+		}
+		if !strings.Contains(fmt.Sprint(tracking["records"]), "archiveSource") {
+			t.Fatal("no source lifecycle review")
+		}
+		t.Run("hosted pipeline review", func(t *testing.T) {
+			q := queue
+			t.Setenv("MEMQL_HOSTED_PIPELINE_IMAGE", "local.example/worker@sha256:"+strings.Repeat("2", 64))
+			page := func() map[string]any { return one("builtin deployableSection", review) }
+			shows := func(key string) bool { return strings.Contains(fmt.Sprint(page()["records"]), key) }
+			if !shows("runPipeline") {
+				t.Fatal("hosted review missing")
+			}
+			stale := map[string]any{"accountId": "self", "siteId": bare(siteID), "section": "tracking", "operation": "runPipeline", "revision": page()["revision"]}
+			change("tracking", "", "runPipeline")
+			if _, err := owner.queries.ExecuteNamed(ctx, "deployableChange", call(t, "builtin deployableChange", stale)); err == nil {
+				t.Fatal("duplicate accepted")
+			}
+			if !shows("cancelPipeline") || shows("archiveSource") || shows("runPipeline") {
+				t.Fatal("active lifecycle")
+			}
+			if _, err := owner.queries.ExecuteNamed(ctx, "packageDeploy", call(t, "builtin packageDeploy", map[string]any{"packageId": pid})); err == nil {
+				t.Fatal("package advanced while busy")
+			}
+			var version int64
+			if err := q.DB.QueryRow("SELECT version FROM public.hosted_pipeline_attempts WHERE state='queued'").Scan(&version); err != nil {
+				t.Fatal(err)
+			}
+			target, status, err := q.Queued(ctx, "v1:deployables:package:"+pid, version)
+			if err != nil || target.Steps != 2 || target.Revision != b {
+				t.Fatal("operator scope")
+			}
+			if _, err = q.Claim(ctx, target, status); err != nil {
+				t.Fatal(err)
+			}
+			change("tracking", "", "cancelPipeline")
+			pending, err := q.Latest(ctx, target)
+			if err != nil || pending.State != "cancelling" || shows("rerunPipeline") {
+				t.Fatal("cancel acknowledged early")
+			}
+			if _, err = q.Report(ctx, target, pending, "cancelled", 0); err != nil {
+				t.Fatal(err)
+			}
+			change("tracking", "", "rerunPipeline")
+			change("tracking", "", "cancelPipeline")
+			if !shows("archiveSource") || !shows("rerunPipeline") {
+				t.Fatal("source still blocked")
+			}
+			t.Setenv("MEMQL_HOSTED_PIPELINE_IMAGE", "local.example/worker@sha256:"+strings.Repeat("8", 64))
+			if shows("rerunPipeline") || shows("runPipeline") || !shows("archiveSource") || !strings.Contains(fmt.Sprint(page()["facts"]), "previous worker image") {
+				t.Fatal("a drained, replaced image must preserve history and permit archive without replay")
+			}
+			for _, secret := range []string{target.Image, target.Archive, "hidden-"} {
+				if strings.Contains(fmt.Sprint(page()), secret) {
+					t.Fatal("private details escaped")
+				}
+			}
+		})
+		t.Run("hosted notifications", func(t *testing.T) {
+			hostedInboxReview(t, auth.ContextWithInternalOrigin(actor), worker.Engine().IntegrationByName("pipelines").(*pipelines.Sources), queue, func() map[string]any { return one("builtin deployableSection", review) }, change)
+		})
+		head := advance("9")
+		change("tracking", "", "checkSource")
+		if current()["latestKnownVersion"] != head {
+			t.Fatal("source check did not record the current revision")
+		}
+		change("tracking", "", "archiveSource")
+		if current()["status"] != "archived" || current()["autoDeploy"] != false {
+			t.Fatal("source still tracked")
+		}
+		if _, err := owner.queries.ExecuteNamed(ctx, "packageDeploy", call(t, "builtin packageDeploy", map[string]any{"packageId": pid})); err == nil {
+			t.Fatal("archived source accepted a deployment")
+		}
+		advance("0")
+		if _, err := worker.Engine().Execute(auth.ContextWithInternalOrigin(actor), "builtin packagePollUpstream()"); err != nil {
+			t.Fatal(err)
+		}
+		if current()["latestKnownVersion"] != head {
+			t.Fatal("archived source still polled")
+		}
+		change("tracking", "", "restoreSource")
+		if current()["status"] != "active" || current()["autoDeploy"] != false {
+			t.Fatal("restore changed build policy or left source archived")
+		}
+		after := site()
+		if before["candidateRef"] != after["candidateRef"] || before["bundleRef"] != after["bundleRef"] {
+			t.Fatal("source controls changed a placement")
+		}
+		served("/", http.StatusOK, "revision b")
+	})
 	change("history", bare(history[1]["id"]), "restore")
 	served("/", http.StatusOK, "revision a")
 	waitVersion(a)
@@ -221,6 +354,145 @@ func TestPackagePublicationLive(t *testing.T) {
 		t.Fatal("missing staged revision")
 	}
 	served("/", http.StatusOK, "revision a")
+	t.Run("cancel only a reviewed current manual analysis", func(t *testing.T) {
+		before := site()
+		change("source", "", "analyze")
+		selected := latest("awaiting_confirm")
+		run := func() map[string]any {
+			return one("query packageDeploymentById", map[string]any{"deploymentId": "v1:deployables:packageDeployment:" + selected})
+		}
+		pending := run()
+		change("tracking", "", "checkSource")
+		args := map[string]any{"accountId": "self", "siteId": bare(siteID), "section": "history", "selection": selected}
+		review := one("builtin deployableSection", args)
+		if !strings.Contains(fmt.Sprint(review["records"]), "cancelAnalysis") || !strings.Contains(fmt.Sprint(review["records"]), "Build and stage") {
+			t.Fatal("current manual analysis should offer both cancellation and staging")
+		}
+		args["operation"] = "cancelAnalysis"
+		args["revision"] = review["revision"]
+		refused := func() {
+			t.Helper()
+			if _, err := owner.queries.ExecuteNamed(ctx, "deployableChange", call(t, "builtin deployableChange", args)); err == nil {
+				t.Fatal("changed or replayed review accepted")
+			}
+		}
+		t.Run("a hosted attempt keeps older analysis history stable", func(t *testing.T) {
+			image := "local.example/worker@sha256:" + strings.Repeat("2", 64)
+			t.Setenv("MEMQL_HOSTED_PIPELINE_IMAGE", image)
+			job := pipelines.HostedTarget{Account: "v1:accounts:account:self", Owner: "v1:identity:user:sample", Package: "v1:deployables:package:" + pid, Deployment: "v1:deployables:packageDeployment:active", Image: image, Archive: "sha256:" + strings.Repeat("3", 64), Revision: b, Steps: 2}
+			queued, err := queue.Request(ctx, job, pipelines.HostedStatus{}, "runPipeline")
+			if err != nil {
+				t.Fatal(err)
+			}
+			refused()
+			if run()["status"] != "awaiting_confirm" {
+				t.Fatal("active job lost its place in history")
+			}
+			if _, err := queue.Request(ctx, job, queued, "cancelPipeline"); err != nil {
+				t.Fatal(err)
+			}
+		})
+		advance("d")
+		refused()
+		if run()["status"] != "awaiting_confirm" {
+			t.Fatal("branch change consumed analysis")
+		}
+		advance("c")
+		if one("builtin deployableChange", args)["applied"] != "cancelAnalysis" {
+			t.Fatal("wrong change")
+		}
+		refused()
+		args["operation"] = "build"
+		refused()
+		finished := run()
+		if finished["status"] != "cancelled" || finished["snapshotArtifactId"] != pending["snapshotArtifactId"] || !reflect.DeepEqual(finished["report"], pending["report"]) {
+			t.Fatal("cancellation must preserve report and snapshot")
+		}
+		after := site()
+		if before["candidateRef"] != after["candidateRef"] || before["bundleRef"] != after["bundleRef"] {
+			t.Fatal("cancellation changed a placement")
+		}
+		source := one("builtin deployableSection", map[string]any{"accountId": "self", "siteId": bare(siteID), "section": "source"})
+		if !strings.Contains(fmt.Sprint(source["records"]), "Retry analysis from latest source") {
+			t.Fatal("retry must require a separate analysis")
+		}
+		served("/", http.StatusOK, "revision a")
+	})
+	t.Run("discard just the stale analysis and resume scheduled checks", func(t *testing.T) {
+		original := manifest
+		defer func() { manifest = original }()
+		before := site()
+		manifest = strings.Replace(manifest, "sh build.sh", "sh ./build.sh", 1)
+		change("source", "", "automation")
+		pollAgain := func() {
+			t.Helper()
+			result, err := worker.Engine().Execute(auth.ContextWithInternalOrigin(actor), "builtin packagePollUpstream()")
+			if err != nil {
+				t.Fatal(err)
+			}
+			data := memql.MaterializeRows(result.OutputPayload())
+			if len(data) != 1 || fmt.Sprint(data[0]["failed"]) != "0" {
+				t.Fatal("poll failed")
+			}
+		}
+		firstRun := func() map[string]any {
+			t.Helper()
+			rows, err := owner.queries.ExecuteNamed(ctx, "packageDeployments", call(t, "query packageDeployments", map[string]any{"packageId": pid}))
+			if err != nil || len(rows.Rows()) == 0 {
+				t.Fatal("missing run")
+			}
+			return rows.Rows()[0]
+		}
+		old := advance("6")
+		pollAgain()
+		pending := firstRun()
+		if pending["status"] != "awaiting_confirm" || pending["sourceVersion"] != old {
+			t.Fatal("changed plan did not park")
+		}
+		args := map[string]any{"accountId": "self", "siteId": bare(siteID), "section": "history", "selection": bare(pending["id"])}
+		section := func() map[string]any { return one("builtin deployableSection", args) }
+		if records := fmt.Sprint(section()["records"]); strings.Contains(records, "discardAnalysis") || strings.Contains(records, "cancelAnalysis") {
+			t.Fatal("current revision is discardable")
+		}
+		next := advance("7")
+		pollAgain()
+		review := section()
+		if !strings.Contains(fmt.Sprint(review["records"]), "discardAnalysis") || strings.Contains(fmt.Sprint(review["records"]), "Build and stage") {
+			t.Fatal("expected a recovery action only")
+		}
+		args["operation"] = "discardAnalysis"
+		args["revision"] = review["revision"]
+		refused := func() {
+			t.Helper()
+			if _, err := owner.queries.ExecuteNamed(ctx, "deployableChange", call(t, "builtin deployableChange", args)); err == nil {
+				t.Fatal("stale or replayed discard accepted")
+			}
+		}
+		advance("8")
+		refused()
+		if firstRun()["status"] != "awaiting_confirm" {
+			t.Fatal("failed confirmation consumed analysis")
+		}
+		advance("7")
+		if one("builtin deployableChange", args)["applied"] != "discardAnalysis" {
+			t.Fatal("wrong change")
+		}
+		refused()
+		finished := firstRun()
+		if finished["id"] != pending["id"] || finished["status"] != "cancelled" || finished["snapshotArtifactId"] != pending["snapshotArtifactId"] || finished["sourceVersion"] != old {
+			t.Fatal("discard must retain the exact old analysis")
+		}
+		after := site()
+		if before["candidateRef"] != after["candidateRef"] || before["bundleRef"] != after["bundleRef"] {
+			t.Fatal("discard changed a placement")
+		}
+		served("/", http.StatusOK, "revision a")
+		pollAgain()
+		if run := firstRun(); run["sourceVersion"] != next || run["status"] != "awaiting_confirm" || run["automatic"] != true {
+			t.Fatal("scheduled analysis still blocked")
+		}
+		change("source", "", "automation")
+	})
 	t.Run("ambiguous storefront binding", func(t *testing.T) {
 		const domain = "repeated.myshopify.com"
 		for _, id := range []string{"store-first", "store-second"} {
@@ -260,6 +532,95 @@ func TestPackagePublicationLive(t *testing.T) {
 		binding, _ := row["binding"].(map[string]any)
 		if len(binding) != 0 || row["status"] != "draft" || row["candidateRef"] == nil || row["candidateRef"] == "" {
 			t.Fatal("storefront was not an unbound draft candidate")
+		}
+	})
+	t.Run("generated package placement review", func(t *testing.T) {
+		const doc = "formatVersion: 1\nname: pair\ndeployables:\n  - name: docs\n    path: docs\n    kind: static\n    deployment: {slug: docs}\n  - name: help\n    path: help\n    kind: static\n    deployment: {slug: help}\n"
+		const project = "paired-source"
+		advance := func(c string) {
+			fixture.advance(t, strings.Repeat(c, 40), map[string]string{"memql-package.yaml": doc, "docs/dist/index.html": "Docs " + c, "help/dist/index.html": "Help " + c})
+		}
+		advance("d")
+		one("mutation createPackage", map[string]any{"packageId": project, "accountId": "self", "name": "pair", "sourceKind": "repo", "repoUrl": fixture.repoURL, "repoRef": "main", "credentialId": credential["credentialId"], "autoDeploy": false})
+		run := one("builtin packageDeploy", map[string]any{"packageId": project})
+		one("builtin packageDeploy", map[string]any{"packageId": project, "deploymentId": run["deploymentId"], "confirm": true})
+		current := func() []map[string]any {
+			return owner.mustRows(t, ctx, "sitesForPackage", call(t, "query sitesForPackage", map[string]any{"packageId": project}))
+		}
+		initial := current()
+		if len(initial) != 2 {
+			t.Fatal("missing setup sites")
+		}
+		for _, s := range initial {
+			if s["candidateRef"] == nil || s["candidateRef"] == "" {
+				t.Fatal("missing initial private candidate")
+			}
+			one("mutation promoteSiteCandidate", map[string]any{"siteId": s["id"], "candidateRef": s["candidateRef"]})
+		}
+		before := current()
+		advance("e")
+		next := one("builtin packageDeploy", map[string]any{"packageId": project})
+		args := map[string]any{"accountId": "self", "siteId": bare(before[0]["id"]), "section": "history", "selection": bare(next["deploymentId"])}
+		v := one("builtin deployableSection", args)
+		for _, label := range []string{"Build and stage all candidates", "docs.example.test", "help.example.test"} {
+			if !strings.Contains(fmt.Sprint(v["records"]), label) {
+				t.Fatal("missing complete placement review")
+			}
+		}
+		args["operation"] = "build"
+		args["revision"] = v["revision"]
+		if one("builtin deployableChange", args)["applied"] != "build" {
+			t.Fatal("not staged")
+		}
+		delete(args, "operation")
+		delete(args, "revision")
+		afterView := one("builtin deployableSection", args)
+		for _, part := range []string{"2 of 2", "docs.example.test", "help.example.test", "Sandbox matches"} {
+			if !strings.Contains(fmt.Sprint(afterView["facts"]), part) {
+				t.Fatal("missing verified private staging result", part)
+			}
+		}
+		after := current()
+		if len(after) != len(before) {
+			t.Fatal("unexpected site creation")
+		}
+		for i, s := range after {
+			if s["id"] != before[i]["id"] || s["bundleRef"] != before[i]["bundleRef"] || s["status"] != before[i]["status"] || s["candidateRef"] == nil || s["candidateRef"] == "" || s["candidateRef"] == s["bundleRef"] {
+				t.Fatal("unexpected placement change")
+			}
+		}
+	})
+	t.Run("stage only after separate sandbox store review", func(t *testing.T) {
+		const project = "shop-preview"
+		const domain = "sample-preview.myshopify.com"
+		const manifest = "formatVersion: 1\nname: retail\ndeployables:\n  - name: retail\n    path: web\n    kind: shopify_storefront\n    deployment: {slug: retail}\n"
+		one("mutation createStore", map[string]any{"storeId": "sample-preview", "domain": domain, "isDevelopment": true})
+		fixture.advance(t, strings.Repeat("f", 40), map[string]string{"memql-package.yaml": manifest, "web/dist/index.html": "first"})
+		one("mutation createPackage", map[string]any{"packageId": project, "accountId": "self", "name": "retail", "sourceKind": "repo", "repoUrl": fixture.repoURL, "repoRef": "main", "credentialId": credential["credentialId"], "autoDeploy": false})
+		initial := one("builtin packageDeploy", map[string]any{"packageId": project})
+		one("builtin packageDeploy", map[string]any{"packageId": project, "deploymentId": initial["deploymentId"], "confirm": true})
+		current := func() map[string]any { return one("query sitesForPackage", map[string]any{"packageId": project}) }
+		before := current()
+		nextManifest := manifest + "    testing:\n      binding: {store: " + domain + "}\n"
+		fixture.advance(t, strings.Repeat("1", 40), map[string]string{"memql-package.yaml": nextManifest, "web/dist/index.html": "second"})
+		parked := one("builtin packageDeploy", map[string]any{"packageId": project})
+		review := map[string]any{"accountId": "self", "siteId": bare(before["id"]), "section": "history", "selection": bare(parked["deploymentId"])}
+		blocked := one("builtin deployableSection", review)
+		if !strings.Contains(fmt.Sprint(blocked["facts"]), "Store connections") || strings.Contains(fmt.Sprint(blocked["records"]), "Build and stage") || current()["candidateRef"] != before["candidateRef"] {
+			t.Fatal("unreviewed sandbox store was not withheld")
+		}
+		one("mutation updateSitePreviewBinding", map[string]any{"siteId": before["id"], "storeId": "sample-preview"})
+		allowed := one("builtin deployableSection", review)
+		if !strings.Contains(fmt.Sprint(allowed["records"]), "Store bindings stay unchanged") {
+			t.Fatal("no staging option after explicit store selection")
+		}
+		review["revision"] = allowed["revision"]
+		review["operation"] = "build"
+		one("builtin deployableChange", review)
+		after := current()
+		binding, _ := after["previewBinding"].(map[string]any)
+		if after["bundleRef"] != before["bundleRef"] || after["candidateRef"] == before["candidateRef"] || bare(binding["storeId"]) != "sample-preview" {
+			t.Fatal("stage changed more than the candidate")
 		}
 	})
 }

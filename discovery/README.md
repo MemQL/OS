@@ -221,3 +221,35 @@ and 1160 by 844 CSS pixel frames. It creates a disposable instance per
 width, exercises 150 audience rows plus an additional write, drops
 connections, revokes a grant and removes membership during a read.
 The six other pickers use 103-row response fixtures per width.
+
+## Generated websites and store reports
+
+The signed-in directory can open the installed website interface. Commerce
+and Wholesale use the same website picker. The initial bundle projects only
+the path, screen and inventory name from the installed catalogue. The app
+module reads the full model after launch and requires all three to match.
+A route identifies a screen. It grants no authority.
+
+For a dedicated builtin, `Endpoint` pins its method, verb, resource and
+closed argument profile. Single-purpose reads use the installed description.
+The provider narrows the available choices and supplies the current effect
+for each change. Keep the installed model, section planner and discovery
+tests together when adding a workflow.
+
+* Registration uses the account handler. Saved connections and new source
+  values stay out of discovery. Review and apply require fresh checks.
+* Review search stays private. Merchant stages belong to the application
+  list only. Decisions reference the selected row and current position.
+* Tracking advertises only operations the signed-in source owner can review.
+  Queue, notification and repository state stay with the provider. A
+  confirmation rechecks the section revision and underlying authorization.
+* The store report entry point, discovery and the API resolve the same
+  account, site, placement and authorized store. A person needs membership,
+  account content, Deployables read, sales execute, the separate business
+  reader authorization and access to the bound store. A development pin
+  further limits eligible placements. Only the API opens a snapshot.
+  Product keys come from the selected ranking.
+
+The generated browser matrix exercises the installed sections against
+independent offers. Local live tests exercise the real planners, API and
+selected browser journeys. Keep separate evidence for the two levels.

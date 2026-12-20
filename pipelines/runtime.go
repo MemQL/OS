@@ -23,6 +23,7 @@ import (
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/Engine/component/secret"
 	"github.com/MemQL/OS/deployables/packages"
+	"github.com/MemQL/OS/email"
 )
 
 const credentialConcept = "v1:pipelines:sourceCredential"
@@ -33,6 +34,8 @@ type Sources struct {
 	engine      memql.QueryRunner
 	capable     func(context.Context, string, string, string) bool
 	gateDB      func() *sql.DB
+	hostedDB    func() *sql.DB
+	mailer      email.Sender
 	client      *http.Client
 	logger      *slog.Logger
 	reader      *app.Storage
@@ -49,7 +52,12 @@ func init() {
 		if !ok {
 			return nil, errors.New("pipelines requires the instance engine")
 		}
-		return &Sources{engine: p.Engine, capable: engine.OrganizationCapable, gateDB: p.GateDB, client: sourceClient(), logger: p.Logger}, nil
+		return &Sources{engine: p.Engine, capable: engine.OrganizationCapable, gateDB: p.GateDB, hostedDB: func() *sql.DB {
+			if p.BunDB == nil || p.BunDB() == nil {
+				return nil
+			}
+			return p.BunDB().DB
+		}, client: sourceClient(), logger: p.Logger}, nil
 	})
 	app.RegisterWiring("pipelines", func(w *app.Wiring) error {
 		s, ok := w.Plugin("pipelines").(*Sources)
@@ -57,6 +65,7 @@ func init() {
 			return errors.New("pipelines provider unavailable")
 		}
 		var err error
+		s.mailer, _ = w.Plugin("email").(email.Sender)
 		if s.reader, err = w.Storage("packages/snapshots/"); err != nil {
 			return err
 		}

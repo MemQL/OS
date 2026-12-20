@@ -134,3 +134,30 @@ func TestFormReadsOnlyReviewedAction(t *testing.T) {
 		}
 	}
 }
+
+func TestReviewedBuiltinUsesInstalledDescriptionAndExactAuthority(t *testing.T) {
+	a, b, f := declaredForm()
+	b.Form = nil
+	b.Endpoint = &Endpoint{Method: "save", Verb: "execute", Resource: "app:demo/edit"}
+	b.Effect = ""
+	for _, copy := range []string{"Read this report.", "Read the selected period."} {
+		f.Description = copy
+		got, why := compileInstalled(a, b, f, nil)
+		if why != "" || got.Effect != copy {
+			t.Fatalf("current public description missing: %s", why)
+		}
+	}
+	for _, change := range []func(*memql.Function){
+		func(fn *memql.Function) { fn.Executor = "integration.demo.other" },
+		func(fn *memql.Function) { fn.RequiresCapability.Verb = "read" },
+		func(fn *memql.Function) { fn.RequiresCapability.Resource = "app:demo" },
+		func(fn *memql.Function) { fn.Description = " " },
+		func(fn *memql.Function) { fn.BuiltinArgs.AdditionalProperties = nil },
+	} {
+		_, _, fn := declaredForm()
+		change(fn)
+		if _, why := compileInstalled(a, b, fn, nil); why == "" {
+			t.Error("changed declaration was still offered")
+		}
+	}
+}

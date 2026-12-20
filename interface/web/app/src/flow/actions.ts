@@ -1,3 +1,4 @@
+import type { Action, Step } from "../view";
 // Only reviewed record adapters read data. The editor has its own exact
 // input and output contracts. Neither path evaluates a supplied operation.
 import type { ApiPort } from "../ports";
@@ -382,4 +383,68 @@ export function preserve(host: HTMLElement, keys: string[], redraw: () => string
       ?.focus({ preventScroll: true });
   host.scrollTop = scroll;
   window.scrollTo(0, top);
+}
+
+// Only a loaded app can have a record or action list. Keep its controls
+// with the list adapters, outside the initial sign-in and home page.
+export function collection(
+  page: Page,
+  step: Step,
+  entry: { filter?: string; offset?: number; cursors?: { before: number }[] },
+  size: number,
+  button: (id: string, label: string, weight?: Action["weight"]) => Action,
+  next?: string,
+) {
+  const actions = step.actions!;
+  const list = page.choices;
+  const query = entry.filter?.trim().toLocaleLowerCase();
+  const matched = list?.filter((c) => !query || c.label.toLocaleLowerCase().includes(query));
+  const start = Math.min(entry.offset ?? 0, Math.max(0, Math.floor(((matched?.length ?? 0) - 1) / size) * size));
+  if (page.step === "records") entry.offset = start;
+  const choices = matched?.slice(start, start + size);
+  if (choices && matched) {
+    const before = entry.cursors?.at(-1)?.before ?? 0;
+    const paged = matched.length > size || !!next || !!entry.cursors?.length;
+    const range =
+      paged && choices.length
+        ? " · " +
+          (before + start + 1) +
+          "–" +
+          (before + start + choices.length) +
+          (next ? "" : " of " + (before + matched.length))
+        : "";
+    step.collection = {
+      id: "options",
+      label: (page.step === "records" ? "Records" : "Options") + range,
+      heading: paged,
+      empty: query ? "No matching items. Clear the filter to see everything." : "Nothing available here.",
+      actions: [button("open", "Open")],
+    };
+    if (page.step === "records" || (list?.length ?? 0) > size || query) {
+      step.fields = [{ id: "filter", kind: "text", label: "Filter this list", required: false }];
+      step.submit = "filter";
+      actions.push(button("filter", "Filter", "primary"));
+    }
+    if (start || entry.cursors?.length) actions.push(button("previous", "Previous"));
+    if (start + size < matched.length || next) actions.push(button("next", "Next"));
+  }
+  if (page.step === "records") {
+    actions.push(button("refresh", "Refresh"));
+  }
+  const items = choices?.map((c, i) => ({
+    id: String(i),
+    label: c.label,
+    note: c.note,
+    marks: c.mark ? [c.mark] : undefined,
+    says: {
+      open: c.editor
+        ? "Open form"
+        : c.target.task
+          ? "Details"
+          : c.target.list && !c.target.record
+            ? "Browse"
+            : "Open",
+    },
+  }));
+  return { choices, matched, start, items };
 }

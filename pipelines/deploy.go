@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -145,6 +146,9 @@ func failedRun(did string, staged []map[string]any, phase string) map[string]any
 }
 func (s *Sources) run(ctx context.Context, row map[string]any, did string, confirm bool, upstream *downloadedSource, placements map[string]any, publish PublishFunc) (out map[string]any, err error) {
 	pid := canonical(packageConcept, value(row, "id"))
+	if err := s.checkHostedIdle(ctx, pid); err != nil {
+		return nil, err
+	}
 	isAuto := upstream != nil
 	newRun := did == ""
 	history, err := s.query(ctx, "packageDeployments", map[string]any{"packageId": pid})
@@ -342,6 +346,11 @@ func (s *Sources) poll(ctx context.Context, _ map[string]any, _ int) ([]memoryno
 	instance, err := memql.ContextAsInstance(ctx, "system:pipelines:poll")
 	if err != nil {
 		return nil, err
+	}
+	if os.Getenv("MEMQL_HOSTED_PIPELINE_DELIVERY") == "on" {
+		if _, err := s.DeliverNotifications(instance, 10); err != nil {
+			s.logger.Warn("pipeline notification delivery incomplete")
+		}
 	}
 	rows, err := s.query(instance, "packagesTrackingRepos", nil)
 	if err != nil {

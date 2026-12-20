@@ -7,6 +7,7 @@ import (
 	"os"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/MemQL/Engine/component/auth"
@@ -16,22 +17,30 @@ import (
 	business "github.com/MemQL/OS/commerceapp/access"
 	"github.com/MemQL/OS/deployables/health"
 	"github.com/MemQL/OS/deployables/sites"
+	"github.com/MemQL/OS/pipelines"
 )
 
+var overviewMetrics = []string{"visitors", "visits", "views"}
+
 type inventoryReader struct {
-	planning     bool // Discovery needs eligibility and revisions only.
-	reviews      *sql.DB
-	moderator    string
-	applications func(context.Context, string, string, string, string) ([]map[string]any, string, error)
-	history      func(context.Context, string, string) ([]map[string]any, string, error)
-	owner        bool
-	wholesale    bool
-	canCreate    bool
-	can          func(string) bool
-	preview      bool
-	read         func(context.Context, string, map[string]any) ([]map[string]any, error)
-	after        string
-	health       func(context.Context, string, string, string, string) (map[string]any, error)
+	canReport      func(context.Context, string, string, string) bool
+	planning       bool // Discovery needs eligibility and revisions only.
+	pipelineReader bool
+	notifications  func(context.Context, pipelines.SourceTracking) (pipelines.NotificationReview, error)
+	hosted         func(context.Context, pipelines.SourceTracking, map[string]any) (pipelines.HostedReview, error)
+	reviews        *sql.DB
+	moderator      string
+	applications   func(context.Context, string, string, string, string) ([]map[string]any, string, error)
+	history        func(context.Context, string, string) ([]map[string]any, string, error)
+	owner          bool
+	wholesale      bool
+	canRead        bool
+	canCreate      bool
+	can            func(string) bool
+	preview        bool
+	read           func(context.Context, string, map[string]any) ([]map[string]any, error)
+	after          string
+	health         func(context.Context, string, string, string, string) (map[string]any, error)
 }
 type inventoryRecord struct {
 	ID    string `json:"id"`
@@ -39,8 +48,9 @@ type inventoryRecord struct {
 	Note  string `json:"note"`
 }
 type inventoryPage struct {
-	Records []inventoryRecord `json:"records"`
-	Next    string            `json:"next,omitempty"`
+	CanRegister bool              `json:"canRegister,omitempty"`
+	Records     []inventoryRecord `json:"records"`
+	Next        string            `json:"next,omitempty"`
 }
 
 var inventoryID = regexp.MustCompile("^[a-zA-Z0-9_-]{1,128}$")
@@ -103,10 +113,13 @@ func (p *publisher) inventoryCall(op string) func(context.Context, map[string]an
 			page, err = r.list(ctx, account, siteText(args, "after"))
 			data = page
 			if metric := siteText(args, "metric"); metric != "" && err == nil {
-				if metric != "visitors" && metric != "visits" && metric != "views" {
+				if !slices.Contains(overviewMetrics, metric) {
 					return nil, memql.ErrInvalidArgument
 				}
 				out := map[string]any{"records": page.Records, "next": page.Next, "coverage": "Visitor analytics unavailable."}
+				if page.CanRegister {
+					out["canRegister"] = true
+				}
 				if p.overview != nil && len(page.Records) > 0 {
 					ids := make([]string, len(page.Records))
 					for i, site := range page.Records {
@@ -122,6 +135,16 @@ func (p *publisher) inventoryCall(op string) func(context.Context, map[string]an
 				}
 				data = out
 			}
+		case "source":
+			if err := failures.Err(); err != nil {
+				return nil, err
+			}
+			data, err = r.sourceOnboarding(ctx, account, args, func(ctx context.Context, fields map[string]any) ([]map[string]any, error) {
+				if err := failures.Err(); err != nil {
+					return nil, err
+				}
+				return p.registerReviewedSource(ctx, fields)
+			})
 		case "details":
 			data, err = r.one(ctx, account, siteText(args, "siteId"), "")
 		case "section", "change":
@@ -158,7 +181,7 @@ func (p *publisher) inventoryCall(op string) func(context.Context, map[string]an
 }
 
 func (r inventoryReader) list(ctx context.Context, account, after string) (inventoryPage, error) {
-	var out = inventoryPage{Records: []inventoryRecord{}}
+	var out = inventoryPage{Records: []inventoryRecord{}, CanRegister: r.canRegister()}
 	if after != "" {
 		if host, err := memql.CanonicalHostname(after); err != nil || host != after {
 			return out, memql.ErrInvalidArgument
@@ -243,7 +266,7 @@ func (r inventoryReader) one(ctx context.Context, account, id, metric string) (m
 	if r.can != nil && r.can(partPrefix+"sales") && siteText(s, "kind") == "shopify_storefront" && siteText(s, "status") != "archived" {
 		var placements []string
 		for _, p := range []struct{ field, name string }{{"binding", "production"}, {"previewBinding", "sandbox"}} {
-			if b, ok := s[p.field].(map[string]any); ok && siteText(b, "storeId") != "" {
+			if b, ok := s[p.field].(map[string]any); ok && siteText(b, "storeId") != "" && r.canReport != nil && r.canReport(ctx, account, id, p.name) {
 				placements = append(placements, p.name)
 			}
 		}
@@ -257,6 +280,9 @@ func (r inventoryReader) one(ctx context.Context, account, id, metric string) (m
 	}
 	if b, _ := s["binding"].(map[string]any); r.wholesale && siteText(b, "storeId") != "" {
 		sections = append(sections, "wholesale", "applications")
+		if r.merchant(ctx, s) {
+			sections = append(sections, "accessPending", "accessFailed")
+		}
 	}
 	if r.can != nil && r.can(partPrefix+"store") {
 		sections = append(sections, "stores")
@@ -296,6 +322,9 @@ func (r inventoryReader) one(ctx context.Context, account, id, metric string) (m
 		}
 		if len(source) == 1 && siteText(source[0], "id") == pkg && siteText(source[0], "accountId") == account {
 			sections = append(sections, "source", "history")
+			if _, ok := r.trackingReview(ctx, s, source[0]); ok {
+				sections = append(sections, "tracking")
+			}
 			if r.can != nil && r.can(partPrefix+"deploy") {
 				sections = append(sections, "buildSettings")
 			}
@@ -387,12 +416,23 @@ func (p *publisher) readPage(ctx context.Context, name string, args map[string]a
 // Share the execution policy with the record inspection path. Constructing
 // the reader neither advances a cursor nor applies a pending change.
 func (p *publisher) inventoryFor(ctx context.Context, account, user string, owner bool, memberships []memql.PersonAccount) inventoryReader {
-	r := inventoryReader{owner: owner, applications: p.applicationPage, history: p.historyPage, read: p.inventoryRead, health: p.health, canCreate: p.capable(ctx, account, auth.VerbCreate, auth.ResourceData), wholesale: p.capable(ctx, account, "read", "app:wholesale"), preview: sandboxMember(memberships, account), can: func(resource string) bool {
+	r := inventoryReader{pipelineReader: p.capable(ctx, account, "read", "app:pipelines"), canRead: p.capable(ctx, account, "read", auth.ResourceData), owner: owner, applications: p.applicationPage, history: p.historyPage, read: p.inventoryRead, health: p.health, canCreate: p.capable(ctx, account, auth.VerbCreate, auth.ResourceData), wholesale: p.capable(ctx, account, "read", "app:wholesale"), preview: sandboxMember(memberships, account), can: func(resource string) bool {
 		if resource == partPrefix+"sales" && !business.Allows(account, user) {
 			return false
 		}
 		return p.capable(ctx, account, "execute", resource)
 	}}
+	if e, ok := p.engine.(*memql.MemQLEngine); ok && !auth.IsRoleTestContext(ctx) && business.Allows(account, user) {
+		if reports, ok := e.IntegrationByName("commerce").(interface {
+			CanReport(context.Context, string, string, string) bool
+		}); ok {
+			r.canReport = reports.CanReport
+		}
+	}
+	if p.sources != nil {
+		r.hosted = p.sources.ReviewHosted
+		r.notifications = p.sources.ReviewNotifications
+	}
 	if os.Getenv("MEMQL_PRODUCT_REVIEWS") == "on" && p.reviewDB != nil && r.can(partPrefix+"reviews") && p.capable(ctx, account, "read", "data") {
 		r.reviews = p.reviewDB()
 		if ac, ok := auth.AccessFromContext(ctx); ok && ac != nil && !auth.IsClusterOperator(ac.Role) && p.capable(ctx, account, "update", "data") {

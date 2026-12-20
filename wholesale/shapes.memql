@@ -49,3 +49,14 @@ shape applicationDecision applicationDecisionFull {
   decidedAt
   row.createdAt
 }
+
+@description("An application list row without contact information or declared fields.")
+@row
+shape application applicationStageRow {
+  row.id
+  accountId
+  siteId
+  storeId
+  companyName
+  submittedAt
+}

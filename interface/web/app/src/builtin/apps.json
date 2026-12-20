@@ -5,11 +5,20 @@
     "label": "Deployables",
     "resource": "app:deployables",
     "inventory": "deployableInventory",
+    "registration": {
+      "operation": "deployableSource",
+      "title": "Add repository",
+      "public": "Public repository",
+      "defaultBranch": "Default branch",
+      "effect": "New sources start with automatic builds off. Registration does not build or publish a website."
+    },
     "details": "deployableDetails",
     "statistics": "deployableHealth",
     "report": {
       "title": "Store statistics",
       "operation": "commerceStatistics",
+      "detail": "Product performance",
+      "detailMetrics": ["net", "gross", "discounts", "reversals", "units"],
       "metrics": [
         {
           "id": "total",
@@ -88,6 +97,7 @@
       ]
     },
     "section": "deployableSection",
+    "searchHint": "Search by title or product. In the decision log, try an action or reason too. Up to 80 characters.",
     "change": "deployableChange",
     "editors": [
       { "id": "configure", "pair": true },
@@ -100,24 +110,34 @@
       { "id": "release", "label": "Production and sandbox" },
       { "id": "history", "label": "Versions and builds", "detail": "Build attempt" },
       { "id": "source", "label": "Source and automation" },
+      { "id": "tracking", "label": "Pipelines and repository tracking" },
       { "id": "buildSettings", "label": "Build settings" },
       { "id": "domains", "label": "Domains and verification" },
       { "id": "stores", "label": "Store connections" },
-      { "id": "waitingReviews", "label": "Waiting for review", "detail": "Review and decisions", "oldestFirst": true,
+      { "id": "waitingReviews", "search": true, "label": "Waiting for review", "detail": "Review and decisions", "oldestFirst": true,
         "groups": [
           { "id": "declineReview", "label": "Decline review" },
           { "id": "askToFix", "label": "Record requested correction" }
         ] },
-      { "id": "publishedReviews", "label": "Published reviews", "detail": "Review and decisions",
+      { "id": "publishedReviews", "search": true, "label": "Published reviews", "detail": "Review and decisions",
         "groups": [{ "id": "removeReview", "label": "Remove review" }] },
-      { "id": "reviews", "label": "All product reviews", "detail": "Review and decisions",
+      { "id": "reviews", "search": true, "label": "All product reviews", "detail": "Review and decisions",
         "groups": [
           { "id": "declineReview", "label": "Decline review" },
           { "id": "askToFix", "label": "Record requested correction" },
           { "id": "removeReview", "label": "Remove review" }
         ] },
-      { "id": "reviewLog", "label": "Review decision log", "detail": "Decision record" },
-      { "id": "applications", "label": "Wholesale applications", "detail": "Application review" },
+      { "id": "reviewLog", "search": true, "label": "Review decision log", "detail": "Decision record", "relatedSection": "reviews" },
+      { "id": "applications", "label": "Wholesale applications", "detail": "Application review",
+        "stages": [
+          { "id": "all", "label": "All applications" },
+          { "id": "ready", "label": "Ready for review", "oldestFirst": true },
+          { "id": "approved", "label": "Approved" },
+          { "id": "rejected", "label": "Rejected" },
+          { "id": "revoked", "label": "Revoked" }
+        ] },
+      { "id": "accessPending", "label": "Pending buyer access checks", "detail": "Application review" },
+      { "id": "accessFailed", "label": "Failed buyer access checks", "detail": "Application review" },
       { "id": "wholesale", "label": "Wholesale intake" },
       { "id": "settings", "label": "Application settings" }
     ],

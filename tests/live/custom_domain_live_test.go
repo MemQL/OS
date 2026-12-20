@@ -15,6 +15,7 @@ package live
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -31,6 +32,7 @@ import (
 	"github.com/MemQL/Engine/component/language/parser"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/Engine/sdk/go/client"
+	"github.com/MemQL/OS/deployables/health"
 	"github.com/MemQL/OS/deployables/sites"
 	"github.com/uptrace/bun/driver/pgdriver"
 )
@@ -45,6 +47,7 @@ func TestCustomDomainLive(t *testing.T) {
 	t.Setenv("MEMQL_FILE_STORAGE_DIR", t.TempDir())
 	t.Setenv("MEMQL_DOMAIN", "example.test")
 	t.Setenv("MEMQL_PUBLIC_REQUEST_HEALTH", "on")
+	t.Setenv("MEMQL_CONSENTED_AUDIENCE", "on")
 	_, identity, _ := startSourceTestNode(t, ctx, "identity")
 	t.Setenv("MEMQL_IDENTITY_VERIFIER_BASE_URL", "http://"+identity)
 	apiNode, _, api := startSourceTestNode(t, ctx, "bff")
@@ -314,6 +317,27 @@ func TestCustomDomainLive(t *testing.T) {
 		t.Fatalf("want exactly one public request, got %d (%v)", count, err)
 	}
 
+	// Two weeks of one consented view per UTC day. Include tomorrow's midnight
+	// so the weekly comparison remains complete if this test crosses midnight.
+	audienceSQL, err := os.ReadFile("deployables/health/audience.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.ExecContext(ctx, string(audienceSQL)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.ExecContext(ctx, `INSERT INTO deployables_audience
+		(account_id,site_id,at,visitor,event,page,source,device,browser,os)
+		SELECT account,site,date_trunc('day', now(), 'UTC')-i*interval '24 hours',
+			'visitor-'||i,'event-'||i,page,'Direct','Desktop','Other','Other'
+		FROM generate_series(-1,13) i CROSS JOIN (VALUES
+			('v1:accounts:account:self',$1::text,'/catalogue'),
+			('v1:accounts:account:self','unlisted','/unlisted'),
+			('v1:accounts:account:other',$1::text,'/unrelated')
+		) AS fixture(account,site,page)`, siteID); err != nil {
+		t.Fatal(err)
+	}
+
 	// A viewer signs in to the newly granted account. Revocation takes
 	// effect on that same session for direct reads and the inventory.
 	viewer := enrol(t, ctx, identity, owner, "viewer")
@@ -327,6 +351,9 @@ func TestCustomDomainLive(t *testing.T) {
 		}
 		if _, err := exec(viewer, "builtin deployableInventory", map[string]any{"accountId": "self", "metric": "visitors"}); err == nil {
 			t.Fatal("outsider saw overview")
+		}
+		if _, err := exec(viewer, "builtin deployableDetails", map[string]any{"accountId": "self", "siteId": siteID}); err == nil {
+			t.Fatal("outsider saw website details")
 		}
 		if _, err := exec(viewer, "builtin deployableSection", section); err == nil {
 			t.Fatal("outsider saw controls")
@@ -359,12 +386,63 @@ func TestCustomDomainLive(t *testing.T) {
 	if r := one(viewer, "builtin deployableHealth", viewerAudience); r["coverage"] == nil || r["healthAllowed"] != false {
 		t.Fatal("viewer missing audience or exposed health")
 	}
+	for _, part := range []string{"settings", "stores", "buildSettings", "reviews", "applications", "wholesale"} {
+		if _, err := exec(viewer, "builtin deployableSection", map[string]any{"accountId": "self", "siteId": siteID, "section": part}); err == nil {
+			t.Fatalf("viewer opened %s directly", part)
+		}
+	}
 	if _, err := exec(viewer, "builtin deployableHealth", scope); err == nil {
 		t.Fatal("viewer saw operator data")
 	}
 	if _, err := exec(viewer, "builtin deployableHealth", archiveScope); err == nil {
 		t.Fatal("member missing health grant saw archive")
 	}
+	checkGraph := func(row client.Row, metric, rank, label string) {
+		t.Helper()
+		var summary health.Summary
+		data, err := json.Marshal(row["summary"])
+		if err != nil || json.Unmarshal(data, &summary) != nil {
+			t.Fatal("invalid member report")
+		}
+		for _, w := range summary.Periods {
+			if w.ID != "week" {
+				continue
+			}
+			if len(w.Series) != 1 || w.Series[0].ID != metric || len(w.Series[0].Points) != 7 || len(w.Series[0].Before) != 7 {
+				t.Fatalf("missing current or prior %s series", metric)
+			}
+			if got := w.Ranks[rank]; len(got) != 1 || got[0].Label != label || got[0].Count != 7 {
+				t.Fatalf("wrong %s ranking scope for %s", rank, metric)
+			}
+			return
+		}
+		t.Fatal("missing weekly comparison")
+	}
+	for _, metric := range []string{"visitors", "visits", "views", "depth", "bounce"} {
+		row := one(viewer, "builtin deployableHealth", map[string]any{"accountId": "self", "siteId": siteID, "metric": metric})
+		if row["healthAllowed"] != false || row["historyAllowed"] != false {
+			t.Fatal("reader gained operator statistics")
+		}
+		checkGraph(row, metric, "pages", "/catalogue")
+		if metric != "depth" && metric != "bounce" {
+			checkGraph(one(viewer, "builtin deployableInventory", map[string]any{"accountId": "self", "metric": metric}), metric, "sites", siteID)
+		}
+	}
+	for _, metric := range []string{"requests", "history-visitors"} {
+		if _, err := exec(viewer, "builtin deployableInventory", map[string]any{"accountId": "self", "metric": metric}); err == nil {
+			t.Fatal("restricted metric accepted in overview", metric)
+		}
+	}
+	for _, args := range []map[string]any{
+		{"accountId": "self", "siteId": siteID, "metric": "history-visitors"},
+		{"accountId": "other", "siteId": siteID, "metric": "visitors"},
+		{"accountId": "self", "siteId": "unlisted", "metric": "visitors"},
+	} {
+		if _, err := exec(viewer, "builtin deployableHealth", args); err == nil {
+			t.Fatal("viewer received an out-of-scope report")
+		}
+	}
+
 	// The generated form submits a single reviewed patch for one placement.
 	settingsScope := map[string]any{"accountId": "self", "siteId": siteID, "section": "settings"}
 	edit := map[string]any{"accountId": "self", "siteId": siteID, "section": "settings", "operation": "configureTest", "revision": one(owner, "builtin deployableSection", settingsScope)["revision"], "edits": `[{"field":"theme","entry":"blue"},{"field":"layout","entry":"large"}]`}

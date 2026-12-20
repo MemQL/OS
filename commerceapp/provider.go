@@ -69,24 +69,35 @@ func resolve(ctx context.Context, read lookup, account, site, placement string) 
 	return Store{account, bare, Binding{field(st, "domain"), dev}}, live != "" && preview != "" && memql.BareShortId(live) == memql.BareShortId(preview), nil
 }
 
-func (p *provider) statistics(ctx context.Context, args map[string]any, _ int) ([]memorynodes.MemoryNode, error) {
+// CanReport resolves the same authorization and store as a report read.
+// It returns no store details and never touches the sales snapshot.
+func (p *provider) CanReport(ctx context.Context, account, site, placement string) bool {
+	f, allowed := p.engine.DiscoverableFunction(ctx, "commerceStatistics")
+	if !allowed || !salesEndpoint.Matches("commerce", f) {
+		return false
+	}
+	_, _, err := p.authorizedReport(ctx, account, site, placement)
+	return err == nil
+}
+
+func (p *provider) authorizedReport(ctx context.Context, raw, site, placement string) (Store, bool, error) {
 	e := p.engine
 	ctx, failures := e.OrganizationReadContext(memql.ContextWithFreshRead(ctx))
 	deny := memql.ErrCapabilityNotHeld
 	person, err := auth.RequirePersonSession(ctx)
 	if err != nil || auth.IsRoleTestContext(ctx) {
-		return nil, deny
+		return Store{}, false, deny
 	}
-	account, err := memql.BareAccountID(field(args, "accountId"))
+	account, err := memql.BareAccountID(raw)
 	if err != nil {
-		return nil, deny
+		return Store{}, false, deny
 	}
 	if current, bound := auth.SessionAccountFromContext(ctx); bound && current.Account != account {
-		return nil, deny
+		return Store{}, false, deny
 	}
 	members, err := e.PersonAccounts(ctx, person)
 	if err != nil {
-		return nil, deny
+		return Store{}, false, deny
 	}
 	member := false
 	for _, m := range members {
@@ -97,27 +108,50 @@ func (p *provider) statistics(ctx context.Context, args map[string]any, _ int) (
 	}
 	full := "v1:accounts:account:" + account
 	if !member || !access.Allows(account, person) || !e.MayAccessAccountContent(ctx, full) || !e.OrganizationCapable(ctx, full, "read", "app:deployables") || !e.OrganizationCapable(ctx, full, "execute", "app:deployables/sales") || failures.Err() != nil {
-		return nil, deny
+		return Store{}, false, deny
+	}
+	store, shared, err := p.reportTarget(ctx, account, site, placement)
+	if err != nil || failures.Err() != nil {
+		return Store{}, false, deny
+	}
+	return store, shared, nil
+}
+
+func (p *provider) statistics(ctx context.Context, args map[string]any, _ int) ([]memorynodes.MemoryNode, error) {
+	site, placement := field(args, "siteId"), field(args, "placement")
+	store, shared, err := p.authorizedReport(ctx, field(args, "accountId"), site, placement)
+	if err != nil {
+		return nil, err
 	}
 	period := field(args, "period")
 	if !slices.Contains(intervals, period) {
 		return nil, memql.ErrInvalidArgument
 	}
-	site, placement := field(args, "siteId"), field(args, "placement")
-	store, shared, err := p.reportTarget(ctx, account, site, placement)
-	if err != nil || failures.Err() != nil {
-		return nil, deny
-	}
 	now := time.Now().UTC()
 	data := map[string]any{"id": site, "placement": placement, "development": store.Development, "shared": shared, "domain": store.Domain, "state": "unavailable", "coverage": "No verified sales reading is available."}
 	s, err := Read(os.Getenv("MEMQL_COMMERCE_DIR"), store, period, now)
 	if err == nil {
-		w := s.Windows[period]
+		key := field(args, "product")
+		if raw, present := args["product"]; present && (key == "" || raw != key) {
+			return nil, memql.ErrInvalidArgument
+		}
+		w, err := s.Windows[period].Select(key)
+		if err != nil {
+			return nil, memql.ErrInvalidArgument
+		}
 		data["state"] = "ready"
 		data["updated"] = stamp(s.AsOf)
 		data["zone"] = s.Zone
 		data["currency"] = s.Currency
 		data["coverage"] = "Store-wide sales across channels."
+		if key != "" {
+			data["coverage"] = "Product activity across channels."
+		}
+		if w.Buyers == nil && key == "" {
+			data["grouping"] = "Order titles"
+		} else if key == "" {
+			data["grouping"] = "Product references or order titles when unavailable"
+		}
 		if !w.Complete {
 			data["coverage"] = "Partial history from " + stamp(s.Since) + ". Missing days and incomplete totals are blank."
 		}

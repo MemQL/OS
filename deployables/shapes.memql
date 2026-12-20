@@ -125,3 +125,23 @@ shape site siteListing {
   status
   packageDeployableName
 }
+
+/// Display only what a store selection needs. Never include a secret name.
+@row
+shape store storeChoice {
+  row.id
+  accountId
+  domain
+  isDevelopment
+}
+
+/// The registration picker needs neither connection IDs nor repository URLs.
+@row
+shape package registeredSource {
+  row.id
+  ownerUserId
+  accountId
+  sourceKind
+  status
+  autoDeploy
+}

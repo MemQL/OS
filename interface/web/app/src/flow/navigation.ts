@@ -216,12 +216,6 @@ export function homeNavigation(
   function render(page: Page, entry: Entry, mine: number, next?: string) {
     if (!live(mine)) return;
     if (page.step !== "loading") clearTimeout(slow);
-    const list = page.choices;
-    const query = entry.filter?.trim().toLocaleLowerCase();
-    const matched = list?.filter((c) => !query || c.label.toLocaleLowerCase().includes(query));
-    const start = Math.min(entry.offset ?? 0, Math.max(0, Math.floor(((matched?.length ?? 0) - 1) / size) * size));
-    if (page.step === "records") entry.offset = start;
-    const choices = matched?.slice(start, start + size);
     const actions: Action[] = [button("back", "Back")];
     const step: Step = {
       id: page.step,
@@ -230,36 +224,10 @@ export function homeNavigation(
       facts: [{ id: "path", label: "Location" }],
       actions,
     };
-    if (choices && matched) {
-      const before = entry.cursors?.at(-1)?.before ?? 0;
-      const paged = matched.length > size || !!next || !!entry.cursors?.length;
-      const range =
-        paged && choices.length
-          ? " · " +
-            (before + start + 1) +
-            "–" +
-            (before + start + choices.length) +
-            (next ? "" : " of " + (before + matched.length))
-          : "";
-      step.collection = {
-        id: "options",
-        label: (page.step === "records" ? "Records" : "Options") + range,
-        heading: paged,
-        empty: query ? "No matching items. Clear the filter to see everything." : "Nothing available here.",
-        actions: [button("open", "Open")],
-      };
-      if (page.step === "records" || (list?.length ?? 0) > size || query) {
-        step.fields = [{ id: "filter", kind: "text", label: "Filter this list", required: false }];
-        step.submit = "filter";
-        actions.push(button("filter", "Filter", "primary"));
-      }
-      if (start || entry.cursors?.length) actions.push(button("previous", "Previous"));
-      if (start + size < matched.length || next) actions.push(button("next", "Next"));
-    }
-    if (page.step === "records") {
-      step.notices = data!.notices;
-      actions.push(button("refresh", "Refresh"));
-    }
+    const { choices, matched, start, items } = page.choices
+      ? module!.collection(page, step, entry, size, button, next)
+      : { choices: undefined, matched: undefined, start: 0, items: undefined };
+    if (page.step === "records") step.notices = data!.notices;
     if (page.step === "problem") actions.push(button("retry", "Try again", "primary"));
     if (page.launch && launch.has(page.launch))
       actions.push(button("launch", page.launchLabel ?? "Open " + page.title, "primary"));
@@ -286,21 +254,7 @@ export function homeNavigation(
       busy: false,
       values: { filter: entry.filter ?? "" },
       facts: { path: page.path },
-      items: choices?.map((c, i) => ({
-        id: String(i),
-        label: c.label,
-        note: c.note,
-        marks: c.mark ? [c.mark] : undefined,
-        says: {
-          open: c.editor
-            ? "Open form"
-            : c.target.task
-              ? "Details"
-              : c.target.list && !c.target.record
-                ? "Browse"
-                : "Open",
-        },
-      })),
+      items,
     };
     drawing?.destroy();
     mounted = false;

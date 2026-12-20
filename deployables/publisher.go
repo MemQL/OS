@@ -75,7 +75,7 @@ func init() {
 
 func (*publisher) IntegrationName() string { return "packages" }
 func (p *publisher) Capabilities() []memql.IntegrationCapability {
-	return []memql.IntegrationCapability{{Name: "publishedReviews", Handler: p.publishedReviews}, {Name: "section", Handler: p.inventoryCall("section")}, {Name: "change", Handler: p.inventoryCall("change")}, {Name: "inventory", Handler: p.inventoryCall("inventory")}, {Name: "details", Handler: p.inventoryCall("details")}, {Name: "health", Handler: p.inventoryCall("health")}, {Name: "deploy", Handler: p.deploy}, {Name: "publishSiteVersion", Handler: p.publishVersionCall}, {Name: "reconcileDeployedVersion", Handler: p.reconcileCall}}
+	return []memql.IntegrationCapability{{Name: "publishedReviews", Handler: p.publishedReviews}, {Name: "section", Handler: p.inventoryCall("section")}, {Name: "change", Handler: p.inventoryCall("change")}, {Name: "source", Handler: p.inventoryCall("source")}, {Name: "inventory", Handler: p.inventoryCall("inventory")}, {Name: "details", Handler: p.inventoryCall("details")}, {Name: "health", Handler: p.inventoryCall("health")}, {Name: "deploy", Handler: p.deploy}, {Name: "publishSiteVersion", Handler: p.publishVersionCall}, {Name: "reconcileDeployedVersion", Handler: p.reconcileCall}}
 }
 func (p *publisher) deploy(ctx context.Context, args map[string]any, _ int) ([]memorynodes.MemoryNode, error) {
 	out, err := p.sources.Deploy(ctx, args, p.publish)
@@ -187,6 +187,15 @@ func (p *publisher) publish(ctx context.Context, run pipelines.Run) ([]map[strin
 			if err != nil {
 				return nil, err
 			}
+			if s.reviewed && s.plan.Testing.Binding != nil && s.plan.Testing.Binding.Store != "" {
+				// A separate reviewed store action owns binding changes. Recheck
+				// the provider lookup before the first build, including ambiguity.
+				current, _ := s.prior["previewBinding"].(map[string]any)
+				if note != "" || !sameSiteID(siteText(current, "storeId"), siteText(s.previewBinding, "storeId")) {
+					return nil, errors.New("review the sandbox store before staging")
+				}
+				s.previewBinding = nil
+			}
 			if note != "" {
 				s.note = note
 			}
@@ -239,10 +248,10 @@ func (p *publisher) publish(ctx context.Context, run pipelines.Run) ([]map[strin
 			continue
 		}
 		if !allow(s.account, "deploy") || !allow(s.account, "preview") {
-			return out, fmt.Errorf("%w: site authority changed during deployment", memql.ErrCapabilityNotHeld)
+			return failedStages(out, stages, run.AccountID, true), fmt.Errorf("%w: site authority changed during deployment", memql.ErrCapabilityNotHeld)
 		}
 		if err = p.stage(ctx, run.PackageID, s); err != nil {
-			return out, err
+			return failedStages(out, stages, run.AccountID, false), err
 		}
 		packages.Note(ctx, "staged")
 		result["siteId"], result["hostname"], result["candidateRef"] = s.siteID, s.hostname, s.ref

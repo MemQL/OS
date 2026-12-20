@@ -84,9 +84,12 @@ type connection[T any] struct {
 func (c connection[T]) valid() bool { return c.PageInfo.HasNextPage != nil && c.Nodes != nil }
 
 type sale struct {
-	ID, ActionType, LineType                                    string
-	Quantity                                                    *int64
-	LineItem                                                    struct{ Title string }
+	ID, ActionType, LineType string
+	Quantity                 *int64
+	LineItem                 struct {
+		Title   string
+		Product json.RawMessage
+	}
 	TotalAmount, TotalTaxAmount, TotalDiscountAmountBeforeTaxes bag
 }
 type agreement struct {
@@ -94,6 +97,8 @@ type agreement struct {
 	Sales      connection[sale]
 }
 type order struct {
+	Customer    json.RawMessage
+	CancelledAt *time.Time
 	ID          string
 	Test        *bool
 	ProcessedAt time.Time
@@ -167,6 +172,20 @@ func (s source) query(ctx context.Context, query string, vars map[string]any, de
 // no contact details, no customer profiles and no write access. Nested
 // truncation, currency changes and unexpected entries invalidate the read.
 func Fetch(ctx context.Context, rt http.RoundTripper, b Binding, token string, now time.Time) (Dataset, error) {
+	return fetch(ctx, rt, b, token, now, false)
+}
+
+// FetchDetailed is enabled only for a reader explicitly authorized for both
+// reference types. Resolve identities in memory and never persist them.
+func FetchDetailed(ctx context.Context, rt http.RoundTripper, b Binding, token string, now time.Time) (Dataset, error) {
+	return fetch(ctx, rt, b, token, now, true)
+}
+func fetch(ctx context.Context, rt http.RoundTripper, b Binding, token string, now time.Time, detailed bool) (Dataset, error) {
+	query := strings.Replace(ordersQuery, "test processedAt", "test processedAt cancelledAt", 1)
+	if detailed {
+		query = strings.Replace(query, "processedAt cancelledAt", "processedAt cancelledAt customer{id}", 1)
+		query = strings.Replace(query, "lineItem{title}", "lineItem{title product{id}}", 1)
+	}
 	if !b.ValidDomain() || token == "" || strings.ContainsAny(token, "\r\n") {
 		return Dataset{}, unavailable
 	}
@@ -188,7 +207,7 @@ func Fetch(ctx context.Context, rt http.RoundTripper, b Binding, token string, n
 		return Dataset{}, err
 	}
 	now = now.UTC().Truncate(time.Second)
-	data := Dataset{Currency: shop.CurrencyCode, Zone: shop.IanaTimezone, Since: now.AddDate(0, 0, -59), AsOf: now}
+	data := Dataset{References: detailed, Currency: shop.CurrencyCode, Zone: shop.IanaTimezone, Since: now.AddDate(0, 0, -59), AsOf: now}
 	// Re-read recently updated orders as well, including a refund posted
 	// against an older sale. Coverage remains limited by the shop's grant.
 	search := fmt.Sprintf("updated_at:>='%s'", stamp(data.Since))
@@ -196,7 +215,7 @@ func Fetch(ctx context.Context, rt http.RoundTripper, b Binding, token string, n
 	seen := map[string]bool{}
 	for page := 0; page < 100; page++ {
 		var result struct{ Orders connection[order] }
-		if err := s.query(ctx, ordersQuery, vars, &result); err != nil {
+		if err := s.query(ctx, query, vars, &result); err != nil {
 			return Dataset{}, err
 		}
 		orders := result.Orders
@@ -208,7 +227,7 @@ func Fetch(ctx context.Context, rt http.RoundTripper, b Binding, token string, n
 				return Dataset{}, incomplete
 			}
 			seen[o.ID] = true
-			if !b.Development && *o.Test {
+			if o.CancelledAt != nil || !b.Development && *o.Test {
 				continue
 			}
 			if err := data.record(o); err != nil {
@@ -230,7 +249,15 @@ func (d *Dataset) record(o order) error {
 	if !o.Agreements.valid() || *o.Agreements.PageInfo.HasNextPage || len(o.Agreements.Nodes) == 0 {
 		return incomplete
 	}
-	d.Events = append(d.Events, Event{At: o.ProcessedAt, Order: true})
+	orderEvent := Event{At: o.ProcessedAt, Order: true}
+	if d.References {
+		id, err := reference(o.Customer, "Customer")
+		if err != nil {
+			return err
+		}
+		orderEvent.Buyer = id
+	}
+	d.Events = append(d.Events, orderEvent)
 	seen := map[string]bool{}
 	for _, a := range o.Agreements.Nodes {
 		if a.HappenedAt.IsZero() || !a.Sales.valid() || *a.Sales.PageInfo.HasNextPage {
@@ -259,6 +286,16 @@ func (d *Dataset) record(o order) error {
 				label := strings.TrimSpace(s.LineItem.Title)
 				if label == "" || !utf8.ValidString(label) {
 					return incomplete
+				}
+				if d.References {
+					id, err := reference(s.LineItem.Product, "Product")
+					if err != nil {
+						return err
+					}
+					e.ProductID = id
+				}
+				if e.ProductID == "" {
+					e.ProductID = "title:" + label
 				}
 				if utf8.RuneCountInString(label) > 96 {
 					label = string([]rune(label)[:95]) + "…"
@@ -301,4 +338,19 @@ func (d *Dataset) record(o order) error {
 		}
 	}
 	return nil
+}
+
+func reference(raw json.RawMessage, kind string) (string, error) {
+	if string(raw) == "null" {
+		return "", nil
+	}
+	var ref struct{ ID string }
+	if json.Unmarshal(raw, &ref) != nil {
+		return "", incomplete
+	}
+	suffix, ok := strings.CutPrefix(ref.ID, "gid://shopify/"+kind+"/")
+	if !ok || suffix == "" || len(suffix) > 24 || strings.Trim(suffix, "0123456789") != "" {
+		return "", incomplete
+	}
+	return ref.ID, nil
 }

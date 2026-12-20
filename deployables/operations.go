@@ -9,6 +9,7 @@ import (
 	"os"
 	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -17,11 +18,15 @@ import (
 	"github.com/MemQL/Engine/component/language/parser"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/deployables/sites"
+	"github.com/MemQL/OS/pipelines"
 )
 
 // Only the display projection crosses the wire. The statement and all its
 // operands come from fresh authorized rows, including on confirmation.
 type operationPage struct {
+	Stage    string            `json:"stage,omitempty"`
+	Related  *inventoryRecord  `json:"related,omitempty"`
+	Subject  string            `json:"subject,omitempty"`
 	Watch    bool              `json:"watch,omitempty"`
 	Next     string            `json:"next,omitempty"`
 	ID       string            `json:"id"`
@@ -31,6 +36,7 @@ type operationPage struct {
 	Facts    []inventoryRecord `json:"facts"`
 	Records  []inventoryRecord `json:"records"`
 	Links    []inventoryRecord `json:"links"`
+	Choices  []inventoryRecord `json:"choices,omitempty"`
 	changes  map[string]operation
 	moderate func(context.Context, string) error
 }
@@ -101,7 +107,7 @@ func (v *operationPage) apply(ctx context.Context, args map[string]any, p *publi
 		}
 		cmd.fields["hostname"] = host
 	case "bind", "bindTest":
-		if field != "" || !inventoryID.MatchString(entry) {
+		if field != "" || !inventoryID.MatchString(entry) || !slices.ContainsFunc(v.Choices, func(o inventoryRecord) bool { return o.ID == entry }) {
 			return nil, memql.ErrInvalidArgument
 		}
 		cmd.fields["storeId"] = entry
@@ -110,8 +116,25 @@ func (v *operationPage) apply(ctx context.Context, args map[string]any, p *publi
 			return nil, memql.ErrInvalidArgument
 		}
 	}
+	if op == "discardAnalysis" || op == "cancelAnalysis" {
+		review, ok := cmd.fields["review"].(pipelines.AnalysisReview)
+		if !ok || p == nil || p.sources == nil {
+			return nil, inventoryDenied
+		}
+		checked := memql.ContextWithRowVersionFence(ctx, cmd.concept, cmd.id, cmd.at)
+		if err := p.sources.DiscardAnalysis(checked, review); err != nil {
+			return nil, err
+		}
+		return map[string]any{"id": v.ID, "applied": op}, nil
+	}
 	if v.moderate != nil {
 		if err := v.moderate(ctx, op); err != nil {
+			return nil, err
+		}
+		return map[string]any{"id": v.ID, "applied": op}, nil
+	}
+	if v.Section == "tracking" {
+		if err := applyTracking(ctx, p, cmd, op); err != nil {
 			return nil, err
 		}
 		return map[string]any{"id": v.ID, "applied": op}, nil
@@ -143,12 +166,22 @@ func (v *operationPage) apply(ctx context.Context, args map[string]any, p *publi
 
 func (r inventoryReader) section(ctx context.Context, account string, args map[string]any) (*operationPage, error) {
 	id, section, selection := siteText(args, "siteId"), siteText(args, "section"), siteText(args, "selection")
+	search, err := reviewSearch(section, selection, args["searchKey"])
+	if err != nil {
+		return nil, err
+	}
 	s, err := r.site(ctx, account, id)
 	if err != nil {
 		return nil, err
 	}
 	full, host := siteText(s, "id"), siteText(s, "hostname")
 	v := &operationPage{ID: id, Host: host, Section: section, Records: []inventoryRecord{}, Facts: []inventoryRecord{}, Links: []inventoryRecord{}, changes: map[string]operation{}}
+	if stage, present := args["stage"]; present {
+		v.Stage, _ = stage.(string)
+		if section != "applications" || selection != "" || !r.merchant(ctx, s) || decisionStages[v.Stage] == "" {
+			return nil, inventoryDenied
+		}
+	}
 	can := func(part string) bool { return r.can != nil && r.can(partPrefix+part) }
 	version := func(ref string) string {
 		if prefix, ok := sites.BundlePrefix(full, ref); ok {
@@ -159,7 +192,7 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 	current, staged := version(siteText(s, "bundleRef")), version(siteText(s, "candidateRef"))
 	status := siteText(s, "status")
 	revision := []string{full, section, selection, rowTime(s, "createdAt").UTC().Format(time.RFC3339Nano)}
-	queue := section == "history" || section == "applications" || section == "reviews" || section == "reviewLog" || section == "publishedReviews" || section == "waitingReviews"
+	queue := section == "history" || section == "applications" || section == "accessPending" || section == "accessFailed" || section == "reviews" || section == "reviewLog" || section == "publishedReviews" || section == "waitingReviews"
 	if after := siteText(args, "after"); after != "" && (!queue || selection != "") {
 		return nil, inventoryDenied
 	}
@@ -190,10 +223,8 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 			} else if current != "" && (status == "disabled" || status == "draft") {
 				v.change(s, "resume", "Go live", "Serve version "+current+" to visitors.", "mutation updateSiteStatus", map[string]any{"siteId": full, "status": "live"})
 			}
-			if staged != "" && staged != current && siteText(s, "packageId") != "" && siteText(s, "packageDeployableName") != "" {
-				v.change(s, "promote", "Publish staged version", "Replace production with "+staged+" and clear the staged version. Site status stays unchanged.", "builtin packagePublishSiteVersion", map[string]any{"siteId": full, "deployable": s["packageDeployableName"], "packageId": s["packageId"], "candidateRef": s["candidateRef"], "action": "promote"})
-			}
 		}
+		revision = append(revision, r.promotionReview(ctx, v, s, current, staged)...)
 	case "settings":
 		if !can("preview") && !can("publish") {
 			return nil, inventoryDenied
@@ -233,12 +264,12 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 			}
 		}
 	case "reviews", "reviewLog", "waitingReviews", "publishedReviews":
-		rev, err := r.productReviews(ctx, v, account, s, selection, siteText(args, "after"))
+		rev, err := r.productReviews(ctx, v, account, s, selection, siteText(args, "after"), search)
 		if err != nil {
 			return nil, err
 		}
 		revision = append(revision, rev...)
-	case "applications":
+	case "applications", "accessPending", "accessFailed":
 		if !r.wholesale {
 			return nil, inventoryDenied
 		}
@@ -294,14 +325,51 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 		if !can("store") {
 			return nil, inventoryDenied
 		}
+		if os.Getenv("MEMQL_GENERATED_CHANGES") == "on" && status != "archived" && siteText(s, "kind") == "shopify_storefront" {
+			// Store filters accept the short account key. Recheck the full
+			// account on every returned row before offering it.
+			key, err := memql.BareAccountID(account)
+			if err != nil {
+				return nil, inventoryDenied
+			}
+			rows, err := r.read(ctx, "storeChoices", map[string]any{"accountId": key})
+			if err != nil {
+				return nil, err
+			}
+			if len(rows) > 100 {
+				v.fact("Store changes", "More than 100 destinations. Changes are unavailable.")
+			} else {
+				ids, domains := map[string]bool{}, map[string]bool{}
+				for _, store := range rows {
+					id, ok := strings.CutPrefix(siteText(store, "id"), "v1:deployables:store:")
+					owner, err := memql.BareAccountID(siteText(store, "accountId"))
+					domain := strings.ToLower(siteText(store, "domain"))
+					if !ok || !inventoryID.MatchString(id) || ids[id] || err != nil || "v1:accounts:account:"+owner != account || domain == "" {
+						return nil, inventoryDenied
+					}
+					ids[id], domains[domain] = true, true
+					v.Choices = append(v.Choices, inventoryRecord{id, storeLabel(owner, id, store), ""})
+				}
+				if len(domains) != len(rows) {
+					v.Choices = nil
+					v.fact("Store changes", "Multiple stores share the same domain. Resolve the duplicate before changing stores.")
+				}
+				raw, _ := json.Marshal(v.Choices)
+				revision = append(revision, string(raw))
+			}
+		}
 		for _, item := range []struct{ key, label string }{{"binding", "Production"}, {"previewBinding", "Sandbox"}} {
 			b, _ := s[item.key].(map[string]any)
-			if status != "archived" && siteText(s, "kind") == "shopify_storefront" {
+			if len(v.Choices) > 0 {
 				action, name := "bind", "mutation updateSiteStoreBinding"
+				note := "Choose an existing store. This changes the store used by " + strings.ToLower(item.label) + " immediately."
 				if item.key == "previewBinding" {
 					action, name = "bindTest", "mutation updateSitePreviewBinding"
+					if siteText(s, "packageId") != "" {
+						note += " Automatic builds can restore the testing store named in the package manifest. Check it before changing this connection."
+					}
 				}
-				v.change(s, action, "Change "+strings.ToLower(item.label)+" store", "Enter an existing store ID. This changes the store used by "+strings.ToLower(item.label)+" immediately.", name, map[string]any{"siteId": full})
+				v.change(s, action, "Change "+strings.ToLower(item.label)+" store", note, name, map[string]any{"siteId": full})
 			}
 			store := siteText(b, "storeId")
 			if store == "" {
@@ -319,7 +387,7 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 			if err != nil || !sameSiteID(siteText(rows[0], "id"), store) || "v1:accounts:account:"+owner != account {
 				return nil, inventoryDenied
 			}
-			v.fact(item.label, siteText(rows[0], "domain"))
+			v.fact(item.label, storeLabel(owner, memql.BareShortId(store), rows[0]))
 			v.fact(item.label+" API", siteText(rows[0], "apiVersion"))
 		}
 		prod, _ := s["binding"].(map[string]any)
@@ -359,7 +427,7 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 				v.change(d, "remove."+key, "Remove "+siteText(d, "hostname"), "Stop serving this domain immediately. Its route and certificate will be removed.", "mutation removeCustomDomain", map[string]any{"domainId": domain})
 			}
 		}
-	case "source", "history", "buildSettings":
+	case "source", "history", "buildSettings", "tracking":
 		pkg := siteText(s, "packageId")
 		if pkg == "" {
 			return nil, inventoryDenied
@@ -373,6 +441,24 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 		}
 		source := rows[0]
 		revision = append(revision, pkg, rowTime(source, "createdAt").UTC().Format(time.RFC3339Nano))
+		if section == "tracking" {
+			rev, err := r.sourceTracking(ctx, v, s, source)
+			if err != nil {
+				return nil, err
+			}
+			revision = append(revision, rev...)
+			break
+		}
+		if section == "source" && source["status"] == "archived" {
+			v.fact("Source", "Archived. Restore the repository in Pipelines and repository tracking before starting a deployment.")
+			if source["autoDeploy"] == true {
+				caller, ok := auth.AccessFromContext(ctx)
+				if ok && sameSourceOwner(caller.UserId, siteText(source, "ownerUserId")) && r.can != nil && r.can("app:pipelines/repositories") {
+					v.change(source, "automation", "Stop automatic builds", "Keep automatic builds off when this source is restored.", "builtin packageSetAutoDeploy", map[string]any{"packageId": pkg, "autoDeploy": false})
+				}
+			}
+			break
+		}
 		if section == "buildSettings" {
 			if !can("deploy") {
 				return nil, inventoryDenied
@@ -413,19 +499,26 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 					return nil, err
 				}
 				available := true
+				label, note := "Analyze latest source", "Fetch the latest revision for the package and wait for confirmation in Versions and builds."
 				if len(runs) > 0 {
 					if siteText(runs[0], "accountId") != account || siteText(runs[0], "packageId") != pkg {
 						return nil, inventoryDenied
 					}
 					revision = append(revision, siteText(runs[0], "id"), siteText(runs[0], "status"))
 					switch siteText(runs[0], "status") {
-					case "succeeded", "failed", "abandoned", "refused", "cancelled":
+					case "succeeded":
+					case "failed", "abandoned", "refused", "cancelled":
+						label = "Retry analysis from latest source"
+						note = "Fetch the latest revision in a new attempt. Keep the previous attempt in history. Review the result in Versions and builds before staging."
+					case "awaiting_confirm":
+						available = false
+						v.fact("Waiting for review", "Open Versions and builds and inspect revision "+siteText(runs[0], "sourceVersion")+". A pending analysis can hold up automatic builds.")
 					default:
 						available = false
 					}
 				}
 				if available {
-					v.change(source, "analyze", "Analyze latest source", "Fetch the latest revision for the package and wait for confirmation in Versions and builds.", "builtin packageDeploy", map[string]any{"packageId": pkg})
+					v.change(source, "analyze", label, note, "builtin packageDeploy", map[string]any{"packageId": pkg})
 				}
 			}
 			caller, ok := auth.AccessFromContext(ctx)
@@ -473,10 +566,22 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 			v.fact("Finished", siteText(run, "finishedAt"))
 			v.fact("Trigger", map[bool]string{true: "Automatic", false: "Manual"}[run["automatic"] == true])
 			if can("deploy") {
-				v.buildProgress(run, source)
-				single := v.buildReport(s, run)
-				if single && state == "awaiting_confirm" && status != "archived" && commit != "" && can("preview") {
-					v.change(source, "build", "Build and stage", "Build revision "+commit+" and replace the private candidate. Production remains unchanged.", "builtin packageDeploy", map[string]any{"packageId": pkg, "deploymentId": run["id"], "confirm": true})
+				v.buildReport(s, run)
+				if review, stale := pipelines.ReviewStaleAnalysis(source, run); stale {
+					v.fact("Latest observed revision", review.Upstream)
+					v.fact("Next step", "This analysis differs from the last source check. Discarding it requires a fresh check of the branch.")
+					if status != "archived" && r.can("app:pipelines/repositories") {
+						revision = append(revision, review.Revision, review.Upstream, fmt.Sprint(review.AutomaticBuilds))
+						v.discardAction(s, review)
+					}
+				} else {
+					v.buildProgress(run, source)
+					if state == "awaiting_confirm" && status != "archived" && commit != "" && os.Getenv("MEMQL_GENERATED_CHANGES") == "on" {
+						if can("preview") {
+							revision = append(revision, r.placementReview(ctx, account, v, s, source, run)...)
+						}
+						revision = append(revision, r.cancelAnalysisReview(ctx, v, s, source, run)...)
+					}
 				}
 			}
 			if start, finish := rowTime(run, "startedAt"), rowTime(run, "finishedAt"); !start.IsZero() && !finish.Before(start) {
@@ -487,6 +592,9 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 				diagnostic, _ := run["error"].(map[string]any)
 				if state == "failed" && siteText(diagnostic, "code") == "deployment_failed" {
 					v.fact("Failed phase", map[string]string{"source": "Fetch and inspect source", "analysis": "Save analysis", "confirm": "Confirm and check permissions", "publish": "Build and stage", "record": "Record result"}[siteText(diagnostic, "scope")])
+				}
+				if can("preview") {
+					revision = append(revision, r.stagingStatus(ctx, account, v, s, source, run)...)
 				}
 				problems, _ := report["problems"].([]any)
 				for _, problem := range problems[:min(len(problems), 10)] {
@@ -544,4 +652,47 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 	raw, _ := json.Marshal(revision)
 	v.Revision = fmt.Sprintf("%x", sha256.Sum256(raw))
 	return v, nil
+}
+
+// The reporting pin identifies a development shop even on older store rows.
+// It changes only the label. It never confers access to sales.
+func storeLabel(account, id string, row map[string]any) string {
+	domain := siteText(row, "domain")
+	if domain != "" && (row["isDevelopment"] == true || os.Getenv("MEMQL_COMMERCE_DEVELOPMENT_STORE") == account+"/"+id+"/"+domain) {
+		return domain + " · Development store"
+	}
+	return domain
+}
+
+func (v *operationPage) discardAction(site map[string]any, review pipelines.StaleAnalysis) {
+	msg := "Cancel the pending analysis of " + review.Revision + " for this package only if the branch still points to " + review.Upstream + ". The report stays in history. No build, store change or publication runs now."
+	if review.AutomaticBuilds {
+		msg += " The next automatic check may stage a new candidate."
+	} else {
+		msg += " Start a new analysis in Source and automation."
+	}
+	v.change(site, "discardAnalysis", "Discard stale analysis", msg, "", map[string]any{"review": review})
+}
+
+func (r inventoryReader) cancelAnalysisReview(ctx context.Context, v *operationPage, site, source, run map[string]any) []string {
+	switch siteText(site, "status") {
+	case "live", "draft", "disabled":
+	default:
+		return nil
+	}
+	user, err := auth.RequirePersonSession(ctx)
+	if err != nil || !r.pipelineReader || !r.can("app:pipelines/repositories") {
+		return nil
+	}
+	review, ok := pipelines.ReviewManualAnalysis(source, run, user)
+	if !ok {
+		return nil
+	}
+	if !review.Current() {
+		v.fact("Cancellation", "To cancel this analysis, use Check upstream revision in Pipelines and repository tracking, then reopen this attempt.")
+		return nil
+	}
+	msg := "Cancel your pending analysis of " + review.Revision + " for this package if the branch still matches. Keep its report in history. Production and sandboxes stay unchanged. To retry, start a new analysis in Source and automation."
+	v.change(site, "cancelAnalysis", "Cancel my pending analysis", msg, "", map[string]any{"review": review})
+	return []string{"cancelAnalysis", review.Revision}
 }

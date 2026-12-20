@@ -11,9 +11,31 @@ import (
 	"github.com/MemQL/OS/wholesale/decisions"
 )
 
+func (r inventoryReader) merchant(ctx context.Context, site map[string]any) bool {
+	ac, _ := auth.AccessFromContext(ctx)
+	return r.wholesale && r.canCreate && ac != nil && !ac.Synthetic && !auth.IsClusterOperator(ac.Role) && r.can != nil && r.can(decisions.Part) && site["status"] != "archived"
+}
+
+var merchantEvents = map[string]struct{ label, recorded, note string }{
+	"approve":         {"Approve application", "Approved", "Record approval only. Check buyer access separately."},
+	"reject":          {"Reject application", "Rejected", "Record a final rejection."},
+	"revoke":          {"Revoke approval", "Revoked", "Record revocation only. Remove access separately and check the store."},
+	"grantVerified":   {"Record verified access", "Access verified", "I checked the buyer in the store and confirmed wholesale access."},
+	"grantFailed":     {"Record failed setup", "Access setup failed", "Record a failed attempt to enable access. Follow up in the failed checks list."},
+	"grantRetry":      {"Reopen access check", "Access check reopened", "Return this application to pending checks. Retry setup separately in the store."},
+	"removalVerified": {"Record verified absence", "Absence verified", "I checked the buyer in the store and confirmed wholesale access is absent."},
+	"removalFailed":   {"Record failed removal", "Access removal failed", "Access may still be active. Record the failure and follow up in the store."},
+	"removalRetry":    {"Reopen removal check", "Removal check reopened", "Return this application to pending checks. Retry removal separately in the store."},
+}
+
 // Contact information is confined to one authorized detail read. Sealed
 // fields and their fingerprints are excluded even from that projection.
 func (r inventoryReader) applicationReview(ctx context.Context, v *operationPage, account string, s map[string]any, selection, after string) ([]string, error) {
+	filtered := v.Section != "applications"
+	merchant := r.merchant(ctx, s)
+	if filtered && !merchant {
+		return nil, inventoryDenied
+	}
 	binding, _ := s["binding"].(map[string]any)
 	store := memql.BareShortId(siteText(binding, "storeId"))
 	if !inventoryID.MatchString(store) {
@@ -36,6 +58,12 @@ func (r inventoryReader) applicationReview(ctx context.Context, v *operationPage
 	rev := []string{store, rowTime(program[0], "createdAt").UTC().Format(time.RFC3339Nano)}
 	const prefix = "v1:wholesale:application:"
 	if selection == "" {
+		if v.Stage != "" {
+			return rev, r.applicationStage(ctx, v, account, store, after)
+		}
+		if !filtered && merchant {
+			v.Stage = "all"
+		}
 		var rows []map[string]any
 		if r.applications != nil {
 			rows, v.Next, err = r.applications(ctx, account, v.ID, store, after)
@@ -45,14 +73,38 @@ func (r inventoryReader) applicationReview(ctx context.Context, v *operationPage
 		if err != nil {
 			return nil, err
 		}
+		ids := make([]string, 0, len(rows))
 		for _, row := range rows {
 			id, ok := strings.CutPrefix(siteText(row, "id"), prefix)
 			if !ok || !inventoryID.MatchString(id) || !belongs(row) {
 				return nil, inventoryDenied
 			}
-			v.Records = append(v.Records, inventoryRecord{id, siteText(row, "companyName"), siteText(row, "submittedAt")})
+			ids = append(ids, id)
 		}
-		if len(rows) == 0 {
+		var summary map[string]decisions.Status
+		if filtered {
+			summary, err = decisions.Page(ids, v.ID, store, account, func(keys []string) ([]map[string]any, error) {
+				return r.read(auth.ContextWithInternalOrigin(ctx), "applicationDecisionsByIds", map[string]any{"decisionIds": keys})
+			})
+			if err != nil {
+				return nil, err
+			}
+		}
+		for i, id := range ids {
+			row := rows[i]
+			note := siteText(row, "submittedAt")
+			if filtered {
+				state := summary[id]
+				if state.Queue != v.Section {
+					continue
+				}
+				note = state.Decision + " · " + state.Access
+			}
+			v.Records = append(v.Records, inventoryRecord{id, siteText(row, "companyName"), note})
+		}
+		if filtered && len(v.Records) == 0 {
+			v.fact("Buyer access", "No matching checks on this page")
+		} else if len(rows) == 0 {
 			v.fact("Applications", "No submissions for this website")
 		}
 		return rev, nil
@@ -78,9 +130,14 @@ func (r inventoryReader) applicationReview(ctx context.Context, v *operationPage
 	if err != nil {
 		return nil, err
 	}
-	state, actions := decisions.Fold(events)
-	rev = append(rev, state, rowTime(app, "createdAt").UTC().Format(time.RFC3339Nano))
-	v.fact("Decision", state)
+	state := decisions.Assess(events)
+	if filtered && state.Queue != v.Section {
+		return nil, inventoryDenied
+	}
+	rev = append(rev, rowTime(app, "createdAt").UTC().Format(time.RFC3339Nano))
+	rev = append(rev, events...)
+	v.fact("Decision", state.Decision)
+	v.fact("Buyer access", state.Access)
 	v.fact("Business", siteText(app, "companyName"))
 	v.fact("Applied", siteText(app, "submittedAt"))
 	v.fact("Contact", siteText(app, "applicantName"))
@@ -102,14 +159,19 @@ func (r inventoryReader) applicationReview(ctx context.Context, v *operationPage
 			v.fact(key, fmt.Sprint(val))
 		}
 	}
+	// Preserve every merchant decision and the latest eight checks. The
+	// append-only log remains complete even after repeated manual retries.
 	for i, event := range events {
-		v.fact(map[string]string{"approve": "Approved", "reject": "Rejected", "revoke": "Revoked"}[event], dates[i])
+		if i < len(events)-8 && event != "approve" && event != "reject" && event != "revoke" {
+			continue
+		}
+		v.fact(merchantEvents[event].recorded, dates[i])
 	}
-	ac, _ := auth.AccessFromContext(ctx)
-	if r.canCreate && ac != nil && !auth.IsClusterOperator(ac.Role) && r.can != nil && r.can(decisions.Part) && s["status"] != "archived" {
-		for _, action := range actions {
-			label := map[string]string{"approve": "Approve application", "reject": "Reject application", "revoke": "Revoke approval"}[action]
-			v.change(app, action, label, siteText(app, "companyName")+" · Record this decision only. No store access or email changes.", "builtin wholesaleRecordDecision", map[string]any{"applicationId": selection, "transition": action})
+	if merchant {
+		for _, action := range state.Actions {
+			event := merchantEvents[action]
+			note := siteText(app, "companyName") + " · " + event.note + " No store access or email changes."
+			v.change(app, action, event.label, note, "builtin wholesaleRecordDecision", map[string]any{"applicationId": selection, "transition": action, "expectedPosition": decisions.Key(selection, len(events))})
 		}
 	}
 	return rev, nil

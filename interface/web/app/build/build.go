@@ -4,9 +4,11 @@
 package build
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"path"
 	"path/filepath"
 	"runtime"
@@ -61,7 +63,7 @@ func Bundle(entry string, minify bool) (Output, error) {
 // without its extension .ts.
 func BundleFrom(source fs.FS, entry string, minify bool) (Output, error) {
 	o := Options(minify, "/")
-	o.Plugins = []api.Plugin{fromTree(source)}
+	o.Plugins = []api.Plugin{routes(source), fromTree(source)}
 	return bundle(entry, o)
 }
 
@@ -71,6 +73,7 @@ func BundleFrom(source fs.FS, entry string, minify bool) (Output, error) {
 func Options(minify bool, dir string) api.BuildOptions {
 	return api.BuildOptions{
 		Bundle:            true,
+		Plugins:           []api.Plugin{routes(os.DirFS(dir))},
 		Write:             false,
 		Format:            api.FormatESModule,
 		Target:            api.ES2022,
@@ -108,6 +111,39 @@ func bundle(entry string, o api.BuildOptions) (Output, error) {
 		return Output{}, errors.New("bundle " + entry + ": no script came out")
 	}
 	return out, nil
+}
+
+// Project just the launch routes from the same catalogue in disk and
+// embedded builds. No independently maintained route manifest or network
+// request is needed. Authorization is checked live, never by this list.
+func routes(source fs.FS) api.Plugin {
+	return api.Plugin{Name: "routes", Setup: func(b api.PluginBuild) {
+		b.OnResolve(api.OnResolveOptions{Filter: "^memql:routes$"}, func(api.OnResolveArgs) (api.OnResolveResult, error) {
+			return api.OnResolveResult{Path: "apps", Namespace: "routes"}, nil
+		})
+		b.OnLoad(api.OnLoadOptions{Filter: "^apps$", Namespace: "routes"}, func(api.OnLoadArgs) (api.OnLoadResult, error) {
+			raw, err := fs.ReadFile(source, "src/builtin/apps.json")
+			if err != nil {
+				return api.OnLoadResult{}, err
+			}
+			var apps []struct {
+				Path      string `json:"path"`
+				Screen    string `json:"screen"`
+				Inventory string `json:"inventory"`
+			}
+			if err := json.Unmarshal(raw, &apps); err != nil {
+				return api.OnLoadResult{}, err
+			}
+			for _, a := range apps {
+				if a.Screen == "" || a.Inventory == "" || a.Path == "" {
+					return api.OnLoadResult{}, errors.New("incomplete app route")
+				}
+			}
+			encoded, err := json.Marshal(apps)
+			data := string(encoded)
+			return api.OnLoadResult{Contents: &data, Loader: api.LoaderJSON}, err
+		})
+	}}
 }
 
 // treeNamespace is where the files of a tree live in a build.

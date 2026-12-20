@@ -66,6 +66,7 @@ var routes = func() map[string]route {
 	add("deployables", "store operator", "first binding during production or sandbox setup", protected, "bindSitePreviewStoreIfUnbound bindSiteStoreIfUnbound")
 	add("deployables", "store operator", "replace the full set of per-store overrides", protected, "updateSiteStoreSettings")
 	add("deployables", "store manager", "store provisioning and credential binding", protected, "shopifySandboxStoreEnsure shopifyStorefrontStoreEnsure createStore updateStore shopifySandboxTokenSet shopifyStorefrontTokenSet")
+	add("deployables", "repository manager", "account source review with caller-scoped connections", protected, "deployableSource")
 	add("deployables", "operator", "site provisioning and source registration", restricted, "createPackage createSite")
 	add("deployables", "deployment service", "hostname resolution and repository polling", backing, "siteByHostname packagesTrackingRepos")
 	add("deployables", "preview member", "private sandbox exchange", protected, "sitePreviewOpen revokeSitePreviewGrant siteSandboxAuthorizeBrowser")

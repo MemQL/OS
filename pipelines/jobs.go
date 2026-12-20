@@ -18,8 +18,10 @@ import (
 	"github.com/MemQL/OS/deployables/packages"
 )
 
-// PipelineArchiveLimit bounds the compressed input and projected snapshot.
-const PipelineArchiveLimit = 16 << 20
+// PipelineArchiveLimit bounds the full immutable archive. Large repositories
+// must select individual files. The projected Job payload remains bounded.
+const PipelineArchiveLimit = 64 << 20
+const projectedLimit = 16 << 20
 
 var errSource = errors.New("invalid or oversized pipeline source archive")
 
@@ -41,6 +43,17 @@ func preparePipeline(archive []byte, version, image string) ([]stepPlan, []byte,
 		return nil, nil, err
 	}
 
+	inputs := report.Manifest.Pipeline.Inputs
+	if len(inputs) > 256 || len(inputs) == 0 && len(archive) > projectedLimit {
+		return nil, nil, errSource
+	}
+	wanted := make(map[string]bool, len(inputs))
+	for _, name := range inputs {
+		if !fs.ValidPath(name) || name == "." || len(name) > 1024 || strings.ContainsAny(name, "\\\x00\r\n") || wanted[name] {
+			return nil, nil, errSource
+		}
+		wanted[name] = true
+	}
 	// Never pass the caller's archive to tar inside a Job. Repack only the
 	// regular files that the project check saw, without links or git metadata.
 	var buf bytes.Buffer
@@ -56,8 +69,14 @@ func preparePipeline(archive []byte, version, image string) ([]stepPlan, []byte,
 		if d.IsDir() {
 			return nil
 		}
+		if len(inputs) != 0 {
+			if !wanted[name] {
+				return nil
+			}
+			delete(wanted, name)
+		}
 		info, err := d.Info()
-		if err != nil || !info.Mode().IsRegular() || buf.Len() > PipelineArchiveLimit {
+		if err != nil || !info.Mode().IsRegular() || buf.Len() > projectedLimit {
 			return errSource
 		}
 		hdr := &tar.Header{Name: name, Size: info.Size(), Mode: int64(info.Mode().Perm()), Typeflag: tar.TypeReg}
@@ -72,7 +91,7 @@ func preparePipeline(archive []byte, version, image string) ([]stepPlan, []byte,
 		_, err = io.Copy(tw, file)
 		return err
 	})
-	if err != nil || tw.Close() != nil || gz.Close() != nil || buf.Len() > PipelineArchiveLimit {
+	if err != nil || len(wanted) != 0 || tw.Close() != nil || gz.Close() != nil || buf.Len() > projectedLimit {
 		return nil, nil, errSource
 	}
 	return plan, buf.Bytes(), nil
@@ -162,6 +181,9 @@ func uploadSource(ctx context.Context, control kubeCall, run *PipelineRun, index
 		}
 		secret := resource{"apiVersion": "v1", "kind": "Secret", "metadata": meta, "immutable": true, "type": "Opaque", "data": data}
 		if _, err := createResource(ctx, control, secret); err != nil {
+			// A timed-out input can materialize after the first empty list.
+			// Delete known Jobs but leave cleanup for operator verification.
+			run.uncertainInput = true
 			return err
 		}
 		part++
@@ -212,6 +234,10 @@ func buildJob(run *PipelineRun, step stepPlan, index int, inputs []resource) res
 	}
 }
 
+// Only this exact error signals an observed terminal workload failure.
+// Wrapping it with a record or cleanup failure makes a retry ineligible.
+var workloadFailed = fmt.Errorf("%w: workload failed", runFailed)
+
 func waitJob(ctx context.Context, control kubeCall, step StepResult, limit time.Duration) error {
 	wait, cancel := context.WithTimeout(ctx, limit+time.Minute)
 	defer cancel()
@@ -220,7 +246,7 @@ func waitJob(ctx context.Context, control kubeCall, step StepResult, limit time.
 		var job struct {
 			Metadata struct{ UID string }
 			Status   struct {
-				Conditions []struct{ Type, Status string }
+				Conditions []struct{ Type, Status, Reason string }
 			}
 		}
 		if err != nil || json.Unmarshal(raw, &job) != nil || job.Metadata.UID != step.UID {
@@ -231,17 +257,29 @@ func waitJob(ctx context.Context, control kubeCall, step StepResult, limit time.
 		if err := requireIsolation(wait, control); err != nil {
 			return err
 		}
-		complete := false
+		complete, failed, target := false, false, false
 		for _, c := range job.Status.Conditions {
 			if c.Status != "True" {
 				continue
 			}
 			switch c.Type {
-			case "Failed", "FailureTarget":
-				return runFailed
+			case "Failed":
+				if c.Reason != "" && c.Reason != "BackoffLimitExceeded" {
+					return runFailed
+				}
+				failed = true
+			case "FailureTarget":
+				target = true
 			case "Complete":
 				complete = true
 			}
+		}
+		if failed && !complete {
+			return workloadFailed
+		}
+		// FailureTarget precedes Pod termination. Only Failed confirms a retryable exit.
+		if failed || (target && complete) {
+			return runFailed
 		}
 		if complete {
 			return nil
@@ -259,7 +297,7 @@ func waitJob(ctx context.Context, control kubeCall, step StepResult, limit time.
 // Expiring Jobs own their source Secrets. Labels only verify disappearance.
 func cleanupJobs(ctx context.Context, control kubeCall, run *PipelineRun) error {
 	incomplete := errors.New("pipeline cleanup incomplete")
-	pending := false
+	pending := run.uncertainInput
 	for _, step := range run.Steps {
 		if step.Job == "" {
 			continue

@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 	"time"
 
@@ -16,6 +17,25 @@ import (
 // exchange runs once per scheduled collection. Neither the app credentials
 // nor the resulting short-lived token belong in the report directory.
 func exchange(ctx context.Context, rt http.RoundTripper, host string, raw []byte) (string, error) {
+	return exchangeForRead(ctx, rt, host, raw, nil)
+}
+
+func referenceScope(scope string, enabled bool) (bool, bool) {
+	if scope == "read_orders" {
+		return false, true
+	}
+	if !enabled {
+		return false, false
+	}
+	fields := strings.Split(scope, ",")
+	sort.Strings(fields)
+	ok := strings.Join(fields, ",") == "read_customers,read_orders,read_products"
+	return ok, ok
+}
+
+// A nil option permits only the original order scope. A requested upgrade
+// also accepts the old grant during rollout and immediately after revocation.
+func exchangeForRead(ctx context.Context, rt http.RoundTripper, host string, raw []byte, references *bool) (string, error) {
 	binding := commerce.Binding{Domain: host}
 	if !binding.ValidDomain() {
 		return "", invalid
@@ -53,8 +73,15 @@ func exchange(ctx context.Context, rt http.RoundTripper, host string, raw []byte
 		Lifetime int    `json:"expires_in"`
 	}
 	if err != nil || len(body) > 16384 || json.Unmarshal(body, &result) != nil || !credentialValue(result.Token) ||
-		result.Scope != "read_orders" || result.Lifetime < 120 {
+		result.Lifetime < 120 {
 		return "", invalid
+	}
+	detailed, ok := referenceScope(result.Scope, references != nil)
+	if !ok {
+		return "", invalid
+	}
+	if references != nil {
+		*references = detailed
 	}
 	return result.Token, nil
 }
