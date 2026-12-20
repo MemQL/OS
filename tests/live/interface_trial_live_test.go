@@ -5,9 +5,9 @@ package live
 // interface_trial_live_test.go -- a disposable instance for people to try the
 // owner's signed-in page. The sign-in, API and sites nodes start on a fresh
 // database; the owner makes sample data through their own calls; a Fleet
-// machine is paired and answers from a stand-in model; and the real page is
-// served on a loopback address until the run is interrupted or
-// LIVE_TRIAL_MINUTES (120 by default) pass. Nothing walks the page. It runs
+// machine is paired and answers from a stand-in model, or from this Mac's
+// model as trialModel says; and the real page is served on a loopback address
+// until the run is interrupted or LIVE_TRIAL_MINUTES (120 by default) pass. Nothing walks the page. It runs
 // only with LIVE_TRIAL=on, which make interface-trial sets. While it serves,
 // any program on this machine can act as the owner through that address; the
 // instance holds only sample data.
@@ -35,7 +35,6 @@ import (
 	"github.com/MemQL/Engine/component/filestore"
 	"github.com/MemQL/OS/deployables/sites"
 	"github.com/MemQL/OS/fleet/machine"
-	"github.com/MemQL/OS/fleet/machine/host"
 	"github.com/MemQL/OS/interface/web/app/build"
 )
 
@@ -47,6 +46,10 @@ func TestInterfaceTrial(t *testing.T) {
 	minutes, err := strconv.Atoi(cmp.Or(os.Getenv("LIVE_TRIAL_MINUTES"), "120"))
 	if err != nil || minutes < 1 || minutes+15 > 24*60 {
 		t.Fatal("LIVE_TRIAL_MINUTES is a whole number of minutes from 1 to 1425")
+	}
+	model, err := trialModel()
+	if err != nil {
+		t.Fatal(err)
 	}
 	ctx, stop := signal.NotifyContext(t.Context(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -148,8 +151,11 @@ func TestInterfaceTrial(t *testing.T) {
 		}
 	}
 	one("builtin", "fleetSettings", fm{"models": fm{"small": []any{machine.Recommended}}})
-	runtime := httptest.NewServer(http.HandlerFunc(standInModel))
-	defer runtime.Close()
+	if model.runtime == "" {
+		runtime := httptest.NewServer(http.HandlerFunc(standInModel))
+		defer runtime.Close()
+		model.runtime = runtime.URL
+	}
 	target, _ := url.Parse("http://" + sitesHTTP)
 	instance := httptest.NewTLSServer(&httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) {
 		r.SetURL(target)
@@ -157,14 +163,12 @@ func TestInterfaceTrial(t *testing.T) {
 		r.Out.Header.Set("X-Forwarded-Proto", "https")
 	}, Transport: &http.Transport{DisableKeepAlives: true}})
 	defer instance.Close()
-	c, err := machine.New(instance.URL, runtime.URL, instance.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs, func() (host.Info, error) {
-		return host.Info{Chip: "Apple M2", System: "macOS 14.1", MemoryGB: 16, FreeBytes: 11 << 30, DiskBytes: 20 << 30}, nil
-	})
+	c, err := machine.New(instance.URL, model.runtime, instance.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs, model.inspect)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	s, key, err := c.Setup(ctx, "test worker", []string{machine.Recommended}, false, func() (string, error) {
+	s, key, err := c.Setup(ctx, "test worker", []string{machine.Recommended}, model.battery, func() (string, error) {
 		code, _ := one("builtin", "fleetPairCode", nil)["code"].(string)
 		return code, nil
 	})

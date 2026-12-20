@@ -92,7 +92,9 @@ external power. A one-run `LIVE_FLEET_TEST_BATTERY=allow` can opt into battery
 use. It uses a temporary owner, a fresh database, a loopback TLS listener and
 an in-memory device key. It asks for the Classic preset twice across a worker
 restart, checks one-time collection, revokes the key and checks refusal.
-It never installs the login job or writes a Keychain item. Stop the temporary
+It never installs the login job or writes a Keychain item. With the same
+approval, `make interface-trial LIVE_TRIAL_MODEL=local LIVE_FLEET_LOCAL_MAC=approved`
+pairs the usability trial's machine with the same runtime. Stop the temporary
 runtime after testing.
 
 ## Optional appearance suggestions
