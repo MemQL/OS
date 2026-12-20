@@ -47,7 +47,7 @@ func TestBoundControl(t *testing.T) {
 			if strings.HasSuffix(r.URL.Path, "/secrets") && !strings.Contains(r.Header.Get("Accept"), "PartialObjectMetadataList") {
 				t.Error("requested secret data")
 			}
-			io.WriteString(w, `{"items":[]}`)
+			io.WriteString(w, `{"kind":"PartialObjectMetadataList","items":null}`)
 		}
 	}))
 	defer srv.Close()
@@ -91,6 +91,22 @@ func TestSnapshotRead(t *testing.T) {
 	for _, bad := range []string{"../test", rev + "/..", ""} {
 		if _, err := readArchive(dir, bad); err == nil {
 			t.Fatal("invalid snapshot")
+		}
+	}
+}
+
+func TestCleanupRequiresCompleteScopedLists(t *testing.T) {
+	for _, raw := range []string{`{}`, `{"kind":"PartialObjectMetadataList"}`, `{"kind":"Status","items":[]}`, `{"kind":"PartialObjectMetadataList","items":[],"metadata":{"continue":"more"}}`, `{"kind":"PartialObjectMetadataList","items":[{}]}`} {
+		token := filepath.Join(t.TempDir(), "token")
+		if os.WriteFile(token, []byte("fixture"), 0600) != nil {
+			t.Fatal("fixture")
+		}
+		srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, raw) }))
+		c := &control{host: srv.URL, namespace: "test-jobs", token: token, client: srv.Client(), image: image, pool: "builds"}
+		got, err := c.call(t.Context(), nil, "get", "jobs,secrets", "-l", "memql.io/pipeline-run="+run, "-o", "name")
+		srv.Close()
+		if err == nil && len(got) == 0 {
+			t.Fatal("unproven absence accepted")
 		}
 	}
 }

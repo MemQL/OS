@@ -18,8 +18,10 @@ import (
 	"github.com/MemQL/OS/deployables/packages"
 )
 
-// PipelineArchiveLimit bounds the compressed input and projected snapshot.
-const PipelineArchiveLimit = 16 << 20
+// PipelineArchiveLimit bounds the full immutable archive. Large repositories
+// must select individual files. The projected Job payload remains bounded.
+const PipelineArchiveLimit = 64 << 20
+const projectedLimit = 16 << 20
 
 var errSource = errors.New("invalid or oversized pipeline source archive")
 
@@ -41,6 +43,17 @@ func preparePipeline(archive []byte, version, image string) ([]stepPlan, []byte,
 		return nil, nil, err
 	}
 
+	inputs := report.Manifest.Pipeline.Inputs
+	if len(inputs) > 256 || len(inputs) == 0 && len(archive) > projectedLimit {
+		return nil, nil, errSource
+	}
+	wanted := make(map[string]bool, len(inputs))
+	for _, name := range inputs {
+		if !fs.ValidPath(name) || name == "." || len(name) > 1024 || strings.ContainsAny(name, "\\\x00\r\n") || wanted[name] {
+			return nil, nil, errSource
+		}
+		wanted[name] = true
+	}
 	// Never pass the caller's archive to tar inside a Job. Repack only the
 	// regular files that the project check saw, without links or git metadata.
 	var buf bytes.Buffer
@@ -56,8 +69,14 @@ func preparePipeline(archive []byte, version, image string) ([]stepPlan, []byte,
 		if d.IsDir() {
 			return nil
 		}
+		if len(inputs) != 0 {
+			if !wanted[name] {
+				return nil
+			}
+			delete(wanted, name)
+		}
 		info, err := d.Info()
-		if err != nil || !info.Mode().IsRegular() || buf.Len() > PipelineArchiveLimit {
+		if err != nil || !info.Mode().IsRegular() || buf.Len() > projectedLimit {
 			return errSource
 		}
 		hdr := &tar.Header{Name: name, Size: info.Size(), Mode: int64(info.Mode().Perm()), Typeflag: tar.TypeReg}
@@ -72,7 +91,7 @@ func preparePipeline(archive []byte, version, image string) ([]stepPlan, []byte,
 		_, err = io.Copy(tw, file)
 		return err
 	})
-	if err != nil || tw.Close() != nil || gz.Close() != nil || buf.Len() > PipelineArchiveLimit {
+	if err != nil || len(wanted) != 0 || tw.Close() != nil || gz.Close() != nil || buf.Len() > projectedLimit {
 		return nil, nil, errSource
 	}
 	return plan, buf.Bytes(), nil

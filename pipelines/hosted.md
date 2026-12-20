@@ -110,3 +110,14 @@ failure offers the full rerun. Each step uses a fresh workspace.
 
 See [owner notification preferences](hosted_notifications.md) for the
 optional inbox and separately configured external delivery.
+
+### Limit files in the Job
+
+Use `pipeline.inputs` to select 1–256 distinct regular files by exact
+repository-relative path. Include every file the commands use. A missing
+file, directory or invalid path prevents dispatch. Leave the list out to
+project the repository on small archives. The isolated Job receives at most
+16 MiB of compressed inputs. A larger archive requires a selection and can
+be at most 64 MiB compressed and 128 MiB expanded. The owner review and
+worker still verify the entire snapshot. Give both a writable temporary
+directory for bounded extraction.

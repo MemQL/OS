@@ -73,6 +73,7 @@ func compileSteps(m *packages.Manifest, image string) ([]stepPlan, error) {
 		return nil, ErrNoPipeline
 	}
 	var spec struct {
+		Inputs []string
 		Image  string
 		Stages []struct {
 			Name  string

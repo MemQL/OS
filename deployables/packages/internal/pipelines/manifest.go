@@ -3,6 +3,7 @@
 package pipelines
 
 type Spec struct {
+	Inputs     []string           `yaml:"inputs,omitempty" json:"inputs,omitempty"`
 	Schedule   string             `yaml:"schedule,omitempty" json:"schedule,omitempty"`
 	Workflow   string             `yaml:"workflow,omitempty" json:"workflow,omitempty"`
 	Platform   string             `yaml:"platform,omitempty" json:"platform,omitempty"`

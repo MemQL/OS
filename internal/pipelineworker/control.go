@@ -141,11 +141,16 @@ func (c *control) call(ctx context.Context, body []byte, a ...string) ([]byte, e
 		}
 		for _, path := range []string{jobs, core + "/secrets", core + "/pods"} {
 			b, err := c.request(ctx, "GET", path+"?limit=1&labelSelector="+url.QueryEscape(a[3]), nil, true)
-			var list struct{ Items []json.RawMessage }
-			if err != nil || json.Unmarshal(b, &list) != nil || list.Items == nil {
+			var list struct {
+				Kind     string
+				Metadata struct{ Continue string }
+				Items    json.RawMessage
+			}
+			var items []json.RawMessage
+			if err != nil || json.Unmarshal(b, &list) != nil || list.Kind != "PartialObjectMetadataList" || json.Unmarshal(list.Items, &items) != nil {
 				return nil, unavailable
 			}
-			if len(list.Items) > 0 {
+			if len(items) > 0 || list.Metadata.Continue != "" {
 				return []byte("pending"), nil
 			}
 		}
