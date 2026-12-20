@@ -35,35 +35,72 @@ func init() {
 			Outputs: []string{"preferences"}})})
 }
 
-func ownershipTask(o memql.OwnershipOffer) Task {
-	effects := map[string]string{
-		"assign":   "Invite the first Organization Owner. The Instance Owner stays in place.",
-		"transfer": "Transfer this role only after the recipient accepts.",
-		"claim":    "Hold both ownership roles.",
-		"defer":    "Leave the organization role unassigned.",
-		"cancel":   "Withdraw the pending invitation.",
-		"snooze":   "Remind me again in 30 days.",
-		"enable":   "Resume ownership reminders.",
-		"disable":  "Stop ownership reminders.",
+// The running schema must still support both assignment sources
+// (user.role and account.ownerUserId) and a required user.primaryEmail.
+// Project their reviewed meanings, never the private schema text.
+var instanceRole = OwnerRole{"instance", "Instance Owner"}
+var organizationRole = OwnerRole{"organization", "Organization Owner"}
+
+func bindOwnership(e *memql.MemQLEngine, d *Description, plan memql.OwnershipPlan) bool {
+	required, ok := e.OwnershipConcepts()
+	if !ok {
+		return false
 	}
+	d.OwnerRevision = plan.Revision
+	d.OwnerRoles = []OwnerRole{instanceRole, organizationRole}
+	for _, o := range plan.Offers {
+		t := ownershipTask(o)
+		if t.Label == "" {
+			return false
+		}
+		if len(t.Inputs) > 0 {
+			t.Inputs[0].Required = required
+		}
+		d.Tasks = append(d.Tasks, t)
+	}
+	return true
+}
+
+// These are the reviewed semantics of the Identity HTTP ceremony.
+// No screen names, layout, recipient values or credentials enter discovery.
+func ownershipTask(o memql.OwnershipOffer) Task {
 	subject := o.Scope
 	if subject == "" {
 		subject = "ownership"
 	}
 	t := Task{
-		ID:      "ownership." + subject + "." + o.Action,
-		Subject: subject, Intent: o.Action,
-		Effect:  effects[o.Action],
-		Channel: "identity", Operation: "ownership", Shape: "one",
-		Inputs:  []Input{},
-		Outputs: []string{"instance", "organization"},
-		Affects: []string{"ownership"},
+		ID: "ownership." + subject + "." + o.Action, Subject: subject, Intent: o.Action,
+		Channel: "identity", Operation: "ownership", Adapter: "ownerSettings", Shape: "one",
+		Inputs: []Input{}, Outputs: []string{instanceRole.Subject, organizationRole.Subject}, Affects: []string{"ownership"},
 	}
-	if o.Action == "assign" || o.Action == "transfer" {
+	switch o.Action {
+	case "claim":
+		t.Label, t.Effect, t.Confirm = "I own this organization too", "You’ll keep the Instance Owner role and take responsibility for the organization’s business access.", true
+	case "defer":
+		t.Label, t.Effect = "Decide later", "Leave the organization role unassigned. You can return to Ownership in Settings."
+	case "assign", "transfer":
+		role := organizationRole.Label
+		if o.Scope == "instance" {
+			role = instanceRole.Label
+		}
+		if o.Action == "assign" {
+			t.Label, t.Effect = "Invite the "+role, "You’ll stay the Instance Owner. The recipient becomes the Organization Owner after accepting."
+		} else {
+			t.Label, t.Effect = "Transfer the "+role+" role", "You keep this role until the recipient accepts."
+		}
+		t.Effect += " Confirm with your passkey to send the invitation. It expires in 24 hours."
 		t.Confirm = true
 		if !o.Bound {
-			t.Inputs = append(t.Inputs, Input{Name: "email", Type: "email", Source: Person, Required: true})
+			t.Inputs = []Input{{Name: "email", Type: "email", Source: Person, Required: true, MaxLength: 254, Description: "Use the recipient’s own address. They’ll verify it before accepting."}}
 		}
+	case "cancel":
+		t.Label, t.Effect, t.Confirm = "Cancel invitation", "The invitation link will stop working. The current assignments will stay in place.", true
+	case "snooze":
+		t.Label, t.Effect = "Remind me in 30 days", "Keep both roles and show the reminder in 30 days."
+	case "disable":
+		t.Label, t.Effect, t.Confirm = "Turn off reminders", "You can turn reminders back on in Settings · Ownership. Other security notifications will continue.", true
+	case "enable":
+		t.Label, t.Effect = "Turn on reminders", "Resume the 30-day reminder while you hold both roles."
 	}
 	return t
 }

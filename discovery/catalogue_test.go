@@ -196,3 +196,24 @@ func TestPrivateOptionalFilterNeverBecomesAnInput(t *testing.T) {
 	f.BuiltinArgs.Fields = append(f.BuiltinArgs.Fields, field)
 	check(false)
 }
+
+func TestOwnershipTasksDescribeConsequencesAndInputs(t *testing.T) {
+	for _, o := range []memql.OwnershipOffer{{Action: "claim"}, {Action: "defer"}, {Action: "assign", Scope: "organization"}, {Action: "assign", Scope: "organization", Bound: true}, {Action: "transfer", Scope: "organization"}, {Action: "transfer", Scope: "instance"}, {Action: "cancel", Scope: "organization"}, {Action: "disable"}, {Action: "enable"}, {Action: "snooze"}} {
+		task := ownershipTask(o)
+		if task.Label == "" || task.Effect == "" || task.Adapter != "ownerSettings" || task.Confirm != (o.Action == "claim" || o.Action == "assign" || o.Action == "transfer" || o.Action == "disable" || o.Action == "cancel") {
+			t.Fatalf("incomplete %s", task.ID)
+		}
+		if o.Action == "assign" && strings.Contains(strings.ToLower(task.Label+task.Effect), "transfer") {
+			t.Error("ambiguous assignment")
+		}
+		if o.Action == "transfer" && !strings.Contains(strings.ToLower(task.Label), o.Scope) {
+			t.Error("missing role")
+		}
+		if o.Action == "assign" && o.Bound && len(task.Inputs) != 0 {
+			t.Error("editable bound recipient")
+		}
+		if o.Action == "transfer" && (len(task.Inputs) != 1 || task.Inputs[0].Type != "email" || task.Inputs[0].Source != Person || !task.Inputs[0].Required) {
+			t.Error("unrecognized recipient contract")
+		}
+	}
+}

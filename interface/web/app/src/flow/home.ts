@@ -128,7 +128,7 @@ export function homeFlow(
     core.run(async ({ live }) => {
       core.go("loading");
       person = undefined;
-      const [user, mine, owner] = await Promise.all([api.query("currentUser"), api.call("myAccounts"),readOwners()]);
+      const [user, mine, state] = await Promise.all([api.query("currentUser"), api.call("myAccounts"),readOwners()]);
       if (!live()) return;
       if (user.kind === "signedOut" || mine.kind === "signedOut") {
         callEnd(() => ends.signOut());
@@ -136,6 +136,7 @@ export function homeFlow(
       }
       if (user.kind !== "rows") return core.go("problem", apiNotice(user));
       if (mine.kind !== "rows") return core.go("problem", apiNotice(mine));
+      const owner=accountIdOf(mine.rows)==="self"?state:undefined;
       owners=owner;
       const offer = owner && (owner.reminder || (owner.choose && !owner.deferred && !owner.pending));
       // An unavailable app never delays the rest of home or moves focus.

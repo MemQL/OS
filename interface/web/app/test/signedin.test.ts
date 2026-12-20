@@ -63,11 +63,12 @@ function pageAt(
   hash: string,
   refreshes: Result<Session>[],
   api: SignedInDeps["api"],
-  o: { before?: (screen: string) => Result<unknown>; way?: WayToDraw; lookNames?: SignedInDeps["lookNames"]; loadGenerated?: SignedInDeps["loadGenerated"] } = {},
+  o: { ownership?: SignedInDeps["identity"]["ownership"]; before?: (screen: string) => Result<unknown>; way?: WayToDraw; lookNames?: SignedInDeps["lookNames"]; loadGenerated?: SignedInDeps["loadGenerated"] } = {},
 ) {
   const log: string[] = [];
   const address = addressAt(pathname, hash, log);
   const ports = fakePorts();
+  if (o.ownership) ports.identity.ownership=o.ownership;
   const answers = [...refreshes];
   ports.identity.refresh = () => {
     ports.calls.push("identity.refresh");
@@ -79,6 +80,7 @@ function pageAt(
   let inner: { stop(): void } | undefined;
   const deps: SignedInDeps = {
     identity: ports.identity,
+    passkey: ports.passkey,
     api,
     way: o.way ?? plain,
     clock: ports.clock,
@@ -1188,9 +1190,9 @@ const offer = (intent: string, subject = "template") => ({
 const catalogue = (apps: object[], scope = stamp) => rows({ version: 1, scope, revision: stamp, apps });
 const described = (app: object, tasks: object[], workflows: object[] = [], scope = stamp) =>
   rows({ version: 1, scope, revision: stamp, app: { ...app, tasks, workflows } });
-function navigatorAt(answers: Record<string, ApiAnswer>) {
+function navigatorAt(answers: Record<string, ApiAnswer>, ownership?: SignedInDeps["identity"]["ownership"]) {
   const api = fakeApi({ currentUser: USER, myAccounts: ACCOUNTS, ...answers });
-  const page = pageAt("/", "", [{ ok: true, value: SESSION }], () => api);
+  const page = pageAt("/", "", [{ ok: true, value: SESSION }], () => api,{ownership});
   const find = (label: string) => {
     const buttons = [...page.host.querySelectorAll<HTMLButtonElement>("button")];
     return (

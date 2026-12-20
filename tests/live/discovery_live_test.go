@@ -281,6 +281,9 @@ func TestAppDiscoveryLive(t *testing.T) {
 			t.Errorf("missing setup choice %s", intent)
 		}
 	}
+	if !strings.Contains(setup, `"ownerRoles":`) || !strings.Contains(setup, `"label":"Instance Owner"`) || !strings.Contains(setup, `"label":"Organization Owner"`) || !strings.Contains(setup, `"ownerRevision":"`) || !strings.Contains(setup, `"label":"Invite the Organization Owner"`) || !strings.Contains(setup, `"adapter":"ownerSettings"`) || strings.Contains(setup, "@") {
+		t.Error("expected a private, versioned ownership plan from installed concepts")
+	}
 	if strings.Contains(setup, "transfer") {
 		t.Error("misleading transfer during setup")
 	}

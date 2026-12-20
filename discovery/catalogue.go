@@ -111,6 +111,7 @@ type Input struct {
 	Pattern     string   `json:"pattern,omitempty"`
 }
 type Task struct {
+	Label     string   `json:"label,omitempty"`
 	Adapter   string   `json:"adapter,omitempty"`
 	ID        string   `json:"id"`
 	Subject   string   `json:"subject"`
@@ -130,9 +131,17 @@ type Summary struct {
 	Purpose  string `json:"purpose"`
 	Resource string `json:"resource"`
 }
+
+// OwnerRole describes an assignment, never a person's name or identifier.
+type OwnerRole struct {
+	Subject string `json:"subject"`
+	Label   string `json:"label"`
+}
 type Description struct {
-	Workflows   []Workflow `json:"workflows,omitempty"`
-	RecordTypes []string   `json:"recordTypes,omitempty"`
+	OwnerRoles    []OwnerRole `json:"ownerRoles,omitempty"`
+	OwnerRevision string      `json:"ownerRevision,omitempty"`
+	Workflows     []Workflow  `json:"workflows,omitempty"`
+	RecordTypes   []string    `json:"recordTypes,omitempty"`
 	Summary
 	RecordType string   `json:"recordType,omitempty"`
 	Placements []string `json:"placements,omitempty"`
@@ -401,12 +410,14 @@ func Read(ctx context.Context, e *memql.MemQLEngine, op string, args map[string]
 				d.Tasks = append(d.Tasks, accountTasks...)
 			}
 			if a.ID == "identity" && s.Account.Primary {
-				offers, err := e.OwnershipOffers(ctx)
+				plan, err := e.OwnershipPlan(ctx)
 				if err != nil {
 					return denied, err
 				}
-				for _, offer := range offers {
-					d.Tasks = append(d.Tasks, ownershipTask(offer))
+				if plan.Revision != "" {
+					if !bindOwnership(e, d, plan) {
+						return denied, memql.ErrCapabilityNotHeld
+					}
 				}
 			}
 			d.Workflows = workflows(ctx, a, r)

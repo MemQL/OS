@@ -35,10 +35,38 @@ again after 30 days. Remind later, show now and turn off affect only the
 recommendation. Settings remain available if the recommendation is off.
 A pending handoff pauses it. A new pair of assignments starts a new schedule.
 
-The `ownership.json` and `accept_owner.json` screen definitions use the
-Interface generator. The browser loads `ownership.js` on demand and keeps
-the invitation fragment in memory only. A read of the link does not change
-ownership. Sending or accepting a transfer requires a passkey prompt.
+## Signed-in settings
+
+Home and the Identity directory open the same generated Ownership destination.
+The Identity discovery adapter checks the installed user role, display name
+and primary email and the primary account's assignment and split fields. It
+binds those concepts to the active offers returned by Engine. The adapter
+supplies approved role labels, effects, required inputs and confirmation
+rules. Interface compiles them into the shared signed-in drawing, history,
+validation, review and return behavior. Missing or unrecognized contracts
+cannot authorize a generic write.
+
+Assignment keeps the Instance Owner in place. Transfers name the occupied
+role and wait for the recipient to accept. Managed assignments use the
+installer's address, with no editable address field or self-claim. When both
+roles belong to one person, the due reminder may be presented at Home. An
+inspection alone never advances it. Disabling reminders leaves Settings
+available. Cancellation is always a separate confirmation by the issuer.
+
+Only the authenticated Identity channel supplies private facts. It checks
+a standing session and the current primary account. The generated client
+sends the offered intent and revision for every change and rechecks access
+after the passkey prompt. Identity checks again under the authority lock.
+A stale review or an uncertain delivery returns to a fresh inspection.
+Draft addresses stay in memory and the browser never replays a write.
+
+The older `ownership.json` view remains available to existing clients. The
+new signed-in path does not request it. The private setup and recipient
+flows continue to use `first_owner.json`, `accept_owner.json` and the
+on-demand `ownership.js` module. The invitation fragment stays in memory.
+Opening a link cannot accept ownership. Sending or accepting an invitation
+requires a passkey.
+
 The business-only account role is `organization-owner` and the technical
 one is `instance-owner`. Combined and existing owners keep `owner`.
 The report history check accepts business ownership. Sandbox access checks

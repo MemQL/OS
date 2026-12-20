@@ -7,6 +7,7 @@ export interface App {
   purpose: string;
 }
 export interface Task {
+  label?: string;
   id: string;
   intent: string;
   subject: string;
@@ -34,6 +35,8 @@ interface Workflow {
   title: string;
 }
 export interface Description extends App {
+  ownerRevision?: string;
+  ownerRoles?: { subject: string; label: string }[];
   revision: string;
   tasks: Task[];
   workflows: Workflow[];
@@ -43,6 +46,8 @@ export interface RecordRef {
   recordType: string;
 }
 export interface Target {
+  ownership?: boolean;
+  reminder?: boolean;
   app: string;
   subject?: string;
   list?: string;

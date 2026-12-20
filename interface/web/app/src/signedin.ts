@@ -21,7 +21,7 @@ import { VIEW_TIMEOUT_MS } from "./http/views";
 import { show, type Flow } from "./flow/flow";
 import apps from "./builtin/apps.json";
 import { GENERATED_STEPS, generatedLoader, generatedRuntime, type LoadGenerated } from "./flow/load-generated";
-import type { Ownership } from "./flow/ownership";
+import type { OwnerPort } from "./flow/owner-settings";
 import { homeNavigation, type Trail, type LoadActions } from "./flow/navigation";
 import { HOME_STEPS, accountIdOf, homeFlow } from "./flow/home";
 import { SANDBOX_STEPS, readSandboxLink, sandboxFlow } from "./flow/sandbox";
@@ -145,6 +145,16 @@ export function startSignedIn(
    */
   const lookNames = deps.lookNames ?? httpLookNames("");
 
+  // The initial signed-in Home owns reminder presentation. App discovery,
+  // Back and settings inspection never acknowledge a reminder.
+  let landing = true;
+  const owners: OwnerPort | undefined = deps.identity.ownership && deps.passkey ? {
+    call: body => deps.identity.ownership!(body, token),
+    async approve(call, request, signal) {
+      const ceremony = await loadOwnership();
+      if (!signal.aborted) return ceremony.confirm(call, deps.passkey!, request, signal);
+    },
+  } : undefined;
   let resumeHome = false;
   const hide = (e: PageTransitionEvent) => {
     if (!e.persisted) return;
@@ -476,20 +486,6 @@ export function startSignedIn(
       when(() => {
         if (loaded) pickAgain(loaded, p, back, back === "/" && p.card === "checkin");
       })();
-    const ownership = deps.identity.ownership;
-    const ownerCall = (body:Record<string,unknown>)=>ownership!(body,token);
-    const openOwnership = async (initial:Ownership)=>{
-      const screen="identity/ownership";
-      const loaded=await Promise.all([deps.views!.read(screen),loadOwnership()]).catch(()=>undefined);
-      if (!live(mine)||!loaded)return;
-      const [result,{ownershipFlow,OWNER_SETTINGS}]=loaded;
-      const v=viewIn(deps.way,screen,OWNER_SETTINGS,result.ok?result.value:undefined);
-      if (!v) return;
-      const visit=++generation;
-      clear();
-      const flow=ownershipFlow(deps.clock,ownerCall,deps.passkey!,initial,()=>{if(live(visit))open("/")});
-      shown={flow,screen,drawing:show(deps.way,host,v,flow,{title:pageTitle})};
-    };
     // A browser return to a nested page must not activate Home's prompts.
     const flow = trail?.index ? still({ step: "loading", busy: true, held: false, values: {} }) :
       app && generated ? generated.generatedFlow(generatedRuntime, app, api, { ownHost:deps.ownHost, leave:(address)=>when(()=>deps.leave(address))(), openHome: goTo("/"), signOut: signOutOf(mine) }, {
@@ -518,7 +514,16 @@ export function startSignedIn(
               )
             : homeFlow(
                 api,
-                { ...(ownership && deps.passkey && deps.views ? {readOwnership:()=>ownerCall({action:"home"}),ownership:openOwnership}:{}),
+                { ...(owners ? {
+                  readOwnership:async()=>{
+                    const first=landing;
+                    landing=false;
+                    const v=await owners.call({action:"settings"});
+                    if(v && !first) return {...v,deferred:true,reminder:owners.requested && owners.reminder};
+                    return v;
+                  },
+                  ownership:(v)=>{ if(live(mine)){ owners.requested=true;owners.reminder=v.reminder;owners.open?.(); } }
+                }:{}),
                   openApp: goTo(apps[0]!.path), openScreens: goTo("/screens"), openLook: goTo("/look"), signOut: signOutOf(mine), ...(deps.welcome ? { startPicking: pickFrom("/") } : {}) },
                 { ...options, ...(deps.welcome ? { examples } : {}) },
               );
@@ -535,7 +540,7 @@ export function startSignedIn(
       now.drawing = screen === "os/home" ? homeNavigation(deps.way,host,view,flow,reader,options,
         resume=>{if(live(mine)){account=undefined;open("/",resume);}},
         new Map(apps.map(a => [a.screen.split("/")[0]!, { inventory: a.inventory, open: goTo(a.path) }])),
-        saved=>{returning=saved},trail,deps.loadActions) :
+        saved=>{returning=saved},trail,deps.loadActions,owners) :
         show(deps.way, host, view, flow, options);
       seen = view;
     }

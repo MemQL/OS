@@ -4,6 +4,7 @@ import type { ApiPort } from "../ports";
 import type { Choice, Description, Page, Target, Task } from "./destinations";
 import { DataManager } from "./data";
 export { DataManager };
+export { ownerSettings } from "./owner-settings";
 export { edit } from "./editor";
 import { contract } from "./contracts";
 type Row = Record<string, unknown>;
@@ -146,7 +147,9 @@ export function destination(a: Description, target: Target, selected?: Descripti
   const path = "Home / " + a.name;
   const here = selected ?? a;
   if (target.list && !a.tasks.some((t) => t.id === target.list && t.subject === subject && picker(a.id, t))) return;
-  const tasks = selected ? here.tasks.filter((t) => !a.tasks.some((base) => base.id === t.id)) : a.tasks;
+  const allTasks = selected ? here.tasks.filter((t) => !a.tasks.some((base) => base.id === t.id)) : a.tasks;
+  // Identity owns execution. Never expose those operations as generic tasks.
+  const tasks = allTasks.filter((t) => t.channel !== "identity" || t.operation !== "ownership");
   const workflows = selected
     ? here.workflows.filter((w) => !a.workflows.some((base) => base.id === w.id))
     : a.workflows;
@@ -192,6 +195,13 @@ export function destination(a: Description, target: Target, selected?: Descripti
       note: count === 1 ? "1 action" : count + " actions",
       target: { ...target, subject: s },
     }));
+    if (a.id === "identity" && a.ownerRevision && !selected)
+      choices.unshift({
+        key: "settings",
+        label: "Ownership",
+        note: "Review owner roles and invitations.",
+        target: { app: a.id, ownership: true },
+      });
     if (workflows.length) choices.push(protectedEntry);
     const page: Page = { step: "app", title: a.name, lead: a.purpose, path: "Home / Apps", choices };
     if (!choices.length) {

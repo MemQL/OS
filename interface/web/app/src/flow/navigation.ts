@@ -8,6 +8,7 @@ import { show, type Flow } from "./flow";
 import { describe, directory, type Choice, type Page, type Target } from "./destinations";
 
 import { formProblems } from "./forms";
+import type { OwnerPort } from "./owner-settings";
 import type { Draft, EditorHost } from "./editor";
 
 type Actions = typeof import("./actions");
@@ -89,6 +90,7 @@ export function homeNavigation(
   remember: (trail: Trail) => void,
   trail?: Trail,
   loadActions: LoadActions = load,
+  owner?: OwnerPort,
 ): Drawing {
   let drawing: Drawing | undefined;
   let capture: (() => void) | undefined;
@@ -160,6 +162,16 @@ export function homeNavigation(
     entries.splice(++index, entries.length, { target, review });
     void read();
   }
+
+  // Settings, automatic reminders and the Identity directory share the
+  // same history. Home can finish before the directory or the drawing.
+  function ownership() {
+    if (!owner || !owner.requested || stopped || index || !scope) return;
+    owner.requested = false;
+    if (apps.some((a) => a.id === "identity"))
+      enter({ app: "identity", ownership: true, reminder: owner.reminder }, "identity");
+  }
+  if (owner) owner.open = ownership;
 
   function back(count = 1) {
     if (waiting || !index) return;
@@ -427,6 +439,7 @@ export function homeNavigation(
     const mine = ++generation;
     const entry = entries[index]!;
     const target = entry.target;
+    if (!target?.ownership) drafts.delete("identity/ownership");
     const problem: Page = {
       step: "problem",
       title: "Unable to open this page",
@@ -450,6 +463,7 @@ export function homeNavigation(
         mountHome();
       } else if (home.state().step === "home") drawing!.update({ ...home.state(), items: apps });
       if (token) restore(entry);
+      ownership();
       return;
     }
     // Remove the previous drawing before awaiting authorization. A slow
@@ -462,7 +476,7 @@ export function homeNavigation(
       180,
     );
     try {
-      const { destination, observeRecords, preserve, DataManager, edit } = module ?? (await actions());
+      const { destination, observeRecords, preserve, DataManager, edit, ownerSettings } = module ?? (await actions());
       if (!live(mine)) return;
       data ??= new DataManager(scope);
       const app = await describe(api, target.app, scope, undefined, signal);
@@ -471,6 +485,20 @@ export function homeNavigation(
       const selected = target.record ? await describe(api, target.app, scope, target.record, signal) : undefined;
       if (!live(mine)) return;
       if (target.record && !selected) return reset();
+      if (target.ownership && app.id === "identity") {
+        if (!owner || !app.ownerRevision) return reset();
+        const host = editor(entry, mine, app);
+        return await ownerSettings(host, owner, signal, index > 1, (home, reminder) => {
+          if (!live(mine) || waiting) return;
+          if (home) return reset();
+          let root = index;
+          while (root && entries[root]!.review) root--;
+          entries[root]!.target!.reminder = reminder;
+          entries.length = root + 1;
+          if (root === index) void read();
+          else back(index - root);
+        });
+      }
       if (target.list && !target.record) {
         let keys: string[] | undefined;
         observeRecords(api, data, app, target, entry, size, !local, {
