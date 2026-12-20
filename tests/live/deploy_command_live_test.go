@@ -435,11 +435,13 @@ func TestDeployCommandLive(t *testing.T) {
 		}
 	})
 	// A person revokes a source credential of their own by the id credential
-	// printed. Someone without the repositories capability cannot, an unknown
-	// id is refused, and no source can be registered with it afterwards.
+	// printed. Someone without the repositories capability cannot, nor can a
+	// developer who holds it revoke another person's, an unknown id is refused,
+	// and no source can be registered with it afterwards.
 	t.Run("source credential revocation", func(t *testing.T) {
 		retired := field(ok("credential", "--label", "retired"), "credentialId")
 		run(admin, false, "credential-revoke", "--id", retired)
+		run(dev, false, "credential-revoke", "--id", retired)
 		// credential prints the bare id; the confirmation names it in full.
 		if r := ok("credential-revoke", "--id", retired); r["status"] != "revoked" || r["credentialId"] != "v1:pipelines:sourceCredential:"+memql.BareShortId(retired) {
 			t.Fatalf("revocation of %s was not confirmed: %v", retired, r)

@@ -73,9 +73,10 @@ func Credential(ctx context.Context, c Call, label, token string) (map[string]an
 
 const credentialType = "v1:pipelines:sourceCredential:"
 
-// CredentialRevoke revokes one of the caller's own source credentials by the
-// id that Credential printed. Revocation is one-way: every later fetch and
-// poll with the credential is refused, and the row stays.
+// CredentialRevoke revokes a source credential by the id that Credential
+// printed: the caller's own, or anyone's for a cluster owner. Revocation is
+// one-way: every later fetch and poll with the credential is refused, and the
+// row stays.
 func CredentialRevoke(ctx context.Context, c Call, id string) (map[string]any, error) {
 	id = normalizeID(credentialType, id)
 	if id == "" {

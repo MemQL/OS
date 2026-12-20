@@ -76,7 +76,7 @@ test-live: nodes deploy-cli
 ## Serve the owner's signed-in page with sample data on a fresh database, for people to try, until
 ## interrupted or LIVE_TRIAL_MINUTES (120 by default) pass. The test's time limit leaves 15 minutes more.
 interface-trial: nodes
-	@LIVE_RUN='^TestInterfaceTrial$$' LIVE_TRIAL=on GOFLAGS=-timeout=$$(( $${LIVE_TRIAL_MINUTES:-120} + 15 ))m GO="$(GO)" bash scripts/live.sh
+	@LIVE_RUN='^TestInterfaceTrial$$' LIVE_TRIAL=on GOFLAGS="$${GOFLAGS:+$$GOFLAGS }-timeout=$$(( $${LIVE_TRIAL_MINUTES:-120} + 15 ))m" GO="$(GO)" bash scripts/live.sh
 
 ## Lint the apps' DSL with today's linter, at ENGINE_COMMIT.
 lint: $(LINTER)

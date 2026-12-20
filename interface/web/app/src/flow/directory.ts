@@ -890,7 +890,7 @@ const handoffs = new Map<string, string>([
   ],
   [
     "identity.passkeys",
-    "This interface cannot add, rename or remove a passkey yet. View your registered passkeys in Identity.",
+    "To add a passkey, open an enrolment link from an administrator. This interface cannot rename or remove a passkey yet. View your registered passkeys in Identity.",
   ],
   ["identity.badges", "This interface cannot issue or revoke a badge yet. The badge list shows labels and status."],
   [
@@ -904,7 +904,7 @@ const handoffs = new Map<string, string>([
   ],
   ["identity.privacy", "This interface cannot request a data export or schedule account deletion yet."],
   ["identity.admission", "This interface cannot review access requests yet."],
-  ["identity.invitations", "This interface cannot review pending invitations yet."],
+  ["identity.invitations", "This interface cannot review invitations to join yet. Owners see pending owner invitations under Ownership."],
   ["identity.directory", "This interface cannot review or change people's details yet."],
   ["identity.audit", "This interface cannot show the security audit log yet. No audit entries are copied here."],
   ["identity.revocation", "This interface cannot review or revoke another person's sessions or tokens yet."],
@@ -914,18 +914,18 @@ const handoffs = new Map<string, string>([
     "This interface cannot create, change or archive accounts yet. To change the account you are working in, go to Account.",
   ],
   ["identity.configuration", "This interface cannot review or change instance settings or client registrations yet."],
-  ["identity.machines", "This interface cannot review, issue or revoke machine credentials yet."],
+  ["identity.machines", "This interface cannot review, issue or revoke node tokens yet. To disconnect a Fleet machine, use Fleet."],
   ["branding.createKit", "This interface cannot create a brand kit yet."],
   ["branding.editKit", "This interface cannot edit a brand kit or its palette yet."],
   ["branding.assets", "This interface cannot upload or remove brand assets yet."],
   ["branding.downloads", "Review available outputs for this kit. This interface cannot download the files yet."],
   [
     "email.connection",
-    "Use os-deploy email-connection as the Instance Owner, and email-feedback for delivery reports. Supply the key and the feedback secret through the operator tool’s protected environment. Never paste them into this page.",
+    "Use os-deploy email-connection as the Instance Owner, and os-deploy email-feedback or os-deploy email-feedback-clear for delivery reports. Supply the key and the feedback secret through the operator tool’s protected environment. Never paste them into this page.",
   ],
   [
     "pipelines.credentials",
-    "Use os-deploy credential to save a personal connection, and os-deploy credential-revoke with the ID it printed to revoke it. Registration shows only your own saved connections.",
+    "Use os-deploy credential to save a personal connection, and os-deploy credential-revoke with the ID it printed to revoke it. Keep that ID: this interface cannot show it again. Registration shows only your own saved connections.",
   ],
   [
     "pipelines.registration",
@@ -941,7 +941,7 @@ const handoffs = new Map<string, string>([
     "campaigns.retry",
     "Use os-deploy email-retry to start a journey's failed runs again. os-deploy email-status shows how many have failed.",
   ],
-  ["campaigns.newsletter", "Use os-deploy newsletter and email-links to configure the website, consent and link host."],
+  ["campaigns.newsletter", "Use os-deploy newsletter and os-deploy email-links to configure the website, consent and link host."],
   ["campaigns.migration", "Use os-deploy email-move with a private input file and review the dry run before import."],
   [
     "campaigns.journeyEditor",
@@ -951,7 +951,7 @@ const handoffs = new Map<string, string>([
     "campaigns.enrollments",
     "This interface cannot list a journey's individual runs yet. Count all its runs from the journey's actions, or see counts by state with os-deploy email-status.",
   ],
-  ["campaigns.templateHistory", "This interface cannot show a saved template revision yet."],
+  ["campaigns.templateHistory", "This interface shows only a template's current revision. It cannot show an earlier one yet."],
   ["deployables.preview", "Use os-deploy sandbox for a private preview of this website."],
   [
     "deployables.registration",
@@ -959,15 +959,15 @@ const handoffs = new Map<string, string>([
   ],
   [
     "deployables.domainGuidance",
-    "For a domain awaiting DNS, the Domains section shows the ownership record's name and the routing targets. Use os-deploy domain with the domain's ID for the ownership value to publish.",
+    "While a domain awaits DNS or verification, Domains and verification shows the ownership record's name and the routing targets to people who manage the domains of a website that is not archived. Use os-deploy domain with the domain's ID for the ownership value to publish.",
   ],
   [
     "deployables.storeSetup",
-    "Use os-deploy store or sandbox-store as the Instance Owner. Supply credentials only through the protected operator environment.",
+    "Use os-deploy store or os-deploy sandbox-store as the Instance Owner. Supply credentials only through the protected operator environment.",
   ],
   [
     "deployables.storeOverrides",
-    "This interface cannot change per-store settings yet, and no command does either. os-deploy settings and sandbox-settings replace the website's own production or sandbox settings.",
+    "This interface cannot change per-store settings yet, and no command does either. To change the website's own production or sandbox settings, use Application settings.",
   ],
   [
     "fleet.share",

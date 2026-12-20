@@ -8,7 +8,9 @@ package live
 // machine is paired and answers from a stand-in model; and the real page is
 // served on a loopback address until the run is interrupted or
 // LIVE_TRIAL_MINUTES (120 by default) pass. Nothing walks the page. It runs
-// only with LIVE_TRIAL=on, which make interface-trial sets.
+// only with LIVE_TRIAL=on, which make interface-trial sets. While it serves,
+// any program on this machine can act as the owner through that address; the
+// instance holds only sample data.
 
 import (
 	"cmp"
@@ -41,9 +43,10 @@ func TestInterfaceTrial(t *testing.T) {
 	if os.Getenv("LIVE_TRIAL") != "on" {
 		t.Skip("a trial for people: make interface-trial serves it")
 	}
+	// The owner's token outlives the trial by 15 minutes, and never a day.
 	minutes, err := strconv.Atoi(cmp.Or(os.Getenv("LIVE_TRIAL_MINUTES"), "120"))
-	if err != nil || minutes < 1 {
-		t.Fatal("LIVE_TRIAL_MINUTES is not a whole number of minutes")
+	if err != nil || minutes < 1 || minutes+15 > 24*60 {
+		t.Fatal("LIVE_TRIAL_MINUTES is a whole number of minutes from 1 to 1425")
 	}
 	ctx, stop := signal.NotifyContext(t.Context(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
