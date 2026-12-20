@@ -43,15 +43,23 @@ func (r inventoryReader) sourceTracking(ctx context.Context, v *operationPage, s
 	v.fact("Latest observed revision", siteText(source, "latestKnownVersion"))
 	v.fact("Automatic builds", map[bool]string{true: "On", false: "Off"}[auto])
 	rev := []string{review.Repository(), branch, siteText(source, "status"), fmt.Sprint(auto), siteText(source, "latestKnownVersion")}
+	hostedBusy := false
 	if len(runs) > 0 {
-		v.pipelineDeclaration(runs[0])
+		plan := v.pipelineDeclaration(runs[0])
 		rev = append(rev, siteText(runs[0], "id"), rowTime(runs[0], "createdAt").UTC().Format(time.RFC3339Nano), siteText(runs[0], "status"))
+		if !archived && r.hosted != nil {
+			hosted, err := r.hosted(ctx, review, runs[0])
+			if err != nil || hosted.Fence != "" {
+				hostedBusy = v.hostedPipeline(site, plan, hosted, err)
+				rev = append(rev, hosted.Fence)
+			}
+		}
 	} else {
 		v.fact("Manifest pipeline", "No package analysis yet.")
 	}
 	dest := review.Repository() + " (" + branch + ")"
 	action := func(name, label, note string) {
-		if review.Allows(name, busy) {
+		if review.Allows(name, busy || hostedBusy) {
 			v.change(site, name, label, note, "", map[string]any{"tracking": review})
 		}
 	}
@@ -60,15 +68,16 @@ func (r inventoryReader) sourceTracking(ctx context.Context, v *operationPage, s
 	action("restoreSource", "Restore source", "Verify "+dest+" and restart scheduled checks for all websites in this package. Automatic builds stay off. Published sites and sandboxes stay unchanged.")
 	if auto {
 		v.fact("Source lifecycle", "Turn off automatic builds in Source and automation before archiving or restoring the source.")
+	} else if hostedBusy {
+		v.fact("Source lifecycle", "Archiving requires a confirmed idle pipeline. Reopen tracking to check its status.")
 	} else if busy && !archived {
 		v.fact("Source lifecycle", "Finish pending attempts in Versions and builds before archiving this source.")
 	}
 	return rev, nil
 }
 
-// The manifest declares a pipeline. The separate operator runner owns job
-// outcomes. Keep commands, images, logs and user-supplied names out of view.
-func (v *operationPage) pipelineDeclaration(run map[string]any) {
+// Keep commands, images, logs and user-supplied names out of view.
+func (v *operationPage) pipelineDeclaration(run map[string]any) pipelines.Declaration {
 	if siteText(run, "status") == "failed" {
 		failure, _ := run["error"].(map[string]any)
 		phase := ""
@@ -87,14 +96,14 @@ func (v *operationPage) pipelineDeclaration(run map[string]any) {
 	switch err {
 	case pipelines.ErrNoAnalysis:
 		v.fact("Manifest pipeline", "No saved manifest for the latest package attempt.")
-		return
+		return pipelines.Declaration{}
 	case pipelines.ErrNoPipeline:
 		v.fact("Manifest pipeline", "No pipeline declared in the latest analysis.")
-		return
+		return pipelines.Declaration{}
 	case nil:
 	default:
 		v.fact("Manifest pipeline", "Stage details unavailable. Check the saved revision, stage order, dependencies, step limits and timeouts.")
-		return
+		return pipelines.Declaration{}
 	}
 	count := func(n int, name string) string {
 		if n != 1 {
@@ -102,7 +111,7 @@ func (v *operationPage) pipelineDeclaration(run map[string]any) {
 		}
 		return fmt.Sprintf("%d %s", n, name)
 	}
-	v.fact("Manifest pipeline", count(len(plan.Stages), "stage")+" and "+count(plan.Steps, "step")+" declared. Job results stay with the operator.")
+	v.fact("Manifest pipeline", count(len(plan.Stages), "stage")+" and "+count(plan.Steps, "step")+" declared. Job results are separate from package deployments.")
 	v.fact("Analyzed revision", plan.Revision)
 	for i, stage := range plan.Stages {
 		parts := []string{count(len(stage.Timeouts), "step")}
@@ -128,13 +137,55 @@ func (v *operationPage) pipelineDeclaration(run map[string]any) {
 		}
 		v.fact(fmt.Sprintf("Stage %d", i+1), strings.Join(parts, " · "))
 	}
+	return plan
+}
+
+// Return true when outstanding work cannot be ruled out. Read failures
+// withhold archive and job actions but keep ordinary upstream checks available.
+func (v *operationPage) hostedPipeline(site map[string]any, plan pipelines.Declaration, review pipelines.HostedReview, err error) bool {
+	s := review.Status
+	state := map[string]string{
+		"": "No attempts yet", "queued": "Queued", "running": "Running",
+		"cancelling": "Cancellation requested", "cleanup": "Cleanup pending",
+		"succeeded": "Succeeded", "failed": "Failed", "cancelled": "Cancelled",
+	}[s.State]
+	if err != nil || plan.Revision == "" || review.Revision != plan.Revision || plan.Steps != review.Steps ||
+		state == "" || s.Completed < 0 || s.Completed > plan.Steps ||
+		(s.State == "" && s != (pipelines.HostedStatus{})) || (s.State != "" && (s.Attempt < 1 || s.Version < 1)) {
+		v.fact("Hosted pipeline", "Status unavailable.")
+		return true
+	}
+	if s.State != "" {
+		state = fmt.Sprintf("Attempt %d · %s · Steps completed %d of %d", s.Attempt, state, s.Completed, plan.Steps)
+	}
+	v.fact("Hosted pipeline", state)
+	action := func(op, label, note string) {
+		if s.Allows(op) {
+			v.change(site, op, label, note, "", map[string]any{"hosted": review})
+		}
+	}
+	note := "Queue every pipeline step at " + review.Revision + ". An operator must pick up the job to execute repository commands in isolation. This does not publish or deploy."
+	action("runPipeline", "Run pipeline", note)
+	action("rerunPipeline", "Rerun pipeline", note)
+	action("cancelPipeline", "Cancel pipeline", fmt.Sprintf("Request cancellation of attempt %d at %s. A running job may continue until the operator acknowledges cancellation and finishes cleanup.", s.Attempt, review.Revision))
+	return s.State == "queued" || s.State == "running" || s.State == "cancelling" || s.State == "cleanup"
 }
 
 func applyTracking(ctx context.Context, p *publisher, cmd operation, op string) error {
-	review, ok := cmd.fields["tracking"].(pipelines.SourceTracking)
-	if !ok || p == nil || p.sources == nil {
+	if p == nil || p.sources == nil {
 		return inventoryDenied
 	}
 	checked := memql.ContextWithRowVersionFence(ctx, cmd.concept, cmd.id, cmd.at)
+	if op == "runPipeline" || op == "rerunPipeline" || op == "cancelPipeline" {
+		review, ok := cmd.fields["hosted"].(pipelines.HostedReview)
+		if !ok || review.Fence == "" || !review.Status.Allows(op) {
+			return inventoryDenied
+		}
+		return p.sources.ChangeHosted(checked, review, op)
+	}
+	review, ok := cmd.fields["tracking"].(pipelines.SourceTracking)
+	if !ok {
+		return inventoryDenied
+	}
 	return p.sources.ChangeTracking(checked, review, op)
 }
