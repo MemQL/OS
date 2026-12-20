@@ -14,7 +14,7 @@ import (
 	"testing"
 )
 
-// Use a real sites node, live binding and merchant. No invitation or external provider.
+// Use a real sites node, live binding and merchant. Only the invitation delivery adapter is simulated.
 func checkReviewLinks(t *testing.T, ctx context.Context, db *sql.DB, public, host string, person func(string, map[string]any) map[string]any) {
 	t.Helper()
 	const product = "review-link-item"
@@ -55,7 +55,7 @@ func checkReviewLinks(t *testing.T, ctx context.Context, db *sql.DB, public, hos
 			t.Fatalf("review post %d, wrong landing page", a.code)
 		}
 	}
-	key := issue(1, false)
+	key := checkReviewInvitationWorker(t, ctx, db, product, person)
 	expired := issue(2, true)
 	draft(expired, product, 422, "link_expired")
 	post(expired, "Invalid", "/reviews/problem?reason=link_expired")

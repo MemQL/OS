@@ -1,6 +1,6 @@
-// Package reviewdue evaluates review request eligibility without issuing a
-// link or sending mail. Only aggregate counts leave a preview. No production
-// order reader or delivery route is registered.
+// Package reviewdue evaluates paid review requests. Preview returns only
+// counts. The separate internal worker needs an authorized order source and
+// delivery adapter. No production adapter or schedule is registered.
 package reviewdue
 
 import (
@@ -28,7 +28,7 @@ type Digest [32]byte
 
 type Order struct {
 	Scope
-	Key, Subscriber                     Digest
+	Key, Subscriber, Recipient          Digest
 	Processed                           time.Time
 	Financial                           string
 	Total                               int64 // minor units
@@ -123,14 +123,42 @@ func Preview(ctx context.Context, p Policy, now time.Time, r Reader) (Summary, e
 	if err != nil {
 		return Summary{}, invalid
 	}
+	candidates, held, err := eligibleCandidates(ctx, p.Scope, from, to, orders)
+	if err != nil {
+		if ctx.Err() != nil {
+			return Summary{}, ctx.Err()
+		}
+		return Summary{}, invalid
+	}
+	s := Summary{Held: held}
+	for _, target := range candidates {
+		if err := ctx.Err(); err != nil {
+			return Summary{}, err
+		}
+		check, err := r.Check(ctx, target.Candidate)
+		if err != nil || check.Candidate != target.Candidate {
+			return Summary{}, invalid
+		}
+		s.count(check, now)
+	}
+	return s, nil
+}
+
+type targetLine struct {
+	Candidate
+	recipient Digest
+}
+
+func eligibleCandidates(ctx context.Context, scope Scope, from, to time.Time, orders []Order) ([]targetLine, int, error) {
 	orders = slices.Clone(orders)
 	for _, o := range orders {
-		if o.Scope != p.Scope {
-			return Summary{}, invalid
+		if o.Scope != scope {
+			return nil, 0, errors.New("invalid review order scope")
 		}
 	}
 	slices.SortStableFunc(orders, func(a, b Order) int { return a.Processed.Compare(b.Processed) })
-	var s Summary
+	var candidates []targetLine
+	held := 0
 	type pair struct{ key, product Digest }
 	seen, subscriptions := map[pair]bool{}, map[pair]bool{}
 	for _, o := range orders {
@@ -143,10 +171,10 @@ func Preview(ctx context.Context, p Policy, now time.Time, r Reader) (Summary, e
 				continue
 			}
 			seen[key] = true
-			target := Candidate{Scope: p.Scope, Order: o.Key, Product: l.Product}
+			target := Candidate{Scope: scope, Order: o.Key, Product: l.Product}
 			if l.Subscription {
 				if o.Subscriber == (Digest{}) {
-					s.Held++
+					held++
 					continue
 				}
 				sub := pair{o.Subscriber, l.Product}
@@ -157,14 +185,10 @@ func Preview(ctx context.Context, p Policy, now time.Time, r Reader) (Summary, e
 				target.Subscriber = o.Subscriber
 			}
 			if err := ctx.Err(); err != nil {
-				return Summary{}, err
+				return nil, 0, err
 			}
-			check, err := r.Check(ctx, target)
-			if err != nil || check.Candidate != target {
-				return Summary{}, invalid
-			}
-			s.count(check, now)
+			candidates = append(candidates, targetLine{target, o.Recipient})
 		}
 	}
-	return s, nil
+	return candidates, held, nil
 }
