@@ -1,9 +1,11 @@
 // The instance's API over HTTP, as the signed-in person: one POST of a call's
 // text with the access token, never the browser's cookies. The text is put
 // together from restricted names and values. A welcome's taste and picks
-// and a section's literal search are quoted as JSON strings. Anything else
+// and validated search or action fields are quoted as JSON strings. Anything else
 // is refused before a request is made. The answers' shapes are those the API was
 // seen to give (research r6, section B4).
+import apps from "../builtin/apps.json";
+import { actionValues } from "../flow/forms";
 import { repositoryURL } from "../repository";
 import { searchText, searchCursor } from "../search";
 import { PROTOCOL_CODES, type ApiOutcome, type ApiPort, type ProtocolCode, type Result } from "../ports";
@@ -13,7 +15,7 @@ export const API_TIMEOUT_MS = 30_000;
 
 /** An operation's name, or an argument's. */
 const NAME = /^[a-zA-Z][a-zA-Z0-9]{0,63}$/;
-/** The longest text value a call may carry. */
+/** The longest plain text value a call may carry. */
 export const MOST_TEXT = 128;
 /** A text value: what an id, a screen's name or a host is made of. */
 const TEXT = new RegExp(`^[A-Za-z0-9:/_.-]{1,${MOST_TEXT}}$`);
@@ -60,6 +62,23 @@ function argument(key: string, value: unknown): string {
   throw new Error(`the argument ${key} holds a value the API port would have to escape`);
 }
 
+// Restricted arguments must belong to the selected operation. In particular,
+// a text that happens to fit TEXT must not pass under an unrelated operation.
+const formKeys = new Set(apps.flatMap(a => a.forms.flatMap(f => f.fields.map(field => field.argument))).filter(k => k.endsWith("Key")));
+
+function validatedFields(kind: string, name: string, args: Record<string, string | number>) {
+  const model = kind === "builtin" && apps.find(a => a.change === name);
+  const form = model && model.forms.find(f => f.operations.includes(String(args.operation)));
+  if (form && form.fields.some(f => formKeys.has(f.argument))) {
+    const section = model.sections.find(s => s.id === args.section);
+    if (!section || !form.sections.includes(section.id) || !!section.detail !== !!args.selection ||
+        ["entry", "field", "edits"].some(k => Object.hasOwn(args, k)) || !actionValues(form, args, true))
+      throw new Error("invalid action fields");
+    return form.fields;
+  }
+  return [];
+}
+
 /**
  * The text of a call: `builtin <name>(<key>: <value>, …)` with the arguments
  * in the order given, `builtin <name>` with none, or `query <name>`. It throws
@@ -67,7 +86,12 @@ function argument(key: string, value: unknown): string {
  */
 export function render(kind: "builtin" | "query", name: string, args?: Record<string, string | number>): string {
   if (!NAME.test(name)) throw new Error("an operation's name the API port would have to escape");
+  const fields = validatedFields(kind, name, args ?? {});
   const parts = Object.entries(args ?? {}).map(([key, value]) => {
+    if (formKeys.has(key)) {
+      if (!fields.some(f => f.argument === key)) throw new Error("unexpected action field");
+      return `${key}: ${JSON.stringify(value)}`;
+    }
     if (key === "repoUrl") {
       if (kind !== "builtin" || name !== "deployableSource" || !repositoryURL(value)) throw new Error("invalid repository URL");
       return `repoUrl: "${value}"`;

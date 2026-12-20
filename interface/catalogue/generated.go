@@ -23,7 +23,13 @@ type readModel struct {
 	Editors []struct {
 		ID   string
 		Pair bool
-		Kind string
+	}
+	Forms []struct {
+		Sections, Operations []string
+		Fields               []struct {
+			screen.Field
+			Argument string
+		}
 	}
 	Section, Change, SearchHint string
 	Sections                    []struct {
@@ -124,6 +130,12 @@ func (a readModel) contents() screen.Contents {
 	}
 	section.Collection.Actions = append(section.Collection.Actions,
 		action("older", "Older builds", "secondary"), action("newest", "Newest builds", "quiet"))
+	var fields []screen.Field
+	for _, form := range a.Forms {
+		for _, field := range form.Fields {
+			fields = append(fields, field.Field)
+		}
+	}
 	var details []screen.Fact
 	for _, id := range a.Report.DetailMetrics {
 		for _, m := range a.Report.Metrics {
@@ -158,9 +170,9 @@ func (a readModel) contents() screen.Contents {
 		{ID: "details", Title: a.Record, Facts: a.Fields, Collection: &screen.Collection{ID: "sections", Label: "Explore", Empty: "No additional sections available.", Actions: []screen.Action{action("explore", "Open", "secondary")}}, Actions: []screen.Action{action("measure", a.Measure, "primary"), action("report", a.Report.Title, "secondary"), back, refresh, home}},
 		section,
 		{ID: "edit", Title: "Edit public settings", Facts: []screen.Fact{{ID: "hostname", Label: a.Record}, {ID: "change", Label: "Change"}, {ID: "effect", Label: "Effect"}}, Fields: []screen.Field{{ID: "mode", Kind: "choice", Label: "Operation", Does: "settingMode", Options: []screen.FieldOption{{ID: "set", Label: "Set value"}, {ID: "remove", Label: "Remove key"}}}, {ID: "field", Label: "Name", Kind: "text", Required: true, Validation: "settingName", Hint: "Start with a letter. Use letters, digits or underscores."}, {ID: "entry", Label: "Public value", Kind: "text", Required: true, Validation: "publicValue", Hint: "Up to 128 letters, digits, dots, dashes, underscores, colons or slashes."}}, Notices: []screen.Notice{{ID: "invalid", Tone: "problem", Text: "Use a different valid name for each change. Set a public value or choose Remove key."}}, Actions: []screen.Action{action("prepare", "Review", "primary"), action("cancel", "Cancel", "secondary")}},
-		{ID: "domain", Title: "Add domain", Facts: []screen.Fact{{ID: "hostname", Label: a.Record}, {ID: "effect", Label: "Effect"}}, Fields: []screen.Field{{ID: "entry", Label: "Hostname", Kind: "text", Required: true, Validation: "hostname", Hint: "Enter the complete hostname without a protocol or path."}}, Notices: []screen.Notice{{ID: "invalid", Tone: "problem", Text: "Check the domain name."}}, Actions: []screen.Action{action("prepare", "Review", "primary"), action("cancel", "Cancel", "secondary")}},
+		{ID: "form", Title: "Enter details", Facts: []screen.Fact{{ID: "hostname", Label: a.Record}, {ID: "subject", Label: "Selected record"}, {ID: "change", Label: "Change"}, {ID: "effect", Label: "Effect"}}, Fields: fields, Notices: []screen.Notice{{ID: "invalid", Tone: "problem", Text: "Check the highlighted fields."}}, Actions: []screen.Action{action("prepare", "Review", "primary"), action("cancel", "Cancel", "secondary")}},
 		{ID: "value", Title: "Choose destination", Facts: []screen.Fact{{ID: "hostname", Label: a.Record}, {ID: "change", Label: "Change"}, {ID: "effect", Label: "Effect"}}, Fields: []screen.Field{{ID: "entry", Label: "Store", Kind: "choice", Required: true}}, Notices: []screen.Notice{{ID: "invalid", Tone: "problem", Text: "Choose a store from the list."}}, Actions: []screen.Action{action("prepare", "Review", "primary"), action("cancel", "Cancel", "secondary")}},
-		{ID: "review", Title: "Review change", Lead: "Check the details and the effect before confirming.", Facts: []screen.Fact{{ID: "hostname", Label: a.Record}, {ID: "account", Label: "Account"}, {ID: "repository", Label: "Repository and branch"}, {ID: "connection", Label: "Connection"}, {ID: "subject", Label: "Selected record"}, {ID: "change", Label: "Change"}, {ID: "effect", Label: "Effect"}, {ID: "input", Label: "Proposed changes"}}, Actions: []screen.Action{action("apply", "Confirm change", "primary"), action("revise", "Edit repository", "secondary"), action("another", "Add another setting", "secondary"), action("cancel", "Cancel", "secondary"), home}},
+		{ID: "review", Title: "Review change", Lead: "Check the details and the effect before confirming.", Facts: []screen.Fact{{ID: "hostname", Label: a.Record}, {ID: "account", Label: "Account"}, {ID: "repository", Label: "Repository and branch"}, {ID: "connection", Label: "Connection"}, {ID: "subject", Label: "Selected record"}, {ID: "change", Label: "Change"}, {ID: "effect", Label: "Effect"}, {ID: "input", Label: "Proposed changes"}}, Actions: []screen.Action{action("apply", "Confirm change", "primary"), action("revise", "Edit details", "secondary"), action("another", "Add another setting", "secondary"), action("cancel", "Cancel", "secondary"), home}},
 		{ID: "statistics", Title: a.Measure, Facts: siteFacts,
 			Fields:  []screen.Field{{ID: "metric", Kind: "choice", Label: "Metric", Options: choices, Does: "selectMetric"}, source},
 			Figures: &screen.Piece{ID: "history", Label: "History", Empty: "Measurements unavailable."}, Actions: []screen.Action{action("audience", "Visitor statistics", "primary"), action("record", "Back to details", "secondary"), refresh, home}},

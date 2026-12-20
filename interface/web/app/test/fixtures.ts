@@ -438,13 +438,13 @@ export function primaries(host: HTMLElement): HTMLButtonElement[] {
 }
 
 /**
- * Fails unless every button, input and select of the drawing in the host is
+ * Fails unless every button, input, textarea and select of the drawing in the host is
  * at least 44 by 44 pixels. A radio button's target is the label around it: a press
  * anywhere on the label picks the option. A preview's controls are inert and
  * are not targets.
  */
 export function targets(name: string, host: HTMLElement): void {
-  for (const el of own(host, "button, input, select")) {
+  for (const el of own(host, "button, input, textarea, select")) {
     const radio = el instanceof HTMLInputElement && el.type === "radio";
     const target = radio ? el.closest("label") : el;
     ok(target, `${name}: the radio button ${el.getAttribute("value")} has no label around it`);
@@ -504,7 +504,7 @@ export function pieceControls(name: string, host: HTMLElement): void {
 export function labelsEveryField(name: string, host: HTMLElement, view: View, state: FlowState): void {
   const all = view.contents.steps.find((s) => s.id === state.step)?.fields ?? [];
   const fields = all.filter((f) => f.kind !== "choice");
-  same(stepOwn(host, "input:not([type=radio])").length, fields.length, `${name}: text boxes`);
+  same(stepOwn(host, "input:not([type=radio]), textarea").length, fields.length, `${name}: text boxes`);
   const offered = all.filter((f) => f.kind === "choice" && (f.options ?? state.options?.[f.id] ?? []).length > 0);
   // A choice of more than eight options is a select, labelled as a text box is.
   const long = offered.filter((f) => (f.options ?? state.options![f.id]!).length > 8);
@@ -530,7 +530,8 @@ export function labelsEveryField(name: string, host: HTMLElement, view: View, st
     radios.forEach((r, i) => same(r.closest("label")?.textContent, options[i]!.label, `${name}: the label of ${f.id} ${r.value}`));
   }
   for (const f of fields) {
-    const input = host.querySelector<HTMLInputElement>(`input#${CSS.escape(f.id)}`);
+    const tag = f.kind === "multiline" ? "textarea" : "input";
+    const input = host.querySelector(`${tag}#${CSS.escape(f.id)}`);
     ok(input, `${name}: no input ${f.id}`);
     const label = host.querySelector<HTMLLabelElement>(`label[for="${CSS.escape(f.id)}"]`);
     ok(label, `${name}: no label for ${f.id}`);
@@ -552,12 +553,12 @@ export function usableWithoutPointer(name: string, host: HTMLElement, view: View
   for (const el of host.querySelectorAll("[data-action]")) {
     ok(el instanceof HTMLButtonElement, `${name}: an action is a ${el.tagName}`);
   }
-  for (const el of host.querySelectorAll("button, input, select")) {
+  for (const el of host.querySelectorAll("button, input, textarea, select")) {
     ok(!el.hasAttribute("disabled"), `${name}: ${el.tagName} has disabled`);
     ok(!el.hasAttribute("tabindex"), `${name}: ${el.tagName} has tabindex`);
   }
-  const controls = stepOwn(host, "button, input").map((e) => e.tagName);
-  const lastInput = controls.lastIndexOf("INPUT");
+  const controls = stepOwn(host, "button, input, textarea, select").map((e) => e.tagName);
+  const lastInput = Math.max(...["INPUT", "TEXTAREA", "SELECT"].map(tag => controls.lastIndexOf(tag)));
   const firstButton = controls.indexOf("BUTTON");
   ok(lastInput < 0 || firstButton < 0 || lastInput < firstButton, `${name}: a field after an action`);
   pieceControls(name, host);

@@ -597,3 +597,21 @@ func TestReportPageBudget(t *testing.T) {
 		t.Fatal("six page actions accepted")
 	}
 }
+
+func TestMultilineFieldValidation(t *testing.T) {
+	c := validContents()
+	f := &c.Steps[0].Fields[0]
+	for _, pair := range []struct{ kind, rule string }{{"text", "versionLabel"}, {"text", "evidenceRef"}, {"multiline", "document"}} {
+		f.Kind, f.Validation = pair.kind, pair.rule
+		if err := c.Check(); err != nil {
+			t.Fatal(err)
+		}
+		f.Kind = "text"
+		if pair.kind == "text" {
+			f.Kind = "multiline"
+		}
+		if err := c.Check(); err == nil {
+			t.Fatalf("accepted %s on %s", pair.rule, f.Kind)
+		}
+	}
+}

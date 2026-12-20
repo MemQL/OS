@@ -96,14 +96,14 @@
   }
 
   /* A field: a thin outline on the page's own colour. */
-  .mi-field :is(input, select) {
+  .mi-field :is(input, textarea, select) {
     background-color: var(--mi-c-background);
     transition-property: border-color, box-shadow;
   }
 
-  .mi-field :is(input, select):hover { border-color: var(--mi-c-accentEdge); }
+  .mi-field :is(input, textarea, select):hover { border-color: var(--mi-c-accentEdge); }
 
-  .mi-field :is(input, select):focus {
+  .mi-field :is(input, textarea, select):focus {
     border-color: var(--mi-c-focus);
     box-shadow: 0 0 0 1px var(--mi-c-focus);
   }

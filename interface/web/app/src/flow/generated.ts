@@ -14,7 +14,7 @@ type Page = "inventory" | "details" | "section" | "statistics" | "report";
 const valid = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9_.-]{1,128}$/.test(v);
 
 export function generatedFlow(
-  { makeFlow, textProblem, searchCursor, accountIdOf, systemClock }: typeof generatedRuntime,
+  { makeFlow, actionValues, textProblem, searchCursor, accountIdOf, systemClock }: typeof generatedRuntime,
   model: Model,
   api: ApiPort,
   ends: { ownHost?: string; leave?(address: string): void; openHome(): void; signOut(): unknown },
@@ -117,6 +117,7 @@ export function generatedFlow(
     revision = "",
     pending = "";
   let inputs: Record<string, string> = {};
+  const formFor = (operation: string) => model.forms.find(f => f.operations.includes(operation));
   let destinations: {id:string;label:string}[] = [];
   type Edit = {field:string; entry:string} | {field:string; remove:true};
   let edits:Edit[] = [];
@@ -228,12 +229,28 @@ export function generatedFlow(
         core.go("edit",undefined,{mode:"set",field:"",entry:""});
         return;
       }
-      if (does === "prepare" && (at === "edit" || at === "value" || at === "domain") && pending) {
+      const showForm = (form: Model["forms"][number]) => {
+        const heldFields = model.forms.filter(f => f !== form).flatMap(f => f.fields.map(field => field.id));
+        const draft = Object.fromEntries(form.fields.map(f => [f.id, inputs[f.argument] ?? ""]));
+        core.show({off: heldFields.map(id => "field." + id), heldFields});
+        core.go("form", undefined, draft);
+      };
+      const active = formFor(pending);
+      if (active && at === "review" && does === "revise") return showForm(active);
+      if (active && at === "form" && does === "prepare") {
+        const checked = actionValues(active, values);
+        if (!checked) return core.go(at, {id: "invalid"}, values);
+        inputs = checked;
+        const input = active.fields.map(f => f.label + "\n" + inputs[f.argument]).join("\n\n");
+        core.show({facts: {...state.facts, input}, heldFields: [], off: ["another"]});
+        return core.go("review", undefined, {});
+      }
+      if (does === "prepare" && (at === "edit" || at === "value") && pending) {
         const { entry = "", field = "" } = values;
         if (at === "edit"
           ? textProblem("settingName", field) || edits.some(e=>e.field===field) || edits.length>=8 ||
             (!removing && textProblem("publicValue", entry)) || (removing && (entry || values.mode!=="remove"))
-          : at === "domain" ? textProblem("hostname", entry) : !destinations.some(o=>o.id===entry)) {
+          : !destinations.some(o=>o.id===entry)) {
           core.go(at, { id: "invalid" }, values);
           return;
         }
@@ -241,7 +258,7 @@ export function generatedFlow(
           edits.push(removing ? {field,remove:true} : {field,entry});
           inputs = edits.length===1 && !removing ? {field,entry} : {edits:JSON.stringify(edits)};
         } else inputs = {entry};
-        const input = edits.length ? edits.map(e=>"remove" in e ? "Remove " + e.field : e.field + " = " + e.entry).join(" · ") : at==="value" ? destinations.find(o=>o.id===entry)!.label : entry;
+        const input = edits.length ? edits.map(e=>"remove" in e ? "Remove " + e.field : e.field + " = " + e.entry).join(" · ") : destinations.find(o=>o.id===entry)!.label;
         core.show({ facts: { ...state.facts, input },heldFields:[],off:edits.length && edits.length < 8 ? ["revise"] : ["another","revise"] });
         core.go("review",undefined,{});
         return;
@@ -277,16 +294,19 @@ export function generatedFlow(
         if (!selection && model.sections.find((s) => s.id === category)?.detail) {
           detail = item;
         } else {
+          const form = formFor(item);
+          if (form && !form.sections.includes(category)) return;
+          const editor = model.editors.find(x => x.id === item);
+          const choosingStore = editor && !editor.pair;
+          if (choosingStore && !destinations.length) return;
           cancelRefresh();
           pending = item;
           inputs = {};
           edits = [];
           removing = false;
-          const editor = model.editors.find((x) => x.id === pending);
-          const choosingStore=editor && !editor.pair && editor.kind!=="domain";
-          if(choosingStore && !destinations.length) return;
           core.show({ options:choosingStore ? {entry:destinations} : {}, facts: { hostname: state.facts?.hostname ?? "", ...(subject ? {subject} : {}), change: action.label, effect: action.note ?? "" }, items: [], off:["another","revise"], heldFields:[] });
-          core.go(editor ? (editor.pair ? "edit" : editor.kind === "domain" ? "domain" : "value") : "review",undefined,editor?.pair ? {mode:"set",field:"",entry:""} : {});
+          if (form) return showForm(form);
+          core.go(editor ? (editor.pair ? "edit" : "value") : "review",undefined,editor?.pair ? {mode:"set",field:"",entry:""} : {});
           return;
         }
       }
@@ -400,7 +420,7 @@ export function generatedFlow(
           anchor = returnTo.anchor;
           returnTo = undefined;
         } else if (!choosing) detail = "";
-      } else if (does === "cancel" && (at === "review" || at === "edit" || at === "value" || at === "domain")) page = "section";
+      } else if (does === "cancel" && (at === "review" || at === "edit" || at === "value" || at === "form")) page = "section";
       else if (does === "apply" && at === "review" && pending && revision) page = "details";
       else if ((does === "measure" && at === "details") || (does === "health" && audience && !state.off?.includes("health"))) {
         page = "statistics";
@@ -430,6 +450,7 @@ export function generatedFlow(
 
       await core.run(async ({ live }) => {
         registration = undefined;
+        if (does !== "apply") inputs = {};
         cancelRefresh();
         if (page !== "statistics" && source === "history") {
           source = "live";
@@ -457,6 +478,8 @@ export function generatedFlow(
         core.show({ facts: {}, items: [], pieces: {}, options: {}, off: [],heldFields:[] });
         core.go("loading",undefined,{});
         const fail = (kind: string) => {
+          inputs = {};
+          pending = revision = "";
           stage = search = anchor = more = "";
           returnTo = undefined;
           id = next = after = scope = "";
@@ -467,14 +490,15 @@ export function generatedFlow(
           core.go("problem", { id: kind === "refused" ? "refused" : kind === "unreachable" ? "unreachable" : "server" });
         };
         const mine = await api.call("myAccounts");
-        if (!live()) return;
+        if (!live() || stopped) return;
         if (mine.kind !== "rows" || mine.rows.length !== 1) return fail(mine.kind);
         const accountId = accountIdOf(mine.rows);
         if (!valid(accountId) || (does !== "load" && accountId !== scope)) return fail("refused");
-        if (registering && does !== "cancel") {
-          if (stopped) return;
+        if ((registering && does !== "cancel") || (active && does === "apply")) {
           const accounts = mine.rows[0]?.accounts;
           if (!Array.isArray(accounts) || !accounts.some(a => a?.accountId === accountId)) return fail("refused");
+        }
+        if (registering && does !== "cancel") {
           const { operation, public: publicLabel, title, effect, defaultBranch } = model.registration;
           const asking = does === "register" || does === "revise";
           const request: Record<string, string> = { accountId };
@@ -721,5 +745,5 @@ export function generatedFlow(
     },
     "load",
   );
-  return {...flow, dispose(){ stopped=true; cancelRefresh(); }};
+  return {...flow, dispose(){ stopped=true; inputs={}; cancelRefresh(); }};
 }

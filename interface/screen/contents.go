@@ -50,7 +50,7 @@ var (
 	doesPattern   = regexp.MustCompile(`^[a-z][a-zA-Z0-9]{0,39}$`)
 
 	tones   = []string{"info", "problem", "success"}
-	kinds   = []string{"text", "email", "code", "choice"}
+	kinds   = []string{"text", "email", "code", "choice", "multiline"}
 	weights = []string{"primary", "secondary", "quiet"}
 )
 
@@ -160,8 +160,8 @@ type Notice struct {
 	Text string `json:"text"`
 }
 
-// Field is a text box, or a pick among options. Kind is text, email, code or
-// choice; only a choice has options or does.
+// Field is a text box, or a pick among options. Kind is text, email, code,
+// multiline or choice. Only a choice has options or does.
 type Field struct {
 	ID         string        `json:"id"`
 	Label      string        `json:"label"`
@@ -358,7 +358,11 @@ func (s Step) check() error {
 				if f.Kind != "code" {
 					return fmt.Errorf("validation on field %s requires a code field", f.ID)
 				}
-			case "settingName", "publicValue", "hostname", "storeId", "search", "packageId", "repoUrl", "repoRef":
+			case "document":
+				if f.Kind != "multiline" {
+					return fmt.Errorf("validation on field %s requires a multiline field", f.ID)
+				}
+			case "versionLabel", "evidenceRef", "settingName", "publicValue", "hostname", "storeId", "search", "packageId", "repoUrl", "repoRef":
 				if f.Kind != "text" {
 					return fmt.Errorf("validation on field %s requires a text field", f.ID)
 				}

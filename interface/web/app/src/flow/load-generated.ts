@@ -4,12 +4,12 @@ import type { Clock } from "../ports";
 import { systemClock } from "../http/clock";
 import { VIEW_TIMEOUT_MS } from "../http/views";
 import { makeFlow, type Flow } from "./flow";
-import { textProblem } from "./forms";
+import { actionValues, textProblem } from "./forms";
 import { searchCursor } from "../search";
 import { accountIdOf } from "./home";
 
-export const generatedRuntime = { makeFlow, textProblem, searchCursor, accountIdOf, systemClock };
-export const GENERATED_STEPS = ["loading", "inventory", "repository", "details", "section", "edit", "domain", "value", "review", "statistics", "audience", "report", "reportdetail", "reportbuyers", "trend", "problem"];
+export const generatedRuntime = { makeFlow, actionValues, textProblem, searchCursor, accountIdOf, systemClock };
+export const GENERATED_STEPS = ["loading", "inventory", "repository", "details", "section", "edit", "form", "value", "review", "statistics", "audience", "report", "reportdetail", "reportbuyers", "trend", "problem"];
 
 type Module = typeof import("./generated");
 export type LoadGenerated = (address: string) => Promise<Module>;

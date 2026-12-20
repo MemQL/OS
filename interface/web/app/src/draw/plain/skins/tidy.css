@@ -48,14 +48,14 @@
 
   .mi-field label { font-size: var(--mi-size-small); }
 
-  .mi-field :is(input, select) {
+  .mi-field :is(input, textarea, select) {
     background-color: var(--mi-c-background);
     border-color: color-mix(in srgb, var(--mi-c-line) 50%, var(--mi-c-lineStrong));
     border-block-end-color: var(--mi-c-lineStrong);
     transition-property: border-color, box-shadow;
   }
 
-  .mi-field :is(input, select):focus {
+  .mi-field :is(input, textarea, select):focus {
     border-color: color-mix(in srgb, var(--mi-c-line) 50%, var(--mi-c-lineStrong));
     border-block-end-color: var(--mi-c-focus);
     box-shadow: inset 0 -1px 0 var(--mi-c-focus);

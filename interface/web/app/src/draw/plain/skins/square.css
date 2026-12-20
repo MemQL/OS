@@ -37,23 +37,23 @@
 
   /* A field: a filled well with a firm bottom rule; with the focus, a ring
      inside its edge. */
-  .mi-field :is(input, select) {
+  .mi-field :is(input, textarea, select) {
     background-color: var(--mi-c-sunken);
     border-color: transparent;
     border-block-end-color: var(--mi-c-lineStrong);
     transition-property: border-color, background-color;
   }
 
-  :scope[data-surface="panel"] .mi-field :is(input, select) { background-color: var(--mi-c-background); }
+  :scope[data-surface="panel"] .mi-field :is(input, textarea, select) { background-color: var(--mi-c-background); }
 
-  .mi-field :is(input, select):hover { border-block-end-color: var(--mi-c-text); }
+  .mi-field :is(input, textarea, select):hover { border-block-end-color: var(--mi-c-text); }
 
-  .mi-field :is(input, select):focus {
+  .mi-field :is(input, textarea, select):focus {
     border-color: transparent;
     border-block-end-color: var(--mi-c-lineStrong);
   }
 
-  .mi-field :is(input, select):focus-visible { outline-offset: -2px; }
+  .mi-field :is(input, textarea, select):focus-visible { outline-offset: -2px; }
 
   /* A choice: its options joined in a row of rectangles on an even grid,
      so the choices of a screen line up; below 480 pixels, a column. The

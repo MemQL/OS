@@ -85,16 +85,16 @@
 
   .mi-facts dt { color: var(--mi-c-text); }
 
-  .mi-field :is(input, select) {
+  .mi-field :is(input, textarea, select) {
     border-width: var(--mi-line);
     border-color: var(--mi-c-lineStrong);
     border-radius: var(--sk-a);
     transition-property: border-color, box-shadow;
   }
 
-  .mi-field :is(input, select):hover { border-color: var(--mi-c-text); }
+  .mi-field :is(input, textarea, select):hover { border-color: var(--mi-c-text); }
 
-  .mi-field :is(input, select):focus {
+  .mi-field :is(input, textarea, select):focus {
     border-color: var(--mi-c-focus);
     box-shadow: 3px 4px 0 var(--mi-c-wash);
   }
