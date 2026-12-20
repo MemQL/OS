@@ -181,14 +181,3 @@ func reviewManagementChoices(state string, approver, open bool) []reviewAction {
 	}
 	return choices
 }
-
-// A name, rating or a published decision cannot establish a purchase. An
-// installation without the optional request source records no such evidence.
-func reviewPurchase(ctx context.Context, db *sql.DB, f reviewFilter, id string) (bool, error) {
-	var installed, verified bool
-	if err := db.QueryRowContext(ctx, "SELECT to_regclass('public.deployables_review_requests') IS NOT NULL").Scan(&installed); err != nil || !installed {
-		return false, err
-	}
-	err := db.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM public.deployables_review_requests WHERE "+reviewScope+"AND review_id=$4 AND verified=true AND submitted_at IS NOT NULL)", f.account, f.site, f.store, id).Scan(&verified)
-	return verified, err
-}

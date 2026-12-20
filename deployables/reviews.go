@@ -120,17 +120,14 @@ func (r inventoryReader) productReviews(ctx context.Context, v *operationPage, a
 	var rating sql.NullInt64
 	var version, revision int
 	var posted time.Time
-	err = db.QueryRowContext(ctx, "SELECT r.product,r.title,r.body,r.author,r.state,r.rating,r.revision,r.version,r.submitted,COALESCE(task.action,'')"+followupFrom+"AND r.review_id=$4", account, v.ID, store, id).Scan(&product, &title, &body, &author, &state, &rating, &revision, &version, &posted, &task)
+	var verified bool
+	err = db.QueryRowContext(ctx, "SELECT r.product,r.title,r.body,r.author,r.state,r.rating,r.revision,r.version,r.submitted,COALESCE(task.action,''),EXISTS(SELECT 1 FROM deployables_review_requests q WHERE (q.account_id,q.site_id,q.store_id,q.review_id,q.product)=(r.account_id,r.site_id,r.store_id,r.review_id,r.product) AND q.verified AND q.submitted_at IS NOT NULL)"+followupFrom+"AND r.review_id=$4", account, v.ID, store, id).Scan(&product, &title, &body, &author, &state, &rating, &revision, &version, &posted, &task, &verified)
 	if err != nil {
 		return nil, inventoryDenied
 	}
 	open := task == "escalate" || task == "askToFix"
 	if v.Section == "reviewFollowup" && !open {
 		return nil, inventoryDenied
-	}
-	verified, err := reviewPurchase(ctx, db, filter, id)
-	if err != nil {
-		return nil, err
 	}
 	rev = append(rev, id, strconv.Itoa(version), strconv.Itoa(revision), state, task, strconv.FormatBool(verified))
 	v.fact("Verified buyer", map[bool]string{true: "Verified purchase request submitted", false: "No verified purchase evidence for this review"}[verified])
