@@ -126,8 +126,8 @@ func (r inventoryReader) productReviews(ctx context.Context, v *operationPage, a
 	var rating sql.NullInt64
 	var version, revision int
 	var posted time.Time
-	var verified bool
-	err = db.QueryRowContext(ctx, "SELECT r.product,r.title,r.body,r.author,r.state,r.rating,r.revision,r.version,r.submitted,COALESCE(task.action,''),EXISTS(SELECT 1 FROM deployables_review_requests q WHERE (q.account_id,q.site_id,q.store_id,q.review_id,q.product)=(r.account_id,r.site_id,r.store_id,r.review_id,r.product) AND q.verified AND q.submitted_at IS NOT NULL)"+followupFrom+"AND r.review_id=$4", account, v.ID, store, id).Scan(&product, &title, &body, &author, &state, &rating, &revision, &version, &posted, &task, &verified)
+	var verified, erased bool
+	err = db.QueryRowContext(ctx, "SELECT r.product,r.title,r.body,r.author,r.state,r.rating,r.revision,r.version,r.submitted,COALESCE(task.action,''),EXISTS(SELECT 1 FROM deployables_review_decisions d WHERE (d.account_id,d.site_id,d.store_id,d.review_id)=(r.account_id,r.site_id,r.store_id,r.review_id) AND d.action='eraseReviewer'),EXISTS(SELECT 1 FROM deployables_review_requests q WHERE (q.account_id,q.site_id,q.store_id,q.review_id,q.product)=(r.account_id,r.site_id,r.store_id,r.review_id,r.product) AND q.verified AND q.submitted_at IS NOT NULL)"+followupFrom+"AND r.review_id=$4", account, v.ID, store, id).Scan(&product, &title, &body, &author, &state, &rating, &revision, &version, &posted, &task, &erased, &verified)
 	if err != nil {
 		return nil, inventoryDenied
 	}
@@ -179,6 +179,10 @@ func (r inventoryReader) productReviews(ctx context.Context, v *operationPage, a
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	if erased {
+		v.fact("Writer data", "Erased. The review is permanently withdrawn.")
+		return rev, nil
+	}
 	if r.moderator == "" || r.recheckReview == nil {
 		return rev, nil
 	}
@@ -217,10 +221,19 @@ func (r inventoryReader) productReviews(ctx context.Context, v *operationPage, a
 		v.change(site, key, label, note, "", nil)
 		choices[key] = c
 	}
+	if v.Section == "reviews" && r.privacyAllowed(approver, "eraseReviewer") {
+		v.change(site, "eraseReviewer", "Permanently erase writer data", "Only after verifying the writer’s request. This permanently withdraws the review, closes its link and removes the name, title, text and rating. The decision log remains. This cannot be undone.", "", nil)
+	}
 	if len(v.Records) != 0 {
 		v.Subject = fmt.Sprintf("%s · revision %d\n%s\n%s", product, revision, title, body)
 	}
 	v.moderate = func(ctx context.Context, key string) error {
+		if key == "eraseReviewer" && v.Section == "reviews" && r.privacyAllowed(approver, key) {
+			if r.recheckReview(ctx, site, store, true) != nil {
+				return inventoryDenied
+			}
+			return (reviewPrivacy{filter, r.moderator, policyVersion}).erase(ctx, db, id, version, revision)
+		}
 		c, ok := choices[key]
 		if !ok {
 			return inventoryDenied
@@ -249,7 +262,7 @@ func (r inventoryReader) productReviews(ctx context.Context, v *operationPage, a
 	return rev, nil
 }
 
-var reviewActionLabels = map[string]string{"publishReview": "Publish review", "declineReview": "Decline", "askToFix": "Record requested correction", "escalate": "Flag for attention", "removeReview": "Remove review", "resolveFollowup": "Resolve follow-up"}
+var reviewActionLabels = map[string]string{"eraseReviewer": "Writer data erased", "publishReview": "Publish review", "declineReview": "Decline", "askToFix": "Record requested correction", "escalate": "Flag for attention", "removeReview": "Remove review", "resolveFollowup": "Resolve follow-up"}
 
 func actionLabel(a string) string { return reviewActionLabels[a] }
 

@@ -13,7 +13,7 @@ const version = "2026.2 (Dec)", body = "Public terms 👋\n\nPreserve   spacing.
 const existing = "Current document\n" + "Line one.\n".repeat(9) + "Final line.";
 const reference = "Case-01.test";
 const documents = ["publishTerms","publishMapPolicy","publishPriceSheet"];
-const attestations = ["recordTerms","recordFollowUp","followUpFailed"];
+const attestations = ["recordTerms","recordSignedTerms","recordFollowUp","followUpFailed"];
 const reviewLists = ["reviewWork","reviewFollowup","declinedReviews","removedReviews"];
 const scope = {accountId:"self", siteId:"web"};
 
@@ -40,7 +40,7 @@ async function controls(width:number,section:string,operation:string,detail=fals
   const transport=httpApi("https://api.example.test",()=>undefined,async()=>({ok:true,value:{}}),{
     fetch:async(_,init)=>{
       writes.push(JSON.parse(String(init?.body)).query);
-      return Response.json({result:{data:[{id:"web",applied:operation}]}});
+      return Response.json({result:{data:[{id:"web",applied:operation,...(operation==="exportReviews"?{document:JSON.stringify({format:"memql.reviews.export/v1",reviews:["private-example"]})}:{})}]}});
     }
   });
   const call=reads.call;
@@ -278,4 +278,23 @@ for(const width of [375,1120])test("generated visitor pass stays local and appea
     await click("parent");
     ok(!JSON.stringify(flow.state()).includes(raw)&&!host.textContent?.includes(raw),"cleared on exit");
   }finally{close()}
+});
+
+test("review file requires confirmation and never enters rendered facts",async()=>{
+ const create=URL.createObjectURL, revoke=URL.revokeObjectURL, clickLink=HTMLAnchorElement.prototype.click;
+ let file="", content:Blob|undefined;
+ const {click,host,close,writes}=await controls(375,"reviewSettings","exportReviews");
+ try{
+   URL.createObjectURL=(value)=>{if(value instanceof Blob)content=value;return "blob:test"};
+   HTMLAnchorElement.prototype.click=function(){file=this.download};
+   await click("choose","exportReviews");
+   same(file,"","no early download");
+   await click("cancel");
+   same(writes,[],"cancel stays private");
+   await click("choose","exportReviews");
+   await click("apply");
+   same(file,"reviews.json","local file");
+   ok(content && (await content.text()).includes("private-example"),"export returned");
+   ok(!host.textContent?.includes("private-example"),"data absent from page");
+ }finally{URL.createObjectURL=create;URL.revokeObjectURL=revoke;HTMLAnchorElement.prototype.click=clickLink;close()}
 });

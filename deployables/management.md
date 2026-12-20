@@ -70,6 +70,12 @@ Confirmation takes the same package lock as the build worker and checks the bran
 
 ## Store selection
 
+**Store connections** checks the store record for each placement. **Configured locally** means the store has a recognized domain and the expected credential reference. This check never opens a credential, contacts the provider or verifies subscription status. **Private setup required** directs the owner to the separate setup flow. The page also flags missing versions. If the sandbox is empty, use **Production and sandbox** to restore the current production bundle or **Versions and builds** to stage an eligible build.
+
+For a new private storefront, **Register sandbox store** is available to the signed-in instance and account owner who owns the source and staged its latest successful manual revision. The owner needs the registration, deploy, preview and store grants. Automatic builds must be off. The sandbox must be unbound and the testing declaration must name an unregistered store. Review the exact domain before confirmation. This creates the local store record only. Neither binding changes. Verify the store type and finish private credential setup before selecting the store.
+
+**Domains and verification** reads the current recorded state. Incomplete operations are retried by the domain worker. If a check has been waiting for more than two hours without a recorded update, ask the instance operator to check that worker. Refreshing the page never requests a certificate or rewrites DNS.
+
 Under Store connections, review the current production and sandbox domains independently. A manager with the store grant and access to the account’s store rows can choose an existing destination by domain. A development store carries an explicit label. Review the destination and the affected placement before confirming. Only the selected placement changes. On a packaged site, automatic builds can reapply the manifest’s testing store. Check the manifest before changing the sandbox connection. Reopen the section to check both after applying.
 
 The service reads up to 101 destinations without caching. A list over 100 or repeated store domains disables changes. Both current connections remain visible. A change to any option since review invalidates confirmation. The selector exposes a short key and a display label. It omits token references. Registration, credential updates and store-level settings are separate operations.
@@ -119,7 +125,11 @@ Reviews default to off. Exercise the schema twice in a disposable database, then
 
 The sites node needs its own `MEMQL_PRODUCT_REVIEWS=on` for public reading. Receiving reviews also requires `MEMQL_REVIEW_LINKS=on`. Before enabling intake, arrange a trusted paid-order source, suppression checks, a delivery process and an approved retention and erasure process. Do not log query strings. There is no sender, paid-order reader, image handling or import job here. No public or administrative endpoint issues links.
 
-The isolated `reviewdue` preview tests eligibility using synthetic orders. It checks a three-day catch-up window after the requested delay (14 days by default), deduplicates products and subscription deliveries, and requires a current suppression check. It separates known failed attempts with recoverable, unexpired links from uncertain receipts that need reconciliation. It returns only counts. No production route runs this preview, issues links or sends requests.
+**Review work** shows invitation totals for the selected account, website and bound store when the receipt table is installed. Only moderators can see this section. It exposes no buyer, order, link, receipt or delivery controls.
+
+The internal `reviewdue` worker and preview share a three-day catch-up window after the configured delay (14 days by default). One paid product per order qualifies. A later subscription delivery can qualify only after a confirmed failed request expires. The worker requires internal origin, the review and link switches, `MEMQL_REVIEW_INVITATIONS=on`, current merchant authorization, a live binding, an approved sender and template, and a trusted paid-order and delivery adapter. No production adapter, schedule or public issuing endpoint is registered. Keep invitations disabled until operational and privacy review.
+
+The adapter must resolve suppression and the same order recipient immediately before handover, provide opt-out, and deduplicate by the supplied key. The worker persists an encrypted retry envelope under the installation key before handover. A confirmed failure permits retry after 15 minutes with the original link and expiry. An uncertain handover allows only a receipt check. A confirmed send activates the buyer link for the remainder of its original 30 days. Completion and skipped delivery clear the envelope. Each authorized scan clears expired envelopes for its scope. A paused installation needs a separate expiry cleanup before retirement. The isolated buyer test uses synthetic orders and a captured transport.
 
 The request record binds one opaque paid-line digest to its account, website, store, product and issue time. Store only the SHA-256 digest of a random 32-byte base64url token. A verified request accepts edits for 30 days from issue until publication or removal. Editing a declined review returns changed text to the waiting queue. A submitted request for the same product supplies verified buyer evidence. The draft read is private. Submitted contact addresses are discarded.
 
@@ -139,3 +149,15 @@ The request record binds one opaque paid-line digest to its account, website, st
 Keep search terms private. The generated interface holds them only in memory and sends them in the body of the authorized `deployableSection` list read. The optional argument is named `searchKey` because the Engine redacts values logged under argument names containing `key`. A secret annotation would also change discovery for the entire operation. Never log raw request bodies or SQL parameter values. Details and decisions use their own scoped identifiers and revisions. They receive no search argument.
 
 Run the disposable tests with `make test`, `make test-web` and `make test-live`. The storefront fixture in `TestWholesaleIntakeLive` exercises both queues, a restricted session, revocation and public display.
+
+### Prepare merchant work and verify its outcome
+
+In **Wholesale intake**, publish the current documents and choose whether signed evidence is required. In the selected application, verify the external signed agreement first and enter its case reference. Keep names, contact details and signed files out of this field. Recheck after any document revision. An attestation records a staff check of existing evidence. The website does not collect a signature.
+
+The generated actions prepare access changes and notices for staff. They stay held until a provider is connected. Withdraw a stale instruction or suppress the notice when appropriate. Verify access before preparing an approval notice and verify removal before preparing a revocation notice. A failure requires review before a retry. When a provider outcome is uncertain, reconcile the existing receipt before making another attempt.
+
+### Protect review records
+
+The named removal approver also needs current review and publication rights. The platform operator can leave both functions disabled. With `MEMQL_REVIEW_EXPORT=on`, **Review settings and readiness** offers a confirmed JSON download of the bound store's reviews, decisions, policies and request dates. Keep the file private. A snapshot over 4 MiB is refused. Delivery data and credential digests stay out of the file.
+
+With `MEMQL_REVIEW_ERASE=on`, verify the writer's request first. Select the individual record in **All product reviews**, review the consequences and confirm only the intended record. Erasure withdraws it permanently, clears the name, title, text and rating, and closes its buyer link. The decision history and a duplicate-prevention record remain. Erasing a record does not change previously downloaded files or backups. Both switches default to off.

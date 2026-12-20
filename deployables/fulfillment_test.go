@@ -101,6 +101,15 @@ func TestAccessReview(t *testing.T) {
 		t.Fatal("forged filter")
 	}
 	v := page("accessPending", "waiting")
+	if v.changes["prepareGrant"].name != programBuiltin || v.changes["prepareApprovalNotice"].name != "" || !strings.Contains(fmt.Sprint(v.Facts), "held") {
+		t.Fatal("pending work must not trigger a notice")
+	}
+	if _, err := v.apply(ctx, map[string]any{"operation": "prepareGrant", "revision": v.Revision, "evidenceKey": "forged"}, nil); err == nil {
+		t.Fatal("forged preparation")
+	}
+	if page("accessFailed", "failed").changes["prepareGrant"].name != "" {
+		t.Fatal("failed access needs a separate retry")
+	}
 	rec := v.changes["grantVerified"]
 	if rec.name != "builtin wholesaleRecordDecision" || rec.fields["expectedPosition"] != "waiting-2" || !strings.Contains(fmt.Sprint(v.Facts), "Buyer access") || !strings.Contains(fmt.Sprint(v.Records), "No store access or email changes.") {
 		t.Fatal("missing confirmation", v.Records)

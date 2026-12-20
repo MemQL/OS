@@ -678,6 +678,15 @@ func (w *Worker) nudgeEnrollment(ctx context.Context, recipientID string, at tim
 	if _, blocked, err := w.store.SuppressionForSend(phase, journey.AccountID, EmailDigest(recipient.Email)); err != nil || blocked {
 		return err
 	}
+	return w.resumeConfirmation(system, hold, run, journey, at)
+}
+
+// resumeConfirmation applies the same transition for a verified link and a
+// verified import. The caller holds the journey and recipient locks and has
+// checked the membership, suppression lists, owner and waiting step.
+func (w *Worker) resumeConfirmation(system context.Context, hold gateHold, run map[string]any, journey journeyRow, at time.Time) error {
+	enrollmentID := bare(str(run, "id"))
+	waiting := str(run, "status") == "waiting"
 	values := map[string]any{
 		"enrollmentId": enrollmentID, "nextAt": at.UTC().Format(time.RFC3339Nano),
 		"versionTime": memql.VersionTimeAfter(templateTime(run["createdAt"]), at).Format(time.RFC3339Nano),

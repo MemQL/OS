@@ -100,6 +100,7 @@
     "section": "deployableSection",
     "searchHint": "Search by title or product. In the decision log, try an action or reason too. Up to 80 characters.",
     "change": "deployableChange",
+    "downloads": [{ "section": "reviewSettings", "operation": "exportReviews", "file": "reviews.json", "format": "memql.reviews.export/v1" }],
     "editors": [
       { "id": "configure", "pair": true },
       { "id": "configureTest", "pair": true },
@@ -138,7 +139,7 @@
         ]
       },
       {
-        "sections": ["applications", "wholesaleWork", "accessPending", "accessFailed"], "operations": ["recordTerms", "recordFollowUp", "followUpFailed"],
+        "sections": ["applications", "wholesaleWork", "accessPending", "accessFailed"], "operations": ["recordTerms", "recordSignedTerms", "recordFollowUp", "followUpFailed"],
         "fields": [
           { "id": "reference", "argument": "evidenceKey", "label": "Evidence reference", "kind": "text", "required": true, "validation": "evidenceRef", "autofill": "off",
             "hint": "Use a case reference up to 64 characters. Leave out contact details and secrets." }
