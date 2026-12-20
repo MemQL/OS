@@ -126,7 +126,11 @@ export function generatedFlow(
       const at = state.step;
       if (does === "home" && at !== "loading") { cancelRefresh(); return ends.openHome(); }
       const accountReport = at === "inventory" && overview !== "list";
-      const audience = at === "audience";
+      // A trend can stay open across account or grant changes. Return via
+      // the same scoped read as Refresh, retaining only the offered cursor.
+      const returning = at === "trend" && does === "breakdowns";
+      const audience = at === "audience" || returning;
+      if (returning) does = "reload";
       if ((at === "report" || at === "reportdetail") && does === "selectCounter") {
         does = "reportMetric";
         values = {metric:values.counter ?? ""};
@@ -152,12 +156,6 @@ export function generatedFlow(
         const counters = [{id:dimension, label:category, value:Number(row.note), before:before?.reduce((n,p)=>n+p.value,0)}];
         core.show({items:[], facts:{...state.facts,category,result:row.label,range:state.facts?.range ?? range[period]!,comparison:before ? state.facts?.comparison ?? "" : "No comparable prior observations for this selection."},pieces:{figures:{period,periods:[{id:period,counters,series}]}}});
         core.go("trend");
-        return;
-      }
-      if (does === "breakdowns" && at === "trend") {
-        schedule();
-        core.show({items:ranked(),facts:{...state.facts,...reportFacts(rankings,period,source === "history")},pieces:{figures:figures({windows:rankings},period)}});
-        core.go("audience",undefined,{metric,dimension,source});
         return;
       }
       let requestedLine = "";

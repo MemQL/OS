@@ -134,6 +134,7 @@ test("audience period drives rankings, refuses invented categories and clears af
  await flow.act("drill",{},"999");same(flow.state().step,"audience","ignore forged row");
  await flow.act("drill",{},"1");same(flow.state().step,"trend","open trend");
  same(flow.state().facts?.result,"/","selected page");
+ clock.advance(PAUSE_MS);
  await flow.act("breakdowns");same(flow.state().items?.[0]?.note,"8","keep the period");
  await flow.act("selectDimension",{dimension:"devices"});
  same(flow.state().items?.[0]?.label,"Tablet","devices");
@@ -522,4 +523,47 @@ test("A package review lists all private destinations and only confirms the revi
  const calls=api.calls.filter(c=>c.includes("deployableChange"));
  same(calls.length,1,"one submission");
  same(["fresh","build","run"].every(v=>calls[0]!.includes(v))&&!calls[0]!.includes("other"),true,"only the issued review");
+});
+
+test("a visitor trend rechecks its ranking page and removes the comparison on loss of access", async () => {
+  const clock = fakePorts().clock;
+  const cursor = "week.99.0123456789abcdef";
+  let revoked = false;
+  const reads: unknown[] = [];
+  const api = fakeApi({
+    myAccounts: rows({sessionAccountId: "active", accounts: [{accountId: "active", role: "viewer"}]}),
+    deployableInventory: rows({records: [{id: "shop", label: "Shop"}]}),
+    deployableHealth: args => {
+      reads.push(args);
+      if (revoked) return {kind: "refused", code: "PermissionDenied", reference: ""};
+      const tail = args.after === cursor;
+      return rows({id: "shop", healthAllowed: false, historyAllowed: false, summary: {windows: [{
+        interval: "week", totals: [], pageTotal: 101, pageStart: tail ? 99 : 0, nextPages: tail ? "" : cursor,
+        measures: [{points: [{at: "Today", value: 4}], before: [{at: "Yesterday", value: 2}]}],
+        ranks: {pages: [{label: tail ? "/catalogue" : "/", count: 4, trend: [4], before: [2]}]},
+      }]}});
+    },
+  });
+  const flow = generatedFlow(apps[0]!, api, {openHome() {}, signOut() {}}, {clock});
+  const act = async (name: string, item?: string) => {
+    clock.advance(PAUSE_MS);
+    await flow.act(name, {}, item);
+  };
+  await settled();
+  await act("traffic", "shop");
+  await act("pagesnext", ":ranks");
+  await act("drill", "1");
+  same(flow.state().facts?.result, "/catalogue", "selected the second page");
+  await act("breakdowns");
+  same(flow.state().items?.[0]?.label, "/catalogue", "kept the server-provided page");
+  await act("drill", "1");
+  revoked = true;
+  await act("breakdowns");
+  const base = {accountId: "active", siteId: "shop", metric: "visitors"};
+  const page = {...base, after: cursor};
+  same(reads, [base, page, page, page], "only the active account and offered continuation");
+  same(flow.state().step, "problem", "same account, access withdrawn");
+  same(flow.state().facts, {}, "no prior facts");
+  same(flow.state().pieces, {}, "no prior chart");
+  same(flow.state().items, [], "no prior ranking");
 });

@@ -1084,3 +1084,62 @@ test("home hides a generated app if its read is denied", async () => {
     same(own(page.host,'[data-action="deployables"]').length,0,"unavailable app");
   } finally { await page.stop(); }
 });
+
+test("a restricted member sees generated visitor graphs and loses them when the active account changes", async () => {
+  let account = "team";
+  const series = {
+    id: "visitors", label: "Visitors",
+    points: [{at: "Mon", value: 3}, {at: "Tue", value: 5}],
+    before: [{at: "Mon", value: 1}, {at: "Tue", value: 2}],
+  };
+  const summary = {windows: [{
+    interval: "week", measures: [series], totals: [{id: "visitors", label: "Visitors", value: 8, before: 3}],
+    ranks: {pages: [{label: "/catalogue", count: 8, trend: [3, 5], before: [1, 2]}]},
+  }]};
+  const api = fakeApi({
+    currentUser: rows({displayName: "Reader", role: "viewer"}),
+    myAccounts: () => rows({sessionAccountId: account, accounts: [
+      {accountId: "team", role: "viewer"}, {accountId: "second", role: "owner"},
+    ]}),
+    deployableInventory: rows({records: [{id: "shop", label: "Shop"}]}),
+    deployableDetails: rows({id: "shop", sections: ["release"], healthAllowed: false, historyAllowed: false}),
+    deployableSection: rows({id: "shop", section: "release", revision: "current", facts: [{id: "status", label: "Status", note: "live"}]}),
+    deployableHealth: rows({id: "shop", summary, healthAllowed: false, historyAllowed: false}),
+  });
+  const page = pageAt("/", "", [{ok: true, value: SESSION}], () => api);
+  const click = async (name: string, step: string) => {
+    page.ports.clock.advance(PAUSE_MS);
+    const button = own<HTMLButtonElement>(page.host, `[data-action="${name}"],[data-item-action="${name}"]`)[0];
+    ok(button, "missing " + name);
+    button.click();
+    await until(step, () => page.host.dataset.step === step);
+  };
+  const graphs = async () => {
+    await until("current and previous periods", () =>
+      !!page.host.querySelector('path[data-mark="line"]') && !!page.host.querySelector('path[data-mark="ref"]'));
+  };
+  try {
+    await until("home", () => page.host.dataset.step === "home");
+    await click("deployables", "inventory");
+    await click("inspect", "details");
+    same(own(page.host, '[data-action="report"]').length, 0, "sales hidden");
+    same(own(page.host, '[data-item-action="explore"]').length, 1, "release only");
+    await click("explore", "section");
+    same(own(page.host, '[data-item-action="choose"]').length, 0, "no management actions");
+    await click("parent", "details");
+    await click("measure", "audience");
+    same(own(page.host, '[data-action="health"],[name="source"]').length, 0, "health and archive hidden");
+    await graphs();
+    await click("drill", "trend");
+    await graphs();
+    ok(factsText(page.host).includes("/catalogue"), "selected page");
+    account = "second";
+    await click("breakdowns", "problem");
+    same(page.host.querySelector(".mi-chart"), null, "old chart cleared");
+    same(page.host.textContent?.includes("/catalogue"), false, "old ranking cleared");
+    same(api.calls.filter(c => c.startsWith("builtin deployableHealth(")), [
+      'builtin deployableHealth(accountId: "team", siteId: "shop", metric: "visitors")',
+    ], "never read the old website under a different account");
+    same(api.calls.some(c => /commerceStatistics|deployableChange/.test(c)), false, "no sales or writes");
+  } finally { await page.stop(); }
+});
