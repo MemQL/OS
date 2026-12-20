@@ -43,6 +43,13 @@ const button = (id: string, label: string, weight: Action["weight"] = "secondary
   does: id,
 });
 const size = 8;
+// The same page: its app, subject, list, record, task and kind.
+const marks = ["app", "subject", "list", "task", "sensitive", "protected", "explain", "compare", "measurement", "ownership", "reminder"] as const;
+const same = (a: Target | undefined, b: Target) =>
+  !!a &&
+  marks.every((k) => (a[k] ?? false) === (b[k] ?? false)) &&
+  a.record?.recordId === b.record?.recordId &&
+  a.record?.recordType === b.record?.recordType;
 
 // The directory is a live extension to the saved Home arrangement. Preserve
 // saved version IDs and put it beside Home's actions in any supported frame.
@@ -113,6 +120,8 @@ export function homeNavigation(
   let module: Actions | undefined;
   let data: import("./data").DataManager | undefined;
   let notify: ((id?: string) => void) | undefined;
+  // The result of the change that led to a list, kept for that visit only.
+  let kept: { mine: number; text: string } | undefined;
   let slow: number | undefined;
   let destinationRead = new AbortController();
   let attempts = 0;
@@ -304,9 +313,14 @@ export function homeNavigation(
     if (page.step === "problem") actions.push(button("retry", "Try again", "primary"));
     if (page.launch && launch.has(page.launch))
       actions.push(button("launch", page.launchLabel ?? "Open " + page.title, "primary"));
-    const message = page.step === "record" ? entry.message : undefined;
+    // A list redraws as it loads and updates, so it keeps the result.
+    const message =
+      page.step === "record" || page.step === "records"
+        ? (entry.message ?? (kept?.mine === mine ? kept.text : undefined))
+        : undefined;
     if (message) {
-      step.notices = [{ id: "saved", tone: "success", text: message }];
+      step.notices = [{ id: "saved", tone: "success", text: message }, ...(step.notices ?? [])];
+      kept = page.step === "records" ? { mine, text: message } : undefined;
       entry.message = undefined;
     }
     const contents = { screen: "os/apps", format: 1, steps: [step] };
@@ -389,7 +403,7 @@ export function homeNavigation(
           drawing?.update({
             ...state,
             values: drawing.values?.() ?? state.values,
-            notice: id ? { id } : undefined,
+            notice: id ? { id } : kept?.mine === mine ? { id: "saved" } : undefined,
             off: id === "offline" ? ["refresh", "filter", "next", "previous"] : undefined,
             items: id === "offline" ? state.items?.map((row) => ({ ...row, off: ["open"] })) : state.items,
           });
@@ -432,8 +446,17 @@ export function homeNavigation(
         if (!live(mine) || waiting) return;
         if (message) pilot.finish();
         const editIndex = index - (entry.review ? 1 : 0);
-        const at = editIndex - (record && !target.record ? 0 : 1);
-        if (record) entries[at] = { target: record, message };
+        let at = editIndex - (record && !target.record ? 0 : 1);
+        // A change reached through a group of actions returns to the page it
+        // started from, so Back leads on from there and not to the change.
+        if (record) {
+          for (let i = at; i >= 0; i--)
+            if (same(entries[i]?.target, record)) {
+              at = i;
+              break;
+            }
+          entries[at] = { target: record, message };
+        }
         // Forward can no longer lead to an old review or a discarded draft.
         entries.length = at + 1;
         if (index === at) void read();

@@ -71,7 +71,7 @@ func TestCampaignsLive(t *testing.T) {
 	t.Setenv("MEMQL_IDENTITY_VERIFIER_BASE_URL", "http://"+identity)
 	workbench, build, _ := startSourceTestNode(t, ctx, "workbench")
 	t.Setenv("MEMQL_DEPLOYABLES_BUILD_URL", "http://"+build)
-	bff, _, api := startSourceTestNode(t, ctx, "bff")
+	bff, apiHTTP, api := startSourceTestNode(t, ctx, "bff")
 	owner := claimOwner(t, ctx, identity)
 	owner.connect(t, ctx, api)
 	worker, front := campaigns.NewStore(workbench.Engine()), campaigns.NewStore(bff.Engine())
@@ -498,7 +498,8 @@ func TestCampaignsLive(t *testing.T) {
 	checkJourney := func(activate, pause bool, rev string) {
 		t.Helper()
 		view := discoveryRead(t, ctx, owner, "appForMe", map[string]any{"app": "campaigns", "recordType": "journey", "recordId": "live-journey"})
-		if strings.Contains(view, "campaignSetJourneyState.activate") != activate || strings.Contains(view, "campaignSetJourneyState.pause") != pause || !strings.Contains(view, "campaignSetJourneyState.archive") || !strings.Contains(view, rev) || strings.Contains(view, "campaignSaveAudience.edit") {
+		if strings.Contains(view, "campaignSetJourneyState.activate") != activate || strings.Contains(view, "campaignSetJourneyState.pause") != pause ||
+			!strings.Contains(view, "Archive this journey permanently and end it for everyone still in it.") || !strings.Contains(view, "campaignSetJourneyState.archive") || !strings.Contains(view, rev) || strings.Contains(view, "campaignSaveAudience.edit") {
 			t.Error("incorrect journey choices or stale revision")
 		}
 	}
@@ -546,6 +547,26 @@ func TestCampaignsLive(t *testing.T) {
 	} else if rows := memql.MaterializeRows(res); len(rows) != 1 || rows[0]["status"] != "paused" ||
 		!campaignsRevisionAfter(fmt.Sprint(rows[0]["activatedAt"]), journeyRevision) || rows[0]["accountId"] != "v1:accounts:account:self" {
 		t.Errorf("after the pause, journeyById read %v", rows)
+	}
+	// Through the page where a browser is available: the paused journey is
+	// turned on and paused again at its current revision, and its runs are
+	// counted. Each change moves the revision on.
+	if os.Getenv("BROWSER") != "" {
+		journeyRow := func() map[string]any {
+			rows := owner.mustRows(t, ctx, "journeyById", call(t, "query journeyById", map[string]any{"journeyId": "live-journey"}))
+			if len(rows) != 1 {
+				t.Fatalf("journeyById read %v", rows)
+			}
+			return rows[0]
+		}
+		before := fmt.Sprint(journeyRow()["createdAt"])
+		_, sites, _ := startSourceTestNode(t, ctx, "sites")
+		for _, mode := range []string{"phone", "desktop"} {
+			exerciseBrowser(t, ctx, sites, apiHTTP, owner.token, mode, "test/journeys.live.ts", func() {}, false)
+		}
+		if after := journeyRow(); after["status"] != "paused" || !campaignsRevisionAfter(fmt.Sprint(after["createdAt"]), before) {
+			t.Errorf("after the page's changes, journeyById read %v", after)
+		}
 	}
 
 	// 9. A journey whose step names a transactional template is refused: the

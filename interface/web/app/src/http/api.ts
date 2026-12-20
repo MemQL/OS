@@ -61,6 +61,7 @@ function argument(key: string, value: unknown): string {
   }
   if (typeof value === "string" && (TEXT.test(value) || (value === "" && MAY_BE_EMPTY.includes(key)))) return `${key}: "${value}"`;
   if (typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= MOST) return `${key}: ${value}`;
+  if (typeof value === "boolean") return `${key}: ${value}`;
   throw new Error(`the argument ${key} holds a value the API port would have to escape`);
 }
 
@@ -86,9 +87,10 @@ function validatedFields(kind: string, name: string, args: Record<string, string
  * in the order given, `builtin <name>` with none, or `query <name>`. It throws
  * on a name or a value it would have to escape.
  */
-export function render(kind: "builtin" | "query", name: string, args?: Record<string, string | number>): string {
+export function render(kind: "builtin" | "query", name: string, args?: Record<string, string | number | boolean>): string {
   if (!NAME.test(name)) throw new Error("an operation's name the API port would have to escape");
-  const fields = validatedFields(kind, name, args ?? {});
+  // Action forms carry only text and numbers. True or false is an ordinary operand.
+  const fields = validatedFields(kind, name, (args ?? {}) as Record<string, string | number>);
   const parts = Object.entries(args ?? {}).map(([key, value]) => {
     if (kind === "builtin" && name === "interfaceChanges" && key === "page" && validCursor(value)) return 'page: "' + value + '"';
     if (key === "passDigestKey" && (kind !== "builtin" || name !== "deployableChange" || args?.section !== "siteAccess" ||
@@ -290,7 +292,7 @@ export function httpApi(
       return response === "renew" ? UNREACHABLE : response;
     },
     call: async (name, args, signal) =>
-      run(render("builtin", name, args), ["campaignSaveAudience","fleetRename","accountSwitch","brandKitSelectDefault","brandKitDelete"].includes(name), signal),
+      run(render("builtin", name, args), ["campaignSaveAudience","fleetRename","accountSwitch","brandKitSelectDefault","brandKitDelete","fleetPause","fleetPrivate","fleetRevoke","fleetManageRevoke","campaignSetJourneyState","fleetPairCode"].includes(name), signal),
     query: async (name, args, signal, cursor) => run(render("query", name, args), false, signal, cursor),
   };
 }

@@ -200,7 +200,7 @@ func journeyChoices(ctx context.Context, r discovery.Request) []discovery.Varian
 				continue
 			}
 		}
-		effect := map[string]string{"activate": "Start this journey for eligible subscribers.", "pause": "Pause this active journey.", "archive": "Archive the journey and stop future use."}[action]
+		effect := map[string]string{"activate": "Start this journey for eligible subscribers.", "pause": "Pause this active journey.", "archive": "Archive this journey permanently and end it for everyone still in it."}[action]
 		choices = append(choices, discovery.Variant{Intent: action, Effect: effect, Fixed: map[string]any{"action": action, "expectedRevision": j.Revision.UTC().Format(time.RFC3339Nano)}})
 	}
 	return choices

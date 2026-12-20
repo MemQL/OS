@@ -41,26 +41,58 @@ function currentAccounts(result: ApiOutcome) {
   return { accounts: accounts as Row[], id: sessionAccountId };
 }
 
-function checked(t: Task, channel: string, shape: string, outputs: string, sources: string) {
+// Each source is name/source, or name/fixed/bool or name/fixed/time for a
+// fixed true or false or a UTC instant. Optional names are person inputs
+// that a reviewed read leaves unset.
+const instant = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,9})?Z$/;
+// What a problem says: a read that failed, a change never sent, or one sent
+// with no confirmed result.
+type Failed = "read" | "unsent" | "unconfirmed";
+const failures: Record<Failed, [string, string]> = {
+  read: ["This information is unavailable", "Try again or go back to see your current access."],
+  unsent: ["No change was made", "You are offline, so nothing was sent. Try again once you are back online."],
+  unconfirmed: ["Check the current result", "The change could not be confirmed. Check its current state before trying again."],
+};
+function checked(t: Task, channel: string, shape: string, outputs: string, sources: string, optional = "") {
   const expected = sources ? sources.split(" ") : [];
-  const fields = t.inputs ?? [];
+  const all = t.inputs ?? [];
+  const fields = Array.isArray(all)
+    ? all.filter(
+        (i) =>
+          !(
+            (optional ? optional.split(" ") : []).includes(i.name) &&
+            i.source === "input" &&
+            i.type === "string" &&
+            i.required === false &&
+            i.value === undefined
+          ),
+      )
+    : undefined;
   return (
     !t.adapter &&
     t.channel === channel &&
     t.shape === shape &&
     Array.isArray(t.outputs) &&
     [...t.outputs].sort().join(" ") === outputs.split(" ").sort().join(" ") &&
-    Array.isArray(fields) &&
+    !!fields &&
     fields.length === expected.length &&
-    expected.every((s) =>
-      fields.some(
+    expected.every((s) => {
+      const [name, source, form] = s.split("/");
+      return fields.some(
         (i) =>
-          i.type === "string" &&
+          i.type === (form === "bool" ? "bool" : "string") &&
           typeof i.required === "boolean" &&
-          i.name + "/" + i.source === s &&
-          (i.source === "fixed" ? identifier(i.value) : i.value === undefined),
-      ),
-    )
+          i.name === name &&
+          i.source === source &&
+          (source !== "fixed"
+            ? i.value === undefined
+            : form === "bool"
+              ? typeof i.value === "boolean"
+              : form === "time"
+                ? typeof i.value === "string" && instant.test(i.value)
+                : identifier(i.value)),
+      );
+    })
   );
 }
 
@@ -79,13 +111,14 @@ const self = new Map<string, string>([
   ["signInIdentitiesForSelf", "identityType label active"],
   ["patIdentitiesForSelf", "label active lastUsedAt createdAt"],
 ]);
-const campaign = new Map<string, [string, string, string]>([
+const campaign = new Map<string, [string, string, string, string?]>([
   ["audienceById", ["audience", "audienceId", "id name description status confirmation"]],
   ["templateById", ["template", "templateId", "id name status purpose createdAt"]],
   ["senderIdentityById", ["sender", "senderIdentityId", "id address fromName replyTo status"]],
   ["journeyById", ["journey", "journeyId", "id name description status createdAt"]],
   ["audienceRosterSize", ["audience", "audienceId", "count atLeast"]],
   ["audienceSubscriberCount", ["audience", "audienceId", "count atLeast"]],
+  ["journeyEnrollmentCounts", ["journey", "journeyId", "count atLeast", "status stepId"]],
 ]);
 const accountArg = "accountId/account";
 const kitArgs = accountArg + " kitId/record";
@@ -124,6 +157,8 @@ export async function openTask(h: EditorHost, page: Page, signal: AbortSignal): 
   const { api, target, offer } = h;
   const task = offer.tasks.find((t) => t.id === target.task);
   route(page, h, task);
+  if (page.step === "workflow" && !page.launch && offer.id === "fleet" && target.app === "fleet" && !target.record && target.task === "fleet.pair")
+    return pair(h, page, signal);
   if (page.step !== "task" || !task || page.launch || target.app !== offer.id) return false;
   const t = task,
     op = t.operation,
@@ -146,15 +181,14 @@ export async function openTask(h: EditorHost, page: Page, signal: AbortSignal): 
   function reset() {
     if (live()) h.reset();
   }
-  function failed(writing = false) {
+  function failed(how: Failed = "read") {
     if (!live()) return;
+    const [heading, lead] = failures[how];
     h.draw(
       {
         id: "problem",
-        title: writing ? "Check the current result" : "This information is unavailable",
-        lead: writing
-          ? "The change could not be confirmed. Check its current state before trying again."
-          : "Try again or go back to see your current access.",
+        title: heading,
+        lead,
         actions: [back, refresh],
       },
       {},
@@ -185,24 +219,24 @@ export async function openTask(h: EditorHost, page: Page, signal: AbortSignal): 
       if (busy || !live()) return;
       busy = true;
       try {
-        if (h.offline()) return failed();
+        if (h.offline()) return failed("unsent");
         const now = await account();
         if (now.accountId !== scope.accountId || !(await permitted())) return reset();
-        if (!live() || h.offline()) return failed();
+        if (!live() || h.offline()) return failed("unsent");
         h.invalidate();
         const answer = await api.call(op, { ...scope, kitId: id, [key]: expected }, signal);
         h.invalidate();
         if (!live()) return;
         if (answer.kind === "refused" || !(await h.authorized())) return reset();
         const row = one(answer);
-        if (row.kitId !== id || (select ? row.isDefault !== true : row.status !== "archived")) return failed(true);
+        if (row.kitId !== id || (select ? row.isDefault !== true : row.status !== "archived")) return failed("unconfirmed");
         const { task, sensitive, ...parent } = target;
         h.exit(
           select ? parent : { app, subject: target.subject, list: target.list },
           select ? "Default kit changed." : "Kit archived.",
         );
       } catch {
-        failed(true);
+        failed("unconfirmed");
       }
     };
     h.draw(
@@ -224,6 +258,7 @@ export async function openTask(h: EditorHost, page: Page, signal: AbortSignal): 
     );
     return true;
   }
+  if (record && change(h, t, page, signal, { permitted, reset, live, failed, accounts })) return true;
   if (
     app === "identity" &&
     !record &&
@@ -237,6 +272,8 @@ export async function openTask(h: EditorHost, page: Page, signal: AbortSignal): 
   const outputs = op === "brandOutputList";
   const brand = kit && (outputs || op === "brandKitResolve");
   const readiness = app === "campaigns" && !record && op === "campaignSendingReadiness";
+  // Discovery names an adapter by its app and marks the task's channel.
+  const settings = app === "fleet" && !record && op === "fleetSettings" && t.intent === "read" && t.adapter === "fleet.settings";
   if (
     !(
       (personal && t.intent === "read" && checked(t, "query", op === "currentUser" ? "one" : "many", personal, "")) ||
@@ -250,8 +287,9 @@ export async function openTask(h: EditorHost, page: Page, signal: AbortSignal): 
           outputs ? "kitId revision outputs" : "kitId name revision isDefault offered",
           id ? kitArgs : accountArg,
         )) ||
-      (detail && detail[0] === record?.recordType && checked(t, "query", "one", detail[2], detail[1] + "/record")) ||
-      (readiness && checked(t, "builtin", "one", "ready reason", accountArg))
+      (detail && detail[0] === record?.recordType && checked(t, "query", "one", detail[2], detail[1] + "/record", detail[3])) ||
+      (readiness && checked(t, "builtin", "one", "ready reason", accountArg)) ||
+      (settings && checked({ ...t, adapter: undefined }, "adapter", "one", "settings", ""))
     )
   )
     return false;
@@ -296,6 +334,8 @@ export async function openTask(h: EditorHost, page: Page, signal: AbortSignal): 
               return [name, typeof file.size === "number" ? file.size + " bytes" : "Unavailable"];
             });
         } else pairs = project(h,result, readiness ? "ready reason" : "name isDefault offered");
+      } else if (settings) {
+        pairs = fleetSettings(one(await api.call(op, undefined, signal)).settings);
       } else {
         const answer = await api.query(op, detail && id ? { [detail[1]]: id } : undefined, signal, history.at(-1));
         if (answer.kind === "refused") return reset();
@@ -366,6 +406,32 @@ export async function openTask(h: EditorHost, page: Page, signal: AbortSignal): 
   return true;
 }
 
+// Fleet's account settings: approved models by size, then the known limits.
+// Intervals are in seconds. No other field of the answer is shown.
+const limits = "perPerson perHour perAccount maxAttempts answerWithin maxWithin pollSeconds heartbeat lostAfter onlineFor headStart contentFor receiptsFor".split(" ");
+function span(n: number) {
+  for (const [unit, size] of [["day", 86400], ["hour", 3600], ["minute", 60]] as const)
+    if (n >= size && n % size === 0) return n / size + " " + unit + (n === size ? "" : "s");
+  return n + (n === 1 ? " second" : " seconds");
+}
+function fleetSettings(s: unknown): Pair[] {
+  if (!object(s) || !object(s.models)) throw Error();
+  const models = s.models;
+  return [
+    ...["small", "medium", "large"].map((k): Pair => {
+      const list = models[k] ?? [];
+      if (!Array.isArray(list) || !list.every((m) => text(m))) throw Error();
+      return [title(k) + " models", list.join(", ") || "None"];
+    }),
+    ...limits.flatMap((k, i): Pair[] => {
+      const n = s[k];
+      if (n === undefined) return [];
+      if (typeof n !== "number" || !Number.isSafeInteger(n) || n < 0) throw Error();
+      return [[title(k), i < 4 ? String(n) : span(n)]];
+    }),
+  ];
+}
+
 // The HTTP port accepts exactly these self mutations. Nothing from a
 // description can name a command, user, account, or additional argument.
 export type SelfChange = "updateMyName" | "updateMyPreferences" | "clearMyAvatar";
@@ -411,11 +477,191 @@ export function personalQuery(op: SelfChange, values: Args) {
   return "mutation " + op + "(" + body.join(", ") + ")";
 }
 
+// Reviewed changes that take no person input, only the selected record and
+// fixed values. Each pins its app, record kind, operands, intents and receipt.
+const completed = (r: Row) => r.ok === true;
+const journeyStates: Row = { activate: "active", pause: "paused", archive: "archived" };
+const changes = new Map<string, [string, string, string, string, string, (r: Row, a: Row, id: string) => boolean]>([
+  ["fleetPause", ["fleet", "machine", "id/record paused/fixed/bool", "ok", "pause resume", completed]],
+  ["fleetPrivate", ["fleet", "machine", "id/record", "ok", "private", completed]],
+  ["fleetRevoke", ["fleet", "machine", "id/record", "ok", "revoke", completed]],
+  ["fleetManageRevoke", ["fleet", "machine", "id/record", "ok", "revoke", completed]],
+  [
+    "campaignSetJourneyState",
+    [
+      "campaigns",
+      "journey",
+      "journeyId/record action/fixed expectedRevision/fixed/time",
+      "journeyId status saved revision",
+      "activate pause archive",
+      (r, a, id) =>
+        text(r.journeyId).split(":").pop() === id &&
+        r.status === journeyStates[a.action as string] &&
+        r.saved === true &&
+        instant.test(text(r.revision)),
+    ],
+  ],
+]);
+const past: Args = {
+  pause: "paused",
+  resume: "resumed",
+  private: "is private",
+  revoke: "revoked",
+  activate: "activated",
+  archive: "archived",
+};
+function change(h: EditorHost, t: Task, page: Page, signal: AbortSignal, g: Guard) {
+  const { api, target } = h;
+  const reviewed = changes.get(t.operation);
+  const id = target.record?.recordId;
+  if (!reviewed || !id) return false;
+  const [app, kind, sources, outputs, intents, receipt] = reviewed;
+  const args: Row = {};
+  for (const i of Array.isArray(t.inputs) ? t.inputs : []) args[i.name] = i.source === "record" ? id : i.value;
+  if (
+    h.offer.id !== app ||
+    target.record!.recordType !== kind ||
+    t.subject !== kind ||
+    !!t.confirm !== (t.operation !== "fleetPause") ||
+    !intents.split(" ").includes(t.intent) ||
+    (args.action ?? t.intent) !== t.intent ||
+    (args.paused ?? t.intent === "pause") !== (t.intent === "pause") ||
+    !checked(t, "builtin", "one", outputs, sources)
+  )
+    return false;
+  const label = target.recordLabel || id;
+  const data = facts([[title(kind), label]]);
+  let busy = false;
+  const save = async () => {
+    if (busy || !g.live()) return;
+    busy = true;
+    try {
+      if (h.offline()) return g.failed("unsent");
+      if (!(await g.permitted())) return g.reset();
+      if (!g.live() || h.offline()) return g.failed("unsent");
+      h.invalidate();
+      const answer = await api.call(t.operation, args as Record<string, string | boolean>, signal);
+      h.invalidate();
+      if (!g.live()) return;
+      if (answer.kind === "refused" || !(await h.authorized())) return g.reset();
+      if (!receipt(one(answer), args, id)) return g.failed("unconfirmed");
+      const { task, sensitive, ...parent } = target;
+      // A revoked machine or archived journey leaves its record. Return to the list.
+      h.exit(
+        t.intent === "revoke" || t.intent === "archive" ? { app, subject: target.subject, list: target.list } : parent,
+        label + " " + past[t.intent] + ".",
+      );
+    } catch {
+      g.failed("unconfirmed");
+    }
+  };
+  h.draw(
+    {
+      id: "review",
+      title: page.title,
+      lead: t.effect,
+      facts: data.facts,
+      actions: [back, action("confirm", "Confirm", true), action("cancel", "Cancel")],
+    },
+    {},
+    data.values,
+    (a) => {
+      if (!busy) {
+        if (a === "confirm") void save();
+        else if (a === "back" || a === "cancel") h.back();
+      }
+    },
+  );
+  return true;
+}
+
+// Fleet's one hand-written step. The code is drawn once and never kept: not
+// in history, a draft or the address. Returning starts again.
+function pair(h: EditorHost, page: Page, signal: AbortSignal) {
+  const live = () => !signal.aborted && h.live();
+  const offered = async () => {
+    if (!live() || !(await h.authorized()) || !live()) return false;
+    const now = await h.describe();
+    return (
+      live() &&
+      now?.id === "fleet" &&
+      now.revision === h.offer.revision &&
+      Array.isArray(now.workflows) &&
+      now.workflows.some((w) => w.id === "fleet.pair")
+    );
+  };
+  // Before a request, nothing was issued. After one, a code may exist.
+  const failed = (sent: boolean) =>
+    live() &&
+    h.draw(
+      {
+        id: "problem",
+        title: sent ? "The code did not arrive" : "No code was issued",
+        lead: sent
+          ? "A code may have been issued, replacing any earlier one. Get a new code before you pair the worker."
+          : "You are offline, so nothing was sent. Get a code once you are back online.",
+        actions: [back, action("code", "Get a code", true)],
+      },
+      {},
+      {},
+      (a) => (a === "code" ? void request() : h.back()),
+    );
+  let busy = false,
+    sent = false;
+  const request = async () => {
+    if (busy || !live()) return;
+    busy = true;
+    sent = false;
+    try {
+      if (h.offline()) return failed(false);
+      if (!(await offered())) return live() && h.reset();
+      sent = true;
+      const answer = await h.api.call("fleetPairCode", undefined, signal);
+      if (!live()) return;
+      if (answer.kind === "refused" || !(await h.authorized())) return live() && h.reset();
+      if (!live()) return;
+      const code = one(answer).code;
+      if (typeof code !== "string" || !/^[A-Z2-7]{8}$/.test(code)) throw Error();
+      h.draw(
+        {
+          id: "code",
+          title: "Your pairing code",
+          lead: "Enter this code at the worker's hidden prompt now. It works once and expires after 10 minutes. Never put it in shell history or a message.",
+          facts: [{ id: "code", label: "Code", format: "code", note: "Eight characters: capital letters and the digits 2 to 7." }],
+          actions: [action("done", "Done", true)],
+        },
+        {},
+        { code },
+        () => h.exit(),
+      );
+    } catch {
+      failed(sent);
+    } finally {
+      busy = false;
+    }
+  };
+  h.draw(
+    {
+      id: "pair",
+      title: page.title,
+      lead: "Get a code here, then enter it when the worker's setup asks for it. A code works once and expires after 10 minutes. Getting a new code replaces any earlier one.",
+      actions: [back, action("code", "Get a code", true)],
+    },
+    {},
+    {},
+    (a) => {
+      if (a === "code") void request();
+      else if (a === "back" && !busy) h.back();
+    },
+  );
+  return true;
+}
+
 type Guard = {
   permitted: () => Promise<boolean>;
   reset: () => void;
   live: () => boolean;
-  failed: (write?: boolean) => void;
+  failed: (how?: Failed) => void;
   accounts: () => Promise<ReturnType<typeof currentAccounts>>;
 };
 async function personalEditor(h: EditorHost, t: Task, signal: AbortSignal, g: Guard) {
@@ -537,10 +783,10 @@ async function personalEditor(h: EditorHost, t: Task, signal: AbortSignal, g: Gu
     if (d.pending || !g.live()) return;
     d.pending = true;
     try {
-      if (h.offline()) return g.failed();
+      if (h.offline()) return g.failed("unsent");
       if (!(await g.permitted()) || version !== JSON.stringify(await current()) || !(await g.permitted()))
         return g.reset();
-      if (!g.live() || h.offline()) return g.failed();
+      if (!g.live() || h.offline()) return g.failed("unsent");
       if (switching && !state.choices.some((c) => c.id === d.values.accountId)) return g.reset();
       if (!switching && !api.changeSelf) throw Error();
       drafts.delete(key);
@@ -556,7 +802,7 @@ async function personalEditor(h: EditorHost, t: Task, signal: AbortSignal, g: Gu
         return;
       }
       if (response.kind === "refused") return g.reset();
-      if (response.kind !== "rows") return g.failed(true);
+      if (response.kind !== "rows") return g.failed("unconfirmed");
       if (!(await g.permitted())) return g.reset();
       const fresh = one(await api.query("currentUser", undefined, signal));
       const result = prefs ? (object(fresh.preferences) ? fresh.preferences : {}) : fresh;
@@ -567,7 +813,7 @@ async function personalEditor(h: EditorHost, t: Task, signal: AbortSignal, g: Gu
               k === "notifications" ? result[k] !== (d.values[k] === "yes") : text(result[k]) !== d.values[k],
             )
       )
-        return g.failed(true);
+        return g.failed("unconfirmed");
       if (!(await g.permitted())) return g.reset();
       if (prefs) h.visit?.profile(result);
       h.draw(
@@ -578,7 +824,7 @@ async function personalEditor(h: EditorHost, t: Task, signal: AbortSignal, g: Gu
       );
     } catch {
       if (switching) g.reset();
-      else g.failed(true);
+      else g.failed("unconfirmed");
     } finally {
       d.pending = false;
     }

@@ -2107,7 +2107,7 @@ test("MI3 late refusal after an access change cannot expose the previous draft",
 });
 
 // Fixtures for the shared data lifecycle tests.
-export { navigatorAt, catalogue, campaigns, described, listTask, until, formSite, audienceList, audienceTask };
+export { navigatorAt, catalogue, campaigns, described, listTask, until, formSite, audienceList, audienceTask, summary, fieldInput, appOffer };
 
 test("MI5 apps compact choices present the declaration guidance", async () => {
   const p = formSite({

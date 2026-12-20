@@ -13,6 +13,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -176,8 +177,11 @@ func runMachine(t *testing.T, runtime string, battery, simulateDelay bool, inspe
 		t.Fatal(err)
 	}
 	defer c.Close()
+	// Every pairing code issued here, which no node may log.
+	var codes []string
 	s, key, err := c.Setup(ctx, "test worker", []string{machine.Recommended}, battery, func() (string, error) {
 		code, _ := must("fleetPairCode", nil)["code"].(string)
+		codes = append(codes, code)
 		return code, nil
 	})
 	if err != nil {
@@ -320,7 +324,24 @@ func runMachine(t *testing.T, runtime string, battery, simulateDelay bool, inspe
 			t.Fatal("machine stayed online after stop")
 		}
 	}
-	must("fleetRevoke", fm{"id": s.ID})
+	// Through the page where a browser is available: a one-use code, pause
+	// and resume, then at the desk width the revocation the checks below
+	// prove on the worker's own key.
+	if os.Getenv("BROWSER") != "" {
+		var replies []byte
+		for _, mode := range []string{"phone", "desktop"} {
+			replies = append(replies, exerciseBrowser(t, ctx, sites, apiHTTP, owner.token, mode, "test/machines.live.ts", func() {}, false)...)
+		}
+		drawn := regexp.MustCompile(`"code":\s*"([A-Z2-7]{8})"`).FindAllSubmatch(replies, -1)
+		if len(drawn) != 2 {
+			t.Fatalf("the page was given %d pairing codes, not one at each width", len(drawn))
+		}
+		for _, m := range drawn {
+			codes = append(codes, string(m[1]))
+		}
+	} else {
+		must("fleetRevoke", fm{"id": s.ID})
+	}
 	revoked = true
 	if !errors.Is(c.Bye(ctx, key), machine.ErrRefused) {
 		t.Fatal("key still valid")
@@ -333,7 +354,7 @@ func runMachine(t *testing.T, runtime string, battery, simulateDelay bool, inspe
 		if e != nil {
 			t.Fatal("cannot inspect node test log")
 		}
-		for _, pattern := range []string{key, input.Request, base64.RawURLEncoding.EncodeToString([]byte(input.Request))} {
+		for _, pattern := range append([]string{key, input.Request, base64.RawURLEncoding.EncodeToString([]byte(input.Request))}, codes...) {
 			if strings.Contains(string(logs), pattern) {
 				t.Fatal("sensitive preview material reached node log")
 			}

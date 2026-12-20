@@ -14,6 +14,8 @@ import (
 	"os"
 	"os/exec"
 	"slices"
+	"strconv"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -42,7 +44,9 @@ func runInterfaceBrowser(t *testing.T, ctx context.Context, sites, api, token, m
 	exerciseBrowser(t, ctx, sites, api, token, mode, entry, revoke, true)
 }
 
-func exerciseBrowser(t *testing.T, ctx context.Context, sites, api, token, mode, entry string, revoke func(), requireInterruptions bool) {
+// exerciseBrowser returns the API's replies to the page, for checks on what
+// the page was given.
+func exerciseBrowser(t *testing.T, ctx context.Context, sites, api, token, mode, entry string, revoke func(), requireInterruptions bool) []byte {
 	t.Helper()
 	bundle, err := build.Bundle(entry, false)
 	if err != nil {
@@ -54,6 +58,8 @@ func exerciseBrowser(t *testing.T, ctx context.Context, sites, api, token, mode,
 	proxy := &httputil.ReverseProxy{Transport: transport, Rewrite: func(r *httputil.ProxyRequest) {
 		r.Out.Header.Del("Authorization")
 		if r.In.URL.Path == "/memql/query" {
+			// Plain replies, so the record below reads them as the page does.
+			r.Out.Header.Del("Accept-Encoding")
 			r.SetURL(apiURL)
 			r.Out.Header.Del("Origin")
 			r.Out.Header.Set("Authorization", "Bearer "+token)
@@ -63,6 +69,26 @@ func exerciseBrowser(t *testing.T, ctx context.Context, sites, api, token, mode,
 			r.Out.Header.Set("X-Forwarded-Proto", "https")
 		}
 	}}
+	var replies bytes.Buffer
+	var recorded sync.Mutex
+	proxy.ModifyResponse = func(resp *http.Response) error {
+		if resp.Request.URL.Path != "/memql/query" {
+			return nil
+		}
+		data, err := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if err != nil {
+			return err
+		}
+		recorded.Lock()
+		replies.Write(data)
+		replies.WriteByte('\n')
+		recorded.Unlock()
+		resp.Body = io.NopCloser(bytes.NewReader(data))
+		resp.ContentLength = int64(len(data))
+		resp.Header.Set("Content-Length", strconv.Itoa(len(data)))
+		return nil
+	}
 	done := make(chan string, 1)
 	mux := http.NewServeMux()
 	withdraw := make(chan chan struct{})
@@ -178,7 +204,10 @@ func exerciseBrowser(t *testing.T, ctx context.Context, sites, api, token, mode,
 			continue
 		case result := <-done:
 			if result != "pass" {
-				if !slices.Contains([]string{"Fleet", "Explore the app", "Compare layouts", "Check settings", "guide ready", "Use for this visit", "suggestion", "Restore original order", "restore", "task label", "private values", "measurement", "Usage measurement", "Turn on for this visit", "Turn off and erase", "counts", "appearance", "Preferences", "Account", "Switch", "actions", "saved", "Pipelines", "Repository", "List the linked platform repositories", "Email", "Protected workflows", "Manage the delivery connection", "Identity", "Profile", "View profile", "Branding", "Brand kit", "List active kits and the account default", "Review sample", "Pending change", "View brand kit", "Default", "home", "workflow", "Commerce", "Choose website", "inventory", "details", "Store statistics", "report", "Buyer breakdown", "reportbuyers", "Back to store statistics", "View product", "reportdetail", "Refresh", "problem", "Home", "Deployables", "layout", "first", "forward", "duplicates", "last", "reverse", "selected", "history", "search", "offline", "resume", "stale", "recovery", "keyboard", "discard", "permission", "after revoke", "save result", "retry", "event", "fourth", "scope", "page order", "load", "late", "open", "examples", "editor", "suggest", "pending", "fallback", "proposal", "selection", "save", "Campaigns", "Audience", "Create", "edit", "review", "record", "Review", "Confirm", "Edit", "Back", "Cancel", "List audiences", "Updated sample"}, result) {
+				if !slices.Contains([]string{"Fleet", "Explore the app", "Compare layouts", "Check settings", "guide ready", "Use for this visit", "suggestion", "Restore original order", "restore", "task label", "private values", "measurement", "Usage measurement", "Turn on for this visit", "Turn off and erase", "counts", "appearance", "Preferences", "Account", "Switch", "actions", "saved", "Pipelines", "Repository", "List the linked platform repositories", "Email", "Protected workflows", "Manage the delivery connection", "Identity", "Profile", "View profile", "Branding", "Brand kit", "List active kits and the account default", "Review sample", "Pending change", "View brand kit", "Default", "home", "workflow", "Commerce", "Choose website", "inventory", "details", "Store statistics", "report", "Buyer breakdown", "reportbuyers", "Back to store statistics", "View product", "reportdetail", "Refresh", "problem", "Home", "Deployables", "layout", "first", "forward", "duplicates", "last", "reverse", "selected", "history", "search", "offline", "resume", "stale", "recovery", "keyboard", "discard", "permission", "after revoke", "save result", "retry", "event", "fourth", "scope", "page order", "load", "late", "open", "examples", "editor", "suggest", "pending", "fallback", "proposal", "selection", "save", "Campaigns", "Audience", "Create", "edit", "review", "record", "Review", "Confirm", "Edit", "Back", "Cancel", "List audiences", "Updated sample",
+					"Pair a machine with a one-use code", "pair", "Get a code", "code", "Done", "workflows", "code kept", "Fleet settings", "View fleet settings", "settings",
+					"Machine", "List machines visible", "test worker", "Changes with consequences", "Pause", "paused", "Resume", "resumed", "Revoke", "records", "revoked",
+					"Journey", "List email journeys", "Welcome sequence", "Activate", "activated", "Count", "count"}, result) {
 					result = "unknown"
 				}
 				t.Fatal("browser proof stopped at", result)
@@ -195,4 +224,7 @@ func exerciseBrowser(t *testing.T, ctx context.Context, sites, api, token, mode,
 		t.Fatal("did not cancel delayed preview")
 	}
 	t.Logf("browser flow passed (%s)", mode)
+	recorded.Lock()
+	defer recorded.Unlock()
+	return bytes.Clone(replies.Bytes())
 }

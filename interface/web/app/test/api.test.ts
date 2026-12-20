@@ -76,6 +76,8 @@ test("the API port renders a call with its arguments, and one with none", async 
     ok(threw, `render took an empty ${key}`);
   }
   same(render("builtin", "interfaceVoteList", { limit: 40, first: 0 }), "builtin interfaceVoteList(limit: 40, first: 0)", "numbers");
+  same(render("builtin", "fleetPause", { id: "mine", paused: true }), 'builtin fleetPause(id: "mine", paused: true)', "true");
+  same(render("builtin", "fleetPause", { id: "mine", paused: false }), 'builtin fleetPause(id: "mine", paused: false)', "false");
   same(
     render("builtin", "siteSandboxAuthorizeBrowser", { siteId: "ab12", hostname: "test--demo.example.test", challenge: "cd34" }),
     'builtin siteSandboxAuthorizeBrowser(siteId: "ab12", hostname: "test--demo.example.test", challenge: "cd34")',
@@ -387,7 +389,17 @@ test("MI3 form text uses a literal only for reviewed operands and a 401 cannot r
     }
     ok(rejected, "unexpected human text channel");
   }
-  for (const name of ["campaignSaveAudience", "fleetRename"]) {
+  // A change sent once is never sent again after a renewed session.
+  const once: [string, Record<string, string | boolean>][] = [
+    ["campaignSaveAudience", { name: text }],
+    ["fleetRename", { name: text }],
+    ...["accountSwitch", "brandKitSelectDefault", "brandKitDelete", "fleetPrivate", "fleetRevoke", "fleetManageRevoke", "fleetPairCode"].map(
+      (name): [string, Record<string, string>] => [name, { id: "mine" }],
+    ),
+    ["fleetPause", { id: "mine", paused: true }],
+    ["campaignSetJourneyState", { journeyId: "welcome", action: "pause", expectedRevision: "2026-12-20T17:00:00Z" }],
+  ];
+  for (const [name, args] of once) {
     const { fetch, sent } = answering(json(401, {}), json(200, NO_ROWS));
     const port = httpApi(
       BASE,
@@ -395,7 +407,7 @@ test("MI3 form text uses a literal only for reviewed operands and a 401 cannot r
       async () => RENEWED,
       { fetch },
     );
-    const reply = await port.call(name, { name: text });
+    const reply = await port.call(name, args);
     ok(reply.kind === "refused" && reply.code === "SessionChanged", "a fresh review is required");
     same(sent.length, 1, "replayed change");
   }

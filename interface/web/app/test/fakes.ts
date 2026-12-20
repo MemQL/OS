@@ -148,10 +148,11 @@ export type ApiAnswer = ApiOutcome | ((args: Record<string, string | number>) =>
  */
 export function fakeApi(answers: Record<string, ApiAnswer> = {}): ApiPort & { calls: string[] } {
   const calls: string[] = [];
-  const answer = (name: string, text: string, args: Record<string, string | number> = {}): Promise<ApiOutcome> => {
+  // Answers see the operands as sent. Only a reviewed change sends true or false.
+  const answer = (name: string, text: string, args: Record<string, string | number | boolean> = {}): Promise<ApiOutcome> => {
     calls.push(text);
     const a = Object.hasOwn(answers, name) ? answers[name]! : rows();
-    return Promise.resolve(typeof a === "function" ? a(args) : a);
+    return Promise.resolve(typeof a === "function" ? a(args as Record<string, string | number>) : a);
   };
   return {
     calls,
