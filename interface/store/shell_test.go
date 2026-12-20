@@ -161,12 +161,18 @@ func TestPageServesItsCodeWithATag(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	generated, err := build.BundleFrom(webapp.Source(), "src/flow/generated.ts", true)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for path, tc := range map[string]struct {
 		contentType string
 		body        []byte
 	}{
-		"/app.js":  {"text/javascript; charset=utf-8", want.JS},
-		"/app.css": {"text/css; charset=utf-8", want.CSS},
+		"/generated.js":         {"text/javascript; charset=utf-8", generated.JS},
+		"/generated.js?retry=1": {"text/javascript; charset=utf-8", generated.JS},
+		"/app.js":               {"text/javascript; charset=utf-8", want.JS},
+		"/app.css":              {"text/css; charset=utf-8", want.CSS},
 	} {
 		a := ask(t, h, http.MethodGet, path, nil)
 		if a.status != http.StatusOK || string(a.body) != string(tc.body) {
@@ -270,7 +276,7 @@ func TestPublicViewRoute(t *testing.T) {
 
 func TestEverythingElseIsNotFound(t *testing.T) {
 	_, h := shellOf(t, webapp.Source())
-	for _, path := range []string{"/x", "/identity", "/identity/enroll/", "/screens/", "/index.html", "/app.js.map", "/main.ts",
+	for _, path := range []string{"/x", "/identity", "/identity/enroll/", "/screens/", "/index.html", "/app.js.map", "/generated.css", "/main.ts",
 		"/src/main.ts", "/_interface/", "/_interface/settings", "/_interface/view/", "/_interface/settings.json/"} {
 		a := ask(t, h, http.MethodGet, path, nil)
 		if a.status != http.StatusNotFound {

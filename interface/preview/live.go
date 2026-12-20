@@ -51,7 +51,9 @@ func LiveHandler(o Options, live LiveOptions, enrol func() string) http.Handler 
 	for _, b := range build.Bundles() {
 		out, err := build.Bundle(b.Entry, true)
 		mux.HandleFunc("GET /"+b.Name+".js", asset("text/javascript", func() []byte { return out.JS }, err))
-		mux.HandleFunc("GET /"+b.Name+".css", asset("text/css", func() []byte { return out.CSS }, err))
+		if len(out.CSS) > 0 {
+			mux.HandleFunc("GET /"+b.Name+".css", asset("text/css", func() []byte { return out.CSS }, err))
+		}
 	}
 	welcomeBundle, welcomeErr := build.Bundle("src/preview/welcome.page.ts", false)
 	mux.HandleFunc("GET /welcome-page.js", asset("text/javascript", func() []byte { return welcomeBundle.JS }, welcomeErr))

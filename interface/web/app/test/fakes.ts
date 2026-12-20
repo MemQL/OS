@@ -156,7 +156,7 @@ export function fakeApi(answers: Record<string, ApiAnswer> = {}): ApiPort & { ca
   return {
     calls,
     call: (name, args) => answer(name, render("builtin", name, args), args),
-    query: (name) => answer(name, render("query", name)),
+    query: (name, args) => answer(name, render("query", name, args), args),
   };
 }
 

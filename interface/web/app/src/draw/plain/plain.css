@@ -788,6 +788,12 @@
 
   /* A collection: cards in one column below 480 pixels of the host's width,
      then in as many columns of at least 220 pixels as fit. */
+  .mi-collection-heading {
+    margin: 0 0 var(--mi-gap);
+    font: inherit;
+    font-weight: 600;
+  }
+
   .mi-collection {
     min-inline-size: 0;
     text-align: start;

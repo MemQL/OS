@@ -129,6 +129,8 @@ export interface Fact {
 
 /** A list of items the flow supplies, with what an empty one reads and each item's actions. */
 export interface Collection {
+  /** Make the list label visible when it introduces a new group. */
+  heading?: boolean;
   id: string;
   label: string;
   empty: string;

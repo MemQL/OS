@@ -14,6 +14,7 @@ import { httpApi } from "../src/http/api";
 import { startPage, type PageAddress } from "../src/entry";
 import { startSignedIn, type SignedInDeps } from "../src/signedin";
 import builtinViews from "../src/builtin/views.json";
+import * as generated from "../src/flow/generated";
 
 const OWN = "os.example.test";
 const NO_SESSION = refused<Session>(401, "invalid_grant");
@@ -62,7 +63,7 @@ function pageAt(
   hash: string,
   refreshes: Result<Session>[],
   api: SignedInDeps["api"],
-  o: { before?: (screen: string) => Result<unknown>; way?: WayToDraw; lookNames?: SignedInDeps["lookNames"] } = {},
+  o: { before?: (screen: string) => Result<unknown>; way?: WayToDraw; lookNames?: SignedInDeps["lookNames"]; loadGenerated?: SignedInDeps["loadGenerated"] } = {},
 ) {
   const log: string[] = [];
   const address = addressAt(pathname, hash, log);
@@ -82,6 +83,7 @@ function pageAt(
     way: o.way ?? plain,
     clock: ports.clock,
     ownHost: OWN,
+    loadGenerated: o.loadGenerated,
     leave: (a) => left.push(a),
     lookNames: o.lookNames ?? (() => Promise.resolve(LOOK_NAMES.map((l) => ({ ...l })))),
   };
@@ -1083,4 +1085,478 @@ test("home hides a generated app if its read is denied", async () => {
     await until("home", () => page.host.dataset.step === "home");
     same(own(page.host,'[data-action="deployables"]').length,0,"unavailable app");
   } finally { await page.stop(); }
+});
+
+test("only an authenticated app visit requests its code, with an explicit retry and a fresh permission check", async () => {
+  const asked: string[] = [];
+  let allowed = true;
+  const api = fakeApi({
+    currentUser: USER, myAccounts: ACCOUNTS,
+    deployableInventory: () => allowed ? rows({records: [{id: "shop", label: "Shop"}]}) :
+      {kind: "refused", code: "PermissionDenied", reference: ""},
+  });
+  const page = pageAt("/", "", [NO_SESSION, {ok: true, value: SESSION}], () => api, {
+    loadGenerated: async address => {
+      asked.push(address);
+      if (asked.length === 1) throw new Error("offline");
+      return generated;
+    },
+  });
+  const button = (name: string) => own<HTMLButtonElement>(page.host, `[data-action="${name}"]`)[0]!;
+  try {
+    await until("sign-in", () => page.host.dataset.step === "start");
+    same(asked, [], "no app code before sign-in");
+    primaries(page.host)[0]!.click();
+    await until("home", () => page.host.dataset.step === "home");
+    same(asked, [], "no app code on home");
+    button("deployables").click();
+    await until("retry", () => page.host.dataset.step === "problem");
+    page.ports.clock.advance(VIEW_TIMEOUT_MS * 2);
+    same(asked, ["/generated.js"], "load only on request");
+    same(api.calls.filter(c => c.includes("deployableInventory")).length, 1, "only the home permission probe");
+    allowed = false;
+    button("load").click();
+    await until("permission recheck", () => api.calls.filter(c => c.includes("deployableInventory")).length === 2);
+    await until("access refused", () => page.host.dataset.step === "problem");
+    same(asked, ["/generated.js", "/generated.js?retry=1"], "fresh URL after failed import");
+    same(own(page.host, '[data-item-action="inspect"]').length, 0, "old home permission did not open records");
+    page.ports.clock.advance(PAUSE_MS);
+    button("home").click();
+    await until("back on home", () => page.host.dataset.step === "home");
+    same(own(page.host, '[data-action="deployables"]').length, 0, "revoked app hidden");
+  } finally { await page.stop(); }
+});
+
+test("a timed-out generated module cannot reopen an app after leaving", async () => {
+  const pending = later<typeof generated>();
+  let asked = false;
+  const api = fakeApi({currentUser: USER, myAccounts: ACCOUNTS, deployableInventory: rows({records: []})});
+  const page = pageAt("/deployables", "", [{ok: true, value: SESSION}], () => api, {
+    loadGenerated: () => { asked = true; return pending.call(); },
+  });
+  try {
+    await until("module requested", () => asked);
+    page.ports.clock.advance(VIEW_TIMEOUT_MS);
+    await until("load failure", () => page.host.dataset.step === "problem");
+    own<HTMLButtonElement>(page.host, '[data-action="home"]')[0]!.click();
+    await until("home", () => page.host.dataset.step === "home");
+    const n = api.calls.length;
+    pending.answer(generated);
+    await settled();
+    same(api.calls.length, n, "late load issued no data requests");
+    same(page.host.dataset.step, "home", "screen unchanged");
+  } finally { await page.stop(); }
+});
+
+test("a delayed generated app never reads records after its session stops", async () => {
+  const pending = later<typeof generated>();
+  let asked = false;
+  const api = fakeApi({myAccounts: ACCOUNTS, deployableInventory: rows({records: []})});
+  const page = pageAt("/deployables", "", [{ok: true, value: SESSION}], () => api, {
+    loadGenerated: () => { asked = true; return pending.call(); },
+  });
+  try {
+    await until("module requested", () => asked);
+  } finally { await page.stop(); }
+  pending.answer(generated);
+  await settled();
+  same(api.calls.some(c => c.includes("deployableInventory")), false, "stopped before module loaded");
+});
+
+const stamp = "a".repeat(64);
+const summary = (id: string, name: string) => ({ id, name, purpose: "Explore " + name + ".", resource: "app:" + id });
+const campaigns = summary("campaigns", "Campaigns");
+const listTask = {
+  id: "templatesForAccount.list",
+  subject: "template",
+  intent: "list",
+  channel: "query",
+  operation: "templatesForAccount",
+  effect: "List templates.",
+  inputs: [{ name: "accountId", source: "account" }],
+};
+const offer = (intent: string, subject = "template") => ({
+  id: "change." + intent,
+  operation: "change",
+  channel: "adapter",
+  subject,
+  intent,
+  effect: "Choose " + intent + ".",
+  confirm: true,
+  inputs: [],
+});
+const catalogue = (apps: object[], scope = stamp) => rows({ version: 1, scope, revision: stamp, apps });
+const described = (app: object, tasks: object[], workflows: object[] = [], scope = stamp) =>
+  rows({ version: 1, scope, revision: stamp, app: { ...app, tasks, workflows } });
+function navigatorAt(answers: Record<string, ApiAnswer>) {
+  const api = fakeApi({ currentUser: USER, myAccounts: ACCOUNTS, ...answers });
+  const page = pageAt("/", "", [{ ok: true, value: SESSION }], () => api);
+  const find = (label: string) => {
+    const buttons = [...page.host.querySelectorAll<HTMLButtonElement>("button")];
+    return (
+      buttons.find((b) => b.getAttribute("aria-label")?.endsWith(": " + label)) ??
+      buttons.find((b) => b.textContent === label)
+    );
+  };
+  const press = async (label: string) => {
+    await until(label, () => !!find(label) && !find(label)!.disabled);
+    const b = find(label)!;
+    b.focus();
+    b.click();
+  };
+  const at = (step: string) => until(step, () => page.host.dataset.step === step);
+  return { ...page, find, press, at, api };
+}
+
+test("MI3 shared navigation restores a selected row, filter, page and focus through both Back controls", async () => {
+  const records = Array.from({ length: 18 }, (_, i) => ({
+    id: "v1:campaigns:template:ref" + i,
+    name: "Letter " + i,
+    status: "draft",
+    body: "hidden payload",
+  }));
+  const before = location.href;
+  const page = navigatorAt({
+    myApps: catalogue([campaigns]),
+    appForMe: (args) =>
+      args.recordId
+        ? described(campaigns, [listTask, offer("publish"), offer("archive")])
+        : described(campaigns, [listTask, offer("create")]),
+    templatesForAccount: rows(...records),
+  });
+  try {
+    await page.press("Campaigns");
+    await page.press("Template");
+    await page.press("List templates");
+    await page.at("records");
+    const field = page.host.querySelector<HTMLInputElement>('input[name="filter"]')!;
+    field.value = "Letter";
+    await page.press("Filter");
+    await page.press("Next");
+    await page.press("Letter 10");
+    await page.at("record");
+    ok(page.host.textContent?.includes("Letter 10"), "lost selected record name");
+    ok(page.host.textContent?.includes("Choose archive."), "missing selected action");
+    ok(!page.host.textContent?.includes("Choose create."), "global action on record");
+    ok(!page.host.textContent?.includes("hidden payload"), "private data in page");
+    same(location.href, before, "address");
+    ok(
+      !/Letter|campaigns|ref10|template|hidden|filter/.test(JSON.stringify(history.state)),
+      "history carried app data",
+    );
+    await page.press("Back");
+    await page.at("records");
+    same(page.host.querySelector<HTMLInputElement>('input[name="filter"]')!.value, "Letter", "filter restored");
+    same(document.activeElement, page.find("Letter 10"), "focus restored to row");
+    history.forward();
+    await page.at("record");
+    history.back();
+    await page.at("records");
+    same(document.activeElement, page.find("Letter 10"), "browser back restores row");
+    ok(page.api.calls.includes('query templatesForAccount(accountId: "self")'), "list out of scope");
+    ok(
+      page.api.calls.some((c) => c.includes('recordId: "ref10"') && c.includes('recordType: "template"')),
+      "record lookup",
+    );
+    ok(!page.api.calls.some((c) => c.startsWith("builtin change")), "navigation executed an edit");
+  } finally {
+    await page.stop();
+  }
+});
+
+test("MI3 groups alternatives and keeps protected and destructive actions distinct for unfamiliar apps", async () => {
+  const app = summary("notes", "Notes"),
+    tasks = [offer("read", "entry"), offer("edit", "entry"), offer("delete", "entry"), offer("rename", "entry")];
+  const page = navigatorAt({
+    myApps: catalogue([app]),
+    appForMe: described(app, tasks, [{ id: "notes.sealed", title: "Private export" }]),
+  });
+  try {
+    await until("apps heading", () => page.host.querySelector("h2")?.textContent === "Your apps");
+    await page.press("Notes");
+    await page.at("app");
+    ok(page.find("Protected workflows"), "missing safe handler group");
+    await page.press("Entry");
+    await page.at("actions");
+    ok(page.find("Edit") && page.find("Rename"), "alternatives scattered");
+    ok(!page.find("Delete"), "destructive action among ordinary actions");
+    await page.press("Changes with consequences");
+    await page.press("Delete");
+    await page.at("task");
+    ok(page.host.textContent?.includes("Choose delete."), "consequence missing");
+    await page.press("Back");
+    await page.press("Back");
+    await page.press("Back");
+    await page.press("Protected workflows");
+    await page.press("Private export");
+    await page.at("workflow");
+    ok(!page.host.textContent?.includes("notes.sealed"), "raw workflow identifier");
+    ok(!page.api.calls.some((c) => /sealed|builtin change/.test(c)), "navigation invoked protected action");
+  } finally {
+    await page.stop();
+  }
+});
+
+test("MI3 Back revalidates scope and ignores a late destination after leaving", async () => {
+  const pending = later<ApiOutcome>();
+  let delayed = true,
+    scope = stamp;
+  const page = navigatorAt({
+    myApps: () => catalogue(scope === stamp ? [campaigns] : [], scope),
+    appForMe: () => (delayed ? pending.call() : described(campaigns, [listTask], [], scope)),
+  });
+  try {
+    await page.press("Campaigns");
+    await until("in flight", () => page.api.calls.some((c) => c.includes("appForMe")));
+    history.back();
+    await page.at("home");
+    delayed = false;
+    pending.answer(described(campaigns, [listTask]));
+    await settled();
+    same(page.host.dataset.step, "home", "stale response");
+    await page.press("Campaigns");
+    await page.press("Template");
+    await page.at("actions");
+    scope = "b".repeat(64);
+    history.back();
+    await until("access reset", () => page.host.dataset.step === "home" && !page.find("Campaigns"));
+    history.forward();
+    await settled();
+    ok(!page.find("Template"), "forward resurrected revoked scope");
+  } finally {
+    await page.stop();
+  }
+});
+
+test("MI3 scopes an existing website picker and can return without treating site access as sales access", async () => {
+  const shop = summary("deployables", "Deployables"),
+    sales = summary("commerce", "Commerce");
+  const page = navigatorAt({
+    myApps: catalogue([shop, sales]),
+    appForMe: (args) =>
+      args.app === "commerce"
+        ? described(sales, [])
+        : described(shop, [
+            {
+              ...listTask,
+              id: "deployableInventory.list",
+              subject: "website",
+              operation: "deployableInventory",
+              channel: "builtin",
+              effect: "List websites.",
+            },
+          ]),
+    deployableInventory: rows({ records: [{ id: "site", label: "Example website" }] }),
+  });
+  try {
+    await page.press("Commerce");
+    await page.press("Choose website");
+    await page.at("inventory");
+    history.back();
+    await page.at("app");
+    ok(page.find("Choose website"), "lost the originating app");
+    ok(!page.api.calls.some((c) => c.includes("commerceStatistics")), "accidental statistics read");
+  } finally {
+    await page.stop();
+  }
+});
+
+test("MI3 never offers a missing dependency or runs a task supplied as a list", async () => {
+  const app = summary("commerce", "Commerce");
+  const page = navigatorAt({ myApps: catalogue([app]), appForMe: described(app, []) });
+  try {
+    await page.press("Commerce");
+    await page.at("app");
+    ok(!page.find("Choose website"), "unavailable apps must remain unavailable");
+    ok(page.host.textContent?.includes("selection"), "explain the missing context");
+  } finally {
+    await page.stop();
+  }
+  const other = navigatorAt({
+    myApps: catalogue([campaigns]),
+    appForMe: described(campaigns, [{ ...listTask, channel: "builtin", operation: "campaignSaveTemplate" }]),
+  });
+  try {
+    await other.press("Campaigns");
+    await other.press("Template");
+    await other.press("List templates");
+    await other.at("task");
+    ok(!other.api.calls.some((c) => c.includes("campaignSaveTemplate")), "invented list operation");
+    ok(!!other.find("Back"), "unhandled task stranded user");
+  } finally {
+    await other.stop();
+  }
+});
+
+test("MI3 restores the actual row and scroll offset after reordering and hides stale actions", async () => {
+  let selected = true;
+  const record = { id: "a", name: "Summer feature" };
+  const page = navigatorAt({
+    myApps: catalogue([campaigns]),
+    appForMe: (args) => described(campaigns, args.recordId && selected ? [listTask, offer("publish")] : [listTask]),
+    templatesForAccount: () =>
+      selected ? rows(record, { id: "b", name: "Winter" }) : rows({ id: "b", name: "Winter" }, record),
+  });
+  try {
+    await page.press("Campaigns");
+    await page.press("Template");
+    await page.press("List templates");
+    await page.at("records");
+    const select = page.find("Summer feature")!;
+    ok(!!select, "record missing");
+    select.focus();
+    const older = page.host.style.cssText;
+    page.host.style.height = "220px";
+    page.host.style.overflow = "auto";
+    page.host.scrollTop = 50;
+    const top = page.host.scrollTop;
+    ok(top > 0, "fixture must scroll");
+    select.click();
+    await page.at("record");
+    await page.press("Publish");
+    await page.at("task");
+    selected = false;
+    history.go(-2);
+    await page.at("records");
+    same(document.activeElement, page.find("Summer feature"), "focus must follow identity, not index");
+    same(page.host.scrollTop, top, "scroll offset restored");
+    page.host.style.cssText = older;
+    history.go(2);
+    await page.at("problem");
+    ok(!page.host.textContent?.includes("Choose publish."), "stale action survived forward");
+  } finally {
+    await page.stop();
+  }
+});
+
+test("MI3 discards permission changes during an outstanding read and on a restored browser page", async () => {
+  let allowed = true,
+    first = true;
+  const pending = later<ApiOutcome>();
+  const page = navigatorAt({
+    myApps: () => catalogue(allowed ? [campaigns] : [], allowed ? stamp : "b".repeat(64)),
+    appForMe: () => (first ? pending.call() : described(campaigns, [listTask])),
+  });
+  try {
+    await page.press("Campaigns");
+    await until("outstanding read", () => page.api.calls.some((c) => c.includes("appForMe")));
+    allowed = first = false;
+    pending.answer(described(campaigns, [listTask]));
+    await until("late response discarded", () => page.host.dataset.step === "home" && !page.find("Campaigns"));
+    allowed = true;
+    window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+    await page.press("Campaigns");
+    await page.at("app");
+    allowed = false;
+    window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+    window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+    await until("fresh Home", () => page.host.dataset.step === "home" && !page.find("Campaigns"));
+    ok(!page.find("Template"), "cached app survived restoration");
+  } finally {
+    await page.stop();
+  }
+});
+
+test("MI3 names distinct reads and restores the server cursor without storing it in history", async () => {
+  const shop = summary("deployables", "Deployables");
+  const list = {
+    ...listTask,
+    id: "inventory.list",
+    operation: "deployableInventory",
+    channel: "builtin",
+    subject: "website",
+    effect: "List websites.",
+  };
+  const details = { ...offer("read", "website"), id: "details.read", confirm: false, effect: "Review placement." };
+  const report = { ...details, id: "report.read", subject: "website reports", effect: "Review reports." };
+  const page = navigatorAt({
+    myApps: catalogue([shop]),
+    appForMe: (args) => described(shop, args.recordId ? [list, details, report] : [list]),
+    deployableInventory: (args) =>
+      args.after === "cursor2"
+        ? rows({ records: [{ id: "sample", label: "Second site" }] })
+        : rows({ records: [{ id: "one", label: "First site" }], next: "cursor2" }),
+  });
+  try {
+    await page.press("Deployables");
+    await page.press("Website");
+    await page.press("List websites");
+    await page.press("Next");
+    await page.press("Second site");
+    await page.at("record");
+    ok(page.find("View website") && page.find("View website reports"), "ambiguous read actions");
+    ok(!JSON.stringify(history.state).includes("cursor2"), "cursor leaked to history");
+    await page.press("Back");
+    await page.at("records");
+    same(document.activeElement, page.find("Second site"), "lost server page");
+    await page.press("Previous");
+    await page.at("records");
+    ok(page.find("First site") && !page.find("Second site"), "previous server page");
+  } finally {
+    await page.stop();
+  }
+});
+
+test("MI3 requires the inventory offer to launch a website flow from either app", async () => {
+  const shop = summary("deployables", "Deployables");
+  const sales = summary("commerce", "Commerce");
+  const page = navigatorAt({
+    myApps: catalogue([shop, sales]),
+    appForMe: (args) => described(args.app === shop.id ? shop : sales, []),
+  });
+  try {
+    await page.press("Commerce");
+    await page.at("app");
+    ok(!page.find("Choose website"), "missing inventory offer");
+    await page.press("Back");
+    await page.press("Deployables");
+    await page.at("app");
+    ok(!page.find("Open Deployables"), "site launch without inventory");
+  } finally {
+    await page.stop();
+  }
+});
+
+test("MI3 selects only the reviewed record fields for other campaign, branding and fleet reads", async () => {
+  const name = "Visible name";
+  const hidden = "private attribute";
+  const ordinary = rows({ id: "chosen", name, hidden });
+  for (const [appID, operation, kind, answer] of [
+    ["campaigns", "audiences", "audience", ordinary],
+    ["campaigns", "journeys", "journey", ordinary],
+    ["campaigns", "senderIdentitiesForAccount", "sender", rows({ id: "chosen", fromName: name, email: hidden })],
+    ["branding", "brandKitList", "kit", rows({ kitId: "chosen", name, revision: hidden })],
+    ["fleet", "fleetMachines", "machine", rows({ machines: [{ agent: { ID: "chosen" }, name, owner: hidden }] })],
+  ] as const) {
+    const app = summary(appID, "Tools");
+    const list = {
+      ...listTask,
+      operation,
+      subject: "item",
+      effect: "List items.",
+      channel: appID === "campaigns" ? "query" : "builtin",
+    };
+    const page = navigatorAt({
+      myApps: catalogue([app]),
+      appForMe: (args) => described(app, args.recordId ? [list, offer("edit", kind)] : [list]),
+      [operation]: answer,
+    });
+    try {
+      await page.press("Tools");
+      await page.press("Item");
+      await page.press("List items");
+      await page.at("records");
+      ok(!page.host.textContent?.includes(hidden), "unreviewed fields for " + operation);
+      await page.press(name);
+      await page.at("record");
+      ok(page.find("Edit"), "missing selection for " + operation);
+      ok(
+        page.api.calls.some((c) => c.includes('recordId: "chosen"') && c.includes('recordType: "' + kind + '"')),
+        "wrong reference",
+      );
+      ok(!page.api.calls.some((c) => c.includes(hidden)), "private attribute in call");
+    } finally {
+      await page.stop();
+    }
+  }
 });

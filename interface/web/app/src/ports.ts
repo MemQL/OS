@@ -102,7 +102,7 @@ export interface ApiPort {
   /** Runs `builtin <name>(<args>)`. */
   call(name: string, args?: Record<string, string | number>): Promise<ApiOutcome>;
   /** Runs `query <name>`. */
-  query(name: string): Promise<ApiOutcome>;
+  query(name: string, args?: Record<string, string | number>): Promise<ApiOutcome>;
 }
 
 export interface Ports {

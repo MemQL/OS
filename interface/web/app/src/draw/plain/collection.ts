@@ -57,6 +57,7 @@ export function makeList(
   const element = el("section", "mi-collection");
   element.dataset.role = "collection";
   element.setAttribute("aria-label", c.label);
+  const heading = c.heading ? [el("h2", "mi-collection-heading", c.label)] : [];
   // The focus comes here when the item whose control had it is gone.
   element.tabIndex = -1;
   const ul = el("ul", "mi-items");
@@ -157,7 +158,7 @@ export function makeList(
       if (ul.children[at] !== card.li) ul.insertBefore(card.li, ul.children[at] ?? null);
     });
     const shown = items.length ? ul : empty;
-    if (element.firstElementChild !== shown) element.replaceChildren(shown);
+    if (element.lastElementChild !== shown) element.replaceChildren(...heading, shown);
   };
 
   return {

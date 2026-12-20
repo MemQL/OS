@@ -149,7 +149,13 @@ func TestDiscoveryActionsLive(t *testing.T) {
 			}
 		}
 	}
+	scope := func() string { return navigationScope(t, discoveryRead(t, ctx, developer, "myApps", nil)) }
+	prior := scope()
 	undo := grant("app:fleet/manage")
+	allowed := scope()
+	if prior == allowed {
+		t.Error("grant did not invalidate navigation")
+	}
 	granted := discovered(t, ctx, developer, fleet)
 	for _, id := range []string{"read", "models", "limits"} {
 		if granted["fleetSettings."+id].ID == "" {
@@ -158,6 +164,9 @@ func TestDiscoveryActionsLive(t *testing.T) {
 	}
 	developer.mustRows(t, ctx, "fleetSettings", call(t, "builtin fleetSettings", fm{"limits": fm{"perPerson": 5}}))
 	undo()
+	if scope() == allowed {
+		t.Error("revoked navigation scope remained valid")
+	}
 	if strings.Contains(discoveryRead(t, ctx, developer, "appForMe", fleet), "fleetSettings") {
 		t.Error("revoked settings still offered")
 	}

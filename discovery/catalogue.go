@@ -140,6 +140,9 @@ type Description struct {
 	Tasks      []Task   `json:"tasks"`
 }
 type Answer struct {
+	// Scope stays stable across destinations and changes with the verified
+	// session, account or grants. It is a cache boundary, never authority.
+	Scope    string       `json:"scope"`
 	Reviewed []string     `json:"reviewed,omitempty"`
 	Version  int          `json:"version"`
 	Revision string       `json:"revision"`
@@ -423,7 +426,13 @@ func Read(ctx context.Context, e *memql.MemQLEngine, op string, args map[string]
 		return denied, err
 	}
 	claims, _ := auth.ClaimsFromContext(ctx)
-	data, err := json.Marshal([]any{s.Person, s.Account.AccountID, s.Revision, claims["iss"], claims["sid"], target, answer})
+	identity, err := json.Marshal([]any{"navigation-v1", s.Person, s.Account.AccountID, s.Account.Role, s.Role, s.Revision, claims["iss"], claims["sid"]})
+	if err != nil {
+		return denied, err
+	}
+	scope := sha256.Sum256(identity)
+	answer.Scope = hex.EncodeToString(scope[:])
+	data, err := json.Marshal([]any{target, answer})
 	if err != nil {
 		return denied, err
 	}

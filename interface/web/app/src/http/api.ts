@@ -191,6 +191,6 @@ export function httpApi(
 
   return {
     call: async (name, args) => run(render("builtin", name, args)),
-    query: async (name) => run(render("query", name)),
+    query: async (name, args) => run(render("query", name, args)),
   };
 }

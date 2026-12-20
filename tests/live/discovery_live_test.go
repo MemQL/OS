@@ -34,6 +34,15 @@ func discoveryDenied(t *testing.T, ctx context.Context, p *livePerson, name stri
 	}
 }
 
+func navigationScope(t *testing.T, raw string) string {
+	t.Helper()
+	var answer struct{ Scope string }
+	if json.Unmarshal([]byte(raw), &answer) != nil || len(answer.Scope) != 64 || strings.Trim(answer.Scope, "0123456789abcdef") != "" {
+		t.Fatal("no opaque navigation scope")
+	}
+	return answer.Scope
+}
+
 func TestAppDiscoveryLive(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
@@ -59,6 +68,7 @@ func TestAppDiscoveryLive(t *testing.T) {
 	if strings.Contains(apps, "commerce") {
 		t.Fatal("sales app offered without business authority")
 	}
+	scope := navigationScope(t, apps)
 	if apps != discoveryRead(t, ctx, owner, "myApps", nil) {
 		t.Fatal("unstable discovery")
 	}
@@ -82,6 +92,9 @@ func TestAppDiscoveryLive(t *testing.T) {
 	}
 	target := map[string]any{"app": "campaigns", "recordId": "letters"}
 	before := discoveryRead(t, ctx, owner, "appForMe", target)
+	if navigationScope(t, before) != scope {
+		t.Error("record selection changed scope")
+	}
 	if strings.Contains(before, "campaignSaveAudience.edit") {
 		t.Fatal("offered missing record")
 	}
@@ -241,6 +254,9 @@ func TestAppDiscoveryLive(t *testing.T) {
 	if strings.Contains(identityTasks, `"operation":"ownership"`) {
 		t.Fatal("viewer inherited owner controls")
 	}
+	if navigationScope(t, seen) == scope {
+		t.Error("reused another session’s scope")
+	}
 	if seen == apps || strings.Contains(seen, "commerce") || strings.Contains(seen, "campaigns") {
 		t.Fatal("inherited another person's catalogue")
 	}
@@ -338,6 +354,9 @@ func TestDiscoverySwitchLive(t *testing.T) {
 	}
 	if strings.Contains(discoveryRead(t, ctx, owner, "appForMe", who), "identity.directory") {
 		t.Error("cluster administration crossed account switch")
+	}
+	if navigationScope(t, before) == navigationScope(t, discoveryRead(t, ctx, owner, "myApps", nil)) {
+		t.Error("reused scope after account switch")
 	}
 	if before == discoveryRead(t, ctx, owner, "myApps", nil) {
 		t.Error("account change reused catalogue")

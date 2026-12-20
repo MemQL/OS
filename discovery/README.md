@@ -88,3 +88,25 @@ Wholesale intake and Interface store cases use disposable databases and require 
 They check registration coverage, membership, changes to ownership, enabled
 providers, selected records, store placement and revocation. The local
 development pair uses an explicit Go workspace until the Engine pin advances.
+
+## Shared navigation
+
+`myApps` and `appForMe` return an opaque `scope` alongside each answer's
+`revision`. Compare scopes across pages to discard old navigation when a
+session, account, role or grant changes. A matching value grants no rights.
+Read the destination and its current choices again on every traversal.
+
+The signed-in Interface adds the directory to Home when drawing it. Saved
+Home versions keep their existing identities. App pages group the offered
+tasks by subject. A selected record adds only its own choices. Changes with
+consequences and protected workflows get separate destinations. The shared
+pages show effects and titles. A dedicated handler owns any subsequent action,
+including its authorization, inputs and confirmation.
+
+An unfamiliar app can use the same hierarchy without a new screen. To enable
+a record picker, review the provider, operation, channel, current-account
+arguments, output fields, identifier and cursor in
+`interface/web/app/src/flow/destinations.ts`. No operation is executed on the
+strength of a task description. The browser history entry contains only a
+random visit key and a position. Return state stays in memory and is discarded
+on exit or scope change.
