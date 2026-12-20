@@ -88,6 +88,12 @@ After saving terms and the MAP policy, choose **Require manual verification** to
 
 Changes are off when `MEMQL_GENERATED_CHANGES` is off. Keep this reader and the wholesale decision handler together on all nodes. An older handler would ignore the manual approval rule. Reopen a stale review to see the latest store binding, documents and actions before trying again.
 
+### Work through merchant priorities
+
+**Wholesale priorities** gives a merchant with the decision grant one next step per open application. It covers the latest 1,000 submissions for the active store. Removal checks come first, followed by setup checks, staff follow-up and application review. A failed check takes priority within its group. Each group starts with the oldest application. A missing terms check can return after a document changes. When the required evidence is complete, the next read advances the application to the next task or drops it from this list.
+
+Use **Next** for the next 25 tasks and **First** to start over. Open a task to check the current evidence and confirm a permitted action. If the task has changed since the previous page, reopen the queue. The queue does not change store access or contact applicants.
+
 ### Find applications by stage
 
 Open **Wholesale applications**. **All applications** keeps the original newest-first list and access to older pages. Merchants with the decision grant can choose a **Stage**. **Ready for review** lists undecided submissions oldest first with their wait at the last read. **Approved**, **Rejected** and **Revoked** show the latest submissions first. An approval and a verified grant of buyer access are separate facts.
@@ -113,8 +119,11 @@ Reviews default to off. Exercise the schema twice in a disposable database, then
 
 The sites node needs its own `MEMQL_PRODUCT_REVIEWS=on` for public reading. Receiving reviews also requires `MEMQL_REVIEW_LINKS=on`. Before enabling intake, arrange a trusted paid-order source, suppression checks, a delivery process and an approved retention and erasure process. Do not log query strings. There is no sender, paid-order reader, image handling or import job here. No public or administrative endpoint issues links.
 
+The isolated `reviewdue` preview tests eligibility using synthetic orders. It checks a three-day catch-up window after the requested delay (14 days by default), deduplicates products and subscription deliveries, and requires a current suppression check. It separates known failed attempts with recoverable, unexpired links from uncertain receipts that need reconciliation. It returns only counts. No production route runs this preview, issues links or sends requests.
+
 The request record binds one opaque paid-line digest to its account, website, store, product and issue time. Store only the SHA-256 digest of a random 32-byte base64url token. A verified request accepts edits for 30 days from issue until publication or removal. Editing a declined review returns changed text to the waiting queue. A submitted request for the same product supplies verified buyer evidence. The draft read is private. Submitted contact addresses are discarded.
 
+- **Review priorities** is for merchant moderators. It shows unresolved flags first, then correction requests, then reviews awaiting a decision. Each review appears once. Ordering within each group starts with the oldest task and ignores ratings. Open the current revision to record a decision or resolve a follow-up. A visibility change alone leaves flags open. Resolve a waiting review’s flag and it returns to the moderation group. If the previous page changed, restart from the first page.
 - **Waiting for review** shows the oldest submissions first and their age at the last read. **Published reviews** and **All product reviews** use newest submission first. The totals cover all pages for the current account, website and store. Rows show a headline when available, the product, rating when supplied, and submission time. Open a review to see the full text.
 - **Declined reviews** and **Removed reviews** list the newest submissions first. Purchase verification requires a submitted, verified request linked to that review in the current account, website and store.
 - **Review follow-up** lists open flags and correction requests, oldest first. Changing visibility leaves the follow-up open. Check the decision history before choosing **Resolve follow-up**. Resolution records a decision and keeps visibility unchanged. An edit starts a new revision and leaves earlier flags in the decision log.

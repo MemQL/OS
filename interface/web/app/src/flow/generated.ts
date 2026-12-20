@@ -726,7 +726,8 @@ export function generatedFlow(
               items.push({
                 id: ":pages",
                 label: spec.label,
-                says: spec.oldestFirst || selectedStage?.oldestFirst ? { older: "Newer", newest: "Oldest" } : { older: "Older", newest: "Newest" },
+                says: spec.priorityFirst ? { older: "Next", newest: "First" } :
+                  spec.oldestFirst || selectedStage?.oldestFirst ? { older: "Newer", newest: "Oldest" } : { older: "Older", newest: "Newest" },
                 off: ["choose", ...(!more ? ["older"] : []), ...(!anchor ? ["newest"] : [])],
               });
             }

@@ -36,7 +36,21 @@ func TestReviewManagementSections(t *testing.T) {
 		}
 	}
 	check(true)
+	work := func(want bool) {
+		page, err := r.one(context.Background(), "v1:accounts:account:self", "web", "")
+		if err != nil || strings.Contains(fmt.Sprint(page["sections"]), "reviewWork") != want {
+			t.Fatal("moderator scope", err)
+		}
+	}
+	work(false)
+	r.moderator = "merchant"
+	r.recheckReview = func(context.Context, map[string]any, string, bool) error { return nil }
+	work(true)
+	if search, err := reviewSearch("reviewWork", "", " Item "); err != nil || search != "Item" {
+		t.Fatal("work search")
+	}
 	s["status"] = "archived"
+	work(false)
 	check(false)
 	s["status"] = "live"
 	r.reviews = nil

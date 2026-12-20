@@ -119,7 +119,26 @@ func checkReviewManagement(t *testing.T, ctx context.Context, db *sql.DB, site s
 			t.Fatal("replayed moderation")
 		}
 	}
-	apply(command("reviews", "askToFix.unrelated"))
+	prioritized := func(label, duplicate string) {
+		t.Helper()
+		v := read("reviewWork", "")
+		records := v["records"].([]any)
+		seen := 0
+		for _, row := range records {
+			if row.(map[string]any)["id"] == "focus" {
+				seen++
+			}
+		}
+		if seen != 1 || records[0].(map[string]any)["id"] != "focus" ||
+			!strings.Contains(fmt.Sprint(records[0]), label) || strings.Contains(fmt.Sprint(v), "private-text") {
+			t.Fatal("review task order, deduplication or privacy", label)
+		}
+		if strings.Contains(fmt.Sprint(read("reviewWork", "focus")["records"]), duplicate) {
+			t.Fatal("duplicate action", duplicate)
+		}
+	}
+	apply(command("reviewWork", "askToFix.unrelated"))
+	prioritized("Check the correction", "askToFix.")
 	row := read("reviewFollowup", "")
 	if len(row["records"].([]any)) != 1 || strings.Contains(fmt.Sprint(row), "private-text") || !strings.Contains(fmt.Sprint(row["records"]), "correction") {
 		t.Fatal("unsafe or missing attention row")
@@ -130,12 +149,17 @@ func checkReviewManagement(t *testing.T, ctx context.Context, db *sql.DB, site s
 	if !refused("deployableChange", wrong) {
 		t.Fatal("unsupported operands accepted")
 	}
-	apply(command("reviews", "escalate"))
+	apply(command("reviewWork", "escalate"))
+	prioritized("Investigate the flag", "id:escalate ")
 	if !refused("deployableChange", stale) {
 		t.Fatal("stale follow-up confirmation")
 	}
 	apply(command("reviews", "declineReview.unrelated"))
+	prioritized("Investigate the flag", "id:escalate ")
 	apply(command("reviewFollowup", "resolveFollowup"))
+	if !refused("deployableSection", map[string]any{"accountId": "self", "siteId": site, "section": "reviewWork", "selection": "focus"}) {
+		t.Fatal("completed task still offered")
+	}
 	if len(read("reviewFollowup", "")["records"].([]any)) != 0 {
 		t.Fatal("closed follow-up still listed")
 	}
@@ -148,5 +172,8 @@ func checkReviewManagement(t *testing.T, ctx context.Context, db *sql.DB, site s
 	}
 	if len(read("reviewFollowup", "")["records"].([]any)) != 0 {
 		t.Fatal("attention carried across revisions")
+	}
+	if !strings.Contains(fmt.Sprint(read("reviewWork", "focus")["facts"]), "Moderate the review") {
+		t.Fatal("new text did not return to moderation")
 	}
 }

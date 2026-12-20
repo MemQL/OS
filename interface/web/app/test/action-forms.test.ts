@@ -14,7 +14,7 @@ const existing = "Current document\n" + "Line one.\n".repeat(9) + "Final line.";
 const reference = "Case-01.test";
 const documents = ["publishTerms","publishMapPolicy","publishPriceSheet"];
 const attestations = ["recordTerms","recordFollowUp","followUpFailed"];
-const reviewLists = ["reviewFollowup","declinedReviews","removedReviews"];
+const reviewLists = ["reviewWork","reviewFollowup","declinedReviews","removedReviews"];
 const scope = {accountId:"self", siteId:"web"};
 
 async function controls(width:number,section:string,operation:string,detail=false) {
@@ -119,7 +119,7 @@ test("read-only document facts stay fully readable in compact tiles",async()=>{
 });
 
 test("evidence forms require a non-contact reference on the exact inspected record",async()=>{
-  for(const section of ["applications","accessPending","accessFailed"]) for(const operation of attestations){
+  for(const section of ["applications","wholesaleWork","accessPending","accessFailed"]) for(const operation of attestations){
     const {click,host,flow,writes,close}=await controls(375,section,operation,true);
     try{
       await click("choose",operation);
@@ -159,6 +159,16 @@ test("generated review queues, readiness and fieldless changes remain reviewable
       same(writes,[render("builtin","deployableChange",{...scope,section,...(detail?{selection:"item"}:{}),operation,revision:detail?"inspected":"initial"})],"confirmed offered choice");
     }finally{close()}
   }
+});
+
+test("priority queues use neutral page labels across different kinds of work",async()=>{
+  const {click,host,close}=await controls(375,"reviewWork","resolveFollowup",true);
+  try{
+    await click("parent");
+    same(host.querySelector('[data-item-action="older"]')?.textContent,"Next","continue in priority order");
+    await click("older",":pages");
+    same(host.querySelector('[data-item-action="newest"]')?.textContent,"First","restart the queue");
+  }finally{close()}
 });
 
 test("follow-up search and ordered pages lead to the selected reason and exact revision",async()=>{
