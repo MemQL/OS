@@ -16,7 +16,7 @@ func reviewSearch(section, selection string, value any) (string, error) {
 	}
 	term, ok := value.(string)
 	switch section {
-	case "reviews", "waitingReviews", "publishedReviews", "reviewLog":
+	case "reviews", "waitingReviews", "publishedReviews", "declinedReviews", "removedReviews", "reviewFollowup", "reviewLog":
 	default:
 		return "", memql.ErrInvalidArgument
 	}

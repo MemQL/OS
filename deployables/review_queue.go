@@ -26,6 +26,10 @@ func reviewQueue(ctx context.Context, db *sql.DB, v *operationPage, filter revie
 		state, comparison, order = "waiting", ">", "ASC"
 	case "publishedReviews":
 		state = "published"
+	case "declinedReviews":
+		state = "declined"
+	case "removedReviews":
+		state = "removed"
 	}
 	// The only SQL fragments interpolated here are the two order constants.
 	query := "SELECT review_id,product,title,state,rating,submitted FROM deployables_reviews WHERE " + reviewScope + reviewMatch +

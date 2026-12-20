@@ -25,6 +25,7 @@ type inventoryReader struct {
 	hosted         func(context.Context, pipelines.SourceTracking, map[string]any) (pipelines.HostedReview, error)
 	reviews        *sql.DB
 	moderator      string
+	recheckReview  func(context.Context, map[string]any, string, bool) error
 	applications   func(context.Context, string, string, string, string) ([]map[string]any, string, error)
 	history        func(context.Context, string, string) ([]map[string]any, string, error)
 	owner          bool
@@ -112,6 +113,7 @@ func (p *publisher) inventoryCall(op string) func(context.Context, map[string]an
 			r.reviews = p.reviewDB()
 			if ac, ok := auth.AccessFromContext(ctx); ok && ac != nil && !auth.IsClusterOperator(ac.Role) && p.capable(ctx, account, "update", "data") {
 				r.moderator = memql.BareShortId(user)
+				r.recheckReview = r.reviewWriteCheck(e, account, user)
 			}
 		}
 		var data any
@@ -284,7 +286,7 @@ func (r inventoryReader) one(ctx context.Context, account, id, metric string) (m
 	}
 	sections := []string{"release"}
 	if _, ok := reviewStore(s); ok && r.reviews != nil {
-		sections = append(sections, "waitingReviews", "publishedReviews", "reviews", "reviewLog")
+		sections = append(sections, "waitingReviews", "reviewFollowup", "publishedReviews", "declinedReviews", "removedReviews", "reviews", "reviewLog", "reviewSettings")
 	}
 	if b, _ := s["binding"].(map[string]any); r.wholesale && siteText(b, "storeId") != "" {
 		sections = append(sections, "wholesale", "applications")

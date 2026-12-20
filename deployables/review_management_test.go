@@ -1,0 +1,105 @@
+package deployables
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"strings"
+	"testing"
+)
+
+func TestReviewManagementSections(t *testing.T) {
+	s := map[string]any{"id": "v1:deployables:site:web", "accountId": "v1:accounts:account:self", "kind": "shopify_storefront", "status": "live", "binding": map[string]any{"storeId": "store"}}
+	r := inventoryReader{reviews: new(sql.DB), can: func(key string) bool { return key == partPrefix+"reviews" }, read: func(_ context.Context, query string, _ map[string]any) ([]map[string]any, error) {
+		if query == "siteById" {
+			return []map[string]any{s}, nil
+		}
+		if query != "customDomainsForSite" {
+			t.Fatal("unexpected lookup")
+		}
+		return nil, nil
+	}}
+	check := func(want bool) {
+		t.Helper()
+		v, err := r.one(context.Background(), "v1:accounts:account:self", "web", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, section := range []string{"reviewSettings", "reviewFollowup", "declinedReviews", "removedReviews"} {
+			if strings.Contains(fmt.Sprint(v["sections"]), section) != want {
+				t.Fatal("wrong section visibility", section)
+			}
+			_, err := reviewSearch(section, "", "term")
+			if (err == nil) != (section != "reviewSettings") {
+				t.Fatal("wrong search capability", section)
+			}
+		}
+	}
+	check(true)
+	s["status"] = "archived"
+	check(false)
+	s["status"] = "live"
+	r.reviews = nil
+	check(false)
+}
+
+func TestReviewReasonParity(t *testing.T) {
+	reasons := "spam_or_advertising,profanity,harassing_or_obscene,discriminatory,personal_information,defamatory,false_or_dangerous,believed_fake,unrelated,confidential,undisclosed_connection"
+	for _, tc := range []struct {
+		state, act, want string
+		approver         bool
+	}{
+		{"waiting", "declineReview", reasons, false}, {"waiting", "askToFix", reasons, false},
+		{"published", "removeReview", reasons + ",reviewer_request", true}, {"published", "removeReview", "", false},
+	} {
+		var got []string
+		for _, option := range reviewChoices(tc.state, tc.approver) {
+			if option.action == tc.act {
+				got = append(got, option.reason)
+			}
+		}
+		if strings.Join(got, ",") != tc.want {
+			t.Fatal("wrong review reasons", tc.act)
+		}
+	}
+	if len(reviewReason) != 12 {
+		t.Fatal("unexpected withholding rationale")
+	}
+}
+
+func TestReviewPolicyAuthority(t *testing.T) {
+	r := inventoryReader{moderator: "merchant", can: func(key string) bool { return key == partPrefix+"publish" || key == partPrefix+"reviews" }}
+	if !r.canHideReviews("merchant", true) {
+		t.Fatal("authorized approver missing")
+	}
+	if r.canHideReviews("merchant", false) || r.canHideReviews("other", true) || r.canHideReviews("", true) {
+		t.Fatal("wrong policy or actor")
+	}
+	r.can = func(key string) bool { return key == partPrefix+"reviews" }
+	if r.canHideReviews("merchant", true) {
+		t.Fatal("missing publish authority")
+	}
+	r.moderator = ""
+	if r.canHideReviews("", true) {
+		t.Fatal("reader allowed to change display")
+	}
+}
+
+func TestFollowupResolutionIsSeparateFromVisibility(t *testing.T) {
+	for _, state := range []string{"waiting", "published", "removed", "declined"} {
+		for _, open := range []bool{true, false} {
+			got := 0
+			for _, c := range reviewManagementChoices(state, false, open) {
+				if c.action == "resolveFollowup" {
+					got++
+					if c.next != state || c.reason != "" {
+						t.Fatal("follow-up changed review state")
+					}
+				}
+			}
+			if got != 0 && !open || got != 1 && open {
+				t.Fatal("wrong follow-up choices", state, open)
+			}
+		}
+	}
+}

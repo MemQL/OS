@@ -426,6 +426,11 @@ func TestWholesaleIntakeLive(t *testing.T) {
 	if len(filtered("publishedReviews", "indigo", nil)["records"].([]any)) != 0 {
 		t.Fatal("wrong publication queue")
 	}
+	checkReviewManagement(t, ctx, db, siteID, person, sections, func(op string, args map[string]any) bool {
+		_, err := member.queries.ExecuteNamed(ctx, op, call(t, "builtin "+op, args))
+		return err != nil
+	})
+
 	t.Run("buyer review link", func(t *testing.T) { checkReviewLinks(t, ctx, db, public, host, person) })
 	decide := func(action string) {
 		page := person("deployableSection", review)

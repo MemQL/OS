@@ -94,7 +94,14 @@ func checkReviewLinks(t *testing.T, ctx context.Context, db *sql.DB, public, hos
 	if a.code != 200 || !strings.Contains(string(a.body), "verifiedBuyer") || !strings.Contains(string(a.body), "Second draft") || strings.Contains(string(a.body), "@") {
 		t.Fatal("published verification")
 	}
-	if _, err := db.ExecContext(ctx, "UPDATE deployables_reviews SET title='Updated' WHERE product=$1", product); err != nil {
+	if _, err := db.ExecContext(ctx, "UPDATE deployables_reviews SET product='different' WHERE product=$1", product); err != nil {
+		t.Fatal(err)
+	}
+	draft(key, product, 422, "link_invalid")
+	if panel := person("deployableSection", item); strings.Contains(fmt.Sprint(panel["facts"]), "Verified purchase request submitted") {
+		t.Fatal("buyer verification followed a product change")
+	}
+	if _, err := db.ExecContext(ctx, "UPDATE deployables_reviews SET product=$1 WHERE review_id=$2", product, id); err != nil {
 		t.Fatal(err)
 	}
 	draft(key, product, 422, "link_used")
