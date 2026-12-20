@@ -114,6 +114,10 @@ export function generatedFlow(
   let removing = false;
   const groups = new Map<string, Item[]>();
   let choosing = false;
+  const availableSections = new Set<string>();
+  let related: { section: string; selection: string } | undefined;
+  let returnTo: { section: string; selection: string; anchor: string } | undefined;
+  let subject = "";
   const commands = new Map<string, Item>();
   const links = new Map<string, string>();
   let id = "",
@@ -227,11 +231,17 @@ export function generatedFlow(
       let page: Page;
       let section = category,
         detail = selection;
-      if (does === "choose" && at === "section" && item && state.items?.some((x) => x.id === item)) {
+      if (does === "choose" && at === "section" && item === ":related" && related && state.items?.some(x=>x.id===item)) {
+        returnTo = {section:category, selection, anchor};
+        section = related.section;
+        detail = related.selection;
+        anchor = "";
+      } else if (does === "choose" && at === "section" && item && state.items?.some((x) => x.id === item)) {
         const group = groups.get(item);
         if (group) {
           choosing = true;
-          core.show({items:group, facts:{...state.facts, category:"Choose a reason"}});
+          const items = subject ? [{id:":subject",label:"Selected record",note:subject,off:["choose","older","newest"]},...group] : group;
+          core.show({items, facts:{...state.facts, category:"Choose a reason"}});
           core.go("section");
           return;
         }
@@ -256,7 +266,7 @@ export function generatedFlow(
           const editor = model.editors.find((x) => x.id === pending);
           const choosingStore=editor && !editor.pair && editor.kind!=="domain";
           if(choosingStore && !destinations.length) return;
-          core.show({ options:choosingStore ? {entry:destinations} : {}, facts: { hostname: state.facts?.hostname ?? "", change: action.label, effect: action.note ?? "" }, items: [], off:["another"], heldFields:[] });
+          core.show({ options:choosingStore ? {entry:destinations} : {}, facts: { hostname: state.facts?.hostname ?? "", ...(subject ? {subject} : {}), change: action.label, effect: action.note ?? "" }, items: [], off:["another"], heldFields:[] });
           core.go(editor ? (editor.pair ? "edit" : editor.kind === "domain" ? "domain" : "value") : "review",undefined,editor?.pair ? {mode:"set",field:"",entry:""} : {});
           return;
         }
@@ -341,10 +351,15 @@ export function generatedFlow(
       } else if (at === "section" && !selection && model.sections.some(s=>s.id===category && s.detail) && ((does==="older" && more) || (does==="newest" && anchor))) {
         anchor=does==="older" ? more : "";
         page="section";
-      } else if (does === "choose" && at === "section" && detail !== selection) page = "section";
+      } else if (does === "choose" && at === "section" && (detail !== selection || section !== category)) page = "section";
       else if (does === "parent" && at === "section") {
         page = detail ? "section" : "details";
-        if (!choosing) detail = "";
+        if (!choosing && returnTo) {
+          section = returnTo.section;
+          detail = returnTo.selection;
+          anchor = returnTo.anchor;
+          returnTo = undefined;
+        } else if (!choosing) detail = "";
       } else if (does === "cancel" && (at === "review" || at === "edit" || at === "value" || at === "domain")) page = "section";
       else if (does === "apply" && at === "review" && pending && revision) page = "details";
       else if ((does === "measure" && at === "details") || (does === "health" && audience && !state.off?.includes("health"))) {
@@ -385,6 +400,12 @@ export function generatedFlow(
         records=[];
         choosing = false;
         groups.clear();
+        related = undefined;
+        subject = "";
+        if (page !== "section") {
+          availableSections.clear();
+          returnTo = undefined;
+        }
         productKeys.clear();
         rankings = null;
         trends.clear(); comparisons.clear();
@@ -507,7 +528,10 @@ export function generatedFlow(
           const items: Item[] = [];
           if (page === "details") {
             placements=report.placements.map(p=>p.id).filter(p=>Array.isArray(row.reportPlacements)&&row.reportPlacements.includes(p));
-            for (const s of model.sections) if (Array.isArray(row.sections) && row.sections.includes(s.id)) items.push({ id: s.id, label: s.label });
+            for (const s of model.sections) if (Array.isArray(row.sections) && row.sections.includes(s.id)) {
+              availableSections.add(s.id);
+              items.push({ id: s.id, label: s.label });
+            }
           } else if (page === "section") {
             const spec = model.sections.find((s) => s.id === section);
             if (!spec || row.section !== section || !valid(row.revision)) return fail("refused");
@@ -548,6 +572,15 @@ export function generatedFlow(
                   groups.get(id)!.push(option);
                 } else items.push(option);
               }
+            }
+            if (detail && typeof row.subject === "string") subject = row.subject;
+            // Only a declared destination offered on the same record can
+            // receive the key. Reopen it through the usual authorized read.
+            if (detail && row.related && spec.relatedSection && availableSections.has(spec.relatedSection)) {
+              const record = row.related as Partial<Item>;
+              if (!valid(record.id) || typeof record.label !== "string" || typeof record.note !== "string") return fail("failed");
+              related = {section:spec.relatedSection, selection:record.id};
+              items.push({id:":related",label:record.label,note:record.note,off:["older","newest"],says:{choose:"Open"}});
             }
             if (spec.detail && !detail && (more || anchor)) {
               items.push({

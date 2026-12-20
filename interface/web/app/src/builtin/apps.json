@@ -119,7 +119,7 @@
           { "id": "askToFix", "label": "Record requested correction" },
           { "id": "removeReview", "label": "Remove review" }
         ] },
-      { "id": "reviewLog", "label": "Review decision log", "detail": "Decision record" },
+      { "id": "reviewLog", "label": "Review decision log", "detail": "Decision record", "relatedSection": "reviews" },
       { "id": "applications", "label": "Wholesale applications", "detail": "Application review" },
       { "id": "accessPending", "label": "Pending buyer access checks", "detail": "Application review" },
       { "id": "accessFailed", "label": "Failed buyer access checks", "detail": "Application review" },

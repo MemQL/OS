@@ -24,6 +24,8 @@ import (
 // Only the display projection crosses the wire. The statement and all its
 // operands come from fresh authorized rows, including on confirmation.
 type operationPage struct {
+	Related  *inventoryRecord  `json:"related,omitempty"`
+	Subject  string            `json:"subject,omitempty"`
 	Watch    bool              `json:"watch,omitempty"`
 	Next     string            `json:"next,omitempty"`
 	ID       string            `json:"id"`

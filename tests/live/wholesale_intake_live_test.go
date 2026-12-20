@@ -241,6 +241,10 @@ func TestWholesaleIntakeLive(t *testing.T) {
 	if rr := sections("reviews")["records"].([]any); len(rr) != 1 || strings.Contains(fmt.Sprint(rr), "feedback") {
 		t.Fatal("review list scope")
 	}
+	waiting := sections("waitingReviews")
+	if rows, facts := fmt.Sprint(waiting["records"]), fmt.Sprint(waiting["facts"]); !strings.Contains(rows, "4 of 5") || !strings.Contains(rows, "Waiting") || strings.Contains(rows, "Reader") || strings.Contains(rows, "feedback") || !strings.Contains(facts, "1 waiting") || !strings.Contains(facts, "1 total") {
+		t.Fatal("queue counts or scoped projection")
+	}
 	if panel := generated("deployableSection", item); len(panel["records"].([]any)) != 0 {
 		t.Fatal("operator can moderate")
 	}
@@ -270,6 +274,9 @@ func TestWholesaleIntakeLive(t *testing.T) {
 	published(false)
 	mod := func(action string) {
 		panel := person("deployableSection", item)
+		if !strings.Contains(fmt.Sprint(panel["subject"]), "Example feedback") || strings.Contains(fmt.Sprint(panel["subject"]), "Reader") {
+			t.Fatal("confirmation context")
+		}
 		if !strings.Contains(fmt.Sprint(panel["facts"]), "Example feedback") {
 			t.Fatal("review text missing")
 		}
@@ -292,13 +299,20 @@ func TestWholesaleIntakeLive(t *testing.T) {
 	if len(sections("waitingReviews")["records"].([]any)) != 0 || len(sections("publishedReviews")["records"].([]any)) != 1 {
 		t.Fatal("review state filtering")
 	}
+	audit := maps.Clone(item)
+	audit["section"] = "reviewLog"
 	if rr := sections("reviewLog")["records"].([]any); len(rr) != 2 || !strings.Contains(fmt.Sprint(rr), "Publish review") {
 		t.Fatal("missing audit log")
 	} else {
-		audit := maps.Clone(item)
-		audit["section"] = "reviewLog"
 		audit["selection"] = rr[1].(map[string]any)["id"]
 		page := person("deployableSection", audit)
+		if strings.Contains(fmt.Sprint(rr), "Reader") || strings.Contains(fmt.Sprint(rr), "feedback") || !strings.Contains(fmt.Sprint(rr), "sample") || !strings.Contains(fmt.Sprint(sections("reviewLog")["facts"]), "2 decisions") {
+			t.Fatal("decision queue context")
+		}
+		related := page["related"].(map[string]any)
+		if related["id"] != "decision."+fmt.Sprint(audit["selection"]) || !strings.Contains(fmt.Sprint(related["note"]), "published") {
+			t.Fatal("decision did not resolve scoped review")
+		}
 		if !strings.Contains(fmt.Sprint(page["facts"]), "Flag for attention") || len(page["records"].([]any)) > 0 {
 			t.Fatal("decision detail")
 		}
@@ -315,6 +329,29 @@ func TestWholesaleIntakeLive(t *testing.T) {
 		t.Fatal(err)
 	}
 	published(false)
+	edited := person("deployableSection", audit)
+	if !strings.Contains(fmt.Sprint(edited["facts"]), "revision 1") || !strings.Contains(fmt.Sprint(edited["related"]), "revision 2") || !strings.Contains(fmt.Sprint(edited["related"]), "waiting") {
+		t.Fatal("prior decision and edited review were confused")
+	}
+	if rows := fmt.Sprint(sections("waitingReviews")["records"]); !strings.Contains(rows, "Edited") || strings.Contains(rows, "Reader") {
+		t.Fatal("current title")
+	}
+	linked := maps.Clone(item)
+	linked["selection"] = edited["related"].(map[string]any)["id"]
+	if p := person("deployableSection", linked); !strings.Contains(fmt.Sprint(p["subject"]), "Edited") || !strings.Contains(fmt.Sprint(p["subject"]), "revision 2") {
+		t.Fatal("fresh linked review")
+	}
+	outside := maps.Clone(linked)
+	var foreign int64
+	err = db.QueryRowContext(ctx, `INSERT INTO deployables_review_decisions(account_id,site_id,store_id,review_id,version,revision,actor,action,reason)
+ VALUES ('v1:accounts:account:self','wholesale-shop','another','two',1,1,'user-one','escalate','') RETURNING sequence_id`).Scan(&foreign)
+	if err != nil {
+		t.Fatal(err)
+	}
+	outside["selection"] = fmt.Sprintf("decision.%d", foreign)
+	if _, err := member.queries.ExecuteNamed(ctx, "deployableSection", call(t, "builtin deployableSection", outside)); err == nil {
+		t.Fatal("cross-store decision link")
+	}
 	mod("declineReview.spam_or_advertising")
 	published(false)
 	if _, err := owner.queries.ExecuteNamed(ctx, "publishedProductReviews", call(t, "builtin publishedProductReviews", map[string]any{"siteId": siteID, "storeId": liveStore, "productHandle": "sample"})); err == nil {

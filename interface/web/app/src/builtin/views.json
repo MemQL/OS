@@ -477,6 +477,10 @@
               "label": "Website"
             },
             {
+              "id": "subject",
+              "label": "Selected record"
+            },
+            {
               "id": "change",
               "label": "Change"
             },
