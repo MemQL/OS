@@ -40,6 +40,7 @@ DOCKERFILE
 # shellcheck disable=SC2154
 forward_service() {
     local service=$1 remote=$2 log="$work/forward-${namespace}-$1.log" i pid
+    : >"$log"
     "${k[@]}" port-forward --address 127.0.0.1 "service/$service" ":$remote" >"$log" 2>&1 &
     pid=$!; pids+=("$pid")
     for ((i=0; i<100; i++)); do
