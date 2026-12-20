@@ -213,6 +213,17 @@ func TestPackagePublicationLive(t *testing.T) {
 	waitVersion(b)
 	served("/release/sample.txt", http.StatusOK, sampleReleaseAsset)
 
+	t.Run("private recovery keeps the public version", func(t *testing.T) {
+		change("release", "", "recoverSandbox")
+		if got := site(); got["candidateRef"] != refB || got["bundleRef"] != refB || got["status"] != "live" {
+			t.Fatal("failed to restore sandbox from production")
+		}
+		change("history", bare(analysis["deploymentId"]), "recoverBuild")
+		if got := site(); got["candidateRef"] != refA || got["bundleRef"] != refB || got["status"] != "live" {
+			t.Fatal("old build did not remain private")
+		}
+		served("/", http.StatusOK, "revision b")
+	})
 	change("source", "", "automation")
 	if one("query packageById", map[string]any{"packageId": pid})["autoDeploy"] != false {
 		t.Fatal("automation still on")
@@ -531,6 +542,59 @@ func TestPackagePublicationLive(t *testing.T) {
 		binding, _ := row["binding"].(map[string]any)
 		if len(binding) != 0 || row["status"] != "draft" || row["candidateRef"] == nil || row["candidateRef"] == "" {
 			t.Fatal("storefront was not an unbound draft candidate")
+		}
+	})
+	t.Run("generated selective private placements", func(t *testing.T) {
+		const project = "private-placements"
+		const manifest = "formatVersion: 1\nname: pair\ndeployables:\n  - name: guide\n    path: guide\n    kind: static\n    deployment: {slug: guide}\n  - name: catalog\n    path: catalog\n    kind: shopify_storefront\n    binding: {store: placement.myshopify.com}\n    testing:\n      binding: {store: placement.myshopify.com}\n"
+		one("mutation createStore", map[string]any{"storeId": "placement", "domain": "placement.myshopify.com", "isDevelopment": true})
+		fixture.advance(t, strings.Repeat("8", 40), map[string]string{"memql-package.yaml": manifest, "guide/dist/index.html": "Guide", "catalog/dist/index.html": "Catalog"})
+		one("mutation createPackage", map[string]any{"packageId": project, "accountId": "self", "name": "pair", "sourceKind": "repo", "repoUrl": fixture.repoURL, "repoRef": "main", "credentialId": credential["credentialId"], "autoDeploy": false})
+		const op = "builtin deployablePlacement"
+		if !strings.Contains(fmt.Sprint(one(op, map[string]any{"accountId": "self"})["records"]), project) {
+			t.Fatal("unplaced source missing")
+		}
+		review := func(name string) map[string]any {
+			v := one(op, map[string]any{"accountId": "self", "selection": project})
+			if !strings.Contains(fmt.Sprint(v["records"]), name) {
+				t.Fatal("missing reviewed action", name)
+			}
+			return map[string]any{"accountId": "self", "selection": project, "operation": name, "revision": v["revision"]}
+		}
+		apply := func(name string) {
+			if one(op, review(name))["applied"] != name {
+				t.Fatal("missing acknowledgement", name)
+			}
+		}
+		apply("analyze")
+		prior := review("build")
+		apply("place.1")
+		if _, err := owner.queries.ExecuteNamed(ctx, "deployablePlacement", call(t, op, prior)); err == nil {
+			t.Fatal("stale all-placements review accepted")
+		}
+		initial := one("query sitesForPackage", map[string]any{"packageId": project})
+		if initial["status"] != "draft" || initial["hostname"] != "guide.example.test" || initial["candidateRef"] == nil || initial["candidateRef"] == "" {
+			t.Fatal("first draft missing")
+		}
+		fixture.advance(t, strings.Repeat("9", 40), map[string]string{"memql-package.yaml": manifest, "guide/dist/index.html": "Revised", "catalog/dist/index.html": "Catalog"})
+		apply("analyze")
+		apply("build")
+		result := owner.mustRows(t, ctx, "sitesForPackage", call(t, "query sitesForPackage", map[string]any{"packageId": project}))
+		if len(result) != 2 {
+			t.Fatal("missing new private placement")
+		}
+		for _, row := range result {
+			if row["status"] != "draft" || row["candidateRef"] == nil || row["candidateRef"] == "" || row["bundleRef"] != nil && row["bundleRef"] != "" {
+				t.Fatal("public placement changed")
+			}
+			if row["id"] == initial["id"] && row["candidateRef"] != initial["candidateRef"] {
+				t.Fatal("sibling was replaced")
+			}
+			for _, field := range []string{"binding", "previewBinding"} {
+				if b, _ := row[field].(map[string]any); len(b) > 0 {
+					t.Fatal("connection applied from manifest", field)
+				}
+			}
 		}
 	})
 	t.Run("generated package placement review", func(t *testing.T) {

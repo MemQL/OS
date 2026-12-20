@@ -93,7 +93,7 @@ func (r inventoryReader) promotionReview(ctx context.Context, v *operationPage, 
 	if status != "live" {
 		effect = "The site stays offline. Choose Go live separately to start serving this version."
 	}
-	sandbox := "Publishing clears the private sandbox candidate. To reopen the sandbox, stage another build."
+	sandbox := "Publishing clears the private sandbox candidate. To reopen the sandbox, restore it from production or stage another build."
 	v.fact("After publishing", effect+" "+sandbox)
 	v.fact("Recovery", recovery)
 	note := previous + " on " + destination + ". " + effect + " " + sandbox + " " + recovery

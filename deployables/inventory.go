@@ -145,6 +145,18 @@ func (p *publisher) inventoryCall(op string) func(context.Context, map[string]an
 				}
 				data = out
 			}
+		case "placement":
+			var page *operationPage
+			page, err = r.placement(ctx, account, args)
+			if err == nil {
+				if err := failures.Err(); err != nil {
+					return nil, err
+				}
+				data = page
+				if args["operation"] != nil || args["revision"] != nil {
+					data, err = page.apply(ctx, args, p)
+				}
+			}
 		case "source":
 			if err := failures.Err(); err != nil {
 				return nil, err

@@ -112,7 +112,7 @@
           "actions": [
             {
               "id": "register",
-              "label": "Add repository",
+              "label": "Repositories",
               "weight": "secondary",
               "does": "register"
             },
@@ -174,8 +174,8 @@
         },
         {
           "id": "repository",
-          "title": "Add repository",
-          "lead": "Use the repository address without credentials. For a private repository, select a saved connection.",
+          "title": "Repositories",
+          "lead": "Choose Package placements for an existing repository. To add one, enter the address without credentials and select a saved connection if private.",
           "facts": [
             {
               "id": "account",
@@ -230,6 +230,12 @@
               "label": "Review repository",
               "weight": "primary",
               "does": "prepare"
+            },
+            {
+              "id": "place",
+              "label": "Package placements",
+              "weight": "secondary",
+              "does": "place"
             },
             {
               "id": "cancel",

@@ -391,6 +391,10 @@ export function generatedFlow(
       } else if (does === "list" && (at === "details" || at === "statistics")) {
         page = "inventory";
         target = "";
+      } else if (does === "place" && at === "repository" && !state.off?.includes("place")) {
+        page = "section";
+        stage = search = anchor = more = detail = "";
+        section = target = model.placement.section;
       } else if (does === "explore" && at === "details" && item && state.items?.some((x) => x.id === item)) {
         page = "section";
         stage = search = anchor = more = "";
@@ -413,7 +417,8 @@ export function generatedFlow(
         page="section";
       } else if (does === "choose" && at === "section" && (detail !== selection || section !== category)) page = "section";
       else if (does === "parent" && at === "section") {
-        page = detail ? "section" : "details";
+        page = detail ? "section" : category === model.placement.section ? "inventory" : "details";
+        if (page === "inventory") target = "";
         if (!choosing && returnTo) {
           section = returnTo.section;
           detail = returnTo.selection;
@@ -421,7 +426,7 @@ export function generatedFlow(
           returnTo = undefined;
         } else if (!choosing) detail = "";
       } else if (does === "cancel" && (at === "review" || at === "edit" || at === "value" || at === "form")) page = "section";
-      else if (does === "apply" && at === "review" && pending && revision) page = "details";
+      else if (does === "apply" && at === "review" && pending && revision) page = category === model.placement.section ? "section" : "details";
       else if ((does === "measure" && at === "details") || (does === "health" && audience && !state.off?.includes("health"))) {
         page = "statistics";
         selected = state.off?.includes("health") ? visitorMetric : healthMetric;
@@ -494,7 +499,8 @@ export function generatedFlow(
         if (mine.kind !== "rows" || mine.rows.length !== 1) return fail(mine.kind);
         const accountId = accountIdOf(mine.rows);
         if (!valid(accountId) || (does !== "load" && accountId !== scope)) return fail("refused");
-        if ((registering && does !== "cancel") || (active && does === "apply")) {
+        const placing = page === "section" && section === model.placement.section;
+        if (placing || (registering && does !== "cancel") || (active && does === "apply")) {
           const accounts = mine.rows[0]?.accounts;
           if (!Array.isArray(accounts) || !accounts.some(a => a?.accountId === accountId)) return fail("refused");
         }
@@ -519,7 +525,7 @@ export function generatedFlow(
             const recent = reply.recent ?? [];
             if (!Array.isArray(recent) || recent.length > 5 || recent.some(r => !valid(r?.id) || typeof r.automatic !== "boolean"))
               return fail("refused");
-            core.show({ options: { connection }, facts: { account: accountId },
+            core.show({ off: reply.canPlace === true ? [] : ["place"], options: { connection }, facts: { account: accountId },
               items: recent.map(r => ({id: r.id, label: r.id, note: r.automatic ? "Automatic builds on" : "Automatic builds off"})) });
             return core.go("repository", undefined, { package: fields?.packageId ?? "", url: fields?.repoUrl ?? "",
               branch: fields?.repoRef ?? "", connection: fields?.connection ?? "" });
@@ -537,7 +543,7 @@ export function generatedFlow(
           if (reply.status !== "active") return fail("failed");
         }
         const args: Record<string, string> = { accountId };
-        if (page !== "inventory") args.siteId = target;
+        if (page !== "inventory" && !placing) args.siteId = target;
         if (page === "inventory" && cursor) args.after = cursor;
         if (page === "inventory" && overview !== "list") args.metric = overview;
         if (page === "section" && !detail && search) args.searchKey = search;
@@ -545,11 +551,11 @@ export function generatedFlow(
         if(page==="section" && !detail && anchor && model.sections.some(s=>s.id===section && s.detail)) args.after=anchor;
         if (page === "statistics") args.metric = source === "history" ? "history-" + selected : selected;
         if(rankingCursor)args.after=rankingCursor;
-        const part = { ...args, section, ...(detail ? { selection: detail } : {}) };
+        const part = { ...args, ...(placing ? {} : { section }), ...(detail ? { selection: detail } : {}) };
         if (does === "apply" && !registering) {
           const operation = pending;
           pending = "";
-          const change = await api.call(model.change, { ...part, operation, revision, ...inputs });
+          const change = await api.call(placing ? model.placement.operation : model.change, { ...part, operation, revision, ...inputs });
           if (!live()) return;
           if (change.kind !== "rows" || change.rows.length !== 1 || change.rows[0]?.id !== target || change.rows[0]?.applied !== operation)
             return fail(change.kind);
@@ -560,7 +566,7 @@ export function generatedFlow(
         pending = revision = "";
         const result = page==="report" ?
           await api.call(report.operation,{...args,placement,period,...(product?{product}:{})}) :
-          await api.call(model[page], page === "section" ? part : args);
+          await api.call(placing ? model.placement.operation : model[page], page === "section" ? part : args);
         if (!live()) return;
         if (result.kind !== "rows" || result.rows.length !== 1) return fail(result.kind);
         const row = result.rows[0]!;
@@ -639,7 +645,7 @@ export function generatedFlow(
           const items: Item[] = [];
           if (page === "details") {
             placements=report.placements.map(p=>p.id).filter(p=>Array.isArray(row.reportPlacements)&&row.reportPlacements.includes(p));
-            for (const s of model.sections) if (Array.isArray(row.sections) && row.sections.includes(s.id)) {
+            for (const s of model.sections) if (s.id !== model.placement.section && Array.isArray(row.sections) && row.sections.includes(s.id)) {
               availableSections.add(s.id);
               items.push({ id: s.id, label: s.label });
             }

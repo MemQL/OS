@@ -73,7 +73,14 @@ func prepareStages(pkg, defaultAccount, domain string, automatic bool, plans []p
 		s := siteStage{plan: plan, prior: byName[plan.Name], account: defaultAccount}
 		s.skip, _ = placement["skip"].(bool)
 		if expected, ok := placement["reviewedSite"].(string); ok {
-			if s.skip || s.prior == nil || reviewedSite(s.prior) != expected {
+			matches := s.prior != nil && reviewedSite(s.prior) == expected
+			if expected == "absent" {
+				// A package discovered before its first site may only create a
+				// private draft. It cannot replace a site added during review.
+				matches = s.prior == nil && !automatic && placement["target"] == "candidate" &&
+					placement["accountId"] == defaultAccount && siteText(placement, "hostname") != ""
+			}
+			if s.skip || !matches {
 				return nil, errors.New("reviewed destination changed")
 			}
 			s.reviewed = true
@@ -91,7 +98,7 @@ func prepareStages(pkg, defaultAccount, domain string, automatic bool, plans []p
 				return nil, fmt.Errorf("placement does not match existing site for %q", plan.Name)
 			}
 		} else {
-			s.placeServingStore = !automatic && plan.Kind == packages.KindStorefront
+			s.placeServingStore = !s.reviewed && !automatic && plan.Kind == packages.KindStorefront
 			if acct != "" {
 				s.account = acct
 			}
@@ -186,7 +193,7 @@ func checkPackageStage(ctx context.Context, w *memql.GuardedWrite) error {
 	return checkPackageOrigin(ctx, w.Mutation, w.Prior, w.Row())
 }
 
-// Generated staging is limited to existing destinations. If one disappears,
+// When staging a previously reviewed destination, if it disappears,
 // do not fall through to initial site creation with the manifest defaults.
 func reviewedSite(site map[string]any) string {
 	at := rowTime(site, "createdAt")

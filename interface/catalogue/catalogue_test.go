@@ -354,7 +354,7 @@ func TestGeneratedRepositoryForm(t *testing.T) {
 				}
 			}
 		case "repository":
-			if len(s.Fields) != 4 || len(s.Actions) != 2 || s.Actions[0].Does != "prepare" || s.Actions[0].Weight != "primary" || s.Actions[1].Does != "cancel" {
+			if len(s.Fields) != 4 || len(s.Actions) != 3 || s.Actions[0].Does != "prepare" || s.Actions[0].Weight != "primary" || s.Actions[1].Does != "place" || s.Actions[2].Does != "cancel" {
 				t.Fatal("expected review and cancel")
 			}
 			for i, rule := range []string{"packageId", "repoUrl", "repoRef"} {
