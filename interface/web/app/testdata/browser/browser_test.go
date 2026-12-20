@@ -50,6 +50,9 @@ func laterBundles(t *testing.T, mux *http.ServeMux) {
 			w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 			w.Write(out.JS)
 		})
+		if len(out.CSS) == 0 {
+			continue
+		}
 		mux.HandleFunc("GET /"+b.Name+".css", func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Type", "text/css; charset=utf-8")
 			w.Write(out.CSS)

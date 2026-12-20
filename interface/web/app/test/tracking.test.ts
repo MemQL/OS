@@ -1,5 +1,6 @@
 import { test, same } from "./harness";
 import { fakeApi, fakePorts, rows, settled } from "./fakes";
+import { generatedRuntime } from "../src/flow/load-generated";
 import { generatedFlow } from "../src/flow/generated";
 import { PAUSE_MS } from "../src/flow/gate";
 import apps from "../src/builtin/apps.json";
@@ -17,7 +18,7 @@ test("generated repository actions stay separate from automatic builds", async (
     }),
     deployableChange: rows({ id: "web", applied: "archiveSource" }),
   });
-  const flow = generatedFlow(apps[0]!, api, { openHome() {}, signOut() {} }, { clock });
+  const flow = generatedFlow(generatedRuntime, apps[0]!, api, { openHome() {}, signOut() {} }, { clock });
   await settled();
   async function act(action: string, item?: string) {
     clock.advance(PAUSE_MS);

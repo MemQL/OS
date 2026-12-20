@@ -14,6 +14,7 @@ import { httpApi } from "../src/http/api";
 import { startPage, type PageAddress } from "../src/entry";
 import { startSignedIn, type SignedInDeps } from "../src/signedin";
 import builtinViews from "../src/builtin/views.json";
+import * as generated from "../src/flow/generated";
 
 const OWN = "os.example.test";
 const NO_SESSION = refused<Session>(401, "invalid_grant");
@@ -62,7 +63,7 @@ function pageAt(
   hash: string,
   refreshes: Result<Session>[],
   api: SignedInDeps["api"],
-  o: { before?: (screen: string) => Result<unknown>; way?: WayToDraw; lookNames?: SignedInDeps["lookNames"] } = {},
+  o: { before?: (screen: string) => Result<unknown>; way?: WayToDraw; lookNames?: SignedInDeps["lookNames"]; loadGenerated?: SignedInDeps["loadGenerated"] } = {},
 ) {
   const log: string[] = [];
   const address = addressAt(pathname, hash, log);
@@ -82,6 +83,7 @@ function pageAt(
     way: o.way ?? plain,
     clock: ports.clock,
     ownHost: OWN,
+    loadGenerated: o.loadGenerated,
     leave: (a) => left.push(a),
     lookNames: o.lookNames ?? (() => Promise.resolve(LOOK_NAMES.map((l) => ({ ...l })))),
   };
@@ -1142,4 +1144,80 @@ test("a restricted member sees generated visitor graphs and loses them when the 
     ], "never read the old website under a different account");
     same(api.calls.some(c => /commerceStatistics|deployableChange/.test(c)), false, "no sales or writes");
   } finally { await page.stop(); }
+});
+
+test("only an authenticated app visit requests its code, with an explicit retry and a fresh permission check", async () => {
+  const asked: string[] = [];
+  let allowed = true;
+  const api = fakeApi({
+    currentUser: USER, myAccounts: ACCOUNTS,
+    deployableInventory: () => allowed ? rows({records: [{id: "shop", label: "Shop"}]}) :
+      {kind: "refused", code: "PermissionDenied", reference: ""},
+  });
+  const page = pageAt("/", "", [NO_SESSION, {ok: true, value: SESSION}], () => api, {
+    loadGenerated: async address => {
+      asked.push(address);
+      if (asked.length === 1) throw new Error("offline");
+      return generated;
+    },
+  });
+  const button = (name: string) => own<HTMLButtonElement>(page.host, `[data-action="${name}"]`)[0]!;
+  try {
+    await until("sign-in", () => page.host.dataset.step === "start");
+    same(asked, [], "no app code before sign-in");
+    primaries(page.host)[0]!.click();
+    await until("home", () => page.host.dataset.step === "home");
+    same(asked, [], "no app code on home");
+    button("deployables").click();
+    await until("retry", () => page.host.dataset.step === "problem");
+    page.ports.clock.advance(VIEW_TIMEOUT_MS * 2);
+    same(asked, ["/generated.js"], "load only on request");
+    same(api.calls.filter(c => c.includes("deployableInventory")).length, 1, "only the home permission probe");
+    allowed = false;
+    button("load").click();
+    await until("permission recheck", () => api.calls.filter(c => c.includes("deployableInventory")).length === 2);
+    await until("access refused", () => page.host.dataset.step === "problem");
+    same(asked, ["/generated.js", "/generated.js?retry=1"], "fresh URL after failed import");
+    same(own(page.host, '[data-item-action="inspect"]').length, 0, "old home permission did not open records");
+    page.ports.clock.advance(PAUSE_MS);
+    button("home").click();
+    await until("back on home", () => page.host.dataset.step === "home");
+    same(own(page.host, '[data-action="deployables"]').length, 0, "revoked app hidden");
+  } finally { await page.stop(); }
+});
+
+test("a timed-out generated module cannot reopen an app after leaving", async () => {
+  const pending = later<typeof generated>();
+  let asked = false;
+  const api = fakeApi({currentUser: USER, myAccounts: ACCOUNTS, deployableInventory: rows({records: []})});
+  const page = pageAt("/deployables", "", [{ok: true, value: SESSION}], () => api, {
+    loadGenerated: () => { asked = true; return pending.call(); },
+  });
+  try {
+    await until("module requested", () => asked);
+    page.ports.clock.advance(VIEW_TIMEOUT_MS);
+    await until("load failure", () => page.host.dataset.step === "problem");
+    own<HTMLButtonElement>(page.host, '[data-action="home"]')[0]!.click();
+    await until("home", () => page.host.dataset.step === "home");
+    const n = api.calls.length;
+    pending.answer(generated);
+    await settled();
+    same(api.calls.length, n, "late load issued no data requests");
+    same(page.host.dataset.step, "home", "screen unchanged");
+  } finally { await page.stop(); }
+});
+
+test("a delayed generated app never reads records after its session stops", async () => {
+  const pending = later<typeof generated>();
+  let asked = false;
+  const api = fakeApi({myAccounts: ACCOUNTS, deployableInventory: rows({records: []})});
+  const page = pageAt("/deployables", "", [{ok: true, value: SESSION}], () => api, {
+    loadGenerated: () => { asked = true; return pending.call(); },
+  });
+  try {
+    await until("module requested", () => asked);
+  } finally { await page.stop(); }
+  pending.answer(generated);
+  await settled();
+  same(api.calls.some(c => c.includes("deployableInventory")), false, "stopped before module loaded");
 });

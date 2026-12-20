@@ -20,7 +20,7 @@ import type { Result as Picked } from "./welcome/rules";
 import { VIEW_TIMEOUT_MS } from "./http/views";
 import { show, type Flow } from "./flow/flow";
 import apps from "./builtin/apps.json";
-import { generatedFlow, GENERATED_STEPS } from "./flow/generated";
+import { GENERATED_STEPS, generatedLoader, generatedRuntime, type LoadGenerated } from "./flow/load-generated";
 import { HOME_STEPS, accountIdOf, homeFlow } from "./flow/home";
 import { SANDBOX_STEPS, readSandboxLink, sandboxFlow } from "./flow/sandbox";
 import { SCREENS_STEPS, screensFlow } from "./flow/screens";
@@ -51,6 +51,8 @@ export interface SignedInDeps {
   keep?: EntryKeep;
   /** The welcome's loads, for picking from its examples on Your look and home; without it, neither offers them. */
   welcome?: WelcomePort;
+  /** The generated app module, loaded on demand from this same origin. */
+  loadGenerated?: LoadGenerated;
 }
 
 /**
@@ -90,6 +92,8 @@ export function startSignedIn(
     return { call: (name, args) => port.call(name, args).then(seenEnd), query: (name) => port.query(name).then(seenEnd) };
   };
   const api = ending(deps.api(() => token, renew));
+  const loadApp = generatedLoader(deps.clock, deps.loadGenerated);
+  let generated: typeof import("./flow/generated") | undefined;
   /** The view of a screen is read within the time a view before sign-in is. */
   const reader = ending(deps.api(() => token, renew, VIEW_TIMEOUT_MS));
   // The link is read once, from the hash the page held at load.
@@ -386,6 +390,18 @@ export function startSignedIn(
       });
     const { app, sandbox, screens, look, screen, steps } = screenOf(path);
     const builtin = viewFor(deps.way, screen, steps);
+    if (app && !generated) {
+      // The built-in loading and problem steps also work when the network
+      // is down. Starting the app afresh reads the current account and view.
+      const flow = loadApp(module => {
+        if (!live(mine)) return;
+        generated = module;
+        open(path);
+      }, goTo("/"));
+      const view = asSeen(builtin);
+      shown = { flow, screen, drawing: show(deps.way, host, view, flow, { mode: view.mode ?? "auto", title: pageTitle }) };
+      return;
+    }
     const options = { clock: deps.clock, words: builtin.contents.words ?? {} };
     /** Counts the reads of a look saved: only the latest draws. */
     let reads = 0;
@@ -423,7 +439,7 @@ export function startSignedIn(
       when(() => {
         if (loaded) pickAgain(loaded, p, back, back === "/" && p.card === "checkin");
       })();
-    const flow = app ? generatedFlow(app, api, { ownHost:deps.ownHost, leave:(address)=>when(()=>deps.leave(address))(), openHome: goTo("/"), signOut: signOutOf(mine) }, {
+    const flow = app && generated ? generated.generatedFlow(generatedRuntime, app, api, { ownHost:deps.ownHost, leave:(address)=>when(()=>deps.leave(address))(), openHome: goTo("/"), signOut: signOutOf(mine) }, {
       ...options, reports:{
         period:()=>localStorage.getItem("memql.interface.period."+app.screen),
         remember:value=>localStorage.setItem("memql.interface.period."+app.screen,value),

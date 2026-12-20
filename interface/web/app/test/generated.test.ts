@@ -1,8 +1,11 @@
 import { test, same } from "./harness";
 import { fakeApi, fakePorts, rows, settled } from "./fakes";
-import { generatedFlow } from "../src/flow/generated";
+import * as generated from "../src/flow/generated";
+import { generatedRuntime } from "../src/flow/load-generated";
 import { PAUSE_MS } from "../src/flow/gate";
 import apps from "../src/builtin/apps.json";
+
+const generatedFlow = generated.generatedFlow.bind(undefined, generatedRuntime);
 
 test("generated app rechecks scope and clears records on refusal", async () => {
   const clock = fakePorts().clock;

@@ -15,7 +15,7 @@ const budget = 51200
 
 // caps are the most each bundle may weigh after gzip, its script and its
 // stylesheet together, by the bundle's name.
-var caps = map[string]int{"app": budget, "welcome": 30720, "pieces": 46080}
+var caps = map[string]int{"app": budget, "welcome": 30720, "pieces": 46080, "generated": 12288}
 
 func gzipped(t *testing.T, b []byte) int {
 	t.Helper()
@@ -65,13 +65,13 @@ func TestEveryBundleFitsItsCap(t *testing.T) {
 	}
 }
 
-// The page's bundles: the first as it was, then the welcome's, then the
-// pieces', each loaded only when the page needs it.
-func TestTheBundlesAreTheFirstThenTheWelcomeThenThePieces(t *testing.T) {
+// Keep the initial bundle first and the three optional modules separate.
+func TestThePageAndItsOnDemandBundles(t *testing.T) {
 	want := []build.Named{
 		{Name: "app", Entry: "src/main.ts"},
 		{Name: "welcome", Entry: "src/welcome/main.ts"},
 		{Name: "pieces", Entry: "src/pieces/main.ts"},
+		{Name: "generated", Entry: "src/flow/generated.ts"},
 	}
 	if got := build.Bundles(); !slices.Equal(got, want) {
 		t.Fatalf("the bundles are %+v, want %+v", got, want)
@@ -86,5 +86,22 @@ func TestTheFirstLoadHoldsNoSkin(t *testing.T) {
 	}
 	if bytes.Contains(out.CSS, []byte("data-look")) || bytes.Contains(out.JS, []byte("@scope")) {
 		t.Fatal("the first bundle holds a skin")
+	}
+}
+
+// A generated app receives shared flow and validation functions from the
+// shell. Loading an app should never download another copy of those or load
+// CSS. A sign-in or home visit should never carry the report implementation.
+func TestGeneratedCodeIsOnlyInItsOwnBundle(t *testing.T) {
+	const entry = "src/flow/generated.ts"
+	script, err := build.Bundle(entry, true)
+	if err != nil || len(script.JS) == 0 || len(script.CSS) != 0 {
+		t.Fatalf("want a script only, got %d JS bytes and %d CSS bytes (%v)", len(script.JS), len(script.CSS), err)
+	}
+	initial := inputs(t, "src/main.ts")
+	for _, f := range inputs(t, entry) {
+		if slices.Contains(initial, f) {
+			t.Errorf("both the page and generated apps carry %s", f)
+		}
 	}
 }
