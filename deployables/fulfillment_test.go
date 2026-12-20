@@ -15,9 +15,9 @@ func TestAccessReview(t *testing.T) {
 	t.Setenv("MEMQL_GENERATED_CHANGES", "on")
 	const account = "v1:accounts:account:self"
 	const when = "2026-12-01T00:00:00Z"
-	site := map[string]any{"id": "v1:deployables:site:web", "accountId": account, "binding": map[string]any{"storeId": "shop"}, "createdAt": when, "status": "live"}
+	site := map[string]any{"id": "v1:deployables:site:web", "ownerUserId": "v1:identity:user:owner", "accountId": account, "binding": map[string]any{"storeId": "shop"}, "createdAt": when, "status": "live"}
 	app := func(id string) map[string]any {
-		return map[string]any{"id": "v1:wholesale:application:" + id, "accountId": account, "siteId": "web", "storeId": "shop", "createdAt": when, "companyName": "Shop " + id, "applicantEmail": "not-in-list@example.test", "sealedFingerprints": "excluded"}
+		return map[string]any{"id": "v1:wholesale:application:" + id, "ownerUserId": "v1:identity:user:owner", "accountId": account, "siteId": "web", "storeId": "shop", "createdAt": when, "companyName": "Shop " + id, "applicantEmail": "not-in-list@example.test", "sealedFingerprints": "excluded"}
 	}
 	events := map[string][]string{"waiting": {"approve"}, "failed": {"approve", "grantFailed"}, "removed": {"approve", "revoke", "removalVerified"}, "new": nil}
 	wrongStore := false
@@ -50,7 +50,11 @@ func TestAccessReview(t *testing.T) {
 			case "siteById":
 				return []map[string]any{site}, nil
 			case "wholesaleSettingsById":
-				return []map[string]any{app("program")}, nil
+				settings := app("program")
+				settings["id"] = "v1:wholesale:wholesaleSettings:shop"
+				return []map[string]any{settings}, nil
+			case "wholesaleProgramEvents":
+				return nil, nil
 			case "applicationById":
 				return []map[string]any{app(args["applicationId"].(string))}, nil
 			case "applicationDecisionById":

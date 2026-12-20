@@ -891,4 +891,11 @@ func TestWholesaleIntakeLive(t *testing.T) {
 	unchanged("12", stored)
 	t.Logf("step 12: on the sandbox, segment=C and an undeclared sealed field are 303 to %s with details {segment: C} and nothing sealed; on the live host segment=C is 303 to /wholesale/problem?reason=invalid, nothing written",
 		thanks)
+
+	t.Setenv("MEMQL_GENERATED_CHANGES", "on")
+	owner.mustRows(t, ctx, "groupMemberAdd", call(t, "builtin groupMemberAdd", membership))
+	member.signIn(t, ctx, identity, "merchant")
+	member.connect(t, ctx, api)
+	exerciseWholesaleProgram(t, ctx, member, siteID, fieldsID, person, generated)
+	owner.mustRows(t, ctx, "groupMemberRemove", call(t, "builtin groupMemberRemove", membership))
 }
