@@ -39,7 +39,12 @@ func TestSandboxStoreMetadataReview(t *testing.T) {
 		case "packageDeployments":
 			return []map[string]any{run}, nil
 		case "storeById":
-			return catalog, nil
+			for _, row := range catalog {
+				if row["id"] == "v1:deployables:store:"+args["storeId"].(string) {
+					return []map[string]any{row}, nil
+				}
+			}
+			return nil, nil
 		}
 		t.Fatal(name)
 		return nil, nil
@@ -86,6 +91,21 @@ func TestSandboxStoreMetadataReview(t *testing.T) {
 		t.Fatal("owner only")
 	}
 	r.owner = true
+	catalog = []map[string]any{
+		{"id": "v1:deployables:store:first", "accountId": account, "domain": "repeated.myshopify.com", "createdAt": at},
+		{"id": "v1:deployables:store:second", "accountId": account, "domain": "repeated.myshopify.com", "createdAt": at},
+	}
+	ambiguous := page()
+	if len(ambiguous.changes) != 0 || len(ambiguous.Choices) != 0 || len(ambiguous.Records) != 0 {
+		t.Fatal("duplicate domains must block even unrelated registration")
+	}
+	if _, err := ambiguous.apply(ctx, map[string]any{"operation": "registerTestStore", "revision": v.Revision}, nil); err == nil {
+		t.Fatal("ambiguous catalog allowed a previous registration")
+	}
+	catalog = catalog[:1]
+	if page().changes["registerTestStore"].name == "" {
+		t.Fatal("an unrelated unambiguous store must not block registration")
+	}
 	catalog = []map[string]any{{"id": "v1:deployables:store:testing", "accountId": account, "domain": domain, "createdAt": at}}
 	after := page()
 	if after.changes["registerTestStore"].name != "" || after.Revision == v.Revision {
