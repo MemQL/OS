@@ -12,3 +12,16 @@ shape sourceCredential sourceCredentialSealed {
   encryptedValue
   lastUsedAt
 }
+
+/// Metadata for a person's own repository connection picker. The writer
+/// uses the row version to fence registration against a concurrent revoke.
+@row
+shape sourceCredential sourceRegistrationChoice {
+  row.id
+  ownerUserId
+  host
+  label
+  status
+  revokedAt
+  row.createdAt
+}

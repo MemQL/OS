@@ -159,6 +159,19 @@ builtin deployableInventory {
   metric string @description("Optional consented visitor, visit or view overview for this page.")
 }
 
+@executor("integration.packages.source")
+@args(profile="object")
+@requiresCapability("read", "app:deployables")
+@description("List the caller's available connections, review an account package source, or register that exact review with automatic builds off.")
+builtin deployableSource {
+  accountId string!
+  packageId string
+  repoUrl string
+  repoRef string
+  connection string
+  revision string
+}
+
 @executor("integration.packages.details")
 @args(profile="object")
 @requiresCapability("read", "app:deployables")

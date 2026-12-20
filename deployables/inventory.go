@@ -26,6 +26,7 @@ type inventoryReader struct {
 	history        func(context.Context, string, string) ([]map[string]any, string, error)
 	owner          bool
 	wholesale      bool
+	canRead        bool
 	canCreate      bool
 	can            func(string) bool
 	preview        bool
@@ -39,8 +40,9 @@ type inventoryRecord struct {
 	Note  string `json:"note"`
 }
 type inventoryPage struct {
-	Records []inventoryRecord `json:"records"`
-	Next    string            `json:"next,omitempty"`
+	CanRegister bool              `json:"canRegister,omitempty"`
+	Records     []inventoryRecord `json:"records"`
+	Next        string            `json:"next,omitempty"`
 }
 
 var inventoryID = regexp.MustCompile("^[a-zA-Z0-9_-]{1,128}$")
@@ -93,7 +95,7 @@ func (p *publisher) inventoryCall(op string) func(context.Context, map[string]an
 				return nil, err
 			}
 			return memql.MaterializeRows(result.OutputPayload()), nil
-		}, health: p.health, canCreate: p.capable(ctx, account, auth.VerbCreate, auth.ResourceData), wholesale: p.capable(ctx, account, "read", "app:wholesale"), preview: sandboxMember(memberships, account), can: func(resource string) bool {
+		}, health: p.health, canRead: p.capable(ctx, account, "read", auth.ResourceData), canCreate: p.capable(ctx, account, auth.VerbCreate, auth.ResourceData), wholesale: p.capable(ctx, account, "read", "app:wholesale"), preview: sandboxMember(memberships, account), can: func(resource string) bool {
 			if resource == partPrefix+"sales" && !business.Allows(account, user) {
 				return false
 			}
@@ -116,6 +118,9 @@ func (p *publisher) inventoryCall(op string) func(context.Context, map[string]an
 					return nil, memql.ErrInvalidArgument
 				}
 				out := map[string]any{"records": page.Records, "next": page.Next, "coverage": "Visitor analytics unavailable."}
+				if page.CanRegister {
+					out["canRegister"] = true
+				}
 				if p.overview != nil && len(page.Records) > 0 {
 					ids := make([]string, len(page.Records))
 					for i, site := range page.Records {
@@ -131,6 +136,16 @@ func (p *publisher) inventoryCall(op string) func(context.Context, map[string]an
 				}
 				data = out
 			}
+		case "source":
+			if err := failures.Err(); err != nil {
+				return nil, err
+			}
+			data, err = r.sourceOnboarding(ctx, account, args, func(ctx context.Context, fields map[string]any) ([]map[string]any, error) {
+				if err := failures.Err(); err != nil {
+					return nil, err
+				}
+				return p.registerReviewedSource(ctx, fields)
+			})
 		case "details":
 			data, err = r.one(ctx, account, siteText(args, "siteId"), "")
 		case "section", "change":
@@ -167,7 +182,7 @@ func (p *publisher) inventoryCall(op string) func(context.Context, map[string]an
 }
 
 func (r inventoryReader) list(ctx context.Context, account, after string) (inventoryPage, error) {
-	var out = inventoryPage{Records: []inventoryRecord{}}
+	var out = inventoryPage{Records: []inventoryRecord{}, CanRegister: r.canRegister()}
 	if after != "" {
 		if host, err := memql.CanonicalHostname(after); err != nil || host != after {
 			return out, memql.ErrInvalidArgument
