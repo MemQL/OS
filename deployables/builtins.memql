@@ -260,3 +260,14 @@ builtin reviewsSubmitFromLink {
   storeId string!
   submissionId string!
 }
+
+@executor("integration.packages.placement")
+@args(profile="object")
+@requiresCapability("read", "app:deployables")
+@description("Review the caller's repository packages and stage missing private drafts after confirmation.")
+builtin deployablePlacement {
+  accountId string!
+  selection string
+  operation string
+  revision string
+}

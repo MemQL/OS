@@ -4,9 +4,9 @@ The app description in `interface/web/app/src/builtin/apps.json` controls the na
 
 ## Add a repository
 
-Open **Deployables** in the destination account and choose **Add repository**. This works even before the first website exists. Registration requires account membership with content access, read access to Deployables, Pipelines and data, create access to data, and execute on `app:pipelines/repositories`. Generated changes must be enabled.
+Open **Deployables** in the destination account and choose **Repositories**. This works even before the first website exists. Registration requires account membership with content access, read access to Deployables, Pipelines and data, create access to data, and execute on `app:pipelines/repositories`. Generated changes must be enabled.
 
-**Your recent sources** shows up to five of your active package IDs in this account, ordered by the most recent update. It includes sources with no websites. Reopen **Add repository** after registering to check the ID and automatic build setting. The list omits repository addresses and connection details.
+**Your recent sources** shows up to five of your active package IDs in this account, ordered by the most recent update. It includes sources with no websites. Reopen **Repositories** after registering to check the ID and automatic build setting. The list omits repository addresses and connection details.
 
 1. Enter a **Package ID** of up to 64 letters, digits, underscores or hyphens. Use a stable ID for this source. Enter the **GitHub repository URL** in the form `https://github.com/owner/repository`. Leave out credentials, a trailing slash and the `.git` suffix.
 2. Leave **Branch or tag** blank for the default branch or enter the desired ref. For **Connection**, use **Public repository** for anonymous access or choose one of your own active saved connections. Never paste a token into the form.
@@ -14,6 +14,12 @@ Open **Deployables** in the destination account and choose **Add repository**. T
 4. Choose **Confirm change**. The server rechecks access and the reviewed values, then verifies the repository and project before registering it. If access or a connection changed, reopen the form and review again. Retrying the identical registration preserves the existing package. A different source needs a different available ID.
 
 A new package starts with automatic builds off. Registration creates no website, starts no build and publishes nothing. Choose placement and deployment separately.
+
+### Create private placements
+
+Open **Repositories** and choose **Package placements**. This lists up to 100 of your active manual repositories in this account. Placement requires the registration permissions above, sandbox membership and both deploy and preview grants. Open a package and choose **Analyze package**. Confirm to read its latest revision and inspect its destinations.
+
+Review the revision and hostnames for up to eight static sites, single-page apps or storefronts. A manifest slug selects the hostname under this instance. An app without a slug gets a generated hostname. Choose one missing destination or all missing destinations. Existing websites are skipped. A private draft does not serve the public, attach a store or activate a custom domain. Connect storefronts separately in **Store connections**. After a partial placement, analyze again for the remaining destinations. Check inventory after any failed build because a draft may already exist.
 
 ## Pipelines and repository tracking
 
@@ -29,7 +35,7 @@ When enabled for the analyzed revision, **Hosted pipeline** shows the latest att
 
 In **Production and sandbox**, check the destination hostname, live custom domains, current production version and staged candidate. The release review shows whether visitors would see an immediate change. A draft or disabled site stays offline until a separate **Go live** action. When the latest package attempt is still open, finish it in **Versions and builds** and review the candidate again. If it failed, verify the candidate before proceeding. Store managers can check the production binding here. This check reads configuration only and makes no request to the provider.
 
-Publishing clears the candidate. Stage a new build to reopen the sandbox. Check recovery before confirming. When recent history includes a successful placement of the current production version, the review points to **Versions and builds** for a separate restore decision. The absence of a recent match does not establish that an older version is unavailable. After the first publication there is no prior production bundle to restore.
+Publishing clears the candidate. Choose **Restore sandbox from production** to reopen the sandbox with the current production bundle. In **Versions and builds**, **Stage this build in sandbox** can recover a successful build of this same app. Review any candidate being replaced. Both actions retain production, settings and store connections. Recovery requires sandbox membership and preview access, plus deploy access for a historical build and store access for a bound sandbox. Check recovery before confirming. When recent history includes a successful placement of the current production version, the review points to **Versions and builds** for a separate restore decision. The absence of a recent match does not establish that an older version is unavailable. After the first publication there is no prior production bundle to restore.
 
 ## Versions and build settings
 

@@ -5,6 +5,7 @@
     "label": "Deployables",
     "resource": "app:deployables",
     "inventory": "deployableInventory",
+    "placement": { "operation": "deployablePlacement", "title": "Package placements", "section": "placements" },
     "registration": {
       "operation": "deployableSource",
       "title": "Add repository",
@@ -145,6 +146,7 @@
       }
     ],
     "sections": [
+      { "id": "placements", "label": "Your repositories", "detail": "Placement review" },
       { "id": "release", "label": "Production and sandbox" },
       { "id": "siteAccess", "label": "Access codes", "detail": "Gate or pass" },
       { "id": "history", "label": "Versions and builds", "detail": "Build attempt" },

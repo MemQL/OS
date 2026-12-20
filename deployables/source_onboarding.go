@@ -118,6 +118,9 @@ func (r inventoryReader) sourceOnboarding(ctx context.Context, account string, a
 			return nil, err
 		}
 		page := map[string]any{"connections": options}
+		if r.canPlace() {
+			page["canPlace"] = true
+		}
 		// Check the scope again before projecting any package IDs. This
 		// read intentionally has no site, deployment or connection join.
 		rows, err := r.read(auth.ContextWithInternalOrigin(ctx), "recentSourceRegistrations", map[string]any{"accountId": account})

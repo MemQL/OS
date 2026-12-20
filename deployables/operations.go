@@ -153,7 +153,10 @@ func (v *operationPage) apply(ctx context.Context, args map[string]any, p *publi
 		}
 		return map[string]any{"id": v.ID, "applied": op}, nil
 	}
-	if v.Section == "tracking" {
+	if (op == "recoverBuild" || op == "recoverSandbox") && !cmd.recoverable(ctx, p) {
+		return nil, inventoryDenied
+	}
+	if v.Section == "tracking" || v.Section == "placements" && op == "checkSource" {
 		if err := applyTracking(ctx, p, cmd, op); err != nil {
 			return nil, err
 		}
@@ -165,7 +168,9 @@ func (v *operationPage) apply(ctx context.Context, args map[string]any, p *publi
 	}
 	// The deployment pipeline locks the package, claims a parked run once
 	// and renews its source fence after each of its own package writes.
-	if cmd.name != "builtin packageDeploy" && cmd.name != "builtin customDomainAdd" {
+	if cmd.name == "builtin packageDeploy" && v.Section == "placements" {
+		ctx = pipelines.ContextWithPlacementReview(ctx, cmd.id, cmd.at)
+	} else if cmd.name != "builtin packageDeploy" && cmd.name != "builtin customDomainAdd" {
 		ctx = memql.ContextWithRowVersionFence(ctx, cmd.concept, cmd.id, cmd.at)
 	}
 	result, err := p.engine.Execute(ctx, q)
@@ -177,7 +182,11 @@ func (v *operationPage) apply(ctx context.Context, args map[string]any, p *publi
 			return nil, memql.ErrInvalidArgument
 		}
 		rows := memql.MaterializeRows(result.OutputPayload())
-		if len(rows) != 1 || siteText(rows[0], "status") != map[string]string{"analyze": "awaiting_confirm", "build": "succeeded"}[op] {
+		expected := "succeeded"
+		if op == "analyze" {
+			expected = "awaiting_confirm"
+		}
+		if len(rows) != 1 || siteText(rows[0], "status") != expected {
 			return nil, memql.ErrInvalidArgument
 		}
 	}
@@ -250,6 +259,7 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 				v.change(s, "resume", "Go live", "Serve version "+current+" to visitors.", "mutation updateSiteStatus", map[string]any{"siteId": full, "status": "live"})
 			}
 		}
+		revision = append(revision, r.recoverCandidate(ctx, v, s, nil, nil, siteText(s, "bundleRef"))...)
 		revision = append(revision, r.promotionReview(ctx, v, s, current, staged)...)
 	case "settings":
 		if !can("preview") && !can("publish") {
@@ -669,6 +679,9 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 					v.fact("Placement", "Sandbox")
 				default:
 					v.fact("Placement", "Neither production nor sandbox")
+				}
+				if source["status"] == "active" {
+					revision = append(revision, r.recoverCandidate(ctx, v, s, run, item, ref)...)
 				}
 				if can("publish") && state == "succeeded" && old != current && old != staged && current != "" && status != "archived" {
 					v.change(s, "restore", "Restore this version", "Replace production "+current+" with "+old+". Site status stays unchanged.", "mutation updateSiteBundle", map[string]any{"siteId": full, "bundleRef": ref})
