@@ -14,9 +14,10 @@ import (
 func TestApplicationStages(t *testing.T) {
 	const account = "v1:accounts:account:self"
 	const when = "2026-12-01T00:00:00Z"
-	site := map[string]any{"id": "v1:deployables:site:web", "accountId": account, "binding": map[string]any{"storeId": "shop"}, "createdAt": when, "status": "live"}
+	const owner = "v1:identity:user:owner"
+	site := map[string]any{"ownerUserId": owner, "id": "v1:deployables:site:web", "accountId": account, "binding": map[string]any{"storeId": "shop"}, "createdAt": when, "status": "live"}
 	app := func(id string) map[string]any {
-		return map[string]any{"id": "v1:wholesale:application:" + id, "accountId": account, "storeId": "shop", "siteId": "web", "companyName": "Store " + id, "submittedAt": when, "applicantEmail": "hidden@example.test", "details": "excluded"}
+		return map[string]any{"ownerUserId": owner, "id": "v1:wholesale:application:" + id, "accountId": account, "storeId": "shop", "siteId": "web", "companyName": "Store " + id, "submittedAt": when, "applicantEmail": "hidden@example.test", "details": "excluded"}
 	}
 	var rows []map[string]any
 	for i := 54; i > 0; i-- {
@@ -39,10 +40,19 @@ func TestApplicationStages(t *testing.T) {
 		case "siteById":
 			return []map[string]any{site}, nil
 		case "wholesaleSettingsById":
-			return []map[string]any{app("program")}, nil
+			program := app("program")
+			program["id"] = "v1:wholesale:wholesaleSettings:shop"
+			return []map[string]any{program}, nil
+		case "wholesaleProgramEvidence":
+			if len(args["streamIds"].([]string)) > 100 {
+				t.Fatal("unbounded evidence")
+			}
+			return nil, nil
+		case "wholesaleProgramEvents":
+			return nil, nil
 		case "applicationsForStore":
 			return rows[:1], nil
-		case "applicationsForStages":
+		case "applicationsForStages", "applicationsForWork":
 			if !authorized || args["accountId"] != account || args["storeId"] != "shop" || args["siteId"] != "web" {
 				t.Fatal("scope")
 			}
@@ -68,7 +78,9 @@ func TestApplicationStages(t *testing.T) {
 	ctx := auth.ContextWithAccess(context.Background(), ac)
 	page := func(stage, after string) (*operationPage, error) {
 		args := map[string]any{"siteId": "web", "section": "applications", "after": after}
-		if stage != "" {
+		if stage == "work" {
+			args["section"] = "wholesaleWork"
+		} else if stage != "" {
 			args["stage"] = stage
 		}
 		return r.section(ctx, account, args)
@@ -84,6 +96,23 @@ func TestApplicationStages(t *testing.T) {
 		}
 		return v
 	}
+	work := get("work", "")
+	if len(work.Records) != 25 || work.Records[0].ID != "a53" || work.Records[1].ID != "a54" || work.Records[2].ID != "a01" || work.Next == "" {
+		t.Fatal("missing removal, failure or decision priority")
+	}
+	if next := get("work", work.Next); len(next.Records) != 25 || next.Records[0].ID != "a24" || len(get("work", next.Next).Records) != 2 {
+		t.Fatal("lost or duplicate tasks")
+	}
+	history["a23"] = []string{"approve"}
+	if _, err := page("work", work.Next); err == nil {
+		t.Fatal("changed task accepted as cursor")
+	}
+	delete(history, "a23")
+	rows[0]["ownerUserId"] = "v1:identity:user:other"
+	if _, err := page("work", ""); err == nil {
+		t.Fatal("mismatched owner")
+	}
+	rows[0]["ownerUserId"] = owner
 	first := get("ready", "")
 	if len(first.Records) != 25 || first.Records[0].ID != "a01" || first.Next == "" || !strings.Contains(fmt.Sprint(first.Facts), "50 ready") || !strings.Contains(fmt.Sprint(first.Facts), "2 approved") {
 		t.Fatal("missing filtered totals or oldest-first page")
@@ -101,7 +130,7 @@ func TestApplicationStages(t *testing.T) {
 			t.Fatal(stage)
 		}
 	}
-	for _, pair := range [][2]string{{"approved", first.Next}, {"ready", "a25"}, {"ready", first.Next + "x"}, {"unknown", ""}} {
+	for _, pair := range [][2]string{{"work", first.Next}, {"ready", work.Next}, {"approved", first.Next}, {"ready", "a25"}, {"ready", first.Next + "x"}, {"unknown", ""}} {
 		if _, err := page(pair[0], pair[1]); err == nil {
 			t.Fatal("invalid stage or cursor")
 		}
@@ -114,6 +143,9 @@ func TestApplicationStages(t *testing.T) {
 	}
 	for _, deny := range []func(){func() { authorized = false }, func() { r.canCreate = false }, func() { ac.Role = auth.RoleOwner }, func() { site["status"] = "archived" }} {
 		deny()
+		if _, err := page("work", ""); err == nil {
+			t.Fatal("ungranted work queue")
+		}
 		if _, err := page("approved", ""); err == nil {
 			t.Fatal("ungranted merchant filter")
 		}

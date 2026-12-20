@@ -362,7 +362,7 @@ func (s Step) check() error {
 				if f.Kind != "multiline" {
 					return fmt.Errorf("validation on field %s requires a multiline field", f.ID)
 				}
-			case "versionLabel", "evidenceRef", "settingName", "publicValue", "hostname", "storeId", "search", "packageId", "repoUrl", "repoRef":
+			case "passTime", "versionLabel", "evidenceRef", "settingName", "publicValue", "hostname", "storeId", "search", "packageId", "repoUrl", "repoRef":
 				if f.Kind != "text" {
 					return fmt.Errorf("validation on field %s requires a text field", f.ID)
 				}

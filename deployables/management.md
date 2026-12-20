@@ -4,9 +4,9 @@ The app description in `interface/web/app/src/builtin/apps.json` controls the na
 
 ## Add a repository
 
-Open **Deployables** in the destination account and choose **Add repository**. This works even before the first website exists. Registration requires account membership with content access, read access to Deployables, Pipelines and data, create access to data, and execute on `app:pipelines/repositories`. Generated changes must be enabled.
+Open **Deployables** in the destination account and choose **Repositories**. This works even before the first website exists. Registration requires account membership with content access, read access to Deployables, Pipelines and data, create access to data, and execute on `app:pipelines/repositories`. Generated changes must be enabled.
 
-**Your recent sources** shows up to five of your active package IDs in this account, ordered by the most recent update. It includes sources with no websites. Reopen **Add repository** after registering to check the ID and automatic build setting. The list omits repository addresses and connection details.
+**Your recent sources** shows up to five of your active package IDs in this account, ordered by the most recent update. It includes sources with no websites. Reopen **Repositories** after registering to check the ID and automatic build setting. The list omits repository addresses and connection details.
 
 1. Enter a **Package ID** of up to 64 letters, digits, underscores or hyphens. Use a stable ID for this source. Enter the **GitHub repository URL** in the form `https://github.com/owner/repository`. Leave out credentials, a trailing slash and the `.git` suffix.
 2. Leave **Branch or tag** blank for the default branch or enter the desired ref. For **Connection**, use **Public repository** for anonymous access or choose one of your own active saved connections. Never paste a token into the form.
@@ -14,6 +14,23 @@ Open **Deployables** in the destination account and choose **Add repository**. T
 4. Choose **Confirm change**. The server rechecks access and the reviewed values, then verifies the repository and project before registering it. If access or a connection changed, reopen the form and review again. Retrying the identical registration preserves the existing package. A different source needs a different available ID.
 
 A new package starts with automatic builds off. Registration creates no website, starts no build and publishes nothing. Choose placement and deployment separately.
+
+### Create private placements
+
+Open **Repositories** and choose **Package placements**. This lists up to 100 of your active manual repositories in this account. Placement requires the registration permissions above, sandbox membership and both deploy and preview grants. Open a package and choose **Analyze package**. Confirm to read its latest revision and inspect its destinations.
+
+Review the revision and hostnames for up to eight static sites, single-page apps or storefronts. A manifest slug selects the hostname under this instance. An app without a slug gets a generated hostname. Choose one missing destination or all missing destinations. Existing websites are skipped. A private draft does not serve the public, attach a store or activate a custom domain. Connect storefronts separately in **Store connections**. After a partial placement, analyze again for the remaining destinations. Check inventory after any failed build because a draft may already exist.
+
+## Check or recover a repository connection
+
+Open **Repository connection** as the package owner. You need account membership and content access, read access to Deployables, Pipelines and data, and the deploy and repositories grants. Switching connections also requires update access to data. Only your own active GitHub connections appear. An unavailable connection may have been revoked or may fall outside the first 50 saved choices.
+
+1. Choose **Check current connection** to verify the tracked branch or tag and record the latest revision. Reading the page alone makes no provider request.
+2. For a private repository, choose a saved connection. If a replacement is needed, use the existing private setup with `os-deploy credential --label NAME` as the same person on this instance. Supply secrets through the tool’s protected environment. Reopen the page and review the new choice. Never enter a token in a repository address or a label.
+3. For a public repository, you may choose **Use public access without a saved connection**. The system checks anonymous access before removing the package reference. Protected platform repositories require a saved connection with current provider write access.
+4. Confirm the change and reopen the page to check the current connection. A failed provider check leaves the prior connection in place. A changed choice or source requires a fresh review.
+
+The new connection applies to every website from this package. Verification leaves deployments and settings in place. Automatic builds retain their existing policy and may resume on the next scheduled check. Reconnecting an archived source leaves tracking paused. Finish active builds and hosted jobs before switching. The owner may recover a connection while an intact manual analysis awaits their confirmation. Recovery leaves that analysis pending and keeps all saved credentials intact.
 
 ## Pipelines and repository tracking
 
@@ -29,7 +46,7 @@ When enabled for the analyzed revision, **Hosted pipeline** shows the latest att
 
 In **Production and sandbox**, check the destination hostname, live custom domains, current production version and staged candidate. The release review shows whether visitors would see an immediate change. A draft or disabled site stays offline until a separate **Go live** action. When the latest package attempt is still open, finish it in **Versions and builds** and review the candidate again. If it failed, verify the candidate before proceeding. Store managers can check the production binding here. This check reads configuration only and makes no request to the provider.
 
-Publishing clears the candidate. Stage a new build to reopen the sandbox. Check recovery before confirming. When recent history includes a successful placement of the current production version, the review points to **Versions and builds** for a separate restore decision. The absence of a recent match does not establish that an older version is unavailable. After the first publication there is no prior production bundle to restore.
+Publishing clears the candidate. Choose **Restore sandbox from production** to reopen the sandbox with the current production bundle. In **Versions and builds**, **Stage this build in sandbox** can recover a successful build of this same app. Review any candidate being replaced. Both actions retain production, settings and store connections. Recovery requires sandbox membership and preview access, plus deploy access for a historical build and store access for a bound sandbox. Check recovery before confirming. When recent history includes a successful placement of the current production version, the review points to **Versions and builds** for a separate restore decision. The absence of a recent match does not establish that an older version is unavailable. After the first publication there is no prior production bundle to restore.
 
 ## Versions and build settings
 
@@ -71,6 +88,12 @@ After saving terms and the MAP policy, choose **Require manual verification** to
 
 Changes are off when `MEMQL_GENERATED_CHANGES` is off. Keep this reader and the wholesale decision handler together on all nodes. An older handler would ignore the manual approval rule. Reopen a stale review to see the latest store binding, documents and actions before trying again.
 
+### Work through merchant priorities
+
+**Wholesale priorities** gives a merchant with the decision grant one next step per open application. It covers the latest 1,000 submissions for the active store. Removal checks come first, followed by setup checks, staff follow-up and application review. A failed check takes priority within its group. Each group starts with the oldest application. A missing terms check can return after a document changes. When the required evidence is complete, the next read advances the application to the next task or drops it from this list.
+
+Use **Next** for the next 25 tasks and **First** to start over. Open a task to check the current evidence and confirm a permitted action. If the task has changed since the previous page, reopen the queue. The queue does not change store access or contact applicants.
+
 ### Find applications by stage
 
 Open **Wholesale applications**. **All applications** keeps the original newest-first list and access to older pages. Merchants with the decision grant can choose a **Stage**. **Ready for review** lists undecided submissions oldest first with their wait at the last read. **Approved**, **Rejected** and **Revoked** show the latest submissions first. An approval and a verified grant of buyer access are separate facts.
@@ -96,8 +119,11 @@ Reviews default to off. Exercise the schema twice in a disposable database, then
 
 The sites node needs its own `MEMQL_PRODUCT_REVIEWS=on` for public reading. Receiving reviews also requires `MEMQL_REVIEW_LINKS=on`. Before enabling intake, arrange a trusted paid-order source, suppression checks, a delivery process and an approved retention and erasure process. Do not log query strings. There is no sender, paid-order reader, image handling or import job here. No public or administrative endpoint issues links.
 
+The isolated `reviewdue` preview tests eligibility using synthetic orders. It checks a three-day catch-up window after the requested delay (14 days by default), deduplicates products and subscription deliveries, and requires a current suppression check. It separates known failed attempts with recoverable, unexpired links from uncertain receipts that need reconciliation. It returns only counts. No production route runs this preview, issues links or sends requests.
+
 The request record binds one opaque paid-line digest to its account, website, store, product and issue time. Store only the SHA-256 digest of a random 32-byte base64url token. A verified request accepts edits for 30 days from issue until publication or removal. Editing a declined review returns changed text to the waiting queue. A submitted request for the same product supplies verified buyer evidence. The draft read is private. Submitted contact addresses are discarded.
 
+- **Review priorities** is for merchant moderators. It shows unresolved flags first, then correction requests, then reviews awaiting a decision. Each review appears once. Ordering within each group starts with the oldest task and ignores ratings. Open the current revision to record a decision or resolve a follow-up. A visibility change alone leaves flags open. Resolve a waiting review’s flag and it returns to the moderation group. If the previous page changed, restart from the first page.
 - **Waiting for review** shows the oldest submissions first and their age at the last read. **Published reviews** and **All product reviews** use newest submission first. The totals cover all pages for the current account, website and store. Rows show a headline when available, the product, rating when supplied, and submission time. Open a review to see the full text.
 - **Declined reviews** and **Removed reviews** list the newest submissions first. Purchase verification requires a submitted, verified request linked to that review in the current account, website and store.
 - **Review follow-up** lists open flags and correction requests, oldest first. Changing visibility leaves the follow-up open. Check the decision history before choosing **Resolve follow-up**. Resolution records a decision and keeps visibility unchanged. An edit starts a new revision and leaves earlier flags in the decision log.

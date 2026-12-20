@@ -55,6 +55,36 @@ func exerciseWholesaleProgram(t *testing.T, ctx context.Context, member *livePer
 		}
 		refuse("deployableChange", cmd)
 	}
+	work := maps.Clone(detail)
+	work["section"] = "wholesaleWork"
+	queue := maps.Clone(work)
+	delete(queue, "selection")
+	task := func(want string) {
+		t.Helper()
+		records := page(queue)["records"].([]any)
+		if text := fmt.Sprint(records); strings.Contains(text, "@") || strings.Contains(text, "case-") {
+			t.Fatal("merchant evidence in list")
+		}
+		found := 0
+		for _, record := range records {
+			r := record.(fields)
+			if r["id"] == app {
+				found++
+				if !strings.Contains(fmt.Sprint(r["note"]), want) {
+					t.Fatal("wrong task", want)
+				}
+			}
+		}
+		if want == "" {
+			if found != 0 {
+				t.Fatal("completed application still queued")
+			}
+			refuse("deployableSection", work)
+		} else if found != 1 || !strings.Contains(fmt.Sprint(page(work)["facts"]), want) {
+			t.Fatal("missing or duplicate task", want)
+		}
+	}
+	task("Review the application")
 	if strings.Contains(fmt.Sprint(page(view)["records"]), "requireTerms") {
 		t.Fatal("policy without documents")
 	}
@@ -77,19 +107,33 @@ func exerciseWholesaleProgram(t *testing.T, ctx context.Context, member *livePer
 	}
 	bad := request(detail, "recordTerms", fields{"evidenceKey": "invalid email@example.test"})
 	refuse("deployableChange", bad)
-	change(detail, "followUpFailed", fields{"evidenceKey": "case-1"})
+	task("Follow up on missing terms evidence")
+	change(work, "followUpFailed", fields{"evidenceKey": "case-1"})
+	task("Retry staff follow-up")
 	change(detail, "recordFollowUp", fields{"evidenceKey": "case-2"})
-	change(detail, "recordTerms", fields{"evidenceKey": "case-3"})
+	task("Check terms evidence")
+	change(work, "recordTerms", fields{"evidenceKey": "case-3"})
+	task("Review the application")
 	approved := request(detail, "approve", nil)
 	change(view, "publishMapPolicy", fields{"versionKey": "MAP v2", "documentKey": "Updated prices"})
 	refuse("deployableChange", approved)
 	refuse("wholesaleRecordDecision", fields{"applicationId": app, "transition": "approve"})
+	task("Follow up on missing terms evidence")
 	change(detail, "recordTerms", fields{"evidenceKey": "case-4"})
 	change(detail, "approve", nil)
+	task("Verify access in the store")
 	change(detail, "recordFollowUp", fields{"evidenceKey": "case-5"})
 	if facts := fmt.Sprint(page(detail)["facts"]); !strings.Contains(facts, "case-4") || !strings.Contains(facts, "case-5") || !strings.Contains(facts, "Check access in the store") {
 		t.Fatal("missing evidence or access changed")
 	}
+	change(work, "grantFailed", nil)
+	task("Retry access setup")
+	change(work, "grantRetry", nil)
+	task("Verify access in the store")
+	change(work, "grantVerified", nil)
+	task("Follow up on the decision")
+	change(work, "recordFollowUp", fields{"evidenceKey": "case-6"})
+	task("")
 	change(view, "waiveTerms", nil)
 	change(view, "disableFollowUp", nil)
 }

@@ -354,7 +354,7 @@ func TestGeneratedRepositoryForm(t *testing.T) {
 				}
 			}
 		case "repository":
-			if len(s.Fields) != 4 || len(s.Actions) != 2 || s.Actions[0].Does != "prepare" || s.Actions[0].Weight != "primary" || s.Actions[1].Does != "cancel" {
+			if len(s.Fields) != 4 || len(s.Actions) != 3 || s.Actions[0].Does != "prepare" || s.Actions[0].Weight != "primary" || s.Actions[1].Does != "place" || s.Actions[2].Does != "cancel" {
 				t.Fatal("expected review and cancel")
 			}
 			for i, rule := range []string{"packageId", "repoUrl", "repoRef"} {
@@ -390,9 +390,9 @@ func TestGeneratedActionForms(t *testing.T) {
 		if len(step.Actions) != 2 || step.Actions[0].Does != "prepare" || step.Actions[1].Does != "cancel" {
 			t.Fatal("form requires a review and cancel path")
 		}
-		want := map[string]string{"entry": "hostname", "version": "versionLabel", "body": "document", "reference": "evidenceRef"}
+		want := map[string]string{"entry": "hostname", "version": "versionLabel", "body": "document", "reference": "evidenceRef", "pass-subject": "evidenceRef", "pass-minutes": "passTime"}
 		for _, f := range step.Fields {
-			if !f.Required || f.Validation == "" || want[f.ID] != f.Validation || f.Autofill != "off" || (f.ID == "body") != (f.Kind == "multiline") {
+			if f.Required == (f.ID == "pass-subject") || f.Validation == "" || want[f.ID] != f.Validation || f.Autofill != "off" || (f.ID == "body") != (f.Kind == "multiline") {
 				t.Fatalf("unexpected field %+v", f)
 			}
 			delete(want, f.ID)

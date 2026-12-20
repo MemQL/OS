@@ -69,6 +69,9 @@ func (s *Sources) Deploy(ctx context.Context, args map[string]any, publish Publi
 	if err = s.deployAccess(ctx, row); err != nil {
 		return nil, err
 	}
+	if !placementCurrent(ctx, row) {
+		return nil, memql.ErrRowVersionChanged
+	}
 	confirm, _ := args["confirm"].(bool)
 	did := value(args, "deploymentId")
 	if did != "" && !confirm {

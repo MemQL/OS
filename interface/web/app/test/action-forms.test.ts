@@ -14,7 +14,7 @@ const existing = "Current document\n" + "Line one.\n".repeat(9) + "Final line.";
 const reference = "Case-01.test";
 const documents = ["publishTerms","publishMapPolicy","publishPriceSheet"];
 const attestations = ["recordTerms","recordFollowUp","followUpFailed"];
-const reviewLists = ["reviewFollowup","declinedReviews","removedReviews"];
+const reviewLists = ["reviewWork","reviewFollowup","declinedReviews","removedReviews"];
 const scope = {accountId:"self", siteId:"web"};
 
 async function controls(width:number,section:string,operation:string,detail=false) {
@@ -119,7 +119,7 @@ test("read-only document facts stay fully readable in compact tiles",async()=>{
 });
 
 test("evidence forms require a non-contact reference on the exact inspected record",async()=>{
-  for(const section of ["applications","accessPending","accessFailed"]) for(const operation of attestations){
+  for(const section of ["applications","wholesaleWork","accessPending","accessFailed"]) for(const operation of attestations){
     const {click,host,flow,writes,close}=await controls(375,section,operation,true);
     try{
       await click("choose",operation);
@@ -159,6 +159,16 @@ test("generated review queues, readiness and fieldless changes remain reviewable
       same(writes,[render("builtin","deployableChange",{...scope,section,...(detail?{selection:"item"}:{}),operation,revision:detail?"inspected":"initial"})],"confirmed offered choice");
     }finally{close()}
   }
+});
+
+test("priority queues use neutral page labels across different kinds of work",async()=>{
+  const {click,host,close}=await controls(375,"reviewWork","resolveFollowup",true);
+  try{
+    await click("parent");
+    same(host.querySelector('[data-item-action="older"]')?.textContent,"Next","continue in priority order");
+    await click("older",":pages");
+    same(host.querySelector('[data-item-action="newest"]')?.textContent,"First","restart the queue");
+  }finally{close()}
 });
 
 test("follow-up search and ordered pages lead to the selected reason and exact revision",async()=>{
@@ -241,4 +251,31 @@ test("the request renderer confines quoted document content to declared actions"
     try{render("builtin","deployableChange",args)}catch(e){refused=true;ok(!String(e).includes("Public terms"),"no payload in error")}
     ok(refused,"bad or out-of-scope input declined");
   }
+});
+
+for(const width of [375,1120])test("generated visitor pass stays local and appears once at "+width,async()=>{
+  const {host,flow,writes,click,close}=await controls(width,"siteAccess","issueAccess",true);
+  try{
+    await click("choose","issueAccess");
+    await click("prepare");
+    same(host.querySelectorAll('[aria-invalid="true"]').length,2,"label and duration required, optional reference");
+    host.querySelector<HTMLInputElement>("#version")!.value="Trial";
+    const minutes=host.querySelector<HTMLInputElement>("#pass-minutes")!;
+    minutes.value="527041";
+    await click("prepare");
+    ok(minutes.hasAttribute("aria-invalid"),"366 day limit");
+    minutes.value="90";
+    await click("prepare");
+    same(flow.state().step,"review","confirm first");
+    same(writes.length,0,"no issuance yet");
+    await click("apply");
+    const note=host.querySelector<HTMLElement>('[data-item="fact.code"] .mi-note');
+    const raw=note?.textContent??"";
+    ok(/^[a-f0-9]{64}$/.test(raw) && note && note.scrollHeight<=note.clientHeight+1,"copyable code shown once");
+    same(writes.length,1,"single issue");
+    const hash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(raw))),b=>b.toString(16).padStart(2,"0")).join("");
+    ok(writes[0]!.includes(hash)&&!writes[0]!.includes(raw),"only digest sent");
+    await click("parent");
+    ok(!JSON.stringify(flow.state()).includes(raw)&&!host.textContent?.includes(raw),"cleared on exit");
+  }finally{close()}
 });

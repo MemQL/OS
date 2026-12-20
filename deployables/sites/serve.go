@@ -46,6 +46,7 @@ type Handler struct {
 	// the site as found for that host: on a sandbox host, the sandbox's own
 	// view, whose binding is the preview binding. Without it those paths are
 	// refused as every other system path is.
+	Access  func(http.ResponseWriter, *http.Request, app.Row)
 	Shopper func(w http.ResponseWriter, r *http.Request, row app.Row, sandbox bool)
 }
 
@@ -132,19 +133,20 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// system path is, before the site is looked up or the visitor admitted.
 	_, shopperPath := shopper.IsSurfacePath(route)
 	surface := (shopperPath || !sandbox && shopper.IsPagePath(route)) && h.Shopper != nil
+	access := !sandbox && h.Access != nil && route == r.URL.EscapedPath() && (route == SystemPath+"/access" || route == SystemPath+"/access/guest" || route == SystemPath+"/access/leave" || route == SystemPath+"/access/call")
 	audience := !sandbox && h.Audience != nil && r.Method == "POST" && r.URL.EscapedPath() == SystemPath+"/audience"
-	if !audience && !exchange && !page && !surface && (route == SystemPath || strings.HasPrefix(route, SystemPath+"/")) {
+	if !access && !audience && !exchange && !page && !surface && (route == SystemPath || strings.HasPrefix(route, SystemPath+"/")) {
 		w.Header().Set("Cache-Control", "no-store")
 		http.NotFound(w, r)
 		return
 	}
-	if surface {
+	if surface || access {
 		// No cache keeps an answer to a system path, so where no site is
 		// served a surface path answers exactly as every other one does.
 		w.Header().Set("Cache-Control", "no-store")
 	}
 	enter := sandbox && exchange
-	if !audience && !enter && !surface && r.Method != http.MethodGet && r.Method != http.MethodHead {
+	if !access && !audience && !enter && !surface && r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD")
 		w.WriteHeader(http.StatusMethodNotAllowed)
 		return
@@ -184,6 +186,10 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if row.Fields["status"] != "live" && !(sandbox && row.Fields["status"] == "draft") {
 		http.NotFound(w, r)
+		return
+	}
+	if access {
+		h.Access(w, r, row)
 		return
 	}
 	if audience {

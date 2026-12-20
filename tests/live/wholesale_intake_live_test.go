@@ -412,7 +412,7 @@ func TestWholesaleIntakeLive(t *testing.T) {
 			t.Fatal("invalid search allowed")
 		}
 	}
-	for _, section := range []string{"reviews", "waitingReviews", "reviewLog"} {
+	for _, section := range []string{"reviews", "waitingReviews", "reviewWork", "reviewLog"} {
 		found := filtered(section, "oCeAn %_", nil)
 		first := found["records"].([]any)
 		cursor, _ := found["next"].(string)
@@ -449,6 +449,20 @@ func TestWholesaleIntakeLive(t *testing.T) {
 	if len(filtered("publishedReviews", "indigo", nil)["records"].([]any)) != 0 {
 		t.Fatal("wrong publication queue")
 	}
+	// An edited anchor must not silently move the next page to another priority.
+	firstWork := person("deployableSection", map[string]any{"accountId": "self", "siteId": siteID, "section": "reviewWork"})
+	anchor := firstWork["records"].([]any)[24].(map[string]any)["id"]
+	cursor, _ := firstWork["next"].(string)
+	if len(cursor) != 64 {
+		t.Fatal("unbounded priority page cursor")
+	}
+	if _, err = db.ExecContext(ctx, `UPDATE deployables_reviews SET body='Changed' WHERE account_id='v1:accounts:account:self' AND site_id=$1 AND store_id=$2 AND review_id=$3`, siteID, liveStore, anchor); err != nil {
+		t.Fatal(err)
+	}
+	drift := map[string]any{"accountId": "self", "siteId": siteID, "section": "reviewWork", "after": cursor}
+	if _, err := member.queries.ExecuteNamed(ctx, "deployableSection", call(t, "builtin deployableSection", drift)); err == nil {
+		t.Fatal("stale review task anchor")
+	}
 	checkReviewManagement(t, ctx, db, siteID, member, person, sections, func(op string, args map[string]any) bool {
 		_, err := member.queries.ExecuteNamed(ctx, op, call(t, "builtin "+op, args))
 		return err != nil
@@ -479,8 +493,10 @@ func TestWholesaleIntakeLive(t *testing.T) {
 			t.Fatal("wrong buyer access queue", section)
 		}
 	}
-	if _, err := owner.queries.ExecuteNamed(ctx, "deployableSection", call(t, "builtin deployableSection", map[string]any{"accountId": "self", "siteId": siteID, "section": "accessPending"})); err == nil {
-		t.Fatal("operator received merchant access queue")
+	for _, section := range []string{"accessPending", "wholesaleWork", "reviewWork"} {
+		if _, err := owner.queries.ExecuteNamed(ctx, "deployableSection", call(t, "builtin deployableSection", map[string]any{"accountId": "self", "siteId": siteID, "section": section})); err == nil {
+			t.Fatal("operator received merchant queue", section)
+		}
 	}
 	for _, who := range []*livePerson{member, owner} {
 		target := fm{"app": "deployables", "recordId": siteID, "section": "applications"}

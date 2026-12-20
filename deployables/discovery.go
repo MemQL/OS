@@ -55,7 +55,7 @@ func init() {
 			{Channel: "builtin", Operation: "deployableSection", Endpoint: siteEndpoint("section"), OmitRedacted: "searchKey", Subject: "website section", Intent: "read", Shape: "page", RequiresRecord: true,
 				Inputs:  map[string]string{"accountId": discovery.Account, "siteId": discovery.Record, "section": discovery.Person, "selection": discovery.Previous, "after": discovery.Cursor, "stage": discovery.Person},
 				Outputs: []string{"facts", "links", "records", "next", "revision"}, Variants: sectionOptions},
-			{Channel: "builtin", Operation: "deployableChange", PrivateFields: []string{"versionKey", "documentKey", "evidenceKey"}, Endpoint: siteEndpoint("change"), Subject: "website change", Intent: "apply", Effect: "Confirm the reviewed change.", Shape: "one", RequiresRecord: true, Confirm: true,
+			{Channel: "builtin", Operation: "deployableChange", PrivateFields: []string{"versionKey", "documentKey", "evidenceKey", "passLabelKey", "passSubjectKey", "passMinutesKey", "lifetimeKey", "passDigestKey"}, Endpoint: siteEndpoint("change"), Subject: "website change", Intent: "apply", Effect: "Confirm the reviewed change.", Shape: "one", RequiresRecord: true, Confirm: true,
 				Inputs:  map[string]string{"accountId": discovery.Account, "siteId": discovery.Record, "section": discovery.Fixed, "selection": discovery.Fixed, "operation": discovery.Fixed, "revision": discovery.Fixed, "field": discovery.Person, "entry": discovery.Person, "edits": discovery.Previous},
 				Outputs: []string{"id", "applied"}, Affects: []string{"deployableInventory", "deployableDetails", "deployableSection"}, Variants: changeOptions},
 		}})

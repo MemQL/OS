@@ -3,6 +3,7 @@ package catalogue
 import (
 	"encoding/json"
 	"io/fs"
+	"reflect"
 	"strings"
 
 	"github.com/MemQL/OS/interface/screen"
@@ -12,6 +13,7 @@ import (
 // A read model names operations and their public projections. The same
 // description drives the browser. No row, grant or placement is embedded.
 type readModel struct {
+	Placement    struct{ Operation, Title, Section string }
 	Registration struct {
 		Operation, Title, Public, DefaultBranch, Effect string
 	}
@@ -33,10 +35,10 @@ type readModel struct {
 	}
 	Section, Change, SearchHint string
 	Sections                    []struct {
-		ID, Label, Detail, RelatedSection string
-		OldestFirst, Search               bool
-		Groups                            []screen.Fact
-		Stages                            []struct {
+		ID, Label, Detail, RelatedSection  string
+		OldestFirst, PriorityFirst, Search bool
+		Groups                             []screen.Fact
+		Stages                             []struct {
 			ID, Label   string
 			OldestFirst bool
 		}
@@ -73,7 +75,7 @@ func init() {
 		if err := c.Check(); err != nil {
 			panic(err)
 		}
-		if _, ok := Screen(c.Screen); ok || a.Report.Operation == "" || a.Registration.Operation == "" || a.Inventory == "" || a.Details == "" || a.Statistics == "" || a.Resource == "" || a.Section == "" || a.Change == "" || len(a.Sections) == 0 {
+		if _, ok := Screen(c.Screen); ok || a.Report.Operation == "" || a.Registration.Operation == "" || a.Placement.Operation == "" || a.Placement.Section == "" || a.Inventory == "" || a.Details == "" || a.Statistics == "" || a.Resource == "" || a.Section == "" || a.Change == "" || len(a.Sections) == 0 {
 			panic("invalid app description")
 		}
 		signedIn[c.Screen] = c
@@ -131,8 +133,18 @@ func (a readModel) contents() screen.Contents {
 	section.Collection.Actions = append(section.Collection.Actions,
 		action("older", "Older builds", "secondary"), action("newest", "Newest builds", "quiet"))
 	var fields []screen.Field
+	declared := map[string]screen.Field{}
 	for _, form := range a.Forms {
 		for _, field := range form.Fields {
+			// An action may share a control, with the same validation and
+			// presentation, but map it to another reviewed argument.
+			if previous, ok := declared[field.ID]; ok {
+				if !reflect.DeepEqual(field.Field, previous) {
+					panic("conflicting form control: " + field.ID)
+				}
+				continue
+			}
+			declared[field.ID] = field.Field
 			fields = append(fields, field.Field)
 		}
 	}
@@ -155,8 +167,8 @@ func (a readModel) contents() screen.Contents {
 				{ID: "filter", Kind: "choice", Label: "Show", Options: filters, Does: "filterSites"}},
 			Facts:      reportFacts,
 			Figures:    &screen.Piece{ID: "overview-history", Label: "Website statistics", Empty: "Select a measure to compare websites."},
-			Collection: &screen.Collection{ID: "records", Label: "Results", Empty: "No results for this selection.", Actions: []screen.Action{action("inspect", "Open", "secondary"), action("traffic", "Statistics", "secondary"), action("drill", "View trend", "secondary")}}, Actions: []screen.Action{action("register", a.Registration.Title, "secondary"), action("next", "Next", "secondary"), action("first", "First page", "secondary"), refresh, home}},
-		{ID: "repository", Title: a.Registration.Title, Lead: "Use the repository address without credentials. For a private repository, select a saved connection.",
+			Collection: &screen.Collection{ID: "records", Label: "Results", Empty: "No results for this selection.", Actions: []screen.Action{action("inspect", "Open", "secondary"), action("traffic", "Statistics", "secondary"), action("drill", "View trend", "secondary")}}, Actions: []screen.Action{action("register", "Repositories", "secondary"), action("next", "Next", "secondary"), action("first", "First page", "secondary"), refresh, home}},
+		{ID: "repository", Title: "Repositories", Lead: "Choose Package placements for an existing repository. For a new one, enter its URL without credentials. Select a saved connection for private access. To add a connection, use os-deploy credential privately and reopen this form.",
 			Facts: []screen.Fact{{ID: "account", Label: "Account"}},
 			Fields: []screen.Field{
 				{ID: "package", Label: "Package ID", Kind: "text", Required: true, Validation: "packageId", Autofill: "off", Hint: "Use up to 64 letters, numbers, dashes or underscores."},
@@ -166,7 +178,7 @@ func (a readModel) contents() screen.Contents {
 			},
 			Notices:    []screen.Notice{{ID: "invalid", Tone: "problem", Text: "Check the repository details and choose an available connection."}},
 			Collection: &screen.Collection{ID: "registrations", Label: "Your recent sources", Empty: "No active repositories registered here."},
-			Actions:    []screen.Action{action("prepare", "Review repository", "primary"), action("cancel", "Cancel", "secondary")}},
+			Actions:    []screen.Action{action("prepare", "Review repository", "primary"), action("place", a.Placement.Title, "secondary"), action("cancel", "Cancel", "secondary")}},
 		{ID: "details", Title: a.Record, Facts: a.Fields, Collection: &screen.Collection{ID: "sections", Label: "Explore", Empty: "No additional sections available.", Actions: []screen.Action{action("explore", "Open", "secondary")}}, Actions: []screen.Action{action("measure", a.Measure, "primary"), action("report", a.Report.Title, "secondary"), back, refresh, home}},
 		section,
 		{ID: "edit", Title: "Edit public settings", Facts: []screen.Fact{{ID: "hostname", Label: a.Record}, {ID: "change", Label: "Change"}, {ID: "effect", Label: "Effect"}}, Fields: []screen.Field{{ID: "mode", Kind: "choice", Label: "Operation", Does: "settingMode", Options: []screen.FieldOption{{ID: "set", Label: "Set value"}, {ID: "remove", Label: "Remove key"}}}, {ID: "field", Label: "Name", Kind: "text", Required: true, Validation: "settingName", Hint: "Start with a letter. Use letters, digits or underscores."}, {ID: "entry", Label: "Public value", Kind: "text", Required: true, Validation: "publicValue", Hint: "Up to 128 letters, digits, dots, dashes, underscores, colons or slashes."}}, Notices: []screen.Notice{{ID: "invalid", Tone: "problem", Text: "Use a different valid name for each change. Set a public value or choose Remove key."}}, Actions: []screen.Action{action("prepare", "Review", "primary"), action("cancel", "Cancel", "secondary")}},

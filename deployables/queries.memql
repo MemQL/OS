@@ -81,6 +81,7 @@ query site siteByHostname {
 
 /// The sites a package's runs publish.
 @actor
+@cache(0)
 query site sitesForPackage {
   args {
     packageId  string!
@@ -207,5 +208,20 @@ query package recentSourceRegistrations {
                 && row.sourceKind == "repo" && statusIsActive(row)
   sort      "row.createdAt", "desc"
   paginate  5
+  shape     registeredSource
+}
+
+/// Only this person's active manual sources can start private placement.
+@actor
+@serverOnly
+@cache(0)
+query package placementSources {
+  args {
+    accountId string!
+  }
+  filter    row => row.ownerUserId == actor.userId && row.accountId == args.accountId
+                && row.sourceKind == "repo" && statusIsActive(row) && row.autoDeploy == false
+  sort      "row.createdAt", "desc"
+  paginate  100
   shape     registeredSource
 }

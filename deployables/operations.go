@@ -24,6 +24,7 @@ import (
 // Only the display projection crosses the wire. The statement and all its
 // operands come from fresh authorized rows, including on confirmation.
 type operationPage struct {
+	access   func(context.Context, string, map[string]any) error
 	Stage    string            `json:"stage,omitempty"`
 	Related  *inventoryRecord  `json:"related,omitempty"`
 	Subject  string            `json:"subject,omitempty"`
@@ -76,6 +77,22 @@ func (v *operationPage) apply(ctx context.Context, args map[string]any, p *publi
 	}
 	if err := cmd.programInput(op, args); err != nil {
 		return nil, err
+	}
+	if v.access != nil {
+		for _, key := range []string{"field", "entry", "edits"} {
+			if _, ok := args[key]; ok {
+				return nil, memql.ErrInvalidArgument
+			}
+		}
+		if err := v.access(ctx, op, args); err != nil {
+			return nil, err
+		}
+		return map[string]any{"id": v.ID, "applied": op}, nil
+	}
+	for _, key := range accessKeys {
+		if _, ok := args[key]; ok {
+			return nil, memql.ErrInvalidArgument
+		}
 	}
 	field, entry := siteText(args, "field"), siteText(args, "entry")
 	edits := siteText(args, "edits")
@@ -136,7 +153,16 @@ func (v *operationPage) apply(ctx context.Context, args map[string]any, p *publi
 		}
 		return map[string]any{"id": v.ID, "applied": op}, nil
 	}
-	if v.Section == "tracking" {
+	if _, ok := cmd.fields["connection"].(pipelines.ConnectionReview); ok {
+		if err := applyConnection(ctx, p, cmd); err != nil {
+			return nil, err
+		}
+		return map[string]any{"id": v.ID, "applied": op}, nil
+	}
+	if (op == "recoverBuild" || op == "recoverSandbox") && !cmd.recoverable(ctx, p) {
+		return nil, inventoryDenied
+	}
+	if v.Section == "tracking" || v.Section == "placements" && op == "checkSource" {
 		if err := applyTracking(ctx, p, cmd, op); err != nil {
 			return nil, err
 		}
@@ -148,7 +174,9 @@ func (v *operationPage) apply(ctx context.Context, args map[string]any, p *publi
 	}
 	// The deployment pipeline locks the package, claims a parked run once
 	// and renews its source fence after each of its own package writes.
-	if cmd.name != "builtin packageDeploy" && cmd.name != "builtin customDomainAdd" {
+	if cmd.name == "builtin packageDeploy" && v.Section == "placements" {
+		ctx = pipelines.ContextWithPlacementReview(ctx, cmd.id, cmd.at)
+	} else if cmd.name != "builtin packageDeploy" && cmd.name != "builtin customDomainAdd" {
 		ctx = memql.ContextWithRowVersionFence(ctx, cmd.concept, cmd.id, cmd.at)
 	}
 	result, err := p.engine.Execute(ctx, q)
@@ -160,7 +188,11 @@ func (v *operationPage) apply(ctx context.Context, args map[string]any, p *publi
 			return nil, memql.ErrInvalidArgument
 		}
 		rows := memql.MaterializeRows(result.OutputPayload())
-		if len(rows) != 1 || siteText(rows[0], "status") != map[string]string{"analyze": "awaiting_confirm", "build": "succeeded"}[op] {
+		expected := "succeeded"
+		if op == "analyze" {
+			expected = "awaiting_confirm"
+		}
+		if len(rows) != 1 || siteText(rows[0], "status") != expected {
 			return nil, memql.ErrInvalidArgument
 		}
 	}
@@ -195,14 +227,20 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 	current, staged := version(siteText(s, "bundleRef")), version(siteText(s, "candidateRef"))
 	status := siteText(s, "status")
 	revision := []string{full, section, selection, rowTime(s, "createdAt").UTC().Format(time.RFC3339Nano)}
-	queue := section == "history" || section == "applications" || section == "accessPending" || section == "accessFailed" || section == "reviews" || section == "reviewLog" || section == "publishedReviews" || section == "waitingReviews" || section == "declinedReviews" || section == "removedReviews" || section == "reviewFollowup"
+	queue := section == "history" || section == "applications" || section == "wholesaleWork" || section == "reviewWork" || section == "accessPending" || section == "accessFailed" || section == "reviews" || section == "reviewLog" || section == "publishedReviews" || section == "waitingReviews" || section == "declinedReviews" || section == "removedReviews" || section == "reviewFollowup"
 	if after := siteText(args, "after"); after != "" && (!queue || selection != "") {
 		return nil, inventoryDenied
 	}
-	if selection != "" && !queue {
+	if selection != "" && !queue && section != "siteAccess" {
 		return nil, inventoryDenied
 	}
 	switch section {
+	case "siteAccess":
+		scope, err := r.accessPage(ctx, v, s, selection)
+		if err != nil {
+			return nil, err
+		}
+		revision = append(revision, scope...)
 	case "release":
 		v.fact("Status", status)
 		v.fact("Production", current)
@@ -227,6 +265,7 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 				v.change(s, "resume", "Go live", "Serve version "+current+" to visitors.", "mutation updateSiteStatus", map[string]any{"siteId": full, "status": "live"})
 			}
 		}
+		revision = append(revision, r.recoverCandidate(ctx, v, s, nil, nil, siteText(s, "bundleRef"))...)
 		revision = append(revision, r.promotionReview(ctx, v, s, current, staged)...)
 	case "settings":
 		if !can("preview") && !can("publish") {
@@ -266,13 +305,13 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 				v.change(s, map[bool]string{true: "close", false: "open"}[open], map[bool]string{true: "Disable forms and reads", false: "Enable forms and reads"}[open], "Affects all registered shopper endpoints on the website and its sandbox.", "mutation updateSiteShopperForms", map[string]any{"siteId": full, "shopperForms": !open})
 			}
 		}
-	case "reviews", "reviewLog", "waitingReviews", "publishedReviews", "declinedReviews", "removedReviews", "reviewFollowup", "reviewSettings":
+	case "reviews", "reviewWork", "reviewLog", "waitingReviews", "publishedReviews", "declinedReviews", "removedReviews", "reviewFollowup", "reviewSettings":
 		rev, err := r.productReviews(ctx, v, account, s, selection, siteText(args, "after"), search)
 		if err != nil {
 			return nil, err
 		}
 		revision = append(revision, rev...)
-	case "applications", "accessPending", "accessFailed":
+	case "applications", "wholesaleWork", "accessPending", "accessFailed":
 		if !r.wholesale {
 			return nil, inventoryDenied
 		}
@@ -437,7 +476,7 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 				v.change(d, "remove."+key, "Remove "+siteText(d, "hostname"), "Stop serving this domain immediately. Its route and certificate will be removed.", "mutation removeCustomDomain", map[string]any{"domainId": domain})
 			}
 		}
-	case "source", "history", "buildSettings", "tracking":
+	case "source", "history", "buildSettings", "tracking", "sourceConnection":
 		pkg := siteText(s, "packageId")
 		if pkg == "" {
 			return nil, inventoryDenied
@@ -451,6 +490,14 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 		}
 		source := rows[0]
 		revision = append(revision, pkg, rowTime(source, "createdAt").UTC().Format(time.RFC3339Nano))
+		if section == "sourceConnection" {
+			rev, err := populateConnection(ctx, &r, v, source, s)
+			if err != nil {
+				return nil, err
+			}
+			revision = append(revision, rev...)
+			break
+		}
 		if section == "tracking" {
 			rev, err := r.sourceTracking(ctx, v, s, source)
 			if err != nil {
@@ -646,6 +693,9 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 					v.fact("Placement", "Sandbox")
 				default:
 					v.fact("Placement", "Neither production nor sandbox")
+				}
+				if source["status"] == "active" {
+					revision = append(revision, r.recoverCandidate(ctx, v, s, run, item, ref)...)
 				}
 				if can("publish") && state == "succeeded" && old != current && old != staged && current != "" && status != "archived" {
 					v.change(s, "restore", "Restore this version", "Replace production "+current+" with "+old+". Site status stays unchanged.", "mutation updateSiteBundle", map[string]any{"siteId": full, "bundleRef": ref})

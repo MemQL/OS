@@ -5,6 +5,7 @@
     "label": "Deployables",
     "resource": "app:deployables",
     "inventory": "deployableInventory",
+    "placement": { "operation": "deployablePlacement", "title": "Package placements", "section": "placements" },
     "registration": {
       "operation": "deployableSource",
       "title": "Add repository",
@@ -107,6 +108,20 @@
     ],
     "forms": [
       {
+        "sections": ["siteAccess"], "operations": ["issueAccess"],
+        "fields": [
+          { "id": "version", "argument": "passLabelKey", "label": "Label", "kind": "text", "required": true, "validation": "versionLabel", "autofill": "off", "hint": "Use a non-sensitive label, up to 60 characters." },
+          { "id": "pass-subject", "argument": "passSubjectKey", "label": "Subject reference", "kind": "text", "required": false, "validation": "evidenceRef", "autofill": "off", "hint": "Optional internal reference. Leave out personal information." },
+          { "id": "pass-minutes", "argument": "passMinutesKey", "label": "Valid for (minutes)", "kind": "text", "required": true, "validation": "passTime", "autofill": "off", "hint": "1 to 527040 minutes. One day is 1440 minutes." }
+        ]
+      },
+      {
+        "sections": ["siteAccess"], "operations": ["issueGuest", "accessExpiry"],
+        "fields": [
+          { "id": "pass-minutes", "argument": "lifetimeKey", "label": "Valid for (minutes)", "kind": "text", "required": true, "validation": "passTime", "autofill": "off", "hint": "1 to 527040 minutes. One day is 1440 minutes." }
+        ]
+      },
+      {
         "sections": ["domains"], "operations": ["addDomain"],
         "fields": [
           { "id": "entry", "argument": "entry", "label": "Hostname", "kind": "text", "required": true, "validation": "hostname", "autofill": "off",
@@ -116,14 +131,14 @@
       {
         "sections": ["wholesale"], "operations": ["publishTerms", "publishMapPolicy", "publishPriceSheet"],
         "fields": [
-          { "id": "version", "argument": "versionKey", "label": "Version label", "kind": "text", "required": true, "validation": "versionLabel", "autofill": "off",
-            "hint": "Up to 60 characters, such as 2026.2 (December). To replace a document, change both the label and the text." },
+          { "id": "version", "argument": "versionKey", "label": "Label", "kind": "text", "required": true, "validation": "versionLabel", "autofill": "off",
+            "hint": "Use a non-sensitive label, up to 60 characters." },
           { "id": "body", "argument": "documentKey", "label": "Document text", "kind": "multiline", "required": true, "validation": "document", "autofill": "off",
             "hint": "Plain text up to 4,096 UTF-8 bytes. Leave out contact details and secrets." }
         ]
       },
       {
-        "sections": ["applications", "accessPending", "accessFailed"], "operations": ["recordTerms", "recordFollowUp", "followUpFailed"],
+        "sections": ["applications", "wholesaleWork", "accessPending", "accessFailed"], "operations": ["recordTerms", "recordFollowUp", "followUpFailed"],
         "fields": [
           { "id": "reference", "argument": "evidenceKey", "label": "Evidence reference", "kind": "text", "required": true, "validation": "evidenceRef", "autofill": "off",
             "hint": "Use a case reference up to 64 characters. Leave out contact details and secrets." }
@@ -131,9 +146,12 @@
       }
     ],
     "sections": [
+      { "id": "placements", "label": "Your repositories", "detail": "Placement review" },
       { "id": "release", "label": "Production and sandbox" },
+      { "id": "siteAccess", "label": "Access codes", "detail": "Gate or pass" },
       { "id": "history", "label": "Versions and builds", "detail": "Build attempt" },
       { "id": "source", "label": "Source and automation" },
+      { "id": "sourceConnection", "label": "Repository connection" },
       { "id": "tracking", "label": "Pipelines and repository tracking" },
       { "id": "buildSettings", "label": "Build settings" },
       { "id": "domains", "label": "Domains and verification" },
@@ -153,6 +171,12 @@
         ] },
       { "id": "reviewLog", "search": true, "label": "Review decision log", "detail": "Decision record", "relatedSection": "reviews" },
       { "id": "reviewSettings", "label": "Review settings and readiness" },
+      { "id": "reviewWork", "priorityFirst": true, "search": true, "label": "Review priorities", "detail": "Review and decisions",
+        "groups": [
+          { "id": "declineReview", "label": "Decline review" },
+          { "id": "askToFix", "label": "Record requested correction" },
+          { "id": "removeReview", "label": "Remove review" }
+        ] },
       { "id": "reviewFollowup", "search": true, "label": "Review follow-up", "detail": "Review and decisions", "oldestFirst": true,
         "groups": [
           { "id": "declineReview", "label": "Decline review" },
@@ -169,6 +193,7 @@
           { "id": "rejected", "label": "Rejected" },
           { "id": "revoked", "label": "Revoked" }
         ] },
+      { "id": "wholesaleWork", "priorityFirst": true, "label": "Wholesale priorities", "detail": "Application review" },
       { "id": "accessPending", "label": "Pending buyer access checks", "detail": "Application review" },
       { "id": "accessFailed", "label": "Failed buyer access checks", "detail": "Application review" },
       { "id": "wholesale", "label": "Wholesale intake" },

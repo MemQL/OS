@@ -72,6 +72,9 @@ func (r inventoryReader) productReviews(ctx context.Context, v *operationPage, a
 	if !ok || r.reviews == nil || r.can == nil || !r.can(partPrefix+"reviews") {
 		return nil, inventoryDenied
 	}
+	if v.Section == "reviewWork" && (r.moderator == "" || r.recheckReview == nil) {
+		return nil, inventoryDenied
+	}
 	filter := reviewFilter{account, v.ID, store, v.Section, search}
 	after, err := filter.resume(after)
 	if err != nil {
@@ -107,6 +110,9 @@ func (r inventoryReader) productReviews(ctx context.Context, v *operationPage, a
 		current, err := r.reviewSettings(ctx, v, site, filter, display, approver, policyVersion)
 		return append(rev, current...), err
 	}
+	if v.Section == "reviewWork" && id == "" {
+		return rev, reviewWork(ctx, db, v, filter, after)
+	}
 	if v.Section == "reviewFollowup" && id == "" {
 		return rev, reviewFollowups(ctx, db, v, filter, after)
 	}
@@ -126,6 +132,12 @@ func (r inventoryReader) productReviews(ctx context.Context, v *operationPage, a
 		return nil, inventoryDenied
 	}
 	open := task == "escalate" || task == "askToFix"
+	if v.Section == "reviewWork" {
+		if !open && state != "waiting" {
+			return nil, inventoryDenied
+		}
+		v.fact("Next step", reviewTask(task))
+	}
 	if v.Section == "reviewFollowup" && !open {
 		return nil, inventoryDenied
 	}
@@ -172,6 +184,9 @@ func (r inventoryReader) productReviews(ctx context.Context, v *operationPage, a
 	}
 	choices := map[string]reviewAction{}
 	for _, c := range reviewManagementChoices(state, approver == r.moderator, open) {
+		if v.Section == "reviewWork" && open && c.action == task {
+			continue
+		}
 		key, label := c.action, actionLabel(c.action)
 		if c.reason != "" {
 			key += "." + c.reason

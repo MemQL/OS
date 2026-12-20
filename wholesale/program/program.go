@@ -154,6 +154,15 @@ func (v Review) scope(kind string) (string, string) {
 	return hash("wholesale", v.Account, v.Site, v.Store, app, kind), app
 }
 
+// EvidenceStreams names the two application-specific streams for a bounded
+// merchant batch. Read still validates every event against its exact scope.
+func (s Scope) EvidenceStreams(application string) []string {
+	v := Review{Scope: s, Application: application}
+	check, _ := v.scope("verification")
+	contact, _ := v.scope("contact")
+	return []string{check, contact}
+}
+
 func key(stream string, n int) string { return fmt.Sprintf("%s-%09d", stream, n) }
 func (v Review) Next() []string {
 	var ids []string

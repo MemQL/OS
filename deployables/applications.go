@@ -58,6 +58,9 @@ func (r inventoryReader) applicationReview(ctx context.Context, v *operationPage
 	rev := []string{store, rowTime(program[0], "createdAt").UTC().Format(time.RFC3339Nano)}
 	const prefix = "v1:wholesale:application:"
 	if selection == "" {
+		if v.Section == "wholesaleWork" {
+			return rev, r.wholesaleWork(ctx, v, s, program[0], after)
+		}
 		if v.Stage != "" {
 			return rev, r.applicationStage(ctx, v, account, store, after)
 		}
@@ -131,7 +134,7 @@ func (r inventoryReader) applicationReview(ctx context.Context, v *operationPage
 		return nil, err
 	}
 	state := decisions.Assess(events)
-	if filtered && state.Queue != v.Section {
+	if filtered && v.Section != "wholesaleWork" && state.Queue != v.Section {
 		return nil, inventoryDenied
 	}
 	rev = append(rev, rowTime(app, "createdAt").UTC().Format(time.RFC3339Nano))
@@ -172,6 +175,13 @@ func (r inventoryReader) applicationReview(ctx context.Context, v *operationPage
 		policy, programRevision, err := r.wholesaleProgram(ctx, v, s, program[0], app, selection, state.Decision, position)
 		if err != nil {
 			return nil, err
+		}
+		if v.Section == "wholesaleWork" {
+			_, task := wholesaleTask(state, policy)
+			if task == "" {
+				return nil, inventoryDenied
+			}
+			v.fact("Next step", task)
 		}
 		rev = append(rev, programRevision)
 		for _, action := range state.Actions {

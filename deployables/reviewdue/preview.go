@@ -1,0 +1,170 @@
+// Package reviewdue evaluates review request eligibility without issuing a
+// link or sending mail. Only aggregate counts leave a preview. No production
+// order reader or delivery route is registered.
+package reviewdue
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"time"
+)
+
+const DefaultDelay = 14 * 24 * time.Hour
+
+type Scope struct{ Account, Site, Store string }
+
+// Enabled means the calling application has checked the merchant grant,
+// active binding, settings, sender and reviewed template. It defaults off.
+type Policy struct {
+	Scope
+	Enabled bool
+	Delay   time.Duration
+}
+
+// Digest is an opaque source identifier. No email, order number, customer
+// ID, link or credential is part of this contract.
+type Digest [32]byte
+
+type Order struct {
+	Scope
+	Key, Subscriber                     Digest
+	Processed                           time.Time
+	Financial                           string
+	Total                               int64 // minor units
+	Test, Deleted, Cancelled, Reachable bool
+	Lines                               []Line
+}
+
+type Line struct {
+	Product                         Digest // resolved product handle
+	Amount                          int64  // minor units after all discounts
+	Deleted, GiftCard, Subscription bool
+}
+
+type Candidate struct {
+	Scope
+	Order, Subscriber, Product Digest
+}
+
+// Check describes one current, scoped receipt. Recoverable requires the
+// original unexpired envelope with an unchanged recipient and serving
+// identity. PriorDelivery refers only to an earlier subscription delivery.
+type Check struct {
+	Candidate
+	Permission, State          string
+	Recoverable, PriorDelivery bool
+	RetryAt, Expires           time.Time
+}
+
+// Reader offers no mutation. Check revalidates the binding, buyer and
+// suppression policy on every pass, including a prospective retry.
+type Reader interface {
+	Orders(context.Context, Scope, time.Time, time.Time) ([]Order, error)
+	Check(context.Context, Candidate) (Check, error)
+}
+
+type Summary struct{ Ready, Retry, Reconcile, Held, Suppressed, Settled int }
+
+func (s *Summary) count(c Check, now time.Time) {
+	switch c.Permission {
+	case "suppressed":
+		s.Suppressed++
+		return
+	case "allowed":
+	default:
+		s.Held++
+		return
+	}
+	switch {
+	case c.State == "sent" || c.State == "skipped" || c.State == "erased" || c.State == "reviewed":
+		s.Settled++
+	case c.PriorDelivery:
+		// A new subscription attempt requires a later paid delivery and a
+		// confirmed failed, lapsed request. Unknown handovers stay on hold.
+		if c.Subscriber != (Digest{}) && c.State == "failed" && !c.Expires.IsZero() && !now.Before(c.Expires) {
+			s.Ready++
+		} else {
+			s.Held++
+		}
+	case c.State == "new":
+		s.Ready++
+	case !c.Recoverable || !now.Before(c.Expires):
+		s.Held++
+	case c.State == "pending":
+		s.Reconcile++
+	case c.State == "failed" && !c.RetryAt.IsZero() && !now.Before(c.RetryAt):
+		s.Retry++
+	default:
+		s.Held++
+	}
+}
+
+func (o Order) eligible(from, to time.Time) bool {
+	switch o.Financial {
+	case "PAID", "PARTIALLY_PAID", "PARTIALLY_REFUNDED", "REFUNDED":
+	default:
+		return false
+	}
+	return o.Key != (Digest{}) && o.Reachable && o.Total > 0 && !o.Test && !o.Deleted && !o.Cancelled &&
+		!o.Processed.IsZero() && !o.Processed.Before(from) && !o.Processed.After(to)
+}
+
+// Preview includes a three-day catch-up window. It discards all counts if a
+// scope or policy read fails. Preview counts are never authority to deliver.
+func Preview(ctx context.Context, p Policy, now time.Time, r Reader) (Summary, error) {
+	invalid := errors.New("review request preview unavailable")
+	if !p.Enabled || p.Account == "" || p.Site == "" || p.Store == "" || p.Delay <= 0 || r == nil || now.IsZero() {
+		return Summary{}, invalid
+	}
+	to := now.Add(-p.Delay)
+	from := to.Add(-72 * time.Hour)
+	orders, err := r.Orders(ctx, p.Scope, from, to)
+	if err != nil {
+		return Summary{}, invalid
+	}
+	orders = slices.Clone(orders)
+	for _, o := range orders {
+		if o.Scope != p.Scope {
+			return Summary{}, invalid
+		}
+	}
+	slices.SortStableFunc(orders, func(a, b Order) int { return a.Processed.Compare(b.Processed) })
+	var s Summary
+	type pair struct{ key, product Digest }
+	seen, subscriptions := map[pair]bool{}, map[pair]bool{}
+	for _, o := range orders {
+		if !o.eligible(from, to) {
+			continue
+		}
+		for _, l := range o.Lines {
+			key := pair{o.Key, l.Product}
+			if l.Amount <= 0 || l.Deleted || l.GiftCard || l.Product == (Digest{}) || seen[key] {
+				continue
+			}
+			seen[key] = true
+			target := Candidate{Scope: p.Scope, Order: o.Key, Product: l.Product}
+			if l.Subscription {
+				if o.Subscriber == (Digest{}) {
+					s.Held++
+					continue
+				}
+				sub := pair{o.Subscriber, l.Product}
+				if subscriptions[sub] {
+					continue
+				}
+				subscriptions[sub] = true
+				target.Subscriber = o.Subscriber
+			}
+			if err := ctx.Err(); err != nil {
+				return Summary{}, err
+			}
+			check, err := r.Check(ctx, target)
+			if err != nil || check.Candidate != target {
+				return Summary{}, invalid
+			}
+			s.count(check, now)
+		}
+	}
+	return s, nil
+}

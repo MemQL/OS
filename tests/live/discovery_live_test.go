@@ -154,7 +154,7 @@ func TestAppDiscoveryLive(t *testing.T) {
 		}
 		covered[op] = true
 	}
-	for _, op := range strings.Fields("templatesForAccount templateById campaignSaveTemplate fleetSettings brandKitList audienceById audiences campaignSaveAudience journeys senderIdentitiesForAccount commerceStatistics deployableDetails deployableInventory updateMyPreferences fleetMachines fleetRename interfaceLookRead listPlatformRepositories applicationsForStore wholesaleSettingsById") {
+	for _, op := range strings.Fields("templatesForAccount templateById campaignSaveTemplate fleetSettings brandKitList audienceById audiences campaignSaveAudience journeys senderIdentitiesForAccount commerceStatistics deployableDetails deployableInventory updateMyPreferences fleetMachines fleetRename deployableChange interfaceLookRead listPlatformRepositories applicationsForStore wholesaleSettingsById") {
 		if !covered[op] {
 			t.Errorf("initial binding lost for %s", op)
 		}

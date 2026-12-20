@@ -220,6 +220,11 @@ builtin deployableChange {
   revision string!
   field string
   entry string
+  passLabelKey string
+  passSubjectKey string
+  passMinutesKey string
+  lifetimeKey string
+  passDigestKey string @description("SHA-256 of an operator-generated pass. Never supply a raw pass.")
   versionKey string @description("Wholesale version label. The Key suffix requests log redaction.")
   documentKey string @description("Plain text of a merchant document, up to 4096 UTF-8 bytes.")
   evidenceKey string @description("A short, non-sensitive reference to an external merchant record.")
@@ -254,4 +259,15 @@ builtin reviewsSubmitFromLink {
   siteId string!
   storeId string!
   submissionId string!
+}
+
+@executor("integration.packages.placement")
+@args(profile="object")
+@requiresCapability("read", "app:deployables")
+@description("Review the caller's repository packages and stage missing private drafts after confirmation.")
+builtin deployablePlacement {
+  accountId string!
+  selection string
+  operation string
+  revision string
 }

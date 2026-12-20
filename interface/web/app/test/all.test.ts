@@ -26,6 +26,7 @@ import "./home.test";
 import "./generated.test";
 import "./tracking.test";
 import "./registration.test";
+import "./placement.test";
 import "./action-forms.test";
 import "./sandbox.test";
 import "./screens.test";

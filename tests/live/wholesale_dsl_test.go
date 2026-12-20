@@ -160,3 +160,19 @@ func TestApplicationStagesProjection(t *testing.T) {
 		t.Fatal("queue should project only scope and list fields")
 	}
 }
+
+func TestMerchantWorkProjections(t *testing.T) {
+	for _, q := range []struct{ query, size, shape string }{
+		{"query application applicationsForWork", "paginate 1001", "shape applicationWorkRow"},
+		{"query wholesaleProgramEvent wholesaleProgramEvidence", "paginate 401", "shape wholesaleProgramRecord"},
+	} {
+		flags, body := appDecl(t, "wholesale", "queries", q.query)
+		if !slices.Contains(flags, "@actor") || !slices.Contains(flags, "@serverOnly") || !slices.Contains(flags, "@cache(0)") || !slices.Contains(body, q.size) || !slices.Contains(body, q.shape) {
+			t.Fatal("unbounded or exposed merchant work read", q.query)
+		}
+	}
+	_, fields := appDecl(t, "wholesale", "shapes", "shape application applicationWorkRow")
+	if !slices.Equal(fields, []string{"row.id", "ownerUserId", "accountId", "siteId", "storeId", "companyName", "submittedAt"}) {
+		t.Fatal("work projection needs owner binding without contact fields")
+	}
+}

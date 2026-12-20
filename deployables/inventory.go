@@ -25,7 +25,9 @@ var overviewMetrics = []string{"visitors", "visits", "views"}
 type inventoryReader struct {
 	canReport      func(context.Context, string, string, string) bool
 	planning       bool // Discovery needs eligibility and revisions only.
+	access         *accessReader
 	pipelineReader bool
+	sourceWriter   bool
 	notifications  func(context.Context, pipelines.SourceTracking) (pipelines.NotificationReview, error)
 	hosted         func(context.Context, pipelines.SourceTracking, map[string]any) (pipelines.HostedReview, error)
 	reviews        *sql.DB
@@ -135,6 +137,18 @@ func (p *publisher) inventoryCall(op string) func(context.Context, map[string]an
 					}
 				}
 				data = out
+			}
+		case "placement":
+			var page *operationPage
+			page, err = r.placement(ctx, account, args)
+			if err == nil {
+				if err := failures.Err(); err != nil {
+					return nil, err
+				}
+				data = page
+				if args["operation"] != nil || args["revision"] != nil {
+					data, err = page.apply(ctx, args, p)
+				}
 			}
 		case "source":
 			if err := failures.Err(); err != nil {
@@ -276,13 +290,19 @@ func (r inventoryReader) one(ctx context.Context, account, id, metric string) (m
 		}
 	}
 	sections := []string{"release"}
+	if os.Getenv("MEMQL_SITE_ACCESS") == "" || r.access != nil {
+		sections = append(sections, "siteAccess")
+	}
 	if _, ok := reviewStore(s); ok && r.reviews != nil {
+		if r.moderator != "" && r.recheckReview != nil {
+			sections = append(sections, "reviewWork")
+		}
 		sections = append(sections, "waitingReviews", "reviewFollowup", "publishedReviews", "declinedReviews", "removedReviews", "reviews", "reviewLog", "reviewSettings")
 	}
 	if b, _ := s["binding"].(map[string]any); r.wholesale && siteText(b, "storeId") != "" {
 		sections = append(sections, "wholesale", "applications")
 		if r.merchant(ctx, s) {
-			sections = append(sections, "accessPending", "accessFailed")
+			sections = append(sections, "wholesaleWork", "accessPending", "accessFailed")
 		}
 	}
 	if r.can != nil && r.can(partPrefix+"store") {
@@ -325,6 +345,9 @@ func (r inventoryReader) one(ctx context.Context, account, id, metric string) (m
 			sections = append(sections, "source", "history")
 			if _, ok := r.trackingReview(ctx, s, source[0]); ok {
 				sections = append(sections, "tracking")
+				if r.canRead {
+					sections = append(sections, "sourceConnection")
+				}
 			}
 			if r.can != nil && r.can(partPrefix+"deploy") {
 				sections = append(sections, "buildSettings")
@@ -417,12 +440,15 @@ func (p *publisher) readPage(ctx context.Context, name string, args map[string]a
 // Share the execution policy with the record inspection path. Constructing
 // the reader neither advances a cursor nor applies a pending change.
 func (p *publisher) inventoryFor(ctx context.Context, account, user string, owner bool, memberships []memql.PersonAccount) inventoryReader {
-	r := inventoryReader{pipelineReader: p.capable(ctx, account, "read", "app:pipelines"), canRead: p.capable(ctx, account, "read", auth.ResourceData), owner: owner, applications: p.applicationPage, history: p.historyPage, read: p.inventoryRead, health: p.health, canCreate: p.capable(ctx, account, auth.VerbCreate, auth.ResourceData), wholesale: p.capable(ctx, account, "read", "app:wholesale"), preview: sandboxMember(memberships, account), can: func(resource string) bool {
+	r := inventoryReader{sourceWriter: p.capable(ctx, account, "update", auth.ResourceData), pipelineReader: p.capable(ctx, account, "read", "app:pipelines"), canRead: p.capable(ctx, account, "read", auth.ResourceData), owner: owner, applications: p.applicationPage, history: p.historyPage, read: p.inventoryRead, health: p.health, canCreate: p.capable(ctx, account, auth.VerbCreate, auth.ResourceData), wholesale: p.capable(ctx, account, "read", "app:wholesale"), preview: sandboxMember(memberships, account), can: func(resource string) bool {
 		if resource == partPrefix+"sales" && !business.Allows(account, user) {
 			return false
 		}
 		return p.capable(ctx, account, "execute", resource)
 	}}
+	if e, ok := p.engine.(*memql.MemQLEngine); ok {
+		r.access = r.accessControls(ctx, p, e, account, user)
+	}
 	if e, ok := p.engine.(*memql.MemQLEngine); ok && !auth.IsRoleTestContext(ctx) && business.Allows(account, user) {
 		if reports, ok := e.IntegrationByName("commerce").(interface {
 			CanReport(context.Context, string, string, string) bool
