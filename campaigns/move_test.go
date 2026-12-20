@@ -1716,3 +1716,49 @@ func TestAConfirmationThereStartsNothingForARowHereStillPending(t *testing.T) {
 		t.Errorf("the person was enrolled in %v, want nothing", enrolled)
 	}
 }
+
+// An unexpired confirmation can be carried as a waiting run. A repeat form
+// post while it waits is a duplicate. If the person then confirms at the
+// source, replaying the export must surface the conflict before any mail.
+func TestMovingAWaitingMembershipBeforeALateSourceConfirmation(t *testing.T) {
+	mw := newMoveWorld(t)
+	const address = "waiting@example.test"
+	joined := signupNow.Add(-3 * 24 * time.Hour)
+	_, own := moveIDs(address)
+	run := journeyEnrollmentID("welcome", own, joined)
+	record := movedRecord(address, joined, func(r map[string]any) {
+		r["status"], r["confirmedAt"] = "pending", ""
+		r["signup"] = movedSignupRecord(joined, "pending")
+		r["runs"] = []any{movedRunRecord("welcome", "confirm", 0, "waiting", joined,
+			map[string]any{"nextAt": moveStamp(joined.Add(7 * 24 * time.Hour))})}
+	})
+	answered(t, mw.moved(record), "moved", moveCounts{Recipients: 1, Signups: 1, Runs: 1, Open: 1})
+	answered(t, mw.moved(record), "unchanged", moveCounts{})
+	checkWaiting := func() {
+		t.Helper()
+		mw.pass()
+		person := mw.e.row("recipient", own)
+		if str(person, "subscriptionStatus") != "pending" || !templateTime(person["joinedAt"]).Equal(joined) {
+			t.Fatal("expected the original pending membership")
+		}
+		if str(mw.e.row("journeyEnrollment", run), "status") != "waiting" || mw.m.postCount() != 0 {
+			t.Fatal("expected the original waiting step and no delivery")
+		}
+	}
+	checkWaiting()
+	ctx, args := storefrontPost(address)
+	if _, err := mw.w.handleSubscribe(ctx, args, 0); err != nil {
+		t.Fatal(err)
+	}
+	checkWaiting()
+	confirmed := signupNow.Add(-time.Minute)
+	record["status"], record["confirmedAt"] = "subscribed", moveStamp(confirmed)
+	record["consent"] = []any{map[string]any{"kind": "grant", "occurredAt": moveStamp(confirmed)}}
+	record["runs"] = []any{movedRunRecord("welcome", "confirm", 0, "waiting", joined,
+		map[string]any{"nextAt": moveStamp(confirmed)})}
+	// The new consent event is recorded once. It cannot by itself change
+	// an existing recipient's status, so both replies must flag the difference.
+	answered(t, mw.moved(record), "completed", moveCounts{Consents: 1, Differs: 1})
+	answered(t, mw.moved(record), "unchanged", moveCounts{Differs: 1})
+	checkWaiting()
+}
