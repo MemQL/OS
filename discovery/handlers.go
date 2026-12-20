@@ -19,6 +19,8 @@ var appHandlers = map[string]Endpoint{
 	"branding/brandAssetUpload":                 {"uploadAsset", "execute", "app:branding/manage"},
 	"branding/brandAssetDelete":                 {"deleteAsset", "execute", "app:branding/manage"},
 	"email/emailSetConnection":                  {"setConnection", "execute", "app:email/connection"},
+	"email/emailSetFeedbackReceiver":            {"setFeedbackReceiver", "execute", "app:email/connection"},
+	"email/emailClearFeedbackReceiver":          {"clearFeedbackReceiver", "execute", "app:email/connection"},
 	"pipelines/listPlatformRepositories":        {"listPlatformRepositories", "read", "app:pipelines"},
 	"pipelines/sourceCredentialCreate":          {"sourceCredentialCreate", "execute", "app:pipelines/repositories"},
 	"pipelines/sourceCredentialRevoke":          {"sourceCredentialRevoke", "execute", "app:pipelines/repositories"},
@@ -40,9 +42,12 @@ var appHandlers = map[string]Endpoint{
 	"interface/interfaceDefaultSelect":          {"defaultSelect", "execute", "app:interface"},
 }
 
+// These reviewed builtins take no arguments at all.
+var withoutArguments = map[string]bool{"pipelines/listPlatformRepositories": true, "email/emailClearFeedbackReceiver": true}
+
 func checkedHandler(a App, name string, f *memql.Function) bool {
 	ep, ok := appHandlers[a.Domain+"/"+name]
-	if ok && name == "listPlatformRepositories" {
+	if ok && withoutArguments[a.Domain+"/"+name] {
 		if !ep.matchesAuthority(a.Provider, f) || f.Name != name {
 			return false
 		}

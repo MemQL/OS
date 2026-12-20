@@ -921,7 +921,7 @@ const handoffs = new Map<string, string>([
   ["branding.downloads", "Review available outputs for this kit. This interface cannot download the files yet."],
   [
     "email.connection",
-    "Use os-deploy email-connection as the Instance Owner. Supply the key through the operator tool’s protected environment. Never paste it into this page.",
+    "Use os-deploy email-connection as the Instance Owner, and email-feedback for delivery reports. Supply the key and the feedback secret through the operator tool’s protected environment. Never paste them into this page.",
   ],
   [
     "pipelines.credentials",

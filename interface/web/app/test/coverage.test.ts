@@ -566,6 +566,7 @@ const handoffCases: [string, string[]][] = [
   ["deployables.domainGuidance", ["os-deploy domain "]],
   ["deployables.storeOverrides", ["cannot change per-store settings yet"]],
   ["fleet.share", ["cannot choose who may use this machine yet"]],
+  ["email.connection", ["os-deploy email-connection", "email-feedback for delivery reports"]],
 ];
 for (const [id, says] of handoffCases)
   test("MI6 coverage the " + id + " workflow says only what exists", async () => {

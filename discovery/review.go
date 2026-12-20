@@ -114,7 +114,7 @@ var routes = func() map[string]route {
 	add("wholesale", "authorized reviewer", "audited single-field disclosure", protected, "wholesaleRevealApplicationField")
 	add("campaigns", "instance owner", "protected link signing key management", protected, "campaignLinkKey")
 	add("pipelines", "repository manager", "personal source credentials", protected, "sourceCredentialCreate")
-	add("email", "instance owner", "protected mail connection", protected, "emailSetConnection")
+	add("email", "instance owner", "protected mail connection and delivery report receiver", protected, "emailSetConnection emailSetFeedbackReceiver emailClearFeedbackReceiver")
 	return result
 }()
 

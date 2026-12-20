@@ -7,10 +7,10 @@ import (
 )
 
 func init() {
-	// Connection credentials require their own protected channel. Only the
-	// signed-in owner may see this administration area.
+	// Connection credentials and the receiver of delivery reports require
+	// their own protected channel. Only the signed-in owner may see this area.
 	discovery.Register(discovery.App{Protected: []discovery.Protected{
-		{ID: "connection", Title: "Manage the delivery connection", Operations: "emailSetConnection", Check: func(ctx context.Context, r discovery.Request) bool {
+		{ID: "connection", Title: "Manage the delivery connection", Operations: "emailSetConnection emailSetFeedbackReceiver emailClearFeedbackReceiver", Check: func(ctx context.Context, r discovery.Request) bool {
 			_, err := connectionOwner(ctx)
 			return err == nil && r.Session.Account.Primary
 		}},
@@ -19,7 +19,8 @@ func init() {
 		ID: "email", Domain: "email", Name: "Email", Provider: "email",
 		Purpose:  "Configure delivery using the protected connection settings.",
 		Resource: "app:email/connection", Verb: "execute", Dedicated: true,
-		Excluded: map[string]string{"emailSetConnection": "dedicated handler required", "emailOperationSweep": "automation only"},
+		Excluded: map[string]string{"emailSetConnection": "dedicated handler required", "emailSetFeedbackReceiver": "dedicated handler required",
+			"emailClearFeedbackReceiver": "dedicated handler required", "emailOperationSweep": "automation only"},
 		Check: func(ctx context.Context, r discovery.Request) bool {
 			_, err := connectionOwner(ctx)
 			_, ok := r.Engine.DiscoverableFunction(ctx, "emailSetConnection")

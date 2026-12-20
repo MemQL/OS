@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 	"testing"
+
+	"github.com/MemQL/Engine/component/memql"
 )
 
 // The original cross-operation review is pinned independently of the
@@ -74,4 +76,38 @@ func TestProtectedRegistrationRefusesInvalidDependencies(t *testing.T) {
 	a.Tasks = nil
 	a.Protected[0].Check = nil
 	invalid(a)
+}
+
+// A protected workflow may depend on a reviewed builtin that takes no
+// arguments, such as clearing the delivery report receiver. It is pinned to
+// its handler and authority like any other, and taking arguments is a change.
+func TestProtectedDependencyWithoutArguments(t *testing.T) {
+	a := App{ID: "email", Domain: "email", Provider: "email"}
+	pinned := func() *memql.Function {
+		return &memql.Function{
+			Name:               "emailClearFeedbackReceiver",
+			Type:               memql.FunctionTypeBuiltin,
+			Enabled:            true,
+			Executor:           "integration.email.clearFeedbackReceiver",
+			RequiresCapability: memql.CapabilityRequirement{Verb: "execute", Resource: "app:email/connection"},
+			BuiltinArgs:        &memql.BuiltinArgContract{Profile: memql.BuiltinArgProfileNone},
+		}
+	}
+	if !checkedHandler(a, "emailClearFeedbackReceiver", pinned()) {
+		t.Fatal("the reviewed handler was refused")
+	}
+	for what, change := range map[string]func(f *memql.Function){
+		"another handler":    func(f *memql.Function) { f.Executor += "Other" },
+		"another authority":  func(f *memql.Function) { f.RequiresCapability.Resource = "app:other" },
+		"an object":          func(f *memql.Function) { f.BuiltinArgs.Profile = memql.BuiltinArgProfileObject },
+		"a key":              func(f *memql.Function) { f.BuiltinArgs.StringKey = "topic" },
+		"open properties":    func(f *memql.Function) { open := true; f.BuiltinArgs.AdditionalProperties = &open },
+		"a disabled builtin": func(f *memql.Function) { f.Enabled = false },
+	} {
+		f := pinned()
+		change(f)
+		if checkedHandler(a, "emailClearFeedbackReceiver", f) {
+			t.Errorf("accepted %s", what)
+		}
+	}
 }
