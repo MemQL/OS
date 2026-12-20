@@ -120,13 +120,15 @@ func TestGeneratedSourceLive(t *testing.T) {
 	t.Setenv("MEMQL_GENERATED_CHANGES", "on")
 	inventory(owner, true)
 	deny(owner, args{"accountId": "other"})
-	deny(developer, scope)
+	// Enrollment places this developer in the primary account. Removing
+	// that membership also changes their assigned role. Exercise removal
+	// last so this fixture keeps the original developer for grant checks.
 	member := func(role string) args { return args{"groupId": "acct-self", "userId": role + "-one"} }
-	for role, p := range map[string]*livePerson{"developer": developer, "viewer": viewer} {
-		owner.mustRows(t, ctx, "groupMemberAdd", call(t, "builtin groupMemberAdd", member(role)))
-		p.signIn(t, ctx, identity, "member")
-		p.connect(t, ctx, api)
-	}
+	viewer.connect(t, ctx, api)
+	deny(viewer, scope)
+	owner.mustRows(t, ctx, "groupMemberAdd", call(t, "builtin groupMemberAdd", member("viewer")))
+	viewer.signIn(t, ctx, identity, "member")
+	viewer.connect(t, ctx, api)
 	inventory(viewer, false)
 	deny(viewer, scope)
 	inventory(developer, true)
@@ -269,6 +271,7 @@ func TestGeneratedSourceLive(t *testing.T) {
 	}
 	request = review(developer, pending, "Second repository")
 	owner.mustRows(t, ctx, "groupMemberRemove", call(t, "builtin groupMemberRemove", member("developer")))
+	deny(developer, scope)
 	deny(developer, request)
 	absent("revoked-source")
 	for _, path := range nodeLogPaths(t) {
