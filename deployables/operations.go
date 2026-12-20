@@ -216,10 +216,8 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 			} else if current != "" && (status == "disabled" || status == "draft") {
 				v.change(s, "resume", "Go live", "Serve version "+current+" to visitors.", "mutation updateSiteStatus", map[string]any{"siteId": full, "status": "live"})
 			}
-			if staged != "" && staged != current && siteText(s, "packageId") != "" && siteText(s, "packageDeployableName") != "" {
-				v.change(s, "promote", "Publish staged version", "Replace production with "+staged+" and clear the staged version. Site status stays unchanged.", "builtin packagePublishSiteVersion", map[string]any{"siteId": full, "deployable": s["packageDeployableName"], "packageId": s["packageId"], "candidateRef": s["candidateRef"], "action": "promote"})
-			}
 		}
+		revision = append(revision, r.promotionReview(ctx, v, s, current, staged)...)
 	case "settings":
 		if !can("preview") && !can("publish") {
 			return nil, inventoryDenied

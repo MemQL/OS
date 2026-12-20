@@ -177,7 +177,23 @@ func TestPackagePublicationLive(t *testing.T) {
 			t.Fatal("wrong operation")
 		}
 	}
+	releasePage := func() map[string]any {
+		return one("builtin deployableSection", map[string]any{"accountId": "self", "siteId": bare(siteID), "section": "release"})
+	}
+	review := releasePage()
+	for _, text := range []string{hostname, "immediately", "sandbox", "Versions and builds"} {
+		if !strings.Contains(fmt.Sprint(review["records"]), text) {
+			t.Fatal("missing approval detail", text)
+		}
+	}
+	if site()["bundleRef"] != refA || site()["candidateRef"] != refB {
+		t.Fatal("review changed the placements")
+	}
 	change("release", "", "promote")
+	if strings.Contains(fmt.Sprint(releasePage()["records"]), "Publish staged version") {
+		t.Fatal("promotion offered after the candidate was cleared")
+	}
+
 	served("/", http.StatusOK, "revision b")
 	waitVersion(b)
 	served("/release/sample.txt", http.StatusOK, sampleReleaseAsset)
