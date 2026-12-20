@@ -1,7 +1,8 @@
 // Only the server can offer this optional comparison. Neither the model nor
 // the request supplies action labels, component names, bindings or routes.
 import type { ApiPort } from "../ports";
-import type { Choice, Description, Page } from "./destinations";
+import type { Action, Step } from "../view";
+import type { Choice, Description, Page, Target, Task } from "./destinations";
 
 const goals = new Map([
   ["explore", "Explore the app"],
@@ -11,7 +12,15 @@ const goals = new Map([
 type Offer = { documented?: boolean; revision: string; goals: string[]; candidates: Record<string, string[]> };
 type Group = { subject: string; group: string; explanation: string };
 type Presentation = { heading: string; component: "notes" | "facts"; groups: Group[] };
-export type Selection = { revision: string } & ({ subject: string } | { presentation: Presentation });
+type Meaning = { value: string; meaning: string };
+type Explained = { field: string; label: string; explanation: string; values?: Meaning[] };
+type Fields = { component: string; fields: Explained[] };
+type View = { task: string; kind: string; revision: string };
+export type Selection = { revision: string } & (
+  | { subject: string }
+  | { presentation: Presentation }
+  | { fields: Fields }
+);
 export type Panel = {
   controls: [string, string][];
   facts?: [string, string][];
@@ -146,8 +155,7 @@ export function arrange(
   return offer;
 }
 
-type Request = { app: string; goal: string; revision: string };
-async function request(api: ApiPort, input: Request, signal: AbortSignal) {
+async function request(api: ApiPort, input: Record<string, string>, signal: AbortSignal) {
   let ticket = "";
   const stop = new AbortController();
   const ended = new Promise<undefined>((resolve) =>
@@ -332,4 +340,256 @@ export function compare(
     );
   }
   start();
+}
+
+// Field explanations. The server offers one view of a permitted table,
+// record or form and writes every word. Only reviewed text that names a
+// field this page draws is kept. Labels, values, options, order, checks
+// and actions stay as they are, and nothing is saved past this visit.
+const kinds = ["table", "record", "form"];
+function viewOf(d: Description, task?: string) {
+  const list = d.views as View[];
+  if (
+    !task ||
+    !Array.isArray(list) ||
+    list.length > 64 ||
+    new Set(list.map((v) => v?.task)).size !== list.length ||
+    !list.every(
+      (v) =>
+        v &&
+        Object.keys(v).length === 3 &&
+        kinds.includes(v.kind) &&
+        /^[0-9a-f]{64}$/.test(v.revision) &&
+        d.tasks.some((t) => t.id === v.task),
+    )
+  )
+    return;
+  return list.find((v) => v.task === task);
+}
+// A table draws each row's status, a record its projected outputs and a
+// form its reviewed inputs.
+const shown = (kind: string, t: Task) =>
+  kind === "table"
+    ? ["status"]
+    : kind === "record"
+      ? (t.outputs ?? []).filter((n) => n !== "id")
+      : (t.inputs ?? []).filter((i) => i.source === "input").map((i) => i.name);
+const sentence = (s: unknown, max: number) =>
+  typeof s === "string" && s.length <= max && /^[A-Z][A-Za-z0-9 ,.;:'’()-]*$/.test(s);
+function fieldsOf(value: unknown, kind: string, names: string[]): Fields | undefined {
+  const p = value as Fields & { kind: string };
+  if (
+    !p ||
+    Object.keys(p).length !== 3 ||
+    p.kind !== kind ||
+    (p.component !== "notes" && p.component !== "facts") ||
+    !Array.isArray(p.fields) ||
+    !p.fields.length ||
+    p.fields.length > 32 ||
+    new Set(p.fields.map((e) => e?.field)).size !== p.fields.length ||
+    !p.fields.every(
+      (e) =>
+        e &&
+        Object.keys(e).length === (e.values ? 4 : 3) &&
+        typeof e.field === "string" &&
+        /^[a-z][A-Za-z0-9]{0,63}$/.test(e.field) &&
+        sentence(e.label, 40) &&
+        sentence(e.explanation, 240) &&
+        (!e.values ||
+          (Array.isArray(e.values) &&
+            e.values.length > 0 &&
+            e.values.length <= 8 &&
+            e.values.every(
+              (v) =>
+                v &&
+                Object.keys(v).length === 2 &&
+                typeof v.value === "string" &&
+                /^[a-z][a-z0-9_-]{0,31}$/.test(v.value) &&
+                sentence(v.meaning, 120),
+            ))),
+    )
+  )
+    return;
+  const fields = p.fields.filter((e) => names.includes(e.field));
+  return fields.length ? { component: p.component, fields } : undefined;
+}
+const upper = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+const about = (e: Explained) =>
+  [e.explanation, ...(e.values ?? []).map((v) => upper(v.value) + ": " + v.meaning + ".")].join(" ");
+const beside = (e: Explained, value: string) => e.values?.find((v) => v.value === value)?.meaning ?? e.explanation;
+const reference = (label: string) => "About " + label.charAt(0).toLowerCase() + label.slice(1);
+const named = (field: string) => upper(field).replace(/[A-Z]/g, (c, i) => (i ? " " + c.toLowerCase() : c));
+const keyOf = (d: Description, id: string | undefined, t: Target) => [d.id, id, t.record?.recordId ?? ""].join(" ");
+
+function offered(
+  kind: string,
+  d: Description,
+  target: Target,
+  saved: Map<string, Selection>,
+  enter: () => void,
+  restore: () => void,
+) {
+  const id = kind === "table" ? target.list : target.task;
+  const view = viewOf(d, id);
+  if (view?.kind !== kind) return;
+  const key = keyOf(d, id, target);
+  const s = saved.get(key);
+  const chosen = s?.revision === view.revision && "fields" in s ? s.fields : undefined;
+  if (!chosen) saved.delete(key);
+  const controls: [string, string][] = [["explain", "Explain fields"]];
+  if (chosen) controls.push(["original", "Hide explanations"]);
+  return {
+    chosen,
+    controls,
+    choose(id: string) {
+      if (id === "explain") enter();
+      else if (id === "original" && chosen) {
+        saved.delete(key);
+        restore();
+      } else return false;
+      return true;
+    },
+  };
+}
+
+// A table's rows keep their labels and order. Only the status note grows.
+export function explainRows(
+  page: Page,
+  d: Description,
+  target: Target,
+  saved: Map<string, Selection>,
+  enter: () => void,
+  restore: () => void,
+) {
+  const x = offered("table", d, target, saved, enter, restore);
+  if (!x) return;
+  page.panel = { controls: x.controls, choose: x.choose };
+  const e = x.chosen?.fields.find((f) => f.field === "status");
+  if (!e) return;
+  if (x.chosen!.component === "facts") page.panel.facts = [[reference(e.label), about(e)]];
+  else page.choices = page.choices?.map((c) => (c.note ? { ...c, note: c.note + " · " + beside(e, c.note) } : c));
+}
+
+// A record's facts keep their values first. A form keeps its declared hint
+// first. A reference list follows the page's own facts.
+export function explainStep(
+  kind: string,
+  step: Step,
+  values: Record<string, string>,
+  d: Description,
+  target: Target,
+  saved: Map<string, Selection>,
+  enter: () => void,
+  restore: () => void,
+) {
+  const x = offered(kind, d, target, saved, enter, restore);
+  if (!x) return;
+  const actions: Action[] = [
+    ...(step.actions ?? []),
+    ...x.controls.map(([id, label]): Action => ({ id, label, weight: "secondary", does: id })),
+  ];
+  const facts = [...(step.facts ?? [])];
+  const out = { ...values };
+  const notes = x.chosen?.component === "notes";
+  const find = (name: string) => x.chosen?.fields.find((e) => e.field === name);
+  const refer = (label: string, e: Explained) => {
+    const id = "about" + facts.length;
+    facts.push({ id, label: reference(label) });
+    out[id] = about(e);
+  };
+  const fields = step.fields?.map((f) => {
+    const e = kind === "form" && find(f.id);
+    if (!e) return f;
+    if (notes) return { ...f, hint: [f.hint, about(e)].filter(Boolean).join(" ") };
+    refer(f.label, e);
+    return f;
+  });
+  if (kind === "record")
+    for (const f of step.facts ?? []) {
+      const e = x.chosen?.fields.find((e) => named(e.field) === f.label);
+      const value = values[f.id];
+      if (!e || !value) continue;
+      if (notes) out[f.id] = value + " · " + beside(e, value);
+      else refer(f.label, e);
+    }
+  return { step: { ...step, actions, facts, fields }, values: out, choose: x.choose };
+}
+
+// Ask only when the person chooses to. Keep no proposal in history.
+export function explainFields(o: {
+  api: ApiPort;
+  d: Description;
+  target: Target;
+  signal: AbortSignal;
+  saved: Map<string, Selection>;
+  draw: (page: Page) => void;
+  back: () => void;
+  reread: () => Promise<Description | undefined>;
+  reset: () => void;
+}) {
+  const { d, target, signal } = o;
+  const id = target.task ?? target.list;
+  const view = viewOf(d, id);
+  const task = d.tasks.find((t) => t.id === id);
+  if (!view || !task) return o.back();
+  const show = (lead: string, panel: Panel) => {
+    if (!signal.aborted) o.draw({ step: "fields", title: "Explain fields", path: "Home / " + d.name, lead, panel });
+  };
+  const again = (lead: string, label: string) =>
+    show(lead, {
+      controls: [["ask", label]],
+      choose: (c) => {
+        if (c === "ask") void run().catch(() => again(failed, "Try again"));
+      },
+    });
+  const failed = "No suggestion is available. Your current page is unchanged.";
+  let busy = false;
+  async function run() {
+    if (busy) return;
+    busy = true;
+    try {
+      show("Asking Fleet. Go back at any time to keep working.", { controls: [], choose: () => {} });
+      const record = target.record;
+      const result = await request(
+        o.api,
+        {
+          app: d.id,
+          goal: "fields",
+          task: id!,
+          revision: view!.revision,
+          ...(record && { recordId: record.recordId, recordType: record.recordType }),
+        },
+        signal,
+      );
+      if (signal.aborted) return;
+      const chosen = fieldsOf(result?.fields, view!.kind, shown(view!.kind, task!));
+      if (!chosen) return again(failed, "Try again");
+      const now = await o.reread();
+      if (signal.aborted) return;
+      if (JSON.stringify(now && viewOf(now, id)) !== JSON.stringify(view)) return o.reset();
+      show(
+        "Fleet suggests these explanations from reviewed documentation. Labels, values, checks and saved settings stay the same.",
+        {
+          facts: [
+            ["Display", chosen.component === "notes" ? "Inline notes" : "Reference list"],
+            ...chosen.fields.map((e): [string, string] => [e.label, about(e)]),
+          ],
+          controls: [
+            ["accept", "Use for this visit"],
+            ["keep", "Keep current page"],
+          ],
+          choose: (c) => {
+            if (c === "accept") o.saved.set(keyOf(d, id, target), { revision: view!.revision, fields: chosen });
+            if (c === "accept" || c === "keep") o.back();
+          },
+        },
+      );
+    } finally {
+      busy = false;
+    }
+  }
+  again(
+    "Ask your Fleet machine to explain these fields from reviewed documentation. The page stays the same until you choose.",
+    "Ask Fleet",
+  );
 }

@@ -5,7 +5,7 @@ import type { ApiPort } from "../ports";
 import type { FlowState, Item } from "../state";
 import type { Action, Step, View } from "../view";
 import type { Flow } from "./flow";
-import { arrange, compare } from "./guide";
+import { arrange, compare, explainFields, explainRows, explainStep } from "./guide";
 import { checks, directory, type Choice, type Page, type Target } from "./destinations";
 
 export { Visit } from "./preferences";
@@ -440,6 +440,20 @@ export function homeNavigation(
         else back(index - at);
       },
       draw: (step, values, facts, act, leave) => {
+        const kind = step.id === "details" ? "record" : step.id === "edit" ? "form" : "";
+        const explained =
+          kind &&
+          explainStep(
+            kind,
+            step,
+            facts,
+            offer,
+            target,
+            visit.layouts,
+            () => enter({ ...target, explain: true }, "explain"),
+            () => void read(),
+          );
+        if (explained) ({ step, values: facts } = explained);
         clearTimeout(slow);
         if (step.id === "edit" || step.id === "review") pilot.begin(key);
         if (step.id === "review") pilot.ready();
@@ -455,6 +469,7 @@ export function homeNavigation(
           state,
           (id, values) => {
             if (live(mine) && !waiting && drawing === current) {
+              if (explained && explained.choose(id)) return;
               if (id === "cancel") pilot.cancel();
               act(id, values);
             }
@@ -562,6 +577,26 @@ export function homeNavigation(
         : undefined;
       if (!live(mine)) return;
       if (target.record && !selected) return reset();
+      if (target.explain) {
+        const { explain, ...base } = target;
+        return explainFields({
+          api,
+          d: selected ?? app,
+          target: base,
+          signal,
+          saved: visit.layouts,
+          draw: (screen) => {
+            if (live(mine) && !waiting) render(screen, entry, mine);
+          },
+          back: () => {
+            if (live(mine)) back();
+          },
+          reread: () => describe(checks, api, app.id, scope, target.record, signal),
+          reset: () => {
+            if (live(mine)) reset();
+          },
+        });
+      }
       if (target.ownership && app.id === "identity") {
         if (!owner || !app.ownerRevision) return reset();
         const host = editor(entry, mine, app);
@@ -591,19 +626,21 @@ export function homeNavigation(
           show(choices, next) {
             if (!live(mine) || waiting) return;
             if (next && entry.cursors?.some((c) => c.cursor === next)) throw Error();
-            const draw = () =>
-              (keys =
-                render(
-                  {
-                    step: "records",
-                    title: "Select " + (/^[aeiou]/i.test(target.subject!) ? "an " : "a ") + target.subject,
-                    path: "Home / " + app.name,
-                    choices,
-                  },
-                  entry,
-                  mine,
-                  next,
-                ) ?? []);
+            const page: Page = {
+              step: "records",
+              title: "Select " + (/^[aeiou]/i.test(target.subject!) ? "an " : "a ") + target.subject,
+              path: "Home / " + app.name,
+              choices,
+            };
+            explainRows(
+              page,
+              app,
+              target,
+              visit.layouts,
+              () => enter({ ...target, explain: true }, "explain"),
+              () => void read(true),
+            );
+            const draw = () => (keys = render(page, entry, mine, next) ?? []);
             if (keys) preserve(host, keys, draw);
             else draw();
           },

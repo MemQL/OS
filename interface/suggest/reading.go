@@ -1,9 +1,7 @@
 package suggest
 
 import (
-	"bytes"
 	"encoding/json"
-	"io"
 	"slices"
 	"strings"
 )
@@ -160,27 +158,13 @@ type Presentation struct {
 	Groups    []Explanation `json:"groups"`
 }
 
-// Read exactly one assignment per axis. Reject duplicate or case-folded
-// keys, trailing input, and anything outside the closed schema.
+// Read exactly one assignment per axis through the shared closed decoder.
 func (r Reading) Resolve(data []byte) *Presentation {
-	if len(r) < 2 || len(data) > 256 {
+	if len(r) < 2 {
 		return nil
 	}
-	d := json.NewDecoder(bytes.NewReader(data))
-	if tok, err := d.Token(); err != nil || tok != json.Delim('{') {
-		return nil
-	}
-	values := map[string]string{}
-	for d.More() {
-		k, err := d.Token()
-		name, ok := k.(string)
-		var v string
-		if err != nil || !ok || values[name] != "" || d.Decode(&v) != nil || !slices.Contains(edits[name], v) {
-			return nil
-		}
-		values[name] = v
-	}
-	if tok, err := d.Token(); err != nil || tok != json.Delim('}') || len(values) != len(edits) || d.Decode(new(any)) != io.EOF {
+	values, ok := closedChoices(data, edits)
+	if !ok {
 		return nil
 	}
 	out := &Presentation{Heading: r.heading(values["heading"]), Component: values["component"]}

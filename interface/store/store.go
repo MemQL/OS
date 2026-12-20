@@ -146,9 +146,9 @@ func (s *service) Capabilities() []memql.IntegrationCapability {
 	for _, name := range []string{"myApps", "appForMe", "appDiscoveryGaps"} {
 		add(name, func(ctx context.Context, args map[string]any) (string, any, error) {
 			answer, err := discovery.Read(ctx, s.engine, name, args)
-			if err == nil && name == "appForMe" && len(args) == 1 {
-				if offer := s.offer(ctx, answer); offer != nil {
-					return name, guidedAnswer{answer, offer}, nil
+			if err == nil && name == "appForMe" {
+				if guided, ok := s.guided(ctx, answer, len(args) == 1); ok {
+					return name, guided, nil
 				}
 			}
 			return name, answer, err

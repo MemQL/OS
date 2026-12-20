@@ -139,6 +139,8 @@ type Input struct {
 type Task struct {
 	// Retain the installed DSL for server-side projections only.
 	Documentation string `json:"-"`
+	// Fields documents permitted outputs from the operation's own concept.
+	Fields []FieldDoc `json:"-"`
 
 	Label     string   `json:"label,omitempty"`
 	Adapter   string   `json:"adapter,omitempty"`

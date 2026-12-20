@@ -20,10 +20,13 @@ type guideOffer struct {
 	Revision   string              `json:"revision"`
 	Goals      []string            `json:"goals"`
 	guide      suggest.Guide
+	// A field comparison carries one view and no menu goals.
+	view *suggest.View
 }
 type guidedAnswer struct {
 	discovery.Answer
 	Guide *guideOffer `json:"guide,omitempty"`
+	Views []viewOffer `json:"views,omitempty"`
 }
 
 func makeOffer(a discovery.Answer, personal string) *guideOffer {
@@ -50,30 +53,58 @@ func makeOffer(a discovery.Answer, personal string) *guideOffer {
 	}
 }
 
-func (s *service) offer(ctx context.Context, a discovery.Answer) *guideOffer {
-	if !s.guides || s.fleet == nil || a.App == nil {
-		return nil
+// Every comparison needs Interface execution, preview access and the current
+// personal revision. Recheck them on each request, never from a saved offer.
+func (s *service) personal(ctx context.Context) (string, bool) {
+	if !s.guides || s.fleet == nil {
+		return "", false
 	}
 	account, err := fullAccount(s.engine.CallAccount(ctx))
 	if err != nil {
-		return nil
+		return "", false
 	}
 	ctx, failures, caller, err := s.enter(ctx, account)
 	if err != nil || !s.people.OrganizationCapable(ctx, account, "execute", "app:interface") || !s.canPreview(ctx, account) {
-		return nil
+		return "", false
 	}
 	pref, err := s.readPreferenceToWrite(ctx, account, caller.user)
 	if err != nil || failures.Err() != nil {
+		return "", false
+	}
+	return fingerprint(pref.updatedAt, pref.version), true
+}
+
+func (s *service) offer(ctx context.Context, a discovery.Answer) *guideOffer {
+	personal, ok := s.personal(ctx)
+	if !ok || a.App == nil {
 		return nil
 	}
-	return makeOffer(a, fingerprint(pref.updatedAt, pref.version))
+	return makeOffer(a, personal)
+}
+
+// Only an app-level answer offers menu comparisons. Each answer can offer
+// field comparisons for the tables, records and forms it permits.
+func (s *service) guided(ctx context.Context, a discovery.Answer, menu bool) (guidedAnswer, bool) {
+	if a.App == nil {
+		return guidedAnswer{}, false
+	}
+	personal, ok := s.personal(ctx)
+	if !ok {
+		return guidedAnswer{}, false
+	}
+	g := guidedAnswer{Answer: a, Views: makeViews(a, personal)}
+	if menu {
+		g.Guide = makeOffer(a, personal)
+	}
+	return g, g.Guide != nil || len(g.Views) > 0
 }
 
 type guideResult struct {
-	Presentation *suggest.Presentation `json:"presentation,omitempty"`
-	State        string                `json:"state"`
-	Ticket       string                `json:"ticket,omitempty"`
-	Subject      string                `json:"subject,omitempty"`
+	Presentation *suggest.Presentation      `json:"presentation,omitempty"`
+	Fields       *suggest.FieldPresentation `json:"fields,omitempty"`
+	State        string                     `json:"state"`
+	Ticket       string                     `json:"ticket,omitempty"`
+	Subject      string                     `json:"subject,omitempty"`
 }
 
 const guidePurpose = "interface.guide"
@@ -81,12 +112,20 @@ const guidePurpose = "interface.guide"
 var guideTicket = regexp.MustCompile(`^[1-9][0-9]{0,19}$`)
 
 func (s *service) guidePreview(ctx context.Context, args map[string]any) (string, any, error) {
+	fields := text(args, "goal") == "fields"
 	for key := range args {
 		switch key {
 		case "app", "revision", "action", "ticket", "goal":
+		case "task", "recordId", "recordType":
+			if !fields {
+				return "", nil, invalid("a view argument needs the fields goal")
+			}
 		default:
 			return "", nil, invalid("unexpected guide argument")
 		}
+	}
+	if fields && (text(args, "task") == "" || text(args, "recordType") != "" && text(args, "recordId") == "") {
+		return "", nil, invalid("a field comparison names one task and an optional record")
 	}
 	ctx, stop := context.WithTimeout(ctx, 4*time.Second)
 	defer stop()
@@ -94,11 +133,31 @@ func (s *service) guidePreview(ctx context.Context, args map[string]any) (string
 		if !s.guides {
 			return nil
 		}
-		answer, err := discovery.Read(ctx, s.engine, "appForMe", map[string]any{"app": text(args, "app")})
+		// Read the same selection again. A record view needs current access
+		// to that record, and a form needs its current offer.
+		selection := map[string]any{"app": text(args, "app")}
+		for _, key := range []string{"recordId", "recordType"} {
+			if v := text(args, key); fields && v != "" {
+				selection[key] = v
+			}
+		}
+		answer, err := discovery.Read(ctx, s.engine, "appForMe", selection)
 		if err != nil {
 			return nil
 		}
-		return s.offer(ctx, answer)
+		if !fields {
+			return s.offer(ctx, answer)
+		}
+		personal, ok := s.personal(ctx)
+		if !ok {
+			return nil
+		}
+		for _, v := range makeViews(answer, personal) {
+			if v.Task == text(args, "task") {
+				return v.offer()
+			}
+		}
+		return nil
 	})
 	return "interfaceGuide", result, nil
 }
@@ -109,7 +168,12 @@ func (s *service) runGuide(ctx context.Context, args map[string]any, fresh func(
 		return off
 	}
 	action, ticket, goal := text(args, "action"), text(args, "ticket"), text(args, "goal")
-	ref := fingerprint(guidePurpose, text(args, "app"), text(args, "revision"), goal)
+	reference := []any{guidePurpose, text(args, "app"), text(args, "revision"), goal}
+	fields := goal == "fields"
+	if fields {
+		reference = append(reference, text(args, "task"), text(args, "recordId"), text(args, "recordType"))
+	}
+	ref := fingerprint(reference...)
 	cancel := func() { _, _ = s.fleet.Resolve(ctx, ticket, guidePurpose, ref, true) }
 	switch action {
 	case "ask":
@@ -129,7 +193,13 @@ func (s *service) runGuide(ctx context.Context, args map[string]any, fresh func(
 	}
 	documented := goal == "explain"
 	current := func(o *guideOffer) bool {
-		return o != nil && o.Revision == text(args, "revision") && ctx.Err() == nil && ((documented && o.Documented) || (!documented && slices.Contains(o.Goals, goal) && len(o.Candidates[goal]) >= 2))
+		if o == nil || o.Revision != text(args, "revision") || ctx.Err() != nil {
+			return false
+		}
+		if fields || o.view != nil {
+			return fields && o.view != nil
+		}
+		return (documented && o.Documented) || (!documented && slices.Contains(o.Goals, goal) && len(o.Candidates[goal]) >= 2)
 	}
 	o := fresh()
 	if !current(o) {
@@ -142,6 +212,9 @@ func (s *service) runGuide(ctx context.Context, args map[string]any, fresh func(
 		system, user, schema := o.guide.Question(goal)
 		if documented {
 			system, user, schema = o.reading.Question()
+		}
+		if fields {
+			system, user, schema = o.view.Question()
 		}
 		request, _ := json.Marshal(map[string]any{
 			"purpose": guidePurpose, "reference": ref, "size": "small", "machines": "own", "answerWithin": 30,
@@ -169,7 +242,12 @@ func (s *service) runGuide(ctx context.Context, args map[string]any, fresh func(
 		return off
 	}
 	result := guideResult{State: "suggested"}
-	if documented {
+	if fields {
+		result.Fields = o.view.Resolve(r.JSON)
+		if result.Fields == nil {
+			return off
+		}
+	} else if documented {
 		result.Presentation = o.reading.Resolve(r.JSON)
 		if result.Presentation == nil {
 			return off

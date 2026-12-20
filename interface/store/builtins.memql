@@ -180,7 +180,7 @@ builtin interfaceChanges {
   after string @description("Previous revision. Omit to get an initial revision immediately.")
 }
 
-/// Compare presentation or group order for a permitted app. This does not save a preference or perform a task.
+/// Compare presentation or group order for a permitted app, or explanations for one of its permitted tables, records or forms. This does not save a preference or perform a task.
 @executor("integration.interfaceStore.interfaceGuide")
 @requiresCapability("execute", "app:interface")
 builtin interfaceGuide {
@@ -189,4 +189,9 @@ builtin interfaceGuide {
   goal string!
   action string!
   ticket string
+  /// The offered task whose fields are compared. Only with the fields goal.
+  task string
+  /// The selected record of a record view or edit form.
+  recordId string
+  recordType string
 }

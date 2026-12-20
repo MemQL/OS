@@ -344,8 +344,9 @@ confirmation steps, role checks and appearance settings retain their owners.
 The API node needs `MEMQL_FLEET=on`, `MEMQL_FLEET_PREVIEW=on` and
 `MEMQL_FLEET_GUIDE=on`. These are off by default. The active person needs
 the app's discovery access, Interface read and execute, and Fleet inference.
-An app-level `appForMe` answer can carry a small optional guide. Record
-reads and the initial page do not request model work.
+An app-level `appForMe` answer can carry a small optional guide, and any
+answer can offer field explanations. Neither the initial page nor a record
+read requests model work.
 
 * Interface derives the eligible groups from the authorized tasks. The
   initial vocabulary covers Campaigns, Fleet, Branding, Identity and
@@ -419,3 +420,39 @@ five menus. It checks documentation drift without inference by default.
 The opt-in run prints the original subjects and the validated presentation
 for each pass. The live browser test checks actual authorization with
 a simulated model. Neither test measures human comprehension.
+
+### Explain fields
+
+A permitted table, record or form offers **Explain fields** when at least
+two of its fields have reviewed documentation. The table is a reviewed
+record list, the record its read view and the form a reviewed create or
+edit form. **Ask Fleet** requests a proposal to compare. **Use for this
+visit** applies it and **Keep current page** leaves the page as it was.
+**Hide explanations** restores the original. Labels, values, options,
+order, validation, confirmation, drafts and saved settings stay the same.
+Nothing outlasts the visit. Offers need the same switches and grants as
+Compare layouts.
+
+Discovery reads each permitted output's description and choices from the
+operation's own concept, never from another concept and never for a
+secret, internal, server-set or personal field. Tables and record views
+use only the task's outputs, and forms use only person inputs.
+`suggest/fields.go` matches the whole installed description and its
+choices against reviewed clauses for Campaigns audiences, templates and
+sender identities. Journeys have no field documentation yet. A changed
+declaration withdraws the field until its meaning is reviewed.
+
+The model sees the view kind and the reviewed labels and evidence, never
+a value. It chooses brief or detailed explanations, whether to explain
+each value, and inline notes or a reference list. The server writes every
+word. The browser keeps only fields the page draws: a table's row status,
+a record's projected facts and a form's inputs. An inline note follows a
+value or a declared hint. A reference list follows the page's facts. The
+offer revision covers the access scope, the answer, personal appearance,
+the task, the view kind and the evidence. Polls recheck the offer, and the
+browser rechecks it before showing a proposal and again on every drawing.
+
+`TestDocumentedViews` loads the installed descriptions and checks the
+reviewed views for drift without inference. The browser tests whose names
+start with `MI6 fields` cover the three kinds, malformed proposals, stale
+offers and cancellation. No test measures human comprehension.

@@ -36,6 +36,7 @@ interface Workflow {
 }
 export interface Description extends App {
   guide?: unknown;
+  views?: unknown;
   ownerRevision?: string;
   ownerRoles?: { subject: string; label: string }[];
   revision: string;
@@ -48,6 +49,7 @@ export interface RecordRef {
 }
 export interface Target {
   compare?: boolean;
+  explain?: boolean;
   measurement?:boolean;
   ownership?: boolean;
   reminder?: boolean;

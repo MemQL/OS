@@ -21,9 +21,17 @@ type Form struct {
 }
 
 // Both the signed-in offer and coverage report use the installed declarations.
+func compileInstalled(a App, b Binding, f *memql.Function, concepts nodes.Registry) (Task, string) {
+	task, why := compileForm(a, b, f, concepts)
+	if why == "" {
+		task.Fields = documentOutputs(a, f, task.Outputs, concepts)
+	}
+	return task, why
+}
+
 // A mismatch must remove the offer and appear as a gap, not fall back to
 // rendering a generic write.
-func compileInstalled(a App, b Binding, f *memql.Function, concepts nodes.Registry) (Task, string) {
+func compileForm(a App, b Binding, f *memql.Function, concepts nodes.Registry) (Task, string) {
 	form := b.Form
 	if form == nil {
 		return compile(a, b, f)
