@@ -18,7 +18,23 @@ import (
 type Summary struct {
 	Periods []Window `json:"windows"`
 }
+
+// Sampling explains why a comparison is withheld. It contains only
+// aggregate interval counts for the selected measure within the read scope.
+type Sampling struct {
+	Unit          string `json:"unit"`
+	Observed      int    `json:"observed"`
+	Possible      int    `json:"possible"`
+	Previous      int    `json:"previous"`
+	PriorPossible int    `json:"priorPossible"`
+}
+
+func (s Sampling) complete() bool {
+	return s.Observed == s.Possible && s.Previous == s.PriorPossible
+}
+
 type Window struct {
+	Sampling      *Sampling         `json:"sampling,omitempty"`
 	Start         string            `json:"start"`
 	Through       string            `json:"through"`
 	PreviousStart string            `json:"previousStart,omitempty"`
@@ -177,16 +193,31 @@ func Report(hours map[time.Time]Hour, now time.Time, metric string) (Summary, er
 	// establish that an hour had zero requests.
 	now = now.UTC()
 	for i, window := range f.Periods {
-		previous := windowStart(now, window.ID).Add(-time.Nanosecond)
+		start := windowStart(now, window.ID)
+		previous := start.Add(-time.Nanosecond)
+		beforeStart := windowStart(previous, window.ID)
+		sample := Sampling{Unit: "hour", Possible: int(now.Sub(start)/time.Hour) + 1, PriorPossible: int(start.Sub(beforeStart) / time.Hour)}
 		complete, classified, timed := true, true, true
-		for at := windowStart(previous, window.ID); !at.After(now); at = at.Add(time.Hour) {
+		for at := beforeStart; !at.After(now); at = at.Add(time.Hour) {
 			h := hours[at]
 			if h.Requests == 0 {
 				complete = false
-				break
+				continue
 			}
-			classified = classified && h.Classified == h.Requests
-			timed = timed && h.hasDurations()
+			known, measured := h.Classified == h.Requests, h.hasDurations()
+			classified = classified && known
+			timed = timed && measured
+			if (metric == "bots" && !known) || (metric == "latency" && !measured) {
+				continue
+			}
+			if at.Before(start) {
+				sample.Previous++
+			} else {
+				sample.Observed++
+			}
+		}
+		if !sample.complete() {
+			f.Periods[i].Sampling = &sample
 		}
 		if !complete {
 			continue
