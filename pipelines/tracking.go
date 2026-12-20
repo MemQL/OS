@@ -100,6 +100,9 @@ func (s *Sources) ChangeTracking(ctx context.Context, review SourceTracking, op 
 	}
 	switch op {
 	case "archiveSource":
+		if err := s.checkHostedIdle(ctx, pkg); err != nil {
+			return err
+		}
 		runs, err := s.query(ctx, "packageDeployments", map[string]any{"packageId": pkg})
 		if err != nil {
 			return err

@@ -33,6 +33,7 @@ type Sources struct {
 	engine      memql.QueryRunner
 	capable     func(context.Context, string, string, string) bool
 	gateDB      func() *sql.DB
+	hostedDB    func() *sql.DB
 	client      *http.Client
 	logger      *slog.Logger
 	reader      *app.Storage
@@ -49,7 +50,12 @@ func init() {
 		if !ok {
 			return nil, errors.New("pipelines requires the instance engine")
 		}
-		return &Sources{engine: p.Engine, capable: engine.OrganizationCapable, gateDB: p.GateDB, client: sourceClient(), logger: p.Logger}, nil
+		return &Sources{engine: p.Engine, capable: engine.OrganizationCapable, gateDB: p.GateDB, hostedDB: func() *sql.DB {
+			if p.BunDB == nil || p.BunDB() == nil {
+				return nil
+			}
+			return p.BunDB().DB
+		}, client: sourceClient(), logger: p.Logger}, nil
 	})
 	app.RegisterWiring("pipelines", func(w *app.Wiring) error {
 		s, ok := w.Plugin("pipelines").(*Sources)

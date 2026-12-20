@@ -145,6 +145,9 @@ func failedRun(did string, staged []map[string]any, phase string) map[string]any
 }
 func (s *Sources) run(ctx context.Context, row map[string]any, did string, confirm bool, upstream *downloadedSource, placements map[string]any, publish PublishFunc) (out map[string]any, err error) {
 	pid := canonical(packageConcept, value(row, "id"))
+	if err := s.checkHostedIdle(ctx, pid); err != nil {
+		return nil, err
+	}
 	isAuto := upstream != nil
 	newRun := did == ""
 	history, err := s.query(ctx, "packageDeployments", map[string]any{"packageId": pid})

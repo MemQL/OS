@@ -231,6 +231,55 @@ func TestPackagePublicationLive(t *testing.T) {
 		if !strings.Contains(fmt.Sprint(tracking["records"]), "archiveSource") {
 			t.Fatal("no source lifecycle review")
 		}
+		t.Run("hosted pipeline review", func(t *testing.T) {
+			q := hostedTestQueue(t)
+			t.Setenv("MEMQL_HOSTED_PIPELINE_IMAGE", "local.example/worker@sha256:"+strings.Repeat("2", 64))
+			page := func() map[string]any { return one("builtin deployableSection", review) }
+			shows := func(key string) bool { return strings.Contains(fmt.Sprint(page()["records"]), key) }
+			if !shows("runPipeline") {
+				t.Fatal("hosted review missing")
+			}
+			stale := map[string]any{"accountId": "self", "siteId": bare(siteID), "section": "tracking", "operation": "runPipeline", "revision": page()["revision"]}
+			change("tracking", "", "runPipeline")
+			if _, err := owner.queries.ExecuteNamed(ctx, "deployableChange", call(t, "builtin deployableChange", stale)); err == nil {
+				t.Fatal("duplicate accepted")
+			}
+			if !shows("cancelPipeline") || shows("archiveSource") || shows("runPipeline") {
+				t.Fatal("active lifecycle")
+			}
+			if _, err := owner.queries.ExecuteNamed(ctx, "packageDeploy", call(t, "builtin packageDeploy", map[string]any{"packageId": pid})); err == nil {
+				t.Fatal("package advanced while busy")
+			}
+			var version int64
+			if err := q.DB.QueryRow("SELECT version FROM public.hosted_pipeline_attempts WHERE state='queued'").Scan(&version); err != nil {
+				t.Fatal(err)
+			}
+			target, status, err := q.Queued(ctx, "v1:deployables:package:"+pid, version)
+			if err != nil || target.Steps != 2 || target.Revision != b {
+				t.Fatal("operator scope")
+			}
+			if _, err = q.Claim(ctx, target, status); err != nil {
+				t.Fatal(err)
+			}
+			change("tracking", "", "cancelPipeline")
+			pending, err := q.Latest(ctx, target)
+			if err != nil || pending.State != "cancelling" || shows("rerunPipeline") {
+				t.Fatal("cancel acknowledged early")
+			}
+			if _, err = q.Report(ctx, target, pending, "cancelled", 0); err != nil {
+				t.Fatal(err)
+			}
+			change("tracking", "", "rerunPipeline")
+			change("tracking", "", "cancelPipeline")
+			if !shows("archiveSource") || !shows("rerunPipeline") {
+				t.Fatal("source still blocked")
+			}
+			for _, secret := range []string{target.Image, target.Archive, "hidden-"} {
+				if strings.Contains(fmt.Sprint(page()), secret) {
+					t.Fatal("private details escaped")
+				}
+			}
+		})
 		head := advance("9")
 		change("tracking", "", "checkSource")
 		if current()["latestKnownVersion"] != head {
