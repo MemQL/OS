@@ -3,9 +3,13 @@ package deployables
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"strings"
 	"testing"
+
+	"github.com/MemQL/Engine/component/auth"
+	"github.com/MemQL/Engine/component/memql"
 )
 
 func TestStaleAnalysisRecovery(t *testing.T) {
@@ -129,5 +133,125 @@ func TestStaleAnalysisRecovery(t *testing.T) {
 		if !available(v, "analyze") || !strings.Contains(v.Records[0].Note, "new attempt") || v.changes["analyze"].fields["confirm"] != nil || len(v.changes["analyze"].fields) != 1 {
 			t.Fatal("retry must analyze without staging", state)
 		}
+	}
+}
+
+func TestCancelOwnManualAnalysis(t *testing.T) {
+	t.Setenv("MEMQL_GENERATED_CHANGES", "on")
+	t.Setenv("MEMQL_DOMAIN", "apps.example")
+	const account = "v1:accounts:account:self"
+	const pkg = "v1:deployables:package:sample"
+	const user = "v1:identity:user:operator"
+	const at = "2026-10-08T16:00:00Z"
+	const later = "2026-10-08T16:00:01Z"
+	commit := strings.Repeat("a", 40)
+	ctx := auth.ContextWithClaims(context.Background(), map[string]any{"sub": user})
+	ctx = auth.ContextWithAccess(ctx, &auth.AccessContext{UserId: user, Role: auth.RoleOwner})
+	site := map[string]any{"id": "v1:deployables:site:web", "accountId": account, "packageId": pkg, "packageDeployableName": "web", "kind": "static", "status": "live", "hostname": "web.apps.example", "createdAt": at}
+	source := map[string]any{
+		"id": pkg, "accountId": account, "ownerUserId": user, "sourceKind": "repo", "status": "active", "autoDeploy": false, "createdAt": later,
+		"repoUrl": "https://github.com/example/sample.git", "repoRef": "main", "credentialId": "private-input", "latestKnownVersion": commit,
+	}
+	run := map[string]any{
+		"id": "v1:deployables:packageDeployment:manual", "accountId": account, "packageId": pkg, "ownerUserId": user, "requestedBy": user,
+		"status": "awaiting_confirm", "automatic": false, "createdAt": at, "sourceVersion": commit, "snapshotArtifactId": "blob://packages/snapshots/" + pkg + "/" + commit + ".tar.gz",
+		"report": map[string]any{"sourceVersion": commit, "ok": true, "deployables": []any{map[string]any{"name": "web", "kind": "static"}}},
+	}
+	grants := map[string]bool{partPrefix + "deploy": true, partPrefix + "preview": true, "app:pipelines/repositories": true}
+	r := inventoryReader{pipelineReader: true, can: func(k string) bool { return grants[k] }, read: func(_ context.Context, name string, _ map[string]any) ([]map[string]any, error) {
+		switch name {
+		case "siteById":
+			return []map[string]any{site}, nil
+		case "packageById":
+			return []map[string]any{source}, nil
+		case "packageDeploymentById":
+			return []map[string]any{run}, nil
+		}
+		t.Fatal("unexpected read", name)
+		return nil, nil
+	}}
+	page := func(ctx context.Context) *operationPage {
+		t.Helper()
+		p, err := r.section(ctx, account, map[string]any{"siteId": "web", "section": "history", "selection": "manual"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	const op = "cancelAnalysis"
+	available := func(p *operationPage) bool { _, ok := p.changes[op]; return ok }
+	p := page(ctx)
+	if !available(p) || len(p.Records) != 2 || p.changes["build"].name == "" {
+		t.Fatal("offer cancellation alongside ordinary staging")
+	}
+	for _, entry := range p.Records {
+		if entry.ID == op && (!strings.Contains(entry.Note, commit) || !strings.Contains(entry.Note, "history") || !strings.Contains(entry.Note, "package")) {
+			t.Fatal("missing review details")
+		}
+	}
+	raw, _ := json.Marshal(p)
+	for _, private := range []string{"https://", user, "private-input", "blob://"} {
+		if strings.Contains(string(raw), private) {
+			t.Fatal("private details leaked")
+		}
+	}
+	grants[partPrefix+"preview"] = false
+	if !available(page(ctx)) {
+		t.Fatal("cancelling an analysis must not require staging")
+	}
+	grants[partPrefix+"preview"] = true
+	for _, key := range []string{"field", "entry", "edits"} {
+		if _, err := p.apply(ctx, map[string]any{"operation": op, "revision": p.Revision, key: "extra"}, nil); err != memql.ErrInvalidArgument {
+			t.Fatal("accepted extra input", key, err)
+		}
+	}
+	for _, row := range []map[string]any{site, source, run} {
+		old := row["createdAt"]
+		row["createdAt"] = "2026-10-08T16:00:00.5Z"
+		if changed := page(ctx); !available(changed) || changed.Revision == p.Revision {
+			t.Fatal("changed row did not invalidate approval")
+		}
+		row["createdAt"] = old
+	}
+	source["createdAt"] = at
+	waiting := page(ctx)
+	if available(waiting) || !strings.Contains(fmt.Sprint(waiting.Facts), "Check upstream revision") {
+		t.Fatal("require a later upstream observation and show how to get one")
+	}
+	source["createdAt"] = later
+	for _, change := range []struct {
+		row   map[string]any
+		key   string
+		value any
+	}{
+		{source, "ownerUserId", "other"}, {source, "autoDeploy", true}, {source, "autoDeploy", nil}, {source, "status", "archived"}, {source, "latestKnownVersion", ""}, {source, "latestKnownVersion", strings.Repeat("b", 40)},
+		{site, "status", "archived"}, {site, "status", "unknown"}, {run, "requestedBy", ""}, {run, "requestedBy", "other"}, {run, "requestedBy", "v1:deployables:site:operator"}, {run, "ownerUserId", "other"},
+		{run, "automatic", true}, {run, "automatic", nil}, {run, "status", "building"}, {run, "status", "cancelled"}, {run, "snapshotArtifactId", ""}, {run, "report", nil},
+	} {
+		old := change.row[change.key]
+		change.row[change.key] = change.value
+		if available(page(ctx)) {
+			t.Errorf("unsafe cancellation with %s=%v", change.key, change.value)
+		}
+		change.row[change.key] = old
+	}
+	for _, key := range []string{partPrefix + "deploy", "app:pipelines/repositories"} {
+		grants[key] = false
+		if available(page(ctx)) {
+			t.Error("missing permission", key)
+		}
+		grants[key] = true
+	}
+	if available(page(context.Background())) {
+		t.Fatal("no person session")
+	}
+	r.pipelineReader = false
+	if available(page(ctx)) {
+		t.Fatal("missing Pipelines read")
+	}
+	r.pipelineReader = true
+	t.Setenv("MEMQL_GENERATED_CHANGES", "")
+	if available(page(ctx)) {
+		t.Fatal("changes disabled")
 	}
 }

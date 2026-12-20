@@ -610,14 +610,17 @@ test("a visitor trend rechecks its ranking page and removes the comparison on lo
   same(flow.state().items, [], "no prior ranking");
 });
 
-test("generated recovery confirms only the reviewed analysis and never stages", async () => {
+for (const [operation, label, note] of [
+  ["discardAnalysis", "Discard stale analysis", "Discard revision A after checking B. No build or publication."],
+  ["cancelAnalysis", "Cancel my pending analysis", "Cancel revision A after checking A. No build or publication."],
+] as const) test(`generated ${operation} confirms only the reviewed analysis and never stages`, async () => {
   const clock = fakePorts().clock;
   const api = fakeApi({
     myAccounts: rows({ sessionAccountId: "self", accounts: [{ accountId: "self" }] }),
     deployableInventory: rows({ records: [{ id: "web", label: "Site" }] }),
     deployableDetails: rows({ id: "web", sections: ["history"] }),
     deployableSection: rows({ id: "web", section: "history", revision: "list", records: [{ id: "parked", label: "Analysis", note: "Waiting" }] }),
-    deployableChange: rows({ id: "web", applied: "discardAnalysis" }),
+    deployableChange: rows({ id: "web", applied: operation }),
   });
   const flow = generatedFlow(apps[0]!, api, { openHome() {}, signOut() {} }, { clock });
   await settled();
@@ -628,23 +631,24 @@ test("generated recovery confirms only the reviewed analysis and never stages", 
   await act("inspect", "web");
   await act("explore", "history");
   const call = api.call;
-  const note = "Discard revision A after checking B. No build or publication.";
+  const records: { id: string; label: string; note: string }[] = [{ id: operation, label, note }];
+  if (operation === "cancelAnalysis") records.unshift({ id: "build", label: "Build and stage", note: "Replace candidate." });
   api.call = async (name, args) => name === "deployableSection" && args?.selection === "parked"
-    ? rows({ id: "web", section: "history", revision: "reviewed", records: [{ id: "discardAnalysis", label: "Discard stale analysis", note }] })
+    ? rows({ id: "web", section: "history", revision: "reviewed", records })
     : call(name, args);
   await act("choose", "parked");
-  await act("choose", "build");
-  same(flow.state().step, "section", "cannot invent a build action");
-  await act("choose", "discardAnalysis");
+  await act("choose", operation === "discardAnalysis" ? "build" : "discardAnalysis");
+  same(flow.state().step, "section", "cannot invent an action");
+  await act("choose", operation);
   same(flow.state().step, "review", "requires explicit confirmation");
   same(flow.state().facts?.effect, note, "review describes both revisions");
   await act("cancel");
   same(api.calls.some((x) => x.startsWith("builtin deployableChange(")), false, "leaving review changes nothing");
-  await act("choose", "discardAnalysis");
+  await act("choose", operation);
   await act("apply");
   await act("apply");
   same(api.calls.filter((x) => x.startsWith("builtin deployableChange(")), [
-    'builtin deployableChange(accountId: "self", siteId: "web", section: "history", selection: "parked", operation: "discardAnalysis", revision: "reviewed")',
+    `builtin deployableChange(accountId: "self", siteId: "web", section: "history", selection: "parked", operation: "${operation}", revision: "reviewed")`,
   ], "only the inspected attempt can change");
 });
 

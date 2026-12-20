@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -256,6 +257,54 @@ func TestPackagePublicationLive(t *testing.T) {
 		t.Fatal("missing staged revision")
 	}
 	served("/", http.StatusOK, "revision a")
+	t.Run("cancel only a reviewed current manual analysis", func(t *testing.T) {
+		before := site()
+		change("source", "", "analyze")
+		selected := latest("awaiting_confirm")
+		run := func() map[string]any {
+			return one("query packageDeploymentById", map[string]any{"deploymentId": "v1:deployables:packageDeployment:" + selected})
+		}
+		pending := run()
+		change("tracking", "", "checkSource")
+		args := map[string]any{"accountId": "self", "siteId": bare(siteID), "section": "history", "selection": selected}
+		review := one("builtin deployableSection", args)
+		if !strings.Contains(fmt.Sprint(review["records"]), "cancelAnalysis") || !strings.Contains(fmt.Sprint(review["records"]), "Build and stage") {
+			t.Fatal("current manual analysis should offer both cancellation and staging")
+		}
+		args["operation"] = "cancelAnalysis"
+		args["revision"] = review["revision"]
+		refused := func() {
+			t.Helper()
+			if _, err := owner.queries.ExecuteNamed(ctx, "deployableChange", call(t, "builtin deployableChange", args)); err == nil {
+				t.Fatal("changed or replayed review accepted")
+			}
+		}
+		advance("d")
+		refused()
+		if run()["status"] != "awaiting_confirm" {
+			t.Fatal("branch change consumed analysis")
+		}
+		advance("c")
+		if one("builtin deployableChange", args)["applied"] != "cancelAnalysis" {
+			t.Fatal("wrong change")
+		}
+		refused()
+		args["operation"] = "build"
+		refused()
+		finished := run()
+		if finished["status"] != "cancelled" || finished["snapshotArtifactId"] != pending["snapshotArtifactId"] || !reflect.DeepEqual(finished["report"], pending["report"]) {
+			t.Fatal("cancellation must preserve report and snapshot")
+		}
+		after := site()
+		if before["candidateRef"] != after["candidateRef"] || before["bundleRef"] != after["bundleRef"] {
+			t.Fatal("cancellation changed a placement")
+		}
+		source := one("builtin deployableSection", map[string]any{"accountId": "self", "siteId": bare(siteID), "section": "source"})
+		if !strings.Contains(fmt.Sprint(source["records"]), "Retry analysis from latest source") {
+			t.Fatal("retry must require a separate analysis")
+		}
+		served("/", http.StatusOK, "revision a")
+	})
 	t.Run("discard just the stale analysis and resume scheduled checks", func(t *testing.T) {
 		original := manifest
 		defer func() { manifest = original }()
@@ -289,7 +338,7 @@ func TestPackagePublicationLive(t *testing.T) {
 		}
 		args := map[string]any{"accountId": "self", "siteId": bare(siteID), "section": "history", "selection": bare(pending["id"])}
 		section := func() map[string]any { return one("builtin deployableSection", args) }
-		if strings.Contains(fmt.Sprint(section()["records"]), "discardAnalysis") {
+		if records := fmt.Sprint(section()["records"]); strings.Contains(records, "discardAnalysis") || strings.Contains(records, "cancelAnalysis") {
 			t.Fatal("current revision is discardable")
 		}
 		next := advance("7")
