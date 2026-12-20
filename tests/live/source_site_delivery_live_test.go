@@ -410,6 +410,14 @@ func TestPackagePublicationLive(t *testing.T) {
 		if one("builtin deployableChange", args)["applied"] != "build" {
 			t.Fatal("not staged")
 		}
+		delete(args, "operation")
+		delete(args, "revision")
+		afterView := one("builtin deployableSection", args)
+		for _, part := range []string{"2 of 2", "docs.example.test", "help.example.test", "Sandbox matches"} {
+			if !strings.Contains(fmt.Sprint(afterView["facts"]), part) {
+				t.Fatal("missing verified private staging result", part)
+			}
+		}
 		after := current()
 		if len(after) != len(before) {
 			t.Fatal("unexpected site creation")

@@ -15,70 +15,15 @@ import (
 // Review the complete set before exposing even one destination. The app
 // cannot choose an account, a host or a subset on the client's behalf.
 func (r inventoryReader) placementReview(ctx context.Context, account string, v *operationPage, site, source, run map[string]any) []string {
-	report, _ := run["report"].(map[string]any)
-	raw, _ := report["deployables"].([]any)
-	if len(raw) < 1 || len(raw) > 8 || report["ok"] != true || len(raw) > 1 && run["automatic"] == true {
-		return nil
-	}
-	if version := siteText(report, "sourceVersion"); version != "" && version != siteText(run, "sourceVersion") {
+	stages, byName := r.packageDestinations(ctx, account, site, source, run, true)
+	if len(stages) == 0 {
 		return nil
 	}
 	pkg := siteText(source, "id")
-	plans := make([]packages.DeployableReport, 0, len(raw))
-	byName := map[string]map[string]any{}
-	for _, entry := range raw {
-		item, ok := entry.(map[string]any)
-		if !ok || !inventoryID.MatchString(siteText(item, "name")) || item["problem"] != nil {
-			return nil
-		}
-		switch siteText(item, "kind") {
-		case packages.KindStatic, packages.KindSPA, packages.KindStorefront:
-		default:
-			return nil
-		}
-		byName[siteText(item, "name")] = item
-		plans = append(plans, packages.DeployableReport{Name: siteText(item, "name"), Kind: siteText(item, "kind")})
-	}
-	rows := []map[string]any{site}
-	if len(plans) > 1 {
-		var err error
-		rows, err = r.read(ctx, "sitesForPackage", map[string]any{"packageId": pkg})
-		if err != nil || len(rows) != len(plans) {
-			return nil
-		}
-	}
-	seen := map[string]bool{}
-	selected := siteText(site, "id")
-	for _, s := range rows {
-		id := siteText(s, "id")
-		key, ok := strings.CutPrefix(id, sites.SiteConcept+":")
-		if !ok || !inventoryID.MatchString(key) || seen[id] || siteText(s, "accountId") != account || siteText(s, "packageId") != pkg || rowTime(s, "createdAt").IsZero() {
-			return nil
-		}
-		if id == selected && (siteText(s, "packageDeployableName") != siteText(site, "packageDeployableName") || siteText(s, "kind") != siteText(site, "kind") || siteText(s, "hostname") != siteText(site, "hostname") || !rowTime(site, "createdAt").Equal(rowTime(s, "createdAt"))) {
-			return nil
-		}
-		switch siteText(s, "status") {
-		case "draft", "disabled", "live":
-		default:
-			return nil
-		}
-		seen[id] = true
-	}
-	if !seen[selected] {
-		return nil
-	}
-	stages, err := prepareStages(pkg, account, siteDomain(), false, plans, nil, rows, func(a, part string) bool { return a == account && r.can(partPrefix+part) })
-	if err != nil || len(stages) != len(plans) {
-		return nil
-	}
 	places := map[string]any{}
 	notes := []string{}
 	rev := []string{siteText(run, "sourceVersion")}
 	for _, stage := range stages {
-		if stage.prior == nil || stage.skip {
-			return nil
-		}
 		if !r.samePreviewStore(ctx, account, stage.prior, byName[stage.plan.Name]) {
 			v.fact("Sandbox store", "Check Store connections and the testing store in the package manifest before staging. A build cannot switch stores.")
 			return nil
@@ -135,4 +80,72 @@ func (r inventoryReader) samePreviewStore(ctx context.Context, account string, s
 	}
 	owner, err := memql.BareAccountID(siteText(rows[0], "accountId"))
 	return err == nil && "v1:accounts:account:"+owner == account && sameSiteID(siteText(rows[0], "id"), id) && siteText(rows[0], "domain") == domain
+}
+
+// A build review and a later comparison must resolve the same complete
+// set of authorized destinations. Never return a partial list of siblings.
+func (r inventoryReader) packageDestinations(ctx context.Context, account string, site, source, run map[string]any, confirm bool) ([]siteStage, map[string]map[string]any) {
+	report, _ := run["report"].(map[string]any)
+	raw, _ := report["deployables"].([]any)
+	if len(raw) < 1 || len(raw) > 8 || report["ok"] != true || confirm && len(raw) > 1 && run["automatic"] == true {
+		return nil, nil
+	}
+	if version := siteText(report, "sourceVersion"); version != "" && version != siteText(run, "sourceVersion") {
+		return nil, nil
+	}
+	pkg := siteText(source, "id")
+	plans := make([]packages.DeployableReport, 0, len(raw))
+	byName := map[string]map[string]any{}
+	for _, entry := range raw {
+		item, ok := entry.(map[string]any)
+		if !ok || !inventoryID.MatchString(siteText(item, "name")) || item["problem"] != nil {
+			return nil, nil
+		}
+		switch siteText(item, "kind") {
+		case packages.KindStatic, packages.KindSPA, packages.KindStorefront:
+		default:
+			return nil, nil
+		}
+		byName[siteText(item, "name")] = item
+		plans = append(plans, packages.DeployableReport{Name: siteText(item, "name"), Kind: siteText(item, "kind")})
+	}
+	rows := []map[string]any{site}
+	if len(plans) > 1 {
+		var err error
+		rows, err = r.read(ctx, "sitesForPackage", map[string]any{"packageId": pkg})
+		if err != nil || len(rows) != len(plans) {
+			return nil, nil
+		}
+	}
+	seen := map[string]bool{}
+	selected := siteText(site, "id")
+	for _, s := range rows {
+		id := siteText(s, "id")
+		key, ok := strings.CutPrefix(id, sites.SiteConcept+":")
+		if !ok || !inventoryID.MatchString(key) || seen[id] || siteText(s, "accountId") != account || siteText(s, "packageId") != pkg || rowTime(s, "createdAt").IsZero() {
+			return nil, nil
+		}
+		if id == selected && (siteText(s, "packageDeployableName") != siteText(site, "packageDeployableName") || siteText(s, "kind") != siteText(site, "kind") || siteText(s, "hostname") != siteText(site, "hostname") || !rowTime(site, "createdAt").Equal(rowTime(s, "createdAt"))) {
+			return nil, nil
+		}
+		switch siteText(s, "status") {
+		case "draft", "disabled", "live":
+		default:
+			return nil, nil
+		}
+		seen[id] = true
+	}
+	if !seen[selected] {
+		return nil, nil
+	}
+	stages, err := prepareStages(pkg, account, siteDomain(), false, plans, nil, rows, func(a, part string) bool { return a == account && r.can(partPrefix+part) })
+	if err != nil || len(stages) != len(plans) {
+		return nil, nil
+	}
+	for _, stage := range stages {
+		if stage.prior == nil || stage.skip {
+			return nil, nil
+		}
+	}
+	return stages, byName
 }

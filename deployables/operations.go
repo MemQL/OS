@@ -581,6 +581,9 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 				if state == "failed" && siteText(diagnostic, "code") == "deployment_failed" {
 					v.fact("Failed phase", map[string]string{"source": "Fetch and inspect source", "analysis": "Save analysis", "confirm": "Confirm and check permissions", "publish": "Build and stage", "record": "Record result"}[siteText(diagnostic, "scope")])
 				}
+				if can("preview") {
+					revision = append(revision, r.stagingStatus(ctx, account, v, s, source, run)...)
+				}
 				problems, _ := report["problems"].([]any)
 				for _, problem := range problems[:min(len(problems), 10)] {
 					detail, _ := problem.(map[string]any)

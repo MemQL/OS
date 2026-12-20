@@ -14,6 +14,12 @@ Build settings shows the latest analysis for the matching app. Configure builds 
 
 If the manifest names a testing store, a generated build requires the store grant and an existing matching sandbox connection. Review any change in Store connections first. Staging checks the destinations again and leaves both bindings untouched.
 
+## Check a partially staged package
+
+Open the attempt in **Versions and builds** with the deploy and preview grants. For packages with two to eight existing websites in the account, **Candidate check** compares current sandbox and production bundle versions with the files built for that revision. The write result and current match are separate. Two attempts can produce identical files.
+
+A failed write can be unconfirmed even if the sandbox now matches. Check the affected site in **Production and sandbox**. A later destination marked **Not attempted** received no write from that attempt. Older failures can lack recorded outcomes. Treat those destinations as unverified. If access changed, recheck the grants and placements first. A new analysis preserves prior history, but staging a whole package again can replace matching candidates or newer work. There is no automatic retry from this comparison.
+
 ## Recover a pending build
 
 A package can wait for confirmation across scheduled checks. In **Source and automation**, find the waiting revision. Open that attempt in **Versions and builds**. If the package has a later observation of a different source revision, an operator with the deploy and repositories grants can review **Discard stale analysis**. Check both full revisions and the automatic build setting. A current analysis stays available for its ordinary placement review.

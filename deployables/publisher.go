@@ -248,10 +248,10 @@ func (p *publisher) publish(ctx context.Context, run pipelines.Run) ([]map[strin
 			continue
 		}
 		if !allow(s.account, "deploy") || !allow(s.account, "preview") {
-			return out, fmt.Errorf("%w: site authority changed during deployment", memql.ErrCapabilityNotHeld)
+			return failedStages(out, stages, run.AccountID, true), fmt.Errorf("%w: site authority changed during deployment", memql.ErrCapabilityNotHeld)
 		}
 		if err = p.stage(ctx, run.PackageID, s); err != nil {
-			return out, err
+			return failedStages(out, stages, run.AccountID, false), err
 		}
 		packages.Note(ctx, "staged")
 		result["siteId"], result["hostname"], result["candidateRef"] = s.siteID, s.hostname, s.ref
