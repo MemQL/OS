@@ -659,6 +659,47 @@ func TestPackagePublicationLive(t *testing.T) {
 			}
 		}
 	})
+	t.Run("reviewed registration creates only missing sandbox metadata", func(t *testing.T) {
+		const project = "staged-shop"
+		const domain = "staged-sample.myshopify.com"
+		const manifest = "formatVersion: 1\nname: sample\ndeployables:\n  - name: staging\n    path: web\n    kind: shopify_storefront\n    deployment: {slug: staging}\n    binding: {store: unused-example.myshopify.com}\n    testing:\n      binding: {store: " + domain + "}\n"
+		fixture.advance(t, strings.Repeat("5", 40), map[string]string{"memql-package.yaml": manifest, "web/dist/index.html": "staged"})
+		one("mutation createPackage", map[string]any{"packageId": project, "accountId": "self", "name": "sample", "sourceKind": "repo", "repoUrl": fixture.repoURL, "repoRef": "main", "credentialId": credential["credentialId"], "autoDeploy": false})
+		for _, operation := range []string{"analyze", "build"} {
+			v := one("builtin deployablePlacement", map[string]any{"accountId": "self", "selection": project})
+			one("builtin deployablePlacement", map[string]any{"accountId": "self", "selection": project, "operation": operation, "revision": v["revision"]})
+		}
+		site := func() map[string]any { return one("query sitesForPackage", map[string]any{"packageId": project}) }
+		before := site()
+		view := func() map[string]any {
+			return one("builtin deployableSection", map[string]any{"accountId": "self", "siteId": bare(before["id"]), "section": "stores"})
+		}
+		first := view()
+		if !strings.Contains(fmt.Sprint(first["records"]), "registerTestStore") || !strings.Contains(fmt.Sprint(first["records"]), domain) || strings.Contains(fmt.Sprint(first), "unused-example") {
+			t.Fatal("missing testing declaration or unexpected production disclosure")
+		}
+		args := map[string]any{"accountId": "self", "siteId": bare(before["id"]), "section": "stores", "operation": "registerTestStore", "revision": first["revision"]}
+		if one("builtin deployableChange", args)["applied"] != "registerTestStore" {
+			t.Fatal("registration refused")
+		}
+		if _, err := owner.queries.ExecuteNamed(ctx, "deployableChange", call(t, "builtin deployableChange", args)); err == nil {
+			t.Fatal("registration replay accepted")
+		}
+		registered := one("query storeById", map[string]any{"storeId": "staged-sample"})
+		if registered["domain"] != domain || registered["storefrontTokenRef"] != nil && registered["storefrontTokenRef"] != "" || bare(registered["accountId"]) != "self" {
+			t.Fatal("unexpected store registration")
+		}
+		after := site()
+		for _, key := range []string{"candidateRef", "status", "bundleRef", "binding", "previewBinding", "settings", "sandboxSettings"} {
+			if !reflect.DeepEqual(before[key], after[key]) {
+				t.Fatal("registration changed", key)
+			}
+		}
+		fresh := view()
+		if strings.Contains(fmt.Sprint(fresh["records"]), "registerTestStore") || !strings.Contains(fmt.Sprint(fresh["choices"]), domain) {
+			t.Fatal("registration not reflected in store selector")
+		}
+	})
 	t.Run("generated package placement review", func(t *testing.T) {
 		const doc = "formatVersion: 1\nname: pair\ndeployables:\n  - name: docs\n    path: docs\n    kind: static\n    deployment: {slug: docs}\n  - name: help\n    path: help\n    kind: static\n    deployment: {slug: help}\n"
 		const project = "paired-source"

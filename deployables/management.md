@@ -70,6 +70,12 @@ Confirmation takes the same package lock as the build worker and checks the bran
 
 ## Store selection
 
+**Store connections** checks the store record for each placement. **Configured locally** means the store has a recognized domain and the expected credential reference. This check never opens a credential, contacts the provider or verifies subscription status. **Private setup required** directs the owner to the separate setup flow. The page also flags missing versions. If the sandbox is empty, use **Production and sandbox** to restore the current production bundle or **Versions and builds** to stage an eligible build.
+
+For a new private storefront, **Register sandbox store** is available to the signed-in instance and account owner who owns the source and staged its latest successful manual revision. The owner needs the registration, deploy, preview and store grants. Automatic builds must be off. The sandbox must be unbound and the testing declaration must name an unregistered store. Review the exact domain before confirmation. This creates the local store record only. Neither binding changes. Verify the store type and finish private credential setup before selecting the store.
+
+**Domains and verification** reads the current recorded state. Incomplete operations are retried by the domain worker. If a check has been waiting for more than two hours without a recorded update, ask the instance operator to check that worker. Refreshing the page never requests a certificate or rewrites DNS.
+
 Under Store connections, review the current production and sandbox domains independently. A manager with the store grant and access to the account’s store rows can choose an existing destination by domain. A development store carries an explicit label. Review the destination and the affected placement before confirming. Only the selected placement changes. On a packaged site, automatic builds can reapply the manifest’s testing store. Check the manifest before changing the sandbox connection. Reopen the section to check both after applying.
 
 The service reads up to 101 destinations without caching. A list over 100 or repeated store domains disables changes. Both current connections remain visible. A change to any option since review invalidates confirmation. The selector exposes a short key and a display label. It omits token references. Registration, credential updates and store-level settings are separate operations.

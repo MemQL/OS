@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/MemQL/OS/deployables/domains"
 )
@@ -53,7 +54,18 @@ func (v *operationPage) domainReport(ctx context.Context, d map[string]any) {
 			"verifying":   "DNS checks continue automatically.",
 		}[state]
 	}
-	v.fact("Next step", advice)
+	switch state {
+	case "pending_dns", "verifying", "issuing", "removing":
+		advice += " The domain worker retries automatically. Refresh to see recorded progress."
+		at := rowTime(d, "lastCheckedAt")
+		if at.IsZero() {
+			at = rowTime(d, "createdAt")
+		}
+		if !at.IsZero() && time.Since(at) > 2*time.Hour {
+			advice += " Check the domain worker with the instance operator. No update has been recorded for over two hours."
+		}
+	}
+	v.fact("Next step", strings.TrimSpace(advice))
 	if state != "pending_dns" && state != "verifying" {
 		return
 	}

@@ -130,6 +130,7 @@ shape site siteListing {
 @row
 shape store storeChoice {
   row.id
+  row.createdAt
   accountId
   domain
   isDevelopment

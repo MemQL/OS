@@ -104,6 +104,7 @@ query site sitesBoundToStore {
 }
 
 /// One store by its id.
+@cache(0)
 query store storeById {
   args {
     storeId  string!
@@ -137,6 +138,7 @@ query sitePreviewGrant siteSandboxSessionByDigest {
 
 /// The custom domains bound to one site.
 @actor
+@cache(0)
 query customDomain customDomainsForSite {
   args {
     siteId  string!

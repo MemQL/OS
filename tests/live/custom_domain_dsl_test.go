@@ -94,7 +94,7 @@ func TestCustomDomainOperationContracts(t *testing.T) {
 			""},
 		{"automations", "automation reconcileCustomDomains", []string{`@trigger(schedule="0 */2 * * * *", node="workbench", lease="custom-domains")`},
 			"sweep := builtin customDomainReconcile()"},
-		{"queries", "query customDomain customDomainsForSite", []string{"@actor"},
+		{"queries", "query customDomain customDomainsForSite", []string{"@actor", "@cache(0)"},
 			`args { siteId string! } filter row => row.siteId == args.siteId sort "hostname", "asc" paginate 100 shape customDomainFull`},
 		{"queries", "query customDomain customDomainById", []string{"@actor", `@unbounded("custom domain by id -- bounded to a single row (id is the row's own primary key)")`},
 			`args { domainId string! } filter row => row.id == args.domainId shape customDomainFull`},

@@ -183,6 +183,11 @@ func (v *operationPage) apply(ctx context.Context, args map[string]any, p *publi
 	if err != nil {
 		return nil, err
 	}
+	if cmd.name == "builtin shopifySandboxStoreEnsure" {
+		if result == nil || !registeredSandboxStore(cmd.fields, memql.MaterializeRows(result.OutputPayload())) {
+			return nil, inventoryDenied
+		}
+	}
 	if cmd.name == "builtin packageDeploy" {
 		if result == nil {
 			return nil, memql.ErrInvalidArgument
@@ -256,6 +261,16 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 			}
 			if staged != "" && r.preview && can("preview") && status != "archived" {
 				v.Links = append(v.Links, inventoryRecord{"sandbox", "Open private sandbox", sites.SandboxHost(host)})
+				v.fact("Preview access", fmt.Sprintf("Admission lasts up to %d minutes. Sign out of this session to end access sooner. Reopen the sandbox if its version or testing store changes.", int(sandboxLifetime/time.Minute)))
+				if can("store") && s["kind"] == "shopify_storefront" {
+					live, _ := s["binding"].(map[string]any)
+					test, _ := s["previewBinding"].(map[string]any)
+					if siteText(test, "storeId") == "" {
+						v.fact("Before preview", "No sandbox store is connected. Check Store connections before testing checkout.")
+					} else if sameSiteID(siteText(test, "storeId"), siteText(live, "storeId")) {
+						v.fact("Before preview", "The sandbox and production share the same store. Verify that it is a development store before testing checkout.")
+					}
+				}
 			}
 		}
 		if can("publish") && status != "archived" {
@@ -397,11 +412,14 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 						return nil, inventoryDenied
 					}
 					ids[id], domains[domain] = true, true
+					revision = append(revision, id, rowTime(store, "createdAt").UTC().Format(time.RFC3339Nano))
 					v.Choices = append(v.Choices, inventoryRecord{id, storeLabel(owner, id, store), ""})
 				}
 				if len(domains) != len(rows) {
 					v.Choices = nil
 					v.fact("Store changes", "Multiple stores share the same domain. Resolve the duplicate before changing stores.")
+				} else {
+					revision = append(revision, r.reviewTestStore(ctx, v, s, ids, domains)...)
 				}
 				raw, _ := json.Marshal(v.Choices)
 				revision = append(revision, string(raw))
@@ -423,6 +441,9 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 			store := siteText(b, "storeId")
 			if store == "" {
 				v.fact(item.label, "Unbound")
+				if item.key == "previewBinding" && s["kind"] == "shopify_storefront" {
+					v.fact("Sandbox connection", "The sandbox uses only its own store. Complete private setup before connecting a testing store.")
+				}
 				continue
 			}
 			rows, err := r.read(ctx, "storeById", map[string]any{"storeId": store})
@@ -437,7 +458,7 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 				return nil, inventoryDenied
 			}
 			v.fact(item.label, storeLabel(owner, memql.BareShortId(store), rows[0]))
-			v.fact(item.label+" API", siteText(rows[0], "apiVersion"))
+			revision = append(revision, v.connectionSetup(item.label, s, rows[0])...)
 		}
 		prod, _ := s["binding"].(map[string]any)
 		sandbox, _ := s["previewBinding"].(map[string]any)
@@ -467,7 +488,7 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 				v.domainReport(ctx, d)
 			}
 			domain := siteText(d, "id")
-			revision = append(revision, domain, state, rowTime(d, "createdAt").UTC().Format(time.RFC3339Nano))
+			revision = append(revision, domain, siteText(d, "hostname"), state, rowTime(d, "createdAt").UTC().Format(time.RFC3339Nano))
 			if manage && strings.HasPrefix(domain, CustomDomainConcept+":") && siteText(d, "status") != "removed" && siteText(d, "status") != "removing" {
 				key := strings.TrimPrefix(domain, CustomDomainConcept+":")
 				if !inventoryID.MatchString(key) {
