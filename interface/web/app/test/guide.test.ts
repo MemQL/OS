@@ -4,7 +4,7 @@ import { test, ok, same } from "./harness";
 import { later, rows, settled, type ApiAnswer } from "./fakes";
 import { navigatorAt, catalogue, campaigns, stamp, listTask, until } from "./signedin.test";
 
-function guideFixture(result: ApiAnswer, enabled = true) {
+function guideFixture(result: ApiAnswer, enabled = true, documented = false) {
   let revision = stamp;
   const tasks = [listTask, { ...listTask, id: "audiences.list", subject: "audience", operation: "audiences" }];
   const page = navigatorAt({
@@ -16,7 +16,7 @@ function guideFixture(result: ApiAnswer, enabled = true) {
         revision,
         app: { ...campaigns, tasks, workflows: [{ id: "campaigns.links", title: "Private links" }] },
         guide: enabled
-          ? { revision, goals: ["explore"], candidates: { explore: ["template", "audience"] } }
+          ? { revision, documented, goals: ["explore"], candidates: { explore: ["template", "audience"] } }
           : undefined,
       }),
     interfaceGuide: result,
@@ -260,6 +260,172 @@ test("MI6 guide deadline clears a stalled poll even when the transport ignores a
     ok(!p.find("Use for this visit"), "late result");
   } finally {
     window.setTimeout = original;
+    await p.stop();
+  }
+});
+
+function docFixture(component: string, subject = "audience") {
+  return guideFixture(
+    (args) =>
+      args.action === "ask"
+        ? rows({ state: "waiting", ticket: "5678" })
+        : rows({
+            state: "suggested",
+            presentation: {
+              heading: "Messages and recipients",
+              component,
+              groups: [
+                { subject: "template", group: "Messages", explanation: "Template summaries without message bodies." },
+                { subject, group: "Recipients", explanation: "Audiences, newest first." },
+              ],
+            },
+          }),
+    true,
+    true,
+  );
+}
+for (const [width, component] of [
+  [390, "notes"],
+  [1160, "facts"],
+] as const)
+  test("MI6 docs use reviewed " + component + " at " + width, async () => {
+    const p = docFixture(component);
+    try {
+      p.host.style.width = width + "px";
+      await p.press("Campaigns");
+      await p.at("app");
+      const original = p.host.textContent;
+      const style = () => [p.host.dataset.density, p.host.dataset.look, p.host.dataset.mode];
+      const before = style();
+      await p.press("Compare layouts");
+      ok(!p.api.calls.some((c) => c.includes("interfaceGuide")), "no automatic model call");
+      await p.press("Explain and group actions");
+      await until("doc comparison", () => !!p.find("Use for this visit"));
+      for (const copy of [
+        "Current heading",
+        "Suggested heading",
+        "Messages and recipients",
+        "Audiences, newest first.",
+        component === "facts" ? "Reference list" : "Inline notes",
+      ])
+        ok(p.host.textContent!.includes(copy), "missing " + copy);
+      ok(p.host.scrollWidth <= p.host.clientWidth + 1, "comparison overflow");
+      await p.press("Use for this visit");
+      await p.at("app");
+      const items = () => [...p.host.querySelectorAll("li[data-item]")].map((i) => i.textContent!);
+      ok(
+        p.host.textContent!.includes("Messages and recipients") &&
+          p.host.textContent!.includes("without message bodies"),
+        "missing explanation",
+      );
+      same(items()[0]!.includes("without message bodies"), component === "notes", "component");
+      ok(
+        items()[0]!.includes("Messages") && items()[1]!.includes("Recipients") && items()[2]!.includes("Protected"),
+        "pinned controls",
+      );
+      same(style(), before, "user appearance");
+      await p.press("Audience");
+      await p.at("actions");
+      ok(!p.host.textContent!.includes("Messages and recipients"), "presentation leaked to next step");
+      await p.press("Back");
+      await p.at("app");
+      await p.press("Restore original layout");
+      await until("original", () => p.host.textContent === original);
+      ok(!/heading|ticket|5678|recipients/i.test(JSON.stringify(history.state)), "no persisted draft");
+      ok(
+        !p.api.calls.some((c) => /interfaceLookSet|mutation |campaignSave|interfaceOwnChoiceSet/.test(c)),
+        "no writes",
+      );
+    } finally {
+      await p.stop();
+    }
+  });
+for (const [label, component, subject] of [
+  ["unknown component", "form", "audience"],
+  ["protected workflow", "notes", "ownership"],
+  ["duplicate", "facts", "template"],
+] as const)
+  test("MI6 docs reject " + label, async () => {
+    const p = docFixture(component, subject);
+    try {
+      await p.press("Campaigns");
+      await p.press("Compare layouts");
+      await p.press("Explain and group actions");
+      await until("fallback", () => !!p.find("Try again"));
+      ok(!p.find("Use for this visit"), "accepted");
+    } finally {
+      await p.stop();
+    }
+  });
+test("MI6 docs invalidate acceptance on preference or grant change", async () => {
+  const p = docFixture("notes");
+  try {
+    await p.press("Campaigns");
+    await p.press("Compare layouts");
+    await p.press("Explain and group actions");
+    await until("proposal", () => !!p.find("Use for this visit"));
+    p.change();
+    await p.press("Use for this visit");
+    await p.at("app");
+    ok(
+      !p.find("Restore original layout") && !p.host.textContent!.includes("Messages and recipients"),
+      "stale presentation",
+    );
+  } finally {
+    await p.stop();
+  }
+});
+
+test("MI6 docs group related actions without changing their targets", async () => {
+  const names = ["template", "audience", "delivery", "journey", "sender"];
+  const groups = ["Messages", "People", "Delivery", "Messages", "People"];
+  const p = navigatorAt({
+    myApps: catalogue([campaigns]),
+    appForMe: () =>
+      rows({
+        version: 1,
+        scope: stamp,
+        revision: stamp,
+        app: {
+          ...campaigns,
+          tasks: names.map((subject) => ({ ...listTask, subject, id: subject + ".list", operation: subject })),
+          workflows: [{ id: "campaigns.links", title: "Private links" }],
+        },
+        guide: { documented: true, revision: stamp, goals: ["explore"], candidates: { explore: names } },
+      }),
+    interfaceGuide: (args) =>
+      args.action === "ask"
+        ? rows({ state: "waiting", ticket: "42" })
+        : rows({
+            state: "suggested",
+            presentation: {
+              heading: "Messages, people and delivery",
+              component: "notes",
+              groups: names.map((subject, i) => ({ subject, group: groups[i], explanation: "Find " + subject + "." })),
+            },
+          }),
+  });
+  try {
+    await p.press("Campaigns");
+    await p.at("app");
+    const items = () => [...p.host.querySelectorAll("li[data-item]")].map((i) => i.textContent!);
+    const original = items();
+    await p.press("Compare layouts");
+    await p.press("Explain and group actions");
+    await p.press("Use for this visit");
+    await p.at("app");
+    const rendered = items();
+    for (const [slot, source] of [0, 3, 1, 4, 2].entries()) {
+      ok(
+        rendered[slot]!.includes("Find " + names[source] + ".") && rendered[slot]!.includes(groups[source]!),
+        "group " + slot,
+      );
+    }
+    same(rendered.at(-1), original.at(-1), "private entry");
+    await p.press("Journey");
+    await p.at("actions");
+    ok(p.host.textContent!.includes("Journey"), "unchanged destination");
+  } finally {
     await p.stop();
   }
 });

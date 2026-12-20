@@ -14,6 +14,8 @@ import (
 // The user-facing offer is just an opaque stamp and a closed set of goals.
 // The question is rebuilt from current authorization on every request.
 type guideOffer struct {
+	Documented bool `json:"documented,omitempty"`
+	reading    suggest.Reading
 	Candidates map[string][]string `json:"candidates"`
 	Revision   string              `json:"revision"`
 	Goals      []string            `json:"goals"`
@@ -29,17 +31,23 @@ func makeOffer(a discovery.Answer, personal string) *guideOffer {
 		return nil
 	}
 	var tasks []suggest.Activity
+	var docs []suggest.Document
 	for _, task := range a.App.Tasks {
 		if task.Confirm || task.Operation == "ownership" || task.Channel == "identity" {
 			continue
 		}
+		docs = append(docs, suggest.Document{Subject: task.Subject, Intent: task.Intent, Operation: task.Operation, Documentation: task.Documentation})
 		tasks = append(tasks, suggest.Activity{Subject: task.Subject, Intent: task.Intent})
 	}
 	g := suggest.NewGuide(a.App.ID, tasks)
 	if len(g.Goals()) == 0 {
 		return nil
 	}
-	return &guideOffer{Candidates: g.Candidates(), Revision: fingerprint("group-order-v1", a.App.ID, a.Scope, a.Revision, personal, g.Candidates()), Goals: g.Goals(), guide: g}
+	reading := suggest.NewReading(a.App.ID, docs)
+	return &guideOffer{
+		Candidates: g.Candidates(), Goals: g.Goals(), guide: g, Documented: len(reading) > 0, reading: reading,
+		Revision: fingerprint("guide-v2", a.App.ID, a.Scope, a.Revision, personal, g.Candidates(), reading),
+	}
 }
 
 func (s *service) offer(ctx context.Context, a discovery.Answer) *guideOffer {
@@ -62,9 +70,10 @@ func (s *service) offer(ctx context.Context, a discovery.Answer) *guideOffer {
 }
 
 type guideResult struct {
-	State   string `json:"state"`
-	Ticket  string `json:"ticket,omitempty"`
-	Subject string `json:"subject,omitempty"`
+	Presentation *suggest.Presentation `json:"presentation,omitempty"`
+	State        string                `json:"state"`
+	Ticket       string                `json:"ticket,omitempty"`
+	Subject      string                `json:"subject,omitempty"`
 }
 
 const guidePurpose = "interface.guide"
@@ -118,11 +127,12 @@ func (s *service) runGuide(ctx context.Context, args map[string]any, fresh func(
 	default:
 		return off
 	}
+	documented := goal == "explain"
 	current := func(o *guideOffer) bool {
-		return o != nil && o.Revision == text(args, "revision") && slices.Contains(o.Goals, goal) && ctx.Err() == nil
+		return o != nil && o.Revision == text(args, "revision") && ctx.Err() == nil && ((documented && o.Documented) || (!documented && slices.Contains(o.Goals, goal) && len(o.Candidates[goal]) >= 2))
 	}
 	o := fresh()
-	if !current(o) || len(o.Candidates[goal]) < 2 {
+	if !current(o) {
 		if action == "poll" {
 			cancel()
 		}
@@ -130,6 +140,9 @@ func (s *service) runGuide(ctx context.Context, args map[string]any, fresh func(
 	}
 	if action == "ask" {
 		system, user, schema := o.guide.Question(goal)
+		if documented {
+			system, user, schema = o.reading.Question()
+		}
 		request, _ := json.Marshal(map[string]any{
 			"purpose": guidePurpose, "reference": ref, "size": "small", "machines": "own", "answerWithin": 30,
 			"messages": []map[string]string{{"role": "system", "text": system}, {"role": "user", "text": string(user)}}, "schema": schema,
@@ -155,13 +168,22 @@ func (s *service) runGuide(ctx context.Context, args map[string]any, fresh func(
 	if r.State != "done" || r.Reference != ref {
 		return off
 	}
-	subject, ok := o.guide.Resolve(goal, r.JSON)
-	if !ok {
-		return off
+	result := guideResult{State: "suggested"}
+	if documented {
+		result.Presentation = o.reading.Resolve(r.JSON)
+		if result.Presentation == nil {
+			return off
+		}
+	} else {
+		subject, ok := o.guide.Resolve(goal, r.JSON)
+		if !ok {
+			return off
+		}
+		result.Subject = subject
 	}
 	// A permission or preference can also change during collection.
 	if !current(fresh()) {
 		return off
 	}
-	return guideResult{State: "suggested", Subject: subject}
+	return result
 }

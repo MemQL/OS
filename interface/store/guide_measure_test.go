@@ -45,16 +45,7 @@ func TestLocalGuideComparison(t *testing.T) {
 		{"interface", "explore", "screen", ui},
 		{"branding", "explore", "brand kit", []string{"brand outputs:list", "brand kit:list"}},
 	}
-	actor := queue.Actor{Account: "test", Person: "session"}
-	worker := queue.Agent{Account: actor.Account, ID: "memory"}
-	q := queue.New(actor.Account, time.Now, func(queue.Actor) queue.Access { return queue.Access{Role: "owner"} })
-	if !q.Pair(actor, worker, queue.Small) {
-		t.Fatal("queue")
-	}
-	s := &service{fleet: fleet.New(q, func(context.Context) queue.Actor { return actor })}
-	httpClient := &http.Client{Transport: &http.Transport{Proxy: nil}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	defer httpClient.CloseIdleConnections()
-	runtime := modelcall.NewOllama("http://127.0.0.1:21434", httpClient)
+	local := localMachine(t)
 	for round := 1; round <= 2; round++ {
 		for _, sc := range scenarios {
 			ctx, stop := context.WithTimeout(t.Context(), 30*time.Second)
@@ -71,32 +62,13 @@ func TestLocalGuideComparison(t *testing.T) {
 			if offer == nil || !slices.Contains(offer.Goals, sc.goal) {
 				t.Fatal("missing offer", sc.app)
 			}
-			args := map[string]any{"app": sc.app, "goal": sc.goal, "revision": offer.Revision, "action": "ask"}
-			fresh := func() *guideOffer { return offer }
 			start := time.Now()
 			var got guideResult
 			var result modelcall.Result
 			if choices := offer.Candidates[sc.goal]; len(choices) == 1 {
 				got.Subject = choices[0]
 			} else {
-				ask := s.runGuide(ctx, args, fresh)
-				job, ok := q.Take(worker)
-				if !ok || ask.State != "waiting" {
-					t.Fatal("no work", sc.app)
-				}
-				req := modelcall.ChatRequest{Model: machine.Recommended, Schema: job.Schema, Params: modelcall.Params{TemperatureSet: true, SeedSet: true, Seed: 7, ContextTokens: 8192, MaxOutputTokens: 2048}}
-				for _, m := range job.Messages {
-					req.Messages = append(req.Messages, modelcall.Message{Role: m.Role, Content: m.Text})
-				}
-				var answer strings.Builder
-				var err error
-				result, err = runtime.Chat(ctx, req, func(s string) error { answer.WriteString(s); return nil })
-				if err != nil || !result.RuntimeCompleted || !q.Answer(worker, job.Ticket, job.Attempt, []byte(answer.String())) {
-					t.Fatalf("runtime answer was unavailable or invalid for %s (%v)", sc.app, err)
-				}
-				args["action"] = "poll"
-				args["ticket"] = ask.Ticket
-				got = s.runGuide(ctx, args, fresh)
+				got, result = local.compare(t, ctx, sc.app, sc.goal, offer)
 			}
 			elapsed := time.Since(start)
 			stop()
@@ -133,4 +105,49 @@ func TestLocalGuideComparison(t *testing.T) {
 			t.Logf("GUIDE_RESULT %s", line)
 		}
 	}
+}
+
+type guideMachine struct {
+	s       *service
+	q       *queue.Queue
+	worker  queue.Agent
+	runtime modelcall.Client
+}
+
+func localMachine(t *testing.T) *guideMachine {
+	t.Helper()
+	actor := queue.Actor{Account: "test", Person: "session"}
+	worker := queue.Agent{Account: actor.Account, ID: "memory"}
+	q := queue.New(actor.Account, time.Now, func(queue.Actor) queue.Access { return queue.Access{Role: "owner"} })
+	if !q.Pair(actor, worker, queue.Small) {
+		t.Fatal("queue")
+	}
+	s := &service{fleet: fleet.New(q, func(context.Context) queue.Actor { return actor })}
+	httpClient := &http.Client{Transport: &http.Transport{Proxy: nil}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	t.Cleanup(httpClient.CloseIdleConnections)
+	runtime := modelcall.NewOllama("http://127.0.0.1:21434", httpClient)
+	return &guideMachine{s, q, worker, runtime}
+}
+func (m *guideMachine) compare(t *testing.T, ctx context.Context, app, goal string, offer *guideOffer) (guideResult, modelcall.Result) {
+	t.Helper()
+	args := map[string]any{"app": app, "goal": goal, "revision": offer.Revision, "action": "ask"}
+	fresh := func() *guideOffer { return offer }
+	ask := m.s.runGuide(ctx, args, fresh)
+	job, ok := m.q.Take(m.worker)
+	if !ok || ask.State != "waiting" {
+		t.Fatal("no work", app)
+	}
+	req := modelcall.ChatRequest{Model: machine.Recommended, Schema: job.Schema, Params: modelcall.Params{TemperatureSet: true, SeedSet: true, Seed: 7, ContextTokens: 8192, MaxOutputTokens: 2048}}
+	for _, m := range job.Messages {
+		req.Messages = append(req.Messages, modelcall.Message{Role: m.Role, Content: m.Text})
+	}
+	var answer strings.Builder
+
+	result, err := m.runtime.Chat(ctx, req, func(s string) error { answer.WriteString(s); return nil })
+	if err != nil || !result.RuntimeCompleted || !m.q.Answer(m.worker, job.Ticket, job.Attempt, []byte(answer.String())) {
+		t.Fatalf("runtime answer was unavailable or invalid for %s (%v)", app, err)
+	}
+	args["action"] = "poll"
+	args["ticket"] = ask.Ticket
+	return m.s.runGuide(ctx, args, fresh), result
 }

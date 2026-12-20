@@ -137,6 +137,9 @@ type Input struct {
 	Pattern     string   `json:"pattern,omitempty"`
 }
 type Task struct {
+	// Retain the installed DSL for server-side projections only.
+	Documentation string `json:"-"`
+
 	Label     string   `json:"label,omitempty"`
 	Adapter   string   `json:"adapter,omitempty"`
 	ID        string   `json:"id"`
@@ -241,6 +244,8 @@ func compile(a App, b Binding, f *memql.Function) (Task, string) {
 		return Task{}, "operation channel changed"
 	}
 	task := Task{
+		Documentation: f.Description,
+
 		ID:      b.Operation + "." + b.Intent,
 		Subject: b.Subject, Intent: b.Intent,
 		Effect: b.Effect, Shape: b.Shape, Operation: b.Operation,

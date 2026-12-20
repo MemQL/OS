@@ -623,6 +623,7 @@ export function homeNavigation(
         if (now.scope !== scope || !now.apps.some((a) => a.id === app.id)) return reset();
         if (page?.launch && !now.apps.some((a) => a.id === page.launch)) page.launch = undefined;
         if (page?.step === "app") {
+          const original = page.choices;
           const offer = arrange(page, app, visit.layouts, {
             compare: () => enter({ app: app.id, compare: true }, "compare"),
             restore: () => {
@@ -631,11 +632,12 @@ export function homeNavigation(
             },
           });
           if (target.compare) {
-            if (!offer || !page.choices) return back();
+            if (!offer || !original) return back();
             return compare(
               api,
               app,
-              page.choices,
+              original,
+              page,
               offer,
               signal,
               (screen) => {

@@ -8,8 +8,10 @@ const goals = new Map([
   ["prepare", "Start new work"],
   ["setup", "Check settings"],
 ]);
-type Offer = { revision: string; goals: string[]; candidates: Record<string, string[]> };
-type Selection = { revision: string; subject: string };
+type Offer = { documented?: boolean; revision: string; goals: string[]; candidates: Record<string, string[]> };
+type Group = { subject: string; group: string; explanation: string };
+type Presentation = { heading: string; component: "notes" | "facts"; groups: Group[] };
+export type Selection = { revision: string } & ({ subject: string } | { presentation: Presentation });
 export type Panel = {
   controls: [string, string][];
   facts?: [string, string][];
@@ -50,6 +52,59 @@ function ordered(items: Choice[], subject: string, offer: Offer) {
   return items.map((c) => (groups.includes(c) ? queue.shift()! : c));
 }
 
+// Decorate ordinary group links only. Keep every count, destination and
+// accessible action label. Workflow links stay in their original slots.
+function explain(items: Choice[], offer: Offer, value: unknown) {
+  const p = value as Presentation;
+  const text = (v: unknown) => typeof v === "string" && /^[A-Za-z][A-Za-z ,.’'-]{0,119}$/.test(v);
+  if (
+    offer.documented !== true ||
+    !p ||
+    Object.keys(p).length !== 3 ||
+    !text(p.heading) ||
+    (p.component !== "notes" && p.component !== "facts") ||
+    !Array.isArray(p.groups) ||
+    p.groups.length < 2 ||
+    p.groups.length > 8
+  )
+    return;
+  const entries = new Map<string, Group>();
+  const eligible = new Set(offer.goals.flatMap((g) => offer.candidates[g]!));
+  for (const g of p.groups) {
+    if (
+      !g ||
+      Object.keys(g).length !== 3 ||
+      !eligible.has(g.subject) ||
+      entries.has(g.subject) ||
+      !text(g.group) ||
+      !text(g.explanation)
+    )
+      return;
+    entries.set(g.subject, g);
+  }
+  const slots = items.filter((c) => c.key === "group:" + c.target.subject && entries.has(c.target.subject!));
+  if (slots.length !== entries.size || new Set(slots.map((c) => c.key)).size !== slots.length) return;
+  const entry = (c: Choice) => entries.get(c.target.subject!)!;
+  const labels = [...new Set(slots.map((c) => entry(c).group))];
+  const sorted = labels.flatMap((label) => slots.filter((c) => entry(c).group === label));
+  const facts: [string, string][] = [];
+  const details: [string, string][] = [];
+  let i = 0;
+  const choices = items.map((c) => {
+    if (!slots.includes(c)) return c;
+    const link = sorted[i++]!;
+    const { group, explanation } = entry(link);
+    details.push([group + " · " + link.label, explanation]);
+    if (p.component === "facts") facts.push([link.label, explanation]);
+    return {
+      ...link,
+      mark: group,
+      note: p.component === "notes" ? [link.note, explanation].filter(Boolean).join(" · ") : link.note,
+    };
+  });
+  return { choices, facts, details, p };
+}
+
 // Each step is disposable. Never place the offer, choice or ticket in history.
 export function arrange(
   page: Page,
@@ -67,20 +122,27 @@ export function arrange(
     saved.delete(app.id);
     return;
   }
-  const layout = selected?.revision === offer.revision && ordered(items, selected.subject, offer);
-  if (layout) page.choices = layout;
+  const current = selected?.revision === offer.revision ? selected : undefined;
+  const reading = current && "presentation" in current ? explain(items, offer, current.presentation) : undefined;
+  const layout = current && "subject" in current ? ordered(items, current.subject, offer) : undefined;
+  if (reading) {
+    page.title += " · " + reading.p.heading;
+    page.choices = reading.choices;
+  } else if (layout) page.choices = layout;
   else saved.delete(app.id);
   page.panel = {
     controls: [["compare", "Compare layouts"]],
+    facts: reading?.facts,
     choose: (id) => {
       if (id === "compare") controls.compare();
-      if (id === "original" && layout) {
+      if (id === "original" && (layout || reading)) {
         saved.delete(app.id);
         controls.restore();
       }
     },
   };
-  if (layout) page.panel.controls.push(["original", "Restore original order"]);
+  if (layout || reading)
+    page.panel.controls.push(["original", reading ? "Restore original layout" : "Restore original order"]);
   return offer;
 }
 
@@ -140,9 +202,10 @@ async function request(api: ApiPort, input: Request, signal: AbortSignal) {
         if (row.state !== "waiting" || !validTicket(row.ticket)) return;
         ticket = row.ticket;
       } else if (row.state !== "waiting") {
-        const completed = row.state === "suggested" && typeof row.subject === "string" && Object.keys(row).length === 2;
+        const completed = row.state === "suggested" && Object.keys(row).length === 2;
         ticket = "";
-        return completed && !stop.signal.aborted ? (row.subject as string) : undefined;
+        if (completed && !stop.signal.aborted) return row;
+        return;
       }
     }
   } finally {
@@ -155,7 +218,8 @@ async function request(api: ApiPort, input: Request, signal: AbortSignal) {
 export function compare(
   api: ApiPort,
   app: Description,
-  items: Choice[],
+  original: Choice[],
+  current: Page,
   offer: Offer,
   signal: AbortSignal,
   draw: (page: Page) => void,
@@ -163,6 +227,7 @@ export function compare(
   fresh: () => Promise<boolean>,
   saved: Map<string, Selection>,
 ) {
+  const items = current.choices!;
   const show = (lead: string, panel: Panel) => {
     if (!signal.aborted)
       draw({ step: "comparison", title: "Compare layouts", path: "Home / " + app.name, lead, panel });
@@ -177,13 +242,17 @@ export function compare(
     });
   function start() {
     let busy = false;
+    const controls: [string, string][] = offer.goals.map((g) => [g, goals.get(g)!]);
+    if (offer.documented === true) controls.push(["explain", "Explain and group actions"]);
     show(
-      "Choose a goal. When several groups fit, your Fleet machine compares their names and action types. A single match needs no model. Your settings stay the same.",
+      offer.documented === true
+        ? "Choose a goal to change the order, or ask your Fleet machine to use reviewed documentation to suggest headings, explanations, groups and display components. Your settings stay the same."
+        : "Choose a goal. When several groups fit, your Fleet machine compares their names and action types. A single match needs no model. Your settings stay the same.",
       {
-        controls: offer.goals.map((g) => [g, goals.get(g)!]),
+        controls,
         facts: [["Current order", order(items)]],
         choose: (id) => {
-          if (!busy && offer.goals.includes(id)) {
+          if (!busy && controls.some(([key]) => id === key)) {
             busy = true;
             void run(id).catch(fallback);
           }
@@ -192,18 +261,48 @@ export function compare(
     );
   }
   async function run(goal: string) {
-    const options = offer.candidates[goal]!;
+    const docs = goal === "explain";
+    const options = docs ? [] : offer.candidates[goal]!;
     const only = options.length === 1;
     show(only ? "Checking your current access…" : "Asking Fleet. Go back at any time to keep working.", {
       controls: [],
       choose: () => {},
     });
-    const subject = only ? options[0] : await request(api, { app: app.id, revision: offer.revision, goal }, signal);
+    const result = only
+      ? { subject: options[0] }
+      : await request(api, { app: app.id, revision: offer.revision, goal }, signal);
     if (signal.aborted) return;
-    const proposed = subject && offer.candidates[goal]?.includes(subject) && ordered(items, subject, offer);
-    if (!subject || !proposed) return fallback();
+    if (docs) {
+      const proposal = explain(original, offer, result && "presentation" in result ? result.presentation : undefined);
+      if (!proposal) return fallback();
+      if (!(await fresh()) || signal.aborted) return;
+      const { p, details } = proposal;
+      return show(
+        "Fleet suggests this layout from the documented actions. This replaces any preview for this app. Your actions, checks and saved settings stay the same.",
+        {
+          facts: [
+            ["Current heading", current.title],
+            ["Current order", order(items)],
+            ["Suggested heading", app.name + " · " + p.heading],
+            ["Display", p.component === "notes" ? "Inline notes" : "Reference list"],
+            ...details,
+          ],
+          controls: [
+            ["accept", "Use for this visit"],
+            ["keep", "Keep current layout"],
+          ],
+          choose: (id) => {
+            if (id === "accept") saved.set(app.id, { revision: offer.revision, presentation: p });
+            if (id === "accept" || id === "keep") back();
+          },
+        },
+      );
+    }
+    const subject = result?.subject;
+    const proposed = typeof subject === "string" && options.includes(subject) && ordered(original, subject, offer);
+    if (typeof subject !== "string" || !proposed) return fallback();
     if (!(await fresh()) || signal.aborted) return;
-    if (proposed.every((c, i) => c === items[i]))
+    if (proposed.every((c, i) => c.key === items[i]?.key))
       return show("Your current layout already starts with the suggested group.", {
         controls: [["keep", "Keep current layout"]],
         choose: back,
@@ -215,7 +314,7 @@ export function compare(
         goals.get(goal) +
         "”, start with " +
         group.label +
-        ". All actions and checks stay the same.",
+        ". This replaces any preview for this app. All actions and checks stay the same.",
       {
         facts: [
           ["Current order", order(items)],

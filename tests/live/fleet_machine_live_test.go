@@ -40,6 +40,13 @@ func TestFleetMachineLive(t *testing.T) {
 				return
 			}
 			data := `{"ready":"yes"}`
+			if len(req.Messages) == 2 && strings.Contains(req.Messages[0].Content, "documented menu") {
+				prompt := req.Messages[1].Content
+				if !strings.Contains(prompt, "model assignments and limits") || !strings.Contains(prompt, "machines visible") || strings.Contains(prompt, "update model") || strings.Contains(prompt, "fleetSettings") {
+					t.Error("missing or excessive documentation")
+				}
+				data = `{"heading":"topics","explanation":"detail","grouping":"activity","component":"facts"}`
+			}
 			if len(req.Messages) == 2 && strings.Contains(req.Messages[0].Content, "starting group") {
 				if strings.Contains(req.Messages[1].Content, "ownership") || strings.Contains(req.Messages[1].Content, "primaryEmail") || strings.Contains(req.Messages[1].Content, "evergreen") {
 					t.Error("private model input")

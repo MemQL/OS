@@ -60,6 +60,25 @@ async function verify() {
     await press("Use for this visit");
     await at("app");
     if (!host.querySelector("li[data-item]")?.textContent?.includes("Machine")) throw Error();
+    await press("Restore original order");
+    await wait("order restored", () => !host.textContent?.includes("Restore original order"));
+    const defaultPage = host.textContent;
+    await press("Compare layouts");
+    await press("Explain and group actions");
+    await wait("documentation ready", () => !!host.textContent?.includes("Suggested heading"));
+    layout();
+    if (!host.textContent?.includes("Reference list") || !host.textContent?.includes("model assignments and limits"))
+      throw Error();
+    await press("Use for this visit");
+    await at("app");
+    layout();
+    if (
+      !host.textContent?.includes("Machines and models") ||
+      !host.textContent?.includes("model assignments and limits")
+    )
+      throw Error();
+    await press("Restore original layout");
+    await wait("documentation restored", () => host.textContent === defaultPage);
     await press("Back");
     await press("Identity");
     await at("app");

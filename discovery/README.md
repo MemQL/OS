@@ -331,11 +331,11 @@ identifiers, URLs or exact durations go into the totals. No measurement
 is persisted, exported, used for authorization or used to rearrange work.
 Review this boundary separately before any sharing or model integration.
 
-## Optional starting groups
+## Optional layout comparisons
 
 A signed-in person can open **Compare layouts** on an eligible app, choose
-a goal and compare its current group order with a proposal. **Use for this
-visit** moves one existing group to the first eligible position. **Keep
+a goal and compare its current group order with a proposal. For a starting group,
+**Use for this visit** moves one existing group to the first eligible position. **Keep
 current layout**, Back and **Restore original order** keep the original
 paths available. Only the current visit remembers an accepted choice. The
 browser rechecks the offer when returning. Existing filters, task handlers,
@@ -353,15 +353,45 @@ reads and the initial page do not request model work.
   stay pinned. No suggestion adds a task or supplies executable arguments.
 * A single match uses a local rule and a fresh access check. Multiple
   matches allow an explicit `interfaceGuide` request to the person's own
-  Fleet machine. Only a fixed goal, candidate codes, approved group names
+  Fleet machine. For group order, only a fixed goal, candidate codes, approved group names
   and verb categories reach the model. Neither task prose, field values,
   records, identities nor measurement totals enter the question.
-* The model chooses one code from a closed schema. A stable sort separates
+* For group order the model chooses one code from a closed schema. A stable sort separates
   prompt order from visible order. An opaque revision covers the session,
   account, available work, personal appearance revision and candidate sets.
   Each poll rechecks access. Unavailable, stale or invalid responses leave
   the current order intact. Back cancels the request. The deadline is 30
   seconds. The normal Fleet queue and receipt rules still apply.
+
+### Explain and group actions
+
+When at least two eligible subjects have recognized documentation, choose
+**Explain and group actions**. The comparison shows the current heading
+and order, the suggested heading, groups, explanations and display choice.
+**Use for this visit** replaces any previous preview for this app. **Restore
+original layout** removes it. The original links, action labels, counts,
+effects, order within a group, and paths to protected work remain intact.
+Inline notes extend item descriptions. A reference list uses the existing
+facts component. Both respect the active display and accessibility settings.
+This is limited to the app menu. It never rewrites a form or warning.
+
+Discovery carries the Engine's effective description from an attached
+`///` block or `@description` in a server-only field. Interface matches the
+reviewed app, operation, subject, intent and clause in `suggest/reading.go`.
+For example, either ordering of an audience list and the absence of a
+declared order yield different hints. The read variant of Fleet settings
+contributes only information about model assignments and limits. The
+model sees normalized evidence and reviewed choices. Unrecognized
+subjects remain in place. Changing a clause outside this vocabulary can
+withdraw the comparison until the new meaning has been reviewed.
+
+Fleet chooses four codes for a heading, amount of detail, grouping and
+component. The server constructs the presentation. The browser attaches
+it to existing eligible links. No model prose, markup, routes, action
+arguments, raw declarations, user values or appearance settings cross
+the inference boundary. The approved evidence is part of the offer
+revision. A changed offer invalidates the suggestion. Each comparison
+needs an explicit request and a current access check.
 
 Run `make test` and `make test-web`. With a disposable database and a
 Chromium executable in `BROWSER`, the following covers the signed-in
@@ -380,4 +410,12 @@ cannot establish that a person completes a task faster.
 
 ```sh
 MEMQL_GUIDE_MEASURE=local make test-fleet FLEET_TEST_FLAGS='-v -run ^TestLocalGuideComparison'
+MEMQL_GUIDE_MEASURE=local make test-fleet FLEET_TEST_FLAGS='-v -run ^TestDocumentedMenus'
 ```
+
+
+`TestDocumentedMenus` loads installed descriptions with sample grants for
+five menus. It checks documentation drift without inference by default.
+The opt-in run prints the original subjects and the validated presentation
+for each pass. The live browser test checks actual authorization with
+a simulated model. Neither test measures human comprehension.

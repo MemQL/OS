@@ -30,7 +30,7 @@ export function instant(value: string, f: Formats) {
 const validPeriod = (v: string | null): v is string =>
   !!v && ["day", "week", "month", "quarter", "twelve-months"].includes(v);
 export class Visit {
-  readonly layouts = new Map<string, { revision: string; subject: string }>();
+  readonly layouts = new Map<string, import("./guide").Selection>();
   readonly pilot = new Pilot();
   private scope = "";
   private revision = 0;
