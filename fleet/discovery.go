@@ -46,7 +46,8 @@ func init() {
 			{
 				Channel: "builtin", Operation: "fleetRename",
 				Subject: "machine", Intent: "rename",
-				Effect: "Rename the selected machine.", Shape: "one", RequiresRecord: true,
+				Form:  &discovery.Form{Method: "rename", Resource: "app:fleet/machines", UseDescription: true},
+				Shape: "one", RequiresRecord: true,
 				Check: ownsMachine, Confirm: true,
 				Variants: func(_ context.Context, r discovery.Request) []discovery.Variant {
 					m, ok := r.Facts.(machineChoices)

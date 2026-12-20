@@ -38,11 +38,44 @@ func TestReviewedFormsLive(t *testing.T) {
 	t.Setenv("MEMQL_DOMAIN", "example.test")
 	_, identity, _ := startSourceTestNode(t, ctx, "identity")
 	t.Setenv("MEMQL_IDENTITY_VERIFIER_BASE_URL", "http://"+identity)
-	_, apiHTTP, api := startSourceTestNode(t, ctx, "bff")
+	apiNode, apiHTTP, api := startSourceTestNode(t, ctx, "bff")
 	owner := claimOwner(t, ctx, identity)
 	owner.connect(t, ctx, api)
 	base := fm{"app": "campaigns"}
 	target := fm{"app": "campaigns", "recordId": "sample", "recordType": "audience"}
+	concept, err := apiNode.Engine().Concepts().Get("v1:campaigns:audience")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := concept.DefinitionSchema()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var schema struct {
+		Properties map[string]struct {
+			Description string
+			MaxLength   int
+		}
+	}
+	if err := json.Unmarshal(raw, &schema); err != nil {
+		t.Fatal(err)
+	}
+	checkAudience := func(target fm, action string) {
+		t.Helper()
+		task := discovered(t, ctx, owner, target)["campaignSaveAudience."+action]
+		for _, in := range task.Inputs {
+			if in.Name != "name" {
+				continue
+			}
+			field := schema.Properties[in.Name]
+			if in.Source != "input" || field.Description == "" || !strings.Contains(in.Description, field.Description) || in.MaxLength != field.MaxLength {
+				t.Errorf("%s did not inherit the installed audience name declaration", action)
+			}
+			return
+		}
+		t.Fatal("missing audience name", action)
+	}
+	checkAudience(base, "create")
 	version := func() string { return formVersion(t, ctx, owner, target, "campaignSaveAudience.edit") }
 	create := formVersion(t, ctx, owner, base, "campaignSaveAudience.create")
 	if create != "new" {
@@ -62,6 +95,7 @@ func TestReviewedFormsLive(t *testing.T) {
 	}
 	original := "News \"of the week\" · café"
 	write(create, original, true)
+	checkAudience(target, "edit")
 	stale := version()
 	if len(stale) != 64 {
 		t.Fatal("missing snapshot")

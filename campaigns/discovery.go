@@ -11,6 +11,7 @@ import (
 func init() {
 	save := discovery.Binding{
 		Channel: "builtin", Operation: "campaignSaveAudience",
+		Form:    &discovery.Form{Method: "saveAudience", Resource: managePart, Concept: "v1:campaigns:audience"},
 		Subject: "audience", Intent: "create",
 		Effect: "Create an audience in the current organization.", Shape: "one",
 		Outputs: []string{"audienceId", "status", "saved"},

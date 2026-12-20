@@ -65,6 +65,7 @@ type App struct {
 	Tasks    []Binding
 }
 type Binding struct {
+	Form *Form
 	// OptionalPrevious names a verified optional string from an earlier
 	// result that only some installed versions of the contract accept.
 	OptionalPrevious string
@@ -388,7 +389,7 @@ func Read(ctx context.Context, e *memql.MemQLEngine, op string, args map[string]
 				if !ok {
 					continue
 				}
-				task, why := compile(a, b, f)
+				task, why := compileInstalled(a, b, f, e.Concepts())
 				if why != "" || b.Check != nil && !b.Check(ctx, r) {
 					continue
 				}
@@ -463,7 +464,7 @@ func report(e *memql.MemQLEngine) ([]Gap, []string) {
 		for _, b := range a.Tasks {
 			known[b.Operation] = true
 			f, _ := e.Functions().Lookup(b.Operation)
-			if _, reason := compile(a, b, f); reason != "" && !rejected[b.Operation] {
+			if _, reason := compileInstalled(a, b, f, e.Concepts()); reason != "" && !rejected[b.Operation] {
 				rejected[b.Operation] = true
 				gaps = append(gaps, gap(a.Domain, b.Operation, reason))
 			}

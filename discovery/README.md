@@ -32,6 +32,35 @@ addresses, proofs and passkeys are never part of a task description.
 Credential fields, nested inputs and redacted arguments require review
 outside the generic form path.
 
+## Generating reviewed forms
+
+Campaigns audience creation and editing and Fleet machine renaming opt in
+through `Binding.Form`. Both use the same compiler for the signed-in offer
+and the coverage report. The binding pins the executor, the exact execute
+capability and a closed object signature. Existing authorization, record
+ownership, fixed versions and save handlers still apply.
+
+For a concept-backed operation, bind the canonical concept in the same
+domain as the task. The compiler resolves only the same-named fields already
+bound as person inputs. It takes field order from the operation. An argument
+description takes precedence over concept documentation. A required field
+on either side stays required, and the smaller length bound wins. Choice
+values and order must agree. A private, missing or unsupported field removes
+the offer and records a gap. Adding a property never grants an edit.
+
+Fleet has no machine concept. Its single rename intent opts into the
+operation description for the review. Its name argument uses an attached
+`///` comment for the field hint. Use `//` for developer-only notes.
+Campaigns keeps separate effects for creating and editing because those
+intents share a builtin.
+
+Install the changed declarations and read the offer again. Embedded domains
+need a node rebuild and restart. The current browser knows the reviewed
+call signatures, field labels, defaults, receipts and return routes.
+It draws hints for text inputs and selects. Compact radio groups show the
+choices but omit their guidance. Check each new operation against its
+provider before extending the set of executable tasks.
+
 ## Record-specific actions
 
 Send a record selector only for a task that supports it. A selection belongs

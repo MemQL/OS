@@ -245,6 +245,27 @@ func TestFleetLive(t *testing.T) {
 	if !canRename() {
 		t.Error("missing own machine rename")
 	}
+	rename := discovered(t, ctx, owner, fm{"app": "fleet", "recordId": id})["fleetRename.rename"]
+	fn, ok := apiNode.Engine().Functions().Lookup("fleetRename")
+	if !ok || fn.BuiltinArgs == nil || fn.Description == "" || rename.Effect != fn.Description {
+		t.Error("rename review did not use the installed action description")
+	} else {
+		var hint string
+		for _, f := range fn.BuiltinArgs.Fields {
+			if f.Name == "name" {
+				hint = f.Description
+			}
+		}
+		found := false
+		for _, in := range rename.Inputs {
+			if in.Name == "name" && in.Source == "input" && hint != "" && in.Description == hint {
+				found = true
+			}
+		}
+		if !found {
+			t.Error("rename editor did not use the declared name guidance")
+		}
+	}
 	version := formVersion(t, ctx, owner, fm{"app": "fleet", "recordId": id}, "fleetRename.rename")
 	must("fleetRename", fm{"id": id, "name": "secondary", "expectedVersion": version})
 	if row, err := op(owner, "fleetRename", fm{"id": id, "name": "stale", "expectedVersion": version}); err == nil && row["ok"] == true {
