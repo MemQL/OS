@@ -25,6 +25,10 @@ type Runner struct {
 // PipelineRun is the durable result of one attempt, including the exact source
 // bytes and worker image by digest. It never stores command text or Job logs.
 type PipelineRun struct {
+	// Only the private record links an attempt to its cluster objects.
+	Deployment     string `json:"deployment,omitempty"`
+	Attempt        int64  `json:"attempt,omitempty"`
+	uncertainInput bool
 	ID             string       `json:"id"`
 	Source         string       `json:"source"`
 	Image          string       `json:"image"`
@@ -125,14 +129,14 @@ func (r Runner) Run(ctx context.Context, archive []byte) (*PipelineRun, error) {
 }
 
 func (r Runner) execute(ctx context.Context, archive []byte, control kubeCall) (*PipelineRun, error) {
-	return r.executeTracked(ctx, archive, control, nil)
+	return r.executeTracked(ctx, archive, control, nil, "", 0)
 }
 
 // Check the qualified plan before cluster access, then publish progress
 // only after the corresponding local completion record is durable.
 type progressCheck func(total, completed int) error
 
-func (r Runner) executeTracked(ctx context.Context, archive []byte, control kubeCall, check progressCheck) (*PipelineRun, error) {
+func (r Runner) executeTracked(ctx context.Context, archive []byte, control kubeCall, check progressCheck, deployment string, attempt int64) (*PipelineRun, error) {
 	records, err := openRecords(r.Records)
 	if err != nil {
 		return nil, errors.New("expected a private record directory owned by this operator")
@@ -160,7 +164,7 @@ func (r Runner) executeTracked(ctx context.Context, archive []byte, control kube
 		return nil, err
 	}
 
-	run := &PipelineRun{
+	run := &PipelineRun{Deployment: deployment, Attempt: attempt,
 		ID: "run-" + strings.ToLower(rand.Text()), Source: source, Image: r.Image, Namespace: r.Namespace,
 		Status: "running", Started: time.Now().UTC(),
 	}

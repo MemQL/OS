@@ -16,6 +16,7 @@ import (
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/database/dbtest"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/pipelines"
 )
 
 // The repository is the sole upstream fixture. The credential, runs, build
@@ -26,6 +27,7 @@ func TestPackagePublicationLive(t *testing.T) {
 	t.Setenv("MEMQL_DATABASE_DSN", dbtest.EmptyDatabase(t, "source through serving"))
 	t.Setenv("MEMQL_FILE_STORAGE_DIR", t.TempDir())
 	t.Setenv("MEMQL_DOMAIN", "example.test")
+	queue := hostedTestQueue(t)
 	fixture := sourceFixture(t)
 	const hostname = "delivery.example.test"
 	manifest := "formatVersion: 1\nname: sample\ndeployables:\n  - name: web\n    path: web\n    kind: static\n    deployment: {slug: delivery}\n    build: {command: sh build.sh, output: dist}\n"
@@ -232,7 +234,7 @@ func TestPackagePublicationLive(t *testing.T) {
 			t.Fatal("no source lifecycle review")
 		}
 		t.Run("hosted pipeline review", func(t *testing.T) {
-			q := hostedTestQueue(t)
+			q := queue
 			t.Setenv("MEMQL_HOSTED_PIPELINE_IMAGE", "local.example/worker@sha256:"+strings.Repeat("2", 64))
 			page := func() map[string]any { return one("builtin deployableSection", review) }
 			shows := func(key string) bool { return strings.Contains(fmt.Sprint(page()["records"]), key) }
@@ -273,6 +275,10 @@ func TestPackagePublicationLive(t *testing.T) {
 			change("tracking", "", "cancelPipeline")
 			if !shows("archiveSource") || !shows("rerunPipeline") {
 				t.Fatal("source still blocked")
+			}
+			t.Setenv("MEMQL_HOSTED_PIPELINE_IMAGE", "local.example/worker@sha256:"+strings.Repeat("8", 64))
+			if shows("rerunPipeline") || shows("runPipeline") || !shows("archiveSource") || !strings.Contains(fmt.Sprint(page()["facts"]), "previous worker image") {
+				t.Fatal("a drained, replaced image must preserve history and permit archive without replay")
 			}
 			for _, secret := range []string{target.Image, target.Archive, "hidden-"} {
 				if strings.Contains(fmt.Sprint(page()), secret) {
@@ -366,6 +372,22 @@ func TestPackagePublicationLive(t *testing.T) {
 				t.Fatal("changed or replayed review accepted")
 			}
 		}
+		t.Run("a hosted attempt keeps older analysis history stable", func(t *testing.T) {
+			image := "local.example/worker@sha256:" + strings.Repeat("2", 64)
+			t.Setenv("MEMQL_HOSTED_PIPELINE_IMAGE", image)
+			job := pipelines.HostedTarget{Account: "v1:accounts:account:self", Owner: "v1:identity:user:sample", Package: "v1:deployables:package:" + pid, Deployment: "v1:deployables:packageDeployment:active", Image: image, Archive: "sha256:" + strings.Repeat("3", 64), Revision: b, Steps: 2}
+			queued, err := queue.Request(ctx, job, pipelines.HostedStatus{}, "runPipeline")
+			if err != nil {
+				t.Fatal(err)
+			}
+			refused()
+			if run()["status"] != "awaiting_confirm" {
+				t.Fatal("active job lost its place in history")
+			}
+			if _, err := queue.Request(ctx, job, queued, "cancelPipeline"); err != nil {
+				t.Fatal(err)
+			}
+		})
 		advance("d")
 		refused()
 		if run()["status"] != "awaiting_confirm" {

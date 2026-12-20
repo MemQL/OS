@@ -16,7 +16,8 @@ The operator must review the repository code before claiming an attempt.
    value leaves the existing tracking view unchanged. Set
    `MEMQL_GENERATED_CHANGES=on` to offer confirmations. Drain all active
    attempts before removing the setting, changing the image or disabling the
-   feature, including on other replicas.
+   feature, including on other replicas. After rotation the previous result
+   stays visible. A new deployment is required to use the new worker image.
 3. Build the operator with `make pipeline-cli`. Retain the standalone
    operator's private record directory, explicit kubeconfig, isolated context,
    dedicated namespace, deny-all network policy and pinned image requirements.
@@ -57,7 +58,8 @@ after success, failure or cancellation. The earlier row stays available.
 
 An expired connection or a process exit never releases the claim for automatic
 retry. Inspect the private runner records and cluster with the assigned
-operator. Verify the original worker is stopped and all Jobs and input objects
+operator. Match the deployment ID and attempt in the private record to the
+queue before using its run ID and Job identifiers. Verify the original worker is stopped and all Jobs and input objects
 for that attempt have gone. Treat an uncertain creation or deletion as
 outstanding work. Never clear a row to unblock a retry.
 

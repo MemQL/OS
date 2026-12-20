@@ -16,6 +16,7 @@ import (
 // to invalidate an open confirmation even if a second attempt looks identical.
 type HostedReview struct {
 	Status          HostedStatus
+	PreviousImage   bool
 	Steps           int
 	Revision, Fence string
 	target          HostedTarget
@@ -63,20 +64,20 @@ func (s *Sources) ReviewHosted(ctx context.Context, source SourceTracking, run m
 	if !ok {
 		return HostedReview{}, nil
 	}
-	target, status, err := s.hostedQueue().Lookup(ctx, target)
+	target, status, err := s.hostedQueue().lookup(ctx, target, true)
 	if err != nil {
 		return HostedReview{}, err
 	}
 	fence := sha256.Sum256([]byte(fmt.Sprintf("%#v|%#v|%s|%s", target, status, source.version.Format(time.RFC3339Nano), packageVersion(run).UTC().Format(time.RFC3339Nano))))
-	return HostedReview{Status: status, Steps: target.Steps, Revision: target.Revision, Fence: fmt.Sprintf("%x", fence), target: target, source: source}, nil
+	return HostedReview{PreviousImage: target.Image != image, Status: status, Steps: target.Steps, Revision: target.Revision, Fence: fmt.Sprintf("%x", fence), target: target, source: source}, nil
 }
 
 // ChangeHosted serializes with automatic deployments, manual changes and
 // archiving. Workers use a separate compare-and-swap on the exact attempt.
-func (s *Sources) ChangeHosted(ctx context.Context, review HostedReview, action string) error {
+func (s *Sources) ChangeHosted(ctx context.Context, review HostedReview, action, siteID string, siteAt time.Time) error {
 	caller, err := auth.RequirePersonSession(ctx)
 	pkg := review.target.Package
-	if err != nil || os.Getenv("MEMQL_GENERATED_CHANGES") != "on" || review.Fence == "" || pkg == "" || !review.Status.Allows(action) || sourceID("v1:identity:user", caller) != review.target.Owner {
+	if err != nil || os.Getenv("MEMQL_GENERATED_CHANGES") != "on" || review.PreviousImage || review.Fence == "" || pkg == "" || !review.Status.Allows(action) || sourceID("v1:identity:user", caller) != review.target.Owner {
 		return memql.ErrCapabilityNotHeld
 	}
 	unlock, err := s.gate(ctx, pkg)
@@ -131,13 +132,58 @@ func (s *Sources) ChangeHosted(ctx context.Context, review HostedReview, action 
 			return invalidPipeline
 		}
 	}
-	if err = s.trackingAccess(ctx, row); err != nil {
+	if err = s.recheckHosted(ctx, fresh, caller, siteID, siteAt); err != nil {
 		return err
 	}
 	if _, err = s.hostedQueue().Request(ctx, target, fresh.Status, action); err != nil {
 		return memql.ErrRowVersionChanged
 	}
 	return nil
+}
+
+func (t HostedTarget) currentSite(site map[string]any, id string, at time.Time) bool {
+	return hostedQualified("v1:deployables:site", id) && value(site, "id") == id && value(site, "status") != "archived" &&
+		value(site, "packageId") == t.Package && value(site, "accountId") == t.Account && !at.IsZero() && packageVersion(site).Equal(at)
+}
+
+// Queue writes do not pass through Engine mutation fences. Re-read content
+// access, membership, permissions and both bindings after archive preparation.
+func (s *Sources) recheckHosted(ctx context.Context, review HostedReview, person, siteID string, at time.Time) error {
+	engine, ok := s.engine.(*memql.MemQLEngine)
+	if !ok || os.Getenv(hostedImage) != review.target.Image || os.Getenv("MEMQL_GENERATED_CHANGES") != "on" {
+		return memql.ErrCapabilityNotHeld
+	}
+	ctx, failures := engine.OrganizationReadContext(memql.ContextWithFreshRead(ctx))
+	target := review.target
+	accounts, err := engine.PersonAccounts(ctx, person)
+	if err != nil {
+		return err
+	}
+	member := false
+	for _, m := range accounts {
+		if accountConcept+":"+m.AccountID == target.Account {
+			member = true
+			break
+		}
+	}
+	if !member || !engine.MayAccessAccountContent(ctx, target.Account) {
+		return memql.ErrCapabilityNotHeld
+	}
+	row, err := s.packageRow(ctx, target.Package)
+	if err != nil {
+		return err
+	}
+	if source, ok := ReviewSourceTracking(row, person); !ok || source != review.source {
+		return memql.ErrRowVersionChanged
+	}
+	if err = s.trackingAccess(ctx, row); err != nil {
+		return err
+	}
+	site, err := s.one(ctx, "siteById", map[string]any{"siteId": siteID})
+	if err != nil || !target.currentSite(site, siteID, at) {
+		return memql.ErrRowVersionChanged
+	}
+	return failures.Err()
 }
 
 // A package cannot advance past an outstanding attempt. This also covers

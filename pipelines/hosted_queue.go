@@ -159,6 +159,13 @@ func (q HostedQueue) Queued(ctx context.Context, packageID string, version int64
 // Lookup recovers the archive digest for an otherwise exact declaration.
 // A mismatched scope cannot be mistaken for a new deployment.
 func (q HostedQueue) Lookup(ctx context.Context, t HostedTarget) (HostedTarget, HostedStatus, error) {
+	return q.lookup(ctx, t, false)
+}
+
+// A drained attempt on a previous image remains visible to the same owner.
+// Only the generated read path can request this. Claims, status reports and
+// reruns always require the original image as well as the archive digest.
+func (q HostedQueue) lookup(ctx context.Context, t HostedTarget, history bool) (HostedTarget, HostedStatus, error) {
 	if q.DB == nil || t.Archive != "" || !t.declarationValid() {
 		return HostedTarget{}, HostedStatus{}, errQueueChange
 	}
@@ -169,6 +176,9 @@ func (q HostedQueue) Lookup(ctx context.Context, t HostedTarget) (HostedTarget, 
 	}
 	if err != nil {
 		return HostedTarget{}, HostedStatus{}, err
+	}
+	if history && s.Allows("rerunPipeline") {
+		t.Image = stored.Image
 	}
 	t.Archive = stored.Archive
 	if stored != t {

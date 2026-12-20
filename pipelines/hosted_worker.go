@@ -91,7 +91,7 @@ func (r Runner) runHosted(ctx context.Context, q HostedStore, t HostedTarget, ex
 		active = next
 		return nil
 	}
-	run, runErr := r.executeTracked(work, archive, control, check)
+	run, runErr := r.executeTracked(work, archive, control, check, t.Deployment, expected.Attempt)
 	stop()
 	<-done
 

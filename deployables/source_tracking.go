@@ -159,6 +159,10 @@ func (v *operationPage) hostedPipeline(site map[string]any, plan pipelines.Decla
 		state = fmt.Sprintf("Attempt %d · %s · Steps completed %d of %d", s.Attempt, state, s.Completed, plan.Steps)
 	}
 	v.fact("Hosted pipeline", state)
+	if review.PreviousImage {
+		v.fact("Worker", "This attempt used a previous worker image. A new deployment is required before another run.")
+		return !s.Allows("rerunPipeline")
+	}
 	action := func(op, label, note string) {
 		if s.Allows(op) {
 			v.change(site, op, label, note, "", map[string]any{"hosted": review})
@@ -181,7 +185,7 @@ func applyTracking(ctx context.Context, p *publisher, cmd operation, op string) 
 		if !ok || review.Fence == "" || !review.Status.Allows(op) {
 			return inventoryDenied
 		}
-		return p.sources.ChangeHosted(checked, review, op)
+		return p.sources.ChangeHosted(checked, review, op, cmd.id, cmd.at)
 	}
 	review, ok := cmd.fields["tracking"].(pipelines.SourceTracking)
 	if !ok {

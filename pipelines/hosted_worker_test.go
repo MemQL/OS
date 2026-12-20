@@ -154,6 +154,7 @@ func TestHostedWorkerLifecycle(t *testing.T) {
 		{"pollFailure", 1, []string{"failed:0"}},
 		{"cleanup", 1, []string{"cleanup:0"}},
 		{"unknownCreate", 1, []string{"cleanup:0"}},
+		{"unknownInput", 1, []string{"cleanup:0"}},
 		{"lateCancel", 2, []string{"running:1", "running:2", "cancelled:2"}},
 		{"lostFinal", 2, []string{"running:1", "running:2"}},
 	} {
@@ -182,10 +183,16 @@ func TestHostedWorkerLifecycle(t *testing.T) {
 						t.Fatal(err)
 					}
 					if obj.Kind == "Secret" {
+						if tc.mode == "unknownInput" {
+							return nil, workerFault
+						}
 						return []byte("secret-uid"), nil
 					}
 					runID = obj.Metadata.Labels["memql.io/pipeline-run"]
 					saved := loadRun(t, runner, runID)
+					if saved.Deployment != q.target.Deployment || saved.Attempt != expected.Attempt {
+						t.Fatal("missing private recovery link")
+					}
 					status, err := q.Latest(ctx, q.target)
 					if err != nil || status.State != "running" || status.Completed != jobs || !saved.CleanupPending {
 						t.Fatal("job dispatched before claim, progress or durable intent")
@@ -248,7 +255,10 @@ func TestHostedWorkerLifecycle(t *testing.T) {
 			if jobs != tc.jobs || !slices.Equal(q.reports, tc.reports) {
 				t.Fatalf("jobs=%d reports=%v", jobs, q.reports)
 			}
-			pending := tc.mode == "cleanup" || tc.mode == "unknownCreate"
+			pending := tc.mode == "cleanup" || tc.mode == "unknownCreate" || tc.mode == "unknownInput"
+			if tc.mode == "unknownInput" && deleted != 1 {
+				t.Fatal("no cleanup of known job")
+			}
 			if pending == empty || !pending && deleted != jobs || loadRun(t, runner, runID).CleanupPending != pending {
 				t.Fatal("unverified cleanup")
 			}

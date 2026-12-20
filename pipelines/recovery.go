@@ -103,6 +103,9 @@ func (s *Sources) DiscardAnalysis(ctx context.Context, review AnalysisReview) er
 		return err
 	}
 	defer unlock()
+	if err = s.checkHostedIdle(ctx, review.PackageID); err != nil {
+		return err
+	}
 	row, err := s.packageRow(ctx, review.PackageID)
 	if err != nil {
 		return err

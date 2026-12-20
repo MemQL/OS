@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestHostedReviewBinding(t *testing.T) {
@@ -48,5 +49,23 @@ func TestHostedReviewBinding(t *testing.T) {
 	t.Setenv("MEMQL_HOSTED_PIPELINE_IMAGE", "")
 	if v, err := new(Sources).ReviewHosted(context.Background(), review, run); err != nil || v.Fence != "" {
 		t.Fatal("must default off")
+	}
+}
+
+func TestHostedSiteRecheck(t *testing.T) {
+	const siteID = "v1:deployables:site:sample"
+	stamp := time.Now().UTC()
+	target := HostedTarget{Account: accountConcept + ":self", Package: packageConcept + ":sample"}
+	site := map[string]any{"id": siteID, "accountId": target.Account, "packageId": target.Package, "createdAt": stamp, "status": "active"}
+	if !target.currentSite(site, siteID, stamp) {
+		t.Fatal("current binding denied")
+	}
+	for k, v := range map[string]any{"accountId": target.Account + "2", "packageId": target.Package + "2", "id": siteID + "2", "createdAt": stamp.Add(time.Second), "status": "archived"} {
+		old := site[k]
+		site[k] = v
+		if target.currentSite(site, siteID, stamp) {
+			t.Errorf("accepted changed site %s", k)
+		}
+		site[k] = old
 	}
 }

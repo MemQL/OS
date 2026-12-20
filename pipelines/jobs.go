@@ -162,6 +162,9 @@ func uploadSource(ctx context.Context, control kubeCall, run *PipelineRun, index
 		}
 		secret := resource{"apiVersion": "v1", "kind": "Secret", "metadata": meta, "immutable": true, "type": "Opaque", "data": data}
 		if _, err := createResource(ctx, control, secret); err != nil {
+			// A timed-out input can materialize after the first empty list.
+			// Delete known Jobs but leave cleanup for operator verification.
+			run.uncertainInput = true
 			return err
 		}
 		part++
@@ -259,7 +262,7 @@ func waitJob(ctx context.Context, control kubeCall, step StepResult, limit time.
 // Expiring Jobs own their source Secrets. Labels only verify disappearance.
 func cleanupJobs(ctx context.Context, control kubeCall, run *PipelineRun) error {
 	incomplete := errors.New("pipeline cleanup incomplete")
-	pending := false
+	pending := run.uncertainInput
 	for _, step := range run.Steps {
 		if step.Job == "" {
 			continue
