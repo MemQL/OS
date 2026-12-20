@@ -22,6 +22,7 @@ import (
 type inventoryReader struct {
 	access         *accessReader
 	pipelineReader bool
+	sourceWriter   bool
 	notifications  func(context.Context, pipelines.SourceTracking) (pipelines.NotificationReview, error)
 	hosted         func(context.Context, pipelines.SourceTracking, map[string]any) (pipelines.HostedReview, error)
 	reviews        *sql.DB
@@ -89,7 +90,7 @@ func (p *publisher) inventoryCall(op string) func(context.Context, map[string]an
 		if err := failures.Err(); err != nil {
 			return nil, err
 		}
-		r := inventoryReader{pipelineReader: p.capable(ctx, account, "read", "app:pipelines"), owner: owner, applications: p.applicationPage, history: p.historyPage, read: func(ctx context.Context, name string, args map[string]any) ([]map[string]any, error) {
+		r := inventoryReader{sourceWriter: p.capable(ctx, account, "update", auth.ResourceData), pipelineReader: p.capable(ctx, account, "read", "app:pipelines"), owner: owner, applications: p.applicationPage, history: p.historyPage, read: func(ctx context.Context, name string, args map[string]any) ([]map[string]any, error) {
 			// A page is bounded by the named query. Never follow a cursor for a list.
 			q, err := parser.RenderCall("query "+name, args)
 			if err != nil {
@@ -351,6 +352,9 @@ func (r inventoryReader) one(ctx context.Context, account, id, metric string) (m
 			sections = append(sections, "source", "history")
 			if _, ok := r.trackingReview(ctx, s, source[0]); ok {
 				sections = append(sections, "tracking")
+				if r.canRead {
+					sections = append(sections, "sourceConnection")
+				}
 			}
 			if r.can != nil && r.can(partPrefix+"deploy") {
 				sections = append(sections, "buildSettings")

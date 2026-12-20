@@ -1493,7 +1493,7 @@
         {
           "id": "repository",
           "title": "Repositories",
-          "lead": "Choose Package placements for an existing repository. To add one, enter the address without credentials and select a saved connection if private.",
+          "lead": "Choose Package placements for an existing repository. For a new one, enter its URL without credentials. Select a saved connection for private access. To add a connection, use os-deploy credential privately and reopen this form.",
           "facts": [
             {
               "id": "account",

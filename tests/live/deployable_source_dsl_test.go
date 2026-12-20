@@ -2,6 +2,7 @@ package live
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -23,5 +24,13 @@ func TestGeneratedSourceContract(t *testing.T) {
 		if !slices.Contains(flags, flag) {
 			t.Fatalf("saved connection read must use %s", flag)
 		}
+	}
+}
+
+func TestConnectionWriteStaysServerOnly(t *testing.T) {
+	flags, fields := appDecl(t, "deployables", "mutations", "mutation package setSourceConnection")
+	const body = "args { packageId string! credentialId string! latestKnownVersion string! updateAvailable boolean! versionTime datetime! } update { accept { credentialId, latestKnownVersion, updateAvailable } stamp { id: args.packageId createdAt: args.versionTime } }"
+	if !slices.Equal(flags, []string{"@serverOnly"}) || strings.Join(fields, " ") != body {
+		t.Fatal("repository connection changes must stay private and leave source, policy and placements alone")
 	}
 }

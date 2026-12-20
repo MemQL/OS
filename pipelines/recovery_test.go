@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
@@ -113,5 +114,55 @@ func TestReviewManualAnalysis(t *testing.T) {
 	}
 	if err := (&Sources{}).DiscardAnalysis(context.Background(), review); err == nil {
 		t.Fatal("no person session")
+	}
+}
+
+func TestConnectionRecoveryOnlyPassesOwnedParkedAnalysis(t *testing.T) {
+	const pkg = packageConcept + ":sample"
+	const account = accountConcept + ":self"
+	const user = "v1:identity:user:operator"
+	const at = "2026-10-08T16:00:01Z"
+	commit := strings.Repeat("e", 40)
+	key, err := snapshotKey(pkg, commit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := map[string]any{"id": pkg, "accountId": account, "ownerUserId": user, "sourceKind": "repo", "status": "active", "repoUrl": "https://github.com/example/sample", "createdAt": at, "autoDeploy": false, "credentialId": "expired"}
+	run := map[string]any{"id": deploymentConcept + ":manual", "packageId": pkg, "accountId": account, "ownerUserId": user, "requestedBy": "operator", "automatic": false, "status": "awaiting_confirm", "createdAt": at, "sourceVersion": commit, "snapshotArtifactId": "blob://" + key, "report": map[string]any{"sourceVersion": commit}}
+	review, ok := ReviewSourceTracking(source, user)
+	if !ok {
+		t.Fatal("valid source")
+	}
+	if _, ok := review.Connection("unqualified", review.version); ok {
+		t.Fatal("unqualified credential")
+	}
+	if _, ok := review.Connection(credentialConcept+":replacement", time.Time{}); ok {
+		t.Fatal("missing connection version")
+	}
+	if _, ok := review.Connection("", review.version); ok {
+		t.Fatal("public connection with a saved version")
+	}
+	candidate, ok := review.Connection(credentialConcept+":replacement", review.version)
+	if !ok || candidate.Current() {
+		t.Fatal("replacement refused")
+	}
+	if err := (&Sources{}).ChangeConnection(context.Background(), candidate); err != memql.ErrCapabilityNotHeld {
+		t.Fatal("session required")
+	}
+	runs := []map[string]any{run}
+	if busy, err := review.ConnectionBusy(source, runs, user); busy || err != nil {
+		t.Fatal("valid manual review blocks recovery")
+	}
+	for key, value := range map[string]any{"automatic": true, "requestedBy": "other", "status": "building", "snapshotArtifactId": "invalid"} {
+		prior := run[key]
+		run[key] = value
+		if busy, err := review.ConnectionBusy(source, runs, user); !busy || err != nil {
+			t.Fatal("allowed replacement during active or unverifiable attempt", key)
+		}
+		run[key] = prior
+	}
+	run["status"] = "running"
+	if _, err := review.ConnectionBusy(source, append(runs, map[string]any{"accountId": "other", "packageId": pkg, "status": "failed"}), user); err == nil {
+		t.Fatal("active attempt concealed unrelated account")
 	}
 }

@@ -228,6 +228,53 @@ func TestPackagePublicationLive(t *testing.T) {
 	if one("query packageById", map[string]any{"packageId": pid})["autoDeploy"] != false {
 		t.Fatal("automation still on")
 	}
+	t.Run("review verify and recover a saved repository connection", func(t *testing.T) {
+		before := site()
+		page := func() map[string]any {
+			view := one("builtin deployableSection", map[string]any{"accountId": "self", "siteId": bare(siteID), "section": "sourceConnection"})
+			for _, private := range []string{fixture.token, bare(credential["credentialId"]), "fingerprint", "encryptedValue"} {
+				if strings.Contains(fmt.Sprint(view), private) {
+					t.Fatal("private connection detail escaped")
+				}
+			}
+			return view
+		}
+		assertCurrent := func(id any) {
+			t.Helper()
+			current := one("query packageById", map[string]any{"packageId": pid})
+			if current["credentialId"] != id || current["autoDeploy"] != false || current["repoRef"] != "main" || current["status"] != "active" || !reflect.DeepEqual(site(), before) {
+				t.Fatal("connection change altered scope or placements")
+			}
+		}
+		attempt := func(op string, rev any) {
+			t.Helper()
+			args := map[string]any{"accountId": "self", "siteId": bare(siteID), "section": "sourceConnection", "operation": op, "revision": rev}
+			if _, err := owner.queries.ExecuteNamed(ctx, "deployableChange", call(t, "builtin deployableChange", args)); err == nil || strings.Contains(err.Error(), fixture.token) {
+				t.Fatal("unsafe connection confirmation")
+			}
+			assertCurrent(credential["credentialId"])
+		}
+		change("sourceConnection", "", "checkConnection")
+		// The private fixture rejects anonymous reads.
+		attempt("setConnection.0", page()["revision"])
+		save := func() any {
+			return one("builtin sourceCredentialCreate", map[string]any{"host": "github.com", "token": fixture.token, "label": "zz replacement"})["credentialId"]
+		}
+		revoke := func(id any) { one("builtin sourceCredentialRevoke", map[string]any{"credentialId": id}) }
+		replacement := save()
+		stale := page()["revision"]
+		revoke(replacement)
+		replacement = save()
+		attempt("setConnection.2", stale)
+		change("sourceConnection", "", "setConnection.2")
+		assertCurrent(replacement)
+		revoke(replacement)
+		if restored := page(); strings.Contains(fmt.Sprint(restored["records"]), "checkConnection") || !strings.Contains(fmt.Sprint(restored["facts"]), "Unavailable") {
+			t.Fatal("revoked connection still offered")
+		}
+		change("sourceConnection", "", "setConnection.1")
+		assertCurrent(credential["credentialId"])
+	})
 	t.Run("verify archive and restore the package source", func(t *testing.T) {
 		before := site()
 		current := func() map[string]any { return one("query packageById", map[string]any{"packageId": pid}) }

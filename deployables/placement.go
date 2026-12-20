@@ -82,9 +82,13 @@ func (r inventoryReader) placement(ctx context.Context, account string, args map
 		v.Host = key
 		rev = append(rev, rowTime(source, "createdAt").UTC().Format(time.RFC3339Nano))
 		// Connection reviews also contribute their version to this page.
-		// connection, err := populateConnection(ctx, &r, v, source)
-		// if err != nil { return nil, err }
-		// rev = append(rev, connection)
+		if _, allowed := r.trackingReview(ctx, nil, source); allowed && r.canRead {
+			connection, err := populateConnection(ctx, &r, v, source)
+			if err != nil {
+				return nil, err
+			}
+			rev = append(rev, connection)
+		}
 		runs, err := r.read(ctx, "packageDeployments", map[string]any{"packageId": pkg})
 		if err != nil {
 			return nil, err

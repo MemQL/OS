@@ -837,3 +837,23 @@ mutation package setTrackedSourceStatus {
     status:  args.status
   }
 }
+
+/// Rebind the owner's verified connection and record the observed revision.
+/// The package and selected saved connection are fenced together.
+@serverOnly
+mutation package setSourceConnection {
+  args {
+    packageId           string!
+    credentialId        string!
+    latestKnownVersion  string!
+    updateAvailable     boolean!
+    versionTime         datetime!
+  }
+  update {
+    accept { credentialId, latestKnownVersion, updateAvailable }
+    stamp {
+      id:                  args.packageId
+      createdAt:           args.versionTime
+    }
+  }
+}
