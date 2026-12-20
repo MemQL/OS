@@ -38,3 +38,12 @@ BEGIN
 END;
 $$;
 CREATE OR REPLACE TRIGGER deployables_review_recheck BEFORE UPDATE ON deployables_reviews FOR EACH ROW EXECUTE FUNCTION deployables_review_edit();
+
+-- Append the display decision in the same statement that changes policy.
+CREATE TABLE IF NOT EXISTS deployables_review_policy_changes (
+ sequence_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+ account_id text NOT NULL, site_id text NOT NULL, store_id text NOT NULL,
+ actor text NOT NULL, action text NOT NULL CHECK (action='hideReviews'),
+ at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS deployables_review_policy_history ON deployables_review_policy_changes(account_id,site_id,store_id,sequence_id DESC);
