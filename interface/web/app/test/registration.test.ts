@@ -17,7 +17,7 @@ const inputs = {package:"first",url:repo,branch:"release/v2",connection:saved.id
 
 async function registration() {
   const clock=fakePorts().clock;
-  const env = { account:"self", member:true, allow:true, choices:[saved], review:{}, success:true };
+  const env = { account:"self", member:true, allow:true, choices:[saved], recent:undefined as unknown, review:{}, success:true };
   const calls:Record<string, string | number>[]=[];
   const api=fakeApi({
     myAccounts:()=>rows({sessionAccountId:env.account, accounts:env.member?[{accountId:env.account}]:[]}),
@@ -25,7 +25,7 @@ async function registration() {
     deployableSource:args=>{
       calls.push(args);
       const {packageId,repoUrl,repoRef,connection}=args;
-      if (!packageId) return rows({connections:env.choices});
+      if (!packageId) return rows({connections:env.choices,recent:env.recent});
       if (args.revision) return env.success ? rows({packageId,status:"active"}) : {kind:"unreachable"};
       return rows({packageId,repoUrl,repoRef:repoRef??"",connectionLabel:connection?saved.label:publicChoice.label,revision,...env.review});
     },
@@ -220,4 +220,14 @@ test("leaving during the account check prevents registration from an obsolete re
   waiting.answer(rows({sessionAccountId:"self",accounts:[{accountId:"self"}]}));
   await confirmation;
   ok(!calls.some(c=>c.revision),"left before the write");
+});
+
+test("the repository form lists recent sources separately from websites and hides extra data",async()=>{
+  const {act,flow,env}=await registration();
+  env.recent=[{id:"docs",automatic:false,credentialId:"hidden"},{id:"blog",automatic:true}];
+  await act("register");
+  same(flow.state().items?.map(x=>[x.label,x.note]),[["docs","Automatic builds off"],["blog","Automatic builds on"]],"registration readback");
+  ok(!JSON.stringify(flow.state()).includes("hidden"),"extra properties omitted");
+  await act("cancel");
+  same(flow.state().items,[],"website inventory is separate");
 });

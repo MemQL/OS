@@ -117,7 +117,32 @@ func (r inventoryReader) sourceOnboarding(ctx context.Context, account string, a
 		if err != nil {
 			return nil, err
 		}
-		return map[string]any{"connections": options}, nil
+		page := map[string]any{"connections": options}
+		// Check the scope again before projecting any package IDs. This
+		// read intentionally has no site, deployment or connection join.
+		rows, err := r.read(auth.ContextWithInternalOrigin(ctx), "recentSourceRegistrations", map[string]any{"accountId": account})
+		if err != nil {
+			return nil, err
+		}
+		if len(rows) > 5 {
+			return nil, inventoryDenied
+		}
+		recent := make([]map[string]any, 0, len(rows))
+		for _, row := range rows {
+			id, valid := strings.CutPrefix(siteText(row, "id"), "v1:deployables:package:")
+			automatic, ok := row["autoDeploy"].(bool)
+			if !valid || !ok || row["ownerUserId"] != actor || row["accountId"] != account || row["status"] != "active" || row["sourceKind"] != "repo" {
+				return nil, inventoryDenied
+			}
+			// Older package IDs can fall outside this form's alphabet.
+			if inventoryID.MatchString(id) {
+				recent = append(recent, map[string]any{"automatic": automatic, "id": id})
+			}
+		}
+		if len(recent) > 0 {
+			page["recent"] = recent
+		}
+		return page, nil
 	}
 	id, remote, ref := siteText(args, "packageId"), siteText(args, "repoUrl"), siteText(args, "repoRef")
 	choice := siteText(args, "connection")

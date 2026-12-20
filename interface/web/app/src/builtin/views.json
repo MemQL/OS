@@ -237,7 +237,12 @@
               "weight": "secondary",
               "does": "cancel"
             }
-          ]
+          ],
+          "collection": {
+            "id": "registrations",
+            "label": "Your recent sources",
+            "empty": "No active repositories registered here."
+          }
         },
         {
           "id": "details",

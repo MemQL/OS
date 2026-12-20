@@ -193,3 +193,19 @@ query store storeChoices {
   paginate 101
   shape    storeChoice
 }
+
+/// Project sources registered by this person in the selected account. A
+/// package can exist before its first website. Never include another owner.
+@actor
+@serverOnly
+@cache(0)
+query package recentSourceRegistrations {
+  args {
+    accountId  string!
+  }
+  filter    row => row.ownerUserId == actor.userId && row.accountId == args.accountId
+                && row.sourceKind == "repo" && statusIsActive(row)
+  sort      "row.createdAt", "desc"
+  paginate  5
+  shape     registeredSource
+}

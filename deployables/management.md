@@ -6,6 +6,8 @@ The app description in `interface/web/app/src/builtin/apps.json` controls the na
 
 Open **Deployables** in the destination account and choose **Add repository**. This works even before the first website exists. Registration requires account membership with content access, read access to Deployables, Pipelines and data, create access to data, and execute on `app:pipelines/repositories`. Generated changes must be enabled.
 
+**Your recent sources** shows up to five of your active package IDs in this account, ordered by the most recent update. It includes sources with no websites. Reopen **Add repository** after registering to check the ID and automatic build setting. The list omits repository addresses and connection details.
+
 1. Enter a **Package ID** of up to 64 letters, digits, underscores or hyphens. Use a stable ID for this source. Enter the **GitHub repository URL** in the form `https://github.com/owner/repository`. Leave out credentials, a trailing slash and the `.git` suffix.
 2. Leave **Branch or tag** blank for the default branch or enter the desired ref. For **Connection**, use **Public repository** for anonymous access or choose one of your own active saved connections. Never paste a token into the form.
 3. Choose **Review repository**. Check the package ID, repository, ref and connection. Review makes no provider request and reserves no ID. **Cancel** returns to the inventory.

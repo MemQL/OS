@@ -244,6 +244,21 @@ func TestGeneratedSourceLive(t *testing.T) {
 		t.Fatal("public source borrowed a connection")
 	}
 	inventory(owner, true)
+	recent, ok := one(owner, op, scope)["recent"].([]any)
+	if !ok || len(recent) != 2 {
+		t.Fatal("missing confirmed registrations")
+	}
+	seen := map[string]bool{}
+	for _, item := range recent {
+		src, ok := item.(map[string]any)
+		if !ok || len(src) != 2 || src["automatic"] != false {
+			t.Fatal("unsafe registration summary")
+		}
+		seen[fmt.Sprint(src["id"])] = true
+	}
+	if !seen["sample-public"] || !seen["sample-private"] || one(developer, op, scope)["recent"] != nil {
+		t.Fatal("registration list did not isolate the caller")
+	}
 	if upstream.reads.Load() < 4 {
 		t.Fatal("confirmed registrations skipped qualification")
 	}

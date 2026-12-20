@@ -492,7 +492,11 @@ export function generatedFlow(
             const fields = draft?.args;
             if (!connection || (draft && !connection.some(c => c.id === (fields?.connection ?? "") && c.label === draft.label)))
               return fail("refused");
-            core.show({ options: { connection }, facts: { account: accountId } });
+            const recent = reply.recent ?? [];
+            if (!Array.isArray(recent) || recent.length > 5 || recent.some(r => !valid(r?.id) || typeof r.automatic !== "boolean"))
+              return fail("refused");
+            core.show({ options: { connection }, facts: { account: accountId },
+              items: recent.map(r => ({id: r.id, label: r.id, note: r.automatic ? "Automatic builds on" : "Automatic builds off"})) });
             return core.go("repository", undefined, { package: fields?.packageId ?? "", url: fields?.repoUrl ?? "",
               branch: fields?.repoRef ?? "", connection: fields?.connection ?? "" });
           }

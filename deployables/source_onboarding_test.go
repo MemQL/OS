@@ -28,7 +28,7 @@ func TestGeneratedSourceOnboarding(t *testing.T) {
 	grant := true
 	r := inventoryReader{pipelineReader: true, canRead: true, canCreate: true, can: func(part string) bool { return grant && part == "app:pipelines/repositories" },
 		read: func(ctx context.Context, name string, args map[string]any) ([]map[string]any, error) {
-			if name == "sitesInAccount" {
+			if name == "sitesInAccount" || name == "recentSourceRegistrations" {
 				return nil, nil
 			}
 			queries++
@@ -257,5 +257,40 @@ func TestPublicSourceConfirmation(t *testing.T) {
 	reply["packageId"] = "v1:deployables:package:other"
 	if _, err := r.sourceOnboarding(ctx, account, input, apply); err == nil {
 		t.Fatal("accepted registration of another package")
+	}
+}
+
+func TestRegistrationReadback(t *testing.T) {
+	t.Setenv("MEMQL_GENERATED_CHANGES", "on")
+	const actor = "v1:identity:user:chosen"
+	const account = "v1:accounts:account:self"
+	ctx := auth.ContextWithClaims(context.Background(), map[string]any{"sub": actor})
+	ctx = auth.ContextWithAccess(ctx, &auth.AccessContext{UserId: actor, Role: auth.RoleOwner})
+	record := map[string]any{"id": "v1:deployables:package:docs", "ownerUserId": actor, "accountId": account, "status": "active", "sourceKind": "repo", "autoDeploy": false, "repoUrl": "never-return", "credentialId": "private"}
+	rows := []map[string]any{record}
+	r := inventoryReader{pipelineReader: true, canRead: true, canCreate: true, can: func(part string) bool { return part == "app:pipelines/repositories" }, read: func(ctx context.Context, key string, args map[string]any) ([]map[string]any, error) {
+		if key == "sourceRegistrationConnections" {
+			return nil, nil
+		}
+		if key != "recentSourceRegistrations" || len(args) != 1 || args["accountId"] != account || !auth.OriginFromContext(ctx).IsInternal() {
+			t.Fatal("wrong read scope")
+		}
+		return rows, nil
+	}}
+	read := func() (map[string]any, error) {
+		return r.sourceOnboarding(ctx, account, map[string]any{"accountId": "self"}, nil)
+	}
+	page, err := read()
+	data, _ := json.Marshal(page["recent"])
+	if err != nil || string(data) != `[{"automatic":false,"id":"docs"}]` {
+		t.Fatal("expected only the active package ID and automation setting")
+	}
+	for key, value := range map[string]any{"accountId": "another", "ownerUserId": "another", "sourceKind": "other", "status": "archived", "autoDeploy": nil, "id": "wrong:id"} {
+		row := maps.Clone(record)
+		row[key] = value
+		rows = []map[string]any{row}
+		if _, err := read(); err == nil {
+			t.Fatal("accepted inconsistent recent source", key)
+		}
 	}
 }

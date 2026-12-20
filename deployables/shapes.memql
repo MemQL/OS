@@ -134,3 +134,14 @@ shape store storeChoice {
   domain
   isDevelopment
 }
+
+/// The registration picker needs neither connection IDs nor repository URLs.
+@row
+shape package registeredSource {
+  row.id
+  ownerUserId
+  accountId
+  sourceKind
+  status
+  autoDeploy
+}
