@@ -46,6 +46,7 @@ func TestWholesaleIntakeLive(t *testing.T) {
 	// post in a minute by default.
 	t.Setenv("MEMQL_SHOPPER_FORM_RATE_PER_MINUTE", "100")
 	t.Setenv("MEMQL_PRODUCT_REVIEWS", "on")
+	t.Setenv("MEMQL_REVIEW_LINKS", "on")
 	_, identity, _ := startSourceTestNode(t, ctx, "identity")
 	t.Setenv("MEMQL_IDENTITY_VERIFIER_BASE_URL", "http://"+identity)
 	apiNode, _, api := startSourceTestNode(t, ctx, "bff")
@@ -425,6 +426,7 @@ func TestWholesaleIntakeLive(t *testing.T) {
 	if len(filtered("publishedReviews", "indigo", nil)["records"].([]any)) != 0 {
 		t.Fatal("wrong publication queue")
 	}
+	t.Run("buyer review link", func(t *testing.T) { checkReviewLinks(t, ctx, db, public, host, person) })
 	decide := func(action string) {
 		page := person("deployableSection", review)
 		if !strings.Contains(fmt.Sprint(page["records"]), action) {

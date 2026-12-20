@@ -38,3 +38,20 @@ BEGIN
 END;
 $$;
 CREATE OR REPLACE TRIGGER deployables_review_recheck BEFORE UPDATE ON deployables_reviews FOR EACH ROW EXECUTE FUNCTION deployables_review_edit();
+
+-- A trusted order source can insert one verified request for each paid line.
+-- Keep the one-way digests, never the link, order identifier or address.
+CREATE TABLE IF NOT EXISTS deployables_review_requests (
+ account_id text NOT NULL, site_id text NOT NULL, store_id text NOT NULL,
+ product varchar(160) NOT NULL CHECK(length(product)>0),
+ line_digest text NOT NULL CHECK(line_digest ~ '^[0-9a-f]{64}$'),
+ token_digest text PRIMARY KEY CHECK(token_digest ~ '^[0-9a-f]{64}$'),
+ verified boolean NOT NULL DEFAULT false,
+ issued_at timestamptz NOT NULL,
+ submitted_at timestamptz, review_id text,
+ CHECK ((submitted_at IS NULL) = (review_id IS NULL)),
+ CHECK (submitted_at IS NULL OR (submitted_at >= issued_at AND submitted_at < issued_at + interval '720 hours')),
+ UNIQUE(account_id,site_id,store_id,line_digest),
+ UNIQUE(account_id,site_id,store_id,review_id),
+ FOREIGN KEY(account_id,site_id,store_id,review_id) REFERENCES deployables_reviews(account_id,site_id,store_id,review_id)
+);

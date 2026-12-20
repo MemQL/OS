@@ -233,3 +233,22 @@ builtin publishedProductReviews {
   productHandle string! @description("The product handle.")
   limit string @description("Maximum records, from 1 through 200.")
 }
+
+@executor("integration.packages.reviewDraft")
+@args(profile="object")
+@requiresCapability("read", "app:deployables")
+@description("Read one draft through a private buyer link on the bound storefront.")
+builtin reviewsDraftFromLink {
+  siteId string!
+  storeId string!
+}
+
+@executor("integration.packages.reviewSubmit")
+@args(profile="object")
+@requiresCapability("read", "app:deployables")
+@description("Submit or revise a review through a private buyer link for human moderation.")
+builtin reviewsSubmitFromLink {
+  siteId string!
+  storeId string!
+  submissionId string!
+}

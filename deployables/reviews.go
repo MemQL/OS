@@ -234,7 +234,9 @@ func (p *publisher) publishedReviews(ctx context.Context, args map[string]any, _
 	if err != nil {
 		return nil, inventoryDenied
 	}
-	rows, err := p.reviewDB().QueryContext(ctx, `SELECT author,title,body,rating,submitted,count(*) OVER(),count(rating) OVER(),avg(rating) OVER(),
+	rows, err := p.reviewDB().QueryContext(ctx, `SELECT author,title,body,rating,submitted,
+ EXISTS(SELECT 1 FROM deployables_review_requests q WHERE q.account_id=deployables_reviews.account_id AND q.site_id=deployables_reviews.site_id AND q.store_id=deployables_reviews.store_id AND q.product=deployables_reviews.product AND q.review_id=deployables_reviews.review_id AND q.verified AND q.submitted_at IS NOT NULL),
+ count(*) OVER(),count(rating) OVER(),avg(rating) OVER(),
  count(*) FILTER(WHERE rating=1) OVER(),count(*) FILTER(WHERE rating=2) OVER(),count(*) FILTER(WHERE rating=3) OVER(),count(*) FILTER(WHERE rating=4) OVER(),count(*) FILTER(WHERE rating=5) OVER()
  FROM deployables_reviews JOIN deployables_review_policy USING(account_id,site_id,store_id)
  WHERE `+reviewScope+` AND display AND state='published' AND product=$4 ORDER BY submitted DESC,review_id DESC LIMIT $5`, "v1:accounts:account:"+acct, memql.BareShortId(site.ID), memql.BareShortId(site.StoreID), siteText(args, "productHandle"), limit)
@@ -245,16 +247,20 @@ func (p *publisher) publishedReviews(ctx context.Context, args map[string]any, _
 	for rows.Next() {
 		var author, title, body string
 		var at time.Time
+		var verified bool
 		var n, rated int
 		var avg sql.NullFloat64
 		var rating sql.NullInt64
 		var stars [5]int
-		if err := rows.Scan(&author, &title, &body, &rating, &at, &n, &rated, &avg, &stars[0], &stars[1], &stars[2], &stars[3], &stars[4]); err != nil {
+		if err := rows.Scan(&author, &title, &body, &rating, &at, &verified, &n, &rated, &avg, &stars[0], &stars[1], &stars[2], &stars[3], &stars[4]); err != nil {
 			return nil, err
 		}
 		entry := map[string]any{"authorName": author, "title": title, "body": body, "createdAt": at.UTC().Format(time.RFC3339)}
 		if rating.Valid {
 			entry["rating"] = rating.Int64
+		}
+		if verified {
+			entry["verifiedBuyer"] = true
 		}
 		reviews = append(reviews, entry)
 		if avg.Valid && len(reviews) == 1 {

@@ -213,6 +213,11 @@ func (f Field) EffectiveMaxLength() int {
 // Form is one declared write: a plain HTML form post a visitor may make, and
 // the construct it writes through.
 type Form struct {
+	// ContextOnly keeps declared input on the request context. The construct
+	// receives server stamps alone and reads the input through PrivateInput.
+	ContextOnly bool
+	// Enabled makes an optional route unavailable before parsing the request.
+	Enabled func() bool
 	// App is the declaring app. It is the first path segment.
 	App string
 	// Name is this form's route name. It is the second path segment, so the
@@ -295,6 +300,11 @@ func CallPrefix(kind string) string {
 // Read is one declared read: a query or builtin a visitor's browser may call
 // for data the site renders.
 type Read struct {
+	// ContextOnly keeps declared input on the request context. The construct
+	// receives server stamps alone and reads the input through PrivateInput.
+	ContextOnly bool
+	// Enabled makes an optional route unavailable before parsing the request.
+	Enabled   func() bool
 	App       string
 	Name      string
 	Construct string
