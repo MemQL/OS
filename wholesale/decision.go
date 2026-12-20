@@ -3,7 +3,6 @@ package wholesale
 import (
 	"context"
 	"os"
-	"slices"
 	"time"
 
 	"github.com/MemQL/Engine/component/auth"
@@ -64,8 +63,7 @@ func (p *Provider) recordDecision(ctx context.Context, args map[string]any, _ in
 	events, _, err := decisions.Read(id, site, store, account, func(key string) (map[string]any, error) {
 		return p.one(ctx, "applicationDecisionById", map[string]any{"decisionId": key})
 	})
-	_, allowed := decisions.Fold(events)
-	if err != nil || !slices.Contains(allowed, transition) || failures.Err() != nil {
+	if err != nil || !decisions.Allows(id, events, transition, trimmed(args["expectedPosition"])) || failures.Err() != nil {
 		return nil, denied
 	}
 	key := decisions.Key(id, len(events))

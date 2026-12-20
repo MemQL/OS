@@ -13,7 +13,7 @@ import (
 )
 
 func TestWholesaleContracts(t *testing.T) {
-	for _, concept := range []string{"concept application", "concept wholesaleSettings"} {
+	for _, concept := range []string{"concept application", "concept wholesaleSettings", "concept applicationDecision"} {
 		annotations, fields := appDecl(t, "wholesale", "concepts", concept)
 		slices.Sort(annotations)
 		if want := []string{"@belongsTo(account, stated)", `@rowAuthz(owner="ownerUserId", clusterOwner, account="accountId")`, "@serverWritten"}; !slices.Equal(annotations, want) {
@@ -26,7 +26,7 @@ func TestWholesaleContracts(t *testing.T) {
 		}
 	}
 
-	for _, mutation := range []string{"mutation application createApplicationRow", "mutation wholesaleSettings setWholesaleSettingsRow"} {
+	for _, mutation := range []string{"mutation application createApplicationRow", "mutation wholesaleSettings setWholesaleSettingsRow", "mutation applicationDecision appendApplicationDecision"} {
 		annotations, _ := appDecl(t, "wholesale", "mutations", mutation)
 		slices.Sort(annotations)
 		if want := []string{"@actor", "@serverOnly"}; !slices.Equal(annotations, want) {
@@ -93,6 +93,12 @@ func TestWholesaleContracts(t *testing.T) {
 	}
 	if annotations, _ := appDecl(t, "wholesale", "queries", "query application applicationSealedById"); !slices.Contains(annotations, "@serverOnly") {
 		t.Error("applicationSealedById is not @serverOnly")
+	}
+	if annotations, _ := appDecl(t, "wholesale", "queries", "query applicationDecision applicationDecisionsByIds"); !slices.Contains(annotations, "@serverOnly") || !slices.Contains(annotations, "@actor") {
+		t.Fatal("decision list must be a server-only actor read")
+	}
+	if annotations, _ := appDecl(t, "wholesale", "builtins", "builtin wholesaleRecordDecision"); !slices.Contains(annotations, `@requiresCapability("execute", "app:deployables/wholesale")`) {
+		t.Fatal("merchant decision grant missing")
 	}
 	seeds, err := os.ReadFile("wholesale/seeds.memql")
 	if err != nil {

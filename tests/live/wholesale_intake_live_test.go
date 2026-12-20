@@ -328,7 +328,7 @@ func TestWholesaleIntakeLive(t *testing.T) {
 		if !strings.Contains(fmt.Sprint(page["records"]), action) {
 			t.Fatal("decision unavailable", action)
 		}
-		req := map[string]any{"accountId": "self", "siteId": siteID, "section": "applications", "selection": review["selection"], "operation": action, "revision": page["revision"]}
+		req := map[string]any{"accountId": "self", "siteId": siteID, "section": review["section"], "selection": review["selection"], "operation": action, "revision": page["revision"]}
 		if person("deployableChange", req)["applied"] != action {
 			t.Fatal("decision failed")
 		}
@@ -336,8 +336,44 @@ func TestWholesaleIntakeLive(t *testing.T) {
 			t.Fatal("stale decision repeated")
 		}
 	}
+	accessQueue := func(section string, size int) {
+		queue := person("deployableSection", map[string]any{"accountId": "self", "siteId": siteID, "section": section})
+		records := queue["records"].([]any)
+		if len(records) != size || strings.Contains(fmt.Sprint(records), first) || size == 1 && records[0].(map[string]any)["id"] != review["selection"] {
+			t.Fatal("wrong buyer access queue", section)
+		}
+	}
+	if _, err := owner.queries.ExecuteNamed(ctx, "deployableSection", call(t, "builtin deployableSection", map[string]any{"accountId": "self", "siteId": siteID, "section": "accessPending"})); err == nil {
+		t.Fatal("operator received merchant access queue")
+	}
+	accessQueue("accessPending", 0)
 	decide("approve")
+	accessQueue("accessPending", 1)
+	if _, err := member.queries.ExecuteNamed(ctx, "wholesaleRecordDecision", call(t, "builtin wholesaleRecordDecision", map[string]any{"applicationId": review["selection"], "transition": "grantVerified"})); err == nil {
+		t.Fatal("unreviewed fulfillment")
+	}
+	review["section"] = "accessPending"
+	decide("grantFailed")
+	accessQueue("accessPending", 0)
+	accessQueue("accessFailed", 1)
+	review["section"] = "accessFailed"
+	decide("grantRetry")
+	accessQueue("accessPending", 1)
+	review["section"] = "accessPending"
+	decide("grantVerified")
+	accessQueue("accessPending", 0)
+	review["section"] = "applications"
+	if page := person("deployableSection", review); !strings.Contains(fmt.Sprint(page["facts"]), "Approved") || !strings.Contains(fmt.Sprint(page["facts"]), "Access verified") {
+		t.Fatal("approval and access are separate")
+	}
 	decide("revoke")
+	accessQueue("accessPending", 1)
+	decide("removalFailed")
+	accessQueue("accessFailed", 1)
+	decide("removalRetry")
+	decide("removalVerified")
+	accessQueue("accessPending", 0)
+	accessQueue("accessFailed", 0)
 	if page := person("deployableSection", review); len(page["records"].([]any)) != 0 || !strings.Contains(fmt.Sprint(page["facts"]), "Revoked") {
 		t.Fatal("missing terminal decision")
 	}

@@ -47,7 +47,7 @@ concept applicationDecision {
   applicationId string!
   storeId string!
   siteId string!
-  transition enum("approve", "reject", "revoke")!
+  transition enum("approve", "reject", "revoke", "grantVerified", "grantFailed", "grantRetry", "removalVerified", "removalFailed", "removalRetry")!
   decidedBy string!
   decidedAt datetime!
 }

@@ -59,3 +59,16 @@ query applicationDecision applicationDecisionById {
   filter row => row.id == args.decisionId
   shape applicationDecisionFull
 }
+
+@description("Read the next decision for each application on one authorized page.")
+@unbounded("the server requests at most 50 distinct primary keys")
+@actor
+@serverOnly
+@cache(0)
+query applicationDecision applicationDecisionsByIds {
+  args {
+    decisionIds []string!
+  }
+  filter row => row.id in args.decisionIds
+  shape applicationDecisionFull
+}

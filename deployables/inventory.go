@@ -265,6 +265,9 @@ func (r inventoryReader) one(ctx context.Context, account, id, metric string) (m
 	}
 	if b, _ := s["binding"].(map[string]any); r.wholesale && siteText(b, "storeId") != "" {
 		sections = append(sections, "wholesale", "applications")
+		if r.merchant(ctx, s) {
+			sections = append(sections, "accessPending", "accessFailed")
+		}
 	}
 	if r.can != nil && r.can(partPrefix+"store") {
 		sections = append(sections, "stores")
