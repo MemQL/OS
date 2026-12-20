@@ -7,7 +7,7 @@ import { makeFlow, type Flow } from "./flow";
 import { accountIdOf, type FlowOptions } from "./home";
 import type models from "../builtin/apps.json";
 
-import {buyerFacts, overviewRows, periods, rankValue, reportFacts, reportFigures as figures, windowOf, type ReportPreference} from "./statistics";
+import {buyerFacts, overviewRows, periods, previousRank, rankValue, reportFacts, reportFigures as figures, windowOf, type ReportPreference} from "./statistics";
 
 type Model = (typeof models)[number];
 export const GENERATED_STEPS = ["loading", "inventory", "details", "section", "edit", "domain", "value", "review", "statistics", "audience", "report", "reportdetail", "reportbuyers", "trend", "problem"];
@@ -46,13 +46,13 @@ export function generatedFlow(
   const trends = new Map<string, { at:string; value:number|null }[]>();
   const comparisons = new Map<string, { at:string; value:number }[]>();
   let pageNext = "", pageStart = 0;
-  const ranked = (): Item[] => {
+  const ranked = (kind=dimension): Item[] => {
     pageNext = "";
     pageStart = 0;
     trends.clear(); comparisons.clear();
     if (!Array.isArray(rankings)) return [];
     const window = windowOf(rankings,period);
-    const data = window?.ranks?.[dimension], points = window?.measures?.[0]?.points;
+    const data = window?.ranks?.[kind], points = window?.measures?.[0]?.points;
     if (!Array.isArray(data) || data.length > 100) return [];
     const rows:Item[] = data.flatMap((x,i) => {
       if (typeof x?.label !== "string" || x.label.length > 100 || !Number.isSafeInteger(x.count) || x.count <= 0) return [];
@@ -61,28 +61,23 @@ export function generatedFlow(
           Array.isArray(x.trend) && x.trend.length === points.length &&
           x.trend.every((n:unknown) => typeof n === "number" && Number.isSafeInteger(n) && n >= 0) &&
           x.trend.reduce((a:number,b:number) => a+b, 0) === x.count) {
-        const prior = window?.measures?.[0]?.before;
-        if (Array.isArray(prior) && prior.length === points.length &&
-            prior.every(p => typeof p?.at === "string" && Number.isFinite(p.value)) &&
-            Array.isArray(x.before) && x.before.length === points.length &&
-            x.before.every((n:unknown) => typeof n === "number" && Number.isSafeInteger(n) && n >= 0)) {
-          comparisons.set(id, prior.map((p,j) => ({ at:p.at, value:x.before[j] })));
-        }
+        const prior = previousRank(window,x);
+        if (prior) comparisons.set(id,prior);
         trends.set(id, points.map((p,j) => ({ at:p.at, value:x.trend[j] || (p.value == null ? null : 0) })));
       }
       const earlier=comparisons.get(id)?.reduce((n,p)=>n+p.value,0);
-      const unit=dimension==="pages" ? "views" : dimension==="sources" ? "visits" : "visitors";
+      const unit=kind==="pages" ? "views" : kind==="sources" ? "visits" : "visitors";
       const marks=[x.count===1 ? unit.slice(0,-1) : unit];
       if (earlier !== undefined) marks.push("Previously "+earlier.toLocaleString("en"));
       return [{id,label:x.label,note:String(x.count),marks,off:["pagesnext","pagesfirst",...(trends.has(id) ? [] : ["drill"])]}];
     });
-    const paging=dimension==="page-visitors" ? window.visitorPages : window;
-    if ((dimension==="pages" || dimension==="page-visitors") && Number.isSafeInteger(paging?.pageTotal) && paging.pageTotal > 100 && paging.pageTotal<=250000) {
+    const paging=kind==="page-visitors" ? window.visitorPages : window;
+    if ((kind==="pages" || kind==="page-visitors") && Number.isSafeInteger(paging?.pageTotal) && paging.pageTotal > 100 && paging.pageTotal<=250000) {
       const start=paging.pageStart??0;
       if(!Number.isSafeInteger(start) || start<0 || start>=paging.pageTotal || start%99!==0)return [];
       pageStart=start;
       const next=paging.nextPages;
-      if (valid(next) && next.startsWith((dimension==="page-visitors"?"visitors.":"")+period+"."+(start+99)+".") && start+99<paging.pageTotal)pageNext=next;
+      if (valid(next) && next.startsWith((kind==="page-visitors"?"visitors.":"")+period+"."+(start+99)+".") && start+99<paging.pageTotal)pageNext=next;
       if (pageNext || pageStart) {
         const summary=rows.at(-1);
         if(summary?.label==="Other pages" && !pageStart){
@@ -98,6 +93,16 @@ export function generatedFlow(
       }
     }
     return rows;
+  };
+  const breakdown = () => filter==="source-visitors" || filter==="countries";
+  const inventoryRows = (): Item[] => {
+    if (breakdown()) {
+      // Rank indices and site IDs occupy separate namespaces, even if
+      // their text matches. Never route a breakdown to a site action.
+      return ranked(filter).map(r=>({...r,off:[...r.off??[],"inspect","traffic"]}));
+    }
+    const sites=overview==="list" ? records : overviewRows(records,rankings,period,overview,filter);
+    return sites.map(r=>({...r,off:["drill"]}));
   };
   let category = "",
     selection = "",
@@ -123,7 +128,9 @@ export function generatedFlow(
     ["loading"],
     async (core, does, values, item) => {
       const state = core.state();
-      const at = state.step;
+      const backToOverview = state.step==="trend" && does==="breakdowns" && !id;
+      const at = backToOverview ? "inventory" : state.step;
+      if (backToOverview) does="reload";
       if (does === "home" && at !== "loading") { cancelRefresh(); return ends.openHome(); }
       const accountReport = at === "inventory" && overview !== "list";
       // A trend can stay open across account or grant changes. Return via
@@ -135,25 +142,26 @@ export function generatedFlow(
         does = "reportMetric";
         values = {metric:values.counter ?? ""};
       }
-      if (at === "inventory" && does === "filterSites" && ["all","measured"].includes(values.filter ?? "")) {
+      if (at === "inventory" && does === "filterSites" && ["all","measured","source-visitors","countries"].includes(values.filter ?? "")) {
         filter=values.filter!;
-        if (!accountReport && filter==="measured") {
+        if (!accountReport && filter!=="all") {
           does="selectOverview";
           values={overview:model.audience[0]!.id};
         } else {
-          core.show({items:accountReport ? overviewRows(records,rankings,period,overview,filter) : records});
+          core.show({items:inventoryRows()});
           return core.go(at,undefined,{overview,filter});
         }
       }
-      if (does === "drill" && audience && item) {
+      if (does === "drill" && (audience || (accountReport && breakdown())) && item) {
         const row = state.items?.find(x => x.id === item), points = trends.get(item);
         if (!row || !points) return;
-        const category = model.dimensions.find(d => d.id === dimension)!.label;
+        const kind = audience ? dimension : filter;
+        const category = model.dimensions.find(d => d.id === kind)!.label;
         const range: Record<string,string> = {day:"24 hours", week:"7 days",month:"30 days",quarter:"90 days","twelve-months":"12 months"};
         const before = comparisons.get(item);
         cancelRefresh();
-        const series = [{id:dimension, label:row.label, points, before}];
-        const counters = [{id:dimension, label:category, value:Number(row.note), before:before?.reduce((n,p)=>n+p.value,0)}];
+        const series = [{id:kind, label:row.label, points, before}];
+        const counters = [{id:kind, label:category, value:Number(row.note), before:before?.reduce((n,p)=>n+p.value,0)}];
         core.show({items:[], facts:{...state.facts,category,result:row.label,range:state.facts?.range ?? range[period]!,comparison:before ? state.facts?.comparison ?? "" : "No comparable prior observations for this selection."},pieces:{figures:{period,periods:[{id:period,counters,series}]}}});
         core.go("trend");
         return;
@@ -182,7 +190,7 @@ export function generatedFlow(
           try { if (source === "live") options.reports?.remember(period); } catch { /* Tab-only preferences still work. */ }
           schedule();
           core.show({facts:{...state.facts,...reportFacts(rankings,period,source === "history")},pieces:{figures:{...current,period}},
-            ...(audience ? {items:ranked()} : accountReport ? {items:overviewRows(records,rankings,period,overview,filter)} : {})});
+            ...(audience ? {items:ranked()} : accountReport ? {items:inventoryRows()} : {})});
         }
         return;
       }
@@ -271,11 +279,11 @@ export function generatedFlow(
         overview=values.overview!;
         if (overview==="list") filter="all";
         page="inventory";
-      } else if (does === "traffic" && at==="inventory" && item && state.items?.some(x=>x.id===item)) {
+      } else if (does === "traffic" && at==="inventory" && !breakdown() && item && state.items?.some(x=>x.id===item)) {
         page="statistics";
         selected=overview==="list" ? visitorMetric : overview;
         target=item;
-      } else if (does === "inspect" && at === "inventory" && item && state.items?.some((x) => x.id === item)) {
+      } else if (does === "inspect" && at === "inventory" && !breakdown() && item && state.items?.some((x) => x.id === item)) {
         page = "details";
         target = item;
       } else if (does === "report" && at === "details" && placements.length && !state.off?.includes("report")) {
@@ -487,7 +495,7 @@ export function generatedFlow(
           records=items;
           const facts=reportFacts(rankings,period,source === "history");
           for (const key of ["coverage","updated"]) if (reporting && typeof row[key]==="string") facts[key]=row[key];
-          core.show({facts, items:reporting ? overviewRows(records,rankings,period,overview,filter) : items,
+          core.show({facts, items:inventoryRows(),
             pieces:reporting ? {figures:figures(row.summary,period)} : {},
             off: [...(!next ? ["next"] : []), ...(!cursor ? ["first"] : [])] });
         } else {

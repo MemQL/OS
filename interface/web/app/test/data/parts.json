@@ -1396,7 +1396,7 @@
             },
             {
               "id": "filter",
-              "label": "Website list",
+              "label": "Show",
               "kind": "choice",
               "required": false,
               "options": [
@@ -1407,6 +1407,14 @@
                 {
                   "id": "measured",
                   "label": "With observations"
+                },
+                {
+                  "id": "source-visitors",
+                  "label": "Sources by visitors"
+                },
+                {
+                  "id": "countries",
+                  "label": "Countries by visitors"
                 }
               ],
               "does": "filterSites"
@@ -1440,8 +1448,8 @@
           ],
           "collection": {
             "id": "records",
-            "label": "Websites",
-            "empty": "No websites match this selection.",
+            "label": "Results",
+            "empty": "No results for this selection.",
             "actions": [
               {
                 "id": "inspect",
@@ -1454,6 +1462,12 @@
                 "label": "Statistics",
                 "weight": "secondary",
                 "does": "traffic"
+              },
+              {
+                "id": "drill",
+                "label": "View trend",
+                "weight": "secondary",
+                "does": "drill"
               }
             ]
           },
@@ -2511,7 +2525,7 @@
           "actions": [
             {
               "id": "breakdowns",
-              "label": "Back to visitor statistics",
+              "label": "Back to statistics",
               "weight": "primary",
               "does": "breakdowns"
             },

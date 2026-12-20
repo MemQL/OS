@@ -268,6 +268,45 @@ test("the account overview shows only declared sites and keeps missing data sepa
  same((flow.state().pieces?.figures as {period:string}).period,"week","account chart");
 });
 
+test("account rankings compare only complete visitor history and recheck on return",async()=>{
+ const clock=fakePorts().clock;
+ const prior=[{at:"2026-02-01T00:00:00Z",value:2}];
+ const rank={count:3,trend:[3],before:[2]};
+ const week={interval:"week",comparable:true,totals:[{id:"views",value:9}],
+   measures:[{id:"views",label:"Page views",points:[{at:"2026-02-08T00:00:00Z",value:9}],before:prior}],
+   ranks:{sites:[{...rank,label:"1",count:9,trend:[9]}],"source-visitors":[{...rank,label:"Direct"}],countries:[{...rank,label:"US"}]}};
+ const api=fakeApi({myAccounts:rows({sessionAccountId:"self",accounts:[{accountId:"self"}]}),
+   deployableInventory:rows({records:[{id:"1",label:"Website"}],summary:{windows:[week,{...week,interval:"day",comparable:false}]}})});
+ const f=generatedFlow(apps[0]!,api,{openHome(){},signOut(){}},{clock});
+ await settled();clock.advance(PAUSE_MS);
+ await f.act("selectOverview",{overview:"views"});
+ same(f.state().items?.[0]?.marks,["Previously 2"],"matching site only");
+ same(f.state().items?.[0]?.note,"9 page views","selected unit");
+ await f.act("filterSites",{filter:"source-visitors"});
+ const row=f.state().items?.[0];
+ same([row?.label,row?.marks],["Direct",["visitors","Previously 2"]],"sources stay in visitor units");
+ const n=api.calls.length;
+ await f.act("inspect",{},"1");await f.act("traffic",{},"1");
+ same(api.calls.length,n,"rank indices cannot open a site");
+ await f.act("drill",{},"1");
+ same(f.state().step,"trend","open trend");
+ same(f.state().facts?.category,"Sources by visitors","unit");
+ clock.advance(PAUSE_MS);await f.act("breakdowns");
+ same(f.state().step,"inventory","return to account");
+ same(api.calls.length>n,true,"refresh authorization");
+ same(f.state().items?.[0]?.label,"Direct","restore source choice");
+ await f.act("filterSites",{filter:"countries"});
+ await f.act("selectPeriod",{period:"day"});
+ same(f.state().items?.[0]?.marks,["visitors"],"block stale previous country on partial interval");
+ await f.act("drill",{},"1");
+ const chart=f.state().pieces?.figures as {periods:{series:{before?:unknown}[]}[]};
+ same(chart.periods[0]?.series[0]?.before,undefined,"no stale prior series");
+ clock.advance(PAUSE_MS);await f.act("breakdowns");await f.act("filterSites",{filter:"all"});
+ same(f.state().items?.[0]?.marks?.length??0,0,"no stale site comparison");
+ await f.act("selectOverview",{overview:"list"});
+ same(f.state().items?.[0]?.off?.includes("drill"),true,"directory has no trend action");
+});
+
 test("overview filters never grant access and the period is the only saved report preference",async()=>{
  const clock=fakePorts().clock, saved:string[]=[];
  let visible=false;

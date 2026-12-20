@@ -206,6 +206,12 @@ func TestVisitorPageContinuationIsIndependent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	for dimension, expected := range map[string]int{"pages": 21, "page-visitors": 1} {
+		other := s.Periods[0].Ranks[dimension][99]
+		if other.Label != "Other pages" || other.Count != expected || other.Trend[len(other.Trend)-1] != expected {
+			t.Errorf("%s tail = %+v, want %d", dimension, other, expected)
+		}
+	}
 	page := s.Periods[0].VisitorPages
 	if page == nil || page.NextPages == "" {
 		t.Fatal("no continuation")
