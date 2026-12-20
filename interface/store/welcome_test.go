@@ -339,6 +339,16 @@ func TestAnswersAreGzippedWhenAsked(t *testing.T) {
 	for path, want := range built {
 		plain := ask(t, h, http.MethodGet, path, nil)
 		zipped := ask(t, h, http.MethodGet, path, asksGzip)
+		if path == "/generated.css" {
+			// The generated module ships JavaScript only. Neither encoding
+			// may publish a stylesheet for it.
+			if len(want) != 0 || plain.status != http.StatusNotFound || zipped.status != http.StatusNotFound {
+				t.Fatalf("%s: %d bytes, status %d and %d", path, len(want), plain.status, zipped.status)
+			}
+			noStore(t, path, plain)
+			noStore(t, path, zipped)
+			continue
+		}
 		if plain.status != http.StatusOK || zipped.status != http.StatusOK {
 			t.Fatalf("%s: status %d and %d", path, plain.status, zipped.status)
 		}

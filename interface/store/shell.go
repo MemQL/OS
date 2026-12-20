@@ -197,6 +197,11 @@ func (s *shell) serveCode(w http.ResponseWriter, r *http.Request, path string) {
 	}
 	contentType := "text/javascript; charset=utf-8"
 	if strings.HasSuffix(path, ".css") {
+		// A script-only bundle has no matching stylesheet.
+		if len(a.body) == 0 {
+			s.fail(w, http.StatusNotFound, "not found")
+			return
+		}
 		contentType = "text/css; charset=utf-8"
 	}
 	s.serveAsset(w, r, a, contentType)

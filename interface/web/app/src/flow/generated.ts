@@ -1,20 +1,19 @@
 // Read one authorized page at a time. Keep no record cache across reads.
-import { textProblem } from "./forms";
+import type { generatedRuntime } from "./load-generated";
 import type { ApiPort } from "../ports";
 import type { Item } from "../state";
-import { systemClock } from "../http/clock";
-import { makeFlow, type Flow } from "./flow";
-import { accountIdOf, type FlowOptions } from "./home";
+import type { Flow } from "./flow";
+import type { FlowOptions } from "./home";
 import type models from "../builtin/apps.json";
 
 import {buyerFacts, overviewRows, periods, rankValue, reportFacts, reportFigures as figures, windowOf, type ReportPreference} from "./statistics";
 
 type Model = (typeof models)[number];
-export const GENERATED_STEPS = ["loading", "inventory", "details", "section", "edit", "domain", "value", "review", "statistics", "audience", "report", "reportdetail", "reportbuyers", "trend", "problem"];
 type Page = "inventory" | "details" | "section" | "statistics" | "report";
 const valid = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9_.-]{1,128}$/.test(v);
 
 export function generatedFlow(
+  { makeFlow, textProblem, accountIdOf, systemClock }: typeof generatedRuntime,
   model: Model,
   api: ApiPort,
   ends: { ownHost?: string; leave?(address: string): void; openHome(): void; signOut(): unknown },
