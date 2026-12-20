@@ -115,8 +115,8 @@ func (v *operationPage) apply(ctx context.Context, args map[string]any, p *publi
 			return nil, memql.ErrInvalidArgument
 		}
 	}
-	if op == "discardAnalysis" {
-		review, ok := cmd.fields["review"].(pipelines.StaleAnalysis)
+	if op == "discardAnalysis" || op == "cancelAnalysis" {
+		review, ok := cmd.fields["review"].(pipelines.AnalysisReview)
 		if !ok || p == nil || p.sources == nil {
 			return nil, inventoryDenied
 		}
@@ -567,8 +567,11 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 					}
 				} else {
 					v.buildProgress(run, source)
-					if state == "awaiting_confirm" && status != "archived" && commit != "" && can("preview") && os.Getenv("MEMQL_GENERATED_CHANGES") == "on" {
-						revision = append(revision, r.placementReview(ctx, account, v, s, source, run)...)
+					if state == "awaiting_confirm" && status != "archived" && commit != "" && os.Getenv("MEMQL_GENERATED_CHANGES") == "on" {
+						if can("preview") {
+							revision = append(revision, r.placementReview(ctx, account, v, s, source, run)...)
+						}
+						revision = append(revision, r.cancelAnalysisReview(ctx, v, s, source, run)...)
 					}
 				}
 			}
@@ -660,4 +663,27 @@ func (v *operationPage) discardAction(site map[string]any, review pipelines.Stal
 		msg += " Start a new analysis in Source and automation."
 	}
 	v.change(site, "discardAnalysis", "Discard stale analysis", msg, "", map[string]any{"review": review})
+}
+
+func (r inventoryReader) cancelAnalysisReview(ctx context.Context, v *operationPage, site, source, run map[string]any) []string {
+	switch siteText(site, "status") {
+	case "live", "draft", "disabled":
+	default:
+		return nil
+	}
+	user, err := auth.RequirePersonSession(ctx)
+	if err != nil || !r.pipelineReader || !r.can("app:pipelines/repositories") {
+		return nil
+	}
+	review, ok := pipelines.ReviewManualAnalysis(source, run, user)
+	if !ok {
+		return nil
+	}
+	if !review.Current() {
+		v.fact("Cancellation", "To cancel this analysis, use Check upstream revision in Pipelines and repository tracking, then reopen this attempt.")
+		return nil
+	}
+	msg := "Cancel your pending analysis of " + review.Revision + " for this package if the branch still matches. Keep its report in history. Production and sandboxes stay unchanged. To retry, start a new analysis in Source and automation."
+	v.change(site, "cancelAnalysis", "Cancel my pending analysis", msg, "", map[string]any{"review": review})
+	return []string{"cancelAnalysis", review.Revision}
 }

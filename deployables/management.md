@@ -24,6 +24,8 @@ A failed write can be unconfirmed even if the sandbox now matches. Check the aff
 
 A package can wait for confirmation across scheduled checks. In **Source and automation**, find the waiting revision. Open that attempt in **Versions and builds**. If the package has a later observation of a different source revision, an operator with the deploy and repositories grants can review **Discard stale analysis**. Check both full revisions and the automatic build setting. A current analysis stays available for its ordinary placement review.
 
+If you own the repository and started the pending analysis manually, you can use **Cancel my pending analysis** with the same grants as repository tracking. Automatic builds must be off. Use **Check upstream revision** in **Pipelines and repository tracking** after the analysis, then reopen it in **Versions and builds**. The cancellation option appears if the revisions match. It affects the selected package analysis only. Running builds and operator pipeline jobs continue independently.
+
 Confirmation takes the same package lock as the build worker and checks the branch head again. A changed branch, package, website, or attempt invalidates the review. A successful discard marks only the selected attempt cancelled and keeps its report and snapshot. Existing candidates, production versions and store connections stay in place. With automatic builds on, the next scheduled check may stage a candidate according to the existing policy. With automation off, use **Retry analysis from latest source** to create a separate attempt and review it before staging.
 
 ## Store selection

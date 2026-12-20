@@ -4,6 +4,9 @@ import (
 	"context"
 	"strings"
 	"testing"
+
+	"github.com/MemQL/Engine/component/auth"
+	"github.com/MemQL/Engine/component/memql"
 )
 
 func TestReviewPendingAnalysis(t *testing.T) {
@@ -42,5 +45,73 @@ func TestReviewPendingAnalysis(t *testing.T) {
 	}
 	if err := (&Sources{}).DiscardAnalysis(context.Background(), review); err == nil {
 		t.Fatal("missing operator")
+	}
+}
+
+func TestReviewManualAnalysis(t *testing.T) {
+	const pkg = packageConcept + ":demo"
+	const account = accountConcept + ":self"
+	const user = "v1:identity:user:operator"
+	const at = "2026-10-08T16:00:00Z"
+	const later = "2026-10-08T16:00:01Z"
+	commit := strings.Repeat("a", 40)
+	key, err := snapshotKey(pkg, commit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := map[string]any{
+		"id": pkg, "accountId": account, "ownerUserId": user, "sourceKind": "repo", "status": "active", "repoUrl": "https://github.com/example/sample.git",
+		"repoRef": "main", "createdAt": later, "latestKnownVersion": commit, "autoDeploy": false,
+	}
+	run := map[string]any{
+		"id": deploymentConcept + ":manual", "packageId": pkg, "accountId": account, "ownerUserId": user, "requestedBy": "operator", "automatic": false,
+		"status": "awaiting_confirm", "createdAt": at, "sourceVersion": commit, "snapshotArtifactId": "blob://" + key, "report": map[string]any{"sourceVersion": commit, "ok": true},
+	}
+	review, ok := ReviewManualAnalysis(source, run, user)
+	if !ok || !review.matches(source, run, commit) {
+		t.Fatal("manual analysis not reviewable")
+	}
+	if _, ok := ReviewStaleAnalysis(source, run); ok {
+		t.Fatal("manual current analysis is not stale")
+	}
+	if _, ok := ReviewManualAnalysis(source, run, "other"); ok {
+		t.Fatal("different person can cancel")
+	}
+	const other = "v1:identity:user:other"
+	ctx := auth.ContextWithClaims(context.Background(), map[string]any{"sub": other})
+	ctx = auth.ContextWithAccess(ctx, &auth.AccessContext{UserId: other, Role: auth.RoleOwner})
+	s := &Sources{capable: func(context.Context, string, string, string) bool { return true }}
+	if err := s.DiscardAnalysis(ctx, review); err != memql.ErrCapabilityNotHeld {
+		t.Fatal("changed person must be refused before taking the package lock")
+	}
+	run["id"] = deploymentConcept + ":auto-" + strings.Repeat("a", 64)
+	if _, ok := ReviewManualAnalysis(source, run, user); ok {
+		t.Fatal("automatic ID appeared manual")
+	}
+	run["id"] = review.DeploymentID
+	for _, head := range []string{"", strings.Repeat("b", 40)} {
+		if review.matches(source, run, head) {
+			t.Fatal("branch mismatch accepted")
+		}
+	}
+	for _, change := range []struct {
+		row   map[string]any
+		key   string
+		value any
+	}{
+		{source, "createdAt", at}, {source, "repoRef", "release"}, {source, "autoDeploy", true}, {source, "ownerUserId", "v1:deployables:site:operator"},
+		{source, "latestKnownVersion", strings.Repeat("b", 40)}, {run, "id", deploymentConcept + ":other"}, {run, "accountId", accountConcept + ":other"}, {run, "packageId", packageConcept + ":other"},
+		{run, "createdAt", "2026-10-08T16:00:00.1Z"}, {run, "requestedBy", "other"}, {run, "snapshotArtifactId", "unexpected"}, {run, "report", map[string]any{"sourceVersion": "wrong"}},
+		{run, "automatic", true}, {run, "status", "publishing"}, {run, "status", "cancelled"},
+	} {
+		old := change.row[change.key]
+		change.row[change.key] = change.value
+		if review.matches(source, run, commit) {
+			t.Error("changed", change.key)
+		}
+		change.row[change.key] = old
+	}
+	if err := (&Sources{}).DiscardAnalysis(context.Background(), review); err == nil {
+		t.Fatal("no person session")
 	}
 }
