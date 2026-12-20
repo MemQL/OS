@@ -30,6 +30,19 @@ func TestPackagePublicationLive(t *testing.T) {
 	const hostname = "delivery.example.test"
 	manifest := "formatVersion: 1\nname: sample\ndeployables:\n  - name: web\n    path: web\n    kind: static\n    deployment: {slug: delivery}\n    build: {command: sh build.sh, output: dist}\n"
 	manifest += fmt.Sprintf("    assets:\n      - path: release/sample.txt\n        source: https://github.com/example/sample/releases/download/v1/sample.txt\n        sha256: %x\n        size: %d\n", sha256.Sum256([]byte(sampleReleaseAsset)), len(sampleReleaseAsset))
+	manifest += `pipeline:
+  stages:
+    - name: hidden-first
+      steps:
+        - name: hidden-check
+          run: echo hidden-output
+          timeout: 2m
+    - name: hidden-next
+      needs: [hidden-first]
+      steps:
+        - name: hidden-verify
+          run: echo hidden-command
+`
 	advance := func(c string) string {
 		t.Helper()
 		version := strings.Repeat(c, 40)
@@ -206,7 +219,16 @@ func TestPackagePublicationLive(t *testing.T) {
 		before := site()
 		current := func() map[string]any { return one("query packageById", map[string]any{"packageId": pid}) }
 		review := map[string]any{"accountId": "self", "siteId": bare(siteID), "section": "tracking"}
-		if !strings.Contains(fmt.Sprint(one("builtin deployableSection", review)["records"]), "archiveSource") {
+		tracking := one("builtin deployableSection", review)
+		for _, text := range []string{"2 stages and 2 steps", "Stage 1", "Step 1 timeout 2m", "Stage 2", "Requires stage 1", "Job results", b} {
+			if !strings.Contains(fmt.Sprint(tracking["facts"]), text) {
+				t.Fatal("missing saved declaration detail", text)
+			}
+		}
+		if strings.Contains(fmt.Sprint(tracking), "hidden-") {
+			t.Fatal("repository content exposed by tracking")
+		}
+		if !strings.Contains(fmt.Sprint(tracking["records"]), "archiveSource") {
 			t.Fatal("no source lifecycle review")
 		}
 		head := advance("9")

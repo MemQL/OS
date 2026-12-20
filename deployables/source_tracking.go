@@ -3,6 +3,7 @@ package deployables
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/MemQL/Engine/component/auth"
@@ -45,6 +46,8 @@ func (r inventoryReader) sourceTracking(ctx context.Context, v *operationPage, s
 	if len(runs) > 0 {
 		v.pipelineDeclaration(runs[0])
 		rev = append(rev, siteText(runs[0], "id"), rowTime(runs[0], "createdAt").UTC().Format(time.RFC3339Nano), siteText(runs[0], "status"))
+	} else {
+		v.fact("Manifest pipeline", "No package analysis yet.")
 	}
 	dest := review.Repository() + " (" + branch + ")"
 	action := func(name, label, note string) {
@@ -66,22 +69,32 @@ func (r inventoryReader) sourceTracking(ctx context.Context, v *operationPage, s
 // The manifest declares a pipeline. The separate operator runner owns job
 // outcomes. Keep commands, images, logs and user-supplied names out of view.
 func (v *operationPage) pipelineDeclaration(run map[string]any) {
-	report, _ := run["report"].(map[string]any)
-	manifest, _ := report["manifest"].(map[string]any)
-	if manifest == nil {
-		return
+	if siteText(run, "status") == "failed" {
+		failure, _ := run["error"].(map[string]any)
+		phase := ""
+		if siteText(failure, "code") == "deployment_failed" {
+			phase = map[string]string{
+				"source": "Fetch and inspect source", "analysis": "Save analysis",
+				"confirm": "Confirm and check permissions", "publish": "Build and stage", "record": "Record result",
+			}[siteText(failure, "scope")]
+		}
+		if phase == "" {
+			phase = "Phase unavailable"
+		}
+		v.fact("Package failure", phase+". See Versions and builds for this attempt.")
 	}
-	spec, _ := manifest["pipeline"].(map[string]any)
-	if spec == nil {
+	plan, err := pipelines.InspectDeclaration(run)
+	switch err {
+	case pipelines.ErrNoAnalysis:
+		v.fact("Manifest pipeline", "No saved manifest for the latest package attempt.")
+		return
+	case pipelines.ErrNoPipeline:
 		v.fact("Manifest pipeline", "No pipeline declared in the latest analysis.")
 		return
-	}
-	stages, _ := spec["stages"].([]any)
-	steps := 0
-	for _, item := range stages {
-		stage, _ := item.(map[string]any)
-		items, _ := stage["steps"].([]any)
-		steps += len(items)
+	case nil:
+	default:
+		v.fact("Manifest pipeline", "Stage details unavailable. Check the saved revision, stage order, dependencies, step limits and timeouts.")
+		return
 	}
 	count := func(n int, name string) string {
 		if n != 1 {
@@ -89,8 +102,32 @@ func (v *operationPage) pipelineDeclaration(run map[string]any) {
 		}
 		return fmt.Sprintf("%d %s", n, name)
 	}
-	v.fact("Manifest pipeline", count(len(stages), "stage")+" and "+count(steps, "step")+" declared. The operator runs this pipeline separately.")
-	v.fact("Analyzed revision", siteText(run, "sourceVersion"))
+	v.fact("Manifest pipeline", count(len(plan.Stages), "stage")+" and "+count(plan.Steps, "step")+" declared. Job results stay with the operator.")
+	v.fact("Analyzed revision", plan.Revision)
+	for i, stage := range plan.Stages {
+		parts := []string{count(len(stage.Timeouts), "step")}
+		if n := len(stage.Requires); n > 4 {
+			parts = append(parts, fmt.Sprintf("Requires %d earlier stages", n))
+		} else if n > 0 {
+			refs := []string{}
+			for _, ref := range stage.Requires {
+				refs = append(refs, fmt.Sprintf("stage %d", ref))
+			}
+			parts = append(parts, "Requires "+strings.Join(refs, ", "))
+		}
+		limits := []string{}
+		for j, d := range stage.Timeouts {
+			if d > 0 {
+				limits = append(limits, fmt.Sprintf("Step %d timeout %s", j+1, d))
+			}
+		}
+		if len(limits) > 4 {
+			parts = append(parts, fmt.Sprintf("%d explicit timeouts", len(limits)))
+		} else {
+			parts = append(parts, limits...)
+		}
+		v.fact(fmt.Sprintf("Stage %d", i+1), strings.Join(parts, " · "))
+	}
 }
 
 func applyTracking(ctx context.Context, p *publisher, cmd operation, op string) error {

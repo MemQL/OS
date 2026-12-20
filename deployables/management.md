@@ -4,7 +4,9 @@ The app description in `interface/web/app/src/builtin/apps.json` controls the na
 
 ## Pipelines and repository tracking
 
-Open **Pipelines and repository tracking** as the current repository owner with the Pipelines read grant and the repositories and deploy grants. The section identifies the existing repository and tracked ref. Its pipeline stage and step counts describe the latest analyzed manifest. The separate operator runner owns job execution and results.
+Open **Pipelines and repository tracking** as the current repository owner with the Pipelines read grant and the repositories and deploy grants. The section identifies the existing repository and tracked ref. The latest package attempt supplies the saved manifest. A package failure shows its known phase and points to **Versions and builds**. The separate operator runner owns pipeline execution and job results.
+
+**Manifest pipeline** lists stages in declaration order with step counts, prerequisites by stage number and explicit step timeouts. The view summarizes more than four prerequisites or timeouts per stage as counts. It omits names, commands, images, logs and credentials. The inspection covers up to 64 stages and 64 total steps. Missing analysis, a manifest without a pipeline and unavailable details have separate messages. A displayed plan does not establish whether a job ran or passed.
 
 **Check upstream revision** uses the existing registration to verify the project and record the current upstream revision. It leaves automatic builds unchanged. **Archive source** stops scheduled checks and new deployments for every website from that package. Turn off automatic builds and finish pending attempts first. Published sites, candidates, source registration and history are retained. **Restore source** revalidates the original repository and resumes scheduled checks with automatic builds off. None of these actions registers a new repository or creates credentials.
 
