@@ -66,10 +66,30 @@ func reviewWork(ctx context.Context, db *sql.DB, v *operationPage, f reviewFilte
 	if err := rows.Err(); err != nil {
 		return err
 	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
 	if after != "" && len(v.Records) == 0 {
 		return inventoryDenied
 	}
 	v.fact("Next steps", fmt.Sprintf("%d open · flags first, then corrections and waiting reviews. Oldest first within each priority.", total))
-	v.fact("Automatic invitations", "Off. No paid-order source or mail delivery is connected.")
+	v.fact("Automatic invitations", "Off. No production order reader or delivery worker is connected.")
+	// A mixed-version installation can serve existing moderation while the
+	// optional receipt table has not been installed. Never broaden the scope.
+	var installed bool
+	if err := db.QueryRowContext(ctx, "SELECT to_regclass('deployables_review_invitations') IS NOT NULL").Scan(&installed); err != nil || !installed {
+		return err
+	}
+	var sent, skipped, pending, failed int
+	err = db.QueryRowContext(ctx, `SELECT count(*) FILTER (WHERE state='sent'),count(*) FILTER (WHERE state='skipped'),count(*) FILTER (WHERE state='pending'),count(*) FILTER (WHERE state='failed')
+ FROM deployables_review_invitations WHERE `+reviewScope, f.account, f.site, f.store).Scan(&sent, &skipped, &pending, &failed)
+	if err != nil {
+		return err
+	}
+	v.invitationProgress(sent, skipped, pending, failed)
 	return nil
+}
+
+func (v *operationPage) invitationProgress(sent, skipped, pending, failed int) {
+	v.fact("Storefront invitation history", fmt.Sprintf("%d sent · %d skipped · %d awaiting confirmation · %d failed", sent, skipped, pending, failed))
 }

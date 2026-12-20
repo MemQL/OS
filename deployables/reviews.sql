@@ -64,3 +64,19 @@ CREATE TABLE IF NOT EXISTS deployables_review_requests (
  UNIQUE(account_id,site_id,store_id,review_id),
  FOREIGN KEY(account_id,site_id,store_id,review_id) REFERENCES deployables_reviews(account_id,site_id,store_id,review_id)
 );
+
+-- Private handover state. Only a confirmed provider receipt enables a buyer
+-- link. A terminal receipt retains the deduplication key, never the envelope.
+CREATE TABLE IF NOT EXISTS deployables_review_invitations (
+ account_id text NOT NULL, site_id text NOT NULL, store_id text NOT NULL,
+ line_digest text NOT NULL CHECK(line_digest ~ '^[0-9a-f]{64}$'),
+ subscription_digest text NOT NULL DEFAULT '' CHECK(subscription_digest='' OR subscription_digest ~ '^[0-9a-f]{64}$'),
+ state text NOT NULL CHECK(state IN ('pending','failed','sent','skipped','erased')),
+ envelope text NOT NULL DEFAULT '' CHECK(envelope='' OR state IN ('pending','failed')),
+ issued_at timestamptz NOT NULL, retry_at timestamptz NOT NULL,
+ version bigint NOT NULL DEFAULT 1 CHECK(version>0),
+ PRIMARY KEY(account_id,site_id,store_id,line_digest)
+);
+CREATE INDEX IF NOT EXISTS deployables_review_subscription
+ ON deployables_review_invitations(account_id,site_id,store_id,subscription_digest,issued_at DESC)
+ WHERE subscription_digest<>'';
