@@ -99,6 +99,15 @@ func (r inventoryReader) reviewSettings(ctx context.Context, v *operationPage, s
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
+	if r.privacyAllowed(approver, "exportReviews") {
+		v.change(site, "exportReviews", "Download review records", "Save the current store’s reviews, author names, decisions, display settings and request dates as private JSON. Keep this file secure. Large exports over 4 MiB are refused.", "", nil)
+		v.download = func(ctx context.Context) (string, error) {
+			if !r.privacyAllowed(approver, "exportReviews") || r.recheckReview(ctx, site, f.store, true) != nil {
+				return "", inventoryDenied
+			}
+			return (reviewPrivacy{f, r.moderator, policyVersion}).export(ctx, db)
+		}
+	}
 	if r.canHideReviews(approver, display) && r.recheckReview != nil {
 		v.change(site, "hideReviews", "Hide published reviews", "Stop serving all published reviews on this storefront. Keep the reviews, decisions and approver. Restoring public display requires a separate policy change.", "", nil)
 		v.moderate = func(ctx context.Context, action string) error {

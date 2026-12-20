@@ -570,6 +570,18 @@ export function generatedFlow(
           if (!live()) return;
           if (change.kind !== "rows" || change.rows.length !== 1 || change.rows[0]?.id !== target || change.rows[0]?.applied !== operation)
             return fail(change.kind);
+          const download = model.downloads?.find(d => d.operation === operation && d.section === section);
+          if (download) {
+            const data = change.rows[0].document;
+            if (stopped || typeof data !== "string" || data.length > 4194304) return fail("failed");
+            try {
+              if (JSON.parse(data)?.format !== download.format) return fail("failed");
+              const a = document.createElement("a");
+              a.href = URL.createObjectURL(new Blob([data], {type:"application/json"}));
+              a.download = download.file;
+              try { a.click(); } finally { setTimeout(() => URL.revokeObjectURL(a.href), 1000); }
+            } catch { return fail("failed"); }
+          }
           if (code) {
             inputs = {}; revision = ""; commands.clear(); links.clear();
             selection = ""; anchor = more = "";

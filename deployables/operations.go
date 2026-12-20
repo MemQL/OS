@@ -39,6 +39,7 @@ type operationPage struct {
 	Links    []inventoryRecord `json:"links"`
 	Choices  []inventoryRecord `json:"choices,omitempty"`
 	changes  map[string]operation
+	download func(context.Context) (string, error)
 	moderate func(context.Context, string) error
 }
 type operation struct {
@@ -146,6 +147,13 @@ func (v *operationPage) apply(ctx context.Context, args map[string]any, p *publi
 			return nil, err
 		}
 		return map[string]any{"id": v.ID, "applied": op}, nil
+	}
+	if op == "exportReviews" && v.download != nil {
+		data, err := v.download(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"id": v.ID, "applied": op, "document": data}, nil
 	}
 	if v.moderate != nil {
 		if err := v.moderate(ctx, op); err != nil {

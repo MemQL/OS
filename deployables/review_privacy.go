@@ -1,0 +1,128 @@
+package deployables
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"os"
+)
+
+// Port the legacy named approver check independently of ordinary moderation.
+// Exports and destructive actions each require a separate operator opt-in.
+func (r inventoryReader) privacyAllowed(approver, action string) bool {
+	if !r.canHideReviews(approver, true) || r.recheckReview == nil {
+		return false
+	}
+	switch action {
+	case "exportReviews":
+		return os.Getenv("MEMQL_REVIEW_EXPORT") == "on"
+	case "eraseReviewer":
+		return os.Getenv("MEMQL_REVIEW_ERASE") == "on"
+	}
+	return false
+}
+
+type reviewPrivacy struct {
+	reviewFilter
+	actor, policy string
+}
+
+func (p reviewPrivacy) tx(ctx context.Context, db *sql.DB) (*sql.Tx, error) {
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead})
+	if err != nil {
+		return nil, inventoryDenied
+	}
+	var found int
+	if err = tx.QueryRowContext(ctx, "SELECT 1 FROM deployables_review_policy WHERE "+reviewScope+" AND approver=$4 AND xmin::text=$5 FOR SHARE", p.account, p.site, p.store, p.actor, p.policy).Scan(&found); err != nil {
+		tx.Rollback()
+		return nil, inventoryDenied
+	}
+	return tx, nil
+}
+
+// A point-in-time file for the currently bound site. Project every column
+// explicitly. Never serialize a credential, retry payload or recipient lookup.
+func (p reviewPrivacy) export(ctx context.Context, db *sql.DB) (string, error) {
+	tx, err := p.tx(ctx, db)
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback()
+	doc := map[string]any{"format": "memql.reviews.export/v1", "siteId": p.site, "storeId": p.store}
+	limit := 4 << 20
+	for _, group := range []struct{ key, query string }{
+		{"settings", "SELECT display,approver FROM deployables_review_policy WHERE " + reviewScope},
+		{"reviews", "SELECT review_id,product,author,title,body,rating,submitted,revision,version,state FROM deployables_reviews WHERE " + reviewScope + " ORDER BY review_id"},
+		{"decisions", "SELECT review_id,revision,version,actor,action,reason,at FROM deployables_review_decisions WHERE " + reviewScope + " ORDER BY sequence_id"},
+		{"requests", "SELECT product,verified,issued_at,submitted_at,review_id FROM deployables_review_requests WHERE " + reviewScope + " ORDER BY issued_at,product,review_id"},
+		{"displayChanges", "SELECT actor,action,at FROM deployables_review_policy_changes WHERE " + reviewScope + " ORDER BY sequence_id"},
+	} {
+		rows, e := tx.QueryContext(ctx, "SELECT row_to_json(projected) FROM ("+group.query+") AS projected", p.account, p.site, p.store)
+		if e != nil {
+			return "", inventoryDenied
+		}
+		part := []json.RawMessage{}
+		for rows.Next() {
+			var record []byte
+			if rows.Scan(&record) != nil || len(record)+1 > limit {
+				rows.Close()
+				return "", inventoryDenied
+			}
+			limit -= len(record) + 1
+			part = append(part, json.RawMessage(record))
+		}
+		if rows.Err() != nil || rows.Close() != nil {
+			return "", inventoryDenied
+		}
+		doc[group.key] = part
+	}
+	b, err := json.Marshal(doc)
+	if err != nil || len(b) > 4<<20 || tx.Commit() != nil {
+		return "", inventoryDenied
+	}
+	return string(b), nil
+}
+
+// Lock the same purchase request as the shopper editor. A concurrent change
+// fails the reviewed version. All redaction, withdrawal and audit work commits
+// together. The line stays reserved to prevent another invitation.
+func (p reviewPrivacy) erase(ctx context.Context, db *sql.DB, id string, version, revision int) error {
+	tx, err := p.tx(ctx, db)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	args := []any{p.account, p.site, p.store, id}
+	var line string
+	err = tx.QueryRowContext(ctx, "SELECT line_digest FROM deployables_review_requests WHERE "+reviewScope+" AND review_id=$4 FOR UPDATE", args...).Scan(&line)
+	if err == nil {
+		if _, err = tx.ExecContext(ctx, "UPDATE deployables_review_requests SET verified=false WHERE "+reviewScope+" AND review_id=$4", args...); err != nil {
+			return inventoryDenied
+		}
+		if _, err = tx.ExecContext(ctx, "UPDATE deployables_review_invitations SET state='erased',envelope='',subscription_digest='',version=version+1 WHERE "+reviewScope+" AND line_digest=$4", p.account, p.site, p.store, line); err != nil {
+			return inventoryDenied
+		}
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return inventoryDenied
+	}
+	// The edit trigger first returns changed content to moderation. Withdraw
+	// within this transaction so even an empty review never becomes actionable.
+	res, err := tx.ExecContext(ctx, `UPDATE deployables_reviews SET author='',title='',body='',rating=NULL WHERE `+reviewScope+` AND review_id=$4 AND version=$5 AND revision=$6 AND NOT EXISTS (SELECT 1 FROM deployables_review_decisions WHERE `+reviewScope+` AND review_id=$4 AND action='eraseReviewer')`, append(args, version, revision)...)
+	if err != nil {
+		return inventoryDenied
+	}
+	if n, e := res.RowsAffected(); e != nil || n != 1 {
+		return inventoryDenied
+	}
+	res, err = tx.ExecContext(ctx, `WITH redacted AS (UPDATE deployables_reviews SET state='removed',version=version+1 WHERE `+reviewScope+` AND review_id=$4 RETURNING account_id,site_id,store_id,review_id,revision,version)
+ INSERT INTO deployables_review_decisions(account_id,site_id,store_id,review_id,revision,version,actor,action,reason)
+ SELECT account_id,site_id,store_id,review_id,revision,version,$5,'eraseReviewer','reviewer_request' FROM redacted`, append(args, p.actor)...)
+	if err != nil {
+		return inventoryDenied
+	}
+	if n, e := res.RowsAffected(); e != nil || n != 1 || tx.Commit() != nil {
+		return inventoryDenied
+	}
+	return nil
+}
