@@ -125,6 +125,14 @@ func (r Runner) Run(ctx context.Context, archive []byte) (*PipelineRun, error) {
 }
 
 func (r Runner) execute(ctx context.Context, archive []byte, control kubeCall) (*PipelineRun, error) {
+	return r.executeTracked(ctx, archive, control, nil)
+}
+
+// Check the qualified plan before cluster access, then publish progress
+// only after the corresponding local completion record is durable.
+type progressCheck func(total, completed int) error
+
+func (r Runner) executeTracked(ctx context.Context, archive []byte, control kubeCall, check progressCheck) (*PipelineRun, error) {
 	records, err := openRecords(r.Records)
 	if err != nil {
 		return nil, errors.New("expected a private record directory owned by this operator")
@@ -143,6 +151,11 @@ func (r Runner) execute(ctx context.Context, archive []byte, control kubeCall) (
 	if err != nil {
 		return nil, err
 	}
+	if check != nil {
+		if err := check(len(plan), 0); err != nil {
+			return nil, err
+		}
+	}
 	if err := requireIsolation(ctx, control); err != nil {
 		return nil, err
 	}
@@ -158,7 +171,7 @@ func (r Runner) execute(ctx context.Context, archive []byte, control kubeCall) (
 		return nil, err
 	}
 
-	err = dispatch(ctx, control, records, run, plan, bundle)
+	err = dispatch(ctx, control, records, run, plan, bundle, check)
 	cleanup, stop := context.WithTimeout(context.Background(), time.Minute)
 	defer stop()
 	cleanupErr := cleanupJobs(cleanup, control, run)
@@ -192,7 +205,7 @@ func (r Runner) execute(ctx context.Context, archive []byte, control kubeCall) (
 	return run, err
 }
 
-func dispatch(ctx context.Context, control kubeCall, records *runRecords, run *PipelineRun, plan []stepPlan, bundle []byte) error {
+func dispatch(ctx context.Context, control kubeCall, records *runRecords, run *PipelineRun, plan []stepPlan, bundle []byte, check progressCheck) error {
 	for i, step := range plan {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -229,6 +242,11 @@ func dispatch(ctx context.Context, control kubeCall, records *runRecords, run *P
 		result.Status = "succeeded"
 		if err := records.save(run); err != nil {
 			return err
+		}
+		if check != nil {
+			if err := check(len(plan), i+1); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
