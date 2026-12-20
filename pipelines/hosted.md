@@ -3,7 +3,7 @@
 The hosted queue is optional. It connects the source owner's generated tracking
 view to a separately operated job runner. The API has no cluster credentials.
 It cannot select a cluster or tell the operator to run an arbitrary command.
-The operator must review the repository code before claiming an attempt.
+The operator reviews the source and image before allowing dispatch.
 
 ## Prepare an isolated installation
 
@@ -67,6 +67,46 @@ After verifying cleanup, the trusted operator can use
 `HostedQueue.Report` with the original target, current status, existing
 completed count and a terminal failure or cancellation. A cancelling attempt
 requires cancellation acknowledgement. A version mismatch requires another
-inspection. The browser has no recovery override. This adapter handles
-individual reviewed jobs. It provides no automatic dispatcher, failed-step
-selection or notification delivery.
+inspection. The browser has no recovery override.
+
+## Automatic dispatch
+
+Run the node with the single argument `pipeline-worker` in its own Deployment.
+Give it an isolated namespace, worker pool and digest through
+`MEMQL_PIPELINE_NAMESPACE`, `MEMQL_PIPELINE_POOL` and `MEMQL_HOSTED_PIPELINE_IMAGE`.
+Use a restricted service account there. It needs to list network policies,
+Secrets and Pods, create Secrets, and create, get, list and delete Jobs. Apply
+one deny-all policy with enforced egress and ingress isolation. Label and taint
+the build nodes with `memql.io/pipeline-pool` set to the selected pool and
+NoSchedule. Jobs can pull the pinned image on a cold node. They receive no
+operator configuration, service account token or database access.
+
+Mount individual files under `/etc/pipeline` for the qualified `account`,
+`package` and `owner`, plus `host`, `user`, `database`, `password` and the
+database CA at `ca.crt`. Use a direct PostgreSQL session with at least two
+connections. The worker holds a session advisory lock. Grant SELECT on the
+attempts table and UPDATE on state, completed, failed_step, version and
+updated_at only. Keep the notification tables private.
+
+Mount just this package's immutable snapshot directory read-only at
+`/var/lib/pipeline/source`. Give the operator private persistent storage at
+`/var/lib/pipeline/state` with working exclusive locks and a writable temporary
+`/run/pipeline`. Check readiness using the node argument `pipeline-ready`.
+Use one replica with replacement updates and allow time for termination.
+Automatic dispatch processes owner-confirmed queue requests only. It never
+promotes a site. Keep private markers and recovery records across restarts.
+
+A worker restart checks the existing record and cleans up acknowledged
+work without replay. Missing or inconsistent records block recovery. For
+an uncertain create, independently verify the original process has stopped
+and all creates have settled. An operator may then call
+`HostedDispatcher.ConfirmCleanup` with the exact inspected target and status.
+This still requires repeated evidence of absence. Never infer success.
+
+**Rerun failed steps** is available after a verified workload failure with
+a completed prefix and confirmed cleanup. It reuses that prefix and reruns
+the failed and skipped steps on the same archive and image. A first-step
+failure offers the full rerun. Each step uses a fresh workspace.
+
+See [owner notification preferences](hosted_notifications.md) for the
+optional inbox and separately configured external delivery.

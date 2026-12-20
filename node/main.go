@@ -4,6 +4,7 @@ package main
 import (
 	"github.com/MemQL/Engine/app"
 	"github.com/MemQL/OS/internal/commercecli"
+	"github.com/MemQL/OS/internal/pipelineworker"
 	"os"
 
 	_ "github.com/MemQL/OS/branding"
@@ -21,6 +22,17 @@ func main() {
 	if len(os.Args) == 2 && os.Args[1] == "commerce-reader" {
 		commercecli.Worker()
 		return
+	}
+	if len(os.Args) == 2 {
+		switch os.Args[1] {
+		case "pipeline-worker":
+			os.Exit(pipelineworker.Main())
+		case "pipeline-ready":
+			if !pipelineworker.Ready() {
+				os.Exit(1)
+			}
+			return
+		}
 	}
 	app.Main()
 }

@@ -394,3 +394,13 @@ func TestHostedDispatchBeforeAnyMarkerStaysBlocked(t *testing.T) {
 		t.Fatal("override without a private record")
 	}
 }
+
+func TestDispatchLockCannotFollowLinks(t *testing.T) {
+	d, _, r := dispatchFixture(t)
+	if err := os.Symlink("other", filepath.Join(d.Runner.Records, ".dispatch.lock")); err != nil {
+		t.Fatal(err)
+	}
+	if r.lockWorker() {
+		t.Error("accepted substituted lock file")
+	}
+}

@@ -285,7 +285,7 @@ func (q *workerQueue) ReportStepFailure(ctx context.Context, t HostedTarget, s H
 
 func TestHostedFailedStepWorker(t *testing.T) {
 	archive := runnerArchive(t, pipelineBlock+"        - name: tail\n          run: test -s package.txt\n")
-	for _, mode := range []string{"failure", "transport", "target", "deadline", "ambiguous", "cleanup", "reused", "stale"} {
+	for _, mode := range []string{"failure", "transport", "target", "settled", "deadline", "ambiguous", "cleanup", "reused", "stale"} {
 		t.Run(mode, func(t *testing.T) {
 			runner := testRunner(t)
 			q := workerFixture(archive)
@@ -298,6 +298,7 @@ func TestHostedFailedStepWorker(t *testing.T) {
 				expected.Reused = 1
 			}
 			var jobs []string
+			var observedTarget bool
 			var id string
 			control := func(ctx context.Context, data []byte, args ...string) ([]byte, error) {
 				switch args[0] + " " + args[1] {
@@ -326,7 +327,15 @@ func TestHostedFailedStepWorker(t *testing.T) {
 						switch mode {
 						case "transport":
 							return nil, workerFault
-						case "target":
+						case "target", "settled":
+							if observedTarget {
+								if mode == "target" {
+									return nil, workerFault
+								}
+								condition = `{"type":"Failed","status":"True","reason":"BackoffLimitExceeded"}`
+								break
+							}
+							observedTarget = true
 							condition = `{"type":"FailureTarget","status":"True"}`
 						case "deadline":
 							condition = `{"type":"Failed","status":"True","reason":"DeadlineExceeded"}`
@@ -369,7 +378,7 @@ func TestHostedFailedStepWorker(t *testing.T) {
 			if err == nil || !slices.Equal(jobs, []string{"00", "01"}) || q.status.Completed != 1 {
 				t.Fatalf("wrong failure %+v %v", q.status, jobs)
 			}
-			if q.status.Allows("rerunFailedPipeline") != (mode == "failure") || (q.status.FailedStep == 2) != (mode == "failure") {
+			if q.status.Allows("rerunFailedPipeline") != (mode == "failure" || mode == "settled") || (q.status.FailedStep == 2) != (mode == "failure" || mode == "settled") {
 				t.Fatalf("untrustworthy failed step %+v", q.status)
 			}
 			if mode == "cleanup" && q.status.State != "cleanup" {

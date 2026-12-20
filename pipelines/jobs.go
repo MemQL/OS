@@ -258,7 +258,8 @@ func waitJob(ctx context.Context, control kubeCall, step StepResult, limit time.
 		if failed && !complete {
 			return workloadFailed
 		}
-		if failed || target {
+		// FailureTarget precedes Pod termination. Only Failed confirms a retryable exit.
+		if failed || (target && complete) {
 			return runFailed
 		}
 		if complete {

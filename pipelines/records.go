@@ -12,6 +12,7 @@ import (
 type runRecords struct {
 	root *os.Root
 	dir  *os.File
+	lock *os.File
 }
 
 func openRecords(path string) (*runRecords, error) {
@@ -31,7 +32,7 @@ func openRecords(path string) (*runRecords, error) {
 		root.Close()
 		return nil, recordFailed
 	}
-	records := &runRecords{root, dir}
+	records := &runRecords{root: root, dir: dir}
 	info, err := dir.Stat()
 	if err != nil || !os.SameFile(before, info) || !privateDirectory(info) {
 		records.close()
@@ -45,6 +46,9 @@ func privateDirectory(info os.FileInfo) bool {
 }
 
 func (s *runRecords) close() {
+	if s.lock != nil {
+		s.lock.Close()
+	}
 	s.dir.Close()
 	s.root.Close()
 }

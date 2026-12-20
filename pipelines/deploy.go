@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -345,6 +346,11 @@ func (s *Sources) poll(ctx context.Context, _ map[string]any, _ int) ([]memoryno
 	instance, err := memql.ContextAsInstance(ctx, "system:pipelines:poll")
 	if err != nil {
 		return nil, err
+	}
+	if os.Getenv("MEMQL_HOSTED_PIPELINE_DELIVERY") == "on" {
+		if _, err := s.DeliverNotifications(instance, 10); err != nil {
+			s.logger.Warn("pipeline notification delivery incomplete")
+		}
 	}
 	rows, err := s.query(instance, "packagesTrackingRepos", nil)
 	if err != nil {
