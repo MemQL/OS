@@ -8,6 +8,7 @@ import (
 	"github.com/MemQL/Engine/app"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/deployables/shopper"
+	"github.com/MemQL/OS/deployables/siteaccess"
 	"github.com/MemQL/OS/deployables/sites"
 	"github.com/MemQL/OS/deployables/storefront"
 )
@@ -55,6 +56,18 @@ func wireSites(w *app.Wiring) error {
 	}, Alias: func(ctx context.Context, host string) (app.Row, bool, error) {
 		return aliasSite(ctx, names.Holder, reader.Get, host)
 	}}
+	if siteaccess.Enabled() {
+		plugin := w.PluginContext()
+		engine, _ := plugin.Engine.(*memql.MemQLEngine)
+		h.Access = func(out http.ResponseWriter, req *http.Request, row app.Row) {
+			policy, err := siteaccess.Resolve(engine, row.ID, row.Fields)
+			if err != nil || policy == nil || plugin.BunDB == nil || plugin.BunDB() == nil {
+				http.NotFound(out, req)
+				return
+			}
+			siteaccess.Handler{Store: siteaccess.Store{DB: plugin.BunDB().DB, Policy: policy}, Host: siteText(row.Fields, "hostname"), Owner: siteText(row.Fields, "ownerUserId"), Limits: surface.Limits, Engine: engine}.ServeHTTP(out, req)
+		}
+	}
 	if err := wireHealth(w, nil, &h); err != nil {
 		return err
 	}

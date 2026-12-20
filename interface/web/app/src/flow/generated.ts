@@ -230,7 +230,7 @@ export function generatedFlow(
         return;
       }
       const showForm = (form: Model["forms"][number]) => {
-        const heldFields = model.forms.filter(f => f !== form).flatMap(f => f.fields.map(field => field.id));
+        const heldFields = [...new Set(model.forms.flatMap(f => f.fields.map(field => field.id)))].filter(id => !form.fields.some(f => f.id === id));
         const draft = Object.fromEntries(form.fields.map(f => [f.id, inputs[f.argument] ?? ""]));
         core.show({off: heldFields.map(id => "field." + id), heldFields});
         core.go("form", undefined, draft);
@@ -549,10 +549,28 @@ export function generatedFlow(
         if (does === "apply" && !registering) {
           const operation = pending;
           pending = "";
+          // Generate the pass only on confirmation. The API and any transport
+          // diagnostics see only the verifier. Never retry an uncertain issue.
+          let code = "";
+          if (section === "siteAccess" && (operation === "issueAccess" || operation === "rotateAccess")) {
+            const hex = (bytes: Uint8Array) => Array.from(bytes, b => b.toString(16).padStart(2,"0")).join("");
+            try {
+              code = hex(crypto.getRandomValues(new Uint8Array(32)));
+              inputs.passDigestKey = hex(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(code))));
+            } catch { return fail("refused"); }
+            if (!live() || stopped) return;
+          }
           const change = await api.call(model.change, { ...part, operation, revision, ...inputs });
           if (!live()) return;
           if (change.kind !== "rows" || change.rows.length !== 1 || change.rows[0]?.id !== target || change.rows[0]?.applied !== operation)
             return fail(change.kind);
+          if (code) {
+            inputs = {}; revision = ""; commands.clear(); links.clear();
+            selection = ""; anchor = more = "";
+            core.show({facts:{hostname:target,category:"Access codes"},off:["field.search","search","clear","field.stage"],
+              items:[{id:"fact.code",label:"Copy this code now. It appears only once.",note:code,off:["choose","older","newest"]}]});
+            return core.go("section",undefined,{});
+          }
         }
         commands.clear();
         links.clear();

@@ -542,6 +542,33 @@
           ],
           "fields": [
             {
+              "id": "version",
+              "label": "Label",
+              "kind": "text",
+              "required": true,
+              "validation": "versionLabel",
+              "autofill": "off",
+              "hint": "Use a non-sensitive label, up to 60 characters."
+            },
+            {
+              "id": "pass-subject",
+              "label": "Subject reference",
+              "kind": "text",
+              "required": false,
+              "validation": "evidenceRef",
+              "autofill": "off",
+              "hint": "Optional internal reference. Leave out personal information."
+            },
+            {
+              "id": "pass-minutes",
+              "label": "Valid for (minutes)",
+              "kind": "text",
+              "required": true,
+              "validation": "passTime",
+              "autofill": "off",
+              "hint": "1 to 527040 minutes. One day is 1440 minutes."
+            },
+            {
               "id": "entry",
               "label": "Hostname",
               "kind": "text",
@@ -549,15 +576,6 @@
               "validation": "hostname",
               "autofill": "off",
               "hint": "Enter the complete hostname without a protocol or path."
-            },
-            {
-              "id": "version",
-              "label": "Version label",
-              "kind": "text",
-              "required": true,
-              "validation": "versionLabel",
-              "autofill": "off",
-              "hint": "Up to 60 characters, such as 2026.2 (December). To replace a document, change both the label and the text."
             },
             {
               "id": "body",

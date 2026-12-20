@@ -24,6 +24,7 @@ import (
 // Only the display projection crosses the wire. The statement and all its
 // operands come from fresh authorized rows, including on confirmation.
 type operationPage struct {
+	access   func(context.Context, string, map[string]any) error
 	Stage    string            `json:"stage,omitempty"`
 	Related  *inventoryRecord  `json:"related,omitempty"`
 	Subject  string            `json:"subject,omitempty"`
@@ -76,6 +77,22 @@ func (v *operationPage) apply(ctx context.Context, args map[string]any, p *publi
 	}
 	if err := cmd.programInput(op, args); err != nil {
 		return nil, err
+	}
+	if v.access != nil {
+		for _, key := range []string{"field", "entry", "edits"} {
+			if _, ok := args[key]; ok {
+				return nil, memql.ErrInvalidArgument
+			}
+		}
+		if err := v.access(ctx, op, args); err != nil {
+			return nil, err
+		}
+		return map[string]any{"id": v.ID, "applied": op}, nil
+	}
+	for _, key := range accessKeys {
+		if _, ok := args[key]; ok {
+			return nil, memql.ErrInvalidArgument
+		}
 	}
 	field, entry := siteText(args, "field"), siteText(args, "entry")
 	edits := siteText(args, "edits")
@@ -199,10 +216,16 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 	if after := siteText(args, "after"); after != "" && (!queue || selection != "") {
 		return nil, inventoryDenied
 	}
-	if selection != "" && !queue {
+	if selection != "" && !queue && section != "siteAccess" {
 		return nil, inventoryDenied
 	}
 	switch section {
+	case "siteAccess":
+		scope, err := r.accessPage(ctx, v, s, selection)
+		if err != nil {
+			return nil, err
+		}
+		revision = append(revision, scope...)
 	case "release":
 		v.fact("Status", status)
 		v.fact("Production", current)

@@ -3,6 +3,7 @@ package catalogue
 import (
 	"encoding/json"
 	"io/fs"
+	"reflect"
 	"strings"
 
 	"github.com/MemQL/OS/interface/screen"
@@ -131,8 +132,18 @@ func (a readModel) contents() screen.Contents {
 	section.Collection.Actions = append(section.Collection.Actions,
 		action("older", "Older builds", "secondary"), action("newest", "Newest builds", "quiet"))
 	var fields []screen.Field
+	declared := map[string]screen.Field{}
 	for _, form := range a.Forms {
 		for _, field := range form.Fields {
+			// An action may share a control, with the same validation and
+			// presentation, but map it to another reviewed argument.
+			if previous, ok := declared[field.ID]; ok {
+				if !reflect.DeepEqual(field.Field, previous) {
+					panic("conflicting form control: " + field.ID)
+				}
+				continue
+			}
+			declared[field.ID] = field.Field
 			fields = append(fields, field.Field)
 		}
 	}

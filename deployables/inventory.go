@@ -20,6 +20,7 @@ import (
 )
 
 type inventoryReader struct {
+	access         *accessReader
 	pipelineReader bool
 	notifications  func(context.Context, pipelines.SourceTracking) (pipelines.NotificationReview, error)
 	hosted         func(context.Context, pipelines.SourceTracking, map[string]any) (pipelines.HostedReview, error)
@@ -116,6 +117,7 @@ func (p *publisher) inventoryCall(op string) func(context.Context, map[string]an
 				r.recheckReview = r.reviewWriteCheck(e, account, user)
 			}
 		}
+		r.access = r.accessControls(ctx, p, e, account, user)
 		var data any
 		switch op {
 		case "inventory":
@@ -285,6 +287,9 @@ func (r inventoryReader) one(ctx context.Context, account, id, metric string) (m
 		}
 	}
 	sections := []string{"release"}
+	if os.Getenv("MEMQL_SITE_ACCESS") == "" || r.access != nil {
+		sections = append(sections, "siteAccess")
+	}
 	if _, ok := reviewStore(s); ok && r.reviews != nil {
 		sections = append(sections, "waitingReviews", "reviewFollowup", "publishedReviews", "declinedReviews", "removedReviews", "reviews", "reviewLog", "reviewSettings")
 	}

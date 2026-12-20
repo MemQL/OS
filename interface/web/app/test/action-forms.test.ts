@@ -242,3 +242,30 @@ test("the request renderer confines quoted document content to declared actions"
     ok(refused,"bad or out-of-scope input declined");
   }
 });
+
+for(const width of [375,1120])test("generated visitor pass stays local and appears once at "+width,async()=>{
+  const {host,flow,writes,click,close}=await controls(width,"siteAccess","issueAccess",true);
+  try{
+    await click("choose","issueAccess");
+    await click("prepare");
+    same(host.querySelectorAll('[aria-invalid="true"]').length,2,"label and duration required, optional reference");
+    host.querySelector<HTMLInputElement>("#version")!.value="Trial";
+    const minutes=host.querySelector<HTMLInputElement>("#pass-minutes")!;
+    minutes.value="527041";
+    await click("prepare");
+    ok(minutes.hasAttribute("aria-invalid"),"366 day limit");
+    minutes.value="90";
+    await click("prepare");
+    same(flow.state().step,"review","confirm first");
+    same(writes.length,0,"no issuance yet");
+    await click("apply");
+    const note=host.querySelector<HTMLElement>('[data-item="fact.code"] .mi-note');
+    const raw=note?.textContent??"";
+    ok(/^[a-f0-9]{64}$/.test(raw) && note && note.scrollHeight<=note.clientHeight+1,"copyable code shown once");
+    same(writes.length,1,"single issue");
+    const hash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(raw))),b=>b.toString(16).padStart(2,"0")).join("");
+    ok(writes[0]!.includes(hash)&&!writes[0]!.includes(raw),"only digest sent");
+    await click("parent");
+    ok(!JSON.stringify(flow.state()).includes(raw)&&!host.textContent?.includes(raw),"cleared on exit");
+  }finally{close()}
+});

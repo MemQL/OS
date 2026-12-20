@@ -96,7 +96,7 @@ export interface FieldOption {
   label: string;
 }
 
-const VALIDATION = ["document", "versionLabel", "evidenceRef", "settingName", "publicValue", "hostname", "storeId", "eightDigits", "search", "packageId", "repoUrl", "repoRef"] as const;
+const VALIDATION = ["document", "passTime", "versionLabel", "evidenceRef", "settingName", "publicValue", "hostname", "storeId", "eightDigits", "search", "packageId", "repoUrl", "repoRef"] as const;
 export interface Field {
   id: string;
   label: string;

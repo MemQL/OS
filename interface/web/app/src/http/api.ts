@@ -88,6 +88,9 @@ export function render(kind: "builtin" | "query", name: string, args?: Record<st
   if (!NAME.test(name)) throw new Error("an operation's name the API port would have to escape");
   const fields = validatedFields(kind, name, args ?? {});
   const parts = Object.entries(args ?? {}).map(([key, value]) => {
+    if (key === "passDigestKey" && (kind !== "builtin" || name !== "deployableChange" || args?.section !== "siteAccess" ||
+        !args.selection || !["issueAccess","rotateAccess"].includes(String(args.operation)) || !/^[a-f0-9]{64}$/.test(String(value))))
+      throw new Error("invalid pass verifier");
     if (formKeys.has(key)) {
       if (!fields.some(f => f.argument === key)) throw new Error("unexpected action field");
       return `${key}: ${JSON.stringify(value)}`;

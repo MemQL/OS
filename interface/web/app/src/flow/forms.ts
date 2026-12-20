@@ -22,6 +22,8 @@ export function validEmail(value: string): boolean {
 /** These names are part of the screen contract. Never evaluate expressions from a view. */
 export function textProblem(rule: Field["validation"], value: string): string {
   switch (rule) {
+    case "passTime":
+      return /^[1-9][0-9]{0,5}$/.test(value) && Number(value) <= 527040 ? "" : "Enter 1 to 527040 whole minutes.";
     case "versionLabel":
       return /^[A-Za-z0-9][A-Za-z0-9 ._()-]{0,59}$/.test(value) && !value.endsWith(" ") ? "" :
         "Start with a letter or digit. Use up to 60 letters, numbers, spaces, dots, underscores, parentheses or dashes. Remove trailing spaces.";

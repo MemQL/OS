@@ -159,3 +159,37 @@ func TestDeclaredAutomation(t *testing.T) {
 		t.Fatal("unidentified user agent classified as bot")
 	}
 }
+
+func TestSiteAccessOnlyOnLiveExactPublicRoutes(t *testing.T) {
+	const host = "portal.example.test"
+	calls := 0
+	row := app.Row{ID: SiteConcept + ":one", Fields: map[string]any{"hostname": host, "status": "live"}}
+	h := Handler{
+		Lookup:           func(_ context.Context, name string) (app.Row, bool, error) { return row, name == host, nil },
+		AuthorizeSandbox: func(http.ResponseWriter, *http.Request, app.Row) bool { return true },
+		Access: func(w http.ResponseWriter, r *http.Request, site app.Row) {
+			calls++
+			if site.ID != row.ID {
+				t.Fatal("wrong site")
+			}
+			w.WriteHeader(204)
+		},
+	}
+	for _, tt := range []struct {
+		host, path, status string
+		want               int
+	}{
+		{host, "/access", "live", 204}, {host, "/access/guest", "live", 204}, {host, "/access/call", "live", 204}, {host, "/access/leave", "live", 204},
+		{host, "/access/call/", "live", 404}, {host, "/%61ccess", "live", 404}, {host, "/access/unlisted", "live", 404}, {host, "/access", "draft", 404}, {SandboxHost(host), "/access", "live", 404},
+	} {
+		row.Fields["status"] = tt.status
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("POST", "https://"+tt.host+SystemPath+tt.path, nil))
+		if w.Code != tt.want || w.Header().Get("Cache-Control") != "no-store" {
+			t.Errorf("%s %s: %d %s", tt.host, tt.path, w.Code, w.Header().Get("Cache-Control"))
+		}
+	}
+	if calls != 4 {
+		t.Fatal("unexpected calls", calls)
+	}
+}

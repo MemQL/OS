@@ -107,6 +107,20 @@
     ],
     "forms": [
       {
+        "sections": ["siteAccess"], "operations": ["issueAccess"],
+        "fields": [
+          { "id": "version", "argument": "passLabelKey", "label": "Label", "kind": "text", "required": true, "validation": "versionLabel", "autofill": "off", "hint": "Use a non-sensitive label, up to 60 characters." },
+          { "id": "pass-subject", "argument": "passSubjectKey", "label": "Subject reference", "kind": "text", "required": false, "validation": "evidenceRef", "autofill": "off", "hint": "Optional internal reference. Leave out personal information." },
+          { "id": "pass-minutes", "argument": "passMinutesKey", "label": "Valid for (minutes)", "kind": "text", "required": true, "validation": "passTime", "autofill": "off", "hint": "1 to 527040 minutes. One day is 1440 minutes." }
+        ]
+      },
+      {
+        "sections": ["siteAccess"], "operations": ["issueGuest", "accessExpiry"],
+        "fields": [
+          { "id": "pass-minutes", "argument": "lifetimeKey", "label": "Valid for (minutes)", "kind": "text", "required": true, "validation": "passTime", "autofill": "off", "hint": "1 to 527040 minutes. One day is 1440 minutes." }
+        ]
+      },
+      {
         "sections": ["domains"], "operations": ["addDomain"],
         "fields": [
           { "id": "entry", "argument": "entry", "label": "Hostname", "kind": "text", "required": true, "validation": "hostname", "autofill": "off",
@@ -116,8 +130,8 @@
       {
         "sections": ["wholesale"], "operations": ["publishTerms", "publishMapPolicy", "publishPriceSheet"],
         "fields": [
-          { "id": "version", "argument": "versionKey", "label": "Version label", "kind": "text", "required": true, "validation": "versionLabel", "autofill": "off",
-            "hint": "Up to 60 characters, such as 2026.2 (December). To replace a document, change both the label and the text." },
+          { "id": "version", "argument": "versionKey", "label": "Label", "kind": "text", "required": true, "validation": "versionLabel", "autofill": "off",
+            "hint": "Use a non-sensitive label, up to 60 characters." },
           { "id": "body", "argument": "documentKey", "label": "Document text", "kind": "multiline", "required": true, "validation": "document", "autofill": "off",
             "hint": "Plain text up to 4,096 UTF-8 bytes. Leave out contact details and secrets." }
         ]
@@ -132,6 +146,7 @@
     ],
     "sections": [
       { "id": "release", "label": "Production and sandbox" },
+      { "id": "siteAccess", "label": "Access codes", "detail": "Gate or pass" },
       { "id": "history", "label": "Versions and builds", "detail": "Build attempt" },
       { "id": "source", "label": "Source and automation" },
       { "id": "tracking", "label": "Pipelines and repository tracking" },
