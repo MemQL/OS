@@ -286,12 +286,15 @@ func (r inventoryReader) one(ctx context.Context, account, id, metric string) (m
 	}
 	sections := []string{"release"}
 	if _, ok := reviewStore(s); ok && r.reviews != nil {
+		if r.moderator != "" && r.recheckReview != nil {
+			sections = append(sections, "reviewWork")
+		}
 		sections = append(sections, "waitingReviews", "reviewFollowup", "publishedReviews", "declinedReviews", "removedReviews", "reviews", "reviewLog", "reviewSettings")
 	}
 	if b, _ := s["binding"].(map[string]any); r.wholesale && siteText(b, "storeId") != "" {
 		sections = append(sections, "wholesale", "applications")
 		if r.merchant(ctx, s) {
-			sections = append(sections, "accessPending", "accessFailed")
+			sections = append(sections, "wholesaleWork", "accessPending", "accessFailed")
 		}
 	}
 	if r.can != nil && r.can(partPrefix+"store") {

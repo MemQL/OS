@@ -123,7 +123,7 @@
         ]
       },
       {
-        "sections": ["applications", "accessPending", "accessFailed"], "operations": ["recordTerms", "recordFollowUp", "followUpFailed"],
+        "sections": ["applications", "wholesaleWork", "accessPending", "accessFailed"], "operations": ["recordTerms", "recordFollowUp", "followUpFailed"],
         "fields": [
           { "id": "reference", "argument": "evidenceKey", "label": "Evidence reference", "kind": "text", "required": true, "validation": "evidenceRef", "autofill": "off",
             "hint": "Use a case reference up to 64 characters. Leave out contact details and secrets." }
@@ -153,6 +153,12 @@
         ] },
       { "id": "reviewLog", "search": true, "label": "Review decision log", "detail": "Decision record", "relatedSection": "reviews" },
       { "id": "reviewSettings", "label": "Review settings and readiness" },
+      { "id": "reviewWork", "priorityFirst": true, "search": true, "label": "Review priorities", "detail": "Review and decisions",
+        "groups": [
+          { "id": "declineReview", "label": "Decline review" },
+          { "id": "askToFix", "label": "Record requested correction" },
+          { "id": "removeReview", "label": "Remove review" }
+        ] },
       { "id": "reviewFollowup", "search": true, "label": "Review follow-up", "detail": "Review and decisions", "oldestFirst": true,
         "groups": [
           { "id": "declineReview", "label": "Decline review" },
@@ -169,6 +175,7 @@
           { "id": "rejected", "label": "Rejected" },
           { "id": "revoked", "label": "Revoked" }
         ] },
+      { "id": "wholesaleWork", "priorityFirst": true, "label": "Wholesale priorities", "detail": "Application review" },
       { "id": "accessPending", "label": "Pending buyer access checks", "detail": "Application review" },
       { "id": "accessFailed", "label": "Failed buyer access checks", "detail": "Application review" },
       { "id": "wholesale", "label": "Wholesale intake" },

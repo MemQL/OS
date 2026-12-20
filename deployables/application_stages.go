@@ -18,30 +18,11 @@ var decisionStages = map[string]string{"ready": "Submitted", "approved": "Approv
 // contact-free window and derive each current decision from the same log
 // used for detail and fulfillment. A decision never proves store access.
 func (r inventoryReader) applicationStage(ctx context.Context, v *operationPage, account, store, after string) error {
-	ctx = auth.ContextWithInternalOrigin(ctx)
-	scope := map[string]any{"accountId": account, "siteId": v.ID, "storeId": store}
-	rows, err := r.read(ctx, "applicationsForStages", scope)
+	rows, ids, err := r.applicationWindow(ctx, v, account, store, v.Stage == "ready")
 	if err != nil {
 		return err
 	}
-	if len(rows) > 1000 {
-		v.fact("Coverage", "Latest 1,000 only. Check All applications for older submissions.")
-		rows = rows[:1000]
-	}
-	if v.Stage == "ready" {
-		// The query returns newest first. Do not reorder the reader's slice.
-		rows = slices.Clone(rows)
-		slices.Reverse(rows)
-	}
-	ids := make([]string, len(rows))
-	seen := map[string]bool{}
-	for i, row := range rows {
-		id, ok := strings.CutPrefix(siteText(row, "id"), "v1:wholesale:application:")
-		if !ok || !inventoryID.MatchString(id) || seen[id] || row["siteId"] != v.ID || row["accountId"] != account || row["storeId"] != store {
-			return inventoryDenied
-		}
-		ids[i], seen[id] = id, true
-	}
+	ctx = auth.ContextWithInternalOrigin(ctx)
 	counts := map[string]int{}
 	matches := []inventoryRecord{}
 	now := time.Now()
@@ -77,10 +58,50 @@ func (r inventoryReader) applicationStage(ctx context.Context, v *operationPage,
 	if len(matches) == 0 {
 		v.fact("Results", "No matching applications")
 	}
+	return v.applicationMatches(account, store, after, matches, nil)
+}
+
+func (r inventoryReader) applicationWindow(ctx context.Context, v *operationPage, account, store string, oldestFirst bool) ([]map[string]any, []string, error) {
+	ctx = auth.ContextWithInternalOrigin(ctx)
+	scope := map[string]any{"accountId": account, "siteId": v.ID, "storeId": store}
+	query := "applicationsForStages"
+	if v.Section == "wholesaleWork" {
+		query = "applicationsForWork"
+	}
+	rows, err := r.read(ctx, query, scope)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(rows) > 1000 {
+		v.fact("Coverage", "Latest 1,000 only. Check All applications for older submissions.")
+		rows = rows[:1000]
+	}
+	if oldestFirst {
+		// The query returns newest first. Do not reorder the reader's slice.
+		rows = slices.Clone(rows)
+		slices.Reverse(rows)
+	}
+	ids := make([]string, len(rows))
+	seen := map[string]bool{}
+	for i, row := range rows {
+		id, ok := strings.CutPrefix(siteText(row, "id"), "v1:wholesale:application:")
+		if !ok || !inventoryID.MatchString(id) || seen[id] || row["siteId"] != v.ID || row["accountId"] != account || row["storeId"] != store {
+			return nil, nil, inventoryDenied
+		}
+		ids[i], seen[id] = id, true
+	}
+	return rows, ids, nil
+}
+
+func (v *operationPage) applicationMatches(account, store, after string, matches []inventoryRecord, tasks map[string]string) error {
 	// Bind the cursor to a currently matching row and its authorized scope.
 	// A changed decision on the anchor requires the merchant to start again.
 	cursor := func(id string) string {
-		sum := sha256.Sum256([]byte(strings.Join([]string{account, v.ID, store, v.Stage, id}, "\x00")))
+		scope := []string{account, v.ID, store, v.Stage, id}
+		if tasks != nil {
+			scope = append(scope, v.Section, tasks[id])
+		}
+		sum := sha256.Sum256([]byte(strings.Join(scope, "\x00")))
 		return fmt.Sprintf("w.%x", sum)
 	}
 	if after != "" {

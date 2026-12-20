@@ -61,6 +61,18 @@ shape application applicationStageRow {
   submittedAt
 }
 
+@description("Owner-bound merchant work items without contact or declared fields.")
+@row
+shape application applicationWorkRow {
+  row.id
+  ownerUserId
+  accountId
+  siteId
+  storeId
+  companyName
+  submittedAt
+}
+
 @row
 shape wholesaleProgramEvent wholesaleProgramRecord {
   row.id

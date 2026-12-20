@@ -89,6 +89,22 @@ query application applicationsForStages {
   shape applicationStageRow
 }
 
+@description("Bounded applications with the owner binding needed to verify merchant program evidence.")
+@actor
+@serverOnly
+@cache(0)
+query application applicationsForWork {
+  args {
+    accountId string!
+    siteId string!
+    storeId string!
+  }
+  filter row => row.accountId == args.accountId && row.siteId == args.siteId && row.storeId == args.storeId
+  sort "submittedAt", "desc", "row.createdAt", "desc", "row.id", "desc"
+  paginate 1001
+  shape applicationWorkRow
+}
+
 @description("Recent versions of one verified merchant stream. Contact and sealed application fields are never read.")
 @actor
 @serverOnly
@@ -98,5 +114,17 @@ query wholesaleProgramEvent wholesaleProgramEvents {
   filter row => row.streamId == args.streamId
   sort "position", "desc"
   paginate 4
+  shape wholesaleProgramRecord
+}
+
+@description("A bounded batch of application checks and staff contact evidence for the merchant work list.")
+@actor
+@serverOnly
+@cache(0)
+query wholesaleProgramEvent wholesaleProgramEvidence {
+  args { streamIds []string! }
+  filter row => row.streamId in args.streamIds
+  sort "streamId", "asc", "position", "desc"
+  paginate 401
   shape wholesaleProgramRecord
 }

@@ -33,10 +33,10 @@ type readModel struct {
 	}
 	Section, Change, SearchHint string
 	Sections                    []struct {
-		ID, Label, Detail, RelatedSection string
-		OldestFirst, Search               bool
-		Groups                            []screen.Fact
-		Stages                            []struct {
+		ID, Label, Detail, RelatedSection  string
+		OldestFirst, PriorityFirst, Search bool
+		Groups                             []screen.Fact
+		Stages                             []struct {
 			ID, Label   string
 			OldestFirst bool
 		}
