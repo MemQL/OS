@@ -129,14 +129,14 @@ func (r Runner) Run(ctx context.Context, archive []byte) (*PipelineRun, error) {
 }
 
 func (r Runner) execute(ctx context.Context, archive []byte, control kubeCall) (*PipelineRun, error) {
-	return r.executeTracked(ctx, archive, control, nil, "", 0)
+	return r.executeTracked(ctx, archive, control, nil, "", 0, 0)
 }
 
 // Check the qualified plan before cluster access, then publish progress
 // only after the corresponding local completion record is durable.
 type progressCheck func(total, completed int) error
 
-func (r Runner) executeTracked(ctx context.Context, archive []byte, control kubeCall, check progressCheck, deployment string, attempt int64) (*PipelineRun, error) {
+func (r Runner) executeTracked(ctx context.Context, archive []byte, control kubeCall, check progressCheck, deployment string, attempt int64, reused int) (*PipelineRun, error) {
 	records, err := openRecords(r.Records)
 	if err != nil {
 		return nil, errors.New("expected a private record directory owned by this operator")
@@ -155,8 +155,11 @@ func (r Runner) executeTracked(ctx context.Context, archive []byte, control kube
 	if err != nil {
 		return nil, err
 	}
+	if reused < 0 || reused >= len(plan) || (reused > 0 && (attempt < 2 || check == nil || deployment == "")) {
+		return nil, invalidPipeline
+	}
 	if check != nil {
-		if err := check(len(plan), 0); err != nil {
+		if err := check(len(plan), reused); err != nil {
 			return nil, err
 		}
 	}
@@ -168,8 +171,12 @@ func (r Runner) executeTracked(ctx context.Context, archive []byte, control kube
 		ID: "run-" + strings.ToLower(rand.Text()), Source: source, Image: r.Image, Namespace: r.Namespace,
 		Status: "running", Started: time.Now().UTC(),
 	}
-	for _, step := range plan {
-		run.Steps = append(run.Steps, StepResult{Stage: step.stage, Name: step.name, Status: "pending"})
+	for i, step := range plan {
+		status := "pending"
+		if i < reused {
+			status = "reused"
+		}
+		run.Steps = append(run.Steps, StepResult{Stage: step.stage, Name: step.name, Status: status})
 	}
 	if err := records.save(run); err != nil {
 		return nil, err
@@ -211,6 +218,11 @@ func (r Runner) executeTracked(ctx context.Context, archive []byte, control kube
 
 func dispatch(ctx context.Context, control kubeCall, records *runRecords, run *PipelineRun, plan []stepPlan, bundle []byte, check progressCheck) error {
 	for i, step := range plan {
+		// Steps never share a workspace. A reused result contributes no
+		// files, command, or Job to this attempt.
+		if run.Steps[i].Status == "reused" {
+			continue
+		}
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}

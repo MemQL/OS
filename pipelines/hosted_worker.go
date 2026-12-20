@@ -32,11 +32,11 @@ func (r Runner) runHosted(ctx context.Context, q HostedStore, t HostedTarget, ex
 	if q == nil || !t.valid() || t.Image != r.Image || len(archive) == 0 || len(archive) > PipelineArchiveLimit || t.Archive != fmt.Sprintf("sha256:%x", sha256.Sum256(archive)) {
 		return invalidPipeline
 	}
-	if expected.State != "queued" || expected.Attempt < 1 || expected.Version < 1 || expected.Completed != 0 {
+	if expected.State != "queued" || !expected.ValidFor(t.Steps) {
 		return hostedUnavailable
 	}
 	active, err := q.Claim(ctx, t, expected)
-	if err != nil || !workerTransition(expected, active, "running", 0) {
+	if err != nil || !workerTransition(expected, active, "running", expected.Reused) {
 		return hostedUnavailable
 	}
 
@@ -68,7 +68,7 @@ func (r Runner) runHosted(ctx context.Context, q HostedStore, t HostedTarget, ex
 		}
 	}()
 
-	completed := 0
+	completed := expected.Reused
 	check := func(total, n int) error {
 		if total != t.Steps {
 			return invalidPipeline
@@ -76,7 +76,7 @@ func (r Runner) runHosted(ctx context.Context, q HostedStore, t HostedTarget, ex
 		completed = n
 		report, release := context.WithTimeout(work, 10*time.Second)
 		defer release()
-		if n == 0 {
+		if n == expected.Reused {
 			// Cancellation may have arrived during archive qualification.
 			current, err := q.Latest(report, t)
 			if err != nil || current != active {
@@ -91,7 +91,7 @@ func (r Runner) runHosted(ctx context.Context, q HostedStore, t HostedTarget, ex
 		active = next
 		return nil
 	}
-	run, runErr := r.executeTracked(work, archive, control, check, t.Deployment, expected.Attempt)
+	run, runErr := r.executeTracked(work, archive, control, check, t.Deployment, expected.Attempt, expected.Reused)
 	stop()
 	<-done
 
@@ -108,7 +108,19 @@ func (r Runner) runHosted(ctx context.Context, q HostedStore, t HostedTarget, ex
 	}
 	final, release := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer release()
-	next, err := q.Report(final, t, active, state, completed)
+	// A generic failure or a cleanup acknowledgement must never license a
+	// skipped prefix. Only a positively observed failed Job qualifies.
+	var next HostedStatus
+	reporter, ok := q.(interface {
+		ReportStepFailure(context.Context, HostedTarget, HostedStatus) (HostedStatus, error)
+	})
+	if ok && state == "failed" && runErr == workloadFailed && work.Err() == nil &&
+		run != nil && !run.CleanupPending && completed == active.Completed && completed < t.Steps &&
+		len(run.Steps) == t.Steps && run.Steps[completed].Status == "failed" {
+		next, err = reporter.ReportStepFailure(final, t, active)
+	} else {
+		next, err = q.Report(final, t, active, state, completed)
+	}
 	if err != nil {
 		// A cancellation may have won the last compare-and-swap. Only that
 		// transition admits a new acknowledgement. Never retry the work.
@@ -138,5 +150,5 @@ func (r Runner) runHosted(ctx context.Context, q HostedStore, t HostedTarget, ex
 }
 
 func workerTransition(before, after HostedStatus, state string, n int) bool {
-	return after.Attempt == before.Attempt && after.Version > before.Version && after.State == state && after.Completed == n
+	return after.Attempt == before.Attempt && after.Reused == before.Reused && after.Version > before.Version && after.State == state && after.Completed == n
 }

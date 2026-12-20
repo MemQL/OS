@@ -25,3 +25,12 @@ CREATE TABLE IF NOT EXISTS public.hosted_pipeline_attempts (
 CREATE UNIQUE INDEX IF NOT EXISTS hosted_pipeline_one_active_package
     ON public.hosted_pipeline_attempts (package_id)
     WHERE state IN ('queued','running','cancelling','cleanup');
+
+-- Existing generic failures have no workload evidence. They retain the
+-- full rerun option. Only a verified worker report can identify the step.
+ALTER TABLE public.hosted_pipeline_attempts
+ ADD COLUMN IF NOT EXISTS reused integer NOT NULL DEFAULT 0
+   CHECK (reused >= 0 AND reused < steps AND (reused = 0 OR attempt > 1)
+     AND (completed >= reused OR (state IN ('queued','cancelled') AND completed = 0))),
+ ADD COLUMN IF NOT EXISTS failed_step integer NOT NULL DEFAULT 0
+   CHECK (failed_step = 0 OR (state = 'failed' AND failed_step = completed + 1 AND failed_step <= steps));

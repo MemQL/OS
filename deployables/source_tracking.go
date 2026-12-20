@@ -150,8 +150,7 @@ func (v *operationPage) hostedPipeline(site map[string]any, plan pipelines.Decla
 		"succeeded": "Succeeded", "failed": "Failed", "cancelled": "Cancelled",
 	}[s.State]
 	if err != nil || plan.Revision == "" || review.Revision != plan.Revision || plan.Steps != review.Steps ||
-		state == "" || s.Completed < 0 || s.Completed > plan.Steps ||
-		(s.State == "" && s != (pipelines.HostedStatus{})) || (s.State != "" && (s.Attempt < 1 || s.Version < 1)) {
+		state == "" || !s.ValidFor(plan.Steps) {
 		v.fact("Hosted pipeline", "Status unavailable.")
 		return true
 	}
@@ -159,6 +158,12 @@ func (v *operationPage) hostedPipeline(site map[string]any, plan pipelines.Decla
 		state = fmt.Sprintf("Attempt %d · %s · Steps completed %d of %d", s.Attempt, state, s.Completed, plan.Steps)
 	}
 	v.fact("Hosted pipeline", state)
+	if s.Reused > 0 {
+		v.fact("Retry scope", fmt.Sprintf("Starts at step %d of %d. Earlier steps passed in a previous attempt.", s.Reused+1, plan.Steps))
+	}
+	if s.FailedStep > 0 {
+		v.fact("Failed step", fmt.Sprintf("Step %d failed. Cleanup confirmed.", s.FailedStep))
+	}
 	if review.PreviousImage {
 		v.fact("Worker", "This attempt used a previous worker image. A new deployment is required before another run.")
 		return !s.Allows("rerunPipeline")
@@ -171,6 +176,7 @@ func (v *operationPage) hostedPipeline(site map[string]any, plan pipelines.Decla
 	note := "Queue every pipeline step at " + review.Revision + ". An operator must pick up the job to execute repository commands in isolation. This does not publish or deploy."
 	action("runPipeline", "Run pipeline", note)
 	action("rerunPipeline", "Rerun pipeline", note)
+	action("rerunFailedPipeline", "Rerun failed steps", fmt.Sprintf("Resume at step %d of %d and run any previously skipped steps that follow. Keep the earlier successes from attempt %d. An operator runs the same revision %s in isolation. This does not publish or deploy.", s.FailedStep, plan.Steps, s.Attempt, review.Revision))
 	action("cancelPipeline", "Cancel pipeline", fmt.Sprintf("Request cancellation of attempt %d at %s. A running job may continue until the operator acknowledges cancellation and finishes cleanup.", s.Attempt, review.Revision))
 	return s.State == "queued" || s.State == "running" || s.State == "cancelling" || s.State == "cleanup"
 }
@@ -180,7 +186,7 @@ func applyTracking(ctx context.Context, p *publisher, cmd operation, op string) 
 		return inventoryDenied
 	}
 	checked := memql.ContextWithRowVersionFence(ctx, cmd.concept, cmd.id, cmd.at)
-	if op == "runPipeline" || op == "rerunPipeline" || op == "cancelPipeline" {
+	if op == "runPipeline" || op == "rerunPipeline" || op == "rerunFailedPipeline" || op == "cancelPipeline" {
 		review, ok := cmd.fields["hosted"].(pipelines.HostedReview)
 		if !ok || review.Fence == "" || !review.Status.Allows(op) {
 			return inventoryDenied

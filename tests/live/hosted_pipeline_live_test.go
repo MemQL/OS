@@ -111,3 +111,96 @@ func TestHostedQueueLive(t *testing.T) {
 		t.Fatal("second deployment", err)
 	}
 }
+
+func TestHostedFailedStepLive(t *testing.T) {
+	ctx := t.Context()
+	t.Setenv("MEMQL_DATABASE_DSN", dbtest.EmptyDatabase(t, "hosted failed step retry"))
+	q := hostedTestQueue(t)
+	target := pipelines.HostedTarget{
+		Account: "v1:accounts:account:self", Package: "v1:deployables:package:docs",
+		Owner: "v1:identity:user:operator", Deployment: "v1:deployables:packageDeployment:analyzed",
+		Revision: strings.Repeat("a", 40), Image: "local.example/runner@sha256:" + strings.Repeat("b", 64),
+		Archive: "sha256:" + strings.Repeat("c", 64), Steps: 3,
+	}
+	type status = pipelines.HostedStatus
+	must := func(s status, err error) status {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	job := must(q.Request(ctx, target, status{}, "runPipeline"))
+	running := must(q.Claim(ctx, target, job))
+	first := must(q.Report(ctx, target, running, "running", 1))
+	bad := must(q.Report(ctx, target, first, "failed", 1))
+	if _, err := q.Request(ctx, target, bad, "rerunFailedPipeline"); err == nil {
+		t.Fatal("transport failure marked eligible")
+	}
+	full := must(q.Request(ctx, target, bad, "rerunPipeline"))
+	running = must(q.Claim(ctx, target, full))
+	first = must(q.Report(ctx, target, running, "running", 1))
+	failed := must(q.ReportStepFailure(ctx, target, first))
+	if failed.FailedStep != 2 || !failed.Allows("rerunFailedPipeline") || must(q.Latest(ctx, target)) != failed {
+		t.Fatal("lost failure evidence")
+	}
+	forged := failed
+	forged.FailedStep = 0
+	if _, err := q.Request(ctx, target, forged, "rerunPipeline"); err == nil {
+		t.Fatal("accepted changed failure evidence")
+	}
+	for _, alter := range []func(*pipelines.HostedTarget){
+		func(t *pipelines.HostedTarget) { t.Archive = "sha256:" + strings.Repeat("f", 64) },
+		func(t *pipelines.HostedTarget) { t.Image = "local.example/runner@sha256:" + strings.Repeat("d", 64) },
+		func(t *pipelines.HostedTarget) { t.Revision = strings.Repeat("f", 40) },
+		func(t *pipelines.HostedTarget) { t.Steps = 4 },
+	} {
+		changed := target
+		alter(&changed)
+		if _, err := q.Request(ctx, changed, failed, "rerunFailedPipeline"); err == nil {
+			t.Fatal("accepted another target")
+		}
+	}
+	retry := must(q.Request(ctx, target, failed, "rerunFailedPipeline"))
+	if retry.Attempt != 3 || retry.Completed != 0 || retry.Reused != 1 || retry.FailedStep != 0 {
+		t.Fatal("unexpected partial attempt")
+	}
+	if _, err := q.Request(ctx, target, failed, "rerunFailedPipeline"); err == nil {
+		t.Fatal("replayed retry")
+	}
+	forged = retry
+	forged.Reused = 0
+	if _, err := q.Claim(ctx, target, forged); err == nil {
+		t.Fatal("accepted changed prefix")
+	}
+	active := must(q.Claim(ctx, target, retry))
+	if active.Completed != 1 || active.Reused != 1 {
+		t.Fatal("missing confirmed success")
+	}
+	progress := must(q.Report(ctx, target, active, "running", 2))
+	nextFailure := must(q.ReportStepFailure(ctx, target, progress))
+	retry = must(q.Request(ctx, target, nextFailure, "rerunFailedPipeline"))
+	if retry.Reused != 2 {
+		t.Fatal("lost new progress")
+	}
+	active = must(q.Claim(ctx, target, retry))
+	blocked := must(q.Report(ctx, target, active, "cleanup", 2))
+	if _, err := q.ReportStepFailure(ctx, target, blocked); err == nil {
+		t.Fatal("recorded failure with incomplete cleanup")
+	}
+	resolved := must(q.Report(ctx, target, blocked, "failed", 2))
+	if resolved.Allows("rerunFailedPipeline") {
+		t.Fatal("operator recovery granted a retry")
+	}
+	full = must(q.Request(ctx, target, resolved, "rerunPipeline"))
+	if full.Reused != 0 || full.Completed != 0 {
+		t.Fatal("full rerun skipped steps")
+	}
+	active = must(q.Claim(ctx, target, full))
+	progress = must(q.Report(ctx, target, active, "running", 1))
+	stop := must(q.Request(ctx, target, progress, "cancelPipeline"))
+	if _, err := q.ReportStepFailure(ctx, target, progress); err == nil {
+		t.Fatal("failure overrode cancellation")
+	}
+	must(q.Report(ctx, target, stop, "cancelled", 1))
+}

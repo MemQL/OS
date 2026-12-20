@@ -42,10 +42,19 @@ type HostedStatus struct {
 	Version   int64
 	State     string
 	Completed int
+	// Reused counts successful steps inherited from the previous attempt.
+	// FailedStep is one-based and only set on a verified workload failure.
+	Reused     int
+	FailedStep int
 }
 
 func (s HostedStatus) valid() bool {
 	if s.Attempt <= 0 || s.Version <= 0 || s.Completed < 0 || s.Completed > 64 {
+		return false
+	}
+	if s.Reused < 0 || s.Reused >= 64 || (s.Reused != 0 && s.Attempt == 1) ||
+		(s.Completed < s.Reused && !(s.Completed == 0 && (s.State == "queued" || s.State == "cancelled"))) ||
+		(s.FailedStep != 0 && (s.State != "failed" || s.FailedStep != s.Completed+1 || s.FailedStep > 64)) {
 		return false
 	}
 	switch s.State {
@@ -59,6 +68,14 @@ func (s HostedStatus) valid() bool {
 	return false
 }
 
+// ValidFor checks status data against the bound declaration before exposing
+// actions. A zero status represents a declaration with no previous attempts.
+func (s HostedStatus) ValidFor(steps int) bool {
+	return steps >= 1 && steps <= 64 && (s == (HostedStatus{}) ||
+		s.valid() && s.Completed <= steps && s.Reused < steps && s.FailedStep <= steps &&
+			(s.State != "succeeded" || s.Completed == steps))
+}
+
 // Allows describes which actions can be requested for this attempt. A
 // concurrent change or another active deployment can still block the write.
 func (s HostedStatus) Allows(action string) bool {
@@ -67,6 +84,8 @@ func (s HostedStatus) Allows(action string) bool {
 		return s == (HostedStatus{})
 	case "rerunPipeline":
 		return s.valid() && (s.State == "succeeded" || s.State == "failed" || s.State == "cancelled")
+	case "rerunFailedPipeline":
+		return s.valid() && s.FailedStep > 1
 	case "cancelPipeline":
 		return s.valid() && (s.State == "queued" || s.State == "running")
 	}
@@ -106,10 +125,10 @@ var errQueueChange = errors.New("hosted pipeline target or attempt unavailable")
 const hostedMatch = `
  deployment_id=$1 AND account_id=$2 AND package_id=$3 AND owner_id=$4
  AND revision=$5 AND image=$6 AND steps=$7 AND archive=$8
- AND attempt=$9 AND version=$10 AND state=$11 AND completed=$12
+ AND attempt=$9 AND version=$10 AND state=$11 AND completed=$12 AND reused=$13 AND failed_step=$14
  AND attempt=(SELECT MAX(attempt) FROM public.hosted_pipeline_attempts WHERE deployment_id=$1)`
 
-const hostedResult = ` RETURNING attempt,version,state,completed`
+const hostedResult = ` RETURNING attempt,version,state,completed,reused,failed_step`
 
 func (t HostedTarget) args() []any {
 	return []any{t.Deployment, t.Account, t.Package, t.Owner, t.Revision, t.Image, t.Steps, t.Archive}
@@ -129,17 +148,17 @@ func (q HostedQueue) Busy(ctx context.Context, packageID string) (bool, error) {
 }
 
 const hostedRead = `SELECT deployment_id,account_id,package_id,owner_id,revision,image,steps,archive,
- attempt,version,state,completed FROM public.hosted_pipeline_attempts `
+ attempt,version,state,completed,reused,failed_step FROM public.hosted_pipeline_attempts `
 
 func readHosted(row *sql.Row) (HostedTarget, HostedStatus, error) {
 	var t HostedTarget
 	var s HostedStatus
 	err := row.Scan(&t.Deployment, &t.Account, &t.Package, &t.Owner, &t.Revision, &t.Image, &t.Steps, &t.Archive,
-		&s.Attempt, &s.Version, &s.State, &s.Completed)
+		&s.Attempt, &s.Version, &s.State, &s.Completed, &s.Reused, &s.FailedStep)
 	if err != nil {
 		return HostedTarget{}, HostedStatus{}, err
 	}
-	if !t.valid() || !s.valid() || s.Completed > t.Steps || (s.State == "succeeded" && s.Completed != t.Steps) {
+	if !t.valid() || s == (HostedStatus{}) || !s.ValidFor(t.Steps) {
 		return HostedTarget{}, HostedStatus{}, errQueueChange
 	}
 	return t, s, nil
@@ -208,7 +227,7 @@ func (q HostedQueue) Latest(ctx context.Context, t HostedTarget) (HostedStatus, 
 // requests for the same next attempt contend on its primary key. The partial
 // unique index also covers first requests against different deployments.
 func (q HostedQueue) Request(ctx context.Context, t HostedTarget, expected HostedStatus, action string) (HostedStatus, error) {
-	if !expected.Allows(action) {
+	if !expected.ValidFor(t.Steps) || !expected.Allows(action) {
 		return HostedStatus{}, errQueueChange
 	}
 	if action == "cancelPipeline" {
@@ -216,26 +235,26 @@ func (q HostedQueue) Request(ctx context.Context, t HostedTarget, expected Hoste
 		if expected.State == "queued" {
 			next = "cancelled"
 		}
-		return q.transition(ctx, t, expected, next, expected.Completed)
+		return q.transition(ctx, t, expected, next, expected.Completed, 0)
 	}
 	const insert = `INSERT INTO public.hosted_pipeline_attempts
- (deployment_id,account_id,package_id,owner_id,revision,image,steps,archive,attempt,state,completed) `
+ (deployment_id,account_id,package_id,owner_id,revision,image,steps,archive,attempt,state,completed,reused) `
 	const result = ` ON CONFLICT DO NOTHING` + hostedResult
 	if action == "runPipeline" {
-		return q.write(ctx, t, insert+`VALUES ($1,$2,$3,$4,$5,$6,$7,$8,1,'queued',0)`+result)
+		return q.write(ctx, t, insert+`VALUES ($1,$2,$3,$4,$5,$6,$7,$8,1,'queued',0,0)`+result)
 	}
 	return q.write(ctx, t, insert+`
- SELECT deployment_id,account_id,package_id,owner_id,revision,image,steps,archive,attempt+1,'queued',0
+ SELECT deployment_id,account_id,package_id,owner_id,revision,image,steps,archive,attempt+1,'queued',0,CASE WHEN $15 THEN completed ELSE 0 END
  FROM public.hosted_pipeline_attempts WHERE `+hostedMatch+result,
-		expected.Attempt, expected.Version, expected.State, expected.Completed)
+		expected.Attempt, expected.Version, expected.State, expected.Completed, expected.Reused, expected.FailedStep, action == "rerunFailedPipeline")
 }
 
 // Claim never resumes running work, even after a worker restart.
 func (q HostedQueue) Claim(ctx context.Context, t HostedTarget, expected HostedStatus) (HostedStatus, error) {
-	if !expected.valid() || expected.State != "queued" {
+	if !expected.ValidFor(t.Steps) || expected.State != "queued" {
 		return HostedStatus{}, errQueueChange
 	}
-	return q.transition(ctx, t, expected, "running", 0)
+	return q.transition(ctx, t, expected, "running", expected.Reused, 0)
 }
 
 // Report requires an explicit stop acknowledgement after cancellation.
@@ -245,14 +264,24 @@ func (q HostedQueue) Report(ctx context.Context, t HostedTarget, expected Hosted
 	if !expected.permitsReport(state, completed, t.Steps) {
 		return HostedStatus{}, errQueueChange
 	}
-	return q.transition(ctx, t, expected, state, completed)
+	return q.transition(ctx, t, expected, state, completed, 0)
 }
 
-func (q HostedQueue) transition(ctx context.Context, t HostedTarget, s HostedStatus, state string, completed int) (HostedStatus, error) {
+// ReportStepFailure is the worker's explicit acknowledgement of a failed
+// workload after verified cleanup. Never infer the failure from progress,
+// interruption, a lost control connection or manual cleanup resolution.
+func (q HostedQueue) ReportStepFailure(ctx context.Context, t HostedTarget, expected HostedStatus) (HostedStatus, error) {
+	if !expected.ValidFor(t.Steps) || expected.State != "running" || expected.Completed >= t.Steps {
+		return HostedStatus{}, errQueueChange
+	}
+	return q.transition(ctx, t, expected, "failed", expected.Completed, expected.Completed+1)
+}
+
+func (q HostedQueue) transition(ctx context.Context, t HostedTarget, s HostedStatus, state string, completed, failedStep int) (HostedStatus, error) {
 	return q.write(ctx, t, `UPDATE public.hosted_pipeline_attempts
- SET state=$13, completed=$14, version=DEFAULT, updated_at=now()
+ SET state=$15, completed=$16, failed_step=$17, version=DEFAULT, updated_at=now()
  WHERE `+hostedMatch+hostedResult,
-		s.Attempt, s.Version, s.State, s.Completed, state, completed)
+		s.Attempt, s.Version, s.State, s.Completed, s.Reused, s.FailedStep, state, completed, failedStep)
 }
 
 func (q HostedQueue) write(ctx context.Context, t HostedTarget, query string, args ...any) (HostedStatus, error) {
@@ -260,7 +289,7 @@ func (q HostedQueue) write(ctx context.Context, t HostedTarget, query string, ar
 		return HostedStatus{}, errQueueChange
 	}
 	var next HostedStatus
-	err := q.DB.QueryRowContext(ctx, query, append(t.args(), args...)...).Scan(&next.Attempt, &next.Version, &next.State, &next.Completed)
+	err := q.DB.QueryRowContext(ctx, query, append(t.args(), args...)...).Scan(&next.Attempt, &next.Version, &next.State, &next.Completed, &next.Reused, &next.FailedStep)
 	if errors.Is(err, sql.ErrNoRows) {
 		return HostedStatus{}, errQueueChange
 	}

@@ -96,7 +96,7 @@ func TestGeneratedHostedPipeline(t *testing.T) {
 		if tc.state == "running" && !strings.Contains(got, "1 of 2") {
 			t.Fatal("missing progress")
 		}
-		for _, op := range []string{"runPipeline", "rerunPipeline", "cancelPipeline"} {
+		for _, op := range []string{"runPipeline", "rerunPipeline", "cancelPipeline", "rerunFailedPipeline"} {
 			if has(v, op) != (tc.op == op) {
 				t.Fatal("unexpected hosted action", tc.state, op)
 			}
@@ -127,6 +127,32 @@ func TestGeneratedHostedPipeline(t *testing.T) {
 			t.Fatal("stale confirmation accepted")
 		}
 	}
+	previous := review
+	review.Status = pipelines.HostedStatus{Attempt: 2, Version: 4, State: "failed", Completed: 1, FailedStep: 2}
+	failed := page()
+	if !has(failed, "rerunFailedPipeline") || !has(failed, "rerunPipeline") || !strings.Contains(fmt.Sprint(failed.Facts), "Step 2 failed") {
+		t.Fatal("missing failed-step action or full rerun")
+	}
+	for _, op := range failed.Records {
+		if op.ID == "rerunFailedPipeline" && (!strings.Contains(op.Note, revision) || !strings.Contains(op.Note, "step 2") || !strings.Contains(op.Note, "skipped")) {
+			t.Fatal("operator needs exact retry scope")
+		}
+	}
+	review.PreviousImage = true
+	if v := page(); has(v, "rerunFailedPipeline") || has(v, "rerunPipeline") {
+		t.Fatal("accepted stale image")
+	}
+	review.PreviousImage = false
+	review.Status.FailedStep = 1
+	review.Status.Completed = 0
+	if v := page(); has(v, "rerunFailedPipeline") || !has(v, "rerunPipeline") {
+		t.Fatal("duplicate full runs for first failed step")
+	}
+	review.Status = pipelines.HostedStatus{Attempt: 3, Version: 6, State: "queued", Reused: 1}
+	if v := page(); !has(v, "cancelPipeline") || !strings.Contains(fmt.Sprint(v.Facts), "step 2") {
+		t.Fatal("missing resume scope")
+	}
+	review = previous
 	t.Setenv("MEMQL_GENERATED_CHANGES", "")
 	if v := page(); len(v.Records) > 0 || !strings.Contains(fmt.Sprint(v.Facts), "Cancelled") {
 		t.Fatal("read-only hosted status")

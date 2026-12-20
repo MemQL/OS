@@ -108,6 +108,9 @@ func (s *Sources) ChangeHosted(ctx context.Context, review HostedReview, action,
 		return memql.ErrRowVersionChanged
 	}
 	target := fresh.target
+	if action == "rerunFailedPipeline" && (!target.valid() || !fresh.Status.ValidFor(target.Steps)) {
+		return memql.ErrRowVersionChanged
+	}
 	if action != "cancelPipeline" {
 		if s.reader == nil {
 			return memql.ErrCapabilityNotHeld
