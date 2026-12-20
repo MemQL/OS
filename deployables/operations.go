@@ -24,6 +24,7 @@ import (
 // Only the display projection crosses the wire. The statement and all its
 // operands come from fresh authorized rows, including on confirmation.
 type operationPage struct {
+	Stage    string            `json:"stage,omitempty"`
 	Related  *inventoryRecord  `json:"related,omitempty"`
 	Subject  string            `json:"subject,omitempty"`
 	Watch    bool              `json:"watch,omitempty"`
@@ -175,6 +176,12 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 	}
 	full, host := siteText(s, "id"), siteText(s, "hostname")
 	v := &operationPage{ID: id, Host: host, Section: section, Records: []inventoryRecord{}, Facts: []inventoryRecord{}, Links: []inventoryRecord{}, changes: map[string]operation{}}
+	if stage, present := args["stage"]; present {
+		v.Stage, _ = stage.(string)
+		if section != "applications" || selection != "" || !r.merchant(ctx, s) || decisionStages[v.Stage] == "" {
+			return nil, inventoryDenied
+		}
+	}
 	can := func(part string) bool { return r.can != nil && r.can(partPrefix+part) }
 	version := func(ref string) string {
 		if prefix, ok := sites.BundlePrefix(full, ref); ok {

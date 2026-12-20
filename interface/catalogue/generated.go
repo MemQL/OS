@@ -27,6 +27,10 @@ type readModel struct {
 		ID, Label, Detail, RelatedSection string
 		OldestFirst, Search               bool
 		Groups                            []screen.Fact
+		Stages                            []struct {
+			ID, Label   string
+			OldestFirst bool
+		}
 	}
 	Screen, Path, Label, Resource, Inventory, Details, Statistics, Record, Plural, Measure string
 	Fields, Metrics, Audience, Overview, Dimensions                                        []screen.Fact
@@ -102,6 +106,16 @@ func (a readModel) contents() screen.Contents {
 		if part.Search {
 			section.Fields = []screen.Field{{ID: "search", Kind: "text", Label: "Search", Validation: "search", Autofill: "off", Hint: a.SearchHint}}
 			section.Actions = append([]screen.Action{action("search", "Search", "primary"), action("clear", "Clear search", "secondary")}, section.Actions...)
+			break
+		}
+	}
+	for _, part := range a.Sections {
+		if len(part.Stages) > 0 {
+			field := screen.Field{ID: "stage", Kind: "choice", Label: "Stage", Does: "selectStage"}
+			for _, stage := range part.Stages {
+				field.Options = append(field.Options, screen.FieldOption{ID: stage.ID, Label: stage.Label})
+			}
+			section.Fields = append(section.Fields, field)
 			break
 		}
 	}

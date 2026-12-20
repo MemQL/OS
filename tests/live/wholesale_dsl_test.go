@@ -149,3 +149,14 @@ func declared(t *testing.T, file, keyword string) []string {
 	}
 	return headers
 }
+
+func TestApplicationStagesProjection(t *testing.T) {
+	flags, body := appDecl(t, "wholesale", "queries", "query application applicationsForStages")
+	if !slices.Contains(flags, "@actor") || !slices.Contains(flags, "@serverOnly") || !slices.Contains(body, "paginate 1001") || !slices.Contains(body, "shape applicationStageRow") {
+		t.Fatal("stage query must be a bounded, server-only actor read")
+	}
+	_, fields := appDecl(t, "wholesale", "shapes", "shape application applicationStageRow")
+	if !slices.Equal(fields, []string{"row.id", "accountId", "siteId", "storeId", "companyName", "submittedAt"}) {
+		t.Fatal("queue should project only scope and list fields")
+	}
+}

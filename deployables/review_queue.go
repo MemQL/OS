@@ -67,26 +67,29 @@ func reviewListRow(id, product, title, state string, rating sql.NullInt64, submi
 		details = append(details, fmt.Sprintf("%d of 5", rating.Int64))
 	}
 	if state == "waiting" {
-		age := now.Sub(submitted)
-		elapsed := "under a minute"
-		for _, unit := range []struct {
-			span  time.Duration
-			label string
-		}{{24 * time.Hour, "day"}, {time.Hour, "hour"}, {time.Minute, "minute"}} {
-			if n := age / unit.span; n >= 1 {
-				elapsed = fmt.Sprintf("%d %s", n, unit.label)
-				if n != 1 {
-					elapsed += "s"
-				}
-				break
-			}
-		}
-		details = append(details, "Waiting "+elapsed)
+		details = append(details, "Waiting "+waitingTime(now.Sub(submitted)))
 	} else {
 		details = append(details, state)
 	}
 	details = append(details, submitted.UTC().Format(time.RFC3339))
 	return inventoryRecord{id, label, strings.Join(details, " · ")}
+}
+
+func waitingTime(age time.Duration) string {
+	elapsed := "under a minute"
+	for _, unit := range []struct {
+		span  time.Duration
+		label string
+	}{{24 * time.Hour, "day"}, {time.Hour, "hour"}, {time.Minute, "minute"}} {
+		if n := age / unit.span; n >= 1 {
+			elapsed = fmt.Sprintf("%d %s", n, unit.label)
+			if n != 1 {
+				elapsed += "s"
+			}
+			break
+		}
+	}
+	return elapsed
 }
 
 // A log entry records a decision on a particular revision. Its linked

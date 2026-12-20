@@ -58,6 +58,12 @@ func (r inventoryReader) applicationReview(ctx context.Context, v *operationPage
 	rev := []string{store, rowTime(program[0], "createdAt").UTC().Format(time.RFC3339Nano)}
 	const prefix = "v1:wholesale:application:"
 	if selection == "" {
+		if v.Stage != "" {
+			return rev, r.applicationStage(ctx, v, account, store, after)
+		}
+		if !filtered && merchant {
+			v.Stage = "all"
+		}
 		var rows []map[string]any
 		if r.applications != nil {
 			rows, v.Next, err = r.applications(ctx, account, v.ID, store, after)

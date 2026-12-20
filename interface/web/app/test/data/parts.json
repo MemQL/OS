@@ -1582,6 +1582,35 @@
               "validation": "search",
               "autofill": "off",
               "hint": "Search by title or product. In the decision log, try an action or reason too. Up to 80 characters."
+            },
+            {
+              "id": "stage",
+              "label": "Stage",
+              "kind": "choice",
+              "required": false,
+              "options": [
+                {
+                  "id": "all",
+                  "label": "All applications"
+                },
+                {
+                  "id": "ready",
+                  "label": "Ready for review"
+                },
+                {
+                  "id": "approved",
+                  "label": "Approved"
+                },
+                {
+                  "id": "rejected",
+                  "label": "Rejected"
+                },
+                {
+                  "id": "revoked",
+                  "label": "Revoked"
+                }
+              ],
+              "does": "selectStage"
             }
           ],
           "actions": [

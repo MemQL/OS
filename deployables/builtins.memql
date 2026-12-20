@@ -189,6 +189,7 @@ builtin deployableSection {
   section string!
   selection string
   after string
+  stage string @description("Optional merchant list filter for applications. Choose ready, approved, rejected or revoked. Omit for the full list and for detail reads.")
   // The Key suffix enables Engine log redaction without making this read a secret operation.
   searchKey string @description("Optional literal text for review or decision lists. Up to 80 characters. Omit on detail reads.")
 }

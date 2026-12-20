@@ -121,7 +121,14 @@
           { "id": "removeReview", "label": "Remove review" }
         ] },
       { "id": "reviewLog", "search": true, "label": "Review decision log", "detail": "Decision record", "relatedSection": "reviews" },
-      { "id": "applications", "label": "Wholesale applications", "detail": "Application review" },
+      { "id": "applications", "label": "Wholesale applications", "detail": "Application review",
+        "stages": [
+          { "id": "all", "label": "All applications" },
+          { "id": "ready", "label": "Ready for review", "oldestFirst": true },
+          { "id": "approved", "label": "Approved" },
+          { "id": "rejected", "label": "Rejected" },
+          { "id": "revoked", "label": "Revoked" }
+        ] },
       { "id": "accessPending", "label": "Pending buyer access checks", "detail": "Application review" },
       { "id": "accessFailed", "label": "Failed buyer access checks", "detail": "Application review" },
       { "id": "wholesale", "label": "Wholesale intake" },
