@@ -7,6 +7,8 @@ import { navigatorAt, catalogue, campaigns, stamp, until, audienceList, audience
 import { explainFields, explainRows, explainStep, type Selection } from "../src/flow/guide";
 import type { Description, Page, Target } from "../src/flow/destinations";
 
+// The installed list projects these outputs, as discovery reports them.
+const audienceRows = { ...audienceList, outputs: ["id", "name", "status", "confirmation"] };
 const audienceRead = {
   ...audienceList,
   id: "audienceById.read",
@@ -27,6 +29,7 @@ const meanings = {
     { value: "required", meaning: "New members wait until they confirm by email" },
   ],
 };
+// The server explains only a task's own fields: a list has no description.
 function presentation(kind: string, component: string, values = true) {
   return {
     kind,
@@ -46,7 +49,7 @@ function presentation(kind: string, component: string, values = true) {
         explanation: "Whether new members confirm by email.",
         ...(values ? { values: meanings.confirmation } : {}),
       },
-    ],
+    ].filter((f) => kind !== "table" || f.field !== "description"),
   };
 }
 const suggest =
@@ -87,7 +90,7 @@ function site(result: ApiAnswer, offers?: (record: boolean, revision: string) =>
           ...campaigns,
           workflows: [],
           tasks: [
-            audienceList,
+            audienceRows,
             named(audienceTask("new")),
             ...(args.recordId ? [audienceRead, named(audienceTask(stamp))] : []),
           ],
@@ -107,6 +110,12 @@ function site(result: ApiAnswer, offers?: (record: boolean, revision: string) =>
   const items = () => [...page.host.querySelectorAll("li[data-item]")].map((r) => r.textContent ?? "");
   const facts = () =>
     [...page.host.querySelectorAll(".mi-facts dt")].map((d) => [d.textContent, d.nextElementSibling?.textContent]);
+  // A note is its own description of the term, after the value and never inside it.
+  const notes = () =>
+    [...page.host.querySelectorAll(".mi-facts dt")].flatMap((d) => {
+      const n = d.nextElementSibling?.nextElementSibling;
+      return n?.matches("dd.mi-note") ? [[d.textContent, n.textContent]] : [];
+    });
   const asked = () => page.api.calls.filter((c) => c.includes("interfaceGuide") && c.includes('action: "ask"'));
   const write = /^(?:mutation |\w+ (?:interfaceLookSet|interfaceOwnChoiceSet|campaignSave\w*)\()/;
   const writes = () => page.api.calls.filter((c) => write.test(c));
@@ -114,6 +123,7 @@ function site(result: ApiAnswer, offers?: (record: boolean, revision: string) =>
     page.host.querySelector<HTMLInputElement | HTMLTextAreaElement>('[name="' + name + '"]')!;
   return {
     ...page,
+    notes,
     saved,
     text,
     items,
@@ -244,6 +254,7 @@ test("MI6 fields add a reference list or inline notes to a permitted record", as
       ],
       "reference list",
     );
+    same(p.notes(), [], "notes with a reference list");
     await p.press("Hide explanations");
     await until("restored", () => JSON.stringify(p.facts()) === JSON.stringify(before));
     component = "notes";
@@ -251,16 +262,20 @@ test("MI6 fields add a reference list or inline notes to a permitted record", as
     ok(p.text().includes("Inline notes"), "notes preview");
     await p.press("Use for this visit");
     await p.at("details");
+    same(p.facts(), before, "values changed by inline notes");
     same(
-      p.facts(),
+      p.notes(),
       [
-        ["Name", "Summer · A short name for the audience."],
-        ["Description", "A note · Who belongs and how they join."],
-        ["Status", "active · Available for new journeys"],
-        ["Confirmation", "required · New members wait until they confirm by email"],
+        ["Name", "A short name for the audience."],
+        ["Description", "Who belongs and how they join."],
+        ["Status", "Available for new journeys"],
+        ["Confirmation", "New members wait until they confirm by email"],
       ],
       "inline notes",
     );
+    await p.press("Hide explanations");
+    await until("restored", () => JSON.stringify(p.facts()) === JSON.stringify(before));
+    same(p.notes(), [], "notes after hiding");
     same(p.writes(), [], "a write");
   } finally {
     await p.stop();
@@ -374,7 +389,7 @@ const described = (views: unknown, record = false) =>
     ...campaigns,
     revision: stamp,
     workflows: [],
-    tasks: [audienceList, audienceTask("new"), ...(record ? [audienceRead, audienceTask(stamp)] : [])],
+    tasks: [audienceRows, audienceTask("new"), ...(record ? [audienceRead, audienceTask(stamp)] : [])],
     views,
   }) as unknown as Description;
 
@@ -423,6 +438,13 @@ test("MI6 fields reject malformed or unshown explanations", async () => {
     ["empty values", each({ values: [] })],
     ["an extra value key", each({ values: [{ value: "active", meaning: "Yes", note: "x" }] })],
     ["no shown field", bad((p) => ({ ...p, fields: p.fields.filter((f) => f.field !== "status") }))],
+    [
+      "a field the task does not permit",
+      bad((p) => ({
+        ...p,
+        fields: [...p.fields, { field: "ownerUserId", label: "Owner", explanation: "Who owns it." }],
+      })),
+    ],
     ["absent", undefined],
   ] as const) {
     same(await ask(fields), ["ask"], "accepted " + label);
@@ -444,11 +466,58 @@ test("MI6 fields reject malformed or unshown explanations", async () => {
   last().panel!.choose("accept");
   same([...saved.keys()], ["campaigns audiences.list "], "accepted key");
   same(backs, 1, "returned");
-  same(
-    api.calls.filter((c) => c.includes('action: "ask"')).length,
-    12,
-    "one request per choice",
-  );
+  const asks = () => api.calls.filter((c) => c.includes('action: "ask"')).length;
+  same(asks(), 13, "one request per choice");
+
+  // A form keeps to its own inputs and their choices.
+  const form = described([{ task: "campaignSaveAudience.create", kind: "form", revision }]);
+  explainFields({
+    api,
+    d: form,
+    target: { app: "campaigns", subject: "audience", task: "campaignSaveAudience.create" },
+    signal: new AbortController().signal,
+    saved,
+    draw: (page) => pages.push(page),
+    back: () => backs++,
+    reread: async () => form,
+    reset: () => {
+      throw Error("reset");
+    },
+  });
+  const valid = presentation("form", "notes");
+  const changed = (field: string, values: unknown) => ({
+    ...valid,
+    fields: valid.fields.map((f) => (f.field === field ? { ...f, values } : f)),
+  });
+  for (const [label, fields] of [
+    ["a value outside its input's choices", changed("status", [{ value: "paused", meaning: "Paused" }])],
+    ["values for a free text input", changed("name", [{ value: "summer", meaning: "Summer" }])],
+  ] as const) {
+    same(await ask(fields), ["ask"], "accepted " + label);
+    same(saved.size, 1, "saved " + label);
+  }
+  same(await ask(valid), ["accept", "keep"], "a valid form proposal");
+  same(asks(), 16, "one request per form choice");
+
+  // An offer that changed while Fleet answered leaves the page as it was.
+  let resets = 0;
+  const moved = described([{ task: "audiences.list", kind: "table", revision: "d".repeat(64) }]);
+  explainFields({
+    api,
+    d,
+    target: tableTarget,
+    signal: new AbortController().signal,
+    saved,
+    draw: (page) => pages.push(page),
+    back: () => backs++,
+    reread: async () => moved,
+    reset: () => resets++,
+  });
+  current = presentation("table", "notes");
+  last().panel!.choose("ask");
+  await until("reset", () => resets === 1);
+  ok(!last().panel!.controls.some(([id]) => id === "accept"), "a proposal for a changed offer");
+  same([...saved.keys()], ["campaigns audiences.list "], "saved for a changed offer");
 });
 
 test("MI6 fields are offered only by a well-formed offer for the drawn view", () => {
@@ -520,13 +589,18 @@ test("MI6 fields drop a saved explanation that no longer matches its offer", () 
       () => {},
       () => {},
     );
+  const note = (rev: string, target = recordTarget) => {
+    const x = draw(rev, target);
+    same(x?.values, { row0: "active" }, "a value changed");
+    return x?.step.facts?.map((f) => f.note);
+  };
   same(
-    draw(revision, { ...recordTarget, record: { recordId: "other", recordType: "audience" } })?.values,
-    { row0: "active" },
+    note(revision, { ...recordTarget, record: { recordId: "other", recordType: "audience" } }),
+    [undefined],
     "applied to another record",
   );
-  same(draw(revision)?.values, { row0: "active · Whether new journeys can use it." }, "applied");
-  same(draw("d".repeat(64))?.values, { row0: "active" }, "applied after the offer changed");
+  same(note(revision), ["Whether new journeys can use it."], "applied");
+  same(note("d".repeat(64)), [undefined], "applied after the offer changed");
   same(saved.size, 0, "kept after the offer changed");
 });
 
@@ -545,6 +619,14 @@ test("MI6 fields drop an explanation after its offer changes", async () => {
     await p.press("Use for this visit");
     await p.at("records");
     ok(p.items()[0]!.includes("Available for new journeys"), "fresh proposal");
+    p.change();
+    await p.press("Refresh");
+    await until("refreshed", () => JSON.stringify(p.items()) === JSON.stringify(before));
+    ok(!p.find("Hide explanations"), "restore control after a refresh");
+    await p.explain();
+    await p.press("Use for this visit");
+    await p.at("records");
+    ok(p.items()[0]!.includes("Available for new journeys"), "fresh proposal after a refresh");
     p.change();
     await p.press("Summer");
     await p.at("record");

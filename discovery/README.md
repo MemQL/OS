@@ -437,7 +437,7 @@ Discovery reads each permitted output's description and choices from the
 operation's own concept, never from another concept and never for a
 secret, internal, server-set or personal field. Tables and record views
 use only the task's outputs, and forms use only person inputs.
-`suggest/fields.go` matches the whole installed description and its
+`interface/suggest/fields.go` matches the whole installed description and its
 choices against reviewed clauses for Campaigns audiences, templates and
 sender identities. Journeys have no field documentation yet. A changed
 declaration withdraws the field until its meaning is reviewed.
@@ -445,14 +445,24 @@ declaration withdraws the field until its meaning is reviewed.
 The model sees the view kind and the reviewed labels and evidence, never
 a value. It chooses brief or detailed explanations, whether to explain
 each value, and inline notes or a reference list. The server writes every
-word. The browser keeps only fields the page draws: a table's row status,
-a record's projected facts and a form's inputs. An inline note follows a
-value or a declared hint. A reference list follows the page's facts. The
-offer revision covers the access scope, the answer, personal appearance,
-the task, the view kind and the evidence. Polls recheck the offer, and the
-browser rechecks it before showing a proposal and again on every drawing.
+word. The browser rejects a proposal that names a field the task does not
+permit or a value outside a form input's choices. It keeps only fields the
+page draws: a table's row status, a record's projected facts and a form's
+inputs. In a table the meaning follows the row's status in its note. On a
+record an inline note is drawn after the value, never inside it, and on a
+form it follows the declared hint. A reference list follows the page's
+facts. A record's explanation can name a documented field the page leaves
+out because its value is empty. The offer revision covers the access
+scope, the answer, personal appearance, the task, the view kind and the
+evidence. Polls recheck the offer, and the browser rechecks it before
+showing a proposal and whenever it draws the page, a refresh included.
 
-`TestDocumentedViews` loads the installed descriptions and checks the
-reviewed views for drift without inference. The browser tests whose names
-start with `MI6 fields` cover the three kinds, malformed proposals, stale
-offers and cancellation. No test measures human comprehension.
+`TestDocumentedViews` checks the reviewed vocabulary against the installed
+descriptions without inference, and `TestFieldTextFitsTheBrowserGrammar`
+keeps every reviewed sentence within what the browser accepts.
+`TestFleetMachineLive` reads an audience's record view and edit form
+through discovery with a simulated worker. It checks their documented
+fields, a poll that names another record and a record saved between
+request and poll. The browser tests whose names start with `MI6 fields`
+cover the three kinds, malformed proposals, stale offers and cancellation.
+No test measures human comprehension.

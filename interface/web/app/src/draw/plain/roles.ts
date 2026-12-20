@@ -116,6 +116,7 @@ function facts({ step, state }: RoleInput): HTMLElement | null {
       value.append(digits);
     } else value.textContent = state.facts![f.id]!;
     row.append(el("dt", undefined, f.label), value);
+    if (f.note) row.append(el("dd", "mi-note", f.note));
     list.append(row);
   }
   return list;

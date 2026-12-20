@@ -330,7 +330,7 @@ export function observeRecords(
   fresh: boolean,
   view: {
     describe: (signal: AbortSignal) => Promise<Description | undefined>;
-    show: (choices: Choice[], next?: string) => void;
+    show: (choices: Choice[], next: string | undefined, checked: Description) => void;
     status: (id?: string) => void;
     denied: () => void;
     failed: (reason?: string) => void;
@@ -367,9 +367,10 @@ export function observeRecords(
           if (signal.aborted) return;
           if (!checked || checked.revision !== current.revision || observedOperation(checked, target) !== operation)
             return view.denied();
-          const snapshot = JSON.stringify(result);
+          // A changed offer redraws the same rows.
+          const snapshot = JSON.stringify([result, checked.views]);
           if (last === snapshot) return;
-          view.show(result.choices, result.next);
+          view.show(result.choices, result.next, checked);
           last = snapshot;
         } catch (error) {
           if (signal.aborted) return;

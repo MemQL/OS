@@ -719,6 +719,8 @@
     font-weight: var(--mi-weight-strong);
   }
 
+  .mi-facts .mi-note { font-weight: var(--mi-weight-regular); }
+
   .mi-fact .mi-code {
     display: inline-block;
     font: inherit;

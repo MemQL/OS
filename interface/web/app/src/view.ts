@@ -126,6 +126,8 @@ export interface Fact {
   format?: "code";
   id: string;
   label: string;
+  /** A short explanation drawn after the value, never part of it. */
+  note?: string;
 }
 
 /** A list of items the flow supplies, with what an empty one reads and each item's actions. */

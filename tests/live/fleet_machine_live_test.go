@@ -23,6 +23,10 @@ import (
 	"github.com/MemQL/OS/interface/suggest"
 )
 
+// The record the field explanation case saves. Neither its id nor its name
+// may reach the model.
+const fieldRecord, fieldName = "lantern7", "Lantern Seven"
+
 func TestFleetMachineLive(t *testing.T) {
 	runtime := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "" {
@@ -52,6 +56,12 @@ func TestFleetMachineLive(t *testing.T) {
 					t.Error("private model input")
 				}
 				data = `{"edit":"g1"}`
+			}
+			if len(req.Messages) == 2 && strings.Contains(req.Messages[0].Content, "documentation for each permitted field") {
+				if strings.Contains(req.Messages[1].Content, fieldRecord) || strings.Contains(req.Messages[1].Content, fieldName) {
+					t.Error("record value in model input")
+				}
+				data = `{"explanation":"detail","values":"each","component":"notes"}`
 			}
 			if len(req.Messages) == 2 && strings.Contains(req.Messages[1].Content, "Classic") {
 				data = `{"edit":"preset-classic"}`
@@ -264,6 +274,7 @@ func runMachine(t *testing.T, runtime string, battery, simulateDelay bool, inspe
 					t.Fatal("stale guide crossed personal revision")
 				}
 				setDensity("roomy")
+				fieldExplanations(t, ctx, owner, must, until)
 				if os.Getenv("BROWSER") != "" {
 					for _, mode := range []string{"phone", "desktop"} {
 						exerciseBrowser(t, ctx, sites, apiHTTP, owner.token, mode, "test/guide.live.ts", func() {}, false)
@@ -329,4 +340,84 @@ func runMachine(t *testing.T, runtime string, battery, simulateDelay bool, inspe
 		}
 	}
 	t.Log("offline, restart and key revocation passed")
+}
+
+// Explain one permitted record and its edit form. A poll that names another
+// record, or that follows a change to the record, gets nothing.
+func fieldExplanations(t *testing.T, ctx context.Context, owner *livePerson, must func(string, fm) fm, until func(string, time.Duration, func() bool)) {
+	t.Helper()
+	save := func(version, name string) {
+		must("campaignSaveAudience", fm{"accountId": "self", "audienceId": fieldRecord, "name": name, "confirmation": "required", "status": "active", "expectedVersion": version})
+	}
+	save("new", fieldName)
+	record := fm{"app": "campaigns", "recordId": fieldRecord, "recordType": "audience"}
+	view := func(selection fm, task string) fm {
+		t.Helper()
+		list, _ := must("appForMe", selection)["views"].([]any)
+		for _, v := range list {
+			if m, ok := v.(map[string]any); ok && m["task"] == task {
+				return m
+			}
+		}
+		t.Fatal("no field view", task)
+		return nil
+	}
+	guide := func(v fm, action, ticket, recordID string) fm {
+		args := fm{"app": "campaigns", "action": action, "goal": "fields", "task": v["task"], "revision": v["revision"], "recordId": recordID, "recordType": "audience"}
+		if ticket != "" {
+			args["ticket"] = ticket
+		}
+		return must("interfaceGuide", args)
+	}
+	if view(fm{"app": "campaigns"}, "audiences.list")["kind"] != "table" {
+		t.Fatal("no table view")
+	}
+	if _, menu := must("appForMe", record)["guide"]; menu {
+		t.Fatal("menu guide on a record answer")
+	}
+	// Discovery documents exactly these fields from the installed declarations.
+	for _, c := range []struct{ task, kind, fields string }{
+		{"audienceById.read", "record", "name description status confirmation"},
+		{"campaignSaveAudience.edit", "form", "name description confirmation status"},
+	} {
+		v := view(record, c.task)
+		if v["kind"] != c.kind {
+			t.Fatal("view kind", c.task, v["kind"])
+		}
+		ticket, _ := guide(v, "ask", "", fieldRecord)["ticket"].(string)
+		if ticket == "" {
+			t.Fatal("field explanation not queued", c.task)
+		}
+		if guide(v, "poll", ticket, "elsewhere")["state"] != "unavailable" {
+			t.Fatal("explanation crossed records", c.task)
+		}
+		until("field explanation", 32*time.Second, func() bool {
+			r := guide(v, "poll", ticket, fieldRecord)
+			if r["state"] == "waiting" {
+				return false
+			}
+			p, _ := r["fields"].(map[string]any)
+			list, _ := p["fields"].([]any)
+			var names []string
+			for _, f := range list {
+				if m, ok := f.(map[string]any); ok {
+					names = append(names, fmt.Sprint(m["field"]))
+				}
+			}
+			if r["state"] != "suggested" || p["kind"] != c.kind || p["component"] != "notes" || strings.Join(names, " ") != c.fields {
+				t.Fatal("invalid field explanation", c.task, r["state"], names)
+			}
+			return true
+		})
+		if guide(v, "poll", ticket, fieldRecord)["state"] != "unavailable" {
+			t.Fatal("field explanation replayed", c.task)
+		}
+	}
+	v := view(record, "audienceById.read")
+	stale, _ := guide(v, "ask", "", fieldRecord)["ticket"].(string)
+	save(formVersion(t, ctx, owner, record, "campaignSaveAudience.edit"), fieldName+" Two")
+	if stale == "" || guide(v, "poll", stale, fieldRecord)["state"] != "unavailable" {
+		t.Fatal("explanation outlived a change to its record")
+	}
+	t.Log("record and form field explanations passed")
 }

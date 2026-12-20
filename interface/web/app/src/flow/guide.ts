@@ -366,17 +366,27 @@ function viewOf(d: Description, task?: string) {
     return;
   return list.find((v) => v.task === task);
 }
-// A table draws each row's status, a record its projected outputs and a
-// form its reviewed inputs.
-const shown = (kind: string, t: Task) =>
-  kind === "table"
-    ? ["status"]
-    : kind === "record"
-      ? (t.outputs ?? []).filter((n) => n !== "id")
-      : (t.inputs ?? []).filter((i) => i.source === "input").map((i) => i.name);
+// A page's view is its task's, or a records page's list. One rule finds it
+// for the offer, the request and the saved choice.
+const viewId = (t: Target) => t.task ?? t.list;
+// A view permits its task's outputs, or a form's person inputs with their
+// choices. Of those a table draws each row's status, a record its
+// projected outputs and a form every input.
+function fieldsFor(kind: string, t: Task): [Map<string, string[] | undefined>, string[]] {
+  const inputs = (t.inputs ?? []).filter((i) => i.source === "input");
+  const outputs = t.outputs ?? [];
+  return kind === "form"
+    ? [new Map(inputs.map((i) => [i.name, i.choices ?? []])), inputs.map((i) => i.name)]
+    : [new Map(outputs.map((n) => [n, undefined])), kind === "table" ? ["status"] : outputs.filter((n) => n !== "id")];
+}
 const sentence = (s: unknown, max: number) =>
   typeof s === "string" && s.length <= max && /^[A-Z][A-Za-z0-9 ,.;:'’()-]*$/.test(s);
-function fieldsOf(value: unknown, kind: string, names: string[]): Fields | undefined {
+function fieldsOf(
+  value: unknown,
+  kind: string,
+  allowed: Map<string, string[] | undefined>,
+  names: string[],
+): Fields | undefined {
   const p = value as Fields & { kind: string };
   if (
     !p ||
@@ -393,6 +403,7 @@ function fieldsOf(value: unknown, kind: string, names: string[]): Fields | undef
         Object.keys(e).length === (e.values ? 4 : 3) &&
         typeof e.field === "string" &&
         /^[a-z][A-Za-z0-9]{0,63}$/.test(e.field) &&
+        allowed.has(e.field) &&
         sentence(e.label, 40) &&
         sentence(e.explanation, 240) &&
         (!e.values ||
@@ -405,6 +416,7 @@ function fieldsOf(value: unknown, kind: string, names: string[]): Fields | undef
                 Object.keys(v).length === 2 &&
                 typeof v.value === "string" &&
                 /^[a-z][a-z0-9_-]{0,31}$/.test(v.value) &&
+                (allowed.get(e.field)?.includes(v.value) ?? true) &&
                 sentence(v.meaning, 120),
             ))),
     )
@@ -429,7 +441,7 @@ function offered(
   enter: () => void,
   restore: () => void,
 ) {
-  const id = kind === "table" ? target.list : target.task;
+  const id = viewId(target);
   const view = viewOf(d, id);
   if (view?.kind !== kind) return;
   const key = keyOf(d, id, target);
@@ -504,14 +516,15 @@ export function explainStep(
     refer(f.label, e);
     return f;
   });
+  // A note is drawn after its value. The value stays exactly as read.
   if (kind === "record")
-    for (const f of step.facts ?? []) {
+    step.facts?.forEach((f, i) => {
       const e = x.chosen?.fields.find((e) => named(e.field) === f.label);
       const value = values[f.id];
-      if (!e || !value) continue;
-      if (notes) out[f.id] = value + " · " + beside(e, value);
+      if (!e || !value) return;
+      if (notes) facts[i] = { ...f, note: beside(e, value) };
       else refer(f.label, e);
-    }
+    });
   return { step: { ...step, actions, facts, fields }, values: out, choose: x.choose };
 }
 
@@ -528,7 +541,7 @@ export function explainFields(o: {
   reset: () => void;
 }) {
   const { d, target, signal } = o;
-  const id = target.task ?? target.list;
+  const id = viewId(target);
   const view = viewOf(d, id);
   const task = d.tasks.find((t) => t.id === id);
   if (!view || !task) return o.back();
@@ -562,7 +575,7 @@ export function explainFields(o: {
         signal,
       );
       if (signal.aborted) return;
-      const chosen = fieldsOf(result?.fields, view!.kind, shown(view!.kind, task!));
+      const chosen = fieldsOf(result?.fields, view!.kind, ...fieldsFor(view!.kind, task!));
       if (!chosen) return again(failed, "Try again");
       const now = await o.reread();
       if (signal.aborted) return;

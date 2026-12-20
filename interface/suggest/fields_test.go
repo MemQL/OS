@@ -2,9 +2,11 @@ package suggest
 
 import (
 	"encoding/json"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf16"
 )
 
 // The installed Campaigns declarations at the time of review.
@@ -176,5 +178,49 @@ func TestFieldResolutionIsClosed(t *testing.T) {
 	}
 	if s, u, _ := none.Question(); s != "" || u != nil {
 		t.Error("no view, no question")
+	}
+}
+
+// The browser accepts only these shapes, in interface/web/app/src/flow/guide.ts.
+// Reviewed text outside them would withdraw every proposal for its view
+// without a sign, so every resolution of every reviewed view must fit.
+func TestFieldTextFitsTheBrowserGrammar(t *testing.T) {
+	sentence := regexp.MustCompile(`^[A-Z][A-Za-z0-9 ,.;:'’()-]*$`)
+	name := regexp.MustCompile(`^[a-z][A-Za-z0-9]{0,63}$`)
+	code := regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
+	fits := func(s string, limit int) bool { return len(utf16.Encode([]rune(s))) <= limit && sentence.MatchString(s) }
+	views := map[[3]string][]Field{}
+	for _, c := range fieldClauses {
+		for _, kind := range c.kinds {
+			key := [3]string{c.app, kind, c.subject}
+			views[key] = append(views[key], Field{Name: c.field, Documentation: c.documentation, Choices: c.values})
+		}
+	}
+	for key, fields := range views {
+		v := NewView(key[0], key[1], key[2], fields)
+		if v == nil || len(v.Fields) != len(fields) {
+			t.Fatal("a reviewed view lost a field", key)
+		}
+		for _, explanation := range fieldEdits["explanation"] {
+			for _, values := range fieldEdits["values"] {
+				for _, component := range fieldEdits["component"] {
+					raw, _ := json.Marshal(map[string]string{"explanation": explanation, "values": values, "component": component})
+					p := v.Resolve(raw)
+					if p == nil || p.Kind != key[1] || len(p.Fields) == 0 || len(p.Fields) > 32 {
+						t.Fatal("unresolved", key, string(raw))
+					}
+					for _, f := range p.Fields {
+						if !name.MatchString(f.Field) || !fits(f.Label, 40) || !fits(f.Explanation, 240) || len(f.Values) > 8 {
+							t.Errorf("%v %s does not fit the browser: %q %q", key, f.Field, f.Label, f.Explanation)
+						}
+						for _, m := range f.Values {
+							if !code.MatchString(m.Value) || !fits(m.Meaning, 120) {
+								t.Errorf("%v %s value does not fit the browser: %q %q", key, f.Field, m.Value, m.Meaning)
+							}
+						}
+					}
+				}
+			}
+		}
 	}
 }

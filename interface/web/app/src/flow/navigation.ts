@@ -623,7 +623,7 @@ export function homeNavigation(
             if (reason === "denied") drafts.clear();
             render(listProblem(problem, reason), entry, mine);
           },
-          show(choices, next) {
+          show(choices, next, checked) {
             if (!live(mine) || waiting) return;
             if (next && entry.cursors?.some((c) => c.cursor === next)) throw Error();
             const page: Page = {
@@ -634,7 +634,7 @@ export function homeNavigation(
             };
             explainRows(
               page,
-              app,
+              checked,
               target,
               visit.layouts,
               () => enter({ ...target, explain: true }, "explain"),
