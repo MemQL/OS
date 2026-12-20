@@ -12,6 +12,7 @@ import (
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/wholesale/decisions"
 	"github.com/MemQL/OS/wholesale/fields"
+	"github.com/MemQL/OS/wholesale/program"
 )
 
 // revealPart is the part that reveals a sealed field. The fields a store
@@ -46,7 +47,7 @@ func guardWrite(ctx context.Context, w *memql.GuardedWrite) error {
 		return denied
 	}
 	switch w.Concept {
-	case applicationConcept, decisions.Concept:
+	case applicationConcept, decisions.Concept, program.Concept:
 		if w.Prior != nil {
 			return errWrittenOnce
 		}

@@ -74,6 +74,9 @@ func (v *operationPage) apply(ctx context.Context, args map[string]any, p *publi
 	if !ok || v.Revision == "" || v.Revision != siteText(args, "revision") {
 		return nil, inventoryDenied
 	}
+	if err := cmd.programInput(op, args); err != nil {
+		return nil, err
+	}
 	field, entry := siteText(args, "field"), siteText(args, "entry")
 	edits := siteText(args, "edits")
 	if edits != "" && (field != "" || entry != "" || (op != "configure" && op != "configureTest")) {
@@ -317,6 +320,13 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 			}
 		}
 		v.fact("From this website in the latest 51 visible submissions", fmt.Sprint(count))
+		if r.merchant(ctx, s) {
+			_, rev, err := r.wholesaleProgram(ctx, v, s, program, nil, "", "", "")
+			if err != nil {
+				return nil, err
+			}
+			revision = append(revision, rev)
+		}
 		caller, ok := auth.AccessFromContext(ctx)
 		if ok && caller != nil && auth.IsClusterOperator(caller.Role) && r.can != nil && r.can("app:wholesale/manage") && status != "archived" {
 			v.change(program, map[bool]string{true: "close", false: "open"}[open], map[bool]string{true: "Close wholesale intake", false: "Open wholesale intake"}[open], "Changes intake for the bound production store. Existing submissions and declared fields are preserved.", "builtin wholesaleSetSettings", map[string]any{"storeId": store, "siteId": id, "applicationsOpen": !open})

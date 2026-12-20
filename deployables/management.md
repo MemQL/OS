@@ -61,6 +61,16 @@ The service reads up to 101 destinations without caching. A list over 100 or rep
 
 The application queue requires both app reads in the same account. Only the store's bound applications appear. The detail view excludes sealed fields and values. A merchant needs create on data and execute on `app:deployables/wholesale` to record an approval, rejection or subsequent revocation of an approval. Cluster operators cannot decide. Decisions are append-only and do not send email, create buyer accounts or grant store access.
 
+### Review terms and track manual follow-up
+
+The same merchant grant lets staff keep versioned terms, a minimum advertised price (MAP) policy and a price sheet in the wholesale section. Save each document as plain text with a short version label. A replacement needs both a new label and changed text. The current text and recent version digests appear in the merchant review. Saving a document leaves the storefront, prices and intake unchanged.
+
+After saving terms and the MAP policy, choose **Require manual verification** to make a staff check a prerequisite for approval. Open a submission, compare the versions to evidence held separately, and choose **Record a manual terms check**. Enter only a non-sensitive case reference. The record preserves both document digests, the staff member and the time. It collects no shopper signature. Changing either document requires a fresh check for pending approvals. Price sheet changes and earlier decisions are independent. **Make verification optional** lifts the requirement and preserves the history.
+
+**Track manual follow-up** enables staff to record a completed or failed contact attempt for a pending terms check or after a decision. Follow up outside the app, then record the outcome using a case reference. Leave names, contact information, links and secrets out of references. The app sends no message and cannot verify delivery. After a failure, retry separately and record the outcome. A later decision or access check can require another follow-up.
+
+Changes are off when `MEMQL_GENERATED_CHANGES` is off. Keep this reader and the wholesale decision handler together on all nodes. An older handler would ignore the manual approval rule. Reopen a stale review to see the latest store binding, documents and actions before trying again.
+
 ### Find applications by stage
 
 Open **Wholesale applications**. **All applications** keeps the original newest-first list and access to older pages. Merchants with the decision grant can choose a **Stage**. **Ready for review** lists undecided submissions oldest first with their wait at the last read. **Approved**, **Rejected** and **Revoked** show the latest submissions first. An approval and a verified grant of buyer access are separate facts.

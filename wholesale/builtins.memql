@@ -43,5 +43,22 @@ builtin wholesaleRevealApplicationField {
 builtin wholesaleRecordDecision {
   applicationId string!
   transition string!
+  programRevision string @description("The exact merchant program and manual evidence shown in a generated review.")
   expectedPosition string @description("The reviewed next position in the application log. Required for buyer access outcomes and retries.")
+}
+
+@executor("integration.wholesale.updateProgram")
+@args(profile="object")
+@requiresCapability("execute", "app:deployables/wholesale")
+@description("Append the reviewed merchant action. Checking external evidence is a manual decision prerequisite only. No shopper signature, provider write or message is created.")
+builtin wholesaleUpdateProgram {
+  accountId string!
+  siteId string!
+  storeId string!
+  applicationId string
+  operation string!
+  programRevision string!
+  versionKey string
+  documentKey string
+  evidenceKey string
 }
