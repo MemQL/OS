@@ -191,6 +191,12 @@ func TestCustomDomainLive(t *testing.T) {
 	if rows := one(owner, "query customDomainsForSite", map[string]any{"siteId": siteID}); bare(rows["id"]) != short || rows["status"] != "pending_dns" {
 		t.Fatalf("after the refusals, the site's bindings: %v", rows)
 	}
+	// While the binding waits for DNS, its Domains page names the command that
+	// shows the ownership value, and never holds the value.
+	pending := one(owner, "builtin deployableSection", map[string]any{"siteId": siteID, "accountId": "self", "section": "domains"})
+	if facts := fmt.Sprint(pending["facts"]); !strings.Contains(facts, "os-deploy domain --id "+short+" ") || strings.Contains(facts, token) {
+		t.Fatalf("the Domains page reads %s", facts)
+	}
 	if rows, err := exec(developer, "query customDomainsForSite", map[string]any{"siteId": siteID}); err == nil && len(rows) != 0 {
 		t.Fatalf("a developer reads the instance's bindings: %v", rows)
 	}

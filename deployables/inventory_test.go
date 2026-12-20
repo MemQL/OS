@@ -201,11 +201,12 @@ func TestGeneratedDiagnostics(t *testing.T) {
 		}
 		return string(data)
 	}
-	if strings.Contains(read("domains"), "edge.example.test") || strings.Contains(read("history"), "Upstream revision") {
+	if strings.Contains(read("domains"), "edge.example.test") || strings.Contains(read("domains"), "os-deploy") || strings.Contains(read("history"), "Upstream revision") {
 		t.Fatal("restricted diagnostic")
 	}
 	r.can = func(string) bool { return true }
-	for _, x := range []string{"_memql-verify.www.example.test", "CNAME", "edge.example.test", "01 Apr 2025", "Check the routing"} {
+	// The page never holds the ownership value: it names the command that shows it.
+	for _, x := range []string{"_memql-verify.www.example.test", "CNAME", "edge.example.test", "01 Apr 2025", "Check the routing", "os-deploy domain --id foo "} {
 		if !strings.Contains(read("domains"), x) {
 			t.Fatal(x)
 		}
@@ -215,7 +216,7 @@ func TestGeneratedDiagnostics(t *testing.T) {
 	domain["status"] = "live"
 	domain["issuedAt"] = "2025-04-02T10:00:00Z"
 	delete(domain, "failureReason")
-	if data := read("domains"); !strings.Contains(data, "02 Apr 2025") || strings.Contains(data, "CNAME") {
+	if data := read("domains"); !strings.Contains(data, "02 Apr 2025") || strings.Contains(data, "CNAME") || strings.Contains(data, "os-deploy") {
 		t.Fatal("live certificate history")
 	}
 	if data := read("history"); !strings.Contains(data, `"watch":true`) || !strings.Contains(data, "Upstream revision") || !strings.Contains(data, "Different") {

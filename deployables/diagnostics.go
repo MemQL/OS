@@ -76,6 +76,10 @@ func (v *operationPage) domainReport(ctx context.Context, d map[string]any) {
 	for _, record := range records {
 		if record.Kind == "TXT" {
 			v.fact("Ownership TXT name", record.Name)
+			// The reader holds the grant customDomainDNSGuidance requires.
+			if key := strings.TrimPrefix(siteText(d, "id"), CustomDomainConcept+":"); inventoryID.MatchString(key) {
+				v.fact("Ownership TXT value", "Run os-deploy domain --id "+key+" to show it.")
+			}
 			continue
 		}
 		if len(targets) < 8 {
