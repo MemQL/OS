@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -24,10 +25,10 @@ import (
 // behaviourFolders are the folders they are made of: the packages, the two
 // small packages those use, and the test that runs the browser's part in a
 // browser. A folder's own Go files belong to it and nothing below it does:
-// the page under interface/web/app is not theirs. Every package of this
-// repository they import is in the list, so nothing else reaches them
-// through another package. A package they come to need is added here on
-// purpose, and is then held to the same rule.
+// the page under interface/web/app is not theirs, to import or to embed.
+// Every package of this repository they import is in the list, so nothing
+// else reaches them through another package. A package they come to need is
+// added here on purpose, and is then held to the same rule.
 var behaviourFolders = []string{
 	"interface/access",
 	"interface/action",
@@ -51,7 +52,7 @@ const thisRepository = "github.com/MemQL/OS"
 // tool, which answers for one system at a time: part of them is built only
 // for a browser.
 func TestInterfaceBehaviourStandsAlone(t *testing.T) {
-	problems, err := behaviourImports(os.DirFS("../.."), behaviourFolders)
+	problems, err := behaviourProblems(os.DirFS("../.."), behaviourFolders)
 	if err != nil {
 		t.Fatalf("read the behaviour packages: %v", err)
 	}
@@ -86,6 +87,7 @@ func TestTheBehaviourRuleCatchesWhatItIsFor(t *testing.T) {
 		{"an app", "interface/web/a.go", file("github.com/MemQL/OS/campaigns"), "imports github.com/MemQL/OS/campaigns:"},
 		{"the repository's root", "interface/web/a.go", file("github.com/MemQL/OS"), "imports github.com/MemQL/OS:"},
 		{"a folder whose name only begins the same", "interface/web/a.go", file("github.com/MemQL/OS/interface/cached"), "imports github.com/MemQL/OS/interface/cached:"},
+		{"a path written with an escape", "interface/web/a.go", file(`github.com/MemQL/\x4fS/interface/screen`), "imports github.com/MemQL/OS/interface/screen:"},
 		{"a test", "interface/cache/a_test.go", file("github.com/MemQL/OS/interface/screen"), "interface/cache/a_test.go imports"},
 		{"a file for the browser", "interface/web/a_js.go", file("github.com/MemQL/OS/interface/screen"), "interface/web/a_js.go imports"},
 		{"a file below one of its folders", "interface/web/app/source.go", file("github.com/MemQL/OS/interface/screen"), ""},
@@ -97,7 +99,57 @@ func TestTheBehaviourRuleCatchesWhatItIsFor(t *testing.T) {
 				"interface/web/web.go":     file("github.com/MemQL/OS/interface/cache"),
 				tc.path:                    tc.file,
 			}
-			problems, err := behaviourImports(tree, folders)
+			problems, err := behaviourProblems(tree, folders)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.want == "" {
+				if len(problems) != 0 {
+					t.Fatalf("want no problem, got %q", problems)
+				}
+				return
+			}
+			if len(problems) != 1 || !strings.Contains(problems[0], tc.want) {
+				t.Fatalf("want one problem holding %q, got %q", tc.want, problems)
+			}
+		})
+	}
+}
+
+// TestTheBehaviourRuleCatchesEmbeddedFiles runs the check on files that
+// embed a file of their own folder and on files that embed what lies below
+// it, where the page is.
+func TestTheBehaviourRuleCatchesEmbeddedFiles(t *testing.T) {
+	file := func(line string) *fstest.MapFile {
+		src := "package x\n\nimport \"embed\"\n\n// It has no //go:embed app line.\n" + line + "\nvar files embed.FS\n"
+		return &fstest.MapFile{Data: []byte(src)}
+	}
+	for _, tc := range []struct {
+		name string
+		path string
+		file *fstest.MapFile
+		want string // a phrase the one problem must hold; "" means no problem
+	}{
+		{"a file of its own folder", "interface/web/a.go", file("//go:embed run.html"), ""},
+		{"the page below it", "interface/web/a.go", file("//go:embed app"), "embeds app:"},
+		{"the page with its hidden files", "interface/web/a.go", file("//go:embed all:app"), "embeds all:app:"},
+		{"a file of the page", "interface/web/a.go", file("//go:embed app/page.html"), "embeds app/page.html:"},
+		{"a name in quotes", "interface/web/a.go", file(`//go:embed "app"`), "embeds app:"},
+		{"a pattern", "interface/web/a.go", file("//go:embed *"), "embeds *:"},
+		{"the second name on a line", "interface/web/a.go", file("//go:embed run.html app"), "embeds app:"},
+		{"a test", "interface/web/a_test.go", file("//go:embed app"), "interface/web/a_test.go embeds"},
+		{"a file below one of its folders", "interface/web/app/source.go", file("//go:embed src"), ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tree := fstest.MapFS{
+				"interface/cache/cache.go":     {Data: []byte("package cache\n")},
+				"interface/web/web.go":         {Data: []byte("package web\n")},
+				"interface/web/run.html":       {},
+				"interface/web/app/page.html":  {},
+				"interface/web/app/src/app.ts": {},
+				tc.path:                        tc.file,
+			}
+			problems, err := behaviourProblems(tree, []string{"interface/cache", "interface/web"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -121,7 +173,7 @@ func TestTheBehaviourRuleNeedsEveryFolder(t *testing.T) {
 		"interface/cache/cache.go": {Data: []byte("package cache\n")},
 		"interface/web/notes.md":   {Data: []byte("import \"github.com/MemQL/OS/interface/screen\"\n")},
 	}
-	problems, err := behaviourImports(tree, []string{"interface/cache", "interface/web", "interface/gone"})
+	problems, err := behaviourProblems(tree, []string{"interface/cache", "interface/web", "interface/gone"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,10 +188,11 @@ func TestTheBehaviourRuleNeedsEveryFolder(t *testing.T) {
 	}
 }
 
-// behaviourImports reads every Go file directly in folders and returns each
-// import of a package of this repository that is not one of them, and each
-// folder that holds no Go file.
-func behaviourImports(root fs.FS, folders []string) ([]string, error) {
+// behaviourProblems reads every Go file directly in folders and returns each
+// import of a package of this repository that is not one of them, each
+// embedded name that is not a file of the folder itself, and each folder
+// that holds no Go file.
+func behaviourProblems(root fs.FS, folders []string) ([]string, error) {
 	var problems []string
 	for _, dir := range folders {
 		entries, err := fs.ReadDir(root, dir)
@@ -162,8 +215,21 @@ func behaviourImports(root fs.FS, folders []string) ([]string, error) {
 			}
 			files++
 			for _, spec := range parsed.Imports {
-				if imported := strings.Trim(spec.Path.Value, "\"`"); outsideBehaviour(imported, folders) {
+				imported, err := strconv.Unquote(spec.Path.Value)
+				if err != nil {
+					return nil, fmt.Errorf("%s: import %s: %w", path, spec.Path.Value, err)
+				}
+				if outsideBehaviour(imported, folders) {
 					problems = append(problems, fmt.Sprintf("%s imports %s: the interface's behaviour packages are built from nothing else in this repository", path, imported))
+				}
+			}
+			for _, name := range embedded(src) {
+				// Only a file of the folder itself passes. A folder, a
+				// pattern or a path into a folder below could take in the
+				// page, so each is a problem whatever it matches today.
+				info, err := fs.Stat(root, dir+"/"+name)
+				if err != nil || info.IsDir() || strings.Contains(name, "/") {
+					problems = append(problems, fmt.Sprintf("%s embeds %s: the interface's behaviour packages embed only a file of their own folder", path, name))
 				}
 			}
 		}
@@ -172,6 +238,22 @@ func behaviourImports(root fs.FS, folders []string) ([]string, error) {
 		}
 	}
 	return problems, nil
+}
+
+// embedded returns each name the //go:embed lines of a Go file give. Such a
+// line begins with the directive, as the Go tool reads it.
+func embedded(src []byte) []string {
+	var names []string
+	for _, line := range strings.Split(string(src), "\n") {
+		rest, directive := strings.CutPrefix(strings.TrimSpace(line), "//go:embed")
+		if !directive || rest == "" || rest[0] != ' ' && rest[0] != '\t' {
+			continue
+		}
+		for _, name := range strings.Fields(rest) {
+			names = append(names, strings.Trim(name, "\"`"))
+		}
+	}
+	return names
 }
 
 // outsideBehaviour reports whether the import path is a package of this
