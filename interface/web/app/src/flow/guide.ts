@@ -60,8 +60,9 @@ function ordered(items: Choice[], subject: string, offer: Offer) {
   return items.map((c) => (groups.includes(c) ? queue.shift()! : c));
 }
 
-// Decorate the kinds and pages that hold tasks only, each by the one
-// presented subject it holds. Keep every count, destination and accessible
+// Decorate the kinds and pages that hold tasks only. An entry whose tasks
+// span several documented subjects is grouped under the first of them and
+// explained by all of them. Keep every count, destination and accessible
 // action label. Pages of workflows alone stay in their original slots.
 function explain(items: Choice[], offer: Offer, value: unknown) {
   const p = value as Presentation;
@@ -91,24 +92,24 @@ function explain(items: Choice[], offer: Offer, value: unknown) {
       return;
     entries.set(g.subject, g);
   }
-  const held = (c: Choice) => c.subjects?.filter((s) => entries.has(s)) ?? [];
+  const held = (c: Choice) => c.subjects?.filter((s) => entries.has(s)).map((s) => entries.get(s)!) ?? [];
   const slots = items.filter((c) => held(c).length);
-  if (slots.some((c) => held(c).length > 1) || new Set(slots.flatMap(held)).size !== entries.size) return;
-  const entry = (c: Choice) => entries.get(held(c)[0]!)!;
-  const labels = [...new Set(slots.map((c) => entry(c).group))];
-  const sorted = labels.flatMap((label) => slots.filter((c) => entry(c).group === label));
+  if (new Set(slots.flatMap(held)).size !== entries.size) return;
+  const group = (c: Choice) => held(c)[0]!.group;
+  const sorted = [...new Set(slots.map(group))].flatMap((label) => slots.filter((c) => group(c) === label));
   const facts: [string, string][] = [];
   const details: [string, string][] = [];
   let i = 0;
   const choices = items.map((c) => {
     if (!slots.includes(c)) return c;
     const link = sorted[i++]!;
-    const { group, explanation } = entry(link);
-    details.push([group + " · " + link.label, explanation]);
+    const said = held(link);
+    const explanation = said.map((g) => g.explanation).join(" · ");
+    for (const g of said) details.push([g.group + " · " + link.label, g.explanation]);
     if (p.component === "facts") facts.push([link.label, explanation]);
     return {
       ...link,
-      mark: group,
+      mark: group(link),
       note: p.component === "notes" ? [link.note, explanation].filter(Boolean).join(" · ") : link.note,
     };
   });

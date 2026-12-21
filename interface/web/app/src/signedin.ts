@@ -22,7 +22,7 @@ import { makeFlow,show, type Flow } from "./flow/flow";
 import apps from "memql:routes";
 import { GENERATED_STEPS, generatedLoader, generatedRuntime, type LoadGenerated } from "./flow/load-generated";
 import type { OwnerPort } from "./flow/owner-settings";
-import type { Trail, LoadActions } from "./flow/navigation";
+import type { Trail, LoadBundle } from "./flow/navigation";
 import * as address from "./flow/address";
 import { HOME_STEPS, accountIdOf, homeFlow } from "./flow/home";
 import { SANDBOX_STEPS, readSandboxLink, sandboxFlow } from "./flow/sandbox";
@@ -58,7 +58,8 @@ export interface SignedInDeps {
   welcome?: WelcomePort;
   /** The generated app module, loaded on demand from this same origin. */
   loadGenerated?: LoadGenerated;
-  loadActions?: LoadActions;
+  /** The workspace's later bundles, loaded on demand from this same origin. */
+  loadBundle?: LoadBundle;
   loadWorkspace?:(address:string)=>Promise<typeof import("./flow/navigation")>;
 }
 
@@ -598,7 +599,7 @@ export function startSignedIn(
         },
         new Map(apps.map(a => [a.screen.split("/")[0]!, { inventory: a.inventory, open: goTo(a.path) }] as const))
           .set("/look",{inventory:"",open:goTo("/look")}).set("/screens",{inventory:"",open:goTo("/screens")}),
-        saved=>{returning=saved},trail,deps.loadActions,owners,
+        saved=>{returning=saved},trail,deps.loadBundle,owners,
         // A workspace address opens its own screen.
         !trail && /^\/apps(\/|$)/.test(path) ? place : undefined) :
         show(deps.way, host, view, flow, options);

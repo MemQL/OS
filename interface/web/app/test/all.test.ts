@@ -40,7 +40,6 @@ import "./coverage.test";
 import "./plain.select.test";
 import "./look.test";
 import "./palette.test";
-import "./welcome.views.test";
 import "./welcome.house.test";
 import "./welcome.start.test";
 import "./welcome.signedin.test";
@@ -64,9 +63,13 @@ await fetch("/result", {
   body: JSON.stringify({ results }),
 });
 import "./ownership.test";
-// The kinds and pages of an app, walked by their addresses.
-import "./places.test";
-// Last: the addresses' walks, reloads and returns first wait until the
-// browser allows their history changes, and nothing after them waits.
+// The welcome's views change no history: in their ten seconds, the window
+// in which the browser counts the changes above comes to its end.
+import "./welcome.views.test";
+// Then the addresses' walks, reloads and returns, which first wait until
+// the browser allows their history changes, should it not yet.
 import "./address.test";
 import "./addresses.test";
+// Last: the kinds and pages of an app, walked by their addresses, in what
+// the browser still allows after the addresses' changes.
+import "./places.test";

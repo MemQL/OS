@@ -239,6 +239,32 @@ test("MI4 Identity directory and Home use the same generated assignments, withou
     await page.stop();
   }
 });
+test("MI7 owner settings that could not load open on Try again, asked at an address of their own", async () => {
+  const asked: string[] = [];
+  const app = offer(ownerTask("transfer", "instance", true));
+  const page = navigatorAt(
+    { myApps: () => catalogue([app]), appForMe: () => described(app, app.tasks) },
+    async (body) => (body.action === "settings" ? { revision: app.ownerRevision, instance: true } : undefined),
+    undefined,
+    undefined,
+    undefined,
+    (address) => {
+      if (address.startsWith("/ownership.js")) asked.push(address);
+      return address === "/ownership.js" ? Promise.reject(new Error("offline")) : import(address);
+    },
+  );
+  try {
+    await page.press("Identity");
+    await page.press("Ownership");
+    await page.at("problem");
+    await page.press("Try again");
+    await page.at("ownership");
+    ok(page.find("Reviewed transfer"), "the owner's offer");
+    same(asked, ["/ownership.js", "/ownership.js?retry=1"], "the second load, at an address of its own");
+  } finally {
+    await page.stop();
+  }
+});
 test("MI4 consent, cancel and revoke during review preserve the assignment", async () => {
   const page = settingsAt(
     { instance: true, choose: true },

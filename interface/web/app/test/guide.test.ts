@@ -2,7 +2,7 @@
 // history as other generated steps.
 import { test, ok, same } from "./harness";
 import { later, rows, settled, type ApiAnswer } from "./fakes";
-import { navigatorAt, catalogue, campaigns, declared, stamp, listTask, until } from "./signedin.test";
+import { navigatorAt, catalogue, campaigns, declared, stamp, listTask, until, summary } from "./signedin.test";
 
 function guideFixture(result: ApiAnswer, enabled = true, documented = false) {
   let revision = stamp;
@@ -428,6 +428,67 @@ test("MI6 docs group related actions without changing their targets", async () =
     await p.press("Journeys");
     await p.at("actions");
     ok(p.host.textContent!.includes("Journey"), "unchanged destination");
+  } finally {
+    await p.stop();
+  }
+});
+
+// Kits are a kind, and a page lists the files made from kits beside a task
+// of the kits: that page carries the tasks of both documented subjects.
+test("MI7 docs explain an entry that carries the tasks of two documented subjects", async () => {
+  const branding = summary("branding", "Branding");
+  const task = (id: string, subject: string, intent: string, effect: string) =>
+    ({ id, operation: id.split(".")[0], channel: "builtin", subject, intent, effect, inputs: [] });
+  const tasks = [
+    task("brandKitList.list", "brand kit", "list", "List brand kits."),
+    task("brandKitResolve.read", "brand kit", "read", "Read a brand kit."),
+    task("brandKitResolve.default", "brand kit", "default", "Show the account's default kit."),
+    task("brandOutputList.list", "brand outputs", "list", "List the files made from a kit."),
+  ];
+  const kits = { subject: "brand kit", group: "Kits", explanation: "Browse active kits, including the account default." };
+  const files = { subject: "brand outputs", group: "Files", explanation: "Find the files made from a kit for each platform." };
+  const p = navigatorAt({
+    myApps: catalogue([branding]),
+    appForMe: () =>
+      rows({
+        version: 1,
+        scope: stamp,
+        revision: stamp,
+        app: {
+          ...branding,
+          kinds: [{ id: "kit", name: "brand kit", plural: "brand kits", list: "brandKitList.list", read: "brandKitResolve.read" }],
+          pages: [{ id: "default", name: "Default kit", tasks: ["brandKitResolve.default", "brandOutputList.list"] }],
+          tasks,
+          workflows: [],
+        },
+        guide: { documented: true, revision: stamp, goals: ["explore"], candidates: { explore: ["brand kit", "brand outputs"] } },
+      }),
+    interfaceGuide: (args) =>
+      args.action === "ask"
+        ? rows({ state: "waiting", ticket: "77" })
+        : rows({ state: "suggested", presentation: { heading: "Kits and files", component: "notes", groups: [kits, files] } }),
+  });
+  const items = () => [...p.host.querySelectorAll("li[data-item]")].map((i) => i.textContent!);
+  try {
+    await p.press("Branding");
+    await p.at("app");
+    const labels = [...p.host.querySelectorAll("li[data-item] .mi-item-label")].map((l) => l.textContent);
+    same(labels, ["Brand kits", "Default kit"], "the kind, then the page");
+    await p.press("Compare layouts");
+    await p.press("Explain and group actions");
+    await until("the proposal", () => !!p.find("Use for this visit") || !!p.find("Try again"));
+    ok(p.find("Use for this visit"), "the explanation was refused for an entry of two documented subjects");
+    for (const said of ["Kits · Brand kits", "Kits · Default kit", "Files · Default kit", kits.explanation, files.explanation])
+      ok(p.host.textContent!.includes(said), "the proposal leaves out " + said);
+    await p.press("Use for this visit");
+    await p.at("app");
+    const [kind, page] = items();
+    ok(kind!.includes("Kits") && kind!.includes(kits.explanation) && !kind!.includes(files.explanation), "the kind's group and note");
+    ok(page!.includes("Kits") && !page!.includes("Files"), "the page's group: that of its first subject");
+    ok(page!.includes(kits.explanation) && page!.includes(files.explanation), "the page's note: both explanations");
+    await p.press("Default kit");
+    await p.at("actions");
+    same(location.pathname, "/apps/branding/default", "the page's own address");
   } finally {
     await p.stop();
   }

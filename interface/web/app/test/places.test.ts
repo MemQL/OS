@@ -1,12 +1,14 @@
 // An app is organised by its kinds of object and its own pages. Its screen
 // lists them, each kind's screen opens on its list with its other tasks
-// below, and each page shows its tasks and workflows. Every task and
-// workflow is reached through exactly one of them, and each has an address
-// of its own.
+// below, and each page shows its tasks and workflows. Each task and
+// workflow sits behind one of them, at an address of its own.
 import { test, ok, same } from "./harness";
-import { rows } from "./fakes";
+import { fakeApi, rows } from "./fakes";
 import { allowance } from "./allowance";
-import { navigatorAt, catalogue, described, summary, listTask, audienceList, until, appOffer, fieldInput } from "./signedin.test";
+import { navigatorAt, catalogue, described, summary, listTask, audienceList, until, appOffer, fieldInput, stamp } from "./signedin.test";
+import { describe, destination } from "../src/flow/actions";
+import { addressOf } from "../src/flow/address";
+import { checks, type Target } from "../src/flow/destinations";
 
 const here = () => location.pathname + location.search;
 const refusal = { kind: "refused", code: "PermissionDenied", reference: "" } as const;
@@ -90,8 +92,9 @@ const listed = (host: HTMLElement) =>
 const controls = (host: HTMLElement) =>
   [...host.querySelectorAll("li[data-item] button")].map((b) => b.getAttribute("aria-label") ?? "");
 
-for (const turn of ["", ", still"])
-  test("MI7 kinds and pages wait until the browser allows their history changes" + turn, () => allowance(199));
+// The screens below change history 72 times in all. They wait only when
+// the browser would not allow that many now.
+test("MI7 kinds and pages wait until the browser allows their history changes", () => allowance(72));
 
 test("MI7 an app's screen lists its kinds by their plural and its pages by their names, as offered", async () => {
   for (const [who, person, expected] of [
@@ -204,12 +207,22 @@ test("MI7 a kind's screen opens on its list, with the kind's other tasks below i
     same(here(), "/apps/campaigns/template/a2?account=self", "a record's address");
     await p.press("Back");
     await p.at("records");
-    await p.press("Back");
-    await p.press("Senders");
-    await p.at("records");
-    same(here(), "/apps/campaigns/sender?account=self", "another kind's address");
-    same(listed(p.host), ["News desk"], "its stand-in rows, and nothing else");
-    same(p.host.querySelector('[data-role="title"]')?.textContent, "Select a sender", "its title");
+    // Each other kind's screen is its list too, read through the list's own
+    // operation: the stand-in's rows, and nothing else.
+    for (const [kind, label, operation, shown] of [
+      ["audience", "Audiences", "audiences", ["Summer"]],
+      ["sender", "Senders", "senderIdentitiesForAccount", ["News desk"]],
+      ["journey", "Journeys", "journeys", ["Welcome"]],
+    ] as const) {
+      await p.press("Back");
+      await p.press(label);
+      await p.at("records");
+      same(here(), "/apps/campaigns/" + kind + "?account=self", label + ": the kind's address");
+      await until(label + ": its rows", () => listed(p.host).length > 0);
+      same(listed(p.host), shown, label + ": its stand-in rows, and nothing else");
+      same(p.host.querySelector('[data-role="title"]')?.textContent, "Select " + (kind === "audience" ? "an " : "a ") + kind, label + ": its title");
+      ok(p.api.calls.some((c) => c.startsWith("query " + operation + "(")), label + ": its list was not read");
+    }
   } finally {
     await p.stop();
   }
@@ -298,57 +311,47 @@ test("MI7 a page shows its tasks and workflows, and each has an address", async 
   }
 });
 
-test("MI7 every task and workflow of an answer is reached through exactly one kind or page", async () => {
-  const p = campaignsAt(owner);
+// The app's screen, each of its kinds and pages, and their changes with
+// consequences, as the answer gives them, with no page drawn: each task and
+// workflow is behind one entry, at an address that names it.
+test("MI7 one kind or page of an app leads to each of its tasks and workflows, and no other does", async () => {
+  const a = await describe(checks, fakeApi({ appForMe: answer(owner.tasks, owner.workflows) }), "campaigns", stamp);
+  ok(a, "the answer");
   const reached: string[] = [];
-  const last = () => decodeURIComponent(location.pathname.split("/").at(-1)!);
-  try {
-    await p.press("Campaigns");
-    await p.at("app");
-    for (const entry of listed(p.host)) {
-      await p.press(entry);
-      await until("the screen of " + entry, () => ["records", "actions"].includes(p.host.dataset.step ?? ""));
-      if (p.host.dataset.step === "records") {
-        // The kind's list is its screen, read through the list's own operation.
-        const kind = kinds.find((k) => location.pathname === "/apps/campaigns/" + k.id);
-        const list = owner.tasks.find((t) => t.id === kind?.list);
-        ok(list, entry + ": a list of no kind");
-        await until(entry + " read", () => p.api.calls.some((c) => c.startsWith("query " + list.operation + "(")));
-        reached.push(list.id);
-      }
-      const screen = here();
-      for (const [label, control] of listed(p.host).map((l, i) => [l, controls(p.host)[i]!] as const)) {
-        if (control.startsWith("Open: ") && label !== "Changes with consequences") continue;
-        await p.press(label);
-        await until("left " + screen, () => here() !== screen);
-        if (label === "Changes with consequences") {
-          await p.at("consequences");
-          const careful = here();
-          for (const change of listed(p.host)) {
-            await p.press(change);
-            await until("left " + careful, () => here() !== careful);
-            reached.push(last());
-            history.back();
-            await until("back at " + careful, () => here() === careful && p.host.dataset.step === "consequences");
-          }
-        } else reached.push(last());
-        history.back();
-        await until("back at " + screen, () => here() === screen && !!p.find(label));
-      }
-      history.back();
-      await p.at("app");
+  const last = (t: Target) => decodeURIComponent(addressOf(t, "self").split("?")[0]!.split("/").at(-1)!);
+  const app = destination(a, { app: "campaigns" });
+  same(app?.step, "app", "the app's screen");
+  for (const entry of app!.choices!) {
+    const screen = destination(a, entry.target);
+    ok(screen, entry.label + ": no screen");
+    ok(["records", "actions"].includes(screen.step), entry.label + ": the screen of a kind or page");
+    if (screen.step === "records") {
+      // A kind's screen is drawn from the list the kind names; the test of
+      // each kind's screen above sees that list read and its rows drawn.
+      const kind = kinds.find((k) => k.id === entry.target.place);
+      const list = owner.tasks.find((t) => t.id === kind?.list);
+      ok(list, entry.label + ": a list of no kind");
+      same(entry.target.list, list.id, entry.label + ": the list its screen reads");
+      reached.push(list.id);
     }
-    same(
-      [...reached].sort(),
-      [...owner.tasks, ...owner.workflows].map((x) => x.id).sort(),
-      "each task and workflow, reached once",
-    );
-  } finally {
-    await p.stop();
+    for (const item of (screen.step === "records" ? screen.more : screen.choices) ?? []) {
+      if (!item.target.sensitive) {
+        reached.push(last(item.target));
+        continue;
+      }
+      const careful = destination(a, item.target);
+      same(careful?.step, "consequences", entry.label + ": its changes with consequences");
+      for (const change of careful!.choices!) reached.push(last(change.target));
+    }
   }
+  same(
+    [...reached].sort(),
+    [...owner.tasks, ...owner.workflows].map((x) => x.id).sort(),
+    "each task and workflow, reached once",
+  );
 });
 
-test("MI7 kind and page addresses survive a reload, Back and Forward, and open in a new tab", async () => {
+test("MI7 a kind and a page come back from their addresses alone, and Back and Forward move between them", async () => {
   const app = "/apps/campaigns?account=self";
   const kind = "/apps/campaigns/template?account=self";
   const page = "/apps/campaigns/delivery?account=self";
@@ -399,7 +402,7 @@ test("MI7 kind and page addresses survive a reload, Back and Forward, and open i
   }
 });
 
-test("MI7 a kind or page the person is not offered gets the not-available answer", async () => {
+test("MI7 an address naming nothing the person can open there, offered elsewhere or not at all, gets one answer", async () => {
   const answers: string[] = [];
   for (const address of [
     "/apps/campaigns/journey?account=self",

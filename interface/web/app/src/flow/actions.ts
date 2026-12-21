@@ -74,12 +74,20 @@ function listOf(a: Description, k?: Kind) {
 
 // An address names a kind or page, and a record by its kind: find them in
 // the answer, with the list the kind is drawn from. A kind's list has no
-// address of its own, and a record none without its kind's list.
+// address of its own, and a record none without its kind's list. A task
+// named without its place, as the account switch is, is on no screen unless
+// a kind or page of the answer holds it.
 export function located(a: Description, t: Target): Target | undefined {
   const place = t.place ?? (t.task && !t.protected ? holder(a, t.task) : undefined);
   const k = a.kinds?.find((k) => k.id === place);
   const list = listOf(a, k);
-  if ((t.record && !list) || (t.task && t.task === list) || (place && !k && !a.pages?.some((p) => p.id === place))) return;
+  if (
+    (t.record && !list) ||
+    (t.task && t.task === list) ||
+    (t.task && !t.protected && !place) ||
+    (place && !k && !a.pages?.some((p) => p.id === place))
+  )
+    return;
   return { ...t, place, list };
 }
 

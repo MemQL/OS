@@ -88,7 +88,7 @@ function pageAt(
   hash: string,
   refreshes: Result<Session>[],
   api: SignedInDeps["api"],
-  o: { ownership?: SignedInDeps["identity"]["ownership"]; before?: (screen: string) => Result<unknown>; way?: WayToDraw; lookNames?: SignedInDeps["lookNames"]; loadGenerated?: SignedInDeps["loadGenerated"]; loadWorkspace?:SignedInDeps["loadWorkspace"]; own?: boolean; welcome?: WelcomePort } = {},
+  o: { ownership?: SignedInDeps["identity"]["ownership"]; before?: (screen: string) => Result<unknown>; way?: WayToDraw; lookNames?: SignedInDeps["lookNames"]; loadGenerated?: SignedInDeps["loadGenerated"]; loadWorkspace?:SignedInDeps["loadWorkspace"]; loadBundle?: SignedInDeps["loadBundle"]; own?: boolean; welcome?: WelcomePort } = {},
 ) {
   const log: string[] = [];
   // With own, the page has the window's address, starting at the path.
@@ -113,6 +113,7 @@ function pageAt(
     ownHost: OWN,
     loadGenerated: o.loadGenerated,
     loadWorkspace:o.loadWorkspace,
+    loadBundle: o.loadBundle,
     leave: (a) => left.push(a),
     lookNames: o.lookNames ?? (() => Promise.resolve(LOOK_NAMES.map((l) => ({ ...l })))),
     welcome: o.welcome,
@@ -1316,7 +1317,8 @@ const described = (app: object, tasks: object[], workflows: object[] = [], scope
 /**
  * The signed-in page with the answers, on /. With start, the page has the
  * window's own address and starts there; with refreshes, the sign-in node
- * answers them in turn; with welcome, the page has the welcome's loads.
+ * answers them in turn; with welcome, the page has the welcome's loads; with
+ * loadBundle, the workspace loads its later bundles through it.
  */
 function navigatorAt(
   answers: Record<string, ApiAnswer>,
@@ -1324,9 +1326,10 @@ function navigatorAt(
   start?: string,
   refreshes: Result<Session>[] = [{ ok: true, value: SESSION }],
   welcome?: WelcomePort,
+  loadBundle?: SignedInDeps["loadBundle"],
 ) {
   const api = fakeApi({ currentUser: USER, myAccounts: ACCOUNTS, ...answers });
-  const page = pageAt(start ?? "/", "", refreshes, () => api, { ownership, own: start !== undefined, welcome });
+  const page = pageAt(start ?? "/", "", refreshes, () => api, { ownership, own: start !== undefined, welcome, loadBundle });
   const find = (label: string) => {
     const buttons = [...page.host.querySelectorAll<HTMLButtonElement>("button")];
     return (

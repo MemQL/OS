@@ -15,9 +15,9 @@ import type { OwnerPort } from "./owner-settings";
 import type { Draft, EditorHost } from "./editor";
 
 type Actions = typeof import("./actions");
-export type LoadActions = (address: string) => Promise<Actions>;
-const load: LoadActions = (address) => import(address);
-const loadOwnership = (address: string): Promise<typeof import("./ownership")> => import(address);
+/** Loads one of the workspace's later bundles, the actions or the ownership ceremonies, from its address. */
+export type LoadBundle = <T>(address: string) => Promise<T>;
+const load: LoadBundle = (address) => import(address);
 
 interface Entry {
   // The account an address opened here names. Its screen is checked again
@@ -118,7 +118,7 @@ export function homeNavigation(
   launch: ReadonlyMap<string, { inventory: string; open: () => void }>,
   remember: (trail: Trail) => void,
   trail?: Trail,
-  loadActions: LoadActions = load,
+  loadBundle: LoadBundle = load,
   owner?: OwnerPort,
   at?: { pathname: string; search?: string },
 ): Drawing {
@@ -133,23 +133,30 @@ export function homeNavigation(
   let kept: { mine: number; text: string } | undefined;
   let slow: number | undefined;
   let destinationRead = new AbortController();
-  let attempts = 0;
-  async function actions() {
-    const url = attempts ? "/actions.js?retry=" + attempts : "/actions.js";
-    let timer = 0;
-    try {
-      const deadline = new Promise<never>((_, reject) => {
-        timer = window.setTimeout(reject, 10000);
-      });
-      module = await Promise.race([loadActions(url), deadline]);
-      return module;
-    } catch (e) {
-      attempts++;
-      throw e;
-    } finally {
-      clearTimeout(timer);
-    }
-  }
+  // A later bundle is waited for ten seconds at most, and each load after
+  // one that failed asks an address of its own, past what the browser kept.
+  const later = <T>(name: string) => {
+    let attempts = 0;
+    return async () => {
+      let timer = 0;
+      try {
+        return await Promise.race([
+          loadBundle<T>("/" + name + ".js" + (attempts ? "?retry=" + attempts : "")),
+          new Promise<never>((_, reject) => {
+            timer = window.setTimeout(reject, 10000);
+          }),
+        ]);
+      } catch (e) {
+        attempts++;
+        throw e;
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+  };
+  const actionsBundle = later<Actions>("actions"),
+    ownershipBundle = later<typeof import("./ownership")>("ownership");
+  const actions = async () => (module = await actionsBundle());
   let generation = 0,
     stopped = false,
     scope = trail?.scope ?? "";
@@ -737,7 +744,7 @@ export function homeNavigation(
       }
       if (target.ownership && app.id === "identity") {
         if (!owner || !app.ownerRevision) return refuse();
-        const { ownerSettings } = await loadOwnership("/ownership.js");
+        const { ownerSettings } = await ownershipBundle();
         if (!live(mine)) return;
         const host = editor(entry, mine, app);
         return await ownerSettings(host, owner, signal, index > 1 || opened, (home, reminder) => {

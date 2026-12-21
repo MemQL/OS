@@ -63,14 +63,19 @@ const declaredCampaigns = {
 };
 const names: Record<string, string> = { self: "Example Organization", second: "Second Organization" };
 
-/** What the API knows: the session's account, the access scope, whether Campaigns is granted, and the person's accounts. */
+/**
+ * What the API knows: the session's account, the access scope, whether
+ * Campaigns is granted, the person's accounts, and whether a page of
+ * Identity holds the account switch.
+ */
 interface World {
   session: string;
   scope: string;
   allowed: boolean;
   members: string[];
+  switchable: boolean;
 }
-const world = (): World => ({ session: "self", scope: stamp, allowed: true, members: ["self", "second"] });
+const world = (): World => ({ session: "self", scope: stamp, allowed: true, members: ["self", "second"], switchable: true });
 
 /**
  * Campaigns with a list of templates, an action and a change with
@@ -91,7 +96,8 @@ function campaignsAt(w: World, at?: string, refreshes?: Result<Session>[], loads
       appForMe: (args) => {
         if (!w.allowed || args.recordId === "locked" || (args.app !== "campaigns" && args.app !== "identity"))
           return refusal;
-        if (args.app === "identity") return described(identity, [switching], [], w.scope);
+        if (args.app === "identity")
+          return described(w.switchable ? identity : { ...identity, pages: [] }, [switching], [], w.scope);
         return letters.some((l) => l.id.endsWith(":" + args.recordId))
           ? described(
               declaredCampaigns,
@@ -664,6 +670,18 @@ test("MI7 an address is checked again: another of the person's accounts asks fir
   try {
     await p.at("unavailable");
     ok(!p.find("Publish"), "a revoked record's actions");
+  } finally {
+    await p.stop();
+  }
+});
+
+test("MI7 an address of another account is refused when no page of Identity holds the switch", async () => {
+  const address = "/apps/campaigns/template/a1?account=self";
+  const p = campaignsAt({ ...world(), session: "second", scope: other, switchable: false }, address);
+  try {
+    await p.at("unavailable");
+    same(here(), address, "the address it answers");
+    same(p.api.calls.filter((c) => c.includes("accountSwitch")), [], "a switch");
   } finally {
     await p.stop();
   }
