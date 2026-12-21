@@ -205,11 +205,16 @@ function taskTitle(t: Task) {
   return title(t.intent.split(".")[0]!);
 }
 
-// A task's heading: its verb with the name of what it acts on, the record's,
-// else its kind's, else its page's. A title of more than a verb stays as it is.
-function heading(t: Task, object?: string) {
-  const verb = t.intent === "read" ? "View" : taskTitle(t);
-  return object && !verb.includes(" ") ? verb + " " + object : taskTitle(t);
+// A task's heading names what it acts on. A read keeps the words of its own
+// label, with the name of the object in place of its kind's, so that two reads
+// of one record stay apart. Any other verb takes the name of the object: the
+// record's, else its kind's, else its page's. A title of more than a verb
+// stays as it is.
+function heading(t: Task, object?: string, kind?: string) {
+  if (t.intent === "read")
+    return "View " + (object && kind ? (" " + t.subject + " ").replace(" " + kind + " ", () => " " + object + " ").trim() : t.subject);
+  const verb = taskTitle(t);
+  return object && !verb.includes(" ") ? verb + " " + object : verb;
 }
 
 // Build each destination from today's offer. A removed task cannot be
@@ -302,7 +307,7 @@ export function destination(a: Description, target: Target, selected?: Descripti
     if (!action) return;
     return {
       step: "task",
-      title: heading(action, record ? (target.recordLabel ?? kind?.name) : (kind?.name ?? named)),
+      title: heading(action, record ? (target.recordLabel ?? kind?.name) : (kind?.name ?? named), kind?.name),
       lead:
         action.effect +
         " " +

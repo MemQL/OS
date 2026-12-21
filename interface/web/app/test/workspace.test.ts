@@ -3,11 +3,13 @@
 // person's apps beside the screen and the breadcrumbs above it. Home lists
 // each app with its kinds, and each screen's heading and tab name it.
 import { test, ok, same } from "./harness";
-import { rows } from "./fakes";
+import { fakeApi, rows } from "./fakes";
 import { allowance } from "./allowance";
 import { menuItem as item, own, role } from "./fixtures";
 import { PAUSE_MS } from "../src/flow/gate";
-import { navigatorAt, catalogue, described, summary, listTask, audienceList, until, formSite } from "./signedin.test";
+import { describe, destination } from "../src/flow/actions";
+import { checks } from "../src/flow/destinations";
+import { navigatorAt, catalogue, described, summary, listTask, audienceList, until, formSite, stamp } from "./signedin.test";
 
 const campaigns = summary("campaigns", "Campaigns");
 const fleet = summary("fleet", "Fleet");
@@ -112,9 +114,9 @@ function menuItem(host: HTMLElement, label: string) {
   return found!;
 }
 
-// The tests below change history about 50 times; they wait only when the
+// The tests below change history about 70 times; they wait only when the
 // browser would not allow that many now.
-test("MI7 workspace: the shell's walks wait until the browser allows their history changes", () => allowance(50));
+test("MI7 workspace: the shell's walks wait until the browser allows their history changes", () => allowance(70));
 
 test("MI7 workspace: every screen, from Home down to an action and a page that is not there, has the banner, the navigation and the breadcrumbs", async () => {
   const p = workspaceAt();
@@ -282,6 +284,191 @@ test("MI7 workspace: each screen's heading and tab name the app, the kind, the p
       await q.stop();
     }
   }
+});
+
+// Deployables' websites as the app declares them: a site's details and its
+// reports are two reads of one record.
+const websites = { ...listTask, id: "deployableInventory.list", operation: "deployableInventory", channel: "builtin", subject: "website", effect: "List websites." };
+const siteRead = (operation: string, subject: string) => ({
+  id: operation + ".read",
+  operation,
+  channel: "builtin",
+  subject,
+  intent: "read",
+  shape: "one",
+  effect: "Review the " + subject + ".",
+  inputs: [],
+});
+
+test("MI7 workspace: two reads of one record are headed and tabbed apart, each by the record's name", async () => {
+  const p = navigatorAt(
+    {
+      myApps: catalogue([deployables]),
+      appForMe: (args) =>
+        described(
+          deployables,
+          args.recordId ? [websites, siteRead("deployableDetails", "website"), siteRead("deployableHealth", "website reports")] : [websites],
+        ),
+      deployableInventory: rows({ records: [{ id: "one", label: "Summer" }] }),
+    },
+    undefined,
+    "/apps/deployables?account=self",
+  );
+  try {
+    await p.at("app");
+    await p.press("Websites");
+    await p.at("records");
+    await p.press("Summer");
+    await p.at("record");
+    const headings: string[] = [],
+      tabs: string[] = [];
+    for (const [label, words] of [
+      ["View website", "View Summer"],
+      ["View website reports", "View Summer reports"],
+    ] as const) {
+      await p.press(label);
+      await until(label + " is headed " + words, () => heading(p.host) === words);
+      headings.push(heading(p.host)!);
+      tabs.push(document.title);
+      history.back();
+      await p.at("record");
+    }
+    same(headings, ["View Summer", "View Summer reports"], "the reads' headings");
+    same(tabs, ["View Summer" + brand, "View Summer reports" + brand], "the reads' tab names");
+  } finally {
+    await p.stop();
+  }
+});
+
+// What a record of each kind offers its owner, by subject and intent, as the
+// apps here declare it.
+const recordActions: [string, { id: string; name: string; plural: string }, [string, string][]][] = [
+  [
+    "deployables",
+    { id: "website", name: "website", plural: "websites" },
+    [
+      ["website", "read"],
+      ["website reports", "read"],
+      ["website section", "read"],
+      ["website change", "apply"],
+    ],
+  ],
+  [
+    "campaigns",
+    { id: "audience", name: "audience", plural: "audiences" },
+    [
+      ["audience", "read"],
+      ["audience", "size"],
+      ["audience", "subscribers"],
+      ["audience", "edit"],
+    ],
+  ],
+  [
+    "campaigns",
+    { id: "template", name: "template", plural: "templates" },
+    [
+      ["template", "read"],
+      ["template", "save"],
+      ["template", "publish"],
+      ["template", "archive"],
+      ["template", "restore"],
+      ["template", "classify"],
+    ],
+  ],
+  [
+    "campaigns",
+    { id: "sender", name: "sender", plural: "senders" },
+    [
+      ["sender", "read"],
+      ["sender", "edit"],
+    ],
+  ],
+  [
+    "campaigns",
+    { id: "journey", name: "journey", plural: "journeys" },
+    [
+      ["journey", "read"],
+      ["journey", "count"],
+      ["journey", "activate"],
+      ["journey", "pause"],
+      ["journey", "archive"],
+    ],
+  ],
+  [
+    "branding",
+    { id: "kit", name: "brand kit", plural: "brand kits" },
+    [
+      ["brand kit", "read"],
+      ["brand outputs", "selected"],
+      ["brand kit", "default"],
+      ["brand kit", "archive"],
+    ],
+  ],
+  [
+    "fleet",
+    { id: "machine", name: "machine", plural: "machines" },
+    [
+      ["machine", "pause"],
+      ["machine", "private"],
+      ["machine", "revoke"],
+      ["machine", "rename"],
+    ],
+  ],
+];
+
+test("MI7 workspace: no two actions of a record share a heading, and each read names the record", async () => {
+  for (const [app, kind, actions] of recordActions) {
+    const list = { ...listTask, id: kind.id + "List.list", operation: kind.id + "List", subject: kind.name, effect: "List " + kind.plural + "." };
+    const offered = actions.map(([subject, intent], i) => ({
+      id: kind.id + i + "." + intent,
+      operation: kind.id + i,
+      channel: "adapter",
+      subject,
+      intent,
+      effect: "Act on the " + subject + ".",
+      inputs: [],
+    }));
+    const api = fakeApi({
+      appForMe: (args) =>
+        described({ ...summary(app, app), kinds: [{ ...kind, list: list.id, title: "name" }], pages: [] }, args.recordId ? [list, ...offered] : [list]),
+    });
+    const record = { recordId: "one", recordType: kind.id };
+    const [a, selected] = await Promise.all([describe(checks, api, app, stamp), describe(checks, api, app, stamp, record)]);
+    ok(a && selected, kind.name + ": no answer");
+    const at = { app, place: kind.id, record, recordLabel: "Summer" };
+    // A change with consequences is reached by its own group.
+    const headings = offered.map(
+      (t) => (destination(a, { ...at, task: t.id }, selected) ?? destination(a, { ...at, task: t.id, sensitive: true }, selected))?.title,
+    );
+    ok(headings.every(Boolean), `a ${kind.name}'s action has no screen: ${headings.join(", ")}`);
+    same(new Set(headings).size, headings.length, `a ${kind.name}'s actions share a heading: ${headings.join(", ")}`);
+    offered.forEach((t, i) => {
+      if (t.intent === "read") ok(headings[i]!.includes("Summer"), `a ${kind.name}'s read is headed ${headings[i]}`);
+    });
+  }
+});
+
+test("MI7 workspace: two reads of one page are headed by their own words", async () => {
+  const read = (operation: string, subject: string) => ({
+    id: operation + ".read",
+    operation,
+    channel: "query",
+    subject,
+    intent: "read",
+    effect: "Review your " + subject + ".",
+    inputs: [],
+  });
+  const reads = [read("authSessionsForSelf", "sessions"), read("authSessionsForSelfIncludingRevoked", "session history")];
+  const api = fakeApi({
+    appForMe: described({ ...summary("identity", "Identity"), kinds: [], pages: [{ id: "sessions", name: "Sessions", tasks: reads.map((r) => r.id) }] }, reads),
+  });
+  const a = await describe(checks, api, "identity", stamp);
+  ok(a, "no answer");
+  same(
+    reads.map((r) => destination(a, { app: "identity", place: "sessions", task: r.id })?.title),
+    ["View sessions", "View session history"],
+    "the reads' headings",
+  );
 });
 
 test("MI7 workspace: a form names its record, its review has no Location, and both are inside the shell", async () => {
