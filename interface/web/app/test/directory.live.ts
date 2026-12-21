@@ -9,6 +9,8 @@ import { plain } from "../src/draw/plain/plain";
 import { fakePorts, SESSION } from "./fakes";
 
 const host = document.getElementById("app")!;
+// The frame names the width. Read it once: each screen's address replaces it.
+const phone = new URLSearchParams(location.search).get("frame") === "phone";
 const port = httpApi(
   "",
   () => undefined,
@@ -35,7 +37,6 @@ async function press(name: string) {
 }
 const at = (step: string) => wait(step, () => host.dataset.step === step);
 function layout() {
-  const phone = new URLSearchParams(location.search).get("frame") === "phone";
   if (innerWidth !== (phone ? 390 : 1160) || innerHeight !== 844 || document.documentElement.scrollWidth > innerWidth) {
     phase = "layout";
     throw Error();

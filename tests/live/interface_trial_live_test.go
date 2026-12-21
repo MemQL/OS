@@ -185,9 +185,10 @@ func TestInterfaceTrial(t *testing.T) {
 }
 
 // servePage serves the trial's page on a loopback address of its own, as
-// exerciseBrowser serves a proof's: the bundle, the page's calls to the API
-// with the owner's token, and the rest from the sites node. A request must
-// name that address, and a POST must come from the page.
+// exerciseBrowser serves a proof's: the bundle, at / and at each workspace
+// address, the page's calls to the API with the owner's token, and the rest
+// from the sites node. A request must name that address, and a POST must
+// come from the page.
 func servePage(t *testing.T, page build.Output, sites, api, token string) *httptest.Server {
 	t.Helper()
 	siteURL, _ := url.Parse("http://" + sites)
@@ -205,10 +206,14 @@ func servePage(t *testing.T, page build.Output, sites, api, token string) *httpt
 		}
 	}}
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+	document := func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
 		io.WriteString(w, `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/trial.css"><div id="app"></div><script type="module" src="/trial.js"></script>`)
-	})
+	}
+	// The page answers at each screen's address too, as the page itself does.
+	mux.HandleFunc("GET /{$}", document)
+	mux.HandleFunc("GET /apps", document)
+	mux.HandleFunc("GET /apps/", document)
 	mux.HandleFunc("GET /trial.js", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/javascript")
 		w.Write(page.JS)
@@ -228,6 +233,42 @@ func servePage(t *testing.T, page build.Output, sites, api, token string) *httpt
 	}))
 	t.Cleanup(server.Close)
 	return server
+}
+
+// TestTrialPageAtItsAddresses: the trial's page answers at every workspace
+// address, as the page itself does, so that a reload or a new tab opens the
+// screen there. Every other path still goes to the sites node.
+func TestTrialPageAtItsAddresses(t *testing.T) {
+	node := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(node.Close)
+	sites := strings.TrimPrefix(node.URL, "http://")
+	server := servePage(t, build.Output{JS: []byte("// trial"), CSS: []byte("/* trial */")}, sites, sites, "test-only-token")
+	get := func(path string) (int, string, string) {
+		res, err := http.Get(server.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		body, err := io.ReadAll(res.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.StatusCode, res.Header.Get("Content-Type"), string(body)
+	}
+	status, kind, page := get("/")
+	if status != http.StatusOK || kind != "text/html" || !strings.Contains(page, `src="/trial.js"`) {
+		t.Fatalf("GET /: status %d, %s, %.80q", status, kind, page)
+	}
+	for _, path := range []string{"/apps", "/apps/", "/apps/campaigns?account=self", "/apps/campaigns/audience/row001?account=self", "/apps/campaigns/audience/row001/campaignSaveAudience.edit?account=self"} {
+		if status, kind, body := get(path); status != http.StatusOK || kind != "text/html" || body != page {
+			t.Errorf("GET %s: status %d, %s, %.80q", path, status, kind, body)
+		}
+	}
+	for _, path := range []string{"/app", "/appsx", "/Apps/campaigns", "/x/apps/campaigns"} {
+		if status, _, _ := get(path); status != http.StatusNotFound {
+			t.Errorf("GET %s: status %d, want the sites node's 404", path, status)
+		}
+	}
 }
 
 // standInModel answers as a local runtime holding Fleet's recommended model.

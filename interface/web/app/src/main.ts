@@ -33,6 +33,9 @@ const address: PageAddress = {
   get pathname() {
     return window.location.pathname;
   },
+  get search() {
+    return window.location.search;
+  },
   get hash() {
     return window.location.hash;
   },

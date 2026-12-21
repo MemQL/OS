@@ -707,7 +707,7 @@ async function personalEditor(h: EditorHost, t: Task, signal: AbortSignal, g: Gu
     if (switching) {
       const { accounts: list, id } = await g.accounts();
       return {
-        initial: { accountId: "" } as Args,
+        initial: { accountId: h.switchTo ?? "" } as Args,
         choices: list
           .filter((r) => r.accountId !== id)
           .map((r) => ({ id: String(r.accountId), label: text(r.name) || String(r.accountId) })),
@@ -829,11 +829,13 @@ async function personalEditor(h: EditorHost, t: Task, signal: AbortSignal, g: Gu
       d.pending = false;
     }
   }
+  // An address of another of the person's accounts names the account it asks for.
+  const asked = state.choices.find((c) => c.id === h.switchTo)?.label;
   const draw = h.draw(
     {
       id: review ? "review" : "edit",
       title: review ? "Review changes" : switching ? "Switch account" : prefs ? "Personal preferences" : "Edit name",
-      lead: t.effect,
+      lead: asked ? "The page you opened belongs to " + asked + ". Switch to that account to open it." : t.effect,
       fields: review ? undefined : fields,
       facts: review ? data.facts : undefined,
       actions: [

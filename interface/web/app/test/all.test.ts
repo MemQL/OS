@@ -1,6 +1,8 @@
 // The entry of the browser tests: every test file, by name, then the run,
 // whose results go to the harness that serves this page.
 import { runAll } from "./harness";
+// Counts history changes from the start, as the browser does.
+import "./allowance";
 import "./view.test";
 import "./skin.test";
 import "./plain.structure.test";
@@ -62,3 +64,7 @@ await fetch("/result", {
   body: JSON.stringify({ results }),
 });
 import "./ownership.test";
+// Last: the addresses' walks, reloads and returns first wait until the
+// browser allows their history changes, and nothing after them waits.
+import "./address.test";
+import "./addresses.test";

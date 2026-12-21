@@ -1,6 +1,7 @@
 // Start the real signed-in renderer and HTTP port against disposable nodes,
 // for a person to try: nothing is walked and no proof is posted. Only the
-// loopback trial proxy has the owner's API session.
+// loopback trial proxy has the owner's API session. Each screen has its
+// address, as on the page itself, and a reload or a new tab opens it.
 import "../src/page.css";
 import { startSignedIn } from "../src/signedin";
 import { httpApi } from "../src/http/api";
@@ -16,7 +17,18 @@ const port = httpApi(
 );
 startSignedIn(
   host,
-  { pathname: "/", hash: "", replace: () => {} },
+  {
+    get pathname() {
+      return location.pathname;
+    },
+    get search() {
+      return location.search;
+    },
+    hash: "",
+    replace(path) {
+      history.replaceState(null, "", path);
+    },
+  },
   SESSION,
   () => {
     host.textContent = "Signed out. Reload the page to sign in again.";

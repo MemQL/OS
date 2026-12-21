@@ -23,6 +23,7 @@ import apps from "memql:routes";
 import { GENERATED_STEPS, generatedLoader, generatedRuntime, type LoadGenerated } from "./flow/load-generated";
 import type { OwnerPort } from "./flow/owner-settings";
 import type { Trail, LoadActions } from "./flow/navigation";
+import * as address from "./flow/address";
 import { HOME_STEPS, accountIdOf, homeFlow } from "./flow/home";
 import { SANDBOX_STEPS, readSandboxLink, sandboxFlow } from "./flow/sandbox";
 import { SCREENS_STEPS, screensFlow } from "./flow/screens";
@@ -187,7 +188,7 @@ export function startSignedIn(
       resumeHome = false;
       returning = undefined;
       account = undefined;
-      open("/");
+      open(place.pathname);
     } else shown?.flow.reset();
   };
 
@@ -195,7 +196,15 @@ export function startSignedIn(
   const resumeNavigation=(event:PopStateEvent)=>{
     const saved=returning;
     returning=undefined;
-    if(!saved || stopped || event.state?.visit!==saved.token || !Number.isInteger(event.state.at) || !saved.entries[event.state.at])return;
+    if (stopped) return;
+    if(!saved || event.state?.visit!==saved.token || !Number.isInteger(event.state.at) || !saved.entries[event.state.at]){
+      // Back or Forward from another screen to Home or a workspace address opens it.
+      if (shown?.screen !== "os/home" && /^\/(apps(\/|$)|$)/.test(place.pathname)) {
+        account = undefined;
+        open(place.pathname);
+      }
+      return;
+    }
     account=undefined;
     open("/",{...saved,index:event.state.at});
   };
@@ -469,7 +478,7 @@ export function startSignedIn(
           if(!ready)return core.go("problem",{id:"unreachable"});
           workspace=ready;
           visit=new ready.Visit();
-          open("/");
+          open(path);
         });
       });
       const view=asSeen(builtin);
@@ -573,8 +582,8 @@ export function startSignedIn(
       now.loading?.destroy();
       now.loading = undefined;
       const options = { mode: view.mode ?? "auto", keepFocus, title: pageTitle };
-      now.drawing = screen === "os/home" && workspace && visit ? workspace.homeNavigation({show,fallbackArrangement,formProblems,visit},deps.way,host,view,flow,reader,options,
-        resume => {
+      now.drawing = screen === "os/home" && workspace && visit ? workspace.homeNavigation({show,fallbackArrangement,formProblems,visit,address},deps.way,host,view,flow,reader,options,
+        (resume, here) => {
           if (!live(mine)) return;
           account = undefined;
           // A reset may follow an account switch or a revoked grant. Drop the
@@ -584,11 +593,14 @@ export function startSignedIn(
             edits++;
             seen = person = returning = undefined;
           }
-          open("/", resume);
+          // With here, the address shown is opened anew and checked again.
+          open(here ? place.pathname : "/", resume);
         },
         new Map(apps.map(a => [a.screen.split("/")[0]!, { inventory: a.inventory, open: goTo(a.path) }] as const))
           .set("/look",{inventory:"",open:goTo("/look")}).set("/screens",{inventory:"",open:goTo("/screens")}),
-        saved=>{returning=saved},trail,deps.loadActions,owners) :
+        saved=>{returning=saved},trail,deps.loadActions,owners,
+        // A workspace address opens its own screen.
+        !trail && /^\/apps(\/|$)/.test(path) ? place : undefined) :
         show(deps.way, host, view, flow, options);
       seen = view;
     }
