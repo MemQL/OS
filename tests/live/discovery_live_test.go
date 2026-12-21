@@ -38,7 +38,9 @@ func discoveryDenied(t *testing.T, ctx context.Context, p *livePerson, name stri
 
 // kindsOf reads the kinds of an appForMe answer. Each must be offered
 // through its list, its read or a create, and name only tasks the same
-// answer offers.
+// answer offers. Each page of the answer must hold only tasks and workflows
+// the answer offers, and every task and workflow of the answer must have
+// exactly one home.
 func kindsOf(t *testing.T, raw string) map[string]discovery.Kind {
 	t.Helper()
 	var answer struct{ App discovery.Description }
@@ -61,7 +63,74 @@ func kindsOf(t *testing.T, raw string) map[string]discovery.Kind {
 		}
 		kinds[k.ID] = k
 	}
+	flows := map[string]bool{}
+	for _, w := range answer.App.Workflows {
+		flows[w.ID] = true
+	}
+	for _, p := range answer.App.Pages {
+		if len(p.Tasks) == 0 && len(p.Workflows) == 0 {
+			t.Errorf("page %s is sent holding nothing", p.ID)
+		}
+		for _, id := range p.Tasks {
+			if !offered[id] {
+				t.Errorf("page %s holds %s, which the answer does not offer", p.ID, id)
+			}
+		}
+		for _, id := range p.Workflows {
+			if !flows[id] {
+				t.Errorf("page %s holds %s, which the answer does not offer", p.ID, id)
+			}
+		}
+	}
+	for _, problem := range discovery.CheckHomes(answer.App) {
+		t.Error(problem)
+	}
 	return kinds
+}
+
+// pagesOf reads the pages of an appForMe answer, held to kindsOf's rules.
+func pagesOf(t *testing.T, raw string) map[string]discovery.Page {
+	t.Helper()
+	kindsOf(t, raw)
+	var answer struct{ App discovery.Description }
+	if err := json.Unmarshal([]byte(raw), &answer); err != nil {
+		t.Fatal(err)
+	}
+	pages := map[string]discovery.Page{}
+	for _, p := range answer.App.Pages {
+		pages[p.ID] = p
+	}
+	return pages
+}
+
+// sameObjects holds a person's catalogue to each app's own answer: myApps
+// names exactly the kinds and pages, in their order, that the app's answer
+// sends the same person, and each answer holds to kindsOf's rules.
+func sameObjects(t *testing.T, ctx context.Context, who *livePerson, catalogue string) {
+	t.Helper()
+	var answer struct{ Apps []discovery.Summary }
+	if err := json.Unmarshal([]byte(catalogue), &answer); err != nil || len(answer.Apps) == 0 {
+		t.Fatal("no catalogue", err)
+	}
+	for _, s := range answer.Apps {
+		raw := discoveryRead(t, ctx, who, "appForMe", map[string]any{"app": s.ID})
+		kindsOf(t, raw)
+		var sent struct{ App discovery.Description }
+		if err := json.Unmarshal([]byte(raw), &sent); err != nil {
+			t.Fatal(err)
+		}
+		var kinds []discovery.KindName
+		for _, k := range sent.App.Kinds {
+			kinds = append(kinds, discovery.KindName{ID: k.ID, Name: k.Name, Plural: k.Plural})
+		}
+		var pages []discovery.PageName
+		for _, p := range sent.App.Pages {
+			pages = append(pages, discovery.PageName{ID: p.ID, Name: p.Name})
+		}
+		if !slices.Equal(s.Kinds, kinds) || !slices.Equal(s.Pages, pages) {
+			t.Errorf("myApps names the objects of %s %v %v, and its answer sends %v %v", s.ID, s.Kinds, s.Pages, kinds, pages)
+		}
+	}
 }
 
 // kindNames reads the kind names myApps sends for each app.
@@ -129,6 +198,7 @@ func TestAppDiscoveryLive(t *testing.T) {
 			t.Errorf("myApps names the kinds of %s %q, want %q", app, named[app], want)
 		}
 	}
+	sameObjects(t, ctx, owner, apps)
 	scope := navigationScope(t, apps)
 	if apps != discoveryRead(t, ctx, owner, "myApps", nil) {
 		t.Fatal("unstable discovery")
@@ -167,7 +237,7 @@ func TestAppDiscoveryLive(t *testing.T) {
 	if !strings.Contains(after, "audienceSubscriberCount") || !strings.Contains(after, "campaignSaveAudience.edit") || !strings.Contains(after, "audienceById.read") {
 		t.Errorf("missing selected audience tasks")
 	}
-	if k := kindsOf(t, after)["audience"]; k.Read != "audienceById.read" || k.Title != "name" || k.State == nil || k.State.Field != "status" || !slices.Equal(k.Changes, []string{"campaignSaveAudience.edit"}) ||
+	if k := kindsOf(t, after)["audience"]; k.Read != "audienceById.read" || k.Title != "name" || len(k.States) != 1 || k.States[0].Field != "status" || !slices.Equal(k.Changes, []string{"campaignSaveAudience.edit"}) ||
 		!slices.Equal(k.Facts, []string{"audienceRosterSize.size", "audienceSubscriberCount.subscribers"}) || k.Units["count"] != "people" {
 		t.Errorf("the selected audience is %+v", k)
 	}
@@ -200,8 +270,11 @@ func TestAppDiscoveryLive(t *testing.T) {
 	}
 	discoveryDenied(t, ctx, owner, "appForMe", map[string]any{"app": "interface", "recordId": "unknown/screen"})
 	discoveryDenied(t, ctx, owner, "appForMe", map[string]any{"app": "deployables", "recordId": "identity/sign-in"})
-	// Every kind of every app holds to what this node installed.
+	// Every kind and page of every app holds to what this node installed.
 	for _, problem := range discovery.CheckKinds(node.Engine()) {
+		t.Error(problem)
+	}
+	for _, problem := range discovery.CheckPages(node.Engine()) {
 		t.Error(problem)
 	}
 	gaps := discoveryRead(t, ctx, owner, "appDiscoveryGaps", nil)
@@ -361,20 +434,9 @@ func TestAppDiscoveryLive(t *testing.T) {
 	if len(kindsOf(t, identityTasks)) != 0 || len(kindsOf(t, viewerScreen)) != 0 {
 		t.Error("settings were offered as objects")
 	}
-	// The viewer's catalogue names, for each app, exactly the kinds that
-	// app's own answer sends the viewer, each through a task it may use.
-	for app, names := range kindNames(t, seen) {
-		var sent []string
-		for id := range kindsOf(t, discoveryRead(t, ctx, viewer, "appForMe", map[string]any{"app": app})) {
-			sent = append(sent, id)
-		}
-		named := strings.Fields(names)
-		slices.Sort(sent)
-		slices.Sort(named)
-		if !slices.Equal(named, sent) {
-			t.Errorf("myApps names the viewer's objects of %s %v, and its answer sends %v", app, named, sent)
-		}
-	}
+	// The viewer's catalogue names, for each app, exactly the kinds and
+	// pages that app's own answer sends the viewer.
+	sameObjects(t, ctx, viewer, seen)
 	if !strings.Contains(identityTasks, "currentUser") || strings.Contains(identityTasks, "userById") || strings.Contains(identityTasks, "authSessionByTokenHash") || strings.Contains(identityTasks, "accountSwitch") {
 		t.Error("viewer personal access or protected operations")
 	}

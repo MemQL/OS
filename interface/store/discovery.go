@@ -74,7 +74,7 @@ func init() {
 			return ok && err == nil && s.canPreview(ctx, account)
 		}},
 	},
-		ID: "interface", RecordType: "screen", ValidRecord: func(id string) bool { _, ok := catalogue.Screen(id); return ok }, Inspect: inspectScreen, Domain: "interface", Provider: PluginName, Name: "Interface", Purpose: "Manage appearance and screen choices.", Resource: "app:interface",
+		ID: "interface", RecordType: "screen", ValidRecord: func(id string) bool { _, ok := catalogue.Screen(id); return ok }, Inspect: inspectScreen, Domain: "interface", Provider: PluginName, Name: "Interface", Purpose: "Manage appearance and screen choices.", Resource: "app:interface", Pages: ownPages,
 		Check:    func(ctx context.Context, r discovery.Request) bool { return interfaceAccess(ctx, r, false) },
 		Excluded: map[string]string{"interfaceGuide": "discovery infrastructure", "interfaceChanges": "discovery infrastructure", "myApps": "discovery infrastructure", "appForMe": "discovery infrastructure", "appDiscoveryGaps": "discovery infrastructure"}, Tasks: tasks})
 }
@@ -124,4 +124,14 @@ func screenAction(op string) func(context.Context, discovery.Request) []discover
 		}
 		return []discovery.Variant{v}
 	}
+}
+
+// The person's and the account's appearance, the versions of a selected
+// screen and the protected workflows are the app's own pages.
+var ownPages = []discovery.Page{
+	{ID: "look", Name: "Display preferences", Tasks: []string{"interfaceLookRead.read", "interfaceLookSet.edit"}},
+	{ID: "welcome", Name: "Welcome preferences", Tasks: []string{"interfaceLookSnooze.snooze"}, Workflows: []string{"interface.welcome"}},
+	{ID: "appearance", Name: "Account appearance", Tasks: []string{"interfaceAppearanceRead.read", "interfaceAppearanceSet.edit"}},
+	{ID: "versions", Name: "Screen versions", Tasks: []string{"interfaceVersionList.list", "interfaceVersionGenerate.generate", "interfaceOwnChoiceSet.choose", "interfaceOwnChoiceClear.clear", "interfaceVersionVote.vote", "interfaceDefaultSelect.default"}},
+	{ID: "preview", Name: "Appearance suggestion", Workflows: []string{"interface.preview"}},
 }

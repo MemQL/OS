@@ -15,7 +15,7 @@ func init() {
 		Inspect: inspectStore, RecordType: "store", RecordTypes: []string{"store", "application"},
 		ID: "wholesale", Domain: "wholesale", Name: "Wholesale", Provider: "wholesale",
 		Purpose:  "Review applications for a selected store.",
-		Resource: "app:wholesale", Kinds: objectKinds,
+		Resource: "app:wholesale", Kinds: objectKinds, Pages: ownPages,
 		Excluded: map[string]string{"wholesaleSubmitApplication": "storefront only", "wholesaleRevealApplicationField": "dedicated handler required"},
 		Tasks: []discovery.Binding{
 
@@ -44,6 +44,14 @@ func init() {
 var objectKinds = []discovery.Kind{{
 	ID: "application", Name: "application", Plural: "applications", List: "applicationsForStore.list", Title: "companyName",
 }}
+
+// A selected store's wholesale availability, with the workflow that
+// configures its intake, and the review of a protected field are the app's
+// own pages.
+var ownPages = []discovery.Page{
+	{ID: "availability", Name: "Wholesale availability", Tasks: []string{"wholesaleSettingsById.read"}, Workflows: []string{"wholesale.intake"}},
+	{ID: "reveal", Name: "Protected field", Workflows: []string{"wholesale.reveal"}},
+}
 
 // Retained settings and applications can outlive a site binding. Review
 // both reads and the intake offer against the same current site as the caller.

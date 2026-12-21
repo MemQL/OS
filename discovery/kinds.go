@@ -1,7 +1,6 @@
 package discovery
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -15,7 +14,7 @@ import (
 // Kind is one sort of object an app holds, such as an audience or a website.
 // The app declares it beside its tasks, and it says what no installed
 // declaration says on its own: which tasks list, read and create the
-// objects, which output names one and which holds its state, what each state
+// objects, which output names one and which hold its state, what each state
 // means, which record tasks change that state and which cannot be undone,
 // the unit of a number and which reads each give one fact about an object.
 //
@@ -35,7 +34,9 @@ type Kind struct {
 	Rows string `json:"rows,omitempty"`
 	// Title is the output that names one object.
 	Title string `json:"title"`
-	State *State `json:"state,omitempty"`
+	// States are the outputs that may hold an object's state, in order. The
+	// first whose field holds one of its values names the object's state.
+	States []State `json:"states,omitempty"`
 	// Changes are the record tasks that change the state of the selected
 	// object. Final are those among them that cannot be undone.
 	Changes []string `json:"changes,omitempty"`
@@ -47,8 +48,11 @@ type Kind struct {
 	Facts []string `json:"facts,omitempty"`
 }
 
-// State names the output that holds an object's state, with a plain meaning
-// for each value it may hold, in the order its declaration allows them.
+// State names an output that may hold an object's state, with a plain
+// meaning for each value that names it, in the order its declaration allows
+// them. A kind's last state declares every value its field allows, so that
+// every object has exactly one state; an earlier one declares only the values
+// that come before the rest.
 type State struct {
 	Field  string  `json:"field"`
 	Values []Value `json:"values"`
@@ -61,6 +65,19 @@ type State struct {
 type Value struct {
 	Value   any    `json:"value"`
 	Meaning string `json:"meaning"`
+}
+
+// StateOf names an object's state: the first of the kind's states whose field
+// holds one of its values, and that value with its meaning.
+func (k Kind) StateOf(object map[string]any) (State, Value, bool) {
+	for _, s := range k.States {
+		for _, v := range s.Values {
+			if object[s.Field] == v.Value {
+				return s, v, true
+			}
+		}
+	}
+	return State{}, Value{}, false
 }
 
 // KindName is what myApps says of a kind, so that navigation needs no
@@ -104,43 +121,14 @@ func offeredKinds(kinds []Kind, tasks []Task) []Kind {
 			continue
 		}
 		k.Changes, k.Final, k.Facts = some(k.Changes), some(k.Final), some(k.Facts)
-		if k.State != nil {
-			state := *k.State
-			state.Values = slices.Clone(state.Values)
-			k.State = &state
+		k.States = slices.Clone(k.States)
+		for i := range k.States {
+			k.States[i].Values = slices.Clone(k.States[i].Values)
 		}
 		k.Units = maps.Clone(k.Units)
 		out = append(out, k)
 	}
 	return out
-}
-
-// summaryKinds names the kinds the app's own answer would carry for this
-// person at no selected record. It offers only the tasks that decide whether
-// a kind is offered, with the same checks that answer runs, one binding at a
-// time, and stops at the first of a kind's tasks that is offered.
-func summaryKinds(ctx context.Context, a App, r Request, find func(context.Context, string) (*memql.Function, bool), concepts nodes.Registry) []KindName {
-	r.Target, r.Facts = Target{Kind: a.RecordType}, nil
-	answered := map[int][]Task{}
-	offered := func(id string) bool {
-		i, ok := taskBinding(a, id)
-		if !ok {
-			return false
-		}
-		tasks, done := answered[i]
-		if !done {
-			tasks = offer(ctx, a, r, find, concepts, func(j int) bool { return j == i })
-			answered[i] = tasks
-		}
-		return slices.ContainsFunc(tasks, func(t Task) bool { return t.ID == id })
-	}
-	var names []KindName
-	for _, k := range a.Kinds {
-		if slices.ContainsFunc(append([]string{k.List, k.Read}, k.Create...), offered) {
-			names = append(names, KindName{ID: k.ID, Name: k.Name, Plural: k.Plural})
-		}
-	}
-	return names
 }
 
 // taskBinding finds the binding that offers a task: the one whose intent the
@@ -306,20 +294,31 @@ func checkKinds(a App, lookup func(string) (*memql.Function, bool), concepts nod
 		if fields != nil && !slices.Contains(fields, k.Title) {
 			fail("title %s is no output of %s", k.Title, source.task.ID)
 		}
-		if s := k.State; s != nil {
+		stated := map[string]bool{}
+		for i, s := range k.States {
 			if fields != nil && !slices.Contains(fields, s.Field) {
 				fail("state %s is no output of %s", s.Field, source.task.ID)
+			}
+			if stated[s.Field] {
+				fail("state %s is declared twice", s.Field)
+			}
+			stated[s.Field] = true
+			if len(s.Values) == 0 {
+				fail("state %s declares no value", s.Field)
 			}
 			for _, v := range s.Values {
 				if strings.TrimSpace(v.Meaning) == "" {
 					fail("state value %v has no meaning", v.Value)
 				}
 			}
-			allowed, why := stateValues(a, *s, *source, changes, concepts)
-			if why != "" {
+			allowed, why := stateValues(a, s, *source, changes, concepts)
+			switch {
+			case why != "":
 				fail("state %s %s", s.Field, why)
-			} else if !sameValues(s.Values, allowed) {
-				fail("state %s declares %v where its declaration allows %v", s.Field, valuesOf(s.Values), allowed)
+			case i == len(k.States)-1 && !sameValues(s.Values, allowed):
+				fail("state %s, the last, declares %v where its declaration allows %v", s.Field, valuesOf(s.Values), allowed)
+			case !inOrder(s.Values, allowed):
+				fail("state %s declares %v, which are not among %v in their order", s.Field, valuesOf(s.Values), allowed)
 			}
 		}
 		answering := append([]use{*source}, facts...)
@@ -436,6 +435,20 @@ func propertyType(a App, concept, field string, concepts nodes.Registry) (string
 	}
 	p, ok := property(concept, field, concepts)
 	return p.Type, ok && p.Type != ""
+}
+
+// inOrder reports whether each value is an allowed one, each at most once and
+// in the order allowed.
+func inOrder(values []Value, allowed []any) bool {
+	next := 0
+	for _, v := range values {
+		i := slices.Index(allowed[next:], v.Value)
+		if i < 0 {
+			return false
+		}
+		next += i + 1
+	}
+	return true
 }
 
 func sameValues(values []Value, allowed []any) bool {

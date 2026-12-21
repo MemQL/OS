@@ -1,11 +1,14 @@
 package live
 
-// kinds_test.go -- the kinds of object the apps declare beside their tasks
-// hold to the declarations the engine installs from the apps' own DSL:
-// each task a kind names is one its app binds, its title and state are
-// outputs of its read, its state's values are the ones its declaration
-// allows, in their order, and each fact is a read without side effects. The
-// live discovery test holds the installed node to the same rules.
+// kinds_test.go -- the kinds of object and the pages the apps declare beside
+// their tasks hold to the declarations the engine installs from the apps'
+// own DSL. Each task a kind names is one its app binds, its title and state
+// fields are outputs of its read, its states' values are ones their
+// declarations allow, in their order, the last state's all of them, and each
+// fact is a read without side effects. Each page holds tasks and workflows of
+// its app, and every task, every task an answer carries beyond them and every
+// workflow has exactly one home. The live discovery test holds the installed
+// node to the same rules.
 
 import (
 	"io"
@@ -26,7 +29,10 @@ import (
 	_ "github.com/MemQL/OS/wholesale"
 )
 
-func TestKindsHoldToTheEmbeddedDeclarations(t *testing.T) {
+// embeddedEngine installs the apps' declarations as the node embeds them,
+// with no PostgreSQL behind it.
+func embeddedEngine(t *testing.T) *memql.MemQLEngine {
+	t.Helper()
 	t.Setenv("MEMQL_DATABASE_DSN", "")
 	t.Setenv("MEMQL_DSL_PATH", "")
 	t.Setenv("MEMQL_DSL_ALLOW_SKIPS", "")
@@ -42,7 +48,17 @@ func TestKindsHoldToTheEmbeddedDeclarations(t *testing.T) {
 	if err := e.Init(nodes.DefaultRegistry()); err != nil {
 		t.Fatal(err)
 	}
-	for _, problem := range discovery.CheckKinds(e) {
+	return e
+}
+
+func TestKindsHoldToTheEmbeddedDeclarations(t *testing.T) {
+	for _, problem := range discovery.CheckKinds(embeddedEngine(t)) {
+		t.Error(problem)
+	}
+}
+
+func TestPagesHoldToTheEmbeddedDeclarations(t *testing.T) {
+	for _, problem := range discovery.CheckPages(embeddedEngine(t)) {
 		t.Error(problem)
 	}
 }

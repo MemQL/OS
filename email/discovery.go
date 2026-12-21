@@ -18,7 +18,7 @@ func init() {
 
 		ID: "email", Domain: "email", Name: "Email", Provider: "email",
 		Purpose:  "Configure delivery using the protected connection settings.",
-		Resource: "app:email/connection", Verb: "execute", Dedicated: true,
+		Resource: "app:email/connection", Verb: "execute", Dedicated: true, Pages: ownPages,
 		Excluded: map[string]string{"emailSetConnection": "dedicated handler required", "emailSetFeedbackReceiver": "dedicated handler required",
 			"emailClearFeedbackReceiver": "dedicated handler required", "emailOperationSweep": "automation only"},
 		Check: func(ctx context.Context, r discovery.Request) bool {
@@ -27,3 +27,6 @@ func init() {
 			return err == nil && ok && r.Session.Account.Primary
 		}})
 }
+
+// The protected connection is the app's one page.
+var ownPages = []discovery.Page{{ID: "connection", Name: "Delivery connection", Workflows: []string{"email.connection"}}}

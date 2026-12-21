@@ -26,7 +26,7 @@ func init() {
 		{ID: "configuration", Title: "Review instance configuration", Operations: "clusterSettingsCurrent updateClusterSettings createOAuthClient setAuthoredAutomationsEnabled", Check: instanceGate(auth.IsOwner)},
 		{ID: "machines", Title: "Review machine credentials", Operations: "nodeTokenIdentitiesAdmin createNodeTokenIdentity revokeNodeTokenIdentity", Check: instanceGate(auth.AtLeastAdmin)},
 	},
-		ID: "identity", Domain: "identity", Name: "Identity", Purpose: "Manage personal settings and ownership.", Resource: "app:interface",
+		ID: "identity", Domain: "identity", Name: "Identity", Purpose: "Manage personal settings and ownership.", Resource: "app:interface", Pages: identityPages,
 		Tasks: append(personalTasks(), Binding{
 			Channel: "mutation", Operation: "updateMyPreferences",
 			Subject: "preferences", Intent: "edit",
@@ -103,6 +103,77 @@ func ownershipTask(o memql.OwnershipOffer) Task {
 		t.Label, t.Effect = "Turn on reminders", "Resume the 30-day reminder while you hold both roles."
 	}
 	return t
+}
+
+// ownershipOffers are the offers the engine's ownership plan makes: the
+// actions on the organization's ownership, and those that name the role
+// they send or cancel.
+var ownershipOffers = []memql.OwnershipOffer{
+	{Action: "claim"}, {Action: "defer"},
+	{Action: "assign", Scope: "organization"}, {Action: "assign", Scope: "instance"},
+	{Action: "transfer", Scope: "organization"}, {Action: "transfer", Scope: "instance"},
+	{Action: "cancel", Scope: "organization"}, {Action: "cancel", Scope: "instance"},
+	{Action: "snooze"}, {Action: "disable"}, {Action: "enable"},
+}
+
+// identityExtraTaskIDs are the tasks Identity's answer may carry beyond its
+// bindings: the session's account tasks and one for each ownership offer.
+func identityExtraTaskIDs() []string {
+	return append([]string{"accounts.list", "accounts.switch"}, ownershipTaskIDs()...)
+}
+
+func ownershipTaskIDs() []string {
+	var ids []string
+	for _, o := range ownershipOffers {
+		ids = append(ids, ownershipTask(o).ID)
+	}
+	return ids
+}
+
+// Every task and workflow of Identity is on one of its pages: the person's
+// own first, then the ones that manage the account or the instance.
+var identityPages = []Page{
+	{ID: "profile", Name: "Profile", Tasks: []string{"currentUser.read", "updateMyName.edit", "clearMyAvatar.remove"}, Workflows: []string{"identity.avatar"}},
+	{ID: "sessions", Name: "Sessions", Tasks: []string{"authSessionsForSelf.read", "authSessionsForSelfIncludingRevoked.read"}, Workflows: []string{"identity.sessions"}},
+	{ID: "activity", Name: "Sign-in activity", Workflows: []string{"identity.activity"}},
+	{ID: "passkeys", Name: "Passkeys", Tasks: []string{"passkeysForSelf.read"}, Workflows: []string{"identity.passkeys"}},
+	{ID: "badges", Name: "Badges", Tasks: []string{"badgesForSelf.read"}, Workflows: []string{"identity.badges"}},
+	{ID: "personalTokens", Name: "Personal tokens", Tasks: []string{"patIdentitiesForSelf.read"}, Workflows: []string{"identity.personalTokens"}},
+	{ID: "signInMethods", Name: "Sign-in methods", Tasks: []string{"signInIdentitiesForSelf.read"}},
+	{ID: "preferences", Name: "Preferences", Tasks: []string{"updateMyPreferences.edit"}},
+	{ID: "privacy", Name: "Data and account deletion", Workflows: []string{"identity.privacy"}},
+	{ID: "myAccounts", Name: "Your accounts", Tasks: []string{"accounts.list", "accounts.switch"}},
+	{ID: "ownership", Name: "Ownership", Tasks: ownershipTaskIDs()},
+	{ID: "admission", Name: "Access requests", Workflows: []string{"identity.admission"}},
+	{ID: "invitations", Name: "Invitations", Workflows: []string{"identity.invitations"}},
+	{ID: "directory", Name: "People", Workflows: []string{"identity.directory"}},
+	{ID: "audit", Name: "Security activity", Workflows: []string{"identity.audit"}},
+	{ID: "revocation", Name: "Sessions and token revocation", Workflows: []string{"identity.revocation"}},
+	{ID: "groups", Name: "Group membership", Workflows: []string{"identity.groups"}},
+	{ID: "accounts", Name: "Accounts", Workflows: []string{"identity.accounts"}},
+	{ID: "configuration", Name: "Instance configuration", Workflows: []string{"identity.configuration"}},
+	{ID: "machines", Name: "Machine credentials", Workflows: []string{"identity.machines"}},
+}
+
+// identityExtras adds to Identity's answer the session's account tasks and,
+// in the primary account, the ownership offers.
+func identityExtras(ctx context.Context, e *memql.MemQLEngine, r Request, d *Description) error {
+	accountTasks, err := sessionTasks(ctx, r)
+	if err != nil {
+		return err
+	}
+	d.Tasks = append(d.Tasks, accountTasks...)
+	if !r.Session.Account.Primary {
+		return nil
+	}
+	plan, err := e.OwnershipPlan(ctx)
+	if err != nil {
+		return err
+	}
+	if plan.Revision != "" && !bindOwnership(e, d, plan) {
+		return memql.ErrCapabilityNotHeld
+	}
+	return nil
 }
 
 // These two session builtins deliberately have no app grant. They operate

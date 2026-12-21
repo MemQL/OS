@@ -12,7 +12,7 @@ var salesEndpoint = discovery.Endpoint{Method: "statistics", Verb: "execute", Re
 func init() {
 	discovery.Register(discovery.App{
 		RecordType: "website", Placements: []string{"production", "sandbox"},
-		ID: "commerce", Domain: "commerceapp", Provider: "commerce", Name: "Commerce",
+		ID: "commerce", Domain: "commerceapp", Provider: "commerce", Name: "Commerce", Pages: ownPages,
 		Resource: "app:deployables",
 		Purpose:  "Review sales for authorized website placements.",
 		Check: func(ctx context.Context, r discovery.Request) bool {
@@ -37,3 +37,6 @@ func init() {
 				}},
 		}})
 }
+
+// The sales report is the app's one page.
+var ownPages = []discovery.Page{{ID: "sales", Name: "Sales", Tasks: []string{"commerceStatistics.report"}}}

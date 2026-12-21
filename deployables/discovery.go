@@ -30,7 +30,7 @@ func init() {
 		RecordType: "website",
 		ID:         "deployables", Domain: "deployables", Provider: "packages",
 		Resource: "app:deployables",
-		Sections: true, Inspect: inspectWebsite, Name: "Deployables", Kinds: objectKinds,
+		Sections: true, Inspect: inspectWebsite, Name: "Deployables", Kinds: objectKinds, Pages: ownPages,
 		Purpose: "Browse websites and their available sections.",
 		Tasks: []discovery.Binding{
 
@@ -66,12 +66,12 @@ func init() {
 // change it here.
 var objectKinds = []discovery.Kind{{
 	ID: "website", Name: "website", Plural: "websites", List: "deployableInventory.list", Read: "deployableDetails.read",
-	Title: "hostname", State: &discovery.State{Field: "status", Concept: "v1:deployables:site", Values: []discovery.Value{
+	Title: "hostname", States: []discovery.State{{Field: "status", Concept: "v1:deployables:site", Values: []discovery.Value{
 		{Value: "draft", Meaning: "Not served to anyone yet"},
 		{Value: "live", Meaning: "Served to visitors"},
 		{Value: "disabled", Meaning: "Taken offline on purpose: visitors are told it is unavailable"},
 		{Value: "archived", Meaning: "Decommissioned: gone for visitors"},
-	}},
+	}}},
 	Changes: []string{"deployableChange.pause", "deployableChange.resume"},
 }}
 
@@ -413,4 +413,14 @@ func sandboxAllowed(ctx context.Context, r discovery.Request) bool {
 	}
 	_, ok = sandboxPerson(ctx)
 	return ok
+}
+
+// The protected workflows are the app's own pages. Adding a repository keeps
+// its whole title: its object alone would name a repository.
+var ownPages = []discovery.Page{
+	{ID: "registration", Name: "Add a repository to this account", Workflows: []string{"deployables.registration"}},
+	{ID: "domainGuidance", Name: "Verification instructions for a domain", Workflows: []string{"deployables.domainGuidance"}},
+	{ID: "storeSetup", Name: "Storefront credentials", Workflows: []string{"deployables.storeSetup"}},
+	{ID: "storeOverrides", Name: "Per-store settings", Workflows: []string{"deployables.storeOverrides"}},
+	{ID: "preview", Name: "Private sandbox", Workflows: []string{"deployables.preview"}},
 }

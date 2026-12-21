@@ -16,7 +16,7 @@ func init() {
 		}},
 	},
 
-		RecordType: "machine", Inspect: inspectMachine, Kinds: objectKinds,
+		RecordType: "machine", Inspect: inspectMachine, Kinds: objectKinds, Pages: ownPages,
 		ID: "fleet", Domain: "fleet", Provider: "fleet", Name: "Fleet",
 		Purpose:  "Inspect machines and manage your own.",
 		Resource: "app:fleet",
@@ -63,14 +63,20 @@ func init() {
 }
 
 // A machine has no read of its own: each entry of the machines list answers
-// for one. A revoked machine is never online again, and nothing pauses,
-// resumes, revokes or pairs it again.
+// for one. A revoked machine is still listed to its owner and to managers,
+// and keeps whatever paused held, so revoked names its state first. It is
+// never online again, and nothing pauses, resumes, revokes or pairs it again.
 var objectKinds = []discovery.Kind{{
 	ID: "machine", Name: "machine", Plural: "machines", List: "fleetMachines.list", Rows: "machines",
-	Title: "name", State: &discovery.State{Field: "paused", Values: []discovery.Value{
-		{Value: false, Meaning: "Not paused: work may be assigned to it while it is online"},
-		{Value: true, Meaning: "Paused: no work is assigned to it until it is resumed"},
-	}},
+	Title: "name", States: []discovery.State{
+		{Field: "revoked", Values: []discovery.Value{
+			{Value: true, Meaning: "Revoked: disconnected, with its credentials revoked"},
+		}},
+		{Field: "paused", Values: []discovery.Value{
+			{Value: false, Meaning: "Not paused: work may be assigned to it while it is online"},
+			{Value: true, Meaning: "Paused: no work is assigned to it until it is resumed"},
+		}},
+	},
 	Changes: []string{"fleetPause.pause", "fleetPause.resume", "fleetRevoke.revoke", "fleetManageRevoke.revoke"},
 	Final:   []string{"fleetRevoke.revoke", "fleetManageRevoke.revoke"},
 }}
@@ -158,4 +164,12 @@ func fleetArea(area queue.Area) discovery.Check {
 		access, err := p.resolve(ctx, a)
 		return err == nil && access.Allows(area)
 	}
+}
+
+// The fleet's settings and the protected workflows are the app's own pages.
+// Pairing keeps its whole title: its object alone would name a machine.
+var ownPages = []discovery.Page{
+	{ID: "settings", Name: "Fleet settings", Tasks: []string{"fleetSettings.read", "fleetSettings.models", "fleetSettings.limits"}},
+	{ID: "pair", Name: "Pair a machine with a one-use code", Workflows: []string{"fleet.pair"}},
+	{ID: "share", Name: "Who may use this machine", Workflows: []string{"fleet.share"}},
 }

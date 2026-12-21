@@ -65,8 +65,9 @@ type App struct {
 	Check    Check
 	Tasks    []Binding
 	// Kinds are the sorts of object the app holds, declared beside its
-	// tasks. Tasks that belong to no kind are the app's own pages.
+	// tasks. Its pages hold the tasks and workflows that belong to no kind.
 	Kinds []Kind
+	Pages []Page
 }
 
 // Endpoint pins a dedicated handler to its declared authority. A new
@@ -165,9 +166,10 @@ type Summary struct {
 	Name     string `json:"name"`
 	Purpose  string `json:"purpose"`
 	Resource string `json:"resource"`
-	// Kinds names the kinds the app's own answer would carry for this
-	// person. A Description sends its whole kinds in this field's place.
+	// Kinds and Pages name the kinds and pages the app's own answer would
+	// carry for this person. A Description sends them whole in their place.
 	Kinds []KindName `json:"kinds,omitempty"`
+	Pages []PageName `json:"pages,omitempty"`
 }
 
 // OwnerRole describes an assignment, never a person's name or identifier.
@@ -185,8 +187,9 @@ type Description struct {
 	Placements []string `json:"placements,omitempty"`
 	Dedicated  bool     `json:"dedicated,omitempty"`
 	Tasks      []Task   `json:"tasks"`
-	// Kinds is sent in place of the summary's kind names.
+	// Kinds and Pages are sent in place of the summary's names.
 	Kinds []Kind `json:"kinds,omitempty"`
+	Pages []Page `json:"pages,omitempty"`
 }
 type Answer struct {
 	// Scope stays stable across destinations and changes with the verified
@@ -414,7 +417,7 @@ func Read(ctx context.Context, e *memql.MemQLEngine, op string, args map[string]
 			}
 			summary := Summary{ID: a.ID, Name: a.Name, Purpose: a.Purpose, Resource: a.Resource}
 			if op == "myApps" {
-				summary.Kinds = summaryKinds(ctx, a, r, e.DiscoverableFunction, e.Concepts())
+				summary.Kinds, summary.Pages = summaryOf(ctx, e, a, r)
 				answer.Apps = append(answer.Apps, summary)
 				continue
 			}
@@ -444,25 +447,13 @@ func Read(ctx context.Context, e *memql.MemQLEngine, op string, args map[string]
 			d := &Description{RecordTypes: a.RecordTypes, Summary: summary, RecordType: a.RecordType, Placements: a.Placements, Dedicated: a.Dedicated}
 			d.Tasks = offer(ctx, a, r, e.DiscoverableFunction, e.Concepts(), nil)
 			if a.ID == "identity" {
-				accountTasks, err := sessionTasks(ctx, r)
-				if err != nil {
+				if err := identityExtras(ctx, e, r, d); err != nil {
 					return denied, err
-				}
-				d.Tasks = append(d.Tasks, accountTasks...)
-			}
-			if a.ID == "identity" && s.Account.Primary {
-				plan, err := e.OwnershipPlan(ctx)
-				if err != nil {
-					return denied, err
-				}
-				if plan.Revision != "" {
-					if !bindOwnership(e, d, plan) {
-						return denied, memql.ErrCapabilityNotHeld
-					}
 				}
 			}
 			d.Kinds = offeredKinds(a.Kinds, d.Tasks)
 			d.Workflows = workflows(ctx, a, r)
+			d.Pages = offeredPages(a.Pages, d.Tasks, d.Workflows)
 			answer.App = d
 		}
 		sort.Slice(answer.Apps, func(i, j int) bool { return answer.Apps[i].ID < answer.Apps[j].ID })

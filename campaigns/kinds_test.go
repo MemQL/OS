@@ -26,11 +26,11 @@ func objectKind(t *testing.T, id string) discovery.Kind {
 // these three actions and refuses any other.
 func TestTheJourneyKindFollowsItsLifecycle(t *testing.T) {
 	journey := objectKind(t, "journey")
-	if journey.State == nil {
+	if len(journey.States) != 1 {
 		t.Fatal("a journey has no declared state")
 	}
 	var states []string
-	for _, v := range journey.State.Values {
+	for _, v := range journey.States[0].Values {
 		states = append(states, v.Value.(string))
 	}
 	const change = "campaignSetJourneyState."

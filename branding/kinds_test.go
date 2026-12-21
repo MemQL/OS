@@ -9,7 +9,7 @@ import (
 // Selecting another default moves that state, and an archived kit, whose
 // archiving the kind calls final, is neither listed, read nor changed again.
 func TestTheKitKindFollowsItsRows(t *testing.T) {
-	if len(objectKinds) != 1 || objectKinds[0].State == nil {
+	if len(objectKinds) != 1 || len(objectKinds[0].States) != 1 {
 		t.Fatal("Branding declares no kit with a state")
 	}
 	k := objectKinds[0]
@@ -34,9 +34,9 @@ func TestTheKitKindFollowsItsRows(t *testing.T) {
 		if name, _ := row[k.Title].(string); name == "" {
 			t.Fatalf("a kit's row has no %s: %v", k.Title, row)
 		}
-		state, ok := row[k.State.Field].(bool)
+		state, ok := row[k.States[0].Field].(bool)
 		if !ok {
-			t.Fatalf("a kit's %s is %T", k.State.Field, row[k.State.Field])
+			t.Fatalf("a kit's %s is %T", k.States[0].Field, row[k.States[0].Field])
 		}
 		return state
 	}

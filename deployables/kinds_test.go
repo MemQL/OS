@@ -13,7 +13,7 @@ import (
 func TestTheWebsiteKindFollowsTheSiteStatus(t *testing.T) {
 	t.Setenv("MEMQL_GENERATED_CHANGES", "on")
 	t.Setenv("MEMQL_DOMAIN", "apps.example")
-	if len(objectKinds) != 1 || objectKinds[0].State == nil {
+	if len(objectKinds) != 1 || len(objectKinds[0].States) != 1 {
 		t.Fatal("Deployables declares no website with a state")
 	}
 	k := objectKinds[0]
@@ -30,14 +30,14 @@ func TestTheWebsiteKindFollowsTheSiteStatus(t *testing.T) {
 		return nil, nil
 	}}
 	var declared []any
-	for _, v := range k.State.Values {
+	for _, v := range k.States[0].Values {
 		declared = append(declared, v.Value)
 	}
 	changed := map[string]bool{}
 	for _, status := range declared {
 		site["status"] = status
 		details, err := r.one(context.Background(), account, "web", "")
-		if err != nil || details[k.State.Field] != status || details[k.Title] != site["hostname"] {
+		if err != nil || details[k.States[0].Field] != status || details[k.Title] != site["hostname"] {
 			t.Fatalf("a %s website's details read %v: %v", status, details, err)
 		}
 		page, err := r.section(context.Background(), account, map[string]any{"siteId": "web", "section": "release"})

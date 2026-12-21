@@ -17,7 +17,7 @@ func init() {
 
 		ID: "branding", Domain: "branding", Provider: "branding", Name: "Branding",
 		Purpose:  "Inspect brand kits and their available outputs.",
-		Resource: "app:branding", RecordType: "kit", Inspect: inspectKit, Kinds: objectKinds,
+		Resource: "app:branding", RecordType: "kit", Inspect: inspectKit, Kinds: objectKinds, Pages: ownPages,
 		Check: func(ctx context.Context, r discovery.Request) bool {
 			s, ok := r.Engine.IntegrationByName("branding").(*service)
 			if !ok {
@@ -52,10 +52,10 @@ func init() {
 // state of a kit that can be read is whether it is the account's default.
 var objectKinds = []discovery.Kind{{
 	ID: "kit", Name: "brand kit", Plural: "brand kits", List: "brandKitList.list", Read: "brandKitResolve.read",
-	Title: "name", State: &discovery.State{Field: "isDefault", Values: []discovery.Value{
+	Title: "name", States: []discovery.State{{Field: "isDefault", Values: []discovery.Value{
 		{Value: false, Meaning: "Not the account's default kit"},
 		{Value: true, Meaning: "The account's default kit"},
-	}},
+	}}},
 	Changes: []string{"brandKitSelectDefault.default", "brandKitDelete.archive"},
 	Final:   []string{"brandKitDelete.archive"},
 }}
@@ -128,4 +128,15 @@ func mayCreateKit(ctx context.Context, r discovery.Request) bool {
 func mayReadKit(_ context.Context, r discovery.Request) bool { _, ok := r.Facts.(kitFacts); return ok }
 func mayEditKit(ctx context.Context, r discovery.Request) bool {
 	return mayReadKit(ctx, r) && mayCreateKit(ctx, r)
+}
+
+// The default kit and the protected workflows are the app's own pages. A
+// workflow that creates or edits a kit keeps its whole title: its object
+// alone would name the kit itself.
+var ownPages = []discovery.Page{
+	{ID: "default", Name: "Default kit", Tasks: []string{"brandKitResolve.default", "brandOutputList.list"}},
+	{ID: "createKit", Name: "Create a brand kit", Workflows: []string{"branding.createKit"}},
+	{ID: "editKit", Name: "Edit the selected brand kit", Workflows: []string{"branding.editKit"}},
+	{ID: "assets", Name: "Brand assets", Workflows: []string{"branding.assets"}},
+	{ID: "downloads", Name: "Protected assets and outputs", Workflows: []string{"branding.downloads"}},
 }

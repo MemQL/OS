@@ -6,8 +6,8 @@ an Engine with DSL field metadata, scoped discovery and ownership offers.
 
 | Builtin | Selection | Result |
 | --- | --- | --- |
-| `myApps` | None | Available registered apps in the active account, sorted by ID, each with the names of the kinds of object it offers |
-| `appForMe` | `app`, optionally a bare `recordId` with the supported `recordType`, `placement`, `section` and `selection` | Current tasks, safe field names and input contracts, and the kinds of object those tasks act on. A record type identifies the selector for more tasks. A dedicated area needs its protected handler. |
+| `myApps` | None | Available registered apps in the active account, sorted by ID, each with the names of the kinds of object and of the pages it offers |
+| `appForMe` | `app`, optionally a bare `recordId` with the supported `recordType`, `placement`, `section` and `selection` | Current tasks, safe field names and input contracts, the kinds of object those tasks act on and the pages that hold the rest. A record type identifies the selector for more tasks. A dedicated area needs its protected handler. |
 | `appDiscoveryGaps` | None | Bound operation names plus exclusions, intended audiences and related workflows for primary-account developers or owners with construct creation authority and Interface execution access |
 
 The server derives the subject and account from the verified session. A
@@ -37,21 +37,29 @@ outside the generic form path.
 A kind is one sort of object an app holds, such as an audience or a website.
 Declare it in the app package, beside the tasks, in `App.Kinds`. It names its
 list, its read and its creates by task ID: the operation and the intent,
-joined by a dot. It names the output that titles one object and the output
-that holds its state, with a plain meaning for each value, in the order the
-declaration allows them. It names the record tasks that change that state,
-the ones among them that cannot be undone, the unit of each number whose
-unit the app states, and the reads that each give one fact about the
-selected object.
+joined by a dot. It names the output that titles one object and, in order,
+the outputs that hold its state, each with a plain meaning for each value
+that names it, in the order the declaration allows them. It names the record
+tasks that change that state, the ones among them that cannot be undone, the
+unit of each number whose unit the app states, and the reads that each give
+one fact about the selected object.
+
+The first state whose field holds one of its values names an object's
+state, and `Kind.StateOf` finds it. The last state declares every value its
+field allows, so that every object has exactly one state. An earlier state
+declares only the values that come before the rest: a machine is revoked
+whatever its pause flag holds, so its revoked flag comes before that flag.
+Add an earlier state only where a listed object can hold such a value.
 
 Write a meaning from what the app's documentation or code says of the value,
 never from the field's name. A state that comes from a concept takes its
 values from it: a choice's values in their order, or false then true for a
 boolean. A query's concept is its own. A builtin that copies a concept's field
 names that concept in `State.Concept`. A builtin's own state is a boolean
-unless one of the kind's changes declares its choices. A kind with no read
-names, in `Rows`, the list output whose entries each answer for one object;
-its title and state are then fields of those entries.
+unless one of the kind's changes declares its choices. A field holds one
+state at most. A kind with no read names, in `Rows`, the list output whose
+entries each answer for one object; its title and states are then fields of
+those entries.
 
 A fact is a query, or a builtin through which the review inventory reaches
 authorized projections, and never a write. A page fetches a fact only to
@@ -62,13 +70,46 @@ answer offers its list, its read or one of its creates, and the kind then
 names only tasks the same answer offers. `myApps` names each app's kinds by
 the same rule, at no selected record, so that navigation needs no second
 read. Tasks that belong to no kind, such as settings, reports and protected
-workflows, remain the app's own pages.
+workflows, are the app's own pages.
 
 `CheckKinds` holds every registered kind to the installed declarations. A test
 of the embedded declarations and the live discovery test both run it. An
 intent that only a variant sets is checked by the app's own test, which shows
 its variants setting it. The app's tests also show the fields of a builtin's
 entries and the values a builtin copies.
+
+## Adding a page
+
+A page holds what an app offers outside every kind: its settings, a report
+or a protected workflow. Declare it in the app package, beside the kinds, in
+`App.Pages`. It has an identifier, a name and the tasks and protected
+workflows it holds. A task is named by its ID, as a kind names it; a workflow
+by the app's ID and its own, joined by a dot. Identity's pages also hold the
+account and ownership tasks its answer carries beyond its bindings.
+
+Name a page by what it shows, in the app's own words: the subject or effect
+of its tasks, or the object of a workflow's title, such as `Storefront
+credentials` for `Configure storefront credentials`. Keep a workflow's whole
+title where its object alone would name one object, such as `Pair a machine
+with a one-use code`. Never take a name from an operation or a field.
+
+Every binding, every task the answer carries beyond its bindings and every
+workflow has exactly one home. A binding's home is the kind whose list,
+read, create or fact it is, or the kind of the record it needs; otherwise
+one page. A workflow's home is one page. A page's identifier is not a kind's,
+and no two pages share a name.
+
+A page adds no task or workflow and removes none. `appForMe` sends a page
+only when the answer offers one of its tasks or workflows, and the page then
+holds only those. `myApps` names each app's pages by the same rule, at no
+selected record. It asks only what decides them: a page's tasks first, then
+its workflows, and only until one is offered.
+
+`CheckPages` holds every registered app's pages to its bindings and
+workflows. A test of the embedded declarations and the live discovery test
+both run it. The live test also holds each answer the people of its tests
+receive to one home for every task and workflow, through `CheckHomes`, and
+each app's names in `myApps` to the kinds and pages of its answer.
 
 ## Generating reviewed forms
 
@@ -152,7 +193,7 @@ fails the live inventory check until reviewed.
 
 Run `make test` with the matching Engine. The live discovery, account switch, Commerce, Fleet, Campaigns,
 Wholesale intake and Interface store cases use disposable databases and require the live test environment.
-They check registration coverage, the kinds each app offers, membership, changes to ownership, enabled
+They check registration coverage, the kinds and pages each app offers, membership, changes to ownership, enabled
 providers, selected records, store placement and revocation. The local
 development pair uses an explicit Go workspace until the Engine pin advances.
 

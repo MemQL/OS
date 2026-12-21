@@ -90,11 +90,11 @@ func kindFixture(t *testing.T) (App, map[string]*memql.Function, nodes.Registry)
 		},
 		Kinds: []Kind{
 			{ID: "item", Name: "item", Plural: "items", List: "items.list", Read: "itemById.read", Create: []string{"saveItem.create"},
-				Title: "name", State: &State{Field: "status", Values: []Value{{"open", "Taking changes"}, {"closed", "Closed for good"}}},
+				Title: "name", States: []State{{Field: "status", Values: []Value{{"open", "Taking changes"}, {"closed", "Closed for good"}}}},
 				Changes: []string{"setItem.open", "setItem.close"}, Final: []string{"setItem.close"},
 				Units: map[string]string{"count": "parts", "size": "bytes"}, Facts: []string{"itemSize.size"}},
 			{ID: "note", Name: "note", Plural: "notes", List: "noteList.list", Rows: "notes",
-				Title: "title", State: &State{Field: "pinned", Values: []Value{{false, "Kept with the others"}, {true, "Shown first"}}}},
+				Title: "title", States: []State{{Field: "pinned", Values: []Value{{false, "Kept with the others"}, {true, "Shown first"}}}}},
 		}}
 	return a, functions, nodes.NewRegistry(concepts)
 }
@@ -114,9 +114,10 @@ func findIn(functions map[string]*memql.Function) func(context.Context, string) 
 }
 
 // Every task a kind names is one the app binds and that compiles, its title
-// and state are fields its read answers with, its declared values are the
-// ones the installed declaration allows, in their order, and a fact is a
-// read without side effects. Each broken rule is reported.
+// and state fields are fields its read answers with, and a fact is a read
+// without side effects. Each state declares values its field allows, in
+// their order, and the last declares all of them, so every object has
+// exactly one state. Each broken rule is reported.
 func TestKindsAreHeldToTheInstalledDeclarations(t *testing.T) {
 	a, functions, concepts := kindFixture(t)
 	if problems := checkKinds(a, lookupIn(functions), concepts); len(problems) != 0 {
@@ -126,12 +127,15 @@ func TestKindsAreHeldToTheInstalledDeclarations(t *testing.T) {
 	note := func(a *App) *Kind { return &a.Kinds[1] }
 	sound := map[string]func(*App, map[string]*memql.Function){
 		"a boolean field of the concept": func(a *App, _ map[string]*memql.Function) {
-			item(a).State = &State{Field: "flag", Values: []Value{{false, "Not flagged"}, {true, "Flagged"}}}
+			item(a).States = []State{{Field: "flag", Values: []Value{{false, "Not flagged"}, {true, "Flagged"}}}}
 		},
 		"a builtin read that names the concept it copies": func(a *App, _ map[string]*memql.Function) {
 			item(a).Read = "itemDetails.read"
-			item(a).State.Concept = "v1:demo:item"
+			item(a).States[0].Concept = "v1:demo:item"
 			item(a).Units = map[string]string{"count": "parts"}
+		},
+		"a state before the last, for some of its field's values": func(a *App, _ map[string]*memql.Function) {
+			item(a).States = append([]State{{Field: "flag", Values: []Value{{true, "Flagged"}}}}, item(a).States...)
 		},
 	}
 	for name, change := range sound {
@@ -146,22 +150,43 @@ func TestKindsAreHeldToTheInstalledDeclarations(t *testing.T) {
 		"an intent the binding never takes": func(a *App, _ map[string]*memql.Function) { item(a).Create = []string{"saveItem.copy"} },
 		"a task that does not compile":      func(_ *App, f map[string]*memql.Function) { delete(f, "items") },
 		"a title the read does not answer":  func(a *App, _ map[string]*memql.Function) { item(a).Title = "label" },
-		"a state the read does not answer":  func(a *App, _ map[string]*memql.Function) { item(a).State.Field = "phase" },
-		"values out of order":               func(a *App, _ map[string]*memql.Function) { slices.Reverse(item(a).State.Values) },
-		"a missing value":                   func(a *App, _ map[string]*memql.Function) { item(a).State.Values = item(a).State.Values[:1] },
+		"a state the read does not answer":  func(a *App, _ map[string]*memql.Function) { item(a).States[0].Field = "phase" },
+		"values out of order":               func(a *App, _ map[string]*memql.Function) { slices.Reverse(item(a).States[0].Values) },
+		"a missing value":                   func(a *App, _ map[string]*memql.Function) { item(a).States[0].Values = item(a).States[0].Values[:1] },
 		"an extra value": func(a *App, _ map[string]*memql.Function) {
-			item(a).State.Values = append(item(a).State.Values, Value{"archived", "Gone"})
+			item(a).States[0].Values = append(item(a).States[0].Values, Value{"archived", "Gone"})
 		},
-		"a value of another type": func(a *App, _ map[string]*memql.Function) { item(a).State.Values[0].Value = 1 },
-		"an empty meaning":        func(a *App, _ map[string]*memql.Function) { item(a).State.Values[1].Meaning = " " },
+		"a value of another type": func(a *App, _ map[string]*memql.Function) { item(a).States[0].Values[0].Value = 1 },
+		"an empty meaning":        func(a *App, _ map[string]*memql.Function) { item(a).States[0].Values[1].Meaning = " " },
 		"a boolean field out of order": func(a *App, _ map[string]*memql.Function) {
-			item(a).State = &State{Field: "flag", Values: []Value{{true, "Flagged"}, {false, "Not flagged"}}}
+			item(a).States = []State{{Field: "flag", Values: []Value{{true, "Flagged"}, {false, "Not flagged"}}}}
 		},
 		"a field that holds no state": func(a *App, _ map[string]*memql.Function) {
-			item(a).State = &State{Field: "note", Values: []Value{{"a", "One"}, {"b", "Two"}}}
+			item(a).States = []State{{Field: "note", Values: []Value{{"a", "One"}, {"b", "Two"}}}}
 		},
 		"words for a builtin's boolean": func(a *App, _ map[string]*memql.Function) {
-			note(a).State.Values = []Value{{"no", "Kept with the others"}, {"yes", "Shown first"}}
+			note(a).States[0].Values = []Value{{"no", "Kept with the others"}, {"yes", "Shown first"}}
+		},
+		"an earlier state with a value its field does not allow": func(a *App, _ map[string]*memql.Function) {
+			item(a).States = append([]State{{Field: "flag", Values: []Value{{"yes", "Flagged"}}}}, item(a).States...)
+		},
+		"an earlier state with values out of order": func(a *App, _ map[string]*memql.Function) {
+			item(a).States = append([]State{{Field: "flag", Values: []Value{{true, "Flagged"}, {false, "Not flagged"}}}}, item(a).States...)
+		},
+		"an earlier state that repeats a value": func(a *App, _ map[string]*memql.Function) {
+			item(a).States = append([]State{{Field: "flag", Values: []Value{{true, "Flagged"}, {true, "Flagged again"}}}}, item(a).States...)
+		},
+		"an earlier state the read does not answer": func(a *App, _ map[string]*memql.Function) {
+			item(a).States = append([]State{{Field: "phase", Values: []Value{{"late", "Late"}}}}, item(a).States...)
+		},
+		"a state without values": func(a *App, _ map[string]*memql.Function) {
+			item(a).States = append([]State{{Field: "flag"}}, item(a).States...)
+		},
+		"a field that holds two states": func(a *App, _ map[string]*memql.Function) {
+			item(a).States = append([]State{{Field: "status", Values: []Value{{"closed", "Closed for good"}}}}, item(a).States...)
+		},
+		"a last state that leaves a value out": func(a *App, _ map[string]*memql.Function) {
+			item(a).States = []State{{Field: "flag", Values: []Value{{true, "Flagged"}}}, {Field: "status", Values: []Value{{"open", "Taking changes"}}}}
 		},
 		"a builtin read without its concept": func(a *App, _ map[string]*memql.Function) {
 			item(a).Read = "itemDetails.read"
@@ -170,7 +195,7 @@ func TestKindsAreHeldToTheInstalledDeclarations(t *testing.T) {
 		"a concept of another domain": func(a *App, _ map[string]*memql.Function) {
 			item(a).Read = "itemDetails.read"
 			item(a).Units = nil
-			item(a).State.Concept = "v1:other:item"
+			item(a).States[0].Concept = "v1:other:item"
 		},
 		"a fact that writes":                   func(a *App, _ map[string]*memql.Function) { item(a).Facts = []string{"setItem.open"} },
 		"a fact read by an unreviewed builtin": func(a *App, _ map[string]*memql.Function) { item(a).Facts = []string{"itemDetails.read"} },
@@ -278,7 +303,7 @@ func TestKindsFollowTheOffer(t *testing.T) {
 	if k := kinds[0]; k.Read != "itemById.read" || k.Changes != nil || k.Final != nil || k.Create != nil || !slices.Equal(k.Facts, []string{"itemSize.size"}) {
 		t.Errorf("the reader's item names changes it may not make: %+v", k)
 	}
-	if kinds[0].State == nil || kinds[0].Title != "name" || kinds[0].Units["count"] != "parts" {
+	if len(kinds[0].States) != 1 || kinds[0].Title != "name" || kinds[0].Units["count"] != "parts" {
 		t.Error("the facts about the item were dropped")
 	}
 
@@ -300,6 +325,13 @@ func TestKindsFollowTheOffer(t *testing.T) {
 	// binding's checks, and names the same kinds as the app's answer.
 	other := 0
 	a.Tasks[len(a.Tasks)-1].Check = func(context.Context, Request) bool { other++; return true }
+	summaryKinds := func(ctx context.Context, a App, r Request, find func(context.Context, string) (*memql.Function, bool), concepts nodes.Registry) []KindName {
+		names, pages := summarize(ctx, a, r, find, concepts, nil, nil)
+		if pages != nil {
+			t.Fatalf("an app without pages named %v", pages)
+		}
+		return names
+	}
 	for _, r := range []Request{manager, reader} {
 		r.Target = Target{}
 		names := summaryKinds(t.Context(), a, r, find, concepts)
@@ -342,14 +374,14 @@ func TestKindsFollowTheOffer(t *testing.T) {
 func TestKindsOnTheWire(t *testing.T) {
 	a, _, _ := kindFixture(t)
 	k := a.Kinds[0]
-	k.State = &State{Field: "status", Concept: "v1:demo:item", Values: k.State.Values}
+	k.States = []State{{Field: "status", Concept: "v1:demo:item", Values: k.States[0].Values}}
 	d := Description{Summary: Summary{ID: "demo", Name: "Demo", Purpose: "Try kinds."}, Tasks: []Task{}, Kinds: []Kind{k}}
 	raw, err := json.Marshal(d)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var app struct{ Kinds []map[string]any }
-	if json.Unmarshal(raw, &app) != nil || len(app.Kinds) != 1 || app.Kinds[0]["title"] != "name" || app.Kinds[0]["list"] != "items.list" || app.Kinds[0]["state"] == nil {
+	if json.Unmarshal(raw, &app) != nil || len(app.Kinds) != 1 || app.Kinds[0]["title"] != "name" || app.Kinds[0]["list"] != "items.list" || app.Kinds[0]["states"] == nil {
 		t.Fatalf("appForMe lost the kind: %s", raw)
 	}
 	if strings.Contains(string(raw), "v1:demo") {
@@ -362,5 +394,39 @@ func TestKindsOnTheWire(t *testing.T) {
 	raw, _ = json.Marshal(Description{Summary: Summary{ID: "demo"}, Tasks: []Task{}})
 	if strings.Contains(string(raw), "kinds") {
 		t.Fatalf("an app without kinds sent some: %s", raw)
+	}
+}
+
+// The first of a kind's states whose field holds one of its values names an
+// object's state: an earlier state comes before a later one, and an object
+// that holds none of the declared values has none.
+func TestTheFirstStateThatHoldsNamesTheObject(t *testing.T) {
+	k := Kind{States: []State{
+		{Field: "flag", Values: []Value{{true, "Flagged"}}},
+		{Field: "status", Values: []Value{{"open", "Taking changes"}, {"closed", "Closed for good"}}},
+	}}
+	for _, c := range []struct {
+		object  map[string]any
+		field   string
+		value   any
+		meaning string
+	}{
+		{map[string]any{"flag": true, "status": "open"}, "flag", true, "Flagged"},
+		{map[string]any{"flag": true, "status": "closed"}, "flag", true, "Flagged"},
+		{map[string]any{"flag": false, "status": "closed"}, "status", "closed", "Closed for good"},
+		{map[string]any{"status": "open"}, "status", "open", "Taking changes"},
+	} {
+		s, v, ok := k.StateOf(c.object)
+		if !ok || s.Field != c.field || v.Value != c.value || v.Meaning != c.meaning {
+			t.Errorf("%v is named %s %v %q", c.object, s.Field, v.Value, v.Meaning)
+		}
+	}
+	for _, object := range []map[string]any{{"status": "gone"}, {"flag": false}, {"status": []any{"open"}}, {}} {
+		if s, v, ok := k.StateOf(object); ok {
+			t.Errorf("%v is named %s %v, which no state declares", object, s.Field, v.Value)
+		}
+	}
+	if _, _, ok := (Kind{}).StateOf(map[string]any{"status": "open"}); ok {
+		t.Error("a kind without states named one")
 	}
 }

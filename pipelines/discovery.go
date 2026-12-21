@@ -15,7 +15,7 @@ func init() {
 
 		ID: "pipelines", Domain: "pipelines", Provider: "pipelines", Name: "Pipelines",
 		Purpose:  "Inspect available repositories.",
-		Resource: "app:pipelines",
+		Resource: "app:pipelines", Pages: ownPages,
 		Tasks: []discovery.Binding{
 
 			{
@@ -30,4 +30,13 @@ func init() {
 func personalSource(ctx context.Context, r discovery.Request) bool {
 	ac, ok := auth.AccessFromContext(ctx)
 	return ok && ac != nil && !ac.Synthetic && ac.UserId != "" && r.Engine.OrganizationCapable(ctx, r.Session.Account.AccountID, "execute", "app:pipelines/repositories")
+}
+
+// The linked repositories and the protected workflows are the app's own
+// pages. Registering keeps its whole title: its object alone would name a
+// source.
+var ownPages = []discovery.Page{
+	{ID: "repositories", Name: "Platform repositories", Tasks: []string{"listPlatformRepositories.list"}},
+	{ID: "credentials", Name: "Personal source credentials", Workflows: []string{"pipelines.credentials"}},
+	{ID: "registration", Name: "Register a repository source", Workflows: []string{"pipelines.registration"}},
 }

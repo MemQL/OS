@@ -56,7 +56,7 @@ func init() {
 			"campaignRetireJourney": "automation only", "campaignRunJourney": "automation only",
 			"campaignJourneySweep": "automation only",
 			"campaignLinkKey":      "dedicated handler required",
-		}, Name: "Campaigns", Purpose: "Manage audiences and email journeys.", Kinds: objectKinds, Tasks: []discovery.Binding{
+		}, Name: "Campaigns", Purpose: "Manage audiences and email journeys.", Kinds: objectKinds, Pages: ownPages, Tasks: []discovery.Binding{
 			{Operation: "templatesForAccount", Channel: "query", Subject: "template", Intent: "list", Effect: "List templates in this organization.", Shape: "page", Inputs: map[string]string{"accountId": discovery.Account, "status": discovery.Person}, Outputs: []string{"id", "name", "status", "purpose", "createdAt"}},
 			{Operation: "templateById", Channel: "query", Subject: "template", Intent: "read", Effect: "Review the selected template and revision.", Shape: "one", RecordType: "template", RequiresRecord: true, Check: campaignRecord, Inputs: map[string]string{"templateId": discovery.Record}, Outputs: []string{"id", "name", "status", "purpose", "createdAt"}},
 			templateTask("create"), templateTask("save"), templateTask("publish"), templateTask("archive"), templateTask("restore"), templateTask("classify"),
@@ -114,34 +114,34 @@ func init() {
 // people. A journey's mean what its changes and its drain do with them.
 var objectKinds = []discovery.Kind{
 	{ID: "audience", Name: "audience", Plural: "audiences", List: "audiences.list", Read: "audienceById.read", Create: []string{"campaignSaveAudience.create"},
-		Title: "name", State: &discovery.State{Field: "status", Values: []discovery.Value{
+		Title: "name", States: []discovery.State{{Field: "status", Values: []discovery.Value{
 			{Value: "active", Meaning: "Available for new journeys"},
 			{Value: "archived", Meaning: "Kept with its history and not offered to new journeys"},
-		}},
+		}}},
 		Changes: []string{"campaignSaveAudience.edit"},
 		Units:   map[string]string{"count": "people"},
 		Facts:   []string{"audienceRosterSize.size", "audienceSubscriberCount.subscribers"}},
 	{ID: "template", Name: "template", Plural: "templates", List: "templatesForAccount.list", Read: "templateById.read", Create: []string{"campaignSaveTemplate.create"},
-		Title: "name", State: &discovery.State{Field: "status", Values: []discovery.Value{
+		Title: "name", States: []discovery.State{{Field: "status", Values: []discovery.Value{
 			{Value: "draft", Meaning: "Still being written"},
 			{Value: "ready", Meaning: "Can be sent"},
 			{Value: "archived", Meaning: "Readable where it is used and offered for nothing new"},
-		}},
+		}}},
 		Changes: []string{"campaignSaveTemplate.save", "campaignSaveTemplate.publish", "campaignSaveTemplate.archive", "campaignSaveTemplate.restore", "campaignSaveTemplate.classify"}},
 	{ID: "sender", Name: "sender", Plural: "senders", List: "senderIdentitiesForAccount.list", Read: "senderIdentityById.read", Create: []string{"campaignSaveSender.create"},
-		Title: "fromName", State: &discovery.State{Field: "status", Values: []discovery.Value{
+		Title: "fromName", States: []discovery.State{{Field: "status", Values: []discovery.Value{
 			{Value: "active", Meaning: "Can be used to send"},
 			{Value: "disabled", Meaning: "Retired, and a send naming it is refused"},
-		}},
+		}}},
 		Changes: []string{"campaignSaveSender.edit"}},
 	// A journey is created and edited in its protected editor.
 	{ID: "journey", Name: "journey", Plural: "journeys", List: "journeys.list", Read: "journeyById.read",
-		Title: "name", State: &discovery.State{Field: "status", Values: []discovery.Value{
+		Title: "name", States: []discovery.State{{Field: "status", Values: []discovery.Value{
 			{Value: "draft", Meaning: "Not turned on yet, and it can be edited"},
 			{Value: "active", Meaning: "On: people who join or confirm are enrolled, and each run takes its steps when due"},
 			{Value: "paused", Meaning: "Off for now: no one is enrolled and no step is taken, and it can be edited"},
 			{Value: "archived", Meaning: "Ended for good: everyone still in it leaves, and it can no longer change"},
-		}},
+		}}},
 		Changes: []string{"campaignSetJourneyState.activate", "campaignSetJourneyState.pause", "campaignSetJourneyState.archive"},
 		Final:   []string{"campaignSetJourneyState.archive"},
 		Units:   map[string]string{"count": "runs"},
@@ -356,4 +356,16 @@ func inspectFailures(ctx context.Context, r discovery.Request) bool {
 	}
 	w, ok := r.Engine.IntegrationByName("campaigns").(*Worker)
 	return ok && w.hold != nil && w.requireManagePart(ctx, j.AccountID) == nil && w.requireJourneyOrganization(ctx, j.AccountID) == nil
+}
+
+// The sending check and the protected workflows are the app's own pages.
+var ownPages = []discovery.Page{
+	{ID: "delivery", Name: "Delivery", Tasks: []string{"campaignSendingReadiness.check"}},
+	{ID: "linkKeys", Name: "Email link keys", Workflows: []string{"campaigns.linkKeys"}},
+	{ID: "journeyEditor", Name: "Automation triggers and steps", Workflows: []string{"campaigns.journeyEditor"}},
+	{ID: "enrollments", Name: "Enrollment history", Workflows: []string{"campaigns.enrollments"}},
+	{ID: "retry", Name: "Failed enrollments", Workflows: []string{"campaigns.retry"}},
+	{ID: "templateHistory", Name: "Saved template revision", Workflows: []string{"campaigns.templateHistory"}},
+	{ID: "newsletter", Name: "Newsletter and link host", Workflows: []string{"campaigns.newsletter"}},
+	{ID: "migration", Name: "Individual newsletter migration", Workflows: []string{"campaigns.migration"}},
 }
