@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/MemQL/Engine/component/auth"
 	nodes "github.com/MemQL/Engine/component/database/memory-nodes"
 	"github.com/MemQL/Engine/component/memql"
 )
@@ -36,6 +37,13 @@ type PageName struct {
 // extraTaskIDs names, by app, the tasks its answer may carry beyond its
 // bindings.
 var extraTaskIDs = map[string][]string{"identity": identityExtraTaskIDs()}
+
+// CarriedTaskIDs are the tasks an app's answer may carry beyond its bindings.
+// appForMe alone decides them, and myApps names no page that only they
+// decide.
+func CarriedTaskIDs(app string) []string {
+	return slices.Clone(extraTaskIDs[app])
+}
 
 // offeredPages keeps the pages that hold a task or workflow the answer
 // offers, each holding only those.
@@ -67,71 +75,74 @@ func kept(ids []string, offered map[string]bool) []string {
 	return out
 }
 
-// summaryOf names an app's kinds and pages for myApps, deciding its workflows
-// and the tasks Identity carries as appForMe does.
-func summaryOf(ctx context.Context, e *memql.MemQLEngine, a App, r Request) ([]KindName, []PageName) {
-	flow := func(r Request, w Protected) bool {
+// namingEngine is what myApps needs of the engine to name an app's kinds
+// and pages.
+type namingEngine interface {
+	OrganizationReadContext(context.Context) (context.Context, *auth.ReadFailures)
+	DiscoverableFunction(context.Context, string) (*memql.Function, bool)
+	Concepts() nodes.Registry
+}
+
+// summaryOf names an app's kinds and pages for myApps, deciding its
+// workflows as appForMe does. It decides them under a holder of their own
+// for failed authorization reads: when a read fails it names nothing of the
+// app, and the failure reaches neither myApps nor another app's names. Names
+// grant nothing.
+func summaryOf(ctx context.Context, e namingEngine, a App, r Request) ([]KindName, []PageName) {
+	ctx, failures := e.OrganizationReadContext(ctx)
+	flow := func(ctx context.Context, r Request, w Protected) bool {
 		one := a
 		one.Protected = []Protected{w}
 		return len(workflows(ctx, one, r)) == 1
 	}
-	carried := func(r Request) ([]Task, error) {
-		if a.ID != "identity" {
-			return nil, nil
-		}
-		d := &Description{}
-		err := identityExtras(ctx, e, r, d)
-		return d.Tasks, err
+	kinds, pages := summarize(ctx, a, r, e.DiscoverableFunction, e.Concepts(), flow)
+	if failures.Err() != nil {
+		return nil, nil
 	}
-	return summarize(ctx, a, r, e.DiscoverableFunction, e.Concepts(), flow, carried)
+	return kinds, pages
 }
 
 // summarize names the kinds and pages the app's own answer would carry for
 // this person at no selected record. It asks only what decides them, one
 // binding or workflow at a time, and stops at the first of each kind's or
-// page's references that is offered: a kind's list, read and creates, a
-// page's tasks and then its workflows. flow says whether the answer offers a
-// protected workflow, and carried gives the tasks the answer carries beyond
-// the bindings, asked for once and only when a page needs them. When those
-// cannot be read the answer is refused, and it names nothing.
+// page's references that is offered: the tasks a kind names, then those that
+// need a record of its type; a page's tasks, then its workflows. flow says
+// whether the answer offers a protected workflow.
+//
+// It never asks for the tasks an answer carries beyond its bindings, such as
+// Identity's account tasks and ownership offers, which appForMe alone
+// decides: a page that only they decide is not named. myApps thus names part
+// of what each answer offers, and never more.
 func summarize(ctx context.Context, a App, r Request, find func(context.Context, string) (*memql.Function, bool), concepts nodes.Registry,
-	flow func(Request, Protected) bool, carried func(Request) ([]Task, error)) ([]KindName, []PageName) {
+	flow func(context.Context, Request, Protected) bool) ([]KindName, []PageName) {
 	r.Target, r.Facts = Target{Kind: a.RecordType}, nil
 	answered := map[int][]Task{}
-	var extra []Task
-	asked, refused := false, false
-	offered := func(id string) bool {
-		if slices.Contains(extraTaskIDs[a.ID], id) {
-			if !asked && carried != nil {
-				var err error
-				extra, err = carried(r)
-				refused = err != nil
-			}
-			asked = true
-			return slices.ContainsFunc(extra, func(t Task) bool { return t.ID == id })
-		}
-		i, ok := taskBinding(a, id)
-		if !ok {
-			return false
-		}
+	offeredAt := func(i int) []Task {
 		tasks, done := answered[i]
 		if !done {
 			tasks = offer(ctx, a, r, find, concepts, func(j int) bool { return j == i })
 			answered[i] = tasks
 		}
-		return slices.ContainsFunc(tasks, func(t Task) bool { return t.ID == id })
+		return tasks
+	}
+	offered := func(id string) bool {
+		if slices.Contains(extraTaskIDs[a.ID], id) {
+			return false
+		}
+		i, ok := taskBinding(a, id)
+		return ok && slices.ContainsFunc(offeredAt(i), func(t Task) bool { return t.ID == id })
 	}
 	flowOffered := func(id string) bool {
 		for _, w := range a.Protected {
 			if a.ID+"."+w.ID == id {
-				return flow != nil && flow(r, w)
+				return flow != nil && flow(ctx, r, w)
 			}
 		}
 		return false
 	}
 	var kinds []KindName
 	for _, k := range a.Kinds {
-		if slices.ContainsFunc(append([]string{k.List, k.Read}, k.Create...), offered) {
+		if slices.ContainsFunc(kindTasks(k), offered) || slices.ContainsFunc(recordBindings(a, k), func(i int) bool { return len(offeredAt(i)) > 0 }) {
 			kinds = append(kinds, KindName{ID: k.ID, Name: k.Name, Plural: k.Plural})
 		}
 	}
@@ -140,9 +151,6 @@ func summarize(ctx context.Context, a App, r Request, find func(context.Context,
 		if slices.ContainsFunc(p.Tasks, offered) || slices.ContainsFunc(p.Workflows, flowOffered) {
 			pages = append(pages, PageName{ID: p.ID, Name: p.Name})
 		}
-	}
-	if refused {
-		return nil, nil
 	}
 	return kinds, pages
 }
@@ -156,11 +164,13 @@ func recordKind(a App, b Binding) string {
 }
 
 // homeless reports each task of an answer that has no home or more than one,
-// and each workflow that is on no page or on more than one. A task's home is
-// a kind of the answer whose list, read, create or fact it is, or whose
-// record type is the one the task needs; otherwise a page that holds it.
+// each workflow that is on no page or on more than one, and each kind that is
+// home to no task. A task's home is a kind of the answer whose list, read,
+// create or fact it is, or whose record type is the one the task needs;
+// otherwise a page that holds it.
 func homeless(a App, d Description) []string {
 	var problems []string
+	used := map[string]bool{}
 	for _, t := range d.Tasks {
 		needs := ""
 		if !slices.Contains(extraTaskIDs[a.ID], t.ID) {
@@ -172,6 +182,7 @@ func homeless(a App, d Description) []string {
 		for _, k := range d.Kinds {
 			if k.List == t.ID || k.Read == t.ID || slices.Contains(k.Create, t.ID) || slices.Contains(k.Facts, t.ID) || needs != "" && needs == k.ID {
 				homes = append(homes, "kind "+k.ID)
+				used[k.ID] = true
 			}
 		}
 		for _, p := range d.Pages {
@@ -194,12 +205,18 @@ func homeless(a App, d Description) []string {
 			problems = append(problems, fmt.Sprintf("%s workflow %s is on %d pages %v", a.ID, w.ID, len(homes), homes))
 		}
 	}
+	for _, k := range d.Kinds {
+		if !used[k.ID] {
+			problems = append(problems, fmt.Sprintf("%s kind %s is home to no task", a.ID, k.ID))
+		}
+	}
 	return problems
 }
 
 // CheckHomes holds an answer of a registered app to the rule that each of
-// its tasks has exactly one home and each of its workflows is on exactly one
-// page. It answers one line for each task or workflow that breaks it.
+// its tasks has exactly one home, each of its workflows is on exactly one
+// page and each of its kinds is the home of a task. It answers one line for
+// each task, workflow or kind that breaks it.
 func CheckHomes(d Description) []string {
 	a, ok := apps[d.ID]
 	if !ok {

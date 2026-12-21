@@ -155,6 +155,15 @@ var identityPages = []Page{
 	{ID: "machines", Name: "Machine credentials", Workflows: []string{"identity.machines"}},
 }
 
+// Identity's carried tasks and the ownership plan are reached through these
+// variables, so that a test can see who reaches them.
+var (
+	identityCarried = identityExtras
+	ownershipPlan   = func(ctx context.Context, e *memql.MemQLEngine) (memql.OwnershipPlan, error) {
+		return e.OwnershipPlan(ctx)
+	}
+)
+
 // identityExtras adds to Identity's answer the session's account tasks and,
 // in the primary account, the ownership offers.
 func identityExtras(ctx context.Context, e *memql.MemQLEngine, r Request, d *Description) error {
@@ -166,7 +175,7 @@ func identityExtras(ctx context.Context, e *memql.MemQLEngine, r Request, d *Des
 	if !r.Session.Account.Primary {
 		return nil
 	}
-	plan, err := e.OwnershipPlan(ctx)
+	plan, err := ownershipPlan(ctx, e)
 	if err != nil {
 		return err
 	}

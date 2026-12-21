@@ -6,7 +6,7 @@ an Engine with DSL field metadata, scoped discovery and ownership offers.
 
 | Builtin | Selection | Result |
 | --- | --- | --- |
-| `myApps` | None | Available registered apps in the active account, sorted by ID, each with the names of the kinds of object and of the pages it offers |
+| `myApps` | None | Available registered apps in the active account, sorted by ID, each with the names of the kinds of object and of the pages it offers: part of what the app's own answer offers, never more. A page that only Identity's account tasks or ownership offers decide is named by `appForMe` alone, so `myApps` never reads the ownership plan. A failed read while an app's names are decided names nothing of that app and leaves the list and the other apps' names as they are. |
 | `appForMe` | `app`, optionally a bare `recordId` with the supported `recordType`, `placement`, `section` and `selection` | Current tasks, safe field names and input contracts, the kinds of object those tasks act on and the pages that hold the rest. A record type identifies the selector for more tasks. A dedicated area needs its protected handler. |
 | `appDiscoveryGaps` | None | Bound operation names plus exclusions, intended audiences and related workflows for primary-account developers or owners with construct creation authority and Interface execution access |
 
@@ -66,11 +66,12 @@ authorized projections, and never a write. A page fetches a fact only to
 fill itself, so a read that moves a reminder or cleans up state is no fact.
 
 A kind adds no task and removes none. `appForMe` sends a kind only when the
-answer offers its list, its read or one of its creates, and the kind then
-names only tasks the same answer offers. `myApps` names each app's kinds by
-the same rule, at no selected record, so that navigation needs no second
-read. Tasks that belong to no kind, such as settings, reports and protected
-workflows, are the app's own pages.
+answer offers one of its tasks: its list, its read, a create, a fact, a
+change, or a task that needs a record of its type, which the kind need not
+name. The kind then names only tasks the same answer offers. `myApps` names
+each app's kinds by the same rule, at no selected record, so that
+navigation needs no second read. Tasks that belong to no kind, such as
+settings, reports and protected workflows, are the app's own pages.
 
 `CheckKinds` holds every registered kind to the installed declarations. A test
 of the embedded declarations and the live discovery test both run it. An
@@ -103,13 +104,23 @@ A page adds no task or workflow and removes none. `appForMe` sends a page
 only when the answer offers one of its tasks or workflows, and the page then
 holds only those. `myApps` names each app's pages by the same rule, at no
 selected record. It asks only what decides them: a page's tasks first, then
-its workflows, and only until one is offered.
+its workflows, and only until one is offered. It never asks for the tasks an
+answer carries beyond its bindings: Identity's account tasks, and its
+ownership offers, whose plan is read under a lock across the instance. A
+page that only those decide is named by `appForMe` alone.
+
+`myApps` decides each app's names under a holder of their own for failed
+authorization reads. A read that fails names nothing of that app, and fails
+neither `myApps` nor another app's names. Names grant nothing: every task is
+checked again when it runs.
 
 `CheckPages` holds every registered app's pages to its bindings and
 workflows. A test of the embedded declarations and the live discovery test
 both run it. The live test also holds each answer the people of its tests
-receive to one home for every task and workflow, through `CheckHomes`, and
-each app's names in `myApps` to the kinds and pages of its answer.
+receive to one home for every task and workflow, and to every kind being
+the home of one of them, through `CheckHomes`. It holds each app's names in
+`myApps` to the kinds and pages of its answer, less the pages that only
+carried tasks decide.
 
 ## Generating reviewed forms
 

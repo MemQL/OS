@@ -3,7 +3,6 @@ package discovery
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"reflect"
 	"slices"
 	"strings"
@@ -49,7 +48,7 @@ func offeredFlows(ctx context.Context, a App, r Request) []Workflow {
 func answerFor(ctx context.Context, a App, r Request, find func(context.Context, string) (*memql.Function, bool), concepts nodes.Registry) Description {
 	d := Description{Summary: Summary{ID: a.ID}}
 	d.Tasks = offer(ctx, a, r, find, concepts, nil)
-	d.Kinds = offeredKinds(a.Kinds, d.Tasks)
+	d.Kinds = offeredKinds(a, d.Tasks)
 	d.Workflows = offeredFlows(ctx, a, r)
 	d.Pages = offeredPages(a.Pages, d.Tasks, d.Workflows)
 	return d
@@ -148,8 +147,8 @@ func TestPagesHoldToTheApp(t *testing.T) {
 // A page is part of an answer only when the answer offers one of its tasks
 // or workflows, and it keeps only those. Declaring pages changes no task and
 // no workflow, and myApps names each app's pages by the same rule, asking a
-// page's workflows only when none of its tasks is offered, and names nothing
-// of an answer that would be refused.
+// page's workflows only when none of its tasks is offered. A page that only
+// the tasks an answer carries beyond its bindings decide is appForMe's alone.
 func TestPagesFollowTheOffer(t *testing.T) {
 	a, functions, concepts := pageFixture(t)
 	find := findIn(functions)
@@ -175,10 +174,10 @@ func TestPagesFollowTheOffer(t *testing.T) {
 	}
 
 	asked := map[string]int{}
-	flow := func(r Request, w Protected) bool { asked[w.ID]++; return w.Check(ctx, r) }
+	flow := func(ctx context.Context, r Request, w Protected) bool { asked[w.ID]++; return w.Check(ctx, r) }
 	for _, r := range []Request{manager, reader} {
 		clear(asked)
-		_, names := summarize(ctx, a, Request{Session: r.Session}, find, concepts, flow, nil)
+		_, names := summarize(ctx, a, Request{Session: r.Session}, find, concepts, flow)
 		var want []PageName
 		for _, p := range answerFor(ctx, a, r, find, concepts).Pages {
 			want = append(want, PageName{ID: p.ID, Name: p.Name})
@@ -194,36 +193,36 @@ func TestPagesFollowTheOffer(t *testing.T) {
 	// workflow.
 	a.Tasks[len(a.Tasks)-1].Check = func(context.Context, Request) bool { return false }
 	clear(asked)
-	if _, names := summarize(ctx, a, Request{Session: manager.Session}, find, concepts, flow, nil); asked["setup"] != 1 || !slices.Contains(names, PageName{ID: "settings", Name: "Settings"}) {
+	if _, names := summarize(ctx, a, Request{Session: manager.Session}, find, concepts, flow); asked["setup"] != 1 || !slices.Contains(names, PageName{ID: "settings", Name: "Settings"}) {
 		t.Errorf("myApps named %v after asking %v", names, asked)
 	}
-	if _, names := summarize(ctx, a, Request{Session: reader.Session}, find, concepts, flow, nil); slices.Contains(names, PageName{ID: "settings", Name: "Settings"}) {
+	if _, names := summarize(ctx, a, Request{Session: reader.Session}, find, concepts, flow); slices.Contains(names, PageName{ID: "settings", Name: "Settings"}) {
 		t.Errorf("myApps named a page the reader cannot use: %v", names)
 	}
 
-	// The tasks an answer carries beyond its bindings decide a page as well.
-	// They are asked for once, only when a page needs them.
+	// An answer that carries tasks beyond its bindings holds a page that only
+	// they decide, and myApps leaves that page to appForMe. A page that also
+	// holds an offered task of the app's own is named as before.
 	withExtras(t, "demo", "extra.list", "extra.switch")
-	a.Pages = append(a.Pages, Page{ID: "extras", Name: "Extras", Tasks: []string{"extra.list", "extra.switch"}})
-	calls := 0
-	carried := func(Request) ([]Task, error) { calls++; return []Task{{ID: "extra.switch"}}, nil }
-	if _, names := summarize(ctx, a, Request{Session: manager.Session}, find, concepts, flow, carried); calls != 1 || !slices.Contains(names, PageName{ID: "extras", Name: "Extras"}) {
-		t.Errorf("myApps named %v after %d reads of the carried tasks", names, calls)
+	b, _, _ := pageFixture(t)
+	b.Pages = []Page{
+		{ID: "extras", Name: "Extras", Tasks: []string{"extra.list", "extra.switch"}},
+		{ID: "settings", Name: "Settings", Tasks: []string{"extra.switch", "settings.read"}},
 	}
-	if _, names := summarize(ctx, a, Request{Session: manager.Session}, find, concepts, flow, func(Request) ([]Task, error) { return nil, nil }); slices.Contains(names, PageName{ID: "extras", Name: "Extras"}) {
-		t.Errorf("myApps named a page none of whose tasks is carried: %v", names)
+	d = answerFor(ctx, b, manager, find, concepts)
+	d.Tasks = append(d.Tasks, Task{ID: "extra.list"}, Task{ID: "extra.switch"})
+	if pages := offeredPages(b.Pages, d.Tasks, d.Workflows); !slices.Equal(pageIDs(pages), []string{"extras", "settings"}) {
+		t.Fatalf("an answer carrying the tasks holds the pages %+v", pages)
 	}
-	// When the carried tasks cannot be read, the app's answer is refused, so
-	// myApps names none of its kinds or pages.
-	refused := func(Request) ([]Task, error) { return nil, errors.New("no memberships") }
-	if kinds, names := summarize(ctx, a, Request{Session: manager.Session}, find, concepts, flow, refused); kinds != nil || names != nil {
-		t.Errorf("myApps named %v %v for an answer that would be refused", kinds, names)
+	if _, names := summarize(ctx, b, Request{Session: manager.Session}, find, concepts, flow); !slices.Equal(names, []PageName{{ID: "settings", Name: "Settings"}}) {
+		t.Errorf("myApps named %v where only the settings hold a task of the app's own", names)
 	}
 }
 
 // In every answer, every task has exactly one home and every workflow is on
 // exactly one page, for each person and with or without a selected record,
-// so that nothing offered is out of reach.
+// so that nothing offered is out of reach, and every kind sent is the home of
+// a task.
 func TestEveryTaskHasOneHome(t *testing.T) {
 	a, functions, concepts := pageFixture(t)
 	find := findIn(functions)
@@ -240,6 +239,22 @@ func TestEveryTaskHasOneHome(t *testing.T) {
 		}
 	}
 	manager := Request{Session: memql.DiscoverySession{Role: auth.RoleOwner}, Target: Target{Kind: "item", ID: "one"}}
+
+	// Someone offered an item's record tasks, but not its list, read or
+	// create, still finds the item: the home of those tasks.
+	changer := a
+	changer.Tasks = slices.Clone(a.Tasks)
+	for _, i := range []int{0, 1, 3} {
+		changer.Tasks[i].Check = func(context.Context, Request) bool { return false }
+	}
+	d := answerFor(ctx, changer, manager, find, concepts)
+	if !slices.ContainsFunc(d.Kinds, func(k Kind) bool { return k.ID == "item" && k.List == "" && k.Read == "" && k.Create == nil }) {
+		t.Errorf("the item's record tasks %v came without the item: %+v", d.Tasks, d.Kinds)
+	}
+	if problems := homeless(changer, d); len(problems) != 0 {
+		t.Errorf("record tasks without the list, read or create: %v", problems)
+	}
+
 	broken := map[string]func(*Description){
 		"a task in a kind and on a page":    func(d *Description) { d.Pages[0].Tasks = append(d.Pages[0].Tasks, "items.list") },
 		"a task on no page":                 func(d *Description) { d.Pages[0].Tasks = nil },
@@ -247,6 +262,7 @@ func TestEveryTaskHasOneHome(t *testing.T) {
 		"a record task of a kind on a page": func(d *Description) { d.Pages[1].Tasks = []string{"itemDetails.read"} },
 		"a workflow on no page":             func(d *Description) { d.Pages = d.Pages[:1] },
 		"a workflow on two pages":           func(d *Description) { d.Pages[0].Workflows = append(d.Pages[0].Workflows, "demo.export") },
+		"a kind that is home to no task":    func(d *Description) { d.Kinds = append(d.Kinds, Kind{ID: "box", Name: "box", Plural: "boxes"}) },
 	}
 	for name, change := range broken {
 		d := answerFor(ctx, a, manager, find, concepts)

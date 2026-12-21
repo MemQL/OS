@@ -36,11 +36,10 @@ func discoveryDenied(t *testing.T, ctx context.Context, p *livePerson, name stri
 	}
 }
 
-// kindsOf reads the kinds of an appForMe answer. Each must be offered
-// through its list, its read or a create, and name only tasks the same
-// answer offers. Each page of the answer must hold only tasks and workflows
-// the answer offers, and every task and workflow of the answer must have
-// exactly one home.
+// kindsOf reads the kinds of an appForMe answer. Each must name only tasks
+// the same answer offers, and each page must hold only tasks and workflows
+// the answer offers. Every task and workflow of the answer must have exactly
+// one home, and every kind must be the home of one of its tasks.
 func kindsOf(t *testing.T, raw string) map[string]discovery.Kind {
 	t.Helper()
 	var answer struct{ App discovery.Description }
@@ -53,9 +52,6 @@ func kindsOf(t *testing.T, raw string) map[string]discovery.Kind {
 	}
 	kinds := map[string]discovery.Kind{}
 	for _, k := range answer.App.Kinds {
-		if k.List == "" && k.Read == "" && len(k.Create) == 0 {
-			t.Errorf("%s is offered without its list, read or a create", k.ID)
-		}
 		for _, id := range slices.Concat([]string{k.List, k.Read}, k.Create, k.Changes, k.Final, k.Facts) {
 			if id != "" && !offered[id] {
 				t.Errorf("%s names %s, which the answer does not offer", k.ID, id)
@@ -104,8 +100,10 @@ func pagesOf(t *testing.T, raw string) map[string]discovery.Page {
 }
 
 // sameObjects holds a person's catalogue to each app's own answer: myApps
-// names exactly the kinds and pages, in their order, that the app's answer
-// sends the same person, and each answer holds to kindsOf's rules.
+// names exactly the kinds, in order, that the app's answer sends the same
+// person, and its pages in order, leaving out only those that hold nothing
+// but tasks the answer carries beyond its bindings, which appForMe alone
+// decides. Each answer holds to kindsOf's rules.
 func sameObjects(t *testing.T, ctx context.Context, who *livePerson, catalogue string) {
 	t.Helper()
 	var answer struct{ Apps []discovery.Summary }
@@ -123,9 +121,12 @@ func sameObjects(t *testing.T, ctx context.Context, who *livePerson, catalogue s
 		for _, k := range sent.App.Kinds {
 			kinds = append(kinds, discovery.KindName{ID: k.ID, Name: k.Name, Plural: k.Plural})
 		}
+		carried := discovery.CarriedTaskIDs(s.ID)
 		var pages []discovery.PageName
 		for _, p := range sent.App.Pages {
-			pages = append(pages, discovery.PageName{ID: p.ID, Name: p.Name})
+			if len(p.Workflows) > 0 || slices.ContainsFunc(p.Tasks, func(id string) bool { return !slices.Contains(carried, id) }) {
+				pages = append(pages, discovery.PageName{ID: p.ID, Name: p.Name})
+			}
 		}
 		if !slices.Equal(s.Kinds, kinds) || !slices.Equal(s.Pages, pages) {
 			t.Errorf("myApps names the objects of %s %v %v, and its answer sends %v %v", s.ID, s.Kinds, s.Pages, kinds, pages)
@@ -199,6 +200,20 @@ func TestAppDiscoveryLive(t *testing.T) {
 		}
 	}
 	sameObjects(t, ctx, owner, apps)
+	// The owner's Identity answer holds the account tasks on a page of their
+	// own, which myApps leaves to appForMe.
+	if _, ok := pagesOf(t, discoveryRead(t, ctx, owner, "appForMe", map[string]any{"app": "identity"}))["myAccounts"]; !ok {
+		t.Error("the owner's Identity answer has no page for the account tasks")
+	}
+	var catalogue struct{ Apps []discovery.Summary }
+	if err := json.Unmarshal([]byte(apps), &catalogue); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range catalogue.Apps {
+		if s.ID == "identity" && slices.ContainsFunc(s.Pages, func(p discovery.PageName) bool { return p.ID == "myAccounts" || p.ID == "ownership" }) {
+			t.Errorf("myApps named a page that only Identity's carried tasks decide: %v", s.Pages)
+		}
+	}
 	scope := navigationScope(t, apps)
 	if apps != discoveryRead(t, ctx, owner, "myApps", nil) {
 		t.Fatal("unstable discovery")

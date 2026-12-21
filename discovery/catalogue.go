@@ -447,11 +447,11 @@ func Read(ctx context.Context, e *memql.MemQLEngine, op string, args map[string]
 			d := &Description{RecordTypes: a.RecordTypes, Summary: summary, RecordType: a.RecordType, Placements: a.Placements, Dedicated: a.Dedicated}
 			d.Tasks = offer(ctx, a, r, e.DiscoverableFunction, e.Concepts(), nil)
 			if a.ID == "identity" {
-				if err := identityExtras(ctx, e, r, d); err != nil {
+				if err := identityCarried(ctx, e, r, d); err != nil {
 					return denied, err
 				}
 			}
-			d.Kinds = offeredKinds(a.Kinds, d.Tasks)
+			d.Kinds = offeredKinds(a, d.Tasks)
 			d.Workflows = workflows(ctx, a, r)
 			d.Pages = offeredPages(a.Pages, d.Tasks, d.Workflows)
 			answer.App = d

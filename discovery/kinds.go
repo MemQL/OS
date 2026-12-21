@@ -88,16 +88,20 @@ type KindName struct {
 	Plural string `json:"plural"`
 }
 
-// offeredKinds keeps the kinds whose list, read or a create the answer
-// offers, each naming only the tasks the answer offers. The registered kinds
-// stay as they are.
-func offeredKinds(kinds []Kind, tasks []Task) []Kind {
+// offeredKinds keeps the kinds of which the answer offers a task: one the
+// kind names, or one that needs a record of its type. Each names only the
+// tasks the answer offers. The registered kinds stay as they are.
+func offeredKinds(a App, tasks []Task) []Kind {
+	kinds := a.Kinds
 	if len(kinds) == 0 {
 		return nil
 	}
-	offered := map[string]bool{}
+	offered, records := map[string]bool{}, map[string]bool{}
 	for _, t := range tasks {
 		offered[t.ID] = true
+		if i, ok := taskBinding(a, t.ID); ok && a.Tasks[i].RequiresRecord && !slices.Contains(extraTaskIDs[a.ID], t.ID) {
+			records[recordKind(a, a.Tasks[i])] = true
+		}
 	}
 	one := func(id string) string {
 		if offered[id] {
@@ -117,16 +121,39 @@ func offeredKinds(kinds []Kind, tasks []Task) []Kind {
 	var out []Kind
 	for _, k := range kinds {
 		k.List, k.Read, k.Create = one(k.List), one(k.Read), some(k.Create)
-		if k.List == "" && k.Read == "" && len(k.Create) == 0 {
+		k.Changes, k.Final, k.Facts = some(k.Changes), some(k.Final), some(k.Facts)
+		if k.List == "" && k.Read == "" && len(k.Create) == 0 && len(k.Facts) == 0 && len(k.Changes) == 0 && len(k.Final) == 0 && !records[k.ID] {
 			continue
 		}
-		k.Changes, k.Final, k.Facts = some(k.Changes), some(k.Final), some(k.Facts)
 		k.States = slices.Clone(k.States)
 		for i := range k.States {
 			k.States[i].Values = slices.Clone(k.States[i].Values)
 		}
 		k.Units = maps.Clone(k.Units)
 		out = append(out, k)
+	}
+	return out
+}
+
+// kindTasks are the tasks a kind names, in the order myApps asks for them.
+func kindTasks(k Kind) []string {
+	var ids []string
+	for _, id := range slices.Concat([]string{k.List, k.Read}, k.Create, k.Facts, k.Changes, k.Final) {
+		if id != "" && !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+// recordBindings are the bindings whose tasks need a record of the kind's
+// type.
+func recordBindings(a App, k Kind) []int {
+	var out []int
+	for i, b := range a.Tasks {
+		if b.RequiresRecord && recordKind(a, b) == k.ID {
+			out = append(out, i)
+		}
 	}
 	return out
 }

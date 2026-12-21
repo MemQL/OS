@@ -1,10 +1,16 @@
 package discovery
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/MemQL/Engine/component/auth"
+	nodes "github.com/MemQL/Engine/component/database/memory-nodes"
 	"github.com/MemQL/Engine/component/memql"
 )
 
@@ -215,5 +221,97 @@ func TestOwnershipTasksDescribeConsequencesAndInputs(t *testing.T) {
 		if o.Action == "transfer" && (len(task.Inputs) != 1 || task.Inputs[0].Type != "email" || task.Inputs[0].Source != Person || !task.Inputs[0].Required) {
 			t.Error("unrecognized recipient contract")
 		}
+	}
+}
+
+// namingStandIn is the engine as myApps uses it to name an app's kinds and
+// pages: the fixture's functions and concepts, and a fresh holder for failed
+// authorization reads each time one is asked for.
+type namingStandIn struct {
+	functions map[string]*memql.Function
+	concepts  nodes.Registry
+	holders   int
+}
+
+func (s *namingStandIn) OrganizationReadContext(ctx context.Context) (context.Context, *auth.ReadFailures) {
+	s.holders++
+	return auth.ContextWithReadFailures(ctx)
+}
+
+func (s *namingStandIn) DiscoverableFunction(_ context.Context, name string) (*memql.Function, bool) {
+	f, ok := s.functions[name]
+	return f, ok
+}
+
+func (s *namingStandIn) Concepts() nodes.Registry { return s.concepts }
+
+// myApps never reads the tasks Identity's answer carries beyond its
+// bindings: its account tasks and its ownership offers, whose plan is read
+// under a lock held across the instance. appForMe alone decides them, so a
+// page that only they decide is left out of myApps, which names part of what
+// the answer offers and never more. The request carries no engine, so any
+// other way to them would fail the test as well.
+func TestMyAppsNeverReadsIdentitysCarriedTasks(t *testing.T) {
+	carried, plans := 0, 0
+	keepCarried, keepPlan := identityCarried, ownershipPlan
+	t.Cleanup(func() { identityCarried, ownershipPlan = keepCarried, keepPlan })
+	identityCarried = func(_ context.Context, _ *memql.MemQLEngine, _ Request, d *Description) error {
+		carried++
+		for _, id := range identityExtraTaskIDs() {
+			d.Tasks = append(d.Tasks, Task{ID: id})
+		}
+		return nil
+	}
+	ownershipPlan = func(context.Context, *memql.MemQLEngine) (memql.OwnershipPlan, error) {
+		plans++
+		return memql.OwnershipPlan{}, nil
+	}
+	identity := apps["identity"]
+	// No engine decides workflows here, and no workflow is a carried task.
+	identity.Protected = nil
+	owner := Request{Session: memql.DiscoverySession{Person: "owner", Role: auth.RoleOwner,
+		Account: memql.PersonAccount{AccountID: "self", Primary: true, Role: string(auth.RoleOwner)}}}
+	_, pages := summaryOf(context.Background(), &namingStandIn{}, identity, owner)
+	if carried != 0 || plans != 0 {
+		t.Errorf("myApps read Identity's carried tasks %d times and the ownership plan %d times", carried, plans)
+	}
+	for _, p := range pages {
+		if p.ID == "myAccounts" || p.ID == "ownership" {
+			t.Errorf("myApps named %s, which only the carried tasks decide", p.ID)
+		}
+	}
+}
+
+// Each app's names are decided under a holder of their own for failed
+// authorization reads. A read that fails names nothing of its app, and
+// reaches neither another app's names nor the request's holder, whose
+// failure would refuse myApps and with it the list of apps.
+func TestAFailedReadNamesNothingOfItsOwnAppAlone(t *testing.T) {
+	healthy, functions, concepts := pageFixture(t)
+	// No engine decides workflows here, and kinds need none.
+	healthy.Protected = nil
+	failing := healthy
+	failing.ID = "failing"
+	failing.Tasks = slices.Clone(healthy.Tasks)
+	failing.Tasks[0].Check = func(ctx context.Context, _ Request) bool {
+		auth.NoteReadFailure(ctx, errors.New("grants unavailable"))
+		return false
+	}
+	e := &namingStandIn{functions: functions, concepts: concepts}
+	ctx, failures := auth.ContextWithReadFailures(context.Background())
+	owner := Request{Session: memql.DiscoverySession{Person: "owner", Role: auth.RoleOwner}}
+	if kinds, pages := summaryOf(ctx, e, failing, owner); kinds != nil || pages != nil {
+		t.Errorf("an app whose read failed is named %v %v", kinds, pages)
+	}
+	kinds, pages := summaryOf(ctx, e, healthy, owner)
+	if !reflect.DeepEqual(kinds, []KindName{{ID: "item", Name: "item", Plural: "items"}, {ID: "note", Name: "note", Plural: "notes"}}) ||
+		!reflect.DeepEqual(pages, []PageName{{ID: "settings", Name: "Settings"}}) {
+		t.Errorf("the other app is named %v %v", kinds, pages)
+	}
+	if err := failures.Err(); err != nil {
+		t.Errorf("the failed read reached the request's holder: %v", err)
+	}
+	if e.holders != 2 {
+		t.Errorf("two apps were named under %d holders of their own", e.holders)
 	}
 }

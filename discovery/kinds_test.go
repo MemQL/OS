@@ -278,7 +278,7 @@ func TestKindsFollowTheOffer(t *testing.T) {
 	reader := Request{Session: memql.DiscoverySession{Role: auth.RoleReader}, Target: Target{Kind: "item"}}
 	describe := func(r Request) ([]Task, []Kind) {
 		tasks := offer(t.Context(), a, r, find, concepts, nil)
-		return tasks, offeredKinds(a.Kinds, tasks)
+		return tasks, offeredKinds(a, tasks)
 	}
 
 	_, kinds := describe(manager)
@@ -316,7 +316,7 @@ func TestKindsFollowTheOffer(t *testing.T) {
 		if !reflect.DeepEqual(with, without) || len(with) == 0 {
 			t.Fatalf("kinds changed the tasks: %v %v", with, without)
 		}
-		if offeredKinds(nil, with) != nil {
+		if offeredKinds(App{}, with) != nil {
 			t.Fatal("an app without kinds answered some")
 		}
 	}
@@ -326,7 +326,7 @@ func TestKindsFollowTheOffer(t *testing.T) {
 	other := 0
 	a.Tasks[len(a.Tasks)-1].Check = func(context.Context, Request) bool { other++; return true }
 	summaryKinds := func(ctx context.Context, a App, r Request, find func(context.Context, string) (*memql.Function, bool), concepts nodes.Registry) []KindName {
-		names, pages := summarize(ctx, a, r, find, concepts, nil, nil)
+		names, pages := summarize(ctx, a, r, find, concepts, nil)
 		if pages != nil {
 			t.Fatalf("an app without pages named %v", pages)
 		}
@@ -394,6 +394,51 @@ func TestKindsOnTheWire(t *testing.T) {
 	raw, _ = json.Marshal(Description{Summary: Summary{ID: "demo"}, Tasks: []Task{}})
 	if strings.Contains(string(raw), "kinds") {
 		t.Fatalf("an app without kinds sent some: %s", raw)
+	}
+}
+
+// A kind is part of an answer when the answer offers any of its tasks: its
+// list, its read, a create, a fact, a change, or a task that needs a record
+// of its type, which the kind need not name. It then names only the tasks
+// offered, and a task of no kind brings none. myApps names a kind by the same
+// rule, at no selected record.
+func TestAKindAppearsForAnyOfItsTasks(t *testing.T) {
+	a, functions, concepts := kindFixture(t)
+	only := func(edit func(*Kind)) Kind {
+		k := a.Kinds[0]
+		k.List, k.Read, k.Create, k.Changes, k.Final, k.Facts = "", "", nil, nil, nil, nil
+		edit(&k)
+		return k
+	}
+	for id, want := range map[string]Kind{
+		"items.list":       only(func(k *Kind) { k.List = "items.list" }),
+		"itemById.read":    only(func(k *Kind) { k.Read = "itemById.read" }),
+		"saveItem.create":  only(func(k *Kind) { k.Create = []string{"saveItem.create"} }),
+		"itemSize.size":    only(func(k *Kind) { k.Facts = []string{"itemSize.size"} }),
+		"setItem.open":     only(func(k *Kind) { k.Changes = []string{"setItem.open"} }),
+		"setItem.close":    only(func(k *Kind) { k.Changes, k.Final = []string{"setItem.close"}, []string{"setItem.close"} }),
+		"itemDetails.read": only(func(*Kind) {}),
+	} {
+		if got := offeredKinds(a, []Task{{ID: id}}); len(got) != 1 || !reflect.DeepEqual(got[0], want) {
+			t.Errorf("an answer offering only %s sends %+v", id, got)
+		}
+	}
+	if got := offeredKinds(a, []Task{{ID: "settings.read"}}); got != nil {
+		t.Errorf("a task of no kind brought %+v", got)
+	}
+
+	// Here an item's only task offered at no selected record is a fact, one
+	// that needs no record.
+	never := func(context.Context, Request) bool { return false }
+	a.Tasks[0].Check, a.Tasks[3].Check = never, never
+	a.Kinds[0].Facts = append(a.Kinds[0].Facts, "settings.read")
+	if got := offeredKinds(a, []Task{{ID: "settings.read"}}); len(got) != 1 || got[0].ID != "item" || !slices.Equal(got[0].Facts, []string{"settings.read"}) {
+		t.Errorf("an answer offering only a fact that needs no record sends %+v", got)
+	}
+	owner := Request{Session: memql.DiscoverySession{Role: auth.RoleOwner}}
+	kinds, _ := summaryOf(t.Context(), &namingStandIn{functions: functions, concepts: concepts}, a, owner)
+	if !slices.Contains(kinds, KindName{ID: "item", Name: "item", Plural: "items"}) {
+		t.Errorf("myApps named %v for an item whose fact is offered", kinds)
 	}
 }
 
