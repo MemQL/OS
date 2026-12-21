@@ -1,4 +1,6 @@
 export { firstOwnerFlow, OWNER_STEPS } from "./firstowner";
+// The owner settings screen comes with the ceremonies it starts, when it opens.
+export { ownerSettings } from "./owner-settings";
 // The host only draws the steps offered by Identity. The server owns the
 // reminder clock and rechecks both assignments at every change.
 import type { Clock, PasskeyPort } from "../ports";

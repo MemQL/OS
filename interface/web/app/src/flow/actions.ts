@@ -5,7 +5,6 @@ import type { ApiPort } from "../ports";
 import type { Choice, Description, Page, RecordRef, Target, Task } from "./destinations";
 import { DataManager } from "./data";
 export { DataManager };
-export { ownerSettings } from "./owner-settings";
 import { edit as form, type EditorHost } from "./editor";
 type Directory = typeof import("./directory");
 const loadDirectory = (path: string): Promise<Directory> => import(path);

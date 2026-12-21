@@ -17,6 +17,7 @@ import type { Draft, EditorHost } from "./editor";
 type Actions = typeof import("./actions");
 export type LoadActions = (address: string) => Promise<Actions>;
 const load: LoadActions = (address) => import(address);
+const loadOwnership = (address: string): Promise<typeof import("./ownership")> => import(address);
 
 interface Entry {
   // The account an address opened here names. Its screen is checked again
@@ -686,7 +687,6 @@ export function homeNavigation(
         preserve,
         DataManager,
         edit,
-        ownerSettings,
         located,
       } = module ?? (await actions());
       if (!live(mine)) return;
@@ -735,6 +735,8 @@ export function homeNavigation(
       }
       if (target.ownership && app.id === "identity") {
         if (!owner || !app.ownerRevision) return refuse();
+        const { ownerSettings } = await loadOwnership("/ownership.js");
+        if (!live(mine)) return;
         const host = editor(entry, mine, app);
         return await ownerSettings(host, owner, signal, index > 1 || opened, (home, reminder) => {
           if (!live(mine) || waiting) return;
