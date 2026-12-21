@@ -153,6 +153,19 @@ func exerciseBrowser(t *testing.T, ctx context.Context, sites, api, token, mode,
 		w.Header().Set("Content-Type", "text/css")
 		w.Write(bundle.CSS)
 	})
+	// What a proof wrote to its addresses and history entries, as written and
+	// decoded, one report from each document it ran in.
+	var written bytes.Buffer
+	var reports atomic.Int32
+	mux.HandleFunc("POST /written", func(w http.ResponseWriter, r *http.Request) {
+		data, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+		recorded.Lock()
+		written.Write(data)
+		written.WriteByte('\n')
+		recorded.Unlock()
+		reports.Add(1)
+		w.WriteHeader(204)
+	})
 	mux.HandleFunc("POST /proof", func(w http.ResponseWriter, r *http.Request) {
 		data, _ := io.ReadAll(io.LimitReader(r.Body, 64))
 		select {
@@ -242,6 +255,20 @@ func exerciseBrowser(t *testing.T, ctx context.Context, sites, api, token, mode,
 	}
 	if requireInterruptions && (!lostRead.Load() || !lostSave.Load()) {
 		t.Fatal("connection cuts not exercised")
+	}
+	// Only this proxy holds the session's token: no address or history entry
+	// may hold it. The acceptance walk, the one that cuts connections, reports
+	// what it wrote from both its documents, before and after its reload.
+	recorded.Lock()
+	entries := bytes.Clone(written.Bytes())
+	recorded.Unlock()
+	for _, form := range []string{token, url.PathEscape(token), url.QueryEscape(token)} {
+		if token != "" && bytes.Contains(entries, []byte(form)) {
+			t.Fatal("an address or history entry held the session's token")
+		}
+	}
+	if requireInterruptions && (reports.Load() != 2 || !bytes.Contains(entries, []byte("/apps/"))) {
+		t.Fatal("the walk reported the addresses and history entries of", reports.Load(), "documents, where it has 2")
 	}
 	if mode == "slow" && (!held.Load() || !cancelled.Load()) {
 		t.Fatal("did not cancel delayed preview")

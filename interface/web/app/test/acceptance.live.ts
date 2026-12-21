@@ -1,7 +1,9 @@
 // Run inside an exact CSS viewport against the disposable local nodes.
 // Faults drop one real read or its reply, without changing the machine's network.
 // First a record's screen is reloaded at its address, then the walk runs
-// from Home; no address or history entry may hold what the walk types.
+// from Home; no address or history entry may hold what the walk types, nor
+// a token: the page's own session's, checked here, or the session's token
+// the runner alone holds, which it checks in what each document reports.
 import "../src/page.css";
 import { startSignedIn } from "../src/signedin";
 import { httpApi } from "../src/http/api";
@@ -35,7 +37,13 @@ const decoded = (w: string) => {
     return w;
   }
 };
-const unmarked = () => !written.some((w) => typed.test(w) || typed.test(decoded(w)));
+// What this document wrote, and the address and history entry it is at.
+const entries = () => written.concat(location.href, JSON.stringify(history.state));
+const marked = (w: string) => typed.test(w) || w.includes(SESSION.accessToken);
+const unmarked = () => !entries().some((w) => marked(w) || marked(decoded(w)));
+// The runner checks each entry, as written and decoded, for the token it holds.
+const report = () =>
+  fetch("/written", { method: "POST", body: JSON.stringify(entries().flatMap((w) => [w, decoded(w)])) });
 const here = () => location.pathname + location.search;
 const record = "/apps/campaigns/audience/row150?account=self";
 const place = {
@@ -169,6 +177,7 @@ async function address() {
     page.stop();
   }
   check("typed values", unmarked());
+  await report();
   sessionStorage.setItem("reloaded", record);
   location.reload();
   // The reload ends this document before the wait does.
@@ -372,7 +381,7 @@ async function verify() {
   check("typed values", unmarked());
   phase = "pass";
 }
-void (reloaded === null ? address() : landed().then(verify))
+void (reloaded === null ? address() : landed().then(verify).then(report))
   .catch(() => {})
   .then(() => fetch("/proof", { method: "POST", body: phase }));
 
