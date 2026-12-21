@@ -13,6 +13,7 @@ import (
 
 	"github.com/MemQL/OS/branding/kits"
 	"github.com/MemQL/OS/interface/look"
+	"github.com/MemQL/OS/interface/screen"
 )
 
 func TestTheHardKitsPassTheKitCheck(t *testing.T) {
@@ -185,6 +186,58 @@ func TestTheExampleScreensAreMeasuredInEachOfTheirWays(t *testing.T) {
 	}
 	if ways == 0 {
 		t.Error("no example's way is measured")
+	}
+}
+
+// The workspace's screens are measured inside the shell the page draws:
+// Home, an app's, a kind's, a page's and a record's, each at one of its
+// steps, with one current place, breadcrumbs that are links down to the
+// screen's own, which ends them and is the screen's title, and the person's
+// menu.
+func TestTheWorkspaceScreensAreMeasuredInsideTheShell(t *testing.T) {
+	var got []string
+	for _, s := range screensToMeasure() {
+		if s.shell == nil {
+			continue
+		}
+		got = append(got, s.name)
+		state, ok := s.sample.(workspaceState)
+		at := slices.IndexFunc(s.contents.Steps, func(st screen.Step) bool { return ok && st.ID == state.Step })
+		if at < 0 {
+			t.Errorf("%s: its state %v is at none of its steps", s.name, s.sample)
+			continue
+		}
+		var current []string
+		var walk func([]link)
+		walk = func(links []link) {
+			for _, l := range links {
+				if l.Current != "" {
+					current = append(current, l.Label)
+				}
+				walk(l.Links)
+			}
+		}
+		walk(s.shell.Places)
+		if len(current) != 1 {
+			t.Errorf("%s: current places %v, want one", s.name, current)
+		}
+		crumbs := s.shell.Crumbs
+		last := len(crumbs) - 1
+		if last < 0 || crumbs[last].Href != "" || slices.ContainsFunc(crumbs[:last], func(l link) bool { return l.Href == "" }) {
+			t.Errorf("%s: crumbs %v, want links down to the screen's own, which is none", s.name, crumbs)
+		} else if s.contents.Screen != "os/home" && crumbs[last].Label != s.contents.Steps[at].Title {
+			t.Errorf("%s: the last crumb %q is not the title %q", s.name, crumbs[last].Label, s.contents.Steps[at].Title)
+		}
+		var menu []string
+		for _, l := range s.shell.Menu {
+			menu = append(menu, l.Label)
+		}
+		if s.shell.Account == "" || !slices.Equal(menu, []string{"Appearance", "Screens", "Sign out"}) {
+			t.Errorf("%s: account %q, menu %v", s.name, s.shell.Account, menu)
+		}
+	}
+	if want := []string{"workspace/home", "workspace/app", "workspace/kind", "workspace/page", "workspace/record"}; !slices.Equal(got, want) {
+		t.Errorf("workspace screens measured %v, want %v", got, want)
 	}
 }
 

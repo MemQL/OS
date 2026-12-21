@@ -4,8 +4,9 @@
 // testdata/browser/looks_test.go makes the jobs and prints the findings.
 import { parseView, type View } from "../src/view";
 import type { FlowState } from "../src/state";
-import type { Mode } from "../src/draw/way";
+import type { Mode, Shell } from "../src/draw/way";
 import { plain } from "../src/draw/plain/plain";
+import { withDirectory } from "../src/flow/navigation";
 import { wearSkin } from "../src/draw/plain/skin";
 import { mountToMeasure, stage, unstage } from "./fixtures";
 import { statesOf } from "./looks.states";
@@ -26,6 +27,8 @@ interface Job {
   sample?: Partial<FlowState> & { step: string };
   /** Measure the focus ring of each control, in the first view at the widest width. */
   focus?: boolean;
+  /** The shell the signed-in page draws around the screen, if it draws one. */
+  shell?: Shell;
 }
 
 /** A finding: where in the run, and what. */
@@ -80,9 +83,14 @@ async function wear(view: View): Promise<void> {
   if (!link?.sheet || link.sheet.cssRules.length === 0) throw new Error(`the skin ${href} did not load`);
 }
 
-/** Draws and measures every view of the job, and says what it found. */
+/**
+ * Draws and measures every view of the job, and says what it found. A
+ * screen of the workspace is drawn inside its shell, Home with the list of
+ * apps the page adds to it; at its sample it is drawn again with the shell's
+ * menus open: the person's menu, and the navigation where it is folded.
+ */
 async function run(job: Job): Promise<Result> {
-  const views = job.views.map(read);
+  const views = job.views.map(read).map((v) => (job.shell && v.screen === "os/home" ? withDirectory(v) : v));
   const previews = job.previews.map(read);
   if (views[0]) await wear(views[0]);
   const findings = new Map<string, Found>();
@@ -97,12 +105,17 @@ async function run(job: Job): Promise<Result> {
     for (const [v, view] of views.entries()) {
       for (const mode of job.modes) {
         for (const { name, state } of statesOf(view, previews, mode, job.sample)) {
-          for (const width of job.widths) {
+          for (const [width, open] of job.widths.flatMap((w) => (job.shell && name.endsWith(", sample") ? [[w, false], [w, true]] as const : [[w, false]] as const))) {
             const host = stage(width);
             const room = job.kind === "fit" ? [`room ${view.density}`] : [];
-            const where = [job.look, job.kit, mode, job.screen, view.version.slice(0, 8), name, ...room, `${width} pixels`].join(" / ");
+            const menus = open ? ["menus open"] : [];
+            const where = [job.look, job.kit, mode, job.screen, view.version.slice(0, 8), name, ...menus, ...room, `${width} pixels`].join(" / ");
             // What a person sees: every piece drawn, not a heading waiting for its bundle; a piece that failed cannot be measured.
-            const { drawing, cannot } = await mountToMeasure(host, () => plain.mount(host, view, state, () => {}, { mode }));
+            const { drawing, cannot } = await mountToMeasure(host, () => plain.mount(host, view, state, () => {}, { mode, shell: job.shell }));
+            if (job.shell && !host.querySelector("header")) throw new Error(`${job.screen}: the shell was not drawn`);
+            if (open)
+              for (const b of host.querySelectorAll<HTMLButtonElement>("button[aria-expanded]"))
+                if (b.checkVisibility() && b.getAttribute("aria-expanded") === "false") b.click();
             note(where, cannot.map((message) => ({ kind: "cannot", message })));
             if (job.kind === "contrast") {
               const got = contrastFindings(host);

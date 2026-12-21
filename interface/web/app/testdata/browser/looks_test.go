@@ -32,12 +32,14 @@ import (
 
 // measuredScreen is a screen the measurement draws: its name in a finding,
 // its contents, the arrangements to draw it in (its starters when there are
-// none), and the sample a gallery draws it with, if it has one.
+// none), the sample a gallery or the page draws it with, if it has one, and
+// the shell the page draws around it, if it draws one.
 type measuredScreen struct {
 	name         string
 	contents     screen.Contents
 	arrangements []screen.Arrangement
-	sample       *examples.State
+	sample       any
+	shell        *shell
 }
 
 // screenSources are where the screens to measure come from, in order. To
@@ -60,7 +62,7 @@ var screenSources = []struct {
 	{"examples", func() []measuredScreen {
 		var out []measuredScreen
 		for _, k := range examples.All() {
-			m := measuredScreen{name: "example/" + k.ID, contents: k.Contents, sample: &k.State}
+			m := measuredScreen{name: "example/" + k.ID, contents: k.Contents, sample: k.State}
 			for _, w := range k.Ways {
 				m.arrangements = append(m.arrangements, w.Arrangement)
 			}
@@ -68,6 +70,142 @@ var screenSources = []struct {
 		}
 		return out
 	}},
+	// The workspace's screens inside the shell the signed-in page draws
+	// around them: Home, an app's screen, a kind's, a page's and a record's.
+	{"workspace", workspaceScreens},
+}
+
+// link is one link of the shell around a workspace screen, as the page
+// hands it to the drawing: its words, its address, whether it is the
+// current one ("page", or "true" for the place a deeper screen is in), and
+// the links inside it. A link with no address is drawn as a button.
+type link struct {
+	Label   string `json:"label"`
+	Href    string `json:"href,omitempty"`
+	Current string `json:"current,omitempty"`
+	Links   []link `json:"links,omitempty"`
+}
+
+// shell is what the signed-in page draws around a workspace screen: the
+// account's name, Home and the person's apps with the places of the open
+// one, the breadcrumbs from Home, and the person's menu.
+type shell struct {
+	Account string `json:"account,omitempty"`
+	Places  []link `json:"places"`
+	Crumbs  []link `json:"crumbs"`
+	Menu    []link `json:"menu"`
+}
+
+// item is one item of a workspace screen's list as the page hands it to the
+// drawing: what its button says, and the links it holds.
+type item struct {
+	ID    string            `json:"id"`
+	Label string            `json:"label"`
+	Note  string            `json:"note,omitempty"`
+	Marks []string          `json:"marks,omitempty"`
+	Says  map[string]string `json:"says,omitempty"`
+	Links []link            `json:"links,omitempty"`
+}
+
+// workspaceState is the state the page draws a workspace screen with.
+type workspaceState struct {
+	Step  string            `json:"step"`
+	Facts map[string]string `json:"facts,omitempty"`
+	Items []item            `json:"items,omitempty"`
+}
+
+// workspaceScreens are the screens of the workspace, each with the shell
+// the page draws around it and the state it draws it with: Home, the
+// catalogue's, with the person's apps and each app's kinds as links
+// (test/looks.ts adds the list of apps to it, as the page does); then
+// Campaigns' screen, its audiences, its delivery page and one audience,
+// each drawn as the page draws it.
+func workspaceScreens() []measuredScreen {
+	at := func(path string) string { return "/apps/" + path + "?account=self" }
+	kinds := []link{
+		{Label: "Audiences", Href: at("campaigns/audience")},
+		{Label: "Templates", Href: at("campaigns/template")},
+		{Label: "Senders", Href: at("campaigns/sender")},
+		{Label: "Journeys", Href: at("campaigns/journey")},
+	}
+	// Home and the person's apps. Inside Campaigns, its kinds and its page
+	// are listed below it, and the one named is current.
+	places := func(inside bool, named, current string) []link {
+		campaigns := link{Label: "Campaigns", Href: at("campaigns")}
+		home := link{Label: "Home", Href: "/"}
+		if !inside {
+			home.Current = "page"
+		} else {
+			campaigns.Links = append(slices.Clone(kinds), link{Label: "Delivery", Href: at("campaigns/delivery")})
+			for i := range campaigns.Links {
+				if campaigns.Links[i].Label == named {
+					campaigns.Links[i].Current = current
+				}
+			}
+			if named == "" {
+				campaigns.Current = "page"
+			}
+		}
+		return []link{home, campaigns, {Label: "Branding", Href: at("branding")}, {Label: "Fleet", Href: at("fleet")}, {Label: "Deployables", Href: "/deployables"}}
+	}
+	around := func(p []link, crumbs ...link) *shell {
+		return &shell{Account: "Example Organization", Places: p, Crumbs: crumbs,
+			Menu: []link{{Label: "Appearance", Href: "/look"}, {Label: "Screens", Href: "/screens"}, {Label: "Sign out"}}}
+	}
+	home, app, audiences := link{Label: "Home", Href: "/"}, link{Label: "Campaigns", Href: at("campaigns")}, link{Label: "Audiences", Href: at("campaigns/audience")}
+
+	back := screen.Action{ID: "back", Label: "Back", Weight: "secondary", Does: "back"}
+	open := screen.Action{ID: "open", Label: "Open", Weight: "secondary", Does: "open"}
+	apps := func(step screen.Step) screen.Contents {
+		return screen.Contents{Format: screen.Format, Screen: "os/apps", Steps: []screen.Step{step}}
+	}
+	options := func(label string) *screen.Collection {
+		return &screen.Collection{ID: "options", Label: label, Empty: "Nothing available here.", Actions: []screen.Action{open}}
+	}
+	says := func(words string) map[string]string { return map[string]string{"open": words} }
+
+	start, _ := catalogue.Screen("os/home")
+	return []measuredScreen{
+		{name: "workspace/home", contents: start.Contents, shell: around(places(false, "", ""), link{Label: "Home"}),
+			sample: workspaceState{Step: "home", Facts: map[string]string{"name": "Sample Person", "account": "Example Organization", "role": "Owner"}, Items: []item{
+				{ID: "campaigns", Label: "Campaigns", Note: "Manage audiences and email journeys.", Links: kinds},
+				{ID: "branding", Label: "Branding", Note: "Inspect brand kits and their available outputs.", Links: []link{{Label: "Brand kits", Href: at("branding/kit")}}},
+				{ID: "fleet", Label: "Fleet", Note: "Inspect machines and manage your own.", Links: []link{{Label: "Machines", Href: at("fleet/machine")}}},
+			}}},
+		{name: "workspace/app", shell: around(places(true, "", ""), home, link{Label: "Campaigns"}),
+			contents: apps(screen.Step{ID: "app", Title: "Campaigns", Lead: "Manage audiences and email journeys.", Actions: []screen.Action{back}, Collection: options("Options")}),
+			sample: workspaceState{Step: "app", Items: []item{
+				{ID: "0", Label: "Audiences", Note: "4 actions", Says: says("Browse")},
+				{ID: "1", Label: "Templates", Note: "6 actions", Says: says("Browse")},
+				{ID: "2", Label: "Senders", Note: "2 actions", Says: says("Browse")},
+				{ID: "3", Label: "Journeys", Note: "4 actions", Says: says("Browse")},
+				{ID: "4", Label: "Delivery", Note: "1 action", Says: says("Open")},
+			}}},
+		{name: "workspace/kind", shell: around(places(true, "Audiences", "page"), home, app, link{Label: "Audiences"}),
+			contents: apps(screen.Step{ID: "records", Title: "Audiences",
+				Fields:     []screen.Field{{ID: "filter", Kind: "text", Label: "Filter this list"}},
+				Submit:     "filter",
+				Actions:    []screen.Action{back, {ID: "filter", Label: "Filter", Weight: "primary", Does: "filter"}, {ID: "next", Label: "Next", Weight: "secondary", Does: "next"}, {ID: "refresh", Label: "Refresh", Weight: "secondary", Does: "refresh"}},
+				Collection: options("Records · 1–8 of 12")}),
+			sample: workspaceState{Step: "records", Items: []item{
+				{ID: "0", Label: "Members", Says: says("Open")},
+				{ID: "1", Label: "Newsletter readers", Says: says("Open")},
+				{ID: "2", Label: "Early access", Says: says("Open")},
+				{ID: "3", Label: "Create", Note: "Creates an audience.", Marks: []string{"Action"}, Says: says("Open form")},
+			}}},
+		{name: "workspace/page", shell: around(places(true, "Delivery", "page"), home, app, link{Label: "Delivery"}),
+			contents: apps(screen.Step{ID: "actions", Title: "Delivery", Actions: []screen.Action{back}, Collection: options("Options")}),
+			sample: workspaceState{Step: "actions", Items: []item{
+				{ID: "0", Label: "Check", Note: "Checks whether email can be sent from this account.", Marks: []string{"View"}, Says: says("Details")},
+			}}},
+		{name: "workspace/record", shell: around(places(true, "Audiences", "true"), home, app, audiences, link{Label: "Members"}),
+			contents: apps(screen.Step{ID: "record", Title: "Members", Actions: []screen.Action{back}, Collection: options("Options")}),
+			sample: workspaceState{Step: "record", Items: []item{
+				{ID: "0", Label: "View audience", Note: "Reads the audience.", Marks: []string{"View"}, Says: says("Details")},
+				{ID: "1", Label: "Edit", Note: "Changes the audience's name, description, confirmation and status.", Marks: []string{"Action"}, Says: says("Open form")},
+				{ID: "2", Label: "Changes with consequences", Note: "Review each change and its effects before continuing.", Says: says("Open")},
+			}}},
+	}
 }
 
 // screensToMeasure are the screens of every source, in order.
@@ -196,9 +334,11 @@ type job struct {
 	// Previews are drawn small in the items of a list, one for each item in
 	// turn.
 	Previews []view.View `json:"previews"`
-	// Sample is the state a gallery draws the screen with at its step, if it
-	// has one.
-	Sample *examples.State `json:"sample,omitempty"`
+	// Sample is the state a gallery or the page draws the screen with at its
+	// step, if it has one.
+	Sample any `json:"sample,omitempty"`
+	// Shell is what the page draws around the screen, if it draws anything.
+	Shell *shell `json:"shell,omitempty"`
 	// Focus says to measure the focus ring of each control, in the first
 	// view at the widest width.
 	Focus bool `json:"focus,omitempty"`
@@ -286,7 +426,7 @@ func (p plan) jobs(t *testing.T) []job {
 			shown := previews(l, k)
 			for _, s := range screens {
 				j := job{Kind: "contrast", Look: l.ID, Kit: k.ID, Screen: s.name, Modes: []string{"light", "dark"}, Widths: widths,
-					Previews: shown, Sample: s.sample, Focus: true}
+					Previews: shown, Sample: s.sample, Shell: s.shell, Focus: true}
 				for _, a := range arrangements(s) {
 					j.Views = append(j.Views, assemble(s.contents, a, l, "normal", k))
 				}
@@ -295,7 +435,7 @@ func (p plan) jobs(t *testing.T) []job {
 		}
 		shown := previews(l, p.fitKit)
 		for _, s := range screens {
-			j := job{Kind: "fit", Look: l.ID, Kit: p.fitKit.ID, Screen: s.name, Modes: []string{"light"}, Widths: widths, Previews: shown, Sample: s.sample}
+			j := job{Kind: "fit", Look: l.ID, Kit: p.fitKit.ID, Screen: s.name, Modes: []string{"light"}, Widths: widths, Previews: shown, Sample: s.sample, Shell: s.shell}
 			for _, a := range arrangements(s) {
 				for _, d := range p.densities {
 					j.Views = append(j.Views, assemble(s.contents, a, l, d, p.fitKit))
