@@ -94,7 +94,9 @@ func TestInterfaceShellLive(t *testing.T) {
 		t.Fatal("LIVE_SITES_HTTP and LIVE_API_HTTP name the script's sites and API nodes; run this through make test-live")
 	}
 	page := webapp.Page()
-	pagePaths := []string{"/", "/identity/enroll", "/signed-out", "/screens", "/sandbox", "/deployables"}
+	pagePaths := []string{"/", "/identity/enroll", "/signed-out", "/screens", "/sandbox", "/deployables",
+		// Each workspace screen's address, and /apps.
+		"/apps", "/apps/campaigns?account=self", "/apps/campaigns/audience/row001?account=self", "/apps/campaigns/audience/row001/campaignSaveAudience.edit?account=self"}
 
 	// The page, on each of its addresses.
 	policy := build.Policy("https://identity.test", "https://api.example.test")
@@ -114,8 +116,14 @@ func TestInterfaceShellLive(t *testing.T) {
 			}
 		}
 	}
-	if a := askNode(t, ctx, sites, http.MethodHead, "/", nil); a.status != http.StatusOK || len(a.body) != 0 || a.header.Get("Content-Security-Policy") != policy {
-		t.Errorf("HEAD /: status %d, %d bytes", a.status, len(a.body))
+	for _, path := range []string{"/", "/apps/campaigns/audience/row001?account=self"} {
+		if a := askNode(t, ctx, sites, http.MethodHead, path, nil); a.status != http.StatusOK || len(a.body) != 0 || a.header.Get("Content-Security-Policy") != policy {
+			t.Errorf("HEAD %s: status %d, %d bytes", path, a.status, len(a.body))
+		}
+	}
+	// A screen's address is only read: a POST never gets the page.
+	if a := askNode(t, ctx, sites, http.MethodPost, "/apps/campaigns?account=self", nil); a.status == http.StatusOK || bytes.Equal(a.body, page) {
+		t.Errorf("POST /apps/campaigns: status %d, %.80q", a.status, a.body)
 	}
 
 	// Check the page and its optional pieces and generated app code, including
@@ -276,6 +284,10 @@ func TestInterfaceShellLive(t *testing.T) {
 		"/_interface/view?screen=os/home": http.StatusNotFound,
 		"/_interface/view":                http.StatusBadRequest,
 		"/x":                              http.StatusNotFound,
+		"/app":                            http.StatusNotFound,
+		"/appsx":                          http.StatusNotFound,
+		"/Apps/campaigns":                 http.StatusNotFound,
+		"/x/apps/campaigns":               http.StatusNotFound,
 	} {
 		if a := askNode(t, ctx, sites, http.MethodGet, path, nil); a.status != status {
 			t.Errorf("GET %s: status %d, want %d", path, a.status, status)
