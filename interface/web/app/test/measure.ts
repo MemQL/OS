@@ -114,10 +114,25 @@ function disabled(el: Element): boolean {
   return el.closest(':disabled, [aria-disabled="true"]') !== null;
 }
 
-/** How much the element is drawn larger or smaller than laid out: 0.5 for scale(0.5). */
+/**
+ * How much the element is drawn larger or smaller than laid out: 0.5 for
+ * scale(0.5). A transform does not apply to an inline box, so its block's
+ * is taken. The width laid out is the used one: offsetWidth rounds it to a
+ * whole pixel, so a box of 59.6 pixels would read as drawn smaller.
+ */
 function drawnScale(el: Element): number {
-  if (!(el instanceof HTMLElement) || el.offsetWidth === 0) return 1;
-  return el.getBoundingClientRect().width / el.offsetWidth;
+  let box: Element | null = el;
+  while (box instanceof HTMLElement && getComputedStyle(box).display === "inline") box = box.parentElement;
+  if (!(box instanceof HTMLElement) || box.offsetWidth === 0) return 1;
+  const s = getComputedStyle(box);
+  const side = (name: string) => parseFloat(s.getPropertyValue(name)) || 0;
+  const used = parseFloat(s.width);
+  const laid = !Number.isFinite(used)
+    ? box.offsetWidth
+    : s.boxSizing === "border-box"
+      ? used
+      : used + side("padding-left") + side("padding-right") + side("border-left-width") + side("border-right-width");
+  return laid > 0 ? box.getBoundingClientRect().width / laid : 1;
 }
 
 /** The size text is drawn at, in pixels, with every transform applied. */

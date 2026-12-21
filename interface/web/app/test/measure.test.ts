@@ -708,6 +708,18 @@ test("measure: text of 11 pixels is found, and of 12 is not; t15, text scaled to
   const scaled = host();
   put(scaled, "span", { display: "inline-block", transform: "scale(0.5)" }, "Scaled small");
   same(ofKind(fitFindings(scaled), "small").length, 1, "small findings for 16 pixels scaled to half");
+  const words = host();
+  put(put(words, "span", { display: "inline-block", transform: "scale(0.5)" }), "span", {}, "Scaled small words");
+  same(ofKind(fitFindings(words), "small").length, 1, "small findings for words in a box scaled to half");
+}));
+
+test("measure: text of 12 pixels in a box laid out at a fraction of a pixel is not taken for smaller", staged(() => {
+  // The box's offsetWidth rounds 59.6 to 60, which is not a transform.
+  for (const width of ["59.6px", "59.4px"]) {
+    const h = host();
+    put(h, "span", { display: "inline-block", "inline-size": width, "font-size": "12px", "padding-inline": "3px", border: "1px solid" }, "Action");
+    same(ofKind(fitFindings(h), "small"), [], "small findings in a box of " + width);
+  }
 }));
 
 // Real screens
