@@ -8,7 +8,8 @@ import { allowance } from "./allowance";
 import { menuItem as item, own, parts, role } from "./fixtures";
 import { PAUSE_MS } from "../src/flow/gate";
 import { describe, destination } from "../src/flow/actions";
-import { checks } from "../src/flow/destinations";
+import { checks, type Description } from "../src/flow/destinations";
+import type { Reply } from "../src/flow/ownership";
 import type { ApiOutcome, Result } from "../src/ports";
 import { navigatorAt, catalogue, described, summary, listTask, audienceList, until, formSite, noticeText, stamp, USER } from "./signedin.test";
 
@@ -555,6 +556,22 @@ test("MI7 workspace: a form names its record, its review has no Location, and bo
 // The tests below change history about 40 times more.
 test("MI7 workspace: the walks below wait until the browser allows their history changes", () => allowance(40));
 
+/** The entry of the person's apps with the words. */
+const navLink = (host: HTMLElement, label: string) =>
+  [...host.querySelectorAll<HTMLAnchorElement>('nav[aria-label="Apps"] a')].find((a) => a.textContent === label)!;
+const logoutsOf = (p: ReturnType<typeof navigatorAt>) => p.ports.calls.filter((c) => c === "identity.logout").length;
+/** The page's logout call, held until the test answers it. */
+function heldLogout(p: ReturnType<typeof navigatorAt>) {
+  const out = later<Result<null>>();
+  p.ports.identity.logout = () => {
+    p.ports.calls.push("identity.logout");
+    return out.call();
+  };
+  return out;
+}
+/** The controls that act: the screen's, the shell's places and levels, and the person's menu's items. */
+const acting = (host: HTMLElement) => [...host.querySelectorAll<HTMLElement>("main :is(a[href], button), nav a, [role=menuitem]")];
+
 test("MI7 workspace: at a phone's width the person's menu opens inside the page, with a short account name and a long one", async () => {
   for (const name of ["Acme", "Example Organization Name"]) {
     const p = navigatorAt({
@@ -648,5 +665,165 @@ test("MI7 workspace: the Screens page previews a version of Home as the workspac
     } finally {
       await p.stop();
     }
+  }
+});
+
+test("MI7 workspace: while a sign-out from an app's screen is out, the screen and the shell say they are busy and do nothing, and its failure is told over what Back opened meanwhile", async () => {
+  const p = workspaceAt();
+  const logout = heldLogout(p);
+  try {
+    await p.at("home");
+    await p.press("Campaigns");
+    await p.at("app");
+    p.ports.clock.advance(PAUSE_MS);
+    menuItem(p.host, "Sign out").click();
+    await until("the logout call", () => logoutsOf(p) === 1);
+    await until("the page says it is busy", () => p.host.getAttribute("aria-busy") === "true");
+    const held = acting(p.host);
+    ok(held.length >= 8, "controls held: " + held.length);
+    for (const c of held) same(c.getAttribute("aria-disabled"), "true", `${c.textContent} while the call is out`);
+    same(getComputedStyle(navLink(p.host, "Fleet")).cursor, "not-allowed", "a place's pointer while the call is out");
+    same(getComputedStyle(p.find("Audiences")!).cursor, "not-allowed", "a control's pointer while the call is out");
+    // A place of the shell, a control of the screen and the menu's items do nothing.
+    navLink(p.host, "Fleet").click();
+    p.find("Audiences")!.click();
+    menuItem(p.host, "Screens").click();
+    menuItem(p.host, "Sign out").click();
+    for (let i = 0; i < 5; i++) await settled();
+    same([heading(p.host), location.pathname + location.search], ["Campaigns", "/apps/campaigns?account=self"], "the screen after the presses");
+    same(logoutsOf(p), 1, "logouts after a second Sign out");
+    // Back is the browser's: it opens Home, which is held as well.
+    history.back();
+    await p.at("home");
+    await until("Home's controls held", () => acting(p.host).some((c) => c.closest("main")) && acting(p.host).every((c) => c.getAttribute("aria-disabled") === "true"));
+    logout.answer(unreachable());
+    await until("the failure is told", () => heading(p.host) === "Unable to sign out");
+    same(role(p.host, "lead")?.textContent, noticeText("os/home", "problem", "unreachable"), "the failure's words");
+    for (let i = 0; i < 10; i++) await settled();
+    same(heading(p.host), "Unable to sign out", "the page once everything answered");
+    ok(!p.host.hasAttribute("aria-busy"), "the page still says it is busy");
+    ok(acting(p.host).every((c) => c.getAttribute("aria-disabled") !== "true"), "a control still says it is disabled");
+    // Still signed in: Back leads Home, and the person's apps open.
+    await p.press("Back");
+    await p.at("home");
+    navLink(p.host, "Fleet").click();
+    await until("Fleet opened", () => heading(p.host) === "Fleet");
+    same(logoutsOf(p), 1, "logouts");
+  } finally {
+    await p.stop();
+  }
+});
+
+// Identity, with the owner's settings, as an owner's account holds it.
+const identity: Description = {
+  id: "identity",
+  name: "Identity",
+  purpose: "Manage settings.",
+  tasks: [
+    {
+      id: "ownership.ownership.snooze",
+      intent: "snooze",
+      subject: "ownership",
+      channel: "identity",
+      operation: "ownership",
+      adapter: "ownerSettings",
+      label: "Remind me later",
+      effect: "Approved effect of snooze.",
+      shape: "one",
+      outputs: ["instance", "organization"],
+      confirm: false,
+      inputs: [],
+    },
+  ],
+  workflows: [],
+  revision: "version",
+  ownerRevision: "position",
+  ownerRoles: [
+    { subject: "instance", label: "Instance Owner" },
+    { subject: "organization", label: "Organization Owner" },
+  ],
+};
+
+test("MI7 workspace: an owner's reminder that comes after a sign-out from an app's screen failed opens nothing over the failure, and waits for Home", async () => {
+  const settings = later<Reply | undefined>();
+  // Once Home's read is answered, the ownership page's own reads are answered
+  // at once; the reminder, once presented, stays on the page.
+  let answered: Reply | undefined;
+  let presented = 0;
+  const p = navigatorAt(
+    {
+      myApps: catalogue([{ ...campaigns, kinds: names(campaignKinds), pages: names(campaignPages) }, { ...fleet, kinds: names(fleetKinds) }, identity]),
+      appForMe: (args) =>
+        args.app === "identity"
+          ? described(identity, identity.tasks)
+          : args.app === "campaigns"
+            ? described({ ...campaigns, kinds: campaignKinds, pages: campaignPages }, [listTask, audienceList, readiness])
+            : described({ ...fleet, kinds: fleetKinds, pages: [] }, [machines]),
+    },
+    // Home waits for the owner's settings, which answer when the test says.
+    (body) =>
+      body["action"] === "home" && body["intent"] === "present"
+        ? (presented++, new Promise<undefined>(() => {}))
+        : body["action"] !== "settings"
+          ? Promise.resolve(undefined)
+          : answered
+            ? Promise.resolve(answered)
+            : settings.call(),
+  );
+  const logout = heldLogout(p);
+  try {
+    await until("the person's apps in the shell", () => !!navLink(p.host, "Campaigns"));
+    navLink(p.host, "Campaigns").click();
+    await p.at("app");
+    p.ports.clock.advance(PAUSE_MS);
+    menuItem(p.host, "Sign out").click();
+    await until("the logout call", () => logoutsOf(p) === 1);
+    navLink(p.host, "Fleet").click();
+    p.find("Audiences")!.click();
+    for (let i = 0; i < 5; i++) await settled();
+    same(heading(p.host), "Campaigns", "the screen after the presses");
+    history.back();
+    await until("Home, still waiting for the owner's settings", () => location.pathname === "/" && p.host.dataset.step === "loading");
+    logout.answer(unreachable());
+    await until("the failure is told", () => heading(p.host) === "Unable to sign out");
+    answered = { revision: "position", instance: true, organization: true, reminder: true };
+    settings.answer(answered);
+    for (let i = 0; i < 10; i++) await settled();
+    same(heading(p.host), "Unable to sign out", "the page once the owner's settings answered");
+    same(location.pathname + location.search, "/", "the address");
+    same(presented, 0, "reminders presented behind the failure");
+    // The reminder waits for Home, which Back opens.
+    await p.press("Back");
+    await p.at("ownership");
+    same([heading(p.host), presented], ["You hold both owner roles", 1], "the reminder, presented once Home is back");
+    same(logoutsOf(p), 1, "logouts");
+  } finally {
+    await p.stop();
+  }
+});
+
+test("MI7 workspace: a sign-out from an app's screen that succeeds shows the signed-out screen once, whatever Back opened meanwhile", async () => {
+  const p = workspaceAt();
+  const logout = heldLogout(p);
+  try {
+    await p.at("home");
+    await p.press("Campaigns");
+    await p.at("app");
+    p.ports.clock.advance(PAUSE_MS);
+    menuItem(p.host, "Sign out").click();
+    await until("the logout call", () => logoutsOf(p) === 1);
+    history.back();
+    await p.at("home");
+    logout.answer({ ok: true, value: null });
+    await until("the signed-out screen", () => heading(p.host) === "You're signed out");
+    for (let i = 0; i < 10; i++) await settled();
+    same(heading(p.host), "You're signed out", "the screen once everything answered");
+    same(p.reads.filter((r) => r === "identity/signed-out").length, 1, "the signed-out screen's reads");
+    same(p.address.pathname, "/signed-out", "the address");
+    ok(!p.host.querySelector('nav[aria-label="Apps"]'), "the shell drawn over the signed-out screen");
+    ok(!p.host.hasAttribute("aria-busy"), "the signed-out screen says it is busy");
+    same(logoutsOf(p), 1, "logouts");
+  } finally {
+    await p.stop();
   }
 });

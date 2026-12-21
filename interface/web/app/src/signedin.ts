@@ -507,12 +507,13 @@ export function startSignedIn(
      * stays, and a step's action or a field's control that had the focus has
      * it again (a radio button's group, its checked one). When the read
      * fails or gives no view this page can draw, or a later save's read has
-     * been asked for, the drawing stays as it stands.
+     * been asked for, or the drawing is held (a sign-out it asked for is out,
+     * or it tells that one failed), the drawing stays as it stands.
      */
     const lookChanged = when(() => {
       const read = ++reads;
       void readView(screen, steps).then((view) => {
-        if (!view || !live(mine) || !now.drawing || read !== reads) return;
+        if (!view || !live(mine) || !now.drawing || now.drawing.held?.() || read !== reads) return;
         const again = focusAgain(host);
         now.drawing.destroy();
         now.drawing = undefined;
@@ -640,10 +641,11 @@ export function startSignedIn(
   /**
    * Picks saved after the first screen was drawn: the screen is drawn again
    * in the look saved, as a change of look draws it, and home and Your look
-   * read again what they show, so home's card and Your look's values follow.
+   * read again what they show, so home's card and Your look's values follow;
+   * unless the drawing is held, when nothing changes.
    */
   const lookSaved = () => {
-    if (stopped || !shown?.lookChanged) return;
+    if (stopped || !shown?.lookChanged || shown.drawing?.held?.()) return;
     shown.lookChanged();
     if (shown.screen === "os/home" || shown.screen === "os/look") shown.flow.reset();
   };

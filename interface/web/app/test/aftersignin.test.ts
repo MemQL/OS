@@ -7,8 +7,8 @@
 // part as the page starts it, with stand-ins for the API, the storage, the
 // welcome's document and the clock.
 import { test, ok, same } from "./harness";
-import { EMPTY_TASTE, LOOK_NAMES, LOST_RACE_BODY, SESSION, fakeApi, fakeOwnLook, fakePorts, rows, settled, type ApiAnswer } from "./fakes";
-import { own, stage, unstage } from "./fixtures";
+import { EMPTY_TASTE, LOOK_NAMES, LOST_RACE_BODY, SESSION, fakeApi, fakeOwnLook, fakePorts, rows, settled, unreachable, type ApiAnswer } from "./fakes";
+import { menuItem, own, role, stage, unstage } from "./fixtures";
 import type { ApiOutcome, ApiPort } from "../src/ports";
 import { plain } from "../src/draw/plain/plain";
 import { startSignedIn } from "../src/signedin";
@@ -115,6 +115,7 @@ function signedInAt(path: string, api: ApiPort, keep?: EntryKeep) {
     host,
     place,
     clock: ports.clock,
+    ports,
     stop() {
       inner.stop();
       unstage();
@@ -511,6 +512,35 @@ test("after sign-in: the first screen waits for the look at most VIEW_TIMEOUT_MS
     } finally {
       page.stop();
     }
+  }
+});
+
+test("after sign-in: a look saved after the limit draws nothing anew over a sign-out that failed", async () => {
+  const look = fakeOwnLook({ card: "first" });
+  const read = look.answers["interfaceLookRead"] as () => ApiOutcome;
+  let release: () => void = () => {};
+  const late = new Promise<void>((resolve) => (release = resolve));
+  let reads = 0;
+  const api = instanceApi(look, { interfaceLookRead: () => (reads++ === 0 ? late.then(read) : read()) });
+  const page = signedInAt("/", api, fakeKeep(finished(), true).keep);
+  page.ports.identity.logout = () => Promise.resolve(unreachable());
+  try {
+    for (let i = 0; i < 10; i++) await settled();
+    page.clock.advance(VIEW_TIMEOUT_MS);
+    await until("home's card is drawn by the limit", () => page.host.dataset.step === "first");
+    page.clock.advance(1000);
+    menuItem(page.host, "Sign out")!.click();
+    await until("the failure is told", () => page.host.dataset.step === "problem");
+    const told = role(page.host, "notices")?.textContent;
+    ok(told, "the failure's words");
+    const views = api.calls.filter((c) => c.startsWith("builtin interfaceViewRead(")).length;
+    release();
+    await until("the picks are saved", () => saves(api.calls).length === 1);
+    for (let i = 0; i < 20; i++) await settled();
+    same([page.host.dataset.step, role(page.host, "notices")?.textContent], ["problem", told], "the failure, once the look is saved");
+    same(api.calls.filter((c) => c.startsWith("builtin interfaceViewRead(")).length, views, "views read again over the failure");
+  } finally {
+    page.stop();
   }
 });
 

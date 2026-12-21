@@ -195,8 +195,10 @@ export function homeNavigation(
   let listed: App[] = [];
   let seen: { app: Description; selected?: Description } | undefined;
   let mounted = false;
-  // A sign-out asked for and not yet answered: the shell does nothing meanwhile.
+  // A sign-out asked for and not yet answered: nothing acts meanwhile.
   let leaving = false;
+  // A sign-out that failed, told on the screen shown until the person moves on.
+  let told = false;
   let token = trail?.token ?? "";
   // The session's account, which each address names, and its name, once read.
   let account = trail?.account ?? "",
@@ -250,21 +252,46 @@ export function homeNavigation(
     go();
   }
 
-  // Home's own Sign out once Home has loaded. Elsewhere, and while Home
-  // loads, the session is ended as from any other screen, and a failure is
-  // told on a page of its own in Home's words: what the screen it replaces
-  // was still reading draws nothing over it.
+  // While a sign-out is out, the page says it is busy, and each control that
+  // would act says it is disabled, as it is: the screen's, the places and
+  // levels of the shell, and the items of the person's menu. A drawing made
+  // meanwhile, such as the screen Back opens, is held as it comes.
+  const holding = new MutationObserver(() => hold(true));
+  function hold(on: boolean) {
+    holding.disconnect();
+    if (on) host.setAttribute("aria-busy", "true");
+    else host.removeAttribute("aria-busy");
+    for (const c of host.querySelectorAll<HTMLElement>(on ? "main :is(a[href], button, input, select, textarea), nav a, [role=menuitem]" : "[data-held]"))
+      if (!on) {
+        c.removeAttribute("aria-disabled");
+        delete c.dataset.held;
+      } else if (c.getAttribute("aria-disabled") !== "true") {
+        c.setAttribute("aria-disabled", "true");
+        c.dataset.held = "";
+      }
+    if (on) holding.observe(host, { subtree: true, childList: true, attributeFilter: ["aria-disabled"] });
+  }
+
+  // Home's own Sign out once Home has loaded; elsewhere, and while Home
+  // loads, the session is ended as from any other screen. The outcome wins
+  // over whatever was pressed, read or gone Back to meanwhile: signed out,
+  // the page stops; a failure is told by Home in its own words when Home is
+  // shown, else on a page of its own, over which nothing that answers late
+  // draws.
   async function leave() {
     if (leaving || stopped) return;
     leaving = true;
+    hold(true);
     try {
-      if (mounted && home.state().step !== "loading") return await home.act("signOut", {});
-      const mine = generation;
-      const notice = await signOut?.();
+      const own = mounted && home.state().step !== "loading";
+      const notice = own ? (await home.act("signOut", {}), home.state().notice?.id) : await signOut?.();
       const text = view.contents.steps.find((s) => s.id === "problem")?.notices?.find((n) => n.id === notice)?.text;
-      if (text && live(mine)) render({ step: "signout", title: "Unable to sign out", lead: text }, entries[index]!, ++generation);
+      if (!text || stopped) return;
+      told = true;
+      if (!own || !mounted) render({ step: "signout", title: "Unable to sign out", lead: text }, entries[index]!, ++generation);
     } finally {
       leaving = false;
+      hold(false);
     }
   }
 
@@ -321,8 +348,9 @@ export function homeNavigation(
 
   // Settings, automatic reminders and the Identity directory share the
   // same history. Home can finish before the directory or the drawing.
+  // Only over Home, drawn, and never while a sign-out is out.
   function ownership() {
-    if (!owner || !owner.requested || stopped || index || entries[0]!.target || !scope) return;
+    if (!owner || !owner.requested || stopped || leaving || !mounted || index || entries[0]!.target || !scope) return;
     owner.requested = false;
     if (apps.some((a) => a.id === "identity"))
       enter({ app: "identity", ownership: true, reminder: owner.reminder }, "identity");
@@ -354,7 +382,8 @@ export function homeNavigation(
     if (stopped) return;
     const state = event.state;
     waiting = false;
-    if (!token || state?.visit !== token || !Number.isInteger(state.at) || !entries[state.at]) return reset(undefined, true);
+    // Back out of this visit waits for a sign-out that is out.
+    if (!token || state?.visit !== token || !Number.isInteger(state.at) || !entries[state.at]) return leaving ? undefined : reset(undefined, true);
     if (state.at < index) pilot.back();
     if (entries[state.at]?.target?.task !== entries[index]?.target?.task) pilot.leave();
     index = state.at;
@@ -378,7 +407,7 @@ export function homeNavigation(
         state: () => extend(home.state()),
         watch: (seen) => home.watch((state) => seen(extend(state))),
         act: async (does, values, id) => {
-          if (stopped || entries[index]?.target) return;
+          if (stopped || leaving || entries[index]?.target) return;
           if (does === "measure" && home.state().step === "home") {
             if (scope) enter({ app: "interface", measurement: true }, "measure");
             return;
@@ -495,7 +524,7 @@ export function homeNavigation(
       screen,
       state,
       (does, values, id) => {
-        if (!live(mine) || waiting) return;
+        if (!live(mine) || waiting || leaving) return;
         if (does === "back") return back();
         if (gone) return reset();
         if (page.panel?.controls.some(([key]) => key === does)) return page.panel.choose(does);
@@ -640,7 +669,7 @@ export function homeNavigation(
           { ...view, screen: contents.screen, contents, arrangement },
           state,
           (id, values) => {
-            if (live(mine) && !waiting && drawing === current) {
+            if (live(mine) && !waiting && !leaving && drawing === current) {
               if (explained && explained.choose(id)) return;
               if (id === "cancel") pilot.cancel();
               act(id, values);
@@ -677,6 +706,7 @@ export function homeNavigation(
     capture?.();
     capture = undefined;
     const mine = ++generation;
+    told = false;
     const entry = entries[index]!;
     const target = entry.target;
     const opened = entry.opened !== undefined;
@@ -961,8 +991,10 @@ export function homeNavigation(
   }
   return {
     update: (s) => drawing?.update(s),
+    held: () => leaving || (told && (!mounted || home.state().step === "problem")),
     destroy() {
       stopped = true;
+      hold(false);
       pilot.onExpire = undefined;
       pilot.leave();
       capture = undefined;

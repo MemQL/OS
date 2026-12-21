@@ -16,6 +16,8 @@ export interface Drawing {
   fieldErrors?(issues: ReadonlyMap<string,string>): void;
   /** Draws what surrounds the screen anew, for a drawing mounted with a shell. */
   surround?(shell: Shell): void;
+  /** Whether it must stay as it stands: a sign-out it asked for is out, or it tells that one failed. */
+  held?(): boolean;
   /** Empties the host and gives back what mount took from it. */
   destroy(): void;
 }

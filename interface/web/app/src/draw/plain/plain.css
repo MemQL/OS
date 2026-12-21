@@ -591,7 +591,6 @@
   }
 
   /* A field held while it saves keeps the focus and its look; it only says so. */
-  .mi-field .mi-select[aria-disabled="true"],
   .mi-option:has(input[aria-disabled="true"]) { cursor: not-allowed; }
 
   .mi-hint {
@@ -694,7 +693,8 @@
     text-underline-offset: 0.2em;
   }
 
-  .mi-action[aria-disabled="true"] { cursor: not-allowed; }
+  /* A control that says it is disabled, the screen's or the shell's, says so to the pointer too. */
+  :scope :is(a, button, select)[aria-disabled="true"] { cursor: not-allowed; }
 
   /* Facts: each label above its value. */
   .mi-facts {

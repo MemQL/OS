@@ -676,7 +676,11 @@ test("while the logout call is out the screen stays drawn and busy", async () =>
     same(page.host.dataset.step, "home", "the step while the call is out");
     same(role(page.host, "title")?.textContent, "You're signed in", "the title while the call is out");
     same(own(page.host, "main")[0]?.getAttribute("aria-busy"), "true", "busy while the call is out");
-    // The person's menu does nothing either while the call is out.
+    same(page.host.getAttribute("aria-busy"), "true", "the page, shell and all, busy while the call is out");
+    // The person's menu does nothing either while the call is out, and says so.
+    const held = [...page.host.querySelectorAll<HTMLElement>('nav a, [role="menuitem"]')];
+    ok(held.length >= 4, "the shell's controls: " + held.length);
+    for (const c of held) same(c.getAttribute("aria-disabled"), "true", `${c.textContent} while the call is out`);
     menuItem(page.host, "Screens")!.click();
     menuItem(page.host, "Appearance")!.click();
     menuItem(page.host, "Sign out")!.click();
