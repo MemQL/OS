@@ -110,6 +110,8 @@ async function records(
   const task = app.tasks.find((t) => t.id === target.list);
   const spec = task && picker(app.id, task);
   if (!task || !spec || spec.kind !== target.place) throw new Error();
+  // A record is named by the field its kind declares, else by the adapter's.
+  const titled = app.kinds?.find((k) => k.id === spec.kind)?.title;
   const args: Record<string, string> = {};
   if (spec.kind !== "machine") {
     const accounts = await api.call("myAccounts", undefined, signal);
@@ -161,7 +163,7 @@ async function records(
         const id = typeof raw === "string" ? raw.replace(/^v\d+:[a-z0-9/]+:[A-Za-z0-9_]+:/, "") : undefined;
         if (!id || !/^[\w.-]{1,128}$/.test(id) || seen.has(id)) throw new Error();
         seen.add(id);
-        const label = row[spec.label];
+        const label = titled && text(row[titled]) ? row[titled] : row[spec.label];
         choices.push({
           key: id,
           label: text(label) ? label : "Unnamed " + spec.kind,
@@ -203,6 +205,13 @@ function taskTitle(t: Task) {
   return title(t.intent.split(".")[0]!);
 }
 
+// A task's heading: its verb with the name of what it acts on, the record's,
+// else its kind's, else its page's. A title of more than a verb stays as it is.
+function heading(t: Task, object?: string) {
+  const verb = t.intent === "read" ? "View" : taskTitle(t);
+  return object && !verb.includes(" ") ? verb + " " + object : taskTitle(t);
+}
+
 // Build each destination from today's offer. A removed task cannot be
 // restored from an old menu, even with an unchanged account. The app's
 // screen lists its kinds and pages; a kind's screen is its list, with its
@@ -210,7 +219,6 @@ function taskTitle(t: Task) {
 // workflows; a record shows its own.
 export function destination(a: Description, target: Target, selected?: Description): Page | undefined {
   const { place, record, task, sensitive } = target;
-  const path = "Home / " + a.name;
   const here = selected ?? a;
   const kind = a.kinds?.find((k) => k.id === place);
   const list = listOf(a, kind);
@@ -239,12 +247,11 @@ export function destination(a: Description, target: Target, selected?: Descripti
         w && {
           step: "workflow",
           title: w.title,
-          path: path + " / " + title,
           lead: "This action is not done on this page. You can review its purpose here.",
         }
       );
     }
-    return flows.length ? { step: "workflows", title, path, choices: flows.map(item) } : undefined;
+    return flows.length ? { step: "workflows", title, choices: flows.map(item) } : undefined;
   }
   const protectedEntry: Choice = {
     key: "protected",
@@ -274,14 +281,13 @@ export function destination(a: Description, target: Target, selected?: Descripti
         });
     }
     if (flows.length) choices.push(protectedEntry);
-    const page: Page = { step: "app", title: a.name, lead: a.purpose, path: "Home / Apps", choices };
+    const page: Page = { step: "app", title: a.name, lead: a.purpose, choices };
     if (!choices.length) {
       page.lead += " A selection is required before any actions are available.";
       page.choices = undefined;
     }
     return page;
   }
-  const context = path + " / " + named + (target.recordLabel ? " / " + target.recordLabel : "");
   const available = tasks.filter((t) => record || holder(a, t.id) === place);
   const filtered = available.filter((t) => consequence(t) === !!sensitive);
   if (task) {
@@ -290,15 +296,13 @@ export function destination(a: Description, target: Target, selected?: Descripti
       return {
         step: "workflow",
         title: w.title,
-        path: context,
         lead: "This action is not done on this page. You can review its purpose here.",
       };
     const action = filtered.find((t) => t.id === task && t.id !== list);
     if (!action) return;
     return {
       step: "task",
-      title: taskTitle(action),
-      path: context + (sensitive ? " / Changes with consequences" : ""),
+      title: heading(action, record ? (target.recordLabel ?? kind?.name) : (kind?.name ?? named)),
       lead:
         action.effect +
         " " +
@@ -328,23 +332,20 @@ export function destination(a: Description, target: Target, selected?: Descripti
   if (target.list && !record && !sensitive)
     return {
       step: "records",
-      title: "Select " + (/^[aeiou]/i.test(kind!.name) ? "an " : "a ") + kind!.name,
-      path,
+      title: named!,
       more: choices.filter((c) => c.key !== "action:" + list),
     };
   if (!choices.length)
     return record && !sensitive
       ? {
           step: "record",
-          title: named!,
-          path,
+          title: target.recordLabel ?? named!,
           lead: "There are no actions available for this selection. Go back to choose another.",
         }
       : undefined;
   return {
     step: sensitive ? "consequences" : record ? "record" : "actions",
     title: sensitive ? "Changes with consequences" : (target.recordLabel ?? named!),
-    path: sensitive ? context : record ? path + " / " + named : path,
     choices,
   };
 }
@@ -544,7 +545,6 @@ export function listProblem(problem: Page, reason?: string): Page {
   if (reason === "denied") return {
     step: "forbidden",
     title: "Access has changed",
-    path: problem.path,
     lead: "This list is no longer available to you. Go back to see what you can open.",
   };
   return {
@@ -580,6 +580,21 @@ export async function addLaunch(
   return true;
 }
 
+/**
+ * The name of a record opened from its address, from the field its kind
+ * declares as its title, read with the kind's own read when that is a query
+ * of the record alone. Any other read, or none, gives no name.
+ */
+export async function recordName(api: ApiPort, a: Description, t: Target, signal: AbortSignal): Promise<string | undefined> {
+  const kind = a.kinds?.find((k) => k.id === t.place);
+  const read = a.tasks.find((r) => r.id === kind?.read);
+  const inputs = read?.inputs ?? [];
+  if (!kind?.title || !t.record || read?.channel !== "query" || inputs.length !== 1 || inputs[0]!.source !== "record") return;
+  const answer = await api.query(read.operation, { [inputs[0]!.name]: t.record.recordId }, signal);
+  const name = answer.kind === "rows" && answer.rows.length === 1 ? answer.rows[0]![kind.title] : undefined;
+  return text(name) ? name : undefined;
+}
+
 export async function describe(
   { answer, distinct, summary }: typeof import("./destinations").checks,
   api: ApiPort,
@@ -611,7 +626,7 @@ export async function describe(
     !Array.isArray(kinds) ||
     !Array.isArray(pages) ||
     ![...kinds, ...pages].every((p) => p && valid(p.id) && text(p.name)) ||
-    !kinds.every((k) => text(k.plural) && names(k.create) && names(k.facts)) ||
+    !kinds.every((k) => text(k.plural) && (k.title === undefined || valid(k.title)) && names(k.create) && names(k.facts)) ||
     !pages.every((p) => names(p.tasks) && names(p.workflows)) ||
     !distinct([...kinds, ...pages])
   )

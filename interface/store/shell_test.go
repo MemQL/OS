@@ -207,6 +207,10 @@ func TestPageServesItsCodeWithATag(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	guide, err := build.BundleFrom(webapp.Source(), "src/flow/guide.ts", true)
+	if err != nil {
+		t.Fatal(err)
+	}
 	statistics, err := build.BundleFrom(webapp.Source(), "src/flow/statistics.ts", true)
 	if err != nil {
 		t.Fatal(err)
@@ -228,6 +232,8 @@ func TestPageServesItsCodeWithATag(t *testing.T) {
 		body        []byte
 	}{
 		"/workspace.js":         {"text/javascript; charset=utf-8", workspace.JS},
+		"/guide.js":             {"text/javascript; charset=utf-8", guide.JS},
+		"/guide.js?retry=1":     {"text/javascript; charset=utf-8", guide.JS},
 		"/statistics.js":        {"text/javascript; charset=utf-8", statistics.JS},
 		"/directory.js":         {"text/javascript; charset=utf-8", directory.JS},
 		"/directory.js?retry=1": {"text/javascript; charset=utf-8", directory.JS},
@@ -340,7 +346,7 @@ func TestPublicViewRoute(t *testing.T) {
 
 func TestEverythingElseIsNotFound(t *testing.T) {
 	_, h := shellOf(t, webapp.Source())
-	for _, path := range []string{"/x", "/identity", "/identity/enroll/", "/screens/", "/index.html", "/app.js.map", "/generated.css", "/actions.css", "/directory.css", "/statistics.css", "/workspace.css", "/main.ts",
+	for _, path := range []string{"/x", "/identity", "/identity/enroll/", "/screens/", "/index.html", "/app.js.map", "/generated.css", "/actions.css", "/directory.css", "/statistics.css", "/workspace.css", "/guide.css", "/main.ts",
 		"/src/main.ts", "/_interface/", "/_interface/settings", "/_interface/view/", "/_interface/settings.json/",
 		// Only /apps and what is under it are workspace addresses.
 		"/app", "/appsx", "/apps.js", "/apps.css", "/Apps", "/Apps/campaigns", "/application", "/x/apps/campaigns"} {

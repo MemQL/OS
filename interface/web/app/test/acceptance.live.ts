@@ -198,6 +198,20 @@ async function landed() {
   try {
     await wait("reload", () => host.dataset.step === "record" && !!find("Edit"));
     layout();
+    // The shell is drawn around it, and the kind's read names the record: its
+    // heading, its tab's title and the last of its crumbs, below links to
+    // Home, the app and the kind.
+    const crumbs = [...host.querySelectorAll('nav[aria-label="Breadcrumb"] li')];
+    check(
+      "reload",
+      !!host.querySelector("header") &&
+        !!host.querySelector('nav[aria-label="Apps"]') &&
+        host.querySelector('[data-role="title"]')?.textContent === "Audience 150" &&
+        document.title.startsWith("Audience 150 · ") &&
+        crumbs.map((c) => c.textContent).join("/") === "Home/Campaigns/Audiences/Audience 150" &&
+        crumbs.slice(0, -1).every((c) => !!c.querySelector("a[href]")) &&
+        !!crumbs.at(-1)?.querySelector('[aria-current="page"]'),
+    );
     await press("Edit", "reload");
     await wait("reload", () => host.dataset.step === "edit");
     check(
@@ -209,7 +223,13 @@ async function landed() {
     await wait("reload", () => host.dataset.step === "record" && here() === record);
     await press("Back", "parent");
     await wait("parent", () => host.dataset.step === "records" && here() === kind);
-    check("parent", labels()[0] === "Audience 150" && !find("Previous") && !!find("Create"));
+    check(
+      "parent",
+      labels()[0] === "Audience 150" &&
+        !find("Previous") &&
+        !!find("Create") &&
+        host.querySelector('[data-role="title"]')?.textContent === "Audiences",
+    );
     await press("Back", "parent");
     await wait("parent", () => !!find("Audiences") && !!find("Delivery") && here() === "/apps/campaigns?account=self");
     await press("Back", "parent");
@@ -453,7 +473,11 @@ async function remainingPickers() {
       const page = batch(cursor);
       return { kind: "rows", rows: page.records, cursor: page.next };
     };
-    const page = startSignedIn(host, { pathname: "/", hash: "", replace: () => {} }, SESSION, () => {}, {
+    // Home lists Deployables once, by its page of its own: its workspace
+    // screen opens at its address.
+    const own = id === "deployables";
+    const start = { pathname: own ? "/apps/" + id : "/", search: own ? "?account=self" : "", hash: "", replace: () => {} };
+    const page = startSignedIn(host, start, SESSION, () => {}, {
       api: () => api,
       way: plain,
       clock: systemClock,
@@ -462,7 +486,7 @@ async function remainingPickers() {
       leave: () => {},
     });
     try {
-      await press("Tools", "load");
+      if (!own) await press("Tools", "load");
       await press("Items", "load");
       await at("records");
       let n = 0;

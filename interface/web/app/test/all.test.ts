@@ -10,6 +10,7 @@ import "./plain.rules.test";
 import "./plain.look.test";
 import "./plain.behaviour.test";
 import "./plain.lists.test";
+import "./surround.test";
 import "./measure.test";
 import "./gate.test";
 import "./flow.test";
@@ -73,3 +74,6 @@ import "./addresses.test";
 // Last: the kinds and pages of an app, walked by their addresses, in what
 // the browser still allows after the addresses' changes.
 import "./places.test";
+// Then every screen inside the shell, Home first, which waits again
+// until the browser allows the changes its walks make.
+import "./workspace.test";

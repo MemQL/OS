@@ -520,7 +520,7 @@ test("MI6 fields reject malformed or unshown explanations", async () => {
 
 test("MI6 fields are offered only by a well-formed offer for the drawn view", () => {
   const offer = (views: unknown, target = tableTarget) => {
-    const page: Page = { step: "records", title: "Select an audience", path: "Home / Campaigns", choices: [] };
+    const page: Page = { step: "records", title: "Audiences", choices: [] };
     explainRows(page, described(views, !!target.record), target, new Map(), () => {}, () => {});
     return page.panel?.controls.map(([, label]) => label);
   };

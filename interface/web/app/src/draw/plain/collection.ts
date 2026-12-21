@@ -1,10 +1,12 @@
 // A step's collection: the items a flow hands the drawing, each a card with
-// its preview, its label, its marks, its note and its actions. The list is
-// kept from one state to the next, so a card whose item did not change stays
-// as it is, and a preview is drawn only when its item brings a new one.
+// its preview, its label, its marks, its note, its links and its actions.
+// The list is kept from one state to the next, so a card whose item did not
+// change stays as it is, and a preview is drawn only when its item brings a
+// new one.
 import type { Action, Collection } from "../../view";
 import type { Item } from "../../state";
 import type { Drawing } from "../way";
+import { linked } from "./surround";
 
 /** What an item asks to be shown small. */
 export type Preview = NonNullable<Item["preview"]>;
@@ -42,7 +44,7 @@ function samePreview(a: Preview, b: Preview): boolean {
 
 /** What a card shows besides its preview, as text to compare. */
 function body(item: Item): string {
-  return JSON.stringify([item.label, item.marks ?? [], item.note ?? "", item.on ?? [], item.off ?? [], item.says ?? {}]);
+  return JSON.stringify([item.label, item.marks ?? [], item.note ?? "", item.on ?? [], item.off ?? [], item.says ?? {}, item.links ?? []]);
 }
 
 /**
@@ -95,7 +97,7 @@ export function makeList(
     fit.observe(host);
   };
 
-  /** Draws the card's label, marks, note and actions, after its preview. */
+  /** Draws the card's label, marks, note, links and actions, after its preview. */
   const fill = (card: Card) => {
     const { item, li } = card;
     for (const child of [...li.children]) {
@@ -108,6 +110,16 @@ export function makeList(
       li.append(marks);
     }
     if (item.note) li.append(el("p", "mi-note", item.note));
+    if (item.links?.length) {
+      const links = el("ul", "mi-links");
+      // A link opens what the item as last given says, which a card kept from before may not.
+      item.links.forEach((link, i) => {
+        const entry = el("li");
+        entry.append(linked(el("a"), { ...link, open: link.open && (() => card.item.links?.[i]?.open?.()) }));
+        links.append(entry);
+      });
+      li.append(links);
+    }
     const offered = (c.actions ?? []).filter((a) => !item.off?.includes(a.id));
     if (offered.length) {
       const box = el("div", "mi-item-actions");

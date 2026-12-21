@@ -23,7 +23,6 @@ import apps from "memql:routes";
 import { GENERATED_STEPS, generatedLoader, generatedRuntime, type LoadGenerated } from "./flow/load-generated";
 import type { OwnerPort } from "./flow/owner-settings";
 import type { Trail, LoadBundle } from "./flow/navigation";
-import * as address from "./flow/address";
 import { HOME_STEPS, accountIdOf, homeFlow } from "./flow/home";
 import { SANDBOX_STEPS, readSandboxLink, sandboxFlow } from "./flow/sandbox";
 import { SCREENS_STEPS, screensFlow } from "./flow/screens";
@@ -583,7 +582,7 @@ export function startSignedIn(
       now.loading?.destroy();
       now.loading = undefined;
       const options = { mode: view.mode ?? "auto", keepFocus, title: pageTitle };
-      now.drawing = screen === "os/home" && workspace && visit ? workspace.homeNavigation({show,fallbackArrangement,formProblems,visit,address},deps.way,host,view,flow,reader,options,
+      now.drawing = screen === "os/home" && workspace && visit ? workspace.homeNavigation({show,fallbackArrangement,formProblems,visit,signOut:signOutOf(mine)},deps.way,host,view,flow,reader,options,
         (resume, here) => {
           if (!live(mine)) return;
           account = undefined;
@@ -597,7 +596,7 @@ export function startSignedIn(
           // With here, the address shown is opened anew and checked again.
           open(here ? place.pathname : "/", resume);
         },
-        new Map(apps.map(a => [a.screen.split("/")[0]!, { inventory: a.inventory, open: goTo(a.path) }] as const))
+        new Map<string,{inventory:string;open:()=>void;path?:string}>(apps.map(a => [a.screen.split("/")[0]!, { inventory: a.inventory, open: goTo(a.path), path: a.path }]))
           .set("/look",{inventory:"",open:goTo("/look")}).set("/screens",{inventory:"",open:goTo("/screens")}),
         saved=>{returning=saved},trail,deps.loadBundle,owners,
         // A workspace address opens its own screen.

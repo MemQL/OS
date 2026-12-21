@@ -5,6 +5,9 @@ export interface App {
   id: string;
   name: string;
   purpose: string;
+  /** The kinds and pages the app's own answer would hold for the person, by their names. */
+  kinds?: { id: string; name: string; plural: string }[];
+  pages?: { id: string; name: string }[];
 }
 export interface Task {
   label?: string;
@@ -39,6 +42,8 @@ export interface Kind {
   id: string;
   name: string;
   plural: string;
+  /** The field of its list's and its read's rows that names one of them. */
+  title?: string;
   list?: string;
   read?: string;
   create?: string[];
@@ -96,7 +101,6 @@ export interface Page {
   panel?: import("./guide").Panel;
   step: string;
   title: string;
-  path: string;
   choices?: Choice[];
   lead?: string;
   launch?: string;
@@ -108,6 +112,13 @@ const valid = (s: unknown): s is string => typeof s === "string" && /^[A-Za-z0-9
 const text = (s: unknown): s is string => typeof s === "string" && !!s.trim();
 const distinct = <T extends { id: string }>(items: T[]) => new Set(items.map((i) => i.id)).size === items.length;
 const summary = (a: App) => a && valid(a.id) && text(a.name) && text(a.purpose);
+// The kinds and pages a summary names share the app's addresses: each has its own identifier and words.
+const places = ({ kinds = [], pages = [] }: App) =>
+  Array.isArray(kinds) &&
+  Array.isArray(pages) &&
+  [...kinds, ...pages].every((p) => p && valid(p.id) && text(p.name)) &&
+  kinds.every((k) => text(k.plural)) &&
+  distinct([...kinds, ...pages]);
 
 function answer(result: ApiOutcome) {
   if (result.kind !== "rows" || result.rows.length !== 1) throw new Error();
@@ -126,7 +137,7 @@ function answer(result: ApiOutcome) {
 export async function directory(api: ApiPort, signal?: AbortSignal) {
   const { scope, row } = answer(await api.call("myApps", undefined, signal));
   const apps = (row.apps === undefined ? [] : row.apps) as App[];
-  if (!Array.isArray(apps) || !apps.every(summary) || !distinct(apps)) throw new Error();
+  if (!Array.isArray(apps) || !apps.every((a) => summary(a) && places(a)) || !distinct(apps)) throw new Error();
   return { scope, apps };
 }
 

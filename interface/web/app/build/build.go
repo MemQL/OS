@@ -36,6 +36,7 @@ var bundles = []Named{
 	{Name: "actions", Entry: "src/flow/actions.ts"},
 	{Name: "directory", Entry: "src/flow/directory.ts"},
 	{Name: "workspace", Entry: "src/flow/navigation.ts"},
+	{Name: "guide", Entry: "src/flow/guide.ts"},
 	{Name: "statistics", Entry: "src/flow/statistics.ts"},
 }
 

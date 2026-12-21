@@ -6,12 +6,13 @@ import { showFieldProblems } from "./validation";
 import { PIECE_ROLES, type Action, type Field, type Piece, type PieceRole, type Role, type Step, type View } from "../../view";
 import type { FlowState } from "../../state";
 import type { PieceDrawing, PieceInput } from "../../pieces/types";
-import type { Drawing, Mode, WayToDraw } from "../way";
+import type { Drawing, Mode, Shell, WayToDraw } from "../way";
 import { makeList, type List } from "./collection";
 import { loadPieces, pieces, reportOnce, type PiecesModule } from "./pieces";
 import { FRAME_REGIONS, makeRegions } from "./regions";
 import { PLAIN_ROLES, drawRole } from "./roles";
 import { wearSkin } from "./skin";
+import { framed, surround } from "./surround";
 import { brandArea, setTokens } from "./tokens";
 
 /** The inert drawings mounted on the page so far. */
@@ -104,12 +105,13 @@ function mount(
   view: View,
   first: FlowState,
   act: (does: string, values: Record<string, string>, item?: string) => void,
-  options: { mode?: Mode; inert?: boolean; keepFocus?: boolean } = {},
+  options: { mode?: Mode; inert?: boolean; keepFocus?: boolean; shell?: Shell } = {},
 ): Drawing {
-  const a = view.arrangement;
+  const shell = options.inert ? undefined : options.shell;
+  const a = shell ? framed(view.arrangement) : view.arrangement;
   const { frame, elements } = makeRegions(a);
   const main = elements.find((e) => e.region === "main")!.element;
-  const attributes = ["data-frame", "data-mode", "data-step", "data-look", "data-density", "data-area-l", "data-area-d", "data-pieces"];
+  const attributes = ["data-frame", "data-mode", "data-step", "data-look", "data-density", "data-area-l", "data-area-d", "data-pieces", "data-shell"];
   const properties = setTokens(host, view);
   host.dataset.areaL = brandArea(view.colours.light);
   host.dataset.areaD = brandArea(view.colours.dark);
@@ -127,7 +129,16 @@ function mount(
   const replaces = !options.inert && hosted.has(host);
   if (!options.inert) hosted.add(host);
   const idPrefix = options.inert ? `mi${++inertMounted}-` : "";
-  host.replaceChildren(frame);
+  const around =
+    shell &&
+    surround(
+      shell,
+      drawRole("brand", { contents: view.contents, step: view.contents.steps[0]!, state: first, brand: view.brand, options: a.options, idPrefix, press: () => {}, pick: () => {} }),
+      frame,
+      main,
+    );
+  if (around) host.dataset.shell = "";
+  host.replaceChildren(...(around ? around.nodes : [frame]));
 
   let state = first;
   let drawn: FlowState | undefined;
@@ -378,6 +389,7 @@ function mount(
     drawn = next;
     mark();
     const title = () => own<HTMLElement>('[data-role="title"]')[0];
+    if (!before || changed) around?.say(title()?.textContent ?? "");
     if (changed && before) {
       title()?.focus();
     } else if (key && before && !host.contains(document.activeElement)) {
@@ -411,7 +423,9 @@ function mount(
     fieldErrors(issues) {
       showFieldProblems(stepOf(state).fields ?? [], stepOwn<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>("input, textarea, select"), idPrefix, issues);
     },
+    surround: around && around.fill,
     destroy() {
+      around?.destroy();
       host.removeEventListener("keydown", enter);
       list?.destroy();
       list = undefined;

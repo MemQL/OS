@@ -96,7 +96,7 @@ const machineAt = (change: { id: string }, recordType = "machine"): Target => ({
   recordLabel: "Lab",
   task: change.id,
 });
-const taskPage = (title: string): Page => ({ step: "task", title, path: "Home / Apps / Fleet" });
+const taskPage = (title: string): Page => ({ step: "task", title });
 const machineCases: [string, string, object[], object, string][] = [
   ["fleetPause", "pause", [pausedInput(true)], { id: "mine", paused: true }, "Lab paused."],
   ["fleetPause", "resume", [pausedInput(false)], { id: "mine", paused: false }, "Lab resumed."],
@@ -235,7 +235,7 @@ for (const [what, change] of [
 
 const pairing = { id: "fleet.pair", title: "Pair a machine with a one-use code" };
 const pairTarget: Target = { app: "fleet", protected: true, task: "fleet.pair" };
-const workflowPage: Page = { step: "workflow", title: pairing.title, path: "Home / Apps / Fleet / Protected workflows" };
+const workflowPage: Page = { step: "workflow", title: pairing.title };
 for (const [answer, end] of [
   [rows({ code: "ABCD2345" }), "code"],
   [rows({ code: "not a code" }), "problem"],
@@ -572,7 +572,7 @@ const handoffCases: [string, string[]][] = [
 ];
 for (const [id, says] of handoffCases)
   test("MI6 coverage the " + id + " workflow says only what exists", async () => {
-    const page: Page = { step: "workflow", title: "Private action", path: "Home / Apps" };
+    const page: Page = { step: "workflow", title: "Private action" };
     const p = direct({ app: id.split(".")[0]!, task: id }, page, () => ({
       tasks: [],
       workflows: [{ id, title: "Private action" }],

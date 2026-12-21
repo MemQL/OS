@@ -9,7 +9,7 @@
 // cell. Stand-ins for the API, the storage, the welcome's loads and the clock.
 import { test, ok, same } from "./harness";
 import { LOOK_NAMES, SESSION, fakeApi, fakeOwnLook, fakePorts, rows, settled, type ApiAnswer } from "./fakes";
-import { own, role, stage, unstage } from "./fixtures";
+import { menuItem, own, role, stage, unstage } from "./fixtures";
 import type { ApiOutcome, ApiPort, Result, Session } from "../src/ports";
 import type { Pick } from "../src/welcome/types";
 import { EMPTY_TASTE } from "./fakes";
@@ -423,7 +423,7 @@ test("what a save changes: only what the visit asked; a step passed or not asked
 
 // ---------- home's cards ----------
 
-test("home: each card is an invitation of its own words, with Start, Not now, Your look and Sign out; none for none, or when a load fails", async () => {
+test("home: each card is an invitation of its own words, with Start and Not now, and the person's menu's Appearance and Sign out; none for none, or when a load fails", async () => {
   const cards: Record<string, [string, string]> = {
     first: ["Start with a look you like.", "Three picks, about a minute. Your screens follow them."],
     checkin: ["A quick check-in.", "Three picks keep your screens fitted to you."],
@@ -435,10 +435,12 @@ test("home: each card is an invitation of its own words, with Start, Not now, Yo
       await until(`home's card ${card} is drawn`, () => page.host.dataset.step === card);
       same([role(page.host, "title")?.textContent, role(page.host, "lead")?.textContent], cards[card], `the card ${card}'s words`);
       same(role(page.host, "facts"), null, `the card ${card}: nothing between its words and Start`);
-      same(own<HTMLButtonElement>(page.host, "[data-action]").map((b) => b.textContent), ["Start", "Not now", "Your look", "Sign out"], `the card ${card}'s actions`);
+      same(own<HTMLButtonElement>(page.host, "[data-action]").map((b) => b.textContent), ["Start", "Not now"], `the card ${card}'s actions`);
+      // Your look and Sign out are the person's menu's, beside the card.
+      ok(menuItem(page.host, "Sign out"), `the card ${card}: the person's menu has no Sign out`);
       same(action(page.host, "start")?.dataset.weight, "primary", "Start's weight");
       page.clock.advance(PAUSE_MS);
-      action(page.host, "look")!.click();
+      menuItem(page.host, "Appearance")!.click();
       await until("Your look", () => page.place.pathname === "/look");
     } finally {
       page.stop();

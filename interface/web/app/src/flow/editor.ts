@@ -77,7 +77,6 @@ export async function edit(host: EditorHost): Promise<boolean> {
   drafts.set(key, draft);
   const current = () => host.live() && drafts.get(key) === draft;
   const fields = c.fields;
-  const path = "Home / " + offer.name + " / " + (draft.original.name || target.recordLabel || c.kind);
   const normalized = (values: Values) => Object.fromEntries(fields.map((f) => [f.id, (values[f.id] ?? "").trim()]));
   const issues = (values: Values) => {
     const errors = host.validate(fields, values);
@@ -303,10 +302,10 @@ export async function edit(host: EditorHost): Promise<boolean> {
         id: "review",
         title: "Review changes",
         lead: c.effect + caution,
-        facts: [{ id: "path", label: "Location" }, ...labels],
+        facts: labels,
         actions: [back, button("confirm", "Confirm", "primary"), cancel],
       },
-      { path, ...facts },
+      facts,
     );
     return true;
   }
@@ -326,14 +325,14 @@ export async function edit(host: EditorHost): Promise<boolean> {
   paint(
     {
       id: "edit",
-      title: c.title,
+      // A change names its record: its verb with the record's name, else its kind's.
+      title: c.create ? c.title : c.title.replace(/ .*/, " " + (target.recordLabel ?? c.kind)),
       lead: (hasDraft ? "Draft restored. " : "") + "Back keeps this draft for this visit. Cancel discards it.",
-      facts: [{ id: "path", label: "Location" }],
       fields,
       submit: "review",
       actions: [back, review, cancel],
     },
-    { path },
+    {},
     (values) => {
       if (prepared || drafts.get(key) !== draft) return;
       const next = Object.fromEntries(fields.map((f) => [f.id, values[f.id] ?? ""]));

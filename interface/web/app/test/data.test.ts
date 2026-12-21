@@ -366,14 +366,20 @@ test("MI3 cursor shows continuous row positions and can reach the exact last scr
     effect: "List websites.",
   };
   const fixtures = Array.from({ length: 19 }, (_, i) => ({ id: "site" + i, label: "Website " + i }));
-  const page = navigatorAt({
-    myApps: catalogue([app]),
-    appForMe: described(app, [list]),
-    deployableInventory: (args) =>
-      args.after ? rows({ records: fixtures.slice(10) }) : rows({ records: fixtures.slice(0, 10), next: "second" }),
-  });
+  // Home lists this app once, by its page of its own: its screen in the
+  // workspace opens from its address.
+  const page = navigatorAt(
+    {
+      myApps: catalogue([app]),
+      appForMe: described(app, [list]),
+      deployableInventory: (args) =>
+        args.after ? rows({ records: fixtures.slice(10) }) : rows({ records: fixtures.slice(0, 10), next: "second" }),
+    },
+    undefined,
+    "/apps/deployables?account=self",
+  );
   try {
-    await page.press("Sites");
+    await page.at("app");
     await page.press("Websites");
     await page.at("records");
     for (const [action, range] of [

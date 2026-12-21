@@ -4,7 +4,7 @@
 import type { FlowState } from "../state";
 import type { Clock, Failure } from "../ports";
 import type { View } from "../view";
-import type { Drawing, Mode, WayToDraw } from "../draw/way";
+import type { Drawing, Mode, Shell, WayToDraw } from "../draw/way";
 import { formProblems, submission } from "./forms";
 import { createGate, type Gate } from "./gate";
 
@@ -40,7 +40,7 @@ export function show(
   host: HTMLElement,
   view: View,
   flow: Flow,
-  options?: { mode?: Mode; inert?: boolean; keepFocus?: boolean; title?: (text: string) => void },
+  options?: { mode?: Mode; inert?: boolean; keepFocus?: boolean; title?: (text: string) => void; shell?: Shell },
 ): Drawing {
   const { title, ...drawn } = options ?? {};
   const drawing: Drawing = way.mount(host, view, flow.state(), (does, values, item) => {
@@ -69,6 +69,7 @@ export function show(
   });
   return {
     update: (state) => drawing.update(state),
+    surround: drawing.surround,
     destroy() {
       stop();
       drawing.destroy();

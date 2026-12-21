@@ -49,4 +49,6 @@ export interface Item {
   off?: string[];
   /** What an action of this item reads instead of its own label, by action id, such as "Stop using for me". */
   says?: Record<string, string>;
+  /** Places the item leads to, each by its words and address, such as an app's kinds. */
+  links?: readonly import("./draw/way").Link[];
 }

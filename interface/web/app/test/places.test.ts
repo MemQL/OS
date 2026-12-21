@@ -191,7 +191,7 @@ test("MI7 a kind's screen opens on its list, with the kind's other tasks below i
     await p.press("Templates");
     await p.at("records");
     same(here(), "/apps/campaigns/template?account=self", "the kind's address");
-    same(p.host.querySelector('[data-role="title"]')?.textContent, "Select a template", "the list's title");
+    same(p.host.querySelector('[data-role="title"]')?.textContent, "Templates", "the list's title: the kind's plural");
     same(listed(p.host), ["Letter a1", "Letter a2", "Letter a3", "Create"], "the list, then the kind's create");
     same(controls(p.host).at(-1), "Details: Create", "the create, drawn as a menu draws it");
     ok(p.host.textContent?.includes("Start a template."), "the create's effect");
@@ -220,7 +220,7 @@ test("MI7 a kind's screen opens on its list, with the kind's other tasks below i
       same(here(), "/apps/campaigns/" + kind + "?account=self", label + ": the kind's address");
       await until(label + ": its rows", () => listed(p.host).length > 0);
       same(listed(p.host), shown, label + ": its stand-in rows, and nothing else");
-      same(p.host.querySelector('[data-role="title"]')?.textContent, "Select " + (kind === "audience" ? "an " : "a ") + kind, label + ": its title");
+      same(p.host.querySelector('[data-role="title"]')?.textContent, label, label + ": its title, the kind's plural");
       ok(p.api.calls.some((c) => c.startsWith("query " + operation + "(")), label + ": its list was not read");
     }
   } finally {

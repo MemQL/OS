@@ -240,7 +240,7 @@ export function compare(
   const items = current.choices!;
   const show = (lead: string, panel: Panel) => {
     if (!signal.aborted)
-      draw({ step: "comparison", title: "Compare layouts", path: "Home / " + app.name, lead, panel });
+      draw({ step: "comparison", title: "Compare layouts", lead, panel });
   };
   const order = (list: Choice[]) => list.map((c) => c.label).join(" → ");
   const fallback = () =>
@@ -550,7 +550,7 @@ export function explainFields(o: {
   const task = d.tasks.find((t) => t.id === id);
   if (!view || !task) return false;
   const show = (lead: string, panel: Panel) => {
-    if (!signal.aborted) o.draw({ step: "fields", title: "Explain fields", path: "Home / " + d.name, lead, panel });
+    if (!signal.aborted) o.draw({ step: "fields", title: "Explain fields", lead, panel });
   };
   const again = (lead: string, label: string) =>
     show(lead, {

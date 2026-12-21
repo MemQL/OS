@@ -689,8 +689,13 @@ test("MI7 an address of another account is refused when no page of Identity hold
 
 test("MI7 a forbidden record and a missing one get the same answer, with a way Home", async () => {
   const w = world();
+  // The screen and its crumbs are the answer. The shell around it is the
+  // person's own, their apps and their account: one for every address one
+  // person opens, and these two people have apps of their own.
   const answers: string[] = [];
-  const opened = (address: string) => (address.endsWith("/~explain?account=self") ? explaining(address) : campaignsAt(w, address));
+  const pages = { explaining: new Set<string>(), campaigns: new Set<string>() };
+  const who = (address: string) => (address.endsWith("/~explain?account=self") ? "explaining" : "campaigns");
+  const opened = (address: string) => (who(address) === "explaining" ? explaining(address) : campaignsAt(w, address));
   for (const address of [
     "/apps/campaigns/template/zz9?account=self",
     "/apps/campaigns/template/locked?account=self",
@@ -712,14 +717,18 @@ test("MI7 a forbidden record and a missing one get the same answer, with a way H
     const p = opened(address);
     try {
       await p.at("unavailable");
-      answers.push(p.host.textContent ?? "");
+      await until("the title announced", () => p.host.querySelector('[aria-live="polite"]')?.textContent === "This page is not available");
+      pages[who(address)].add(p.host.textContent ?? "");
+      answers.push([document.title, ...['nav[aria-label="Breadcrumb"]', "main"].map((s) => p.host.querySelector(s)?.textContent)].join("\n"));
       same(here(), address, "the address it answers");
     } finally {
       await p.stop();
     }
   }
   same([...new Set(answers)].length, 1, "one answer for every address of nothing the person can open");
-  ok(!/zz9|locked|third|nosuch|templateById|audiences|templatesForAccount/.test(answers[0]!), "the answer names what was asked for");
+  same([pages.explaining.size, pages.campaigns.size], [1, 1], "one page for every address of nothing one person can open");
+  for (const page of [...pages.explaining, ...pages.campaigns])
+    ok(!/zz9|locked|third|nosuch|templateById|audiences|templatesForAccount/.test(page), "the page names what was asked for: " + page);
   for (const address of [
     "/apps/campaigns/template/zz9?account=self",
     "/apps/campaigns/template/zz9/templateById.read/~explain?account=self",

@@ -1,0 +1,301 @@
+// Every screen of the workspace is drawn inside the shell: Home, each app,
+// kind, page, record and action, with the person's menu in the banner, the
+// person's apps beside the screen and the breadcrumbs above it. Home lists
+// each app with its kinds, and each screen's heading and tab name it.
+import { test, ok, same } from "./harness";
+import { rows } from "./fakes";
+import { allowance } from "./allowance";
+import { menuItem as item, own, role } from "./fixtures";
+import { PAUSE_MS } from "../src/flow/gate";
+import { navigatorAt, catalogue, described, summary, listTask, audienceList, until, formSite } from "./signedin.test";
+
+const campaigns = summary("campaigns", "Campaigns");
+const fleet = summary("fleet", "Fleet");
+const deployables = summary("deployables", "Deployables");
+const brand = " · MemQL OS";
+
+const audienceRead = {
+  id: "audienceById.read",
+  operation: "audienceById",
+  channel: "query",
+  subject: "audience",
+  intent: "read",
+  shape: "one",
+  effect: "Read the selected audience.",
+  inputs: [{ name: "audienceId", source: "record", type: "string", required: true }],
+  outputs: ["id", "name", "description", "status", "confirmation"],
+};
+const publish = {
+  id: "change.publish",
+  operation: "change",
+  channel: "adapter",
+  subject: "template",
+  intent: "publish",
+  effect: "Publish the selected template.",
+  confirm: true,
+  inputs: [],
+};
+const readiness = {
+  id: "campaignSendingReadiness.check",
+  operation: "campaignSendingReadiness",
+  channel: "adapter",
+  subject: "delivery",
+  intent: "check",
+  effect: "Check whether this organization can send mail.",
+  inputs: [],
+};
+const machines = { ...listTask, id: "fleetMachines.list", operation: "fleetMachines", channel: "builtin", subject: "machine", effect: "List machines." };
+const pause = { ...publish, id: "fleetPause.pause", operation: "fleetPause", subject: "machine", intent: "pause", effect: "Pause the selected machine." };
+
+const campaignKinds = [
+  { id: "audience", name: "audience", plural: "audiences", list: "audiences.list", read: "audienceById.read", title: "name" },
+  { id: "template", name: "template", plural: "templates", list: "templatesForAccount.list", title: "name" },
+];
+const campaignPages = [{ id: "delivery", name: "Delivery", tasks: [readiness.id] }];
+const fleetKinds = [{ id: "machine", name: "machine", plural: "machines", list: "fleetMachines.list", title: "name" }];
+const names = (list: { id: string; name: string; plural?: string }[]) => list.map(({ id, name, plural }) => (plural ? { id, name, plural } : { id, name }));
+
+/** The person's workspace: Campaigns with two kinds and a page, Fleet with its machines, and Deployables, which has a page of its own. */
+function workspaceAt(start?: string) {
+  return navigatorAt(
+    {
+      myApps: catalogue([
+        { ...campaigns, kinds: names(campaignKinds), pages: names(campaignPages) },
+        { ...fleet, kinds: names(fleetKinds) },
+        { ...deployables, kinds: [{ id: "website", name: "website", plural: "websites" }] },
+      ]),
+      appForMe: (args) =>
+        args.app === "campaigns"
+          ? described(
+              { ...campaigns, kinds: campaignKinds, pages: campaignPages },
+              [listTask, audienceList, readiness, ...(args.recordId ? [audienceRead, publish] : [])],
+            )
+          : args.app === "fleet"
+            ? described({ ...fleet, kinds: fleetKinds, pages: [] }, [machines, ...(args.recordId ? [pause] : [])])
+            : { kind: "refused", code: "PermissionDenied", reference: "" },
+      templatesForAccount: rows({ id: "v1:campaigns:template:a1", name: "Letter a1", status: "draft" }),
+      audiences: rows({ id: "chosen", name: "Summer", status: "active" }),
+      audienceById: rows({ id: "chosen", name: "Summer", description: "", status: "active", confirmation: "none" }),
+      fleetMachines: rows({ machines: [{ agent: { ID: "m1" }, name: "Studio Mac" }] }),
+      deployableInventory: rows({ records: [{ id: "shop", label: "Shop" }] }),
+    },
+    undefined,
+    start,
+  );
+}
+
+/** The shell's parts, failing when one is missing. */
+function shell(host: HTMLElement, where: string) {
+  const banner = [...host.querySelectorAll("header")].filter((h) => !h.closest("main, nav, section, article, aside"));
+  same(banner.length, 1, where + ": banners");
+  const apps = host.querySelector<HTMLElement>('nav[aria-label="Apps"]');
+  const crumbs = host.querySelector<HTMLElement>('nav[aria-label="Breadcrumb"]');
+  ok(apps && crumbs, where + ": a navigation is missing");
+  same(host.querySelectorAll("main").length, 1, where + ": mains");
+  ok(host.querySelector("a")?.classList.contains("mi-skip"), where + ": the skip link is not first");
+  same(host.querySelectorAll('[aria-live="polite"]').length, 1, where + ": live regions");
+  ok(banner[0]!.querySelector('button[aria-haspopup="menu"]'), where + ": no person's menu");
+  same(banner[0]!.querySelector(".mi-account")?.textContent, "Example Organization", where + ": the account");
+  const levels = [...crumbs!.querySelectorAll("ol > li")].map((l) => l.textContent);
+  const linked = [...crumbs!.querySelectorAll("ol > li")].map((l) => !!l.querySelector("a[href]"));
+  same(linked, levels.map((_, i) => i < levels.length - 1), where + ": the levels that are links");
+  same(crumbs!.querySelector('[aria-current="page"]')?.textContent, levels.at(-1), where + ": the current level");
+  const facts = [...host.querySelectorAll(".mi-facts dt")].map((d) => d.textContent);
+  ok(!facts.includes("Location"), where + ": a Location fact");
+  return { apps: apps!, levels, current: [...apps!.querySelectorAll('[aria-current="page"]')].map((a) => a.textContent) };
+}
+const heading = (host: HTMLElement) => role(host, "title")?.textContent;
+/** The person's menu, opened, and its item with the words. */
+function menuItem(host: HTMLElement, label: string) {
+  const found = item(host, label);
+  ok(found, "the person's menu has no " + label);
+  return found!;
+}
+
+// The tests below change history about 50 times; they wait only when the
+// browser would not allow that many now.
+test("MI7 workspace: the shell's walks wait until the browser allows their history changes", () => allowance(50));
+
+test("MI7 workspace: every screen, from Home down to an action and a page that is not there, has the banner, the navigation and the breadcrumbs", async () => {
+  const p = workspaceAt();
+  try {
+    await p.at("home");
+    same(shell(p.host, "Home").levels, ["Home"], "Home's levels");
+    same(shell(p.host, "Home").current, ["Home"], "Home's entry");
+    await p.press("Campaigns");
+    await p.at("app");
+    let s = shell(p.host, "the app");
+    same(s.levels, ["Home", "Campaigns"], "the app's levels");
+    same(s.current, ["Campaigns"], "the app's entry");
+    same(
+      [...s.apps.querySelectorAll("a")].map((a) => [a.textContent, a.getAttribute("href")]),
+      [
+        ["Home", "/"],
+        ["Campaigns", "/apps/campaigns?account=self"],
+        ["Audiences", "/apps/campaigns/audience?account=self"],
+        ["Templates", "/apps/campaigns/template?account=self"],
+        ["Delivery", "/apps/campaigns/delivery?account=self"],
+        ["Fleet", "/apps/fleet?account=self"],
+        ["Deployables", "/deployables"],
+      ],
+      "the person's apps and the open app's kinds and pages",
+    );
+    await p.press("Templates");
+    await p.at("records");
+    s = shell(p.host, "a kind");
+    same(s.levels, ["Home", "Campaigns", "Templates"], "the kind's levels");
+    same(s.current, ["Templates"], "the kind's entry");
+    await p.press("Letter a1");
+    await p.at("record");
+    s = shell(p.host, "a record");
+    same(s.levels, ["Home", "Campaigns", "Templates", "Letter a1"], "the record's levels");
+    same(
+      [...s.apps.querySelectorAll('[aria-current="true"]')].map((a) => a.textContent),
+      ["Templates"],
+      "the entry that holds the record",
+    );
+    await p.press("Publish");
+    await p.at("task");
+    s = shell(p.host, "an action");
+    same(s.levels, ["Home", "Campaigns", "Templates", "Letter a1", "Publish Letter a1"], "the action's levels");
+    // A level opens its screen in place.
+    const kind = [...p.host.querySelectorAll<HTMLAnchorElement>('nav[aria-label="Breadcrumb"] a')].find((a) => a.textContent === "Templates")!;
+    kind.click();
+    await p.at("records");
+    same(location.pathname + location.search, "/apps/campaigns/template?account=self", "the address a level opened");
+    same(heading(p.host), "Templates", "the screen a level opened");
+  } finally {
+    await p.stop();
+  }
+  const gone = workspaceAt("/apps/campaigns/nothing?account=self");
+  try {
+    await gone.at("unavailable");
+    same(shell(gone.host, "a page that is not there").levels, ["Home", "This page is not available"], "its levels");
+  } finally {
+    await gone.stop();
+  }
+});
+
+test("MI7 workspace: Home lists each app the person may use with its kinds as links, each landing on its kind's screen, and Deployables once", async () => {
+  const p = workspaceAt();
+  try {
+    await p.at("home");
+    await until("the apps listed", () => !!p.host.querySelector("li[data-item] .mi-links"));
+    const items = [...p.host.querySelectorAll<HTMLElement>("main li[data-item]")];
+    same(
+      items.map((i) => [
+        i.querySelector(".mi-item-label")?.textContent,
+        [...i.querySelectorAll(".mi-links a")].map((a) => [a.textContent, a.getAttribute("href")]),
+      ]),
+      [
+        ["Campaigns", [["Audiences", "/apps/campaigns/audience?account=self"], ["Templates", "/apps/campaigns/template?account=self"]]],
+        ["Fleet", [["Machines", "/apps/fleet/machine?account=self"]]],
+      ],
+      "each app with its kinds",
+    );
+    await until("Deployables' own link", () => own(p.host, '[data-action="deployables"]').length === 1);
+    const actions = own<HTMLButtonElement>(p.host, "main [data-action]").map((b) => b.dataset.action);
+    for (const gone of ["screens", "look", "sign-out"]) ok(!actions.includes(gone), "Home still shows its own " + gone);
+    const link = (label: string) => [...p.host.querySelectorAll<HTMLAnchorElement>("main .mi-links a")].find((a) => a.textContent === label)!;
+    link("Templates").click();
+    await p.at("records");
+    same(heading(p.host), "Templates", "the kind a link opened");
+    same(location.pathname + location.search, "/apps/campaigns/template?account=self", "its address");
+    same(shell(p.host, "a kind from Home").levels, ["Home", "Campaigns", "Templates"], "its levels");
+    history.back();
+    await p.at("home");
+    await until("the apps listed again", () => !!link("Machines"));
+    link("Machines").click();
+    await until("the machines", () => heading(p.host) === "Machines");
+    same(p.host.dataset.step, "records", "the machines' screen");
+  } finally {
+    await p.stop();
+  }
+});
+
+test("MI7 workspace: the person's menu opens Appearance and the Screens gallery, and Back returns; Sign out signs out from any screen", async () => {
+  const p = workspaceAt();
+  try {
+    await p.at("home");
+    // Each page of its own opens in place of the workspace, whose screen Back returns to.
+    for (const [label, path, screen] of [
+      ["Appearance", "/look", "os/look"],
+      ["Screens", "/screens", "os/screens"],
+    ] as const) {
+      same(menuItem(p.host, label).getAttribute("href"), path, label + "'s address");
+      menuItem(p.host, label).click();
+      await until(label + " opened", () => p.address.pathname === path && p.host.dataset.step !== "home");
+      await until(label + "'s view read", () => p.api.calls.includes(`builtin interfaceViewRead(accountId: "self", screen: "${screen}")`));
+      history.back();
+      await p.at("home");
+      ok(p.host.querySelector('nav[aria-label="Apps"]'), "Home without its shell after Back from " + label);
+    }
+    await p.press("Campaigns");
+    await p.at("app");
+    p.ports.clock.advance(PAUSE_MS);
+    menuItem(p.host, "Sign out").click();
+    await until("the signed-out screen", () => heading(p.host) === "You're signed out");
+    same(p.ports.calls.filter((c) => c === "identity.logout").length, 1, "logouts");
+  } finally {
+    await p.stop();
+  }
+});
+
+test("MI7 workspace: each screen's heading and tab name the app, the kind, the page, the record and the action, and the change is announced", async () => {
+  const p = workspaceAt();
+  const live = () => p.host.querySelector<HTMLElement>('[aria-live="polite"]')?.textContent;
+  try {
+    await p.at("home");
+    const named = async (what: string, words: string) => {
+      await until(what + " is " + words, () => heading(p.host) === words && document.title === words + brand);
+      await until(what + " announced", () => live() === words);
+      same(document.activeElement, role(p.host, "title"), what + ": the focus");
+    };
+    await p.press("Campaigns");
+    await named("the app", "Campaigns");
+    await p.press("Delivery");
+    await named("a page", "Delivery");
+    await p.press("Check");
+    await named("an action on a page", "Check Delivery");
+    history.back();
+    await p.at("actions");
+    history.back();
+    await p.press("Audiences");
+    await named("a kind", "Audiences");
+    await p.press("Summer");
+    await named("a record", "Summer");
+    await p.press("View audience");
+    await named("a read of the record", "View Summer");
+  } finally {
+    await p.stop();
+  }
+  for (const [at, words, levels] of [
+    ["/apps/campaigns/audience/chosen?account=self", "Summer", ["Home", "Campaigns", "Audiences", "Summer"]],
+    ["/apps/fleet/machine/m1?account=self", "Machine", ["Home", "Fleet", "Machines", "Machine"]],
+  ] as const) {
+    const q = workspaceAt(at);
+    try {
+      await until(at + " is named " + words, () => heading(q.host) === words);
+      same(document.title, words + brand, at + ": the tab");
+      same(shell(q.host, at).levels, levels, at + ": its levels");
+    } finally {
+      await q.stop();
+    }
+  }
+});
+
+test("MI7 workspace: a form names its record, its review has no Location, and both are inside the shell", async () => {
+  const p = formSite();
+  try {
+    await p.enter(true);
+    await p.at("edit");
+    same(heading(p.host), "Edit Summer", "the form's heading");
+    same(shell(p.host, "the form").levels, ["Home", "Campaigns", "Audiences", "Summer", "Edit Summer"], "the form's levels");
+    p.field("name").value = "Autumn";
+    await p.press("Review");
+    await p.at("review");
+    shell(p.host, "the review");
+  } finally {
+    await p.stop();
+  }
+});

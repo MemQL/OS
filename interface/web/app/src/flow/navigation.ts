@@ -1,13 +1,14 @@
 // Browser entries carry only an opaque, per-visit reference, and the address
 // of the screen, which names identifiers only. Filters, cursors, drafts and
 // return positions live only in this signed-in visit.
-import type { WayToDraw, Drawing } from "../draw/way";
+import type { WayToDraw, Drawing, Shell } from "../draw/way";
 import type { ApiPort } from "../ports";
 import type { FlowState, Item } from "../state";
 import type { Action, Step, View } from "../view";
 import type { Flow } from "./flow";
-import { arrange, compare, explainFields, explainRows, explainStep } from "./guide";
-import { checks, directory, type Choice, type Page, type Target } from "./destinations";
+import * as address from "./address";
+import { checks, directory, type App, type Choice, type Description, type Page, type Target } from "./destinations";
+import { surroundings } from "./around";
 
 export { Visit } from "./preferences";
 import type { Visit } from "./preferences";
@@ -15,7 +16,8 @@ import type { OwnerPort } from "./owner-settings";
 import type { Draft, EditorHost } from "./editor";
 
 type Actions = typeof import("./actions");
-/** Loads one of the workspace's later bundles, the actions or the ownership ceremonies, from its address. */
+type Guide = typeof import("./guide");
+/** Loads one of the workspace's later bundles, the actions, the guide or the ownership ceremonies, from its address. */
 export type LoadBundle = <T>(address: string) => Promise<T>;
 const load: LoadBundle = (address) => import(address);
 
@@ -40,6 +42,8 @@ export interface Trail {
   index: number;
   scope: string;
   account?: string;
+  /** The account's name, as the shell shows it. */
+  name?: string;
 }
 
 const button = (id: string, label: string, weight: Action["weight"] = "secondary"): Action => ({
@@ -59,14 +63,16 @@ const same = (a: Target | undefined, b: Target) =>
 
 // The directory is a live extension to the saved Home arrangement. Preserve
 // saved version IDs and put it beside Home's actions in any supported frame.
-function withDirectory(view: View): View {
+// Screens, Your look and Sign out are the person's menu's, in the shell.
+export function withDirectory(view: View): View {
   const contents = {
     ...view.contents,
-    steps: view.contents.steps.map((step) =>
-      step.id === "home"
+    steps: view.contents.steps.map((step) => {
+      const actions = step.actions?.filter((a) => !["openScreens", "openLook", "signOut"].includes(a.does));
+      return step.id === "home"
         ? {
             ...step,
-            actions: [...(step.actions ?? []), button("measure", "Usage measurement", "quiet")],
+            actions: [...(actions ?? []), button("measure", "Usage measurement", "quiet")],
             collection: {
               id: "apps",
               label: "Your apps",
@@ -75,8 +81,8 @@ function withDirectory(view: View): View {
               actions: [button("explore", "Explore")],
             },
           }
-        : step,
-    ),
+        : { ...step, actions };
+    }),
   };
   const regions = { ...view.arrangement.regions };
   for (const id of Object.keys(regions) as (keyof typeof regions)[]) {
@@ -100,13 +106,14 @@ export function homeNavigation(
     fallbackArrangement,
     formProblems,
     visit,
-    address,
+    signOut,
   }: {
     show: typeof import("./flow").show;
     fallbackArrangement: typeof import("../view").fallbackArrangement;
     formProblems: typeof import("./forms").formProblems;
     visit: Visit;
-    address: typeof import("./address");
+    /** Ends the session; a failure answers with its notice. */
+    signOut?: () => unknown;
   },
   way: WayToDraw,
   host: HTMLElement,
@@ -115,7 +122,7 @@ export function homeNavigation(
   api: ApiPort,
   options: { title: (s: string) => void; keepFocus: boolean },
   restart: (resume?: Trail, here?: boolean) => void,
-  launch: ReadonlyMap<string, { inventory: string; open: () => void }>,
+  launch: ReadonlyMap<string, { inventory: string; open: () => void; path?: string }>,
   remember: (trail: Trail) => void,
   trail?: Trail,
   loadBundle: LoadBundle = load,
@@ -155,8 +162,11 @@ export function homeNavigation(
     };
   };
   const actionsBundle = later<Actions>("actions"),
+    guideBundle = later<Guide>("guide"),
     ownershipBundle = later<typeof import("./ownership")>("ownership");
   const actions = async () => (module = await actionsBundle());
+  // The layouts' guide, loaded with the actions: Home needs neither.
+  let guide: Guide | undefined;
   let generation = 0,
     stopped = false,
     scope = trail?.scope ?? "";
@@ -164,10 +174,16 @@ export function homeNavigation(
     entries: Entry[] = trail?.entries ?? [{}],
     waiting = false;
   let apps: Item[] = [{ id: "loading", label: "Checking available apps…", off: ["explore"] }];
+  // The person's apps as the directory last gave them, and the app last described.
+  let listed: App[] = [];
+  let seen: { app: Description; selected?: Description } | undefined;
   let mounted = false;
+  // A sign-out asked for and not yet answered: the shell does nothing meanwhile.
+  let leaving = false;
   let token = trail?.token ?? "";
-  // The session's account, which each address names, once read.
-  let account = trail?.account ?? "";
+  // The session's account, which each address names, and its name, once read.
+  let account = trail?.account ?? "",
+    name = trail?.name;
   // An address of another of the person's accounts asks before switching.
   let asking: { account: string; target: Target } | undefined;
   if (at && !trail) {
@@ -177,6 +193,60 @@ export function homeNavigation(
   }
   const priorScroll = history.scrollRestoration;
   const live = (n: number) => !stopped && n === generation;
+  const around = surroundings({
+    parentOf: address.parentOf,
+    to: (label, t, opened) => ({
+      label,
+      href: t ? address.addressOf(t, account) : "/",
+      // Home anew when this visit came back from a page of its own.
+      open: () => leaving || (t ? enter({ ...t }, "", undefined, opened) : trail?.index ? reset() : enter(undefined, "")),
+    }),
+    own: (a) => {
+      const path = launch.get(a.id)?.path;
+      return path ? { label: a.name, href: path, open: () => launchTo(a.id) } : undefined;
+    },
+    menu: [
+      { label: "Appearance", href: "/look", open: () => launchTo("/look") },
+      { label: "Screens", href: "/screens", open: () => launchTo("/screens") },
+      { label: "Sign out", open: () => void leave() },
+    ],
+  });
+
+  // The shell of the screen of here, headed title.
+  const shell = (title: string, here?: Target): Shell => around.shell(name, listed, title, here, seen, module?.destination);
+
+  // The browser's entries of this visit carry its reference from the first.
+  function mark() {
+    if (token) return;
+    token = crypto.randomUUID();
+    history.replaceState({ visit: token, at: 0 }, "");
+    history.scrollRestoration = "manual";
+  }
+
+  // A page of its own, such as Your look: Back returns to this screen.
+  function launchTo(key: string) {
+    const go = launch.get(key)?.open;
+    if (!go || waiting || stopped || leaving) return;
+    mark();
+    history.pushState(null, "");
+    remember({ entries, index, scope, token, account, name });
+    go();
+  }
+
+  // Home's own Sign out while Home is shown; elsewhere a failure is told in Home's words.
+  async function leave() {
+    if (leaving || stopped) return;
+    leaving = true;
+    try {
+      if (mounted) return await home.act("signOut", {});
+      const mine = generation;
+      const notice = await signOut?.();
+      const text = view.contents.steps.find((s) => s.id === "problem")?.notices?.find((n) => n.id === notice)?.text;
+      if (text && live(mine)) render({ step: "signout", title: "Unable to sign out", lead: text }, entries[index]!, mine);
+    } finally {
+      leaving = false;
+    }
+  }
 
   // Home again, or with here, this address opened anew.
   function reset(resume?: Trail, here = false) {
@@ -215,20 +285,17 @@ export function homeNavigation(
     here.scroll = host.scrollTop;
   }
 
-  function enter(target: Target, key: string, review?: string) {
+  // With opened, the app's answer says where the target is, as for an address.
+  function enter(target: Target | undefined, key: string, review?: string, opened?: boolean) {
     if (waiting || stopped) return;
     if (!review) save(key);
-    if (!token) {
-      token = crypto.randomUUID();
-      history.replaceState({ visit: token, at: 0 }, "");
-      history.scrollRestoration = "manual";
-    }
+    mark();
     history.pushState(
       { visit: token, at: index + 1 },
       "",
-      review || !account ? undefined : address.addressOf(target, account),
+      review ? undefined : !target ? "/" : account ? address.addressOf(target, account) : undefined,
     );
-    entries.splice(++index, entries.length, { target, review });
+    entries.splice(++index, entries.length, { target, review, opened: opened ? account : undefined });
     void read();
   }
 
@@ -271,9 +338,10 @@ export function homeNavigation(
   }
 
   // Do not offer measurement until this visit has a verified access scope.
+  // An app with a page of its own is listed once, by Home's own action.
   function extend(s: FlowState): FlowState {
     if (s.step !== "home") return s;
-    return { ...s, items: apps, off: scope ? s.off : [...(s.off ?? []), "measure"] };
+    return { ...s, items: apps.filter((a) => !launch.has(a.id)), off: scope ? s.off : [...(s.off ?? []), "measure"] };
   }
 
   function mountHome() {
@@ -286,7 +354,7 @@ export function homeNavigation(
         state: () => extend(home.state()),
         watch: (seen) => home.watch((state) => seen(extend(state))),
         act: async (does, values, id) => {
-          if (stopped || index) return;
+          if (stopped || entries[index]?.target) return;
           if (does === "measure" && home.state().step === "home") {
             if (scope) enter({ app: "interface", measurement: true }, "measure");
             return;
@@ -297,7 +365,7 @@ export function homeNavigation(
           if (scope) enter({ app: id }, id);
         },
       },
-      { ...options, mode: view.mode },
+      { ...options, mode: view.mode, shell: shell("") },
     );
     mounted = true;
   }
@@ -327,14 +395,14 @@ export function homeNavigation(
       id: page.step,
       title: page.title,
       lead: page.lead,
-      facts: [{ id: "path", label: "Location" }],
+      facts: [],
       actions,
     };
     const { choices, matched, start, items } = page.choices
       ? module!.collection(page, step, entry, size, button, next)
       : { choices: undefined, matched: undefined, start: 0, items: undefined };
     const measuring = page.step === "measurement";
-    const counts: Record<string, string> = { path: page.path };
+    const counts: Record<string, string> = {};
     if (page.panel) {
       for (const [id, label] of page.panel.controls)
         actions.push(button(id, label, id === "accept" ? "primary" : "secondary"));
@@ -354,7 +422,7 @@ export function homeNavigation(
       );
       const summary = pilot.summary();
       if (on && summary.length) actions.push(button("clear", "Clear counts", "quiet"));
-      if (on && !summary.length) counts.path = "No measured tasks yet";
+      if (on && !summary.length) step.lead += " No measured tasks yet.";
       summary.forEach(({ label, value }, i) => {
         const id = "count" + i;
         step.facts!.push({ id, label });
@@ -418,16 +486,9 @@ export function homeNavigation(
         if (does === "retry") return void read();
         if (does === "refresh") return data?.refresh(true);
         if (page.step === "records" && data?.offline) return;
-        if (does === "launch" && page.launch) {
-          const go = launch.get(page.launch)?.open;
-          if (!go) return;
-          // Existing screens still own their actions. Give them a distinct
-          // entry so Back can re-resolve this parent using a fresh scope.
-          history.pushState(null, "");
-          remember({ entries, index, scope, token, account });
-          go();
-          return;
-        }
+        // Existing screens still own their actions. Give them a distinct
+        // entry so Back can re-resolve this parent using a fresh scope.
+        if (does === "launch" && page.launch) return launchTo(page.launch);
         if (does === "open" && id !== undefined) {
           const choice = choices?.[Number(id)];
           if (choice) enter(choice.target, choice.key);
@@ -451,7 +512,8 @@ export function homeNavigation(
         entry.top = entry.scroll = 0;
         void read(true);
       },
-      { mode: view.mode },
+      // A page that is not there, or could not be read, is in no app.
+      { mode: view.mode, shell: shell(page.title, page.step === "unavailable" || page.step === "problem" ? { app: "" } : entry.target) },
     );
     if (page.step === "records")
       notify = (id) => {
@@ -464,7 +526,7 @@ export function homeNavigation(
             items: id === "offline" ? state.items?.map((row) => ({ ...row, off: ["open"] })) : state.items,
           });
       };
-    options.title((page.step === "record" ? "Selected record" : step.title) + " · " + view.brand.name);
+    options.title(step.title + " · " + view.brand.name);
     if (page.step !== "loading") restore(entry, choices);
     return choices?.map((c) => c.key) ?? [];
   }
@@ -529,7 +591,7 @@ export function homeNavigation(
         const kind = step.id === "details" ? "record" : step.id === "edit" ? "form" : "";
         const explained =
           kind &&
-          explainStep(
+          guide!.explainStep(
             kind,
             step,
             facts,
@@ -560,7 +622,7 @@ export function homeNavigation(
               act(id, values);
             }
           },
-          { mode: view.mode },
+          { mode: view.mode, shell: shell(step.title, target) },
         );
         drawing = current;
         capture = leave ? () => leave(current.values?.() ?? values) : undefined;
@@ -602,7 +664,6 @@ export function homeNavigation(
     const problem: Page = {
       step: "problem",
       title: "Unable to open this page",
-      path: "Home / Apps",
       lead: "Check your connection or go back to see what is available now.",
     };
     // What an address names and the person cannot open, as if it were not there.
@@ -611,7 +672,6 @@ export function homeNavigation(
         {
           step: "unavailable",
           title: "This page is not available",
-          path: "Home",
           lead: "It may have been removed, or you may not have access to it. Go Home to see what you can open.",
         },
         entry,
@@ -619,7 +679,7 @@ export function homeNavigation(
       );
     const refuse = () => (opened ? gone() : reset());
     if (!target) {
-      if (trail?.index) return reset({ token, entries, index: 0, scope, account });
+      if (trail?.index) return reset({ token, entries, index: 0, scope, account, name });
       if (known) sync("/");
       try {
         // Each address names the session's account: read it with the apps.
@@ -628,21 +688,25 @@ export function homeNavigation(
           account || address.accountsOf(api, signal).catch(() => undefined),
         ]);
         if (!live(mine)) return;
-        if (typeof who === "object") account = who.session;
+        if (typeof who === "object") ({ session: account, name } = who);
         if (scope && answer.scope !== scope) return reset();
         scope = answer.scope;
         visit.bind(scope);
-        apps = answer.apps.map((a) => ({ id: a.id, label: a.name, note: a.purpose }));
+        apps = (listed = answer.apps).map(around.item);
       } catch {
         if (!live(mine)) return;
         scope = "";
         visit.reset();
+        listed = [];
         apps = [{ id: ":retry", label: "Apps could not load", says: { explore: "Try again" } }];
       }
       if (!mounted) {
         drawing?.destroy();
         mountHome();
-      } else if (home.state().step === "home") drawing!.update(extend(home.state()));
+      } else {
+        drawing!.surround?.(shell(""));
+        if (home.state().step === "home") drawing!.update(extend(home.state()));
+      }
       if (token) restore(entry);
       ownership();
       return;
@@ -652,10 +716,7 @@ export function homeNavigation(
     drawing?.destroy();
     drawing = undefined;
     mounted = false;
-    slow = window.setTimeout(
-      () => render({ step: "loading", title: "Loading", path: "Home / Apps" }, entry, mine),
-      180,
-    );
+    slow = window.setTimeout(() => render({ step: "loading", title: "Loading" }, entry, mine), 180);
     try {
       if (opened && !scope) {
         // Check the address again: the person's access and account now.
@@ -663,8 +724,8 @@ export function homeNavigation(
         if (!live(mine)) return;
         scope = now.scope;
         visit.bind(scope);
-        apps = now.apps.map((a) => ({ id: a.id, label: a.name, note: a.purpose }));
-        account = mineNow.session;
+        apps = (listed = now.apps).map(around.item);
+        ({ session: account, name } = mineNow);
         if (account !== entry.opened) {
           if (!mineNow.ids.includes(entry.opened!)) return gone();
           asking = { account: entry.opened!, target: { app: "identity", task: "accounts.switch" } };
@@ -673,7 +734,7 @@ export function homeNavigation(
         }
       }
       account ||= await address.accountsOf(api, signal).then(
-        (a) => a.session,
+        (a) => ((name = a.name), a.session),
         () => "",
       );
       if (!live(mine)) return;
@@ -682,25 +743,19 @@ export function homeNavigation(
         const current = await directory(api, signal);
         if (!live(mine)) return;
         if (current.scope !== scope) return refuse();
-        render({ step: "measurement", title: "Usage measurement", path: "Only this visit" }, entry, mine);
+        render({ step: "measurement", title: "Usage measurement" }, entry, mine);
         return;
       }
-      const {
-        describe,
-        destination,
-        addLaunch,
-        listProblem,
-        observeRecords,
-        preserve,
-        DataManager,
-        edit,
-        located,
-      } = module ?? (await actions());
+      const [
+        { describe, destination, addLaunch, listProblem, observeRecords, preserve, DataManager, edit, located, recordName },
+        { arrange, compare, explainFields, explainRows },
+      ] = await Promise.all([module ?? actions(), guide ?? guideBundle().then((g) => (guide = g))]);
       if (!live(mine)) return;
       data ??= new DataManager(scope);
       const app = await describe(checks, api, target.app, scope, undefined, signal);
       if (!live(mine)) return;
       if (!app) return refuse();
+      seen = { app };
       if (opened) {
         // An address names a kind or page, and a record by its kind: its
         // target, made only for this entry, takes the list the kind is drawn
@@ -714,6 +769,12 @@ export function homeNavigation(
         : undefined;
       if (!live(mine)) return;
       if (target.record && !selected) return refuse();
+      seen.selected = selected;
+      // A record opened from its address is named by its kind's read.
+      if (target.record && target.recordLabel === undefined) {
+        target.recordLabel = await recordName(api, selected!, target, signal).catch(() => undefined);
+        if (!live(mine)) return;
+      }
       if (target.explain) {
         const { explain, ...base } = target;
         // An address explains only what it would open: a kind's reviewed list,
@@ -864,7 +925,7 @@ export function homeNavigation(
       .then((now) => {
         if (!live(mine)) return;
         if (now.scope !== scope) return reset();
-        apps = now.apps.map((a) => ({ id: a.id, label: a.name, note: a.purpose }));
+        apps = (listed = now.apps).map(around.item);
         void read();
       })
       .catch(() => {

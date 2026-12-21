@@ -3,7 +3,7 @@
 // from the view the API reads or from the page's own.
 import { test, ok, same } from "./harness";
 import { LOOK_NAMES, SESSION, fakeApi, fakeOwnLook, fakePorts, fakeScreens, later, refused, rows, settled, unreachable, type ApiAnswer } from "./fakes";
-import { drawnWhenSkinSettles, lookOf, own, primaries, role, stage, unstage } from "./fixtures";
+import { drawnWhenSkinSettles, lookOf, menuItem, own, primaries, role, stage, unstage } from "./fixtures";
 import type { ApiOutcome, ApiPort, Result, Session } from "../src/ports";
 import { plain } from "../src/draw/plain/plain";
 import { PAUSE_MS } from "../src/flow/gate";
@@ -164,8 +164,10 @@ test("signing in on / shows home", async () => {
     }
     ok(api.calls.includes('builtin interfaceViewRead(accountId: "self", screen: "os/home")'), `the view read: ${api.calls}`);
     same(page.address.pathname, "/", "the address");
+    ok(!own(page.host, '[data-action="screens"], [data-action="sign-out"]').length, "Home still has Screens or Sign out of its own");
 
-    primaries(page.host)[0]!.click();
+    // The gallery is in the person's menu, beside Appearance.
+    menuItem(page.host, "Screens")!.click();
     await until("the address is /screens", () => page.address.pathname === "/screens");
     await until("the Screens page is drawn", () => page.host.dataset.step === "manage");
 
@@ -348,13 +350,14 @@ function seenBefore(screen: string): Result<unknown> {
   return { ok: true, value: answer.rows[0] };
 }
 
-/** The view of home in the brand, laid out in the frame top, as the API would answer it. */
+/** The view of home in the brand, laid out in the frame top with its column centred, as the API would answer it; the page's own has its column at the start. */
 function homeOnTop(name: string): ApiOutcome {
   const answer = viewNamed("os/home", name) as { kind: "rows"; rows: Record<string, unknown>[] };
   const arrangement = answer.rows[0]!["arrangement"] as Record<string, unknown>;
   const main = (arrangement["regions"] as Record<string, string[]>)["main"]!;
   arrangement["frame"] = "top";
   arrangement["regions"] = { bar: ["brand"], main: main.filter((r) => r !== "brand") };
+  (arrangement["options"] as Record<string, string>)["align"] = "center";
   return answer;
 }
 
@@ -400,7 +403,9 @@ test("a view that comes after a moment draws the screen, with Loading in the bra
     slow.answer(homeOnTop("Example Brand"));
     await until("home is drawn", () => page.host.dataset.step === "home");
     ok(role(page.host, "brand")?.textContent?.includes("Example Brand"), "the brand of the view read");
-    same(page.host.dataset.frame, "top", "the arrangement of the view read");
+    // Inside the workspace's shell, whose banner holds the brand, a screen
+    // is drawn in the centre frame, with the options of its arrangement.
+    same([page.host.dataset.frame, page.host.dataset.align], ["center", "center"], "the arrangement of the view read, in the shell");
     same(document.title, "You're signed in · Example Brand", "the title");
     page.ports.clock.advance(VIEW_TIMEOUT_MS);
     await settled();
@@ -440,7 +445,7 @@ test("a view read that never answers ends with the page's own view at its time l
     slow.answer(homeOnTop("Example Brand"));
     for (let i = 0; i < 5; i++) await settled();
     ok(role(page.host, "brand")?.textContent?.includes("Seen Brand"), "the brand once the late view comes");
-    same(page.host.dataset.frame, "center", "the arrangement once the late view comes");
+    same([page.host.dataset.frame, page.host.dataset.align], ["center", "start"], "the arrangement once the late view comes");
     same(mounts, ["os/home Seen Brand loading", "os/home Seen Brand home"], "the mounts");
   } finally {
     await page.stop();
@@ -476,7 +481,7 @@ test("the signed-in part forgets the token when it stops", async () => {
     await until("home is drawn", () => page.host.dataset.step === "home");
     ok(tokens.length > 0, "no API port was made");
     same(tokens.map((t) => t()), tokens.map(() => SESSION.accessToken), "the tokens while signed in");
-    own<HTMLButtonElement>(page.host, '[data-action="sign-out"]')[0]!.click();
+    menuItem(page.host, "Sign out")!.click();
     await until("the signed-out screen is drawn", () => role(page.host, "title")?.textContent === "You're signed out");
     same(tokens.map((t) => t()), tokens.map(() => undefined), "the tokens after signing out");
   } finally {
@@ -595,7 +600,7 @@ test("a sign-out the sign-in node confirms shows the signed-out screen once and 
   const page = pageAt("/", "", [{ ok: true, value: SESSION }], (token) => (tokens.push(token), api));
   try {
     await until("home is drawn", () => page.host.dataset.step === "home");
-    own<HTMLButtonElement>(page.host, '[data-action="sign-out"]')[0]!.click();
+    menuItem(page.host, "Sign out")!.click();
     await until("the signed-out screen is drawn", () => role(page.host, "title")?.textContent === "You're signed out");
     for (let i = 0; i < 10; i++) await settled();
     same(logouts(page), 1, "logouts");
@@ -613,7 +618,7 @@ test("a sign-out the sign-in node cannot be reached for leaves the person on hom
   logoutAnswers(page, unreachable(), { ok: true, value: null });
   try {
     await until("home is drawn", () => page.host.dataset.step === "home");
-    own<HTMLButtonElement>(page.host, '[data-action="sign-out"]')[0]!.click();
+    menuItem(page.host, "Sign out")!.click();
     await until("home's problem is drawn", () => page.host.dataset.step === "problem");
     for (let i = 0; i < 10; i++) await settled();
     same(noticeOn(page.host), noticeText("os/home", "problem", "unreachable"), "the notice");
@@ -629,7 +634,7 @@ test("a sign-out the sign-in node cannot be reached for leaves the person on hom
     ok(sent.length > before, "no call was made after the failed sign-out");
     ok(sent.slice(before).every((t) => t === SESSION.accessToken), "a call after the failed sign-out carried another token, or none");
 
-    own<HTMLButtonElement>(page.host, '[data-action="sign-out"]')[0]!.click();
+    menuItem(page.host, "Sign out")!.click();
     await until("the signed-out screen is drawn", () => role(page.host, "title")?.textContent === "You're signed out");
     same(logouts(page), 2, "logouts after the second press");
     same(page.address.pathname, "/signed-out", "the address after the second press");
@@ -668,13 +673,15 @@ test("while the logout call is out the screen stays drawn and busy", async () =>
   logoutAnswers(page, answer.call());
   try {
     await until("home is drawn", () => page.host.dataset.step === "home");
-    own<HTMLButtonElement>(page.host, '[data-action="sign-out"]')[0]!.click();
+    menuItem(page.host, "Sign out")!.click();
     for (let i = 0; i < 5; i++) await settled();
     same(page.host.dataset.step, "home", "the step while the call is out");
     same(role(page.host, "title")?.textContent, "You're signed in", "the title while the call is out");
     same(own(page.host, "main")[0]?.getAttribute("aria-busy"), "true", "busy while the call is out");
-    own<HTMLButtonElement>(page.host, '[data-action="screens"]')[0]!.click();
-    own<HTMLButtonElement>(page.host, '[data-action="sign-out"]')[0]!.click();
+    // The person's menu does nothing either while the call is out.
+    menuItem(page.host, "Screens")!.click();
+    menuItem(page.host, "Appearance")!.click();
+    menuItem(page.host, "Sign out")!.click();
     for (let i = 0; i < 5; i++) await settled();
     same(page.address.pathname, "/", "the address after a press while the call is out");
     same(logouts(page), 1, "logouts while the call is out");
@@ -741,14 +748,14 @@ test("after sign-in each new screen's title takes the focus", async () => {
     primaries(page.host)[0]!.click();
     await until("home is drawn", () => page.host.dataset.step === "home");
     ok(document.activeElement === title(), `after sign-in the focus is on ${document.activeElement?.outerHTML.slice(0, 60)}`);
-    primaries(page.host)[0]!.click();
+    menuItem(page.host, "Screens")!.click();
     await until("the Screens page is drawn", () => page.host.dataset.step === "manage");
     ok(document.activeElement === title(), `on the Screens page the focus is on ${document.activeElement?.outerHTML.slice(0, 60)}`);
     page.ports.clock.advance(PAUSE_MS);
     own<HTMLButtonElement>(page.host, '[data-action="home"]')[0]!.click();
     await until("home is drawn again", () => page.host.dataset.step === "home");
     ok(document.activeElement === title(), `back on home the focus is on ${document.activeElement?.outerHTML.slice(0, 60)}`);
-    own<HTMLButtonElement>(page.host, '[data-action="sign-out"]')[0]!.click();
+    menuItem(page.host, "Sign out")!.click();
     await until("the signed-out screen is drawn", () => title()?.textContent === "You're signed out");
     ok(document.activeElement === title(), `on the signed-out screen the focus is on ${document.activeElement?.outerHTML.slice(0, 60)}`);
   } finally {
@@ -908,16 +915,17 @@ function lookAnswers(instance: ReturnType<typeof fakeOwnLook>): Record<string, A
   };
 }
 
-test("home's Your look opens /look, whose Home goes back", async () => {
+test("the person's menu's Appearance opens /look, whose Home goes back", async () => {
   const api = fakeApi(lookAnswers(fakeOwnLook()));
   const page = pageAt("/", "", [{ ok: true, value: SESSION }], () => api);
   try {
     await until("home is drawn", () => page.host.dataset.step === "home");
-    const action = own<HTMLButtonElement>(page.host, '[data-action="look"]')[0];
-    ok(action, "home has no Your look");
-    same([action.textContent, action.dataset.weight], ["Your look", "secondary"], "the action");
+    same(own(page.host, '[data-action="look"]').length, 0, "Home's own Your look");
+    const item = menuItem(page.host, "Appearance");
+    ok(item, "the person's menu has no Appearance");
+    same([item!.tagName, item!.getAttribute("role"), item!.getAttribute("href")], ["A", "menuitem", "/look"], "Appearance, a link to /look");
     page.ports.clock.advance(PAUSE_MS);
-    action.click();
+    item!.click();
     await until("the address is /look", () => page.address.pathname === "/look");
     await until("Your look is drawn", () => page.host.dataset.step === "look");
     same(document.title, "Your look · Example Brand", "the title");
@@ -1026,7 +1034,7 @@ test("the Screens page's previews start in the person's light or dark, as last s
     await until("home is drawn", () => page.host.dataset.step === "home");
     same(page.host.dataset.mode, person, "home's mode");
     page.ports.clock.advance(PAUSE_MS);
-    own<HTMLButtonElement>(page.host, '[data-action="screens"]')[0]!.click();
+    menuItem(page.host, "Screens")!.click();
     await until("the Screens page is drawn", () => page.host.dataset.step === "manage");
     same(own<HTMLInputElement>(page.host, 'input[name="mode"]:checked')[0]?.value, person, "Preview in");
     const previews = [...page.host.querySelectorAll<HTMLElement>(".mi-preview .mi")];
@@ -1048,7 +1056,7 @@ test("Loading is drawn in the light or dark last seen", async () => {
     await until("home is drawn", () => page.host.dataset.step === "home");
     same(page.host.dataset.mode, "dark", "home's mode");
     page.ports.clock.advance(PAUSE_MS);
-    own<HTMLButtonElement>(page.host, '[data-action="screens"]')[0]!.click();
+    menuItem(page.host, "Screens")!.click();
     await until("the view of the Screens page is asked for", () => api.calls.includes('builtin interfaceViewRead(accountId: "self", screen: "os/screens")'));
     page.ports.clock.advance(LOADING_DELAY_MS);
     await until("Loading is drawn", () => page.host.dataset.step === "loading");
@@ -1610,16 +1618,22 @@ test("MI3 names distinct reads and restores the server cursor without storing it
   };
   const details = { ...offer("read", "website"), id: "details.read", confirm: false, effect: "Review placement." };
   const report = { ...details, id: "report.read", subject: "website reports", effect: "Review reports." };
-  const page = navigatorAt({
-    myApps: catalogue([shop]),
-    appForMe: (args) => described(shop, args.recordId ? [list, details, report] : [list]),
-    deployableInventory: (args) =>
-      args.after === "cursor2"
-        ? rows({ records: [{ id: "sample", label: "Second site" }] })
-        : rows({ records: [{ id: "one", label: "First site" }], next: "cursor2" }),
-  });
+  // Home lists Deployables once, by its page of its own: its screen in the
+  // workspace opens from its address.
+  const page = navigatorAt(
+    {
+      myApps: catalogue([shop]),
+      appForMe: (args) => described(shop, args.recordId ? [list, details, report] : [list]),
+      deployableInventory: (args) =>
+        args.after === "cursor2"
+          ? rows({ records: [{ id: "sample", label: "Second site" }] })
+          : rows({ records: [{ id: "one", label: "First site" }], next: "cursor2" }),
+    },
+    undefined,
+    "/apps/deployables?account=self",
+  );
   try {
-    await page.press("Deployables");
+    await page.at("app");
     await page.press("Websites");
     await page.at("records");
     await page.press("Next");
@@ -1641,20 +1655,28 @@ test("MI3 names distinct reads and restores the server cursor without storing it
 test("MI3 requires the inventory offer to launch a website flow from either app", async () => {
   const shop = summary("deployables", "Deployables");
   const sales = summary("commerce", "Commerce");
-  const page = navigatorAt({
+  const answers: Record<string, ApiAnswer> = {
     myApps: catalogue([shop, sales]),
     appForMe: (args) => described(args.app === shop.id ? shop : sales, []),
-  });
+  };
+  const page = navigatorAt(answers);
   try {
     await page.press("Commerce");
     await page.at("app");
     ok(!page.find("Choose website"), "missing inventory offer");
     await page.press("Back");
-    await page.press("Deployables");
-    await page.at("app");
-    ok(!page.find("Open Deployables"), "site launch without inventory");
+    await page.at("home");
   } finally {
     await page.stop();
+  }
+  // Home lists Deployables once, by its page of its own: its screen in the
+  // workspace opens from its address.
+  const own = navigatorAt(answers, undefined, "/apps/deployables?account=self");
+  try {
+    await own.at("app");
+    ok(!own.find("Open Deployables"), "site launch without inventory");
+  } finally {
+    await own.stop();
   }
 });
 
@@ -2668,7 +2690,7 @@ test("MI6 signed-in screen fallback keeps the last density and mode", async () =
   });
   try {
     await page.at("home");
-    await page.press("Your look");
+    menuItem(page.host, "Appearance")!.click();
     await until(
       "look",
       () =>

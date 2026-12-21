@@ -437,6 +437,15 @@ export function primaries(host: HTMLElement): HTMLButtonElement[] {
   return own<HTMLButtonElement>(host, 'button[data-weight="primary"]');
 }
 
+/** The item of the person's menu in the shell with the words, the menu opened; undefined when there is none. */
+export function menuItem(host: HTMLElement, label: string): HTMLElement | undefined {
+  const button = own<HTMLButtonElement>(host, 'header button[aria-haspopup="menu"]')[0];
+  if (!button) return undefined;
+  if (button.getAttribute("aria-expanded") !== "true") button.click();
+  const menu = document.getElementById(button.getAttribute("aria-controls") ?? "");
+  return [...(menu?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])].find((i) => i.textContent === label);
+}
+
 /**
  * Fails unless every button, input, textarea and select of the drawing in the host is
  * at least 44 by 44 pixels. A radio button's target is the label around it: a press

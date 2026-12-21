@@ -863,6 +863,18 @@
     color: var(--mi-c-textQuiet);
   }
 
+  /* The places an item leads to, such as an app's kinds: links that wrap. */
+  .mi-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--mi-space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  :scope[data-collection="rows"] .mi-links { grid-column: 1 / -1; }
+
   .mi-item-actions {
     display: flex;
     flex-wrap: wrap;
@@ -1020,6 +1032,223 @@
     aspect-ratio: 4 / 3;
     overflow: hidden;
     pointer-events: none;
+  }
+
+  /* The shell around a screen of the workspace: the banner across the top,
+     the person's apps beside the screen from 720 pixels and above it below,
+     and the breadcrumbs over the screen, which then fills the room left. The
+     screen's own rules fold by the width of that room, its own container. */
+  :scope[data-shell] {
+    position: relative;
+    grid-template-rows: auto minmax(auto, 1fr);
+  }
+
+  .mi-skip,
+  .mi-announce {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .mi-skip:focus {
+    z-index: 3;
+    inset-block-start: var(--mi-space-2);
+    inset-inline-start: var(--mi-space-2);
+    display: flex;
+    align-items: center;
+    inline-size: auto;
+    block-size: auto;
+    min-block-size: var(--mi-control);
+    padding-inline: var(--mi-control-pad);
+    clip-path: none;
+    background-color: var(--mi-c-background);
+    color: var(--mi-c-text);
+    border: var(--mi-line) solid var(--mi-c-lineStrong);
+    border-radius: var(--mi-radius-control);
+  }
+
+  .mi-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--mi-space-2) var(--mi-space-4);
+    min-inline-size: 0;
+    padding-block: var(--mi-space-2);
+    padding-inline: var(--mi-edge);
+    background-color: var(--mi-c-background);
+    border-block-end: var(--mi-line) solid var(--mi-c-line);
+  }
+
+  .mi-head > [data-role="brand"] { flex: 1 1 auto; }
+
+  .mi-account {
+    min-inline-size: 0;
+    color: var(--mi-c-textQuiet);
+  }
+
+  .mi-shell-button,
+  .mi-menu-list [role="menuitem"],
+  .mi-places a,
+  .mi-crumbs a,
+  .mi-links a {
+    display: flex;
+    align-items: center;
+    min-block-size: var(--mi-control);
+    min-inline-size: 44px;
+    margin: 0;
+    padding-block: var(--mi-space-2);
+    padding-inline: var(--mi-control-pad);
+    font: inherit;
+    line-height: var(--mi-leading-tight);
+    letter-spacing: inherit;
+    text-align: start;
+    color: var(--mi-c-text);
+    border-radius: var(--mi-radius-control);
+    cursor: pointer;
+  }
+
+  .mi-shell-button {
+    justify-content: center;
+    font-weight: var(--mi-weight-strong);
+    background-color: var(--mi-c-background);
+    border: var(--mi-line) solid var(--mi-c-lineStrong);
+  }
+
+  .mi-menu { position: relative; }
+
+  .mi-menu-list {
+    position: absolute;
+    z-index: 2;
+    inset-block-start: 100%;
+    inset-inline-end: 0;
+    display: flex;
+    flex-direction: column;
+    min-inline-size: 12rem;
+    margin: var(--mi-space-1) 0 0;
+    padding: var(--mi-space-2);
+    list-style: none;
+    background-color: var(--mi-c-surface);
+    border: var(--mi-line) solid var(--mi-c-lineStrong);
+    border-radius: var(--mi-radius-panel);
+  }
+
+  .mi-menu-list[hidden] { display: none; }
+
+  .mi-menu-list [role="menuitem"] {
+    inline-size: 100%;
+    background: none;
+    border: none;
+  }
+
+  .mi-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(auto, 1fr);
+    min-inline-size: 0;
+  }
+
+  .mi-places {
+    padding-block: var(--mi-space-2);
+    padding-inline: var(--mi-edge);
+    border-block-end: var(--mi-line) solid var(--mi-c-line);
+  }
+
+  .mi-places ul {
+    display: flex;
+    flex-direction: column;
+    gap: var(--mi-space-1);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .mi-places ul ul {
+    margin-block-start: var(--mi-space-1);
+    padding-inline-start: var(--mi-space-4);
+  }
+
+  /* The screen shown, and the place that holds it: strong, with the accent at its start. */
+  .mi-places a[aria-current] {
+    font-weight: var(--mi-weight-strong);
+    border-inline-start: 3px solid var(--mi-c-accent);
+    border-start-start-radius: 0;
+    border-end-start-radius: 0;
+  }
+
+  .mi-crumbs {
+    padding-block-start: var(--mi-space-2);
+    padding-inline: var(--mi-edge);
+  }
+
+  .mi-crumbs ol {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .mi-crumbs li {
+    display: flex;
+    align-items: center;
+    min-inline-size: 0;
+  }
+
+  .mi-crumbs li + li::before {
+    content: "/" / "";
+    color: var(--mi-c-textQuiet);
+  }
+
+  .mi-crumbs a,
+  .mi-links a { padding-inline: var(--mi-space-2); }
+
+  /* Each link of the shell, and the person's menu's items, is underlined: found by more than its colour. */
+  .mi-menu-list [role="menuitem"],
+  .mi-places a,
+  .mi-crumbs a,
+  .mi-links a {
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+
+  .mi-crumbs [aria-current] {
+    padding-inline: var(--mi-space-2);
+    font-weight: var(--mi-weight-strong);
+  }
+
+  .mi-page {
+    container: mi / inline-size;
+    display: grid;
+    grid-template-rows: auto minmax(auto, 1fr);
+    min-inline-size: 0;
+  }
+
+  :scope[data-shell] main { align-content: start; }
+  :scope[data-shell] .mi-column { max-inline-size: none; }
+  :scope main:focus-visible { outline: none; }
+
+  @container mi (width >= 720px) {
+    .mi-body {
+      grid-template-columns: minmax(11rem, 15rem) minmax(0, 1fr);
+      grid-template-rows: minmax(auto, 1fr);
+    }
+
+    .mi-places {
+      padding-inline: var(--mi-space-3);
+      border-block-end: none;
+      border-inline-end: var(--mi-line) solid var(--mi-c-line);
+    }
+
+    .mi-places > button { display: none; }
+  }
+
+  @container mi (width < 720px) {
+    .mi-places:not([data-open]) > ul { display: none; }
+    .mi-places[data-open] > ul { margin-block-start: var(--mi-space-2); }
   }
 
   /* Focus. */

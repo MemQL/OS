@@ -15,7 +15,7 @@ const budget = 51200
 
 // caps are the most each bundle may weigh after gzip, its script and its
 // stylesheet together, by the bundle's name.
-var caps = map[string]int{"app": budget, "welcome": 30720, "pieces": 46080, "ownership": 5120, "generated": 12288, "actions": 12288, "directory": 12288, "workspace": 12288, "statistics": 6144}
+var caps = map[string]int{"app": budget, "welcome": 30720, "pieces": 46080, "ownership": 5120, "generated": 12288, "actions": 12288, "directory": 12288, "workspace": 12288, "guide": 6144, "statistics": 6144}
 
 func gzipped(t *testing.T, b []byte) int {
 	t.Helper()
@@ -76,6 +76,7 @@ func TestThePageAndOnDemandBundles(t *testing.T) {
 		{Name: "actions", Entry: "src/flow/actions.ts"},
 		{Name: "directory", Entry: "src/flow/directory.ts"},
 		{Name: "workspace", Entry: "src/flow/navigation.ts"},
+		{Name: "guide", Entry: "src/flow/guide.ts"},
 		{Name: "statistics", Entry: "src/flow/statistics.ts"},
 	}
 	if got := build.Bundles(); !slices.Equal(got, want) {
@@ -121,6 +122,21 @@ func TestActionsAreLoadedSeparately(t *testing.T) {
 	for _, f := range inputs(t, entry) {
 		if slices.Contains(initial, f) {
 			t.Errorf("duplicate in actions and page: %s", f)
+		}
+	}
+}
+
+// The guide to a screen's layouts and fields comes when a workspace screen
+// first needs it: neither the page nor the workspace's own bundle carries it.
+func TestTheGuideIsLoadedSeparately(t *testing.T) {
+	const entry = "src/flow/guide.ts"
+	script, err := build.Bundle(entry, true)
+	if err != nil || len(script.JS) == 0 || len(script.CSS) != 0 {
+		t.Fatalf("guide script: %v", err)
+	}
+	for _, other := range []string{"src/main.ts", "src/flow/navigation.ts"} {
+		if slices.Contains(inputs(t, other), entry) {
+			t.Errorf("%s carries the guide", other)
 		}
 	}
 }

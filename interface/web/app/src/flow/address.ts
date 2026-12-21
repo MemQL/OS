@@ -106,16 +106,18 @@ export function parentOf(t: Target): Target | undefined {
 }
 
 /**
- * The session's account and the person's own, as myAccounts gives them. An
- * answer that is not one row, or whose session is not among the accounts,
- * fails.
+ * The session's account, its name when it has one, and the person's own
+ * accounts, as myAccounts gives them. An answer that is not one row, or whose
+ * session is not among the accounts, fails.
  */
-export async function accountsOf(api: ApiPort, signal?: AbortSignal): Promise<{ session: string; ids: string[] }> {
+export async function accountsOf(api: ApiPort, signal?: AbortSignal): Promise<{ session: string; ids: string[]; name?: string }> {
   const r = await api.call("myAccounts", undefined, signal);
   const row = r.kind === "rows" && r.rows.length === 1 ? r.rows[0] : undefined;
   const list = row?.["accounts"];
-  const ids = Array.isArray(list) ? list.map((a) => (a as { accountId?: unknown } | null)?.accountId) : [];
+  const accounts = (Array.isArray(list) ? list : []) as ({ accountId?: unknown; name?: unknown } | null)[];
+  const ids = accounts.map((a) => a?.accountId);
   const session = row?.["sessionAccountId"];
   if (!ids.every((x) => typeof x === "string" && /^[\w.-]{1,128}$/.test(x)) || !ids.includes(session)) throw Error();
-  return { session: session as string, ids: ids as string[] };
+  const name = accounts[ids.indexOf(session)]?.name;
+  return { session: session as string, ids: ids as string[], name: typeof name === "string" && name.trim() ? name : undefined };
 }
