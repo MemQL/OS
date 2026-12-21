@@ -6,7 +6,8 @@ package live
 // owner's signed-in page. The sign-in, API and sites nodes start on a fresh
 // database; the owner makes sample data through their own calls; a Fleet
 // machine is paired and answers from a stand-in model, or from this Mac's
-// model as trialModel says; and the real page is served on a loopback address
+// model as trialModel says; the run says how long myApps, which Home reads,
+// takes the owner; and the real page is served on a loopback address
 // until the run is interrupted or LIVE_TRIAL_MINUTES (120 by default) pass. Nothing walks the page. It runs
 // only with LIVE_TRIAL=on, which make interface-trial sets. While it serves,
 // any program on this machine can act as the owner through that address; the
@@ -25,6 +26,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -177,6 +179,17 @@ func TestInterfaceTrial(t *testing.T) {
 	}
 	worker := make(chan error, 1)
 	go func() { worker <- c.Run(ctx, s, key, nil) }()
+
+	// Home reads myApps on each visit: say how long it takes this owner, with
+	// this instance's data, at the median and the longest of five calls.
+	took := make([]time.Duration, 5)
+	for i := range took {
+		start := time.Now()
+		discoveryRead(t, ctx, owner, "myApps", nil)
+		took[i] = time.Since(start)
+	}
+	slices.Sort(took)
+	t.Logf("myApps answered the owner in %v at the median of %d calls, and in %v at the longest.", took[len(took)/2].Round(time.Millisecond), len(took), took[len(took)-1].Round(time.Millisecond))
 
 	server := servePage(t, page, sitesHTTP, apiHTTP, owner.token)
 	t.Logf("The trial page is at %s/ and serves until interrupted (Ctrl-C) or for %d minutes.", server.URL, minutes)
