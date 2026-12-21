@@ -25,6 +25,8 @@ export interface EditorHost {
   offer: Description;
   drafts: Map<string, Draft>;
   review?: string;
+  /** The account an address asked to switch to, preset as the choice. */
+  switchTo?: string;
   validate: typeof formProblems;
   live(): boolean;
   offline(): boolean;

@@ -1,5 +1,6 @@
-// Browser entries carry only an opaque, per-visit reference. Targets,
-// filters, cursors and return positions live only in this signed-in visit.
+// Browser entries carry only an opaque, per-visit reference, and the address
+// of the screen, which names identifiers only. Filters, cursors, drafts and
+// return positions live only in this signed-in visit.
 import type { WayToDraw, Drawing } from "../draw/way";
 import type { ApiPort } from "../ports";
 import type { FlowState, Item } from "../state";
@@ -18,6 +19,9 @@ export type LoadActions = (address: string) => Promise<Actions>;
 const load: LoadActions = (address) => import(address);
 
 interface Entry {
+  // The account an address opened here names. Its screen is checked again
+  // before it is drawn, and what is not there gets the answer a missing one does.
+  opened?: string;
   review?: string;
   message?: string;
   target?: Target;
@@ -34,6 +38,7 @@ export interface Trail {
   entries: Entry[];
   index: number;
   scope: string;
+  account?: string;
 }
 
 const button = (id: string, label: string, weight: Action["weight"] = "secondary"): Action => ({
@@ -94,11 +99,13 @@ export function homeNavigation(
     fallbackArrangement,
     formProblems,
     visit,
+    address,
   }: {
     show: typeof import("./flow").show;
     fallbackArrangement: typeof import("../view").fallbackArrangement;
     formProblems: typeof import("./forms").formProblems;
     visit: Visit;
+    address: typeof import("./address");
   },
   way: WayToDraw,
   host: HTMLElement,
@@ -106,12 +113,13 @@ export function homeNavigation(
   home: Flow,
   api: ApiPort,
   options: { title: (s: string) => void; keepFocus: boolean },
-  reset: (resume?: Trail) => void,
+  restart: (resume?: Trail, here?: boolean) => void,
   launch: ReadonlyMap<string, { inventory: string; open: () => void }>,
   remember: (trail: Trail) => void,
   trail?: Trail,
   loadActions: LoadActions = load,
   owner?: OwnerPort,
+  at?: { pathname: string; search?: string },
 ): Drawing {
   const pilot = visit.pilot;
   let drawing: Drawing | undefined;
@@ -150,8 +158,34 @@ export function homeNavigation(
   let apps: Item[] = [{ id: "loading", label: "Checking available apps…", off: ["explore"] }];
   let mounted = false;
   let token = trail?.token ?? "";
+  // The session's account, which each address names, once read.
+  let account = trail?.account ?? "";
+  // An address of another of the person's accounts asks before switching.
+  let asking: { account: string; target: Target } | undefined;
+  if (at && !trail) {
+    const s = address.screenAt(at.pathname, at.search);
+    if (s && !s.target) sync("/");
+    else entries = [{ target: s ? s.target : { app: "" }, opened: s?.account ?? "" }];
+  }
   const priorScroll = history.scrollRestoration;
   const live = (n: number) => !stopped && n === generation;
+
+  // Home again, or with here, this address opened anew.
+  function reset(resume?: Trail, here = false) {
+    if (!here) sync("/");
+    restart(resume, here);
+  }
+
+  // The address of the screen shown. A review keeps its form's.
+  function sync(to: string) {
+    if (location.pathname + location.search !== to) history.replaceState(history.state, "", to);
+  }
+
+  // A screen opened from its address has no entry before it: it gives way
+  // to the screen above it, which takes that screen's address once read.
+  function up(t: Target) {
+    entries[0] = { target: t === asking?.target ? undefined : address.parentOf(t) };
+  }
 
   function restore(entry: Entry, choices?: Choice[]) {
     if (entry.focus) {
@@ -180,9 +214,12 @@ export function homeNavigation(
       token = crypto.randomUUID();
       history.replaceState({ visit: token, at: 0 }, "");
       history.scrollRestoration = "manual";
-      window.addEventListener("popstate", pop);
     }
-    history.pushState({ visit: token, at: index + 1 }, "");
+    history.pushState(
+      { visit: token, at: index + 1 },
+      "",
+      review || !account ? undefined : address.addressOf(target, account),
+    );
     entries.splice(++index, entries.length, { target, review });
     void read();
   }
@@ -190,7 +227,7 @@ export function homeNavigation(
   // Settings, automatic reminders and the Identity directory share the
   // same history. Home can finish before the directory or the drawing.
   function ownership() {
-    if (!owner || !owner.requested || stopped || index || !scope) return;
+    if (!owner || !owner.requested || stopped || index || entries[0]!.target || !scope) return;
     owner.requested = false;
     if (apps.some((a) => a.id === "identity"))
       enter({ app: "identity", ownership: true, reminder: owner.reminder }, "identity");
@@ -198,7 +235,16 @@ export function homeNavigation(
   if (owner) owner.open = ownership;
 
   function back(count = 1) {
-    if (waiting || !index) return;
+    if (waiting) return;
+    if (!index) {
+      // A screen opened from its address leads up to the screen above it.
+      const t = entries[0]!.target;
+      if (t) {
+        up(t);
+        void read();
+      }
+      return;
+    }
     waiting = true;
     // Suppress double activation until the browser confirms the traversal.
     for (const b of host.querySelectorAll("button")) b.disabled = true;
@@ -209,7 +255,7 @@ export function homeNavigation(
     if (stopped) return;
     const state = event.state;
     waiting = false;
-    if (state?.visit !== token || !Number.isInteger(state.at) || !entries[state.at]) return reset();
+    if (!token || state?.visit !== token || !Number.isInteger(state.at) || !entries[state.at]) return reset(undefined, true);
     if (state.at < index) pilot.back();
     if (entries[state.at]?.target?.task !== entries[index]?.target?.task) pilot.leave();
     index = state.at;
@@ -267,7 +313,8 @@ export function homeNavigation(
   function render(page: Page, entry: Entry, mine: number, next?: string) {
     if (!live(mine)) return;
     if (page.step !== "loading") clearTimeout(slow);
-    const actions: Action[] = [button("back", "Back")];
+    const gone = page.step === "unavailable";
+    const actions: Action[] = gone ? [button("home", "Home", "primary")] : [button("back", "Back")];
     const step: Step = {
       id: page.step,
       title: page.title,
@@ -350,6 +397,7 @@ export function homeNavigation(
       (does, values, id) => {
         if (!live(mine) || waiting) return;
         if (does === "back") return back();
+        if (gone) return reset();
         if (page.panel?.controls.some(([key]) => key === does)) return page.panel.choose(does);
         if (measuring) {
           if (does === "disable") pilot.disable();
@@ -368,7 +416,7 @@ export function homeNavigation(
           // Existing screens still own their actions. Give them a distinct
           // entry so Back can re-resolve this parent using a fresh scope.
           history.pushState(null, "");
-          remember({ entries, index, scope, token });
+          remember({ entries, index, scope, token, account });
           go();
           return;
         }
@@ -435,7 +483,9 @@ export function homeNavigation(
         return now.scope === scope && now.apps.some((a) => a.id === target.app);
       },
       describe: (record) => module!.describe(checks, api, target.app, scope, record),
-      reset: () => reset(),
+      // A switch asked for by an address opens that address again.
+      switchTo: target === asking?.target ? asking.account : undefined,
+      reset: () => reset(undefined, target === asking?.target),
       next: (key) => enter(target, "", key),
       back: () => back(),
       reload: () => {
@@ -447,6 +497,11 @@ export function homeNavigation(
         if (message) pilot.finish();
         const editIndex = index - (entry.review ? 1 : 0);
         let at = editIndex - (record && !target.record ? 0 : 1);
+        // A form opened from its address returns to the screen above it.
+        if (at < 0) {
+          at = 0;
+          up(target);
+        }
         // A change reached through a group of actions returns to the page it
         // started from, so Back leads on from there and not to the change.
         if (record) {
@@ -530,6 +585,9 @@ export function homeNavigation(
     const mine = ++generation;
     const entry = entries[index]!;
     const target = entry.target;
+    const opened = entry.opened !== undefined;
+    // Once this visit has written an address, Home has its own again.
+    const known = account;
     pilot.onExpire = undefined;
     if (!target?.task) pilot.leave();
     if (!target?.ownership) drafts.delete("identity/ownership");
@@ -539,11 +597,30 @@ export function homeNavigation(
       path: "Home / Apps",
       lead: "Check your connection or go back to see what is available now.",
     };
+    // What an address names and the person cannot open, as if it were not there.
+    const gone = () =>
+      void render(
+        {
+          step: "unavailable",
+          title: "This page is not available",
+          path: "Home",
+          lead: "It may have been removed, or you may not have access to it. Go Home to see what you can open.",
+        },
+        entry,
+        mine,
+      );
+    const refuse = () => (opened ? gone() : reset());
     if (!target) {
-      if (trail?.index) return reset({ token, entries, index: 0, scope });
+      if (trail?.index) return reset({ token, entries, index: 0, scope, account });
+      if (known) sync("/");
       try {
-        const answer = await directory(api, signal);
+        // Each address names the session's account: read it with the apps.
+        const [answer, who] = await Promise.all([
+          directory(api, signal),
+          account || address.accountsOf(api, signal).catch(() => undefined),
+        ]);
         if (!live(mine)) return;
+        if (typeof who === "object") account = who.session;
         if (scope && answer.scope !== scope) return reset();
         scope = answer.scope;
         visit.bind(scope);
@@ -572,10 +649,31 @@ export function homeNavigation(
       180,
     );
     try {
+      if (opened && !scope) {
+        // Check the address again: the person's access and account now.
+        const [now, mineNow] = await Promise.all([directory(api, signal), address.accountsOf(api, signal)]);
+        if (!live(mine)) return;
+        scope = now.scope;
+        visit.bind(scope);
+        apps = now.apps.map((a) => ({ id: a.id, label: a.name, note: a.purpose }));
+        account = mineNow.session;
+        if (account !== entry.opened) {
+          if (!mineNow.ids.includes(entry.opened!)) return gone();
+          asking = { account: entry.opened!, target: { app: "identity", subject: "account", task: "accounts.switch" } };
+          entry.target = asking.target;
+          return void read();
+        }
+      }
+      account ||= await address.accountsOf(api, signal).then(
+        (a) => a.session,
+        () => "",
+      );
+      if (!live(mine)) return;
+      if (account && target !== asking?.target) sync(address.addressOf(target, account));
       if (target.measurement) {
         const current = await directory(api, signal);
         if (!live(mine)) return;
-        if (current.scope !== scope) return reset();
+        if (current.scope !== scope) return refuse();
         render({ step: "measurement", title: "Usage measurement", path: "Only this visit" }, entry, mine);
         return;
       }
@@ -589,41 +687,56 @@ export function homeNavigation(
         DataManager,
         edit,
         ownerSettings,
+        located,
       } = module ?? (await actions());
       if (!live(mine)) return;
       data ??= new DataManager(scope);
       const app = await describe(checks, api, target.app, scope, undefined, signal);
       if (!live(mine)) return;
-      if (!app) return reset();
+      if (!app) return refuse();
+      if (opened && target !== asking?.target) {
+        // An address names a record by its kind, and a list as an action:
+        // its target, made only for this entry, takes the list it is in.
+        const found = located(app, target);
+        if (!found) return refuse();
+        Object.assign(target, found);
+      }
       const selected = target.record
         ? await describe(checks, api, target.app, scope, target.record, signal)
         : undefined;
       if (!live(mine)) return;
-      if (target.record && !selected) return reset();
+      if (target.record && !selected) return refuse();
       if (target.explain) {
         const { explain, ...base } = target;
-        return explainFields({
-          api,
-          d: selected ?? app,
-          target: base,
-          signal,
-          saved: visit.layouts,
-          draw: (screen) => {
-            if (live(mine) && !waiting) render(screen, entry, mine);
-          },
-          back: () => {
-            if (live(mine)) back();
-          },
-          reread: () => describe(checks, api, app.id, scope, target.record, signal),
-          reset: () => {
-            if (live(mine)) reset();
-          },
-        });
+        // An address explains only what it would open: a reviewed list, or a
+        // task of its subject or of the record itself, whose fields are offered.
+        if (
+          (opened && base.task && destination(app, base, selected)?.step != "task") ||
+          !explainFields({
+            api,
+            d: selected ?? app,
+            target: base,
+            signal,
+            saved: visit.layouts,
+            draw: (screen) => {
+              if (live(mine) && !waiting) render(screen, entry, mine);
+            },
+            back: () => {
+              if (live(mine)) back();
+            },
+            reread: () => describe(checks, api, app.id, scope, target.record, signal),
+            reset: () => {
+              if (live(mine)) refuse();
+            },
+          })
+        )
+          return opened ? gone() : back();
+        return;
       }
       if (target.ownership && app.id === "identity") {
-        if (!owner || !app.ownerRevision) return reset();
+        if (!owner || !app.ownerRevision) return refuse();
         const host = editor(entry, mine, app);
-        return await ownerSettings(host, owner, signal, index > 1, (home, reminder) => {
+        return await ownerSettings(host, owner, signal, index > 1 || opened, (home, reminder) => {
           if (!live(mine) || waiting) return;
           if (home) return reset();
           let root = index;
@@ -639,7 +752,7 @@ export function homeNavigation(
         observeRecords(api, data, app, target, entry, size, !local, {
           describe: (signal) => describe(checks, api, target.app, scope, undefined, signal),
           denied: () => {
-            if (live(mine)) reset();
+            if (live(mine)) refuse();
           },
           status: (id) => notify?.(id),
           failed: (reason) => {
@@ -670,17 +783,18 @@ export function homeNavigation(
         });
       } else {
         const page = destination(app, target, selected);
+        if (opened && (!page || (page.step === "record" && !page.choices))) return refuse();
         if (page?.step === "app") {
           const available = await addLaunch(page, app, apps, launch, (id) =>
             describe(checks, api, id, scope, undefined, signal),
           );
           if (!live(mine)) return;
-          if (!available) return reset();
+          if (!available) return refuse();
         }
         // A grant may have changed while the earlier response was in flight.
         const now = await directory(api, signal);
         if (!live(mine)) return;
-        if (now.scope !== scope || !now.apps.some((a) => a.id === app.id)) return reset();
+        if (now.scope !== scope || !now.apps.some((a) => a.id === app.id)) return refuse();
         if (page?.launch && !now.apps.some((a) => a.id === page.launch)) page.launch = undefined;
         if (page?.step === "app") {
           const original = page.choices;
@@ -692,7 +806,7 @@ export function homeNavigation(
             },
           });
           if (target.compare) {
-            if (!offer || !original) return back();
+            if (!offer || !original) return opened ? gone() : back();
             return compare(
               api,
               app,
@@ -731,10 +845,8 @@ export function homeNavigation(
     }
   }
 
-  if (token) {
-    history.scrollRestoration = "manual";
-    window.addEventListener("popstate", pop);
-  }
+  if (token) history.scrollRestoration = "manual";
+  window.addEventListener("popstate", pop);
   if (index) {
     // Refresh available launch destinations before returning from a
     // separate screen. Never rely on a saved permission or old label.
@@ -750,7 +862,7 @@ export function homeNavigation(
         if (live(mine)) reset();
       });
   } else {
-    mountHome();
+    if (!entries[0]!.target) mountHome();
     void read();
   }
   return {
@@ -764,10 +876,8 @@ export function homeNavigation(
       destinationRead.abort();
       data?.close();
       drafts.clear();
-      if (token) {
-        window.removeEventListener("popstate", pop);
-        history.scrollRestoration = priorScroll;
-      }
+      window.removeEventListener("popstate", pop);
+      if (token) history.scrollRestoration = priorScroll;
       entries = [];
       apps = [];
       drawing?.destroy();

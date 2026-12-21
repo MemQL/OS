@@ -2,6 +2,7 @@ package store
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -155,6 +156,47 @@ func TestPageAnswersOnItsAddresses(t *testing.T) {
 	}
 }
 
+// Every workspace screen has an address under /apps. Each is answered as /
+// is, with the same document and the same headers, and only to a read.
+func TestPageAnswersAtEveryWorkspaceAddress(t *testing.T) {
+	_, h := shellOf(t, webapp.Source())
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		home := ask(t, h, method, "/", nil)
+		home.header.Del("Date")
+		for _, target := range []string{
+			"/apps",
+			"/apps/",
+			"/apps/campaigns?account=self",
+			"/apps/campaigns/audience?account=self",
+			"/apps/campaigns/audience/audiences.list?account=self",
+			"/apps/campaigns/audience/row001?account=self",
+			"/apps/campaigns/audience/row001/~consequences/campaignArchiveAudience.archive?account=self",
+			"/apps/branding/brand%20kit/brandKitList.list/~explain?account=self",
+			"/apps/identity/~ownership?account=self",
+			"/apps/nosuch/thing/that/the/page/answers?account=other",
+		} {
+			a := ask(t, h, method, target, nil)
+			a.header.Del("Date")
+			if a.status != home.status || string(a.body) != string(home.body) {
+				t.Errorf("%s %s: status %d and %d bytes, where / gives %d and %d bytes", method, target, a.status, len(a.body), home.status, len(home.body))
+			}
+			if got, want := fmt.Sprint(a.header), fmt.Sprint(home.header); got != want {
+				t.Errorf("%s %s: the headers are %s, where / has %s", method, target, got, want)
+			}
+		}
+	}
+	// A workspace address is the page's document to read, never to send to.
+	for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodDelete, http.MethodPatch} {
+		for _, target := range []string{"/apps", "/apps/", "/apps/campaigns?account=self", "/apps/campaigns/audience/row001?account=self"} {
+			a := ask(t, h, method, target, nil)
+			if a.status != http.StatusMethodNotAllowed || a.header.Get("Allow") != "GET, HEAD" || strings.Contains(string(a.body), "<html") {
+				t.Errorf("%s %s: status %d, Allow %q", method, target, a.status, a.header.Get("Allow"))
+			}
+			noStore(t, target, a)
+		}
+	}
+}
+
 func TestPageServesItsCodeWithATag(t *testing.T) {
 	_, h := shellOf(t, webapp.Source())
 	want, err := build.BundleFrom(webapp.Source(), "src/main.ts", true)
@@ -299,7 +341,9 @@ func TestPublicViewRoute(t *testing.T) {
 func TestEverythingElseIsNotFound(t *testing.T) {
 	_, h := shellOf(t, webapp.Source())
 	for _, path := range []string{"/x", "/identity", "/identity/enroll/", "/screens/", "/index.html", "/app.js.map", "/generated.css", "/actions.css", "/directory.css", "/statistics.css", "/workspace.css", "/main.ts",
-		"/src/main.ts", "/_interface/", "/_interface/settings", "/_interface/view/", "/_interface/settings.json/"} {
+		"/src/main.ts", "/_interface/", "/_interface/settings", "/_interface/view/", "/_interface/settings.json/",
+		// Only /apps and what is under it are workspace addresses.
+		"/app", "/appsx", "/apps.js", "/apps.css", "/Apps", "/Apps/campaigns", "/application", "/x/apps/campaigns"} {
 		a := ask(t, h, http.MethodGet, path, nil)
 		if a.status != http.StatusNotFound {
 			t.Errorf("%s: status %d", path, a.status)

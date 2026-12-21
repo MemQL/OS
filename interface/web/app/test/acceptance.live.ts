@@ -1,5 +1,9 @@
 // Run inside an exact CSS viewport against the disposable local nodes.
 // Faults drop one real read or its reply, without changing the machine's network.
+// First a record's screen is reloaded at its address, then the walk runs
+// from Home; no address or history entry may hold what the walk types, nor
+// a token: the page's own session's, checked here, or the session's token
+// the runner alone holds, which it checks in what each document reports.
 import "../src/page.css";
 import { startSignedIn } from "../src/signedin";
 import { httpApi } from "../src/http/api";
@@ -8,7 +12,52 @@ import { plain } from "../src/draw/plain/plain";
 import { fakeApi, fakePorts, rows, SESSION } from "./fakes";
 
 const host = document.getElementById("app")!;
-const phone = new URLSearchParams(location.search).get("frame") === "phone";
+// The frame names the width. A reload at a screen's address keeps it for
+// this tab, and says where the reload was.
+const frame = new URLSearchParams(location.search).get("frame") ?? sessionStorage.getItem("frame") ?? "";
+sessionStorage.setItem("frame", frame);
+const phone = frame === "phone";
+const reloaded = sessionStorage.getItem("reloaded");
+sessionStorage.removeItem("reloaded");
+// Every address and history entry written here, in this document.
+const written: string[] = [];
+for (const name of ["pushState", "replaceState"] as const) {
+  const change = history[name];
+  history[name] = function (this: History, state: unknown, unused: string, url?: string | URL | null) {
+    written.push(String(url ?? "") + " " + JSON.stringify(state));
+    change.call(this, state, unused, url);
+  };
+}
+// A record's name or a value the walk types, an email address or a token.
+const typed = /Audience \d|Item \d|absent|unsent|Local draft|Fresh|Updated|Revoked|@|Bearer/;
+const decoded = (w: string) => {
+  try {
+    return decodeURIComponent(w);
+  } catch {
+    return w;
+  }
+};
+// What this document wrote, and the address and history entry it is at.
+const entries = () => written.concat(location.href, JSON.stringify(history.state));
+const marked = (w: string) => typed.test(w) || w.includes(SESSION.accessToken);
+const unmarked = () => !entries().some((w) => marked(w) || marked(decoded(w)));
+// The runner checks each entry, as written and decoded, for the token it holds.
+const report = () =>
+  fetch("/written", { method: "POST", body: JSON.stringify(entries().flatMap((w) => [w, decoded(w)])) });
+const here = () => location.pathname + location.search;
+const record = "/apps/campaigns/audience/row150?account=self";
+const place = {
+  get pathname() {
+    return location.pathname;
+  },
+  get search() {
+    return location.search;
+  },
+  hash: "",
+  replace(path: string) {
+    history.replaceState(null, "", path);
+  },
+};
 let phase = "open",
   failRead = false,
   revokeOnRead = false,
@@ -107,15 +156,69 @@ async function search(value: string) {
   field("filter").value = value;
   await move("Filter", "search");
 }
+const ports = {
+  api: () => port,
+  way: plain,
+  clock: systemClock,
+  ownHost: location.hostname,
+  identity: fakePorts().identity,
+  leave: () => {},
+};
+// A record's screen has an address of its own: reload it there.
+async function address() {
+  const page = startSignedIn(host, place, SESSION, () => {}, ports);
+  try {
+    await press("Campaigns", "address");
+    await press("Audience", "address");
+    await press("List audiences", "address");
+    await press("Audience 150", "address");
+    await wait("address", () => host.dataset.step === "record" && here() === record);
+  } finally {
+    page.stop();
+  }
+  check("typed values", unmarked());
+  await report();
+  sessionStorage.setItem("reloaded", record);
+  location.reload();
+  // The reload ends this document before the wait does.
+  await new Promise((resolve) => setTimeout(resolve, 9000));
+  check("reload", false);
+}
+// After the reload the same record's screen is read again from the node,
+// and Back leads up from it, screen by screen, to Home.
+async function landed() {
+  check("reload", reloaded === record && here() === record);
+  const page = startSignedIn(host, place, SESSION, () => {}, ports);
+  try {
+    await wait("reload", () => host.dataset.step === "record" && !!find("Edit"));
+    layout();
+    await press("Edit", "reload");
+    await wait("reload", () => host.dataset.step === "edit");
+    check(
+      "reload",
+      field("name").value === "Audience 150" &&
+        here() === "/apps/campaigns/audience/row150/campaignSaveAudience.edit?account=self",
+    );
+    await press("Cancel", "reload");
+    await wait("reload", () => host.dataset.step === "record" && here() === record);
+    await press("Back", "parent");
+    await wait(
+      "parent",
+      () => host.dataset.step === "records" && here() === "/apps/campaigns/audience/audiences.list?account=self",
+    );
+    check("parent", labels()[0] === "Audience 150" && !find("Previous"));
+    await press("Back", "parent");
+    await wait("parent", () => !!find("List audiences") && here() === "/apps/campaigns/audience?account=self");
+    await press("Back", "parent");
+    await wait("parent", () => !!find("Audience") && here() === "/apps/campaigns?account=self");
+    await press("Back", "parent");
+    await wait("parent", () => host.dataset.step === "home" && here() === "/");
+  } finally {
+    page.stop();
+  }
+}
 async function verify() {
-  const page = startSignedIn(host, { pathname: "/", hash: "", replace: () => {} }, SESSION, () => {}, {
-    api: () => port,
-    way: plain,
-    clock: systemClock,
-    ownHost: location.hostname,
-    identity: fakePorts().identity,
-    leave: () => {},
-  });
+  const page = startSignedIn(host, { pathname: "/", hash: "", replace: () => {} }, SESSION, () => {}, ports);
   try {
     await press("Campaigns");
     await press("Audience");
@@ -275,9 +378,10 @@ async function verify() {
     page.stop();
   }
   await remainingPickers();
+  check("typed values", unmarked());
   phase = "pass";
 }
-void verify()
+void (reloaded === null ? address() : landed().then(verify).then(report))
   .catch(() => {})
   .then(() => fetch("/proof", { method: "POST", body: phase }));
 

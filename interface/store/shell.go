@@ -69,6 +69,13 @@ func shellPlaceFor(nodeType, signIn, domain string) (p shellPlace, why string) {
 // draws the screen the address names.
 var pagePaths = map[string]bool{"/": true, "/identity/enroll": true, "/signed-out": true, "/screens": true, "/sandbox": true, "/look": true, "/deployables": true}
 
+// workspaceAt says whether the path is /apps or under it, where each
+// workspace screen has an address of its own. The page answers there too,
+// only to be read.
+func workspaceAt(path string) bool {
+	return path == "/apps" || strings.HasPrefix(path, "/apps/")
+}
+
 // asset is a file of the bundle as the page loads it, as it is and, from
 // smallest bytes, gzipped, each form with its own tag.
 type asset struct {
@@ -165,7 +172,10 @@ func (s *shell) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			body = s.acceptOwner
 		}
 		s.write(w, r, 200, body)
-	case pagePaths[path] || (path == "/identity/setup" && s.firstOwner != nil):
+	case workspaceAt(path) && r.Method != http.MethodGet && r.Method != http.MethodHead:
+		w.Header().Set("Allow", "GET, HEAD")
+		s.fail(w, http.StatusMethodNotAllowed, "method not allowed")
+	case pagePaths[path] || workspaceAt(path) || (path == "/identity/setup" && s.firstOwner != nil):
 		h := w.Header()
 		h.Set("Content-Type", "text/html; charset=utf-8")
 		h.Set("Cache-Control", "no-store")

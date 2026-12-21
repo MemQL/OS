@@ -78,6 +78,9 @@ export async function startPage(
     get pathname() {
       return address.pathname;
     },
+    get search() {
+      return address.search;
+    },
     get hash() {
       if (held === undefined) return address.hash;
       const hash = held;

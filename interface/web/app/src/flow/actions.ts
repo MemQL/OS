@@ -55,6 +55,16 @@ function picker(app: string, t: Task) {
   return t.intent === "list" && known?.channel === t.channel ? known : undefined;
 }
 
+// An address names a record by its kind and a list as an action: find the
+// reviewed list this offer reads them from.
+export function located(a: Description, t: Target): Target | undefined {
+  const r = t.record;
+  const x = a.tasks.find((x) =>
+    r ? picker(a.id, x)?.kind === r.recordType : x.id === t.task && x.subject === t.subject && picker(a.id, x),
+  );
+  return r ? x && { ...t, subject: x.subject, list: x.id } : x ? { ...t, task: undefined, list: x.id } : t;
+}
+
 function observedOperation(app: Description, target: Target) {
   const t = app.tasks.find((t) => t.id === target.list && t.subject === target.subject);
   const adapter = t && picker(app.id, t);

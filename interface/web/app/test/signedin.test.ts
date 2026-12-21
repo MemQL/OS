@@ -13,6 +13,7 @@ import type { WayToDraw } from "../src/draw/way";
 import { httpApi } from "../src/http/api";
 import { startPage, type PageAddress } from "../src/entry";
 import { startSignedIn, type SignedInDeps } from "../src/signedin";
+import type { WelcomePort } from "../src/firstvisit";
 import builtinViews from "../src/builtin/views.json";
 import * as generated from "../src/flow/generated";
 
@@ -45,6 +46,29 @@ function addressAt(pathname: string, hash: string, log: string[]): PageAddress {
   return address;
 }
 
+/**
+ * The window's own address, as the page's is: read from the browser and
+ * changed in its history, starting at the path and its query.
+ */
+function windowAt(path: string, log: string[]): PageAddress {
+  history.replaceState(null, "", path);
+  return {
+    get pathname() {
+      return location.pathname;
+    },
+    get search() {
+      return location.search;
+    },
+    get hash() {
+      return location.hash;
+    },
+    replace(to) {
+      log.push(`replace ${to}`);
+      history.replaceState(null, "", to);
+    },
+  };
+}
+
 async function until(what: string, holds: () => boolean): Promise<void> {
   for (let i = 0; i < 200; i++) {
     if (holds()) return;
@@ -56,17 +80,19 @@ async function until(what: string, holds: () => boolean): Promise<void> {
 /**
  * Starts the page at the path and hash, with fake ports whose refreshes answer
  * in turn (and then with no session), views before sign-in that cannot be
- * read, and the API the test makes.
+ * read, and the API the test makes. With welcome, the page has the welcome's
+ * loads before sign-in and after it, as the page's entry gives them.
  */
 function pageAt(
   pathname: string,
   hash: string,
   refreshes: Result<Session>[],
   api: SignedInDeps["api"],
-  o: { ownership?: SignedInDeps["identity"]["ownership"]; before?: (screen: string) => Result<unknown>; way?: WayToDraw; lookNames?: SignedInDeps["lookNames"]; loadGenerated?: SignedInDeps["loadGenerated"]; loadWorkspace?:SignedInDeps["loadWorkspace"] } = {},
+  o: { ownership?: SignedInDeps["identity"]["ownership"]; before?: (screen: string) => Result<unknown>; way?: WayToDraw; lookNames?: SignedInDeps["lookNames"]; loadGenerated?: SignedInDeps["loadGenerated"]; loadWorkspace?:SignedInDeps["loadWorkspace"]; own?: boolean; welcome?: WelcomePort } = {},
 ) {
   const log: string[] = [];
-  const address = addressAt(pathname, hash, log);
+  // With own, the page has the window's address, starting at the path.
+  const address = o.own ? windowAt(pathname, log) : addressAt(pathname, hash, log);
   const ports = fakePorts();
   if (o.ownership) ports.identity.ownership=o.ownership;
   const answers = [...refreshes];
@@ -89,12 +115,13 @@ function pageAt(
     loadWorkspace:o.loadWorkspace,
     leave: (a) => left.push(a),
     lookNames: o.lookNames ?? (() => Promise.resolve(LOOK_NAMES.map((l) => ({ ...l })))),
+    welcome: o.welcome,
   };
   const starting = startPage(
     host,
     address,
     () => Promise.resolve({ identity: "", api: "" }),
-    () => ({ ...ports, views: { read: (screen) => (reads.push(screen), Promise.resolve(o.before ? o.before(screen) : unreachable())) }, way: plain }),
+    () => ({ ...ports, views: { read: (screen) => (reads.push(screen), Promise.resolve(o.before ? o.before(screen) : unreachable())) }, way: plain, welcome: o.welcome }),
     { signedIn: (session, signOut, place, seen) => (inner = startSignedIn(host, place, session, signOut, deps, seen)) },
   );
   return {
@@ -1250,9 +1277,20 @@ const offer = (intent: string, subject = "template") => ({
 const catalogue = (apps: object[], scope = stamp) => rows({ version: 1, scope, revision: stamp, apps });
 const described = (app: object, tasks: object[], workflows: object[] = [], scope = stamp) =>
   rows({ version: 1, scope, revision: stamp, app: { ...app, tasks, workflows } });
-function navigatorAt(answers: Record<string, ApiAnswer>, ownership?: SignedInDeps["identity"]["ownership"]) {
+/**
+ * The signed-in page with the answers, on /. With start, the page has the
+ * window's own address and starts there; with refreshes, the sign-in node
+ * answers them in turn; with welcome, the page has the welcome's loads.
+ */
+function navigatorAt(
+  answers: Record<string, ApiAnswer>,
+  ownership?: SignedInDeps["identity"]["ownership"],
+  start?: string,
+  refreshes: Result<Session>[] = [{ ok: true, value: SESSION }],
+  welcome?: WelcomePort,
+) {
   const api = fakeApi({ currentUser: USER, myAccounts: ACCOUNTS, ...answers });
-  const page = pageAt("/", "", [{ ok: true, value: SESSION }], () => api,{ownership});
+  const page = pageAt(start ?? "/", "", refreshes, () => api, { ownership, own: start !== undefined, welcome });
   const find = (label: string) => {
     const buttons = [...page.host.querySelectorAll<HTMLButtonElement>("button")];
     return (
@@ -1277,7 +1315,6 @@ test("MI3 shared navigation restores a selected row, filter, page and focus thro
     status: "draft",
     body: "hidden payload",
   }));
-  const before = location.href;
   const page = navigatorAt({
     myApps: catalogue([campaigns]),
     appForMe: (args) =>
@@ -1301,7 +1338,10 @@ test("MI3 shared navigation restores a selected row, filter, page and focus thro
     ok(page.host.textContent?.includes("Choose archive."), "missing selected action");
     ok(!page.host.textContent?.includes("Choose create."), "global action on record");
     ok(!page.host.textContent?.includes("hidden payload"), "private data in page");
-    same(location.href, before, "address");
+    // The record has its own address, by identifiers only: never the filter,
+    // the page of the list, a record's name or its data.
+    same(location.pathname + location.search, "/apps/campaigns/template/ref10?account=self", "address");
+    ok(!/Letter|hidden|filter|draft|cursor|offset/i.test(location.href), "address carried typed or private data");
     ok(
       !/Letter|campaigns|ref10|template|hidden|filter/.test(JSON.stringify(history.state)),
       "history carried app data",
@@ -1663,7 +1703,7 @@ function audienceTask(version: string) {
     ],
   };
 }
-function formSite(options: { save?: ApiAnswer; change?: (task: ReturnType<typeof audienceTask>) => object } = {}) {
+function formSite(options: { save?: ApiAnswer; change?: (task: ReturnType<typeof audienceTask>) => object; start?: string } = {}) {
   const data = { name: "Summer", description: "A note", status: "active", confirmation: "required", id: "chosen" };
   let version = stamp,
     scope = stamp;
@@ -1687,7 +1727,7 @@ function formSite(options: { save?: ApiAnswer; change?: (task: ReturnType<typeof
       version = "d".repeat(64);
       return rows({ audienceId: args.audienceId, status: args.status, saved: true });
     },
-  });
+  }, undefined, options.start);
   const enter = async (edit = false) => {
     await page.press("Campaigns");
     await page.press("Audience");
@@ -1737,7 +1777,10 @@ test("MI3 new form validates locally, keeps safe drafts across both Back control
     await p.press("Review");
     await p.at("review");
     ok(p.host.textContent?.includes("Local readers"), "missing summary");
-    ok(!/Local readers|First|campaign|draft/.test(JSON.stringify(history.state) + location.href), "draft in history");
+    // A review keeps the address of its form, which names the app and the task only.
+    ok(!/Local readers|First|campaign|draft/.test(JSON.stringify(history.state)), "draft in history");
+    same(location.pathname + location.search, "/apps/campaigns/audience/campaignSaveAudience.create?account=self", "review address");
+    ok(!/Local readers|First|draft/i.test(location.href), "draft in address");
     await p.press("Back");
     await p.at("edit");
     same(p.field("description").value, "First\nSecond", "lost notes");
@@ -2107,7 +2150,7 @@ test("MI3 late refusal after an access change cannot expose the previous draft",
 });
 
 // Fixtures for the shared data lifecycle tests.
-export { navigatorAt, catalogue, campaigns, described, listTask, until, formSite, audienceList, audienceTask, summary, fieldInput, appOffer };
+export { navigatorAt, pageAt, catalogue, campaigns, described, listTask, until, formSite, audienceList, audienceTask, summary, fieldInput, appOffer, NO_SESSION, USER };
 
 test("MI5 apps compact choices present the declaration guidance", async () => {
   const p = formSite({

@@ -30,6 +30,8 @@ import builtinViews from "./builtin/views.json";
 /** Where the page is. replace changes the address without loading. */
 export interface ShellPlace {
   pathname: string;
+  /** The query, with its ?: a workspace address names its account there. */
+  search?: string;
   hash: string;
   replace(path: string): void;
 }
