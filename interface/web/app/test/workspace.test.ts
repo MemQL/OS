@@ -59,15 +59,26 @@ const campaignPages = [{ id: "delivery", name: "Delivery", tasks: [readiness.id]
 const fleetKinds = [{ id: "machine", name: "machine", plural: "machines", list: "fleetMachines.list", title: "name" }];
 const names = (list: { id: string; name: string; plural?: string }[]) => list.map(({ id, name, plural }) => (plural ? { id, name, plural } : { id, name }));
 
-/** The person's workspace: Campaigns with two kinds and a page, Fleet with its machines, and Deployables, which has a page of its own. */
-function workspaceAt(start?: string) {
+/** The person's apps as the directory lists them, under the access scope given. */
+const directoryOf = (scope = stamp) =>
+  catalogue(
+    [
+      { ...campaigns, kinds: names(campaignKinds), pages: names(campaignPages) },
+      { ...fleet, kinds: names(fleetKinds) },
+      { ...deployables, kinds: [{ id: "website", name: "website", plural: "websites" }] },
+    ],
+    scope,
+  );
+
+/**
+ * The person's workspace: Campaigns with two kinds and a page, Fleet with its
+ * machines, and Deployables, which has a page of its own. More answers, when
+ * given, take the place of these.
+ */
+function workspaceAt(start?: string, more: Record<string, ApiAnswer> = {}) {
   return navigatorAt(
     {
-      myApps: catalogue([
-        { ...campaigns, kinds: names(campaignKinds), pages: names(campaignPages) },
-        { ...fleet, kinds: names(fleetKinds) },
-        { ...deployables, kinds: [{ id: "website", name: "website", plural: "websites" }] },
-      ]),
+      myApps: directoryOf(),
       appForMe: (args) =>
         args.app === "campaigns"
           ? described(
@@ -84,6 +95,7 @@ function workspaceAt(start?: string) {
       audienceById: rows({ id: "chosen", name: "Summer", description: "", status: "active", confirmation: "none" }),
       fleetMachines: rows({ machines: [{ agent: { ID: "m1" }, name: "Studio Mac" }] }),
       deployableInventory: rows({ records: [{ id: "shop", label: "Shop" }] }),
+      ...more,
     },
     undefined,
     start,
@@ -842,6 +854,158 @@ test("MI7 workspace: a sign-out from an app's screen that succeeds shows the sig
     await until("the logout call", () => logoutsOf(p) === 1);
     history.back();
     await p.at("home");
+    logout.answer({ ok: true, value: null });
+    await until("the signed-out screen", () => heading(p.host) === "You're signed out");
+    for (let i = 0; i < 10; i++) await settled();
+    same(heading(p.host), "You're signed out", "the screen once everything answered");
+    same(p.reads.filter((r) => r === "identity/signed-out").length, 1, "the signed-out screen's reads");
+    same(p.address.pathname, "/signed-out", "the address");
+    ok(!p.host.querySelector('nav[aria-label="Apps"]'), "the shell drawn over the signed-out screen");
+    ok(!p.host.hasAttribute("aria-busy"), "the signed-out screen says it is busy");
+    same(logoutsOf(p), 1, "logouts");
+  } finally {
+    await p.stop();
+  }
+});
+
+// The walks below change history about 40 times.
+test("MI7 workspace: the sign-out walks below wait until the browser allows their history changes", () => allowance(40));
+
+/** Fails unless the page says it is busy and each control that would act says it is disabled. */
+function heldAll(p: ReturnType<typeof navigatorAt>, where: string) {
+  same(p.host.getAttribute("aria-busy"), "true", where + ": the page busy");
+  const held = acting(p.host);
+  ok(held.length >= 8, `${where}: controls held: ${held.length}`);
+  for (const c of held) same(c.getAttribute("aria-disabled"), "true", `${where}: ${c.textContent}`);
+}
+/** Home's view, as the signed-in part reads it each time it draws the workspace. */
+const homeViews = (p: ReturnType<typeof navigatorAt>) =>
+  p.api.calls.filter((c) => c === 'builtin interfaceViewRead(accountId: "self", screen: "os/home")').length;
+/** Your look from the person's menu, then the browser's Back: the visit goes on from the screen headed where, in a workspace drawn anew. */
+async function overLook(p: ReturnType<typeof navigatorAt>, where: string) {
+  const looks = p.api.calls.filter((c) => c === 'builtin interfaceViewRead(accountId: "self", screen: "os/look")').length;
+  menuItem(p.host, "Appearance").click();
+  await until("Your look", () => p.address.pathname === "/look" && p.api.calls.filter((c) => c === 'builtin interfaceViewRead(accountId: "self", screen: "os/look")').length > looks);
+  const views = homeViews(p);
+  history.back();
+  await until(where + " again", () => homeViews(p) > views && heading(p.host) === where);
+}
+
+test("MI7 workspace: when Back reaches Home in a visit resumed after Your look while a sign-out from an app's screen is out, the workspace drawn anew is held, sends one logout and shows the failure page", async () => {
+  const p = workspaceAt();
+  const logout = heldLogout(p);
+  try {
+    await p.at("home");
+    await p.press("Campaigns");
+    await p.at("app");
+    await overLook(p, "Campaigns");
+    p.ports.clock.advance(PAUSE_MS);
+    menuItem(p.host, "Sign out").click();
+    await until("the logout call", () => logoutsOf(p) === 1);
+    await until("Campaigns held", () => p.host.getAttribute("aria-busy") === "true");
+    heldAll(p, "Campaigns while the call is out");
+    const views = homeViews(p);
+    history.back();
+    await p.at("home");
+    same(homeViews(p), views + 1, "Home's view read again: the workspace is drawn anew");
+    // Neither the menu's Sign out nor a place of the shell does anything.
+    menuItem(p.host, "Sign out").click();
+    navLink(p.host, "Fleet").click();
+    for (let i = 0; i < 5; i++) await settled();
+    same([heading(p.host), location.pathname, logoutsOf(p)], ["You're signed in", "/", 1], "Home after the presses");
+    heldAll(p, "Home drawn anew while the call is out");
+    logout.answer(unreachable());
+    await until("the failure is told", () => heading(p.host) === "Unable to sign out");
+    same(role(p.host, "lead")?.textContent, noticeText("os/home", "problem", "unreachable"), "the failure's words");
+    for (let i = 0; i < 10; i++) await settled();
+    same(heading(p.host), "Unable to sign out", "the page once everything answered");
+    ok(!p.host.hasAttribute("aria-busy"), "the page still says it is busy");
+    ok(acting(p.host).every((c) => c.getAttribute("aria-disabled") !== "true"), "a control still says it is disabled");
+    // Still signed in: Back leads Home, and the person's apps open.
+    await p.press("Back");
+    await p.at("home");
+    navLink(p.host, "Fleet").click();
+    await until("Fleet opened", () => heading(p.host) === "Fleet");
+    // Told once: a workspace drawn anew later tells it no more.
+    await overLook(p, "Fleet");
+    for (let i = 0; i < 10; i++) await settled();
+    same([heading(p.host), p.host.getAttribute("aria-busy")], ["Fleet", null], "Fleet, drawn anew once the failure was told");
+    same(logoutsOf(p), 1, "logouts");
+  } finally {
+    await p.stop();
+  }
+});
+
+test("MI7 workspace: a failed sign-out that its own screen told is not told again by a workspace drawn anew later", async () => {
+  const p = workspaceAt();
+  p.ports.identity.logout = () => {
+    p.ports.calls.push("identity.logout");
+    return Promise.resolve(unreachable());
+  };
+  try {
+    await p.at("home");
+    await p.press("Campaigns");
+    await p.at("app");
+    p.ports.clock.advance(PAUSE_MS);
+    menuItem(p.host, "Sign out").click();
+    await until("the failure is told", () => heading(p.host) === "Unable to sign out");
+    await p.press("Back");
+    await p.at("home");
+    await overLook(p, "You're signed in");
+    for (let i = 0; i < 10; i++) await settled();
+    same([heading(p.host), p.host.getAttribute("aria-busy")], ["You're signed in", null], "Home, drawn anew once the failure was told");
+    same(logoutsOf(p), 1, "logouts");
+  } finally {
+    await p.stop();
+  }
+});
+
+test("MI7 workspace: when Back reads a new access scope while a sign-out from an app's screen is out, the workspace drawn anew is held and shows the failure page", async () => {
+  let scope = stamp;
+  const p = workspaceAt(undefined, { myApps: () => directoryOf(scope) });
+  const logout = heldLogout(p);
+  try {
+    await p.at("home");
+    await p.press("Campaigns");
+    await p.at("app");
+    p.ports.clock.advance(PAUSE_MS);
+    menuItem(p.host, "Sign out").click();
+    await until("the logout call", () => logoutsOf(p) === 1);
+    // Back reads the directory again, which now has another scope.
+    scope = "b".repeat(64);
+    const views = homeViews(p);
+    history.back();
+    await until("Home's view read again: the workspace is drawn anew", () => homeViews(p) === views + 1);
+    await p.at("home");
+    await until("the person's apps in the shell", () => !!navLink(p.host, "Fleet"));
+    heldAll(p, "Home drawn anew while the call is out");
+    logout.answer(unreachable());
+    await until("the failure is told", () => heading(p.host) === "Unable to sign out");
+    same(role(p.host, "lead")?.textContent, noticeText("os/home", "problem", "unreachable"), "the failure's words");
+    for (let i = 0; i < 10; i++) await settled();
+    same([heading(p.host), location.pathname], ["Unable to sign out", "/"], "the page once everything answered");
+    ok(!p.host.hasAttribute("aria-busy"), "the page still says it is busy");
+    same(logoutsOf(p), 1, "logouts");
+  } finally {
+    await p.stop();
+  }
+});
+
+test("MI7 workspace: a sign-out from an app's screen that succeeds after the workspace was drawn anew shows the signed-out screen once", async () => {
+  const p = workspaceAt();
+  const logout = heldLogout(p);
+  try {
+    await p.at("home");
+    await p.press("Campaigns");
+    await p.at("app");
+    await overLook(p, "Campaigns");
+    p.ports.clock.advance(PAUSE_MS);
+    menuItem(p.host, "Sign out").click();
+    await until("the logout call", () => logoutsOf(p) === 1);
+    const views = homeViews(p);
+    history.back();
+    await p.at("home");
+    same(homeViews(p), views + 1, "Home's view read again: the workspace is drawn anew");
     logout.answer({ ok: true, value: null });
     await until("the signed-out screen", () => heading(p.host) === "You're signed out");
     for (let i = 0; i < 10; i++) await settled();

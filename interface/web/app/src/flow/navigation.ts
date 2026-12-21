@@ -124,6 +124,7 @@ export function homeNavigation(
     formProblems,
     visit,
     signOut,
+    following,
   }: {
     show: typeof import("./flow").show;
     fallbackArrangement: typeof import("../view").fallbackArrangement;
@@ -131,6 +132,11 @@ export function homeNavigation(
     visit: Visit;
     /** Ends the session; a failure answers with its notice. */
     signOut?: () => unknown;
+    /**
+     * The outcome of a sign-out asked on a screen this one was drawn in place
+     * of, while it is not yet told: undefined when there is none.
+     */
+    following?: () => unknown;
   },
   way: WayToDraw,
   host: HTMLElement,
@@ -269,25 +275,31 @@ export function homeNavigation(
   }
 
   // Home's own Sign out once Home has loaded; elsewhere, and while Home
-  // loads, the session is ended as from any other screen. The outcome wins
-  // over whatever was pressed, read or gone Back to meanwhile: signed out,
-  // the page stops; a failure is told by Home in its own words when Home is
-  // shown, else on a page of its own, over which nothing that answers late
-  // draws.
-  async function leave() {
+  // loads, the session is ended as from any other screen.
+  function leave() {
     if (leaving || stopped) return;
+    const own = mounted && home.state().step !== "loading";
+    void follow(own ? home.act("signOut", {}).then(() => home.state().notice?.id) : signOut?.(), own);
+  }
+
+  // The page is held until a sign-out's outcome comes, which wins over
+  // whatever was pressed, read or gone Back to meanwhile: signed out, the
+  // page stops; a failure is told by Home in its own words when Home asked
+  // and is shown, else on a page of its own, over which nothing that answers
+  // late draws. Taken down first, this page tells nothing, and leaves the
+  // page drawn in its place as it is.
+  async function follow(outcome: unknown, own = false) {
     leaving = true;
     hold(true);
     try {
-      const own = mounted && home.state().step !== "loading";
-      const notice = own ? (await home.act("signOut", {}), home.state().notice?.id) : await signOut?.();
+      const notice = await outcome;
       const text = view.contents.steps.find((s) => s.id === "problem")?.notices?.find((n) => n.id === notice)?.text;
       if (!text || stopped) return;
       told = true;
       if (!own || !mounted) render({ step: "signout", title: "Unable to sign out", lead: text }, entries[index]!, ++generation);
     } finally {
       leaving = false;
-      hold(false);
+      if (!stopped) hold(false);
     }
   }
 
@@ -964,6 +976,10 @@ export function homeNavigation(
     }
   }
 
+  // A sign-out asked on the screen this one is drawn in place of, and not
+  // told yet, holds this page from its first drawing and is told here.
+  const out = following?.();
+  if (out) void follow(out);
   if (token) history.scrollRestoration = "manual";
   window.addEventListener("popstate", pop);
   if (index) {

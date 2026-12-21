@@ -127,7 +127,7 @@ export function startSignedIn(
   let generation = 0;
   let stopped = false;
   /** A screen's Sign out: the person's ask while the screen is the one open. */
-  const signOutOf = (mine: number) => () => (live(mine) ? leave() : undefined);
+  const signOutOf = (mine: number) => () => (live(mine) ? leave(mine) : undefined);
   /** The screen open: its flow, its Loading while it waits, its drawing once drawn, and how a look saved draws it again. */
   let shown: { flow: Flow; loading?: Drawing; drawing?: Drawing; screen?: string; lookChanged?: () => void } | undefined;
   /** A visit of the welcome, while it has the host. */
@@ -376,12 +376,11 @@ export function startSignedIn(
   };
 
   /**
-   * The person asks to sign out. The signed-out screen comes once the
-   * sign-in node says the session is ended; otherwise the notice for why it
-   * is not, and the person stays signed in where they were.
+   * Asks the sign-in node to end the session. The signed-out screen comes
+   * once it says the session is ended; otherwise the notice for why it is
+   * not, and the person stays signed in where they were.
    */
-  const leave = async (): Promise<"unreachable" | "server" | undefined> => {
-    if (stopped) return undefined;
+  const end = async (): Promise<"unreachable" | "server" | undefined> => {
     let answer: Result<null> | undefined;
     try {
       answer = await endSession(deps.identity);
@@ -393,6 +392,42 @@ export function startSignedIn(
     if (!answer.ok) return answer.failure.kind === "unreachable" ? "unreachable" : "server";
     out();
     return undefined;
+  };
+
+  /**
+   * The outcome of the sign-out the person asked for, from the ask until a
+   * screen has told it. It is kept here, not by the screen that asked: that
+   * screen may be taken down while the call is out, as the workspace is when
+   * it is drawn anew, and the page drawn in its place tells it instead.
+   */
+  let signingOut: ReturnType<typeof end> | undefined;
+
+  /**
+   * The person asks, on the screen of mine, to sign out. Once answered, the
+   * screen of mine tells the outcome when it is still the one open; else the
+   * outcome is kept for the workspace drawn in its place (following).
+   */
+  const leave = (mine: number) => {
+    const now = end();
+    const answered = () => {
+      if (signingOut === now && live(mine)) signingOut = undefined;
+    };
+    signingOut = now;
+    void now.then(answered, answered);
+    return now;
+  };
+
+  /**
+   * For the workspace the screen of mine draws: the outcome of a sign-out
+   * not yet told, which it tells. It is no longer kept once handed to the
+   * screen still open.
+   */
+  const following = (mine: number) => () => {
+    const now = signingOut;
+    return now?.then((notice) => {
+      if (signingOut === now && live(mine)) signingOut = undefined;
+      return notice;
+    });
   };
 
   /** The account whose views are read: known once myAccounts has answered. */
@@ -583,7 +618,7 @@ export function startSignedIn(
       now.loading?.destroy();
       now.loading = undefined;
       const options = { mode: view.mode ?? "auto", keepFocus, title: pageTitle };
-      now.drawing = screen === "os/home" && workspace && visit ? workspace.homeNavigation({show,fallbackArrangement,formProblems,visit,signOut:signOutOf(mine)},deps.way,host,view,flow,reader,options,
+      now.drawing = screen === "os/home" && workspace && visit ? workspace.homeNavigation({show,fallbackArrangement,formProblems,visit,signOut:signOutOf(mine),following:following(mine)},deps.way,host,view,flow,reader,options,
         (resume, here) => {
           if (!live(mine)) return;
           account = undefined;
