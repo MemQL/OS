@@ -203,7 +203,8 @@ export function homeNavigation(
   let mounted = false;
   // A sign-out asked for and not yet answered: nothing acts meanwhile.
   let leaving = false;
-  // A sign-out that failed, told on the screen shown until the person moves on.
+  // A sign-out that failed, told on the screen shown until the person moves
+  // on: to another screen, or with an action of Home's.
   let told = false;
   let token = trail?.token ?? "";
   // The session's account, which each address names, and its name, once read.
@@ -356,9 +357,10 @@ export function homeNavigation(
 
   // Settings, automatic reminders and the Identity directory share the
   // same history. Home can finish before the directory or the drawing.
-  // Only over Home, drawn, and never while a sign-out is out.
+  // Only over Home, drawn, and never while a sign-out is out or its failure
+  // is told: the reminder waits until the person moves on.
   function ownership() {
-    if (!owner || !owner.requested || stopped || leaving || !mounted || index || entries[0]!.target || !scope) return;
+    if (!owner || !owner.requested || stopped || leaving || told || !mounted || index || entries[0]!.target || !scope) return;
     owner.requested = false;
     if (apps.some((a) => a.id === "identity"))
       enter({ app: "identity", ownership: true, reminder: owner.reminder }, "identity");
@@ -415,6 +417,7 @@ export function homeNavigation(
         watch: (seen) => home.watch((state) => seen(extend(state))),
         act: async (does, values, id) => {
           if (stopped || leaving || entries[index]?.target) return;
+          told = false;
           if (does === "measure" && home.state().step === "home") {
             if (scope) enter({ app: "interface", measurement: true }, "measure");
             return;
@@ -1002,7 +1005,7 @@ export function homeNavigation(
   }
   return {
     update: (s) => drawing?.update(s),
-    held: () => leaving || (told && (!mounted || home.state().step === "problem")),
+    held: () => leaving || told,
     destroy() {
       stopped = true;
       hold(false);

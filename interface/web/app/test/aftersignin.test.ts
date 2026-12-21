@@ -544,6 +544,44 @@ test("after sign-in: a look saved after the limit draws nothing anew over a sign
   }
 });
 
+test("after sign-in: a look saved after the limit draws the page anew once Try again has left a failed sign-out behind", async () => {
+  const look = fakeOwnLook({ card: "first" });
+  const read = look.answers["interfaceLookRead"] as () => ApiOutcome;
+  let release: () => void = () => {};
+  const late = new Promise<void>((resolve) => (release = resolve));
+  let reads = 0;
+  // Once down, the instance cannot be reached for the person, so Home's loads fail.
+  let down = false;
+  const api = instanceApi(look, {
+    interfaceLookRead: () => (reads++ === 0 ? late.then(read) : read()),
+    currentUser: () => (down ? { kind: "unreachable" } : USER),
+  });
+  const page = signedInAt("/", api, fakeKeep(finished(), true).keep);
+  page.ports.identity.logout = () => Promise.resolve(unreachable());
+  const views = () => api.calls.filter((c) => c.startsWith("builtin interfaceViewRead(")).length;
+  const users = () => api.calls.filter((c) => c.includes("currentUser")).length;
+  try {
+    for (let i = 0; i < 10; i++) await settled();
+    page.clock.advance(VIEW_TIMEOUT_MS);
+    await until("home's card is drawn by the limit", () => page.host.dataset.step === "first");
+    page.clock.advance(1000);
+    menuItem(page.host, "Sign out")!.click();
+    await until("the failure is told", () => page.host.dataset.step === "problem");
+    // Try again: Home loads anew and cannot, which is what it tells now.
+    down = true;
+    page.clock.advance(1000);
+    const before = users();
+    own<HTMLButtonElement>(page.host, '[data-action="retry"]')[0]!.click();
+    await until("Home tells it could not load", () => users() > before && page.host.dataset.step === "problem" && !own(page.host, "main")[0]?.hasAttribute("aria-busy"));
+    const drawn = views();
+    release();
+    await until("the picks are saved", () => saves(api.calls).length === 1);
+    await until("the view read again, to draw the page in the look saved", () => views() > drawn);
+  } finally {
+    page.stop();
+  }
+});
+
 test("after sign-in: when every read of the look hangs, home is still drawn by the limit, with a way to sign out", async () => {
   const look = fakeOwnLook({ card: "first" });
   const api = instanceApi(look, { interfaceLookRead: () => new Promise<ApiOutcome>(() => {}) });

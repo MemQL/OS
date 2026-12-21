@@ -1019,3 +1019,56 @@ test("MI7 workspace: a sign-out from an app's screen that succeeds after the wor
     await p.stop();
   }
 });
+
+test("MI7 workspace: an owner's reminder that comes with a late directory waits while Home tells a failed sign-out, and opens once after Try again", async () => {
+  const directory = later<ApiOutcome>();
+  const listed = catalogue([{ ...campaigns, kinds: names(campaignKinds), pages: names(campaignPages) }, identity]);
+  let first = true;
+  let presented = 0;
+  const p = navigatorAt(
+    {
+      // The first directory read answers when the test says.
+      myApps: () => (first ? ((first = false), directory.call()) : listed),
+      appForMe: (args) =>
+        args.app === "identity"
+          ? described(identity, identity.tasks)
+          : described({ ...campaigns, kinds: campaignKinds, pages: campaignPages }, [listTask, audienceList, readiness]),
+    },
+    // The owner's settings say a reminder is due; the reminder, once presented, stays on the page.
+    (body) =>
+      body["action"] === "home" && body["intent"] === "present"
+        ? (presented++, new Promise<undefined>(() => {}))
+        : body["action"] !== "settings"
+          ? Promise.resolve(undefined)
+          : Promise.resolve({ revision: "position", instance: true, organization: true, reminder: true } as Reply),
+  );
+  const logout = heldLogout(p);
+  try {
+    await p.at("home");
+    for (let i = 0; i < 5; i++) await settled();
+    same([p.host.dataset.step, p.api.calls.filter((c) => c.includes("myApps")).length], ["home", 1], "Home loaded, its directory still out");
+    p.ports.clock.advance(PAUSE_MS);
+    menuItem(p.host, "Sign out").click();
+    await until("the logout call", () => logoutsOf(p) === 1);
+    logout.answer(unreachable());
+    await until("Home tells the failure", () => p.host.dataset.step === "problem");
+    const told = role(p.host, "notices")?.textContent;
+    same(told, noticeText("os/home", "problem", "unreachable"), "the failure's words");
+    directory.answer(listed);
+    for (let i = 0; i < 10; i++) await settled();
+    same(
+      [p.host.dataset.step, role(p.host, "notices")?.textContent, location.pathname, presented],
+      ["problem", told, "/", 0],
+      "Home once the directory answered",
+    );
+    // Try again: Home loads anew, and the reminder opens, once.
+    p.ports.clock.advance(PAUSE_MS);
+    await p.press("Try again");
+    await p.at("ownership");
+    for (let i = 0; i < 10; i++) await settled();
+    same([heading(p.host), presented], ["You hold both owner roles", 1], "the reminder after Try again");
+    same(logoutsOf(p), 1, "logouts");
+  } finally {
+    await p.stop();
+  }
+});
