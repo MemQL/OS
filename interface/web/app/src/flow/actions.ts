@@ -608,7 +608,8 @@ export async function describe(
   record?: RecordRef,
   signal?: AbortSignal,
 ): Promise<Description | undefined> {
-  const result = await api.call("appForMe", { app, ...record }, signal);
+  // The interface's own read of appForMe, which adds the guide and views it offers.
+  const result = await api.call("interfaceAppForMe", { app, ...record }, signal);
   if (result.kind === "unreachable") throw new DOMException("Connection interrupted", "NetworkError");
   if (result.kind === "refused") return;
   const { scope: now, row } = answer(result);

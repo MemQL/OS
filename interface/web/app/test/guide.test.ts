@@ -9,7 +9,7 @@ function guideFixture(result: ApiAnswer, enabled = true, documented = false) {
   const tasks = [listTask, { ...listTask, id: "audiences.list", subject: "audience", operation: "audiences" }];
   const page = navigatorAt({
     myApps: catalogue([campaigns]),
-    appForMe: () =>
+    interfaceAppForMe: () =>
       rows({
         version: 1,
         scope: stamp,
@@ -188,7 +188,7 @@ test("MI6 guide ignores a result after a permission change while waiting", async
 test("MI6 guide single choice uses a checked rule with no inference request", async () => {
   const p = navigatorAt({
     myApps: catalogue([campaigns]),
-    appForMe: rows({
+    interfaceAppForMe: rows({
       version: 1,
       scope: stamp,
       revision: stamp,
@@ -383,7 +383,7 @@ test("MI6 docs group related actions without changing their targets", async () =
   const tasks = names.map((subject) => ({ ...listTask, subject, id: subject + ".list", operation: subject }));
   const p = navigatorAt({
     myApps: catalogue([campaigns]),
-    appForMe: () =>
+    interfaceAppForMe: () =>
       rows({
         version: 1,
         scope: stamp,
@@ -449,7 +449,7 @@ test("MI7 docs explain an entry that carries the tasks of two documented subject
   const files = { subject: "brand outputs", group: "Files", explanation: "Find the files made from a kit for each platform." };
   const p = navigatorAt({
     myApps: catalogue([branding]),
-    appForMe: () =>
+    interfaceAppForMe: () =>
       rows({
         version: 1,
         scope: stamp,

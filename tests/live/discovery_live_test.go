@@ -13,6 +13,9 @@ import (
 	"github.com/MemQL/Engine/component/database/dbtest"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/discovery"
+
+	// The shared reads, served apart from any interface.
+	_ "github.com/MemQL/OS/discovery/reads"
 )
 
 func discoveryRead(t *testing.T, ctx context.Context, p *livePerson, name string, args map[string]any) string {
@@ -180,7 +183,7 @@ func TestAppDiscoveryLive(t *testing.T) {
 	owner.connect(t, ctx, api)
 	viewer := enrol(t, ctx, identity, owner, "viewer")
 	viewer.connect(t, ctx, api)
-	if strings.Contains(discoveryRead(t, ctx, owner, "appForMe", fm{"app": "identity"}), `"guide":`) {
+	if strings.Contains(discoveryRead(t, ctx, owner, "interfaceAppForMe", fm{"app": "identity"}), `"guide":`) {
 		t.Fatal("an unconfigured guide was offered")
 	}
 	apps := discoveryRead(t, ctx, owner, "myApps", nil)

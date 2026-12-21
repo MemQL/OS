@@ -19,6 +19,9 @@ import (
 	"github.com/MemQL/Engine/dsl"
 
 	"github.com/MemQL/OS/discovery"
+	// The store's builtins require app:interface, whose grants are declared
+	// with the discovery reads: their tree is registered with this one.
+	_ "github.com/MemQL/OS/discovery/reads"
 	"github.com/MemQL/OS/interface/catalogue"
 )
 
@@ -143,17 +146,16 @@ func (s *service) Capabilities() []memql.IntegrationCapability {
 	})
 	add("interfaceChanges", s.changes)
 	add("interfaceGuide", s.guidePreview)
-	for _, name := range []string{"myApps", "appForMe", "appDiscoveryGaps"} {
-		add(name, func(ctx context.Context, args map[string]any) (string, any, error) {
-			answer, err := discovery.Read(ctx, s.engine, name, args)
-			if err == nil && name == "appForMe" {
-				if guided, ok := s.guided(ctx, answer, len(args) == 1); ok {
-					return name, guided, nil
-				}
+	// The shared appForMe, with the guide and views this interface offers.
+	add("interfaceAppForMe", func(ctx context.Context, args map[string]any) (string, any, error) {
+		answer, err := discovery.Read(ctx, s.engine, "appForMe", args)
+		if err == nil {
+			if guided, ok := s.guided(ctx, answer, len(args) == 1); ok {
+				return "interfaceAppForMe", guided, nil
 			}
-			return name, answer, err
-		})
-	}
+		}
+		return "interfaceAppForMe", answer, err
+	})
 	return caps
 }
 

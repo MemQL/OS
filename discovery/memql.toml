@@ -1,0 +1,5 @@
+# Read only by the linter, which takes the top-level folder discovery/ as the
+# DSL domain of discovery/reads/. The node takes the domain from the reads'
+# own registration. Keep it while the reads' DSL lives below the root.
+memql = "1.0"
+edition = "2026"

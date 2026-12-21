@@ -195,7 +195,7 @@ function settingsAt(initial: Ownership, first: Description, command: Call) {
   const page = navigatorAt(
     {
       myApps: () => catalogue(allowed ? [app] : []),
-      appForMe: () => described(app, app.tasks),
+      interfaceAppForMe: () => described(app, app.tasks),
     },
     async (body) => {
       calls.push(body);
@@ -243,7 +243,7 @@ test("MI7 owner settings that could not load open on Try again, asked at an addr
   const asked: string[] = [];
   const app = offer(ownerTask("transfer", "instance", true));
   const page = navigatorAt(
-    { myApps: () => catalogue([app]), appForMe: () => described(app, app.tasks) },
+    { myApps: () => catalogue([app]), interfaceAppForMe: () => described(app, app.tasks) },
     async (body) => (body.action === "settings" ? { revision: app.ownerRevision, instance: true } : undefined),
     undefined,
     undefined,

@@ -453,7 +453,7 @@ async function remainingPickers() {
     const api = fakeApi({
       myApps: rows({ ...meta, apps: [app] }),
       // The kind whose list this is, as the app declares it.
-      appForMe: rows({ ...meta, app: { ...app, tasks: [task], kinds: [{ id: kind, name: "item", plural: "items", list: task.id }] } }),
+      interfaceAppForMe: rows({ ...meta, app: { ...app, tasks: [task], kinds: [{ id: kind, name: "item", plural: "items", list: task.id }] } }),
       myAccounts: rows({
         accounts: [{ accountId: "self", name: "Example", role: "owner", primary: true }],
         sessionAccountId: "self",

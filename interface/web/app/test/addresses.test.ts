@@ -93,7 +93,7 @@ function campaignsAt(w: World, at?: string, refreshes?: Result<Session>[], loads
           accounts: w.members.map((accountId) => ({ accountId, name: names[accountId] ?? accountId, role: "owner" })),
           sessionAccountId: w.session,
         }),
-      appForMe: (args) => {
+      interfaceAppForMe: (args) => {
         if (!w.allowed || args.recordId === "locked" || (args.app !== "campaigns" && args.app !== "identity"))
           return refusal;
         if (args.app === "identity")
@@ -250,7 +250,7 @@ test("MI7 measurement, owner settings and a read projection survive a reload", a
   };
   const answers: Record<string, ApiAnswer> = {
     myApps: catalogue([owned, fleet]),
-    appForMe: (args) =>
+    interfaceAppForMe: (args) =>
       args.app === "fleet" ? described(fleetSettings, [settingsRead]) : described(owned, [ownerTask("transfer", "instance", true)]),
     fleetSettings: rows({ settings: { models: { small: ["model-a"] } } }),
   };
@@ -300,7 +300,7 @@ function guided(at?: string) {
   return navigatorAt(
     {
       myApps: catalogue([campaigns]),
-      appForMe: () =>
+      interfaceAppForMe: () =>
         rows({
           version: 1,
           scope: stamp,
@@ -393,7 +393,7 @@ function explaining(at: string, moved = false) {
   return navigatorAt(
     {
       myApps: catalogue([campaigns]),
-      appForMe: (args) => {
+      interfaceAppForMe: (args) => {
         if (args.recordId === "locked") return refusal;
         const own = args.recordId === "a1" ? [templateRead] : [];
         return rows({
@@ -531,7 +531,7 @@ test("MI7 signed out, an address asks for sign-in, then lands there, and only on
     await until("home", () => q.host.dataset.step === "home");
     same(here(), before, "the address");
     same(q.log, [], "the address was replaced");
-    ok(!api.calls.some((c) => c.includes("appForMe")), "a screen of another address was read");
+    ok(!api.calls.some((c) => c.includes("interfaceAppForMe")), "a screen of another address was read");
   } finally {
     await q.stop();
   }
@@ -565,7 +565,7 @@ test("MI7 opened with no session, an address goes through the welcome and sign-i
     same(p.log, [], "the address was replaced");
     ok(
       p.api.calls.some((c) => c.includes("myAccounts")) &&
-        p.api.calls.some((c) => c.includes("appForMe") && c.includes('"a1"')),
+        p.api.calls.some((c) => c.includes("interfaceAppForMe") && c.includes('"a1"')),
       "the account and the record checked anew: " + p.api.calls,
     );
   } finally {
@@ -609,7 +609,7 @@ test("MI7 opened with no session, an address goes through the welcome and sign-i
     await until("home", () => q.host.dataset.step === "home");
     same(here(), before, "the address");
     same(q.log, [], "the address was replaced");
-    ok(!api.calls.some((c) => c.includes("appForMe")), "a screen of another address was read");
+    ok(!api.calls.some((c) => c.includes("interfaceAppForMe")), "a screen of another address was read");
   } finally {
     await q.stop();
   }
@@ -882,7 +882,7 @@ test("MI7 a pairing code and an invitation are drawn at their parent's address",
   const pairs = { ...fleet, pages: [{ id: "pair", name: "Pairing", workflows: [pairing.id] }] };
   const answers: Record<string, ApiAnswer> = {
     myApps: catalogue([fleet]),
-    appForMe: described(pairs, [], [pairing]),
+    interfaceAppForMe: described(pairs, [], [pairing]),
     fleetPairCode: rows({ code: "QWERTY23" }),
   };
   const workflow = "/apps/fleet/pair/fleet.pair?account=self";
@@ -919,7 +919,7 @@ test("MI7 a pairing code and an invitation are drawn at their parent's address",
   const settings = "/apps/identity/~ownership?account=self";
   const invite = {
     myApps: catalogue([owned]),
-    appForMe: described(owned, [ownerTask("assign", "organization", true)]),
+    interfaceAppForMe: described(owned, [ownerTask("assign", "organization", true)]),
   };
   const owner = async (body: Record<string, unknown>) =>
     body.action === "settings" ? { revision: "position", instance: true, choose: true } : undefined;

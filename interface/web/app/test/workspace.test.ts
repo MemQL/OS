@@ -79,7 +79,7 @@ function workspaceAt(start?: string, more: Record<string, ApiAnswer> = {}) {
   return navigatorAt(
     {
       myApps: directoryOf(),
-      appForMe: (args) =>
+      interfaceAppForMe: (args) =>
         args.app === "campaigns"
           ? described(
               { ...campaigns, kinds: campaignKinds, pages: campaignPages },
@@ -323,7 +323,7 @@ test("MI7 workspace: two reads of one record are headed and tabbed apart, each b
   const p = navigatorAt(
     {
       myApps: catalogue([deployables]),
-      appForMe: (args) =>
+      interfaceAppForMe: (args) =>
         described(
           deployables,
           args.recordId ? [websites, siteRead("deployableDetails", "website"), siteRead("deployableHealth", "website reports")] : [websites],
@@ -448,7 +448,7 @@ test("MI7 workspace: no two actions of a record share a heading, and each read n
       inputs: [],
     }));
     const api = fakeApi({
-      appForMe: (args) =>
+      interfaceAppForMe: (args) =>
         described({ ...summary(app, app), kinds: [{ ...kind, list: list.id, title: "name" }], pages: [] }, args.recordId ? [list, ...offered] : [list]),
     });
     const record = { recordId: "one", recordType: kind.id };
@@ -479,7 +479,7 @@ test("MI7 workspace: two reads of one page are headed by their own words", async
   });
   const reads = [read("authSessionsForSelf", "sessions"), read("authSessionsForSelfIncludingRevoked", "session history")];
   const api = fakeApi({
-    appForMe: described({ ...summary("identity", "Identity"), kinds: [], pages: [{ id: "sessions", name: "Sessions", tasks: reads.map((r) => r.id) }] }, reads),
+    interfaceAppForMe: described({ ...summary("identity", "Identity"), kinds: [], pages: [{ id: "sessions", name: "Sessions", tasks: reads.map((r) => r.id) }] }, reads),
   });
   const a = await describe(checks, api, "identity", stamp);
   ok(a, "no answer");
@@ -793,7 +793,7 @@ test("MI7 workspace: an owner's reminder that comes after a sign-out from an app
   const p = navigatorAt(
     {
       myApps: catalogue([{ ...campaigns, kinds: names(campaignKinds), pages: names(campaignPages) }, { ...fleet, kinds: names(fleetKinds) }, identity]),
-      appForMe: (args) =>
+      interfaceAppForMe: (args) =>
         args.app === "identity"
           ? described(identity, identity.tasks)
           : args.app === "campaigns"
@@ -1029,7 +1029,7 @@ test("MI7 workspace: an owner's reminder that comes with a late directory waits 
     {
       // The first directory read answers when the test says.
       myApps: () => (first ? ((first = false), directory.call()) : listed),
-      appForMe: (args) =>
+      interfaceAppForMe: (args) =>
         args.app === "identity"
           ? described(identity, identity.tasks)
           : described({ ...campaigns, kinds: campaignKinds, pages: campaignPages }, [listTask, audienceList, readiness]),

@@ -81,7 +81,7 @@ function site(result: ApiAnswer, offers?: (record: boolean, revision: string) =>
         ];
   const page = navigatorAt({
     myApps: catalogue([campaigns]),
-    appForMe: (args) =>
+    interfaceAppForMe: (args) =>
       rows({
         version: 1,
         scope: stamp,

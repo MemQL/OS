@@ -151,10 +151,13 @@ func runMachine(t *testing.T, runtime string, battery, simulateDelay bool, inspe
 		t.Fatal("missing offline fallback")
 	}
 	if simulateDelay {
-		a := must("appForMe", fm{"app": "fleet"})
+		a := must("interfaceAppForMe", fm{"app": "fleet"})
 		guide, ok := a["guide"].(map[string]any)
 		if !ok {
 			t.Fatal("no guide offer")
+		}
+		if shared := must("appForMe", fm{"app": "fleet"}); shared["guide"] != nil || shared["views"] != nil {
+			t.Fatal("the shared read carried the interface's offers")
 		}
 		guideArgs := fm{"app": "fleet", "action": "ask", "goal": "explore", "revision": guide["revision"]}
 		if must("interfaceGuide", guideArgs)["state"] != "unavailable" {
@@ -236,7 +239,7 @@ func runMachine(t *testing.T, runtime string, battery, simulateDelay bool, inspe
 			}
 			if round == 1 && simulateDelay {
 				request := func(action, ticket string) fm {
-					result := must("appForMe", fm{"app": "fleet"})
+					result := must("interfaceAppForMe", fm{"app": "fleet"})
 					guide, ok := result["guide"].(map[string]any)
 					if !ok {
 						t.Fatal("guide missing")
@@ -265,7 +268,7 @@ func runMachine(t *testing.T, runtime string, battery, simulateDelay bool, inspe
 					t.Fatal("replay")
 				}
 				// Changing the saved look in another tab invalidates a pending comparison.
-				original := must("appForMe", fm{"app": "fleet"})["guide"].(map[string]any)
+				original := must("interfaceAppForMe", fm{"app": "fleet"})["guide"].(map[string]any)
 				stale, _ := request("ask", "")["ticket"].(string)
 				if stale == "" {
 					t.Fatal("stale test was not queued")
@@ -375,7 +378,7 @@ func fieldExplanations(t *testing.T, ctx context.Context, owner *livePerson, mus
 	record := fm{"app": "campaigns", "recordId": fieldRecord, "recordType": "audience"}
 	view := func(selection fm, task string) fm {
 		t.Helper()
-		list, _ := must("appForMe", selection)["views"].([]any)
+		list, _ := must("interfaceAppForMe", selection)["views"].([]any)
 		for _, v := range list {
 			if m, ok := v.(map[string]any); ok && m["task"] == task {
 				return m
@@ -394,7 +397,7 @@ func fieldExplanations(t *testing.T, ctx context.Context, owner *livePerson, mus
 	if view(fm{"app": "campaigns"}, "audiences.list")["kind"] != "table" {
 		t.Fatal("no table view")
 	}
-	if _, menu := must("appForMe", record)["guide"]; menu {
+	if _, menu := must("interfaceAppForMe", record)["guide"]; menu {
 		t.Fatal("menu guide on a record answer")
 	}
 	// Discovery documents exactly these fields from the installed declarations.

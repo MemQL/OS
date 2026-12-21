@@ -74,7 +74,7 @@ function campaignsAt(person: { tasks: Offered[]; workflows: Offered[] }, at?: st
   return navigatorAt(
     {
       myApps: catalogue([campaigns]),
-      appForMe: (args) => (args.app === "campaigns" ? answer(person.tasks, person.workflows) : refusal),
+      interfaceAppForMe: (args) => (args.app === "campaigns" ? answer(person.tasks, person.workflows) : refusal),
       templatesForAccount: rows(...letters),
       audiences: rows({ id: "chosen", name: "Summer", status: "active" }),
       senderIdentitiesForAccount: rows({ id: "desk", fromName: "News desk", status: "active" }),
@@ -152,7 +152,7 @@ test("MI7 Identity lists its pages, and Ownership once", async () => {
   const p = navigatorAt(
     {
       myApps: catalogue([owned]),
-      appForMe: described(
+      interfaceAppForMe: described(
         {
           ...owned,
           pages: [
@@ -231,7 +231,7 @@ test("MI7 a kind's screen opens on its list, with the kind's other tasks below i
 test("MI7 a kind's screen keeps its tasks below the list when no record is listed or matches", async () => {
   const p = navigatorAt({
     myApps: catalogue([campaigns]),
-    appForMe: answer([listTask, create]),
+    interfaceAppForMe: answer([listTask, create]),
     templatesForAccount: rows(),
   });
   try {
@@ -257,7 +257,7 @@ test("MI7 a kind whose list the page cannot draw, or the person may not use, ope
     const ids = tasks.map((t) => t.id);
     const p = navigatorAt({
       myApps: catalogue([notes]),
-      appForMe: described(
+      interfaceAppForMe: described(
         { ...notes, kinds: [{ ...kind, list: ids.includes(entries.id) ? kind.list : undefined }] },
         [...tasks],
       ),
@@ -315,7 +315,7 @@ test("MI7 a page shows its tasks and workflows, and each has an address", async 
 // consequences, as the answer gives them, with no page drawn: each task and
 // workflow is behind one entry, at an address that names it.
 test("MI7 one kind or page of an app leads to each of its tasks and workflows, and no other does", async () => {
-  const a = await describe(checks, fakeApi({ appForMe: answer(owner.tasks, owner.workflows) }), "campaigns", stamp);
+  const a = await describe(checks, fakeApi({ interfaceAppForMe: answer(owner.tasks, owner.workflows) }), "campaigns", stamp);
   ok(a, "the answer");
   const reached: string[] = [];
   const last = (t: Target) => decodeURIComponent(addressOf(t, "self").split("?")[0]!.split("/").at(-1)!);
@@ -446,7 +446,7 @@ test("MI7 an address naming nothing the person can open there, offered elsewhere
 test("MI7 an answer whose kind and page share an identifier is refused", async () => {
   const p = navigatorAt({
     myApps: catalogue([campaigns]),
-    appForMe: described(
+    interfaceAppForMe: described(
       { ...campaigns, kinds: [kinds[1]], pages: [{ id: "template", name: "Template help", tasks: [readiness.id] }] },
       [listTask, readiness],
     ),
