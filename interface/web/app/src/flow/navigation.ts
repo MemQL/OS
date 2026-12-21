@@ -233,16 +233,19 @@ export function homeNavigation(
     go();
   }
 
-  // Home's own Sign out while Home is shown; elsewhere a failure is told in Home's words.
+  // Home's own Sign out once Home has loaded. Elsewhere, and while Home
+  // loads, the session is ended as from any other screen, and a failure is
+  // told on a page of its own in Home's words: what the screen it replaces
+  // was still reading draws nothing over it.
   async function leave() {
     if (leaving || stopped) return;
     leaving = true;
     try {
-      if (mounted) return await home.act("signOut", {});
+      if (mounted && home.state().step !== "loading") return await home.act("signOut", {});
       const mine = generation;
       const notice = await signOut?.();
       const text = view.contents.steps.find((s) => s.id === "problem")?.notices?.find((n) => n.id === notice)?.text;
-      if (text && live(mine)) render({ step: "signout", title: "Unable to sign out", lead: text }, entries[index]!, mine);
+      if (text && live(mine)) render({ step: "signout", title: "Unable to sign out", lead: text }, entries[index]!, ++generation);
     } finally {
       leaving = false;
     }
@@ -312,12 +315,16 @@ export function homeNavigation(
   function back(count = 1) {
     if (waiting) return;
     if (!index) {
-      // A screen opened from its address leads up to the screen above it.
+      // A screen opened from its address leads up to the screen above it,
+      // and a page shown in Home's place, as a failed sign-out is, to Home.
       const t = entries[0]!.target;
-      if (t) {
-        up(t);
-        void read();
+      if (t) up(t);
+      else if (mounted) return;
+      else {
+        drawing?.destroy();
+        mountHome();
       }
+      void read();
       return;
     }
     waiting = true;

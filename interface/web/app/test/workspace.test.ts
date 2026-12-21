@@ -3,13 +3,14 @@
 // person's apps beside the screen and the breadcrumbs above it. Home lists
 // each app with its kinds, and each screen's heading and tab name it.
 import { test, ok, same } from "./harness";
-import { fakeApi, rows } from "./fakes";
+import { fakeApi, later, rows, settled, unreachable } from "./fakes";
 import { allowance } from "./allowance";
 import { menuItem as item, own, role } from "./fixtures";
 import { PAUSE_MS } from "../src/flow/gate";
 import { describe, destination } from "../src/flow/actions";
 import { checks } from "../src/flow/destinations";
-import { navigatorAt, catalogue, described, summary, listTask, audienceList, until, formSite, stamp } from "./signedin.test";
+import type { ApiOutcome, Result } from "../src/ports";
+import { navigatorAt, catalogue, described, summary, listTask, audienceList, until, formSite, noticeText, stamp, USER } from "./signedin.test";
 
 const campaigns = summary("campaigns", "Campaigns");
 const fleet = summary("fleet", "Fleet");
@@ -114,9 +115,9 @@ function menuItem(host: HTMLElement, label: string) {
   return found!;
 }
 
-// The tests below change history about 70 times; they wait only when the
+// The tests below change history about 80 times; they wait only when the
 // browser would not allow that many now.
-test("MI7 workspace: the shell's walks wait until the browser allows their history changes", () => allowance(70));
+test("MI7 workspace: the shell's walks wait until the browser allows their history changes", () => allowance(80));
 
 test("MI7 workspace: every screen, from Home down to an action and a page that is not there, has the banner, the navigation and the breadcrumbs", async () => {
   const p = workspaceAt();
@@ -469,6 +470,70 @@ test("MI7 workspace: two reads of one page are headed by their own words", async
     ["View sessions", "View session history"],
     "the reads' headings",
   );
+});
+
+test("MI7 workspace: Sign out while Home loads signs out once, and Home's reads that answer late draw nothing over the signed-out screen", async () => {
+  const user = later<ApiOutcome>(),
+    apps = later<ApiOutcome>(),
+    logout = later<Result<null>>();
+  const p = navigatorAt({ currentUser: () => user.call(), myApps: () => apps.call() });
+  p.ports.identity.logout = () => {
+    p.ports.calls.push("identity.logout");
+    return logout.call();
+  };
+  const logouts = () => p.ports.calls.filter((c) => c === "identity.logout").length;
+  try {
+    await until("Home's loading step in the shell", () => p.host.dataset.step === "loading" && !!p.host.querySelector('nav[aria-label="Apps"]'));
+    menuItem(p.host, "Sign out").click();
+    await until("the logout call", () => logouts() === 1);
+    // A second press while the call is out does nothing.
+    menuItem(p.host, "Sign out").click();
+    for (let i = 0; i < 5; i++) await settled();
+    same(logouts(), 1, "logouts while the call is out");
+    logout.answer({ ok: true, value: null });
+    await until("the signed-out screen", () => heading(p.host) === "You're signed out");
+    user.answer(USER);
+    apps.answer(catalogue([campaigns]));
+    for (let i = 0; i < 10; i++) await settled();
+    same(heading(p.host), "You're signed out", "the screen once Home's reads answered");
+    ok(!p.host.querySelector('nav[aria-label="Apps"], header button[aria-haspopup="menu"]'), "the shell drawn over the signed-out screen");
+    same(p.address.pathname, "/signed-out", "the address");
+    same(logouts(), 1, "logouts");
+  } finally {
+    await p.stop();
+  }
+});
+
+test("MI7 workspace: a sign-out that fails while Home loads is told on a page Home's late reads leave in place, and Back returns to Home", async () => {
+  const user = later<ApiOutcome>(),
+    apps = later<ApiOutcome>();
+  let first = true;
+  // The directory read Home starts with is held; a later one answers at once.
+  const p = navigatorAt({
+    currentUser: () => user.call(),
+    myApps: () => (first ? ((first = false), apps.call()) : catalogue([campaigns])),
+  });
+  p.ports.identity.logout = () => {
+    p.ports.calls.push("identity.logout");
+    return Promise.resolve(unreachable());
+  };
+  try {
+    await until("Home's loading step in the shell", () => p.host.dataset.step === "loading" && !!p.host.querySelector('nav[aria-label="Apps"]'));
+    menuItem(p.host, "Sign out").click();
+    await until("the failure is told", () => heading(p.host) === "Unable to sign out");
+    same(role(p.host, "lead")?.textContent, noticeText("os/home", "problem", "unreachable"), "the failure's words");
+    user.answer(USER);
+    apps.answer(catalogue([campaigns]));
+    for (let i = 0; i < 10; i++) await settled();
+    same(heading(p.host), "Unable to sign out", "the page once Home's reads answered");
+    same(p.address.pathname, "/", "the address");
+    await p.press("Back");
+    await p.at("home");
+    await until("the person's apps", () => !!p.find("Campaigns"));
+    same(p.ports.calls.filter((c) => c === "identity.logout").length, 1, "logouts");
+  } finally {
+    await p.stop();
+  }
 });
 
 test("MI7 workspace: a form names its record, its review has no Location, and both are inside the shell", async () => {
