@@ -311,6 +311,112 @@ test("MI7 comparing layouts and explaining fields survive a reload", async () =>
   }
 });
 
+// A template's own read, which only the template a1 offers.
+const templateRead = {
+  id: "templateById.read",
+  subject: "template",
+  intent: "read",
+  channel: "query",
+  operation: "templateById",
+  shape: "one",
+  effect: "Show the template.",
+  outputs: ["id", "name", "status"],
+  inputs: [{ name: "templateId", source: "record", type: "string", required: true }],
+};
+// Notes on the audience list's status, as Fleet would suggest them.
+const statusNotes = {
+  kind: "table",
+  component: "notes",
+  fields: [
+    {
+      field: "status",
+      label: "Status",
+      explanation: "Whether new journeys can use it.",
+      values: [{ value: "active", meaning: "Available for new journeys" }],
+    },
+  ],
+};
+
+/**
+ * Campaigns with fields to explain: the audience list's, and those of a
+ * template's own read, which only a1 has. zz9 is no template, and locked
+ * one the person may not open; for both, as for any record, the offer is
+ * the app's without the record's own tasks. Fleet suggests notes for the
+ * list; with moved, the offer changes while it answers.
+ */
+function explaining(at: string, moved = false) {
+  let revision = "e".repeat(64);
+  return navigatorAt(
+    {
+      myApps: catalogue([campaigns]),
+      appForMe: (args) => {
+        if (args.recordId === "locked") return refusal;
+        const own = args.recordId === "a1" ? [templateRead] : [];
+        return rows({
+          version: 1,
+          scope: stamp,
+          revision: stamp,
+          app: { ...campaigns, workflows: [], tasks: [listTask, audienceRows, ...own] },
+          views: [
+            { task: "audiences.list", kind: "table", revision },
+            ...own.map((t) => ({ task: t.id, kind: "record", revision })),
+          ],
+        });
+      },
+      templatesForAccount: rows(...letters),
+      audiences: rows({ id: "chosen", name: "Summer", status: "active", confirmation: "required" }),
+      interfaceGuide: (args) => {
+        if (args.action === "ask") return rows({ state: "waiting", ticket: "908172" });
+        if (moved) revision = "d".repeat(64);
+        return rows({ state: "suggested", fields: statusNotes });
+      },
+    },
+    undefined,
+    at,
+  );
+}
+
+test("MI7 fields explained from an address lead up to what they explain, and go with its offer", async () => {
+  // A record's own read, explained from its address.
+  const read = "/apps/campaigns/template/a1/templateById.read/~explain?account=self";
+  let p = explaining(read);
+  try {
+    await p.at("fields");
+    same(here(), read, "the address of a record's explained read");
+  } finally {
+    await p.stop();
+  }
+  // Keeping the page or using the explanation leads up to the list, explained only when used.
+  const list = "/apps/campaigns/audience/audiences.list?account=self";
+  const explain = "/apps/campaigns/audience/audiences.list/~explain?account=self";
+  for (const choice of ["Keep current page", "Use for this visit"]) {
+    p = explaining(explain);
+    try {
+      await p.at("fields");
+      same(here(), explain, "the address of the explained list");
+      await p.press("Ask Fleet");
+      await p.press(choice);
+      await p.at("records");
+      same(here(), list, choice + ": the list's address");
+      const row = p.host.querySelector("li[data-item]")?.textContent ?? "";
+      same(row.includes("Available for new journeys"), choice === "Use for this visit", choice + ": the row " + row);
+    } finally {
+      await p.stop();
+    }
+  }
+  // An offer that changes while Fleet answers leaves nothing at the address to explain.
+  p = explaining(explain, true);
+  try {
+    await p.at("fields");
+    await p.press("Ask Fleet");
+    await p.at("unavailable");
+    same(here(), explain, "the address after the offer changed");
+    ok(p.find("Home"), "a way Home");
+  } finally {
+    await p.stop();
+  }
+});
+
 test("MI7 Back and Forward move between addresses, also across a reload", async () => {
   const w = world();
   const subject = "/apps/campaigns/template?account=self";
@@ -451,6 +557,7 @@ test("MI7 an address is checked again: another of the person's accounts asks fir
 test("MI7 a forbidden record and a missing one get the same answer, with a way Home", async () => {
   const w = world();
   const answers: string[] = [];
+  const opened = (address: string) => (address.endsWith("/~explain?account=self") ? explaining(address) : campaignsAt(w, address));
   for (const address of [
     "/apps/campaigns/template/zz9?account=self",
     "/apps/campaigns/template/locked?account=self",
@@ -458,8 +565,16 @@ test("MI7 a forbidden record and a missing one get the same answer, with a way H
     "/apps/nosuch?account=self",
     "/apps/campaigns/template/a1/nosuch.task?account=self",
     "/apps/campaigns/template/a1/change.publish/more?account=self",
+    // Fields are explained only of what the address would open: a record's
+    // own task, or a reviewed list of its subject, with fields offered.
+    "/apps/campaigns/template/zz9/templateById.read/~explain?account=self",
+    "/apps/campaigns/template/locked/templateById.read/~explain?account=self",
+    "/apps/campaigns/template/a1/nosuch.read/~explain?account=self",
+    "/apps/campaigns/audience/zz9/audiences.list/~explain?account=self",
+    "/apps/campaigns/template/templatesForAccount.list/~explain?account=self",
+    "/apps/campaigns/template/audiences.list/~explain?account=self",
   ]) {
-    const p = campaignsAt(w, address);
+    const p = opened(address);
     try {
       await p.at("unavailable");
       answers.push(p.host.textContent ?? "");
@@ -469,15 +584,20 @@ test("MI7 a forbidden record and a missing one get the same answer, with a way H
     }
   }
   same([...new Set(answers)].length, 1, "one answer for every address of nothing the person can open");
-  ok(!/zz9|locked|third|nosuch/.test(answers[0]!), "the answer names what was asked for");
-  const p = campaignsAt(w, "/apps/campaigns/template/zz9?account=self");
-  try {
-    await p.at("unavailable");
-    await p.press("Home");
-    await p.at("home");
-    same(here(), "/", "Home's address");
-  } finally {
-    await p.stop();
+  ok(!/zz9|locked|third|nosuch|templateById|audiences|templatesForAccount/.test(answers[0]!), "the answer names what was asked for");
+  for (const address of [
+    "/apps/campaigns/template/zz9?account=self",
+    "/apps/campaigns/template/zz9/templateById.read/~explain?account=self",
+  ]) {
+    const p = opened(address);
+    try {
+      await p.at("unavailable");
+      await p.press("Home");
+      await p.at("home");
+      same(here(), "/", "Home's address from " + address);
+    } finally {
+      await p.stop();
+    }
   }
 });
 

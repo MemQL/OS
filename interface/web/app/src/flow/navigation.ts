@@ -708,23 +708,30 @@ export function homeNavigation(
       if (target.record && !selected) return refuse();
       if (target.explain) {
         const { explain, ...base } = target;
-        return explainFields({
-          api,
-          d: selected ?? app,
-          target: base,
-          signal,
-          saved: visit.layouts,
-          draw: (screen) => {
-            if (live(mine) && !waiting) render(screen, entry, mine);
-          },
-          back: () => {
-            if (live(mine)) back();
-          },
-          reread: () => describe(checks, api, app.id, scope, target.record, signal),
-          reset: () => {
-            if (live(mine)) reset();
-          },
-        });
+        // An address explains only what it would open: a reviewed list, or a
+        // task of its subject or of the record itself, whose fields are offered.
+        if (
+          (opened && base.task && destination(app, base, selected)?.step != "task") ||
+          !explainFields({
+            api,
+            d: selected ?? app,
+            target: base,
+            signal,
+            saved: visit.layouts,
+            draw: (screen) => {
+              if (live(mine) && !waiting) render(screen, entry, mine);
+            },
+            back: () => {
+              if (live(mine)) back();
+            },
+            reread: () => describe(checks, api, app.id, scope, target.record, signal),
+            reset: () => {
+              if (live(mine)) refuse();
+            },
+          })
+        )
+          return opened ? gone() : back();
+        return;
       }
       if (target.ownership && app.id === "identity") {
         if (!owner || !app.ownerRevision) return refuse();

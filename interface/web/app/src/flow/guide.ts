@@ -528,7 +528,9 @@ export function explainStep(
   return { step: { ...step, actions, facts, fields }, values: out, choose: x.choose };
 }
 
-// Ask only when the person chooses to. Keep no proposal in history.
+// Ask only when the person chooses to. Keep no proposal in history. Says
+// false, and draws nothing, when the description offers no fields to explain
+// for the target: what comes next is the caller's to decide.
 export function explainFields(o: {
   api: ApiPort;
   d: Description;
@@ -544,7 +546,7 @@ export function explainFields(o: {
   const id = viewId(target);
   const view = viewOf(d, id);
   const task = d.tasks.find((t) => t.id === id);
-  if (!view || !task) return o.back();
+  if (!view || !task) return false;
   const show = (lead: string, panel: Panel) => {
     if (!signal.aborted) o.draw({ step: "fields", title: "Explain fields", path: "Home / " + d.name, lead, panel });
   };
@@ -605,4 +607,5 @@ export function explainFields(o: {
     "Ask your Fleet machine to explain these fields from reviewed documentation. The page stays the same until you choose.",
     "Ask Fleet",
   );
+  return true;
 }
