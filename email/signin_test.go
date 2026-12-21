@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/MemQL/Engine/component/identity/magiclink"
 )
 
 type captureLogin func(*http.Request) (*http.Response, error)
@@ -46,5 +48,55 @@ func TestIsolatedSignInDelivery(t *testing.T) {
 	}
 	if s.deliverSignIn(context.Background(), "https://other.communication.azure.com", from, "reader@example.org", link, time.Minute) == nil || called != 1 {
 		t.Fatal("connection drift")
+	}
+}
+
+func TestAnOwnerInvitationHasItsOwnLetter(t *testing.T) {
+	const endpoint = "https://mail.communication.azure.com"
+	invitation := magiclink.OwnerInvitation{
+		From: "login@example.org", To: "next@example.org", Role: "Organization Owner",
+		Link: "https://os.example.org/identity/setup#handoff=" + strings.Repeat("b", 43), Lifetime: 24 * time.Hour,
+	}
+	var sent []string
+	s := Service{secret: func(_ context.Context, k string) (string, error) {
+		return map[string]string{EndpointSecret: endpoint, AccessKeySecret: base64.StdEncoding.EncodeToString(make([]byte, 32))}[k], nil
+	}}
+	s.transport = captureLogin(func(r *http.Request) (*http.Response, error) {
+		var body struct {
+			SenderAddress string
+			Recipients    struct{ To []struct{ Address string } }
+			Content       struct{ Subject, PlainText, HTML string }
+
+			UserEngagementTrackingDisabled bool
+		}
+		if json.NewDecoder(r.Body).Decode(&body) != nil || !body.UserEngagementTrackingDisabled || body.SenderAddress != invitation.From ||
+			len(body.Recipients.To) != 1 || body.Recipients.To[0].Address != invitation.To {
+			t.Fatal("delivery contract")
+		}
+		sent = append(sent, body.Content.Subject, body.Content.PlainText, body.Content.HTML)
+		return &http.Response{StatusCode: 202, Body: io.NopCloser(strings.NewReader(""))}, nil
+	})
+	if err := s.deliverInvitation(t.Context(), endpoint, invitation); err != nil || len(sent) != 3 {
+		t.Fatalf("%d parts sent: %v", len(sent), err)
+	}
+	if sent[0] != "You are invited to become Organization Owner" {
+		t.Errorf("the subject is %q", sent[0])
+	}
+	for _, text := range sent[1:] {
+		for _, want := range []string{"Organization Owner on os.example.org", invitation.Link, "passkey", "24 hours"} {
+			if !strings.Contains(text, want) {
+				t.Errorf("the letter lacks %q: %s", want, text)
+			}
+		}
+		if strings.Contains(strings.ToLower(text), "sign in") {
+			t.Errorf("the letter reads like a sign-in: %s", text)
+		}
+	}
+	if s.deliverInvitation(t.Context(), "https://other.communication.azure.com", invitation) == nil || len(sent) != 3 {
+		t.Error("an invitation went out through another connection")
+	}
+	invitation.Link = "not a link"
+	if s.deliverInvitation(t.Context(), endpoint, invitation) == nil || len(sent) != 3 {
+		t.Error("an invitation went out without its link")
 	}
 }

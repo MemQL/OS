@@ -2,8 +2,9 @@
 
 The Sites shell enables this page only with
 `MEMQL_IDENTITY_FIRST_OWNER=invitation`. Pair it with the matching
-invitation-capable Identity service on a fresh installation. Keep private
-installer access and the setup sender on Identity.
+invitation-capable Identity service. An installation that already has its
+owner runs `owner-roles separate` on Identity before either gets the setting.
+Keep private installer access and the setup sender on Identity.
 
 The screen comes from `first_owner.json`. The shell checks its contents
 and uses the Interface generator, the Quiet look and MemQL's neutral
@@ -38,8 +39,17 @@ A pending handoff pauses it. A new pair of assignments starts a new schedule.
 The `ownership.json` and `accept_owner.json` screen definitions use the
 Interface generator. The browser loads `ownership.js` on demand and keeps
 the invitation fragment in memory only. A read of the link does not change
-ownership. Sending or accepting a transfer requires a passkey prompt.
+ownership. Sending or accepting a transfer requires a passkey prompt. The
+invitation goes out through the sender of the sign-in emails when the
+instance has one (`email/signin.go`), and through the setup sender otherwise.
 The business-only account role is `organization-owner` and the technical
 one is `instance-owner`. Combined and existing owners keep `owner`.
 The report history check accepts business ownership. Sandbox access checks
 technical responsibility. Commerce also requires independent authorization.
+Branding opens to the Instance Owner by their role in the organization, and
+not to the Organization Owner.
+
+`tests/live/owner_roles_live_test.go` names what each owner may do in every
+app: one person with both roles, each owner alone, and the Instance Owner
+once the Organization Owner made them a Member. A developer keeps what they
+had. `make test-live` runs it.

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"html"
 	"net/mail"
+	"net/url"
 	"os"
 	"regexp"
 	"time"
@@ -22,23 +23,69 @@ var errLogin = errors.New("sign-in delivery unavailable")
 // BrowserSignInDelivery runs only on the sign-in node. Pinning the endpoint
 // separately prevents a connection change from redirecting login links.
 func (s *Service) BrowserSignInDelivery(w *app.Wiring) (magiclink.Delivery, error) {
-	endpoint := os.Getenv("MEMQL_IDENTITY_BROWSER_ACS_ENDPOINT")
-	if w.NodeType() != "identity" || !loginEndpoint.MatchString(endpoint) {
-		return nil, errLogin
-	}
-	scope, err := w.Secrets(EndpointSecret, AccessKeySecret)
+	private, endpoint, err := s.signInSender(w)
 	if err != nil {
-		return nil, errLogin
+		return nil, err
 	}
-	private := &Service{secret: scope.Resolve, transport: s.transport}
 	return func(ctx context.Context, from, to, link string, lifetime time.Duration) error {
 		return private.deliverSignIn(ctx, endpoint, from, to, link, lifetime)
 	}, nil
 }
 
-// Use the transport directly. A sign-in link must never enter campaign
-// rendering, click tracking, delivery receipts, stored bodies or retries.
+// OwnerInvitationDelivery writes the invitations to the two owner roles, on
+// the same node and with the same pin.
+func (s *Service) OwnerInvitationDelivery(w *app.Wiring) (magiclink.OwnerInvitationDelivery, error) {
+	private, endpoint, err := s.signInSender(w)
+	if err != nil {
+		return nil, err
+	}
+	return func(ctx context.Context, in magiclink.OwnerInvitation) error {
+		return private.deliverInvitation(ctx, endpoint, in)
+	}, nil
+}
+
+func (s *Service) signInSender(w *app.Wiring) (*Service, string, error) {
+	endpoint := os.Getenv("MEMQL_IDENTITY_BROWSER_ACS_ENDPOINT")
+	if w.NodeType() != "identity" || !loginEndpoint.MatchString(endpoint) {
+		return nil, "", errLogin
+	}
+	scope, err := w.Secrets(EndpointSecret, AccessKeySecret)
+	if err != nil {
+		return nil, "", errLogin
+	}
+	return &Service{secret: scope.Resolve, transport: s.transport}, endpoint, nil
+}
+
 func (s *Service) deliverSignIn(ctx context.Context, endpoint, from, to, link string, lifetime time.Duration) error {
+	return s.deliverLink(ctx, endpoint, from, to, linkLetter{
+		subject: "Sign in to MemQL",
+		lead:    fmt.Sprintf("Open this link to sign in. If it opens in a different browser, choose Generate code and enter it where you started. Never share the code. The link works once and expires in %d minutes.", (lifetime+time.Minute-1)/time.Minute),
+		link:    link,
+		label:   "Sign in to MemQL",
+		note:    "If you did not request this email, ignore it.",
+	})
+}
+
+func (s *Service) deliverInvitation(ctx context.Context, endpoint string, in magiclink.OwnerInvitation) error {
+	at, err := url.Parse(in.Link)
+	if err != nil || at.Host == "" {
+		return errLogin
+	}
+	return s.deliverLink(ctx, endpoint, in.From, in.To, linkLetter{
+		subject: "You are invited to become " + in.Role,
+		lead:    fmt.Sprintf("You are invited to become %s on %s. Open this link to review the invitation and accept it with a passkey. The link works once and expires in %d hours. Never forward it.", in.Role, at.Host, int(in.Lifetime.Hours())),
+		link:    in.Link,
+		label:   "Review the invitation",
+		note:    "If you did not expect this email, ignore it.",
+	})
+}
+
+// linkLetter is a letter around one private link.
+type linkLetter struct{ subject, lead, link, label, note string }
+
+// Use the transport directly. A private link must never enter campaign
+// rendering, click tracking, delivery receipts, stored bodies or retries.
+func (s *Service) deliverLink(ctx context.Context, endpoint, from, to string, l linkLetter) error {
 	for _, address := range []string{from, to} {
 		a, err := mail.ParseAddress(address)
 		if err != nil || a.Address != address {
@@ -51,13 +98,11 @@ func (s *Service) deliverSignIn(ctx context.Context, endpoint, from, to, link st
 	if err != nil || sender.cfg.Endpoint != endpoint {
 		return errLogin
 	}
-	help := fmt.Sprintf("Open this link to sign in. If it opens in a different browser, choose Generate code and enter it where you started. Never share the code. The link works once and expires in %d minutes.", (lifetime+time.Minute-1)/time.Minute)
-	const note = "If you did not request this email, ignore it."
 	body, err := json.Marshal(map[string]any{
 		"senderAddress": from,
 		"recipients":    map[string]any{"to": []map[string]string{{"address": to}}},
-		"content": map[string]string{"subject": "Sign in to MemQL", "plainText": help + "\n\n" + link + "\n\n" + note,
-			"html": "<p>" + help + "</p><p><a href=\"" + html.EscapeString(link) + "\">Sign in to MemQL</a></p><p>" + note + "</p>"},
+		"content": map[string]string{"subject": l.subject, "plainText": l.lead + "\n\n" + l.link + "\n\n" + l.note,
+			"html": "<p>" + html.EscapeString(l.lead) + "</p><p><a href=\"" + html.EscapeString(l.link) + "\">" + html.EscapeString(l.label) + "</a></p><p>" + html.EscapeString(l.note) + "</p>"},
 		"userEngagementTrackingDisabled": true,
 	})
 	if err != nil || sender.post(ctx, id.NewShortId(), body) != nil {
