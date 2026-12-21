@@ -134,8 +134,9 @@ func TestTheBehaviourRuleCatchesEmbeddedFiles(t *testing.T) {
 		{"the page below it", "interface/web/a.go", file("//go:embed app"), "embeds app:"},
 		{"the page with its hidden files", "interface/web/a.go", file("//go:embed all:app"), "embeds all:app:"},
 		{"a file of the page", "interface/web/a.go", file("//go:embed app/page.html"), "embeds app/page.html:"},
-		{"a name in quotes", "interface/web/a.go", file(`//go:embed "app"`), "embeds app:"},
+		{"a name in quotes", "interface/web/a.go", file(`//go:embed "run.html"`), `embeds "run.html":`},
 		{"a pattern", "interface/web/a.go", file("//go:embed *"), "embeds *:"},
+		{"a pattern that is also a file's name", "interface/web/a.go", file("//go:embed [a]pp"), "embeds [a]pp:"},
 		{"the second name on a line", "interface/web/a.go", file("//go:embed run.html app"), "embeds app:"},
 		{"a test", "interface/web/a_test.go", file("//go:embed app"), "interface/web/a_test.go embeds"},
 		{"a file below one of its folders", "interface/web/app/source.go", file("//go:embed src"), ""},
@@ -147,7 +148,11 @@ func TestTheBehaviourRuleCatchesEmbeddedFiles(t *testing.T) {
 				"interface/web/run.html":       {},
 				"interface/web/app/page.html":  {},
 				"interface/web/app/src/app.ts": {},
-				tc.path:                        tc.file,
+				// Two files named as patterns that take in the page are
+				// written: neither lets its pattern pass.
+				"interface/web/[a]pp":   {},
+				"interface/web/all:app": {},
+				tc.path:                 tc.file,
 			}
 			problems, err := behaviourProblems(tree, []string{"interface/cache", "interface/web"})
 			if err != nil {
@@ -190,8 +195,8 @@ func TestTheBehaviourRuleNeedsEveryFolder(t *testing.T) {
 
 // behaviourProblems reads every Go file directly in folders and returns each
 // import of a package of this repository that is not one of them, each
-// embedded name that is not a file of the folder itself, and each folder
-// that holds no Go file.
+// embedded name that is not the bare name of a file of the folder itself,
+// and each folder that holds no Go file.
 func behaviourProblems(root fs.FS, folders []string) ([]string, error) {
 	var problems []string
 	for _, dir := range folders {
@@ -224,11 +229,12 @@ func behaviourProblems(root fs.FS, folders []string) ([]string, error) {
 				}
 			}
 			for _, name := range embedded(src) {
-				// Only a file of the folder itself passes. A folder, a
-				// pattern or a path into a folder below could take in the
-				// page, so each is a problem whatever it matches today.
+				// Only the bare name of a file of the folder itself passes.
+				// A folder, a pattern, a quoted name or a path into a folder
+				// below could take in the page, so each is a problem
+				// whatever it names today.
 				info, err := fs.Stat(root, dir+"/"+name)
-				if err != nil || info.IsDir() || strings.Contains(name, "/") {
+				if strings.ContainsAny(name, "\"`*?[\\:/") || err != nil || info.IsDir() {
 					problems = append(problems, fmt.Sprintf("%s embeds %s: the interface's behaviour packages embed only a file of their own folder", path, name))
 				}
 			}
@@ -240,8 +246,10 @@ func behaviourProblems(root fs.FS, folders []string) ([]string, error) {
 	return problems, nil
 }
 
-// embedded returns each name the //go:embed lines of a Go file give. Such a
-// line begins with the directive, as the Go tool reads it.
+// embedded returns each word the //go:embed lines of a Go file give, as it
+// is written. Such a line begins with the directive, as the Go tool reads
+// it. It reads lines, not Go, so a line of a raw string that looks like the
+// directive is read as one: that can only report too much.
 func embedded(src []byte) []string {
 	var names []string
 	for _, line := range strings.Split(string(src), "\n") {
@@ -249,9 +257,7 @@ func embedded(src []byte) []string {
 		if !directive || rest == "" || rest[0] != ' ' && rest[0] != '\t' {
 			continue
 		}
-		for _, name := range strings.Fields(rest) {
-			names = append(names, strings.Trim(name, "\"`"))
-		}
+		names = append(names, strings.Fields(rest)...)
 	}
 	return names
 }
