@@ -146,7 +146,7 @@ func workspaceScreens() []measuredScreen {
 				campaigns.Current = "page"
 			}
 		}
-		return []link{home, campaigns, {Label: "Branding", Href: at("branding")}, {Label: "Fleet", Href: at("fleet")}, {Label: "Deployables", Href: "/deployables"}}
+		return []link{home, campaigns, {Label: "Branding", Href: at("branding")}, {Label: "Fleet", Href: at("fleet")}, {Label: "Deployables", Href: at("deployables")}}
 	}
 	around := func(p []link, crumbs ...link) *shell {
 		return &shell{Account: "Example Organization", Places: p, Crumbs: crumbs,
@@ -171,6 +171,7 @@ func workspaceScreens() []measuredScreen {
 				{ID: "campaigns", Label: "Campaigns", Note: "Manage audiences and email journeys.", Links: kinds},
 				{ID: "branding", Label: "Branding", Note: "Inspect brand kits and their available outputs.", Links: []link{{Label: "Brand kits", Href: at("branding/kit")}}},
 				{ID: "fleet", Label: "Fleet", Note: "Inspect machines and manage your own.", Links: []link{{Label: "Machines", Href: at("fleet/machine")}}},
+				{ID: "deployables", Label: "Deployables", Note: "Browse websites and their available sections.", Links: []link{{Label: "Websites", Href: at("deployables/website")}}},
 			}}},
 		{name: "workspace/app", shell: around(places(true, "", ""), home, link{Label: "Campaigns"}),
 			contents: apps(screen.Step{ID: "app", Title: "Campaigns", Lead: "Manage audiences and email journeys.", Actions: []screen.Action{back}, Collection: options("Options")}),

@@ -473,11 +473,7 @@ async function remainingPickers() {
       const page = batch(cursor);
       return { kind: "rows", rows: page.records, cursor: page.next };
     };
-    // Home lists Deployables once, by its page of its own: its workspace
-    // screen opens at its address.
-    const own = id === "deployables";
-    const start = { pathname: own ? "/apps/" + id : "/", search: own ? "?account=self" : "", hash: "", replace: () => {} };
-    const page = startSignedIn(host, start, SESSION, () => {}, {
+    const page = startSignedIn(host, { pathname: "/", hash: "", replace: () => {} }, SESSION, () => {}, {
       api: () => api,
       way: plain,
       clock: systemClock,
@@ -486,7 +482,7 @@ async function remainingPickers() {
       leave: () => {},
     });
     try {
-      if (!own) await press("Tools", "load");
+      await press("Tools", "load");
       await press("Items", "load");
       await at("records");
       let n = 0;

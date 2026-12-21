@@ -139,7 +139,7 @@ export function homeNavigation(
   api: ApiPort,
   options: { title: (s: string) => void; keepFocus: boolean },
   restart: (resume?: Trail, here?: boolean) => void,
-  launch: ReadonlyMap<string, { inventory: string; open: () => void; path?: string }>,
+  launch: ReadonlyMap<string, { inventory: string; open: () => void }>,
   remember: (trail: Trail) => void,
   trail?: Trail,
   loadBundle: LoadBundle = load,
@@ -220,10 +220,6 @@ export function homeNavigation(
       // Home anew when this visit came back from a page of its own.
       open: () => leaving || (t ? enter({ ...t }, "", undefined, opened) : trail?.index ? reset() : enter(undefined, "")),
     }),
-    own: (a) => {
-      const path = launch.get(a.id)?.path;
-      return path ? { label: a.name, href: path, open: () => launchTo(a.id) } : undefined;
-    },
     menu: [
       { label: "Appearance", href: "/look", open: () => launchTo("/look") },
       { label: "Screens", href: "/screens", open: () => launchTo("/screens") },
@@ -391,10 +387,9 @@ export function homeNavigation(
   }
 
   // Do not offer measurement until this visit has a verified access scope.
-  // An app with a page of its own is listed once, by Home's own action.
   function extend(s: FlowState): FlowState {
     if (s.step !== "home") return s;
-    return { ...s, items: apps.filter((a) => !launch.has(a.id)), off: scope ? s.off : [...(s.off ?? []), "measure"] };
+    return { ...s, items: apps, off: scope ? s.off : [...(s.off ?? []), "measure"] };
   }
 
   function mountHome() {

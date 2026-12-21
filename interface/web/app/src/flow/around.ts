@@ -18,8 +18,6 @@ export function surroundings(o: {
    * opened, the app's answer says where the target is, as for an address.
    */
   to(label: string, t?: Target, opened?: boolean): Link;
-  /** A link to the app's page of its own, when it has one. */
-  own(app: { id: string; name: string }): Link | undefined;
   menu: readonly Link[];
 }) {
   const home = () => o.to("Home");
@@ -68,7 +66,7 @@ export function surroundings(o: {
         places: [
           { ...home(), current: here ? undefined : "page" },
           ...apps.map((a): Link => {
-            const link = o.own(a) ?? o.to(a.name, { app: a.id });
+            const link = o.to(a.name, { app: a.id });
             return a.id === here?.app ? { ...link, current: within ? undefined : (holds({ app: a.id }) ?? "true"), links: nested } : link;
           }),
         ],

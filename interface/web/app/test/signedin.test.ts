@@ -1620,22 +1620,16 @@ test("MI3 names distinct reads and restores the server cursor without storing it
   };
   const details = { ...offer("read", "website"), id: "details.read", confirm: false, effect: "Review placement." };
   const report = { ...details, id: "report.read", subject: "website reports", effect: "Review reports." };
-  // Home lists Deployables once, by its page of its own: its screen in the
-  // workspace opens from its address.
-  const page = navigatorAt(
-    {
-      myApps: catalogue([shop]),
-      appForMe: (args) => described(shop, args.recordId ? [list, details, report] : [list]),
-      deployableInventory: (args) =>
-        args.after === "cursor2"
-          ? rows({ records: [{ id: "sample", label: "Second site" }] })
-          : rows({ records: [{ id: "one", label: "First site" }], next: "cursor2" }),
-    },
-    undefined,
-    "/apps/deployables?account=self",
-  );
+  const page = navigatorAt({
+    myApps: catalogue([shop]),
+    appForMe: (args) => described(shop, args.recordId ? [list, details, report] : [list]),
+    deployableInventory: (args) =>
+      args.after === "cursor2"
+        ? rows({ records: [{ id: "sample", label: "Second site" }] })
+        : rows({ records: [{ id: "one", label: "First site" }], next: "cursor2" }),
+  });
   try {
-    await page.at("app");
+    await page.press("Deployables");
     await page.press("Websites");
     await page.at("records");
     await page.press("Next");
@@ -1657,28 +1651,20 @@ test("MI3 names distinct reads and restores the server cursor without storing it
 test("MI3 requires the inventory offer to launch a website flow from either app", async () => {
   const shop = summary("deployables", "Deployables");
   const sales = summary("commerce", "Commerce");
-  const answers: Record<string, ApiAnswer> = {
+  const page = navigatorAt({
     myApps: catalogue([shop, sales]),
     appForMe: (args) => described(args.app === shop.id ? shop : sales, []),
-  };
-  const page = navigatorAt(answers);
+  });
   try {
     await page.press("Commerce");
     await page.at("app");
     ok(!page.find("Choose website"), "missing inventory offer");
     await page.press("Back");
-    await page.at("home");
+    await page.press("Deployables");
+    await page.at("app");
+    ok(!page.find("Open Deployables"), "site launch without inventory");
   } finally {
     await page.stop();
-  }
-  // Home lists Deployables once, by its page of its own: its screen in the
-  // workspace opens from its address.
-  const own = navigatorAt(answers, undefined, "/apps/deployables?account=self");
-  try {
-    await own.at("app");
-    ok(!own.find("Open Deployables"), "site launch without inventory");
-  } finally {
-    await own.stop();
   }
 });
 

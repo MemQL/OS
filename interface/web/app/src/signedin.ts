@@ -597,7 +597,7 @@ export function startSignedIn(
           // With here, the address shown is opened anew and checked again.
           open(here ? place.pathname : "/", resume);
         },
-        new Map<string,{inventory:string;open:()=>void;path?:string}>(apps.map(a => [a.screen.split("/")[0]!, { inventory: a.inventory, open: goTo(a.path), path: a.path }]))
+        new Map<string,{inventory:string;open:()=>void}>(apps.map(a => [a.screen.split("/")[0]!, { inventory: a.inventory, open: goTo(a.path) }]))
           .set("/look",{inventory:"",open:goTo("/look")}).set("/screens",{inventory:"",open:goTo("/screens")}),
         saved=>{returning=saved},trail,deps.loadBundle,owners,
         // A workspace address opens its own screen.

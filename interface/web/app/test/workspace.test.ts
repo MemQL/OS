@@ -76,7 +76,9 @@ function workspaceAt(start?: string) {
             )
           : args.app === "fleet"
             ? described({ ...fleet, kinds: fleetKinds, pages: [] }, [machines, ...(args.recordId ? [pause] : [])])
-            : { kind: "refused", code: "PermissionDenied", reference: "" },
+            : args.app === "deployables"
+              ? described({ ...deployables, kinds: [{ id: "website", name: "website", plural: "websites", list: websites.id, title: "label" }], pages: [] }, [websites])
+              : { kind: "refused", code: "PermissionDenied", reference: "" },
       templatesForAccount: rows({ id: "v1:campaigns:template:a1", name: "Letter a1", status: "draft" }),
       audiences: rows({ id: "chosen", name: "Summer", status: "active" }),
       audienceById: rows({ id: "chosen", name: "Summer", description: "", status: "active", confirmation: "none" }),
@@ -140,7 +142,7 @@ test("MI7 workspace: every screen, from Home down to an action and a page that i
         ["Templates", "/apps/campaigns/template?account=self"],
         ["Delivery", "/apps/campaigns/delivery?account=self"],
         ["Fleet", "/apps/fleet?account=self"],
-        ["Deployables", "/deployables"],
+        ["Deployables", "/apps/deployables?account=self"],
       ],
       "the person's apps and the open app's kinds and pages",
     );
@@ -180,7 +182,7 @@ test("MI7 workspace: every screen, from Home down to an action and a page that i
   }
 });
 
-test("MI7 workspace: Home lists each app the person may use with its kinds as links, each landing on its kind's screen, and Deployables once", async () => {
+test("MI7 workspace: Home lists each app the person may use with its kinds as links, each landing on its kind's screen; Deployables' page of its own has one action", async () => {
   const p = workspaceAt();
   try {
     await p.at("home");
@@ -194,10 +196,13 @@ test("MI7 workspace: Home lists each app the person may use with its kinds as li
       [
         ["Campaigns", [["Audiences", "/apps/campaigns/audience?account=self"], ["Templates", "/apps/campaigns/template?account=self"]]],
         ["Fleet", [["Machines", "/apps/fleet/machine?account=self"]]],
+        ["Deployables", [["Websites", "/apps/deployables/website?account=self"]]],
       ],
       "each app with its kinds",
     );
-    await until("Deployables' own link", () => own(p.host, '[data-action="deployables"]').length === 1);
+    // Deployables' page of its own is opened by Home's one action, and by no link.
+    await until("Deployables' own action", () => own(p.host, '[data-action="deployables"]').length === 1);
+    same(p.host.querySelectorAll('a[href="/deployables"]').length, 0, "links to Deployables' page of its own");
     const actions = own<HTMLButtonElement>(p.host, "main [data-action]").map((b) => b.dataset.action);
     for (const gone of ["screens", "look", "sign-out"]) ok(!actions.includes(gone), "Home still shows its own " + gone);
     const link = (label: string) => [...p.host.querySelectorAll<HTMLAnchorElement>("main .mi-links a")].find((a) => a.textContent === label)!;
@@ -313,10 +318,10 @@ test("MI7 workspace: two reads of one record are headed and tabbed apart, each b
         ),
       deployableInventory: rows({ records: [{ id: "one", label: "Summer" }] }),
     },
-    undefined,
-    "/apps/deployables?account=self",
   );
   try {
+    await until("Deployables listed on Home", () => !!p.host.querySelector('li[data-item="deployables"] [data-item-action]'));
+    await p.press("Deployables");
     await p.at("app");
     await p.press("Websites");
     await p.at("records");
@@ -571,6 +576,29 @@ function heldLogout(p: ReturnType<typeof navigatorAt>) {
 }
 /** The controls that act: the screen's, the shell's places and levels, and the person's menu's items. */
 const acting = (host: HTMLElement) => [...host.querySelectorAll<HTMLElement>("main :is(a[href], button), nav a, [role=menuitem]")];
+
+test("MI7 workspace: the Apps navigation lists Deployables as every other app: its entry opens its screen, with its kinds inside it", async () => {
+  const p = workspaceAt();
+  try {
+    await p.at("home");
+    await until("Deployables in the navigation", () => !!navLink(p.host, "Deployables"));
+    same(navLink(p.host, "Deployables").getAttribute("href"), "/apps/deployables?account=self", "its entry's address");
+    navLink(p.host, "Deployables").click();
+    await p.at("app");
+    same(heading(p.host), "Deployables", "the screen its entry opened");
+    same(location.pathname + location.search, "/apps/deployables?account=self", "its address");
+    same(shell(p.host, "Deployables").current, ["Deployables"], "the entry marked current");
+    const entry = navLink(p.host, "Deployables").closest("li")!;
+    same(
+      [...entry.querySelectorAll(":scope ul a")].map((a) => [a.textContent, a.getAttribute("href")]),
+      [["Websites", "/apps/deployables/website?account=self"]],
+      "its kinds, inside its entry",
+    );
+    same(p.host.querySelectorAll('a[href="/deployables"]').length, 0, "links to its page of its own");
+  } finally {
+    await p.stop();
+  }
+});
 
 test("MI7 workspace: at a phone's width the person's menu opens inside the page, with a short account name and a long one", async () => {
   for (const name of ["Acme", "Example Organization Name"]) {
