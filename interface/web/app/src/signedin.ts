@@ -21,6 +21,7 @@ import { VIEW_TIMEOUT_MS } from "./http/views";
 import { show, type Flow } from "./flow/flow";
 import apps from "./builtin/apps.json";
 import { GENERATED_STEPS, generatedLoader, generatedRuntime, type LoadGenerated } from "./flow/load-generated";
+import type { Ownership } from "./flow/ownership";
 import { HOME_STEPS, accountIdOf, homeFlow } from "./flow/home";
 import { SANDBOX_STEPS, readSandboxLink, sandboxFlow } from "./flow/sandbox";
 import { SCREENS_STEPS, screensFlow } from "./flow/screens";
@@ -31,12 +32,14 @@ import { wearSkin } from "./draw/plain/skin";
 import { dress } from "./draw/plain/tokens";
 import { loadWelcome, type Loaded, type WelcomePort } from "./firstvisit";
 import { combinationOf, knownOf, listedKit, personEntry, personLookOf, saveVisit, settleLook, takeMark, type EntryKeep, type PersonLook, type Settled } from "./ownlook";
-import { LOADING_DELAY_MS, pageTitle, piecesCome, still, viewFor, viewIn, type ShellPlace } from "./shell";
+import { loadOwnership, LOADING_DELAY_MS, pageTitle, piecesCome, still, viewFor, viewIn, type ShellPlace } from "./shell";
 
 /** What the signed-in part works with. */
 export interface SignedInDeps {
   /** The sign-in node: its refresh renews the session when the API says it has ended, its logout ends it. */
   identity: IdentityPort;
+  passkey?: import("./ports").PasskeyPort;
+  views?: import("./http/views").ViewPort;
   /** The API as the person: the token of the moment, the way to renew it, and a time limit when one is given. */
   api(token: () => string | undefined, renew: () => Promise<Result<Session>>, timeoutMs?: number): ApiPort;
   way: WayToDraw;
@@ -439,6 +442,20 @@ export function startSignedIn(
       when(() => {
         if (loaded) pickAgain(loaded, p, back, back === "/" && p.card === "checkin");
       })();
+    const ownership = deps.identity.ownership;
+    const ownerCall = (body:Record<string,unknown>)=>ownership!(body,token);
+    const openOwnership = async (initial:Ownership)=>{
+      const screen="identity/ownership";
+      const loaded=await Promise.all([deps.views!.read(screen),loadOwnership()]).catch(()=>undefined);
+      if (!live(mine)||!loaded)return;
+      const [result,{ownershipFlow,OWNER_SETTINGS}]=loaded;
+      const v=viewIn(deps.way,screen,OWNER_SETTINGS,result.ok?result.value:undefined);
+      if (!v) return;
+      const visit=++generation;
+      clear();
+      const flow=ownershipFlow(deps.clock,ownerCall,deps.passkey!,initial,()=>{if(live(visit))open("/")});
+      shown={flow,screen,drawing:show(deps.way,host,v,flow,{title:pageTitle})};
+    };
     const flow = app && generated ? generated.generatedFlow(generatedRuntime, app, api, { ownHost:deps.ownHost, leave:(address)=>when(()=>deps.leave(address))(), openHome: goTo("/"), signOut: signOutOf(mine) }, {
       ...options, reports:{
         period:()=>localStorage.getItem("memql.interface.period."+app.screen),
@@ -470,7 +487,8 @@ export function startSignedIn(
               )
             : homeFlow(
                 api,
-                { openApp: goTo(apps[0]!.path), openScreens: goTo("/screens"), openLook: goTo("/look"), signOut: signOutOf(mine), ...(deps.welcome ? { startPicking: pickFrom("/") } : {}) },
+                { ...(ownership && deps.passkey && deps.views ? {readOwnership:()=>ownerCall({action:"home"}),ownership:openOwnership}:{}),
+                  openApp: goTo(apps[0]!.path), openScreens: goTo("/screens"), openLook: goTo("/look"), signOut: signOutOf(mine), ...(deps.welcome ? { startPicking: pickFrom("/") } : {}) },
                 { ...options, ...(deps.welcome ? { examples } : {}) },
               );
     const now: { flow: Flow; loading?: Drawing; drawing?: Drawing; screen?: string; lookChanged?: () => void } = { flow, screen, lookChanged };

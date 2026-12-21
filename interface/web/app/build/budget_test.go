@@ -15,7 +15,7 @@ const budget = 51200
 
 // caps are the most each bundle may weigh after gzip, its script and its
 // stylesheet together, by the bundle's name.
-var caps = map[string]int{"app": budget, "welcome": 30720, "pieces": 46080, "generated": 12288}
+var caps = map[string]int{"app": budget, "welcome": 30720, "pieces": 46080, "generated": 12288, "ownership": 5120}
 
 func gzipped(t *testing.T, b []byte) int {
 	t.Helper()
@@ -72,6 +72,7 @@ func TestThePageAndItsOnDemandBundles(t *testing.T) {
 		{Name: "welcome", Entry: "src/welcome/main.ts"},
 		{Name: "pieces", Entry: "src/pieces/main.ts"},
 		{Name: "generated", Entry: "src/flow/generated.ts"},
+		{Name: "ownership", Entry: "src/flow/ownership.ts"},
 	}
 	if got := build.Bundles(); !slices.Equal(got, want) {
 		t.Fatalf("the bundles are %+v, want %+v", got, want)

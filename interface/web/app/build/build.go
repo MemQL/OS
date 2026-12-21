@@ -30,6 +30,7 @@ var bundles = []Named{
 	{Name: "welcome", Entry: "src/welcome/main.ts"},
 	{Name: "pieces", Entry: "src/pieces/main.ts"},
 	{Name: "generated", Entry: "src/flow/generated.ts"},
+	{Name: "ownership", Entry: "src/flow/ownership.ts"},
 }
 
 // Bundles returns the page's bundles, the first one first.

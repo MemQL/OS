@@ -252,7 +252,7 @@ func TestHomeOffersItsCards(t *testing.T) {
 		for _, a := range s.Actions {
 			actions = append(actions, a.Label+"/"+a.Weight+"/"+a.Does)
 		}
-		if strings.Join(actions, " ") != "Start/primary/startPicking Not now/secondary/notNow Your look/secondary/openLook Sign out/quiet/signOut" {
+		if strings.Join(actions, " ") != "Start/primary/startPicking Not now/secondary/notNow Your look/secondary/openLook Settings · Ownership/secondary/openOwnership Sign out/quiet/signOut" {
 			t.Errorf("the card %s's actions are %v", s.ID, actions)
 		}
 		if got := noticesOf(s); got != unsaved {

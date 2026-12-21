@@ -1,0 +1,112 @@
+{
+  "format": 1,
+  "screen": "identity/accept-owner",
+  "beforeSignIn": true,
+  "words": {
+    "reference": "Reference"
+  },
+  "steps": [
+    {
+      "id": "checking",
+      "title": "Checking the invitation",
+      "busy": true
+    },
+    {
+      "id": "new",
+      "title": "Accept ownership",
+      "lead": "This link verifies your email. Enter your name and create a passkey to accept this role.",
+      "actions": [
+        {
+          "id": "accept",
+          "label": "Create passkey and accept",
+          "does": "accept",
+          "weight": "primary"
+        },
+        {
+          "id": "leave",
+          "label": "Leave without accepting",
+          "does": "leave",
+          "weight": "quiet"
+        }
+      ],
+      "facts": [
+        {
+          "id": "scope",
+          "label": "Role"
+        }
+      ],
+      "fields": [
+        {
+          "id": "name",
+          "label": "Your name",
+          "kind": "text",
+          "required": true,
+          "autofill": "name"
+        }
+      ]
+    },
+    {
+      "id": "existing",
+      "title": "Accept ownership",
+      "lead": "Use your existing passkey to confirm that you want to take this role.",
+      "actions": [
+        {
+          "id": "accept",
+          "label": "Accept with passkey",
+          "does": "accept",
+          "weight": "primary"
+        },
+        {
+          "id": "leave",
+          "label": "Leave without accepting",
+          "does": "leave",
+          "weight": "quiet"
+        }
+      ],
+      "facts": [
+        {
+          "id": "scope",
+          "label": "Role"
+        }
+      ]
+    },
+    {
+      "id": "waiting",
+      "title": "Confirm with your passkey",
+      "lead": "Follow the prompt on your device.",
+      "busy": true
+    },
+    {
+      "id": "accepted",
+      "title": "Ownership accepted",
+      "lead": "Sign in with your passkey to open the workspace.",
+      "actions": [
+        {
+          "id": "leave",
+          "label": "Sign in",
+          "does": "leave",
+          "weight": "primary"
+        }
+      ]
+    },
+    {
+      "id": "unavailable",
+      "title": "Unable to accept ownership",
+      "lead": "Check that the invitation is current and use the passkey for the invited account.",
+      "actions": [
+        {
+          "id": "review",
+          "label": "Try again",
+          "does": "review",
+          "weight": "primary"
+        },
+        {
+          "id": "leave",
+          "label": "Return to sign-in",
+          "does": "leave",
+          "weight": "quiet"
+        }
+      ]
+    }
+  ]
+}

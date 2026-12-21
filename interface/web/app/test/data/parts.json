@@ -580,7 +580,10 @@
         "back": "Back to home",
         "reference": "Reference",
         "role-admin": "Admin",
+        "role-both": "Instance Owner and Organization Owner",
         "role-developer": "Developer",
+        "role-instance-owner": "Instance Owner",
+        "role-organization-owner": "Organization Owner",
         "role-owner": "Owner",
         "role-user": "Member",
         "role-viewer": "Viewer"
@@ -627,6 +630,12 @@
               "label": "Your look",
               "weight": "secondary",
               "does": "openLook"
+            },
+            {
+              "id": "ownership",
+              "label": "Settings · Ownership",
+              "weight": "secondary",
+              "does": "openOwnership"
             },
             {
               "id": "sign-out",
@@ -682,6 +691,12 @@
               "does": "openLook"
             },
             {
+              "id": "ownership",
+              "label": "Settings · Ownership",
+              "weight": "secondary",
+              "does": "openOwnership"
+            },
+            {
               "id": "sign-out",
               "label": "Sign out",
               "weight": "quiet",
@@ -733,6 +748,12 @@
               "label": "Your look",
               "weight": "secondary",
               "does": "openLook"
+            },
+            {
+              "id": "ownership",
+              "label": "Settings · Ownership",
+              "weight": "secondary",
+              "does": "openOwnership"
             },
             {
               "id": "sign-out",

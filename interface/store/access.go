@@ -51,10 +51,13 @@ func member(ctx context.Context, p people, account string) (caller, error) {
 		if a.AccountID != bare {
 			continue
 		}
-		if !p.MayAccessAccountContent(ctx, account) || !p.OrganizationCapable(ctx, account, "read", "app:interface") {
+		// Instance operators retain their Interface workspace while the
+		// organization is unassigned or its content belongs to someone else.
+		operator := a.Primary && a.Role == "instance-owner"
+		if (!operator && !p.MayAccessAccountContent(ctx, account)) || !p.OrganizationCapable(ctx, account, "read", "app:interface") {
 			return caller{}, deniedMember
 		}
-		return caller{user: fullUser(user), account: account, mayWrite: a.Role == "owner" || a.Role == "developer"}, nil
+		return caller{user: fullUser(user), account: account, mayWrite: operator || a.Role == "owner" || a.Role == "developer"}, nil
 	}
 	return caller{}, deniedMember
 }

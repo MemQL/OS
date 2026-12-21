@@ -1,3 +1,9 @@
+// The ownership ceremonies are loaded only when a person needs them.
+export function loadOwnership(): Promise<typeof import("./flow/ownership")> {
+  const url = "/ownership.js";
+  return import(url);
+}
+
 import apps from "./builtin/apps.json";
 // The page's shell: it shows the screen the address names, keeps the session
 // in memory, and hands a signed-in person to the page with the way to the
@@ -437,6 +443,45 @@ export function startShell(host: HTMLElement, place: ShellPlace, ports: ShellPor
     const first = opening && path === "/";
     opening = false;
     try {
+      const setup = ports.identity.firstOwner;
+      if (setup) {
+        const special = path === "/identity/setup";
+        const link = special ? new URLSearchParams(place.hash.slice(1)) : new URLSearchParams();
+        const proof=link.get("handoff");
+        if (proof && ports.identity.ownership) {
+          const screen="identity/accept-owner";
+          const [read,{acceptOwnerFlow,ACCEPT_STEPS}]=await Promise.all([ports.views.read(screen),loadOwnership()]);
+          if(!live(mine))return;
+          const view=viewIn(ports.way,screen,ACCEPT_STEPS,read.ok?read.value:undefined);
+          if (!view) {host.textContent="Invitation unavailable. Reopen your link to try again.";return;}
+          mount(view,acceptOwnerFlow(ports.clock,ports.identity.ownership,ports.passkey,proof,home));
+          return;
+        }
+        const state = await setup("status");
+        if (!live(mine)) return;
+        if (state !== "claimed" || special) {
+          const screen = "identity/first-owner";
+          const {firstOwnerFlow,OWNER_STEPS}=await loadOwnership();
+          const read = await ports.views.read(screen);
+          if (!live(mine)) return;
+          const view = viewIn(ports.way, screen, OWNER_STEPS, read.ok ? read.value : undefined);
+          if (!view) {
+            host.textContent = "Setup unavailable. Reload this page to try again.";
+            return;
+          }
+          const invite = link.get("invite") ?? "",
+            proof = link.get("verify") ?? "";
+          let first = ["locked", "details", "sent", "verified", "finishing", "expired", "claimed"].includes(state)
+            ? state
+            : "error";
+          if (first === "locked" && invite) first = "invite";
+          if (proof && !["claimed", "finishing", "verified", "error"].includes(first))
+            first = first === "sent" ? "verify" : "expired";
+          opening = false;
+          mount(view, firstOwnerFlow(ports, setup, first, first === "invite" ? invite : proof, home));
+          return;
+        }
+      }
       await (Object.hasOwn(ROUTES, path) ? ROUTES[path]!(mine) : signIn(mine, first));
     } catch (e) {
       reportError(e);

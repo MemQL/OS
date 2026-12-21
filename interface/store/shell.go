@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -19,7 +20,10 @@ import (
 	"github.com/MemQL/Engine/component/identity"
 	"github.com/MemQL/Engine/component/memql"
 
+	"github.com/MemQL/OS/interface/generate"
+	screens "github.com/MemQL/OS/interface/identity"
 	"github.com/MemQL/OS/interface/look"
+	"github.com/MemQL/OS/interface/screen"
 	"github.com/MemQL/OS/interface/view"
 	webapp "github.com/MemQL/OS/interface/web/app"
 	"github.com/MemQL/OS/interface/web/app/build"
@@ -95,13 +99,14 @@ type beforeSignIn interface {
 // bundles, its settings, the welcome's document and the view of a screen
 // shown before sign-in.
 type shell struct {
-	page     []byte
-	policy   string
-	settings []byte
-	reads    beforeSignIn
-	source   fs.FS
-	log      *slog.Logger
-	code     map[string]string // each bundle's entry, by the path of its files without .js or .css
+	firstOwner, ownership, acceptOwner []byte
+	page                               []byte
+	policy                             string
+	settings                           []byte
+	reads                              beforeSignIn
+	source                             fs.FS
+	log                                *slog.Logger
+	code                               map[string]string // each bundle's entry, by the path of its files without .js or .css
 
 	once  sync.Once
 	built map[string]asset // each file of a bundle that was built, by its path
@@ -112,15 +117,22 @@ type shell struct {
 // browser reads before sign-in and source the tree it bundles, the first time
 // its code is asked for.
 func newShell(p shellPlace, reads beforeSignIn, source fs.FS, log *slog.Logger) http.Handler {
+	var setup, ownership, acceptOwner []byte
+	if os.Getenv("MEMQL_IDENTITY_FIRST_OWNER") == "invitation" {
+		setup = ownerView(screens.FirstOwnerContents())
+		ownership = ownerView(screens.OwnershipContents(false))
+		acceptOwner = ownerView(screens.OwnershipContents(true))
+	}
 	settings, _ := json.Marshal(struct {
-		Identity string `json:"identity"`
-		API      string `json:"api"`
-	}{p.signIn, p.api})
+		FirstOwner bool   `json:"firstOwner,omitempty"`
+		Identity   string `json:"identity"`
+		API        string `json:"api"`
+	}{setup != nil, p.signIn, p.api})
 	code := map[string]string{}
 	for _, b := range build.Bundles() {
 		code["/"+b.Name] = b.Entry
 	}
-	return &shell{
+	return &shell{firstOwner: setup, ownership: ownership, acceptOwner: acceptOwner,
 		page: webapp.Page(), policy: build.Policy(p.signIn, p.api), settings: settings,
 		reads: reads, source: source, log: log, code: code,
 	}
@@ -142,7 +154,18 @@ func (s *shell) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Vary", "Accept-Encoding")
 	switch path := r.URL.Path; {
-	case pagePaths[path]:
+	case path == "/_interface/view" && s.firstOwner != nil && (r.URL.Query().Get("screen") == "identity/first-owner" || r.URL.Query().Get("screen") == "identity/ownership" || r.URL.Query().Get("screen") == "identity/accept-owner"):
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Type", "application/json")
+		body := s.firstOwner
+		switch r.URL.Query().Get("screen") {
+		case "identity/ownership":
+			body = s.ownership
+		case "identity/accept-owner":
+			body = s.acceptOwner
+		}
+		s.write(w, r, 200, body)
+	case pagePaths[path] || (path == "/identity/setup" && s.firstOwner != nil):
 		h := w.Header()
 		h.Set("Content-Type", "text/html; charset=utf-8")
 		h.Set("Cache-Control", "no-store")
@@ -354,4 +377,21 @@ func (s *shell) serveWelcome(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.serveDocument(w, r, d)
+}
+
+// Before ownership there is no saved appearance. Use the default generated view.
+func ownerView(c screen.Contents) []byte {
+	quiet, ok := look.ByID("quiet")
+	if !ok {
+		panic("missing default look")
+	}
+	v, err := view.Assemble(c, generate.Starters(c.Shape())[0].Arrangement, quiet, "normal", view.Brand{Name: "MemQL"}, look.Neutral(), "plain", "")
+	if err != nil {
+		panic(err)
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		panic(err)
+	}
+	return b
 }

@@ -2,6 +2,7 @@ package identity_test
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/MemQL/OS/interface/identity"
@@ -142,5 +143,31 @@ func TestSignedOutAppearanceAction(t *testing.T) {
 				t.Errorf("appearance availability on %s/%s", name, s.ID)
 			}
 		}
+	}
+}
+
+func TestOwnershipInvitationCopy(t *testing.T) {
+	contents := identity.OwnershipContents(false)
+	for _, tc := range []struct {
+		step, title, effect string
+		fields              int
+	}{
+		{"invite", "Invite the Organization Owner", "You’ll stay the Instance Owner.", 1},
+		{"bound", "Invite the Organization Owner", "You’ll stay the Instance Owner.", 0},
+		{"transfer-organization", "Transfer the Organization Owner role", "You keep this role until the recipient accepts.", 1},
+		{"transfer-instance", "Transfer the Instance Owner role", "You keep this role until the recipient accepts.", 1},
+	} {
+		t.Run(tc.step, func(t *testing.T) {
+			for _, step := range contents.Steps {
+				if step.ID != tc.step {
+					continue
+				}
+				if step.Title != tc.title || !strings.Contains(step.Lead, tc.effect) || len(step.Fields) != tc.fields {
+					t.Errorf("unexpected invitation form %q %q with %d fields", step.Title, step.Lead, len(step.Fields))
+				}
+				return
+			}
+			t.Fatalf("missing step %s", tc.step)
+		})
 	}
 }

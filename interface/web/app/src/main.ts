@@ -52,15 +52,15 @@ async function readSettings(signal: AbortSignal): Promise<unknown> {
 // otherwise skips startup, leaving the link visible and unhandled.
 // Re-enter through the same early fragment removal as a fresh tab.
 window.addEventListener("hashchange", () => {
-  if (/^#signin=[a-zA-Z0-9_-]{43}$/.test(location.hash)) location.reload();
+  if (/^#(?:signin|invite|verify|handoff)=[a-zA-Z0-9_-]{43}$/.test(location.hash)) location.reload();
 });
 
 startPage(
   host,
   address,
   readSettings,
-  ({ identity }) => ({
-    identity: httpIdentity(identity),
+  ({ identity, firstOwner }) => ({
+    identity: httpIdentity(identity, { firstOwner: !!firstOwner }),
     passkey: browserPasskey(),
     copyText: text => navigator.clipboard.writeText(text),
     clock: systemClock,
@@ -72,7 +72,8 @@ startPage(
     signedIn(session, signedOut, place, seen) {
       startSignedIn(host, place, session, signedOut, {
         // The same refresh as the shell's, under the same lock.
-        identity: httpIdentity(settings.identity),
+        identity: httpIdentity(settings.identity,{firstOwner:!!settings.firstOwner}),
+        passkey:browserPasskey(), views:httpViews(""),
         api: (token, renew, timeoutMs) => httpApi(settings.api, token, renew, { timeoutMs }),
         way: plain,
         clock: systemClock,

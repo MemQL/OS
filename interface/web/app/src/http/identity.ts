@@ -47,7 +47,7 @@ function server<T>(status: number): Result<T> {
 
 export function httpIdentity(
   base: string,
-  options?: { timeoutMs?: number; locks?: RefreshLocks | null },
+  options?: { firstOwner?: boolean; timeoutMs?: number; locks?: RefreshLocks | null },
 ): HttpIdentity {
   const timeoutMs = options?.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const locks = options?.locks === undefined ? browserLocks() : options.locks;
@@ -127,6 +127,24 @@ export function httpIdentity(
   }
 
   return {
+    ...(options?.firstOwner
+      ? {
+          ownership: async (body: Record<string,unknown>, token?:string) => {
+            const result=await post("/auth/ownership",body,token?"Bearer "+token:undefined);
+            return result.ok && result.value ? result.value : undefined;
+          },
+          firstOwner: async (op: string, body: Record<string, string> = {}) => {
+            const r = await post("/setup/first/" + op, body);
+            if (r.ok) return text(r.value?.["state"]) || "error";
+            if (r.failure.kind === "refused") {
+              if (r.failure.status === 400) return "check";
+              if (r.failure.status === 429) return "busy";
+              if (r.failure.status === 403) return "expired";
+            }
+            return "error";
+          },
+        }
+      : {}),
     async generateEmailCode(token) {
       const r = await post("/auth/email/generate", {token});
       if (!r.ok) return r;

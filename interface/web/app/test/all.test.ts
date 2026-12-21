@@ -13,6 +13,7 @@ import "./gate.test";
 import "./flow.test";
 import "./signin.test";
 import "./addpasskey.test";
+import "./firstowner.test";
 import "./session.test";
 import "./same-result.test";
 import "./http.identity.test";
@@ -53,3 +54,4 @@ await fetch("/result", {
   headers: { "Content-Type": "application/json" },
   body: JSON.stringify({ results }),
 });
+import "./ownership.test";
