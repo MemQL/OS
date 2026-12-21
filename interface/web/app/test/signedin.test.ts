@@ -13,6 +13,7 @@ import type { WayToDraw } from "../src/draw/way";
 import { httpApi } from "../src/http/api";
 import { startPage, type PageAddress } from "../src/entry";
 import { startSignedIn, type SignedInDeps } from "../src/signedin";
+import type { WelcomePort } from "../src/firstvisit";
 import builtinViews from "../src/builtin/views.json";
 import * as generated from "../src/flow/generated";
 
@@ -79,14 +80,15 @@ async function until(what: string, holds: () => boolean): Promise<void> {
 /**
  * Starts the page at the path and hash, with fake ports whose refreshes answer
  * in turn (and then with no session), views before sign-in that cannot be
- * read, and the API the test makes.
+ * read, and the API the test makes. With welcome, the page has the welcome's
+ * loads before sign-in and after it, as the page's entry gives them.
  */
 function pageAt(
   pathname: string,
   hash: string,
   refreshes: Result<Session>[],
   api: SignedInDeps["api"],
-  o: { ownership?: SignedInDeps["identity"]["ownership"]; before?: (screen: string) => Result<unknown>; way?: WayToDraw; lookNames?: SignedInDeps["lookNames"]; loadGenerated?: SignedInDeps["loadGenerated"]; loadWorkspace?:SignedInDeps["loadWorkspace"]; own?: boolean } = {},
+  o: { ownership?: SignedInDeps["identity"]["ownership"]; before?: (screen: string) => Result<unknown>; way?: WayToDraw; lookNames?: SignedInDeps["lookNames"]; loadGenerated?: SignedInDeps["loadGenerated"]; loadWorkspace?:SignedInDeps["loadWorkspace"]; own?: boolean; welcome?: WelcomePort } = {},
 ) {
   const log: string[] = [];
   // With own, the page has the window's address, starting at the path.
@@ -113,12 +115,13 @@ function pageAt(
     loadWorkspace:o.loadWorkspace,
     leave: (a) => left.push(a),
     lookNames: o.lookNames ?? (() => Promise.resolve(LOOK_NAMES.map((l) => ({ ...l })))),
+    welcome: o.welcome,
   };
   const starting = startPage(
     host,
     address,
     () => Promise.resolve({ identity: "", api: "" }),
-    () => ({ ...ports, views: { read: (screen) => (reads.push(screen), Promise.resolve(o.before ? o.before(screen) : unreachable())) }, way: plain }),
+    () => ({ ...ports, views: { read: (screen) => (reads.push(screen), Promise.resolve(o.before ? o.before(screen) : unreachable())) }, way: plain, welcome: o.welcome }),
     { signedIn: (session, signOut, place, seen) => (inner = startSignedIn(host, place, session, signOut, deps, seen)) },
   );
   return {
@@ -1277,16 +1280,17 @@ const described = (app: object, tasks: object[], workflows: object[] = [], scope
 /**
  * The signed-in page with the answers, on /. With start, the page has the
  * window's own address and starts there; with refreshes, the sign-in node
- * answers them in turn.
+ * answers them in turn; with welcome, the page has the welcome's loads.
  */
 function navigatorAt(
   answers: Record<string, ApiAnswer>,
   ownership?: SignedInDeps["identity"]["ownership"],
   start?: string,
   refreshes: Result<Session>[] = [{ ok: true, value: SESSION }],
+  welcome?: WelcomePort,
 ) {
   const api = fakeApi({ currentUser: USER, myAccounts: ACCOUNTS, ...answers });
-  const page = pageAt(start ?? "/", "", refreshes, () => api, { ownership, own: start !== undefined });
+  const page = pageAt(start ?? "/", "", refreshes, () => api, { ownership, own: start !== undefined, welcome });
   const find = (label: string) => {
     const buttons = [...page.host.querySelectorAll<HTMLButtonElement>("button")];
     return (

@@ -7,7 +7,10 @@ import { test, ok, same } from "./harness";
 import { SESSION, fakeApi, rows, type ApiAnswer } from "./fakes";
 import { primaries, role } from "./fixtures";
 import { allowance } from "./allowance";
+import { button, servedJSON } from "./welcome.stage";
 import type { Result, Session } from "../src/ports";
+import type { WelcomePort } from "../src/firstvisit";
+import * as welcome from "../src/welcome/main";
 import {
   navigatorAt,
   pageAt,
@@ -63,9 +66,9 @@ const world = (): World => ({ session: "self", scope: stamp, allowed: true, memb
  * Campaigns with a list of templates, an action and a change with
  * consequences on the subject and on each template, and protected
  * workflows; Identity with the account switch. The page starts at the
- * address given, or on Home.
+ * address given, or on Home, with the welcome's loads when given.
  */
-function campaignsAt(w: World, at?: string, refreshes?: Result<Session>[]) {
+function campaignsAt(w: World, at?: string, refreshes?: Result<Session>[], loads?: WelcomePort) {
   return navigatorAt(
     {
       myApps: () => catalogue([campaigns, identity], w.scope),
@@ -97,8 +100,25 @@ function campaignsAt(w: World, at?: string, refreshes?: Result<Session>[]) {
     undefined,
     at,
     refreshes,
+    loads,
   );
 }
+
+/** Presses the button a person sees with these words, once it is there and enabled. */
+async function tap(host: HTMLElement, words: string) {
+  await until(words, () => !!button(host, words) && !button(host, words)!.disabled);
+  button(host, words)!.click();
+}
+
+/** The welcome's loads, as the page has them, in a browser that has kept no entry of it. */
+const welcomeLoads = (): WelcomePort => ({
+  keep: { read: () => null, write: () => {}, mark: () => {} },
+  module: () => Promise.resolve(welcome),
+  styles: () => Promise.resolve(),
+  document: () => servedJSON(),
+  seed: () => 7,
+  reducedMotion: () => true,
+});
 
 // The walks below change history about 150 times in all: they start in a
 // window of the browser's own. Waiting for one can take ten seconds, longer
@@ -484,6 +504,84 @@ test("MI7 signed out, an address asks for sign-in, then lands there, and only on
   const q = pageAt("//elsewhere.example/apps/campaigns", "", [NO_SESSION, { ok: true, value: SESSION }], () => api);
   try {
     await until("sign-in is drawn", () => q.host.dataset.step === "start");
+    primaries(q.host)[0]!.click();
+    await until("home", () => q.host.dataset.step === "home");
+    same(here(), before, "the address");
+    same(q.log, [], "the address was replaced");
+    ok(!api.calls.some((c) => c.includes("appForMe")), "a screen of another address was read");
+  } finally {
+    await q.stop();
+  }
+});
+
+test("MI7 opened with no session, an address goes through the welcome and sign-in to its own screen, checked anew", async () => {
+  const w = world();
+  const signedOut: Result<Session>[] = [NO_SESSION, { ok: true, value: SESSION }];
+  const address = "/apps/campaigns/template/a1/~consequences/change.archive?account=self";
+  // What the address shows a person who is signed in.
+  let p = campaignsAt(w, address);
+  let shown = "";
+  try {
+    await p.at("task");
+    shown = screen(p.host);
+  } finally {
+    await p.stop();
+  }
+  p = campaignsAt(w, address, signedOut, welcomeLoads());
+  try {
+    await until("sign-in is drawn", () => p.host.dataset.step === "start");
+    same(here(), address, "the address while signed out");
+    await tap(p.host, "Change the look");
+    await tap(p.host, "Back to sign-in");
+    await until("sign-in is drawn again", () => p.host.dataset.step === "start");
+    same(here(), address, "the address after the welcome");
+    same(p.api.calls, [], "what was asked of the API before sign-in");
+    primaries(p.host)[0]!.click();
+    await until("the address's own screen", () => screen(p.host) === shown);
+    same(here(), address, "the address after sign-in");
+    same(p.log, [], "the address was replaced");
+    ok(
+      p.api.calls.some((c) => c.includes("myAccounts")) &&
+        p.api.calls.some((c) => c.includes("appForMe") && c.includes('"a1"')),
+      "the account and the record checked anew: " + p.api.calls,
+    );
+  } finally {
+    await p.stop();
+  }
+  // Signed in, the address is checked as any other: a record the person may
+  // not open is refused, and another of the person's accounts asks first.
+  for (const [at, step, title, session, scope] of [
+    ["/apps/campaigns/template/locked?account=self", "unavailable", "This page is not available", "self", stamp],
+    ["/apps/campaigns/template/a1?account=self", "edit", "Switch account", "second", other],
+  ] as const) {
+    Object.assign(w, world(), { session, scope });
+    p = campaignsAt(w, at, signedOut, welcomeLoads());
+    try {
+      await until("sign-in is drawn", () => p.host.dataset.step === "start");
+      primaries(p.host)[0]!.click();
+      await p.at(step);
+      same(role(p.host, "title")?.textContent, title, "the screen after sign-in at " + at);
+      same(here(), at, "the address after sign-in");
+    } finally {
+      await p.stop();
+    }
+  }
+  // A path of another origin is none of the page's addresses: through the
+  // welcome and sign-in it opens Home, and nothing is written to the address.
+  const before = here();
+  const api = fakeApi({
+    currentUser: USER,
+    myApps: catalogue([campaigns]),
+    myAccounts: rows({ accounts: [{ accountId: "self" }], sessionAccountId: "self" }),
+  });
+  const q = pageAt("//elsewhere.example/apps/campaigns/template/a1", "", signedOut, () => api, {
+    welcome: welcomeLoads(),
+  });
+  try {
+    await until("sign-in is drawn", () => q.host.dataset.step === "start");
+    await tap(q.host, "Change the look");
+    await tap(q.host, "Back to sign-in");
+    await until("sign-in is drawn again", () => q.host.dataset.step === "start");
     primaries(q.host)[0]!.click();
     await until("home", () => q.host.dataset.step === "home");
     same(here(), before, "the address");
