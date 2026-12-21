@@ -5,12 +5,14 @@ package live
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/MemQL/Engine/component/database/dbtest"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery"
 )
 
 func discoveryRead(t *testing.T, ctx context.Context, p *livePerson, name string, args map[string]any) string {
@@ -32,6 +34,55 @@ func discoveryDenied(t *testing.T, ctx context.Context, p *livePerson, name stri
 	if _, err := p.queries.ExecuteNamed(ctx, name, call(t, "builtin "+name, args)); err == nil {
 		t.Fatalf("%s should be denied", name)
 	}
+}
+
+// kindsOf reads the kinds of an appForMe answer. Each must be offered
+// through its list, its read or a create, and name only tasks the same
+// answer offers.
+func kindsOf(t *testing.T, raw string) map[string]discovery.Kind {
+	t.Helper()
+	var answer struct{ App discovery.Description }
+	if err := json.Unmarshal([]byte(raw), &answer); err != nil {
+		t.Fatal(err)
+	}
+	offered := map[string]bool{}
+	for _, task := range answer.App.Tasks {
+		offered[task.ID] = true
+	}
+	kinds := map[string]discovery.Kind{}
+	for _, k := range answer.App.Kinds {
+		if k.List == "" && k.Read == "" && len(k.Create) == 0 {
+			t.Errorf("%s is offered without its list, read or a create", k.ID)
+		}
+		for _, id := range slices.Concat([]string{k.List, k.Read}, k.Create, k.Changes, k.Final, k.Facts) {
+			if id != "" && !offered[id] {
+				t.Errorf("%s names %s, which the answer does not offer", k.ID, id)
+			}
+		}
+		kinds[k.ID] = k
+	}
+	return kinds
+}
+
+// kindNames reads the kind names myApps sends for each app.
+func kindNames(t *testing.T, raw string) map[string]string {
+	t.Helper()
+	var answer struct{ Apps []discovery.Summary }
+	if err := json.Unmarshal([]byte(raw), &answer); err != nil {
+		t.Fatal(err)
+	}
+	names := map[string]string{}
+	for _, a := range answer.Apps {
+		var ids []string
+		for _, k := range a.Kinds {
+			if k.Name == "" || k.Plural == "" {
+				t.Errorf("%s sends %s without its names", a.ID, k.ID)
+			}
+			ids = append(ids, k.ID)
+		}
+		names[a.ID] = strings.Join(ids, " ")
+	}
+	return names
 }
 
 func navigationScope(t *testing.T, raw string) string {
@@ -71,6 +122,13 @@ func TestAppDiscoveryLive(t *testing.T) {
 	if strings.Contains(apps, "commerce") {
 		t.Fatal("sales app offered without business authority")
 	}
+	// A store's applications are listed only once a store is selected.
+	named := kindNames(t, apps)
+	for app, want := range map[string]string{"campaigns": "audience template sender journey", "deployables": "website", "fleet": "machine", "branding": "kit", "wholesale": "", "identity": "", "interface": "", "pipelines": "", "email": ""} {
+		if named[app] != want {
+			t.Errorf("myApps names the kinds of %s %q, want %q", app, named[app], want)
+		}
+	}
 	scope := navigationScope(t, apps)
 	if apps != discoveryRead(t, ctx, owner, "myApps", nil) {
 		t.Fatal("unstable discovery")
@@ -93,6 +151,9 @@ func TestAppDiscoveryLive(t *testing.T) {
 	if strings.Contains(campaigns, "campaignSaveAudience.edit") || !strings.Contains(campaigns, `"recordType":"audience"`) {
 		t.Error("account catalogue must describe the record selector without offering an edit")
 	}
+	if k := kindsOf(t, campaigns)["audience"]; k.List != "audiences.list" || !slices.Equal(k.Create, []string{"campaignSaveAudience.create"}) || k.Read != "" || k.Changes != nil || k.Facts != nil {
+		t.Errorf("the audiences of the account catalogue are %+v", k)
+	}
 	target := map[string]any{"app": "campaigns", "recordId": "letters"}
 	before := discoveryRead(t, ctx, owner, "appForMe", target)
 	if navigationScope(t, before) != scope {
@@ -105,6 +166,10 @@ func TestAppDiscoveryLive(t *testing.T) {
 	after := discoveryRead(t, ctx, owner, "appForMe", target)
 	if !strings.Contains(after, "audienceSubscriberCount") || !strings.Contains(after, "campaignSaveAudience.edit") || !strings.Contains(after, "audienceById.read") {
 		t.Errorf("missing selected audience tasks")
+	}
+	if k := kindsOf(t, after)["audience"]; k.Read != "audienceById.read" || k.Title != "name" || k.State == nil || k.State.Field != "status" || !slices.Equal(k.Changes, []string{"campaignSaveAudience.edit"}) ||
+		!slices.Equal(k.Facts, []string{"audienceRosterSize.size", "audienceSubscriberCount.subscribers"}) || k.Units["count"] != "people" {
+		t.Errorf("the selected audience is %+v", k)
 	}
 	discoveryDenied(t, ctx, owner, "appForMe", map[string]any{"app": "identity", "recordId": "other"})
 	fleet := discoveryRead(t, ctx, owner, "appForMe", map[string]any{"app": "fleet", "recordId": "missing"})
@@ -135,6 +200,10 @@ func TestAppDiscoveryLive(t *testing.T) {
 	}
 	discoveryDenied(t, ctx, owner, "appForMe", map[string]any{"app": "interface", "recordId": "unknown/screen"})
 	discoveryDenied(t, ctx, owner, "appForMe", map[string]any{"app": "deployables", "recordId": "identity/sign-in"})
+	// Every kind of every app holds to what this node installed.
+	for _, problem := range discovery.CheckKinds(node.Engine()) {
+		t.Error(problem)
+	}
 	gaps := discoveryRead(t, ctx, owner, "appDiscoveryGaps", nil)
 	if !strings.Contains(gaps, "dedicated") || strings.Contains(gaps, "unreviewed") {
 		t.Error("every operation needs a binding or an explicit exclusion")
@@ -289,6 +358,23 @@ func TestAppDiscoveryLive(t *testing.T) {
 		t.Error("screen settings crossed roles")
 	}
 	identityTasks := discoveryRead(t, ctx, viewer, "appForMe", map[string]any{"app": "identity"})
+	if len(kindsOf(t, identityTasks)) != 0 || len(kindsOf(t, viewerScreen)) != 0 {
+		t.Error("settings were offered as objects")
+	}
+	// The viewer's catalogue names, for each app, exactly the kinds that
+	// app's own answer sends the viewer, each through a task it may use.
+	for app, names := range kindNames(t, seen) {
+		var sent []string
+		for id := range kindsOf(t, discoveryRead(t, ctx, viewer, "appForMe", map[string]any{"app": app})) {
+			sent = append(sent, id)
+		}
+		named := strings.Fields(names)
+		slices.Sort(sent)
+		slices.Sort(named)
+		if !slices.Equal(named, sent) {
+			t.Errorf("myApps names the viewer's objects of %s %v, and its answer sends %v", app, named, sent)
+		}
+	}
 	if !strings.Contains(identityTasks, "currentUser") || strings.Contains(identityTasks, "userById") || strings.Contains(identityTasks, "authSessionByTokenHash") || strings.Contains(identityTasks, "accountSwitch") {
 		t.Error("viewer personal access or protected operations")
 	}
@@ -373,14 +459,23 @@ func TestDiscoverySwitchLive(t *testing.T) {
 	if strings.Contains(defaultKit, "brandKitDelete") || strings.Contains(defaultKit, "brandKitSelectDefault") {
 		t.Error("default kit offered for removal or redundant selection")
 	}
+	if k := kindsOf(t, defaultKit)["kit"]; k.Read != "brandKitResolve.read" || k.Changes != nil || k.Final != nil {
+		t.Errorf("the default kit is %+v", k)
+	}
 	choices := discoveryRead(t, ctx, owner, "appForMe", kit)
 	if !strings.Contains(choices, "brandKitSelectDefault") || !strings.Contains(choices, "brandKitDelete") || !strings.Contains(choices, created["revision"].(string)) {
 		t.Error("missing brand controls or stale kit revision")
+	}
+	if k := kindsOf(t, choices)["kit"]; k.Read != "brandKitResolve.read" || !slices.Equal(k.Changes, []string{"brandKitSelectDefault.default", "brandKitDelete.archive"}) || !slices.Equal(k.Final, []string{"brandKitDelete.archive"}) {
+		t.Errorf("the selected kit is %+v", k)
 	}
 	sampleTemplate := fm{"app": "campaigns", "recordType": "template", "recordId": "letters"}
 	owner.mustRows(t, ctx, "campaignSaveTemplate", call(t, "builtin campaignSaveTemplate", fm{"accountId": "self", "templateId": "letters", "name": "Primary only", "content": fm{"subject": "News", "textBody": "Test"}}))
 	if discovered(t, ctx, owner, sampleTemplate)["campaignSaveTemplate.archive"].ID == "" {
 		t.Error("missing template on primary")
+	}
+	if k := kindsOf(t, discoveryRead(t, ctx, owner, "appForMe", sampleTemplate))["template"]; k.Read != "templateById.read" || !slices.Contains(k.Changes, "campaignSaveTemplate.archive") || slices.Contains(k.Changes, "campaignSaveTemplate.restore") {
+		t.Errorf("the selected draft template is %+v", k)
 	}
 	before := discoveryRead(t, ctx, owner, "myApps", nil)
 	if !strings.Contains(discoveryRead(t, ctx, owner, "appForMe", who), "accountSwitch") {

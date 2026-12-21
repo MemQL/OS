@@ -30,7 +30,7 @@ func init() {
 		RecordType: "website",
 		ID:         "deployables", Domain: "deployables", Provider: "packages",
 		Resource: "app:deployables",
-		Sections: true, Inspect: inspectWebsite, Name: "Deployables",
+		Sections: true, Inspect: inspectWebsite, Name: "Deployables", Kinds: objectKinds,
 		Purpose: "Browse websites and their available sections.",
 		Tasks: []discovery.Binding{
 
@@ -60,6 +60,20 @@ func init() {
 				Outputs: []string{"id", "applied"}, Affects: []string{"deployableInventory", "deployableDetails", "deployableSection"}, Variants: changeOptions},
 		}})
 }
+
+// A website's details copy its site's status, so each value means what the
+// site concept says of it. Only the release section's pause and resume
+// change it here.
+var objectKinds = []discovery.Kind{{
+	ID: "website", Name: "website", Plural: "websites", List: "deployableInventory.list", Read: "deployableDetails.read",
+	Title: "hostname", State: &discovery.State{Field: "status", Concept: "v1:deployables:site", Values: []discovery.Value{
+		{Value: "draft", Meaning: "Not served to anyone yet"},
+		{Value: "live", Meaning: "Served to visitors"},
+		{Value: "disabled", Meaning: "Taken offline on purpose: visitors are told it is unavailable"},
+		{Value: "archived", Meaning: "Decommissioned: gone for visitors"},
+	}},
+	Changes: []string{"deployableChange.pause", "deployableChange.resume"},
+}}
 
 func registrationAllowed(ctx context.Context, req discovery.Request) bool {
 	f, _ := req.Engine.Functions().Lookup("deployableSource")

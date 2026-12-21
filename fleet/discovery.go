@@ -16,7 +16,7 @@ func init() {
 		}},
 	},
 
-		RecordType: "machine", Inspect: inspectMachine,
+		RecordType: "machine", Inspect: inspectMachine, Kinds: objectKinds,
 		ID: "fleet", Domain: "fleet", Provider: "fleet", Name: "Fleet",
 		Purpose:  "Inspect machines and manage your own.",
 		Resource: "app:fleet",
@@ -61,6 +61,19 @@ func init() {
 			},
 		}})
 }
+
+// A machine has no read of its own: each entry of the machines list answers
+// for one. A revoked machine is never online again, and nothing pauses,
+// resumes, revokes or pairs it again.
+var objectKinds = []discovery.Kind{{
+	ID: "machine", Name: "machine", Plural: "machines", List: "fleetMachines.list", Rows: "machines",
+	Title: "name", State: &discovery.State{Field: "paused", Values: []discovery.Value{
+		{Value: false, Meaning: "Not paused: work may be assigned to it while it is online"},
+		{Value: true, Meaning: "Paused: no work is assigned to it until it is resumed"},
+	}},
+	Changes: []string{"fleetPause.pause", "fleetPause.resume", "fleetRevoke.revoke", "fleetManageRevoke.revoke"},
+	Final:   []string{"fleetRevoke.revoke", "fleetManageRevoke.revoke"},
+}}
 
 // The ordinary queue transaction also creates an account and sweeps old
 // entries. Discovery only reads the selected machine and checks its owner.

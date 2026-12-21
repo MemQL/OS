@@ -17,7 +17,7 @@ func init() {
 
 		ID: "branding", Domain: "branding", Provider: "branding", Name: "Branding",
 		Purpose:  "Inspect brand kits and their available outputs.",
-		Resource: "app:branding", RecordType: "kit", Inspect: inspectKit,
+		Resource: "app:branding", RecordType: "kit", Inspect: inspectKit, Kinds: objectKinds,
 		Check: func(ctx context.Context, r discovery.Request) bool {
 			s, ok := r.Engine.IntegrationByName("branding").(*service)
 			if !ok {
@@ -47,6 +47,18 @@ func init() {
 			},
 		}})
 }
+
+// An archived kit is neither listed nor read, and nothing restores it. The
+// state of a kit that can be read is whether it is the account's default.
+var objectKinds = []discovery.Kind{{
+	ID: "kit", Name: "brand kit", Plural: "brand kits", List: "brandKitList.list", Read: "brandKitResolve.read",
+	Title: "name", State: &discovery.State{Field: "isDefault", Values: []discovery.Value{
+		{Value: false, Meaning: "Not the account's default kit"},
+		{Value: true, Meaning: "The account's default kit"},
+	}},
+	Changes: []string{"brandKitSelectDefault.default", "brandKitDelete.archive"},
+	Final:   []string{"brandKitDelete.archive"},
+}}
 
 func useDefault(context.Context, discovery.Request) []discovery.Variant {
 	return []discovery.Variant{{Omit: []string{"kitId", "revision"}}}

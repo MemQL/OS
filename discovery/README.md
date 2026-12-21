@@ -6,8 +6,8 @@ an Engine with DSL field metadata, scoped discovery and ownership offers.
 
 | Builtin | Selection | Result |
 | --- | --- | --- |
-| `myApps` | None | Available registered apps in the active account, sorted by ID |
-| `appForMe` | `app`, optionally a bare `recordId` with the supported `recordType`, `placement`, `section` and `selection` | Current tasks, safe field names and input contracts. A record type identifies the selector for more tasks. A dedicated area needs its protected handler. |
+| `myApps` | None | Available registered apps in the active account, sorted by ID, each with the names of the kinds of object it offers |
+| `appForMe` | `app`, optionally a bare `recordId` with the supported `recordType`, `placement`, `section` and `selection` | Current tasks, safe field names and input contracts, and the kinds of object those tasks act on. A record type identifies the selector for more tasks. A dedicated area needs its protected handler. |
 | `appDiscoveryGaps` | None | Bound operation names plus exclusions, intended audiences and related workflows for primary-account developers or owners with construct creation authority and Interface execution access |
 
 The server derives the subject and account from the verified session. A
@@ -31,6 +31,44 @@ The Identity channel needs its existing handler. Setup links, recipient
 addresses, proofs and passkeys are never part of a task description.
 Credential fields, nested inputs and redacted arguments require review
 outside the generic form path.
+
+## Adding a kind
+
+A kind is one sort of object an app holds, such as an audience or a website.
+Declare it in the app package, beside the tasks, in `App.Kinds`. It names its
+list, its read and its creates by task ID: the operation and the intent,
+joined by a dot. It names the output that titles one object and the output
+that holds its state, with a plain meaning for each value, in the order the
+declaration allows them. It names the record tasks that change that state,
+the ones among them that cannot be undone, the unit of each number whose
+unit the app states, and the reads that each give one fact about the
+selected object.
+
+Write a meaning from what the app's documentation or code says of the value,
+never from the field's name. A state that comes from a concept takes its
+values from it: a choice's values in their order, or false then true for a
+boolean. A query's concept is its own. A builtin that copies a concept's field
+names that concept in `State.Concept`. A builtin's own state is a boolean
+unless one of the kind's changes declares its choices. A kind with no read
+names, in `Rows`, the list output whose entries each answer for one object;
+its title and state are then fields of those entries.
+
+A fact is a query, or a builtin through which the review inventory reaches
+authorized projections, and never a write. A page fetches a fact only to
+fill itself, so a read that moves a reminder or cleans up state is no fact.
+
+A kind adds no task and removes none. `appForMe` sends a kind only when the
+answer offers its list, its read or one of its creates, and the kind then
+names only tasks the same answer offers. `myApps` names each app's kinds by
+the same rule, at no selected record, so that navigation needs no second
+read. Tasks that belong to no kind, such as settings, reports and protected
+workflows, remain the app's own pages.
+
+`CheckKinds` holds every registered kind to the installed declarations. A test
+of the embedded declarations and the live discovery test both run it. An
+intent that only a variant sets is checked by the app's own test, which shows
+its variants setting it. The app's tests also show the fields of a builtin's
+entries and the values a builtin copies.
 
 ## Generating reviewed forms
 
@@ -114,7 +152,7 @@ fails the live inventory check until reviewed.
 
 Run `make test` with the matching Engine. The live discovery, account switch, Commerce, Fleet, Campaigns,
 Wholesale intake and Interface store cases use disposable databases and require the live test environment.
-They check registration coverage, membership, changes to ownership, enabled
+They check registration coverage, the kinds each app offers, membership, changes to ownership, enabled
 providers, selected records, store placement and revocation. The local
 development pair uses an explicit Go workspace until the Engine pin advances.
 

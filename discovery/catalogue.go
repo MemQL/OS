@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/MemQL/Engine/component/auth"
+	nodes "github.com/MemQL/Engine/component/database/memory-nodes"
 	"github.com/MemQL/Engine/component/memql"
 )
 
@@ -63,6 +64,9 @@ type App struct {
 	Excluded map[string]string
 	Check    Check
 	Tasks    []Binding
+	// Kinds are the sorts of object the app holds, declared beside its
+	// tasks. Tasks that belong to no kind are the app's own pages.
+	Kinds []Kind
 }
 
 // Endpoint pins a dedicated handler to its declared authority. A new
@@ -161,6 +165,9 @@ type Summary struct {
 	Name     string `json:"name"`
 	Purpose  string `json:"purpose"`
 	Resource string `json:"resource"`
+	// Kinds names the kinds the app's own answer would carry for this
+	// person. A Description sends its whole kinds in this field's place.
+	Kinds []KindName `json:"kinds,omitempty"`
 }
 
 // OwnerRole describes an assignment, never a person's name or identifier.
@@ -178,6 +185,8 @@ type Description struct {
 	Placements []string `json:"placements,omitempty"`
 	Dedicated  bool     `json:"dedicated,omitempty"`
 	Tasks      []Task   `json:"tasks"`
+	// Kinds is sent in place of the summary's kind names.
+	Kinds []Kind `json:"kinds,omitempty"`
 }
 type Answer struct {
 	// Scope stays stable across destinations and changes with the verified
@@ -403,8 +412,9 @@ func Read(ctx context.Context, e *memql.MemQLEngine, op string, args map[string]
 			if a.Check != nil && !a.Check(ctx, r) {
 				continue
 			}
-			summary := Summary{a.ID, a.Name, a.Purpose, a.Resource}
+			summary := Summary{ID: a.ID, Name: a.Name, Purpose: a.Purpose, Resource: a.Resource}
 			if op == "myApps" {
+				summary.Kinds = summaryKinds(ctx, a, r, e.DiscoverableFunction, e.Concepts())
 				answer.Apps = append(answer.Apps, summary)
 				continue
 			}
@@ -431,33 +441,8 @@ func Read(ctx context.Context, e *memql.MemQLEngine, op string, args map[string]
 			if a.Inspect != nil && target.ID != "" {
 				r.Facts = a.Inspect(ctx, r)
 			}
-			d := &Description{RecordTypes: a.RecordTypes, Summary: summary, RecordType: a.RecordType, Placements: a.Placements, Dedicated: a.Dedicated, Tasks: []Task{}}
-			for _, b := range a.Tasks {
-				kind := b.RecordType
-				if kind == "" {
-					kind = a.RecordType
-				}
-				if b.RequiresRecord && (target.ID == "" || kind != r.Target.Kind) {
-					continue
-				}
-				f, ok := e.DiscoverableFunction(ctx, b.Operation)
-				if !ok {
-					continue
-				}
-				task, why := compileInstalled(a, b, f, e.Concepts())
-				if why != "" || b.Check != nil && !b.Check(ctx, r) {
-					continue
-				}
-				variants := []Variant{{}}
-				if b.Variants != nil {
-					variants = b.Variants(ctx, r)
-				}
-				for _, v := range variants {
-					if narrowed, ok := narrow(task, v); ok {
-						d.Tasks = append(d.Tasks, narrowed)
-					}
-				}
-			}
+			d := &Description{RecordTypes: a.RecordTypes, Summary: summary, RecordType: a.RecordType, Placements: a.Placements, Dedicated: a.Dedicated}
+			d.Tasks = offer(ctx, a, r, e.DiscoverableFunction, e.Concepts(), nil)
 			if a.ID == "identity" {
 				accountTasks, err := sessionTasks(ctx, r)
 				if err != nil {
@@ -476,6 +461,7 @@ func Read(ctx context.Context, e *memql.MemQLEngine, op string, args map[string]
 					}
 				}
 			}
+			d.Kinds = offeredKinds(a.Kinds, d.Tasks)
 			d.Workflows = workflows(ctx, a, r)
 			answer.App = d
 		}
@@ -506,6 +492,44 @@ func Read(ctx context.Context, e *memql.MemQLEngine, op string, args map[string]
 	sum := sha256.Sum256(data)
 	answer.Revision = hex.EncodeToString(sum[:])
 	return answer, nil
+}
+
+// offer compiles the app's tasks for one request, as appForMe answers them:
+// a record task only for its selected record, and each binding only with
+// its installed contract, its check and its variants. keep, when set, names
+// the only bindings to compile.
+func offer(ctx context.Context, a App, r Request, find func(context.Context, string) (*memql.Function, bool), concepts nodes.Registry, keep func(int) bool) []Task {
+	tasks := []Task{}
+	for i, b := range a.Tasks {
+		if keep != nil && !keep(i) {
+			continue
+		}
+		kind := b.RecordType
+		if kind == "" {
+			kind = a.RecordType
+		}
+		if b.RequiresRecord && (r.Target.ID == "" || kind != r.Target.Kind) {
+			continue
+		}
+		f, ok := find(ctx, b.Operation)
+		if !ok {
+			continue
+		}
+		task, why := compileInstalled(a, b, f, concepts)
+		if why != "" || b.Check != nil && !b.Check(ctx, r) {
+			continue
+		}
+		variants := []Variant{{}}
+		if b.Variants != nil {
+			variants = b.Variants(ctx, r)
+		}
+		for _, v := range variants {
+			if narrowed, ok := narrow(task, v); ok {
+				tasks = append(tasks, narrowed)
+			}
+		}
+	}
+	return tasks
 }
 
 func report(e *memql.MemQLEngine) ([]Gap, []string) {

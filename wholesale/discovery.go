@@ -15,7 +15,7 @@ func init() {
 		Inspect: inspectStore, RecordType: "store", RecordTypes: []string{"store", "application"},
 		ID: "wholesale", Domain: "wholesale", Name: "Wholesale", Provider: "wholesale",
 		Purpose:  "Review applications for a selected store.",
-		Resource: "app:wholesale",
+		Resource: "app:wholesale", Kinds: objectKinds,
 		Excluded: map[string]string{"wholesaleSubmitApplication": "storefront only", "wholesaleRevealApplicationField": "dedicated handler required"},
 		Tasks: []discovery.Binding{
 
@@ -37,6 +37,13 @@ func init() {
 			},
 		}})
 }
+
+// A selected store lists its applications. An application has no read or
+// state among the app's tasks: reviewing one of its protected fields is a
+// protected workflow.
+var objectKinds = []discovery.Kind{{
+	ID: "application", Name: "application", Plural: "applications", List: "applicationsForStore.list", Title: "companyName",
+}}
 
 // Retained settings and applications can outlive a site binding. Review
 // both reads and the intake offer against the same current site as the caller.
