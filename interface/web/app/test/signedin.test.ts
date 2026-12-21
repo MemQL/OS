@@ -403,9 +403,7 @@ test("a view that comes after a moment draws the screen, with Loading in the bra
     slow.answer(homeOnTop("Example Brand"));
     await until("home is drawn", () => page.host.dataset.step === "home");
     ok(role(page.host, "brand")?.textContent?.includes("Example Brand"), "the brand of the view read");
-    // Inside the workspace's shell, whose banner holds the brand, a screen
-    // is drawn in the centre frame, with the options of its arrangement.
-    same([page.host.dataset.frame, page.host.dataset.align], ["center", "center"], "the arrangement of the view read, in the shell");
+    same([page.host.dataset.frame, page.host.dataset.align], ["top", "center"], "the arrangement of the view read");
     same(document.title, "You're signed in · Example Brand", "the title");
     page.ports.clock.advance(VIEW_TIMEOUT_MS);
     await settled();

@@ -23,9 +23,10 @@ export interface Regions {
 /**
  * Makes the frame's regions, in reading order: the region before main, then
  * main. Main is a <main>, with a column in it that holds its roles; a bar is
- * a <header>. A region the arrangement leaves empty is still drawn.
+ * a <header>. A region the arrangement leaves empty is still drawn, unless
+ * filled says to draw only those that hold a role, as inside the shell.
  */
-export function makeRegions(a: Arrangement): Regions {
+export function makeRegions(a: Arrangement, filled = false): Regions {
   if (!(a.frame in FRAME_REGIONS)) {
     throw new Error(`the plain way cannot lay out the frame ${a.frame}`);
   }
@@ -33,6 +34,7 @@ export function makeRegions(a: Arrangement): Regions {
   frame.className = "mi-frame";
   const elements: Regions["elements"] = [];
   for (const region of FRAME_REGIONS[a.frame as PlainFrame]) {
+    if (filled && !a.regions[region]?.length) continue;
     const element = document.createElement(region === "bar" ? "header" : "div");
     element.dataset.region = region;
     elements.push({ region, element, holder: element });

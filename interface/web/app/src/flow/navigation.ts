@@ -1,11 +1,12 @@
 // Browser entries carry only an opaque, per-visit reference, and the address
 // of the screen, which names identifiers only. Filters, cursors, drafts and
 // return positions live only in this signed-in visit.
-import type { WayToDraw, Drawing, Shell } from "../draw/way";
+import type { WayToDraw, Drawing, Link, Shell } from "../draw/way";
 import type { ApiPort } from "../ports";
 import type { FlowState, Item } from "../state";
 import type { Action, Step, View } from "../view";
 import type { Flow } from "./flow";
+import type { Preview } from "./screens";
 import * as address from "./address";
 import { checks, directory, type App, type Choice, type Description, type Page, type Target } from "./destinations";
 import { surroundings } from "./around";
@@ -98,6 +99,22 @@ export function withDirectory(view: View): View {
     options.actions = "start";
   }
   return { ...view, contents, arrangement: { ...view.arrangement, regions, options } };
+}
+
+/**
+ * A version of Home as the workspace draws it, for the gallery's preview:
+ * with the directory, inside the shell, in the account its facts name, at
+ * Home. The gallery reads no apps, so the directory's list is left out.
+ */
+export function previewed(p: Preview): Preview | undefined {
+  if (p.view.screen !== "os/home") return undefined;
+  const home: Link = { label: "Home", current: "page" };
+  return {
+    ...p,
+    view: withDirectory(p.view),
+    state: { ...p.state, off: ["collection.apps"] },
+    shell: { account: p.state.facts?.["account"], places: [home], crumbs: [home], menu: [] },
+  };
 }
 
 export function homeNavigation(

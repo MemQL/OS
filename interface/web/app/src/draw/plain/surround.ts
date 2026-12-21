@@ -2,7 +2,7 @@
 // skips to the screen, a banner with the brand, the account's name and the
 // person's menu, the navigation of the person's apps, the breadcrumbs, and
 // one polite region that says the title of each screen as it is shown.
-import type { Arrangement } from "../../view";
+import type { Arrangement, Region } from "../../view";
 import type { Link, Shell } from "../way";
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] {
@@ -31,13 +31,12 @@ export function linked(a: HTMLAnchorElement, link: Link): HTMLAnchorElement {
 
 /**
  * The arrangement of a screen inside the shell, whose banner carries the
- * brand: every other role in main, in reading order, in the centre frame
- * with the screen's own options.
+ * brand: its own frame, options and regions, each less the brand.
  */
 export function framed(a: Arrangement): Arrangement {
-  const { main = [], ...rest } = a.regions;
-  const roles = [...Object.values(rest).flat(), ...main].filter((r) => r !== "brand");
-  return { ...a, frame: "center", regions: { main: roles } };
+  const regions: Arrangement["regions"] = {};
+  for (const [region, roles] of Object.entries(a.regions)) regions[region as Region] = roles.filter((r) => r !== "brand");
+  return { ...a, regions };
 }
 
 /** Each place as a link in a list, with the places inside it in a list of their own. */
@@ -77,6 +76,7 @@ export interface Surrounding {
 /**
  * Draws the shell around the frame. main is the frame's own, which the skip
  * link gives the focus to; brand is the brand's drawing, put in the banner.
+ * Each id it gives starts with prefix: an inert preview's own.
  *
  * The person's menu is a menu button: Enter, Space and Down Arrow open it on
  * its first item, Up Arrow on its last; in it, the arrows move round, Home
@@ -85,8 +85,8 @@ export interface Surrounding {
  * opening an item. Below 720 pixels the apps' navigation folds behind a
  * button that shows and hides it; Escape in it folds it again.
  */
-export function surround(shell: Shell, brand: HTMLElement | null, frame: HTMLElement, main: HTMLElement): Surrounding {
-  main.id = "mi-main";
+export function surround(shell: Shell, brand: HTMLElement | null, frame: HTMLElement, main: HTMLElement, prefix = ""): Surrounding {
+  main.id = prefix + "mi-main";
   main.tabIndex = -1;
   const skip = el("a", "mi-skip", "Skip to content");
   skip.href = "#" + main.id;
@@ -97,11 +97,11 @@ export function surround(shell: Shell, brand: HTMLElement | null, frame: HTMLEle
 
   // The person's menu.
   const person = el("div", "mi-menu");
-  const button = control("Your menu", "mi-person");
-  button.id = "mi-person-button";
+  const button = control("Your menu", prefix + "mi-person");
+  button.id = prefix + "mi-person-button";
   button.setAttribute("aria-haspopup", "menu");
   const menu = el("ul", "mi-menu-list");
-  menu.id = "mi-person";
+  menu.id = prefix + "mi-person";
   menu.setAttribute("role", "menu");
   menu.setAttribute("aria-labelledby", button.id);
   menu.hidden = true;
@@ -166,9 +166,9 @@ export function surround(shell: Shell, brand: HTMLElement | null, frame: HTMLEle
   // The person's apps; below 720 pixels, folded behind its button.
   const nav = el("nav", "mi-places");
   nav.setAttribute("aria-label", "Apps");
-  const toggle = control("Apps", "mi-places-list");
+  const toggle = control("Apps", prefix + "mi-places-list");
   const list = el("ul");
-  list.id = "mi-places-list";
+  list.id = prefix + "mi-places-list";
   const fold = (show: boolean) => {
     nav.toggleAttribute("data-open", show);
     toggle.setAttribute("aria-expanded", String(show));

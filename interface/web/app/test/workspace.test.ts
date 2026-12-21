@@ -3,9 +3,9 @@
 // person's apps beside the screen and the breadcrumbs above it. Home lists
 // each app with its kinds, and each screen's heading and tab name it.
 import { test, ok, same } from "./harness";
-import { fakeApi, later, rows, settled, unreachable } from "./fakes";
+import { fakeApi, fakeScreens, later, rows, settled, unreachable, type ApiAnswer } from "./fakes";
 import { allowance } from "./allowance";
-import { menuItem as item, own, role } from "./fixtures";
+import { menuItem as item, own, parts, role } from "./fixtures";
 import { PAUSE_MS } from "../src/flow/gate";
 import { describe, destination } from "../src/flow/actions";
 import { checks } from "../src/flow/destinations";
@@ -576,6 +576,75 @@ test("MI7 workspace: at a phone's width the person's menu opens inside the page,
         }
         p.host.querySelector<HTMLButtonElement>('header button[aria-haspopup="menu"]')!.click();
       }
+    } finally {
+      await p.stop();
+    }
+  }
+});
+
+/**
+ * What a drawing inside the shell lays out: its frame, the options named,
+ * each region with the roles it draws but the person's apps, which the
+ * Screens page does not read, and the widths of the navigation, the page and
+ * the column.
+ */
+function layoutOf(host: HTMLElement, options: readonly string[]) {
+  const width = (selector: string) => host.querySelector<HTMLElement>(selector)?.offsetWidth ?? -1;
+  return {
+    frame: host.dataset.frame,
+    options: options.map((o) => host.dataset[o]),
+    regions: [...host.querySelectorAll<HTMLElement>(".mi-frame > [data-region]")].map((r) => [
+      r.dataset.region,
+      [...(r.querySelector(".mi-column") ?? r).children].map((c) => (c as HTMLElement).dataset.role).filter((x) => x !== "collection"),
+    ]),
+    widths: [width(".mi-places"), width(".mi-page"), width("main .mi-column")],
+  };
+}
+
+/** Picks the screen in the Screens page's choice of screens. */
+function pickScreen(host: HTMLElement, screen: string) {
+  const select = host.querySelector<HTMLSelectElement>('select[name="screen"]');
+  if (!select) return host.querySelector<HTMLInputElement>(`input[name="screen"][value="${screen}"]`)!.click();
+  select.value = screen;
+  select.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
+test("MI7 workspace: the Screens page previews a version of Home as the workspace draws it: their frames, regions, options and widths agree", async () => {
+  const starters = parts.versions["os/home"]!;
+  for (const made of starters.filter((m) => ["centered-plain", "split-brand-end", "top-bar-centered", "full-backdrop"].includes(m.origin.choices["name"]!))) {
+    const name = made.origin.choices["name"]!;
+    const instance = fakeScreens();
+    // Home's versions are its starters, each in the frame its recipe gives it.
+    const versions = instance.versions("os/home");
+    versions.splice(0, versions.length, ...starters.map((m) => ({ id: m.id, arrangement: m.arrangement as unknown as Record<string, unknown>, made: "starter" as const, name: m.origin.choices["name"]!, likes: 0, dislikes: 0, mine: "" })));
+    const views = instance.answers["interfaceViewRead"] as (args: Record<string, string | number>) => ApiOutcome;
+    const answers: Record<string, ApiAnswer> = {
+      ...instance.answers,
+      myApps: catalogue([campaigns]),
+      // Home in use is drawn in the version.
+      interfaceViewRead: (args) => {
+        const answer = views(args) as { kind: "rows"; rows: Record<string, unknown>[] };
+        if (args["screen"] === "os/home") Object.assign(answer.rows[0]!, { version: made.id, arrangement: made.arrangement });
+        return answer;
+      },
+    };
+    const p = navigatorAt(answers);
+    try {
+      await p.at("home");
+      await until(name + ": the person's apps", () => !!p.host.querySelector("main li[data-item]"));
+      const options = Object.keys(made.arrangement.options);
+      const used = layoutOf(p.host, options);
+      same(used.frame, made.arrangement.frame, name + ": the frame in use");
+      menuItem(p.host, "Screens").click();
+      await until(name + ": the Screens page", () => p.host.dataset.step === "manage");
+      p.ports.clock.advance(PAUSE_MS);
+      pickScreen(p.host, "os/home");
+      const preview = () => p.host.querySelector<HTMLElement>(`li[data-item="${made.id}"] .mi-preview > .mi`);
+      await until(name + ": its preview", () => !!preview()?.querySelector("main .mi-column [data-role=title]"));
+      same(layoutOf(preview()!, options), used, name + ": the preview, and the drawing in use");
+      // The preview is laid out in its box as every preview is, shell and all.
+      same(getComputedStyle(preview()!).position, "absolute", name + ": the preview's placing");
+      ok(!p.host.querySelector('.mi-preview [id="mi-main"], .mi-preview [id="mi-person"]'), name + ": a preview's shell takes the page's ids");
     } finally {
       await p.stop();
     }

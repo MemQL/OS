@@ -546,7 +546,7 @@ export function startSignedIn(
           ? screensFlow(api, device, { openHome: goTo("/"), signOut: signOutOf(mine), lookChanged() {
               void remember().catch(reportError);
               lookChanged();
-            } }, options)
+            } }, { ...options, workspace: (p) => workspace?.previewed(p) })
           : look
             ? lookFlow(
                 api,

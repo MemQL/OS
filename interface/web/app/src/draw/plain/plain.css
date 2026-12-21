@@ -1037,8 +1037,9 @@
   /* The shell around a screen of the workspace: the banner across the top,
      the person's apps beside the screen from 720 pixels and above it below,
      and the breadcrumbs over the screen, which then fills the room left. The
-     screen's own rules fold by the width of that room, its own container. */
-  :scope[data-shell] {
+     screen's own rules fold by the width of that room, its own container.
+     It weighs no more than a host's own, so a preview places its host. */
+  :scope:where([data-shell]) {
     position: relative;
     grid-template-rows: auto minmax(auto, 1fr);
   }
@@ -1232,8 +1233,12 @@
     min-inline-size: 0;
   }
 
+  /* The screen keeps its frame in the room beside the navigation, and uses
+     all of it, whatever its width option; a split with no aside drawn is
+     main alone. */
+  :scope[data-shell] { --mi-width: 100%; }
   :scope[data-shell] main { align-content: start; }
-  :scope[data-shell] .mi-column { max-inline-size: none; }
+  :scope[data-shell][data-frame="split"] main:only-child { grid-column: 1 / -1; }
   :scope main:focus-visible { outline: none; }
 
   @container mi (width >= 720px) {

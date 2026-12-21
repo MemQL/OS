@@ -4,7 +4,7 @@
 // screen's title. Each is drawn from the model the page hands the drawing.
 import { test, ok, same } from "./harness";
 import { settled } from "./fakes";
-import { stage, stateAt, supplied, unstage, viewOf } from "./fixtures";
+import { parts, stage, stateAt, supplied, unstage, viewOf } from "./fixtures";
 import { plain } from "../src/draw/plain/plain";
 import type { Shell } from "../src/draw/way";
 import type { FlowState } from "../src/state";
@@ -354,4 +354,51 @@ test("MI7 shell: at a phone's width every item of the person's open menu lies in
       }
     }
   }
+});
+
+test("MI7 shell: Home in the frame of each of its starters keeps its frame, its options and its regions less the brand, beside the navigation at a desk's width and folded at a phone's", () => {
+  const starters = parts.versions["os/home"]!;
+  // A rail holds a screen's progress, which Home has not: no starter of
+  // Home is laid out in it, and the plain way lays out no rail at all.
+  same([...new Set(starters.map((m) => m.arrangement.frame))].sort(), ["center", "full", "split", "top"], "the frames of Home's starters");
+  ok(!plain.frames.includes("rail"), "the plain way lays out a rail");
+  starters.forEach((made, i) => {
+    const view = viewOf("os/home", i, "quiet", "neutral");
+    const a = view.arrangement;
+    const name = made.origin.choices["name"];
+    // The regions kept, in reading order: each with its roles less the
+    // brand, which the banner carries; one left empty is not drawn.
+    const kept = Object.entries(a.regions)
+      .map(([region, roles]) => [region, (roles ?? []).filter((r) => r !== "brand")] as const)
+      .filter(([region, roles]) => region === "main" || roles.length);
+    for (const width of [1280, 375]) {
+      const where = `${name} at ${width}`;
+      const host = stage(width);
+      const drawing = plain.mount(host, view, at("home"), () => {}, { mode: "light", shell: shellOf([]) });
+      try {
+        same(host.dataset.frame, a.frame, where + ": the frame");
+        for (const [option, value] of Object.entries(a.options)) same(host.dataset[option], value, `${where}: the option ${option}`);
+        const regions = [...host.querySelectorAll<HTMLElement>(".mi-frame > [data-region]")];
+        same(regions.map((r) => r.dataset.region), [...kept.map(([r]) => r).filter((r) => r !== "main"), "main"], where + ": the regions drawn");
+        for (const [region, roles] of kept) {
+          const element = regions.find((r) => r.dataset.region === region)!;
+          const drawn = [...(element.querySelector(".mi-column") ?? element).children].map((c) => (c as HTMLElement).dataset.role ?? "");
+          same(drawn, roles.filter((r) => drawn.includes(r)), `${where}: the roles of ${region}, in order`);
+          ok(drawn.includes("title") || region !== "main", where + ": no title in main");
+        }
+        same(host.querySelectorAll('[data-role="brand"]').length, 1, where + ": brands drawn");
+        ok(host.querySelector(".mi-head")!.contains(host.querySelector('[data-role="brand"]')), where + ": the brand is not in the banner");
+        const page = host.querySelector(".mi-page")!.getBoundingClientRect();
+        const column = host.querySelector("main .mi-column")!.getBoundingClientRect();
+        // The column takes the room of the page beside, or below, the navigation.
+        ok(column.left - page.left < 64 && page.right - column.right < 64, `${where}: the column lies at ${column.left}..${column.right}, the page at ${page.left}..${page.right}`);
+        const toggle = host.querySelector('nav[aria-label="Apps"] > button')!;
+        same(seen(toggle), width < 720, where + ": the navigation folded");
+        ok(host.scrollWidth <= width, `${where}: scrolls sideways, ${host.scrollWidth}`);
+      } finally {
+        drawing.destroy();
+        unstage();
+      }
+    }
+  });
 });

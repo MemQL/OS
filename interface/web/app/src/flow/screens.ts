@@ -21,7 +21,7 @@ const FIRST_SCREEN = "identity/sign-in";
 
 type Loose = Record<string, unknown>;
 type Mode = "light" | "dark";
-type Preview = NonNullable<Item["preview"]>;
+export type Preview = NonNullable<Item["preview"]>;
 
 /** A version as the list gives it. */
 interface Version {
@@ -91,7 +91,7 @@ export function screensFlow(
   api: ApiPort,
   device: Mode,
   ends: { openHome(): void; signOut(): unknown; lookChanged(): void },
-  options: FlowOptions = {},
+  options: FlowOptions & { workspace?(preview: Preview): Preview | undefined } = {},
 ): Flow {
   const words = options.words ?? {};
   const clock = options.clock ?? systemClock;
@@ -197,7 +197,8 @@ export function screensFlow(
    * The version's preview: the view read, with the version's arrangement and
    * id, at the screen's first step that is not busy, in the chosen room and
    * mode. Home's shows the person's own facts; the Screens page's lists the
-   * items inner.
+   * items inner. A screen of the workspace is shown as options.workspace
+   * says the workspace draws it.
    */
   const previewOf = (v: Version, inner: Item[]): Preview | undefined => {
     const kept = previews.get(v.id);
@@ -209,7 +210,8 @@ export function screensFlow(
       const state: FlowState = { step: step.id, busy: false, held: false, values: {} };
       if (shown.screen === "os/home") state.facts = factsOf(user, mine, shown.contents.words ?? {});
       if (shown.screen === "os/screens") state.items = inner;
-      const preview = { view: shown, state, mode: chosen.mode };
+      const own = { view: shown, state, mode: chosen.mode };
+      const preview = options.workspace?.(own) ?? own;
       previews.set(v.id, preview);
       return preview;
     } catch {

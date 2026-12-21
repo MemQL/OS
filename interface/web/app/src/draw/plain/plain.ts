@@ -107,9 +107,9 @@ function mount(
   act: (does: string, values: Record<string, string>, item?: string) => void,
   options: { mode?: Mode; inert?: boolean; keepFocus?: boolean; shell?: Shell } = {},
 ): Drawing {
-  const shell = options.inert ? undefined : options.shell;
+  const shell = options.shell;
   const a = shell ? framed(view.arrangement) : view.arrangement;
-  const { frame, elements } = makeRegions(a);
+  const { frame, elements } = makeRegions(a, !!shell);
   const main = elements.find((e) => e.region === "main")!.element;
   const attributes = ["data-frame", "data-mode", "data-step", "data-look", "data-density", "data-area-l", "data-area-d", "data-pieces", "data-shell"];
   const properties = setTokens(host, view);
@@ -136,6 +136,7 @@ function mount(
       drawRole("brand", { contents: view.contents, step: view.contents.steps[0]!, state: first, brand: view.brand, options: a.options, idPrefix, press: () => {}, pick: () => {} }),
       frame,
       main,
+      idPrefix,
     );
   if (around) host.dataset.shell = "";
   host.replaceChildren(...(around ? around.nodes : [frame]));
@@ -277,7 +278,7 @@ function mount(
     if (role === "collection") {
       if (!step.collection || at.off?.includes("collection." + step.collection.id)) return null;
       list = makeList(step.collection, pressItem, (h, shown) =>
-        plain.mount(h, shown.view, shown.state, () => {}, { mode: shown.mode, inert: true }));
+        plain.mount(h, shown.view, shown.state, () => {}, { mode: shown.mode, inert: true, shell: shown.shell }));
       list.update(at.items ?? []);
       return list.element;
     }

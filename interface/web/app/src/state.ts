@@ -5,6 +5,7 @@
 // each piece, the fields held while they save and the step's actions it does
 // not offer.
 import type { PieceRole, View } from "./view";
+import type { Shell } from "./draw/way";
 
 /** Where a screen's flow is. */
 export interface FlowState {
@@ -41,8 +42,8 @@ export interface Item {
   note?: string;
   /** Short words shown beside the label, such as "Default". */
   marks?: string[];
-  /** A small, inert drawing of a screen. */
-  preview?: { view: View; state: FlowState; mode: "light" | "dark" };
+  /** A small, inert drawing of a screen; inside the shell given, as the workspace draws it. */
+  preview?: { view: View; state: FlowState; mode: "light" | "dark"; shell?: Shell };
   /** Ids of the collection's toggle actions that are on for this item. */
   on?: string[];
   /** Ids of the collection's actions this item does not offer. */
