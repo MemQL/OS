@@ -333,3 +333,25 @@ test("MI7 shell: each control of the shell is a target of 44 by 44 pixels, at a 
     }
   }
 });
+
+test("MI7 shell: at a phone's width every item of the person's open menu lies inside the host, with a short account name and a long one", () => {
+  for (const width of [320, 375]) {
+    for (const account of ["Acme", "Example Organization Name"]) {
+      const host = stage(width);
+      const drawing = plain.mount(host, home(), at("home"), () => {}, { mode: "light", shell: { ...shellOf([]), account } });
+      try {
+        host.querySelector<HTMLButtonElement>('header button[aria-haspopup="menu"]')!.click();
+        const box = host.getBoundingClientRect();
+        const items = [...host.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+        same(items.length, 3, `${width}, ${account}: the menu's items`);
+        for (const item of items) {
+          const r = item.getBoundingClientRect();
+          ok(r.left >= box.left && r.right <= box.right, `${width}, ${account}: ${item.textContent} lies at ${r.left}..${r.right}, the host at ${box.left}..${box.right}`);
+        }
+      } finally {
+        drawing.destroy();
+        unstage();
+      }
+    }
+  }
+});

@@ -551,3 +551,33 @@ test("MI7 workspace: a form names its record, its review has no Location, and bo
     await p.stop();
   }
 });
+
+// The tests below change history about 40 times more.
+test("MI7 workspace: the walks below wait until the browser allows their history changes", () => allowance(40));
+
+test("MI7 workspace: at a phone's width the person's menu opens inside the page, with a short account name and a long one", async () => {
+  for (const name of ["Acme", "Example Organization Name"]) {
+    const p = navigatorAt({
+      myApps: catalogue([campaigns]),
+      myAccounts: rows({ accounts: [{ accountId: "self", name, primary: true, role: "owner" }], sessionAccountId: "self" }),
+    });
+    try {
+      await p.at("home");
+      await until("the account's name", () => p.host.querySelector(".mi-account")?.textContent === name);
+      for (const width of [320, 375]) {
+        p.host.style.setProperty("inline-size", width + "px");
+        menuItem(p.host, "Sign out");
+        const box = p.host.getBoundingClientRect();
+        const items = [...p.host.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+        same(items.length, 3, `${width}, ${name}: the menu's items`);
+        for (const i of items) {
+          const r = i.getBoundingClientRect();
+          ok(r.left >= box.left && r.right <= box.right, `${width}, ${name}: ${i.textContent} lies at ${r.left}..${r.right}, the page at ${box.left}..${box.right}`);
+        }
+        p.host.querySelector<HTMLButtonElement>('header button[aria-haspopup="menu"]')!.click();
+      }
+    } finally {
+      await p.stop();
+    }
+  }
+});

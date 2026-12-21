@@ -1117,7 +1117,12 @@
     border: var(--mi-line) solid var(--mi-c-lineStrong);
   }
 
-  .mi-menu { position: relative; }
+  /* The person's menu keeps to the end of its line, wrapped or not, so the
+     list it opens there, at its end, stays inside the banner. */
+  .mi-menu {
+    position: relative;
+    margin-inline-start: auto;
+  }
 
   .mi-menu-list {
     position: absolute;
