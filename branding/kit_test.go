@@ -80,3 +80,30 @@ func TestBrandingRequiresBothTheStorageRoleAndAccountRole(t *testing.T) {
 		}
 	}
 }
+
+// With the two owner roles apart, the primary account names its owners by
+// them. What the Instance Owner's own role in the organization opens is for
+// the capability checks that follow.
+func TestBrandingKnowsTheTwoOwnersApart(t *testing.T) {
+	for _, tc := range []struct {
+		cluster auth.Role
+		primary string
+		target  string
+		write   bool
+		want    bool
+	}{
+		{"owner", "instance-owner", "self", true, true},
+		{"owner", "instance-owner", "self", false, true},
+		{"owner", "instance-owner", "other", true, true},
+		{"developer", "instance-owner", "self", false, false},
+		{"user", "organization-owner", "self", false, false},
+		{"owner", "organization-owner", "self", false, false},
+		{"owner", "organization-owner", "other", false, false},
+	} {
+		accounts := []memql.PersonAccount{{AccountID: "self", Primary: true, Role: tc.primary}, {AccountID: "other", Role: "owner"}}
+		_, err := memberAccount(accounts, "v1:accounts:account:"+tc.target, tc.cluster, tc.write)
+		if (err == nil) != tc.want || !tc.want && !errors.Is(err, memql.ErrCapabilityNotHeld) {
+			t.Errorf("%+v: %v", tc, err)
+		}
+	}
+}
