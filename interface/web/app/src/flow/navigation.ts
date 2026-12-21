@@ -49,8 +49,8 @@ const button = (id: string, label: string, weight: Action["weight"] = "secondary
   does: id,
 });
 const size = 8;
-// The same page: its app, subject, list, record, task and kind.
-const marks = ["app", "subject", "list", "task", "sensitive", "protected", "explain", "compare", "measurement", "ownership", "reminder"] as const;
+// The same page: its app, kind or page, list, record, task and view.
+const marks = ["app", "place", "list", "task", "sensitive", "protected", "explain", "compare", "measurement", "ownership", "reminder"] as const;
 const same = (a: Target | undefined, b: Target) =>
   !!a &&
   marks.every((k) => (a[k] ?? false) === (b[k] ?? false)) &&
@@ -660,7 +660,7 @@ export function homeNavigation(
         account = mineNow.session;
         if (account !== entry.opened) {
           if (!mineNow.ids.includes(entry.opened!)) return gone();
-          asking = { account: entry.opened!, target: { app: "identity", subject: "account", task: "accounts.switch" } };
+          asking = { account: entry.opened!, target: { app: "identity", task: "accounts.switch" } };
           entry.target = asking.target;
           return void read();
         }
@@ -694,9 +694,10 @@ export function homeNavigation(
       const app = await describe(checks, api, target.app, scope, undefined, signal);
       if (!live(mine)) return;
       if (!app) return refuse();
-      if (opened && target !== asking?.target) {
-        // An address names a record by its kind, and a list as an action:
-        // its target, made only for this entry, takes the list it is in.
+      if (opened) {
+        // An address names a kind or page, and a record by its kind: its
+        // target, made only for this entry, takes the list the kind is drawn
+        // from. The switch asked for takes the page it is on.
         const found = located(app, target);
         if (!found) return refuse();
         Object.assign(target, found);
@@ -708,8 +709,9 @@ export function homeNavigation(
       if (target.record && !selected) return refuse();
       if (target.explain) {
         const { explain, ...base } = target;
-        // An address explains only what it would open: a reviewed list, or a
-        // task of its subject or of the record itself, whose fields are offered.
+        // An address explains only what it would open: a kind's reviewed list,
+        // or a task of its kind or page or of the record itself, whose fields
+        // are offered.
         if (
           (opened && base.task && destination(app, base, selected)?.step != "task") ||
           !explainFields({
@@ -749,7 +751,8 @@ export function homeNavigation(
           else back(index - root);
         });
       }
-      if (target.list && !target.record) {
+      const page = destination(app, target, selected);
+      if (page?.step === "records") {
         let keys: string[] | undefined;
         observeRecords(api, data, app, target, entry, size, !local, {
           describe: (signal) => describe(checks, api, target.app, scope, undefined, signal),
@@ -764,27 +767,24 @@ export function homeNavigation(
           show(choices, next, checked) {
             if (!live(mine) || waiting) return;
             if (next && entry.cursors?.some((c) => c.cursor === next)) throw Error();
-            const page: Page = {
-              step: "records",
-              title: "Select " + (/^[aeiou]/i.test(target.subject!) ? "an " : "a ") + target.subject,
-              path: "Home / " + app.name,
-              choices,
-            };
+            // The kind's other tasks as the offer that read these rows has them.
+            const shown = destination(checked, target);
+            if (shown?.step !== "records") return refuse();
+            shown.choices = choices;
             explainRows(
-              page,
+              shown,
               checked,
               target,
               visit.layouts,
               () => enter({ ...target, explain: true }, "explain"),
               () => void read(true),
             );
-            const draw = () => (keys = render(page, entry, mine, next) ?? []);
+            const draw = () => (keys = render(shown, entry, mine, next) ?? []);
             if (keys) preserve(host, keys, draw);
             else draw();
           },
         });
       } else {
-        const page = destination(app, target, selected);
         if (opened && (!page || (page.step === "record" && !page.choices))) return refuse();
         if (page?.step === "app") {
           const available = await addLaunch(page, app, apps, launch, (id) =>

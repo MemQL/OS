@@ -57,8 +57,8 @@ async function verify() {
   });
   try {
     await press("Campaigns");
-    await press("Journey");
-    await press("List email journeys");
+    await press("Journeys");
+    await at("records");
     await press("Welcome sequence");
     await press("Activate");
     await confirm();

@@ -3,7 +3,7 @@
 // beside what the page already shows, for this visit.
 import { test, ok, same } from "./harness";
 import { fakeApi, later, rows, settled, type ApiAnswer } from "./fakes";
-import { navigatorAt, catalogue, campaigns, stamp, until, audienceList, audienceTask } from "./signedin.test";
+import { navigatorAt, catalogue, campaigns, declared, stamp, until, audienceList, audienceTask } from "./signedin.test";
 import { explainFields, explainRows, explainStep, type Selection } from "../src/flow/guide";
 import type { Description, Page, Target } from "../src/flow/destinations";
 
@@ -88,6 +88,7 @@ function site(result: ApiAnswer, offers?: (record: boolean, revision: string) =>
         revision: stamp,
         app: {
           ...campaigns,
+          ...declared(campaigns, [audienceRows, named(audienceTask("new"))]),
           workflows: [],
           tasks: [
             audienceRows,
@@ -136,8 +137,7 @@ function site(result: ApiAnswer, offers?: (record: boolean, revision: string) =>
     },
     async table() {
       await page.press("Campaigns");
-      await page.press("Audience");
-      await page.press("List audiences");
+      await page.press("Audiences");
       await page.at("records");
     },
     async record() {
@@ -346,8 +346,6 @@ test("MI6 fields keep a form's reference list beside its fields", async () => {
   const p = site(suggest(presentation("form", "facts", false)));
   try {
     await p.table();
-    await p.press("Back");
-    await p.at("actions");
     await p.press("Create");
     await p.at("edit");
     await p.explain();
@@ -376,10 +374,10 @@ test("MI6 fields keep a form's reference list beside its fields", async () => {
 // The checks below need no navigation. They call the guide directly, so
 // they spend none of the browser's history budget.
 const revision = "e".repeat(64);
-const tableTarget: Target = { app: "campaigns", subject: "audience", list: "audiences.list" };
+const tableTarget: Target = { app: "campaigns", place: "audience", list: "audiences.list" };
 const recordTarget: Target = {
   app: "campaigns",
-  subject: "audience",
+  place: "audience",
   list: "audiences.list",
   task: "audienceById.read",
   record: { recordId: "chosen", recordType: "audience" },
@@ -474,7 +472,7 @@ test("MI6 fields reject malformed or unshown explanations", async () => {
   explainFields({
     api,
     d: form,
-    target: { app: "campaigns", subject: "audience", task: "campaignSaveAudience.create" },
+    target: { app: "campaigns", place: "audience", task: "campaignSaveAudience.create" },
     signal: new AbortController().signal,
     saved,
     draw: (page) => pages.push(page),

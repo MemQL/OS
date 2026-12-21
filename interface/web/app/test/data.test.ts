@@ -280,8 +280,7 @@ test("MI3 data reuses a projection for local filters, refreshes explicitly and r
   });
   try {
     await p.press("Campaigns");
-    await p.press("Template");
-    await p.press("List templates");
+    await p.press("Templates");
     await p.at("records");
     const filter = () => p.host.querySelector<HTMLInputElement>('input[name="filter"]')!;
     filter().value = "Letter";
@@ -300,7 +299,7 @@ test("MI3 data reuses a projection for local filters, refreshes explicitly and r
     same(filter().value, "unfinished", "typed filter");
     same(document.activeElement, filter(), "focus");
     await p.press("Back");
-    await p.at("actions");
+    await p.at("app");
     window.dispatchEvent(new Event("online"));
     await settled();
     same(n, 3, "released listener");
@@ -345,8 +344,7 @@ test("MI3 data drops a previously shown list on a denied refresh", async () => {
   });
   try {
     await page.press("Campaigns");
-    await page.press("Template");
-    await page.press("List templates");
+    await page.press("Templates");
     await page.at("records");
     allowed = false;
     await page.press("Refresh");
@@ -361,7 +359,7 @@ test("MI3 cursor shows continuous row positions and can reach the exact last scr
   const app = { id: "deployables", name: "Sites", purpose: "Manage sites." };
   const list = {
     ...listTask,
-    id: "inventory.list",
+    id: "deployableInventory.list",
     operation: "deployableInventory",
     channel: "builtin",
     subject: "website",
@@ -376,8 +374,7 @@ test("MI3 cursor shows continuous row positions and can reach the exact last scr
   });
   try {
     await page.press("Sites");
-    await page.press("Website");
-    await page.press("List websites");
+    await page.press("Websites");
     await page.at("records");
     for (const [action, range] of [
       ["Next", "9–10"],

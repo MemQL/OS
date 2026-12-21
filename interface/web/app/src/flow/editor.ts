@@ -208,7 +208,7 @@ export async function edit(host: EditorHost): Promise<boolean> {
   function finish() {
     drafts.delete(key);
     host.exit(
-      { app: target.app, subject: target.subject, list: c.list, record, recordLabel: draft.values.name },
+      { app: target.app, place: target.place, list: c.list, record, recordLabel: draft.values.name },
       c.create ? "Record created." : "Changes saved.",
     );
   }

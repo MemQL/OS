@@ -34,6 +34,23 @@ interface Workflow {
   id: string;
   title: string;
 }
+/** A kind of object the app holds, and which of the answer's tasks list, read and create one. */
+export interface Kind {
+  id: string;
+  name: string;
+  plural: string;
+  list?: string;
+  read?: string;
+  create?: string[];
+  facts?: string[];
+}
+/** One of the app's own pages, and the answer's tasks and workflows it holds. */
+export interface AppPage {
+  id: string;
+  name: string;
+  tasks?: string[];
+  workflows?: string[];
+}
 export interface Description extends App {
   guide?: unknown;
   views?: unknown;
@@ -42,6 +59,8 @@ export interface Description extends App {
   revision: string;
   tasks: Task[];
   workflows: Workflow[];
+  kinds?: Kind[];
+  pages?: AppPage[];
 }
 export interface RecordRef {
   recordId: string;
@@ -54,7 +73,8 @@ export interface Target {
   ownership?: boolean;
   reminder?: boolean;
   app: string;
-  subject?: string;
+  /** The kind or page of the app the screen belongs to, by its identifier. */
+  place?: string;
   list?: string;
   record?: RecordRef;
   recordLabel?: string;
@@ -68,6 +88,8 @@ export interface Choice {
   note?: string;
   mark?: string;
   editor?: boolean;
+  /** The subjects of the tasks a kind or page holds, for the guide. */
+  subjects?: string[];
   target: Target;
 }
 export interface Page {
@@ -79,6 +101,8 @@ export interface Page {
   lead?: string;
   launch?: string;
   launchLabel?: string;
+  /** A kind's other tasks, below its list. */
+  more?: Choice[];
 }
 const valid = (s: unknown): s is string => typeof s === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(s);
 const text = (s: unknown): s is string => typeof s === "string" && !!s.trim();

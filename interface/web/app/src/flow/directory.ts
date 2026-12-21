@@ -232,7 +232,7 @@ export async function openTask(h: EditorHost, page: Page, signal: AbortSignal): 
         if (row.kitId !== id || (select ? row.isDefault !== true : row.status !== "archived")) return failed("unconfirmed");
         const { task, sensitive, ...parent } = target;
         h.exit(
-          select ? parent : { app, subject: target.subject, list: target.list },
+          select ? parent : { app, place: target.place, list: target.list },
           select ? "Default kit changed." : "Kit archived.",
         );
       } catch {
@@ -548,7 +548,7 @@ function change(h: EditorHost, t: Task, page: Page, signal: AbortSignal, g: Guar
       const { task, sensitive, ...parent } = target;
       // A revoked machine or archived journey leaves its record. Return to the list.
       h.exit(
-        t.intent === "revoke" || t.intent === "archive" ? { app, subject: target.subject, list: target.list } : parent,
+        t.intent === "revoke" || t.intent === "archive" ? { app, place: target.place, list: target.list } : parent,
         label + " " + past[t.intent] + ".",
       );
     } catch {

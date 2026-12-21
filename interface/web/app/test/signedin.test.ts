@@ -1275,8 +1275,44 @@ const offer = (intent: string, subject = "template") => ({
   inputs: [],
 });
 const catalogue = (apps: object[], scope = stamp) => rows({ version: 1, scope, revision: stamp, apps });
+// The kinds the apps here declare, by the subject of their tasks: each
+// kind's identifier and plural, and the list it is drawn from.
+const kindsBySubject: Record<string, [string, string, string]> = {
+  template: ["template", "templates", "templatesForAccount.list"],
+  audience: ["audience", "audiences", "audiences.list"],
+  sender: ["sender", "senders", "senderIdentitiesForAccount.list"],
+  journey: ["journey", "journeys", "journeys.list"],
+  machine: ["machine", "machines", "fleetMachines.list"],
+  "brand kit": ["kit", "brand kits", "brandKitList.list"],
+  website: ["website", "websites", "deployableInventory.list"],
+};
+type Declared = { id: string; name: string; plural?: string; list?: string; create?: string[]; facts?: string[]; tasks?: string[] };
+/**
+ * What an answer declares beside its tasks, as an app would: a kind for each
+ * subject above, holding its list and the subject's other tasks, and a page
+ * named by each other subject. Its workflows are on no page. An app that
+ * brings its own kinds or pages keeps them.
+ */
+function declared(app: object, tasks: object[]) {
+  if ("kinds" in app || "pages" in app) return {};
+  const kinds = new Map<string, Declared>(),
+    pages = new Map<string, Declared>();
+  for (const t of tasks as { id: string; subject: string; intent: string }[]) {
+    const k = kindsBySubject[t.subject];
+    const id = k?.[0] ?? t.subject.replace(/ (\w)/g, (_, c: string) => c.toUpperCase());
+    const place =
+      (k ? kinds : pages).get(id) ??
+      (k ? kinds : pages)
+        .set(id, k ? { id, name: t.subject, plural: k[1], create: [], facts: [] } : { id, name: t.subject[0]!.toUpperCase() + t.subject.slice(1), tasks: [] })
+        .get(id)!;
+    if (!k) place.tasks!.push(t.id);
+    else if (t.id === k[2]) place.list = t.id;
+    else (t.intent === "create" ? place.create : place.facts)!.push(t.id);
+  }
+  return { kinds: [...kinds.values()], pages: [...pages.values()] };
+}
 const described = (app: object, tasks: object[], workflows: object[] = [], scope = stamp) =>
-  rows({ version: 1, scope, revision: stamp, app: { ...app, tasks, workflows } });
+  rows({ version: 1, scope, revision: stamp, app: { ...app, ...declared(app, tasks), tasks, workflows } });
 /**
  * The signed-in page with the answers, on /. With start, the page has the
  * window's own address and starts there; with refreshes, the sign-in node
@@ -1325,8 +1361,7 @@ test("MI3 shared navigation restores a selected row, filter, page and focus thro
   });
   try {
     await page.press("Campaigns");
-    await page.press("Template");
-    await page.press("List templates");
+    await page.press("Templates");
     await page.at("records");
     const field = page.host.querySelector<HTMLInputElement>('input[name="filter"]')!;
     field.value = "Letter";
@@ -1417,14 +1452,14 @@ test("MI3 Back revalidates scope and ignores a late destination after leaving", 
     await settled();
     same(page.host.dataset.step, "home", "stale response");
     await page.press("Campaigns");
-    await page.press("Template");
-    await page.at("actions");
+    await page.press("Templates");
+    await page.at("records");
     scope = "b".repeat(64);
     history.back();
     await until("access reset", () => page.host.dataset.step === "home" && !page.find("Campaigns"));
     history.forward();
     await settled();
-    ok(!page.find("Template"), "forward resurrected revoked scope");
+    ok(!page.find("Templates") && !page.find("Create"), "forward resurrected revoked scope");
   } finally {
     await page.stop();
   }
@@ -1480,7 +1515,8 @@ test("MI3 never offers a missing dependency or runs a task supplied as a list", 
   });
   try {
     await other.press("Campaigns");
-    await other.press("Template");
+    await other.press("Templates");
+    await other.at("actions");
     await other.press("List templates");
     await other.at("task");
     ok(!other.api.calls.some((c) => c.includes("campaignSaveTemplate")), "invented list operation");
@@ -1501,8 +1537,7 @@ test("MI3 restores the actual row and scroll offset after reordering and hides s
   });
   try {
     await page.press("Campaigns");
-    await page.press("Template");
-    await page.press("List templates");
+    await page.press("Templates");
     await page.at("records");
     const select = page.find("Summer feature")!;
     ok(!!select, "record missing");
@@ -1549,11 +1584,12 @@ test("MI3 discards permission changes during an outstanding read and on a restor
     window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
     await page.press("Campaigns");
     await page.at("app");
+    ok(page.find("Templates"), "the app's kind");
     allowed = false;
     window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
     window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
     await until("fresh Home", () => page.host.dataset.step === "home" && !page.find("Campaigns"));
-    ok(!page.find("Template"), "cached app survived restoration");
+    ok(!page.find("Templates"), "cached app survived restoration");
   } finally {
     await page.stop();
   }
@@ -1563,7 +1599,7 @@ test("MI3 names distinct reads and restores the server cursor without storing it
   const shop = summary("deployables", "Deployables");
   const list = {
     ...listTask,
-    id: "inventory.list",
+    id: "deployableInventory.list",
     operation: "deployableInventory",
     channel: "builtin",
     subject: "website",
@@ -1581,8 +1617,8 @@ test("MI3 names distinct reads and restores the server cursor without storing it
   });
   try {
     await page.press("Deployables");
-    await page.press("Website");
-    await page.press("List websites");
+    await page.press("Websites");
+    await page.at("records");
     await page.press("Next");
     await page.press("Second site");
     await page.at("record");
@@ -1630,14 +1666,16 @@ test("MI3 selects only the reviewed record fields for other campaign, branding a
     ["branding", "brandKitList", "kit", rows({ kitId: "chosen", name, revision: hidden })],
     ["fleet", "fleetMachines", "machine", rows({ machines: [{ agent: { ID: "chosen" }, name, owner: hidden }] })],
   ] as const) {
-    const app = summary(appID, "Tools");
     const list = {
       ...listTask,
+      id: operation + ".list",
       operation,
       subject: "item",
       effect: "List items.",
       channel: appID === "campaigns" ? "query" : "builtin",
     };
+    // A kind of the app's whose list is the reviewed list of these records.
+    const app = { ...summary(appID, "Tools"), kinds: [{ id: kind, name: "item", plural: "items", list: list.id }] };
     const page = navigatorAt({
       myApps: catalogue([app]),
       appForMe: (args) => described(app, args.recordId ? [list, offer("edit", kind)] : [list]),
@@ -1645,8 +1683,7 @@ test("MI3 selects only the reviewed record fields for other campaign, branding a
     });
     try {
       await page.press("Tools");
-      await page.press("Item");
-      await page.press("List items");
+      await page.press("Items");
       await page.at("records");
       ok(!page.host.textContent?.includes(hidden), "unreviewed fields for " + operation);
       await page.press(name);
@@ -1730,11 +1767,9 @@ function formSite(options: { save?: ApiAnswer; change?: (task: ReturnType<typeof
   }, undefined, options.start);
   const enter = async (edit = false) => {
     await page.press("Campaigns");
-    await page.press("Audience");
-    if (edit) {
-      await page.press("List audiences");
-      await page.press(data.name);
-    }
+    await page.press("Audiences");
+    await page.at("records");
+    if (edit) await page.press(data.name);
     await page.press(edit ? "Edit" : "Create");
   };
   const field = (name: string) =>
@@ -1770,7 +1805,7 @@ test("MI3 new form validates locally, keeps safe drafts across both Back control
     name.value = "Local readers";
     p.field("description").value = "First\nSecond";
     history.back();
-    await p.at("actions");
+    await p.at("records");
     await p.press("Create");
     await p.at("edit");
     same(p.field("name").value, "Local readers", "browser back lost draft");
@@ -1787,7 +1822,7 @@ test("MI3 new form validates locally, keeps safe drafts across both Back control
     await p.press("Review");
     await p.at("review");
     await p.press("Cancel");
-    await p.at("actions");
+    await p.at("records");
     await p.press("Create");
     await p.at("edit");
     same(p.field("name").value, "", "cancelled draft restored");
@@ -1863,7 +1898,7 @@ test("MI3 create generates one identifier, ignores repeat confirmation and route
       "no scoped return",
     );
     await p.press("Back");
-    await p.at("actions");
+    await p.at("records");
   } finally {
     await p.stop();
   }
@@ -1992,8 +2027,8 @@ test("MI3 Fleet rename uses the same form lifecycle with byte limits and no acco
   });
   try {
     await p.press("Fleet");
-    await p.press("Machine");
-    await p.press("List machines");
+    await p.press("Machines");
+    await p.at("records");
     await p.press("Current label");
     await p.press("Rename");
     await p.at("edit");
@@ -2024,7 +2059,7 @@ test("MI3 form keeps unfinished input exactly as typed until review and supports
     name.value = "In progress ";
     p.field("description").value = "One\n";
     await p.press("Back");
-    await p.at("actions");
+    await p.at("records");
     await p.press("Create");
     await p.at("edit");
     same(p.field("name").value, "In progress ", "trailing space lost");
@@ -2150,7 +2185,7 @@ test("MI3 late refusal after an access change cannot expose the previous draft",
 });
 
 // Fixtures for the shared data lifecycle tests.
-export { navigatorAt, pageAt, catalogue, campaigns, described, listTask, until, formSite, audienceList, audienceTask, summary, fieldInput, appOffer, NO_SESSION, USER };
+export { navigatorAt, pageAt, catalogue, campaigns, described, declared, listTask, until, formSite, audienceList, audienceTask, summary, fieldInput, appOffer, NO_SESSION, USER };
 
 test("MI5 apps compact choices present the declaration guidance", async () => {
   const p = formSite({
@@ -2354,8 +2389,8 @@ for (const lost of [false, true])
     });
     try {
       await page.press("Branding");
-      await page.press("Brand kit");
-      await page.press("List active kits");
+      await page.press("Brand kits");
+      await page.at("records");
       await page.press("Ocean");
       await page.press("Default");
       await until("confirm", () => !!page.find("Confirm"));
@@ -2551,8 +2586,7 @@ test("MI5 apps stale branding list rows cannot cross accounts", async () => {
   });
   try {
     await page.press("Branding");
-    await page.press("Brand kit");
-    await page.press("List active kits");
+    await page.press("Brand kits");
     await until("private rows excluded", () => ["problem", "records"].includes(page.host.dataset.step ?? ""));
     ok(!page.host.textContent!.includes("Private kit"), "disclosed another account's kit");
   } finally {
@@ -2723,7 +2757,7 @@ for (const width of [390, 1160])
       history.back();
       await p.at("edit");
       await p.press("Cancel");
-      await p.at("actions");
+      await p.at("records");
       await p.press("Create");
       await p.at("edit");
       p.field("name").value = "Second fixture name";

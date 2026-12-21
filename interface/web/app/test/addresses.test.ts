@@ -26,6 +26,7 @@ import {
   audienceTask,
   fieldInput,
   appOffer,
+  declared,
   NO_SESSION,
   USER,
 } from "./signedin.test";
@@ -51,6 +52,15 @@ const change = (intent: string) => ({
 const letters = ["a1", "a2", "a3"].map((id) => ({ id: "v1:campaigns:template:" + id, name: "Letter " + id, status: "draft" }));
 const links = { id: "campaigns.links", title: "Private links" };
 const share = { id: "campaigns.share", title: "Share this template" };
+// Campaigns' templates, drawn from their list, with a create and a change
+// with consequences, and a page of its own for the private links.
+const declaredCampaigns = {
+  ...campaigns,
+  kinds: [
+    { id: "template", name: "template", plural: "templates", list: listTask.id, create: ["change.create"], facts: ["change.discard"] },
+  ],
+  pages: [{ id: "links", name: "Links", workflows: [links.id] }],
+};
 const names: Record<string, string> = { self: "Example Organization", second: "Second Organization" };
 
 /** What the API knows: the session's account, the access scope, whether Campaigns is granted, and the person's accounts. */
@@ -64,9 +74,10 @@ const world = (): World => ({ session: "self", scope: stamp, allowed: true, memb
 
 /**
  * Campaigns with a list of templates, an action and a change with
- * consequences on the subject and on each template, and protected
- * workflows; Identity with the account switch. The page starts at the
- * address given, or on Home, with the welcome's loads when given.
+ * consequences on the kind and on each template, a page of a protected
+ * workflow, and a template's own protected workflow; Identity with the
+ * account switch on its page. The page starts at the address given, or on
+ * Home, with the welcome's loads when given.
  */
 function campaignsAt(w: World, at?: string, refreshes?: Result<Session>[], loads?: WelcomePort) {
   return navigatorAt(
@@ -83,12 +94,12 @@ function campaignsAt(w: World, at?: string, refreshes?: Result<Session>[], loads
         if (args.app === "identity") return described(identity, [switching], [], w.scope);
         return letters.some((l) => l.id.endsWith(":" + args.recordId))
           ? described(
-              campaigns,
+              declaredCampaigns,
               [listTask, change("create"), change("discard"), change("publish"), change("archive")],
               [links, share],
               w.scope,
             )
-          : described(campaigns, [listTask, change("create"), change("discard")], [links], w.scope);
+          : described(declaredCampaigns, [listTask, change("create"), change("discard")], [links], w.scope);
       },
       templatesForAccount: rows(...letters),
       accountSwitch: (args) => {
@@ -144,16 +155,18 @@ test("MI7 every Campaigns screen has its own address, a reload lands on it and B
   try {
     await p.press("Campaigns");
     await keep("app", "/apps/campaigns?account=self");
-    await p.press("Protected workflows");
-    await keep("workflows", "/apps/campaigns/~protected?account=self");
+    ok(!p.find("Protected workflows"), "a workflow on a page listed again");
+    await p.press("Links");
+    await keep("actions", "/apps/campaigns/links?account=self");
     await p.press("Private links");
-    await keep("workflow", "/apps/campaigns/~protected/campaigns.links?account=self");
+    await keep("workflow", "/apps/campaigns/links/campaigns.links?account=self");
     await p.press("Back");
-    await p.at("workflows");
+    await p.at("actions");
     await p.press("Back");
     await p.at("app");
-    await p.press("Template");
-    await keep("actions", "/apps/campaigns/template?account=self");
+    await p.press("Templates");
+    await keep("records", "/apps/campaigns/template?account=self");
+    ok(p.find("Letter a3") && p.find("Create"), "the kind's list and its create below it");
     await p.press("Create");
     await keep("task", "/apps/campaigns/template/change.create?account=self");
     await p.press("Back");
@@ -164,8 +177,7 @@ test("MI7 every Campaigns screen has its own address, a reload lands on it and B
     await p.press("Back");
     await p.at("consequences");
     await p.press("Back");
-    await p.press("List templates");
-    await keep("records", "/apps/campaigns/template/templatesForAccount.list?account=self");
+    await p.at("records");
     await p.press("Letter a1");
     await keep("record", "/apps/campaigns/template/a1?account=self");
     await p.press("Publish");
@@ -202,8 +214,7 @@ test("MI7 every Campaigns screen has its own address, a reload lands on it and B
     for (const [step, address] of [
       ["consequences", "/apps/campaigns/template/a1/~consequences?account=self"],
       ["record", "/apps/campaigns/template/a1?account=self"],
-      ["records", "/apps/campaigns/template/templatesForAccount.list?account=self"],
-      ["actions", "/apps/campaigns/template?account=self"],
+      ["records", "/apps/campaigns/template?account=self"],
       ["app", "/apps/campaigns?account=self"],
       ["home", "/"],
     ] as const) {
@@ -219,6 +230,8 @@ test("MI7 every Campaigns screen has its own address, a reload lands on it and B
 // Fleet settings read through a reviewed adapter, as directory details.
 const settingsRead = { ...appOffer("fleetSettings", "fleet settings", "read", "settings", [], "adapter"), adapter: "fleet.settings" };
 const fleet = summary("fleet", "Fleet");
+// Fleet's settings are on a page of their own.
+const fleetSettings = { ...fleet, pages: [{ id: "settings", name: "Fleet settings", tasks: [settingsRead.id] }] };
 
 test("MI7 measurement, owner settings and a read projection survive a reload", async () => {
   const owned = {
@@ -232,7 +245,7 @@ test("MI7 measurement, owner settings and a read projection survive a reload", a
   const answers: Record<string, ApiAnswer> = {
     myApps: catalogue([owned, fleet]),
     appForMe: (args) =>
-      args.app === "fleet" ? described(fleet, [settingsRead]) : described(owned, [ownerTask("transfer", "instance", true)]),
+      args.app === "fleet" ? described(fleetSettings, [settingsRead]) : described(owned, [ownerTask("transfer", "instance", true)]),
     fleetSettings: rows({ settings: { models: { small: ["model-a"] } } }),
   };
   const owner = async (body: Record<string, unknown>) =>
@@ -257,7 +270,7 @@ test("MI7 measurement, owner settings and a read projection survive a reload", a
     await p.press("Fleet settings");
     await p.press("View fleet settings");
     await p.at("details");
-    same(here(), "/apps/fleet/fleet%20settings/fleetSettings.read?account=self", "a read projection");
+    same(here(), "/apps/fleet/settings/fleetSettings.read?account=self", "a read projection");
     seen.push([here(), screen(p.host)]);
   } finally {
     await p.stop();
@@ -286,7 +299,12 @@ function guided(at?: string) {
           version: 1,
           scope: stamp,
           revision: stamp,
-          app: { ...campaigns, workflows: [], tasks: [listTask, audienceRows, audienceTask("new")] },
+          app: {
+            ...campaigns,
+            ...declared(campaigns, [listTask, audienceRows, audienceTask("new")]),
+            workflows: [],
+            tasks: [listTask, audienceRows, audienceTask("new")],
+          },
           guide: { revision: stamp, documented: false, goals: ["explore"], candidates: { explore: ["template", "audience"] } },
           views: [
             { task: "audiences.list", kind: "table", revision },
@@ -311,11 +329,11 @@ test("MI7 comparing layouts and explaining fields survive a reload", async () =>
     seen.push([here(), screen(p.host)]);
     await p.press("Back");
     await p.at("app");
-    await p.press("Audience");
-    await p.press("List audiences");
+    await p.press("Audiences");
+    await p.at("records");
     await p.press("Explain fields");
     await p.at("fields");
-    same(here(), "/apps/campaigns/audience/audiences.list/~explain?account=self", "explain");
+    same(here(), "/apps/campaigns/audience/~explain?account=self", "explain");
     seen.push([here(), screen(p.host)]);
   } finally {
     await p.stop();
@@ -376,7 +394,7 @@ function explaining(at: string, moved = false) {
           version: 1,
           scope: stamp,
           revision: stamp,
-          app: { ...campaigns, workflows: [], tasks: [listTask, audienceRows, ...own] },
+          app: { ...campaigns, ...declared(campaigns, [listTask, audienceRows]), workflows: [], tasks: [listTask, audienceRows, ...own] },
           views: [
             { task: "audiences.list", kind: "table", revision },
             ...own.map((t) => ({ task: t.id, kind: "record", revision })),
@@ -407,8 +425,8 @@ test("MI7 fields explained from an address lead up to what they explain, and go 
     await p.stop();
   }
   // Keeping the page or using the explanation leads up to the list, explained only when used.
-  const list = "/apps/campaigns/audience/audiences.list?account=self";
-  const explain = "/apps/campaigns/audience/audiences.list/~explain?account=self";
+  const list = "/apps/campaigns/audience?account=self";
+  const explain = "/apps/campaigns/audience/~explain?account=self";
   for (const choice of ["Keep current page", "Use for this visit"]) {
     p = explaining(explain);
     try {
@@ -439,20 +457,19 @@ test("MI7 fields explained from an address lead up to what they explain, and go 
 
 test("MI7 Back and Forward move between addresses, also across a reload", async () => {
   const w = world();
-  const subject = "/apps/campaigns/template?account=self";
-  const list = "/apps/campaigns/template/templatesForAccount.list?account=self";
+  const app = "/apps/campaigns?account=self";
+  const kind = "/apps/campaigns/template?account=self";
   const record = "/apps/campaigns/template/a2?account=self";
   let p = campaignsAt(w);
   try {
     await p.press("Campaigns");
-    await p.press("Template");
-    await p.press("List templates");
+    await p.press("Templates");
     await p.press("Letter a2");
     await p.at("record");
     same(here(), record, "the record");
     history.back();
     await p.at("records");
-    same(here(), list, "Back");
+    same(here(), kind, "Back");
     history.forward();
     await p.at("record");
     same(here(), record, "Forward");
@@ -462,13 +479,13 @@ test("MI7 Back and Forward move between addresses, also across a reload", async 
     await p.at("record");
     history.back();
     await p.at("records");
-    same(here(), list, "Back after a reload");
+    same(here(), kind, "Back after a reload");
     history.back();
-    await p.at("actions");
-    same(here(), subject, "Back again");
+    await p.at("app");
+    same(here(), app, "Back again");
     history.forward();
     await p.at("records");
-    same(here(), list, "Forward after a reload");
+    same(here(), kind, "Forward after a reload");
     history.forward();
     await p.at("record");
     same(here(), record, "Forward again");
@@ -664,13 +681,15 @@ test("MI7 a forbidden record and a missing one get the same answer, with a way H
     "/apps/campaigns/template/a1/nosuch.task?account=self",
     "/apps/campaigns/template/a1/change.publish/more?account=self",
     // Fields are explained only of what the address would open: a record's
-    // own task, or a reviewed list of its subject, with fields offered.
+    // own task, or a kind's reviewed list, with fields offered.
     "/apps/campaigns/template/zz9/templateById.read/~explain?account=self",
     "/apps/campaigns/template/locked/templateById.read/~explain?account=self",
     "/apps/campaigns/template/a1/nosuch.read/~explain?account=self",
     "/apps/campaigns/audience/zz9/audiences.list/~explain?account=self",
     "/apps/campaigns/template/templatesForAccount.list/~explain?account=self",
     "/apps/campaigns/template/audiences.list/~explain?account=self",
+    "/apps/campaigns/nosuch/~explain?account=self",
+    "/apps/campaigns/template/a1/~explain?account=self",
   ]) {
     const p = opened(address);
     try {
@@ -716,8 +735,7 @@ test("MI7 typed text, tokens and email addresses never reach an address or a his
     written.concat(location.href, JSON.stringify(history.state)).filter((x) => /Marker|@|access-1|Summer/.test(x));
   try {
     await p.press("Campaigns");
-    await p.press("Audience");
-    await p.press("List audiences");
+    await p.press("Audiences");
     await p.at("records");
     p.field("filter").value = "Marker filter 0731";
     await p.press("Filter");
@@ -740,8 +758,6 @@ test("MI7 typed text, tokens and email addresses never reach an address or a his
     await p.at("record");
     await p.press("Back");
     await p.at("records");
-    await p.press("Back");
-    await p.at("actions");
     await p.press("Create");
     await p.at("edit");
     p.field("name").value = "Marker created 0731";
@@ -835,16 +851,18 @@ test("MI7 Back from another of the page's screens to a workspace address opens t
 
 test("MI7 a pairing code and an invitation are drawn at their parent's address", async () => {
   const pairing = { id: "fleet.pair", title: "Pair a machine with a one-use code" };
+  // Fleet's pairing is on a page of its own.
+  const pairs = { ...fleet, pages: [{ id: "pair", name: "Pairing", workflows: [pairing.id] }] };
   const answers: Record<string, ApiAnswer> = {
     myApps: catalogue([fleet]),
-    appForMe: described(fleet, [], [pairing]),
+    appForMe: described(pairs, [], [pairing]),
     fleetPairCode: rows({ code: "QWERTY23" }),
   };
-  const workflow = "/apps/fleet/~protected/fleet.pair?account=self";
+  const workflow = "/apps/fleet/pair/fleet.pair?account=self";
   let p = navigatorAt(answers);
   try {
     await p.press("Fleet");
-    await p.press("Protected workflows");
+    await p.press("Pairing");
     await p.press("Pair a machine with a one-use code");
     await p.at("pair");
     same(here(), workflow, "the workflow's address");

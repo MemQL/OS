@@ -48,21 +48,21 @@ function valid(value: unknown): value is Offer {
   );
 }
 
-// A proposal moves one whole subject to the first ordinary group slot.
-// Special entries stay pinned. Reuse the original choice objects unchanged.
+// A proposal moves the kinds and pages that hold one subject's tasks to the
+// first slots of those that can move. Every other entry stays pinned. Reuse
+// the original choice objects unchanged.
 function ordered(items: Choice[], subject: string, offer: Offer) {
   const movable = new Set(offer.goals.flatMap((goal) => offer.candidates[goal]!));
-  const groups = items.filter(
-    (c) => movable.has(c.target.subject ?? "") && c.key.startsWith("group:") && c.key === "group:" + c.target.subject,
-  );
-  const matches = groups.filter((c) => c.target.subject === subject);
-  if (matches.length !== 1 || groups.length < 2) return;
-  const queue = [matches[0]!, ...groups.filter((c) => c !== matches[0])];
+  const groups = items.filter((c) => c.subjects?.some((s) => movable.has(s)));
+  const matches = groups.filter((c) => c.subjects!.includes(subject));
+  if (!matches.length || groups.length < 2) return;
+  const queue = [...matches, ...groups.filter((c) => !matches.includes(c))];
   return items.map((c) => (groups.includes(c) ? queue.shift()! : c));
 }
 
-// Decorate ordinary group links only. Keep every count, destination and
-// accessible action label. Workflow links stay in their original slots.
+// Decorate the kinds and pages that hold tasks only, each by the one
+// presented subject it holds. Keep every count, destination and accessible
+// action label. Pages of workflows alone stay in their original slots.
 function explain(items: Choice[], offer: Offer, value: unknown) {
   const p = value as Presentation;
   const text = (v: unknown) => typeof v === "string" && /^[A-Za-z][A-Za-z ,.’'-]{0,119}$/.test(v);
@@ -91,9 +91,10 @@ function explain(items: Choice[], offer: Offer, value: unknown) {
       return;
     entries.set(g.subject, g);
   }
-  const slots = items.filter((c) => c.key === "group:" + c.target.subject && entries.has(c.target.subject!));
-  if (slots.length !== entries.size || new Set(slots.map((c) => c.key)).size !== slots.length) return;
-  const entry = (c: Choice) => entries.get(c.target.subject!)!;
+  const held = (c: Choice) => c.subjects?.filter((s) => entries.has(s)) ?? [];
+  const slots = items.filter((c) => held(c).length);
+  if (slots.some((c) => held(c).length > 1) || new Set(slots.flatMap(held)).size !== entries.size) return;
+  const entry = (c: Choice) => entries.get(held(c)[0]!)!;
   const labels = [...new Set(slots.map((c) => entry(c).group))];
   const sorted = labels.flatMap((label) => slots.filter((c) => entry(c).group === label));
   const facts: [string, string][] = [];
@@ -315,13 +316,13 @@ export function compare(
         controls: [["keep", "Keep current layout"]],
         choose: back,
       });
-    const group = items.find((c) => c.key === "group:" + subject)!;
+    const group = items.filter((c) => c.subjects?.includes(subject)).map((c) => c.label);
     show(
       (only ? "Only one group matches. " : "Fleet suggests this order. ") +
         "For “" +
         goals.get(goal) +
         "”, start with " +
-        group.label +
+        group.join(" and ") +
         ". This replaces any preview for this app. All actions and checks stay the same.",
       {
         facts: [

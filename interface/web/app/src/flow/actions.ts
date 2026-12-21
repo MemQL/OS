@@ -2,7 +2,7 @@ import type { Action, Step } from "../view";
 // Only reviewed record adapters read data. The editor has its own exact
 // input and output contracts. Neither path evaluates a supplied operation.
 import type { ApiPort } from "../ports";
-import type { Choice, Description, Page, RecordRef, Target, Task } from "./destinations";
+import type { Choice, Description, Kind, Page, RecordRef, Target, Task } from "./destinations";
 import { DataManager } from "./data";
 export { DataManager };
 import { edit as form, type EditorHost } from "./editor";
@@ -54,20 +54,39 @@ function picker(app: string, t: Task) {
   return t.intent === "list" && known?.channel === t.channel ? known : undefined;
 }
 
-// An address names a record by its kind and a list as an action: find the
-// reviewed list this offer reads them from.
+// The kind or page of the answer that holds a task, or the page a workflow
+// is on: the first to name it.
+function holder(a: Description, id: string, flow?: boolean) {
+  return (
+    flow
+      ? a.pages?.find((p) => p.workflows?.includes(id))
+      : (a.kinds?.find((k) => [k.list, k.read, ...(k.create ?? []), ...(k.facts ?? [])].includes(id)) ??
+        a.pages?.find((p) => p.tasks?.includes(id)))
+  )?.id;
+}
+
+// The list a kind's screen draws: the kind's own, offered, and read by a
+// reviewed adapter that names the kind's records.
+function listOf(a: Description, k?: Kind) {
+  const t = k && a.tasks.find((t) => t.id === k.list);
+  return t && picker(a.id, t)?.kind === k!.id ? t.id : undefined;
+}
+
+// An address names a kind or page, and a record by its kind: find them in
+// the answer, with the list the kind is drawn from. A kind's list has no
+// address of its own, and a record none without its kind's list.
 export function located(a: Description, t: Target): Target | undefined {
-  const r = t.record;
-  const x = a.tasks.find((x) =>
-    r ? picker(a.id, x)?.kind === r.recordType : x.id === t.task && x.subject === t.subject && picker(a.id, x),
-  );
-  return r ? x && { ...t, subject: x.subject, list: x.id } : x ? { ...t, task: undefined, list: x.id } : t;
+  const place = t.place ?? (t.task && !t.protected ? holder(a, t.task) : undefined);
+  const k = a.kinds?.find((k) => k.id === place);
+  const list = listOf(a, k);
+  if ((t.record && !list) || (t.task && t.task === list) || (place && !k && !a.pages?.some((p) => p.id === place))) return;
+  return { ...t, place, list };
 }
 
 function observedOperation(app: Description, target: Target) {
-  const t = app.tasks.find((t) => t.id === target.list && t.subject === target.subject);
+  const t = app.tasks.find((t) => t.id === target.list);
   const adapter = t && picker(app.id, t);
-  if (!adapter || !t) throw Error();
+  if (!adapter || adapter.kind !== target.place || !t) throw Error();
   return adapter.observe ? t.operation : undefined;
 }
 
@@ -80,9 +99,9 @@ async function records(
   signal: AbortSignal,
   after?: string,
 ) {
-  const task = app.tasks.find((t) => t.id === target.list && t.subject === target.subject);
+  const task = app.tasks.find((t) => t.id === target.list);
   const spec = task && picker(app.id, task);
-  if (!task || !spec) throw new Error();
+  if (!task || !spec || spec.kind !== target.place) throw new Error();
   const args: Record<string, string> = {};
   if (spec.kind !== "machine") {
     const accounts = await api.call("myAccounts", undefined, signal);
@@ -177,22 +196,37 @@ function taskTitle(t: Task) {
 }
 
 // Build each destination from today's offer. A removed task cannot be
-// restored from an old menu, even with an unchanged account.
+// restored from an old menu, even with an unchanged account. The app's
+// screen lists its kinds and pages; a kind's screen is its list, with its
+// other tasks below, or else its tasks; a page shows its tasks and
+// workflows; a record shows its own.
 export function destination(a: Description, target: Target, selected?: Description): Page | undefined {
-  const { subject, record, task, sensitive } = target;
+  const { place, record, task, sensitive } = target;
   const path = "Home / " + a.name;
   const here = selected ?? a;
-  if (target.list && !a.tasks.some((t) => t.id === target.list && t.subject === subject && picker(a.id, t))) return;
+  const kind = a.kinds?.find((k) => k.id === place);
+  const list = listOf(a, kind);
+  const named = kind ? title(record ? kind.name : kind.plural) : a.pages?.find((p) => p.id === place)?.name;
+  if ((target.list && target.list !== list) || (place && !named)) return;
   const allTasks = selected ? here.tasks.filter((t) => !a.tasks.some((base) => base.id === t.id)) : a.tasks;
   // Identity owns execution. Never expose those operations as generic tasks.
   const tasks = allTasks.filter((t) => t.channel !== "identity" || t.operation !== "ownership");
   const workflows = selected
     ? here.workflows.filter((w) => !a.workflows.some((base) => base.id === w.id))
     : a.workflows;
+  // A record's own workflows are its group. Any other is on its page, and
+  // only one on no page is in the app's group.
+  const flows = record ? workflows : workflows.filter((w) => holder(a, w.id, true) === place);
+  const item = (w: { id: string; title: string }): Choice => ({
+    key: w.id,
+    label: w.title,
+    mark: "Protected",
+    target: { ...target, task: w.id },
+  });
   if (target.protected) {
     const title = "Protected workflows";
     if (task) {
-      const w = workflows.find((w) => w.id === task);
+      const w = flows.find((w) => w.id === task);
       return (
         w && {
           step: "workflow",
@@ -202,19 +236,7 @@ export function destination(a: Description, target: Target, selected?: Descripti
         }
       );
     }
-    return workflows.length
-      ? {
-          step: "workflows",
-          title,
-          path,
-          choices: workflows.map((w) => ({
-            key: w.id,
-            label: w.title,
-            mark: "Protected",
-            target: { ...target, task: w.id },
-          })),
-        }
-      : undefined;
+    return flows.length ? { step: "workflows", title, path, choices: flows.map(item) } : undefined;
   }
   const protectedEntry: Choice = {
     key: "protected",
@@ -222,23 +244,28 @@ export function destination(a: Description, target: Target, selected?: Descripti
     note: "These actions have their own access checks.",
     target: { ...target, protected: true },
   };
-  if (!subject) {
-    const groups = new Map<string, number>();
-    for (const t of tasks) groups.set(t.subject, (groups.get(t.subject) ?? 0) + 1);
-    const choices: Choice[] = [...groups].map(([s, count]) => ({
-      key: "group:" + s,
-      label: title(s),
-      note: count === 1 ? "1 action" : count + " actions",
-      target: { ...target, subject: s },
-    }));
+  if (!place) {
+    const choices: Choice[] = [];
     if (a.id === "identity" && a.ownerRevision && !selected)
-      choices.unshift({
+      choices.push({
         key: "settings",
         label: "Ownership",
         note: "Review owner roles and invitations.",
         target: { app: a.id, ownership: true },
       });
-    if (workflows.length) choices.push(protectedEntry);
+    for (const p of [...(a.kinds ?? []), ...(a.pages ?? [])]) {
+      const own = tasks.filter((t) => holder(a, t.id) === p.id);
+      const count = own.length + workflows.filter((w) => holder(a, w.id, true) === p.id).length;
+      if (count)
+        choices.push({
+          key: "place:" + p.id,
+          label: "plural" in p ? title(p.plural) : p.name,
+          note: count === 1 ? "1 action" : count + " actions",
+          subjects: [...new Set(own.map((t) => t.subject))],
+          target: { app: a.id, place: p.id, list: listOf(a, p as Kind) },
+        });
+    }
+    if (flows.length) choices.push(protectedEntry);
     const page: Page = { step: "app", title: a.name, lead: a.purpose, path: "Home / Apps", choices };
     if (!choices.length) {
       page.lead += " A selection is required before any actions are available.";
@@ -246,12 +273,19 @@ export function destination(a: Description, target: Target, selected?: Descripti
     }
     return page;
   }
-  const topic = title(subject);
-  const context = path + " / " + topic + (target.recordLabel ? " / " + target.recordLabel : "");
-  const available = tasks.filter((t) => record || t.subject === subject);
+  const context = path + " / " + named + (target.recordLabel ? " / " + target.recordLabel : "");
+  const available = tasks.filter((t) => record || holder(a, t.id) === place);
   const filtered = available.filter((t) => consequence(t) === !!sensitive);
   if (task) {
-    const action = filtered.find((t) => t.id === task);
+    const w = !record && !sensitive && flows.find((w) => w.id === task);
+    if (w)
+      return {
+        step: "workflow",
+        title: w.title,
+        path: context,
+        lead: "This action is not done on this page. You can review its purpose here.",
+      };
+    const action = filtered.find((t) => t.id === task && t.id !== list);
     if (!action) return;
     return {
       step: "task",
@@ -269,8 +303,8 @@ export function destination(a: Description, target: Target, selected?: Descripti
     editor: !!contract({ ...target, task: t.id }, here),
     label: taskTitle(t),
     mark: kinds(t),
-    note: t.intent === "list" && picker(a.id, t) ? undefined : t.effect,
-    target: picker(a.id, t) ? { ...target, list: t.id } : { ...target, task: t.id },
+    note: t.id === list ? undefined : t.effect,
+    target: t.id === list ? { ...target, list } : { ...target, task: t.id },
   }));
   const careful = available.filter(consequence);
   if (!sensitive && careful.length)
@@ -280,20 +314,29 @@ export function destination(a: Description, target: Target, selected?: Descripti
       note: careful.length === 1 ? careful[0]!.effect : "Review each change and its effects before continuing.",
       target: { ...target, sensitive: true },
     });
-  if (record && workflows.length && !sensitive) choices.push(protectedEntry);
+  if (record && flows.length && !sensitive) choices.push(protectedEntry);
+  if (!record && !sensitive) choices.push(...flows.map(item));
+  // A kind drawn from its list opens on it, with the kind's other tasks below.
+  if (target.list && !record && !sensitive)
+    return {
+      step: "records",
+      title: "Select " + (/^[aeiou]/i.test(kind!.name) ? "an " : "a ") + kind!.name,
+      path,
+      more: choices.filter((c) => c.key !== "action:" + list),
+    };
   if (!choices.length)
     return record && !sensitive
       ? {
           step: "record",
-          title: topic,
+          title: named!,
           path,
           lead: "There are no actions available for this selection. Go back to choose another.",
         }
       : undefined;
   return {
     step: sensitive ? "consequences" : record ? "record" : "actions",
-    title: sensitive ? "Changes with consequences" : (target.recordLabel ?? topic),
-    path: sensitive ? context : record ? path + " / " + topic : path,
+    title: sensitive ? "Changes with consequences" : (target.recordLabel ?? named!),
+    path: sensitive ? context : record ? path + " / " + named : path,
     choices,
   };
 }
@@ -377,7 +420,7 @@ export function observeRecords(
           if (!checked || checked.revision !== current.revision || observedOperation(checked, target) !== operation)
             return view.denied();
           // A changed offer redraws the same rows.
-          const snapshot = JSON.stringify([result, checked.views]);
+          const snapshot = JSON.stringify([result, checked.views, checked.kinds]);
           if (last === snapshot) return;
           view.show(result.choices, result.next, checked);
           last = snapshot;
@@ -467,7 +510,10 @@ export function collection(
   if (page.step === "records") {
     actions.push(button("refresh", "Refresh"));
   }
-  const items = choices?.map((c, i) => ({
+  // A kind's other tasks follow its list, outside its filter and pages.
+  const shown = page.more ? [...(choices ?? []), ...page.more] : choices;
+  if (page.more?.length && !choices?.length) step.lead = step.collection?.empty;
+  const items = shown?.map((c, i) => ({
     id: String(i),
     label: c.label,
     note: c.note,
@@ -482,7 +528,7 @@ export function collection(
             : "Open",
     },
   }));
-  return { choices, matched, start, items };
+  return { choices: shown, matched, start, items };
 }
 
 export function listProblem(problem: Page, reason?: string): Page {
@@ -541,6 +587,9 @@ export async function describe(
   if (scope !== now) return;
   const a = row.app as Description;
   const workflows = a?.workflows ?? [];
+  const kinds = a?.kinds ?? [];
+  const pages = a?.pages ?? [];
+  const names = (x: unknown) => x === undefined || (Array.isArray(x) && x.every(text));
   if (
     !summary(a) ||
     a.id !== app ||
@@ -549,9 +598,16 @@ export async function describe(
     !a.tasks.every((t) => t && [t.id, t.subject, t.effect, t.intent, t.operation, t.channel].every(text)) ||
     !workflows.every((w) => w && text(w.id) && w.id.startsWith(app + ".") && text(w.title)) ||
     !distinct(a.tasks) ||
-    !distinct(workflows)
+    !distinct(workflows) ||
+    // A kind and a page share the app's addresses: each has its own identifier.
+    !Array.isArray(kinds) ||
+    !Array.isArray(pages) ||
+    ![...kinds, ...pages].every((p) => p && valid(p.id) && text(p.name)) ||
+    !kinds.every((k) => text(k.plural) && names(k.create) && names(k.facts)) ||
+    !pages.every((p) => names(p.tasks) && names(p.workflows)) ||
+    !distinct([...kinds, ...pages])
   )
     throw new Error();
   // Never keep input defaults, proofs, fixed operands or the raw response in history.
-  return { ...a, workflows, revision: row.revision as string, guide: row.guide, views: row.views };
+  return { ...a, workflows, kinds, pages, revision: row.revision as string, guide: row.guide, views: row.views };
 }

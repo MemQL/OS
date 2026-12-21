@@ -44,7 +44,8 @@ async function verify() {
   });
   try {
     await press("Campaigns");
-    await press("Audience");
+    await press("Audiences");
+    await at("records");
     await press("Create");
     await at("edit");
     const initial = 'Local "sample" · café';
@@ -68,7 +69,6 @@ async function verify() {
     await at("record");
     if (!host.textContent?.includes("Updated sample")) throw Error();
     await press("Back");
-    await press("List audiences");
     await at("records");
     phase = "second writer";
     const saved = await port.call("campaignSaveAudience", {

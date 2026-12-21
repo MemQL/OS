@@ -2,7 +2,7 @@
 // history as other generated steps.
 import { test, ok, same } from "./harness";
 import { later, rows, settled, type ApiAnswer } from "./fakes";
-import { navigatorAt, catalogue, campaigns, stamp, listTask, until } from "./signedin.test";
+import { navigatorAt, catalogue, campaigns, declared, stamp, listTask, until } from "./signedin.test";
 
 function guideFixture(result: ApiAnswer, enabled = true, documented = false) {
   let revision = stamp;
@@ -14,7 +14,7 @@ function guideFixture(result: ApiAnswer, enabled = true, documented = false) {
         version: 1,
         scope: stamp,
         revision,
-        app: { ...campaigns, tasks, workflows: [{ id: "campaigns.links", title: "Private links" }] },
+        app: { ...campaigns, ...declared(campaigns, tasks), tasks, workflows: [{ id: "campaigns.links", title: "Private links" }] },
         guide: enabled
           ? { revision, documented, goals: ["explore"], candidates: { explore: ["template", "audience"] } }
           : undefined,
@@ -46,7 +46,7 @@ for (const width of [390, 1160])
       const base = p.order();
       const appearance = () => [p.host.dataset.density, p.host.dataset.mode];
       const chosen = appearance();
-      same(base[0], "Template", "default first");
+      same(base[0], "Templates", "default first");
       ok(!p.api.calls.some((x) => x.includes("interfaceGuide")), "no silent inference");
       await p.press("Compare layouts");
       await p.press("Explore the app");
@@ -66,8 +66,8 @@ for (const width of [390, 1160])
       await p.at("app");
       same(p.order(), [base[1], base[0], base[2]], "groups moved intact and private entry pinned");
       same(appearance(), chosen, "saved visual preferences");
-      await p.press("Audience");
-      await p.at("actions");
+      await p.press("Audiences");
+      await p.at("records");
       await p.press("Back");
       await p.at("app");
       same(p.order()[0], base[1], "return without inference");
@@ -106,7 +106,7 @@ test("MI6 guide cannot appear without an offer or survive a changed revision", a
     p.change();
     await p.press("Use for this visit");
     await p.at("app");
-    same(p.order()[0], "Template", "stale result");
+    same(p.order()[0], "Templates", "stale result");
     ok(!p.find("Restore original order"), "not accepted");
   } finally {
     await p.stop();
@@ -128,7 +128,7 @@ for (const [label, outcome] of [
       ok(!p.find("Use for this visit") && !p.host.textContent?.includes("untrusted"), "untrusted suggestion");
       await p.press("Back");
       await p.at("app");
-      same(p.order()[0], "Template", "baseline available");
+      same(p.order()[0], "Templates", "baseline available");
     } finally {
       await p.stop();
     }
@@ -158,7 +158,7 @@ test("MI6 guide cancels outstanding work when leaving and ignores a late result"
     pending.answer(rows({ state: "suggested", subject: "audience" }));
     await settled();
     same(cancels, 1, "cancelled once");
-    same(p.order()[0], "Template", "no late change");
+    same(p.order()[0], "Templates", "no late change");
     ok(!p.find("Use for this visit"), "no stale preview");
   } finally {
     await p.stop();
@@ -194,6 +194,7 @@ test("MI6 guide single choice uses a checked rule with no inference request", as
       revision: stamp,
       app: {
         ...campaigns,
+        ...declared(campaigns, [listTask, { ...listTask, id: "delivery.check", intent: "check", subject: "delivery" }]),
         tasks: [
           listTask,
           {
@@ -324,8 +325,8 @@ for (const [width, component] of [
         "pinned controls",
       );
       same(style(), before, "user appearance");
-      await p.press("Audience");
-      await p.at("actions");
+      await p.press("Audiences");
+      await p.at("records");
       ok(!p.host.textContent!.includes("Messages and recipients"), "presentation leaked to next step");
       await p.press("Back");
       await p.at("app");
@@ -379,6 +380,7 @@ test("MI6 docs invalidate acceptance on preference or grant change", async () =>
 test("MI6 docs group related actions without changing their targets", async () => {
   const names = ["template", "audience", "delivery", "journey", "sender"];
   const groups = ["Messages", "People", "Delivery", "Messages", "People"];
+  const tasks = names.map((subject) => ({ ...listTask, subject, id: subject + ".list", operation: subject }));
   const p = navigatorAt({
     myApps: catalogue([campaigns]),
     appForMe: () =>
@@ -388,7 +390,8 @@ test("MI6 docs group related actions without changing their targets", async () =
         revision: stamp,
         app: {
           ...campaigns,
-          tasks: names.map((subject) => ({ ...listTask, subject, id: subject + ".list", operation: subject })),
+          ...declared(campaigns, tasks),
+          tasks,
           workflows: [{ id: "campaigns.links", title: "Private links" }],
         },
         guide: { documented: true, revision: stamp, goals: ["explore"], candidates: { explore: names } },
@@ -422,7 +425,7 @@ test("MI6 docs group related actions without changing their targets", async () =
       );
     }
     same(rendered.at(-1), original.at(-1), "private entry");
-    await p.press("Journey");
+    await p.press("Journeys");
     await p.at("actions");
     ok(p.host.textContent!.includes("Journey"), "unchanged destination");
   } finally {

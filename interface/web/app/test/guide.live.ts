@@ -60,7 +60,9 @@ async function verify() {
     if (!host.textContent?.includes("Fleet suggests this order")) throw Error();
     await press("Use for this visit");
     await at("app");
-    if (!host.querySelector("li[data-item]")?.textContent?.includes("Machine")) throw Error();
+    // The suggested settings take the machines' place, and the machines the next.
+    const first = [...host.querySelectorAll("li[data-item]")].map((el) => el.textContent);
+    if (!first[0]?.includes("Fleet settings") || !first[1]?.includes("Machines")) throw Error();
     await press("Restore original order");
     await wait("order restored", () => !host.textContent?.includes("Restore original order"));
     const defaultPage = host.textContent;
@@ -88,7 +90,11 @@ async function verify() {
     const before = style();
     const labels = () => [...host.querySelectorAll("li[data-item]")].map((el) => el.textContent);
     const base = labels();
-    if (!base.some((s) => s?.includes("Profile")) || base.some((s) => s?.includes("Preferences"))) throw Error();
+    // Profile leads, and Preferences is further down the same eight.
+    const slot = (list: (string | null)[], name: string) => list.findIndex((s) => !!s?.includes(name));
+    const profile = slot(base, "Profile"),
+      preferences = slot(base, "Preferences");
+    if (profile !== 0 || preferences <= profile) throw Error();
     await press("Compare layouts");
     await press("Check settings");
     await wait("guide ready", () => !!host.textContent?.includes("Suggested order"));
@@ -99,10 +105,12 @@ async function verify() {
     layout();
     phase = "suggestion";
     const after = labels();
+    // Preferences takes Profile's place and Profile its; nothing else moves.
     if (
       style() !== before ||
-      !after.some((s) => s?.includes("Preferences")) ||
-      base.some((v, i) => !v?.includes("Profile") && v !== after[i])
+      slot(after, "Preferences") !== profile ||
+      slot(after, "Profile") !== preferences ||
+      base.some((v, i) => i !== profile && i !== preferences && v !== after[i])
     )
       throw Error();
     await press("Preferences");

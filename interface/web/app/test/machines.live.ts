@@ -59,7 +59,9 @@ async function verify() {
   });
   try {
     await press("Fleet");
-    await press("Protected workflows");
+    // The page of the pairing workflow, then the workflow on it.
+    await press("Pair a machine with a one-use code");
+    await at("actions");
     await press("Pair a machine with a one-use code");
     await at("pair");
     await press("Get a code");
@@ -69,7 +71,7 @@ async function verify() {
     const code = [...host.querySelectorAll("dd")].map((d) => d.textContent ?? "").find((v) => /^[A-Z2-7]{8}$/.test(v));
     if (!code) throw Error();
     await press("Done");
-    await at("workflows");
+    await at("actions");
     phase = "code kept";
     if (host.textContent?.includes(code)) throw Error();
     await press("Back");
@@ -80,8 +82,8 @@ async function verify() {
     if (!host.textContent?.includes("Small models") || !host.textContent?.includes("Per person")) throw Error();
     await press("Back");
     await press("Back");
-    await press("Machine");
-    await press("List machines visible");
+    await press("Machines");
+    await at("records");
     await press("test worker");
     await press("Changes with consequences");
     await press("Pause");

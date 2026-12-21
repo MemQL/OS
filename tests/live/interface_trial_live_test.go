@@ -293,7 +293,7 @@ func standInModel(w http.ResponseWriter, r *http.Request) {
 		case strings.Contains(first, "documented menu"):
 			data = `{"heading":"topics","explanation":"detail","grouping":"activity","component":"facts"}`
 		case strings.Contains(first, "starting group"):
-			data = `{"edit":"g1"}`
+			data = `{"edit":"g0"}`
 		case strings.Contains(first, "documentation for each permitted field"):
 			data = `{"explanation":"detail","values":"each","component":"notes"}`
 		case strings.Contains(first, "Choose exactly one edit") && strings.Contains(last, "Classic"):

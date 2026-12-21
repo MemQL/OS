@@ -56,7 +56,8 @@ func TestFleetMachineLive(t *testing.T) {
 				if strings.Contains(req.Messages[1].Content, "ownership") || strings.Contains(req.Messages[1].Content, "primaryEmail") || strings.Contains(req.Messages[1].Content, "evergreen") {
 					t.Error("private model input")
 				}
-				data = `{"edit":"g1"}`
+				// The settings, which Fleet's screen lists after its machines.
+				data = `{"edit":"g0"}`
 			}
 			if len(req.Messages) == 2 && strings.Contains(req.Messages[0].Content, "documentation for each permitted field") {
 				if strings.Contains(req.Messages[1].Content, fieldRecord) || strings.Contains(req.Messages[1].Content, fieldName) {
@@ -255,7 +256,7 @@ func runMachine(t *testing.T, runtime string, battery, simulateDelay bool, inspe
 					if r["state"] == "waiting" {
 						return false
 					}
-					if r["state"] != "suggested" || r["subject"] != "machine" {
+					if r["state"] != "suggested" || r["subject"] != "fleet settings" {
 						t.Fatal("invalid suggestion", r["state"])
 					}
 					return true

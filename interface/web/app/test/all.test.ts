@@ -64,6 +64,8 @@ await fetch("/result", {
   body: JSON.stringify({ results }),
 });
 import "./ownership.test";
+// The kinds and pages of an app, walked by their addresses.
+import "./places.test";
 // Last: the addresses' walks, reloads and returns first wait until the
 // browser allows their history changes, and nothing after them waits.
 import "./address.test";

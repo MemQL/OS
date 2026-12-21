@@ -46,6 +46,9 @@ const report = () =>
   fetch("/written", { method: "POST", body: JSON.stringify(entries().flatMap((w) => [w, decoded(w)])) });
 const here = () => location.pathname + location.search;
 const record = "/apps/campaigns/audience/row150?account=self";
+// The audiences' own screen, their list, and the page of the app's delivery check.
+const kind = "/apps/campaigns/audience?account=self";
+const delivery = "/apps/campaigns/delivery?account=self";
 const place = {
   get pathname() {
     return location.pathname;
@@ -144,8 +147,12 @@ async function press(name: string, stage = name) {
   button.focus();
   button.click();
 }
+// The records listed: the kind's other tasks, below them, open no record.
 const labels = () =>
-  [...host.querySelectorAll("li[data-item] button")].map((b) => b.getAttribute("aria-label")?.split(": ").at(-1) ?? "");
+  [...host.querySelectorAll("li[data-item] button")]
+    .map((b) => b.getAttribute("aria-label") ?? "")
+    .filter((label) => label.startsWith("Open: "))
+    .map((label) => label.slice("Open: ".length));
 async function move(name: string, stage: string) {
   const previous = host.querySelector('input[name="filter"]');
   await press(name, stage);
@@ -169,8 +176,7 @@ async function address() {
   const page = startSignedIn(host, place, SESSION, () => {}, ports);
   try {
     await press("Campaigns", "address");
-    await press("Audience", "address");
-    await press("List audiences", "address");
+    await press("Audiences", "address");
     await press("Audience 150", "address");
     await wait("address", () => host.dataset.step === "record" && here() === record);
   } finally {
@@ -202,27 +208,36 @@ async function landed() {
     await press("Cancel", "reload");
     await wait("reload", () => host.dataset.step === "record" && here() === record);
     await press("Back", "parent");
-    await wait(
-      "parent",
-      () => host.dataset.step === "records" && here() === "/apps/campaigns/audience/audiences.list?account=self",
-    );
-    check("parent", labels()[0] === "Audience 150" && !find("Previous"));
+    await wait("parent", () => host.dataset.step === "records" && here() === kind);
+    check("parent", labels()[0] === "Audience 150" && !find("Previous") && !!find("Create"));
     await press("Back", "parent");
-    await wait("parent", () => !!find("List audiences") && here() === "/apps/campaigns/audience?account=self");
-    await press("Back", "parent");
-    await wait("parent", () => !!find("Audience") && here() === "/apps/campaigns?account=self");
+    await wait("parent", () => !!find("Audiences") && !!find("Delivery") && here() === "/apps/campaigns?account=self");
     await press("Back", "parent");
     await wait("parent", () => host.dataset.step === "home" && here() === "/");
   } finally {
     page.stop();
   }
+  // A kind's list and a page each open at their own address, as in a new tab.
+  for (const [stage, address, ready] of [
+    ["kind address", kind, () => host.dataset.step === "records" && labels()[0] === "Audience 150" && !!find("Create")],
+    ["page address", delivery, () => host.dataset.step === "actions" && !!find("Check") && !find("Audience 150")],
+  ] as const) {
+    history.replaceState(null, "", address);
+    const opened = startSignedIn(host, place, SESSION, () => {}, ports);
+    try {
+      await wait(stage, () => ready() && here() === address);
+      layout();
+    } finally {
+      opened.stop();
+    }
+  }
+  history.replaceState(null, "", "/");
 }
 async function verify() {
   const page = startSignedIn(host, { pathname: "/", hash: "", replace: () => {} }, SESSION, () => {}, ports);
   try {
     await press("Campaigns");
-    await press("Audience");
-    await press("List audiences");
+    await press("Audiences");
     await at("records");
     layout();
     check("first", labels().length === 8 && labels()[0] === "Audience 150" && !find("Previous"));
@@ -363,8 +378,7 @@ async function verify() {
     // Re-enter as a reader. Hold the next authorized list reply while
     // membership is removed. It must never paint over the new scope.
     await press("Campaigns");
-    await press("Audience");
-    await press("List audiences");
+    await press("Audiences");
     await at("records");
     check("permission", !!find("Updated audience"));
     revokeOnRead = true;
@@ -398,13 +412,13 @@ async function remainingPickers() {
     const end = start + 50;
     return { records: sample.slice(start, end), next: end < sample.length ? "page" + end : undefined };
   };
-  for (const [id, operation] of [
-    ["campaigns", "templatesForAccount"],
-    ["campaigns", "journeys"],
-    ["campaigns", "senderIdentitiesForAccount"],
-    ["deployables", "deployableInventory"],
-    ["fleet", "fleetMachines"],
-    ["branding", "brandKitList"],
+  for (const [id, operation, kind] of [
+    ["campaigns", "templatesForAccount", "template"],
+    ["campaigns", "journeys", "journey"],
+    ["campaigns", "senderIdentitiesForAccount", "sender"],
+    ["deployables", "deployableInventory", "website"],
+    ["fleet", "fleetMachines", "machine"],
+    ["branding", "brandKitList", "kit"],
   ] as const) {
     const app = { id, name: "Tools", purpose: "Browse the collection." };
     const task = {
@@ -418,7 +432,8 @@ async function remainingPickers() {
     const meta = { version: 1, scope: "a".repeat(64), revision: "b".repeat(64) };
     const api = fakeApi({
       myApps: rows({ ...meta, apps: [app] }),
-      appForMe: rows({ ...meta, app: { ...app, tasks: [task] } }),
+      // The kind whose list this is, as the app declares it.
+      appForMe: rows({ ...meta, app: { ...app, tasks: [task], kinds: [{ id: kind, name: "item", plural: "items", list: task.id }] } }),
       myAccounts: rows({
         accounts: [{ accountId: "self", name: "Example", role: "owner", primary: true }],
         sessionAccountId: "self",
@@ -448,8 +463,7 @@ async function remainingPickers() {
     });
     try {
       await press("Tools", "load");
-      await press("Item", "load");
-      await press("List items", "load");
+      await press("Items", "load");
       await at("records");
       let n = 0;
       for (;;) {

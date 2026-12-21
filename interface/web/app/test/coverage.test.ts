@@ -90,7 +90,7 @@ const machineChange = (operation: string, intent: string, more: object[] = []) =
 });
 const machineAt = (change: { id: string }, recordType = "machine"): Target => ({
   app: "fleet",
-  subject: "machine",
+  place: "machine",
   list: "fleetMachines.list",
   record: { recordId: "mine", recordType },
   recordLabel: "Lab",
@@ -123,8 +123,8 @@ for (const [operation, intent, more, sent, message] of machineCases)
       p.exited(),
       {
         record: leaves
-          ? { app: "fleet", subject: "machine", list: "fleetMachines.list" }
-          : { app: "fleet", subject: "machine", list: "fleetMachines.list", record: { recordId: "mine", recordType: "machine" }, recordLabel: "Lab" },
+          ? { app: "fleet", place: "machine", list: "fleetMachines.list" }
+          : { app: "fleet", place: "machine", list: "fleetMachines.list", record: { recordId: "mine", recordType: "machine" }, recordLabel: "Lab" },
         message,
       },
       "return target",
@@ -192,7 +192,7 @@ const journeyChange = (intent: string, action = intent, at = journeyAt) => ({
 });
 const journeyTarget = (change: { id: string }): Target => ({
   app: "campaigns",
-  subject: "journey",
+  place: "journey",
   list: "journeys.list",
   record: { recordId: "welcome", recordType: "journey" },
   recordLabel: "Welcome",
@@ -289,7 +289,7 @@ const settingsRead = {
 };
 test("MI6 coverage Fleet settings show models by size and the known limits only", async () => {
   const p = direct(
-    { app: "fleet", subject: "fleet settings", task: settingsRead.id },
+    { app: "fleet", place: "settings", task: settingsRead.id },
     taskPage("View fleet settings"),
     () => ({ tasks: [machineList, settingsRead] }),
     {
@@ -312,7 +312,7 @@ for (const [what, task] of [
   ["operands", { ...settingsRead, inputs: [fieldInput("models", "adapter", false)] }],
 ] as const)
   test("MI6 coverage Fleet settings with " + what + " stay a preview", async () => {
-    const p = direct({ app: "fleet", subject: "fleet settings", task: task.id }, taskPage("Settings"), () => ({
+    const p = direct({ app: "fleet", place: "settings", task: task.id }, taskPage("Settings"), () => ({
       tasks: [machineList, task],
     }));
     ok(!(await p.open()), "unreviewed settings task handled");
@@ -370,8 +370,8 @@ test("MI6 coverage a pause returns to the machine and a revocation to the list, 
   });
   try {
     await p.press("Fleet");
-    await p.press("Machine");
-    await p.press("List machines");
+    await p.press("Machines");
+    await p.at("records");
     await p.press("Lab");
     await p.press("Changes with consequences");
     await p.press("Pause");
@@ -395,7 +395,7 @@ test("MI6 coverage a pause returns to the machine and a revocation to the list, 
     same(writes.at(-1), { id: "mine" }, "unexpected revocation operands");
     ok(p.host.textContent!.includes("Lab revoked."), "result lost when the list loaded");
     history.back();
-    await p.at("actions");
+    await p.at("app");
   } finally {
     await p.stop();
   }

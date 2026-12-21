@@ -26,14 +26,26 @@ async function wait(label: string, read: () => boolean) {
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
 }
+const button = (name: string) =>
+  [...host.querySelectorAll("button")].find(
+    (b) => !b.disabled && (b.getAttribute("aria-label")?.endsWith(": " + name) || b.textContent === name),
+  );
 async function press(name: string) {
-  const button = () =>
-    [...host.querySelectorAll("button")].find(
-      (b) => !b.disabled && (b.getAttribute("aria-label")?.endsWith(": " + name) || b.textContent === name),
-    );
-  await wait(name, () => !!button());
+  await wait(name, () => !!button(name));
   await new Promise((resolve) => setTimeout(resolve, PAUSE_MS + 25));
-  button()!.click();
+  button(name)!.click();
+}
+// An app's screen lists its kinds and pages eight at a time: go on until
+// the one named is listed, then open it. Each further eight are drawn anew.
+async function reach(name: string) {
+  for (let pages = 0; !button(name); pages++) {
+    if (pages > 4) throw Error();
+    const first = () => host.querySelector("li[data-item]")?.textContent;
+    const shown = first();
+    await press("Next");
+    await wait(name, () => host.dataset.step === "app" && !!first() && first() !== shown);
+  }
+  await press(name);
 }
 const at = (step: string) => wait(step, () => host.dataset.step === step);
 function layout() {
@@ -70,7 +82,7 @@ async function verify() {
     await press("Turn on for this visit");
     await press("Back");
     await press("Pipelines");
-    await press("Repository");
+    await press("Platform repositories");
     await press("List the linked platform repositories");
     await at("details");
     layout();
@@ -78,7 +90,7 @@ async function verify() {
     if (!["Engine", "OS", "Project"].every((n) => host.textContent?.includes(n))) throw Error();
     for (let i = 0; i < 3; i++) await press("Back");
     await press("Email");
-    await press("Protected workflows");
+    await press("Delivery connection");
     await press("Manage the delivery connection");
     await at("workflow");
     layout();
@@ -114,8 +126,7 @@ async function verify() {
     await press("Back");
     await press("Back");
     await at("app");
-    await press("Next");
-    await press("Preferences");
+    await reach("Preferences");
     await press("Edit");
     await at("edit");
     appearance();
@@ -144,8 +155,8 @@ async function verify() {
     await press("Turn off and erase");
     await press("Back");
     await press("Branding");
-    await press("Brand kit");
-    await press("List active kits and the account default");
+    await press("Brand kits");
+    await at("records");
     await press("Review sample");
     await press("View brand kit");
     await at("details");
@@ -171,8 +182,7 @@ async function verify() {
     await press("Back");
     await press("Identity");
     await at("app");
-    await press("Next");
-    await press("Account");
+    await reach("Your accounts");
     await press("Switch");
     await at("edit");
     const other = host.querySelector<HTMLInputElement>('input[name="accountId"][value="second"]');

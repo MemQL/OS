@@ -79,7 +79,6 @@ export function contract(target: Target, offered: Description): Contract | undef
     t.id !== t.operation + "." + t.intent ||
     t.confirm !== true ||
     !Array.isArray(t.inputs) ||
-    t.subject !== target.subject ||
     target.protected ||
     target.sensitive ||
     t.inputs.some((i) => !i || typeof i.name !== "string")
@@ -112,6 +111,7 @@ export function contract(target: Target, offered: Description): Contract | undef
     target.app === "campaigns" &&
     t.operation === "campaignSaveAudience" &&
     t.subject === "audience" &&
+    target.place === "audience" &&
     (create || (t.intent === "edit" && target.record?.recordType === "audience")) &&
     matches(inputs, {
       accountId: "account",
@@ -180,6 +180,7 @@ export function contract(target: Target, offered: Description): Contract | undef
     target.app === "fleet" &&
     t.operation === "fleetRename" &&
     t.subject === "machine" &&
+    target.place === "machine" &&
     t.intent === "rename" &&
     target.record?.recordType === "machine" &&
     matches(inputs, { id: "record", expectedVersion: "fixed", name: "input" }) &&
