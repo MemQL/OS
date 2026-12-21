@@ -71,6 +71,10 @@ func TestPrivateExchange(t *testing.T) {
 func TestRefreshFromPrivatePipe(t *testing.T) {
 	const host = "sample.myshopify.com"
 	dir := t.TempDir()
+	// The command refuses a directory other users can reach, and t.TempDir's mode follows the umask.
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	args := []string{"-client-credentials", "-account", "one", "-store", "first", "-domain", host, "-directory", dir}
 	grant := "read_orders"
 	calls := 0
