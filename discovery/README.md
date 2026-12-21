@@ -1,8 +1,9 @@
 # App discovery
 
-Linked providers register semantic task bindings at startup. The Interface
-store exposes three reads through the existing signed-in API. This requires
-an Engine with DSL field metadata, scoped discovery and ownership offers.
+Linked providers register semantic task bindings at startup. The package
+[`reads`](reads/) serves three reads through the existing signed-in API, with
+or without an interface. This requires an Engine with DSL field metadata,
+scoped discovery and ownership offers.
 
 | Builtin | Selection | Result |
 | --- | --- | --- |
@@ -344,9 +345,10 @@ confirmation steps, role checks and appearance settings retain their owners.
 The API node needs `MEMQL_FLEET=on`, `MEMQL_FLEET_PREVIEW=on` and
 `MEMQL_FLEET_GUIDE=on`. These are off by default. The active person needs
 the app's discovery access, Interface read and execute, and Fleet inference.
-An app-level `appForMe` answer can carry a small optional guide, and any
-answer can offer field explanations. Neither the initial page nor a record
-read requests model work.
+The Interface reads `appForMe` through its own `interfaceAppForMe`, which
+adds its offers: an app-level answer can carry a small optional guide, and
+any answer can offer field explanations. Neither the initial page nor a
+record read requests model work.
 
 * Interface derives the eligible groups from the authorized tasks. The
   initial vocabulary covers Campaigns, Fleet, Branding, Identity and

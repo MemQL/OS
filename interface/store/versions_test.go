@@ -112,7 +112,7 @@ func TestTheListAsTheWireSeesIt(t *testing.T) {
 		names = append(names, c.Name)
 	}
 	slices.Sort(names)
-	if want := []string{"appDiscoveryGaps", "appForMe", opAppearanceRead, opAppearanceSet, opSelect, "interfaceChanges", "interfaceGuide", opLookPreview, opLookRead, opLookSaveWelcome, opLookSet, opLookSnooze, "myApps", opOwnChoiceClear, opOwnChoiceSet, opGenerate, opList, opVote, opViewRead}; !slices.Equal(names, want) {
+	if want := []string{opAppearanceRead, opAppearanceSet, opSelect, "interfaceAppForMe", "interfaceChanges", "interfaceGuide", opLookPreview, opLookRead, opLookSaveWelcome, opLookSet, opLookSnooze, opOwnChoiceClear, opOwnChoiceSet, opGenerate, opList, opVote, opViewRead}; !slices.Equal(names, want) {
 		t.Fatalf("capabilities %v, want %v", names, want)
 	}
 	for _, c := range caps {
@@ -142,6 +142,26 @@ func TestTheListAsTheWireSeesIt(t *testing.T) {
 			}
 		}
 	}
+}
+
+// interfaceAppForMe is the shared read appForMe under the interface's own
+// name: it takes the app to describe, and with no signed-in session it is
+// refused, as appForMe is.
+func TestTheInterfaceAppForMeIsTheSharedRead(t *testing.T) {
+	f := newFixture(t)
+	for _, c := range f.s.Capabilities() {
+		if c.Name != "interfaceAppForMe" {
+			continue
+		}
+		if nodes, err := c.Handler(as(viewer), map[string]any{}, 0); !errors.Is(err, memql.ErrInvalidArgument) || len(nodes) != 0 {
+			t.Errorf("with no app it answered %d nodes and %v", len(nodes), err)
+		}
+		if nodes, err := c.Handler(as(viewer), map[string]any{"app": "interface"}, 0); !errors.Is(err, memql.ErrCapabilityNotHeld) || len(nodes) != 0 {
+			t.Errorf("with no session it answered %d nodes and %v", len(nodes), err)
+		}
+		return
+	}
+	t.Fatal("no capability interfaceAppForMe")
 }
 
 func TestGenerateAddsDistinctVersions(t *testing.T) {

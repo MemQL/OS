@@ -195,7 +195,7 @@ function settingsAt(initial: Ownership, first: Description, command: Call) {
   const page = navigatorAt(
     {
       myApps: () => catalogue(allowed ? [app] : []),
-      appForMe: () => described(app, app.tasks),
+      interfaceAppForMe: () => described(app, app.tasks),
     },
     async (body) => {
       calls.push(body);

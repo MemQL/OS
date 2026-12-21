@@ -11,6 +11,7 @@ import (
 	_ "github.com/MemQL/OS/campaigns"
 	_ "github.com/MemQL/OS/commerceapp"
 	_ "github.com/MemQL/OS/deployables"
+	_ "github.com/MemQL/OS/discovery/reads"
 	_ "github.com/MemQL/OS/email"
 	_ "github.com/MemQL/OS/fleet"
 	_ "github.com/MemQL/OS/interface/store"

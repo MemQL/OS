@@ -275,7 +275,7 @@ test("MI3 data reuses a projection for local filters, refreshes explicitly and r
   let n = 0;
   const p = navigatorAt({
     myApps: catalogue([campaigns]),
-    appForMe: described(campaigns, [listTask]),
+    interfaceAppForMe: described(campaigns, [listTask]),
     templatesForAccount: () => rows({ id: "one", name: "Letter " + ++n }),
   });
   try {
@@ -339,7 +339,7 @@ test("MI3 data drops a previously shown list on a denied refresh", async () => {
   let allowed = true;
   const page = navigatorAt({
     myApps: catalogue([campaigns]),
-    appForMe: described(campaigns, [listTask]),
+    interfaceAppForMe: described(campaigns, [listTask]),
     templatesForAccount: () =>
       allowed ? rows({ id: "one", name: "Old data" }) : { kind: "refused", code: "PermissionDenied", reference: "" },
   });
@@ -370,7 +370,7 @@ test("MI3 cursor shows continuous row positions and can reach the exact last scr
   const fixtures = Array.from({ length: 19 }, (_, i) => ({ id: "site" + i, label: "Website " + i }));
   const page = navigatorAt({
     myApps: catalogue([app]),
-    appForMe: described(app, [list]),
+    interfaceAppForMe: described(app, [list]),
     deployableInventory: (args) =>
       args.after ? rows({ records: fixtures.slice(10) }) : rows({ records: fixtures.slice(0, 10), next: "second" }),
   });

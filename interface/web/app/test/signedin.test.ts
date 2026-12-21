@@ -1280,7 +1280,7 @@ test("MI3 shared navigation restores a selected row, filter, page and focus thro
   const before = location.href;
   const page = navigatorAt({
     myApps: catalogue([campaigns]),
-    appForMe: (args) =>
+    interfaceAppForMe: (args) =>
       args.recordId
         ? described(campaigns, [listTask, offer("publish"), offer("archive")])
         : described(campaigns, [listTask, offer("create")]),
@@ -1331,7 +1331,7 @@ test("MI3 groups alternatives and keeps protected and destructive actions distin
     tasks = [offer("read", "entry"), offer("edit", "entry"), offer("delete", "entry"), offer("rename", "entry")];
   const page = navigatorAt({
     myApps: catalogue([app]),
-    appForMe: described(app, tasks, [{ id: "notes.sealed", title: "Private export" }]),
+    interfaceAppForMe: described(app, tasks, [{ id: "notes.sealed", title: "Private export" }]),
   });
   try {
     await until("apps heading", () => page.host.querySelector("h2")?.textContent === "Your apps");
@@ -1365,11 +1365,11 @@ test("MI3 Back revalidates scope and ignores a late destination after leaving", 
     scope = stamp;
   const page = navigatorAt({
     myApps: () => catalogue(scope === stamp ? [campaigns] : [], scope),
-    appForMe: () => (delayed ? pending.call() : described(campaigns, [listTask], [], scope)),
+    interfaceAppForMe: () => (delayed ? pending.call() : described(campaigns, [listTask], [], scope)),
   });
   try {
     await page.press("Campaigns");
-    await until("in flight", () => page.api.calls.some((c) => c.includes("appForMe")));
+    await until("in flight", () => page.api.calls.some((c) => c.includes("interfaceAppForMe")));
     history.back();
     await page.at("home");
     delayed = false;
@@ -1395,7 +1395,7 @@ test("MI3 scopes an existing website picker and can return without treating site
     sales = summary("commerce", "Commerce");
   const page = navigatorAt({
     myApps: catalogue([shop, sales]),
-    appForMe: (args) =>
+    interfaceAppForMe: (args) =>
       args.app === "commerce"
         ? described(sales, [])
         : described(shop, [
@@ -1425,7 +1425,7 @@ test("MI3 scopes an existing website picker and can return without treating site
 
 test("MI3 never offers a missing dependency or runs a task supplied as a list", async () => {
   const app = summary("commerce", "Commerce");
-  const page = navigatorAt({ myApps: catalogue([app]), appForMe: described(app, []) });
+  const page = navigatorAt({ myApps: catalogue([app]), interfaceAppForMe: described(app, []) });
   try {
     await page.press("Commerce");
     await page.at("app");
@@ -1436,7 +1436,7 @@ test("MI3 never offers a missing dependency or runs a task supplied as a list", 
   }
   const other = navigatorAt({
     myApps: catalogue([campaigns]),
-    appForMe: described(campaigns, [{ ...listTask, channel: "builtin", operation: "campaignSaveTemplate" }]),
+    interfaceAppForMe: described(campaigns, [{ ...listTask, channel: "builtin", operation: "campaignSaveTemplate" }]),
   });
   try {
     await other.press("Campaigns");
@@ -1455,7 +1455,7 @@ test("MI3 restores the actual row and scroll offset after reordering and hides s
   const record = { id: "a", name: "Summer feature" };
   const page = navigatorAt({
     myApps: catalogue([campaigns]),
-    appForMe: (args) => described(campaigns, args.recordId && selected ? [listTask, offer("publish")] : [listTask]),
+    interfaceAppForMe: (args) => described(campaigns, args.recordId && selected ? [listTask, offer("publish")] : [listTask]),
     templatesForAccount: () =>
       selected ? rows(record, { id: "b", name: "Winter" }) : rows({ id: "b", name: "Winter" }, record),
   });
@@ -1497,11 +1497,11 @@ test("MI3 discards permission changes during an outstanding read and on a restor
   const pending = later<ApiOutcome>();
   const page = navigatorAt({
     myApps: () => catalogue(allowed ? [campaigns] : [], allowed ? stamp : "b".repeat(64)),
-    appForMe: () => (first ? pending.call() : described(campaigns, [listTask])),
+    interfaceAppForMe: () => (first ? pending.call() : described(campaigns, [listTask])),
   });
   try {
     await page.press("Campaigns");
-    await until("outstanding read", () => page.api.calls.some((c) => c.includes("appForMe")));
+    await until("outstanding read", () => page.api.calls.some((c) => c.includes("interfaceAppForMe")));
     allowed = first = false;
     pending.answer(described(campaigns, [listTask]));
     await until("late response discarded", () => page.host.dataset.step === "home" && !page.find("Campaigns"));
@@ -1533,7 +1533,7 @@ test("MI3 names distinct reads and restores the server cursor without storing it
   const report = { ...details, id: "report.read", subject: "website reports", effect: "Review reports." };
   const page = navigatorAt({
     myApps: catalogue([shop]),
-    appForMe: (args) => described(shop, args.recordId ? [list, details, report] : [list]),
+    interfaceAppForMe: (args) => described(shop, args.recordId ? [list, details, report] : [list]),
     deployableInventory: (args) =>
       args.after === "cursor2"
         ? rows({ records: [{ id: "sample", label: "Second site" }] })
@@ -1564,7 +1564,7 @@ test("MI3 requires the inventory offer to launch a website flow from either app"
   const sales = summary("commerce", "Commerce");
   const page = navigatorAt({
     myApps: catalogue([shop, sales]),
-    appForMe: (args) => described(args.app === shop.id ? shop : sales, []),
+    interfaceAppForMe: (args) => described(args.app === shop.id ? shop : sales, []),
   });
   try {
     await page.press("Commerce");
@@ -1600,7 +1600,7 @@ test("MI3 selects only the reviewed record fields for other campaign, branding a
     };
     const page = navigatorAt({
       myApps: catalogue([app]),
-      appForMe: (args) => described(app, args.recordId ? [list, offer("edit", kind)] : [list]),
+      interfaceAppForMe: (args) => described(app, args.recordId ? [list, offer("edit", kind)] : [list]),
       [operation]: answer,
     });
     try {
@@ -1671,7 +1671,7 @@ function formSite(options: { save?: ApiAnswer; change?: (task: ReturnType<typeof
   const task = (v: string) => options.change?.(audienceTask(v)) ?? audienceTask(v);
   const page = navigatorAt({
     myApps: () => catalogue([campaigns], scope),
-    appForMe: (args) =>
+    interfaceAppForMe: (args) =>
       described(
         campaigns,
         [audienceList, task("new"), ...(args.recordId ? [audienceRead, task(version)] : [])],
@@ -1816,7 +1816,7 @@ test("MI3 create generates one identifier, ignores repeat confirmation and route
     await p.at("record");
     same(p.saved.length, 1, "duplicate submission");
     ok(
-      p.api.calls.some((c) => c.includes("appForMe") && c.includes(String(args.audienceId))),
+      p.api.calls.some((c) => c.includes("interfaceAppForMe") && c.includes(String(args.audienceId))),
       "no scoped return",
     );
     await p.press("Back");
@@ -1939,7 +1939,7 @@ test("MI3 Fleet rename uses the same form lifecycle with byte limits and no acco
   let sent: Record<string, string | number> | undefined;
   const p = navigatorAt({
     myApps: catalogue([fleet]),
-    appForMe: (args) => described(fleet, args.recordId ? [list, rename] : [list]),
+    interfaceAppForMe: (args) => described(fleet, args.recordId ? [list, rename] : [list]),
     fleetMachines: () =>
       rows({ machines: [{ agent: { ID: "mine" }, name: sent?.name ?? "Current label", owner: "hidden" }] }),
     fleetRename: (args) => {
@@ -2159,7 +2159,7 @@ for (const width of [390, 1160]) {
   test("MI5 apps permitted repositories show only safe platform details at " + width, async () => {
     const page = navigatorAt({
       myApps: catalogue([platform]),
-      appForMe: described(platform, [repositories]),
+      interfaceAppForMe: described(platform, [repositories]),
       listPlatformRepositories: rows({
         repositories: [{ name: "Engine", version: "v1", repoUrl: "private-url", secret: "hidden" }],
       }),
@@ -2190,7 +2190,7 @@ for (const width of [390, 1160]) {
     let removed = false;
     const page = navigatorAt({
       myApps: catalogue([app]),
-      appForMe: () => described(app, removed ? [] : [keys]),
+      interfaceAppForMe: () => described(app, removed ? [] : [keys]),
       passkeysForSelf: rows(
         ...Array.from({ length: 10 }, (_, i) => ({
           label: "Personal key " + i,
@@ -2228,7 +2228,7 @@ test("MI5 apps changed projections never execute a discovered name", async () =>
     { ...repositories, inputs: [fieldInput("owner")] },
     { ...repositories, operation: "sourceCredentialCreate" },
   ]) {
-    const page = navigatorAt({ myApps: catalogue([platform]), appForMe: described(platform, [spec]) });
+    const page = navigatorAt({ myApps: catalogue([platform]), interfaceAppForMe: described(platform, [spec]) });
     try {
       await page.press("Pipelines");
       await page.press("Repository");
@@ -2246,7 +2246,7 @@ test("MI5 apps Interface routes into the existing personal look screen", async (
   const look = appOffer("interfaceLookRead", "preferences", "read", "look kit density mode snoozedAt", [
     fieldInput("accountId", "account"),
   ]);
-  const page = navigatorAt({ myApps: catalogue([app]), appForMe: described(app, [look]) });
+  const page = navigatorAt({ myApps: catalogue([app]), interfaceAppForMe: described(app, [look]) });
   try {
     await page.press("Interface");
     await page.press("Preferences");
@@ -2262,7 +2262,7 @@ test("MI5 apps Email directs the owner to the protected setup without credential
   const app = summary("email", "Email");
   const page = navigatorAt({
     myApps: catalogue([app]),
-    appForMe: described(app, [], [{ id: "email.connection", title: "Connect delivery" }]),
+    interfaceAppForMe: described(app, [], [{ id: "email.connection", title: "Connect delivery" }]),
   });
   try {
     await page.press("Email");
@@ -2299,7 +2299,7 @@ for (const lost of [false, true])
       written = false;
     const page = navigatorAt({
       myApps: catalogue([kitApp]),
-      appForMe: (args) => described(kitApp, [kitList, ...(args.recordId && permit ? [chooseKit] : [])]),
+      interfaceAppForMe: (args) => described(kitApp, [kitList, ...(args.recordId && permit ? [chooseKit] : [])]),
       brandKitList: rows({ kitId: "good", name: "Ocean" }),
       brandKitResolve: rows({ kitId: "good", name: "Ocean", revision: stamp, isDefault: false }),
       brandKitSelectDefault: (args) => {
@@ -2348,7 +2348,7 @@ for (const revoked of [false, true])
     let available = true;
     const page = navigatorAt({
       myApps: catalogue([identityApp]),
-      appForMe: described(identityApp, [accountChange]),
+      interfaceAppForMe: described(identityApp, [accountChange]),
       myAccounts: () =>
         rows({
           sessionAccountId: "self",
@@ -2402,7 +2402,7 @@ test("MI5 apps name changes use only the authenticated self route", async () => 
   );
   const page = navigatorAt({
     myApps: catalogue([identityApp]),
-    appForMe: described(identityApp, [task, user]),
+    interfaceAppForMe: described(identityApp, [task, user]),
     currentUser: rows({ firstName: "First", lastName: "Initial", displayName: "Before", unrelated: "untouched" }),
   });
   try {
@@ -2443,7 +2443,7 @@ test("MI5 apps the protected handoffs stay out of general calls", async () => {
     const app = summary(id, "Workspace");
     const page = navigatorAt({
       myApps: catalogue([app]),
-      appForMe: described(app, [], [{ id: id + "." + route, title: "Private action" }]),
+      interfaceAppForMe: described(app, [], [{ id: id + "." + route, title: "Private action" }]),
     });
     try {
       await page.press("Workspace");
@@ -2503,7 +2503,7 @@ test("MI5 apps personal edits reject unknown fields and never retry a change aft
 test("MI5 apps stale branding list rows cannot cross accounts", async () => {
   const page = navigatorAt({
     myApps: catalogue([kitApp]),
-    appForMe: described(kitApp, [kitList]),
+    interfaceAppForMe: described(kitApp, [kitList]),
     brandKitList: rows({ accountId: "other", kitId: "not-yours", name: "Private kit" }),
   });
   try {
@@ -2548,7 +2548,7 @@ for (const width of [390, 1160]) {
       currentUser: rows({ displayName: "Example", preferences: { language: "de-DE", timezone: "America/Denver" } }),
       interfaceViewRead: rows(home),
       myApps: catalogue([identity]),
-      appForMe: described(identity, [keys]),
+      interfaceAppForMe: described(identity, [keys]),
       passkeysForSelf: rows({ label: "Browser", active: true, createdAt: "2026-06-04T01:30:00Z" }),
     });
     try {
@@ -2583,7 +2583,7 @@ test("MI6 signed-in screen fallback keeps the last density and mode", async () =
   home.mode = "dark";
   const page = navigatorAt({
     myApps: catalogue([app]),
-    appForMe: described(app, [look]),
+    interfaceAppForMe: described(app, [look]),
     interfaceViewRead: (a) => (a.screen === "os/home" ? rows(home) : rows()),
   });
   try {

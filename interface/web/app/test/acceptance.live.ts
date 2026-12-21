@@ -314,7 +314,7 @@ async function remainingPickers() {
     const meta = { version: 1, scope: "a".repeat(64), revision: "b".repeat(64) };
     const api = fakeApi({
       myApps: rows({ ...meta, apps: [app] }),
-      appForMe: rows({ ...meta, app: { ...app, tasks: [task] } }),
+      interfaceAppForMe: rows({ ...meta, app: { ...app, tasks: [task] } }),
       myAccounts: rows({
         accounts: [{ accountId: "self", name: "Example", role: "owner", primary: true }],
         sessionAccountId: "self",

@@ -354,7 +354,7 @@ test("MI6 coverage a pause returns to the machine and a revocation to the list, 
   let lists = 0;
   const p = navigatorAt({
     myApps: catalogue([fleetApp]),
-    appForMe: (args) => described(fleetApp, args.recordId ? [machineList, change, revoke] : [machineList]),
+    interfaceAppForMe: (args) => described(fleetApp, args.recordId ? [machineList, change, revoke] : [machineList]),
     fleetMachines: () => {
       lists++;
       return rows({ machines: [{ agent: { ID: "mine" }, name: "Lab", owner: "hidden" }] });
@@ -404,7 +404,7 @@ test("MI6 coverage the pairing code is never restored by Back, Forward or a retu
   let calls = 0;
   const p = navigatorAt({
     myApps: catalogue([fleetApp]),
-    appForMe: () => described(fleetApp, [machineList], [pairing]),
+    interfaceAppForMe: () => described(fleetApp, [machineList], [pairing]),
     fleetPairCode: () => {
       calls++;
       return rows({ code: "ABCD2345" });
