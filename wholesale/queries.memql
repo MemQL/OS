@@ -73,6 +73,31 @@ query applicationDecision applicationDecisionsByIds {
   shape applicationDecisionFull
 }
 
+@description("What became of a store's notices, by their applications, the newest first, a page at a time.")
+@actor
+@cache(0)
+query applicationNotice applicationNoticesForStore {
+  args {
+    storeId  string!
+  }
+  filter    row => row.storeId == args.storeId
+  sort      "appliedAt", "desc", "row.createdAt", "desc"
+  paginate  51
+  shape     applicationNoticeFull
+}
+
+@description("One application's notice, by its id: the application's followed by -received.")
+@unbounded("notice by id -- bounded to a single row (id is the row's own primary key)")
+@actor
+@cache(0)
+query applicationNotice applicationNoticeById {
+  args {
+    noticeId  string!
+  }
+  filter  row => row.id == args.noticeId
+  shape   applicationNoticeFull
+}
+
 // ---- the pass that tells a store's team of its applications ----
 //
 // It reads every store, whoever owns it, so actor.userId cannot represent it:

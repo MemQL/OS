@@ -169,6 +169,14 @@ func TestWholesaleNoticeContracts(t *testing.T) {
 		"submittedAt"}; !slices.Equal(got, want) {
 		t.Errorf("a notice is written from %v, want %v", got, want)
 	}
+	// Whoever reads a store's applications reads their notices.
+	for _, header := range []string{"query applicationNotice applicationNoticesForStore", "query applicationNotice applicationNoticeById"} {
+		annotations, body := appDecl(t, "wholesale", "queries", header)
+		if slices.Contains(annotations, "@serverOnly") || !slices.Contains(annotations, "@actor") || !slices.Contains(annotations, "@cache(0)") ||
+			!slices.Contains(body, "shape applicationNoticeFull") {
+			t.Errorf("%s is annotated %v and says %v", header, annotations, body)
+		}
+	}
 	for _, q := range []struct {
 		header string
 		lines  []string

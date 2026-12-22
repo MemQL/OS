@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -33,9 +34,10 @@ func TestWholesaleSettingsCallsTheBuiltinAndReadsTheRowBack(t *testing.T) {
 		if !reflect.DeepEqual(seen, want) {
 			t.Fatalf("%s: called %v, want %v", tc.store, seen, want)
 		}
-		// A row that declares no fields answers an empty list of them.
+		// A row that declares no fields answers an empty list of them, and one
+		// that names no address says that nobody is told.
 		if answer := map[string]any{"settingsId": "store-live", "storeId": "store-live", "siteId": "s1", "accountId": "self", "applicationsOpen": tc.open,
-			"fields": []map[string]any{}}; !reflect.DeepEqual(out, answer) {
+			"fields": []map[string]any{}, "teamEmail": "", "teamSenderId": ""}; !reflect.DeepEqual(out, answer) {
 			t.Fatalf("%s: answered %v, want %v", tc.store, out, answer)
 		}
 	}
@@ -110,6 +112,50 @@ func TestWholesaleSettingsSendsFieldsOnlyWhenGiven(t *testing.T) {
 	}
 }
 
+// A set-up that names where the store's team is told sends the address and the
+// sender together, both empty to clear them, and one that names neither sends
+// neither, so the store keeps what it holds. The answer shows what it holds once
+// the write is done.
+func TestWholesaleSettingsSendsTheTeamOnlyWhenGiven(t *testing.T) {
+	for name, tc := range map[string]struct {
+		team          *WholesaleTeam
+		email, sender any // as sent; nil: not sent
+	}{
+		"no team named":     {nil, nil, nil},
+		"a team named":      {&WholesaleTeam{Email: "team@example.test", SenderID: "sender-1"}, "team@example.test", "sender-1"},
+		"the team is unset": {&WholesaleTeam{}, "", ""},
+	} {
+		var seen []recorded
+		call := fakeCall(map[string][]map[string]any{
+			"builtin wholesaleSetSettings": {{"settingsId": "store-live"}},
+			"query wholesaleSettingsById": {{"id": "v1:wholesale:wholesaleSettings:store-live", "storeId": "store-live", "siteId": "s1",
+				"accountId": "self", "applicationsOpen": true, "teamEmail": "held@example.test", "teamSenderId": "sender-held"}},
+		}, &seen)
+		out, err := WholesaleSettings(context.Background(), call, WholesaleSettingsInput{SiteID: "s1", StoreID: "store-live", Open: true, Team: tc.team})
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		args := map[string]any{"siteId": "v1:deployables:site:s1", "storeId": "store-live", "applicationsOpen": true}
+		if tc.team != nil {
+			args["teamEmail"], args["teamSenderId"] = tc.email, tc.sender
+		}
+		if len(seen) != 2 || !reflect.DeepEqual(seen[0], recorded{"builtin wholesaleSetSettings", args}) {
+			t.Fatalf("%s: called %v, want the builtin with %v", name, seen, args)
+		}
+		if out["teamEmail"] != "held@example.test" || out["teamSenderId"] != "sender-held" {
+			t.Fatalf("%s: answered the team %v and the sender %v, want those the row holds", name, out["teamEmail"], out["teamSenderId"])
+		}
+	}
+}
+
+// noticeRow is an application's notice as the SDK reads it.
+func noticeRow(application, status, reason string) map[string]any {
+	return map[string]any{"id": "v1:wholesale:applicationNotice:" + application + "-received", "applicationId": application, "storeId": "store-live",
+		"ownerUserId": "v1:identity:user:owner-1", "accountId": "v1:accounts:account:self", "status": status, "reason": reason,
+		"appliedAt": "2026-12-15T09:30:00.000000000Z", "statusAt": "2026-12-15T09:31:00.000000000Z", "sentAt": "2026-12-15T09:30:40.000000000Z",
+		"nextLookAt": "2026-12-15T09:33:00.000000000Z"}
+}
+
 // application is a row of applicationsForStore as the SDK reads it, holding
 // what the listing must never show.
 func application(id string) map[string]any {
@@ -134,9 +180,9 @@ func boundSite(binding, preview string) map[string]any {
 	return site
 }
 
-// The listing shows each application's details and the fingerprints of its
-// sealed fields, never a sealed value, the first limit of them, and whether
-// the store holds more. A site that does not serve the store is refused.
+// The listing shows each application's details, the fingerprints of its sealed
+// fields, never a sealed value, and its notice; the first limit of them, and
+// whether the store holds more. A site that does not serve the store is refused.
 func TestTheListingShowsDetailsAndFingerprintsOnly(t *testing.T) {
 	page := make([]map[string]any, 51)
 	for i := range page {
@@ -161,8 +207,9 @@ func TestTheListingShowsDetailsAndFingerprintsOnly(t *testing.T) {
 	} {
 		var seen []recorded
 		call := fakeCall(map[string][]map[string]any{
-			"query siteById":             {tc.site},
-			"query applicationsForStore": tc.rows,
+			"query siteById":                   {tc.site},
+			"query applicationsForStore":       tc.rows,
+			"query applicationNoticesForStore": {noticeRow("app-2", "held", "sender"), noticeRow("app-1", "delivered", "")},
 		}, &seen)
 		out, err := WholesaleApplications(context.Background(), call, "s1", "v1:deployables:store:store-live", tc.limit)
 		if err != nil {
@@ -171,6 +218,7 @@ func TestTheListingShowsDetailsAndFingerprintsOnly(t *testing.T) {
 		want := []recorded{
 			{"query siteById", map[string]any{"siteId": "v1:deployables:site:s1"}},
 			{"query applicationsForStore", map[string]any{"storeId": "store-live"}},
+			{"query applicationNoticesForStore", map[string]any{"storeId": "store-live"}},
 		}
 		if !reflect.DeepEqual(seen, want) {
 			t.Fatalf("%s: called %v, want %v", tc.name, seen, want)
@@ -185,12 +233,19 @@ func TestTheListingShowsDetailsAndFingerprintsOnly(t *testing.T) {
 		}
 		first := map[string]any{"applicationId": "app-1", "submittedAt": "2026-12-15T09:30:00.000000000Z", "siteId": "s1",
 			"source": "storefront", "companyName": "Example Co", "applicantName": "Ada Example", "applicantEmail": "ada@example.test",
-			"details": map[string]any{"segment": "A", "branches": float64(12)}, "sealed": map[string]any{"taxId": "...6789"}}
+			"details": map[string]any{"segment": "A", "branches": float64(12)}, "sealed": map[string]any{"taxId": "...6789"},
+			"notice": map[string]any{"status": "delivered", "reason": "", "statusAt": "2026-12-15T09:31:00.000000000Z", "sentAt": "2026-12-15T09:30:40.000000000Z"}}
 		if tc.name == "an application with no details" {
-			first["applicationId"], first["details"], first["sealed"] = "app-52", map[string]any{}, map[string]any{}
+			// Nor a notice: no team was named when it arrived.
+			first["applicationId"], first["details"], first["sealed"], first["notice"] = "app-52", map[string]any{}, map[string]any{}, map[string]any{}
 		}
 		if !reflect.DeepEqual(listed[0], first) {
 			t.Fatalf("%s: listed\n%v\nwant\n%v", tc.name, listed[0], first)
+		}
+		if len(listed) > 1 {
+			if second, _ := listed[1]["notice"].(map[string]any); second["status"] != "held" || second["reason"] != "sender" {
+				t.Fatalf("%s: the second application's notice is %v", tc.name, second)
+			}
 		}
 	}
 
@@ -216,26 +271,34 @@ func TestTheListingShowsDetailsAndFingerprintsOnly(t *testing.T) {
 	}
 }
 
-// One application shows what the listing shows and its store; asked to,
-// it reveals one sealed field through the reveal builtin, and no other.
+// One application shows what the listing shows, its notice too, and its store;
+// asked to, it reveals one sealed field through the reveal builtin, and no
+// other.
 func TestWholesaleApplicationRevealsOneField(t *testing.T) {
 	listed := map[string]any{"applicationId": "app-1", "storeId": "store-live", "submittedAt": "2026-12-15T09:30:00.000000000Z",
 		"siteId": "s1", "source": "storefront", "companyName": "Example Co", "applicantName": "Ada Example",
 		"applicantEmail": "ada@example.test", "details": map[string]any{"segment": "A", "branches": float64(12)},
-		"sealed": map[string]any{"taxId": "...6789"}}
+		"sealed": map[string]any{"taxId": "...6789"},
+		"notice": map[string]any{"status": "undelivered", "reason": "bounced", "statusAt": "2026-12-15T09:31:00.000000000Z", "sentAt": "2026-12-15T09:30:40.000000000Z"}}
+	read := []recorded{
+		{"query applicationById", map[string]any{"applicationId": "app-1"}},
+		{"query applicationNoticeById", map[string]any{"noticeId": "app-1-received"}},
+	}
 	var seen []recorded
-	call := fakeCall(map[string][]map[string]any{"query applicationById": {application("app-1")}}, &seen)
+	call := fakeCall(map[string][]map[string]any{"query applicationById": {application("app-1")},
+		"query applicationNoticeById": {noticeRow("app-1", "undelivered", "bounced")}}, &seen)
 	out, err := WholesaleApplication(context.Background(), call, "v1:wholesale:application:app-1", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(out, listed) || !reflect.DeepEqual(seen, []recorded{{"query applicationById", map[string]any{"applicationId": "app-1"}}}) {
+	if !reflect.DeepEqual(out, listed) || !reflect.DeepEqual(seen, read) {
 		t.Fatalf("answered %v after %v", out, seen)
 	}
 
 	seen = nil
 	call = fakeCall(map[string][]map[string]any{
-		"query applicationById": {application("app-1")},
+		"query applicationById":       {application("app-1")},
+		"query applicationNoticeById": nil,
 		"builtin wholesaleRevealApplicationField": {{"id": "wholesale:field:revealed@x", "concept": "wholesale:field:revealed",
 			"applicationId": "app-1", "field": "taxId", "value": "revealed-value"}},
 	}, &seen)
@@ -243,12 +306,12 @@ func TestWholesaleApplicationRevealsOneField(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []recorded{
-		{"query applicationById", map[string]any{"applicationId": "app-1"}},
-		{"builtin wholesaleRevealApplicationField", map[string]any{"applicationId": "app-1", "field": "taxId"}},
-	}
+	want := append(slices.Clone(read), recorded{"builtin wholesaleRevealApplicationField", map[string]any{"applicationId": "app-1", "field": "taxId"}})
 	if !reflect.DeepEqual(seen, want) {
 		t.Fatalf("called %v, want %v", seen, want)
+	}
+	if !reflect.DeepEqual(out["notice"], map[string]any{}) {
+		t.Fatalf("an application nobody was told of shows the notice %v", out["notice"])
 	}
 	if !reflect.DeepEqual(out["revealed"], map[string]any{"field": "taxId", "value": "revealed-value"}) {
 		t.Fatalf("revealed %v", out["revealed"])
@@ -263,7 +326,7 @@ func TestWholesaleApplicationRevealsOneField(t *testing.T) {
 		"no value":            {"applicationId": "app-1", "field": "taxId"},
 	} {
 		seen = nil
-		call = fakeCall(map[string][]map[string]any{"query applicationById": {application("app-1")},
+		call = fakeCall(map[string][]map[string]any{"query applicationById": {application("app-1")}, "query applicationNoticeById": nil,
 			"builtin wholesaleRevealApplicationField": {receipt}}, &seen)
 		if out, err := WholesaleApplication(context.Background(), call, "app-1", "taxId"); err == nil {
 			t.Errorf("%s: answered %v", name, out)

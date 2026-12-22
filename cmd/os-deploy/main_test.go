@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -226,6 +227,7 @@ func TestWholesaleCommandsParse(t *testing.T) {
 
 	for _, line := range []string{
 		"wholesale-settings --site ID --store ID --applications open|closed [--fields FILE]",
+		"                   [--team-email ADDRESS --team-sender ID | --team-email none]",
 		"wholesale-applications --site ID --store ID [--limit N]",
 		"wholesale-application --id ID [--reveal FIELD]",
 	} {
@@ -253,6 +255,8 @@ func TestWholesaleCommandsParse(t *testing.T) {
 				return []map[string]any{{"id": "v1:deployables:site:s", "binding": map[string]any{"storeId": "st"}}}, nil
 			case "query applicationsForStore":
 				return page, nil
+			case "query applicationNoticesForStore":
+				return nil, nil
 			}
 			return nil, errors.New("unexpected " + op)
 		}, "")
@@ -289,6 +293,47 @@ func TestWholesaleCommandsParse(t *testing.T) {
 		want := []map[string]any{{"name": "segment", "required": true, "enum": []string{"A", "B"}}}
 		if _, has := sent["fields"]; err != nil || has != named || named && !reflect.DeepEqual(sent["fields"], want) {
 			t.Errorf("fields named %v: sent %v, %v", named, sent, err)
+		}
+	}
+}
+
+// TestWholesaleSettingsNamesTheTeam: the team's address and the sender its
+// notices go out as are named together, and "none" alone clears both. Without
+// them nothing is sent, so the store keeps what it holds.
+func TestWholesaleSettingsNamesTheTeam(t *testing.T) {
+	settings := []string{"wholesale-settings", "--site", "s", "--store", "st", "--applications", "open"}
+	for _, args := range [][]string{
+		{"--team-email", "team@example.test"},
+		{"--team-sender", "sender-1"},
+		{"--team-email", "none", "--team-sender", "sender-1"},
+		{"--team-email", ""},
+		{"--team-email"},
+	} {
+		if _, err := parseCommand(append(slices.Clone(settings), args...)); err == nil {
+			t.Errorf("%v: accepted", args)
+		}
+	}
+	for _, tc := range []struct {
+		args          []string
+		email, sender any
+	}{
+		{nil, nil, nil},
+		{[]string{"--team-email", "team@example.test", "--team-sender", "sender-1"}, "team@example.test", "sender-1"},
+		{[]string{"--team-email", "none"}, "", ""},
+	} {
+		c, err := parseCommand(append(slices.Clone(settings), tc.args...))
+		if err != nil {
+			t.Fatalf("%v: %v", tc.args, err)
+		}
+		var sent map[string]any
+		_, err = c.perform(t.Context(), func(_ context.Context, op string, args map[string]any) ([]map[string]any, error) {
+			if op == "builtin wholesaleSetSettings" {
+				sent = args
+			}
+			return []map[string]any{{"id": "st", "storeId": "st", "siteId": "s", "accountId": "self", "applicationsOpen": true}}, nil
+		}, "")
+		if err != nil || sent["teamEmail"] != tc.email || sent["teamSenderId"] != tc.sender {
+			t.Errorf("%v: sent %v, %v", tc.args, sent, err)
 		}
 	}
 }

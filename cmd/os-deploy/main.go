@@ -49,6 +49,7 @@ const usage = `os-deploy COMMAND [OPTIONS]
   email-feedback --account ID --subscription NAME --topic RESOURCE_ID
   email-feedback-clear
   wholesale-settings --site ID --store ID --applications open|closed [--fields FILE]
+                     [--team-email ADDRESS --team-sender ID | --team-email none]
   wholesale-applications --site ID --store ID [--limit N]
   wholesale-application --id ID [--reveal FIELD]
   email-apply --account ID --dir DIR
@@ -100,9 +101,16 @@ With --fields it also declares the fields the store's application takes beyond
 its own, from a file of one JSON array of them, replacing the declared ones;
 without it they are kept. Declaring fields needs the reveal part too, since a
 field may be sealed.
+With --team-email and --team-sender it also names where the store's team is
+told of its applications, one email for each, and the sender those go out as:
+an active one of the store's organization, by the id email-apply printed, with
+another address than the team's. Applications nobody has decided on yet are
+told of too. --team-email none clears both, and nobody is told; without either
+option they are kept.
 Wholesale-applications lists a store's applications through a site that serves
 it, newest first: at most --limit of them, 50 when not given, each with its
-details and the fingerprints of its sealed fields, never a sealed value.
+details, the fingerprints of its sealed fields, never a sealed value, and its
+notice: whether the store's team was told of it, since when, or why not.
 Wholesale-application shows one application; --reveal FIELD also prints that
 one sealed field's value, and the instance records who asked. Whoever holds
 app:wholesale/reveal where the application lives may reveal.
@@ -149,7 +157,7 @@ var commands = map[string]specification{
 	"sandbox": {"site", ""}, "track": {"package auto", ""}, "list": {"", ""},
 	"settings": {"site file", ""}, "shopper-forms": {"site state", ""}, "sandbox-settings": {"site file", ""},
 	"domain-add": {"site hostname", ""}, "domains": {"site", ""}, "domain": {"id", ""}, "domain-remove": {"id", ""},
-	"email-connection": {"endpoint", ""}, "wholesale-settings": {"site store applications", "fields"},
+	"email-connection": {"endpoint", ""}, "wholesale-settings": {"site store applications", "fields team-email team-sender"},
 	"email-feedback": {"account subscription topic", ""}, "email-feedback-clear": {"", ""},
 	"wholesale-applications": {"site store", "limit"}, "wholesale-application": {"id", "reveal"},
 	"email-apply": {"account dir", ""}, "email-journey": {"id state", ""}, "email-retry": {"journey", "enrollment"}, "email-status": {"account", ""},
@@ -227,6 +235,10 @@ func parseCommand(args []string) (command, error) {
 		return command{}, invalid
 	}
 	if c.name == "wholesale-settings" && c.values["applications"] != "open" && c.values["applications"] != "closed" {
+		return command{}, invalid
+	}
+	// An address goes with its sender, and "none" goes alone.
+	if team := c.values["team-email"]; c.name == "wholesale-settings" && (team == "" || team == "none") != (c.values["team-sender"] == "") {
 		return command{}, invalid
 	}
 	if c.name == "wholesale-applications" && c.values["limit"] != "" {
@@ -347,6 +359,13 @@ func (c command) perform(ctx context.Context, call deploycmd.Call, secret string
 				return nil, err
 			}
 			in.Fields = declared
+		}
+		switch team := v["team-email"]; team {
+		case "":
+		case "none":
+			in.Team = &deploycmd.WholesaleTeam{}
+		default:
+			in.Team = &deploycmd.WholesaleTeam{Email: team, SenderID: v["team-sender"]}
 		}
 		return deploycmd.WholesaleSettings(ctx, call, in)
 	case "wholesale-applications":
