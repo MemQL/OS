@@ -1,0 +1,51 @@
+package wholesale
+
+// notice_text.go -- the words of the email that tells a store's team of an
+// application. Company, name and address were typed by a stranger into an open
+// form, so each keeps to its own line and none of them can carry a link.
+
+import (
+	"regexp"
+	"strings"
+	"unicode"
+)
+
+// receivedNotice is the email that tells a store's team of a new application:
+// plain text, with who applied, how to answer them and when they applied. What
+// the store's own fields hold is never in it.
+func receivedNotice(app map[string]any) (subject, text string) {
+	address := trimmed(app["applicantEmail"])
+	if !plainMailbox(address) {
+		address = "left out, because it is not a plain address"
+	}
+	return "A new wholesale application", "Somebody applied for wholesale.\n\n" +
+		"Company: " + typedText(app["companyName"]) + "\n" +
+		"Name: " + typedText(app["applicantName"]) + "\n" +
+		"Email: " + address + "\n" +
+		"Applied: " + rowTime(app["submittedAt"]).UTC().Format("2 January 2006, 15:04 UTC") + "\n" +
+		"Application: " + bareID(trimmed(app["id"])) + "\n\n" +
+		"What to do: write to them from your own mailbox. They have had no email about it, " +
+		"and a reply to this message does not reach them.\n"
+}
+
+// webAddress is what a mail reader could make a link of: a scheme, or a name
+// followed by a dot, or one of the three marks that browsers read as a dot, and
+// a second name. It takes "J.Example" too, which loses a notice little: the
+// application's id leads to the name.
+var webAddress = regexp.MustCompile(`://|[\p{L}\p{N}-]+[.\x{3002}\x{ff0e}\x{ff61}]\p{L}{2,}`)
+
+// typedText is a typed value as a notice shows it: on one line and in its own
+// order, since a line break, a control character and an invisible or turning
+// mark are each a space, and left out when a web address may be in it.
+func typedText(value any) string {
+	text := strings.Join(strings.Fields(strings.Map(func(r rune) rune {
+		if unicode.IsSpace(r) || unicode.In(r, unicode.C, unicode.Zl, unicode.Zp) {
+			return ' '
+		}
+		return r
+	}, trimmed(value))), " ")
+	if webAddress.MatchString(text) {
+		return "left out, because part of it looks like a web address"
+	}
+	return text
+}

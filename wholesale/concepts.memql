@@ -54,6 +54,24 @@ concept applicationDecision {
   decidedAt datetime!
 }
 
+@description("One application's notice to its store's team: what became of the one email that tells them of it. It holds no address and nothing the applicant typed.")
+@serverWritten
+@rowAuthz(owner="ownerUserId", clusterOwner, account="accountId")
+@belongsTo(account, stated)
+concept applicationNotice {
+  ownerUserId    string!    @description("The application's owner; canonical.")
+  accountId      string!    @description("The store's account, which the email goes out for; canonical.")
+  siteId         string     @description("The site the application was posted on; bare.")
+  storeId        string!    @description("The store applied to; bare.")
+  applicationId  string!    @description("The application; bare. The notice's own id is this one followed by -received.")
+  appliedAt      datetime!  @description("When the application arrived.")
+  status         enum("held", "unknown", "sent", "delivered", "undelivered", "unreported", "unconfirmed", "notNeeded")!  @description("held: no email went, and it is tried again. unknown: the email may have gone; it is asked about and never sent again. sent: Azure took the email, and its delivery report is awaited. delivered and undelivered: what the report said. unreported: no report came in two days. unconfirmed: after a day nobody can tell whether the email went. notNeeded: the store's people decided on the application before its notice went.")
+  reason         string     @description("Why: for held, connection (the instance has no email connection), sender (gone, turned off or another organization's), refused (Azure refuses the email), busy (Azure asked for a wait) or unavailable (Azure was not reached, or did not process the email); for undelivered, Azure's own word.")
+  statusAt       datetime!  @description("Since when it has this status; for delivered and undelivered, the report's own time.")
+  sentAt         datetime   @description("When Azure last took the email.")
+  nextLookAt     datetime   @description("When it is looked at again, while it is held, unknown or sent.")
+}
+
 @description("A versioned merchant document, decision rule or manual follow-up record for one bound store. Only the wholesale app can append an event.")
 @serverWritten
 @rowAuthz(owner="ownerUserId", clusterOwner, account="accountId")

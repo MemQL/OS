@@ -7,7 +7,9 @@
 // the settings builtin, and whoever may reveal a sealed field declares there
 // the fields the store's application takes beyond its own (package fields);
 // the fields the store seals are written as ciphertext, and an owner opens one
-// at a time with the reveal builtin. Only these builtins write the app's rows.
+// at a time with the reveal builtin. Once a minute the schedule tells the team
+// of a store that names an address of its new applications, by email. Only
+// these builtins write the app's rows.
 package wholesale
 
 import (
@@ -18,9 +20,11 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/MemQL/Engine/app"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/Engine/dsl"
 	"github.com/MemQL/OS/deployables/shopper"
+	"github.com/MemQL/OS/email"
 	"github.com/MemQL/OS/wholesale/decisions"
 	"github.com/MemQL/OS/wholesale/program"
 )
@@ -46,11 +50,15 @@ type gateHold interface {
 	Verify(context.Context) error
 }
 
-// Provider is the app's plug-in: the submit, settings and reveal builtins.
+// Provider is the app's plug-in: the submit, settings and reveal builtins, and
+// the pass that tells a store's team of its applications.
 type Provider struct {
 	engine memql.QueryRunner
 	// hold takes write gates on the gate pool (poolHold).
 	hold func(ctx context.Context, keys ...string) (gateHold, error)
+	// mail is the instance's email app, which the notices to a store's team go
+	// out through. The wiring sets it, before the node runs a schedule.
+	mail mailer
 	// capable asks the instance engine whether the caller holds a part in an
 	// account (memql.MemQLEngine.OrganizationCapable).
 	capable func(ctx context.Context, account, verb, resource string) bool
@@ -60,7 +68,7 @@ type Provider struct {
 
 func init() {
 	dsl.RegisterTree(Domain, tree)
-	for _, concept := range []string{applicationConcept, settingsConcept, decisions.Concept, program.Concept} {
+	for _, concept := range []string{applicationConcept, settingsConcept, noticeConcept, decisions.Concept, program.Concept} {
 		memql.RegisterOrganizationOwned(concept, "app:wholesale")
 		memql.RegisterWriteGuard(concept, guardWrite)
 	}
@@ -75,6 +83,18 @@ func init() {
 		return &Provider{engine: p.Engine, hold: poolHold(p.GateDB), capable: engine.OrganizationCapable, logger: p.Logger, now: time.Now}, nil
 	})
 	shopper.RegisterForm(applicationForm())
+	app.RegisterWiring(Domain, func(w *app.Wiring) error {
+		provider, ok := w.Plugin(Domain).(*Provider)
+		if !ok {
+			return errors.New("wholesale: the app's own plug-in is unavailable")
+		}
+		mail, ok := w.Plugin("email").(*email.Service)
+		if !ok {
+			return errors.New("wholesale: the email app, which a store's team is told through, is unavailable")
+		}
+		provider.mail = mail
+		return nil
+	})
 }
 
 // poolHold takes write gates on the gate pool.
@@ -101,5 +121,6 @@ func (p *Provider) Capabilities() []memql.IntegrationCapability {
 		{Name: "submitApplication", Handler: p.submitApplication},
 		{Name: "setWholesaleSettings", Handler: p.setSettings},
 		{Name: "revealApplicationField", Handler: p.revealApplicationField},
+		{Name: "notifyTeam", Handler: p.notifyTeam},
 	}
 }

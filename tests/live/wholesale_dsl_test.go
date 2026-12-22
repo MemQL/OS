@@ -13,7 +13,7 @@ import (
 )
 
 func TestWholesaleContracts(t *testing.T) {
-	for _, concept := range []string{"concept application", "concept wholesaleSettings", "concept applicationDecision"} {
+	for _, concept := range []string{"concept application", "concept wholesaleSettings", "concept applicationDecision", "concept applicationNotice"} {
 		annotations, fields := appDecl(t, "wholesale", "concepts", concept)
 		slices.Sort(annotations)
 		if want := []string{"@belongsTo(account, stated)", `@rowAuthz(owner="ownerUserId", clusterOwner, account="accountId")`, "@serverWritten"}; !slices.Equal(annotations, want) {
@@ -26,7 +26,8 @@ func TestWholesaleContracts(t *testing.T) {
 		}
 	}
 
-	for _, mutation := range []string{"mutation application createApplicationRow", "mutation wholesaleSettings setWholesaleSettingsRow", "mutation applicationDecision appendApplicationDecision"} {
+	for _, mutation := range []string{"mutation application createApplicationRow", "mutation wholesaleSettings setWholesaleSettingsRow", "mutation applicationDecision appendApplicationDecision",
+		"mutation applicationNotice recordApplicationNotice"} {
 		annotations, _ := appDecl(t, "wholesale", "mutations", mutation)
 		slices.Sort(annotations)
 		if want := []string{"@actor", "@serverOnly"}; !slices.Equal(annotations, want) {
@@ -133,6 +134,61 @@ func TestWholesaleContracts(t *testing.T) {
 		}
 		if strings.Contains(string(data), "@version") {
 			t.Errorf("%s carries @version", file)
+		}
+	}
+}
+
+// A store's team is told of its applications by the schedule alone: one pass
+// at a time, once a minute, on the workbench. The notice's row and the list the
+// pass walks name no applicant; who applied is read by id, by server code only.
+func TestWholesaleNoticeContracts(t *testing.T) {
+	annotations, body := appDecl(t, "wholesale", "automations", "automation notifyWholesaleTeam")
+	if want := []string{`@trigger(schedule="0 * * * * *", node="workbench", lease="wholesale-notices")`, "@mode(single)"}; !slices.Equal(annotations, want) {
+		t.Errorf("notifyWholesaleTeam is annotated %v, want %v", annotations, want)
+	}
+	if want := []string{"told := builtin wholesaleNotifyTeam()"}; !slices.Equal(body, want) {
+		t.Errorf("notifyWholesaleTeam runs %v, want %v", body, want)
+	}
+	annotations, body = appDecl(t, "wholesale", "builtins", "builtin wholesaleNotifyTeam")
+	if want := []string{`@executor("integration.wholesale.notifyTeam")`}; !slices.Equal(annotations, want) || len(body) != 0 {
+		t.Errorf("wholesaleNotifyTeam is annotated %v with the arguments %v, want %v and none", annotations, body, want)
+	}
+	fields := func(kind, header string) []string {
+		_, body := appDecl(t, "wholesale", kind, header)
+		var names []string
+		for _, line := range body {
+			names = append(names, strings.Fields(line)[0])
+		}
+		return names
+	}
+	if got, want := fields("concepts", "concept applicationNotice"), []string{"ownerUserId", "accountId", "siteId", "storeId", "applicationId",
+		"appliedAt", "status", "reason", "statusAt", "sentAt", "nextLookAt"}; !slices.Equal(got, want) {
+		t.Errorf("a notice holds %v, want %v", got, want)
+	}
+	if got, want := fields("shapes", "shape application applicationAnnouncement"), []string{"row.id", "companyName", "applicantName", "applicantEmail",
+		"submittedAt"}; !slices.Equal(got, want) {
+		t.Errorf("a notice is written from %v, want %v", got, want)
+	}
+	for _, q := range []struct {
+		header string
+		lines  []string
+	}{
+		{"query wholesaleSettings wholesaleStores", []string{"paginate 50", "shape wholesaleStoreTeam"}},
+		{"query application applicationsToAnnounce", []string{`sort "submittedAt", "desc", "row.createdAt", "desc"`, "paginate 50", "shape applicationWorkRow"}},
+		{"query application applicationsToAnnounceByIds", []string{"shape applicationAnnouncement"}},
+		{"query applicationNotice applicationNoticesDue", []string{`sort "nextLookAt", "asc"`, "paginate 50", "shape applicationNoticeFull"}},
+		{"query applicationNotice applicationNoticesByIds", []string{"shape applicationNoticeFull"}},
+	} {
+		annotations, body := appDecl(t, "wholesale", "queries", q.header)
+		for _, flag := range []string{"@actor", "@serverOnly", "@cache(0)"} {
+			if !slices.Contains(annotations, flag) {
+				t.Errorf("%s is not %s", q.header, flag)
+			}
+		}
+		for _, line := range q.lines {
+			if !slices.Contains(body, line) {
+				t.Errorf("%s says %v, want %q", q.header, body, line)
+			}
 		}
 	}
 }

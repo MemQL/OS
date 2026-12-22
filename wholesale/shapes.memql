@@ -38,6 +38,46 @@ shape wholesaleSettings wholesaleSettingsFull {
   row.createdAt
 }
 
+@description("Whose a store's program is and where its team is told of an application, and nothing else of its settings.")
+@row
+shape wholesaleSettings wholesaleStoreTeam {
+  row.id
+  ownerUserId
+  storeId
+  siteId
+  accountId
+  teamEmail
+  teamSenderId
+}
+
+@description("What a notice says of an application. Projected by applicationsToAnnounceByIds alone.")
+@row
+shape application applicationAnnouncement {
+  row.id
+  companyName
+  applicantName
+  applicantEmail
+  submittedAt
+}
+
+@description("An application's notice, whole.")
+@row
+shape applicationNotice applicationNoticeFull {
+  row.id
+  ownerUserId
+  accountId
+  siteId
+  storeId
+  applicationId
+  appliedAt
+  status
+  reason
+  statusAt
+  sentAt
+  nextLookAt
+  row.createdAt
+}
+
 @description("One recorded merchant decision.")
 @row
 shape applicationDecision applicationDecisionFull {

@@ -1,4 +1,4 @@
-// The app's two writes. Only its builtins call them: each is @serverOnly, and
+// The app's writes. Only its builtins call them: each is @serverOnly, and
 // the app's write guard admits only the write a builtin decided on.
 
 @description("Write one application at the id its post was given. Run by wholesaleSubmitApplication alone, after it decided the store takes the application.")
@@ -69,6 +69,32 @@ mutation applicationDecision appendApplicationDecision {
   insert {
     accept { ownerUserId, accountId, applicationId, storeId, siteId, transition, decidedBy, decidedAt }
     stamp { id: args.decisionId }
+  }
+}
+
+@description("Record what became of one application's notice, at the application's id followed by -received. Run by wholesaleNotifyTeam alone.")
+@serverOnly
+@actor
+mutation applicationNotice recordApplicationNotice {
+  args {
+    noticeId       string!
+    ownerUserId    string!
+    accountId      string!
+    siteId         string
+    storeId        string!
+    applicationId  string!
+    appliedAt      datetime!
+    status         string!  @enum("held", "unknown", "sent", "delivered", "undelivered", "unreported", "unconfirmed", "notNeeded")
+    reason         string
+    statusAt       datetime!
+    sentAt         datetime
+    nextLookAt     datetime
+  }
+  insert {
+    accept { ownerUserId, accountId, siteId, storeId, applicationId, appliedAt, status, reason, statusAt, sentAt, nextLookAt }
+    stamp {
+      id: args.noticeId
+    }
   }
 }
 

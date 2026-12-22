@@ -5,7 +5,9 @@ package wholesale
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/MemQL/Engine/component/auth"
@@ -34,6 +36,10 @@ func TestTheGuardAdmitsOnlyThePermittedWrite(t *testing.T) {
 	decisionPermit := permitted("appendApplicationDecision", decisions.Concept, "sub-1-2")
 	appPermit := permitted("createApplicationRow", applicationConcept, "sub-1")
 	setPermit := permitted("setWholesaleSettingsRow", settingsConcept, theStore)
+	notice := func(prior map[string]any) *memql.GuardedWrite {
+		return &memql.GuardedWrite{Concept: noticeConcept, ID: "sub-1-received", Mutation: "recordApplicationNotice", Prior: prior}
+	}
+	noticePermit := permitted("recordApplicationNotice", noticeConcept, "sub-1-received")
 	for _, c := range []struct {
 		name    string
 		ctx     context.Context
@@ -54,6 +60,9 @@ func TestTheGuardAdmitsOnlyThePermittedWrite(t *testing.T) {
 		{"a direct decision insert", auth.ContextWithInternalOrigin(context.Background()), &memql.GuardedWrite{Concept: decisions.Concept, ID: "sub-1-2", Mutation: "appendApplicationDecision"}, memql.ErrCapabilityNotHeld},
 		{"a permitted outcome", decisionPermit, &memql.GuardedWrite{Concept: decisions.Concept, ID: "sub-1-2", Mutation: "appendApplicationDecision"}, nil},
 		{"an outcome overwritten", decisionPermit, &memql.GuardedWrite{Concept: decisions.Concept, ID: "sub-1-2", Mutation: "appendApplicationDecision", Prior: map[string]any{"transition": "grantFailed"}}, errWrittenOnce},
+		{"a direct notice insert", auth.ContextWithInternalOrigin(context.Background()), notice(nil), memql.ErrCapabilityNotHeld},
+		{"a permitted notice", noticePermit, notice(nil), nil},
+		{"a notice recorded again", noticePermit, notice(map[string]any{"status": "held"}), nil},
 		{"a new settings row", setPermit, settings("-", theAccount), nil},
 		{"a settings row in its account", setPermit, settings("self", theAccount), nil},
 		{"a settings row tied for the first time", setPermit, settings("", theAccount), nil},
@@ -66,6 +75,39 @@ func TestTheGuardAdmitsOnlyThePermittedWrite(t *testing.T) {
 	}
 	if !errors.Is(errWrittenOnce, memql.ErrInvalidArgument) {
 		t.Errorf("a second write of an application is refused as %v, want an invalid argument", errWrittenOnce)
+	}
+}
+
+// Every record type the app declares has its guard and its organization
+// boundary: the engine refuses a second registration of a guard.
+func TestEveryConceptIsGuardedAndOwnedByAnOrganization(t *testing.T) {
+	declared, err := tree.ReadFile("concepts.memql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := 0
+	for line := range strings.SplitSeq(string(declared), "\n") {
+		name, ok := strings.CutPrefix(line, "concept ")
+		if !ok {
+			continue
+		}
+		found++
+		concept := "v1:wholesale:" + strings.TrimSuffix(name, " {")
+		func() {
+			defer func() {
+				if r := recover(); r == nil || !strings.Contains(fmt.Sprint(r), "already has a write guard") {
+					t.Errorf("%s: a second guard was not refused as one: %v", concept, r)
+					memql.UnregisterWriteGuard(concept)
+				}
+			}()
+			memql.RegisterWriteGuard(concept, guardWrite)
+		}()
+		if !memql.HasOrganizationBoundary(concept) {
+			t.Errorf("%s has no organization boundary", concept)
+		}
+	}
+	if found != 5 {
+		t.Errorf("the app declares %d record types, want 5", found)
 	}
 }
 

@@ -1,0 +1,8 @@
+/// Tell each store's team of its new applications: once a minute, on the workbench, one pass at a
+/// time on the node holding the lease. After the lease moves, an old pass may run beside the new
+/// one, and the email receipts make that safe: no team is told twice. Retries ride this schedule.
+@trigger(schedule="0 * * * * *", node="workbench", lease="wholesale-notices")
+@mode(single)
+automation notifyWholesaleTeam {
+  told := builtin wholesaleNotifyTeam()
+}

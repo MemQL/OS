@@ -73,6 +73,78 @@ query applicationDecision applicationDecisionsByIds {
   shape applicationDecisionFull
 }
 
+// ---- the pass that tells a store's team of its applications ----
+//
+// It reads every store, whoever owns it, so actor.userId cannot represent it:
+// each of these asks for the instance and is reached by server code alone.
+
+@description("Every store's settings, as far as its notices need them.")
+@actor
+@serverOnly
+@cache(0)
+query wholesaleSettings wholesaleStores {
+  filter    row => actor.isClusterOwner == true
+  sort      "row.createdAt", "asc"
+  paginate  50
+  shape     wholesaleStoreTeam
+}
+
+@description("A store's applications, the newest first, to find those whose team has not been told. Nothing in it says how to reach an applicant.")
+@actor
+@serverOnly
+@cache(0)
+query application applicationsToAnnounce {
+  args {
+    storeId  string!
+  }
+  filter    row => actor.isClusterOwner == true && row.storeId == args.storeId
+  sort      "submittedAt", "desc", "row.createdAt", "desc"
+  paginate  50
+  shape     applicationWorkRow
+}
+
+@description("What the notices of these applications say of them.")
+@unbounded("the server requests at most 50 distinct primary keys")
+@actor
+@serverOnly
+@cache(0)
+query application applicationsToAnnounceByIds {
+  args {
+    applicationIds  []string!
+  }
+  filter  row => actor.isClusterOwner == true && row.id in args.applicationIds
+  shape   applicationAnnouncement
+}
+
+@description("A store's notices with one of these statuses whose time to be looked at has come, the longest due first.")
+@actor
+@serverOnly
+@cache(0)
+query applicationNotice applicationNoticesDue {
+  args {
+    storeId    string!
+    statuses   []string!
+    dueBefore  datetime!
+  }
+  filter    row => actor.isClusterOwner == true && row.storeId == args.storeId && row.status in args.statuses && row.nextLookAt <= args.dueBefore
+  sort      "nextLookAt", "asc"
+  paginate  50
+  shape     applicationNoticeFull
+}
+
+@description("The notices with these ids: which applications of one page have one.")
+@unbounded("the server requests at most 50 distinct primary keys")
+@actor
+@serverOnly
+@cache(0)
+query applicationNotice applicationNoticesByIds {
+  args {
+    noticeIds  []string!
+  }
+  filter  row => actor.isClusterOwner == true && row.id in args.noticeIds
+  shape   applicationNoticeFull
+}
+
 @description("Newest submissions for one authorized merchant queue. One extra row signals older history.")
 @actor
 @serverOnly

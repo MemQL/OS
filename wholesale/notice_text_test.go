@@ -1,0 +1,134 @@
+package wholesale
+
+// notice_text_test.go -- the words of the email that tells a store's team of
+// an application, and what of the application is in them.
+
+import (
+	"strings"
+	"testing"
+)
+
+// anApplication is an application as the pass reads it, with one field
+// changed.
+func anApplication(field, value string) map[string]any {
+	app := map[string]any{"id": applicationConcept + ":app-1", "ownerUserId": theOwner, "accountId": theAccount, "siteId": theSite,
+		"storeId": theStore, "companyName": "Example Co", "applicantName": "Ada Example", "applicantEmail": "ada@example.test",
+		"submittedAt": "2026-12-15T09:30:00.123456789Z"}
+	if field != "" {
+		app[field] = value
+	}
+	return app
+}
+
+// lineOf is the value a notice gives under a label, and whether it has that
+// line once.
+func lineOf(t *testing.T, text, label string) string {
+	t.Helper()
+	var found []string
+	for line := range strings.SplitSeq(text, "\n") {
+		if value, ok := strings.CutPrefix(line, label+": "); ok {
+			found = append(found, value)
+		}
+	}
+	if len(found) != 1 {
+		t.Fatalf("%d lines say %s in:\n%s", len(found), label, text)
+	}
+	return found[0]
+}
+
+// The notice, whole: who applied, how to answer them, when, and what to do.
+func TestTheNoticeSaysWhoAppliedAndWhatToDo(t *testing.T) {
+	subject, text := receivedNotice(anApplication("", ""))
+	if subject != "A new wholesale application" {
+		t.Errorf("the subject is %q", subject)
+	}
+	want := `Somebody applied for wholesale.
+
+Company: Example Co
+Name: Ada Example
+Email: ada@example.test
+Applied: 15 December 2026, 09:30 UTC
+Application: app-1
+
+What to do: write to them from your own mailbox. They have had no email about it, and a reply to this message does not reach them.
+`
+	if text != want {
+		t.Errorf("the notice is\n%s\nwant\n%s", text, want)
+	}
+}
+
+// The notice never carries what the store's own fields hold, sealed or not,
+// nor the last characters a listing shows of a sealed one.
+func TestTheNoticeCarriesNoDeclaredField(t *testing.T) {
+	app := anApplication("", "")
+	app["details"] = map[string]any{"notes": "note-7f3a"}
+	app["sealedDetails"] = map[string]any{"taxId": "cipher-7f3a"}
+	app["sealedFingerprints"] = map[string]any{"taxId": "...7f3a"}
+	subject, text := receivedNotice(app)
+	if strings.Contains(subject+text, "7f3a") || strings.Contains(text, "taxId") || strings.Contains(text, "notes") {
+		t.Errorf("the notice carries a declared field:\n%s", text)
+	}
+}
+
+// What a stranger typed stays on its own line and reads in its own order: a
+// line break, a control character, a direction mark and an invisible character
+// are a space.
+func TestAValueStaysOnItsOwnLine(t *testing.T) {
+	for typed, want := range map[string]string{
+		"Example\nEmail: somebody else":             "Example Email: somebody else",
+		"Example\r\n\r\nWhat to do: pay now":        "Example What to do: pay now",
+		"Example\u2028Name: Somebody Else":          "Example Name: Somebody Else",
+		"Example\x00\x1b[31mCo":                     "Example [31mCo",
+		"Example \u202eoC elpmaxE\u202c":            "Example oC elpmaxE",
+		"Ex\u200bample\u2066\u2069  \t Co\u00a0Ltd": "Ex ample Co Ltd",
+		"M\u00fcller & S\u00f6hne <GmbH>":           "M\u00fcller & S\u00f6hne <GmbH>",
+	} {
+		_, text := receivedNotice(anApplication("applicantName", typed))
+		if got := lineOf(t, text, "Name"); got != want {
+			t.Errorf("%q reads %q, want %q", typed, got, want)
+		}
+		if lines := strings.Count(text, "\n"); lines != 9 {
+			t.Errorf("%q made a notice of %d lines:\n%s", typed, lines, text)
+		}
+	}
+}
+
+// A name or a company with a web address in it, or something a mail reader
+// could make a link of, is left out, and the line says so: anybody can post the
+// form.
+func TestAWebAddressInANameIsLeftOut(t *testing.T) {
+	for _, field := range []struct{ name, label string }{{"companyName", "Company"}, {"applicantName", "Name"}} {
+		for _, typed := range []string{
+			"https://example.test/pay", "Pay at http://192.0.2.1/", "ftp://example.test", "Example www.example", "example.test", "Example Co (example.test/offer)",
+			"EXAMPLE.TEST", "t.example/x", "J.Example", "m\u00fcller.example", "example\u3002test", "example\uff0etest", "example\uff61test", "someone@example.test", "ex\u200bample.test",
+		} {
+			_, text := receivedNotice(anApplication(field.name, typed))
+			if got := lineOf(t, text, field.label); got != "left out, because part of it looks like a web address" {
+				t.Errorf("%s %q reads %q", field.name, typed, got)
+			}
+		}
+		for _, typed := range []string{"J.P. Example", "St. Example & Co.", "A.B. Trading Co.", "Example No.5", "3.5 Example", "Example Inc.", "O'Example-Smith", "Example, S.A."} {
+			_, text := receivedNotice(anApplication(field.name, typed))
+			if got := lineOf(t, text, field.label); got != typed {
+				t.Errorf("%s %q reads %q", field.name, typed, got)
+			}
+		}
+	}
+}
+
+// An address that is not one plain mailbox is left out, and the line says so:
+// the form takes anything shaped like one.
+func TestAnAddressThatIsNotPlainIsLeftOut(t *testing.T) {
+	for _, typed := range []string{"https://example.test/@x", "example.test/pay@example.test", "a<b@example.test", "ada@example", "ada@[192.0.2.1]", `"ada"@example.test`, "ada@example.test,x"} {
+		_, text := receivedNotice(anApplication("applicantEmail", typed))
+		if got := lineOf(t, text, "Email"); got != "left out, because it is not a plain address" {
+			t.Errorf("%q reads %q", typed, got)
+		}
+	}
+	for _, typed := range []string{"ada@example.test", "Ada.Example+shop@mail.example.test", "ada_o'example@example.co.test"} {
+		_, text := receivedNotice(anApplication("applicantEmail", typed))
+		if got := lineOf(t, text, "Email"); got != typed {
+			t.Errorf("%q reads %q", typed, got)
+		}
+	}
+}

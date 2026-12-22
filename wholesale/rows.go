@@ -46,19 +46,32 @@ func (p *Provider) rows(ctx context.Context, query string, args map[string]any) 
 // allRows reads every page of a query under ctx, from the first.
 func (p *Provider) allRows(ctx context.Context, query string, args map[string]any) ([]map[string]any, error) {
 	var all []map[string]any
+	err := p.pages(ctx, query, args, func(page []map[string]any) (bool, error) {
+		all = append(all, page...)
+		return true, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return all, nil
+}
+
+// pages reads a query under ctx a page at a time, from the first, for as long
+// as each answers that the next is wanted. An empty page is the last, and is
+// not handed on.
+func (p *Provider) pages(ctx context.Context, query string, args map[string]any, each func(page []map[string]any) (bool, error)) error {
 	seen := map[string]bool{}
 	cursor := ""
 	for {
 		page, next, err := p.rows(memql.ContextWithCursor(ctx, cursor), query, args)
-		if err != nil {
-			return nil, err
+		if err != nil || len(page) == 0 {
+			return err
 		}
-		all = append(all, page...)
-		if next == "" || len(page) == 0 {
-			return all, nil
+		if more, err := each(page); err != nil || !more || next == "" {
+			return err
 		}
 		if seen[next] {
-			return nil, fmt.Errorf("wholesale: %s answered one cursor twice", query)
+			return fmt.Errorf("wholesale: %s answered one cursor twice", query)
 		}
 		seen[next] = true
 		cursor = next

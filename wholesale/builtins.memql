@@ -38,6 +38,15 @@ builtin wholesaleRevealApplicationField {
   field          string!  @description("The sealed field to reveal.")
 }
 
+// The pass carries no @requiresCapability, and that keeps nothing out: the gate
+// is in its handler, which refuses a call that is not the schedule's before
+// anything is read.
+
+@executor("integration.wholesale.notifyTeam")
+@description("Tell each store's team of its new applications: one email for each, to the address in the store's wholesale settings and from the sender named there, with the company, the applicant's name and address and when they applied. Never a value of the fields the store declares. An application that waited before an address was set is told of too, and one the store's people decided on is not. An email Azure did not take is tried again, first after two minutes and in the end once an hour; one that may have gone is asked about and never sent again. A team gets ten emails in a pass at most. What became of each is on the application's notice. A store with no address is told nothing. Returns {sent, failed}: how many emails went, and how often a store's rows could not be read or written.")
+builtin wholesaleNotifyTeam {
+}
+
 @executor("integration.wholesale.recordApplicationDecision")
 @args(profile="object")
 @requiresCapability("execute", "app:deployables/wholesale")
