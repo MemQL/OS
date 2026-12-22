@@ -368,10 +368,22 @@ func TestWholesaleNoticeLive(t *testing.T) {
 
 	// 3. (Two posts at once.) One person's two posts reach two nodes at the
 	// same moment: both are thanked, one application is held, and the team is
-	// told once.
+	// told once. Nothing can be written until both are as far as they get, so
+	// two that did not take turns would each have seen no application.
+	writes, err := db.BeginTx(ctx, nil)
+	if err == nil {
+		_, err = writes.ExecContext(ctx, `LOCK TABLE "MemoryNodes" IN SHARE MODE`)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
 	var wg sync.WaitGroup
 	for i, public := range []string{publicA, publicB} {
 		wg.Go(func() { applies("step 3", public, []string{"twice@example.test", " Twice@Example.TEST "}[i]) })
+	}
+	time.Sleep(2 * time.Second)
+	if err := writes.Rollback(); err != nil {
+		t.Fatal(err)
 	}
 	wg.Wait()
 	twice := ""
@@ -533,9 +545,10 @@ func TestWholesaleNoticeLive(t *testing.T) {
 	// 8. (The way back, and another store.) One notice is held back when the
 	// address is cleared, and one more person applies then: both applications are
 	// saved and nobody is told. The other store's team hears of its own
-	// applicant, and nothing of the first store's. Then the store names another
-	// address: that one is told of both, by one email a pass and in their order,
-	// and the first one of nothing more.
+	// applicant, who has an open application at the first store too, and nothing
+	// of the first store's. Then the store names another address: that one is told
+	// of both, by one email a pass and in their order, and the first one of
+	// nothing more.
 	acs.day.Store(azureRefuses)
 	applies("step 8", publicA, "between@example.test")
 	between := applicationsOf("step 8", "between@example.test", 1)[0]
@@ -548,7 +561,7 @@ func TestWholesaleNoticeLive(t *testing.T) {
 	applicationsOf("step 8", "cleared@example.test", 1)
 	const otherTeam = "others@example.test"
 	settings(otherShop, "--team-email", otherTeam, "--team-sender", senderID)
-	appliesAt("step 8", publicA, otherShop, "elsewhere@example.test")
+	appliesAt("step 8", publicA, otherShop, "quiet@example.test")
 	due(between)
 	passes("step 8, cleared")
 	hears("step 8, cleared")
@@ -562,7 +575,7 @@ func TestWholesaleNoticeLive(t *testing.T) {
 	if n := len(acs.sent(firstTeam)); n != told {
 		t.Fatalf("step 8: the first address has %d emails, want the %d it had", n, told)
 	}
-	if mail := acs.sent(otherTeam); len(mail) != 1 || applicantOf(mail[0]) != "elsewhere@example.test" {
+	if mail := acs.sent(otherTeam); len(mail) != 1 || applicantOf(mail[0]) != "quiet@example.test" {
 		t.Fatalf("step 8: the other store's team was sent %+v, want one email about its own applicant", mail)
 	}
 
@@ -622,7 +635,7 @@ func TestWholesaleNoticeLive(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, line := range strings.Split(string(raw), "\n") {
-			for _, typed := range []string{taxID, notes, "Ada Example", "Example Co", "waiting@", "twice@", "outage@", "refused@", "broken@", "quiet@", "between@", "cleared@", "elsewhere@", "handed@", firstTeam, team, otherTeam} {
+			for _, typed := range []string{taxID, notes, "Ada Example", "Example Co", "waiting@", "twice@", "outage@", "refused@", "broken@", "quiet@", "between@", "cleared@", "handed@", firstTeam, team, otherTeam} {
 				if strings.Contains(line, typed) {
 					t.Errorf("a node logged %q: %s", typed, line)
 				}
