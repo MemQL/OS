@@ -81,3 +81,15 @@ and the person's id, and passes it on. The invitation stays open for 24 hours.
 
 If the email cannot be sent, the form says so and nothing has changed. The
 Identity node logs `a letter with a private link was not sent` with the cause.
+
+## When a new owner cannot sign in
+
+A person who accepted with a new account signs in with their passkey only. The
+sign-in page offers them an email all the same, says "Check your email", and
+nothing arrives. Signed in, they can turn the emails on with
+`SetSignInPolicy` and the policy `any`.
+
+If the passkey is lost, the Instance Owner helps, also when the organization
+is somebody else's: `ResetSignInPolicy` with the person's id turns the emails
+on, and `IssueEnrolmentLink` gives a link that adds another passkey. No screen
+does any of the three yet.
