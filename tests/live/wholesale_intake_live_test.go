@@ -594,11 +594,18 @@ func TestWholesaleIntakeLive(t *testing.T) {
 	t.Logf("step 1: the post is 303 to %s; the owner reads one application, held with ownerUserId %s, storeId %s, siteId %s, accountId v1:accounts:account:self",
 		thanks, ownerID, liveStore, siteID)
 
-	// 2. The same address again, in another case and with spaces, writes
-	// nothing and lands on the same page.
+	// 2. The first application was revoked by now, so its address applies again:
+	// a second one is written. The same address once more, in another case and
+	// with spaces, writes nothing and lands on the same page.
+	landsOn("2", post(host, application(first)), thanks)
+	again := applications()
+	if len(again) != len(stored)+1 {
+		t.Fatalf("step 2: %d applications after the revoked address applied again, want %d", len(again), len(stored)+1)
+	}
+	stored = again
 	landsOn("2", post(host, application("  BUYER@example.TEST ")), thanks)
 	unchanged("2", stored)
-	t.Logf("step 2: the same address again is 303 to %s, and the instance still holds one application", thanks)
+	t.Logf("step 2: the revoked address is 303 to %s with a second application, and once more with nothing written", thanks)
 
 	// 3. With the store closed, a new address and the first one are both
 	// refused by name, and nothing is written. This is the declared refusal
