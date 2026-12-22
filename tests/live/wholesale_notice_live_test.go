@@ -368,7 +368,7 @@ func TestWholesaleNoticeLive(t *testing.T) {
 
 	// 3. (Two posts at once.) One person's two posts reach two nodes at the
 	// same moment: both are thanked, one application is held, and the team is
-	// told once. Nothing can be written until both are as far as they get, so
+	// told once. Nothing can be written until one post waits for the other, so
 	// two that did not take turns would each have seen no application.
 	writes, err := db.BeginTx(ctx, nil)
 	if err == nil {
@@ -381,11 +381,18 @@ func TestWholesaleNoticeLive(t *testing.T) {
 	for i, public := range []string{publicA, publicB} {
 		wg.Go(func() { applies("step 3", public, []string{"twice@example.test", " Twice@Example.TEST "}[i]) })
 	}
-	time.Sleep(2 * time.Second)
-	if err := writes.Rollback(); err != nil {
+	waits := 0 // on the engine's write gate, whose locks have this class; for less time than a write may take
+	for deadline := time.Now().Add(8 * time.Second); waits == 0 && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		err = errors.Join(err, db.QueryRowContext(ctx, `SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND classid = 1296387409 AND NOT granted
+			AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`).Scan(&waits))
+	}
+	if err := errors.Join(err, writes.Rollback()); err != nil {
 		t.Fatal(err)
 	}
 	wg.Wait()
+	if waits == 0 {
+		t.Fatal("step 3: neither of two posts at once waited for the other")
+	}
 	twice := ""
 	for id, row := range held("v1:wholesale:application") {
 		if strings.EqualFold(fmt.Sprint(row["applicantEmail"]), "twice@example.test") {

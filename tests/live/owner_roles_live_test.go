@@ -70,6 +70,8 @@ var ownerCalls = []struct {
 	{"pipelines", "builtin", "sourceCredentialCreate", map[string]any{"label": "Sample", "host": "github.com", "token": "test-only-source-token"}, both | instance | member},
 	{"wholesale", "builtin", "wholesaleSetSettings", map[string]any{"storeId": "alpha", "siteId": "shop", "applicationsOpen": true}, both | member},
 	{"wholesale", "query", "wholesaleSettingsById", map[string]any{"settingsId": "alpha"}, both | member},
+	{"wholesale", "builtin", "wholesaleSetTeam", map[string]any{"storeId": "alpha", "email": ""}, both | member},
+	{"wholesale", "query", "wholesaleTeamById", map[string]any{"teamId": "alpha"}, both | member},
 }
 
 func TestOwnerRolesLive(t *testing.T) {
