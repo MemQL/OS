@@ -125,6 +125,9 @@ func (s *shop) Execute(ctx context.Context, stmt string) (*memql.ExecuteResult, 
 	}
 	var rows []map[string]any
 	page := 50
+	by := func(field string, way int) {
+		slices.SortStableFunc(rows, func(a, b map[string]any) int { return way * strings.Compare(a[field].(string), b[field].(string)) })
+	}
 	switch call.Name {
 	case "wholesaleTeams":
 		rows = s.teams
@@ -134,7 +137,7 @@ func (s *shop) Execute(ctx context.Context, stmt string) (*memql.ExecuteResult, 
 		}
 	case "applicationsToAnnounce":
 		for _, app := range s.apps {
-			if app["storeId"] == arg("storeId") {
+			if app["storeId"] == arg("storeId") && app["submittedAt"].(string) >= arg("since") {
 				// Who applied is not in the list, only in the read by id.
 				row := maps.Clone(app)
 				delete(row, "applicantName")
@@ -142,10 +145,10 @@ func (s *shop) Execute(ctx context.Context, stmt string) (*memql.ExecuteResult, 
 				rows = append(rows, row)
 			}
 		}
-		slices.Reverse(rows)
-	case "applicationsToAnnounceByIds":
+		by("submittedAt", 1)
+	case "applicationAnnouncementById":
 		for _, app := range s.apps {
-			if slices.Contains(args("applicationIds"), app["id"].(string)) {
+			if bareID(app["id"].(string)) == arg("applicationId") {
 				rows = append(rows, app)
 			}
 		}
@@ -165,14 +168,26 @@ func (s *shop) Execute(ctx context.Context, stmt string) (*memql.ExecuteResult, 
 		}
 	case "applicationNoticesDue":
 		for _, notice := range s.notices {
-			if notice["storeId"] == arg("storeId") && slices.Contains(args("statuses"), notice["status"].(string)) && notice["nextLookAt"].(string) <= arg("dueBefore") {
+			if (notice["status"] == "unknown" || notice["status"] == "sent") && notice["nextLookAt"].(string) <= arg("dueBefore") {
 				rows = append(rows, notice)
 			}
 		}
-		slices.SortFunc(rows, func(a, b map[string]any) int {
-			return strings.Compare(a["nextLookAt"].(string), b["nextLookAt"].(string))
-		})
-		rows = rows[:min(len(rows), page)]
+		by("nextLookAt", 1)
+	case "applicationNoticesHeld":
+		for _, notice := range s.notices {
+			if notice["status"] == "held" {
+				rows = append(rows, notice)
+			}
+		}
+		by("appliedAt", 1)
+	case "applicationNoticesForStore":
+		for _, notice := range s.notices {
+			if notice["storeId"] == arg("storeId") {
+				rows = append(rows, notice)
+			}
+		}
+		by("appliedAt", -1)
+		page = 51
 	case "recordApplicationNotice":
 		id := arg("noticeId")
 		if !memql.HasRowVersionFence(ctx, noticeConcept, id) {
@@ -223,12 +238,13 @@ func (s *shop) pass() map[string]any {
 	return counted
 }
 
-// passes runs the passes of a while, one a minute, the first a minute from
-// now.
+// passes runs the passes of a while: one every two minutes by the clock, as the
+// schedule does, however long the one before took.
 func (s *shop) passes(while time.Duration) {
 	s.t.Helper()
-	for end := s.now.Add(while); s.now.Before(end); {
-		s.now = s.now.Add(time.Minute)
+	start := s.now.Truncate(noticePace)
+	for at := noticePace; at <= while; at += noticePace {
+		s.now = start.Add(at)
 		s.pass()
 	}
 }
@@ -298,6 +314,7 @@ func (m *postman) Send(_ context.Context, msg email.Message, as email.SendAs) er
 	if errors.Is(err, email.ErrNotConfigured) {
 		return err // refused before any receipt
 	}
+	m.shop.now = m.shop.now.Add(time.Second) // Azure takes a moment to answer
 	m.posts = append(m.posts, posting{m.shop.now, msg, as})
 	kept := &receiptKept{msg: msg, at: m.shop.now}
 	switch {
@@ -371,18 +388,18 @@ func throttledFor(wait time.Duration) error {
 // One notice for each application
 // ---------------------------------------------------------------------------
 
-// The team is told once of each application, the first that came first: one
-// plain email to its address, from its sender and in the store's account. The
-// row says what became of it and holds nothing a person typed.
+// The team is told once of each application, one in a pass and the first that
+// came first: one plain email to its address, from its sender and in the store's
+// account. The row says what became of it and holds nothing a person typed.
 func TestATeamIsToldOnceOfEachApplication(t *testing.T) {
 	s := newShop(t)
 	s.applies(theStore, "app-1")
 	s.applies(theStore, "app-2")
-	if counted := s.pass(); !reflect.DeepEqual(counted, map[string]any{"sent": 2.0, "failed": 0.0}) {
+	if counted := s.pass(); !reflect.DeepEqual(counted, map[string]any{"sent": 1.0, "failed": 0.0}) {
 		t.Errorf("the pass counted %v", counted)
 	}
-	if told := s.mail.told(); !slices.Equal(told, []string{"app-1", "app-2"}) {
-		t.Fatalf("told of %v, want app-1, then app-2", told)
+	if told := s.mail.told(); !slices.Equal(told, []string{"app-1"}) {
+		t.Fatalf("told of %v, want app-1", told)
 	}
 	subject, text := receivedNotice(s.apps[0])
 	if want := (posting{s.now, email.Message{IntentID: "wholesale-notice:received:app-1", RetriesUnreached: true, To: theTeam, Subject: subject, TextBody: text},
@@ -393,62 +410,79 @@ func TestATeamIsToldOnceOfEachApplication(t *testing.T) {
 	delete(row, "createdAt")
 	if want := map[string]any{"id": noticeConcept + ":app-1-received", "ownerUserId": theOwner, "accountId": theAccount, "siteId": theSite,
 		"storeId": theStore, "applicationId": "app-1", "appliedAt": s.apps[0]["submittedAt"], "status": "sent", "reason": "",
-		"statusAt": stamp(s.now), "sentAt": stamp(s.now), "nextLookAt": stamp(s.now.Add(2 * time.Minute))}; !reflect.DeepEqual(row, want) {
+		"statusAt": stamp(s.now), "sentAt": stamp(s.now), "nextLookAt": stamp(s.now.Add(time.Minute))}; !reflect.DeepEqual(row, want) {
 		t.Errorf("the row is\n%v\nwant\n%v", row, want)
 	}
 	s.passes(3 * time.Hour)
-	if len(s.mail.posts) != 2 {
-		t.Errorf("told %d times of two applications", len(s.mail.posts))
+	if told := s.mail.told(); !slices.Equal(told, []string{"app-1", "app-2"}) {
+		t.Errorf("told of %v, want each of two applications once", told)
 	}
 }
 
-// The first pass after an address is set covers the applications that were
-// already waiting, the oldest first and ten a pass, so a crowd of them does
-// not use up what the instance may send. One the store's people decided on
-// needs no notice, and has a row that says so.
+// Once an address is set the team is told of the applications that were already
+// waiting too, the oldest first. One the store's people decided on needs no
+// notice, and has a row that says so.
 func TestApplicationsThatWereWaitingAreToldOfToo(t *testing.T) {
 	s := newShop(t)
 	var undecided []string
 	for i := range 130 {
 		id := fmt.Sprintf("app-%03d", i)
 		s.applies(theStore, id)
-		if i%7 == 3 {
+		if i%7 == 3 || i > 60 && i < 75 {
 			s.decided[id] = true
 		} else {
 			undecided = append(undecided, id)
 		}
 	}
-	for before := -1; before < len(s.mail.posts); {
-		before = len(s.mail.posts)
-		s.now = s.now.Add(time.Minute)
-		s.pass()
-		if sent := len(s.mail.posts) - before; sent > 10 {
-			t.Fatalf("one pass sent %d emails", sent)
+	for i := range undecided {
+		s.passes(noticePace)
+		if told := s.mail.told(); !slices.Equal(told, undecided[:i+1]) {
+			t.Fatalf("after %d passes told of %v,\nwant %v", i+1, told, undecided[:i+1])
 		}
 	}
-	if told := s.mail.told(); !slices.Equal(told, undecided) {
-		t.Fatalf("told of %v,\nwant %v", told, undecided)
+	s.passes(time.Hour)
+	if len(s.mail.posts) != len(undecided) || len(s.notices) != 130 {
+		t.Errorf("%d emails and %d rows, want %d and one for each application", len(s.mail.posts), len(s.notices), len(undecided))
 	}
-	for _, app := range s.apps {
-		if id := bareID(app["id"].(string)); s.decided[id] {
-			s.stands(id, "notNeeded", "")
-		}
+	for id := range s.decided {
+		s.stands(id, "notNeeded", "")
 	}
-	if len(s.notices) != 130 {
-		t.Errorf("%d of 130 applications have a row", len(s.notices))
-	}
-	// Once every application on the newest page has its row, nothing older is
-	// read again.
+	// Those the team was told of long ago are not read again, and a pass that has
+	// nothing to do reads six pages.
+	s.passes(3 * 24 * time.Hour)
 	s.calls = nil
 	s.pass()
-	pages := 0
+	var read []string
 	for _, c := range s.calls {
-		if strings.HasPrefix(c.stmt, "query applicationsToAnnounce(") {
-			pages++
-		}
+		name, _, _ := strings.Cut(c.stmt, "(")
+		read = append(read, name)
 	}
-	if pages != 1 {
-		t.Errorf("a pass with nothing new read %d pages of applications", pages)
+	if want := []string{"query applicationNoticesDue", "query applicationNoticesHeld", "query wholesaleTeams", "query applicationNoticesForStore",
+		"query applicationsToAnnounce", "query applicationNoticesByIds"}; !slices.Equal(read, want) {
+		t.Errorf("a pass with nothing to do ran %v, want %v", read, want)
+	}
+}
+
+// An application whose time lies before that of others already told of, as one
+// that waited for its turn to be saved or was stamped by a slow clock, is told of
+// all the same. And one stamped by a fast clock hides none that come after it.
+func TestAnApplicationOutOfItsOrderIsToldOfToo(t *testing.T) {
+	s := newShop(t)
+	for i := range 60 {
+		s.applies(theStore, fmt.Sprintf("app-%02d", i))
+	}
+	s.passes(2 * time.Hour)
+	before := s.now
+	s.now = before.Add(-90 * time.Minute)
+	s.applies(theStore, "app-slow")
+	s.now = before.Add(3 * time.Hour)
+	s.applies(theStore, "app-fast")
+	s.now = before
+	s.passes(4 * time.Minute)
+	s.applies(theStore, "app-after")
+	s.passes(2 * time.Minute)
+	if told := s.mail.told()[60:]; !slices.Equal(told, []string{"app-slow", "app-fast", "app-after"}) {
+		t.Errorf("told of %v", told)
 	}
 }
 
@@ -478,9 +512,30 @@ func TestWithoutAnAddressNobodyIsTold(t *testing.T) {
 	s.stands("app-2", "held", "unavailable")
 
 	s.teams[0]["email"], s.teams[0]["senderId"] = theTeam, theSender
-	s.passes(time.Minute)
+	s.passes(4 * time.Minute)
 	if told := s.mail.told()[posts:]; !slices.Equal(told, []string{"app-2", "app-3"}) {
 		t.Fatalf("with the address back, told of %v", told)
+	}
+}
+
+// An address that is corrected or cleared while applications wait is the one
+// the next email goes to, or the last that went anywhere.
+func TestAnAddressAppliesFromTheNextEmailOn(t *testing.T) {
+	s := newShop(t)
+	for _, id := range []string{"app-1", "app-2", "app-3", "app-4"} {
+		s.applies(theStore, id)
+	}
+	s.pass()
+	s.teams[0]["email"] = "new-team@example.test"
+	s.passes(4 * time.Minute)
+	s.teams[0]["email"], s.teams[0]["senderId"] = "", ""
+	s.passes(time.Hour)
+	var to []string
+	for _, post := range s.mail.posts {
+		to = append(to, post.msg.To)
+	}
+	if want := []string{theTeam, "new-team@example.test", "new-team@example.test"}; !slices.Equal(to, want) {
+		t.Errorf("the emails went to %v, want %v", to, want)
 	}
 }
 
@@ -497,26 +552,43 @@ func TestATeamWithNoAccountIsNotTold(t *testing.T) {
 }
 
 // An application decided while its notice was held back needs none any more,
-// and one whose application is gone has nobody to tell of.
+// and one whose application is gone has nobody to tell of. Neither waits for its
+// time, nor keeps those behind it waiting.
 func TestAHeldNoticeOfADecidedApplicationIsDropped(t *testing.T) {
+	for name, drop := range map[string]func(s *shop){
+		"decided": func(s *shop) { s.decided["app-1"] = true },
+		"gone":    func(s *shop) { s.apps = s.apps[1:] },
+	} {
+		s := newShop(t)
+		s.applies(theStore, "app-1")
+		s.applies(theStore, "app-2")
+		s.mail.answer = func(email.Message) error { return unreachable }
+		s.pass()
+		s.stands("app-1", "held", "unavailable")
+		s.mail.answer = nil
+		drop(s)
+		s.passes(2 * time.Minute)
+		s.stands("app-1", "notNeeded", "")
+		s.stands("app-2", "sent", "")
+		if told := s.mail.told(); !slices.Equal(told, []string{"app-1", "app-2"}) {
+			t.Errorf("%s: handed over %v", name, told)
+		}
+	}
 	s := newShop(t)
 	s.applies(theStore, "app-1")
+	s.mail.answer = func(email.Message) error { return throttledFor(50 * time.Minute) }
 	s.applies(theStore, "app-2")
-	s.mail.answer = func(email.Message) error { return unreachable }
 	s.pass()
-	s.passes(time.Minute)
-	s.stands("app-1", "held", "unavailable")
-	s.stands("app-2", "held", "unavailable")
 	s.mail.answer = nil
+	s.senders[theSender] = nil
+	s.passes(52 * time.Minute)
+	s.stands("app-1", "held", "sender")
 	s.decided["app-1"] = true
-	s.apps = s.apps[:1]
-	posts := len(s.mail.posts)
-	s.passes(10 * time.Minute)
+	s.senders[theSender] = aSender()
+	s.now = s.now.Add(time.Second)
+	s.pass()
 	s.stands("app-1", "notNeeded", "")
-	s.stands("app-2", "notNeeded", "")
-	if len(s.mail.posts) != posts {
-		t.Errorf("%d emails went", len(s.mail.posts)-posts)
-	}
+	s.stands("app-2", "sent", "")
 }
 
 // ---------------------------------------------------------------------------
@@ -524,25 +596,26 @@ func TestAHeldNoticeOfADecidedApplicationIsDropped(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 // An email Azure provably did not take is held and tried again. One that may
-// have gone is not. What stops one notice for a reason the others share stops
-// those too: the store's own sender or address, the store; the connection,
-// Azure or its limits, the pass.
+// have gone is not. An email that went or may have is the pass's one, and what
+// stops one for a reason every other shares ends the pass too. The store's own
+// sender or address leaves the turn to the next store.
 func TestWhatAHandOverMakesOfANotice(t *testing.T) {
 	for _, c := range []struct {
 		name           string
 		answer         error
 		status, reason string
 		next           time.Duration
-		told           []string // the other applications told of in the same pass
+		goesOn         bool // the other store's team is told in the same pass
 	}{
-		{"taken", nil, "sent", "", 2 * time.Minute, []string{"app-2", "app-other"}},
-		{"no connection stored", unconnected, "held", "connection", 2 * time.Minute, nil},
-		{"Azure asks for a wait", throttledFor(17 * time.Minute), "held", "busy", 17 * time.Minute, nil},
-		{"Azure is busy and names no wait", throttledFor(0), "held", "busy", 2 * time.Minute, nil},
-		{"Azure is not reached", unreachable, "held", "unavailable", 2 * time.Minute, nil},
-		{"Azure refuses the email", refusedMail, "held", "refused", 2 * time.Minute, []string{"app-other"}},
-		{"nobody knows", inDoubt, "unknown", "", 2 * time.Minute, nil},
-		{"an error nobody classified", errors.New("the line went dead"), "unknown", "", 2 * time.Minute, nil},
+		{"taken", nil, "sent", "", time.Minute, false},
+		{"no connection stored", unconnected, "held", "connection", time.Minute, false},
+		{"Azure asks for a wait", throttledFor(17 * time.Minute), "held", "busy", 17 * time.Minute, false},
+		{"Azure asks for a day", throttledFor(24 * time.Hour), "held", "busy", time.Hour, false},
+		{"Azure is busy and names no wait", throttledFor(0), "held", "busy", time.Minute, false},
+		{"Azure is not reached", unreachable, "held", "unavailable", time.Minute, false},
+		{"Azure refuses the email", refusedMail, "held", "refused", time.Minute, true},
+		{"nobody knows", inDoubt, "unknown", "", time.Minute, false},
+		{"an error nobody classified", errors.New("the line went dead"), "unknown", "", time.Minute, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			s := newShop(t)
@@ -556,17 +629,25 @@ func TestWhatAHandOverMakesOfANotice(t *testing.T) {
 				}
 				return nil
 			}
-			s.pass()
-			row := s.stands("app-1", c.status, c.reason)
-			if row["statusAt"] != stamp(s.now) || row["nextLookAt"] != stamp(s.now.Add(c.next)) {
-				t.Errorf("since %v and looked at again %v, want %s and %s later", row["statusAt"], row["nextLookAt"], stamp(s.now), c.next)
+			went := 0.0
+			if c.answer == nil || c.goesOn {
+				went = 1
+			}
+			if counted := s.pass(); !reflect.DeepEqual(counted, map[string]any{"sent": went, "failed": 0.0}) {
+				t.Errorf("the pass counted %v, want %v sent", counted, went)
+			}
+			row, at := s.stands("app-1", c.status, c.reason), s.now
+			if c.goesOn {
+				at = at.Add(-time.Second) // which the other store's email took
+			}
+			if row["statusAt"] != stamp(at) || row["nextLookAt"] != stamp(at.Add(c.next)) {
+				t.Errorf("since %v and looked at again %v, want %s and %s later", row["statusAt"], row["nextLookAt"], stamp(at), c.next)
 			}
 			if _, sent := row["sentAt"]; sent != (c.answer == nil) {
 				t.Errorf("sentAt is %v", row["sentAt"])
 			}
-			told := slices.DeleteFunc(s.mail.told(), func(id string) bool { return id == "app-1" })
-			if !slices.Equal(told, append([]string{}, c.told...)) {
-				t.Errorf("the pass went on to tell of %v, want %v", told, c.told)
+			if len(s.mail.of("app-2")) != 0 || (len(s.mail.of("app-other")) == 1) != c.goesOn {
+				t.Errorf("the pass handed over %v", s.mail.told())
 			}
 			// Both stores' other applications are told of by later passes.
 			s.mail.answer = nil
@@ -575,6 +656,68 @@ func TestWhatAHandOverMakesOfANotice(t *testing.T) {
 				t.Errorf("in the end told of %v", s.mail.told())
 			}
 		})
+	}
+}
+
+// What holds back a store's next notice holds back those behind it, so a team
+// that cannot be told has one row and one line for it, not one for every
+// application, and hears of them in their order in the end.
+func TestAHeldNoticeHoldsBackThoseBehindIt(t *testing.T) {
+	s := newShop(t)
+	for _, id := range []string{"app-1", "app-2", "app-3"} {
+		s.applies(theStore, id)
+	}
+	s.mail.answer = func(email.Message) error { return refusedMail }
+	s.passes(6 * time.Hour)
+	s.stands("app-1", "held", "refused")
+	if len(s.notices) != 1 || strings.Count(s.log.String(), "\n") != 1 {
+		t.Errorf("%d rows, and the log holds %s", len(s.notices), s.log)
+	}
+	s.mail.answer = nil
+	tried := len(s.mail.posts)
+	s.passes(time.Hour)
+	if told := s.mail.told()[tried:]; !slices.Equal(told, []string{"app-1", "app-2", "app-3"}) {
+		t.Errorf("told of %v", told)
+	}
+}
+
+// An application whose email alone Azure refuses holds back those behind it for
+// a day at most. Then they go on without it, and it is still tried. Where every
+// email of the store is refused, that is one more row and line a day.
+func TestOneRefusedApplicationDoesNotSilenceItsStore(t *testing.T) {
+	s := newShop(t)
+	for i := range 10 {
+		s.applies(theStore, fmt.Sprintf("app-%d", i))
+	}
+	s.mail.answer = func(msg email.Message) error {
+		if strings.HasSuffix(msg.IntentID, ":app-0") {
+			return refusedMail
+		}
+		return nil
+	}
+	s.passes(23 * time.Hour)
+	if len(s.notices) != 1 {
+		t.Errorf("within a day %d applications have a row", len(s.notices))
+	}
+	s.passes(2 * time.Hour)
+	tried := len(s.mail.of("app-0"))
+	s.passes(time.Hour)
+	s.stands("app-0", "held", "refused")
+	for i := 1; i < 10; i++ {
+		s.stands(fmt.Sprintf("app-%d", i), "sent", "")
+	}
+	if again := len(s.mail.of("app-0")) - tried; again < 3 {
+		t.Errorf("the refused one was tried %d times in the next hour", again)
+	}
+
+	s = newShop(t)
+	for i := range 10 {
+		s.applies(theStore, fmt.Sprintf("app-%d", i))
+	}
+	s.mail.answer = func(email.Message) error { return refusedMail }
+	s.passes(73 * time.Hour)
+	if len(s.notices) != 4 || strings.Count(s.log.String(), "\n") != 4 {
+		t.Errorf("after three days %d rows, and the log holds %s", len(s.notices), s.log)
 	}
 }
 
@@ -604,20 +747,20 @@ func TestASenderThatMayNotSendHoldsItsStoreAlone(t *testing.T) {
 }
 
 // While Azure cannot be reached a held notice is tried again, soon at first
-// and then once an hour, and goes out once when Azure is back: to the address
-// the settings hold by then.
+// and then every quarter of an hour, and goes out once when Azure is back: to
+// the address the team has by then.
 func TestAHeldNoticeGoesOutOnceWhenAzureIsBack(t *testing.T) {
 	s := newShop(t)
 	s.applies(theStore, "app-1")
 	s.mail.answer = func(email.Message) error { return unreachable }
 	s.pass()
 	start := s.now
-	s.passes(4 * time.Hour)
+	s.passes(2 * time.Hour)
 	var after []int
 	for _, post := range s.mail.of("app-1") {
-		after = append(after, int(post.at.Sub(start).Minutes()))
+		after = append(after, int(post.at.Truncate(noticePace).Sub(start.Truncate(noticePace)).Minutes()))
 	}
-	if want := []int{0, 2, 4, 8, 16, 32, 64, 124, 184}; !slices.Equal(after, want) {
+	if want := []int{0, 2, 4, 8, 16, 32, 48, 64, 80, 96, 112}; !slices.Equal(after, want) {
 		t.Errorf("tried after %v minutes, want %v", after, want)
 	}
 	s.mail.answer = func(email.Message) error { return throttledFor(time.Minute) }
@@ -641,13 +784,14 @@ func TestAHeldNoticeGoesOutOnceWhenAzureIsBack(t *testing.T) {
 	}
 }
 
-// A notice in doubt is asked about and never handed over again. It becomes
-// sent when the receipt says Azure took it, at the time it says; it goes out
-// again when the receipt says Azure did not.
+// A notice in doubt is asked about and never handed over again, and those
+// behind it go on. It becomes sent when the receipt says Azure took it, at the
+// time it says; it goes out again when the receipt says Azure did not.
 func TestANoticeInDoubtIsSettledFromItsReceipt(t *testing.T) {
 	inDoubtAt := func(t *testing.T) *shop {
 		s := newShop(t)
 		s.applies(theStore, "app-1")
+		s.applies(theStore, "app-2")
 		s.mail.answer = func(email.Message) error { return inDoubt }
 		s.pass()
 		s.stands("app-1", "unknown", "")
@@ -656,20 +800,23 @@ func TestANoticeInDoubtIsSettledFromItsReceipt(t *testing.T) {
 	}
 	s := inDoubtAt(t)
 	posted := s.now
-	s.passes(5 * time.Minute)
+	s.passes(6 * time.Minute)
 	s.stands("app-1", "unknown", "")
+	s.stands("app-2", "sent", "")
 	s.mail.kept("app-1").outcome = email.OutcomeAccepted
 	s.passes(10 * time.Minute)
 	if row := s.stands("app-1", "sent", ""); row["sentAt"] != stamp(posted) {
 		t.Errorf("sent at %v, want when Azure took it, %s", row["sentAt"], stamp(posted))
 	}
-	if len(s.mail.posts) != 1 {
-		t.Errorf("posted %d times", len(s.mail.posts))
+	if len(s.mail.of("app-1")) != 1 {
+		t.Errorf("posted %d times", len(s.mail.of("app-1")))
 	}
 
 	s = inDoubtAt(t)
 	s.mail.kept("app-1").outcome = email.OutcomeNotAccepted
-	s.passes(5 * time.Minute)
+	s.passes(2 * time.Minute)
+	s.stands("app-1", "held", "unavailable")
+	s.passes(4 * time.Minute)
 	s.stands("app-1", "sent", "")
 	if posts := s.mail.of("app-1"); len(posts) != 2 || !posts[1].msg.Revised {
 		t.Errorf("posted %+v, want a second, revised", posts)
@@ -729,15 +876,18 @@ func TestADeliveryReportEndsANotice(t *testing.T) {
 	}
 }
 
-// A notice Azure took and no report came for is closed after two days. An
-// instance that receives no reports has every notice end so, and no line is
-// left for it.
+// A notice Azure took and no report came for is asked about once an hour in the
+// end and closed after two days. An instance that receives no reports has every
+// notice end so, and no line is left for it.
 func TestANoticeWithNoReportIsClosedAfterTwoDays(t *testing.T) {
 	s := newShop(t)
 	s.applies(theStore, "app-1")
 	s.pass()
 	s.passes(47 * time.Hour)
 	s.stands("app-1", "sent", "")
+	if looks := s.writes - 1; looks < 47 || looks > 60 {
+		t.Errorf("looked at %d times in 47 hours", looks)
+	}
 	s.passes(2 * time.Hour)
 	s.stands("app-1", "unreported", "")
 	if s.log.Len() != 0 {
@@ -745,48 +895,201 @@ func TestANoticeWithNoReportIsClosedAfterTwoDays(t *testing.T) {
 	}
 }
 
-// An email Azure took and then could not process went nowhere, and is sent
-// again: soon at first, and once an hour in the end if Azure never can.
-func TestANoticeAzureCouldNotProcessIsSentAgain(t *testing.T) {
+// An email Azure took and then could not process went nowhere, and is sent once
+// more. When that one ends the same way it is left to a person, with a line: an
+// address Azure never sends to does not cost an email every hour. A wait in
+// between changes nothing about that.
+func TestANoticeAzureCouldNotProcessIsSentOnceMore(t *testing.T) {
+	for _, between := range []error{nil, throttledFor(0), unreachable} {
+		s := newShop(t)
+		s.applies(theStore, "app-1")
+		s.pass()
+		s.mail.kept("app-1").outcome = email.OutcomeNotAccepted
+		s.mail.answer = func(email.Message) error { return between }
+		s.passes(2 * time.Minute)
+		s.stands("app-1", "held", "unprocessed")
+		s.passes(2 * time.Minute)
+		s.mail.answer = nil
+		s.passes(4 * time.Minute)
+		s.stands("app-1", "sent", "unprocessed")
+		if s.log.Len() != 0 {
+			t.Errorf("after %v: the log holds %s", between, s.log)
+		}
+		posts := len(s.mail.posts)
+		s.mail.kept("app-1").outcome = email.OutcomeNotAccepted
+		s.passes(3 * 24 * time.Hour)
+		s.stands("app-1", "undelivered", "unprocessed")
+		if len(s.mail.posts) != posts {
+			t.Errorf("after %v: handed over %d times more", between, len(s.mail.posts)-posts)
+		}
+		if lines := s.log.String(); strings.Count(lines, "\n") != 1 || !strings.Contains(lines, NoticeNotSentLine) || !strings.Contains(lines, `"reason":"unprocessed"`) {
+			t.Errorf("after %v: the log holds %s", between, lines)
+		}
+	}
+	// A second one that arrives is delivered like any other.
 	s := newShop(t)
 	s.applies(theStore, "app-1")
 	s.pass()
 	s.mail.kept("app-1").outcome = email.OutcomeNotAccepted
-	s.passes(5 * time.Minute)
-	s.stands("app-1", "sent", "")
-	if posts := s.mail.of("app-1"); len(posts) != 2 {
-		t.Errorf("posted %d times", len(posts))
-	}
-	for range 24 * 60 {
-		s.mail.kept("app-1").outcome = email.OutcomeNotAccepted
-		s.passes(time.Minute)
-	}
-	if posts := s.mail.of("app-1"); len(posts) < 24 || len(posts) > 36 {
-		t.Errorf("posted %d times in a day", len(posts))
-	}
+	s.passes(4 * time.Minute)
+	s.mail.kept("app-1").report = "delivered"
+	s.passes(4 * time.Minute)
+	s.stands("app-1", "delivered", "")
 }
 
 // A notice held back by something that does not pass by itself leaves one line
-// for a person, not one for each try. A wait Azure asked for and an outage
-// leave none.
+// for a person at once, and one held back by anything else once its application
+// has waited a day. Neither leaves one for each try, nor one when it goes out.
 func TestAHeldNoticeThatNeedsAPersonLeavesOneLine(t *testing.T) {
 	for _, c := range []struct {
 		reason string
 		answer error
-		lines  int
-	}{{"connection", unconnected, 1}, {"refused", refusedMail, 1}, {"sender", nil, 1}, {"busy", throttledFor(0), 0}, {"unavailable", unreachable, 0}} {
+		atOnce bool
+	}{{"connection", unconnected, true}, {"refused", refusedMail, true}, {"sender", nil, true}, {"busy", throttledFor(0), false}, {"unavailable", unreachable, false}} {
 		s := newShop(t)
 		s.applies(theStore, "app-1")
+		s.applies(theStore, "app-2")
 		s.mail.answer = func(email.Message) error { return c.answer }
 		if c.reason == "sender" {
 			s.senders[theSender] = nil
 		}
-		s.passes(5 * time.Hour)
-		s.stands("app-1", "held", c.reason)
-		if lines := s.log.String(); strings.Count(lines, "\n") != c.lines || strings.Count(lines, NoticeNotSentLine) != c.lines ||
-			c.lines == 1 && !strings.Contains(lines, `"reason":"`+c.reason+`"`) {
-			t.Errorf("%s: the log holds %s", c.reason, lines)
+		lines := func(when string, want, behind int) {
+			t.Helper()
+			s.stands("app-1", "held", c.reason)
+			if held := s.log.String(); strings.Count(held, "\n") != want+behind || strings.Count(held, NoticeNotSentLine) != want+behind ||
+				strings.Count(held, `"applicationId":"app-1"`) != want || strings.Count(held, `"reason":"`+c.reason+`"`) != want+behind {
+				t.Errorf("%s, %s: the log holds %s", c.reason, when, held)
+			}
 		}
+		atOnce, behind := 0, 0
+		if c.atOnce {
+			atOnce = 1
+		}
+		if c.reason == "refused" {
+			behind = 1 // tried by itself after a day
+		}
+		s.passes(23 * time.Hour)
+		lines("within a day", atOnce, 0)
+		s.passes(3 * 24 * time.Hour)
+		lines("after days", 1, behind)
+		s.mail.answer = nil
+		s.senders[theSender] = aSender()
+		s.log.Reset()
+		s.passes(time.Hour)
+		s.stands("app-1", "sent", "")
+		if s.log.Len() != 0 {
+			t.Errorf("%s, when it went out: the log holds %s", c.reason, s.log)
+		}
+	}
+}
+
+// ---------------------------------------------------------------------------
+// What one store's trouble means for the others, and for the instance
+// ---------------------------------------------------------------------------
+
+// The email provider lets the whole instance send a hundred emails an hour. A
+// crowd at one store takes its share of what the notices may use, which leaves
+// the instance's other emails theirs, and the next store's team hears of its
+// applicant at once, whether Azure answers with a wait or not.
+func TestACrowdAtOneStoreLeavesTheOthersTheirEmails(t *testing.T) {
+	s := newShop(t)
+	s.another()
+	var hour []time.Time // what Azure took in the last hour
+	take := func() bool {
+		hour = slices.DeleteFunc(hour, func(at time.Time) bool { return s.now.Sub(at) >= time.Hour })
+		if len(hour) >= 100 {
+			return false
+		}
+		hour = append(hour, s.now)
+		return true
+	}
+	s.mail.answer = func(email.Message) error {
+		if !take() {
+			return throttledFor(0)
+		}
+		return nil
+	}
+	for i := range 300 {
+		s.applies(theStore, fmt.Sprintf("waiting-%03d", i))
+	}
+	applied := map[string]time.Time{}
+	for i := range 6 * 30 { // six hours
+		s.applies(theStore, fmt.Sprintf("crowd-%03d-a", i))
+		s.applies(theStore, fmt.Sprintf("crowd-%03d-b", i))
+		if i%25 == 7 {
+			id := fmt.Sprintf("other-%03d", i)
+			s.applies("store-two", id)
+			applied[id] = s.now
+		}
+		for range 2 { // the newsletters' own emails, sixty an hour
+			if !take() {
+				t.Fatalf("after %d passes a newsletter's email was refused", i)
+			}
+		}
+		s.passes(noticePace)
+	}
+	for id, at := range applied {
+		if posts := s.mail.of(id); len(posts) != 1 || posts[0].at.Sub(at) > 2*noticePace {
+			t.Errorf("%s applied at %s and was told of by %v", id, at, posts)
+		}
+	}
+	if sent := len(s.mail.posts); sent != 6*30 {
+		t.Errorf("%d notices went in six hours, want one for each pass", sent)
+	}
+	if told := s.mail.told(); !slices.Contains(told, "waiting-150") {
+		t.Errorf("the crowd's own team heard of too few: %d", len(told))
+	}
+}
+
+// A wait Azure asks for is everybody's: until it is over no store's team is
+// told, since Azure counts every email of the instance.
+func TestAWaitAzureAsksForHoldsEveryStore(t *testing.T) {
+	s := newShop(t)
+	s.another()
+	s.applies(theStore, "app-1")
+	s.mail.answer = func(email.Message) error { return throttledFor(20 * time.Minute) }
+	s.pass()
+	s.stands("app-1", "held", "busy")
+	s.mail.answer = nil
+	s.applies("store-two", "app-other")
+	s.passes(18 * time.Minute)
+	if len(s.mail.posts) != 1 {
+		t.Fatalf("%d emails were handed over within the wait", len(s.mail.posts)-1)
+	}
+	s.passes(6 * time.Minute)
+	s.stands("app-1", "sent", "")
+	s.stands("app-other", "sent", "")
+}
+
+// A store whose rows cannot be read is counted and left to the next pass, and
+// the other store's team is told all the same.
+func TestOneStoresTroubleDoesNotHoldUpAnother(t *testing.T) {
+	for _, broken := range []string{"query senderIdentityById(senderIdentityId: \"sender-1\"", "query applicationNoticesForStore(storeId: \"" + theStore + "\"",
+		"query applicationsToAnnounce(since: \"0001-01-01T00:00:00.000000000Z\", storeId: \"" + theStore + "\"",
+		"query applicationNoticesByIds(noticeIds: [\"" + noticeConcept + ":app-1-", "query applicationDecisionsByIds(decisionIds: [\"" + decisions.Concept + ":app-1-",
+		"query applicationAnnouncementById(applicationId: \"app-1\""} {
+		s := newShop(t)
+		s.another()
+		s.applies(theStore, "app-1")
+		s.applies("store-two", "app-other")
+		s.fail = func(stmt string) error {
+			if strings.HasPrefix(stmt, broken) {
+				return errors.New("the read timed out")
+			}
+			return nil
+		}
+		if counted := s.pass(); !reflect.DeepEqual(counted, map[string]any{"sent": 1.0, "failed": 1.0}) {
+			t.Errorf("%s: the pass counted %v", broken, counted)
+		}
+		if told := s.mail.told(); !slices.Equal(told, []string{"app-other"}) {
+			t.Errorf("%s: told of %v", broken, told)
+		}
+		if !strings.Contains(s.log.String(), `"level":"WARN"`) || !strings.Contains(s.log.String(), NoticesWaitLine) || !strings.Contains(s.log.String(), theStore) {
+			t.Errorf("%s: the log holds %s", broken, s.log)
+		}
+		s.fail = nil
+		s.passes(2 * time.Minute)
+		s.stands("app-1", "sent", "")
 	}
 }
 
@@ -794,10 +1097,10 @@ func TestAHeldNoticeThatNeedsAPersonLeavesOneLine(t *testing.T) {
 // When something breaks
 // ---------------------------------------------------------------------------
 
-// A node that stops between Azure's yes and the row sends nothing twice: the
-// next pass hands the notice over again, and its receipt says it went. Until
-// then nothing newer of the store is told of, so no application is passed
-// over.
+// A node that stops between Azure's yes and the row sends nothing twice: a
+// later pass hands the notice over again, and its receipt says it went. The
+// email that went was the pass's one, and until its row is there nothing newer
+// of the store is told of, so no application is passed over.
 func TestAStopBetweenAzuresYesAndTheRowSendsNothingTwice(t *testing.T) {
 	s := newShop(t)
 	s.another()
@@ -810,25 +1113,26 @@ func TestAStopBetweenAzuresYesAndTheRowSendsNothingTwice(t *testing.T) {
 		}
 		return nil
 	}
-	taken := s.now
 	if counted := s.pass(); !reflect.DeepEqual(counted, map[string]any{"sent": 1.0, "failed": 1.0}) {
 		t.Errorf("the pass counted %v", counted)
 	}
-	if told := s.mail.told(); !slices.Equal(told, []string{"app-1", "app-other"}) || s.notices["app-1"] != nil {
+	taken := s.now
+	if told := s.mail.told(); !slices.Equal(told, []string{"app-1"}) || s.notices["app-1"] != nil {
 		t.Fatalf("told of %v with the row %v", told, s.notices["app-1"])
 	}
 	s.fail = nil
-	s.passes(time.Minute)
+	s.passes(4 * time.Minute)
 	if row := s.stands("app-1", "sent", ""); row["sentAt"] != stamp(taken) {
 		t.Errorf("sent at %v, want when Azure took it, %s", row["sentAt"], stamp(taken))
 	}
+	s.passes(4 * time.Minute)
 	if told := s.mail.told(); !slices.Equal(told, []string{"app-1", "app-other", "app-2"}) {
 		t.Errorf("posted %v", told)
 	}
 }
 
-// The same stop, and another address in the settings by the next pass: the
-// email that went is not sent again to the new one.
+// The same stop, and another address for the team by the next pass: the email
+// that went is not sent again to the new one.
 func TestAStopAndANewAddressSendNothingTwice(t *testing.T) {
 	s := newShop(t)
 	s.applies(theStore, "app-1")
@@ -838,8 +1142,8 @@ func TestAStopAndANewAddressSendNothingTwice(t *testing.T) {
 		}
 		return nil
 	}
-	taken := s.now
 	s.pass()
+	taken := s.now
 	s.fail = nil
 	s.teams[0]["email"] = "new-team@example.test"
 	s.passes(time.Hour)
@@ -851,59 +1155,43 @@ func TestAStopAndANewAddressSendNothingTwice(t *testing.T) {
 	}
 }
 
-// A store whose rows cannot be read is counted and left to the next pass, and
-// the other store's team is told all the same.
-func TestOneStoresTroubleDoesNotHoldUpAnother(t *testing.T) {
-	for _, broken := range []string{"query senderIdentityById(senderIdentityId: \"sender-1\"", "query applicationsToAnnounce(storeId: \"" + theStore + "\"",
-		"query applicationNoticesDue(", "query applicationNoticesByIds(noticeIds: [\"" + noticeConcept + ":app-1-"} {
-		s := newShop(t)
-		s.another()
-		s.applies(theStore, "app-1")
-		s.applies("store-two", "app-other")
-		s.fail = func(stmt string) error {
-			if strings.HasPrefix(stmt, broken) && !strings.Contains(stmt, "store-two") {
-				return errors.New("the read timed out")
-			}
-			return nil
-		}
-		if counted := s.pass(); counted["sent"] != 1.0 || counted["failed"] == 0.0 {
-			t.Errorf("%s: the pass counted %v", broken, counted)
-		}
-		if told := s.mail.told(); !slices.Equal(told, []string{"app-other"}) {
-			t.Errorf("%s: told of %v", broken, told)
-		}
-		if !strings.Contains(s.log.String(), `"level":"WARN"`) || !strings.Contains(s.log.String(), theStore) {
-			t.Errorf("%s: the log holds %s", broken, s.log)
-		}
-		s.fail = nil
-		s.passes(time.Minute)
-		s.stands("app-1", "sent", "")
-	}
-}
-
-// A receipt that cannot be read leaves its notice as it is, for the next pass,
-// and the others are still asked about.
+// A receipt that cannot be read leaves its notice as it is, for the next pass.
+// The others are still asked about, and the next application is told of.
 func TestAReceiptThatCannotBeReadIsAskedAgain(t *testing.T) {
 	for _, unread := range []string{"report", "outcome"} {
 		s := newShop(t)
 		s.applies(theStore, "app-1")
 		s.applies(theStore, "app-2")
-		s.pass()
+		s.passes(4 * time.Minute)
+		s.now = s.now.Add(8 * time.Minute)
 		s.mail.unread = unread
-		s.now = s.now.Add(2 * time.Minute)
-		if counted := s.pass(); counted["failed"] != 2.0 {
+		s.applies(theStore, "app-3")
+		if counted := s.pass(); !reflect.DeepEqual(counted, map[string]any{"sent": 1.0, "failed": 2.0}) {
 			t.Errorf("%s: the pass counted %v", unread, counted)
 		}
 		s.stands("app-1", "sent", "")
-		if lines := s.log.String(); strings.Count(lines, "\n") != 1 || !strings.Contains(lines, NoticesWaitLine) {
+		s.stands("app-3", "sent", "")
+		if lines := s.log.String(); strings.Count(lines, "\n") != 1 || !strings.Contains(lines, NoticesWaitLine) || !strings.Contains(lines, `"notices":2`) {
 			t.Errorf("%s: the log holds %s", unread, lines)
 		}
 		s.mail.unread = ""
 		s.mail.kept("app-1").report = "delivered"
-		s.passes(time.Minute)
+		s.passes(2 * time.Minute)
 		if row := s.stands("app-1", "delivered", ""); row["statusAt"] != stamp(s.now) {
 			t.Errorf("a report with no time of its own is of %v, want now", row["statusAt"])
 		}
+	}
+	// Nor does it matter when the notices to ask about cannot be read at all.
+	s := newShop(t)
+	s.applies(theStore, "app-1")
+	s.fail = func(stmt string) error {
+		if strings.HasPrefix(stmt, "query applicationNoticesDue(") {
+			return errors.New("the read timed out")
+		}
+		return nil
+	}
+	if counted := s.pass(); !reflect.DeepEqual(counted, map[string]any{"sent": 1.0, "failed": 1.0}) {
+		t.Errorf("the pass counted %v", counted)
 	}
 }
 
@@ -917,7 +1205,7 @@ func TestAnOutageStopsNoSettling(t *testing.T) {
 	s.applies(theStore, "app-1")
 	s.mail.answer = func(email.Message) error { return unreachable }
 	s.mail.receipts["client-b wholesale-notice:received:app-other"].report = "delivered"
-	s.passes(3 * time.Minute)
+	s.passes(4 * time.Minute)
 	s.stands("app-1", "held", "unavailable")
 	s.stands("app-other", "delivered", "")
 }
@@ -930,6 +1218,8 @@ func TestANoticeAnotherPassRecordedIsLeftToIt(t *testing.T) {
 	s.applies(theStore, "app-2")
 	s.fail = func(stmt string) error {
 		if strings.HasPrefix(stmt, "mutation ") && strings.Contains(stmt, "app-1") {
+			s.notices["app-1"] = map[string]any{"id": noticeConcept + ":app-1-received", "applicationId": "app-1", "storeId": theStore, "appliedAt": s.apps[0]["submittedAt"],
+				"status": "delivered", "reason": "", "createdAt": stamp(s.now)}
 			return fmt.Errorf("write: %w", memql.ErrRowVersionChanged)
 		}
 		return nil
@@ -937,29 +1227,38 @@ func TestANoticeAnotherPassRecordedIsLeftToIt(t *testing.T) {
 	if counted := s.pass(); counted["failed"] != 0.0 {
 		t.Errorf("the pass counted %v", counted)
 	}
+	s.passes(2 * time.Minute)
+	s.stands("app-1", "delivered", "")
 	s.stands("app-2", "sent", "")
 }
 
 // A pass that is ended keeps what it learned of the email that was out, and
-// starts no other.
+// answers that it was ended.
 func TestAPassThatIsEndedKeepsWhatItLearned(t *testing.T) {
 	s := newShop(t)
 	s.applies(theStore, "app-1")
-	s.applies(theStore, "app-2")
 	ctx, end := context.WithCancel(asTheSchedule())
 	s.mail.answer = func(email.Message) error { end(); return nil }
 	if _, err := s.p.notifyTeam(ctx, nil, 0); !errors.Is(err, context.Canceled) {
 		t.Errorf("an ended pass answered %v", err)
 	}
 	s.stands("app-1", "sent", "")
-	if told := s.mail.told(); !slices.Equal(told, []string{"app-1"}) {
-		t.Errorf("told of %v", told)
-	}
 }
 
 // ---------------------------------------------------------------------------
 // Who runs the pass, and as whom
 // ---------------------------------------------------------------------------
+
+// The pace the pass counts on is the schedule's.
+func TestTheScheduleKeepsThePace(t *testing.T) {
+	declared, err := tree.ReadFile("automations.memql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := fmt.Sprintf(`schedule="0 */%d * * * *"`, int(noticePace.Minutes())); !strings.Contains(string(declared), want) {
+		t.Errorf("no schedule of the app says %s", want)
+	}
+}
 
 // Only the schedule runs the pass. Everybody else is refused before anything
 // is read, an owner and trusted code acting for a person among them.

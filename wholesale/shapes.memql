@@ -48,7 +48,7 @@ shape wholesaleTeam wholesaleTeamFull {
   row.createdAt
 }
 
-@description("What a notice says of an application. Projected by applicationsToAnnounceByIds alone.")
+@description("What a notice says of an application. Projected by applicationAnnouncementById alone.")
 @row
 shape application applicationAnnouncement {
   row.id

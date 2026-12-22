@@ -126,45 +126,55 @@ query wholesaleTeam wholesaleTeams {
   shape     wholesaleTeamFull
 }
 
-@description("A store's applications, the newest first, to find those whose team has not been told. Nothing in it says how to reach an applicant.")
+@description("A store's applications from a time on, the oldest first, to find the next its team has not been told of. Nothing in it says how to reach an applicant.")
 @actor
 @serverOnly
 @cache(0)
 query application applicationsToAnnounce {
   args {
     storeId  string!
+    since    datetime!
   }
-  filter    row => actor.isClusterOwner == true && row.storeId == args.storeId
-  sort      "submittedAt", "desc", "row.createdAt", "desc"
+  filter    row => actor.isClusterOwner == true && row.storeId == args.storeId && row.submittedAt >= args.since
+  sort      "submittedAt", "asc", "row.createdAt", "asc"
   paginate  50
   shape     applicationWorkRow
 }
 
-@description("What the notices of these applications say of them.")
-@unbounded("the server requests at most 50 distinct primary keys")
+@description("What the notice of one application says of it, by the application's id.")
+@unbounded("application by id -- bounded to a single row (id is the row's own primary key)")
 @actor
 @serverOnly
 @cache(0)
-query application applicationsToAnnounceByIds {
+query application applicationAnnouncementById {
   args {
-    applicationIds  []string!
+    applicationId  string!
   }
-  filter  row => actor.isClusterOwner == true && row.id in args.applicationIds
+  filter  row => actor.isClusterOwner == true && row.id == args.applicationId
   shape   applicationAnnouncement
 }
 
-@description("A store's notices with one of these statuses whose time to be looked at has come, the longest due first.")
+@description("The notices whose email went out, or may have, and whose time to be looked at has come, the longest due first.")
 @actor
 @serverOnly
 @cache(0)
 query applicationNotice applicationNoticesDue {
   args {
-    storeId    string!
-    statuses   []string!
     dueBefore  datetime!
   }
-  filter    row => actor.isClusterOwner == true && row.storeId == args.storeId && row.status in args.statuses && row.nextLookAt <= args.dueBefore
+  filter    row => actor.isClusterOwner == true && row.status in ["unknown", "sent"] && row.nextLookAt <= args.dueBefore
   sort      "nextLookAt", "asc"
+  paginate  50
+  shape     applicationNoticeFull
+}
+
+@description("Every store's notices that are held back, the oldest application first.")
+@actor
+@serverOnly
+@cache(0)
+query applicationNotice applicationNoticesHeld {
+  filter    row => actor.isClusterOwner == true && row.status == "held"
+  sort      "appliedAt", "asc", "row.createdAt", "asc"
   paginate  50
   shape     applicationNoticeFull
 }

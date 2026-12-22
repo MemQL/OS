@@ -6,6 +6,11 @@ package wholesale
 // application decides whether an email may go again. So a pass that stops, two
 // passes at once or a lost answer never tell a team twice, and an application
 // that waited while nobody could be told is told of later.
+//
+// What Azure lets the instance send is everybody's: the newsletters', the
+// sign-in letters' and every store's. So the pass sends one email at most, the
+// stores take turns, and a crowd of applications at one of them waits longer
+// without anybody else going short.
 
 import (
 	"cmp"
@@ -27,26 +32,27 @@ const (
 	// noticesActor is the system actor of the pass. It sees and writes for
 	// every store, whoever owns the store's organization by now.
 	noticesActor = "system:wholesale:notices"
+	// noticePace is how often the schedule runs the pass (automations.memql),
+	// and so how often a notice goes out at most: thirty an hour, of the hundred
+	// Azure lets an instance send unless it was asked for more.
+	noticePace = 2 * time.Minute
 	// noticePassLimit is how long one pass may run. A scheduled run has no
 	// deadline of its own, and while one runs the schedule starts no other on
-	// the node. A pass that outruns it stops before its next email.
+	// the node. A pass that outruns it hands no email over any more.
 	noticePassLimit = 5 * time.Minute
 	// noticeWriteLimit is how long the write of one notice may take. It goes on
 	// when the pass has ended: an email that is out is recorded.
 	noticeWriteLimit = 10 * time.Second
-	// noticePage is how many rows one read by ids asks for.
+	// noticePage is how many notices are looked at together. A store's newest as
+	// many say where the applications that have none begin (unannounced).
 	noticePage = 50
-	// noticesPerPass is how many emails one store's team gets in one pass. A
-	// crowd of applications does not use up what the instance may send, nor
-	// flood a mailbox before somebody clears the address.
-	noticesPerPass = 10
 
 	// NoticeNotSentLine is the line for a person: a team was not told of an
-	// application, and no later pass changes that by itself.
+	// application, and no later pass changes that by itself, or none has in a day.
 	NoticeNotSentLine = "wholesale: a store's team was not told of an application"
-	// NoticesWaitLine is the line of a store whose notices could not all be read
-	// or written. The next pass takes them up again.
-	NoticesWaitLine = "wholesale: a store's notices wait for the next pass"
+	// NoticesWaitLine is the line of notices that could not be read or written.
+	// The next pass takes them up again.
+	NoticesWaitLine = "wholesale: notices to a store's team wait for the next pass"
 )
 
 // What a notice is, by its row.
@@ -57,7 +63,7 @@ const (
 
 	// Where a notice ends.
 	noticeDelivered   = "delivered"
-	noticeUndelivered = "undelivered" // Azure's report says it did not arrive
+	noticeUndelivered = "undelivered" // it did not arrive, by Azure's report or because Azure could not process it
 	noticeUnreported  = "unreported"  // no report came
 	noticeUnconfirmed = "unconfirmed" // nobody can tell whether it went
 	noticeNotNeeded   = "notNeeded"   // the application was decided first
@@ -69,18 +75,29 @@ const (
 	heldSender      = "sender"      // the sender is gone, turned off or another organization's
 	heldRefused     = "refused"     // Azure refuses the email
 	heldBusy        = "busy"        // Azure asked for a wait
-	heldUnavailable = "unavailable" // Azure could not be reached, or did not process the email
+	heldUnavailable = "unavailable" // Azure could not be reached
+	// heldUnprocessed: Azure took the email and could not process it. It is the
+	// reason of the one sent after it too, and of that one's end.
+	heldUnprocessed = "unprocessed"
 )
 
 const (
-	// The first and the longest wait between two looks at a notice.
-	noticeFirstLook   = 2 * time.Minute
+	// The first wait between two looks at a notice is short of the pace, so the
+	// next pass finds it due. The longest is for one that is held, which the
+	// store's others wait for, and for one whose email is out. An hour is also the
+	// longest that a wait Azure asks for is kept to: it counts by the hour.
+	noticeFirstLook   = time.Minute
+	noticeLongestHold = 15 * time.Minute
 	noticeLongestLook = time.Hour
 	// noticeDoubtLimit is how long a notice stays unknown: an hour more than the
 	// email app asks Azure about an email in doubt.
 	noticeDoubtLimit = 25 * time.Hour
 	// noticeReportLimit is how long a delivery report is awaited.
 	noticeReportLimit = 48 * time.Hour
+	// noticeWaitLimit is how long an application waits for a notice that is held
+	// before a person hears of it, whatever holds it, and how long one that Azure
+	// refuses holds back the store's others.
+	noticeWaitLimit = 24 * time.Hour
 )
 
 // mailer is what the pass asks of the instance's email app.
@@ -129,29 +146,44 @@ func (n notice) message() (email.Message, email.SendAs) {
 }
 
 // lookAfter is how long after now a notice is looked at again, when something
-// has lasted since then: as long as it has lasted, so the waits double.
-func lookAfter(since, now time.Time) time.Duration {
-	return min(max(now.Sub(since), noticeFirstLook), noticeLongestLook)
+// has lasted since then: as long as it has lasted, so the waits double, up to
+// the longest.
+func lookAfter(since, now time.Time, longest time.Duration) time.Duration {
+	return min(max(now.Sub(since), noticeFirstLook), longest)
 }
 
-// needsAPerson reports whether what the notice is stays so until somebody
-// acts, or for good, with the team not told as far as anybody knows.
-func (n notice) needsAPerson() bool {
+// trouble names what somebody has to see to about the notice, or "" for nothing:
+// the team is not told as far as anybody knows, and that stays so until somebody
+// acts, or for good, or its application will have waited a day by the next look.
+func (n notice) trouble() string {
 	switch n.status {
 	case noticeUndelivered, noticeUnconfirmed:
-		return true
+		return n.status
 	case noticeHeld:
-		return n.reason == heldConnection || n.reason == heldSender || n.reason == heldRefused
+		if n.reason == heldConnection || n.reason == heldSender || n.reason == heldRefused {
+			return n.reason
+		}
+		if n.next.Sub(n.applied) >= noticeWaitLimit {
+			return "waiting"
+		}
 	}
-	return false
+	return ""
 }
 
-// notifyTeam runs one pass over the stores, for the schedule alone: a call that
-// is not internal and synthetic is refused before anything is read. It first
-// settles what became of the emails that went out, for every store, and then
-// tells the teams that are told of what they have not heard. It answers how
-// many emails went, and how many times a store's rows could not be read or
-// written; that never stops the pass for the other stores.
+// endsThePass reports whether what a hand-over made of a notice leaves nothing
+// for the next store: an email went or may have, or what held it back holds back
+// every other. A store's own sender or address does not.
+func (n notice) endsThePass() bool {
+	return n.status == noticeSent || n.status == noticeUnknown ||
+		n.status == noticeHeld && n.reason != heldSender && n.reason != heldRefused
+}
+
+// notifyTeam runs one pass, for the schedule alone: a call that is not internal
+// and synthetic is refused before anything is read. It first settles what became
+// of the emails that went out, and then tells one team of one application. It
+// answers how many emails went, one or none, and how many notices or stores
+// could not be read or written: they wait for the next pass and stop nothing
+// else.
 func (p *Provider) notifyTeam(ctx context.Context, _ map[string]any, _ int) ([]memorynodes.MemoryNode, error) {
 	ac, ok := auth.AccessFromContext(ctx)
 	if !auth.OriginFromContext(ctx).IsInternal() || !ok || ac == nil || !ac.Synthetic {
@@ -166,66 +198,40 @@ func (p *Provider) notifyTeam(ctx context.Context, _ map[string]any, _ int) ([]m
 	if err != nil {
 		return nil, err
 	}
-	stores, err := p.allRows(pass, "wholesaleTeams", nil)
+	unsettled := p.settleNotices(pass)
+	sent, failed, err := p.tellOne(pass)
 	if err != nil {
 		return nil, err
 	}
-	sent, failed := 0, 0
-	trouble := func(store map[string]any, times int, err error) {
-		failed += times
-		p.log().Warn(NoticesWaitLine, "component", "wholesale", "storeId", bareID(trimmed(store["storeId"])), "error", err)
-	}
-	for _, store := range stores {
-		times, err := p.settleNotices(pass, store)
-		if pass.Err() != nil {
-			return nil, pass.Err()
-		}
-		if err != nil {
-			trouble(store, times, err)
-		}
-	}
-	for _, store := range stores {
-		if teamOf(store).address == "" || bareID(trimmed(store["accountId"])) == "" {
-			continue
-		}
-		told, more, err := p.tellTeam(pass, store)
-		sent += told
-		if pass.Err() != nil {
-			return nil, pass.Err()
-		}
-		if err != nil {
-			trouble(store, 1, err)
-		}
-		if !more {
-			break
-		}
-	}
-	return receipt("wholesale:notices:told", map[string]any{"sent": sent, "failed": failed})
+	return receipt("wholesale:notices:told", map[string]any{"sent": sent, "failed": unsettled + failed})
 }
 
-// settleNotices records what became of a store's notices whose email went out,
-// or may have, for those whose time has come. Nothing is sent. It answers how
-// many could not be settled and the first error: each is looked at again by the
-// next pass, and none holds up the others.
-func (p *Provider) settleNotices(ctx context.Context, store map[string]any) (failed int, first error) {
-	due, err := p.noticesDue(ctx, store, noticeUnknown, noticeSent)
+// settleNotices records what became of the notices whose email went out, or may
+// have, for those whose time has come. Nothing is sent. It answers how many could
+// not be settled, and leaves one line for them all.
+func (p *Provider) settleNotices(ctx context.Context) (failed int) {
+	due, _, err := p.rows(memql.ContextWithCursor(ctx, ""), "applicationNoticesDue", map[string]any{"dueBefore": stamp(p.clock())})
 	if err != nil {
-		return 1, err
+		failed = 1
 	}
-	for _, was := range due {
-		if err := ctx.Err(); err != nil {
-			return failed, err
+	for _, row := range due {
+		if ctx.Err() != nil {
+			return failed // the pass is over, and answers so
 		}
-		now, err := p.settled(ctx, was)
-		if err == nil {
-			err = p.record(ctx, was, now)
+		was := noticeOf(row)
+		now, missed := p.settled(ctx, was)
+		if missed == nil {
+			missed = p.record(ctx, was, now)
 		}
-		if err != nil {
+		if missed != nil {
 			failed++
-			first = cmp.Or(first, err)
+			err = cmp.Or(err, missed)
 		}
 	}
-	return failed, first
+	if err != nil {
+		p.log().Warn(NoticesWaitLine, "component", "wholesale", "notices", failed, "error", err)
+	}
+	return failed
 }
 
 // settled is what a notice whose email went out, or may have, is by now: by
@@ -252,12 +258,14 @@ func (p *Provider) settled(ctx context.Context, n notice) (notice, error) {
 		return n, err
 	}
 	switch {
+	case outcome == email.OutcomeNotAccepted && n.status == noticeUnknown:
+		return p.heldBack(n, heldUnavailable, 0), nil
+	case outcome == email.OutcomeNotAccepted && n.reason == heldUnprocessed:
+		// The second one too. It stays so: an address Azure never sends to would
+		// cost an email for every try.
+		return n.is(noticeUndelivered, heldUnprocessed, now), nil
 	case outcome == email.OutcomeNotAccepted:
-		// Nothing went, so it goes again: soon for a new application, and once an
-		// hour in the end for one Azure never can process.
-		n = n.is(noticeHeld, heldUnavailable, now)
-		n.next = now.Add(lookAfter(n.applied, now))
-		return n, nil
+		return p.heldBack(n, heldUnprocessed, 0), nil
 	case outcome == email.OutcomeAccepted && n.status == noticeUnknown:
 		return p.taken(ctx, n), nil
 	case n.status == noticeUnknown && now.Sub(n.since) >= noticeDoubtLimit:
@@ -265,11 +273,13 @@ func (p *Provider) settled(ctx context.Context, n notice) (notice, error) {
 	case n.status == noticeSent && now.Sub(n.since) >= noticeReportLimit:
 		return n.is(noticeUnreported, "", now), nil
 	}
-	n.next = now.Add(lookAfter(n.since, now))
+	n.next = now.Add(lookAfter(n.since, now, noticeLongestLook))
 	return n, nil
 }
 
-// taken is a notice whose email Azure took, since when its receipt says so.
+// taken is a notice whose email Azure took, since when its receipt says so. One
+// that Azure had taken before goes again because that email was not processed,
+// and says so for as long as nobody knows what becomes of this one.
 func (p *Provider) taken(ctx context.Context, n notice) notice {
 	msg, as := n.message()
 	now := p.clock()
@@ -277,73 +287,123 @@ func (p *Provider) taken(ctx context.Context, n notice) notice {
 	if err != nil || at.IsZero() {
 		at = now
 	}
-	n = n.is(noticeSent, "", at)
-	n.sent, n.next = at, now.Add(lookAfter(at, now))
+	reason := ""
+	if !n.sent.IsZero() {
+		reason = heldUnprocessed
+	}
+	n = n.is(noticeSent, reason, at)
+	n.sent, n.next = at, now.Add(lookAfter(at, now, noticeLongestLook))
 	return n
 }
 
-// tellTeam sends a store's team the notices it has not had: those held back
-// whose time has come, then those of the applications with none, the oldest
-// first, noticesPerPass at most. It answers how many went, and whether the pass
-// goes on to the next store: not when what stopped a notice stops every other,
-// as Azure out of reach does.
-//
-// Every application it comes to has its row before the next is looked at, and a
-// read or a write that fails ends the store's turn. So no application is ever
-// without a notice while a newer one has one, which unannounced rests on.
-func (p *Provider) tellTeam(ctx context.Context, store map[string]any) (sent int, more bool, err error) {
-	waiting, err := p.noticesDue(ctx, store, noticeHeld)
+// tellOne tells one team of one application. The stores take turns, and whose
+// turn is first moves on with each pass: a store that has nothing to tell of, or
+// whose own sender or address is at fault, leaves its turn to the next.
+func (p *Provider) tellOne(ctx context.Context) (sent, failed int, err error) {
+	rows, err := p.allRows(ctx, "applicationNoticesHeld", nil)
 	if err != nil {
-		return 0, true, err
+		return 0, 0, err
 	}
-	without, err := p.unannounced(ctx, store)
+	held := map[string][]notice{} // by store, the oldest application first
+	for _, row := range rows {
+		n := noticeOf(row)
+		if n.reason == heldBusy && n.next.After(p.clock()) {
+			return 0, 0, nil // Azure asked for a wait, and that is every store's
+		}
+		held[n.store] = append(held[n.store], n)
+	}
+	// Read only now, so an address that was just corrected or cleared is.
+	teams, err := p.allRows(ctx, "wholesaleTeams", nil)
 	if err != nil {
-		return 0, true, err
+		return 0, 0, err
 	}
-	waiting = append(waiting, without...)
-	if len(waiting) == 0 {
-		return 0, true, nil
-	}
-	team := teamOf(store)
-	as, active, err := p.noticeSender(ctx, trimmed(store["accountId"]), team.senderID)
-	if err != nil {
-		return 0, true, err
-	}
-	for page := range slices.Chunk(waiting, noticePage) {
-		apps, err := p.undecided(ctx, page)
+	teams = slices.DeleteFunc(teams, func(row map[string]any) bool {
+		return teamOf(row).address == "" || bareID(trimmed(row["accountId"])) == ""
+	})
+	turn := int(p.clock().Unix() / int64(noticePace/time.Second))
+	for i := range teams {
+		team := teams[(turn+i)%len(teams)]
+		store := bareID(trimmed(team["storeId"]))
+		told, err := p.tellTeam(ctx, team, held[store])
+		if told.status == noticeSent {
+			sent++
+		}
+		if ctx.Err() != nil {
+			return sent, failed, ctx.Err()
+		}
 		if err != nil {
-			return sent, true, err
+			failed++
+			p.log().Warn(NoticesWaitLine, "component", "wholesale", "storeId", store, "error", err)
 		}
-		for _, was := range page {
-			if err := ctx.Err(); err != nil {
-				return sent, false, err
-			}
-			now := was
-			switch app := apps[was.application]; {
-			case app == nil:
-				now = was.is(noticeNotNeeded, "", p.clock())
-			case !active:
-				now = p.heldBack(was, heldSender, 0)
-			default:
-				now = p.handOver(ctx, was, app, team.address, as)
-			}
-			if err := p.record(ctx, was, now); err != nil {
-				return sent, true, err
-			}
-			switch {
-			case now.status == noticeNotNeeded:
-			case now.status == noticeSent:
-				if sent++; sent == noticesPerPass {
-					return sent, true, nil
-				}
-			default:
-				// The store's own sender or address stops its other notices too, and
-				// anything else stops everybody's.
-				return sent, now.reason == heldSender || now.reason == heldRefused, nil
-			}
+		if told.endsThePass() {
+			break
 		}
 	}
-	return sent, true, nil
+	return sent, failed, nil
+}
+
+// tellTeam tells a store's team of the next application it has not heard of, and
+// answers what that notice is then, or none when there is nothing to tell now.
+//
+// The next is the oldest notice held back, and only then the oldest application
+// with none. So a team hears of its applications in their order, and what holds
+// back one of them holds back those behind it: a trouble is one notice and one
+// line, not one for every application. And every application the pass comes to has
+// its row before a newer one is looked at, which unannounced rests on.
+func (p *Provider) tellTeam(ctx context.Context, team map[string]any, held []notice) (told notice, err error) {
+	next := func(page []notice) (more bool, err error) {
+		told, more, err = p.tellNext(ctx, team, page)
+		return more, err
+	}
+	for page := range slices.Chunk(held, noticePage) {
+		if more, err := next(page); err != nil || !more {
+			return told, err
+		}
+	}
+	err = p.unannounced(ctx, team, next)
+	return told, err
+}
+
+// tellNext comes to the first of a page of notices whose email is to go, and
+// answers what it is then, and whether to look on behind the page: when each of
+// them needs no email any more. Only one that Azure has refused for a day is
+// passed by until it is due, as the cause may be that application's own.
+func (p *Provider) tellNext(ctx context.Context, team map[string]any, page []notice) (told notice, more bool, err error) {
+	decided, err := p.decided(ctx, page)
+	if err != nil {
+		return told, false, err
+	}
+	for _, was := range page {
+		var app map[string]any // nil: the application was decided on, or is gone
+		if !decided[was.application] {
+			if now := p.clock(); was.next.After(now) {
+				if was.reason == heldRefused && now.Sub(was.since) >= noticeWaitLimit {
+					continue
+				}
+				return told, false, nil
+			}
+			if app, err = p.one(ctx, "applicationAnnouncementById", map[string]any{"applicationId": was.application}); err != nil {
+				return told, false, err
+			}
+		}
+		if app == nil {
+			if err := p.record(ctx, was, was.is(noticeNotNeeded, "", p.clock())); err != nil {
+				return told, false, err
+			}
+			continue
+		}
+		as, active, err := p.noticeSender(ctx, trimmed(team["accountId"]), teamOf(team).senderID)
+		if err != nil {
+			return told, false, err
+		}
+		if active {
+			told = p.handOver(ctx, was, app, teamOf(team).address, as)
+		} else {
+			told = p.heldBack(was, heldSender, 0)
+		}
+		return told, false, p.record(ctx, was, told)
+	}
+	return told, true, nil
 }
 
 // handOver hands an application's notice to the email app and answers what it
@@ -353,8 +413,8 @@ func (p *Provider) handOver(ctx context.Context, n notice, app map[string]any, t
 	msg, _ := n.message()
 	msg.To = to
 	msg.Subject, msg.TextBody = receivedNotice(app)
-	// The settings may name another address by now than when it was held. And
-	// however long Azure is out of reach, a held notice is tried again.
+	// The team may have another address by now than when it was held. And however
+	// long Azure is out of reach, a held notice is tried again.
 	msg.Revised, msg.RetriesUnreached = n.status == noticeHeld, true
 	err := p.mail.Send(ctx, msg, as)
 	if err == nil {
@@ -373,7 +433,7 @@ func (p *Provider) handOver(ctx context.Context, n notice, app map[string]any, t
 	}
 	now := p.clock()
 	n = n.is(noticeUnknown, "", now)
-	n.next = now.Add(lookAfter(n.since, now))
+	n.next = now.Add(lookAfter(n.since, now, noticeLongestLook))
 	return n
 }
 
@@ -383,35 +443,29 @@ func (p *Provider) heldBack(n notice, reason string, wait time.Duration) notice 
 	now := p.clock()
 	n = n.is(noticeHeld, reason, now)
 	if wait <= 0 {
-		wait = lookAfter(n.since, now)
+		wait = lookAfter(n.since, now, noticeLongestHold)
 	}
-	n.next = now.Add(wait)
+	n.next = now.Add(min(wait, noticeLongestLook))
 	return n
 }
 
-// noticesDue are a store's notices with one of these statuses whose time to be
-// looked at has come, the longest due first, one page of them.
-func (p *Provider) noticesDue(ctx context.Context, store map[string]any, statuses ...string) ([]notice, error) {
-	rows, _, err := p.rows(memql.ContextWithCursor(ctx, ""), "applicationNoticesDue", map[string]any{
-		"storeId": bareID(trimmed(store["storeId"])), "statuses": statuses, "dueBefore": stamp(p.clock())})
+// unannounced hands on, a page at a time and the oldest first, the notices to be
+// made of a store's applications that have none, for as long as each answers that
+// the next is wanted. The applications are read from the time of the store's
+// fiftieth newest notice on: whatever came before that has its notice (tellTeam),
+// and one that was saved late, or by a slow clock, is still among those read.
+func (p *Provider) unannounced(ctx context.Context, team map[string]any, each func(page []notice) (bool, error)) error {
+	storeID := bareID(trimmed(team["storeId"]))
+	newest, _, err := p.rows(memql.ContextWithCursor(ctx, ""), "applicationNoticesForStore", map[string]any{"storeId": storeID})
 	if err != nil {
-		return nil, err
+		return err
 	}
-	due := make([]notice, 0, len(rows))
-	for _, row := range rows {
-		due = append(due, noticeOf(row))
+	var since time.Time
+	if len(newest) >= noticePage {
+		since = rowTime(newest[noticePage-1]["appliedAt"])
 	}
-	return due, nil
-}
-
-// unannounced are the notices to be made of a store's applications that have
-// none, the oldest first. The applications are read from the newest up to the
-// first page on which every one has a notice: nothing older is without
-// (tellTeam).
-func (p *Provider) unannounced(ctx context.Context, store map[string]any) ([]notice, error) {
-	storeID := bareID(trimmed(store["storeId"]))
-	var without []notice
-	err := p.pages(ctx, "applicationsToAnnounce", map[string]any{"storeId": storeID}, func(apps []map[string]any) (bool, error) {
+	args := map[string]any{"storeId": storeID, "since": stamp(since)}
+	return p.pages(ctx, "applicationsToAnnounce", args, func(apps []map[string]any) (bool, error) {
 		ids := make([]string, 0, len(apps))
 		for _, app := range apps {
 			ids = append(ids, noticeConcept+":"+noticeID(bareID(trimmed(app["id"]))))
@@ -424,43 +478,36 @@ func (p *Provider) unannounced(ctx context.Context, store map[string]any) ([]not
 		for _, row := range rows {
 			has[trimmed(row["applicationId"])] = true
 		}
-		before := len(without)
+		var without []notice
 		for _, app := range apps {
 			if id := bareID(trimmed(app["id"])); !has[id] {
-				without = append(without, notice{application: id, owner: trimmed(app["ownerUserId"]), account: accountRef(trimmed(store["accountId"])),
+				without = append(without, notice{application: id, owner: trimmed(app["ownerUserId"]), account: accountRef(trimmed(team["accountId"])),
 					site: bareID(trimmed(app["siteId"])), store: storeID, applied: rowTime(app["submittedAt"])})
 			}
 		}
-		return len(without) > before, nil
+		if len(without) == 0 {
+			return true, nil
+		}
+		return each(without)
 	})
-	slices.Reverse(without)
-	return without, err
 }
 
-// undecided are the applications of a page of notices that are still there and
-// that the store's people have not decided on, by bare id.
-func (p *Provider) undecided(ctx context.Context, page []notice) (map[string]map[string]any, error) {
-	var ids, first []string
+// decided are the applications of a page of notices that the store's people
+// have decided on, by bare id.
+func (p *Provider) decided(ctx context.Context, page []notice) (map[string]bool, error) {
+	first := make([]string, 0, len(page))
 	for _, n := range page {
-		ids = append(ids, applicationConcept+":"+n.application)
 		first = append(first, decisions.Concept+":"+decisions.Key(n.application, 0))
 	}
-	rows, err := p.allRows(ctx, "applicationsToAnnounceByIds", map[string]any{"applicationIds": ids})
+	rows, err := p.allRows(ctx, "applicationDecisionsByIds", map[string]any{"decisionIds": first})
 	if err != nil {
 		return nil, err
 	}
-	decided, err := p.allRows(ctx, "applicationDecisionsByIds", map[string]any{"decisionIds": first})
-	if err != nil {
-		return nil, err
-	}
-	apps := map[string]map[string]any{}
+	decided := map[string]bool{}
 	for _, row := range rows {
-		apps[bareID(trimmed(row["id"]))] = row
+		decided[trimmed(row["applicationId"])] = true
 	}
-	for _, row := range decided {
-		delete(apps, trimmed(row["applicationId"]))
-	}
-	return apps, nil
+	return decided, nil
 }
 
 // record writes what a notice is now, over the row it was read from or where
@@ -488,7 +535,7 @@ func (p *Provider) record(ctx context.Context, was, now notice) error {
 	if err != nil {
 		return err
 	}
-	if now.needsAPerson() && (now.status != was.status || now.reason != was.reason) {
+	if trouble := now.trouble(); trouble != "" && trouble != was.trouble() {
 		p.log().Warn(NoticeNotSentLine, "component", "wholesale", "storeId", now.store, "applicationId", now.application,
 			"status", now.status, "reason", now.reason)
 	}

@@ -54,6 +54,7 @@ const (
 	azureUnreached       // no connection to it is made
 	azureRefuses         // it answers 400 and keeps nothing
 	azureQuiet           // it keeps the message, and its answer is lost
+	azureFails           // it takes the message, and cannot process it
 )
 
 // noticeACS is endToEndACS with days on which a POST does not go well.
@@ -61,10 +62,15 @@ type noticeACS struct {
 	*endToEndACS
 	nobody http.RoundTripper // a network on which nobody listens
 	day    atomic.Int32
+	failed sync.Map // the operations it could not process
 }
 
 func (f *noticeACS) RoundTrip(r *http.Request) (*http.Response, error) {
 	if r.URL.Host != liveACSHost || r.Method != http.MethodPost {
+		operation := strings.TrimPrefix(r.URL.Path, "/emails/operations/")
+		if _, failed := f.failed.Load(operation); failed && r.URL.Host == liveACSHost {
+			return fakeAnswer(r, http.StatusOK, fmt.Sprintf(`{"id":%q,"status":"Failed"}`, operation)), nil
+		}
 		return f.endToEndACS.RoundTrip(r)
 	}
 	switch f.day.Load() {
@@ -77,6 +83,8 @@ func (f *noticeACS) RoundTrip(r *http.Request) (*http.Response, error) {
 			return nil, err
 		}
 		return nil, errors.New("the answer to the POST was lost")
+	case azureFails:
+		f.failed.Store(r.Header.Get("Operation-Id"), true)
 	}
 	return f.endToEndACS.RoundTrip(r)
 }
@@ -238,13 +246,16 @@ func TestWholesaleNoticeLive(t *testing.T) {
 	}
 
 	// passes runs the pass on two nodes at once, as two schedules would after
-	// the lease has moved.
+	// the lease has moved, or on the one named.
 	schedule := auth.ContextWithInternalOrigin(auth.ContextWithSystemActor(ctx, "wholesale-notices-schedule"))
-	passes := func(step string) {
+	passes := func(step string, on ...*app.Node) {
 		t.Helper()
-		errs := make([]error, 2)
+		if len(on) == 0 {
+			on = []*app.Node{bff, nodeA}
+		}
+		errs := make([]error, len(on))
 		var wg sync.WaitGroup
-		for i, node := range []*app.Node{bff, nodeA} {
+		for i, node := range on {
 			wg.Go(func() {
 				res, err := node.Engine().Execute(schedule, "builtin wholesaleNotifyTeam()")
 				if err != nil {
@@ -415,9 +426,16 @@ func TestWholesaleNoticeLive(t *testing.T) {
 		stands("step 5", id, "sent", "")
 	}
 
-	// 6. (A lost answer.) Azure takes an email and its answer is lost: the
-	// notice may have gone, and is not sent again. The email app's own sweep
-	// asks Azure what became of it, and the notice is then known as sent.
+	// 6. (A lost answer, and a lost email.) Azure takes an email and its answer
+	// is lost: the notice may have gone, and is not sent again. It takes another
+	// and cannot process it. The email app's own sweep asks Azure what became of
+	// them: the first is then known as sent, and the second is sent once more.
+	acs.day.Store(azureFails)
+	applies("step 6", publicA, "broken@example.test")
+	broken := applicationsOf("step 6", "broken@example.test", 1)[0]
+	passes("step 6, to fail")
+	hears("step 6, to fail", "broken@example.test")
+	stands("step 6", broken, "sent", "")
 	acs.day.Store(azureQuiet)
 	applies("step 6", publicB, "quiet@example.test")
 	quiet := applicationsOf("step 6", "quiet@example.test", 1)[0]
@@ -428,18 +446,30 @@ func TestWholesaleNoticeLive(t *testing.T) {
 	due(quiet)
 	passes("step 6, in doubt")
 	stands("step 6, in doubt", quiet, "unknown", "")
-	for deadline := time.Now().Add(time.Minute); held("v1:wholesale:applicationNotice")[quiet+"-received"]["status"] == "unknown"; time.Sleep(2 * time.Second) {
+	is := func(application, status string) bool {
+		return held("v1:wholesale:applicationNotice")[application+"-received"]["status"] == status
+	}
+	for deadline := time.Now().Add(time.Minute); is(quiet, "unknown") || is(broken, "sent"); time.Sleep(2 * time.Second) {
 		if time.Now().After(deadline) {
-			t.Fatal("step 6: a minute on, the notice is still in doubt")
+			t.Fatal("step 6: a minute on, nobody knows what became of the two emails")
 		}
 		if _, err := bff.Engine().Execute(schedule, "builtin emailOperationSweep()"); err != nil {
 			t.Fatal(err)
 		}
-		due(quiet)
+		for application, before := range map[string]string{quiet: "unknown", broken: "sent"} {
+			if is(application, before) {
+				due(application)
+			}
+		}
 		passes("step 6, asked")
 	}
 	hears("step 6, asked")
 	stands("step 6, asked", quiet, "sent", "")
+	stands("step 6, asked", broken, "held", "unprocessed")
+	due(broken)
+	passes("step 6, once more")
+	hears("step 6, once more", "broken@example.test")
+	stands("step 6, once more", broken, "sent", "unprocessed")
 
 	// 7. (Azure's reports.) One email is reported delivered and one bounced:
 	// the notices say so, and the owner's commands print it.
@@ -496,7 +526,7 @@ func TestWholesaleNoticeLive(t *testing.T) {
 		one := item.(map[string]any)
 		listed[fmt.Sprint(one["applicationId"])] = one["notice"].(map[string]any)["status"]
 	}
-	if len(listed) != 7 || listed[decided] != "notNeeded" || listed[waiting] != "delivered" || listed[again] != "undelivered" || listed[quiet] != "sent" {
+	if len(listed) != 8 || listed[decided] != "notNeeded" || listed[waiting] != "delivered" || listed[again] != "undelivered" || listed[quiet] != "sent" {
 		t.Fatalf("step 7: wholesale-applications printed the notices %v", listed)
 	}
 
@@ -504,7 +534,8 @@ func TestWholesaleNoticeLive(t *testing.T) {
 	// address is cleared, and one more person applies then: both applications are
 	// saved and nobody is told. The other store's team hears of its own
 	// applicant, and nothing of the first store's. Then the store names another
-	// address: that one is told of both, and the first one of nothing more.
+	// address: that one is told of both, by one email a pass and in their order,
+	// and the first one of nothing more.
 	acs.day.Store(azureRefuses)
 	applies("step 8", publicA, "between@example.test")
 	between := applicationsOf("step 8", "between@example.test", 1)[0]
@@ -524,8 +555,10 @@ func TestWholesaleNoticeLive(t *testing.T) {
 	firstTeam, told := team, len(heard)
 	team, heard = "desk@example.test", nil
 	settings(shop, "--team-email", team, "--team-sender", senderID)
-	passes("step 8, set again")
-	hears("step 8, set again", "between@example.test", "cleared@example.test")
+	passes("step 8, set again", bff)
+	hears("step 8, set again", "between@example.test")
+	passes("step 8, the next", nodeA)
+	hears("step 8, the next", "cleared@example.test")
 	if n := len(acs.sent(firstTeam)); n != told {
 		t.Fatalf("step 8: the first address has %d emails, want the %d it had", n, told)
 	}
@@ -558,9 +591,9 @@ func TestWholesaleNoticeLive(t *testing.T) {
 	}
 	startSourceTestNode(t, ctx, "workbench")
 	applies("step 9", publicB, "handed@example.test")
-	for deadline := time.Now().Add(2 * time.Minute); len(acs.sent(team)) == len(heard); time.Sleep(time.Second) {
+	for deadline := time.Now().Add(3 * time.Minute); len(acs.sent(team)) == len(heard); time.Sleep(time.Second) {
 		if time.Now().After(deadline) {
-			t.Fatal("step 9: two minutes on, the schedule has not told the team")
+			t.Fatal("step 9: three minutes on, the schedule has not told the team")
 		}
 	}
 	passes("step 9")
@@ -589,7 +622,7 @@ func TestWholesaleNoticeLive(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, line := range strings.Split(string(raw), "\n") {
-			for _, typed := range []string{taxID, notes, "Ada Example", "Example Co", "waiting@", "twice@", "outage@", "refused@", "quiet@", "between@", "cleared@", "elsewhere@", "handed@", firstTeam, team, otherTeam} {
+			for _, typed := range []string{taxID, notes, "Ada Example", "Example Co", "waiting@", "twice@", "outage@", "refused@", "broken@", "quiet@", "between@", "cleared@", "elsewhere@", "handed@", firstTeam, team, otherTeam} {
 				if strings.Contains(line, typed) {
 					t.Errorf("a node logged %q: %s", typed, line)
 				}

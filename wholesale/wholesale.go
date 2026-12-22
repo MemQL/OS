@@ -7,8 +7,8 @@
 // the settings builtin, and whoever may reveal a sealed field declares there
 // the fields the store's application takes beyond its own (package fields);
 // the fields the store seals are written as ciphertext, and an owner opens one
-// at a time with the reveal builtin. Once a minute the schedule tells the team
-// of a store that names an address of its new applications, by email. Only
+// at a time with the reveal builtin. Where a store names an address for its
+// team, the schedule tells that team of each new application, by email. Only
 // these builtins write the app's rows.
 package wholesale
 

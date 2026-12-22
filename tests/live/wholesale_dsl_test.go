@@ -149,11 +149,12 @@ func TestWholesaleContracts(t *testing.T) {
 }
 
 // A store's team is told of its applications by the schedule alone: one pass
-// at a time, once a minute, on the workbench. The notice's row and the list the
-// pass walks name no applicant; who applied is read by id, by server code only.
+// at a time, every two minutes, on the workbench. The notice's row and the list
+// the pass walks name no applicant; who applied is read by id, by server code
+// only, and every read of the pass asks for the instance.
 func TestWholesaleNoticeContracts(t *testing.T) {
 	annotations, body := appDecl(t, "wholesale", "automations", "automation notifyWholesaleTeam")
-	if want := []string{`@trigger(schedule="0 * * * * *", node="workbench", lease="wholesale-notices")`, "@mode(single)"}; !slices.Equal(annotations, want) {
+	if want := []string{`@trigger(schedule="0 */2 * * * *", node="workbench", lease="wholesale-notices")`, "@mode(single)"}; !slices.Equal(annotations, want) {
 		t.Errorf("notifyWholesaleTeam is annotated %v, want %v", annotations, want)
 	}
 	if want := []string{"told := builtin wholesaleNotifyTeam()"}; !slices.Equal(body, want) {
@@ -193,11 +194,15 @@ func TestWholesaleNoticeContracts(t *testing.T) {
 		header string
 		lines  []string
 	}{
-		{"query wholesaleTeam wholesaleTeams", []string{`sort "storeId", "asc"`, "paginate 50", "shape wholesaleTeamFull"}},
-		{"query application applicationsToAnnounce", []string{`sort "submittedAt", "desc", "row.createdAt", "desc"`, "paginate 50", "shape applicationWorkRow"}},
-		{"query application applicationsToAnnounceByIds", []string{"shape applicationAnnouncement"}},
-		{"query applicationNotice applicationNoticesDue", []string{`sort "nextLookAt", "asc"`, "paginate 50", "shape applicationNoticeFull"}},
-		{"query applicationNotice applicationNoticesByIds", []string{"shape applicationNoticeFull"}},
+		{"query wholesaleTeam wholesaleTeams", []string{"filter row => actor.isClusterOwner == true", `sort "storeId", "asc"`, "paginate 50", "shape wholesaleTeamFull"}},
+		{"query application applicationsToAnnounce", []string{"filter row => actor.isClusterOwner == true && row.storeId == args.storeId && row.submittedAt >= args.since",
+			`sort "submittedAt", "asc", "row.createdAt", "asc"`, "paginate 50", "shape applicationWorkRow"}},
+		{"query application applicationAnnouncementById", []string{"filter row => actor.isClusterOwner == true && row.id == args.applicationId", "shape applicationAnnouncement"}},
+		{"query applicationNotice applicationNoticesDue", []string{`filter row => actor.isClusterOwner == true && row.status in ["unknown", "sent"] && row.nextLookAt <= args.dueBefore`,
+			`sort "nextLookAt", "asc"`, "paginate 50", "shape applicationNoticeFull"}},
+		{"query applicationNotice applicationNoticesHeld", []string{`filter row => actor.isClusterOwner == true && row.status == "held"`,
+			`sort "appliedAt", "asc", "row.createdAt", "asc"`, "paginate 50", "shape applicationNoticeFull"}},
+		{"query applicationNotice applicationNoticesByIds", []string{"filter row => actor.isClusterOwner == true && row.id in args.noticeIds", "shape applicationNoticeFull"}},
 	} {
 		annotations, body := appDecl(t, "wholesale", "queries", q.header)
 		for _, flag := range []string{"@actor", "@serverOnly", "@cache(0)"} {
