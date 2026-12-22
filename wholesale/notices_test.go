@@ -385,7 +385,7 @@ func TestATeamIsToldOnceOfEachApplication(t *testing.T) {
 		t.Fatalf("told of %v, want app-1, then app-2", told)
 	}
 	subject, text := receivedNotice(s.apps[0])
-	if want := (posting{s.now, email.Message{IntentID: "wholesale-notice:received:app-1", To: theTeam, Subject: subject, TextBody: text},
+	if want := (posting{s.now, email.Message{IntentID: "wholesale-notice:received:app-1", RetriesUnreached: true, To: theTeam, Subject: subject, TextBody: text},
 		email.SendAs{AccountID: "self", Address: "notices@example.test"}}); !reflect.DeepEqual(s.mail.posts[0], want) {
 		t.Errorf("posted\n%+v\nwant\n%+v", s.mail.posts[0], want)
 	}

@@ -133,7 +133,7 @@ func (s *ACSSender) Send(ctx context.Context, msg Message, as SendAs) error {
 	if len(body) > 10<<20 {
 		return permanentSendRefusal("email exceeds the Azure message size limit")
 	}
-	return s.submitOnce(withACSMessage(ctx, msg, address), sendAccount(as), msg.IntentID, body, msg.Revised)
+	return s.submitOnce(withACSMessage(ctx, msg, address), sendAccount(as), msg, body)
 }
 
 func (s *ACSSender) post(ctx context.Context, operationID string, body []byte) error {
@@ -156,9 +156,7 @@ func (s *ACSSender) post(ctx context.Context, operationID string, body []byte) e
 		return &SendError{NotAccepted: true, Unreached: true, Detail: "Azure could not be reached; nothing was submitted"}
 	}
 	if err != nil {
-		// A lost response can follow acceptance. Blindly retrying the POST
-		// duplicates mail. Leave this delivery for explicit reconciliation.
-		return unconfirmedSend("Azure email acceptance is unknown; check the Azure delivery log before retrying")
+		return lostAnswer()
 	}
 	defer response.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 64*1024))
@@ -375,10 +373,11 @@ func heldElsewhereRefusal() error {
 // confirmed -- is never submitted again, by this caller or any other, until
 // Azure's record of the operation says it was not accepted (getOperation); revised
 // or not.
-func (s *ACSSender) submitOnce(ctx context.Context, account, intent string, body []byte, revised bool) error {
+func (s *ACSSender) submitOnce(ctx context.Context, account string, msg Message, body []byte) error {
 	if s.operations == nil {
 		return permanentSendRefusal("Azure send receipt storage is unavailable")
 	}
+	intent := msg.IntentID
 	if intent == "" {
 		intent = "transactional:" + id.NewShortId()
 	}
@@ -427,7 +426,7 @@ func (s *ACSSender) submitOnce(ctx context.Context, account, intent string, body
 		// every POST under the id took nothing and the latest was refused or
 		// throttled outright. A new id has had nothing posted under it, and no
 		// delivery report: one of the operation before says nothing of this one.
-		if op.Status == "failed" || op.Status == "canceled" || revised && op.Untaken && acsTookNothing(op) {
+		if op.Status == "failed" || op.Status == "canceled" || msg.Revised && op.Untaken && acsTookNothing(op) {
 			op.ID, op.Untaken = id.NewShortId(), true
 			op.DeliveryStatus, op.DeliveryAt, op.DeliveryEvents = "", time.Time{}, nil
 		}
@@ -458,6 +457,9 @@ func (s *ACSSender) submitOnce(ctx context.Context, account, intent string, body
 		return notSubmitted(err)
 	}
 	sendErr := s.post(ctx, op.ID, body)
+	if !msg.RetriesUnreached && refusalClass(sendErr) == "unreached" {
+		sendErr = lostAnswer() // To every other caller it is one (Message.RetriesUnreached).
+	}
 	op.CheckedAt = s.now().UTC()
 	switch wait, throttled := IsThrottled(sendErr); {
 	case sendErr == nil:
@@ -543,6 +545,13 @@ func permanentSendRefusal(detail string) error {
 // it again until Azure's record of the operation says it was not accepted.
 func unconfirmedSend(detail string) error {
 	return &SendError{Permanent: true, Detail: detail}
+}
+
+// lostAnswer is a POST nobody answered. A lost response can follow acceptance, and
+// blindly retrying the POST duplicates mail: the delivery is left for explicit
+// reconciliation.
+func lostAnswer() error {
+	return unconfirmedSend("Azure email acceptance is unknown; check the Azure delivery log before retrying")
 }
 
 // notSubmitted is a failure that came before the POST, so nothing was submitted.

@@ -565,7 +565,7 @@ func TestAnOperationIdIsRenewedOnlyWhileEveryPOSTUnderItTookNothing(t *testing.T
 		t.Run(tc.name, func(t *testing.T) {
 			s := acsFixture(t)
 			ops := s.operations.(*memoryACSOperations)
-			msg := Message{IntentID: "campaign-single:chain", To: "reader@example.test", Subject: "Hello", TextBody: "Hello"}
+			msg := Message{IntentID: "campaign-single:chain", To: "reader@example.test", Subject: "Hello", TextBody: "Hello", RetriesUnreached: true}
 			first := ""
 			if tc.seed != "" {
 				first = "12345678-1234-1234-1234-123456789012"
@@ -682,14 +682,15 @@ func noConnection(t *testing.T) map[string]http.RoundTripper {
 }
 
 // TestASendThatNeverReachedAzureGoesAgain: with no connection made, nothing was
-// submitted. The delivery is refused as not accepted and not for good, and goes
-// once when Azure can be reached.
+// submitted. To a caller that tries again by itself (Message.RetriesUnreached) the
+// delivery reads as not accepted and not for good, and goes once when Azure can be
+// reached.
 func TestASendThatNeverReachedAzureGoesAgain(t *testing.T) {
 	for name, down := range noConnection(t) {
 		t.Run(name, func(t *testing.T) {
 			s := acsFixture(t)
 			s.client.Transport, s.client.Timeout = down, 100*time.Millisecond
-			msg := Message{IntentID: "campaign-single:unreached", To: "reader@example.test", Subject: "Hello", TextBody: "Hello"}
+			msg := Message{IntentID: "store-notice:unreached", To: "reader@example.test", Subject: "Hello", TextBody: "Hello", RetriesUnreached: true}
 			as := SendAs{AccountID: "client", Address: "news@client.test"}
 			err := s.Send(context.Background(), msg, as)
 			if _, throttled := IsThrottled(err); !IsNotAccepted(err) || IsPermanent(err) || throttled {
@@ -710,6 +711,37 @@ func TestASendThatNeverReachedAzureGoesAgain(t *testing.T) {
 			}
 			if posts != 1 {
 				t.Fatalf("Azure got the message %d times, want once", posts)
+			}
+		})
+	}
+}
+
+// TestASendThatNeverReachedAzureIsInDoubtToAnyOtherCaller: a newsletter gives up
+// after a few attempts, so an outage of minutes would end it. To a caller that does
+// not say it tries again by itself, a send with no connection made is in doubt like
+// any lost answer: it waits, however long, for Azure's record.
+func TestASendThatNeverReachedAzureIsInDoubtToAnyOtherCaller(t *testing.T) {
+	for name, down := range noConnection(t) {
+		t.Run(name, func(t *testing.T) {
+			s := acsFixture(t)
+			s.client.Transport, s.client.Timeout = down, 100*time.Millisecond
+			msg := Message{IntentID: "campaign-single:unreached", To: "reader@example.test", Subject: "Hello", TextBody: "Hello"}
+			as := SendAs{AccountID: "client", Address: "news@client.test"}
+			posts := 0
+			for range 2 { // and again once Azure can be reached
+				if err := s.Send(context.Background(), msg, as); err == nil || IsNotAccepted(err) || !IsPermanent(err) {
+					t.Fatalf("a send that never reached Azure reads as %v, want it in doubt", err)
+				}
+				if outcome, err := s.DeliveryOutcome(context.Background(), msg, as); err != nil || outcome != OutcomeUnknown {
+					t.Fatalf("its outcome is %v (%v), want unknown", outcome, err)
+				}
+				s.client.Transport = acsRoundTrip(func(*http.Request) (*http.Response, error) {
+					posts++
+					return &http.Response{StatusCode: 202, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("{}"))}, nil
+				})
+			}
+			if posts != 0 {
+				t.Fatalf("a delivery in doubt was submitted %d times before Azure's record decided it", posts)
 			}
 		})
 	}
@@ -913,7 +945,7 @@ func TestASendInDoubtIsNotSentToAnotherResource(t *testing.T) {
 		{"after no connection that followed a server error (504, then none)", "", []acsAnswer{{504, ""}, {}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			msg := Message{IntentID: "campaign-single:moved", To: "reader@example.test", Subject: "Hello", TextBody: "Hello"}
+			msg := Message{IntentID: "campaign-single:moved", To: "reader@example.test", Subject: "Hello", TextBody: "Hello", RetriesUnreached: true}
 			s, ops, log := leftAt(t, msg, tc.seed, tc.chain...)
 			moved := acsSenderAt(t, s, "https://moved.communication.azure.com")
 			key := operationKey("client", msg.IntentID)
@@ -965,7 +997,7 @@ func TestASendThatTookNothingGoesToAnotherResource(t *testing.T) {
 		{"after Azure recorded it canceled", "canceled", nil, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			msg := Message{IntentID: "campaign-single:moved", To: "reader@example.test", Subject: "Hello", TextBody: "Hello"}
+			msg := Message{IntentID: "campaign-single:moved", To: "reader@example.test", Subject: "Hello", TextBody: "Hello", RetriesUnreached: true}
 			s, ops, log := leftAt(t, msg, tc.seed, tc.chain...)
 			key := operationKey("client", msg.IntentID)
 			old := ops.rows[key].ID

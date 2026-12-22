@@ -137,8 +137,16 @@ type Message struct {
 	// replaces, and still never while the provider may have accepted the earlier
 	// one. Internal metadata, never an email header.
 	Revised bool
-	To      string
-	Subject string
+	// RetriesUnreached says the caller hands this delivery over again by itself,
+	// for as long as it takes, when the provider could not be reached. Such a send
+	// then reads as not accepted, since nothing left the instance. To a caller that
+	// does not say so it reads as in doubt, like any lost answer, and the
+	// provider's own record decides it: one that gives up after a few attempts
+	// would lose the message to an outage of minutes. Internal metadata, never an
+	// email header.
+	RetriesUnreached bool
+	To               string
+	Subject          string
 	// TextBody is the plain-text alternative. Required.
 	TextBody string
 	// HTMLBody is optional. Its inline pictures travel as attachments

@@ -353,8 +353,9 @@ func (p *Provider) handOver(ctx context.Context, n notice, app map[string]any, t
 	msg, _ := n.message()
 	msg.To = to
 	msg.Subject, msg.TextBody = receivedNotice(app)
-	// The settings may name another address by now than when it was held.
-	msg.Revised = n.status == noticeHeld
+	// The settings may name another address by now than when it was held. And
+	// however long Azure is out of reach, a held notice is tried again.
+	msg.Revised, msg.RetriesUnreached = n.status == noticeHeld, true
 	err := p.mail.Send(ctx, msg, as)
 	if err == nil {
 		return p.taken(ctx, n)
