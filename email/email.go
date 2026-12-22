@@ -136,6 +136,19 @@ func (s *Service) AcceptedAt(ctx context.Context, msg Message, as SendAs) (time.
 	return acceptedAt(ctx, s.receipts, msg, as)
 }
 
+// DeliveryStatus is what the delivery report of a message said, as its receipt
+// keeps it: "delivered", "bounced" or another of azureDeliveryStatus's names,
+// and when. "" while no report came, or for a receipt of another account than
+// the caller's. It needs no connection.
+func (s *Service) DeliveryStatus(ctx context.Context, msg Message, as SendAs) (string, time.Time, error) {
+	account := sendAccount(as)
+	op, _, found, err := s.receipts.read(ctx, operationKey(account, msg.IntentID))
+	if err != nil || !found || op.AccountID != account {
+		return "", time.Time{}, err
+	}
+	return op.DeliveryStatus, op.DeliveryAt, nil
+}
+
 // sender is an ACS sender for the connection stored now, keeping its receipts
 // in the Service's store. An instance with no connection, or with one that
 // cannot be read or used, is refused for good (notConfigured); a read that

@@ -283,6 +283,40 @@ func TestOutcomesAnswerFromTheReceiptWithoutAConnection(t *testing.T) {
 	}
 }
 
+// TestTheServiceSaysWhatADeliveryReportSaid: a message's receipt keeps the
+// status its delivery report gave and when; "" while none came. A receipt kept
+// under another account reads as none, and a read that fails is the answer's
+// error.
+func TestTheServiceSaysWhatADeliveryReportSaid(t *testing.T) {
+	reported := time.Date(2026, 9, 30, 8, 1, 0, 0, time.UTC)
+	ops := &memoryACSOperations{rows: map[string]acsOperation{
+		operationKey("client", "report:bounced"):  {AccountID: "client", Status: "succeeded", DeliveryStatus: "bounced", DeliveryAt: reported},
+		operationKey("client", "report:awaited"):  {AccountID: "client", Status: "accepted"},
+		operationKey("client", "report:stranger"): {AccountID: "another", Status: "succeeded", DeliveryStatus: "delivered", DeliveryAt: reported},
+	}, failRead: map[string]bool{operationKey("client", "report:unread"): true}}
+	s := serviceFixture(t, ops, nil, fixtureNow)
+	for _, tc := range []struct {
+		intent, status string
+		at             time.Time
+		fails          bool
+	}{
+		{intent: "report:bounced", status: "bounced", at: reported},
+		{intent: "report:awaited"},
+		{intent: "report:stranger"},
+		{intent: "report:none"},
+		{intent: "report:unread", fails: true},
+		{intent: ""},
+	} {
+		status, at, err := s.DeliveryStatus(context.Background(), Message{IntentID: tc.intent}, asClient)
+		if status != tc.status || !at.Equal(tc.at) || (err != nil) != tc.fails {
+			t.Errorf("%s was reported %q at %v (%v), want %q at %v", tc.intent, status, at, err, tc.status, tc.at)
+		}
+	}
+	if ops.locks != 0 || ops.writes != 0 {
+		t.Errorf("reading a report took %d locks and made %d receipt writes, want none", ops.locks, ops.writes)
+	}
+}
+
 // TestAReceiptAnotherResourceMayHoldReadsUnknown: a receipt that may be
 // submitted again, but that the resource its POST went to may hold
 // (heldElsewhere), reads not accepted while the connection names that
