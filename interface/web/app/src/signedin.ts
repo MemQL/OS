@@ -21,7 +21,7 @@ import { VIEW_TIMEOUT_MS } from "./http/views";
 import { show, type Flow } from "./flow/flow";
 import apps from "./builtin/apps.json";
 import { GENERATED_STEPS, generatedLoader, generatedRuntime, type LoadGenerated } from "./flow/load-generated";
-import type { Ownership } from "./flow/ownership";
+import type { Call, Ownership } from "./flow/ownership";
 import { HOME_STEPS, accountIdOf, homeFlow } from "./flow/home";
 import { SANDBOX_STEPS, readSandboxLink, sandboxFlow } from "./flow/sandbox";
 import { SCREENS_STEPS, screensFlow } from "./flow/screens";
@@ -32,7 +32,7 @@ import { wearSkin } from "./draw/plain/skin";
 import { dress } from "./draw/plain/tokens";
 import { loadWelcome, type Loaded, type WelcomePort } from "./firstvisit";
 import { combinationOf, knownOf, listedKit, personEntry, personLookOf, saveVisit, settleLook, takeMark, type EntryKeep, type PersonLook, type Settled } from "./ownlook";
-import { loadOwnership, LOADING_DELAY_MS, pageTitle, piecesCome, still, viewFor, viewIn, type ShellPlace } from "./shell";
+import { loadOwnership, LOADING_DELAY_MS, pageTitle, piecesCome, still, viewFor, viewIn, type LoadOwnership, type ShellPlace } from "./shell";
 
 /** What the signed-in part works with. */
 export interface SignedInDeps {
@@ -56,6 +56,8 @@ export interface SignedInDeps {
   welcome?: WelcomePort;
   /** The generated app module, loaded on demand from this same origin. */
   loadGenerated?: LoadGenerated;
+  /** The module of the pages about the owners, loaded the same way. */
+  loadOwnership?: LoadOwnership;
 }
 
 /**
@@ -443,10 +445,20 @@ export function startSignedIn(
         if (loaded) pickAgain(loaded, p, back, back === "/" && p.card === "checkin");
       })();
     const ownership = deps.identity.ownership;
-    const ownerCall = (body:Record<string,unknown>)=>ownership!(body,token);
+    // A token lasts minutes and a form can stay open for longer: a call that
+    // meets a 401 renews once and is sent once more, as the API's calls are.
+    const ownerCall: Call = async (body) => {
+      const over = (answer: Result<unknown>) => !answer.ok && answer.failure.kind === "refused" && answer.failure.status === 401;
+      let answer = await ownership!(body, token);
+      if (!over(answer)) return answer;
+      const renewed = await renew();
+      answer = renewed.ok ? await ownership!(body, token) : renewed;
+      if (over(answer)) ended();
+      return answer;
+    };
     const openOwnership = async (initial:Ownership)=>{
       const screen="identity/ownership";
-      const loaded=await Promise.all([deps.views!.read(screen),loadOwnership()]).catch(()=>undefined);
+      const loaded=await Promise.all([deps.views!.read(screen),loadOwnership(deps.loadOwnership)]).catch(()=>undefined);
       if (!live(mine)||!loaded)return;
       const [result,{ownershipFlow,OWNER_SETTINGS}]=loaded;
       const v=viewIn(deps.way,screen,OWNER_SETTINGS,result.ok?result.value:undefined);

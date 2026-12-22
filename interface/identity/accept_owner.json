@@ -43,6 +43,18 @@
           "required": true,
           "autofill": "name"
         }
+      ],
+      "notices": [
+        {
+          "id": "retry",
+          "tone": "problem",
+          "text": "The passkey was not created, and nothing has changed. Try again, or open the link on another device."
+        },
+        {
+          "id": "unsupported",
+          "tone": "problem",
+          "text": "This browser can’t create a passkey. Open the link in a browser or on a device that can."
+        }
       ]
     },
     {
@@ -67,6 +79,18 @@
         {
           "id": "scope",
           "label": "Role"
+        }
+      ],
+      "notices": [
+        {
+          "id": "retry",
+          "tone": "problem",
+          "text": "Nothing has changed. Accepting needs a passkey of your own account. If you have none, ask the Instance Owner for a link to add one, then open this invitation again."
+        },
+        {
+          "id": "unsupported",
+          "tone": "problem",
+          "text": "This browser can’t use a passkey. Open the invitation on a device that has yours. If you have none, ask the Instance Owner for a link to add one."
         }
       ]
     },

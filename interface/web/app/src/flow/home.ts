@@ -4,7 +4,7 @@
 // the welcome's examples have loaded, home offers it instead: an invitation
 // to pick a look for the first time, or to a check-in.
 import type { Ownership } from "./ownership";
-import type { ApiOutcome, ApiPort, Clock } from "../ports";
+import type { ApiOutcome, ApiPort, Clock, Result } from "../ports";
 import type { PersonLook } from "../ownlook";
 import type { Examples } from "./look";
 import { personLookOf } from "../ownlook";
@@ -86,7 +86,7 @@ export function factsOf(user: Loose[], mine: Loose[], words: Record<string, stri
  */
 export function homeFlow(
   api: ApiPort,
-  ends: { ownership?(v:Ownership):void; readOwnership?():Promise<Ownership|undefined>; openApp?(): void; openScreens(): void; openLook(): void; signOut(): unknown; startPicking?(person: PersonLook): void },
+  ends: { ownership?(v:Ownership):void; readOwnership?():Promise<Result<Ownership>>; openApp?(): void; openScreens(): void; openLook(): void; signOut(): unknown; startPicking?(person: PersonLook): void },
   options: FlowOptions & { examples?: () => Promise<Examples | null> } = {},
 ): Flow {
   const words = options.words ?? {};
@@ -98,7 +98,7 @@ export function homeFlow(
     if(!ends.readOwnership)return;
     let cancel=()=>{};
     const timeout=new Promise<undefined>(done=>{cancel=(options.clock??systemClock).after(VIEW_TIMEOUT_MS,()=>done(undefined))});
-    try{return await Promise.race([ends.readOwnership(),timeout]);}catch{return;}finally{cancel();}
+    try{const answer=await Promise.race([ends.readOwnership(),timeout]);return answer?.ok?answer.value:undefined;}catch{return;}finally{cancel();}
   };
   /** The person's look, when home offers its card. */
   let person: PersonLook | undefined;

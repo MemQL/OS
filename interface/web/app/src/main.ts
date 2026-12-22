@@ -6,11 +6,10 @@
 // their look. The welcome's document is fetched once for the page's life,
 // for the welcome, the looks' names and the examples after sign-in.
 import "./page.css";
-import { startPage, type PageAddress } from "./entry";
+import { identityOf, startPage, type PageAddress } from "./entry";
 import { browserWelcome } from "./firstvisit";
 import { startSignedIn } from "./signedin";
 import { httpApi } from "./http/api";
-import { httpIdentity } from "./http/identity";
 import { browserPasskey } from "./http/passkey";
 import { systemClock } from "./http/clock";
 import { httpViews } from "./http/views";
@@ -59,8 +58,8 @@ startPage(
   host,
   address,
   readSettings,
-  ({ identity, firstOwner }) => ({
-    identity: httpIdentity(identity, { firstOwner: !!firstOwner }),
+  (settings) => ({
+    identity: identityOf(settings),
     passkey: browserPasskey(),
     copyText: text => navigator.clipboard.writeText(text),
     clock: systemClock,
@@ -72,8 +71,9 @@ startPage(
     signedIn(session, signedOut, place, seen) {
       startSignedIn(host, place, session, signedOut, {
         // The same refresh as the shell's, under the same lock.
-        identity: httpIdentity(settings.identity,{firstOwner:!!settings.firstOwner}),
-        passkey:browserPasskey(), views:httpViews(""),
+        identity: identityOf(settings),
+        passkey: browserPasskey(),
+        views: httpViews(""),
         api: (token, renew, timeoutMs) => httpApi(settings.api, token, renew, { timeoutMs }),
         way: plain,
         clock: systemClock,

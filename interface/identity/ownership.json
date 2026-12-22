@@ -59,7 +59,7 @@
     {
       "id": "reminder",
       "title": "You hold both owner roles",
-      "lead": "For added security, we recommend choosing someone else as Organization Owner. You can keep both roles and continue working.",
+      "lead": "For added security, we recommend choosing someone else as Organization Owner. You can keep both roles. After a handover, most apps, like sites, sales and email, are closed to you until the new owner gives you a role in the organization.",
       "actions": [
         {
           "id": "read",
@@ -257,7 +257,7 @@
     {
       "id": "invite",
       "title": "Invite the Organization Owner",
-      "lead": "You’ll stay the Instance Owner. Confirm with your passkey to send the invitation. It expires in 24 hours.",
+      "lead": "You’ll stay the Instance Owner. Most apps, like sites, sales and email, stay closed to you until they give you a role in the organization. Confirm with your passkey to send the invitation. It expires in 24 hours.",
       "actions": [
         {
           "id": "send",
@@ -286,12 +286,29 @@
           "required": true,
           "autofill": "email"
         }
+      ],
+      "notices": [
+        {
+          "id": "retry",
+          "tone": "problem",
+          "text": "Nothing was sent. Confirm with your passkey to send the invitation."
+        },
+        {
+          "id": "unsupported",
+          "tone": "problem",
+          "text": "This browser can’t use a passkey, so nothing was sent. Open this page on a device that has yours."
+        },
+        {
+          "id": "unsent",
+          "tone": "problem",
+          "text": "The email could not be sent, and nothing has changed. Wait a minute, then try again. If it keeps failing, check the instance’s email connection."
+        }
       ]
     },
     {
       "id": "bound",
       "title": "Invite the Organization Owner",
-      "lead": "You’ll stay the Instance Owner. Confirm with your passkey to send the invitation. It expires in 24 hours.",
+      "lead": "You’ll stay the Instance Owner. Most apps, like sites, sales and email, stay closed to you until they give you a role in the organization. Confirm with your passkey to send the invitation. It expires in 24 hours.",
       "actions": [
         {
           "id": "send",
@@ -315,12 +332,29 @@
           "id": "recipient",
           "label": "Invited person"
         }
+      ],
+      "notices": [
+        {
+          "id": "retry",
+          "tone": "problem",
+          "text": "Nothing was sent. Confirm with your passkey to send the invitation."
+        },
+        {
+          "id": "unsupported",
+          "tone": "problem",
+          "text": "This browser can’t use a passkey, so nothing was sent. Open this page on a device that has yours."
+        },
+        {
+          "id": "unsent",
+          "tone": "problem",
+          "text": "The email could not be sent, and nothing has changed. Wait a minute, then try again. If it keeps failing, check the instance’s email connection."
+        }
       ]
     },
     {
       "id": "transfer-organization",
       "title": "Transfer the Organization Owner role",
-      "lead": "You keep this role until the recipient accepts. Confirm with your passkey to send the invitation. It expires in 24 hours.",
+      "lead": "You keep this role until the recipient accepts. Then most apps, like sites, sales and email, are closed to you until they give you a role in the organization. Confirm with your passkey to send the invitation. It expires in 24 hours.",
       "actions": [
         {
           "id": "send",
@@ -348,13 +382,30 @@
           "kind": "email",
           "required": true,
           "autofill": "email"
+        }
+      ],
+      "notices": [
+        {
+          "id": "retry",
+          "tone": "problem",
+          "text": "Nothing was sent. Confirm with your passkey to send the invitation."
+        },
+        {
+          "id": "unsupported",
+          "tone": "problem",
+          "text": "This browser can’t use a passkey, so nothing was sent. Open this page on a device that has yours."
+        },
+        {
+          "id": "unsent",
+          "tone": "problem",
+          "text": "The email could not be sent, and nothing has changed. Wait a minute, then try again. If it keeps failing, check the instance’s email connection."
         }
       ]
     },
     {
       "id": "transfer-instance",
       "title": "Transfer the Instance Owner role",
-      "lead": "You keep this role until the recipient accepts. Confirm with your passkey to send the invitation. It expires in 24 hours.",
+      "lead": "You keep this role until the recipient accepts. Then your role in the instance is Viewer. Confirm with your passkey to send the invitation. It expires in 24 hours.",
       "actions": [
         {
           "id": "send",
@@ -382,6 +433,23 @@
           "kind": "email",
           "required": true,
           "autofill": "email"
+        }
+      ],
+      "notices": [
+        {
+          "id": "retry",
+          "tone": "problem",
+          "text": "Nothing was sent. Confirm with your passkey to send the invitation."
+        },
+        {
+          "id": "unsupported",
+          "tone": "problem",
+          "text": "This browser can’t use a passkey, so nothing was sent. Open this page on a device that has yours."
+        },
+        {
+          "id": "unsent",
+          "tone": "problem",
+          "text": "The email could not be sent, and nothing has changed. Wait a minute, then try again. If it keeps failing, check the instance’s email connection."
         }
       ]
     },

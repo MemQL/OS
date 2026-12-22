@@ -1,6 +1,13 @@
-import { test, same } from "./harness";
-import { fakePorts, settled } from "./fakes";
-import { ownershipStep, ownershipFlow, acceptOwnerFlow } from "../src/flow/ownership";
+import { test, ok, same } from "./harness";
+import { fakePorts, refused, settled, unreachable, type Script } from "./fakes";
+import { OWNER_CONTENTS } from "./fixtures";
+import { ACCEPT_STEPS, OWNER_SETTINGS, OWNER_STEPS, ownershipStep, ownershipFlow, acceptOwnerFlow, type Call, type Reply } from "../src/flow/ownership";
+
+/** Identity's answer of the reply. */
+const answered = (value: Reply) => ({ ok: true, value }) as const;
+/** The answer that asks for a passkey, a new one for a person who has no account. */
+const asks = (create = false) => answered({ challenge: "challenge", options: { publicKey: {} }, create });
+
 test("ownership uses only the server's current choice and reminder", () => {
   same(ownershipStep({ instance: true, choose: true }), "choose", "self managed");
   same(ownershipStep({ instance: true, choose: true, managed: true }), "managed", "client");
@@ -18,7 +25,7 @@ test("ownership remains available when reminders are disabled", async () => {
     p.clock,
     async (body) => {
       requests.push(body);
-      return { instance: true, organization: true, disabled: body.action === "disable", reminder: body.action === "enable" };
+      return answered({ instance: true, organization: true, disabled: body.action === "disable", reminder: body.action === "enable" });
     },
     p.passkey,
     { instance: true, organization: true },
@@ -43,9 +50,8 @@ test("a handoff link must be explicitly accepted and verified", async () => {
     p.clock,
     async (body) => {
       ops.push(body.action);
-      if (body.action === "review") return { scope: "organization", create: true };
-      if (!body.credential) return { challenge: "challenge", options: { publicKey: {} }, create: true };
-      return { accepted: true };
+      if (body.action === "review") return answered({ scope: "organization", create: true });
+      return body.credential ? answered({ accepted: true }) : asks(true);
     },
     p.passkey,
     "sensitive",
@@ -75,12 +81,91 @@ test("initial organization invitations are distinct from transfers", async () =>
     const requests: unknown[] = [];
     const flow = ownershipFlow(p.clock, async (body) => {
       requests.push(body);
-      return current;
+      return answered(current);
     }, p.passkey, current, () => {});
     await settled();
     p.clock.advance(600);
     await flow.act(action);
     same(flow.state().step, step, "invitation form");
     same(requests, [], "opening the form does not send an invitation");
+  }
+});
+
+/** The form that invites an Organization Owner, filled in, on a device whose passkeys answer as the script says. */
+async function inviting(script: Partial<Script>, call: Call) {
+  const p = fakePorts(script);
+  const requests: Record<string, unknown>[] = [];
+  const flow = ownershipFlow(p.clock, (body) => (requests.push(body), call(body)), p.passkey, { instance: true, choose: true }, () => {});
+  await flow.act("business");
+  await flow.act("send", { email: "next@example.test" });
+  return { flow, requests, ...p };
+}
+
+/** What a passkey that was not used ends with, and the notice that says why. */
+const NOT_CONFIRMED: [Partial<Script>, string][] = [
+  [{ get: { kind: "cancelled" }, create: { kind: "cancelled" } }, "retry"],
+  [{ get: { kind: "failed" }, create: { kind: "failed" } }, "retry"],
+  [{ get: { kind: "unsupported" }, create: { kind: "unsupported" } }, "unsupported"],
+  [{ supported: false }, "unsupported"],
+];
+
+test("an invitation without a passkey's confirmation is not sent, and the form says why", async () => {
+  for (const [script, notice] of NOT_CONFIRMED) {
+    const { flow, requests, clock } = await inviting(script, async (body) => (body.action === "read" ? answered({ instance: true, choose: true }) : asks()));
+    const state = flow.state();
+    same([state.step, state.notice, state.values], ["invite", { id: notice }, { email: "next@example.test" }], `after ${JSON.stringify(script)}`);
+    ok(!requests.some((r) => r.credential), "a confirmation was sent");
+    clock.advance(600);
+    await flow.act("read");
+    same(flow.state().step, "choose", "the form's Cancel still reads the assignments");
+  }
+});
+
+test("an invitation whose email could not be sent keeps the form and says so", async () => {
+  const { flow } = await inviting({}, async (body) => (body.credential ? refused(503, "invitation_not_sent", "ERR-1") : asks()));
+  const state = flow.state();
+  same([state.step, state.notice, state.values], ["invite", { id: "unsent", reference: "ERR-1" }, { email: "next@example.test" }], "the form");
+});
+
+test("a change that Identity refuses or never answers asks to review the assignments", async () => {
+  for (const answer of [refused<Reply>(403, "forbidden"), refused<Reply>(429, "server"), unreachable<Reply>()]) {
+    const { flow } = await inviting({}, async () => answer);
+    same(flow.state().step, "problem", JSON.stringify(answer));
+  }
+});
+
+test("an owner role that a passkey did not confirm stays open to accept, and the page says what is missing", async () => {
+  for (const create of [true, false]) {
+    for (const [script, notice] of NOT_CONFIRMED) {
+      const p = fakePorts(script);
+      const flow = acceptOwnerFlow(p.clock, async (body) => (body.action === "review" ? answered({ scope: "organization", create }) : asks(create)), p.passkey, "proof", () => {});
+      await settled();
+      p.clock.advance(600);
+      await flow.act("accept", create ? { name: "Recipient" } : {});
+      const state = flow.state();
+      same([state.step, state.notice, state.values], [create ? "new" : "existing", { id: notice }, create ? { name: "Recipient" } : {}], `after ${JSON.stringify(script)}`);
+    }
+    const p = fakePorts();
+    const flow = acceptOwnerFlow(p.clock, async (body) => (body.action === "review" ? answered({ scope: "organization", create }) : body.credential ? refused(403, "forbidden") : asks(create)), p.passkey, "proof", () => {});
+    await settled();
+    p.clock.advance(600);
+    await flow.act("accept", { name: "Recipient" });
+    same(flow.state().step, "unavailable", "a passkey that is not the invited person's");
+  }
+});
+
+test("the owner screens have every step and every notice their flows show", () => {
+  const steps = (name: keyof typeof OWNER_CONTENTS) => OWNER_CONTENTS[name].steps;
+  for (const [name, needed] of [["ownership", OWNER_SETTINGS], ["acceptOwner", ACCEPT_STEPS], ["firstOwner", OWNER_STEPS]] as const) {
+    same(needed.filter((id) => !steps(name).some((s) => s.id === id)), [], `steps missing from ${name}`);
+  }
+  for (const [name, ids, notices] of [
+    ["ownership", ["invite", "bound", "transfer-organization", "transfer-instance"], ["retry", "unsupported", "unsent"]],
+    ["acceptOwner", ["new", "existing"], ["retry", "unsupported"]],
+  ] as const) {
+    for (const id of ids) {
+      const has = steps(name).find((s) => s.id === id)?.notices?.map((n) => n.id) ?? [];
+      same(notices.filter((n) => !has.includes(n)), [], `notices missing from ${name}/${id}`);
+    }
   }
 });

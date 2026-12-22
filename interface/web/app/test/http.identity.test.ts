@@ -213,3 +213,43 @@ test("the system clock runs a while later, and can be cancelled", async () => {
   same(ran, ["kept"], "ran");
   ok(systemClock.now() - before >= 10, "time did not move");
 });
+
+/** Runs the work with every request answered as the answer says; gives the requests sent. */
+async function answering(answer: () => Response, work: () => Promise<void>): Promise<{ url: string; init: RequestInit }[]> {
+  const sent: { url: string; init: RequestInit }[] = [];
+  const own = globalThis.fetch;
+  globalThis.fetch = (url, init) => (sent.push({ url: String(url), init: init ?? {} }), Promise.resolve(answer()));
+  try {
+    await work();
+  } finally {
+    globalThis.fetch = own;
+  }
+  return sent;
+}
+
+test("an ownership call carries the person's token, and a refusal keeps its status and code", async () => {
+  const port = httpIdentity("https://identity.example.test", { firstOwner: true });
+  const sent = await answering(() => Response.json({ instance: true }), async () => {
+    same(await port.ownership!({ action: "read" }, "token-1"), { ok: true, value: { instance: true } }, "the answer");
+    await port.ownership!({ action: "review", proof: "proof" });
+  });
+  same(sent.map((s) => s.url), Array(2).fill("https://identity.example.test/auth/ownership"), "the addresses");
+  same(sent.map((s) => new Headers(s.init.headers).get("Authorization")), ["Bearer token-1", null], "the tokens");
+  same(sent.map((s) => JSON.parse(String(s.init.body))), [{ action: "read" }, { action: "review", proof: "proof" }], "the bodies");
+  await answering(() => Response.json({ errorCode: "invitation_not_sent", errorId: "ERR-1" }, { status: 503 }), async () => {
+    same(refusal(await port.ownership!({ action: "invite" }, "token-1")), { kind: "refused", status: 503, code: "invitation_not_sent", reference: "ERR-1" } as never, "the refusal");
+  });
+  ok(!("ownership" in httpIdentity("")) && !("firstOwner" in httpIdentity("")), "calls about the owners where no owner is invited");
+});
+
+test("only Identity's own answer names the state of a setup; a refused step says what to do", async () => {
+  const port = httpIdentity("https://identity.example.test", { firstOwner: true });
+  await answering(() => Response.json({ state: "claimed" }), async () => {
+    same(await port.firstOwner!("status"), "claimed", "the state");
+  });
+  for (const [status, step] of [[400, "check"], [403, "expired"], [429, "busy"], [503, "error"]] as const) {
+    await answering(() => new Response("", { status }), async () => {
+      same([await port.firstOwner!("status"), await port.firstOwner!("send")], ["error", step], `status ${status}`);
+    });
+  }
+});

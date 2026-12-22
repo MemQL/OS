@@ -1,12 +1,25 @@
 // Views for the drawing tests, put together from the parts Go writes
 // (test/data/parts.json), and a stage to draw them on.
-import { parseView, type Arrangement, type Collection, type Contents, type Density, type Options, type View } from "../src/view";
+import { fallbackArrangement, parseView, type Arrangement, type Collection, type Contents, type Density, type Options, type View } from "../src/view";
 import type { FlowState, Item } from "../src/state";
 import type { Drawing, Mode } from "../src/draw/way";
 import { plain } from "../src/draw/plain/plain";
 import { loadPieces } from "../src/draw/plain/pieces";
 import { ok, same } from "./harness";
 import partsJSON from "./data/parts.json";
+import signInView from "./data/view.sign-in.json";
+import acceptOwner from "../../../identity/accept_owner.json";
+import firstOwner from "../../../identity/first_owner.json";
+import ownership from "../../../identity/ownership.json";
+
+/** The contents of the screens about the owners, as the instance holds them. */
+export const OWNER_CONTENTS = { acceptOwner, firstOwner, ownership } as unknown as Record<"acceptOwner" | "firstOwner" | "ownership", Contents>;
+
+/** A screen about the owners as the instance sends it, in the brand and the look of the sign-in screen. */
+export function ownerView(screen: keyof typeof OWNER_CONTENTS): unknown {
+  const contents = OWNER_CONTENTS[screen];
+  return { ...signInView, screen: contents.screen, contents, arrangement: fallbackArrangement(contents) };
+}
 
 /**
  * Why the pieces' bundle did not come, if it did not. It is asked for before

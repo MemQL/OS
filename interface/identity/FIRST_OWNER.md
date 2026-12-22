@@ -4,6 +4,8 @@ The Sites shell enables this page only with
 `MEMQL_IDENTITY_FIRST_OWNER=invitation`. Pair it with the matching
 invitation-capable Identity service. An installation that already has its
 owner runs `owner-roles separate` on Identity before either gets the setting.
+Identity gets it first, and Sites once Identity is ready. The way back goes in
+the other order. The Engine's `component/identity/FIRST_OWNER.md` has each step.
 Keep private installer access and the setup sender on Identity.
 
 The screen comes from `first_owner.json`. The shell checks its contents
@@ -44,12 +46,38 @@ invitation goes out through the sender of the sign-in emails when the
 instance has one (`email/signin.go`), and through the setup sender otherwise.
 The business-only account role is `organization-owner` and the technical
 one is `instance-owner`. Combined and existing owners keep `owner`.
+What a person's instance role opens stays open beside either one. A Developer
+who becomes Organization Owner still sees Branding, changes screens and opens
+sandboxes. An Organization Owner who is a Viewer of the instance does not.
 The report history check accepts business ownership. Sandbox access checks
 technical responsibility. Commerce also requires independent authorization.
-Branding opens to the Instance Owner by their role in the organization, and
-not to the Organization Owner.
 
 `tests/live/owner_roles_live_test.go` names what each owner may do in every
 app: one person with both roles, each owner alone, and the Instance Owner
 once the Organization Owner made them a Member. A developer keeps what they
-had. `make test-live` runs it.
+had, also as Organization Owner. `make test-live` runs it.
+
+## The Instance Owner in somebody else's organization
+
+Sites, branding, sales, email and machines open to the Instance Owner by their
+role in the organization. Without one they are closed, and the screens say so
+before an invitation goes out. No screen gives that role yet. The Organization
+Owner gives it through the API, signed in as themselves:
+
+```
+builtin accountAccess(accountId: "self")
+builtin accountAccessUpdate(accountId: "self", operation: "members", role: "member", userIds: ["ID"], revision: "REVISION")
+```
+
+The first answer holds the `revision`, and the Instance Owner's `id` among
+its `people` or `candidates`. A Member has all of these apps.
+
+## When an invitation does not get through
+
+Accepting takes a passkey. A person who is new to the instance makes one on
+the page. A person who has an account and no passkey needs a link that adds
+one first: the Instance Owner asks the API for it, with `IssueEnrolmentLink`
+and the person's id, and passes it on. The invitation stays open for 24 hours.
+
+If the email cannot be sent, the form says so and nothing has changed. The
+Identity node logs `a letter with a private link was not sent` with the cause.

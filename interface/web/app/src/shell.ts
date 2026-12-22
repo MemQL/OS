@@ -1,10 +1,3 @@
-// The ownership ceremonies are loaded only when a person needs them.
-export function loadOwnership(): Promise<typeof import("./flow/ownership")> {
-  const url = "/ownership.js";
-  return import(url);
-}
-
-import apps from "./builtin/apps.json";
 // The page's shell: it shows the screen the address names, keeps the session
 // in memory, and hands a signed-in person to the page with the way to the
 // signed-out screen. A first visit to / with no session opens with the
@@ -12,7 +5,7 @@ import apps from "./builtin/apps.json";
 // It writes no cookie, and nothing to the browser's storage but the welcome's
 // one entry and its tab mark, through that port. Every screen it draws names
 // its step and its brand in the page's title.
-import type { Ports, Session } from "./ports";
+import type { Ports, Session, SetupCall } from "./ports";
 import type { FlowState } from "./state";
 import { fallbackArrangement, parseView, type View } from "./view";
 import type { Drawing, Mode, WayToDraw } from "./draw/way";
@@ -25,6 +18,7 @@ import { wearSkin } from "./draw/plain/skin";
 import { dress } from "./draw/plain/tokens";
 import { loadPieces } from "./draw/plain/pieces";
 import { doneEntry, loadWelcome, readEntry, skippedEntry, type Kept, type WelcomePort } from "./firstvisit";
+import apps from "./builtin/apps.json";
 import builtinViews from "./builtin/views.json";
 
 /** Where the page is. replace changes the address without loading. */
@@ -39,6 +33,8 @@ export interface ShellPorts extends Ports {
   way: WayToDraw;
   /** What the welcome needs of the browser. Without it there is no welcome, and nothing is kept. */
   welcome?: WelcomePort;
+  /** The module of the pages about the owners, loaded on demand from this same origin. */
+  loadOwnership?: LoadOwnership;
 }
 
 /**
@@ -69,6 +65,20 @@ export function pageTitle(text: string): void {
  * screen that draws a piece.
  */
 export const piecesCome = (): Promise<void> => loadPieces().then(() => {}, () => {});
+
+type OwnershipModule = typeof import("./flow/ownership");
+export type LoadOwnership = (address: string) => Promise<OwnershipModule>;
+
+/** The loads of the ownership module that failed. A browser keeps a failed import, so the next one asks at a fresh address. */
+let ownershipFailures = 0;
+
+/** The pages about the owners are loaded only when a person needs them. */
+export function loadOwnership(load: LoadOwnership = (address) => import(address)): Promise<OwnershipModule> {
+  return load(ownershipFailures ? "/ownership.js?retry=" + ownershipFailures : "/ownership.js").catch((e: unknown) => {
+    ownershipFailures++;
+    throw e;
+  });
+}
 
 /** The view with an arrangement the way to draw can draw: its own, or the built-in one. */
 function drawable(way: WayToDraw, view: View): View {
@@ -108,10 +118,14 @@ export function viewIn(way: WayToDraw, screen: string, steps: readonly string[],
 /** The steps of identity/signed-out. */
 const SIGNED_OUT_STEPS: readonly string[] = ["start"];
 
+/** The states in which Identity says that this instance has no owner yet. */
+const NO_OWNER: readonly string[] = ["locked", "details", "sent", "verified", "finishing", "expired"];
+
 /**
  * The page's order, decided in this one place once resume has answered, for
- * every path but the two the shell's routes take whatever the session (the
- * add-passkey link and the signed-out screen):
+ * every path but those the shell's routes take whatever the session (the
+ * add-passkey link, an owner's link and the signed-out screen). An instance
+ * with no owner yet shows its setup in place of the last two columns:
  *
  * | The browser    | has a session        | no session, an entry          | no session, no entry |
  * |----------------|----------------------|-------------------------------|----------------------|
@@ -228,8 +242,53 @@ export function startShell(host: HTMLElement, place: ShellPlace, ports: ShellPor
     void open("/");
   };
 
+  /**
+   * Shows a page about the owners once its code and its view have come. When
+   * one has not, the words say so beside a way to try again, which keeps what
+   * the link held: it has left the address by then.
+   */
+  const ownerPage = async (mine: number, screen: string, words: string, steps: (m: OwnershipModule) => readonly string[], flow: (m: OwnershipModule) => Flow): Promise<void> => {
+    const loaded = await Promise.all([loadOwnership(ports.loadOwnership), ports.views.read(screen)]).catch(reportError);
+    if (!live(mine)) return;
+    const view = loaded?.[1].ok ? viewIn(ports.way, screen, steps(loaded[0]), loaded[1].value) : undefined;
+    if (loaded && view) return mount(view, flow(loaded[0]));
+    clear();
+    const again = document.createElement("button");
+    again.textContent = "Try again";
+    again.onclick = () => {
+      again.disabled = true;
+      void ownerPage(mine, screen, words, steps, flow).catch(reportError);
+    };
+    host.replaceChildren(words + " ", again);
+  };
+
+  /** Shows the setup of the first owner at the state Identity names, with what the link holds. */
+  const settingUp = (mine: number, setup: SetupCall, state: string, link = new URLSearchParams()) => {
+    const invite = link.get("invite") ?? "";
+    const proof = link.get("verify") ?? "";
+    let first = state === "claimed" || NO_OWNER.includes(state) ? state : "error";
+    if (first === "locked" && invite) first = "invite";
+    if (proof && !["claimed", "finishing", "verified", "error"].includes(first)) first = first === "sent" ? "verify" : "expired";
+    return ownerPage(mine, "identity/first-owner", "Setup unavailable. Reload this page to try again.", (m) => m.OWNER_STEPS,
+      (m) => m.firstOwnerFlow(ports, setup, first, first === "invite" ? invite : proof, home));
+  };
+
   /** What each address shows, by path. Any other path shows what / shows. */
   const ROUTES: Record<string, (mine: number) => Promise<void>> = {
+    /** Where the emails and the installer send an owner: an invitation to accept, or the setup of the first owner. */
+    async "/identity/setup"(mine) {
+      const { firstOwner, ownership } = ports.identity;
+      if (!firstOwner) return signIn(mine, false);
+      const link = new URLSearchParams(place.hash.slice(1));
+      const proof = link.get("handoff");
+      if (proof && ownership) {
+        return ownerPage(mine, "identity/accept-owner", "Invitation unavailable. Reopen your link to try again.", (m) => m.ACCEPT_STEPS,
+          (m) => m.acceptOwnerFlow(ports.clock, ownership, ports.passkey, proof, home));
+      }
+      const state = await firstOwner("status");
+      if (live(mine)) await settingUp(mine, firstOwner, state, link);
+    },
+
     async "/identity/enroll"(mine) {
       // The code leaves the address before anything else is done.
       const code = new URLSearchParams(place.hash.slice(1)).get("code") ?? "";
@@ -368,7 +427,8 @@ export function startShell(host: HTMLElement, place: ShellPlace, ports: ShellPor
    * start on / with no session and no entry, the welcome (firstShown). Until
    * one of them is shown, nothing is drawn for a moment, then the step
    * loading: while resume has not answered, and while the welcome or the
-   * sign-in screen loads.
+   * sign-in screen loads. An instance with no owner yet shows its setup to a
+   * person with no session; a state Identity did not give changes nothing.
    */
   const signIn = async (mine: number, first: boolean) => {
     const viewing = viewOf("identity/sign-in", SIGN_IN_STEPS);
@@ -381,9 +441,17 @@ export function startShell(host: HTMLElement, place: ShellPlace, ports: ShellPor
     const waited = ports.clock.after(LOADING_DELAY_MS, () => {
       if (live(mine)) mount(loadingView(read), still({ step: "loading", busy: true, held: false, values: {} }));
     });
+    // Asked beside the session, so that nobody waits longer for it.
+    const setup = ports.identity.firstOwner;
+    const claim = setup?.("status").catch(() => "error");
     try {
       const session = await resume(ports.identity);
       if (!live(mine)) return;
+      if (!session && setup) {
+        const state = (await claim) ?? "error";
+        if (!live(mine)) return;
+        if (NO_OWNER.includes(state)) return await settingUp(mine, setup, state);
+      }
       const shows = firstShown({ first, session: session !== null, entry: kept.state, welcome: ports.welcome !== undefined });
       const discover = async () => {
         const methods = () => ports.identity.email?.("methods").catch(() => undefined);
@@ -443,45 +511,6 @@ export function startShell(host: HTMLElement, place: ShellPlace, ports: ShellPor
     const first = opening && path === "/";
     opening = false;
     try {
-      const setup = ports.identity.firstOwner;
-      if (setup) {
-        const special = path === "/identity/setup";
-        const link = special ? new URLSearchParams(place.hash.slice(1)) : new URLSearchParams();
-        const proof=link.get("handoff");
-        if (proof && ports.identity.ownership) {
-          const screen="identity/accept-owner";
-          const [read,{acceptOwnerFlow,ACCEPT_STEPS}]=await Promise.all([ports.views.read(screen),loadOwnership()]);
-          if(!live(mine))return;
-          const view=viewIn(ports.way,screen,ACCEPT_STEPS,read.ok?read.value:undefined);
-          if (!view) {host.textContent="Invitation unavailable. Reopen your link to try again.";return;}
-          mount(view,acceptOwnerFlow(ports.clock,ports.identity.ownership,ports.passkey,proof,home));
-          return;
-        }
-        const state = await setup("status");
-        if (!live(mine)) return;
-        if (state !== "claimed" || special) {
-          const screen = "identity/first-owner";
-          const {firstOwnerFlow,OWNER_STEPS}=await loadOwnership();
-          const read = await ports.views.read(screen);
-          if (!live(mine)) return;
-          const view = viewIn(ports.way, screen, OWNER_STEPS, read.ok ? read.value : undefined);
-          if (!view) {
-            host.textContent = "Setup unavailable. Reload this page to try again.";
-            return;
-          }
-          const invite = link.get("invite") ?? "",
-            proof = link.get("verify") ?? "";
-          let first = ["locked", "details", "sent", "verified", "finishing", "expired", "claimed"].includes(state)
-            ? state
-            : "error";
-          if (first === "locked" && invite) first = "invite";
-          if (proof && !["claimed", "finishing", "verified", "error"].includes(first))
-            first = first === "sent" ? "verify" : "expired";
-          opening = false;
-          mount(view, firstOwnerFlow(ports, setup, first, first === "invite" ? invite : proof, home));
-          return;
-        }
-      }
       await (Object.hasOwn(ROUTES, path) ? ROUTES[path]!(mine) : signIn(mine, first));
     } catch (e) {
       reportError(e);

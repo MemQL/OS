@@ -4,7 +4,7 @@
 // place made by the test.
 import { test, ok, same } from "./harness";
 import { SESSION, fakePorts, later, refused, settled, unreachable, type FakeClock, type Script } from "./fakes";
-import { contentsOf, drawnWhenSkinSettles, lookOf, primaries, role, stage, unstage } from "./fixtures";
+import { contentsOf, drawnWhenSkinSettles, lookOf, ownerView, primaries, role, stage, unstage } from "./fixtures";
 import type { Result, Session } from "../src/ports";
 import { plain } from "../src/draw/plain/plain";
 import { LOADING_DELAY_MS, startShell, type ShellPlace, type ShellPorts } from "../src/shell";
@@ -400,5 +400,125 @@ test("the shell draws a screen in a look with a skin once the skin has loaded or
     same(page.host.dataset.look, "absent-shell", "the look drawn");
   } finally {
     page.stop();
+  }
+});
+
+/** An owner's page as the instance answers it, or no answer. */
+const ownerViews = (screen: string): Result<unknown> =>
+  screen === "identity/accept-owner" ? { ok: true, value: ownerView("acceptOwner") }
+  : screen === "identity/first-owner" ? { ok: true, value: ownerView("firstOwner") }
+  : unreachable();
+
+/** The ports of an instance that invites its owners. state is what Identity says of its setup; asked lists the ownership calls. */
+function ownerPorts(state: () => Promise<string>, first: Result<Session> = NO_SESSION, views = ownerViews) {
+  const ports = shellPorts(first, views);
+  const asked: Record<string, unknown>[] = [];
+  ports.identity.firstOwner = (op) => (op === "status" ? state() : Promise.resolve("error"));
+  ports.identity.ownership = (body) => (asked.push(body), Promise.resolve({ ok: true, value: { scope: "organization", create: true } }));
+  return { ...ports, asked };
+}
+
+test("an owner's invitation opens with the token of its link, and nothing is accepted by opening it", async () => {
+  const ports = ownerPorts(async () => "claimed");
+  const page = run(placeAt("/identity/setup", "#handoff=proof", ports.calls), ports);
+  try {
+    await until("the invitation is drawn", () => page.host.dataset.step === "new");
+    same(title(page.host), "Accept ownership", "the title");
+    same(ports.asked, [{ action: "review", proof: "proof" }], "the calls");
+    ok(!page.host.innerHTML.includes("proof"), "the token is on the page");
+  } finally {
+    page.stop();
+  }
+});
+
+test("an instance with no owner yet shows its setup on every address, and one that has its owner shows sign-in", async () => {
+  for (const [path, hash, state, step] of [
+    ["/", "", "locked", "locked"],
+    ["/screens", "", "sent", "sent"],
+    ["/", "", "finishing", "finishing"],
+    ["/", "", "claimed", "start"],
+    ["/identity/setup", "#invite=proof", "locked", "invite"],
+    ["/identity/setup", "#verify=proof", "sent", "verify"],
+    ["/identity/setup", "#verify=proof", "locked", "expired"],
+    ["/identity/setup", "", "claimed", "claimed"],
+    ["/identity/setup", "", "error", "error"],
+  ] as const) {
+    const ports = ownerPorts(async () => state);
+    const page = run(placeAt(path, hash, ports.calls), ports);
+    try {
+      await until(`${path}${hash} is drawn while ${state}`, () => page.host.dataset.step !== undefined);
+      same(page.host.dataset.step, step, `${path}${hash} while ${state}`);
+      same(ports.reads.includes("identity/first-owner"), step !== "start", `the setup's view for ${path}${hash} while ${state}`);
+    } finally {
+      page.stop();
+    }
+  }
+});
+
+test("a state that Identity did not give keeps nobody from signing in", async () => {
+  for (const state of [async () => "error", () => Promise.reject(new Error("no answer"))]) {
+    const ports = ownerPorts(state);
+    const page = run(placeAt("/", "", ports.calls), ports);
+    try {
+      await until("sign-in's start is drawn", () => page.host.dataset.step === "start");
+      same(title(page.host), "Sign in", "the title");
+    } finally {
+      page.stop();
+    }
+  }
+});
+
+test("nobody who can go on waits for the state of the setup", async () => {
+  const never = () => new Promise<string>(() => {});
+  const signedIn = ownerPorts(never, { ok: true, value: SESSION });
+  const page = run(placeAt("/", "", signedIn.calls), signedIn);
+  try {
+    await until("signedIn is called", () => page.ended.length === 1);
+  } finally {
+    page.stop();
+  }
+  for (const [path, hash, shown] of [["/signed-out", "", "You're signed out"], ["/identity/enroll", "#code=abc", "Add a passkey"]] as const) {
+    const ports = ownerPorts(never);
+    const other = run(placeAt(path, hash, ports.calls), ports);
+    try {
+      await until(`${path} is drawn`, () => title(other.host) === shown);
+    } finally {
+      other.stop();
+    }
+  }
+});
+
+test("an owner's page that did not load says so and tries again with the same link", async () => {
+  const quiet = (e: ErrorEvent) => e.preventDefault();
+  window.addEventListener("error", quiet);
+  try {
+    for (const [hash, words, step] of [
+      ["#handoff=proof", "Invitation unavailable", "new"],
+      ["#invite=proof", "Setup unavailable", "invite"],
+    ] as const) {
+      for (const failing of ["the view", "the code"]) {
+        let reads = 0;
+        const ports = ownerPorts(async () => "locked", NO_SESSION, (screen) => (failing === "the view" && reads++ === 0 ? unreachable() : ownerViews(screen)));
+        const loads: string[] = [];
+        ports.loadOwnership = (address) => (loads.push(address), failing === "the code" && loads.length === 1 ? Promise.reject(new Error("offline")) : import(address));
+        const page = run(placeAt("/identity/setup", hash, ports.calls), ports);
+        try {
+          await until(`${words}, without ${failing}`, () => page.host.textContent!.includes(words));
+          same(page.host.querySelectorAll("button").length, 1, "buttons");
+          same(page.host.querySelector("button")!.textContent, "Try again", "the button");
+          page.host.querySelector("button")!.click();
+          await until(`${step} is drawn after ${failing} came`, () => page.host.dataset.step === step);
+          ok(!page.host.textContent!.includes(words), "the words are still there");
+          if (step === "new") same(ports.asked, [{ action: "review", proof: "proof" }], "the link's token");
+          ok(loads.every((l) => l.startsWith("/ownership.js")), `the addresses: ${loads}`);
+          // A browser keeps an import that failed, so its address is not asked again.
+          if (failing === "the code") ok(new Set(loads).size === loads.length, `an address asked twice: ${loads}`);
+        } finally {
+          page.stop();
+        }
+      }
+    }
+  } finally {
+    window.removeEventListener("error", quiet);
   }
 });

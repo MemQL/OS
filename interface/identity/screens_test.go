@@ -148,14 +148,18 @@ func TestSignedOutAppearanceAction(t *testing.T) {
 
 func TestOwnershipInvitationCopy(t *testing.T) {
 	contents := identity.OwnershipContents(false)
+	// What the person inviting has left once the recipient accepts.
+	const closed = "most apps, like sites, sales and email, are closed to you until "
 	for _, tc := range []struct {
 		step, title, effect string
 		fields              int
+		cost                string
 	}{
-		{"invite", "Invite the Organization Owner", "You’ll stay the Instance Owner.", 1},
-		{"bound", "Invite the Organization Owner", "You’ll stay the Instance Owner.", 0},
-		{"transfer-organization", "Transfer the Organization Owner role", "You keep this role until the recipient accepts.", 1},
-		{"transfer-instance", "Transfer the Instance Owner role", "You keep this role until the recipient accepts.", 1},
+		{"reminder", "You hold both owner roles", "You can keep both roles.", 0, "After a handover, " + closed + "the new owner gives you a role in the organization."},
+		{"invite", "Invite the Organization Owner", "You’ll stay the Instance Owner.", 1, "Most apps, like sites, sales and email, stay closed to you until they give you a role in the organization."},
+		{"bound", "Invite the Organization Owner", "You’ll stay the Instance Owner.", 0, "Most apps, like sites, sales and email, stay closed to you until they give you a role in the organization."},
+		{"transfer-organization", "Transfer the Organization Owner role", "You keep this role until the recipient accepts.", 1, "Then " + closed + "they give you a role in the organization."},
+		{"transfer-instance", "Transfer the Instance Owner role", "You keep this role until the recipient accepts.", 1, "Then your role in the instance is Viewer."},
 	} {
 		t.Run(tc.step, func(t *testing.T) {
 			for _, step := range contents.Steps {
@@ -164,6 +168,9 @@ func TestOwnershipInvitationCopy(t *testing.T) {
 				}
 				if step.Title != tc.title || !strings.Contains(step.Lead, tc.effect) || len(step.Fields) != tc.fields {
 					t.Errorf("unexpected invitation form %q %q with %d fields", step.Title, step.Lead, len(step.Fields))
+				}
+				if !strings.Contains(step.Lead, tc.cost) {
+					t.Errorf("%q does not say what a handover costs", step.Lead)
 				}
 				return
 			}

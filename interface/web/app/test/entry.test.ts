@@ -3,11 +3,11 @@
 // to draw, an address made by the test.
 import { test, ok, same } from "./harness";
 import { SESSION, fakePorts, later, refused, settled } from "./fakes";
-import { primaries, stage, unstage } from "./fixtures";
+import { ownerView, primaries, stage, unstage } from "./fixtures";
 import type { Result, Session } from "../src/ports";
 import { plain } from "../src/draw/plain/plain";
 import type { ShellPorts } from "../src/shell";
-import { startPage, type PageAddress, type Settings } from "../src/entry";
+import { identityOf, startPage, type PageAddress, type Settings } from "../src/entry";
 
 /** An address at the path and hash, whose replace is listed in the log, as history would change it. */
 function addressAt(pathname: string, hash: string, log: string[]): PageAddress {
@@ -259,4 +259,52 @@ test("a signed-out app can request a link from the generated form and preserve i
     page.stop();
     unstage();
   }
+});
+
+test("entry: an owner's link leaves the address before the settings are read, and its setup reaches the ports", async () => {
+  const log: string[] = [];
+  const address = addressAt("/identity/setup", "#handoff=proof", log);
+  const { given, portsFor } = entryPorts(log);
+  const host = stage(1280);
+  const asked: unknown[] = [];
+  const page = await startPage(host, address, async () => {
+    same([address.pathname, address.hash], ["/identity/setup", ""], "the address at the settings");
+    return { firstOwner: true, identity: "http://node.test", api: "" };
+  }, (settings) => {
+    const p = portsFor(settings);
+    p.identity.firstOwner = async () => "claimed";
+    p.identity.ownership = async (body) => (asked.push(body), refused(403, "forbidden"));
+    p.views = { read: async () => ({ ok: true, value: ownerView("acceptOwner") }) };
+    return p;
+  }, { signedIn: () => {} });
+  try {
+    same(given, [{ firstOwner: true, identity: "http://node.test", api: "" }], "the settings the ports were made with");
+    await until("the invitation is reviewed", () => asked.length > 0);
+    same(asked, [{ action: "review", proof: "proof" }], "the link's token");
+  } finally {
+    page.stop();
+    unstage();
+  }
+});
+
+test("entry: where no owner is invited an owner's page says so and asks for nothing", async () => {
+  const log: string[] = [];
+  const { given, portsFor } = entryPorts(log);
+  const host = stage(1280);
+  const page = await startPage(host, addressAt("/identity/setup", "#handoff=proof", log), async () => ({ identity: "", api: "" }), portsFor, { signedIn: () => {} });
+  try {
+    ok(host.textContent!.startsWith("Setup unavailable"), `the page: ${host.textContent}`);
+    same(given, [], "ports made");
+  } finally {
+    page.stop();
+    unstage();
+  }
+});
+
+test("entry: the sign-in node takes calls about the owners only where the settings say so", () => {
+  const settings = { identity: "https://identity.example.test", api: "" };
+  const invites = identityOf({ ...settings, firstOwner: true });
+  ok(invites.ownership && invites.firstOwner, "no calls about the owners");
+  const plain = identityOf(settings);
+  ok(!plain.ownership && !plain.firstOwner, "calls about the owners with the setting off");
 });

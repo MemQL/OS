@@ -1,8 +1,8 @@
 export { firstOwnerFlow, OWNER_STEPS } from "./firstowner";
 // The host only draws the steps offered by Identity. The server owns the
 // reminder clock and rechecks both assignments at every change.
-import type { Clock, PasskeyPort } from "../ports";
-import { makeFlow } from "./flow";
+import type { Clock, PasskeyPort, Result } from "../ports";
+import { makeFlow, noticeOf } from "./flow";
 
 export interface Ownership {
   instance?: boolean;
@@ -25,7 +25,7 @@ export interface Reply extends Ownership {
   options?: { publicKey?: unknown };
   accepted?: boolean;
 }
-export type Call = (body: Record<string, unknown>) => Promise<Reply | undefined>;
+export type Call = (body: Record<string, unknown>) => Promise<Result<Reply>>;
 export const OWNER_SETTINGS = [
   "choose",
   "managed",
@@ -52,14 +52,20 @@ export function ownershipStep(v: Ownership) {
 }
 const role = (scope: string) => (scope === "instance" ? "Instance Owner" : "Organization Owner");
 
-async function confirm(call: Call, passkey: PasskeyPort, request: Record<string, unknown>, signal: AbortSignal) {
-  const challenge = await call(request);
-  if (!challenge?.challenge || !challenge.options?.publicKey || signal.aborted) return;
-  const result = challenge.create
-    ? await passkey.create(challenge.options.publicKey, signal)
-    : await passkey.get(challenge.options.publicKey, signal);
-  if (result.kind !== "credential" || signal.aborted) return;
-  return call({ ...request, challenge: challenge.challenge, credential: result.credential });
+/**
+ * Makes the request with a passkey's confirmation: Identity's answer, or the
+ * notice of the form for what ended it on this device, where nothing changed.
+ */
+async function confirm(call: Call, passkey: PasskeyPort, request: Record<string, unknown>, signal: AbortSignal): Promise<Result<Reply> | "retry" | "unsupported"> {
+  if (!passkey.supported()) return "unsupported";
+  const asked = await call(request);
+  if (!asked.ok) return asked;
+  const { challenge, create, options } = asked.value;
+  if (!challenge || !options?.publicKey) throw new Error("ownership: no challenge to confirm");
+  const made = create ? await passkey.create(options.publicKey, signal) : await passkey.get(options.publicKey, signal);
+  if (made.kind === "unsupported") return "unsupported";
+  if (made.kind !== "credential" || signal.aborted) return "retry";
+  return call({ ...request, challenge, credential: made.credential });
 }
 
 export function ownershipFlow(clock: Clock, call: Call, passkey: PasskeyPort, initial: Ownership, home: () => void) {
@@ -97,16 +103,22 @@ export function ownershipFlow(clock: Clock, call: Call, passkey: PasskeyPort, in
       await core.run(async ({ signal, live }) => {
         const op = action === "confirm" ? "disable" : action;
         const email = current.managed && current.choose ? current.recipient : values.email;
+        const form = core.state().step;
         if (action === "send") core.go("waiting");
         try {
-          const reply =
+          const answer =
             action === "send"
               ? await confirm(call, passkey, { action: "invite", scope, email }, signal)
               : await call({ action: op });
           if (!live()) return;
-          if (!reply) return core.go("problem");
+          if (typeof answer === "string") return core.go(form, { id: answer }, values);
+          if (!answer.ok) {
+            const { failure } = answer;
+            if (failure.kind === "refused" && failure.code === "invitation_not_sent") return core.go(form, noticeOf("unsent", failure), values);
+            return core.go("problem");
+          }
           if (op === "snooze" || op === "defer") return home();
-          display(reply);
+          display(answer.value);
         } catch {
           if (live()) core.go("problem");
         }
@@ -133,15 +145,17 @@ export function acceptOwnerFlow(clock: Clock, call: Call, passkey: PasskeyPort, 
           if (action === "review") {
             const v = await call({ action, proof });
             if (!live()) return;
-            if (!v?.scope) return core.go("unavailable");
-            core.show({ facts: { scope: role(v.scope) } });
-            return core.go(v.create ? "new" : "existing");
+            if (!v.ok || !v.value.scope) return core.go("unavailable");
+            core.show({ facts: { scope: role(v.value.scope) } });
+            return core.go(v.value.create ? "new" : "existing");
           }
-          if (action !== "accept" || !["new", "existing"].includes(core.state().step)) return;
+          const form = core.state().step;
+          if (action !== "accept" || !["new", "existing"].includes(form)) return;
           core.go("waiting");
           const v = await confirm(call, passkey, { action, proof, name: values.name }, signal);
           if (!live()) return;
-          if (v?.accepted) {
+          if (typeof v === "string") return core.go(form, { id: v }, values);
+          if (v.ok && v.value.accepted) {
             proof = "";
             return core.go("accepted", undefined, {});
           }

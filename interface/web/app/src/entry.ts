@@ -2,6 +2,7 @@
 // and the settings read handed in, so a test can stand in for each. The code
 // of an enrolment link and a sandbox's link leave the address before anything
 // is read.
+import { httpIdentity, type HttpIdentity } from "./http/identity";
 import { startShell, type ShellEnds, type ShellPlace, type ShellPorts } from "./shell";
 
 /** What GET /_interface/settings.json answers: where the sign-in node and the API are. */
@@ -19,6 +20,9 @@ export const SETTINGS_TIMEOUT_MS = 5_000;
 
 /** The paths whose hash carries what must leave the address at once: an enrolment code, a sandbox's link. */
 const HELD = ["/identity/setup", "/identity/enroll", "/sandbox"];
+
+/** The port to the sign-in node the settings name, which takes calls about the owners only where owners are invited. */
+export const identityOf = (settings: Settings): HttpIdentity => httpIdentity(settings.identity, { firstOwner: !!settings.firstOwner });
 
 /** Each address is the page's own when the settings cannot be read. */
 const FALLBACK: Settings = { identity: "", api: "" };

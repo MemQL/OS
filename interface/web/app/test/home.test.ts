@@ -1,12 +1,19 @@
 // Home: the person's name, account and role, read from the instance's own data
 // through a fake API port; what it shows when the API cannot answer.
 import { test, same } from "./harness";
-import { fakeApi, fakePorts, later, rows, settled, watched, type ApiAnswer } from "./fakes";
-import type { ApiOutcome } from "../src/ports";
+import { fakeApi, fakePorts, later, refused, rows, settled, watched, type ApiAnswer } from "./fakes";
+import type { ApiOutcome, Result } from "../src/ports";
+import type { Ownership } from "../src/flow/ownership";
 import { PAUSE_MS } from "../src/flow/gate";
 import { homeFlow } from "../src/flow/home";
 
-const WORDS = { "role-owner": "Owner", "role-viewer": "Viewer" };
+const WORDS = {
+  "role-owner": "Owner",
+  "role-viewer": "Viewer",
+  "role-both": "Instance Owner and Organization Owner",
+  "role-instance-owner": "Instance Owner",
+  "role-organization-owner": "Organization Owner",
+};
 
 const USER = rows({ displayName: "Instance Owner", role: "owner", primaryEmail: "owner@example.test" });
 
@@ -15,12 +22,13 @@ function accounts(list: Record<string, unknown>[], sessionAccountId?: string) {
   return rows({ accounts: list, ...(sessionAccountId === undefined ? {} : { sessionAccountId }) });
 }
 
-/** Home on a fake API, with its ends listed. */
-function homeWith(answers: Record<string, ApiAnswer>) {
+/** Home on a fake API, with its ends listed; owners is what Identity answers about the owner roles. */
+function homeWith(answers: Record<string, ApiAnswer>, owners?: Result<Ownership>) {
   const api = fakeApi(answers);
   const clock = fakePorts().clock;
   const ended: string[] = [];
-  const flow = homeFlow(api, { openScreens: () => ended.push("openScreens"), openLook: () => ended.push("openLook"), signOut: () => ended.push("signOut") }, { clock, words: WORDS });
+  const about = owners ? { readOwnership: async () => owners, ownership: (v: Ownership) => void ended.push("ownership " + JSON.stringify(v)) } : {};
+  const flow = homeFlow(api, { ...about, openScreens: () => ended.push("openScreens"), openLook: () => ended.push("openLook"), signOut: () => ended.push("signOut") }, { clock, words: WORDS });
   return { api, clock, ended, flow, seen: watched(flow) };
 }
 
@@ -120,4 +128,31 @@ test("home's Your look opens Your look", async () => {
   await settled();
   await home.flow.act("openLook");
   same(home.ended, ["openLook"], "the ends");
+});
+
+test("home names the owner role, offers Ownership to an owner only, and opens it when a choice or a reminder is due", async () => {
+  const answers = { currentUser: USER, myAccounts: accounts([{ accountId: "self", name: "Example Organization", primary: true, role: "viewer" }]) };
+  const cases: [Result<Ownership>, string, boolean, boolean][] = [
+    [{ ok: true, value: { instance: true, organization: true } }, "Instance Owner and Organization Owner", true, false],
+    [{ ok: true, value: { instance: true, organization: true, reminder: true } }, "Instance Owner and Organization Owner", true, true],
+    [{ ok: true, value: { instance: true } }, "Instance Owner", true, false],
+    [{ ok: true, value: { organization: true } }, "Organization Owner", true, false],
+    [{ ok: true, value: { instance: true, choose: true } }, "Instance Owner", true, true],
+    [{ ok: true, value: { instance: true, choose: true, deferred: true } }, "Instance Owner", true, false],
+    [{ ok: true, value: { instance: true, choose: true, pending: "organization" } }, "Instance Owner", true, false],
+    [refused(403, "forbidden"), "Viewer", false, false],
+  ];
+  for (const [owners, role, offered, opens] of cases) {
+    const what = JSON.stringify(owners);
+    const home = homeWith(answers, owners);
+    await settled();
+    same(home.flow.state().step, "home", `the step for ${what}`);
+    same(home.flow.state().facts?.role, role, `the role for ${what}`);
+    same(!home.flow.state().off?.includes("ownership"), offered, `Ownership offered for ${what}`);
+    const opened = owners.ok ? ["ownership " + JSON.stringify(owners.value)] : [];
+    same(home.ended, opens ? opened : [], `opened by itself for ${what}`);
+    home.ended.length = 0;
+    await home.flow.act("openOwnership");
+    same(home.ended, opened, `opened by its action for ${what}`);
+  }
 });

@@ -3,8 +3,9 @@
 // from the view the API reads or from the page's own.
 import { test, ok, same } from "./harness";
 import { LOOK_NAMES, SESSION, fakeApi, fakeOwnLook, fakePorts, fakeScreens, later, refused, rows, settled, unreachable, type ApiAnswer } from "./fakes";
-import { drawnWhenSkinSettles, lookOf, own, primaries, role, stage, unstage } from "./fixtures";
-import type { ApiOutcome, ApiPort, Result, Session } from "../src/ports";
+import { drawnWhenSkinSettles, lookOf, own, ownerView, primaries, role, stage, unstage } from "./fixtures";
+import type { ApiOutcome, ApiPort, IdentityPort, Result, Session } from "../src/ports";
+import type { Reply } from "../src/flow/ownership";
 import { plain } from "../src/draw/plain/plain";
 import { PAUSE_MS } from "../src/flow/gate";
 import { LOADING_DELAY_MS } from "../src/shell";
@@ -63,7 +64,15 @@ function pageAt(
   hash: string,
   refreshes: Result<Session>[],
   api: SignedInDeps["api"],
-  o: { before?: (screen: string) => Result<unknown>; way?: WayToDraw; lookNames?: SignedInDeps["lookNames"]; loadGenerated?: SignedInDeps["loadGenerated"] } = {},
+  o: {
+    before?: (screen: string) => Result<unknown>;
+    way?: WayToDraw;
+    lookNames?: SignedInDeps["lookNames"];
+    loadGenerated?: SignedInDeps["loadGenerated"];
+    /** What Identity answers about the owner roles, on an instance that invites its owners. */
+    ownership?: IdentityPort["ownership"];
+    loadOwnership?: SignedInDeps["loadOwnership"];
+  } = {},
 ) {
   const log: string[] = [];
   const address = addressAt(pathname, hash, log);
@@ -73,6 +82,7 @@ function pageAt(
     ports.calls.push("identity.refresh");
     return Promise.resolve(answers.shift() ?? NO_SESSION);
   };
+  if (o.ownership) ports.identity.ownership = o.ownership;
   const reads: string[] = [];
   const left: string[] = [];
   const host = stage(1280);
@@ -84,6 +94,8 @@ function pageAt(
     clock: ports.clock,
     ownHost: OWN,
     loadGenerated: o.loadGenerated,
+    loadOwnership: o.loadOwnership,
+    ...(o.ownership ? { passkey: ports.passkey, views: { read: async () => ({ ok: true, value: ownerView("ownership") }) } } : {}),
     leave: (a) => left.push(a),
     lookNames: o.lookNames ?? (() => Promise.resolve(LOOK_NAMES.map((l) => ({ ...l })))),
   };
@@ -1220,4 +1232,84 @@ test("a delayed generated app never reads records after its session stops", asyn
   pending.answer(generated);
   await settled();
   same(api.calls.some(c => c.includes("deployableInventory")), false, "stopped before module loaded");
+});
+
+const HOME = () => fakeApi({ currentUser: USER, myAccounts: ACCOUNTS });
+const RENEWED: Result<Session> = { ok: true, value: { accessToken: "access-2", expiresIn: 900 } };
+const pressAction = (host: HTMLElement, id: string) => own<HTMLButtonElement>(host, `[data-action="${id}"]`)[0]!.click();
+
+test("an owner invites the next owner although the token ran out while the form was open", async () => {
+  let good = SESSION.accessToken;
+  const calls: [unknown, string | undefined][] = [];
+  const page = pageAt("/", "", [{ ok: true, value: SESSION }, RENEWED], HOME, {
+    ownership: async (body, token) => {
+      calls.push([body.credential ? "confirm" : body.action, token]);
+      if (token !== good) return refused<Reply>(401, "invalid_token");
+      if (body.action !== "invite") return { ok: true, value: { instance: true, organization: true } };
+      return { ok: true, value: body.credential ? { instance: true, organization: true, pending: "organization", recipient: String(body.email) } : { challenge: "challenge", options: { publicKey: {} } } };
+    },
+  });
+  try {
+    await until("home is drawn", () => page.host.dataset.step === "home");
+    ok(factsText(page.host).includes("Instance Owner and Organization Owner"), `the facts: ${factsText(page.host)}`);
+    pressAction(page.host, "ownership");
+    await until("Ownership is drawn", () => page.host.dataset.step === "both");
+    pressAction(page.host, "business");
+    await until("the form is drawn", () => page.host.dataset.step === "transfer-organization");
+    const box = page.host.querySelector<HTMLInputElement>('input[type="email"]')!;
+    box.value = "next@example.test";
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+    good = "access-2";
+    pressAction(page.host, "send");
+    await until("the invitation is pending", () => page.host.dataset.step === "pending");
+    same(calls, [["home", "access-1"], ["invite", "access-1"], ["invite", "access-2"], ["confirm", "access-2"]], "the calls and their tokens");
+    same(page.ports.calls.filter((c) => c === "identity.refresh").length, 2, "sessions asked for: at the start and once more");
+  } finally {
+    await page.stop();
+  }
+});
+
+test("an ownership call after the session has ended shows the signed-out screen, and one that could not renew does not", async () => {
+  for (const [refreshes, ends] of [
+    [[NO_SESSION], true],
+    // Renewed, and still refused: ended all the same.
+    [[RENEWED], true],
+    [[unreachable<Session>()], false],
+  ] as const) {
+    let ended = false;
+    const page = pageAt("/", "", [{ ok: true, value: SESSION }, ...refreshes], HOME, {
+      ownership: async () => (ended ? refused<Reply>(401, "session_revoked") : { ok: true, value: { instance: true, organization: true } }),
+    });
+    try {
+      await until("home is drawn", () => page.host.dataset.step === "home");
+      pressAction(page.host, "ownership");
+      await until("Ownership is drawn", () => page.host.dataset.step === "both");
+      ended = true;
+      pressAction(page.host, "enable");
+      await until("the call's end is drawn", () => (ends ? role(page.host, "title")?.textContent === "You're signed out" : page.host.dataset.step === "problem"));
+      same(page.address.pathname, ends ? "/signed-out" : "/", "the address");
+    } finally {
+      await page.stop();
+    }
+  }
+});
+
+test("Ownership that did not load opens when it is pressed again", async () => {
+  const loads: string[] = [];
+  const page = pageAt("/", "", [{ ok: true, value: SESSION }], HOME, {
+    ownership: async () => ({ ok: true, value: { instance: true, organization: true } }),
+    loadOwnership: (address) => (loads.push(address), loads.length === 1 ? Promise.reject(new Error("offline")) : import(address)),
+  });
+  try {
+    await until("home is drawn", () => page.host.dataset.step === "home");
+    pressAction(page.host, "ownership");
+    await until("the code was asked for", () => loads.length === 1);
+    for (let i = 0; i < 5; i++) await settled();
+    same(page.host.dataset.step, "home", "the step after a failed load");
+    pressAction(page.host, "ownership");
+    await until("Ownership is drawn", () => page.host.dataset.step === "both");
+    ok(loads[0] !== loads[1] && loads.every((l) => l.startsWith("/ownership.js")), `the addresses: ${loads}`);
+  } finally {
+    await page.stop();
+  }
 });

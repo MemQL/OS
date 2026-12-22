@@ -129,14 +129,16 @@ export function httpIdentity(
   return {
     ...(options?.firstOwner
       ? {
-          ownership: async (body: Record<string,unknown>, token?:string) => {
-            const result=await post("/auth/ownership",body,token?"Bearer "+token:undefined);
-            return result.ok && result.value ? result.value : undefined;
+          ownership: async (body: Record<string, unknown>, token?: string) => {
+            const result = await post("/auth/ownership", body, token ? "Bearer " + token : undefined);
+            if (!result.ok) return result;
+            return result.value ? { ok: true, value: result.value } : server(200);
           },
           firstOwner: async (op: string, body: Record<string, string> = {}) => {
             const r = await post("/setup/first/" + op, body);
             if (r.ok) return text(r.value?.["state"]) || "error";
-            if (r.failure.kind === "refused") {
+            // The status is read, never refused: any other answer is not Identity's.
+            if (r.failure.kind === "refused" && op !== "status") {
               if (r.failure.status === 400) return "check";
               if (r.failure.status === 429) return "busy";
               if (r.failure.status === 403) return "expired";
