@@ -17,7 +17,7 @@ ENGINE_COMMIT := 2bbe71105fcd472ffeffde741a2c1da4d0428eb7
 MOVED  := scripts/moved.txt
 LINTER := .cache/memqllint-$(ENGINE_COMMIT)-$(shell git hash-object $(MOVED) | cut -c1-12)
 
-.PHONY: commerce-cli test test-client test-web test-looks test-live test-e7 test-i1 lint nodes deploy-cli web-types interface-preview test-fleet fleet-measure fleet-client
+.PHONY: commerce-cli test test-client test-web test-looks test-live test-e7 test-i1 lint nodes deploy-cli owner-cli web-types interface-preview test-fleet fleet-measure fleet-client
 
 ## Run the native Go suite, after the linter.
 test: lint test-client web-types
@@ -84,6 +84,10 @@ $(LINTER): scripts/build-tool.sh scripts/lint.sh
 ## Build the headless operator program.
 deploy-cli:
 	$(GO) build -o bin/os-deploy ./cmd/os-deploy
+
+## Build the owner's program, and beside it the os-deploy it runs.
+owner-cli: deploy-cli
+	$(GO) build -o bin/memql-owner ./cmd/memql-owner
 
 ## Verify the operator program on the disposable E7 installation.
 test-e7: deploy-cli
