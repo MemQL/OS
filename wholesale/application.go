@@ -6,6 +6,8 @@ package wholesale
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"strings"
@@ -15,6 +17,7 @@ import (
 	memorynodes "github.com/MemQL/Engine/component/database/memory-nodes"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/deployables/shopper"
+	"github.com/MemQL/OS/wholesale/decisions"
 	"github.com/MemQL/OS/wholesale/fields"
 )
 
@@ -28,7 +31,7 @@ const (
 	// arrived.
 	SourceStorefront = "storefront"
 	// OpenApplicationNotWrittenLine is the line a post from an address with an
-	// application on the store leaves for the store's people.
+	// open application on the store leaves for the store's people.
 	OpenApplicationNotWrittenLine = "wholesale: an application from an address with an open application on this store was not written"
 )
 
@@ -124,33 +127,11 @@ func (p *Provider) submitApplication(ctx context.Context, args map[string]any, _
 	if err := p.storefrontAdmits(ctx, siteID, storeID, account, owner); err != nil {
 		return nil, err
 	}
-	// Any caller who reaches the builtin can name the id, so it is
-	// established absent before the write, and the write is fenced on it.
-	taken, err := p.one(checks(ctx), "applicationById", map[string]any{"applicationId": applicationID})
-	if err != nil {
-		return nil, err
-	}
-	if taken != nil {
-		return p.existingSubmission(ctx, applicationID)
-	}
-	// One open application per address on a store. A post from an address
-	// with an application writes nothing and is answered as an accepted one,
-	// so nobody posting somebody else's address learns who has applied. The
-	// store's people see it in one line, which never names the address. It is
-	// a check before the write, not a claim: two posts from one address in the
-	// same instant, each with its own submissionId, can both be written.
-	open, err := p.openApplicationOf(ctx, storeID, email)
-	if err != nil {
-		return nil, err
-	}
-	if open != "" {
-		p.log().Info(OpenApplicationNotWrittenLine, "component", "wholesale", "storeId", storeID, "openApplicationId", bareID(open))
-		return acceptedReceipt(applicationID, storeID, company)
-	}
 	// The details are held to the declaration on the settings row read
 	// above, whoever called: the surface judged them by the same row, and a
-	// direct caller is held to it here. The sealed ones are sealed last, only
-	// for a write that will run.
+	// direct caller is held to it here. They are judged and sealed before
+	// anything is asked about other applications, so a refusal of them is the
+	// same whoever has applied.
 	decl, err := declarationOf(settings)
 	if err != nil {
 		return nil, err
@@ -183,7 +164,50 @@ func (p *Provider) submitApplication(ctx context.Context, args map[string]any, _
 			row[key] = values
 		}
 	}
-	fenced := memql.ContextWithRowVersionFence(ctx, applicationConcept, applicationID, time.Time{})
+
+	// Two posts of one address on a store take turns, on whichever node each
+	// arrived, so the second finds what the first wrote. A visitor who leaves
+	// from here on ends nothing: a write cut halfway may still be committed
+	// after the lock is given back, beside the next post's.
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	kept := context.WithoutCancel(ctx)
+	lock, err := p.hold(kept, applicationLock(storeID, email))
+	if err != nil {
+		return nil, err
+	}
+	defer lock.Release()
+	locked, end := context.WithTimeout(kept, lockedReadLimit)
+	defer end()
+
+	// Any caller who reaches the builtin can name the id, so it is
+	// established absent before the write, and the write is fenced on it.
+	taken, err := p.one(checks(locked), "applicationById", map[string]any{"applicationId": applicationID})
+	if err != nil {
+		return nil, err
+	}
+	if taken != nil {
+		return p.existingSubmission(ctx, applicationID)
+	}
+	// One open application per address on a store. A post from an address
+	// with one writes nothing and is answered as an accepted one, so nobody
+	// posting somebody else's address learns who has applied. The store's
+	// people see it in one line, which never names the address.
+	open, err := p.openApplicationOf(locked, storeID, email)
+	if err != nil {
+		return nil, err
+	}
+	if open != "" {
+		p.log().Info(OpenApplicationNotWrittenLine, "component", "wholesale", "storeId", storeID, "openApplicationId", bareID(open))
+		return acceptedReceipt(applicationID, storeID, company)
+	}
+	if err := lock.Verify(locked); err != nil {
+		return nil, err
+	}
+	writing, done := context.WithTimeout(kept, lockedWriteLimit)
+	defer done()
+	fenced := memql.ContextWithRowVersionFence(writing, applicationConcept, applicationID, time.Time{})
 	if err := p.write(fenced, "createApplicationRow", applicationConcept, applicationID, row); err != nil {
 		// Another write landed at this id between the check and this one:
 		// the fence refuses the loser, or the guard does when the winner was
@@ -196,6 +220,21 @@ func (p *Provider) submitApplication(ctx context.Context, args map[string]any, _
 	return acceptedReceipt(applicationID, storeID, company)
 }
 
+// How long a post may read, and then write, under its lock. PostgreSQL ends a
+// lock's session that sits idle for minutes, and these keep every post far
+// inside that.
+const (
+	lockedReadLimit  = 10 * time.Second
+	lockedWriteLimit = 10 * time.Second
+)
+
+// applicationLock is the write gate of one address's posts to one store. It
+// holds the address as a digest, since a refused gate can name its key.
+func applicationLock(storeID, email string) string {
+	digest := sha256.Sum256([]byte(comparedAddress(email)))
+	return "wholesale:application:" + storeID + ":" + hex.EncodeToString(digest[:])
+}
+
 // lostTheRow reports whether a write of a new application failed because
 // another write took its id first. The engine may hand the guard's refusal
 // back as text, so the text is matched too.
@@ -206,7 +245,7 @@ func lostTheRow(err error) bool {
 
 // acceptedReceipt answers a post that was accepted: the id it was given, the
 // store and the company it sent. A post written and a post from an address
-// with an application, not written, are answered alike.
+// with an open application, not written, are answered alike.
 func acceptedReceipt(applicationID, storeID, company string) ([]memorynodes.MemoryNode, error) {
 	return receipt("wholesale:application:accepted", map[string]any{
 		"applicationId": applicationID,
@@ -314,16 +353,20 @@ func servesStore(site map[string]any, bareStore string) bool {
 	return false
 }
 
+// comparedAddress is an address as two applications' addresses are compared:
+// trimmed and lower-cased.
+func comparedAddress(address string) string { return strings.ToLower(strings.TrimSpace(address)) }
+
 // sameAddress is the one rule of when two applications are of the same
-// address: compared trimmed and lower-cased. An empty address is no address
-// and matches nothing.
+// address. An empty address is no address and matches nothing.
 func sameAddress(a, b string) bool {
-	x := strings.ToLower(strings.TrimSpace(a))
-	return x != "" && x == strings.ToLower(strings.TrimSpace(b))
+	x := comparedAddress(a)
+	return x != "" && x == comparedAddress(b)
 }
 
-// openApplicationOf is the id of an application of email's address on the
-// store, or "" when there is none. Every one of the store's applications is
+// openApplicationOf is the id of an open application of email's address on the
+// store, or "" when there is none: one the store's people have not rejected,
+// nor revoked after approving it. Every one of the store's applications is
 // read, as the system: an application the caller cannot read still counts.
 func (p *Provider) openApplicationOf(ctx context.Context, storeID, email string) (string, error) {
 	apps, err := p.allRows(checks(ctx), "applicationsForStore", map[string]any{"storeId": bareID(storeID)})
@@ -331,9 +374,29 @@ func (p *Provider) openApplicationOf(ctx context.Context, storeID, email string)
 		return "", err
 	}
 	for _, app := range apps {
-		if s, _ := app["applicantEmail"].(string); sameAddress(s, email) {
+		if s, _ := app["applicantEmail"].(string); !sameAddress(s, email) {
+			continue
+		}
+		status, err := p.decidedStatus(checks(ctx), app)
+		if err != nil {
+			return "", err
+		}
+		if status.Decision != "Rejected" && status.Decision != "Revoked" {
 			return trimmed(app["id"]), nil
 		}
 	}
 	return "", nil
+}
+
+// decidedStatus is where an application stands by its decision log, read under
+// ctx.
+func (p *Provider) decidedStatus(ctx context.Context, app map[string]any) (decisions.Status, error) {
+	events, _, err := decisions.Read(bareID(trimmed(app["id"])), trimmed(app["siteId"]), trimmed(app["storeId"]), trimmed(app["accountId"]),
+		func(id string) (map[string]any, error) {
+			return p.one(ctx, "applicationDecisionById", map[string]any{"decisionId": id})
+		})
+	if err != nil {
+		return decisions.Status{}, err
+	}
+	return decisions.Assess(events), nil
 }

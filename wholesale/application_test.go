@@ -25,6 +25,7 @@ import (
 	"github.com/MemQL/Engine/component/language/parser"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/deployables/shopper"
+	"github.com/MemQL/OS/wholesale/decisions"
 )
 
 // fakeEngine is the engine as the app reaches it. A read is answered with the
@@ -239,7 +240,54 @@ func open(t *testing.T) *fakeEngine {
 var testNow = time.Date(2026, 12, 15, 9, 30, 0, 123456789, time.UTC)
 
 func providerOn(f *fakeEngine) *Provider {
-	return &Provider{engine: f, now: func() time.Time { return testNow }}
+	return &Provider{engine: f, hold: (&gates{}).hold, now: func() time.Time { return testNow }}
+}
+
+// gates is a gate pool: a key is held by one at a time, and the next to ask
+// for it waits until it is given back.
+type gates struct {
+	mu    sync.Mutex
+	turns map[string]chan struct{}
+	taken []recordedCall // each key taken and the context it was taken on
+	open  int            // the holds not given back
+	busy  error          // refuses every hold
+	lost  error          // what a hold answers when asked whether it still holds
+}
+
+func (g *gates) hold(ctx context.Context, keys ...string) (gateHold, error) {
+	if g.busy != nil {
+		return nil, g.busy
+	}
+	key := strings.Join(keys, " ")
+	g.mu.Lock()
+	if g.turns == nil {
+		g.turns = map[string]chan struct{}{}
+	}
+	turn := g.turns[key]
+	if turn == nil {
+		turn = make(chan struct{}, 1)
+		g.turns[key] = turn
+	}
+	g.mu.Unlock()
+	turn <- struct{}{}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.taken, g.open = append(g.taken, recordedCall{key, ctx}), g.open+1
+	return &heldGate{g, turn}, nil
+}
+
+type heldGate struct {
+	gates *gates
+	turn  chan struct{}
+}
+
+func (h *heldGate) Verify(context.Context) error { return h.gates.lost }
+
+func (h *heldGate) Release() {
+	h.gates.mu.Lock()
+	h.gates.open--
+	h.gates.mu.Unlock()
+	<-h.turn
 }
 
 // receiptOf reads the one node a builtin answered with: its kind and its
@@ -754,6 +802,292 @@ func TestTheDuplicateCheckReadsEveryPage(t *testing.T) {
 	if !strings.Contains(fmt.Sprint(reads[1].ctx), "inboundCursorKey, c1)") {
 		t.Fatalf("the second page was read without the first page's cursor: %v", reads[1].ctx)
 	}
+}
+
+// growingEngine is a store whose written applications are found by the next
+// read of them. Each such read waits a moment for a second one beside it, so
+// two posts that do not take turns both read before either writes.
+type growingEngine struct {
+	*fakeEngine
+	t      *testing.T
+	mu     sync.Mutex
+	rows   []any
+	beside chan struct{}
+}
+
+func (e *growingEngine) Execute(ctx context.Context, stmt string) (*memql.ExecuteResult, error) {
+	switch {
+	case strings.HasPrefix(stmt, "query applicationsForStore("):
+		e.mu.Lock()
+		found := memql.NewResultWithOutput(slices.Clone(e.rows))
+		e.mu.Unlock()
+		select {
+		case e.beside <- struct{}{}:
+		case <-e.beside:
+		case <-time.After(100 * time.Millisecond):
+		}
+		return found, nil
+	case strings.HasPrefix(stmt, "mutation createApplicationRow("):
+		node, err := parser.ParseExpression(stmt)
+		if err != nil {
+			e.t.Error(err)
+			return nil, err
+		}
+		args := node.(*parser.FunctionCallExpr).Args
+		e.mu.Lock()
+		e.rows = append(e.rows, map[string]any{"id": applicationConcept + ":" + args["applicationId"].(string),
+			"storeId": theStore, "siteId": theSite, "accountId": theAccount, "applicantEmail": args["applicantEmail"]})
+		e.mu.Unlock()
+	}
+	return e.fakeEngine.Execute(ctx, stmt)
+}
+
+// Two posts of one address at the same moment, on two nodes, write one
+// application, and both are answered as an accepted post.
+func TestTwoPostsOfOneAddressAtTheSameMomentWriteOneApplication(t *testing.T) {
+	e := &growingEngine{fakeEngine: open(t), t: t, beside: make(chan struct{})}
+	pool := &gates{}
+	type answer struct {
+		nodes []memorynodes.MemoryNode
+		err   error
+	}
+	answers := make(chan answer, 2)
+	for i, address := range []string{"ada@example.test", " Ada@Example.TEST"} {
+		args := posted(fmt.Sprintf("sub-%d", i))
+		args["applicantEmail"] = address
+		p := &Provider{engine: e, hold: pool.hold, now: func() time.Time { return testNow }}
+		go func() {
+			nodes, err := p.submitApplication(asTheOwner(), args, 0)
+			answers <- answer{nodes, err}
+		}()
+	}
+	for range 2 {
+		got := <-answers
+		kind, receipt := receiptOf(t)(got.nodes, got.err)
+		if kind != "wholesale:application:accepted" || receipt["companyName"] != "Example Co" || receipt["existing"] != nil {
+			t.Errorf("answered %s %v, want the accepted receipt", kind, receipt)
+		}
+	}
+	e.only(t, "createApplicationRow")
+	if pool.open != 0 {
+		t.Errorf("%d locks were not given back", pool.open)
+	}
+}
+
+// The lock a post takes is of its store and its address as they are compared,
+// and does not name the address: a refusal of a lock can name its key.
+func TestAPostLocksItsStoreAndItsAddress(t *testing.T) {
+	lockOf := func(store, address string) string {
+		f := newEngine()
+		settings, site := openSettings(), aSite()
+		settings["storeId"], site["binding"] = store, map[string]any{"storeId": store}
+		f.answer(t, "wholesaleSettingsById", settingsOf(store), settings)
+		f.answer(t, "siteById", siteArgs(theSite), site)
+		pool := &gates{}
+		p := providerOn(f)
+		p.hold = pool.hold
+		args := posted("sub-1")
+		args["storeId"], args["applicantEmail"] = store, address
+		if _, err := p.submitApplication(asTheOwner(), args, 0); err != nil {
+			t.Fatal(err)
+		}
+		if len(pool.taken) != 1 || pool.open != 0 {
+			t.Fatalf("a post took %d locks and kept %d, want one, given back", len(pool.taken), pool.open)
+		}
+		return pool.taken[0].stmt
+	}
+	key := lockOf(theStore, "ada@example.test")
+	if again := lockOf(theStore, "  ADA@Example.test "); again != key {
+		t.Errorf("one address locks %q and %q", key, again)
+	}
+	if other := lockOf(theStore, "bob@example.test"); other == key {
+		t.Errorf("two addresses share the lock %q", key)
+	}
+	if other := lockOf("store-other", "ada@example.test"); other == key {
+		t.Errorf("two stores share the lock %q", key)
+	}
+	if strings.Contains(strings.ToLower(key), "ada") {
+		t.Errorf("the lock %q names the address", key)
+	}
+}
+
+// A post that cannot have its lock in time, or whose lock was lost before its
+// write, writes nothing, and the surface can tell the two from a failure.
+func TestAPostWithoutItsLockWritesNothing(t *testing.T) {
+	for name, c := range map[string]struct {
+		pool *gates
+		err  error
+	}{
+		"busy": {&gates{busy: fmt.Errorf("%w: the key is held", memql.ErrWriteGateBusy)}, memql.ErrWriteGateBusy},
+		"lost": {&gates{lost: memql.ErrWriteGateLost}, memql.ErrWriteGateLost},
+	} {
+		f := open(t)
+		p := providerOn(f)
+		p.hold = c.pool.hold
+		_, err := p.submitApplication(asTheOwner(), posted("sub-1"), 0)
+		if !errors.Is(err, c.err) {
+			t.Errorf("%s: answered %v, want %v", name, err, c.err)
+		}
+		f.noWrite(t, name)
+		if c.pool.open != 0 {
+			t.Errorf("%s: %d locks were not given back", name, c.pool.open)
+		}
+	}
+}
+
+// leavingEngine ends the visitor's request while the store's applications are
+// read.
+type leavingEngine struct {
+	*fakeEngine
+	leave context.CancelFunc
+}
+
+func (e leavingEngine) Execute(ctx context.Context, stmt string) (*memql.ExecuteResult, error) {
+	if strings.HasPrefix(stmt, "query applicationsForStore(") {
+		e.leave()
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return e.fakeEngine.Execute(ctx, stmt)
+}
+
+// A visitor who leaves while their post is under its lock does not cut it
+// short: a write cut halfway may still be committed after the lock is given
+// back. One who left before it takes no lock.
+func TestAVisitorWhoLeavesDoesNotCutAPostShort(t *testing.T) {
+	f, pool := open(t), &gates{}
+	ctx, leave := context.WithCancel(asTheOwner())
+	p := &Provider{engine: leavingEngine{f, leave}, hold: pool.hold, now: func() time.Time { return testNow }}
+	if _, err := p.submitApplication(ctx, posted("sub-1"), 0); err != nil {
+		t.Fatal(err)
+	}
+	if ctx.Err() == nil {
+		t.Fatal("the visitor did not leave")
+	}
+	if _, bounded := f.only(t, "createApplicationRow").ctx.Deadline(); !bounded {
+		t.Error("the write may run for ever under its lock")
+	}
+	if len(pool.taken) != 1 || pool.taken[0].ctx.Err() != nil || pool.open != 0 {
+		t.Errorf("the post took %d locks and kept %d; the lock's context ended with %v", len(pool.taken), pool.open, pool.taken[0].ctx.Err())
+	}
+
+	gone, unused := open(t), &gates{}
+	left, end := context.WithCancel(asTheOwner())
+	end()
+	late := providerOn(gone)
+	late.hold = unused.hold
+	if _, err := late.submitApplication(left, posted("sub-2"), 0); !errors.Is(err, context.Canceled) {
+		t.Fatalf("a post whose visitor had left answered %v", err)
+	}
+	gone.noWrite(t, "a post whose visitor had left")
+	if len(unused.taken) != 0 {
+		t.Error("a post whose visitor had left took a lock")
+	}
+}
+
+// decided answers an application's decision log with these transitions.
+func (f *fakeEngine) decided(t *testing.T, application string, transitions ...string) {
+	t.Helper()
+	for i, transition := range transitions {
+		id := decisions.Key(application, i)
+		f.answer(t, "applicationDecisionById", map[string]any{"decisionId": id}, map[string]any{
+			"id": decisions.Concept + ":" + id, "applicationId": application, "siteId": theSite, "storeId": theStore,
+			"accountId": theAccount, "transition": transition, "decidedAt": "2026-12-14T10:00:00Z"})
+	}
+}
+
+// An address whose applications the store's people all ended, by rejecting
+// them or by revoking an approval, may apply again. One that is undecided or
+// approved keeps its address's posts from being written.
+func TestAnAddressTheStoreTurnedDownMayApplyAgain(t *testing.T) {
+	for name, c := range map[string]struct {
+		logs    [][]string // each earlier application's decisions
+		written bool
+	}{
+		"undecided":                         {[][]string{{}}, false},
+		"approved":                          {[][]string{{"approve"}}, false},
+		"approved, with access":             {[][]string{{"approve", "grantVerified"}}, false},
+		"rejected":                          {[][]string{{"reject"}}, true},
+		"revoked":                           {[][]string{{"approve", "grantVerified", "revoke"}}, true},
+		"revoked, access gone":              {[][]string{{"approve", "revoke", "removalVerified"}}, true},
+		"rejected, then a new one":          {[][]string{{}, {"reject"}}, false},
+		"approved, after an older rejected": {[][]string{{"reject"}, {"approve"}}, false},
+		"rejected twice":                    {[][]string{{"reject"}, {"reject"}}, true},
+	} {
+		f := open(t)
+		var apps []map[string]any
+		for i, log := range c.logs {
+			id := fmt.Sprintf("app-%d", i)
+			apps = append(apps, map[string]any{"id": applicationConcept + ":" + id, "storeId": theStore, "siteId": theSite,
+				"accountId": theAccount, "applicantEmail": "Ada@example.test"})
+			f.decided(t, id, log...)
+		}
+		f.answer(t, "applicationsForStore", storeArgs(theStore), apps...)
+		kind, receipt := receiptOf(t)(providerOn(f).submitApplication(asTheOwner(), posted("sub-again"), 0))
+		if kind != "wholesale:application:accepted" || !reflect.DeepEqual(receipt, map[string]any{"applicationId": "sub-again", "storeId": theStore, "companyName": "Example Co"}) {
+			t.Errorf("%s: answered %s %v, want the accepted receipt", name, kind, receipt)
+		}
+		if got := len(f.writes(t)) == 1; got != c.written {
+			t.Errorf("%s: written %v, want %v", name, got, c.written)
+		}
+		for _, read := range f.reads("applicationDecisionById") {
+			if actorOf(read.ctx) != "system:"+checksActor || !memql.FreshReadFromContext(read.ctx) {
+				t.Errorf("%s: a decision was read as %q, fresh %v", name, actorOf(read.ctx), memql.FreshReadFromContext(read.ctx))
+			}
+		}
+	}
+}
+
+// A decision log that cannot be read, or that is not the application's own,
+// does not say whether the address may apply again: the post is refused, and
+// nothing is written.
+func TestAPostIsRefusedWhenAnEarlierDecisionCannotBeTrusted(t *testing.T) {
+	f := open(t)
+	f.answer(t, "applicationsForStore", storeArgs(theStore), map[string]any{"id": applicationConcept + ":app-1", "storeId": theStore,
+		"siteId": theSite, "accountId": theAccount, "applicantEmail": "ada@example.test"})
+	id := decisions.Key("app-1", 0)
+	f.answer(t, "applicationDecisionById", map[string]any{"decisionId": id}, map[string]any{"id": decisions.Concept + ":" + id,
+		"applicationId": "app-1", "siteId": "another-site", "storeId": theStore, "accountId": theAccount,
+		"transition": "reject", "decidedAt": "2026-12-14T10:00:00Z"})
+	_, err := providerOn(f).submitApplication(asTheOwner(), posted("sub-1"), 0)
+	failed(t, "a decision of another site", err, "invalid decision scope")
+	f.noWrite(t, "a decision of another site")
+}
+
+// Details the store does not declare are refused alike whether or not the
+// address has applied, so the refusal does not say which.
+func TestBrokenDetailsAreRefusedAlikeForAnAddressThatApplied(t *testing.T) {
+	refusalOf := func(applied bool) string {
+		f := open(t)
+		if applied {
+			f.answer(t, "applicationsForStore", storeArgs(theStore),
+				map[string]any{"id": applicationConcept + ":app-1", "storeId": theStore, "applicantEmail": "ada@example.test"})
+		}
+		_, err := providerOn(f).submitApplication(asTheOwner(), withDetails("sub-1", map[string]any{"rogue": "x"}), 0)
+		failed(t, fmt.Sprintf("applied %v", applied), err, `declares no field "rogue"`)
+		f.noWrite(t, "broken details")
+		return err.Error()
+	}
+	if applied, not := refusalOf(true), refusalOf(false); applied != not {
+		t.Fatalf("refused with %q and %q", applied, not)
+	}
+}
+
+// The app's changes take their locks on the gate pool, so a plug-in context
+// without one is refused when the plug-in is built.
+func TestThePluginRefusesAContextWithNoGatePool(t *testing.T) {
+	for _, p := range memql.RegisteredPlugins() {
+		if p.Name != Domain {
+			continue
+		}
+		provider, err := p.Factory(memql.PluginContext{})
+		if err == nil || provider != nil || !strings.Contains(err.Error(), "GateDB") {
+			t.Fatalf("the plug-in without a gate pool answered %v, %v, want a refusal naming GateDB", provider, err)
+		}
+		return
+	}
+	t.Fatal("the plug-in is not registered")
 }
 
 // ---------------------------------------------------------------------------

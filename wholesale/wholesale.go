@@ -12,6 +12,7 @@ package wholesale
 
 import (
 	"context"
+	"database/sql"
 	"embed"
 	"errors"
 	"log/slog"
@@ -34,14 +35,22 @@ const (
 	settingsConcept    = "v1:wholesale:wholesaleSettings"
 	// checksActor is the system actor of the reads that judge a call rather
 	// than answer its caller: a submission's site, whether its id is taken
-	// and whether its address has an application, and whose a store's
+	// and whether its address has an open application, and whose a store's
 	// settings are. It sees every row, and no row it reads is answered.
 	checksActor = "wholesale:checks"
 )
 
+// gateHold is an open write gate: the transaction holding a post's lock.
+type gateHold interface {
+	Release()
+	Verify(context.Context) error
+}
+
 // Provider is the app's plug-in: the submit, settings and reveal builtins.
 type Provider struct {
 	engine memql.QueryRunner
+	// hold takes write gates on the gate pool (poolHold).
+	hold func(ctx context.Context, keys ...string) (gateHold, error)
 	// capable asks the instance engine whether the caller holds a part in an
 	// account (memql.MemQLEngine.OrganizationCapable).
 	capable func(ctx context.Context, account, verb, resource string) bool
@@ -56,13 +65,31 @@ func init() {
 		memql.RegisterWriteGuard(concept, guardWrite)
 	}
 	memql.RegisterPlugin(Domain, func(p memql.PluginContext) (memql.IntegrationProvider, error) {
+		if p.GateDB == nil {
+			return nil, errors.New("wholesale: no GateDB in the plug-in context: a post takes its lock on the gate pool (PluginContext.GateDB)")
+		}
 		engine, ok := p.Engine.(*memql.MemQLEngine)
 		if !ok {
 			return nil, errors.New("wholesale requires the instance engine")
 		}
-		return &Provider{engine: p.Engine, capable: engine.OrganizationCapable, logger: p.Logger, now: time.Now}, nil
+		return &Provider{engine: p.Engine, hold: poolHold(p.GateDB), capable: engine.OrganizationCapable, logger: p.Logger, now: time.Now}, nil
 	})
 	shopper.RegisterForm(applicationForm())
+}
+
+// poolHold takes write gates on the gate pool.
+func poolHold(pool func() *sql.DB) func(ctx context.Context, keys ...string) (gateHold, error) {
+	return func(ctx context.Context, keys ...string) (gateHold, error) {
+		db, err := memql.ResolveWriteGatePool(pool, Domain, "PluginContext.GateDB")
+		if err != nil {
+			return nil, err
+		}
+		hold, err := memql.AcquireGateHold(ctx, db, 0, keys...)
+		if err != nil {
+			return nil, err // a nil gate, never a nil *GateHold in the interface
+		}
+		return hold, nil
+	}
 }
 
 func (*Provider) IntegrationName() string { return Domain }
