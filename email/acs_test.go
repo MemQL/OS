@@ -142,6 +142,26 @@ func TestTheRequestCarriesTheMessageAndNothingElse(t *testing.T) {
 	}
 }
 
+// TestATextOnlyMessageNamesNoHTMLBody: Azure takes a message with either body. One
+// with no HTML body leaves the field out: an empty one could be what a mail reader
+// shows in place of the text.
+func TestATextOnlyMessageNamesNoHTMLBody(t *testing.T) {
+	s := acsFixture(t)
+	var payload struct{ Content map[string]any }
+	s.client.Transport = acsRoundTrip(func(r *http.Request) (*http.Response, error) {
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Fatal(err)
+		}
+		return &http.Response{StatusCode: 202, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("{}"))}, nil
+	})
+	if err := s.Send(context.Background(), Message{To: "reader@example.test", Subject: "Welcome", TextBody: "Hello"}, SendAs{AccountID: "client", Address: "news@client.test"}); err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string]any{"subject": "Welcome", "plainText": "Hello"}; !reflect.DeepEqual(payload.Content, want) {
+		t.Fatalf("the content is %v, want %v", payload.Content, want)
+	}
+}
+
 // TestNewACSSenderTellsItsRefusalsApart: an endpoint outside Azure or with a bare
 // query mark, and a key that cannot sign, are two refusals, told apart, and
 // neither holds the key. A good endpoint is kept without its trailing slash.

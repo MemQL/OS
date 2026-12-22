@@ -105,10 +105,14 @@ func (s *ACSSender) Send(ctx context.Context, msg Message, as SendAs) error {
 	if err != nil {
 		return permanentSendRefusal(err.Error())
 	}
+	content := map[string]string{"subject": msg.Subject, "plainText": msg.TextBody}
+	if htmlBody != "" {
+		content["html"] = htmlBody
+	}
 	payload := map[string]any{
 		"senderAddress":                  address,
 		"recipients":                     map[string]any{"to": []map[string]string{{"address": to.Address, "displayName": to.Name}}},
-		"content":                        map[string]string{"subject": msg.Subject, "plainText": msg.TextBody, "html": htmlBody},
+		"content":                        content,
 		"headers":                        headers,
 		"userEngagementTrackingDisabled": true, // ACS tracks no opens or clicks
 	}
