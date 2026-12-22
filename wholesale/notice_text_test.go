@@ -104,6 +104,10 @@ func TestAWebAddressInANameIsLeftOut(t *testing.T) {
 			// A vowel sign and a symbol are part of a name too, on either side of the dot.
 			"\u0921\u0947\u091f\u093e.test", "example.\u092d\u093e\u0930\u0924", "www.\U0001f44d.test", "example\u2764\ufe0f.test", "example.\U0001f44d\U0001f44d",
 			"example_.test", "(example).test", "'example'.test",
+			// Whatever follows a www, and what comes before an @, needs no such name.
+			"www.x.y", "Example WWW.x.y", "ada@a.b", "ada@1.2", "ada@a\u3002b", "ada@::1",
+			// Two backslashes name a file server, by a number too.
+			`Example Co \\3221225985\invoice`, `\\example\share`,
 			// A mail reader knows more schemes than those of the web.
 			"tel:+12025550123", "Example (sms:+12025550123)", "mailto:ada@example", "maps:q=example", "maps\uff1aexample", "h323:ada",
 		} {
@@ -113,7 +117,8 @@ func TestAWebAddressInANameIsLeftOut(t *testing.T) {
 			}
 		}
 		for _, typed := range []string{"J.P. Example", "St. Example & Co.", "A.B. Trading Co.", "Example No.5", "3.5 Example", "Example Inc.", "O'Example-Smith", "Example, S.A.",
-			"Example Co.,Ltd.", "Example S.p.A.", "Example .NET", "Example\u2122 \u2764", "\u0921\u0947\u091f\u093e", "Example: the shop", "Example 10:30", "\u4f8b:\u4f8b"} {
+			"Example Co.,Ltd.", "Example S.p.A.", "Example .NET", "Example\u2122 \u2764", "\u0921\u0947\u091f\u093e", "Example: the shop", "Example 10:30", "\u4f8b:\u4f8b",
+			"Example @ Home", "@example", "C@fe Example", "Example@Home Inc.", `Example \ Example`, "Example 24/7", "Awww Example"} {
 			_, text := receivedNotice(anApplication(field.name, typed))
 			if got := lineOf(t, text, field.label); got != typed {
 				t.Errorf("%s %q reads %q", field.name, typed, got)
@@ -131,14 +136,20 @@ func TestAnAddressThatIsNotPlainIsLeftOut(t *testing.T) {
 		// And whatever ends a web address leaves one before it.
 		"example.test\u2764x@example.test", "example.test\uff0fx@example.test", "example.test\u3002x@example.test", "example.test?x@example.test", "example.test#x@example.test",
 		// A mail reader that does not know a mailbox for one links its domain alone.
-		"ada\ufe0f@example.test", "cafe\u0301@example.test", "_+@example.test", "ada@\ufe0fexample.test"} {
+		"ada\ufe0f@example.test", "cafe\u0301@example.test", "_+@example.test", "ada@\ufe0fexample.test",
+		// Or, when the domain is none, what comes before it.
+		"example.test@1.2", "pay.example.test@v1.0", "www.example.test@2026.12", "example.test@example.t1st", "example.test@example.t",
+		"example.test@a--b.test", "example.test@a-.test", "example.test@example.a-b", "ada@XN--MLLER-KVA.TEST", "ada@example.xn--h2brj9c",
+		// Or some of it, when it is in other letters: not of each such address, but no rule tells which.
+		"\u00e1da@example.test", "ada@m\u00fcller.test", "example.test@example.t\u00e9st", "ada@\u4e2d\u56fdwww.example.test", "ada@\u0921\u0947\u091f\u093e.\u092d\u093e\u0930\u0924", "ada@example.te\u017ft"} {
 		_, text := receivedNotice(anApplication("applicantEmail", typed))
 		if got := lineOf(t, text, "Email"); got != "left out, because it is not a plain address" {
 			t.Errorf("%q reads %q", typed, got)
 		}
 	}
 	for _, typed := range []string{"ada@example.test", "Ada.Example+shop@mail.example.test", "ada_o'example@example.co.test", "a&b-c1@example.test",
-		"\u00e1da@m\u00fcller.test", "ada@\u0921\u0947\u091f\u093e.\u092d\u093e\u0930\u0924"} {
+		"ada.example@my-example-2.test", "ada@7example.test",
+		"ada@xn--mller-kva.test"} {
 		_, text := receivedNotice(anApplication("applicantEmail", typed))
 		if got := lineOf(t, text, "Email"); got != typed {
 			t.Errorf("%q reads %q", typed, got)

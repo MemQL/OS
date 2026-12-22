@@ -128,13 +128,12 @@ func (p *Provider) noticeSender(ctx context.Context, account, senderID string) (
 	return as, bareID(trimmed(row["accountId"])) == as.AccountID && trimmed(row["status"]) != "disabled", nil
 }
 
-// mailboxShape is a mailbox at a named domain, in letters, digits and the few
-// marks that addresses commonly hold. Any other can show a person another
-// address than the one it is, or leave a mail reader a web address in it: it
-// makes a link of the start of "example.test/pay@example.test".
-var mailboxShape = regexp.MustCompile(`^[\p{L}\p{N}][\p{L}\p{N}._+'&-]*@` + domainLabel + `(\.` + domainLabel + `)+$`)
-
-const domainLabel = `[\p{L}\p{N}][\p{L}\p{M}\p{N}-]*`
+// mailboxShape is a mailbox at a public domain, in plain letters, digits and the
+// few marks that addresses commonly hold. A mail reader may not know any other
+// for a mailbox, and then makes a web link of a part of it: of the start of
+// "example.test/pay@example.test", and of "example.test@1.2", whose domain cannot
+// be one. A name in other letters has a plain spelling, which begins with xn--.
+var mailboxShape = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+'&-]*@((xn--)?[A-Za-z0-9]+(-[A-Za-z0-9]+)*\.)+[A-Za-z]{2,}$`)
 
 // plainMailbox reports whether an address is one bare mailbox, with no name,
 // comment, quoting or second address.
