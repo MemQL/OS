@@ -350,24 +350,45 @@ func (p *Provider) tellOne(ctx context.Context) (sent, failed int, err error) {
 // back one of them holds back those behind it: a trouble is one notice and one
 // line, not one for every application. And every application the pass comes to has
 // its row before a newer one is looked at, which unannounced rests on.
+//
+// One that Azure has refused for a day holds back nobody any more, as the cause
+// may be that application's own. It comes when there is no other, and the one due
+// longest comes first: however many they are, each is still tried.
 func (p *Provider) tellTeam(ctx context.Context, team map[string]any, held []notice) (told notice, err error) {
-	next := func(page []notice) (more bool, err error) {
+	more := true
+	next := func(page []notice) (bool, error) {
+		var err error
 		told, more, err = p.tellNext(ctx, team, page)
 		return more, err
 	}
-	for page := range slices.Chunk(held, noticePage) {
-		if more, err := next(page); err != nil || !more {
+	var ahead, last []notice
+	for _, n := range held {
+		if n.reason == heldRefused && p.clock().Sub(n.since) >= noticeWaitLimit {
+			last = append(last, n)
+		} else {
+			ahead = append(ahead, n)
+		}
+	}
+	slices.SortStableFunc(last, func(a, b notice) int { return a.next.Compare(b.next) })
+	for page := range slices.Chunk(ahead, noticePage) {
+		if _, err := next(page); err != nil || !more {
 			return told, err
 		}
 	}
-	err = p.unannounced(ctx, team, next)
-	return told, err
+	if err := p.unannounced(ctx, team, next); err != nil || !more {
+		return told, err
+	}
+	for page := range slices.Chunk(last, noticePage) {
+		if _, err := next(page); err != nil || !more {
+			return told, err
+		}
+	}
+	return told, nil
 }
 
 // tellNext comes to the first of a page of notices whose email is to go, and
 // answers what it is then, and whether to look on behind the page: when each of
-// them needs no email any more. Only one that Azure has refused for a day is
-// passed by until it is due, as the cause may be that application's own.
+// them needs no email any more. One that is not due yet is waited for.
 func (p *Provider) tellNext(ctx context.Context, team map[string]any, page []notice) (told notice, more bool, err error) {
 	decided, err := p.decided(ctx, page)
 	if err != nil {
@@ -376,10 +397,7 @@ func (p *Provider) tellNext(ctx context.Context, team map[string]any, page []not
 	for _, was := range page {
 		var app map[string]any // nil: the application was decided on, or is gone
 		if !decided[was.application] {
-			if now := p.clock(); was.next.After(now) {
-				if was.reason == heldRefused && now.Sub(was.since) >= noticeWaitLimit {
-					continue
-				}
+			if was.next.After(p.clock()) {
 				return told, false, nil
 			}
 			if app, err = p.one(ctx, "applicationAnnouncementById", map[string]any{"applicationId": was.application}); err != nil {

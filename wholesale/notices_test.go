@@ -721,6 +721,49 @@ func TestOneRefusedApplicationDoesNotSilenceItsStore(t *testing.T) {
 	}
 }
 
+// However many are refused so, a new application goes before them. They are
+// tried when there is none, each in its turn.
+func TestRefusedApplicationsDoNotCrowdOutANewOne(t *testing.T) {
+	s := newShop(t)
+	s.mail.answer = func(msg email.Message) error {
+		if strings.Contains(msg.IntentID, ":refused-") {
+			return refusedMail
+		}
+		return nil
+	}
+	const many = 12 // more than there are passes in the longest wait: one is always due
+	for i := range many {
+		s.applies(theStore, fmt.Sprintf("refused-%d", i))
+	}
+	for range many {
+		s.passes(time.Hour)
+		s.now = s.now.Add(noticeWaitLimit)
+	}
+	for i := range many {
+		s.stands(fmt.Sprintf("refused-%d", i), "held", "refused")
+	}
+	for range 3 {
+		s.passes(20 * time.Minute)
+		id := fmt.Sprintf("app-%d", len(s.apps))
+		s.applies(theStore, id)
+		posted := len(s.mail.posts)
+		s.passes(2 * time.Minute)
+		s.stands(id, "sent", "")
+		if posts := s.mail.told()[posted:]; !slices.Equal(posts, []string{id}) {
+			t.Errorf("the pass that tells of %s posts %v", id, posts)
+		}
+	}
+	tried := len(s.mail.posts)
+	s.passes(time.Hour)
+	again := map[string]int{}
+	for _, id := range s.mail.told()[tried:] {
+		again[id]++
+	}
+	if len(again) != many || len(s.mail.posts) != tried+30 {
+		t.Errorf("in the next hour the refused ones were tried %v", again)
+	}
+}
+
 // A sender that is gone, turned off or another organization's holds back its
 // store's notices, sends nothing, and is no other store's trouble. They go
 // out once it is one again.
