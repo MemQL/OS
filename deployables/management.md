@@ -107,7 +107,7 @@ A check on the workbench runs every two minutes and sends one email at most, for
 
 When a person has to act, or a held email has kept a submission waiting for a day, the workbench logs `wholesale: a store's team was not told of an application` once, with the store and the application's id.
 
-An email address has one open application for each store. The same address again is thanked and nothing is saved or sent. After a rejection or a revocation it can apply again. A company or a name that looks like it holds a web address is left out of the email. The email gives the application's id, so look it up there.
+An email address has one open application for each store. The same address again is thanked and nothing is saved or sent. After a rejection or a revocation it can apply again. A company or a name that looks like it holds a web address is left out of the email, and so is an email address with unusual characters. The email gives the application's id, so look it up there.
 
 ### Review terms and track manual follow-up
 

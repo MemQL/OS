@@ -101,13 +101,19 @@ func TestAWebAddressInANameIsLeftOut(t *testing.T) {
 		for _, typed := range []string{
 			"https://example.test/pay", "Pay at http://192.0.2.1/", "ftp://example.test", "Example www.example", "example.test", "Example Co (example.test/offer)",
 			"EXAMPLE.TEST", "t.example/x", "J.Example", "m\u00fcller.example", "example\u3002test", "example\uff0etest", "example\uff61test", "someone@example.test", "ex\u200bample.test",
+			// A vowel sign and a symbol are part of a name too, on either side of the dot.
+			"\u0921\u0947\u091f\u093e.test", "example.\u092d\u093e\u0930\u0924", "www.\U0001f44d.test", "example\u2764\ufe0f.test", "example.\U0001f44d\U0001f44d",
+			"example_.test", "(example).test", "'example'.test",
+			// A mail reader knows more schemes than those of the web.
+			"tel:+12025550123", "Example (sms:+12025550123)", "mailto:ada@example", "maps:q=example", "maps\uff1aexample", "h323:ada",
 		} {
 			_, text := receivedNotice(anApplication(field.name, typed))
 			if got := lineOf(t, text, field.label); got != "left out, because part of it looks like a web address" {
 				t.Errorf("%s %q reads %q", field.name, typed, got)
 			}
 		}
-		for _, typed := range []string{"J.P. Example", "St. Example & Co.", "A.B. Trading Co.", "Example No.5", "3.5 Example", "Example Inc.", "O'Example-Smith", "Example, S.A."} {
+		for _, typed := range []string{"J.P. Example", "St. Example & Co.", "A.B. Trading Co.", "Example No.5", "3.5 Example", "Example Inc.", "O'Example-Smith", "Example, S.A.",
+			"Example Co.,Ltd.", "Example S.p.A.", "Example .NET", "Example\u2122 \u2764", "\u0921\u0947\u091f\u093e", "Example: the shop", "Example 10:30", "\u4f8b:\u4f8b"} {
 			_, text := receivedNotice(anApplication(field.name, typed))
 			if got := lineOf(t, text, field.label); got != typed {
 				t.Errorf("%s %q reads %q", field.name, typed, got)
@@ -119,13 +125,20 @@ func TestAWebAddressInANameIsLeftOut(t *testing.T) {
 // An address that is not one plain mailbox is left out, and the line says so:
 // the form takes anything shaped like one.
 func TestAnAddressThatIsNotPlainIsLeftOut(t *testing.T) {
-	for _, typed := range []string{"https://example.test/@x", "example.test/pay@example.test", "a<b@example.test", "ada@example", "ada@[192.0.2.1]", `"ada"@example.test`, "ada@example.test,x"} {
+	for _, typed := range []string{"https://example.test/@x", "example.test/pay@example.test", "a<b@example.test", "ada@example", "ada@[192.0.2.1]", `"ada"@example.test`, "ada@example.test,x", "ada..b@example.test",
+		// An invisible or turning mark shows another address than the one it is.
+		"\u202etset.elpmaxe@example.test", "a\u200bda@example.test", "ada\u00a0b@example.test", "ada@\u202eexample.test",
+		// And whatever ends a web address leaves one before it.
+		"example.test\u2764x@example.test", "example.test\uff0fx@example.test", "example.test\u3002x@example.test", "example.test?x@example.test", "example.test#x@example.test",
+		// A mail reader that does not know a mailbox for one links its domain alone.
+		"ada\ufe0f@example.test", "cafe\u0301@example.test", "_+@example.test", "ada@\ufe0fexample.test"} {
 		_, text := receivedNotice(anApplication("applicantEmail", typed))
 		if got := lineOf(t, text, "Email"); got != "left out, because it is not a plain address" {
 			t.Errorf("%q reads %q", typed, got)
 		}
 	}
-	for _, typed := range []string{"ada@example.test", "Ada.Example+shop@mail.example.test", "ada_o'example@example.co.test"} {
+	for _, typed := range []string{"ada@example.test", "Ada.Example+shop@mail.example.test", "ada_o'example@example.co.test", "a&b-c1@example.test",
+		"\u00e1da@m\u00fcller.test", "ada@\u0921\u0947\u091f\u093e.\u092d\u093e\u0930\u0924"} {
 		_, text := receivedNotice(anApplication("applicantEmail", typed))
 		if got := lineOf(t, text, "Email"); got != typed {
 			t.Errorf("%q reads %q", typed, got)

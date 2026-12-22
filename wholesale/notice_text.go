@@ -28,11 +28,12 @@ func receivedNotice(app map[string]any) (subject, text string) {
 		"and a reply to this message does not reach them.\n"
 }
 
-// webAddress is what a mail reader could make a link of: a scheme, or a name
-// followed by a dot, or one of the three marks that browsers read as a dot, and
-// a second name. It takes "J.Example" too, which loses a notice little: the
-// application's id leads to the name.
-var webAddress = regexp.MustCompile(`://|[\p{L}\p{N}-]+[.\x{3002}\x{ff0e}\x{ff61}]\p{L}{2,}`)
+// webAddress is what a mail reader could make a link of: a scheme with something
+// after its colon, narrow or wide, or two names with a dot between them, or one
+// of the three marks that browsers read as a dot. Vowel signs and symbols are
+// parts of a name as letters are. It takes "J.Example" and "Re:Example" too,
+// which loses a notice little: the application's id leads to the name.
+var webAddress = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]*[:\x{ff1a}]\S|\S[.\x{3002}\x{ff0e}\x{ff61}][\p{L}\p{M}\p{S}]{2,}`)
 
 // typedText is a typed value as a notice shows it: on one line and in its own
 // order, since a line break, a control character and an invisible or turning
