@@ -41,6 +41,9 @@ type SendError struct {
 	// decides the delivery. Like any answer that is not NotAccepted, the earlier
 	// one may have been accepted.
 	HeldEarlier bool
+	// Unreached reports that no connection to the provider was made, so nothing
+	// of the message left the instance.
+	Unreached bool
 	// Detail is the provider's own message, truncated by the caller
 	// before it is persisted.
 	Detail string

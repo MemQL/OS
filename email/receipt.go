@@ -27,22 +27,23 @@ type acsOperation struct {
 	// Refusal is what kind of refusal Azure's answer to the latest POST was, as
 	// the receipt recorded it when it marked itself rejected or throttled:
 	// "client" (a 4xx other than 408, 409 and 429: the request itself was
-	// refused), "throttle" (429) or "server" (5xx, which can follow a request
-	// Azure took). Empty for an answer of neither kind and on a receipt written
-	// before refusals had a class. A new submission clears it, but a later change
-	// of status can leave it in place, so it is read only together with a refused
-	// status (acsTookNothing).
+	// refused), "throttle" (429), "unreached" (no connection was made, so there
+	// is no answer) or "server" (5xx, which can follow a request Azure took).
+	// Empty for any other answer and on a receipt written before refusals had a
+	// class. A new submission clears it, but a later change of status can leave
+	// it in place, so it is read only together with a refused status
+	// (acsTookNothing).
 	Refusal        string               `json:",omitempty"`
 	DeliveryStatus string               `json:",omitempty"`
 	DeliveryAt     time.Time            `json:",omitzero"`
 	DeliveryEvents map[string]time.Time `json:",omitempty"`
 	// Untaken is the proof that EVERY POST made under the receipt's current
 	// Operation-Id provably took nothing. Minting an id sets it (nothing has been
-	// posted under it); a client refusal or a throttle keeps it; any other outcome
-	// clears it for good, until the next id: an acceptance, a server error, a
-	// timeout or lost answer, a 409, anything learned or concluded from Azure's
-	// record of the operation (notfound included). A receipt written before the
-	// proof existed reads as not proven.
+	// posted under it); a client refusal, a throttle or no connection keeps it;
+	// any other outcome clears it for good, until the next id: an acceptance, a
+	// server error, a timeout or lost answer, a 409, anything learned or concluded
+	// from Azure's record of the operation (notfound included). A receipt written
+	// before the proof existed reads as not proven.
 	Untaken bool `json:",omitempty"`
 	// HeldSubmittedAt is when the submission Azure holds under the id was made,
 	// once a later POST under the same id drew a 409 (Azure holds an earlier
@@ -124,14 +125,16 @@ func withACSMessage(ctx context.Context, message Message, sender string) context
 
 // refusalClass is what kind of refusal Azure's answer was, as a receipt records it
 // (acsOperation.Refusal): "client" for a 4xx that refused the request itself (any
-// but 408, 409 and 429), "throttle" for a 429, "server" for a 5xx. "" for any
-// other answer.
+// but 408, 409 and 429), "throttle" for a 429, "unreached" for no connection,
+// "server" for a 5xx. "" for any other answer.
 func refusalClass(err error) string {
 	var se *SendError
 	if !errors.As(err, &se) {
 		return ""
 	}
 	switch code := se.StatusCode; {
+	case se.Unreached:
+		return "unreached"
 	case code == http.StatusTooManyRequests:
 		return "throttle"
 	case code >= 500:
@@ -143,12 +146,13 @@ func refusalClass(err error) string {
 }
 
 // acsTookNothing says whether a receipt's latest answer proves Azure took nothing
-// from that POST: it refused the request itself, or throttled it. A server error
-// can follow a request Azure took, and a receipt that recorded no class (written
-// before refusals had one) proves nothing either way. Whether every earlier POST
-// under the id took nothing too is acsOperation.Untaken.
+// from that POST: it refused the request itself, throttled it, or was never
+// reached. A server error can follow a request Azure took, and a receipt that
+// recorded no class (written before refusals had one) proves nothing either way.
+// Whether every earlier POST under the id took nothing too is
+// acsOperation.Untaken.
 func acsTookNothing(op acsOperation) bool {
-	return op.Status == "rejected" && op.Refusal == "client" || op.Status == "throttled" && op.Refusal == "throttle"
+	return op.Status == "rejected" && (op.Refusal == "client" || op.Refusal == "unreached") || op.Status == "throttled" && op.Refusal == "throttle"
 }
 
 // acsMaySubmitAgain says whether a delivery whose receipt has this status was

@@ -11,10 +11,12 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptrace"
 	"net/mail"
 	"net/url"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/MemQL/Engine/component/memql"
@@ -131,6 +133,13 @@ func (s *ACSSender) Send(ctx context.Context, msg Message, as SendAs) error {
 }
 
 func (s *ACSSender) post(ctx context.Context, operationID string, body []byte) error {
+	// A transport says when it looks for a connection and, before it writes the
+	// request, when it has one. One that looked and never had one submitted nothing.
+	var looked, had atomic.Bool
+	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+		GetConn: func(string) { looked.Store(true) },
+		GotConn: func(httptrace.GotConnInfo) { had.Store(true) },
+	})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
 		s.cfg.Endpoint+"/emails:send?api-version="+acsEmailAPIVersion, bytes.NewReader(body))
 	if err != nil {
@@ -139,6 +148,9 @@ func (s *ACSSender) post(ctx context.Context, operationID string, body []byte) e
 	req.Header.Set("Operation-Id", operationID)
 	s.sign(req, body)
 	response, err := s.client.Do(req)
+	if err != nil && looked.Load() && !had.Load() {
+		return &SendError{NotAccepted: true, Unreached: true, Detail: "Azure could not be reached; nothing was submitted"}
+	}
 	if err != nil {
 		// A lost response can follow acceptance. Blindly retrying the POST
 		// duplicates mail. Leave this delivery for explicit reconciliation.
@@ -450,7 +462,7 @@ func (s *ACSSender) submitOnce(ctx context.Context, account, intent string, body
 		}
 		op.Status, op.NextPollAt, op.Refusal = "throttled", s.now().UTC().Add(wait), refusalClass(sendErr)
 	case IsNotAccepted(sendErr):
-		op.Status, op.Detail, op.Refusal = "rejected", "Azure refused this send request.", refusalClass(sendErr)
+		op.Status, op.Detail, op.Refusal = "rejected", "Azure did not take this send request.", refusalClass(sendErr)
 	default:
 		op.Status, op.Detail = "unknown", "Azure has not confirmed whether it accepted this message. It is not submitted again unless Azure has no record of it."
 		if HeldEarlier(sendErr) && found && op.ID == earlier.ID {

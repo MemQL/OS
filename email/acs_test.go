@@ -9,7 +9,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
@@ -512,6 +514,7 @@ func TestAReceiptOfAnotherAccountReadsAsMissing(t *testing.T) {
 // the same id does not undo that: the id is kept, so that submission is matched by
 // it and the person gets at most one message.
 func TestAnOperationIdIsRenewedOnlyWhileEveryPOSTUnderItTookNothing(t *testing.T) {
+	down := noConnection(t)["nobody listens"]
 	answer := func(code int) *http.Response {
 		header := http.Header{}
 		if code == http.StatusTooManyRequests {
@@ -524,7 +527,7 @@ func TestAnOperationIdIsRenewedOnlyWhileEveryPOSTUnderItTookNothing(t *testing.T
 		// seed is the status of a receipt already there, written before refusals
 		// had a class or a proof; "" for none, the chain's first POST making it.
 		seed  string
-		chain []int // Azure's answers to the unchanged message, in order
+		chain []int // Azure's answers to the unchanged message, in order; 0 for none, no connection being made
 		fresh bool  // whether the revised message then gets a fresh id
 	}{
 		{"504 then 429", "", []int{504, 429}, false},
@@ -535,6 +538,9 @@ func TestAnOperationIdIsRenewedOnlyWhileEveryPOSTUnderItTookNothing(t *testing.T
 		{"400", "", []int{400}, true},
 		{"400 then 429", "", []int{400, 429}, true},
 		{"429", "", []int{429}, true},
+		{"unreached", "", []int{0}, true},
+		{"unreached then 400", "", []int{0, 400}, true},
+		{"504 then unreached", "", []int{504, 0}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := acsFixture(t)
@@ -551,6 +557,9 @@ func TestAnOperationIdIsRenewedOnlyWhileEveryPOSTUnderItTookNothing(t *testing.T
 				posted = append(posted, r.Header.Get("Operation-Id"))
 				code := answers[0]
 				answers = answers[1:]
+				if code == 0 {
+					return down.RoundTrip(r)
+				}
 				return answer(code), nil
 			})
 			clock := s.now()
@@ -610,6 +619,112 @@ func TestAnAmbiguousAnswerIsNeverSubmittedAgain(t *testing.T) {
 				t.Fatalf("the outcome of an ambiguous submission is %v (%v), want unknown", outcome, err)
 			}
 		})
+	}
+}
+
+// noConnection are the networks Azure cannot be reached on, by what goes wrong
+// before a request has a connection to go out on.
+func noConnection(t *testing.T) map[string]http.RoundTripper {
+	t.Helper()
+	listen := func() net.Listener {
+		l, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { l.Close() })
+		return l
+	}
+	nobody, mute := listen(), listen()
+	nobody.Close()
+	go func() { // answers, and hangs up before the handshake
+		for {
+			conn, err := mute.Accept()
+			if err != nil {
+				return
+			}
+			conn.Close()
+		}
+	}()
+	nameless := &net.Dialer{Resolver: &net.Resolver{PreferGo: true, Dial: func(context.Context, string, string) (net.Conn, error) {
+		return nil, errors.New("no name server answers")
+	}}}
+	to := func(l net.Listener) *http.Transport {
+		return &http.Transport{DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+			return new(net.Dialer).DialContext(ctx, network, l.Addr().String())
+		}}
+	}
+	return map[string]http.RoundTripper{
+		"nobody listens":      to(nobody),
+		"the handshake fails": to(mute),
+		"no name resolves":    &http.Transport{DialContext: nameless.DialContext},
+		"nobody ever answers": &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) { <-ctx.Done(); return nil, ctx.Err() }},
+	}
+}
+
+// TestASendThatNeverReachedAzureGoesAgain: with no connection made, nothing was
+// submitted. The delivery is refused as not accepted and not for good, and goes
+// once when Azure can be reached.
+func TestASendThatNeverReachedAzureGoesAgain(t *testing.T) {
+	for name, down := range noConnection(t) {
+		t.Run(name, func(t *testing.T) {
+			s := acsFixture(t)
+			s.client.Transport, s.client.Timeout = down, 100*time.Millisecond
+			msg := Message{IntentID: "campaign-single:unreached", To: "reader@example.test", Subject: "Hello", TextBody: "Hello"}
+			as := SendAs{AccountID: "client", Address: "news@client.test"}
+			err := s.Send(context.Background(), msg, as)
+			if _, throttled := IsThrottled(err); !IsNotAccepted(err) || IsPermanent(err) || throttled {
+				t.Fatalf("a send that never reached Azure reads as %v, want it not accepted, and not for good", err)
+			}
+			if outcome, err := s.DeliveryOutcome(context.Background(), msg, as); err != nil || outcome != OutcomeNotAccepted {
+				t.Fatalf("its outcome is %v (%v), want not accepted", outcome, err)
+			}
+			posts := 0
+			s.client.Transport = acsRoundTrip(func(*http.Request) (*http.Response, error) {
+				posts++
+				return &http.Response{StatusCode: 202, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("{}"))}, nil
+			})
+			for range 2 {
+				if err := s.Send(context.Background(), msg, as); err != nil {
+					t.Fatalf("the send once Azure can be reached: %v", err)
+				}
+			}
+			if posts != 1 {
+				t.Fatalf("Azure got the message %d times, want once", posts)
+			}
+		})
+	}
+}
+
+// TestAConnectionLostAfterItWasMadeIsInDoubt: Azure read the request before the
+// connection went, so it may have taken the message.
+func TestAConnectionLostAfterItWasMadeIsInDoubt(t *testing.T) {
+	azure := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		conn, _, err := w.(http.Hijacker).Hijack()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		// Cut beneath TLS and at once, so the caller reads a reset.
+		cut := conn.(interface{ NetConn() net.Conn }).NetConn().(*net.TCPConn)
+		_ = cut.SetLinger(0)
+		cut.Close()
+	}))
+	defer azure.Close()
+	transport := azure.Client().Transport.(*http.Transport).Clone()
+	transport.TLSClientConfig.ServerName = "example.com" // the test certificate's
+	transport.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, network, azure.Listener.Addr().String())
+	}
+	s := acsFixture(t)
+	s.client.Transport = transport
+	msg := Message{IntentID: "campaign-single:lost", To: "reader@example.test", Subject: "Hello", TextBody: "Hello"}
+	as := SendAs{AccountID: "client", Address: "news@client.test"}
+	if err := s.Send(context.Background(), msg, as); err == nil || IsNotAccepted(err) || !IsPermanent(err) {
+		t.Fatalf("a connection lost after the request reads as %v, want it in doubt", err)
+	}
+	if outcome, err := s.DeliveryOutcome(context.Background(), msg, as); err != nil || outcome != OutcomeUnknown {
+		t.Fatalf("its outcome is %v (%v), want unknown", outcome, err)
 	}
 }
 
@@ -676,7 +791,8 @@ func TestAzureHavingNoRecordOfASendLetsItGoAgain(t *testing.T) {
 	}
 }
 
-// acsAnswer is how Azure answers a POST: its status and its Retry-After.
+// acsAnswer is how Azure answers a POST: its status and its Retry-After. The
+// zero answer is none, no connection being made.
 type acsAnswer struct {
 	code       int
 	retryAfter string
@@ -699,13 +815,16 @@ func leftAt(t *testing.T, msg Message, seed string, chain ...acsAnswer) (*ACSSen
 		ops.rows = map[string]acsOperation{operationKey("client", msg.IntentID): {ID: "12345678-1234-1234-1234-123456789012", AccountID: "client", Endpoint: s.cfg.Endpoint, Digest: "the earlier message", Intent: msg.IntentID, Status: seed, SubmittedAt: s.now().Add(-time.Hour)}}
 	}
 	log := &[]acsRequest{}
-	answers := chain
+	answers, down := chain, noConnection(t)["nobody listens"]
 	s.client.Transport = acsRoundTrip(func(r *http.Request) (*http.Response, error) {
-		*log = append(*log, acsRequest{r.Method, r.URL.Host, r.Header.Get("Operation-Id")})
 		answer := acsAnswer{code: http.StatusAccepted}
 		if len(answers) > 0 {
 			answer, answers = answers[0], answers[1:]
 		}
+		if answer == (acsAnswer{}) {
+			return down.RoundTrip(r)
+		}
+		*log = append(*log, acsRequest{r.Method, r.URL.Host, r.Header.Get("Operation-Id")})
 		return &http.Response{StatusCode: answer.code, Header: http.Header{"Retry-After": []string{answer.retryAfter}}, Body: io.NopCloser(strings.NewReader("{}"))}, nil
 	})
 	clock := s.now()
@@ -753,6 +872,7 @@ func TestASendInDoubtIsNotSentToAnotherResource(t *testing.T) {
 		{"after a server error that named a wait (503)", "", []acsAnswer{{503, "15"}}},
 		{"after Azure had no record of it (notfound)", "notfound", nil},
 		{"after a client refusal that followed a server error (504, then 400)", "", []acsAnswer{{504, ""}, {400, ""}}},
+		{"after no connection that followed a server error (504, then none)", "", []acsAnswer{{504, ""}, {}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			msg := Message{IntentID: "campaign-single:moved", To: "reader@example.test", Subject: "Hello", TextBody: "Hello"}
@@ -802,6 +922,7 @@ func TestASendThatTookNothingGoesToAnotherResource(t *testing.T) {
 	}{
 		{"after a client refusal (400)", "", []acsAnswer{{400, ""}}, false},
 		{"after a throttle (429)", "", []acsAnswer{{429, "15"}}, false},
+		{"after no connection was made", "", []acsAnswer{{}}, false},
 		{"after Azure recorded it failed", "failed", nil, true},
 		{"after Azure recorded it canceled", "canceled", nil, true},
 	} {
