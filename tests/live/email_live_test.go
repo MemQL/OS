@@ -67,8 +67,8 @@ type endToEndACS struct {
 
 // sentMail is one message endToEndACS kept, as its POST carried it.
 type sentMail struct {
-	To, Subject, Text, HTML string
-	Headers                 map[string]string
+	From, To, Subject, Text, HTML string
+	Headers                       map[string]string
 }
 
 func (f *endToEndACS) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -93,7 +93,8 @@ func (f *endToEndACS) RoundTrip(r *http.Request) (*http.Response, error) {
 		return fakeAnswer(r, http.StatusBadRequest, `{"error":{"code":"BadRequest","message":"Request body validation error. See property 'content'"}}`), nil
 	case r.Method == http.MethodPost && r.URL.Path == "/emails:send":
 		var sent struct {
-			Recipients struct {
+			SenderAddress string `json:"senderAddress"`
+			Recipients    struct {
 				To []struct{ Address string } `json:"to"`
 			} `json:"recipients"`
 			Content struct {
@@ -104,7 +105,7 @@ func (f *endToEndACS) RoundTrip(r *http.Request) (*http.Response, error) {
 			Headers map[string]string `json:"headers"`
 		}
 		_ = json.Unmarshal(body, &sent)
-		m := sentMail{Subject: sent.Content.Subject, Text: sent.Content.PlainText, HTML: sent.Content.HTML, Headers: sent.Headers}
+		m := sentMail{From: sent.SenderAddress, Subject: sent.Content.Subject, Text: sent.Content.PlainText, HTML: sent.Content.HTML, Headers: sent.Headers}
 		if len(sent.Recipients.To) > 0 {
 			m.To = sent.Recipients.To[0].Address
 		}

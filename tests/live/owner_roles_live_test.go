@@ -187,25 +187,7 @@ func TestOwnerRolesLive(t *testing.T) {
 		others[role], before[role] = p, refusals("the "+role, p)
 	}
 
-	// The command gives the owner both roles, and a sign-in node takes over
-	// that sends its own letters and has no claim mailbox.
-	for name, value := range map[string]string{
-		"MEMQL_NODE_TYPE":                            "identity",
-		"MEMQL_DEPLOY_PROVIDER":                      "kubernetes",
-		"MEMQL_IDENTITY_MX_VALIDATION_ENABLED":       "false",
-		"MEMQL_IDENTITY_BOOTSTRAP_REGISTRATION_MODE": "invite_only",
-		"MEMQL_IDENTITY_BROWSER_PROVIDER":            "email",
-		"MEMQL_IDENTITY_BROWSER_ORIGIN":              shellOrigin,
-		"MEMQL_IDENTITY_BROWSER_FROM":                "login@example.test",
-		"MEMQL_IDENTITY_BROWSER_ACS_ENDPOINT":        endpoint,
-	} {
-		t.Setenv(name, value)
-	}
-	if out, err := exec.CommandContext(ctx, "bin/os-identity", "owner-roles", "separate").CombinedOutput(); err != nil {
-		t.Fatalf("owner-roles separate: %v\n%s", err, out)
-	}
-	t.Setenv("MEMQL_IDENTITY_FIRST_OWNER", "invitation")
-	_, hosted, _ := startSourceTestNode(t, ctx, "identity")
+	hosted := separateOwnerRoles(t, ctx, endpoint)
 	again := func(p *livePerson) {
 		t.Helper()
 		p.signIn(t, ctx, hosted, "owners")
@@ -215,62 +197,16 @@ func TestOwnerRolesLive(t *testing.T) {
 	asks(both, "one person with both roles", owner)
 	applies("before")
 
-	// Settings · Ownership: each step is asked for, then confirmed with a passkey.
-	confirms := func(p *livePerson, request map[string]any) {
-		t.Helper()
-		send := func() []byte {
-			t.Helper()
-			page := pageRequest{method: http.MethodPost, address: hosted, host: identityHost, path: "/auth/ownership", origin: shellOrigin, body: request}
-			if p.token != "" {
-				page.authorization = "Bearer " + p.token
-			}
-			a := page.send(t, ctx)
-			if a.status != http.StatusOK {
-				t.Fatalf("%s: %s", request["action"], said(a))
-			}
-			return a.body
-		}
-		var asked struct {
-			Challenge string
-			Create    bool
-			Options   struct {
-				PublicKey struct {
-					Challenge string
-					User      struct{ ID string }
-				}
-			}
-		}
-		mustJSON(t, send(), &asked)
-		request["challenge"] = asked.Challenge
-		p.passkey.origin, p.passkey.rp = shellOrigin, identityHost
-		if key := asked.Options.PublicKey; asked.Create {
-			handle, err := base64.RawURLEncoding.DecodeString(key.User.ID)
-			if err != nil {
-				t.Fatal(err)
-			}
-			p.handle = string(handle)
-			request["credential"] = p.passkey.create(t, key.Challenge)
-		} else {
-			request["credential"] = p.passkey.assert(t, key.Challenge, p.handle)
-		}
-		send()
-		p.passkey.origin, p.passkey.rp = liveOrigin, ""
-	}
 	hands := func(from, to *livePerson, email, name string) {
 		t.Helper()
-		confirms(from, map[string]any{"action": "invite", "scope": "organization", "email": email})
-		var letter string
-		select {
-		case letter = <-m.mail:
-		case <-time.After(12 * time.Second):
-			t.Fatal("no invitation arrived")
-		}
-		_, link, _ := strings.Cut(letter, shellOrigin+"/identity/setup#handoff=")
-		proof, _, _ := strings.Cut(link, "\n")
-		if !strings.Contains(letter, "You are invited to become Organization Owner on os.test.") || len(proof) != 43 {
-			t.Fatal("the letter is not an invitation")
-		}
-		confirms(to, map[string]any{"action": "accept", "proof": proof, "name": name})
+		handOrganizationOver(t, ctx, hosted, from, to, email, name, func() string {
+			select {
+			case letter := <-m.mail:
+				return letter
+			case <-time.After(12 * time.Second):
+				return ""
+			}
+		})
 		again(to)
 	}
 	next := &livePerson{passkey: newPasskey(t, liveOrigin)}
@@ -311,4 +247,90 @@ func TestOwnerRolesLive(t *testing.T) {
 		}
 	}
 	gives(developer, "admin")
+}
+
+// separateOwnerRoles gives the instance's owner both roles by the command, and
+// starts a sign-in node to take over that sends its own letters through the
+// mail service at endpoint and has no claim mailbox. It answers that node's
+// address.
+func separateOwnerRoles(t *testing.T, ctx context.Context, endpoint string) string {
+	t.Helper()
+	for name, value := range map[string]string{
+		"MEMQL_NODE_TYPE":                            "identity",
+		"MEMQL_DEPLOY_PROVIDER":                      "kubernetes",
+		"MEMQL_IDENTITY_MX_VALIDATION_ENABLED":       "false",
+		"MEMQL_IDENTITY_BOOTSTRAP_REGISTRATION_MODE": "invite_only",
+		"MEMQL_IDENTITY_BROWSER_PROVIDER":            "email",
+		"MEMQL_IDENTITY_BROWSER_ORIGIN":              shellOrigin,
+		"MEMQL_IDENTITY_BROWSER_FROM":                "login@example.test",
+		"MEMQL_IDENTITY_BROWSER_ACS_ENDPOINT":        endpoint,
+	} {
+		t.Setenv(name, value)
+	}
+	if out, err := exec.CommandContext(ctx, "bin/os-identity", "owner-roles", "separate").CombinedOutput(); err != nil {
+		t.Fatalf("owner-roles separate: %v\n%s", err, out)
+	}
+	t.Setenv("MEMQL_IDENTITY_FIRST_OWNER", "invitation")
+	_, hosted, _ := startSourceTestNode(t, ctx, "identity")
+	return hosted
+}
+
+// confirms takes one step of Settings · Ownership at the sign-in node at
+// hosted: it is asked for, then confirmed with the person's passkey.
+func (p *livePerson) confirms(t *testing.T, ctx context.Context, hosted string, request map[string]any) {
+	t.Helper()
+	send := func() []byte {
+		t.Helper()
+		page := pageRequest{method: http.MethodPost, address: hosted, host: identityHost, path: "/auth/ownership", origin: shellOrigin, body: request}
+		if p.token != "" {
+			page.authorization = "Bearer " + p.token
+		}
+		a := page.send(t, ctx)
+		if a.status != http.StatusOK {
+			t.Fatalf("%s: %s", request["action"], said(a))
+		}
+		return a.body
+	}
+	var asked struct {
+		Challenge string
+		Create    bool
+		Options   struct {
+			PublicKey struct {
+				Challenge string
+				User      struct{ ID string }
+			}
+		}
+	}
+	mustJSON(t, send(), &asked)
+	request["challenge"] = asked.Challenge
+	p.passkey.origin, p.passkey.rp = shellOrigin, identityHost
+	if key := asked.Options.PublicKey; asked.Create {
+		handle, err := base64.RawURLEncoding.DecodeString(key.User.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.handle = string(handle)
+		request["credential"] = p.passkey.create(t, key.Challenge)
+	} else {
+		request["credential"] = p.passkey.assert(t, key.Challenge, p.handle)
+	}
+	send()
+	p.passkey.origin, p.passkey.rp = liveOrigin, ""
+}
+
+// handOrganizationOver has from invite to, by their email, to own the
+// organization, and to accept. letter waits for the invitation; "" is none.
+func handOrganizationOver(t *testing.T, ctx context.Context, hosted string, from, to *livePerson, email, name string, letter func() string) {
+	t.Helper()
+	from.confirms(t, ctx, hosted, map[string]any{"action": "invite", "scope": "organization", "email": email})
+	text := letter()
+	if text == "" {
+		t.Fatal("no invitation arrived")
+	}
+	_, link, _ := strings.Cut(text, shellOrigin+"/identity/setup#handoff=")
+	proof, _, _ := strings.Cut(link, "\n")
+	if !strings.Contains(text, "You are invited to become Organization Owner on "+strings.TrimPrefix(shellOrigin, "https://")+".") || len(proof) != 43 {
+		t.Fatal("the letter is not an invitation")
+	}
+	to.confirms(t, ctx, hosted, map[string]any{"action": "accept", "proof": proof, "name": name})
 }
