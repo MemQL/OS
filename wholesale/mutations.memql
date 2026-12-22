@@ -28,7 +28,7 @@ mutation application createApplicationRow {
   }
 }
 
-@description("Write a store's one settings row, at the store's bare id. Run by wholesaleSetSettings alone; an existing row keeps its owner, its account and, unless the set-up names them, its declared fields.")
+@description("Write a store's one settings row, at the store's bare id. Run by wholesaleSetSettings alone; an existing row keeps its owner, its account and, unless the set-up names them, its declared fields and its team's address and sender.")
 @serverOnly
 @actor
 mutation wholesaleSettings setWholesaleSettingsRow {
@@ -40,9 +40,11 @@ mutation wholesaleSettings setWholesaleSettingsRow {
     accountId         string
     applicationsOpen  bool!
     applicationFields  array
+    teamEmail         string
+    teamSenderId      string
   }
   insert {
-    accept { ownerUserId, storeId, siteId, accountId, applicationsOpen, applicationFields }
+    accept { ownerUserId, storeId, siteId, accountId, applicationsOpen, applicationFields, teamEmail, teamSenderId }
     stamp {
       id: args.settingsId
     }

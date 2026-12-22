@@ -24,7 +24,7 @@ concept application {
   sealedFingerprints  object  @description("What a listing shows of each sealed value, by field name: its last four characters, or ... alone for a short one.")
 }
 
-@description("A store's wholesale settings: whether it takes applications, the fields its application declares beyond its own, and the site, owner and account its program belongs to. One row per store, at the store's bare id. Set by the cluster's operators.")
+@description("A store's wholesale settings: whether it takes applications, the fields its application declares beyond its own, where its team is told of a new one, and the site, owner and account its program belongs to. One row per store, at the store's bare id. Set by the cluster's operators.")
 @serverWritten
 @rowAuthz(owner="ownerUserId", clusterOwner, account="accountId")
 @belongsTo(account, stated)
@@ -35,6 +35,8 @@ concept wholesaleSettings {
   accountId         string   @description("The account of that site; canonical. A store takes applications only through a site of this account.")
   applicationsOpen  bool!    @description("Whether the store takes applications. Absent settings take none.")
   applicationFields  []object  @description("The fields the store's application declares beyond its own, in the form os-deploy reads them in: name, required, maxLength, enum, numeric, minimum, maximum, format and sealed.")
+  teamEmail         string   @description("The address the store's team is told of each new application at. Empty: nobody is told.")
+  teamSenderId      string   @description("The sending identity those notices go out as, an active one of this account with another address; bare. Set and cleared with teamEmail.")
 }
 
 @description("A merchant decision on an application. The server appends each decision to a distinct position.")

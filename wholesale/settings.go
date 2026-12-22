@@ -1,18 +1,22 @@
 package wholesale
 
 // settings.go -- setting a store up: opening or closing its applications,
-// through the site its program belongs to, and the fields it declares.
+// through the site its program belongs to, the fields it declares and where
+// its team is told of a new application.
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"net/mail"
+	"regexp"
 	"strings"
 	"time"
 
 	"github.com/MemQL/Engine/component/auth"
 	memorynodes "github.com/MemQL/Engine/component/database/memory-nodes"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/email"
 	"github.com/MemQL/OS/wholesale/fields"
 )
 
@@ -25,8 +29,9 @@ const (
 	AnotherOwnerSentence = "That site belongs to another owner than this store's wholesale program."
 	// SettingsWrittenLine is the line every settings write leaves once it is
 	// written: the store, the site, who wrote, whether the store takes
-	// applications, the names of the fields it seals and whether its declared
-	// fields changed. It never carries a value.
+	// applications, the names of the fields it seals, whether its declared
+	// fields changed and whether its team is told of applications. It never
+	// carries a value, nor the team's address.
 	SettingsWrittenLine = "wholesale: a store's settings were written"
 )
 
@@ -69,6 +74,10 @@ func (p *Provider) setSettings(ctx context.Context, args map[string]any, _ int) 
 			return nil, fmt.Errorf("wholesale: the declared fields are refused: %w", err)
 		}
 		declared = fields.Values(decl)
+	}
+	told, err := namedTeam(args)
+	if err != nil {
+		return nil, err
 	}
 	site, err := p.siteServingStore(ctx, trimmed(args["siteId"]), storeID)
 	if err != nil {
@@ -113,6 +122,13 @@ func (p *Provider) setSettings(ctx context.Context, args map[string]any, _ int) 
 			owner = held
 		}
 	}
+	team := teamOf(existing)
+	if told != nil {
+		team = *told
+		if err := p.mayTell(ctx, account, team); err != nil {
+			return nil, err
+		}
+	}
 	// Fenced on what it read: an existing row on its version, an absent row
 	// on its absence. A write that lands between the read and this one is not
 	// overwritten; the set-up is refused, and the operator reloads.
@@ -123,6 +139,10 @@ func (p *Provider) setSettings(ctx context.Context, args map[string]any, _ int) 
 		"siteId":           siteID,
 		"accountId":        account,
 		"applicationsOpen": open,
+		// Both always, "" for none: a field a write leaves out keeps its
+		// stored value.
+		"teamEmail":    team.address,
+		"teamSenderId": team.senderID,
 	}
 	switch {
 	case named:
@@ -152,7 +172,8 @@ func (p *Provider) setSettings(ctx context.Context, args map[string]any, _ int) 
 		by = userRef(ac.UserId)
 	}
 	p.log().Info(SettingsWrittenLine, "component", "wholesale", "storeId", storeID, "siteId", siteID, "by", by,
-		"applicationsOpen", open, "sealedFields", sealedNames(row["applicationFields"]), "fieldsChanged", changed)
+		"applicationsOpen", open, "sealedFields", sealedNames(row["applicationFields"]), "fieldsChanged", changed,
+		"teamNotices", team.address != "")
 	return receipt("wholesale:settings:written", map[string]any{
 		"settingsId":       storeID,
 		"storeId":          storeID,
@@ -160,6 +181,76 @@ func (p *Provider) setSettings(ctx context.Context, args map[string]any, _ int) 
 		"accountId":        account,
 		"applicationsOpen": open,
 	})
+}
+
+// storeTeam is where a store's team is told of a new application, and the
+// sending identity the notice goes out as, by its bare id. Both are empty when
+// nobody is told.
+type storeTeam struct{ address, senderID string }
+
+// teamOf is what a settings row holds of it.
+func teamOf(settings map[string]any) storeTeam {
+	return storeTeam{trimmed(settings["teamEmail"]), bareID(trimmed(settings["teamSenderId"]))}
+}
+
+// namedTeam is what a set-up names of it, or nil when it names neither, which
+// keeps what the row holds. The two are set together, and an empty address
+// clears both. No refusal repeats the address.
+func namedTeam(args map[string]any) (*storeTeam, error) {
+	if args["teamEmail"] == nil && args["teamSenderId"] == nil {
+		return nil, nil
+	}
+	team := teamOf(args)
+	if (team.address == "") != (team.senderID == "") {
+		return nil, errors.New("wholesale: teamEmail and teamSenderId are set together: the address the store's team is told at " +
+			"and the sender its notices go out as; an empty teamEmail alone clears both")
+	}
+	if team.address != "" && !plainMailbox(team.address) {
+		return nil, errors.New("wholesale: teamEmail is not one plain email address")
+	}
+	return &team, nil
+}
+
+// mayTell refuses a team no notice could reach: its sender is an active one of
+// the store's organization, with another address than the team's.
+func (p *Provider) mayTell(ctx context.Context, account string, team storeTeam) error {
+	if team.address == "" {
+		return nil
+	}
+	as, ok, err := p.noticeSender(checks(ctx), account, team.senderID)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return fmt.Errorf("wholesale: teamSenderId %q is no active sender of the store's organization", team.senderID)
+	}
+	if sameAddress(as.Address, team.address) {
+		return errors.New("wholesale: a notice goes out from another address than the one it goes to; name another sender")
+	}
+	return nil
+}
+
+// noticeSender is the mailbox an organization's notices go out as, read under
+// ctx, and whether they may: the sending identity is there, is that
+// organization's and is not turned off.
+func (p *Provider) noticeSender(ctx context.Context, account, senderID string) (email.SendAs, bool, error) {
+	row, err := p.one(ctx, "senderIdentityById", map[string]any{"senderIdentityId": senderID})
+	if err != nil || row == nil {
+		return email.SendAs{}, false, err
+	}
+	as := email.SendAs{AccountID: bareID(account), Address: trimmed(row["address"]), FromName: trimmed(row["fromName"])}
+	return as, bareID(trimmed(row["accountId"])) == as.AccountID && trimmed(row["status"]) != "disabled", nil
+}
+
+// mailboxShape is a mailbox at a named domain with no slash in it: with one, a
+// mail reader can take an address for a link.
+var mailboxShape = regexp.MustCompile(`^[^/]+@[\p{L}\p{N}-]+(\.[\p{L}\p{N}-]+)+$`)
+
+// plainMailbox reports whether an address is one bare mailbox, with no name,
+// comment, quoting or second address.
+func plainMailbox(address string) bool {
+	parsed, err := mail.ParseAddress(address)
+	return err == nil && parsed.Address == address && mailboxShape.MatchString(address)
 }
 
 // mayReveal asks, before the write, what the app's guard asks of a change of

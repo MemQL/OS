@@ -50,7 +50,7 @@ func TestWholesaleContracts(t *testing.T) {
 		`@requiresCapability("execute", "app:wholesale/manage")`}; !slices.Equal(annotations, want) {
 		t.Errorf("wholesaleSetSettings is annotated %v, want %v", annotations, want)
 	}
-	if want := []string{"storeId string!", "siteId string!", "applicationsOpen bool!", "fields array"}; !slices.Equal(args, want) {
+	if want := []string{"storeId string!", "siteId string!", "applicationsOpen bool!", "fields array", "teamEmail string", "teamSenderId string"}; !slices.Equal(args, want) {
 		t.Errorf("wholesaleSetSettings takes %v, want %v", args, want)
 	}
 
@@ -71,12 +71,19 @@ func TestWholesaleContracts(t *testing.T) {
 			t.Errorf("concept application does not hold %q", field)
 		}
 	}
-	if _, held := appDecl(t, "wholesale", "concepts", "concept wholesaleSettings"); !slices.Contains(held, "applicationFields []object") {
-		t.Error("concept wholesaleSettings does not hold applicationFields []object")
+	_, held = appDecl(t, "wholesale", "concepts", "concept wholesaleSettings")
+	for _, field := range []string{"applicationFields []object", "teamEmail string", "teamSenderId string"} {
+		if !slices.Contains(held, field) {
+			t.Errorf("concept wholesaleSettings does not hold %q", field)
+		}
 	}
-	for header, want := range map[string]string{"shape application applicationFull": "details", "shape wholesaleSettings wholesaleSettingsFull": "applicationFields"} {
-		if _, projected := appDecl(t, "wholesale", "shapes", header); !slices.Contains(projected, want) {
-			t.Errorf("%s does not project %s", header, want)
+	for header, want := range map[string][]string{"shape application applicationFull": {"details"},
+		"shape wholesaleSettings wholesaleSettingsFull": {"applicationFields", "teamEmail", "teamSenderId"}} {
+		_, projected := appDecl(t, "wholesale", "shapes", header)
+		for _, field := range want {
+			if !slices.Contains(projected, field) {
+				t.Errorf("%s does not project %s", header, field)
+			}
 		}
 	}
 	for _, header := range declared(t, "wholesale/shapes.memql", "shape ") {

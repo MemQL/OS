@@ -109,7 +109,7 @@ func TestOnlyAnOperatorOrInternalOriginSetsUpAStore(t *testing.T) {
 	kind, receipt := receiptOf(t)(p.setSettings(asAnOperator(), setUp(theStore, "site-2", false), 0))
 	wrote := f.only(t, "setWholesaleSettingsRow").args
 	want := map[string]any{"settingsId": theStore, "ownerUserId": "v1:identity:user:owner-2", "storeId": theStore,
-		"siteId": "site-2", "accountId": "v1:accounts:account:client-b", "applicationsOpen": false}
+		"siteId": "site-2", "accountId": "v1:accounts:account:client-b", "applicationsOpen": false, "teamEmail": "", "teamSenderId": ""}
 	if !reflect.DeepEqual(wrote, want) {
 		t.Fatalf("the set-up through site-2 wrote %v, want %v", wrote, want)
 	}
@@ -670,10 +670,159 @@ func TestWhoMayRevealChangesTheDeclaredFields(t *testing.T) {
 	}
 }
 
+// theSender is the sending identity a store's notices go out as.
+const theSender = "sender-1"
+
+// aSender is that identity: active, and of the store's organization.
+func aSender() map[string]any {
+	return map[string]any{"id": "v1:campaigns:senderIdentity:" + theSender, "accountId": theAccount, "address": "notices@example.test", "status": "active"}
+}
+
+// senderArgs is the read of a sending identity.
+func senderArgs(id string) map[string]any { return map[string]any{"senderIdentityId": id} }
+
+// theTeam is the address a store's team is told at.
+const theTeam = "team-7f3a@example.test"
+
+// storeTelling is an engine on which the store's site serves it, its settings
+// row tells the team at address through sender, "" for neither, and the
+// store's organization has its one sender.
+func storeTelling(t *testing.T, address, sender string) *fakeEngine {
+	t.Helper()
+	f := newEngine()
+	f.answer(t, "siteById", siteArgs(theSite), aSite())
+	row := openSettings()
+	row["teamEmail"], row["teamSenderId"] = address, sender
+	f.answer(t, "wholesaleSettingsById", settingsOf(theStore), row)
+	f.answer(t, "senderIdentityById", senderArgs(theSender), aSender())
+	return f
+}
+
+// The address the store's team is told at, and the sender of the notice, are
+// kept by a set-up that names neither, so opening or closing a store never
+// silences it, nor asks whether its sender still works. Both are always
+// written, "" for none: a field a write leaves out keeps its stored value.
+func TestTheSettingsKeepTheTeamsAddressUnlessGiven(t *testing.T) {
+	for _, c := range []struct {
+		name                string
+		heldEmail, heldFrom string
+		named               map[string]any
+		email, from         string
+	}{
+		{"kept", theTeam, theSender, nil, theTeam, theSender},
+		{"kept, its sender gone", theTeam, "sender-gone", nil, theTeam, "sender-gone"},
+		{"none held, none named", "", "", nil, "", ""},
+		{"named", "", "", map[string]any{"teamEmail": " " + theTeam + " ", "teamSenderId": "v1:campaigns:senderIdentity:" + theSender}, theTeam, theSender},
+		{"another named", "old@example.test", "sender-gone", map[string]any{"teamEmail": theTeam, "teamSenderId": theSender}, theTeam, theSender},
+		{"cleared", theTeam, theSender, map[string]any{"teamEmail": ""}, "", ""},
+		{"cleared, both named", theTeam, theSender, map[string]any{"teamEmail": "", "teamSenderId": ""}, "", ""},
+	} {
+		f := storeTelling(t, c.heldEmail, c.heldFrom)
+		args := setUp(theStore, theSite, false)
+		for k, v := range c.named {
+			args[k] = v
+		}
+		if _, err := providerOn(f).setSettings(asAnOperator(), args, 0); err != nil {
+			t.Errorf("%s: %v", c.name, err)
+			continue
+		}
+		w := f.only(t, "setWholesaleSettingsRow").args
+		if w["teamEmail"] != c.email || w["teamSenderId"] != c.from {
+			t.Errorf("%s: wrote the address %v and the sender %v, want %q and %q", c.name, w["teamEmail"], w["teamSenderId"], c.email, c.from)
+		}
+	}
+
+	fresh := newEngine()
+	fresh.answer(t, "siteById", siteArgs(theSite), aSite())
+	if _, err := providerOn(fresh).setSettings(asAnOperator(), setUp(theStore, theSite, true), 0); err != nil {
+		t.Fatal(err)
+	}
+	if w := fresh.only(t, "setWholesaleSettingsRow").args; w["teamEmail"] != "" || w["teamSenderId"] != "" {
+		t.Errorf("a new store was written with the address %v and the sender %v", w["teamEmail"], w["teamSenderId"])
+	}
+}
+
+// An address and a sender are set together, the address is one plain mailbox,
+// and the sender is an active one of the store's organization with another
+// address. Anything else could never send, so it is refused, nothing is
+// written, and the refusal does not repeat the address.
+func TestATeamAddressThatCouldNotBeToldIsRefused(t *testing.T) {
+	sender := func(change map[string]any) map[string]any {
+		row := aSender()
+		for k, v := range change {
+			row[k] = v
+		}
+		return row
+	}
+	const bare = "team-7f3a"
+	for _, c := range []struct {
+		name        string
+		email, from any
+		sender      map[string]any
+		says        string
+	}{
+		{"an address alone", theTeam, nil, aSender(), "are set together"},
+		{"an address and an empty sender", theTeam, "", aSender(), "are set together"},
+		{"a sender alone", nil, theSender, aSender(), "are set together"},
+		{"a sender with the address cleared", "", theSender, aSender(), "are set together"},
+		{"a name with the address", "Team <" + theTeam + ">", theSender, aSender(), "is not one plain email address"},
+		{"two addresses", theTeam + ", other@example.test", theSender, aSender(), "is not one plain email address"},
+		{"no address", bare, theSender, aSender(), "is not one plain email address"},
+		{"a domain with no dot", bare + "@localhost", theSender, aSender(), "is not one plain email address"},
+		{"an address literal", bare + "@[192.0.2.1]", theSender, aSender(), "is not one plain email address"},
+		{"a quoted name", `"team-7f3a x"@example.test`, theSender, aSender(), "is not one plain email address"},
+		{"a second line", theTeam + "\r\nBcc: x@example.test", theSender, aSender(), "is not one plain email address"},
+		{"a sender that is not there", theTeam, theSender, nil, "no active sender of the store's organization"},
+		{"a sender of another organization", theTeam, theSender, sender(map[string]any{"accountId": "v1:accounts:account:client-b"}), "no active sender of the store's organization"},
+		{"a sender turned off", theTeam, theSender, sender(map[string]any{"status": "disabled"}), "no active sender of the store's organization"},
+		{"the team's own address", theTeam, theSender, sender(map[string]any{"address": strings.ToUpper(theTeam)}), "goes out from another address"},
+	} {
+		f := newEngine()
+		f.answer(t, "siteById", siteArgs(theSite), aSite())
+		f.answer(t, "wholesaleSettingsById", settingsOf(theStore), openSettings())
+		if c.sender != nil {
+			f.answer(t, "senderIdentityById", senderArgs(theSender), c.sender)
+		}
+		args := setUp(theStore, theSite, true)
+		if c.email != nil {
+			args["teamEmail"] = c.email
+		}
+		if c.from != nil {
+			args["teamSenderId"] = c.from
+		}
+		p, log := logged(f)
+		_, err := p.setSettings(asAnOperator(), args, 0)
+		if err == nil || !strings.Contains(err.Error(), c.says) {
+			t.Errorf("%s: %v, want a refusal that says %q", c.name, err, c.says)
+			continue
+		}
+		if strings.Contains(strings.ToLower(err.Error()+log.String()), bare) {
+			t.Errorf("%s: the refusal repeats the address: %v %s", c.name, err, log)
+		}
+		f.noWrite(t, c.name)
+	}
+}
+
+// Whether a sender may be named is judged of the sender, not of who can read
+// it: it is read as the system, fresh.
+func TestTheNamedSenderIsReadAsTheSystem(t *testing.T) {
+	f := storeTelling(t, "", "")
+	args := setUp(theStore, theSite, true)
+	args["teamEmail"], args["teamSenderId"] = theTeam, theSender
+	if _, err := providerOn(f).setSettings(asAnOperator(), args, 0); err != nil {
+		t.Fatal(err)
+	}
+	reads := f.reads("senderIdentityById")
+	if len(reads) != 1 || actorOf(reads[0].ctx) != "system:"+checksActor || !memql.FreshReadFromContext(reads[0].ctx) {
+		t.Fatalf("the sender was read %+v, want one fresh read as the system", reads)
+	}
+}
+
 // Every set-up that is written leaves one line: the store, the site, who set
-// it up, whether the store is open, the names of the fields it seals and
-// whether its declared fields changed. The line is pinned whole, so it holds
-// nothing else: no declared value, no bound, no enum member.
+// it up, whether the store is open, the names of the fields it seals, whether
+// its declared fields changed and whether its team is told of applications.
+// The line is pinned whole, so it holds nothing else: no declared value, no
+// bound, no enum member, no address.
 func TestEverySettingsWriteLeavesOneLine(t *testing.T) {
 	for _, c := range []struct {
 		name    string
@@ -683,18 +832,25 @@ func TestEverySettingsWriteLeavesOneLine(t *testing.T) {
 		fields  []any // nil: none named
 		sealed  []any
 		changed bool
+		team    string
 	}{
 		{"the owner seals one field and unseals another", signedIn(theOwner, auth.RoleOwner), theOwner, true, []any{
 			map[string]any{"name": "segment", "required": true, "enum": []any{"A", "B"}},
 			map[string]any{"name": "permit", "maxLength": int64(60), "sealed": true},
 			map[string]any{"name": "taxId", "maxLength": int64(20)},
-		}, []any{"permit"}, true},
-		{"the developer closes the store", signedIn(theDeveloper, auth.RoleDeveloper), theDeveloper, false, nil, []any{"taxId"}, false},
-		{"internal code opens it", asInternalCode(), "system:wholesale-test", true, nil, []any{"taxId"}, false},
+		}, []any{"permit"}, true, ""},
+		{"the developer closes the store", signedIn(theDeveloper, auth.RoleDeveloper), theDeveloper, false, nil, []any{"taxId"}, false, ""},
+		{"internal code opens it", asInternalCode(), "system:wholesale-test", true, nil, []any{"taxId"}, false, ""},
+		{"the developer names the team's address", signedIn(theDeveloper, auth.RoleDeveloper), theDeveloper, true, nil, []any{"taxId"}, false, theTeam},
 	} {
-		p, log := logged(storeDeclaring(t, sealingDeclaration()))
+		f := storeDeclaring(t, sealingDeclaration())
+		f.answer(t, "senderIdentityById", senderArgs(theSender), aSender())
+		p, log := logged(f)
 		p.capable = staff().capable
 		args := setUp(theStore, theSite, c.open)
+		if c.team != "" {
+			args["teamEmail"], args["teamSenderId"] = c.team, theSender
+		}
 		if c.fields != nil {
 			args["fields"] = c.fields
 		}
@@ -714,7 +870,8 @@ func TestEverySettingsWriteLeavesOneLine(t *testing.T) {
 			t.Fatalf("%s: %v", c.name, err)
 		}
 		want := map[string]any{"level": "INFO", "msg": SettingsWrittenLine, "component": "wholesale", "storeId": theStore,
-			"siteId": theSite, "by": c.by, "applicationsOpen": c.open, "sealedFields": c.sealed, "fieldsChanged": c.changed}
+			"siteId": theSite, "by": c.by, "applicationsOpen": c.open, "sealedFields": c.sealed, "fieldsChanged": c.changed,
+			"teamNotices": c.team != ""}
 		if !reflect.DeepEqual(line, want) {
 			t.Errorf("%s: the line is %v, want %v", c.name, line, want)
 		}
