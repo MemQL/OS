@@ -28,7 +28,7 @@ const MaxApplications = 50
 // through the site the store's program belongs to. Fields, when not nil, are
 // the fields the store's application declares beyond its own, in their stored
 // form, and replace the declared ones; nil keeps them. Team, when not nil, is
-// where the store's team is told of its applications; nil keeps that too.
+// where the store's team is told of its applications; nil leaves that as it is.
 type WholesaleSettingsInput struct {
 	SiteID, StoreID string
 	Open            bool
@@ -40,9 +40,10 @@ type WholesaleSettingsInput struct {
 // at, and the id of the sender its notices go out as. Both empty tell nobody.
 type WholesaleTeam struct{ Email, SenderID string }
 
-// WholesaleSettings sets a store up through the settings builtin, then reports
-// the store's settings as the instance holds them once the write is done:
-// read back, not asked for.
+// WholesaleSettings sets a store up through the settings builtin, and names its
+// team through the team's, then reports both as the instance holds them once
+// that is done: read back, not asked for. An instance on a version that knows no
+// team is set up all the same, and teamUnread says why none is shown.
 func WholesaleSettings(ctx context.Context, c Call, in WholesaleSettingsInput) (map[string]any, error) {
 	sid := normalizeID(siteType, in.SiteID)
 	if sid == "" {
@@ -56,11 +57,13 @@ func WholesaleSettings(ctx context.Context, c Call, in WholesaleSettingsInput) (
 	if in.Fields != nil {
 		args["fields"] = in.Fields
 	}
-	if in.Team != nil {
-		args["teamEmail"], args["teamSenderId"] = in.Team.Email, in.Team.SenderID
-	}
 	if _, err := c(ctx, "builtin wholesaleSetSettings", args); err != nil {
 		return nil, err
+	}
+	if in.Team != nil {
+		if _, err := c(ctx, "builtin wholesaleSetTeam", map[string]any{"storeId": store, "email": in.Team.Email, "senderId": in.Team.SenderID}); err != nil {
+			return nil, fmt.Errorf("the store's settings are written, but not where its team is told: %w", err)
+		}
 	}
 	row, err := single(ctx, c, "query wholesaleSettingsById", map[string]any{"settingsId": store})
 	if err != nil {
@@ -73,22 +76,38 @@ func WholesaleSettings(ctx context.Context, c Call, in WholesaleSettingsInput) (
 	if err != nil {
 		return nil, fmt.Errorf("the settings read back hold fields that cannot be read: %w", err)
 	}
-	return map[string]any{
+	out := map[string]any{
 		"settingsId":       store,
 		"storeId":          col(row, "storeId"),
 		"siteId":           col(row, "siteId"),
 		"accountId":        col(row, "accountId"),
 		"applicationsOpen": row["applicationsOpen"] == true,
 		"fields":           fields.Values(decl),
-		"teamEmail":        col(row, "teamEmail"),
-		"teamSenderId":     col(row, "teamSenderId"),
-	}, nil
+	}
+	team, err := first(ctx, c, "query wholesaleTeamById", map[string]any{"teamId": store})
+	if err != nil {
+		out["teamUnread"] = err.Error()
+		return out, nil
+	}
+	out["teamEmail"], out["teamSenderId"] = col(team, "email"), col(team, "senderId")
+	return out, nil
+}
+
+// first is the first row an operation answers, or nil when it answers none.
+func first(ctx context.Context, c Call, op string, args map[string]any) (map[string]any, error) {
+	rows, err := c(ctx, op, args)
+	if err != nil || len(rows) == 0 {
+		return nil, err
+	}
+	return rows[0], nil
 }
 
 // WholesaleApplications lists a store's applications through a site that
 // serves it, the newest first: the first limit of one page, and whether the
 // store holds more. Each shows its details, the fingerprints of its sealed
-// fields and what became of its notice; a sealed value is never read.
+// fields and what became of its notice; a sealed value is never read. When the
+// notices cannot be read, as on a version that knows none, noticesUnread says
+// why and no application shows one.
 func WholesaleApplications(ctx context.Context, c Call, siteID, storeID string, limit int) (map[string]any, error) {
 	sid := normalizeID(siteType, siteID)
 	if sid == "" {
@@ -115,31 +134,36 @@ func WholesaleApplications(ctx context.Context, c Call, siteID, storeID string, 
 	if err != nil {
 		return nil, err
 	}
+	listed := make([]map[string]any, 0, min(len(rows), limit))
+	for _, row := range rows[:min(len(rows), limit)] {
+		listed = append(listed, listedApplication(row))
+	}
+	out := map[string]any{
+		"siteId":       strings.TrimPrefix(sid, siteType),
+		"storeId":      store,
+		"applications": listed,
+		"more":         len(rows) > limit,
+	}
 	// The notices are in the order of their applications, so one page of them
 	// holds every one of this page's.
 	told, err := c(ctx, "query applicationNoticesForStore", map[string]any{"storeId": store})
 	if err != nil {
-		return nil, err
+		out["noticesUnread"] = err.Error()
+		return out, nil
 	}
 	notices := map[string]map[string]any{}
 	for _, row := range told {
 		notices[col(row, "applicationId")] = row
 	}
-	listed := make([]map[string]any, 0, min(len(rows), limit))
-	for _, row := range rows[:min(len(rows), limit)] {
-		listed = append(listed, listedApplication(row, notices[strings.TrimPrefix(col(row, "id"), applicationType)]))
+	for _, app := range listed {
+		app["notice"] = shownNotice(notices[col(app, "applicationId")])
 	}
-	return map[string]any{
-		"siteId":       strings.TrimPrefix(sid, siteType),
-		"storeId":      store,
-		"applications": listed,
-		"more":         len(rows) > limit,
-	}, nil
+	return out, nil
 }
 
-// WholesaleApplication shows one application, its notice and its store. With
-// reveal, it also reveals that one sealed field through the reveal builtin,
-// which records who asked.
+// WholesaleApplication shows one application, its notice, or in noticeUnread why
+// that cannot be read, and its store. With reveal, it also reveals that one
+// sealed field through the reveal builtin, which records who asked.
 func WholesaleApplication(ctx context.Context, c Call, applicationID, reveal string) (map[string]any, error) {
 	id := strings.TrimPrefix(normalizeID(applicationType, applicationID), applicationType)
 	if id == "" {
@@ -152,16 +176,14 @@ func WholesaleApplication(ctx context.Context, c Call, applicationID, reveal str
 	if strings.TrimPrefix(col(row, "id"), applicationType) != id {
 		return nil, errors.New("the application read back is not the one named")
 	}
-	told, err := c(ctx, "query applicationNoticeById", map[string]any{"noticeId": id + noticeSuffix})
-	if err != nil {
-		return nil, err
-	}
-	var notice map[string]any
-	if len(told) > 0 {
-		notice = told[0]
-	}
-	out := listedApplication(row, notice)
+	out := listedApplication(row)
 	out["storeId"] = col(row, "storeId")
+	notice, err := first(ctx, c, "query applicationNoticeById", map[string]any{"noticeId": id + noticeSuffix})
+	if err != nil {
+		out["noticeUnread"] = err.Error()
+	} else {
+		out["notice"] = shownNotice(notice)
+	}
 	if reveal == "" {
 		return out, nil
 	}
@@ -178,23 +200,28 @@ func WholesaleApplication(ctx context.Context, c Call, applicationID, reveal str
 }
 
 // listedApplication is what a listing shows of an application: never its
-// sealed values, only their fingerprints, and what became of the notice to the
-// store's team, empty when there is none.
-func listedApplication(row, notice map[string]any) map[string]any {
+// sealed values, only their fingerprints.
+func listedApplication(row map[string]any) map[string]any {
 	out := map[string]any{"applicationId": strings.TrimPrefix(col(row, "id"), applicationType)}
 	for _, field := range []string{"submittedAt", "siteId", "source", "companyName", "applicantName", "applicantEmail"} {
 		out[field] = col(row, field)
 	}
 	out["details"] = objectOf(row["details"])
 	out["sealed"] = objectOf(row["sealedFingerprints"])
-	told := map[string]any{}
-	if notice != nil {
-		for _, field := range []string{"status", "reason", "statusAt", "sentAt"} {
-			told[field] = col(notice, field)
-		}
-	}
-	out["notice"] = told
 	return out
+}
+
+// shownNotice is what an answer shows of an application's notice to the store's
+// team: what became of it, and nothing for an application that has none.
+func shownNotice(row map[string]any) map[string]any {
+	shown := map[string]any{}
+	if row == nil {
+		return shown
+	}
+	for _, field := range []string{"status", "reason", "statusAt", "sentAt"} {
+		shown[field] = col(row, field)
+	}
+	return shown
 }
 
 // objectOf is v as an object, empty for none.

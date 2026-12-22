@@ -33,21 +33,19 @@ shape wholesaleSettings wholesaleSettingsFull {
   accountId
   applicationsOpen
   applicationFields
-  teamEmail
-  teamSenderId
   row.createdAt
 }
 
-@description("Whose a store's program is and where its team is told of an application, and nothing else of its settings.")
+@description("Where a store's team is told, whole.")
 @row
-shape wholesaleSettings wholesaleStoreTeam {
+shape wholesaleTeam wholesaleTeamFull {
   row.id
   ownerUserId
   storeId
-  siteId
   accountId
-  teamEmail
-  teamSenderId
+  email
+  senderId
+  row.createdAt
 }
 
 @description("What a notice says of an application. Projected by applicationsToAnnounceByIds alone.")

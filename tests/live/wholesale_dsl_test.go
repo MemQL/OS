@@ -13,7 +13,7 @@ import (
 )
 
 func TestWholesaleContracts(t *testing.T) {
-	for _, concept := range []string{"concept application", "concept wholesaleSettings", "concept applicationDecision", "concept applicationNotice"} {
+	for _, concept := range []string{"concept application", "concept wholesaleSettings", "concept wholesaleTeam", "concept applicationDecision", "concept applicationNotice"} {
 		annotations, fields := appDecl(t, "wholesale", "concepts", concept)
 		slices.Sort(annotations)
 		if want := []string{"@belongsTo(account, stated)", `@rowAuthz(owner="ownerUserId", clusterOwner, account="accountId")`, "@serverWritten"}; !slices.Equal(annotations, want) {
@@ -27,7 +27,7 @@ func TestWholesaleContracts(t *testing.T) {
 	}
 
 	for _, mutation := range []string{"mutation application createApplicationRow", "mutation wholesaleSettings setWholesaleSettingsRow", "mutation applicationDecision appendApplicationDecision",
-		"mutation applicationNotice recordApplicationNotice"} {
+		"mutation wholesaleTeam setWholesaleTeamRow", "mutation applicationNotice recordApplicationNotice"} {
 		annotations, _ := appDecl(t, "wholesale", "mutations", mutation)
 		slices.Sort(annotations)
 		if want := []string{"@actor", "@serverOnly"}; !slices.Equal(annotations, want) {
@@ -51,8 +51,20 @@ func TestWholesaleContracts(t *testing.T) {
 		`@requiresCapability("execute", "app:wholesale/manage")`}; !slices.Equal(annotations, want) {
 		t.Errorf("wholesaleSetSettings is annotated %v, want %v", annotations, want)
 	}
-	if want := []string{"storeId string!", "siteId string!", "applicationsOpen bool!", "fields array", "teamEmail string", "teamSenderId string"}; !slices.Equal(args, want) {
+	if want := []string{"storeId string!", "siteId string!", "applicationsOpen bool!", "fields array"}; !slices.Equal(args, want) {
 		t.Errorf("wholesaleSetSettings takes %v, want %v", args, want)
+	}
+	// Where the team is told is set by the same part, in a row of its own: a
+	// version of the app that knows no team refuses to write a settings row that
+	// holds one.
+	annotations, args = appDecl(t, "wholesale", "builtins", "builtin wholesaleSetTeam")
+	slices.Sort(annotations)
+	if want := []string{`@args(profile="object")`, `@executor("integration.wholesale.setWholesaleTeam")`,
+		`@requiresCapability("execute", "app:wholesale/manage")`}; !slices.Equal(annotations, want) {
+		t.Errorf("wholesaleSetTeam is annotated %v, want %v", annotations, want)
+	}
+	if want := []string{"storeId string!", "email string", "senderId string"}; !slices.Equal(args, want) {
+		t.Errorf("wholesaleSetTeam takes %v, want %v", args, want)
 	}
 
 	// A sealed field is revealed by the store's owners alone, one field at a
@@ -73,13 +85,11 @@ func TestWholesaleContracts(t *testing.T) {
 		}
 	}
 	_, held = appDecl(t, "wholesale", "concepts", "concept wholesaleSettings")
-	for _, field := range []string{"applicationFields []object", "teamEmail string", "teamSenderId string"} {
-		if !slices.Contains(held, field) {
-			t.Errorf("concept wholesaleSettings does not hold %q", field)
-		}
+	if want := []string{"ownerUserId string!", "storeId string!", "siteId string", "accountId string", "applicationsOpen bool!", "applicationFields []object"}; !slices.Equal(held, want) {
+		t.Errorf("concept wholesaleSettings holds %v, want %v", held, want)
 	}
 	for header, want := range map[string][]string{"shape application applicationFull": {"details"},
-		"shape wholesaleSettings wholesaleSettingsFull": {"applicationFields", "teamEmail", "teamSenderId"}} {
+		"shape wholesaleSettings wholesaleSettingsFull": {"applicationFields"}, "shape wholesaleTeam wholesaleTeamFull": {"email", "senderId", "row.createdAt"}} {
 		_, projected := appDecl(t, "wholesale", "shapes", header)
 		for _, field := range want {
 			if !slices.Contains(projected, field) {
@@ -169,11 +179,13 @@ func TestWholesaleNoticeContracts(t *testing.T) {
 		"submittedAt"}; !slices.Equal(got, want) {
 		t.Errorf("a notice is written from %v, want %v", got, want)
 	}
-	// Whoever reads a store's applications reads their notices.
-	for _, header := range []string{"query applicationNotice applicationNoticesForStore", "query applicationNotice applicationNoticeById"} {
+	// Whoever reads a store's applications reads their notices, and whoever reads
+	// its settings where its team is told.
+	for header, shape := range map[string]string{"query applicationNotice applicationNoticesForStore": "shape applicationNoticeFull",
+		"query applicationNotice applicationNoticeById": "shape applicationNoticeFull", "query wholesaleTeam wholesaleTeamById": "shape wholesaleTeamFull"} {
 		annotations, body := appDecl(t, "wholesale", "queries", header)
 		if slices.Contains(annotations, "@serverOnly") || !slices.Contains(annotations, "@actor") || !slices.Contains(annotations, "@cache(0)") ||
-			!slices.Contains(body, "shape applicationNoticeFull") {
+			!slices.Contains(body, shape) {
 			t.Errorf("%s is annotated %v and says %v", header, annotations, body)
 		}
 	}
@@ -181,7 +193,7 @@ func TestWholesaleNoticeContracts(t *testing.T) {
 		header string
 		lines  []string
 	}{
-		{"query wholesaleSettings wholesaleStores", []string{"paginate 50", "shape wholesaleStoreTeam"}},
+		{"query wholesaleTeam wholesaleTeams", []string{`sort "storeId", "asc"`, "paginate 50", "shape wholesaleTeamFull"}},
 		{"query application applicationsToAnnounce", []string{`sort "submittedAt", "desc", "row.createdAt", "desc"`, "paginate 50", "shape applicationWorkRow"}},
 		{"query application applicationsToAnnounceByIds", []string{"shape applicationAnnouncement"}},
 		{"query applicationNotice applicationNoticesDue", []string{`sort "nextLookAt", "asc"`, "paginate 50", "shape applicationNoticeFull"}},

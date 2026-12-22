@@ -22,6 +22,7 @@ func TestWholesaleSettingsCallsTheBuiltinAndReadsTheRowBack(t *testing.T) {
 			"builtin wholesaleSetSettings": {{"settingsId": "store-live", "storeId": "store-live", "siteId": "s1", "accountId": "self", "applicationsOpen": tc.open}},
 			"query wholesaleSettingsById": {{"id": "store-live", "ownerUserId": "owner-1", "storeId": "store-live", "siteId": "s1",
 				"accountId": "self", "applicationsOpen": tc.open, "createdAt": "2026-12-15T09:30:00Z"}},
+			"query wholesaleTeamById": nil,
 		}, &seen)
 		out, err := WholesaleSettings(context.Background(), call, WholesaleSettingsInput{SiteID: "s1", StoreID: tc.store, Open: tc.open})
 		if err != nil {
@@ -30,12 +31,13 @@ func TestWholesaleSettingsCallsTheBuiltinAndReadsTheRowBack(t *testing.T) {
 		want := []recorded{
 			{"builtin wholesaleSetSettings", map[string]any{"siteId": "v1:deployables:site:s1", "storeId": "store-live", "applicationsOpen": tc.open}},
 			{"query wholesaleSettingsById", map[string]any{"settingsId": "store-live"}},
+			{"query wholesaleTeamById", map[string]any{"teamId": "store-live"}},
 		}
 		if !reflect.DeepEqual(seen, want) {
 			t.Fatalf("%s: called %v, want %v", tc.store, seen, want)
 		}
-		// A row that declares no fields answers an empty list of them, and one
-		// that names no address says that nobody is told.
+		// A row that declares no fields answers an empty list of them, and a store
+		// with no team says that nobody is told.
 		if answer := map[string]any{"settingsId": "store-live", "storeId": "store-live", "siteId": "s1", "accountId": "self", "applicationsOpen": tc.open,
 			"fields": []map[string]any{}, "teamEmail": "", "teamSenderId": ""}; !reflect.DeepEqual(out, answer) {
 			t.Fatalf("%s: answered %v, want %v", tc.store, out, answer)
@@ -94,6 +96,7 @@ func TestWholesaleSettingsSendsFieldsOnlyWhenGiven(t *testing.T) {
 			"builtin wholesaleSetSettings": {{"settingsId": "store-live"}},
 			"query wholesaleSettingsById": {{"id": "v1:wholesale:wholesaleSettings:store-live", "storeId": "store-live", "siteId": "s1",
 				"accountId": "self", "applicationsOpen": true, "applicationFields": held}},
+			"query wholesaleTeamById": nil,
 		}, &seen)
 		out, err := WholesaleSettings(context.Background(), call, WholesaleSettingsInput{SiteID: "s1", StoreID: "store-live", Open: true, Fields: tc.fields})
 		if err != nil {
@@ -103,7 +106,7 @@ func TestWholesaleSettingsSendsFieldsOnlyWhenGiven(t *testing.T) {
 		if tc.sent != nil {
 			args["fields"] = tc.sent
 		}
-		if len(seen) != 2 || !reflect.DeepEqual(seen[0], recorded{"builtin wholesaleSetSettings", args}) {
+		if len(seen) != 3 || !reflect.DeepEqual(seen[0], recorded{"builtin wholesaleSetSettings", args}) {
 			t.Fatalf("%s: called %v, want the builtin with %v", tc.name, seen, args)
 		}
 		if !reflect.DeepEqual(out["fields"], declared) {
@@ -112,39 +115,90 @@ func TestWholesaleSettingsSendsFieldsOnlyWhenGiven(t *testing.T) {
 	}
 }
 
-// A set-up that names where the store's team is told sends the address and the
-// sender together, both empty to clear them, and one that names neither sends
-// neither, so the store keeps what it holds. The answer shows what it holds once
-// the write is done.
-func TestWholesaleSettingsSendsTheTeamOnlyWhenGiven(t *testing.T) {
+// A set-up that names where the store's team is told names it once the store is
+// set up, the address and the sender together, both empty to clear them. One
+// that names neither leaves the team as it is. The answer shows the team the
+// instance holds once that is done.
+func TestWholesaleSettingsNamesTheTeamOnlyWhenGiven(t *testing.T) {
+	set := recorded{"builtin wholesaleSetSettings", map[string]any{"siteId": "v1:deployables:site:s1", "storeId": "store-live", "applicationsOpen": true}}
+	read := []recorded{{"query wholesaleSettingsById", map[string]any{"settingsId": "store-live"}}, {"query wholesaleTeamById", map[string]any{"teamId": "store-live"}}}
 	for name, tc := range map[string]struct {
-		team          *WholesaleTeam
-		email, sender any // as sent; nil: not sent
+		team *WholesaleTeam
+		want []recorded
 	}{
-		"no team named":     {nil, nil, nil},
-		"a team named":      {&WholesaleTeam{Email: "team@example.test", SenderID: "sender-1"}, "team@example.test", "sender-1"},
-		"the team is unset": {&WholesaleTeam{}, "", ""},
+		"no team named": {nil, nil},
+		"a team named": {&WholesaleTeam{Email: "team@example.test", SenderID: "sender-1"}, []recorded{{"builtin wholesaleSetTeam",
+			map[string]any{"storeId": "store-live", "email": "team@example.test", "senderId": "sender-1"}}}},
+		"the team is cleared": {&WholesaleTeam{}, []recorded{{"builtin wholesaleSetTeam", map[string]any{"storeId": "store-live", "email": "", "senderId": ""}}}},
 	} {
 		var seen []recorded
 		call := fakeCall(map[string][]map[string]any{
 			"builtin wholesaleSetSettings": {{"settingsId": "store-live"}},
-			"query wholesaleSettingsById": {{"id": "v1:wholesale:wholesaleSettings:store-live", "storeId": "store-live", "siteId": "s1",
-				"accountId": "self", "applicationsOpen": true, "teamEmail": "held@example.test", "teamSenderId": "sender-held"}},
+			"builtin wholesaleSetTeam":     {{"storeId": "store-live"}},
+			"query wholesaleSettingsById":  {{"id": "store-live", "storeId": "store-live", "applicationsOpen": true}},
+			"query wholesaleTeamById":      {{"id": "store-live", "storeId": "store-live", "email": "held@example.test", "senderId": "sender-held"}},
 		}, &seen)
 		out, err := WholesaleSettings(context.Background(), call, WholesaleSettingsInput{SiteID: "s1", StoreID: "store-live", Open: true, Team: tc.team})
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		args := map[string]any{"siteId": "v1:deployables:site:s1", "storeId": "store-live", "applicationsOpen": true}
-		if tc.team != nil {
-			args["teamEmail"], args["teamSenderId"] = tc.email, tc.sender
-		}
-		if len(seen) != 2 || !reflect.DeepEqual(seen[0], recorded{"builtin wholesaleSetSettings", args}) {
-			t.Fatalf("%s: called %v, want the builtin with %v", name, seen, args)
+		if want := slices.Concat([]recorded{set}, tc.want, read); !reflect.DeepEqual(seen, want) {
+			t.Fatalf("%s: called %v, want %v", name, seen, want)
 		}
 		if out["teamEmail"] != "held@example.test" || out["teamSenderId"] != "sender-held" {
-			t.Fatalf("%s: answered the team %v and the sender %v, want those the row holds", name, out["teamEmail"], out["teamSenderId"])
+			t.Fatalf("%s: answered the team %v and the sender %v, want those the instance holds", name, out["teamEmail"], out["teamSenderId"])
 		}
+	}
+}
+
+// The store is set up before its team is named, so a team that is refused is
+// answered with what is done and what is not.
+func TestATeamThatIsRefusedSaysTheStoreIsSetUp(t *testing.T) {
+	var seen []recorded
+	call := fakeCall(map[string][]map[string]any{"builtin wholesaleSetSettings": {{"settingsId": "store-live"}}}, &seen)
+	_, err := WholesaleSettings(context.Background(), call, WholesaleSettingsInput{SiteID: "s1", StoreID: "store-live", Open: true,
+		Team: &WholesaleTeam{Email: "team@example.test", SenderID: "sender-1"}})
+	if err == nil || !strings.Contains(err.Error(), "the store's settings are written, but not where its team is told: unexpected builtin wholesaleSetTeam") {
+		t.Fatalf("answered %v", err)
+	}
+}
+
+// An instance on a version that knows no team and no notices still sets a store
+// up and lists its applications: the answer says that the rest could not be
+// read, never that there is none.
+func TestAnInstanceThatKnowsNoTeamStillAnswers(t *testing.T) {
+	var seen []recorded
+	call := fakeCall(map[string][]map[string]any{
+		"builtin wholesaleSetSettings": {{"settingsId": "store-live"}},
+		"query wholesaleSettingsById":  {{"id": "store-live", "storeId": "store-live", "applicationsOpen": true}},
+		"query siteById":               {boundSite("store-live", "")},
+		"query applicationsForStore":   {application("app-1")},
+		"query applicationById":        {application("app-1")},
+	}, &seen)
+	set, err := WholesaleSettings(context.Background(), call, WholesaleSettingsInput{SiteID: "s1", StoreID: "store-live", Open: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, named := set["teamEmail"]; named || set["applicationsOpen"] != true || set["teamUnread"] != "unexpected query wholesaleTeamById" {
+		t.Errorf("the settings answered %v", set)
+	}
+	list, err := WholesaleApplications(context.Background(), call, "s1", "store-live", 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed, _ := list["applications"].([]map[string]any)
+	if len(listed) != 1 || listed[0]["companyName"] != "Example Co" || list["noticesUnread"] != "unexpected query applicationNoticesForStore" {
+		t.Fatalf("the listing answered %v", list)
+	}
+	if _, shown := listed[0]["notice"]; shown {
+		t.Errorf("the listing says what became of a notice nobody could read: %v", listed[0])
+	}
+	one, err := WholesaleApplication(context.Background(), call, "app-1", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, shown := one["notice"]; shown || one["companyName"] != "Example Co" || one["noticeUnread"] != "unexpected query applicationNoticeById" {
+		t.Errorf("the application answered %v", one)
 	}
 }
 

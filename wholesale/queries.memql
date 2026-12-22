@@ -48,6 +48,18 @@ query wholesaleSettings wholesaleSettingsById {
   shape   wholesaleSettingsFull
 }
 
+@description("Where a store's team is told of a new application, by the store's bare id.")
+@unbounded("team by id -- bounded to a single row (id is the row's own primary key)")
+@actor
+@cache(0)
+query wholesaleTeam wholesaleTeamById {
+  args {
+    teamId  string!
+  }
+  filter  row => row.id == args.teamId
+  shape   wholesaleTeamFull
+}
+
 @description("Read one authorized position in the application decision log.")
 @unbounded("one decision by primary key")
 @actor
@@ -103,15 +115,15 @@ query applicationNotice applicationNoticeById {
 // It reads every store, whoever owns it, so actor.userId cannot represent it:
 // each of these asks for the instance and is reached by server code alone.
 
-@description("Every store's settings, as far as its notices need them.")
+@description("Where every store's team is told.")
 @actor
 @serverOnly
 @cache(0)
-query wholesaleSettings wholesaleStores {
+query wholesaleTeam wholesaleTeams {
   filter    row => actor.isClusterOwner == true
-  sort      "row.createdAt", "asc"
+  sort      "storeId", "asc"
   paginate  50
-  shape     wholesaleStoreTeam
+  shape     wholesaleTeamFull
 }
 
 @description("A store's applications, the newest first, to find those whose team has not been told. Nothing in it says how to reach an applicant.")

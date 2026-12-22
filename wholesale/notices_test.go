@@ -27,13 +27,14 @@ import (
 	"github.com/MemQL/OS/wholesale/decisions"
 )
 
-// shop is an instance as the pass reaches it: its stores' settings, their
+// shop is an instance as the pass reaches it: its stores and their teams, the
 // applications, the sending identities and the notices, and a clock the test
 // moves.
 type shop struct {
 	t       *testing.T
 	now     time.Time
-	stores  []map[string]any
+	stores  []map[string]any // their settings, which the pass reads nothing of
+	teams   []map[string]any
 	senders map[string]map[string]any
 	apps    []map[string]any // in the order they arrived
 	decided map[string]bool
@@ -52,9 +53,7 @@ func newShop(t *testing.T) *shop {
 	t.Helper()
 	s := &shop{t: t, now: time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC), senders: map[string]map[string]any{theSender: aSender()},
 		decided: map[string]bool{}, notices: map[string]map[string]any{}, log: &bytes.Buffer{}}
-	settings := openSettings()
-	settings["teamEmail"], settings["teamSenderId"] = theTeam, theSender
-	s.stores = []map[string]any{settings}
+	s.stores, s.teams = []map[string]any{openSettings()}, []map[string]any{aTeam()}
 	s.mail = &postman{shop: s, receipts: map[string]*receiptKept{}}
 	s.p = &Provider{engine: s, mail: s.mail, now: func() time.Time { return s.now },
 		logger: slog.New(slog.NewJSONHandler(s.log, nil))}
@@ -75,8 +74,9 @@ func (s *shop) another() {
 	settings := openSettings()
 	settings["id"], settings["storeId"], settings["siteId"] = settingsConcept+":store-two", "store-two", "site-2"
 	settings["ownerUserId"], settings["accountId"] = "v1:identity:user:owner-2", "v1:accounts:account:client-b"
-	settings["teamEmail"], settings["teamSenderId"] = "second-team@example.test", "sender-2"
 	s.stores = append(s.stores, settings)
+	s.teams = append(s.teams, map[string]any{"id": teamConcept + ":store-two", "storeId": "store-two", "ownerUserId": settings["ownerUserId"],
+		"accountId": settings["accountId"], "email": "second-team@example.test", "senderId": "sender-2"})
 	s.senders["sender-2"] = map[string]any{"id": "v1:campaigns:senderIdentity:sender-2", "accountId": "v1:accounts:account:client-b", "address": "second@example.test"}
 }
 
@@ -126,8 +126,8 @@ func (s *shop) Execute(ctx context.Context, stmt string) (*memql.ExecuteResult, 
 	var rows []map[string]any
 	page := 50
 	switch call.Name {
-	case "wholesaleStores":
-		rows = s.stores
+	case "wholesaleTeams":
+		rows = s.teams
 	case "senderIdentityById":
 		if row := s.senders[arg("senderIdentityId")]; row != nil {
 			rows = []map[string]any{row}
@@ -465,7 +465,7 @@ func TestWithoutAnAddressNobodyIsTold(t *testing.T) {
 	s.stands("app-2", "held", "unavailable")
 	s.mail.answer = nil
 
-	s.stores[0]["teamEmail"], s.stores[0]["teamSenderId"] = "", ""
+	s.teams[0]["email"], s.teams[0]["senderId"] = "", ""
 	s.applies(theStore, "app-3")
 	first := s.mail.kept("app-1")
 	first.report, first.reportedAt = "delivered", s.now
@@ -477,19 +477,19 @@ func TestWithoutAnAddressNobodyIsTold(t *testing.T) {
 	s.stands("app-1", "delivered", "")
 	s.stands("app-2", "held", "unavailable")
 
-	s.stores[0]["teamEmail"], s.stores[0]["teamSenderId"] = theTeam, theSender
+	s.teams[0]["email"], s.teams[0]["senderId"] = theTeam, theSender
 	s.passes(time.Minute)
 	if told := s.mail.told()[posts:]; !slices.Equal(told, []string{"app-2", "app-3"}) {
 		t.Fatalf("with the address back, told of %v", told)
 	}
 }
 
-// A store tied to no account sends no notice: there is no organization to
-// send it for.
-func TestAStoreWithNoAccountTellsNobody(t *testing.T) {
+// A team tied to no account is not told: there is no organization to send its
+// notice for.
+func TestATeamWithNoAccountIsNotTold(t *testing.T) {
 	s := newShop(t)
 	s.applies(theStore, "app-1")
-	s.stores[0]["accountId"] = ""
+	s.teams[0]["accountId"] = ""
 	s.pass()
 	if len(s.mail.posts) != 0 || len(s.notices) != 0 {
 		t.Fatalf("%d emails and %d rows for a store with no account", len(s.mail.posts), len(s.notices))
@@ -627,7 +627,7 @@ func TestAHeldNoticeGoesOutOnceWhenAzureIsBack(t *testing.T) {
 	}
 
 	s.mail.answer = nil
-	s.stores[0]["teamEmail"] = "new-team@example.test"
+	s.teams[0]["email"] = "new-team@example.test"
 	tried := len(s.mail.posts)
 	s.passes(3 * time.Hour)
 	if len(s.mail.posts) != tried+1 {
@@ -841,7 +841,7 @@ func TestAStopAndANewAddressSendNothingTwice(t *testing.T) {
 	taken := s.now
 	s.pass()
 	s.fail = nil
-	s.stores[0]["teamEmail"] = "new-team@example.test"
+	s.teams[0]["email"] = "new-team@example.test"
 	s.passes(time.Hour)
 	if row := s.stands("app-1", "sent", ""); row["sentAt"] != stamp(taken) {
 		t.Errorf("sent at %v, want when Azure took it, %s", row["sentAt"], stamp(taken))

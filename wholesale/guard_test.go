@@ -40,6 +40,9 @@ func TestTheGuardAdmitsOnlyThePermittedWrite(t *testing.T) {
 		return &memql.GuardedWrite{Concept: noticeConcept, ID: "sub-1-received", Mutation: "recordApplicationNotice", Prior: prior}
 	}
 	noticePermit := permitted("recordApplicationNotice", noticeConcept, "sub-1-received")
+	team := func(prior map[string]any) *memql.GuardedWrite {
+		return &memql.GuardedWrite{Concept: teamConcept, ID: theStore, Mutation: "setWholesaleTeamRow", Prior: prior}
+	}
 	for _, c := range []struct {
 		name    string
 		ctx     context.Context
@@ -63,6 +66,9 @@ func TestTheGuardAdmitsOnlyThePermittedWrite(t *testing.T) {
 		{"a direct notice insert", auth.ContextWithInternalOrigin(context.Background()), notice(nil), memql.ErrCapabilityNotHeld},
 		{"a permitted notice", noticePermit, notice(nil), nil},
 		{"a notice recorded again", noticePermit, notice(map[string]any{"status": "held"}), nil},
+		{"a team named directly", auth.ContextWithInternalOrigin(context.Background()), team(nil), memql.ErrCapabilityNotHeld},
+		{"a team named under the settings' permit", setPermit, team(nil), memql.ErrCapabilityNotHeld},
+		{"a permitted team", permitted("setWholesaleTeamRow", teamConcept, theStore), team(map[string]any{"email": theTeam}), nil},
 		{"a new settings row", setPermit, settings("-", theAccount), nil},
 		{"a settings row in its account", setPermit, settings("self", theAccount), nil},
 		{"a settings row tied for the first time", setPermit, settings("", theAccount), nil},
@@ -106,8 +112,8 @@ func TestEveryConceptIsGuardedAndOwnedByAnOrganization(t *testing.T) {
 			t.Errorf("%s has no organization boundary", concept)
 		}
 	}
-	if found != 5 {
-		t.Errorf("the app declares %d record types, want 5", found)
+	if found != 6 {
+		t.Errorf("the app declares %d record types, want 6", found)
 	}
 }
 

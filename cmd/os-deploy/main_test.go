@@ -327,12 +327,12 @@ func TestWholesaleSettingsNamesTheTeam(t *testing.T) {
 		}
 		var sent map[string]any
 		_, err = c.perform(t.Context(), func(_ context.Context, op string, args map[string]any) ([]map[string]any, error) {
-			if op == "builtin wholesaleSetSettings" {
+			if op == "builtin wholesaleSetTeam" {
 				sent = args
 			}
 			return []map[string]any{{"id": "st", "storeId": "st", "siteId": "s", "accountId": "self", "applicationsOpen": true}}, nil
 		}, "")
-		if err != nil || sent["teamEmail"] != tc.email || sent["teamSenderId"] != tc.sender {
+		if err != nil || sent["email"] != tc.email || sent["senderId"] != tc.sender {
 			t.Errorf("%v: sent %v, %v", tc.args, sent, err)
 		}
 	}

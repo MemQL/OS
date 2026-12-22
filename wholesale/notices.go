@@ -166,7 +166,7 @@ func (p *Provider) notifyTeam(ctx context.Context, _ map[string]any, _ int) ([]m
 	if err != nil {
 		return nil, err
 	}
-	stores, err := p.allRows(pass, "wholesaleStores", nil)
+	stores, err := p.allRows(pass, "wholesaleTeams", nil)
 	if err != nil {
 		return nil, err
 	}

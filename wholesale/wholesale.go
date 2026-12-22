@@ -68,7 +68,7 @@ type Provider struct {
 
 func init() {
 	dsl.RegisterTree(Domain, tree)
-	for _, concept := range []string{applicationConcept, settingsConcept, noticeConcept, decisions.Concept, program.Concept} {
+	for _, concept := range []string{applicationConcept, settingsConcept, teamConcept, noticeConcept, decisions.Concept, program.Concept} {
 		memql.RegisterOrganizationOwned(concept, "app:wholesale")
 		memql.RegisterWriteGuard(concept, guardWrite)
 	}
@@ -120,6 +120,7 @@ func (p *Provider) Capabilities() []memql.IntegrationCapability {
 		{Name: "updateProgram", Handler: p.updateProgram},
 		{Name: "submitApplication", Handler: p.submitApplication},
 		{Name: "setWholesaleSettings", Handler: p.setSettings},
+		{Name: "setWholesaleTeam", Handler: p.setTeam},
 		{Name: "revealApplicationField", Handler: p.revealApplicationField},
 		{Name: "notifyTeam", Handler: p.notifyTeam},
 	}
