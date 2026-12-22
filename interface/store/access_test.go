@@ -49,6 +49,28 @@ func TestListRefusals(t *testing.T) {
 	}
 }
 
+// With the two owner roles apart, the primary account names its owners by
+// them. Owning the organization takes from nobody what their cluster role
+// opens, and opens nothing by itself.
+func TestAnOwnersClusterRoleSaysWhoMayChangeScreens(t *testing.T) {
+	for _, tc := range []struct {
+		label   string
+		cluster auth.Role
+		want    bool
+	}{
+		{"instance-owner", auth.RoleOwner, true},
+		{"organization-owner", auth.RoleDeveloper, true},
+		{"organization-owner", auth.RoleAdmin, false},
+		{"organization-owner", "viewer", false},
+	} {
+		f := newFixture(t)
+		f.people.accounts[owner] = []memql.PersonAccount{{AccountID: "self", Primary: true, Role: tc.label, ClusterRole: tc.cluster}}
+		if got := f.must(owner, opList, signIn(nil)).MayManage; got != tc.want {
+			t.Errorf("%s with the cluster role %s: may change screens %v", tc.label, tc.cluster, got)
+		}
+	}
+}
+
 func TestEitherFormOfTheAccount(t *testing.T) {
 	f := newFixture(t)
 	short := f.must(viewer, opList, signIn(nil))

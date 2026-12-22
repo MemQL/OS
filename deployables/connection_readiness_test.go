@@ -90,7 +90,17 @@ func TestSandboxStoreMetadataReview(t *testing.T) {
 	if page().changes["registerTestStore"].name != "" {
 		t.Fatal("owner only")
 	}
-	r.owner = true
+	// Somebody else owns the organization: the Instance Owner registers the
+	// store, with the same grants.
+	r.instanceOwner = true
+	if page().changes["registerTestStore"].name == "" {
+		t.Fatal("nobody can register the store once the owner roles are apart")
+	}
+	grants[partPrefix+"deploy"] = false
+	if page().changes["registerTestStore"].name != "" {
+		t.Fatal("the Instance Owner without a role in the organization")
+	}
+	grants[partPrefix+"deploy"], r.instanceOwner, r.owner = true, false, true
 	catalog = []map[string]any{
 		{"id": "v1:deployables:store:first", "accountId": account, "domain": "repeated.myshopify.com", "createdAt": at},
 		{"id": "v1:deployables:store:second", "accountId": account, "domain": "repeated.myshopify.com", "createdAt": at},

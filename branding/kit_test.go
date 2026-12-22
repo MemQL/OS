@@ -82,26 +82,32 @@ func TestBrandingRequiresBothTheStorageRoleAndAccountRole(t *testing.T) {
 }
 
 // With the two owner roles apart, the primary account names its owners by
-// them. What the Instance Owner's own role in the organization opens is for
-// the capability checks that follow.
+// them, with the cluster role each has beside. That role decides here, as it
+// does for everybody else; what a person's role in the organization opens is
+// for the capability checks that follow.
 func TestBrandingKnowsTheTwoOwnersApart(t *testing.T) {
 	for _, tc := range []struct {
-		cluster auth.Role
+		session auth.Role
 		primary string
+		cluster auth.Role
 		target  string
 		write   bool
 		want    bool
 	}{
-		{"owner", "instance-owner", "self", true, true},
-		{"owner", "instance-owner", "self", false, true},
-		{"owner", "instance-owner", "other", true, true},
-		{"developer", "instance-owner", "self", false, false},
-		{"user", "organization-owner", "self", false, false},
-		{"owner", "organization-owner", "self", false, false},
-		{"owner", "organization-owner", "other", false, false},
+		{"owner", "instance-owner", "owner", "self", true, true},
+		{"owner", "instance-owner", "owner", "self", false, true},
+		{"owner", "instance-owner", "owner", "other", true, true},
+		{"developer", "instance-owner", "owner", "self", false, false},
+		{"developer", "organization-owner", "developer", "self", false, true},
+		{"developer", "organization-owner", "developer", "self", true, false},
+		{"developer", "organization-owner", "developer", "other", false, true},
+		{"admin", "organization-owner", "admin", "self", false, false},
+		{"viewer", "organization-owner", "viewer", "self", false, false},
+		{"owner", "organization-owner", "viewer", "self", false, false},
+		{"owner", "organization-owner", "viewer", "other", false, false},
 	} {
-		accounts := []memql.PersonAccount{{AccountID: "self", Primary: true, Role: tc.primary}, {AccountID: "other", Role: "owner"}}
-		_, err := memberAccount(accounts, "v1:accounts:account:"+tc.target, tc.cluster, tc.write)
+		accounts := []memql.PersonAccount{{AccountID: "self", Primary: true, Role: tc.primary, ClusterRole: tc.cluster}, {AccountID: "other", Role: "owner"}}
+		_, err := memberAccount(accounts, "v1:accounts:account:"+tc.target, tc.session, tc.write)
 		if (err == nil) != tc.want || !tc.want && !errors.Is(err, memql.ErrCapabilityNotHeld) {
 			t.Errorf("%+v: %v", tc, err)
 		}

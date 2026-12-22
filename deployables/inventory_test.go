@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/MemQL/Engine/component/memql"
 )
 
 func TestReadOnlyInventory(t *testing.T) {
@@ -291,4 +293,33 @@ func TestStoreReportsRequireSalesAndBinding(t *testing.T) {
 	granted = true
 	s["kind"] = "static"
 	check(0)
+}
+
+// The account's owner reads its archived history. While somebody else owns the
+// organization, the Instance Owner is known apart, and only in the account
+// asked about.
+func TestWhoOwnsAnAccountsWebsites(t *testing.T) {
+	type is struct{ member, owner, instanceOwner bool }
+	for _, tc := range []struct {
+		role string
+		want is
+	}{
+		{"owner", is{true, true, false}},
+		{"organization-owner", is{true, true, false}},
+		{"instance-owner", is{true, false, true}},
+		{"developer", is{true, false, false}},
+		{"viewer", is{true, false, false}},
+	} {
+		member, owner, instanceOwner := inventoryMember([]memql.PersonAccount{{AccountID: "self", Primary: true, Role: tc.role}, {AccountID: "other", Role: "member"}}, "self")
+		if got := (is{member, owner, instanceOwner}); got != tc.want {
+			t.Errorf("%s: %+v", tc.role, got)
+		}
+		member, owner, instanceOwner = inventoryMember([]memql.PersonAccount{{AccountID: "self", Primary: true, Role: tc.role}, {AccountID: "other", Role: "member"}}, "other")
+		if got := (is{member, owner, instanceOwner}); got != (is{member: true}) {
+			t.Errorf("%s in another account: %+v", tc.role, got)
+		}
+	}
+	if member, _, _ := inventoryMember([]memql.PersonAccount{{AccountID: "self", Role: "owner"}}, "third"); member {
+		t.Error("a member of an account they are not in")
+	}
 }

@@ -108,11 +108,11 @@ func memberAccount(accounts []memql.PersonAccount, account string, role auth.Rol
 	}
 	var match memql.PersonAccount
 	for _, a := range accounts {
-		// The Instance Owner's cluster role, by the name it has while somebody
-		// else owns the organization. What it opens there follows from their
-		// role in it, which the capability checks ask.
-		if a.Primary && a.Role == "instance-owner" {
-			a.Role = string(auth.RoleOwner)
+		// A person who holds one of the two owner roles alone has their
+		// cluster role beside it. What their role in the organization opens
+		// is for the capability checks.
+		if a.ClusterRole != "" {
+			a.Role = string(a.ClusterRole)
 		}
 		if a.Primary && auth.Role(a.Role) != role {
 			return memql.PersonAccount{}, denied

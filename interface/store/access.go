@@ -52,12 +52,14 @@ func member(ctx context.Context, p people, account string) (caller, error) {
 			continue
 		}
 		// Instance operators retain their Interface workspace while the
-		// organization is unassigned or its content belongs to someone else.
+		// organization is unassigned or its content belongs to someone else,
+		// and a developer keeps theirs when they own the organization.
 		operator := a.Primary && a.Role == "instance-owner"
+		developer := a.Role == "developer" || a.ClusterRole == auth.RoleDeveloper
 		if (!operator && !p.MayAccessAccountContent(ctx, account)) || !p.OrganizationCapable(ctx, account, "read", "app:interface") {
 			return caller{}, deniedMember
 		}
-		return caller{user: fullUser(user), account: account, mayWrite: operator || a.Role == "owner" || a.Role == "developer"}, nil
+		return caller{user: fullUser(user), account: account, mayWrite: operator || developer || a.Role == "owner"}, nil
 	}
 	return caller{}, deniedMember
 }

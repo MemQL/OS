@@ -13,7 +13,7 @@ import (
 // Registration is metadata only. It uses the existing owner-only builtin
 // and accepts no store ID, domain, credential or version from the browser.
 func (r inventoryReader) reviewTestStore(ctx context.Context, v *operationPage, site map[string]any, ids, domains map[string]bool) []string {
-	if !r.owner || !r.canPlace() || !r.can(partPrefix+"store") || site["kind"] != "shopify_storefront" {
+	if !r.owner && !r.instanceOwner || !r.canPlace() || !r.can(partPrefix+"store") || site["kind"] != "shopify_storefront" {
 		return nil
 	}
 	ac, ok := auth.AccessFromContext(ctx)

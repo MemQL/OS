@@ -56,14 +56,16 @@ func TestSandboxNeedsThePersonAndTheirCurrentAccountRole(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		account, role string
+		cluster       auth.Role // beside the two owner roles alone
 		allowed       bool
 	}{
-		{"self", "instance-owner", true}, {"self", "organization-owner", false}, {"self", "owner", true}, {"self", "developer", true}, {"self", "admin", false}, {"self", "user", false}, {"self", "viewer", false},
-		{"other", "owner", false}, {"other", "developer", false}, {"self", "", false},
+		{"self", "instance-owner", "owner", true}, {"self", "organization-owner", "viewer", false}, {"self", "organization-owner", "admin", false}, {"self", "organization-owner", "developer", true},
+		{"self", "owner", "", true}, {"self", "developer", "", true}, {"self", "admin", "", false}, {"self", "user", "", false}, {"self", "viewer", "", false},
+		{"other", "owner", "", false}, {"other", "developer", "", false}, {"self", "", "", false},
 	} {
-		accounts := []memql.PersonAccount{{AccountID: tc.account, Role: tc.role}}
+		accounts := []memql.PersonAccount{{AccountID: tc.account, Role: tc.role, ClusterRole: tc.cluster}}
 		if sandboxMember(accounts, "v1:accounts:account:self") != tc.allowed {
-			t.Errorf("account=%q role=%q", tc.account, tc.role)
+			t.Errorf("account=%q role=%q cluster=%q", tc.account, tc.role, tc.cluster)
 		}
 	}
 	if sandboxMember(nil, "self") || sandboxMember([]memql.PersonAccount{{AccountID: "self", Role: "owner"}}, "v1:other:account:self") {

@@ -5,7 +5,8 @@ package live
 // owner_roles_live_test.go -- an instance that already has its owner gets the
 // two owner roles, and its owner hands the organization to somebody else by
 // email. Every app answers each owner as its permissions say. Nobody else's
-// access changes, and a visitor's form keeps reaching the organization.
+// access changes, and a visitor's form keeps reaching the organization. A
+// developer who takes the organization over keeps what they had.
 
 import (
 	"context"
@@ -177,10 +178,14 @@ func TestOwnerRolesLive(t *testing.T) {
 		}
 	}
 
-	developer := enrol(t, ctx, identity, owner, "developer")
-	developer.connect(t, ctx, api)
-	mayReadSales(developer)
-	refused := refusals("a developer", developer)
+	// Everybody else keeps what they may do before the roles are separate.
+	others, before := map[string]*livePerson{}, map[string]map[string]error{}
+	for _, role := range []string{"developer", "admin", "user", "viewer"} {
+		p := enrol(t, ctx, identity, owner, role)
+		p.connect(t, ctx, api)
+		mayReadSales(p)
+		others[role], before[role] = p, refusals("the "+role, p)
+	}
 
 	// The command gives the owner both roles, and a sign-in node takes over
 	// that sends its own letters and has no claim mailbox.
@@ -251,37 +256,59 @@ func TestOwnerRolesLive(t *testing.T) {
 		send()
 		p.passkey.origin, p.passkey.rp = liveOrigin, ""
 	}
-	confirms(owner, map[string]any{"action": "invite", "scope": "organization", "email": "next@example.test"})
-	var letter string
-	select {
-	case letter = <-m.mail:
-	case <-time.After(12 * time.Second):
-		t.Fatal("no invitation arrived")
-	}
-	_, link, _ := strings.Cut(letter, shellOrigin+"/identity/setup#handoff=")
-	proof, _, _ := strings.Cut(link, "\n")
-	if !strings.Contains(letter, "You are invited to become Organization Owner on os.test.") || len(proof) != 43 {
-		t.Fatal("the letter is not an invitation")
+	hands := func(from, to *livePerson, email, name string) {
+		t.Helper()
+		confirms(from, map[string]any{"action": "invite", "scope": "organization", "email": email})
+		var letter string
+		select {
+		case letter = <-m.mail:
+		case <-time.After(12 * time.Second):
+			t.Fatal("no invitation arrived")
+		}
+		_, link, _ := strings.Cut(letter, shellOrigin+"/identity/setup#handoff=")
+		proof, _, _ := strings.Cut(link, "\n")
+		if !strings.Contains(letter, "You are invited to become Organization Owner on os.test.") || len(proof) != 43 {
+			t.Fatal("the letter is not an invitation")
+		}
+		confirms(to, map[string]any{"action": "accept", "proof": proof, "name": name})
+		again(to)
 	}
 	next := &livePerson{passkey: newPasskey(t, liveOrigin)}
-	confirms(next, map[string]any{"action": "accept", "proof": proof, "name": "Next Owner"})
-	again(next)
+	hands(owner, next, "next@example.test", "Next Owner")
 	mayReadSales(next)
 	again(owner)
 	asks(instance, "the Instance Owner", owner)
 	asks(organization, "the Organization Owner", next)
-	again(developer)
-	for name, err := range refusals("the developer", developer) {
-		if (err == nil) != (refused[name] == nil) {
-			t.Errorf("%s answers the developer %v, and %v before the roles were separate", name, err, refused[name])
+	for role, p := range others {
+		again(p)
+		for name, err := range refusals("the "+role, p) {
+			if was := before[role][name]; (err == nil) != (was == nil) {
+				t.Errorf("%s answers the %s %v, and %v before the roles were separate", name, role, err, was)
+			}
 		}
 	}
 	applies("during")
 
 	// A role in the organization opens it to the Instance Owner again.
-	access := next.mustRows(t, ctx, "accountAccess", call(t, "builtin accountAccess", map[string]any{"accountId": "self"}))
-	next.mustRows(t, ctx, "accountAccessUpdate", call(t, "builtin accountAccessUpdate", map[string]any{
-		"accountId": "self", "operation": "members", "role": "member", "userIds": []string{owner.id}, "revision": access[0]["revision"]}))
+	gives := func(p *livePerson, role string) {
+		t.Helper()
+		access := p.mustRows(t, ctx, "accountAccess", call(t, "builtin accountAccess", map[string]any{"accountId": "self"}))
+		p.mustRows(t, ctx, "accountAccessUpdate", call(t, "builtin accountAccessUpdate", map[string]any{
+			"accountId": "self", "operation": "members", "role": role, "userIds": []string{owner.id}, "revision": access[0]["revision"]}))
+	}
+	gives(next, "member")
 	asks(member, "the Instance Owner as a Member", owner)
 	applies("after")
+
+	// The developer takes the organization over: they keep what they had,
+	// have what its owner has, and give roles in it.
+	developer := others["developer"]
+	hands(next, developer, "developer@example.test", "")
+	got := refusals("the developer as Organization Owner", developer)
+	for _, c := range ownerCalls {
+		if want := before["developer"][c.name] == nil || c.answers&organization != 0; (got[c.name] == nil) != want {
+			t.Errorf("%s: %s answered the developer as Organization Owner %v, want %v (%v)", c.app, c.name, got[c.name] == nil, want, got[c.name])
+		}
+	}
+	gives(developer, "admin")
 }

@@ -30,7 +30,8 @@ type inventoryReader struct {
 	recheckReview  func(context.Context, map[string]any, string, bool) error
 	applications   func(context.Context, string, string, string, string) ([]map[string]any, string, error)
 	history        func(context.Context, string, string) ([]map[string]any, string, error)
-	owner          bool
+	owner          bool // of the account
+	instanceOwner  bool // while somebody else owns the account
 	wholesale      bool
 	canRead        bool
 	canCreate      bool
@@ -76,13 +77,7 @@ func (p *publisher) inventoryCall(op string) func(context.Context, map[string]an
 		if err != nil {
 			return nil, err
 		}
-		member, owner := false, false
-		for _, m := range memberships {
-			if m.AccountID == account {
-				member = true
-				owner = m.Role == "owner" || m.Role == "organization-owner"
-			}
-		}
+		member, owner, instanceOwner := inventoryMember(memberships, account)
 		account = "v1:accounts:account:" + account
 		if !member || !e.MayAccessAccountContent(ctx, account) || !e.OrganizationCapable(ctx, account, "read", "app:deployables") {
 			return nil, inventoryDenied
@@ -90,7 +85,7 @@ func (p *publisher) inventoryCall(op string) func(context.Context, map[string]an
 		if err := failures.Err(); err != nil {
 			return nil, err
 		}
-		r := inventoryReader{sourceWriter: p.capable(ctx, account, "update", auth.ResourceData), pipelineReader: p.capable(ctx, account, "read", "app:pipelines"), owner: owner, applications: p.applicationPage, history: p.historyPage, read: func(ctx context.Context, name string, args map[string]any) ([]map[string]any, error) {
+		r := inventoryReader{sourceWriter: p.capable(ctx, account, "update", auth.ResourceData), pipelineReader: p.capable(ctx, account, "read", "app:pipelines"), owner: owner, instanceOwner: instanceOwner, applications: p.applicationPage, history: p.historyPage, read: func(ctx context.Context, name string, args map[string]any) ([]map[string]any, error) {
 			// A page is bounded by the named query. Never follow a cursor for a list.
 			q, err := parser.RenderCall("query "+name, args)
 			if err != nil {
@@ -237,6 +232,17 @@ func (r inventoryReader) list(ctx context.Context, account, after string) (inven
 		after = host
 	}
 	return out, nil
+}
+
+// inventoryMember is how the person belongs to the account: as a member of it,
+// as its owner, or as the Instance Owner while somebody else owns it.
+func inventoryMember(memberships []memql.PersonAccount, account string) (member, owner, instanceOwner bool) {
+	for _, m := range memberships {
+		if m.AccountID == account {
+			return true, m.Role == "owner" || m.Role == "organization-owner", m.Role == "instance-owner"
+		}
+	}
+	return false, false, false
 }
 
 func (r inventoryReader) site(ctx context.Context, account, id string) (map[string]any, error) {
