@@ -811,6 +811,24 @@ func TestAzureHavingNoRecordOfASendLetsItGoAgain(t *testing.T) {
 	}
 }
 
+// TestAReportOfAFailedOperationIsNotTheNextOnes: a delivery report is about the
+// Operation-Id it names. A message sent again under a new one has no report until
+// its own comes: the failed operation's would say it did not arrive.
+func TestAReportOfAFailedOperationIsNotTheNextOnes(t *testing.T) {
+	msg := Message{IntentID: "campaign-single:failed", To: "reader@example.test", Subject: "Hello", TextBody: "Hello"}
+	s, ops, posted := leftAt(t, msg, "failed")
+	key, reported := operationKey("client", msg.IntentID), s.now().Add(-time.Minute)
+	op := ops.rows[key]
+	op.DeliveryStatus, op.DeliveryAt, op.DeliveryEvents = "failed", reported, map[string]time.Time{"failed": reported}
+	ops.rows[key] = op
+	if err := s.Send(context.Background(), msg, SendAs{AccountID: "client", Address: "news@client.test"}); err != nil || len(*posted) != 1 {
+		t.Fatalf("sent again: %v, with %d posts", err, len(*posted))
+	}
+	if now := ops.rows[key]; now.ID == op.ID || now.DeliveryStatus != "" || !now.DeliveryAt.IsZero() || len(now.DeliveryEvents) != 0 {
+		t.Errorf("the receipt of %s says %q at %v %v, want no report yet", now.ID, now.DeliveryStatus, now.DeliveryAt, now.DeliveryEvents)
+	}
+}
+
 // acsAnswer is how Azure answers a POST: its status and its Retry-After. The
 // zero answer is none, no connection being made.
 type acsAnswer struct {

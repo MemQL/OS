@@ -425,9 +425,11 @@ func (s *ACSSender) submitOnce(ctx context.Context, account, intent string, body
 		// that the old id could still match: Azure recorded the operation as failed or
 		// canceled (the id names that failed operation), or, for a revised message,
 		// every POST under the id took nothing and the latest was refused or
-		// throttled outright. A new id has had nothing posted under it.
+		// throttled outright. A new id has had nothing posted under it, and no
+		// delivery report: one of the operation before says nothing of this one.
 		if op.Status == "failed" || op.Status == "canceled" || revised && op.Untaken && acsTookNothing(op) {
 			op.ID, op.Untaken = id.NewShortId(), true
+			op.DeliveryStatus, op.DeliveryAt, op.DeliveryEvents = "", time.Time{}, nil
 		}
 		op.Endpoint, op.Digest = s.cfg.Endpoint, digest
 	} else {
