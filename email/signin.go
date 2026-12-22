@@ -53,7 +53,7 @@ func (s *Service) signInSender(w *app.Wiring) (*Service, string, error) {
 	if err != nil {
 		return nil, "", errLogin
 	}
-	return &Service{secret: scope.Resolve, transport: s.transport}, endpoint, nil
+	return &Service{secret: scope.Resolve, transport: s.transport, logger: w.Logger()}, endpoint, nil
 }
 
 func (s *Service) deliverSignIn(ctx context.Context, endpoint, from, to, link string, lifetime time.Duration) error {
@@ -67,12 +67,13 @@ func (s *Service) deliverSignIn(ctx context.Context, endpoint, from, to, link st
 }
 
 func (s *Service) deliverInvitation(ctx context.Context, endpoint string, in magiclink.OwnerInvitation) error {
+	subject := "You are invited to become " + in.Role
 	at, err := url.Parse(in.Link)
 	if err != nil || at.Host == "" {
-		return errLogin
+		return s.unsent(subject, "the link is not a whole address")
 	}
 	return s.deliverLink(ctx, endpoint, in.From, in.To, linkLetter{
-		subject: "You are invited to become " + in.Role,
+		subject: subject,
 		lead:    fmt.Sprintf("You are invited to become %s on %s. Open this link to review the invitation and accept it with a passkey. The link works once and expires in %d hours. Never forward it.", in.Role, at.Host, int(in.Lifetime.Hours())),
 		link:    in.Link,
 		label:   "Review the invitation",
@@ -83,20 +84,32 @@ func (s *Service) deliverInvitation(ctx context.Context, endpoint string, in mag
 // linkLetter is a letter around one private link.
 type linkLetter struct{ subject, lead, link, label, note string }
 
+// unsent is all that Identity hears of a letter that did not go. The operator
+// finds the cause in this node's log, with no link, address or key.
+func (s *Service) unsent(subject, cause string) error {
+	if s.logger != nil {
+		s.logger.Warn("a letter with a private link was not sent", "letter", subject, "cause", cause)
+	}
+	return errLogin
+}
+
 // Use the transport directly. A private link must never enter campaign
 // rendering, click tracking, delivery receipts, stored bodies or retries.
 func (s *Service) deliverLink(ctx context.Context, endpoint, from, to string, l linkLetter) error {
 	for _, address := range []string{from, to} {
 		a, err := mail.ParseAddress(address)
 		if err != nil || a.Address != address {
-			return errLogin
+			return s.unsent(l.subject, "an address is not a plain one")
 		}
 	}
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
 	sender, err := s.sender(ctx)
-	if err != nil || sender.cfg.Endpoint != endpoint {
-		return errLogin
+	if err != nil {
+		return s.unsent(l.subject, err.Error())
+	}
+	if sender.cfg.Endpoint != endpoint {
+		return s.unsent(l.subject, "the connection is not the one that MEMQL_IDENTITY_BROWSER_ACS_ENDPOINT names")
 	}
 	body, err := json.Marshal(map[string]any{
 		"senderAddress": from,
@@ -105,8 +118,11 @@ func (s *Service) deliverLink(ctx context.Context, endpoint, from, to string, l 
 			"html": "<p>" + html.EscapeString(l.lead) + "</p><p><a href=\"" + html.EscapeString(l.link) + "\">" + html.EscapeString(l.label) + "</a></p><p>" + html.EscapeString(l.note) + "</p>"},
 		"userEngagementTrackingDisabled": true,
 	})
-	if err != nil || sender.post(ctx, id.NewShortId(), body) != nil {
-		return errLogin
+	if err == nil {
+		err = sender.post(ctx, id.NewShortId(), body)
+	}
+	if err != nil {
+		return s.unsent(l.subject, err.Error())
 	}
 	return nil
 }

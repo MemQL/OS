@@ -12,6 +12,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"os"
 	"os/exec"
 	"strings"
 	"testing"
@@ -23,6 +24,9 @@ import (
 	"github.com/MemQL/Engine/component/secret"
 	"github.com/MemQL/Engine/core/id"
 )
+
+// refusedAddress is one the provider takes no letter for.
+const refusedAddress = "refused@example.test"
 
 // Keep the synthetic link in memory. Check the signature against the
 // connection the owner installed through the normal API.
@@ -37,9 +41,15 @@ func (m signInMailbox) RoundTrip(r *http.Request) (*http.Response, error) {
 	}
 	defer r.Body.Close()
 	body, err := io.ReadAll(r.Body)
-	var letter struct{ Content struct{ PlainText string } }
-	if err != nil || !m.signed(r, body) || json.Unmarshal(body, &letter) != nil {
+	var letter struct {
+		Recipients struct{ To []struct{ Address string } }
+		Content    struct{ PlainText string }
+	}
+	if err != nil || !m.signed(r, body) || json.Unmarshal(body, &letter) != nil || len(letter.Recipients.To) != 1 {
 		return fakeAnswer(r, 400, ""), nil
+	}
+	if letter.Recipients.To[0].Address == refusedAddress {
+		return fakeAnswer(r, 403, "denied for "+refusedAddress), nil
 	}
 	m.mail <- letter.Content.PlainText
 	return fakeAnswer(r, 202, "{}"), nil
@@ -82,10 +92,12 @@ func TestBrowserEmailLive(t *testing.T) {
 	t.Setenv("MEMQL_IDENTITY_BROWSER_FROM", "login@example.test")
 	t.Setenv("MEMQL_IDENTITY_BROWSER_ACS_ENDPOINT", endpoint)
 	n, identity, _ := startSourceTestNode(t, ctx, "identity")
-	// Leave the fixture owner passkey-only. The reader has no passkey.
+	// Leave the fixture owner passkey-only. The readers have no passkey.
 	store := &identitystore.Store{Engine: n.Engine(), Logger: slog.Default()}
-	if err := store.CreateUserOnFirstLogin(auth.ContextWithInternalOrigin(identitystore.ContextWithSystemCredentialActor(ctx)), "v1:identity:user:"+id.NewShortId(), "Reader", "reader@example.test", "reader", false, identitystore.UserProfileSeed{}); err != nil {
-		t.Fatal(err)
+	for name, address := range map[string]string{"reader": "reader@example.test", "refused": refusedAddress} {
+		if err := store.CreateUserOnFirstLogin(auth.ContextWithInternalOrigin(identitystore.ContextWithSystemCredentialActor(ctx)), "v1:identity:user:"+id.NewShortId(), "Reader", address, name, false, identitystore.UserProfileSeed{}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	send := func(op string, args map[string]string, cookie *http.Cookie, want int) []*http.Cookie {
 		t.Helper()
@@ -128,5 +140,26 @@ func TestBrowserEmailLive(t *testing.T) {
 		send("complete", args, cookies[0], 401)
 	case <-time.After(12 * time.Second):
 		t.Fatal("no delivery")
+	}
+
+	// The browser hears nothing of a letter that did not go. The operator
+	// finds its cause in the log of the node that sent it.
+	send("request", map[string]string{"email": refusedAddress, "path": "/deployables"}, nil, 204)
+	paths := nodeLogPaths(t)
+	log := paths[len(paths)-1]
+	var line string
+	for end := time.Now().Add(12 * time.Second); line == "" && time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+		written, err := os.ReadFile(log)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for l := range strings.Lines(string(written)) {
+			if strings.Contains(l, "a letter with a private link was not sent") {
+				line = l
+			}
+		}
+	}
+	if !strings.Contains(line, "status 403") || strings.Contains(line, refusedAddress) || strings.Contains(line, "#signin=") {
+		t.Errorf("the log of the sign-in node says %q", line)
 	}
 }

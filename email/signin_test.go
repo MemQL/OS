@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 	"testing"
@@ -98,5 +100,52 @@ func TestAnOwnerInvitationHasItsOwnLetter(t *testing.T) {
 	invitation.Link = "not a link"
 	if s.deliverInvitation(t.Context(), endpoint, invitation) == nil || len(sent) != 3 {
 		t.Error("an invitation went out without its link")
+	}
+}
+
+// Identity is told only that a letter did not go. What stopped it is in the
+// log of the node that sends, which names no link, address or key.
+func TestALetterThatDidNotGoLeavesItsCauseInTheLog(t *testing.T) {
+	const endpoint = "https://mail.communication.azure.com"
+	key := base64.StdEncoding.EncodeToString(make([]byte, 32))
+	link := strings.Repeat("b", 43)
+	answers := func(status int) captureLogin {
+		return func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader("denied for next@example.org"))}, nil
+		}
+	}
+	for name, tc := range map[string]struct {
+		stored, to string
+		transport  http.RoundTripper
+		cause      string
+	}{
+		"the provider refuses the key": {endpoint, "next@example.org", answers(http.StatusUnauthorized), "status 401"},
+		"the provider throttles":       {endpoint, "next@example.org", answers(http.StatusTooManyRequests), "status 429"},
+		"the provider does not answer": {endpoint, "next@example.org", captureLogin(func(*http.Request) (*http.Response, error) {
+			return nil, errors.New("dial " + endpoint)
+		}), "acceptance is unknown"},
+		"nothing is connected":   {"", "next@example.org", answers(http.StatusAccepted), "no email connection"},
+		"another connection":     {"https://other.communication.azure.com", "next@example.org", answers(http.StatusAccepted), "MEMQL_IDENTITY_BROWSER_ACS_ENDPOINT"},
+		"an address with a name": {endpoint, "Next <next@example.org>", answers(http.StatusAccepted), "address"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var logs strings.Builder
+			s := Service{transport: tc.transport, logger: slog.New(slog.NewJSONHandler(&logs, nil)), secret: func(_ context.Context, k string) (string, error) {
+				return map[string]string{EndpointSecret: tc.stored, AccessKeySecret: key}[k], nil
+			}}
+			err := s.deliverInvitation(t.Context(), endpoint, magiclink.OwnerInvitation{From: "login@example.org", To: tc.to,
+				Role: "Organization Owner", Link: "https://os.example.org/identity/setup#handoff=" + link, Lifetime: 24 * time.Hour})
+			if !errors.Is(err, errLogin) {
+				t.Fatalf("Identity is told %v", err)
+			}
+			if got := logs.String(); strings.Count(got, "\n") != 1 || !strings.Contains(got, tc.cause) || !strings.Contains(got, "Organization Owner") {
+				t.Errorf("the log lacks the letter or %q: %s", tc.cause, got)
+			}
+			for _, private := range []string{link, "@example.org", key} {
+				if strings.Contains(logs.String(), private) {
+					t.Errorf("the log names %q: %s", private, logs.String())
+				}
+			}
+		})
 	}
 }
