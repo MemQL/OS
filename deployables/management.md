@@ -84,13 +84,38 @@ The service reads up to 101 destinations without caching. A list over 100 or rep
 
 The application queue requires both app reads in the same account. Only the store's bound applications appear. The detail view excludes sealed fields and values. A merchant needs create on data and execute on `app:deployables/wholesale` to record an approval, rejection or subsequent revocation of an approval. Cluster operators cannot decide. Decisions are append-only and do not send email, create buyer accounts or grant store access.
 
+### Tell the team of a new application
+
+A store's team can be told of each new application by one email to one address. It gives the company, the applicant's name and email address and the time. It holds no value of the store's own fields, sealed or not. The applicant gets no email.
+
+1. Put the sender in the organization's email files and run `os-deploy email-apply`. Note the sender's id. Its address must differ from the team's.
+2. Run `os-deploy wholesale-settings --site ID --store ID --applications open --team-email ADDRESS --team-sender ID`. Submissions that already wait for a decision are told of too.
+3. To stop the emails, run it with `--team-email none`. Submissions are still saved. Name the address again and the team is told of those that came in between.
+
+A check on the workbench runs once a minute and sends a store's team at most ten emails at a time. `os-deploy wholesale-applications` and `os-deploy wholesale-application` show the `notice` of each submission, or an empty one when nobody has been told.
+
+| Status | What it means | What to do |
+| --- | --- | --- |
+| `held` | No email went. It is tried again after two minutes, then after longer waits of up to an hour. | See the reason. For `connection`, connect the email provider. For `sender`, name an active sender of the organization. For `refused`, check both addresses and the sender's domain. `busy` and `unavailable` pass by themselves. |
+| `unknown` | The provider's answer was lost, so the email may have gone. The provider is asked about it for a day. | Wait. |
+| `sent` | The provider took the email. Its delivery report is awaited for two days. | Nothing. |
+| `delivered` | The report says it arrived. | Nothing. |
+| `undelivered` | The report says it did not arrive. The reason is the provider's word. | Tell the team yourself and check the address. |
+| `unreported` | No report came. | Check that `os-deploy email-feedback` is set up. |
+| `unconfirmed` | Nobody can tell whether the email went. It is never sent again. | Tell the team yourself. |
+| `notNeeded` | The submission was decided first. | Nothing. |
+
+When a person has to act, the workbench logs `wholesale: a store's team was not told of an application` once, with the store and the application's id.
+
+An email address has one open application for each store. The same address again is thanked and nothing is saved or sent. After a rejection or a revocation it can apply again. A company or a name that looks like it holds a web address is left out of the email. The email gives the application's id, so look it up there.
+
 ### Review terms and track manual follow-up
 
 The same merchant grant lets staff keep versioned terms, a minimum advertised price (MAP) policy and a price sheet in the wholesale section. Save each document as plain text with a short version label. A replacement needs both a new label and changed text. The current text and recent version digests appear in the merchant review. Saving a document leaves the storefront, prices and intake unchanged.
 
 After saving terms and the MAP policy, choose **Require manual verification** to make a staff check a prerequisite for approval. Open a submission, compare the versions to evidence held separately, and choose **Record a manual terms check**. Enter only a non-sensitive case reference. The record preserves both document digests, the staff member and the time. It collects no shopper signature. Changing either document requires a fresh check for pending approvals. Price sheet changes and earlier decisions are independent. **Make verification optional** lifts the requirement and preserves the history.
 
-**Track manual follow-up** enables staff to record a completed or failed contact attempt for a pending terms check or after a decision. Follow up outside the app, then record the outcome using a case reference. Leave names, contact information, links and secrets out of references. The app sends no message and cannot verify delivery. After a failure, retry separately and record the outcome. A later decision or access check can require another follow-up.
+**Track manual follow-up** enables staff to record a completed or failed contact attempt for a pending terms check or after a decision. Follow up outside the app, then record the outcome using a case reference. Leave names, contact information, links and secrets out of references. The app sends the applicant no message and cannot verify delivery. After a failure, retry separately and record the outcome. A later decision or access check can require another follow-up.
 
 Changes are off when `MEMQL_GENERATED_CHANGES` is off. Keep this reader and the wholesale decision handler together on all nodes. An older handler would ignore the manual approval rule. Reopen a stale review to see the latest store binding, documents and actions before trying again.
 
@@ -113,7 +138,7 @@ In **Wholesale applications**, inspect one application and review the proposed d
 1. Open **Pending buyer access checks**. Verify the business and buyer independently. The application email is unverified. In the bound production store, perform any authorized setup or removal and check the resulting access there.
 2. On the application, choose **Record verified access** or **Record verified absence** as appropriate. Review the website, business and statement before confirming. Cancel leaves the log untouched.
 3. If the external change failed, record the failed setup or removal. Check **Failed buyer access checks** for follow-up. Reopen the check to return it to pending, retry separately at the store, then record what you verified. If the store already shows the expected access, record that result directly. Treat a failed removal as potentially active access.
-4. Inspect **Wholesale applications** again to see the decision, buyer access status and timestamps. These are staff reports. The app never provisions a buyer, contacts the store, runs a retry or sends an email. It stores no additional buyer identifiers.
+4. Inspect **Wholesale applications** again to see the decision, buyer access status and timestamps. These are staff reports. The app never provisions a buyer, contacts the store, runs a retry or emails the applicant. It stores no additional buyer identifiers.
 
 Both check lists require the same merchant access as decisions. They filter each page of up to 50 applications separately. A page with no matches can still have older applications. The application detail shows the decision history and most recent log entries. The complete append-only log keeps the acting person and server time. After a stale review, reopen the application and recheck the store.
 

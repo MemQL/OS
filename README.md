@@ -18,7 +18,7 @@ The [OS node](node/main.go) includes eight MemQL Headless Apps.
 | [Email](email/) | Connects the email provider and tracks delivery operations through completion. |
 | [Fleet](fleet/) | Dispatches bounded inference requests to authorized machines when enabled. |
 | [Pipelines](pipelines/) | Registers package sources, manages repository access, checks upstream revisions and coordinates [reviewed pipeline attempts](pipelines/hosted.md). |
-| [Wholesale](wholesale/) | Configures application forms, accepts submissions and controls access to sealed fields. |
+| [Wholesale](wholesale/) | Configures application forms, accepts submissions, tells a store's team of each new one and controls access to sealed fields. |
 
 For example, Pipelines checks for a new revision. Deployables stages the
 result for preview and publishes a selected version. When a visitor joins
