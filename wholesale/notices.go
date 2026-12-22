@@ -75,7 +75,7 @@ const (
 	heldSender      = "sender"      // the sender is gone, turned off or another organization's
 	heldRefused     = "refused"     // Azure refuses the email
 	heldBusy        = "busy"        // Azure asked for a wait
-	heldUnavailable = "unavailable" // Azure could not be reached
+	heldUnavailable = "unavailable" // Azure could not be reached, or did not take the email
 	// heldUnprocessed: Azure took the email and could not process it. It is the
 	// reason of the one sent after it too, and of that one's end.
 	heldUnprocessed = "unprocessed"
@@ -95,8 +95,8 @@ const (
 	// noticeReportLimit is how long a delivery report is awaited.
 	noticeReportLimit = 48 * time.Hour
 	// noticeWaitLimit is how long an application waits for a notice that is held
-	// before a person hears of it, whatever holds it, and how long one that Azure
-	// refuses holds back the store's others.
+	// before a person hears of it, whatever holds it, and how long one that may be
+	// held for a cause of its own holds back the store's others.
 	noticeWaitLimit = 24 * time.Hour
 )
 
@@ -296,9 +296,9 @@ func (p *Provider) taken(ctx context.Context, n notice) notice {
 	return n
 }
 
-// tellOne tells one team of one application. The stores take turns, and whose
-// turn is first moves on with each pass: a store that has nothing to tell of, or
-// whose own sender or address is at fault, leaves its turn to the next.
+// tellOne tells one team of one application. The stores take turns, and a pass
+// begins behind the one the last pass came to: a store that has nothing to tell
+// of, or whose own sender or address is at fault, leaves its turn to the next.
 func (p *Provider) tellOne(ctx context.Context) (sent, failed int, err error) {
 	rows, err := p.allRows(ctx, "applicationNoticesHeld", nil)
 	if err != nil {
@@ -320,10 +320,12 @@ func (p *Provider) tellOne(ctx context.Context) (sent, failed int, err error) {
 	teams = slices.DeleteFunc(teams, func(row map[string]any) bool {
 		return teamOf(row).address == "" || bareID(trimmed(row["accountId"])) == ""
 	})
-	turn := int(p.clock().Unix() / int64(noticePace/time.Second))
+	storeOf := func(team map[string]any) string { return bareID(trimmed(team["storeId"])) }
+	first := 1 + slices.IndexFunc(teams, func(team map[string]any) bool { return storeOf(team) == p.lastTurn })
 	for i := range teams {
-		team := teams[(turn+i)%len(teams)]
-		store := bareID(trimmed(team["storeId"]))
+		team := teams[(first+i)%len(teams)]
+		store := storeOf(team)
+		p.lastTurn = store // whatever ends the pass here, its limit too
 		told, err := p.tellTeam(ctx, team, held[store])
 		if told.status == noticeSent {
 			sent++
@@ -351,9 +353,9 @@ func (p *Provider) tellOne(ctx context.Context) (sent, failed int, err error) {
 // line, not one for every application. And every application the pass comes to has
 // its row before a newer one is looked at, which unannounced rests on.
 //
-// One that Azure has refused for a day holds back nobody any more, as the cause
-// may be that application's own. It comes when there is no other, and the one due
-// longest comes first: however many they are, each is still tried.
+// One that Azure has refused or failed on for a day holds back nobody any more,
+// as the cause may be that application's own. It comes when there is no other, and
+// the one due longest comes first: however many they are, each is still tried.
 func (p *Provider) tellTeam(ctx context.Context, team map[string]any, held []notice) (told notice, err error) {
 	more := true
 	next := func(page []notice) (bool, error) {
@@ -363,7 +365,7 @@ func (p *Provider) tellTeam(ctx context.Context, team map[string]any, held []not
 	}
 	var ahead, last []notice
 	for _, n := range held {
-		if n.reason == heldRefused && p.clock().Sub(n.since) >= noticeWaitLimit {
+		if (n.reason == heldRefused || n.reason == heldUnavailable) && p.clock().Sub(n.since) >= noticeWaitLimit {
 			last = append(last, n)
 		} else {
 			ahead = append(ahead, n)
@@ -470,8 +472,9 @@ func (p *Provider) heldBack(n notice, reason string, wait time.Duration) notice 
 // unannounced hands on, a page at a time and the oldest first, the notices to be
 // made of a store's applications that have none, for as long as each answers that
 // the next is wanted. The applications are read from the time of the store's
-// fiftieth newest notice on: whatever came before that has its notice (tellTeam),
-// and one that was saved late, or by a slow clock, is still among those read.
+// fiftieth newest notice on: whatever came before that has its notice (tellTeam).
+// One that was saved late, or by a slow clock, is among those read as long as
+// fewer than fifty newer ones have theirs.
 func (p *Provider) unannounced(ctx context.Context, team map[string]any, each func(page []notice) (bool, error)) error {
 	storeID := bareID(trimmed(team["storeId"]))
 	newest, _, err := p.rows(memql.ContextWithCursor(ctx, ""), "applicationNoticesForStore", map[string]any{"storeId": storeID})
@@ -531,7 +534,9 @@ func (p *Provider) decided(ctx context.Context, page []notice) (map[string]bool,
 // record writes what a notice is now, over the row it was read from or where
 // there was none, on time of its own: a pass that has ended still records the
 // email that is out. A row another pass has written since is left to it. A
-// notice that comes to need a person leaves one line, which names nobody.
+// notice that comes to need a person leaves one line, which names nobody, and
+// leaves it whatever the write answers: when only the answer was lost, no later
+// pass finds the trouble new.
 func (p *Provider) record(ctx context.Context, was, now notice) error {
 	kept, end := context.WithTimeout(context.WithoutCancel(ctx), noticeWriteLimit)
 	defer end()
@@ -550,12 +555,9 @@ func (p *Provider) record(ctx context.Context, was, now notice) error {
 	if memql.IsRowVersionChanged(err) {
 		return nil
 	}
-	if err != nil {
-		return err
-	}
 	if trouble := now.trouble(); trouble != "" && trouble != was.trouble() {
 		p.log().Warn(NoticeNotSentLine, "component", "wholesale", "storeId", now.store, "applicationId", now.application,
 			"status", now.status, "reason", now.reason)
 	}
-	return nil
+	return err
 }

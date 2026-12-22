@@ -59,6 +59,9 @@ type Provider struct {
 	// mail is the instance's email app, which the notices to a store's team go
 	// out through. The wiring sets it, before the node runs a schedule.
 	mail mailer
+	// lastTurn is the store the pass came to last, and the next begins behind it.
+	// One pass runs at a time on a node, and a node that starts begins again.
+	lastTurn string
 	// capable asks the instance engine whether the caller holds a part in an
 	// account (memql.MemQLEngine.OrganizationCapable).
 	capable func(ctx context.Context, account, verb, resource string) bool

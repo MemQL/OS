@@ -68,16 +68,17 @@ func newShop(t *testing.T) *shop {
 	return s
 }
 
-// another adds a second store, of another organization with a sender of its
-// own, which tells its team too.
-func (s *shop) another() {
+// another adds a store of another organization, with a sender of its own, which
+// tells its team too.
+func (s *shop) another(store string) {
 	settings := openSettings()
-	settings["id"], settings["storeId"], settings["siteId"] = settingsConcept+":store-two", "store-two", "site-2"
-	settings["ownerUserId"], settings["accountId"] = "v1:identity:user:owner-2", "v1:accounts:account:client-b"
+	settings["id"], settings["storeId"], settings["siteId"] = settingsConcept+":"+store, store, "site-of-"+store
+	settings["ownerUserId"], settings["accountId"] = "v1:identity:user:owner-of-"+store, "v1:accounts:account:client-of-"+store
 	s.stores = append(s.stores, settings)
-	s.teams = append(s.teams, map[string]any{"id": teamConcept + ":store-two", "storeId": "store-two", "ownerUserId": settings["ownerUserId"],
-		"accountId": settings["accountId"], "email": "second-team@example.test", "senderId": "sender-2"})
-	s.senders["sender-2"] = map[string]any{"id": "v1:campaigns:senderIdentity:sender-2", "accountId": "v1:accounts:account:client-b", "address": "second@example.test"}
+	s.teams = append(s.teams, map[string]any{"id": teamConcept + ":" + store, "storeId": store, "ownerUserId": settings["ownerUserId"],
+		"accountId": settings["accountId"], "email": "team-of-" + store + "@example.test", "senderId": "sender-of-" + store})
+	s.senders["sender-of-"+store] = map[string]any{"id": "v1:campaigns:senderIdentity:sender-of-" + store, "accountId": settings["accountId"],
+		"address": store + "@example.test"}
 }
 
 // applies adds an application to a store, now.
@@ -130,7 +131,8 @@ func (s *shop) Execute(ctx context.Context, stmt string) (*memql.ExecuteResult, 
 	}
 	switch call.Name {
 	case "wholesaleTeams":
-		rows = s.teams
+		rows = slices.Clone(s.teams)
+		by("storeId", 1)
 	case "senderIdentityById":
 		if row := s.senders[arg("senderIdentityId")]; row != nil {
 			rows = []map[string]any{row}
@@ -376,6 +378,7 @@ func (m *postman) told() []string {
 var (
 	unconnected = &email.SendError{Permanent: true, NotAccepted: true, Detail: "no connection", Cause: email.ErrNotConfigured}
 	unreachable = &email.SendError{NotAccepted: true, Unreached: true, Detail: "Azure could not be reached"}
+	brokenAzure = &email.SendError{StatusCode: 500, NotAccepted: true, Detail: "Azure did not accept the message"}
 	refusedMail = &email.SendError{StatusCode: 400, Permanent: true, NotAccepted: true, Detail: "ada@example.test is refused"}
 	inDoubt     = &email.SendError{Permanent: true, Detail: "Azure has not confirmed"}
 )
@@ -619,7 +622,7 @@ func TestWhatAHandOverMakesOfANotice(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			s := newShop(t)
-			s.another()
+			s.another("store-two")
 			s.applies(theStore, "app-1")
 			s.applies(theStore, "app-2")
 			s.applies("store-two", "app-other")
@@ -681,44 +684,66 @@ func TestAHeldNoticeHoldsBackThoseBehindIt(t *testing.T) {
 	}
 }
 
-// An application whose email alone Azure refuses holds back those behind it for
-// a day at most. Then they go on without it, and it is still tried. Where every
-// email of the store is refused, that is one more row and line a day.
-func TestOneRefusedApplicationDoesNotSilenceItsStore(t *testing.T) {
-	s := newShop(t)
-	for i := range 10 {
-		s.applies(theStore, fmt.Sprintf("app-%d", i))
-	}
-	s.mail.answer = func(msg email.Message) error {
-		if strings.HasSuffix(msg.IntentID, ":app-0") {
-			return refusedMail
+// An application whose email alone Azure refuses, or fails on, holds back those
+// behind it for a day at most. Then they go on without it, and it is still tried.
+// Where it is every email of the store, that is one more row and line a day.
+func TestOneApplicationsTroubleDoesNotSilenceItsStore(t *testing.T) {
+	for reason, answer := range map[string]error{"refused": refusedMail, "unavailable": brokenAzure} {
+		s := newShop(t)
+		for i := range 10 {
+			s.applies(theStore, fmt.Sprintf("app-%d", i))
 		}
-		return nil
-	}
-	s.passes(23 * time.Hour)
-	if len(s.notices) != 1 {
-		t.Errorf("within a day %d applications have a row", len(s.notices))
-	}
-	s.passes(2 * time.Hour)
-	tried := len(s.mail.of("app-0"))
-	s.passes(time.Hour)
-	s.stands("app-0", "held", "refused")
-	for i := 1; i < 10; i++ {
-		s.stands(fmt.Sprintf("app-%d", i), "sent", "")
-	}
-	if again := len(s.mail.of("app-0")) - tried; again < 3 {
-		t.Errorf("the refused one was tried %d times in the next hour", again)
-	}
+		s.mail.answer = func(msg email.Message) error {
+			if strings.HasSuffix(msg.IntentID, ":app-0") {
+				return answer
+			}
+			return nil
+		}
+		s.passes(23 * time.Hour)
+		if len(s.notices) != 1 {
+			t.Errorf("%s: within a day %d applications have a row", reason, len(s.notices))
+		}
+		s.passes(2 * time.Hour)
+		tried := len(s.mail.of("app-0"))
+		s.passes(time.Hour)
+		s.stands("app-0", "held", reason)
+		for i := 1; i < 10; i++ {
+			s.stands(fmt.Sprintf("app-%d", i), "sent", "")
+		}
+		if again := len(s.mail.of("app-0")) - tried; again < 3 {
+			t.Errorf("%s: it was tried %d times in the next hour", reason, again)
+		}
 
-	s = newShop(t)
-	for i := range 10 {
-		s.applies(theStore, fmt.Sprintf("app-%d", i))
+		s = newShop(t)
+		for i := range 10 {
+			s.applies(theStore, fmt.Sprintf("app-%d", i))
+		}
+		s.mail.answer = func(email.Message) error { return answer }
+		s.passes(73 * time.Hour)
+		if len(s.notices) != 4 || strings.Count(s.log.String(), "\n") != 4 {
+			t.Errorf("%s: after three days %d rows, and the log holds %s", reason, len(s.notices), s.log)
+		}
 	}
-	s.mail.answer = func(email.Message) error { return refusedMail }
-	s.passes(73 * time.Hour)
-	if len(s.notices) != 4 || strings.Count(s.log.String(), "\n") != 4 {
-		t.Errorf("after three days %d rows, and the log holds %s", len(s.notices), s.log)
+}
+
+// Those that step aside are looked at to the last: a page of them that were
+// decided on in the meantime does not end the pass.
+func TestDecidedOnesDoNotHideARefusedOneBehindThem(t *testing.T) {
+	s := newShop(t)
+	for i := range noticePage + 1 {
+		id := fmt.Sprintf("app-%02d", i)
+		s.applies(theStore, id)
+		s.notices[id] = map[string]any{"id": noticeConcept + ":" + id + "-received", "applicationId": id, "storeId": theStore, "ownerUserId": theOwner,
+			"accountId": theAccount, "siteId": theSite, "appliedAt": s.apps[i]["submittedAt"], "status": "held", "reason": "refused",
+			"statusAt": stamp(s.now), "nextLookAt": stamp(s.now), "createdAt": stamp(s.now)}
+		if i < noticePage {
+			s.decided[id] = true
+		}
 	}
+	s.now = s.now.Add(noticeWaitLimit)
+	s.pass()
+	s.stands("app-00", "notNeeded", "")
+	s.stands("app-50", "sent", "")
 }
 
 // However many are refused so, a new application goes before them. They are
@@ -774,7 +799,7 @@ func TestASenderThatMayNotSendHoldsItsStoreAlone(t *testing.T) {
 		"another organization's": {"accountId": "v1:accounts:account:client-b", "address": "notices@example.test"},
 	} {
 		s := newShop(t)
-		s.another()
+		s.another("store-two")
 		s.applies(theStore, "app-1")
 		s.applies("store-two", "app-other")
 		s.senders[theSender] = sender
@@ -1008,7 +1033,7 @@ func TestAHeldNoticeThatNeedsAPersonLeavesOneLine(t *testing.T) {
 		if c.atOnce {
 			atOnce = 1
 		}
-		if c.reason == "refused" {
+		if c.reason == "refused" || c.reason == "unavailable" {
 			behind = 1 // tried by itself after a day
 		}
 		s.passes(23 * time.Hour)
@@ -1026,6 +1051,29 @@ func TestAHeldNoticeThatNeedsAPersonLeavesOneLine(t *testing.T) {
 	}
 }
 
+// The line is left even when nobody learns whether the notice was stored: no
+// later pass leaves it, as the row says the trouble already.
+func TestALostAnswerDoesNotLoseTheLineForAPerson(t *testing.T) {
+	s := newShop(t)
+	s.applies(theStore, "app-1")
+	s.mail.answer = func(email.Message) error { return unconnected }
+	s.fail = func(stmt string) error {
+		if !strings.HasPrefix(stmt, "mutation ") {
+			return nil
+		}
+		s.fail = nil
+		if _, err := s.Execute(s.calls[len(s.calls)-1].ctx, stmt); err != nil {
+			t.Fatal(err)
+		}
+		return errors.New("the connection went away")
+	}
+	s.passes(6 * time.Hour)
+	s.stands("app-1", "held", "connection")
+	if lines := strings.Count(s.log.String(), NoticeNotSentLine); lines != 1 {
+		t.Errorf("%d lines for a person in %s", lines, s.log)
+	}
+}
+
 // ---------------------------------------------------------------------------
 // What one store's trouble means for the others, and for the instance
 // ---------------------------------------------------------------------------
@@ -1036,7 +1084,7 @@ func TestAHeldNoticeThatNeedsAPersonLeavesOneLine(t *testing.T) {
 // applicant at once, whether Azure answers with a wait or not.
 func TestACrowdAtOneStoreLeavesTheOthersTheirEmails(t *testing.T) {
 	s := newShop(t)
-	s.another()
+	s.another("store-two")
 	var hour []time.Time // what Azure took in the last hour
 	take := func() bool {
 		hour = slices.DeleteFunc(hour, func(at time.Time) bool { return s.now.Sub(at) >= time.Hour })
@@ -1084,11 +1132,82 @@ func TestACrowdAtOneStoreLeavesTheOthersTheirEmails(t *testing.T) {
 	}
 }
 
+// The stores take turns, wherever they stand among those that have nothing to
+// tell of: each busy one gets as many emails as the others, and a store whose
+// first applicant comes now waits for one email to each of them at most. So it is
+// when a pass outlasts the pace too, and the schedule leaves out every second.
+func TestTheStoresTakeTurns(t *testing.T) {
+	busy, quiet := []string{"store-b", "store-e", "store-f", "store-h"}, []string{"store-a", "store-c", "store-d", "store-g"}
+	for _, pace := range []time.Duration{noticePace, 2 * noticePace} {
+		s := newShop(t)
+		for _, store := range slices.Concat(quiet, busy) {
+			s.another(store)
+		}
+		for i := range 20 {
+			for _, store := range busy {
+				s.applies(store, fmt.Sprintf("%s-%02d", store, i))
+			}
+		}
+		start, passes := s.now.Truncate(pace), 0
+		pass := func() {
+			passes++
+			s.now = start.Add(time.Duration(passes) * pace)
+			s.pass()
+		}
+		for range 10 * len(busy) {
+			pass()
+		}
+		emails := map[string]int{}
+		for _, id := range s.mail.told() {
+			emails[id[:len("store-a")]]++
+		}
+		if want := map[string]int{"store-b": 10, "store-e": 10, "store-f": 10, "store-h": 10}; !maps.Equal(emails, want) {
+			t.Errorf("a pass every %s: the busy stores got %v emails, want %v", pace, emails, want)
+		}
+		for _, store := range quiet {
+			s.applies(store, store+"-first")
+			waited := 0
+			for ; len(s.mail.of(store+"-first")) == 0 && waited < 20; waited++ {
+				pass()
+			}
+			if waited > len(busy)+1 {
+				t.Errorf("a pass every %s: %s heard of its first applicant after %d passes", pace, store, waited)
+			}
+		}
+	}
+}
+
+// A store that takes up the whole of a pass, each time, has had its turn: the
+// next pass begins behind it.
+func TestAStoreThatTakesUpAPassHasHadItsTurn(t *testing.T) {
+	s := newShop(t)
+	s.another("store-a")
+	s.another("store-b")
+	s.applies("store-a", "app-slow")
+	s.applies("store-b", "app-other")
+	for range 2 {
+		ctx, end := context.WithCancel(asTheSchedule())
+		s.fail = func(stmt string) error {
+			if strings.HasPrefix(stmt, `query applicationNoticesForStore(storeId: "store-a"`) {
+				end()
+				return context.Canceled
+			}
+			return nil
+		}
+		s.now = s.now.Add(noticePace)
+		_, _ = s.p.notifyTeam(ctx, nil, 0)
+		end()
+	}
+	if told := s.mail.told(); !slices.Equal(told, []string{"app-other"}) {
+		t.Errorf("two passes told of %v", told)
+	}
+}
+
 // A wait Azure asks for is everybody's: until it is over no store's team is
 // told, since Azure counts every email of the instance.
 func TestAWaitAzureAsksForHoldsEveryStore(t *testing.T) {
 	s := newShop(t)
-	s.another()
+	s.another("store-two")
 	s.applies(theStore, "app-1")
 	s.mail.answer = func(email.Message) error { return throttledFor(20 * time.Minute) }
 	s.pass()
@@ -1112,7 +1231,7 @@ func TestOneStoresTroubleDoesNotHoldUpAnother(t *testing.T) {
 		"query applicationNoticesByIds(noticeIds: [\"" + noticeConcept + ":app-1-", "query applicationDecisionsByIds(decisionIds: [\"" + decisions.Concept + ":app-1-",
 		"query applicationAnnouncementById(applicationId: \"app-1\""} {
 		s := newShop(t)
-		s.another()
+		s.another("store-two")
 		s.applies(theStore, "app-1")
 		s.applies("store-two", "app-other")
 		s.fail = func(stmt string) error {
@@ -1146,7 +1265,7 @@ func TestOneStoresTroubleDoesNotHoldUpAnother(t *testing.T) {
 // of the store is told of, so no application is passed over.
 func TestAStopBetweenAzuresYesAndTheRowSendsNothingTwice(t *testing.T) {
 	s := newShop(t)
-	s.another()
+	s.another("store-two")
 	s.applies(theStore, "app-1")
 	s.applies(theStore, "app-2")
 	s.applies("store-two", "app-other")
@@ -1242,12 +1361,12 @@ func TestAReceiptThatCannotBeReadIsAskedAgain(t *testing.T) {
 // still recorded, for every store.
 func TestAnOutageStopsNoSettling(t *testing.T) {
 	s := newShop(t)
-	s.another()
+	s.another("store-two")
 	s.applies("store-two", "app-other")
 	s.pass()
 	s.applies(theStore, "app-1")
 	s.mail.answer = func(email.Message) error { return unreachable }
-	s.mail.receipts["client-b wholesale-notice:received:app-other"].report = "delivered"
+	s.mail.receipts["client-of-store-two wholesale-notice:received:app-other"].report = "delivered"
 	s.passes(4 * time.Minute)
 	s.stands("app-1", "held", "unavailable")
 	s.stands("app-other", "delivered", "")
