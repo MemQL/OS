@@ -226,8 +226,7 @@ func TestWholesaleCommandsParse(t *testing.T) {
 	}
 
 	for _, line := range []string{
-		"wholesale-settings --site ID --store ID --applications open|closed [--fields FILE]",
-		"                   [--team-email ADDRESS --team-sender ID | --team-email none]",
+		"wholesale-settings --site ID --store ID --applications open|closed [--fields FILE] [--team-email ADDRESS --team-sender ID | --team-email none]",
 		"wholesale-applications --site ID --store ID [--limit N]",
 		"wholesale-application --id ID [--reveal FIELD]",
 	} {
