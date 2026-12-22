@@ -108,9 +108,10 @@ function main() {
     [[ -n "${LIVE_RUN:-}" ]] || test_workbench_live
     export LIVE_SIGNIN_HTTP="127.0.0.1:$BASE" LIVE_API_HTTP="127.0.0.1:$((BASE + 3))" LIVE_API_STREAM="127.0.0.1:$((BASE + 4))" LIVE_API_LOG="$work/bff.log"
     # One package after the other: the stand-in's test asks the sign-in node
-    # the tests in tests/live claim.
+    # the tests in tests/live claim. Those wait for the nodes' own schedules,
+    # and all of them together come close to the ten minutes Go gives a package.
     local status=0
-    "${GO:-go}" test -tags live -count=1 -v -run "$pattern" ./tests/live || status=$?
+    "${GO:-go}" test -tags live -count=1 -timeout 20m -v -run "$pattern" ./tests/live || status=$?
     "${GO:-go}" test -tags live -count=1 -v -run "$pattern" ./fleet || status=$?
     "${GO:-go}" test -tags live -count=1 -v -run "$pattern" ./interface/standin || status=$?
     "${GO:-go}" test -tags live -count=1 -v -run "$pattern" ./email || status=$?
