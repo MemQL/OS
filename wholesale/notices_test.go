@@ -403,7 +403,7 @@ func TestATeamIsToldOnceOfEachApplication(t *testing.T) {
 	}
 	subject, text := receivedNotice(s.apps[0])
 	if want := (posting{s.now, email.Message{IntentID: "wholesale-notice:received:app-1", RetriesUnreached: true, To: theTeam, Subject: subject, TextBody: text},
-		email.SendAs{AccountID: "self", Address: "notices@example.test"}}); !reflect.DeepEqual(s.mail.posts[0], want) {
+		email.SendAs{AccountID: "self", Address: "notices@example.test", FromName: "Example Shop"}}); !reflect.DeepEqual(s.mail.posts[0], want) {
 		t.Errorf("posted\n%+v\nwant\n%+v", s.mail.posts[0], want)
 	}
 	row := maps.Clone(s.stands("app-1", "sent", ""))

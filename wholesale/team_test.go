@@ -26,7 +26,7 @@ const (
 
 // aSender is that identity: active, and of the store's organization.
 func aSender() map[string]any {
-	return map[string]any{"id": "v1:campaigns:senderIdentity:" + theSender, "accountId": theAccount, "address": "notices@example.test", "status": "active"}
+	return map[string]any{"id": "v1:campaigns:senderIdentity:" + theSender, "accountId": theAccount, "address": "notices@example.test", "fromName": "Example Shop", "status": "active"}
 }
 
 // aTeam is the store's team as its row holds it.
@@ -68,6 +68,7 @@ func TestATeamIsNamedInARowOfItsOwn(t *testing.T) {
 		{"a first one", nil, named(" "+theTeam+" ", "v1:campaigns:senderIdentity:"+theSender), theTeam, theSender},
 		{"another", map[string]any{"id": teamConcept + ":" + theStore, "email": "old@example.test", "senderId": "sender-gone",
 			"createdAt": "2026-12-01T10:00:00Z"}, named(theTeam, theSender), theTeam, theSender},
+		{"by the store's canonical id", nil, map[string]any{"storeId": "v1:deployables:store:" + theStore, "email": theTeam, "senderId": theSender}, theTeam, theSender},
 		{"none", aTeam(), named("", ""), "", ""},
 		{"none, with no word of a sender", aTeam(), map[string]any{"storeId": theStore, "email": ""}, "", ""},
 	} {
@@ -133,8 +134,8 @@ func TestOnlyAnOperatorNamesATeam(t *testing.T) {
 		}
 		f.noWrite(t, name)
 	}
-	if _, err := providerOn(storeTelling(t, nil)).setTeam(asAnOperator(), map[string]any{"email": theTeam, "senderId": theSender}, 0); err == nil {
-		t.Error("a team of no store was named")
+	if _, err := providerOn(storeTelling(t, nil)).setTeam(asAnOperator(), map[string]any{"email": theTeam, "senderId": theSender}, 0); err == nil || !strings.Contains(err.Error(), "storeId is required") {
+		t.Errorf("a team of no store: %v", err)
 	}
 }
 

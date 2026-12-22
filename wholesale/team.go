@@ -72,7 +72,7 @@ func (p *Provider) setTeam(ctx context.Context, args map[string]any, _ int) ([]m
 	fenced := memql.ContextWithRowVersionFence(ctx, teamConcept, storeID, rowTime(existing["createdAt"]))
 	// Both always, "" for none: a field a write leaves out keeps its stored value.
 	err = p.write(fenced, "setWholesaleTeamRow", teamConcept, storeID, map[string]any{
-		"teamId": storeID, "ownerUserId": userRef(trimmed(store["ownerUserId"])), "storeId": storeID, "accountId": account,
+		"teamId": storeID, "ownerUserId": trimmed(store["ownerUserId"]), "storeId": storeID, "accountId": account,
 		"email": team.address, "senderId": team.senderID,
 	})
 	if memql.IsRowVersionChanged(err) {
