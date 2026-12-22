@@ -292,7 +292,7 @@ func TestASealedValueIsInNoListingLogOrError(t *testing.T) {
 
 	// A second post from the same address is not written, and leaves its
 	// line for the store's people.
-	f.answer(t, "applicationsForStore", storeArgs(theStore),
+	f.answer(t, "applicationsOfAddress", from(theStore, "ada@example.test"),
 		map[string]any{"id": "v1:wholesale:application:sub-1", "storeId": theStore, "applicantEmail": "ada@example.test"})
 	if _, err := p.submitApplication(asTheOwner(), withDetails("sub-2", details(nil)), 0); err != nil {
 		t.Fatal(err)

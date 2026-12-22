@@ -49,10 +49,32 @@ func newEngine() *fakeEngine {
 	return &fakeEngine{pages: map[string][]*memql.ExecuteResult{}}
 }
 
+// serverOnly are the queries the app declares @serverOnly, by name. The engine
+// answers one only to a call of internal origin, and so does fakeEngine.
+var serverOnly = sync.OnceValue(func() map[string]bool {
+	declared, err := tree.ReadFile("queries.memql")
+	if err != nil {
+		panic(err)
+	}
+	names, only := map[string]bool{}, false
+	for line := range strings.SplitSeq(string(declared), "\n") {
+		switch words := strings.Fields(line); {
+		case line == "@serverOnly":
+			only = true
+		case strings.HasPrefix(line, "query "):
+			names[words[2]], only = only, false
+		}
+	}
+	return names
+})
+
 func (f *fakeEngine) Execute(ctx context.Context, stmt string) (*memql.ExecuteResult, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, recordedCall{stmt, ctx})
+	if name, _, _ := strings.Cut(strings.TrimPrefix(stmt, "query "), "("); serverOnly()[name] && !auth.OriginFromContext(ctx).IsInternal() {
+		return nil, fmt.Errorf("%s is server-only, and this call is not the server's own", name)
+	}
 	if strings.HasPrefix(stmt, "mutation ") {
 		if f.writeErr != nil {
 			return nil, f.writeErr
@@ -225,8 +247,11 @@ func siteArgs(site string) map[string]any { return map[string]any{"siteId": site
 // applicationArgs is the read of an application by its id.
 func applicationArgs(id string) map[string]any { return map[string]any{"applicationId": id} }
 
-// storeArgs is the read of a store's applications.
-func storeArgs(store string) map[string]any { return map[string]any{"storeId": store} }
+// from names a store's applications of an address, given as addresses are
+// compared, as the check on a post asks for them.
+func from(store, address string) map[string]any {
+	return map[string]any{"storeId": store, "spaced": " " + address + " "}
+}
 
 // open is an engine on which the store takes applications through its site.
 func open(t *testing.T) *fakeEngine {
@@ -694,7 +719,7 @@ func TestTheSameAddressIsTrimmedAndLowerCasedAndEmptyMatchesNothing(t *testing.T
 // nobody posting the form learns who has applied.
 func TestAPostFromAnAddressWithAnOpenApplicationWritesNothing(t *testing.T) {
 	f := open(t)
-	f.answer(t, "applicationsForStore", storeArgs(theStore),
+	f.answer(t, "applicationsOfAddress", from(theStore, "buyer@example.test"),
 		map[string]any{"id": "v1:wholesale:application:app-open", "storeId": theStore, "applicantEmail": "Buyer@Example.test"})
 	args := posted("sub-2")
 	args["applicantEmail"] = "  buyer@example.TEST "
@@ -711,7 +736,7 @@ func TestTheBuiltinAnswersARepeatAsItAnswersAnAcceptedSubmission(t *testing.T) {
 	f := open(t)
 	p := providerOn(f)
 	firstKind, first := receiptOf(t)(p.submitApplication(asTheOwner(), posted("sub-first"), 0))
-	f.answer(t, "applicationsForStore", storeArgs(theStore),
+	f.answer(t, "applicationsOfAddress", from(theStore, "ada@example.test"),
 		map[string]any{"id": "v1:wholesale:application:sub-first", "storeId": theStore, "applicantEmail": "ada@example.test"})
 	repeatArgs := posted("sub-repeat")
 	repeatArgs["applicantEmail"] = "ADA@example.test"
@@ -730,20 +755,24 @@ func TestTheBuiltinAnswersARepeatAsItAnswersAnAcceptedSubmission(t *testing.T) {
 	}
 }
 
-// Another store's application of the address blocks nothing here: only this
-// store's applications are read.
-func TestAnotherStoresOpenApplicationDoesNotBlockThisStores(t *testing.T) {
+// Only this store's applications of the post's own address are read, however
+// many others there are. Another store's block nothing here, and nor would
+// another address's.
+func TestAPostReadsTheApplicationsOfItsOwnAddressAlone(t *testing.T) {
 	f := open(t)
-	f.answer(t, "applicationsForStore", storeArgs("store-other"),
+	f.answer(t, "applicationsOfAddress", from("store-other", "ada@example.test"),
 		map[string]any{"id": "v1:wholesale:application:app-other", "storeId": "store-other", "applicantEmail": "ada@example.test"})
+	f.answer(t, "applicationsOfAddress", from(theStore, "ada@example.test"),
+		map[string]any{"id": "v1:wholesale:application:app-longer", "storeId": theStore, "applicantEmail": "granada@example.test"})
 	if _, err := providerOn(f).submitApplication(asTheOwner(), posted("sub-1"), 0); err != nil {
 		t.Fatal(err)
 	}
 	f.only(t, "createApplicationRow")
-	for _, c := range f.reads("applicationsForStore") {
-		if c.stmt != rendered(t, "query applicationsForStore", storeArgs(theStore)) {
-			t.Fatalf("the check read %s", c.stmt)
-		}
+	if reads := f.reads("applicationsOfAddress"); len(reads) != 1 || reads[0].stmt != rendered(t, "query applicationsOfAddress", from(theStore, "ada@example.test")) {
+		t.Fatalf("the check read %v", reads)
+	}
+	if all := f.reads("applicationsForStore"); len(all) != 0 {
+		t.Fatalf("a post read the store's applications: %s", all[0].stmt)
 	}
 }
 
@@ -751,7 +780,7 @@ func TestAnotherStoresOpenApplicationDoesNotBlockThisStores(t *testing.T) {
 // the store and the open application and never the address.
 func TestANotWrittenPostLeavesALineForTheStaffAndNoAddress(t *testing.T) {
 	f := open(t)
-	f.answer(t, "applicationsForStore", storeArgs(theStore),
+	f.answer(t, "applicationsOfAddress", from(theStore, "buyer@example.test"),
 		map[string]any{"id": "v1:wholesale:application:app-open", "storeId": theStore, "applicantEmail": "buyer@example.test"})
 	var out bytes.Buffer
 	p := providerOn(f)
@@ -777,23 +806,25 @@ func TestANotWrittenPostLeavesALineForTheStaffAndNoAddress(t *testing.T) {
 	}
 }
 
-// The check reads every page of the store's applications: an address on the
-// second page is found.
+// The check reads every page of the address's applications: an open one on the
+// second page is found, after the rejected ones of the first.
 func TestTheDuplicateCheckReadsEveryPage(t *testing.T) {
 	f := open(t)
-	first := make([]map[string]any, 51)
+	first := make([]map[string]any, 3)
 	for i := range first {
-		first[i] = map[string]any{"id": fmt.Sprintf("v1:wholesale:application:app-%d", i), "storeId": theStore,
-			"applicantEmail": fmt.Sprintf("other-%d@example.test", i)}
+		id := fmt.Sprintf("app-%d", i)
+		first[i] = map[string]any{"id": applicationConcept + ":" + id, "storeId": theStore, "siteId": theSite, "accountId": theAccount,
+			"applicantEmail": "ada@example.test"}
+		f.decided(t, id, "reject")
 	}
-	f.answerPage(t, "applicationsForStore", storeArgs(theStore), "c1", first...)
-	f.answer(t, "applicationsForStore", storeArgs(theStore),
+	f.answerPage(t, "applicationsOfAddress", from(theStore, "ada@example.test"), "c1", first...)
+	f.answer(t, "applicationsOfAddress", from(theStore, "ada@example.test"),
 		map[string]any{"id": "v1:wholesale:application:app-late", "storeId": theStore, "applicantEmail": "ada@example.test"})
 	if _, err := providerOn(f).submitApplication(asTheOwner(), posted("sub-1"), 0); err != nil {
 		t.Fatal(err)
 	}
-	f.noWrite(t, "an address on the second page")
-	reads := f.reads("applicationsForStore")
+	f.noWrite(t, "an open application on the second page")
+	reads := f.reads("applicationsOfAddress")
 	if len(reads) != 2 {
 		t.Fatalf("the check read %d pages, want 2", len(reads))
 	}
@@ -817,7 +848,7 @@ type growingEngine struct {
 
 func (e *growingEngine) Execute(ctx context.Context, stmt string) (*memql.ExecuteResult, error) {
 	switch {
-	case strings.HasPrefix(stmt, "query applicationsForStore("):
+	case strings.HasPrefix(stmt, "query applicationsOfAddress("):
 		e.mu.Lock()
 		found := memql.NewResultWithOutput(slices.Clone(e.rows))
 		e.mu.Unlock()
@@ -935,15 +966,15 @@ func TestAPostWithoutItsLockWritesNothing(t *testing.T) {
 	}
 }
 
-// leavingEngine ends the visitor's request while the store's applications are
-// read.
+// leavingEngine ends the visitor's request while their address's applications
+// are read.
 type leavingEngine struct {
 	*fakeEngine
 	leave context.CancelFunc
 }
 
 func (e leavingEngine) Execute(ctx context.Context, stmt string) (*memql.ExecuteResult, error) {
-	if strings.HasPrefix(stmt, "query applicationsForStore(") {
+	if strings.HasPrefix(stmt, "query applicationsOfAddress(") {
 		e.leave()
 	}
 	if err := ctx.Err(); err != nil {
@@ -1023,7 +1054,7 @@ func TestAnAddressTheStoreTurnedDownMayApplyAgain(t *testing.T) {
 				"accountId": theAccount, "applicantEmail": "Ada@example.test"})
 			f.decided(t, id, log...)
 		}
-		f.answer(t, "applicationsForStore", storeArgs(theStore), apps...)
+		f.answer(t, "applicationsOfAddress", from(theStore, "ada@example.test"), apps...)
 		kind, receipt := receiptOf(t)(providerOn(f).submitApplication(asTheOwner(), posted("sub-again"), 0))
 		if kind != "wholesale:application:accepted" || !reflect.DeepEqual(receipt, map[string]any{"applicationId": "sub-again", "storeId": theStore, "companyName": "Example Co"}) {
 			t.Errorf("%s: answered %s %v, want the accepted receipt", name, kind, receipt)
@@ -1044,7 +1075,7 @@ func TestAnAddressTheStoreTurnedDownMayApplyAgain(t *testing.T) {
 // nothing is written.
 func TestAPostIsRefusedWhenAnEarlierDecisionCannotBeTrusted(t *testing.T) {
 	f := open(t)
-	f.answer(t, "applicationsForStore", storeArgs(theStore), map[string]any{"id": applicationConcept + ":app-1", "storeId": theStore,
+	f.answer(t, "applicationsOfAddress", from(theStore, "ada@example.test"), map[string]any{"id": applicationConcept + ":app-1", "storeId": theStore,
 		"siteId": theSite, "accountId": theAccount, "applicantEmail": "ada@example.test"})
 	id := decisions.Key("app-1", 0)
 	f.answer(t, "applicationDecisionById", map[string]any{"decisionId": id}, map[string]any{"id": decisions.Concept + ":" + id,
@@ -1061,7 +1092,7 @@ func TestBrokenDetailsAreRefusedAlikeForAnAddressThatApplied(t *testing.T) {
 	refusalOf := func(applied bool) string {
 		f := open(t)
 		if applied {
-			f.answer(t, "applicationsForStore", storeArgs(theStore),
+			f.answer(t, "applicationsOfAddress", from(theStore, "ada@example.test"),
 				map[string]any{"id": applicationConcept + ":app-1", "storeId": theStore, "applicantEmail": "ada@example.test"})
 		}
 		_, err := providerOn(f).submitApplication(asTheOwner(), withDetails("sub-1", map[string]any{"rogue": "x"}), 0)
@@ -1169,7 +1200,7 @@ func TestTheChecksRunAsTheSystemAndTheWriteAsTheCaller(t *testing.T) {
 			t.Errorf("%s was not read fresh", name)
 		}
 	}
-	for _, q := range []string{"siteById", "applicationById", "applicationsForStore", "wholesaleSettingsById"} {
+	for _, q := range []string{"siteById", "applicationById", "applicationsOfAddress", "wholesaleSettingsById"} {
 		if !asked[q] {
 			t.Errorf("%s was never read", q)
 		}

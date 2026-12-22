@@ -23,6 +23,21 @@ query application applicationsForStore {
   shape     applicationFull
 }
 
+@description("A store's applications from one address, however it was spelled, the newest first. The address is asked for between two spaces: none holds a space, so an address that only contains this one is not found.")
+@actor
+@serverOnly
+@cache(0)
+query application applicationsOfAddress {
+  args {
+    storeId  string!
+    spaced   string!
+  }
+  filter    row => row.storeId == args.storeId && (" " + row.applicantEmail + " ").includes(args.spaced, true)
+  sort      "submittedAt", "desc", "row.createdAt", "desc"
+  paginate  50
+  shape     applicationFull
+}
+
 @description("One application's sealed values, by its id: what a reveal opens and nothing a person reads. Server-only, so no client reaches the ciphertext, and read as the caller, after the caller's own read of the application.")
 @unbounded("sealed application by id -- bounded to a single row (id is the row's own primary key)")
 @actor

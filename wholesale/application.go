@@ -366,10 +366,12 @@ func sameAddress(a, b string) bool {
 
 // openApplicationOf is the id of an open application of email's address on the
 // store, or "" when there is none: one the store's people have not rejected,
-// nor revoked after approving it. Every one of the store's applications is
-// read, as the system: an application the caller cannot read still counts.
+// nor revoked after approving it. The address's applications are read as the
+// system, since one the caller cannot read still counts, and no others: the
+// read is under the post's lock, and a store may hold thousands.
 func (p *Provider) openApplicationOf(ctx context.Context, storeID, email string) (string, error) {
-	apps, err := p.allRows(checks(ctx), "applicationsForStore", map[string]any{"storeId": bareID(storeID)})
+	apps, err := p.allRows(auth.ContextWithInternalOrigin(checks(ctx)), "applicationsOfAddress",
+		map[string]any{"storeId": bareID(storeID), "spaced": " " + comparedAddress(email) + " "})
 	if err != nil {
 		return "", err
 	}

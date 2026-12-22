@@ -35,6 +35,15 @@ func TestWholesaleContracts(t *testing.T) {
 		}
 	}
 
+	// A post reads its own address's applications alone, whole and in any
+	// spelling, and no client asks who has applied.
+	annotations, body := appDecl(t, "wholesale", "queries", "query application applicationsOfAddress")
+	slices.Sort(annotations)
+	if want := []string{"@actor", "@cache(0)", "@serverOnly"}; !slices.Equal(annotations, want) ||
+		!slices.Contains(body, `filter row => row.storeId == args.storeId && (" " + row.applicantEmail + " ").includes(args.spaced, true)`) {
+		t.Errorf("applicationsOfAddress is annotated %v and says %v", annotations, body)
+	}
+
 	annotations, args := appDecl(t, "wholesale", "builtins", "builtin wholesaleSubmitApplication")
 	slices.Sort(annotations)
 	if want := []string{`@args(profile="object")`, `@executor("integration.wholesale.submitApplication")`}; !slices.Equal(annotations, want) {

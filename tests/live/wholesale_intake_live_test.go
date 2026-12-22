@@ -605,6 +605,18 @@ func TestWholesaleIntakeLive(t *testing.T) {
 	stored = again
 	landsOn("2", post(host, application("  BUYER@example.TEST ")), thanks)
 	unchanged("2", stored)
+	// An address that only contains that one is somebody else's, so it applies.
+	// And capitals make no other address, with letters beyond ASCII either.
+	for _, c := range []struct {
+		email string
+		more  int
+	}{{"new-" + first, 1}, {first + ".example", 1}, {"jürgen@köln.example", 1}, {"JÜRGEN@KÖLN.example", 0}} {
+		landsOn("2", post(host, application(c.email)), thanks)
+		if again = applications(); len(again) != len(stored)+c.more {
+			t.Fatalf("step 2: %d applications after %s applied, want %d", len(again), c.email, len(stored)+c.more)
+		}
+		stored = again
+	}
 	t.Logf("step 2: the revoked address is 303 to %s with a second application, and once more with nothing written", thanks)
 
 	// 3. With the store closed, a new address and the first one are both
