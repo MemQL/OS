@@ -29,18 +29,26 @@ func receivedNotice(app map[string]any) (subject, text string) {
 		"and a reply to this message does not reach them.\n"
 }
 
+// serverStart is how the name of a web or a file server begins, with a number
+// too, as in www2. A mail reader may take it for one whatever follows.
+const serverStart = `(?i:(www|ftp)\d*\.)`
+
 // webAddress is what a mail reader could make a link of:
 //   - a scheme with something after its colon, narrow or wide
 //   - two names with a dot between them, or one of the three marks that browsers
 //     read as a dot; vowel signs and symbols are parts of a name as letters are
-//   - a www, whatever follows it
+//   - the start of a server's name, whatever follows it
 //   - an email address, at a domain with a dot or a number with colons
-//   - the two backslashes before the name of a file server
+//   - the number of four parts that a web server has
+//   - the two slashes before a web server, or the two backslashes before a file
+//     server
 //
 // It takes "J.Example" and "Re:Example" too, which loses a notice little: the
-// application's id leads to the name.
+// application's id leads to the name. A phone number without dots stays: a mail
+// reader may offer to call it, which leads to no page.
 var webAddress = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]*[:\x{ff1a}]\S` +
-	`|\S[.\x{3002}\x{ff0e}\x{ff61}][\p{L}\p{M}\p{S}]{2,}|(?i:www\.)|\S@\S+[.:\x{3002}\x{ff0e}\x{ff61}]\S|\\\\`)
+	`|\S[.\x{3002}\x{ff0e}\x{ff61}][\p{L}\p{M}\p{S}]{2,}|` + serverStart + `|\S@\S+[.:\x{3002}\x{ff0e}\x{ff61}]\S` +
+	`|(\d{1,3}\.){3}\d|//\S|\\\\`)
 
 // typedText is a typed value as a notice shows it: on one line and in its own
 // order, since a line break, a control character and an invisible or turning

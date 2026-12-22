@@ -17,6 +17,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"slices"
 	"time"
 
@@ -170,12 +171,15 @@ func (n notice) trouble() string {
 	return ""
 }
 
+// out reports whether a hand-over left the notice with an email that went, or may
+// have.
+func (n notice) out() bool { return n.status == noticeSent || n.status == noticeUnknown }
+
 // endsThePass reports whether what a hand-over made of a notice leaves nothing
-// for the next store: an email went or may have, or what held it back holds back
-// every other. A store's own sender or address does not.
+// for the next store: its email is out, or what held it back holds back every
+// other. A store's own sender or address does not.
 func (n notice) endsThePass() bool {
-	return n.status == noticeSent || n.status == noticeUnknown ||
-		n.status == noticeHeld && n.reason != heldSender && n.reason != heldRefused
+	return n.out() || n.status == noticeHeld && n.reason != heldSender && n.reason != heldRefused
 }
 
 // notifyTeam runs one pass, for the schedule alone: a call that is not internal
@@ -297,8 +301,10 @@ func (p *Provider) taken(ctx context.Context, n notice) notice {
 }
 
 // tellOne tells one team of one application. The stores take turns, and a pass
-// begins behind the one the last pass came to: a store that has nothing to tell
-// of, or whose own sender or address is at fault, leaves its turn to the next.
+// begins behind the one that had the last: a store that has nothing to tell of, or
+// whose own sender or address is at fault, leaves its turn to the next. One that
+// the pass's limit cuts off has had its turn when the pass began with it, or when
+// its email is out all the same. While nobody knows whose turn it is, chance says.
 func (p *Provider) tellOne(ctx context.Context) (sent, failed int, err error) {
 	rows, err := p.allRows(ctx, "applicationNoticesHeld", nil)
 	if err != nil {
@@ -322,16 +328,22 @@ func (p *Provider) tellOne(ctx context.Context) (sent, failed int, err error) {
 	})
 	storeOf := func(team map[string]any) string { return bareID(trimmed(team["storeId"])) }
 	first := 1 + slices.IndexFunc(teams, func(team map[string]any) bool { return storeOf(team) == p.lastTurn })
+	if first == 0 { // the node has just started, or that store tells nobody any more
+		rand.Shuffle(len(teams), func(i, j int) { teams[i], teams[j] = teams[j], teams[i] })
+	}
 	for i := range teams {
 		team := teams[(first+i)%len(teams)]
 		store := storeOf(team)
-		p.lastTurn = store // whatever ends the pass here, its limit too
 		told, err := p.tellTeam(ctx, team, held[store])
 		if told.status == noticeSent {
 			sent++
 		}
-		if ctx.Err() != nil {
-			return sent, failed, ctx.Err()
+		cut := ctx.Err()
+		if i == 0 || cut == nil || told.out() {
+			p.lastTurn = store
+		}
+		if cut != nil {
+			return sent, failed, cut
 		}
 		if err != nil {
 			failed++
@@ -353,9 +365,10 @@ func (p *Provider) tellOne(ctx context.Context) (sent, failed int, err error) {
 // line, not one for every application. And every application the pass comes to has
 // its row before a newer one is looked at, which unannounced rests on.
 //
-// One that Azure has refused or failed on for a day holds back nobody any more,
-// as the cause may be that application's own. It comes when there is no other, and
-// the one due longest comes first: however many they are, each is still tried.
+// One that Azure has refused or failed on for a day, and that has left its line for
+// a person, holds back nobody any more, as the cause may be that application's own.
+// It comes when there is no other, and the one due longest comes first: however
+// many they are, each is still tried.
 func (p *Provider) tellTeam(ctx context.Context, team map[string]any, held []notice) (told notice, err error) {
 	more := true
 	next := func(page []notice) (bool, error) {
@@ -365,7 +378,7 @@ func (p *Provider) tellTeam(ctx context.Context, team map[string]any, held []not
 	}
 	var ahead, last []notice
 	for _, n := range held {
-		if (n.reason == heldRefused || n.reason == heldUnavailable) && p.clock().Sub(n.since) >= noticeWaitLimit {
+		if (n.reason == heldRefused || n.reason == heldUnavailable) && n.trouble() != "" && p.clock().Sub(n.since) >= noticeWaitLimit {
 			last = append(last, n)
 		} else {
 			ahead = append(ahead, n)

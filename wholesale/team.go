@@ -49,7 +49,7 @@ func (p *Provider) setTeam(ctx context.Context, args map[string]any, _ int) ([]m
 		return nil, errors.New("wholesale: a team's address and the sender of its notices are set together, and cleared together by an empty address")
 	}
 	if team.address != "" && !plainMailbox(team.address) {
-		return nil, errors.New("wholesale: the team's address is not one plain email address")
+		return nil, errors.New("wholesale: the team's address is not one plain email address: only letters, digits and . _ + - before the @, nothing that reads as a web address, and a public domain")
 	}
 	store, err := p.settingsRowAt(ctx, storeID)
 	if err != nil {
@@ -129,15 +129,23 @@ func (p *Provider) noticeSender(ctx context.Context, account, senderID string) (
 }
 
 // mailboxShape is a mailbox at a public domain, in plain letters, digits and the
-// few marks that addresses commonly hold. A mail reader may not know any other
+// four marks that addresses commonly hold. A mail reader may not know any other
 // for a mailbox, and then makes a web link of a part of it: of the start of
 // "example.test/pay@example.test", and of "example.test@1.2", whose domain cannot
-// be one. A name in other letters has a plain spelling, which begins with xn--.
-var mailboxShape = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+'&-]*@((xn--)?[A-Za-z0-9]+(-[A-Za-z0-9]+)*\.)+[A-Za-z]{2,}$`)
+// be one. One that shows the notice as a page may take the start of
+// "example.test&x@example.test" for one too, since an & is written longer there. A
+// name in other letters has a plain spelling, which begins with xn--, but not
+// every reader knows that for the ending of a domain.
+var mailboxShape = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}@((xn--)?[A-Za-z0-9]+(-[A-Za-z0-9]+)*\.)+[A-Za-z]{2,}$`)
+
+// pageShape is what a mail reader makes a web link of in an address of that shape
+// too: the start of a server's name, and what is left beside a part that is longer
+// than one can be.
+var pageShape = regexp.MustCompile(serverStart + `|[^.@]{64}`)
 
 // plainMailbox reports whether an address is one bare mailbox, with no name,
-// comment, quoting or second address.
+// comment, quoting or second address, and no longer than one can be.
 func plainMailbox(address string) bool {
 	_, err := mail.ParseAddress(address)
-	return err == nil && mailboxShape.MatchString(address)
+	return err == nil && len(address) <= 254 && mailboxShape.MatchString(address) && !pageShape.MatchString(address)
 }

@@ -92,11 +92,13 @@ A store's team can be told of each new application by one email to one address. 
 2. Run `os-deploy wholesale-settings --site ID --store ID --applications open --team-email ADDRESS --team-sender ID`. Submissions that already wait for a decision are told of too, the oldest first.
 3. To stop the emails, run it with `--team-email none` and with `--applications` as the store has it now, `open` or `closed`. Submissions are still saved. Name the address again and the team is told of those that came in between.
 
+Only an owner or developer of the instance can name the address. While somebody else owns the organization, the Instance Owner needs a role in it first.
+
 A check on the workbench runs every two minutes and sends one email at most, for all stores together. So a crowd of submissions at one store cannot use up what the email provider lets the instance send. The stores take turns, and a team hears of its submissions in their order. `os-deploy wholesale-applications` and `os-deploy wholesale-application` show the `notice` of each submission, or an empty one when it has not come to it yet.
 
 | Status | What it means | What to do |
 | --- | --- | --- |
-| `held` | No email went, or the provider could not process it. It is tried again by the next check, then after longer waits of up to 15 minutes. The store's later submissions wait until the email goes or this submission is decided, and for a day at most when it is `refused` or `unavailable`. | See the reason. For `connection`, connect the email provider. For `sender`, name an active sender of the organization. For `refused`, check both addresses, the sender's domain and the provider's access key. `busy`, `unavailable` and `unprocessed` usually pass by themselves. |
+| `held` | No email went, or the provider could not process it. It is tried again by the next check, then after longer waits of up to 15 minutes. When it is `busy` the provider asked for a wait. It is kept to, for an hour at most, and no store's email goes before it is over. The store's later submissions wait until the email goes or this submission is decided. Each that is `refused` or `unavailable` holds them up for a day at most. | See the reason. For `connection`, connect the email provider. For `sender`, name an active sender of the organization. For `refused`, check both addresses, the sender's domain and the provider's access key. `busy`, `unavailable` and `unprocessed` usually pass by themselves. |
 | `unknown` | The provider's answer was lost, so the email may have gone. The provider is asked about it for a day. | Wait. |
 | `sent` | The provider took the email. Its delivery report is awaited for two days. | Nothing. |
 | `delivered` | The report says it arrived. | Nothing. |
@@ -107,7 +109,7 @@ A check on the workbench runs every two minutes and sends one email at most, for
 
 When a person has to act, or a held email has kept a submission waiting for a day, the workbench logs `wholesale: a store's team was not told of an application` with the store and the application's id. It does so once, and again when the reason changes.
 
-An email address has one open application for each store. The same address again is thanked and nothing is saved or sent. After a rejection or a revocation it can apply again. A company or a name that could be read as a web address is left out of the email. So is an email address with accents or other unusual characters, or at no public domain. The email gives the application's id, so look it up there.
+An email address has one open application for each store. The same address again is thanked and nothing is saved or sent. After a rejection or a revocation it can apply again. A company or a name that could be read as a web address is left out of the email. So is an email address that has an apostrophe, an `&`, accents or other unusual characters, that has a part such as `www.`, or that is at no public domain. The email gives the application's id, so look it up there. The team's own address has to be a plain one too.
 
 ### Review terms and track manual follow-up
 

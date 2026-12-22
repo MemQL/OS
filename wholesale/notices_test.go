@@ -69,8 +69,10 @@ func newShop(t *testing.T) *shop {
 }
 
 // another adds a store of another organization, with a sender of its own, which
-// tells its team too.
+// tells its team too. It counts as the one that had the last turn, so the first
+// pass begins with the first store, not where chance says.
 func (s *shop) another(store string) {
+	s.p.lastTurn = store
 	settings := openSettings()
 	settings["id"], settings["storeId"], settings["siteId"] = settingsConcept+":"+store, store, "site-of-"+store
 	settings["ownerUserId"], settings["accountId"] = "v1:identity:user:owner-of-"+store, "v1:accounts:account:client-of-"+store
@@ -249,6 +251,22 @@ func (s *shop) passes(while time.Duration) {
 		s.now = start.Add(at)
 		s.pass()
 	}
+}
+
+// cutOff runs a pass whose time is over at the first statement that over names.
+func (s *shop) cutOff(over func(stmt string) bool) {
+	ctx, end := context.WithCancel(asTheSchedule())
+	defer end()
+	s.fail = func(stmt string) error {
+		if over(stmt) {
+			end()
+			return context.Canceled
+		}
+		return nil
+	}
+	s.now = s.now.Add(noticePace)
+	_, _ = s.p.notifyTeam(ctx, nil, 0)
+	s.fail = nil
 }
 
 // stands fails unless an application's notice has this status and reason.
@@ -726,6 +744,32 @@ func TestOneApplicationsTroubleDoesNotSilenceItsStore(t *testing.T) {
 	}
 }
 
+// One that Azure fails on does not step aside before it has left its line for a
+// person, however long its store's turn was in coming when the day was over.
+func TestNoNoticeStepsAsideBeforeItsLine(t *testing.T) {
+	s := newShop(t)
+	s.applies(theStore, "app-1")
+	s.mail.answer = func(msg email.Message) error {
+		if strings.HasSuffix(msg.IntentID, ":app-1") {
+			return brokenAzure
+		}
+		return nil
+	}
+	s.passes(23*time.Hour + 30*time.Minute)
+	if s.log.Len() != 0 {
+		t.Fatalf("within the day the log holds %s", s.log)
+	}
+	s.now = s.now.Add(40 * time.Minute)
+	for i := range 20 { // and somebody always applies
+		s.applies(theStore, fmt.Sprintf("app-new-%02d", i))
+		s.passes(noticePace)
+	}
+	if lines := strings.Count(s.log.String(), NoticeNotSentLine); lines != 1 {
+		t.Errorf("%d lines for a person in %s", lines, s.log)
+	}
+	s.stands("app-new-18", "sent", "")
+}
+
 // Those that step aside are looked at to the last: a page of them that were
 // decided on in the meantime does not end the pass.
 func TestDecidedOnesDoNotHideARefusedOneBehindThem(t *testing.T) {
@@ -1178,28 +1222,178 @@ func TestTheStoresTakeTurns(t *testing.T) {
 }
 
 // A store that takes up the whole of a pass, each time, has had its turn: the
-// next pass begins behind it.
+// next pass begins behind it. So it is wherever the first pass begins.
 func TestAStoreThatTakesUpAPassHasHadItsTurn(t *testing.T) {
-	s := newShop(t)
-	s.another("store-a")
-	s.another("store-b")
-	s.applies("store-a", "app-slow")
-	s.applies("store-b", "app-other")
-	for range 2 {
-		ctx, end := context.WithCancel(asTheSchedule())
-		s.fail = func(stmt string) error {
-			if strings.HasPrefix(stmt, `query applicationNoticesForStore(storeId: "store-a"`) {
-				end()
-				return context.Canceled
-			}
-			return nil
+	for _, behind := range []string{theStore, "store-a", "store-b"} {
+		s := newShop(t)
+		s.another("store-a")
+		s.another("store-b")
+		s.p.lastTurn = behind
+		s.applies("store-a", "app-slow")
+		s.applies("store-b", "app-other")
+		for range 3 {
+			s.cutOff(func(stmt string) bool {
+				return strings.HasPrefix(stmt, `query applicationNoticesForStore(storeId: "store-a"`)
+			})
 		}
-		s.now = s.now.Add(noticePace)
-		_, _ = s.p.notifyTeam(ctx, nil, 0)
-		end()
+		if told := s.mail.told(); !slices.Equal(told, []string{"app-other"}) {
+			t.Errorf("begun behind %s, three passes told of %v", behind, told)
+		}
 	}
-	if told := s.mail.told(); !slices.Equal(told, []string{"app-other"}) {
-		t.Errorf("two passes told of %v", told)
+}
+
+// A store that is cut off behind another has not had its turn: the next pass
+// begins with it.
+func TestAStoreCutOffBehindAnotherComesNext(t *testing.T) {
+	for _, behind := range []string{theStore, "store-a", "store-b", "store-c"} {
+		s := newShop(t)
+		for _, store := range []string{"store-a", "store-b", "store-c"} {
+			s.another(store)
+		}
+		s.p.lastTurn = behind
+		s.applies("store-a", "app-1") // behind one with nothing to tell of
+		s.applies("store-c", "app-2") // and so is this one
+		for range 4 {
+			read := 0
+			s.cutOff(func(stmt string) bool { // each has time for one store
+				if strings.HasPrefix(stmt, "query applicationNoticesForStore(") {
+					read++
+				}
+				return read > 1
+			})
+		}
+		if told := s.mail.told(); len(told) != 2 {
+			t.Errorf("begun behind %s, four passes told of %v", behind, told)
+		}
+	}
+}
+
+// Behind a store that takes up nearly the whole of a pass, one whose email is
+// out when the time is over, or may be, has had its turn. One whose hand-over
+// was cut off before anything left has not.
+func TestOnlyAnEmailThatIsOutIsATurnBehindAnother(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		answer error // to the hand-over that the end of the pass meets
+		want   []string
+	}{
+		{"it went", nil, []string{"store-b", "store-c", "store-d", "store-b", "store-c", "store-d"}},
+		{"nobody knows whether it went", errors.New("the answer was lost"), []string{"store-b", "store-c", "store-d", "store-b", "store-c", "store-d"}},
+		{"nothing left the instance", unreachable, []string{"store-b", "store-b", "store-c", "store-d", "store-b", "store-b"}},
+	} {
+		s := newShop(t)      // its first store has nothing to tell of either
+		s.another("store-a") // slow, and it has nothing to tell of
+		for _, store := range []string{"store-b", "store-c", "store-d"} {
+			s.another(store)
+			for i := range 5 {
+				s.applies(store, fmt.Sprintf("%s-%d", store, i))
+			}
+		}
+		for range c.want {
+			pass, end := context.WithCancel(asTheSchedule())
+			late := false
+			s.fail = func(stmt string) error {
+				late = late || strings.HasPrefix(stmt, `query applicationNoticesForStore(storeId: "store-a"`)
+				return nil
+			}
+			s.mail.answer = func(email.Message) error {
+				if !late {
+					return nil
+				}
+				end()
+				return c.answer
+			}
+			s.now = s.now.Add(noticePace)
+			_, _ = s.p.notifyTeam(pass, nil, 0)
+			end()
+		}
+		got := []string{}
+		for _, id := range s.mail.told() {
+			got = append(got, id[:len("store-a")])
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s: the hand-overs were for %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+// A store that stops telling its team when it was the last to have its turn
+// takes no other's with it.
+func TestAStoreThatIsGoneTakesNobodysTurn(t *testing.T) {
+	s := newShop(t)
+	busy := []string{"store-a", "store-b", "store-c", "store-d"}
+	for _, store := range busy {
+		s.another(store)
+		for i := range 5 {
+			s.applies(store, fmt.Sprintf("%s-%d", store, i))
+		}
+	}
+	s.passes(noticePace)
+	gone := s.mail.told()[0][:len("store-a")]
+	for _, team := range s.teams {
+		if team["storeId"] == gone {
+			team["email"] = ""
+		}
+	}
+	s.passes(6 * noticePace)
+	emails := map[string]int{}
+	for _, id := range s.mail.told()[1:] {
+		emails[id[:len("store-a")]]++
+	}
+	want := map[string]int{"store-a": 2, "store-b": 2, "store-c": 2, "store-d": 2}
+	delete(want, gone)
+	if !maps.Equal(emails, want) {
+		t.Errorf("six passes after %s was gone the others got %v emails, want %v", gone, emails, want)
+	}
+}
+
+// A node that starts knows nobody's turn, nor does one when the store that had the
+// last tells nobody any more. However often that is, in whatever rhythm, and
+// wherever the busy stores stand among those that have nothing to tell of, each
+// gets about as many emails as the others. The bounds are more than six standard
+// deviations away from what chance gives.
+func TestANodeThatStartsAgainLeavesNoStoreOut(t *testing.T) {
+	for _, c := range []struct {
+		name                       string
+		last                       string // the store that had the last turn, as the node knows it then
+		quiet, busy                int
+		starts, passes, everySlots int // a slot is the time of one pass
+	}{
+		{"a start every eight minutes", "", 0, 10, 240, 4, 4},
+		{"a start every ten minutes, and the first pass is lost", "", 0, 5, 60, 4, 5},
+		{"a start every two minutes, and a crowd behind many quiet stores", "", 8, 2, 200, 1, 1},
+		{"the last store gone every two minutes, and a crowd behind many quiet ones", "store-gone", 8, 2, 200, 1, 1},
+	} {
+		s := newShop(t)
+		s.teams = nil // these stores alone
+		want := c.starts * c.passes / c.busy
+		for n := range c.quiet + c.busy {
+			store := fmt.Sprintf("store-%d", n)
+			s.another(store)
+			for i := range 2 * want {
+				if n >= c.quiet {
+					s.applies(store, fmt.Sprintf("%s-%03d", store, i))
+				}
+			}
+		}
+		begin := s.now.Truncate(noticePace)
+		for start := range c.starts {
+			s.p.lastTurn = c.last
+			for pass := range c.passes {
+				s.now = begin.Add(time.Duration((start+1)*c.everySlots+pass) * noticePace)
+				s.pass()
+			}
+		}
+		emails := map[string]int{}
+		for _, id := range s.mail.told() {
+			emails[id[:len("store-0")]]++
+		}
+		for n := range c.busy {
+			store := fmt.Sprintf("store-%d", c.quiet+n)
+			if got := emails[store]; got < want/2 || got > want*3/2 {
+				t.Errorf("%s: %s got %d emails, want about %d; all: %v", c.name, store, got, want, emails)
+			}
+		}
 	}
 }
 
@@ -1373,25 +1567,37 @@ func TestAnOutageStopsNoSettling(t *testing.T) {
 }
 
 // Two passes can run at once when the schedule's lease moves. The one whose
-// write finds the row changed leaves it to the other, and goes on.
+// write finds the row changed leaves it to the other, with any line for a person,
+// and goes on.
 func TestANoticeAnotherPassRecordedIsLeftToIt(t *testing.T) {
-	s := newShop(t)
-	s.applies(theStore, "app-1")
-	s.applies(theStore, "app-2")
-	s.fail = func(stmt string) error {
-		if strings.HasPrefix(stmt, "mutation ") && strings.Contains(stmt, "app-1") {
-			s.notices["app-1"] = map[string]any{"id": noticeConcept + ":app-1-received", "applicationId": "app-1", "storeId": theStore, "appliedAt": s.apps[0]["submittedAt"],
-				"status": "delivered", "reason": "", "createdAt": stamp(s.now)}
-			return fmt.Errorf("write: %w", memql.ErrRowVersionChanged)
+	for _, answer := range []error{nil, refusedMail} {
+		s := newShop(t)
+		s.applies(theStore, "app-1")
+		s.applies(theStore, "app-2")
+		s.mail.answer = func(msg email.Message) error {
+			if strings.HasSuffix(msg.IntentID, ":app-1") {
+				return answer
+			}
+			return nil
 		}
-		return nil
+		s.fail = func(stmt string) error {
+			if strings.HasPrefix(stmt, "mutation ") && strings.Contains(stmt, "app-1") {
+				s.notices["app-1"] = map[string]any{"id": noticeConcept + ":app-1-received", "applicationId": "app-1", "storeId": theStore, "appliedAt": s.apps[0]["submittedAt"],
+					"status": "delivered", "reason": "", "createdAt": stamp(s.now)}
+				return fmt.Errorf("write: %w", memql.ErrRowVersionChanged)
+			}
+			return nil
+		}
+		if counted := s.pass(); counted["failed"] != 0.0 {
+			t.Errorf("the pass counted %v", counted)
+		}
+		s.passes(2 * time.Minute)
+		s.stands("app-1", "delivered", "")
+		s.stands("app-2", "sent", "")
+		if s.log.Len() != 0 {
+			t.Errorf("when Azure answered %v the log holds %s", answer, s.log)
+		}
 	}
-	if counted := s.pass(); counted["failed"] != 0.0 {
-		t.Errorf("the pass counted %v", counted)
-	}
-	s.passes(2 * time.Minute)
-	s.stands("app-1", "delivered", "")
-	s.stands("app-2", "sent", "")
 }
 
 // A pass that is ended keeps what it learned of the email that was out, and

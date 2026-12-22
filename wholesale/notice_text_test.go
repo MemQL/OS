@@ -105,9 +105,11 @@ func TestAWebAddressInANameIsLeftOut(t *testing.T) {
 			"\u0921\u0947\u091f\u093e.test", "example.\u092d\u093e\u0930\u0924", "www.\U0001f44d.test", "example\u2764\ufe0f.test", "example.\U0001f44d\U0001f44d",
 			"example_.test", "(example).test", "'example'.test",
 			// Whatever follows a www, and what comes before an @, needs no such name.
-			"www.x.y", "Example WWW.x.y", "ada@a.b", "ada@1.2", "ada@a\u3002b", "ada@::1",
-			// Two backslashes name a file server, by a number too.
-			`Example Co \\3221225985\invoice`, `\\example\share`,
+			"www.x.y", "Example WWW.x.y", "www.", "www2.x", "Example WWW12.x@3221225985/pay", "ftp.x", "Example Ftp3.x@3221225985", "ada@a.b", "ada@1.2", "ada@a\u3002b", "ada@a\uff0eb", "ada@a\uff61b", "ada@::1",
+			// Two backslashes name a file server, by a number too, and two slashes a web server.
+			`Example Co \\3221225985\invoice`, `\\example\share`, "//192.0.2.1/x", "Example //localhost/x",
+			// A web server has a number of four parts.
+			"192.0.2.1", "Example 192.0.2.1/x",
 			// A mail reader knows more schemes than those of the web.
 			"tel:+12025550123", "Example (sms:+12025550123)", "mailto:ada@example", "maps:q=example", "maps\uff1aexample", "h323:ada",
 		} {
@@ -118,7 +120,9 @@ func TestAWebAddressInANameIsLeftOut(t *testing.T) {
 		}
 		for _, typed := range []string{"J.P. Example", "St. Example & Co.", "A.B. Trading Co.", "Example No.5", "3.5 Example", "Example Inc.", "O'Example-Smith", "Example, S.A.",
 			"Example Co.,Ltd.", "Example S.p.A.", "Example .NET", "Example\u2122 \u2764", "\u0921\u0947\u091f\u093e", "Example: the shop", "Example 10:30", "\u4f8b:\u4f8b",
-			"Example @ Home", "@example", "C@fe Example", "Example@Home Inc.", `Example \ Example`, "Example 24/7", "Awww Example"} {
+			"Example @ Home", "@example", "C@fe Example", "Example@Home Inc.", `Example \ Example`, "Example 24/7", "Awww Example", "www2 Example", "FTP Example", "Example // Shop", "Example 1.2.3",
+			// A mail reader may offer to call a number. That leads to no page.
+			"Example +1 202 555 0123", "Example +12025550123"} {
 			_, text := receivedNotice(anApplication(field.name, typed))
 			if got := lineOf(t, text, field.label); got != typed {
 				t.Errorf("%s %q reads %q", field.name, typed, got)
@@ -130,6 +134,11 @@ func TestAWebAddressInANameIsLeftOut(t *testing.T) {
 // An address that is not one plain mailbox is left out, and the line says so:
 // the form takes anything shaped like one.
 func TestAnAddressThatIsNotPlainIsLeftOut(t *testing.T) {
+	// 64 characters before the @, 63 in a part of the domain and 254 in all.
+	theLongest := strings.Repeat("a", 60) + ".abc@" + strings.Repeat("b", 63) + "." + strings.Repeat("c", 63) + "." + strings.Repeat("d", 56) + ".test"
+	if len(theLongest) != 254 {
+		t.Fatalf("the longest address has %d characters", len(theLongest))
+	}
 	for _, typed := range []string{"https://example.test/@x", "example.test/pay@example.test", "a<b@example.test", "ada@example", "ada@[192.0.2.1]", `"ada"@example.test`, "ada@example.test,x", "ada..b@example.test",
 		// An invisible or turning mark shows another address than the one it is.
 		"\u202etset.elpmaxe@example.test", "a\u200bda@example.test", "ada\u00a0b@example.test", "ada@\u202eexample.test",
@@ -139,7 +148,13 @@ func TestAnAddressThatIsNotPlainIsLeftOut(t *testing.T) {
 		"ada\ufe0f@example.test", "cafe\u0301@example.test", "_+@example.test", "ada@\ufe0fexample.test",
 		// Or, when the domain is none, what comes before it.
 		"example.test@1.2", "pay.example.test@v1.0", "www.example.test@2026.12", "example.test@example.t1st", "example.test@example.t",
-		"example.test@a--b.test", "example.test@a-.test", "example.test@example.a-b", "ada@XN--MLLER-KVA.TEST", "ada@example.xn--h2brj9c",
+		"example.test@a--b.test", "example.test@a-.test", "example.test@-a.test", "example.test@a_b.test", "example.test@example.a-b", "ada@XN--MLLER-KVA.TEST", "ada@example.xn--h2brj9c",
+		// Or a www or an ftp, wherever it is and with a number too.
+		"www.example.test@example.test", "ada_WWW.example.test@example.test", "www2.x@example.test", "ada.WWW12.x@example.test", "ftp.x@example.test", "ada+Ftp3.x@example.test",
+		// Or what stands before an apostrophe, or before an & that is written for a page.
+		"example.test'x@example.test", "ada.o'example@example.test", "example.test&x@example.test", "r&d@example.test",
+		// Or what is left when the address, or a part of it, is longer than one can be.
+		strings.Repeat("a", 60) + ".abcd@example.test", "ada@" + strings.Repeat("b", 64) + ".test", theLongest + "t",
 		// Or some of it, when it is in other letters: not of each such address, but no rule tells which.
 		"\u00e1da@example.test", "ada@m\u00fcller.test", "example.test@example.t\u00e9st", "ada@\u4e2d\u56fdwww.example.test", "ada@\u0921\u0947\u091f\u093e.\u092d\u093e\u0930\u0924", "ada@example.te\u017ft"} {
 		_, text := receivedNotice(anApplication("applicantEmail", typed))
@@ -147,8 +162,8 @@ func TestAnAddressThatIsNotPlainIsLeftOut(t *testing.T) {
 			t.Errorf("%q reads %q", typed, got)
 		}
 	}
-	for _, typed := range []string{"ada@example.test", "Ada.Example+shop@mail.example.test", "ada_o'example@example.co.test", "a&b-c1@example.test",
-		"ada.example@my-example-2.test", "ada@7example.test",
+	for _, typed := range []string{"ada@example.test", "Ada.Example+shop@mail.example.test", "ada_example@example.co.test", "a.b-c1@example.test", "awww2@example.test", "ftp@example.test",
+		"ada.example@my-example-2.test", "ada@7example.test", theLongest,
 		"ada@xn--mller-kva.test"} {
 		_, text := receivedNotice(anApplication("applicantEmail", typed))
 		if got := lineOf(t, text, "Email"); got != typed {

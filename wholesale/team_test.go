@@ -172,6 +172,8 @@ func TestATeamThatCouldNotBeToldIsRefused(t *testing.T) {
 		{"a quoted name", `"team-7f3a x"@example.test`, theSender, aSender(), "is not one plain email address"},
 		{"a second line", theTeam + "\r\nBcc: x@example.test", theSender, aSender(), "is not one plain email address"},
 		{"an invisible character", "\u200b" + theTeam, theSender, aSender(), "is not one plain email address"},
+		{"an apostrophe", "o'" + theTeam, theSender, aSender(), "only letters, digits and . _ + - before the @"},
+		{"a web address", "www." + theTeam, theSender, aSender(), "nothing that reads as a web address"},
 		{"a sender that is not there", theTeam, theSender, nil, "no active sender of the store's organization"},
 		{"a sender of another organization", theTeam, theSender, sender(map[string]any{"accountId": "v1:accounts:account:client-b"}), "no active sender of the store's organization"},
 		{"a sender turned off", theTeam, theSender, sender(map[string]any{"status": "disabled"}), "no active sender of the store's organization"},
