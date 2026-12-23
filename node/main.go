@@ -3,6 +3,7 @@ package main
 
 import (
 	"github.com/MemQL/Engine/app"
+	"github.com/MemQL/OS/internal/accessworker"
 	"github.com/MemQL/OS/internal/commercecli"
 	"github.com/MemQL/OS/internal/pipelineworker"
 	"os"
@@ -35,6 +36,8 @@ func main() {
 				os.Exit(1)
 			}
 			return
+		case "wholesale-access":
+			accessworker.Main()
 		}
 	}
 	app.Main()
