@@ -89,7 +89,7 @@ builtin wholesaleUpdateProgram {
 
 @executor("integration.wholesale.setWholesaleEmails")
 @args(profile="object")
-@description("Choose what a store's applicants and buyers are written with, by email: the sender, a transactional template of the store's organization for each email that is to go, and the statement an applicant accepts. A kind with no template is not sent, and with no sender nobody is written to. For a merchant of the store, or one of the cluster's operators. Each template must be published, hold only tags the email fills in, and show the link of its email in each body. An email goes by itself for what happens from the time its template was chosen on; for what came before, a merchant sends it with wholesaleSendEmail. Returns {storeId, emails}: the kinds that go out.")
+@description("Choose what a store's applicants and buyers are written with, by email: the sender, a transactional template of the store's organization for each email that is to go, and the statement an applicant accepts. A kind with no template is not sent, and with no sender nobody is written to. For a merchant of the store, or one of the cluster's operators. Each template must be published, hold only tags the email fills in, and show the link of its email in each body. An email goes by itself for what happens from the time its template was chosen on; for what came before, a merchant sends it with wholesaleSendEmail. Returns {saved, storeId, emails, issues}: the kinds that go out, or with saved false why nothing was written.")
 builtin wholesaleSetEmails {
   accountId           string!  @description("The store's organization, bare or canonical.")
   siteId              string!  @description("The store's site, bare or canonical.")
@@ -104,7 +104,7 @@ builtin wholesaleSetEmails {
 
 @executor("integration.wholesale.sendApplicantEmail")
 @args(profile="object")
-@description("Send one applicant or buyer the email their application stands for now, or send it again: the terms while they are waited for, and otherwise what became of the application. A merchant of the store only. It goes out with the next pass, within minutes; the links of the ones before it stop opening. Refused while the last one is still on its way or in doubt. Returns {applicationId, email, attempt}.")
+@description("Send one applicant or buyer the email their application stands for now, or send it again: the terms while they are waited for, and otherwise what became of the application. A merchant of the store only. It goes out with the next pass, within minutes; the links of the ones before it stop opening. Refused while the last one is still on its way or in doubt. Returns {saved, applicationId, email, attempt, issues}: with saved false, issues says why nothing is sent.")
 builtin wholesaleSendEmail {
   applicationId  string!  @description("The application, bare.")
 }

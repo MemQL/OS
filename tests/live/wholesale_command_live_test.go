@@ -33,6 +33,7 @@ type wholesaleShop struct {
 	bff, sites      *app.Node
 	api, public     string
 	owner, merchant *livePerson
+	env             []string // for os-deploy, beside who runs it
 }
 
 const wholesaleSite, wholesaleHost, wholesaleStoreID = "trade-shop", "trade-shop.example.test", "trade-store"
@@ -90,7 +91,7 @@ func startWholesaleShop(t *testing.T, ctx context.Context, database string) *who
 func (w *wholesaleShop) deploy(t *testing.T, ctx context.Context, person *livePerson, args ...string) (map[string]any, string) {
 	t.Helper()
 	cmd := exec.CommandContext(ctx, "bin/os-deploy", args...)
-	cmd.Env = []string{"MEMQL_ENDPOINT=" + w.api, "MEMQL_ACCESS_TOKEN=" + person.token}
+	cmd.Env = append([]string{"MEMQL_ENDPOINT=" + w.api, "MEMQL_ACCESS_TOKEN=" + person.token}, w.env...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
