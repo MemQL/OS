@@ -57,6 +57,9 @@ const usage = `os-deploy COMMAND [OPTIONS]
   wholesale-decide --id ID --decision approve|reject|revoke
   wholesale-record --id ID --what access-verified|access-failed|access-retry|terms-checked|terms-signed|contacted|contact-failed [--reference REFERENCE]
   wholesale-document --site ID --kind terms|map|price-sheet --version LABEL --file FILE
+  wholesale-program --site ID [--terms optional|checked|signed] [--follow-up on|off]
+  wholesale-work --site ID
+  wholesale-export --site ID --file FILE
   email-apply --account ID --dir DIR
   email-journey --id ID --state on|paused|archived [--short-waits]
   email-retry --journey ID [--enrollment ID]
@@ -140,6 +143,16 @@ Wholesale-document saves a new version of the store's terms, its minimum
 advertised price (MAP) policy or its price sheet from a text file, at most 32768
 bytes long, with a label no current version has. It prints the digest of what the
 instance holds then. Earlier versions are kept.
+Wholesale-program shows the store's program: its documents, its rules and the
+steps open to you. --terms says what an approval needs first: nothing, a check
+of the terms that a person records, or a signed copy. --follow-up turns the
+record of contacts on or off.
+Wholesale-work lists what waits for a person, one next step for each
+application, the most pressing first.
+Wholesale-export writes the store's record to a new file that only you can read:
+the program with its current documents, and every application with its decision,
+its record and its notice, never a sealed value. It prints how many it wrote. It
+never replaces a file, and writes none when an application cannot be read.
 Email-apply makes an organization's senders, audiences, templates and journeys
 what the files in DIR say: senders.json, audiences.json, templates/SLUG.json
 with SLUG.txt and an optional SLUG.html, and journeys/SLUG.json, each optional.
@@ -188,8 +201,9 @@ var commands = map[string]specification{
 	"email-feedback": {"account subscription topic", ""}, "email-feedback-clear": {"", ""},
 	"wholesale-applications": {"site store", "limit"}, "wholesale-application": {"id", "reveal"},
 	"wholesale-decide": {"id decision", ""}, "wholesale-record": {"id what", "reference"},
-	"wholesale-document": {"site kind version file", ""},
-	"email-apply":        {"account dir", ""}, "email-journey": {"id state", ""}, "email-retry": {"journey", "enrollment"}, "email-status": {"account", ""},
+	"wholesale-document": {"site kind version file", ""}, "wholesale-program": {"site", "terms follow-up"},
+	"wholesale-work": {"site", ""}, "wholesale-export": {"site file", ""},
+	"email-apply": {"account dir", ""}, "email-journey": {"id state", ""}, "email-retry": {"journey", "enrollment"}, "email-status": {"account", ""},
 	"email-link-key": {"", ""},
 	"email-links":    {"account site hostname", ""},
 	"newsletter":     {"site audience consent-file state", "testing-audience"},
@@ -284,6 +298,10 @@ func parseCommand(args []string) (command, error) {
 		}
 	}
 	if c.name == "wholesale-document" && deploycmd.ProgramDocuments[c.values["kind"]] == "" {
+		return command{}, invalid
+	}
+	if terms, follow := c.values["terms"], c.values["follow-up"]; c.name == "wholesale-program" &&
+		(terms != "" && deploycmd.TermsRules[terms] == "" || follow != "" && deploycmd.FollowUps[follow] == "") {
 		return command{}, invalid
 	}
 	if c.name == "confirm" && (c.values["deployable"] == "") != (c.values["hostname"] == "") || c.name == "status" && c.values["deployable"] != "" && c.values["run"] == "" {
@@ -467,6 +485,20 @@ func (c command) perform(ctx context.Context, call deploycmd.Call, secret string
 			return nil, errors.New("cannot read the document's file")
 		}
 		return deploycmd.WholesaleDocument(ctx, call, v["site"], v["kind"], v["version"], string(text))
+	case "wholesale-program":
+		return deploycmd.WholesaleProgram(ctx, call, v["site"], v["terms"], v["follow-up"])
+	case "wholesale-work":
+		return deploycmd.WholesaleWork(ctx, call, v["site"])
+	case "wholesale-export":
+		record, err := deploycmd.WholesaleExport(ctx, call, v["site"])
+		if err != nil {
+			return nil, err
+		}
+		if err := writeNew(v["file"], record); err != nil {
+			return nil, err
+		}
+		applications, _ := record["applications"].([]map[string]any)
+		return map[string]any{"siteId": record["siteId"], "file": v["file"], "applications": len(applications)}, nil
 	case "email-apply":
 		// An error read through os.DirFS names no folder: name a missing or
 		// unreadable --dir here.
@@ -546,6 +578,25 @@ func readFields(path string) ([]map[string]any, error) {
 		return nil, fmt.Errorf("the fields file is refused: %w", err)
 	}
 	return fields.Values(decl), nil
+}
+
+// writeNew writes a record that names people as JSON to a file that is not there
+// yet and that its owner alone can read. A write that fails leaves none.
+func writeNew(path string, record map[string]any) error {
+	data, err := json.MarshalIndent(record, "", "  ")
+	if err != nil {
+		return err
+	}
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return errors.New("cannot make the export's file; it must not exist yet, in a folder you can write to")
+	}
+	_, err = file.Write(append(data, '\n'))
+	if err = errors.Join(err, file.Close()); err != nil {
+		os.Remove(path)
+		return errors.New("the export's file could not be written")
+	}
+	return nil
 }
 
 func run(ctx context.Context, args []string, stdout io.Writer) error {

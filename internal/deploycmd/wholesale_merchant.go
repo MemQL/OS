@@ -84,15 +84,15 @@ func applicationReview(ctx context.Context, c Call, app, at map[string]any) (map
 	details := objectOf(app["details"])
 	out := map[string]any{"decision": "", "access": "", "steps": stepsOf(page)}
 	record := []map[string]any{}
-	for _, fact := range records(page["facts"]) {
-		label, note := col(fact, "label"), col(fact, "note")
+	for _, fact := range told(page) {
+		label, note := fact["what"].(string), fact["note"]
 		switch _, detail := details[label]; {
 		case label == "Decision" && out["decision"] == "":
 			out["decision"] = note
 		case label == "Buyer access" && out["access"] == "":
 			out["access"] = note
 		case !detail && !slices.Contains(repeated, label):
-			record = append(record, map[string]any{"what": label, "note": note})
+			record = append(record, fact)
 		}
 	}
 	out["record"] = record
@@ -218,4 +218,133 @@ func WholesaleDocument(ctx context.Context, c Call, siteID, kind, version, raw s
 		return nil, errors.New("the instance does not show the version just saved")
 	}
 	return map[string]any{"siteId": at["siteId"], "document": kind, "version": version, "bytes": len(text), "sha256": digest}, nil
+}
+
+// TermsRules and FollowUps are the rules of a store's program, by the words the
+// command takes, each with the step that sets it.
+var (
+	TermsRules = map[string]string{"optional": "waiveTerms", "checked": "requireTerms", "signed": "requireSignedTerms"}
+	FollowUps  = map[string]string{"on": "enableFollowUp", "off": "disableFollowUp"}
+)
+
+// WholesaleProgram shows a store's program as its page tells it: its documents,
+// its rules and the steps open to the caller. A rule that is named is set first.
+func WholesaleProgram(ctx context.Context, c Call, siteID, terms, followUp string) (map[string]any, error) {
+	var set []string
+	for _, named := range []struct {
+		word  string
+		steps map[string]string
+	}{{terms, TermsRules}, {followUp, FollowUps}} {
+		step := named.steps[named.word]
+		if named.word != "" && step == "" {
+			return nil, errors.New("expected --terms optional, checked or signed, and --follow-up on or off")
+		}
+		if step != "" {
+			set = append(set, step)
+		}
+	}
+	at, err := programPage(ctx, c, siteID)
+	if err != nil {
+		return nil, err
+	}
+	for _, step := range set {
+		if err := takeStep(ctx, c, at, func([]string) string { return step }, nil); err != nil {
+			return nil, err
+		}
+	}
+	page, err := single(ctx, c, "builtin deployableSection", at)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"siteId": at["siteId"], "steps": stepsOf(page), "program": told(page)}, nil
+}
+
+// told are the facts of a page, in its order.
+func told(page map[string]any) []map[string]any {
+	out := []map[string]any{}
+	for _, fact := range records(page["facts"]) {
+		out = append(out, map[string]any{"what": col(fact, "label"), "note": col(fact, "note")})
+	}
+	return out
+}
+
+// eachRecord hands on every record of a section that is read a page at a time,
+// the first page's facts before them.
+func eachRecord(ctx context.Context, c Call, at map[string]any, head func(page map[string]any), each func(record map[string]any) error) error {
+	at = maps.Clone(at)
+	for seen := map[string]bool{}; ; {
+		page, err := single(ctx, c, "builtin deployableSection", at)
+		if err != nil {
+			return err
+		}
+		if len(seen) == 0 && head != nil {
+			head(page)
+		}
+		for _, record := range records(page["records"]) {
+			if err := each(record); err != nil {
+				return err
+			}
+		}
+		next := col(page, "next")
+		if next == "" {
+			return nil
+		}
+		if seen[next] {
+			return errors.New("the instance answered one page twice")
+		}
+		seen[next], at["after"] = true, next
+	}
+}
+
+// WholesaleWork lists what waits for a person of the store's organization, one
+// next step for each application, the most pressing first.
+func WholesaleWork(ctx context.Context, c Call, siteID string) (map[string]any, error) {
+	at, err := programPage(ctx, c, siteID)
+	if err != nil {
+		return nil, err
+	}
+	at["section"] = "wholesaleWork"
+	out, work := map[string]any{"siteId": at["siteId"]}, []map[string]any{}
+	err = eachRecord(ctx, c, at, func(page map[string]any) { out["summary"] = told(page) }, func(record map[string]any) error {
+		work = append(work, map[string]any{"applicationId": col(record, "id"), "companyName": col(record, "label"), "next": col(record, "note")})
+		return nil
+	})
+	out["work"] = work
+	return out, err
+}
+
+// WholesaleExport is a store's wholesale record as the caller may read it: the
+// program with its current documents, and every application of the site with its
+// decision, its record and its notice. A sealed value is never in it. An
+// application that cannot be read ends it: a record that leaves one out unsaid
+// is worse than none.
+func WholesaleExport(ctx context.Context, c Call, siteID string) (map[string]any, error) {
+	out, err := WholesaleProgram(ctx, c, siteID, "", "")
+	if err != nil {
+		return nil, err
+	}
+	delete(out, "steps")
+	at, err := programPage(ctx, c, siteID)
+	if err != nil {
+		return nil, err
+	}
+	at["section"] = "applications"
+	applications := []map[string]any{}
+	err = eachRecord(ctx, c, at, nil, func(record map[string]any) error {
+		app, err := WholesaleApplication(ctx, c, col(record, "id"), "")
+		if err != nil {
+			return err
+		}
+		if why, unread := app["reviewUnread"]; unread {
+			return fmt.Errorf("the record of application %s cannot be read: %v", col(record, "id"), why)
+		}
+		delete(app, "steps")
+		applications = append(applications, app)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	out["applications"] = applications
+	return out, nil
 }
