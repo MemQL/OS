@@ -110,6 +110,17 @@ builtin campaignTestEmail {
   to                string!
 }
 
+@sdk
+@executor("integration.campaigns.people")
+@requiresCapability("read", "app:campaigns")
+@description("List the people of one audience the caller may read, oldest first and a page of up to 500 at a time, and where each stands: confirmed, unconfirmed (subscribed to a list that asked for no confirmation), pending, unsubscribed, bounced, complained, or blocked, when an opt-out list still names the address, with its reason as why. Only the confirmed get a newsletter. stands keeps one of these; after is the next of the answer before, and an empty next is the end. countOnly answers {reason, audienceId, name, total, counts} for the whole audience and names nobody. It holds personal data and logs nothing. Answers {reason, audienceId, name, people: [{recipientId, email, displayName, stands, why, source, joinedAt, confirmedAt, unsubscribedAt}], next}, or {reason, message}.")
+builtin campaignPeople {
+  audienceId  string!
+  stands      string
+  after       string
+  countOnly   bool
+}
+
 // The instance's link key (linkkey.go), which the links of its emails are
 // signed with: made and rotated inside the instance by its signed-in owner,
 // who alone holds the link key part. An answer names a key by its

@@ -275,6 +275,10 @@ type Recipient struct {
 	Email              string
 	DisplayName        string
 	SubscriptionStatus string
+	// UnsubscribedAt is when the person left the subscribed state, and Source
+	// how the address got here: signup, import or manual.
+	UnsubscribedAt time.Time
+	Source         string
 
 	// Fields is the recipient's merge data: every column an import carried that
 	// was not the address or a display name, verbatim, reachable from a template
@@ -304,6 +308,8 @@ func recipientFromRow(r map[string]any) Recipient {
 		Email:              str(r, "email"),
 		DisplayName:        str(r, "displayName"),
 		SubscriptionStatus: str(r, "subscriptionStatus"),
+		UnsubscribedAt:     templateTime(r["unsubscribedAt"]),
+		Source:             str(r, "source"),
 		Fields:             fields,
 	}
 }

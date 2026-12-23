@@ -71,6 +71,8 @@ const usage = `os-deploy COMMAND [OPTIONS]
   person-roles [--wholesale GROUP_ID] [--reviews GROUP_ID] [--email GROUP_ID]
   owner-access --person ID|ADDRESS --state on|off
   my-access
+  email-people --audience ID [--stands STATE] [--after NEXT | --file PEOPLE.jsonl]
+  email-people --audience ID --count
   email-test --template ID --sender ID --to ADDRESS
 
 Set MEMQL_ENDPOINT to the API's web address, wss://HOST, or to its gRPC endpoint,
@@ -205,6 +207,15 @@ the person: before the organization gets another owner, turn it off for this one
 No command shows it, and turning it off works for anybody, at any time.
 My-access says what the person who runs it may do: their role in each
 organization, and which of the three apps are open to them.
+Email-people lists an audience's people, up to 500 at a time, and where each
+stands: confirmed, unconfirmed (subscribed to a list that asked for no
+confirmation), pending, unsubscribed, bounced, complained, or blocked, when an
+opt-out list still names the address, with why. Only the confirmed get a
+newsletter. --stands keeps one of these. Pass a page's next as --after for the
+page that follows; an empty next is the end. --file writes every page to a new
+file its owner alone can read, one person a line, and prints how many. --count
+prints numbers and names nobody. Whoever may read the organization's email may
+run it; what it prints and writes is personal data.
 Email-test sends one of an organization's emails once, to the address given,
 so it is seen before anybody else gets it; a draft can be tried too. Its
 subject starts with [Test], its links open nobody's subscription, and unfilled
@@ -236,11 +247,12 @@ var commands = map[string]specification{
 	"person-roles": {"", "wholesale reviews email"}, "my-access": {"", ""},
 	"owner-access": {"person state", ""},
 	"email-test":   {"template sender to", ""},
+	"email-people": {"audience", "stands after file"},
 }
 
 // switches names, for each command that takes one, its switch: an option
 // named alone, with no value, at most once.
-var switches = map[string]string{"email-journey": "short-waits", "email-link-key": "rotate", "email-move": "dry-run"}
+var switches = map[string]string{"email-journey": "short-waits", "email-link-key": "rotate", "email-move": "dry-run", "email-people": "count"}
 
 // secretVariables names, for each command that carries a secret, the
 // environment variable it reads the secret from: a secret is never an
@@ -324,6 +336,10 @@ func parseCommand(args []string) (command, error) {
 		return command{}, invalid
 	}
 	if (c.name == "newsletter" || c.name == "owner-access") && c.values["state"] != "on" && c.values["state"] != "off" {
+		return command{}, invalid
+	}
+	// A file holds the whole list, and a count names nobody.
+	if v := c.values; c.name == "email-people" && (v["after"] != "" && v["file"] != "" || v["count"] != "" && v["stands"]+v["after"]+v["file"] != "") {
 		return command{}, invalid
 	}
 	return c, nil
@@ -535,6 +551,16 @@ func (c command) perform(ctx context.Context, call deploycmd.Call, secret string
 		return deploycmd.OwnerAccess(ctx, call, v["person"], v["state"] == "on")
 	case "my-access":
 		return deploycmd.MyAccess(ctx, call)
+	case "email-people":
+		switch {
+		case v["count"] != "":
+			return deploycmd.EmailPeopleCount(ctx, call, v["audience"])
+		case v["file"] != "":
+			return writePeople(v["file"], func(out io.Writer) (map[string]any, error) {
+				return deploycmd.EmailPeopleExport(ctx, call, v["audience"], v["stands"], out)
+			})
+		}
+		return deploycmd.EmailPeople(ctx, call, v["audience"], v["stands"], v["after"])
 	case "email-test":
 		return deploycmd.EmailTest(ctx, call, v["template"], v["sender"], v["to"])
 	default:
@@ -709,4 +735,27 @@ func readPeople(path string) ([]byte, error) {
 		return nil, errors.New("cannot read the people file")
 	}
 	return people, nil
+}
+
+// writePeople writes a people file, which names people and their addresses:
+// always a new one, that its owner alone can read. A file that could not be
+// written whole is taken away again.
+func writePeople(path string, write func(io.Writer) (map[string]any, error)) (map[string]any, error) {
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if errors.Is(err, os.ErrExist) {
+		return nil, errors.New("the people file is already there; name a new one")
+	}
+	if err != nil {
+		return nil, errors.New("cannot write the people file")
+	}
+	result, err := write(file)
+	if closed := file.Close(); err == nil && closed != nil {
+		err = errors.New("cannot write the people file")
+	}
+	if err != nil {
+		_ = os.Remove(path)
+		return nil, err
+	}
+	result["file"] = path
+	return result, nil
 }

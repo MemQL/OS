@@ -206,6 +206,21 @@ query suppression suppressionForOrganization {
   shape suppressionFull
 }
 
+/// The opt-outs with these ids: which people of one page of a list may not be mailed. An id is one a
+/// send reads (suppressionByDigest, suppressionForOrganization), derived from an address the caller
+/// already read. Only the instance reads the list.
+@actor
+@serverOnly
+query suppression suppressionsByIds {
+  args {
+    suppressionIds  []string!
+  }
+  filter    row => actor.isClusterOwner == true && row.id in args.suppressionIds
+  sort      "row.createdAt", "asc"
+  paginate  500
+  shape     suppressionFull
+}
+
 /// The consent events of one subscriber, newest first: what an export answers status, date and source
 /// from. The current status is the latest kind.
 @actor

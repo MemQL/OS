@@ -103,7 +103,7 @@ var sendWrites = map[string]struct {
 var sendServerOnly = map[string]bool{
 	"campaignSingleSendById": true, "providerDeliveryById": true, "reportedDeliveryById": true, "journeyEnrollmentById": true,
 	"failedEnrollmentsForJourney": true, "suppressionByDigest": true, "suppressionForOrganization": true,
-	"emailLinksForAccount": true,
+	"emailLinksForAccount": true, "suppressionsByIds": true,
 	// The drain's scans and reads.
 	"activeJourneys": true, "journeysToRetire": true, "newestJourneyEnrollment": true, "audienceJoinersSince": true,
 	"audienceConfirmationsSince": true, "dueEnrollmentsForJourney": true, "openEnrollmentsForJourney": true,
@@ -366,6 +366,17 @@ func (e *sendEngine) read(s sendStatement) ([]map[string]any, error) {
 		return one(get("suppression", str(s.args, "emailDigest")), s.synthetic), nil
 	case "suppressionForOrganization":
 		return one(get("suppression", str(s.args, "suppressionId")), s.synthetic), nil
+	case "suppressionsByIds":
+		ids, _ := s.args["suppressionIds"].([]any)
+		return e.scan(s, "suppression", func(row map[string]any) bool { return slices.Contains(ids, any(bare(str(row, "id")))) }), nil
+	case "audienceRosterForSend":
+		var rows []map[string]any
+		for _, id := range slices.Sorted(maps.Keys(e.rows["recipient"])) {
+			if row := get("recipient", id); s.sees(row) && bare(str(row, "audienceId")) == arg("audienceId") {
+				rows = append(rows, maps.Clone(row))
+			}
+		}
+		return rows, nil
 	case "siteById":
 		return one(get("site", arg("siteId")), true), nil
 	case "customDomainById":

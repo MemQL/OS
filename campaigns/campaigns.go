@@ -189,6 +189,7 @@ func (w *Worker) Capabilities() []memql.IntegrationCapability {
 		{Name: "setJourneyState", Description: "Turn an organization's email automation on, pause it or archive it", Handler: w.handleSetJourneyState},
 		{Name: "retryEnrollments", Description: "Start an organization's failed email automation runs again", Handler: w.handleRetryEnrollments},
 		{Name: "testEmail", Description: "Send one of an organization's emails once, to one address, as a test", Handler: w.handleTestEmail},
+		{Name: "people", Description: "List or count an audience's people and where each stands", Handler: w.handlePeople},
 		{Name: "sendingReadiness", Description: "Say whether an organization can send email now", Handler: w.handleSendingReadiness},
 		{Name: "linkKey", Description: "Make the instance's link key, or rotate it", Handler: w.handleLinkKey},
 		{Name: "setLinkHost", Description: "Set the host an organization's email links open on", Handler: w.handleSetLinkHost},

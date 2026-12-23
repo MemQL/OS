@@ -1114,3 +1114,54 @@ func TestAPasskeyLinkIsPrintedOrRefusedInTheInstancesWords(t *testing.T) {
 		}
 	}
 }
+
+// TestEmailPeopleWritesAFileOfItsOwnersAlone: an export is a new file nobody
+// else can read, whatever the umask, and none is left when it fails.
+func TestEmailPeopleWritesAFileOfItsOwnersAlone(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "people.jsonl")
+	answer := map[string]any{"reason": "ok", "audienceId": "a1", "name": "Letters", "next": "",
+		"people": []any{map[string]any{"recipientId": "r1", "email": "ada@example.test", "stands": "confirmed"}}}
+	var refused error
+	call := func(context.Context, string, map[string]any) ([]map[string]any, error) {
+		return []map[string]any{answer}, refused
+	}
+	c, err := parseCommand([]string{"email-people", "--audience", "a1", "--file", path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	printed, err := c.perform(t.Context(), call, "")
+	if err != nil || strings.Contains(fmt.Sprint(printed), "ada@") || printed["file"] != path {
+		t.Fatalf("printed %v, %v", printed, err)
+	}
+	info, err := os.Stat(path)
+	if err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("the file is %v, %v; want 0600", info.Mode(), err)
+	}
+	if _, err := readPeople(path); err != nil {
+		t.Errorf("the file is not one email-move would read: %v", err)
+	}
+	if _, err := c.perform(t.Context(), call, ""); err == nil || !strings.Contains(err.Error(), "already there") {
+		t.Errorf("a second export over the first: %v", err)
+	}
+	refused = errors.New("refused")
+	c.values["file"] = path + "2"
+	if _, err := c.perform(t.Context(), call, ""); !errors.Is(err, refused) {
+		t.Errorf("error = %v, want the refusal", err)
+	}
+	if _, err := os.Stat(path + "2"); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a failed export left its file: %v", err)
+	}
+	for _, args := range [][]string{
+		{"email-people"}, {"email-people", "--audience", "a1", "--count", "--file", "x"}, {"email-people", "--audience", "a1", "--count", "--stands", "pending"},
+		{"email-people", "--audience", "a1", "--after", "two", "--file", "x"},
+	} {
+		if _, err := parseCommand(args); err == nil {
+			t.Errorf("%v: accepted", args)
+		}
+	}
+	for _, args := range [][]string{{"email-people", "--audience", "a1"}, {"email-people", "--audience", "a1", "--count"}, {"email-people", "--audience", "a1", "--stands", "pending", "--after", "two"}} {
+		if _, err := parseCommand(args); err != nil {
+			t.Errorf("%v: %v", args, err)
+		}
+	}
+}
