@@ -56,6 +56,7 @@ const usage = `os-deploy COMMAND [OPTIONS]
   wholesale-application --id ID [--reveal FIELD]
   wholesale-decide --id ID --decision approve|reject|revoke
   wholesale-record --id ID --what access-verified|access-failed|access-retry|terms-checked|terms-signed|contacted|contact-failed [--reference REFERENCE]
+  wholesale-document --site ID --kind terms|map|price-sheet --version LABEL --file FILE
   email-apply --account ID --dir DIR
   email-journey --id ID --state on|paused|archived [--short-waits]
   email-retry --journey ID [--enrollment ID]
@@ -135,6 +136,10 @@ Terms-checked, terms-signed, contacted and contact-failed each take a
 --reference to the evidence, a short code and never a name or an address. The
 others are about the buyer's access in the store: that it is there after an
 approval, and gone after a revocation.
+Wholesale-document saves a new version of the store's terms, its minimum
+advertised price (MAP) policy or its price sheet from a text file, at most 32768
+bytes long, with a label no current version has. It prints the digest of what the
+instance holds then. Earlier versions are kept.
 Email-apply makes an organization's senders, audiences, templates and journeys
 what the files in DIR say: senders.json, audiences.json, templates/SLUG.json
 with SLUG.txt and an optional SLUG.html, and journeys/SLUG.json, each optional.
@@ -183,7 +188,8 @@ var commands = map[string]specification{
 	"email-feedback": {"account subscription topic", ""}, "email-feedback-clear": {"", ""},
 	"wholesale-applications": {"site store", "limit"}, "wholesale-application": {"id", "reveal"},
 	"wholesale-decide": {"id decision", ""}, "wholesale-record": {"id what", "reference"},
-	"email-apply": {"account dir", ""}, "email-journey": {"id state", ""}, "email-retry": {"journey", "enrollment"}, "email-status": {"account", ""},
+	"wholesale-document": {"site kind version file", ""},
+	"email-apply":        {"account dir", ""}, "email-journey": {"id state", ""}, "email-retry": {"journey", "enrollment"}, "email-status": {"account", ""},
 	"email-link-key": {"", ""},
 	"email-links":    {"account site hostname", ""},
 	"newsletter":     {"site audience consent-file state", "testing-audience"},
@@ -276,6 +282,9 @@ func parseCommand(args []string) (command, error) {
 		if step, ok := deploycmd.RecordedSteps[c.values["what"]]; !ok || step.Reference != (c.values["reference"] != "") {
 			return command{}, invalid
 		}
+	}
+	if c.name == "wholesale-document" && deploycmd.ProgramDocuments[c.values["kind"]] == "" {
+		return command{}, invalid
 	}
 	if c.name == "confirm" && (c.values["deployable"] == "") != (c.values["hostname"] == "") || c.name == "status" && c.values["deployable"] != "" && c.values["run"] == "" {
 		return command{}, invalid
@@ -452,6 +461,12 @@ func (c command) perform(ctx context.Context, call deploycmd.Call, secret string
 		return deploycmd.WholesaleDecide(ctx, call, v["id"], v["decision"])
 	case "wholesale-record":
 		return deploycmd.WholesaleRecord(ctx, call, v["id"], v["what"], v["reference"])
+	case "wholesale-document":
+		text, err := os.ReadFile(v["file"])
+		if err != nil {
+			return nil, errors.New("cannot read the document's file")
+		}
+		return deploycmd.WholesaleDocument(ctx, call, v["site"], v["kind"], v["version"], string(text))
 	case "email-apply":
 		// An error read through os.DirFS names no folder: name a missing or
 		// unreadable --dir here.
