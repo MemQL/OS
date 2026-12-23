@@ -71,6 +71,7 @@ const usage = `os-deploy COMMAND [OPTIONS]
   person-roles [--wholesale GROUP_ID] [--reviews GROUP_ID] [--email GROUP_ID]
   owner-access --person ID|ADDRESS --state on|off
   my-access
+  email-test --template ID --sender ID --to ADDRESS
 
 Set MEMQL_ENDPOINT to the API's web address, wss://HOST, or to its gRPC endpoint,
 and MEMQL_ACCESS_TOKEN to a signed-in operator's token. Use TLS outside loopback.
@@ -204,6 +205,10 @@ the person: before the organization gets another owner, turn it off for this one
 No command shows it, and turning it off works for anybody, at any time.
 My-access says what the person who runs it may do: their role in each
 organization, and which of the three apps are open to them.
+Email-test sends one of an organization's emails once, to the address given,
+so it is seen before anybody else gets it; a draft can be tried too. Its
+subject starts with [Test], its links open nobody's subscription, and unfilled
+names the tags that only a person's own data fills. Nothing is recorded.
 `
 
 type specification struct{ required, optional string }
@@ -230,6 +235,7 @@ var commands = map[string]specification{
 	"person-remove": {"person", "account"}, "person-link": {"person", "account"},
 	"person-roles": {"", "wholesale reviews email"}, "my-access": {"", ""},
 	"owner-access": {"person state", ""},
+	"email-test":   {"template sender to", ""},
 }
 
 // switches names, for each command that takes one, its switch: an option
@@ -529,6 +535,8 @@ func (c command) perform(ctx context.Context, call deploycmd.Call, secret string
 		return deploycmd.OwnerAccess(ctx, call, v["person"], v["state"] == "on")
 	case "my-access":
 		return deploycmd.MyAccess(ctx, call)
+	case "email-test":
+		return deploycmd.EmailTest(ctx, call, v["template"], v["sender"], v["to"])
 	default:
 		return deploycmd.Status(ctx, call, v["package"], v["run"], v["deployable"])
 	}

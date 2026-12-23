@@ -136,6 +136,7 @@ func TestCampaignsBuiltinContracts(t *testing.T) {
 		{"campaignConfigureNewsletter", "configureNewsletter", manage,
 			"siteId string! audienceId string! consentText string! enabled bool! expectedRevision string testingAudienceId string"},
 		{"campaignMovePerson", "movePerson", manage, "siteId string! person object! dryRun bool"},
+		{"campaignTestEmail", "testEmail", manage, "templateId string! senderIdentityId string! to string!"},
 	} {
 		annotations, body := appDecl(t, "campaigns", "builtins", "builtin "+tc.name)
 		want := []string{"@sdk", `@executor("integration.campaigns.` + tc.capability + `")`, tc.requires}

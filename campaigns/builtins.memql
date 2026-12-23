@@ -95,6 +95,21 @@ builtin campaignSendingReadiness {
   senderIdentityId  string
 }
 
+// The commands of an organization's newsletters. Each answers {reason: "ok"}
+// with what it did, or {reason: "refused", message} with the sentence that
+// says why it did nothing, since os-deploy prints an error as a reference and
+// nothing else. None of them logs an address.
+
+@sdk
+@executor("integration.campaigns.testEmail")
+@requiresCapability("execute", "app:campaigns/manage")
+@description("Send one of an organization's emails once, to the one address named, as a test. It is the email a list would get, a draft's too, with [Test] before its subject, a made-up name, and links that open nobody's subscription. A tag only a person's own data fills stays as it is written, and unfilled names it. No person, consent or delivery is written, and the address is logged nowhere. An address that bounced, complained or was blocked is refused; one that only unsubscribed is not. It goes at the pace of the instance's other emails. Needs the right to send and the campaigns manage part in the template's organization. Answers {reason, templateId, revision, templateStatus, subject, sender, unfilled}, or {reason, message}.")
+builtin campaignTestEmail {
+  templateId        string!
+  senderIdentityId  string!
+  to                string!
+}
+
 // The instance's link key (linkkey.go), which the links of its emails are
 // signed with: made and rotated inside the instance by its signed-in owner,
 // who alone holds the link key part. An answer names a key by its
