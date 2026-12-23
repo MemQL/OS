@@ -569,6 +569,12 @@ func TestEmailPagesLive(t *testing.T) {
 	}
 	holder.Release()
 	answered("the one-click once reader's key is given back", oneClick(publicB), http.StatusOK, "<h1>Unsubscribed</h1>")
+
+	// The pages name the organization by the name its owner gave it last.
+	if named := deploy("organization-name", "--account", "self", "--name", "Oak & Pine"); named["name"] != "Oak & Pine" {
+		t.Fatalf("organization-name printed %v", named)
+	}
+	answered("the page after the rename", ask(publicA, linksHost, http.MethodGet, unsubscribe, "", nil), http.StatusOK, "Oak &amp; Pine")
 	if after, want := [3]int{versions(suppressionRow), versions(readerRow), consentVersions(reader)}, [3]int{before[0] + 1, before[1] + 1, before[2] + 1}; after != want {
 		t.Fatalf("the one-click once reader's key was given back left the opt-out, reader and reader's consent with %v versions, want %v: one each", after, want)
 	}

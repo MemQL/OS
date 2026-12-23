@@ -47,6 +47,7 @@ const usage = `os-deploy COMMAND [OPTIONS]
   domains    --site ID
   domain     --id ID
   domain-remove --id ID
+  organization-name --account ID --name NAME
   email-connection --endpoint https://RESOURCE.communication.azure.com
   email-feedback --account ID --subscription NAME --topic RESOURCE_ID
   email-feedback-clear
@@ -98,6 +99,9 @@ Domain-add binds a hostname of the client's own to a site's production version
 and prints the DNS records to publish; domain prints them again with where the
 binding is. The instance checks them every two minutes, then issues a
 certificate and serves the site at the hostname. Domain-remove takes it down.
+Organization-name changes the name an organization goes by: the one the pages
+its emails link to show, and {{accountName}} says. The instance's own
+organization is the account self. The instance owner may run it.
 Wholesale-settings opens or closes a store's wholesale applications through the
 site its program belongs to, which must serve the store; an owner or developer
 runs it. It prints the store's settings as the instance holds them.
@@ -161,7 +165,8 @@ var commands = map[string]specification{
 	"sandbox": {"site", ""}, "track": {"package auto", ""}, "list": {"", ""},
 	"settings": {"site file", ""}, "shopper-forms": {"site state", ""}, "sandbox-settings": {"site file", ""},
 	"domain-add": {"site hostname", ""}, "domains": {"site", ""}, "domain": {"id", ""}, "domain-remove": {"id", ""},
-	"email-connection": {"endpoint", ""}, "wholesale-settings": {"site store applications", "fields team-email team-sender"},
+	"organization-name": {"account name", ""},
+	"email-connection":  {"endpoint", ""}, "wholesale-settings": {"site store applications", "fields team-email team-sender"},
 	"email-feedback": {"account subscription topic", ""}, "email-feedback-clear": {"", ""},
 	"wholesale-applications": {"site store", "limit"}, "wholesale-application": {"id", "reveal"},
 	"email-apply": {"account dir", ""}, "email-journey": {"id state", ""}, "email-retry": {"journey", "enrollment"}, "email-status": {"account", ""},
@@ -434,6 +439,8 @@ func (c command) perform(ctx context.Context, call deploycmd.Call, secret string
 		return deploycmd.EmailRetry(ctx, call, v["journey"], v["enrollment"])
 	case "email-status":
 		return deploycmd.EmailStatus(ctx, call, v["account"])
+	case "organization-name":
+		return deploycmd.OrganizationName(ctx, call, v["account"], v["name"])
 	case "email-link-key":
 		return deploycmd.EmailLinkKey(ctx, call, v["rotate"] != "")
 	case "email-links":
