@@ -63,11 +63,30 @@ func TestManualProgramInputs(t *testing.T) {
 		{"followUpFailed", "", "", "https://example.test/secret"}, {"recordFollowUp", "text", "", "ref"},
 		{"publishTerms", "one", "a\r\nb", ""}, {"publishTerms", "", "body", ""}, {"publishTerms", "v1 ", "body", ""},
 		{"publishTerms", "title", " left", ""}, {"publishMapPolicy", "v", "a\tb", ""}, {"publishMapPolicy", "v", "a\u200db", ""},
-		{"publishTerms", "v", "a\ufffd", ""}, {"publishPriceSheet", "v", strings.Repeat("ñ", 2049), ""}, {"waiveTerms", "", "", "injected"},
+		{"publishTerms", "v", "a\ufffd", ""}, {"publishPriceSheet", "v", strings.Repeat("ñ", MaxDocument/2+1), ""}, {"waiveTerms", "", "", "injected"},
 	} {
 		if ValidInput(bad[0], bad[1], bad[2], bad[3]) {
 			t.Fatalf("accepted invalid %s", bad[0])
 		}
+	}
+}
+
+// A merchant's own terms are longer than a page of text, and come from a file.
+func TestADocumentIsSavedAsItsFileSaysIt(t *testing.T) {
+	long := strings.Repeat("A line of the terms, ñ.\n", MaxDocument/26)
+	if text := DocumentText("\ufeff  " + strings.ReplaceAll(long, "\n", "\r\n") + "\r\n"); text != strings.TrimSpace(long) || DocumentFault("v1", text) != "" {
+		t.Fatalf("a file of %d bytes: %s", len(long), DocumentFault("v1", text))
+	}
+	for says, text := range map[string]string{
+		"empty": "", "at most 32768 fit": strings.Repeat("a", MaxDocument+1), "line 3 ": "one\ntwo\n\tthree", "begins or ends": "a ",
+		"not UTF-8": "a\xffb",
+	} {
+		if fault := DocumentFault("v1", text); !strings.Contains(fault, says) {
+			t.Errorf("%.20q: %q does not say %q", text, fault, says)
+		}
+	}
+	if fault := DocumentFault("v/1", "text"); !strings.Contains(fault, "label") {
+		t.Errorf("a label: %q", fault)
 	}
 }
 

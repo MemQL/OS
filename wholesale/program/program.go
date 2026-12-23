@@ -60,15 +60,50 @@ func (s Scope) Bound(site, settings, application map[string]any, id string) bool
 		((id == "" && application == nil) || (id != "" && application["id"] == "v1:wholesale:application:"+id && belongs(application)))
 }
 
+// MaxDocument is the most a merchant document holds, in bytes. Each is read,
+// checked and hashed again, in up to four versions, for every application the
+// work list goes through, and the merchant's page carries the current ones whole.
+const MaxDocument = 32 << 10
+
+// DocumentText is a document as it is saved: its lines end with \n, whatever the
+// file it came from ends them with, and no space surrounds it.
+func DocumentText(raw string) string {
+	return strings.TrimSpace(strings.ReplaceAll(strings.TrimPrefix(raw, "\ufeff"), "\r\n", "\n"))
+}
+
+// hidden is a character a document may not hold: one that nobody sees, which
+// could make the text say something else than it shows.
+func hidden(r rune) bool {
+	if r < 0x7f {
+		return r < ' ' && r != '\n'
+	}
+	return r == utf8.RuneError || unicode.IsOneOf([]*unicode.RangeTable{unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp}, r)
+}
+
+// DocumentFault says what keeps a version of a document from being saved, or "".
+func DocumentFault(version, text string) string {
+	switch {
+	case !label.MatchString(version) || version != strings.TrimSpace(version):
+		return "a version's label is up to 60 letters, digits, spaces and . _ ( ) -, and begins with a letter or a digit"
+	case text == "":
+		return "the document is empty"
+	case len(text) > MaxDocument:
+		return fmt.Sprintf("the document is %d bytes long, and at most %d fit", len(text), MaxDocument)
+	case text != strings.TrimSpace(text):
+		return "the document begins or ends with a space"
+	case !utf8.ValidString(text):
+		return "the document is not UTF-8 text"
+	}
+	if at := strings.IndexFunc(text, hidden); at >= 0 {
+		return fmt.Sprintf("line %d of the document holds a tab or another character that does not show", 1+strings.Count(text[:at], "\n"))
+	}
+	return ""
+}
+
 func ValidInput(op, version, text, reference string) bool {
 	switch op {
 	case "publishTerms", "publishMapPolicy", "publishPriceSheet":
-		if reference != "" || !label.MatchString(version) || version != strings.TrimSpace(version) || text == "" || len(text) > 4096 || !utf8.ValidString(text) || text != strings.TrimSpace(text) {
-			return false
-		}
-		return strings.IndexFunc(text, func(r rune) bool {
-			return r != '\n' && (r == utf8.RuneError || unicode.IsOneOf([]*unicode.RangeTable{unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp}, r))
-		}) < 0
+		return reference == "" && DocumentFault(version, text) == ""
 	case "recordTerms", "recordSignedTerms", "recordFollowUp", "followUpFailed":
 		return version == "" && text == "" && ref.MatchString(reference)
 	case "requireTerms", "requireSignedTerms", "waiveTerms", "enableFollowUp", "disableFollowUp", "suppressNotice",
