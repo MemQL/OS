@@ -33,3 +33,22 @@ The expanded query selects only the [customer](https://shopify.dev/docs/api/admi
 The API refuses sales and hides the report entry point unless the account and signed-in user have an explicit business grant. Set `MEMQL_COMMERCE_READERS_SHA256` to a comma-separated list of lowercase SHA-256 digests of the UTF-8 text `account/user` using bare identifiers with no newline. An absent or malformed list denies every reader. The list is an authorization setting. A digest is an identifier, never a login credential. The API still checks membership, site access, Deployables and sales capabilities. Apply grant changes to all replicas and recheck the API with the old session.
 
 In a separate container run the node image with argument `commerce-reader`. Set `MEMQL_COMMERCE_DEVELOPMENT_STORE` to `account/store/shop.myshopify.com` and `MEMQL_COMMERCE_DIR` to a new directory within a shared memory volume. Set both on the API as well. Only the reader mounts the private app credential JSON at `/etc/commerce/credentials` and can write to this volume. Give the reader no application or database credentials. Use matching non-root user IDs. The reader runs at startup and every 15 minutes after success. A failed read retries after one minute. The pin is for reporting only. It requires the exact binding and a development snapshot regardless of the storefront's original development flag. Every refresh checks the provider's domain and development plan before requesting order data. A live shop is refused.
+
+## Paid orders for review invitations
+
+Review invitations ([deployables/management.md](../deployables/management.md)) start from paid orders and need the buyer's address, which the sales reader never asks for. They have a reader and a Shopify app of their own. Run the node image with argument `review-orders-reader` in a separate container beside the workbench node. It answers one three-day window of orders, or one order as it is now, over a socket in a directory that only its own user can open. It keeps nothing: no order or address is written to disk or to a log.
+
+| Setting | Where | Value |
+|---|---|---|
+| `MEMQL_REVIEW_ORDERS_STORE` | reader and workbench | `account/store/shop.myshopify.com`, the one store whose orders are read |
+| `MEMQL_REVIEW_ORDERS_DIR` | reader and workbench | a new directory within a shared memory volume |
+| `MEMQL_REVIEW_ORDERS_LIVE` | reader | `on` allows a live shop. Without it only a development shop is read |
+| `/etc/review-orders/credentials` | reader only | the app's private JSON with `client_id` and `client_secret` |
+
+Give the reader no database, instance or email settings, and the same non-root user ID as the workbench. The app needs, and the reader accepts, exactly these permissions:
+
+- `read_orders`: the [orders](https://shopify.dev/docs/api/admin-graphql/2026-07/objects/Order) of the last 60 days. An invitation goes out at most 56 days after the order, so `read_all_orders` is not needed.
+- `read_products`: the handle of the [product](https://shopify.dev/docs/api/admin-graphql/2026-07/objects/Product) on each line, which the review link names.
+- [Protected customer data](https://shopify.dev/docs/apps/launch/protected-customer-data), level 1 for the orders, and level 2 for the field Email alone. Leave name, address and phone unselected. Level 2 comes with duties for whoever runs the instance, among them limited access to the data, a record of that access, separate test and live data, and encrypted backups.
+
+A shop that has not approved the Email field makes Shopify answer with an error, and the reader then answers nothing. `read_customers` is not asked for: a subscription's buyer is known by their address. In a development shop, whose orders are all tests, a test order counts. In a live shop it never does. A window holds at most 500 orders, and an order's first 25 lines are read.
