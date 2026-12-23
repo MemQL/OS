@@ -77,8 +77,21 @@ func (p *Provider) reviewOf(ctx context.Context, account, site, store string, ap
 	return r, nil
 }
 
-// An intake manager or cluster operator is not a merchant by virtue of that role.
+// currentMerchant is merchantOf for a reviewed step: the call names the revision
+// it was decided on, and nothing has changed since. A decision may leave it out.
 func (p *Provider) currentMerchant(ctx context.Context, args map[string]any, decision bool) (*merchantReview, error) {
+	v, err := p.merchantOf(ctx, args, decision)
+	if err != nil {
+		return nil, err
+	}
+	if rev, supplied := args["programRevision"]; (!decision || supplied) && rev != v.Revision(v.actor, v.siteAt, v.settingsAt, v.appAt) {
+		return nil, denied
+	}
+	return v, nil
+}
+
+// An intake manager or cluster operator is not a merchant by virtue of that role.
+func (p *Provider) merchantOf(ctx context.Context, args map[string]any, decision bool) (*merchantReview, error) {
 	engine, ok := p.engine.(*memql.MemQLEngine)
 	if !ok || os.Getenv("MEMQL_GENERATED_CHANGES") != "on" {
 		return nil, denied
@@ -127,11 +140,7 @@ func (p *Provider) currentMerchant(ctx context.Context, args map[string]any, dec
 	if err != nil || failures.Err() != nil {
 		return nil, denied
 	}
-	actor := userRef(person)
-	if rev, supplied := args["programRevision"]; (!decision || supplied) && rev != review.Revision(actor, review.siteAt, review.settingsAt, review.appAt) {
-		return nil, denied
-	}
-	return &merchantReview{review, actor}, nil
+	return &merchantReview{review, userRef(person)}, nil
 }
 
 func (p *Provider) recordDecision(ctx context.Context, args map[string]any, _ int) ([]memorynodes.MemoryNode, error) {

@@ -39,12 +39,15 @@ type Assent struct{ SignedName, Statement, LinkIssued, Address, Agent string }
 // the browser are what the request happened to say, so either may be missing.
 func (a Assent) valid() bool {
 	_, err := time.Parse(time.RFC3339Nano, a.LinkIssued)
-	for value, most := range map[string]int{a.SignedName: 120, a.Statement: 1000, a.Address: 64, a.Agent: 512} {
-		if len(value) > most || !utf8.ValidString(value) || strings.ContainsFunc(value, hidden) || strings.Contains(value, "\n") {
-			return false
-		}
-	}
-	return err == nil && strings.TrimSpace(a.SignedName) != "" && strings.TrimSpace(a.Statement) != ""
+	return err == nil && ValidStatement(a.Statement) && strings.TrimSpace(a.SignedName) != "" && line(a.SignedName, 120) && line(a.Address, 64) && line(a.Agent, 512)
+}
+
+// ValidStatement reports whether a sentence can be put to an applicant to accept.
+func ValidStatement(text string) bool { return strings.TrimSpace(text) != "" && line(text, 1000) }
+
+// line reports whether a value is one line that shows all it holds.
+func line(value string, most int) bool {
+	return len(value) <= most && utf8.ValidString(value) && !strings.Contains(value, "\n") && !strings.ContainsFunc(value, hidden)
 }
 
 type Review struct {
