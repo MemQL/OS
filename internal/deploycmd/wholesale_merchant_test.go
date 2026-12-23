@@ -20,7 +20,7 @@ func appPage(id string) row {
 	return row{"accountId": "v1:accounts:account:self", "siteId": "s1", "section": "applications", "selection": id}
 }
 
-// facts and offers are a page's lists as the SDK reads them: decoded JSON.
+// facts and offeredSteps are a page's lists as the SDK reads them: decoded JSON.
 func facts(pairs ...string) []any {
 	var out []any
 	for i := 0; i < len(pairs); i += 2 {
@@ -29,7 +29,7 @@ func facts(pairs ...string) []any {
 	return out
 }
 
-func offers(ids ...string) []any {
+func offeredSteps(ids ...string) []any {
 	out := []any{}
 	for _, id := range ids {
 		out = append(out, row{"id": id, "label": "A step", "note": "What it does."})
@@ -40,7 +40,7 @@ func offers(ids ...string) []any {
 // approvedPage is an approved application's page: what its row tells too, a
 // field the store declares, and one decision.
 func approvedPage() row {
-	return row{"id": "s1", "section": "applications", "revision": "r2", "records": offers("revoke", "grantVerified", "grantFailed"),
+	return row{"id": "s1", "section": "applications", "revision": "r2", "records": offeredSteps("revoke", "grantVerified", "grantFailed"),
 		"facts": facts("Decision", "Approved", "Buyer access", "Check access in the store", "Business", "Example Co", "Applied", "2026-12-15T09:30:00Z",
 			"Contact", "Ada Example", "Email (unverified)", "ada@example.test", "segment", "A", "Approved", "2026-12-16T10:00:00Z")}
 }
@@ -98,7 +98,7 @@ func TestAStepIsTakenOnlyWhenItsPageOffersIt(t *testing.T) {
 // A decision and a record each take the one step they stand for, and answer the
 // application as the instance holds it then.
 func TestADecisionAndARecordTakeTheirStep(t *testing.T) {
-	revoked := row{"revision": "r3", "records": offers("removalVerified", "removalFailed"), "facts": facts("Decision", "Revoked")}
+	revoked := row{"revision": "r3", "records": offeredSteps("removalVerified", "removalFailed"), "facts": facts("Decision", "Revoked")}
 	for name, tc := range map[string]struct {
 		page   row
 		do     func(Call) (map[string]any, error)
@@ -114,7 +114,7 @@ func TestADecisionAndARecordTakeTheirStep(t *testing.T) {
 		"access gone": {revoked, func(c Call) (map[string]any, error) {
 			return WholesaleRecord(context.Background(), c, "app-1", "access-verified", "")
 		}, "removalVerified", nil},
-		"terms": {row{"revision": "r1", "records": offers("recordTerms", "reject")}, func(c Call) (map[string]any, error) {
+		"terms": {row{"revision": "r1", "records": offeredSteps("recordTerms", "reject")}, func(c Call) (map[string]any, error) {
 			return WholesaleRecord(context.Background(), c, "app-1", "terms-checked", "case-7")
 		}, "recordTerms", row{"evidenceKey": "case-7"}},
 	} {
@@ -162,7 +162,7 @@ func TestADocumentIsSavedFromAFile(t *testing.T) {
 	digest := program.Digest(text)
 	site := boundSite("store-live", "")
 	site["accountId"] = "v1:accounts:account:self"
-	page := row{"revision": "r1", "records": offers("publishTerms", "publishMapPolicy", "publishPriceSheet"), "facts": facts("Terms", "2026-12 · today", "SHA-256", digest)}
+	page := row{"revision": "r1", "records": offeredSteps("publishTerms", "publishMapPolicy", "publishPriceSheet"), "facts": facts("Terms", "2026-12 · today", "SHA-256", digest)}
 	var seen []recorded
 	call := fakeCall(map[string][]row{"query siteById": {site}, "builtin deployableSection": {page}, "builtin deployableChange": {{"applied": "publishTerms"}}}, &seen)
 	out, err := WholesaleDocument(context.Background(), call, "s1", "terms", "2026-12", "\ufeff"+strings.ReplaceAll(text, "\n", "\r\n")+"\r\n")
@@ -191,7 +191,7 @@ func TestADocumentIsSavedFromAFile(t *testing.T) {
 // The program shows its documents and rules; a rule that is named is set first,
 // and a word it does not know sends nothing.
 func TestTheProgramIsShownAndItsRulesSet(t *testing.T) {
-	page := row{"revision": "r1", "records": offers("requireTerms", "enableFollowUp"), "facts": facts("Terms verification", "Optional")}
+	page := row{"revision": "r1", "records": offeredSteps("requireTerms", "enableFollowUp"), "facts": facts("Terms verification", "Optional")}
 	var seen []recorded
 	done := ""
 	call := func(ctx context.Context, op string, args row) ([]row, error) {
@@ -224,7 +224,7 @@ func pages(ids ...string) func(args row) row {
 			from = slices.Index(ids, after) + 1
 		}
 		to := min(from+2, len(ids))
-		page := row{"revision": "r1", "records": offers(ids[from:to]...), "facts": facts("Next steps", "3 open")}
+		page := row{"revision": "r1", "records": offeredSteps(ids[from:to]...), "facts": facts("Next steps", "3 open")}
 		if to < len(ids) {
 			page["next"] = ids[to-1]
 		}
