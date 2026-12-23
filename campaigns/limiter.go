@@ -71,3 +71,25 @@ func (l *rateLimiter) Allow() bool {
 	l.tokens--
 	return true
 }
+
+// newHourlyLimiter is a bucket for a rate too low to count by the minute: at
+// most perHour sends an hour, never more than a minute's share of them at once.
+func newHourlyLimiter(perHour int, now func() time.Time) *rateLimiter {
+	l := newRateLimiter(1, now)
+	l.perSec = float64(max(perHour, 1)) / 3600
+	l.capacity = max(1, l.perSec*60)
+	l.tokens = l.capacity
+	return l
+}
+
+// perHour is the rate, in sends an hour.
+func (l *rateLimiter) perHour() int { return max(1, int(l.perSec*3600+0.5)) }
+
+// rest empties the bucket so that the next send goes no sooner than after: the
+// wait a provider asked for.
+func (l *rateLimiter) rest(after time.Duration) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.last = l.now()
+	l.tokens = min(l.tokens, 1-after.Seconds()*l.perSec)
+}

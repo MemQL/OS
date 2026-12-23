@@ -192,6 +192,7 @@ concept delivery {
   senderIdentityId  string   @description("v1:campaigns:senderIdentity.id the message went out as.")
   templateRevision  datetime  @description("The revision (createdAt) of the template that was sent.")
   operationId       string   @description("The ACS operation id the message was posted under.")
+  journeyId         string   @description("v1:campaigns:journey.id of the one-time newsletter the message is of. Empty for an automation's.")
   providerStatus    enum("expanded", "failed", "quarantined", "filtered-spam", "delivered", "bounced", "suppressed")  @description("What the provider's delivery reports last settled of the message: the status of highest rank at its latest attempt, ranked expanded, then failed, quarantined and filtered-spam, then delivered, then bounced and suppressed. Empty until a report is recorded. It never changes status.")
   providerAt        datetime  @description("When the provider made the attempt providerStatus reports. Empty with it.")
 
@@ -259,8 +260,8 @@ concept journey {
   accountId    string!  @description("Immutable.")
   name         string!
   description  string
-  trigger      object!  @description("{kind: 'joined'|'confirmed', audienceId}")
-  steps        []object!  @description("[{id, kind: 'send'|'confirm'|'wait', templateId?, senderIdentityId?, days?, hours?, minutes?, timeoutDays?}]")
+  trigger      object!  @description("{kind: 'joined'|'confirmed'|'newsletter', audienceId}. A newsletter is one email sent once, to the people it was confirmed for: campaignSendNewsletter alone writes one.")
+  steps        []object!  @description("[{id, kind: 'send'|'confirm'|'wait', templateId?, senderIdentityId?, days?, hours?, minutes?, timeoutDays?, templateRevision?, sentAs?}]. The last two are a newsletter's: the email's revision and the sender as they were confirmed.")
   status       enum("draft", "active", "paused", "archived")!
   activatedAt  datetime  @description("The first activation; enrollment starts from here.")
   retiredAt    datetime  @description("When archiving finished exiting every open enrollment.")

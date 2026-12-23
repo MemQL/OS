@@ -111,6 +111,17 @@ builtin campaignTestEmail {
 }
 
 @sdk
+@executor("integration.campaigns.sendNewsletter")
+@requiresCapability("execute", "app:campaigns/manage")
+@description("Send one published email once to the people of an audience who confirmed, are still subscribed and are on no opt-out list. Without confirm it writes nothing and answers what would go: people, how many of the list are left out by where they stand, the email's exact revision, the sender, the pace, and confirm, a value for exactly that. Given that value it reads all of it again and starts, or refuses when the list, the email or the sender is no longer what the value names. An email is a newsletter once: asked again, one that started is answered as it is and nothing more is sent, whoever asks. preparing means that the same call must be made again to finish enrolling the people; until then nothing is sent. Each person is judged again when their email goes, which is one time under its receipt, with the unsubscribe link and header, after the automations' email and at a pace of its own. campaignSetJourneyState pauses it, turns it on again or ends it. Needs the right to send and the campaigns manage part in the email's organization. Answers {reason, journeyId, status, people, leftOut, audienceId, audience, templateId, revision, name, subject, sender, perHour, hours, confirm}, {reason, journeyId, status, people, enrolled, started, again}, or {reason, message}.")
+builtin campaignSendNewsletter {
+  templateId        string!
+  audienceId        string!
+  senderIdentityId  string!
+  confirm           string
+}
+
+@sdk
 @executor("integration.campaigns.people")
 @requiresCapability("read", "app:campaigns")
 @description("List the people of one audience the caller may read, oldest first and a page of up to 500 at a time, and where each stands: confirmed, unconfirmed (subscribed to a list that asked for no confirmation), pending, unsubscribed, bounced, complained, or blocked, when an opt-out list still names the address, with its reason as why. Only the confirmed get a newsletter. stands keeps one of these; after is the next of the answer before, and an empty next is the end. countOnly answers {reason, audienceId, name, total, counts} for the whole audience and names nobody. It holds personal data and logs nothing. Answers {reason, audienceId, name, people: [{recipientId, email, displayName, stands, why, source, joinedAt, confirmedAt, unsubscribedAt}], next}, or {reason, message}.")

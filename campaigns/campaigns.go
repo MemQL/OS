@@ -121,6 +121,9 @@ type Worker struct {
 	mail mailer
 	// limiter is this node's pace for the email it sends (sendRateFromEnv).
 	limiter *rateLimiter
+	// newsletterPace is the part of it newsletters may take
+	// (newsletterRateFromEnv), so the automations always have the rest.
+	newsletterPace *rateLimiter
 	// sendTimeout bounds one hand-over of a message (sendTimeoutFromEnv).
 	sendTimeout time.Duration
 	// maxAttempts is how many attempts a journey's step makes
@@ -169,10 +172,11 @@ func init() {
 			now:    time.Now,
 			holder: engine.Hostnames().Holder,
 
-			maxAudience: maxAudienceFromEnv(),
-			limiter:     newRateLimiter(sendRateFromEnv(), time.Now),
-			sendTimeout: sendTimeoutFromEnv(),
-			maxAttempts: maxAttemptsFromEnv(),
+			maxAudience:    maxAudienceFromEnv(),
+			limiter:        newRateLimiter(sendRateFromEnv(), time.Now),
+			newsletterPace: newHourlyLimiter(newsletterRateFromEnv(), time.Now),
+			sendTimeout:    sendTimeoutFromEnv(),
+			maxAttempts:    maxAttemptsFromEnv(),
 		}, nil
 	})
 }
@@ -189,6 +193,7 @@ func (w *Worker) Capabilities() []memql.IntegrationCapability {
 		{Name: "setJourneyState", Description: "Turn an organization's email automation on, pause it or archive it", Handler: w.handleSetJourneyState},
 		{Name: "retryEnrollments", Description: "Start an organization's failed email automation runs again", Handler: w.handleRetryEnrollments},
 		{Name: "testEmail", Description: "Send one of an organization's emails once, to one address, as a test", Handler: w.handleTestEmail},
+		{Name: "sendNewsletter", Description: "Show what a newsletter would send and to how many, and start it once that is confirmed", Handler: w.handleSendNewsletter},
 		{Name: "people", Description: "List or count an audience's people and where each stands", Handler: w.handlePeople},
 		{Name: "sendingReadiness", Description: "Say whether an organization can send email now", Handler: w.handleSendingReadiness},
 		{Name: "linkKey", Description: "Make the instance's link key, or rotate it", Handler: w.handleLinkKey},
@@ -277,11 +282,15 @@ func maxAudienceFromEnv() int {
 }
 
 // The send settings' defaults: this node's sends a minute, a journey step's
-// attempts, and how long one hand-over of a message may take.
+// attempts, how long one hand-over of a message may take, and the newsletter
+// emails an hour. Azure takes 30 emails a minute and 100 an hour from a new
+// domain (its default limits, raised on request), so newsletters leave 40 an
+// hour to the automations and the sign-in codes.
 const (
-	defaultSendRate    = 30
-	defaultMaxAttempts = 3
-	defaultSendTimeout = 30 * time.Second
+	defaultSendRate       = 30
+	defaultMaxAttempts    = 3
+	defaultSendTimeout    = 30 * time.Second
+	defaultNewsletterRate = 60
 )
 
 // positiveFromEnv is the environment variable name when it is a positive
@@ -297,6 +306,12 @@ func positiveFromEnv(name string, fallback int) int {
 // node sends a minute, else defaultSendRate.
 func sendRateFromEnv() int {
 	return positiveFromEnv("MEMQL_CAMPAIGNS_SEND_RATE_PER_MINUTE", defaultSendRate)
+}
+
+// newsletterRateFromEnv is MEMQL_CAMPAIGNS_NEWSLETTER_RATE_PER_HOUR, the most
+// newsletter emails this node sends an hour, else defaultNewsletterRate.
+func newsletterRateFromEnv() int {
+	return positiveFromEnv("MEMQL_CAMPAIGNS_NEWSLETTER_RATE_PER_HOUR", defaultNewsletterRate)
 }
 
 // maxAttemptsFromEnv is MEMQL_CAMPAIGNS_MAX_ATTEMPTS, the attempts a journey's

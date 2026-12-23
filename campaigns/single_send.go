@@ -130,6 +130,12 @@ func singleSendReceiptFor(owner string, args map[string]any, opts singleSend) (*
 // read the automation again first, as the instance, under its key, and runs
 // nothing for an automation that names no owner.
 //
+// The start of a newsletter (enrollNewsletter) borrows the newsletter's owner,
+// as its row stores it, with its account, to enroll its people: a call that
+// stopped may be finished by somebody else. The caller was judged first, as
+// one who may send and manage email in that account, and the row was read
+// again under its key.
+//
 // The confirm, preferences and view pages (serveLink) borrow the owner and the
 // account their link's token seals, as the unsubscribe page does; the token
 // was opened first, and names the site's account. A confirmation's nudge of a

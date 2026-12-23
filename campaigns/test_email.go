@@ -59,17 +59,15 @@ func commandReply(kind string, reply map[string]any, err error) ([]memorynodes.M
 	return resultNode(kind, reply)
 }
 
-// requireEmailManager asks what every change to an organization's email asks:
-// an organization the caller may use, the right to send there, and the
-// campaigns manage part there.
+// requireEmailManager asks what turning an automation on asks: the campaigns
+// manage part and the right to send in the organization, and then that it is
+// active. An Admin of the organization reads none of its account's row, so its
+// status is read as the instance, after the caller's own rights are.
 func (w *Worker) requireEmailManager(ctx context.Context, account string) error {
-	if err := w.requireSendAuthority(ctx, account); err != nil {
-		return err
-	}
 	if err := w.requireManagePart(ctx, account); err != nil {
 		return err
 	}
-	return w.requireOrganization(ctx, account)
+	return w.requireJourneyOrganization(ctx, account)
 }
 
 // handleTestEmail is campaignTestEmail.

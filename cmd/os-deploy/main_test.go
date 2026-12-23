@@ -12,6 +12,7 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -1162,6 +1163,48 @@ func TestEmailPeopleWritesAFileOfItsOwnersAlone(t *testing.T) {
 	for _, args := range [][]string{{"email-people", "--audience", "a1"}, {"email-people", "--audience", "a1", "--count"}, {"email-people", "--audience", "a1", "--stands", "pending", "--after", "two"}} {
 		if _, err := parseCommand(args); err != nil {
 			t.Errorf("%v: %v", args, err)
+		}
+	}
+}
+
+// TestNewsletterCommandsCallWhatTheyName: each command reaches its own
+// operation with the options it was given, and none leaves a required one out.
+func TestNewsletterCommandsCallWhatTheyName(t *testing.T) {
+	refused := errors.New("refused")
+	for _, c := range []struct {
+		args []string
+		name string
+		want map[string]any
+	}{
+		{[]string{"email-test", "--template", "t1", "--sender", "s1", "--to", "me@example.test"}, "builtin campaignTestEmail",
+			map[string]any{"templateId": "t1", "senderIdentityId": "s1", "to": "me@example.test"}},
+		{[]string{"newsletter-send", "--template", "t1", "--audience", "a1", "--sender", "s1"}, "builtin campaignSendNewsletter",
+			map[string]any{"templateId": "t1", "audienceId": "a1", "senderIdentityId": "s1"}},
+		{[]string{"newsletter-send", "--template", "t1", "--audience", "a1", "--sender", "s1", "--confirm", "c1"}, "builtin campaignSendNewsletter",
+			map[string]any{"templateId": "t1", "audienceId": "a1", "senderIdentityId": "s1", "confirm": "c1"}},
+		{[]string{"newsletter-status", "--id", "n1"}, "query journeyById", map[string]any{"journeyId": "n1"}},
+	} {
+		parsed, err := parseCommand(c.args)
+		if err != nil {
+			t.Errorf("%v: %v", c.args, err)
+			continue
+		}
+		var name string
+		var got map[string]any
+		_, err = parsed.perform(t.Context(), func(_ context.Context, called string, args map[string]any) ([]map[string]any, error) {
+			name, got = called, args
+			return nil, refused
+		}, "")
+		if !errors.Is(err, refused) || name != c.name || !maps.Equal(got, c.want) {
+			t.Errorf("%v called %s %v (%v), want %s %v", c.args, name, got, err, c.name, c.want)
+		}
+	}
+	for _, args := range [][]string{
+		{"email-test", "--template", "t1", "--sender", "s1"}, {"newsletter-send", "--template", "t1", "--audience", "a1"},
+		{"newsletter-send", "--template", "t1", "--audience", "a1", "--sender", "s1", "--confirm", ""}, {"newsletter-status"},
+	} {
+		if _, err := parseCommand(args); err == nil {
+			t.Errorf("%v: accepted", args)
 		}
 	}
 }

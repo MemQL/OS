@@ -132,6 +132,12 @@ type singleSend struct {
 	// the send with nothing attempted: an automation that was paused sends
 	// nothing.
 	beforeAttempt func(context.Context) error
+	// newsletter, when set, is the newsletter the email is of, kept on the
+	// ledger. Its template is sent as it stood at revision, whatever was saved
+	// since, and only from the sender sentAs describes, at the pace of the
+	// bucket pace.
+	newsletter, revision, sentAs string
+	pace                         *rateLimiter
 }
 
 // maxSendRequest is the most a request to the provider may carry: the parts of
@@ -196,6 +202,14 @@ func (w *Worker) sendToRecipient(ctx context.Context, args map[string]any, recei
 	if tmpl.Transactional() {
 		return nil, sendHeld{reason: errTransactionalTemplate.Error()}
 	}
+	if opts.revision != "" && tmpl.Status != "archived" && tmpl.Revision != opts.revision {
+		if tmpl, found, err = w.store.TemplateAtRevision(ctx, templateID, templateTime(opts.revision)); err != nil {
+			return nil, undecided(fmt.Errorf("campaigns.sendToRecipient: %w", err))
+		}
+		if !found || tmpl.Revision != opts.revision {
+			return nil, sendHeld{reason: newsletterEmailGone}
+		}
+	}
 	if tmpl.Status != "ready" {
 		return nil, templateHeld(tmpl)
 	}
@@ -231,6 +245,9 @@ func (w *Worker) sendToRecipient(ctx context.Context, args map[string]any, recei
 		// The sender could not be read, which decides nothing about it.
 		return nil, undecided(errors.New("campaigns.sendToRecipient: " + refused.Reason))
 	}
+	if opts.sentAs != "" && identity.sentAs() != opts.sentAs {
+		return nil, sendHeld{reason: newsletterSender + opts.sentAs}
+	}
 
 	// The suppression lists are read at the point of send, before anything is
 	// rendered: an address added again after a bounce has a row that says
@@ -241,7 +258,7 @@ func (w *Worker) sendToRecipient(ctx context.Context, args map[string]any, recei
 	}
 	ledger := Delivery{
 		RequestID: argString(args, "requestId"), RecipientID: recipient.ID, Email: recipient.Email, AccountID: recipient.AccountID,
-		TemplateID: tmpl.ID, TemplateRevision: tmpl.Revision, SenderIdentityID: senderIdentityID,
+		TemplateID: tmpl.ID, TemplateRevision: tmpl.Revision, SenderIdentityID: senderIdentityID, JourneyID: opts.newsletter,
 	}
 	suppression, suppressed, err := w.store.SuppressionForSend(ctx, recipient.AccountID, digest)
 	if err != nil {
@@ -305,7 +322,7 @@ func (w *Worker) sendToRecipient(ctx context.Context, args map[string]any, recei
 		return nil, fmt.Errorf("campaigns.sendToRecipient: the message is larger than the %d MiB the provider takes", maxSendRequest>>20)
 	}
 
-	if !w.limiter.Allow() {
+	if opts.pace != nil && !opts.pace.Allow() || !w.limiter.Allow() {
 		return nil, errCampaignRateLimited
 	}
 	return w.handOver(ctx, args, receipt, opts, identity, msg, ledger)

@@ -74,6 +74,8 @@ const usage = `os-deploy COMMAND [OPTIONS]
   email-people --audience ID [--stands STATE] [--after NEXT | --file PEOPLE.jsonl]
   email-people --audience ID --count
   email-test --template ID --sender ID --to ADDRESS
+  newsletter-send --template ID --audience ID --sender ID [--confirm VALUE]
+  newsletter-status --id ID
 
 Set MEMQL_ENDPOINT to the API's web address, wss://HOST, or to its gRPC endpoint,
 and MEMQL_ACCESS_TOKEN to a signed-in operator's token. Use TLS outside loopback.
@@ -220,6 +222,20 @@ Email-test sends one of an organization's emails once, to the address given,
 so it is seen before anybody else gets it; a draft can be tried too. Its
 subject starts with [Test], its links open nobody's subscription, and unfilled
 names the tags that only a person's own data fills. Nothing is recorded.
+Newsletter-send sends one published email once to everybody on an audience who
+confirmed, is still subscribed and is on no opt-out list. The first run sends
+nothing: it prints how many people that is, how many are left out and where
+they stand, the exact revision of the email, who it goes out as, how many go an
+hour, and a confirm value for exactly that. The second run, with --confirm and
+that value, starts it; if the list, the email or the sender changed in between
+the value is void and nothing is sent. An email is a newsletter once: run again
+the command prints how the one it started stands and sends nothing more. Each
+person is judged again when their email goes. Newsletter-status prints how many
+wait, were sent it, failed and why, and were skipped and why, and what the
+provider reported; email-status lists an organization's newsletters.
+Email-journey --state paused stops a newsletter, on lets it go on, and archived
+cancels what is left; email-retry sends again to those it failed for.
+It names no person.
 `
 
 type specification struct{ required, optional string }
@@ -248,6 +264,8 @@ var commands = map[string]specification{
 	"owner-access": {"person state", ""},
 	"email-test":   {"template sender to", ""},
 	"email-people": {"audience", "stands after file"},
+
+	"newsletter-send": {"template audience sender", "confirm"}, "newsletter-status": {"id", ""},
 }
 
 // switches names, for each command that takes one, its switch: an option
@@ -563,6 +581,10 @@ func (c command) perform(ctx context.Context, call deploycmd.Call, secret string
 		return deploycmd.EmailPeople(ctx, call, v["audience"], v["stands"], v["after"])
 	case "email-test":
 		return deploycmd.EmailTest(ctx, call, v["template"], v["sender"], v["to"])
+	case "newsletter-send":
+		return deploycmd.NewsletterSend(ctx, call, v["template"], v["audience"], v["sender"], v["confirm"])
+	case "newsletter-status":
+		return deploycmd.NewsletterStatus(ctx, call, v["id"])
 	default:
 		return deploycmd.Status(ctx, call, v["package"], v["run"], v["deployable"])
 	}

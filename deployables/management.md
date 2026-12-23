@@ -201,6 +201,32 @@ Both check lists require the same merchant access as decisions. They filter each
 
 The server accepts only the next valid transition for the bound account, site, store and application. New access outcomes require the expected log position. Concurrent changes compete for the same position. With `MEMQL_GENERATED_CHANGES` off, the lists remain readable by authorized merchants and new entries are disabled. Keep the updated reader when pausing changes so it understands recorded outcomes.
 
+## Send a newsletter
+
+A newsletter is one published email, sent once to the people of one audience who confirmed their address. It is run by command, and there is no screen for it.
+
+1. Put the email in the organization's email files with the status `ready`, and run `os-deploy email-apply`. Note the ids of the template, the audience and the sender. `os-deploy email-status --account ID` prints the audiences' ids again.
+2. Run `os-deploy email-people --audience ID --count` to see how many people there are and where they stand. Only the `confirmed` get a newsletter.
+3. Run `os-deploy email-test --template ID --sender ID --to ADDRESS` with your own address, and read what arrives.
+4. Run `os-deploy newsletter-send --template ID --audience ID --sender ID`. It sends nothing. It prints how many people get it, who is left out, the revision of the email, who it goes out as, how long it takes and a `confirm` value.
+5. Run the same command with `--confirm` and that value. If the list, the email or the sender changed in between, nothing is sent and you look at it again.
+6. Run `os-deploy newsletter-status --id ID` with the `journeyId` it printed to follow it.
+
+| To | Run |
+| --- | --- |
+| Stop it | `os-deploy email-journey --id ID --state paused` |
+| Let it go on | `os-deploy email-journey --id ID --state on` |
+| Cancel the rest for good | `os-deploy email-journey --id ID --state archived` |
+| Send it again to those it failed for | `os-deploy email-retry --journey ID` |
+
+An email is a newsletter once. Running the command again, on any machine, prints how it stands and sends nothing more. To send the same words again, save them as a new template. Each person is judged again at the moment their email goes, so somebody who unsubscribed after the start is skipped. Somebody who confirms after the start does not get it. A newsletter goes to 5000 people at most.
+
+Sending needs `app:campaigns/manage` (execute) and the right to change data in the organization. Reading the list and the reports needs `app:campaigns` (read). A Viewer of the instance holds neither, also when they own the organization, until the Instance Owner grants them.
+
+The workbench sends 60 newsletter emails an hour, or as many as `MEMQL_CAMPAIGNS_NEWSLETTER_RATE_PER_HOUR` says there. Azure Communication Services lets a new resource send 100 an hour in all, and the rest is left for automated emails, which go first, and for sign-in codes. Raise it only after Azure raised its limit. When Azure asks for a wait, the newsletter waits that long.
+
+`os-deploy email-people --file PEOPLE.jsonl` writes the whole list, with addresses, to a new file only you can read. Delete it when you are done.
+
 ## Optional product reviews
 
 Reviews default to off. Exercise the schema twice in a disposable database, then install `deployables/reviews.sql` on an approved instance. Enable `MEMQL_PRODUCT_REVIEWS=on` on the API alone for private management. Keep both review switches off on the sites node while checking the merchant queues. Empty queues are valid. No display policy is required for private use.

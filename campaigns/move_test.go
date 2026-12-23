@@ -415,6 +415,11 @@ func TestARunMustNameAnAutomationOfTheNewsletterAtItsStep(t *testing.T) {
 		{"an automation of another audience", func(mw *moveWorld) {
 			mw.e.setRow("journey", storedJourneyRow("elsewhere", "self", "active", map[string]any{"trigger": map[string]any{"kind": "joined", "audienceId": "a2"}}))
 		}, movedRunRecord("elsewhere", "", 1, "completed", moveLongAgo, nil), unknown},
+		{"a newsletter", func(mw *moveWorld) {
+			mw.e.change("journey", "welcome", func(row map[string]any) {
+				row["trigger"] = map[string]any{"kind": newsletterKind, "audienceId": "a1"}
+			})
+		}, movedRunRecord("welcome", "", 2, "completed", moveLongAgo, nil), unknown},
 		{"an automation that is not there", nil, movedRunRecord("gone", "", 1, "completed", moveLongAgo, nil), unknown},
 		{"an open run at another step", nil, movedRunRecord("later", "later-2", 1, "active", moveLongAgo, map[string]any{"nextAt": moveStamp(signupNow)}),
 			"person.runs[0].stepId is not that automation's step at stepIndex"},

@@ -24,7 +24,8 @@ import (
 // journey is the drain's.
 
 // journeyTrigger is when a journey starts: when somebody joins its audience,
-// or when they confirm.
+// or when they confirm. A newsletter's is newsletterKind: it starts once, for
+// the people it was confirmed for (newsletter_send.go).
 type journeyTrigger struct {
 	Kind       string `json:"kind"`
 	AudienceID string `json:"audienceId"`
@@ -45,6 +46,10 @@ type journeyStep struct {
 	// field stays in its own range.
 	Minutes     int `json:"minutes,omitempty"`
 	TimeoutDays int `json:"timeoutDays,omitempty"`
+	// A newsletter's step alone keeps the revision of its template and the
+	// sender as they were confirmed; an automation's save refuses both.
+	TemplateRevision string `json:"templateRevision,omitempty"`
+	SentAs           string `json:"sentAs,omitempty"`
 }
 
 // wait is how long a wait step holds a person before their next step.
@@ -349,6 +354,9 @@ func (w *Worker) handleSaveJourney(ctx context.Context, args map[string]any, _ i
 		if !sameOrganization(account, str(prior, "accountId")) {
 			return nil, refusal("an automation cannot change organizations")
 		}
+		if isNewsletter(prior) {
+			return nil, refusal(newsletterNotSaved)
+		}
 		status = str(prior, "status")
 		if status == "active" {
 			return nil, refusal("Pause the automation before editing it.")
@@ -463,8 +471,13 @@ func (w *Worker) handleSetJourneyState(ctx context.Context, args map[string]any,
 		if !journeyTransitionAllowed(j.Status, action) {
 			return nil, refusal("Only a draft or paused automation can be turned on.")
 		}
-		issues, err = w.journeyIssues(ctx, j.AccountID, journeyDraft{Name: j.Name, Description: j.Description, Trigger: j.Trigger, Steps: j.Steps})
-		if err != nil {
+		// A newsletter's draft is turned on by the call that confirms it, and
+		// its email and sender were judged there: each send asks again.
+		if j.newsletter() {
+			if j.Status == "draft" {
+				return nil, refusal(newsletterNotSaved)
+			}
+		} else if issues, err = w.journeyIssues(ctx, j.AccountID, journeyDraft{Name: j.Name, Description: j.Description, Trigger: j.Trigger, Steps: j.Steps}); err != nil {
 			return nil, err
 		}
 		if len(issues) > 0 {

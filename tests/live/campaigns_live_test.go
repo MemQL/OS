@@ -712,8 +712,8 @@ func TestCampaignsLive(t *testing.T) {
 	if status["accountId"] != "self" || readiness["ready"] != false || readiness["reason"] != connectSentence || !present || connection["connected"] != false {
 		t.Errorf("email-status printed the readiness %v, want not ready, and not connected: %q", status["readiness"], connectSentence)
 	}
-	if fmt.Sprint(status["more"]) != "map[audiences:false journeys:false]" {
-		t.Errorf("email-status printed more %v, want neither list cut short", status["more"])
+	if fmt.Sprint(status["more"]) != "map[audiences:false journeys:false newsletters:false]" {
+		t.Errorf("email-status printed more %v, want no list cut short", status["more"])
 	}
 	found := map[string]map[string]any{}
 	for _, list := range []string{"audiences", "journeys"} {

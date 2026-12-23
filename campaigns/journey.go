@@ -248,6 +248,8 @@ func (w *Worker) advanceEnrollment(ctx context.Context, journeyID string, scanne
 		exitReason = "address changed"
 	case recipient.SubscriptionStatus == "unsubscribed" || recipient.SubscriptionStatus == "bounced" || recipient.SubscriptionStatus == "complained":
 		exitReason = recipient.SubscriptionStatus
+	case j.newsletter() && recipient.ConfirmedAt.IsZero():
+		exitReason = "not confirmed"
 	}
 	if exitReason == "" {
 		_, suppressed, err := w.store.SuppressionForSend(system, j.AccountID, str(row, "emailDigest"))
@@ -350,6 +352,9 @@ func (w *Worker) advanceEnrollment(ctx context.Context, journeyID string, scanne
 			// wait, the step waits as asked and spends nothing; anything else is
 			// tried again on the next pass.
 			if wait, throttled := email.IsThrottled(sendErr); throttled {
+				if j.newsletter() {
+					w.newsletterPace.rest(wait)
+				}
 				return holdStep(max(wait, time.Second), throttledSendReason)
 			}
 			return sendErr
@@ -366,6 +371,12 @@ func (w *Worker) advanceEnrollment(ctx context.Context, journeyID string, scanne
 		var uncertain uncertainSend
 		if errors.As(sendErr, &uncertain) {
 			return unconfirmed(w.nowUTC(), uncertain.recorded)
+		}
+		// A provider that has enough mail says nothing about this person: a
+		// newsletter waits as asked, all of it, and spends no attempt.
+		if wait, throttled := email.IsThrottled(sendErr); throttled && j.newsletter() {
+			w.newsletterPace.rest(wait)
+			return holdStep(max(wait, time.Second), throttledSendReason)
 		}
 		attempts := integer(row, "attempts") + 1
 		status := "active"
@@ -400,6 +411,9 @@ func (w *Worker) advanceEnrollment(ctx context.Context, journeyID string, scanne
 			}
 			return nil
 		}}
+		if j.newsletter() {
+			opts.newsletter, opts.revision, opts.sentAs, opts.pace = j.ID, step.TemplateRevision, step.SentAs, w.newsletterPace
+		}
 		// The receipt is the one whose key the step holds: the same bare owner
 		// and, the run being at the scanned step, the same request.
 		receipt, err := singleSendReceiptFor(owner, args, opts)
@@ -517,16 +531,22 @@ func (w *Worker) drainJourneys(ctx context.Context) (sweepCounts, error) {
 	scanned := map[string]map[string]any{}
 	read := func(op string, count *int) workflowhost.Operation {
 		return func(ctx context.Context, _ map[string]any) (any, error) {
-			ids := []string{}
+			// Newsletters last: an automation's email never waits behind one.
+			ids, newsletters := []string{}, []string{}
 			err := w.scanPages(ctx, op, nil, journeyDuePages, func(row map[string]any) error {
 				key := op + ":" + bare(str(row, "id"))
 				scanned[key] = row
-				ids = append(ids, key)
+				if isNewsletter(row) {
+					newsletters = append(newsletters, key)
+				} else {
+					ids = append(ids, key)
+				}
 				return nil
 			})
 			if err != nil {
 				return nil, err
 			}
+			ids = append(ids, newsletters...)
 			*count = len(ids)
 			return ids, nil
 		}
@@ -592,6 +612,11 @@ func (w *Worker) runJourney(ctx context.Context, scanned map[string]any) error {
 	hold.Release()
 	if err != nil || !on {
 		return err
+	}
+	if isNewsletter(scanned) {
+		if ended, err := w.finishNewsletter(ctx, id); err != nil || ended {
+			return err
+		}
 	}
 	err = w.scanPages(ctx, "dueEnrollmentsForJourney", map[string]any{"journeyId": id, "dueAt": w.nowUTC().Format(time.RFC3339Nano)}, journeyDuePages, func(row map[string]any) error {
 		if err := ctx.Err(); err != nil {
@@ -670,6 +695,10 @@ func (w *Worker) enrollJourney(ctx context.Context, hold gateHold, id string) (b
 		return false, w.journeyWrite(ctx, hold, "recordJourneyDrain", j.AccountID, map[string]any{
 			"journeyId": id, "lastError": held.reason, "versionTime": memql.VersionTimeAfter(j.Revision, w.nowUTC()).Format(time.RFC3339Nano),
 		})
+	}
+	// A newsletter's people were enrolled when it was confirmed.
+	if j.newsletter() {
+		return true, nil
 	}
 	since, err := w.enrollSince(ctx, j)
 	if err != nil {

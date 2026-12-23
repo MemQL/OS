@@ -292,17 +292,30 @@ query newsletterSignup newsletterSignupById {
   shape newsletterSignupFull
 }
 
-/// An organization's email automations, or every one the caller may read, oldest first.
+/// An organization's email automations, or every one the caller may read, oldest first. Its
+/// newsletters are read with newsletters.
 @actor
 query journey journeys {
  args {
  status string
  accountId string
  }
- filter row => ((args.status == nil || row.status == args.status) && (args.accountId == nil || (row.accountId == canonicalId(args.accountId, "account") || row.accountId == shortId(args.accountId))))
+ filter row => (row.trigger.kind != "newsletter" && (args.status == nil || row.status == args.status) && (args.accountId == nil || (row.accountId == canonicalId(args.accountId, "account") || row.accountId == shortId(args.accountId))))
  sort "row.createdAt", "asc"
  paginate 50
  shape journeyFull
+}
+
+/// An organization's newsletters, one page, those changed last first.
+@actor
+query journey newsletters {
+  args {
+    accountId  string!
+  }
+  filter    row => row.trigger.kind == "newsletter" && (row.accountId == canonicalId(args.accountId, "account") || row.accountId == shortId(args.accountId))
+  sort      "row.createdAt", "desc"
+  paginate  50
+  shape     journeyFull
 }
 
 /// One email automation by id.
@@ -315,16 +328,35 @@ query journey journeyById {
  shape journeyFull
 }
 
-/// How many runs of one automation are in a status, or at a step.
+/// How many runs of one automation are in a status, at a step, or ended for a reason.
 @actor
 query journeyEnrollment journeyEnrollmentCounts {
  args {
  journeyId string!
  status string
  stepId string
+ exitReason string
  }
- filter row => (row.journeyId == args.journeyId && (args.status == nil || row.status == args.status) && (args.stepId == nil || row.stepId == args.stepId))
+ filter row => (row.journeyId == args.journeyId && (args.status == nil || row.status == args.status) && (args.stepId == nil || row.stepId == args.stepId) && (args.exitReason == nil || row.exitReason == args.exitReason))
  count
+}
+
+/// How many messages of one email, or of one newsletter, came to a status, or were settled as one of
+/// the provider's by its delivery reports.
+@actor
+query delivery deliveryCounts {
+  args {
+    templateId      string
+    journeyId       string
+    status          string
+    providerStatus  string
+  }
+  filter row => (args.templateId != nil || args.journeyId != nil)
+             && (args.templateId == nil || row.templateId == args.templateId)
+             && (args.journeyId == nil || row.journeyId == args.journeyId)
+             && (args.status == nil || row.status == args.status)
+             && (args.providerStatus == nil || row.providerStatus == args.providerStatus)
+  count
 }
 
 /// The runs of one automation in one status, newest first.

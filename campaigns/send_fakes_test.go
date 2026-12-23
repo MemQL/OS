@@ -76,6 +76,11 @@ var sendWrites = map[string]struct {
 	"recordJourneyDrain":       {"journey", "journeyId", false},
 	"enrollJourneyRecipient":   {"journeyEnrollment", "enrollmentId", true},
 
+	// A newsletter's start, and an owner's pause.
+	"createJourney":    {"journey", "journeyId", true},
+	"updateJourney":    {"journey", "journeyId", false},
+	"setJourneyStatus": {"journey", "journeyId", false},
+
 	// An unsubscribe page's: the account's opt-out of the mailbox, the
 	// consent withdraw, and the person's subscription.
 	"recordOrganizationSuppression": {"suppression", "suppressionId", true},
@@ -219,6 +224,9 @@ func (e *sendEngine) Execute(ctx context.Context, statement string) (*memql.Exec
 	if _, err := parser.ParseExpression(statement); err != nil {
 		return nil, fmt.Errorf("the statement does not parse: %w", err)
 	}
+	if strings.HasPrefix(statement, secretRead("")[:len(secretRead(""))-2]) {
+		return memql.NewResultWithOutput(e.secrets(statement)), nil
+	}
 	kind, name, args := parseRenderedCall(statement)
 	s := sendStatement{
 		ctx: ctx, statement: statement, kind: kind, name: name, args: args,
@@ -297,6 +305,19 @@ func (e *sendEngine) Execute(ctx context.Context, statement string) (*memql.Exec
 		result.Meta = &memql.ResultMeta{HasMore: page.hasMore, Cursor: page.cursor}
 	}
 	return result, nil
+}
+
+// secrets answers a raw read of the instance's secret rows of one name.
+func (e *sendEngine) secrets(statement string) []any {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	out := []any{}
+	for _, row := range e.rows["globalSecret"] {
+		if statement == secretRead(str(row["payload"].(map[string]any), "name")) {
+			out = append(out, row)
+		}
+	}
+	return out
 }
 
 // stored is the row of concept with the bare id as a read sees it: as it is
@@ -505,6 +526,9 @@ func (e *sendEngine) keep(s sendStatement) error {
 		id = e.deliveryID(s.args)
 	}
 	prior := e.rows[write.concept][id]
+	if s.name == "enrollJourneyRecipient" && prior != nil {
+		return nil // @createOnly: a run that exists stays as it is
+	}
 	var row map[string]any
 	switch {
 	case write.insert:
@@ -540,6 +564,8 @@ func (e *sendEngine) keep(s sendStatement) error {
 		row["suppressedAt"], row["liftedAt"] = time.Now().UTC().Format(time.RFC3339Nano), ""
 	// A sign-up's outcome and a moved person's and run's stamps, as their
 	// mutations stamp them.
+	case "createJourney":
+		row["status"] = "draft"
 	case "recordNewsletterSignup":
 		row["status"], row["lastError"] = strOr(s.args, "status", "pending"), ""
 	case "moveRecipient":

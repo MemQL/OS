@@ -780,7 +780,7 @@ func (s *Store) RosterSize(ctx context.Context, audienceID string) (int, error) 
 type Delivery struct {
 	RequestID, RecipientID, Email, AccountID       string
 	TemplateID, TemplateRevision, SenderIdentityID string
-	Status, SkipReason, LastError                  string
+	JourneyID, Status, SkipReason, LastError       string
 	Attempts                                       int
 	SentAt                                         time.Time
 }
@@ -797,7 +797,7 @@ func (s *Store) RecordDelivery(ctx context.Context, d Delivery) error {
 	}
 	for key, value := range map[string]string{
 		"templateId": bare(d.TemplateID), "templateRevision": d.TemplateRevision, "senderIdentityId": bare(d.SenderIdentityID),
-		"skipReason": d.SkipReason, "lastError": truncateError(d.LastError),
+		"skipReason": d.SkipReason, "lastError": truncateError(d.LastError), "journeyId": bare(d.JourneyID),
 	} {
 		if value != "" {
 			args[key] = value

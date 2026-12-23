@@ -438,9 +438,10 @@ mutation delivery recordCampaignDelivery {
     senderIdentityId  string
     templateRevision  datetime
     operationId       string
+    journeyId         string
   }
   insert {
-    accept { recipientId, email, status, skipReason, lastError, sentAt, nextAttemptAt, requestId, templateId, senderIdentityId, templateRevision, operationId }
+    accept { recipientId, email, status, skipReason, lastError, sentAt, nextAttemptAt, requestId, templateId, senderIdentityId, templateRevision, operationId, journeyId }
     stamp {
       createdAt: args.versionTime ?? now
       id: hash(hash(args.requestId) + hash(canonicalId(args.recipientId, "recipient")))

@@ -190,6 +190,8 @@ func (e *emailInstance) respond(op string, sent map[string]any) ([]map[string]an
 		return e.list("audience", sent["accountId"])
 	case "query journeys":
 		return e.list("journey", sent["accountId"])
+	case "query newsletters":
+		return e.list("newsletter", sent["accountId"])
 	case "query audienceRosterSize", "query audienceSubscriberCount":
 		return e.count(strings.TrimPrefix(op, "query ") + ":" + emailText(sent, "audienceId"))
 	case "query journeyEnrollmentCounts":
@@ -892,6 +894,8 @@ func TestEmailStatusOnlyReads(t *testing.T) {
 	emailApplied(t, instance, emailFiles(nil))
 	const held = "The sender news@example.test is turned off. Turn it on to send this email."
 	instance.rows["journey:"+joinID]["lastError"] = held
+	instance.rows["newsletter:n1"] = map[string]any{"id": "v1:campaigns:journey:n1", "accountId": "v1:accounts:account:self", "name": "December",
+		"status": "paused", "activatedAt": "2026-12-15T09:00:00Z", "lastError": ""}
 	instance.counts = map[string]int{
 		"audienceRosterSize:" + membersID: 3, "audienceSubscriberCount:" + membersID: 1,
 		"journeyEnrollmentCounts:" + joinID + ":active": 2, "journeyEnrollmentCounts:" + joinID + ":waiting": 1,
@@ -913,10 +917,11 @@ func TestEmailStatusOnlyReads(t *testing.T) {
 			"senderRefusal": "", "connection": map[string]any{"connected": false, "fingerprint": ""},
 			"linkKey": map[string]any{"made": true, "fingerprint": "...lnk1", "previous": "...lnk0", "readable": true},
 			"links":   map[string]any{"hostname": "shop.example.test", "siteId": "s1", "serving": true}},
-		"more":      map[string]any{"audiences": false, "journeys": false},
+		"more":      map[string]any{"audiences": false, "journeys": false, "newsletters": false},
 		"audiences": []any{map[string]any{"id": membersID, "name": "Members", "status": "active", "confirmation": "required", "recipients": 3, "subscribers": 1}},
 		"journeys": []any{map[string]any{"id": joinID, "name": "Join", "status": "draft", "lastError": held,
 			"enrollments": map[string]any{"active": 2, "waiting": 1, "completed": 5, "exited": 0, "failed": 1}}},
+		"newsletters": []any{map[string]any{"id": "n1", "name": "December", "status": "stopped", "started": "2026-12-15T09:00:00Z", "lastError": ""}},
 	}
 	if got, wanted := string(emailMust(json.Marshal(out))), string(emailMust(json.Marshal(want))); got != wanted {
 		t.Errorf("the status is\n%s\nwant\n%s", got, wanted)
@@ -925,7 +930,7 @@ func TestEmailStatusOnlyReads(t *testing.T) {
 		t.Errorf("the status asked first %v, want readiness for self", calls)
 	}
 	for _, c := range instance.since(mark) {
-		if (c.op == "query audiences" || c.op == "query journeys") && !reflect.DeepEqual(c.args, map[string]any{"accountId": "self"}) {
+		if (c.op == "query audiences" || c.op == "query journeys" || c.op == "query newsletters") && !reflect.DeepEqual(c.args, map[string]any{"accountId": "self"}) {
 			t.Errorf("%s was asked %v, want self's", c.op, c.args)
 		}
 	}
@@ -1134,7 +1139,7 @@ func TestEmailStatusSaysWhenAListMayBeCutShort(t *testing.T) {
 		return said
 	}
 	out := status()
-	if fmt.Sprint(out["more"]) != "map[audiences:false journeys:false]" || len(atLeast(out)) != 0 {
+	if fmt.Sprint(out["more"]) != "map[audiences:false journeys:false newsletters:false]" || len(atLeast(out)) != 0 {
 		t.Errorf("one audience and one journey, no count past the window: more %v, lower bounds %v", out["more"], atLeast(out))
 	}
 
@@ -1147,7 +1152,7 @@ func TestEmailStatusSaysWhenAListMayBeCutShort(t *testing.T) {
 	instance.atLeast["audienceSubscriberCount:more-07"] = true
 	instance.atLeast["journeyEnrollmentCounts:"+joinID+":completed"] = true
 	out = status()
-	if audiences := out["audiences"].([]any); len(audiences) != 50 || fmt.Sprint(out["more"]) != "map[audiences:true journeys:false]" {
+	if audiences := out["audiences"].([]any); len(audiences) != 50 || fmt.Sprint(out["more"]) != "map[audiences:true journeys:false newsletters:false]" {
 		t.Errorf("a full page of audiences: %d of them, more %v", len(audiences), out["more"])
 	}
 	if got, want := atLeast(out), map[string]any{membersID: true, "more-07": true, joinID: true}; !reflect.DeepEqual(got, want) {

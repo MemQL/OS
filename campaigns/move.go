@@ -479,7 +479,7 @@ func (m *personMove) readAutomations(ctx context.Context) error {
 				return m.moveFailed("automation", err)
 			}
 		}
-		if row == nil || j.OwnerUserID == "" || !sameOrganization(j.AccountID, m.account) || bare(j.Trigger.AudienceID) != m.audience ||
+		if row == nil || j.newsletter() || j.OwnerUserID == "" || !sameOrganization(j.AccountID, m.account) || bare(j.Trigger.AudienceID) != m.audience ||
 			(j.Status != "draft" && j.Status != "paused" && j.Status != "active") {
 			return refusal(path + ".journeyId names no automation of this newsletter that takes runs")
 		}
