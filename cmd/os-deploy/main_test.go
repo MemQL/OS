@@ -431,6 +431,9 @@ func TestWholesaleMerchantCommandsParse(t *testing.T) {
 		"wholesale-program --site s --terms required",
 		"wholesale-program --site s --follow-up yes",
 		"wholesale-export --site s",
+		"wholesale-emails",
+		"wholesale-emails --site s --contacted-template t",
+		"wholesale-send --site s",
 	} {
 		if _, err := parseCommand(strings.Fields(line)); err == nil {
 			t.Errorf("%s: accepted", line)
@@ -447,6 +450,9 @@ func TestWholesaleMerchantCommandsParse(t *testing.T) {
 		"wholesale-program --site s --terms signed --follow-up off",
 		"wholesale-work --site s",
 		"wholesale-export --site s --file record.json",
+		"wholesale-emails --site s",
+		"wholesale-emails --site s --sender d --terms-template t --approved-template t --rejected-template t --revoked-template none --statement Agreed.",
+		"wholesale-send --id a",
 	} {
 		if _, err := parseCommand(strings.Fields(line)); err != nil {
 			t.Errorf("%s: %v", line, err)

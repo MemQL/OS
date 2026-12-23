@@ -60,6 +60,8 @@ const usage = `os-deploy COMMAND [OPTIONS]
   wholesale-program --site ID [--terms optional|checked|signed] [--follow-up on|off]
   wholesale-work --site ID
   wholesale-export --site ID --file FILE
+  wholesale-emails --site ID [--sender ID|none] [--terms-template ID|none] [--approved-template ID|none] [--rejected-template ID|none] [--revoked-template ID|none] [--statement TEXT|none]
+  wholesale-send --id ID
   email-apply --account ID --dir DIR
   email-journey --id ID --state on|paused|archived [--short-waits]
   email-retry --journey ID [--enrollment ID]
@@ -126,8 +128,9 @@ it, newest first: at most --limit of them, 50 when not given, each with its
 details, the fingerprints of its sealed fields, never a sealed value, and its
 notice: whether the store's team was told of it, since when, or why not.
 Wholesale-application shows one application, the decision on it, whether the
-buyer has access in the store, the steps open to you now and the record of what
-was decided and checked. --reveal FIELD also prints that one sealed field's
+buyer has access in the store, the emails to the applicant and what became of
+each, the steps open to you now and the record of what was decided, checked and
+accepted. --reveal FIELD also prints that one sealed field's
 value, and the instance records who asked. Whoever holds app:wholesale/reveal
 where the application lives may reveal.
 Wholesale-decide records a merchant's decision: approve or reject an application
@@ -151,8 +154,19 @@ Wholesale-work lists what waits for a person, one next step for each
 application, the most pressing first.
 Wholesale-export writes the store's record to a new file that only you can read:
 the program with its current documents, and every application with its decision,
-its record and its notice, never a sealed value. It prints how many it wrote. It
+its record, its notice and its emails, never a sealed value. It prints how many it wrote. It
 never replaces a file, and writes none when an application cannot be read.
+Wholesale-emails shows what a store's applicants and buyers are written with:
+the sender, a template for each email and the statement an applicant accepts.
+The options change what they name and keep the rest; none clears it, and
+--sender none writes to nobody. Each template is a ready one of the store's
+organization with the purpose transactional, by the id email-apply printed. The
+terms email goes to an applicant while --terms is checked, and brings the link to
+read and accept them. The approved email brings the link to the price sheet once
+access was verified, the revoked one follows a verified removal, and the rejected
+one a rejection. An email goes by itself for what happens after it was chosen.
+Wholesale-send sends one applicant the email the application stands for now, or
+sends it again: the links in the ones before it stop working.
 Email-apply makes an organization's senders, audiences, templates and journeys
 what the files in DIR say: senders.json, audiences.json, templates/SLUG.json
 with SLUG.txt and an optional SLUG.html, and journeys/SLUG.json, each optional.
@@ -203,6 +217,7 @@ var commands = map[string]specification{
 	"wholesale-decide": {"id decision", ""}, "wholesale-record": {"id what", "reference"},
 	"wholesale-document": {"site kind version file", ""}, "wholesale-program": {"site", "terms follow-up"},
 	"wholesale-work": {"site", ""}, "wholesale-export": {"site file", ""},
+	"wholesale-emails": {"site", "sender terms-template approved-template rejected-template revoked-template statement"}, "wholesale-send": {"id", ""},
 	"email-apply": {"account dir", ""}, "email-journey": {"id state", ""}, "email-retry": {"journey", "enrollment"}, "email-status": {"account", ""},
 	"email-link-key": {"", ""},
 	"email-links":    {"account site hostname", ""},
@@ -489,6 +504,16 @@ func (c command) perform(ctx context.Context, call deploycmd.Call, secret string
 		return deploycmd.WholesaleProgram(ctx, call, v["site"], v["terms"], v["follow-up"])
 	case "wholesale-work":
 		return deploycmd.WholesaleWork(ctx, call, v["site"])
+	case "wholesale-emails":
+		in := deploycmd.WholesaleEmailsInput{SiteID: v["site"], SenderID: v["sender"], Statement: v["statement"], Templates: map[string]string{}}
+		for _, email := range deploycmd.ApplicantEmails {
+			if template := v[email+"-template"]; template != "" {
+				in.Templates[email] = template
+			}
+		}
+		return deploycmd.WholesaleEmails(ctx, call, in)
+	case "wholesale-send":
+		return deploycmd.WholesaleSend(ctx, call, v["id"])
 	case "wholesale-export":
 		record, err := deploycmd.WholesaleExport(ctx, call, v["site"])
 		if err != nil {

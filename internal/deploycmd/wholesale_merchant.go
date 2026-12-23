@@ -177,18 +177,24 @@ var ProgramDocuments = map[string]string{"terms": "publishTerms", "map": "publis
 
 // programPage names the page of a site's wholesale program.
 func programPage(ctx context.Context, c Call, siteID string) (map[string]any, error) {
+	at, _, err := programSite(ctx, c, siteID)
+	return at, err
+}
+
+// programSite is programPage, with the site it is of.
+func programSite(ctx context.Context, c Call, siteID string) (at, site map[string]any, err error) {
 	id := normalizeID(siteType, siteID)
 	if id == "" {
-		return nil, errors.New("expected a site ID")
+		return nil, nil, errors.New("expected a site ID")
 	}
-	site, err := single(ctx, c, "query siteById", map[string]any{"siteId": id})
+	site, err = single(ctx, c, "query siteById", map[string]any{"siteId": id})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if normalizeID(siteType, col(site, "id")) != id {
-		return nil, errors.New("the site read back is not the one named")
+		return nil, nil, errors.New("the site read back is not the one named")
 	}
-	return map[string]any{"accountId": col(site, "accountId"), "siteId": strings.TrimPrefix(id, siteType), "section": "wholesale"}, nil
+	return map[string]any{"accountId": col(site, "accountId"), "siteId": strings.TrimPrefix(id, siteType), "section": "wholesale"}, site, nil
 }
 
 // WholesaleDocument saves a new version of one of the program's documents, and
@@ -315,8 +321,8 @@ func WholesaleWork(ctx context.Context, c Call, siteID string) (map[string]any, 
 
 // WholesaleExport is a store's wholesale record as the caller may read it: the
 // program with its current documents, and every application of the site with its
-// decision, its record and its notice. A sealed value is never in it. An
-// application that cannot be read ends it: a record that leaves one out unsaid
+// decision, its record, its notice and its emails. A sealed value is never in it.
+// An application that cannot be read ends it: a record that leaves one out unsaid
 // is worse than none.
 func WholesaleExport(ctx context.Context, c Call, siteID string) (map[string]any, error) {
 	out, err := WholesaleProgram(ctx, c, siteID, "", "")
