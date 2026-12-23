@@ -57,16 +57,19 @@ func (p *publisher) reviewLink(write bool) func(context.Context, map[string]any,
 		}
 		defer tx.Rollback()
 		var id string
-		var expired bool
-		e = tx.QueryRowContext(ctx, `SELECT coalesce(review_id,''), issued_at + interval '720 hours' <= clock_timestamp() FROM deployables_review_requests WHERE `+reviewScope+` AND product=$4 AND token_digest=$5 AND verified AND issued_at<=clock_timestamp() FOR UPDATE`, append(scope, product, digest)...).Scan(&id, &expired)
-		if errors.Is(e, sql.ErrNoRows) {
+		var verified, expired bool
+		e = tx.QueryRowContext(ctx, `SELECT coalesce(review_id,''), verified, issued_at + interval '720 hours' <= clock_timestamp() FROM deployables_review_requests WHERE `+reviewScope+` AND product=$4 AND token_digest=$5 AND issued_at<=clock_timestamp() FOR UPDATE`, append(scope, product, digest)...).Scan(&id, &verified, &expired)
+		if errors.Is(e, sql.ErrNoRows) || e == nil && !verified && id == "" {
 			return nil, invalid
 		}
 		if e != nil {
 			return nil, inventoryDenied
 		}
-		if expired {
-			return nil, shopper.NewRefusal("link_expired", "Review link expired")
+		// A request that lost its verification after a review came through it had
+		// its writer's data erased.
+		used := shopper.NewRefusal("link_used", "Review link closed")
+		if !verified {
+			return nil, used
 		}
 		out := map[string]any{"state": "new", "productHandle": product}
 		if id != "" {
@@ -85,12 +88,16 @@ func (p *publisher) reviewLink(write bool) func(context.Context, map[string]any,
 				return nil, inventoryDenied
 			}
 			if closed || state != "waiting" && state != "declined" {
-				return nil, shopper.NewRefusal("link_used", "Review link closed")
+				return nil, used
 			}
 			out["state"], out["title"], out["body"], out["authorName"], out["revision"] = state, title, body, author, rev
 			if stars.Valid {
 				out["rating"] = stars.Int64
 			}
+		}
+		// Last, so the link of a published review says that, however old it is.
+		if expired {
+			return nil, shopper.NewRefusal("link_expired", "Review link expired")
 		}
 		if !write {
 			return packageResult(out)

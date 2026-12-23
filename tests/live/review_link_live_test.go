@@ -60,6 +60,12 @@ func checkReviewLinks(t *testing.T, ctx context.Context, db *sql.DB, public, hos
 	draft(expired, product, 422, "link_expired")
 	post(expired, "Invalid", "/reviews/problem?reason=link_expired")
 	draft(key, "other", 422, "link_invalid")
+	// A link whose email was never confirmed as handed over opens nothing.
+	unsent := issue(3, false)
+	if _, err := db.ExecContext(ctx, "UPDATE deployables_review_requests SET verified=false WHERE line_digest=$1", fmt.Sprintf("%064x", 3)); err != nil {
+		t.Fatal(err)
+	}
+	draft(unsent, product, 422, "link_invalid")
 	draft(key, product, 200, "new")
 	const ok = "/reviews/thank-you"
 	post(key, "First draft", ok)
@@ -105,4 +111,19 @@ func checkReviewLinks(t *testing.T, ctx context.Context, db *sql.DB, public, hos
 		t.Fatal(err)
 	}
 	draft(key, product, 422, "link_used")
+
+	// A published review's link stays closed for that reason past its 30 days,
+	// and so does the link of a review whose writer's data was erased. A buyer
+	// told that the link expired would ask for another one.
+	const past = " WHERE review_id=$1 AND product=$2"
+	for _, change := range []string{"issued_at=issued_at-interval '31 days', submitted_at=submitted_at-interval '31 days'", "verified=false"} {
+		if _, err := db.ExecContext(ctx, "UPDATE deployables_review_requests SET "+change+past, id, product); err != nil {
+			t.Fatal(err)
+		}
+		draft(key, product, 422, "link_used")
+		post(key, "Late edit", "/reviews/problem?reason=link_used")
+	}
+	if a := askSite(t, ctx, public, host, "GET", path+"published?productHandle="+product, "", nil); strings.Contains(string(a.body), "verifiedBuyer") {
+		t.Fatal("verified without evidence")
+	}
 }
