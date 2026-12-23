@@ -229,7 +229,7 @@ builtin deployableChange {
   lifetimeKey string
   passDigestKey string @description("SHA-256 of an operator-generated pass. Never supply a raw pass.")
   versionKey string @description("Wholesale version label. The Key suffix requests log redaction.")
-  documentKey string @description("Plain text of a merchant document, up to 4096 UTF-8 bytes.")
+  documentKey string @description("Plain text of a merchant document, up to 32768 UTF-8 bytes.")
   evidenceKey string @description("A short, non-sensitive reference to an external merchant record.")
   edits string @description("Up to eight reviewed public setting changes as a JSON list, exclusive of field and entry.")
 }
