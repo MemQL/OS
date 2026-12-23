@@ -145,8 +145,12 @@ type Message struct {
 	// would lose the message to an outage of minutes. Internal metadata, never an
 	// email header.
 	RetriesUnreached bool
-	To               string
-	Subject          string
+	// Tracked lets the provider record whether the message was opened and which
+	// of its links were followed, where the sender's domain does. False says no
+	// for this message, whatever the domain does.
+	Tracked bool
+	To      string
+	Subject string
 	// TextBody is the plain-text alternative. Required.
 	TextBody string
 	// HTMLBody is optional. Its inline pictures travel as attachments

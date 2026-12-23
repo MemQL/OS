@@ -67,6 +67,7 @@ var rowClasses = map[string]rowClass{
 	"v1:campaigns:delivery":          visitorMade,
 	"v1:campaigns:singleSendReceipt": visitorMade,
 	"v1:campaigns:suppression":       instanceOnly,
+	engagementConcept:                instanceOnly,
 	emailLinksConcept:                ownerMade,
 }
 
@@ -84,6 +85,7 @@ var organizationOwned = []string{
 	"v1:campaigns:newsletterSignup",
 	"v1:campaigns:journey",
 	"v1:campaigns:journeyEnrollment",
+	engagementConcept,
 	emailLinksConcept,
 }
 

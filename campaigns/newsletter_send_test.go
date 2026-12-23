@@ -98,7 +98,7 @@ func TestANewsletterIsShownBeforeAnythingIsWritten(t *testing.T) {
 		"reason": "ok", "journeyId": newsletterJourneyID("self", "t1"), "status": "not started", "people": 2.0,
 		"leftOut":    map[string]any{"unconfirmed": 1.0, "pending": 1.0, "unsubscribed": 1.0, "bounced": 1.0, "complained": 1.0, "blocked": 2.0},
 		"audienceId": "letters", "audience": "Letters", "templateId": "t1", "revision": templateStored.Format(time.RFC3339Nano),
-		"name": "News", "subject": "News", "sender": "Shop News <news@shop.example.test>", "perHour": 3600.0, "hours": 1.0,
+		"name": "News", "subject": "News", "sender": "Shop News <news@shop.example.test>", "tracked": false, "perHour": 3600.0, "hours": 1.0,
 		"confirm": got["confirm"],
 	}
 	if !reflect.DeepEqual(got, want) {

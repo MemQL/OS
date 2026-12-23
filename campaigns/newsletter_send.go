@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -83,15 +84,16 @@ type newsletterPlan struct {
 	template Template
 	senderID string
 	sentAs   string
+	tracked  bool           // the provider records opens and followed links
 	people   []Recipient    // one per mailbox, in the order of their ids
 	leftOut  map[string]int // the others of the list, by where they stand
 }
 
 // confirm is the value a person hands back to say "exactly this": a digest of
-// the email's revision, the sender, and every person of the list with the
-// address and the membership they confirmed.
+// the email's revision, the sender, whether it is tracked, and every person of
+// the list with the address and the membership they confirmed.
 func (p newsletterPlan) confirm() string {
-	parts := []string{p.audience.ID, p.template.ID, p.template.Revision, p.senderID, p.sentAs}
+	parts := []string{p.audience.ID, p.template.ID, p.template.Revision, p.senderID, p.sentAs, strconv.FormatBool(p.tracked)}
 	for _, person := range p.people {
 		parts = append(parts, person.ID, EmailDigest(person.Email), timeText(person.JoinedAt))
 	}
@@ -102,15 +104,15 @@ func (p newsletterPlan) confirm() string {
 func (p newsletterPlan) steps() []journeyStep {
 	return []journeyStep{{
 		ID: newsletterKind, Kind: "send", TemplateID: p.template.ID, SenderIdentityID: p.senderID,
-		TemplateRevision: p.template.Revision, SentAs: p.sentAs,
+		TemplateRevision: p.template.Revision, SentAs: p.sentAs, Tracked: p.tracked,
 	}}
 }
 
 // planNewsletter reads what a newsletter would be, or says why there is none:
 // the instance cannot send, the email or the sender cannot be used, or nobody
 // confirmed. It reads the list as the caller.
-func (w *Worker) planNewsletter(ctx context.Context, tmpl Template, audienceID, senderID string) (newsletterPlan, error) {
-	plan := newsletterPlan{template: tmpl, senderID: bare(senderID), leftOut: map[string]int{}}
+func (w *Worker) planNewsletter(ctx context.Context, tmpl Template, audienceID, senderID string, tracked bool) (newsletterPlan, error) {
+	plan := newsletterPlan{template: tmpl, senderID: bare(senderID), tracked: tracked, leftOut: map[string]int{}}
 	account := tmpl.AccountID
 	if tmpl.Transactional() {
 		return plan, errTransactionalTemplate
@@ -215,7 +217,7 @@ func (w *Worker) chooseNewsletterPeople(ctx context.Context, plan *newsletterPla
 
 // handleSendNewsletter is campaignSendNewsletter.
 func (w *Worker) handleSendNewsletter(ctx context.Context, args map[string]any, _ int) ([]memorynodes.MemoryNode, error) {
-	reply, err := w.sendNewsletter(memql.ContextWithFreshRead(ctx), argString(args, "audienceId"), argString(args, "templateId"), argString(args, "senderIdentityId"), argString(args, "confirm"))
+	reply, err := w.sendNewsletter(memql.ContextWithFreshRead(ctx), argString(args, "audienceId"), argString(args, "templateId"), argString(args, "senderIdentityId"), argString(args, "confirm"), args["track"] == true)
 	return commandReply("campaignNewsletter", reply, err)
 }
 
@@ -228,7 +230,7 @@ func (w *Worker) handleSendNewsletter(ctx context.Context, args map[string]any, 
 // nothing, and the same call goes on from there. All of it is made under the
 // newsletter's lock, on the list, the email and the sender as they are read
 // there.
-func (w *Worker) sendNewsletter(ctx context.Context, audienceID, templateID, senderID, confirm string) (map[string]any, error) {
+func (w *Worker) sendNewsletter(ctx context.Context, audienceID, templateID, senderID, confirm string, tracked bool) (map[string]any, error) {
 	tmpl, found, err := w.store.TemplateByID(ctx, templateID)
 	if err != nil {
 		return nil, err
@@ -246,12 +248,12 @@ func (w *Worker) sendNewsletter(ctx context.Context, audienceID, templateID, sen
 			return nil, err
 		}
 		defer hold.Release()
-		return w.startNewsletter(ctx, hold, id, tmpl.ID, audienceID, senderID, confirm)
+		return w.startNewsletter(ctx, hold, id, tmpl.ID, audienceID, senderID, confirm, tracked)
 	}
 	if started, err := w.startedNewsletter(ctx, id, audienceID, senderID); err != nil || started != nil {
 		return started, err
 	}
-	plan, err := w.planNewsletter(ctx, tmpl, audienceID, senderID)
+	plan, err := w.planNewsletter(ctx, tmpl, audienceID, senderID, tracked)
 	if err != nil {
 		return nil, err
 	}
@@ -260,7 +262,7 @@ func (w *Worker) sendNewsletter(ctx context.Context, audienceID, templateID, sen
 		"journeyId": id, "status": "not started", "people": len(plan.people), "leftOut": plan.leftOut,
 		"audienceId": plan.audience.ID, "audience": plan.audience.Name,
 		"templateId": tmpl.ID, "revision": tmpl.Revision, "name": tmpl.Name, "subject": tmpl.Subject,
-		"sender": plan.sentAs, "perHour": perHour, "hours": (len(plan.people) + perHour - 1) / perHour,
+		"sender": plan.sentAs, "tracked": tracked, "perHour": perHour, "hours": (len(plan.people) + perHour - 1) / perHour,
 		"confirm": plan.confirm(),
 	}, nil
 }
@@ -284,7 +286,7 @@ func (w *Worker) startedNewsletter(ctx context.Context, id, audienceID, senderID
 
 // startNewsletter starts the newsletter id under its lock, which hold holds,
 // when what it would be is what confirm names.
-func (w *Worker) startNewsletter(ctx context.Context, hold gateHold, id, templateID, audienceID, senderID, confirm string) (map[string]any, error) {
+func (w *Worker) startNewsletter(ctx context.Context, hold gateHold, id, templateID, audienceID, senderID, confirm string, tracked bool) (map[string]any, error) {
 	if started, err := w.startedNewsletter(ctx, id, audienceID, senderID); err != nil || started != nil {
 		return started, err
 	}
@@ -299,7 +301,7 @@ func (w *Worker) startNewsletter(ctx context.Context, hold gateHold, id, templat
 	if err := w.requireEmailManager(ctx, account); err != nil {
 		return nil, err
 	}
-	plan, err := w.planNewsletter(ctx, tmpl, audienceID, senderID)
+	plan, err := w.planNewsletter(ctx, tmpl, audienceID, senderID, tracked)
 	if err != nil {
 		return nil, err
 	}

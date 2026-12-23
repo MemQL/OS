@@ -359,6 +359,17 @@ query delivery deliveryCounts {
   count
 }
 
+/// How many messages of one newsletter were opened, or had a link followed.
+@actor
+query newsletterEngagement newsletterEngagementCounts {
+  args {
+    journeyId  string!
+    kind       string!
+  }
+  filter row => row.journeyId == args.journeyId && row.kind == args.kind
+  count
+}
+
 /// The runs of one automation in one status, newest first.
 @actor
 query journeyEnrollment journeyEnrollmentsByStatus {

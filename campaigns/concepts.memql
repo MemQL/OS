@@ -203,6 +203,22 @@ concept delivery {
   @relationship(type="references", as="forAccount", field="accountId", target=account, direction="outgoing")
 }
 
+/// One message of a newsletter that was opened, or a link of which was followed, once however often.
+/// It does not say whose message, nor which link: its id is a digest of the provider's id of the
+/// message, which only the sealed receipt of the send ties to a person.
+@serverWritten
+@rowAuthz(owner="ownerUserId", clusterOwner, account="accountId")
+@belongsTo(account, stated)
+concept newsletterEngagement {
+  ownerUserId  string!  @description("The instance, which records it.")
+  accountId    string!  @description("The v1:accounts:account the newsletter is of.")
+  journeyId    string!  @description("v1:campaigns:journey.id of the newsletter.")
+  kind         enum("opened", "clicked")!  @description("What was done with the message.")
+
+  @relationship(type="references", field="journeyId", target=journey, direction="outgoing")
+  @relationship(type="references", as="forAccount", field="accountId", target=account, direction="outgoing")
+}
+
 /// A site's newsletter form, bound to the audience its sign-ups join. One binding per site.
 @serverWritten
 @rowAuthz(owner="ownerUserId", clusterOwner, account="accountId")

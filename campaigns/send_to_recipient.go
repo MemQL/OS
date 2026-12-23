@@ -135,8 +135,9 @@ type singleSend struct {
 	// newsletter, when set, is the newsletter the email is of, kept on the
 	// ledger. Its template is sent as it stood at revision, whatever was saved
 	// since, and only from the sender sentAs describes, at the pace of the
-	// bucket pace.
+	// bucket pace. tracked lets the provider record opens and followed links.
 	newsletter, revision, sentAs string
+	tracked                      bool
 	pace                         *rateLimiter
 }
 
@@ -309,6 +310,7 @@ func (w *Worker) sendToRecipient(ctx context.Context, args map[string]any, recei
 	if err != nil {
 		return nil, fmt.Errorf("campaigns.sendToRecipient: %w", err)
 	}
+	msg.Tracked = opts.tracked
 	// The sender's own checks, and the size it takes, before anything is
 	// reserved: a message it would refuse is judged as the render's.
 	if err := msg.Validate(); err != nil {

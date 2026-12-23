@@ -75,7 +75,7 @@ const usage = `os-deploy COMMAND [OPTIONS]
   email-people --audience ID --count
   email-add --audience ID --email ADDRESS [--name NAME]
   email-test --template ID --sender ID --to ADDRESS
-  newsletter-send --template ID --audience ID --sender ID [--confirm VALUE]
+  newsletter-send --template ID --audience ID --sender ID [--track] [--confirm VALUE]
   newsletter-status --id ID
   email-report --account ID [--template ID]
 
@@ -240,6 +240,13 @@ the command prints how the one it started stands and sends nothing more. Each
 person is judged again when their email goes. Newsletter-status prints how many
 wait, were sent it, failed and why, and were skipped and why, and what the
 provider reported; email-status lists an organization's newsletters.
+--track asks the provider to record how many of the emails are opened and how
+many have a link followed, which newsletter-status then counts, once for each
+email and without a name. Without it nothing is recorded. It works only when
+the sender's domain has user engagement tracking on in Azure and the event
+subscription of email-feedback also sends the event type
+Microsoft.Communication.EmailEngagementTrackingReportReceived. The privacy
+policy has to say so first.
 Email-journey --state paused stops a newsletter, on lets it go on, and archived
 cancels what is left; email-retry sends again to those it failed for.
 Email-report prints, for each of an organization's emails that went out, how
@@ -280,7 +287,7 @@ var commands = map[string]specification{
 
 // switches names, for each command that takes one, its switch: an option
 // named alone, with no value, at most once.
-var switches = map[string]string{"email-journey": "short-waits", "email-link-key": "rotate", "email-move": "dry-run", "email-people": "count"}
+var switches = map[string]string{"email-journey": "short-waits", "email-link-key": "rotate", "email-move": "dry-run", "email-people": "count", "newsletter-send": "track"}
 
 // secretVariables names, for each command that carries a secret, the
 // environment variable it reads the secret from: a secret is never an
@@ -594,7 +601,7 @@ func (c command) perform(ctx context.Context, call deploycmd.Call, secret string
 	case "email-test":
 		return deploycmd.EmailTest(ctx, call, v["template"], v["sender"], v["to"])
 	case "newsletter-send":
-		return deploycmd.NewsletterSend(ctx, call, v["template"], v["audience"], v["sender"], v["confirm"])
+		return deploycmd.NewsletterSend(ctx, call, v["template"], v["audience"], v["sender"], v["confirm"], v["track"] != "")
 	case "newsletter-status":
 		return deploycmd.NewsletterStatus(ctx, call, v["id"])
 	case "email-report":

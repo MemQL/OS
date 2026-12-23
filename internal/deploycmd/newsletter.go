@@ -168,7 +168,7 @@ func newsletterWord(status string) string {
 // with the value that confirms exactly that, and changes nothing. Given that
 // value it starts the newsletter, however many calls the instance takes to
 // enroll its people. One that started is printed as it is.
-func NewsletterSend(ctx context.Context, c Call, templateID, audienceID, senderID, confirm string) (map[string]any, error) {
+func NewsletterSend(ctx context.Context, c Call, templateID, audienceID, senderID, confirm string, track bool) (map[string]any, error) {
 	templateID, audienceID, senderID = bareIn(templateType, templateID), bareIn(audienceType, audienceID), bareIn(senderType, senderID)
 	if templateID == "" || audienceID == "" || senderID == "" {
 		return nil, errors.New("expected a template ID, an audience ID and a sender ID")
@@ -177,6 +177,9 @@ func NewsletterSend(ctx context.Context, c Call, templateID, audienceID, senderI
 	if confirm != "" {
 		args["confirm"] = confirm
 	}
+	if track {
+		args["track"] = true
+	}
 	for enrolled := -1; ; {
 		row, err := asked(ctx, c, "builtin campaignSendNewsletter", args)
 		if err != nil {
@@ -184,7 +187,7 @@ func NewsletterSend(ctx context.Context, c Call, templateID, audienceID, senderI
 		}
 		switch status := col(row, "status"); {
 		case status == "not started":
-			return picked(row, "journeyId", "status", "people", "leftOut", "audienceId", "audience", "templateId", "revision", "name", "subject", "sender", "perHour", "hours", "confirm"), nil
+			return picked(row, "journeyId", "status", "people", "leftOut", "audienceId", "audience", "templateId", "revision", "name", "subject", "sender", "tracked", "perHour", "hours", "confirm"), nil
 		case row["again"] == true:
 			return map[string]any{"journeyId": col(row, "journeyId"), "status": newsletterWord(status), "started": col(row, "started"), "again": true}, nil
 		case status != "preparing":
@@ -236,7 +239,8 @@ var addressPattern = regexp.MustCompile(`[^\s<>"'` + "`" + `,;:()]+@[^\s<>"'` + 
 
 // NewsletterStatus reads, and only reads, how a newsletter stands: how many of
 // its people wait, were sent it, failed and why, and were skipped and why, and
-// what the provider reported of the sent. It names no person.
+// what the provider reported of the sent, and of one that is tracked how many
+// were opened or had a link followed. It names no person.
 func NewsletterStatus(ctx context.Context, c Call, id string) (map[string]any, error) {
 	if id = bareIn(journeyType, id); id == "" {
 		return nil, errors.New("expected a newsletter ID")
@@ -246,7 +250,10 @@ func NewsletterStatus(ctx context.Context, c Call, id string) (map[string]any, e
 		return nil, err
 	}
 	var trigger struct{ Kind, AudienceID string }
-	var steps []struct{ TemplateID, TemplateRevision, SentAs string }
+	var steps []struct {
+		TemplateID, TemplateRevision, SentAs string
+		Tracked                              bool
+	}
 	if len(rows) == 1 {
 		if err := errors.Join(decodeStored(rows[0]["trigger"], &trigger), decodeStored(rows[0]["steps"], &steps)); err != nil {
 			return nil, fmt.Errorf("newsletter %s: %w", id, err)
@@ -305,13 +312,21 @@ func NewsletterStatus(ctx context.Context, c Call, id string) (map[string]any, e
 	case status == "ended", status == "sending" && counts["active"] == 0:
 		status = "finished"
 	}
-	return map[string]any{
+	out := map[string]any{
 		"journeyId": id, "name": col(rows[0], "name"), "status": status, "started": col(rows[0], "activatedAt"),
 		"lastError":  addressPattern.ReplaceAllString(col(rows[0], "lastError"), "[address]"),
 		"audienceId": bareOf(trigger.AudienceID), "templateId": bareOf(steps[0].TemplateID), "revision": steps[0].TemplateRevision, "sender": steps[0].SentAs,
 		"people": counts["active"] + counts["completed"] + counts["failed"] + counts["exited"], "waiting": counts["active"], "sent": counts["completed"],
-		"failed": counts["failed"], "failures": failures, "skipped": skipped, "reports": provider,
-	}, nil
+		"failed": counts["failed"], "failures": failures, "skipped": skipped, "reports": provider, "tracked": steps[0].Tracked,
+	}
+	if steps[0].Tracked {
+		for _, kind := range []string{"opened", "clicked"} {
+			if out[kind], _, err = counted(ctx, c, "query newsletterEngagementCounts", map[string]any{"journeyId": id, "kind": kind}); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return out, nil
 }
 
 // EmailReport counts what became of an organization's emails, automated ones

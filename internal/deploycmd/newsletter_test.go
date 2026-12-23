@@ -144,7 +144,7 @@ func TestNewsletterSendShowsThenStarts(t *testing.T) {
 	const op = "builtin campaignSendNewsletter"
 	shown := map[string]any{"reason": "ok", "journeyId": "n1", "status": "not started", "people": 2, "leftOut": map[string]any{"pending": 1},
 		"audienceId": "a1", "audience": "Letters", "templateId": "t1", "revision": "2026-12-15T09:00:00Z", "name": "News", "subject": "News",
-		"sender": "Shop <news@shop.example.test>", "perHour": 60, "hours": 1, "confirm": "0123456789abcdef"}
+		"sender": "Shop <news@shop.example.test>", "tracked": false, "perHour": 60, "hours": 1, "confirm": "0123456789abcdef"}
 	enrolled := 0
 	instance := &answering{t: t}
 	instance.answers = map[string]func(map[string]any) []map[string]any{op: func(args map[string]any) []map[string]any {
@@ -158,7 +158,7 @@ func TestNewsletterSendShowsThenStarts(t *testing.T) {
 		}
 		return []map[string]any{{"reason": "ok", "journeyId": "n1", "status": status, "people": 2, "enrolled": enrolled, "started": "2026-12-15T10:00:00Z"}}
 	}}
-	got, err := NewsletterSend(t.Context(), instance.call, "v1:campaigns:template:t1", "a1", "snd1", "")
+	got, err := NewsletterSend(t.Context(), instance.call, "v1:campaigns:template:t1", "a1", "snd1", "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,20 +167,20 @@ func TestNewsletterSendShowsThenStarts(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("printed %v, want %v", got, want)
 	}
-	got, err = NewsletterSend(t.Context(), instance.call, "t1", "a1", "snd1", "0123456789abcdef")
+	got, err = NewsletterSend(t.Context(), instance.call, "t1", "a1", "snd1", "0123456789abcdef", false)
 	if err != nil || got["status"] != "sending" || got["journeyId"] != "n1" || len(instance.calls) != 3 {
 		t.Errorf("started, it printed %v, %v after %d calls", got, err, len(instance.calls))
 	}
 	// An instance that enrolls nobody more does not keep the command forever.
 	instance.answers[op] = always(map[string]any{"reason": "ok", "journeyId": "n1", "status": "preparing", "people": 2, "enrolled": 1})
-	if _, err := NewsletterSend(t.Context(), instance.call, "t1", "a1", "snd1", "0123456789abcdef"); err == nil {
+	if _, err := NewsletterSend(t.Context(), instance.call, "t1", "a1", "snd1", "0123456789abcdef", false); err == nil {
 		t.Error("a start that stands still was not told")
 	}
 	instance.answers[op] = always(map[string]any{"reason": "ok", "journeyId": "n1", "status": "archived", "started": "2026-12-15T10:00:00Z", "again": true})
-	if got, err := NewsletterSend(t.Context(), instance.call, "t1", "a1", "snd1", ""); err != nil || got["again"] != true || got["status"] != "ended" {
+	if got, err := NewsletterSend(t.Context(), instance.call, "t1", "a1", "snd1", "", false); err != nil || got["again"] != true || got["status"] != "ended" {
 		t.Errorf("run again, it printed %v, %v", got, err)
 	}
-	if _, err := NewsletterSend(t.Context(), instance.call, "t1", "v1:campaigns:template:a1", "snd1", ""); err == nil {
+	if _, err := NewsletterSend(t.Context(), instance.call, "t1", "v1:campaigns:template:a1", "snd1", "", false); err == nil {
 		t.Error("another concept's id was taken")
 	}
 }
@@ -207,7 +207,8 @@ func countingInstance(t *testing.T, status string, counts map[string]int) *answe
 		"query journeyEnrollmentsByStatus": func(map[string]any) []map[string]any {
 			return []map[string]any{{"lastError": "550 <ada@example.test> unknown"}, {"lastError": "550 <ivy@example.test> unknown"}}
 		},
-		"query deliveryCounts": count("journeyId", "templateId", "status", "providerStatus"),
+		"query deliveryCounts":             count("journeyId", "templateId", "status", "providerStatus"),
+		"query newsletterEngagementCounts": count("journeyId", "kind"),
 		"query templates": func(map[string]any) []map[string]any {
 			return []map[string]any{
 				{"id": "v1:campaigns:template:t1", "accountId": "v1:accounts:account:self", "name": "News", "subject": "News"},
@@ -231,9 +232,18 @@ func TestNewsletterStatusSaysWhatBecameOfEverybody(t *testing.T) {
 	want := map[string]any{"journeyId": "n1", "name": "News", "status": "sending", "started": "2026-12-15T10:00:00Z", "lastError": "",
 		"audienceId": "a1", "templateId": "t1", "revision": "2026-12-15T09:00:00Z", "sender": "Shop <news@shop.example.test>",
 		"people": 14, "waiting": 3, "sent": 5, "failed": 2, "failures": []string{"550 <[address]> unknown"},
-		"skipped": map[string]any{"unsubscribed": 3, "other": 1}, "reports": map[string]any{"delivered": 3, "bounced": 1, "noReport": 1}}
+		"skipped": map[string]any{"unsubscribed": 3, "other": 1}, "reports": map[string]any{"delivered": 3, "bounced": 1, "noReport": 1}, "tracked": false}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("printed %v\nwant    %v", got, want)
+	}
+
+	// Tracked, it also counts what was opened and followed.
+	tracked := countingInstance(t, "active", map[string]int{"n1 completed": 5, "n1 opened": 4, "n1 clicked": 2})
+	row := tracked.answers["query journeyById"](nil)[0]
+	row["steps"].([]any)[0].(map[string]any)["tracked"] = true
+	tracked.answers["query journeyById"] = always(row)
+	if got, err := NewsletterStatus(t.Context(), tracked.call, "n1"); err != nil || got["tracked"] != true || got["opened"] != 4 || got["clicked"] != 2 {
+		t.Errorf("tracked, it printed %v, %v", got, err)
 	}
 	for _, tc := range []struct {
 		stored string

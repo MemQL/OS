@@ -68,13 +68,14 @@ var sendWrites = map[string]struct {
 	concept, id string
 	insert      bool
 }{
-	"recordCampaignSingleSend": {"singleSendReceipt", "receiptId", true},
-	"recordCampaignDelivery":   {"delivery", "", true},
-	"settleDeferredSingleSend": {"delivery", "deliveryId", false},
-	"recordProviderDelivery":   {"delivery", "deliveryId", false},
-	"advanceJourneyEnrollment": {"journeyEnrollment", "enrollmentId", false},
-	"recordJourneyDrain":       {"journey", "journeyId", false},
-	"enrollJourneyRecipient":   {"journeyEnrollment", "enrollmentId", true},
+	"recordCampaignSingleSend":   {"singleSendReceipt", "receiptId", true},
+	"recordCampaignDelivery":     {"delivery", "", true},
+	"settleDeferredSingleSend":   {"delivery", "deliveryId", false},
+	"recordProviderDelivery":     {"delivery", "deliveryId", false},
+	"recordNewsletterEngagement": {"newsletterEngagement", "engagementId", true},
+	"advanceJourneyEnrollment":   {"journeyEnrollment", "enrollmentId", false},
+	"recordJourneyDrain":         {"journey", "journeyId", false},
+	"enrollJourneyRecipient":     {"journeyEnrollment", "enrollmentId", true},
 
 	// A newsletter's start, and an owner's pause.
 	"createJourney":    {"journey", "journeyId", true},

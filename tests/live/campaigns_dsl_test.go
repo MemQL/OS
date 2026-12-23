@@ -16,7 +16,7 @@ import (
 
 func TestCampaignsRowContract(t *testing.T) {
 	for _, name := range []string{"audience", "recipient", "template", "senderIdentity", "consentEvent",
-		"delivery", "newsletterBinding", "newsletterSignup", "journey", "journeyEnrollment", "emailLinks"} {
+		"delivery", "newsletterBinding", "newsletterSignup", "journey", "journeyEnrollment", "newsletterEngagement", "emailLinks"} {
 		annotations, fields := appDecl(t, "campaigns", "concepts", "concept "+name)
 		slices.Sort(annotations)
 		if want := []string{"@belongsTo(account, stated)", `@rowAuthz(owner="ownerUserId", clusterOwner, account="accountId")`, "@serverWritten"}; !slices.Equal(annotations, want) {
@@ -137,7 +137,7 @@ func TestCampaignsBuiltinContracts(t *testing.T) {
 			"siteId string! audienceId string! consentText string! enabled bool! expectedRevision string testingAudienceId string"},
 		{"campaignMovePerson", "movePerson", manage, "siteId string! person object! dryRun bool"},
 		{"campaignTestEmail", "testEmail", manage, "templateId string! senderIdentityId string! to string!"},
-		{"campaignSendNewsletter", "sendNewsletter", manage, "templateId string! audienceId string! senderIdentityId string! confirm string"},
+		{"campaignSendNewsletter", "sendNewsletter", manage, "templateId string! audienceId string! senderIdentityId string! confirm string track bool"},
 		{"campaignAddPerson", "addPerson", manage, "audienceId string! email string! displayName string"},
 		{"campaignPeople", "people", `@requiresCapability("read", "app:campaigns")`, "audienceId string! stands string after string countOnly bool"},
 	} {
@@ -262,7 +262,7 @@ func TestCampaignsDeliveryReportContract(t *testing.T) {
 		{"queries", "query delivery reportedDeliveryById", []string{"@actor", "@serverOnly", "@cache(0)"},
 			"args { deliveryId string! } filter row => actor.isClusterOwner == true && row.id == args.deliveryId shape rowReportedDelivery"},
 		{"shapes", "shape delivery rowReportedDelivery", []string{"@row"},
-			"accountId email providerStatus providerAt row.createdAt"},
+			"accountId email providerStatus providerAt journeyId row.createdAt"},
 		{"mutations", "mutation delivery recordProviderDelivery", []string{"@actor", "@serverOnly"},
 			`args { deliveryId string! providerStatus enum("expanded", "failed", "quarantined", "filtered-spam", "delivered", "bounced", "suppressed")! providerAt datetime! versionTime datetime! } ` +
 				"update { accept { providerStatus, providerAt } stamp { id: args.deliveryId, createdAt: args.versionTime } }"},

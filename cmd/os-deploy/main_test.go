@@ -1186,6 +1186,8 @@ func TestNewsletterCommandsCallWhatTheyName(t *testing.T) {
 			map[string]any{"audienceId": "a1", "email": "ada@example.test"}},
 		{[]string{"email-add", "--audience", "a1", "--email", "ada@example.test", "--name", "Ada"}, "builtin campaignAddPerson",
 			map[string]any{"audienceId": "a1", "email": "ada@example.test", "displayName": "Ada"}},
+		{[]string{"newsletter-send", "--track", "--template", "t1", "--audience", "a1", "--sender", "s1"}, "builtin campaignSendNewsletter",
+			map[string]any{"templateId": "t1", "audienceId": "a1", "senderIdentityId": "s1", "track": true}},
 		{[]string{"newsletter-status", "--id", "n1"}, "query journeyById", map[string]any{"journeyId": "n1"}},
 		{[]string{"email-report", "--account", "self"}, "query templates", nil},
 		{[]string{"email-report", "--account", "self", "--template", "t1"}, "query templateById", map[string]any{"templateId": "t1"}},

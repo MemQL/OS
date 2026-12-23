@@ -114,7 +114,7 @@ func (s *ACSSender) Send(ctx context.Context, msg Message, as SendAs) error {
 		"recipients":                     map[string]any{"to": []map[string]string{{"address": to.Address, "displayName": to.Name}}},
 		"content":                        content,
 		"headers":                        headers,
-		"userEngagementTrackingDisabled": true, // ACS tracks no opens or clicks
+		"userEngagementTrackingDisabled": !msg.Tracked,
 	}
 	if len(images) > 0 {
 		attachments := make([]map[string]string, 0, len(images))

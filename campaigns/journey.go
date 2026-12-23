@@ -412,7 +412,7 @@ func (w *Worker) advanceEnrollment(ctx context.Context, journeyID string, scanne
 			return nil
 		}}
 		if j.newsletter() {
-			opts.newsletter, opts.revision, opts.sentAs, opts.pace = j.ID, step.TemplateRevision, step.SentAs, w.newsletterPace
+			opts.newsletter, opts.revision, opts.sentAs, opts.tracked, opts.pace = j.ID, step.TemplateRevision, step.SentAs, step.Tracked, w.newsletterPace
 		}
 		// The receipt is the one whose key the step holds: the same bare owner
 		// and, the run being at the scanned step, the same request.

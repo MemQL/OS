@@ -50,6 +50,7 @@ type journeyStep struct {
 	// sender as they were confirmed; an automation's save refuses both.
 	TemplateRevision string `json:"templateRevision,omitempty"`
 	SentAs           string `json:"sentAs,omitempty"`
+	Tracked          bool   `json:"tracked,omitempty"`
 }
 
 // wait is how long a wait step holds a person before their next step.

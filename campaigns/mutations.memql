@@ -772,3 +772,21 @@ mutation journeyEnrollment moveJourneyEnrollment {
  stamp { id: args.enrollmentId, ownerUserId: actor.userId, exitReason: args.exitReason ?? "", lastError: args.lastError ?? "", completedAt: args.completedAt ?? "" }
  }
 }
+
+/// Record that a message of a newsletter was opened, or a link of it followed. Reported again, it
+/// changes nothing.
+@actor
+@serverOnly
+@createOnly("ownerUserId", "accountId", "journeyId", "kind")
+mutation newsletterEngagement recordNewsletterEngagement {
+  args {
+    engagementId  string!
+    accountId     string!
+    journeyId     string!
+    kind          enum("opened", "clicked")!
+  }
+  insert {
+    accept { accountId, journeyId, kind }
+    stamp { id: args.engagementId, ownerUserId: actor.userId }
+  }
+}

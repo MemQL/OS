@@ -226,6 +226,14 @@ Sending needs `app:campaigns/manage` (execute) and the right to change data in t
 
 The workbench sends 60 newsletter emails an hour, or as many as `MEMQL_CAMPAIGNS_NEWSLETTER_RATE_PER_HOUR` says there. Azure Communication Services lets a new resource send 100 an hour in all, and the rest is left for automated emails, which go first, and for sign-in codes. Raise it only after Azure raised its limit. When Azure asks for a wait, the newsletter waits that long.
 
+To learn how many people open a newsletter or follow a link in it, add `--track` to both runs of `newsletter-send`. `newsletter-status` then also prints `opened` and `clicked`. Each email counts once for each, and the count names nobody and no link. The unsubscribe and preferences links are not counted. Without `--track` nothing is recorded, and automated emails are never tracked. It needs three things first:
+
+1. The privacy policy says that emails can record whether they were opened and which links were followed, who does it, what for and how to refuse.
+2. In Azure, the sender's own domain has user engagement tracking on. Azure allows it only on a verified custom domain with raised sending limits.
+3. The event subscription of `email-feedback` also sends `Microsoft.Communication.EmailEngagementTrackingReportReceived`.
+
+Azure measures it with an invisible picture and by sending each link through an address of its own. Read `opened` as a rough guide: some mail apps load every picture by themselves, and others load none.
+
 To add a person by hand, run `os-deploy email-add --audience ID --email ADDRESS`. The list's own automation emails them, and they are `pending` until they confirm. Their confirmation is what records their consent. So the list must ask for confirmation and its automation must be on. An address that unsubscribed, bounced or complained is refused.
 
 `os-deploy email-people --audience ID --file PEOPLE.jsonl` writes the whole list, with addresses, to a new file only you can read. Delete it when you are done.

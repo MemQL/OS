@@ -69,6 +69,7 @@ type endToEndACS struct {
 type sentMail struct {
 	From, To, Subject, Text, HTML string
 	Headers                       map[string]string
+	Untracked                     bool
 }
 
 func (f *endToEndACS) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -102,10 +103,11 @@ func (f *endToEndACS) RoundTrip(r *http.Request) (*http.Response, error) {
 				PlainText string `json:"plainText"`
 				HTML      string `json:"html"`
 			} `json:"content"`
-			Headers map[string]string `json:"headers"`
+			Headers   map[string]string `json:"headers"`
+			Untracked bool              `json:"userEngagementTrackingDisabled"`
 		}
 		_ = json.Unmarshal(body, &sent)
-		m := sentMail{From: sent.SenderAddress, Subject: sent.Content.Subject, Text: sent.Content.PlainText, HTML: sent.Content.HTML, Headers: sent.Headers}
+		m := sentMail{From: sent.SenderAddress, Subject: sent.Content.Subject, Text: sent.Content.PlainText, HTML: sent.Content.HTML, Headers: sent.Headers, Untracked: sent.Untracked}
 		if len(sent.Recipients.To) > 0 {
 			m.To = sent.Recipients.To[0].Address
 		}

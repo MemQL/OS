@@ -270,7 +270,7 @@ func TestNewslettersLive(t *testing.T) {
 		t.Fatalf("it went to %v, want ada, ben, cam and hal, once each", got)
 	}
 	for _, m := range acs.sent(address("ada")) {
-		if !strings.HasPrefix(m.Text, "December for") || !strings.Contains(m.Headers["List-Unsubscribe"], "https://"+host+"/") || m.Headers["List-Unsubscribe-Post"] != "List-Unsubscribe=One-Click" {
+		if !strings.HasPrefix(m.Text, "December for") || !strings.Contains(m.Headers["List-Unsubscribe"], "https://"+host+"/") || m.Headers["List-Unsubscribe-Post"] != "List-Unsubscribe=One-Click" || !m.Untracked {
 			t.Errorf("ada was sent %v", m)
 		}
 	}
@@ -285,29 +285,36 @@ func TestNewslettersLive(t *testing.T) {
 	if out, err := receiver.CombinedOutput(); err != nil {
 		t.Fatalf("email-feedback: %v: %s", err, out)
 	}
-	var message string
-	acs.mu.Lock()
-	for i, m := range acs.mail {
-		if m.To == address("ada") {
-			message = acs.operations[i]
+	messageOf := func(name, subject string) string { // the provider's id of the last such message
+		acs.mu.Lock()
+		defer acs.mu.Unlock()
+		id := ""
+		for i, m := range acs.mail {
+			if m.To == address(name) && m.Subject == subject {
+				id = acs.operations[i]
+			}
 		}
+		return id
 	}
-	acs.mu.Unlock()
 	home, err := url.Parse(identitypkg.ShellHomeURL("", os.Getenv("MEMQL_IDENTITY_BASE_URL")))
 	if err != nil {
 		t.Fatal(err)
 	}
 	at := time.Now().UTC().Truncate(time.Millisecond)
-	body, err := json.Marshal([]map[string]any{{"id": "live-delivered", "topic": topic, "eventType": "Microsoft.Communication.EmailDeliveryReportReceived", "eventTime": at,
-		"data": map[string]any{"sender": "news@shop.example.test", "recipient": address("ada"), "messageId": message, "status": "Delivered", "deliveryAttemptTimeStamp": at}}})
-	if err != nil {
-		t.Fatal(err)
+	reported := func(event string, data map[string]any) {
+		t.Helper()
+		data["sender"] = "news@shop.example.test"
+		body, err := json.Marshal([]map[string]any{{"id": "live-event", "topic": topic, "eventType": "Microsoft.Communication." + event, "eventTime": at, "data": data}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a := askSite(t, ctx, sitesAddress, home.Hostname(), http.MethodPost, email.FeedbackPath, string(body), map[string]string{
+			"Content-Type": "application/json", "Authorization": "Bearer " + bearer, "X-Memql-Email-Account": "self",
+			"Aeg-Subscription-Name": "live-newsletters", "Aeg-Event-Type": "Notification"}); a.code != http.StatusNoContent {
+			t.Fatalf("%s answered %d", event, a.code)
+		}
 	}
-	if a := askSite(t, ctx, sitesAddress, home.Hostname(), http.MethodPost, email.FeedbackPath, string(body), map[string]string{
-		"Content-Type": "application/json", "Authorization": "Bearer " + bearer, "X-Memql-Email-Account": "self",
-		"Aeg-Subscription-Name": "live-newsletters", "Aeg-Event-Type": "Notification"}); a.code != http.StatusNoContent {
-		t.Fatalf("ada's delivery report answered %d", a.code)
-	}
+	reported("EmailDeliveryReportReceived", map[string]any{"recipient": address("ada"), "messageId": messageOf("ada", "December news"), "status": "Delivered", "deliveryAttemptTimeStamp": at})
 	out := deploy("newsletter-status", "--id", id)
 	if out["status"] != "finished" || fmt.Sprint(out["people"]) != "5" || fmt.Sprint(out["sent"]) != "4" || fmt.Sprint(out["waiting"]) != "0" ||
 		fmt.Sprint(out["skipped"]) != "map[unsubscribed:1]" || fmt.Sprint(out["reports"]) != "map[delivered:1 noReport:3]" {
@@ -346,7 +353,12 @@ func TestNewslettersLive(t *testing.T) {
 	if out := as(viewer, "email-people", "--audience", news, "--count"); fmt.Sprint(out["total"]) != "8" {
 		t.Errorf("granted, the viewer counts %v", out)
 	}
+	untracked := as(viewer, shown...)
+	shown = append(shown, "--track")
 	theirs := as(viewer, shown...)
+	if untracked["tracked"] != false || theirs["tracked"] != true || theirs["confirm"] == untracked["confirm"] {
+		t.Errorf("with --track, newsletter-send printed %v, and without %v", theirs, untracked)
+	}
 	begun := as(viewer, append(slices.Clone(shown), "--confirm", fmt.Sprint(theirs["confirm"]))...)
 	if begun["status"] != "sending" || fmt.Sprint(begun["people"]) != "4" {
 		t.Fatalf("the viewer's newsletter printed %v", begun)
@@ -366,6 +378,21 @@ func TestNewslettersLive(t *testing.T) {
 	stands(begun["journeyId"], "on", "finished", 4)
 	if got := mailed("January news"); !slices.Equal(got, []string{"ada", "ben", "cam", "hal"}) {
 		t.Errorf("the viewer's newsletter went to %v", got)
+	}
+	// It is tracked: ada opened it twice, followed a link and unsubscribed,
+	// and ben opened it. December's was not, and counts nothing.
+	for _, a := range []struct{ who, kind, link string }{
+		{"ada", "view", ""}, {"ada", "view", ""}, {"ada", "click", "https://shop.example.test/new"},
+		{"ada", "click", "https://" + host + campaigns.UnsubscribePath + "?token=x"}, {"ben", "View", ""},
+		{"ben", "Click", "https://" + host + campaigns.PreferencesPath + "?token=x"},
+	} {
+		reported("EmailEngagementTrackingReportReceived", map[string]any{"messageId": messageOf(a.who, "January news"), "userActionTimeStamp": at, "engagementType": a.kind, "engagementContext": a.link, "userAgent": "Example/1.0"})
+	}
+	if out := as(viewer, "newsletter-status", "--id", fmt.Sprint(begun["journeyId"])); out["tracked"] != true || fmt.Sprint(out["opened"]) != "2" || fmt.Sprint(out["clicked"]) != "1" {
+		t.Errorf("opened by two and followed by one, newsletter-status printed %v", out)
+	}
+	if got := acs.sent(address("ada")); got[len(got)-1].Subject != "January news" || got[len(got)-1].Untracked {
+		t.Errorf("the tracked newsletter went out as %v", got[len(got)-1])
 	}
 	shown[2] = ids["template february"]
 	last := as(viewer, append(slices.Clone(shown), "--confirm", fmt.Sprint(as(viewer, shown...)["confirm"]))...)
