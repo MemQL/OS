@@ -23,6 +23,8 @@ func TestReviewCommandsParse(t *testing.T) {
 		decide(), decide("--decision", "like"), decide("--decision", "erase"),
 		{"review-decide", "--site", "s", "--id", "r", "--decision", "publish"},
 		{"review-erase", "--site", "s", "--id", "r"}, {"review-export", "--site", "s"},
+		{"review-settings"}, {"review-settings", "--site", "s", "--display", "maybe"},
+		{"review-settings", "--site", "s", "--display", "on", "--approver", "me"},
 		{"review-log", "--site", "s", "--entry", "7", "--search", "soap"}, {"review-log", "--site", "s", "--entry", "7", "--after", "c"},
 	} {
 		if _, err := parseCommand(args); err == nil {
@@ -33,7 +35,8 @@ func TestReviewCommandsParse(t *testing.T) {
 		{"reviews", "--site", "s"}, {"reviews", "--site", "s", "--state", "published", "--search", "soap", "--after", "c"},
 		{"review", "--site", "s", "--id", "r"}, decide("--decision", "publish"), decide("--decision", "decline", "--reason", "unrelated"),
 		{"review-erase", "--site", "s", "--id", "r", "--revision", testRevision}, {"review-log", "--site", "s", "--entry", "7"},
-		{"review-export", "--site", "s", "--file", "reviews.json"},
+		{"review-export", "--site", "s", "--file", "reviews.json"}, {"review-settings", "--site", "s"},
+		{"review-settings", "--site", "s", "--display", "off"}, {"review-settings", "--site", "s", "--approver", "me"},
 	} {
 		if _, err := parseCommand(args); err != nil {
 			t.Errorf("%v: %v", args, err)

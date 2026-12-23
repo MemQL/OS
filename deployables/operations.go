@@ -132,6 +132,11 @@ func (v *operationPage) apply(ctx context.Context, args map[string]any, p *publi
 			return nil, memql.ErrInvalidArgument
 		}
 		cmd.fields["storeId"] = entry
+	case "setApprover":
+		if field != "" || !inventoryID.MatchString(entry) {
+			return nil, memql.ErrInvalidArgument
+		}
+		cmd.fields["person"] = entry
 	default:
 		if field != "" || entry != "" {
 			return nil, memql.ErrInvalidArgument
@@ -328,7 +333,7 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 				v.change(s, map[bool]string{true: "close", false: "open"}[open], map[bool]string{true: "Disable forms and reads", false: "Enable forms and reads"}[open], "Affects all registered shopper endpoints on the website and its sandbox.", "mutation updateSiteShopperForms", map[string]any{"siteId": full, "shopperForms": !open})
 			}
 		}
-	case "reviews", "reviewWork", "reviewLog", "waitingReviews", "publishedReviews", "declinedReviews", "removedReviews", "reviewFollowup", "reviewSettings":
+	case "reviews", "reviewWork", "reviewLog", "waitingReviews", "publishedReviews", "declinedReviews", "removedReviews", "reviewFollowup", "reviewSettings", "reviewPolicy":
 		rev, err := r.productReviews(ctx, v, account, s, selection, siteText(args, "after"), search)
 		if err != nil {
 			return nil, err

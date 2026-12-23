@@ -291,3 +291,91 @@ func ReviewExport(ctx context.Context, c Call, siteID string) (string, map[strin
 	}
 	return document, map[string]any{"siteId": r.site, "reviews": len(held.Reviews), "decisions": len(held.Decisions)}, nil
 }
+
+// personType is the canonical prefix of a person's id.
+const personType = "v1:identity:user:"
+
+// ReviewSettingsInput is at most one change to a store's review policy:
+// whether its published reviews show, on or off, or the person who approves
+// removals, by their id or "me" for the caller. None only reads it.
+type ReviewSettingsInput struct{ Display, Approver string }
+
+// ReviewSettings makes that change, when it is one, and shows the store's
+// policy and what its reviews are ready for, as the instance holds them then.
+func ReviewSettings(ctx context.Context, c Call, siteID string, in ReviewSettingsInput) (map[string]any, error) {
+	if in.Display != "" && in.Approver != "" {
+		return nil, errors.New("change the display or the approver, one at a time")
+	}
+	person := in.Approver
+	if person != "" && person != "me" {
+		if person = bareIn(personType, person); person == "" {
+			return nil, errors.New("expected a person's ID, or me")
+		}
+	}
+	// Each change with the section that offers it. The display turns off from
+	// the section it always has.
+	section, operation := "reviewPolicy", ""
+	switch {
+	case in.Display == "on":
+		operation = "showReviews"
+	case in.Display == "off":
+		section, operation = "reviewSettings", "hideReviews"
+	case in.Display != "":
+		return nil, errors.New("expected the display on or off")
+	case person != "":
+		operation = "setApprover"
+	}
+	r, err := openReviews(ctx, c, siteID)
+	if err != nil {
+		return nil, err
+	}
+	var more map[string]any
+	if person == "me" {
+		me, err := single(ctx, c, "query currentUser", nil)
+		if err != nil {
+			return nil, err
+		}
+		person = bareIn(personType, col(me, "id"))
+	}
+	if person != "" {
+		more = map[string]any{"entry": person}
+	}
+	if operation != "" {
+		page, err := r.page(ctx, section, nil)
+		if err != nil {
+			return nil, err
+		}
+		// A display that is as asked needs no change, and is offered none.
+		if in.Display == "" || in.Display != displayOf(page) {
+			if !offers(page, operation) {
+				return nil, errors.New("that change is not open to you: the store's named approver shows and hides the reviews, and that person or the organization's owner names the approver. Both need the reviews and publish parts, and the instance's changes turned on")
+			}
+			if _, err := r.apply(ctx, section, "", operation, col(page, "revision"), more); err != nil {
+				if operation == "setApprover" {
+					return nil, fmt.Errorf("the approver was not named. They have to be a member of the organization with the reviews and publish parts, and nobody who runs the instance: %w", err)
+				}
+				return nil, err
+			}
+		}
+	}
+	policy, err := r.page(ctx, "reviewPolicy", nil)
+	if err != nil {
+		return nil, err
+	}
+	readiness, err := r.page(ctx, "reviewSettings", nil)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"siteId": r.site, "policy": labelled(policy["facts"], false), "readiness": labelled(readiness["facts"], false)}, nil
+}
+
+// displayOf is a page's public display as review-settings takes it, or "" for
+// a page that does not say.
+func displayOf(page map[string]any) string {
+	for _, fact := range labelled(page["facts"], false) {
+		if fact["label"] == "Public display" {
+			return map[any]string{"Off": "off", "Enabled for published reviews": "on"}[fact["note"]]
+		}
+	}
+	return ""
+}

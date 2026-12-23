@@ -43,9 +43,14 @@ CREATE OR REPLACE TRIGGER deployables_review_recheck BEFORE UPDATE ON deployable
 CREATE TABLE IF NOT EXISTS deployables_review_policy_changes (
  sequence_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
  account_id text NOT NULL, site_id text NOT NULL, store_id text NOT NULL,
- actor text NOT NULL, action text NOT NULL CHECK (action='hideReviews'),
+ actor text NOT NULL, action text NOT NULL,
  at timestamptz NOT NULL DEFAULT now()
 );
+-- The person an approver change names. An instance set up before it kept one.
+ALTER TABLE deployables_review_policy_changes ADD COLUMN IF NOT EXISTS subject text NOT NULL DEFAULT '';
+ALTER TABLE deployables_review_policy_changes DROP CONSTRAINT IF EXISTS deployables_review_policy_changes_action_check;
+ALTER TABLE deployables_review_policy_changes ADD CONSTRAINT deployables_review_policy_changes_action_check
+ CHECK (action IN ('hideReviews','showReviews','setApprover'));
 CREATE INDEX IF NOT EXISTS deployables_review_policy_history ON deployables_review_policy_changes(account_id,site_id,store_id,sequence_id DESC);
 
 -- A trusted order source can insert one verified request for each paid line.

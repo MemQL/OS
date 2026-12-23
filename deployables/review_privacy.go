@@ -56,7 +56,7 @@ func (p reviewPrivacy) export(ctx context.Context, db *sql.DB) (string, error) {
 		{"reviews", "SELECT review_id,product,author,title,body,rating,submitted,revision,version,state FROM deployables_reviews WHERE " + reviewScope + " ORDER BY review_id"},
 		{"decisions", "SELECT review_id,revision,version,actor,action,reason,at FROM deployables_review_decisions WHERE " + reviewScope + " ORDER BY sequence_id"},
 		{"requests", "SELECT product,verified,issued_at,submitted_at,review_id FROM deployables_review_requests WHERE " + reviewScope + " ORDER BY issued_at,product,review_id"},
-		{"displayChanges", "SELECT actor,action,at FROM deployables_review_policy_changes WHERE " + reviewScope + " ORDER BY sequence_id"},
+		{"displayChanges", "SELECT actor,action,subject,at FROM deployables_review_policy_changes WHERE " + reviewScope + " ORDER BY sequence_id"},
 	} {
 		rows, e := tx.QueryContext(ctx, "SELECT row_to_json(projected) FROM ("+group.query+") AS projected", p.account, p.site, p.store)
 		if e != nil {

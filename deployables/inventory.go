@@ -36,6 +36,7 @@ type inventoryReader struct {
 	reviews        *sql.DB
 	moderator      string
 	recheckReview  func(context.Context, map[string]any, string, bool) error
+	approves       func(ctx context.Context, person string) error // judges a store's approver
 	applications   func(context.Context, string, string, string, string) ([]map[string]any, string, error)
 	history        func(context.Context, string, string) ([]map[string]any, string, error)
 	owner          bool // of the account
@@ -514,6 +515,7 @@ func (p *publisher) inventoryFor(ctx context.Context, account, user string, memb
 			r.moderator = memql.BareShortId(user)
 			if e, ok := p.engine.(*memql.MemQLEngine); ok {
 				r.recheckReview = r.reviewWriteCheck(e, account, user)
+				r.approves = func(ctx context.Context, person string) error { return p.approvesReviews(ctx, e, account, person) }
 			}
 		}
 	}

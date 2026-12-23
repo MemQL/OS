@@ -58,6 +58,7 @@ const usage = `os-deploy COMMAND [OPTIONS]
   review --site ID --id ID
   review-decide --site ID --id ID --revision REVISION --decision publish|decline|ask-to-fix|concern|remove|resolve [--reason REASON]
   review-log --site ID [--search TEXT] [--after CURSOR | --entry ID]
+  review-settings --site ID [--display on|off | --approver ID|me]
   review-export --site ID --file FILE
   review-erase --site ID --id ID --revision REVISION
   email-apply --account ID --dir DIR
@@ -143,6 +144,11 @@ for follow-up, leave it as it is until resolve closes them. Nobody is written
 to. A person of the store's own organization decides, never an operator of the
 instance, and only the store's named approver removes, exports or erases.
 Review-log lists the decisions, newest first; --entry shows one and who took it.
+Review-settings shows a store's review policy and what its reviews are ready
+for. --approver names the one person who may remove a review: the owner of the
+organization names the first one, or replaces one, and an approver may name the
+next. --display on or off, for that approver, shows or hides every published
+review on the website; they are hidden until it is turned on.
 Review-export saves the store's reviews, decisions and request dates to a new
 file only you can read. Review-erase removes the writer's name and words from a
 review for good, withdraws it and closes its link: only once the writer's own
@@ -196,7 +202,7 @@ var commands = map[string]specification{
 	"email-feedback": {"account subscription topic", ""}, "email-feedback-clear": {"", ""},
 	"wholesale-applications": {"site store", "limit"}, "wholesale-application": {"id", "reveal"},
 	"reviews": {"site", "state search after"}, "review": {"site id", ""}, "review-decide": {"site id revision decision", "reason"},
-	"review-log": {"site", "search after entry"}, "review-export": {"site file", ""}, "review-erase": {"site id revision", ""},
+	"review-settings": {"site", "display approver"}, "review-log": {"site", "search after entry"}, "review-export": {"site file", ""}, "review-erase": {"site id revision", ""},
 	"email-apply": {"account dir", ""}, "email-journey": {"id state", ""}, "email-retry": {"journey", "enrollment"}, "email-status": {"account", ""},
 	"email-link-key": {"", ""},
 	"email-links":    {"account site hostname", ""},
@@ -287,6 +293,9 @@ func parseCommand(args []string) (command, error) {
 		return command{}, invalid
 	}
 	if c.name == "review-decide" && !contains(deploycmd.ReviewDecisions(), c.values["decision"]) {
+		return command{}, invalid
+	}
+	if display := c.values["display"]; c.name == "review-settings" && display != "" && (display != "on" && display != "off" || c.values["approver"] != "") {
 		return command{}, invalid
 	}
 	if c.name == "review-log" && c.values["entry"] != "" && (c.values["search"] != "" || c.values["after"] != "") {
@@ -473,6 +482,8 @@ func (c command) perform(ctx context.Context, call deploycmd.Call, secret string
 		return deploycmd.ReviewDecide(ctx, call, v["site"], v["id"], v["revision"], "erase", "")
 	case "review-log":
 		return deploycmd.ReviewLog(ctx, call, v["site"], v["search"], v["after"], v["entry"])
+	case "review-settings":
+		return deploycmd.ReviewSettings(ctx, call, v["site"], deploycmd.ReviewSettingsInput{Display: v["display"], Approver: v["approver"]})
 	case "review-export":
 		return exportReviews(ctx, call, v["site"], v["file"])
 	case "email-apply":

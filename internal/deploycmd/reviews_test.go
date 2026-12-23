@@ -245,3 +245,66 @@ func TestReviewExport(t *testing.T) {
 		t.Fatalf("err %v, calls %v", err, seen)
 	}
 }
+
+// The settings are read from the store's policy and readiness, changed one at a
+// time through the operation the server offers, and reported as they are held
+// afterwards.
+func TestReviewSettings(t *testing.T) {
+	policy := func(display string, offered ...any) map[string]any {
+		return map[string]any{"id": "s1", "section": "reviewPolicy", "revision": readRevision,
+			"facts": []any{shown("0", "Public display", display), shown("1", "Removal approver", "person-1")}, "records": offered}
+	}
+	const on, off = "Enabled for published reviews", "Off"
+	show, name := shown("showReviews", "Show published reviews", ""), shown("setApprover", "Name the removal approver", "")
+	readBoth := []recorded{sectionRead("reviewPolicy", "", ""), sectionRead("reviewSettings", "", "")}
+	change := func(section, operation, entry string) recorded {
+		args := map[string]any{"accountId": "shop", "siteId": "s1", "section": section, "operation": operation, "revision": readRevision}
+		if entry != "" {
+			args["entry"] = entry
+		}
+		return recorded{"builtin deployableChange", args}
+	}
+	for title, tc := range map[string]struct {
+		in    ReviewSettingsInput
+		pages []map[string]any
+		want  []recorded
+	}{
+		"read": {ReviewSettingsInput{}, []map[string]any{policy(off), reviewSettingsPage(off)}, readBoth},
+		"show": {ReviewSettingsInput{Display: "on"}, []map[string]any{policy(off, show, name), policy(on), reviewSettingsPage(on)},
+			append([]recorded{sectionRead("reviewPolicy", "", ""), change("reviewPolicy", "showReviews", "")}, readBoth...)},
+		"hide": {ReviewSettingsInput{Display: "off"}, []map[string]any{reviewSettingsPage(on, shown("hideReviews", "", "")), policy(off), reviewSettingsPage(off)},
+			append([]recorded{sectionRead("reviewSettings", "", ""), change("reviewSettings", "hideReviews", "")}, readBoth...)},
+		"shown already": {ReviewSettingsInput{Display: "on"}, []map[string]any{policy(on, name), policy(on), reviewSettingsPage(on)},
+			append([]recorded{sectionRead("reviewPolicy", "", "")}, readBoth...)},
+		"an approver": {ReviewSettingsInput{Approver: "v1:identity:user:person-2"}, []map[string]any{policy(off, name), policy(off), reviewSettingsPage(off)},
+			append([]recorded{sectionRead("reviewPolicy", "", ""), change("reviewPolicy", "setApprover", "person-2")}, readBoth...)},
+		"the caller": {ReviewSettingsInput{Approver: "me"}, []map[string]any{policy(off, name), policy(off), reviewSettingsPage(off)},
+			append([]recorded{{"query currentUser", nil}, sectionRead("reviewPolicy", "", ""), change("reviewPolicy", "setApprover", "person-1")}, readBoth...)},
+	} {
+		var seen []recorded
+		out, err := ReviewSettings(context.Background(), reviewInstance(&seen, tc.pages...), "s1", tc.in)
+		if err != nil {
+			t.Errorf("%s: %v", title, err)
+			continue
+		}
+		if want := append([]recorded{siteRead}, tc.want...); !reflect.DeepEqual(seen, want) {
+			t.Errorf("%s: called %v, want %v", title, seen, want)
+		}
+		if facts, _ := out["policy"].([]map[string]any); out["siteId"] != "s1" || len(facts) != 2 || facts[1]["note"] != "person-1" || len(out["readiness"].([]map[string]any)) != 2 {
+			t.Errorf("%s: answered %v", title, out)
+		}
+	}
+	var seen []recorded
+	for _, in := range []ReviewSettingsInput{{Display: "on"}, {Approver: "person-2"}} {
+		seen = nil
+		if _, err := ReviewSettings(context.Background(), reviewInstance(&seen, policy(off)), "s1", in); err == nil || !strings.Contains(err.Error(), "not open to you") || len(seen) != 2 {
+			t.Errorf("%v: err %v, calls %v", in, err, seen)
+		}
+	}
+	for _, in := range []ReviewSettingsInput{{Display: "maybe"}, {Approver: "a/b"}, {Display: "on", Approver: "person-2"}} {
+		seen = nil
+		if _, err := ReviewSettings(context.Background(), reviewInstance(&seen, policy(off)), "s1", in); err == nil || len(seen) != 0 {
+			t.Errorf("%v: err %v, calls %v", in, err, seen)
+		}
+	}
+}

@@ -32,26 +32,12 @@ func (r inventoryReader) reviewWriteCheck(e *memql.MemQLEngine, account, user st
 		ctx, failures := e.OrganizationReadContext(memql.ContextWithFreshRead(ctx))
 		defer func() { err = cmp.Or(discovery.Unread(ctx, failures), err) }()
 		person, err := auth.RequirePersonSession(ctx)
-		ac, ok := auth.AccessFromContext(ctx)
-		if err != nil || person != user || !ok || ac == nil || auth.IsClusterOperator(ac.Role) || r.moderator == "" || r.moderator != memql.BareShortId(person) ||
+		if err != nil || person != user || r.moderator == "" || r.moderator != memql.BareShortId(person) ||
 			os.Getenv("MEMQL_GENERATED_CHANGES") != "on" || os.Getenv("MEMQL_PRODUCT_REVIEWS") != "on" {
 			return inventoryDenied
 		}
-		memberships, err := e.PersonAccounts(ctx, user)
-		if err != nil {
+		if err := reviewStanding(ctx, e, account, user, hide); err != nil {
 			return err
-		}
-		member := false
-		for _, m := range memberships {
-			if "v1:accounts:account:"+m.AccountID == account {
-				member = true
-				break
-			}
-		}
-		if !member || !e.MayAccessAccountContent(ctx, account) || !e.OrganizationCapable(ctx, account, "read", "app:deployables") ||
-			!e.OrganizationCapable(ctx, account, "read", "data") || !e.OrganizationCapable(ctx, account, "update", "data") ||
-			!e.OrganizationCapable(ctx, account, "execute", partPrefix+"reviews") || hide && !e.OrganizationCapable(ctx, account, "execute", partPrefix+"publish") {
-			return inventoryDenied
 		}
 		fresh, err := r.site(ctx, account, memql.BareShortId(siteText(site, "id")))
 		if err != nil {
@@ -100,7 +86,7 @@ func (r inventoryReader) reviewSettings(ctx context.Context, v *operationPage, s
 	v.fact("Review requests", "This screen sends no invitations, reminders or correction emails.")
 	v.fact("Decision reasons", "Select a listed reason for a decline, correction or removal. A low rating alone is never a reason.")
 	var hiddenAt time.Time
-	err = db.QueryRowContext(ctx, "SELECT at FROM deployables_review_policy_changes WHERE "+reviewScope+" ORDER BY sequence_id DESC LIMIT 1", f.account, f.site, f.store).Scan(&hiddenAt)
+	err = db.QueryRowContext(ctx, "SELECT at FROM deployables_review_policy_changes WHERE "+reviewScope+" AND action='hideReviews' ORDER BY sequence_id DESC LIMIT 1", f.account, f.site, f.store).Scan(&hiddenAt)
 	if err == nil {
 		v.fact("Last display pause", hiddenAt.UTC().Format(time.RFC3339))
 	} else if !errors.Is(err, sql.ErrNoRows) {

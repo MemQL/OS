@@ -112,6 +112,13 @@ func (r inventoryReader) productReviews(ctx context.Context, v *operationPage, a
 		current, err := r.reviewSettings(ctx, v, site, filter, display, approver, policyVersion)
 		return append(rev, current...), err
 	}
+	if v.Section == "reviewPolicy" {
+		if id != "" || after != "" || search != "" {
+			return nil, inventoryDenied
+		}
+		r.reviewPolicy(v, site, filter, display, approver, policyVersion)
+		return rev, nil
+	}
 	if v.Section == "reviewWork" && id == "" {
 		return rev, reviewWork(ctx, db, v, filter, after)
 	}
