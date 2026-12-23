@@ -8,8 +8,10 @@
 // the fields the store's application takes beyond its own (package fields);
 // the fields the store seals are written as ciphertext, and an owner opens one
 // at a time with the reveal builtin. Where a store names an address for its
-// team, the schedule tells that team of each new application, by email. Only
-// these builtins write the app's rows.
+// team, the schedule tells that team of each new application, by email. It
+// writes to applicants and buyers too, with the organization's own templates;
+// they read the terms, accept them and read the price sheet through the private
+// links of those emails. Only these builtins write the app's rows.
 package wholesale
 
 import (
@@ -23,6 +25,7 @@ import (
 	"github.com/MemQL/Engine/app"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/Engine/dsl"
+	"github.com/MemQL/OS/campaigns"
 	"github.com/MemQL/OS/deployables/shopper"
 	"github.com/MemQL/OS/email"
 	"github.com/MemQL/OS/wholesale/decisions"
@@ -59,6 +62,9 @@ type Provider struct {
 	// mail is the instance's email app, which the notices to a store's team go
 	// out through. The wiring sets it, before the node runs a schedule.
 	mail mailer
+	// siteHost answers where a link to an organization's site opens, or why
+	// nowhere (campaigns.Worker.SiteLinkHost). The wiring sets it too.
+	siteHost func(ctx context.Context, account, siteID string) (host, refused string, err error)
 	// lastTurn is the store that had the last turn, and the next pass begins behind
 	// it (tellOne). One pass runs at a time on a node. "" on one that has started.
 	lastTurn string
@@ -71,7 +77,8 @@ type Provider struct {
 
 func init() {
 	dsl.RegisterTree(Domain, tree)
-	for _, concept := range []string{applicationConcept, settingsConcept, teamConcept, noticeConcept, decisions.Concept, program.Concept} {
+	for _, concept := range []string{applicationConcept, settingsConcept, teamConcept, noticeConcept, decisions.Concept, program.Concept,
+		emailsConcept, applicantEmailConcept, linkConcept} {
 		memql.RegisterOrganizationOwned(concept, "app:wholesale")
 		memql.RegisterWriteGuard(concept, guardWrite)
 	}
@@ -95,7 +102,11 @@ func init() {
 		if !ok {
 			return errors.New("wholesale: the email app, which a store's team is told through, is unavailable")
 		}
-		provider.mail = mail
+		campaigns, ok := w.Plugin("campaigns").(*campaigns.Worker)
+		if !ok {
+			return errors.New("wholesale: the campaigns app, which knows where an organization's links open, is unavailable")
+		}
+		provider.mail, provider.siteHost = mail, campaigns.SiteLinkHost
 		return nil
 	})
 }
@@ -126,5 +137,11 @@ func (p *Provider) Capabilities() []memql.IntegrationCapability {
 		{Name: "setWholesaleTeam", Handler: p.setTeam},
 		{Name: "revealApplicationField", Handler: p.revealApplicationField},
 		{Name: "notifyTeam", Handler: p.notifyTeam},
+		{Name: "setWholesaleEmails", Handler: p.setEmails},
+		{Name: "sendApplicantEmail", Handler: p.sendEmail},
+		{Name: "mailApplicants", Handler: p.mailApplicants},
+		{Name: "readTerms", Handler: p.readTerms},
+		{Name: "acceptTerms", Handler: p.acceptTerms},
+		{Name: "readPriceSheet", Handler: p.readPriceSheet},
 	}
 }

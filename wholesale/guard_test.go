@@ -112,8 +112,8 @@ func TestEveryConceptIsGuardedAndOwnedByAnOrganization(t *testing.T) {
 			t.Errorf("%s has no organization boundary", concept)
 		}
 	}
-	if found != 6 {
-		t.Errorf("the app declares %d record types, want 6", found)
+	if found != 9 {
+		t.Errorf("the app declares %d record types, want 9", found)
 	}
 }
 

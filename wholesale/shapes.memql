@@ -139,3 +139,51 @@ shape wholesaleProgramEvent wholesaleProgramRecord {
   clientAddress
   userAgent
 }
+
+@description("What a store's applicants are written with, whole.")
+@row
+shape wholesaleEmails wholesaleEmailsFull {
+  row.id
+  ownerUserId
+  storeId
+  siteId
+  accountId
+  senderId
+  statement
+  emails
+  row.createdAt
+}
+
+@description("An email to an applicant, whole.")
+@row
+shape applicantEmail applicantEmailFull {
+  row.id
+  ownerUserId
+  accountId
+  siteId
+  storeId
+  applicationId
+  kind
+  attempt
+  requestedBy
+  dueAt
+  status
+  reason
+  statusAt
+  sentAt
+  nextLookAt
+  row.createdAt
+}
+
+@description("A private link, whole: its digest, never its token.")
+@row
+shape applicantLink applicantLinkFull {
+  row.id
+  siteId
+  storeId
+  applicationId
+  kind
+  attempt
+  issuedAt
+  expiresAt
+}

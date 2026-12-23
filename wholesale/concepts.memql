@@ -110,3 +110,54 @@ concept wholesaleProgramEvent {
   clientAddress string @description("The network address the acceptance came from, as the server saw it.")
   userAgent string @description("What the browser said it was.")
 }
+
+@description("What a store's applicants and buyers are written with, by email: the sender, the organization's template for each email and the statement an applicant accepts. One row per store, at the store's bare id, once somebody has chosen; without it nobody is written to. It is apart from the store's settings for the reason the team's is.")
+@serverWritten
+@rowAuthz(owner="ownerUserId", clusterOwner, account="accountId")
+@belongsTo(account, stated)
+concept wholesaleEmails {
+  ownerUserId  string!   @description("The owner of the store's settings; canonical.")
+  storeId      string!   @description("The store; bare.")
+  siteId       string!   @description("The site the links of the emails open on; bare.")
+  accountId    string!   @description("The account of the store's settings, which the emails go out for; canonical.")
+  senderId     string    @description("The sending identity the emails go out as, an active one of this account; bare. Empty: no email goes.")
+  statement    string    @description("The sentence an applicant accepts, shown beneath the terms and the MAP policy.")
+  emails       []object  @description("[{kind: 'terms'|'approved'|'rejected'|'revoked', templateId, since}]: the emails that go out by themselves, each with its template, bare, and from when on. A kind that is not here is not sent.")
+}
+
+@description("One email to an applicant or a buyer: the terms to accept, or what became of the application. What became of the email is kept as a notice to the team is. It holds no address, no link and nothing the applicant typed.")
+@serverWritten
+@rowAuthz(owner="ownerUserId", clusterOwner, account="accountId")
+@belongsTo(account, stated)
+concept applicantEmail {
+  ownerUserId    string!    @description("The application's owner; canonical.")
+  accountId      string!    @description("The store's account, which the email goes out for; canonical.")
+  siteId         string!    @description("The site the application was posted on; bare.")
+  storeId        string!    @description("The store applied to; bare.")
+  applicationId  string!    @description("The application; bare. The email's own id is this one followed by - and its kind.")
+  kind           enum("terms", "approved", "rejected", "revoked")!  @description("terms: the link to the terms and the MAP policy. approved: the link to the price sheet, once access was verified in the store. rejected: the application was rejected. revoked: the buyer was removed, once that was verified in the store.")
+  attempt        int!       @description("How many times it was asked for: 1, and one more each time a person has it sent again, which ends the links of the ones before.")
+  requestedBy    string     @description("The person who had it sent; canonical. Empty: it went by itself.")
+  dueAt          datetime!  @description("When it was first due, or asked for.")
+  status         enum("held", "unknown", "sent", "delivered", "undelivered", "unreported", "unconfirmed", "notNeeded", "suppressed")!  @description("As a notice's (applicationNotice). notNeeded: it was no longer due when its turn came, or a person of the store had written already. suppressed: the address bounced, complained or was blocked, and nothing goes to it.")
+  reason         string     @description("Why, as a notice's. For held also: asked (it waits for its turn), template (its template cannot be sent as it is) and site (the site is not live).")
+  statusAt       datetime!  @description("Since when it has this status.")
+  sentAt         datetime   @description("When Azure last took the email.")
+  nextLookAt     datetime   @description("When it is looked at again, while it is held, unknown or sent.")
+}
+
+@description("A private link that was put in an email to an applicant or a buyer, at the SHA-256 of its token, in hex. The token itself is in the email alone. It opens while its attempt is the email's latest.")
+@serverWritten
+@rowAuthz(owner="ownerUserId", clusterOwner, account="accountId")
+@belongsTo(account, stated)
+concept applicantLink {
+  ownerUserId    string!    @description("The application's owner; canonical.")
+  accountId      string!    @description("The store's account; canonical.")
+  siteId         string!    @description("The site it opens on; bare.")
+  storeId        string!    @description("The store; bare.")
+  applicationId  string!    @description("The application; bare.")
+  kind           enum("terms", "approved")!  @description("What it opens: the terms, or the price sheet of an approved buyer.")
+  attempt        int!       @description("The attempt of the email it was put in.")
+  issuedAt       datetime!  @description("When it was made.")
+  expiresAt      datetime   @description("When it stops opening. A price sheet's never does by itself.")
+}

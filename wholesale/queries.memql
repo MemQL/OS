@@ -262,3 +262,93 @@ query wholesaleProgramEvent wholesaleProgramEvidence {
   paginate 401
   shape wholesaleProgramRecord
 }
+
+// ---- the emails to a store's applicants and buyers ----
+
+@description("What a store's applicants are written with, by the store's bare id.")
+@unbounded("emails by id -- bounded to a single row (id is the row's own primary key)")
+@actor
+@cache(0)
+query wholesaleEmails wholesaleEmailsById {
+  args {
+    emailsId  string!
+  }
+  filter  row => row.id == args.emailsId
+  shape   wholesaleEmailsFull
+}
+
+@description("The emails with these ids: what became of each email of one application, or which applications of one page have one.")
+@unbounded("bounded by the ids the caller names, each a row's own primary key")
+@actor
+@cache(0)
+query applicantEmail applicantEmailsByIds {
+  args {
+    emailIds  []string!
+  }
+  filter  row => row.id in args.emailIds
+  shape   applicantEmailFull
+}
+
+@description("What every store's applicants are written with.")
+@actor
+@serverOnly
+@cache(0)
+query wholesaleEmails wholesaleEmailsOfAllStores {
+  filter    row => actor.isClusterOwner == true
+  sort      "storeId", "asc"
+  paginate  50
+  shape     wholesaleEmailsFull
+}
+
+@description("Every store's emails to applicants that wait for their turn, or are held back, the longest due first.")
+@actor
+@serverOnly
+@cache(0)
+query applicantEmail applicantEmailsHeld {
+  filter    row => actor.isClusterOwner == true && row.status == "held"
+  sort      "nextLookAt", "asc", "row.createdAt", "asc"
+  paginate  50
+  shape     applicantEmailFull
+}
+
+@description("The emails to applicants that went out, or may have, and whose time to be looked at has come, the longest due first.")
+@actor
+@serverOnly
+@cache(0)
+query applicantEmail applicantEmailsDue {
+  args {
+    dueBefore  datetime!
+  }
+  filter    row => actor.isClusterOwner == true && row.status in ["unknown", "sent"] && row.nextLookAt <= args.dueBefore
+  sort      "nextLookAt", "asc"
+  paginate  50
+  shape     applicantEmailFull
+}
+
+@description("What was decided for a store, or checked in it, from a time on, the oldest first: whose email may be due.")
+@actor
+@serverOnly
+@cache(0)
+query applicationDecision applicationDecisionsSince {
+  args {
+    storeId  string!
+    since    datetime!
+  }
+  filter    row => actor.isClusterOwner == true && row.storeId == args.storeId && row.decidedAt >= args.since
+  sort      "decidedAt", "asc", "row.createdAt", "asc"
+  paginate  50
+  shape     applicationDecisionFull
+}
+
+@description("One private link, by the digest of its token.")
+@unbounded("link by id -- bounded to a single row (id is the row's own primary key)")
+@actor
+@serverOnly
+@cache(0)
+query applicantLink applicantLinkById {
+  args {
+    linkId  string!
+  }
+  filter  row => actor.isClusterOwner == true && row.id == args.linkId
+  shape   applicantLinkFull
+}

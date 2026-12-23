@@ -47,7 +47,7 @@ func guardWrite(ctx context.Context, w *memql.GuardedWrite) error {
 		return denied
 	}
 	switch w.Concept {
-	case applicationConcept, decisions.Concept, program.Concept:
+	case applicationConcept, decisions.Concept, program.Concept, linkConcept:
 		if w.Prior != nil {
 			return errWrittenOnce
 		}

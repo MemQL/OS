@@ -7,3 +7,12 @@
 automation notifyWholesaleTeam {
   told := builtin wholesaleNotifyTeam()
 }
+
+/// Write to the stores' applicants and buyers, one email a pass at most: in the minutes between those
+/// of the teams' notices, so the two together take sixty an hour of what Azure lets an instance
+/// send. As safe as that pass when the lease moves.
+@trigger(schedule="0 1-59/2 * * * *", node="workbench", lease="wholesale-applicants")
+@mode(single)
+automation mailWholesaleApplicants {
+  mailed := builtin wholesaleMailApplicants()
+}
