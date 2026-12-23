@@ -25,6 +25,8 @@ func TestReviewCommandsParse(t *testing.T) {
 		{"review-erase", "--site", "s", "--id", "r"}, {"review-export", "--site", "s"},
 		{"review-settings"}, {"review-settings", "--site", "s", "--display", "maybe"},
 		{"review-settings", "--site", "s", "--display", "on", "--approver", "me"},
+		{"review-settings", "--site", "s", "--invite", "21"}, {"review-settings", "--site", "s", "--template", "t", "--sender", "n"},
+		{"review-settings", "--site", "s", "--invite", "off", "--display", "on"},
 		{"review-log", "--site", "s", "--entry", "7", "--search", "soap"}, {"review-log", "--site", "s", "--entry", "7", "--after", "c"},
 	} {
 		if _, err := parseCommand(args); err == nil {
@@ -37,6 +39,7 @@ func TestReviewCommandsParse(t *testing.T) {
 		{"review-erase", "--site", "s", "--id", "r", "--revision", testRevision}, {"review-log", "--site", "s", "--entry", "7"},
 		{"review-export", "--site", "s", "--file", "reviews.json"}, {"review-settings", "--site", "s"},
 		{"review-settings", "--site", "s", "--display", "off"}, {"review-settings", "--site", "s", "--approver", "me"},
+		{"review-settings", "--site", "s", "--invite", "21", "--template", "t", "--sender", "n"}, {"review-settings", "--site", "s", "--invite", "off"},
 	} {
 		if _, err := parseCommand(args); err != nil {
 			t.Errorf("%v: %v", args, err)

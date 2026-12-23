@@ -271,4 +271,6 @@ func TestReviewCommandsLive(t *testing.T) {
 		changes != "setApprover:"+id+" showReviews: hideReviews: showReviews:" {
 		t.Fatalf("the policy's log holds %q, %v", changes, err)
 	}
+
+	checkReviewInvitations(t, ctx, db, key, public, site, host, id, head, operator, run)
 }

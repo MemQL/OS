@@ -58,7 +58,7 @@ const usage = `os-deploy COMMAND [OPTIONS]
   review --site ID --id ID
   review-decide --site ID --id ID --revision REVISION --decision publish|decline|ask-to-fix|concern|remove|resolve [--reason REASON]
   review-log --site ID [--search TEXT] [--after CURSOR | --entry ID]
-  review-settings --site ID [--display on|off | --approver ID|me]
+  review-settings --site ID [--display on|off | --approver ID|me | --invite DAYS --template ID --sender ID | --invite off]
   review-export --site ID --file FILE
   review-erase --site ID --id ID --revision REVISION
   email-apply --account ID --dir DIR
@@ -202,7 +202,7 @@ var commands = map[string]specification{
 	"email-feedback": {"account subscription topic", ""}, "email-feedback-clear": {"", ""},
 	"wholesale-applications": {"site store", "limit"}, "wholesale-application": {"id", "reveal"},
 	"reviews": {"site", "state search after"}, "review": {"site id", ""}, "review-decide": {"site id revision decision", "reason"},
-	"review-settings": {"site", "display approver"}, "review-log": {"site", "search after entry"}, "review-export": {"site file", ""}, "review-erase": {"site id revision", ""},
+	"review-settings": {"site", "display approver invite template sender"}, "review-log": {"site", "search after entry"}, "review-export": {"site file", ""}, "review-erase": {"site id revision", ""},
 	"email-apply": {"account dir", ""}, "email-journey": {"id state", ""}, "email-retry": {"journey", "enrollment"}, "email-status": {"account", ""},
 	"email-link-key": {"", ""},
 	"email-links":    {"account site hostname", ""},
@@ -295,8 +295,12 @@ func parseCommand(args []string) (command, error) {
 	if c.name == "review-decide" && !contains(deploycmd.ReviewDecisions(), c.values["decision"]) {
 		return command{}, invalid
 	}
-	if display := c.values["display"]; c.name == "review-settings" && display != "" && (display != "on" && display != "off" || c.values["approver"] != "") {
-		return command{}, invalid
+	if v := c.values; c.name == "review-settings" {
+		display, invite, letter := v["display"], v["invite"], v["template"] != "" && v["sender"] != ""
+		if display != "" && (display != "on" && display != "off" || v["approver"] != "") || invite != "" && display+v["approver"] != "" ||
+			(invite != "" && invite != "off") != letter || !letter && v["template"]+v["sender"] != "" {
+			return command{}, invalid
+		}
 	}
 	if c.name == "review-log" && c.values["entry"] != "" && (c.values["search"] != "" || c.values["after"] != "") {
 		return command{}, invalid
@@ -483,7 +487,7 @@ func (c command) perform(ctx context.Context, call deploycmd.Call, secret string
 	case "review-log":
 		return deploycmd.ReviewLog(ctx, call, v["site"], v["search"], v["after"], v["entry"])
 	case "review-settings":
-		return deploycmd.ReviewSettings(ctx, call, v["site"], deploycmd.ReviewSettingsInput{Display: v["display"], Approver: v["approver"]})
+		return deploycmd.ReviewSettings(ctx, call, v["site"], deploycmd.ReviewSettingsInput{Display: v["display"], Approver: v["approver"], Invite: v["invite"], Template: v["template"], Sender: v["sender"]})
 	case "review-export":
 		return exportReviews(ctx, call, v["site"], v["file"])
 	case "email-apply":

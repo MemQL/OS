@@ -256,6 +256,8 @@ func TestReviewSettings(t *testing.T) {
 	}
 	const on, off = "Enabled for published reviews", "Off"
 	show, name := shown("showReviews", "Show published reviews", ""), shown("setApprover", "Name the removal approver", "")
+	start, stop := shown("startInvitations", "Invite buyers to review", ""), shown("stopInvitations", "Stop inviting buyers", "")
+	invite := ReviewSettingsInput{Invite: "21", Template: "v1:campaigns:template:ask", Sender: "news"}
 	readBoth := []recorded{sectionRead("reviewPolicy", "", ""), sectionRead("reviewSettings", "", "")}
 	change := func(section, operation, entry string) recorded {
 		args := map[string]any{"accountId": "shop", "siteId": "s1", "section": section, "operation": operation, "revision": readRevision}
@@ -280,6 +282,10 @@ func TestReviewSettings(t *testing.T) {
 			append([]recorded{sectionRead("reviewPolicy", "", ""), change("reviewPolicy", "setApprover", "person-2")}, readBoth...)},
 		"the caller": {ReviewSettingsInput{Approver: "me"}, []map[string]any{policy(off, name), policy(off), reviewSettingsPage(off)},
 			append([]recorded{{"query currentUser", nil}, sectionRead("reviewPolicy", "", ""), change("reviewPolicy", "setApprover", "person-1")}, readBoth...)},
+		"invite": {invite, []map[string]any{policy(off, start), policy(off), reviewSettingsPage(off)},
+			append([]recorded{sectionRead("reviewPolicy", "", ""), change("reviewPolicy", "startInvitations", "21 ask news")}, readBoth...)},
+		"invite no more": {ReviewSettingsInput{Invite: "off"}, []map[string]any{policy(off, start, stop), policy(off), reviewSettingsPage(off)},
+			append([]recorded{sectionRead("reviewPolicy", "", ""), change("reviewPolicy", "stopInvitations", "")}, readBoth...)},
 	} {
 		var seen []recorded
 		out, err := ReviewSettings(context.Background(), reviewInstance(&seen, tc.pages...), "s1", tc.in)
@@ -295,13 +301,15 @@ func TestReviewSettings(t *testing.T) {
 		}
 	}
 	var seen []recorded
-	for _, in := range []ReviewSettingsInput{{Display: "on"}, {Approver: "person-2"}} {
+	for _, in := range []ReviewSettingsInput{{Display: "on"}, {Approver: "person-2"}, invite, {Invite: "off"}} {
 		seen = nil
 		if _, err := ReviewSettings(context.Background(), reviewInstance(&seen, policy(off)), "s1", in); err == nil || !strings.Contains(err.Error(), "not open to you") || len(seen) != 2 {
 			t.Errorf("%v: err %v, calls %v", in, err, seen)
 		}
 	}
-	for _, in := range []ReviewSettingsInput{{Display: "maybe"}, {Approver: "a/b"}, {Display: "on", Approver: "person-2"}} {
+	for _, in := range []ReviewSettingsInput{{Display: "maybe"}, {Approver: "a/b"}, {Display: "on", Approver: "person-2"},
+		{Invite: "21"}, {Invite: "0", Template: "ask", Sender: "news"}, {Invite: "57", Template: "ask", Sender: "news"}, {Invite: "soon", Template: "ask", Sender: "news"},
+		{Invite: "21", Template: "a/b", Sender: "news"}, {Invite: "off", Template: "ask", Sender: "news"}, {Template: "ask", Sender: "news"}, {Invite: "off", Display: "on"}} {
 		seen = nil
 		if _, err := ReviewSettings(context.Background(), reviewInstance(&seen, policy(off)), "s1", in); err == nil || len(seen) != 0 {
 			t.Errorf("%v: err %v, calls %v", in, err, seen)

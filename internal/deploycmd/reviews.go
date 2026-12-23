@@ -8,6 +8,7 @@ import (
 	"maps"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -297,14 +298,36 @@ const personType = "v1:identity:user:"
 
 // ReviewSettingsInput is at most one change to a store's review policy:
 // whether its published reviews show, on or off, or the person who approves
-// removals, by their id or "me" for the caller. None only reads it.
-type ReviewSettingsInput struct{ Display, Approver string }
+// removals, by their id or "me" for the caller, or the invitations to buyers,
+// off, or the days after the order with the template and the sender. None only
+// reads it.
+type ReviewSettingsInput struct{ Display, Approver, Invite, Template, Sender string }
+
+// inviteEntry is the invitations a change turns on, as the instance takes them.
+func (in ReviewSettingsInput) inviteEntry() (string, error) {
+	if in.Invite == "" || in.Invite == "off" {
+		if in.Template != "" || in.Sender != "" {
+			return "", errors.New("a template and a sender go with the days after the order")
+		}
+		return "", nil
+	}
+	days, err := strconv.Atoi(in.Invite)
+	template, sender := bareIn("v1:campaigns:template:", in.Template), bareIn("v1:campaigns:senderIdentity:", in.Sender)
+	if err != nil || days < 1 || days > 56 || template == "" || sender == "" {
+		return "", errors.New("expected 1 to 56 days after the order, a template's ID and a sender's ID")
+	}
+	return fmt.Sprintf("%d %s %s", days, template, sender), nil
+}
 
 // ReviewSettings makes that change, when it is one, and shows the store's
 // policy and what its reviews are ready for, as the instance holds them then.
 func ReviewSettings(ctx context.Context, c Call, siteID string, in ReviewSettingsInput) (map[string]any, error) {
-	if in.Display != "" && in.Approver != "" {
-		return nil, errors.New("change the display or the approver, one at a time")
+	if in.Display != "" && in.Approver != "" || in.Invite != "" && in.Display+in.Approver != "" {
+		return nil, errors.New("change the display, the approver or the invitations, one at a time")
+	}
+	entry, err := in.inviteEntry()
+	if err != nil {
+		return nil, err
 	}
 	person := in.Approver
 	if person != "" && person != "me" {
@@ -324,12 +347,15 @@ func ReviewSettings(ctx context.Context, c Call, siteID string, in ReviewSetting
 		return nil, errors.New("expected the display on or off")
 	case person != "":
 		operation = "setApprover"
+	case entry != "":
+		operation = "startInvitations"
+	case in.Invite == "off":
+		operation = "stopInvitations"
 	}
 	r, err := openReviews(ctx, c, siteID)
 	if err != nil {
 		return nil, err
 	}
-	var more map[string]any
 	if person == "me" {
 		me, err := single(ctx, c, "query currentUser", nil)
 		if err != nil {
@@ -337,8 +363,9 @@ func ReviewSettings(ctx context.Context, c Call, siteID string, in ReviewSetting
 		}
 		person = bareIn(personType, col(me, "id"))
 	}
-	if person != "" {
-		more = map[string]any{"entry": person}
+	var more map[string]any
+	if entry += person; entry != "" {
+		more = map[string]any{"entry": entry}
 	}
 	if operation != "" {
 		page, err := r.page(ctx, section, nil)
@@ -348,11 +375,14 @@ func ReviewSettings(ctx context.Context, c Call, siteID string, in ReviewSetting
 		// A display that is as asked needs no change, and is offered none.
 		if in.Display == "" || in.Display != displayOf(page) {
 			if !offers(page, operation) {
-				return nil, errors.New("that change is not open to you: the store's named approver shows and hides the reviews, and that person or the organization's owner names the approver. Both need the reviews and publish parts, and the instance's changes turned on")
+				return nil, errors.New("that change is not open to you: the store's named approver shows and hides the reviews, and that person or the organization's owner names the approver. The approver also starts and stops the invitations, which one website of a store sends. Both need the reviews and publish parts, and the instance's changes turned on")
 			}
 			if _, err := r.apply(ctx, section, "", operation, col(page, "revision"), more); err != nil {
 				if operation == "setApprover" {
 					return nil, fmt.Errorf("the approver was not named. They have to be a member of the organization with the reviews and publish parts, and nobody who runs the instance: %w", err)
+				}
+				if operation == "startInvitations" {
+					return nil, fmt.Errorf("the invitations were not turned on. They need an active sender and a published marketing template of this organization, whose text and HTML both carry {{fields.productHandle}} and {{fields.reviewToken}}, the email connection, and the host the organization's email links open on (email-links): %w", err)
 				}
 				return nil, err
 			}
