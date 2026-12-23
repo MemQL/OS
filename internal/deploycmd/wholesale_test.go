@@ -197,7 +197,8 @@ func TestAnInstanceThatKnowsNoTeamStillAnswers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, shown := one["notice"]; shown || one["companyName"] != "Example Co" || one["noticeUnread"] != "unexpected query applicationNoticeById" {
+	if _, shown := one["notice"]; shown || one["companyName"] != "Example Co" || one["noticeUnread"] != "unexpected query applicationNoticeById" ||
+		one["emails"] != nil || one["emailsUnread"] != "unexpected query applicantEmailsByIds" {
 		t.Errorf("the application answered %v", one)
 	}
 }
@@ -335,15 +336,20 @@ func TestWholesaleApplicationRevealsOneField(t *testing.T) {
 		"sealed":   map[string]any{"taxId": "...6789"},
 		"notice":   map[string]any{"status": "undelivered", "reason": "bounced", "statusAt": "2026-12-15T09:31:00.000000000Z", "sentAt": "2026-12-15T09:30:40.000000000Z"},
 		"decision": "Approved", "access": "Check access in the store", "steps": []string{"revoke", "grantVerified", "grantFailed"},
-		"record": []map[string]any{{"what": "Approved", "note": "2026-12-16T10:00:00Z"}}}
+		"record": []map[string]any{{"what": "Approved", "note": "2026-12-16T10:00:00Z"}},
+		"emails": []map[string]any{{"email": "terms", "attempt": float64(2), "status": "delivered", "reason": "", "statusAt": "2026-12-15T10:00:00Z", "sentAt": "2026-12-15T09:59:00Z"}}}
 	read := []recorded{
 		{"query applicationById", map[string]any{"applicationId": "app-1"}},
 		{"query applicationNoticeById", map[string]any{"noticeId": "app-1-received"}},
+		{"query applicantEmailsByIds", map[string]any{"emailIds": []string{"v1:wholesale:applicantEmail:app-1-terms", "v1:wholesale:applicantEmail:app-1-approved",
+			"v1:wholesale:applicantEmail:app-1-rejected", "v1:wholesale:applicantEmail:app-1-revoked"}}},
 		{"builtin deployableSection", appPage("app-1")},
 	}
 	var seen []recorded
 	call := fakeCall(map[string][]map[string]any{"query applicationById": {application("app-1")},
-		"query applicationNoticeById": {noticeRow("app-1", "undelivered", "bounced")}, "builtin deployableSection": {approvedPage()}}, &seen)
+		"query applicationNoticeById": {noticeRow("app-1", "undelivered", "bounced")}, "builtin deployableSection": {approvedPage()},
+		"query applicantEmailsByIds": {{"id": "v1:wholesale:applicantEmail:app-1-terms", "kind": "terms", "attempt": float64(2), "requestedBy": "v1:identity:user:u1",
+			"status": "delivered", "statusAt": "2026-12-15T10:00:00Z", "sentAt": "2026-12-15T09:59:00Z"}}}, &seen)
 	out, err := WholesaleApplication(context.Background(), call, "v1:wholesale:application:app-1", "")
 	if err != nil {
 		t.Fatal(err)
@@ -356,6 +362,7 @@ func TestWholesaleApplicationRevealsOneField(t *testing.T) {
 	call = fakeCall(map[string][]map[string]any{
 		"query applicationById":       {application("app-1")},
 		"query applicationNoticeById": nil,
+		"query applicantEmailsByIds":  nil,
 		"builtin deployableSection":   {approvedPage()},
 		"builtin wholesaleRevealApplicationField": {{"id": "wholesale:field:revealed@x", "concept": "wholesale:field:revealed",
 			"applicationId": "app-1", "field": "taxId", "value": "revealed-value"}},

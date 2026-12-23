@@ -52,7 +52,7 @@ func TestAnApplicationIsShownWithoutItsPage(t *testing.T) {
 		switch op {
 		case "query applicationById":
 			return []map[string]any{application("app-1")}, nil
-		case "query applicationNoticeById":
+		case "query applicationNoticeById", "query applicantEmailsByIds":
 			return nil, nil
 		}
 		return nil, errors.New("refused")
@@ -243,7 +243,7 @@ func TestTheWorkListAndTheExportReadEveryPage(t *testing.T) {
 			return []row{boundSite("store-live", "")}, nil
 		case "query applicationById":
 			return []row{application(args["applicationId"].(string))}, nil
-		case "query applicationNoticeById":
+		case "query applicationNoticeById", "query applicantEmailsByIds":
 			return nil, nil
 		case "builtin deployableSection":
 			if args["selection"] != nil {

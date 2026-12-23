@@ -162,9 +162,10 @@ func WholesaleApplications(ctx context.Context, c Call, siteID, storeID string, 
 	return out, nil
 }
 
-// WholesaleApplication shows one application, its notice, its store and, from
-// its page, the decision, the buyer's access, the steps open to the caller and
-// the record. What cannot be read says why, in noticeUnread or reviewUnread.
+// WholesaleApplication shows one application, its notice, the emails to the
+// applicant, its store and, from its page, the decision, the buyer's access, the
+// steps open to the caller and the record. What cannot be read says why, in
+// noticeUnread, emailsUnread or reviewUnread.
 // With reveal, it also reveals that one sealed field through the reveal builtin,
 // which records who asked.
 func WholesaleApplication(ctx context.Context, c Call, applicationID, reveal string) (map[string]any, error) {
@@ -180,6 +181,11 @@ func WholesaleApplication(ctx context.Context, c Call, applicationID, reveal str
 		out["noticeUnread"] = err.Error()
 	} else {
 		out["notice"] = shownNotice(notice)
+	}
+	if emails, err := applicantEmails(ctx, c, id); err != nil {
+		out["emailsUnread"] = err.Error()
+	} else {
+		out["emails"] = emails
 	}
 	review, err := applicationReview(ctx, c, row, at)
 	if err != nil {

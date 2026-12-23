@@ -1,0 +1,72 @@
+package deploycmd
+
+import (
+	"context"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+// The emails are shown as the instance holds them, and a change names only what it
+// changes: the instance takes them whole, so the rest is sent as it stands.
+func TestAChangeOfTheEmailsKeepsTheRest(t *testing.T) {
+	site := boundSite("v1:deployables:store:store-live", "")
+	site["accountId"] = "v1:accounts:account:self"
+	held := row{"id": "v1:wholesale:wholesaleEmails:store-live", "storeId": "store-live", "senderId": "desk", "statement": "I accept.",
+		"emails": []any{row{"kind": "terms", "templateId": "t1", "since": "2026-12-01T00:00:00Z"}, row{"kind": "rejected", "templateId": "t3", "since": "2026-12-01T00:00:00Z"}}}
+	shown := row{"siteId": "s1", "storeId": "store-live", "senderId": "desk", "statement": "I accept.", "emails": []row{
+		{"email": "terms", "templateId": "t1", "since": "2026-12-01T00:00:00Z"}, {"email": "rejected", "templateId": "t3", "since": "2026-12-01T00:00:00Z"}}}
+	for name, tc := range map[string]struct {
+		in   WholesaleEmailsInput
+		sent row // beside the site's; nil when nothing is
+	}{
+		"shown": {WholesaleEmailsInput{}, nil},
+		"one more and one less": {WholesaleEmailsInput{Templates: map[string]string{"approved": "t2", "rejected": "none"}},
+			row{"senderId": "desk", "statement": "I accept.", "termsTemplateId": "t1", "approvedTemplateId": "t2", "rejectedTemplateId": ""}},
+		"the usual statement": {WholesaleEmailsInput{Statement: "none", SenderID: "other"},
+			row{"senderId": "other", "statement": "", "termsTemplateId": "t1", "rejectedTemplateId": "t3"}},
+		"nobody": {WholesaleEmailsInput{SenderID: "none"}, row{"senderId": "", "statement": "I accept."}},
+	} {
+		var seen []recorded
+		tc.in.SiteID = "s1"
+		out, err := WholesaleEmails(context.Background(), fakeCall(map[string][]row{"query siteById": {site}, "query wholesaleEmailsById": {held},
+			"builtin wholesaleSetEmails": {{"storeId": "store-live"}}}, &seen), tc.in)
+		if err != nil || !reflect.DeepEqual(out, shown) {
+			t.Fatalf("%s: answered %v, %v", name, out, err)
+		}
+		if tc.sent == nil {
+			if len(seen) != 2 {
+				t.Errorf("%s: called %v", name, seen)
+			}
+			continue
+		}
+		tc.sent["accountId"], tc.sent["siteId"], tc.sent["storeId"] = "v1:accounts:account:self", "s1", "store-live"
+		if len(seen) != 4 || !reflect.DeepEqual(seen[2], recorded{"builtin wholesaleSetEmails", tc.sent}) {
+			t.Errorf("%s: called %v", name, seen)
+		}
+	}
+	for says, in := range map[string]WholesaleEmailsInput{
+		"expected an email": {SiteID: "s1", Templates: map[string]string{"contacted": "t1"}},
+		"takes no template": {SiteID: "s1", SenderID: "none", Templates: map[string]string{"terms": "t1"}},
+		"expected a site":   {},
+	} {
+		var seen []recorded
+		if _, err := WholesaleEmails(context.Background(), fakeCall(map[string][]row{"query siteById": {site}, "query wholesaleEmailsById": nil}, &seen), in); err == nil || !strings.Contains(err.Error(), says) {
+			t.Errorf("%v was answered %v, want %q", in, err, says)
+		}
+	}
+}
+
+func TestAnEmailIsAskedForByItsApplication(t *testing.T) {
+	var seen []recorded
+	call := fakeCall(map[string][]row{"builtin wholesaleSendEmail": {{"applicationId": "app-1", "email": "terms", "attempt": float64(2)}}}, &seen)
+	out, err := WholesaleSend(context.Background(), call, "v1:wholesale:application:app-1")
+	if want := (row{"applicationId": "app-1", "email": "terms", "attempt": float64(2)}); err != nil || !reflect.DeepEqual(out, want) || !reflect.DeepEqual(seen[0].args, row{"applicationId": "app-1"}) {
+		t.Fatalf("answered %v, %v after %v", out, err, seen)
+	}
+	for _, id := range []string{"", "app-2"} {
+		if out, err := WholesaleSend(context.Background(), call, id); err == nil {
+			t.Errorf("%q was answered %v", id, out)
+		}
+	}
+}
