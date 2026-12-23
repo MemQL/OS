@@ -233,6 +233,11 @@ func TestNewslettersLive(t *testing.T) {
 	if first["status"] != "not started" || fmt.Sprint(first["people"]) != "4" || first["sender"] != "Shop News <news@shop.example.test>" || first["subject"] != "December news" {
 		t.Fatalf("newsletter-send printed %v", first)
 	}
+	look := exec.CommandContext(ctx, binary, shown...)
+	look.Env = []string{"MEMQL_ENDPOINT=" + api, "MEMQL_ACCESS_TOKEN=" + owner.token}
+	if printed, err := look.Output(); err != nil || !strings.Contains(string(printed), "Shop News <news@shop.example.test>") {
+		t.Errorf("who it goes out as is printed as %s (%v), want it as it is written", printed, err)
+	}
 	joins("hal", "subscribed", true)
 	refused(owner, "no longer what you confirmed", append(slices.Clone(shown), "--confirm", fmt.Sprint(first["confirm"]))...)
 	second := deploy(shown...)

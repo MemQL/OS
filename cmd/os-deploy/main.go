@@ -721,7 +721,11 @@ func run(ctx context.Context, args []string, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	return json.NewEncoder(stdout).Encode(result)
+	// What people wrote is printed as they wrote it, not with its < and &
+	// escaped for a web page.
+	encoder := json.NewEncoder(stdout)
+	encoder.SetEscapeHTML(false)
+	return encoder.Encode(result)
 }
 
 // passkeyLink asks the instance for a link that adds a passkey for a person. Its
