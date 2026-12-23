@@ -150,3 +150,78 @@ mutation wholesaleProgramEvent appendWholesaleProgramEvent {
     stamp { id: args.eventId }
   }
 }
+
+@description("Write what a store's applicants and buyers are written with, at the store's bare id. Run by wholesaleSetEmails alone.")
+@serverOnly
+@actor
+mutation wholesaleEmails setWholesaleEmailsRow {
+  args {
+    emailsId     string!
+    ownerUserId  string!
+    storeId      string!
+    siteId       string!
+    accountId    string!
+    senderId     string
+    statement    string
+    emails       array
+  }
+  insert {
+    accept { ownerUserId, storeId, siteId, accountId, senderId, statement, emails }
+    stamp {
+      id: args.emailsId
+    }
+  }
+}
+
+@description("Record what became of one email to an applicant, at the application's id followed by - and the email's kind. Run by wholesaleMailApplicants, and by wholesaleSendEmail when a person has it sent.")
+@serverOnly
+@actor
+mutation applicantEmail recordApplicantEmail {
+  args {
+    emailId        string!
+    ownerUserId    string!
+    accountId      string!
+    siteId         string!
+    storeId        string!
+    applicationId  string!
+    kind           string!  @enum("terms", "approved", "rejected", "revoked")
+    attempt        int!
+    requestedBy    string
+    dueAt          datetime!
+    status         string!  @enum("held", "unknown", "sent", "delivered", "undelivered", "unreported", "unconfirmed", "notNeeded", "suppressed")
+    reason         string
+    statusAt       datetime!
+    sentAt         datetime
+    nextLookAt     datetime
+  }
+  insert {
+    accept { ownerUserId, accountId, siteId, storeId, applicationId, kind, attempt, requestedBy, dueAt, status, reason, statusAt, sentAt, nextLookAt }
+    stamp {
+      id: args.emailId
+    }
+  }
+}
+
+@description("Write the digest of one private link, before the email that holds it goes. Run by wholesaleMailApplicants alone.")
+@serverOnly
+@actor
+mutation applicantLink createApplicantLink {
+  args {
+    linkId         string!
+    ownerUserId    string!
+    accountId      string!
+    siteId         string!
+    storeId        string!
+    applicationId  string!
+    kind           string!  @enum("terms", "approved")
+    attempt        int!
+    issuedAt       datetime!
+    expiresAt      datetime
+  }
+  insert {
+    accept { ownerUserId, accountId, siteId, storeId, applicationId, kind, attempt, issuedAt, expiresAt }
+    stamp {
+      id: args.linkId
+    }
+  }
+}

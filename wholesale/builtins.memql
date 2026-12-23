@@ -81,3 +81,60 @@ builtin wholesaleUpdateProgram {
   documentKey string
   evidenceKey string
 }
+
+// The six below carry no @requiresCapability either: each has its own gate in its
+// handler. The first is for the cluster's operators and for a merchant of the
+// store, the second for a merchant alone, the third for the schedule, and the
+// shopper surface runs the last three with a visitor's link, which is judged there.
+
+@executor("integration.wholesale.setWholesaleEmails")
+@args(profile="object")
+@description("Choose what a store's applicants and buyers are written with, by email: the sender, a transactional template of the store's organization for each email that is to go, and the statement an applicant accepts. A kind with no template is not sent, and with no sender nobody is written to. For a merchant of the store, or one of the cluster's operators. Each template must be published, hold only tags the email fills in, and show the link of its email in each body. An email goes by itself for what happens from the time its template was chosen on; for what came before, a merchant sends it with wholesaleSendEmail. Returns {storeId, emails}: the kinds that go out.")
+builtin wholesaleSetEmails {
+  accountId           string!  @description("The store's organization, bare or canonical.")
+  siteId              string!  @description("The store's site, bare or canonical.")
+  storeId             string!  @description("The store, bare or canonical.")
+  senderId            string   @description("The sending identity the emails go out as, an active one of the organization.")
+  statement           string   @description("The sentence an applicant accepts; the usual one when it is left out.")
+  termsTemplateId     string   @description("The email that brings an applicant the terms. It shows {{fields.termsUrl}}.")
+  approvedTemplateId  string   @description("The email that brings a buyer the price sheet, once access was verified in the store. It shows {{fields.priceSheetUrl}}.")
+  rejectedTemplateId  string   @description("The email of a rejection.")
+  revokedTemplateId   string   @description("The email of a removal, once it was verified in the store.")
+}
+
+@executor("integration.wholesale.sendApplicantEmail")
+@args(profile="object")
+@description("Send one applicant or buyer the email their application stands for now, or send it again: the terms while they are waited for, and otherwise what became of the application. A merchant of the store only. It goes out with the next pass, within minutes; the links of the ones before it stop opening. Refused while the last one is still on its way or in doubt. Returns {applicationId, email, attempt}.")
+builtin wholesaleSendEmail {
+  applicationId  string!  @description("The application, bare.")
+}
+
+@executor("integration.wholesale.mailApplicants")
+@description("Write to the stores' applicants and buyers, for the schedule alone: one email a pass at most, the stores in the order chance says. An email that a person has asked for or that was held back comes first, then what has become due in the last thirty days. Each is judged again as it goes: it goes only while the application still stands for it, its template can be sent and the address is not suppressed. A private link is made for each hand-over, and its digest alone is kept. Azure's answers are treated as wholesaleNotifyTeam treats them, so no email goes twice. Returns {sent, failed}.")
+builtin wholesaleMailApplicants {
+}
+
+@executor("integration.wholesale.readTerms")
+@args(profile="object")
+@description("The terms and the MAP policy an applicant is asked to accept, for the holder of the link they were emailed. Run by the shopper surface alone, which keeps the token out of the call. Returns {companyName, documents: [{kind, label, body, sha256}], statement, statementSha256, expiresAt}. Refuses with link_invalid, link_used, link_closed, link_expired or documents_unavailable.")
+builtin wholesaleReadTerms {
+  siteId   string  @description("The site it is asked on, stamped by the surface.")
+  storeId  string  @description("The store that site serves, stamped by the surface.")
+}
+
+@executor("integration.wholesale.readPriceSheet")
+@args(profile="object")
+@description("The price sheet, for the holder of the link an approved buyer was emailed. Run by the shopper surface alone. It opens while the buyer is approved and their access was verified. Returns {companyName, document: {label, body, sha256, publishedAt}}. Refuses with link_invalid, link_closed or documents_unavailable.")
+builtin wholesaleReadPriceSheet {
+  siteId   string  @description("The site it is asked on, stamped by the surface.")
+  storeId  string  @description("The store that site serves, stamped by the surface.")
+}
+
+@executor("integration.wholesale.acceptTerms")
+@args(profile="object")
+@description("Record that the holder of an applicant's link accepts the terms and the MAP policy, as they stand and as they were shown. Run by the shopper surface alone. The acceptance is one entry of the application's checks, with the name, the statement, both digests and where it came from. Refuses as wholesaleReadTerms does, and with terms_changed when a document or the statement is not the one that was shown. Returns {ok}.")
+builtin wholesaleAcceptTerms {
+  siteId        string  @description("The site it was posted on, stamped by the surface.")
+  storeId       string  @description("The store that site serves, stamped by the surface.")
+  submissionId  string  @description("The id the surface gave the post. Nothing is written at it.")
+}
