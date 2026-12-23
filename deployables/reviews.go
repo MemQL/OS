@@ -303,7 +303,7 @@ func (p *publisher) publishedReviews(ctx context.Context, args map[string]any, _
 	}
 	rows, err := p.reviewDB().QueryContext(ctx, `SELECT author,title,body,rating,submitted,
  EXISTS(SELECT 1 FROM deployables_review_requests q WHERE q.account_id=deployables_reviews.account_id AND q.site_id=deployables_reviews.site_id AND q.store_id=deployables_reviews.store_id AND q.product=deployables_reviews.product AND q.review_id=deployables_reviews.review_id AND q.verified AND q.submitted_at IS NOT NULL),
- count(*) OVER(),count(rating) OVER(),avg(rating) OVER(),
+ count(*) OVER(),count(rating) OVER(),round(avg(rating) OVER(),2),
  count(*) FILTER(WHERE rating=1) OVER(),count(*) FILTER(WHERE rating=2) OVER(),count(*) FILTER(WHERE rating=3) OVER(),count(*) FILTER(WHERE rating=4) OVER(),count(*) FILTER(WHERE rating=5) OVER()
  FROM deployables_reviews JOIN deployables_review_policy USING(account_id,site_id,store_id)
  WHERE `+reviewScope+` AND display AND state='published' AND product=$4 ORDER BY submitted DESC,review_id DESC LIMIT $5`, "v1:accounts:account:"+acct, memql.BareShortId(site.ID), memql.BareShortId(site.StoreID), siteText(args, "productHandle"), limit)
