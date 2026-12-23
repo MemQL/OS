@@ -75,8 +75,8 @@ type Receipt struct {
 }
 type Result struct{ Sent, Suppressed, Held, Settled, Failed, Pending int }
 
-// Service is a server dependency. No implementation is registered with a
-// production node. Orders supplies scoped, opaque buyer digests. Dispatch
+// Service is a server dependency, which the deployables app's schedule
+// supplies (review_invitations.go there). Orders supplies scoped, opaque buyer digests. Dispatch
 // must resolve the same recipient, recheck suppression, include opt-out and
 // commit a receipt under Key exactly once. Reconcile can only read receipts.
 // "failed" must mean definitely not accepted. Any uncertainty stays pending.
@@ -115,6 +115,9 @@ func validBuyer(c Candidate, b Binding, a Buyer, now time.Time) bool {
 	return false
 }
 
+// LineKey names the one invitation a candidate can ever have: a message's Key.
+func (c Candidate) LineKey() Digest { return identity(c.Scope, c.Order, c.Product) }
+
 func digest(scope Scope, id, product Digest) string {
 	return fmt.Sprintf("%x", identity(scope, id, product))
 }
@@ -130,7 +133,7 @@ func issue(b Binding, c Candidate, a Buyer, now time.Time) (Message, string, err
 	if _, e := rand.Read(raw[:]); e != nil {
 		return Message{}, "", unavailable
 	}
-	m := Message{Candidate: c, Key: identity(c.Scope, c.Order, c.Product), Identity: b.Identity, Recipient: a.Recipient, ProductHandle: a.ProductHandle, Token: base64.RawURLEncoding.EncodeToString(raw[:]), Expires: now.Add(720 * time.Hour)}
+	m := Message{Candidate: c, Key: c.LineKey(), Identity: b.Identity, Recipient: a.Recipient, ProductHandle: a.ProductHandle, Token: base64.RawURLEncoding.EncodeToString(raw[:]), Expires: now.Add(720 * time.Hour)}
 	data, e := json.Marshal(retryEnvelope(m))
 	if e != nil {
 		return Message{}, "", unavailable
@@ -147,7 +150,7 @@ func restore(envelope string, b Binding, c Candidate, a Buyer, now, expires time
 	}
 	data, e := secret.Decrypt(envelope)
 	var m Message
-	if e != nil || json.Unmarshal([]byte(data), (*retryEnvelope)(&m)) != nil || m.Candidate != c || m.Key != identity(c.Scope, c.Order, c.Product) || m.Identity != b.Identity || m.Recipient != a.Recipient || m.ProductHandle != a.ProductHandle || !m.Expires.Equal(expires) || len(m.Token) != 43 {
+	if e != nil || json.Unmarshal([]byte(data), (*retryEnvelope)(&m)) != nil || m.Candidate != c || m.Key != c.LineKey() || m.Identity != b.Identity || m.Recipient != a.Recipient || m.ProductHandle != a.ProductHandle || !m.Expires.Equal(expires) || len(m.Token) != 43 {
 		return Message{}, false
 	}
 	return m, true

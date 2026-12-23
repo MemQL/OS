@@ -245,6 +245,14 @@ builtin publishedProductReviews {
   limit string @description("Maximum records, from 1 through 200.")
 }
 
+// The pass carries no @sdk and its handler refuses a call that is not the schedule's before anything is
+// read.
+
+@executor("integration.packages.sendInvitations")
+@description("Run one pass of review invitations for the store whose paid orders this node may read: email each buyer whose order has reached the store's delay a private link for each product, once. Off unless the instance's switches and the store's own setting are on. Returns how many were sent, suppressed, held, settled, failed and left unconfirmed.")
+builtin reviewsSendInvitations {
+}
+
 @executor("integration.packages.reviewDraft")
 @args(profile="object")
 @requiresCapability("read", "app:deployables")

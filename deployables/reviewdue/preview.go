@@ -1,6 +1,6 @@
 // Package reviewdue evaluates paid review requests. Preview returns only
 // counts. The separate internal worker needs an authorized order source and
-// delivery adapter. No production adapter or schedule is registered.
+// delivery adapter, which the deployables app's schedule gives it.
 package reviewdue
 
 import (

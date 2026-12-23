@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"path"
 	"strings"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"github.com/MemQL/Engine/core/id"
 	"github.com/MemQL/OS/deployables/build"
 	"github.com/MemQL/OS/deployables/packages"
+	"github.com/MemQL/OS/deployables/reviewdue"
 	"github.com/MemQL/OS/deployables/sites"
 	"github.com/MemQL/OS/pipelines"
 )
@@ -34,6 +36,8 @@ type publisher struct {
 	names      memql.Hostnames
 	gateDB     func() *sql.DB
 	capable    func(context.Context, string, string, string) bool
+	invites    reviewdue.Mailer // nil on an instance without the email app
+	logger     *slog.Logger
 }
 
 func init() {
@@ -47,7 +51,7 @@ func init() {
 				return nil
 			}
 			return p.BunDB().DB
-		}, engine: e, capable: e.OrganizationCapable, gateDB: p.GateDB}, nil
+		}, engine: e, capable: e.OrganizationCapable, gateDB: p.GateDB, logger: p.Logger}, nil
 	})
 	app.RegisterWiring("deployables-publisher", func(w *app.Wiring) error {
 		p, ok := w.Plugin("packages").(*publisher)
@@ -68,6 +72,7 @@ func init() {
 		}
 		p.readBundle = reader.ReadWithLimit
 		p.files, p.sources, p.names = files, s, w.Hostnames()
+		p.invites, _ = w.Plugin("campaigns").(reviewdue.Mailer)
 		p.build, err = build.BuilderFor(w)
 		if err != nil {
 			return err
@@ -81,7 +86,7 @@ func init() {
 
 func (*publisher) IntegrationName() string { return "packages" }
 func (p *publisher) Capabilities() []memql.IntegrationCapability {
-	return []memql.IntegrationCapability{{Name: "reviewDraft", Handler: p.reviewLink(false)}, {Name: "reviewSubmit", Handler: p.reviewLink(true)}, {Name: "publishedReviews", Handler: p.publishedReviews}, {Name: "section", Handler: p.inventoryCall("section")}, {Name: "change", Handler: p.inventoryCall("change")}, {Name: "placement", Handler: p.inventoryCall("placement")}, {Name: "source", Handler: p.inventoryCall("source")}, {Name: "inventory", Handler: p.inventoryCall("inventory")}, {Name: "details", Handler: p.inventoryCall("details")}, {Name: "health", Handler: p.inventoryCall("health")}, {Name: "deploy", Handler: p.deploy}, {Name: "publishSiteVersion", Handler: p.publishVersionCall}, {Name: "reconcileDeployedVersion", Handler: p.reconcileCall}}
+	return []memql.IntegrationCapability{{Name: "reviewDraft", Handler: p.reviewLink(false)}, {Name: "reviewSubmit", Handler: p.reviewLink(true)}, {Name: "publishedReviews", Handler: p.publishedReviews}, {Name: "sendInvitations", Handler: p.sendInvitations}, {Name: "section", Handler: p.inventoryCall("section")}, {Name: "change", Handler: p.inventoryCall("change")}, {Name: "placement", Handler: p.inventoryCall("placement")}, {Name: "source", Handler: p.inventoryCall("source")}, {Name: "inventory", Handler: p.inventoryCall("inventory")}, {Name: "details", Handler: p.inventoryCall("details")}, {Name: "health", Handler: p.inventoryCall("health")}, {Name: "deploy", Handler: p.deploy}, {Name: "publishSiteVersion", Handler: p.publishVersionCall}, {Name: "reconcileDeployedVersion", Handler: p.reconcileCall}}
 }
 func (p *publisher) deploy(ctx context.Context, args map[string]any, _ int) ([]memorynodes.MemoryNode, error) {
 	out, err := p.sources.Deploy(ctx, args, p.publish)

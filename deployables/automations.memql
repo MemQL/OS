@@ -18,3 +18,11 @@ automation notePackageVersionOnSiteChange {
 automation reconcileCustomDomains {
   sweep := builtin customDomainReconcile()
 }
+
+/// Invite the buyers whose orders have reached their store's delay to review what they bought. Passes
+/// run through the afternoon UTC: each is short, and one goes on where the last stopped.
+@trigger(schedule="0 */15 15-17 * * *", node="workbench", lease="review-invitations")
+@mode(single)
+automation inviteReviews {
+  pass := builtin reviewsSendInvitations()
+}

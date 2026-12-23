@@ -99,7 +99,7 @@ func prepare(ctx context.Context, db *sql.DB, b Binding, c Candidate, a Buyer, n
 	if c.Subscriber != (Digest{}) {
 		sub = digest(c.Scope, c.Subscriber, c.Product)
 	}
-	key := identity(c.Scope, c.Order, c.Product)
+	key := c.LineKey()
 	args := []any{c.Account, c.Site, c.Store, fmt.Sprintf("%x", key)}
 	var state, envelope, priorSub string
 	var version int64

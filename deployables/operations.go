@@ -137,6 +137,12 @@ func (v *operationPage) apply(ctx context.Context, args map[string]any, p *publi
 			return nil, memql.ErrInvalidArgument
 		}
 		cmd.fields["person"] = entry
+	case "startInvitations":
+		in, ok := parseInvite(entry)
+		if field != "" || !ok {
+			return nil, memql.ErrInvalidArgument
+		}
+		cmd.fields["invite"] = in
 	default:
 		if field != "" || entry != "" {
 			return nil, memql.ErrInvalidArgument

@@ -4,6 +4,16 @@ CREATE TABLE IF NOT EXISTS deployables_review_policy (
  display boolean NOT NULL DEFAULT false, approver text NOT NULL DEFAULT '',
  PRIMARY KEY(account_id,site_id,store_id)
 );
+-- Review invitations: whether they go out, on whose authority, how many days
+-- after the order, and with which template and sender. One website invites for a
+-- store, or each buyer would be asked twice.
+ALTER TABLE deployables_review_policy
+ ADD COLUMN IF NOT EXISTS invite boolean NOT NULL DEFAULT false,
+ ADD COLUMN IF NOT EXISTS invite_by text NOT NULL DEFAULT '',
+ ADD COLUMN IF NOT EXISTS invite_delay smallint NOT NULL DEFAULT 14 CHECK(invite_delay BETWEEN 1 AND 56),
+ ADD COLUMN IF NOT EXISTS invite_template text NOT NULL DEFAULT '',
+ ADD COLUMN IF NOT EXISTS invite_sender text NOT NULL DEFAULT '';
+CREATE UNIQUE INDEX IF NOT EXISTS deployables_review_one_inviter ON deployables_review_policy(account_id,store_id) WHERE invite;
 CREATE TABLE IF NOT EXISTS deployables_reviews (
  account_id text NOT NULL, site_id text NOT NULL, store_id text NOT NULL,
  review_id text NOT NULL CHECK(review_id ~ '^[A-Za-z0-9_-]{1,128}$'),
@@ -50,7 +60,7 @@ CREATE TABLE IF NOT EXISTS deployables_review_policy_changes (
 ALTER TABLE deployables_review_policy_changes ADD COLUMN IF NOT EXISTS subject text NOT NULL DEFAULT '';
 ALTER TABLE deployables_review_policy_changes DROP CONSTRAINT IF EXISTS deployables_review_policy_changes_action_check;
 ALTER TABLE deployables_review_policy_changes ADD CONSTRAINT deployables_review_policy_changes_action_check
- CHECK (action IN ('hideReviews','showReviews','setApprover'));
+ CHECK (action IN ('hideReviews','showReviews','setApprover','startInvitations','stopInvitations'));
 CREATE INDEX IF NOT EXISTS deployables_review_policy_history ON deployables_review_policy_changes(account_id,site_id,store_id,sequence_id DESC);
 
 -- A trusted order source can insert one verified request for each paid line.

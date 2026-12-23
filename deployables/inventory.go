@@ -18,6 +18,7 @@ import (
 	"github.com/MemQL/Engine/component/memql"
 	business "github.com/MemQL/OS/commerceapp/access"
 	"github.com/MemQL/OS/deployables/health"
+	"github.com/MemQL/OS/deployables/reviewdue"
 	"github.com/MemQL/OS/deployables/sites"
 	"github.com/MemQL/OS/discovery"
 	"github.com/MemQL/OS/pipelines"
@@ -37,6 +38,7 @@ type inventoryReader struct {
 	moderator      string
 	recheckReview  func(context.Context, map[string]any, string, bool) error
 	approves       func(ctx context.Context, person string) error // judges a store's approver
+	invites        reviewdue.Mailer
 	applications   func(context.Context, string, string, string, string) ([]map[string]any, string, error)
 	history        func(context.Context, string, string) ([]map[string]any, string, error)
 	owner          bool // of the account
@@ -516,6 +518,7 @@ func (p *publisher) inventoryFor(ctx context.Context, account, user string, memb
 			if e, ok := p.engine.(*memql.MemQLEngine); ok {
 				r.recheckReview = r.reviewWriteCheck(e, account, user)
 				r.approves = func(ctx context.Context, person string) error { return p.approvesReviews(ctx, e, account, person) }
+				r.invites = p.invites
 			}
 		}
 	}

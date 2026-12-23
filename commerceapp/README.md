@@ -47,7 +47,7 @@ Review invitations ([deployables/management.md](../deployables/management.md)) s
 
 Give the reader no database, instance or email settings, and the same non-root user ID as the workbench. The app needs, and the reader accepts, exactly these permissions:
 
-- `read_orders`: the [orders](https://shopify.dev/docs/api/admin-graphql/2026-07/objects/Order) of the last 60 days. An invitation goes out at most 56 days after the order, so `read_all_orders` is not needed.
+- `read_orders`: the [orders](https://shopify.dev/docs/api/admin-graphql/2026-07/objects/Order) of the last 60 days. An invitation goes out at most 59 days after the order, so `read_all_orders` is not needed.
 - `read_products`: the handle of the [product](https://shopify.dev/docs/api/admin-graphql/2026-07/objects/Product) on each line, which the review link names.
 - [Protected customer data](https://shopify.dev/docs/apps/launch/protected-customer-data), level 1 for the orders, and level 2 for the field Email alone. Leave name, address and phone unselected. Level 2 comes with duties for whoever runs the instance, among them limited access to the data, a record of that access, separate test and live data, and encrypted backups.
 

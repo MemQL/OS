@@ -117,7 +117,7 @@ func (r inventoryReader) productReviews(ctx context.Context, v *operationPage, a
 			return nil, inventoryDenied
 		}
 		r.reviewPolicy(v, site, filter, display, approver, policyVersion)
-		return rev, nil
+		return rev, r.invitationPolicy(ctx, v, site, filter, approver, policyVersion)
 	}
 	if v.Section == "reviewWork" && id == "" {
 		return rev, reviewWork(ctx, db, v, filter, after)
