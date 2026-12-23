@@ -236,3 +236,22 @@ func TestNewsletterStatusSaysWhatBecameOfEverybody(t *testing.T) {
 		t.Error("an automation was read as a newsletter")
 	}
 }
+
+func TestEmailReportCountsByTemplate(t *testing.T) {
+	counts := map[string]int{"t1 sent": 9, "t1 failed": 1, "t1 skipped": 2, "t1 sent delivered": 8}
+	got, err := EmailReport(t.Context(), countingInstance(t, "active", counts).call, "self", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]any{"accountId": "self", "more": false, "emails": []map[string]any{{"templateId": "t1", "name": "News", "subject": "News",
+		"sent": 9, "failed": 1, "skipped": 2, "reports": map[string]any{"delivered": 8, "noReport": 1}}}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("printed %v\nwant    %v", got, want)
+	}
+	if got, err := EmailReport(t.Context(), countingInstance(t, "active", counts).call, "self", "t2"); err != nil || len(got["emails"].([]map[string]any)) != 1 {
+		t.Errorf("the one named, never sent: %v, %v", got, err)
+	}
+	if _, err := EmailReport(t.Context(), countingInstance(t, "active", counts).call, "client-b", "t2"); err == nil {
+		t.Error("another organization's template was reported")
+	}
+}

@@ -218,6 +218,7 @@ A newsletter is one published email, sent once to the people of one audience who
 | Let it go on | `os-deploy email-journey --id ID --state on` |
 | Cancel the rest for good | `os-deploy email-journey --id ID --state archived` |
 | Send it again to those it failed for | `os-deploy email-retry --journey ID` |
+| See what became of every email | `os-deploy email-report --account ID` |
 
 An email is a newsletter once. Running the command again, on any machine, prints how it stands and sends nothing more. To send the same words again, save them as a new template. Each person is judged again at the moment their email goes, so somebody who unsubscribed after the start is skipped. Somebody who confirms after the start does not get it. A newsletter goes to 5000 people at most.
 

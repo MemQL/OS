@@ -76,6 +76,7 @@ const usage = `os-deploy COMMAND [OPTIONS]
   email-test --template ID --sender ID --to ADDRESS
   newsletter-send --template ID --audience ID --sender ID [--confirm VALUE]
   newsletter-status --id ID
+  email-report --account ID [--template ID]
 
 Set MEMQL_ENDPOINT to the API's web address, wss://HOST, or to its gRPC endpoint,
 and MEMQL_ACCESS_TOKEN to a signed-in operator's token. Use TLS outside loopback.
@@ -235,7 +236,9 @@ wait, were sent it, failed and why, and were skipped and why, and what the
 provider reported; email-status lists an organization's newsletters.
 Email-journey --state paused stops a newsletter, on lets it go on, and archived
 cancels what is left; email-retry sends again to those it failed for.
-It names no person.
+Email-report prints, for each of an organization's emails that went out, how
+many were sent, failed and were skipped, and how many the provider reported
+delivered, bounced or otherwise. Neither names a person.
 `
 
 type specification struct{ required, optional string }
@@ -265,7 +268,7 @@ var commands = map[string]specification{
 	"email-test":   {"template sender to", ""},
 	"email-people": {"audience", "stands after file"},
 
-	"newsletter-send": {"template audience sender", "confirm"}, "newsletter-status": {"id", ""},
+	"newsletter-send": {"template audience sender", "confirm"}, "newsletter-status": {"id", ""}, "email-report": {"account", "template"},
 }
 
 // switches names, for each command that takes one, its switch: an option
@@ -585,6 +588,8 @@ func (c command) perform(ctx context.Context, call deploycmd.Call, secret string
 		return deploycmd.NewsletterSend(ctx, call, v["template"], v["audience"], v["sender"], v["confirm"])
 	case "newsletter-status":
 		return deploycmd.NewsletterStatus(ctx, call, v["id"])
+	case "email-report":
+		return deploycmd.EmailReport(ctx, call, v["account"], v["template"])
 	default:
 		return deploycmd.Status(ctx, call, v["package"], v["run"], v["deployable"])
 	}

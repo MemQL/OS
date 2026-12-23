@@ -309,6 +309,10 @@ func TestNewslettersLive(t *testing.T) {
 		fmt.Sprint(out["skipped"]) != "map[unsubscribed:1]" || fmt.Sprint(out["reports"]) != "map[delivered:1 noReport:3]" {
 		t.Errorf("finished, newsletter-status printed %v", out)
 	}
+	report := deploy("email-report", "--account", "self")
+	if emails, _ := report["emails"].([]any); len(emails) != 1 || emails[0].(map[string]any)["templateId"] != december || fmt.Sprint(emails[0].(map[string]any)["sent"]) != "4" {
+		t.Errorf("email-report printed %v", report)
+	}
 	status := deploy("email-status", "--account", "self")
 	if list, _ := status["newsletters"].([]any); len(list) != 1 || list[0].(map[string]any)["id"] != id || len(status["journeys"].([]any)) != 1 {
 		t.Errorf("email-status printed the newsletters %v and the journeys %v", status["newsletters"], status["journeys"])

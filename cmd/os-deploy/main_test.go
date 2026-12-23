@@ -1183,6 +1183,8 @@ func TestNewsletterCommandsCallWhatTheyName(t *testing.T) {
 		{[]string{"newsletter-send", "--template", "t1", "--audience", "a1", "--sender", "s1", "--confirm", "c1"}, "builtin campaignSendNewsletter",
 			map[string]any{"templateId": "t1", "audienceId": "a1", "senderIdentityId": "s1", "confirm": "c1"}},
 		{[]string{"newsletter-status", "--id", "n1"}, "query journeyById", map[string]any{"journeyId": "n1"}},
+		{[]string{"email-report", "--account", "self"}, "query templates", nil},
+		{[]string{"email-report", "--account", "self", "--template", "t1"}, "query templateById", map[string]any{"templateId": "t1"}},
 	} {
 		parsed, err := parseCommand(c.args)
 		if err != nil {
@@ -1201,7 +1203,7 @@ func TestNewsletterCommandsCallWhatTheyName(t *testing.T) {
 	}
 	for _, args := range [][]string{
 		{"email-test", "--template", "t1", "--sender", "s1"}, {"newsletter-send", "--template", "t1", "--audience", "a1"},
-		{"newsletter-send", "--template", "t1", "--audience", "a1", "--sender", "s1", "--confirm", ""}, {"newsletter-status"},
+		{"newsletter-send", "--template", "t1", "--audience", "a1", "--sender", "s1", "--confirm", ""}, {"newsletter-status"}, {"email-report"},
 	} {
 		if _, err := parseCommand(args); err == nil {
 			t.Errorf("%v: accepted", args)

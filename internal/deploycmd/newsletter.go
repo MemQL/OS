@@ -296,3 +296,53 @@ func NewsletterStatus(ctx context.Context, c Call, id string) (map[string]any, e
 		"failed": counts["failed"], "failures": failures, "skipped": skipped, "reports": provider,
 	}, nil
 }
+
+// EmailReport counts what became of an organization's emails, automated ones
+// and newsletters, by template, or of the one template named: how many were
+// sent, failed or were skipped, and what the provider reported of the sent. An
+// email nobody was sent is left out, unless it was named. It names no person.
+func EmailReport(ctx context.Context, c Call, account, templateID string) (map[string]any, error) {
+	if account = bareIn(accountType, account); account == "" {
+		return nil, errors.New("expected an account ID")
+	}
+	op, args := "query templates", map[string]any(nil)
+	if templateID != "" {
+		if templateID = bareIn(templateType, templateID); templateID == "" {
+			return nil, errors.New("expected a template ID")
+		}
+		op, args = "query templateById", map[string]any{"templateId": templateID}
+	}
+	rows, err := c(ctx, op, args)
+	if err != nil {
+		return nil, err
+	}
+	emails := []map[string]any{}
+	for _, row := range rows {
+		if bareOf(col(row, "accountId")) != account {
+			continue
+		}
+		id := bareOf(col(row, "id"))
+		email, tried, atLeast := map[string]any{"templateId": id, "name": col(row, "name"), "subject": col(row, "subject")}, 0, false
+		for _, status := range []string{"sent", "failed", "skipped"} {
+			n, past, err := counted(ctx, c, "query deliveryCounts", map[string]any{"templateId": id, "status": status})
+			if err != nil {
+				return nil, err
+			}
+			email[status], tried, atLeast = n, tried+n, atLeast || past
+		}
+		if tried == 0 && templateID == "" {
+			continue
+		}
+		if email["reports"], err = reports(ctx, c, map[string]any{"templateId": id}, email["sent"].(int)); err != nil {
+			return nil, err
+		}
+		if atLeast {
+			email["atLeast"] = true
+		}
+		emails = append(emails, email)
+	}
+	if templateID != "" && len(emails) == 0 {
+		return nil, fmt.Errorf("no template %s of this organization is readable", templateID)
+	}
+	return map[string]any{"accountId": account, "emails": emails, "more": templateID == "" && len(rows) >= emailPage}, nil
+}
