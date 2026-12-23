@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -308,6 +310,9 @@ func TestWholesaleMerchantCommandsParse(t *testing.T) {
 		"wholesale-record --id a --what approved",
 		"wholesale-document --site s --kind contract --version v1 --file terms.md",
 		"wholesale-document --site s --kind terms --file terms.md",
+		"wholesale-program --site s --terms required",
+		"wholesale-program --site s --follow-up yes",
+		"wholesale-export --site s",
 	} {
 		if _, err := parseCommand(strings.Fields(line)); err == nil {
 			t.Errorf("%s: accepted", line)
@@ -320,10 +325,45 @@ func TestWholesaleMerchantCommandsParse(t *testing.T) {
 		"wholesale-record --id a --what terms-checked --reference case-1",
 		"wholesale-record --id a --what access-verified",
 		"wholesale-document --site s --kind price-sheet --version v1 --file prices.md",
+		"wholesale-program --site s",
+		"wholesale-program --site s --terms signed --follow-up off",
+		"wholesale-work --site s",
+		"wholesale-export --site s --file record.json",
 	} {
 		if _, err := parseCommand(strings.Fields(line)); err != nil {
 			t.Errorf("%s: %v", line, err)
 		}
+	}
+}
+
+// TestAnExportIsANewFileOfItsOwner: the record goes to a file its owner alone can
+// read, and never over one that is there.
+func TestAnExportIsANewFileOfItsOwner(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "record.json")
+	c, err := parseCommand([]string{"wholesale-export", "--site", "s", "--file", path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := func(_ context.Context, op string, _ map[string]any) ([]map[string]any, error) {
+		if op == "query siteById" {
+			return []map[string]any{{"id": "v1:deployables:site:s", "accountId": "self"}}, nil
+		}
+		return []map[string]any{{"id": "s"}}, nil
+	}
+	out, err := c.perform(t.Context(), call, "")
+	if err != nil || out["applications"] != 0 || out["file"] != path {
+		t.Fatalf("printed %v, %v", out, err)
+	}
+	info, err := os.Stat(path)
+	if err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("the file is %v, %v", info, err)
+	}
+	before, _ := os.ReadFile(path)
+	if _, err := c.perform(t.Context(), call, ""); err == nil {
+		t.Fatal("a file that was there was written over")
+	}
+	if after, _ := os.ReadFile(path); !bytes.Equal(before, after) || !json.Valid(after) {
+		t.Fatalf("the file holds %q", after)
 	}
 }
 

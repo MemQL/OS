@@ -2,9 +2,11 @@ package deploycmd
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"maps"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -183,5 +185,103 @@ func TestADocumentIsSavedFromAFile(t *testing.T) {
 		if _, err := WholesaleDocument(context.Background(), call, "s1", tc[0], tc[1], tc[2]); err == nil || len(seen) != 0 {
 			t.Errorf("%s: %v after %v", name, err, seen)
 		}
+	}
+}
+
+// The program shows its documents and rules; a rule that is named is set first,
+// and a word it does not know sends nothing.
+func TestTheProgramIsShownAndItsRulesSet(t *testing.T) {
+	page := row{"revision": "r1", "records": offers("requireTerms", "enableFollowUp"), "facts": facts("Terms verification", "Optional")}
+	var seen []recorded
+	done := ""
+	call := func(ctx context.Context, op string, args row) ([]row, error) {
+		if op == "builtin deployableChange" {
+			done = args["operation"].(string)
+		}
+		return fakeCall(map[string][]row{"query siteById": {boundSite("store-live", "")}, "builtin deployableSection": {page},
+			"builtin deployableChange": {{"applied": done}}}, &seen)(ctx, op, args)
+	}
+	out, err := WholesaleProgram(context.Background(), call, "s1", "", "")
+	if want := (row{"siteId": "s1", "steps": []string{"requireTerms", "enableFollowUp"}, "program": []row{{"what": "Terms verification", "note": "Optional"}}}); err != nil || !reflect.DeepEqual(out, want) || len(seen) != 2 {
+		t.Fatalf("answered %v, %v after %v", out, err, seen)
+	}
+	seen = nil
+	if _, err := WholesaleProgram(context.Background(), call, "s1", "checked", "on"); err != nil || len(seen) != 6 ||
+		seen[2].args["operation"] != "requireTerms" || seen[4].args["operation"] != "enableFollowUp" {
+		t.Fatalf("%v after %v", err, seen)
+	}
+	seen = nil
+	if _, err := WholesaleProgram(context.Background(), call, "s1", "checked", "maybe"); err == nil || len(seen) != 0 {
+		t.Fatalf("a rule was set beside one that is not a rule: %v after %v", err, seen)
+	}
+}
+
+// pages answers a section a page at a time, two records each.
+func pages(ids ...string) func(args row) row {
+	return func(args row) row {
+		from := 0
+		if after, ok := args["after"].(string); ok {
+			from = slices.Index(ids, after) + 1
+		}
+		to := min(from+2, len(ids))
+		page := row{"revision": "r1", "records": offers(ids[from:to]...), "facts": facts("Next steps", "3 open")}
+		if to < len(ids) {
+			page["next"] = ids[to-1]
+		}
+		return page
+	}
+}
+
+// The work list and the export read to the last page. An application the export
+// cannot read whole ends it.
+func TestTheWorkListAndTheExportReadEveryPage(t *testing.T) {
+	list := pages("app-1", "app-2", "app-3")
+	unread := ""
+	call := func(_ context.Context, op string, args row) ([]row, error) {
+		switch op {
+		case "query siteById":
+			return []row{boundSite("store-live", "")}, nil
+		case "query applicationById":
+			return []row{application(args["applicationId"].(string))}, nil
+		case "query applicationNoticeById":
+			return nil, nil
+		case "builtin deployableSection":
+			if args["selection"] != nil {
+				if args["selection"] == unread {
+					return nil, errors.New("refused")
+				}
+				return []row{approvedPage()}, nil
+			}
+			if args["section"] == "wholesale" {
+				return []row{{"facts": facts("Terms", "2026-12")}}, nil
+			}
+			return []row{list(args)}, nil
+		}
+		return nil, errors.New("unexpected " + op)
+	}
+	work, err := WholesaleWork(context.Background(), call, "s1")
+	if err != nil || len(work["work"].([]row)) != 3 || len(work["summary"].([]row)) != 1 ||
+		!reflect.DeepEqual(work["work"].([]row)[2], row{"applicationId": "app-3", "companyName": "A step", "next": "What it does."}) {
+		t.Fatalf("the work list answered %v, %v", work, err)
+	}
+	out, err := WholesaleExport(context.Background(), call, "s1")
+	if err != nil || len(out["applications"].([]row)) != 3 || out["applications"].([]row)[2]["decision"] != "Approved" || out["program"] == nil {
+		t.Fatalf("the export answered %v, %v", out, err)
+	}
+	if printed, _ := json.Marshal(out); strings.Contains(string(printed), "private-value") {
+		t.Fatalf("the export holds a sealed value: %s", printed)
+	}
+	unread = "app-2"
+	if out, err := WholesaleExport(context.Background(), call, "s1"); err == nil {
+		t.Fatalf("an application that cannot be read was left out: %v", out)
+	}
+	stuck := func(ctx context.Context, op string, args row) ([]row, error) {
+		if op == "builtin deployableSection" {
+			return []row{{"next": "same"}}, nil
+		}
+		return call(ctx, op, args)
+	}
+	if _, err := WholesaleWork(context.Background(), stuck, "s1"); err == nil {
+		t.Fatal("a page that names itself as the next was followed for good")
 	}
 }
