@@ -1,0 +1,88 @@
+package deploycmd
+
+import (
+	"context"
+	"errors"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+type row = map[string]any
+
+// appPage names the page of an application of the site s1.
+func appPage(id string) row {
+	return row{"accountId": "v1:accounts:account:self", "siteId": "s1", "section": "applications", "selection": id}
+}
+
+// facts and offers are a page's lists as the SDK reads them: decoded JSON.
+func facts(pairs ...string) []any {
+	var out []any
+	for i := 0; i < len(pairs); i += 2 {
+		out = append(out, row{"id": "0", "label": pairs[i], "note": pairs[i+1]})
+	}
+	return out
+}
+
+func offers(ids ...string) []any {
+	out := []any{}
+	for _, id := range ids {
+		out = append(out, row{"id": id, "label": "A step", "note": "What it does."})
+	}
+	return out
+}
+
+// approvedPage is an approved application's page: what its row tells too, a
+// field the store declares, and one decision.
+func approvedPage() row {
+	return row{"id": "s1", "section": "applications", "revision": "r2", "records": offers("revoke", "grantVerified", "grantFailed"),
+		"facts": facts("Decision", "Approved", "Buyer access", "Check access in the store", "Business", "Example Co", "Applied", "2026-12-15T09:30:00Z",
+			"Contact", "Ada Example", "Email (unverified)", "ada@example.test", "segment", "A", "Approved", "2026-12-16T10:00:00Z")}
+}
+
+// An application whose page cannot be read, as on a site that serves another
+// store by now, is shown all the same, and says so.
+func TestAnApplicationIsShownWithoutItsPage(t *testing.T) {
+	call := func(_ context.Context, op string, _ map[string]any) ([]map[string]any, error) {
+		switch op {
+		case "query applicationById":
+			return []map[string]any{application("app-1")}, nil
+		case "query applicationNoticeById":
+			return nil, nil
+		}
+		return nil, errors.New("refused")
+	}
+	out, err := WholesaleApplication(context.Background(), call, "app-1", "")
+	if err != nil || out["companyName"] != "Example Co" || out["reviewUnread"] != "refused" || out["decision"] != nil {
+		t.Fatalf("answered %v, %v", out, err)
+	}
+}
+
+// A step goes to the instance only when the page offers it, with the revision of
+// that page; a refusal says which are open.
+func TestAStepIsTakenOnlyWhenItsPageOffersIt(t *testing.T) {
+	at := appPage("app-1")
+	var seen []recorded
+	call := fakeCall(map[string][]row{"builtin deployableSection": {approvedPage()}, "builtin deployableChange": {{"id": "s1", "applied": "revoke"}}}, &seen)
+	if err := takeStep(context.Background(), call, at, "revoke", row{"evidenceKey": "case-1"}); err != nil {
+		t.Fatal(err)
+	}
+	want := row{"accountId": "v1:accounts:account:self", "siteId": "s1", "section": "applications", "selection": "app-1",
+		"revision": "r2", "operation": "revoke", "evidenceKey": "case-1"}
+	if len(seen) != 2 || !reflect.DeepEqual(seen[1], recorded{"builtin deployableChange", want}) || len(at) != 4 {
+		t.Fatalf("called %v", seen)
+	}
+	seen = nil
+	if err := takeStep(context.Background(), call, at, "approve", nil); err == nil || !strings.Contains(err.Error(), "open are revoke, grantVerified, grantFailed") || len(seen) != 1 {
+		t.Fatalf("approve: %v after %v", err, seen)
+	}
+	seen = nil
+	closed := fakeCall(map[string][]row{"builtin deployableSection": {{"revision": "r2", "records": []any{}}}}, &seen)
+	if err := takeStep(context.Background(), closed, at, "revoke", nil); err == nil || !strings.Contains(err.Error(), "no step is open to you here") || len(seen) != 1 {
+		t.Fatalf("an operator's page: %v after %v", err, seen)
+	}
+	other := fakeCall(map[string][]row{"builtin deployableSection": {approvedPage()}, "builtin deployableChange": {{"applied": "grantFailed"}}}, &seen)
+	if err := takeStep(context.Background(), other, at, "revoke", nil); err == nil {
+		t.Fatal("an answer for another step was taken")
+	}
+}

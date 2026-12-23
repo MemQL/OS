@@ -119,9 +119,11 @@ Wholesale-applications lists a store's applications through a site that serves
 it, newest first: at most --limit of them, 50 when not given, each with its
 details, the fingerprints of its sealed fields, never a sealed value, and its
 notice: whether the store's team was told of it, since when, or why not.
-Wholesale-application shows one application; --reveal FIELD also prints that
-one sealed field's value, and the instance records who asked. Whoever holds
-app:wholesale/reveal where the application lives may reveal.
+Wholesale-application shows one application, the decision on it, whether the
+buyer has access in the store, the steps open to you now and the record of what
+was decided and checked. --reveal FIELD also prints that one sealed field's
+value, and the instance records who asked. Whoever holds app:wholesale/reveal
+where the application lives may reveal.
 Email-apply makes an organization's senders, audiences, templates and journeys
 what the files in DIR say: senders.json, audiences.json, templates/SLUG.json
 with SLUG.txt and an optional SLUG.html, and journeys/SLUG.json, each optional.
