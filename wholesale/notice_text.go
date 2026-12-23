@@ -54,14 +54,21 @@ var webAddress = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.-]*[:\x{ff1a}]\S` +
 // order, since a line break, a control character and an invisible or turning
 // mark are each a space, and left out when a web address may be in it.
 func typedText(value any) string {
-	text := strings.Join(strings.Fields(strings.Map(func(r rune) rune {
+	text, plain := plainText(value)
+	if !plain {
+		return "left out, because part of it looks like a web address"
+	}
+	return text
+}
+
+// plainText is a typed value on one line and in its own order, and whether it is
+// free of web addresses.
+func plainText(value any) (text string, plain bool) {
+	text = strings.Join(strings.Fields(strings.Map(func(r rune) rune {
 		if unicode.IsSpace(r) || unicode.In(r, unicode.C, unicode.Zl, unicode.Zp) {
 			return ' '
 		}
 		return r
 	}, trimmed(value))), " ")
-	if webAddress.MatchString(text) {
-		return "left out, because part of it looks like a web address"
-	}
-	return text
+	return text, !webAddress.MatchString(text)
 }

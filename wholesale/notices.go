@@ -68,6 +68,7 @@ const (
 	noticeUnreported  = "unreported"  // no report came
 	noticeUnconfirmed = "unconfirmed" // nobody can tell whether it went
 	noticeNotNeeded   = "notNeeded"   // the application was decided first
+	noticeSuppressed  = "suppressed"  // nothing goes to the address (an applicant's email alone)
 )
 
 // Why a notice is held.
@@ -80,6 +81,11 @@ const (
 	// heldUnprocessed: Azure took the email and could not process it. It is the
 	// reason of the one sent after it too, and of that one's end.
 	heldUnprocessed = "unprocessed"
+
+	// An applicant's email alone (applicants.go).
+	heldAsked    = "asked"    // somebody asked for it, and it waits for its turn
+	heldTemplate = "template" // its template cannot be sent as it is
+	heldSite     = "site"     // the site its link opens on is not served
 )
 
 const (
@@ -112,12 +118,15 @@ type mailer interface {
 // notice is one application's notice as its row holds it.
 type notice struct {
 	application, owner, account, site, store string // ids as the row holds them
-	applied                                  time.Time
-	status, reason                           string
-	since                                    time.Time // since when it has this status
-	sent                                     time.Time // when Azure last took the email
-	next                                     time.Time // when a pass looks at it again
-	version                                  time.Time // the row's; zero when it has none
+	// intent is what the email app knows the email by; "" for the notice to the
+	// team, whose name for it is message's.
+	intent         string
+	applied        time.Time
+	status, reason string
+	since          time.Time // since when it has this status
+	sent           time.Time // when Azure last took the email
+	next           time.Time // when a pass looks at it again
+	version        time.Time // the row's; zero when it has none
 }
 
 func noticeOf(row map[string]any) notice {
@@ -143,7 +152,7 @@ func (n notice) is(status, reason string, at time.Time) notice {
 // message names the notice's email to the email app, whose receipt is kept
 // under it: one for each application, whatever address it goes to.
 func (n notice) message() (email.Message, email.SendAs) {
-	return email.Message{IntentID: "wholesale-notice:received:" + n.application}, email.SendAs{AccountID: bareID(n.account)}
+	return email.Message{IntentID: cmp.Or(n.intent, "wholesale-notice:received:"+n.application)}, email.SendAs{AccountID: bareID(n.account)}
 }
 
 // lookAfter is how long after now a notice is looked at again, when something
@@ -158,10 +167,10 @@ func lookAfter(since, now time.Time, longest time.Duration) time.Duration {
 // acts, or for good, or its application will have waited a day by the next look.
 func (n notice) trouble() string {
 	switch n.status {
-	case noticeUndelivered, noticeUnconfirmed:
+	case noticeUndelivered, noticeUnconfirmed, noticeSuppressed:
 		return n.status
 	case noticeHeld:
-		if n.reason == heldConnection || n.reason == heldSender || n.reason == heldRefused {
+		if n.reason == heldConnection || n.ownFault() {
 			return n.reason
 		}
 		if n.next.Sub(n.applied) >= noticeWaitLimit {
@@ -175,11 +184,17 @@ func (n notice) trouble() string {
 // have.
 func (n notice) out() bool { return n.status == noticeSent || n.status == noticeUnknown }
 
+// ownFault reports whether the notice is held for something of its store's or of
+// its own, which another's may go in spite of.
+func (n notice) ownFault() bool {
+	return n.reason == heldSender || n.reason == heldRefused || n.reason == heldTemplate || n.reason == heldSite
+}
+
 // endsThePass reports whether what a hand-over made of a notice leaves nothing
 // for the next store: its email is out, or what held it back holds back every
 // other. A store's own sender or address does not.
 func (n notice) endsThePass() bool {
-	return n.out() || n.status == noticeHeld && n.reason != heldSender && n.reason != heldRefused
+	return n.out() || n.status == noticeHeld && !n.ownFault()
 }
 
 // notifyTeam runs one pass, for the schedule alone: a call that is not internal
@@ -189,25 +204,35 @@ func (n notice) endsThePass() bool {
 // could not be read or written: they wait for the next pass and stop nothing
 // else.
 func (p *Provider) notifyTeam(ctx context.Context, _ map[string]any, _ int) ([]memorynodes.MemoryNode, error) {
-	ac, ok := auth.AccessFromContext(ctx)
-	if !auth.OriginFromContext(ctx).IsInternal() || !ok || ac == nil || !ac.Synthetic {
-		return nil, fmt.Errorf("%w: telling a store's team of its applications requires the schedule", memql.ErrCapabilityNotHeld)
-	}
-	if p.mail == nil {
-		return nil, errors.New("wholesale: the node has no email app to tell a store's team with")
-	}
-	pass, end := context.WithTimeout(ctx, noticePassLimit)
-	defer end()
-	pass, err := memql.ContextAsInstance(pass, noticesActor)
+	pass, end, err := p.scheduled(ctx, noticesActor)
 	if err != nil {
 		return nil, err
 	}
+	defer end()
 	unsettled := p.settleNotices(pass)
 	sent, failed, err := p.tellOne(pass)
 	if err != nil {
 		return nil, err
 	}
 	return receipt("wholesale:notices:told", map[string]any{"sent": sent, "failed": unsettled + failed})
+}
+
+// scheduled is the context of one pass, which acts as the instance and ends in
+// time. Only the schedule gets one.
+func (p *Provider) scheduled(ctx context.Context, actor string) (pass context.Context, end context.CancelFunc, err error) {
+	ac, ok := auth.AccessFromContext(ctx)
+	if !auth.OriginFromContext(ctx).IsInternal() || !ok || ac == nil || !ac.Synthetic {
+		return nil, nil, fmt.Errorf("%w: writing to a store's team or its applicants by itself requires the schedule", memql.ErrCapabilityNotHeld)
+	}
+	if p.mail == nil {
+		return nil, nil, errors.New("wholesale: the node has no email app to write with")
+	}
+	pass, end = context.WithTimeout(ctx, noticePassLimit)
+	if pass, err = memql.ContextAsInstance(pass, actor); err != nil {
+		end()
+		return nil, nil, err
+	}
+	return pass, end, nil
 }
 
 // settleNotices records what became of the notices whose email went out, or may
@@ -443,9 +468,15 @@ func (p *Provider) tellNext(ctx context.Context, team map[string]any, page []not
 // is then. One that may have gone all the same is not handed over again while
 // nobody knows (settled).
 func (p *Provider) handOver(ctx context.Context, n notice, app map[string]any, to string, as email.SendAs) notice {
-	msg, _ := n.message()
-	msg.To = to
-	msg.Subject, msg.TextBody = receivedNotice(app)
+	subject, text := receivedNotice(app)
+	return p.deliver(ctx, n, email.Message{To: to, Subject: subject, TextBody: text}, as)
+}
+
+// deliver hands a notice's email to the email app under the notice's own name and
+// answers what the notice is then.
+func (p *Provider) deliver(ctx context.Context, n notice, msg email.Message, as email.SendAs) notice {
+	name, _ := n.message()
+	msg.IntentID = name.IntentID
 	// The team may have another address by now than when it was held. And however
 	// long Azure is out of reach, a held notice is tried again.
 	msg.Revised, msg.RetriesUnreached = n.status == noticeHeld, true
