@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/MemQL/OS/wholesale/program"
 )
 
 type row = map[string]any
@@ -146,6 +148,39 @@ func TestADecisionAndARecordTakeTheirStep(t *testing.T) {
 	} {
 		var seen []recorded
 		if _, err := do(fakeCall(nil, &seen)); err == nil || len(seen) != 0 {
+			t.Errorf("%s: %v after %v", name, err, seen)
+		}
+	}
+}
+
+// A document is saved from a file as the instance takes it, and answered by the
+// digest the instance shows for it then. One it would refuse is not sent.
+func TestADocumentIsSavedFromAFile(t *testing.T) {
+	const text = "# Terms\n\nOne line, ñ."
+	digest := program.Digest(text)
+	site := boundSite("store-live", "")
+	site["accountId"] = "v1:accounts:account:self"
+	page := row{"revision": "r1", "records": offers("publishTerms", "publishMapPolicy", "publishPriceSheet"), "facts": facts("Terms", "2026-12 · today", "SHA-256", digest)}
+	var seen []recorded
+	call := fakeCall(map[string][]row{"query siteById": {site}, "builtin deployableSection": {page}, "builtin deployableChange": {{"applied": "publishTerms"}}}, &seen)
+	out, err := WholesaleDocument(context.Background(), call, "s1", "terms", "2026-12", "\ufeff"+strings.ReplaceAll(text, "\n", "\r\n")+"\r\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (row{"siteId": "s1", "document": "terms", "version": "2026-12", "bytes": len(text), "sha256": digest}); !reflect.DeepEqual(out, want) {
+		t.Fatalf("answered %v, want %v", out, want)
+	}
+	want := row{"accountId": "v1:accounts:account:self", "siteId": "s1", "section": "wholesale", "revision": "r1", "operation": "publishTerms", "versionKey": "2026-12", "documentKey": text}
+	if len(seen) != 4 || !reflect.DeepEqual(seen[2].args, want) {
+		t.Fatalf("called %v", seen)
+	}
+	page["facts"] = facts("SHA-256", "another")
+	if out, err := WholesaleDocument(context.Background(), call, "s1", "terms", "2026-12", text); err == nil {
+		t.Fatalf("a version the instance does not show was answered as %v", out)
+	}
+	for name, tc := range map[string][3]string{"another kind": {"contract", "v1", text}, "a tab": {"terms", "v1", "a\tb"}, "nothing": {"map", "v1", " \n"}, "no label": {"map", "", text}} {
+		seen = nil
+		if _, err := WholesaleDocument(context.Background(), call, "s1", tc[0], tc[1], tc[2]); err == nil || len(seen) != 0 {
 			t.Errorf("%s: %v after %v", name, err, seen)
 		}
 	}

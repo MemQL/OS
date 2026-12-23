@@ -170,3 +170,52 @@ func WholesaleRecord(ctx context.Context, c Call, applicationID, what, reference
 		return recorded.steps[0]
 	}, values)
 }
+
+// ProgramDocuments are the documents of a store's program, by the name the
+// command takes, each with the step that saves a version of it.
+var ProgramDocuments = map[string]string{"terms": "publishTerms", "map": "publishMapPolicy", "price-sheet": "publishPriceSheet"}
+
+// programPage names the page of a site's wholesale program.
+func programPage(ctx context.Context, c Call, siteID string) (map[string]any, error) {
+	id := normalizeID(siteType, siteID)
+	if id == "" {
+		return nil, errors.New("expected a site ID")
+	}
+	site, err := single(ctx, c, "query siteById", map[string]any{"siteId": id})
+	if err != nil {
+		return nil, err
+	}
+	if normalizeID(siteType, col(site, "id")) != id {
+		return nil, errors.New("the site read back is not the one named")
+	}
+	return map[string]any{"accountId": col(site, "accountId"), "siteId": strings.TrimPrefix(id, siteType), "section": "wholesale"}, nil
+}
+
+// WholesaleDocument saves a new version of one of the program's documents, and
+// answers its digest as the instance holds it then.
+func WholesaleDocument(ctx context.Context, c Call, siteID, kind, version, raw string) (map[string]any, error) {
+	step, ok := ProgramDocuments[kind]
+	if !ok {
+		return nil, errors.New("expected a document: terms, map or price-sheet")
+	}
+	text := program.DocumentText(raw)
+	if fault := program.DocumentFault(version, text); fault != "" {
+		return nil, errors.New(fault)
+	}
+	at, err := programPage(ctx, c, siteID)
+	if err != nil {
+		return nil, err
+	}
+	if err := takeStep(ctx, c, at, func([]string) string { return step }, map[string]any{"versionKey": version, "documentKey": text}); err != nil {
+		return nil, err
+	}
+	page, err := single(ctx, c, "builtin deployableSection", at)
+	if err != nil {
+		return nil, fmt.Errorf("the document is saved, but could not be read back: %w", err)
+	}
+	digest := program.Digest(text)
+	if !slices.ContainsFunc(records(page["facts"]), func(fact map[string]any) bool { return col(fact, "note") == digest }) {
+		return nil, errors.New("the instance does not show the version just saved")
+	}
+	return map[string]any{"siteId": at["siteId"], "document": kind, "version": version, "bytes": len(text), "sha256": digest}, nil
+}

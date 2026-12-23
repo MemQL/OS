@@ -91,6 +91,7 @@ Everything below can be done with `os-deploy`, signed in as the person who does 
 - `os-deploy wholesale-application --id ID` shows one application: the `decision`, the buyer's `access`, the `steps` open to you now and the `record` of what was decided and checked.
 - `os-deploy wholesale-decide --id ID --decision approve|reject|revoke` records a decision and shows the application as it stands then.
 - `os-deploy wholesale-record --id ID --what WHAT` records what you checked or did elsewhere. `terms-checked`, `terms-signed`, `contacted` and `contact-failed` need `--reference`, the short code of the evidence. `access-verified`, `access-failed` and `access-retry` are about the buyer's access in the store.
+- `os-deploy wholesale-document --site ID --kind terms|map|price-sheet --version LABEL --file FILE` saves a new version of a document from a text file of at most 32,768 bytes. The page takes only 4,096.
 
 ### Tell the team of a new application
 
