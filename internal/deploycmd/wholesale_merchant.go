@@ -13,6 +13,8 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	"github.com/MemQL/OS/wholesale/program"
 )
 
 // applicationPage reads one application and names its page.
@@ -126,4 +128,45 @@ func applicationStep(ctx context.Context, c Call, applicationID string, which fu
 	}
 	maps.Copy(out, review)
 	return out, nil
+}
+
+// RecordedSteps are what a person records about an application, by the name the
+// command takes, and whether each needs a reference to the evidence, which is
+// held elsewhere. The ones about access stand for the setup of an approved
+// buyer's and for the removal of a revoked one's.
+var RecordedSteps = map[string]struct {
+	Reference bool
+	steps     []string
+}{
+	"terms-checked":   {true, []string{"recordTerms"}},
+	"terms-signed":    {true, []string{"recordSignedTerms"}},
+	"contacted":       {true, []string{"recordFollowUp"}},
+	"contact-failed":  {true, []string{"followUpFailed"}},
+	"access-verified": {false, []string{"grantVerified", "removalVerified"}},
+	"access-failed":   {false, []string{"grantFailed", "removalFailed"}},
+	"access-retry":    {false, []string{"grantRetry", "removalRetry"}},
+}
+
+// WholesaleRecord records what a person checked or did outside the instance,
+// and shows the application as it stands then.
+func WholesaleRecord(ctx context.Context, c Call, applicationID, what, reference string) (map[string]any, error) {
+	recorded, ok := RecordedSteps[what]
+	if !ok || recorded.Reference != (reference != "") {
+		return nil, errors.New("expected one thing to record, with a reference when it needs one")
+	}
+	var values map[string]any
+	if recorded.Reference {
+		if !program.ValidInput(recorded.steps[0], "", "", reference) {
+			return nil, errors.New("a reference is a short code of letters, digits, dots, dashes and underscores, at most 64: no address, name or link")
+		}
+		values = map[string]any{"evidenceKey": reference}
+	}
+	return applicationStep(ctx, c, applicationID, func(open []string) string {
+		for _, step := range recorded.steps {
+			if slices.Contains(open, step) {
+				return step
+			}
+		}
+		return recorded.steps[0]
+	}, values)
 }

@@ -91,9 +91,10 @@ func TestAStepIsTakenOnlyWhenItsPageOffersIt(t *testing.T) {
 	}
 }
 
-// A decision takes the one step it stands for, and answers the application as
-// the instance holds it then.
-func TestADecisionTakesItsStep(t *testing.T) {
+// A decision and a record each take the one step they stand for, and answer the
+// application as the instance holds it then.
+func TestADecisionAndARecordTakeTheirStep(t *testing.T) {
+	revoked := row{"revision": "r3", "records": offers("removalVerified", "removalFailed"), "facts": facts("Decision", "Revoked")}
 	for name, tc := range map[string]struct {
 		page   row
 		do     func(Call) (map[string]any, error)
@@ -103,6 +104,15 @@ func TestADecisionTakesItsStep(t *testing.T) {
 		"revoke": {approvedPage(), func(c Call) (map[string]any, error) {
 			return WholesaleDecide(context.Background(), c, "app-1", "revoke")
 		}, "revoke", nil},
+		"access given": {approvedPage(), func(c Call) (map[string]any, error) {
+			return WholesaleRecord(context.Background(), c, "app-1", "access-verified", "")
+		}, "grantVerified", nil},
+		"access gone": {revoked, func(c Call) (map[string]any, error) {
+			return WholesaleRecord(context.Background(), c, "app-1", "access-verified", "")
+		}, "removalVerified", nil},
+		"terms": {row{"revision": "r1", "records": offers("recordTerms", "reject")}, func(c Call) (map[string]any, error) {
+			return WholesaleRecord(context.Background(), c, "app-1", "terms-checked", "case-7")
+		}, "recordTerms", row{"evidenceKey": "case-7"}},
 	} {
 		var seen []recorded
 		out, err := tc.do(fakeCall(map[string][]row{"query applicationById": {application("app-1")}, "builtin deployableSection": {tc.page},
@@ -123,6 +133,15 @@ func TestADecisionTakesItsStep(t *testing.T) {
 	for name, do := range map[string]func(Call) (map[string]any, error){
 		"another word": func(c Call) (map[string]any, error) {
 			return WholesaleDecide(context.Background(), c, "app-1", "grantVerified")
+		},
+		"no reference": func(c Call) (map[string]any, error) {
+			return WholesaleRecord(context.Background(), c, "app-1", "terms-checked", "")
+		},
+		"a reference not asked for": func(c Call) (map[string]any, error) {
+			return WholesaleRecord(context.Background(), c, "app-1", "access-failed", "case-1")
+		},
+		"an address for a reference": func(c Call) (map[string]any, error) {
+			return WholesaleRecord(context.Background(), c, "app-1", "contacted", "ada@example.test")
 		},
 	} {
 		var seen []recorded

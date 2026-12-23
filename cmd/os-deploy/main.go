@@ -55,6 +55,7 @@ const usage = `os-deploy COMMAND [OPTIONS]
   wholesale-applications --site ID --store ID [--limit N]
   wholesale-application --id ID [--reveal FIELD]
   wholesale-decide --id ID --decision approve|reject|revoke
+  wholesale-record --id ID --what access-verified|access-failed|access-retry|terms-checked|terms-signed|contacted|contact-failed [--reference REFERENCE]
   email-apply --account ID --dir DIR
   email-journey --id ID --state on|paused|archived [--short-waits]
   email-retry --journey ID [--enrollment ID]
@@ -129,6 +130,11 @@ Wholesale-decide records a merchant's decision: approve or reject an application
 that waits, or revoke an approval. It is for a person of the store's
 organization who holds the decision grant, never an operator of the instance. It
 prints the application as it stands then.
+Wholesale-record records what a person checked or did outside the instance.
+Terms-checked, terms-signed, contacted and contact-failed each take a
+--reference to the evidence, a short code and never a name or an address. The
+others are about the buyer's access in the store: that it is there after an
+approval, and gone after a revocation.
 Email-apply makes an organization's senders, audiences, templates and journeys
 what the files in DIR say: senders.json, audiences.json, templates/SLUG.json
 with SLUG.txt and an optional SLUG.html, and journeys/SLUG.json, each optional.
@@ -176,8 +182,8 @@ var commands = map[string]specification{
 	"email-connection":  {"endpoint", ""}, "wholesale-settings": {"site store applications", "fields team-email team-sender"},
 	"email-feedback": {"account subscription topic", ""}, "email-feedback-clear": {"", ""},
 	"wholesale-applications": {"site store", "limit"}, "wholesale-application": {"id", "reveal"},
-	"wholesale-decide": {"id decision", ""},
-	"email-apply":      {"account dir", ""}, "email-journey": {"id state", ""}, "email-retry": {"journey", "enrollment"}, "email-status": {"account", ""},
+	"wholesale-decide": {"id decision", ""}, "wholesale-record": {"id what", "reference"},
+	"email-apply": {"account dir", ""}, "email-journey": {"id state", ""}, "email-retry": {"journey", "enrollment"}, "email-status": {"account", ""},
 	"email-link-key": {"", ""},
 	"email-links":    {"account site hostname", ""},
 	"newsletter":     {"site audience consent-file state", "testing-audience"},
@@ -265,6 +271,11 @@ func parseCommand(args []string) (command, error) {
 	}
 	if c.name == "wholesale-decide" && !contains(deploycmd.ApplicationDecisions, c.values["decision"]) {
 		return command{}, invalid
+	}
+	if c.name == "wholesale-record" {
+		if step, ok := deploycmd.RecordedSteps[c.values["what"]]; !ok || step.Reference != (c.values["reference"] != "") {
+			return command{}, invalid
+		}
 	}
 	if c.name == "confirm" && (c.values["deployable"] == "") != (c.values["hostname"] == "") || c.name == "status" && c.values["deployable"] != "" && c.values["run"] == "" {
 		return command{}, invalid
@@ -439,6 +450,8 @@ func (c command) perform(ctx context.Context, call deploycmd.Call, secret string
 		return deploycmd.WholesaleApplication(ctx, call, v["id"], v["reveal"])
 	case "wholesale-decide":
 		return deploycmd.WholesaleDecide(ctx, call, v["id"], v["decision"])
+	case "wholesale-record":
+		return deploycmd.WholesaleRecord(ctx, call, v["id"], v["what"], v["reference"])
 	case "email-apply":
 		// An error read through os.DirFS names no folder: name a missing or
 		// unreadable --dir here.
