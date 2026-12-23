@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -732,12 +733,12 @@ func TestChoosingWhatApplicantsAreWrittenWith(t *testing.T) {
 		"together, or neither":                    {"senderId": ""},
 		"one line of up to":                       {"statement": "One\nTwo"},
 	} {
-		if _, err := choose(change); err == nil || !strings.Contains(err.Error(), says) || d.conf != nil {
-			t.Fatalf("%v was answered %v, want %q", change, err, says)
+		if answer, err := choose(change); err != nil || answer["saved"] != false || !strings.Contains(fmt.Sprint(answer["issues"]), says) || d.conf != nil {
+			t.Fatalf("%v was answered %v, %v, want %q", change, answer, err, says)
 		}
 	}
 	answer, err := choose(nil)
-	if err != nil || len(answer["emails"].([]any)) != 2 || d.conf["statement"] != DefaultStatement || d.conf["ownerUserId"] != theOwner {
+	if err != nil || answer["saved"] != true || len(answer["emails"].([]any)) != 2 || d.conf["statement"] != DefaultStatement || d.conf["ownerUserId"] != theOwner {
 		t.Fatalf("answered %v, %v, and the row is %v", answer, err, d.conf)
 	}
 	// A template that is changed later keeps the time it goes from, and a new one

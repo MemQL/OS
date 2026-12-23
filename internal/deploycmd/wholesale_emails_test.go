@@ -30,7 +30,7 @@ func TestAChangeOfTheEmailsKeepsTheRest(t *testing.T) {
 		var seen []recorded
 		tc.in.SiteID = "s1"
 		out, err := WholesaleEmails(context.Background(), fakeCall(map[string][]row{"query siteById": {site}, "query wholesaleEmailsById": {held},
-			"builtin wholesaleSetEmails": {{"storeId": "store-live"}}}, &seen), tc.in)
+			"builtin wholesaleSetEmails": {{"saved": true, "storeId": "store-live"}}}, &seen), tc.in)
 		if err != nil || !reflect.DeepEqual(out, shown) {
 			t.Fatalf("%s: answered %v, %v", name, out, err)
 		}
@@ -59,10 +59,14 @@ func TestAChangeOfTheEmailsKeepsTheRest(t *testing.T) {
 
 func TestAnEmailIsAskedForByItsApplication(t *testing.T) {
 	var seen []recorded
-	call := fakeCall(map[string][]row{"builtin wholesaleSendEmail": {{"applicationId": "app-1", "email": "terms", "attempt": float64(2)}}}, &seen)
+	call := fakeCall(map[string][]row{"builtin wholesaleSendEmail": {{"saved": true, "applicationId": "app-1", "email": "terms", "attempt": float64(2)}}}, &seen)
 	out, err := WholesaleSend(context.Background(), call, "v1:wholesale:application:app-1")
 	if want := (row{"applicationId": "app-1", "email": "terms", "attempt": float64(2)}); err != nil || !reflect.DeepEqual(out, want) || !reflect.DeepEqual(seen[0].args, row{"applicationId": "app-1"}) {
 		t.Fatalf("answered %v, %v after %v", out, err, seen)
+	}
+	why := fakeCall(map[string][]row{"builtin wholesaleSendEmail": {{"saved": false, "issues": []any{"no template is chosen"}}}}, &seen)
+	if out, err := WholesaleSend(context.Background(), why, "app-1"); err == nil || !strings.Contains(err.Error(), "no template is chosen") {
+		t.Errorf("a refusal was answered %v, %v", out, err)
 	}
 	for _, id := range []string{"", "app-2"} {
 		if out, err := WholesaleSend(context.Background(), call, id); err == nil {

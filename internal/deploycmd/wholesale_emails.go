@@ -7,6 +7,7 @@ package deploycmd
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -77,7 +78,7 @@ func WholesaleEmails(ctx context.Context, c Call, in WholesaleEmailsInput) (map[
 		for kind, template := range stands {
 			args[kind+"TemplateId"] = template
 		}
-		if _, err := single(ctx, c, "builtin wholesaleSetEmails", args); err != nil {
+		if _, err := saved(ctx, c, "builtin wholesaleSetEmails", args); err != nil {
 			return nil, err
 		}
 		if row, err = read(); err != nil {
@@ -89,6 +90,23 @@ func WholesaleEmails(ctx context.Context, c Call, in WholesaleEmailsInput) (map[
 		emails = append(emails, map[string]any{"email": col(one, "kind"), "templateId": col(one, "templateId"), "since": col(one, "since")})
 	}
 	return map[string]any{"siteId": at["siteId"], "storeId": store, "senderId": col(row, "senderId"), "statement": col(row, "statement"), "emails": emails}, nil
+}
+
+// saved is the answer of a step that was taken. One that was not is an error that
+// says why, in the instance's words.
+func saved(ctx context.Context, c Call, op string, args map[string]any) (map[string]any, error) {
+	done, err := single(ctx, c, op, args)
+	if err != nil {
+		return nil, err
+	}
+	if done["saved"] != true {
+		why := "it gave no reason"
+		if issues, _ := done["issues"].([]any); len(issues) > 0 {
+			why = fmt.Sprint(issues[0])
+		}
+		return nil, fmt.Errorf("the instance refused: %s", why)
+	}
+	return done, nil
 }
 
 // changed is what a named change makes of what stands.
@@ -109,7 +127,7 @@ func WholesaleSend(ctx context.Context, c Call, applicationID string) (map[strin
 	if id == "" {
 		return nil, errors.New("expected an application ID")
 	}
-	asked, err := single(ctx, c, "builtin wholesaleSendEmail", map[string]any{"applicationId": id})
+	asked, err := saved(ctx, c, "builtin wholesaleSendEmail", map[string]any{"applicationId": id})
 	if err != nil {
 		return nil, err
 	}

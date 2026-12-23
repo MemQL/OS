@@ -129,9 +129,36 @@ func storeEmailsOf(row map[string]any) storeEmails {
 	return e
 }
 
-// setEmails chooses what a store's applicants are written with: whole, so what a
-// call leaves out is cleared.
+// refusal is a sentence for the merchant or the operator who made a call, on what
+// they can put right. It holds nothing of an applicant's.
+type refusal string
+
+func (r refusal) Error() string { return "wholesale: " + string(r) }
+
+func refused(format string, args ...any) error { return refusal(fmt.Sprintf(format, args...)) }
+
+// answered is a step's receipt. A refusal is in it, as an email automation's
+// issues are, since the text of an error never reaches the caller.
+func answered(kind string, fields map[string]any, err error) ([]memorynodes.MemoryNode, error) {
+	var says refusal
+	if errors.As(err, &says) {
+		return receipt(kind, map[string]any{"saved": false, "issues": []string{string(says)}})
+	}
+	if err != nil {
+		return nil, err
+	}
+	fields["saved"], fields["issues"] = true, []string{}
+	return receipt(kind, fields)
+}
+
 func (p *Provider) setEmails(ctx context.Context, args map[string]any, _ int) ([]memorynodes.MemoryNode, error) {
+	chosen, err := p.chooseEmails(ctx, args)
+	return answered("wholesale:emails:written", chosen, err)
+}
+
+// chooseEmails chooses what a store's applicants are written with: whole, so what
+// a call leaves out is cleared.
+func (p *Provider) chooseEmails(ctx context.Context, args map[string]any) (map[string]any, error) {
 	where := map[string]any{"accountId": accountRef(trimmed(args["accountId"])), "siteId": bareID(trimmed(args["siteId"])), "storeId": bareID(trimmed(args["storeId"]))}
 	store, site := where["storeId"].(string), where["siteId"].(string)
 	by, writer := "", ctx
@@ -152,7 +179,7 @@ func (p *Provider) setEmails(ctx context.Context, args map[string]any, _ int) ([
 
 	want := storeEmails{account: review.Account, sender: bareID(trimmed(args["senderId"])), statement: cmp.Or(trimmed(args["statement"]), DefaultStatement)}
 	if !program.ValidStatement(want.statement) {
-		return nil, refusal("the statement is one line of up to 1000 bytes")
+		return nil, refused("the statement is one line of up to 1000 bytes")
 	}
 	existing, err := p.one(checks(ctx), "wholesaleEmailsById", map[string]any{"emailsId": store})
 	if err != nil {
@@ -169,7 +196,7 @@ func (p *Provider) setEmails(ctx context.Context, args map[string]any, _ int) ([
 			return nil, err
 		}
 		if fault != "" {
-			return nil, refusal("the template for the %s email cannot be sent: %s", kind, fault)
+			return nil, refused("the template for the %s email cannot be sent: %s", kind, fault)
 		}
 		// One that already went goes on from where it began: a new template alone
 		// brings nobody an email about the past, nor loses one that is due.
@@ -180,13 +207,13 @@ func (p *Provider) setEmails(ctx context.Context, args map[string]any, _ int) ([
 		going, emails = append(going, kind), append(emails, map[string]any{"kind": kind, "templateId": template, "since": stamp(since)})
 	}
 	if (want.sender == "") != (len(emails) == 0) {
-		return nil, refusal("name a sender and at least one template together, or neither to write to nobody")
+		return nil, refused("name a sender and at least one template together, or neither to write to nobody")
 	}
 	if want.sender != "" {
 		if _, active, err := p.noticeSender(checks(ctx), want.account, want.sender); err != nil {
 			return nil, err
 		} else if !active {
-			return nil, refusal("%q is no active sender of the store's organization", want.sender)
+			return nil, refused("%q is no active sender of the store's organization", want.sender)
 		}
 	}
 	err = p.write(memql.ContextWithRowVersionFence(writer, emailsConcept, store, held.version), "setWholesaleEmailsRow", emailsConcept, store, map[string]any{
@@ -194,19 +221,13 @@ func (p *Provider) setEmails(ctx context.Context, args map[string]any, _ int) ([
 		"senderId": want.sender, "statement": want.statement, "emails": emails,
 	})
 	if memql.IsRowVersionChanged(err) {
-		return nil, errors.New(ChangedWhileEditingSentence)
+		return nil, refusal(ChangedWhileEditingSentence)
 	}
 	if err != nil {
 		return nil, err
 	}
 	p.log().Info(EmailsWrittenLine, "component", "wholesale", "storeId", store, "by", by, "emails", going)
-	return receipt("wholesale:emails:written", map[string]any{"storeId": store, "emails": going})
-}
-
-// refusal is a sentence for whoever made the call. It holds nothing of an
-// applicant's.
-func refusal(format string, args ...any) error {
-	return fmt.Errorf("%w: wholesale: "+format, append([]any{memql.ErrInvalidArgument}, args...)...)
+	return map[string]any{"storeId": store, "emails": going}, nil
 }
 
 // applicantTemplate is the organization's template for one email, and what keeps
@@ -270,23 +291,28 @@ func whole(v any) int {
 	return 0
 }
 
-// sendEmail has the email an application stands for sent, or sent again, by a
-// merchant of the store. The next pass sends it.
 func (p *Provider) sendEmail(ctx context.Context, args map[string]any, _ int) ([]memorynodes.MemoryNode, error) {
+	asked, err := p.askForEmail(ctx, args)
+	return answered("wholesale:email:asked", asked, err)
+}
+
+// askForEmail has the email an application stands for sent, or sent again, by a
+// merchant of the store. The next pass sends it.
+func (p *Provider) askForEmail(ctx context.Context, args map[string]any) (map[string]any, error) {
 	v, err := p.merchantOf(ctx, map[string]any{"applicationId": args["applicationId"]}, true)
 	if err != nil {
 		return nil, err
 	}
 	kind := owed(v.Review)
 	if kind == "" {
-		return nil, refusal("no email stands for this application now: an approval or a removal is told once it was verified in the store (and an approval once a price sheet is saved), and terms are sent while the store asks for them and they are not accepted")
+		return nil, refused("no email stands for this application now: an approval or a removal is told once it was verified in the store (and an approval once a price sheet is saved), and terms are sent while the store asks for them and they are not accepted")
 	}
 	row, err := p.one(checks(ctx), "wholesaleEmailsById", map[string]any{"emailsId": v.Store})
 	if err != nil {
 		return nil, err
 	}
 	if conf := storeEmailsOf(row); conf.sender == "" || conf.templates[kind] == "" {
-		return nil, refusal("no template is chosen for the %s email", kind)
+		return nil, refused("no template is chosen for the %s email", kind)
 	}
 	id := mailID(v.Application, kind)
 	rows, err := p.allRows(checks(ctx), "applicantEmailsByIds", map[string]any{"emailIds": []string{applicantEmailConcept + ":" + id}})
@@ -300,18 +326,20 @@ func (p *Provider) sendEmail(ctx context.Context, args map[string]any, _ int) ([
 		was = mailOf(rows[0])
 		switch was.status {
 		case noticeHeld:
-			return nil, refusal("the %s email already waits to go out", kind)
+			return nil, refused("the %s email already waits to go out", kind)
 		case noticeUnknown:
-			return nil, refusal("nobody knows yet whether the last %s email went; it is settled within a day", kind)
+			return nil, refused("nobody knows yet whether the last %s email went; it is settled within a day", kind)
 		}
 		next.attempt = was.attempt + 1
 	}
 	next.by, next.next = v.actor, now
 	next.notice = next.is(noticeHeld, heldAsked, now)
-	if err := p.recordMail(v.ctx, was, next.named()); err != nil {
+	if err := p.recordMail(v.ctx, was, next.named()); memql.IsRowVersionChanged(err) {
+		return nil, refused("the %s email changed meanwhile; look at the application again", kind)
+	} else if err != nil {
 		return nil, err
 	}
-	return receipt("wholesale:email:asked", map[string]any{"applicationId": v.Application, "email": kind, "attempt": next.attempt})
+	return map[string]any{"applicationId": v.Application, "email": kind, "attempt": next.attempt}, nil
 }
 
 // mailApplicants runs one pass, for the schedule alone: it settles what became of
