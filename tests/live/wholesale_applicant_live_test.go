@@ -6,7 +6,8 @@ package live
 // ours, on a fresh instance whose Azure resource is a fake: the terms come by
 // email, are read and accepted through the private link in it, the merchant
 // approves by command, the buyer is sent the price sheet, and is told of a
-// removal. Two nodes run the pass at once every time.
+// removal. Two nodes run the pass at once every time. At the end a worker beside a
+// fake store sets the wholesale tag and takes it away.
 
 import (
 	"context"
@@ -21,6 +22,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -30,6 +32,9 @@ import (
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/Engine/component/secret"
+	"github.com/MemQL/OS/internal/accessworker"
+	"github.com/MemQL/OS/internal/accessworker/fakeshop"
+	"github.com/MemQL/OS/wholesale/access"
 	"github.com/MemQL/OS/wholesale/program"
 )
 
@@ -251,13 +256,63 @@ func TestWholesaleApplicantLive(t *testing.T) {
 		t.Fatalf("the application shows the emails %s", emails)
 	}
 
+	// 7. The operator sets up the store's worker, here beside a fake store. An
+	// approval sets the wholesale tag and a removal takes it away, with nobody
+	// recording a check, and the buyer hears of both.
+	shopify := fakeshop.New(wholesaleStoreID + ".myshopify.com")
+	pin, ok := access.ParsePin("self/" + wholesaleStoreID + "/" + shopify.Domain)
+	if !ok {
+		t.Fatal("the pin")
+	}
+	worker := accessworker.Settings{Credentials: file("pair", `{"client_id":"fixture-app","client_secret":"`+fakeshop.Secret+`"}`),
+		Dir: filepath.Join(dir, "access"), Pin: pin, Now: time.Now}
+	t.Setenv("MEMQL_WHOLESALE_STORE", pin.String())
+	t.Setenv("MEMQL_WHOLESALE_ACCESS_DIR", worker.Dir)
+	changes := func(step, id, stands string, tagged ...string) {
+		t.Helper()
+		for range 2 {
+			if _, err := w.bff.Engine().Execute(schedule, "builtin wholesaleSyncAccess()"); err != nil {
+				t.Fatalf("%s: %v", step, err)
+			}
+			if _, err := worker.Pass(ctx, shopify); err != nil {
+				t.Fatalf("%s: the worker: %v", step, err)
+			}
+		}
+		if got := shopify.Tagged(access.Tag); !slices.Equal(got, append([]string{}, tagged...)) {
+			t.Fatalf("%s: tagged are %v, want %v", step, got, tagged)
+		}
+		if app := merchant("wholesale-application", "--id", id); app["access"] != stands {
+			t.Fatalf("%s: the buyer's access is %v, want %s", step, app["access"], stands)
+		}
+	}
+	third, typed := w.applies(t, ctx, "Third Co", "third@example.test"), w.applies(t, ctx, "Typed Co", "typed@example.test")
+	for range 3 { // two are due and a pass sends one; the schedule may send one too
+		if _, err := w.bff.Engine().Execute(schedule, "builtin wholesaleMailApplicants()"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	passes("step 7", "third@example.test", 1)
+	link3 := token("third@example.test", "terms")
+	accepts("step 7", link3, reads("terms", link3), "/wholesale/accepted")
+	merchant("wholesale-record", "--id", typed, "--what", "terms-checked", "--reference", "case-3")
+	merchant("wholesale-decide", "--id", third, "--decision", "approve")
+	merchant("wholesale-decide", "--id", typed, "--decision", "approve")
+	changes("step 7", third, "Access verified in the store", "third@example.test")
+	if app := merchant("wholesale-application", "--id", typed); app["access"] != "Check access in the store" {
+		t.Fatalf("an address nobody proved is %v", app["access"])
+	}
+	if out := merchant("wholesale-decide", "--id", third, "--decision", "revoke"); !strings.Contains(fmt.Sprint(out["record"]), "Done by the store's worker") {
+		t.Fatalf("the record does not say who checked: %v", out["record"])
+	}
+	changes("step 7", third, "Verified no access in the store")
+
 	// No node logged a token, an address of an applicant or what they typed.
 	for _, path := range nodeLogPaths(t) {
 		raw, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, private := range []string{link, sheet, "first@", "before@", "Ada Example", "First Co"} {
+		for _, private := range []string{link, sheet, link3, "first@", "before@", "third@", "Ada Example", "First Co"} {
 			if strings.Contains(string(raw), private) {
 				t.Errorf("%s holds %q", filepath.Base(path), private)
 			}

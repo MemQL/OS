@@ -83,9 +83,11 @@ mutation applicationDecision appendApplicationDecision {
     transition string! @enum("approve", "reject", "revoke", "grantVerified", "grantFailed", "grantRetry", "removalVerified", "removalFailed", "removalRetry")
     decidedBy string!
     decidedAt datetime!
+    customerRef string
+    reason string
   }
   insert {
-    accept { ownerUserId, accountId, applicationId, storeId, siteId, transition, decidedBy, decidedAt }
+    accept { ownerUserId, accountId, applicationId, storeId, siteId, transition, decidedBy, decidedAt, customerRef, reason }
     stamp { id: args.decisionId }
   }
 }

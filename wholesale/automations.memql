@@ -16,3 +16,11 @@ automation notifyWholesaleTeam {
 automation mailWholesaleApplicants {
   mailed := builtin wholesaleMailApplicants()
 }
+
+/// Hand the checks of buyers' access to the worker that changes the store, and record what it
+/// verified. An instance with no worker does nothing here.
+@trigger(schedule="30 */2 * * * *", node="workbench", lease="wholesale-access")
+@mode(single)
+automation syncWholesaleAccess {
+  synced := builtin wholesaleSyncAccess()
+}

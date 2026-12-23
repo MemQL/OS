@@ -157,7 +157,7 @@ func (d *desk) Execute(ctx context.Context, stmt string) (*memql.ExecuteResult, 
 	}
 	// What the pass reads of every store it reads as the instance.
 	asInstance := func() {
-		if ac, ok := auth.AccessFromContext(ctx); !ok || !ac.Synthetic || ac.UserId != applicantsActor || !auth.OriginFromContext(ctx).IsInternal() && strings.Contains(call.Name, "Link") {
+		if ac, ok := auth.AccessFromContext(ctx); !ok || !ac.Synthetic || ac.UserId != applicantsActor && ac.UserId != accessActor || !auth.OriginFromContext(ctx).IsInternal() && strings.Contains(call.Name, "Link") {
 			d.t.Errorf("%s ran as %+v", call.Name, ac)
 		}
 	}
@@ -227,7 +227,13 @@ func (d *desk) Execute(ctx context.Context, stmt string) (*memql.ExecuteResult, 
 		if row := d.links[arg("linkId")]; row != nil {
 			rows = append(rows, row)
 		}
-	case "recordApplicantEmail", "createApplicantLink", "setWholesaleEmailsRow", "appendWholesaleProgramEvent":
+	case "storeById":
+		rows = append(rows, map[string]any{"id": "v1:deployables:store:" + theStore, "domain": theShop})
+	case "applicationsOfAddress":
+		where(d.apps, func(row map[string]any) bool {
+			return strings.EqualFold(" "+row["applicantEmail"].(string)+" ", arg("spaced"))
+		})
+	case "recordApplicantEmail", "createApplicantLink", "setWholesaleEmailsRow", "appendWholesaleProgramEvent", "appendApplicationDecision":
 		if d.fail != nil {
 			if err := d.fail(stmt); err != nil {
 				return nil, err
@@ -237,7 +243,8 @@ func (d *desk) Execute(ctx context.Context, stmt string) (*memql.ExecuteResult, 
 		d.writes++
 		row["createdAt"] = stamp(d.now.Add(time.Duration(d.writes)))
 		at := map[string][2]string{"recordApplicantEmail": {applicantEmailConcept, "emailId"}, "createApplicantLink": {linkConcept, "linkId"},
-			"setWholesaleEmailsRow": {emailsConcept, "emailsId"}, "appendWholesaleProgramEvent": {program.Concept, "eventId"}}[call.Name]
+			"setWholesaleEmailsRow": {emailsConcept, "emailsId"}, "appendWholesaleProgramEvent": {program.Concept, "eventId"},
+			"appendApplicationDecision": {decisions.Concept, "decisionId"}}[call.Name]
 		id := arg(at[1])
 		if !memql.HasRowVersionFence(ctx, at[0], id) {
 			d.t.Errorf("%s was written with no fence on what was read", id)
@@ -255,6 +262,8 @@ func (d *desk) Execute(ctx context.Context, stmt string) (*memql.ExecuteResult, 
 			d.links[id] = row
 		case "setWholesaleEmailsRow":
 			d.conf = row
+		case "appendApplicationDecision":
+			d.decisions = append(d.decisions, row)
 		default:
 			d.events = append(d.events, row)
 		}

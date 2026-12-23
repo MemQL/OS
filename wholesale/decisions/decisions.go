@@ -10,6 +10,9 @@ import (
 const Part = "app:deployables/wholesale"
 const Concept = "v1:wholesale:applicationDecision"
 
+// Worker is who decidedBy names for a check that a worker did in the store.
+const Worker = "system:wholesale:access"
+
 func Key(application string, index int) string { return application + "-" + strconv.Itoa(index+1) }
 
 // An approval never implies access. Even a revocation before the first

@@ -11,7 +11,9 @@
 // team, the schedule tells that team of each new application, by email. It
 // writes to applicants and buyers too, with the organization's own templates;
 // they read the terms, accept them and read the price sheet through the private
-// links of those emails. Only these builtins write the app's rows.
+// links of those emails. Where a worker for the store is configured, an approval
+// sets the wholesale tag on the buyer's customer there and a revocation takes it
+// away. Only these builtins write the app's rows.
 package wholesale
 
 import (
@@ -140,6 +142,7 @@ func (p *Provider) Capabilities() []memql.IntegrationCapability {
 		{Name: "setWholesaleEmails", Handler: p.setEmails},
 		{Name: "sendApplicantEmail", Handler: p.sendEmail},
 		{Name: "mailApplicants", Handler: p.mailApplicants},
+		{Name: "syncAccess", Handler: p.syncAccess},
 		{Name: "readTerms", Handler: p.readTerms},
 		{Name: "acceptTerms", Handler: p.acceptTerms},
 		{Name: "readPriceSheet", Handler: p.readPriceSheet},
