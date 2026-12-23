@@ -46,7 +46,7 @@ func takeStep(ctx context.Context, c Call, at map[string]any, which func(open []
 	}
 	step := which(open)
 	if !slices.Contains(open, step) {
-		return fmt.Errorf("%s is not open now; open are %s", step, strings.Join(open, ", "))
+		return fmt.Errorf("%s is not open to you now; open are %s", step, strings.Join(open, ", "))
 	}
 	args := maps.Clone(at)
 	args["revision"], args["operation"] = page["revision"], step
