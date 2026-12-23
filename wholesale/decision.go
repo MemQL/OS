@@ -12,11 +12,69 @@ import (
 	"github.com/MemQL/OS/wholesale/program"
 )
 
-type merchantReview struct {
+// programReview is an application's program, or its store's alone, as the rows
+// say it now. ctx fences a write on every row that was read.
+type programReview struct {
 	ctx context.Context
 	program.Review
-	actor  string
-	events []string
+	events                    []string
+	siteAt, settingsAt, appAt time.Time
+}
+
+type merchantReview struct {
+	*programReview
+	actor string
+}
+
+// reviewOf reads the program of one store's site, and of one application when it
+// is given, as ctx may. It asks nothing about who the caller is.
+func (p *Provider) reviewOf(ctx context.Context, account, site, store string, app map[string]any) (*programReview, error) {
+	s, err := p.siteServingStore(ctx, site, store)
+	if err != nil {
+		return nil, err
+	}
+	settings, err := p.settingsRowAt(ctx, store)
+	if err != nil {
+		return nil, err
+	}
+	id := bareID(trimmed(app["id"]))
+	scope := program.Scope{Account: account, Site: site, Store: store, Owner: trimmed(settings["ownerUserId"])}
+	r := &programReview{siteAt: rowTime(s["createdAt"]), settingsAt: rowTime(settings["createdAt"]), appAt: rowTime(app["createdAt"])}
+	if !scope.Bound(s, settings, app, id) || r.siteAt.IsZero() || r.settingsAt.IsZero() || id != "" && r.appAt.IsZero() {
+		return nil, denied
+	}
+	state, position := "", ""
+	if id != "" {
+		r.events, _, err = decisions.Read(id, site, store, account, func(key string) (map[string]any, error) {
+			return p.one(ctx, "applicationDecisionById", map[string]any{"decisionId": key})
+		})
+		if err != nil {
+			return nil, err
+		}
+		state, position = decisions.Assess(r.events).Decision, decisions.Key(id, len(r.events))
+	}
+	r.Review, err = program.Read(scope, id, state, position, func(stream string) ([]map[string]any, error) {
+		rows, _, err := p.rows(memql.ContextWithCursor(auth.ContextWithInternalOrigin(ctx), ""), "wholesaleProgramEvents", map[string]any{"streamId": stream})
+		return rows, err
+	})
+	if err != nil {
+		return nil, err
+	}
+	r.Access = decisions.Assess(r.events)
+
+	// A concurrent binding change, rule update, evidence entry or decision
+	// invalidates this review before the append can commit.
+	ctx = memql.ContextWithRowVersionFence(ctx, "v1:deployables:site", site, r.siteAt)
+	ctx = memql.ContextWithRowVersionFence(ctx, settingsConcept, store, r.settingsAt)
+	if id != "" {
+		ctx = memql.ContextWithRowVersionFence(ctx, applicationConcept, id, r.appAt)
+		ctx = memql.ContextWithRowVersionFence(ctx, decisions.Concept, position, time.Time{})
+	}
+	for _, next := range r.Next() {
+		ctx = memql.ContextWithRowVersionFence(ctx, program.Concept, next, time.Time{})
+	}
+	r.ctx = ctx
+	return r, nil
 }
 
 // An intake manager or cluster operator is not a merchant by virtue of that role.
@@ -65,52 +123,15 @@ func (p *Provider) currentMerchant(ctx context.Context, args map[string]any, dec
 	if !member {
 		return nil, denied
 	}
-	s, err := p.siteServingStore(ctx, site, store)
-	if err != nil {
-		return nil, denied
-	}
-	settings, err := p.settingsRowAt(ctx, store)
-	scope := program.Scope{Account: account, Site: site, Store: store, Owner: trimmed(settings["ownerUserId"])}
-	siteAt, settingsAt, appAt := rowTime(s["createdAt"]), rowTime(settings["createdAt"]), rowTime(app["createdAt"])
-	if err != nil || !scope.Bound(s, settings, app, id) || siteAt.IsZero() || settingsAt.IsZero() || id != "" && appAt.IsZero() {
-		return nil, denied
-	}
-	var events []string
-	state, position := "", ""
-	if id != "" {
-		events, _, err = decisions.Read(id, site, store, account, func(key string) (map[string]any, error) {
-			return p.one(ctx, "applicationDecisionById", map[string]any{"decisionId": key})
-		})
-		if err != nil {
-			return nil, denied
-		}
-		state, position = decisions.Assess(events).Decision, decisions.Key(id, len(events))
-	}
-	review, err := program.Read(scope, id, state, position, func(stream string) ([]map[string]any, error) {
-		rows, _, err := p.rows(memql.ContextWithCursor(auth.ContextWithInternalOrigin(ctx), ""), "wholesaleProgramEvents", map[string]any{"streamId": stream})
-		return rows, err
-	})
+	review, err := p.reviewOf(ctx, account, site, store, app)
 	if err != nil || failures.Err() != nil {
 		return nil, denied
 	}
-	review.Access = decisions.Assess(events)
 	actor := userRef(person)
-	if rev, supplied := args["programRevision"]; (!decision || supplied) && rev != review.Revision(actor, siteAt, settingsAt, appAt) {
+	if rev, supplied := args["programRevision"]; (!decision || supplied) && rev != review.Revision(actor, review.siteAt, review.settingsAt, review.appAt) {
 		return nil, denied
 	}
-
-	// A concurrent binding change, rule update, evidence entry or decision
-	// invalidates this review before the append can commit.
-	ctx = memql.ContextWithRowVersionFence(ctx, "v1:deployables:site", site, siteAt)
-	ctx = memql.ContextWithRowVersionFence(ctx, settingsConcept, store, settingsAt)
-	if id != "" {
-		ctx = memql.ContextWithRowVersionFence(ctx, applicationConcept, id, appAt)
-		ctx = memql.ContextWithRowVersionFence(ctx, decisions.Concept, position, time.Time{})
-	}
-	for _, next := range review.Next() {
-		ctx = memql.ContextWithRowVersionFence(ctx, program.Concept, next, time.Time{})
-	}
-	return &merchantReview{ctx, review, actor, events}, nil
+	return &merchantReview{review, actor}, nil
 }
 
 func (p *Provider) recordDecision(ctx context.Context, args map[string]any, _ int) ([]memorynodes.MemoryNode, error) {

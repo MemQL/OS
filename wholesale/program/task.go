@@ -8,12 +8,27 @@ import (
 // The merchant records an attestation about external evidence. Its digest
 // binds the case, actor and document hashes to this application. It is not
 // a shopper signature and contains no signed document or contact details.
+// An applicant's acceptance is bound the same way, with all of its Assent.
 func (v Review) attestation(e Event) string {
 	stamp, err := time.Parse(time.RFC3339Nano, e.At)
 	if err != nil {
 		return ""
 	}
-	return hash("signed-evidence", v.Account, v.Site, v.Store, v.Owner, v.Application, e.ID, e.Basis, e.Reference, e.By, stamp.UTC().Format(time.RFC3339Nano), e.TermsHash, e.MapHash)
+	said := []string{"signed-evidence", v.Account, v.Site, v.Store, v.Owner, v.Application, e.ID, e.Basis, e.Reference, e.By, stamp.UTC().Format(time.RFC3339Nano), e.TermsHash, e.MapHash}
+	if e.By == Applicant {
+		said = append(said, e.SignedName, e.Statement, instant(e.LinkIssued), e.Address, e.Agent)
+	}
+	return hash(said...)
+}
+
+// instant is a time in the one form its digest is made over, whatever the row
+// kept of its fraction and its zone, or "" for none.
+func instant(text string) string {
+	at, err := time.Parse(time.RFC3339Nano, text)
+	if err != nil {
+		return ""
+	}
+	return at.UTC().Truncate(time.Microsecond).Format(time.RFC3339Nano)
 }
 
 // Task contains only references to the reviewed work. A provider must
