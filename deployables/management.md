@@ -89,6 +89,7 @@ The application queue requires both app reads in the same account. Only the stor
 Everything below can be done with `os-deploy`, signed in as the person who does it. A step needs a person of the store's organization with the grant above and `MEMQL_GENERATED_CHANGES` on. An operator of the instance can read but is offered no step. Each command reads the current page first and takes a step only when that page offers it.
 
 - `os-deploy wholesale-application --id ID` shows one application: the `decision`, the buyer's `access`, the `steps` open to you now and the `record` of what was decided and checked.
+- `os-deploy wholesale-decide --id ID --decision approve|reject|revoke` records a decision and shows the application as it stands then.
 
 ### Tell the team of a new application
 

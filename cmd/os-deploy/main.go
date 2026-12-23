@@ -54,6 +54,7 @@ const usage = `os-deploy COMMAND [OPTIONS]
   wholesale-settings --site ID --store ID --applications open|closed [--fields FILE] [--team-email ADDRESS --team-sender ID | --team-email none]
   wholesale-applications --site ID --store ID [--limit N]
   wholesale-application --id ID [--reveal FIELD]
+  wholesale-decide --id ID --decision approve|reject|revoke
   email-apply --account ID --dir DIR
   email-journey --id ID --state on|paused|archived [--short-waits]
   email-retry --journey ID [--enrollment ID]
@@ -124,6 +125,10 @@ buyer has access in the store, the steps open to you now and the record of what
 was decided and checked. --reveal FIELD also prints that one sealed field's
 value, and the instance records who asked. Whoever holds app:wholesale/reveal
 where the application lives may reveal.
+Wholesale-decide records a merchant's decision: approve or reject an application
+that waits, or revoke an approval. It is for a person of the store's
+organization who holds the decision grant, never an operator of the instance. It
+prints the application as it stands then.
 Email-apply makes an organization's senders, audiences, templates and journeys
 what the files in DIR say: senders.json, audiences.json, templates/SLUG.json
 with SLUG.txt and an optional SLUG.html, and journeys/SLUG.json, each optional.
@@ -171,7 +176,8 @@ var commands = map[string]specification{
 	"email-connection":  {"endpoint", ""}, "wholesale-settings": {"site store applications", "fields team-email team-sender"},
 	"email-feedback": {"account subscription topic", ""}, "email-feedback-clear": {"", ""},
 	"wholesale-applications": {"site store", "limit"}, "wholesale-application": {"id", "reveal"},
-	"email-apply": {"account dir", ""}, "email-journey": {"id state", ""}, "email-retry": {"journey", "enrollment"}, "email-status": {"account", ""},
+	"wholesale-decide": {"id decision", ""},
+	"email-apply":      {"account dir", ""}, "email-journey": {"id state", ""}, "email-retry": {"journey", "enrollment"}, "email-status": {"account", ""},
 	"email-link-key": {"", ""},
 	"email-links":    {"account site hostname", ""},
 	"newsletter":     {"site audience consent-file state", "testing-audience"},
@@ -256,6 +262,9 @@ func parseCommand(args []string) (command, error) {
 		if n, err := strconv.Atoi(c.values["limit"]); err != nil || n < 1 || n > deploycmd.MaxApplications {
 			return command{}, invalid
 		}
+	}
+	if c.name == "wholesale-decide" && !contains(deploycmd.ApplicationDecisions, c.values["decision"]) {
+		return command{}, invalid
 	}
 	if c.name == "confirm" && (c.values["deployable"] == "") != (c.values["hostname"] == "") || c.name == "status" && c.values["deployable"] != "" && c.values["run"] == "" {
 		return command{}, invalid
@@ -428,6 +437,8 @@ func (c command) perform(ctx context.Context, call deploycmd.Call, secret string
 		return deploycmd.WholesaleApplications(ctx, call, v["site"], v["store"], limit)
 	case "wholesale-application":
 		return deploycmd.WholesaleApplication(ctx, call, v["id"], v["reveal"])
+	case "wholesale-decide":
+		return deploycmd.WholesaleDecide(ctx, call, v["id"], v["decision"])
 	case "email-apply":
 		// An error read through os.DirFS names no folder: name a missing or
 		// unreadable --dir here.

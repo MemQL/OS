@@ -32,8 +32,8 @@ func applicationPage(ctx context.Context, c Call, applicationID string) (app, at
 		"section": "applications", "selection": id}, nil
 }
 
-// takeStep takes one step on a page that offers it now.
-func takeStep(ctx context.Context, c Call, at map[string]any, step string, values map[string]any) error {
+// takeStep takes the step that which names of those a page offers now.
+func takeStep(ctx context.Context, c Call, at map[string]any, which func(open []string) string, values map[string]any) error {
 	page, err := single(ctx, c, "builtin deployableSection", at)
 	if err != nil {
 		return err
@@ -42,6 +42,7 @@ func takeStep(ctx context.Context, c Call, at map[string]any, step string, value
 	if len(open) == 0 {
 		return errors.New("no step is open to you here: nothing is left to do, you are not a person of the store's organization who may decide, or the instance has changes turned off")
 	}
+	step := which(open)
 	if !slices.Contains(open, step) {
 		return fmt.Errorf("%s is not open now; open are %s", step, strings.Join(open, ", "))
 	}
@@ -93,5 +94,36 @@ func applicationReview(ctx context.Context, c Call, app, at map[string]any) (map
 		}
 	}
 	out["record"] = record
+	return out, nil
+}
+
+// ApplicationDecisions are the decisions on an application.
+var ApplicationDecisions = []string{"approve", "reject", "revoke"}
+
+// WholesaleDecide approves or rejects an application, or takes an approval back,
+// and shows the application as it stands then.
+func WholesaleDecide(ctx context.Context, c Call, applicationID, decision string) (map[string]any, error) {
+	if !slices.Contains(ApplicationDecisions, decision) {
+		return nil, errors.New("expected a decision: " + strings.Join(ApplicationDecisions, ", "))
+	}
+	return applicationStep(ctx, c, applicationID, func([]string) string { return decision }, nil)
+}
+
+// applicationStep takes the step that which names of those open on an
+// application, and shows the application once it is taken.
+func applicationStep(ctx context.Context, c Call, applicationID string, which func(open []string) string, values map[string]any) (map[string]any, error) {
+	app, at, err := applicationPage(ctx, c, applicationID)
+	if err != nil {
+		return nil, err
+	}
+	if err := takeStep(ctx, c, at, which, values); err != nil {
+		return nil, err
+	}
+	out := map[string]any{"applicationId": col(at, "selection"), "companyName": col(app, "companyName")}
+	review, err := applicationReview(ctx, c, app, at)
+	if err != nil {
+		return nil, fmt.Errorf("the step is recorded, but the application could not be read back: %w", err)
+	}
+	maps.Copy(out, review)
 	return out, nil
 }

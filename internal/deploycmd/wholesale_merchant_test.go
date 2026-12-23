@@ -3,6 +3,7 @@ package deploycmd
 import (
 	"context"
 	"errors"
+	"maps"
 	"reflect"
 	"strings"
 	"testing"
@@ -58,13 +59,16 @@ func TestAnApplicationIsShownWithoutItsPage(t *testing.T) {
 	}
 }
 
+// just names one step, whichever are open.
+func just(step string) func([]string) string { return func([]string) string { return step } }
+
 // A step goes to the instance only when the page offers it, with the revision of
 // that page; a refusal says which are open.
 func TestAStepIsTakenOnlyWhenItsPageOffersIt(t *testing.T) {
 	at := appPage("app-1")
 	var seen []recorded
 	call := fakeCall(map[string][]row{"builtin deployableSection": {approvedPage()}, "builtin deployableChange": {{"id": "s1", "applied": "revoke"}}}, &seen)
-	if err := takeStep(context.Background(), call, at, "revoke", row{"evidenceKey": "case-1"}); err != nil {
+	if err := takeStep(context.Background(), call, at, just("revoke"), row{"evidenceKey": "case-1"}); err != nil {
 		t.Fatal(err)
 	}
 	want := row{"accountId": "v1:accounts:account:self", "siteId": "s1", "section": "applications", "selection": "app-1",
@@ -73,16 +77,57 @@ func TestAStepIsTakenOnlyWhenItsPageOffersIt(t *testing.T) {
 		t.Fatalf("called %v", seen)
 	}
 	seen = nil
-	if err := takeStep(context.Background(), call, at, "approve", nil); err == nil || !strings.Contains(err.Error(), "open are revoke, grantVerified, grantFailed") || len(seen) != 1 {
+	if err := takeStep(context.Background(), call, at, just("approve"), nil); err == nil || !strings.Contains(err.Error(), "open are revoke, grantVerified, grantFailed") || len(seen) != 1 {
 		t.Fatalf("approve: %v after %v", err, seen)
 	}
 	seen = nil
 	closed := fakeCall(map[string][]row{"builtin deployableSection": {{"revision": "r2", "records": []any{}}}}, &seen)
-	if err := takeStep(context.Background(), closed, at, "revoke", nil); err == nil || !strings.Contains(err.Error(), "no step is open to you here") || len(seen) != 1 {
+	if err := takeStep(context.Background(), closed, at, just("revoke"), nil); err == nil || !strings.Contains(err.Error(), "no step is open to you here") || len(seen) != 1 {
 		t.Fatalf("an operator's page: %v after %v", err, seen)
 	}
 	other := fakeCall(map[string][]row{"builtin deployableSection": {approvedPage()}, "builtin deployableChange": {{"applied": "grantFailed"}}}, &seen)
-	if err := takeStep(context.Background(), other, at, "revoke", nil); err == nil {
+	if err := takeStep(context.Background(), other, at, just("revoke"), nil); err == nil {
 		t.Fatal("an answer for another step was taken")
+	}
+}
+
+// A decision takes the one step it stands for, and answers the application as
+// the instance holds it then.
+func TestADecisionTakesItsStep(t *testing.T) {
+	for name, tc := range map[string]struct {
+		page   row
+		do     func(Call) (map[string]any, error)
+		step   string
+		values row
+	}{
+		"revoke": {approvedPage(), func(c Call) (map[string]any, error) {
+			return WholesaleDecide(context.Background(), c, "app-1", "revoke")
+		}, "revoke", nil},
+	} {
+		var seen []recorded
+		out, err := tc.do(fakeCall(map[string][]row{"query applicationById": {application("app-1")}, "builtin deployableSection": {tc.page},
+			"builtin deployableChange": {{"applied": tc.step}}}, &seen))
+		if err != nil || len(seen) != 4 {
+			t.Fatalf("%s: %v after %v", name, err, seen)
+		}
+		want := appPage("app-1")
+		want["revision"], want["operation"] = tc.page["revision"], tc.step
+		maps.Copy(want, tc.values)
+		if !reflect.DeepEqual(seen[2], recorded{"builtin deployableChange", want}) {
+			t.Errorf("%s: sent %v, want %v", name, seen[2], want)
+		}
+		if out["applicationId"] != "app-1" || out["companyName"] != "Example Co" || out["steps"] == nil {
+			t.Errorf("%s: answered %v", name, out)
+		}
+	}
+	for name, do := range map[string]func(Call) (map[string]any, error){
+		"another word": func(c Call) (map[string]any, error) {
+			return WholesaleDecide(context.Background(), c, "app-1", "grantVerified")
+		},
+	} {
+		var seen []recorded
+		if _, err := do(fakeCall(nil, &seen)); err == nil || len(seen) != 0 {
+			t.Errorf("%s: %v after %v", name, err, seen)
+		}
 	}
 }
