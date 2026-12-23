@@ -296,6 +296,29 @@ func TestWholesaleCommandsParse(t *testing.T) {
 	}
 }
 
+// TestWholesaleMerchantCommandsParse: a merchant's step takes one of its own
+// words, and what goes with it.
+func TestWholesaleMerchantCommandsParse(t *testing.T) {
+	for _, line := range []string{
+		"wholesale-decide --id a --decision grantVerified",
+		"wholesale-decide --id a",
+		"wholesale-decide --decision approve",
+	} {
+		if _, err := parseCommand(strings.Fields(line)); err == nil {
+			t.Errorf("%s: accepted", line)
+		}
+	}
+	for _, line := range []string{
+		"wholesale-decide --id a --decision approve",
+		"wholesale-decide --id a --decision reject",
+		"wholesale-decide --id a --decision revoke",
+	} {
+		if _, err := parseCommand(strings.Fields(line)); err != nil {
+			t.Errorf("%s: %v", line, err)
+		}
+	}
+}
+
 // TestWholesaleSettingsNamesTheTeam: the team's address and the sender its
 // notices go out as are named together, and "none" alone clears both. Without
 // them nothing is sent, so the store keeps what it holds.
