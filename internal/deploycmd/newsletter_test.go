@@ -68,6 +68,24 @@ func TestEmailTestSendsToTheAddressNamed(t *testing.T) {
 	}
 }
 
+func TestEmailAddPrintsHowThePersonStands(t *testing.T) {
+	const op = "builtin campaignAddPerson"
+	instance := &answering{t: t, answers: map[string]func(map[string]any) []map[string]any{op: always(map[string]any{
+		"reason": "ok", "audienceId": "a1", "recipientId": "r1", "added": true, "stands": "pending", "email": "ada@example.test",
+	})}}
+	got, err := EmailAdd(t.Context(), instance.call, "v1:campaigns:audience:a1", "ada@example.test", "")
+	if want := (map[string]any{"audienceId": "a1", "recipientId": "r1", "added": true, "stands": "pending"}); err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("printed %v, %v, want %v", got, err, want)
+	}
+	if want := []recorded{{op, map[string]any{"audienceId": "a1", "email": "ada@example.test"}}}; !reflect.DeepEqual(instance.calls, want) {
+		t.Errorf("asked %v, want %v", instance.calls, want)
+	}
+	instance.answers[op] = always(map[string]any{"reason": "refused", "message": "This list is full."})
+	if _, err := EmailAdd(t.Context(), instance.call, "a1", "ada@example.test", "Ada"); err == nil || err.Error() != "This list is full." {
+		t.Errorf("a refusal printed %v", err)
+	}
+}
+
 // aPerson is one person of a list as campaignPeople answers them, with a field
 // no command prints.
 func aPerson(id, stands string) map[string]any {

@@ -132,6 +132,16 @@ builtin campaignPeople {
   countOnly   bool
 }
 
+@sdk
+@executor("integration.campaigns.addPerson")
+@requiresCapability("execute", "app:campaigns/manage")
+@description("Add one person to one of an organization's audiences by hand, waiting to confirm: the list's automation emails them, and only their own confirmation subscribes them and records their consent. The audience must ask for confirmation, and an automation that asks for it must be on. An address that opted out, bounced or complained is refused. One that is on the list already is left as it is. Answers {audienceId, recipientId, added, stands}, or {reason: refused, message}. Needs the right to send and the campaigns manage part in the organization.")
+builtin campaignAddPerson {
+  audienceId   string!
+  email        string!
+  displayName  string
+}
+
 // The instance's link key (linkkey.go), which the links of its emails are
 // signed with: made and rotated inside the instance by its signed-in owner,
 // who alone holds the link key part. An answer names a key by its

@@ -226,7 +226,9 @@ Sending needs `app:campaigns/manage` (execute) and the right to change data in t
 
 The workbench sends 60 newsletter emails an hour, or as many as `MEMQL_CAMPAIGNS_NEWSLETTER_RATE_PER_HOUR` says there. Azure Communication Services lets a new resource send 100 an hour in all, and the rest is left for automated emails, which go first, and for sign-in codes. Raise it only after Azure raised its limit. When Azure asks for a wait, the newsletter waits that long.
 
-`os-deploy email-people --file PEOPLE.jsonl` writes the whole list, with addresses, to a new file only you can read. Delete it when you are done.
+To add a person by hand, run `os-deploy email-add --audience ID --email ADDRESS`. The list's own automation emails them, and they are `pending` until they confirm. Their confirmation is what records their consent. So the list must ask for confirmation and its automation must be on. An address that unsubscribed, bounced or complained is refused.
+
+`os-deploy email-people --audience ID --file PEOPLE.jsonl` writes the whole list, with addresses, to a new file only you can read. Delete it when you are done.
 
 ## Optional product reviews
 

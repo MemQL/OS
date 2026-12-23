@@ -73,6 +73,7 @@ const usage = `os-deploy COMMAND [OPTIONS]
   my-access
   email-people --audience ID [--stands STATE] [--after NEXT | --file PEOPLE.jsonl]
   email-people --audience ID --count
+  email-add --audience ID --email ADDRESS [--name NAME]
   email-test --template ID --sender ID --to ADDRESS
   newsletter-send --template ID --audience ID --sender ID [--confirm VALUE]
   newsletter-status --id ID
@@ -219,6 +220,11 @@ page that follows; an empty next is the end. --file writes every page to a new
 file its owner alone can read, one person a line, and prints how many. --count
 prints numbers and names nobody. Whoever may read the organization's email may
 run it; what it prints and writes is personal data.
+Email-add adds one person to an audience by hand. They get the list's own
+confirmation email and stand as pending until they confirm: their confirmation
+is what records their consent, so a list that asks for none, or whose
+automation is off, takes nobody by hand. An address that unsubscribed, bounced
+or complained is refused, and somebody on the list already stays as they are.
 Email-test sends one of an organization's emails once, to the address given,
 so it is seen before anybody else gets it; a draft can be tried too. Its
 subject starts with [Test], its links open nobody's subscription, and unfilled
@@ -267,6 +273,7 @@ var commands = map[string]specification{
 	"owner-access": {"person state", ""},
 	"email-test":   {"template sender to", ""},
 	"email-people": {"audience", "stands after file"},
+	"email-add":    {"audience email", "name"},
 
 	"newsletter-send": {"template audience sender", "confirm"}, "newsletter-status": {"id", ""}, "email-report": {"account", "template"},
 }
@@ -582,6 +589,8 @@ func (c command) perform(ctx context.Context, call deploycmd.Call, secret string
 			})
 		}
 		return deploycmd.EmailPeople(ctx, call, v["audience"], v["stands"], v["after"])
+	case "email-add":
+		return deploycmd.EmailAdd(ctx, call, v["audience"], v["email"], v["name"])
 	case "email-test":
 		return deploycmd.EmailTest(ctx, call, v["template"], v["sender"], v["to"])
 	case "newsletter-send":

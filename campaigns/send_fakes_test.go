@@ -86,6 +86,7 @@ var sendWrites = map[string]struct {
 	"recordOrganizationSuppression": {"suppression", "suppressionId", true},
 	"recordConsentWithdraw":         {"consentEvent", "eventId", true},
 	"setRecipientSubscription":      {"recipient", "recipientId", false},
+	"addRecipient":                  {"recipient", "recipientId", true},
 
 	// The link pages': the consent grant, the person's confirmation and new
 	// membership, the lift of the account's opt-out, and the nudge of a run
@@ -398,6 +399,14 @@ func (e *sendEngine) read(s sendStatement) ([]map[string]any, error) {
 			}
 		}
 		return rows, nil
+	case "audienceRosterSize":
+		n := 0
+		for id := range e.rows["recipient"] {
+			if row := get("recipient", id); s.sees(row) && bare(str(row, "audienceId")) == arg("audienceId") {
+				n++
+			}
+		}
+		return []map[string]any{{"count": n}}, nil
 	case "siteById":
 		return one(get("site", arg("siteId")), true), nil
 	case "customDomainById":
@@ -568,6 +577,8 @@ func (e *sendEngine) keep(s sendStatement) error {
 		row["status"] = "draft"
 	case "recordNewsletterSignup":
 		row["status"], row["lastError"] = strOr(s.args, "status", "pending"), ""
+	case "addRecipient":
+		row["joinedAt"], row["emailDigest"] = row["createdAt"], EmailDigest(str(s.args, "email"))
 	case "moveRecipient":
 		row["source"], row["emailDigest"] = "import", sha256Hex(strings.ToLower(strings.TrimSpace(str(s.args, "email"))))
 	case "moveJourneyEnrollment":

@@ -138,6 +138,7 @@ func TestCampaignsBuiltinContracts(t *testing.T) {
 		{"campaignMovePerson", "movePerson", manage, "siteId string! person object! dryRun bool"},
 		{"campaignTestEmail", "testEmail", manage, "templateId string! senderIdentityId string! to string!"},
 		{"campaignSendNewsletter", "sendNewsletter", manage, "templateId string! audienceId string! senderIdentityId string! confirm string"},
+		{"campaignAddPerson", "addPerson", manage, "audienceId string! email string! displayName string"},
 		{"campaignPeople", "people", `@requiresCapability("read", "app:campaigns")`, "audienceId string! stands string after string countOnly bool"},
 	} {
 		annotations, body := appDecl(t, "campaigns", "builtins", "builtin "+tc.name)

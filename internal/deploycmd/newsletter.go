@@ -63,6 +63,23 @@ func EmailTest(ctx context.Context, c Call, templateID, senderID, to string) (ma
 	return out, nil
 }
 
+// EmailAdd adds one person to an audience by hand, waiting to confirm, and
+// prints how they stand; somebody on it already is left as they are.
+func EmailAdd(ctx context.Context, c Call, audienceID, address, name string) (map[string]any, error) {
+	if audienceID = bareIn(audienceType, audienceID); audienceID == "" {
+		return nil, errors.New("expected an audience ID")
+	}
+	args := map[string]any{"audienceId": audienceID, "email": address}
+	if name != "" {
+		args["displayName"] = name
+	}
+	row, err := asked(ctx, c, "builtin campaignAddPerson", args)
+	if err != nil {
+		return nil, err
+	}
+	return picked(row, "audienceId", "recipientId", "added", "stands"), nil
+}
+
 // personFields are what a list prints of a person.
 var personFields = []string{"recipientId", "email", "displayName", "stands", "why", "source", "joinedAt", "confirmedAt", "unsubscribedAt"}
 

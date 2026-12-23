@@ -6,9 +6,10 @@ package live
 // fresh instance whose ACS resource is a fake: the test email, the list and
 // where each person stands, one newsletter shown, confirmed, sent once by two
 // nodes that sweep at once, judged again for each person and read back with
-// what the provider reported of it; a second one stopped, gone on with and
-// cancelled. A Viewer of the instance, who works for the organization, does
-// all of it once granted the campaigns part, and none of it before.
+// what the provider reported of it; a second one stopped and gone on with, and
+// a third cancelled; and a person added by hand, who is asked and confirms. A
+// Viewer of the instance, who works for the organization, does it all once
+// granted the campaigns parts, and none of it before.
 
 import (
 	"context"
@@ -120,12 +121,15 @@ func TestNewslettersLive(t *testing.T) {
 		}
 	}
 	write("senders.json", `[{"slug": "news", "address": "news@shop.example.test", "fromName": "Shop News"}]`)
-	write("audiences.json", `[{"slug": "news", "name": "News", "confirmation": "none"}]`)
-	for slug, subject := range map[string]string{"december": "December", "january": "January", "february": "February", "welcome": "Welcome"} {
+	write("audiences.json", `[{"slug": "news", "name": "News", "confirmation": "none"}, {"slug": "club", "name": "Club", "confirmation": "required"}]`)
+	for slug, subject := range map[string]string{"december": "December", "january": "January", "february": "February", "march": "March", "welcome": "Welcome"} {
 		write("templates/"+slug+".json", `{"name": "`+subject+`", "subject": "`+subject+` news", "status": "ready"}`)
 		write("templates/"+slug+".txt", subject+" for {{displayName}}.\n\nLeave the list: {{unsubscribeUrl}}\n")
 	}
 	write("journeys/welcome.json", `{"name": "Welcome", "trigger": {"kind": "joined", "audience": "news"}, "steps": [{"id": "hello", "kind": "send", "template": "welcome", "sender": "news"}]}`)
+	write("templates/confirm.json", `{"name": "Confirm", "subject": "Please confirm", "status": "ready"}`)
+	write("templates/confirm.txt", "Confirm: {{confirmUrl}}\n\nLeave the list: {{unsubscribeUrl}}\n")
+	write("journeys/club.json", `{"name": "Club", "trigger": {"kind": "joined", "audience": "club"}, "steps": [{"id": "ask", "kind": "confirm", "template": "confirm", "sender": "news"}]}`)
 	ids := map[string]string{}
 	applied := func() {
 		t.Helper()
@@ -314,7 +318,7 @@ func TestNewslettersLive(t *testing.T) {
 		t.Errorf("email-report printed %v", report)
 	}
 	status := deploy("email-status", "--account", "self")
-	if list, _ := status["newsletters"].([]any); len(list) != 1 || list[0].(map[string]any)["id"] != id || len(status["journeys"].([]any)) != 1 {
+	if list, _ := status["newsletters"].([]any); len(list) != 1 || list[0].(map[string]any)["id"] != id || len(status["journeys"].([]any)) != 2 {
 		t.Errorf("email-status printed the newsletters %v and the journeys %v", status["newsletters"], status["journeys"])
 	}
 
@@ -374,14 +378,55 @@ func TestNewslettersLive(t *testing.T) {
 		t.Errorf("cancelled, it went to %v", got)
 	}
 
-	// 11. No node logged an address.
+	// 11. Added by hand, zoe is asked by the list's own automation, and only
+	// their own confirmation puts them on a newsletter.
+	club := ids["audience club"]
+	add := []string{"email-add", "--audience", club, "--email", address("zoe"), "--name", "Zoe"}
+	refused(viewer, "does not ask people to confirm", "email-add", "--audience", news, "--email", address("zoe"))
+	refused(viewer, "No automation that is on", add...)
+	deploy("email-journey", "--id", ids["journey club"], "--state", "on")
+	if out := as(viewer, add...); out["added"] != true || out["stands"] != "pending" {
+		t.Fatalf("email-add printed %v", out)
+	}
+	if out := as(viewer, add...); out["added"] != false || out["stands"] != "pending" {
+		t.Errorf("added again, email-add printed %v", out)
+	}
+	refused(viewer, "nobody can add it", "email-add", "--audience", club, "--email", address("fay"))
+	sweep()
+	sweep()
+	asked := acs.sent(address("zoe"))
+	if len(asked) != 1 || asked[0].Subject != "Please confirm" {
+		t.Fatalf("zoe was sent %v", asked)
+	}
+	march := []string{"newsletter-send", "--template", ids["template march"], "--audience", club, "--sender", sender}
+	refused(viewer, "Nobody on this list has confirmed", march...)
+	_, after, _ := strings.Cut(asked[0].Text, "Confirm: ")
+	confirm, err := url.Parse(strings.Fields(after)[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	pressed := url.Values{"token": {confirm.Query().Get("token")}, "action": {"confirm"}}.Encode()
+	if a := askSite(t, ctx, sitesAddress, host, http.MethodPost, confirm.RequestURI(), pressed, map[string]string{"Content-Type": "application/x-www-form-urlencoded"}); a.code != http.StatusOK {
+		t.Fatalf("zoe's confirmation answered %d", a.code)
+	}
+	if out := as(viewer, "email-people", "--audience", club, "--stands", "confirmed"); len(out["people"].([]any)) != 1 || out["people"].([]any)[0].(map[string]any)["source"] != "manual" {
+		t.Errorf("once zoe confirmed, email-people printed %v", out)
+	}
+	if out := as(viewer, march...); fmt.Sprint(out["people"]) != "1" {
+		t.Errorf("once zoe confirmed, newsletter-send printed %v", out)
+	}
+	if grants := nl.readFresh(t, ctx, "consentEventsBySubscriber", map[string]any{"emailDigest": campaigns.EmailDigest(address("zoe"))}); len(grants) != 1 || grants[0]["source"] != "double_opt_in" {
+		t.Errorf("zoe's consent events are %v, want their confirmation alone", grants)
+	}
+
+	// 12. No node logged an address.
 	for _, path := range nodeLogPaths(t) {
 		log, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)
 		}
 		for line := range strings.SplitSeq(string(log), "\n") {
-			for _, name := range []string{"ada", "ben", "cam", "dan", "eve", "fay", "gus", "hal", "me"} {
+			for _, name := range []string{"ada", "ben", "cam", "dan", "eve", "fay", "gus", "hal", "me", "zoe"} {
 				if strings.Contains(line, address(name)) {
 					var record map[string]any
 					_ = json.Unmarshal([]byte(line), &record)
