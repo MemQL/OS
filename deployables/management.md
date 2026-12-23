@@ -84,6 +84,12 @@ The service reads up to 101 destinations without caching. A list over 100 or rep
 
 The application queue requires both app reads in the same account. Only the store's bound applications appear. The detail view excludes sealed fields and values. A merchant needs create on data and execute on `app:deployables/wholesale` to record an approval, rejection or subsequent revocation of an approval. Cluster operators cannot decide. Decisions are append-only and do not send email, create buyer accounts or grant store access.
 
+### Work without the screens
+
+Everything below can be done with `os-deploy`, signed in as the person who does it. A step needs a person of the store's organization with the grant above and `MEMQL_GENERATED_CHANGES` on. An operator of the instance can read but is offered no step. Each command reads the current page first and takes a step only when that page offers it.
+
+- `os-deploy wholesale-application --id ID` shows one application: the `decision`, the buyer's `access`, the `steps` open to you now and the `record` of what was decided and checked.
+
 ### Tell the team of a new application
 
 A store's team can be told of each new application by one email to one address. It gives the company, the applicant's name and email address and the time. It holds no value of the store's own fields, sealed or not. The applicant gets no email.

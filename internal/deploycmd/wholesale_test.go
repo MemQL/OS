@@ -332,15 +332,18 @@ func TestWholesaleApplicationRevealsOneField(t *testing.T) {
 	listed := map[string]any{"applicationId": "app-1", "storeId": "store-live", "submittedAt": "2026-12-15T09:30:00.000000000Z",
 		"siteId": "s1", "source": "storefront", "companyName": "Example Co", "applicantName": "Ada Example",
 		"applicantEmail": "ada@example.test", "details": map[string]any{"segment": "A", "branches": float64(12)},
-		"sealed": map[string]any{"taxId": "...6789"},
-		"notice": map[string]any{"status": "undelivered", "reason": "bounced", "statusAt": "2026-12-15T09:31:00.000000000Z", "sentAt": "2026-12-15T09:30:40.000000000Z"}}
+		"sealed":   map[string]any{"taxId": "...6789"},
+		"notice":   map[string]any{"status": "undelivered", "reason": "bounced", "statusAt": "2026-12-15T09:31:00.000000000Z", "sentAt": "2026-12-15T09:30:40.000000000Z"},
+		"decision": "Approved", "access": "Check access in the store", "steps": []string{"revoke", "grantVerified", "grantFailed"},
+		"record": []map[string]any{{"what": "Approved", "note": "2026-12-16T10:00:00Z"}}}
 	read := []recorded{
 		{"query applicationById", map[string]any{"applicationId": "app-1"}},
 		{"query applicationNoticeById", map[string]any{"noticeId": "app-1-received"}},
+		{"builtin deployableSection", appPage("app-1")},
 	}
 	var seen []recorded
 	call := fakeCall(map[string][]map[string]any{"query applicationById": {application("app-1")},
-		"query applicationNoticeById": {noticeRow("app-1", "undelivered", "bounced")}}, &seen)
+		"query applicationNoticeById": {noticeRow("app-1", "undelivered", "bounced")}, "builtin deployableSection": {approvedPage()}}, &seen)
 	out, err := WholesaleApplication(context.Background(), call, "v1:wholesale:application:app-1", "")
 	if err != nil {
 		t.Fatal(err)
@@ -353,6 +356,7 @@ func TestWholesaleApplicationRevealsOneField(t *testing.T) {
 	call = fakeCall(map[string][]map[string]any{
 		"query applicationById":       {application("app-1")},
 		"query applicationNoticeById": nil,
+		"builtin deployableSection":   {approvedPage()},
 		"builtin wholesaleRevealApplicationField": {{"id": "wholesale:field:revealed@x", "concept": "wholesale:field:revealed",
 			"applicationId": "app-1", "field": "taxId", "value": "revealed-value"}},
 	}, &seen)

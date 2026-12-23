@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 
 	"github.com/MemQL/OS/wholesale/fields"
@@ -161,21 +162,17 @@ func WholesaleApplications(ctx context.Context, c Call, siteID, storeID string, 
 	return out, nil
 }
 
-// WholesaleApplication shows one application, its notice, or in noticeUnread why
-// that cannot be read, and its store. With reveal, it also reveals that one
-// sealed field through the reveal builtin, which records who asked.
+// WholesaleApplication shows one application, its notice, its store and, from
+// its page, the decision, the buyer's access, the steps open to the caller and
+// the record. What cannot be read says why, in noticeUnread or reviewUnread.
+// With reveal, it also reveals that one sealed field through the reveal builtin,
+// which records who asked.
 func WholesaleApplication(ctx context.Context, c Call, applicationID, reveal string) (map[string]any, error) {
-	id := strings.TrimPrefix(normalizeID(applicationType, applicationID), applicationType)
-	if id == "" {
-		return nil, errors.New("expected an application ID")
-	}
-	row, err := single(ctx, c, "query applicationById", map[string]any{"applicationId": id})
+	row, at, err := applicationPage(ctx, c, applicationID)
 	if err != nil {
 		return nil, err
 	}
-	if strings.TrimPrefix(col(row, "id"), applicationType) != id {
-		return nil, errors.New("the application read back is not the one named")
-	}
+	id := col(at, "selection")
 	out := listedApplication(row)
 	out["storeId"] = col(row, "storeId")
 	notice, err := first(ctx, c, "query applicationNoticeById", map[string]any{"noticeId": id + noticeSuffix})
@@ -184,6 +181,11 @@ func WholesaleApplication(ctx context.Context, c Call, applicationID, reveal str
 	} else {
 		out["notice"] = shownNotice(notice)
 	}
+	review, err := applicationReview(ctx, c, row, at)
+	if err != nil {
+		out["reviewUnread"] = err.Error()
+	}
+	maps.Copy(out, review)
 	if reveal == "" {
 		return out, nil
 	}
