@@ -133,4 +133,9 @@ shape wholesaleProgramEvent wholesaleProgramRecord {
   basis
   termsHash
   mapHash
+  signedName
+  statement
+  linkIssuedAt
+  clientAddress
+  userAgent
 }

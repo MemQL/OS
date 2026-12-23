@@ -82,7 +82,7 @@ concept applicationNotice {
   nextLookAt     datetime   @description("When it is looked at again, while it is held, unknown or sent.")
 }
 
-@description("A versioned merchant document, decision rule or manual follow-up record for one bound store. Only the wholesale app can append an event.")
+@description("A versioned merchant document, decision rule, manual follow-up record or acceptance by an applicant for one bound store. Only the wholesale app can append an event.")
 @serverWritten
 @rowAuthz(owner="ownerUserId", clusterOwner, account="accountId")
 @belongsTo(account, stated)
@@ -104,4 +104,9 @@ concept wholesaleProgramEvent {
   basis string
   termsHash string
   mapHash string
+  signedName string @description("The name an applicant signed their acceptance with. This and the four below are on an acceptance alone.")
+  statement string @description("The statement the applicant agreed to, as it was shown.")
+  linkIssuedAt datetime @description("When the link they accepted through was issued.")
+  clientAddress string @description("The network address the acceptance came from, as the server saw it.")
+  userAgent string @description("What the browser said it was.")
 }

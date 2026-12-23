@@ -93,7 +93,7 @@ func (r inventoryReader) wholesaleProgram(ctx context.Context, v *operationPage,
 }
 
 func (v *operationPage) programFacts(review program.Review) {
-	label := map[string]string{"recordSignedTerms": "Signed evidence checked by staff", "suppressNotice": "Follow-up suppressed", "publishTerms": "Terms", "publishMapPolicy": "Minimum advertised price (MAP) policy", "publishPriceSheet": "Price sheet", "recordTerms": "Manual terms check", "recordFollowUp": "Follow-up recorded by staff", "followUpFailed": "Staff reported a failed follow-up"}
+	label := map[string]string{"recordSignedTerms": "Signed evidence checked by staff", "suppressNotice": "Follow-up suppressed", "publishTerms": "Terms", "publishMapPolicy": "Minimum advertised price (MAP) policy", "publishPriceSheet": "Price sheet", "recordTerms": "Manual terms check", "acceptTerms": "Terms accepted by the applicant", "recordFollowUp": "Follow-up recorded by staff", "followUpFailed": "Staff reported a failed follow-up"}
 	for _, action := range wholesaleTaskActions {
 		label[action.id] = action.history
 	}
@@ -109,7 +109,13 @@ func (v *operationPage) programFacts(review program.Review) {
 			summary += " · "
 		}
 		v.fact(prefix+label[e.Action], summary+e.At+" · "+strings.TrimPrefix(e.By, "v1:identity:user:"))
-		if e.Action == "recordSignedTerms" {
+		if e.Action == "acceptTerms" {
+			v.fact("Signed by", e.SignedName)
+			v.fact("Statement accepted", e.Statement)
+			v.fact("Accepted from", e.Address+" · "+e.Agent)
+			v.fact("Link issued", e.LinkIssued)
+			v.fact("Acceptance SHA-256", e.Digest)
+		} else if e.Action == "recordSignedTerms" {
 			v.fact("Attestation SHA-256", e.Digest)
 		} else if e.Digest != "" {
 			v.fact("SHA-256", e.Digest)
@@ -122,7 +128,7 @@ func (v *operationPage) programFacts(review program.Review) {
 	required := review.Required()
 	tracking := review.Follow.Action == "enableFollowUp"
 	if review.Application == "" {
-		v.fact("Merchant documents", "For staff use only. Storefront content and prices stay unchanged. The manual check records external evidence and collects no shopper signature.")
+		v.fact("Merchant documents", "An applicant reads the terms and the MAP policy, and a buyer the price sheet, through the private link of an email to them. Storefront content and prices stay unchanged. The manual check records external evidence and collects no shopper signature.")
 		rule := "Optional"
 		if review.Rule.Action == "requireSignedTerms" {
 			rule = "Merchant attestation of signed terms and MAP required before approval"
@@ -145,6 +151,8 @@ func (v *operationPage) programFacts(review program.Review) {
 				v.fact("Before approval", "Check the signed acceptance of these terms and MAP versions, then record its case reference. Keep the signed document outside the app.")
 			} else if review.Waiting() {
 				v.fact("Before approval", "Check external evidence for both versions and record the reference. This manual check collects no shopper signature.")
+			} else if review.Check.Action == "acceptTerms" {
+				v.fact("Before approval", "The applicant accepted the current terms and MAP policy.")
 			} else {
 				v.fact("Before approval", "Staff recorded a check for the current terms and MAP policy.")
 			}

@@ -139,9 +139,14 @@ mutation wholesaleProgramEvent appendWholesaleProgramEvent {
     basis string
     termsHash string
     mapHash string
+    signedName string
+    statement string
+    linkIssuedAt datetime
+    clientAddress string
+    userAgent string
   }
   insert {
-    accept { ownerUserId, accountId, siteId, storeId, applicationId, streamId, position, operation, recordedBy, recordedAt, versionKey, documentKey, digest, evidenceKey, basis, termsHash, mapHash }
+    accept { ownerUserId, accountId, siteId, storeId, applicationId, streamId, position, operation, recordedBy, recordedAt, versionKey, documentKey, digest, evidenceKey, basis, termsHash, mapHash, signedName, statement, linkIssuedAt, clientAddress, userAgent }
     stamp { id: args.eventId }
   }
 }

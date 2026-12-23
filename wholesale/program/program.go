@@ -18,11 +18,35 @@ import (
 
 const Concept = "v1:wholesale:wholesaleProgramEvent"
 
+// Applicant is who an acceptance is recorded by. The person who accepts has no
+// user of the instance: what is known of them is on the event (Assent).
+const Applicant = "applicant"
+
 type Scope struct{ Account, Site, Store, Owner string }
 type Event struct {
 	ID, Action, By, At, Version, Document, Digest, Reference, Basis, TermsHash, MapHash string
 	Number                                                                              int
+	Assent
 }
+
+// Assent is what an applicant gave and the server saw when they accepted the
+// terms and the MAP policy through the link they were emailed: the name they
+// signed with, the statement they agreed to, when their link was issued, and
+// the address and the browser the request came from.
+type Assent struct{ SignedName, Statement, LinkIssued, Address, Agent string }
+
+// valid reports whether an acceptance can be recorded from it. The address and
+// the browser are what the request happened to say, so either may be missing.
+func (a Assent) valid() bool {
+	_, err := time.Parse(time.RFC3339Nano, a.LinkIssued)
+	for value, most := range map[string]int{a.SignedName: 120, a.Statement: 1000, a.Address: 64, a.Agent: 512} {
+		if len(value) > most || !utf8.ValidString(value) || strings.ContainsFunc(value, hidden) || strings.Contains(value, "\n") {
+			return false
+		}
+	}
+	return err == nil && strings.TrimSpace(a.SignedName) != "" && strings.TrimSpace(a.Statement) != ""
+}
+
 type Review struct {
 	Scope
 	Application, Decision, Position                       string
@@ -131,8 +155,14 @@ func (v Review) Waiting() bool {
 	if v.Decision != "Submitted" || !v.Required() {
 		return false
 	}
-	verified := v.Check.Action == "recordSignedTerms" || v.Rule.Action == "requireTerms" && v.Check.Action == "recordTerms"
-	return !verified || v.Check.Basis != v.Basis("recordTerms")
+	verified := v.Check.Action == "recordSignedTerms" || v.Rule.Action == "requireTerms"
+	return !verified || !v.Checked()
+}
+
+// Checked reports whether the terms and the MAP policy as they are now were
+// checked by staff or accepted by the applicant.
+func (v Review) Checked() bool {
+	return topic(v.Check.Action) == "verification" && v.Check.Basis == v.Basis("recordTerms")
 }
 
 func (v Review) Required() bool {
@@ -189,7 +219,7 @@ func topic(action string) string {
 		return "rule"
 	case "enableFollowUp", "disableFollowUp":
 		return "follow"
-	case "recordTerms", "recordSignedTerms":
+	case "recordTerms", "recordSignedTerms", "acceptTerms":
 		return "verification"
 	case "recordFollowUp", "followUpFailed", "suppressNotice":
 		return "contact"
@@ -249,9 +279,35 @@ func (v Review) Append(action, version, text, reference, actor string, at time.T
 	if !v.Allows(action) || !ValidInput(action, version, text, reference) || !qualified(actor, "v1:identity:user") || at.IsZero() {
 		return nil, invalid
 	}
+	return v.entry(action, version, text, reference, actor, Assent{}, at)
+}
+
+// Accept is the entry of the applicant's own acceptance of the terms and the MAP
+// policy as they are now. It is no merchant's action (Allows): only the holder of
+// the link the applicant was emailed may add it, while the application waits for
+// a decision and nothing covers these documents yet.
+func (v Review) Accept(assent Assent, at time.Time) (map[string]any, error) {
+	if v.Application == "" || v.Decision != "Submitted" || v.Terms.ID == "" || v.Map.ID == "" || v.Checked() || !assent.valid() || at.IsZero() {
+		return nil, invalid
+	}
+	assent.LinkIssued = instant(assent.LinkIssued)
+	row, err := v.entry("acceptTerms", "", "", "", Applicant, assent, at)
+	if err != nil {
+		return nil, err
+	}
+	row["signedName"], row["statement"], row["linkIssuedAt"] = assent.SignedName, assent.Statement, assent.LinkIssued
+	row["clientAddress"], row["userAgent"] = assent.Address, assent.Agent
+	return row, nil
+}
+
+// attested reports whether an entry carries a digest over all it says.
+func attested(action string) bool { return action == "recordSignedTerms" || action == "acceptTerms" }
+
+// entry is the row of the next entry of an action's stream.
+func (v Review) entry(action, version, text, reference, actor string, assent Assent, at time.Time) (map[string]any, error) {
 	kind := topic(action)
 	// Use the same timestamp precision when reading back the attestation.
-	if action == "recordSignedTerms" {
+	if attested(action) {
 		at = at.UTC().Truncate(time.Microsecond)
 	}
 	stream, app := v.scope(kind)
@@ -267,8 +323,8 @@ func (v Review) Append(action, version, text, reference, actor string, at time.T
 		if reference != "" {
 			row["evidenceKey"] = reference
 		}
-		if action == "recordSignedTerms" {
-			row["digest"] = v.attestation(Event{ID: Concept + ":" + key(stream, n), Basis: v.Basis(action), Reference: reference, By: actor, At: at.UTC().Format(time.RFC3339Nano), TermsHash: v.Terms.Digest, MapHash: v.Map.Digest})
+		if attested(action) {
+			row["digest"] = v.attestation(Event{ID: Concept + ":" + key(stream, n), Basis: v.Basis(action), Reference: reference, By: actor, At: at.UTC().Format(time.RFC3339Nano), TermsHash: v.Terms.Digest, MapHash: v.Map.Digest, Assent: assent})
 		}
 		if kind == "verification" {
 			row["termsHash"], row["mapHash"] = v.Terms.Digest, v.Map.Digest
@@ -281,6 +337,16 @@ func (v Review) Append(action, version, text, reference, actor string, at time.T
 		row["versionKey"], row["documentKey"], row["digest"] = version, text, Digest(text)
 	}
 	return row, nil
+}
+
+// admissible reports whether an entry holds what its action takes, by who may
+// take it: an acceptance is the applicant's, and every other entry a person's of
+// the merchant.
+func (e Event) admissible() bool {
+	if e.Action == "acceptTerms" {
+		return e.By == Applicant && e.Assent.valid() && e.Version == "" && e.Document == "" && e.Reference == ""
+	}
+	return qualified(e.By, "v1:identity:user") && e.Assent == Assent{} && ValidInput(e.Action, e.Version, e.Document, e.Reference)
 }
 
 func text(row map[string]any, k string) string { s, _ := row[k].(string); return s }
@@ -310,18 +376,19 @@ func Read(scope Scope, application, decision, position string, read func(string)
 		for i, row := range rows {
 			e := Event{ID: text(row, "id"), Action: text(row, "operation"), By: text(row, "recordedBy"), At: text(row, "recordedAt"),
 				Version: text(row, "versionKey"), Document: text(row, "documentKey"), Digest: text(row, "digest"), Reference: text(row, "evidenceKey"),
-				Basis: text(row, "basis"), TermsHash: text(row, "termsHash"), MapHash: text(row, "mapHash")}
+				Basis: text(row, "basis"), TermsHash: text(row, "termsHash"), MapHash: text(row, "mapHash"),
+				Assent: Assent{text(row, "signedName"), text(row, "statement"), text(row, "linkIssuedAt"), text(row, "clientAddress"), text(row, "userAgent")}}
 			n, err := strconv.Atoi(text(row, "position"))
 			_, dateErr := time.Parse(time.RFC3339Nano, e.At)
 			if err != nil || n < 1 || n >= 999999999 || i == 0 && len(rows) != min(4, n) || text(row, "position") != fmt.Sprintf("%09d", n) || i > 0 && n != dst.Number-i ||
 				e.ID != Concept+":"+key(stream, n) || text(row, "streamId") != stream || text(row, "applicationId") != app || row["siteId"] != scope.Site ||
 				row["accountId"] != scope.Account || row["storeId"] != scope.Store || row["ownerUserId"] != scope.Owner ||
-				!qualified(e.By, "v1:identity:user") || dateErr != nil || topic(e.Action) != kind || !ValidInput(e.Action, e.Version, e.Document, e.Reference) ||
+				dateErr != nil || topic(e.Action) != kind || !e.admissible() ||
 				(e.Document != "" && e.Digest != Digest(e.Document)) || (app != "" && !digest.MatchString(e.Basis)) ||
 				(kind == "verification" && (!digest.MatchString(e.TermsHash) || !digest.MatchString(e.MapHash))) {
 				return Review{}, invalid
 			}
-			if e.Action == "recordSignedTerms" && (e.Digest != v.attestation(e) || e.Basis == "") {
+			if attested(e.Action) && (e.Digest != v.attestation(e) || e.Basis == "") {
 				return Review{}, invalid
 			}
 			e.Number = n
