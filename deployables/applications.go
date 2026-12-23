@@ -120,6 +120,7 @@ func (r inventoryReader) applicationReview(ctx context.Context, v *operationPage
 		return nil, inventoryDenied
 	}
 	app := rows[0]
+	checked := map[string]string{} // what a worker adds to its own entries
 	events, dates, err := decisions.Read(selection, v.ID, store, account, func(key string) (map[string]any, error) {
 		rows, e := r.read(ctx, "applicationDecisionById", map[string]any{"decisionId": key})
 		if e != nil || len(rows) > 1 {
@@ -127,6 +128,12 @@ func (r inventoryReader) applicationReview(ctx context.Context, v *operationPage
 		}
 		if len(rows) == 0 {
 			return nil, nil
+		}
+		if by := siteText(rows[0], "decidedBy"); by == decisions.Worker {
+			checked[key] = " · Done by the store's worker"
+			if why := siteText(rows[0], "reason"); why != "" {
+				checked[key] += " · " + why
+			}
 		}
 		return rows[0], nil
 	})
@@ -168,7 +175,7 @@ func (r inventoryReader) applicationReview(ctx context.Context, v *operationPage
 		if i < len(events)-8 && event != "approve" && event != "reject" && event != "revoke" {
 			continue
 		}
-		v.fact(merchantEvents[event].recorded, dates[i])
+		v.fact(merchantEvents[event].recorded, dates[i]+checked[decisions.Key(selection, i)])
 	}
 	if merchant {
 		position := decisions.Key(selection, len(events))

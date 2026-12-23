@@ -60,8 +60,10 @@ concept applicationDecision {
   storeId string!
   siteId string!
   transition enum("approve", "reject", "revoke", "grantVerified", "grantFailed", "grantRetry", "removalVerified", "removalFailed", "removalRetry")!
-  decidedBy string!
+  decidedBy string!    @description("The person, canonical, or the system actor of a check that a worker did in the store.")
   decidedAt datetime!
+  customerRef string   @description("The store's customer a worker checked, by the store's own id, so a removal is of the customer that was given access. Empty for a person's entry.")
+  reason string        @description("Why a worker could not change the store: email_unverified, customer_refused or tag_refused.")
 }
 
 @description("One application's notice to its store's team: what became of the one email that tells them of it. It holds no address and nothing the applicant typed.")

@@ -176,11 +176,32 @@ In **Wholesale applications**, inspect one application and review the proposed d
 1. Open **Pending buyer access checks**. Verify the business and buyer independently. The application email is unverified. In the bound production store, perform any authorized setup or removal and check the resulting access there.
 2. On the application, choose **Record verified access** or **Record verified absence** as appropriate. Review the website, business and statement before confirming. Cancel leaves the log untouched.
 3. If the external change failed, record the failed setup or removal. Check **Failed buyer access checks** for follow-up. Reopen the check to return it to pending, retry separately at the store, then record what you verified. If the store already shows the expected access, record that result directly. Treat a failed removal as potentially active access.
-4. Inspect **Wholesale applications** again to see the decision, buyer access status and timestamps. These are staff reports. The app never provisions a buyer, contacts the store or runs a retry. A verified result lets the email about it go, where the store has chosen one. It stores no additional buyer identifiers.
+4. Inspect **Wholesale applications** again to see the decision, buyer access status and timestamps. These are staff reports. The app itself never contacts the store. A worker of its own does, where the operator has set one up (below). A verified result lets the email about it go, where the store has chosen one. It stores no additional buyer identifiers.
 
 Both check lists require the same merchant access as decisions. They filter each page of up to 50 applications separately. A page with no matches can still have older applications. The application detail shows the decision history and most recent log entries. The complete append-only log keeps the acting person and server time. After a stale review, reopen the application and recheck the store.
 
 The server accepts only the next valid transition for the bound account, site, store and application. New access outcomes require the expected log position. Concurrent changes compete for the same position. With `MEMQL_GENERATED_CHANGES` off, the lists remain readable by authorized merchants and new entries are disabled. Keep the updated reader when pausing changes so it understands recorded outcomes.
+
+### Let a worker change the store
+
+With a worker, an approval sets the tag `memql-wholesale` on the buyer's customer in Shopify and a revocation takes it away. The worker reads the result back, and the application shows `Access verified`, `Access setup failed` or `Absence verified`, `Done by the store's worker`. The tag gives no price by itself: key an automatic discount on it, conditioned on the customer, never a discount code.
+
+1. In the Shopify organization that owns the store, make an app with `write_customers` and no other scope, and install it in the store. Shopify also asks for access to protected customer data, for the email address.
+2. In a separate container beside the workbench, run the node image with the argument `wholesale-access`. Only this container mounts the app's `client_id` and `client_secret`, as one JSON object at `/etc/wholesale/credentials`. Give it no database configuration and no session. Never mount that file on the API or another node.
+3. Give both containers one shared memory volume, the same non-root user id, `MEMQL_WHOLESALE_ACCESS_DIR` (a directory in the volume, which either makes) and `MEMQL_WHOLESALE_STORE` as `account/store/shop.myshopify.com`. Run one workbench: a second one's worker could act on a list up to five minutes old. One worker serves one store.
+4. A live shop is refused until the worker's own container has `MEMQL_WHOLESALE_LIVE_SHOP=on`, which then refuses a development shop. Try it on a development store first.
+
+Every two minutes the workbench writes down the checks that wait, and records what the worker verified. The worker looks every half a minute. An outage or a lost answer leaves the check waiting, and it is done again: a tag that is there is not added twice. When the store refuses, the check fails with a reason. Put it right and run `wholesale-record --what access-retry`.
+
+| Reason | What to do |
+| --- | --- |
+| `email_unverified` | The customer at that address never proved it is theirs. Ask the buyer to sign in once with a code from their email, or verify the customer in the store. |
+| `customer_refused` | The store made no customer for the address. Make one in the store. |
+| `tag_refused` | The store did not take the tag, or did not let it go. Look at the customer there. |
+
+Anybody can type somebody else's address into the form. So the worker takes an approval only when the terms were accepted through the link in the email to that address, and tags a customer only when the store holds the address as verified. An application whose terms a person checked, or that needed no terms, stays a check for a person, as does the removal of access a person gave by hand. A buyer with no customer yet gets one, which belongs to whoever then signs in with the address. This proves the mailbox and not the business: before approving, check that the address is one the business really uses.
+
+An approval waits while an earlier removal of the same address is not over. To stop the worker, take its container away: the checks go back to people.
 
 ## Optional product reviews
 

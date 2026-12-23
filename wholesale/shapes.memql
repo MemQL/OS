@@ -87,6 +87,8 @@ shape applicationDecision applicationDecisionFull {
   transition
   decidedBy
   decidedAt
+  customerRef
+  reason
   row.createdAt
 }
 
