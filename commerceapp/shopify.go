@@ -180,25 +180,35 @@ func Fetch(ctx context.Context, rt http.RoundTripper, b Binding, token string, n
 func FetchDetailed(ctx context.Context, rt http.RoundTripper, b Binding, token string, now time.Time) (Dataset, error) {
 	return fetch(ctx, rt, b, token, now, true)
 }
+
+// connect checks that the shop answering is the one b names, and of its kind,
+// before anything of it is read.
+func connect(ctx context.Context, rt http.RoundTripper, b Binding, token string) (source, shop, error) {
+	if !b.ValidDomain() || token == "" || strings.ContainsAny(token, "\r\n") {
+		return source{}, shop{}, unavailable
+	}
+	s := source{&http.Client{Transport: rt, Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, b.Domain, token}
+	var identity struct{ Shop shop }
+	if err := s.query(ctx, shopInfo, nil, &identity); err != nil {
+		return source{}, shop{}, err
+	}
+	is := identity.Shop
+	if is.MyshopifyDomain != b.Domain || is.Plan.PartnerDevelopment == nil || *is.Plan.PartnerDevelopment != b.Development || is.IanaTimezone == "" {
+		return source{}, shop{}, unavailable
+	}
+	return s, is, nil
+}
 func fetch(ctx context.Context, rt http.RoundTripper, b Binding, token string, now time.Time, detailed bool) (Dataset, error) {
 	query := strings.Replace(ordersQuery, "test processedAt", "test processedAt cancelledAt", 1)
 	if detailed {
 		query = strings.Replace(query, "processedAt cancelledAt", "processedAt cancelledAt customer{id}", 1)
 		query = strings.Replace(query, "lineItem{title}", "lineItem{title product{id}}", 1)
 	}
-	if !b.ValidDomain() || token == "" || strings.ContainsAny(token, "\r\n") {
-		return Dataset{}, unavailable
-	}
 	ctx, cancel := context.WithTimeout(ctx, 75*time.Second)
 	defer cancel()
-	s := source{&http.Client{Transport: rt, Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, b.Domain, token}
-	var identity struct{ Shop shop }
-	if err := s.query(ctx, shopInfo, nil, &identity); err != nil {
+	s, shop, err := connect(ctx, rt, b, token)
+	if err != nil {
 		return Dataset{}, err
-	}
-	shop := identity.Shop
-	if shop.MyshopifyDomain != b.Domain || shop.Plan.PartnerDevelopment == nil || *shop.Plan.PartnerDevelopment != b.Development || shop.IanaTimezone == "" {
-		return Dataset{}, unavailable
 	}
 	if _, err := time.LoadLocation(shop.IanaTimezone); err != nil {
 		return Dataset{}, unavailable
