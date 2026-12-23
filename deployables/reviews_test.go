@@ -2,6 +2,7 @@ package deployables
 
 import (
 	"database/sql"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -32,6 +33,20 @@ func TestReviewQueueDescriptions(t *testing.T) {
 			if action.reason != "" && len(reviewReason[action.reason]) < 24 {
 				t.Fatal("missing reason guidance", action.reason)
 			}
+		}
+	}
+}
+
+// A person who decides by command reads what each reason means in the manual,
+// so the manual says it in the words the server shows.
+func TestManualExplainsEveryReviewReason(t *testing.T) {
+	manual, err := os.ReadFile("management.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for code, meaning := range reviewReason {
+		if row := "| `" + code + "` | " + meaning + " |"; !strings.Contains(string(manual), row) {
+			t.Errorf("management.md has no row %q", row)
 		}
 	}
 }

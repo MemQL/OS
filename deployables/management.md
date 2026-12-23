@@ -177,6 +177,34 @@ Keep search terms private. The generated interface holds them only in memory and
 
 Run the disposable tests with `make test`, `make test-web` and `make test-live`. The storefront fixture in `TestWholesaleIntakeLive` exercises both queues, a restricted session, revocation and public display.
 
+### Decide on reviews by command
+
+Every step above also runs without a screen, with `os-deploy` signed in as a person of the merchant's organization, or `memql-owner deploy` when that person signs in with a passkey. The checks are the server's own, the same for both. The person needs read and update on data, read on Deployables and execute on `app:deployables/reviews`, all in that organization. An operator of the instance reads and is offered no decision.
+
+1. `os-deploy reviews --site ID` lists what waits, oldest first. `--state next` puts open flags and corrections before it.
+2. `os-deploy review --site ID --id ID` prints one review as it was written, its history, the decisions open to you and `revision`.
+3. `os-deploy review-decide --site ID --id ID --revision REVISION --decision publish` records the decision. `REVISION` is what the read printed. It stands for the exact text, the review's state and the store's settings, so a review that changed since is refused and has to be read again.
+4. `os-deploy review-log --site ID` lists the decisions, and `--entry ID` shows one with who took it.
+
+`decline`, `ask-to-fix` and `remove` take a `--reason`. The last one below only removes. A low rating is not among them.
+
+| Reason | What it takes |
+|---|---|
+| `spam_or_advertising` | Promotes a different business, repeats advertising or posts promotional links. |
+| `profanity` | Uses offensive language in context. A word fragment or mild frustration alone does not qualify. |
+| `harassing_or_obscene` | Targets a person with threats or abuse, or contains obscene material. |
+| `discriminatory` | Attacks a person or group on the basis of identity. |
+| `personal_information` | Exposes personal information such as a private address or phone number. |
+| `defamatory` | Makes an unsupported factual accusation that harms a reputation. Distinguish opinion from fact. |
+| `false_or_dangerous` | Contains a demonstrably false claim or dangerous instructions. |
+| `believed_fake` | Specific evidence suggests the writer did not have the experience described. |
+| `unrelated` | Does not concern the product, purchase or service. Criticism and low ratings alone do not qualify. |
+| `confidential` | Discloses restricted information that should remain private. |
+| `undisclosed_connection` | There is evidence of a material relationship that the writer did not disclose. |
+| `reviewer_request` | The writer has asked to withdraw this review. Verify the request first. |
+
+`review-export --file FILE` saves the record to a new file that only you can read. `review-erase` takes the revision like a decision does, and nothing undoes it. Both are for the store's named approver and need the switches in the next section.
+
 ### Prepare merchant work and verify its outcome
 
 In **Wholesale intake**, publish the current documents and choose whether signed evidence is required. In the selected application, verify the external signed agreement first and enter its case reference. Keep names, contact details and signed files out of this field. Recheck after any document revision. An attestation records a staff check of existing evidence. The website does not collect a signature.

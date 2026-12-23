@@ -54,6 +54,12 @@ const usage = `os-deploy COMMAND [OPTIONS]
   wholesale-settings --site ID --store ID --applications open|closed [--fields FILE] [--team-email ADDRESS --team-sender ID | --team-email none]
   wholesale-applications --site ID --store ID [--limit N]
   wholesale-application --id ID [--reveal FIELD]
+  reviews --site ID [--state waiting|published|declined|removed|follow-up|next|all] [--search TEXT] [--after CURSOR]
+  review --site ID --id ID
+  review-decide --site ID --id ID --revision REVISION --decision publish|decline|ask-to-fix|concern|remove|resolve [--reason REASON]
+  review-log --site ID [--search TEXT] [--after CURSOR | --entry ID]
+  review-export --site ID --file FILE
+  review-erase --site ID --id ID --revision REVISION
   email-apply --account ID --dir DIR
   email-journey --id ID --state on|paused|archived [--short-waits]
   email-retry --journey ID [--enrollment ID]
@@ -122,6 +128,26 @@ notice: whether the store's team was told of it, since when, or why not.
 Wholesale-application shows one application; --reveal FIELD also prints that
 one sealed field's value, and the instance records who asked. Whoever holds
 app:wholesale/reveal where the application lives may reveal.
+Reviews lists the reviews of a site's store, 25 at a time: those waiting for a
+decision, oldest first, or those of another --state: follow-up holds the ones
+flagged or to be corrected, and next what to work on first. --search finds a
+title or a product, and --after takes the cursor printed as next. No text is
+listed.
+Review shows one: its words as they were written, its history, the decisions
+open to you with the reasons each takes, and its revision.
+Review-decide records a decision on the words that were read: --revision takes
+back what review printed, and a review that changed since is refused, to be
+read again. Decline, ask-to-fix and remove need a --reason from those listed; a
+low rating alone is never one. Ask-to-fix, and concern, which flags a review
+for follow-up, leave it as it is until resolve closes them. Nobody is written
+to. A person of the store's own organization decides, never an operator of the
+instance, and only the store's named approver removes, exports or erases.
+Review-log lists the decisions, newest first; --entry shows one and who took it.
+Review-export saves the store's reviews, decisions and request dates to a new
+file only you can read. Review-erase removes the writer's name and words from a
+review for good, withdraws it and closes its link: only once the writer's own
+request is verified, since nothing brings them back. The instance keeps the
+export and the erasure off until its operator turns each on.
 Email-apply makes an organization's senders, audiences, templates and journeys
 what the files in DIR say: senders.json, audiences.json, templates/SLUG.json
 with SLUG.txt and an optional SLUG.html, and journeys/SLUG.json, each optional.
@@ -169,6 +195,8 @@ var commands = map[string]specification{
 	"email-connection":  {"endpoint", ""}, "wholesale-settings": {"site store applications", "fields team-email team-sender"},
 	"email-feedback": {"account subscription topic", ""}, "email-feedback-clear": {"", ""},
 	"wholesale-applications": {"site store", "limit"}, "wholesale-application": {"id", "reveal"},
+	"reviews": {"site", "state search after"}, "review": {"site id", ""}, "review-decide": {"site id revision decision", "reason"},
+	"review-log": {"site", "search after entry"}, "review-export": {"site file", ""}, "review-erase": {"site id revision", ""},
 	"email-apply": {"account dir", ""}, "email-journey": {"id state", ""}, "email-retry": {"journey", "enrollment"}, "email-status": {"account", ""},
 	"email-link-key": {"", ""},
 	"email-links":    {"account site hostname", ""},
@@ -254,6 +282,15 @@ func parseCommand(args []string) (command, error) {
 		if n, err := strconv.Atoi(c.values["limit"]); err != nil || n < 1 || n > deploycmd.MaxApplications {
 			return command{}, invalid
 		}
+	}
+	if state := c.values["state"]; c.name == "reviews" && state != "" && !contains(deploycmd.ReviewStates(), state) {
+		return command{}, invalid
+	}
+	if c.name == "review-decide" && !contains(deploycmd.ReviewDecisions(), c.values["decision"]) {
+		return command{}, invalid
+	}
+	if c.name == "review-log" && c.values["entry"] != "" && (c.values["search"] != "" || c.values["after"] != "") {
+		return command{}, invalid
 	}
 	if c.name == "confirm" && (c.values["deployable"] == "") != (c.values["hostname"] == "") || c.name == "status" && c.values["deployable"] != "" && c.values["run"] == "" {
 		return command{}, invalid
@@ -426,6 +463,18 @@ func (c command) perform(ctx context.Context, call deploycmd.Call, secret string
 		return deploycmd.WholesaleApplications(ctx, call, v["site"], v["store"], limit)
 	case "wholesale-application":
 		return deploycmd.WholesaleApplication(ctx, call, v["id"], v["reveal"])
+	case "reviews":
+		return deploycmd.Reviews(ctx, call, v["site"], v["state"], v["search"], v["after"])
+	case "review":
+		return deploycmd.Review(ctx, call, v["site"], v["id"])
+	case "review-decide":
+		return deploycmd.ReviewDecide(ctx, call, v["site"], v["id"], v["revision"], v["decision"], v["reason"])
+	case "review-erase":
+		return deploycmd.ReviewDecide(ctx, call, v["site"], v["id"], v["revision"], "erase", "")
+	case "review-log":
+		return deploycmd.ReviewLog(ctx, call, v["site"], v["search"], v["after"], v["entry"])
+	case "review-export":
+		return exportReviews(ctx, call, v["site"], v["file"])
 	case "email-apply":
 		// An error read through os.DirFS names no folder: name a missing or
 		// unreadable --dir here.
@@ -460,6 +509,28 @@ func (c command) perform(ctx context.Context, call deploycmd.Call, secret string
 	default:
 		return deploycmd.Status(ctx, call, v["package"], v["run"], v["deployable"])
 	}
+}
+
+// exportReviews saves a store's review record, which names people, to a new
+// file that its owner alone can read.
+func exportReviews(ctx context.Context, call deploycmd.Call, site, path string) (map[string]any, error) {
+	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+		return nil, errors.New("--file must name a new file")
+	}
+	document, out, err := deploycmd.ReviewExport(ctx, call, site)
+	if err != nil {
+		return nil, err
+	}
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return nil, errors.New("cannot create the export file")
+	}
+	_, err = file.WriteString(document)
+	if err := errors.Join(err, file.Close()); err != nil {
+		return nil, errors.New("cannot write the whole export file; delete it and export again")
+	}
+	out["file"] = path
+	return out, nil
 }
 
 // readSettings reads a settings file: one JSON object whose values are strings.
@@ -569,7 +640,11 @@ func run(ctx context.Context, args []string, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	return json.NewEncoder(stdout).Encode(result)
+	// What people wrote is printed as they wrote it, not with its < and &
+	// escaped for a web page.
+	encoder := json.NewEncoder(stdout)
+	encoder.SetEscapeHTML(false)
+	return encoder.Encode(result)
 }
 
 func main() {
