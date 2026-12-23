@@ -47,6 +47,28 @@ func (Message) MarshalJSON() ([]byte, error) { return []byte(`"[private invitati
 func (Message) String() string               { return "[private invitation]" }
 func (Message) GoString() string             { return "[private invitation]" }
 
+// Mail is one invitation as the organization's email app sends it: the
+// organization's published template to one address, from one of its senders, on
+// the authority of the person who turned the invitations on. Request names the
+// message, which is sent at most once under it.
+type Mail struct {
+	Owner, Account, Template, Sender, Request, Address string
+	Fields                                             map[string]string
+}
+
+// Mailer is that email app. Its two answers about a message are a Receipt's
+// states, and anything else is still in doubt.
+type Mailer interface {
+	// InvitationReady says why no invitation could be sent as m names it, or
+	// which revision of the template and which mailbox would send it.
+	InvitationReady(ctx context.Context, m Mail) (string, error)
+	// InvitationSuppressed asks the organization's opt-outs and the instance's.
+	InvitationSuppressed(ctx context.Context, m Mail) (bool, error)
+	SendInvitation(ctx context.Context, m Mail) (string, error)
+	// InvitationOutcome sends nothing.
+	InvitationOutcome(ctx context.Context, m Mail) (string, error)
+}
+
 type Receipt struct {
 	Key   Digest
 	State string

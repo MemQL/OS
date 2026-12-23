@@ -124,6 +124,11 @@ type singleSend struct {
 	// emailDigest, when set, is the digest of the address consent was given
 	// for; the send is refused if the person's address has changed since.
 	emailDigest string
+	// buyer, when set, is who the send is for in place of a person on a list:
+	// the buyer of one order, invited to review it (invitation.go). It names no
+	// row, so nothing is read of them and they have no preferences page and no
+	// copy of the email to open.
+	buyer *Recipient
 	// confirm makes the email a confirmation: it carries the link that
 	// confirms the subscription, and goes to a person still pending.
 	confirm bool
@@ -200,8 +205,10 @@ func (w *Worker) sendToRecipient(ctx context.Context, args map[string]any, recei
 		return nil, templateHeld(tmpl)
 	}
 
-	recipient, found, err := w.store.RecipientByID(ctx, recipientID)
-	if err != nil {
+	var recipient Recipient
+	if opts.buyer != nil {
+		recipient, found = *opts.buyer, opts.buyer.ID == recipientID
+	} else if recipient, found, err = w.store.RecipientByID(ctx, recipientID); err != nil {
 		return nil, undecided(fmt.Errorf("campaigns.sendToRecipient: %w", err))
 	}
 	if !found {
@@ -287,6 +294,9 @@ func (w *Worker) sendToRecipient(ctx context.Context, args map[string]any, recei
 		}
 		return nil, fmt.Errorf("campaigns.sendToRecipient: cannot mint the links for the message: %w", err)
 	}
+	if opts.buyer != nil {
+		links = MessageLinks{Unsubscribe: links.Unsubscribe}
+	}
 	renderOpts.Links = links
 	msg, err := renderMessage(tmpl, recipient, renderOpts)
 	if err != nil {
@@ -311,6 +321,22 @@ func (w *Worker) sendToRecipient(ctx context.Context, args map[string]any, recei
 	return w.handOver(ctx, args, receipt, opts, identity, msg, ledger)
 }
 
+// sendState is a send's result in one word: sent, skipped, or "" while it is in
+// doubt.
+func sendState(nodes []memorynodes.MemoryNode) string {
+	var result struct{ Sent, Skipped bool }
+	if len(nodes) != 1 || json.Unmarshal(nodes[0].Payload, &result) != nil {
+		return ""
+	}
+	switch {
+	case result.Sent:
+		return "sent"
+	case result.Skipped:
+		return "skipped"
+	}
+	return ""
+}
+
 // skipSend ledgers a send that was not made for the person's own state (an
 // opt-out, a bounce, a subscription that is not live) and answers why.
 func (w *Worker) skipSend(ctx context.Context, receipt *singleSendReceipt, ledger Delivery, reason string) ([]memorynodes.MemoryNode, error) {
@@ -331,7 +357,9 @@ func (w *Worker) skipSend(ctx context.Context, receipt *singleSendReceipt, ledge
 func (w *Worker) handOver(ctx context.Context, args map[string]any, receipt *singleSendReceipt, opts singleSend, identity resolvedIdentity, msg email.Message, ledger Delivery) ([]memorynodes.MemoryNode, error) {
 	msg.IntentID = singleSendIntent(receipt.id)
 	msg.Revised = receipt.revised
-	msg.DeliveryID = singleDeliveryRowID(argString(args, "requestId"), ledger.RecipientID)
+	if !receipt.unledgered {
+		msg.DeliveryID = singleDeliveryRowID(argString(args, "requestId"), ledger.RecipientID)
+	}
 	receipt.accountID = ledger.AccountID
 	reserved, giveBack, err := w.mail.Reserve(ctx, msg, identity.SendAs)
 	if err != nil {
@@ -449,6 +477,9 @@ func (w *Worker) saveReceiptHeld(ctx context.Context, receipt *singleSendReceipt
 // into an error the step sends again. It is logged instead, since a send that
 // is not on the ledger is seen nowhere else.
 func (w *Worker) recordOutcome(ctx context.Context, receipt *singleSendReceipt, d Delivery) {
+	if receipt.unledgered {
+		return
+	}
 	if receipt.hold != nil {
 		if err := receipt.hold.Verify(ctx); err != nil {
 			w.logSend(slog.LevelWarn, "campaigns.sendToRecipient: a send's outcome was not ledgered: its lock is not held",

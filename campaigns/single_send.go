@@ -57,6 +57,10 @@ type singleSendReceipt struct {
 	// message: the message changed after the provider refused it. This send is
 	// the changed message's, and tells the sender so (email.Message.Revised).
 	revised bool
+	// unledgered is a send to somebody on no list (singleSend.buyer): the ledger
+	// names a recipient of the organization, so it has no row there, and the
+	// address is kept nowhere. The receipt still says whether it went.
+	unledgered bool
 	// hold is the gate holding this receipt's lock (singleSendLock of id), set
 	// by whoever took it before the send is made. Every write about the send is
 	// made only while the hold says its lock is still held.
@@ -95,7 +99,7 @@ func singleSendReceiptFor(owner string, args map[string]any, opts singleSend) (*
 	if err != nil {
 		return nil, err
 	}
-	return &singleSendReceipt{id: singleSendReceiptID(owner, requestID), fingerprint: sha256Hex(string(encoded))}, nil
+	return &singleSendReceipt{id: singleSendReceiptID(owner, requestID), fingerprint: sha256Hex(string(encoded)), unledgered: opts.buyer != nil}, nil
 }
 
 // ownerActorContext borrows a row's owner: ctx as the owner, a writer, for the
@@ -145,8 +149,12 @@ func singleSendReceiptFor(owner string, args map[string]any, opts singleSend) (*
 // drain enrolls them; and a person's own owner, as their row stores it, for
 // the opt-out it moves onto that row. The caller was judged first, as a
 // signed-in instance owner who may send and manage email in that account, and
-// the binding and the automations were read again under the move's keys. A
-// new caller is named here.
+// the binding and the automations were read again under the move's keys.
+//
+// An invitation to review an order (invitation.go) borrows the person who
+// turned the store's invitations on, as the store's review policy names them,
+// with the store's account; deployables judged that person's membership and
+// rights in it right before. A new caller is named here.
 func ownerActorContext(ctx context.Context, owner, account string) context.Context {
 	if strings.TrimSpace(owner) == "" {
 		return ctx
