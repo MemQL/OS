@@ -13,15 +13,15 @@ import (
 // how many it ended.
 type sessionEnder func(ctx context.Context, token string) (int, error)
 
-// ownerSignOut signs in with the saved passkey, then ends every session the
-// owner holds, the new one included. A browser's sandbox pass rests on the
-// session that asked for its ticket, so this closes those passes too.
-func ownerSignOut(ctx context.Context, id Identity, keyPath string, end sessionEnder) (int, error) {
-	token, err := signIn(ctx, id, keyPath)
-	if err != nil {
-		return 0, err
-	}
-	return end(ctx, token)
+// ownerSignOut signs in, then ends every session the owner holds, the new one
+// included. A browser's sandbox pass rests on the session that asked for its
+// ticket, so this closes those passes too.
+func ownerSignOut(ctx context.Context, who signer, end sessionEnder) (ended int, err error) {
+	err = who.signedIn(ctx, func(mine *session) (err error) {
+		ended, err = end(ctx, mine.access)
+		return err
+	})
+	return ended, err
 }
 
 // signOutMessage is the API's cross-device sign-out: every session of the
@@ -50,14 +50,14 @@ func signOutResult(r *memqlv1.RevokeAllSessionsResult) (int, error) {
 // apiSignOut ends the sessions through the API at endpoint.
 func apiSignOut(endpoint string) sessionEnder {
 	return func(ctx context.Context, token string) (int, error) {
-		conn, err := connect(ctx, endpoint, token)
+		api, end, err := connect(ctx, endpoint, token)
 		if err != nil {
 			return 0, err
 		}
-		defer conn.Close()
+		defer end()
 		wait, stop := context.WithTimeout(ctx, 30*time.Second)
 		defer stop()
-		reply, err := conn.Dispatcher().SendAndWait(wait, signOutMessage())
+		reply, err := api.SendAndWait(wait, signOutMessage())
 		if err != nil {
 			return 0, errors.New("the API did not answer the sign-out")
 		}

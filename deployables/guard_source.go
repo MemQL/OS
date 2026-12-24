@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
@@ -43,6 +44,27 @@ func authorizeCredentialSource(ctx context.Context, prior, final map[string]any)
 	}
 	return nil
 }
+
+// A source that names a token, or deploys by itself, works in its owner's name when nobody
+// is there. So no badge at a shared terminal and no program that runs for a person sets one
+// up, brings one back from the archive, changes where it points or turns its automatic
+// deployment on. A token named before or after the change counts, automatic deployment when it
+// is on afterwards: a badge and a program still turn that off, and change a source that has
+// neither.
+func authorizeUnattendedSource(ctx context.Context, prior, final map[string]any) error {
+	automatic := final["autoDeploy"] == true
+	if !automatic && sourceField(prior, "credentialId") == "" && sourceField(final, "credentialId") == "" {
+		return nil
+	}
+	changed := func(fields ...string) bool {
+		return slices.ContainsFunc(fields, func(k string) bool { return !reflect.DeepEqual(prior[k], final[k]) })
+	}
+	broughtBack := sourceField(prior, "status") != "active" && sourceField(final, "status") == "active"
+	if broughtBack || changed("repoUrl", "repoRef", "credentialId", "accountId") || automatic && changed("autoDeploy", "autoDeployChangedAt") {
+		return auth.MayChangeAuthority(ctx)
+	}
+	return nil
+}
 func guardDeployment(ctx context.Context, w *memql.GuardedWrite) error {
 	if !auth.OriginFromContext(ctx).IsInternal() {
 		return fmt.Errorf("%w: deployment rows are server-written", memql.ErrCapabilityNotHeld)
@@ -59,6 +81,9 @@ func guardPackage(ctx context.Context, w *memql.GuardedWrite) error {
 		return pipelines.CheckSourceWrite(ctx, w, final)
 	}
 	if err := authorizeCredentialSource(ctx, w.Prior, final); err != nil {
+		return err
+	}
+	if err := authorizeUnattendedSource(ctx, w.Prior, final); err != nil {
 		return err
 	}
 	for _, key := range []string{"deployedVersion", "latestKnownVersion", "updateAvailable", "declares", "name"} {

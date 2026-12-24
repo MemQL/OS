@@ -29,8 +29,8 @@ mutation sourceCredential createSourceCredential {
 }
 
 /// Revoke a credential. The person's write, and an owned one: the write guard resolves the target
-/// row and admits its owner or a cluster owner. The row stays, and every source fetching under it
-/// refuses at its next fetch.
+/// row and admits its owner or a cluster owner, but no badge at a shared terminal and no program that
+/// runs for a person. The row stays, and every source fetching under it refuses at its next fetch.
 mutation sourceCredential revokeSourceCredential {
   args {
     credentialId  string!

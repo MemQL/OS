@@ -188,7 +188,13 @@ func (s *Sources) write(ctx context.Context, name string, args map[string]any) e
 	_, err = s.engine.Execute(ctx, text)
 	return err
 }
+
+// A stored credential lasts longer than a badge at a shared terminal or a program that
+// runs for a person, so neither stores one or takes one back.
 func (s *Sources) createCredential(ctx context.Context, args map[string]any, _ int) ([]memorynodes.MemoryNode, error) {
+	if err := auth.MayChangeAuthority(ctx); err != nil {
+		return nil, err
+	}
 	ac, ok := auth.AccessFromContext(ctx)
 	if !ok || ac.UserId == "" || ac.Synthetic {
 		return nil, errors.New("a personal source credential requires a signed-in user")
@@ -212,6 +218,9 @@ func (s *Sources) createCredential(ctx context.Context, args map[string]any, _ i
 	return nodes(map[string]any{"credentialId": id, "fingerprint": fingerprint})
 }
 func (s *Sources) revokeCredential(ctx context.Context, args map[string]any, _ int) ([]memorynodes.MemoryNode, error) {
+	if err := auth.MayChangeAuthority(ctx); err != nil {
+		return nil, err
+	}
 	id := value(args, "credentialId")
 	if err := s.write(ctx, "revokeSourceCredential", map[string]any{"credentialId": id}); err != nil {
 		return nil, err

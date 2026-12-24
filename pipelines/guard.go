@@ -13,6 +13,10 @@ func guardCredential(ctx context.Context, w *memql.GuardedWrite) error {
 	if auth.OriginFromContext(ctx).IsInternal() {
 		return nil
 	}
+	// A client can take a credential back without the handler that asks this first.
+	if err := auth.MayChangeAuthority(ctx); err != nil {
+		return err
+	}
 	if w.Prior == nil {
 		return fmt.Errorf("%w: source credentials are created by the server", memql.ErrCapabilityNotHeld)
 	}

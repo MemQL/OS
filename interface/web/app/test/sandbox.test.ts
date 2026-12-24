@@ -114,6 +114,10 @@ test("the sandbox flow tells every other answer apart", async () => {
     [{ kind: "refused", code: "InvalidArgument", reference: "ERR-1" }, { id: "invalid", reference: "ERR-1" }],
     [{ kind: "unreachable" }, { id: "unreachable" }],
     [{ kind: "failed", reference: "ERR-2" }, { id: "server", reference: "ERR-2" }],
+    // None of these is about the link or the person.
+    [{ kind: "refused", code: "Unavailable", reference: "ERR-3" }, { id: "server", reference: "ERR-3" }],
+    [{ kind: "refused", code: "Internal", reference: "ERR-4" }, { id: "server", reference: "ERR-4" }],
+    [{ kind: "refused", code: "Unauthenticated", reference: "ERR-5" }, { id: "server", reference: "ERR-5" }],
   ];
   for (const [answer, notice] of cases) {
     const s = sandboxWith(LINK, answer);

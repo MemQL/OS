@@ -22,6 +22,9 @@ func TestLinkMessageNamesTheOwner(t *testing.T) {
 	}
 }
 
+// testReference is a reference of the API's own form.
+const testReference = "ERR-0123456789abcdef0123456789abcdef"
+
 func TestLinkResult(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -30,6 +33,10 @@ func TestLinkResult(t *testing.T) {
 	}{
 		{"no result", nil, "the API gave no answer"},
 		{"refused", &memqlv1.IdentityAdminResult{ErrorCode: 7, ErrorMessage: "no"}, "the API refused to issue the link (code 7: no)"},
+		{"refused, with its word for why", &memqlv1.IdentityAdminResult{ErrorCode: 7, ErrorReason: "fresh_sign_in_required", ErrorId: testReference, ErrorMessage: "Sign in again."},
+			"the API refused to issue the link (code 7, fresh_sign_in_required, " + testReference + ": Sign in again.)"},
+		{"not able to tell", &memqlv1.IdentityAdminResult{ErrorCode: 14, ErrorReason: "session_check_unavailable", ErrorId: testReference, ErrorMessage: "Something went wrong."},
+			"the API could not issue the link just now (code 14, session_check_unavailable, " + testReference + ": Something went wrong.); try again"},
 		{"no address", &memqlv1.IdentityAdminResult{Ok: true}, "the API said the link was issued but sent none"},
 	} {
 		if got, err := linkResult(tc.r); err == nil || err.Error() != tc.want || got != "" {
@@ -42,21 +49,32 @@ func TestLinkResult(t *testing.T) {
 	}
 }
 
+// The API answers with the sign-in service's address or with the page's own,
+// and the service's settings can have capitals in either. All lead to the page.
 func TestShellAddress(t *testing.T) {
 	const origin = "https://identity.example.test"
-	got, err := shellAddress(origin, "https://identity.example.test/enroll?code=a%2Bb%2Fc%3D")
-	if err != nil || got != "https://os.example.test/identity/enroll#code=a%2Bb%2Fc%3D" {
-		t.Fatalf("got %q, %v; want the page's address with the code unchanged", got, err)
-	}
-	// The page reads the fragment as a form, so the code it reads back is the
-	// one the API sent.
-	page, _ := url.Parse(got)
-	if form, _ := url.ParseQuery(page.EscapedFragment()); form.Get("code") != "a+b/c=" {
-		t.Errorf("the page would read the code %q, want a+b/c=", form.Get("code"))
+	for _, link := range []string{
+		"https://identity.example.test/enroll?code=A%2Bb%2Fc%3D",
+		"https://identity.Example.TEST/enroll?code=A%2Bb%2Fc%3D",
+		"https://os.example.test/identity/enroll#code=A%2Bb%2Fc%3D",
+		"https://os.Example.TEST/identity/enroll#code=A%2Bb%2Fc%3D",
+	} {
+		got, err := shellAddress(origin, link)
+		if err != nil || got != "https://os.example.test/identity/enroll#code=A%2Bb%2Fc%3D" {
+			t.Errorf("%s: got %q, %v; want the page's address with the code unchanged", link, got, err)
+			continue
+		}
+		// The page reads the fragment as a form, so the code it reads back is the
+		// one the API sent.
+		page, _ := url.Parse(got)
+		if form, _ := url.ParseQuery(page.EscapedFragment()); form.Get("code") != "A+b/c=" {
+			t.Errorf("%s: the page would read the code %q, want A+b/c=", link, form.Get("code"))
+		}
 	}
 	for _, bad := range []string{
 		"http://identity.example.test/enroll?code=secret",
 		"https://evil.example.test/enroll?code=secret",
+		"https://identity.example.te\u017ft/enroll?code=secret", // a long s, which EqualFold takes for an s
 		"https://identity.example.test/other?code=secret",
 		"https://identity.example.test/enroll",
 		"https://identity.example.test/enroll?code=",
@@ -64,6 +82,23 @@ func TestShellAddress(t *testing.T) {
 		"https://identity.example.test/enroll?code=secret&next=x",
 		"https://identity.example.test/enroll?code=secret#x",
 		"https://user@identity.example.test/enroll?code=secret",
+		"https://identity.example.test/enroll#code=secret",
+		"http://os.example.test/identity/enroll#code=secret",
+		"https://evil.example.test/identity/enroll#code=secret",
+		"https://os.example.test:8443/identity/enroll#code=secret",
+		"https://identity.example.test/identity/enroll#code=secret",
+		"https://os.example.test/enroll#code=secret",
+		"https://os.example.test/enroll?code=secret",
+		"https://os.example.test/identity/enroll",
+		"https://os.example.test/identity/enroll#",
+		"https://os.example.test/identity/enroll#code=",
+		"https://os.example.test/identity/enroll?code=secret",
+		"https://os.example.test/identity/enroll?#code=secret",
+		"https://os.example.test/identity/enroll?next=x#code=secret",
+		"https://os.example.test/identity/enroll#code=secret&code=again",
+		"https://os.example.test/identity/enroll#code=secret&next=x",
+		"https://os.example.test/identity/enroll#secret",
+		"https://user@os.example.test/identity/enroll#code=secret",
 		"://",
 	} {
 		got, err := shellAddress(origin, bad)
@@ -109,21 +144,21 @@ func TestOwnerPasskeyLinkSignsInThenIssues(t *testing.T) {
 		tokens = append(tokens, token)
 		return "https://" + host + "/enroll?code=a%2Bb", nil
 	}
-	got, err := ownerPasskeyLink(context.Background(), f.client(), keyPath, issue)
+	got, err := ownerPasskeyLink(context.Background(), f.signer(t, keyPath), issue)
 	want := "https://os." + strings.TrimPrefix(host, "identity.") + "/identity/enroll#code=a%2Bb"
 	if err != nil || got != want {
 		t.Fatalf("got %q, %v; want %q", got, err, want)
 	}
-	if len(tokens) != 1 || tokens[0] != "tok" {
+	if len(tokens) != 1 || tokens[0] != tok {
 		t.Errorf("the issuer ran with %q, want once with the new sign-in's token", tokens)
 	}
 }
 
-func TestOwnerPasskeyLinkNeedsASavedKey(t *testing.T) {
+func TestOwnerPasskeyLinkNeedsASignIn(t *testing.T) {
 	f := newFakeIdentity(t)
-	keyPath := keyIn(t)
+	keyPath := brokenKey(t)
 	ran := false
-	_, err := ownerPasskeyLink(context.Background(), f.client(), keyPath, func(context.Context, string) (string, error) {
+	_, err := ownerPasskeyLink(context.Background(), f.signer(t, keyPath), func(context.Context, string) (string, error) {
 		ran = true
 		return "", nil
 	})

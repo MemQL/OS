@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"google.golang.org/grpc/codes"
+
 	memqlv1 "github.com/MemQL/Engine/component/grpc/gen"
 	"github.com/MemQL/Engine/component/identity"
 	"github.com/MemQL/Engine/sdk/go/client"
@@ -20,23 +22,25 @@ import (
 // for themself) and opens it on the instance's page for people, which adds the
 // passkey: https://os.DOMAIN/identity/enroll#code=CODE. The link works once,
 // for 15 minutes, and anyone holding it can add a passkey for the owner, so it
-// is never logged, never put in an error and printed only when asked for.
+// is never logged, never put in an error and printed only when asked for. The
+// engine gives one to a session that a passkey opened a moment ago, which every
+// command of this tool has.
 
 // linkIssuer asks the API for the signed-in owner's own enrolment link.
 type linkIssuer func(ctx context.Context, token string) (string, error)
 
-// ownerPasskeyLink signs in with the saved passkey, asks for the owner's
-// enrolment link and returns the address of the page that redeems it.
-func ownerPasskeyLink(ctx context.Context, id Identity, keyPath string, issue linkIssuer) (string, error) {
-	token, err := signIn(ctx, id, keyPath)
-	if err != nil {
-		return "", err
-	}
-	enrolment, err := issue(ctx, token)
-	if err != nil {
-		return "", err
-	}
-	return shellAddress(id.Origin, enrolment)
+// ownerPasskeyLink signs in, asks for the owner's enrolment link and returns
+// the address of the page that redeems it.
+func ownerPasskeyLink(ctx context.Context, who signer, issue linkIssuer) (address string, err error) {
+	err = who.signedIn(ctx, func(mine *session) error {
+		enrolment, err := issue(ctx, mine.access)
+		if err != nil {
+			return err
+		}
+		address, err = shellAddress(who.id.Origin, enrolment)
+		return err
+	})
+	return address, err
 }
 
 // linkMessage asks for an enrolment link for userID, with the engine's
@@ -50,13 +54,22 @@ func linkMessage(userID string) *memqlv1.MemqlClientMessage {
 }
 
 // linkResult reads the API's answer: the enrolment address, or why there is
-// none.
+// none, in the API's own words. One that could not tell now has refused nobody.
 func linkResult(r *memqlv1.IdentityAdminResult) (string, error) {
 	if r == nil {
 		return "", errors.New("the API gave no answer")
 	}
 	if r.GetErrorCode() != 0 || !r.GetOk() {
-		return "", fmt.Errorf("the API refused to issue the link (code %d: %s)", r.GetErrorCode(), r.GetErrorMessage())
+		said := fmt.Sprintf("code %d", r.GetErrorCode())
+		for _, part := range []string{r.GetErrorReason(), r.GetErrorId()} {
+			if part != "" {
+				said += ", " + part
+			}
+		}
+		if codes.Code(r.GetErrorCode()) == codes.Unavailable {
+			return "", fmt.Errorf("the API could not issue the link just now (%s: %s); try again", said, r.GetErrorMessage())
+		}
+		return "", fmt.Errorf("the API refused to issue the link (%s: %s)", said, r.GetErrorMessage())
 	}
 	if r.GetEnrolmentUrl() == "" {
 		return "", errors.New("the API said the link was issued but sent none")
@@ -66,11 +79,13 @@ func linkResult(r *memqlv1.IdentityAdminResult) (string, error) {
 
 var errUnrecognizedLink = errors.New("the API returned an address this tool does not recognize")
 
-// shellAddress turns the engine's enrolment address,
-// https://identity.DOMAIN/enroll?code=CODE, into the page's,
-// https://os.DOMAIN/identity/enroll#code=CODE. It accepts only an address on
-// the sign-in node at identityOrigin with exactly one non-empty code and
-// nothing else, and its one error never repeats the address or the code.
+// shellAddress returns the page's address for the enrolment address that the
+// engine gave: the page's own, https://os.DOMAIN/identity/enroll#code=CODE, or
+// the sign-in node's, https://identity.DOMAIN/enroll?code=CODE, which leads
+// there. It accepts only these two, beside the sign-in node at identityOrigin,
+// with exactly one non-empty code and nothing else, and its one error never
+// repeats the address or the code. The service's settings can have capitals in
+// the address. They make no difference, and only the code is taken from it.
 func shellAddress(identityOrigin, enrolment string) (string, error) {
 	home, err := url.Parse(identity.ShellHomeURL("", identityOrigin))
 	if err != nil || home.Host == "" {
@@ -80,18 +95,25 @@ func shellAddress(identityOrigin, enrolment string) (string, error) {
 	if err != nil || origin.Host == "" {
 		return "", errUnrecognizedLink
 	}
-	u, err := url.Parse(enrolment)
-	if err != nil || u.Scheme != "https" || u.Host != origin.Host || u.Path != "/enroll" || u.Opaque != "" ||
-		u.User != nil || strings.Contains(enrolment, "#") {
-		return "", errUnrecognizedLink
+	// The code stands after the first # or ?, and is all that stands there.
+	page := "https://" + home.Host + "/identity/enroll#"
+	after := func(address string) (string, bool) {
+		if len(enrolment) < len(address) || !strings.EqualFold(enrolment[:len(address)], address) {
+			return "", false
+		}
+		return enrolment[len(address):], true
 	}
-	query, err := url.ParseQuery(u.RawQuery)
-	if err != nil || len(query) != 1 || len(query["code"]) != 1 || query["code"][0] == "" {
+	form, ok := after(page)
+	if !ok {
+		form, ok = after("https://" + origin.Host + "/enroll?")
+	}
+	code, err := url.ParseQuery(form)
+	if !ok || err != nil || strings.Contains(form, "#") || len(code) != 1 || len(code["code"]) != 1 || code.Get("code") == "" {
 		return "", errUnrecognizedLink
 	}
 	// The page reads the fragment as a form (URLSearchParams), so the code is
 	// written the way a form writes it.
-	return "https://" + home.Host + "/identity/enroll#code=" + url.QueryEscape(query["code"][0]), nil
+	return page + "code=" + url.QueryEscape(code.Get("code")), nil
 }
 
 // signedInID reads the signed-in person's id from the row currentUser
@@ -113,14 +135,14 @@ func signedInID(rows []map[string]any) (string, error) {
 // link is issued for that id.
 func apiIssueLink(endpoint string) linkIssuer {
 	return func(ctx context.Context, token string) (string, error) {
-		conn, err := connect(ctx, endpoint, token)
+		api, end, err := connect(ctx, endpoint, token)
 		if err != nil {
 			return "", err
 		}
-		defer conn.Close()
+		defer end()
 		wait, stop := context.WithTimeout(ctx, 30*time.Second)
 		defer stop()
-		me, err := client.NewQueryClient(conn.Dispatcher()).CurrentUser(wait, client.CurrentUserArgs{})
+		me, err := client.NewQueryClient(api).CurrentUser(wait, client.CurrentUserArgs{})
 		if err != nil {
 			return "", errors.New("the API did not say who is signed in")
 		}
@@ -128,7 +150,7 @@ func apiIssueLink(endpoint string) linkIssuer {
 		if err != nil {
 			return "", err
 		}
-		reply, err := conn.Dispatcher().SendAndWait(wait, linkMessage(userID))
+		reply, err := api.SendAndWait(wait, linkMessage(userID))
 		if err != nil {
 			// A link may have been issued with the answer lost; it is unused
 			// and expires on its own.

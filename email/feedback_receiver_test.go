@@ -90,6 +90,37 @@ func TestReceiverNeedsTheClusterOwner(t *testing.T) {
 	}
 }
 
+// TestNeitherABadgeNorAProgramChangesAConnection: the connection and the receiver
+// last longer than a badge at a shared terminal or a program that runs for a person.
+// So neither sets one of them or clears the receiver for an owner, whatever role the
+// terminal leaves them. Both are told that the owner does it signed in as themselves,
+// before anything is held, asked, looked up or written.
+func TestNeitherABadgeNorAProgramChangesAConnection(t *testing.T) {
+	for who, claims := range map[string]map[string]any{
+		"a badge limited to owner":     {"class": "badge", "role_ceiling": "owner"},
+		"a badge limited to developer": {"class": "badge", "role_ceiling": "developer"},
+		"a program":                    {"class": "app_session"},
+	} {
+		claims["sub"], claims["role"] = "owner-1", "owner"
+		ctx := auth.ContextWithAccess(context.Background(), auth.FallbackFromClaims(claims))
+		for capability, args := range map[string]map[string]any{
+			"setConnection":         {"endpoint": connectionEndpoint, "accessKey": connectionKey},
+			"setFeedbackReceiver":   receiverArgs(),
+			"clearFeedbackReceiver": nil,
+		} {
+			f := newConnectionFixture(t)
+			f.found = map[string][]string{FeedbackSecret: {"receiver-row"}}
+			reply, err := f.runReceiver(t, ctx, capability, args)
+			if !auth.IsPersonSessionRequired(err) || reply != nil {
+				t.Errorf("%s by %s answered %v (%v), want its refusal", capability, who, reply, err)
+			}
+			if len(f.events) != 0 {
+				t.Errorf("%s by %s made %v, want nothing", capability, who, f.events)
+			}
+		}
+	}
+}
+
 // TestReceiverSealsTheReceiver: the owner's receiver is sealed as one instance
 // secret, EMAIL_ACS_FEEDBACK, under its hold, written as the owner: the
 // account, the secret, the subscription and the topic, opened only by the

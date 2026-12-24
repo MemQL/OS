@@ -111,12 +111,12 @@ func TestAnEntryIsForExactlyTheRolesThatMayDoAllItNames(t *testing.T) {
 	}
 }
 
-// A badge is good for minutes at a shared terminal, and nobody changes with one
-// who may do what. The entries name such steps, so the catalogue answers a session
-// of the person's own and no badge.
-func TestTheCatalogueAnswersNoBadge(t *testing.T) {
+// A badge at a shared terminal and a program that runs for a person change nothing
+// about who may do what. The entries name such steps, so the catalogue answers a
+// session of the person's own and neither of the two.
+func TestTheCatalogueAnswersNoBadgeAndNoProgram(t *testing.T) {
 	e := discoverytest.Instance(t, auth.RoleOwner, false, "")
-	for class, want := range map[string]error{"user": nil, "badge": memql.ErrCapabilityNotHeld} {
+	for class, want := range map[string]error{"user": nil, "badge": memql.ErrCapabilityNotHeld, "app_session": memql.ErrCapabilityNotHeld} {
 		ctx := discoverytest.CallIn(auth.RoleOwner, "self", map[string]any{"class": class})
 		if _, err := Read(ctx, e, "appForMe", identityApp); !errors.Is(err, want) {
 			t.Errorf("a call of the class %s: %v, want %v", class, err, want)
@@ -265,7 +265,11 @@ func call(t *testing.T, ctx context.Context, e *memql.MemQLEngine, entry, operat
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !e.GlobalDataCapable(ctx, auth.VerbRead) || e.DataVerbFor(ctx, text) != auth.VerbRead && !e.GlobalDataCapable(ctx, auth.VerbCreate) {
+	// Whoever may read asks for their own deletion and calls it off. What else
+	// writes is for somebody who may create data.
+	ownDeletion := []string{memql.MutationScheduleMyAccountDeletion, memql.MutationCancelMyScheduledDeletion}
+	writes := e.DataVerbFor(ctx, text) != auth.VerbRead && !slices.Contains(ownDeletion, e.LoneMutation(ctx, text))
+	if !e.GlobalDataCapable(ctx, auth.VerbRead) || writes && !e.GlobalDataCapable(ctx, auth.VerbCreate) {
 		return errors.New("the stream refuses it")
 	}
 	result, err := e.Execute(ctx, text)
@@ -287,7 +291,7 @@ func call(t *testing.T, ctx context.Context, e *memql.MemQLEngine, entry, operat
 func sent(t *testing.T, ctx context.Context, e *memql.MemQLEngine, entry Protected) (refused []string) {
 	t.Helper()
 	service, err := adminops.New(&adminops.Service{Engine: e, AccessRequests: oneRequest{}, Audit: &identity.SlogAuditLogger{},
-		IdentityBaseURL: func(context.Context) string { return "https://example.test" }})
+		IdentityBaseURL: func(context.Context) string { return "https://identity.example.test" }})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -76,7 +76,7 @@ func TestDeployCommandLive(t *testing.T) {
 	t.Setenv("MEMQL_IDENTITY_VERIFIER_BASE_URL", "http://"+identity)
 	worker, workbench, _ := startSourceTestNode(t, ctx, "workbench")
 	t.Setenv("MEMQL_DEPLOYABLES_BUILD_URL", "http://"+workbench)
-	_, _, api := startSourceTestNode(t, ctx, "bff")
+	_, web, api := startSourceTestNode(t, ctx, "bff")
 	_, public, _ := startSourceTestNode(t, ctx, "sites")
 	owner := claimOwner(t, ctx, identity)
 	owner.connect(t, ctx, api)
@@ -88,9 +88,10 @@ func TestDeployCommandLive(t *testing.T) {
 		stdout, stderr string
 		err            error
 	}
+	endpoint := api
 	invoke := func(person *livePerson, args ...string) invocation {
 		cmd := exec.CommandContext(ctx, binary, args...)
-		cmd.Env = []string{"MEMQL_ENDPOINT=" + api, "MEMQL_ACCESS_TOKEN=" + person.token}
+		cmd.Env = []string{"MEMQL_ENDPOINT=" + endpoint, "MEMQL_ACCESS_TOKEN=" + person.token}
 		switch args[0] {
 		case "credential":
 			cmd.Env = append(cmd.Env, "MEMQL_REPO_TOKEN="+repo.token)
@@ -159,13 +160,23 @@ func TestDeployCommandLive(t *testing.T) {
 		return b
 	}
 
-	if entries, ok := ok("list")["packages"].([]any); !ok || len(entries) != 0 {
-		t.Fatal("new instance was not empty")
+	// The API answers the same over gRPC and over its web socket. Neither has
+	// TLS here, which both may do without on this computer alone.
+	reference := regexp.MustCompile(`ERR-[a-f0-9]{32}`)
+	for _, endpoint = range []string{api, "ws://" + web} {
+		if entries, ok := ok("list")["packages"].([]any); !ok || len(entries) != 0 {
+			t.Fatal("new instance was not empty")
+		}
+		_, refusal := run(admin, false, "credential", "--label", "command")
+		if !reference.MatchString(refusal) || strings.Contains(refusal, "capability_not_held") {
+			t.Fatal("operator refusal must preserve the public reference and keep diagnostics private")
+		}
 	}
-	_, refusal := run(admin, false, "credential", "--label", "command")
-	if !regexp.MustCompile(`ERR-[a-f0-9]{32}`).MatchString(refusal) || strings.Contains(refusal, "capability_not_held") {
-		t.Fatal("operator refusal must preserve the public reference and keep diagnostics private")
+	if _, refusal := run(&livePerson{token: "nobodys-token"}, false, "list"); !strings.Contains(refusal, "(HTTP 401, unauthenticated, ERR-") || !reference.MatchString(refusal) {
+		t.Fatalf("a token of nobody's: %q", refusal)
 	}
+	ok("credential-revoke", "--id", field(ok("credential", "--label", "over the web socket"), "credentialId"))
+	endpoint = api
 	credential := field(ok("credential", "--label", "command"), "credentialId")
 	t.Run("competing source registrations", func(t *testing.T) {
 		const id = "command-racing-package"

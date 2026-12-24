@@ -73,7 +73,13 @@ export function sandboxFlow(
         callEnd(() => ends.signOut());
         return;
       }
-      if (answer.kind === "refused") return core.go("problem", apiNotice(answer, answer.code === "PermissionDenied" ? "refused" : "invalid"));
+      if (answer.kind === "refused") {
+        // The call sends what the link says and nothing else, so InvalidArgument
+        // is about the link. Any other refusal is the instance's: Unavailable, for
+        // one, when it could not read just then who may open the sandbox.
+        const id = answer.code === "PermissionDenied" ? "refused" : answer.code === "InvalidArgument" ? "invalid" : "server";
+        return core.go("problem", apiNotice(answer, id));
+      }
       if (answer.kind !== "rows") return core.go("problem", apiNotice(answer));
       const ticket = answer.rows[0]?.["ticket"];
       if (typeof ticket !== "string" || !HEX64.test(ticket)) return core.go("problem", { id: "server" });

@@ -21,13 +21,13 @@ func TestRecoveryKeyRotatesWithTheSavedPasskey(t *testing.T) {
 		return testRecoveryKey, nil
 	}
 	var out strings.Builder
-	if err := ownerRecoveryKey(context.Background(), f.client(), keyPath, rotate, &out); err != nil {
+	if err := ownerRecoveryKey(context.Background(), f.signer(t, keyPath), rotate, &out); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.HasSuffix(out.String(), "\n"+testRecoveryKey+"\n") {
 		t.Errorf("printed %q, want the new key on its own line", out.String())
 	}
-	if len(tokens) != 1 || tokens[0] != "tok" {
+	if len(tokens) != 1 || tokens[0] != tok {
 		t.Errorf("the rotation ran with %q, want once with the new sign-in's token", tokens)
 	}
 }
@@ -38,7 +38,7 @@ func TestRecoveryKeyIsPrintedEvenWithAnError(t *testing.T) {
 	failed := errors.New("the new key is live, but")
 	for _, key := range []string{testRecoveryKey, ""} {
 		var out strings.Builder
-		err := ownerRecoveryKey(context.Background(), f.client(), savedPasskey(t, f), func(context.Context, string) (string, error) {
+		err := ownerRecoveryKey(context.Background(), f.signer(t, savedPasskey(t, f)), func(context.Context, string) (string, error) {
 			return key, failed
 		}, &out)
 		if err != failed {
@@ -50,11 +50,11 @@ func TestRecoveryKeyIsPrintedEvenWithAnError(t *testing.T) {
 	}
 }
 
-func TestRecoveryKeyNeedsASavedKey(t *testing.T) {
+func TestRecoveryKeyNeedsASignIn(t *testing.T) {
 	f := newFakeIdentity(t)
-	keyPath := keyIn(t)
+	keyPath := brokenKey(t)
 	ran := false
-	err := ownerRecoveryKey(context.Background(), f.client(), keyPath, func(context.Context, string) (string, error) {
+	err := ownerRecoveryKey(context.Background(), f.signer(t, keyPath), func(context.Context, string) (string, error) {
 		ran = true
 		return testRecoveryKey, nil
 	}, io.Discard)

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 )
@@ -79,6 +80,54 @@ func TestTicketRefusesAnUnexpectedReply(t *testing.T) {
 		if got, err := authorizeBrowser(context.Background(), call, testDomain, testSite, testHost, testChallenge); err == nil {
 			t.Errorf("%s: got %q, want an error", name, got)
 		}
+	}
+}
+
+// A ticket is good for as long as the session of who asked for it stands, so
+// the tool leaves that one open and says what ends it. One that got no ticket
+// ends like any other.
+func TestATicketKeepsItsSession(t *testing.T) {
+	refused := errors.New("the API refused")
+	for _, refusal := range []error{nil, refused} {
+		f := newFakeIdentity(t, atARealName(t))
+		var notes strings.Builder
+		who := f.signer(t, savedPasskey(t, f))
+		who.notes = &notes
+		closed := 0
+		open := func(_ context.Context, token string) (namedCaller, func(), error) {
+			if token != tok {
+				t.Errorf("the API was opened with %q, want the new sign-in's token", token)
+			}
+			return func(context.Context, string, string) ([]map[string]any, error) {
+				return []map[string]any{{"ticket": testTicket}}, refusal
+			}, func() { closed++ }, nil
+		}
+		ticket, err := ownerTicket(t.Context(), who, open, testSite, testHost, testChallenge)
+		if err != refusal || (ticket == testTicket) != (refusal == nil) || closed != 1 {
+			t.Errorf("got %q, %v, with the connection closed %d times; want %v", ticket, err, closed, refusal)
+		}
+		want, standing := "The ticket works while this tool's session stands, so that one stays open. memql-owner signout ends it, with all your others.\n", 1
+		if refusal != nil {
+			want, standing = "", 0
+		}
+		if _, got := f.standing(); got != standing || notes.String() != want {
+			t.Errorf("with %v: %d sessions stand, and the tool said %q", refusal, got, notes.String())
+		}
+	}
+}
+
+// A mistyped option costs no sign-in.
+func TestATicketsOptionsAreCheckedBeforeSigningIn(t *testing.T) {
+	f := newFakeIdentity(t, atARealName(t))
+	open := func(context.Context, string) (namedCaller, func(), error) {
+		t.Error("the API was opened")
+		return nil, nil, errors.New("not here")
+	}
+	if _, err := ownerTicket(t.Context(), f.signer(t, savedPasskey(t, f)), open, testSite, "sample."+testDomain, testChallenge); err == nil {
+		t.Error("took a host that is no sandbox")
+	}
+	if f.begun.Load() != 0 {
+		t.Error("signed in for options that cannot work")
 	}
 }
 

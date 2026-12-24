@@ -26,7 +26,7 @@ copy.
 | `make web-types` | Checks the interface app's TypeScript with the pinned compiler. Needs Node. |
 | `make interface-preview` | Opens the gallery on this machine: the catalogue's screens and the example screens in every look, colour scheme, room, light and dark, at a phone's and a desk's width, and a live page against a stand-in for the sign-in node. `PREVIEW_FLAGS="-kit <file>"` adds a brand kit from a file. |
 | `make lint` | Lints the apps' DSL with today's linter. |
-| `make test-live` | Starts fresh PostgreSQL and exercises sign-in, the API, the build worker, public sites and the page people use headlessly. `LIVE_RUN` names the tests to run, as a pattern of `go test -run`; `LIVE_KEEP_LOGS=1` keeps the nodes' logs. |
+| `make test-live` | Starts fresh PostgreSQL and exercises sign-in, the API, the owner's program, the build worker, public sites and the page people use headlessly. `LIVE_RUN` names the tests to run, as a pattern of `go test -run`; `LIVE_KEEP_LOGS=1` keeps the nodes' logs. |
 | `make commerce-cli` | Build the read-only reporting tool described in the Commerce guide. |
 | `make deploy-cli` | Builds the headless operator program in `bin/os-deploy`; its help lists commands and environment inputs. |
 | `make owner-cli` | Builds the owner's program, `bin/memql-owner`, and beside it the `bin/os-deploy` it runs. Its [page](cmd/memql-owner/README.md) describes the commands. |

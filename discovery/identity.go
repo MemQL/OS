@@ -20,7 +20,7 @@ func init() {
 		{ID: "personalTokens", Title: "Manage my personal access tokens", Operations: "createPATIdentity revokePATIdentity", Check: personalChange},
 		{ID: "activity", Title: "Review my sign-in activity", Operations: "authActivityForSelf", Check: personal},
 		{ID: "avatar", Title: "Upload my profile photo", Operations: "setMyAvatar", Check: personalChange},
-		{ID: "privacy", Title: "Schedule my account deletion or call it off", Operations: "scheduleMyAccountDeletion cancelMyScheduledDeletion", Check: personalChange},
+		{ID: "privacy", Title: "Schedule my account deletion or call it off", Operations: "scheduleMyAccountDeletion cancelMyScheduledDeletion", Check: personal},
 		// The lists ask for a rank. The decision on a request, a message to the
 		// server, asks for the right to create people, and an approval sends an
 		// invitation.
@@ -190,7 +190,8 @@ func personal(ctx context.Context, r Request) bool {
 
 // personalChange is personal for what changes something. The server takes a
 // change only from somebody who may create data, by their role or by a grant to
-// them or a group of theirs, also one to something of their own.
+// them or a group of theirs, also one to something of their own. The deletion of
+// their account is personal: everybody asks for their own and calls it off.
 func personalChange(ctx context.Context, r Request) bool {
 	return personal(ctx, r) && r.Engine.GlobalDataCapable(ctx, auth.VerbCreate)
 }

@@ -59,18 +59,19 @@ func noSecret(t *testing.T) func(string) (string, error) {
 	}
 }
 
-const testEndpoint = "https://grpc.example.test"
+const testEndpoint = "wss://api.example.test"
 
-func TestGRPCEndpointFollowsTheIdentityAddress(t *testing.T) {
+// The API's web address, which every instance has: people's browsers use it.
+func TestTheAPIsAddressFollowsTheIdentityAddress(t *testing.T) {
 	for in, want := range map[string]string{
-		"https://identity.example.test":      "https://grpc.example.test",
-		"https://identity.lab.example.test":  "https://grpc.lab.example.test",
+		"https://identity.example.test":      "wss://api.example.test",
+		"https://identity.lab.example.test":  "wss://api.lab.example.test",
 		"https://login.example.test":         "",
 		"https://identity.":                  "",
 		"https://identity.example.test:8443": "",
 		"http://identity.example.test":       "",
 	} {
-		got, err := grpcEndpoint(in)
+		got, err := apiAddress(in)
 		if want == "" {
 			if err == nil {
 				t.Errorf("%s: got %q, want an error", in, got)
@@ -238,10 +239,10 @@ func TestDeploySignsInWithTheSavedPasskey(t *testing.T) {
 	keyPath := savedPasskey(t, f)
 	binary, record := fakeOSDeploy(t, `printf '{"packages":[]}\n'`)
 	d := deployer{binary: binary, endpoint: testEndpoint, readSecret: noSecret(t), stdout: io.Discard, stderr: io.Discard}
-	if err := ownerDeploy(context.Background(), f.client(), keyPath, d, []string{"list"}); err != nil {
+	if err := ownerDeploy(context.Background(), f.signer(t, keyPath), d, []string{"list"}); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"MEMQL_ACCESS_TOKEN=tok", "MEMQL_ENDPOINT=" + testEndpoint}
+	want := []string{"MEMQL_ACCESS_TOKEN=" + tok, "MEMQL_ENDPOINT=" + testEndpoint}
 	if got := memqlVariables(t, record); !slices.Equal(got, want) {
 		t.Errorf("os-deploy got %q, want %q", got, want)
 	}
@@ -260,7 +261,7 @@ func TestDeployAsksForTheSecretBeforeSigningIn(t *testing.T) {
 		return "repo-secret", nil
 	}
 	d := deployer{binary: binary, endpoint: testEndpoint, readSecret: read, stdout: io.Discard, stderr: io.Discard}
-	if err := ownerDeploy(context.Background(), f.client(), keyPath, d, []string{"credential", "--label", "x"}); err != nil {
+	if err := ownerDeploy(context.Background(), f.signer(t, keyPath), d, []string{"credential", "--label", "x"}); err != nil {
 		t.Fatal(err)
 	}
 	if asked != 1 {
@@ -269,18 +270,18 @@ func TestDeployAsksForTheSecretBeforeSigningIn(t *testing.T) {
 	if f.tokens.Load() != 1 {
 		t.Errorf("signed in %d times, want once", f.tokens.Load())
 	}
-	want := []string{"MEMQL_ACCESS_TOKEN=tok", "MEMQL_ENDPOINT=" + testEndpoint, "MEMQL_REPO_TOKEN=repo-secret"}
+	want := []string{"MEMQL_ACCESS_TOKEN=" + tok, "MEMQL_ENDPOINT=" + testEndpoint, "MEMQL_REPO_TOKEN=repo-secret"}
 	if got := memqlVariables(t, record); !slices.Equal(got, want) {
 		t.Errorf("os-deploy got %q, want %q", got, want)
 	}
 }
 
-func TestDeployNeedsASavedKey(t *testing.T) {
+func TestDeployNeedsASignIn(t *testing.T) {
 	f := newFakeIdentity(t)
-	keyPath := keyIn(t)
+	keyPath := brokenKey(t)
 	binary, record := fakeOSDeploy(t, `printf '{}\n'`)
 	d := deployer{binary: binary, endpoint: testEndpoint, readSecret: noSecret(t), stdout: io.Discard, stderr: io.Discard}
-	err := ownerDeploy(context.Background(), f.client(), keyPath, d, []string{"list"})
+	err := ownerDeploy(context.Background(), f.signer(t, keyPath), d, []string{"list"})
 	if err == nil || !strings.Contains(err.Error(), keyPath) {
 		t.Fatalf("got %v, want an error naming %s", err, keyPath)
 	}
@@ -294,7 +295,7 @@ func TestDeployRunsTheOSDeployBesideIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = deployNextToThisTool(context.Background(), Identity{Origin: engineOrigin}, keyIn(t), testEndpoint, []string{"list"}, io.Discard, io.Discard)
+	err = deployNextToThisTool(context.Background(), signer{id: Identity{Origin: engineOrigin}, keyPath: keyIn(t)}, testEndpoint, []string{"list"}, io.Discard, io.Discard)
 	if want := "os-deploy is missing; it belongs at " + filepath.Join(filepath.Dir(self), "os-deploy"); err == nil || err.Error() != want {
 		t.Errorf("got %v, want %q", err, want)
 	}

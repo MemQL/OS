@@ -416,6 +416,18 @@ func TestAssistantDoorLive(t *testing.T) {
 		if refused := viewerDoor.ask(t, ctx, "read_data", machines, nil); refused != "not_allowed" {
 			t.Errorf("Fleet read for the viewer: %q, want not_allowed", refused)
 		}
+		// Whether to leave is for the viewer to say. Their assistant is told that
+		// they do it themselves, signed in, and takes neither step for them.
+		var identity toldApp
+		viewerDoor.tell(t, ctx, "describe_app", fm{"app": "identity"}, &identity)
+		if own := (toldHeld{"Schedule my account deletion or call it off", "needs you, signed in"}); !slices.Contains(identity.NotOffered, own) {
+			t.Errorf("of Identity the viewer's assistant is told %v, without %v", identity.NotOffered, own)
+		}
+		for _, task := range []string{"scheduleMyAccountDeletion", "cancelMyScheduledDeletion"} {
+			if refused := viewerDoor.ask(t, ctx, "run_action", fm{"app": "identity", "task": task, "request": "close my account", "surface": "chat"}, nil); refused != "not_offered" {
+				t.Errorf("%s by the viewer's assistant: %q, want not_offered", task, refused)
+			}
+		}
 	})
 
 	t.Run("its token opens the door alone", func(t *testing.T) {

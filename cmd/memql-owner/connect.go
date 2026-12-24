@@ -4,33 +4,30 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
-
-	"google.golang.org/genproto/googleapis/rpc/errdetails"
-	"google.golang.org/grpc/status"
+	"net/http"
 
 	"github.com/MemQL/Engine/sdk/go/client"
 
 	pages "github.com/MemQL/OS/interface/identity"
+	"github.com/MemQL/OS/internal/apistream"
 )
 
-// connect opens a connection to the API at endpoint as the person the token
-// belongs to. When the API refuses that person's account, the error says why
-// in the words of the pages. Any other error names the address and nothing
-// else.
-func connect(ctx context.Context, endpoint, token string) (*client.Connection, error) {
-	dial, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	conn, err := client.Connect(dial, client.ConnectConfig{Endpoint: endpoint, Token: token})
-	if err == nil {
-		return conn, nil
-	}
-	for _, detail := range status.Convert(err).Details() {
-		if info, ok := detail.(*errdetails.ErrorInfo); ok {
-			if words := pages.Refusal(info.GetReason()); words != "" {
-				return nil, fmt.Errorf("the API at %s refused the sign-in (%s). %s", endpoint, info.GetReason(), words)
+// connect opens a connection to the API at endpoint, its web address, as the
+// person the token belongs to. The function it returns ends the connection.
+// When the API refuses that person's account, the error says why in the words
+// of the pages. Any other error names the address and what the API answered.
+func connect(ctx context.Context, endpoint, token string) (*client.Dispatcher, func(), error) {
+	stream, err := apistream.Dial(ctx, endpoint, apistream.Options{Token: token})
+	if err != nil {
+		var refusal *apistream.Refusal
+		if errors.As(err, &refusal) && refusal.Status < http.StatusInternalServerError {
+			if words := pages.Refusal(refusal.Code); words != "" {
+				return nil, nil, fmt.Errorf("the API at %s refused the sign-in (%s). %s", endpoint, refusal.Code, words)
 			}
 		}
+		return nil, nil, fmt.Errorf("could not connect to the API at %s: %w", endpoint, err)
 	}
-	return nil, errors.New("could not connect to the API at " + endpoint)
+	api := client.NewDispatcher(stream, nil)
+	go api.Run()
+	return api, func() { stream.CloseSend() }, nil
 }

@@ -1,13 +1,15 @@
 // A secret cannot be sealed by a client: the master key exists on nodes only. So the token crosses
 // the wire once, inside sourceCredentialCreate, and is never sent back. Both credential actions run
 // under the caller's actor: the create stamps the owner from it and refuses an empty one, and the
-// revoke is an owned mutation the write guard admits for the row's owner.
+// revoke is an owned mutation the write guard admits for the row's owner. Both refuse a badge at a
+// shared terminal and a program that runs for a person, because a stored credential lasts longer
+// than either.
 
 @sdk
 @executor("integration.pipelines.sourceCredentialCreate")
 @args(profile="object")
 @requiresCapability("execute", "app:pipelines/repositories")
-@description("Store a personal source credential. The token crosses the wire once, inside this call, is sealed on the server under the cluster's master key, and lands on a sourceCredential row owned by the caller; it appears in no row, no log line and no reply. Only github.com is admitted as a host; any other is refused with source_host_unsupported. Returns {credentialId, fingerprint}, the fingerprint being the token's last four characters prefixed with '...'. A package names the credential, and a fetch resolves it under that package's owner, so a package naming somebody else's credential is refused by name.")
+@description("Store a personal source credential. The token crosses the wire once, inside this call, is sealed on the server under the cluster's master key, and lands on a sourceCredential row owned by the caller; it appears in no row, no log line and no reply. Only github.com is admitted as a host; any other is refused with source_host_unsupported. A badge at a shared terminal is refused with person_session_required, and so is a program that runs for a person. Returns {credentialId, fingerprint}, the fingerprint being the token's last four characters prefixed with '...'. A package names the credential, and a fetch resolves it under that package's owner, so a package naming somebody else's credential is refused by name.")
 builtin sourceCredentialCreate {
   host   string!  @description("The host the token authenticates against. github.com is the only value admitted.")
   label  string!  @description("The person's own name for it.")
@@ -18,7 +20,7 @@ builtin sourceCredentialCreate {
 @executor("integration.pipelines.sourceCredentialRevoke")
 @args(profile="object")
 @requiresCapability("execute", "app:pipelines/repositories")
-@description("Revoke one of the caller's source credentials. Flips status to revoked and stamps revokedAt through the owned revokeSourceCredential mutation, so the write guard admits the row's owner or a cluster owner and nobody else. The row is never deleted, and every source fetching under it refuses at its next fetch with credential_revoked. Returns {credentialId, status}.")
+@description("Revoke one of the caller's source credentials. Flips status to revoked and stamps revokedAt through the owned revokeSourceCredential mutation, so the write guard admits the row's owner or a cluster owner and nobody else. A badge at a shared terminal is refused with person_session_required, and so is a program that runs for a person. The row is never deleted, and every source fetching under it refuses at its next fetch with credential_revoked. Returns {credentialId, status}.")
 builtin sourceCredentialRevoke {
   credentialId  string!  @description("The sourceCredential row to revoke.")
 }
@@ -35,7 +37,7 @@ builtin packagePollUpstream {
 @executor("integration.pipelines.registerSource")
 @args(profile="object")
 @requiresCapability("execute", "app:pipelines/repositories")
-@description("Register a repository under a package ID in its account. Retrying the same source returns the existing registration. A different source cannot take the ID.")
+@description("Register a repository under a package ID in its account. Retrying the same source returns the existing registration. A different source cannot take the ID. With a credentialId, a badge at a shared terminal is refused with person_session_required, and so is a program that runs for a person.")
 builtin packageRegisterSource {
   packageId     string!
   accountId     string!

@@ -23,7 +23,7 @@ builtin packageDeploy {
 @executor("integration.pipelines.setAutoDeploy")
 @args(profile="object")
 @requiresCapability("execute", "app:pipelines/repositories")
-@description("Turn a source's auto-deploy on or off. With it on, a change the poll notices starts a run by itself, requested by the package's owner and marked automatic; the run confirms itself only when the new analysis plans exactly what the last confirmed run planned, and parks at the confirm gate for anything else, which is the same gate a person's deploy passes. Never more than one automatic run is live per package. With it off, which is the default, a noted change waits for a person. The write is owned: the guard admits the source's owner or a cluster owner. Returns {packageId, autoDeploy}.")
+@description("Turn a source's auto-deploy on or off. With it on, a change the poll notices starts a run by itself, requested by the package's owner and marked automatic; the run confirms itself only when the new analysis plans exactly what the last confirmed run planned, and parks at the confirm gate for anything else, which is the same gate a person's deploy passes. Never more than one automatic run is live per package. With it off, which is the default, a noted change waits for a person. The write is owned: the guard admits the source's owner or a cluster owner. A badge at a shared terminal and a program that runs for a person can turn it off; turning it on is refused to both with person_session_required. Returns {packageId, autoDeploy}.")
 builtin packageSetAutoDeploy {
   packageId   string!  @description("The package row to switch.")
   autoDeploy  boolean! @description("True arms it; false restores the confirm for every run.")
@@ -43,7 +43,7 @@ builtin packageReconcileDeployedVersion {
 @sdk
 @executor("integration.shopify.storefrontTokenSet")
 @requiresCapability("execute", "app:deployables/store")
-@description("Cluster owners only. Seal a pasted Storefront API token for a storefront's store and point the store at it, or, with an empty token, clear the store's Storefront token. A token is checked with one Storefront API request first. Returns {reason, storeId, shopDomain}; reason is 'ok', a resolution refusal, store_not_connected (the store has no row yet), storefront_token_required (clearing while a live storefront is bound), storefront_token_invalid, or secret_name_ambiguous.")
+@description("Cluster owners only. A badge at a shared terminal is refused with person_session_required, and so is a program that runs for a person. Seal a pasted Storefront API token for a storefront's store and point the store at it, or, with an empty token, clear the store's Storefront token. A token is checked with one Storefront API request first. Returns {reason, storeId, shopDomain}; reason is 'ok', a resolution refusal, store_not_connected (the store has no row yet), storefront_token_required (clearing while a live storefront is bound), storefront_token_invalid, or secret_name_ambiguous.")
 builtin shopifyStorefrontTokenSet {
   siteId  string!  @description("The storefront deployable whose store the token is for.")
   token   string   @secret @description("The Storefront API token. Empty clears the store's token. Read once, sealed, and discarded.")
@@ -105,7 +105,9 @@ builtin shopifySandboxStoreEnsure {
   apiVersion   string
 }
 
-/// Check and seal a credential before binding the staged sandbox, without publishing it.
+/// Check and seal a credential before binding the staged sandbox, without publishing it. Cluster
+/// owners only. A badge at a shared terminal is refused with person_session_required, and so is a
+/// program that runs for a person.
 @sdk
 @executor("integration.shopify.sandboxTokenSet")
 @requiresCapability("execute", "app:deployables/store")

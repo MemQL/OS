@@ -27,6 +27,7 @@ import (
 	"github.com/MemQL/Engine/dsl"
 	"github.com/uptrace/bun"
 	"github.com/uptrace/bun/dialect/pgdialect"
+	"google.golang.org/grpc/codes"
 )
 
 // Person is the bare id of the instance's one person, and Client the bare id of
@@ -249,13 +250,22 @@ type readKey struct{}
 
 var errLost = errors.New("this read failed")
 
+// toldOfTheFailure is whether err is the failure of the lost read: the error
+// itself, or the engine's answer to try again, which has it in its words.
+func toldOfTheFailure(err error) bool {
+	var unread *memql.BuiltinRefusal
+	return errors.Is(err, errLost) ||
+		errors.As(err, &unread) && codes.Code(unread.Status) == codes.Unavailable && strings.Contains(unread.Sentence, errLost.Error())
+}
+
 // NeverRefused asks for somebody who may have what is asked for: once with
 // nothing in the way, and then twice for each read that this took. The first time
 // the call is out of time at that read, and nothing more is answered. The second
 // time that read alone fails, with time left. The test fails when they are refused
-// or are answered as if everything had been read. With time left they have to be
-// told that very failure, whoever made the read: the place itself, or the engine,
-// which goes on without it and notes it on the call.
+// or are answered as if everything had been read. Out of time they have to be told
+// that. With time left they have to be told that very failure, whoever made the
+// read: the place itself, or the engine, which goes on without it and notes it on
+// the call, or answers that the caller is to try again.
 func NeverRefused(t *testing.T, what string, call context.Context, ask func(context.Context) error) {
 	t.Helper()
 	// try has the call's reads fail as fails says of each, by its number.
@@ -278,7 +288,8 @@ func NeverRefused(t *testing.T, what string, call context.Context, ask func(cont
 			return context.DeadlineExceeded
 		})
 		stop()
-		if err == nil || errors.Is(err, memql.ErrCapabilityNotHeld) {
+		ended := errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled)
+		if !ended || errors.Is(err, memql.ErrCapabilityNotHeld) {
 			t.Errorf("%s, with the time up at read %d: %v", what, at, err)
 		}
 		_, err = try(call, func(read int64) error {
@@ -287,7 +298,7 @@ func NeverRefused(t *testing.T, what string, call context.Context, ask func(cont
 			}
 			return errLost
 		})
-		if !errors.Is(err, errLost) {
+		if !toldOfTheFailure(err) {
 			t.Errorf("%s, with read %d lost: %v", what, at, err)
 		}
 	}

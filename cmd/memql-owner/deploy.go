@@ -16,14 +16,14 @@ import (
 	"golang.org/x/term"
 )
 
-// grpcEndpoint turns the identity service's address, https://identity.DOMAIN,
-// into the API's gRPC address, https://grpc.DOMAIN.
-func grpcEndpoint(origin string) (string, error) {
+// apiAddress turns the identity service's address, https://identity.DOMAIN,
+// into the API's web address, wss://api.DOMAIN.
+func apiAddress(origin string) (string, error) {
 	domain, err := instanceDomain(origin)
 	if err != nil {
 		return "", err
 	}
-	return "https://grpc." + domain, nil
+	return "wss://api." + domain, nil
 }
 
 // instanceDomain returns DOMAIN from the identity service's address,
@@ -183,10 +183,9 @@ func (d deployer) refuseChangedKey(ctx context.Context, trial, secrets []string,
 }
 
 // ownerDeploy asks for the command's secret, if it takes one, then signs in
-// with the saved passkey and runs os-deploy. The secret comes first because
-// the token is short-lived: signed in first, a slow paste at the prompt can
-// outlive it.
-func ownerDeploy(ctx context.Context, id Identity, keyPath string, d deployer, args []string) error {
+// and runs os-deploy. The secret comes first because the token is short-lived:
+// signed in first, a slow paste at the prompt can outlive it.
+func ownerDeploy(ctx context.Context, who signer, d deployer, args []string) error {
 	if len(args) > 0 {
 		if _, prompt := secretFor(args[0]); prompt != "" {
 			typed, err := d.readSecret(prompt)
@@ -196,11 +195,7 @@ func ownerDeploy(ctx context.Context, id Identity, keyPath string, d deployer, a
 			d.readSecret = func(string) (string, error) { return typed, nil }
 		}
 	}
-	token, err := signIn(ctx, id, keyPath)
-	if err != nil {
-		return err
-	}
-	return d.run(ctx, token, args)
+	return who.signedIn(ctx, func(mine *session) error { return d.run(ctx, mine.access, args) })
 }
 
 // terminalSecret reads a secret from the terminal without showing it.

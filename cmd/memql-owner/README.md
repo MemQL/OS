@@ -1,8 +1,9 @@
 # memql-owner
 
 The owner's command-line tool for one MemQL instance. It signs in with a passkey
-kept in a file on this machine and works through the instance's API, so it needs
-no screens.
+of the owner's, one that a browser holds or one in a file on this machine, and
+works through the instance's API. It needs no screen but the page on which the
+owner touches the passkey.
 
 Build it with `make owner-cli`, in a checkout of the OS version the instance
 runs. That puts `os-deploy`, which `deploy` runs, beside it in `bin/`.
@@ -14,10 +15,10 @@ command never reaches an instance you did not name:
 bin/memql-owner deploy -identity https://identity.DOMAIN list
 ```
 
-The API must be at `https://grpc.DOMAIN`, and the sign-in node must register the
-client `memql-operator` with the redirect address
-`http://127.0.0.1:7421/callback`. An instance made from the project template has
-both.
+The tool reaches the API where browsers do, at `https://api.DOMAIN`, over a web
+socket. The sign-in node must register the client `memql-operator` with the
+redirect address `http://127.0.0.1:7421/callback`, as an instance made from the
+project template does.
 
 | Command | What it does |
 | --- | --- |
@@ -28,19 +29,54 @@ both.
 | `recovery-key` | Replaces the owner's recovery key and prints the new one, once. Put it straight into your password manager. |
 | `passkey-link [-open]` | Prints a link that adds a passkey for the owner in a browser. It works once, for 15 minutes, for anyone who has it. With `-open` it opens in the default browser and is not printed. |
 
-Each command signs in anew, and its session stays open until it expires.
-`signout` ends them all.
+Each command signs in anew, and ends its session when it is done, when it fails
+and when you stop it. Only `ticket` leaves its session open, because the ticket
+and the pass a browser gets for it work only while it stands. `signout` ends
+that one too.
+
+A session that nobody ends stands for 30 days, or for as many seconds as the
+sign-in node's setting `MEMQL_IDENTITY_REFRESH_TOKEN_TTL_SECONDS` says. The tool
+tells you of one in three cases: after `ticket`, when it could not end its
+session, and when the answer to its sign-in was lost. A tool that is killed can
+leave its session too, and says nothing.
 
 `recovery-key` turns off every older key of the owner. After two runs at the
 same moment, or one that ends with an error, two keys can be valid. Run it once
 more then, and only the key that it prints is.
 
-## The passkey
+## Signing in
 
-The tool reads `~/Library/Application Support/memql-owner/identity.DOMAIN.json`.
-The file holds the passkey's private key, and only you can read it. The tool
-does not make one, and nothing else here does. An owner whose passkeys are all
-in browsers cannot use the tool yet.
+An owner whose passkeys are in browsers signs in with a touch. The tool opens
+the instance's sign-in page in the default browser, and prints the page's
+address in case none opens. Press "Sign in with your passkey" there and touch
+the passkey. The browser then says `You can close this window.`, and the tool
+goes on.
+
+After the touch Safari can ask `This is a non-secure form.` Press "Send" there
+within a minute. The form goes to this computer only. If it says
+`This Connection Is Not Secure` instead, its setting "Warn before connecting to
+a website over HTTP" is on, and "Continue" does not finish the sign-in: turn the
+setting off for it, or open the printed address in another browser.
+
+A browser can hold the passkeys of several people, and an instance can have
+several owners. After the touch the tool says whom it signed in, by name and
+email address, and goes on. Each command acts for that person: `signout` ends
+their sessions, and `passkey-link` adds a passkey of theirs.
+
+The tool waits for five minutes, at port 7421 of this computer. So the browser
+has to be on the same computer, and one command waits at a time. When the
+instance's sign-in node has no page for the tool yet, the tool says so and opens
+nothing.
+
+The passkey can also be in a file on this machine,
+`~/Library/Application Support/memql-owner/identity.DOMAIN.json`. The file holds
+the passkey's private key, and only you can read it. The tool does not make one,
+and nothing else here does. With one saved for the instance the tool signs in
+without a browser, unless you say `-touch`:
+
+```bash
+bin/memql-owner check -identity https://identity.DOMAIN -touch
+```
 
 ## Secrets
 
@@ -64,4 +100,5 @@ ticket. `ticket` is for a browser without that sign-in, such as an automated one
 2. Give them to `ticket` as `-site`, `-host` and `-challenge`.
 3. Within two minutes, POST `{"ticket":"TICKET"}` from the same browser to
    `https://HOST/_memql/sandbox/enter`, as `application/json` with the header
-   `Origin: https://HOST`. The pass it sets lasts at most 15 minutes.
+   `Origin: https://HOST`. The pass it sets lasts at most 15 minutes, and ends
+   with `signout`.

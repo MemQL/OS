@@ -5,24 +5,25 @@ go 1.26.8
 toolchain go1.27.5
 
 require (
-	github.com/MemQL/Engine v1.0.0-alpha.7
-	github.com/MemQL/Engine/component/auth v1.0.0-alpha.7
-	github.com/MemQL/Engine/component/automations v1.0.0-alpha.7
-	github.com/MemQL/Engine/component/config v1.0.0-alpha.7
-	github.com/MemQL/Engine/component/database v1.0.0-alpha.7
-	github.com/MemQL/Engine/component/filestore v1.0.0-alpha.7
-	github.com/MemQL/Engine/component/grpc/gen v1.0.0-alpha.7
-	github.com/MemQL/Engine/component/identity v1.0.0-alpha.7
-	github.com/MemQL/Engine/component/language v1.0.0-alpha.7
-	github.com/MemQL/Engine/component/language/ast v1.0.0-alpha.7
-	github.com/MemQL/Engine/component/memql v1.0.0-alpha.7
-	github.com/MemQL/Engine/component/node v1.0.0-alpha.7
-	github.com/MemQL/Engine/component/secret v1.0.0-alpha.7
-	github.com/MemQL/Engine/core v1.0.0-alpha.7
-	github.com/MemQL/Engine/dsl v1.0.0-alpha.7
-	github.com/MemQL/Engine/integrations/groups v1.0.0-alpha.7
-	github.com/MemQL/Engine/integrations/identity v1.0.0-alpha.7
-	github.com/MemQL/Engine/sdk/go v1.0.0-alpha.7
+	github.com/MemQL/Engine v1.0.0-alpha.8
+	github.com/MemQL/Engine/component/auth v1.0.0-alpha.8
+	github.com/MemQL/Engine/component/automations v1.0.0-alpha.8
+	github.com/MemQL/Engine/component/config v1.0.0-alpha.8
+	github.com/MemQL/Engine/component/database v1.0.0-alpha.8
+	github.com/MemQL/Engine/component/filestore v1.0.0-alpha.8
+	github.com/MemQL/Engine/component/grpc/gen v1.0.0-alpha.8
+	github.com/MemQL/Engine/component/identity v1.0.0-alpha.8
+	github.com/MemQL/Engine/component/language v1.0.0-alpha.8
+	github.com/MemQL/Engine/component/language/ast v1.0.0-alpha.8
+	github.com/MemQL/Engine/component/memql v1.0.0-alpha.8
+	github.com/MemQL/Engine/component/node v1.0.0-alpha.8
+	github.com/MemQL/Engine/component/secret v1.0.0-alpha.8
+	github.com/MemQL/Engine/component/server v1.0.0-alpha.8
+	github.com/MemQL/Engine/core v1.0.0-alpha.8
+	github.com/MemQL/Engine/dsl v1.0.0-alpha.8
+	github.com/MemQL/Engine/integrations/groups v1.0.0-alpha.8
+	github.com/MemQL/Engine/integrations/identity v1.0.0-alpha.8
+	github.com/MemQL/Engine/sdk/go v1.0.0-alpha.8
 	github.com/evanw/esbuild v0.28.2
 	github.com/fxamacker/cbor/v2 v2.10.0
 	github.com/google/jsonschema-go v0.4.3
@@ -39,28 +40,29 @@ require (
 	golang.org/x/text v0.45.0
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20261202194610-22e8acf14972
 	google.golang.org/grpc v1.86.0
+	google.golang.org/protobuf v1.36.12
 	gopkg.in/yaml.v3 v3.0.1
+	nhooyr.io/websocket v1.8.17
 )
 
 require (
-	github.com/MemQL/Engine/component/bus v1.0.0-alpha.7 // indirect
-	github.com/MemQL/Engine/component/bus/gen v1.0.0-alpha.7 // indirect
-	github.com/MemQL/Engine/component/events v1.0.0-alpha.7 // indirect
-	github.com/MemQL/Engine/component/frontdoor v1.0.0-alpha.7 // indirect
-	github.com/MemQL/Engine/component/grpc v1.0.0-alpha.7 // indirect
-	github.com/MemQL/Engine/component/language/annotations v1.0.0-alpha.7 // indirect
-	github.com/MemQL/Engine/component/language/dslclause v1.0.0-alpha.7 // indirect
-	github.com/MemQL/Engine/component/metadata v1.0.0-alpha.7 // indirect
-	github.com/MemQL/Engine/component/metrics v1.0.0-alpha.7 // indirect
-	github.com/MemQL/Engine/component/node/gen v1.0.0-alpha.7 // indirect
-	github.com/MemQL/Engine/component/provenance v1.0.0-alpha.7 // indirect
-	github.com/MemQL/Engine/component/retention v1.0.0-alpha.7 // indirect
-	github.com/MemQL/Engine/component/server v1.0.0-alpha.7 // indirect
-	github.com/MemQL/Engine/integrations/accounts v1.0.0-alpha.7 // indirect
-	github.com/MemQL/Engine/integrations/auth v1.0.0-alpha.7 // indirect
-	github.com/MemQL/Engine/integrations/database v1.0.0-alpha.7 // indirect
-	github.com/MemQL/Engine/integrations/rbac v1.0.0-alpha.7 // indirect
-	github.com/MemQL/Engine/integrations/timeutil v1.0.0-alpha.7 // indirect
+	github.com/MemQL/Engine/component/bus v1.0.0-alpha.8 // indirect
+	github.com/MemQL/Engine/component/bus/gen v1.0.0-alpha.8 // indirect
+	github.com/MemQL/Engine/component/events v1.0.0-alpha.8 // indirect
+	github.com/MemQL/Engine/component/frontdoor v1.0.0-alpha.8 // indirect
+	github.com/MemQL/Engine/component/grpc v1.0.0-alpha.8 // indirect
+	github.com/MemQL/Engine/component/language/annotations v1.0.0-alpha.8 // indirect
+	github.com/MemQL/Engine/component/language/dslclause v1.0.0-alpha.8 // indirect
+	github.com/MemQL/Engine/component/metadata v1.0.0-alpha.8 // indirect
+	github.com/MemQL/Engine/component/metrics v1.0.0-alpha.8 // indirect
+	github.com/MemQL/Engine/component/node/gen v1.0.0-alpha.8 // indirect
+	github.com/MemQL/Engine/component/provenance v1.0.0-alpha.8 // indirect
+	github.com/MemQL/Engine/component/retention v1.0.0-alpha.8 // indirect
+	github.com/MemQL/Engine/integrations/accounts v1.0.0-alpha.8 // indirect
+	github.com/MemQL/Engine/integrations/auth v1.0.0-alpha.8 // indirect
+	github.com/MemQL/Engine/integrations/database v1.0.0-alpha.8 // indirect
+	github.com/MemQL/Engine/integrations/rbac v1.0.0-alpha.8 // indirect
+	github.com/MemQL/Engine/integrations/timeutil v1.0.0-alpha.8 // indirect
 	github.com/beorn7/perks v1.0.1 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/dgraph-io/ristretto v0.2.0 // indirect
@@ -96,7 +98,5 @@ require (
 	golang.org/x/oauth2 v0.38.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/time v0.15.0 // indirect
-	google.golang.org/protobuf v1.36.12 // indirect
 	mellium.im/sasl v0.3.2 // indirect
-	nhooyr.io/websocket v1.8.17 // indirect
 )

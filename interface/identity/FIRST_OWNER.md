@@ -77,10 +77,18 @@ its `people` or `candidates`. A Member has all of these apps.
 Accepting takes a passkey. A person who is new to the instance makes one on
 the page. A person who has an account and no passkey needs a link that adds
 one first: the Instance Owner asks the API for it, with `IssueEnrolmentLink`
-and the person's id, and passes it on. The invitation stays open for 24 hours.
+and the person's id. That is a message of the API's stream, not a call like
+the two in the section above, and so are `SetUserSuspended`,
+`SetSignInPolicy` and `ResetSignInPolicy` below.
 
-If the email cannot be sent, the form says so and nothing has changed. The
-Identity node logs `a letter with a private link was not sent` with the cause.
+The link opens the web app's page that adds the passkey,
+`https://os.DOMAIN/identity/enroll#code=CODE`. It works once, within 15
+minutes, for whoever has it; `ttl_seconds` in the message gives it up to 24
+hours. So it goes to that person alone, as it is, and they open it soon.
+
+The invitation itself stays open for 24 hours. If its email cannot be sent,
+the form says so and nothing has changed. The Identity node logs
+`a letter with a private link was not sent` with the cause.
 
 An address can belong to an account that an invitation does not reach. The form
 says which of two cases it is, and so does the page that a letter from before
@@ -99,7 +107,20 @@ sign-in page offers them an email all the same, says "Check your email", and
 nothing arrives. Signed in, they can turn the emails on with
 `SetSignInPolicy` and the policy `any`.
 
-If the passkey is lost, the Instance Owner helps, also when the organization
-is somebody else's: `ResetSignInPolicy` with the person's id turns the emails
-on, and `IssueEnrolmentLink` gives a link that adds another passkey. No screen
-does any of the three yet.
+If the device with their only passkey is lost, the Instance Owner helps, also
+when the organization is somebody else's: `ResetSignInPolicy` with the
+person's id turns the emails on, and `IssueEnrolmentLink` gives a link that
+adds another passkey.
+
+Nobody else can do either for the Instance Owner. So they prepare while they
+have their passkey: they add a second one on another device, or turn the
+emails on, best both. The second passkey takes a link of their own, which they
+open on the other device. They ask for it within five minutes of signing in
+with a passkey or by email. The command `memql-owner passkey-link` signs in
+with a passkey itself and prints the link: see `cmd/memql-owner/README.md`.
+
+With one passkey and the emails off, losing it locks them out. Nobody else on
+the instance can let them in, and the recovery key is refused as long as the
+account has a passkey, the lost one included.
+
+No screen issues the link or changes the policy yet.

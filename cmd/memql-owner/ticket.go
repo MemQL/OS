@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/MemQL/Engine/component/language/parser"
@@ -46,13 +47,25 @@ func authorizeBrowser(ctx context.Context, call namedCaller, domain, siteID, hos
 	return ticket, nil
 }
 
-// apiCaller connects to the API's gRPC address as the signed-in owner.
+// apiOpener connects to the API with an owner's token. The function it returns
+// ends the connection.
+type apiOpener func(ctx context.Context, token string) (namedCaller, func(), error)
+
+// apiAt connects to the API at endpoint.
+func apiAt(endpoint string) apiOpener {
+	return func(ctx context.Context, token string) (namedCaller, func(), error) {
+		return apiCaller(ctx, endpoint, token)
+	}
+}
+
+// apiCaller connects to the API at endpoint as the signed-in owner. The
+// function it returns ends the connection.
 func apiCaller(ctx context.Context, endpoint, token string) (namedCaller, func(), error) {
-	conn, err := connect(ctx, endpoint, token)
+	api, end, err := connect(ctx, endpoint, token)
 	if err != nil {
 		return nil, nil, err
 	}
-	queries := client.NewQueryClient(conn.Dispatcher())
+	queries := client.NewQueryClient(api)
 	call := func(ctx context.Context, name, text string) ([]map[string]any, error) {
 		result, err := queries.ExecuteNamed(ctx, name, text)
 		if err != nil {
@@ -64,16 +77,14 @@ func apiCaller(ctx context.Context, endpoint, token string) (namedCaller, func()
 		}
 		return result.Rows(), nil
 	}
-	return call, conn.Close, nil
+	return call, end, nil
 }
 
-// ownerTicket signs in with the saved passkey and returns a browser ticket.
-func ownerTicket(ctx context.Context, id Identity, keyPath, siteID, host, challenge string) (string, error) {
-	domain, err := instanceDomain(id.Origin)
-	if err != nil {
-		return "", err
-	}
-	endpoint, err := grpcEndpoint(id.Origin)
+// ownerTicket signs in and returns a browser ticket. The ticket, and the pass
+// that a browser gets for it, are good while the session of who asked for the
+// ticket stands. So that session stays when the tool has ended.
+func ownerTicket(ctx context.Context, who signer, open apiOpener, siteID, host, challenge string) (ticket string, err error) {
+	domain, err := instanceDomain(who.id.Origin)
 	if err != nil {
 		return "", err
 	}
@@ -83,16 +94,20 @@ func ownerTicket(ctx context.Context, id Identity, keyPath, siteID, host, challe
 	}, domain, siteID, host, challenge); !errors.Is(err, errCheckedOnly) {
 		return "", err
 	}
-	token, err := signIn(ctx, id, keyPath)
-	if err != nil {
-		return "", err
-	}
-	call, closeConn, err := apiCaller(ctx, endpoint, token)
-	if err != nil {
-		return "", err
-	}
-	defer closeConn()
-	return authorizeBrowser(ctx, call, domain, siteID, host, challenge)
+	err = who.signedIn(ctx, func(mine *session) error {
+		call, closeConn, err := open(ctx, mine.access)
+		if err != nil {
+			return err
+		}
+		defer closeConn()
+		if ticket, err = authorizeBrowser(ctx, call, domain, siteID, host, challenge); err != nil {
+			return err
+		}
+		mine.stays = true
+		fmt.Fprintln(who.notes, "The ticket works while this tool's session stands, so that one stays open. memql-owner signout ends it, with all your others.")
+		return nil
+	})
+	return ticket, err
 }
 
 var errCheckedOnly = errors.New("input checked")

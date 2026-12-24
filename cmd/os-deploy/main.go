@@ -21,6 +21,7 @@ import (
 	"github.com/MemQL/Engine/component/language/parser"
 	"github.com/MemQL/Engine/core/publicerror"
 	"github.com/MemQL/Engine/sdk/go/client"
+	"github.com/MemQL/OS/internal/apistream"
 	"github.com/MemQL/OS/internal/deploycmd"
 	"github.com/MemQL/OS/wholesale/fields"
 )
@@ -61,8 +62,9 @@ const usage = `os-deploy COMMAND [OPTIONS]
   newsletter --site ID --audience ID --consent-file FILE --state on|off [--testing-audience ID]
   email-move --account ID --site ID --file PEOPLE.jsonl [--dry-run]
 
-Set MEMQL_ENDPOINT to the API gRPC endpoint and MEMQL_ACCESS_TOKEN to a signed-in
-operator's token. Use TLS outside loopback. MEMQL_CA_FILE can name a private CA.
+Set MEMQL_ENDPOINT to the API's web address, wss://HOST, or to its gRPC endpoint,
+and MEMQL_ACCESS_TOKEN to a signed-in operator's token. Use TLS outside loopback.
+MEMQL_CA_FILE can name a private CA for either.
 Credential-revoke takes the ID that credential printed. A revoked credential
 is refused by every later fetch and poll, and it cannot be turned back on.
 Use MEMQL_REPO_TOKEN for credential, MEMQL_STOREFRONT_TOKEN for store and
@@ -269,10 +271,20 @@ func contains(keys []string, key string) bool {
 	return false
 }
 
+// webAddress reports whether an endpoint is the API's web address, which takes
+// a web socket, in place of its gRPC endpoint.
+func webAddress(endpoint string) bool {
+	return strings.HasPrefix(endpoint, "wss://") || strings.HasPrefix(endpoint, "ws://")
+}
+
 func checkEndpoint(endpoint string) error {
-	invalid := errors.New("MEMQL_ENDPOINT must name the API host and port; use TLS outside loopback")
+	invalid := errors.New("MEMQL_ENDPOINT must be the API's web address, wss://HOST, or name its gRPC host and port; use TLS outside loopback")
 	if endpoint == "" || strings.ContainsAny(endpoint, " \t\r\n@?#") {
 		return invalid
+	}
+	if webAddress(endpoint) {
+		// The rules are those of a gRPC endpoint with a scheme.
+		endpoint = "http" + strings.TrimPrefix(endpoint, "ws")
 	}
 	if strings.Contains(endpoint, "://") {
 		u, err := url.Parse(endpoint)
@@ -297,11 +309,40 @@ func checkEndpoint(endpoint string) error {
 }
 
 func publicCallError(err error) error {
+	var reference string
 	var q *client.QueryError
-	if errors.As(err, &q) && publicerror.IsRef(q.Reference) {
-		return fmt.Errorf("the instance refused or could not complete the operation; reference %s", q.Reference)
+	var closed *apistream.Closed
+	switch {
+	case errors.As(err, &q):
+		reference = q.Reference
+	case errors.As(err, &closed):
+		reference = closed.Reason
+	}
+	if publicerror.IsRef(reference) {
+		return fmt.Errorf("the instance refused or could not complete the operation; reference %s", reference)
 	}
 	return errors.New("the instance could not complete the operation")
+}
+
+// connect opens the API's message stream, over a web socket at the API's web
+// address and over gRPC at any other endpoint. The function it returns ends it.
+func connect(ctx context.Context, cfg client.ConnectConfig) (*client.Dispatcher, func(), error) {
+	if webAddress(cfg.Endpoint) {
+		stream, err := apistream.Dial(ctx, cfg.Endpoint, apistream.Options{Token: cfg.Token, RootCAs: cfg.RootCAs})
+		if err != nil {
+			return nil, nil, err
+		}
+		d := client.NewDispatcher(stream, nil)
+		go d.Run()
+		return d, func() { stream.CloseSend() }, nil
+	}
+	dial, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	conn, err := client.Connect(dial, cfg)
+	if err != nil {
+		return nil, nil, errors.New("could not connect to the API; check endpoint, certificate and access token")
+	}
+	return conn.Dispatcher(), conn.Close, nil
 }
 
 func (c command) perform(ctx context.Context, call deploycmd.Call, secret string) (map[string]any, error) {
@@ -496,14 +537,12 @@ func run(ctx context.Context, args []string, stdout io.Writer) error {
 			return fmt.Errorf("set %s for this operation", variable)
 		}
 	}
-	dial, cancel := context.WithTimeout(ctx, 15*time.Second)
-	conn, err := client.Connect(dial, cfg)
-	cancel()
+	dispatcher, end, err := connect(ctx, cfg)
 	if err != nil {
-		return errors.New("could not connect to the API; check endpoint, certificate and access token")
+		return err
 	}
-	defer conn.Close()
-	queries := client.NewQueryClient(conn.Dispatcher())
+	defer end()
+	queries := client.NewQueryClient(dispatcher)
 	call := func(ctx context.Context, op string, args map[string]any) ([]map[string]any, error) {
 		_, name, ok := strings.Cut(op, " ")
 		if !ok {

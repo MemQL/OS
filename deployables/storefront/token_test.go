@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/MemQL/Engine/component/auth"
+	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/Engine/component/secret"
 )
 
@@ -126,5 +128,40 @@ func TestTokenSetterAuthorizationAndSealedWrites(t *testing.T) {
 				t.Fatal("plaintext token returned or stored")
 			}
 		})
+	}
+}
+
+// A store's token lasts longer than a badge at a shared terminal or a program that runs for
+// a person. So neither sets or clears one, the sandbox's included, whatever role the
+// terminal leaves the person. Both are told that the person does it signed in as
+// themselves, before anything is looked up.
+func TestTokenSetterRefusesABadgeAndAProgram(t *testing.T) {
+	looked := 0
+	ops := &tokenSetter{call: func(context.Context, string, map[string]any) ([]map[string]any, error) {
+		looked++
+		return nil, nil
+	}}
+	for who, claims := range map[string]map[string]any{
+		"a badge limited to owner":     {"class": "badge", "role_ceiling": "owner"},
+		"a badge limited to developer": {"class": "badge", "role_ceiling": "developer"},
+		"a program":                    {"class": "app_session"},
+	} {
+		claims["sub"], claims["role"] = "person-fixture", "owner"
+		ctx := auth.ContextWithAccess(context.Background(), auth.FallbackFromClaims(claims))
+		for _, c := range []struct {
+			name string
+			args map[string]any
+		}{
+			{"storefrontTokenSet", map[string]any{"siteId": "site", "token": "test-public-token"}},
+			{"storefrontTokenSet", map[string]any{"siteId": "site"}},
+			{"sandboxTokenSet", map[string]any{"siteId": "site", "candidateRef": "c", "expectedDomain": "demo.myshopify.com", "token": "test-public-token"}},
+		} {
+			i := slices.IndexFunc(ops.Capabilities(), func(o memql.IntegrationCapability) bool { return o.Name == c.name })
+			rows, err := ops.Capabilities()[i].Handler(ctx, c.args, 0)
+			if !auth.IsPersonSessionRequired(err) || rows != nil || looked != 0 {
+				t.Errorf("%s of %d values by %s: %d rows, %v, after %d look-ups", c.name, len(c.args), who, len(rows), err, looked)
+			}
+			looked = 0
+		}
 	}
 }

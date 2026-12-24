@@ -457,7 +457,7 @@ func TestIdentityStepsLive(t *testing.T) {
 	t.Setenv("MEMQL_IDENTITY_OAUTH_DCR_ENABLED", "true")
 	node, signIn, _ := startSourceTestNode(t, ctx, "identity")
 	t.Setenv("MEMQL_IDENTITY_VERIFIER_BASE_URL", "http://"+signIn)
-	apiNode, _, api := startSourceTestNode(t, ctx, "bff")
+	apiNode, apiHTTP, api := startSourceTestNode(t, ctx, "bff")
 
 	owner := claimOwner(t, ctx, signIn)
 	owner.connect(t, ctx, api)
@@ -467,16 +467,20 @@ func TestIdentityStepsLive(t *testing.T) {
 		people[role] = enrol(t, ctx, signIn, owner, role)
 		people[role].id = role + "-one"
 	}
-	// Both are above an administrator. A registrar has every right that an entry
-	// asks for, and a steward may not make people or groups.
+	// Both are above an administrator, and each has a rank of its own, because two
+	// roles cannot share one. A registrar has every right that an entry asks for,
+	// and a steward may not make people or groups.
 	steward := []string{"read app:interface", "read data", "create data", "read principal", "update principal", "create admission"}
-	for role, rights := range map[string][]string{"steward": steward, "registrar": append(slices.Clone(steward), "create principal", "create group")} {
+	for role, has := range map[string]struct {
+		rank   int
+		rights []string
+	}{"steward": {250, steward}, "registrar": {260, append(slices.Clone(steward), "create principal", "create group")}} {
 		var held []fm
-		for _, right := range rights {
+		for _, right := range has.rights {
 			verb, resource, _ := strings.Cut(right, " ")
 			held = append(held, fm{"verb": verb, "resource": resource})
 		}
-		if made := owner.mustRows(t, ctx, "roleCreate", call(t, "builtin roleCreate", fm{"slug": role, "name": role, "rank": 250, "grants": held}))[0]; made["ok"] != true {
+		if made := owner.mustRows(t, ctx, "roleCreate", call(t, "builtin roleCreate", fm{"slug": role, "name": role, "rank": has.rank, "grants": held}))[0]; made["ok"] != true {
 			t.Fatalf("a role of the instance's own: %v", made["code"])
 		}
 	}
@@ -530,7 +534,7 @@ func TestIdentityStepsLive(t *testing.T) {
 		{"developer", instance},
 		{"admin", instance},
 		{"user", theirOwn},
-		{"viewer", "sessions passkeys badges activity"},
+		{"viewer", "sessions passkeys badges activity privacy"},
 		// The instance's own account counts both of its roles as a viewer's, so they
 		// bring somebody only into an account that they manage.
 		{"steward", "sessions passkeys badges personalTokens activity avatar privacy enrolmentLinks revocation groups accounts machines"},
@@ -679,6 +683,17 @@ func TestIdentityStepsLive(t *testing.T) {
 				default:
 					take(step.entry, name+" "+refusal.Code+" "+refusal.ProtocolCode, false)
 				}
+			}
+			// Over HTTP, the API's other way in, whether to leave is as much their own
+			// to say.
+			for _, name := range []string{"scheduleMyAccountDeletion", "cancelMyScheduledDeletion"} {
+				var answer struct {
+					Errors []struct{ Metadata struct{ Code string } }
+				}
+				status, body := apiCall(t, ctx, apiHTTP, p.token, call(t, "mutation "+name, nil))
+				mustJSON(t, body, &answer)
+				told := p == owner && name == "scheduleMyAccountDeletion" && len(answer.Errors) == 1 && answer.Errors[0].Metadata.Code == memql.CodeLastOwner
+				take("privacy", name+" over HTTP", status == http.StatusOK && (len(answer.Errors) == 0 || told))
 			}
 			// An invitation names the account it is into, and so does an approval,
 			// which sends one. The step is theirs when there is one they may name.

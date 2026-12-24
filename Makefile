@@ -87,7 +87,7 @@ nodes:
 	$(GO) build -o bin/os-node ./node
 
 ## Run the live SDK, build worker and public site cases on a fresh database.
-test-live: nodes deploy-cli
+test-live: nodes owner-cli
 	@GO="$(GO)" bash scripts/live.sh
 
 ## Lint the apps' DSL with today's linter, at ENGINE_COMMIT.

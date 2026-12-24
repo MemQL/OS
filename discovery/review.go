@@ -87,7 +87,7 @@ var routes = func() map[string]route {
 	add("identity", "instance owner", "audit search with redaction and subject checks", protected, "auditEventsBrowse auditEventsByActor auditEventsByTarget recentAuditEvents recentAuthActivity")
 	add("identity", "signed-in person", "activity view with network, token and detail redaction", protected, "authActivityForSelf")
 	add("identity", "signed-in person", "verified profile image upload", protected, "setMyAvatar")
-	add("identity", "signed-in person", "deletion of their own account with cooldown, refused to the last owner and to the owner of a client account", protected, "scheduleMyAccountDeletion cancelMyScheduledDeletion")
+	add("identity", "signed-in person of any role", "deletion of their own account with cooldown, refused to the last owner and to the owner of a client account", protected, "scheduleMyAccountDeletion cancelMyScheduledDeletion")
 	add("identity", "signed-in person", "credential ceremony", protected, "createPasskeyIdentity createBadgeIdentity revokeBadgeIdentity revokeAuthSession")
 	add("identity", "signed-in person", "own access token, its text shown once", protected, "createPATIdentity revokePATIdentity")
 	add("identity", "authenticated device owner", "device authorization confirmation", protected, "approveDeviceCode denyDeviceCode")

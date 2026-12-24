@@ -65,6 +65,14 @@ func (s *Sources) registerSource(ctx context.Context, args map[string]any, _ int
 	if err != nil {
 		return nil, err
 	}
+	// No badge at a shared terminal sets up a source that names a token, and no program
+	// that runs for a person. The row's guard asks this too, but by then the token would
+	// have been opened here.
+	if source.credentialID != "" {
+		if err := auth.MayChangeAuthority(ctx); err != nil {
+			return nil, err
+		}
+	}
 	unlock, err := s.gate(ctx, source.packageID)
 	if err != nil {
 		return nil, err

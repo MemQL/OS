@@ -21,19 +21,17 @@ import (
 // keyRotator asks the API for a new recovery key with an owner's token.
 type keyRotator func(ctx context.Context, token string) (string, error)
 
-// ownerRecoveryKey signs in with the saved passkey, rotates the owner's
-// recovery key and prints the new one. A key that comes with an error is
-// printed too: it is live and not shown again.
-func ownerRecoveryKey(ctx context.Context, id Identity, keyPath string, rotate keyRotator, out io.Writer) error {
-	token, err := signIn(ctx, id, keyPath)
-	if err != nil {
+// ownerRecoveryKey signs in, rotates the owner's recovery key and prints the
+// new one. A key that comes with an error is printed too: it is live and not
+// shown again.
+func ownerRecoveryKey(ctx context.Context, who signer, rotate keyRotator, out io.Writer) error {
+	return who.signedIn(ctx, func(mine *session) error {
+		key, err := rotate(ctx, mine.access)
+		if key != "" {
+			showRecoveryKey(out, key)
+		}
 		return err
-	}
-	key, err := rotate(ctx, token)
-	if key != "" {
-		showRecoveryKey(out, key)
-	}
-	return err
+	})
 }
 
 // rotateMessage names no user: the engine then rotates the key of the
@@ -75,14 +73,14 @@ func showRecoveryKey(w io.Writer, key string) {
 // apiRotateRecoveryKey rotates the key through the API at endpoint.
 func apiRotateRecoveryKey(endpoint string) keyRotator {
 	return func(ctx context.Context, token string) (string, error) {
-		conn, err := connect(ctx, endpoint, token)
+		api, end, err := connect(ctx, endpoint, token)
 		if err != nil {
 			return "", err
 		}
-		defer conn.Close()
+		defer end()
 		wait, stop := context.WithTimeout(ctx, 30*time.Second)
 		defer stop()
-		reply, err := conn.Dispatcher().SendAndWait(wait, rotateMessage())
+		reply, err := api.SendAndWait(wait, rotateMessage())
 		if err != nil {
 			// The rotation may have happened with the answer lost; running
 			// the command again rotates again and retires that key too.

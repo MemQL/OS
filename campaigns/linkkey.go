@@ -129,8 +129,13 @@ func (w *Worker) linkKeys(ctx context.Context) (linkKeys, error) {
 
 // linkKeyOwner is the signed-in instance owner who may make the link key:
 // storefrontOwner's check. The instance's own work, a synthetic owner, is
-// refused with everyone else.
+// refused with everyone else. A badge at a shared terminal and a program that
+// runs for a person are refused first, whatever role they act with, because the
+// key lasts longer than either.
 func linkKeyOwner(ctx context.Context) (*auth.AccessContext, error) {
+	if err := auth.MayChangeAuthority(ctx); err != nil {
+		return nil, err
+	}
 	ac, ok := auth.AccessFromContext(ctx)
 	if !ok || ac == nil || !ac.IsClusterOwner() || ac.Synthetic || strings.TrimSpace(ac.UserId) == "" {
 		return nil, errNotLinkKeyOwner

@@ -33,8 +33,14 @@ const connectionHold = "email:connection"
 
 // connectionOwner is the signed-in cluster owner a connection is made as. A
 // synthetic actor, the instance's own included, and an owner with no user are
-// refused: the secrets are written as, and added by, the person connecting.
+// refused: the secrets are written as, and added by, the person connecting. A
+// badge at a shared terminal and a program that runs for a person are refused
+// first, whatever role they act with, because what is sealed here lasts longer
+// than either.
 func connectionOwner(ctx context.Context) (*auth.AccessContext, error) {
+	if err := auth.MayChangeAuthority(ctx); err != nil {
+		return nil, err
+	}
 	ac, ok := auth.AccessFromContext(ctx)
 	if !ok || ac == nil || !ac.IsClusterOwner() || ac.Synthetic || strings.TrimSpace(ac.UserId) == "" {
 		return nil, fmt.Errorf("%w: the email connection requires a signed-in instance owner", memql.ErrCapabilityNotHeld)

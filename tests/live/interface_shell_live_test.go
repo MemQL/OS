@@ -21,7 +21,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"slices"
 	"strconv"
@@ -455,20 +454,7 @@ func (pg thePage) signIn(label string, p *pagePerson, path, authorization string
 func enrolment(t *testing.T, ctx context.Context, owner *livePerson, id, role string) string {
 	t.Helper()
 	owner.mustRows(t, ctx, "createUser", call(t, "mutation createUser", map[string]any{"userId": id, "displayName": id, "primaryEmail": id + "@example.test", "role": role}))
-	reply, err := owner.conn.Dispatcher().SendAndWait(ctx, &memqlv1.MemqlClientMessage{
-		Payload: &memqlv1.MemqlClientMessage_IdentityAdmin{IdentityAdmin: &memqlv1.IdentityAdminMsg{
-			RequestId: "enrol-" + id,
-			Request:   &memqlv1.IdentityAdminMsg_IssueEnrolmentLink{IssueEnrolmentLink: &memqlv1.IssueEnrolmentLinkRequest{UserId: id}},
-		}},
-	})
-	if err != nil || !reply.GetIdentityAdminResult().GetOk() {
-		t.Fatalf("the enrolment link of %s: %v", id, err)
-	}
-	link, err := url.Parse(reply.GetIdentityAdminResult().GetEnrolmentUrl())
-	if err != nil || link.Query().Get("code") == "" {
-		t.Fatalf("the enrolment link of %s has no code", id)
-	}
-	return link.Query().Get("code")
+	return enrolmentCode(t, ctx, owner, id)
 }
 
 // suspend switches a person off, or lets them back in, as the owner does.

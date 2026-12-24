@@ -2,71 +2,91 @@ package main
 
 import (
 	"context"
-	"net"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"regexp"
+	"strings"
 	"testing"
+	"time"
 
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
+	"nhooyr.io/websocket"
 
 	memqlv1 "github.com/MemQL/Engine/component/grpc/gen"
-	"github.com/MemQL/Engine/component/identity/verifier"
+	"github.com/MemQL/Engine/component/identity"
 
 	pages "github.com/MemQL/OS/interface/identity"
 )
 
-// madeUpAPI ends every stream with the refusal, as the API does for a sign-in
-// that does not stand. Without one it says hello and answers a sign-out.
-type madeUpAPI struct {
-	memqlv1.UnimplementedMemqlServiceServer
-	refusal error
-}
-
-func (a madeUpAPI) Stream(stream memqlv1.MemqlService_StreamServer) error {
-	for {
-		asked, err := stream.Recv()
-		if err != nil {
-			return err
-		}
-		if a.refusal != nil {
-			return a.refusal
-		}
-		answer := &memqlv1.MemqlServerMessage{CorrelateTo: asked.GetMessageId()}
-		if asked.GetClientHello() != nil {
-			answer.Payload = &memqlv1.MemqlServerMessage_ServerHello{ServerHello: &memqlv1.ServerHello{}}
-		} else {
-			answer.Payload = &memqlv1.MemqlServerMessage_RevokeAllSessionsResult{
-				RevokeAllSessionsResult: &memqlv1.RevokeAllSessionsResult{Success: true, RevokedCount: 3}}
-		}
-		if err := stream.Send(answer); err != nil {
-			return err
-		}
-	}
-}
-
-// startAPI starts such an API and returns its address.
-func startAPI(t *testing.T, refusal error) string {
+// startAPI starts an API at a web address of this computer and returns the
+// address. With a code it refuses every sign-in, with that status and the
+// Engine's own answer. Without one it says hello and answers a sign-out.
+func startAPI(t *testing.T, status int, code string) string {
 	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	server := grpc.NewServer()
-	memqlv1.RegisterMemqlServiceServer(server, madeUpAPI{refusal: refusal})
-	go server.Serve(listener)
-	t.Cleanup(server.Stop)
-	return "http://" + listener.Addr().String()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/memql/ws" || r.Header.Get("Authorization") != "Bearer tok" {
+			t.Errorf("the API was asked for %s as %q", r.URL.Path, r.Header.Get("Authorization"))
+		}
+		if code != "" {
+			identity.WriteHTTPError(w, r, slog.New(slog.DiscardHandler), status, code, "a test's refusal")
+			return
+		}
+		conn, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer conn.CloseNow()
+		conn.Write(r.Context(), websocket.MessageText, []byte(`{"serverHello":{"nodeId":"node-1","version":"v1"}}`))
+		for {
+			_, data, err := conn.Read(context.Background())
+			if err != nil {
+				return
+			}
+			var asked memqlv1.MemqlClientMessage
+			if err := proto.Unmarshal(data, &asked); err != nil || asked.GetRevokeAllSessions() == nil {
+				t.Errorf("the API was sent %v: %v", &asked, err)
+				return
+			}
+			answer, err := protojson.Marshal(&memqlv1.MemqlServerMessage{CorrelateTo: asked.GetMessageId(), Payload: &memqlv1.MemqlServerMessage_RevokeAllSessionsResult{
+				RevokeAllSessionsResult: &memqlv1.RevokeAllSessionsResult{Success: true, RevokedCount: 3}}})
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			conn.Write(context.Background(), websocket.MessageText, answer)
+		}
+	}))
+	t.Cleanup(server.Close)
+	return "ws" + strings.TrimPrefix(server.URL, "http")
 }
 
 // A command that the API lets in works over its connection.
 func TestASignOutGoesOverTheConnection(t *testing.T) {
-	if ended, err := apiSignOut(startAPI(t, nil))(t.Context(), "tok"); err != nil || ended != 3 {
+	if ended, err := apiSignOut(startAPI(t, http.StatusOK, ""))(t.Context(), "tok"); err != nil || ended != 3 {
 		t.Errorf("ended %d sessions, %v, want 3", ended, err)
 	}
 }
 
+// The function that comes with a connection ends it.
+func TestAConnectionEndsWithItsFunction(t *testing.T) {
+	api, end, err := connect(t.Context(), startAPI(t, http.StatusOK, ""), "tok")
+	if err != nil {
+		t.Fatal(err)
+	}
+	end()
+	select {
+	case <-api.Done():
+	case <-time.After(5 * time.Second):
+		t.Error("the connection is still open")
+	}
+}
+
 // Somebody whose account the API refuses hears it from each command in the
-// words of the pages. Every other failure names the address and nothing else.
+// words of the pages. Every other failure names the address and what the API
+// answered, and one on the API's side is not called a refusal.
 func TestEachCommandSaysThatTheAccountIsRefused(t *testing.T) {
 	commands := map[string]func(ctx context.Context, endpoint string) error{
 		"recovery-key": func(ctx context.Context, endpoint string) error {
@@ -86,16 +106,20 @@ func TestEachCommandSaysThatTheAccountIsRefused(t *testing.T) {
 			return err
 		},
 	}
-	inactive := startAPI(t, verifier.StandingStatus(verifier.ErrPersonInactive))
-	ended := startAPI(t, verifier.StandingStatus(verifier.ErrSessionRevoked))
-	broken := startAPI(t, status.Error(codes.Unavailable, "no upstream at 192.0.2.1"))
+	inactive := startAPI(t, http.StatusUnauthorized, "account_not_active")
+	ended := startAPI(t, http.StatusUnauthorized, "session_revoked")
+	broken := startAPI(t, http.StatusServiceUnavailable, "account_check_unavailable") // no refusal, though the pages have words for it
+	const nobody = "ws://127.0.0.1:1"
+	reference := regexp.MustCompile(`ERR-[0-9a-f]{32}`)
 	for command, call := range commands {
 		for endpoint, want := range map[string]string{
 			inactive: "the API at " + inactive + " refused the sign-in (account_not_active). " + pages.Refusal("account_not_active"),
-			ended:    "could not connect to the API at " + ended,
-			broken:   "could not connect to the API at " + broken,
+			ended:    "could not connect to the API at " + ended + ": the API refused the connection (HTTP 401, session_revoked, REFERENCE)",
+			broken:   "could not connect to the API at " + broken + ": the API could not open a connection just now (HTTP 503, account_check_unavailable, REFERENCE); try again",
+			nobody:   "could not connect to the API at " + nobody + ": the API cannot be reached: dial tcp 127.0.0.1:1: connect: connection refused",
 		} {
-			if err := call(t.Context(), endpoint); err == nil || err.Error() != want {
+			err := call(t.Context(), endpoint)
+			if err == nil || reference.ReplaceAllString(err.Error(), "REFERENCE") != want {
 				t.Errorf("%s: got %v, want %s", command, err, want)
 			}
 		}

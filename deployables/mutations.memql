@@ -18,7 +18,9 @@
 ///
 /// `credentialId` names one of the caller's source credentials and is a plain string on purpose: no
 /// argument here carries a token value, and the fetcher resolves the name under this package's
-/// owner. Registration and subsequent fetches require that person's active credential.
+/// owner. Registration and subsequent fetches require that person's active credential. A badge at a
+/// shared terminal is refused with person_session_required for a source that names a credential or
+/// deploys by itself, and so is a program that runs for a person.
 @actor
 @requiresCapability("execute", "app:pipelines/repositories")
 mutation package createPackage {
@@ -288,8 +290,9 @@ mutation packageDeployment claimPackageDeploymentConfirmation {
 
 /// Turn a source's auto-deploy on or off. The person's write, and an owned one: the write guard
 /// resolves the target row and admits its owner or a cluster owner, so a caller cannot arm
-/// auto-deploy on somebody else's source. There is no @serverOnly counterpart: the choice is only
-/// ever a person's, which is what makes an automatic run's origin honest.
+/// auto-deploy on somebody else's source. A badge at a shared terminal and a program that runs for a
+/// person turn it off, never on. There is no @serverOnly counterpart: the choice is only ever a
+/// person's, which is what makes an automatic run's origin honest.
 @requiresCapability("execute", "app:pipelines/repositories")
 mutation package setPackageAutoDeploy {
   args {
@@ -510,7 +513,9 @@ mutation site bindSiteStoreIfUnbound {
   }
 }
 
-/// Register a store. Only the instance's owner, or the server, may create one.
+/// Register a store. Only the instance's owner, or the server, may create one. No badge at a shared
+/// terminal may, and a program that runs for the owner is refused with person_session_required for
+/// a store that names a Storefront token.
 mutation store createStore {
   args {
     storeId             string!
@@ -530,7 +535,9 @@ mutation store createStore {
   }
 }
 
-/// Change a store. An argument left out keeps its stored value.
+/// Change a store. An argument left out keeps its stored value. Only the instance's owner, or the
+/// server, may change one. No badge at a shared terminal may, and a program that runs for the owner
+/// is refused with person_session_required for a change of `storefrontTokenRef`.
 mutation store updateStore {
   args {
     storeId             string!

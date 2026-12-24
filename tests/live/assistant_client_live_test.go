@@ -432,6 +432,11 @@ func (d *doorClient) RoundTrip(r *http.Request) (*http.Response, error) {
 // ask calls one of the door's tools and puts what it answers into value, which
 // is the refusal when the answer is one. It returns the refusal's code then. A
 // failure, or an answer of any other form, fails the test.
+//
+// The door lets an assistant ask for one person sixty times at once, and four
+// times a second after that. These tests can be faster, and then wait the second
+// that the door tells them. A read that failed has a longer time in its refusal,
+// and is one here.
 func (d *doorClient) ask(t *testing.T, ctx context.Context, tool string, inputs fm, value any) (refused string) {
 	t.Helper()
 	if inputs == nil {
@@ -451,12 +456,19 @@ func (d *doorClient) ask(t *testing.T, ctx context.Context, tool string, inputs 
 		}
 	}
 	var answer struct{ Value, Refused, Error json.RawMessage }
-	var refusal struct{ Code string }
+	var refusal struct {
+		Code              string
+		RetryAfterSeconds int
+	}
 	keys := fm{}
 	if json.Unmarshal([]byte(text), &answer) != nil || json.Unmarshal([]byte(text), &keys) != nil || len(keys) != 1 || answer.Error != nil ||
 		result.IsError != (answer.Refused != nil) ||
 		answer.Refused != nil && (json.Unmarshal(answer.Refused, &refusal) != nil || refusal.Code == "") {
 		t.Fatalf("%s %s answered %s", tool, asked, text)
+	}
+	if refusal.Code == "try_again" && refusal.RetryAfterSeconds == 1 {
+		time.Sleep(time.Second)
+		return d.ask(t, ctx, tool, inputs, value)
 	}
 	outcome, told := "value", answer.Value
 	if answer.Refused != nil {

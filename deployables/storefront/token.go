@@ -207,6 +207,11 @@ func (s *tokenSetter) setExpected(ctx context.Context, siteID, token, expectedDo
 	return s.setFor(ctx, siteID, token, expectedDomain, "")
 }
 func (s *tokenSetter) setFor(ctx context.Context, siteID, token, expectedDomain, candidate string) (map[string]any, error) {
+	// The token lasts longer than a badge at a shared terminal or a program that runs
+	// for a person, so neither sets or clears one.
+	if err := auth.MayChangeAuthority(ctx); err != nil {
+		return nil, err
+	}
 	ac, err := storefrontOwner(ctx)
 	if err != nil {
 		return nil, err

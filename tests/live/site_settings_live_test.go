@@ -306,25 +306,34 @@ func enrol(t *testing.T, ctx context.Context, signIn string, owner *livePerson, 
 	id := role + "-one"
 	owner.mustRows(t, ctx, "createUser", fmt.Sprintf(`mutation createUser(userId: %q, displayName: %q, primaryEmail: %q, role: %q)`,
 		id, role, role+"@example.test", role))
-	reply, err := owner.conn.Dispatcher().SendAndWait(ctx, &memqlv1.MemqlClientMessage{
-		Payload: &memqlv1.MemqlClientMessage_IdentityAdmin{IdentityAdmin: &memqlv1.IdentityAdminMsg{
-			RequestId: "enrol-" + role,
-			Request:   &memqlv1.IdentityAdminMsg_IssueEnrolmentLink{IssueEnrolmentLink: &memqlv1.IssueEnrolmentLinkRequest{UserId: id}},
-		}},
-	})
-	if err != nil || !reply.GetIdentityAdminResult().GetOk() {
-		t.Fatalf("the enrolment link of %s: %v %v", role, err, reply)
-	}
-	link, err := url.Parse(reply.GetIdentityAdminResult().GetEnrolmentUrl())
-	if err != nil {
-		t.Fatal(err)
-	}
 	p := &livePerson{passkey: newPasskey(t, owner.passkey.origin)}
-	if status, body := p.register(t, signIn, "Enrolment "+link.Query().Get("code")); status != http.StatusOK {
+	if status, body := p.register(t, signIn, "Enrolment "+enrolmentCode(t, ctx, owner, id)); status != http.StatusOK {
 		t.Fatalf("the enrolment of %s: %d %s", role, status, body)
 	}
 	p.signIn(t, ctx, signIn, role)
 	return p
+}
+
+// enrolmentCode is the code of a link that the owner asks for and that adds a
+// passkey for the person with the id. The link opens the web app's page for that,
+// which reads the code behind the #, where a browser keeps it to itself.
+func enrolmentCode(t *testing.T, ctx context.Context, owner *livePerson, id string) string {
+	t.Helper()
+	reply, err := owner.conn.Dispatcher().SendAndWait(ctx, &memqlv1.MemqlClientMessage{
+		Payload: &memqlv1.MemqlClientMessage_IdentityAdmin{IdentityAdmin: &memqlv1.IdentityAdminMsg{
+			RequestId: "enrol-" + id,
+			Request:   &memqlv1.IdentityAdminMsg_IssueEnrolmentLink{IssueEnrolmentLink: &memqlv1.IssueEnrolmentLinkRequest{UserId: id}},
+		}},
+	})
+	if err != nil || !reply.GetIdentityAdminResult().GetOk() {
+		t.Fatalf("the enrolment link of %s: %v %s", id, err, reply.GetIdentityAdminResult().GetErrorMessage())
+	}
+	page, behind, _ := strings.Cut(reply.GetIdentityAdminResult().GetEnrolmentUrl(), "#")
+	held, _ := url.ParseQuery(behind)
+	if want := strings.Replace(owner.passkey.origin, "//identity.", "//os.", 1) + "/identity/enroll"; page != want || held.Get("code") == "" {
+		t.Fatalf("the enrolment link of %s does not open %s with a code behind the #", id, want)
+	}
+	return held.Get("code")
 }
 
 // giveRole gives a person a role in the instance's own account. A user who is

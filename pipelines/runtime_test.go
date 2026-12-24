@@ -5,11 +5,14 @@ import (
 	"errors"
 	"log/slog"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/automations"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/Engine/component/secret"
 )
 
 // Only the schedule polls. Everybody else is refused before a source is looked
@@ -38,18 +41,55 @@ func TestPollRequiresTrustedOriginBeforeLookingAtSources(t *testing.T) {
 
 func TestCredentialCreationRequiresActorAndSupportedHost(t *testing.T) {
 	s := &Sources{}
+	person := auth.ContextWithAccess(context.Background(), &auth.AccessContext{UserId: "sample", Role: auth.RoleDeveloper})
 	for _, tc := range []struct {
-		ctx  context.Context
-		host string
-	}{{context.Background(), "github.com"}, {auth.ContextWithUserActor(context.Background(), "sample"), "example.test"}} {
-		if _, err := s.createCredential(tc.ctx, map[string]any{"host": tc.host, "label": "sample", "token": "fixture"}, 0); err == nil {
-			t.Fatalf("accepted %q", tc.host)
+		ctx        context.Context
+		host, want string
+	}{{context.Background(), "github.com", "requires a signed-in user"}, {person, "example.test", "source_host_unsupported"}} {
+		_, err := s.createCredential(tc.ctx, map[string]any{"host": tc.host, "label": "sample", "token": "fixture"}, 0)
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("a token for %q: %v, want %q", tc.host, err, tc.want)
 		}
 	}
 }
 func TestDirectCredentialRegistrationRefused(t *testing.T) {
 	if err := guardCredential(context.Background(), &memql.GuardedWrite{}); err == nil {
 		t.Fatal("a direct write registered its own sealed credential")
+	}
+}
+
+// A stored credential lasts longer than a badge at a shared terminal or a program that
+// runs for a person. So neither stores one or takes one back, the person's own included.
+// Both are told that the person does it signed in as themselves, before anything is
+// written. The person in their own session does both, and so does a command with their
+// token.
+func TestABadgeAndAProgramNeitherStoreNorTakeBackACredential(t *testing.T) {
+	t.Setenv(secret.EnvMasterKey, strings.Repeat("12", 32))
+	for who, claims := range map[string]map[string]any{
+		"the person":                        {},
+		"a command with the person's token": {"pat_id": "p1"},
+		"a badge":                           {"class": "badge", "role_ceiling": "developer"},
+		"a program":                         {"class": "app_session"},
+	} {
+		claims["sub"], claims["role"] = "v1:identity:user:u1", "developer"
+		ctx := auth.ContextWithAccess(auth.ContextWithClaims(context.Background(), claims), auth.FallbackFromClaims(claims))
+		engine := &oneSource{}
+		s := &Sources{engine: engine}
+		for call, args := range map[string]map[string]any{
+			"sourceCredentialCreate": {"host": "github.com", "label": "sample", "token": "fixture"},
+			"sourceCredentialRevoke": {"credentialId": "sample"},
+		} {
+			engine.asked = 0
+			i := slices.IndexFunc(s.Capabilities(), func(c memql.IntegrationCapability) bool { return c.Name == call })
+			rows, err := s.Capabilities()[i].Handler(ctx, args, 0)
+			if claims["class"] != nil {
+				if !auth.IsPersonSessionRequired(err) || rows != nil || engine.asked != 0 {
+					t.Errorf("%s by %s: %d rows, %v, after %d writes; want its refusal and no write", call, who, len(rows), err, engine.asked)
+				}
+			} else if err != nil || len(rows) != 1 || engine.asked != 1 {
+				t.Errorf("%s by %s: %d rows, %v, after %d writes; want one of each", call, who, len(rows), err, engine.asked)
+			}
+		}
 	}
 }
 

@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"go/ast"
@@ -9,6 +11,9 @@ import (
 	"go/token"
 	"io"
 	"io/fs"
+	"log"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -18,7 +23,11 @@ import (
 	"strings"
 	"testing"
 
+	memqlv1 "github.com/MemQL/Engine/component/grpc/gen"
 	"github.com/MemQL/Engine/sdk/go/client"
+	"github.com/MemQL/OS/internal/apistream"
+	"google.golang.org/protobuf/proto"
+	"nhooyr.io/websocket"
 )
 
 func TestParseRequiresExplicitRunAndKeepsSecretsOutOfArguments(t *testing.T) {
@@ -67,12 +76,14 @@ func TestEmailConnectionReadsTheKeyFromTheEnvironment(t *testing.T) {
 }
 
 func TestDialCredentialsRequireTLSOutsideLoopback(t *testing.T) {
-	for _, endpoint := range []string{"https://api.example.test", "grpcs://api.example.test:443", "127.0.0.1:5050", "[::1]:50051", "grpc://localhost:50051"} {
+	for _, endpoint := range []string{"https://api.example.test", "grpcs://api.example.test:443", "127.0.0.1:5050", "[::1]:50051", "grpc://localhost:50051",
+		"wss://api.example.test", "wss://api.example.test:8443/", "ws://127.0.0.1:8080", "ws://[::1]:8080", "ws://localhost:8080"} {
 		if err := checkEndpoint(endpoint); err != nil {
 			t.Errorf("%s: %v", endpoint, err)
 		}
 	}
-	for _, endpoint := range []string{"api.example.test:5050", "http://api.example.test", "https://token@host.test", "https://host.test/secret", "https://host.test?token=secret", "unix:///socket", ""} {
+	for _, endpoint := range []string{"api.example.test:5050", "http://api.example.test", "https://token@host.test", "https://host.test/secret", "https://host.test?token=secret", "unix:///socket", "",
+		"ws://api.example.test", "ws://192.0.2.7:8080", "wss://token@host.test", "wss://host.test/memql/ws", "wss://host.test?token=secret", "wss://"} {
 		if err := checkEndpoint(endpoint); err == nil {
 			t.Errorf("accepted %q", endpoint)
 		}
@@ -81,15 +92,114 @@ func TestDialCredentialsRequireTLSOutsideLoopback(t *testing.T) {
 
 func TestRemoteFailuresOnlyPrintVerifiedReference(t *testing.T) {
 	const ref = "ERR-0123456789abcdef0123456789abcdef"
-	for _, e := range []error{errors.New("private request"), &client.QueryError{Reference: "private request", Code: "private request", Message: "private request"}, &client.QueryError{Reference: ref, Message: "private request", Code: "PermissionDenied"}} {
+	for _, e := range []error{errors.New("private request"), &client.QueryError{Reference: "private request", Code: "private request", Message: "private request"}, &client.QueryError{Reference: ref, Message: "private request", Code: "PermissionDenied"},
+		fmt.Errorf("stream closed: %w", &apistream.Closed{Code: 1008, Reason: "private request"}), fmt.Errorf("stream closed: %w", &apistream.Closed{Code: 1008, Reason: ref})} {
 		public := publicCallError(e).Error()
 		if strings.Contains(public, "private request") {
 			t.Fatalf("private output")
 		}
-		q, ok := e.(*client.QueryError)
-		if strings.Contains(public, ref) != (ok && q.Reference == ref) {
+		var q *client.QueryError
+		var closed *apistream.Closed
+		named := errors.As(e, &q) && q.Reference == ref || errors.As(e, &closed) && closed.Reason == ref
+		if strings.Contains(public, ref) != named {
 			t.Fatalf("incorrect reference handling: %s", public)
 		}
+	}
+}
+
+// webAPI serves the API's web address over TLS with a certificate this
+// computer does not know, and returns the address with the file that names the
+// certificate. It greets a client that carries the token, and answers every
+// query with no rows.
+func webAPI(t *testing.T, refuse http.HandlerFunc) (address, certificate string) {
+	t.Helper()
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if refuse != nil {
+			refuse(w, r)
+			return
+		}
+		if r.URL.Path != "/memql/ws" || r.Header.Get("Authorization") != "Bearer fixture-operator-token" {
+			t.Errorf("the API was asked for %s as %q", r.URL.Path, r.Header.Get("Authorization"))
+		}
+		conn, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer conn.CloseNow()
+		conn.Write(r.Context(), websocket.MessageText, []byte(`{"serverHello":{"nodeId":"node-1","version":"v1"}}`))
+		for {
+			_, data, err := conn.Read(context.Background())
+			if err != nil {
+				return
+			}
+			var asked memqlv1.MemqlClientMessage
+			if err := proto.Unmarshal(data, &asked); err != nil || asked.GetExecuteQuery() == nil {
+				t.Errorf("the API was sent %v: %v", &asked, err)
+				return
+			}
+			conn.Write(context.Background(), websocket.MessageText, fmt.Appendf(nil, `{"correlateTo":%q,"queryResult":{"requestId":%q,"done":true}}`,
+				asked.GetMessageId(), asked.GetExecuteQuery().GetRequestId()))
+		}
+	}))
+	srv.Config.ErrorLog = log.New(io.Discard, "", 0)
+	srv.StartTLS()
+	t.Cleanup(srv.Close)
+	certificate = filepath.Join(t.TempDir(), "ca.pem")
+	if err := os.WriteFile(certificate, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return "wss" + strings.TrimPrefix(srv.URL, "https"), certificate
+}
+
+func TestACommandRunsAtTheAPIsWebAddress(t *testing.T) {
+	command := func(refuse http.HandlerFunc) (string, error) {
+		t.Helper()
+		address, certificate := webAPI(t, refuse)
+		t.Setenv("MEMQL_ENDPOINT", address)
+		t.Setenv("MEMQL_ACCESS_TOKEN", "fixture-operator-token")
+		t.Setenv("MEMQL_CA_FILE", certificate)
+		var out bytes.Buffer
+		err := run(t.Context(), []string{"list"}, &out)
+		return out.String(), err
+	}
+	if out, err := command(nil); err != nil || out != `{"packages":[]}`+"\n" {
+		t.Errorf("the command printed %q: %v", out, err)
+	}
+	// The API's certificate is checked against this computer's own list where
+	// MEMQL_CA_FILE names no other.
+	t.Setenv("MEMQL_CA_FILE", "")
+	if err := run(t.Context(), []string{"list"}, io.Discard); err == nil || !strings.Contains(err.Error(), "certificate") {
+		t.Errorf("a certificate nobody vouches for: %v", err)
+	}
+	for _, tc := range []struct {
+		status  int
+		code    string
+		says    string
+		saysNot string
+	}{
+		{http.StatusUnauthorized, "session_revoked", "refused", "try again"},
+		{http.StatusServiceUnavailable, "session_check_unavailable", "try again", "refused"},
+	} {
+		_, err := command(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(tc.status)
+			fmt.Fprintf(w, `{"code":%q}`, tc.code)
+		})
+		if err == nil {
+			t.Errorf("%s: the command ran", tc.code)
+			continue
+		}
+		for _, part := range []string{strconv.Itoa(tc.status), tc.code, tc.says} {
+			if !strings.Contains(err.Error(), part) {
+				t.Errorf("%s: %q does not say %q", tc.code, err, part)
+			}
+		}
+		if strings.Contains(err.Error(), tc.saysNot) || strings.Contains(err.Error(), "fixture-operator-token") {
+			t.Errorf("%s: the command says %q", tc.code, err)
+		}
+	}
+	if !strings.Contains(usage, "wss://") {
+		t.Error("the usage does not name the API's web address")
 	}
 }
 

@@ -306,6 +306,31 @@ func TestLinkKeyIsMadeInTheInstance(t *testing.T) {
 	}
 }
 
+// TestNeitherABadgeNorAProgramMakesALinkKey: the key lasts longer than a badge at a
+// shared terminal or a program that runs for a person. So neither makes it or rotates
+// it for an owner, whatever role the terminal leaves them. Both are told that the owner
+// does it signed in as themselves, before any lock is taken or anything read.
+func TestNeitherABadgeNorAProgramMakesALinkKey(t *testing.T) {
+	for who, claims := range map[string]map[string]any{
+		"a badge limited to owner":     {"class": "badge", "role_ceiling": "owner"},
+		"a badge limited to developer": {"class": "badge", "role_ceiling": "developer"},
+		"a program":                    {"class": "app_session"},
+	} {
+		claims["sub"], claims["role"] = "owner-1", "owner"
+		ctx := auth.ContextWithAccess(context.Background(), auth.FallbackFromClaims(claims))
+		w, table, gate := linkKeyWorker(t)
+		for _, rotate := range []bool{false, true} {
+			reply, _, err := linkKeyAs(t, w, ctx, rotate)
+			if !auth.IsPersonSessionRequired(err) || reply != nil {
+				t.Errorf("rotate %v by %s answered %v (%v), want its refusal", rotate, who, reply, err)
+			}
+		}
+		if taken, _ := gate.snapshot(); len(taken) != 0 || len(table.statements()) != 0 {
+			t.Errorf("%s took the locks %v and ran %d statements", who, taken, len(table.statements()))
+		}
+	}
+}
+
 // TestRotationKeepsThePreviousKey: a rotation first copies the current row's
 // sealed value, as it is, to EMAIL_LINK_KEY_PREVIOUS, over the previous row
 // when there is one and else under a fresh id, and then writes a new key over

@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
 )
 
@@ -25,7 +26,14 @@ func init() {
 		if first, _ := ctx.Value(registerOnly{}).(bool); first && w.Prior != nil {
 			return fmt.Errorf("%w: store already registered", memql.ErrInvalidArgument)
 		}
-		return validateStoreWrite(w.ID, w.Prior != nil, field(w.Prior, "storefrontTokenRef"), field(w.Row(), "storefrontTokenRef"))
+		prior, next := field(w.Prior, "storefrontTokenRef"), field(w.Row(), "storefrontTokenRef")
+		// A client can change the token's name without the handler that asks this first.
+		if prior != next {
+			if err := auth.MayChangeAuthority(ctx); err != nil {
+				return err
+			}
+		}
+		return validateStoreWrite(w.ID, w.Prior != nil, prior, next)
 	})
 }
 

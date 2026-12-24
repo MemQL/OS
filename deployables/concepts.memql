@@ -20,12 +20,12 @@ concept package {
   sourceKind          enum("repo")!  @description("Where the source comes from. 'repo' tracks a Git repository as the source of truth.")
   repoUrl             string   @description("HTTPS URL of the tracked repository. Also the key a push notification is matched on, which is why it is stored normalized rather than as typed.")
   repoRef             string   @description("Branch, tag or commit to deploy. Empty means the repository's default branch, resolved at fetch time: storing a resolved default here would freeze a package to whatever the default branch was on the day it was added.")
-  credentialId        string   @description("The source credential this package fetches under, or empty for a public repository. A name rather than a value: the token never lands on this row, on a snapshot or in a log, and is unsealed only at fetch time, under the package owner's actor, so a package naming somebody else's credential resolves nothing and is refused as credential_not_found.")
+  credentialId        string   @description("The source credential this package fetches under, or empty for a public repository. A name rather than a value: the token never lands on this row, on a snapshot or in a log, and is unsealed only at fetch time, under the package owner's actor, so a package naming somebody else's credential resolves nothing and is refused as credential_not_found. No badge at a shared terminal changes it, and no program that runs for a person.")
   deployedVersion     string   @description("Commit SHA or content hash of the source currently live: the version of the newest succeeded deploy whose every published app is still served, a promoted candidate included. Decided again after every run and every change to one of the source's apps. It can be older than latestKnownVersion; updateAvailable says so.")
   latestKnownVersion  string   @description("Newest upstream version the update feeds have seen. Written only by the feeds: a feed that wrote anything else would be deciding to deploy, which is a person's act.")
   updateAvailable     bool     @description("Whether latestKnownVersion is newer than deployedVersion. Written by the feeds and by the deployed-version decision, each under the package's lock on a fresh read. Stored, not derived, so that a change is a row change subscribers receive.")
   autoDeployChangedAt datetime @description("When the owner last chose between automatic and confirmed deploys. A fresh choice of automatic can retry a pending version stopped under an earlier choice, without a second run for the same version.")
-  autoDeploy          bool     @description("Whether a change to this source deploys itself when the plan has not changed. Off by default: on, a change to the tracked ref starts a run under the owner's authority with nobody watching. The run confirms itself only when the new analysis plans exactly what the last confirmed run planned, and parks at the confirm gate for anything else, exactly as a person's deploy does.")
+  autoDeploy          bool     @description("Whether a change to this source deploys itself when the plan has not changed. Off by default: on, a change to the tracked ref starts a run under the owner's authority with nobody watching. The run confirms itself only when the new analysis plans exactly what the last confirmed run planned, and parks at the confirm gate for anything else, exactly as a person's deploy does. No badge at a shared terminal turns it on, and no program that runs for a person.")
   declares            []object @description("What the source says it contains: one entry per manifest deployable, {name, kind}, rewritten from the analysis report on every run that reaches one. A site row means deployed; this means declared, and the difference between the two is the set of deployables that can still be deployed. Without it, a deployable that was declared and never deployed has no row anywhere. Never a placement: no address is stored here.")
   status              enum("active", "archived")!  @description("Lifecycle. Archived rows stay readable; they are not deleted.")
   accountId           string   @description("The owning v1:accounts:account organization. The engine requires authorized ownership for new packages, keeps the authenticated creator separately, and copies the organization to deployment runs. A deployable placed from this package inherits it unless a permitted client is chosen for the placement.")
@@ -118,7 +118,8 @@ concept store {
   /// domain does.
   domain              string!
   /// Name of the globalSecret row holding the Storefront API token, which the headless
-  /// storefront's site binding consumes.
+  /// storefront's site binding consumes. No badge at a shared terminal changes it, and no program
+  /// that runs for a person.
   storefrontTokenRef  string  @secretName
   /// The API version this store is pinned to.
   apiVersion          string

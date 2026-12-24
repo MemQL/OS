@@ -17,20 +17,20 @@ func TestSignOutEndsEverySessionWithTheSavedPasskey(t *testing.T) {
 		tokens = append(tokens, token)
 		return 3, nil
 	}
-	n, err := ownerSignOut(context.Background(), f.client(), keyPath, end)
+	n, err := ownerSignOut(context.Background(), f.signer(t, keyPath), end)
 	if err != nil || n != 3 {
 		t.Fatalf("got %d, %v; want 3 sessions ended", n, err)
 	}
-	if len(tokens) != 1 || tokens[0] != "tok" {
+	if len(tokens) != 1 || tokens[0] != tok {
 		t.Errorf("the sign-out ran with %q, want once with the new sign-in's token", tokens)
 	}
 }
 
-func TestSignOutNeedsASavedKey(t *testing.T) {
+func TestSignOutNeedsASignIn(t *testing.T) {
 	f := newFakeIdentity(t)
-	keyPath := keyIn(t)
+	keyPath := brokenKey(t)
 	ran := false
-	_, err := ownerSignOut(context.Background(), f.client(), keyPath, func(context.Context, string) (int, error) {
+	_, err := ownerSignOut(context.Background(), f.signer(t, keyPath), func(context.Context, string) (int, error) {
 		ran = true
 		return 1, nil
 	})
@@ -46,7 +46,7 @@ func TestSignOutReportsTheAPIsRefusal(t *testing.T) {
 	f := newFakeIdentity(t)
 	keyPath := savedPasskey(t, f)
 	refused := errors.New("the API refused the sign-out (unavailable)")
-	n, err := ownerSignOut(context.Background(), f.client(), keyPath, func(context.Context, string) (int, error) {
+	n, err := ownerSignOut(context.Background(), f.signer(t, keyPath), func(context.Context, string) (int, error) {
 		return 0, refused
 	})
 	if !errors.Is(err, refused) || n != 0 {

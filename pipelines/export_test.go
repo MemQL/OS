@@ -6,6 +6,12 @@ import (
 	"github.com/MemQL/Engine/component/memql"
 )
 
+// RoundTripFunc and RepositoryArchive stand in for GitHub in the tests that need
+// the declarations of the websites, as they do in this package's own.
+type RoundTripFunc = roundTripFunc
+
+var RepositoryArchive = repositoryArchive
+
 // Rechecks are the checks right before a write, by what is written, for a source
 // and the site that is built from it. gone is the check for a pipeline whose site
 // is not there any more. Their test needs the declarations of the websites, whose

@@ -17,7 +17,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"regexp"
 	"strings"
 	"sync"
@@ -25,7 +24,6 @@ import (
 	"time"
 
 	"github.com/MemQL/Engine/component/database/dbtest"
-	memqlv1 "github.com/MemQL/Engine/component/grpc/gen"
 	"github.com/MemQL/Engine/component/language/parser"
 	"github.com/MemQL/Engine/component/secret"
 	"github.com/MemQL/Engine/sdk/go/client"
@@ -614,22 +612,8 @@ func TestInterfaceStoreLive(t *testing.T) {
 // people may hold one role.
 func enrolAs(t *testing.T, ctx context.Context, signIn string, owner *livePerson, id, role string) *livePerson {
 	t.Helper()
-	owner.mustRows(t, ctx, "createUser", call(t, "mutation createUser", map[string]any{"userId": id, "displayName": id, "primaryEmail": id + "@example.test", "role": role}))
-	reply, err := owner.conn.Dispatcher().SendAndWait(ctx, &memqlv1.MemqlClientMessage{
-		Payload: &memqlv1.MemqlClientMessage_IdentityAdmin{IdentityAdmin: &memqlv1.IdentityAdminMsg{
-			RequestId: "enrol-" + id,
-			Request:   &memqlv1.IdentityAdminMsg_IssueEnrolmentLink{IssueEnrolmentLink: &memqlv1.IssueEnrolmentLinkRequest{UserId: id}},
-		}},
-	})
-	if err != nil || !reply.GetIdentityAdminResult().GetOk() {
-		t.Fatalf("the enrolment link of %s: %v", id, err)
-	}
-	link, err := url.Parse(reply.GetIdentityAdminResult().GetEnrolmentUrl())
-	if err != nil {
-		t.Fatal("the enrolment link does not parse")
-	}
 	p := &livePerson{passkey: newPasskey(t, owner.passkey.origin)}
-	if status, _ := p.register(t, signIn, "Enrolment "+link.Query().Get("code")); status != http.StatusOK {
+	if status, _ := p.register(t, signIn, "Enrolment "+enrolment(t, ctx, owner, id, role)); status != http.StatusOK {
 		t.Fatalf("the enrolment of %s: %d", id, status)
 	}
 	p.signIn(t, ctx, signIn, strings.SplitN(id, "-", 2)[0])

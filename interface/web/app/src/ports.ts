@@ -87,8 +87,9 @@ export type ProtocolCode = (typeof PROTOCOL_CODES)[number];
 export type ApiOutcome =
   | { kind: "rows"; rows: Record<string, unknown>[] }
   /**
-   * The operation said no: InvalidArgument, PermissionDenied, Internal; with
-   * the protocol code the answer gives, when it is one of PROTOCOL_CODES.
+   * The operation said no: InvalidArgument, PermissionDenied, Unavailable,
+   * Internal; with the protocol code the answer gives, when it is one of
+   * PROTOCOL_CODES.
    */
   | { kind: "refused"; code: string; reference: string; protocol?: ProtocolCode }
   /** The session has ended. */
