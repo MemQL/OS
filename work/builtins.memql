@@ -1,0 +1,25 @@
+@executor("integration.work.mine")
+@args(profile="object")
+@requiresCapability("read", "app:work")
+@description("List what was done for you in this account, newest first.")
+builtin workMine {
+  /// The marker of the next page, from the page before it.
+  after string
+}
+
+@executor("integration.work.one")
+@args(profile="object")
+@requiresCapability("read", "app:work")
+@description("Show one thing that was done for you, with every step.")
+builtin workOne {
+  id string!
+}
+
+@executor("integration.work.account")
+@args(profile="object")
+@requiresCapability("read", "app:work")
+@description("List what was done for everybody in an account you own, newest first.")
+builtin workAccount {
+  /// The marker of the next page, from the page before it.
+  after string
+}

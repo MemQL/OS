@@ -56,7 +56,7 @@ func TestSiteSettingsCasesLive(t *testing.T) {
 	defer cancel()
 
 	// The owner claims the instance; the owner then brings in the other two.
-	people := map[string]*livePerson{"owner": claimOwner(t, ctx, signIn)}
+	people := map[string]*livePerson{"owner": instanceOwner(t, ctx, signIn)}
 	people["owner"].connect(t, ctx, api)
 	for _, role := range []string{"developer", "admin"} {
 		people[role] = enrol(t, ctx, signIn, people["owner"], role)
@@ -327,6 +327,22 @@ func enrol(t *testing.T, ctx context.Context, signIn string, owner *livePerson, 
 	return p
 }
 
+// giveRole gives a person a role in the instance's own account. A user who is
+// only added to the account's group becomes a viewer there, which also ends the
+// tokens they have.
+func giveRole(t *testing.T, ctx context.Context, owner *livePerson, id, role string) {
+	t.Helper()
+	giveRoleIn(t, ctx, owner, "self", id, role)
+}
+
+// giveRoleIn gives a person a role in one account.
+func giveRoleIn(t *testing.T, ctx context.Context, owner *livePerson, account, id, role string) {
+	t.Helper()
+	access := owner.mustRows(t, ctx, "accountAccess", call(t, "builtin accountAccess", map[string]any{"accountId": account}))[0]
+	owner.mustRows(t, ctx, "accountAccessUpdate", call(t, "builtin accountAccessUpdate", map[string]any{"accountId": account,
+		"operation": "members", "role": role, "userIds": []string{id}, "revision": access["revision"]}))
+}
+
 // register enrols the person's passkey under the authorization given.
 func (p *livePerson) register(t *testing.T, signIn, authorization string) (int, []byte) {
 	t.Helper()
@@ -396,6 +412,8 @@ func (p *livePerson) signIn(t *testing.T, ctx context.Context, signIn, state str
 	if err != nil {
 		t.Fatal(err)
 	}
+	connectionSecret("person's code", callback.Query().Get("code"))
+	connectionSecret("person's code verifier", verifier)
 	form := url.Values{"grant_type": {"authorization_code"}, "code": {callback.Query().Get("code")},
 		"client_id": {liveClient}, "redirect_uri": {liveRedirect}, "code_verifier": {verifier}}
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+signIn+"/oauth/token", strings.NewReader(form.Encode()))
@@ -410,6 +428,8 @@ func (p *livePerson) signIn(t *testing.T, ctx context.Context, signIn, state str
 		t.Fatalf("the token endpoint: %d %s", status, body)
 	}
 	p.token, p.refresh = tokens.AccessToken, tokens.RefreshToken
+	connectionSecret("person's access token", p.token)
+	connectionSecret("person's refresh token", p.refresh)
 }
 
 func post(t *testing.T, address, origin, path, authorization string, body any) (int, []byte) {

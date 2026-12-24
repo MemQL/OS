@@ -12,11 +12,30 @@ import (
 	"github.com/MemQL/Engine/component/memql"
 )
 
+// Only the schedule polls. Everybody else is refused before a source is looked
+// at, the owner with internal origin and a system actor from outside too.
 func TestPollRequiresTrustedOriginBeforeLookingAtSources(t *testing.T) {
-	if _, err := (&Sources{}).poll(context.Background(), nil, 0); err == nil {
-		t.Fatal("ordinary caller polled upstream")
+	t.Setenv("MEMQL_HOSTED_PIPELINE_DELIVERY", "")
+	owner := auth.ContextWithAccess(context.Background(), &auth.AccessContext{UserId: "u1", Role: auth.RoleOwner})
+	system := auth.ContextWithSystemActor(context.Background(), "source-poll")
+	for who, tc := range map[string]struct {
+		ctx  context.Context
+		want error
+	}{
+		"nobody":                         {context.Background(), memql.ErrCapabilityNotHeld},
+		"the owner":                      {owner, memql.ErrCapabilityNotHeld},
+		"the owner with internal origin": {auth.ContextWithInternalOrigin(owner), memql.ErrCapabilityNotHeld},
+		"a system actor from outside":    {system, memql.ErrCapabilityNotHeld},
+		"the schedule":                   {auth.ContextWithInternalOrigin(system), nil},
+	} {
+		engine := &oneSource{}
+		_, err := (&Sources{engine: engine, logger: slog.New(slog.DiscardHandler)}).poll(tc.ctx, nil, 0)
+		if !errors.Is(err, tc.want) || (engine.asked == 0) != (tc.want != nil) {
+			t.Errorf("%s: %v, after %d reads, want %v", who, err, engine.asked, tc.want)
+		}
 	}
 }
+
 func TestCredentialCreationRequiresActorAndSupportedHost(t *testing.T) {
 	s := &Sources{}
 	for _, tc := range []struct {

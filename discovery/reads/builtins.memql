@@ -1,0 +1,24 @@
+/// List the installed apps available to the signed-in person in their active account.
+@sdk
+@executor("integration.discovery.myApps")
+@requiresCapability("read", "app:interface")
+builtin myApps { }
+
+/// Describe tasks for the current person. A selected record narrows available actions.
+@sdk
+@executor("integration.discovery.appForMe")
+@requiresCapability("read", "app:interface")
+builtin appForMe {
+  app string! @description("An app returned by myApps.")
+  recordType string @description("Type of record selected in an app with several subjects.")
+  section string @description("One of the sections available for the selected record.")
+  selection string @description("Identifier of a row in that section.")
+  recordId string @description("The selected record's bare identifier.")
+  placement string @description("The selected website placement.")
+}
+
+/// Report missing contracts and exclusions to instance developers.
+@sdk
+@executor("integration.discovery.appDiscoveryGaps")
+@requiresCapability("execute", "app:interface")
+builtin appDiscoveryGaps { }

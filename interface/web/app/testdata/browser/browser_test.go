@@ -159,6 +159,9 @@ func TestApp(t *testing.T) {
 		"limited": limitedServer.URL,
 		"closed":  closed,
 		"code":    open.IssueEnrolment("valid"),
+		// Links whose person cannot add a passkey now.
+		"inactive":  open.IssueEnrolment("inactive"),
+		"unchecked": open.IssueEnrolment("unchecked"),
 	})
 	if err != nil {
 		t.Fatal(err)

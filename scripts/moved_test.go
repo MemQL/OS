@@ -112,6 +112,9 @@ func TestTheDeleteStepRemovesExactlyWhatIsListed(t *testing.T) {
 		{"a domain the embed list lacks",
 			"dsl/rbac domain rbac\n",
 			"rbac is not in the embed list of dsl/embed.go", nil, ""},
+		{"cut on a line that names a domain",
+			"dsl/pipelines domain pipelines cut\n",
+			"line 1 of", nil, ""},
 		{"a domain line whose path is not its domain",
 			"dsl/platform domain pipelines\n",
 			"want 'dsl/<name> domain <name>'", nil, ""},
@@ -170,6 +173,61 @@ func TestTheDeleteStepRemovesExactlyWhatIsListed(t *testing.T) {
 				if _, err := os.Stat(filepath.Join(engine, filepath.FromSlash(gone))); !os.IsNotExist(err) {
 					t.Fatalf("%s is still in the engine copy after the step (%v)", gone, err)
 				}
+			}
+		})
+	}
+}
+
+// A domain other domains of the engine lean on cannot go: an aside line keeps
+// it under the name engine<name>, and turns their imports and ids to that, so
+// the name is free for the app here.
+func TestADomainMarkedAsideKeepsItsDeclarationsUnderAnotherName(t *testing.T) {
+	const (
+		concepts = "concept run {\n  title string\n}\n"
+		leaning  = "use work.concepts.{ run }\nuse workbench.concepts.{ bench }\n\n// v1:work:run and v1:workbench:bench\n"
+		turned   = "use enginework.concepts.{ run }\nuse workbench.concepts.{ bench }\n\n// v1:enginework:run and v1:workbench:bench\n"
+		embedded = "package dsl\n\n//go:embed memql.toml all:work all:workbench\nvar embedFS embed.FS\n"
+	)
+	for _, tc := range []struct {
+		name, moved, fails string
+	}{
+		{"the domain is kept aside", "dsl/work domain work aside\n", ""},
+		{"a domain the engine copy lacks", "dsl/nowhere domain nowhere aside\n", "dsl/nowhere is not in the engine copy"},
+		{"aside on a line that names no domain", "dsl/work/concepts.memql concept run aside\n", "line 1 of"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			engine, list := t.TempDir(), filepath.Join(t.TempDir(), "moved.txt")
+			writeTree(t, engine, map[string]string{"dsl/embed.go": embedded, "dsl/work/concepts.memql": concepts,
+				"dsl/work/queries.memql": leaning, "dsl/agents/concepts.memql": leaning, "packs/reviews/dsl/concepts.memql": leaning})
+			writeTree(t, filepath.Dir(list), map[string]string{"moved.txt": tc.moved})
+			out, err := exec.Command("bash", "lint.sh", "delete", engine, list).CombinedOutput()
+			if tc.fails != "" {
+				if err == nil || !strings.Contains(string(out), tc.fails) {
+					t.Fatalf("want the failure to say %q, got %v:\n%s", tc.fails, err, out)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("want a pass, got %v:\n%s", err, out)
+			}
+			for name, want := range map[string]string{
+				"dsl/embed.go":                     strings.Replace(embedded, "all:work ", "all:enginework ", 1),
+				"dsl/enginework/concepts.memql":    concepts,
+				"dsl/enginework/queries.memql":     turned,
+				"dsl/agents/concepts.memql":        turned,
+				"packs/reviews/dsl/concepts.memql": turned,
+			} {
+				got, err := os.ReadFile(filepath.Join(engine, filepath.FromSlash(name)))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if string(got) != want {
+					t.Errorf("%s after the step:\n%s\nwant:\n%s", name, got, want)
+				}
+			}
+			if _, err := os.Stat(filepath.Join(engine, "dsl", "work")); !os.IsNotExist(err) {
+				t.Errorf("dsl/work is still in the engine copy after the step (%v)", err)
 			}
 		})
 	}

@@ -8,6 +8,7 @@ import (
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/language/parser"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery"
 )
 
 // A catalog is scoped to one authorized request. Its default is a single
@@ -42,6 +43,7 @@ func (e engineRows) read(ctx context.Context, query string, args map[string]any)
 	}
 	result, err := e.engine.Execute(ctx, q)
 	if err != nil {
+		discovery.NoteReadFailure(ctx, err)
 		return nil, "", err
 	}
 	if result == nil {

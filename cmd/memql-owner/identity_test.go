@@ -22,6 +22,8 @@ import (
 
 	identityhttp "github.com/MemQL/Engine/component/identity/http"
 	"github.com/MemQL/Engine/component/identity/webauthn"
+
+	pages "github.com/MemQL/OS/interface/identity"
 )
 
 // fakeIdentity answers the identity service's sign-in and token routes.
@@ -267,6 +269,21 @@ func TestSignInErrorsRepeatNoOtherAnswer(t *testing.T) {
 		_, err := id.SignIn(context.Background(), newPasskey(t, engineOrigin), func(*Passkey) error { return nil })
 		if err == nil || err.Error() != "/auth/webauthn/login/begin: HTTP 502" {
 			t.Errorf("got %v, want the path and the status alone", err)
+		}
+	}
+}
+
+// Somebody whose account the service refuses hears it in the words of the
+// pages. The rest of the answer stays out.
+func TestASignInSaysThatTheAccountIsRefused(t *testing.T) {
+	for _, code := range []string{"account_suspended", "account_not_active", "account_check_unavailable"} {
+		id := Identity{Origin: engineOrigin, HTTP: &http.Client{Transport: roundTrip(func(*http.Request) (*http.Response, error) {
+			answer := `{"success":false,"error":"Something went wrong.","errorCode":"` + code + `","errorId":"ref-1"}`
+			return &http.Response{StatusCode: http.StatusForbidden, Body: io.NopCloser(strings.NewReader(answer))}, nil
+		})}}
+		_, err := id.SignIn(context.Background(), newPasskey(t, engineOrigin), func(*Passkey) error { return nil })
+		if want := "/auth/webauthn/login/begin: HTTP 403 (" + code + "). " + pages.Refusal(code); err == nil || err.Error() != want {
+			t.Errorf("got %v, want %s", err, want)
 		}
 	}
 }

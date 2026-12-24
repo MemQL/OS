@@ -106,6 +106,36 @@ func TestOnlyAnExplicitEngineOperationFailureCanSupplyAReference(t *testing.T) {
 	}
 }
 
+// An operation can write down its own failure under the reference the caller is
+// given for it.
+func TestAnOperationKnowsTheReferenceOfItsFailure(t *testing.T) {
+	failed := errors.New("private")
+	for name, tc := range map[string]struct {
+		err    error
+		engine bool // the reference is the Engine's
+	}{
+		"a failure of its own":            {failed, false},
+		"a failure of the Engine's":       {response.WithEngineReference(failed, engineRef), true},
+		"an Engine's reference in a text": {errors.New(engineRef), false},
+		"an Engine's that is malformed":   {response.WithEngineReference(failed, engineRef+"a"), false},
+		"an Engine's that was wrapped":    {fmt.Errorf("reading: %w", response.WithEngineReference(failed, engineRef)), false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var known string
+			reply := response.Call(t.Context(), slog.New(slog.DiscardHandler), func(ctx context.Context) (int, error) {
+				known = response.Reference(ctx, tc.err)
+				return 0, tc.err
+			})
+			if id := publicFailureReference(t, reply); id != known || (id == engineRef) != tc.engine {
+				t.Errorf("the operation knew %q and the caller is given %q", known, id)
+			}
+		})
+	}
+	if id := response.Reference(t.Context(), failed); id != "" {
+		t.Errorf("outside a call the reference is %q", id)
+	}
+}
+
 func TestRetiringAccessWithholdsAnEngineReference(t *testing.T) {
 	for _, when := range []string{"during operation", "before delivery"} {
 		t.Run(when, func(t *testing.T) {

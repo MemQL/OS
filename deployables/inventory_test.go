@@ -203,11 +203,12 @@ func TestGeneratedDiagnostics(t *testing.T) {
 		}
 		return string(data)
 	}
-	if strings.Contains(read("domains"), "edge.example.test") || strings.Contains(read("history"), "Upstream revision") {
+	if strings.Contains(read("domains"), "edge.example.test") || strings.Contains(read("domains"), "os-deploy") || strings.Contains(read("history"), "Upstream revision") {
 		t.Fatal("restricted diagnostic")
 	}
 	r.can = func(string) bool { return true }
-	for _, x := range []string{"_memql-verify.www.example.test", "CNAME", "edge.example.test", "01 Apr 2025", "Check the routing"} {
+	// The page never holds the ownership value: it names the command that shows it.
+	for _, x := range []string{"_memql-verify.www.example.test", "CNAME", "edge.example.test", "01 Apr 2025", "Check the routing", "os-deploy domain --id foo "} {
 		if !strings.Contains(read("domains"), x) {
 			t.Fatal(x)
 		}
@@ -217,7 +218,7 @@ func TestGeneratedDiagnostics(t *testing.T) {
 	domain["status"] = "live"
 	domain["issuedAt"] = "2025-04-02T10:00:00Z"
 	delete(domain, "failureReason")
-	if data := read("domains"); !strings.Contains(data, "02 Apr 2025") || strings.Contains(data, "CNAME") {
+	if data := read("domains"); !strings.Contains(data, "02 Apr 2025") || strings.Contains(data, "CNAME") || strings.Contains(data, "os-deploy") {
 		t.Fatal("live certificate history")
 	}
 	if data := read("history"); !strings.Contains(data, `"watch":true`) || !strings.Contains(data, "Upstream revision") || !strings.Contains(data, "Different") {
@@ -285,6 +286,10 @@ func TestStoreReportsRequireSalesAndBinding(t *testing.T) {
 	}
 	check(0)
 	granted = true
+	check(0) // No reporting provider.
+	r.canReport = func(_ context.Context, account, site, placement string) bool {
+		return account == acct && site == "web" && (placement == "production" || placement == "sandbox")
+	}
 	check(1)
 	s["previewBinding"] = map[string]any{"storeId": "two"}
 	check(2)
@@ -321,5 +326,20 @@ func TestWhoOwnsAnAccountsWebsites(t *testing.T) {
 	}
 	if member, _, _ := inventoryMember([]memql.PersonAccount{{AccountID: "self", Role: "owner"}}, "third"); member {
 		t.Error("a member of an account they are not in")
+	}
+}
+
+// The reader built for an account, for a list or for one record, knows the
+// Instance Owner from the memberships it is given.
+func TestTheReaderOfAnAccountKnowsTheInstanceOwner(t *testing.T) {
+	p := &publisher{capable: func(context.Context, string, string, string) bool { return true }}
+	for role, want := range map[string]bool{"instance-owner": true, "owner": false, "developer": false} {
+		r := p.inventoryFor(context.Background(), "v1:accounts:account:self", "person", []memql.PersonAccount{{AccountID: "self", Role: role}})
+		if r.instanceOwner != want {
+			t.Errorf("%s: instanceOwner %v", role, r.instanceOwner)
+		}
+		if r.owner != (role == "owner") {
+			t.Errorf("%s: owner %v", role, r.owner)
+		}
 	}
 }

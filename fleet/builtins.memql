@@ -90,8 +90,11 @@ builtin fleetCancel {
 @executor("integration.fleet.rename")
 @args(profile="object")
 @requiresCapability("execute", "app:fleet/machines")
-@description("Change the label on a machine you own.")
+@description("Only the machine name will change. Access and sharing stay the same.")
 builtin fleetRename {
   id string!
+  /// Use a name you will recognize in the machine list.
   name string!
+  /// The machine label version seen when the change was reviewed.
+  expectedVersion string
 }

@@ -1,0 +1,1 @@
+{"domains":"shop.example.test","healthAllowed":true,"historyAllowed":true,"hostname":"web.example.test","id":"web","kind":"static","production":"v1","sandbox":"v2","sections":["release","siteAccess","stores","settings","domains","source","history","buildSettings"],"source":"","status":"live"}

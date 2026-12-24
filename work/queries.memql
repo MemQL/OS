@@ -1,0 +1,88 @@
+// work domain -- the app's own reads, as the instance, which reads every
+// person's rows: the app checks whose a row is before it uses one.
+
+use accounts.concepts.{ account }
+use identity.concepts.{ user }
+
+/// One goal by id.
+@serverOnly
+query workGoal workRecorderGoal {
+  args {
+    goalId  string!
+  }
+  filter  row => row.id == args.goalId
+}
+
+/// One run by id.
+@serverOnly
+query workRun workRecorderRun {
+  args {
+    runId  string!
+  }
+  filter  row => row.id == args.runId
+}
+
+/// One step by id.
+@serverOnly
+query workStep workRecorderStep {
+  args {
+    stepId  string!
+  }
+  filter  row => row.id == args.stepId
+}
+
+/// The step of a run with the highest number.
+@serverOnly
+query workStep workRecorderLastStep {
+  args {
+    runId  string!
+  }
+  filter    row => row.runId == args.runId
+  sort      "seq", "desc"
+  paginate  1
+}
+
+/// The goals of one person in one account, newest first.
+@serverOnly
+query workGoal workGoalsOfPerson {
+  args {
+    ownerUserId  string!
+    accountId    string!
+  }
+  filter    row => (row.ownerUserId == canonicalId(args.ownerUserId, "user") || row.ownerUserId == shortId(args.ownerUserId)) && (row.accountId == canonicalId(args.accountId, "account") || row.accountId == shortId(args.accountId))
+  sort      "startedAt", "desc", "row.id", "desc"
+  paginate  20
+}
+
+/// The goals of everybody in one account, newest first.
+@serverOnly
+query workGoal workGoalsInAccount {
+  args {
+    accountId  string!
+  }
+  filter    row => row.accountId == canonicalId(args.accountId, "account") || row.accountId == shortId(args.accountId)
+  sort      "startedAt", "desc", "row.id", "desc"
+  paginate  20
+}
+
+/// The runs at these goals.
+@serverOnly
+query workRun workRunsOfGoals {
+  args {
+    goalIds  []string!
+  }
+  filter    row => row.goalId in args.goalIds
+  sort      "row.id", "asc"
+  paginate  500
+}
+
+/// The steps of these runs.
+@serverOnly
+query workStep workStepsOfRuns {
+  args {
+    runIds  []string!
+  }
+  filter    row => row.runId in args.runIds
+  sort      "row.id", "asc"
+  paginate  500
+}

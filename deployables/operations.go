@@ -492,7 +492,7 @@ func (r inventoryReader) section(ctx context.Context, account string, args map[s
 				state += " · " + reason
 			}
 			v.fact(siteText(d, "hostname"), state)
-			if manage && len(v.Facts)+4+len(rows) <= 100 {
+			if manage && !r.planning && len(v.Facts)+5+len(rows) <= 100 {
 				v.domainReport(ctx, d)
 			}
 			domain := siteText(d, "id")

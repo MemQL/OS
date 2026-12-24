@@ -469,3 +469,82 @@ func TestPublicBrandWhenAKitOrThePrimaryAccountCannotBeRead(t *testing.T) {
 		t.Fatalf("the primary account's read failed: %s, %v", doc, err)
 	}
 }
+
+// companyBrandIs asks what the account's company chose, and holds the answer
+// to the kits of these ids and, where there are any, to what PublicBrand says.
+// With no ids, no account may have chosen one that PublicBrand would answer.
+func companyBrandIs(t *testing.T, s *service, account string, ids ...string) {
+	t.Helper()
+	doc, err := s.CompanyBrand(context.Background(), account)
+	if err != nil {
+		t.Fatalf("CompanyBrand(%s): %v", account, err)
+	}
+	if len(ids) == 0 {
+		if string(doc) != `{"kits":[]}` {
+			t.Fatalf("with nothing chosen for %s: %.200s", account, doc)
+		}
+		// Anyone may still see the account in a built-in kit.
+		worn, err := s.PublicBrand(context.Background(), account)
+		builtins, _ := json.Marshal(map[string]any{"kits": builtinKits()})
+		if err != nil || !bytes.Equal(worn, builtins) {
+			t.Fatalf("PublicBrand(%s) is not the built-in kits: %.200s, %v", account, worn, err)
+		}
+		return
+	}
+	worn, err := s.PublicBrand(context.Background(), account)
+	if err != nil || !bytes.Equal(worn, doc) {
+		t.Fatalf("PublicBrand(%s) is not the company's: %.200s, %v", account, worn, err)
+	}
+	if got := idsOf(brandOf(t, s, account)); !slices.Equal(got, ids) {
+		t.Fatalf("got %v, want %v", got, ids)
+	}
+}
+
+func TestCompanyBrandWithNothingChosen(t *testing.T) {
+	c, rows, files := newTestCatalog(t, testAccount)
+	c.offer(t, "Harbor", true) // offered, but no default is chosen
+	catalogOf(t, otherAccount, rows, files).offer(t, "Cove", true)
+	s := publicService(rows, files)
+	companyBrandIs(t, s, testAccount)
+	companyBrandIs(t, s, otherAccount)
+	companyBrandIs(t, &service{}, testAccount)
+}
+
+// The company of an account is that account's own: another account's kit is
+// never answered as it, the primary account's included.
+func TestCompanyBrandIsNeverAnotherAccounts(t *testing.T) {
+	primary, rows, files := newTestCatalog(t, testAccount)
+	harbor := primary.newKit(t, "Harbor")
+	primary.choose(t, harbor)
+	s := publicService(rows, files)
+	nothing := func(account string) {
+		t.Helper()
+		if doc, err := s.CompanyBrand(context.Background(), account); err != nil || string(doc) != `{"kits":[]}` {
+			t.Fatalf("CompanyBrand(%s): %.200s, %v", account, doc, err)
+		}
+	}
+	companyBrandIs(t, s, testAccount, harbor.ID)
+	nothing(otherAccount)
+	// A default that cannot be shown is no default.
+	rows.put(defaultConcept, defaultID(otherAccount), map[string]any{"accountId": otherAccount, "kitId": kitConcept + ":gone"})
+	nothing(otherAccount)
+	rows.put(defaultConcept, defaultID(otherAccount), map[string]any{"accountId": otherAccount, "kitId": harbor.ID})
+	nothing(otherAccount)
+	theirs := catalogOf(t, "v1:accounts:account:third", rows, files)
+	cove := theirs.newKit(t, "Cove")
+	theirs.choose(t, cove)
+	companyBrandIs(t, s, "v1:accounts:account:third", cove.ID)
+	companyBrandIs(t, s, testAccount, harbor.ID)
+	nothing(otherAccount)
+}
+
+func TestCompanyBrandThatCannotBeReadOrAsked(t *testing.T) {
+	failure := errors.New("storage unavailable")
+	s := &service{reader: rowsReader{rows: newMemoryRows(), err: failure}}
+	if doc, err := s.CompanyBrand(context.Background(), testAccount); !errors.Is(err, failure) || doc != nil {
+		t.Fatalf("got %s, %v", doc, err)
+	}
+	if doc, err := s.CompanyBrand(context.Background(), "self "); !errors.Is(err, memql.ErrInvalidArgument) || doc != nil {
+		t.Fatalf("got %s, %v", doc, err)
+	}
+}

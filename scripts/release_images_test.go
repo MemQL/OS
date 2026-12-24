@@ -9,36 +9,36 @@ import (
 )
 
 // OS selects the app-linked entry point and feature tags for each role.
-// Engine owns the shared build, labeling, and registry digest checks.
+// Engine owns the shared build, labeling, and registry digest checks. No flag of
+// go that a person has set puts the recipe of another one in its place.
 func TestOSImagesUsePinnedEngineRecipe(t *testing.T) {
-	engine := t.TempDir()
-	if err := os.Mkdir(filepath.Join(engine, "scripts"), 0755); err != nil {
-		t.Fatal(err)
-	}
 	goTool := filepath.Join(t.TempDir(), "go")
-	if err := os.WriteFile(goTool, []byte(`#!/bin/sh
-test "$*" = 'list -find -f {{if not .Module.Replace}}{{.Module.Dir}}{{end}} github.com/MemQL/Engine/app' || exit 1
-printf '%s\n' "$FIXTURE_ENGINE"
-`), 0755); err != nil {
+	if err := os.WriteFile(goTool, []byte("#!/bin/sh\n"+askedForTheEngine+" || exit 1\n"+sayTheEngine+"\n"), 0755); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("FIXTURE_ENGINE", engine)
 	recipe := `image_release_init() { echo "$*"; }
 release_node() { echo "$*"; }
 image_release_finish() { echo finish; }
 `
-	if err := os.WriteFile(filepath.Join(engine, "scripts", "release-images.sh"), []byte(recipe), 0644); err != nil {
-		t.Fatal(err)
+	for name, script := range map[string]string{"FIXTURE_ENGINE": recipe, "OTHER_ENGINE": "echo another\n" + recipe} {
+		engine := t.TempDir()
+		writeTree(t, engine, map[string]string{"scripts/release-images.sh": script})
+		t.Setenv(name, engine)
 	}
-	for _, tc := range []struct{ target, mode string }{{"images", "build"}, {"publish-images", "publish"}} {
-		cmd := exec.Command("make", "-s", "-C", "..", tc.target, "GO="+goTool)
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Fatalf("%s: %v: %s", tc.target, err, out)
-		}
-		want := strings.Join([]string{"OS " + tc.mode, "identity ./node identity identity", "api ./node bff bff", "sites ./node - sites", "workbench ./node - workbench ./deploy/workbench-image/Dockerfile", "finish", ""}, "\n")
-		if string(out) != want {
-			t.Errorf("%s selected the wrong node builds:\n%s", tc.target, out)
+	stored := t.TempDir()
+	writeTree(t, stored, map[string]string{"go.env": "GOFLAGS=-modfile=/another/go.mod\n"})
+	for _, setting := range []string{"GOFLAGS=", "GOFLAGS=-modfile=/another/go.mod", "GOFLAGS=-overlay=/another/overlay.json", "GOENV=" + stored + "/go.env"} {
+		for _, tc := range []struct{ target, mode string }{{"images", "build"}, {"publish-images", "publish"}} {
+			cmd := exec.Command("make", "-s", "-C", "..", tc.target, "GO="+goTool)
+			cmd.Env = append(os.Environ(), "GOFLAGS=", setting)
+			out, err := cmd.CombinedOutput()
+			if err != nil {
+				t.Fatalf("%s with %s: %v: %s", tc.target, setting, err, out)
+			}
+			want := strings.Join([]string{"OS " + tc.mode, "identity ./node identity identity", "api ./node bff bff", "sites ./node - sites", "workbench ./node - workbench ./deploy/workbench-image/Dockerfile", "finish", ""}, "\n")
+			if string(out) != want {
+				t.Errorf("%s with %s selected the wrong node builds:\n%s", tc.target, setting, out)
+			}
 		}
 	}
 }
@@ -52,5 +52,78 @@ func TestImagesRequireReleasedEngine(t *testing.T) {
 	out, err := cmd.CombinedOutput()
 	if err == nil || !strings.Contains(string(out), "the pinned Engine module must supply its image recipe") {
 		t.Fatalf("missing released recipe: %v: %s", err, out)
+	}
+}
+
+// The tests of this repository decide about its images: they run on the commit
+// first, no program is built when one fails, and each image says at which
+// commit they passed. The recipe of the pinned Engine sees to that. Here the
+// commit has tests that take no time, and go and docker are stand-ins that
+// write down what they are asked for.
+func TestImagesAreBuiltFromACommitWhoseTestsPass(t *testing.T) {
+	t.Parallel()
+	engine := pinnedEngine(t)
+	for name, failure := range map[string]string{"they pass": "", "they fail": "a kind has no writer"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			repo, tools := t.TempDir(), t.TempDir()
+			files := readHere(t, append([]string{"Makefile", "scripts/os-images.sh"}, madeOf...)...)
+			files["os.mk"] = files["Makefile"]
+			files["Makefile"] = "test:\n\t@echo \"test $$(cat source)\" >> \"$$STEPS\"\n\t@test -z \"$$FAILURE\"\n"
+			files["source"] = "committed"
+			writeTree(t, repo, files)
+			git := func(args ...string) string {
+				all := append([]string{"-C", repo, "-c", "user.name=Test", "-c", "user.email=test@example.test",
+					"-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"}, args...)
+				out, err := exec.Command("git", all...).CombinedOutput()
+				if err != nil {
+					t.Fatalf("git %v: %v: %s", args, err, out)
+				}
+				return strings.TrimSpace(string(out))
+			}
+			git("init", "-q")
+			git("add", ".")
+			git("commit", "-qm", "sample")
+			commit := git("rev-parse", "HEAD")
+			writeTree(t, repo, map[string]string{"source": "not committed"})
+
+			for tool, script := range map[string]string{
+				"go": `#!/bin/sh
+case "$1" in
+list) echo "$FIXTURE_ENGINE" ;;
+build) echo "go build $(cat source)" >> "$STEPS" ;;
+esac
+`,
+				"docker": `#!/bin/sh
+said="docker $1"
+for word in "$@"; do
+	case "$word" in io.memql.image.role=*|io.memql.image.tested=*) said="$said ${word#io.memql.image.}" ;; esac
+done
+echo "$said" >> "$STEPS"
+`,
+			} {
+				if err := os.WriteFile(filepath.Join(tools, tool), []byte(script), 0755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			steps := filepath.Join(tools, "steps")
+			cmd := exec.Command("make", "-f", "os.mk", "images")
+			cmd.Dir = repo
+			cmd.Env = append(os.Environ(), "PATH="+tools+":"+os.Getenv("PATH"), "GO=go", "FIXTURE_ENGINE="+engine, "STEPS="+steps, "FAILURE="+failure,
+				"IMAGE_REGISTRY=localhost:5443/team", "IMAGE_PLATFORM=linux/arm64", "GOFLAGS=", "MAKEFLAGS=", "MFLAGS=", "MAKELEVEL=")
+			out, err := cmd.CombinedOutput()
+			if (err == nil) != (failure == "") {
+				t.Errorf("make images: %v\n%s", err, out)
+			}
+			want := "test committed\n"
+			if failure == "" {
+				for _, role := range []string{"identity", "api", "sites", "workbench"} {
+					want += "go build committed\ndocker build role=" + role + " tested=" + commit + "\n"
+				}
+			}
+			if took, _ := os.ReadFile(steps); string(took) != want {
+				t.Errorf("make images took the steps\n%swant\n%s\n%s", took, want, out)
+			}
+		})
 	}
 }

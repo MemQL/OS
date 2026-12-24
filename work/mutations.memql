@@ -1,0 +1,130 @@
+// work domain -- writes.
+//
+// Every mutation here is server-only: the app's recorder calls it, as the
+// instance. A mutation that makes a row takes the person the work is for and
+// stores them as its owner; the others leave the stored owner alone.
+
+/// Open a goal.
+@serverOnly
+mutation workGoal workGoalOpen {
+  args {
+    goalId     string!
+    ownerUserId  string!
+    accountId  string!
+    statement  string!
+    client     string!
+    surface    enum("chat", "page")!
+    startedAt  datetime!
+  }
+  insert {
+    accept { accountId, statement, client, surface, startedAt }
+    stamp {
+      id: args.goalId
+      ownerUserId: args.ownerUserId
+      origin: "user"
+      requestedVia: "assistant"
+      status: "active"
+    }
+  }
+}
+
+/// Start a run at a goal.
+@serverOnly
+mutation workRun workRunStart {
+  args {
+    runId      string!
+    ownerUserId  string!
+    goalId     string!
+    accountId  string!
+    startedAt  datetime!
+  }
+  insert {
+    accept { goalId, accountId, startedAt }
+    stamp {
+      id: args.runId
+      ownerUserId: args.ownerUserId
+      driver: "assistant"
+      place: "cluster"
+      status: "running"
+      heartbeatAt: args.startedAt
+    }
+  }
+}
+
+/// Write a step before its action runs.
+@serverOnly
+mutation workStep workStepBegin {
+  args {
+    stepId     string!
+    ownerUserId  string!
+    runId      string!
+    accountId  string!
+    seq        int!
+    app        string!
+    task       string!
+    recordId   string
+    startedAt  datetime!
+  }
+  insert {
+    accept { runId, accountId, seq, app, task, recordId, startedAt }
+    stamp {
+      id: args.stepId
+      ownerUserId: args.ownerUserId
+      status: "running"
+    }
+  }
+}
+
+/// Say how a step ended.
+@serverOnly
+mutation workStep workStepEnd {
+  args {
+    stepId      string!
+    status      enum("done", "failed", "refused")!
+    refusal     string
+    errorRef    string
+    finishedAt  datetime!
+  }
+  update {
+    accept { status, refusal, errorRef, finishedAt }
+    stamp { id: args.stepId }
+  }
+}
+
+/// Move a run's heartbeat.
+@serverOnly
+mutation workRun workRunTouch {
+  args {
+    runId        string!
+    heartbeatAt  datetime!
+  }
+  update {
+    accept { heartbeatAt }
+    stamp { id: args.runId }
+  }
+}
+
+/// Close a run.
+@serverOnly
+mutation workRun workRunClose {
+  args {
+    runId   string!
+    status  enum("succeeded", "failed")!
+  }
+  update {
+    accept { status }
+    stamp { id: args.runId }
+  }
+}
+
+/// Close a goal.
+@serverOnly
+mutation workGoal workGoalClose {
+  args {
+    goalId  string!
+  }
+  update {
+    id: args.goalId
+    status: "closed"
+  }
+}

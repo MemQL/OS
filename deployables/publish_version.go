@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/MemQL/Engine/component/auth"
 	memorynodes "github.com/MemQL/Engine/component/database/memory-nodes"
 	"github.com/MemQL/Engine/component/language/parser"
 	"github.com/MemQL/Engine/component/memql"
@@ -14,7 +15,13 @@ import (
 
 // Keep both sides of the promotion/activation boundary recoverable. The checked
 // version is carried to the existing mutation without changing its caller.
+//
+// An assistant may not publish, whatever its person may do. Nothing more is
+// asked of the credential, as for a deploy.
 func (p *publisher) publishVersionCall(ctx context.Context, args map[string]any, _ int) ([]memorynodes.MemoryNode, error) {
+	if _, viaAssistant := auth.AssistantSession(ctx); viaAssistant {
+		return nil, memql.ErrCapabilityNotHeld
+	}
 	rows, err := p.rows(ctx, "siteById", map[string]any{"siteId": args["siteId"]})
 	if err != nil {
 		return nil, err

@@ -466,6 +466,7 @@ func TestJourneysLive(t *testing.T) {
 			{"id": "followup", "kind": "send", "template": "followup", "sender": "news"}]}`,
 	})
 	news, welcome := ids["audience news"], ids["journey welcome"]
+	checkWorkflows(t, ctx, owner, fm{"app": "campaigns", "recordId": bare(welcome), "recordType": "journey"}, "campaigns.enrollments", "campaigns.retry", "campaigns.journeyEditor", "!campaigns.templateHistory")
 	bound, said, err := nl.bind(t, ctx, owner, newsShop, news, consent)
 	if err != nil {
 		t.Fatalf("newsletter for %s: %v: %s", newsShop, err, said)

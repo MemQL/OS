@@ -1,6 +1,6 @@
 package campaigns
 
-// signup_gates_test.go -- what a sign-up decides before its locks, and what it
+// signup_locks_test.go -- what a sign-up decides before its locks, and what it
 // decides again under them, when sign-ups run side by side.
 
 import (

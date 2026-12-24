@@ -7,7 +7,7 @@ of the screens that use them. A command-line tool, a storefront and MemQL
 Interface can use the same operations. Access depends on the caller, the
 account and the permissions each operation requires.
 
-The [OS node](node/main.go) includes eight MemQL Headless Apps.
+The [OS node](node/main.go) includes nine MemQL Headless Apps.
 
 | App | What it does |
 | --- | --- |
@@ -19,6 +19,7 @@ The [OS node](node/main.go) includes eight MemQL Headless Apps.
 | [Fleet](fleet/) | Dispatches bounded inference requests to authorized machines when enabled. |
 | [Pipelines](pipelines/) | Registers package sources, manages repository access, checks upstream revisions and coordinates [reviewed pipeline attempts](pipelines/hosted.md). |
 | [Wholesale](wholesale/) | Configures application forms, accepts submissions, tells a store's team of each new one and controls access to sealed fields. |
+| [Work](work/) | Records what was done for a person, through which assistant, and how it ended. |
 
 For example, Pipelines checks for a new revision. Deployables stages the
 result for preview and publishes a selected version. When a visitor joins
@@ -29,7 +30,7 @@ the provider's send operation.
 
 [MemQL Interface](interface/) provides screens. Its [backend](interface/store/)
 stores screen versions, votes, appearance and individual choices. It ships
-alongside the eight apps. A registered app can serve callers before it has
+alongside the nine apps. A registered app can serve callers before it has
 dedicated management screens.
 
 The Engine supplies shared services such as identity, accounts and access

@@ -157,6 +157,7 @@ func TestFleetLive(t *testing.T) {
 	if key == "" || id == "" {
 		t.Fatal("no machine")
 	}
+	checkWorkflows(t, ctx, owner, fm{"app": "fleet", "recordId": id}, "fleet.share")
 	if tryPair(code) != 401 {
 		t.Fatal("reused code")
 	}
@@ -232,7 +233,44 @@ func TestFleetLive(t *testing.T) {
 	if e := db.QueryRowContext(ctx, "SELECT count(*) FROM fleet_call WHERE payload LIKE '%fleet-synthetic-canary%' OR payload LIKE '%example%'").Scan(&rows); e != nil || rows != 0 {
 		t.Fatal("content retained")
 	}
-	must("fleetRename", fm{"id": id, "name": "secondary"})
+	canRename := func() bool {
+		return strings.Contains(discoveryRead(t, ctx, owner, "appForMe", map[string]any{"app": "fleet", "recordId": id}), "fleetRename.rename")
+	}
+	machineTasks := func() string {
+		return discoveryRead(t, ctx, owner, "appForMe", map[string]any{"app": "fleet", "recordId": id})
+	}
+	if !strings.Contains(machineTasks(), "fleetPause.pause") || strings.Contains(machineTasks(), "fleetPause.resume") || !strings.Contains(machineTasks(), "fleetRevoke") {
+		t.Error("incorrect machine controls")
+	}
+	if !canRename() {
+		t.Error("missing own machine rename")
+	}
+	rename := discovered(t, ctx, owner, fm{"app": "fleet", "recordId": id})["fleetRename.rename"]
+	fn, ok := apiNode.Engine().Functions().Lookup("fleetRename")
+	if !ok || fn.BuiltinArgs == nil || fn.Description == "" || rename.Effect != fn.Description {
+		t.Error("rename review did not use the installed action description")
+	} else {
+		var hint string
+		for _, f := range fn.BuiltinArgs.Fields {
+			if f.Name == "name" {
+				hint = f.Description
+			}
+		}
+		found := false
+		for _, in := range rename.Inputs {
+			if in.Name == "name" && in.Source == "input" && hint != "" && in.Description == hint {
+				found = true
+			}
+		}
+		if !found {
+			t.Error("rename editor did not use the declared name guidance")
+		}
+	}
+	version := formVersion(t, ctx, owner, fm{"app": "fleet", "recordId": id}, "fleetRename.rename")
+	must("fleetRename", fm{"id": id, "name": "secondary", "expectedVersion": version})
+	if row, err := op(owner, "fleetRename", fm{"id": id, "name": "stale", "expectedVersion": version}); err == nil && row["ok"] == true {
+		t.Fatal("stale rename accepted")
+	}
 	if !strings.Contains(fmt.Sprint(must("fleetMachines", nil)["machines"]), "secondary") {
 		t.Fatal("rename")
 	}
@@ -311,6 +349,9 @@ func TestFleetLive(t *testing.T) {
 	}
 	must("fleetPrivate", fm{"id": id})
 	must("fleetPause", fm{"id": id, "paused": true})
+	if strings.Contains(machineTasks(), "fleetPause.pause") || !strings.Contains(machineTasks(), "fleetPause.resume") {
+		t.Error("stale machine state")
+	}
 	if st, _ := post(sites, "os.test", "work", key, work); st != 401 {
 		t.Fatal("paused")
 	}
@@ -349,6 +390,9 @@ func TestFleetLive(t *testing.T) {
 		t.Fatal("offline machine")
 	}
 	must("fleetRevoke", fm{"id": id})
+	if canRename() || strings.Contains(machineTasks(), "fleetRevoke") {
+		t.Error("offered rename after revocation")
+	}
 	for _, route := range []string{"work", "bye", path + "alive", path + "answer"} {
 		if st, _ := post(other, "os.test", route, key, work); st == 200 {
 			t.Fatal("revocation")

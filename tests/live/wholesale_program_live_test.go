@@ -25,6 +25,17 @@ func exerciseWholesaleProgram(t *testing.T, ctx context.Context, member *livePer
 		if !strings.Contains(fmt.Sprint(p["records"]), op) {
 			t.Fatal("action not offered", op)
 		}
+		checkProjection(t, ctx, member, a, p["revision"], op)
+		target := fm{"app": "deployables", "recordId": site, "section": a["section"]}
+		if a["selection"] != nil {
+			target["selection"] = a["selection"]
+		}
+		description := discoveryRead(t, ctx, member, "appForMe", target)
+		for _, s := range []string{"documentKey", "evidenceKey", "versionKey", "programRevision", "First line", "case-3", "Minimum prices", "Updated prices"} {
+			if strings.Contains(description, s) {
+				t.Fatal("private merchant field or content in discovery")
+			}
+		}
 		cmd := maps.Clone(a)
 		cmd["revision"], cmd["operation"] = p["revision"], op
 		maps.Copy(cmd, values)

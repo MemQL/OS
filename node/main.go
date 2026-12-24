@@ -7,15 +7,18 @@ import (
 	"github.com/MemQL/OS/internal/pipelineworker"
 	"os"
 
+	_ "github.com/MemQL/OS/assistantdoor"
 	_ "github.com/MemQL/OS/branding"
 	_ "github.com/MemQL/OS/campaigns"
 	_ "github.com/MemQL/OS/commerceapp"
 	_ "github.com/MemQL/OS/deployables"
+	_ "github.com/MemQL/OS/discovery/reads"
 	_ "github.com/MemQL/OS/email"
 	_ "github.com/MemQL/OS/fleet"
 	_ "github.com/MemQL/OS/interface/store"
 	_ "github.com/MemQL/OS/pipelines"
 	_ "github.com/MemQL/OS/wholesale"
+	_ "github.com/MemQL/OS/work"
 )
 
 func main() {

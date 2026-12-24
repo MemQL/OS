@@ -16,6 +16,7 @@ import (
 	memorynodes "github.com/MemQL/Engine/component/database/memory-nodes"
 	"github.com/MemQL/Engine/component/language/parser"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery"
 )
 
 // rows reads one page of a query under ctx, fresh: its rows and the cursor of
@@ -82,6 +83,7 @@ func (p *Provider) pages(ctx context.Context, query string, args map[string]any,
 // or nil when it answers none.
 func (p *Provider) one(ctx context.Context, query string, args map[string]any) (map[string]any, error) {
 	found, _, err := p.rows(memql.ContextWithCursor(ctx, ""), query, args)
+	discovery.NoteReadFailure(ctx, err)
 	if err != nil || len(found) == 0 {
 		return nil, err
 	}

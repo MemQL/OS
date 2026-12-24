@@ -1,6 +1,7 @@
 package pipelines
 
 import (
+	"cmp"
 	"context"
 	"maps"
 	"os"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery"
 )
 
 // ConnectionReview is built from the package and the signed-in owner's
@@ -130,7 +132,8 @@ func (s *Sources) ChangeConnection(ctx context.Context, review ConnectionReview)
 
 // The provider call can outlive an account or grant change. Both checks
 // need independent scope evidence, before the fetch and before the write.
-func (s *Sources) connectionAccess(ctx context.Context, person string, candidate map[string]any, changing bool) error {
+// What could not be read is an error of its own, and not a refusal.
+func (s *Sources) connectionAccess(ctx context.Context, person string, candidate map[string]any, changing bool) (err error) {
 	engine, ok := s.engine.(*memql.MemQLEngine)
 	if !ok || os.Getenv("MEMQL_GENERATED_CHANGES") != "on" {
 		return memql.ErrCapabilityNotHeld
@@ -140,6 +143,7 @@ func (s *Sources) connectionAccess(ctx context.Context, person string, candidate
 		return memql.ErrCapabilityNotHeld
 	}
 	ctx, failures := engine.OrganizationReadContext(memql.ContextWithFreshRead(ctx))
+	defer func() { err = cmp.Or(discovery.Unread(ctx, failures), err) }()
 	accounts, err := engine.PersonAccounts(ctx, person)
 	if err != nil {
 		return err
@@ -151,10 +155,7 @@ func (s *Sources) connectionAccess(ctx context.Context, person string, candidate
 		if !engine.MayAccessAccountContent(ctx, account) || changing && !s.capable(ctx, account, "update", auth.ResourceData) {
 			return memql.ErrCapabilityNotHeld
 		}
-		if err = s.trackingAccess(ctx, candidate); err != nil {
-			return err
-		}
-		return failures.Err()
+		return s.trackingAccess(ctx, candidate)
 	}
 	return memql.ErrCapabilityNotHeld
 }

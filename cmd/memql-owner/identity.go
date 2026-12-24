@@ -14,6 +14,8 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+
+	pages "github.com/MemQL/OS/interface/identity"
 )
 
 // Identity talks to the instance's identity service.
@@ -28,8 +30,9 @@ const operatorClient, operatorRedirect = "memql-operator", "http://127.0.0.1:742
 var errorCode = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
 
 // post sends one request and decodes a 200 answer into out. The error for any
-// other answer holds the HTTP status and the service's error code only, never
-// what was sent or the rest of the answer.
+// other answer holds the HTTP status and the service's error code, with the
+// words of the pages when the code is about the person's account. It never
+// holds what was sent or the rest of the answer.
 func (id Identity) post(ctx context.Context, path, contentType string, body []byte, out any) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, id.Origin+path, bytes.NewReader(body))
 	if err != nil {
@@ -59,6 +62,9 @@ func (id Identity) post(ctx context.Context, path, contentType string, body []by
 		}
 		if !errorCode.MatchString(code) {
 			return fmt.Errorf("%s: HTTP %d", path, resp.StatusCode)
+		}
+		if words := pages.Refusal(code); words != "" {
+			return fmt.Errorf("%s: HTTP %d (%s). %s", path, resp.StatusCode, code, words)
 		}
 		return fmt.Errorf("%s: HTTP %d (%s)", path, resp.StatusCode, code)
 	}

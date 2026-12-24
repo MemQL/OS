@@ -183,6 +183,16 @@
               "text": "Too many tries. Wait a little, then try again."
             },
             {
+              "id": "account-not-active",
+              "tone": "problem",
+              "text": "Your account is not active. Ask an administrator to let you back in, then try again."
+            },
+            {
+              "id": "account-check-unavailable",
+              "tone": "problem",
+              "text": "Your account couldn't be checked just now. Wait a moment, then try again. If it keeps failing, tell an administrator."
+            },
+            {
               "id": "unreachable",
               "tone": "problem",
               "text": "Can't reach the sign-in service. Check your connection, then try again."

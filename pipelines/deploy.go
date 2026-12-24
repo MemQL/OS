@@ -42,7 +42,14 @@ func (s *Sources) gate(ctx context.Context, pid string) (func(), error) {
 
 // Deploy analyzes an accessible source and parks the run, or confirms the
 // analyzed bytes. Every decision is serialized across nodes per package.
+//
+// An assistant may not deploy, whatever its person may do. Nothing more is asked
+// of the credential, because commands and pipelines deploy too, and theirs need
+// not be a person's session.
 func (s *Sources) Deploy(ctx context.Context, args map[string]any, publish PublishFunc) (out map[string]any, err error) {
+	if _, viaAssistant := auth.AssistantSession(ctx); viaAssistant {
+		return nil, memql.ErrCapabilityNotHeld
+	}
 	if b, _ := args["background"].(bool); b {
 		return nil, errors.New("background deployment is not available")
 	}

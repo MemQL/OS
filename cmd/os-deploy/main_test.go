@@ -4,11 +4,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -93,6 +99,8 @@ func TestDomainAndSettingsCommandsParse(t *testing.T) {
 		{"domain-add", "--hostname", "www.example.com"},
 		{"domain"},
 		{"domain-remove"},
+		{"credential-revoke"},
+		{"credential-revoke", "--label", "old"},
 		{"domains"},
 		{"settings", "--site", "s1"},
 		{"sandbox-settings", "--file", "settings.json"},
@@ -106,6 +114,7 @@ func TestDomainAndSettingsCommandsParse(t *testing.T) {
 		{"domains", "--site", "s1"},
 		{"domain", "--id", "d1"},
 		{"domain-remove", "--id", "d1"},
+		{"credential-revoke", "--id", "c1"},
 		{"settings", "--site", "s1", "--file", "settings.json"},
 		{"sandbox-settings", "--site", "s1", "--file", "settings.json"},
 	} {
@@ -392,6 +401,91 @@ func TestEveryCommandIsInTheUsage(t *testing.T) {
 		if !listed[name] {
 			t.Errorf("os-deploy %s is not in the usage", name)
 		}
+	}
+}
+
+// TestEveryCommandNamedToPeopleExists: wherever a person is told to run an
+// os-deploy command, in the interface's texts or in a message this
+// repository's Go code writes, the command exists and takes every option named
+// with it. The interface names each command with its prefix, so that a
+// command named alone cannot escape the check.
+func TestEveryCommandNamedToPeopleExists(t *testing.T) {
+	root := filepath.Join("..", "..")
+	named := regexp.MustCompile(`os-deploy ([a-z][a-z-]*)((?: \[?--[a-z][a-z-]*\]?(?: [A-Z][A-Z_]*)?)*)`)
+	option := regexp.MustCompile(`--([a-z][a-z-]*)`)
+	seen := 0
+	// The words after the program's name where a sentence speaks of the program
+	// and names no command, as in "os-deploy did not start".
+	sentence := []string{"command", "did", "is"}
+	check := func(where, text string) {
+		for _, m := range named.FindAllStringSubmatch(text, -1) {
+			if m[2] == "" && slices.Contains(sentence, m[1]) {
+				continue
+			}
+			seen++
+			spec, ok := commands[m[1]]
+			if !ok {
+				t.Errorf("%s names os-deploy %s, which does not exist", where, m[1])
+				continue
+			}
+			takes := strings.Fields(spec.required + " " + spec.optional + " " + switches[m[1]])
+			for _, o := range option.FindAllStringSubmatch(m[2], -1) {
+				if !slices.Contains(takes, o[1]) {
+					t.Errorf("%s names os-deploy %s --%s, which it does not take", where, m[1], o[1])
+				}
+			}
+		}
+	}
+	for _, file := range []string{"interface/web/app/src/builtin/views.json"} {
+		src, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(file)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		check(file, string(src))
+		for name := range commands {
+			if !strings.Contains(name, "-") {
+				continue
+			}
+			alone := regexp.MustCompile(`(?:^|[^\w-])` + regexp.QuoteMeta(name) + `(?:$|[^\w-])`)
+			prefixed := regexp.MustCompile(`os-deploy ` + regexp.QuoteMeta(name) + `(?:$|[^\w-])`)
+			if len(alone.FindAllString(string(src), -1)) > len(prefixed.FindAllString(string(src), -1)) {
+				t.Errorf("%s names %s without os-deploy before it", file, name)
+			}
+		}
+	}
+	if seen == 0 {
+		t.Fatal("the interface names no command")
+	}
+	// A message is a string literal. Comments are left out.
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			if name := d.Name(); path != root && (strings.HasPrefix(name, ".") || name == "node_modules" || name == "testdata" || name == "bin") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		f, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.SkipObjectResolution)
+		if err != nil {
+			return err
+		}
+		ast.Inspect(f, func(n ast.Node) bool {
+			if lit, ok := n.(*ast.BasicLit); ok && lit.Kind == token.STRING {
+				if text, err := strconv.Unquote(lit.Value); err == nil {
+					check(path, text)
+				}
+			}
+			return true
+		})
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }
 

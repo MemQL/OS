@@ -6,6 +6,8 @@ import (
 	"errors"
 	"regexp"
 	"strings"
+
+	"github.com/MemQL/OS/discovery"
 )
 
 // HostedTarget identifies the exact declaration reviewed by the operator.
@@ -194,6 +196,7 @@ func (q HostedQueue) lookup(ctx context.Context, t HostedTarget, history bool) (
 		return t, HostedStatus{}, nil
 	}
 	if err != nil {
+		discovery.NoteReadFailure(ctx, err)
 		return HostedTarget{}, HostedStatus{}, err
 	}
 	if history && s.Allows("rerunPipeline") {

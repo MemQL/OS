@@ -1,0 +1,66 @@
+// Package reads serves the permission-scoped discovery reads, myApps,
+// appForMe and appDiscoveryGaps, from which any interface learns what each
+// person may do: the builtins of the domain discovery, the plug-in discovery
+// that runs them, and the grants on app:interface they require. It depends on
+// no interface, so a node serves the reads with or without one.
+package reads
+
+import (
+	"context"
+	"embed"
+	"encoding/json"
+	"errors"
+	"time"
+
+	memorynodes "github.com/MemQL/Engine/component/database/memory-nodes"
+	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/Engine/dsl"
+
+	"github.com/MemQL/OS/discovery"
+)
+
+//go:embed *.memql memql.toml
+var tree embed.FS
+
+// PluginName is the plug-in that runs the reads.
+const PluginName = "discovery"
+
+const resultConcept = "integration:" + PluginName + ":result"
+
+// names are the reads, by the name their builtins' executors give.
+var names = []string{"myApps", "appForMe", "appDiscoveryGaps"}
+
+func init() {
+	dsl.RegisterTree("discovery", tree)
+	memql.RegisterPlugin(PluginName, func(p memql.PluginContext) (memql.IntegrationProvider, error) {
+		engine, ok := p.Engine.(*memql.MemQLEngine)
+		if !ok {
+			return nil, errors.New("the discovery reads require the instance engine")
+		}
+		return provider{engine}, nil
+	})
+}
+
+// provider answers each read with discovery's answer for the signed-in
+// person, as one result row.
+type provider struct{ engine *memql.MemQLEngine }
+
+func (provider) IntegrationName() string { return PluginName }
+
+func (p provider) Capabilities() []memql.IntegrationCapability {
+	caps := make([]memql.IntegrationCapability, 0, len(names))
+	for _, name := range names {
+		caps = append(caps, memql.IntegrationCapability{Name: name, Handler: func(ctx context.Context, args map[string]any, _ int) ([]memorynodes.MemoryNode, error) {
+			answer, err := discovery.Read(ctx, p.engine, name, args)
+			if err != nil {
+				return nil, err
+			}
+			payload, err := json.Marshal(answer)
+			if err != nil {
+				return nil, err
+			}
+			return []memorynodes.MemoryNode{{ID: name, Concept: resultConcept, Type: memorynodes.NodeTypeObject, CreatedAt: time.Now().UTC(), Payload: payload}}, nil
+		}})
+	}
+	return caps
+}

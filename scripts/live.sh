@@ -78,6 +78,9 @@ function main() {
     work="$(mktemp -d)"
     trap cleanup EXIT
     [[ -n "${MEMQL_DATABASE_DSN:-}" ]] || start_database
+    # A database that does not answer fails the test that needs it. Without this
+    # the test is skipped, and the run passes.
+    export MEMQL_REQUIRE_DB=1
 
     export MEMQL_DOMAIN=example.test
     export MEMQL_FILE_STORAGE_DIR="$work/files"
@@ -88,6 +91,11 @@ function main() {
     export MEMQL_IDENTITY_ENABLED=true MEMQL_IDENTITY_BASE_URL="$ORIGIN"
     export MEMQL_IDENTITY_BRAND_NAME="Example Organization" MEMQL_IDENTITY_BOOTSTRAP_DOMAIN=test
     export MEMQL_IDENTITY_REGISTERED_CLIENTS='[{"clientId":"example-client","redirectURIs":["http://127.0.0.1:7421/callback"]}]'
+    export MEMQL_ASSISTANT_CLIENTS='[{"clientId":"https://assistant.example/client.json","redirectURIs":["https://assistant.example/callback"],"name":"Helper","assistant":"helper"}]'
+    # The door for assistants, which the sign-in node and the API node both read.
+    # So does every node a test starts: this and the clients above are exported,
+    # and the test program holds the door as the nodes' own programs do.
+    export MEMQL_ASSISTANT_DOOR_URL="http://127.0.0.1:$((BASE + 3))/mcp"
     MEMQL_IDENTITY_SIGNING_KEY_B64="$(head -c 32 /dev/urandom | base64)"
     export MEMQL_IDENTITY_SIGNING_KEY_B64
 
@@ -96,17 +104,21 @@ function main() {
     MEMQL_IDENTITY_CORS_ALLOWED_ORIGINS="https://os.test" start_node os-identity identity "$BASE"
     export MEMQL_IDENTITY_VERIFIER_BASE_URL="http://127.0.0.1:$BASE"
     export MEMQL_IDENTITY_VERIFIER_EXPECTED_ISSUER="$ORIGIN" MEMQL_IDENTITY_VERIFIER_AUDIENCE=memql
-    start_node os-bff bff "$((BASE + 3))"
+    # Fleet is on for these two alone: a test that starts nodes of its own says
+    # so for each.
+    MEMQL_FLEET=on start_node os-bff bff "$((BASE + 3))"
     start_workbench_live
-    MEMQL_PARENT_ADDRESS="127.0.0.1:$((BASE + 5))" start_node os-node sites "$((BASE + 9))"
+    MEMQL_FLEET=on MEMQL_PARENT_ADDRESS="127.0.0.1:$((BASE + 5))" start_node os-node sites "$((BASE + 9))"
     export LIVE_SITES_HTTP="127.0.0.1:$((BASE + 9))"
     printf 'Sign-in, API, workbench and sites nodes answer 200 at /readyz\n' >&2
 
     # LIVE_RUN, when set, is the whole pattern of the tests run here, and the
     # build worker's test is left out.
-    local pattern="${LIVE_RUN:-^(TestFleetLive|TestFleetMachineLive|TestFleetDatabaseLive|TestCommerceLive|TestRequestHealthLive|TestRequestHealthCutoverLive|TestAudienceLive|TestAudienceOverviewLive|TestHistoryLive|TestSiteSettingsCasesLive|TestSourceDeliveryLive|TestSourcePolicyConcurrentEditLive|TestGeneratedSourceLive|TestHostedQueueLive|TestHostedFailedStepLive|TestHostedNotificationsLive|TestPackagePublicationLive|TestDeployCommandLive|TestCustomDomainLive|TestShopperFormsLive|TestBrowserEmailLive|TestEmailSendingLive|TestWholesaleIntakeLive|TestWholesaleNoticeLive|TestSiteAccessLive|TestReviewManagementLive|TestInterfaceStoreLive|TestInterfaceShellLive|TestStandInAgreesWithTheSignInNode|TestAReceiptLockTakesATransactionOfItsOwn|TestCampaignsLive|TestNewsletterSignupLive|TestJourneysLive|TestEmailPagesLive|TestMovePeopleLive|TestEmailLive|TestEmailFeedbackLive|TestOwnerRolesLive)$}"
+    local pattern="${LIVE_RUN:-^(TestFleetLive|TestFleetMachineLive|TestFleetDatabaseLive|TestDiscoveryActionsLive|TestDiscoverySwitchLive|TestAppDiscoveryLive|TestIdentityStepsLive|TestDiscoveryFailedReadLive|TestReviewedFormsLive|TestCommerceLive|TestRequestHealthLive|TestRequestHealthCutoverLive|TestAudienceLive|TestAudienceOverviewLive|TestHistoryLive|TestSiteSettingsCasesLive|TestSourceDeliveryLive|TestSourcePolicyConcurrentEditLive|TestGeneratedSourceLive|TestHostedQueueLive|TestHostedFailedStepLive|TestHostedNotificationsLive|TestPackagePublicationLive|TestDeployCommandLive|TestCustomDomainLive|TestShopperFormsLive|TestBrowserEmailLive|TestEmailSendingLive|TestWholesaleIntakeLive|TestWholesaleNoticeLive|TestSiteAccessLive|TestReviewManagementLive|TestInterfaceStoreLive|TestInterfaceShellLive|TestStandInAgreesWithTheSignInNode|TestAReceiptLockTakesATransactionOfItsOwn|TestCampaignsLive|TestNewsletterSignupLive|TestJourneysLive|TestEmailPagesLive|TestMovePeopleLive|TestEmailLive|TestEmailFeedbackLive|TestOwnerRolesLive|TestWorkLive|TestAssistantDoorLive|TestAssistantActionLive)$}"
     [[ -n "${LIVE_RUN:-}" ]] || test_workbench_live
-    export LIVE_SIGNIN_HTTP="127.0.0.1:$BASE" LIVE_API_HTTP="127.0.0.1:$((BASE + 3))" LIVE_API_STREAM="127.0.0.1:$((BASE + 4))" LIVE_API_LOG="$work/bff.log"
+    export LIVE_SIGNIN_HTTP="127.0.0.1:$BASE" LIVE_API_HTTP="127.0.0.1:$((BASE + 3))" LIVE_API_STREAM="127.0.0.1:$((BASE + 4))"
+    export LIVE_SIGNIN_LOG="$work/identity.log" LIVE_API_LOG="$work/bff.log"
+    export LIVE_WORKBENCH_LOG="$work/workbench.log" LIVE_SITES_LOG="$work/sites.log"
     # One package after the other: the stand-in's test asks the sign-in node
     # the tests in tests/live claim. Those wait for the nodes' own schedules,
     # and all of them together come close to the ten minutes Go gives a package.

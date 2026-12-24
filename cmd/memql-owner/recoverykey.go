@@ -8,7 +8,6 @@ import (
 	"time"
 
 	memqlv1 "github.com/MemQL/Engine/component/grpc/gen"
-	"github.com/MemQL/Engine/sdk/go/client"
 )
 
 // The owner recovery key is the break-glass credential: it registers a new
@@ -76,11 +75,9 @@ func showRecoveryKey(w io.Writer, key string) {
 // apiRotateRecoveryKey rotates the key through the API at endpoint.
 func apiRotateRecoveryKey(endpoint string) keyRotator {
 	return func(ctx context.Context, token string) (string, error) {
-		dial, cancel := context.WithTimeout(ctx, 15*time.Second)
-		defer cancel()
-		conn, err := client.Connect(dial, client.ConnectConfig{Endpoint: endpoint, Token: token})
+		conn, err := connect(ctx, endpoint, token)
 		if err != nil {
-			return "", errors.New("could not connect to the API at " + endpoint)
+			return "", err
 		}
 		defer conn.Close()
 		wait, stop := context.WithTimeout(ctx, 30*time.Second)

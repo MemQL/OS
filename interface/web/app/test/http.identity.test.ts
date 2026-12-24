@@ -3,13 +3,18 @@
 import { test, ok, same } from "./harness";
 import { DEFAULT_TIMEOUT_MS, httpIdentity, type RefreshLocks } from "../src/http/identity";
 import { systemClock } from "../src/http/clock";
+import { addPasskeyFlow } from "../src/flow/addpasskey";
 import type { Result } from "../src/ports";
+import { fakePorts } from "./fakes";
+import { contentsOf } from "./fixtures";
 
 interface Config {
   standin: string;
   limited: string;
   closed: string;
   code: string;
+  inactive: string;
+  unchecked: string;
 }
 
 let loaded: Promise<Config> | undefined;
@@ -62,6 +67,19 @@ test("a refusal carries its code and its reference", async () => {
   const r = refusal(await port.loginFinish(begun.value.challengeId, { id: "nope" }));
   same([r.status, r.code], [401, "assertion_rejected"], "refusal");
   ok(r.reference !== "", "no reference");
+});
+
+test("a link whose account Identity refuses says what to do next", async () => {
+  const { standin, inactive, unchecked } = await config();
+  for (const [code, notice] of [[inactive, "account-not-active"], [unchecked, "account-check-unavailable"]] as const) {
+    const flow = addPasskeyFlow({ ...fakePorts(), identity: httpIdentity(standin) }, code, { goSignIn() {} });
+    await flow.act("passkeyCreate", { label: "My Mac" });
+    const state = flow.state();
+    same([state.step, state.notice?.id], ["problem", notice], "the step and the notice");
+    ok(state.notice?.reference, `${notice} has no reference`);
+    const words = contentsOf("add-passkey").steps.find((s) => s.id === "problem")!.notices!.find((n) => n.id === notice)!.text;
+    ok(words.includes("try again") && words.includes("administrator"), `${notice} says: ${words}`);
+  }
 });
 
 test("a refusal for too many tries carries no wait the page can read", async () => {

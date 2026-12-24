@@ -32,9 +32,15 @@ const (
 var sandboxDenied = fmt.Errorf("%w: sandbox authorization required", memql.ErrCapabilityNotHeld)
 
 type sitePreview struct {
-	engine   *memql.MemQLEngine
-	reader   *app.Reader
-	names    memql.Hostnames
+	engine *memql.MemQLEngine
+	// reader reads a site's row and names says which row holds a host name,
+	// both as the instance.
+	reader interface {
+		Get(ctx context.Context, concept, id string) (app.Row, bool, error)
+	}
+	names interface {
+		Holder(ctx context.Context, hostname string) (string, bool, error)
+	}
 	identity *identity.Store
 }
 

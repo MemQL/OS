@@ -15,7 +15,13 @@ func TestGeneratedNotificationReview(t *testing.T) {
 	review.Inbox[0] = pipelines.HostedNotice{Version: 13, Attempt: 2, Steps: 3, Completed: 1, State: "cleanup", Unread: true}
 	page := func(err error) *operationPage {
 		v := &operationPage{changes: map[string]operation{}}
+		v.Section = "tracking"
 		v.pipelineNotifications(site, review, err)
+		for key, cmd := range v.changes {
+			if changeEffects[key] == "" || !reviewedSectionAction(v, "", key, cmd) || reviewedSectionAction(v, "other", key, cmd) {
+				t.Errorf("notification action missing or unscoped: %s", key)
+			}
+		}
 		raw, _ := json.Marshal(v)
 		if strings.Contains(string(raw), "private-") {
 			t.Fatal("private notification evidence escaped")

@@ -12,6 +12,11 @@ Apply the idempotent `audience.sql` before upgrading a collector that already ha
 
 Run `make test`, `make test-web` and `make test-live LIVE_RUN=TestAudienceLive` using a disposable local test environment. Check authorization and daily deduplication before release. Never fill visitor gaps using request totals.
 
+A report has five periods: `day`, `week`, `month`, `quarter` and
+`twelve-months`. `deployableHealth` takes one of them as `period`, and then
+answers that one alone, computed as it is among the five. Without it the answer
+has all of them.
+
 ## When a comparison is unavailable
 
 A chart can have an observation in every day and still lack some hours.
@@ -32,6 +37,8 @@ The optional `history.sql` table is a separate account and website archive.
 An account owner can choose Legacy history on either per-site report when
 request reporting is enabled. The API accepts the usual metric prefixed by
 `history-`. No page cursor is accepted. The live collector never writes to it.
+The archive has the periods `week`, `month` and `quarter`; asking it for another
+is refused.
 
 Load only finalized, non-overlapping UTC days after checking the site mapping.
 Retain the 64 log-scale duration counts and leave all four audience values null

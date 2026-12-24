@@ -495,6 +495,15 @@ func TestCampaignsLive(t *testing.T) {
 		t.Fatalf("saving the journey with a draft template answered %v, want a draft with the issues %q", saved, want)
 	}
 	journeyRevision := fmt.Sprint(saved["revision"])
+	checkJourney := func(activate, pause bool, rev string) {
+		t.Helper()
+		view := discoveryRead(t, ctx, owner, "appForMe", map[string]any{"app": "campaigns", "recordType": "journey", "recordId": "live-journey"})
+		if strings.Contains(view, "campaignSetJourneyState.activate") != activate || strings.Contains(view, "campaignSetJourneyState.pause") != pause ||
+			!strings.Contains(view, "Archive this journey permanently and end it for everyone still in it.") || !strings.Contains(view, "campaignSetJourneyState.archive") || !strings.Contains(view, rev) || strings.Contains(view, "campaignSaveAudience.edit") {
+			t.Error("incorrect journey choices or stale revision")
+		}
+	}
+	checkJourney(false, false, journeyRevision)
 	if got := saveOwn("campaignSaveTemplate", confirmArgs(confirmDraft, "publish")); got["status"] != "ready" {
 		t.Fatalf("publishing the confirmation answered %v", got)
 	}
@@ -522,7 +531,9 @@ func TestCampaignsLive(t *testing.T) {
 		}
 		return rows[0]
 	}
+	checkJourney(true, false, journeyRevision)
 	on := setState("activate", journeyRevision)
+	checkJourney(false, true, fmt.Sprint(on["revision"]))
 	if on["status"] != "active" || on["saved"] != true || !campaignsRevisionAfter(fmt.Sprint(on["revision"]), journeyRevision) {
 		t.Fatalf("turning the journey on answered %v", on)
 	}

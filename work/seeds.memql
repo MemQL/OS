@@ -1,0 +1,5 @@
+seed capability cap-owner-read-app-work { roleSlug: "owner" verb: "read" resourceType: "app:work" predefined: true }
+seed capability cap-developer-read-app-work { roleSlug: "developer" verb: "read" resourceType: "app:work" predefined: true }
+seed capability cap-admin-read-app-work { roleSlug: "admin" verb: "read" resourceType: "app:work" predefined: true }
+seed capability cap-user-read-app-work { roleSlug: "user" verb: "read" resourceType: "app:work" predefined: true }
+seed capability cap-viewer-read-app-work { roleSlug: "viewer" verb: "read" resourceType: "app:work" predefined: true }

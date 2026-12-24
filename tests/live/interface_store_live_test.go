@@ -58,12 +58,15 @@ func TestInterfaceStoreLive(t *testing.T) {
 	}
 	people["outsider"] = enrolAs(t, ctx, identity, people["owner"], "outsider-one", "user")
 	people["outsider"].connect(t, ctx, api)
-	for _, id := range []string{"user-one", "viewer-one"} {
-		people["owner"].mustRows(t, ctx, "groupMemberAdd", call(t, "builtin groupMemberAdd", map[string]any{"groupId": "acct-self", "userId": id}))
-	}
+	giveRole(t, ctx, people["owner"], "user-one", "member")
+	giveRole(t, ctx, people["owner"], "viewer-one", "viewer")
 	for name, p := range people {
+		role := name
+		if name == "outsider" {
+			role = "user"
+		}
 		rows := p.mustRows(t, ctx, "currentUser", call(t, "query currentUser", nil))
-		if len(rows) != 1 {
+		if len(rows) != 1 || rows[0]["role"] != role {
 			t.Fatalf("%s reads itself as %v", name, rows)
 		}
 		p.id, _ = rows[0]["id"].(string)
@@ -418,10 +421,7 @@ func TestInterfaceStoreLive(t *testing.T) {
 	t.Logf("through raw, user and viewer each read only their own preference and own choice rows; admin and developer read none of either; the account's owner reads %d preference rows", len(rows("v1:interface:interfacePreference")))
 
 	// A refusal over HTTP, as the page reads it: the body of a set with a
-	// kit the account does not offer. The user signs in again first: placing
-	// them in the account revoked the tokens issued before, and the stream
-	// they opened then outlives its token, a new call over HTTP does not.
-	people["user"].signIn(t, ctx, identity, "user")
+	// kit the account does not offer.
 	status, body := apiCall(t, ctx, apiHTTP, people["user"].token, call(t, "builtin interfaceLookSet", map[string]any{"accountId": "self", "kit": "nosuch"}))
 	if status != http.StatusOK || !strings.Contains(string(body), `"errors"`) {
 		t.Errorf("a refused set over HTTP: %d %s", status, body)

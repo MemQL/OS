@@ -472,6 +472,24 @@ func TestTheBindingDecidesWhetherASignupIsTaken(t *testing.T) {
 	}
 }
 
+// The site's owner may lose the right to send while their post waits for its
+// locks. It is asked again under them, and the post writes nothing.
+func TestASignupWhoseOwnerMayNoLongerSendWritesNothing(t *testing.T) {
+	g := &fakeGate{}
+	e := newSignupEngine(g)
+	w := signupWorker(e, g)
+	w.hold = func(ctx context.Context, keys ...string) (gateHold, error) {
+		w.capable = func(context.Context, string, string, string) bool { return false }
+		return g.hold(ctx, keys...)
+	}
+	ctx, args := storefrontPost("subscriber@example.test")
+	_, err := w.handleSubscribe(ctx, args, 0)
+	newsletterForbiddenAs(t, err, errNoSendAuthority.Error())
+	if writes := e.writes(); len(writes) != 0 {
+		t.Errorf("the post wrote %s, want nothing", writes[0].name)
+	}
+}
+
 // signupFailAt is an engine that fails the statement numbered at, counted
 // from zero, and gives every other to its signupEngine.
 type signupFailAt struct {

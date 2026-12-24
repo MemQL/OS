@@ -2,6 +2,7 @@
 package branding
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"embed"
@@ -15,6 +16,7 @@ import (
 	memorynodes "github.com/MemQL/Engine/component/database/memory-nodes"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/Engine/dsl"
+	"github.com/MemQL/OS/discovery"
 )
 
 //go:embed *.memql memql.toml
@@ -166,6 +168,7 @@ func (s *service) authorize(ctx context.Context, user, account string, write boo
 	}
 	accounts, err := s.engine.PersonAccounts(ctx, user)
 	if err != nil {
+		discovery.NoteReadFailure(ctx, err)
 		return zero, err
 	}
 	// Forwarded and HTTP sessions may carry a claimed role. Require the
@@ -186,6 +189,7 @@ func (s *service) authorize(ctx context.Context, user, account string, write boo
 	if a.Primary {
 		row, err := one(ctx, engineRows{s.engine}, "clientAccountById", map[string]any{"accountId": account})
 		if err != nil {
+			discovery.NoteReadFailure(ctx, err)
 			return zero, err
 		}
 		if text(row, "id") != account || text(row, "status") != "active" || text(row, "configuredAt") == "" {
@@ -195,14 +199,12 @@ func (s *service) authorize(ctx context.Context, user, account string, write boo
 	return a, nil
 }
 
-// admit authorizes the caller with fresh reads of the target account.
+// admit authorizes the caller with fresh reads of the target account. What could
+// not be read is an error of its own, and not a refusal.
 func (s *service) admit(ctx context.Context, user, account string, write bool) (context.Context, *auth.ReadFailures, memql.PersonAccount, error) {
 	ctx, failures := s.engine.OrganizationReadContext(memql.ContextWithFreshRead(ctx))
 	member, err := s.authorize(ctx, user, account, write)
-	if err == nil {
-		err = failures.Err()
-	}
-	return ctx, failures, member, err
+	return ctx, failures, member, cmp.Or(discovery.Unread(ctx, failures), err)
 }
 
 func (s *service) run(ctx context.Context, args map[string]any, op operation) ([]memorynodes.MemoryNode, error) {

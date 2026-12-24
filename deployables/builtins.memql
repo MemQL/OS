@@ -190,6 +190,7 @@ builtin deployableHealth {
   siteId string! @description("Website to read.")
   metric string! @description("Request or visitor metric to chart.")
   after string @description("Page continuation from the selected visitor period.")
+  period string @description("One period of the report: day, week, month, quarter or twelve-months. All of them when left out. A historical report has week, month and quarter only.")
 }
 
 @executor("integration.packages.section")

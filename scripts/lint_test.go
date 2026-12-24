@@ -50,6 +50,14 @@ func TestTheLintCheckCatchesWhatItIsFor(t *testing.T) {
 				"app/memql.toml": toml, "app/concepts.memql": "use pipelines.concepts.{ token }\n\n@belongsTo(cluster)\nconcept note {\n  tokenId string\n\n" +
 					"  @relationship(type=\"references\", field=\"tokenId\", target=token, direction=\"outgoing\")\n}\n"},
 			"", "OK: 2 file(s) loaded"},
+		// The engine's work domain is one its other domains lean on, so the
+		// copy keeps it under another name and the Work app's folder is
+		// checked in both tiers.
+		{"an app folder named work, a name the engine's copy gives up",
+			map[string]string{"work/memql.toml": toml, "work/concepts.memql": "@belongsTo(cluster)\nconcept token {\n  label string\n}\n",
+				"app/memql.toml": toml, "app/concepts.memql": "use work.concepts.{ token }\n\n@belongsTo(cluster)\nconcept note {\n  tokenId string\n\n" +
+					"  @relationship(type=\"references\", field=\"tokenId\", target=token, direction=\"outgoing\")\n}\n"},
+			"", "OK: 2 file(s) loaded"},
 		{"an unknown type",
 			map[string]string{"app/memql.toml": toml, "app/concepts.memql": "@belongsTo(cluster)\nconcept note {\n  title nosuchtype\n}\n"},
 			"the linter found errors", `unknown type "nosuchtype"`},

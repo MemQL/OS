@@ -32,12 +32,13 @@ copy.
 | `make owner-cli` | Builds the owner's program, `bin/memql-owner`, and beside it the `bin/os-deploy` it runs. Its [page](cmd/memql-owner/README.md) describes the commands. |
 | `make test-e7` | Runs the headless deployment proof on a disposable E7 installation. |
 | `make test-i1` | Publishes a site in each of two instances on one local cluster, checks database and owner isolation, and takes one instance down while the other serves. |
-| `make images` | Builds identity, API, sites and workbench images with the pinned Engine recipe. |
+| `make images` | Runs `make test` on the current commit, then builds identity, API, sites and workbench images from it with the pinned Engine recipe. |
 | `make publish-images` | Publishes the built images to IMAGE_REGISTRY and writes their registry digests to IMAGE_PINS. Public promotion also requires IMAGE_VERIFICATION from the cluster proof. |
 | `make test-release-images` | Tests the workbench and a fresh cluster using D8_ENGINE_PINS and D8_OS_PINS. Set D8_VERIFICATION to an absolute receipt path to record the verified digests. |
 | `make pipeline-cli` | Builds the standalone pipeline operator in `bin/os-pipeline`. Its help lists the required archive, isolated namespace, cluster, image digest and record directory. |
 | `make test-p3` | Verifies pipeline Jobs, failure records and missing-pipeline refusal on a disposable local cluster. |
-| `make nodes` | Builds the sign-in, API and general-purpose OS node programs into `bin/`. |
+| `make check-rules` | Checks the rules of this repository in seconds, without a database. |
+| `make nodes` | Checks the rules, then builds the sign-in, API and general-purpose OS node programs into `bin/`. |
 
 `make lint` builds the linter once from the engine commit the Makefile records,
 keeps it in `.cache/`, and fails on any error or warning. Before it builds, it
@@ -51,6 +52,21 @@ deleted from the copy too, and an app here declaring it fails. Its note naming
 the domains the linter's second tier left out is part of the result: those
 domains were checked by the first tier only. A `.memql` file never carries
 `@displayCard`; a test fails on it.
+
+`make check-rules` runs every test in `tests/repo` and every test in a file
+named `*_gate_test.go`, in any package, with `scripts/check-rules.sh` of the
+Engine `go.mod` pins. That script also takes `*_gates_test.go`, `gate_test.go`
+and `gates_test.go`, whatever is tested there:
+`deployables/storefront/gate_test.go` tests when a storefront is served.
+`make nodes` and the live and cluster tests build no node program until each has
+passed, and none at all when that Engine has no such script. They build it with
+that Engine and with the flags of go the checks have: of `GOFLAGS`, only `-p`
+counts. A new check of a rule is one of them by its place or its name. It uses
+no database and no network, and one that did not run counts as failed.
+`make images` runs the whole `make test` on the commit first, in a copy without
+your uncommitted changes, and builds nothing when a test fails. Each image
+carries the commit its tests passed at, in the label `io.memql.image.tested`,
+and `make publish-images` refuses an image without it.
 
 ## Rules
 
@@ -84,5 +100,6 @@ domains were checked by the first tier only. A `.memql` file never carries
    installation), are in `tests/live`, with the helpers they share and the
    checks on the apps' declarations that share those helpers; `tests/live`
    runs from the repository's root. The checks of this repository's own rules
-   are in `tests/repo`. No Go file sits at the repository root: `tests/repo`
+   are in `tests/repo` or, beside what they check, in a file named
+   `*_gate_test.go`. No Go file sits at the repository root: `tests/repo`
    fails otherwise.

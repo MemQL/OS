@@ -43,10 +43,10 @@ use identity.concepts.{ user }
 concept audience {
   ownerUserId   string!  @description("v1:identity:user.id of the person who created the audience. Kept across edits.")
   accountId     string!  @description("The v1:accounts:account the audience belongs to. It never changes.")
-  name          string!  @description("Short name for the audience, e.g. 'Beta waitlist'. Not required to be unique.")
-  description   string   @description("What this audience is and how someone lands in it.")
-  status        enum("active", "archived")  @description("'active' audiences are offered to journeys; 'archived' ones are kept for the history that names them and offered to nothing.")
-  confirmation  enum("none", "required")  @description("Required signups remain pending until the person confirms their subscription.")
+  name          string!  @description("Choose a short name, such as Product updates.")
+  description   string   @description("Describe who belongs here and how they join.")
+  status        enum("active", "archived")  @description("Only active audiences are available for new journeys. Archiving keeps their history.")
+  confirmation  enum("none", "required")  @description("Choose Required to keep new members pending until they confirm by email.")
 
   @relationship(type="parent", field="ownerUserId", target=user, direction="outgoing")
   @relationship(type="references", as="forAccount", field="accountId", target=account, direction="outgoing")

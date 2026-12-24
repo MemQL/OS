@@ -66,6 +66,21 @@ func Logger(ctx context.Context) *slog.Logger {
 	return slog.Default()
 }
 
+type referenceKey struct{}
+
+// Reference is the reference the caller is given when the operation fails with
+// err, for an operation that writes down its own failure: the Engine's if err
+// carries one (WithEngineReference), and otherwise the one of this call. It
+// cannot foresee that the caller's access ends before the reply, which then
+// gives the call's. An unrelated context has none.
+func Reference(ctx context.Context, err error) string {
+	if reference := engineReference(err); reference != "" {
+		return reference
+	}
+	reference, _ := ctx.Value(referenceKey{}).(string)
+	return reference
+}
+
 // Call runs an operation and encodes its result before releasing any bytes.
 // Bind the request to the authenticated session's access scope for protected
 // reads. Retiring that scope withholds both in-flight and buffered results.
@@ -78,6 +93,7 @@ func Call[T any](ctx context.Context, logger *slog.Logger, operation func(contex
 	}
 	local := logger.With("error_id", id)
 	ctx = context.WithValue(ctx, loggerKey{}, local)
+	ctx = context.WithValue(ctx, referenceKey{}, id)
 	var delivery *scopedDelivery
 	if scope := access.FromContext(ctx); scope != nil {
 		delivery = &scopedDelivery{scope: scope, report: sync.OnceValue(func() string {
@@ -116,10 +132,7 @@ func encode[T any](ctx context.Context, operation func(context.Context) (T, erro
 		return nil, stage, "access_changed", ""
 	}
 	if err != nil {
-		if failure, ok := err.(*engineFailure); ok {
-			return nil, stage, "error", failure.reference
-		}
-		return nil, stage, "error", ""
+		return nil, stage, "error", engineReference(err)
 	}
 	stage = "encoding"
 	data, err = json.Marshal(value)

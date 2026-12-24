@@ -126,8 +126,11 @@ func (p *provider) machine(ctx context.Context, hash, path string, b []byte) (an
 	defer cancel()
 	var id queue.Agent
 	var generation int64
-	if p.db == nil || p.db.QueryRowContext(ctx, `SELECT account,id,generation FROM fleet_device WHERE digest=$1`, hash).Scan(&id.Account, &id.ID, &generation) != nil {
+	if p.db == nil {
 		return nil, denied
+	}
+	if err := found(p.db.QueryRowContext(ctx, `SELECT account,id,generation FROM fleet_device WHERE digest=$1`, hash).Scan(&id.Account, &id.ID, &generation)); err != nil {
+		return nil, err
 	}
 	var result any
 	var incoming advertisement

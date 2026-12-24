@@ -460,7 +460,7 @@ func (w *Worker) handleSetJourneyState(ctx context.Context, args map[string]any,
 	values := map[string]any{"journeyId": id}
 	switch action {
 	case "activate":
-		if j.Status != "draft" && j.Status != "paused" {
+		if !journeyTransitionAllowed(j.Status, action) {
 			return nil, refusal("Only a draft or paused automation can be turned on.")
 		}
 		issues, err = w.journeyIssues(ctx, j.AccountID, journeyDraft{Name: j.Name, Description: j.Description, Trigger: j.Trigger, Steps: j.Steps})
@@ -480,7 +480,7 @@ func (w *Worker) handleSetJourneyState(ctx context.Context, args map[string]any,
 		}
 		values["lastError"] = ""
 	case "pause":
-		if j.Status != "active" {
+		if !journeyTransitionAllowed(j.Status, action) {
 			return nil, refusal("Only an active automation can be paused.")
 		}
 		target = "paused"
@@ -502,4 +502,16 @@ func (w *Worker) handleSetJourneyState(ctx context.Context, args map[string]any,
 // account is the journey's organization, which the permit names.
 func (w *Worker) journeyWrite(ctx context.Context, hold gateHold, mutation, account string, values map[string]any) error {
 	return w.lockedWrite(ctx, hold, mutation, str(values, "journeyId"), account, values)
+}
+
+func journeyTransitionAllowed(status, action string) bool {
+	switch action {
+	case "activate":
+		return status == "draft" || status == "paused"
+	case "pause":
+		return status == "active"
+	case "archive":
+		return status != "archived"
+	}
+	return false
 }

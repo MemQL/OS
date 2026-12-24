@@ -73,7 +73,7 @@ func TestReviewManagementLive(t *testing.T) {
 }
 
 // Exercise actual generated reads and decisions using the existing merchant.
-func checkReviewManagement(t *testing.T, ctx context.Context, db *sql.DB, site string, person func(string, map[string]any) map[string]any, operator func(string) map[string]any, refused func(string, map[string]any) bool) {
+func checkReviewManagement(t *testing.T, ctx context.Context, db *sql.DB, site string, member *livePerson, person func(string, map[string]any) map[string]any, operator func(string) map[string]any, refused func(string, map[string]any) bool) {
 	t.Helper()
 	read := func(section, id string) map[string]any {
 		args := map[string]any{"accountId": "self", "siteId": site, "section": section}
@@ -108,6 +108,7 @@ func checkReviewManagement(t *testing.T, ctx context.Context, db *sql.DB, site s
 		if !strings.Contains(fmt.Sprint(v["records"]), key) {
 			t.Fatal("missing reviewed action", key)
 		}
+		checkProjection(t, ctx, member, fm{"siteId": site, "section": section, "selection": "focus"}, v["revision"], key)
 		return map[string]any{"accountId": "self", "siteId": site, "section": section, "selection": "focus", "operation": key, "revision": v["revision"]}
 	}
 	apply := func(args map[string]any) {

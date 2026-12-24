@@ -49,6 +49,8 @@ builtin campaignSaveAudience {
   description   string
   confirmation  enum("none", "required")
   status        enum("active", "archived")
+  /// Use new for creation or the reviewed audience version for an edit.
+  expectedVersion string
 }
 
 @sdk

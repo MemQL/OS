@@ -2,7 +2,8 @@ export { firstOwnerFlow, OWNER_STEPS } from "./firstowner";
 // The host only draws the steps offered by Identity. The server owns the
 // reminder clock and rechecks both assignments at every change.
 import type { Clock, PasskeyPort, Result } from "../ports";
-import { makeFlow, noticeOf } from "./flow";
+import { makeFlow, noticeOf, type Core } from "./flow";
+import { addressNotice } from "./refusal";
 
 export interface Ownership {
   instance?: boolean;
@@ -43,7 +44,7 @@ export const OWNER_SETTINGS = [
   "waiting",
   "problem",
 ];
-export const ACCEPT_STEPS = ["checking", "new", "existing", "waiting", "accepted", "unavailable"];
+export const ACCEPT_STEPS = ["checking", "new", "existing", "waiting", "accepted", "unavailable", "account"];
 export function ownershipStep(v: Ownership) {
   if (v.pending) return "pending";
   if (v.choose) return v.managed ? "managed" : "choose";
@@ -114,8 +115,8 @@ export function ownershipFlow(clock: Clock, call: Call, passkey: PasskeyPort, in
           if (typeof answer === "string") return core.go(form, { id: answer }, values);
           if (!answer.ok) {
             const { failure } = answer;
-            if (failure.kind === "refused" && failure.code === "invitation_not_sent") return core.go(form, noticeOf("unsent", failure), values);
-            return core.go("problem");
+            const unsent = failure.kind === "refused" && failure.code === "invitation_not_sent" ? "unsent" : addressNotice(failure);
+            return unsent && action === "send" ? core.go(form, noticeOf(unsent, failure), values) : core.go("problem");
           }
           if (op === "snooze" || op === "defer") return home();
           display(answer.value);
@@ -130,6 +131,12 @@ export function ownershipFlow(clock: Clock, call: Call, passkey: PasskeyPort, in
 
 // The fragment is kept in this closure. Opening a link never accepts it.
 export function acceptOwnerFlow(clock: Clock, call: Call, passkey: PasskeyPort, proof: string, leave: () => void) {
+  /** Shows that the role was not given, and why when it is because of the person's account. */
+  const notGiven = (core: Core, answer: Result<Reply>) => {
+    const failure = answer.ok ? undefined : answer.failure;
+    const notice = failure && addressNotice(failure);
+    core.go(notice ? "account" : "unavailable", notice && noticeOf(notice, failure));
+  };
   return makeFlow(
     clock,
     "checking",
@@ -145,7 +152,7 @@ export function acceptOwnerFlow(clock: Clock, call: Call, passkey: PasskeyPort, 
           if (action === "review") {
             const v = await call({ action, proof });
             if (!live()) return;
-            if (!v.ok || !v.value.scope) return core.go("unavailable");
+            if (!v.ok || !v.value.scope) return notGiven(core, v);
             core.show({ facts: { scope: role(v.value.scope) } });
             return core.go(v.value.create ? "new" : "existing");
           }
@@ -159,7 +166,7 @@ export function acceptOwnerFlow(clock: Clock, call: Call, passkey: PasskeyPort, 
             proof = "";
             return core.go("accepted", undefined, {});
           }
-          core.go("unavailable");
+          notGiven(core, v);
         } catch {
           if (live()) core.go("unavailable");
         }

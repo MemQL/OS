@@ -106,7 +106,13 @@ func (p *provider) with(ctx context.Context, account string, fn func(*session) e
 		return unavailable
 	}
 	s.q.Sweep()
-	if err = fn(s); err != nil {
+	err = fn(s)
+	// A right that could not be read is not one that is missing, and fn may have
+	// refused for it.
+	if failed {
+		return unavailable
+	}
+	if err != nil {
 		return err
 	}
 	data, err = s.q.Snapshot()
@@ -129,6 +135,18 @@ func (p *provider) with(ctx context.Context, account string, fn func(*session) e
 		return unavailable
 	}
 	return nil
+}
+
+// found is what a lookup that ended in err comes to. What is not there is
+// refused. When the storage did not answer, nobody knows.
+func found(err error) error {
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, sql.ErrNoRows):
+		return denied
+	}
+	return unavailable
 }
 func (s *session) load(ctx context.Context, img *image) error {
 	rows, err := s.tx.QueryContext(ctx, `SELECT m.payload,p.seen FROM fleet_machine m LEFT JOIN fleet_presence p USING(account,id) WHERE m.account=$1 ORDER BY m.id`, s.account)

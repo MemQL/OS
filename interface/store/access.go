@@ -6,6 +6,7 @@ import (
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery"
 )
 
 // people is what the store asks the engine about a caller.
@@ -73,8 +74,8 @@ func member(ctx context.Context, p people, account string) (caller, error) {
 func (s *service) enter(ctx context.Context, account string) (context.Context, *auth.ReadFailures, caller, error) {
 	ctx, failures := s.people.OrganizationReadContext(memql.ContextWithFreshRead(ctx))
 	c, err := member(ctx, s.people, account)
-	if failed := failures.Err(); failed != nil {
-		return ctx, failures, caller{}, failed
+	if unread := discovery.Unread(ctx, failures); unread != nil {
+		return ctx, failures, caller{}, unread
 	}
 	return ctx, failures, c, err
 }

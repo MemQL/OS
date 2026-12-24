@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/MemQL/OS/deployables/health"
+	"github.com/MemQL/OS/discovery/offeredtest"
 	"github.com/uptrace/bun/driver/pgdriver"
 )
 
@@ -237,11 +238,19 @@ func TestHistoryLive(t *testing.T) {
  SELECT 'a','one',current_date-i,64,0,0,123,0,array_fill(1::bigint,ARRAY[64]),4,5,6,2 FROM generate_series(1,14) i`); err != nil {
 		t.Fatal(err)
 	}
+	var last string
+	if err = db.QueryRowContext(ctx, "SELECT to_char(max(day), 'DD Mon YYYY') FROM deployables_history").Scan(&last); err != nil {
+		t.Fatal(err)
+	}
+	offeredtest.Says(t, "deployableHealth.read", "updated", "or the last day of imported ones")
 	s := health.Store{DB: db}
 	for _, id := range []string{"requests", "visitors", "latency"} {
 		d, err := s.ReadHistory(ctx, "a", "one", id)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if d["updated"] != last {
+			t.Fatal("last imported day", last, "and not", d["updated"])
 		}
 		if w := d["summary"].(health.Summary).Periods[0]; len(w.Series[0].Before) != 7 || id == "visitors" && *w.Counters[0].Value != 28 {
 			t.Fatal("archive series", id)

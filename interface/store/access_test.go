@@ -3,11 +3,14 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery/discoverytest"
+	_ "github.com/MemQL/OS/discovery/reads" // opens the interface to every role
 )
 
 func TestListRefusals(t *testing.T) {
@@ -183,6 +186,20 @@ func TestAReadCutShortIsNotAnsweredForTheLookAndTheView(t *testing.T) {
 		}
 		if n := len(f.rows.seen()); n != 0 {
 			t.Errorf("%s: %d writes", name, n)
+		}
+	}
+}
+
+// Whoever may use an account's screens is let in, or is told that something could
+// not be read. They are not told that the screens are not theirs.
+func TestNoScreenIsRefusedForWhatWasNotRead(t *testing.T) {
+	for _, role := range []auth.Role{auth.RoleOwner, auth.RoleDeveloper, auth.RoleAdmin, auth.RoleWriter} {
+		s := &service{people: discoverytest.Instance(t, role, false, "")}
+		for _, account := range []string{"self", discoverytest.Client} {
+			discoverytest.NeverRefused(t, fmt.Sprintf("the screens of %s for its %s", account, role), discoverytest.CallIn(role, account, nil), func(ctx context.Context) error {
+				_, _, _, err := s.enter(ctx, "v1:accounts:account:"+account)
+				return err
+			})
 		}
 	}
 }

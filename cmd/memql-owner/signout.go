@@ -7,7 +7,6 @@ import (
 	"time"
 
 	memqlv1 "github.com/MemQL/Engine/component/grpc/gen"
-	"github.com/MemQL/Engine/sdk/go/client"
 )
 
 // sessionEnder ends every session of the person a token belongs to and says
@@ -51,11 +50,9 @@ func signOutResult(r *memqlv1.RevokeAllSessionsResult) (int, error) {
 // apiSignOut ends the sessions through the API at endpoint.
 func apiSignOut(endpoint string) sessionEnder {
 	return func(ctx context.Context, token string) (int, error) {
-		dial, cancel := context.WithTimeout(ctx, 15*time.Second)
-		defer cancel()
-		conn, err := client.Connect(dial, client.ConnectConfig{Endpoint: endpoint, Token: token})
+		conn, err := connect(ctx, endpoint, token)
 		if err != nil {
-			return 0, errors.New("could not connect to the API at " + endpoint)
+			return 0, err
 		}
 		defer conn.Close()
 		wait, stop := context.WithTimeout(ctx, 30*time.Second)

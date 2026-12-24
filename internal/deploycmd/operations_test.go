@@ -104,6 +104,40 @@ func TestCredentialAndRegistrationNeverEchoTokenOrRetargetAnExistingPackage(t *t
 	}
 }
 
+// A source credential can be revoked by the id credential printed, and the
+// command reports success only when the instance names that credential as
+// revoked.
+func TestCredentialRevokeConfirmsTheExactCredential(t *testing.T) {
+	ctx := t.Context()
+	const id = "v1:pipelines:sourceCredential:CRED"
+	// The instance may name the credential in its answer by the bare id.
+	for _, given := range []string{id, "CRED"} {
+		for _, answered := range []string{id, "CRED"} {
+			c := steps(t, requestStep{"builtin sourceCredentialRevoke", map[string]any{"credentialId": id}, []map[string]any{{"credentialId": answered, "status": "revoked"}}})
+			result, err := CredentialRevoke(ctx, c, given)
+			if err != nil || result["credentialId"] != id || result["status"] != "revoked" || len(result) != 2 {
+				t.Fatalf("revoking %q answered as %q: %v %v", given, answered, result, err)
+			}
+		}
+	}
+	for _, given := range []string{"", " CRED", "v1:pipelines:package:CRED", "a/b", "v1:pipelines:sourceCredential:"} {
+		if _, err := CredentialRevoke(ctx, steps(t), given); err == nil {
+			t.Errorf("accepted %q", given)
+		}
+	}
+	for _, row := range []map[string]any{
+		{"credentialId": "v1:pipelines:sourceCredential:OTHER", "status": "revoked"},
+		{"credentialId": "OTHER", "status": "revoked"},
+		{"credentialId": "", "status": "revoked"},
+		{"credentialId": id, "status": "active"},
+		{"credentialId": id},
+	} {
+		if _, err := CredentialRevoke(ctx, steps(t, reply("builtin sourceCredentialRevoke", row)), id); err == nil {
+			t.Errorf("reported success for %v", row)
+		}
+	}
+}
+
 func TestAnalyzeParksAndReviewsTheExactSnapshot(t *testing.T) {
 	ctx := t.Context()
 	c := steps(t, reply("query packageDeployments", nil), requestStep{"builtin packageDeploy", map[string]any{"packageId": pkgID}, []map[string]any{{"deploymentId": runID, "status": "awaiting_confirm"}}}, reply("query packageDeploymentById", parked()), reply("query sitesForPackage", site("live", refA, "")))

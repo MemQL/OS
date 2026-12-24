@@ -31,10 +31,9 @@ both.
 Each command signs in anew, and its session stays open until it expires.
 `signout` ends them all.
 
-With the Engine version this repository pins, `recovery-key` always warns that
-the old key may still work. The key it replaced is refused. But if two keys were
-ever valid at once, as after two runs at the same moment, one of them can stay
-valid.
+`recovery-key` turns off every older key of the owner. After two runs at the
+same moment, or one that ends with an error, two keys can be valid. Run it once
+more then, and only the key that it prints is.
 
 ## The passkey
 

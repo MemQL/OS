@@ -1,6 +1,7 @@
 package pipelines
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery"
 )
 
 // HostedReview stays server-side. The generated page receives only structural
@@ -158,12 +160,15 @@ func (s *Sources) recheckHosted(ctx context.Context, review HostedReview, person
 	return s.recheckTracking(ctx, review.source, review.target, person, siteID, at)
 }
 
-func (s *Sources) recheckTracking(ctx context.Context, expected SourceTracking, target HostedTarget, person, siteID string, at time.Time) error {
+// recheckTracking is that second look. What could not be read is an error of its
+// own, and not a refusal.
+func (s *Sources) recheckTracking(ctx context.Context, expected SourceTracking, target HostedTarget, person, siteID string, at time.Time) (err error) {
 	engine, ok := s.engine.(*memql.MemQLEngine)
 	if !ok || os.Getenv("MEMQL_GENERATED_CHANGES") != "on" {
 		return memql.ErrCapabilityNotHeld
 	}
 	ctx, failures := engine.OrganizationReadContext(memql.ContextWithFreshRead(ctx))
+	defer func() { err = cmp.Or(discovery.Unread(ctx, failures), err) }()
 	accounts, err := engine.PersonAccounts(ctx, person)
 	if err != nil {
 		return err
@@ -188,11 +193,14 @@ func (s *Sources) recheckTracking(ctx context.Context, expected SourceTracking, 
 	if err = s.trackingAccess(ctx, row); err != nil {
 		return err
 	}
-	site, err := s.one(ctx, "siteById", map[string]any{"siteId": siteID})
-	if err != nil || !target.currentSite(site, siteID, at) {
+	sites, err := s.query(ctx, "siteById", map[string]any{"siteId": siteID})
+	if err != nil {
+		return err
+	}
+	if len(sites) != 1 || !target.currentSite(sites[0], siteID, at) {
 		return memql.ErrRowVersionChanged
 	}
-	return failures.Err()
+	return nil
 }
 
 // A package cannot advance past an outstanding attempt. This also covers

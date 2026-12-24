@@ -12,6 +12,7 @@ import (
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/deployables/siteaccess"
+	"github.com/MemQL/OS/discovery"
 )
 
 type accessReader struct {
@@ -94,6 +95,7 @@ func (r inventoryReader) accessPage(ctx context.Context, v *operationPage, site 
 		return empty()
 	}
 	state, err := a.list(ctx, policy)
+	discovery.NoteReadFailure(ctx, err)
 	if err != nil {
 		return nil, inventoryDenied
 	}

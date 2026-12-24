@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"strings"
-	"time"
 
 	"github.com/MemQL/Engine/component/language/parser"
 	"github.com/MemQL/Engine/sdk/go/client"
@@ -49,11 +48,9 @@ func authorizeBrowser(ctx context.Context, call namedCaller, domain, siteID, hos
 
 // apiCaller connects to the API's gRPC address as the signed-in owner.
 func apiCaller(ctx context.Context, endpoint, token string) (namedCaller, func(), error) {
-	dial, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	conn, err := client.Connect(dial, client.ConnectConfig{Endpoint: endpoint, Token: token})
+	conn, err := connect(ctx, endpoint, token)
 	if err != nil {
-		return nil, nil, errors.New("could not connect to the API at " + endpoint)
+		return nil, nil, err
 	}
 	queries := client.NewQueryClient(conn.Dispatcher())
 	call := func(ctx context.Context, name, text string) ([]map[string]any, error) {

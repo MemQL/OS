@@ -131,6 +131,36 @@
           "weight": "quiet"
         }
       ]
+    },
+    {
+      "id": "account",
+      "title": "Unable to accept ownership",
+      "actions": [
+        {
+          "id": "review",
+          "label": "Try again",
+          "does": "review",
+          "weight": "primary"
+        },
+        {
+          "id": "leave",
+          "label": "Return to sign-in",
+          "does": "leave",
+          "weight": "quiet"
+        }
+      ],
+      "notices": [
+        {
+          "id": "account-suspended",
+          "tone": "problem",
+          "text": "Your account is suspended. Ask an administrator to let you back in, then try again."
+        },
+        {
+          "id": "address-in-use",
+          "tone": "problem",
+          "text": "There is an account with your address already. Ask an administrator to help you sign in to it."
+        }
+      ]
     }
   ]
 }

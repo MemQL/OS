@@ -22,6 +22,7 @@ import (
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/deployables/shopper"
 	"github.com/MemQL/OS/deployables/sites"
+	"github.com/MemQL/OS/discovery/discoverytest"
 )
 
 const sandboxHost = "test--sample.example.test"
@@ -70,6 +71,114 @@ func TestSandboxNeedsThePersonAndTheirCurrentAccountRole(t *testing.T) {
 	}
 	if sandboxMember(nil, "self") || sandboxMember([]memql.PersonAccount{{AccountID: "self", Role: "owner"}}, "v1:other:account:self") {
 		t.Fatal("invalid or no account")
+	}
+}
+
+// foundSite is a site as the sandbox finds it, by its id and by its host name.
+type foundSite app.Row
+
+func (s foundSite) Get(context.Context, string, string) (app.Row, bool, error) {
+	return app.Row(s), true, nil
+}
+func (s foundSite) Holder(context.Context, string) (string, bool, error) { return s.ID, true, nil }
+
+// A browser gets its ticket to a site's sandbox from a person with a place in
+// the site's account, in a session of their own that still stands, and with the
+// role that their sign-in read for them.
+func TestSandboxTicketNeedsAPersonOfTheSitesAccount(t *testing.T) {
+	type claims = map[string]any
+	session := func(id string, revokedAt any) discoverytest.Row {
+		return discoverytest.Row{Kind: "v1:identity:authSession", ID: id, Fields: map[string]any{
+			"userId": theOwner, "expiresAt": time.Now().Add(time.Hour), "revokedAt": revokedAt,
+		}}
+	}
+	engine := discoverytest.Instance(t, auth.RoleOwner, false, "", session("s1", nil), session("ended", time.Now()))
+	own := func(c claims) context.Context { return signedIn(t, ownersCall(c), engine) }
+	for what, tc := range map[string]struct {
+		caller  context.Context
+		account string // the site's
+		want    error
+	}{
+		"a person of the site's account":       {own(claims{"sid": "s1"}), "self", nil},
+		"a person with no place in it":         {own(claims{"sid": "s1"}), "other", sandboxDenied},
+		"a role that their sign-in never read": {ownersCall(claims{"sid": "s1"}), "self", sandboxDenied},
+		"a token that names no session":        {own(nil), "self", sandboxDenied},
+		"a revocation epoch that is no number": {own(claims{"sid": "s1", "revocation_epoch": "1"}), "self", sandboxDenied},
+		"a session that was ended":             {own(claims{"sid": "ended"}), "self", verifier.ErrSessionRevoked},
+	} {
+		site := sandboxRow()
+		site.Fields["accountId"] = "v1:accounts:account:" + tc.account
+		p := &sitePreview{engine: engine, reader: foundSite(site), names: foundSite(site), identity: &identity.Store{Engine: engine, Logger: engine.Logger}}
+		challenge := sandboxSecret()
+		args := map[string]any{"siteId": sandboxAlias(sandboxHost, challenge), "hostname": sandboxHost, "challenge": challenge}
+		if _, err := p.authorize(tc.caller, args, 0); !errors.Is(err, tc.want) {
+			t.Errorf("%s: %s, want %v", what, cut(fmt.Sprint(err)), tc.want)
+		}
+	}
+}
+
+// Behind a browser there is a person. When the browser hands in its ticket, and
+// at every request with its pass, the sandbox reads the grant, the person's
+// place in the site's account and their session anew, whatever it answered
+// before.
+func TestSandboxAsksAnewAtEveryRequest(t *testing.T) {
+	site, _ := sandboxTargetFor(sandboxRow())
+	challenge, secret := sandboxSecret(), sandboxSecret()
+	now := time.Now()
+	person := map[string]any{"active": true, "role": auth.RoleOwner}
+	session := map[string]any{"userId": theOwner, "expiresAt": now.Add(time.Hour)}
+	grant := map[string]any{
+		"ownerUserId": theOwner, "identitySessionId": "s1", "identityEpoch": 0,
+		"siteId": site.site, "accountId": site.account, "candidateRef": site.candidate, "previewStoreId": site.store,
+		"issuedAt": now, "expiresAt": now.Add(sandboxLifetime),
+	}
+	engine := discoverytest.Instance(t, auth.RoleOwner, false, "",
+		discoverytest.Row{Kind: "v1:identity:user", ID: discoverytest.Person, Fields: person},
+		discoverytest.Row{Kind: "v1:identity:authSession", ID: "s1", Fields: session},
+		discoverytest.Row{Kind: sandboxGrant, ID: "g1", Fields: grant})
+	p := &sitePreview{engine: engine, identity: &identity.Store{Engine: engine, Logger: engine.Logger}}
+	// The stand-in reads a record each time it is asked for it, so each case
+	// changes one field while the instance runs.
+	for _, tc := range []struct {
+		what   string
+		record map[string]any
+		field  string
+		value  any
+		want   error
+	}{
+		{"a person of the site's account", person, "role", auth.RoleOwner, nil},
+		{"they may only look there now", person, "role", discoverytest.Viewer, sandboxDenied},
+		{"their session was ended", session, "revokedAt", now, verifier.ErrSessionRevoked},
+		{"their session has run out", session, "expiresAt", now, verifier.ErrSessionUnknown},
+		{"the grant is for another site", grant, "siteId", "other", sandboxDenied},
+		{"the grant is for another secret", grant, "tokenHash", "other", sandboxDenied},
+	} {
+		// A ticket has not been seen yet, and is handed in for the secret of a pass.
+		for with, replacement := range map[string]string{"a ticket": sandboxSecret(), "a pass": ""} {
+			grant["tokenHash"], grant["lastSeenAt"] = site.digest(challenge, secret, replacement != ""), nil
+			if replacement == "" {
+				grant["lastSeenAt"] = now
+			}
+			before := tc.record[tc.field]
+			tc.record[tc.field] = tc.value
+			if _, err := p.admit(t.Context(), site, challenge, secret, replacement); !errors.Is(err, tc.want) {
+				t.Errorf("%s, with %s: %s, want %v", tc.what, with, cut(fmt.Sprint(err)), tc.want)
+			}
+			tc.record[tc.field] = before
+		}
+	}
+	// Another browser uses the ticket while the sandbox asks about the session.
+	grant["tokenHash"], grant["lastSeenAt"] = site.digest(challenge, secret, true), nil
+	session["revokedAt"] = discoverytest.WhenRead(func() { grant["lastSeenAt"] = now })
+	if _, err := p.admit(t.Context(), site, challenge, secret, sandboxSecret()); !errors.Is(err, sandboxDenied) {
+		t.Errorf("a ticket that another browser was quicker with: %s, want %v", cut(fmt.Sprint(err)), sandboxDenied)
+	}
+	// The pass runs out while the sandbox asks about the session.
+	soon := time.Now().Add(300 * time.Millisecond)
+	grant["tokenHash"], grant["lastSeenAt"], grant["expiresAt"] = site.digest(challenge, secret, false), now, soon
+	session["revokedAt"] = discoverytest.WhenRead(func() { time.Sleep(time.Until(soon)) })
+	if _, err := p.admit(t.Context(), site, challenge, secret, ""); !errors.Is(err, sandboxDenied) {
+		t.Errorf("a pass that ran out meanwhile: %s, want %v", cut(fmt.Sprint(err)), sandboxDenied)
 	}
 }
 

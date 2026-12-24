@@ -549,6 +549,12 @@ func TestEnrolmentCodes(t *testing.T) {
 	refusal(t, registerBegin(s, s.IssueEnrolment("used")), http.StatusConflict, "enrolment_already_used")
 	refusal(t, registerBegin(s, s.IssueEnrolment("revoked")), http.StatusForbidden, "enrolment_revoked")
 	refusal(t, registerBegin(s, "garbage"), http.StatusUnauthorized, "enrolment_invalid")
+	refusal(t, registerBegin(s, s.IssueEnrolment("inactive")), http.StatusForbidden, "account_not_active")
+	unchecked := registerBegin(s, s.IssueEnrolment("unchecked"))
+	refusal(t, unchecked, http.StatusServiceUnavailable, "account_check_unavailable")
+	if got := unchecked.Header.Get("Retry-After"); got != "1" {
+		t.Errorf("Retry-After %q of an account that could not be checked, want 1", got)
+	}
 	refusal(t, registerFinish(t, s, s.IssueEnrolment("valid"), "k1"), http.StatusConflict, "duplicate_credential")
 
 	refusal(t, do(s, req{path: "/auth/webauthn/register/begin", authorization: "Enrolment ", body: `{"label": "Laptop"}`}),

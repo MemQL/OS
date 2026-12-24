@@ -21,6 +21,7 @@ import (
 	"github.com/MemQL/Engine/component/identity"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/Engine/dsl"
+	"github.com/MemQL/OS/discovery"
 	"github.com/MemQL/OS/fleet/queue"
 )
 
@@ -124,11 +125,17 @@ func (p *provider) actor(ctx context.Context) (queue.Actor, error) {
 	if ac, ok := auth.AccessFromContext(ctx); ok && ac != nil && ac.Synthetic && auth.IsSystemActorId(ac.UserId) {
 		return queue.Actor{System: true, Account: "self"}, nil
 	}
-	id, err := auth.RequirePersonSession(ctx)
+	id, _, err := discovery.Caller(ctx)
 	if err != nil || p.engine == nil || auth.IsRoleTestContext(ctx) {
 		return queue.Actor{}, denied
 	}
-	account := p.engine.CallAccount(ctx)
+	asked, failures := auth.ContextWithReadFailures(ctx)
+	account := p.engine.CallAccount(asked)
+	if err := failures.Err(); err != nil {
+		// A catalogue question asking who calls hears this failure too.
+		discovery.NoteReadFailure(ctx, err)
+		return queue.Actor{}, unavailable
+	}
 	if account == "" {
 		return queue.Actor{}, denied
 	}
@@ -153,7 +160,7 @@ func (p *provider) authority(ctx context.Context, a queue.Actor) (queue.Access, 
 		}
 	}
 	if role == "" || !e.MayAccessAccountContent(ctx, a.Account) {
-		return queue.Access{}, failures.Err()
+		return queue.Access{}, discovery.Unread(ctx, failures)
 	}
 	// Use an explicit decision for every verb. Never let a role default
 	// override a denial returned by the account hierarchy.
@@ -167,7 +174,7 @@ func (p *provider) authority(ctx context.Context, a queue.Actor) (queue.Access, 
 			access.Groups = append(access.Groups, memql.BareShortId(g.ID))
 		}
 	}
-	return access, failures.Err()
+	return access, discovery.Unread(ctx, failures)
 }
 func decode(v any, out any) bool {
 	b, err := json.Marshal(v)
@@ -195,13 +202,19 @@ func publicSettings(s queue.Settings) map[string]any {
 }
 
 func (p *provider) run(ctx context.Context, name string, args map[string]any) ([]memorynodes.MemoryNode, error) {
-	allowed := map[string][]string{"rename": {"id", "name"}, "pause": {"id", "paused"}, "revoke": {"id"}, "manageRevoke": {"id"}, "private": {"id"}, "share": {"id", "share"}, "ask": {"request"}, "settings": {"models", "limits"}, "collect": {"ticket"}, "cancel": {"ticket"}}
+	if _, err := discovery.Admit(ctx, p.engine, "fleet", name); err != nil {
+		return nil, err
+	}
+	allowed := map[string][]string{"rename": {"id", "name", "expectedVersion"}, "pause": {"id", "paused"}, "revoke": {"id"}, "manageRevoke": {"id"}, "private": {"id"}, "share": {"id", "share"}, "ask": {"request"}, "settings": {"models", "limits"}, "collect": {"ticket"}, "cancel": {"ticket"}}
 	for k := range args {
 		if !slices.Contains(allowed[name], k) {
 			return nil, memql.ErrInvalidArgument
 		}
 	}
 	a, err := p.actor(ctx)
+	if errors.Is(err, unavailable) {
+		return nil, err
+	}
 	area, known := operations[name]
 	if p.db == nil || err != nil || !known || a.System {
 		return nil, memql.ErrCapabilityNotHeld
@@ -224,11 +237,17 @@ func (p *provider) run(ctx context.Context, name string, args map[string]any) ([
 			result = map[string]any{"code": code}
 			return e
 		case "rename":
-			ok = q.Rename(a, id, value("name"))
+			if _, provided := args["expectedVersion"]; provided && value("expectedVersion") == "" {
+				return memql.ErrInvalidArgument
+			}
+			ok = q.RenameReviewed(a, id, value("name"), value("expectedVersion"))
 		case "pause":
 			paused, valid := args["paused"].(bool)
+			changes := q.Enabled(id) == paused
 			ok = valid && q.Pause(a, id, paused)
-			if ok {
+			// This ends the machine's open request for work, and a machine that
+			// is turned away asks again only minutes later.
+			if ok && changes {
 				_, e := s.tx.ExecContext(ctx, "UPDATE fleet_device SET generation=generation+1 WHERE account=$1 AND id=$2", a.Account, id.ID)
 				if e != nil {
 					return unavailable
@@ -325,10 +344,17 @@ func (p *provider) run(ctx context.Context, name string, args map[string]any) ([
 
 var sizes = map[string]queue.Size{"small": queue.Small, "medium": queue.Medium, "large": queue.Large}
 
+// call serves the other apps of this node, which ask in Go and name no method
+// that Fleet could offer. So an assistant is refused here. Whom else to refuse
+// is left to actor: the cluster asks as well, and Caller refuses it.
 func (p *provider) call(ctx context.Context, fn func(*Service) ([]byte, error), notify bool) ([]byte, error) {
+	_, viaAssistant, _ := discovery.Caller(ctx)
+	if viaAssistant {
+		return nil, denied
+	}
 	a, err := p.actor(ctx)
 	if err != nil {
-		return nil, denied
+		return nil, err
 	}
 	var result []byte
 	err = p.with(ctx, a.Account, func(s *session) error {

@@ -165,6 +165,7 @@ func TestWholesaleIntakeLive(t *testing.T) {
 	// it, and the instance holds it with the owner and the account canonical,
 	// the store and the site bare.
 	openStore(liveStore, true)
+	checkWorkflows(t, ctx, owner, fm{"app": "wholesale", "recordId": memql.BareShortId(liveStore)}, "wholesale.intake", "!wholesale.reveal")
 	const first = "buyer@example.test"
 	if a := post(host, application(first)); a.code != http.StatusSeeOther || a.header.Get("Location") != thanks {
 		t.Fatalf("step 1: the first post answered %d to %q (%q): the site owner's borrowed authority did not write the "+
@@ -206,6 +207,24 @@ func TestWholesaleIntakeLive(t *testing.T) {
 		t.Fatal("unsafe review queue")
 	}
 	review["selection"] = queue[0].(map[string]any)["id"]
+	discoveryTarget := func(a map[string]any) map[string]any {
+		target := map[string]any{"app": "deployables", "recordId": siteID, "section": a["section"]}
+		if id, ok := a["selection"]; ok {
+			target["selection"] = id
+		}
+		return target
+	}
+	available := func(p *livePerson, a map[string]any) string {
+		t.Helper()
+		raw := discoveryRead(t, ctx, p, "appForMe", discoveryTarget(a))
+		if strings.Contains(raw, "Example feedback") || strings.Contains(raw, "Private feedback") || strings.Contains(raw, first) {
+			t.Fatal("record values in discovery")
+		}
+		return raw
+	}
+	if strings.Contains(available(owner, review), "deployableChange.") {
+		t.Error("cluster operator inherited merchant decision")
+	}
 	if records := generated("deployableSection", review)["records"].([]any); len(records) != 0 {
 		t.Fatal("cluster operator offered a decision")
 	}
@@ -275,6 +294,10 @@ func TestWholesaleIntakeLive(t *testing.T) {
 	published(false)
 	mod := func(action string) {
 		panel := person("deployableSection", item)
+		got := available(member, item)
+		if !strings.Contains(got, "deployableChange."+action) || !strings.Contains(got, fmt.Sprint(panel["revision"])) {
+			t.Errorf("missing review action %s", action)
+		}
 		if !strings.Contains(fmt.Sprint(panel["subject"]), "Example feedback") || strings.Contains(fmt.Sprint(panel["subject"]), "Reader") {
 			t.Fatal("confirmation context")
 		}
@@ -440,7 +463,7 @@ func TestWholesaleIntakeLive(t *testing.T) {
 	if _, err := member.queries.ExecuteNamed(ctx, "deployableSection", call(t, "builtin deployableSection", drift)); err == nil {
 		t.Fatal("stale review task anchor")
 	}
-	checkReviewManagement(t, ctx, db, siteID, person, sections, func(op string, args map[string]any) bool {
+	checkReviewManagement(t, ctx, db, siteID, member, person, sections, func(op string, args map[string]any) bool {
 		_, err := member.queries.ExecuteNamed(ctx, op, call(t, "builtin "+op, args))
 		return err != nil
 	})
@@ -448,6 +471,10 @@ func TestWholesaleIntakeLive(t *testing.T) {
 	t.Run("buyer review link", func(t *testing.T) { checkReviewLinks(t, ctx, db, public, host, person) })
 	decide := func(action string) {
 		page := person("deployableSection", review)
+		got := available(member, review)
+		if !strings.Contains(got, "deployableChange."+action) || !strings.Contains(got, fmt.Sprint(page["revision"])) {
+			t.Errorf("missing decision %s", action)
+		}
 		if !strings.Contains(fmt.Sprint(page["records"]), action) {
 			t.Fatal("decision unavailable", action)
 		}
@@ -469,6 +496,24 @@ func TestWholesaleIntakeLive(t *testing.T) {
 	for _, section := range []string{"accessPending", "wholesaleWork", "reviewWork"} {
 		if _, err := owner.queries.ExecuteNamed(ctx, "deployableSection", call(t, "builtin deployableSection", map[string]any{"accountId": "self", "siteId": siteID, "section": section})); err == nil {
 			t.Fatal("operator received merchant queue", section)
+		}
+	}
+	for _, who := range []*livePerson{member, owner} {
+		target := fm{"app": "deployables", "recordId": siteID, "section": "applications"}
+		raw := discoveryRead(t, ctx, who, "appForMe", target)
+		if strings.Contains(raw, "searchKey") || strings.Contains(raw, first) || strings.Contains(raw, `"name":"stage"`) != (who == member) {
+			t.Error("private filter or unscoped merchant stages")
+		}
+		if who == member {
+			for _, state := range []string{"ready", "approved", "rejected", "revoked"} {
+				if !strings.Contains(raw, "\""+state+"\"") {
+					t.Error("missing merchant filter", state)
+				}
+			}
+			target["selection"] = review["selection"]
+			if strings.Contains(discoveryRead(t, ctx, who, "appForMe", target), `"name":"stage"`) {
+				t.Error("stage filter on detail")
+			}
 		}
 	}
 	checkStage := func(stage string, n int) {
@@ -516,17 +561,51 @@ func TestWholesaleIntakeLive(t *testing.T) {
 	decide("removalVerified")
 	accessQueue("accessPending", 0)
 	accessQueue("accessFailed", 0)
+	if strings.Contains(available(member, review), "deployableChange.") {
+		t.Error("decision offered on terminal state")
+	}
 	if page := person("deployableSection", review); len(page["records"].([]any)) != 0 || !strings.Contains(fmt.Sprint(page["facts"]), "Revoked") {
 		t.Fatal("missing terminal decision")
 	}
 
+	// An approver also needs current publishing authority. Losing the
+	// grant after a review invalidates the existing confirmation.
+	displayScope := fm{"accountId": "self", "siteId": siteID, "section": "reviewSettings"}
+	canHide := func() bool { return strings.Contains(available(member, displayScope), "deployableChange.hideReviews") }
+	if canHide() || strings.Contains(available(owner, displayScope), "deployableChange.hideReviews") {
+		t.Fatal("unapproved review controls")
+	}
+	publish := generated("grantSet", fm{"subjectKind": "user", "subjectId": "user-one", "verb": "execute", "resourceType": "app:deployables/publish", "effect": "allow"})
+	if publish["ok"] != true {
+		t.Fatal("publish grant refused")
+	}
+	current := person("deployableSection", displayScope)
+	checkProjection(t, ctx, member, displayScope, current["revision"], "hideReviews")
+	if generated("grantRevoke", fm{"grantId": publish["grantId"]})["ok"] != true || canHide() {
+		t.Fatal("stale review display authority")
+	}
+	displayScope["operation"], displayScope["revision"] = "hideReviews", current["revision"]
+	if _, e := member.queries.ExecuteNamed(ctx, "deployableChange", call(t, "builtin deployableChange", displayScope)); e == nil {
+		t.Fatal("revoked display change")
+	}
 	t.Run("review privacy", func(t *testing.T) {
-		checkReviewPrivacy(t, ctx, db, siteID, person, generated, func(args map[string]any) bool {
+		// Discovery describes export and erasure exactly where the planner offers them.
+		described := func(op string, args map[string]any) map[string]any {
+			v := person(op, args)
+			for _, key := range []string{"exportReviews", "eraseReviewer"} {
+				if op == "deployableSection" && strings.Contains(fmt.Sprint(v["records"]), key) {
+					checkProjection(t, ctx, member, args, v["revision"], key)
+				}
+			}
+			return v
+		}
+		checkReviewPrivacy(t, ctx, db, siteID, described, generated, func(args map[string]any) bool {
 			_, e := member.queries.ExecuteNamed(ctx, "deployableChange", call(t, "builtin deployableChange", args))
 			return e != nil
 		})
 	})
 	owner.mustRows(t, ctx, "groupMemberRemove", call(t, "builtin groupMemberRemove", membership))
+	discoveryDenied(t, ctx, member, "appForMe", discoveryTarget(review))
 	if _, e := member.queries.ExecuteNamed(ctx, "deployableSection", call(t, "builtin deployableSection", item)); e == nil {
 		t.Fatal("revoked moderator")
 	}
@@ -685,6 +764,22 @@ func TestWholesaleIntakeLive(t *testing.T) {
 		}
 	}
 	stored = previewed
+	// A store can keep its records after its site moves. Stop offering
+	// tasks against a detached store while keeping its history intact.
+	previewTarget := fm{"app": "wholesale", "recordType": "store", "recordId": memql.BareShortId(previewStore)}
+	verifyBound := func(bound bool) {
+		offer := discoveryRead(t, ctx, owner, "appForMe", previewTarget)
+		for _, op := range []string{"applicationsForStore", "wholesaleSettingsById", "wholesale.intake"} {
+			if strings.Contains(offer, op) != bound {
+				t.Errorf("%s did not follow the current store binding (%v)", op, bound)
+			}
+		}
+	}
+	verifyBound(true)
+	mutate("updateSitePreviewBinding", fm{"siteId": siteID})
+	verifyBound(false)
+	mutate("updateSitePreviewBinding", fm{"siteId": siteID, "storeId": previewStore})
+	verifyBound(true)
 	t.Logf("step 5: on the sandbox, before its store is set up the post is 303 to %s; once open it is 303 to %s, written for %s", closed, thanks, previewStore)
 
 	// 6. Every way around the form is refused and writes nothing: the builtin
@@ -852,6 +947,14 @@ func TestWholesaleIntakeLive(t *testing.T) {
 	}
 	if _, ok := ownRead[0]["sealedDetails"]; ok {
 		t.Fatal("step 10: the owner's read of the application carries its ciphertext")
+	}
+	protectedApp := fm{"app": "wholesale", "recordType": "application", "recordId": memql.BareShortId(fieldsID)}
+	ownOffer := discoveryRead(t, ctx, owner, "appForMe", protectedApp)
+	if !strings.Contains(ownOffer, "wholesale.reveal") || strings.Contains(ownOffer, taxID) || strings.Contains(ownOffer, "taxId") || strings.Contains(ownOffer, "sealedFingerprints") || strings.Contains(ownOffer, "wholesaleRevealApplicationField") {
+		t.Error("audited field review missing or disclosed field material")
+	}
+	if strings.Contains(discoveryRead(t, ctx, developer, "myApps", nil), `"id":"wholesale"`) && strings.Contains(discoveryRead(t, ctx, developer, "appForMe", protectedApp), "wholesale.reveal") {
+		t.Error("developer inherited reveal offer")
 	}
 	revealed := owner.mustRows(t, ctx, "wholesaleRevealApplicationField", call(t, "builtin wholesaleRevealApplicationField",
 		map[string]any{"applicationId": fieldsID, "field": "taxId"}))

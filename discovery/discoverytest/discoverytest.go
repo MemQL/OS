@@ -1,0 +1,311 @@
+// Package discoverytest is an instance for tests that ask the real catalogue
+// what a person, or their assistant, is told: the engine with its DSL over a
+// stand-in for the database. Only tests import it.
+package discoverytest
+
+import (
+	"context"
+	"database/sql"
+	"database/sql/driver"
+	"encoding/json"
+	"errors"
+	"io"
+	"io/fs"
+	"log/slog"
+	"regexp"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/MemQL/Engine/component/auth"
+	nodes "github.com/MemQL/Engine/component/database/memory-nodes"
+	"github.com/MemQL/Engine/component/language/ast"
+	"github.com/MemQL/Engine/component/language/parser"
+	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/Engine/dsl"
+	"github.com/uptrace/bun"
+	"github.com/uptrace/bun/dialect/pgdialect"
+)
+
+// Person is the bare id of the instance's one person, and Client the bare id of
+// its client account. The instance's own account is "self".
+const (
+	Person = "u1"
+	Client = "c1"
+)
+
+// Viewer is the role that may only look.
+const Viewer = auth.Role("viewer")
+
+// Row is a record of the instance: its kind, its bare id and its fields.
+type Row struct {
+	Kind, ID string
+	Fields   map[string]any
+}
+
+// WhenRead is a field without a value. It is called each time its record is
+// read, so that something can happen between two questions.
+type WhenRead func()
+
+func (f WhenRead) MarshalJSON() ([]byte, error) {
+	f()
+	return []byte("null"), nil
+}
+
+// onePerson is a database of the instance's account, one client account and one
+// person who is in both. The engine asks for rows by their kind, by their id or
+// by both, and of the rest of its conditions nothing is judged here. When it asks
+// whose an address is, it gets everybody's and compares them itself.
+type onePerson struct {
+	rows []Row
+	// ownership is the stored state of who owns the instance, or "" when the
+	// database cannot give it.
+	ownership string
+}
+
+func (d onePerson) Connect(context.Context) (driver.Conn, error) { return d, nil }
+func (onePerson) Driver() driver.Driver                          { return nil }
+func (d onePerson) Prepare(query string) (driver.Stmt, error)    { return rowQuery{d, query}, nil }
+func (onePerson) Close() error                                   { return nil }
+func (onePerson) Begin() (driver.Tx, error)                      { return noWrites{}, nil }
+
+type noWrites struct{}
+
+func (noWrites) Commit() error   { return nil }
+func (noWrites) Rollback() error { return nil }
+
+type rowQuery struct {
+	onePerson
+	query string
+}
+
+var (
+	columnAsked = regexp.MustCompile(`"mn"\."(\w+)"`)
+	kindAsked   = regexp.MustCompile(`concept"? (?:=|IN) \(?'([^']+)'`)
+	idsAsked    = regexp.MustCompile(`\b(?:id IN|id = ANY|memql_latest_node)\s*\(([^)]*)\)`)
+)
+
+func (rowQuery) NumInput() int { return -1 }
+
+// Exec takes the lock that a read of ownership asks for.
+func (rowQuery) Exec([]driver.Value) (driver.Result, error) { return driver.RowsAffected(0), nil }
+
+// QueryContext answers a query, unless this read of the call is to fail.
+func (q rowQuery) QueryContext(ctx context.Context, _ []driver.NamedValue) (driver.Rows, error) {
+	if fails, ok := ctx.Value(readKey{}).(func() error); ok {
+		if err := fails(); err != nil {
+			return nil, err
+		}
+	}
+	return q.Query(nil)
+}
+
+func (q rowQuery) Query([]driver.Value) (driver.Rows, error) {
+	if strings.Contains(q.query, "FROM identity_ownership") {
+		if q.ownership == "" {
+			return nil, errors.New("the ownership state is gone")
+		}
+		return &fakeRows{[]string{"state"}, [][]driver.Value{{[]byte(q.ownership)}}}, nil
+	}
+	rows := &fakeRows{}
+	asked, _, _ := strings.Cut(q.query, " FROM ")
+	if strings.Contains(asked, " AS address") {
+		rows.columns = []string{"id", "address", "active", "suspended"}
+		for _, row := range q.rows {
+			if address, ok := row.Fields["primaryEmail"].(string); ok && row.Kind == "v1:identity:user" {
+				rows.left = append(rows.left, []driver.Value{row.Kind + ":" + row.ID, address, row.Fields["active"] == true, row.Fields["suspendedAt"] != nil})
+			}
+		}
+		return rows, nil
+	}
+	for _, column := range columnAsked.FindAllStringSubmatch(asked, -1) {
+		rows.columns = append(rows.columns, column[1])
+	}
+	if rows.columns == nil {
+		rows.columns = []string{"id", "createdAt", "createdBy", "concept", "type", "schema", "payload", "metadata", "provenance"}
+	}
+	kind, ids := kindAsked.FindStringSubmatch(q.query), idsAsked.FindStringSubmatch(q.query)
+	if kind == nil && ids == nil {
+		return rows, nil
+	}
+	for _, row := range q.rows {
+		id := row.Kind + ":" + row.ID
+		if kind != nil && kind[1] != row.Kind || ids != nil && !strings.Contains(strings.ReplaceAll(ids[1], `"`, "'"), "'"+id+"'") {
+			continue
+		}
+		payload, err := json.Marshal(row.Fields)
+		if err != nil {
+			return nil, err
+		}
+		all := map[string]driver.Value{"id": id, "createdAt": time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), "createdBy": "test", "concept": row.Kind, "type": "object",
+			"schema": []byte("{}"), "payload": payload, "metadata": []byte("{}"), "provenance": []byte(`{"kind":"system","name":"test"}`)}
+		var values []driver.Value
+		for _, column := range rows.columns {
+			values = append(values, all[column])
+		}
+		rows.left = append(rows.left, values)
+	}
+	return rows, nil
+}
+
+type fakeRows struct {
+	columns []string
+	left    [][]driver.Value
+}
+
+func (r *fakeRows) Columns() []string { return r.columns }
+func (*fakeRows) Close() error        { return nil }
+func (r *fakeRows) Next(out []driver.Value) error {
+	if len(r.left) == 0 {
+		return io.EOF
+	}
+	copy(out, r.left[0])
+	r.left = r.left[1:]
+	return nil
+}
+
+// Instance loads the engine over an instance whose one person has role. The
+// roles there are, and what each may do, are those every instance starts with.
+// With split the two owner roles are kept apart, so that the person has
+// something to do about ownership. ownership is the stored state of that, or
+// "" when the database cannot give it. more are further records of the instance,
+// each in the place of the one that has its kind and id.
+func Instance(t *testing.T, role auth.Role, split bool, ownership string, more ...Row) *memql.MemQLEngine {
+	t.Helper()
+	t.Setenv("MEMQL_DATABASE_DSN", "")
+	t.Setenv("MEMQL_DSL_PATH", "")
+	t.Setenv("MEMQL_DSL_ALLOW_SKIPS", "")
+	const user = "v1:identity:user:" + Person
+	var rows []Row
+	add := func(kind, id string, fields map[string]any) {
+		rows = append(slices.DeleteFunc(rows, func(r Row) bool { return r.Kind == kind && r.ID == id }), Row{kind, id, fields})
+	}
+	add("v1:identity:user", Person, map[string]any{"role": role, "active": true, "displayName": "A Person", "primaryEmail": "person@example.test"})
+	source, err := fs.ReadFile(dsl.Tree(), "rbac/seeds.memql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	seeds, err := parser.ParseFile(string(source))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, definition := range seeds.Definitions {
+		seed, ok := definition.(*parser.SeedDecl)
+		if !ok {
+			continue
+		}
+		fields := map[string]any{}
+		for name, v := range seed.Body.Fields {
+			fields[name] = map[ast.SeedValueKind]any{ast.SeedValueString: v.String, ast.SeedValueInt: v.Int, ast.SeedValueBool: v.Bool, ast.SeedValueStringArray: v.StringArray}[v.Kind]
+		}
+		add("v1:rbac:"+seed.SignatureConcept, seed.Name, fields)
+		// The domain discovery opens the interface to every role. Its package
+		// imports the catalogue, whose own tests use this one, so it is not
+		// linked here.
+		if seed.SignatureConcept == "role" {
+			add("v1:rbac:capability", seed.Name+"-app", map[string]any{"roleSlug": fields["slug"], "verb": "read", "resourceType": "app:interface"})
+		}
+	}
+	for _, account := range []string{"self", Client} {
+		add("v1:accounts:account", account, map[string]any{"name": account, "status": "active", "ownerUserId": user,
+			"separateOwnership": split && account == "self", "allowedApps": []string{"app:interface"}})
+		add("v1:identity:group", "acct-"+account, map[string]any{"name": account, "kind": "account", "accountId": account, "status": "active"})
+		add("v1:identity:groupMembership", "acct-"+account+"-"+Person, map[string]any{"groupId": "acct-" + account, "userId": user, "status": "active", "accountId": account})
+	}
+	for _, row := range more {
+		add(row.Kind, row.ID, row.Fields)
+	}
+	db := bun.NewDB(sql.OpenDB(onePerson{rows: rows, ownership: ownership}), pgdialect.New())
+	t.Cleanup(func() { db.Close() })
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	if _, skips, err := memql.LoadUnifiedConceptsWithSkips(logger); err != nil || len(skips) > 0 {
+		t.Fatal("the DSL", err, skips)
+	}
+	e, err := memql.New(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.Logger = logger
+	if err := e.Init(nodes.DefaultRegistry()); err != nil {
+		t.Fatal(err)
+	}
+	// What a node does as it starts: it reads what each role may do.
+	grants, members := auth.InstalledGrantSource(), auth.InstalledMembershipSource()
+	if err := e.ReloadCapabilityCatalog(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	e.InstallGrantResolution()
+	t.Cleanup(func() {
+		auth.SetCapabilityCatalog(nil)
+		auth.SetGrantSource(grants)
+		auth.SetMembershipSource(members)
+	})
+	return e
+}
+
+type readKey struct{}
+
+var errLost = errors.New("this read failed")
+
+// NeverRefused asks for somebody who may have what is asked for: once with
+// nothing in the way, and then twice for each read that this took. The first time
+// the call is out of time at that read, and nothing more is answered. The second
+// time that read alone fails, with time left. The test fails when they are refused
+// or are answered as if everything had been read. With time left they have to be
+// told that very failure, whoever made the read: the place itself, or the engine,
+// which goes on without it and notes it on the call.
+func NeverRefused(t *testing.T, what string, call context.Context, ask func(context.Context) error) {
+	t.Helper()
+	// try has the call's reads fail as fails says of each, by its number.
+	try := func(call context.Context, fails func(read int64) error) (int64, error) {
+		var reads atomic.Int64
+		err := ask(context.WithValue(call, readKey{}, func() error { return fails(reads.Add(1)) }))
+		return reads.Load(), err
+	}
+	reads, err := try(call, func(int64) error { return nil })
+	if err != nil || reads == 0 {
+		t.Fatalf("%s: %v after %d reads", what, err, reads)
+	}
+	for at := int64(1); at <= reads; at++ {
+		ctx, stop := context.WithCancel(call)
+		_, err := try(ctx, func(read int64) error {
+			if read != at {
+				return nil
+			}
+			stop()
+			return context.DeadlineExceeded
+		})
+		stop()
+		if err == nil || errors.Is(err, memql.ErrCapabilityNotHeld) {
+			t.Errorf("%s, with the time up at read %d: %v", what, at, err)
+		}
+		_, err = try(call, func(read int64) error {
+			if read != at {
+				return nil
+			}
+			return errLost
+		})
+		if !errors.Is(err, errLost) {
+			t.Errorf("%s, with read %d lost: %v", what, at, err)
+		}
+	}
+}
+
+// CallIn is the person's own call in an account, and AssistantIn the call of
+// their assistant connected to it.
+func CallIn(role auth.Role, account string, claims map[string]any) context.Context {
+	const user = Person
+	all := map[string]any{"sub": user, "sid": "s1"}
+	for name, value := range claims {
+		all[name] = value
+	}
+	ctx := auth.ContextWithAccess(auth.ContextWithClaims(context.Background(), all), &auth.AccessContext{UserId: user, Role: role})
+	return auth.ContextWithSessionAccount(ctx, user, auth.SessionAccount{Account: account, SetBy: auth.SessionAccountConnection})
+}
+
+func AssistantIn(role auth.Role, account string) context.Context {
+	return auth.ContextWithAssistantSession(CallIn(role, account, map[string]any{"class": "assistant"}),
+		auth.AssistantCaller{UserID: Person, SessionID: "s1", Label: "helper", Account: account})
+}

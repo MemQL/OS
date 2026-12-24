@@ -135,8 +135,11 @@ func runMachine(t *testing.T, runtime string, battery, simulateDelay bool, inspe
 		t.Fatal(err)
 	}
 	defer c.Close()
+	// Every pairing code issued here, which no node may log.
+	var codes []string
 	s, key, err := c.Setup(ctx, "test worker", []string{machine.Recommended}, battery, func() (string, error) {
 		code, _ := must("fleetPairCode", nil)["code"].(string)
+		codes = append(codes, code)
 		return code, nil
 	})
 	if err != nil {
@@ -237,7 +240,7 @@ func runMachine(t *testing.T, runtime string, battery, simulateDelay bool, inspe
 		if e != nil {
 			t.Fatal("cannot inspect node test log")
 		}
-		for _, pattern := range []string{key, input.Request, base64.RawURLEncoding.EncodeToString([]byte(input.Request))} {
+		for _, pattern := range append([]string{key, input.Request, base64.RawURLEncoding.EncodeToString([]byte(input.Request))}, codes...) {
 			if strings.Contains(string(logs), pattern) {
 				t.Fatal("sensitive preview material reached node log")
 			}

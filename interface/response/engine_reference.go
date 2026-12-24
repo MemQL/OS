@@ -11,6 +11,14 @@ type engineFailure struct {
 
 func (e *engineFailure) Unwrap() error { return e.error }
 
+// engineReference is the Engine's reference that err itself carries, or "".
+func engineReference(err error) string {
+	if failure, ok := err.(*engineFailure); ok {
+		return failure.reference
+	}
+	return ""
+}
+
 // WithEngineReference marks an operation error with the reference supplied by
 // a typed Engine SDK failure. Call it in the trusted server adapter using the
 // SDK's reference field. Request data and error text cannot establish origin.

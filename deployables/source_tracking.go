@@ -8,6 +8,7 @@ import (
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery"
 	"github.com/MemQL/OS/pipelines"
 )
 
@@ -59,6 +60,7 @@ func (r inventoryReader) sourceTracking(ctx context.Context, v *operationPage, s
 	}
 	if !archived && r.notifications != nil {
 		inbox, err := r.notifications(ctx, review)
+		discovery.NoteReadFailure(ctx, err)
 		if err != nil || inbox.Fence != "" {
 			v.pipelineNotifications(site, inbox, err)
 			rev = append(rev, inbox.Fence)

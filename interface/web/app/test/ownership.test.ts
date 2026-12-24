@@ -127,10 +127,32 @@ test("an invitation whose email could not be sent keeps the form and says so", a
   same([state.step, state.notice, state.values], ["invite", { id: "unsent", reference: "ERR-1" }, { email: "next@example.test" }], "the form");
 });
 
+/** Why an address cannot take an owner's role, and the notice that says so. */
+const ADDRESS_REFUSED = [
+  ["account_suspended", "account-suspended"],
+  ["address_in_use", "address-in-use"],
+] as const;
+
+test("an invitation to an address that cannot take the role is not sent, and the form says why", async () => {
+  for (const [code, notice] of ADDRESS_REFUSED) {
+    const { flow, requests } = await inviting({}, async () => refused(403, code, "ERR-1"));
+    const state = flow.state();
+    same([state.step, state.notice, state.values], ["invite", { id: notice, reference: "ERR-1" }, { email: "next@example.test" }], code);
+    ok(!requests.some((r) => r.credential), "a confirmation was sent");
+  }
+});
+
 test("a change that Identity refuses or never answers asks to review the assignments", async () => {
   for (const answer of [refused<Reply>(403, "forbidden"), refused<Reply>(429, "server"), unreachable<Reply>()]) {
     const { flow } = await inviting({}, async () => answer);
     same(flow.state().step, "problem", JSON.stringify(answer));
+  }
+  // Only the form of an invitation has words for an address.
+  for (const [code] of ADDRESS_REFUSED) {
+    const p = fakePorts();
+    const flow = ownershipFlow(p.clock, async () => refused(403, code), p.passkey, { instance: true, choose: true }, () => {});
+    await flow.act("claim");
+    same([flow.state().step, flow.state().notice], ["problem", undefined], `${code} to somebody who takes the role themselves`);
   }
 });
 
@@ -154,14 +176,36 @@ test("an owner role that a passkey did not confirm stays open to accept, and the
   }
 });
 
+test("an owner role whose person cannot take it says why, and the same page asks again", async () => {
+  for (const [code, notice] of ADDRESS_REFUSED) {
+    for (const at of ["review", "accept"]) {
+      const p = fakePorts();
+      let stands = false;
+      const flow = acceptOwnerFlow(p.clock, async (body) => (
+        body.action === at && !stands ? refused(403, code, "ERR-2")
+        : body.action === "review" ? answered({ scope: "organization", create: false }) : body.credential ? answered({ accepted: true }) : asks()
+      ), p.passkey, "proof", () => {});
+      await settled();
+      p.clock.advance(600);
+      if (at === "accept") await flow.act("accept", {});
+      same([flow.state().step, flow.state().notice], ["account", { id: notice, reference: "ERR-2" }], `${code} at ${at}`);
+      stands = true;
+      p.clock.advance(600);
+      await flow.act("review");
+      same([flow.state().step, flow.state().notice], ["existing", undefined], `the same page once ${code} is over`);
+    }
+  }
+});
+
 test("the owner screens have every step and every notice their flows show", () => {
   const steps = (name: keyof typeof OWNER_CONTENTS) => OWNER_CONTENTS[name].steps;
   for (const [name, needed] of [["ownership", OWNER_SETTINGS], ["acceptOwner", ACCEPT_STEPS], ["firstOwner", OWNER_STEPS]] as const) {
     same(needed.filter((id) => !steps(name).some((s) => s.id === id)), [], `steps missing from ${name}`);
   }
   for (const [name, ids, notices] of [
-    ["ownership", ["invite", "bound", "transfer-organization", "transfer-instance"], ["retry", "unsupported", "unsent"]],
+    ["ownership", ["invite", "bound", "transfer-organization", "transfer-instance"], ["retry", "unsupported", "unsent", "account-suspended", "address-in-use"]],
     ["acceptOwner", ["new", "existing"], ["retry", "unsupported"]],
+    ["acceptOwner", ["account"], ["account-suspended", "address-in-use"]],
   ] as const) {
     for (const id of ids) {
       const has = steps(name).find((s) => s.id === id)?.notices?.map((n) => n.id) ?? [];

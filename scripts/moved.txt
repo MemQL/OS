@@ -11,6 +11,11 @@
 # both tiers.
 dsl/pipelines domain pipelines
 
+# The work domain name is the Work app's here, so an app folder named work is
+# checked in both tiers. The engine's other domains lean on its work, so the
+# copy keeps it aside, as enginework.
+dsl/work domain work aside
+
 # deployables: the package row and its runs
 dsl/platform/queries.memql query packageById
 dsl/platform/queries.memql query packageDeployments

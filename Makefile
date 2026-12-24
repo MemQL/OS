@@ -2,8 +2,14 @@
 
 GO ?= go
 
-# The engine is a module at the version go.mod pins, never a workspace beside it.
-export GOWORK := off
+# The engine is a module at the version go.mod pins, never a workspace beside it,
+# whoever names one. With both words on one line, make 3.81 takes the caller's.
+override GOWORK := off
+export GOWORK
+
+# Recipes run without the options and functions of the shell make is called from:
+# with one of those a failing script can count as a success.
+SHELL := /usr/bin/env bash -p
 
 # Today's engine, and the commit its linter is built from. The apps' DSL is
 # checked against it until the new engine can load the apps. Moving the commit
@@ -17,7 +23,7 @@ ENGINE_COMMIT := 2bbe71105fcd472ffeffde741a2c1da4d0428eb7
 MOVED  := scripts/moved.txt
 LINTER := .cache/memqllint-$(ENGINE_COMMIT)-$(shell git hash-object $(MOVED) | cut -c1-12)
 
-.PHONY: commerce-cli test test-client test-web test-looks test-live test-e7 test-i1 lint nodes deploy-cli owner-cli web-types interface-preview test-fleet fleet-measure fleet-client
+.PHONY: commerce-cli test test-client test-web test-looks test-live test-e7 test-i1 lint check-rules nodes deploy-cli owner-cli web-types interface-preview test-fleet fleet-measure fleet-client
 
 ## Run the native Go suite, after the linter.
 test: lint test-client web-types
@@ -63,10 +69,21 @@ $(WEB_TOOLS)/.installed: $(WEB_APP)/package.json $(WEB_APP)/package-lock.json
 interface-preview:
 	$(GO) run ./cmd/os-interface-preview $(PREVIEW_FLAGS)
 
-## Build the sign-in, API and general-purpose OS node programs into bin/.
+## Check this repository's rules with the pinned Engine's script: every test in tests/repo and in a file
+## named *_gate_test.go, *_gates_test.go or the same without a beginning. No node program is built before they have passed.
+# bash -p takes no options, functions or start-up file from the calling shell.
+check-rules:
+	@GO="$(GO)" bash -p scripts/check-rules.sh
+
+## Check the rules, then build the sign-in, API and general-purpose OS node programs into bin/.
+# One command: make can be told to ignore a failure or to take a target as made.
+# The builds have the flags of go that the checks have. Of the caller's that is how
+# much runs at once: another can put into a program what nobody checked.
 nodes:
-	$(GO) build -tags identity -o bin/os-identity ./node
-	$(GO) build -tags bff -o bin/os-bff ./node
+	GO="$(GO)" bash -p scripts/check-rules.sh && \
+	GOFLAGS="$$(GO="$(GO)" bash -p scripts/go-flags.sh)" && export GOFLAGS && \
+	$(GO) build -tags identity -o bin/os-identity ./node && \
+	$(GO) build -tags bff -o bin/os-bff ./node && \
 	$(GO) build -o bin/os-node ./node
 
 ## Run the live SDK, build worker and public site cases on a fresh database.

@@ -30,6 +30,8 @@ const ADD_PASSKEY: Record<string, { step: "problem" | "refused"; id: string }> =
   challenge_expired: { step: "problem", id: "expired" },
   challenge_not_found: { step: "problem", id: "expired" },
   rate_limited: { step: "problem", id: "busy" },
+  account_not_active: { step: "problem", id: "account-not-active" },
+  account_check_unavailable: { step: "problem", id: "account-check-unavailable" },
 };
 
 /**
@@ -39,6 +41,20 @@ const ADD_PASSKEY: Record<string, { step: "problem" | "refused"; id: string }> =
 export function addPasskeyNotice(f: Failure): { step: "problem" | "refused"; id: string } {
   if (f.kind === "unreachable") return { step: "problem", id: "unreachable" };
   return Object.hasOwn(ADD_PASSKEY, f.code) ? { ...ADD_PASSKEY[f.code]! } : { step: "problem", id: "server" };
+}
+
+const ADDRESS: Record<string, "account-suspended" | "address-in-use"> = {
+  account_suspended: "account-suspended",
+  address_in_use: "address-in-use",
+};
+
+/**
+ * Why the address of an invitation cannot take the owner's role, as the
+ * notice of the screen that sends or accepts it; undefined for a failure that
+ * is not about the address.
+ */
+export function addressNotice(f: Failure): "account-suspended" | "address-in-use" | undefined {
+  return f.kind === "refused" && Object.hasOwn(ADDRESS, f.code) ? ADDRESS[f.code] : undefined;
 }
 
 /**

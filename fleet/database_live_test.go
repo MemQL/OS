@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/MemQL/Engine/component/database/dbtest"
+	"github.com/MemQL/OS/discovery/offeredtest"
 	"github.com/MemQL/OS/fleet/queue"
 	"github.com/uptrace/bun/driver/pgdriver"
 )
@@ -190,9 +191,24 @@ func TestFleetDatabaseLive(t *testing.T) {
 	// The second account never collects. An ordinary transaction omits old
 	// collected receipts, so maintenance must remove historical rows itself.
 	now = now.Add(time.Hour + time.Second)
+	// It takes the time of the last contact of every machine that is offline by
+	// then, too. An assistant is told so.
+	lastContact := func(kept bool) {
+		t.Helper()
+		run(p, "self", func(q *queue.Queue) {
+			for _, m := range q.Machines(owner("self")) {
+				if m.Online || m.Seen.IsZero() == kept {
+					t.Fatal("offline machine", m.Agent.ID, m.Online, m.Seen)
+				}
+			}
+		})
+	}
+	lastContact(true)
 	if err := replica.maintain(ctx); err != nil {
 		t.Fatal("clear expired content", err)
 	}
+	lastContact(false)
+	offeredtest.Says(t, "fleetMachines.list", "seen", "null soon after online turns false")
 	check("self", true)
 	check("other", true)
 	now = now.Add(29 * 24 * time.Hour)

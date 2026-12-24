@@ -5,7 +5,7 @@
 
 build_test_node_image() (
     set -euo pipefail
-    local build_dir=$1 image=$2 arch
+    local build_dir=$1 image=$2 arch flags
     case "$(docker info --format '{{.Architecture}}')" in
         arm64|aarch64) arch=arm64 ;;
         amd64|x86_64) arch=amd64 ;;
@@ -23,7 +23,12 @@ USER 65532:65532
 ENTRYPOINT ["/source"]
 DOCKERFILE
     else
-        CGO_ENABLED=0 GOOS=linux GOARCH=$arch "${GO:-go}" build -o "$build_dir/node" ./node
+        # This node is the working tree's: its rules are checked first. Bash goes
+        # on after a failure when the caller looks at it. The build has the Engine
+        # and the flags of go that the checks have, as in make nodes.
+        /usr/bin/env bash -p scripts/check-rules.sh || exit 1
+        flags=$(/usr/bin/env bash -p scripts/go-flags.sh) || exit 1
+        CGO_ENABLED=0 GOOS=linux GOARCH=$arch GOWORK=off GOFLAGS=$flags "${GO:-go}" build -o "$build_dir/node" ./node
         chmod 0555 "$build_dir/node"
         cat > "$build_dir/Dockerfile" <<'DOCKERFILE'
 FROM scratch

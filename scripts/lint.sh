@@ -30,6 +30,13 @@
 # the embed list of dsl/embed.go, so the engine no longer holds that name.
 # The app here may hold all of it, part of it, or none of it yet.
 #
+# A fourth word "aside", on a domain line, keeps the domain's declarations
+# under the name engine<name>, for a domain other domains of the engine lean
+# on: the copy could not load without it. Its directory and its word in the
+# embed list take that name, and so do the imports ("use <name>.") and the ids
+# ("v1:<name>:") of every .memql file under dsl and packs. The name itself is
+# free for the app here.
+#
 # A line "packs/<dir> pack <name>" names a pack of today's engine whose domain
 # <name> goes with an app here. The linter links the engine's packs, so the
 # copy keeps the package and loses the rest: its directory becomes one file
@@ -61,7 +68,8 @@ header='function header(line,  w, n) {
 }'
 
 # entries <moved>: its lines, without comments and blank lines, each checked
-# to be "<file> <kind> <name>" or "<file> <kind> <name> cut".
+# to be "<file> <kind> <name>", "<file> <kind> <name> cut" or
+# "dsl/<name> domain <name> aside".
 entries() {
 	local moved=$1 line n=0 file kind name extra
 	while IFS= read -r line || [[ -n $line ]]; do
@@ -69,28 +77,49 @@ entries() {
 		line=${line%%#*}
 		[[ -n ${line//[[:space:]]/} ]] || continue
 		read -r file kind name extra <<<"$line"
-		[[ -n $name && ( -z $extra || $extra == cut ) ]] || die "line $n of $moved: want '<engine file> <kind> <name> [cut]', got '$line'"
+		[[ -n $name && ( -z $extra || ( $extra == cut && $kind != domain ) || ( $extra == aside && $kind == domain ) ) ]] || die "line $n of $moved: want '<engine file> <kind> <name> [cut]' or 'dsl/<name> domain <name> aside', got '$line'"
 		echo "$file $kind $name $extra"
 	done <"$moved"
 }
 
-# drop <checkout> <file> <name>: removes a whole domain from the engine
-# checkout: its directory, and its word in the embed list.
+# drop <checkout> <file> <name> [aside]: removes a whole domain from the engine
+# checkout: its directory, and its word in the embed list. With aside, both are
+# renamed to engine<name> instead, with every import and id of the domain.
 drop() {
-	local checkout=$1 file=$2 name=$3
+	local checkout=$1 file=$2 name=$3 aside=${4:-} as=
+	[[ -z $aside ]] || as=engine$3
 	[[ $file == "dsl/$name" ]] || die "want 'dsl/<name> domain <name>', got '$file domain $name'"
 	[[ -d $checkout/$file ]] || die "$file is not in the engine copy"
-	awk -v word="all:$name" '
+	awk -v word="all:$name" -v as="${as:+all:$as}" '
 		/^\/\/go:embed / {
 			n = split($0, w, " "); line = w[1]
-			for (i = 2; i <= n; i++) if (w[i] == word) found = 1; else line = line " " w[i]
+			for (i = 2; i <= n; i++) if (w[i] != word) line = line " " w[i]; else { found = 1; if (as != "") line = line " " as }
 			$0 = line
 		}
 		{ print }
 		END { exit !found }
 	' "$checkout/dsl/embed.go" >"$checkout/dsl/embed.go.next" 2>/dev/null || die "$name is not in the embed list of dsl/embed.go"
 	mv "$checkout/dsl/embed.go.next" "$checkout/dsl/embed.go"
-	rm -r "${checkout:?}/$file"
+	if [[ -z $as ]]; then
+		rm -r "${checkout:?}/$file"
+		return
+	fi
+	[[ ! -e $checkout/dsl/$as ]] || die "dsl/$as is already in the engine copy"
+	mv "$checkout/$file" "$checkout/dsl/$as"
+	rename "$checkout" "$name" "$as"
+}
+
+# rename <checkout> <name> <as>: every import and id of the domain <name>, in
+# the .memql files of the engine checkout, becomes one of <as>.
+rename() {
+	local checkout=$1 name=$2 as=$3 dirs=() dir source
+	for dir in "$checkout/dsl" "$checkout/packs"; do
+		[[ ! -d $dir ]] || dirs+=("$dir")
+	done
+	while IFS= read -r -d '' source; do
+		sed -e "s/^use $name\./use $as./" -e "s/v1:$name:/v1:$as:/g" "$source" >"$source.next"
+		mv "$source.next" "$source"
+	done < <(find "${dirs[@]}" -name '*.memql' -print0)
 }
 
 # stub <checkout> <dir> <name>: leaves a pack of the engine checkout a stub:
@@ -116,7 +145,7 @@ delete() {
 	while read -r file kind name cut; do
 		[[ -n $file ]] || continue
 		if [[ $kind == domain ]]; then
-			drop "$checkout" "$file" "$name"
+			drop "$checkout" "$file" "$name" "$cut"
 			continue
 		fi
 		if [[ $kind == pack ]]; then

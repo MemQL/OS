@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/MemQL/OS/discovery"
 )
 
 // Every queue and related review uses the same account, website and store.
@@ -111,6 +113,7 @@ func reviewDecisions(ctx context.Context, db *sql.DB, v *operationPage, filter r
 		var edition, current int
 		var at time.Time
 		err = db.QueryRowContext(ctx, `SELECT review_id,d.action,d.reason,d.actor,d.revision,d.at,r.product,r.state,r.revision`+decisionScope+` AND sequence_id=$4`, filter.account, v.ID, filter.store, seq).Scan(&key, &action, &reason, &actor, &edition, &at, &product, &state, &current)
+		discovery.NoteReadFailure(ctx, err)
 		if err != nil || !inventoryID.MatchString(key) {
 			return inventoryDenied
 		}

@@ -13,6 +13,7 @@ import (
 	memorynodes "github.com/MemQL/Engine/component/database/memory-nodes"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/OS/deployables/shopper"
+	"github.com/MemQL/OS/discovery"
 )
 
 func init() {
@@ -89,6 +90,7 @@ func (r inventoryReader) productReviews(ctx context.Context, v *operationPage, a
 			return nil, inventoryDenied
 		}
 		if err := db.QueryRowContext(ctx, "SELECT review_id FROM deployables_review_decisions WHERE "+reviewScope+" AND sequence_id=$4", account, v.ID, store, n).Scan(&id); err != nil {
+			discovery.NoteReadFailure(ctx, err)
 			return nil, inventoryDenied
 		}
 	}
@@ -129,6 +131,7 @@ func (r inventoryReader) productReviews(ctx context.Context, v *operationPage, a
 	var verified, erased bool
 	err = db.QueryRowContext(ctx, "SELECT r.product,r.title,r.body,r.author,r.state,r.rating,r.revision,r.version,r.submitted,COALESCE(task.action,''),EXISTS(SELECT 1 FROM deployables_review_decisions d WHERE (d.account_id,d.site_id,d.store_id,d.review_id)=(r.account_id,r.site_id,r.store_id,r.review_id) AND d.action='eraseReviewer'),EXISTS(SELECT 1 FROM deployables_review_requests q WHERE (q.account_id,q.site_id,q.store_id,q.review_id,q.product)=(r.account_id,r.site_id,r.store_id,r.review_id,r.product) AND q.verified AND q.submitted_at IS NOT NULL)"+followupFrom+"AND r.review_id=$4", account, v.ID, store, id).Scan(&product, &title, &body, &author, &state, &rating, &revision, &version, &posted, &task, &erased, &verified)
 	if err != nil {
+		discovery.NoteReadFailure(ctx, err)
 		return nil, inventoryDenied
 	}
 	open := task == "escalate" || task == "askToFix"
@@ -229,8 +232,8 @@ func (r inventoryReader) productReviews(ctx context.Context, v *operationPage, a
 	}
 	v.moderate = func(ctx context.Context, key string) error {
 		if key == "eraseReviewer" && v.Section == "reviews" && r.privacyAllowed(approver, key) {
-			if r.recheckReview(ctx, site, store, true) != nil {
-				return inventoryDenied
+			if err := r.recheckReview(ctx, site, store, true); err != nil {
+				return err
 			}
 			return (reviewPrivacy{filter, r.moderator, policyVersion}).erase(ctx, db, id, version, revision)
 		}

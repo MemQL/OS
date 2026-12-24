@@ -1,6 +1,7 @@
 package deployables
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	_ "embed"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/MemQL/Engine/component/auth"
 	"github.com/MemQL/Engine/component/memql"
+	"github.com/MemQL/OS/discovery"
 )
 
 //go:embed review_hide.sql
@@ -24,9 +26,11 @@ func (r inventoryReader) canHideReviews(approver string, display bool) bool {
 
 // Side-table writes do not participate in Engine mutations. Recheck the
 // actual person, membership, grants and live binding after reading the page.
+// What could not be read is an error of its own, and not a refusal.
 func (r inventoryReader) reviewWriteCheck(e *memql.MemQLEngine, account, user string) func(context.Context, map[string]any, string, bool) error {
-	return func(ctx context.Context, site map[string]any, store string, hide bool) error {
+	return func(ctx context.Context, site map[string]any, store string, hide bool) (err error) {
 		ctx, failures := e.OrganizationReadContext(memql.ContextWithFreshRead(ctx))
+		defer func() { err = cmp.Or(discovery.Unread(ctx, failures), err) }()
 		person, err := auth.RequirePersonSession(ctx)
 		ac, ok := auth.AccessFromContext(ctx)
 		if err != nil || person != user || !ok || ac == nil || auth.IsClusterOperator(ac.Role) || r.moderator == "" || r.moderator != memql.BareShortId(person) ||
@@ -50,11 +54,14 @@ func (r inventoryReader) reviewWriteCheck(e *memql.MemQLEngine, account, user st
 			return inventoryDenied
 		}
 		fresh, err := r.site(ctx, account, memql.BareShortId(siteText(site, "id")))
+		if err != nil {
+			return err
+		}
 		current, active := reviewStore(fresh)
-		if err != nil || !active || current != store || !rowTime(fresh, "createdAt").Equal(rowTime(site, "createdAt")) {
+		if !active || current != store || !rowTime(fresh, "createdAt").Equal(rowTime(site, "createdAt")) {
 			return inventoryDenied
 		}
-		return failures.Err()
+		return nil
 	}
 }
 
@@ -102,8 +109,11 @@ func (r inventoryReader) reviewSettings(ctx context.Context, v *operationPage, s
 	if r.privacyAllowed(approver, "exportReviews") {
 		v.change(site, "exportReviews", "Download review records", "Save the current store’s reviews, author names, decisions, display settings and request dates as private JSON. Keep this file secure. Large exports over 4 MiB are refused.", "", nil)
 		v.download = func(ctx context.Context) (string, error) {
-			if !r.privacyAllowed(approver, "exportReviews") || r.recheckReview(ctx, site, f.store, true) != nil {
+			if !r.privacyAllowed(approver, "exportReviews") {
 				return "", inventoryDenied
+			}
+			if err := r.recheckReview(ctx, site, f.store, true); err != nil {
+				return "", err
 			}
 			return (reviewPrivacy{f, r.moderator, policyVersion}).export(ctx, db)
 		}

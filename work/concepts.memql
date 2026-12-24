@@ -1,0 +1,63 @@
+// work domain -- the record of what was done for a person through an
+// assistant. Three rows: the goal a person asked for, a run at it, and each
+// step of that run. The app runs nothing: it writes what others ran.
+//
+// Only the app's own Go writes a row (@serverWritten, and every mutation is
+// @serverOnly). No argument and no result of an action is kept.
+//
+// A row is its person's. The cluster's owner also reads it where the engine
+// lets them: in the primary account, where they are the account's owner, and
+// in no client account. No one else reads it by a query, whatever their role.
+// accountId says where the work was done and grants nothing.
+
+use accounts.concepts.{ account }
+
+/// What a person asked for, as the assistant passed it on.
+@serverWritten
+@rowAuthz(owner="ownerUserId", clusterOwner)
+@belongsTo(account, stated)
+concept workGoal {
+  statement     string!  @description("What the person asked for, as the assistant passed it on, at most 2,000 characters.")
+  origin        enum("user", "responsibility", "system")!  @description("Who the work came from.")
+  requestedVia  enum("assistant")!  @description("How the request reached the instance.")
+  client        string!  @description("The label of the assistant, from the person's session.")
+  surface       enum("chat", "page")!  @description("Whether it was asked in a conversation or by pressing something on a page.")
+  status        enum("open", "active", "closed")!
+  startedAt     datetime!
+  ownerUserId   string!  @description("v1:identity:user.id of the person the work is for.")
+  accountId     string!  @description("The v1:accounts:account the work was done in. It never changes.")
+}
+
+/// One run at a goal.
+@serverWritten
+@rowAuthz(owner="ownerUserId", clusterOwner)
+@belongsTo(account, stated)
+concept workRun {
+  goalId       string!  @description("v1:work:workGoal.id of the goal this run is at.")
+  driver       enum("assistant", "harness")!  @description("What chose the steps.")
+  place        enum("cluster")!  @description("Where the steps ran.")
+  status       enum("running", "succeeded", "failed", "cancelled", "abandoned")!  @description("A conversation's run stays running; one idle for 30 minutes counts as ended.")
+  startedAt    datetime!
+  heartbeatAt  datetime!  @description("When the run was opened or one of its steps last ended.")
+  ownerUserId  string!  @description("v1:identity:user.id of the person the work is for.")
+  accountId    string!  @description("The v1:accounts:account the work was done in. It never changes.")
+}
+
+/// One action of a run, written before it ran.
+@serverWritten
+@rowAuthz(owner="ownerUserId", clusterOwner)
+@belongsTo(account, stated)
+concept workStep {
+  runId        string!  @description("v1:work:workRun.id of the run this step is part of.")
+  seq          int!     @description("The step's place in its run, from 1.")
+  app          string!  @description("The app the action belongs to.")
+  task         string!  @description("The action's id in the app catalogue.")
+  recordId     string   @description("The id of the record the action was about, when it named one.")
+  status       enum("running", "done", "failed", "refused")!
+  refusal      string   @description("Why it was refused, as a refusal code.")
+  errorRef     string   @description("The reference of the failure, when it failed.")
+  startedAt    datetime!
+  finishedAt   datetime
+  ownerUserId  string!  @description("v1:identity:user.id of the person the work is for.")
+  accountId    string!  @description("The v1:accounts:account the work was done in. It never changes.")
+}

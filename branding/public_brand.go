@@ -33,27 +33,51 @@ type wornKit struct {
 // default first. It is never empty. It checks no caller: the caller decides
 // who may ask.
 //
-// The account's own list comes first, when it has chosen a default that can
-// be shown. Else, for any other account, the primary account's list, by the
-// same rule. Else the eight built-in kits, Evergreen first.
+// They are the account's own kits (CompanyBrand) or, when it has chosen none,
+// for any other account the primary account's, by the same rule; and when that
+// chose none either, the eight built-in kits, Evergreen first.
 func (s *service) PublicBrand(ctx context.Context, account string) (doc []byte, err error) {
-	account, err = accountID(account)
+	list, err := s.ownKits(ctx, account)
+	if err == nil && len(list) == 0 {
+		if id, _ := accountID(account); id != primaryAccount {
+			list, err = s.ownKits(ctx, primaryAccount)
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
-	var list []wornKit
-	if s.reader != nil {
-		if list, err = s.offered(ctx, account); err != nil {
-			return nil, err
-		}
-		if len(list) == 0 && account != primaryAccount {
-			if list, err = s.offered(ctx, primaryAccount); err != nil {
-				return nil, err
-			}
-		}
-	}
 	if len(list) == 0 {
 		list = builtinKits()
+	}
+	return brandDocument(list)
+}
+
+// CompanyBrand returns, as PublicBrand does, the kits of the account's own
+// choosing, and neither another account's nor a built-in one: its list is
+// empty when the account chose no default that can be shown. It checks no
+// caller either.
+func (s *service) CompanyBrand(ctx context.Context, account string) (doc []byte, err error) {
+	list, err := s.ownKits(ctx, account)
+	if err != nil {
+		return nil, err
+	}
+	return brandDocument(list)
+}
+
+// ownKits are the kits the account itself offers, none on a node that reads no
+// rows.
+func (s *service) ownKits(ctx context.Context, account string) ([]wornKit, error) {
+	account, err := accountID(account)
+	if err != nil || s.reader == nil {
+		return nil, err
+	}
+	return s.offered(ctx, account)
+}
+
+// brandDocument writes a list of kits, and an empty one as a list.
+func brandDocument(list []wornKit) ([]byte, error) {
+	if list == nil {
+		list = []wornKit{}
 	}
 	return json.Marshal(struct {
 		Kits []wornKit `json:"kits"`

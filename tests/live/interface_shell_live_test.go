@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"slices"
@@ -37,6 +38,7 @@ import (
 	"github.com/MemQL/OS/interface/examples"
 	"github.com/MemQL/OS/interface/generate"
 	"github.com/MemQL/OS/interface/look"
+	"github.com/MemQL/OS/interface/standin"
 	"github.com/MemQL/OS/interface/view"
 	webapp "github.com/MemQL/OS/interface/web/app"
 	"github.com/MemQL/OS/interface/web/app/build"
@@ -469,6 +471,20 @@ func enrolment(t *testing.T, ctx context.Context, owner *livePerson, id, role st
 	return link.Query().Get("code")
 }
 
+// suspend switches a person off, or lets them back in, as the owner does.
+func suspend(t *testing.T, ctx context.Context, owner *livePerson, id string, suspended bool) {
+	t.Helper()
+	reply, err := owner.conn.Dispatcher().SendAndWait(ctx, &memqlv1.MemqlClientMessage{
+		Payload: &memqlv1.MemqlClientMessage_IdentityAdmin{IdentityAdmin: &memqlv1.IdentityAdminMsg{
+			RequestId: fmt.Sprintf("suspend-%s-%v", id, suspended),
+			Request:   &memqlv1.IdentityAdminMsg_SetUserSuspended{SetUserSuspended: &memqlv1.SetUserSuspendedRequest{UserId: id, Suspended: suspended, Reason: "away"}},
+		}},
+	})
+	if err != nil || !reply.GetIdentityAdminResult().GetOk() {
+		t.Fatalf("suspending %s (%v): %v %v", id, suspended, reply.GetIdentityAdminResult(), err)
+	}
+}
+
 // addPasskey redeems an enrolment code at the register routes, with
 // Authorization: Enrolment <code>, as the page's /identity/enroll does.
 func (pg thePage) addPasskey(name, code string) *pagePerson {
@@ -709,6 +725,24 @@ func provePersonsPath(t *testing.T, ctx context.Context) {
 	owner := claimOwner(t, ctx, identity)
 	owner.connect(t, ctx, api)
 	dev := pg.addPasskey("the developer", enrolment(t, ctx, owner, "developer-one", "developer"))
+
+	// A link stays good while its person is suspended. The page hears why it
+	// adds nothing, in the same answer as from the stand-in the page is tried
+	// against, and once the person is back the same link adds the passkey.
+	away := enrolment(t, ctx, owner, "viewer-away", "viewer")
+	suspend(t, ctx, owner, "viewer-away", true)
+	stand := standin.New(standin.Options{AllowedOrigins: []string{shellOrigin}, RelyingParty: identityHost})
+	standing := httptest.NewServer(stand)
+	t.Cleanup(standing.Close)
+	open := func(pg thePage, code string) string {
+		return said(pg.signIn("a suspended person: register/begin", nil, "/auth/webauthn/register/begin", "Enrolment "+code, map[string]string{"label": "This browser"}))
+	}
+	node := open(pg, away)
+	if stood := open(thePage{t: t, ctx: ctx, identity: standing.Listener.Addr().String()}, stand.IssueEnrolment("inactive")); node != stood || !strings.Contains(node, `403 "account_not_active"`) {
+		t.Errorf("a suspended person's link: %s from the sign-in node, %s from the stand-in", node, stood)
+	}
+	suspend(t, ctx, owner, "viewer-away", false)
+	pg.addPasskey("the viewer who is back", away)
 
 	// 4. Sign-in, from the page, and the refresh that returns a token.
 	pg.signInAt(dev)

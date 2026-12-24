@@ -5,12 +5,10 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
-	"database/sql"
 	"encoding/base32"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"github.com/MemQL/OS/fleet/queue"
 	"strings"
 	"time"
@@ -76,18 +74,15 @@ func (p *provider) pair(ctx context.Context, ip string, r pairing) (any, error) 
 	}
 	lookup := digest(code[:3])
 	var account string
-	if err := p.db.QueryRowContext(ctx, "SELECT account FROM fleet_invite WHERE lookup=$1", lookup).Scan(&account); err != nil {
-		return nil, denied
+	if err := found(p.db.QueryRowContext(ctx, "SELECT account FROM fleet_invite WHERE lookup=$1", lookup).Scan(&account)); err != nil {
+		return nil, err
 	}
 	var result any
 	err := p.with(ctx, account, func(s *session) error {
 		var stored, person string
-		err := s.tx.QueryRowContext(ctx, `SELECT digest,person FROM fleet_invite WHERE lookup=$1 AND account=$2 AND expires>$3 AND failures<5 FOR UPDATE`, lookup, account, s.now).Scan(&stored, &person)
-		if errors.Is(err, sql.ErrNoRows) {
-			return denied
-		}
+		err := found(s.tx.QueryRowContext(ctx, `SELECT digest,person FROM fleet_invite WHERE lookup=$1 AND account=$2 AND expires>$3 AND failures<5 FOR UPDATE`, lookup, account, s.now).Scan(&stored, &person))
 		if err != nil {
-			return unavailable
+			return err
 		}
 		if subtle.ConstantTimeCompare([]byte(digest(code)), []byte(stored)) != 1 {
 			// Commit the failed try, even though the HTTP result is a refusal.

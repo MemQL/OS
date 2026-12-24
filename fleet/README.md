@@ -6,7 +6,7 @@ Fleet is the optional MemQL Headless App for structured inference. It routes tex
 
 The service starts disabled. Set `MEMQL_FLEET=on` on the API and sites nodes of an isolated instance with the same PostgreSQL database. Leave `MEMQL_FLEET_PREVIEW` unset. The API serves the signed-in operations. Only the sites node mounts the machine routes under the interface host. Keep the database private to the instance. Allow the migration role to create the Fleet tables and indexes in the instance schema. On startup, nodes serialize installation with a transaction-scoped database lock and reject unknown storage revisions.
 
-On upgrade, wait for node readiness **and** the new grants. Use an owner's signed-in `fleetSettings` call with no arguments as the read-only probe. The Engine may still be loading new grants immediately after readiness. Retry the probe briefly. If it remains denied, check membership, the installed seeds, role overrides and the enabled flag. Never replay a write to test readiness.
+On upgrade, wait for node readiness. The rights that Fleet ships count from then on. Use an owner's signed-in `fleetSettings` call with no arguments as the read-only probe. If it is denied, check membership, role overrides and the enabled flag. A call that fails without being denied met a database that did not answer in time. Try it again. Never replay a write to test readiness.
 
 Without model assignments, a machine cannot receive work. Set the `models` object through `fleetSettings` using ordered lists under `small`, `medium` and `large`. Updating the model map replaces it. An exact model name must be configured and currently offered with a passed self-test. Machine-supplied sizes do not override the assignments. Defaults for `limits` are in [queue/settings.go](queue/settings.go). Intervals are seconds. Wire size ceilings are in [the schema contract](machine/contract/schema.go). A worker must check the actual token budget locally and return `too_large` when necessary.
 
@@ -21,6 +21,8 @@ The server derives the account and person from the call. Every account operation
 | app:fleet/lend, execute | owner, developer | fleetShare |
 | app:fleet/manage, execute | owner | fleetSettings, fleetManageRevoke |
 | app:fleet/inference, execute | owner, developer, admin, user, viewer | fleetAsk, fleetAnswer, fleetCancel |
+
+An assistant that a person connected may call `fleetMachines` and `fleetPause` for them. Every other operation refuses it.
 
 The sharing object takes `people` and `groups` as lists of bare IDs and `everyone` as a boolean. Only the machine's owner changes its sharing. Machine owners can see the text sent to them. Use private machines for personal suggestions. Do not send customer records, credentials or unapproved material.
 

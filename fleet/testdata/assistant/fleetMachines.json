@@ -1,0 +1,1 @@
+{"machines":[{"agent":{"Account":"a1","ID":"m1"},"name":"studio","owner":{"Account":"a1","Person":"u1","System":false},"models":[{"name":"small-model","context":4096,"tested":false}],"share":{"Everyone":false,"People":["u2"],"Groups":null},"online":true,"available":false,"paused":false,"revoked":false,"seen":"2026-01-02T03:04:04Z"}]}

@@ -302,6 +302,16 @@
           "id": "unsent",
           "tone": "problem",
           "text": "The email could not be sent, and nothing has changed. Wait a minute, then try again. If it keeps failing, check the instance’s email connection."
+        },
+        {
+          "id": "account-suspended",
+          "tone": "problem",
+          "text": "The account with this address is suspended, so nothing was sent. Once an administrator has let this person back in, send the invitation again."
+        },
+        {
+          "id": "address-in-use",
+          "tone": "problem",
+          "text": "This address belongs to an account that an invitation can’t reach, so nothing was sent. Use another address for this person, or ask an administrator for help."
         }
       ]
     },
@@ -348,6 +358,16 @@
           "id": "unsent",
           "tone": "problem",
           "text": "The email could not be sent, and nothing has changed. Wait a minute, then try again. If it keeps failing, check the instance’s email connection."
+        },
+        {
+          "id": "account-suspended",
+          "tone": "problem",
+          "text": "The account with this address is suspended, so nothing was sent. Once an administrator has let this person back in, send the invitation again."
+        },
+        {
+          "id": "address-in-use",
+          "tone": "problem",
+          "text": "This address belongs to an account that an invitation can’t reach, so nothing was sent. Ask an administrator for help."
         }
       ]
     },
@@ -399,6 +419,16 @@
           "id": "unsent",
           "tone": "problem",
           "text": "The email could not be sent, and nothing has changed. Wait a minute, then try again. If it keeps failing, check the instance’s email connection."
+        },
+        {
+          "id": "account-suspended",
+          "tone": "problem",
+          "text": "The account with this address is suspended, so nothing was sent. Once an administrator has let this person back in, send the invitation again."
+        },
+        {
+          "id": "address-in-use",
+          "tone": "problem",
+          "text": "This address belongs to an account that an invitation can’t reach, so nothing was sent. Use another address for this person, or ask an administrator for help."
         }
       ]
     },
@@ -450,6 +480,16 @@
           "id": "unsent",
           "tone": "problem",
           "text": "The email could not be sent, and nothing has changed. Wait a minute, then try again. If it keeps failing, check the instance’s email connection."
+        },
+        {
+          "id": "account-suspended",
+          "tone": "problem",
+          "text": "The account with this address is suspended, so nothing was sent. Once an administrator has let this person back in, send the invitation again."
+        },
+        {
+          "id": "address-in-use",
+          "tone": "problem",
+          "text": "This address belongs to an account that an invitation can’t reach, so nothing was sent. Use another address for this person, or ask an administrator for help."
         }
       ]
     },

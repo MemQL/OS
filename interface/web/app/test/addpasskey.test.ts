@@ -47,6 +47,24 @@ test("an expired link is refused for good", async () => {
   same(flow.state().step, "refused", "the step after another press");
 });
 
+test("a link to an account that is not active, or could not be checked, is tried again on the same page", async () => {
+  for (const [status, code, notice] of [
+    [403, "account_not_active", "account-not-active"],
+    [503, "account_check_unavailable", "account-check-unavailable"],
+  ] as const) {
+    const ports = fakePorts();
+    const { registerBegin } = ports.identity;
+    ports.identity.registerBegin = () => Promise.resolve(refused(status, code, "r-3"));
+    const { flow } = adding(ports);
+    await flow.act("passkeyCreate", { label: "My Mac" });
+    same([flow.state().step, flow.state().notice], ["problem", { id: notice, reference: "r-3" }], code);
+    ports.identity.registerBegin = registerBegin;
+    ports.clock.advance(1000);
+    await flow.act("passkeyCreate", {});
+    same([flow.state().step, flow.state().values.label], ["done", "My Mac"], `the same link once ${code} is over`);
+  }
+});
+
 test("a passkey this device already has is said so", async () => {
   const ports = fakePorts({ registerFinish: refused(409, "duplicate_credential", "r-2") });
   const { flow } = adding(ports);
@@ -136,6 +154,8 @@ test("adding a passkey: the flow and the screen name the same steps and notices"
         ["challenge_expired", "problem", "expired"],
         ["challenge_not_found", "problem", "expired"],
         ["rate_limited", "problem", "busy"],
+        ["account_not_active", "problem", "account-not-active"],
+        ["account_check_unavailable", "problem", "account-check-unavailable"],
         ["bad_request", "problem", "server"],
       ] as const
     ).map(([code, step, id]): [Failure, { step: string; id: string }] => [

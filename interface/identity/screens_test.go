@@ -103,11 +103,31 @@ func TestAddPasskeySteps(t *testing.T) {
 	if len(start.Fields) != 1 || start.Fields[0].ID != "label" || start.Fields[0].Kind != "text" || start.Fields[0].Required {
 		t.Fatalf("start's fields = %+v", start.Fields)
 	}
-	if got := noticeIDs(step(t, c, "problem")); !slices.Equal(got, []string{"rejected", "duplicate", "expired", "busy", "unreachable", "server"}) {
+	if got := noticeIDs(step(t, c, "problem")); !slices.Equal(got, []string{"rejected", "duplicate", "expired", "busy", "account-not-active", "account-check-unavailable", "unreachable", "server"}) {
 		t.Fatalf("problem's notices = %v", got)
 	}
 	if got := noticeIDs(step(t, c, "refused")); !slices.Equal(got, []string{"link-expired", "link-used", "link-invalid"}) {
 		t.Fatalf("refused's notices = %v", got)
+	}
+}
+
+// Somebody whom Identity refuses because of their account or their address
+// reads what they can do next and who can help them.
+func TestARefusedAccountSaysWhatToDoNext(t *testing.T) {
+	for code, next := range map[string]string{
+		"account_suspended":         "try again",
+		"account_not_active":        "try again",
+		"account_check_unavailable": "try again",
+		"address_in_use":            "sign in",
+	} {
+		if words := identity.Refusal(code); !strings.Contains(words, next) || !strings.Contains(words, "administrator") {
+			t.Errorf("%s: %q says no next step, or nobody who can help", code, words)
+		}
+	}
+	for _, code := range []string{"", "server", "retry", "unsupported", "rate_limited", "invalid_grant"} {
+		if words := identity.Refusal(code); words != "" {
+			t.Errorf("%q is not about an account, and has the words %q", code, words)
+		}
 	}
 }
 
@@ -168,6 +188,17 @@ func TestOwnershipInvitationCopy(t *testing.T) {
 				}
 				if step.Title != tc.title || !strings.Contains(step.Lead, tc.effect) || len(step.Fields) != tc.fields {
 					t.Errorf("unexpected invitation form %q %q with %d fields", step.Title, step.Lead, len(step.Fields))
+				}
+				for _, notice := range step.Notices {
+					switch notice.ID {
+					case "account-suspended", "address-in-use":
+						if !strings.Contains(notice.Text, "nothing was sent") || !strings.Contains(notice.Text, "administrator") {
+							t.Errorf("%s: %q does not say that nothing was sent and who can help", notice.ID, notice.Text)
+						}
+						if strings.Contains(notice.Text, "another address") && tc.fields == 0 {
+							t.Errorf("%s: %q asks for another address, and this form takes none", notice.ID, notice.Text)
+						}
+					}
 				}
 				if !strings.Contains(step.Lead, tc.cost) {
 					t.Errorf("%q does not say what a handover costs", step.Lead)

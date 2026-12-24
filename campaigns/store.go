@@ -15,6 +15,7 @@ import (
 	"github.com/MemQL/Engine/component/language/parser"
 	"github.com/MemQL/Engine/component/memql"
 	"github.com/MemQL/Engine/core/num"
+	"github.com/MemQL/OS/discovery"
 )
 
 // Engine is what the Store needs of the engine: it runs one statement.
@@ -32,6 +33,8 @@ func NewStore(e Engine) *Store { return &Store{engine: e} }
 func (s *Store) rows(ctx context.Context, op string, args map[string]any) ([]map[string]any, error) {
 	res, err := s.execute(memql.ContextWithFreshRead(ctx), "query "+op, args)
 	if err != nil {
+		// The catalogue asks through here, and must not take this for "no".
+		discovery.NoteReadFailure(ctx, err)
 		return nil, err
 	}
 	return memql.MaterializeRows(res), nil

@@ -59,6 +59,14 @@ func TestGeneratedHostedPipeline(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		for key, cmd := range v.changes {
+			if !reviewedSectionAction(v, "", key, cmd) || changeEffects[key] == "" {
+				t.Errorf("tracking action absent from discovery: %s", key)
+			}
+			if reviewedSectionAction(&operationPage{Section: "history"}, "", key, cmd) {
+				t.Errorf("cross-section action: %s", key)
+			}
+		}
 		raw, err := json.Marshal(v)
 		if err != nil || strings.Contains(string(raw), "private-") {
 			t.Fatal("private hosted details escaped")

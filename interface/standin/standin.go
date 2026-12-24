@@ -76,7 +76,7 @@ type Server struct {
 	mu          sync.Mutex
 	challenges  map[string]challenge
 	credentials []string
-	codes       map[string]string   // code to "valid", "expired", "used" or "revoked"
+	codes       map[string]string   // code to its state, as IssueEnrolment names them
 	sessions    map[string]*session // every refresh value ever given, to its session
 	admins      map[string]*session // every memql_admin value given, one per session
 	budgets     map[string]*budget  // a group of routes and an address, to its calls left
@@ -111,10 +111,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // IssueEnrolment returns a new code in the state, which is "valid",
-// "expired", "used" or "revoked".
+// "expired", "used" or "revoked", or for a good code "inactive" when the
+// account it is for is not active and "unchecked" when nobody could tell.
 func (s *Server) IssueEnrolment(state string) string {
 	switch state {
-	case "valid", "expired", "used", "revoked":
+	case "valid", "expired", "used", "revoked", "inactive", "unchecked":
 	default:
 		panic("standin: no enrolment state " + strconv.Quote(state))
 	}
@@ -403,6 +404,11 @@ func (s *Server) enrolment(w http.ResponseWriter, r *http.Request) (string, bool
 		refuse(w, http.StatusConflict, "enrolment_already_used")
 	case "revoked":
 		refuse(w, http.StatusForbidden, "enrolment_revoked")
+	case "inactive":
+		refuse(w, http.StatusForbidden, "account_not_active")
+	case "unchecked":
+		w.Header().Set("Retry-After", "1")
+		refuse(w, http.StatusServiceUnavailable, "account_check_unavailable")
 	default:
 		refuse(w, http.StatusUnauthorized, "enrolment_invalid")
 	}

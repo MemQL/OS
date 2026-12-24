@@ -60,6 +60,7 @@ var ownerCalls = []struct {
 	{"deployables", "builtin", "deployableInventory", map[string]any{"accountId": "self"}, both | organization | member},
 	{"deployables", "query", "siteById", map[string]any{"siteId": "shop"}, both | organization | member},
 	{"deployables", "mutation", "updateSiteStoreBinding", map[string]any{"siteId": "shop", "storeId": "alpha"}, both | member},
+	{"discovery", "builtin", "myApps", nil, both | instance | organization | member},
 	{"email", "builtin", "emailClearFeedbackReceiver", nil, both | instance | member},
 	{"fleet", "builtin", "fleetMachines", nil, both | member},
 	{"fleet", "builtin", "fleetPairCode", nil, both | member},
@@ -72,6 +73,10 @@ var ownerCalls = []struct {
 	{"wholesale", "query", "wholesaleSettingsById", map[string]any{"settingsId": "alpha"}, both | member},
 	{"wholesale", "builtin", "wholesaleSetTeam", map[string]any{"storeId": "alpha", "email": ""}, both | member},
 	{"wholesale", "query", "wholesaleTeamById", map[string]any{"teamId": "alpha"}, both | member},
+	{"work", "builtin", "workMine", nil, both | organization | member},
+	{"work", "builtin", "workAccount", nil, both | organization},
+	// Only the server writes Work's record: nobody's own call does.
+	{"work", "mutation", "workRunClose", map[string]any{"runId": "alpha", "status": "succeeded"}, 0},
 }
 
 func TestOwnerRolesLive(t *testing.T) {

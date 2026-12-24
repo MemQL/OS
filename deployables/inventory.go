@@ -1,12 +1,15 @@
 package deployables
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/MemQL/Engine/component/auth"
@@ -16,10 +19,15 @@ import (
 	business "github.com/MemQL/OS/commerceapp/access"
 	"github.com/MemQL/OS/deployables/health"
 	"github.com/MemQL/OS/deployables/sites"
+	"github.com/MemQL/OS/discovery"
 	"github.com/MemQL/OS/pipelines"
 )
 
+var overviewMetrics = []string{"visitors", "visits", "views"}
+
 type inventoryReader struct {
+	canReport      func(context.Context, string, string, string) bool
+	planning       bool // Discovery needs eligibility and revisions only.
 	access         *accessReader
 	pipelineReader bool
 	sourceWriter   bool
@@ -39,6 +47,7 @@ type inventoryReader struct {
 	preview        bool
 	read           func(context.Context, string, map[string]any) ([]map[string]any, error)
 	after          string
+	period         string // of a report; "" for all of them
 	health         func(context.Context, string, string, string, string) (map[string]any, error)
 }
 type inventoryRecord struct {
@@ -55,14 +64,41 @@ type inventoryPage struct {
 var inventoryID = regexp.MustCompile("^[a-zA-Z0-9_-]{1,128}$")
 var inventoryDenied = memql.ErrCapabilityNotHeld
 
+// reportPeriods are the periods of a website's report, as deployables/health
+// names them.
+var reportPeriods = []string{"day", "week", "month", "quarter", "twelve-months"}
+
+func (p *publisher) inventoryRead(ctx context.Context, name string, args map[string]any) ([]map[string]any, error) {
+	// A page is bounded by the named query. Never follow a cursor for a list.
+	q, err := parser.RenderCall("query "+name, args)
+	if err != nil {
+		return nil, err
+	}
+	result, err := p.engine.Execute(ctx, q)
+	// Some planners go on without what they could not read. The catalogue
+	// must not take that for "no".
+	discovery.NoteReadFailure(ctx, err)
+	if err != nil || result == nil {
+		return nil, err
+	}
+	return memql.MaterializeRows(result.OutputPayload()), nil
+}
+
 func (p *publisher) inventoryCall(op string) func(context.Context, map[string]any, int) ([]memorynodes.MemoryNode, error) {
-	return func(ctx context.Context, args map[string]any, _ int) ([]memorynodes.MemoryNode, error) {
+	return func(ctx context.Context, args map[string]any, _ int) (_ []memorynodes.MemoryNode, err error) {
 		e, ok := p.engine.(*memql.MemQLEngine)
 		if !ok {
 			return nil, inventoryDenied
 		}
 		ctx, failures := e.OrganizationReadContext(memql.ContextWithFreshRead(ctx))
-		user, err := auth.RequirePersonSession(ctx)
+		// Every refusal below, one for a right that is missing first of all, is a
+		// refusal only when everything was read.
+		defer func() {
+			if err != nil {
+				err = cmp.Or(discovery.Unread(ctx, failures), err)
+			}
+		}()
+		user, err := discovery.Admit(ctx, e, "packages", op)
 		if err != nil {
 			return nil, inventoryDenied
 		}
@@ -77,7 +113,7 @@ func (p *publisher) inventoryCall(op string) func(context.Context, map[string]an
 		if err != nil {
 			return nil, err
 		}
-		member, owner, instanceOwner := inventoryMember(memberships, account)
+		member, _, _ := inventoryMember(memberships, account)
 		account = "v1:accounts:account:" + account
 		if !member || !e.MayAccessAccountContent(ctx, account) || !e.OrganizationCapable(ctx, account, "read", "app:deployables") {
 			return nil, inventoryDenied
@@ -85,35 +121,7 @@ func (p *publisher) inventoryCall(op string) func(context.Context, map[string]an
 		if err := failures.Err(); err != nil {
 			return nil, err
 		}
-		r := inventoryReader{sourceWriter: p.capable(ctx, account, "update", auth.ResourceData), pipelineReader: p.capable(ctx, account, "read", "app:pipelines"), owner: owner, instanceOwner: instanceOwner, applications: p.applicationPage, history: p.historyPage, read: func(ctx context.Context, name string, args map[string]any) ([]map[string]any, error) {
-			// A page is bounded by the named query. Never follow a cursor for a list.
-			q, err := parser.RenderCall("query "+name, args)
-			if err != nil {
-				return nil, err
-			}
-			result, err := p.engine.Execute(ctx, q)
-			if err != nil || result == nil {
-				return nil, err
-			}
-			return memql.MaterializeRows(result.OutputPayload()), nil
-		}, health: p.health, canRead: p.capable(ctx, account, "read", auth.ResourceData), canCreate: p.capable(ctx, account, auth.VerbCreate, auth.ResourceData), wholesale: p.capable(ctx, account, "read", "app:wholesale"), preview: sandboxMember(memberships, account), can: func(resource string) bool {
-			if resource == partPrefix+"sales" && !business.Allows(account, user) {
-				return false
-			}
-			return p.capable(ctx, account, "execute", resource)
-		}}
-		if p.sources != nil {
-			r.hosted = p.sources.ReviewHosted
-			r.notifications = p.sources.ReviewNotifications
-		}
-		if os.Getenv("MEMQL_PRODUCT_REVIEWS") == "on" && p.reviewDB != nil && r.can(partPrefix+"reviews") && p.capable(ctx, account, "read", "data") {
-			r.reviews = p.reviewDB()
-			if ac, ok := auth.AccessFromContext(ctx); ok && ac != nil && !auth.IsClusterOperator(ac.Role) && p.capable(ctx, account, "update", "data") {
-				r.moderator = memql.BareShortId(user)
-				r.recheckReview = r.reviewWriteCheck(e, account, user)
-			}
-		}
-		r.access = r.accessControls(ctx, p, e, account, user)
+		r := p.inventoryFor(ctx, account, user, memberships)
 		var data any
 		switch op {
 		case "inventory":
@@ -121,7 +129,7 @@ func (p *publisher) inventoryCall(op string) func(context.Context, map[string]an
 			page, err = r.list(ctx, account, siteText(args, "after"))
 			data = page
 			if metric := siteText(args, "metric"); metric != "" && err == nil {
-				if metric != "visitors" && metric != "visits" && metric != "views" {
+				if !slices.Contains(overviewMetrics, metric) {
 					return nil, memql.ErrInvalidArgument
 				}
 				out := map[string]any{"records": page.Records, "next": page.Next, "coverage": "Visitor analytics unavailable."}
@@ -185,6 +193,18 @@ func (p *publisher) inventoryCall(op string) func(context.Context, map[string]an
 			metric := siteText(args, "metric")
 			if metric == "" {
 				return nil, memql.ErrInvalidArgument
+			}
+			sent, has := args["period"]
+			var text bool
+			if r.period, text = sent.(string); has && !text {
+				return nil, memql.ErrInvalidArgument
+			}
+			if r.period != "" && !slices.Contains(reportPeriods, r.period) {
+				return nil, memql.ErrInvalidArgument
+			}
+			// The imported history counts whole days, up to a quarter.
+			if strings.HasPrefix(metric, "history-") && (r.period == "day" || r.period == "twelve-months") {
+				return nil, fmt.Errorf("%w: a historical report has no %q period", memql.ErrInvalidArgument, r.period)
 			}
 			data, err = r.one(ctx, account, siteText(args, "siteId"), metric)
 		default:
@@ -292,12 +312,22 @@ func (r inventoryReader) one(ctx context.Context, account, id, metric string) (m
 		for _, key := range []string{"summary", "coverage", "updated"} {
 			out[key] = data[key]
 		}
+		// An answer with no report has no period to choose.
+		if data["summary"] != nil && r.period != "" {
+			report, ok := data["summary"].(health.Summary)
+			at := slices.IndexFunc(report.Periods, func(w health.Window) bool { return w.ID == r.period })
+			if !ok || at < 0 {
+				return nil, fmt.Errorf("the report of %q has no %q period", metric, r.period)
+			}
+			report.Periods = []health.Window{report.Periods[at]}
+			out["summary"] = report
+		}
 		return out, nil
 	}
 	if r.can != nil && r.can(partPrefix+"sales") && siteText(s, "kind") == "shopify_storefront" && siteText(s, "status") != "archived" {
 		var placements []string
 		for _, p := range []struct{ field, name string }{{"binding", "production"}, {"previewBinding", "sandbox"}} {
-			if b, ok := s[p.field].(map[string]any); ok && siteText(b, "storeId") != "" {
+			if b, ok := s[p.field].(map[string]any); ok && siteText(b, "storeId") != "" && r.canReport != nil && r.canReport(ctx, account, id, p.name) {
 				placements = append(placements, p.name)
 			}
 		}
@@ -416,6 +446,7 @@ func (p *publisher) readPage(ctx context.Context, name string, args map[string]a
 	for {
 		result, err := p.engine.Execute(ctx, q)
 		if err != nil {
+			discovery.NoteReadFailure(ctx, err)
 			return nil, "", err
 		}
 		if result == nil {
@@ -451,4 +482,41 @@ func (p *publisher) readPage(ctx context.Context, name string, args map[string]a
 		seen[meta.Cursor] = true
 		ctx = memql.ContextWithCursor(ctx, meta.Cursor)
 	}
+}
+
+// Share the execution policy with the record inspection path. Constructing
+// the reader neither advances a cursor nor applies a pending change.
+func (p *publisher) inventoryFor(ctx context.Context, account, user string, memberships []memql.PersonAccount) inventoryReader {
+	_, owner, instanceOwner := inventoryMember(memberships, strings.TrimPrefix(account, "v1:accounts:account:"))
+	r := inventoryReader{sourceWriter: p.capable(ctx, account, "update", auth.ResourceData), pipelineReader: p.capable(ctx, account, "read", "app:pipelines"), canRead: p.capable(ctx, account, "read", auth.ResourceData), owner: owner, instanceOwner: instanceOwner, applications: p.applicationPage, history: p.historyPage, read: p.inventoryRead, health: p.health, canCreate: p.capable(ctx, account, auth.VerbCreate, auth.ResourceData), wholesale: p.capable(ctx, account, "read", "app:wholesale"), preview: sandboxMember(memberships, account), can: func(resource string) bool {
+		if resource == partPrefix+"sales" && !business.Allows(account, user) {
+			return false
+		}
+		return p.capable(ctx, account, "execute", resource)
+	}}
+	if e, ok := p.engine.(*memql.MemQLEngine); ok {
+		r.access = r.accessControls(ctx, p, e, account, user)
+	}
+	if e, ok := p.engine.(*memql.MemQLEngine); ok && !auth.IsRoleTestContext(ctx) && business.Allows(account, user) {
+		if reports, ok := e.IntegrationByName("commerce").(interface {
+			CanReport(context.Context, string, string, string) bool
+		}); ok {
+			r.canReport = reports.CanReport
+		}
+	}
+	if p.sources != nil {
+		r.hosted = p.sources.ReviewHosted
+		r.notifications = p.sources.ReviewNotifications
+	}
+	if os.Getenv("MEMQL_PRODUCT_REVIEWS") == "on" && p.reviewDB != nil && r.can(partPrefix+"reviews") && p.capable(ctx, account, "read", "data") {
+		r.reviews = p.reviewDB()
+		if ac, ok := auth.AccessFromContext(ctx); ok && ac != nil && !auth.IsClusterOperator(ac.Role) && p.capable(ctx, account, "update", "data") {
+			r.moderator = memql.BareShortId(user)
+			if e, ok := p.engine.(*memql.MemQLEngine); ok {
+				r.recheckReview = r.reviewWriteCheck(e, account, user)
+			}
+		}
+	}
+
+	return r
 }
