@@ -67,7 +67,7 @@ func TestATestEmailIsTheEmailAndNothingElse(t *testing.T) {
 	sw.e.change("template", "t1", func(row map[string]any) {
 		row["status"], row["textBody"] = "draft", sendTextBody+"\r\n{{fields.city}} {{typo}} {{fields.city}}"
 	})
-	got, err := sw.testEmail(testEmailArgs())
+	got, err := sw.testEmail(testEmailArgs(func(a map[string]any) { a["to"] = " Me@Example.test " }))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,6 +83,9 @@ func TestATestEmailIsTheEmailAndNothingElse(t *testing.T) {
 		t.Fatalf("sends = %+v, want one", sends)
 	}
 	msg := sends[0].message
+	if msg.Tracked {
+		t.Error("a test email is tracked, and its opening would be counted")
+	}
 	if msg.To != "me@example.test" || msg.Subject != "[Test] News" || !strings.Contains(msg.TextBody, "Hello Test Recipient.") {
 		t.Errorf("sent %+v", msg)
 	}
@@ -110,12 +113,18 @@ func TestATestEmailSaysWhyItIsNotSent(t *testing.T) {
 		want   string
 	}{
 		{"no address", func(_ *sendWorld, a map[string]any) { a["to"] = "" }, "Name the one address"},
+		{"spaces", func(_ *sendWorld, a map[string]any) { a["to"] = "   " }, "Name the one address"},
+		{"no address at all", func(_ *sendWorld, a map[string]any) { a["to"] = "not-an-address" }, "Name the one address"},
+		{"an address on this machine", func(_ *sendWorld, a map[string]any) { a["to"] = "a@localhost" }, "Name the one address"},
 		{"two addresses", func(_ *sendWorld, a map[string]any) { a["to"] = "me@example.test,you@example.test" }, "Name the one address"},
 		{"an address with a name", func(_ *sendWorld, a map[string]any) { a["to"] = "Me <me@example.test>" }, "Name the one address"},
 		{"no template", func(_ *sendWorld, a map[string]any) { a["templateId"] = "t9" }, "no email template"},
 		{"an email about one person's request", func(sw *sendWorld, _ map[string]any) {
 			sw.e.change("template", "t1", func(row map[string]any) { row["purpose"] = "transactional" })
 		}, errTransactionalTemplate.Error()},
+		{"larger than the provider takes", func(sw *sendWorld, _ map[string]any) {
+			sw.e.change("template", "t1", func(row map[string]any) { row["textBody"] = strings.Repeat("a", maxSendRequest) })
+		}, "larger than"},
 		{"an archived template", func(sw *sendWorld, _ map[string]any) {
 			sw.e.change("template", "t1", func(row map[string]any) { row["status"] = "archived" })
 		}, "is archived"},
@@ -174,5 +183,93 @@ func TestATestEmailNeedsTheRightToSendAndToManage(t *testing.T) {
 		if n := len(sw.m.callsTo("")); n != 0 {
 			t.Errorf("%d calls of the mailer", n)
 		}
+	}
+}
+
+// TestATestEmailsLinksOpenNothing: every link a person can write is there to be
+// looked at, in both parts, and no link page takes any of them.
+func TestATestEmailsLinksOpenNothing(t *testing.T) {
+	sw := newSendWorld(t)
+	sw.e.change("template", "t1", func(row map[string]any) {
+		row["textBody"] = "U {{unsubscribeUrl}} P {{preferencesUrl}} V {{viewUrl}} C {{confirmUrl}}"
+		row["htmlBody"] = `<p><a href="{{preferencesUrl}}">Manage</a> <a href="{{confirmUrl}}">Confirm</a></p>`
+	})
+	got, err := sw.testEmail(testEmailArgs())
+	if err != nil || got["reason"] != "ok" {
+		t.Fatalf("answered %v, %v", got, err)
+	}
+	if tags, _ := got["unfilled"].([]any); len(tags) != 0 {
+		t.Errorf("a link's tag was told as unfilled: %v", tags)
+	}
+	msg := sw.m.callsTo("Send")[0].message
+	for tag, path := range map[string]string{"U": UnsubscribePath, "P": PreferencesPath, "V": ViewPath, "C": ConfirmPath} {
+		if want := tag + " https://shop.example.test" + path + "?token=" + inertToken; !strings.Contains(msg.TextBody, want) {
+			t.Errorf("the text part has no %q: %q", want, msg.TextBody)
+		}
+	}
+	for _, path := range []string{PreferencesPath, ConfirmPath} {
+		if want := `href="https://shop.example.test` + path + "?token=" + inertToken + `"`; !strings.Contains(msg.HTMLBody, want) {
+			t.Errorf("the HTML part has no %q: %q", want, msg.HTMLBody)
+		}
+	}
+	keys := []string{linkSecretA}
+	for _, kind := range linkKinds {
+		if _, err := ParseLinkToken(keys, kind, inertToken, time.Now()); err == nil {
+			t.Errorf("a test email's link opens as a %s link", kind)
+		}
+	}
+	if _, err := ParseUnsubscribeToken(keys, inertToken); err == nil {
+		t.Error("a test email's unsubscribe link unsubscribes somebody")
+	}
+}
+
+// badFooters are the HTML of emails whose unsubscribe link cannot be placed,
+// and the sentence that says why.
+var badFooters = map[string]struct{ html, want string }{
+	"a comment that never ends":          {"<p>Hi</p><!--", wantEndsOpen},
+	"a tag that is cut off":              {"<p>Hi<a title=x", wantEndsOpen},
+	"a style that never ends":            {"<p>Hi</p><style>p{", wantEndsOpen},
+	"a frameset":                         {"<frameset><frame src=x></frameset>", wantFrames},
+	"an Outlook section left open":       {"<html><body><p>Hi</p><![if !mso]><p>x</p></body></html>", wantOutlookOpen},
+	"a comment only a tree builder sees": {"<html><body><p>Hi</p><noscript><!--</noscript></body></html>", wantEndsOpen},
+	"a template that is never closed":    {"<html><body><p>Hi</p><template>", wantEndsOpen},
+}
+
+func TestATestEmailWhoseFooterCannotBePlacedIsNotSent(t *testing.T) {
+	for name, tc := range badFooters {
+		sw := newSendWorld(t)
+		sw.e.change("template", "t1", func(row map[string]any) { row["htmlBody"] = tc.html })
+		if got, err := sw.testEmail(testEmailArgs()); err != nil || got["message"] != testNotSent+tc.want {
+			t.Errorf("%s: answered %v, %v, want the sentence %q", name, got, err, tc.want)
+		}
+		if n := sw.m.postCount(); n != 0 {
+			t.Errorf("%s: %d went out", name, n)
+		}
+	}
+}
+
+// TestATestEmailTakesItsPlaceInThePace: a test is a real message, and the
+// provider counts it as one.
+func TestATestEmailTakesItsPlaceInThePace(t *testing.T) {
+	sw := newSendWorld(t)
+	sw.w.limiter = newRateLimiter(1, func() time.Time { return signupNow })
+	if got, err := sw.testEmail(testEmailArgs()); err != nil || got["reason"] != "ok" {
+		t.Fatalf("the first test answered %v, %v", got, err)
+	}
+	if got, err := sw.testEmail(testEmailArgs()); err != nil || got["message"] != testTooFast {
+		t.Errorf("the second test answered %v, %v, want it to wait", got, err)
+	}
+	if n := sw.m.postCount(); n != 1 {
+		t.Errorf("%d went, want 1", n)
+	}
+}
+
+func TestAnEmailOfPlainTextIsTestedAsPlainText(t *testing.T) {
+	sw := newSendWorld(t)
+	if got, err := sw.testEmail(testEmailArgs()); err != nil || got["reason"] != "ok" {
+		t.Fatalf("answered %v, %v", got, err)
+	}
+	if msg := sw.m.callsTo("Send")[0].message; msg.HTMLBody != "" || msg.TextBody == "" {
+		t.Errorf("sent %+v, want its text alone", msg)
 	}
 }

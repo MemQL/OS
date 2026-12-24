@@ -214,24 +214,28 @@ var providerStatuses = []string{"delivered", "bounced", "suppressed", "quarantin
 
 // reports is what the provider's delivery reports said of the messages which
 // names, sent of them: each status that has any, and how many have no report.
-func reports(ctx context.Context, c Call, which map[string]any, sent int) (map[string]any, error) {
+// Past the engine's window a count is only a floor: atLeast says whether sent
+// or any other is one, and then how many have no report is not told.
+func reports(ctx context.Context, c Call, which map[string]any, sent int, atLeast bool) (map[string]any, bool, error) {
 	out := map[string]any{}
 	for _, status := range providerStatuses {
-		if sent == 0 {
+		if sent <= 0 && !atLeast {
 			break
 		}
 		args := map[string]any{"status": "sent", "providerStatus": status}
 		maps.Copy(args, which)
-		n, _, err := counted(ctx, c, "query deliveryCounts", args)
+		n, past, err := counted(ctx, c, "query deliveryCounts", args)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
-		if n > 0 {
+		if atLeast = atLeast || past; n > 0 {
 			out[status], sent = n, sent-n
 		}
 	}
-	out["noReport"] = max(sent, 0)
-	return out, nil
+	if !atLeast {
+		out["noReport"] = max(sent, 0)
+	}
+	return out, atLeast, nil
 }
 
 // addressPattern finds an address in a provider's error.
@@ -262,9 +266,11 @@ func NewsletterStatus(ctx context.Context, c Call, id string) (map[string]any, e
 	if len(rows) != 1 || trigger.Kind != "newsletter" || len(steps) != 1 {
 		return nil, fmt.Errorf("no newsletter %s is readable", id)
 	}
+	atLeast := false
 	runs := func(args map[string]any) (int, error) {
 		args["journeyId"] = id
-		n, _, err := counted(ctx, c, "query journeyEnrollmentCounts", args)
+		n, past, err := counted(ctx, c, "query journeyEnrollmentCounts", args)
+		atLeast = atLeast || past
 		return n, err
 	}
 	counts := map[string]int{}
@@ -275,7 +281,7 @@ func NewsletterStatus(ctx context.Context, c Call, id string) (map[string]any, e
 	}
 	skipped, left := map[string]any{}, counts["exited"]
 	for _, reason := range skippedReasons {
-		if left <= 0 {
+		if left <= 0 && !atLeast {
 			break
 		}
 		n, err := runs(map[string]any{"status": "exited", "exitReason": reason})
@@ -286,7 +292,7 @@ func NewsletterStatus(ctx context.Context, c Call, id string) (map[string]any, e
 			skipped[reason], left = n, left-n
 		}
 	}
-	if left > 0 {
+	if left > 0 && !atLeast {
 		skipped["other"] = left
 	}
 	failures := []string{}
@@ -301,7 +307,7 @@ func NewsletterStatus(ctx context.Context, c Call, id string) (map[string]any, e
 			}
 		}
 	}
-	provider, err := reports(ctx, c, map[string]any{"journeyId": id}, counts["completed"])
+	provider, atLeast, err := reports(ctx, c, map[string]any{"journeyId": id}, counts["completed"], atLeast)
 	if err != nil {
 		return nil, err
 	}
@@ -318,6 +324,9 @@ func NewsletterStatus(ctx context.Context, c Call, id string) (map[string]any, e
 		"audienceId": bareOf(trigger.AudienceID), "templateId": bareOf(steps[0].TemplateID), "revision": steps[0].TemplateRevision, "sender": steps[0].SentAs,
 		"people": counts["active"] + counts["completed"] + counts["failed"] + counts["exited"], "waiting": counts["active"], "sent": counts["completed"],
 		"failed": counts["failed"], "failures": failures, "skipped": skipped, "reports": provider, "tracked": steps[0].Tracked,
+	}
+	if atLeast {
+		out["atLeast"] = true
 	}
 	if steps[0].Tracked {
 		for _, kind := range []string{"opened", "clicked"} {
@@ -365,7 +374,7 @@ func EmailReport(ctx context.Context, c Call, account, templateID string) (map[s
 		if tried == 0 && templateID == "" {
 			continue
 		}
-		if email["reports"], err = reports(ctx, c, map[string]any{"templateId": id}, email["sent"].(int)); err != nil {
+		if email["reports"], atLeast, err = reports(ctx, c, map[string]any{"templateId": id}, email["sent"].(int), atLeast); err != nil {
 			return nil, err
 		}
 		if atLeast {

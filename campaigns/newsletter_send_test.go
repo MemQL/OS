@@ -7,6 +7,7 @@ package campaigns
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"reflect"
 	"slices"
@@ -128,7 +129,7 @@ func TestANewsletterGoesOnceToThoseWhoConfirmed(t *testing.T) {
 		}
 	}
 	row := sg.e.row("delivery", singleDeliveryRowID(journeyRequestID(journeyEnrollmentID(id, "r1", stepJoined), newsletterKind), "r1"))
-	if row["journeyId"] != id || row["status"] != "sent" || row["templateId"] != "t1" {
+	if row["journeyId"] != id || row["status"] != "sent" || row["templateId"] != "t1" || bare(str(row, "ownerUserId")) != "owner-1" {
 		t.Errorf("the ledger says %v", row)
 	}
 
@@ -147,6 +148,12 @@ func TestANewsletterGoesOnceToThoseWhoConfirmed(t *testing.T) {
 	sg.passed()
 	if n := sg.m.postCount(); n != 2 {
 		t.Errorf("%d emails went, want 2", n)
+	}
+	// An email that went is still tried on oneself, and that is no part of
+	// the newsletter.
+	deliveries := len(sg.e.rows["delivery"])
+	if got, err := sg.testEmail(testEmailArgs()); err != nil || got["reason"] != "ok" || len(sg.e.rows["delivery"]) != deliveries {
+		t.Errorf("tested after it went: %v, %v", got, err)
 	}
 	// The same email to another list, or from another sender, is not another
 	// newsletter.
@@ -316,6 +323,7 @@ func TestEachPersonIsJudgedAgainWhenTheirEmailGoes(t *testing.T) {
 
 func TestANewsletterSendsWhatWasConfirmed(t *testing.T) {
 	sg := newSendingWorld(t)
+	sg.e.change("template", "t1", func(row map[string]any) { row["textBody"] = sendTextBody + "\r\nView: {{viewUrl}}" })
 	id := sg.started()
 	sg.e.editTemplate("t1", stepStart.Add(time.Second), func(row map[string]any) {
 		row["subject"], row["textBody"], row["status"] = "A draft", "Unfinished {{unsubscribeUrl}}", "draft"
@@ -334,6 +342,11 @@ func TestANewsletterSendsWhatWasConfirmed(t *testing.T) {
 	for _, c := range sg.m.callsTo("Send") {
 		if c.message.Subject != "News" || !strings.HasPrefix(c.message.TextBody, "Hello") {
 			t.Errorf("it sent %q %q, want what was confirmed", c.message.Subject, c.message.TextBody)
+		}
+		// Its web copy is the revision that went, not the one saved since.
+		view, err := ParseLinkToken([]string{linkSecretA}, LinkView, linkInText(t, c.message.TextBody, "https://shop.example.test"+ViewPath), sg.clock.read())
+		if err != nil || !templateTime(view.TemplateRevision).Equal(templateStored) {
+			t.Errorf("the view link is of %+v, %v, want the revision confirmed", view, err)
 		}
 	}
 	if j := sg.e.row("journey", id); str(j, "lastError") != "" {
@@ -542,5 +555,110 @@ func TestTheHourlyPace(t *testing.T) {
 	clock.later(time.Minute + time.Second)
 	if !l.Allow() {
 		t.Error("it did not go after the provider's wait")
+	}
+}
+
+// TestANewsletterWhoseFooterCannotBePlacedIsNotConfirmed: every email of it
+// would be refused, so it is refused while somebody is looking.
+func TestANewsletterWhoseFooterCannotBePlacedIsNotConfirmed(t *testing.T) {
+	for name, tc := range badFooters {
+		sg := newSendingWorld(t)
+		sg.e.change("template", "t1", func(row map[string]any) { row["htmlBody"] = tc.html })
+		if got := sg.ask(""); got["reason"] != "refused" || got["message"] != tc.want {
+			t.Errorf("%s: answered %v, want the sentence %q", name, got, tc.want)
+		}
+	}
+}
+
+// TestAThrottleThatNamesNoWaitStillRestsTheNewsletter: the provider said
+// enough and not until when, which is still enough.
+func TestAThrottleThatNamesNoWaitStillRestsTheNewsletter(t *testing.T) {
+	sg := newSendingWorld(t)
+	id := sg.started()
+	sg.m.answer(postThrottled(0))
+	sg.passed()
+	sg.clock.later(newsletterRest - time.Second)
+	sg.passed()
+	if n := sg.m.postCount(); n != 1 {
+		t.Fatalf("%d posts inside the rest, want the one refused", n)
+	}
+	for range 2 {
+		sg.clock.later(newsletterRest)
+		sg.passed()
+	}
+	if got := sg.ended(id); sg.m.postCount() != 3 || got["r1"] != "completed" || got["r9"] != "completed" {
+		t.Errorf("after the rest %d posts and the runs are %v", sg.m.postCount(), got)
+	}
+}
+
+// TestAPersonSavedWhileTheListIsReadIsOnePerson: a row written again comes
+// back at the end of the list, so a read of it in pages meets it twice.
+func TestAPersonSavedWhileTheListIsReadIsOnePerson(t *testing.T) {
+	sg := newSendingWorld(t)
+	ada, ivy := sg.e.row("recipient", "r1"), sg.e.row("recipient", "r9")
+	sg.e.answerPages(func(s sendStatement) bool { return s.name == "audienceRosterForSend" },
+		fakeAnswer{rows: []map[string]any{ada, ivy}, hasMore: true, cursor: "next"}, fakeAnswer{rows: []map[string]any{ada}})
+	if got := sg.ask(""); got["people"] != 2.0 || len(got["leftOut"].(map[string]any)) != 0 {
+		t.Errorf("answered %v, want two people and nobody left out", got)
+	}
+}
+
+// TestALongListIsMailedOnceEach: 1200 people, read a page at a time, over two
+// nodes one after the other, the second knowing nothing of the first.
+func TestALongListIsMailedOnceEach(t *testing.T) {
+	const total = 1200
+	sg := newSendingWorld(t)
+	delete(sg.e.rows, "recipient")
+	var pages []fakeAnswer
+	for i := range total {
+		row := sendRecipientRow(fmt.Sprintf("p%04d", i), "self", fmt.Sprintf("p%04d@example.test", i), "subscribed")
+		row["joinedAt"], row["confirmedAt"] = stepJoined.Format(time.RFC3339Nano), stepJoined.Format(time.RFC3339Nano)
+		sg.e.setRow("recipient", row)
+		if i%100 == 0 {
+			pages = append(pages, fakeAnswer{hasMore: true, cursor: fmt.Sprintf("after-%d", i)})
+		}
+		last := &pages[len(pages)-1]
+		last.rows = append(last.rows, row)
+	}
+	pages[len(pages)-1].hasMore, pages[len(pages)-1].cursor = false, ""
+	sg.e.answerPages(func(s sendStatement) bool { return s.name == "audienceRosterForSend" }, append(slices.Clone(pages), pages...)...)
+	first, second := sg.w, sg.second()
+	for _, w := range []*Worker{first, second} {
+		w.limiter, w.newsletterPace = newRateLimiter(500, sg.clock.read), newHourlyLimiter(1_000_000, sg.clock.read)
+	}
+	id := sg.started()
+	sg.passed()
+	if n := sg.m.postCount(); n != 500 {
+		t.Fatalf("the first node sent %d in a pass, want its pace of 500", n)
+	}
+	if j := sg.e.row("journey", id); str(j, "status") != "active" {
+		t.Fatalf("with people still to mail the newsletter is %v", j["status"])
+	}
+	for range 3 {
+		if _, err := sg.pass(second); err != nil {
+			t.Fatal(err)
+		}
+		sg.clock.later(time.Minute)
+	}
+	mailed := sg.mailed()
+	slices.Sort(mailed)
+	if n := len(slices.Compact(slices.Clone(mailed))); len(mailed) != total || n != total {
+		t.Errorf("%d emails to %d people, want one to each of %d", len(mailed), n, total)
+	}
+}
+
+// TestAPersonTheProviderWillNotTakeIsTriedOnce: a refusal that trying again
+// cannot change spends no more of the pace, and the others still go.
+func TestAPersonTheProviderWillNotTakeIsTriedOnce(t *testing.T) {
+	sg := newSendingWorld(t)
+	id := sg.started()
+	sg.m.answer(postRefused(400))
+	for range 5 {
+		sg.passed()
+		sg.clock.later(time.Hour)
+	}
+	got := slices.Sorted(maps.Values(sg.ended(id)))
+	if n := sg.m.postCount(); n != 2 || !slices.Equal(got, []string{"completed", "failed"}) {
+		t.Errorf("%d posts, want one each, and the runs are %v", n, got)
 	}
 }

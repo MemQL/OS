@@ -222,9 +222,11 @@ A newsletter is one published email, sent once to the people of one audience who
 
 An email is a newsletter once. Running the command again, on any machine, prints how it stands and sends nothing more. To send the same words again, save them as a new template. Each person is judged again at the moment their email goes, so somebody who unsubscribed after the start is skipped. Somebody who confirms after the start does not get it. A newsletter goes to 5000 people at most.
 
+The instance counts no further than 5000. When a report reaches that, it says `atLeast`, its numbers are the least there can be, and it leaves out `noReport`, which it cannot tell.
+
 Sending needs `app:campaigns/manage` (execute) and the right to change data in the organization. Reading the list and the reports needs `app:campaigns` (read). A Viewer of the instance holds neither, also when they own the organization, until the Instance Owner grants them.
 
-The workbench sends 60 newsletter emails an hour, or as many as `MEMQL_CAMPAIGNS_NEWSLETTER_RATE_PER_HOUR` says there. Azure Communication Services lets a new resource send 100 an hour in all, and the rest is left for automated emails, which go first, and for sign-in codes. Raise it only after Azure raised its limit. When Azure asks for a wait, the newsletter waits that long.
+The workbench sends 60 newsletter emails an hour, or as many as `MEMQL_CAMPAIGNS_NEWSLETTER_RATE_PER_HOUR` says there. Azure Communication Services lets a new resource send 100 an hour in all, and the rest is left for automated emails, which go first, and for sign-in codes. Raise it only after Azure raised its limit. When Azure asks for a wait, the newsletter waits that long, or a minute when Azure does not say how long. A person whose email Azure refuses for good is tried once.
 
 To learn how many people open a newsletter or follow a link in it, add `--track` to both runs of `newsletter-send`. `newsletter-status` then also prints `opened` and `clicked`. Each email counts once for each, and the count names nobody and no link. The unsubscribe and preferences links are not counted. Without `--track` nothing is recorded, and automated emails are never tracked. It needs three things first:
 

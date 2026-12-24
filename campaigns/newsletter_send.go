@@ -39,6 +39,10 @@ const newsletterMost = 5000
 // "preparing". The same call again goes on from there.
 const newsletterEnrollFor = 20 * time.Second
 
+// newsletterRest is how long a newsletter waits when the provider has enough
+// mail and does not say until when.
+const newsletterRest = time.Minute
+
 const (
 	newsletterLeftOut  = "left out"
 	newsletterNobody   = "Nobody on this list has confirmed, so there is nobody to send to."
@@ -143,12 +147,21 @@ func (w *Worker) planNewsletter(ctx context.Context, tmpl Template, audienceID, 
 	if err != nil {
 		return plan, err
 	}
-	_, linkHost, err := w.linkHost(ctx, account)
+	host, linkHost, err := w.linkHost(ctx, account)
 	if err != nil {
 		return plan, err
 	}
 	if reason := cmp.Or(connection, linkKey, linkHost); reason != "" {
 		return plan, refusal(reason)
+	}
+	// An email that could be sent to nobody is told while somebody is looking,
+	// not by each person's send.
+	accountName, err := w.store.AccountName(ctx, account)
+	if err != nil {
+		return plan, err
+	}
+	if _, err := trialMessage(tmpl, identity, accountName, host.Hostname, identity.SendAs.Address); err != nil {
+		return plan, refusal(err.Error())
 	}
 
 	return plan, w.chooseNewsletterPeople(ctx, &plan)
@@ -417,6 +430,14 @@ func (w *Worker) enrollNewsletter(ctx context.Context, hold gateHold, row map[st
 		done++
 	}
 	return done, nil
+}
+
+// restNewsletters keeps every newsletter from sending for as long as the
+// provider asked, and answers how long that is.
+func (w *Worker) restNewsletters(asked time.Duration) time.Duration {
+	wait := cmp.Or(max(asked, 0), newsletterRest)
+	w.newsletterPace.rest(wait)
+	return max(wait, time.Second)
 }
 
 // finishNewsletter archives a newsletter whose every run ended, so the drain

@@ -84,6 +84,7 @@ func (w *Worker) testEmail(ctx context.Context, templateID, senderID, to string)
 	if parsed, err := mail.ParseAddress(to); err != nil || parsed.Address != to || !plausibleAddress(NormalizeEmail(to)) {
 		return nil, refusal(testNeedsOneAddress)
 	}
+	to = NormalizeEmail(to)
 	if w.mail == nil {
 		return nil, errNoEmailSender
 	}
@@ -126,18 +127,11 @@ func (w *Worker) testEmail(ctx context.Context, templateID, senderID, to string)
 	if err != nil {
 		return nil, err
 	}
-	page := func(path string) string { return "https://" + host.Hostname + path + "?token=" + inertToken }
-	msg, err := renderMessage(tmpl, Recipient{Email: to, DisplayName: testDisplayName}, RenderOptions{
-		ReplyTo: identity.ReplyTo, AccountName: accountName, SenderName: identity.SendAs.FromName, CampaignName: strings.TrimSpace(tmpl.Subject),
-		Links: MessageLinks{Unsubscribe: page(UnsubscribePath), Preferences: page(PreferencesPath), View: page(ViewPath), Confirm: page(ConfirmPath)},
-	})
+	msg, err := trialMessage(tmpl, identity, accountName, host.Hostname, to)
 	if err != nil {
 		return nil, refusal(testNotSent + err.Error())
 	}
 	msg.Subject = testSubjectPrefix + msg.Subject
-	if err := msg.Validate(); err != nil {
-		return nil, refusal(testNotSent + err.Error())
-	}
 	// The same pace as every other email of this node.
 	if !w.limiter.Allow() {
 		return nil, refusal(testTooFast)
@@ -157,6 +151,20 @@ func (w *Worker) testEmail(ctx context.Context, templateID, senderID, to string)
 		"templateId": tmpl.ID, "revision": tmpl.Revision, "templateStatus": tmpl.Status, "subject": msg.Subject,
 		"sender": identity.SendAs.Address, "unfilled": tagsIn(msg.Subject, msg.TextBody, msg.HTMLBody),
 	}, nil
+}
+
+// trialMessage is the email as a list would get it, made out to somebody made
+// up, with links no page takes. Its error says why nobody could be sent it.
+func trialMessage(tmpl Template, identity resolvedIdentity, accountName, hostname, to string) (email.Message, error) {
+	page := func(path string) string { return "https://" + hostname + path + "?token=" + inertToken }
+	msg, err := renderMessage(tmpl, Recipient{Email: to, DisplayName: testDisplayName}, RenderOptions{
+		ReplyTo: identity.ReplyTo, AccountName: accountName, SenderName: identity.SendAs.FromName, CampaignName: strings.TrimSpace(tmpl.Subject),
+		Links: MessageLinks{Unsubscribe: page(UnsubscribePath), Preferences: page(PreferencesPath), View: page(ViewPath), Confirm: page(ConfirmPath)},
+	})
+	if err != nil {
+		return msg, err
+	}
+	return msg, sendable(msg)
 }
 
 // commandSender is the mailbox a command sends as, or the sentence that says

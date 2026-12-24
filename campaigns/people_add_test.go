@@ -6,12 +6,16 @@ package campaigns
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/MemQL/Engine/component/memql"
 )
 
 // addingWorld is peopleWorld whose list asks people to confirm, through the
@@ -166,5 +170,48 @@ func TestAddingByHandNeedsTheRightsAndTheLocks(t *testing.T) {
 	}
 	if got, err := sw.add(nil); err != nil || got["added"] != false || got["stands"] != "confirmed" {
 		t.Errorf("answered %v, %v, want the person the form added", got, err)
+	}
+}
+
+// lostHold is a hold whose session ended after it was taken.
+type lostHold struct{ gateHold }
+
+func (lostHold) Verify(context.Context) error { return memql.ErrWriteGateLost }
+
+func TestAnAddWhoseLockIsLostWritesNobody(t *testing.T) {
+	sw := addingWorld(t)
+	take := sw.w.hold
+	sw.w.hold = func(ctx context.Context, keys ...string) (gateHold, error) {
+		hold, err := take(ctx, keys...)
+		return lostHold{hold}, err
+	}
+	if got, err := sw.add(nil); err != nil || got["reason"] != "refused" || !strings.Contains(str(got, "message"), "Try again") {
+		t.Errorf("answered %v, %v, want to be asked to try again", got, err)
+	}
+	if wrote := sw.written(); len(wrote) != 0 {
+		t.Errorf("wrote %v", wrote)
+	}
+}
+
+func TestTwoAddsOfOneAddressAtOnceLeaveOnePerson(t *testing.T) {
+	sw := addingWorld(t)
+	before := len(sw.e.rows["recipient"])
+	answers := make(chan map[string]any, 2)
+	for _, address := range []string{"race@example.test", "Race@Example.test"} {
+		go func() {
+			nodes, err := sw.w.handleAddPerson(ownerCall(), map[string]any{"audienceId": "letters", "email": address}, 0)
+			var got map[string]any
+			if err != nil || len(nodes) != 1 || json.Unmarshal(nodes[0].Payload, &got) != nil {
+				got = map[string]any{"error": err}
+			}
+			answers <- got
+		}()
+	}
+	one, two := <-answers, <-answers
+	if one["added"] == two["added"] || one["recipientId"] == nil || one["recipientId"] != two["recipientId"] {
+		t.Errorf("answered %v and %v, want one to add the person and the other to find them", one, two)
+	}
+	if n := len(sw.e.rows["recipient"]) - before; n != 1 {
+		t.Errorf("%d people were added, want 1", n)
 	}
 }

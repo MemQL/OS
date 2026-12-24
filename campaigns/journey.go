@@ -353,7 +353,7 @@ func (w *Worker) advanceEnrollment(ctx context.Context, journeyID string, scanne
 			// tried again on the next pass.
 			if wait, throttled := email.IsThrottled(sendErr); throttled {
 				if j.newsletter() {
-					w.newsletterPace.rest(wait)
+					wait = w.restNewsletters(wait)
 				}
 				return holdStep(max(wait, time.Second), throttledSendReason)
 			}
@@ -375,12 +375,13 @@ func (w *Worker) advanceEnrollment(ctx context.Context, journeyID string, scanne
 		// A provider that has enough mail says nothing about this person: a
 		// newsletter waits as asked, all of it, and spends no attempt.
 		if wait, throttled := email.IsThrottled(sendErr); throttled && j.newsletter() {
-			w.newsletterPace.rest(wait)
-			return holdStep(max(wait, time.Second), throttledSendReason)
+			return holdStep(w.restNewsletters(wait), throttledSendReason)
 		}
 		attempts := integer(row, "attempts") + 1
 		status := "active"
-		if attempts >= w.maxAttempts {
+		// The same message again gets the same refusal: a newsletter does not
+		// spend its pace on it.
+		if attempts >= w.maxAttempts || j.newsletter() && email.IsPermanent(sendErr) {
 			status = "failed"
 		}
 		// A throttle is an attempt, retried no sooner than the provider asked.

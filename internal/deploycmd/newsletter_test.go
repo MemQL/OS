@@ -196,7 +196,9 @@ func countingInstance(t *testing.T, status string, counts map[string]int) *answe
 					parts = append(parts, v)
 				}
 			}
-			return []map[string]any{{"count": counts[strings.Join(parts, " ")], "atLeast": false}}
+			// An engine counts no further than its window.
+			n := counts[strings.Join(parts, " ")]
+			return []map[string]any{{"count": n, "atLeast": n >= 5000}}
 		}
 	}
 	return &answering{t: t, answers: map[string]func(map[string]any) []map[string]any{
@@ -281,5 +283,26 @@ func TestEmailReportCountsByTemplate(t *testing.T) {
 	}
 	if _, err := EmailReport(t.Context(), countingInstance(t, "active", counts).call, "client-b", "t2"); err == nil {
 		t.Error("another organization's template was reported")
+	}
+}
+
+// TestAReportInventsNothingFromACountThatStopped: past the engine's window a
+// count is a floor, and what is left of one floor after another is no number.
+func TestAReportInventsNothingFromACountThatStopped(t *testing.T) {
+	for name, delivered := range map[string]int{"as many delivered as are counted": 5000, "fewer delivered": 4000} {
+		want := map[string]any{"delivered": delivered, "bounced": 7}
+		counts := map[string]int{"t1 sent": 5000, "t1 sent delivered": delivered, "t1 sent bounced": 7}
+		got, err := EmailReport(t.Context(), countingInstance(t, "active", counts).call, "self", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if email := got["emails"].([]map[string]any)[0]; email["atLeast"] != true || !reflect.DeepEqual(email["reports"], want) {
+			t.Errorf("%s: email-report printed %v, want at least %v", name, email, want)
+		}
+		counts = map[string]int{"n1 completed": 5000, "n1 sent delivered": delivered, "n1 sent bounced": 7, "n1 exited": 2, "n1 exited unsubscribed": 2}
+		got, err = NewsletterStatus(t.Context(), countingInstance(t, "active", counts).call, "n1")
+		if err != nil || got["atLeast"] != true || !reflect.DeepEqual(got["reports"], want) || !reflect.DeepEqual(got["skipped"], map[string]any{"unsubscribed": 2}) {
+			t.Errorf("%s: newsletter-status printed %v, %v, want at least %v", name, got, err, want)
+		}
 	}
 }

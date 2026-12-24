@@ -145,6 +145,19 @@ type singleSend struct {
 // a message as JSON, with its images inline.
 const maxSendRequest = 10 << 20
 
+// sendable is why the sender would refuse msg: its own checks, and the size the
+// provider takes.
+func sendable(msg email.Message) error {
+	if err := msg.Validate(); err != nil {
+		return err
+	}
+	size, err := sendRequestSize(msg)
+	if err == nil && size > maxSendRequest {
+		err = fmt.Errorf("the message is larger than the %d MiB the provider takes", maxSendRequest>>20)
+	}
+	return err
+}
+
 // sendRequestSize is how much of a request to the provider msg's own parts
 // already take: its subject, text and HTML as JSON strings, and the images its
 // HTML carries inline, base64. The request holds more than these (the
@@ -311,17 +324,10 @@ func (w *Worker) sendToRecipient(ctx context.Context, args map[string]any, recei
 		return nil, fmt.Errorf("campaigns.sendToRecipient: %w", err)
 	}
 	msg.Tracked = opts.tracked
-	// The sender's own checks, and the size it takes, before anything is
-	// reserved: a message it would refuse is judged as the render's.
-	if err := msg.Validate(); err != nil {
+	// Before anything is reserved: a message the sender would refuse is judged
+	// as the render's.
+	if err := sendable(msg); err != nil {
 		return nil, fmt.Errorf("campaigns.sendToRecipient: %w", err)
-	}
-	size, err := sendRequestSize(msg)
-	if err != nil {
-		return nil, fmt.Errorf("campaigns.sendToRecipient: %w", err)
-	}
-	if size > maxSendRequest {
-		return nil, fmt.Errorf("campaigns.sendToRecipient: the message is larger than the %d MiB the provider takes", maxSendRequest>>20)
 	}
 
 	if opts.pace != nil && !opts.pace.Allow() || !w.limiter.Allow() {
