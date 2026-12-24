@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	memqlv1 "github.com/MemQL/Engine/component/grpc/gen"
 	"github.com/MemQL/Engine/component/language/parser"
 	"github.com/MemQL/Engine/core/publicerror"
 	"github.com/MemQL/Engine/sdk/go/client"
@@ -62,6 +63,14 @@ const usage = `os-deploy COMMAND [OPTIONS]
   email-links --account ID --site ID --hostname HOST
   newsletter --site ID --audience ID --consent-file FILE --state on|off [--testing-audience ID]
   email-move --account ID --site ID --file PEOPLE.jsonl [--dry-run]
+  people     [--account ID]
+  person-invite --email ADDRESS --role ROLE [--name NAME] [--account ID]
+  person-role --person ID|ADDRESS --role ROLE [--account ID]
+  person-remove --person ID|ADDRESS [--account ID]
+  person-link --person ID|ADDRESS [--account ID]
+  person-roles [--wholesale GROUP_ID] [--reviews GROUP_ID] [--email GROUP_ID]
+  owner-access --person ADDRESS --state on|off
+  my-access
 
 Set MEMQL_ENDPOINT to the API's web address, wss://HOST, or to its gRPC endpoint,
 and MEMQL_ACCESS_TOKEN to a signed-in operator's token. Use TLS outside loopback.
@@ -142,10 +151,10 @@ Email-links sets the host an organization's email links open on: the site's
 production hostname or one of its live custom domains, never a test-- host.
 Newsletter binds a site's sign-up form to an audience of the site's
 organization, by the id email-apply printed, and turns its sign-ups on or off;
-it needs the instance owner. FILE holds the consent sentence the form shows,
-word for word. It prints the revision the form sends as consentRevision: the
-same binding again prints the same one, and any change prints a new one. It
-leaves the site's switch to shopper-forms. --testing-audience names another
+it needs the instance owner or the role email. FILE holds the consent sentence
+the form shows, word for word. It prints the revision the form sends as
+consentRevision: the same binding again prints the same one, and any change
+prints a new one. It leaves the site's switch to shopper-forms. --testing-audience names another
 audience, by its id, that sign-ups on the site's testing address join instead;
 without it the binding has none, and those sign-ups write nothing. It prints
 the testing list too, empty when there is none.
@@ -153,6 +162,45 @@ Email-move moves the people of another instance's newsletter into a site's
 newsletter, one per line of the file, as that instance held them. The file
 must be readable by its owner alone. It prints counts only, and --dry-run
 writes nothing. Moving the same file again writes only what is missing.
+
+People lists who is in an organization and with which role, and who has a
+sign-in on the instance and is outside it. It and the commands after it work on
+the instance's main organization unless --account names another. Whoever manages
+the organization runs them, its Owner or an Admin, for people and roles below
+their own. A person is named by their email address or by the id people prints.
+Person-role gives a role in place of everything the person held. ROLE is admin,
+developer, member or viewer; or wholesale, reviews or email, which open that one
+app and nothing else, or several of those with commas between them. Only the
+main organization has these three, once person-roles has set them up.
+Person-remove takes the person out of the organization and of its groups. Their
+sign-in on the instance stays, and opens nothing of the organization.
+A change of wholesale, reviews and email counts at the person's next request,
+also where they are signed in already, and leaving the organization closes the
+connections they have open. Where one person is both Organization Owner and
+Instance Owner, admin, developer and member are roles of the instance too: one
+of those taken away opens no new connection, and can last up to 5 minutes on one
+that is open; a new one counts from the person's next sign-in. Where they are
+two people, those three open none of the apps wholesale, reviews and email and
+change no website: there an admin manages people, and the apps come from the
+roles named after them.
+Person-invite adds somebody new with the role, and prints a link that makes
+their first passkey: send it to them alone, since whoever opens it first signs
+in as them. It works once, within 24 hours. Only somebody who runs the instance
+can add a sign-in. Where that is not who manages the organization, the answer
+names the command the other one runs next.
+Person-link prints such a link for somebody who lost their passkey, or never had
+one. It works once, within 15 minutes. Somebody who runs the instance gives it,
+for a person below them. The person opens it in their browser.
+Person-roles sets up the roles wholesale, reviews and email, once for each
+instance: it makes a group for each and says what the group opens. One person
+who is both Organization Owner and Instance Owner runs it once. Otherwise the
+Organization Owner runs it first, and the Instance Owner then runs the command
+it prints, with the ids of the groups.
+Owner-access opens wholesale, reviews and email to the Organization Owner, whom
+nobody can give a role, or closes them. The Instance Owner runs it. People does
+not show it, so close it when the organization gets another owner.
+My-access says what the person who runs it may do: their role in each
+organization, and which of the three apps are open to them.
 `
 
 type specification struct{ required, optional string }
@@ -174,6 +222,11 @@ var commands = map[string]specification{
 	"email-links":    {"account site hostname", ""},
 	"newsletter":     {"site audience consent-file state", "testing-audience"},
 	"email-move":     {"account site file", ""},
+	"people":         {"", "account"},
+	"person-invite":  {"email role", "name account"}, "person-role": {"person role", "account"},
+	"person-remove": {"person", "account"}, "person-link": {"person", "account"},
+	"person-roles": {"", "wholesale reviews email"}, "my-access": {"", ""},
+	"owner-access": {"person state", ""},
 }
 
 // switches names, for each command that takes one, its switch: an option
@@ -261,7 +314,7 @@ func parseCommand(args []string) (command, error) {
 	if c.name == "email-journey" && c.values["state"] != "on" && c.values["state"] != "paused" && c.values["state"] != "archived" {
 		return command{}, invalid
 	}
-	if c.name == "newsletter" && c.values["state"] != "on" && c.values["state"] != "off" {
+	if (c.name == "newsletter" || c.name == "owner-access") && c.values["state"] != "on" && c.values["state"] != "off" {
 		return command{}, invalid
 	}
 	return c, nil
@@ -457,6 +510,22 @@ func (c command) perform(ctx context.Context, call deploycmd.Call, secret string
 			return nil, err
 		}
 		return deploycmd.EmailMove(ctx, call, v["account"], v["site"], people, v["dry-run"] != "")
+	case "people":
+		return deploycmd.People(ctx, call, v["account"])
+	case "person-invite":
+		return deploycmd.PersonInvite(ctx, call, v["account"], v["email"], v["name"], v["role"])
+	case "person-role":
+		return deploycmd.PersonRole(ctx, call, v["account"], v["person"], v["role"])
+	case "person-remove":
+		return deploycmd.PersonRemove(ctx, call, v["account"], v["person"])
+	case "person-link":
+		return deploycmd.PersonLink(ctx, call, v["account"], v["person"])
+	case "person-roles":
+		return deploycmd.PersonRoles(ctx, call, v)
+	case "owner-access":
+		return deploycmd.OwnerAccess(ctx, call, v["person"], v["state"] == "on")
+	case "my-access":
+		return deploycmd.MyAccess(ctx, call)
 	default:
 		return deploycmd.Status(ctx, call, v["package"], v["run"], v["deployable"])
 	}
@@ -551,9 +620,12 @@ func run(ctx context.Context, args []string, stdout io.Writer) error {
 	defer end()
 	queries := client.NewQueryClient(dispatcher)
 	call := func(ctx context.Context, op string, args map[string]any) ([]map[string]any, error) {
-		_, name, ok := strings.Cut(op, " ")
+		kind, name, ok := strings.Cut(op, " ")
 		if !ok {
 			return nil, errors.New("invalid SDK operation")
+		}
+		if kind == "identity" {
+			return passkeyLink(ctx, dispatcher, args)
 		}
 		rendered, err := parser.RenderCall(op, args)
 		if err != nil {
@@ -570,6 +642,36 @@ func run(ctx context.Context, args []string, stdout io.Writer) error {
 		return err
 	}
 	return json.NewEncoder(stdout).Encode(result)
+}
+
+// passkeyLink asks the instance for a link that adds a passkey for a person. Its
+// identity operations are messages of their own, not calls of its language.
+func passkeyLink(ctx context.Context, api *client.Dispatcher, args map[string]any) ([]map[string]any, error) {
+	user, _ := args["userId"].(string)
+	seconds, _ := args["ttlSeconds"].(int)
+	reply, err := api.SendAndWait(ctx, &memqlv1.MemqlClientMessage{Payload: &memqlv1.MemqlClientMessage_IdentityAdmin{
+		IdentityAdmin: &memqlv1.IdentityAdminMsg{Request: &memqlv1.IdentityAdminMsg_IssueEnrolmentLink{
+			IssueEnrolmentLink: &memqlv1.IssueEnrolmentLinkRequest{UserId: user, TtlSeconds: int32(seconds)},
+		}},
+	}})
+	if err != nil {
+		return nil, publicCallError(err)
+	}
+	return linkResult(reply.GetIdentityAdminResult())
+}
+
+// linkResult is the address of the page that takes the link, or why there is
+// none, in the instance's own words.
+func linkResult(r *memqlv1.IdentityAdminResult) ([]map[string]any, error) {
+	switch {
+	case publicerror.IsRef(r.GetErrorId()):
+		return nil, publicCallError(&client.QueryError{Reference: r.GetErrorId()})
+	case r.GetErrorCode() != 0:
+		return nil, fmt.Errorf("the instance refused: %s", r.GetErrorMessage())
+	case !r.GetOk() || r.GetEnrolmentUrl() == "":
+		return nil, errors.New("the instance answered no link")
+	}
+	return []map[string]any{{"link": r.GetEnrolmentUrl()}}, nil
 }
 
 func main() {

@@ -1048,3 +1048,69 @@ func TestEmailFeedbackReadsTheSecretFromTheEnvironment(t *testing.T) {
 		}
 	}
 }
+
+// TestPeopleCommandsAskForWhatTheyNeed: each command takes a person and a role
+// by name, and works on the instance's main organization unless one is named.
+func TestPeopleCommandsAskForWhatTheyNeed(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		ops  string // what it asks the instance first
+	}{
+		{[]string{"people"}, "query currentUser {}, builtin accountAccess {self}"},
+		{[]string{"people", "--account", "client-1"}, "query currentUser {}, builtin accountAccess {client-1}"},
+		{[]string{"person-role", "--person", "ana@example.test", "--role", "member"}, "query currentUser {}, builtin accountAccess {self}"},
+		{[]string{"person-remove", "--person", "ana", "--account", "client-1"}, "query currentUser {}, builtin accountAccess {client-1}"},
+		{[]string{"person-invite", "--email", "ana@example.test", "--role", "member", "--name", "Ana Example"}, "query currentUser {}, builtin accountAccess {self}, query searchUsers {}"},
+		{[]string{"person-link", "--person", "ana@example.test"}, "query currentUser {}, builtin accountAccess {self}, query searchUsers {}"},
+		{[]string{"person-roles"}, "query currentUser {}, builtin accountAccess {self}"},
+		{[]string{"person-roles", "--wholesale", "g1"}, "builtin grantSet {}"},
+		{[]string{"owner-access", "--person", "ana@example.test", "--state", "off"}, "query searchUsers {}"},
+		{[]string{"my-access"}, "query currentUser {}, builtin myAccounts {}"},
+	} {
+		c, err := parseCommand(tc.args)
+		if err != nil {
+			t.Errorf("%v: %v", tc.args, err)
+			continue
+		}
+		var asked []string
+		_, err = c.perform(t.Context(), func(_ context.Context, op string, args map[string]any) ([]map[string]any, error) {
+			account, _ := args["accountId"].(string)
+			asked = append(asked, op+" {"+account+"}")
+			if op == "query currentUser" {
+				return []map[string]any{{"id": "me"}}, nil
+			}
+			return nil, errors.New("refused")
+		}, "")
+		if got := strings.Join(asked, ", "); err == nil || got != tc.ops {
+			t.Errorf("%v asked %s (%v), want %s", tc.args, got, err, tc.ops)
+		}
+	}
+	for _, args := range [][]string{
+		{"person-role", "--person", "ana"}, {"person-role", "--role", "member"}, {"person-remove"}, {"person-link"},
+		{"person-invite", "--email", "ana@example.test"}, {"person-invite", "--role", "member"}, {"my-access", "--account", "self"}, {"owner-access", "--person", "ana", "--state", "yes"}, {"people", "--person", "ana"},
+	} {
+		if _, err := parseCommand(args); err == nil {
+			t.Errorf("%v: taken", args)
+		}
+	}
+}
+
+// TestAPasskeyLinkIsPrintedOrRefusedInTheInstancesWords: only an answer with an
+// address is a link. A refusal says why, or gives its reference.
+func TestAPasskeyLinkIsPrintedOrRefusedInTheInstancesWords(t *testing.T) {
+	const page = "https://os.example.test/identity/enroll#code=CODE"
+	rows, err := linkResult(&memqlv1.IdentityAdminResult{Ok: true, EnrolmentUrl: page})
+	if err != nil || len(rows) != 1 || rows[0]["link"] != page {
+		t.Errorf("a link: %v, %v", rows, err)
+	}
+	for says, r := range map[string]*memqlv1.IdentityAdminResult{
+		"the instance answered no link":                                   nil,
+		"the instance answered no link ":                                  {Ok: true},
+		"the instance refused: you can manage only people below yourself": {ErrorCode: 7, ErrorMessage: "you can manage only people below yourself", EnrolmentUrl: page},
+		"reference ERR-0123456789abcdef0123456789abcdef":                  {ErrorCode: 13, ErrorId: "ERR-0123456789abcdef0123456789abcdef", ErrorMessage: "inner"},
+	} {
+		if rows, err := linkResult(r); err == nil || rows != nil || !strings.Contains(err.Error()+" ", says) {
+			t.Errorf("%v answered %v, %v; want a refusal that says %q", r, rows, err, says)
+		}
+	}
+}

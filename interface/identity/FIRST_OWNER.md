@@ -62,24 +62,23 @@ had, also as Organization Owner. `make test-live` runs it.
 Sites, branding, sales, email and machines open to the Instance Owner by their
 role in the organization. Without one they are closed, and the screens say so
 before an invitation goes out. No screen gives that role yet. The Organization
-Owner gives it through the API, signed in as themselves:
+Owner gives it with a command, with an access token of their own:
 
 ```
-builtin accountAccess(accountId: "self")
-builtin accountAccessUpdate(accountId: "self", operation: "members", role: "member", userIds: ["ID"], revision: "REVISION")
+os-deploy person-role --person ADDRESS --role member
 ```
 
-The first answer holds the `revision`, and the Instance Owner's `id` among
-its `people` or `candidates`. A Member has all of these apps.
+A Member has all of these apps. [People and roles](../../deployables/management.md#people-and-roles)
+describes this command and the others for people.
 
 ## When an invitation does not get through
 
 Accepting takes a passkey. A person who is new to the instance makes one on
 the page. A person who has an account and no passkey needs a link that adds
-one first: the Instance Owner asks the API for it, with `IssueEnrolmentLink`
-and the person's id. That is a message of the API's stream, not a call like
-the two in the section above, and so are `SetUserSuspended`,
-`SetSignInPolicy` and `ResetSignInPolicy` below.
+one first: the Instance Owner gets it with `os-deploy person-link --person
+ADDRESS`. The command sends `IssueEnrolmentLink` with the person's id, a message
+of the API's stream. `SetUserSuspended`, `SetSignInPolicy` and
+`ResetSignInPolicy` below are such messages too, and have no command yet.
 
 The link opens the web app's page that adds the passkey,
 `https://os.DOMAIN/identity/enroll#code=CODE`. It works once, within 15
@@ -124,7 +123,7 @@ nothing arrives. Signed in, they can turn the emails on with
 If the device with their only passkey is lost, the Instance Owner helps, also
 when the organization is somebody else's: `ResetSignInPolicy` with the
 person's id turns the emails on, and `IssueEnrolmentLink` gives a link that
-adds another passkey.
+adds another passkey, which `os-deploy person-link` prints.
 
 Nobody else can do either for the Instance Owner. So they prepare while they
 have their passkey: they add a second one on another device, or turn the

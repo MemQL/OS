@@ -2,6 +2,61 @@
 
 The app description in `interface/web/app/src/builtin/apps.json` controls the navigation and action groups. Each read resolves the signed-in person, session account, membership and current grants. Confirmation reads the page again, checks the supplied revision and accepts only an action offered by the server. Keep `MEMQL_GENERATED_CHANGES` off to disable changes. The release, source and settings operations keep their existing grants. Whoever came in by the link of an invitation confirms no change until they have signed in once by email or through the directory. A change can make an access code, which goes on without its person.
 
+## People and roles
+
+Every step works by command, for the person it belongs to. An Instance Owner runs the commands with `memql-owner`, for example `bin/memql-owner deploy -identity https://identity.DOMAIN people`, and signs in with a touch: its [page](../cmd/memql-owner/README.md) has the rest. That tool takes nobody else's session. Anybody else runs `os-deploy` itself with an access token of their own, as `bin/os-deploy --help` says. The commands work on the instance's main organization. `--account ID` names a client's.
+
+| Command | What it does | Who runs it |
+| --- | --- | --- |
+| `people` | Lists the organization's people with their roles, and who has a sign-in and is outside it. | Organization Owner or Admin |
+| `person-role --person ADDRESS --role ROLE` | Gives a role in place of everything the person held. | Organization Owner or Admin |
+| `person-remove --person ADDRESS` | Takes the person out of the organization. | Organization Owner or Admin |
+| `person-invite --email ADDRESS --role ROLE` | Adds a sign-in and the role, and prints a link for the first passkey. | Whoever runs the instance |
+| `person-link --person ADDRESS` | Prints a link for another passkey. | Whoever runs the instance |
+| `person-roles` | Sets up the roles below, once. | Both owners |
+| `owner-access --person ADDRESS --state on` | Opens the three apps below to the Organization Owner. | Instance Owner |
+| `my-access` | Says what is open to the person who runs it. | Anybody |
+
+A manager gives and takes only roles below their own, and never their own. Only the Organization Owner gives a first role to somebody who has a sign-in already.
+
+What `admin`, `developer` and `member` open depends on who owns the instance. Where one person holds both owner roles, they are roles of the instance too. Where two people hold them, they open none of the three apps below and change no website, and an `admin` manages the organization's people. Give the roles below for the apps there.
+
+### Roles that open one app
+
+| Role | What it opens |
+| --- | --- |
+| `wholesale` | Reads a store's applications, and approves, rejects or revokes them. It does not reveal sealed fields or change the store's settings. |
+| `reviews` | Reads the reviews, and publishes or declines them. Hiding all reviews, and exporting or erasing a writer's data, also need the right to publish the website. |
+| `email` | Reads and changes the organization's senders, audiences, templates and journeys, its sign-up forms and its link host. |
+
+Somebody can hold several, as in `--role wholesale,email`. Beside them the person is a viewer of the organization, and reads what any viewer does. Each role is a group of the organization with that name, such as "Wholesale only", and the group holds the grants. Leave the names as they are, because the commands know the groups by them. Somebody who helps run the instance cannot get one of these roles. The instance lets no operator decide on applications or reviews, whatever they hold.
+
+Set them up once for each instance:
+
+- One person holds both owner roles: run `person-roles`.
+- Two people hold them: the Organization Owner runs `person-roles`. It makes the groups and prints the command the Instance Owner runs next, with the ids of the groups.
+
+The Organization Owner opens none of the three by being the owner. Nobody can give an owner a role, so the Instance Owner runs `owner-access` for them. `people` does not show it. Turn it off with `--state off` when the organization gets another owner.
+
+### When access is taken away
+
+| What is taken away | When it ends |
+| --- | --- |
+| `wholesale`, `reviews` or `email` | At the person's next request, also where they are signed in already. |
+| Their place in the organization | At the next request, except as in the row below. Connections they have open are closed within seconds. |
+| `admin`, `developer` or `member`, where one person holds both owner roles | At once for every new connection. One that is open can keep the role for up to 5 minutes. |
+
+In the last case these are roles of the instance too, and the Engine checks an open connection every 5 minutes. A command makes a new connection each time.
+
+Somebody who is removed keeps their sign-in on the instance. It opens nothing of the organization.
+
+### When somebody loses their passkey
+
+1. The Instance Owner runs `person-link --person ADDRESS` and gives the link to that person alone. Whoever opens it first signs in as them. It works once, for 15 minutes.
+2. The person opens the link in their browser and makes a new passkey. Their roles are as they were.
+
+The lost passkey still signs in, because the Engine has no way to switch one off. If somebody else may have it, use `person-remove` instead, and invite the person again under another email address. Nobody can give an Instance Owner such a link, so they [prepare for it](../interface/identity/FIRST_OWNER.md#when-a-new-owner-cannot-sign-in).
+
 ## Add a repository
 
 Open **Deployables** in the destination account and choose **Repositories**. This works even before the first website exists. Registration requires account membership with content access, read access to Deployables, Pipelines and data, create access to data, and execute on `app:pipelines/repositories`. Generated changes must be enabled.
@@ -82,7 +137,7 @@ The service reads up to 101 destinations without caching. A list over 100 or rep
 
 ## Wholesale
 
-The application queue requires both app reads in the same account. Only the store's bound applications appear. The detail view excludes sealed fields and values. A merchant needs create on data and execute on `app:deployables/wholesale` to record an approval, rejection or subsequent revocation of an approval. Cluster operators cannot decide. Decisions are append-only and do not send email, create buyer accounts or grant store access.
+The application queue requires both app reads in the same account. Only the store's bound applications appear. The detail view excludes sealed fields and values. A merchant needs create on data and execute on `app:deployables/wholesale` to record an approval, rejection or subsequent revocation of an approval. The role `wholesale` gives both ([People and roles](#people-and-roles)). Do not grant create or update on data to a person directly: that opens it on the whole instance, sign-ins included. Cluster operators cannot decide. Decisions are append-only and do not send email, create buyer accounts or grant store access.
 
 ### Tell the team of a new application
 
