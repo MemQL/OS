@@ -570,6 +570,21 @@ func TestANewsletterWhoseFooterCannotBePlacedIsNotConfirmed(t *testing.T) {
 	}
 }
 
+// TestANewsletterThatWouldShowATagToSomebodyIsNotConfirmed: a tag filled from a
+// person's own data goes out as it is written to whoever has none.
+func TestANewsletterThatWouldShowATagToSomebodyIsNotConfirmed(t *testing.T) {
+	sg := newSendingWorld(t)
+	sg.e.change("template", "t1", func(row map[string]any) { row["textBody"] = "Hello {{fields.city}}\r\n{{unsubscribeUrl}}" })
+	sg.e.change("recipient", "r1", func(row map[string]any) { row["fields"] = map[string]any{"city": "Hermosillo"} })
+	if got := sg.ask(""); got["reason"] != "refused" || got["message"] != fmt.Sprintf(newsletterBlanks, "{{fields.city}}", 1, 2) {
+		t.Fatalf("answered %v, want the tag and how many people would see it", got)
+	}
+	sg.e.change("recipient", "r9", func(row map[string]any) { row["fields"] = map[string]any{"city": "Tempe"} })
+	if got := sg.ask(""); got["reason"] != "ok" || got["confirm"] == "" {
+		t.Errorf("with the tag filled for everybody, answered %v", got)
+	}
+}
+
 // TestAThrottleThatNamesNoWaitStillRestsTheNewsletter: the provider said
 // enough and not until when, which is still enough.
 func TestAThrottleThatNamesNoWaitStillRestsTheNewsletter(t *testing.T) {

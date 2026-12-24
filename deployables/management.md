@@ -208,7 +208,7 @@ A newsletter is one published email, sent once to the people of one audience who
 1. Put the email in the organization's email files with the status `ready`, and run `os-deploy email-apply`. Note the ids of the template, the audience and the sender. `os-deploy email-status --account ID` prints the audiences' ids again.
 2. Run `os-deploy email-people --audience ID --count` to see how many people there are and where they stand. Only the `confirmed` get a newsletter.
 3. Run `os-deploy email-test --template ID --sender ID --to ADDRESS` with your own address, and read what arrives.
-4. Run `os-deploy newsletter-send --template ID --audience ID --sender ID`. It sends nothing. It prints how many people get it, who is left out, the revision of the email, who it goes out as, how long it takes and a `confirm` value.
+4. Run `os-deploy newsletter-send --template ID --audience ID --sender ID`. It sends nothing. It prints how many people get it, who is left out, the revision of the email, who it goes out as, how long it takes and a `confirm` value. It refuses an email with a tag, such as `{{fields.city}}`, that somebody on the list has nothing for.
 5. Run the same command with `--confirm` and that value. If the list, the email or the sender changed in between, nothing is sent and you look at it again.
 6. Run `os-deploy newsletter-status --id ID` with the `journeyId` it printed to follow it.
 

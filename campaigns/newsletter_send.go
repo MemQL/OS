@@ -46,6 +46,7 @@ const newsletterRest = time.Minute
 const (
 	newsletterLeftOut  = "left out"
 	newsletterNobody   = "Nobody on this list has confirmed, so there is nobody to send to."
+	newsletterBlanks   = "%s would show as it is written: %d of the %d people have nothing to put there. Take it out of the email, or fill it in for everybody."
 	newsletterVoid     = "This is no longer what you confirmed: the list, the email or the sender changed. Nothing was sent. Look at it again without --confirm."
 	newsletterTaken    = "This email already went out, or was set up to, as a newsletter to another list or from another sender. An email is a newsletter once: save it as a new template to send it again."
 	newsletterNotSaved = "A newsletter is not edited or started like an automation. newsletter-send shows what goes out and asks you to confirm it."
@@ -164,7 +165,27 @@ func (w *Worker) planNewsletter(ctx context.Context, tmpl Template, audienceID, 
 		return plan, refusal(err.Error())
 	}
 
-	return plan, w.chooseNewsletterPeople(ctx, &plan)
+	if err := w.chooseNewsletterPeople(ctx, &plan); err != nil {
+		return plan, err
+	}
+	return plan, plan.blanks()
+}
+
+// blanks refuses an email with a tag somebody of the list has no value for: it
+// would reach them as it is written. Publishing cannot tell, as it knows nobody.
+func (p newsletterPlan) blanks() error {
+	for _, tag := range tagsIn(p.template.Subject, p.template.Preheader, p.template.TextBody, p.template.HTMLBody) {
+		without := 0
+		for _, person := range p.people {
+			if text, _ := mergeReplacers(person, "", "", MessageLinks{}); text.Replace(tag) == tag {
+				without++
+			}
+		}
+		if without > 0 {
+			return refusal(fmt.Sprintf(newsletterBlanks, tag, without, len(p.people)))
+		}
+	}
+	return nil
 }
 
 // chooseNewsletterPeople fills the plan's people: who confirmed, is still
