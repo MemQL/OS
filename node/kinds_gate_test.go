@@ -48,6 +48,7 @@ var rowRules = map[string]string{
 	"v1:campaigns:journey":               `@serverWritten @rowAuthz(owner="ownerUserId", account="accountId", clusterOwner) @belongsTo(account, stated)`,
 	"v1:campaigns:journeyEnrollment":     `@serverWritten @rowAuthz(owner="ownerUserId", account="accountId", clusterOwner) @belongsTo(account, stated)`,
 	"v1:campaigns:newsletterBinding":     `@serverWritten @rowAuthz(owner="ownerUserId", account="accountId", clusterOwner) @belongsTo(account, stated)`,
+	"v1:campaigns:newsletterEngagement":  `@serverWritten @rowAuthz(owner="ownerUserId", account="accountId", clusterOwner) @belongsTo(account, stated)`,
 	"v1:campaigns:newsletterSignup":      `@serverWritten @rowAuthz(owner="ownerUserId", account="accountId", clusterOwner) @belongsTo(account, stated)`,
 	"v1:campaigns:recipient":             `@serverWritten @rowAuthz(owner="ownerUserId", account="accountId", clusterOwner) @belongsTo(account, stated)`,
 	"v1:campaigns:senderIdentity":        `@serverWritten @rowAuthz(owner="ownerUserId", account="accountId", clusterOwner) @belongsTo(account, stated)`,

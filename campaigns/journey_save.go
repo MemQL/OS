@@ -209,6 +209,19 @@ func (w *Worker) journeyByID(ctx context.Context, id string) (map[string]any, er
 	return rows[0], nil
 }
 
+// activationIssues is what keeps a stored journey from being turned on. A
+// newsletter's draft is turned on by the call that confirms it, and its email
+// and sender were judged there: each send asks again.
+func (w *Worker) activationIssues(ctx context.Context, j journeyRow) ([]JourneyIssue, error) {
+	if !j.newsletter() {
+		return w.journeyIssues(ctx, j.AccountID, journeyDraft{Name: j.Name, Description: j.Description, Trigger: j.Trigger, Steps: j.Steps})
+	}
+	if j.Status == "draft" {
+		return []JourneyIssue{{Text: newsletterNotSaved}}, nil
+	}
+	return []JourneyIssue{}, nil
+}
+
 // journeyIssues is what keeps a journey of the organization accountID from
 // being turned on, read as the caller: never nil, empty when nothing does. A
 // step naming a transactional template is refused (errTransactionalTemplate).
@@ -472,13 +485,7 @@ func (w *Worker) handleSetJourneyState(ctx context.Context, args map[string]any,
 		if !journeyTransitionAllowed(j.Status, action) {
 			return nil, refusal("Only a draft or paused automation can be turned on.")
 		}
-		// A newsletter's draft is turned on by the call that confirms it, and
-		// its email and sender were judged there: each send asks again.
-		if j.newsletter() {
-			if j.Status == "draft" {
-				return nil, refusal(newsletterNotSaved)
-			}
-		} else if issues, err = w.journeyIssues(ctx, j.AccountID, journeyDraft{Name: j.Name, Description: j.Description, Trigger: j.Trigger, Steps: j.Steps}); err != nil {
+		if issues, err = w.activationIssues(ctx, j); err != nil {
 			return nil, err
 		}
 		if len(issues) > 0 {

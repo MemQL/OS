@@ -46,6 +46,10 @@ var routes = func() map[string]route {
 	project("campaigns", "template reader", "template summaries in the current organization", "templatesForAccount", "templates")
 	add("campaigns", "subscription handler", "the template revision a verified view link names; no revision picker exists yet", restricted, "templateAtRevision")
 	add("campaigns", "journey manager", "protected enrollment roster", restricted, "journeyEnrollmentsByStatus")
+	add("campaigns", "newsletter manager", "one email sent once to a list after a look, set by os-deploy", restricted, "campaignSendNewsletter campaignTestEmail")
+	add("campaigns", "campaigns reader", "an organization's newsletters and what became of its emails, shown by os-deploy", restricted, "newsletters deliveryCounts newsletterEngagementCounts")
+	add("campaigns", "campaigns reader", "a list's people and where each stands, shown by os-deploy", restricted, "campaignPeople")
+	add("campaigns", "newsletter manager", "one person added to a list by hand, who still confirms, set by os-deploy", restricted, "campaignAddPerson")
 
 	project("deployables", "site reader", "active account inventory", "deployableInventory", "sitesInAccount")
 	project("deployables", "site reader", "selected site and its package", "deployableDetails", "siteById packageById")
@@ -160,8 +164,15 @@ func gap(domain, op, reason string) Gap {
 // Contextual operations require proof from another flow. Never advertise
 // them as free-standing actions, including to the installation owner.
 var contextual = map[string]string{
+	"campaigns/campaignAddPerson":               "audience.people",
+	"campaigns/campaignPeople":                  "audience.people",
+	"campaigns/campaignSendNewsletter":          "newsletters.send",
+	"campaigns/campaignTestEmail":               "newsletters.send",
 	"campaigns/consentEventsBySubscriber":       "subscriber.consentHistory",
 	"campaigns/consentStatus":                   "subscriber.consentHistory",
+	"campaigns/deliveryCounts":                  "newsletters.results",
+	"campaigns/newsletterEngagementCounts":      "newsletters.results",
+	"campaigns/newsletters":                     "newsletters.results",
 	"campaigns/newsletterConsentById":           "subscriber.consentRecord",
 	"campaigns/newsletterSignupById":            "subscriber.verifiedSignup",
 	"campaigns/recipientById":                   "subscriber.verifiedRecipient",

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"testing"
 
 	"github.com/MemQL/Engine/component/auth"
@@ -130,6 +131,49 @@ func TestAStepHearsWhatCouldNotBeReadOfItsOwner(t *testing.T) {
 			if undecided == 0 {
 				t.Errorf("no lost read left the right to send of %s in %s open", role, account)
 			}
+		}
+	}
+}
+
+// What the catalogue offers for a newsletter is what campaignSetJourneyState does
+// with it: the call that confirmed it starts its draft, nobody edits it, and one
+// that is paused goes on, although it was judged when it was confirmed.
+func TestTheCatalogueOffersForANewsletterWhatItsHandlerDoes(t *testing.T) {
+	sg := newSendingWorld(t)
+	id := sg.started()
+	engine, err := memql.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.RegisterIntegration(sg.w); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := sg.w.journeyByID(ownerCall(), id)
+	if err != nil || stored == nil {
+		t.Fatalf("the newsletter: %v %v", stored, err)
+	}
+	j, err := journeyFromRow(stored)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for status, want := range map[string][]string{
+		"draft":  {"archive"},
+		"active": {"pause", "archive"},
+		"paused": {"activate", "archive"},
+	} {
+		j.Status = status
+		r := discovery.Request{Engine: engine, Facts: j,
+			Session: memql.DiscoverySession{Account: memql.PersonAccount{AccountID: "self"}},
+			Target:  discovery.Target{ID: id, Kind: "journey"}}
+		var offered []string
+		for _, choice := range journeyChoices(ownerCall(), r) {
+			offered = append(offered, choice.Intent)
+		}
+		if !slices.Equal(offered, want) {
+			t.Errorf("a %s newsletter is offered %v, want %v", status, offered, want)
+		}
+		if editAutomation(ownerCall(), r) {
+			t.Errorf("a %s newsletter is offered the editor of an automation", status)
 		}
 	}
 }

@@ -89,7 +89,7 @@ func init() {
 			senderSave(false), senderSave(true),
 			{Operation: "senderIdentityById", Channel: "query", Subject: "sender", Intent: "read", Effect: "Inspect the selected sender.", Shape: "one", RecordType: "sender", RequiresRecord: true, Check: campaignRecord, Inputs: map[string]string{"senderIdentityId": discovery.Record}, Outputs: []string{"id", "address", "fromName", "replyTo", "status"}},
 			{Operation: "journeyById", Channel: "query", Subject: "journey", Intent: "read", Effect: "Inspect the selected journey and its revision.", Shape: "one", RecordType: "journey", RequiresRecord: true, Check: campaignRecord, Inputs: map[string]string{"journeyId": discovery.Record}, Outputs: []string{"id", "name", "description", "status", "createdAt"}},
-			{Operation: "journeyEnrollmentCounts", Channel: "query", Subject: "journey", Intent: "count", Effect: "Count runs for this journey.", Shape: "one", RecordType: "journey", RequiresRecord: true, Check: campaignRecord, Inputs: map[string]string{"journeyId": discovery.Record, "status": discovery.Person, "stepId": discovery.Person}, Outputs: []string{"count", "atLeast"}},
+			{Operation: "journeyEnrollmentCounts", Channel: "query", Subject: "journey", Intent: "count", Effect: "Count runs for this journey.", Shape: "one", RecordType: "journey", RequiresRecord: true, Check: campaignRecord, Inputs: map[string]string{"journeyId": discovery.Record, "status": discovery.Person, "stepId": discovery.Person, "exitReason": discovery.Person}, Outputs: []string{"count", "atLeast"}},
 			{Operation: "campaignSetJourneyState", Channel: "builtin", Subject: "journey", Intent: "change", Effect: "Change this journey at its current revision.", Shape: "one", RecordType: "journey", RequiresRecord: true, Confirm: true,
 				Inputs: map[string]string{"journeyId": discovery.Record, "action": discovery.Fixed, "expectedRevision": discovery.Fixed}, Outputs: []string{"journeyId", "status", "saved", "revision"}, Affects: []string{"journeys", "journeyById"}, Variants: journeyChoices},
 			{
@@ -195,7 +195,7 @@ func journeyChoices(ctx context.Context, r discovery.Request) []discovery.Varian
 			continue
 		}
 		if action == "activate" {
-			issues, err := w.journeyIssues(ctx, j.AccountID, journeyDraft{Name: j.Name, Description: j.Description, Trigger: j.Trigger, Steps: j.Steps})
+			issues, err := w.activationIssues(ctx, j)
 			if err != nil || len(issues) > 0 {
 				continue
 			}
@@ -302,7 +302,7 @@ func selectedJourney(_ context.Context, r discovery.Request) bool {
 func editAutomation(ctx context.Context, r discovery.Request) bool {
 	if r.Target.ID != "" {
 		j, ok := r.Facts.(journeyRow)
-		if !ok || j.Status != "draft" && j.Status != "paused" {
+		if !ok || j.newsletter() || j.Status != "draft" && j.Status != "paused" {
 			return false
 		}
 	}
