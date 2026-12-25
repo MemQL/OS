@@ -170,7 +170,8 @@ func (s *answeringInvitations) Dispatch(_ context.Context, m reviewdue.Message) 
 	return reviewdue.Receipt{Key: m.Key, State: s.answer}, nil
 }
 
-// A provider that says to wait ends the pass.
+// A provider that says to wait ends the pass, and one that refuses an email for
+// good is not asked for it again.
 func checkRefusedInvitations(t *testing.T, ctx context.Context, db *sql.DB, product string, binding reviewdue.Binding, buyer reviewdue.Buyer) {
 	t.Helper()
 	for _, tc := range []struct {
@@ -179,6 +180,7 @@ func checkRefusedInvitations(t *testing.T, ctx context.Context, db *sql.DB, prod
 		sends         int
 	}{
 		{"throttled", reviewdue.Result{Failed: 1}, reviewdue.Result{Held: 1, Failed: 1}, 2},
+		{"refused", reviewdue.Result{Failed: 2}, reviewdue.Result{Held: 2}, 2},
 	} {
 		scope := reviewdue.Scope{Account: "v1:accounts:account:self", Site: "wholesale-shop", Store: "answers-" + tc.answer}
 		binding.Scope, buyer.Order.Scope = scope, scope

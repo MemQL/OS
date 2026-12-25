@@ -77,6 +77,8 @@ func deliver(ctx context.Context, db *sql.DB, svc Service, b Binding, target tar
 	switch reply.State {
 	case "sent", "skipped", "failed":
 		return work.finish(ctx, db, reply.State)
+	case "refused": // for good: failed, with nothing left to send again
+		return work.finish(ctx, db, "refused")
 	case "throttled": // not taken, so it goes again as a failed one does
 		if _, err := work.finish(ctx, db, "failed"); err != nil {
 			return "", err
@@ -188,8 +190,13 @@ func (c claim) finish(ctx context.Context, db *sql.DB, state string) (string, er
 	}
 	defer tx.Rollback()
 	args := c.scope()
-	result, err := tx.ExecContext(ctx, `UPDATE deployables_review_invitations SET state=$5,envelope=CASE WHEN $5='failed' THEN envelope ELSE '' END,version=version+1
-  WHERE `+line+` AND version=$6 AND state='pending' AND issued_at+interval '720 hours'>clock_timestamp()`, append(args, state, c.version)...)
+	stored := state
+	if state == "refused" {
+		stored = "failed"
+	}
+	// Only a failed one that may go again keeps its envelope.
+	result, err := tx.ExecContext(ctx, `UPDATE deployables_review_invitations SET state=$5,envelope=CASE WHEN $7::boolean THEN envelope ELSE '' END,version=version+1
+  WHERE `+line+` AND version=$6 AND state='pending' AND issued_at+interval '720 hours'>clock_timestamp()`, append(args, stored, c.version, state == "failed")...)
 	if err != nil {
 		return "", err
 	}

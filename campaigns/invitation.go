@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net/http"
 	"strings"
 
 	"github.com/MemQL/Engine/component/memql"
@@ -175,10 +176,16 @@ func (w *Worker) invitation(ctx context.Context, m reviewdue.Mail, send bool) (s
 }
 
 // notTaken is the state of an invitation the provider did not take: "throttled"
-// when it said to wait, or "failed".
+// when it said to wait, "refused" when it will never take this one, or "failed".
+// Only a 400 is about the message itself. A refused key, a sender or a resource
+// that is not there, and no connection are put right without writing anybody off.
 func notTaken(err error) string {
 	if _, throttled := email.IsThrottled(err); throttled {
 		return "throttled"
+	}
+	var refusal *email.SendError
+	if errors.As(err, &refusal) && refusal.Permanent && refusal.StatusCode == http.StatusBadRequest {
+		return "refused"
 	}
 	return "failed"
 }

@@ -73,15 +73,16 @@ func (r inventoryReader) invitationPolicy(ctx context.Context, v *operationPage,
 	var on, elsewhere bool
 	var by string
 	var in inviteSettings
-	var sent, skipped, failed, pending int
+	var sent, skipped, failed, givenUp, pending int
 	err := r.reviews.QueryRowContext(ctx, `SELECT COALESCE(p.invite,false),COALESCE(p.invite_by,''),COALESCE(p.invite_delay,0),COALESCE(p.invite_template,''),COALESCE(p.invite_sender,''),
  EXISTS(SELECT 1 FROM deployables_review_policy WHERE account_id=$1 AND store_id=$3 AND site_id<>$2 AND invite),
- i.sent,i.skipped,i.failed,i.pending
+ i.sent,i.skipped,i.failed,i.given_up,i.pending
  FROM (SELECT count(*) FILTER (WHERE state='sent') AS sent,count(*) FILTER (WHERE state='skipped') AS skipped,
-  count(*) FILTER (WHERE state='failed') AS failed,count(*) FILTER (WHERE state='pending') AS pending
+  count(*) FILTER (WHERE state='failed' AND envelope<>'') AS failed,
+  count(*) FILTER (WHERE state='failed' AND envelope='') AS given_up,count(*) FILTER (WHERE state='pending') AS pending
   FROM deployables_review_invitations WHERE `+reviewScope+`) i
  LEFT JOIN (SELECT * FROM deployables_review_policy WHERE `+reviewScope+`) p ON true`, f.account, f.site, f.store).
-		Scan(&on, &by, &in.days, &in.template, &in.sender, &elsewhere, &sent, &skipped, &failed, &pending)
+		Scan(&on, &by, &in.days, &in.template, &in.sender, &elsewhere, &sent, &skipped, &failed, &givenUp, &pending)
 	if err != nil {
 		return err
 	}
@@ -93,7 +94,7 @@ func (r inventoryReader) invitationPolicy(ctx context.Context, v *operationPage,
 		state = "Off. Another website already invites this store's buyers."
 	}
 	v.fact("Review invitations", state)
-	v.fact("Invitations", fmt.Sprintf("%d sent · %d opted out · %d to try again · %d unconfirmed", sent, skipped, failed, pending))
+	v.fact("Invitations", fmt.Sprintf("%d sent · %d opted out · %d to try again · %d given up · %d unconfirmed", sent, skipped, failed, givenUp, pending))
 	if r.recheckReview == nil || r.invites == nil || !r.canHideReviews(approver, true) {
 		return nil
 	}

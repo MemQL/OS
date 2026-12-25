@@ -120,8 +120,8 @@ func TestInvitationOutcomes(t *testing.T) {
 		state, after  string
 		sends, finals int
 	}{
-		"refused by the provider": {func(sw *sendWorld) { sw.m.posts = []mailAnswer{postRefused(http.StatusBadRequest)} }, "failed", "sent", 1, 2},
-		"the answer was lost":     {func(sw *sendWorld) { sw.m.posts = []mailAnswer{postLost} }, "", "", 1, 1},
+		"the key is refused":  {func(sw *sendWorld) { sw.m.posts = []mailAnswer{postRefused(http.StatusUnauthorized)} }, "failed", "sent", 1, 2},
+		"the answer was lost": {func(sw *sendWorld) { sw.m.posts = []mailAnswer{postLost} }, "", "", 1, 1},
 		"the template is a draft": {func(sw *sendWorld) {
 			sw.e.change("template", "t1", func(row map[string]any) { row["status"] = "draft" })
 		}, "failed", "failed", 0, 0},
@@ -168,6 +168,20 @@ func TestInvitationSaysWhenToRest(t *testing.T) {
 		before(sw)
 		if state, err := sw.w.SendInvitation(t.Context(), m); err != nil || state != "throttled" {
 			t.Errorf("%s: %q, %v", name, state, err)
+		}
+	}
+}
+
+// A refusal of this one message is final. A refused key or a resource that is
+// not there says nothing of the buyer, whose invitation goes again.
+func TestInvitationRefusedForGood(t *testing.T) {
+	for status, want := range map[int]string{
+		http.StatusBadRequest: "refused", http.StatusUnauthorized: "failed", http.StatusForbidden: "failed", http.StatusNotFound: "failed",
+	} {
+		sw, m := invitationWorld(t), testInvitation()
+		sw.m.posts = []mailAnswer{postRefused(status)}
+		if state, err := sw.w.SendInvitation(t.Context(), m); err != nil || state != want {
+			t.Errorf("%d: %q, %v", status, state, err)
 		}
 	}
 }
